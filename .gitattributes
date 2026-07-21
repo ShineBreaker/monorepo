@@ -1,0 +1,2 @@
+apps/linux/nosd/packages/nosdshell/Assets/Screenshots/*.png filter=lfs diff=lfs merge=lfs -text
+apps/linux/nosd/packages/nosdshell/Assets/Screenshots/*.jpg filter=lfs diff=lfs merge=lfs -text
