@@ -24,7 +24,7 @@ use crate::config::Config;
 use crate::input::{self, ControlEvent, InputThread, SongClock};
 use crate::judge::{Judge, JudgeEvent};
 use crate::render::backend::{probe_2026, BufferedBackend};
-use crate::render::hud::{FrameStats, Hud};
+use crate::render::hud::{FrameStats, Hud, JudgementBubble, SIDE_PANEL_W};
 use crate::render::playfield::Playfield;
 use crate::replay::Recorder;
 
@@ -45,9 +45,14 @@ struct SimState {
 
 impl SimClock {
     fn new() -> Self {
+        Self::from_ms(0.0)
+    }
+
+    /// 从已有歌曲进度续跑（音频时钟冻结降级用：保留当前 song_pos）。
+    fn from_ms(base_ms: f64) -> Self {
         Self {
             state: Mutex::new(SimState {
-                base_ms: 0.0,
+                base_ms,
                 resume_at: Instant::now(),
                 paused: false,
             }),
@@ -108,12 +113,14 @@ pub fn run_play(chart_path: PathBuf, autoplay: bool, input_backend_override: Opt
         "开始游玩"
     );
 
-    // 最小尺寸校验（计划 §3.9：不足则报错退出）
+    // 最小尺寸校验（计划 §3.9：不足则报错退出；三列布局需要左右面板 + 轨道）
     let (cols, rows) = crossterm::terminal::size().context("获取终端尺寸失败")?;
-    let need_cols = Playfield::width_needed(chart.key_count) + 4; // HUD 边距
+    let need_cols = SIDE_PANEL_W * 2 + Playfield::width_needed(chart.key_count);
     if cols < need_cols || rows < 24 {
         anyhow::bail!(
-            "终端尺寸不足: 需要 ≥{need_cols} 列 × 24 行，当前 {cols}×{rows}（4K 至少 16 列）"
+            "终端尺寸不足: 需要 ≥{need_cols} 列 × 24 行，当前 {cols}×{rows}（4K 至少 {} 列，7K 至少 {} 列）",
+            SIDE_PANEL_W * 2 + Playfield::width_needed(4),
+            SIDE_PANEL_W * 2 + Playfield::width_needed(7),
         );
     }
 
@@ -206,7 +213,8 @@ pub fn run_play(chart_path: PathBuf, autoplay: bool, input_backend_override: Opt
 /// 持有 cpal 流防止 drop（流在 drop 时停止）
 struct PlaybackGuard(Playback);
 
-/// 帧循环主体。`clock` 驱动歌曲进度（Audio 或 Sim）。
+/// 帧循环主体。`clock` 驱动歌曲进度（Audio 或 Sim）；
+/// 音频时钟冻结（无声卡/虚拟设备回调不触发）时自动降级墙钟模拟并续跑（体验兜底）。
 /// `playback`：音频会话（暂停用）；`mixer`：hitsound 混音器；`bank`：样本表；
 /// `trigger_tx`：游戏线程 → 音频回调的触发 SPSC；`chart_path`：铺面路径（.tmr 头部）。
 #[allow(clippy::too_many_arguments)]
@@ -217,7 +225,7 @@ fn run_frame_loop(
     total_ms: f64,
     support_2026: bool,
     autoplay: bool,
-    audio_fallback: bool,
+    mut audio_fallback: bool,
     playback: Option<&Playback>,
     mixer: Option<Arc<Mutex<crate::audio::mixer::Mixer>>>,
     bank: Option<Arc<crate::audio::hitsound::HitsoundBank>>,
@@ -225,6 +233,11 @@ fn run_frame_loop(
     chart_path: &Path,
     full_redraw: bool,
 ) -> Result<()> {
+    let mut clock = clock;
+    // 音频时钟健康检查：cpal 在无声卡/虚拟设备环境可能回调不触发（song_pos 冻结）。
+    // 冻结 >2s 且未到曲末 → 降级墙钟模拟（保留进度续跑），保证可玩。
+    let mut audio_stalled = false;
+    let mut last_pos_change: Option<(f64, Instant)> = None;
     // 滚动表：slider_multiplier * sv * bpm * scroll_speed * K
     let map = ScrollMap::build(
         &chart.timing,
@@ -402,6 +415,34 @@ fn run_frame_loop(
             }
 
             if !paused {
+                // 音频时钟健康检查（仅音频路径 + 未降级）：song_pos 推进速率异常
+                // （冻结或 <40% 墙钟——无声卡/虚拟设备回调不触发或节奏畸形的兜底）
+                // → 降级墙钟模拟（保留进度续跑），保证可玩。每 5s 采样一次。
+                if !audio_fallback && !audio_stalled {
+                    match last_pos_change {
+                        Some((lp, t)) => {
+                            let elapsed = t.elapsed().as_secs_f64();
+                            if elapsed >= 5.0 {
+                                let delta = song_pos - lp;
+                                // 阈值 0.85：推进 <85% 墙钟即视为时钟异常（真实音频时钟偏差 <15%）
+                                if delta < elapsed * 1000.0 * 0.85 && song_pos < total_ms {
+                                    tracing::warn!(
+                                        song_pos,
+                                        delta_ms = delta,
+                                        "音频时钟推进异常（设备回调未触发/节奏畸形），降级墙钟模拟时钟"
+                                    );
+                                    clock = Arc::new(SimClock::from_ms(song_pos));
+                                    audio_stalled = true;
+                                    audio_fallback = true;
+                                }
+                                last_pos_change = Some((song_pos, Instant::now()));
+                            }
+                        }
+                        None => {
+                            last_pos_change = Some((song_pos, Instant::now()));
+                        }
+                    }
+                }
                 // 事件合并：真人 drain + autoplay 到点注入 → 稳定排序（§3.4 第 1 条）
                 let mut events: Vec<input::InputEvent> = Vec::new();
                 if let Some(it) = &mut input_thread {
@@ -453,13 +494,12 @@ fn run_frame_loop(
             let visual_pos = song_pos + config.game.visual_offset_ms;
             terminal.draw(|f| {
                 let area = f.area();
-                // HUD 两行：标题 + 判定/连击/ACC/分数/血条
-                let hud_area = ratatui::layout::Rect::new(area.x, area.y, area.width, 2);
-                let play_area = ratatui::layout::Rect::new(
-                    area.x,
-                    area.y + 2,
-                    area.width,
-                    area.height.saturating_sub(3),
+                // 三列布局（text_art 草图）：左状态列 + 中列轨道 + 右状态列
+                let center = ratatui::layout::Rect::new(
+                    area.x + SIDE_PANEL_W,
+                    area.y,
+                    area.width.saturating_sub(SIDE_PANEL_W * 2),
+                    area.height,
                 );
                 f.render_widget(
                     Hud {
@@ -483,11 +523,18 @@ fn run_frame_loop(
                             })
                             .unwrap_or(0.0),
                     },
-                    hud_area,
+                    area,
                 );
                 f.render_widget(
                     Playfield::new(chart.key_count, &chart.notes, &map, visual_pos),
-                    play_area,
+                    center,
+                );
+                // 判定字气泡：判定线上方轨道中央
+                f.render_widget(
+                    JudgementBubble {
+                        recent_judgements: &recent_judgements,
+                    },
+                    center,
                 );
                 // 暂停覆盖（计划 §2.2：HUD 明示）
                 if paused {

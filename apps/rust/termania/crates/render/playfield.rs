@@ -92,7 +92,7 @@ impl Widget for Playfield<'_> {
         if area.width < Playfield::width_needed(self.key_count) || area.height < 8 {
             return; // 太小：不绘制（启动时已有最小尺寸校验）
         }
-        let judge_row = area.bottom() - 2; // 判定线：倒数第 2 行
+        let judge_row = area.bottom() - 3; // 判定线：倒数第 3 行（下方 2 行为已判定区背景）
         // 判定线像素坐标（cell 上半像素）
         let judge_px = (judge_row - area.y) as i32 * 2;
         let pos_now = self.map.pos_at(self.song_pos_ms);
@@ -100,6 +100,7 @@ impl Widget for Playfield<'_> {
         // 轨道边框 + 判定线
         let border_style = Style::default().fg(Color::DarkGray);
         let judge_style = Style::default().fg(Color::White);
+        let after_style = Style::default().fg(Color::Rgb(70, 70, 70)); // 已判定区背景（比边框更暗）
         for lane in 0..self.key_count {
             let x0 = Playfield::lane_x(area, self.key_count, lane);
             for row in area.y..judge_row {
@@ -109,6 +110,12 @@ impl Widget for Playfield<'_> {
             // 判定线横穿轨道
             for x in x0..x0 + LANE_W {
                 buf[(x, judge_row)].set_symbol("═").set_style(judge_style);
+            }
+            // 判定线以下：已判定区背景（边界 + ░）
+            for row in judge_row + 1..area.bottom() {
+                buf[(x0, row)].set_symbol("│").set_style(border_style);
+                buf[(x0 + 2, row)].set_symbol("│").set_style(border_style);
+                buf[(x0 + 1, row)].set_symbol("░").set_style(after_style);
             }
         }
 
@@ -256,8 +263,8 @@ mod tests {
         // song_pos 距 note 较远 → 音符在判定线上方若干行
         let pf = Playfield::new(4, &notes, &m, 0.0);
         pf.render(area, &mut buf);
-        // 判定线在 row 18；pos(0)-pos(0)=0 → 音符底边 = 判定线像素
-        let judge_px = 18 * 2;
+        // 判定线在 row 17（bottom()-3）；pos(0)-pos(0)=0 → 音符底边 = 判定线像素
+        let judge_px = 17 * 2;
         let bottom_row = (judge_px / 2) as u16;
         // 中间列应有 ▀/▄/█（音符 2 像素）
         let x = Playfield::lane_x(area, 4, 0) + 1;
@@ -284,7 +291,7 @@ mod tests {
         // end_time=1000ms 在 song_pos=0 时距判定线 1000*rate px；
         // body 应覆盖从尾到头（至少头部在判定线处，身体向上延伸）
         let x = Playfield::lane_x(area, 4, 1) + 1;
-        let judge_row: u16 = 18;
+        let judge_row: u16 = 17; // bottom()-3
         // 判定线往上 4 行内应有音符体
         let mut found = false;
         for row in judge_row.saturating_sub(6)..=judge_row {
@@ -294,5 +301,20 @@ mod tests {
             }
         }
         assert!(found, "LN 身体应从判定线向上延伸");
+    }
+
+    #[test]
+    fn judge_line_has_after_zone_background() {
+        // 判定线（bottom()-3）下方 2 行：边界 │ + 中间列 ░
+        let m = map();
+        let area = Rect::new(0, 0, 20, 20);
+        let mut buf = Buffer::empty(area);
+        Playfield::new(4, &[], &m, 0.0).render(area, &mut buf);
+        let x0 = Playfield::lane_x(area, 4, 0);
+        let judge_row = area.bottom() - 3;
+        for row in judge_row + 1..area.bottom() {
+            assert_eq!(buf[(x0, row)].symbol(), "│", "边界行 {row}");
+            assert_eq!(buf[(x0 + 1, row)].symbol(), "░", "背景行 {row}");
+        }
     }
 }

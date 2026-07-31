@@ -103,6 +103,14 @@ fn init_logging() -> Result<()> {
             tracing::warn!(path = %dir.display(), "日志目录不可写，尝试下一候选");
             continue;
         }
+        // create_dir_all 对「已存在的只读目录」也返回 Ok——需实际写探针文件验证
+        //（否则 rolling::daily 初始化时建文件失败会 panic，日志不得阻断游玩）
+        let probe = dir.join(".tm-write-probe");
+        if std::fs::write(&probe, b"").is_err() {
+            tracing::warn!(path = %dir.display(), "日志目录只读，尝试下一候选");
+            continue;
+        }
+        let _ = std::fs::remove_file(&probe);
         let file = tracing_appender::rolling::daily(&dir, "term-mania.log");
         tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
