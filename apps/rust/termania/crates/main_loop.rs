@@ -92,8 +92,11 @@ impl SongClock for SimClock {
 
 /// 游玩入口：加载配置与铺面 → 初始化音频（失败降级墙钟）→ 帧循环。
 /// `autoplay = true` 时主线程到点生成 autoplay 事件并入同一判定管线。
-pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
-    let config = Config::load_default()?;
+pub fn run_play(chart: PathBuf, autoplay: bool, input_backend_override: Option<String>) -> Result<()> {
+    let mut config = Config::load_default()?;
+    if let Some(b) = input_backend_override {
+        config.input.backend = b;
+    }
     let chart = parse_chart(&chart).context("解析铺面失败")?;
     tracing::info!(
         title = %chart.meta.title,
@@ -244,7 +247,7 @@ fn run_frame_loop(
     let controls: Arc<Mutex<std::collections::VecDeque<ControlEvent>>> =
         Arc::new(Mutex::new(std::collections::VecDeque::new()));
 
-    // 输入线程（真人模式）：Kitty 后端 → SPSC ringbuf
+    // 输入线程（真人模式）：evdev/Kitty 后端 → SPSC ringbuf
     let mut input_thread: Option<InputThread> = None;
     let mut kitty_ok = false;
     if !autoplay {
@@ -261,10 +264,41 @@ fn run_frame_loop(
                 chart.key_count
             );
         }
-        kitty_ok = crate::input::kitty::probe_and_enable();
-        let backend: Box<dyn input::InputBackend + Send> =
-            Box::new(crate::input::kitty::KittyBackend::new(key_map, Arc::clone(&controls)));
-        input_thread = Some(InputThread::start(backend, Arc::clone(&clock), Arc::clone(&controls)));
+        // 后端选择：config.input.backend = auto | kitty | evdev（计划 §3.8 / M5）
+        let mut backend: Option<Box<dyn input::InputBackend + Send>> = None;
+        #[cfg(feature = "evdev")]
+        {
+            let want_evdev = match config.input.backend.as_str() {
+                "evdev" => true,
+                "kitty" => false,
+                _ => true, // auto：尝试 evdev，失败回落 Kitty
+            };
+            if want_evdev {
+                match crate::input::evdev::open_keyboard(&key_map) {
+                    Ok(b) => {
+                        tracing::info!("使用 evdev 输入后端");
+                        backend = Some(Box::new(b));
+                    }
+                    Err(e) => {
+                        // 权限失败指引 + 回落 Kitty（计划 §3.8）
+                        tracing::warn!(err = %e, "evdev 打开失败，回落 Kitty");
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "evdev"))]
+        if config.input.backend.as_str() == "evdev" {
+            tracing::warn!("未以 --features evdev 构建，evdev 后端不可用，使用 Kitty");
+        }
+        if backend.is_none() {
+            kitty_ok = crate::input::kitty::probe_and_enable();
+            backend = Some(Box::new(crate::input::kitty::KittyBackend::new(
+                key_map,
+                Arc::clone(&controls),
+            )));
+        }
+        input_thread =
+            Some(InputThread::start(backend.unwrap(), Arc::clone(&clock), Arc::clone(&controls)));
     }
 
     // autoplay 事件流（M3 起进同一判定管线）

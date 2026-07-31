@@ -34,6 +34,9 @@ enum Command {
     Play {
         /// 铺面文件路径（.osu）
         chart: PathBuf,
+        /// 输入后端覆盖：auto | kitty | evdev（默认用 config.toml [input] backend）
+        #[arg(long)]
+        input_backend: Option<String>,
     },
     /// 播放并自动游玩（autoplay 合成输入，走同一判定管线）
     Autoplay {
@@ -62,8 +65,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     init_logging()?;
     match cli.command {
-        Command::Play { chart } => main_loop::run_play(chart, false),
-        Command::Autoplay { chart } => main_loop::run_play(chart, true),
+        Command::Play {
+            chart,
+            input_backend,
+        } => main_loop::run_play(chart, false, input_backend),
+        Command::Autoplay { chart } => main_loop::run_play(chart, true, None),
         Command::ClockTest {
             chart,
             seconds,
