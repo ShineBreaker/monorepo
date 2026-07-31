@@ -24,6 +24,9 @@ use clap::{Parser, Subcommand};
 #[derive(Parser)]
 #[command(name = "term-mania", version, about, long_about = None)]
 struct Cli {
+    /// Ghostty 等终端 2026+增量光标异常时强制每帧清屏重绘（计划 §3.9 / M6）
+    #[arg(long, global = true)]
+    full_redraw: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -59,6 +62,11 @@ enum Command {
         /// 回放文件路径（.tmr）
         file: PathBuf,
     },
+    /// 选曲菜单：扫描目录下的铺面并游玩（不做音频预览，计划 §8 第 4 条）
+    Menu {
+        /// 扫描目录（默认当前目录）
+        dir: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -68,14 +76,15 @@ fn main() -> Result<()> {
         Command::Play {
             chart,
             input_backend,
-        } => main_loop::run_play(chart, false, input_backend),
-        Command::Autoplay { chart } => main_loop::run_play(chart, true, None),
+        } => main_loop::run_play(chart, false, input_backend, cli.full_redraw),
+        Command::Autoplay { chart } => main_loop::run_play(chart, true, None, cli.full_redraw),
         Command::ClockTest {
             chart,
             seconds,
             no_audio,
         } => main_loop::run_clock_test(chart, seconds, no_audio),
         Command::Replay { file } => replay::run(file),
+        Command::Menu { dir } => main_loop::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw),
     }
 }
 

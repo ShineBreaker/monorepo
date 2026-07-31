@@ -6,13 +6,14 @@
 //! 由主线程到点生成；两者 `drain + 合并` 按 song_time 稳定排序后进**同一 Judge 管线**
 //! （REVIEW P0-1：主线程只消费 ringbuf、不生产）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use ratatui::Terminal;
+use ratatui::backend::Backend as _;
 
 use crate::audio::decode::decode_file;
 use crate::audio::playback::Playback;
@@ -92,12 +93,12 @@ impl SongClock for SimClock {
 
 /// 游玩入口：加载配置与铺面 → 初始化音频（失败降级墙钟）→ 帧循环。
 /// `autoplay = true` 时主线程到点生成 autoplay 事件并入同一判定管线。
-pub fn run_play(chart: PathBuf, autoplay: bool, input_backend_override: Option<String>) -> Result<()> {
+pub fn run_play(chart_path: PathBuf, autoplay: bool, input_backend_override: Option<String>, full_redraw: bool) -> Result<()> {
     let mut config = Config::load_default()?;
     if let Some(b) = input_backend_override {
         config.input.backend = b;
     }
-    let chart = parse_chart(&chart).context("解析铺面失败")?;
+    let chart = parse_chart(&chart_path).context("解析铺面失败")?;
     tracing::info!(
         title = %chart.meta.title,
         version = %chart.meta.version,
@@ -173,6 +174,8 @@ pub fn run_play(chart: PathBuf, autoplay: bool, input_backend_override: Option<S
                     Some(mixer),
                     Some(Arc::new(bank)),
                     Some(trigger_tx),
+                    chart_path.as_path(),
+                    full_redraw,
                 );
             }
             Err(e) => {
@@ -195,6 +198,8 @@ pub fn run_play(chart: PathBuf, autoplay: bool, input_backend_override: Option<S
         None,
         None,
         None,
+        chart_path.as_path(),
+        full_redraw,
     )
 }
 
@@ -203,7 +208,7 @@ struct PlaybackGuard(Playback);
 
 /// 帧循环主体。`clock` 驱动歌曲进度（Audio 或 Sim）。
 /// `playback`：音频会话（暂停用）；`mixer`：hitsound 混音器；`bank`：样本表；
-/// `trigger_tx`：游戏线程 → 音频回调的触发 SPSC。
+/// `trigger_tx`：游戏线程 → 音频回调的触发 SPSC；`chart_path`：铺面路径（.tmr 头部）。
 #[allow(clippy::too_many_arguments)]
 fn run_frame_loop(
     config: &Config,
@@ -217,6 +222,8 @@ fn run_frame_loop(
     mixer: Option<Arc<Mutex<crate::audio::mixer::Mixer>>>,
     bank: Option<Arc<crate::audio::hitsound::HitsoundBank>>,
     mut trigger_tx: Option<ringbuf::HeapProd<crate::audio::hitsound::Trigger>>,
+    chart_path: &Path,
+    full_redraw: bool,
 ) -> Result<()> {
     // 滚动表：slider_multiplier * sv * bpm * scroll_speed * K
     let map = ScrollMap::build(
@@ -305,8 +312,9 @@ fn run_frame_loop(
     let auto_events = autoplay.then(|| crate::autoplay::plan_events(chart));
     let mut auto_cursor = 0usize;
 
-    // 回放录制（M3 接口；M6 落盘）
+    // 回放录制（M3 接口；M6 落盘 .tmr）
     let mut recorder = Recorder::new();
+    recorder.set_chart(chart_path.to_path_buf());
 
     // hitsound 音量
     let hitsound_volume = (config.game.volume_hitsound * config.game.volume_master) as f32;
@@ -390,7 +398,7 @@ fn run_frame_loop(
                 }
             }
             if quit {
-                return Ok(());
+                break None;
             }
 
             if !paused {
@@ -439,6 +447,9 @@ fn run_frame_loop(
             }
 
             // 渲染（visual_offset 仅影响渲染，计划 §2.2；暂停时冻结画面）
+            if full_redraw {
+                terminal.backend_mut().clear()?; // Ghostty 2026+增量异常兜底（§3.9）
+            }
             let visual_pos = song_pos + config.game.visual_offset_ms;
             terminal.draw(|f| {
                 let area = f.area();
@@ -505,6 +516,21 @@ fn run_frame_loop(
                 break Some((rank(judge.score(), false), false));
             }
         };
+
+        // 录制落盘（.tmr）：replays/<artist> - <title> - <version>-<ts>.tmr
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let fname = format!(
+            "replays/{} - {} - {}-{ts}.tmr",
+            sanitize_filename(&chart.meta.artist),
+            sanitize_filename(&chart.meta.title),
+            sanitize_filename(&chart.meta.version)
+        );
+        if !recorder.is_empty() {
+            recorder.save(Path::new(&fname))?;
+        }
 
         // 结算屏（M4）：判定计数 / ACC / 分数 / 评级；q/Esc/任意键退出
         if let Some((r, is_fail)) = result_rank {
@@ -641,6 +667,17 @@ fn rank(s: &crate::judge::score::ScoreState, is_fail: bool) -> String {
     } else {
         "D".into()
     }
+}
+
+/// 文件名安全化（.tmr 落盘用）：替换路径分隔符与非法字符。
+fn sanitize_filename(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect()
 }
 
 /// 按键配置：4K/7K 取对应表；其它列数用 4K 表截断/循环补足。
@@ -812,6 +849,160 @@ fn report(xruns: u64, elapsed: Duration, song_pos_ms: f64) {
         drift,
         xruns
     );
+}
+
+/// 菜单条目元信息（解析失败为 None，仍可列出）。
+type ChartMetaBrief = (Option<String>, Option<String>, Option<String>, Option<u8>);
+
+/// 选曲菜单（计划 M6 / §8 第 4 条）：扫描目录递归 *.osu，列表显示元信息，
+/// ↑/↓ 选择、Enter 游玩、q 退出；不做音频预览。
+pub fn run_menu(dir: PathBuf, full_redraw: bool) -> Result<()> {
+    let mut charts: Vec<(PathBuf, String)> = Vec::new();
+    collect_osu(&dir, &mut charts)?;
+    if charts.is_empty() {
+        anyhow::bail!("目录 {} 下未找到 .osu 铺面", dir.display());
+    }
+    // 解析元信息（失败标记，不阻塞列出）
+    let metas: Vec<ChartMetaBrief> = charts
+        .iter()
+        .map(|(p, _)| match parse_chart(p) {
+            Ok(c) => (
+                Some(c.meta.artist),
+                Some(c.meta.title),
+                Some(c.meta.version),
+                Some(c.key_count),
+            ),
+            Err(_) => (None, None, None, None),
+        })
+        .collect();
+
+    // TUI 列表
+    crossterm::terminal::enable_raw_mode().context("进入 raw mode 失败")?;
+    let mut stdout = std::io::stdout();
+    crossterm::execute!(
+        stdout,
+        crossterm::terminal::EnterAlternateScreen,
+        crossterm::cursor::Hide
+    )
+    .context("进入备用屏幕失败")?;
+    let result = (|| -> Result<()> {
+        let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
+        let support_2026 = probe_2026();
+        let mut selected = 0usize;
+        loop {
+            // 尺寸感知
+            if let Ok((w, h)) = crossterm::terminal::size() {
+                terminal.backend_mut().set_size(w, h);
+            }
+            terminal.draw(|f| {
+                let area = f.area();
+                let title = format!(
+                    "选曲（{} 张）   ↑/↓ 选择  Enter 游玩  q 退出",
+                    charts.len()
+                );
+                for (i, ch) in title.chars().enumerate() {
+                    let x = i as u16;
+                    if x < area.width {
+                        f.buffer_mut()[(x, area.y)].set_symbol(&ch.to_string());
+                    }
+                }
+                // 可见窗口：从 selected 附近开始
+                let win_h = (area.height as usize).saturating_sub(2);
+                let start = selected.saturating_sub(win_h / 2);
+                for row in 0..win_h {
+                    let idx = start + row;
+                    if idx >= charts.len() {
+                        break;
+                    }
+                    let (artist, title, version, keys) = &metas[idx];
+                    let line = match (artist, title, version, keys) {
+                        (Some(a), Some(t), Some(v), Some(k)) => format!("{a} - {t} [{v}]  {k}K"),
+                        _ => format!("（无法解析）{}", charts[idx].1),
+                    };
+                    let y = area.y + 1 + row as u16;
+                    if y >= area.bottom() {
+                        break;
+                    }
+                    let prefix = if idx == selected { "▶ " } else { "  " };
+                    let text = format!("{prefix}{line}");
+                    for (j, ch) in text.chars().enumerate() {
+                        let x = j as u16;
+                        if x < area.width {
+                            f.buffer_mut()[(x, y)].set_symbol(&ch.to_string());
+                        }
+                    }
+                }
+            })?;
+            terminal.backend_mut().flush_frame(support_2026)?;
+
+            // 按键：↑/↓/Enter/q（菜单无输入线程，主循环直读）
+            let mut action: Option<usize> = None; // Some(idx) = 游玩
+            let mut quit = false;
+            while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
+                if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
+                    match k.code {
+                        crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Char('k') => {
+                            selected = selected.saturating_sub(1);
+                        }
+                        crossterm::event::KeyCode::Down | crossterm::event::KeyCode::Char('j') => {
+                            selected = (selected + 1).min(charts.len() - 1);
+                        }
+                        crossterm::event::KeyCode::Enter => action = Some(selected),
+                        crossterm::event::KeyCode::Char('q')
+                        | crossterm::event::KeyCode::Esc => quit = true,
+                        _ => {}
+                    }
+                }
+            }
+            if quit {
+                break;
+            }
+            if let Some(idx) = action {
+                let path = charts[idx].0.clone();
+                // 退出菜单 TUI，进入游玩
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    crossterm::cursor::Show,
+                    crossterm::terminal::LeaveAlternateScreen
+                );
+                crossterm::terminal::disable_raw_mode().ok();
+                return run_play(path, false, None, full_redraw);
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        Ok(())
+    })();
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::cursor::Show,
+        crossterm::terminal::LeaveAlternateScreen
+    );
+    crossterm::terminal::disable_raw_mode().ok();
+    result
+}
+
+/// 递归收集目录下 .osu 文件（相对路径展示名）。
+fn collect_osu(dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
+    let entries = std::fs::read_dir(dir)
+        .with_context(|| format!("读取目录失败: {}", dir.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_osu(&path, out)?;
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("osu"))
+        {
+            let display = path
+                .strip_prefix(".")
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            out.push((path, display));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

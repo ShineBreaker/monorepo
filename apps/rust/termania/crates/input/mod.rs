@@ -11,15 +11,17 @@ use std::time::Instant;
 
 use ringbuf::{traits::*, HeapCons, HeapRb};
 
+use serde::{Deserialize, Serialize};
+
 /// 按键边沿。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeyEdge {
     Down,
     Up,
 }
 
 /// 输入事件：已换算为歌曲时间（尚未加 audio_offset；offset 在 Judge 侧加，便于回放）。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct InputEvent {
     pub song_time_ms: f64,
     pub lane: u8,
