@@ -1,8 +1,9 @@
-//! HUD（计划 §3.9 hud.rs）：三列布局（test/text_art.txt 草图）：
-//! - 左列 = Health 血条（顶）+ Combo 框（底）
-//! - 中列顶部 = 歌名/时间/能力警告 + F3 直方图
-//! - 右列 = 分数（顶）+ ACC + 详细判定框（底）
-//! - `JudgementBubble`：判定字显示在判定线上方（轨道中央）
+//! HUD（计划 §3.9 hud.rs，UI 重做）：三列布局（`test/text_art.txt` 草图 + lazer 打磨）：
+//! - 左列 = 厚血条（顶 3 行）+ 曲名/作者 + 状态行（时间/时钟/警告/F3）
+//! - 中列顶 = Combo 框（居中，落在轨道场上方）
+//! - 右列 = 分数（顶）+ 准确率 + 详细判定框（底）
+//! - `JudgementBubble`：判定字居中显示在轨道场正中
+//! - `Bg`：不透明底色 widget（遮挡终端背景图，修复背景溢出）
 
 use std::collections::VecDeque;
 
@@ -16,8 +17,24 @@ use crate::chart::model::Chart;
 use crate::judge::score::ScoreState;
 use crate::judge::{windows::Judgement, JudgeEvent};
 
-/// 左右状态面板宽度（字符列）：血条/Combo 框与分数/ACC/详细判定框的最小容纳宽度。
-pub const SIDE_PANEL_W: u16 = 20;
+/// 左右状态面板宽度（字符列）。
+pub const SIDE_PANEL_W: u16 = 22;
+/// 中列顶部 Combo 框占用行数（轨道场从其下方开始）。
+pub const COMBO_TOP_H: u16 = 4;
+
+/// 不透明底色：填满区域，杜绝终端背景图透出（「背景溢出」修复）。
+pub struct Bg(pub Color);
+
+impl Widget for Bg {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let s = Style::default().bg(self.0);
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                buf[(x, y)].set_symbol(" ").set_style(s);
+            }
+        }
+    }
+}
 
 /// 帧时间直方图（F3 切换）：固定 1ms 桶，记录最近 N 帧，统计 p50/p95/p99 与抖动。
 pub struct FrameStats {
@@ -110,7 +127,7 @@ fn judgement_label(je: &JudgeEvent) -> Option<(String, Style)> {
     }
 }
 
-/// 三列 HUD：左状态列 + 中列顶部信息 + 右状态列。
+/// 三列 HUD：左状态列 + 中列顶 Combo + 右状态列。
 pub struct Hud<'a> {
     pub chart: &'a Chart,
     pub song_pos_ms: f64,
@@ -122,7 +139,7 @@ pub struct Hud<'a> {
     pub score: &'a ScoreState,
     /// 最近判定事件（JudgementBubble 用；主循环负责 0.8s 衰减裁剪）
     pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
-    /// 暂停中（顶部时间前显示）
+    /// 暂停中（状态行显示）
     pub paused: bool,
     /// 最近 hitsound 触发延迟（ms，F3 显示）
     pub hitsound_delay_ms: f64,
@@ -147,23 +164,18 @@ impl Widget for Hud<'_> {
             area.height,
         );
         self.render_left(left, buf);
-        self.render_top(center, buf);
+        self.render_combo(center, buf);
         self.render_right(right, buf);
     }
 }
 
 impl Hud<'_> {
-    /// 左列：行 0 Health 血条；底部 4 行 Combo 框。
+    /// 左列：厚血条（3 行）+ 曲名/作者 + 状态行。
     fn render_left(&self, area: Rect, buf: &mut Buffer) {
         if area.height < 6 {
             return;
         }
-        // 血条（横向）：`Health ` 标签 + 剩余宽度条
-        let label_w = "Health ".len() as u16;
-        let bar_w = area.width.saturating_sub(label_w).max(4) as usize;
         let hp = self.score.hp.clamp(0.0, 1.0);
-        let filled = ((hp * bar_w as f64).round() as usize).min(bar_w);
-        let bar = "█".repeat(filled) + &"░".repeat(bar_w - filled);
         let hp_color = if hp > 0.5 {
             Color::LightGreen
         } else if hp > 0.25 {
@@ -171,135 +183,160 @@ impl Hud<'_> {
         } else {
             Color::LightRed
         };
+        // 行 0：标签 + 百分比
         Paragraph::new(Line::from(vec![
             Span::styled(
-                "Health ",
+                "Health",
                 Style::default()
                     .fg(Color::White)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(bar, Style::default().fg(hp_color)),
+            Span::styled(
+                format!(" {:>5.1}%", hp * 100.0),
+                Style::default().fg(hp_color),
+            ),
         ]))
         .render(Rect::new(area.x, area.y, area.width, 1), buf);
+        // 行 1-2：厚血条（满宽）
+        let bar_w = area.width as usize;
+        let filled = ((hp * bar_w as f64).round() as usize).min(bar_w);
+        for row in 1..3 {
+            let y = area.y + row;
+            if y >= area.bottom() {
+                break;
+            }
+            let bar = "█".repeat(filled) + &"░".repeat(bar_w.saturating_sub(filled));
+            Paragraph::new(Span::styled(
+                bar,
+                Style::default().fg(hp_color).bg(Color::Rgb(30, 32, 38)),
+            ))
+            .render(Rect::new(area.x, y, area.width, 1), buf);
+        }
 
-        // Combo 框（底部 4 行）：标签 + 当前连击
-        let cb = Rect::new(
-            area.x,
-            area.bottom().saturating_sub(4),
-            area.width,
-            4,
+        // 曲名 / 作者-难度（截断到面板宽）
+        let w = area.width as usize;
+        let title: String = self.chart.meta.title.chars().take(w).collect();
+        let sub = format!("{} [{}]", self.chart.meta.artist, self.chart.meta.version);
+        let sub: String = sub.chars().take(w).collect();
+        Paragraph::new(Span::styled(
+            title,
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .render(Rect::new(area.x, area.y + 3, area.width, 1), buf);
+        Paragraph::new(Span::styled(sub, Style::default().fg(Color::DarkGray)))
+            .render(Rect::new(area.x, area.y + 4, area.width, 1), buf);
+
+        // 状态行：时间 / 时钟 / 警告 / 暂停
+        let clock = if self.audio_fallback { "模拟" } else { "音频" };
+        let mut status = format!(
+            "{:>5.1}/{:.1}s 时钟:{}",
+            self.song_pos_ms / 1000.0,
+            self.total_ms / 1000.0,
+            clock
         );
+        if self.paused {
+            status = format!("⏸ {status}");
+        }
+        let status: String = status.chars().take(w).collect();
+        Paragraph::new(Span::styled(status, Style::default().fg(Color::DarkGray)))
+            .render(Rect::new(area.x, area.y + 5, area.width, 1), buf);
+        if !self.kitty_ok {
+            let warn: String = "⚠ 无 Release：LN 尾判靠超时"
+                .chars()
+                .take(w)
+                .collect();
+            Paragraph::new(Span::styled(
+                warn,
+                Style::default().fg(Color::LightYellow),
+            ))
+            .render(Rect::new(area.x, area.y + 6, area.width, 1), buf);
+        }
+        // F3 直方图（紧凑两行）
+        if self.stats.visible {
+            let l1 = format!(
+                "F3 p50 {:.1} p95 {:.1} p99 {:.1}",
+                self.stats.percentile(0.50),
+                self.stats.percentile(0.95),
+                self.stats.percentile(0.99),
+            );
+            let l2 = format!(
+                "jit {:.1} hs {:.1} ({}f)",
+                self.stats.percentile(0.99) - self.stats.percentile(0.50),
+                self.hitsound_delay_ms,
+                self.stats.count,
+            );
+            Paragraph::new(Span::styled(l1, Style::default().fg(Color::LightYellow)))
+                .render(Rect::new(area.x, area.y + 7, area.width, 1), buf);
+            Paragraph::new(Span::styled(l2, Style::default().fg(Color::LightYellow)))
+                .render(Rect::new(area.x, area.y + 8, area.width, 1), buf);
+        }
+    }
+
+    /// 中列顶：Combo 框（居中，落在轨道场上方 COMBO_TOP_H 行内）。
+    fn render_combo(&self, area: Rect, buf: &mut Buffer) {
+        if area.width < 8 || area.height < COMBO_TOP_H {
+            return;
+        }
+        let bw = 16u16.min(area.width.saturating_sub(2));
+        let bx = area.x + area.width.saturating_sub(bw) / 2;
+        let cb = Rect::new(bx, area.y + 1, bw, 3);
         Block::bordered()
             .border_style(Style::default().fg(Color::DarkGray))
             .render(cb, buf);
-        let inner = Rect::new(cb.x + 1, cb.y + 1, cb.width.saturating_sub(2), 2);
-        Paragraph::new(Line::from(Span::styled(
+        let inner = Rect::new(cb.x + 1, cb.y, cb.width.saturating_sub(2), 1);
+        Paragraph::new(Span::styled(
             "Combo",
             Style::default().fg(Color::DarkGray),
-        )))
-        .render(Rect::new(inner.x, inner.y, inner.width, 1), buf);
-        Paragraph::new(Line::from(Span::styled(
+        ))
+        .alignment(Alignment::Center)
+        .render(inner, buf);
+        let inner2 = Rect::new(cb.x + 1, cb.y + 1, cb.width.saturating_sub(2), 1);
+        Paragraph::new(Span::styled(
             format!("{}", self.score.combo),
             Style::default()
                 .fg(Color::LightCyan)
                 .add_modifier(Modifier::BOLD),
-        )))
+        ))
         .alignment(Alignment::Center)
-        .render(Rect::new(inner.x, inner.y + 1, inner.width, 1), buf);
+        .render(inner2, buf);
     }
 
-    /// 中列顶部：行 0 歌名（左）+ 时间/警告（右）；行 1 F3 直方图。
-    fn render_top(&self, area: Rect, buf: &mut Buffer) {
-        if area.width == 0 {
-            return;
-        }
-        let title = format!(
-            "{} - {} [{}]",
-            self.chart.meta.artist, self.chart.meta.title, self.chart.meta.version
-        );
-        let mut right = format!(
-            "t={:.1}/{:.1}s {}",
-            self.song_pos_ms / 1000.0,
-            self.total_ms / 1000.0,
-            if self.audio_fallback {
-                "时钟:模拟"
-            } else {
-                "时钟:音频"
-            }
-        );
-        if !self.kitty_ok {
-            right = format!("⚠ {right}");
-        }
-        if self.paused {
-            right = format!("⏸ {right}");
-        }
-        let right_w = right.chars().count() as u16;
-        let title_max = area.width.saturating_sub(right_w + 2) as usize;
-        let title: String = title.chars().take(title_max).collect();
-        let pad = area
-            .width
-            .saturating_sub(title.chars().count() as u16 + right_w);
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                title,
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" ".repeat(pad as usize)),
-            Span::styled(right, Style::default().fg(Color::DarkGray)),
-        ]))
-        .render(Rect::new(area.x, area.y, area.width, 1), buf);
-
-        // F3 直方图（行 1）
-        if self.stats.visible && area.height >= 2 {
-            let line = format!(
-                "F3 avg {:.2} p50 {:.2} p95 {:.2} p99 {:.2} jit {:.2} hs {:.2} [{}]",
-                self.stats.avg(),
-                self.stats.percentile(0.50),
-                self.stats.percentile(0.95),
-                self.stats.percentile(0.99),
-                self.stats.percentile(0.99) - self.stats.percentile(0.50),
-                self.hitsound_delay_ms,
-                if self.stats.count == 0 {
-                    "..".to_string()
-                } else {
-                    format!("{}帧", self.stats.count)
-                }
-            );
-            Paragraph::new(Span::styled(line, Style::default().fg(Color::LightYellow)))
-                .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
-        }
-    }
-
-    /// 右列：行 0 分数（右对齐）；行 2-3 ACC；底部 9 行详细判定框。
+    /// 右列：分数（顶，右对齐）+ 准确率 + 详细判定框（底）。
     fn render_right(&self, area: Rect, buf: &mut Buffer) {
         if area.height < 10 {
             return;
         }
-        // 分数（右对齐）
-        Paragraph::new(Line::from(Span::styled(
-            format!("分数 {}", self.score.score_v2()),
+        // 分数（右对齐，大号）
+        Paragraph::new(Span::styled(
+            format!("{:>8}", self.score.score_v2()),
             Style::default()
-                .fg(Color::LightCyan)
+                .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
-        )))
+        ))
         .alignment(Alignment::Right)
         .render(Rect::new(area.x, area.y, area.width, 1), buf);
-
-        // ACC
-        Paragraph::new(Line::from(Span::styled(
-            "ACC",
+        Paragraph::new(Span::styled(
+            "SCORE",
             Style::default().fg(Color::DarkGray),
-        )))
-        .render(Rect::new(area.x, area.y + 2, area.width, 1), buf);
-        Paragraph::new(Line::from(Span::styled(
+        ))
+        .alignment(Alignment::Right)
+        .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
+        // 准确率
+        Paragraph::new(Span::styled(
             format!("{:.2}%", self.score.acc() * 100.0),
             Style::default()
                 .fg(Color::LightCyan)
                 .add_modifier(Modifier::BOLD),
-        )))
-        .alignment(Alignment::Center)
+        ))
+        .alignment(Alignment::Right)
+        .render(Rect::new(area.x, area.y + 2, area.width, 1), buf);
+        Paragraph::new(Span::styled(
+            "ACC",
+            Style::default().fg(Color::DarkGray),
+        ))
+        .alignment(Alignment::Right)
         .render(Rect::new(area.x, area.y + 3, area.width, 1), buf);
 
         // 详细判定框（底部 9 行：边框 2 + 标题 1 + 六档判定）
@@ -312,8 +349,15 @@ impl Hud<'_> {
         Block::bordered()
             .border_style(Style::default().fg(Color::DarkGray))
             .render(db, buf);
+        let inner_w = db.width.saturating_sub(2) as usize;
         let rows: [(String, u64, Style); 7] = [
-            ("详细判定".into(), 0, Style::default().fg(Color::LightYellow).add_modifier(Modifier::BOLD)),
+            (
+                "详细判定".into(),
+                0,
+                Style::default()
+                    .fg(Color::LightYellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
             ("MAX".into(), self.score.n_max, judgement_style(Judgement::Max)),
             ("300".into(), self.score.n_300, judgement_style(Judgement::Perfect300)),
             ("200".into(), self.score.n_200, judgement_style(Judgement::Good200)),
@@ -326,7 +370,7 @@ impl Hud<'_> {
             let text = if i == 0 {
                 label.clone()
             } else {
-                format!("{label:<5}{n:>11}")
+                right_padded(label, &format!("{n}"), inner_w)
             };
             Paragraph::new(Line::from(Span::styled(text, *style)))
                 .render(Rect::new(db.x + 1, y, db.width.saturating_sub(2), 1), buf);
@@ -334,15 +378,26 @@ impl Hud<'_> {
     }
 }
 
-/// 判定字气泡：显示最近一个判定在判定线正上方（轨道中央）。
-/// 判定线 = area.bottom()-3（见 playfield.rs），字在其上 6 行。
+/// 左标签 + 右数字，中间空格填充到 `width`（超宽则截断标签）。
+fn right_padded(label: &str, num: &str, width: usize) -> String {
+    let nw = num.chars().count();
+    if nw >= width {
+        return num.chars().take(width).collect();
+    }
+    let lw = width - nw;
+    let lab: String = label.chars().take(lw).collect();
+    let pad = lw.saturating_sub(lab.chars().count());
+    format!("{}{}{}", lab, " ".repeat(pad), num)
+}
+
+/// 判定字气泡：显示最近一个判定在轨道场正中（居中）。
 pub struct JudgementBubble<'a> {
     pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
 }
 
 impl Widget for JudgementBubble<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        if area.width == 0 {
+        if area.width == 0 || area.height == 0 {
             return;
         }
         let Some((label, style)) = self
@@ -352,11 +407,14 @@ impl Widget for JudgementBubble<'_> {
         else {
             return;
         };
-        let y = area.bottom().saturating_sub(9);
+        let y = area.y + area.height / 2;
         let len = label.chars().count() as u16;
         let x = (area.x + area.width / 2).saturating_sub(len / 2);
-        Paragraph::new(Line::from(Span::styled(label, style)))
-            .render(Rect::new(x, y, len.max(1), 1), buf);
+        Paragraph::new(Line::from(Span::styled(
+            label,
+            style.add_modifier(Modifier::BOLD),
+        )))
+        .render(Rect::new(x, y, len.max(1).min(area.width), 1), buf);
     }
 }
 
@@ -408,5 +466,14 @@ mod tests {
     fn bubble_ignores_ghost_tap() {
         let je = JudgeEvent::GhostTap { lane: 2 };
         assert!(judgement_label(&je).is_none());
+    }
+
+    #[test]
+    fn right_padded_aligns() {
+        // width=10, num="123"(3) → label 区 7 列：MAX(3)+4 空格
+        assert_eq!(right_padded("MAX", "123", 10), "MAX    123");
+        assert_eq!(right_padded("MISS", "0", 6), "MISS 0");
+        // 数字超宽：截断到 width
+        assert_eq!(right_padded("X", "12345", 3), "123");
     }
 }

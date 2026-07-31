@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::Terminal;
 use ratatui::backend::Backend as _;
 
@@ -24,7 +26,7 @@ use crate::config::Config;
 use crate::input::{self, ControlEvent, InputThread, SongClock};
 use crate::judge::{Judge, JudgeEvent};
 use crate::render::backend::{probe_2026, BufferedBackend};
-use crate::render::hud::{FrameStats, Hud, JudgementBubble, SIDE_PANEL_W};
+use crate::render::hud::{Bg, FrameStats, Hud, JudgementBubble, COMBO_TOP_H, SIDE_PANEL_W};
 use crate::render::playfield::Playfield;
 use crate::replay::Recorder;
 
@@ -96,9 +98,96 @@ impl SongClock for SimClock {
     }
 }
 
+/// 单次尝试的音频资源。重试时整体重建 → 音乐从 0 重播、且旧流随 guard drop 停止（杜绝双流）。
+struct AudioAttempt {
+    clock: Arc<dyn SongClock>,
+    playback: Playback,
+    mixer: Arc<Mutex<crate::audio::mixer::Mixer>>,
+    bank: Arc<crate::audio::hitsound::HitsoundBank>,
+    trigger_tx: ringbuf::HeapProd<crate::audio::hitsound::Trigger>,
+}
+
+/// 尝试构建音频会话；任一步失败返回 None（调用方降级墙钟模拟）。
+fn try_build_audio(chart: &Chart, config: &Config) -> Option<AudioAttempt> {
+    let device_rate = match Playback::device_sample_rate() {
+        Ok(r) => r,
+        Err(_) => {
+            tracing::warn!("无音频设备，降级墙钟模拟时钟");
+            return None;
+        }
+    };
+    let bank = match crate::audio::hitsound::load_bank(
+        &chart.dir,
+        &chart.meta.audio_filename,
+        device_rate,
+    ) {
+        Ok(b) => Arc::new(b),
+        Err(e) => {
+            tracing::warn!(err = %e, "hitsound 加载失败，静默");
+            Arc::new(crate::audio::hitsound::HitsoundBank::empty())
+        }
+    };
+    tracing::info!(samples = bank.len(), "hitsound 样本数");
+    let (trigger_tx, trigger_rx) = ringbuf::HeapRb::new(64).split();
+    let mut mixer = crate::audio::mixer::Mixer::new(trigger_rx);
+    mixer.set_bank(Arc::new(bank.samples().to_vec()));
+    let mixer = Arc::new(Mutex::new(mixer));
+    let decoded = match decode_file(&chart.audio_path, device_rate) {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(err = %e, "解码音频失败，降级墙钟模拟时钟");
+            return None;
+        }
+    };
+    let playback = match Playback::start_with_mixer(
+        Arc::new(decoded),
+        (config.game.volume_music * config.game.volume_master) as f32,
+        Arc::clone(&mixer),
+    ) {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(err = %e, "启动音频失败，降级墙钟模拟时钟");
+            return None;
+        }
+    };
+    let clock: Arc<dyn SongClock> = Arc::clone(&playback.clock) as Arc<dyn SongClock>;
+    Some(AudioAttempt {
+        clock,
+        playback,
+        mixer,
+        bank,
+        trigger_tx,
+    })
+}
+
+/// 帧循环返回：Done=正常结束/退出（结算屏已处理）；Retry=请求重开本谱。
+#[derive(PartialEq, Eq)]
+pub enum RunResult {
+    Done,
+    Retry,
+}
+
+/// 帧主循环的退出原因（run_frame_loop 内部）。
+enum FrameExit {
+    /// q / 3：退出（不弹结算）
+    Quit,
+    /// 曲终或 hp 归零：弹结算（rank, is_fail）
+    End(String, bool),
+    /// r / 2（暂停菜单）：重开本谱
+    Retry,
+}
+
 /// 游玩入口：加载配置与铺面 → 初始化音频（失败降级墙钟）→ 帧循环。
 /// `autoplay = true` 时主线程到点生成 autoplay 事件并入同一判定管线。
-pub fn run_play(chart_path: PathBuf, autoplay: bool, input_backend_override: Option<String>, full_redraw: bool) -> Result<()> {
+///
+/// 外层 `loop` 支撑「重试」：每次尝试重建音频/时钟；Retry 时 guard 在迭代末 drop
+/// （旧音频流停止）后 `continue`，从 0 重播，绝不会双流叠加。
+pub fn run_play(
+    chart_path: PathBuf,
+    autoplay: bool,
+    input_backend_override: Option<String>,
+    full_redraw: bool,
+) -> Result<()> {
     let mut config = Config::load_default()?;
     if let Some(b) = input_backend_override {
         config.input.backend = b;
@@ -134,80 +223,54 @@ pub fn run_play(chart_path: PathBuf, autoplay: bool, input_backend_override: Opt
         .fold(0.0, f64::max)
         + 2000.0; // 曲末 + 2s 收尾
 
-    // 音频：优先设备采样率播放（含 hitsound 混音）；失败降级墙钟模拟
     let support_2026 = probe_2026();
     tracing::info!(support_2026, "终端能力探测");
-    if let Ok(device_rate) = Playback::device_sample_rate() {
-        // hitsound 样本加载（重采样到设备采样率）
-        let bank = match crate::audio::hitsound::load_bank(
-            &chart.dir,
-            &chart.meta.audio_filename,
-            device_rate,
-        ) {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::warn!(err = %e, "hitsound 加载失败，静默");
-                crate::audio::hitsound::HitsoundBank::empty()
-            }
+
+    // 重试循环：每次尝试重建音频会话（重试从 0 重播，无双流）
+    loop {
+        let res = if let Some(att) = try_build_audio(&chart, &config) {
+            let clock = att.clock; // playback.clock 的 Arc 克隆，guard 接管 playback 后仍有效
+            let guard = PlaybackGuard(att.playback);
+            run_frame_loop(
+                &config,
+                &chart,
+                clock,
+                total_ms,
+                support_2026,
+                autoplay,
+                false,
+                Some(&guard.0),
+                Some(att.mixer),
+                Some(att.bank),
+                Some(att.trigger_tx),
+                chart_path.as_path(),
+                full_redraw,
+            )?
+            // guard 在此 drop → 旧音频流停止
+        } else {
+            let clock: Arc<dyn SongClock> = Arc::new(SimClock::new());
+            run_frame_loop(
+                &config,
+                &chart,
+                clock,
+                total_ms,
+                support_2026,
+                autoplay,
+                true,
+                None,
+                None,
+                None,
+                None,
+                chart_path.as_path(),
+                full_redraw,
+            )?
         };
-        tracing::info!(samples = bank.len(), "hitsound 样本数");
-        let (trigger_tx, trigger_rx) = ringbuf::HeapRb::new(64).split();
-        let mut mixer = crate::audio::mixer::Mixer::new(trigger_rx);
-        mixer.set_bank(Arc::new(bank.samples().to_vec()));
-        let mixer = Arc::new(Mutex::new(mixer));
-        match decode_file(&chart.audio_path, device_rate)
-            .context("解码音频失败")
-            .and_then(|d| {
-                Playback::start_with_mixer(
-                    Arc::new(d),
-                    (config.game.volume_music * config.game.volume_master) as f32,
-                    Arc::clone(&mixer),
-                )
-                .context("启动音频失败")
-            }) {
-            Ok(pb) => {
-                let clock: Arc<dyn SongClock> = Arc::clone(&pb.clock) as Arc<dyn SongClock>;
-                // Playback 持有流，必须活过整个循环
-                let guard = PlaybackGuard(pb);
-                return run_frame_loop(
-                    &config,
-                    &chart,
-                    clock,
-                    total_ms,
-                    support_2026,
-                    autoplay,
-                    false,
-                    Some(&guard.0),
-                    Some(mixer),
-                    Some(Arc::new(bank)),
-                    Some(trigger_tx),
-                    chart_path.as_path(),
-                    full_redraw,
-                );
-            }
-            Err(e) => {
-                tracing::warn!(err = %e, "音频不可用，降级墙钟模拟时钟");
-            }
+        if res == RunResult::Retry {
+            tracing::info!("重试本谱");
+            continue;
         }
-    } else {
-        tracing::warn!("无音频设备，降级墙钟模拟时钟");
+        return Ok(());
     }
-    let clock: Arc<dyn SongClock> = Arc::new(SimClock::new());
-    run_frame_loop(
-        &config,
-        &chart,
-        clock,
-        total_ms,
-        support_2026,
-        autoplay,
-        true,
-        None,
-        None,
-        None,
-        None,
-        chart_path.as_path(),
-        full_redraw,
-    )
 }
 
 /// 持有 cpal 流防止 drop（流在 drop 时停止）
@@ -232,7 +295,7 @@ fn run_frame_loop(
     mut trigger_tx: Option<ringbuf::HeapProd<crate::audio::hitsound::Trigger>>,
     chart_path: &Path,
     full_redraw: bool,
-) -> Result<()> {
+) -> Result<RunResult> {
     let mut clock = clock;
     // 音频时钟健康检查：cpal 在无声卡/虚拟设备环境可能回调不触发（song_pos 冻结）。
     // 冻结 >2s 且未到曲末 → 降级墙钟模拟（保留进度续跑），保证可玩。
@@ -294,7 +357,7 @@ fn run_frame_loop(
                 _ => true, // auto：尝试 evdev，失败回落 Kitty
             };
             if want_evdev {
-                match crate::input::evdev::open_keyboard(&key_map) {
+                match crate::input::evdev::open_keyboard(&key_map, Arc::clone(&controls)) {
                     Ok(b) => {
                         tracing::info!("使用 evdev 输入后端");
                         backend = Some(Box::new(b));
@@ -342,7 +405,7 @@ fn run_frame_loop(
         crossterm::cursor::Hide
     )
     .context("进入备用屏幕失败")?;
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<RunResult> {
         let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
         let mut stats = FrameStats::new();
         let frame_epoch = Instant::now();
@@ -355,8 +418,8 @@ fn run_frame_loop(
         let audio_offset = config.game.audio_offset_ms;
         // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
         let mut paused = false;
-        // 结算原因（loop 表达式携带）：(rank, is_fail)
-        let result_rank: Option<(String, bool)> = loop {
+        // 帧主循环退出原因（loop 表达式携带）
+        let frame_exit: FrameExit = loop {
             // 绝对时间帧 pacing（整数纳秒累加，避免浮点漂移，计划 §9 第 14 条）
             next_ns += frame_period_ns;
             sleep_until_ns(next_ns, frame_epoch);
@@ -379,6 +442,18 @@ fn run_frame_loop(
                         match k.code {
                             crossterm::event::KeyCode::Char('q') => ctl.push(ControlEvent::Quit),
                             crossterm::event::KeyCode::Esc => ctl.push(ControlEvent::Pause),
+                            crossterm::event::KeyCode::Char('r') => {
+                                ctl.push(ControlEvent::Retry)
+                            }
+                            crossterm::event::KeyCode::Char('1') => {
+                                ctl.push(ControlEvent::Digit(1))
+                            }
+                            crossterm::event::KeyCode::Char('2') => {
+                                ctl.push(ControlEvent::Digit(2))
+                            }
+                            crossterm::event::KeyCode::Char('3') => {
+                                ctl.push(ControlEvent::Digit(3))
+                            }
                             crossterm::event::KeyCode::F(3) => {
                                 ctl.push(ControlEvent::ToggleStats)
                             }
@@ -387,31 +462,48 @@ fn run_frame_loop(
                     }
                 }
             }
-            let mut quit = false;
+            // 控制事件语义（暂停菜单 = 模态）：
+            //   游玩中：q=退出；Esc=暂停；F3=直方图；r/1/2/3 忽略（保留键，不抢 lane）
+            //   暂停中：Esc/1=继续；r/2=重试；q/3=退出；F3=直方图
+            let mut exit: Option<FrameExit> = None;
             for c in ctl {
                 match c {
-                    ControlEvent::Quit => quit = true,
+                    ControlEvent::Quit => exit = Some(FrameExit::Quit),
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
                     ControlEvent::Pause => {
-                        paused = !paused;
                         if paused {
-                            clock.pause();
-                            if let Some(pb) = playback {
-                                let _ = pb.pause();
-                            }
-                            tracing::info!("暂停");
-                        } else {
+                            // 继续
+                            paused = false;
                             clock.resume();
                             if let Some(pb) = playback {
                                 let _ = pb.resume();
                             }
                             tracing::info!("恢复");
+                        } else {
+                            paused = true;
+                            clock.pause();
+                            if let Some(pb) = playback {
+                                let _ = pb.pause();
+                            }
+                            tracing::info!("暂停");
                         }
                     }
+                    ControlEvent::Retry if paused => exit = Some(FrameExit::Retry),
+                    ControlEvent::Digit(1) if paused => {
+                        paused = false;
+                        clock.resume();
+                        if let Some(pb) = playback {
+                            let _ = pb.resume();
+                        }
+                        tracing::info!("恢复");
+                    }
+                    ControlEvent::Digit(2) if paused => exit = Some(FrameExit::Retry),
+                    ControlEvent::Digit(3) if paused => exit = Some(FrameExit::Quit),
+                    _ => {} // 游玩中的 r/数字键：忽略（保留键）
                 }
             }
-            if quit {
-                break None;
+            if let Some(e) = exit {
+                break e;
             }
 
             if !paused {
@@ -483,7 +575,7 @@ fn run_frame_loop(
 
                 // Fail 检查（计划 §3.5：hp == 0 → Fail；autoplay 回归可关）
                 if config.game.fail_enabled && judge.score().hp <= 0.0 {
-                    break Some((rank(judge.score(), true), true));
+                    break FrameExit::End(rank(judge.score(), true), true);
                 }
             }
 
@@ -492,14 +584,25 @@ fn run_frame_loop(
                 terminal.backend_mut().clear()?; // Ghostty 2026+增量异常兜底（§3.9）
             }
             let visual_pos = song_pos + config.game.visual_offset_ms;
+            let acc_now = judge.score().acc() * 100.0;
+            let progress = (song_pos / total_ms).clamp(0.0, 1.0);
             terminal.draw(|f| {
                 let area = f.area();
-                // 三列布局（text_art 草图）：左状态列 + 中列轨道 + 右状态列
+                // 0) 不透明底色：遮挡终端背景图（修复「背景溢出」）
+                f.render_widget(Bg(Color::Rgb(8, 9, 12)), area);
+                // 三列布局（text_art 草图）：左状态列 + 中列 + 右状态列
                 let center = ratatui::layout::Rect::new(
                     area.x + SIDE_PANEL_W,
                     area.y,
                     area.width.saturating_sub(SIDE_PANEL_W * 2),
                     area.height,
+                );
+                // 轨道场：中列去掉顶部 Combo 框高度（避免压住 combo）
+                let play = ratatui::layout::Rect::new(
+                    center.x,
+                    center.y + COMBO_TOP_H,
+                    center.width,
+                    center.height.saturating_sub(COMBO_TOP_H),
                 );
                 f.render_widget(
                     Hud {
@@ -527,26 +630,18 @@ fn run_frame_loop(
                 );
                 f.render_widget(
                     Playfield::new(chart.key_count, &chart.notes, &map, visual_pos),
-                    center,
+                    play,
                 );
-                // 判定字气泡：判定线上方轨道中央
+                // 判定字气泡：轨道场正中
                 f.render_widget(
                     JudgementBubble {
                         recent_judgements: &recent_judgements,
                     },
-                    center,
+                    play,
                 );
-                // 暂停覆盖（计划 §2.2：HUD 明示）
+                // 暂停模态（lazer 风格：标题 + 三色按钮 + 统计页脚）
                 if paused {
-                    let mid = (area.width / 2).saturating_sub(3);
-                    let mid_y = area.y + area.height / 2;
-                    let text = "⏸ PAUSED (Esc 继续)";
-                    for (i, ch) in text.chars().enumerate() {
-                        let x = mid + i as u16;
-                        if x < area.width {
-                            f.buffer_mut()[(x, mid_y)].set_symbol(&ch.to_string());
-                        }
-                    }
+                    render_pause_modal(area, f.buffer_mut(), progress, acc_now);
                 }
             })?;
             // 2026 包裹 + 单次 write
@@ -560,7 +655,7 @@ fn run_frame_loop(
             // 结束条件：曲末 + 2s（或用户退出）
             if song_pos >= total_ms {
                 std::thread::sleep(Duration::from_millis(300));
-                break Some((rank(judge.score(), false), false));
+                break FrameExit::End(rank(judge.score(), false), false);
             }
         };
 
@@ -579,74 +674,82 @@ fn run_frame_loop(
             recorder.save(Path::new(&fname))?;
         }
 
-        // 结算屏（M4）：判定计数 / ACC / 分数 / 评级；q/Esc/任意键退出
-        if let Some((r, is_fail)) = result_rank {
-            let s = judge.score();
-            loop {
-                // 控制事件（退出结算屏）
-                let mut ctl = Vec::new();
-                if let Some(it) = &mut input_thread {
-                    it.poll_controls(&mut ctl);
-                } else {
-                    while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
-                        if let crossterm::event::Event::Key(_) = crossterm::event::read()? {
-                            ctl.push(ControlEvent::Quit);
-                        }
-                    }
-                }
-                if !ctl.is_empty() {
-                    break;
-                }
-                terminal.draw(|f| {
-                    let area = f.area();
-                    let lines = [
-                        format!(
-                            "{} {}",
-                            if is_fail { "FAILED" } else { "CLEAR" },
-                            r
-                        ),
-                        format!("ACC {:.2}%   分数 {}", s.acc() * 100.0, s.score_v2()),
-                        format!(
-                            "MAX {}   300 {}   200 {}   100 {}   50 {}   MISS {}",
-                            s.n_max, s.n_300, s.n_200, s.n_100, s.n_50, s.n_miss
-                        ),
-                        format!("combo {}/{}   （q 或任意键退出）", s.combo, s.max_combo),
-                    ];
-                    for (i, line) in lines.iter().enumerate() {
-                        let y = area.y + area.height / 2 - 2 + i as u16;
-                        if y >= area.bottom() {
-                            break;
-                        }
-                        for (j, ch) in line.chars().enumerate() {
-                            let x = (area.width / 2).saturating_sub(line.chars().count() as u16 / 2)
-                                + j as u16;
-                            if x < area.width {
-                                f.buffer_mut()[(x, y)].set_symbol(&ch.to_string());
+        // 结算屏 / 重试：依帧循环退出原因分流
+        let mut final_result = RunResult::Done;
+        match frame_exit {
+            FrameExit::Retry => {
+                // 暂停菜单选「重试」：不弹结算、不打印摘要，直接重开
+                final_result = RunResult::Retry;
+            }
+            FrameExit::Quit => {
+                // q 退出：不弹结算（保留原行为），仅 stdout 摘要
+            }
+            FrameExit::End(r, is_fail) => {
+                // 结算面板：R/2 重试，其余任意键退出
+                let mut retry = false;
+                loop {
+                    let mut ctl = Vec::new();
+                    if let Some(it) = &mut input_thread {
+                        it.poll_controls(&mut ctl);
+                    } else {
+                        while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
+                            if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
+                                match k.code {
+                                    crossterm::event::KeyCode::Char('r')
+                                    | crossterm::event::KeyCode::Char('2') => {
+                                        ctl.push(ControlEvent::Retry)
+                                    }
+                                    _ => ctl.push(ControlEvent::Quit),
+                                }
                             }
                         }
                     }
-                })?;
-                terminal.backend_mut().flush_frame(support_2026)?;
-                std::thread::sleep(Duration::from_millis(30));
+                    let mut done = false;
+                    for c in ctl {
+                        match c {
+                            ControlEvent::Retry | ControlEvent::Digit(2) => {
+                                retry = true;
+                                done = true;
+                            }
+                            _ => done = true,
+                        }
+                    }
+                    if done {
+                        break;
+                    }
+                    terminal.draw(|f| {
+                        let area = f.area();
+                        f.render_widget(Bg(Color::Rgb(8, 9, 12)), area);
+                        render_results_panel(area, f.buffer_mut(), chart, judge.score(), &r, is_fail);
+                    })?;
+                    terminal.backend_mut().flush_frame(support_2026)?;
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                if retry {
+                    final_result = RunResult::Retry;
+                }
             }
         }
+
         terminal.backend_mut().flush_frame(false)?;
-        // 结算摘要（stdout，终端恢复后可见）
-        let s = judge.score();
-        println!(
-            "结算: ACC {:.2}%  分数 {}  MAX {}  300 {}  200 {}  100 {}  50 {}  MISS {}  combo {}/{}",
-            s.acc() * 100.0,
-            s.score_v2(),
-            s.n_max,
-            s.n_300,
-            s.n_200,
-            s.n_100,
-            s.n_50,
-            s.n_miss,
-            s.combo,
-            s.max_combo,
-        );
-        Ok(())
+        // 结算摘要（stdout，终端恢复后可见；重试时不打印，避免循环中刷屏）
+        if final_result != RunResult::Retry {
+            let s = judge.score();
+            println!(
+                "结算: ACC {:.2}%  分数 {}  MAX {}  300 {}  200 {}  100 {}  50 {}  MISS {}  combo {}/{}",
+                s.acc() * 100.0,
+                s.score_v2(),
+                s.n_max,
+                s.n_300,
+                s.n_200,
+                s.n_100,
+                s.n_50,
+                s.n_miss,
+                s.combo,
+                s.max_combo,
+            );
+        }
+        Ok(final_result)
     })();
 
     // 恢复终端
@@ -943,41 +1046,69 @@ pub fn run_menu(dir: PathBuf, full_redraw: bool) -> Result<()> {
             }
             terminal.draw(|f| {
                 let area = f.area();
-                let title = format!(
-                    "选曲（{} 张）   ↑/↓ 选择  Enter 游玩  q 退出",
-                    charts.len()
+                let buf = f.buffer_mut();
+                // 不透明底色（修复背景溢出）
+                fill_rect(buf, area, Color::Rgb(8, 9, 12));
+                // 顶栏
+                let head_bg = Color::Rgb(20, 24, 34);
+                fill_rect(buf, Rect::new(area.x, area.y, area.width, 1), head_bg);
+                let title = format!("term-mania   选曲  ({})", charts.len());
+                buf.set_string(
+                    area.x + 1,
+                    area.y,
+                    truncate_disp(&title, area.width.saturating_sub(2)),
+                    Style::default()
+                        .fg(Color::White)
+                        .bg(head_bg)
+                        .add_modifier(Modifier::BOLD),
                 );
-                for (i, ch) in title.chars().enumerate() {
-                    let x = i as u16;
-                    if x < area.width {
-                        f.buffer_mut()[(x, area.y)].set_symbol(&ch.to_string());
-                    }
+                let hint = "Up/Down 选择  Enter 游玩  q 退出";
+                let hw = disp_width(hint);
+                if hw + 2 < area.width {
+                    buf.set_string(
+                        area.right().saturating_sub(hw + 1),
+                        area.y,
+                        hint,
+                        Style::default().fg(Color::DarkGray).bg(head_bg),
+                    );
                 }
-                // 可见窗口：从 selected 附近开始
+                // 列表（选中行高亮，set_string 处理宽字符 + 截断）
                 let win_h = (area.height as usize).saturating_sub(2);
                 let start = selected.saturating_sub(win_h / 2);
+                let row_w = area.width.saturating_sub(2);
                 for row in 0..win_h {
                     let idx = start + row;
                     if idx >= charts.len() {
                         break;
                     }
-                    let (artist, title, version, keys) = &metas[idx];
-                    let line = match (artist, title, version, keys) {
-                        (Some(a), Some(t), Some(v), Some(k)) => format!("{a} - {t} [{v}]  {k}K"),
-                        _ => format!("（无法解析）{}", charts[idx].1),
-                    };
                     let y = area.y + 1 + row as u16;
                     if y >= area.bottom() {
                         break;
                     }
-                    let prefix = if idx == selected { "▶ " } else { "  " };
-                    let text = format!("{prefix}{line}");
-                    for (j, ch) in text.chars().enumerate() {
-                        let x = j as u16;
-                        if x < area.width {
-                            f.buffer_mut()[(x, y)].set_symbol(&ch.to_string());
+                    let sel = idx == selected;
+                    let row_bg = if sel {
+                        Color::Rgb(40, 62, 96)
+                    } else {
+                        Color::Rgb(12, 14, 19)
+                    };
+                    fill_rect(buf, Rect::new(area.x, y, area.width, 1), row_bg);
+                    let (artist, title, version, keys) = &metas[idx];
+                    let line = match (artist, title, version, keys) {
+                        (Some(a), Some(t), Some(v), Some(k)) => {
+                            format!("{a} - {t} [{v}]  {k}K")
                         }
-                    }
+                        _ => format!("(parse error) {}", charts[idx].1),
+                    };
+                    let prefix = if sel { "> " } else { "  " };
+                    let text = format!("{prefix}{line}");
+                    let fg = if sel { Color::White } else { Color::Gray };
+                    let st = Style::default().fg(fg).bg(row_bg);
+                    let st = if sel {
+                        st.add_modifier(Modifier::BOLD)
+                    } else {
+                        st
+                    };
+                    buf.set_string(area.x + 1, y, truncate_disp(&text, row_w), st);
                 }
             })?;
             terminal.backend_mut().flush_frame(support_2026)?;
@@ -1050,6 +1181,216 @@ fn collect_osu(dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 字符显示宽度（与终端/unicode-width 对齐：ASCII=1，CJK 全角=2，其余符号=1）。
+/// 用于居中/截断计算；宽字符的实际绘制交给 `Buffer::set_string`（它会正确写续半 cell）。
+fn char_w(c: char) -> u16 {
+    if c.is_ascii() {
+        1
+    } else if wide_cjk(c) {
+        2
+    } else {
+        1
+    }
+}
+
+fn wide_cjk(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{115F}' |
+        '\u{2E80}'..='\u{303E}' |
+        '\u{3040}'..='\u{33BF}' |
+        '\u{3400}'..='\u{4DBF}' |
+        '\u{4E00}'..='\u{9FFF}' |
+        '\u{A000}'..='\u{A4CF}' |
+        '\u{AC00}'..='\u{D7A3}' |
+        '\u{F900}'..='\u{FAFF}' |
+        '\u{FE30}'..='\u{FE4F}' |
+        '\u{FF00}'..='\u{FF60}' |
+        '\u{FFE0}'..='\u{FFE6}'
+    )
+}
+
+fn disp_width(s: &str) -> u16 {
+    s.chars().map(char_w).sum()
+}
+
+/// 按显示宽度截断（不切断宽字符）。
+fn truncate_disp(s: &str, max_w: u16) -> String {
+    let mut out = String::new();
+    let mut w = 0u16;
+    for c in s.chars() {
+        let cw = char_w(c);
+        if w + cw > max_w {
+            break;
+        }
+        out.push(c);
+        w += cw;
+    }
+    out
+}
+
+/// 用不透明底色填满矩形（遮挡终端背景图）。
+fn fill_rect(buf: &mut ratatui::buffer::Buffer, r: Rect, bg: Color) {
+    let s = Style::default().bg(bg);
+    for y in r.y..r.bottom() {
+        for x in r.x..r.right() {
+            buf[(x, y)].set_symbol(" ").set_style(s);
+        }
+    }
+}
+
+/// 在 `area` 内水平居中写一行（用 set_string 处理宽字符；style 需自带 bg 以保持不透明）。
+fn line_centered(buf: &mut ratatui::buffer::Buffer, area: Rect, y: u16, text: &str, style: Style) {
+    if y < area.y || y >= area.bottom() || area.width == 0 {
+        return;
+    }
+    let t = truncate_disp(text, area.width);
+    let dw = disp_width(&t);
+    let x = area.x + area.width.saturating_sub(dw) / 2;
+    buf.set_string(x, y, t, style);
+}
+
+/// 暂停模态（lazer 风格：标题 + 三色按钮 + 统计页脚）。
+/// 操作：Esc/1 继续 · R/2 重试 · Q/3 退出。
+fn render_pause_modal(area: Rect, buf: &mut ratatui::buffer::Buffer, progress: f64, acc: f64) {
+    let panel_bg = Color::Rgb(8, 9, 12);
+    let bw = 46u16.min(area.width.saturating_sub(4));
+    let bx = area.x + area.width.saturating_sub(bw) / 2;
+    let total_h = 13u16; // 标题1 + 空1 + 按钮3*3+2 + 空1 + 页脚1
+    let top = area.y + area.height.saturating_sub(total_h) / 2;
+
+    line_centered(
+        buf,
+        area,
+        top,
+        "已 暂 停",
+        Style::default()
+            .fg(Color::LightYellow)
+            .bg(panel_bg)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let by = top + 2;
+    let bh = 3u16;
+    let buttons: [(&str, Color); 3] = [
+        ("继续    Esc / 1", Color::Rgb(120, 170, 30)),
+        ("重试    R / 2", Color::Rgb(214, 158, 20)),
+        ("退出    Q / 3", Color::Rgb(176, 42, 52)),
+    ];
+    for (i, (label, col)) in buttons.iter().enumerate() {
+        let y = by + i as u16 * (bh + 1);
+        let r = Rect::new(bx, y, bw, bh);
+        fill_rect(buf, r, *col);
+        line_centered(
+            buf,
+            r,
+            y + 1,
+            label,
+            Style::default()
+                .fg(Color::White)
+                .bg(*col)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+
+    let fy = by + 3 * (bh + 1) + 1;
+    let foot = format!(
+        "progress {:.0}%    acc {:.2}%",
+        progress * 100.0,
+        acc
+    );
+    line_centered(
+        buf,
+        area,
+        fy,
+        &foot,
+        Style::default().fg(Color::White).bg(panel_bg),
+    );
+}
+
+/// 结算面板（lazer 风格：标题 + 大评级 + 统计 + 操作提示）。R 重试 / Q 退出。
+fn render_results_panel(
+    area: Rect,
+    buf: &mut ratatui::buffer::Buffer,
+    chart: &Chart,
+    score: &crate::judge::score::ScoreState,
+    rank_str: &str,
+    is_fail: bool,
+) {
+    let panel_bg = Color::Rgb(16, 18, 24);
+    let panel_w = 52u16.min(area.width.saturating_sub(4));
+    let panel_h = 13u16.min(area.height.saturating_sub(2));
+    let px = area.x + area.width.saturating_sub(panel_w) / 2;
+    let py = area.y + area.height.saturating_sub(panel_h) / 2;
+    let panel = Rect::new(px, py, panel_w, panel_h);
+    fill_rect(buf, panel, panel_bg);
+    // 边框
+    let bstyle = Style::default().fg(Color::DarkGray).bg(panel_bg);
+    for x in panel.x..panel.right() {
+        buf[(x, panel.y)].set_symbol("─").set_style(bstyle);
+        buf[(x, panel.bottom() - 1)].set_symbol("─").set_style(bstyle);
+    }
+    for y in panel.y..panel.bottom() {
+        buf[(panel.x, y)].set_symbol("│").set_style(bstyle);
+        buf[(panel.right() - 1, y)].set_symbol("│").set_style(bstyle);
+    }
+
+    let rank_color = match rank_str {
+        "SS" | "S" => Color::LightYellow,
+        "A" => Color::LightGreen,
+        "B" => Color::LightCyan,
+        "C" => Color::LightBlue,
+        "D" => Color::White,
+        _ => Color::LightRed,
+    };
+    let base = Style::default().bg(panel_bg);
+    line_centered(
+        buf,
+        panel,
+        py + 1,
+        if is_fail { "FAILED" } else { "CLEARED" },
+        base.fg(if is_fail {
+            Color::LightRed
+        } else {
+            Color::LightGreen
+        })
+        .add_modifier(Modifier::BOLD),
+    );
+    line_centered(
+        buf,
+        panel,
+        py + 2,
+        rank_str,
+        base.fg(rank_color).add_modifier(Modifier::BOLD),
+    );
+    let title = format!(
+        "{} - {} [{}]",
+        chart.meta.artist, chart.meta.title, chart.meta.version
+    );
+    line_centered(
+        buf,
+        panel,
+        py + 4,
+        &truncate_disp(&title, panel_w - 4),
+        base.fg(Color::White),
+    );
+    let l1 = format!("ACC  {:.2}%      SCORE  {}", score.acc() * 100.0, score.score_v2());
+    line_centered(buf, panel, py + 6, &truncate_disp(&l1, panel_w - 4), base.fg(Color::LightCyan));
+    let l2 = format!(
+        "MAX {} 300 {} 200 {} 100 {} 50 {} MISS {}",
+        score.n_max, score.n_300, score.n_200, score.n_100, score.n_50, score.n_miss
+    );
+    line_centered(buf, panel, py + 7, &truncate_disp(&l2, panel_w - 4), base.fg(Color::White));
+    let l3 = format!("Combo  {}/{}", score.combo, score.max_combo);
+    line_centered(buf, panel, py + 8, &l3, base.fg(Color::White));
+    line_centered(
+        buf,
+        panel,
+        py + panel_h - 2,
+        "R  retry      Q  quit",
+        base.fg(Color::DarkGray),
+    );
 }
 
 #[cfg(test)]

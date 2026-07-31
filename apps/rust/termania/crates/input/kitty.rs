@@ -98,6 +98,10 @@ impl InputBackend for KittyBackend {
                     let control = match key.code {
                         KeyCode::Char('q') => Some(super::ControlEvent::Quit),
                         KeyCode::Esc => Some(super::ControlEvent::Pause),
+                        KeyCode::Char('r') => Some(super::ControlEvent::Retry),
+                        KeyCode::Char('1') => Some(super::ControlEvent::Digit(1)),
+                        KeyCode::Char('2') => Some(super::ControlEvent::Digit(2)),
+                        KeyCode::Char('3') => Some(super::ControlEvent::Digit(3)),
                         KeyCode::F(3) => Some(super::ControlEvent::ToggleStats),
                         _ => None,
                     };

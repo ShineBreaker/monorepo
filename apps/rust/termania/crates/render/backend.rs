@@ -35,6 +35,14 @@ pub struct BufferedBackend {
     buf: Vec<u8>,
     /// 上一 cell 的样式（用于省略重复样式序列）
     last_style: Option<(Color, Color, u16)>,
+    /// 终端光标当前所在列/行（用于省略「光标已就位」时的定位转义）。
+    ///
+    /// 关键：ratatui 的 diff 只产出**变化**的 cell，且按行主序、**不相邻**。
+    /// 旧实现仅在样式变化时才 `set_cursor`，导致「样式相同但位置不相邻」的 cell
+    /// 被写到光标自增后的错误列 → 字形横向/纵向糊成条（截图里的长横条/绿块/菜单塌成一行）。
+    /// 这里改为：仅当光标恰好等于目标 (x,y) 时才省略定位；否则一律 `set_cursor`。
+    /// `None` 表示光标位置未知（写过宽字符/歧义字符后强制下次重定位）。
+    cursor: Option<(u16, u16)>,
     /// 终端尺寸（size() 时从 crossterm 查询并缓存）
     size: Size,
 }
@@ -45,6 +53,7 @@ impl BufferedBackend {
         Self {
             buf: Vec::with_capacity(16 * 1024),
             last_style: None,
+            cursor: None,
             size: Size::new(w, h),
         }
     }
@@ -75,6 +84,7 @@ impl BufferedBackend {
         }
         self.buf.clear();
         self.last_style = None;
+        self.cursor = None;
         Ok(())
     }
 
@@ -82,6 +92,7 @@ impl BufferedBackend {
     pub fn discard_frame(&mut self) {
         self.buf.clear();
         self.last_style = None;
+        self.cursor = None;
     }
 
     /// 终端尺寸变化时由主循环调用。
@@ -96,16 +107,71 @@ impl BufferedBackend {
     }
 
     /// 写一个 cell 的样式（与上一 cell 相同则省略）与符号。
+    ///
+    /// 光标定位与样式省略相互正交：
+    /// - 光标不在 (x,y) → 必发 `set_cursor`（修复非相邻同样式 cell 的糊屏）；
+    /// - 样式与上次不同 → 必发 SGR；
+    ///
+    /// 写完后按符号宽度推进 `cursor`；宽/歧义字符宽度不可靠 → 置 `None` 强制下次重定位。
     fn put_cell(&mut self, x: u16, y: u16, cell: &Cell) {
         let style = (cell.fg, cell.bg, cell.modifier.bits());
-        let same_style = self.last_style == Some(style);
-        if !same_style {
+        if self.cursor != Some((x, y)) {
             self.set_cursor(x, y);
+            self.cursor = Some((x, y));
+        }
+        if self.last_style != Some(style) {
             push_style(&mut self.buf, style);
             self.last_style = Some(style);
         }
-        self.buf.extend_from_slice(cell.symbol().as_bytes());
+        let sym = cell.symbol();
+        self.buf.extend_from_slice(sym.as_bytes());
+        // 推进光标：宽度已知则累加，未知（宽/歧义字符）则置 None 强制下次重定位
+        self.cursor = sym_advance(sym).map(|w| (x.saturating_add(w), y));
     }
+}
+
+/// 符号写入后终端光标的列推进量：
+/// - 空串（ratatui 宽字符的「续半」占位 cell）→ 0；
+/// - ASCII 与我们用到的制表/块元素/几何单宽字符 → 1；
+/// - CJK/全角 → 2；
+/// - 其余歧义字符（▶ ⏸  等）→ `None`（不可靠，强制下次重定位，宁可多发一次定位也不糊屏）。
+fn sym_advance(sym: &str) -> Option<u16> {
+    let mut chars = sym.chars();
+    let Some(c) = chars.next() else {
+        return Some(0);
+    };
+    if c.is_ascii() {
+        return Some(1);
+    }
+    // 单宽：制表符/块元素/几何/杂项符号（我们 playfield/HUD 用到的）
+    if matches!(c,
+        '│' | '─' | '═' | '├' | '┤' | '┬' | '┴' | '┼' | '╔' | '╗' | '╚' | '╝' | '║'
+        | '░' | '▒' | '▓' | '█' | '▀' | '▄' | '▌' | '▐'
+        | '●' | '○' | '◆' | '◇' | '★' | '☆' | '·'
+    ) {
+        return Some(1);
+    }
+    if is_fullwidth(c) {
+        return Some(2);
+    }
+    None // 歧义/未知：保守重定位
+}
+
+/// 全角判定（CJK 表意/假名/谚文/全角标点等，终端按 2 列渲染）。
+fn is_fullwidth(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{115F}' |
+        '\u{2E80}'..='\u{303E}' |
+        '\u{3040}'..='\u{33BF}' |
+        '\u{3400}'..='\u{4DBF}' |
+        '\u{4E00}'..='\u{9FFF}' |
+        '\u{A000}'..='\u{A4CF}' |
+        '\u{AC00}'..='\u{D7A3}' |
+        '\u{F900}'..='\u{FAFF}' |
+        '\u{FE30}'..='\u{FE4F}' |
+        '\u{FF00}'..='\u{FF60}' |
+        '\u{FFE0}'..='\u{FFE6}'
+    )
 }
 
 /// 把 (fg, bg, modifier_bits) 写成 ANSI SGR 序列（省略 Reset 与 0 值）。
@@ -221,6 +287,8 @@ impl Backend for BufferedBackend {
     fn clear(&mut self) -> io::Result<()> {
         // 整屏清空 + 回原点（full-redraw 模式用）
         self.buf.extend_from_slice(b"\x1b[2J\x1b[H");
+        self.cursor = Some((0, 0));
+        self.last_style = None;
         Ok(())
     }
 
@@ -282,5 +350,57 @@ mod tests {
         b.flush_frame(true).unwrap();
         // 直接检查内部 buf 已被清空（写出内容无法在此处捕获，交由集成验收）
         assert!(b.buf.is_empty());
+    }
+
+    #[test]
+    fn non_adjacent_same_style_repositions_cursor() {
+        // 回归：同样式但**不相邻**的两个变化 cell 必须各自定位，否则糊屏。
+        let mut b = BufferedBackend::new();
+        let style = Style::default().fg(Color::Red);
+        let mut c1 = Cell::new("a");
+        c1.set_style(style);
+        let mut c2 = Cell::new("b");
+        c2.set_style(style);
+        b.draw(vec![(0u16, 0u16, &c1), (5u16, 0u16, &c2)].into_iter())
+            .unwrap();
+        let s = String::from_utf8_lossy(&b.buf);
+        assert!(
+            s.contains("\x1b[1;1H") && s.contains("\x1b[1;6H"),
+            "不相邻同样式 cell 必须各发一次定位，got: {s:?}"
+        );
+    }
+
+    #[test]
+    fn wide_char_tracked_and_ambiguous_forces_reposition() {
+        // 全角字符宽度已知(=2)：后续落在正确列的 cell 不需要重定位（光标追踪准确）。
+        let mut b = BufferedBackend::new();
+        let style = Style::default().fg(Color::White);
+        let mut cw = Cell::new("分");
+        cw.set_style(style);
+        let mut cn = Cell::new("x");
+        cn.set_style(style);
+        b.draw(vec![(0u16, 0u16, &cw), (2u16, 0u16, &cn)].into_iter())
+            .unwrap();
+        let s = String::from_utf8_lossy(&b.buf);
+        assert_eq!(
+            s.matches("\x1b[").filter(|_| true).count(),
+            // 仅一次定位（首个 cell）+ 一次 SGR；第二个 cell 不重定位
+            2,
+            "全角后正确列不应重定位，got: {s:?}"
+        );
+
+        // 歧义字符（▶，不在单宽白名单也非全角）→ 宽度不可靠 → 强制下次重定位。
+        let mut b2 = BufferedBackend::new();
+        let mut ca = Cell::new("▶");
+        ca.set_style(style);
+        let mut cn2 = Cell::new("x");
+        cn2.set_style(style);
+        b2.draw(vec![(0u16, 0u16, &ca), (1u16, 0u16, &cn2)].into_iter())
+            .unwrap();
+        let s2 = String::from_utf8_lossy(&b2.buf);
+        assert!(
+            s2.contains("\x1b[1;2H"),
+            "歧义字符后必须重定位，got: {s2:?}"
+        );
     }
 }

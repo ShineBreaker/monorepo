@@ -5,20 +5,27 @@
 
 #![cfg(feature = "evdev")]
 
+use std::collections::VecDeque;
 use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use evdev::{Device, Key};
 
 use crossterm::event::KeyCode;
 
-use super::{InputBackend, KeyEdge};
+use super::{ControlEvent, InputBackend, KeyEdge};
 
 /// udev 规则（权限失败时打印指引）
 const UDEV_RULE: &str = r#"SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*", MODE="0660", GROUP="input", TAG+="uaccess""#;
 
 /// 打开 /dev/input 设备列表（key_map 为 crossterm 键码）。
-pub fn open_keyboard(key_map: &[(KeyCode, u8)]) -> Result<EvdevBackend, EvdevOpenError> {
+/// `controls`：控制事件通道（q/Esc/r → 退出/暂停/重试），evdev 独占键盘后主线程无法读 stdin，
+/// 故控制键必须在此后端内捕获并推入通道。
+pub fn open_keyboard(
+    key_map: &[(KeyCode, u8)],
+    controls: Arc<Mutex<VecDeque<ControlEvent>>>,
+) -> Result<EvdevBackend, EvdevOpenError> {
     let dir = std::path::Path::new("/dev/input");
     let entries = std::fs::read_dir(dir).map_err(|e| EvdevOpenError::Io {
         source: e,
@@ -62,7 +69,7 @@ pub fn open_keyboard(key_map: &[(KeyCode, u8)]) -> Result<EvdevBackend, EvdevOpe
                 });
             }
             tracing::info!(path = %path.display(), name = %name, "evdev 键盘已独占（EVIOCGRAB）");
-            return Ok(EvdevBackend::new(device, key_map.to_vec()));
+            return Ok(EvdevBackend::new(device, key_map.to_vec(), controls));
         }
     }
     Err(EvdevOpenError::NoDevice {
@@ -147,6 +154,20 @@ pub fn open_keyboard(key_map: &[(KeyCode, u8)]) -> Result<EvdevBackend, EvdevOpe
             .map(|(_, lane)| *lane)
     }
 
+    /// evdev 原始键码 → 控制事件（q/Esc/r；F3 在 evdev 键码表无映射，故不支持切换直方图）。
+    fn code_to_control(code: u16) -> Option<ControlEvent> {
+        use evdev::Key as K;
+        match Key(code) {
+            K::KEY_Q => Some(ControlEvent::Quit),
+            K::KEY_ESC => Some(ControlEvent::Pause),
+            K::KEY_R => Some(ControlEvent::Retry),
+            K::KEY_1 => Some(ControlEvent::Digit(1)),
+            K::KEY_2 => Some(ControlEvent::Digit(2)),
+            K::KEY_3 => Some(ControlEvent::Digit(3)),
+            _ => None,
+        }
+    }
+
 /// 打开失败（含 udev 指引；调用方据此回落 Kitty）。
 pub enum EvdevOpenError {
     Io {
@@ -179,6 +200,8 @@ impl std::error::Error for EvdevOpenError {}
 pub struct EvdevBackend {
     device: Device,
     key_map: Vec<(Key, u8)>,
+    /// 控制事件通道（q/Esc/r；evdev 独占后主线程读不到 stdin，故在此捕获）
+    controls: Arc<Mutex<VecDeque<ControlEvent>>>,
     /// CLOCK_REALTIME 基准（SystemTime）与 CLOCK_MONOTONIC 基准（Instant）
     realtime_epoch: SystemTime,
     instant_epoch: Instant,
@@ -186,7 +209,11 @@ pub struct EvdevBackend {
 }
 
 impl EvdevBackend {
-    fn new(device: Device, key_map: Vec<(KeyCode, u8)>) -> Self {
+    fn new(
+        device: Device,
+        key_map: Vec<(KeyCode, u8)>,
+        controls: Arc<Mutex<VecDeque<ControlEvent>>>,
+    ) -> Self {
         let key_map = key_map
             .into_iter()
             .filter_map(|(code, lane)| keycode_to_key(code).map(|k| (k, lane)))
@@ -196,6 +223,7 @@ impl EvdevBackend {
         Self {
             device,
             key_map,
+            controls,
             realtime_epoch: now_realtime,
             instant_epoch: now_instant,
             last_calib: now_instant,
@@ -245,6 +273,13 @@ impl InputBackend for EvdevBackend {
                         0 => KeyEdge::Up,
                         _ => continue,
                     };
+                    // 控制键（仅 press）：q/Esc/r → 退出/暂停/重试，推入通道（不入 lane 流）
+                    if edge == KeyEdge::Down {
+                        if let Some(ctl) = code_to_control(ev.code()) {
+                            self.controls.lock().unwrap().push_back(ctl);
+                            continue;
+                        }
+                    }
                     // 字段级借用（self.device 可变 + self.key_map 等不可变，无冲突）
                     if let Some(lane) = map_key_code(&self.key_map, ev.code()) {
                         let instant =

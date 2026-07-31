@@ -1,5 +1,11 @@
-//! 游玩区 Widget（计划 §3.9 playfield.rs）：半块字符（`▀`）垂直分辨率 ×2；
-//! 每轨固定 3 字符宽（含边框列，居中）；`ScrollMap` 定位；应用 `visual_offset_ms`。
+//! 游玩区 Widget（计划 §3.9 playfield.rs，UI 重做）：
+//!
+//! 参照 `test/text_art.txt` 草图 + osu!lazer 的成熟布局：
+//! - 居中窄场，N 条**宽轨**（每轨内部 `NOTE_W` 列 + 1 列分隔 `│` + 外边框）；
+//! - 音符**又宽又厚**：填满轨内宽、`NOTE_H_PX` 像素高（半块字符 → 2 cell 厚）；
+//! - 长条（LN）身体在**单轨内垂直**延伸（暗色），头/尾亮色帽；
+//! - 底部 **receptor 键床**（2 行，按轨着色，顶边高亮），与下落区以 `├─` 分隔；
+//! - 轨内填不透明底色 → 形成「容器化」列面板，杜绝终端背景图透出（背景溢出修复）。
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -18,10 +24,16 @@ use crate::chart::scroll::ScrollMap;
 /// 即 40px / 2000ms = 0.02 px/ms → K = 0.02/0.056 ≈ 0.36。取 0.36。
 pub const SCROLL_K: f64 = 0.36;
 
-/// 每轨宽度（字符列，含左右边框列；中间列为音符区）
-const LANE_W: u16 = 3;
-/// 音符高度（像素行；半块字符 1 cell = 2 像素）
-const NOTE_H_PX: i32 = 2;
+/// 每轨内部音符宽度（字符列；与 text_art 的 `███████` 对齐 = 7）
+pub const NOTE_W: u16 = 7;
+/// 音符高度（像素行；半块字符 1 cell = 2 像素 → 4px = 2 cell 厚）
+const NOTE_H_PX: i32 = 4;
+
+/// 容器配色（RGB 真彩色）：轨间隙 / 轨内底 / 边框 / receptor
+const GAP_BG: Color = Color::Rgb(6, 7, 10);
+const LANE_BG: Color = Color::Rgb(15, 17, 23);
+const BORDER: Color = Color::Rgb(46, 50, 60);
+const RECEPTOR_EDGE: Color = Color::Rgb(120, 128, 145);
 
 /// lane → 音符颜色（4K/7K 常见配色，RGB 真彩色）
 const LANE_COLORS: [Color; 9] = [
@@ -48,7 +60,15 @@ fn dim(color: Color) -> Color {
     }
 }
 
-/// 游玩区 Widget：M2 起纯滚动视觉（M3 起接判定高亮）。
+/// receptor 键床底色（轨色低强度 tint，形成彩色键床）
+fn tint(color: Color) -> Color {
+    match color {
+        Color::Rgb(r, g, b) => Color::Rgb(r / 5 + 22, g / 5 + 24, b / 5 + 30),
+        other => other,
+    }
+}
+
+/// 游玩区 Widget。
 pub struct Playfield<'a> {
     pub key_count: u8,
     pub notes: &'a [Note],
@@ -67,14 +87,26 @@ impl<'a> Playfield<'a> {
         }
     }
 
-    /// 需要的总宽度（每轨 3 字符，居中）。
+    /// 整个轨道场需要的总宽度：每轨 (NOTE_W+1) + 1 外边框。
     pub fn width_needed(key_count: u8) -> u16 {
-        key_count as u16 * LANE_W
+        key_count as u16 * (NOTE_W + 1) + 1
     }
 
+    /// 居中后的轨道场矩形（HUD 的 combo/判定字也用它居中，保证对齐）。
+    pub fn field_rect(area: Rect, key_count: u8) -> Rect {
+        let w = Playfield::width_needed(key_count).min(area.width);
+        let x = area.x + area.width.saturating_sub(w) / 2;
+        Rect::new(x, area.y, w, area.height)
+    }
+
+    /// 轨道场左边框列（`│`）。
+    fn field_x(area: Rect, key_count: u8) -> u16 {
+        Playfield::field_rect(area, key_count).x
+    }
+
+    /// 某轨内部首列（音符绘制起点，宽 NOTE_W）。
     fn lane_x(area: Rect, key_count: u8, lane: u8) -> u16 {
-        let start = area.x + area.width.saturating_sub(Playfield::width_needed(key_count)) / 2;
-        start + lane as u16 * LANE_W
+        Playfield::field_x(area, key_count) + 1 + lane as u16 * (NOTE_W + 1)
     }
 
     /// 像素坐标 → (cell row, 上半/下半)。像素 0 = area 顶行上半。
@@ -89,83 +121,167 @@ impl<'a> Playfield<'a> {
 
 impl Widget for Playfield<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        if area.width < Playfield::width_needed(self.key_count) || area.height < 8 {
+        let need = Playfield::width_needed(self.key_count);
+        if area.width < need || area.height < 8 {
             return; // 太小：不绘制（启动时已有最小尺寸校验）
         }
-        let judge_row = area.bottom() - 3; // 判定线：倒数第 3 行（下方 2 行为已判定区背景）
-        // 判定线像素坐标（cell 上半像素）
-        let judge_px = (judge_row - area.y) as i32 * 2;
+        let judge_row = area.bottom() - 3; // 分隔线行；其下 2 行 = receptor 键床
+        let judge_px = (judge_row - area.y) as i32 * 2; // 判定线像素（cell 上半）
+        let judge_top_px = judge_px - 1; // 音符可绘最高像素（不压分隔线）
         let pos_now = self.map.pos_at(self.song_pos_ms);
 
-        // 轨道边框 + 判定线
-        let border_style = Style::default().fg(Color::DarkGray);
-        let judge_style = Style::default().fg(Color::White);
-        let after_style = Style::default().fg(Color::Rgb(70, 70, 70)); // 已判定区背景（比边框更暗）
+        // 1) 容器底色：间隙 + 轨内面板（不透明，遮挡终端背景图）。
+        //    关键：fg 与 bg **都**设成本底色。ratatui 双缓冲下，本 buffer 残留两帧前的
+        //    内容；若只 set_bg 不重置 fg，空格 cell 的 fg 会残留「两帧前停在该行的别轨
+        //    音符色」，半块合并只画一半时另一半沿用该残留 fg → 音符里混进别轨杂色横线。
+        let gap_style = Style::default().fg(GAP_BG).bg(GAP_BG);
+        let lane_style = Style::default().fg(LANE_BG).bg(LANE_BG);
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                buf[(x, y)].set_symbol(" ").set_style(gap_style);
+            }
+        }
         for lane in 0..self.key_count {
             let x0 = Playfield::lane_x(area, self.key_count, lane);
-            for row in area.y..judge_row {
-                buf[(x0, row)].set_symbol("│").set_style(border_style);
-                buf[(x0 + 2, row)].set_symbol("│").set_style(border_style);
-            }
-            // 判定线横穿轨道
-            for x in x0..x0 + LANE_W {
-                buf[(x, judge_row)].set_symbol("═").set_style(judge_style);
-            }
-            // 判定线以下：已判定区背景（边界 + ░）
-            for row in judge_row + 1..area.bottom() {
-                buf[(x0, row)].set_symbol("│").set_style(border_style);
-                buf[(x0 + 2, row)].set_symbol("│").set_style(border_style);
-                buf[(x0 + 1, row)].set_symbol("░").set_style(after_style);
+            for y in area.y..judge_row {
+                for dx in 0..NOTE_W {
+                    buf[(x0 + dx, y)].set_symbol(" ").set_style(lane_style);
+                }
             }
         }
 
-        // 音符：按滚动位置画（仅画判定线以上可见部分）
+        // 2) 边框（每轨左 `│` + 末轨右 `│`），贯穿下落区 + receptor；bg 不透明防透出
+        let bstyle = Style::default().fg(BORDER).bg(GAP_BG);
+        for lane in 0..self.key_count {
+            let left = Playfield::lane_x(area, self.key_count, lane) - 1;
+            for y in area.y..area.bottom() {
+                buf[(left, y)].set_symbol("│").set_style(bstyle);
+            }
+        }
+        let right = Playfield::field_x(area, self.key_count) + need - 1;
+        for y in area.y..area.bottom() {
+            buf[(right, y)].set_symbol("│").set_style(bstyle);
+        }
+
+        // 3) receptor 键床：分隔线 `├─┼─┤` + 2 行彩色键床（顶边高亮）
+        for lane in 0..self.key_count {
+            let x0 = Playfield::lane_x(area, self.key_count, lane);
+            let left = x0 - 1;
+            let lc = lane_color(lane);
+            let tb = tint(lc);
+            // 分隔线
+            buf[(left, judge_row)]
+                .set_symbol(if lane == 0 { "├" } else { "┼" })
+                .set_style(Style::default().fg(BORDER).bg(GAP_BG));
+            for dx in 0..NOTE_W {
+                buf[(x0 + dx, judge_row)]
+                    .set_symbol("─")
+                    .set_style(Style::default().fg(BORDER).bg(GAP_BG));
+            }
+            // 键床 2 行
+            for dx in 0..NOTE_W {
+                buf[(x0 + dx, judge_row + 1)]
+                    .set_symbol("▀")
+                    .set_fg(lc)
+                    .set_bg(tb);
+                buf[(x0 + dx, judge_row + 2)]
+                    .set_symbol("█")
+                    .set_fg(tb)
+                    .set_bg(tb);
+            }
+        }
+        buf[(right, judge_row)]
+            .set_symbol("┤")
+            .set_style(Style::default().fg(BORDER).bg(GAP_BG));
+
+        // 4) 音符：按滚动位置画（仅判定线以上可见部分），宽轨 + 厚块
         let head = self
             .notes
             .partition_point(|n| n.time <= self.song_pos_ms + 10_000.0);
-        // 反向遍历（从最近的在屏音符开始）避免重复覆盖
         for note in self.notes[..head].iter().rev() {
-            let x = Playfield::lane_x(area, self.key_count, note.lane) + 1; // 中间列
+            let x0 = Playfield::lane_x(area, self.key_count, note.lane);
             let color = lane_color(note.lane);
             let head_bottom_px = judge_px - (self.map.pos_at(note.time) - pos_now) as i32;
             match note.kind {
                 NoteKind::Tap => {
-                    // 2 像素块：底边压判定线
                     let top_px = head_bottom_px - NOTE_H_PX + 1;
-                    fill_block(buf, area, x, top_px, head_bottom_px, color);
+                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, judge_top_px, color);
                 }
                 NoteKind::Hold { end_time } => {
-                    let tail_bottom_px = judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
-                    // 身体：尾底 → 头顶（暗色）
-                    let body_top = tail_bottom_px - NOTE_H_PX + 1;
-                    let body_bottom = head_bottom_px;
-                    fill_block(buf, area, x, body_top, body_bottom, dim(color));
-                    // 头块：亮色（底边压判定线）
-                    fill_block(buf, area, x, head_bottom_px - NOTE_H_PX + 1, head_bottom_px, color);
-                    // 尾块：亮色
-                    fill_block(buf, area, x, tail_bottom_px - NOTE_H_PX + 1, tail_bottom_px, color);
+                    let tail_bottom_px =
+                        judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
+                    // 身体：尾底 → 头顶（暗色，垂直单轨内）
+                    fill_band(
+                        buf,
+                        area,
+                        x0,
+                        NOTE_W,
+                        tail_bottom_px - NOTE_H_PX + 1,
+                        head_bottom_px,
+                        judge_top_px,
+                        dim(color),
+                    );
+                    // 头帽 / 尾帽（亮色，2 cell 厚）
+                    fill_band(
+                        buf,
+                        area,
+                        x0,
+                        NOTE_W,
+                        head_bottom_px - NOTE_H_PX + 1,
+                        head_bottom_px,
+                        judge_top_px,
+                        color,
+                    );
+                    fill_band(
+                        buf,
+                        area,
+                        x0,
+                        NOTE_W,
+                        tail_bottom_px - NOTE_H_PX + 1,
+                        tail_bottom_px,
+                        judge_top_px,
+                        color,
+                    );
                 }
             }
         }
     }
 }
 
-/// 填充从 top_px 到 bottom_px（含）的像素竖条（**相对 play_area 顶部**）；
-/// 半块合并到 cell；越出区域（上方/下方）的部分裁剪。
-fn fill_block(buf: &mut Buffer, area: Rect, x: u16, top_px: i32, bottom_px: i32, color: Color) {
+/// 填充 [top_px, bottom_px] 像素、宽 `width` 列的水平带（半块合并到 cell）；
+/// 越出区域上方裁剪，下方裁剪到 `clamp_bottom_px`（不压分隔线/receptor）。
+#[allow(clippy::too_many_arguments)]
+fn fill_band(
+    buf: &mut Buffer,
+    area: Rect,
+    x0: u16,
+    width: u16,
+    top_px: i32,
+    bottom_px: i32,
+    clamp_bottom_px: i32,
+    color: Color,
+) {
     let top = top_px.max(0);
-    let bottom = bottom_px.min((area.height as i32) * 2 - 1);
+    let bottom = bottom_px.min(clamp_bottom_px).min((area.height as i32) * 2 - 1);
     if top > bottom {
         return;
     }
-    // 逐 cell：半块上下分别涂色（px 相对 area，转全局行 = area.y + px/2）
-    let mut px = top;
-    while px <= bottom {
-        let (row, is_top) = Playfield::px_to_row(area.y, px);
-        let cell = &mut buf[(x, row)];
-        let half = if is_top { Half::Top } else { Half::Bottom };
-        set_half(cell, half, color);
-        px += 1;
+    for dx in 0..width {
+        let x = x0 + dx;
+        if x >= area.right() {
+            break;
+        }
+        let mut px = top;
+        while px <= bottom {
+            let (row, is_top) = Playfield::px_to_row(area.y, px);
+            if row >= area.bottom() {
+                break;
+            }
+            let cell = &mut buf[(x, row)];
+            let half = if is_top { Half::Top } else { Half::Bottom };
+            set_half(cell, half, color);
+            px += 1;
+        }
     }
 }
 
@@ -222,34 +338,41 @@ mod tests {
     use crate::chart::model::TimingPoint;
 
     fn map() -> ScrollMap {
-        ScrollMap::build(&[TimingPoint {
-            time: 0.0,
-            beat_length: 500.0,
-            uninherited: true,
-            meter: 4,
-        }], 1.4, 20.0, 100_000.0)
+        ScrollMap::build(
+            &[TimingPoint {
+                time: 0.0,
+                beat_length: 500.0,
+                uninherited: true,
+                meter: 4,
+            }],
+            1.4,
+            20.0,
+            100_000.0,
+        )
     }
 
     #[test]
-    fn lane_x_centered() {
-        // 4K：width=12 → start=(20-12)/2=4；lane2 → x=10
-        let area = Rect::new(0, 0, 20, 20);
+    fn width_and_lane_geometry() {
+        // 4K：width = 4*8+1 = 33
+        assert_eq!(Playfield::width_needed(4), 33);
+        let area = Rect::new(0, 0, 40, 20);
+        // field_x = (40-33)/2 = 3；lane0 内部 = 3+1 = 4；lane1 = 4+8 = 12
+        assert_eq!(Playfield::field_x(area, 4), 3);
         assert_eq!(Playfield::lane_x(area, 4, 0), 4);
-        assert_eq!(Playfield::lane_x(area, 4, 2), 10);
-        assert_eq!(Playfield::lane_x(area, 4, 3), 13);
+        assert_eq!(Playfield::lane_x(area, 4, 1), 12);
+        assert_eq!(Playfield::lane_x(area, 4, 3), 28);
     }
 
     #[test]
     fn px_to_row_maps_half_blocks() {
-        // 像素 0 = 顶行上半；1 = 顶行下半；2 = 次行上半
         assert_eq!(Playfield::px_to_row(5, 0), (5, true));
         assert_eq!(Playfield::px_to_row(5, 1), (5, false));
         assert_eq!(Playfield::px_to_row(5, 2), (6, true));
-        assert_eq!(Playfield::px_to_row(5, -3), (5, true)); // 屏外钳到顶
+        assert_eq!(Playfield::px_to_row(5, -3), (5, true));
     }
 
     #[test]
-    fn tap_note_renders_above_judge_line() {
+    fn tap_note_fills_lane_width() {
         let m = map();
         let note = Note {
             lane: 0,
@@ -258,25 +381,23 @@ mod tests {
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let notes = [note];
-        let area = Rect::new(0, 0, 20, 20);
+        let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        // song_pos 距 note 较远 → 音符在判定线上方若干行
-        let pf = Playfield::new(4, &notes, &m, 0.0);
-        pf.render(area, &mut buf);
-        // 判定线在 row 17（bottom()-3）；pos(0)-pos(0)=0 → 音符底边 = 判定线像素
-        let judge_px = 17 * 2;
-        let bottom_row = (judge_px / 2) as u16;
-        // 中间列应有 ▀/▄/█（音符 2 像素）
-        let x = Playfield::lane_x(area, 4, 0) + 1;
-        let sym = buf[(x, bottom_row)].symbol();
-        assert!(
-            matches!(sym, "▀" | "▄" | "█"),
-            "判定线处应有音符，got {sym:?}"
-        );
+        Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
+        // 判定线 row17；音符 2 cell 厚，应落在 row15/16，且填满轨内宽 NOTE_W
+        let x0 = Playfield::lane_x(area, 4, 0);
+        let mut filled = 0u16;
+        for dx in 0..NOTE_W {
+            let sym = buf[(x0 + dx, 16)].symbol();
+            if matches!(sym, "▀" | "▄" | "█") {
+                filled += 1;
+            }
+        }
+        assert_eq!(filled, NOTE_W, "tap 音符应填满轨内宽，got {filled}");
     }
 
     #[test]
-    fn hold_body_spans_to_end_time() {
+    fn hold_body_vertical_within_lane() {
         let m = map();
         let note = Note {
             lane: 1,
@@ -285,36 +406,86 @@ mod tests {
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let notes = [note];
-        let area = Rect::new(0, 0, 20, 20);
+        let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
         Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
-        // end_time=1000ms 在 song_pos=0 时距判定线 1000*rate px；
-        // body 应覆盖从尾到头（至少头部在判定线处，身体向上延伸）
-        let x = Playfield::lane_x(area, 4, 1) + 1;
-        let judge_row: u16 = 17; // bottom()-3
-        // 判定线往上 4 行内应有音符体
-        let mut found = false;
-        for row in judge_row.saturating_sub(6)..=judge_row {
-            if matches!(buf[(x, row)].symbol(), "▀" | "▄" | "█") {
-                found = true;
-                break;
+        let x0 = Playfield::lane_x(area, 4, 1);
+        // 身体在判定线往上若干行的轨内列应有块字符（垂直延伸，不横向越界）
+        let mut rows = 0;
+        for row in 8..17 {
+            if matches!(buf[(x0 + 3, row)].symbol(), "▀" | "▄" | "█") {
+                rows += 1;
             }
         }
-        assert!(found, "LN 身体应从判定线向上延伸");
+        assert!(rows >= 2, "LN 身体应垂直延伸，got {rows} 行");
+        // 相邻轨（lane0 内部末列）不应被污染
+        let other = Playfield::lane_x(area, 4, 0) + NOTE_W - 1;
+        assert!(
+            !matches!(buf[(other, 12)].symbol(), "▀" | "▄" | "█"),
+            "LN 不应横向越界到邻轨"
+        );
     }
 
     #[test]
-    fn judge_line_has_after_zone_background() {
-        // 判定线（bottom()-3）下方 2 行：边界 │ + 中间列 ░
+    fn receptor_drawn_below_separator() {
         let m = map();
-        let area = Rect::new(0, 0, 20, 20);
+        let area = Rect::new(0, 0, 40, 20);
+        let mut buf = Buffer::empty(area);
+        Playfield::new(4, &[], &m, 0.0).render(area, &mut buf);
+        let judge_row = area.bottom() - 3; // 17
+        let x0 = Playfield::lane_x(area, 4, 0);
+        // 分隔线
+        assert_eq!(buf[(x0 - 1, judge_row)].symbol(), "├");
+        assert_eq!(buf[(x0, judge_row)].symbol(), "─");
+        // 键床 2 行有内容
+        assert_eq!(buf[(x0, judge_row + 1)].symbol(), "▀");
+        assert_eq!(buf[(x0, judge_row + 2)].symbol(), "█");
+    }
+
+    #[test]
+    fn lane_background_opaque() {
+        // 容器化：轨内列底色不透明（遮挡终端背景图 → 修复背景溢出）
+        let m = map();
+        let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
         Playfield::new(4, &[], &m, 0.0).render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 0);
+        assert_eq!(buf[(x0, 5)].bg, LANE_BG);
+        // 间隙列 = GAP_BG
+        assert_eq!(buf[(0, 5)].bg, GAP_BG);
+    }
+
+    #[test]
+    fn no_stale_fg_leaks_into_notes() {
+        // 回归：ratatui 双缓冲下 buffer 残留两帧前内容。预「毒化」下落区每个 cell 的
+        // fg/bg 为哨兵色（不在 LANE_COLORS 内），模拟两帧前停在该行的别轨音符；渲染后
+        // 下落区不得残留哨兵色（否则半块合并会把别轨色混进音符 → 杂色横线）。
+        let sentinel = Color::Magenta;
+        let m = map();
+        let area = Rect::new(0, 0, 40, 20);
+        let mut buf = Buffer::empty(area);
+        // 毒化整张 buffer（含下落区）
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                buf[(x, y)].set_fg(sentinel).set_bg(sentinel);
+            }
+        }
+        // 放一个音符，确保走半块合并路径
+        let note = Note {
+            lane: 2,
+            time: 500.0,
+            kind: NoteKind::Tap,
+            hitsound: crate::chart::model::HitSoundRef::default(),
+        };
+        let notes = [note];
+        Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
         let judge_row = area.bottom() - 3;
-        for row in judge_row + 1..area.bottom() {
-            assert_eq!(buf[(x0, row)].symbol(), "│", "边界行 {row}");
-            assert_eq!(buf[(x0 + 1, row)].symbol(), "░", "背景行 {row}");
+        for y in area.y..judge_row {
+            for x in area.x..area.right() {
+                let c = &buf[(x, y)];
+                assert_ne!(c.fg, sentinel, "下落区 ({x},{y}) fg 残留哨兵色（别轨色泄漏）");
+                assert_ne!(c.bg, sentinel, "下落区 ({x},{y}) bg 残留哨兵色（别轨色泄漏）");
+            }
         }
     }
 }
