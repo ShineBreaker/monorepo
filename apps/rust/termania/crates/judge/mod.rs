@@ -23,8 +23,8 @@ pub enum NoteState {
     },
 }
 
-/// 一次判定事件（供 HUD 判定字与 hitsound 触发，M4 接声音）。
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// 一次判定事件（供 HUD 判定字与 hitsound 触发）。
+#[derive(Debug, Clone, PartialEq)]
 pub enum JudgeEvent {
     /// 命中音符（Tap 头判或 LN 尾判）
     Hit {
@@ -32,6 +32,8 @@ pub enum JudgeEvent {
         lane: u8,
         /// LN 尾判 = true
         is_tail: bool,
+        /// 音符的 hitsound 引用（主循环用它查样本表触发声音）
+        hitsound: crate::chart::model::HitSoundRef,
     },
     /// 超时 Miss（音符未命中被扫掉）
     MissNote {
@@ -111,17 +113,20 @@ impl Judge {
                 };
                 match note.kind {
                     crate::chart::model::NoteKind::Tap => {
+                        let hitsound = note.hitsound.clone();
                         self.lanes[lane].pop_front();
                         self.score.record(j, false);
                         Some(JudgeEvent::Hit {
                             judgement: j,
                             lane: event.lane,
                             is_tail: false,
+                            hitsound,
                         })
                     }
                     crate::chart::model::NoteKind::Hold { .. } => {
                         // 头判：转入 Holding（ACC 记一次头判）
                         let head_judgement = j;
+                        let hitsound = note.hitsound.clone();
                         self.score.record(j, false);
                         let state = self.lanes[lane].front_mut().unwrap();
                         let note = match state {
@@ -136,6 +141,7 @@ impl Judge {
                             judgement: j,
                             lane: event.lane,
                             is_tail: false,
+                            hitsound,
                         })
                     }
                 }
@@ -159,12 +165,14 @@ impl Judge {
                     // 提前/延后超过 50 窗 → 尾判 Miss（计划 §3.4 第 1 条）
                     None => (Judgement::Miss, true),
                 };
+                let hitsound = note.hitsound.clone();
                 self.lanes[lane].pop_front();
                 self.score.record(j, is_miss);
                 Some(JudgeEvent::Hit {
                     judgement: j,
                     lane: event.lane,
                     is_tail: true,
+                    hitsound,
                 })
             }
         }
@@ -245,7 +253,8 @@ mod tests {
             JudgeEvent::Hit {
                 judgement: Judgement::Max,
                 lane: 0,
-                is_tail: false
+                is_tail: false,
+                hitsound: HitSoundRef::default(),
             }
         );
         assert_eq!(j.score().n_max, 1);
@@ -266,7 +275,8 @@ mod tests {
             JudgeEvent::Hit {
                 judgement: Judgement::Max,
                 lane: 0,
-                is_tail: false
+                is_tail: false,
+                hitsound: HitSoundRef::default(),
             }
         );
         let mut j = judge();
@@ -344,7 +354,8 @@ mod tests {
             JudgeEvent::Hit {
                 judgement: Judgement::Max,
                 lane: 1,
-                is_tail: true
+                is_tail: true,
+                hitsound: HitSoundRef::default(),
             }
         );
         assert_eq!(j.score().n_max, 2); // LN = 2 次判定（计划 §9 第 2 条）

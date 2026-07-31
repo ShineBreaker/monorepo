@@ -74,6 +74,9 @@ pub fn parse_key(s: &str) -> Option<crossterm::event::KeyCode> {
 pub trait SongClock: Send + Sync {
     fn song_pos_ms(&self) -> f64;
     fn wall_to_song_ms(&self, wall: Instant) -> f64;
+    /// 暂停冻结（Sim 时钟实现；Audio 时钟由 Playback 停流处理，空实现）
+    fn pause(&self) {}
+    fn resume(&self) {}
 }
 
 /// 输入线程控制事件（退出/调试切换等；不与 lane 事件混流）。
@@ -81,6 +84,8 @@ pub trait SongClock: Send + Sync {
 pub enum ControlEvent {
     Quit,
     ToggleStats,
+    /// Esc：暂停/恢复（M4）
+    Pause,
 }
 
 /// 输入线程：持有消费者端 + 线程句柄；`join` 时停止。

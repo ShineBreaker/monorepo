@@ -81,7 +81,7 @@ fn judgement_style(j: Judgement) -> Style {
     }
 }
 
-/// 顶部状态栏：标题 + 判定字 + 连击/ACC/分数 + 能力警告 + F3 直方图。
+/// 顶部状态栏：标题 + 判定字 + 连击/ACC/分数/血条 + 能力警告 + F3 直方图。
 pub struct Hud<'a> {
     pub chart: &'a Chart,
     pub song_pos_ms: f64,
@@ -93,6 +93,10 @@ pub struct Hud<'a> {
     pub score: &'a ScoreState,
     /// 最近判定事件（含歌曲时间，主循环负责 0.8s 衰减裁剪）
     pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
+    /// 暂停中（标题栏显示）
+    pub paused: bool,
+    /// 最近 hitsound 触发延迟（ms，F3 显示）
+    pub hitsound_delay_ms: f64,
 }
 
 impl Widget for Hud<'_> {
@@ -125,6 +129,12 @@ impl Widget for Hud<'_> {
                 Style::default().fg(Color::LightRed),
             ));
         }
+        if self.paused {
+            line1.spans.push(Span::styled(
+                " ⏸暂停",
+                Style::default().fg(Color::LightYellow),
+            ));
+        }
         Paragraph::new(line1).render(Rect::new(area.x, area.y, area.width, 1), buf);
 
         if area.height >= 2 {
@@ -154,11 +164,16 @@ impl Widget for Hud<'_> {
                 }
             }
             let s = self.score;
+            // 血条（计划 §3.5 最小可用：查表常数，M4 校准）
+            let hp_w = 10usize;
+            let hp_filled = ((s.hp * hp_w as f64).round() as usize).min(hp_w);
+            let hp_bar: String = "█".repeat(hp_filled) + &"░".repeat(hp_w - hp_filled);
             let info = format!(
-                "│ combo {}  ACC {:.2}%  分数 {}",
+                "│ combo {}  ACC {:.2}%  分数 {}  HP {}",
                 s.combo,
                 s.acc() * 100.0,
-                s.score_v2()
+                s.score_v2(),
+                hp_bar
             );
             line2.push(Span::styled(
                 info,
@@ -170,12 +185,13 @@ impl Widget for Hud<'_> {
         // F3 直方图：最后一行
         if self.stats.visible && area.height >= 5 {
             let line = format!(
-                "F3: avg {:.2}ms  p50 {:.2}  p95 {:.2}  p99 {:.2}  jitter(p99-p50) {:.2}ms  [{}]",
+                "F3: avg {:.2}ms  p50 {:.2}  p95 {:.2}  p99 {:.2}  jitter(p99-p50) {:.2}ms  hitsound {:.2}ms  [{}]",
                 self.stats.avg(),
                 self.stats.percentile(0.50),
                 self.stats.percentile(0.95),
                 self.stats.percentile(0.99),
                 self.stats.percentile(0.99) - self.stats.percentile(0.50),
+                self.hitsound_delay_ms,
                 if self.stats.count == 0 {
                     "..".to_string()
                 } else {

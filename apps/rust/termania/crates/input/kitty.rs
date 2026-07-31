@@ -96,7 +96,8 @@ impl InputBackend for KittyBackend {
                 // 控制键：q/Esc 退出、F3 切换帧直方图（仅 Press，防重复）
                 if key.kind == KeyEventKind::Press {
                     let control = match key.code {
-                        KeyCode::Char('q') | KeyCode::Esc => Some(super::ControlEvent::Quit),
+                        KeyCode::Char('q') => Some(super::ControlEvent::Quit),
+                        KeyCode::Esc => Some(super::ControlEvent::Pause),
                         KeyCode::F(3) => Some(super::ControlEvent::ToggleStats),
                         _ => None,
                     };

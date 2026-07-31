@@ -27,26 +27,66 @@ use crate::render::hud::{FrameStats, Hud};
 use crate::render::playfield::Playfield;
 use crate::replay::Recorder;
 
+use ringbuf::traits::*;
+
 /// 时钟源：音频采样时钟（权威）或墙钟模拟（无声卡降级）。
 /// 两者都实现 `SongClock`，输入线程换算统一。
 struct SimClock {
-    start: Instant,
+    /// 暂停状态：`base_ms`（已累计进度）+ `resume_at`（最近恢复时刻）
+    state: Mutex<SimState>,
+}
+
+struct SimState {
+    base_ms: f64,
+    resume_at: Instant,
+    paused: bool,
 }
 
 impl SimClock {
     fn new() -> Self {
-        Self { start: Instant::now() }
+        Self {
+            state: Mutex::new(SimState {
+                base_ms: 0.0,
+                resume_at: Instant::now(),
+                paused: false,
+            }),
+        }
+    }
+
+    fn pause(&self) {
+        let mut st = self.state.lock().unwrap();
+        if !st.paused {
+            st.base_ms += st.resume_at.elapsed().as_secs_f64() * 1000.0;
+            st.paused = true;
+        }
+    }
+
+    fn resume(&self) {
+        let mut st = self.state.lock().unwrap();
+        if st.paused {
+            st.resume_at = Instant::now();
+            st.paused = false;
+        }
     }
 }
 
 impl SongClock for SimClock {
     fn song_pos_ms(&self) -> f64 {
-        self.start.elapsed().as_secs_f64() * 1000.0
+        let st = self.state.lock().unwrap();
+        if st.paused {
+            st.base_ms
+        } else {
+            st.base_ms + st.resume_at.elapsed().as_secs_f64() * 1000.0
+        }
     }
 
     /// 墙钟模拟：事件墙钟 = 歌曲时间（1:1，同一基准）。
     fn wall_to_song_ms(&self, wall: Instant) -> f64 {
-        wall.duration_since(self.start).as_secs_f64() * 1000.0
+        let st = self.state.lock().unwrap();
+        if st.paused {
+            return st.base_ms; // 暂停期间输入换算冻结（主线程也会丢弃事件，双保险）
+        }
+        st.base_ms + wall.duration_since(st.resume_at).as_secs_f64() * 1000.0
     }
 }
 
@@ -83,20 +123,41 @@ pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
         .fold(0.0, f64::max)
         + 2000.0; // 曲末 + 2s 收尾
 
-    // 音频：优先设备采样率播放；失败降级墙钟模拟（无声卡环境仍可预览）
+    // 音频：优先设备采样率播放（含 hitsound 混音）；失败降级墙钟模拟
     let support_2026 = probe_2026();
     tracing::info!(support_2026, "终端能力探测");
     if let Ok(device_rate) = Playback::device_sample_rate() {
+        // hitsound 样本加载（重采样到设备采样率）
+        let bank = match crate::audio::hitsound::load_bank(
+            &chart.dir,
+            &chart.meta.audio_filename,
+            device_rate,
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(err = %e, "hitsound 加载失败，静默");
+                crate::audio::hitsound::HitsoundBank::empty()
+            }
+        };
+        tracing::info!(samples = bank.len(), "hitsound 样本数");
+        let (trigger_tx, trigger_rx) = ringbuf::HeapRb::new(64).split();
+        let mut mixer = crate::audio::mixer::Mixer::new(trigger_rx);
+        mixer.set_bank(Arc::new(bank.samples().to_vec()));
+        let mixer = Arc::new(Mutex::new(mixer));
         match decode_file(&chart.audio_path, device_rate)
             .context("解码音频失败")
             .and_then(|d| {
-                Playback::start(Arc::new(d), (config.game.volume_music * config.game.volume_master) as f32)
-                    .context("启动音频失败")
+                Playback::start_with_mixer(
+                    Arc::new(d),
+                    (config.game.volume_music * config.game.volume_master) as f32,
+                    Arc::clone(&mixer),
+                )
+                .context("启动音频失败")
             }) {
             Ok(pb) => {
                 let clock: Arc<dyn SongClock> = Arc::clone(&pb.clock) as Arc<dyn SongClock>;
                 // Playback 持有流，必须活过整个循环
-                let _playback_guard = PlaybackGuard(pb);
+                let guard = PlaybackGuard(pb);
                 return run_frame_loop(
                     &config,
                     &chart,
@@ -105,6 +166,10 @@ pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
                     support_2026,
                     autoplay,
                     false,
+                    Some(&guard.0),
+                    Some(mixer),
+                    Some(Arc::new(bank)),
+                    Some(trigger_tx),
                 );
             }
             Err(e) => {
@@ -123,6 +188,10 @@ pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
         support_2026,
         autoplay,
         true,
+        None,
+        None,
+        None,
+        None,
     )
 }
 
@@ -130,6 +199,8 @@ pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
 struct PlaybackGuard(Playback);
 
 /// 帧循环主体。`clock` 驱动歌曲进度（Audio 或 Sim）。
+/// `playback`：音频会话（暂停用）；`mixer`：hitsound 混音器；`bank`：样本表；
+/// `trigger_tx`：游戏线程 → 音频回调的触发 SPSC。
 #[allow(clippy::too_many_arguments)]
 fn run_frame_loop(
     config: &Config,
@@ -139,6 +210,10 @@ fn run_frame_loop(
     support_2026: bool,
     autoplay: bool,
     audio_fallback: bool,
+    playback: Option<&Playback>,
+    mixer: Option<Arc<Mutex<crate::audio::mixer::Mixer>>>,
+    bank: Option<Arc<crate::audio::hitsound::HitsoundBank>>,
+    mut trigger_tx: Option<ringbuf::HeapProd<crate::audio::hitsound::Trigger>>,
 ) -> Result<()> {
     // 滚动表：slider_multiplier * sv * bpm * scroll_speed * K
     let map = ScrollMap::build(
@@ -199,6 +274,10 @@ fn run_frame_loop(
     // 回放录制（M3 接口；M6 落盘）
     let mut recorder = Recorder::new();
 
+    // hitsound 音量
+    let hitsound_volume = (config.game.volume_hitsound * config.game.volume_master) as f32;
+    let hitsound_volume = if audio_fallback { 0.0 } else { hitsound_volume };
+
     // TUI 初始化
     crossterm::terminal::enable_raw_mode().context("进入 raw mode 失败")?;
     let mut stdout = std::io::stdout();
@@ -219,8 +298,10 @@ fn run_frame_loop(
         let mut recent_judgements: std::collections::VecDeque<(JudgeEvent, f64)> =
             std::collections::VecDeque::new();
         let audio_offset = config.game.audio_offset_ms;
-
-        loop {
+        // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
+        let mut paused = false;
+        // 结算原因（loop 表达式携带）：(rank, is_fail)
+        let result_rank: Option<(String, bool)> = loop {
             // 绝对时间帧 pacing（整数纳秒累加，避免浮点漂移，计划 §9 第 14 条）
             next_ns += frame_period_ns;
             sleep_until_ns(next_ns, frame_epoch);
@@ -232,7 +313,7 @@ fn run_frame_loop(
 
             let song_pos = clock.song_pos_ms();
 
-            // 控制事件：q/Esc 退出；F3 切换直方图
+            // 控制事件：q 退出；Esc 暂停/恢复；F3 切换直方图
             let mut ctl = Vec::new();
             if let Some(it) = &mut input_thread {
                 it.poll_controls(&mut ctl);
@@ -241,8 +322,8 @@ fn run_frame_loop(
                 while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
                     if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
                         match k.code {
-                            crossterm::event::KeyCode::Char('q')
-                            | crossterm::event::KeyCode::Esc => ctl.push(ControlEvent::Quit),
+                            crossterm::event::KeyCode::Char('q') => ctl.push(ControlEvent::Quit),
+                            crossterm::event::KeyCode::Esc => ctl.push(ControlEvent::Pause),
                             crossterm::event::KeyCode::F(3) => {
                                 ctl.push(ControlEvent::ToggleStats)
                             }
@@ -256,53 +337,78 @@ fn run_frame_loop(
                 match c {
                     ControlEvent::Quit => quit = true,
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
+                    ControlEvent::Pause => {
+                        paused = !paused;
+                        if paused {
+                            clock.pause();
+                            if let Some(pb) = playback {
+                                let _ = pb.pause();
+                            }
+                            tracing::info!("暂停");
+                        } else {
+                            clock.resume();
+                            if let Some(pb) = playback {
+                                let _ = pb.resume();
+                            }
+                            tracing::info!("恢复");
+                        }
+                    }
                 }
             }
             if quit {
                 return Ok(());
             }
 
-            // 事件合并：真人 drain + autoplay 到点注入 → 按 song_time 稳定排序（§3.4 第 1 条）
-            let mut events: Vec<input::InputEvent> = Vec::new();
-            if let Some(it) = &mut input_thread {
-                it.drain(&mut events);
-                let overflows = it.overflows.load(Ordering::Relaxed);
-                if overflows > 0 {
-                    tracing::warn!(overflows, "输入 ringbuf 溢出");
+            if !paused {
+                // 事件合并：真人 drain + autoplay 到点注入 → 稳定排序（§3.4 第 1 条）
+                let mut events: Vec<input::InputEvent> = Vec::new();
+                if let Some(it) = &mut input_thread {
+                    it.drain(&mut events);
+                    let overflows = it.overflows.load(Ordering::Relaxed);
+                    if overflows > 0 {
+                        tracing::warn!(overflows, "输入 ringbuf 溢出");
+                    }
                 }
-            }
-            if let Some(ae) = &auto_events {
-                events.extend(crate::autoplay::due(ae, &mut auto_cursor, song_pos, audio_offset));
-            }
-            events.sort_by(|a, b| {
-                a.song_time_ms
-                    .partial_cmp(&b.song_time_ms)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(a.lane.cmp(&b.lane))
-            });
+                if let Some(ae) = &auto_events {
+                    events
+                        .extend(crate::autoplay::due(ae, &mut auto_cursor, song_pos, audio_offset));
+                }
+                events.sort_by(|a, b| {
+                    a.song_time_ms
+                        .partial_cmp(&b.song_time_ms)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then(a.lane.cmp(&b.lane))
+                });
 
-            // 同一 Judge 管线（架构铁律）
-            for ev in &events {
-                recorder.record(*ev);
-                if let Some(je) = judge.handle_event(*ev, audio_offset) {
+                // 同一 Judge 管线（架构铁律）
+                for ev in &events {
+                    recorder.record(*ev);
+                    if let Some(je) = judge.handle_event(*ev, audio_offset) {
+                        fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
+                        recent_judgements.push_back((je, song_pos));
+                    }
+                }
+                for je in judge.miss_scan(song_pos + audio_offset) {
                     recent_judgements.push_back((je, song_pos));
                 }
-            }
-            for je in judge.miss_scan(song_pos + audio_offset) {
-                recent_judgements.push_back((je, song_pos));
-            }
-            while recent_judgements
-                .front()
-                .is_some_and(|(_, t)| song_pos - t > 800.0)
-            {
-                recent_judgements.pop_front();
+                while recent_judgements
+                    .front()
+                    .is_some_and(|(_, t)| song_pos - t > 800.0)
+                {
+                    recent_judgements.pop_front();
+                }
+
+                // Fail 检查（计划 §3.5：hp == 0 → Fail；autoplay 回归可关）
+                if config.game.fail_enabled && judge.score().hp <= 0.0 {
+                    break Some((rank(judge.score(), true), true));
+                }
             }
 
-            // 渲染（visual_offset 仅影响渲染，计划 §2.2）
+            // 渲染（visual_offset 仅影响渲染，计划 §2.2；暂停时冻结画面）
             let visual_pos = song_pos + config.game.visual_offset_ms;
             terminal.draw(|f| {
                 let area = f.area();
-                // HUD 两行：标题 + 判定/连击/ACC/分数
+                // HUD 两行：标题 + 判定/连击/ACC/分数/血条
                 let hud_area = ratatui::layout::Rect::new(area.x, area.y, area.width, 2);
                 let play_area = ratatui::layout::Rect::new(
                     area.x,
@@ -320,6 +426,17 @@ fn run_frame_loop(
                         kitty_ok,
                         score: judge.score(),
                         recent_judgements: &recent_judgements,
+                        paused,
+                        hitsound_delay_ms: mixer
+                            .as_ref()
+                            .map(|m| {
+                                m.lock()
+                                    .unwrap()
+                                    .last_trigger_delay_ns
+                                    .load(Ordering::Relaxed) as f64
+                                    / 1e6
+                            })
+                            .unwrap_or(0.0),
                     },
                     hud_area,
                 );
@@ -327,6 +444,18 @@ fn run_frame_loop(
                     Playfield::new(chart.key_count, &chart.notes, &map, visual_pos),
                     play_area,
                 );
+                // 暂停覆盖（计划 §2.2：HUD 明示）
+                if paused {
+                    let mid = (area.width / 2).saturating_sub(3);
+                    let mid_y = area.y + area.height / 2;
+                    let text = "⏸ PAUSED (Esc 继续)";
+                    for (i, ch) in text.chars().enumerate() {
+                        let x = mid + i as u16;
+                        if x < area.width {
+                            f.buffer_mut()[(x, mid_y)].set_symbol(&ch.to_string());
+                        }
+                    }
+                }
             })?;
             // 2026 包裹 + 单次 write
             terminal.backend_mut().flush_frame(support_2026)?;
@@ -339,11 +468,63 @@ fn run_frame_loop(
             // 结束条件：曲末 + 2s（或用户退出）
             if song_pos >= total_ms {
                 std::thread::sleep(Duration::from_millis(300));
-                break;
+                break Some((rank(judge.score(), false), false));
+            }
+        };
+
+        // 结算屏（M4）：判定计数 / ACC / 分数 / 评级；q/Esc/任意键退出
+        if let Some((r, is_fail)) = result_rank {
+            let s = judge.score();
+            loop {
+                // 控制事件（退出结算屏）
+                let mut ctl = Vec::new();
+                if let Some(it) = &mut input_thread {
+                    it.poll_controls(&mut ctl);
+                } else {
+                    while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
+                        if let crossterm::event::Event::Key(_) = crossterm::event::read()? {
+                            ctl.push(ControlEvent::Quit);
+                        }
+                    }
+                }
+                if !ctl.is_empty() {
+                    break;
+                }
+                terminal.draw(|f| {
+                    let area = f.area();
+                    let lines = [
+                        format!(
+                            "{} {}",
+                            if is_fail { "FAILED" } else { "CLEAR" },
+                            r
+                        ),
+                        format!("ACC {:.2}%   分数 {}", s.acc() * 100.0, s.score_v2()),
+                        format!(
+                            "MAX {}   300 {}   200 {}   100 {}   50 {}   MISS {}",
+                            s.n_max, s.n_300, s.n_200, s.n_100, s.n_50, s.n_miss
+                        ),
+                        format!("combo {}/{}   （q 或任意键退出）", s.combo, s.max_combo),
+                    ];
+                    for (i, line) in lines.iter().enumerate() {
+                        let y = area.y + area.height / 2 - 2 + i as u16;
+                        if y >= area.bottom() {
+                            break;
+                        }
+                        for (j, ch) in line.chars().enumerate() {
+                            let x = (area.width / 2).saturating_sub(line.chars().count() as u16 / 2)
+                                + j as u16;
+                            if x < area.width {
+                                f.buffer_mut()[(x, y)].set_symbol(&ch.to_string());
+                            }
+                        }
+                    }
+                })?;
+                terminal.backend_mut().flush_frame(support_2026)?;
+                std::thread::sleep(Duration::from_millis(30));
             }
         }
         terminal.backend_mut().flush_frame(false)?;
-        // 结算摘要（M4 完整结算屏）
+        // 结算摘要（stdout，终端恢复后可见）
         let s = judge.score();
         println!(
             "结算: ACC {:.2}%  分数 {}  MAX {}  300 {}  200 {}  100 {}  50 {}  MISS {}  combo {}/{}",
@@ -369,6 +550,63 @@ fn run_frame_loop(
     );
     crossterm::terminal::disable_raw_mode().ok();
     result
+}
+
+/// 命中事件 → hitsound 触发（样本存在则播，否则静默；计划 0.3 Non-Goals）。
+fn fire_hitsound(
+    je: &JudgeEvent,
+    bank: &Option<Arc<crate::audio::hitsound::HitsoundBank>>,
+    trigger_tx: &mut Option<ringbuf::HeapProd<crate::audio::hitsound::Trigger>>,
+    volume: f32,
+) {
+    let (Some(bank), Some(tx)) = (bank, trigger_tx) else {
+        return;
+    };
+    let JudgeEvent::Hit { hitsound, .. } = je else {
+        return;
+    };
+    let Some(sample_id) = bank.id_for(hitsound) else {
+        return; // 无样本：静默
+    };
+    let wall_ns = mono_now_ns();
+    let _ = tx.try_push(crate::audio::hitsound::Trigger {
+        sample_id,
+        volume,
+        wall_ns,
+    });
+}
+
+/// 单调时钟纳秒（触发延迟统计基准）。
+fn mono_now_ns() -> u64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe {
+        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
+    }
+    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+}
+
+/// 评级（简化）：SS/S/A/B/C/D；Fail 恒为 F。
+fn rank(s: &crate::judge::score::ScoreState, is_fail: bool) -> String {
+    if is_fail {
+        return "F".into();
+    }
+    let acc = s.acc();
+    if acc >= 1.0 && s.n_miss == 0 {
+        "SS".into()
+    } else if acc >= 0.95 {
+        "S".into()
+    } else if acc >= 0.90 {
+        "A".into()
+    } else if acc >= 0.80 {
+        "B".into()
+    } else if acc >= 0.70 {
+        "C".into()
+    } else {
+        "D".into()
+    }
 }
 
 /// 按键配置：4K/7K 取对应表；其它列数用 4K 表截断/循环补足。

@@ -47,7 +47,7 @@ pub struct Note {
 }
 
 /// 最小可用 hitsound 引用（计划 0.3 Non-Goals：不做完整继承链）。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct HitSoundRef {
     /// 显式自定义样本文件名（`hitSample` 字段，可空）
     pub custom_sample: Option<String>,
