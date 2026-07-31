@@ -1,0 +1,32 @@
+# term-mania 样例配置。复制为 config.toml 后按需修改。
+# 所有键均可省略（使用默认值）。
+
+[game]
+target_fps = 60            # 60 或 120
+scroll_speed = 20.0
+audio_offset_ms = 0.0      # 正 = 判定延后（用户音频偏移）
+visual_offset_ms = 0.0     # 仅影响渲染，不影响判定
+ln_release_leniency_ms = 0.0
+volume_master = 0.8
+volume_music = 0.7
+volume_hitsound = 1.0
+fail_enabled = true
+
+[keys.4k]
+# lane 0..3
+lanes = ["d", "f", "j", "k"]
+
+[keys.7k]
+lanes = ["s", "d", "f", "space", "j", "k", "l"]
+
+[windows]
+# 省略则用 OD 公式；调试时可强行覆盖（单位 ms，半宽）
+# max = 16.5
+# n300 = 40
+# n200 = 73
+# n100 = 103
+# n50 = 127
+# miss = 164
+
+[input]
+backend = "auto"           # auto | kitty | evdev

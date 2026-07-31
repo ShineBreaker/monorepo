@@ -1,0 +1,107 @@
+//! term-mania：终端 osu!mania 固定轨道铺面游玩器（Linux-first）。
+//!
+//! 入口：clap 子命令分发 + tracing 文件日志初始化。
+//! 详见仓库根 PLAN.md（里程碑 M0–M6）与 REVIEW.md（实施前审查结论）。
+
+#![allow(dead_code)] // TODO(M1+): 骨架阶段统一 allow，随各模块实现逐步移除
+
+mod audio;
+mod autoplay;
+mod chart;
+mod config;
+mod input;
+mod judge;
+mod main_loop;
+mod render;
+mod replay;
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+/// 终端 osu!mania 固定轨道铺面游玩器
+#[derive(Parser)]
+#[command(name = "term-mania", version, about, long_about = None)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// 游玩指定铺面（真人输入）
+    Play {
+        /// 铺面文件路径（.osu）
+        chart: PathBuf,
+    },
+    /// 播放并自动游玩（autoplay 合成输入，走同一判定管线）
+    Autoplay {
+        /// 铺面文件路径（.osu）
+        chart: PathBuf,
+    },
+    /// 音频时钟校准测试：打印 song_pos 与墙钟差、xrun 计数
+    ClockTest {
+        /// 铺面文件路径（.osu），取其音频
+        chart: PathBuf,
+        /// 测试时长（秒）
+        #[arg(long, default_value_t = 30.0)]
+        seconds: f64,
+        /// 无声卡环境：仅验证解码，以墙钟模拟时钟推进
+        #[arg(long)]
+        no_audio: bool,
+    },
+    /// 回放 .tmr 输入录制文件
+    Replay {
+        /// 回放文件路径（.tmr）
+        file: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    init_logging()?;
+    match cli.command {
+        Command::Play { chart } => main_loop::run_play(chart, false),
+        Command::Autoplay { chart } => main_loop::run_play(chart, true),
+        Command::ClockTest {
+            chart,
+            seconds,
+            no_audio,
+        } => main_loop::run_clock_test(chart, seconds, no_audio),
+        Command::Replay { file } => replay::run(file),
+    }
+}
+
+/// tracing 文件日志：依次尝试 `$XDG_STATE_HOME/term-mania` → 当前目录 `term-mania/`
+/// → `/tmp/term-mania`；全部不可写则降级 stderr（日志不得阻断游玩，计划 §1 日志选型）。
+fn init_logging() -> Result<()> {
+    let candidates = [
+        std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .map(|p| p.join("term-mania")),
+        Some(PathBuf::from("term-mania")),
+        Some(PathBuf::from("/tmp/term-mania")),
+    ];
+    for dir in candidates.into_iter().flatten() {
+        if std::fs::create_dir_all(&dir).is_err() {
+            tracing::warn!(path = %dir.display(), "日志目录不可写，尝试下一候选");
+            continue;
+        }
+        let file = tracing_appender::rolling::daily(&dir, "term-mania.log");
+        tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .with_writer(file)
+            .with_ansi(false)
+            .init();
+        tracing::info!(path = %dir.display(), "logging initialized");
+        return Ok(());
+    }
+    // 全部失败：stderr 降级（TUI 未接管 stderr 前可用）
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_ansi(false)
+        .init();
+    tracing::warn!("日志文件不可写，降级到 stderr");
+    Ok(())
+}
