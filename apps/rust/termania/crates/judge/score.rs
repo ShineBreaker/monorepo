@@ -60,8 +60,28 @@ impl ScoreState {
     }
 
     /// 记录一次判定（M3 接入 Judge）。
-    pub fn record(&mut self, _j: Judgement, _breaks_combo: bool) {
-        todo!("M3: 计数 + combo + HP 更新")
+    /// `breaks_combo`：Miss 断连击（空击不破连击、不扣血，计划 §9 第 3 条）。
+    /// 血条：Miss 扣 0.08、命中回 0.01，clamp 0..=1（M4 用 HP 曲线校准）。
+    pub fn record(&mut self, j: Judgement, breaks_combo: bool) {
+        match j {
+            Judgement::Max => self.n_max += 1,
+            Judgement::Perfect300 => self.n_300 += 1,
+            Judgement::Good200 => self.n_200 += 1,
+            Judgement::Ok100 => self.n_100 += 1,
+            Judgement::Meh50 => self.n_50 += 1,
+            Judgement::Miss => self.n_miss += 1,
+        }
+        if breaks_combo {
+            self.combo = 0;
+        } else {
+            self.combo += 1;
+            self.max_combo = self.max_combo.max(self.combo);
+        }
+        // 血条：Miss 扣血，其余回血（查表常数，M4 校准）
+        match j {
+            Judgement::Miss => self.hp = (self.hp - 0.08).clamp(0.0, 1.0),
+            _ => self.hp = (self.hp + 0.01).clamp(0.0, 1.0),
+        }
     }
 }
 

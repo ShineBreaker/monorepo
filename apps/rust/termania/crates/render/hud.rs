@@ -1,13 +1,17 @@
-//! HUD（计划 §3.9 hud.rs）：标题、歌曲时间、F3 帧时间直方图（M2 最小版；
-//! M3 加判定字/连击/ACC/分数，M4 加血条）。
+//! HUD（计划 §3.9 hud.rs）：标题、歌曲时间、判定字/连击/ACC/分数（M3），
+//! 血条（M4），F3 帧时间直方图。
+
+use std::collections::VecDeque;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 
 use crate::chart::model::Chart;
+use crate::judge::score::ScoreState;
+use crate::judge::{windows::Judgement, JudgeEvent};
 
 /// 帧时间直方图（F3 切换）：固定 1ms 桶，记录最近 N 帧，统计 p50/p95/p99 与抖动。
 pub struct FrameStats {
@@ -61,19 +65,44 @@ impl FrameStats {
     }
 }
 
-/// 顶部状态栏 + 底部 F3 直方图。
+/// 判定字样式（M3）。
+fn judgement_style(j: Judgement) -> Style {
+    match j {
+        Judgement::Max => Style::default()
+            .fg(Color::LightYellow)
+            .add_modifier(Modifier::BOLD),
+        Judgement::Perfect300 => Style::default().fg(Color::White),
+        Judgement::Good200 => Style::default().fg(Color::LightBlue),
+        Judgement::Ok100 => Style::default().fg(Color::LightGreen),
+        Judgement::Meh50 => Style::default().fg(Color::LightMagenta),
+        Judgement::Miss => Style::default()
+            .fg(Color::LightRed)
+            .add_modifier(Modifier::BOLD),
+    }
+}
+
+/// 顶部状态栏：标题 + 判定字 + 连击/ACC/分数 + 能力警告 + F3 直方图。
 pub struct Hud<'a> {
     pub chart: &'a Chart,
     pub song_pos_ms: f64,
     pub total_ms: f64,
     pub stats: &'a FrameStats,
     pub audio_fallback: bool,
+    /// Kitty 协议可用（false → LN 尾判不可靠警告）
+    pub kitty_ok: bool,
+    pub score: &'a ScoreState,
+    /// 最近判定事件（含歌曲时间，主循环负责 0.8s 衰减裁剪）
+    pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
 }
 
 impl Widget for Hud<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
+        if area.height == 0 {
+            return;
+        }
+        // 第 1 行：标题 + 时钟 + 时间
         let title = format!(
-            "{} - {} [{}]  {} | t={:.1}s/{:.1}s",
+            "{} - {} [{}] | {} | t={:.1}s/{:.1}s",
             self.chart.meta.artist,
             self.chart.meta.title,
             self.chart.meta.version,
@@ -85,12 +114,60 @@ impl Widget for Hud<'_> {
             self.song_pos_ms / 1000.0,
             self.total_ms / 1000.0,
         );
-        Paragraph::new(Span::styled(
+        let mut line1 = Line::from(Span::styled(
             title,
             Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
-        ))
-        .render(Rect::new(area.x, area.y, area.width, 1), buf);
+        ));
+        // 能力警告（无 Kitty 协议 → LN 尾判不可靠）
+        if !self.kitty_ok {
+            line1.spans.push(Span::styled(
+                " ⚠无键盘增强",
+                Style::default().fg(Color::LightRed),
+            ));
+        }
+        Paragraph::new(line1).render(Rect::new(area.x, area.y, area.width, 1), buf);
 
+        if area.height >= 2 {
+            // 第 2 行：判定字（最近 3 个）+ 连击 + ACC + 分数
+            let mut line2 = Vec::new();
+            let mut shown = 0;
+            for (je, _) in self.recent_judgements.iter().rev() {
+                let (label, style) = match je {
+                    JudgeEvent::Hit { judgement, is_tail, .. } => {
+                        let label = if *is_tail {
+                            format!("{}·尾", judgement.label())
+                        } else {
+                            judgement.label().to_string()
+                        };
+                        (label, judgement_style(*judgement))
+                    }
+                    JudgeEvent::MissNote { is_tail, .. } => {
+                        let label = if *is_tail { "MISS·尾" } else { "MISS" };
+                        (label.to_string(), judgement_style(Judgement::Miss))
+                    }
+                    JudgeEvent::GhostTap { .. } => continue,
+                };
+                line2.push(Span::styled(format!(" {label} "), style));
+                shown += 1;
+                if shown >= 3 {
+                    break;
+                }
+            }
+            let s = self.score;
+            let info = format!(
+                "│ combo {}  ACC {:.2}%  分数 {}",
+                s.combo,
+                s.acc() * 100.0,
+                s.score_v2()
+            );
+            line2.push(Span::styled(
+                info,
+                Style::default().fg(Color::LightCyan),
+            ));
+            Paragraph::new(Line::from(line2)).render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
+        }
+
+        // F3 直方图：最后一行
         if self.stats.visible && area.height >= 5 {
             let line = format!(
                 "F3: avg {:.2}ms  p50 {:.2}  p95 {:.2}  p99 {:.2}  jitter(p99-p50) {:.2}ms  [{}]",

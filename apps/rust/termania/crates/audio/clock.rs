@@ -9,6 +9,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use crate::input::SongClock;
+
 /// 墙钟基准：`Instant` 内部纳秒相对某 epoch，用相对偏移存储。
 #[derive(Debug)]
 pub struct AudioClock {
@@ -109,6 +111,16 @@ impl AudioClock {
 
     fn ns_since_epoch(&self, now: Instant) -> u64 {
         now.duration_since(self.wall_epoch).as_nanos() as u64
+    }
+}
+
+impl SongClock for AudioClock {
+    fn song_pos_ms(&self) -> f64 {
+        AudioClock::song_pos_ms(self)
+    }
+
+    fn wall_to_song_ms(&self, wall: Instant) -> f64 {
+        AudioClock::wall_to_song_ms(self, wall)
     }
 }
 

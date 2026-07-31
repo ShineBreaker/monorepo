@@ -143,17 +143,15 @@ impl Widget for Playfield<'_> {
     }
 }
 
-/// 填充从 top_px 到 bottom_px（含）的像素竖条；半块合并到 cell。
-/// 越出区域（上方/下方）的部分裁剪。区域内 cell 的像素未被本竖条覆盖的一侧保持背景。
+/// 填充从 top_px 到 bottom_px（含）的像素竖条（**相对 play_area 顶部**）；
+/// 半块合并到 cell；越出区域（上方/下方）的部分裁剪。
 fn fill_block(buf: &mut Buffer, area: Rect, x: u16, top_px: i32, bottom_px: i32, color: Color) {
-    let area_top_px = (area.y as i32) * 2;
-    let area_bottom_px = (area.bottom() as i32) * 2 - 1;
-    let top = top_px.max(area_top_px);
-    let bottom = bottom_px.min(area_bottom_px);
+    let top = top_px.max(0);
+    let bottom = bottom_px.min((area.height as i32) * 2 - 1);
     if top > bottom {
         return;
     }
-    // 逐 cell：半块上下分别涂色
+    // 逐 cell：半块上下分别涂色（px 相对 area，转全局行 = area.y + px/2）
     let mut px = top;
     while px <= bottom {
         let (row, is_top) = Playfield::px_to_row(area.y, px);
