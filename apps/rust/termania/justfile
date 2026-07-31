@@ -109,17 +109,20 @@ tmux-clock chart seconds='10' no_audio='':
     @echo "=== 运行日志（/tmp/tm-clock.log）==="
     grep -vE 'substitute|正在|^\.+$' /tmp/tm-clock.log | tail -15
 
-# 在 tmux 会话 tm-autoplay 中运行 autoplay 预览（M2 起可用）
+# 在 tmux 会话 tm-autoplay 中运行 autoplay 预览（M2 起可用）。
+# 与 tmux-clock 同方案：命令写入脚本文件执行，规避 tmux 命令串引号/变量解析限制。
 tmux-autoplay chart:
     tmux kill-session -t tm-autoplay 2>/dev/null || true
-    tmux new-session -d -s tm-autoplay "{{gx}} -- cargo run -- autoplay '{{chart}}'; echo EXIT=\$?; sleep 60"
+    printf '%s\n' "cd \"{{justfile_directory()}}\"" "{{gx}} -- cargo run -- autoplay \"{{chart}}\" > /tmp/tm-autoplay.log 2>&1; echo EXIT=\$? >> /tmp/tm-autoplay.log; sleep 60" > /tmp/tm-autoplay-run.sh
+    tmux new-session -d -s tm-autoplay "bash /tmp/tm-autoplay-run.sh"
     sleep 3
     tmux capture-pane -t tm-autoplay -p | tail -30
 
 # 在 tmux 会话 tm-play 中运行真人游玩（M3 起可用）
 tmux-play chart:
     tmux kill-session -t tm-play 2>/dev/null || true
-    tmux new-session -d -s tm-play "{{gx}} -- cargo run -- play '{{chart}}'; echo EXIT=\$?; sleep 60"
+    printf '%s\n' "cd \"{{justfile_directory()}}\"" "{{gx}} -- cargo run -- play \"{{chart}}\" > /tmp/tm-play.log 2>&1; echo EXIT=\$? >> /tmp/tm-play.log; sleep 60" > /tmp/tm-play-run.sh
+    tmux new-session -d -s tm-play "bash /tmp/tm-play-run.sh"
     sleep 3
     tmux capture-pane -t tm-play -p | tail -30
 

@@ -131,11 +131,12 @@ mod tests {
 
     #[test]
     fn single_bpm_linear() {
-        // 120 BPM：rate = 1.4 * 1.0 * (120/60000) * 20 * 1 = 0.056 pos/ms
+        // 120 BPM：rate = 1.4 * 1.0 * (120/60000) * 20 * SCROLL_K
+        let k = SCROLL_K;
         let map = ScrollMap::build(&[tp(0.0, 500.0, true)], 1.4, 20.0, 10_000.0);
         near(map.pos_at(0.0), 0.0, 1e-9);
-        near(map.pos_at(5_000.0), 0.056 * 5_000.0, 1e-6);
-        near(map.pos_at(10_000.0), 0.056 * 10_000.0, 1e-6);
+        near(map.pos_at(5_000.0), 0.056 * k * 5_000.0, 1e-6);
+        near(map.pos_at(10_000.0), 0.056 * k * 10_000.0, 1e-6);
     }
 
     #[test]
@@ -151,6 +152,7 @@ mod tests {
     #[test]
     fn multi_redline_changes_slope() {
         // 红线 120BPM(500) → 240BPM(250)：斜率翻倍
+        let k = SCROLL_K;
         let map = ScrollMap::build(
             &[tp(0.0, 500.0, true), tp(1000.0, 250.0, true)],
             1.4,
@@ -158,21 +160,22 @@ mod tests {
             2000.0,
         );
         let p1 = map.pos_at(1000.0);
-        near(p1, 0.056 * 1000.0, 1e-6);
+        near(p1, 0.056 * k * 1000.0, 1e-6);
         let p2 = map.pos_at(1500.0);
-        near(p2, p1 + 0.112 * 500.0, 1e-6); // 240BPM → rate 0.112
+        near(p2, p1 + 0.112 * k * 500.0, 1e-6); // 240BPM → rate 0.112
     }
 
     #[test]
     fn greenline_sv_mutation() {
         // 绿线 sv=2.0（beat_length=-50）：rate 翻倍
+        let k = SCROLL_K;
         let map = ScrollMap::build(
             &[tp(0.0, 500.0, true), tp(1000.0, -50.0, false)],
             1.4,
             20.0,
             2000.0,
         );
-        near(map.pos_at(1500.0), 0.056 * 1000.0 + 0.112 * 500.0, 1e-6);
+        near(map.pos_at(1500.0), 0.056 * k * 1000.0 + 0.112 * k * 500.0, 1e-6);
     }
 
     #[test]
