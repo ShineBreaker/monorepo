@@ -48,6 +48,13 @@ pub fn parse_chart(path: &Path) -> Result<Chart> {
                 if let Some(v) = key_value(line, lineno, "Mode")? {
                     mode = Some(v.parse().map_err(|_| parse_err(lineno, "Mode 不是整数"))?);
                 } else if let Some(v) = key_value(line, lineno, "AudioFilename")? {
+                    // 安全：仅接受纯文件名，拒绝路径分隔符与 `..`（审查 MEDIUM）
+                    if v.contains('/') || v.contains('\\') || v == ".." || v == "." {
+                        bail!(parse_err(
+                            lineno,
+                            "AudioFilename 必须是纯文件名（拒绝路径分隔符 / \\ 与 . / ..）"
+                        ));
+                    }
                     meta.audio_filename = v.to_string();
                 }
             }
@@ -159,6 +166,16 @@ fn parse_timing_point(line: &str, lineno: usize) -> Result<TimingPoint> {
         .trim()
         .parse()
         .map_err(|_| parse_err(lineno, "beatLength 不是数字"))?;
+    // 审查 MEDIUM：NaN/inf 会绕过比较并传播进 ScrollMap；beatLength==0 → 除零 inf
+    if !time.is_finite() {
+        return Err(parse_err(lineno, "time 不是有限数（NaN/inf）"));
+    }
+    if !beat_length.is_finite() {
+        return Err(parse_err(lineno, "beatLength 不是有限数（NaN/inf）"));
+    }
+    if beat_length == 0.0 {
+        return Err(parse_err(lineno, "beatLength 不能为 0（红线→BPM inf，绿线→SV inf）"));
+    }
     let meter: u8 = f[2].trim().parse().map_err(|_| parse_err(lineno, "meter 不是整数"))?;
     let uninherited = match f[6].trim() {
         "1" => true,
@@ -181,12 +198,16 @@ fn parse_hit_object(line: &str, lineno: usize, key_count: Option<u8>) -> Result<
     }
     let x: u32 = f[0].trim().parse().map_err(|_| parse_err(lineno, "x 不是整数"))?;
     let time: f64 = f[2].trim().parse().map_err(|_| parse_err(lineno, "time 不是数字"))?;
+    if !time.is_finite() {
+        return Err(parse_err(lineno, "time 不是有限数（NaN/inf）"));
+    }
     let obj_type: u32 = f[3].trim().parse().map_err(|_| parse_err(lineno, "type 不是整数"))?;
     let _hit_sound: u32 = f[4].trim().parse().map_err(|_| parse_err(lineno, "hitSound 不是整数"))?;
 
     let key_count = key_count.ok_or_else(|| parse_err(lineno, "HitObject 早于 CircleSize 出现"))?;
-    // 列公式（官方）：x * key_count / 512 整数除，再 clamp 到 0..key_count-1
-    let lane = ((x as u64 * key_count as u64 / 512) as u8).min(key_count - 1);
+    // 列公式（官方）：x * key_count / 512 整数除，再 clamp 到 0..key_count-1。
+    // 先 clamp 后 as u8：避免 u32 大值先截断成 u8 导致 lane 错（审查 should-fix）。
+    let lane = ((x as u64 * key_count as u64 / 512).min(key_count as u64 - 1)) as u8;
 
     // hitsound 最小引用：normalSet + 自定义文件名（计划 0.3 Non-Goals）
     let hit_sample = f.get(5).copied().unwrap_or("");
@@ -211,6 +232,9 @@ fn parse_hit_object(line: &str, lineno: usize, key_count: Option<u8>) -> Result<
             .trim()
             .parse()
             .map_err(|_| parse_err(lineno, "Hold endTime 不是数字"))?;
+        if !end_time.is_finite() {
+            return Err(parse_err(lineno, "Hold endTime 不是有限数（NaN/inf）"));
+        }
         if end_time <= time {
             return Err(parse_err(lineno, "Hold endTime 必须大于 time"));
         }
@@ -393,5 +417,69 @@ SliderMultiplier:1.4
         ));
         let chart = parse_chart(&osu).unwrap();
         assert_eq!(chart.slider_multiplier, 1.4);
+    }
+
+    #[test]
+    fn lane_clamped_before_truncation() {
+        // 审查 should-fix：x=2^25 时先 as u8 会截断为 0，必须先 clamp 再截断
+        let _dir = std::env::temp_dir();
+        let audio = audio_file();
+        let osu = write_tmp(&format!(
+            "[General]\nAudioFilename: {}\nMode: 3\n[Difficulty]\nCircleSize:4\n[HitObjects]\n33554432,192,0,1,0,0:0:0:0:\n",
+            audio.file_name().unwrap().to_string_lossy()
+        ));
+        let chart = parse_chart(&osu).unwrap();
+        // 2^25 * 4 / 512 = 262144 → clamp 到 3，而不是截断成 0
+        assert_eq!(chart.notes[0].lane, 3);
+    }
+
+    #[test]
+    fn beat_length_zero_rejected() {
+        let _dir = std::env::temp_dir();
+        let audio = audio_file();
+        let osu = write_tmp(&format!(
+            "[General]\nAudioFilename: {}\nMode: 3\n[TimingPoints]\n0,0,4,1,0,30,1,0\n",
+            audio.file_name().unwrap().to_string_lossy()
+        ));
+        let err = parse_chart(&osu).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("beatLength 不能为 0"),
+            "got: {err:#}"
+        );
+    }
+
+    #[test]
+    fn non_finite_values_rejected() {
+        let _dir = std::env::temp_dir();
+        let audio = audio_file();
+        // time=NaN
+        let osu = write_tmp(&format!(
+            "[General]\nAudioFilename: {}\nMode: 3\n[Difficulty]\nCircleSize:4\n[HitObjects]\n64,192,NaN,1,0,0:0:0:0:\n",
+            audio.file_name().unwrap().to_string_lossy()
+        ));
+        let err = parse_chart(&osu).unwrap_err();
+        assert!(format!("{err:#}").contains("不是有限数"), "got: {err:#}");
+        // Hold endTime=inf
+        let osu = write_tmp(&format!(
+            "[General]\nAudioFilename: {}\nMode: 3\n[Difficulty]\nCircleSize:4\n[HitObjects]\n64,192,100,128,0,inf:0:0:0:\n",
+            audio.file_name().unwrap().to_string_lossy()
+        ));
+        let err = parse_chart(&osu).unwrap_err();
+        assert!(format!("{err:#}").contains("不是有限数"), "got: {err:#}");
+    }
+
+    #[test]
+    fn audio_filename_path_traversal_rejected() {
+        let _dir = std::env::temp_dir();
+        for evil in ["../secret.mp3", "/etc/passwd", "a\\b.mp3", ".."] {
+            let osu = write_tmp(&format!(
+                "[General]\nAudioFilename: {evil}\nMode: 3\n",
+            ));
+            let err = parse_chart(&osu).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("纯文件名"),
+                "{evil:?} 应被拒绝，got: {err:#}"
+            );
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! 播放流（计划 §3.7 / M1）：cpal 输出，回调线程为时钟权威。
 //! 回调内：从预解码 buffer 拷贝 → 饱和 → 写设备格式 → `AudioClock::add_frames`。
-//! 零分配、零锁、无 syscall（除 cpal 自身）。
+//! 零分配、零锁、无 syscall（除 cpal 自身与 vDSO 的 clock_gettime）。
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -85,6 +85,9 @@ impl Playback {
     }
 
     /// 暂停（Esc 暂停用；M4 接入 UI）。
+    /// 注意：pause/resume 与音频回调并发访问快照（refresh_snapshot 与 publish 同时写
+    /// snapshot_a/b）——reader 自愈（REVIEW P1-7：读到发布中间态时以墙钟比较取新者），
+    /// 且暂停期间回调不再发布新快照，因此不会产生错误插值；原子访问即足够，无需锁。
     pub fn pause(&self) -> Result<()> {
         self._stream.pause().context("暂停音频流失败")?;
         self.clock.refresh_snapshot();

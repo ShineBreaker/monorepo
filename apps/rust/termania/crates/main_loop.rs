@@ -23,6 +23,10 @@ pub fn run_play(chart: PathBuf, autoplay: bool) -> Result<()> {
 /// clock-test：播放音频并每秒打印 `song_pos` 与墙钟差、xrun 计数（M1 验收项）。
 /// `--no-audio`：无声卡环境仅验证解码 + 以墙钟模拟时钟推进。
 pub fn run_clock_test(chart: PathBuf, seconds: f64, no_audio: bool) -> Result<()> {
+    // 审查 LOW：NaN/非正值会导致循环永不终止或立即退出
+    if !seconds.is_finite() || seconds <= 0.0 {
+        anyhow::bail!("--seconds 必须是正有限数，got {seconds}");
+    }
     let _config = Config::load_default()?;
     let chart = parse_chart(&chart).context("解析铺面失败")?;
     tracing::info!(

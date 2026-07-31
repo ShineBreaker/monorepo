@@ -5,6 +5,10 @@ edition = "2021"
 description = "Terminal osu!mania fixed-lane chart player (Linux-first)"
 license = "MIT"
 
+[[bin]]
+name = "term-mania"
+path = "crates/main.rs"
+
 [features]
 default = []
 evdev = ["dep:evdev"]
