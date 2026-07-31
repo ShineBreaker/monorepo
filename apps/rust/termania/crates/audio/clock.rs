@@ -6,7 +6,7 @@
 //! - 快照对 `(wall_ns, samples)` 每 ~5ms 发布一次，输入线程用相邻两点线性插值
 //!   把墙钟戳换算为歌曲 ms。
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::input::SongClock;
@@ -16,6 +16,11 @@ use crate::input::SongClock;
 pub struct AudioClock {
     sample_rate: u32,
     played_samples: AtomicU64,
+    /// 暂停冻结（cpal `Stream::pause` 在虚拟/无声卡设备可能无效——回调继续触发、
+    /// samples 继续累计；暂停时必须在此处冻结 song_pos 与 wall→song 换算，
+    /// 否则「暂停时铺面仍在播放」。恢复后解冻，song_pos 与音乐实际位置同步）。
+    paused: AtomicBool,
+    frozen_samples: AtomicU64,
     /// 快照 a（旧）/ b（新）：(wall_ns 相对 `wall_epoch`, samples)
     snapshot_a_wall: AtomicU64,
     snapshot_a_samples: AtomicU64,
@@ -34,6 +39,8 @@ impl AudioClock {
         Self {
             sample_rate,
             played_samples: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            frozen_samples: AtomicU64::new(0),
             snapshot_a_wall: AtomicU64::new(0),
             snapshot_a_samples: AtomicU64::new(0),
             snapshot_b_wall: AtomicU64::new(0),
@@ -54,10 +61,28 @@ impl AudioClock {
         }
     }
 
-    /// 主线程只读：当前歌曲位置（ms）。
+    /// 主线程只读：当前歌曲位置（ms）。暂停时返回冻结值。
     pub fn song_pos_ms(&self) -> f64 {
-        let samples = self.played_samples.load(Ordering::Acquire);
+        let samples = if self.paused.load(Ordering::Acquire) {
+            self.frozen_samples.load(Ordering::Acquire)
+        } else {
+            self.played_samples.load(Ordering::Acquire)
+        };
         samples as f64 / self.sample_rate as f64 * 1000.0
+    }
+
+    /// 暂停：冻结歌曲位置（画面停止推进）。cpal 流本身也 pause（双保险）。
+    pub fn pause(&self) {
+        self.frozen_samples
+            .store(self.played_samples.load(Ordering::Acquire), Ordering::Release);
+        self.paused.store(true, Ordering::Release);
+        self.refresh_snapshot();
+    }
+
+    /// 恢复：解冻，song_pos 继续跟随音频回调（与音乐实际位置同步）。
+    pub fn resume(&self) {
+        self.paused.store(false, Ordering::Release);
+        self.refresh_snapshot();
     }
 
     /// 暂停/恢复后调用：重刷映射快照，避免插值跳变（计划 §2.2）。
@@ -68,10 +93,13 @@ impl AudioClock {
         self.last_publish.store(wall_ns, Ordering::Relaxed);
     }
 
-    /// 输入线程：墙钟戳 → 歌曲时间（ms）。相邻快照线性插值；
+    /// 输入线程：墙钟戳 → 歌曲时间（ms）。暂停时返回冻结位置（暂停期间
+    /// 按键换算不前进；恢复后这些事件由主循环丢弃，双保险）。相邻快照线性插值；
     /// 事件晚于最新快照按快照斜率外推；早于最旧快照退回 `song_pos_ms()`。
     pub fn wall_to_song_ms(&self, wall: Instant) -> f64 {
-        let wall_ns = self.ns_since_epoch(wall);
+        if self.paused.load(Ordering::Acquire) {
+            return self.song_pos_ms();
+        }        let wall_ns = self.ns_since_epoch(wall);
         let b_w = self.snapshot_b_wall.load(Ordering::Acquire);
         let b_s = self.snapshot_b_samples.load(Ordering::Acquire);
         let a_w = self.snapshot_a_wall.load(Ordering::Acquire);
@@ -121,6 +149,14 @@ impl SongClock for AudioClock {
 
     fn wall_to_song_ms(&self, wall: Instant) -> f64 {
         AudioClock::wall_to_song_ms(self, wall)
+    }
+
+    fn pause(&self) {
+        AudioClock::pause(self)
+    }
+
+    fn resume(&self) {
+        AudioClock::resume(self)
     }
 }
 
@@ -176,5 +212,44 @@ mod tests {
         // 刷新后立即换算：事件墙钟 ≈ 刷新时刻 → 歌曲时间 ≈ 当前 song_pos（1000ms）
         let song = c.wall_to_song_ms(Instant::now());
         assert!((song - 1000.0).abs() < 5.0, "实际 {song}");
+    }
+
+    #[test]
+    fn pause_freezes_position_and_mapping() {
+        let c = AudioClock::new(48_000);
+        c.add_frames(48_000); // 1000ms
+        c.pause();
+        // 暂停期间回调仍可能 add_frames（虚拟设备 pause 无效场景）
+        c.add_frames(48_000);
+        assert!(
+            (c.song_pos_ms() - 1000.0).abs() < 1e-9,
+            "暂停后 song_pos 应冻结在 1000ms，实际 {}",
+            c.song_pos_ms()
+        );
+        // 暂停期间 wall→song 换算也冻结
+        std::thread::sleep(Duration::from_millis(20));
+        let song = c.wall_to_song_ms(Instant::now());
+        assert!((song - 1000.0).abs() < 1.0, "暂停换算应冻结，实际 {song}");
+        // 恢复：解冻，song_pos 跟随回调（含暂停期间累计的帧 → 与音乐实际位置同步）
+        c.resume();
+        c.add_frames(48_000);
+        assert!(
+            (c.song_pos_ms() - 3000.0).abs() < 1e-9,
+            "恢复后应回到 3000ms（暂停期间累计），实际 {}",
+            c.song_pos_ms()
+        );
+    }
+
+    #[test]
+    fn pause_idempotent_and_resume_after_pause() {
+        let c = AudioClock::new(48_000);
+        c.add_frames(48_000);
+        c.pause();
+        c.pause(); // 重复暂停无害
+        assert!((c.song_pos_ms() - 1000.0).abs() < 1e-9);
+        c.resume();
+        c.resume(); // 重复恢复无害
+        c.add_frames(48_000);
+        assert!((c.song_pos_ms() - 2000.0).abs() < 1e-9);
     }
 }

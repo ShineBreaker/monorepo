@@ -35,6 +35,7 @@ term-mania autoplay <chart.osu>             # 自动游玩（同一判定管线�
 term-mania menu [dir]                       # 选曲菜单（扫描目录递归 *.osu）
 term-mania replay <file.tmr>                # 回放录制（无头，确定性）
 term-mania clock-test <chart.osu> --seconds 30 [--no-audio]
+term-mania calibrate [--bpm 120]           # offset 校准：跟拍按键 → 统计 → 写入 config.toml
 ```
 
 游玩内快捷键：
@@ -43,8 +44,14 @@ term-mania clock-test <chart.osu> --seconds 30 [--no-audio]
 | ---------------------- | -------------------------------- |
 | d/f/j/k（4K）/ 7K 键位 | 按下/松开音符键                  |
 | Esc                    | 暂停/恢复（音频停流 + 时钟冻结） |
-| q                      | 退出                             |
+| q / Ctrl+C             | 退出（任意时刻，含结算屏）       |
+| r（暂停菜单）/ 结算屏 R | 重试本谱                         |
 | F3                     | 帧时间直方图 + hitsound 触发延迟 |
+| `-` / `=`              | 实时微调判定 offset（±1ms）      |
+| `_` / `+`（Shift）     | 实时微调判定 offset（±10ms）     |
+
+游玩中 HUD 状态行显示 `offset:`（当前判定偏移）与 `dev:`（平均命中偏差，
+含当前 offset）——把 `dev` 调到 ≈ 0 即为最优偏移（或用 `calibrate` 命令直接测量）。
 
 游玩结束自动录制回放到 `replays/`（.tmr：JSON lines，首行 `#chart:` 指向铺面）。
 
@@ -54,7 +61,7 @@ term-mania clock-test <chart.osu> --seconds 30 [--no-audio]
 [game]
 target_fps = 60            # 60 或 120
 scroll_speed = 20.0
-audio_offset_ms = 0.0      # 正 = 判定延后
+audio_offset_ms = 0.0      # 正 = 判定提前（按键需更早）；负 = 判定延后。建议用 calibrate 命令校准
 visual_offset_ms = 0.0     # 仅影响渲染，不影响判定
 ln_release_leniency_ms = 0.0
 volume_master = 0.8
@@ -77,9 +84,20 @@ backend = "auto"           # auto | kitty | evdev
 
 ### 偏移校准方法
 
-1. 播放一首熟悉节奏的图，用 `audio_offset_ms` 调节直到「按在节拍上」的判定
-   稳定为 MAX/300（正值=判定延后，等价于玩家感觉「歌快了」时的补偿）。
-2. 精细校准：跑 autoplay 对比 F3 的 hitsound 延迟；或对照 osu! 客户端同图手感。
+**推荐：`term-mania calibrate`**（不依赖音频设备，节拍器跟拍 30 次）：
+
+1. 界面中央判定线上每拍闪现 `●`（默认 120 BPM，`--bpm` 可调）；
+2. 看到 `●` 立即按任意字母/数字键；同拍重复按键丢弃；
+3. 完成后显示 `mean`（平均偏差）/`std`（稳定性）与**建议 `audio_offset`**
+   （= -mean：判定窗口延后到你的实际按键时刻）；
+4. 按 Enter 写入 config.toml（保留其它字段与注释），q 放弃。
+
+**游戏内微调**：游玩中按 `-`/`=`（±1ms）、`_`/`+`（±10ms）实时调整判定偏移，
+HUD 状态行的 `dev:` 是平均命中偏差（含当前 offset）——调到 `dev ≈ 0` 即最优。
+
+**语义**：`audio_offset_ms` 正值 = 判定提前（按键需更早，用于音频输出延迟补偿）；
+负值合法（判定延后）。`visual_offset_ms` 只影响渲染显示（note 提前/延后到线），
+不影响判定——若你按**视觉**打谱，两者应设为相同值。
 
 ## 终端兼容矩阵（实测/白名单）
 

@@ -33,8 +33,9 @@ pub struct Mixer {
     bank: Arc<Vec<Arc<[f32]>>>,
     /// 触发队列（游戏线程生产、回调消费）
     trigger_rx: HeapCons<Trigger>,
-    /// 最近触发延迟（ns，F3 显示用；回调写、主线程读）
-    pub last_trigger_delay_ns: std::sync::atomic::AtomicU64,
+    /// 最近触发延迟（ns，HUD/F3 显示用；回调写、主线程读）。
+    /// 用 Arc 句柄共享：主线程渲染读取**不锁 mixer**（消除与回调的每帧锁竞争）。
+    pub last_trigger_delay_ns: Arc<std::sync::atomic::AtomicU64>,
     /// 触发计数（诊断）
     pub triggers_served: std::sync::atomic::AtomicU64,
 }
@@ -45,9 +46,14 @@ impl Mixer {
             voices: (0..32).map(|_| Voice::idle()).collect(),
             bank: Arc::new(Vec::new()),
             trigger_rx,
-            last_trigger_delay_ns: std::sync::atomic::AtomicU64::new(0),
+            last_trigger_delay_ns: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             triggers_served: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// 外部（主线程）克隆延迟句柄：读延迟不锁 mixer（渲染每帧调用）。
+    pub fn delay_handle(&self) -> Arc<std::sync::atomic::AtomicU64> {
+        Arc::clone(&self.last_trigger_delay_ns)
     }
 
     /// 设置样本表（回调启动前；运行期不再改动）。

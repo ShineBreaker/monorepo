@@ -116,6 +116,7 @@ impl Judge {
                         let hitsound = note.hitsound.clone();
                         self.lanes[lane].pop_front();
                         self.score.record(j, false);
+                        self.score.record_dev(offset); // 校准：按键相对音符的实际偏差
                         Some(JudgeEvent::Hit {
                             judgement: j,
                             lane: event.lane,
@@ -128,6 +129,7 @@ impl Judge {
                         let head_judgement = j;
                         let hitsound = note.hitsound.clone();
                         self.score.record(j, false);
+                        self.score.record_dev(offset); // 校准：头判偏差
                         let state = self.lanes[lane].front_mut().unwrap();
                         let note = match state {
                             NoteState::Pending { note } => note.clone(),
@@ -168,6 +170,10 @@ impl Judge {
                 let hitsound = note.hitsound.clone();
                 self.lanes[lane].pop_front();
                 self.score.record(j, is_miss);
+                // 校准：尾判真实偏差（不含 leniency 宽限）
+                if !is_miss {
+                    self.score.record_dev(judge_time - end_time);
+                }
                 Some(JudgeEvent::Hit {
                     judgement: j,
                     lane: event.lane,

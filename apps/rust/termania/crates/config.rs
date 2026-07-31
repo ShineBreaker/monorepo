@@ -38,6 +38,67 @@ impl Config {
             Ok(Self::default())
         }
     }
+
+    /// 把 `audio_offset_ms` 写回 `config.toml`（字符串级替换 [game] 段内的行，
+    /// 保留注释与其它字段；无该行则在 [game] 段末尾追加；文件不存在则新建）。
+    pub fn save_audio_offset_ms(offset_ms: f64) -> Result<()> {
+        Self::save_audio_offset_ms_at(Path::new("config.toml"), offset_ms)
+    }
+
+    /// `save_audio_offset_ms` 的实现（路径可注入，便于测试）。
+    pub fn save_audio_offset_ms_at(path: &Path, offset_ms: f64) -> Result<()> {
+        let mut text = if path.exists() {
+            std::fs::read_to_string(path)
+                .with_context(|| format!("读取配置文件失败: {}", path.display()))?
+        } else {
+            String::new()
+        };
+        let new_line = format!("audio_offset_ms = {offset_ms}");
+        let replaced = if let Some(game_start) = text.find("[game]") {
+            // 在 [game] 段内定位并替换 audio_offset_ms 行
+            let after_game = &text[game_start..];
+            let section_end = after_game
+                .find("\n[")
+                .map(|i| game_start + i)
+                .unwrap_or(text.len());
+            let head = &text[..game_start];
+            let body = &text[game_start..section_end];
+            let tail = &text[section_end..];
+            let mut new_body = String::new();
+            let mut found = false;
+            for line in body.lines() {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("audio_offset_ms") && !trimmed.starts_with('#') {
+                    // 保留缩进
+                    let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+                    new_body.push_str(&format!("{indent}{new_line}\n"));
+                    found = true;
+                } else {
+                    new_body.push_str(line);
+                    new_body.push('\n');
+                }
+            }
+            if !found {
+                // 段末追加（无换行则补）
+                if !new_body.ends_with('\n') {
+                    new_body.push('\n');
+                }
+                new_body.push_str(&new_line);
+                new_body.push('\n');
+            }
+            format!("{head}{new_body}{tail}")
+        } else {
+            // 无 [game] 段：追加
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            format!("{text}[game]\n{new_line}\n")
+        };
+        std::fs::write(path, replaced)
+            .with_context(|| format!("写入配置文件失败: {}", path.display()))?;
+        tracing::info!(offset_ms, path = %path.display(), "audio_offset_ms 已保存");
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -171,5 +232,54 @@ mod tests {
         assert_eq!(cfg.game.target_fps, 60);
         assert!(cfg.windows.is_none());
         assert_eq!(cfg.input.backend, "auto");
+    }
+
+    #[test]
+    fn save_audio_offset_preserves_comments_and_other_fields() {
+        let dir = std::env::temp_dir().join(format!("tm-cfg-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "# 注释要保留\n[game]\ntarget_fps = 120\naudio_offset_ms = 3.5\nscroll_speed = 20.0\n\n[input]\nbackend = \"kitty\"\n",
+        )
+        .unwrap();
+        Config::save_audio_offset_ms_at(&path, -12.5).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        assert!(out.contains("# 注释要保留"), "注释应保留: {out}");
+        assert!(out.contains("target_fps = 120"));
+        assert!(out.contains("audio_offset_ms = -12.5"), "应替换为新值: {out}");
+        assert!(!out.contains("audio_offset_ms = 3.5"));
+        assert!(out.contains("backend = \"kitty\""));
+        // 重新解析：新值生效（负数合法）
+        let cfg: Config = toml::from_str(&out).unwrap();
+        assert_eq!(cfg.game.audio_offset_ms, -12.5);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_audio_offset_appends_when_missing() {
+        let dir = std::env::temp_dir().join(format!("tm-cfg-test2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[keys.4k]\nlanes = [\"a\",\"s\"]\n").unwrap();
+        Config::save_audio_offset_ms_at(&path, -2.0).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        assert!(out.contains("[game]") && out.contains("audio_offset_ms = -2"), "{out}");
+        let cfg: Config = toml::from_str(&out).unwrap();
+        assert_eq!(cfg.game.audio_offset_ms, -2.0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_audio_offset_creates_new_file() {
+        let dir = std::env::temp_dir().join(format!("tm-cfg-test3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        Config::save_audio_offset_ms_at(&path, 7.0).unwrap();
+        let out = std::fs::read_to_string(&path).unwrap();
+        let cfg: Config = toml::from_str(&out).unwrap();
+        assert_eq!(cfg.game.audio_offset_ms, 7.0);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -7,6 +7,7 @@
 
 mod audio;
 mod autoplay;
+mod calibrate;
 mod chart;
 mod config;
 mod input;
@@ -67,6 +68,13 @@ enum Command {
         /// 扫描目录（默认当前目录）
         dir: Option<PathBuf>,
     },
+    /// offset 校准：跟拍按键统计偏差 → 建议 audio_offset → 一键写入 config.toml
+    ///（也可在游玩中用 `-`/`=` 微调，看 HUD 的 dev 均值；offset 负值合法）
+    Calibrate {
+        /// 节拍 BPM（默认 120）
+        #[arg(long, default_value_t = 120.0)]
+        bpm: f64,
+    },
 }
 
 fn main() -> Result<()> {
@@ -85,6 +93,7 @@ fn main() -> Result<()> {
         } => main_loop::run_clock_test(chart, seconds, no_audio),
         Command::Replay { file } => replay::run(file),
         Command::Menu { dir } => main_loop::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw),
+        Command::Calibrate { bpm } => calibrate::run_calibrate(bpm, cli.full_redraw),
     }
 }
 

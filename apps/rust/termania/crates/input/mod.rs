@@ -41,7 +41,12 @@ impl InputEvent {
 /// 输入后端抽象：输入线程循环 + 墙钟戳。
 pub trait InputBackend {
     /// 阻塞读取下一个原始事件（含墙钟戳）。
-    fn next_event(&mut self) -> std::io::Result<(Instant, u8, KeyEdge)>;
+    /// `deadline`：最晚返回时刻（`None` = 无限等待）；超时返回 `Ok(None)`。
+    /// 超时用于输入线程检查停止标志 → `stop()` 的 join 有界，退出/重试不卡死。
+    fn next_event(
+        &mut self,
+        deadline: Option<Instant>,
+    ) -> std::io::Result<Option<(Instant, u8, KeyEdge)>>;
     /// 后端名（日志/诊断用）。
     fn name(&self) -> &'static str;
 }
@@ -93,9 +98,13 @@ pub enum ControlEvent {
     /// 数字键 1/2/3：暂停菜单快捷选择（1 继续 / 2 重试 / 3 退出）。
     /// 与 q/Esc/F3 同属「保留键」，从 lane 映射中扣除（默认键位不含数字键）。
     Digit(u8),
+    /// offset 实时微调（ms）：`-`/`=` 调 ±1；`_`/`+`（Shift）调 ±10。
+    OffsetDelta(i32),
+    /// 未映射的普通按键（游玩/暂停中忽略；结算屏作为「任意键退出」）。
+    AnyKey,
 }
 
-/// 输入线程：持有消费者端 + 线程句柄；`join` 时停止。
+/// 输入线程：持有消费者端 + 线程句柄；`stop`/`drop` 时设置停止标志后 join（有界）。
 pub struct InputThread {
     consumer: HeapCons<InputEvent>,
     handle: Option<std::thread::JoinHandle<()>>,
@@ -103,11 +112,13 @@ pub struct InputThread {
     pub overflows: Arc<std::sync::atomic::AtomicU64>,
     /// 控制事件通道（q/Esc/F3 等；主线程 poll）
     pub controls: Arc<std::sync::Mutex<std::collections::VecDeque<ControlEvent>>>,
+    /// 停止标志：`stop()` 置位，输入线程超时醒来后退出（join 有界 ≤ ~100ms）
+    stop_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl InputThread {
     /// 启动输入线程。`clock` 用于墙钟→歌曲时间换算；后端已配置键位映射与控制通道。
-    /// 后端 `next_event` 阻塞读；事件换算后入队（无锁 SPSC）。
+    /// 后端 `next_event` 带超时阻塞读；事件换算后入队（无锁 SPSC）。
     pub fn start(
         mut backend: Box<dyn InputBackend + Send>,
         clock: Arc<dyn SongClock>,
@@ -116,30 +127,43 @@ impl InputThread {
         let (producer, consumer) = HeapRb::<InputEvent>::new(1024).split();
         let overflows = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let overflows_t = Arc::clone(&overflows);
+        let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_t = Arc::clone(&stop_flag);
         let handle = std::thread::spawn(move || {
             tracing::info!(backend = backend.name(), "输入线程启动");
             let mut producer = producer;
             loop {
-                let raw = match backend.next_event() {
-                    Ok(raw) => raw,
-                    Err(e) => {
-                        tracing::error!(err = %e, "输入后端读取失败，退出输入线程");
-                        break;
+                if stop_t.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                // 每 100ms 至少醒来一次检查停止标志（join 有界）
+                let deadline = Instant::now() + std::time::Duration::from_millis(100);
+                match backend.next_event(Some(deadline)) {
+                    Ok(Some(raw)) => {
+                        let (wall, lane, edge) = raw;
+                        let song_time = clock.wall_to_song_ms(wall);
+                        let event = InputEvent::new(song_time, lane, edge);
+                        if producer.try_push(event).is_err() {
+                            overflows_t.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
                     }
-                };
-                let (wall, lane, edge) = raw;
-                let song_time = clock.wall_to_song_ms(wall);
-                let event = InputEvent::new(song_time, lane, edge);
-                if producer.try_push(event).is_err() {
-                    overflows_t.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(None) => { /* 超时：回到循环开头检查停止标志 */ }
+                    Err(e) => {
+                        // 设备暂时不可读（拔插/权限抖动）：不退出线程，稍后重试
+                        // （输入线程退出会让结算屏/暂停菜单永久卡死——REVIEW 修复）
+                        tracing::warn!(err = %e, "输入后端读取失败，500ms 后重试");
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
                 }
             }
+            tracing::info!(backend = backend.name(), "输入线程退出");
         });
         Self {
             consumer,
             handle: Some(handle),
             overflows,
             controls,
+            stop_flag,
         }
     }
 
@@ -158,8 +182,10 @@ impl InputThread {
         }
     }
 
+    /// 停止输入线程：置位标志 → join（有界，≤ ~100ms + 后端处理）。
     pub fn stop(&mut self) {
         if let Some(h) = self.handle.take() {
+            self.stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
             let _ = h.join();
         }
     }
@@ -189,14 +215,21 @@ mod tests {
     /// 模拟后端：一次性给出预置事件。
     struct MockBackend {
         events: Vec<(Instant, u8, KeyEdge)>,
+        /// 事件耗尽后 sleep 后返回 Err（模拟设备不可用）
+        fail: bool,
     }
     impl InputBackend for MockBackend {
-        fn next_event(&mut self) -> std::io::Result<(Instant, u8, KeyEdge)> {
+        fn next_event(
+            &mut self,
+            _deadline: Option<Instant>,
+        ) -> std::io::Result<Option<(Instant, u8, KeyEdge)>> {
             if let Some(ev) = self.events.pop() {
-                Ok(ev)
-            } else {
+                Ok(Some(ev))
+            } else if self.fail {
                 std::thread::sleep(std::time::Duration::from_millis(10));
                 Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "done"))
+            } else {
+                Ok(None)
             }
         }
         fn name(&self) -> &'static str {
@@ -212,6 +245,7 @@ mod tests {
                 (Instant::now(), 2, KeyEdge::Down),
                 (Instant::now(), 3, KeyEdge::Up),
             ],
+            fail: false,
         });
         let controls = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
         let mut it = InputThread::start(backend, clock, controls);
@@ -225,5 +259,57 @@ mod tests {
         assert_eq!(out[1].lane, 2);
         assert_eq!(out[1].kind, KeyEdge::Down);
         assert_eq!(it.overflows.load(std::sync::atomic::Ordering::Relaxed), 0);
+        // stop 应有界返回（不卡死）：设事件耗尽 + 后端持续 Err 也应在 ~1s 内 join
+        let t0 = std::time::Instant::now();
+        it.stop();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(2), "stop 应有界返回");
+    }
+
+    #[test]
+    fn stop_returns_when_backend_blocks_forever() {
+        // 后端永不返回（deadline 被忽略）：stop 置标志后线程应被唤醒并退出
+        struct BlockingBackend;
+        impl InputBackend for BlockingBackend {
+            fn next_event(
+                &mut self,
+                _deadline: Option<Instant>,
+            ) -> std::io::Result<Option<(Instant, u8, KeyEdge)>> {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                Ok(None)
+            }
+            fn name(&self) -> &'static str {
+                "blocking"
+            }
+        }
+        let clock = Arc::new(AudioClock::new(48_000));
+        let controls = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
+        let mut it = InputThread::start(Box::new(BlockingBackend), clock, controls);
+        let t0 = std::time::Instant::now();
+        it.stop();
+        assert!(
+            t0.elapsed() < std::time::Duration::from_millis(1500),
+            "stop 应 ≤1.5s 返回（实际 {}ms）",
+            t0.elapsed().as_millis()
+        );
+    }
+
+    #[test]
+    fn backend_error_keeps_thread_alive() {
+        // 后端持续 Err：线程应重试而非退出（结算屏/暂停菜单依赖其存活）
+        let clock = Arc::new(AudioClock::new(48_000));
+        let controls = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
+        let mut it = InputThread::start(
+            Box::new(MockBackend {
+                events: vec![],
+                fail: true,
+            }),
+            clock,
+            controls,
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        // 线程仍活着（stop 能正常 join 而非 already-joined）
+        let t0 = std::time::Instant::now();
+        it.stop();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(2));
     }
 }

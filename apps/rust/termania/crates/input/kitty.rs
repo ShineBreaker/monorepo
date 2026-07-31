@@ -89,20 +89,52 @@ impl KittyBackend {
 }
 
 impl InputBackend for KittyBackend {
-    fn next_event(&mut self) -> io::Result<(Instant, u8, KeyEdge)> {
+    fn next_event(
+        &mut self,
+        deadline: Option<Instant>,
+    ) -> io::Result<Option<(Instant, u8, KeyEdge)>> {
         loop {
+            // 有 deadline 时轮询（超时返回 None 让输入线程检查停止标志）；
+            // 无 deadline 时也轮询（防御：任何路径都不无限阻塞 read）
+            let poll_timeout = match deadline {
+                Some(d) => d.saturating_duration_since(Instant::now()),
+                None => std::time::Duration::from_millis(100),
+            };
+            if poll_timeout.is_zero() {
+                return Ok(None);
+            }
+            if !crossterm::event::poll(poll_timeout)? {
+                if deadline.is_some() {
+                    return Ok(None);
+                }
+                continue;
+            }
             let event = crossterm::event::read()?;
             if let crossterm::event::Event::Key(key) = event {
-                // 控制键：q/Esc 退出、F3 切换帧直方图（仅 Press，防重复）
+                // 控制键：q/Ctrl+C 退出、Esc 暂停、F3 直方图（仅 Press，防重复）
                 if key.kind == KeyEventKind::Press {
+                    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
                     let control = match key.code {
                         KeyCode::Char('q') => Some(super::ControlEvent::Quit),
+                        // Ctrl+C：raw mode 下 ISIG 被禁用（不产生 SIGINT），必须在输入层退出
+                        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            Some(super::ControlEvent::Quit)
+                        }
                         KeyCode::Esc => Some(super::ControlEvent::Pause),
                         KeyCode::Char('r') => Some(super::ControlEvent::Retry),
                         KeyCode::Char('1') => Some(super::ControlEvent::Digit(1)),
                         KeyCode::Char('2') => Some(super::ControlEvent::Digit(2)),
                         KeyCode::Char('3') => Some(super::ControlEvent::Digit(3)),
                         KeyCode::F(3) => Some(super::ControlEvent::ToggleStats),
+                        // offset 微调：- = -1ms，= = +1ms；_（Shift+-）= -10ms，+（Shift+=）= +10ms
+                        KeyCode::Char('-') if !shift => Some(super::ControlEvent::OffsetDelta(-1)),
+                        KeyCode::Char('_') | KeyCode::Char('-') if shift => {
+                            Some(super::ControlEvent::OffsetDelta(-10))
+                        }
+                        KeyCode::Char('=') if !shift => Some(super::ControlEvent::OffsetDelta(1)),
+                        KeyCode::Char('+') | KeyCode::Char('=') if shift => {
+                            Some(super::ControlEvent::OffsetDelta(10))
+                        }
                         _ => None,
                     };
                     if let Some(ctl) = control {
@@ -110,14 +142,19 @@ impl InputBackend for KittyBackend {
                         continue;
                     }
                 }
-                // 带修饰符的普通字符键（如 Ctrl+C 组合）不映射为 lane
+                // 带修饰符的普通字符键（如 Ctrl+其它）不映射为 lane
                 if key.modifiers.contains(KeyModifiers::CONTROL)
                     || key.modifiers.contains(KeyModifiers::ALT)
                 {
                     continue;
                 }
                 if let Some((lane, edge)) = self.map_key(key) {
-                    return Ok((Instant::now(), lane, edge));
+                    return Ok(Some((Instant::now(), lane, edge)));
+                }
+                // 未映射的普通按键（Press）：作为「任意键」上报（结算屏任意键退出；
+                // 游玩/暂停中由主线程忽略）。Repeat 已在 map_key 丢弃。
+                if key.kind == KeyEventKind::Press {
+                    self.controls.lock().unwrap().push_back(super::ControlEvent::AnyKey);
                 }
             }
         }

@@ -16,6 +16,10 @@ pub struct ScoreState {
     pub max_combo: u64,
     /// 0.0..=1.0
     pub hp: f64,
+    /// 命中偏差统计（offset 校准用）：每次 Hit 记录 `judge_time - note_time`
+    /// （即玩家按键相对音符的实际偏差，含当前 audio_offset）。均值 ≈ 0 即最优。
+    pub hit_dev_sum: f64,
+    pub hit_dev_count: u64,
 }
 
 impl ScoreState {
@@ -57,6 +61,17 @@ impl ScoreState {
             && self.n_200 == 0
             && self.n_300 == 0
             && self.total_judgements() > 0
+    }
+
+    /// 记录一次命中偏差（ms，offset 校准用；Miss/空击不记）。
+    pub fn record_dev(&mut self, dev_ms: f64) {
+        self.hit_dev_sum += dev_ms;
+        self.hit_dev_count += 1;
+    }
+
+    /// 平均命中偏差（含当前 audio_offset）；无命中为 None。
+    pub fn hit_dev_mean(&self) -> Option<f64> {
+        (self.hit_dev_count > 0).then(|| self.hit_dev_sum / self.hit_dev_count as f64)
     }
 
     /// 记录一次判定（M3 接入 Judge）。

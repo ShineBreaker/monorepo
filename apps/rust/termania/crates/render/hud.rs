@@ -143,6 +143,8 @@ pub struct Hud<'a> {
     pub paused: bool,
     /// 最近 hitsound 触发延迟（ms，F3 显示）
     pub hitsound_delay_ms: f64,
+    /// 当前 audio_offset（ms，`-`/`=` 实时微调；校准显示）
+    pub audio_offset_ms: f64,
 }
 
 impl Widget for Hud<'_> {
@@ -228,14 +230,19 @@ impl Hud<'_> {
         Paragraph::new(Span::styled(sub, Style::default().fg(Color::DarkGray)))
             .render(Rect::new(area.x, area.y + 4, area.width, 1), buf);
 
-        // 状态行：时间 / 时钟 / 警告 / 暂停
+        // 状态行：时间 / 时钟 / offset+偏差（校准）/ 警告 / 暂停
         let clock = if self.audio_fallback { "模拟" } else { "音频" };
         let mut status = format!(
-            "{:>5.1}/{:.1}s 时钟:{}",
+            "{:>5.1}/{:.1}s 时钟:{} offset:{:+.0}",
             self.song_pos_ms / 1000.0,
             self.total_ms / 1000.0,
-            clock
+            clock,
+            self.audio_offset_ms
         );
+        if let Some(dev) = self.score.hit_dev_mean() {
+            // 平均命中偏差：玩家调 offset 到 dev ≈ 0 即为最优（校准指标）
+            status.push_str(&format!(" dev:{dev:+.0}"));
+        }
         if self.paused {
             status = format!("⏸ {status}");
         }

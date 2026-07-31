@@ -154,8 +154,10 @@ pub fn open_keyboard(
             .map(|(_, lane)| *lane)
     }
 
-    /// evdev 原始键码 → 控制事件（q/Esc/r；F3 在 evdev 键码表无映射，故不支持切换直方图）。
-    fn code_to_control(code: u16) -> Option<ControlEvent> {
+    /// evdev 原始键码 → 控制事件（q/Esc/r/Ctrl+C/offset 微调；
+    /// F3 在 evdev 键码表无映射，故不支持切换直方图）。
+    /// `ctrl_held`/`shift_held`：修饰键状态（Ctrl+C 退出、Shift+`-`/`=` 大步微调）。
+    fn code_to_control(code: u16, ctrl_held: bool, shift_held: bool) -> Option<ControlEvent> {
         use evdev::Key as K;
         match Key(code) {
             K::KEY_Q => Some(ControlEvent::Quit),
@@ -164,6 +166,12 @@ pub fn open_keyboard(
             K::KEY_1 => Some(ControlEvent::Digit(1)),
             K::KEY_2 => Some(ControlEvent::Digit(2)),
             K::KEY_3 => Some(ControlEvent::Digit(3)),
+            // raw mode 下 ISIG 被禁用：Ctrl+C 必须在输入层退出（evdev 独占时终端收不到）
+            K::KEY_C if ctrl_held => Some(ControlEvent::Quit),
+            K::KEY_MINUS if shift_held => Some(ControlEvent::OffsetDelta(-10)),
+            K::KEY_MINUS => Some(ControlEvent::OffsetDelta(-1)),
+            K::KEY_EQUAL if shift_held => Some(ControlEvent::OffsetDelta(10)),
+            K::KEY_EQUAL => Some(ControlEvent::OffsetDelta(1)),
             _ => None,
         }
     }
@@ -206,6 +214,9 @@ pub struct EvdevBackend {
     realtime_epoch: SystemTime,
     instant_epoch: Instant,
     last_calib: Instant,
+    /// 修饰键状态（Ctrl+C 退出 / Shift+微调大步）
+    ctrl_held: bool,
+    shift_held: bool,
 }
 
 impl EvdevBackend {
@@ -227,6 +238,8 @@ impl EvdevBackend {
             realtime_epoch: now_realtime,
             instant_epoch: now_instant,
             last_calib: now_instant,
+            ctrl_held: false,
+            shift_held: false,
         }
     }
 
@@ -259,7 +272,10 @@ impl EvdevBackend {
 }
 
 impl InputBackend for EvdevBackend {
-    fn next_event(&mut self) -> io::Result<(Instant, u8, KeyEdge)> {
+    fn next_event(
+        &mut self,
+        deadline: Option<Instant>,
+    ) -> io::Result<Option<(Instant, u8, KeyEdge)>> {
         loop {
             self.recalibrate();
             if let Ok(events) = self.device.fetch_events() {
@@ -267,15 +283,28 @@ impl InputBackend for EvdevBackend {
                     if ev.event_type() != evdev::EventType::KEY {
                         continue;
                     }
+                    // 修饰键状态跟踪（Ctrl+C 退出 / Shift+微调键）
+                    match Key(ev.code()) {
+                        K::KEY_LEFTCTRL | K::KEY_RIGHTCTRL => {
+                            self.ctrl_held = ev.value() == 1;
+                            continue;
+                        }
+                        K::KEY_LEFTSHIFT | K::KEY_RIGHTSHIFT => {
+                            self.shift_held = ev.value() == 1;
+                            continue;
+                        }
+                        _ => {}
+                    }
                     // value: 1=press, 0=release, 2=repeat（计划 §3.4 第 3 条：repeat 丢弃）
                     let edge = match ev.value() {
                         1 => KeyEdge::Down,
                         0 => KeyEdge::Up,
                         _ => continue,
                     };
-                    // 控制键（仅 press）：q/Esc/r → 退出/暂停/重试，推入通道（不入 lane 流）
+                    // 控制键（仅 press）：q/Ctrl+C/微调 → 推入通道（不入 lane 流）
                     if edge == KeyEdge::Down {
-                        if let Some(ctl) = code_to_control(ev.code()) {
+                        if let Some(ctl) = code_to_control(ev.code(), self.ctrl_held, self.shift_held)
+                        {
                             self.controls.lock().unwrap().push_back(ctl);
                             continue;
                         }
@@ -284,12 +313,26 @@ impl InputBackend for EvdevBackend {
                     if let Some(lane) = map_key_code(&self.key_map, ev.code()) {
                         let instant =
                             convert_ev_time(ev.timestamp(), self.realtime_epoch, self.instant_epoch);
-                        return Ok((instant, lane, edge));
+                        return Ok(Some((instant, lane, edge)));
+                    }
+                    // 未映射键（Down）：作为「任意键」上报（结算屏任意键退出）
+                    if edge == KeyEdge::Down {
+                        self.controls.lock().unwrap().push_back(ControlEvent::AnyKey);
                     }
                 }
             }
-            // 无事件：阻塞等待（epoll/poll 语义由 evdev 内部 fd 提供；用 libc::poll）
-            poll_fd(&self.device, 100)?;
+            // 等待可读：最多到 deadline（输入线程停止标志检查需要超时醒来）
+            let timeout_ms = match deadline {
+                Some(d) => d
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(100) as i32,
+                None => 100,
+            };
+            poll_fd(&self.device, timeout_ms)?;
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Ok(None);
+            }
         }
     }
 

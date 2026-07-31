@@ -102,9 +102,10 @@ impl SongClock for SimClock {
 struct AudioAttempt {
     clock: Arc<dyn SongClock>,
     playback: Playback,
-    mixer: Arc<Mutex<crate::audio::mixer::Mixer>>,
     bank: Arc<crate::audio::hitsound::HitsoundBank>,
     trigger_tx: ringbuf::HeapProd<crate::audio::hitsound::Trigger>,
+    /// 最近 hitsound 触发延迟（ns）：独立原子句柄，渲染读取不锁 mixer
+    delay_ns: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// 尝试构建音频会话；任一步失败返回 None（调用方降级墙钟模拟）。
@@ -132,6 +133,10 @@ fn try_build_audio(chart: &Chart, config: &Config) -> Option<AudioAttempt> {
     let mut mixer = crate::audio::mixer::Mixer::new(trigger_rx);
     mixer.set_bank(Arc::new(bank.samples().to_vec()));
     let mixer = Arc::new(Mutex::new(mixer));
+    let delay_ns = mixer
+        .lock()
+        .unwrap()
+        .delay_handle(); // 渲染读延迟不锁 mixer（消除每帧锁竞争）
     let decoded = match decode_file(&chart.audio_path, device_rate) {
         Ok(d) => d,
         Err(e) => {
@@ -154,9 +159,9 @@ fn try_build_audio(chart: &Chart, config: &Config) -> Option<AudioAttempt> {
     Some(AudioAttempt {
         clock,
         playback,
-        mixer,
         bank,
         trigger_tx,
+        delay_ns,
     })
 }
 
@@ -240,9 +245,9 @@ pub fn run_play(
                 autoplay,
                 false,
                 Some(&guard.0),
-                Some(att.mixer),
                 Some(att.bank),
                 Some(att.trigger_tx),
+                Some(att.delay_ns),
                 chart_path.as_path(),
                 full_redraw,
             )?
@@ -290,9 +295,9 @@ fn run_frame_loop(
     autoplay: bool,
     mut audio_fallback: bool,
     playback: Option<&Playback>,
-    mixer: Option<Arc<Mutex<crate::audio::mixer::Mixer>>>,
     bank: Option<Arc<crate::audio::hitsound::HitsoundBank>>,
     mut trigger_tx: Option<ringbuf::HeapProd<crate::audio::hitsound::Trigger>>,
+    delay_ns: Option<Arc<std::sync::atomic::AtomicU64>>,
     chart_path: &Path,
     full_redraw: bool,
 ) -> Result<RunResult> {
@@ -412,10 +417,14 @@ fn run_frame_loop(
         let mut next_ns = frame_epoch.elapsed().as_nanos() as u64;
         let frame_period_ns = 1_000_000_000u64 / config.game.target_fps.max(1) as u64;
         let mut last_frame_ns = next_ns;
+        // fps 周期统计（每 5s 日志一次）
+        let mut fps_log_last = Instant::now();
+        let mut fps_log_frames = 0u64;
         // 判定字队列（HUD 显示最近 3 个，0.8s 衰减）
         let mut recent_judgements: std::collections::VecDeque<(JudgeEvent, f64)> =
             std::collections::VecDeque::new();
         let audio_offset = config.game.audio_offset_ms;
+        let mut audio_offset = audio_offset; // 游戏内 `-`/`=` 实时微调（校准）
         // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
         let mut paused = false;
         // 帧主循环退出原因（loop 表达式携带）
@@ -439,8 +448,16 @@ fn run_frame_loop(
                 // autoplay 模式：无输入线程竞争，主循环直读 crossterm
                 while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
                     if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
+                        let shift = k.modifiers.contains(crossterm::event::KeyModifiers::SHIFT);
                         match k.code {
                             crossterm::event::KeyCode::Char('q') => ctl.push(ControlEvent::Quit),
+                            // raw mode 下 ISIG 禁用：Ctrl+C 必须在输入层退出
+                            crossterm::event::KeyCode::Char('c')
+                                if k.modifiers
+                                    .contains(crossterm::event::KeyModifiers::CONTROL) =>
+                            {
+                                ctl.push(ControlEvent::Quit)
+                            }
                             crossterm::event::KeyCode::Esc => ctl.push(ControlEvent::Pause),
                             crossterm::event::KeyCode::Char('r') => {
                                 ctl.push(ControlEvent::Retry)
@@ -457,19 +474,43 @@ fn run_frame_loop(
                             crossterm::event::KeyCode::F(3) => {
                                 ctl.push(ControlEvent::ToggleStats)
                             }
+                            // offset 微调（与 kitty/evdev 后端一致）
+                            crossterm::event::KeyCode::Char('-') if !shift => {
+                                ctl.push(ControlEvent::OffsetDelta(-1))
+                            }
+                            crossterm::event::KeyCode::Char('_')
+                            | crossterm::event::KeyCode::Char('-') if shift => {
+                                ctl.push(ControlEvent::OffsetDelta(-10))
+                            }
+                            crossterm::event::KeyCode::Char('=') if !shift => {
+                                ctl.push(ControlEvent::OffsetDelta(1))
+                            }
+                            crossterm::event::KeyCode::Char('+')
+                            | crossterm::event::KeyCode::Char('=') if shift => {
+                                ctl.push(ControlEvent::OffsetDelta(10))
+                            }
                             _ => {}
                         }
                     }
                 }
             }
             // 控制事件语义（暂停菜单 = 模态）：
-            //   游玩中：q=退出；Esc=暂停；F3=直方图；r/1/2/3 忽略（保留键，不抢 lane）
-            //   暂停中：Esc/1=继续；r/2=重试；q/3=退出；F3=直方图
+            //   游玩中：q=退出；Esc=暂停；F3=直方图；-/=/Shift=offset 微调；r/1/2/3 忽略（保留键）
+            //   暂停中：Esc/1=继续；r/2=重试；q/3=退出；F3=直方图；offset 微调同样可用
             let mut exit: Option<FrameExit> = None;
             for c in ctl {
                 match c {
                     ControlEvent::Quit => exit = Some(FrameExit::Quit),
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
+                    ControlEvent::OffsetDelta(d) => {
+                        // 实时微调判定偏移（校准用；负数合法）。视觉偏移保持不变，
+                        // 玩家按 `-`/`=` 调到 HUD 显示的平均偏差 ≈ 0 即为最优值。
+                        let new = (audio_offset + d as f64).clamp(-200.0, 200.0);
+                        if (new - audio_offset).abs() > 0.001 {
+                            audio_offset = new;
+                            tracing::info!(audio_offset, "offset 实时微调");
+                        }
+                    }
                     ControlEvent::Pause => {
                         if paused {
                             // 继续
@@ -485,6 +526,9 @@ fn run_frame_loop(
                             if let Some(pb) = playback {
                                 let _ = pb.pause();
                             }
+                            // 暂停后重置健康检查计时：暂停导致的 song_pos 冻结
+                            // 不是时钟异常，恢复后重新采样（避免误降级）
+                            last_pos_change = None;
                             tracing::info!("暂停");
                         }
                     }
@@ -504,6 +548,19 @@ fn run_frame_loop(
             }
             if let Some(e) = exit {
                 break e;
+            }
+
+            // 暂停时：丢弃输入线程积压的 lane 事件（暂停期间按键换算成暂停时刻附近的时间，
+            // 继续后判定会造成「暂停时按的键在恢复后被判定」——REVIEW 修复）。
+            // 控制事件（q/Esc/offset 微调）已在上面处理，不在此列。
+            if paused {
+                if let Some(it) = &mut input_thread {
+                    let mut junk = Vec::new();
+                    it.drain(&mut junk);
+                    if !junk.is_empty() {
+                        tracing::debug!(dropped = junk.len(), "暂停期间丢弃输入事件");
+                    }
+                }
             }
 
             if !paused {
@@ -526,6 +583,12 @@ fn run_frame_loop(
                                     clock = Arc::new(SimClock::from_ms(song_pos));
                                     audio_stalled = true;
                                     audio_fallback = true;
+                                    // 停掉音频流：时钟已不可信，音乐继续播只会与画面脱节，
+                                    // 且回调线程持续活动会抢占 CPU/锁（fps 低的根因之一）
+                                    if let Some(pb) = playback {
+                                        let _ = pb.pause();
+                                        tracing::info!("降级后已暂停音频流（回调停止）");
+                                    }
                                 }
                                 last_pos_change = Some((song_pos, Instant::now()));
                             }
@@ -615,16 +678,12 @@ fn run_frame_loop(
                         score: judge.score(),
                         recent_judgements: &recent_judgements,
                         paused,
-                        hitsound_delay_ms: mixer
+                        // 独立原子句柄：读延迟不锁 mixer（每帧渲染零锁竞争）
+                        hitsound_delay_ms: delay_ns
                             .as_ref()
-                            .map(|m| {
-                                m.lock()
-                                    .unwrap()
-                                    .last_trigger_delay_ns
-                                    .load(Ordering::Relaxed) as f64
-                                    / 1e6
-                            })
+                            .map(|d| d.load(Ordering::Relaxed) as f64 / 1e6)
                             .unwrap_or(0.0),
+                        audio_offset_ms: audio_offset,
                     },
                     area,
                 );
@@ -651,6 +710,15 @@ fn run_frame_loop(
             let frame_now = frame_epoch.elapsed().as_nanos() as u64;
             stats.record((frame_now - last_frame_ns) as f32 / 1e6);
             last_frame_ns = frame_now;
+
+            // fps 诊断：每 5s 打一次（验收/用户排查用；暂停也计入，song_pos 冻结可辨识）
+            fps_log_frames += 1;
+            if fps_log_last.elapsed() >= Duration::from_secs(5) {
+                let fps = fps_log_frames as f64 / fps_log_last.elapsed().as_secs_f64();
+                tracing::info!(fps = format!("{fps:.1}"), song_pos = format!("{song_pos:.0}"), "fps 统计");
+                fps_log_last = Instant::now();
+                fps_log_frames = 0;
+            }
 
             // 结束条件：曲末 + 2s（或用户退出）
             if song_pos >= total_ms {
@@ -687,6 +755,7 @@ fn run_frame_loop(
             FrameExit::End(r, is_fail) => {
                 // 结算面板：R/2 重试，其余任意键退出
                 let mut retry = false;
+                tracing::info!(is_fail, "进入结算屏（等待按键）");
                 loop {
                     let mut ctl = Vec::new();
                     if let Some(it) = &mut input_thread {
@@ -699,11 +768,19 @@ fn run_frame_loop(
                                     | crossterm::event::KeyCode::Char('2') => {
                                         ctl.push(ControlEvent::Retry)
                                     }
+                                    // raw mode 下 ISIG 禁用：Ctrl+C 必须显式退出
+                                    crossterm::event::KeyCode::Char('c')
+                                        if k.modifiers
+                                            .contains(crossterm::event::KeyModifiers::CONTROL) =>
+                                    {
+                                        ctl.push(ControlEvent::Quit)
+                                    }
                                     _ => ctl.push(ControlEvent::Quit),
                                 }
                             }
                         }
                     }
+                    let n_ctl = ctl.len();
                     let mut done = false;
                     for c in ctl {
                         match c {
@@ -715,6 +792,7 @@ fn run_frame_loop(
                         }
                     }
                     if done {
+                        tracing::info!(n_ctl, "结算屏退出（收到按键）");
                         break;
                     }
                     terminal.draw(|f| {
