@@ -420,6 +420,7 @@ fn run_frame_loop(
         // fps 周期统计（每 5s 日志一次）
         let mut fps_log_last = Instant::now();
         let mut fps_log_frames = 0u64;
+        let mut fps_log_work_ms = 0.0f64;
         // 判定字队列（HUD 显示最近 3 个，0.8s 衰减）
         let mut recent_judgements: std::collections::VecDeque<(JudgeEvent, f64)> =
             std::collections::VecDeque::new();
@@ -432,6 +433,8 @@ fn run_frame_loop(
             // 绝对时间帧 pacing（整数纳秒累加，避免浮点漂移，计划 §9 第 14 条）
             next_ns += frame_period_ns;
             sleep_until_ns(next_ns, frame_epoch);
+            // 帧处理耗时起点（sleep 后 → 下一次 sleep 前）
+            let work_start = Instant::now();
 
             // 尺寸变化感知
             if let Ok((w, h)) = crossterm::terminal::size() {
@@ -713,11 +716,28 @@ fn run_frame_loop(
 
             // fps 诊断：每 5s 打一次（验收/用户排查用；暂停也计入，song_pos 冻结可辨识）
             fps_log_frames += 1;
+            fps_log_work_ms += work_start.elapsed().as_secs_f64() * 1000.0;
             if fps_log_last.elapsed() >= Duration::from_secs(5) {
                 let fps = fps_log_frames as f64 / fps_log_last.elapsed().as_secs_f64();
-                tracing::info!(fps = format!("{fps:.1}"), song_pos = format!("{song_pos:.0}"), "fps 统计");
+                let work = fps_log_work_ms / fps_log_frames as f64;
+                // 帧间隔分布（真实渲染节奏）：p50 中位、p95/p99 卡顿尾、max 最差
+                let p50 = stats.percentile(0.50);
+                let p95 = stats.percentile(0.95);
+                let p99 = stats.percentile(0.99);
+                let max = stats.percentile(1.00);
+                tracing::info!(
+                    fps = format!("{fps:.1}"),
+                    work_ms = format!("{work:.2}"),
+                    p50 = format!("{p50:.1}"),
+                    p95 = format!("{p95:.1}"),
+                    p99 = format!("{p99:.1}"),
+                    max_ms = format!("{max:.1}"),
+                    song_pos = format!("{song_pos:.0}"),
+                    "fps 统计"
+                );
                 fps_log_last = Instant::now();
                 fps_log_frames = 0;
+                fps_log_work_ms = 0.0;
             }
 
             // 结束条件：曲末 + 2s（或用户退出）
