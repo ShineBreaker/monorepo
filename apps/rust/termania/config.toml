@@ -4,7 +4,7 @@
 [game]
 target_fps = 120            # 60 或 120
 scroll_speed = 60.0
-audio_offset_ms = -53.15652116666668  # 玩家个人判定微调（calibrate 校准值；判定总偏移 = audio + visual）
+audio_offset_ms = -32.763472699999994
 visual_offset_ms = -50.0    # 音画同步：视觉与判定一起偏移（按视觉打谱判定跟随，调它不影响命中）
 ln_release_leniency_ms = 0.0
 volume_master = 0.8

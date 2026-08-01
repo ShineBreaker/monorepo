@@ -26,6 +26,12 @@ pub const SCROLL_K: f64 = 0.36;
 
 /// 每轨内部音符宽度（字符列；与 text_art 的 `███████` 对齐 = 7）
 pub const NOTE_W: u16 = 7;
+
+/// 滚动背景细线间距（px，8 行一条）：轨道内水平细线随滚动位置流动，
+/// 第一个 note 之前的空白段也有流式播放感（用户反馈「画面一直暂停」）。
+const SCROLL_LINE_SPAN: f64 = 16.0;
+/// 细线底色（介于轨道底色 6,7,10 与间隙 8,9,12 之间的亮色，不抢音符）
+const SCROLL_LINE_BG: Color = Color::Rgb(14, 16, 21);
 /// 音符高度（像素行；半块字符 1 cell = 2 像素 → 4px = 2 cell 厚）
 const NOTE_H_PX: i32 = 4;
 
@@ -148,6 +154,31 @@ impl Widget for Playfield<'_> {
                     buf[(x0 + dx, y)].set_symbol(" ").set_style(lane_style);
                 }
             }
+        }
+
+        // 1.5) 滚动背景细线：随滚动位置向下流动（空白段也有流式播放感）。
+        //      位置 = judge_px - (k*span - offset)，offset = pos_now % span；
+        //      offset 增长 → 线向下移动（与音符同向）。音符后画会覆盖它。
+        let scroll_off = pos_now % SCROLL_LINE_SPAN;
+        let line_style = Style::default().fg(SCROLL_LINE_BG).bg(SCROLL_LINE_BG);
+        let mut k = 0i32;
+        while k < 256 {
+            let px = judge_px - (k as f64 * SCROLL_LINE_SPAN - scroll_off) as i32;
+            if px < 0 {
+                break; // 已移出屏幕上方
+            }
+            if px <= judge_top_px {
+                let row = area.y + (px / 2) as u16;
+                if row < judge_row {
+                    for lane in 0..self.key_count {
+                        let x0 = Playfield::lane_x(area, self.key_count, lane);
+                        for dx in 0..NOTE_W {
+                            buf[(x0 + dx, row)].set_symbol(" ").set_style(line_style);
+                        }
+                    }
+                }
+            }
+            k += 1;
         }
 
         // 2) 边框（每轨左 `│` + 末轨右 `│`），贯穿下落区 + receptor；bg 不透明防透出
