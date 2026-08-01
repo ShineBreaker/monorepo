@@ -400,6 +400,8 @@ fn right_padded(label: &str, num: &str, width: usize) -> String {
 /// 判定字气泡：显示最近一个判定在轨道场正中（居中）。
 pub struct JudgementBubble<'a> {
     pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
+    /// 判定线位置偏移（与 Playfield 相同；判定字显示在判定线上方 2 行）
+    pub judge_line_offset: i32,
 }
 
 impl Widget for JudgementBubble<'_> {
@@ -414,7 +416,9 @@ impl Widget for JudgementBubble<'_> {
         else {
             return;
         };
-        let y = area.y + area.height / 2;
+        // 判定字跟随判定线（默认判定线在区域倒数第 3 行，气泡在其上方 2 行）
+        let y = (area.y as i32 + area.height as i32 - 3 + self.judge_line_offset - 2)
+            .clamp(area.y as i32, area.bottom() as i32 - 1) as u16;
         let len = label.chars().count() as u16;
         let x = (area.x + area.width / 2).saturating_sub(len / 2);
         Paragraph::new(Line::from(Span::styled(
@@ -451,12 +455,54 @@ mod tests {
     }
 
     #[test]
+    fn judgement_bubble_follows_judge_line() {
+        use crate::judge::windows::Judgement;
+        use crate::judge::JudgeEvent;
+        let mut q: VecDeque<(JudgeEvent, f64)> = VecDeque::new();
+        q.push_back((
+            JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                lane: 0,
+                is_tail: false,
+                is_hold: false,
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+            0.0,
+        ));
+        let area = Rect::new(0, 0, 40, 24);
+        // 默认（offset=0）：判定线在 bottom-3=21 行，判定字在 21-2=19 行
+        let mut buf = Buffer::empty(area);
+        JudgementBubble {
+            recent_judgements: &q,
+            judge_line_offset: 0,
+        }
+        .render(area, &mut buf);
+        let row_text = |b: &Buffer, y: u16| -> String {
+            (0..area.width)
+                .map(|x| b[(x, y)].symbol().chars().next().unwrap_or(' '))
+                .collect()
+        };
+        let y_default = (0..24).find(|&y| row_text(&buf, y).contains("MAX"));
+        assert_eq!(y_default, Some(19), "默认判定字应在 y=19");
+        // offset=-4：判定线 17 行，判定字 15 行
+        let mut buf2 = Buffer::empty(area);
+        JudgementBubble {
+            recent_judgements: &q,
+            judge_line_offset: -4,
+        }
+        .render(area, &mut buf2);
+        let y_off = (0..24).find(|&y| row_text(&buf2, y).contains("MAX"));
+        assert_eq!(y_off, Some(15), "offset=-4 判定字应上移到 y=15");
+    }
+
+    #[test]
     fn judgement_label_maps_events() {
         use crate::judge::windows::Judgement;
         let je = JudgeEvent::Hit {
             judgement: Judgement::Max,
             lane: 0,
             is_tail: true,
+            is_hold: true,
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let (label, _) = judgement_label(&je).unwrap();

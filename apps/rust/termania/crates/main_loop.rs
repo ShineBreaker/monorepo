@@ -659,6 +659,28 @@ fn run_frame_loop(
                         *h = ev.kind == input::KeyEdge::Down;
                     }
                     if let Some(je) = judge.handle_event(*ev, judge_offset) {
+                        // 无 Release 终端兜底：Tap 命中 / LN 尾判定 / miss 后
+                        // 清除按下状态（键已松开恢复亮色；LN 头命中保持按住反馈）
+                        match &je {
+                            JudgeEvent::Hit {
+                                is_tail,
+                                is_hold,
+                                lane,
+                                ..
+                            } => {
+                                if !is_hold || *is_tail {
+                                    if let Some(h) = held_lanes.get_mut(*lane as usize) {
+                                        *h = false;
+                                    }
+                                }
+                            }
+                            JudgeEvent::MissNote { lane, .. } => {
+                                if let Some(h) = held_lanes.get_mut(*lane as usize) {
+                                    *h = false;
+                                }
+                            }
+                            _ => {}
+                        }
                         fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
                         recent_judgements.push_back((je, song_pos));
                     }
@@ -740,6 +762,7 @@ fn run_frame_loop(
                 f.render_widget(
                     JudgementBubble {
                         recent_judgements: &recent_judgements,
+                        judge_line_offset: config.game.judge_line_offset,
                     },
                     play,
                 );

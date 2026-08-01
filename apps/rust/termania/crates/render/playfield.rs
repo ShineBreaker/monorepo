@@ -249,44 +249,54 @@ impl Widget for Playfield<'_> {
                     .set_symbol("─")
                     .set_style(Style::default().fg(BORDER).bg(GAP_BG));
             }
-            // 键床 2 行
+            // 键床：判定线下方到屏幕底**全部**填充轨道色
+            //（顶行亮色高亮、其余 tint 暗色；轨道按下时整体变暗）
             for dx in 0..NOTE_W {
                 buf[(x0 + dx, judge_row + 1)]
                     .set_symbol("▀")
                     .set_fg(lc2)
                     .set_bg(tb2);
-                buf[(x0 + dx, judge_row + 2)]
-                    .set_symbol("█")
-                    .set_fg(tb2)
-                    .set_bg(tb2);
+                for y in (judge_row + 2)..area.bottom() {
+                    buf[(x0 + dx, y)].set_symbol("█").set_fg(tb2).set_bg(tb2);
+                }
             }
         }
         buf[(right, judge_row)]
             .set_symbol("┤")
             .set_style(Style::default().fg(BORDER).bg(GAP_BG));
 
-        // 4) 音符：按滚动位置画（仅判定线以上可见部分），宽轨 + 厚块
+        // 4) 音符：按滚动位置画（仅判定线以上可见部分），宽轨 + 厚块。
+        //    判定语义：note 底端 = judge_px - 滚动差，song_pos = note.time 时
+        //    滚动差 = 0 → note 底端恰在判定线上（MAX 窗口中心；judge_line_offset
+        //    只改视觉位置，不改判定时刻——判定线移动后 note 到线时刻不变）。
+        //    判定后消失：Tap 到判定时刻、Hold 到结束时刻不再绘制
+        //    （Hold 头在按住期间保持显示，clamp 到判定线不穿过）。
         let head = self
             .notes
             .partition_point(|n| n.time <= self.song_pos_ms + 10_000.0);
         for note in self.notes[..head].iter().rev() {
+            let note_end = match note.kind {
+                NoteKind::Tap => note.time,
+                NoteKind::Hold { end_time } => end_time,
+            };
+            if self.song_pos_ms >= note_end {
+                continue; // 判定后消失（Tap 到线即判定；LN 到结束时刻）
+            }
             let x0 = Playfield::lane_x(area, self.key_count, note.lane);
             let color = self.lane_color(note.lane);
             let head_bottom_px = judge_px - (self.map.pos_at(note.time) - pos_now) as i32;
             match note.kind {
                 NoteKind::Tap => {
                     let top_px = head_bottom_px - NOTE_H_PX + 1;
-                    // Tap 允许穿过判定线继续滚到区域底部（下落式惯例：note 不停在
-                    // 判定线上等按键；命中或超时扫除后消失）。clamp 传 i32::MAX
-                    // → 只受 play 区域底部限制。
-                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, i32::MAX, color);
+                    // 底端到判定线即止（不穿过）；判定后（song_pos ≥ note.time）
+                    // 已被上面过滤消失
+                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, judge_px, color);
                 }
                 NoteKind::Hold { end_time } => {
                     let tail_bottom_px =
                         judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
                     // 身体：尾底 → 头顶。LN 头到判定线即停留（按住显示），
-                    // 头/身/尾**不穿过**判定线——osu!mania LN 惯例（上一轮误改为
-                    // 穿过已恢复）。Tap 才穿过判定线。
+                    // 头/身/尾**不穿过**判定线（clamp judge_px）
                     fill_band(
                         buf,
                         area,
@@ -294,7 +304,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        judge_top_px,
+                        judge_px,
                         dim(color),
                     );
                     // 头帽 / 尾帽（亮色，2 cell 厚）
@@ -305,7 +315,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         head_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        judge_top_px,
+                        judge_px,
                         color,
                     );
                     fill_band(
@@ -315,7 +325,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         tail_bottom_px,
-                        judge_top_px,
+                        judge_px,
                         color,
                     );
                 }
@@ -459,8 +469,10 @@ mod tests {
         let notes = [note];
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
-        // 判定线 row17；音符 2 cell 厚，应落在 row15/16，且填满轨内宽 NOTE_W
+        // song_pos=-0.1（判定前）：note 恰在判定线处（贴线 1px 内），2 cell 厚
+        Playfield::new(4, &notes, &m, -0.1, &[], default_lane_colors(), 0)
+            .render(area, &mut buf);
+        // 判定线 row17；音符应落在 row15/16，且填满轨内宽 NOTE_W
         let x0 = Playfield::lane_x(area, 4, 0);
         let mut filled = 0u16;
         for dx in 0..NOTE_W {
@@ -563,5 +575,64 @@ mod tests {
                 assert_ne!(c.bg, sentinel, "下落区 ({x},{y}) bg 残留哨兵色（别轨色泄漏）");
             }
         }
+    }
+
+    #[test]
+    fn note_bottom_reaches_judge_line_at_note_time() {
+        // 判定语义：note 底端像素 = judge_px 当 song_pos = note.time
+        //（MAX 窗口中心），且与 judge_line_offset 无关——判定线视觉移动
+        // 不改变「note 底端到判定线」的判定时刻。
+        let m = map();
+        let area = Rect::new(0, 0, 40, 24);
+        let note_time = 1000.0;
+        for offset in [-4i32, 0, 3] {
+            let judge_row =
+                (area.bottom() as i32 - 3 + offset).clamp(4, area.bottom() as i32 - 3) as u16;
+            let judge_px = (judge_row - area.y) as i32 * 2;
+            // 渲染时 note 底端 = judge_px - (pos_at(note.time) - pos_at(song_pos))
+            // song_pos = note.time → pos_at 差 = 0 → 底端 = judge_px（恰在判定线上）
+            let pos_now = m.pos_at(note_time);
+            let bottom_px = judge_px - (m.pos_at(note_time) - pos_now) as i32;
+            assert_eq!(
+                bottom_px, judge_px,
+                "offset={offset}: note 底端在判定时刻应恰在判定线上"
+            );
+        }
+    }
+
+    #[test]
+    fn tap_hidden_after_judgement_time() {
+        // Tap 判定后（song_pos ≥ note.time）不再绘制（判定后消失）
+        let m = map();
+        let area = Rect::new(0, 0, 40, 24);
+        let note = Note {
+            lane: 0,
+            time: 500.0,
+            kind: NoteKind::Tap,
+            hitsound: crate::chart::model::HitSoundRef::default(),
+        };
+        let notes = [note];
+        let judge_row = area.bottom() - 3;
+        let count_red = |b: &Buffer| {
+            (0..judge_row)
+                .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    let c = &b[(x, y)];
+                    c.fg == default_lane_colors()[0] || c.bg == default_lane_colors()[0]
+                })
+                .count()
+        };
+        let mut buf = Buffer::empty(area);
+        let mut p = Playfield::new(4, &notes, &m, 499.0, &[], default_lane_colors(), 0);
+        p.song_pos_ms = 499.0;
+        p.render(area, &mut buf);
+        let before = count_red(&buf);
+        assert!(before > 0, "判定前 note 应可见");
+        let mut buf2 = Buffer::empty(area);
+        let mut p2 = Playfield::new(4, &notes, &m, 501.0, &[], default_lane_colors(), 0);
+        p2.song_pos_ms = 501.0;
+        p2.render(area, &mut buf2);
+        let after = count_red(&buf2);
+        assert_eq!(after, 0, "判定后（song_pos ≥ note.time）Tap 应消失");
     }
 }

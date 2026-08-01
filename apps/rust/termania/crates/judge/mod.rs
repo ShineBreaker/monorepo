@@ -32,6 +32,8 @@ pub enum JudgeEvent {
         lane: u8,
         /// LN 尾判 = true
         is_tail: bool,
+        /// true = LN 音符（头判 is_tail=false / 尾判 is_tail=true）；false = Tap
+        is_hold: bool,
         /// 音符的 hitsound 引用（主循环用它查样本表触发声音）
         hitsound: crate::chart::model::HitSoundRef,
     },
@@ -121,6 +123,7 @@ impl Judge {
                             judgement: j,
                             lane: event.lane,
                             is_tail: false,
+                            is_hold: false,
                             hitsound,
                         })
                     }
@@ -143,6 +146,7 @@ impl Judge {
                             judgement: j,
                             lane: event.lane,
                             is_tail: false,
+                            is_hold: true,
                             hitsound,
                         })
                     }
@@ -178,6 +182,7 @@ impl Judge {
                     judgement: j,
                     lane: event.lane,
                     is_tail: true,
+                    is_hold: true,
                     hitsound,
                 })
             }
@@ -260,6 +265,7 @@ mod tests {
                 judgement: Judgement::Max,
                 lane: 0,
                 is_tail: false,
+                is_hold: false,
                 hitsound: HitSoundRef::default(),
             }
         );
@@ -282,6 +288,7 @@ mod tests {
                 judgement: Judgement::Max,
                 lane: 0,
                 is_tail: false,
+                is_hold: false,
                 hitsound: HitSoundRef::default(),
             }
         );
@@ -361,6 +368,7 @@ mod tests {
                 judgement: Judgement::Max,
                 lane: 1,
                 is_tail: true,
+                is_hold: true,
                 hitsound: HitSoundRef::default(),
             }
         );
