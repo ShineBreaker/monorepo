@@ -326,8 +326,9 @@ fn run_frame_loop(
     } else {
         lane_colors
     };
-    // 各轨道按下状态（receptor 按下反馈；事件流 Down/Up 更新）
-    let mut held_lanes = vec![false; chart.key_count as usize];
+    // 各轨道按下时间戳（receptor 按下反馈：按下瞬间变暗约 100ms 后自动恢复，
+    // 不依赖 Release 事件——无 Release 终端同样正确；Up 事件提前恢复）
+    let mut held_at = vec![None; chart.key_count as usize];
 
     // 判定引擎（audio_offset 在 Judge 侧加，计划 §9 第 4 条）
     let windows_override = config.windows.map(|w| crate::judge::windows::WindowsOverride {
@@ -654,33 +655,14 @@ fn run_frame_loop(
                 // 同一 Judge 管线（架构铁律）
                 for ev in &events {
                     recorder.record(*ev);
-                    // 按下状态跟踪（receptor 按下反馈；Down/Up 更新）
-                    if let Some(h) = held_lanes.get_mut(ev.lane as usize) {
-                        *h = ev.kind == input::KeyEdge::Down;
+                    // 按下时间戳（receptor 按下瞬间变暗；Up 提前恢复）
+                    if let Some(slot) = held_at.get_mut(ev.lane as usize) {
+                        *slot = match ev.kind {
+                            input::KeyEdge::Down => Some(Instant::now()),
+                            input::KeyEdge::Up => None,
+                        };
                     }
                     if let Some(je) = judge.handle_event(*ev, judge_offset) {
-                        // 无 Release 终端兜底：Tap 命中 / LN 尾判定 / miss 后
-                        // 清除按下状态（键已松开恢复亮色；LN 头命中保持按住反馈）
-                        match &je {
-                            JudgeEvent::Hit {
-                                is_tail,
-                                is_hold,
-                                lane,
-                                ..
-                            } => {
-                                if !is_hold || *is_tail {
-                                    if let Some(h) = held_lanes.get_mut(*lane as usize) {
-                                        *h = false;
-                                    }
-                                }
-                            }
-                            JudgeEvent::MissNote { lane, .. } => {
-                                if let Some(h) = held_lanes.get_mut(*lane as usize) {
-                                    *h = false;
-                                }
-                            }
-                            _ => {}
-                        }
                         fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
                         recent_judgements.push_back((je, song_pos));
                     }
@@ -746,13 +728,20 @@ fn run_frame_loop(
                     },
                     area,
                 );
+                // receptor 按下反馈：按下瞬间变暗（PRESS_FLASH_MS 内），
+                // 之后自动恢复（不依赖 Release；Up 提前恢复）
+                let press_flash = std::time::Duration::from_millis(100);
+                let held: Vec<bool> = held_at
+                    .iter()
+                    .map(|t| t.is_some_and(|t| t.elapsed() < press_flash))
+                    .collect();
                 f.render_widget(
                     Playfield::new(
                         chart.key_count,
                         &chart.notes,
                         &map,
                         visual_pos,
-                        &held_lanes,
+                        &held,
                         &lane_colors,
                         config.game.judge_line_offset,
                     ),

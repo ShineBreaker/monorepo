@@ -11,7 +11,7 @@ volume_master = 0.8
 volume_music = 0.7
 volume_hitsound = 1.0
 fail_enabled = true
-judge_line_offset = 0     # 判定线位置偏移（行，负=上移，正=下移）
+judge_line_offset = -4     # 判定线位置偏移（行，负=上移，正=下移）
 
 [keys.4k]
 # lane 0..3
