@@ -58,7 +58,12 @@ pub fn lane_color(lane: u8) -> Color {
     LANE_COLORS[(lane as usize) % LANE_COLORS.len()]
 }
 
-/// 暗化（LN 身体用）
+/// 默认轨道颜色表（config [colors] lanes 未配置/全部非法时使用）。
+pub fn default_lane_colors() -> &'static [Color] {
+    &LANE_COLORS
+}
+
+/// 暗化（LN 身体/按下反馈用）
 fn dim(color: Color) -> Color {
     match color {
         Color::Rgb(r, g, b) => Color::Rgb(r / 2, g / 2, b / 2),
@@ -81,16 +86,41 @@ pub struct Playfield<'a> {
     pub map: &'a ScrollMap,
     /// 当前歌曲位置（ms），**已含 visual_offset**（渲染专用，不影响判定）
     pub song_pos_ms: f64,
+    /// 各轨道当前是否被按下（receptor 按下反馈：变暗）
+    pub held: &'a [bool],
+    /// 各轨道颜色（不足循环；来自 config [colors] lanes）
+    pub lane_colors: &'a [Color],
+    /// 判定线位置偏移（行，负=上移，正=下移；默认 0）
+    pub judge_line_offset: i32,
 }
 
 impl<'a> Playfield<'a> {
-    pub fn new(key_count: u8, notes: &'a [Note], map: &'a ScrollMap, song_pos_ms: f64) -> Self {
+    pub fn new(
+        key_count: u8,
+        notes: &'a [Note],
+        map: &'a ScrollMap,
+        song_pos_ms: f64,
+        held: &'a [bool],
+        lane_colors: &'a [Color],
+        judge_line_offset: i32,
+    ) -> Self {
         Self {
             key_count,
             notes,
             map,
             song_pos_ms,
+            held,
+            lane_colors,
+            judge_line_offset,
         }
+    }
+
+    /// 本轨颜色（自定义表循环；越界防御回退固定表）
+    fn lane_color(&self, lane: u8) -> Color {
+        if self.lane_colors.is_empty() {
+            return LANE_COLORS[(lane as usize) % LANE_COLORS.len()];
+        }
+        self.lane_colors[(lane as usize) % self.lane_colors.len()]
     }
 
     /// 整个轨道场需要的总宽度：每轨 (NOTE_W+1) + 1 外边框。
@@ -131,7 +161,10 @@ impl Widget for Playfield<'_> {
         if area.width < need || area.height < 8 {
             return; // 太小：不绘制（启动时已有最小尺寸校验）
         }
-        let judge_row = area.bottom() - 3; // 分隔线行；其下 2 行 = receptor 键床
+        // 判定线位置：默认倒数第 3 行，可配置偏移（clamp：上方留 ≥4 行，
+        // 下方保留分隔线 + 2 行 receptor）
+        let judge_row = (area.bottom() as i32 - 3 + self.judge_line_offset)
+            .clamp(area.y as i32 + 4, area.bottom() as i32 - 3) as u16;
         let judge_px = (judge_row - area.y) as i32 * 2; // 判定线像素（cell 上半）
         let judge_top_px = judge_px - 1; // 音符可绘最高像素（不压分隔线）
         let pos_now = self.map.pos_at(self.song_pos_ms);
@@ -194,12 +227,19 @@ impl Widget for Playfield<'_> {
             buf[(right, y)].set_symbol("│").set_style(bstyle);
         }
 
-        // 3) receptor 键床：分隔线 `├─┼─┤` + 2 行彩色键床（顶边高亮）
+        // 3) receptor 键床：分隔线 `├─┼─┤` + 2 行彩色键床（顶边高亮）；
+        //    轨道被按下时键床变暗（按下反馈）
         for lane in 0..self.key_count {
             let x0 = Playfield::lane_x(area, self.key_count, lane);
             let left = x0 - 1;
-            let lc = lane_color(lane);
+            let lc = self.lane_color(lane);
             let tb = tint(lc);
+            let pressed = self.held.get(lane as usize).copied().unwrap_or(false);
+            let (lc2, tb2) = if pressed {
+                (dim(lc), dim(tint(lc)))
+            } else {
+                (lc, tb)
+            };
             // 分隔线
             buf[(left, judge_row)]
                 .set_symbol(if lane == 0 { "├" } else { "┼" })
@@ -213,12 +253,12 @@ impl Widget for Playfield<'_> {
             for dx in 0..NOTE_W {
                 buf[(x0 + dx, judge_row + 1)]
                     .set_symbol("▀")
-                    .set_fg(lc)
-                    .set_bg(tb);
+                    .set_fg(lc2)
+                    .set_bg(tb2);
                 buf[(x0 + dx, judge_row + 2)]
                     .set_symbol("█")
-                    .set_fg(tb)
-                    .set_bg(tb);
+                    .set_fg(tb2)
+                    .set_bg(tb2);
             }
         }
         buf[(right, judge_row)]
@@ -231,7 +271,7 @@ impl Widget for Playfield<'_> {
             .partition_point(|n| n.time <= self.song_pos_ms + 10_000.0);
         for note in self.notes[..head].iter().rev() {
             let x0 = Playfield::lane_x(area, self.key_count, note.lane);
-            let color = lane_color(note.lane);
+            let color = self.lane_color(note.lane);
             let head_bottom_px = judge_px - (self.map.pos_at(note.time) - pos_now) as i32;
             match note.kind {
                 NoteKind::Tap => {
@@ -419,7 +459,7 @@ mod tests {
         let notes = [note];
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
         // 判定线 row17；音符 2 cell 厚，应落在 row15/16，且填满轨内宽 NOTE_W
         let x0 = Playfield::lane_x(area, 4, 0);
         let mut filled = 0u16;
@@ -444,7 +484,7 @@ mod tests {
         let notes = [note];
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 1);
         // 身体在判定线往上若干行的轨内列应有块字符（垂直延伸，不横向越界）
         let mut rows = 0;
@@ -467,7 +507,7 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0).render(area, &mut buf);
+        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
         let judge_row = area.bottom() - 3; // 17
         let x0 = Playfield::lane_x(area, 4, 0);
         // 分隔线
@@ -484,7 +524,7 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0).render(area, &mut buf);
+        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 0);
         assert_eq!(buf[(x0, 5)].bg, LANE_BG);
         // 间隙列 = GAP_BG
@@ -514,7 +554,7 @@ mod tests {
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let notes = [note];
-        Playfield::new(4, &notes, &m, 0.0).render(area, &mut buf);
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
         let judge_row = area.bottom() - 3;
         for y in area.y..judge_row {
             for x in area.x..area.right() {

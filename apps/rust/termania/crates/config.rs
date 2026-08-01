@@ -15,6 +15,8 @@ pub struct Config {
     #[serde(default)]
     pub windows: Option<WindowsConfig>,
     pub input: InputConfig,
+    /// 轨道颜色自定义（每轨 "r,g,b"，不足循环使用）
+    pub colors: ColorsConfig,
 }
 
 impl Config {
@@ -113,6 +115,8 @@ pub struct GameConfig {
     pub volume_music: f64,
     pub volume_hitsound: f64,
     pub fail_enabled: bool,
+    /// 判定线位置偏移（行，负=上移，正=下移；默认 0，范围约 -6..+6）
+    pub judge_line_offset: i32,
 }
 
 impl Default for GameConfig {
@@ -127,7 +131,55 @@ impl Default for GameConfig {
             volume_music: 0.7,
             volume_hitsound: 1.0,
             fail_enabled: true,
+            judge_line_offset: 0,
         }
+    }
+}
+
+/// 轨道颜色配置：每轨 "r,g,b"，不足循环；默认 9 色与 LANE_COLORS 一致。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ColorsConfig {
+    pub lanes: Vec<String>,
+}
+
+impl Default for ColorsConfig {
+    fn default() -> Self {
+        Self {
+            lanes: vec![
+                "255,80,80".into(),   // 红
+                "80,160,255".into(),  // 蓝
+                "255,210,80".into(),  // 黄
+                "80,255,160".into(),  // 绿
+                "255,130,255".into(), // 粉
+                "80,230,255".into(),  // 青
+                "255,160,80".into(),  // 橙
+                "180,180,255".into(), // 紫
+                "255,255,255".into(), // 白
+            ],
+        }
+    }
+}
+
+/// 解析 "r,g,b" 颜色字符串 → `ratatui::style::Color::Rgb`；格式非法返回 None。
+/// 也接受 "#rrggbb" 十六进制形式。
+pub fn parse_color(s: &str) -> Option<ratatui::style::Color> {
+    let t = s.trim();
+    if let Some(hex) = t.strip_prefix('#') {
+        if hex.len() == 6 {
+            let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            return Some(ratatui::style::Color::Rgb(r, g, b));
+        }
+        return None;
+    }
+    let mut it = t.split(',').map(|p| p.trim().parse::<u8>().ok());
+    match (it.next(), it.next(), it.next()) {
+        (Some(Some(r)), Some(Some(g)), Some(Some(b))) => {
+            Some(ratatui::style::Color::Rgb(r, g, b))
+        }
+        _ => None,
     }
 }
 
@@ -281,5 +333,44 @@ mod tests {
         let cfg: Config = toml::from_str(&out).unwrap();
         assert_eq!(cfg.game.audio_offset_ms, 7.0);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_color_rgb_and_hex() {
+        assert_eq!(
+            parse_color("255,80,80"),
+            Some(ratatui::style::Color::Rgb(255, 80, 80))
+        );
+        assert_eq!(
+            parse_color("#ff5050"),
+            Some(ratatui::style::Color::Rgb(255, 80, 80))
+        );
+        assert_eq!(parse_color(" 12 , 34 , 56 "), Some(ratatui::style::Color::Rgb(12, 34, 56)));
+        assert_eq!(parse_color("red"), None);
+        assert_eq!(parse_color("255,80"), None);
+        assert_eq!(parse_color("#ff50"), None);
+        assert_eq!(parse_color("300,0,0"), None);
+    }
+
+    #[test]
+    fn custom_colors_and_judge_offset_parse() {
+        let text = r##"
+            [game]
+            judge_line_offset = 3
+
+            [colors]
+            lanes = ["#ff0000", "0,255,0"]
+        "##;
+        let cfg: Config = toml::from_str(text).unwrap();
+        assert_eq!(cfg.game.judge_line_offset, 3);
+        assert_eq!(cfg.colors.lanes.len(), 2);
+        assert_eq!(
+            parse_color(&cfg.colors.lanes[0]),
+            Some(ratatui::style::Color::Rgb(255, 0, 0))
+        );
+        // 缺省值
+        let cfg2: Config = toml::from_str("").unwrap();
+        assert_eq!(cfg2.game.judge_line_offset, 0);
+        assert_eq!(cfg2.colors.lanes.len(), 9);
     }
 }

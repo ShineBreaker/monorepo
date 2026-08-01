@@ -314,6 +314,21 @@ fn run_frame_loop(
         total_ms,
     );
 
+    // 轨道颜色（config [colors] lanes；非法项回落默认色）
+    let lane_colors: Vec<Color> = config
+        .colors
+        .lanes
+        .iter()
+        .filter_map(|s| crate::config::parse_color(s))
+        .collect();
+    let lane_colors = if lane_colors.is_empty() {
+        crate::render::playfield::default_lane_colors().to_vec()
+    } else {
+        lane_colors
+    };
+    // 各轨道按下状态（receptor 按下反馈；事件流 Down/Up 更新）
+    let mut held_lanes = vec![false; chart.key_count as usize];
+
     // 判定引擎（audio_offset 在 Judge 侧加，计划 §9 第 4 条）
     let windows_override = config.windows.map(|w| crate::judge::windows::WindowsOverride {
         max: w.max,
@@ -639,6 +654,10 @@ fn run_frame_loop(
                 // 同一 Judge 管线（架构铁律）
                 for ev in &events {
                     recorder.record(*ev);
+                    // 按下状态跟踪（receptor 按下反馈；Down/Up 更新）
+                    if let Some(h) = held_lanes.get_mut(ev.lane as usize) {
+                        *h = ev.kind == input::KeyEdge::Down;
+                    }
                     if let Some(je) = judge.handle_event(*ev, judge_offset) {
                         fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
                         recent_judgements.push_back((je, song_pos));
@@ -706,7 +725,15 @@ fn run_frame_loop(
                     area,
                 );
                 f.render_widget(
-                    Playfield::new(chart.key_count, &chart.notes, &map, visual_pos),
+                    Playfield::new(
+                        chart.key_count,
+                        &chart.notes,
+                        &map,
+                        visual_pos,
+                        &held_lanes,
+                        &lane_colors,
+                        config.game.judge_line_offset,
+                    ),
                     play,
                 );
                 // 判定字气泡：轨道场正中
