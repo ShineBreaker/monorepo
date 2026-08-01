@@ -236,12 +236,16 @@ impl Widget for Playfield<'_> {
             match note.kind {
                 NoteKind::Tap => {
                     let top_px = head_bottom_px - NOTE_H_PX + 1;
-                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, judge_top_px, color);
+                    // Tap 允许穿过判定线继续滚到区域底部（下落式惯例：note 不停在
+                    // 判定线上等按键；命中或超时扫除后消失）。clamp 传 i32::MAX
+                    // → 只受 play 区域底部限制。
+                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, i32::MAX, color);
                 }
                 NoteKind::Hold { end_time } => {
                     let tail_bottom_px =
                         judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
-                    // 身体：尾底 → 头顶（暗色，垂直单轨内）
+                    // 身体：尾底 → 头顶。与 Tap 一致穿过判定线（下落式惯例：
+                    // LN 未按时不停在判定线上等按键，命中/超时扫除后消失）
                     fill_band(
                         buf,
                         area,
@@ -249,7 +253,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        judge_top_px,
+                        i32::MAX,
                         dim(color),
                     );
                     // 头帽 / 尾帽（亮色，2 cell 厚）
@@ -260,7 +264,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         head_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        judge_top_px,
+                        i32::MAX,
                         color,
                     );
                     fill_band(
@@ -270,7 +274,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         tail_bottom_px,
-                        judge_top_px,
+                        i32::MAX,
                         color,
                     );
                 }
