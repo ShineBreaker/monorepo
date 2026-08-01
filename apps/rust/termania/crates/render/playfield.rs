@@ -244,8 +244,9 @@ impl Widget for Playfield<'_> {
                 NoteKind::Hold { end_time } => {
                     let tail_bottom_px =
                         judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
-                    // 身体：尾底 → 头顶。与 Tap 一致穿过判定线（下落式惯例：
-                    // LN 未按时不停在判定线上等按键，命中/超时扫除后消失）
+                    // 身体：尾底 → 头顶。LN 头到判定线即停留（按住显示），
+                    // 头/身/尾**不穿过**判定线——osu!mania LN 惯例（上一轮误改为
+                    // 穿过已恢复）。Tap 才穿过判定线。
                     fill_band(
                         buf,
                         area,
@@ -253,7 +254,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        i32::MAX,
+                        judge_top_px,
                         dim(color),
                     );
                     // 头帽 / 尾帽（亮色，2 cell 厚）
@@ -264,7 +265,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         head_bottom_px - NOTE_H_PX + 1,
                         head_bottom_px,
-                        i32::MAX,
+                        judge_top_px,
                         color,
                     );
                     fill_band(
@@ -274,7 +275,7 @@ impl Widget for Playfield<'_> {
                         NOTE_W,
                         tail_bottom_px - NOTE_H_PX + 1,
                         tail_bottom_px,
-                        i32::MAX,
+                        judge_top_px,
                         color,
                     );
                 }
