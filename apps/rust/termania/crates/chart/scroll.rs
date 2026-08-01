@@ -71,14 +71,22 @@ impl ScrollMap {
         Self { points }
     }
 
-    /// O(log n) 二分 + 线性插值。t 早于首点：按首段速率外推。
+    /// O(log n) 二分 + 线性插值。t 早于首点：按首段速率**反向外推**
+    /// （首红线之前 song_pos/note 的滚动位置线性延伸——开头 note 从屏幕
+    /// 顶部自然滚下；此前返回恒定 0 导致首红线前的 note 贴判定线不动）。
     pub fn pos_at(&self, time_ms: f64) -> f64 {
         let pts = &self.points;
         if pts.is_empty() {
             return 0.0;
         }
         if time_ms <= pts[0].0 {
-            return pts[0].1;
+            let (t0, p0) = pts[0];
+            let slope = if pts.len() > 1 && pts[1].0 > t0 {
+                (pts[1].1 - p0) / (pts[1].0 - t0)
+            } else {
+                0.0
+            };
+            return p0 + slope * (time_ms - t0);
         }
         // 二分找最后一个 t <= time_ms 的段起点
         let mut lo = 0usize;
@@ -207,10 +215,29 @@ mod tests {
     }
 
     #[test]
-    fn before_first_point_returns_first_pos() {
+    fn before_first_point_extrapolates_backwards() {
+        // 首红线 1000ms 处；t < 1000 按首段速率反向外推（开头 note 从顶部滚下）
+        let k = SCROLL_K;
         let map = ScrollMap::build(&[tp(1000.0, 500.0, true)], 1.4, 20.0, 2000.0);
-        // t < 首点：返回首点位置（首红线前的音符按 osu 惯例不存在）
-        near(map.pos_at(0.0), 0.0, 1e-9);
+        near(map.pos_at(0.0), 0.056 * k * (0.0 - 1000.0), 1e-6);
         near(map.pos_at(1000.0), 0.0, 1e-9);
+    }
+
+    #[test]
+    fn first_note_before_redline_flows_from_top() {
+        // 用户场景：第一个红线与第一个 note 同刻（1321ms）。
+        // song_pos=0 时 note 的滚动差值应 ≈ 整段提前量（从顶部滚下），
+        // 而非 0（贴判定线）。
+        let k = SCROLL_K;
+        let map = ScrollMap::build(&[tp(1321.0, 326.98, true)], 1.4, 60.0, 5000.0);
+        // 首段速率 = 1.4 * 1.0 * (60000/326.98/60000) * 60 * K = 1.4*(183.5/60000)*60*K
+        let rate0 = 1.4 * (60_000.0 / 326.98 / 60_000.0) * 60.0 * k;
+        let note_pos = map.pos_at(1321.0); // 红线处 = 0
+        let song_pos_0 = map.pos_at(0.0); // 0ms → 反向外推为负
+        let diff = note_pos - song_pos_0;
+        near(diff, rate0 * 1321.0, 1e-6);
+        assert!(diff > 0.0 && song_pos_0 < 0.0, "song_pos 首红线前应为负外推: {song_pos_0}");
+        // 屏幕 16 行 = 32px；diff 应远超屏幕（note 从顶部之上滚入）
+        assert!(diff > 32.0, "提前量应大于屏幕高度，实际 {diff}px");
     }
 }

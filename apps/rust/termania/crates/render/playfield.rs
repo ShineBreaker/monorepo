@@ -159,7 +159,7 @@ impl Widget for Playfield<'_> {
         // 1.5) 滚动背景细线：随滚动位置向下流动（空白段也有流式播放感）。
         //      位置 = judge_px - (k*span - offset)，offset = pos_now % span；
         //      offset 增长 → 线向下移动（与音符同向）。音符后画会覆盖它。
-        let scroll_off = pos_now % SCROLL_LINE_SPAN;
+        let scroll_off = pos_now.rem_euclid(SCROLL_LINE_SPAN);
         let line_style = Style::default().fg(SCROLL_LINE_BG).bg(SCROLL_LINE_BG);
         let mut k = 0i32;
         while k < 256 {
