@@ -200,38 +200,65 @@ impl Judge {
         }
     }
 
-    /// 按住到尾的自动尾判：Holding 且 `now_ms ≥ end_time` → 尾判 MAX（视为
-    /// 按住到尾松开）。解决无 Release 终端与 Release 事件丢失时「尾判必 miss」。
-    /// 提前松键仍由 Up 事件正常尾判（音符已出队后 Up 忽略）。
-    pub fn auto_finish_holds(&mut self, now_ms: f64) -> Vec<JudgeEvent> {
-        let mut events = Vec::new();
-        for (lane_idx, q) in self.lanes.iter_mut().enumerate() {
-            let Some(state) = q.front_mut() else {
-                continue;
-            };
-            let NoteState::Holding { note, .. } = state else {
-                continue;
-            };
-            let end_time = match note.kind {
-                crate::chart::model::NoteKind::Hold { end_time } => end_time,
-                _ => unreachable!(),
-            };
-            if now_ms >= end_time {
-                let hitsound = note.hitsound.clone();
-                let dev = now_ms - end_time;
-                q.pop_front();
-                self.score.record(Judgement::Max, false);
-                self.score.record_dev(dev);
-                events.push(JudgeEvent::Hit {
-                    judgement: Judgement::Max,
-                    lane: lane_idx as u8,
-                    is_tail: true,
-                    is_hold: true,
-                    hitsound,
-                });
-            }
+    /// 当前处于 Holding 的 lane（主循环每帧轮询检测按住状态用）。
+    pub fn holding_lanes(&self) -> Vec<u8> {
+        self.lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| matches!(q.front(), Some(NoteState::Holding { .. })))
+            .map(|(i, _)| i as u8)
+            .collect()
+    }
+
+    /// 固定间隔轮询的 Hold 结束判定：
+    ///
+    /// - `held=true` 且 `now < end_time` → 仍在按住未到尾：不结束（返回 None）
+    /// - `held=true` 且 `now ≥ end_time` → 按住到尾：尾判 MAX（自动）
+    /// - `held=false` → 提前松开（检测到没按住）：尾判 Miss（记入 missed 变灰）
+    ///
+    /// 音符出队，**整个 hold 判定终止**——不允许松开后再按上（后续 Down
+    /// 只能命中下一个音符或空击）。
+    pub fn finish_hold(&mut self, lane: u8, now_ms: f64, held: bool) -> Option<JudgeEvent> {
+        let lane = lane as usize;
+        if lane >= self.lanes.len() {
+            return None;
         }
-        events
+        let state = self.lanes[lane].front_mut()?;
+        let NoteState::Holding { note, .. } = state else {
+            return None;
+        };
+        let end_time = match note.kind {
+            crate::chart::model::NoteKind::Hold { end_time } => end_time,
+            _ => unreachable!(),
+        };
+        if held && now_ms < end_time {
+            return None; // 按住中且未到尾：继续
+        }
+        let hitsound = note.hitsound.clone();
+        let note_time = note.time;
+        let dev = now_ms - end_time;
+        self.lanes[lane].pop_front();
+        if held {
+            self.score.record(Judgement::Max, false);
+            self.score.record_dev(dev);
+            Some(JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                lane: lane as u8,
+                is_tail: true,
+                is_hold: true,
+                hitsound,
+            })
+        } else {
+            self.score.record(Judgement::Miss, true);
+            self.missed.insert((lane as u8, note_time as u64));
+            Some(JudgeEvent::Hit {
+                judgement: Judgement::Miss,
+                lane: lane as u8,
+                is_tail: true,
+                is_hold: true,
+                hitsound,
+            })
+        }
     }
 
     /// 超时扫描：`now > note.time + W_miss` 未命中 → Miss 并出队（计划 §3.4 第 2 条）。
@@ -488,28 +515,66 @@ mod tests {
     }
 
     #[test]
-    fn auto_finish_holds_after_end_time() {
-        // 按住到尾：auto_finish 在 now ≥ end_time 时尾判 MAX（无 Release 兜底）
+    fn finish_hold_after_end_time_auto_max() {
+        // 按住到尾：每帧轮询 finish_hold 在 now ≥ end_time 时尾判 MAX
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0)]);
         j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
-        assert_eq!(j.score().n_max, 1); // 头判
-        let evs = j.auto_finish_holds(2000.0);
-        assert_eq!(evs.len(), 1, "按住到尾应自动尾判");
+        assert_eq!(j.holding_lanes(), vec![0], "头判后应处于 Holding");
+        // 按住且未到尾：不结束
+        assert!(j.finish_hold(0, 1500.0, true).is_none());
+        // 按住到尾：自动 MAX
+        let ev = j.finish_hold(0, 2000.0, true).unwrap();
         assert!(
             matches!(
-                evs[0],
+                ev,
                 JudgeEvent::Hit {
                     judgement: Judgement::Max,
                     is_tail: true,
                     ..
                 }
             ),
-            "自动尾判应为 MAX: {evs:?}"
+            "按住到尾应自动 MAX: {ev:?}"
         );
         assert_eq!(j.score().n_max, 2); // 头 + 尾
-        // 已出队：再次 auto_finish 无事件
-        assert!(j.auto_finish_holds(3000.0).is_empty());
+        assert!(j.holding_lanes().is_empty(), "出队后不再 Holding");
+    }
+
+    #[test]
+    fn finish_hold_early_release_misses_and_terminates() {
+        // 提前松开（轮询检测到未按住）→ 尾判 Miss + 记入 missed（变灰）
+        let mut j = judge();
+        j.load_chart(&[hold(0, 1000.0, 2000.0)]);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        let ev = j.finish_hold(0, 1200.0, false).unwrap();
+        assert!(
+            matches!(
+                ev,
+                JudgeEvent::Hit {
+                    judgement: Judgement::Miss,
+                    is_tail: true,
+                    ..
+                }
+            ),
+            "提前松开应尾判 Miss: {ev:?}"
+        );
+        assert!(j.missed().contains(&(0, 1000u64)), "miss 应记入变灰集合");
+        // 整个 hold 终止：松开后再按上不能继续（Down 变空击/下一个音符）
+        let ev2 = j.handle_event(InputEvent::new(1300.0, 0, KeyEdge::Down), 0.0);
+        assert!(
+            matches!(ev2, Some(JudgeEvent::GhostTap { .. })),
+            "hold 终止后不允许再按上: {ev2:?}"
+        );
+        assert!(j.holding_lanes().is_empty());
+    }
+
+    #[test]
+    fn holding_lanes_reports_active_holds() {
+        let mut j = judge();
+        j.load_chart(&[hold(0, 1000.0, 2000.0), note(1, 1000.0)]);
+        assert!(j.holding_lanes().is_empty());
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        assert_eq!(j.holding_lanes(), vec![0]);
     }
 
     #[test]

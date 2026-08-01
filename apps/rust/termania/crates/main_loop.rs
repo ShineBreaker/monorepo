@@ -326,8 +326,10 @@ fn run_frame_loop(
     } else {
         lane_colors
     };
-    // 各轨道按下时间戳（receptor 按下反馈：按下瞬间变暗约 100ms 后自动恢复，
-    // 不依赖 Release 事件——无 Release 终端同样正确；Up 事件提前恢复）
+    // 各轨道真实按住状态（Down/Up 事件更新；Hold 每帧轮询检测用——
+    // 提前松开立即尾判 miss，不允许松开后再按上）
+    let mut held_pressed = vec![false; chart.key_count as usize];
+    // 各轨道按下时间戳（receptor 按压反馈：按下瞬间变暗约 100ms 后自动恢复）
     let mut held_at = vec![None; chart.key_count as usize];
 
     // 判定引擎（audio_offset 在 Judge 侧加，计划 §9 第 4 条）
@@ -655,7 +657,10 @@ fn run_frame_loop(
                 // 同一 Judge 管线（架构铁律）
                 for ev in &events {
                     recorder.record(*ev);
-                    // 按下时间戳（receptor 按下瞬间变暗；Up 提前恢复）
+                    // 真实按住状态（Hold 轮询检测用）+ 按压反馈时间戳
+                    if let Some(slot) = held_pressed.get_mut(ev.lane as usize) {
+                        *slot = ev.kind == input::KeyEdge::Down;
+                    }
                     if let Some(slot) = held_at.get_mut(ev.lane as usize) {
                         *slot = match ev.kind {
                             input::KeyEdge::Down => Some(Instant::now()),
@@ -689,10 +694,18 @@ fn run_frame_loop(
                         );
                     }
                 }
-                // 按住到尾的自动尾判（无 Release 终端 / Release 丢失时尾判不 miss）
-                for je in judge.auto_finish_holds(song_pos + judge_offset) {
-                    fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
-                    recent_judgements.push_back((je, song_pos));
+                // Hold 状态轮询（固定间隔 = 每帧）：Holding 的 lane 未按住 →
+                // 立即尾判 miss（整个 hold 终止，不允许松开后再按上）；
+                // 按住到尾 → 自动尾判 MAX（无 Release 终端/Release 丢失兜底）
+                for lane in judge.holding_lanes() {
+                    let held = held_pressed.get(lane as usize).copied().unwrap_or(false);
+                    if let Some(je) = judge.finish_hold(lane, song_pos + judge_offset, held) {
+                        if !held {
+                            tracing::debug!(lane, "Hold 提前松开检测：尾判 Miss（hold 终止）");
+                        }
+                        fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
+                        recent_judgements.push_back((je, song_pos));
+                    }
                 }
                 for je in judge.miss_scan(song_pos + judge_offset) {
                     recent_judgements.push_back((je, song_pos));
