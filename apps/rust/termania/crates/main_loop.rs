@@ -663,9 +663,36 @@ fn run_frame_loop(
                         };
                     }
                     if let Some(je) = judge.handle_event(*ev, judge_offset) {
+                        // 诊断：Up 事件尾判结果（kitty 尾判必 miss 排查）
+                        if ev.kind == input::KeyEdge::Up {
+                            if let JudgeEvent::Hit {
+                                is_tail: true,
+                                judgement,
+                                ..
+                            } = &je
+                            {
+                                tracing::debug!(
+                                    lane = ev.lane,
+                                    song = ev.song_time_ms,
+                                    judgement = ?judgement,
+                                    "LN 尾判（Up 事件）"
+                                );
+                            }
+                        }
                         fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
                         recent_judgements.push_back((je, song_pos));
+                    } else if ev.kind == input::KeyEdge::Up {
+                        tracing::debug!(
+                            lane = ev.lane,
+                            song = ev.song_time_ms,
+                            "UP 事件被忽略（无 Holding 或音符已出队）"
+                        );
                     }
+                }
+                // 按住到尾的自动尾判（无 Release 终端 / Release 丢失时尾判不 miss）
+                for je in judge.auto_finish_holds(song_pos + judge_offset) {
+                    fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
+                    recent_judgements.push_back((je, song_pos));
                 }
                 for je in judge.miss_scan(song_pos + judge_offset) {
                     recent_judgements.push_back((je, song_pos));
@@ -744,6 +771,7 @@ fn run_frame_loop(
                         &held,
                         &lane_colors,
                         config.game.judge_line_offset,
+                        judge.missed(),
                     ),
                     play,
                 );

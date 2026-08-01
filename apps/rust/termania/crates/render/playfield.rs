@@ -32,6 +32,9 @@ pub const NOTE_W: u16 = 7;
 const SCROLL_LINE_SPAN: f64 = 16.0;
 /// 细线底色（介于轨道底色 6,7,10 与间隙 8,9,12 之间的亮色，不抢音符）
 const SCROLL_LINE_BG: Color = Color::Rgb(14, 16, 21);
+
+/// miss 音符整体灰色（头/尾判 miss 反馈）
+const MISS_GRAY: Color = Color::Rgb(110, 110, 110);
 /// 音符高度（像素行；半块字符 1 cell = 2 像素 → 4px = 2 cell 厚）
 const NOTE_H_PX: i32 = 4;
 
@@ -92,9 +95,12 @@ pub struct Playfield<'a> {
     pub lane_colors: &'a [Color],
     /// 判定线位置偏移（行，负=上移，正=下移；默认 0）
     pub judge_line_offset: i32,
+    /// 已判 Miss 的音符（lane, note.time）：渲染为整体灰色（头/尾 miss 反馈）
+    pub missed: &'a std::collections::HashSet<(u8, u64)>,
 }
 
 impl<'a> Playfield<'a> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         key_count: u8,
         notes: &'a [Note],
@@ -103,6 +109,7 @@ impl<'a> Playfield<'a> {
         held: &'a [bool],
         lane_colors: &'a [Color],
         judge_line_offset: i32,
+        missed: &'a std::collections::HashSet<(u8, u64)>,
     ) -> Self {
         Self {
             key_count,
@@ -112,6 +119,7 @@ impl<'a> Playfield<'a> {
             held,
             lane_colors,
             judge_line_offset,
+            missed,
         }
     }
 
@@ -283,7 +291,12 @@ impl Widget for Playfield<'_> {
                 continue; // 判定后消失（Tap 到线即判定；LN 到结束时刻）
             }
             let x0 = Playfield::lane_x(area, self.key_count, note.lane);
-            let color = self.lane_color(note.lane);
+            // miss 反馈：已判 Miss 的音符整体变灰（头/尾 miss 均计入）
+            let color = if self.missed.contains(&(note.lane, note.time as u64)) {
+                MISS_GRAY
+            } else {
+                self.lane_color(note.lane)
+            };
             let head_bottom_px = judge_px - (self.map.pos_at(note.time) - pos_now) as i32;
             match note.kind {
                 NoteKind::Tap => {
@@ -470,7 +483,7 @@ mod tests {
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
         // song_pos=-0.1（判定前）：note 恰在判定线处（贴线 1px 内），2 cell 厚
-        Playfield::new(4, &notes, &m, -0.1, &[], default_lane_colors(), 0)
+        Playfield::new(4, &notes, &m, -0.1, &[], default_lane_colors(), 0, &Default::default())
             .render(area, &mut buf);
         // 判定线 row17；音符应落在 row15/16，且填满轨内宽 NOTE_W
         let x0 = Playfield::lane_x(area, 4, 0);
@@ -496,7 +509,7 @@ mod tests {
         let notes = [note];
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 1);
         // 身体在判定线往上若干行的轨内列应有块字符（垂直延伸，不横向越界）
         let mut rows = 0;
@@ -519,7 +532,7 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
+        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
         let judge_row = area.bottom() - 3; // 17
         let x0 = Playfield::lane_x(area, 4, 0);
         // 分隔线
@@ -536,7 +549,7 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
+        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 0);
         assert_eq!(buf[(x0, 5)].bg, LANE_BG);
         // 间隙列 = GAP_BG
@@ -566,7 +579,7 @@ mod tests {
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let notes = [note];
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0).render(area, &mut buf);
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
         let judge_row = area.bottom() - 3;
         for y in area.y..judge_row {
             for x in area.x..area.right() {
@@ -623,13 +636,15 @@ mod tests {
                 .count()
         };
         let mut buf = Buffer::empty(area);
-        let mut p = Playfield::new(4, &notes, &m, 499.0, &[], default_lane_colors(), 0);
+        let missed = std::collections::HashSet::new();
+        let mut p = Playfield::new(4, &notes, &m, 499.0, &[], default_lane_colors(), 0, &missed);
         p.song_pos_ms = 499.0;
         p.render(area, &mut buf);
         let before = count_red(&buf);
         assert!(before > 0, "判定前 note 应可见");
         let mut buf2 = Buffer::empty(area);
-        let mut p2 = Playfield::new(4, &notes, &m, 501.0, &[], default_lane_colors(), 0);
+        let missed2 = std::collections::HashSet::new();
+        let mut p2 = Playfield::new(4, &notes, &m, 501.0, &[], default_lane_colors(), 0, &missed2);
         p2.song_pos_ms = 501.0;
         p2.render(area, &mut buf2);
         let after = count_red(&buf2);
