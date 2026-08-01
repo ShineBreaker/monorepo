@@ -4,8 +4,8 @@
 [game]
 target_fps = 120            # 60 或 120
 scroll_speed = 60.0
-audio_offset_ms = 0.0      # 正 = 判定提前（按键需更早；负 = 判定延后）。建议用 calibrate 命令或游戏内 `-`/`=` 校准
-visual_offset_ms = 28.0     # 仅影响渲染，不影响判定
+audio_offset_ms = -53.15652116666668  # 玩家个人判定微调（calibrate 校准值；判定总偏移 = audio + visual）
+visual_offset_ms = -50.0    # 音画同步：视觉与判定一起偏移（按视觉打谱判定跟随，调它不影响命中）
 ln_release_leniency_ms = 0.0
 volume_master = 0.8
 volume_music = 0.7
@@ -29,4 +29,4 @@ lanes = ["s", "d", "f", "space", "j", "k", "l"]
 # miss = 164
 
 [input]
-backend = "auto"           # auto | kitty | evdev
+backend = "kitty"           # auto | kitty | evdev

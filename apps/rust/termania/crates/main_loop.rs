@@ -415,7 +415,10 @@ fn run_frame_loop(
         let mut stats = FrameStats::new();
         let frame_epoch = Instant::now();
         let mut next_ns = frame_epoch.elapsed().as_nanos() as u64;
-        let frame_period_ns = 1_000_000_000u64 / config.game.target_fps.max(1) as u64;
+        // 帧率自适应：work 均值超帧周期 60% → 自动降帧（终端/处理跟不上时降低
+        // 输出压力，画面更流畅；只降不升避免震荡，重启恢复 config 设定值）
+        let mut target_fps = config.game.target_fps.max(1);
+        let mut frame_period_ns = 1_000_000_000u64 / target_fps as u64;
         let mut last_frame_ns = next_ns;
         // fps 周期统计（每 5s 日志一次）
         let mut fps_log_last = Instant::now();
@@ -426,6 +429,10 @@ fn run_frame_loop(
             std::collections::VecDeque::new();
         let audio_offset = config.game.audio_offset_ms;
         let mut audio_offset = audio_offset; // 游戏内 `-`/`=` 实时微调（校准）
+        // 音画同步偏移：visual_offset 同时作用于视觉与判定（玩家按视觉打谱时
+        // 两者抵消，判定精确由 audio_offset 控制；校准的 audio 值直接生效）。
+        let visual_offset = config.game.visual_offset_ms;
+        let mut judge_offset = audio_offset + visual_offset;
         // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
         let mut paused = false;
         // 帧主循环退出原因（loop 表达式携带）
@@ -506,12 +513,13 @@ fn run_frame_loop(
                     ControlEvent::Quit => exit = Some(FrameExit::Quit),
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
                     ControlEvent::OffsetDelta(d) => {
-                        // 实时微调判定偏移（校准用；负数合法）。视觉偏移保持不变，
-                        // 玩家按 `-`/`=` 调到 HUD 显示的平均偏差 ≈ 0 即为最优值。
+                        // 实时微调判定偏移（校准用；负数合法）。只动 audio 部分
+                        // （visual 部分由 visual_offset 决定，两者合成 judge_offset）。
                         let new = (audio_offset + d as f64).clamp(-200.0, 200.0);
                         if (new - audio_offset).abs() > 0.001 {
                             audio_offset = new;
-                            tracing::info!(audio_offset, "offset 实时微调");
+                            judge_offset = audio_offset + visual_offset;
+                            tracing::info!(audio_offset, judge_offset, "offset 实时微调");
                         }
                     }
                     ControlEvent::Pause => {
@@ -611,8 +619,15 @@ fn run_frame_loop(
                     }
                 }
                 if let Some(ae) = &auto_events {
-                    events
-                        .extend(crate::autoplay::due(ae, &mut auto_cursor, song_pos, audio_offset));
+                    for ev in crate::autoplay::due(ae, &mut auto_cursor, song_pos, judge_offset) {
+                        // 完美玩家：按键时刻 = 音符时刻 - judge_offset（提前偏移量按下，
+                        // 命中窗口中心；due 只控制注入时机，handle 还会加一次 offset）
+                        events.push(input::InputEvent::new(
+                            ev.song_time_ms - judge_offset,
+                            ev.lane,
+                            ev.kind,
+                        ));
+                    }
                 }
                 events.sort_by(|a, b| {
                     a.song_time_ms
@@ -624,12 +639,12 @@ fn run_frame_loop(
                 // 同一 Judge 管线（架构铁律）
                 for ev in &events {
                     recorder.record(*ev);
-                    if let Some(je) = judge.handle_event(*ev, audio_offset) {
+                    if let Some(je) = judge.handle_event(*ev, judge_offset) {
                         fire_hitsound(&je, &bank, &mut trigger_tx, hitsound_volume);
                         recent_judgements.push_back((je, song_pos));
                     }
                 }
-                for je in judge.miss_scan(song_pos + audio_offset) {
+                for je in judge.miss_scan(song_pos + judge_offset) {
                     recent_judgements.push_back((je, song_pos));
                 }
                 while recent_judgements
@@ -725,7 +740,41 @@ fn run_frame_loop(
                 let p95 = stats.percentile(0.95);
                 let p99 = stats.percentile(0.99);
                 let max = stats.percentile(1.00);
+                // 自适应降帧：帧处理耗时（含终端 write）持续超帧周期 60% → 减半
+                // （终端/输出跟不上时降低输出压力，画面更流畅）
+                let period_ms = frame_period_ns as f64 / 1e6;
+                if work > period_ms * 0.6 && target_fps > 30 {
+                    target_fps /= 2;
+                    frame_period_ns = 1_000_000_000u64 / target_fps as u64;
+                    next_ns = frame_epoch.elapsed().as_nanos() as u64; // 重置相位
+                    tracing::warn!(
+                        work_ms = format!("{work:.2}"),
+                        target_fps,
+                        "帧处理耗时超帧周期 60%，自适应降帧"
+                    );
+                } else if work < period_ms * 0.6
+                    && fps < target_fps as f64 * 0.7
+                    && !audio_fallback
+                    && !audio_stalled
+                {
+                    // 帧率远低于目标但处理不慢 → 主线程被外部抢占（音频回调
+                    // 在异常设备上高频活跃/忙循环）→ 停音频降级墙钟模拟
+                    // （保留进度续跑；修复「打开时低、暂停后才高」的根因）
+                    tracing::warn!(
+                        fps = format!("{fps:.1}"),
+                        target_fps,
+                        work_ms = format!("{work:.2}"),
+                        "帧率低于目标但处理不慢：判定音频回调抢占，停音频降级墙钟"
+                    );
+                    clock = Arc::new(SimClock::from_ms(song_pos));
+                    audio_stalled = true;
+                    audio_fallback = true;
+                    if let Some(pb) = playback {
+                        let _ = pb.pause();
+                    }
+                }
                 tracing::info!(
+                    target_fps,
                     fps = format!("{fps:.1}"),
                     work_ms = format!("{work:.2}"),
                     p50 = format!("{p50:.1}"),

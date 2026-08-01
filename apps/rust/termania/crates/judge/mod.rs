@@ -445,6 +445,41 @@ mod tests {
     }
 
     #[test]
+    fn visual_offset_syncs_judgement_with_audio_calibration() {
+        // 玩家按视觉打谱：note 视觉提前 `visual` 到线 → 按键 song_time =
+        // note.time - visual + reaction。判定总偏移 = audio + visual（音画同步），
+        // judge_time = song_time + audio + visual = note.time + reaction + audio。
+        // calibrate 建议 audio = -reaction → judge_time = note.time → MAX。
+        let visual = 28.0;
+        let reaction = 67.0;
+        let audio = -reaction; // calibrate 建议值
+        let judge_offset = audio + visual;
+
+        let mut j = judge();
+        j.load_chart(&[note(0, 1000.0)]);
+        let song_time = 1000.0 - visual + reaction;
+        let ev = j
+            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), judge_offset)
+            .unwrap();
+        assert!(
+            matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }),
+            "校准值 + visual 同步判定时按视觉打应 MAX（judge_time={song_time}+{judge_offset}={})",
+            song_time + judge_offset
+        );
+
+        // 对照：visual 不同步判定（旧行为 judge_offset = audio）→ 偏差 -visual → 非 MAX
+        let mut j = judge();
+        j.load_chart(&[note(0, 1000.0)]);
+        let ev = j
+            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), audio)
+            .unwrap();
+        assert!(
+            !matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }),
+            "visual 不同步判定时按视觉打应偏离 MAX"
+        );
+    }
+
+    #[test]
     fn autoplay_full_chart_ss() {
         // 回归铺面（M3 核心验收）：autoplay 事件流 → 全 MAX
         let mut j = judge();
