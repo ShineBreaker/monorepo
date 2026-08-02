@@ -38,14 +38,9 @@ pub enum JudgeEvent {
         hitsound: crate::chart::model::HitSoundRef,
     },
     /// 超时 Miss（音符未命中被扫掉）
-    MissNote {
-        lane: u8,
-        is_tail: bool,
-    },
+    MissNote { lane: u8, is_tail: bool },
     /// 空击（无候选音符；不破连击、不扣血）
-    GhostTap {
-        lane: u8,
-    },
+    GhostTap { lane: u8 },
 }
 
 /// 判定引擎：每列按时间排序的活动队列。
@@ -58,6 +53,11 @@ pub struct Judge {
     ln_release_leniency_ms: f64,
     /// 已判 Miss 的音符（lane, note.time）——渲染端将其整体变灰（用户需求）
     missed: std::collections::HashSet<(u8, u64)>,
+    /// 已结算命中的音符（lane, note.time）：LN 头判+尾判均完成、已出队且非 miss。
+    /// 渲染端据此立即消隐，避免松手/到尾自动结算后亮条仍挂到尾点
+    /// （造成「松开后 note 还在」的错觉）。Tap 命中也记入（统一消隐）。
+    /// miss 不进此集合（miss 走 `missed` 画灰）。
+    settled_hits: std::collections::HashSet<(u8, u64)>,
 }
 
 impl Judge {
@@ -76,6 +76,7 @@ impl Judge {
             score: score::ScoreState::new(),
             ln_release_leniency_ms,
             missed: std::collections::HashSet::new(),
+            settled_hits: std::collections::HashSet::new(),
         }
     }
 
@@ -84,24 +85,24 @@ impl Judge {
         &self.missed
     }
 
+    /// 已结算命中的音符（lane, note.time）：渲染端立即消隐
+    /// （LN 松手/到尾结算后即消失，不再挂到尾点）。
+    pub fn settled_hits(&self) -> &std::collections::HashSet<(u8, u64)> {
+        &self.settled_hits
+    }
+
     /// 喂入一首铺面（加载期调用；按 time asc）。
     pub fn load_chart(&mut self, notes: &[Note]) {
         for lane_q in self.lanes.iter_mut() {
             lane_q.clear();
         }
         for note in notes {
-            self.lanes[note.lane as usize].push_back(NoteState::Pending {
-                note: note.clone(),
-            });
+            self.lanes[note.lane as usize].push_back(NoteState::Pending { note: note.clone() });
         }
     }
 
     /// 处理一个输入事件（offset 已在调用方加好：`event.song_time_ms + audio_offset`）。
-    pub fn handle_event(
-        &mut self,
-        event: InputEvent,
-        audio_offset_ms: f64,
-    ) -> Option<JudgeEvent> {
+    pub fn handle_event(&mut self, event: InputEvent, audio_offset_ms: f64) -> Option<JudgeEvent> {
         let lane = event.lane as usize;
         if lane >= self.lanes.len() {
             return None;
@@ -123,10 +124,13 @@ impl Judge {
                 };
                 match note.kind {
                     crate::chart::model::NoteKind::Tap => {
+                        // 先拷贝 note 字段（note 借用自 front_mut）：pop_front 后不可再用 note。
+                        let note_time = note.time;
                         let hitsound = note.hitsound.clone();
                         self.lanes[lane].pop_front();
                         self.score.record(j, false);
                         self.score.record_dev(offset); // 校准：按键相对音符的实际偏差
+                        self.settled_hits.insert((event.lane, note_time as u64));
                         Some(JudgeEvent::Hit {
                             judgement: j,
                             lane: event.lane,
@@ -181,6 +185,8 @@ impl Judge {
                 };
                 if is_miss {
                     self.missed.insert((event.lane, note.time as u64));
+                } else {
+                    self.settled_hits.insert((event.lane, note.time as u64));
                 }
                 let hitsound = note.hitsound.clone();
                 self.lanes[lane].pop_front();
@@ -200,74 +206,17 @@ impl Judge {
         }
     }
 
-    /// 当前处于 Holding 的 lane（主循环每帧轮询检测按住状态用）。
-    pub fn holding_lanes(&self) -> Vec<u8> {
-        self.lanes
-            .iter()
-            .enumerate()
-            .filter(|(_, q)| matches!(q.front(), Some(NoteState::Holding { .. })))
-            .map(|(i, _)| i as u8)
-            .collect()
-    }
-
-    /// 固定间隔轮询的 Hold 结束判定：
-    ///
-    /// - `held=true` 且 `now < end_time` → 仍在按住未到尾：不结束（返回 None）
-    /// - `held=true` 且 `now ≥ end_time` → 按住到尾：尾判 MAX（自动）
-    /// - `held=false` → 提前松开（检测到没按住）：尾判 Miss（记入 missed 变灰）
-    ///
-    /// 音符出队，**整个 hold 判定终止**——不允许松开后再按上（后续 Down
-    /// 只能命中下一个音符或空击）。
-    pub fn finish_hold(&mut self, lane: u8, now_ms: f64, held: bool) -> Option<JudgeEvent> {
-        let lane = lane as usize;
-        if lane >= self.lanes.len() {
-            return None;
-        }
-        let state = self.lanes[lane].front_mut()?;
-        let NoteState::Holding { note, .. } = state else {
-            return None;
-        };
-        let end_time = match note.kind {
-            crate::chart::model::NoteKind::Hold { end_time } => end_time,
-            _ => unreachable!(),
-        };
-        if held && now_ms < end_time {
-            return None; // 按住中且未到尾：继续
-        }
-        let hitsound = note.hitsound.clone();
-        let note_time = note.time;
-        let dev = now_ms - end_time;
-        self.lanes[lane].pop_front();
-        if held {
-            self.score.record(Judgement::Max, false);
-            self.score.record_dev(dev);
-            Some(JudgeEvent::Hit {
-                judgement: Judgement::Max,
-                lane: lane as u8,
-                is_tail: true,
-                is_hold: true,
-                hitsound,
-            })
-        } else {
-            self.score.record(Judgement::Miss, true);
-            self.missed.insert((lane as u8, note_time as u64));
-            Some(JudgeEvent::Hit {
-                judgement: Judgement::Miss,
-                lane: lane as u8,
-                is_tail: true,
-                is_hold: true,
-                hitsound,
-            })
-        }
-    }
-
     /// 超时扫描：`now > note.time + W_miss` 未命中 → Miss 并出队（计划 §3.4 第 2 条）。
+    /// Holding 也在此扫描：release 缺失/不可信时由本路径兜底判 Miss
+    /// （兑现 HUD「LN 尾判靠超时 Miss」的承诺）。
     pub fn miss_scan(&mut self, now_ms: f64) -> Vec<JudgeEvent> {
         let mut events = Vec::new();
         for (lane_idx, q) in self.lanes.iter_mut().enumerate() {
             while let Some(state) = q.front() {
                 let (note_time, due_at, is_tail) = match state {
-                    NoteState::Pending { note } => (note.time, note.time + self.windows.miss, false),
+                    NoteState::Pending { note } => {
+                        (note.time, note.time + self.windows.miss, false)
+                    }
                     NoteState::Holding { note, .. } => {
                         let end = match note.kind {
                             crate::chart::model::NoteKind::Hold { end_time } => end_time,
@@ -371,21 +320,39 @@ mod tests {
         let ev = j
             .handle_event(InputEvent::new(1016.5, 0, KeyEdge::Down), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                ..
+            }
+        ));
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
         // +16.5001ms → 300（边界外一层）
         let ev = j
             .handle_event(InputEvent::new(1016.5001, 0, KeyEdge::Down), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Perfect300, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Perfect300,
+                ..
+            }
+        ));
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
         // -16.5ms → MAX
         let ev = j
             .handle_event(InputEvent::new(983.5, 0, KeyEdge::Down), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -404,7 +371,13 @@ mod tests {
         let ev = j
             .handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -415,7 +388,13 @@ mod tests {
         assert!(j.miss_scan(1164.0).is_empty());
         let evs = j.miss_scan(1164.0001);
         assert_eq!(evs.len(), 1);
-        assert!(matches!(evs[0], JudgeEvent::MissNote { lane: 0, is_tail: false }));
+        assert!(matches!(
+            evs[0],
+            JudgeEvent::MissNote {
+                lane: 0,
+                is_tail: false
+            }
+        ));
         assert_eq!(j.score().n_miss, 1);
         assert_eq!(j.score().combo, 0);
         // 未到期的音符不 Miss
@@ -459,7 +438,14 @@ mod tests {
         let ev = j
             .handle_event(InputEvent::new(1600.0, 1, KeyEdge::Up), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Miss, is_tail: true, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Miss,
+                is_tail: true,
+                ..
+            }
+        ));
         assert_eq!(j.score().n_miss, 1);
         assert_eq!(j.score().combo, 0); // 尾 Miss 断连击
     }
@@ -473,7 +459,14 @@ mod tests {
         let ev = j
             .handle_event(InputEvent::new(1900.0, 1, KeyEdge::Up), 0.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Ok100, is_tail: true, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Ok100,
+                is_tail: true,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -515,16 +508,19 @@ mod tests {
     }
 
     #[test]
-    fn finish_hold_after_end_time_auto_max() {
-        // 按住到尾：每帧轮询 finish_hold 在 now ≥ end_time 时尾判 MAX
+    fn hold_release_reliable_settles_to_settled_hits() {
+        // release 可信：Down+Up 窗内尾判命中 → note 进 settled_hits（渲染消隐），
+        // 不进 missed，出队后队首不再 Holding。
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0)]);
         j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
-        assert_eq!(j.holding_lanes(), vec![0], "头判后应处于 Holding");
-        // 按住且未到尾：不结束
-        assert!(j.finish_hold(0, 1500.0, true).is_none());
-        // 按住到尾：自动 MAX
-        let ev = j.finish_hold(0, 2000.0, true).unwrap();
+        assert!(
+            matches!(j.lanes[0].front(), Some(NoteState::Holding { .. })),
+            "头判后队首应为 Holding"
+        );
+        let ev = j
+            .handle_event(InputEvent::new(2000.0, 0, KeyEdge::Up), 0.0)
+            .unwrap();
         assert!(
             matches!(
                 ev,
@@ -534,47 +530,68 @@ mod tests {
                     ..
                 }
             ),
-            "按住到尾应自动 MAX: {ev:?}"
+            "窗内尾判应 MAX"
         );
-        assert_eq!(j.score().n_max, 2); // 头 + 尾
-        assert!(j.holding_lanes().is_empty(), "出队后不再 Holding");
+        assert_eq!(j.score().n_max, 2, "头+尾");
+        assert!(
+            j.settled_hits().contains(&(0, 1000u64)),
+            "尾判命中应记 settled_hits（渲染消隐）"
+        );
+        assert!(!j.missed().contains(&(0, 1000u64)), "命中不应进 missed");
+        assert!(j.lanes[0].front().is_none(), "尾判后应出队");
     }
 
     #[test]
-    fn finish_hold_early_release_misses_and_terminates() {
-        // 提前松开（轮询检测到未按住）→ 尾判 Miss + 记入 missed（变灰）
+    fn hold_release_missing_falls_back_to_timeout_miss() {
+        // release 缺失/不可信：只 Down 不 Up → hold 挂住，**不**白嫖尾 MAX；
+        // 到 end_time + W_miss 后由 miss_scan 兜底判 Miss（兑现 HUD「靠超时 Miss」）。
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0)]);
         j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
-        let ev = j.finish_hold(0, 1200.0, false).unwrap();
+        // 到尾点也不自动 MAX（不再有 finish_hold 轮询抢判）
+        assert!(j.miss_scan(2000.0).is_empty(), "到尾点未超 W_miss 不应判");
+        assert_eq!(j.score().n_max, 1, "到尾点不应自动加尾判 MAX");
+        // end + W_miss(164) = 2164 后兜底 Miss（严格大于）
+        assert!(j.miss_scan(2164.0).is_empty());
+        let evs = j.miss_scan(2164.0001);
+        assert_eq!(evs.len(), 1, "超时后应兜底 miss");
+        assert!(matches!(evs[0], JudgeEvent::MissNote { is_tail: true, .. }));
+        assert_eq!(j.score().n_miss, 1);
+        assert_eq!(j.score().n_max, 1, "release 缺失不应白嫖尾 MAX");
         assert!(
-            matches!(
-                ev,
-                JudgeEvent::Hit {
-                    judgement: Judgement::Miss,
-                    is_tail: true,
-                    ..
-                }
-            ),
-            "提前松开应尾判 Miss: {ev:?}"
+            j.missed().contains(&(0, 1000u64)),
+            "兜底 miss 应记 missed（变灰）"
         );
-        assert!(j.missed().contains(&(0, 1000u64)), "miss 应记入变灰集合");
-        // 整个 hold 终止：松开后再按上不能继续（Down 变空击/下一个音符）
-        let ev2 = j.handle_event(InputEvent::new(1300.0, 0, KeyEdge::Down), 0.0);
         assert!(
-            matches!(ev2, Some(JudgeEvent::GhostTap { .. })),
-            "hold 终止后不允许再按上: {ev2:?}"
+            !j.settled_hits().contains(&(0, 1000u64)),
+            "miss 不进 settled_hits"
         );
-        assert!(j.holding_lanes().is_empty());
     }
 
     #[test]
-    fn holding_lanes_reports_active_holds() {
+    fn hold_head_then_queue_state() {
+        // 头判后队首转 Holding；同 lane 后续 Tap 仍排队（hold 终止前不到它）
         let mut j = judge();
-        j.load_chart(&[hold(0, 1000.0, 2000.0), note(1, 1000.0)]);
-        assert!(j.holding_lanes().is_empty());
+        j.load_chart(&[hold(0, 1000.0, 2000.0), note(0, 3000.0)]);
+        assert!(j.lanes[0].front().is_some());
         j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
-        assert_eq!(j.holding_lanes(), vec![0]);
+        assert!(
+            matches!(j.lanes[0].front(), Some(NoteState::Holding { .. })),
+            "头判后队首应 Holding"
+        );
+    }
+
+    #[test]
+    fn tap_hit_records_settled_hits() {
+        // Tap 命中也记 settled_hits（渲染统一消隐），不进 missed
+        let mut j = judge();
+        j.load_chart(&[note(0, 1000.0)]);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        assert!(
+            j.settled_hits().contains(&(0, 1000u64)),
+            "Tap 命中应记 settled_hits"
+        );
+        assert!(!j.missed().contains(&(0, 1000u64)));
     }
 
     #[test]
@@ -601,7 +618,13 @@ mod tests {
         let ev = j
             .handle_event(InputEvent::new(950.0, 0, KeyEdge::Down), 50.0)
             .unwrap();
-        assert!(matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }));
+        assert!(matches!(
+            ev,
+            JudgeEvent::Hit {
+                judgement: Judgement::Max,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -622,7 +645,13 @@ mod tests {
             .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), judge_offset)
             .unwrap();
         assert!(
-            matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }),
+            matches!(
+                ev,
+                JudgeEvent::Hit {
+                    judgement: Judgement::Max,
+                    ..
+                }
+            ),
             "校准值 + visual 同步判定时按视觉打应 MAX（judge_time={song_time}+{judge_offset}={})",
             song_time + judge_offset
         );
@@ -634,7 +663,13 @@ mod tests {
             .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), audio)
             .unwrap();
         assert!(
-            !matches!(ev, JudgeEvent::Hit { judgement: Judgement::Max, .. }),
+            !matches!(
+                ev,
+                JudgeEvent::Hit {
+                    judgement: Judgement::Max,
+                    ..
+                }
+            ),
             "visual 不同步判定时按视觉打应偏离 MAX"
         );
     }

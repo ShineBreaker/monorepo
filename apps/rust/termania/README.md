@@ -50,8 +50,8 @@ term-mania calibrate [--bpm 120]           # offset 校准：跟拍按键 → �
 | `-` / `=`               | 实时微调判定 offset（±1ms）      |
 | `_` / `+`（Shift）      | 实时微调判定 offset（±10ms）     |
 
-游玩中 HUD 状态行显示 `offset:`（当前判定偏移）与 `dev:`（平均命中偏差，
-含当前 offset）——把 `dev` 调到 ≈ 0 即为最优偏移（或用 `calibrate` 命令直接测量）。
+游玩中 HUD 状态行显示 `offset:`（当前 **audio** 实时值，即 `-`/`=` 调整量，不含 visual）
+与 `dev:`（平均带符号命中偏差，公式含 audio+visual；按视觉打谱时 visual 抵消，调 audio 使 dev→0 即最优；或用 `calibrate` 命令直接测量）。
 
 游玩结束自动录制回放到 `replays/`（.tmr：JSON lines，首行 `#chart:` 指向铺面）。
 
@@ -62,7 +62,7 @@ term-mania calibrate [--bpm 120]           # offset 校准：跟拍按键 → �
 target_fps = 60            # 60 或 120
 scroll_speed = 20.0
 audio_offset_ms = 0.0      # 正 = 判定提前（按键需更早）；负 = 判定延后。建议用 calibrate 命令校准
-visual_offset_ms = 0.0     # 仅影响渲染，不影响判定
+visual_offset_ms = 0.0     # 音画同步：note 视觉与判定窗口**一起**提前/延后（按视觉打谱时与 audio 抵消，命中精度由 audio 决定）
 ln_release_leniency_ms = 0.0
 volume_master = 0.8
 volume_music = 0.7

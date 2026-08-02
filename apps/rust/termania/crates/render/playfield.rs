@@ -97,6 +97,10 @@ pub struct Playfield<'a> {
     pub judge_line_offset: i32,
     /// 已判 Miss 的音符（lane, note.time）：渲染为整体灰色（头/尾 miss 反馈）
     pub missed: &'a std::collections::HashSet<(u8, u64)>,
+    /// 已结算命中（头判+尾判完成、已出队且非 miss）的音符（lane, note.time）：
+    /// 渲染端立即消隐，避免松手/到尾自动结算后 LN 亮条仍挂到尾点造成
+    /// 「松开后 note 还在」的错觉。（miss 走 `missed` 画灰，不在此集合。）
+    pub settled_hits: &'a std::collections::HashSet<(u8, u64)>,
 }
 
 impl<'a> Playfield<'a> {
@@ -110,6 +114,7 @@ impl<'a> Playfield<'a> {
         lane_colors: &'a [Color],
         judge_line_offset: i32,
         missed: &'a std::collections::HashSet<(u8, u64)>,
+        settled_hits: &'a std::collections::HashSet<(u8, u64)>,
     ) -> Self {
         Self {
             key_count,
@@ -120,6 +125,7 @@ impl<'a> Playfield<'a> {
             lane_colors,
             judge_line_offset,
             missed,
+            settled_hits,
         }
     }
 
@@ -287,12 +293,17 @@ impl Widget for Playfield<'_> {
                 NoteKind::Tap => note.time,
                 NoteKind::Hold { end_time } => end_time,
             };
-            if self.song_pos_ms >= note_end {
-                continue; // 判定后消失（Tap 到线即判定；LN 到结束时刻）
+            let key = (note.lane, note.time as u64);
+            let is_miss = self.missed.contains(&key);
+            // 已结算命中（出队且非 miss）→ 立即消隐；miss 不消隐（画灰到 note_end）。
+            // 未判（Pending/正 Holding）两者都不在 settled_hits → 正常绘制。
+            let settled_hit = self.settled_hits.contains(&key);
+            if self.song_pos_ms >= note_end || settled_hit {
+                continue; // 判定后/已结算命中：消失（Tap 到线即判定；LN 结算即消隐）
             }
             let x0 = Playfield::lane_x(area, self.key_count, note.lane);
             // miss 反馈：已判 Miss 的音符整体变灰（头/尾 miss 均计入）
-            let color = if self.missed.contains(&(note.lane, note.time as u64)) {
+            let color = if is_miss {
                 MISS_GRAY
             } else {
                 self.lane_color(note.lane)
@@ -303,11 +314,20 @@ impl Widget for Playfield<'_> {
                     let top_px = head_bottom_px - NOTE_H_PX + 1;
                     // 底端到判定线即止（不穿过）；判定后（song_pos ≥ note.time）
                     // 已被上面过滤消失
-                    fill_band(buf, area, x0, NOTE_W, top_px, head_bottom_px, judge_px, color);
+                    fill_band(
+                        buf,
+                        area,
+                        x0,
+                        NOTE_W,
+                        top_px,
+                        head_bottom_px,
+                        judge_px,
+                        color,
+                        LANE_BG,
+                    );
                 }
                 NoteKind::Hold { end_time } => {
-                    let tail_bottom_px =
-                        judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
+                    let tail_bottom_px = judge_px - (self.map.pos_at(end_time) - pos_now) as i32;
                     // 身体：尾底 → 头顶。LN 头到判定线即停留（按住显示），
                     // 头/身/尾**不穿过**判定线（clamp judge_px）
                     fill_band(
@@ -319,6 +339,7 @@ impl Widget for Playfield<'_> {
                         head_bottom_px,
                         judge_px,
                         dim(color),
+                        LANE_BG,
                     );
                     // 头帽 / 尾帽（亮色，2 cell 厚）
                     fill_band(
@@ -330,6 +351,7 @@ impl Widget for Playfield<'_> {
                         head_bottom_px,
                         judge_px,
                         color,
+                        LANE_BG,
                     );
                     fill_band(
                         buf,
@@ -340,6 +362,7 @@ impl Widget for Playfield<'_> {
                         tail_bottom_px,
                         judge_px,
                         color,
+                        LANE_BG,
                     );
                 }
             }
@@ -359,9 +382,12 @@ fn fill_band(
     bottom_px: i32,
     clamp_bottom_px: i32,
     color: Color,
+    base: Color,
 ) {
     let top = top_px.max(0);
-    let bottom = bottom_px.min(clamp_bottom_px).min((area.height as i32) * 2 - 1);
+    let bottom = bottom_px
+        .min(clamp_bottom_px)
+        .min((area.height as i32) * 2 - 1);
     if top > bottom {
         return;
     }
@@ -378,55 +404,117 @@ fn fill_band(
             }
             let cell = &mut buf[(x, row)];
             let half = if is_top { Half::Top } else { Half::Bottom };
-            set_half(cell, half, color);
+            set_half(cell, half, color, base);
             px += 1;
         }
     }
 }
 
-/// cell 半块涂色：上像素=fg，下像素=bg（`▀`），整块同色用 `█` 更省。
-#[derive(Clone, Copy, PartialEq)]
+/// 半块字符的「上/下像素是否已涂色」状态。注意颜色归属由符号本身决定
+/// （见 `set_half`），这里只记哪一侧有色，以便合并另一侧。
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Half {
     Top,
     Bottom,
+    /// 上下同色（`█`）：任一侧再涂都仍是同色，无需切换符号。
+    Both,
 }
 
-fn set_half(cell: &mut ratatui::buffer::Cell, half: Half, color: Color) {
-    let cur = cell_symbol_half(cell);
-    match (cur, half) {
-        (Some(Half::Top), Half::Top) => {
+/// 在 cell 上涂一个像素行（半块）为 `color`，与已涂半块正确合并。
+///
+/// 终端半块颜色模型（标准、kitty/foot/wezterm 一致）：
+/// - `▀` 上半块：上=fg、下=bg；
+/// - `▄` 下半块：下=fg、上=bg；
+/// - `█` 全块：fg=bg=color。
+///
+/// `base` 是「透明半边」应填的**不透明底色**（下落区 = `LANE_BG`）。
+///
+/// 关键：透明半边**绝不能用 `Color::Reset`**。Reset 会被输出后端省略 bg 序列，
+/// 终端（尤其 kitty）按流式 SGR 沿用上一条序列的 bg → 跨 lane 串色
+/// （note 边缘/hold 身体混入别轨色）。用不透明 `base` 则每半块颜色都明确，
+/// 与步骤 1 铺设的容器底色连续，既无串色也无背景图透出。
+fn set_half(cell: &mut ratatui::buffer::Cell, half: Half, color: Color, base: Color) {
+    match cell_symbol_half(cell) {
+        // 空白 cell：直接画目标半块，透明半边填不透明底色 base。
+        None => match half {
+            Half::Top => {
+                cell.set_symbol("▀");
+                cell.set_fg(color);
+                cell.set_bg(base);
+            }
+            Half::Bottom => {
+                cell.set_symbol("▄");
+                cell.set_fg(color);
+                cell.set_bg(base);
+            }
+            Half::Both => {
+                cell.set_symbol("█");
+                cell.set_fg(color);
+                cell.set_bg(color);
+            }
+        },
+        // 已是全块：整格同色，任一侧再涂仍全块同色。
+        Some(Half::Both) => {
+            cell.set_symbol("█");
             cell.set_fg(color);
-        }
-        (Some(Half::Bottom), Half::Bottom) => {
             cell.set_bg(color);
         }
-        (Some(Half::Top), Half::Bottom) => {
-            // 上已涂：转 ▄（fg=上, bg=下）
-            cell.set_symbol("▄");
-            cell.set_bg(color);
-        }
-        (Some(Half::Bottom), Half::Top) => {
-            // 下已涂：转 ▀（fg=上, bg=下）
-            cell.set_symbol("▀");
-            cell.set_fg(color);
-        }
-        (None, Half::Top) => {
-            cell.set_symbol("▀");
-            cell.set_fg(color);
-        }
-        (None, Half::Bottom) => {
-            cell.set_symbol("▄");
-            cell.set_bg(color);
-        }
+        // 已涂上半（`▀`：上=fg 旧色，下=bg）。再涂下半 → 同色则全块，异色转 `▄`(下fg/上bg)。
+        Some(Half::Top) => match half {
+            Half::Top => {
+                cell.set_fg(color);
+            }
+            Half::Both => {
+                cell.set_symbol("█");
+                cell.set_fg(color);
+                cell.set_bg(color);
+            }
+            Half::Bottom => {
+                let top = cell.fg;
+                if top == color {
+                    cell.set_symbol("█");
+                    cell.set_fg(color);
+                    cell.set_bg(color);
+                } else {
+                    cell.set_symbol("▄"); // 下=fg=color，上=bg=top
+                    cell.set_fg(color);
+                    cell.set_bg(top);
+                }
+            }
+        },
+        // 已涂下半（`▄`：下=fg 旧色，上=bg）。再涂上半 → 同色则全块，异色转 `▀`(上fg/下bg)。
+        Some(Half::Bottom) => match half {
+            Half::Bottom => {
+                cell.set_fg(color);
+            }
+            Half::Both => {
+                cell.set_symbol("█");
+                cell.set_fg(color);
+                cell.set_bg(color);
+            }
+            Half::Top => {
+                let bottom = cell.fg;
+                if bottom == color {
+                    cell.set_symbol("█");
+                    cell.set_fg(color);
+                    cell.set_bg(color);
+                } else {
+                    cell.set_symbol("▀"); // 上=fg=color，下=bg=bottom
+                    cell.set_fg(color);
+                    cell.set_bg(bottom);
+                }
+            }
+        },
     }
 }
 
-/// 当前 cell 符号表示的已涂半块（仅识别我们写过的三种）。
+/// 当前 cell 符号表示的已涂半块状态（仅识别本模块写过的三种块字符）。
+/// 颜色归属：`▀`→上有(=fg)、`▄`→下有(=fg)、`█`→上下同(=fg=bg)。
 fn cell_symbol_half(cell: &ratatui::buffer::Cell) -> Option<Half> {
     match cell.symbol() {
         "▀" => Some(Half::Top),
         "▄" => Some(Half::Bottom),
-        "█" => Some(Half::Top), // █ 视为上下同色：再涂另一侧转回分色
+        "█" => Some(Half::Both),
         _ => None,
     }
 }
@@ -483,8 +571,18 @@ mod tests {
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
         // song_pos=-0.1（判定前）：note 恰在判定线处（贴线 1px 内），2 cell 厚
-        Playfield::new(4, &notes, &m, -0.1, &[], default_lane_colors(), 0, &Default::default())
-            .render(area, &mut buf);
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            -0.1,
+            &[],
+            default_lane_colors(),
+            0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .render(area, &mut buf);
         // 判定线 row17；音符应落在 row15/16，且填满轨内宽 NOTE_W
         let x0 = Playfield::lane_x(area, 4, 0);
         let mut filled = 0u16;
@@ -509,7 +607,18 @@ mod tests {
         let notes = [note];
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            0.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 1);
         // 身体在判定线往上若干行的轨内列应有块字符（垂直延伸，不横向越界）
         let mut rows = 0;
@@ -532,7 +641,18 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
+        Playfield::new(
+            4,
+            &[],
+            &m,
+            0.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .render(area, &mut buf);
         let judge_row = area.bottom() - 3; // 17
         let x0 = Playfield::lane_x(area, 4, 0);
         // 分隔线
@@ -549,7 +669,18 @@ mod tests {
         let m = map();
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Playfield::new(4, &[], &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
+        Playfield::new(
+            4,
+            &[],
+            &m,
+            0.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .render(area, &mut buf);
         let x0 = Playfield::lane_x(area, 4, 0);
         assert_eq!(buf[(x0, 5)].bg, LANE_BG);
         // 间隙列 = GAP_BG
@@ -579,13 +710,30 @@ mod tests {
             hitsound: crate::chart::model::HitSoundRef::default(),
         };
         let notes = [note];
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &Default::default()).render(area, &mut buf);
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            0.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &Default::default(),
+            &Default::default(),
+        )
+        .render(area, &mut buf);
         let judge_row = area.bottom() - 3;
         for y in area.y..judge_row {
             for x in area.x..area.right() {
                 let c = &buf[(x, y)];
-                assert_ne!(c.fg, sentinel, "下落区 ({x},{y}) fg 残留哨兵色（别轨色泄漏）");
-                assert_ne!(c.bg, sentinel, "下落区 ({x},{y}) bg 残留哨兵色（别轨色泄漏）");
+                assert_ne!(
+                    c.fg, sentinel,
+                    "下落区 ({x},{y}) fg 残留哨兵色（别轨色泄漏）"
+                );
+                assert_ne!(
+                    c.bg, sentinel,
+                    "下落区 ({x},{y}) bg 残留哨兵色（别轨色泄漏）"
+                );
             }
         }
     }
@@ -637,17 +785,334 @@ mod tests {
         };
         let mut buf = Buffer::empty(area);
         let missed = std::collections::HashSet::new();
-        let mut p = Playfield::new(4, &notes, &m, 499.0, &[], default_lane_colors(), 0, &missed);
+        let settled_empty = std::collections::HashSet::new();
+        let mut p = Playfield::new(
+            4,
+            &notes,
+            &m,
+            499.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &missed,
+            &settled_empty,
+        );
         p.song_pos_ms = 499.0;
         p.render(area, &mut buf);
         let before = count_red(&buf);
         assert!(before > 0, "判定前 note 应可见");
         let mut buf2 = Buffer::empty(area);
         let missed2 = std::collections::HashSet::new();
-        let mut p2 = Playfield::new(4, &notes, &m, 501.0, &[], default_lane_colors(), 0, &missed2);
+        let settled_empty2 = std::collections::HashSet::new();
+        let mut p2 = Playfield::new(
+            4,
+            &notes,
+            &m,
+            501.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &missed2,
+            &settled_empty2,
+        );
         p2.song_pos_ms = 501.0;
         p2.render(area, &mut buf2);
         let after = count_red(&buf2);
         assert_eq!(after, 0, "判定后（song_pos ≥ note.time）Tap 应消失");
+    }
+
+    #[test]
+    fn settled_hold_hidden_before_end_time() {
+        // 回归：LN 已结算命中（松手/到尾 MAX）→ 即使 visual_pos < end_time 也应消隐，
+        // 不再以满色画到尾点（旧 bug：松开后 note 仍挂着到尾）。
+        let m = map();
+        let note = Note {
+            lane: 0,
+            time: 0.0,
+            kind: NoteKind::Hold { end_time: 2000.0 },
+            hitsound: crate::chart::model::HitSoundRef::default(),
+        };
+        let notes = [note];
+        let area = Rect::new(0, 0, 40, 24);
+        let mut settled = std::collections::HashSet::new();
+        settled.insert((0u8, 0u64));
+        let missed = std::collections::HashSet::new();
+        let mut buf = Buffer::empty(area);
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            500.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &missed,
+            &settled,
+        )
+        .render(area, &mut buf);
+        // 下落区不应残留该轨色（已结算命中应消隐）
+        let c0 = default_lane_colors()[0];
+        let judge_row = area.bottom() - 3;
+        let x0 = Playfield::lane_x(area, 4, 0);
+        for y in area.y..judge_row {
+            for dx in 0..NOTE_W {
+                let cell = &buf[(x0 + dx, y)];
+                assert!(
+                    cell.fg != c0 && cell.bg != c0,
+                    "已结算 LN 应消隐，({},{y}) 仍含轨色",
+                    x0 + dx
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn half_block_boundary_colors_correct() {
+        // 回归：旧 set_half 对 `▄` 误用 set_bg（有色下半当 bg），导致 band 顶/底
+        // 落奇数像素时颜色颠倒、与邻行拼接留下一条背景空缝（note 中间频繁空缺）。
+        // 校验：`▄` 有色下半走 **fg**；异色合并顶/底正确切换 `▀`/`▄`；同色合并成全块 `█`。
+        let area = Rect::new(0, 0, 4, 4);
+        let mut buf = Buffer::empty(area);
+        let c = Color::Rgb(255, 0, 0);
+        let base = LANE_BG; // 透明半边应填的不透明底色
+        // 下半块：有色下半 = fg；透明上半 = 不透明 base（**不得** Reset，否则跨轨串色）
+        set_half(&mut buf[(1, 1)], Half::Bottom, c, base);
+        assert_eq!(buf[(1, 1)].symbol(), "▄");
+        assert_eq!(buf[(1, 1)].fg, c, "▄ 的有色下半必须走 fg");
+        assert_eq!(
+            buf[(1, 1)].bg, base,
+            "▄ 的透明上半必须是不透明 base（Reset 会跨轨串色）"
+        );
+        assert_ne!(buf[(1, 1)].bg, Color::Reset, "透明半边绝不可 Reset");
+        // 已有下半 c，再涂异色上半 → `▀`（上=fg=异色，下=bg=c）
+        let c2 = Color::Rgb(0, 255, 0);
+        set_half(&mut buf[(1, 1)], Half::Top, c2, base);
+        assert_eq!(buf[(1, 1)].symbol(), "▀");
+        assert_eq!(buf[(1, 1)].fg, c2, "▀ 上半走 fg");
+        assert_eq!(buf[(1, 1)].bg, c, "▀ 下半(=bg)保留原下半色");
+        // 同色合并顶+底 → 全块 `█`
+        set_half(&mut buf[(2, 1)], Half::Top, c, base);
+        set_half(&mut buf[(2, 1)], Half::Bottom, c, base);
+        assert_eq!(buf[(2, 1)].symbol(), "█");
+        assert_eq!(buf[(2, 1)].fg, c);
+        assert_eq!(buf[(2, 1)].bg, c);
+    }
+
+    #[test]
+    fn no_cross_lane_color_contamination() {
+        // 红队（复现用户截图）：不同色 note 同在下落区时，任一 note cell 的
+        // fg/bg 只能含「本轨色/dim/不透明底色 LANE_BG」，绝不可 Reset 或混入
+        // 别轨色。旧 set_half 对透明半边写 Reset → kitty 按流式 SGR 沿用上一条
+        // bg → note 边缘串入邻轨色（蓝 note 底边串绿、黄 hold 身体串成 dim 红）。
+        let m = map();
+        let red = default_lane_colors()[0];
+        let blue = default_lane_colors()[1];
+        let yellow = default_lane_colors()[2];
+        let green = default_lane_colors()[3];
+        let dim_red = dim(red);
+        let dim_yellow = dim(yellow);
+        // lane0 红 tap + lane2 黄 hold（身体跨多行，产生半块/全块边界）
+        let notes = [
+            Note {
+                lane: 0,
+                time: 300.0,
+                kind: NoteKind::Tap,
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+            Note {
+                lane: 2,
+                time: 0.0,
+                kind: NoteKind::Hold { end_time: 3000.0 },
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+        ];
+        let area = Rect::new(0, 0, 40, 24);
+        let mut buf = Buffer::empty(area);
+        let missed = std::collections::HashSet::new();
+        let settled = std::collections::HashSet::new();
+        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &missed, &settled)
+            .render(area, &mut buf);
+        let judge_row = area.bottom() - 3;
+        let forbidden = [blue, green, default_lane_colors()[4], Color::Reset];
+        let check_lane = |lane: u8, allow: &[Color]| {
+            let x0 = Playfield::lane_x(area, 4, lane);
+            for y in area.y..judge_row {
+                for dx in 0..NOTE_W {
+                    let cell = &buf[(x0 + dx, y)];
+                    if !matches!(cell.symbol(), "▀" | "▄" | "█") {
+                        continue; // 非 note cell（空格/滚动线）不参与串色判定
+                    }
+                    assert!(
+                        allow.contains(&cell.fg),
+                        "lane{lane} ({},{y}) fg={:?} 含跨轨/Reset 串色",
+                        x0 + dx,
+                        cell.fg
+                    );
+                    assert!(
+                        allow.contains(&cell.bg) || cell.bg == LANE_BG,
+                        "lane{lane} ({},{y}) bg={:?} 含跨轨/Reset 串色（应为不透明底色或本轨色）",
+                        x0 + dx,
+                        cell.bg
+                    );
+                    assert!(
+                        !forbidden.contains(&cell.fg),
+                        "lane{lane} ({},{y}) fg={:?} 串入禁止色（别轨/Reset=跨轨串色根因）",
+                        x0 + dx,
+                        cell.fg
+                    );
+                    assert!(
+                        !forbidden.contains(&cell.bg),
+                        "lane{lane} ({},{y}) bg={:?} 串入禁止色（别轨/Reset=跨轨串色根因）",
+                        x0 + dx,
+                        cell.bg
+                    );
+                }
+            }
+        };
+        check_lane(0, &[red, dim_red]);
+        check_lane(2, &[yellow, dim_yellow]);
+    }
+
+    #[test]
+    fn note_full_width_consistent_across_phases() {
+        // 用户反馈「note 宽度不一致」：是串色的视觉副作用（半块透明半边串色 →
+        // 该半块在 kitty 上变透明 → note 看着变窄/边缘不齐）。修复串色根因后，
+        // 每个可见 note 在其行的本轨色列数必为 0 或整宽 NOTE_W（无内部洞、无越界）。
+        // 扫多个滚动相位（复现不同像素对齐），锁死全相位宽度一致。
+        let m = map();
+        let red = default_lane_colors()[0];
+        let yellow = default_lane_colors()[2];
+        let dim_red = dim(red);
+        let dim_yellow = dim(yellow);
+        let notes = [
+            Note {
+                lane: 0,
+                time: 500.0,
+                kind: NoteKind::Tap,
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+            Note {
+                lane: 2,
+                time: 0.0,
+                kind: NoteKind::Hold { end_time: 4000.0 },
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+        ];
+        let area = Rect::new(0, 0, 40, 24);
+        let judge_row = area.bottom() - 3;
+        let check = |song_pos: f64| {
+            let mut buf = Buffer::empty(area);
+            let missed = std::collections::HashSet::new();
+            let settled = std::collections::HashSet::new();
+            Playfield::new(
+                4,
+                &notes,
+                &m,
+                song_pos,
+                &[],
+                default_lane_colors(),
+                0,
+                &missed,
+                &settled,
+            )
+            .render(area, &mut buf);
+            for (lane, set) in [
+                (0u8, &[red, dim_red][..]),
+                (2u8, &[yellow, dim_yellow][..]),
+            ] {
+                let x0 = Playfield::lane_x(area, 4, lane);
+                for y in area.y..judge_row {
+                    let mut n = 0u16;
+                    for dx in 0..NOTE_W {
+                        let cell = &buf[(x0 + dx, y)];
+                        if set.contains(&cell.fg) || set.contains(&cell.bg) {
+                            n += 1;
+                        }
+                    }
+                    assert!(
+                        n == 0 || n == NOTE_W,
+                        "song_pos={song_pos} lane{lane} row{y} 本轨色列数={n}（应 0 或 {NOTE_W}；中间值=串色/宽度不一致）"
+                    );
+                }
+            }
+        };
+        // 多相位：覆盖偶/奇像素对齐、note 在判定线/屏中/屏顶
+        for &sp in &[0.0, 50.0, 123.0, 200.0, 333.0, 480.0, 600.0] {
+            check(sp);
+        }
+    }
+
+    #[test]
+    fn hold_body_never_uses_other_lane_dim_color() {
+        // 红队（复刻 grim 真机实锤：lane2 黄 hold 身体被画成 dim 红）。
+        // 构造 lane0 红 hold + lane2 黄 hold 两条长 LN 同屏（dim 红与 dim 黄身体同时
+        // 在下落区），扫全滚动相位，断言任一相位下 lane2 列绝不出现 red/dim_red
+        // （反之亦然）。串色只在该「双 dim 身体同屏 + 特定像素相位」出现，
+        // song_pos=0 单相位红队复现不了，故必须全相位扫。
+        let m = map();
+        let red = default_lane_colors()[0];
+        let yellow = default_lane_colors()[2];
+        let dim_red = dim(red);
+        let dim_yellow = dim(yellow);
+        let notes = [
+            Note {
+                lane: 0,
+                time: 0.0,
+                kind: NoteKind::Hold { end_time: 6000.0 },
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+            Note {
+                lane: 2,
+                time: 0.0,
+                kind: NoteKind::Hold { end_time: 6000.0 },
+                hitsound: crate::chart::model::HitSoundRef::default(),
+            },
+        ];
+        let area = Rect::new(0, 0, 40, 24);
+        let judge_row = area.bottom() - 3;
+        // 下落区某列 cell 的合法色集（本轨亮/dim + 不透明底/滚动线/边框）
+        let legal0 = [red, dim_red, LANE_BG, SCROLL_LINE_BG, BORDER, GAP_BG];
+        let legal2 = [yellow, dim_yellow, LANE_BG, SCROLL_LINE_BG, BORDER, GAP_BG];
+        let mut first_bad: Option<String> = None;
+        let mut sp = 0.0f64;
+        while sp <= 2600.0 && first_bad.is_none() {
+            let mut buf = Buffer::empty(area);
+            let missed = std::collections::HashSet::new();
+            let settled = std::collections::HashSet::new();
+            Playfield::new(4, &notes, &m, sp, &[], default_lane_colors(), 0, &missed, &settled)
+                .render(area, &mut buf);
+            for (lane, legal, forbidden_dim, fname) in [
+                (0u8, &legal0[..], dim_yellow, "dim黄"),
+                (2u8, &legal2[..], dim_red, "dim红"),
+            ] {
+                let x0 = Playfield::lane_x(area, 4, lane);
+                for y in area.y..judge_row {
+                    for dx in 0..NOTE_W {
+                        let cell = &buf[(x0 + dx, y)];
+                        if !matches!(cell.symbol(), "▀" | "▄" | "█") {
+                            continue;
+                        }
+                        let fg_bad = !legal.contains(&cell.fg);
+                        let bg_bad = !legal.contains(&cell.bg);
+                        let cross = cell.fg == forbidden_dim || cell.bg == forbidden_dim;
+                        if fg_bad || bg_bad || cross {
+                            first_bad = Some(format!(
+                                "song_pos={sp} lane{lane} ({},{y}) sym={} fg={:?} bg={:?} (禁入={fname} fg_bad={fg_bad} bg_bad={bg_bad} cross={cross})",
+                                x0 + dx,
+                                cell.symbol(),
+                                cell.fg,
+                                cell.bg
+                            ));
+                        }
+                    }
+                }
+            }
+            sp += 7.0; // 步长 < 1 cell(2px) 对应的时间，覆盖所有像素相位
+        }
+        assert!(
+            first_bad.is_none(),
+            "hold dim 身体串色（复刻 grim 实锤）：{}",
+            first_bad.unwrap_or_default()
+        );
     }
 }

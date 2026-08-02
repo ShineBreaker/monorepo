@@ -21,9 +21,17 @@ pub fn probe_2026() -> bool {
     if let Some(term) = std::env::var_os("TERM") {
         haystack.push_str(&term.to_string_lossy().to_lowercase());
     }
-    ["kitty", "foot", "wezterm", "alacritty", "ghostty", "windows terminal", "tmux"]
-        .iter()
-        .any(|k| haystack.contains(k))
+    [
+        "kitty",
+        "foot",
+        "wezterm",
+        "alacritty",
+        "ghostty",
+        "windows terminal",
+        "tmux",
+    ]
+    .iter()
+    .any(|k| haystack.contains(k))
 }
 
 /// 帧缓冲后端：draw 期间累积 ANSI 到 `Vec<u8>`，`flush_frame` 一次性写出。
@@ -101,9 +109,13 @@ impl BufferedBackend {
     }
 
     fn set_cursor(&mut self, x: u16, y: u16) {
-        // 1-based 光标定位
-        self.buf
-            .extend_from_slice(format!("\x1b[{};{}H", y + 1, x + 1).as_bytes());
+        // 1-based 光标定位（手写十进制，避免每帧数百次 format! 堆分配 → 抬高
+        // work_ms 误触自适应降帧，尤其 debug 构建）。
+        self.buf.extend_from_slice(b"\x1b[");
+        push_dec_u16(&mut self.buf, y + 1);
+        self.buf.push(b';');
+        push_dec_u16(&mut self.buf, x + 1);
+        self.buf.push(b'H');
     }
 
     /// 写一个 cell 的样式（与上一 cell 相同则省略）与符号。
@@ -144,10 +156,35 @@ fn sym_advance(sym: &str) -> Option<u16> {
         return Some(1);
     }
     // 单宽：制表符/块元素/几何/杂项符号（我们 playfield/HUD 用到的）
-    if matches!(c,
-        '│' | '─' | '═' | '├' | '┤' | '┬' | '┴' | '┼' | '╔' | '╗' | '╚' | '╝' | '║'
-        | '░' | '▒' | '▓' | '█' | '▀' | '▄' | '▌' | '▐'
-        | '●' | '○' | '◆' | '◇' | '★' | '☆' | '·'
+    if matches!(
+        c,
+        '│' | '─'
+            | '═'
+            | '├'
+            | '┤'
+            | '┬'
+            | '┴'
+            | '┼'
+            | '╔'
+            | '╗'
+            | '╚'
+            | '╝'
+            | '║'
+            | '░'
+            | '▒'
+            | '▓'
+            | '█'
+            | '▀'
+            | '▄'
+            | '▌'
+            | '▐'
+            | '●'
+            | '○'
+            | '◆'
+            | '◇'
+            | '★'
+            | '☆'
+            | '·'
     ) {
         return Some(1);
     }
@@ -174,82 +211,149 @@ fn is_fullwidth(c: char) -> bool {
     )
 }
 
+/// 十进制 u8 追加到 buf（颜色分量 0..=255；无堆分配，热路径用）。
+///
+/// 注意：进入百位分支（n≥100）后，`n%=100` 的余数可能 <10（如 105→5、100→0、
+/// 200→0），此时**十位必须显式写 '0'**，绝不能像 `if n>=10` 那样省略，否则
+/// 105 会输出 "15"、100 输出 "10"、200 输出 "20"。该漏十位 bug 曾使 dim 黄
+/// (127,105,40) 的 G 分量在 ANSI 流里变成 15 → 终端画成 (127,15,40) 酒红
+/// （即黄 hold 身体整条串成酒红的根因）。
+fn push_dec_u8(buf: &mut Vec<u8>, mut n: u8) {
+    if n >= 100 {
+        buf.push(b'0' + n / 100);
+        n %= 100;
+        // 百位分支：十位+个位恒为两位（十位可为 0），不可省略十位
+        buf.push(b'0' + n / 10);
+        buf.push(b'0' + n % 10);
+    } else if n >= 10 {
+        buf.push(b'0' + n / 10);
+        buf.push(b'0' + n % 10);
+    } else {
+        buf.push(b'0' + n);
+    }
+}
+
+/// 十进制 u16 追加到 buf（光标行列 1..=65535；无堆分配，热路径用）。
+fn push_dec_u16(buf: &mut Vec<u8>, n: u16) {
+    let mut tmp = [0u8; 5];
+    let mut i = 5usize;
+    let mut v = n;
+    loop {
+        i -= 1;
+        tmp[i] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(&tmp[i..]);
+}
+
 /// 把 (fg, bg, modifier_bits) 写成 ANSI SGR 序列（省略 Reset 与 0 值）。
+/// 热路径无堆分配：用 `Vec<u8>` + 局部宏 + `push_dec_*`，替代旧版 `String`/`format!`
+/// （每帧数百次 RGB SGR，旧版堆分配在 debug 构建下显著抬高 work_ms）。
 fn push_style(buf: &mut Vec<u8>, style: (Color, Color, u16)) {
     let (fg, bg, modifier) = style;
-    let mut sgr = String::from("\x1b[");
+    let mut sgr = Vec::<u8>::with_capacity(24);
+    sgr.extend_from_slice(b"\x1b[");
     let mut first = true;
-    let mut push = |sgr: &mut String, s: String| {
-        if !first {
-            sgr.push(';');
-        }
-        first = false;
-        sgr.push_str(&s);
-    };
+    macro_rules! part {
+        ($b:expr) => {{
+            if !first {
+                sgr.push(b';');
+            }
+            first = false;
+            sgr.extend_from_slice($b);
+        }};
+    }
     // modifier（按位解析）
     if modifier & 0b0000_0000_0001 != 0 {
-        push(&mut sgr, "1".into()); // BOLD
+        part!(b"1"); // BOLD
     }
     if modifier & 0b0000_0000_0010 != 0 {
-        push(&mut sgr, "2".into()); // DIM
+        part!(b"2"); // DIM
     }
     if modifier & 0b0000_0000_0100 != 0 {
-        push(&mut sgr, "3".into()); // ITALIC
+        part!(b"3"); // ITALIC
     }
     if modifier & 0b0000_0000_1000 != 0 {
-        push(&mut sgr, "4".into()); // UNDERLINED
+        part!(b"4"); // UNDERLINED
     }
     if modifier & 0b0000_0010_0000 != 0 {
-        push(&mut sgr, "5".into()); // RAPID_BLINK
+        part!(b"5"); // RAPID_BLINK
     }
     if modifier & 0b0000_0100_0000 != 0 {
-        push(&mut sgr, "7".into()); // REVERSED
+        part!(b"7"); // REVERSED
     }
     match fg {
         Color::Reset => {}
-        Color::Black => push(&mut sgr, "30".into()),
-        Color::Red => push(&mut sgr, "31".into()),
-        Color::Green => push(&mut sgr, "32".into()),
-        Color::Yellow => push(&mut sgr, "33".into()),
-        Color::Blue => push(&mut sgr, "34".into()),
-        Color::Magenta => push(&mut sgr, "35".into()),
-        Color::Cyan => push(&mut sgr, "36".into()),
-        Color::Gray => push(&mut sgr, "37".into()), // ANSI white
-        Color::DarkGray => push(&mut sgr, "90".into()),
-        Color::LightRed => push(&mut sgr, "91".into()),
-        Color::LightGreen => push(&mut sgr, "92".into()),
-        Color::LightYellow => push(&mut sgr, "93".into()),
-        Color::LightBlue => push(&mut sgr, "94".into()),
-        Color::LightMagenta => push(&mut sgr, "95".into()),
-        Color::LightCyan => push(&mut sgr, "96".into()),
-        Color::White => push(&mut sgr, "97".into()),
-        Color::Rgb(r, g, b) => push(&mut sgr, format!("38;2;{r};{g};{b}")),
-        Color::Indexed(n) => push(&mut sgr, format!("38;5;{n}")),
+        Color::Black => part!(b"30"),
+        Color::Red => part!(b"31"),
+        Color::Green => part!(b"32"),
+        Color::Yellow => part!(b"33"),
+        Color::Blue => part!(b"34"),
+        Color::Magenta => part!(b"35"),
+        Color::Cyan => part!(b"36"),
+        Color::Gray => part!(b"37"), // ANSI white
+        Color::DarkGray => part!(b"90"),
+        Color::LightRed => part!(b"91"),
+        Color::LightGreen => part!(b"92"),
+        Color::LightYellow => part!(b"93"),
+        Color::LightBlue => part!(b"94"),
+        Color::LightMagenta => part!(b"95"),
+        Color::LightCyan => part!(b"96"),
+        Color::White => part!(b"97"),
+        Color::Rgb(r, g, b) => {
+            part!(b"38;2");
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, r);
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, g);
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, b);
+        }
+        Color::Indexed(n) => {
+            part!(b"38;5");
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, n);
+        }
     }
     match bg {
         Color::Reset => {}
-        Color::Black => push(&mut sgr, "40".into()),
-        Color::Red => push(&mut sgr, "41".into()),
-        Color::Green => push(&mut sgr, "42".into()),
-        Color::Yellow => push(&mut sgr, "43".into()),
-        Color::Blue => push(&mut sgr, "44".into()),
-        Color::Magenta => push(&mut sgr, "45".into()),
-        Color::Cyan => push(&mut sgr, "46".into()),
-        Color::Gray => push(&mut sgr, "47".into()),
-        Color::DarkGray => push(&mut sgr, "100".into()),
-        Color::LightRed => push(&mut sgr, "101".into()),
-        Color::LightGreen => push(&mut sgr, "102".into()),
-        Color::LightYellow => push(&mut sgr, "103".into()),
-        Color::LightBlue => push(&mut sgr, "104".into()),
-        Color::LightMagenta => push(&mut sgr, "105".into()),
-        Color::LightCyan => push(&mut sgr, "106".into()),
-        Color::White => push(&mut sgr, "107".into()),
-        Color::Rgb(r, g, b) => push(&mut sgr, format!("48;2;{r};{g};{b}")),
-        Color::Indexed(n) => push(&mut sgr, format!("48;5;{n}")),
+        Color::Black => part!(b"40"),
+        Color::Red => part!(b"41"),
+        Color::Green => part!(b"42"),
+        Color::Yellow => part!(b"43"),
+        Color::Blue => part!(b"44"),
+        Color::Magenta => part!(b"45"),
+        Color::Cyan => part!(b"46"),
+        Color::Gray => part!(b"47"),
+        Color::DarkGray => part!(b"100"),
+        Color::LightRed => part!(b"101"),
+        Color::LightGreen => part!(b"102"),
+        Color::LightYellow => part!(b"103"),
+        Color::LightBlue => part!(b"104"),
+        Color::LightMagenta => part!(b"105"),
+        Color::LightCyan => part!(b"106"),
+        Color::White => part!(b"107"),
+        Color::Rgb(r, g, b) => {
+            part!(b"48;2");
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, r);
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, g);
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, b);
+        }
+        Color::Indexed(n) => {
+            part!(b"48;5");
+            sgr.push(b';');
+            push_dec_u8(&mut sgr, n);
+        }
     }
     if !first {
-        sgr.push('m');
-        buf.extend_from_slice(sgr.as_bytes());
+        sgr.push(b'm');
+        buf.extend_from_slice(&sgr);
     }
 }
 
@@ -335,7 +439,8 @@ mod tests {
         c1.set_style(style);
         let mut c2 = Cell::new("b");
         c2.set_style(style);
-        b.draw(vec![(0u16, 0u16, &c1), (1u16, 0u16, &c2)].into_iter()).unwrap();
+        b.draw(vec![(0u16, 0u16, &c1), (1u16, 0u16, &c2)].into_iter())
+            .unwrap();
         let s = String::from_utf8_lossy(&b.buf);
         // 第二个 cell 不应重复样式序列（只出现一次 BOLD+红）
         assert_eq!(s.matches("\x1b[1;31m").count(), 1, "got: {s}");
@@ -401,6 +506,41 @@ mod tests {
         assert!(
             s2.contains("\x1b[1;2H"),
             "歧义字符后必须重定位，got: {s2:?}"
+        );
+    }
+
+    #[test]
+    fn push_dec_u8_matches_format_for_all_values() {
+        // 穷举 0..=255：push_dec_u8 输出必须与十进制逐字节一致。
+        // 直接锁死 105/100/200 等「百位非0且十位0」的漏十位 bug。
+        for n in 0..=255u8 {
+            let mut b = Vec::new();
+            push_dec_u8(&mut b, n);
+            assert_eq!(
+                std::str::from_utf8(&b).unwrap(),
+                format!("{n}"),
+                "push_dec_u8({n}) 必须与十进制一致"
+            );
+        }
+    }
+
+    #[test]
+    fn rgb_sgr_emits_dim_yellow_not_mangled() {
+        // 回归：dim 黄 (127,105,40) 的 G=105 曾被 push_dec_u8 漏十位写成 15
+        // → ANSI 流 38;2;127;15;40 → kitty 画成 (127,15,40) 酒红
+        // （截图黄 hold 身体整条串色的根因）。
+        let mut b = BufferedBackend::new();
+        let mut c = Cell::new("x");
+        c.set_fg(Color::Rgb(127, 105, 40));
+        b.draw(vec![(0u16, 0u16, &c)].into_iter()).unwrap();
+        let s = String::from_utf8_lossy(&b.buf);
+        assert!(
+            s.contains("38;2;127;105;40"),
+            "dim 黄 SGR 的 G 必须为 105，got: {s}"
+        );
+        assert!(
+            !s.contains("127;15;40"),
+            "绝不可漏十位把 105 写成 15，got: {s}"
         );
     }
 }
