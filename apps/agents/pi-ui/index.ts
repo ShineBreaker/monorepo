@@ -159,6 +159,30 @@ export default function piUiExtension(pi: ExtensionAPI): void {
     cache.tuiRef?.requestRender();
   }
 
+  /**
+   * 弹性补白 header：返回空白行把 editor+pet 顶到终端底部。
+   *
+   * pi 的 ui 树是自上而下顺序渲染（无 flex/expand），editor+pet 之后
+   * 不补空行，导致内容少时底部残留旧内容。这个 header 在 welcome 收起
+   * 后持续返回补白行：chat 内容少时中间留白把 editor 顶到底；chat 内容
+   * 多时补白被自然滚动出顶部（pi 差分渲染处理溢出）。
+   */
+  function setFlexHeader(ctx: ExtensionContext): void {
+    ctx.ui.setHeader(() => ({
+      invalidate() {},
+      render(_width: number): string[] {
+        const rows =
+          (cache.tuiRef as unknown as { terminal?: { rows: number } })
+            ?.terminal?.rows ??
+          process.stdout.rows ??
+          24;
+        // editor 3 行 + pet 5 行 + chat 预留 8 行 = 16，其余补白
+        const pad = Math.max(0, rows - 16);
+        return Array.from({ length: pad }, () => "");
+      },
+    }));
+  }
+
   /** 读 editor 实时状态（供 PiEditor.render 调用） */
   function getEditorStatus(): EditorStatusInfo {
     const git = cache.gitPoller?.read() ?? { dirty: 0, aheadBehind: "" };
@@ -322,8 +346,10 @@ export default function piUiExtension(pi: ExtensionAPI): void {
         }
       });
     } else {
-      // /new、resume、fork：无 welcome，但保留长驻 tick（眨眼/提交闪烁）
+      // /new、resume、fork：无 welcome，但需要弹性补白 header 把 editor 顶到底
+      // （pi 的 resetExtensionUI 会清空 header，必须重新设）
       cache.welcomeActive = false;
+      setFlexHeader(ctx);
       // 重置眨眼计时（上次会话可能持续很久，nextBlinkMs 已过期）
       cache.anim.nextBlinkMs =
         Date.now() + 5500 + Math.floor(Math.random() * 3300);
@@ -349,17 +375,11 @@ export default function piUiExtension(pi: ExtensionAPI): void {
     cache.workStartMs = Date.now();
     startSpinner();
 
-    // 收起 welcome header（释放屏幕空间）
+    // 收起 welcome header：改为"弹性填充 header"
+    // 返回空白行把 chat 推到屏幕中下部、editor+pet 推到底部。
     if (cache.welcomeActive) {
       cache.welcomeActive = false;
-      // 停启动动画，但保留长驻 tick（眨眼等）
-      // startAnimation 内部已自动从高频切到低频，无需额外处理
-      ctx.ui.setHeader(() => ({
-        invalidate() {},
-        render(): string[] {
-          return [];
-        },
-      }));
+      setFlexHeader(ctx);
     }
     requestRender();
   });
