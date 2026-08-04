@@ -14,7 +14,7 @@
  * collectRecentSessions 用 SessionManager.list(cwd)（pi 公开 API），
  * 不再 readdirSync sessions 目录（plan v2 里 pi-powerline-footer 的反模式）。
  */
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -207,11 +207,8 @@ export interface AgenoteHealth {
 const KB_SCRIPT = join(homedir(), ".local", "bin", "agenote_cli.py");
 
 /**
- * 运行 `agenote_cli health`，解析输出。
- * 失败时返回 available=false 的结果（不抛错）。
- *
- * 注意：agenote 已改造为 MCP server，agent 主循环经 MCP tool 调用。
- * 但 pi-ui 扩展（ExtensionAPI 无 MCP 调用接口）走轻量 CLI shim。
+ * 运行 `agenote_cli health`（同步版，保留兼容）。
+ * ⚠ execSync 最长阻塞 15s —— 新代码请用 runAgenoteHealthAsync。
  */
 export function runAgenoteHealth(): AgenoteHealth {
   const empty: AgenoteHealth = {
@@ -237,6 +234,41 @@ export function runAgenoteHealth(): AgenoteHealth {
   }
 
   return parseAgenoteHealth(raw);
+}
+
+/**
+ * 异步版 agenote health —— 用 spawn 非阻塞等待，不卡 session_start 主路径。
+ *
+ * 调用方模式：
+ *   1. session_start 时先渲染空 agenote 区
+ *   2. 启动 runAgenoteHealthAsync().then(data => { cache.welcome.agenote = data; requestRender(); })
+ *   3. 数据到达后 welcome 自动刷新出 metrics / cards
+ */
+export async function runAgenoteHealthAsync(): Promise<AgenoteHealth> {
+  const empty: AgenoteHealth = {
+    available: false,
+    cards: { total: 0, done: 0, stable: 0, stale: 0, archived: 0 },
+    metrics: [],
+    feedback: { total: 0, stale: 0 },
+    projectCount: 0,
+  };
+
+  return new Promise((resolve) => {
+    const child = spawn("python3", [KB_SCRIPT, "health"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: 15000,
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.on("error", () => resolve(empty));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        resolve(empty);
+        return;
+      }
+      resolve(parseAgenoteHealth(stdout));
+    });
+  });
 }
 
 /** 解析 agenote_cli health 的输出文本 */
