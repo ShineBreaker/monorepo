@@ -1,28 +1,32 @@
 # pi-ui
 
-pi 编码 agent TUI 装饰扩展。提供三种组件：
+pi 编码 agent TUI 装饰扩展。v2：全屏布局 + editor 定制 + 现代化打磨。
 
-- **Welcome Header** — 启动时显示彩虹渐变的 pi logo、当前模型/提供者、tips、loaded 统计、Agenote 健康度、recent sessions
-- **Status Bar** — starship 风格 `path · git · time`，4 档宽度自适应（wide/narrow/compact），git dirty/ahead-behind/hash 实时查询（TTL 缓存避免频繁 fork）
-- **Pet Widget** — ASCII 猫猫 6 种 mood（idle/listening/thinking/happy/worried/error），按 mood 上色；左列 5 行会话信息与猫一一配对（model · provider · thinking · context bar · duration），thinking 分级配色（max 档彩虹动画），context 按百分比分级配色（绿→黄→橙→红）
+## 组件
+
+- **Custom Editor（v2 新增）** — 圆角边框 + 状态色呼吸 + 占位符 + **status bar 融入上边框**（path·git·time）+ 工作态 spinner
+- **Welcome Header** — 启动时**垂直居中全屏**显示（彩虹渐变 pi logo / 模型 / 树形 Tips / Loaded / Agenote mini bar / Recent），agent_start 后收起
+- **Pet Widget** — ASCII 猫猫 + 侧栏信息（belowEditor）。6 种 mood + **眨眼动画** + **完成庆祝** + 精细 context bar
 
 ## 结构
 
 ```
 pi-ui/
-├── index.ts              # 入口：注册 header/footer/pet widget + 事件监听
+├── index.ts              # 入口：注册 editor/header/pet + 事件监听 + 工作状态机
 ├── widgets/
-│   ├── welcome-box.ts    # WelcomeHeader Component（两栏布局）
-│   ├── status-bar.ts     # 精简 status bar（setWidget aboveEditor）
-│   └── pet.ts            # 桌面宠物 + 侧栏信息（belowEditor）
+│   ├── editor.ts         # PiEditor（CustomEditor 子类，v2）
+│   ├── welcome-box.ts    # WelcomeHeader（垂直居中全屏）
+│   ├── status-bar.ts     # GitStatusPoller + 兼容回退 widget
+│   └── pet.ts            # 桌面宠物 + 侧栏信息
 ├── shared/
-│   ├── types.ts          # FooterState / PetMood 类型（断环）
-│   ├── animations.ts     # 动画原语（5s 彩虹呼吸、model flash）
-│   ├── format.ts         # 纯格式化 helper（duration/bytes/tokens/bar/timeago/TTL cache）
-│   └── nerd-font.ts      # Nerd Font 检测单一真相源
+│   ├── types.ts          # FooterState / PetMood / WorkState 类型
+│   ├── animations.ts     # 单例 tick 循环（启动动画+眨眼+提交闪烁）
+│   ├── format.ts         # 纯格式化 helper（含 makeFineBar/makeMiniBar）
+│   ├── icons.ts          # Nerd Font 图标唯一真相源
+│   └── nerd-font.ts      # Nerd Font 检测
 ├── data/
-│   ├── settings.ts       # settings.json 读取（XDG 兼容，静默降级）
-│   └── plugin-bridge.ts  # 与 pi API / 本地文件系统的最小交互
+│   ├── settings.ts       # settings.json 读取（XDG 兼容）
+│   └── plugin-bridge.ts  # pi API / 文件系统交互（含异步 agenote health）
 ├── package.json
 ├── README.md
 └── LICENSE
@@ -30,34 +34,61 @@ pi-ui/
 
 ## 集成
 
-`package.json` 中声明为 pi 扩展：
+`package.json` 声明为 pi 扩展，入口 `index.ts` 默认导出 `piUiExtension(pi)`。
 
-```json
-{
-  "pi": { "extensions": ["."] },
-  "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
-  }
-}
-```
+## 设计要点（v2）
 
-入口 `index.ts` 默认导出 `piUiExtension(pi: ExtensionAPI): void`。
+### 全屏布局
+- 启动时 welcome 垂直居中，上下留白撑满屏幕把输入框压到底部
+- agent_start 后 welcome 收起，屏幕空间还给聊天区
+- resize 自适应：留白随终端高度实时重算
 
-## 设计要点
+### Custom Editor（核心 v2 特性）
+- `ctx.ui.setEditorComponent()` + 子类化官方 `CustomEditor`
+- **status bar 融入上边框**：`╭─ path · git ●2 ↑1 · 23:48 ─╮`，省一行屏幕空间
+- 工作态：上边框左侧切为 `⠹ 12s`（spinner + 用时）
+- 边框色随状态：idle=dim / typing=accent / working=脉冲 / 提交=高亮闪
+- 空输入时占位符：`Ask pi anything… ( / commands · ! bash · Tab thinking )`
 
-- **非 overlay**：WelcomeHeader 永不弹覆盖层，启动直接进主界面
-- **与 pi-powerline-footer 共存**：监听 `model_select` 防止其 `setHeader(undefined)` 清空白己的 header
-- **宽度自适应**：
-  - Status Bar: `wide(≥120) / medium(100-119) / narrow(80-99) / compact(<80)` 四级降级
-  - Pet Widget: `<28 列` 隐藏 info 列；`<13 列` 隐藏整个 widget
-  - Welcome Box: `<44 列` 跳过
-- **动画开关**：环境变量 `PI_UI_ANIMATIONS=0` 关闭；SSH/CI/非交互终端自动关闭
-- **Nerd Font 降级**：`shared/nerd-font.ts` 单点检测，不支持时图标回退到 ASCII 文本
+### 彩蛋（生活质量细节）
+- 🐱 **眨眼**：idle 猫猫每 ~6s 随机眨眼（复用全局 tick，零额外定时器）
+- 🎉 **完成庆祝**：长任务（≥15s）结束时通知 `✓ Done in 42s`
+- 🌱 **Tips 轮换**：10 条 tips 池，每次启动随机抽 3 条
+- 🏷 **终端标题**：OSC 序列设置标签页为 `pi · 项目名`
+- 📐 **精细进度条**：context bar 用 1/8 子格精度 `██▌░░░░░`（lazygit 风格）
+
+### 宽度自适应
+- Editor status bar：宽度不足时优先截右侧（time），再截左侧
+- Pet Widget：`<28 列` 隐藏 info 列；`<13 列` 隐藏整个 widget
+- Welcome Box：`<44 列` 跳过
+
+### 动画开关
+- 环境变量 `PI_UI_ANIMATIONS=0` 关闭
+- SSH/CI/非交互终端自动关闭
+
+## v2 修复的问题
+
+| 问题 | 修复 |
+|------|------|
+| mood 卡死：context 降回 <70% 猫猫永远 worried/error | tool_call 加 mood 回落分支 |
+| `inputFlash` 死代码（赋值无人消费） | 接线到 editor 提交闪烁 |
+| `triggerModelFlash` 快速切换叠加泄漏 | 单例化，重置 modelFlash=3 |
+| 猫帧 `△`/`ω` ambig-width 字符 CJK 错位 | 换纯 ASCII 等价物 |
+| `runAgenoteHealth` execSync 阻塞 15s | 异步 spawn 版本，首屏先渲染 |
+
+## v2 性能优化
+
+| 优化 | 收益 |
+|------|------|
+| agenote health 异步化 | 启动提速最明显的一项 |
+| GitStatusPoller 后台轮询 | render 零阻塞、零 fork |
+| `git status \| wc -l` → JS 数行数 | 每次少 2 个进程 |
+| 单例 tick 循环 | 启动动画+眨眼+提交闪烁共用一个 setInterval |
 
 ## 行为
 
 - `model_select` → model 名闪烁 + footer 刷新
-- `tool_call` → context 用量刷新，pet mood 随用量切换（≥70% worried, ≥90% error + 一次性通知）
-- `input` → pet 变为 listening 状态，input flash 动画
-- `agent_start/end` → pet 切换 thinking/happy（happy 3s 后回到 idle）
+- `tool_call` → context 用量刷新，pet mood 按用量切换（≥70% worried, ≥90% error，<70% 回落 idle）
+- `input` → pet 变 listening + editor 提交闪烁
+- `agent_start` → 收起 welcome + pet thinking + editor 边框脉冲 + spinner 启动
+- `agent_settled` → pet happy（3s 后 idle）+ 完成通知 + spinner 停

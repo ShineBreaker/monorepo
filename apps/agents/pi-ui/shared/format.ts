@@ -49,6 +49,40 @@ export function makeBar(pct: number): string {
   return "\u2593".repeat(filled) + "\u2591".repeat(8 - filled);
 }
 
+/**
+ * 百分比 → 高精度进度条（1/8 子格精度）。
+ *
+ * 用 `█`（满）+ `▏▎▍▌▋▊▉`（1/8…7/8 子格）+ `░`（空）组合，
+ * 相比 makeBar 的 8 档量化，这里有 8*8=64 档，变化更丝滑。
+ * 这是 lazygit / noice / modern-sixel 的惯用做法。
+ *
+ * 总宽度 = cells 格。返回纯文本（无 ANSI），由调用方着色。
+ */
+const SUB_BLOCKS = ["", "\u258F", "\u258E", "\u258D", "\u258C", "\u258B", "\u258A", "\u2589"];
+export function makeFineBar(pct: number, cells = 8): string {
+  const clamped = Math.max(0, Math.min(100, pct));
+  // 总子格数 = cells * 8
+  const totalEighths = Math.round((clamped / 100) * cells * 8);
+  const fullCells = Math.floor(totalEighths / 8);
+  const remainder = totalEighths % 8;
+  const emptyCells = Math.max(0, cells - fullCells - (remainder > 0 ? 1 : 0));
+  return (
+    "\u2588".repeat(fullCells) +
+    (remainder > 0 ? SUB_BLOCKS[remainder]! : "") +
+    "\u2591".repeat(emptyCells)
+  );
+}
+
+/**
+ * 百分比 → mini 进度条（cells 格，紧凑型），用于 welcome metrics 行。
+ * 用 `▓`（满）+ `▒▒▒`（空），比 makeFineBar 更轻量，适合内联在文字行中。
+ */
+export function makeMiniBar(pct: number, cells = 10): string {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const filled = Math.round((clamped / 100) * cells);
+  return "\u2593".repeat(filled) + "\u2592".repeat(cells - filled);
+}
+
 /** 图标 + 文本拼接；text 为空返回空串，icon 为空返回纯文本 */
 export function iconText(icon: string, text: string): string {
   if (!text) return "";
