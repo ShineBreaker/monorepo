@@ -1,12 +1,16 @@
 {
   "name": "pi-ui",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "pi TUI 装饰：启动欢迎 header + starship 风格 status bar（model · path · git · tokens · time）",
   "license": "MIT",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
-    "extensions": ["."]
+    "extensions": [
+      "."
+    ]
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "0.83.0",
