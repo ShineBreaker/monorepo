@@ -40,3 +40,11 @@ export type PetMood =
   | "happy"
   | "worried"
   | "error";
+
+/**
+ * 工作状态机 —— 由 agent_start/agent_settled 驱动。
+ * - idle：未工作
+ * - thinking：agent 正在跑（转 spinner，可显示用时）
+ * - done：刚结束（短暂高亮，用于"完成庆祝"动画）
+ */
+export type WorkState = "idle" | "thinking" | "done";

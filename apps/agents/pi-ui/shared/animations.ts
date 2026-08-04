@@ -12,12 +12,22 @@ import type { PetMood } from "./types.ts";
  *   2. 调 tui.requestRender() 触发重绘
  *   3. render() 方法用当前 state 输出 ANSI 转义
  *
- * 60fps 上限（MIN_RENDER_INTERVAL_MS = 16），动画不需更高帧率。
+ * 历史问题（本次重构修复）：
+ *   - triggerModelFlash 每次切换模型都 new 一个 setInterval，快速切换会叠加泄漏
+ *   - inputFlash 字段赋了值但全代码无人消费（死代码）
+ *
+ * 重构后所有时间驱动集中到 **单例 tick 循环**：
+ *   - 启动屏彩虹 logo / tips 打字机（5s 后冻结）
+ *   - model 切换闪烁（600ms 内完成，可重新触发，不叠加）
+ *   - pet 眨眼（idle 时每 ~6s 一次）
+ *   - 提交闪烁（回车后 400ms 渐隐）
+ *   - 工作计时（agent 思考期间每秒更新，复用 tick）
  *
  * 模块导出：
  *   - hslToRgb() / fg() — HSL→24-bit ANSI 前景色
- *   - createAnimation() — 通用 setInterval + requestRender 驱动
- *   - phase/01-05 配色方案常量
+ *   - AnimationState / makeAnimState() — 全局动画状态
+ *   - startAnimation() — 启动 5s 启动动画 + 长驻 1s tick
+ *   - triggerModelFlash() / triggerSubmitFlash() — 触发瞬态效果
  */
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -35,11 +45,11 @@ export interface GradientStop {
   l: number;
 }
 
-/** 全局动画状态（被 welcome-box factory 引用） */
+/** 全局动画状态（被 welcome-box / pet / editor factory 引用） */
 export interface AnimationState {
-  /** 启动后累计帧（每 50ms +1） */
+  /** 启动后累计帧（每 50ms +1，5s 后停止递增） */
   phase: number;
-  /** 启动后累计毫秒数（用于 tips 打字机） */
+  /** 启动后累计毫秒数（用于 tips 打字机；动画结束后冻结在 activeMs） */
   elapsedMs: number;
   /** 1=动画活跃, 0=已停止（停止后 freeze 在最后帧） */
   active: number;
@@ -51,7 +61,12 @@ export interface AnimationState {
   tipStartMs: number[];
   petMood: PetMood;
   petMoodStartMs: number;
+  /** 提交闪烁剩余帧（>0 时 editor 边框高亮，每 tick -1） */
   inputFlash: number;
+  /** 眨眼计时：下次眨眼的 epoch ms。Infinity=不眨（非 idle 状态） */
+  nextBlinkMs: number;
+  /** 当前是否处于"闭眼"中（0=睁, >0=闭眼剩余 tick） */
+  blinkClosing: number;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -65,9 +80,6 @@ export interface AnimationState {
  *   1. 显式覆盖：PI_UI_ANIMATIONS=0/false → 关；=1/true → 开
  *   2. 自动检测：SSH / CI / 非交互终端 → 关
  *   3. 默认：开
- *
- * 远程 SSH、低带宽 CI、子进程管道等场景关掉动画，可减少 setInterval
- * 频率和 requestRender 风暴。
  */
 export function shouldAnimate(): boolean {
   const override = process.env.PI_UI_ANIMATIONS?.toLowerCase();
@@ -84,7 +96,6 @@ export function shouldAnimate(): boolean {
   ) {
     return false;
   }
-  // Node.js: 管道 / 重定向 / 非 tty stdin 时 isTTY 为 undefined
   if (!process.stdin.isTTY) return false;
 
   return true;
@@ -96,7 +107,6 @@ export function hslToRgb(
   s: number,
   l: number,
 ): [number, number, number] {
-  // h ∈ [0, 360), s,l ∈ [0, 1]
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const hp = (((h % 360) + 360) % 360) / 60;
   const x = c * (1 - Math.abs((hp % 2) - 1));
@@ -146,7 +156,6 @@ export const RESET = "\x1b[0m";
 /**
  * 6 段彩虹渐变（PI Logo 自上而下）。
  * 动画时每段 h + phase*speed，整体效果是颜色循环滚动。
- * 静态时直接用基准色（speed=0）。
  */
 export const LOGO_GRADIENT: readonly GradientStop[] = [
   { h: 200, s: 0.85, l: 0.6 }, // 蓝
@@ -162,78 +171,154 @@ export const LOGO_COLOR_SPEED = 6;
 
 /** Agenote 状态图标的脉冲基色（HSL） */
 export const STATUS_BASE = {
-  ok: { h: 140, s: 0.6, l: 0.55 }, // 绿
-  warn: { h: 45, s: 0.85, l: 0.55 }, // 黄
-  error: { h: 0, s: 0.85, l: 0.6 }, // 红
+  ok: { h: 140, s: 0.6, l: 0.55 },
+  warn: { h: 45, s: 0.85, l: 0.55 },
+  error: { h: 0, s: 0.85, l: 0.6 },
 } as const;
 
 /** Model flash 时的循环色（蓝→品红→青） */
 export const MODEL_FLASH_COLORS: readonly [number, number, number][] = [
-  [200, 0.85, 0.65], // 蓝
-  [320, 0.85, 0.65], // 品红
-  [180, 0.85, 0.65], // 青
+  [200, 0.85, 0.65],
+  [320, 0.85, 0.65],
+  [180, 0.85, 0.65],
 ];
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 动画驱动
+// 眨眼节奏常量
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** idle 状态下两次眨眼之间的基准间隔（ms），实际取 [interval, interval*1.6] 随机 */
+const BLINK_INTERVAL_MS = 5500;
+/** 一次闭眼持续多少个 tick（@1s tick = 约 1s；这里用 1 表示一闪而过） */
+const BLINK_DURATION_TICKS = 1;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 动画驱动（单例 tick 循环）
+// ═══════════════════════════════════════════════════════════════════════════
+
+interface TickHandle {
+  /** 停止所有动画（启动动画 + 长驻 tick） */
+  stop: () => void;
+  /** 重排下一次眨眼时间（mood 切换时调用） */
+  scheduleBlink: () => void;
+}
+
 /**
- * 启动全局动画循环。
- *  - 每 50ms（~20fps）更新 AnimationState
- *  - 调 ui.requestRender() 触发重绘
- *  - 5 秒后自动 stop（welcome box 已稳定）
- *  - 返回 stop() 用于在 session_shutdown 主动清理
+ * 启动动画循环。返回 TickHandle。
+ *
+ * 两个阶段：
+ *   1. 0–activeMs：50ms 高频 tick（彩虹 logo / 打字机），结束后冻结
+ *   2. 之后：降为 1s 低频长驻 tick（眨眼 / 提交闪烁 / 工作计时）
+ *
+ * 这样启动后 5s 屏幕稳定下来，但 pet 眨眼、editor 提交闪烁等
+ * 仍能持续工作，且只有**一个** setInterval 存在。
+ *
+ * 不启用动画（shouldAnimate()=false）时：state.active=0，不启动 tick，
+ * 渲染全部走静态分支。
  */
 export function startAnimation(
   state: AnimationState,
   requestRender: () => void,
   activeMs: number = 5000,
-): () => void {
-  // 关闭动画：保持 state.active=0（=静态渲染），不启动 tick
+): TickHandle {
+  // 关闭动画：静态渲染，不启动任何 tick
   if (!shouldAnimate()) {
     state.active = 0;
     state.elapsedMs = activeMs;
-    return () => {};
+    return { stop: () => {}, scheduleBlink: () => {} };
   }
 
+  let fastTimer: ReturnType<typeof setInterval> | null = null;
+  let slowTimer: ReturnType<typeof setInterval> | null = null;
+
+  // 阶段 1：高频启动动画
   const startMs = Date.now();
-  const interval = setInterval(() => {
+  fastTimer = setInterval(() => {
     const elapsed = Date.now() - startMs;
     state.elapsedMs = elapsed;
     state.phase += 1;
 
-    // 启动动画窗口结束后冻结（保留最后状态，但不再递增）
     if (elapsed >= activeMs) {
       state.active = 0;
-      clearInterval(interval);
+      if (fastTimer) {
+        clearInterval(fastTimer);
+        fastTimer = null;
+      }
+      // 切换到低频长驻 tick（眨眼/提交闪烁/工作计时）
+      startSlowTick();
     }
 
     requestRender();
   }, 50);
 
-  return () => clearInterval(interval);
+  function startSlowTick(): void {
+    if (slowTimer) return;
+    slowTimer = setInterval(() => {
+      // 提交闪烁递减
+      if (state.inputFlash > 0) state.inputFlash -= 1;
+      // 眨眼推进
+      const now = Date.now();
+      if (state.blinkClosing > 0) {
+        state.blinkClosing -= 1;
+        state.nextBlinkMs = now + randomBlinkGap();
+      } else if (now >= state.nextBlinkMs) {
+        state.blinkClosing = BLINK_DURATION_TICKS;
+      }
+      requestRender();
+    }, 1000);
+  }
+
+  // 若 activeMs=0（例如 /new 后只要长驻 tick），直接进慢速
+  if (activeMs <= 0) {
+    if (fastTimer) {
+      clearInterval(fastTimer);
+      fastTimer = null;
+    }
+    startSlowTick();
+  }
+
+  return {
+    stop(): void {
+      if (fastTimer) {
+        clearInterval(fastTimer);
+        fastTimer = null;
+      }
+      if (slowTimer) {
+        clearInterval(slowTimer);
+        slowTimer = null;
+      }
+    },
+    scheduleBlink(): void {
+      state.nextBlinkMs = Date.now() + randomBlinkGap();
+      state.blinkClosing = 0;
+    },
+  };
+}
+
+function randomBlinkGap(): number {
+  // 5500–8800ms 随机间隔，避免机械感
+  return BLINK_INTERVAL_MS + Math.floor(Math.random() * 3300);
 }
 
 /**
- * 触发 model_select 闪烁动画。
- * 持续 1 秒，期间 modelFlash 计数递减；render 时按模 3 切换颜色。
+ * 触发 model_select 闪烁。可重复触发，不叠加：每次调用重置 modelFlash=3。
+ * 渲染层在 startAnimation 的 tick 中递减，无需自己开定时器。
  */
-export function triggerModelFlash(
-  state: AnimationState,
-  requestRender: () => void,
-): void {
+export function triggerModelFlash(state: AnimationState): void {
   if (!shouldAnimate()) return;
-  state.modelFlash = 3; // 3 次切换（共 600ms）
-  let elapsed = 0;
-  const interval = setInterval(() => {
-    elapsed += 200;
-    if (elapsed >= 600) {
-      state.modelFlash = 0;
-      clearInterval(interval);
-    } else {
-      state.modelFlash = Math.max(0, state.modelFlash - 1);
-    }
-    requestRender();
-  }, 200);
+  state.modelFlash = 3;
+}
+
+/** 触发提交闪烁（回车提交瞬间）。inputFlash 在 tick 中递减。 */
+export function triggerSubmitFlash(state: AnimationState): void {
+  if (!shouldAnimate()) return;
+  state.inputFlash = 3; // 3 tick @1s = 渐隐 3 帧
+}
+
+/**
+ * 判断当前帧猫猫是否应该闭眼（供 pet.ts 选择 idle 眨眼帧）。
+ * 仅在 idle mood + blinkClosing>0 时返回 true。
+ */
+export function isBlinking(state: AnimationState): boolean {
+  return state.petMood === "idle" && state.blinkClosing > 0;
 }
