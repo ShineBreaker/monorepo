@@ -63,10 +63,27 @@ export interface AnimationState {
   petMoodStartMs: number;
   /** 提交闪烁剩余帧（>0 时 editor 边框高亮，每 tick -1） */
   inputFlash: number;
-  /** 眨眼计时：下次眨眼的 epoch ms。Infinity=不眨（非 idle 状态） */
+  /** 眨眼计时：下次眨眼的 epoch ms。由 makeAnimState 初始化为 ~5-9s 后 */
   nextBlinkMs: number;
   /** 当前是否处于"闭眼"中（0=睁, >0=闭眼剩余 tick） */
   blinkClosing: number;
+}
+
+/** 创建初始动画状态（nextBlinkMs 初始化为启动后 5.5–8.8s 随机） */
+export function makeAnimState(): AnimationState {
+  return {
+    phase: 0,
+    elapsedMs: 0,
+    active: 1,
+    modelFlash: 0,
+    tipRevealed: [0, 0, 0],
+    tipStartMs: [200, 600, 1000],
+    petMood: "idle",
+    petMoodStartMs: 0,
+    inputFlash: 0,
+    nextBlinkMs: Date.now() + 5500 + Math.floor(Math.random() * 3300),
+    blinkClosing: 0,
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -189,8 +206,8 @@ export const MODEL_FLASH_COLORS: readonly [number, number, number][] = [
 
 /** idle 状态下两次眨眼之间的基准间隔（ms），实际取 [interval, interval*1.6] 随机 */
 const BLINK_INTERVAL_MS = 5500;
-/** 一次闭眼持续多少个 tick（@1s tick = 约 1s；这里用 1 表示一闪而过） */
-const BLINK_DURATION_TICKS = 1;
+/** 一次闭眼持续多少毫秒（人类眨眼约 100-400ms，取 200ms 自然） */
+const BLINK_DURATION_MS = 200;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 动画驱动（单例 tick 循环）
@@ -256,13 +273,16 @@ export function startAnimation(
     slowTimer = setInterval(() => {
       // 提交闪烁递减
       if (state.inputFlash > 0) state.inputFlash -= 1;
-      // 眨眼推进
+      // 眨眼：到点了就闭眼，BLINK_DURATION_MS 后睁眼
       const now = Date.now();
-      if (state.blinkClosing > 0) {
-        state.blinkClosing -= 1;
-        state.nextBlinkMs = now + randomBlinkGap();
-      } else if (now >= state.nextBlinkMs) {
-        state.blinkClosing = BLINK_DURATION_TICKS;
+      if (state.blinkClosing === 0 && now >= state.nextBlinkMs) {
+        state.blinkClosing = 1;
+        // 闭眼 200ms 后恢复睁眼 + 排下一次眨眼
+        setTimeout(() => {
+          state.blinkClosing = 0;
+          state.nextBlinkMs = Date.now() + randomBlinkGap();
+          requestRender();
+        }, BLINK_DURATION_MS);
       }
       requestRender();
     }, 1000);

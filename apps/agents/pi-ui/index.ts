@@ -47,6 +47,7 @@ import {
 } from "./widgets/welcome-box.ts";
 import { GitStatusPoller, createEmptyFooter } from "./widgets/status-bar.ts";
 import {
+  makeAnimState,
   startAnimation,
   triggerModelFlash,
   triggerSubmitFlash,
@@ -84,22 +85,6 @@ interface UiCache {
   celebrationThresholdMs: number;
   /** git 状态后台轮询器 */
   gitPoller: GitStatusPoller | null;
-}
-
-function makeAnimState(): AnimationState {
-  return {
-    phase: 0,
-    elapsedMs: 0,
-    active: 1,
-    modelFlash: 0,
-    tipRevealed: [0, 0, 0],
-    tipStartMs: [200, 600, 1000],
-    petMood: "idle",
-    petMoodStartMs: 0,
-    inputFlash: 0,
-    nextBlinkMs: Number.POSITIVE_INFINITY,
-    blinkClosing: 0,
-  };
 }
 
 export default function piUiExtension(pi: ExtensionAPI): void {
@@ -267,8 +252,7 @@ export default function piUiExtension(pi: ExtensionAPI): void {
       () => cache.anim,
     );
     setPetMood(cache.anim, "idle");
-    cache.anim.nextBlinkMs =
-      Date.now() + 5500 + Math.floor(Math.random() * 3300);
+    // nextBlinkMs 已在 makeAnimState() 内初始化（startup 分支会重新 makeAnimState）
 
     // 异步刷新 agenote health（不阻塞首屏）
     void runAgenoteHealthAsync().then((agenote) => {
@@ -319,6 +303,10 @@ export default function piUiExtension(pi: ExtensionAPI): void {
             process.stdout.rows ??
             24,
         }),
+        // welcomeActive：决定是否补白撑满屏幕
+        () => cache.welcomeActive,
+        // reservedHeight：editor(3行: 顶边框+内容+底边框) + pet(5行) + 间隔(2行) = 10
+        10,
       );
 
       ctx.ui.setHeader((tui, _theme) => {
@@ -336,6 +324,10 @@ export default function piUiExtension(pi: ExtensionAPI): void {
     } else {
       // /new、resume、fork：无 welcome，但保留长驻 tick（眨眼/提交闪烁）
       cache.welcomeActive = false;
+      // 重置眨眼计时（上次会话可能持续很久，nextBlinkMs 已过期）
+      cache.anim.nextBlinkMs =
+        Date.now() + 5500 + Math.floor(Math.random() * 3300);
+      cache.anim.blinkClosing = 0;
       // /new 后重新启动 tick（agent_start 收起 welcome 时只 stop 了启动动画部分）
       if (!cache.tickHandle) {
         cache.anim.active = 0;

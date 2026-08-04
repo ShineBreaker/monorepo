@@ -217,9 +217,14 @@ class PiEditor extends CustomEditor {
     // 占位符：编辑器空且未显示 autocomplete 时注入
     if (this.wasEmpty && !this.isShowingAutocomplete()) {
       const theme = this.getTheme();
-      const placeholder =
+      // 完整版（宽终端）和精简版（窄终端 < 70 列）切换
+      const fullPh =
         ` Ask pi anything…  ( / commands · ! bash · Tab thinking )`;
-      const ph = theme.fg("dim", placeholder);
+      const shortPh = ` Ask pi anything…  ( / · ! · Tab )`;
+      const placeholder = width < 70 ? shortPh : fullPh;
+      // 防溢出：按 editor 宽度截断（visibleWidth 安全）
+      const trimmed = truncateToWidth(placeholder, width, "");
+      const ph = theme.fg("dim", trimmed);
       if (lines[1] !== undefined) {
         lines[1] = ph;
       }
