@@ -327,25 +327,20 @@ function sectionHeader(theme: Theme, icon: string, label: string): string {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 整体渲染（带垂直居中）
+// 整体渲染
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * 渲染 welcome 框。
+ * 渲染 welcome 框（header 区，pi 原生布局——不撑满屏幕）。
  *
- * @param isActive 是否处于启动屏（welcomeActive）—— 决定是否补白撑满屏幕。
- *                 agent_start 后 index.ts 会 setHeader 空工厂，此函数不再被调用。
- * @param reservedHeight welcome 下方固定组件（editor + pet + footer）占的行数，
- *                       用于精确计算补白量把 editor 推到底部。
+ * pi 的布局是静态堆叠（无 flex/expand），welcome 作为 header 自然占据顶部。
+ * agent_start 后 index.ts 会 setHeader 空工厂收起 welcome，chat 从顶部开始。
  */
 function renderWelcomeBox(
   data: WelcomeData,
   theme: Theme,
   termWidth: number,
-  termHeight: number,
   anim: AnimationState,
-  isActive: boolean,
-  reservedHeight: number,
 ): string[] {
   // 极窄终端跳过
   const minLayoutWidth = 44;
@@ -399,21 +394,7 @@ function renderWelcomeBox(
   const bottomInner = hChar.repeat(Math.max(0, boxWidth - 2));
   boxLines.push(bl + theme.fg("dim", bottomInner) + br);
 
-  // ── 垂直居中：启动屏期间补白撑满屏幕，把 editor+pet 推到底部 ──
-  // 补白量 = 终端高度 - welcome 框高度 - 下方固定组件高度（editor+pet+footer）
-  // 这样 editor 自然贴底；welcome 收起后（isActive=false 或被 setHeader 空），
-  // chat 区从顶部开始填充腾出的空间。
-  const result: string[] = [];
-  if (isActive && termHeight > 0) {
-    const surplus = Math.max(
-      0,
-      termHeight - boxLines.length - reservedHeight,
-    );
-    const topPad = Math.floor(surplus / 2);
-    for (let i = 0; i < topPad; i++) result.push("");
-  }
-  result.push(...boxLines);
-  return result;
+  return boxLines;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -422,32 +403,20 @@ function renderWelcomeBox(
 
 /**
  * 创建 welcome header 工厂。
- * @param getData       数据回调
- * @param getAnim       动画状态回调
- * @param getTermSize   返回 { width, height }，height 用于垂直居中计算
- * @param getIsActive   是否处于启动屏（决定是否补白撑满）
- * @param reservedHeight welcome 下方固定组件（editor+pet+footer）占的行数
+ * @param getData     数据回调
+ * @param getAnim     动画状态回调
+ * @param getTermSize 返回 { width }（height 不再需要，无垂直居中）
  */
 export function createWelcomeHeader(
   getData: () => WelcomeData,
   getAnim: () => AnimationState,
-  getTermSize: () => { width: number; height: number },
-  getIsActive: () => boolean,
-  reservedHeight: number,
+  getTermSize: () => { width: number },
 ) {
   const welcomeHeaderFactory = (_tui: unknown, theme: Theme): Component => ({
     invalidate(): void {},
-    render(width: number): string[] {
-      const { width: w, height: h } = getTermSize();
-      return renderWelcomeBox(
-        getData(),
-        theme,
-        w,
-        h,
-        getAnim(),
-        getIsActive(),
-        reservedHeight,
-      );
+    render(_width: number): string[] {
+      const { width: w } = getTermSize();
+      return renderWelcomeBox(getData(), theme, w, getAnim());
     },
   });
   return welcomeHeaderFactory;
