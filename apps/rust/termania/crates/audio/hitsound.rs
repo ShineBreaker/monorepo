@@ -79,11 +79,7 @@ impl HitsoundBank {
 /// 从铺面目录加载样本表（重采样到 `target_rate`）。
 /// 加载目录中所有音频文件（跳过音乐文件本体，避免整曲二次载入）；
 /// 上限 64 个样本、单个 ≤ 10s，超出跳过并警告。
-pub fn load_bank(
-    chart_dir: &Path,
-    music_filename: &str,
-    target_rate: u32,
-) -> Result<HitsoundBank> {
+pub fn load_bank(chart_dir: &Path, music_filename: &str, target_rate: u32) -> Result<HitsoundBank> {
     let mut entries: Vec<_> = match std::fs::read_dir(chart_dir) {
         Ok(rd) => rd
             .filter_map(|e| e.ok())

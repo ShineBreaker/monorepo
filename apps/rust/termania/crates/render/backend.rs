@@ -103,9 +103,14 @@ impl BufferedBackend {
         self.cursor = None;
     }
 
-    /// 终端尺寸变化时由主循环调用。
-    pub fn set_size(&mut self, w: u16, h: u16) {
-        self.size = Size::new(w, h);
+    /// 终端尺寸变化时由主循环调用；返回 true 表示尺寸确实改变。
+    pub fn set_size(&mut self, w: u16, h: u16) -> bool {
+        let new_size = Size::new(w, h);
+        if self.size == new_size {
+            return false;
+        }
+        self.size = new_size;
+        true
     }
 
     fn set_cursor(&mut self, x: u16, y: u16) {

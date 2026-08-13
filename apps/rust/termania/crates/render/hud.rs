@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -25,12 +25,34 @@ pub const COMBO_TOP_H: u16 = 4;
 /// 不透明底色：填满区域，杜绝终端背景图透出（「背景溢出」修复）。
 pub struct Bg(pub Color);
 
+/// HUD 文本区的统一底色（与旧全屏 Bg 一致）。
+///
+/// 移除全屏 Bg 后，HUD 的 `Paragraph` 文本 Style 多为 `fg(..)` 不含 bg，
+/// cell 的 bg 会留在默认 `Color::Reset`。在流式 SGR 输出下，Reset 被省略 →
+/// 终端沿用上一条 bg（可能来自键床/音符/血条）→ 数字背景串入别色。
+/// 给 HUD 区域铺此底色，让文本 cell 有明确 bg，杜绝串色。
+pub const HUD_BG: Color = Color::Rgb(8, 9, 12);
+
 impl Widget for Bg {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let s = Style::default().bg(self.0);
+        // 高效铺底：直接对 content 切片逐 cell 赋模板（fg=bg=底色），替代逐 cell
+        // buf[(x,y)] 索引。fg 一并设为底色：未被后续文本覆盖的空格 cell，其 fg 不会
+        // 残留上一帧的音符色（ratatui 双缓冲下 buffer 残留前帧内容）。
+        let bw = buf.area.width as usize;
+        let x0 = area.x as usize;
+        let w = area.width as usize;
+        if x0 >= bw || w == 0 || area.height == 0 {
+            return;
+        }
+        let x_end = (x0 + w).min(bw);
+        let cols = x_end - x0;
+        let mut cell = Cell::new(" ");
+        cell.set_fg(self.0);
+        cell.set_bg(self.0);
         for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                buf[(x, y)].set_symbol(" ").set_style(s);
+            let row = y as usize * bw + x0;
+            for i in 0..cols {
+                buf.content[row + i] = cell.clone();
             }
         }
     }
@@ -80,6 +102,22 @@ impl FrameStats {
         v[idx.min(self.count - 1)]
     }
 
+    /// 批量分位数：排序一次，返回各 p 对应值。一帧内多处需要 p50/p95/p99 时
+    /// 用本方法替代多次 `percentile` 调用，省去重复 to_vec()+sort 的堆分配。
+    pub fn percentiles(&self, ps: &[f32]) -> Vec<f32> {
+        if self.count == 0 {
+            return vec![0.0; ps.len()];
+        }
+        let mut v: Vec<f32> = self.buf[..self.count].to_vec();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        ps.iter()
+            .map(|&p| {
+                let idx = ((self.count as f32 - 1.0) * p) as usize;
+                v[idx.min(self.count - 1)]
+            })
+            .collect()
+    }
+
     pub fn avg(&self) -> f32 {
         if self.count == 0 {
             return 0.0;
@@ -108,9 +146,7 @@ fn judgement_style(j: Judgement) -> Style {
 fn judgement_label(je: &JudgeEvent) -> Option<(String, Style)> {
     match je {
         JudgeEvent::Hit {
-            judgement,
-            is_tail,
-            ..
+            judgement, is_tail, ..
         } => {
             let label = if *is_tail {
                 format!("{}·尾", judgement.label())
@@ -165,6 +201,12 @@ impl Widget for Hud<'_> {
             area.width.saturating_sub(SIDE_PANEL_W * 2),
             area.height,
         );
+        // 给左右状态列铺不透明底色（中列的 combo 框/判定字自带样式，下落区由
+        // Playfield 管）。修复：移除全屏 Bg 后，Paragraph 文本 Style 不含 bg，
+        // cell bg 留在 Reset → 流式 SGR 沿用上一条 bg → 数字背景串色。
+        // 仅铺 HUD 两列（22×H ×2），远小于全屏遍历，保留性能优化。
+        Bg(HUD_BG).render(left, buf);
+        Bg(HUD_BG).render(right, buf);
         self.render_left(left, buf);
         self.render_combo(center, buf);
         self.render_right(right, buf);
@@ -231,7 +273,11 @@ impl Hud<'_> {
             .render(Rect::new(area.x, area.y + 4, area.width, 1), buf);
 
         // 状态行：时间 / 时钟 / offset+偏差（校准）/ 警告 / 暂停
-        let clock = if self.audio_fallback { "模拟" } else { "音频" };
+        let clock = if self.audio_fallback {
+            "模拟"
+        } else {
+            "音频"
+        };
         let mut status = format!(
             "{:>5.1}/{:.1}s 时钟:{} offset:{:+.0}",
             self.song_pos_ms / 1000.0,
@@ -250,27 +296,17 @@ impl Hud<'_> {
         Paragraph::new(Span::styled(status, Style::default().fg(Color::DarkGray)))
             .render(Rect::new(area.x, area.y + 5, area.width, 1), buf);
         if !self.kitty_ok {
-            let warn: String = "⚠ 无 Release：LN 尾判靠超时"
-                .chars()
-                .take(w)
-                .collect();
-            Paragraph::new(Span::styled(
-                warn,
-                Style::default().fg(Color::LightYellow),
-            ))
-            .render(Rect::new(area.x, area.y + 6, area.width, 1), buf);
+            let warn: String = "⚠ 无 Release：LN 尾判靠超时".chars().take(w).collect();
+            Paragraph::new(Span::styled(warn, Style::default().fg(Color::LightYellow)))
+                .render(Rect::new(area.x, area.y + 6, area.width, 1), buf);
         }
-        // F3 直方图（紧凑两行）
+        // F3 直方图（紧凑两行）：一次取全部分位数，避免多次 percentile 各排一次。
         if self.stats.visible {
-            let l1 = format!(
-                "F3 p50 {:.1} p95 {:.1} p99 {:.1}",
-                self.stats.percentile(0.50),
-                self.stats.percentile(0.95),
-                self.stats.percentile(0.99),
-            );
+            let p = self.stats.percentiles(&[0.50, 0.95, 0.99]);
+            let l1 = format!("F3 p50 {:.1} p95 {:.1} p99 {:.1}", p[0], p[1], p[2]);
             let l2 = format!(
                 "jit {:.1} hs {:.1} ({}f)",
-                self.stats.percentile(0.99) - self.stats.percentile(0.50),
+                p[2] - p[0],
                 self.hitsound_delay_ms,
                 self.stats.count,
             );
@@ -293,12 +329,9 @@ impl Hud<'_> {
             .border_style(Style::default().fg(Color::DarkGray))
             .render(cb, buf);
         let inner = Rect::new(cb.x + 1, cb.y, cb.width.saturating_sub(2), 1);
-        Paragraph::new(Span::styled(
-            "Combo",
-            Style::default().fg(Color::DarkGray),
-        ))
-        .alignment(Alignment::Center)
-        .render(inner, buf);
+        Paragraph::new(Span::styled("Combo", Style::default().fg(Color::DarkGray)))
+            .alignment(Alignment::Center)
+            .render(inner, buf);
         let inner2 = Rect::new(cb.x + 1, cb.y + 1, cb.width.saturating_sub(2), 1);
         Paragraph::new(Span::styled(
             format!("{}", self.score.combo),
@@ -324,12 +357,9 @@ impl Hud<'_> {
         ))
         .alignment(Alignment::Right)
         .render(Rect::new(area.x, area.y, area.width, 1), buf);
-        Paragraph::new(Span::styled(
-            "SCORE",
-            Style::default().fg(Color::DarkGray),
-        ))
-        .alignment(Alignment::Right)
-        .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
+        Paragraph::new(Span::styled("SCORE", Style::default().fg(Color::DarkGray)))
+            .alignment(Alignment::Right)
+            .render(Rect::new(area.x, area.y + 1, area.width, 1), buf);
         // 准确率
         Paragraph::new(Span::styled(
             format!("{:.2}%", self.score.acc() * 100.0),
@@ -339,20 +369,12 @@ impl Hud<'_> {
         ))
         .alignment(Alignment::Right)
         .render(Rect::new(area.x, area.y + 2, area.width, 1), buf);
-        Paragraph::new(Span::styled(
-            "ACC",
-            Style::default().fg(Color::DarkGray),
-        ))
-        .alignment(Alignment::Right)
-        .render(Rect::new(area.x, area.y + 3, area.width, 1), buf);
+        Paragraph::new(Span::styled("ACC", Style::default().fg(Color::DarkGray)))
+            .alignment(Alignment::Right)
+            .render(Rect::new(area.x, area.y + 3, area.width, 1), buf);
 
         // 详细判定框（底部 9 行：边框 2 + 标题 1 + 六档判定）
-        let db = Rect::new(
-            area.x,
-            area.bottom().saturating_sub(9),
-            area.width,
-            9,
-        );
+        let db = Rect::new(area.x, area.bottom().saturating_sub(9), area.width, 9);
         Block::bordered()
             .border_style(Style::default().fg(Color::DarkGray))
             .render(db, buf);
@@ -365,12 +387,36 @@ impl Hud<'_> {
                     .fg(Color::LightYellow)
                     .add_modifier(Modifier::BOLD),
             ),
-            ("MAX".into(), self.score.n_max, judgement_style(Judgement::Max)),
-            ("300".into(), self.score.n_300, judgement_style(Judgement::Perfect300)),
-            ("200".into(), self.score.n_200, judgement_style(Judgement::Good200)),
-            ("100".into(), self.score.n_100, judgement_style(Judgement::Ok100)),
-            ("50".into(), self.score.n_50, judgement_style(Judgement::Meh50)),
-            ("MISS".into(), self.score.n_miss, judgement_style(Judgement::Miss)),
+            (
+                "MAX".into(),
+                self.score.n_max,
+                judgement_style(Judgement::Max),
+            ),
+            (
+                "300".into(),
+                self.score.n_300,
+                judgement_style(Judgement::Perfect300),
+            ),
+            (
+                "200".into(),
+                self.score.n_200,
+                judgement_style(Judgement::Good200),
+            ),
+            (
+                "100".into(),
+                self.score.n_100,
+                judgement_style(Judgement::Ok100),
+            ),
+            (
+                "50".into(),
+                self.score.n_50,
+                judgement_style(Judgement::Meh50),
+            ),
+            (
+                "MISS".into(),
+                self.score.n_miss,
+                judgement_style(Judgement::Miss),
+            ),
         ];
         for (i, (label, n, style)) in rows.iter().enumerate() {
             let y = db.y + 1 + i as u16;

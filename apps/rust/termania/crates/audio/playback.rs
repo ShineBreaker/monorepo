@@ -64,9 +64,33 @@ impl Playback {
         };
 
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => build_stream::<f32>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn)?,
-            cpal::SampleFormat::I16 => build_stream::<i16>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn)?,
-            cpal::SampleFormat::U16 => build_stream::<u16>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn)?,
+            cpal::SampleFormat::F32 => build_stream::<f32>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+            )?,
+            cpal::SampleFormat::I16 => build_stream::<i16>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+            )?,
+            cpal::SampleFormat::U16 => build_stream::<u16>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+            )?,
             other => anyhow::bail!("不支持的设备采样格式: {other}"),
         };
         stream.play().context("启动音频流失败")?;
@@ -124,9 +148,36 @@ impl Playback {
         };
 
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => build_stream_mixed::<f32>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn, mixer)?,
-            cpal::SampleFormat::I16 => build_stream_mixed::<i16>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn, mixer)?,
-            cpal::SampleFormat::U16 => build_stream_mixed::<u16>(&device, &stream_cfg, audio, volume, pos, clock.clone(), err_fn, mixer)?,
+            cpal::SampleFormat::F32 => build_stream_mixed::<f32>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+                mixer,
+            )?,
+            cpal::SampleFormat::I16 => build_stream_mixed::<i16>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+                mixer,
+            )?,
+            cpal::SampleFormat::U16 => build_stream_mixed::<u16>(
+                &device,
+                &stream_cfg,
+                audio,
+                volume,
+                pos,
+                clock.clone(),
+                err_fn,
+                mixer,
+            )?,
             other => anyhow::bail!("不支持的设备采样格式: {other}"),
         };
         stream.play().context("启动音频流失败")?;

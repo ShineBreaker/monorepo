@@ -176,9 +176,7 @@ pub fn parse_color(s: &str) -> Option<ratatui::style::Color> {
     }
     let mut it = t.split(',').map(|p| p.trim().parse::<u8>().ok());
     match (it.next(), it.next(), it.next()) {
-        (Some(Some(r)), Some(Some(g)), Some(Some(b))) => {
-            Some(ratatui::style::Color::Rgb(r, g, b))
-        }
+        (Some(Some(r)), Some(Some(g)), Some(Some(b))) => Some(ratatui::style::Color::Rgb(r, g, b)),
         _ => None,
     }
 }
@@ -300,7 +298,10 @@ mod tests {
         let out = std::fs::read_to_string(&path).unwrap();
         assert!(out.contains("# 注释要保留"), "注释应保留: {out}");
         assert!(out.contains("target_fps = 120"));
-        assert!(out.contains("audio_offset_ms = -12.5"), "应替换为新值: {out}");
+        assert!(
+            out.contains("audio_offset_ms = -12.5"),
+            "应替换为新值: {out}"
+        );
         assert!(!out.contains("audio_offset_ms = 3.5"));
         assert!(out.contains("backend = \"kitty\""));
         // 重新解析：新值生效（负数合法）
@@ -317,7 +318,10 @@ mod tests {
         std::fs::write(&path, "[keys.4k]\nlanes = [\"a\",\"s\"]\n").unwrap();
         Config::save_audio_offset_ms_at(&path, -2.0).unwrap();
         let out = std::fs::read_to_string(&path).unwrap();
-        assert!(out.contains("[game]") && out.contains("audio_offset_ms = -2"), "{out}");
+        assert!(
+            out.contains("[game]") && out.contains("audio_offset_ms = -2"),
+            "{out}"
+        );
         let cfg: Config = toml::from_str(&out).unwrap();
         assert_eq!(cfg.game.audio_offset_ms, -2.0);
         std::fs::remove_dir_all(&dir).ok();
@@ -345,7 +349,10 @@ mod tests {
             parse_color("#ff5050"),
             Some(ratatui::style::Color::Rgb(255, 80, 80))
         );
-        assert_eq!(parse_color(" 12 , 34 , 56 "), Some(ratatui::style::Color::Rgb(12, 34, 56)));
+        assert_eq!(
+            parse_color(" 12 , 34 , 56 "),
+            Some(ratatui::style::Color::Rgb(12, 34, 56))
+        );
         assert_eq!(parse_color("red"), None);
         assert_eq!(parse_color("255,80"), None);
         assert_eq!(parse_color("#ff50"), None);

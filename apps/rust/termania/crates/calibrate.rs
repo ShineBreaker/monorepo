@@ -227,7 +227,9 @@ fn render_frame(
     let bg = Color::Rgb(8, 9, 12);
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
-            buf[(x, y)].set_symbol(" ").set_style(Style::default().bg(bg));
+            buf[(x, y)]
+                .set_symbol(" ")
+                .set_style(Style::default().bg(bg));
         }
     }
     let cw = area.width.min(60);
@@ -235,8 +237,21 @@ fn render_frame(
     let mid_x = cx + cw / 2;
 
     // 标题
-    let title = format!("Offset 校准  BPM {:.0}  ({:.0}ms/拍)", 60_000.0 / cal.interval_ms(), cal.interval_ms());
-    line_centered(buf, area, area.y + 1, &title, Style::default().fg(Color::LightYellow).bg(bg).add_modifier(Modifier::BOLD));
+    let title = format!(
+        "Offset 校准  BPM {:.0}  ({:.0}ms/拍)",
+        60_000.0 / cal.interval_ms(),
+        cal.interval_ms()
+    );
+    line_centered(
+        buf,
+        area,
+        area.y + 1,
+        &title,
+        Style::default()
+            .fg(Color::LightYellow)
+            .bg(bg)
+            .add_modifier(Modifier::BOLD),
+    );
 
     // 轨道：判定线在中央偏下
     let judge_y = area.y + area.height / 2 + 2;
@@ -248,14 +263,25 @@ fn render_frame(
     if let Some(i) = cal.beat_index(now) {
         let flash_elapsed = now.duration_since(cal.beat_wall(i)).as_secs_f64() * 1000.0;
         if flash_elapsed < flash_ms {
-            let st = Style::default().fg(Color::LightGreen).bg(bg).add_modifier(Modifier::BOLD);
+            let st = Style::default()
+                .fg(Color::LightGreen)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD);
             buf[(mid_x, judge_y)].set_symbol("●").set_style(st);
         }
     }
     // 轨道两端
     buf[(cx, judge_y)].set_symbol("├").set_style(line_style);
-    buf[(cx + cw - 1, judge_y)].set_symbol("┤").set_style(line_style);
-    line_centered(buf, area, judge_y + 1, "看到 ● 闪现即按键（任意字母/数字键）", Style::default().fg(Color::DarkGray).bg(bg));
+    buf[(cx + cw - 1, judge_y)]
+        .set_symbol("┤")
+        .set_style(line_style);
+    line_centered(
+        buf,
+        area,
+        judge_y + 1,
+        "看到 ● 闪现即按键（任意字母/数字键）",
+        Style::default().fg(Color::DarkGray).bg(bg),
+    );
 
     // 统计
     let mut stats = format!(
@@ -266,19 +292,40 @@ fn render_frame(
         cal.std(),
     );
     if cal.count() >= 2 {
-        stats.push_str(&format!("    建议 audio_offset = {:+.0}ms", cal.suggest_offset()));
+        stats.push_str(&format!(
+            "    建议 audio_offset = {:+.0}ms",
+            cal.suggest_offset()
+        ));
     }
-    line_centered(buf, area, judge_y + 3, &stats, Style::default().fg(Color::White).bg(bg));
+    line_centered(
+        buf,
+        area,
+        judge_y + 3,
+        &stats,
+        Style::default().fg(Color::White).bg(bg),
+    );
 
     let hint = if cal.done() {
         "Enter 写入 config.toml    q 放弃"
     } else {
         "采样完成前 Enter 无效    q 放弃"
     };
-    line_centered(buf, area, judge_y + 5, hint, Style::default().fg(Color::DarkGray).bg(bg));
+    line_centered(
+        buf,
+        area,
+        judge_y + 5,
+        hint,
+        Style::default().fg(Color::DarkGray).bg(bg),
+    );
 
     if !msg.is_empty() {
-        line_centered(buf, area, judge_y + 7, msg, Style::default().fg(Color::LightCyan).bg(bg));
+        line_centered(
+            buf,
+            area,
+            judge_y + 7,
+            msg,
+            Style::default().fg(Color::LightCyan).bg(bg),
+        );
     } else if let Some(last) = cal.devs.last() {
         line_centered(
             buf,

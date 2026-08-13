@@ -9,7 +9,8 @@ use super::hitsound::Trigger;
 
 /// 单个 voice 槽：样本引用 + 播放位置 + 音量。
 #[derive(Debug, Clone)]
-pub struct Voice {    pub buf: Arc<[f32]>,
+pub struct Voice {
+    pub buf: Arc<[f32]>,
     pub pos: usize,
     pub active: bool,
     pub volume: f32,
@@ -185,9 +186,16 @@ mod tests {
         let mut out = [0.0f32; 8];
         m.mix(&mut out, 4);
         assert_eq!(out, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
-        assert_eq!(m.triggers_served.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(
+            m.triggers_served.load(std::sync::atomic::Ordering::Relaxed),
+            2
+        );
         // 触发延迟已记录
-        assert!(m.last_trigger_delay_ns.load(std::sync::atomic::Ordering::Relaxed) < 1_000_000_000);
+        assert!(
+            m.last_trigger_delay_ns
+                .load(std::sync::atomic::Ordering::Relaxed)
+                < 1_000_000_000
+        );
     }
 
     #[test]

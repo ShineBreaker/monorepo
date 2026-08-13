@@ -431,6 +431,11 @@ fn run_frame_loop(
     .context("进入备用屏幕失败")?;
     let result = (|| -> Result<RunResult> {
         let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
+        // 首帧前铺一次全屏底色：给 ratatui diff 一个干净起点，并遮挡 AlternateScreen
+        // 的不确定残留。后续帧不再每帧全屏铺底（diff 为真增量，固定底色首帧后即不输出）。
+        terminal.draw(|f| {
+            f.render_widget(Bg(Color::Rgb(8, 9, 12)), f.area());
+        })?;
         let mut stats = FrameStats::new();
         let frame_epoch = Instant::now();
         let mut next_ns = frame_epoch.elapsed().as_nanos() as u64;
@@ -462,6 +467,11 @@ fn run_frame_loop(
         // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
         let mut paused = false;
         // 帧主循环退出原因（loop 表达式携带）
+        // 帧循环复用缓冲：ctl（控制事件）、events（lane 事件合并）、junk（暂停丢弃）
+        // 每帧 clear() 复用容量，避免每帧 Vec::new() 堆分配（热路径，60-240fps）。
+        let mut ctl_buf: Vec<ControlEvent> = Vec::with_capacity(8);
+        let mut events_buf: Vec<input::InputEvent> = Vec::with_capacity(32);
+        let mut junk_buf: Vec<input::InputEvent> = Vec::with_capacity(32);
         let frame_exit: FrameExit = loop {
             // 绝对时间帧 pacing（整数纳秒累加，避免浮点漂移，计划 §9 第 14 条）
             next_ns += frame_period_ns;
@@ -469,61 +479,71 @@ fn run_frame_loop(
             // 帧处理耗时起点（sleep 后 → 下一次 sleep 前）
             let work_start = Instant::now();
 
-            // 尺寸变化感知
+            // 尺寸变化感知：变化时触发一次全屏 clear（终端 2J），
+            // 让新尺寸下所有区域回到干净起点；否则 ratatui diff 在新扩展区域
+            // 会因 previous 为空而把上一帧残留当差异输出。
             if let Ok((w, h)) = crossterm::terminal::size() {
-                terminal.backend_mut().set_size(w, h);
+                if terminal.backend_mut().set_size(w, h) {
+                    let _ = terminal.backend_mut().clear();
+                }
             }
 
             let song_pos = clock.song_pos_ms();
 
             // 控制事件：q 退出；Esc 暂停/恢复；F3 切换直方图
-            let mut ctl = Vec::new();
+            ctl_buf.clear();
             if let Some(it) = &mut input_thread {
-                it.poll_controls(&mut ctl);
+                it.poll_controls(&mut ctl_buf);
             } else {
                 // autoplay 模式：无输入线程竞争，主循环直读 crossterm
                 while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
                     if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
                         let shift = k.modifiers.contains(crossterm::event::KeyModifiers::SHIFT);
                         match k.code {
-                            crossterm::event::KeyCode::Char('q') => ctl.push(ControlEvent::Quit),
+                            crossterm::event::KeyCode::Char('q') => {
+                                ctl_buf.push(ControlEvent::Quit)
+                            }
                             // raw mode 下 ISIG 禁用：Ctrl+C 必须在输入层退出
                             crossterm::event::KeyCode::Char('c')
                                 if k.modifiers
                                     .contains(crossterm::event::KeyModifiers::CONTROL) =>
                             {
-                                ctl.push(ControlEvent::Quit)
+                                ctl_buf.push(ControlEvent::Quit)
                             }
-                            crossterm::event::KeyCode::Esc => ctl.push(ControlEvent::Pause),
-                            crossterm::event::KeyCode::Char('r') => ctl.push(ControlEvent::Retry),
+                            crossterm::event::KeyCode::Esc => ctl_buf.push(ControlEvent::Pause),
+                            crossterm::event::KeyCode::Char('r') => {
+                                ctl_buf.push(ControlEvent::Retry)
+                            }
                             crossterm::event::KeyCode::Char('1') => {
-                                ctl.push(ControlEvent::Digit(1))
+                                ctl_buf.push(ControlEvent::Digit(1))
                             }
                             crossterm::event::KeyCode::Char('2') => {
-                                ctl.push(ControlEvent::Digit(2))
+                                ctl_buf.push(ControlEvent::Digit(2))
                             }
                             crossterm::event::KeyCode::Char('3') => {
-                                ctl.push(ControlEvent::Digit(3))
+                                ctl_buf.push(ControlEvent::Digit(3))
                             }
-                            crossterm::event::KeyCode::F(3) => ctl.push(ControlEvent::ToggleStats),
+                            crossterm::event::KeyCode::F(3) => {
+                                ctl_buf.push(ControlEvent::ToggleStats)
+                            }
                             // offset 微调（与 kitty/evdev 后端一致）
                             crossterm::event::KeyCode::Char('-') if !shift => {
-                                ctl.push(ControlEvent::OffsetDelta(-1))
+                                ctl_buf.push(ControlEvent::OffsetDelta(-1))
                             }
                             crossterm::event::KeyCode::Char('_')
                             | crossterm::event::KeyCode::Char('-')
                                 if shift =>
                             {
-                                ctl.push(ControlEvent::OffsetDelta(-10))
+                                ctl_buf.push(ControlEvent::OffsetDelta(-10))
                             }
                             crossterm::event::KeyCode::Char('=') if !shift => {
-                                ctl.push(ControlEvent::OffsetDelta(1))
+                                ctl_buf.push(ControlEvent::OffsetDelta(1))
                             }
                             crossterm::event::KeyCode::Char('+')
                             | crossterm::event::KeyCode::Char('=')
                                 if shift =>
                             {
-                                ctl.push(ControlEvent::OffsetDelta(10))
+                                ctl_buf.push(ControlEvent::OffsetDelta(10))
                             }
                             _ => {}
                         }
@@ -534,7 +554,7 @@ fn run_frame_loop(
             //   游玩中：q=退出；Esc=暂停；F3=直方图；-/=/Shift=offset 微调；r/1/2/3 忽略（保留键）
             //   暂停中：Esc/1=继续；r/2=重试；q/3=退出；F3=直方图；offset 微调同样可用
             let mut exit: Option<FrameExit> = None;
-            for c in ctl {
+            for c in ctl_buf.iter().copied() {
                 match c {
                     ControlEvent::Quit => exit = Some(FrameExit::Quit),
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
@@ -592,10 +612,10 @@ fn run_frame_loop(
             // 控制事件（q/Esc/offset 微调）已在上面处理，不在此列。
             if paused {
                 if let Some(it) = &mut input_thread {
-                    let mut junk = Vec::new();
-                    it.drain(&mut junk);
-                    if !junk.is_empty() {
-                        tracing::debug!(dropped = junk.len(), "暂停期间丢弃输入事件");
+                    junk_buf.clear();
+                    it.drain(&mut junk_buf);
+                    if !junk_buf.is_empty() {
+                        tracing::debug!(dropped = junk_buf.len(), "暂停期间丢弃输入事件");
                     }
                 }
             }
@@ -636,9 +656,10 @@ fn run_frame_loop(
                     }
                 }
                 // 事件合并：真人 drain + autoplay 到点注入 → 稳定排序（§3.4 第 1 条）
-                let mut events: Vec<input::InputEvent> = Vec::new();
+                events_buf.clear();
+                let events = &mut events_buf;
                 if let Some(it) = &mut input_thread {
-                    it.drain(&mut events);
+                    it.drain(events);
                     let overflows = it.overflows.load(Ordering::Relaxed);
                     if overflows > 0 {
                         tracing::warn!(overflows, "输入 ringbuf 溢出");
@@ -663,7 +684,7 @@ fn run_frame_loop(
                 });
 
                 // 同一 Judge 管线（架构铁律）
-                for ev in &events {
+                for ev in events {
                     recorder.record(*ev);
                     // 按压反馈时间戳（Down 记时、Up 清除）
                     if let Some(slot) = held_at.get_mut(ev.lane as usize) {
@@ -729,8 +750,10 @@ fn run_frame_loop(
             let progress = (song_pos / total_ms).clamp(0.0, 1.0);
             terminal.draw(|f| {
                 let area = f.area();
-                // 0) 不透明底色：遮挡终端背景图（修复「背景溢出」）
-                f.render_widget(Bg(Color::Rgb(8, 9, 12)), area);
+                // 底色：透明终端下不再每帧全屏铺底（Bg widget 曾对 cols×rows 个 cell
+                // 逐个写空格，是单帧最大 CPU 开销，且 diff 为真增量时这些固定底色
+                // 首帧后即与 previous 一致、不再输出 → 纯 CPU 白写）。空白区域交给
+                // ratatui diff 自然维持；首帧与 resize 由 loop 外的全屏 clear 保证干净。
                 // 三列布局（text_art 草图）：左状态列 + 中列 + 右状态列
                 let center = ratatui::layout::Rect::new(
                     area.x + SIDE_PANEL_W,
@@ -814,10 +837,9 @@ fn run_frame_loop(
                 let fps = fps_log_frames as f64 / fps_log_last.elapsed().as_secs_f64();
                 let work = fps_log_work_ms / fps_log_frames as f64;
                 // 帧间隔分布（真实渲染节奏）：p50 中位、p95/p99 卡顿尾、max 最差
-                let p50 = stats.percentile(0.50);
-                let p95 = stats.percentile(0.95);
-                let p99 = stats.percentile(0.99);
-                let max = stats.percentile(1.00);
+                // 批量取分位数，一次排序（原 4 次 percentile 各排一次 → 4× 堆分配）。
+                let pcts = stats.percentiles(&[0.50, 0.95, 0.99, 1.00]);
+                let (p50, p95, p99, max) = (pcts[0], pcts[1], pcts[2], pcts[3]);
                 // 自适应降/升帧：
                 // - work 持续超帧周期 60% → 减半（终端/输出跟不上，降低输出压力）；
                 // - work 持续宽裕（<40%）且未达 config 目标 → 累计达标后升一档

@@ -73,8 +73,10 @@ impl AudioClock {
 
     /// 暂停：冻结歌曲位置（画面停止推进）。cpal 流本身也 pause（双保险）。
     pub fn pause(&self) {
-        self.frozen_samples
-            .store(self.played_samples.load(Ordering::Acquire), Ordering::Release);
+        self.frozen_samples.store(
+            self.played_samples.load(Ordering::Acquire),
+            Ordering::Release,
+        );
         self.paused.store(true, Ordering::Release);
         self.refresh_snapshot();
     }
@@ -99,7 +101,8 @@ impl AudioClock {
     pub fn wall_to_song_ms(&self, wall: Instant) -> f64 {
         if self.paused.load(Ordering::Acquire) {
             return self.song_pos_ms();
-        }        let wall_ns = self.ns_since_epoch(wall);
+        }
+        let wall_ns = self.ns_since_epoch(wall);
         let b_w = self.snapshot_b_wall.load(Ordering::Acquire);
         let b_s = self.snapshot_b_samples.load(Ordering::Acquire);
         let a_w = self.snapshot_a_wall.load(Ordering::Acquire);

@@ -185,7 +185,8 @@ impl InputThread {
     /// 停止输入线程：置位标志 → join（有界，≤ ~100ms + 后端处理）。
     pub fn stop(&mut self) {
         if let Some(h) = self.handle.take() {
-            self.stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.stop_flag
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             let _ = h.join();
         }
     }
@@ -206,7 +207,10 @@ mod tests {
     fn parse_key_names() {
         assert_eq!(parse_key("d"), Some(crossterm::event::KeyCode::Char('d')));
         assert_eq!(parse_key("D"), Some(crossterm::event::KeyCode::Char('d')));
-        assert_eq!(parse_key("space"), Some(crossterm::event::KeyCode::Char(' ')));
+        assert_eq!(
+            parse_key("space"),
+            Some(crossterm::event::KeyCode::Char(' '))
+        );
         assert_eq!(parse_key("left"), Some(crossterm::event::KeyCode::Left));
         assert_eq!(parse_key("esc"), Some(crossterm::event::KeyCode::Esc));
         assert_eq!(parse_key(""), None);
@@ -262,7 +266,10 @@ mod tests {
         // stop 应有界返回（不卡死）：设事件耗尽 + 后端持续 Err 也应在 ~1s 内 join
         let t0 = std::time::Instant::now();
         it.stop();
-        assert!(t0.elapsed() < std::time::Duration::from_secs(2), "stop 应有界返回");
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(2),
+            "stop 应有界返回"
+        );
     }
 
     #[test]

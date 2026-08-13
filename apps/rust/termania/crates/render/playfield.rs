@@ -7,9 +7,9 @@
 //! - 底部 **receptor 键床**（2 行，按轨着色，顶边高亮），与下落区以 `├─` 分隔；
 //! - 轨内填不透明底色 → 形成「容器化」列面板，杜绝终端背景图透出（背景溢出修复）。
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style};
+use ratatui::style::Color;
 use ratatui::widgets::Widget;
 
 use crate::chart::model::{Note, NoteKind};
@@ -80,6 +80,48 @@ fn tint(color: Color) -> Color {
         Color::Rgb(r, g, b) => Color::Rgb(r / 5 + 22, g / 5 + 24, b / 5 + 30),
         other => other,
     }
+}
+
+/// 高效填充：把 `buf` 中 `[x0, x0+w) × [y0, y1)` 矩形区每个 cell 设为
+/// 「指定符号 + 给定 fg/bg」。
+///
+/// 直接对 `content` 切片逐 cell 用模板克隆赋值，替代旧版逐 cell `buf[(x,y)]`
+/// 索引（每次 y*width+x + bounds check）+ set_symbol + set_style。热路径：
+/// 容器底色每帧覆盖整个下落区，是渲染主开销。
+#[allow(clippy::too_many_arguments)]
+fn fill_rect(
+    buf: &mut Buffer,
+    x0: u16,
+    y0: u16,
+    y1: u16,
+    w: u16,
+    sym: &'static str,
+    fg: Color,
+    bg: Color,
+) {
+    let bw = buf.area.width as usize;
+    let x0u = x0 as usize;
+    let wu = w as usize;
+    if x0u >= bw || wu == 0 || y0 >= y1 {
+        return;
+    }
+    let x_end = (x0u + wu).min(bw);
+    let cols = x_end - x0u;
+    // 模板 cell：构造一次，逐 cell clone 赋值（CompactString 对 ≤24B 单字符走 inline）
+    let mut cell = Cell::new(sym);
+    cell.set_fg(fg);
+    cell.set_bg(bg);
+    for y in y0 as usize..y1 as usize {
+        let row = y * bw + x0u;
+        for i in 0..cols {
+            buf.content[row + i] = cell.clone();
+        }
+    }
+}
+
+/// 高效填充单列字符（竖线 `│` 等，w=1 的便捷封装）。
+fn fill_col(buf: &mut Buffer, x0: u16, y0: u16, y1: u16, sym: &'static str, fg: Color, bg: Color) {
+    fill_rect(buf, x0, y0, y1, 1, sym, fg, bg);
 }
 
 /// 游玩区 Widget。
@@ -187,59 +229,63 @@ impl Widget for Playfield<'_> {
         //    关键：fg 与 bg **都**设成本底色。ratatui 双缓冲下，本 buffer 残留两帧前的
         //    内容；若只 set_bg 不重置 fg，空格 cell 的 fg 会残留「两帧前停在该行的别轨
         //    音符色」，半块合并只画一半时另一半沿用该残留 fg → 音符里混进别轨杂色横线。
-        let gap_style = Style::default().fg(GAP_BG).bg(GAP_BG);
-        let lane_style = Style::default().fg(LANE_BG).bg(LANE_BG);
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                buf[(x, y)].set_symbol(" ").set_style(gap_style);
-            }
-        }
+        //    用 content 切片直接赋值（模板 cell 同时设 fg+bg），替代逐 cell buf[(x,y)]
+        //    索引（省 y*width+x 计算 + bounds check；热路径，每帧覆盖整个下落区）。
+        fill_rect(
+            buf,
+            area.x,
+            area.y,
+            area.bottom(),
+            area.width,
+            " ",
+            GAP_BG,
+            GAP_BG,
+        );
         for lane in 0..self.key_count {
             let x0 = Playfield::lane_x(area, self.key_count, lane);
-            for y in area.y..judge_row {
-                for dx in 0..NOTE_W {
-                    buf[(x0 + dx, y)].set_symbol(" ").set_style(lane_style);
-                }
-            }
+            fill_rect(buf, x0, area.y, judge_row, NOTE_W, " ", LANE_BG, LANE_BG);
         }
 
         // 1.5) 滚动背景细线：随滚动位置向下流动（空白段也有流式播放感）。
         //      位置 = judge_px - (k*span - offset)，offset = pos_now % span；
         //      offset 增长 → 线向下移动（与音符同向）。音符后画会覆盖它。
+        //      范围精确化：第一条线在 judge_px 附近，按 span 间隔向上，到 px<0 即停
+        //      （不需要 k<256 上限循环——直接算可见线条数）。
         let scroll_off = pos_now.rem_euclid(SCROLL_LINE_SPAN);
-        let line_style = Style::default().fg(SCROLL_LINE_BG).bg(SCROLL_LINE_BG);
-        let mut k = 0i32;
-        while k < 256 {
-            let px = judge_px - (k as f64 * SCROLL_LINE_SPAN - scroll_off) as i32;
-            if px < 0 {
-                break; // 已移出屏幕上方
-            }
-            if px <= judge_top_px {
-                let row = area.y + (px / 2) as u16;
-                if row < judge_row {
-                    for lane in 0..self.key_count {
-                        let x0 = Playfield::lane_x(area, self.key_count, lane);
-                        for dx in 0..NOTE_W {
-                            buf[(x0 + dx, row)].set_symbol(" ").set_style(line_style);
+        if judge_top_px >= 0 {
+            let first_px = (judge_px as f64 - scroll_off) as i32;
+            // 向上递减到 0 的可见线条
+            let mut px = first_px;
+            while px >= 0 {
+                if px <= judge_top_px {
+                    let row = area.y + (px / 2) as u16;
+                    if row < judge_row {
+                        for lane in 0..self.key_count {
+                            let x0 = Playfield::lane_x(area, self.key_count, lane);
+                            fill_rect(
+                                buf,
+                                x0,
+                                row,
+                                row + 1,
+                                NOTE_W,
+                                " ",
+                                SCROLL_LINE_BG,
+                                SCROLL_LINE_BG,
+                            );
                         }
                     }
                 }
+                px -= SCROLL_LINE_SPAN as i32;
             }
-            k += 1;
         }
 
         // 2) 边框（每轨左 `│` + 末轨右 `│`），贯穿下落区 + receptor；bg 不透明防透出
-        let bstyle = Style::default().fg(BORDER).bg(GAP_BG);
         for lane in 0..self.key_count {
             let left = Playfield::lane_x(area, self.key_count, lane) - 1;
-            for y in area.y..area.bottom() {
-                buf[(left, y)].set_symbol("│").set_style(bstyle);
-            }
+            fill_col(buf, left, area.y, area.bottom(), "│", BORDER, GAP_BG);
         }
         let right = Playfield::field_x(area, self.key_count) + need - 1;
-        for y in area.y..area.bottom() {
-            buf[(right, y)].set_symbol("│").set_style(bstyle);
-        }
+        fill_col(buf, right, area.y, area.bottom(), "│", BORDER, GAP_BG);
 
         // 3) receptor 键床：分隔线 `├─┼─┤` + 2 行彩色键床（顶边高亮）；
         //    轨道被按下时键床变暗（按下反馈）
@@ -254,30 +300,34 @@ impl Widget for Playfield<'_> {
             } else {
                 (lc, tb)
             };
-            // 分隔线
-            buf[(left, judge_row)]
-                .set_symbol(if lane == 0 { "├" } else { "┼" })
-                .set_style(Style::default().fg(BORDER).bg(GAP_BG));
-            for dx in 0..NOTE_W {
-                buf[(x0 + dx, judge_row)]
-                    .set_symbol("─")
-                    .set_style(Style::default().fg(BORDER).bg(GAP_BG));
-            }
-            // 键床：判定线下方到屏幕底**全部**填充轨道色
-            //（顶行亮色高亮、其余 tint 暗色；轨道按下时整体变暗）
-            for dx in 0..NOTE_W {
-                buf[(x0 + dx, judge_row + 1)]
-                    .set_symbol("▀")
-                    .set_fg(lc2)
-                    .set_bg(tb2);
-                for y in (judge_row + 2)..area.bottom() {
-                    buf[(x0 + dx, y)].set_symbol("█").set_fg(tb2).set_bg(tb2);
-                }
-            }
+            // 分隔线交点（├/┼）
+            fill_col(
+                buf,
+                left,
+                judge_row,
+                judge_row + 1,
+                if lane == 0 { "├" } else { "┼" },
+                BORDER,
+                GAP_BG,
+            );
+            // 分隔线 ─
+            fill_rect(
+                buf,
+                x0,
+                judge_row,
+                judge_row + 1,
+                NOTE_W,
+                "─",
+                BORDER,
+                GAP_BG,
+            );
+            // 键床顶行 ▀（上=亮色高亮 lc2，下=暗色 tb2）
+            fill_rect(buf, x0, judge_row + 1, judge_row + 2, NOTE_W, "▀", lc2, tb2);
+            // 键床主体 █（判定线下方到屏幕底全填充暗色 tb2）
+            fill_rect(buf, x0, judge_row + 2, area.bottom(), NOTE_W, "█", tb2, tb2);
         }
-        buf[(right, judge_row)]
-            .set_symbol("┤")
-            .set_style(Style::default().fg(BORDER).bg(GAP_BG));
+        // 末轨右分隔交点 ┤
+        fill_col(buf, right, judge_row, judge_row + 1, "┤", BORDER, GAP_BG);
 
         // 4) 音符：按滚动位置画（仅判定线以上可见部分），宽轨 + 厚块。
         //    判定语义：note 底端 = judge_px - 滚动差，song_pos = note.time 时
@@ -285,6 +335,13 @@ impl Widget for Playfield<'_> {
         //    只改视觉位置，不改判定时刻——判定线移动后 note 到线时刻不变）。
         //    判定后消失：Tap 到判定时刻、Hold 到结束时刻不再绘制
         //    （Hold 头在按住期间保持显示，clamp 到判定线不穿过）。
+        //
+        //    遍历方向：反向（time 降序）从未来向过去推进。每个 note 独立绘制，
+        //    内部按 note_end / settled_hit 过滤已完成者。
+        //    ⚠ 不得按 note.time 做 start 切片：长 LN（>2s）头时间早、end_time 晚，
+        //    若按 note.time 跳过，会在头判后 2s 漏画整条 LN（正 SV 下 100% 复现）。
+        //    ⚠ 不得正向 break 提前终止：负 SV（反向滚动）下滚动位置不单调，
+        //    break 会漏画「滚回屏幕内」的 note。
         let head = self
             .notes
             .partition_point(|n| n.time <= self.song_pos_ms + 10_000.0);
@@ -313,7 +370,7 @@ impl Widget for Playfield<'_> {
                 NoteKind::Tap => {
                     let top_px = head_bottom_px - NOTE_H_PX + 1;
                     // 底端到判定线即止（不穿过）；判定后（song_pos ≥ note.time）
-                    // 已被上面过滤消失
+                    // 已被上面过滤消失。
                     fill_band(
                         buf,
                         area,
@@ -867,6 +924,59 @@ mod tests {
     }
 
     #[test]
+    fn long_hold_still_drawn_after_head_passes_2s() {
+        // 回归：正向遍历 + 按 note.time 做 start 切片曾导致时长 >2s 的 LN
+        // 在头判后 2s 从屏幕消失（应一直显示到尾判 end_time）。head 时间早、
+        // end_time 晚的 LN 绝不能因 head 时间被跳过。
+        let m = map();
+        let note = Note {
+            lane: 0,
+            time: 0.0,
+            kind: NoteKind::Hold { end_time: 6000.0 },
+            hitsound: crate::chart::model::HitSoundRef::default(),
+        };
+        let notes = [note];
+        let area = Rect::new(0, 0, 40, 24);
+        let judge_row = area.bottom() - 3;
+        let color = default_lane_colors()[0];
+        let dim_color = dim(color);
+        // song_pos=3000：头判已过 3s（> time+2000），但 end_time=6000 未到 → LN 应仍在屏上
+        let mut buf = Buffer::empty(area);
+        let missed = std::collections::HashSet::new();
+        let settled = std::collections::HashSet::new();
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            3000.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &missed,
+            &settled,
+        )
+        .render(area, &mut buf);
+        let x0 = Playfield::lane_x(area, 4, 0);
+        let mut drawn = 0u16;
+        for y in area.y..judge_row {
+            for dx in 0..NOTE_W {
+                let cell = &buf[(x0 + dx, y)];
+                if cell.fg == color
+                    || cell.bg == color
+                    || cell.fg == dim_color
+                    || cell.bg == dim_color
+                {
+                    drawn += 1;
+                }
+            }
+        }
+        assert!(
+            drawn > 0,
+            "时长 6s 的 LN 在头判后 3s 仍应显示（song_pos < end_time），实际漏画"
+        );
+    }
+
+    #[test]
     fn half_block_boundary_colors_correct() {
         // 回归：旧 set_half 对 `▄` 误用 set_bg（有色下半当 bg），导致 band 顶/底
         // 落奇数像素时颜色颠倒、与邻行拼接留下一条背景空缝（note 中间频繁空缺）。
@@ -875,12 +985,13 @@ mod tests {
         let mut buf = Buffer::empty(area);
         let c = Color::Rgb(255, 0, 0);
         let base = LANE_BG; // 透明半边应填的不透明底色
-        // 下半块：有色下半 = fg；透明上半 = 不透明 base（**不得** Reset，否则跨轨串色）
+                            // 下半块：有色下半 = fg；透明上半 = 不透明 base（**不得** Reset，否则跨轨串色）
         set_half(&mut buf[(1, 1)], Half::Bottom, c, base);
         assert_eq!(buf[(1, 1)].symbol(), "▄");
         assert_eq!(buf[(1, 1)].fg, c, "▄ 的有色下半必须走 fg");
         assert_eq!(
-            buf[(1, 1)].bg, base,
+            buf[(1, 1)].bg,
+            base,
             "▄ 的透明上半必须是不透明 base（Reset 会跨轨串色）"
         );
         assert_ne!(buf[(1, 1)].bg, Color::Reset, "透明半边绝不可 Reset");
@@ -930,8 +1041,18 @@ mod tests {
         let mut buf = Buffer::empty(area);
         let missed = std::collections::HashSet::new();
         let settled = std::collections::HashSet::new();
-        Playfield::new(4, &notes, &m, 0.0, &[], default_lane_colors(), 0, &missed, &settled)
-            .render(area, &mut buf);
+        Playfield::new(
+            4,
+            &notes,
+            &m,
+            0.0,
+            &[],
+            default_lane_colors(),
+            0,
+            &missed,
+            &settled,
+        )
+        .render(area, &mut buf);
         let judge_row = area.bottom() - 3;
         let forbidden = [blue, green, default_lane_colors()[4], Color::Reset];
         let check_lane = |lane: u8, allow: &[Color]| {
@@ -1016,10 +1137,7 @@ mod tests {
                 &settled,
             )
             .render(area, &mut buf);
-            for (lane, set) in [
-                (0u8, &[red, dim_red][..]),
-                (2u8, &[yellow, dim_yellow][..]),
-            ] {
+            for (lane, set) in [(0u8, &[red, dim_red][..]), (2u8, &[yellow, dim_yellow][..])] {
                 let x0 = Playfield::lane_x(area, 4, lane);
                 for y in area.y..judge_row {
                     let mut n = 0u16;
@@ -1079,8 +1197,18 @@ mod tests {
             let mut buf = Buffer::empty(area);
             let missed = std::collections::HashSet::new();
             let settled = std::collections::HashSet::new();
-            Playfield::new(4, &notes, &m, sp, &[], default_lane_colors(), 0, &missed, &settled)
-                .render(area, &mut buf);
+            Playfield::new(
+                4,
+                &notes,
+                &m,
+                sp,
+                &[],
+                default_lane_colors(),
+                0,
+                &missed,
+                &settled,
+            )
+            .render(area, &mut buf);
             for (lane, legal, forbidden_dim, fname) in [
                 (0u8, &legal0[..], dim_yellow, "dim黄"),
                 (2u8, &legal2[..], dim_red, "dim红"),

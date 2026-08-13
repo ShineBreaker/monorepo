@@ -79,112 +79,107 @@ pub fn open_keyboard(
     })
 }
 
-    /// evdev 键码转换（字母/数字/空格/方向键；Linux 键码非连续，显式映射）。
-    fn keycode_to_key(code: KeyCode) -> Option<Key> {
-        use evdev::Key as K;
-        let k = match code {
-            crossterm::event::KeyCode::Char(c) => {
-                let upper = c.to_ascii_uppercase();
-                match upper {
-                    'A' => K::KEY_A,
-                    'B' => K::KEY_B,
-                    'C' => K::KEY_C,
-                    'D' => K::KEY_D,
-                    'E' => K::KEY_E,
-                    'F' => K::KEY_F,
-                    'G' => K::KEY_G,
-                    'H' => K::KEY_H,
-                    'I' => K::KEY_I,
-                    'J' => K::KEY_J,
-                    'K' => K::KEY_K,
-                    'L' => K::KEY_L,
-                    'M' => K::KEY_M,
-                    'N' => K::KEY_N,
-                    'O' => K::KEY_O,
-                    'P' => K::KEY_P,
-                    'Q' => K::KEY_Q,
-                    'R' => K::KEY_R,
-                    'S' => K::KEY_S,
-                    'T' => K::KEY_T,
-                    'U' => K::KEY_U,
-                    'V' => K::KEY_V,
-                    'W' => K::KEY_W,
-                    'X' => K::KEY_X,
-                    'Y' => K::KEY_Y,
-                    'Z' => K::KEY_Z,
-                    '0' => K::KEY_0,
-                    '1' => K::KEY_1,
-                    '2' => K::KEY_2,
-                    '3' => K::KEY_3,
-                    '4' => K::KEY_4,
-                    '5' => K::KEY_5,
-                    '6' => K::KEY_6,
-                    '7' => K::KEY_7,
-                    '8' => K::KEY_8,
-                    '9' => K::KEY_9,
-                    ' ' => K::KEY_SPACE,
-                    _ => return None,
-                }
+/// evdev 键码转换（字母/数字/空格/方向键；Linux 键码非连续，显式映射）。
+fn keycode_to_key(code: KeyCode) -> Option<Key> {
+    use evdev::Key as K;
+    let k = match code {
+        crossterm::event::KeyCode::Char(c) => {
+            let upper = c.to_ascii_uppercase();
+            match upper {
+                'A' => K::KEY_A,
+                'B' => K::KEY_B,
+                'C' => K::KEY_C,
+                'D' => K::KEY_D,
+                'E' => K::KEY_E,
+                'F' => K::KEY_F,
+                'G' => K::KEY_G,
+                'H' => K::KEY_H,
+                'I' => K::KEY_I,
+                'J' => K::KEY_J,
+                'K' => K::KEY_K,
+                'L' => K::KEY_L,
+                'M' => K::KEY_M,
+                'N' => K::KEY_N,
+                'O' => K::KEY_O,
+                'P' => K::KEY_P,
+                'Q' => K::KEY_Q,
+                'R' => K::KEY_R,
+                'S' => K::KEY_S,
+                'T' => K::KEY_T,
+                'U' => K::KEY_U,
+                'V' => K::KEY_V,
+                'W' => K::KEY_W,
+                'X' => K::KEY_X,
+                'Y' => K::KEY_Y,
+                'Z' => K::KEY_Z,
+                '0' => K::KEY_0,
+                '1' => K::KEY_1,
+                '2' => K::KEY_2,
+                '3' => K::KEY_3,
+                '4' => K::KEY_4,
+                '5' => K::KEY_5,
+                '6' => K::KEY_6,
+                '7' => K::KEY_7,
+                '8' => K::KEY_8,
+                '9' => K::KEY_9,
+                ' ' => K::KEY_SPACE,
+                _ => return None,
             }
-            crossterm::event::KeyCode::Enter => K::KEY_ENTER,
-            crossterm::event::KeyCode::Tab => K::KEY_TAB,
-            crossterm::event::KeyCode::Backspace => K::KEY_BACKSPACE,
-            crossterm::event::KeyCode::Esc => K::KEY_ESC,
-            crossterm::event::KeyCode::Left => K::KEY_LEFT,
-            crossterm::event::KeyCode::Right => K::KEY_RIGHT,
-            crossterm::event::KeyCode::Up => K::KEY_UP,
-            crossterm::event::KeyCode::Down => K::KEY_DOWN,
-            crossterm::event::KeyCode::Home => K::KEY_HOME,
-            crossterm::event::KeyCode::End => K::KEY_END,
-            crossterm::event::KeyCode::PageUp => K::KEY_PAGEUP,
-            crossterm::event::KeyCode::PageDown => K::KEY_PAGEDOWN,
-            crossterm::event::KeyCode::Delete => K::KEY_DELETE,
-            crossterm::event::KeyCode::Insert => K::KEY_INSERT,
-            _ => return None,
-        };
-        Some(k)
-    }
-
-    /// 键码 → lane（自由函数，避免与 fetch_events 的可变借用冲突）。
-    fn map_key_code(key_map: &[(Key, u8)], code: u16) -> Option<u8> {
-        let key = Key(code);
-        key_map
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, lane)| *lane)
-    }
-
-    /// evdev 原始键码 → 控制事件（q/Esc/r/Ctrl+C/offset 微调；
-    /// F3 在 evdev 键码表无映射，故不支持切换直方图）。
-    /// `ctrl_held`/`shift_held`：修饰键状态（Ctrl+C 退出、Shift+`-`/`=` 大步微调）。
-    fn code_to_control(code: u16, ctrl_held: bool, shift_held: bool) -> Option<ControlEvent> {
-        use evdev::Key as K;
-        match Key(code) {
-            K::KEY_Q => Some(ControlEvent::Quit),
-            K::KEY_ESC => Some(ControlEvent::Pause),
-            K::KEY_R => Some(ControlEvent::Retry),
-            K::KEY_1 => Some(ControlEvent::Digit(1)),
-            K::KEY_2 => Some(ControlEvent::Digit(2)),
-            K::KEY_3 => Some(ControlEvent::Digit(3)),
-            // raw mode 下 ISIG 被禁用：Ctrl+C 必须在输入层退出（evdev 独占时终端收不到）
-            K::KEY_C if ctrl_held => Some(ControlEvent::Quit),
-            K::KEY_MINUS if shift_held => Some(ControlEvent::OffsetDelta(-10)),
-            K::KEY_MINUS => Some(ControlEvent::OffsetDelta(-1)),
-            K::KEY_EQUAL if shift_held => Some(ControlEvent::OffsetDelta(10)),
-            K::KEY_EQUAL => Some(ControlEvent::OffsetDelta(1)),
-            _ => None,
         }
+        crossterm::event::KeyCode::Enter => K::KEY_ENTER,
+        crossterm::event::KeyCode::Tab => K::KEY_TAB,
+        crossterm::event::KeyCode::Backspace => K::KEY_BACKSPACE,
+        crossterm::event::KeyCode::Esc => K::KEY_ESC,
+        crossterm::event::KeyCode::Left => K::KEY_LEFT,
+        crossterm::event::KeyCode::Right => K::KEY_RIGHT,
+        crossterm::event::KeyCode::Up => K::KEY_UP,
+        crossterm::event::KeyCode::Down => K::KEY_DOWN,
+        crossterm::event::KeyCode::Home => K::KEY_HOME,
+        crossterm::event::KeyCode::End => K::KEY_END,
+        crossterm::event::KeyCode::PageUp => K::KEY_PAGEUP,
+        crossterm::event::KeyCode::PageDown => K::KEY_PAGEDOWN,
+        crossterm::event::KeyCode::Delete => K::KEY_DELETE,
+        crossterm::event::KeyCode::Insert => K::KEY_INSERT,
+        _ => return None,
+    };
+    Some(k)
+}
+
+/// 键码 → lane（自由函数，避免与 fetch_events 的可变借用冲突）。
+fn map_key_code(key_map: &[(Key, u8)], code: u16) -> Option<u8> {
+    let key = Key(code);
+    key_map
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, lane)| *lane)
+}
+
+/// evdev 原始键码 → 控制事件（q/Esc/r/Ctrl+C/offset 微调；
+/// F3 在 evdev 键码表无映射，故不支持切换直方图）。
+/// `ctrl_held`/`shift_held`：修饰键状态（Ctrl+C 退出、Shift+`-`/`=` 大步微调）。
+fn code_to_control(code: u16, ctrl_held: bool, shift_held: bool) -> Option<ControlEvent> {
+    use evdev::Key as K;
+    match Key(code) {
+        K::KEY_Q => Some(ControlEvent::Quit),
+        K::KEY_ESC => Some(ControlEvent::Pause),
+        K::KEY_R => Some(ControlEvent::Retry),
+        K::KEY_1 => Some(ControlEvent::Digit(1)),
+        K::KEY_2 => Some(ControlEvent::Digit(2)),
+        K::KEY_3 => Some(ControlEvent::Digit(3)),
+        // raw mode 下 ISIG 被禁用：Ctrl+C 必须在输入层退出（evdev 独占时终端收不到）
+        K::KEY_C if ctrl_held => Some(ControlEvent::Quit),
+        K::KEY_MINUS if shift_held => Some(ControlEvent::OffsetDelta(-10)),
+        K::KEY_MINUS => Some(ControlEvent::OffsetDelta(-1)),
+        K::KEY_EQUAL if shift_held => Some(ControlEvent::OffsetDelta(10)),
+        K::KEY_EQUAL => Some(ControlEvent::OffsetDelta(1)),
+        _ => None,
     }
+}
 
 /// 打开失败（含 udev 指引；调用方据此回落 Kitty）。
 pub enum EvdevOpenError {
-    Io {
-        source: io::Error,
-        hint: String,
-    },
-    NoDevice {
-        hint: String,
-    },
+    Io { source: io::Error, hint: String },
+    NoDevice { hint: String },
 }
 
 impl std::fmt::Display for EvdevOpenError {
@@ -256,7 +251,10 @@ impl EvdevBackend {
         let mono_delta = now_instant.duration_since(self.instant_epoch);
         let drift = wall_delta.abs_diff(mono_delta);
         if drift > Duration::from_secs(1) {
-            tracing::warn!(drift_ms = drift.as_millis(), "evdev 时钟跳变（NTP 调整？），丢弃本次校准");
+            tracing::warn!(
+                drift_ms = drift.as_millis(),
+                "evdev 时钟跳变（NTP 调整？），丢弃本次校准"
+            );
             self.last_calib = now_instant;
             return;
         }
@@ -303,7 +301,8 @@ impl InputBackend for EvdevBackend {
                     };
                     // 控制键（仅 press）：q/Ctrl+C/微调 → 推入通道（不入 lane 流）
                     if edge == KeyEdge::Down {
-                        if let Some(ctl) = code_to_control(ev.code(), self.ctrl_held, self.shift_held)
+                        if let Some(ctl) =
+                            code_to_control(ev.code(), self.ctrl_held, self.shift_held)
                         {
                             self.controls.lock().unwrap().push_back(ctl);
                             continue;
@@ -311,13 +310,19 @@ impl InputBackend for EvdevBackend {
                     }
                     // 字段级借用（self.device 可变 + self.key_map 等不可变，无冲突）
                     if let Some(lane) = map_key_code(&self.key_map, ev.code()) {
-                        let instant =
-                            convert_ev_time(ev.timestamp(), self.realtime_epoch, self.instant_epoch);
+                        let instant = convert_ev_time(
+                            ev.timestamp(),
+                            self.realtime_epoch,
+                            self.instant_epoch,
+                        );
                         return Ok(Some((instant, lane, edge)));
                     }
                     // 未映射键（Down）：作为「任意键」上报（结算屏任意键退出）
                     if edge == KeyEdge::Down {
-                        self.controls.lock().unwrap().push_back(ControlEvent::AnyKey);
+                        self.controls
+                            .lock()
+                            .unwrap()
+                            .push_back(ControlEvent::AnyKey);
                     }
                 }
             }
@@ -342,7 +347,11 @@ impl InputBackend for EvdevBackend {
 }
 
 /// 换算：事件时刻 = instant_epoch - (realtime_epoch - ev_time)。
-fn convert_ev_time(ev_time: SystemTime, realtime_epoch: SystemTime, instant_epoch: Instant) -> Instant {
+fn convert_ev_time(
+    ev_time: SystemTime,
+    realtime_epoch: SystemTime,
+    instant_epoch: Instant,
+) -> Instant {
     let delta = realtime_epoch
         .duration_since(ev_time)
         .unwrap_or(Duration::ZERO);
@@ -376,11 +385,26 @@ mod tests {
 
     #[test]
     fn keycode_conversion() {
-        assert_eq!(keycode_to_key(crossterm::event::KeyCode::Char('d')), Some(Key::KEY_D));
-        assert_eq!(keycode_to_key(crossterm::event::KeyCode::Char('D')), Some(Key::KEY_D));
-        assert_eq!(keycode_to_key(crossterm::event::KeyCode::Char(' ')), Some(Key::KEY_SPACE));
-        assert_eq!(keycode_to_key(crossterm::event::KeyCode::Char('0')), Some(Key::KEY_0));
-        assert_eq!(keycode_to_key(crossterm::event::KeyCode::Left), Some(Key::KEY_LEFT));
+        assert_eq!(
+            keycode_to_key(crossterm::event::KeyCode::Char('d')),
+            Some(Key::KEY_D)
+        );
+        assert_eq!(
+            keycode_to_key(crossterm::event::KeyCode::Char('D')),
+            Some(Key::KEY_D)
+        );
+        assert_eq!(
+            keycode_to_key(crossterm::event::KeyCode::Char(' ')),
+            Some(Key::KEY_SPACE)
+        );
+        assert_eq!(
+            keycode_to_key(crossterm::event::KeyCode::Char('0')),
+            Some(Key::KEY_0)
+        );
+        assert_eq!(
+            keycode_to_key(crossterm::event::KeyCode::Left),
+            Some(Key::KEY_LEFT)
+        );
         // 不支持的键（如 F 键）→ None（回落 Kitty 或报错）
         assert_eq!(keycode_to_key(crossterm::event::KeyCode::F(3)), None);
     }

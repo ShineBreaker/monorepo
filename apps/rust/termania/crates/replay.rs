@@ -57,7 +57,8 @@ impl Recorder {
             std::fs::create_dir_all(parent).ok();
         }
         let mut f = BufWriter::new(
-            std::fs::File::create(path).with_context(|| format!("创建 .tmr 失败: {}", path.display()))?,
+            std::fs::File::create(path)
+                .with_context(|| format!("创建 .tmr 失败: {}", path.display()))?,
         );
         if let Some(cp) = &self.chart_path {
             writeln!(f, "#chart:{}", cp.display())?;
@@ -74,8 +75,8 @@ impl Recorder {
 
 /// 读取 .tmr：返回 (chart 路径 Option, 事件列表)。
 pub fn load(path: &Path) -> Result<(Option<PathBuf>, Vec<InputEvent>)> {
-    let file = std::fs::File::open(path)
-        .with_context(|| format!("打开 .tmr 失败: {}", path.display()))?;
+    let file =
+        std::fs::File::open(path).with_context(|| format!("打开 .tmr 失败: {}", path.display()))?;
     let reader = std::io::BufReader::new(file);
     let mut chart_path = None;
     let mut events = Vec::new();
@@ -98,7 +99,8 @@ pub fn load(path: &Path) -> Result<(Option<PathBuf>, Vec<InputEvent>)> {
 /// 输出结算与判定计数（两次回放应 bit-identical：确定性输入+确定性引擎）。
 pub fn run(file: PathBuf) -> Result<()> {
     let (chart_path, events) = load(&file)?;
-    let chart_path = chart_path.ok_or_else(|| anyhow::anyhow!(".tmr 缺少 #chart: 头部（无法定位铺面）"))?;
+    let chart_path =
+        chart_path.ok_or_else(|| anyhow::anyhow!(".tmr 缺少 #chart: 头部（无法定位铺面）"))?;
     let chart = parse_chart(&chart_path).context("解析铺面失败")?;
     println!(
         "回放 {}: {} 事件, 铺面 {} - {} [{}] ({}K)",

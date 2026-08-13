@@ -71,13 +71,19 @@ pub fn parse_chart(path: &Path) -> Result<Chart> {
             }
             "Difficulty" => {
                 if let Some(v) = key_value(line, lineno, "HPDrainRate")? {
-                    hp = v.parse().map_err(|_| parse_err(lineno, "HPDrainRate 不是数字"))?;
+                    hp = v
+                        .parse()
+                        .map_err(|_| parse_err(lineno, "HPDrainRate 不是数字"))?;
                 } else if let Some(v) = key_value(line, lineno, "CircleSize")? {
-                    let cs: f32 = v.parse().map_err(|_| parse_err(lineno, "CircleSize 不是数字"))?;
+                    let cs: f32 = v
+                        .parse()
+                        .map_err(|_| parse_err(lineno, "CircleSize 不是数字"))?;
                     // 四舍五入为整数，clamp 1..=9（计划 §3.1）
                     key_count = Some((cs.round() as i64).clamp(1, 9) as u8);
                 } else if let Some(v) = key_value(line, lineno, "OverallDifficulty")? {
-                    od = v.parse().map_err(|_| parse_err(lineno, "OverallDifficulty 不是数字"))?;
+                    od = v
+                        .parse()
+                        .map_err(|_| parse_err(lineno, "OverallDifficulty 不是数字"))?;
                 } else if let Some(v) = key_value(line, lineno, "SliderMultiplier")? {
                     slider_multiplier = v
                         .parse()
@@ -99,9 +105,7 @@ pub fn parse_chart(path: &Path) -> Result<Chart> {
     // Mode 校验（计划 §3.1：必须为 3）
     match mode {
         Some(3) => {}
-        Some(m) => bail!(
-            "不支持的模式: Mode={m}（term-mania 仅支持 osu!mania，Mode 必须为 3）"
-        ),
+        Some(m) => bail!("不支持的模式: Mode={m}（term-mania 仅支持 osu!mania，Mode 必须为 3）"),
         None => bail!("缺少 [General] Mode 字段（Mode 必须为 3）"),
     }
 
@@ -124,7 +128,11 @@ pub fn parse_chart(path: &Path) -> Result<Chart> {
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.lane.cmp(&b.lane))
     });
-    timing.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    timing.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     Ok(Chart {
         meta,
@@ -161,7 +169,10 @@ fn parse_timing_point(line: &str, lineno: usize) -> Result<TimingPoint> {
     if f.len() < 7 {
         return Err(parse_err(lineno, "TimingPoint 字段不足（至少 7 个）"));
     }
-    let time: f64 = f[0].trim().parse().map_err(|_| parse_err(lineno, "time 不是数字"))?;
+    let time: f64 = f[0]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "time 不是数字"))?;
     let beat_length: f64 = f[1]
         .trim()
         .parse()
@@ -174,9 +185,15 @@ fn parse_timing_point(line: &str, lineno: usize) -> Result<TimingPoint> {
         return Err(parse_err(lineno, "beatLength 不是有限数（NaN/inf）"));
     }
     if beat_length == 0.0 {
-        return Err(parse_err(lineno, "beatLength 不能为 0（红线→BPM inf，绿线→SV inf）"));
+        return Err(parse_err(
+            lineno,
+            "beatLength 不能为 0（红线→BPM inf，绿线→SV inf）",
+        ));
     }
-    let meter: u8 = f[2].trim().parse().map_err(|_| parse_err(lineno, "meter 不是整数"))?;
+    let meter: u8 = f[2]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "meter 不是整数"))?;
     let uninherited = match f[6].trim() {
         "1" => true,
         "0" => false,
@@ -196,13 +213,25 @@ fn parse_hit_object(line: &str, lineno: usize, key_count: Option<u8>) -> Result<
     if f.len() < 5 {
         return Err(parse_err(lineno, "HitObject 字段不足（至少 5 个）"));
     }
-    let x: u32 = f[0].trim().parse().map_err(|_| parse_err(lineno, "x 不是整数"))?;
-    let time: f64 = f[2].trim().parse().map_err(|_| parse_err(lineno, "time 不是数字"))?;
+    let x: u32 = f[0]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "x 不是整数"))?;
+    let time: f64 = f[2]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "time 不是数字"))?;
     if !time.is_finite() {
         return Err(parse_err(lineno, "time 不是有限数（NaN/inf）"));
     }
-    let obj_type: u32 = f[3].trim().parse().map_err(|_| parse_err(lineno, "type 不是整数"))?;
-    let _hit_sound: u32 = f[4].trim().parse().map_err(|_| parse_err(lineno, "hitSound 不是整数"))?;
+    let obj_type: u32 = f[3]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "type 不是整数"))?;
+    let _hit_sound: u32 = f[4]
+        .trim()
+        .parse()
+        .map_err(|_| parse_err(lineno, "hitSound 不是整数"))?;
 
     let key_count = key_count.ok_or_else(|| parse_err(lineno, "HitObject 早于 CircleSize 出现"))?;
     // 列公式（官方）：x * key_count / 512 整数除，再 clamp 到 0..key_count-1。
@@ -323,7 +352,8 @@ SliderMultiplier:1.4
     fn parse_minimal_chart() {
         let _dir = std::env::temp_dir();
         let audio = audio_file();
-        let osu = write_tmp(&MINI.replace("audio.mp3", &audio.file_name().unwrap().to_string_lossy()));
+        let osu =
+            write_tmp(&MINI.replace("audio.mp3", &audio.file_name().unwrap().to_string_lossy()));
         let chart = parse_chart(&osu).expect("最小铺面应可解析");
         assert_eq!(chart.key_count, 4);
         assert_eq!(chart.od, 8.0);
@@ -384,9 +414,8 @@ SliderMultiplier:1.4
 
     #[test]
     fn malformed_line_has_number() {
-        let osu = write_tmp(
-            "[General]\nAudioFilename: a.mp3\nMode: 3\n[TimingPoints]\nnot-a-timing\n",
-        );
+        let osu =
+            write_tmp("[General]\nAudioFilename: a.mp3\nMode: 3\n[TimingPoints]\nnot-a-timing\n");
         let err = parse_chart(&osu).unwrap_err();
         assert!(
             format!("{err:#}").contains("第 5 行"),
@@ -472,9 +501,7 @@ SliderMultiplier:1.4
     fn audio_filename_path_traversal_rejected() {
         let _dir = std::env::temp_dir();
         for evil in ["../secret.mp3", "/etc/passwd", "a\\b.mp3", ".."] {
-            let osu = write_tmp(&format!(
-                "[General]\nAudioFilename: {evil}\nMode: 3\n",
-            ));
+            let osu = write_tmp(&format!("[General]\nAudioFilename: {evil}\nMode: 3\n",));
             let err = parse_chart(&osu).unwrap_err();
             assert!(
                 format!("{err:#}").contains("纯文件名"),

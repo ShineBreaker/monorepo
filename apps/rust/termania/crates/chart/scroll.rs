@@ -29,7 +29,11 @@ impl ScrollMap {
         chart_end_ms: f64,
     ) -> Self {
         let mut sorted: Vec<TimingPoint> = timing.to_vec();
-        sorted.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+        sorted.sort_by(|a, b| {
+            a.time
+                .partial_cmp(&b.time)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         // 无 timing 点：退化为默认 BPM=120、SV=1
         if sorted.is_empty() {
@@ -183,7 +187,11 @@ mod tests {
             20.0,
             2000.0,
         );
-        near(map.pos_at(1500.0), 0.056 * k * 1000.0 + 0.112 * k * 500.0, 1e-6);
+        near(
+            map.pos_at(1500.0),
+            0.056 * k * 1000.0 + 0.112 * k * 500.0,
+            1e-6,
+        );
     }
 
     #[test]
@@ -236,7 +244,10 @@ mod tests {
         let song_pos_0 = map.pos_at(0.0); // 0ms → 反向外推为负
         let diff = note_pos - song_pos_0;
         near(diff, rate0 * 1321.0, 1e-6);
-        assert!(diff > 0.0 && song_pos_0 < 0.0, "song_pos 首红线前应为负外推: {song_pos_0}");
+        assert!(
+            diff > 0.0 && song_pos_0 < 0.0,
+            "song_pos 首红线前应为负外推: {song_pos_0}"
+        );
         // 屏幕 16 行 = 32px；diff 应远超屏幕（note 从顶部之上滚入）
         assert!(diff > 32.0, "提前量应大于屏幕高度，实际 {diff}px");
     }

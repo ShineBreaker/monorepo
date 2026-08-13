@@ -4,9 +4,7 @@
 use std::io;
 use std::time::Instant;
 
-use crossterm::event::{
-    KeyboardEnhancementFlags, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
-};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags};
 
 use super::{InputBackend, KeyEdge};
 
@@ -44,8 +42,11 @@ pub fn probe_and_enable() -> bool {
     // 推送增强 flag（不支持方会忽略；后续 Release 事件缺失时由超时扫描兜底）
     let flags = KeyboardEnhancementFlags::REPORT_EVENT_TYPES
         | KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
-    if crossterm::execute!(std::io::stdout(), crossterm::event::PushKeyboardEnhancementFlags(flags))
-        .is_err()
+    if crossterm::execute!(
+        std::io::stdout(),
+        crossterm::event::PushKeyboardEnhancementFlags(flags)
+    )
+    .is_err()
     {
         tracing::warn!("推送 Kitty 增强 flag 失败，降级普通模式");
         return false;
@@ -154,7 +155,10 @@ impl InputBackend for KittyBackend {
                 // 未映射的普通按键（Press）：作为「任意键」上报（结算屏任意键退出；
                 // 游玩/暂停中由主线程忽略）。Repeat 已在 map_key 丢弃。
                 if key.kind == KeyEventKind::Press {
-                    self.controls.lock().unwrap().push_back(super::ControlEvent::AnyKey);
+                    self.controls
+                        .lock()
+                        .unwrap()
+                        .push_back(super::ControlEvent::AnyKey);
                 }
             }
         }
@@ -204,7 +208,10 @@ mod tests {
     #[test]
     fn repeat_dropped_and_unmapped_ignored() {
         let b = backend_with(vec![(KeyCode::Char('d'), 0)]);
-        assert_eq!(b.map_key(key(KeyCode::Char('d'), KeyEventKind::Repeat)), None);
+        assert_eq!(
+            b.map_key(key(KeyCode::Char('d'), KeyEventKind::Repeat)),
+            None
+        );
         assert_eq!(
             b.map_key(key(KeyCode::Char('x'), KeyEventKind::Press)),
             None

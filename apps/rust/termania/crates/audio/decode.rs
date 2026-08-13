@@ -31,8 +31,8 @@ impl DecodedAudio {
 // interleave 写入按帧×声道双重索引，迭代器形式可读性更差，允许该 lint。
 #[allow(clippy::needless_range_loop)]
 pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
-    let file = std::fs::File::open(path)
-        .with_context(|| format!("打开音频失败: {}", path.display()))?;
+    let file =
+        std::fs::File::open(path).with_context(|| format!("打开音频失败: {}", path.display()))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
@@ -40,7 +40,12 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .with_context(|| format!("无法识别音频格式: {}", path.display()))?;
     let mut format = probed.format;
 
@@ -64,9 +69,7 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<DecodedAudio> {
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
-            Err(SymphoniaError::IoError(e))
-                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
+            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break
             }
             Err(e) => return Err(anyhow::anyhow!("读取音频包失败: {e}")),
@@ -141,14 +144,9 @@ fn resample_interleaved(
 ) -> Result<Vec<f32>> {
     use rubato::{FftFixedIn, Resampler};
 
-    let mut resampler = FftFixedIn::<f32>::new(
-        src_rate as usize,
-        target_rate as usize,
-        4096,
-        1,
-        channels,
-    )
-    .map_err(|e| anyhow::anyhow!("创建重采样器失败: {e}"))?;
+    let mut resampler =
+        FftFixedIn::<f32>::new(src_rate as usize, target_rate as usize, 4096, 1, channels)
+            .map_err(|e| anyhow::anyhow!("创建重采样器失败: {e}"))?;
 
     // 平面化
     let src_frames = pcm.len() / channels;
@@ -282,14 +280,23 @@ mod tests {
     fn decode_mono_wav_duplicates_to_stereo() {
         // 审查 should-fix 回归：mono 解码端到端正确（时长/声道/样本数）
         let path = std::env::temp_dir().join(format!("tm-decode-mono-{}.wav", std::process::id()));
-        write_wav(&path, 1, 8000, &[100, -100, 200, -200, 300, -300, 400, -400]);
+        write_wav(
+            &path,
+            1,
+            8000,
+            &[100, -100, 200, -200, 300, -300, 400, -400],
+        );
         let dec = decode_file(&path, 8000).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(dec.channels, 2);
         assert_eq!(dec.sample_rate, 8000);
         // 8 mono 帧 → 8 立体声帧 = 16 交错样本；时长 = 1ms
         assert_eq!(dec.samples.len(), 16);
-        assert!((dec.duration_ms() - 1.0).abs() < 1e-6, "实际 {}", dec.duration_ms());
+        assert!(
+            (dec.duration_ms() - 1.0).abs() < 1e-6,
+            "实际 {}",
+            dec.duration_ms()
+        );
         // mono 复制：每帧两声道相等
         assert_eq!(dec.samples[0], dec.samples[1]);
         assert_eq!(dec.samples[2], dec.samples[3]);
@@ -315,6 +322,10 @@ mod tests {
             (frames as f64 - expected).abs() / expected < 0.02,
             "16kHz 帧数应 ≈ {expected}，实际 {frames}"
         );
-        assert!((dec.duration_ms() - 4096.0).abs() < 100.0, "实际 {}", dec.duration_ms());
+        assert!(
+            (dec.duration_ms() - 4096.0).abs() < 100.0,
+            "实际 {}",
+            dec.duration_ms()
+        );
     }
 }

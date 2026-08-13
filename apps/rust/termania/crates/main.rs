@@ -92,7 +92,9 @@ fn main() -> Result<()> {
             no_audio,
         } => main_loop::run_clock_test(chart, seconds, no_audio),
         Command::Replay { file } => replay::run(file),
-        Command::Menu { dir } => main_loop::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw),
+        Command::Menu { dir } => {
+            main_loop::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw)
+        }
         Command::Calibrate { bpm } => calibrate::run_calibrate(bpm, cli.full_redraw),
     }
 }

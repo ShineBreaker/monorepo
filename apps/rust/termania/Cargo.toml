@@ -39,3 +39,4 @@ evdev = { version = "0.12", optional = true }
 lto = true
 codegen-units = 1
 strip = true
+panic = "abort"
