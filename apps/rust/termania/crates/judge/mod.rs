@@ -14,13 +14,8 @@ use self::windows::{Judgement, JudgementWindows, WindowsOverride};
 /// 音符判定状态机：Pending（等头判）→ Holding（LN 等尾）。
 #[derive(Debug)]
 pub enum NoteState {
-    Pending {
-        note: Note,
-    },
-    Holding {
-        note: Note,
-        head_judgement: Judgement,
-    },
+    Pending { note: Note },
+    Holding { note: Note },
 }
 
 /// 一次判定事件（供 HUD 判定字与 hitsound 触发）。
@@ -51,6 +46,9 @@ pub struct Judge {
     score: score::ScoreState,
     /// LN 尾判宽限（ms）：松键时间提前该值内仍按原窗口判定（计划 §3.4 差异记录）
     ln_release_leniency_ms: f64,
+    /// 判定总偏移（audio + visual 合成，由 `crate::offset::Offset` 在主循环算好传入）：
+    /// 判定时刻在 Judge 内部闭合，调用方不再逐次传参（消除形参与实参语义漂移）。
+    judge_offset: f64,
     /// 已判 Miss 的音符（lane, note.time）——渲染端将其整体变灰（用户需求）
     missed: std::collections::HashSet<(u8, u64)>,
     /// 已结算命中的音符（lane, note.time）：LN 头判+尾判均完成、已出队且非 miss。
@@ -61,12 +59,13 @@ pub struct Judge {
 }
 
 impl Judge {
-    /// 按 key_count 建列；OD 决定窗口（可被配置覆盖）。
+    /// 按 key_count 建列；OD 决定窗口（可被配置覆盖）；judge_offset 为判定总偏移。
     pub fn new(
         key_count: u8,
         od: f32,
         windows_override: Option<WindowsOverride>,
         ln_release_leniency_ms: f64,
+        judge_offset: f64,
     ) -> Self {
         let base = JudgementWindows::from_od(od);
         let windows = windows_override.map(|o| o.apply(base)).unwrap_or(base);
@@ -75,9 +74,15 @@ impl Judge {
             windows,
             score: score::ScoreState::new(),
             ln_release_leniency_ms,
+            judge_offset,
             missed: std::collections::HashSet::new(),
             settled_hits: std::collections::HashSet::new(),
         }
+    }
+
+    /// 更新判定总偏移（游戏内 `-`/`=` 微调后由主循环同步）。
+    pub fn set_judge_offset(&mut self, offset: f64) {
+        self.judge_offset = offset;
     }
 
     /// 已判 Miss 的音符（lane, note.time）：渲染端整体变灰（头/尾 miss 均计入）。
@@ -101,13 +106,14 @@ impl Judge {
         }
     }
 
-    /// 处理一个输入事件（offset 已在调用方加好：`event.song_time_ms + audio_offset`）。
-    pub fn handle_event(&mut self, event: InputEvent, audio_offset_ms: f64) -> Option<JudgeEvent> {
+    /// 处理一个输入事件。判定时刻 = `event.song_time_ms + judge_offset`（偏移在
+    /// Judge 内部闭合，构造 / `set_judge_offset` 时已传入）。
+    pub fn handle_event(&mut self, event: InputEvent) -> Option<JudgeEvent> {
         let lane = event.lane as usize;
         if lane >= self.lanes.len() {
             return None;
         }
-        let judge_time = event.song_time_ms + audio_offset_ms;
+        let judge_time = event.song_time_ms + self.judge_offset;
         match event.kind {
             KeyEdge::Down => {
                 // 找队首 Pending：窗内有值则判（osu!mania 行为：只认队首，先到先判）
@@ -141,7 +147,6 @@ impl Judge {
                     }
                     crate::chart::model::NoteKind::Hold { .. } => {
                         // 头判：转入 Holding（ACC 记一次头判）
-                        let head_judgement = j;
                         let hitsound = note.hitsound.clone();
                         self.score.record(j, false);
                         self.score.record_dev(offset); // 校准：头判偏差
@@ -150,10 +155,7 @@ impl Judge {
                             NoteState::Pending { note } => note.clone(),
                             _ => unreachable!(),
                         };
-                        *state = NoteState::Holding {
-                            note,
-                            head_judgement,
-                        };
+                        *state = NoteState::Holding { note };
                         Some(JudgeEvent::Hit {
                             judgement: j,
                             lane: event.lane,
@@ -209,7 +211,9 @@ impl Judge {
     /// 超时扫描：`now > note.time + W_miss` 未命中 → Miss 并出队（计划 §3.4 第 2 条）。
     /// Holding 也在此扫描：release 缺失/不可信时由本路径兜底判 Miss
     /// （兑现 HUD「LN 尾判靠超时 Miss」的承诺）。
+    /// `now_ms` 传**未加偏移**的 song_pos，偏移在内部闭合。
     pub fn miss_scan(&mut self, now_ms: f64) -> Vec<JudgeEvent> {
+        let now_ms = now_ms + self.judge_offset;
         let mut events = Vec::new();
         for (lane_idx, q) in self.lanes.iter_mut().enumerate() {
             while let Some(state) = q.front() {
@@ -271,7 +275,7 @@ mod tests {
     }
 
     fn judge() -> Judge {
-        Judge::new(4, 8.0, None, 0.0)
+        Judge::new(4, 8.0, None, 0.0, 0.0)
     }
 
     #[test]
@@ -279,7 +283,7 @@ mod tests {
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
         let ev = j
-            .handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down))
             .unwrap();
         assert_eq!(
             ev,
@@ -302,7 +306,7 @@ mod tests {
         j.load_chart(&[note(0, 1000.0)]);
         // +16.0ms（MAX 窗 16.5 内）
         let ev = j
-            .handle_event(InputEvent::new(1016.0, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1016.0, 0, KeyEdge::Down))
             .unwrap();
         assert_eq!(
             ev,
@@ -318,7 +322,7 @@ mod tests {
         j.load_chart(&[note(0, 1000.0)]);
         // +16.5ms 边界 → 仍 MAX
         let ev = j
-            .handle_event(InputEvent::new(1016.5, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1016.5, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(
             ev,
@@ -331,7 +335,7 @@ mod tests {
         j.load_chart(&[note(0, 1000.0)]);
         // +16.5001ms → 300（边界外一层）
         let ev = j
-            .handle_event(InputEvent::new(1016.5001, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1016.5001, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(
             ev,
@@ -344,7 +348,7 @@ mod tests {
         j.load_chart(&[note(0, 1000.0)]);
         // -16.5ms → MAX
         let ev = j
-            .handle_event(InputEvent::new(983.5, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(983.5, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(
             ev,
@@ -361,7 +365,7 @@ mod tests {
         j.load_chart(&[note(0, 1000.0)]);
         // 提前 500ms 空击：不破连击、不扣血、音符保留
         let ev = j
-            .handle_event(InputEvent::new(500.0, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(500.0, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(ev, JudgeEvent::GhostTap { .. }));
         assert_eq!(j.score().combo, 0);
@@ -369,7 +373,7 @@ mod tests {
         assert_eq!(j.score().total_judgements(), 0);
         // 音符还在：正确时机仍可判
         let ev = j
-            .handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(
             ev,
@@ -408,11 +412,11 @@ mod tests {
         let mut j = judge();
         j.load_chart(&[hold(1, 1000.0, 2000.0)]);
         // 头判 MAX
-        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down));
         assert_eq!(j.score().n_max, 1);
         // 尾判 MAX
         let ev = j
-            .handle_event(InputEvent::new(2000.0, 1, KeyEdge::Up), 0.0)
+            .handle_event(InputEvent::new(2000.0, 1, KeyEdge::Up))
             .unwrap();
         assert_eq!(
             ev,
@@ -433,10 +437,10 @@ mod tests {
     fn hold_release_early_misses() {
         let mut j = judge();
         j.load_chart(&[hold(1, 1000.0, 2000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down));
         // 提前 400ms 松键：offset=-400 超出 50 窗（127）→ 尾判 Miss（计划 §3.4）
         let ev = j
-            .handle_event(InputEvent::new(1600.0, 1, KeyEdge::Up), 0.0)
+            .handle_event(InputEvent::new(1600.0, 1, KeyEdge::Up))
             .unwrap();
         assert!(matches!(
             ev,
@@ -454,10 +458,10 @@ mod tests {
     fn hold_release_within_window_ok() {
         let mut j = judge();
         j.load_chart(&[hold(1, 1000.0, 2000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down));
         // 提前 100ms：offset=-100 → 100 判定（50 窗 127 内）
         let ev = j
-            .handle_event(InputEvent::new(1900.0, 1, KeyEdge::Up), 0.0)
+            .handle_event(InputEvent::new(1900.0, 1, KeyEdge::Up))
             .unwrap();
         assert!(matches!(
             ev,
@@ -473,7 +477,7 @@ mod tests {
     fn hold_tail_timeout_misses() {
         let mut j = judge();
         j.load_chart(&[hold(1, 1000.0, 2000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 1, KeyEdge::Down));
         // end_time + W_miss = 2164 后未松键 → 尾 Miss（严格大于）
         assert!(j.miss_scan(2164.0).is_empty());
         let evs = j.miss_scan(2164.0001);
@@ -486,7 +490,7 @@ mod tests {
     fn up_without_hold_ignored() {
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
-        let ev = j.handle_event(InputEvent::new(500.0, 0, KeyEdge::Up), 0.0);
+        let ev = j.handle_event(InputEvent::new(500.0, 0, KeyEdge::Up));
         assert!(ev.is_none());
         assert_eq!(j.score().total_judgements(), 0);
     }
@@ -497,13 +501,13 @@ mod tests {
         j.load_chart(&[note(0, 1000.0), note(0, 1500.0)]);
         // 第二个音符时机按下但第一个还没判 → 空击（只认队首，先到先判）
         let ev = j
-            .handle_event(InputEvent::new(1500.0, 0, KeyEdge::Down), 0.0)
+            .handle_event(InputEvent::new(1500.0, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(ev, JudgeEvent::GhostTap { .. }));
         // 正确顺序判第一个
-        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
         assert_eq!(j.score().n_max, 1);
-        j.handle_event(InputEvent::new(1500.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1500.0, 0, KeyEdge::Down));
         assert_eq!(j.score().n_max, 2);
     }
 
@@ -513,13 +517,13 @@ mod tests {
         // 不进 missed，出队后队首不再 Holding。
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
         assert!(
             matches!(j.lanes[0].front(), Some(NoteState::Holding { .. })),
             "头判后队首应为 Holding"
         );
         let ev = j
-            .handle_event(InputEvent::new(2000.0, 0, KeyEdge::Up), 0.0)
+            .handle_event(InputEvent::new(2000.0, 0, KeyEdge::Up))
             .unwrap();
         assert!(
             matches!(
@@ -547,7 +551,7 @@ mod tests {
         // 到 end_time + W_miss 后由 miss_scan 兜底判 Miss（兑现 HUD「靠超时 Miss」）。
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
         // 到尾点也不自动 MAX（不再有 finish_hold 轮询抢判）
         assert!(j.miss_scan(2000.0).is_empty(), "到尾点未超 W_miss 不应判");
         assert_eq!(j.score().n_max, 1, "到尾点不应自动加尾判 MAX");
@@ -574,7 +578,7 @@ mod tests {
         let mut j = judge();
         j.load_chart(&[hold(0, 1000.0, 2000.0), note(0, 3000.0)]);
         assert!(j.lanes[0].front().is_some());
-        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
         assert!(
             matches!(j.lanes[0].front(), Some(NoteState::Holding { .. })),
             "头判后队首应 Holding"
@@ -586,7 +590,7 @@ mod tests {
         // Tap 命中也记 settled_hits（渲染统一消隐），不进 missed
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
-        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
+        j.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
         assert!(
             j.settled_hits().contains(&(0, 1000u64)),
             "Tap 命中应记 settled_hits"
@@ -605,8 +609,8 @@ mod tests {
         // 尾判 miss（松开超窗）
         let mut j2 = judge();
         j2.load_chart(&[hold(0, 1000.0, 2000.0)]);
-        j2.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down), 0.0);
-        j2.handle_event(InputEvent::new(1500.0, 0, KeyEdge::Up), 0.0); // 提前 500ms 松
+        j2.handle_event(InputEvent::new(1000.0, 0, KeyEdge::Down));
+        j2.handle_event(InputEvent::new(1500.0, 0, KeyEdge::Up)); // 提前 500ms 松
         assert!(j2.missed().contains(&(0, 1000u64)), "尾判 miss 应记录");
     }
 
@@ -614,9 +618,10 @@ mod tests {
     fn audio_offset_applied_at_judge_side() {
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
-        // audio_offset=+50：事件 song_time 950 + 50 = 1000 → MAX（偏移在 Judge 侧加）
+        // judge_offset=+50：事件 song_time 950 + 50 = 1000 → MAX（偏移在 Judge 内部加）
+        j.set_judge_offset(50.0);
         let ev = j
-            .handle_event(InputEvent::new(950.0, 0, KeyEdge::Down), 50.0)
+            .handle_event(InputEvent::new(950.0, 0, KeyEdge::Down))
             .unwrap();
         assert!(matches!(
             ev,
@@ -640,9 +645,10 @@ mod tests {
 
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
+        j.set_judge_offset(judge_offset);
         let song_time = 1000.0 - visual + reaction;
         let ev = j
-            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), judge_offset)
+            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down))
             .unwrap();
         assert!(
             matches!(
@@ -659,8 +665,9 @@ mod tests {
         // 对照：visual 不同步判定（旧行为 judge_offset = audio）→ 偏差 -visual → 非 MAX
         let mut j = judge();
         j.load_chart(&[note(0, 1000.0)]);
+        j.set_judge_offset(audio);
         let ev = j
-            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down), audio)
+            .handle_event(InputEvent::new(song_time, 0, KeyEdge::Down))
             .unwrap();
         assert!(
             !matches!(
@@ -705,7 +712,7 @@ mod tests {
         while cursor < events.len() {
             time += 1.0;
             for ev in crate::autoplay::due(&events, &mut cursor, time, 0.0) {
-                j.handle_event(*ev, 0.0);
+                j.handle_event(*ev);
             }
             j.miss_scan(time);
         }

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::chart::model::Note;
 use crate::chart::parser::parse_chart;
 use crate::input::InputEvent;
 use crate::judge::{Judge, JudgeEvent};
@@ -40,11 +41,6 @@ impl Recorder {
     /// 记录一个进入 Judge 的事件（在合并排序之后调用，保证时序与判定一致）。
     pub fn record(&mut self, ev: InputEvent) {
         self.events.push(ev);
-    }
-
-    /// 已记录事件数（诊断用）。
-    pub fn len(&self) -> usize {
-        self.events.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -112,23 +108,16 @@ pub fn run(file: PathBuf) -> Result<()> {
         chart.key_count
     );
 
-    let mut judge = Judge::new(chart.key_count, chart.od, None, 0.0);
+    let mut judge = Judge::new(chart.key_count, chart.od, None, 0.0, 0.0);
     judge.load_chart(&chart.notes);
     let mut cursor = 0usize;
-    let end_time = chart
-        .notes
-        .iter()
-        .map(|n| match n.kind {
-            crate::chart::model::NoteKind::Hold { end_time } => end_time,
-            _ => n.time,
-        })
-        .fold(0.0, f64::max);
+    let end_time = chart.notes.iter().map(Note::end_time).fold(0.0, f64::max);
     // 0.5ms 步进模拟帧循环（确定性）
     let mut t = -2000.0f64;
     let mut judgements: Vec<JudgeEvent> = Vec::new();
     while t <= end_time + 3000.0 {
         for ev in crate::autoplay::due(&events, &mut cursor, t, 0.0) {
-            if let Some(je) = judge.handle_event(*ev, 0.0) {
+            if let Some(je) = judge.handle_event(*ev) {
                 judgements.push(je);
             }
         }

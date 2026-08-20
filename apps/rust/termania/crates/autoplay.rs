@@ -37,16 +37,18 @@ pub fn plan_events(chart: &Chart) -> Vec<InputEvent> {
     events
 }
 
-/// 到点注入：主线程每帧调用，返回 `song_pos + audio_offset >= event.time` 的到期事件。
-/// 注入条件等价于「判定偏移目标为 0」（REVIEW 已验证）。
+/// 到点注入：主线程每帧调用，返回 `song_pos + judge_offset >= event.time` 的到期事件。
+/// `judge_offset_ms` 为判定总偏移（audio + visual 合成），注入条件等价于
+/// 「判定偏移目标为 0」：注入的 event 时间戳在主循环再预减同一偏移，
+/// Judge 内部加回后恰为音符时刻（一减一加对称，改动须成对）。
 pub fn due<'a>(
     events: &'a [InputEvent],
     cursor: &mut usize,
     song_pos_ms: f64,
-    audio_offset_ms: f64,
+    judge_offset_ms: f64,
 ) -> &'a [InputEvent] {
     let start = *cursor;
-    while *cursor < events.len() && song_pos_ms + audio_offset_ms >= events[*cursor].song_time_ms {
+    while *cursor < events.len() && song_pos_ms + judge_offset_ms >= events[*cursor].song_time_ms {
         *cursor += 1;
     }
     &events[start..*cursor]
@@ -83,7 +85,6 @@ mod tests {
                 time: 0.0,
                 beat_length: 500.0,
                 uninherited: true,
-                meter: 4,
             }],
             audio_path: PathBuf::new(),
             dir: PathBuf::new(),
