@@ -67,7 +67,7 @@ impl Mixer {
     /// 回调内零分配、零锁（触发队列为非阻塞 SPSC pop；vDSO clock_gettime）。
     pub fn mix(&mut self, out: &mut [f32], frames: usize) {
         // 消费触发命令 → 占空闲 voice
-        let now_ns = mono_now_ns();
+        let now_ns = crate::util::mono_now_ns();
         while let Some(t) = self.trigger_rx.try_pop() {
             let delay = now_ns.saturating_sub(t.wall_ns);
             self.last_trigger_delay_ns
@@ -121,18 +121,6 @@ impl Mixer {
     }
 }
 
-/// 单调时钟纳秒（vDSO，回调内可调用）。
-fn mono_now_ns() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe {
-        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
-    }
-    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
-}
-
 impl Default for Mixer {
     fn default() -> Self {
         let (_, rx) = ringbuf::HeapRb::<Trigger>::new(64).split();
@@ -174,13 +162,13 @@ mod tests {
         tx.try_push(Trigger {
             sample_id: 0,
             volume: 1.0,
-            wall_ns: mono_now_ns(),
+            wall_ns: crate::util::mono_now_ns(),
         })
         .unwrap();
         tx.try_push(Trigger {
             sample_id: 0,
             volume: 1.0,
-            wall_ns: mono_now_ns(),
+            wall_ns: crate::util::mono_now_ns(),
         })
         .unwrap();
         let mut out = [0.0f32; 8];

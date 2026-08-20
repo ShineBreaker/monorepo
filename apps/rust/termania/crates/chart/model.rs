@@ -8,6 +8,8 @@ pub struct Chart {
     /// 列数（CircleSize 四舍五入，1..=9，常用 4/7）
     pub key_count: u8,
     pub od: f32,
+    /// HP 值（.osu 格式映射；游戏 fail 曲线未消费，仅 parser 测试断言锚点）
+    #[allow(dead_code)]
     pub hp: f32,
     /// 基础 SV（SliderMultiplier，缺省 1.4），滚动计算必需
     pub slider_multiplier: f64,
@@ -46,6 +48,16 @@ pub struct Note {
     pub hitsound: HitSoundRef,
 }
 
+impl Note {
+    /// 音符结束时刻：Tap→自身 time，Hold→end_time（渲染/收尾统一边界）。
+    pub fn end_time(&self) -> f64 {
+        match self.kind {
+            NoteKind::Tap => self.time,
+            NoteKind::Hold { end_time } => end_time,
+        }
+    }
+}
+
 /// 最小可用 hitsound 引用（计划 0.3 Non-Goals：不做完整继承链）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HitSoundRef {
@@ -63,17 +75,4 @@ pub struct TimingPoint {
     pub beat_length: f64,
     /// true=红线(BPM)，false=绿线(SV)
     pub uninherited: bool,
-    pub meter: u8,
-}
-
-impl TimingPoint {
-    /// 红线：BPM = 60000 / beatLength；绿线：sv_mult = -100 / beatLength
-    pub fn bpm(&self) -> f64 {
-        debug_assert!(self.uninherited);
-        60000.0 / self.beat_length
-    }
-    pub fn sv_mult(&self) -> f64 {
-        debug_assert!(!self.uninherited);
-        -100.0 / self.beat_length
-    }
 }

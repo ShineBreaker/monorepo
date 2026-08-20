@@ -92,6 +92,8 @@ impl FrameStats {
     }
 
     /// 分位数（ms）：排序后取 p 分位；样本不足时返回最大样本。
+    /// （生产路径用批量版 `percentiles`；本方法留作测试锚点验证分位语义。）
+    #[cfg(test)]
     pub fn percentile(&self, p: f32) -> f32 {
         if self.count == 0 {
             return 0.0;
@@ -118,6 +120,7 @@ impl FrameStats {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn avg(&self) -> f32 {
         if self.count == 0 {
             return 0.0;
@@ -173,8 +176,6 @@ pub struct Hud<'a> {
     /// Kitty 协议可用（false → LN 尾判不可靠警告）
     pub kitty_ok: bool,
     pub score: &'a ScoreState,
-    /// 最近判定事件（JudgementBubble 用；主循环负责 0.8s 衰减裁剪）
-    pub recent_judgements: &'a VecDeque<(JudgeEvent, f64)>,
     /// 暂停中（状态行显示）
     pub paused: bool,
     /// 最近 hitsound 触发延迟（ms，F3 显示）

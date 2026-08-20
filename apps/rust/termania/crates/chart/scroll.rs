@@ -133,7 +133,6 @@ mod tests {
             time,
             beat_length,
             uninherited,
-            meter: 4,
         }
     }
 

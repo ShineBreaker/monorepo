@@ -54,6 +54,7 @@ impl ScoreState {
     }
 
     /// SS 条件（autoplay 回归用）：acc == 100% 且全 MAX。
+    #[cfg(test)]
     pub fn is_ss(&self) -> bool {
         self.n_miss == 0
             && self.n_50 == 0

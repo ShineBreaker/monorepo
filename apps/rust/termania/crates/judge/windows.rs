@@ -20,18 +20,6 @@ pub enum Judgement {
 }
 
 impl Judgement {
-    /// ACC 分值（320 分制）。
-    pub fn acc_value(self) -> u32 {
-        match self {
-            Judgement::Max => 320,
-            Judgement::Perfect300 => 300,
-            Judgement::Good200 => 200,
-            Judgement::Ok100 => 100,
-            Judgement::Meh50 => 50,
-            Judgement::Miss => 0,
-        }
-    }
-
     /// 显示名（判定字）。
     pub fn label(self) -> &'static str {
         match self {
@@ -85,11 +73,6 @@ impl JudgementWindows {
         } else {
             None
         }
-    }
-
-    /// Miss 阈值判定：`offset > W_miss` 即 Miss（与 `judge_offset` 的 None 一致）。
-    pub fn is_miss(&self, offset_ms: f64) -> bool {
-        offset_ms.abs() > self.miss
     }
 }
 
@@ -146,8 +129,6 @@ mod tests {
         assert_eq!(w.judge_offset(127.0), Some(Judgement::Meh50));
         assert_eq!(w.judge_offset(127.0001), None);
         assert_eq!(w.judge_offset(164.0), None);
-        assert!(w.is_miss(164.0001)); // 超过 Miss 阈值
-        assert!(!w.is_miss(164.0));
     }
 
     #[test]

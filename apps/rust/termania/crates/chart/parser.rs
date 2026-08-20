@@ -190,10 +190,6 @@ fn parse_timing_point(line: &str, lineno: usize) -> Result<TimingPoint> {
             "beatLength 不能为 0（红线→BPM inf，绿线→SV inf）",
         ));
     }
-    let meter: u8 = f[2]
-        .trim()
-        .parse()
-        .map_err(|_| parse_err(lineno, "meter 不是整数"))?;
     let uninherited = match f[6].trim() {
         "1" => true,
         "0" => false,
@@ -203,7 +199,6 @@ fn parse_timing_point(line: &str, lineno: usize) -> Result<TimingPoint> {
         time,
         beat_length,
         uninherited,
-        meter,
     })
 }
 

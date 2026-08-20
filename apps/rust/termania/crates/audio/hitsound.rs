@@ -50,10 +50,6 @@ impl HitsoundBank {
         self.samples.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.samples.is_empty()
-    }
-
     pub fn samples(&self) -> &[Arc<[f32]>] {
         &self.samples
     }
@@ -168,20 +164,6 @@ pub fn load_bank(chart_dir: &Path, music_filename: &str, target_rate: u32) -> Re
     })
 }
 
-/// 生成 0.5s 的合成命中音（无样本文件的 fallback，便于无声卡/无素材环境验证混音路径）。
-pub fn synth_hit(target_rate: u32) -> Arc<[f32]> {
-    let frames = (target_rate as usize) / 2; // 0.5s
-    let mut v = Vec::with_capacity(frames * 2);
-    for i in 0..frames {
-        let t = i as f32 / target_rate as f32;
-        let env = (1.0 - t / 0.5).max(0.0);
-        let s = (t * 880.0 * std::f32::consts::TAU).sin() * 0.4 * env;
-        v.push(s);
-        v.push(s);
-    }
-    Arc::from(v)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,12 +213,6 @@ mod tests {
             drum_hitnormal: None,
         };
         assert_eq!(bank_empty.id_for(&hs4), None);
-    }
-
-    #[test]
-    fn synth_hit_has_stereo_length() {
-        let s = synth_hit(48_000);
-        assert_eq!(s.len(), 48_000); // 0.5s × 48000 × 2ch
     }
 
     #[test]
