@@ -400,7 +400,13 @@ fn run_frame_loop(
                 }
             }
 
-            let song_pos = clock.song_pos_ms();
+            // 歌曲位置用插值基准：直读 song_pos_ms() 的粒度是音频回调周期
+            // （设备默认缓冲，常 ≥10ms），大于帧周期（120fps≈8.3ms）→ 连续帧
+            // 读到重复值，note 动画呈台阶式顿挫（fps 日志反映不出——帧间隔
+            // 完美但位置不平滑）。wall_to_song_ms 按快照对插值/外推：纳秒粒度
+            // 连续，斜率 = 实际播放速率（含时钟漂移修正），平滑且与音频同步。
+            // 暂停时两者都返回冻结值；健康检查仍用直读值（见下方）。
+            let song_pos = clock.wall_to_song_ms(Instant::now());
 
             // 控制事件：q 退出；Esc 暂停/恢复；F3 切换直方图
             ctl_buf.clear();
@@ -539,13 +545,16 @@ fn run_frame_loop(
                 // （冻结或 <40% 墙钟——无声卡/虚拟设备回调不触发或节奏畸形的兜底）
                 // → 降级墙钟模拟（保留进度续跑），保证可玩。每 5s 采样一次。
                 if !audio_fallback && !audio_stalled {
+                    // 健康检查用直读 played_samples：插值基准在回调冻结时会按旧
+                    // 斜率继续外推，掩盖冻结；只有直读值能反映回调真实停摆。
+                    let song_pos_raw = clock.song_pos_ms();
                     match last_pos_change {
                         Some((lp, t)) => {
                             let elapsed = t.elapsed().as_secs_f64();
                             if elapsed >= 5.0 {
-                                let delta = song_pos - lp;
+                                let delta = song_pos_raw - lp;
                                 // 阈值 0.85：推进 <85% 墙钟即视为时钟异常（真实音频时钟偏差 <15%）
-                                if delta < elapsed * 1000.0 * 0.85 && song_pos < total_ms {
+                                if delta < elapsed * 1000.0 * 0.85 && song_pos_raw < total_ms {
                                     tracing::warn!(
                                         song_pos,
                                         delta_ms = delta,
@@ -561,11 +570,11 @@ fn run_frame_loop(
                                         tracing::info!("降级后已暂停音频流（回调停止）");
                                     }
                                 }
-                                last_pos_change = Some((song_pos, Instant::now()));
+                                last_pos_change = Some((song_pos_raw, Instant::now()));
                             }
                         }
                         None => {
-                            last_pos_change = Some((song_pos, Instant::now()));
+                            last_pos_change = Some((song_pos_raw, Instant::now()));
                         }
                     }
                 }

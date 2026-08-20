@@ -192,6 +192,33 @@ mod tests {
         );
     }
 
+    /// 渲染基准（`wall_to_song_ms`）vs 直读（`song_pos_ms`）的平滑性差异：
+    /// 音频回调按设备周期台阶式推进 `played_samples`，帧周期（120fps≈8.3ms）
+    /// 小于回调周期（此处模拟 12ms）时，直读出现「跳-停-跳」台阶；插值基准
+    /// 在快照对之间线性插值、其后按斜率外推，逐帧连续推进——主循环渲染/
+    /// 判定改用插值值、健康检查保留直读值的依据（见 main_loop 帧首注释）。
+    #[test]
+    fn wall_to_song_smooth_across_callback_steps() {
+        let c = AudioClock::new(44_100);
+        let t0 = Instant::now();
+        // 两次回调快照：墙钟 0 与 12ms，样本数 0 与 529（=12ms@44100）
+        c.publish(0, 0);
+        c.publish(12_000_000, 529);
+        // 帧时刻 8.3ms（两回调之间）：落在插值线上（斜率=实时率 → ≈8.3ms）
+        let f1 = c.wall_to_song_ms(t0 + Duration::from_nanos(8_300_000));
+        assert!(
+            (f1 - 8.3).abs() < 1.0,
+            "回调间帧时刻应插值 ≈8.3ms，实际 {f1:.2}"
+        );
+        // 帧时刻 16.6ms（最新快照之后）：按斜率外推，仍连续推进
+        let f2 = c.wall_to_song_ms(t0 + Duration::from_nanos(16_600_000));
+        assert!(
+            (f2 - 16.6).abs() < 1.5,
+            "最新快照后应外推 ≈16.6ms，实际 {f2:.2}"
+        );
+        assert!(f2 > f1, "连续两次帧采样间应推进：{f1:.2} -> {f2:.2}");
+    }
+
     #[test]
     fn wall_to_song_extrapolates_after_latest() {
         let c = AudioClock::new(48_000);

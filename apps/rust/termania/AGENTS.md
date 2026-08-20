@@ -110,6 +110,7 @@ crates/
 - **`judge_line_offset` 只影响渲染（`render/`），不改变判定时刻**（`judge/mod.rs` 完全不感知它）。
 - **视觉位置只受 `visual_offset_ms` 影响**：渲染用 `visual_pos = song_pos + visual_offset_ms`（从 `offset.visual_offset_ms()` 读），与判定的 `song_pos + judge_offset` 分离。
 - **输出字节流在 `render/backend.rs`**：渲染/颜色 bug 的根因常在此层（如 `push_dec_u8` 漏十位导致串色），而非 render 层（见 §8.2 诊断层级）。
+- **帧循环 song_pos 基准是 `clock.wall_to_song_ms(Instant::now())`（插值）**：直读 `song_pos_ms()` 的粒度是音频回调周期（设备默认缓冲常 ≥10ms，大于 120fps 帧周期 8.3ms）→ 连续帧读到重复值，note 动画台阶式顿挫（fps 日志反映不出——帧间隔完美但位置不平滑）。插值基准纳秒粒度连续、斜率=实际播放速率。**唯一例外是健康检查**：回调冻结检测必须用直读值（插值外推会按旧斜率继续走，掩盖冻结）。
 
 ## 4. 判定系统语义（核心不变量）
 
@@ -279,6 +280,7 @@ fail_enabled = true
 | **反向遍历 + break 优化**      | 先纸上推演第一个迭代元素是否就触发 break（`.rev()` 起点在边界另一端，最易第一个就 break 致全不画）                                                 |
 | **移除铺底 widget 致文本串色** | 文本 `Style` 多为 `fg(..)` 无 bg；移除全屏铺底后 cell bg=Reset，流式 SGR 沿用上一条 bg → 串色。需给文本区单独铺底（如 `Bg(HUD_BG)` 只铺 HUD 两列） |
 | **渲染改动只看 fps 日志**      | fps/work_ms 只验证"快不快"，不验证"对不对"；单测用 `Buffer::empty` 测不出运行时 bug——**必须 tmux 看画面**                                          |
+| **note 动画顿挫但 fps 满帧**    | 帧循环 song_pos 用 `wall_to_song_ms` 插值基准（直读 `song_pos_ms` 是音频回调周期台阶）；健康检查例外，须直读（见 §3）                              |
 | **串色/颜色 bug**              | 先查 `render/backend.rs` 字节流（`push_dec_*`），再查 render 层                                                                                    |
 | **trait 默认空实现被旁路**      | 动态分发（`Arc<dyn Trait>`）调用的方法必须写在 trait impl 里；误放 inherent 方法会静默走 trait 默认空实现（SimClock::pause 曾因此致降级模式暂停失效，回归测试 `sim_clock_pause_freezes_via_dyn_song_clock`） |
 
