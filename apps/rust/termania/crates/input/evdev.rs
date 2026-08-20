@@ -304,7 +304,7 @@ impl InputBackend for EvdevBackend {
                         if let Some(ctl) =
                             code_to_control(ev.code(), self.ctrl_held, self.shift_held)
                         {
-                            self.controls.lock().unwrap().push_back(ctl);
+                            crate::util::lock_recover(&*self.controls).push_back(ctl);
                             continue;
                         }
                     }
@@ -319,10 +319,7 @@ impl InputBackend for EvdevBackend {
                     }
                     // 未映射键（Down）：作为「任意键」上报（结算屏任意键退出）
                     if edge == KeyEdge::Down {
-                        self.controls
-                            .lock()
-                            .unwrap()
-                            .push_back(ControlEvent::AnyKey);
+                        crate::util::lock_recover(&*self.controls).push_back(ControlEvent::AnyKey);
                     }
                 }
             }

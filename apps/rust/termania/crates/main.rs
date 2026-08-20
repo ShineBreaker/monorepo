@@ -3,18 +3,21 @@
 //! 入口：clap 子命令分发 + tracing 文件日志初始化。
 //! 详见仓库根 PLAN.md（里程碑 M0–M6）与 REVIEW.md（实施前审查结论）。
 
-#![allow(dead_code)] // TODO(M1+): 骨架阶段统一 allow，随各模块实现逐步移除
-
 mod audio;
 mod autoplay;
 mod calibrate;
 mod chart;
+mod clock_test;
 mod config;
+mod frame_pacer;
 mod input;
 mod judge;
 mod main_loop;
+mod menu;
+mod offset;
 mod render;
 mod replay;
+mod util;
 
 use std::path::PathBuf;
 
@@ -90,10 +93,10 @@ fn main() -> Result<()> {
             chart,
             seconds,
             no_audio,
-        } => main_loop::run_clock_test(chart, seconds, no_audio),
+        } => clock_test::run_clock_test(chart, seconds, no_audio),
         Command::Replay { file } => replay::run(file),
         Command::Menu { dir } => {
-            main_loop::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw)
+            menu::run_menu(dir.unwrap_or_else(|| PathBuf::from(".")), cli.full_redraw)
         }
         Command::Calibrate { bpm } => calibrate::run_calibrate(bpm, cli.full_redraw),
     }

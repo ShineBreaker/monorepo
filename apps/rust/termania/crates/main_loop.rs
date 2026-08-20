@@ -13,90 +13,28 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use ratatui::backend::Backend as _;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Color;
 use ratatui::Terminal;
 
 use crate::audio::decode::decode_file;
 use crate::audio::playback::Playback;
-use crate::chart::model::{Chart, NoteKind};
+use crate::chart::model::{Chart, Note};
 use crate::chart::parser::parse_chart;
 use crate::chart::scroll::ScrollMap;
 use crate::config::Config;
+use crate::frame_pacer::FramePacer;
 use crate::input::{self, ControlEvent, InputThread, SongClock};
 use crate::judge::{Judge, JudgeEvent};
+use crate::offset::Offset;
 use crate::render::backend::{probe_2026, BufferedBackend};
 use crate::render::hud::{Bg, FrameStats, Hud, JudgementBubble, COMBO_TOP_H, SIDE_PANEL_W};
 use crate::render::playfield::Playfield;
 use crate::replay::Recorder;
+use crate::util::{mono_now_ns, TerminalGuard};
 
 use ringbuf::traits::*;
 
-/// 时钟源：音频采样时钟（权威）或墙钟模拟（无声卡降级）。
-/// 两者都实现 `SongClock`，输入线程换算统一。
-struct SimClock {
-    /// 暂停状态：`base_ms`（已累计进度）+ `resume_at`（最近恢复时刻）
-    state: Mutex<SimState>,
-}
-
-struct SimState {
-    base_ms: f64,
-    resume_at: Instant,
-    paused: bool,
-}
-
-impl SimClock {
-    fn new() -> Self {
-        Self::from_ms(0.0)
-    }
-
-    /// 从已有歌曲进度续跑（音频时钟冻结降级用：保留当前 song_pos）。
-    fn from_ms(base_ms: f64) -> Self {
-        Self {
-            state: Mutex::new(SimState {
-                base_ms,
-                resume_at: Instant::now(),
-                paused: false,
-            }),
-        }
-    }
-
-    fn pause(&self) {
-        let mut st = self.state.lock().unwrap();
-        if !st.paused {
-            st.base_ms += st.resume_at.elapsed().as_secs_f64() * 1000.0;
-            st.paused = true;
-        }
-    }
-
-    fn resume(&self) {
-        let mut st = self.state.lock().unwrap();
-        if st.paused {
-            st.resume_at = Instant::now();
-            st.paused = false;
-        }
-    }
-}
-
-impl SongClock for SimClock {
-    fn song_pos_ms(&self) -> f64 {
-        let st = self.state.lock().unwrap();
-        if st.paused {
-            st.base_ms
-        } else {
-            st.base_ms + st.resume_at.elapsed().as_secs_f64() * 1000.0
-        }
-    }
-
-    /// 墙钟模拟：事件墙钟 = 歌曲时间（1:1，同一基准）。
-    fn wall_to_song_ms(&self, wall: Instant) -> f64 {
-        let st = self.state.lock().unwrap();
-        if st.paused {
-            return st.base_ms; // 暂停期间输入换算冻结（主线程也会丢弃事件，双保险）
-        }
-        st.base_ms + wall.duration_since(st.resume_at).as_secs_f64() * 1000.0
-    }
-}
+use crate::input::sim::SimClock;
 
 /// 单次尝试的音频资源。重试时整体重建 → 音乐从 0 重播、且旧流随 guard drop 停止（杜绝双流）。
 struct AudioAttempt {
@@ -133,7 +71,7 @@ fn try_build_audio(chart: &Chart, config: &Config) -> Option<AudioAttempt> {
     let mut mixer = crate::audio::mixer::Mixer::new(trigger_rx);
     mixer.set_bank(Arc::new(bank.samples().to_vec()));
     let mixer = Arc::new(Mutex::new(mixer));
-    let delay_ns = mixer.lock().unwrap().delay_handle(); // 渲染读延迟不锁 mixer（消除每帧锁竞争）
+    let delay_ns = crate::util::lock_recover(&mixer).delay_handle(); // 渲染读延迟不锁 mixer（消除每帧锁竞争）
     let decoded = match decode_file(&chart.audio_path, device_rate) {
         Ok(d) => d,
         Err(e) => {
@@ -215,15 +153,7 @@ pub fn run_play(
         );
     }
 
-    let total_ms = chart
-        .notes
-        .iter()
-        .map(|n| match n.kind {
-            NoteKind::Hold { end_time } => end_time,
-            _ => n.time,
-        })
-        .fold(0.0, f64::max)
-        + 2000.0; // 曲末 + 2s 收尾
+    let total_ms = chart.notes.iter().map(Note::end_time).fold(0.0, f64::max) + 2000.0; // 曲末 + 2s 收尾
 
     let support_2026 = probe_2026();
     tracing::info!(support_2026, "终端能力探测");
@@ -328,7 +258,7 @@ fn run_frame_loop(
     // handle_event(Up) 窗内尾判，不可信走 miss_scan 超时兜底（见判定层）。
     let mut held_at = vec![None; chart.key_count as usize];
 
-    // 判定引擎（audio_offset 在 Judge 侧加，计划 §9 第 4 条）
+    // 判定引擎（判定总偏移在 Judge 内部闭合，见 crates/offset.rs）
     let windows_override = config
         .windows
         .map(|w| crate::judge::windows::WindowsOverride {
@@ -344,6 +274,7 @@ fn run_frame_loop(
         chart.od,
         windows_override,
         config.game.ln_release_leniency_ms,
+        config.game.audio_offset_ms + config.game.visual_offset_ms,
     );
     judge.load_chart(&chart.notes);
 
@@ -420,15 +351,8 @@ fn run_frame_loop(
     let hitsound_volume = (config.game.volume_hitsound * config.game.volume_master) as f32;
     let hitsound_volume = if audio_fallback { 0.0 } else { hitsound_volume };
 
-    // TUI 初始化
-    crossterm::terminal::enable_raw_mode().context("进入 raw mode 失败")?;
-    let mut stdout = std::io::stdout();
-    crossterm::execute!(
-        stdout,
-        crossterm::terminal::EnterAlternateScreen,
-        crossterm::cursor::Hide
-    )
-    .context("进入备用屏幕失败")?;
+    // TUI 接管（RAII：函数返回时自动恢复终端）
+    let _guard = TerminalGuard::enter()?;
     let result = (|| -> Result<RunResult> {
         let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
         // 首帧前铺一次全屏底色：给 ratatui diff 一个干净起点，并遮挡 AlternateScreen
@@ -437,33 +361,22 @@ fn run_frame_loop(
             f.render_widget(Bg(Color::Rgb(8, 9, 12)), f.area());
         })?;
         let mut stats = FrameStats::new();
-        let frame_epoch = Instant::now();
-        let mut next_ns = frame_epoch.elapsed().as_nanos() as u64;
-        // 帧率自适应：work 均值超帧周期 60% → 降帧；持续宽裕 → 逐步回升到
-        // config 目标（旧实现「只降不升」一次瞬时抖动即永久锁死低帧 → 已修复）。
-        let mut target_fps = config.game.target_fps.max(1);
-        let config_target_fps = target_fps;
-        let mut frame_period_ns = 1_000_000_000u64 / target_fps as u64;
-        let mut fps_headroom_streak = 0u32;
+        // 帧节奏器：绝对时间 pacing + 自适应降/升帧 + fps 窗口统计（见 frame_pacer.rs）
+        let mut pacer = FramePacer::new(config.game.target_fps);
         if cfg!(debug_assertions) {
             tracing::warn!(
                 "debug 构建：渲染/ANSI 生成未优化，帧率常不达标；请用 `just release` 游玩验收高刷新率"
             );
         }
-        let mut last_frame_ns = next_ns;
-        // fps 周期统计（每 5s 日志一次）
-        let mut fps_log_last = Instant::now();
-        let mut fps_log_frames = 0u64;
-        let mut fps_log_work_ms = 0.0f64;
         // 判定字队列（HUD 显示最近 3 个，0.8s 衰减）
         let mut recent_judgements: std::collections::VecDeque<(JudgeEvent, f64)> =
             std::collections::VecDeque::new();
-        let audio_offset = config.game.audio_offset_ms;
-        let mut audio_offset = audio_offset; // 游戏内 `-`/`=` 实时微调（校准）
-                                             // 音画同步偏移：visual_offset 同时作用于视觉与判定（玩家按视觉打谱时
-                                             // 两者抵消，判定精确由 audio_offset 控制；校准的 audio 值直接生效）。
-        let visual_offset = config.game.visual_offset_ms;
-        let mut judge_offset = audio_offset + visual_offset;
+        // 偏移配置（唯一数据源；judge_offset 合成值同步给 Judge 内部闭合判定）：
+        // audio=玩家判定微调（游戏内 `-`/`=` 可实时调整），visual=音画同步
+        // （同时作用于视觉与判定，按视觉打谱时两者抵消，见 crates/offset.rs）。
+        // 每轮重试从 config 重置并同步 Judge（微调不跨重试保留，与旧行为一致）。
+        let mut offset = Offset::new(config.game.audio_offset_ms, config.game.visual_offset_ms);
+        judge.set_judge_offset(offset.judge_offset());
         // 暂停状态（计划 §2.2：停音频 + 冻结映射 + 丢弃输入）
         let mut paused = false;
         // 帧主循环退出原因（loop 表达式携带）
@@ -474,8 +387,7 @@ fn run_frame_loop(
         let mut junk_buf: Vec<input::InputEvent> = Vec::with_capacity(32);
         let frame_exit: FrameExit = loop {
             // 绝对时间帧 pacing（整数纳秒累加，避免浮点漂移，计划 §9 第 14 条）
-            next_ns += frame_period_ns;
-            sleep_until_ns(next_ns, frame_epoch);
+            pacer.wait_next_frame();
             // 帧处理耗时起点（sleep 后 → 下一次 sleep 前）
             let work_start = Instant::now();
 
@@ -559,13 +471,15 @@ fn run_frame_loop(
                     ControlEvent::Quit => exit = Some(FrameExit::Quit),
                     ControlEvent::ToggleStats => stats.visible = !stats.visible,
                     ControlEvent::OffsetDelta(d) => {
-                        // 实时微调判定偏移（校准用；负数合法）。只动 audio 部分
-                        // （visual 部分由 visual_offset 决定，两者合成 judge_offset）。
-                        let new = (audio_offset + d as f64).clamp(-200.0, 200.0);
-                        if (new - audio_offset).abs() > 0.001 {
-                            audio_offset = new;
-                            judge_offset = audio_offset + visual_offset;
-                            tracing::info!(audio_offset, judge_offset, "offset 实时微调");
+                        // 实时微调判定偏移（校准用；负数合法）。只动 audio 部分，
+                        // 合成值变化时同步 Judge（下一帧判定即生效）。
+                        if offset.adjust_audio(d as f64) {
+                            judge.set_judge_offset(offset.judge_offset());
+                            tracing::info!(
+                                audio_offset = offset.audio_ms(),
+                                judge_offset = offset.judge_offset(),
+                                "offset 实时微调"
+                            );
                         }
                     }
                     ControlEvent::Pause => {
@@ -666,11 +580,12 @@ fn run_frame_loop(
                     }
                 }
                 if let Some(ae) = &auto_events {
-                    for ev in crate::autoplay::due(ae, &mut auto_cursor, song_pos, judge_offset) {
+                    let jo = offset.judge_offset();
+                    for ev in crate::autoplay::due(ae, &mut auto_cursor, song_pos, jo) {
                         // 完美玩家：按键时刻 = 音符时刻 - judge_offset（提前偏移量按下，
-                        // 命中窗口中心；due 只控制注入时机，handle 还会加一次 offset）
+                        // 命中窗口中心；due 只控制注入时机，Judge 内部还会加一次 offset）
                         events.push(input::InputEvent::new(
-                            ev.song_time_ms - judge_offset,
+                            ev.song_time_ms - jo,
                             ev.lane,
                             ev.kind,
                         ));
@@ -693,7 +608,7 @@ fn run_frame_loop(
                             input::KeyEdge::Up => None,
                         };
                     }
-                    if let Some(je) = judge.handle_event(*ev, judge_offset) {
+                    if let Some(je) = judge.handle_event(*ev) {
                         // 诊断：Up 事件尾判结果（kitty 尾判必 miss 排查）
                         if ev.kind == input::KeyEdge::Up {
                             if let JudgeEvent::Hit {
@@ -725,7 +640,7 @@ fn run_frame_loop(
                 // release 可信时由 handle_event(Up) 走窗内尾判；release 缺失/不可信时
                 // 本扫描在 end_time+W_miss 兜底判 Miss（兑现 HUD「LN 尾判靠超时」的承诺，
                 // 修复「松开不判 miss / 到尾白嫖 MAX」）。
-                for je in judge.miss_scan(song_pos + judge_offset) {
+                for je in judge.miss_scan(song_pos) {
                     recent_judgements.push_back((je, song_pos));
                 }
                 while recent_judgements
@@ -741,11 +656,12 @@ fn run_frame_loop(
                 }
             }
 
-            // 渲染（visual_offset 仅影响渲染，计划 §2.2；暂停时冻结画面）
+            // 渲染（visual_offset 同时作用于视觉与判定，音画同步语义见 crates/offset.rs；
+            // 暂停时冻结画面）
             if full_redraw {
                 terminal.backend_mut().clear()?; // Ghostty 2026+增量异常兜底（§3.9）
             }
-            let visual_pos = song_pos + config.game.visual_offset_ms;
+            let visual_pos = song_pos + offset.visual_offset_ms();
             let acc_now = judge.score().acc() * 100.0;
             let progress = (song_pos / total_ms).clamp(0.0, 1.0);
             terminal.draw(|f| {
@@ -777,14 +693,13 @@ fn run_frame_loop(
                         audio_fallback,
                         kitty_ok,
                         score: judge.score(),
-                        recent_judgements: &recent_judgements,
                         paused,
                         // 独立原子句柄：读延迟不锁 mixer（每帧渲染零锁竞争）
                         hitsound_delay_ms: delay_ns
                             .as_ref()
                             .map(|d| d.load(Ordering::Relaxed) as f64 / 1e6)
                             .unwrap_or(0.0),
-                        audio_offset_ms: audio_offset,
+                        audio_offset_ms: offset.audio_ms(),
                     },
                     area,
                 );
@@ -819,73 +734,38 @@ fn run_frame_loop(
                 );
                 // 暂停模态（lazer 风格：标题 + 三色按钮 + 统计页脚）
                 if paused {
-                    render_pause_modal(area, f.buffer_mut(), progress, acc_now);
+                    crate::render::overlays::render_pause_modal(
+                        area,
+                        f.buffer_mut(),
+                        progress,
+                        acc_now,
+                    );
                 }
             })?;
             // 2026 包裹 + 单次 write
             terminal.backend_mut().flush_frame(support_2026)?;
 
-            // F3 直方图：帧间隔（上次唤醒 → 本次唤醒）
-            let frame_now = frame_epoch.elapsed().as_nanos() as u64;
-            stats.record((frame_now - last_frame_ns) as f32 / 1e6);
-            last_frame_ns = frame_now;
-
-            // fps 诊断：每 5s 打一次（验收/用户排查用；暂停也计入，song_pos 冻结可辨识）
-            fps_log_frames += 1;
-            fps_log_work_ms += work_start.elapsed().as_secs_f64() * 1000.0;
-            if fps_log_last.elapsed() >= Duration::from_secs(5) {
-                let fps = fps_log_frames as f64 / fps_log_last.elapsed().as_secs_f64();
-                let work = fps_log_work_ms / fps_log_frames as f64;
+            // F3 直方图：帧间隔（上次唤醒 → 本次唤醒）+ fps 窗口记账（含自适应升降帧）
+            let work_ms = work_start.elapsed().as_secs_f64() * 1000.0;
+            let window = pacer.record_frame(work_ms);
+            stats.record(pacer.interval_ms());
+            if let Some((w, _decision)) = window {
                 // 帧间隔分布（真实渲染节奏）：p50 中位、p95/p99 卡顿尾、max 最差
                 // 批量取分位数，一次排序（原 4 次 percentile 各排一次 → 4× 堆分配）。
                 let pcts = stats.percentiles(&[0.50, 0.95, 0.99, 1.00]);
                 let (p50, p95, p99, max) = (pcts[0], pcts[1], pcts[2], pcts[3]);
-                // 自适应降/升帧：
-                // - work 持续超帧周期 60% → 减半（终端/输出跟不上，降低输出压力）；
-                // - work 持续宽裕（<40%）且未达 config 目标 → 累计达标后升一档
-                //   （逐步回升，避免一次瞬时抖动永久锁死低帧）。
-                let period_ms = frame_period_ns as f64 / 1e6;
-                if work > period_ms * 0.6 && target_fps > 30 {
-                    target_fps /= 2;
-                    frame_period_ns = 1_000_000_000u64 / target_fps as u64;
-                    next_ns = frame_epoch.elapsed().as_nanos() as u64; // 重置相位
-                    fps_headroom_streak = 0;
-                    tracing::warn!(
-                        work_ms = format!("{work:.2}"),
-                        target_fps,
-                        "帧处理耗时超帧周期 60%，自适应降帧"
-                    );
-                } else if work < period_ms * 0.4
-                    && target_fps < config_target_fps
-                    && fps >= target_fps as f64 * 0.85
-                {
-                    fps_headroom_streak += 1;
-                    if fps_headroom_streak >= 3 {
-                        // 连续 3 个 5s 窗口宽裕 → 升一档（逐步回升防震荡）
-                        let next = (target_fps * 2).min(config_target_fps);
-                        if next != target_fps {
-                            target_fps = next;
-                            frame_period_ns = 1_000_000_000u64 / target_fps as u64;
-                            next_ns = frame_epoch.elapsed().as_nanos() as u64;
-                            tracing::info!(target_fps, "帧处理宽裕，自适应回升帧率");
-                        }
-                        fps_headroom_streak = 0;
-                    }
-                } else {
-                    fps_headroom_streak = 0;
-                }
-                // 音频抢占检测（独立）：帧率远低于目标但处理不慢 → 主线程被外部
-                // 抢占（音频回调在异常设备上高频活跃/忙循环）→ 停音频降级墙钟模拟
+                // 音频抢占检测（独立于升降帧）：帧率远低于目标但处理不慢 → 主线程被
+                // 外部抢占（音频回调在异常设备上高频活跃/忙循环）→ 停音频降级墙钟模拟
                 // （保留进度续跑；修复「打开时低、暂停后才高」的根因）
-                if work < period_ms * 0.6
-                    && fps < target_fps as f64 * 0.7
+                if w.work_ms < w.period_ms * 0.6
+                    && w.fps < w.target_fps as f64 * 0.7
                     && !audio_fallback
                     && !audio_stalled
                 {
                     tracing::warn!(
-                        fps = format!("{fps:.1}"),
-                        target_fps,
-                        work_ms = format!("{work:.2}"),
+                        fps = format!("{:.1}", w.fps),
+                        target_fps = w.target_fps,
+                        work_ms = format!("{:.2}", w.work_ms),
                         "帧率低于目标但处理不慢：判定音频回调抢占，停音频降级墙钟"
                     );
                     clock = Arc::new(SimClock::from_ms(song_pos));
@@ -896,9 +776,9 @@ fn run_frame_loop(
                     }
                 }
                 tracing::info!(
-                    target_fps,
-                    fps = format!("{fps:.1}"),
-                    work_ms = format!("{work:.2}"),
+                    target_fps = w.target_fps,
+                    fps = format!("{:.1}", w.fps),
+                    work_ms = format!("{:.2}", w.work_ms),
                     p50 = format!("{p50:.1}"),
                     p95 = format!("{p95:.1}"),
                     p99 = format!("{p99:.1}"),
@@ -906,9 +786,6 @@ fn run_frame_loop(
                     song_pos = format!("{song_pos:.0}"),
                     "fps 统计"
                 );
-                fps_log_last = Instant::now();
-                fps_log_frames = 0;
-                fps_log_work_ms = 0.0;
             }
 
             // 结束条件：曲末 + 2s（或用户退出）
@@ -989,7 +866,7 @@ fn run_frame_loop(
                     terminal.draw(|f| {
                         let area = f.area();
                         f.render_widget(Bg(Color::Rgb(8, 9, 12)), area);
-                        render_results_panel(
+                        crate::render::overlays::render_results_panel(
                             area,
                             f.buffer_mut(),
                             chart,
@@ -1027,15 +904,7 @@ fn run_frame_loop(
         }
         Ok(final_result)
     })();
-
-    // 恢复终端
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        crossterm::cursor::Show,
-        crossterm::terminal::LeaveAlternateScreen
-    );
-    crossterm::terminal::disable_raw_mode().ok();
-    result
+    result // _guard 于函数返回时 Drop，自动恢复终端
 }
 
 /// 命中事件 → hitsound 触发（样本存在则播，否则静默；计划 0.3 Non-Goals）。
@@ -1060,18 +929,6 @@ fn fire_hitsound(
         volume,
         wall_ns,
     });
-}
-
-/// 单调时钟纳秒（触发延迟统计基准）。
-fn mono_now_ns() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe {
-        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts);
-    }
-    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
 }
 
 /// 评级（简化）：SS/S/A/B/C/D；Fail 恒为 F。
@@ -1123,599 +980,9 @@ fn key_lanes(keys: &crate::config::KeysConfig, key_count: u8) -> Vec<String> {
     out
 }
 
-/// 绝对时间睡眠：Linux `clock_nanosleep(TIMER_ABSTIME)`；其它平台 spin_sleep 近似。
-/// `target_ns` 相对 `frame_epoch`（Instant 单调时钟）；需换算到 CLOCK_MONOTONIC 绝对时间。
-fn sleep_until_ns(target_ns: u64, frame_epoch: Instant) {
-    #[cfg(target_os = "linux")]
-    {
-        let now_epoch = frame_epoch.elapsed().as_nanos() as u64;
-        let target = target_ns.max(now_epoch);
-        // 相对 frame_epoch → CLOCK_MONOTONIC 绝对（boot 起算）
-        let mut now_mono = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        unsafe {
-            libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now_mono);
-        }
-        let now_mono_ns = now_mono.tv_sec as u64 * 1_000_000_000 + now_mono.tv_nsec as u64;
-        let target_mono_ns = now_mono_ns + target.saturating_sub(now_epoch);
-        let ts = libc::timespec {
-            tv_sec: (target_mono_ns / 1_000_000_000) as i64,
-            tv_nsec: (target_mono_ns % 1_000_000_000) as i64,
-        };
-        // EINTR 时重试（信号打断）
-        unsafe {
-            let mut ret = libc::clock_nanosleep(
-                libc::CLOCK_MONOTONIC,
-                libc::TIMER_ABSTIME,
-                &ts,
-                std::ptr::null_mut(),
-            );
-            while ret == libc::EINTR {
-                ret = libc::clock_nanosleep(
-                    libc::CLOCK_MONOTONIC,
-                    libc::TIMER_ABSTIME,
-                    &ts,
-                    std::ptr::null_mut(),
-                );
-            }
-        }
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let now = frame_epoch.elapsed().as_nanos() as u64;
-        if target_ns > now {
-            spin_sleep::SpinSleeper::default().sleep(Duration::from_nanos(target_ns - now));
-        }
-    }
-}
-
-/// clock-test：播放音频并每秒打印 `song_pos` 与墙钟差、xrun 计数（M1 验收项）。
-/// `--no-audio`：无声卡环境仅验证解码 + 以墙钟模拟时钟推进。
-pub fn run_clock_test(chart: PathBuf, seconds: f64, no_audio: bool) -> Result<()> {
-    // 审查 LOW：NaN/非正值会导致循环永不终止或立即退出
-    if !seconds.is_finite() || seconds <= 0.0 {
-        anyhow::bail!("--seconds 必须是正有限数，got {seconds}");
-    }
-    let _config = Config::load_default()?;
-    let chart = parse_chart(&chart).context("解析铺面失败")?;
-    tracing::info!(
-        title = %chart.meta.title,
-        version = %chart.meta.version,
-        keys = chart.key_count,
-        notes = chart.notes.len(),
-        timing = chart.timing.len(),
-        "铺面加载成功"
-    );
-
-    let total_ms = seconds * 1000.0;
-    let start = Instant::now();
-
-    if no_audio {
-        // 无音频设备路径：解码验证 + 墙钟模拟推进
-        let decoded = decode_file(&chart.audio_path, 48_000).context("解码失败")?;
-        println!(
-            "[no-audio] 解码成功: {} 声道×2, 采样率 {}, 时长 {:.1}s, 样本 {}",
-            decoded.channels,
-            decoded.sample_rate,
-            decoded.duration_ms() / 1000.0,
-            decoded.samples.len()
-        );
-        let mut last_report = 0u64;
-        loop {
-            let elapsed = start.elapsed();
-            let song_pos = elapsed.as_secs_f64() * 1000.0;
-            if elapsed.as_secs() > last_report {
-                last_report = elapsed.as_secs();
-                report(0, elapsed, song_pos);
-            }
-            if elapsed.as_secs_f64() * 1000.0 >= total_ms {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        println!("[no-audio] 模拟时钟测试完成（{seconds:.0}s）");
-        return Ok(());
-    }
-
-    // 有声卡路径：设备采样率 → 解码 → 播放
-    let device_rate = Playback::device_sample_rate().context("获取音频设备失败")?;
-    let decoded = decode_file(&chart.audio_path, device_rate).context("解码失败")?;
-    println!(
-        "解码成功: 立体声 {} Hz, 时长 {:.1}s, 样本 {}（设备采样率 {} Hz）",
-        decoded.sample_rate,
-        decoded.duration_ms() / 1000.0,
-        decoded.samples.len(),
-        device_rate
-    );
-
-    let volume = 0.8f32;
-    let playback = Playback::start(Arc::new(decoded), volume).context("启动播放失败")?;
-    let mut last_report = 0u64;
-    let mut warned_no_progress = false;
-    loop {
-        let elapsed = start.elapsed();
-        let song_pos = playback.clock.song_pos_ms();
-        // 看门狗：启动 2 秒后 song_pos 无推进 → 设备不可用提示（如 /dev/snd 缺失）
-        if !warned_no_progress && elapsed.as_secs_f64() > 2.0 && song_pos == 0.0 {
-            warned_no_progress = true;
-            println!(
-                "警告: 音频时钟未推进（音频设备可能不可用，如 /dev/snd 缺失）。\
-                 可改用 --no-audio 验证解码与时钟逻辑"
-            );
-        }
-        if elapsed.as_secs() > last_report {
-            last_report = elapsed.as_secs();
-            let xruns = playback.xruns.load(Ordering::Relaxed);
-            report(xruns, elapsed, song_pos);
-        }
-        if song_pos >= total_ms || elapsed.as_secs_f64() >= seconds + 5.0 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    println!(
-        "clock-test 完成: 播放 {:.1}s, xrun {}",
-        playback.clock.song_pos_ms() / 1000.0,
-        playback.xruns.load(Ordering::Relaxed)
-    );
-    Ok(())
-}
-
-/// 每秒报告：song_pos、墙钟、漂移（song_pos − 墙钟估算，理想为 0 且不发散）、xrun。
-fn report(xruns: u64, elapsed: Duration, song_pos_ms: f64) {
-    let wall_ms = elapsed.as_secs_f64() * 1000.0;
-    let drift = song_pos_ms - wall_ms;
-    println!(
-        "t={:7.3}s  song_pos={:9.3}ms  wall={:9.3}ms  drift={:+8.3}ms  xrun={}",
-        elapsed.as_secs_f64(),
-        song_pos_ms,
-        wall_ms,
-        drift,
-        xruns
-    );
-}
-
-/// 菜单条目元信息（解析失败为 None，仍可列出）。
-type ChartMetaBrief = (Option<String>, Option<String>, Option<String>, Option<u8>);
-
-/// 选曲菜单（计划 M6 / §8 第 4 条）：扫描目录递归 *.osu，列表显示元信息，
-/// ↑/↓ 选择、Enter 游玩、q 退出；不做音频预览。
-pub fn run_menu(dir: PathBuf, full_redraw: bool) -> Result<()> {
-    let mut charts: Vec<(PathBuf, String)> = Vec::new();
-    collect_osu(&dir, &mut charts)?;
-    if charts.is_empty() {
-        anyhow::bail!("目录 {} 下未找到 .osu 铺面", dir.display());
-    }
-    // 解析元信息（失败标记，不阻塞列出）
-    let metas: Vec<ChartMetaBrief> = charts
-        .iter()
-        .map(|(p, _)| match parse_chart(p) {
-            Ok(c) => (
-                Some(c.meta.artist),
-                Some(c.meta.title),
-                Some(c.meta.version),
-                Some(c.key_count),
-            ),
-            Err(_) => (None, None, None, None),
-        })
-        .collect();
-
-    // TUI 列表
-    crossterm::terminal::enable_raw_mode().context("进入 raw mode 失败")?;
-    let mut stdout = std::io::stdout();
-    crossterm::execute!(
-        stdout,
-        crossterm::terminal::EnterAlternateScreen,
-        crossterm::cursor::Hide
-    )
-    .context("进入备用屏幕失败")?;
-    let result = (|| -> Result<()> {
-        let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
-        let support_2026 = probe_2026();
-        let mut selected = 0usize;
-        loop {
-            // 尺寸感知
-            if let Ok((w, h)) = crossterm::terminal::size() {
-                terminal.backend_mut().set_size(w, h);
-            }
-            terminal.draw(|f| {
-                let area = f.area();
-                let buf = f.buffer_mut();
-                // 不透明底色（修复背景溢出）
-                fill_rect(buf, area, Color::Rgb(8, 9, 12));
-                // 顶栏
-                let head_bg = Color::Rgb(20, 24, 34);
-                fill_rect(buf, Rect::new(area.x, area.y, area.width, 1), head_bg);
-                let title = format!("term-mania   选曲  ({})", charts.len());
-                buf.set_string(
-                    area.x + 1,
-                    area.y,
-                    truncate_disp(&title, area.width.saturating_sub(2)),
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(head_bg)
-                        .add_modifier(Modifier::BOLD),
-                );
-                let hint = "Up/Down 选择  Enter 游玩  q 退出";
-                let hw = disp_width(hint);
-                if hw + 2 < area.width {
-                    buf.set_string(
-                        area.right().saturating_sub(hw + 1),
-                        area.y,
-                        hint,
-                        Style::default().fg(Color::DarkGray).bg(head_bg),
-                    );
-                }
-                // 列表（选中行高亮，set_string 处理宽字符 + 截断）
-                let win_h = (area.height as usize).saturating_sub(2);
-                let start = selected.saturating_sub(win_h / 2);
-                let row_w = area.width.saturating_sub(2);
-                for row in 0..win_h {
-                    let idx = start + row;
-                    if idx >= charts.len() {
-                        break;
-                    }
-                    let y = area.y + 1 + row as u16;
-                    if y >= area.bottom() {
-                        break;
-                    }
-                    let sel = idx == selected;
-                    let row_bg = if sel {
-                        Color::Rgb(40, 62, 96)
-                    } else {
-                        Color::Rgb(12, 14, 19)
-                    };
-                    fill_rect(buf, Rect::new(area.x, y, area.width, 1), row_bg);
-                    let (artist, title, version, keys) = &metas[idx];
-                    let line = match (artist, title, version, keys) {
-                        (Some(a), Some(t), Some(v), Some(k)) => {
-                            format!("{a} - {t} [{v}]  {k}K")
-                        }
-                        _ => format!("(parse error) {}", charts[idx].1),
-                    };
-                    let prefix = if sel { "> " } else { "  " };
-                    let text = format!("{prefix}{line}");
-                    let fg = if sel { Color::White } else { Color::Gray };
-                    let st = Style::default().fg(fg).bg(row_bg);
-                    let st = if sel {
-                        st.add_modifier(Modifier::BOLD)
-                    } else {
-                        st
-                    };
-                    buf.set_string(area.x + 1, y, truncate_disp(&text, row_w), st);
-                }
-            })?;
-            terminal.backend_mut().flush_frame(support_2026)?;
-
-            // 按键：↑/↓/Enter/q（菜单无输入线程，主循环直读）
-            let mut action: Option<usize> = None; // Some(idx) = 游玩
-            let mut quit = false;
-            while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
-                if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
-                    match k.code {
-                        crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Char('k') => {
-                            selected = selected.saturating_sub(1);
-                        }
-                        crossterm::event::KeyCode::Down | crossterm::event::KeyCode::Char('j') => {
-                            selected = (selected + 1).min(charts.len() - 1);
-                        }
-                        crossterm::event::KeyCode::Enter => action = Some(selected),
-                        crossterm::event::KeyCode::Char('q') | crossterm::event::KeyCode::Esc => {
-                            quit = true
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if quit {
-                break;
-            }
-            if let Some(idx) = action {
-                let path = charts[idx].0.clone();
-                // 退出菜单 TUI，进入游玩
-                let _ = crossterm::execute!(
-                    std::io::stdout(),
-                    crossterm::cursor::Show,
-                    crossterm::terminal::LeaveAlternateScreen
-                );
-                crossterm::terminal::disable_raw_mode().ok();
-                return run_play(path, false, None, full_redraw);
-            }
-            std::thread::sleep(Duration::from_millis(16));
-        }
-        Ok(())
-    })();
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        crossterm::cursor::Show,
-        crossterm::terminal::LeaveAlternateScreen
-    );
-    crossterm::terminal::disable_raw_mode().ok();
-    result
-}
-
-/// 递归收集目录下 .osu 文件（相对路径展示名）。
-fn collect_osu(dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
-    let entries =
-        std::fs::read_dir(dir).with_context(|| format!("读取目录失败: {}", dir.display()))?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_osu(&path, out)?;
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("osu"))
-        {
-            let display = path
-                .strip_prefix(".")
-                .unwrap_or(&path)
-                .display()
-                .to_string();
-            out.push((path, display));
-        }
-    }
-    Ok(())
-}
-
-/// 字符显示宽度（与终端/unicode-width 对齐：ASCII=1，CJK 全角=2，其余符号=1）。
-/// 用于居中/截断计算；宽字符的实际绘制交给 `Buffer::set_string`（它会正确写续半 cell）。
-fn char_w(c: char) -> u16 {
-    if c.is_ascii() {
-        1
-    } else if wide_cjk(c) {
-        2
-    } else {
-        1
-    }
-}
-
-fn wide_cjk(c: char) -> bool {
-    matches!(c,
-        '\u{1100}'..='\u{115F}' |
-        '\u{2E80}'..='\u{303E}' |
-        '\u{3040}'..='\u{33BF}' |
-        '\u{3400}'..='\u{4DBF}' |
-        '\u{4E00}'..='\u{9FFF}' |
-        '\u{A000}'..='\u{A4CF}' |
-        '\u{AC00}'..='\u{D7A3}' |
-        '\u{F900}'..='\u{FAFF}' |
-        '\u{FE30}'..='\u{FE4F}' |
-        '\u{FF00}'..='\u{FF60}' |
-        '\u{FFE0}'..='\u{FFE6}'
-    )
-}
-
-fn disp_width(s: &str) -> u16 {
-    s.chars().map(char_w).sum()
-}
-
-/// 按显示宽度截断（不切断宽字符）。
-fn truncate_disp(s: &str, max_w: u16) -> String {
-    let mut out = String::new();
-    let mut w = 0u16;
-    for c in s.chars() {
-        let cw = char_w(c);
-        if w + cw > max_w {
-            break;
-        }
-        out.push(c);
-        w += cw;
-    }
-    out
-}
-
-/// 用不透明底色填满矩形（遮挡终端背景图）。
-fn fill_rect(buf: &mut ratatui::buffer::Buffer, r: Rect, bg: Color) {
-    let s = Style::default().bg(bg);
-    for y in r.y..r.bottom() {
-        for x in r.x..r.right() {
-            buf[(x, y)].set_symbol(" ").set_style(s);
-        }
-    }
-}
-
-/// 在 `area` 内水平居中写一行（用 set_string 处理宽字符；style 需自带 bg 以保持不透明）。
-fn line_centered(buf: &mut ratatui::buffer::Buffer, area: Rect, y: u16, text: &str, style: Style) {
-    if y < area.y || y >= area.bottom() || area.width == 0 {
-        return;
-    }
-    let t = truncate_disp(text, area.width);
-    let dw = disp_width(&t);
-    let x = area.x + area.width.saturating_sub(dw) / 2;
-    buf.set_string(x, y, t, style);
-}
-
-/// 暂停模态（lazer 风格：标题 + 三色按钮 + 统计页脚）。
-/// 操作：Esc/1 继续 · R/2 重试 · Q/3 退出。
-fn render_pause_modal(area: Rect, buf: &mut ratatui::buffer::Buffer, progress: f64, acc: f64) {
-    let panel_bg = Color::Rgb(8, 9, 12);
-    let bw = 46u16.min(area.width.saturating_sub(4));
-    let bx = area.x + area.width.saturating_sub(bw) / 2;
-    let total_h = 13u16; // 标题1 + 空1 + 按钮3*3+2 + 空1 + 页脚1
-    let top = area.y + area.height.saturating_sub(total_h) / 2;
-
-    line_centered(
-        buf,
-        area,
-        top,
-        "已 暂 停",
-        Style::default()
-            .fg(Color::LightYellow)
-            .bg(panel_bg)
-            .add_modifier(Modifier::BOLD),
-    );
-
-    let by = top + 2;
-    let bh = 3u16;
-    let buttons: [(&str, Color); 3] = [
-        ("继续    Esc / 1", Color::Rgb(120, 170, 30)),
-        ("重试    R / 2", Color::Rgb(214, 158, 20)),
-        ("退出    Q / 3", Color::Rgb(176, 42, 52)),
-    ];
-    for (i, (label, col)) in buttons.iter().enumerate() {
-        let y = by + i as u16 * (bh + 1);
-        let r = Rect::new(bx, y, bw, bh);
-        fill_rect(buf, r, *col);
-        line_centered(
-            buf,
-            r,
-            y + 1,
-            label,
-            Style::default()
-                .fg(Color::White)
-                .bg(*col)
-                .add_modifier(Modifier::BOLD),
-        );
-    }
-
-    let fy = by + 3 * (bh + 1) + 1;
-    let foot = format!("progress {:.0}%    acc {:.2}%", progress * 100.0, acc);
-    line_centered(
-        buf,
-        area,
-        fy,
-        &foot,
-        Style::default().fg(Color::White).bg(panel_bg),
-    );
-}
-
-/// 结算面板（lazer 风格：标题 + 大评级 + 统计 + 操作提示）。R 重试 / Q 退出。
-fn render_results_panel(
-    area: Rect,
-    buf: &mut ratatui::buffer::Buffer,
-    chart: &Chart,
-    score: &crate::judge::score::ScoreState,
-    rank_str: &str,
-    is_fail: bool,
-) {
-    let panel_bg = Color::Rgb(16, 18, 24);
-    let panel_w = 52u16.min(area.width.saturating_sub(4));
-    let panel_h = 13u16.min(area.height.saturating_sub(2));
-    let px = area.x + area.width.saturating_sub(panel_w) / 2;
-    let py = area.y + area.height.saturating_sub(panel_h) / 2;
-    let panel = Rect::new(px, py, panel_w, panel_h);
-    fill_rect(buf, panel, panel_bg);
-    // 边框
-    let bstyle = Style::default().fg(Color::DarkGray).bg(panel_bg);
-    for x in panel.x..panel.right() {
-        buf[(x, panel.y)].set_symbol("─").set_style(bstyle);
-        buf[(x, panel.bottom() - 1)]
-            .set_symbol("─")
-            .set_style(bstyle);
-    }
-    for y in panel.y..panel.bottom() {
-        buf[(panel.x, y)].set_symbol("│").set_style(bstyle);
-        buf[(panel.right() - 1, y)]
-            .set_symbol("│")
-            .set_style(bstyle);
-    }
-
-    let rank_color = match rank_str {
-        "SS" | "S" => Color::LightYellow,
-        "A" => Color::LightGreen,
-        "B" => Color::LightCyan,
-        "C" => Color::LightBlue,
-        "D" => Color::White,
-        _ => Color::LightRed,
-    };
-    let base = Style::default().bg(panel_bg);
-    line_centered(
-        buf,
-        panel,
-        py + 1,
-        if is_fail { "FAILED" } else { "CLEARED" },
-        base.fg(if is_fail {
-            Color::LightRed
-        } else {
-            Color::LightGreen
-        })
-        .add_modifier(Modifier::BOLD),
-    );
-    line_centered(
-        buf,
-        panel,
-        py + 2,
-        rank_str,
-        base.fg(rank_color).add_modifier(Modifier::BOLD),
-    );
-    let title = format!(
-        "{} - {} [{}]",
-        chart.meta.artist, chart.meta.title, chart.meta.version
-    );
-    line_centered(
-        buf,
-        panel,
-        py + 4,
-        &truncate_disp(&title, panel_w - 4),
-        base.fg(Color::White),
-    );
-    let l1 = format!(
-        "ACC  {:.2}%      SCORE  {}",
-        score.acc() * 100.0,
-        score.score_v2()
-    );
-    line_centered(
-        buf,
-        panel,
-        py + 6,
-        &truncate_disp(&l1, panel_w - 4),
-        base.fg(Color::LightCyan),
-    );
-    let l2 = format!(
-        "MAX {} 300 {} 200 {} 100 {} 50 {} MISS {}",
-        score.n_max, score.n_300, score.n_200, score.n_100, score.n_50, score.n_miss
-    );
-    line_centered(
-        buf,
-        panel,
-        py + 7,
-        &truncate_disp(&l2, panel_w - 4),
-        base.fg(Color::White),
-    );
-    let l3 = format!("Combo  {}/{}", score.combo, score.max_combo);
-    line_centered(buf, panel, py + 8, &l3, base.fg(Color::White));
-    line_centered(
-        buf,
-        panel,
-        py + panel_h - 2,
-        "R  retry      Q  quit",
-        base.fg(Color::DarkGray),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 帧 pacing 精度（计划 §0.4 / M2 验收）：600 帧 @60fps（10s），
-    /// 整数纳秒累加 + clock_nanosleep TIMER_ABSTIME 的 p99 抖动应 < 2ms。
-    #[test]
-    fn frame_pacing_p99_jitter_below_2ms() {
-        let epoch = Instant::now();
-        let period = 1_000_000_000u64 / 60;
-        let mut next = epoch.elapsed().as_nanos() as u64;
-        let mut intervals = Vec::with_capacity(600);
-        let mut last = next;
-        for _ in 0..600 {
-            next += period;
-            sleep_until_ns(next, epoch);
-            let now = epoch.elapsed().as_nanos() as u64;
-            intervals.push((now - last) as f32 / 1e6);
-            last = now;
-        }
-        let mut sorted = intervals.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let p50 = sorted[299];
-        let p99 = sorted[593];
-        let jitter = p99 - p50;
-        assert!(
-            jitter < 2.0,
-            "p99-p50 抖动应 < 2ms，实际 p50={p50:.2}ms p99={p99:.2}ms jitter={jitter:.2}ms"
-        );
-    }
 
     #[test]
     fn key_lanes_4k_and_7k() {
@@ -1726,20 +993,5 @@ mod tests {
         // 8K 超出配置：循环补足
         assert_eq!(key_lanes(&keys, 8).len(), 8);
         assert_eq!(key_lanes(&keys, 8)[7], "s");
-    }
-
-    #[test]
-    fn sim_clock_tracks_wall() {
-        let c = SimClock::new();
-        std::thread::sleep(Duration::from_millis(50));
-        let pos = c.song_pos_ms();
-        assert!(
-            (49.0..500.0).contains(&pos),
-            "50ms 后 song_pos 应 ≈50，实际 {pos}"
-        );
-        // wall→song 1:1
-        let wall = Instant::now();
-        let song = c.wall_to_song_ms(wall);
-        assert!((song - c.song_pos_ms()).abs() < 5.0);
     }
 }

@@ -2,4 +2,5 @@
 
 pub mod backend;
 pub mod hud;
+pub mod overlays;
 pub mod playfield;

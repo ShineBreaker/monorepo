@@ -9,34 +9,16 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEn
 use super::{InputBackend, KeyEdge};
 
 /// 推送增强 flag；返回是否可用（白名单探测，计划 §3.8）。
-/// 白名单终端（kitty/foot/wezterm/alacritty≥0.13/ghostty/windows terminal）假定支持；
-/// 其它终端不 push（普通模式：无 Release，LN 尾判不可靠 → 上层 HUD 警告）。
+/// 白名单与 DEC 2026 探测共用 `crate::util::supported_terminal`（刻意不含 screen：
+/// 老式复用器透传不可靠）。其它终端不 push（普通模式：无 Release，LN 尾判不可靠
+/// → 上层 HUD 警告）。
 pub fn probe_and_enable() -> bool {
-    let mut haystack = String::new();
-    if let Some(tp) = std::env::var_os("TERM_PROGRAM") {
-        haystack.push_str(&tp.to_string_lossy().to_lowercase());
-        haystack.push(' ');
-    }
-    if let Some(term) = std::env::var_os("TERM") {
-        haystack.push_str(&term.to_string_lossy().to_lowercase());
-    }
-    let supported = [
-        "kitty",
-        "foot",
-        "wezterm",
-        "alacritty",
-        "ghostty",
-        "windows terminal",
-        "tmux",
-        "screen",
-    ]
-    .iter()
-    .any(|k| haystack.contains(k));
-    if !supported {
-        tracing::warn!(
-            term = %haystack.trim(),
-            "终端不在 Kitty 协议白名单，降级普通模式（LN 尾判不可靠）"
-        );
+    if !crate::util::supported_terminal() {
+        let term = std::env::var_os("TERM_PROGRAM")
+            .or_else(|| std::env::var_os("TERM"))
+            .map(|t| t.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        tracing::warn!(%term, "终端不在 Kitty 协议白名单，降级普通模式（LN 尾判不可靠）");
         return false;
     }
     // 推送增强 flag（不支持方会忽略；后续 Release 事件缺失时由超时扫描兜底）
@@ -139,7 +121,7 @@ impl InputBackend for KittyBackend {
                         _ => None,
                     };
                     if let Some(ctl) = control {
-                        self.controls.lock().unwrap().push_back(ctl);
+                        crate::util::lock_recover(&*self.controls).push_back(ctl);
                         continue;
                     }
                 }
@@ -155,9 +137,7 @@ impl InputBackend for KittyBackend {
                 // 未映射的普通按键（Press）：作为「任意键」上报（结算屏任意键退出；
                 // 游玩/暂停中由主线程忽略）。Repeat 已在 map_key 丢弃。
                 if key.kind == KeyEventKind::Press {
-                    self.controls
-                        .lock()
-                        .unwrap()
+                    crate::util::lock_recover(&*self.controls)
                         .push_back(super::ControlEvent::AnyKey);
                 }
             }

@@ -5,6 +5,7 @@
 
 pub mod evdev;
 pub mod kitty;
+pub mod sim;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -169,7 +170,7 @@ impl InputThread {
 
     /// 主线程取回待处理控制事件（非阻塞）。
     pub fn poll_controls(&self, out: &mut Vec<ControlEvent>) {
-        let mut guard = self.controls.lock().unwrap();
+        let mut guard = crate::util::lock_recover(&*self.controls);
         while let Some(ev) = guard.pop_front() {
             out.push(ev);
         }

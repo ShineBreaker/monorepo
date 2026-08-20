@@ -9,29 +9,10 @@ use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 use ratatui::style::Color;
 
-/// 2026 同步输出支持探测：`TERM_PROGRAM`/`TERM` 白名单。
-/// 白名单终端已知支持 DEC 2026（kitty/foot/wezterm/alacritty≥0.13/ghostty/windows terminal，
-/// 计划 §3.9）。探测失败一律当不支持，行为安全（仅失去同步保证）。
+/// 2026 同步输出支持探测：共用 `crate::util::supported_terminal` 白名单。
+/// 探测失败一律当不支持，行为安全（仅失去同步保证）。
 pub fn probe_2026() -> bool {
-    let mut haystack = String::new();
-    if let Some(tp) = std::env::var_os("TERM_PROGRAM") {
-        haystack.push_str(&tp.to_string_lossy().to_lowercase());
-        haystack.push(' ');
-    }
-    if let Some(term) = std::env::var_os("TERM") {
-        haystack.push_str(&term.to_string_lossy().to_lowercase());
-    }
-    [
-        "kitty",
-        "foot",
-        "wezterm",
-        "alacritty",
-        "ghostty",
-        "windows terminal",
-        "tmux",
-    ]
-    .iter()
-    .any(|k| haystack.contains(k))
+    crate::util::supported_terminal()
 }
 
 /// 帧缓冲后端：draw 期间累积 ANSI 到 `Vec<u8>`，`flush_frame` 一次性写出。
@@ -94,13 +75,6 @@ impl BufferedBackend {
         self.last_style = None;
         self.cursor = None;
         Ok(())
-    }
-
-    /// 丢弃当前帧累积（不写出）。
-    pub fn discard_frame(&mut self) {
-        self.buf.clear();
-        self.last_style = None;
-        self.cursor = None;
     }
 
     /// 终端尺寸变化时由主循环调用；返回 true 表示尺寸确实改变。
@@ -193,27 +167,10 @@ fn sym_advance(sym: &str) -> Option<u16> {
     ) {
         return Some(1);
     }
-    if is_fullwidth(c) {
+    if crate::util::is_fullwidth(c) {
         return Some(2);
     }
     None // 歧义/未知：保守重定位
-}
-
-/// 全角判定（CJK 表意/假名/谚文/全角标点等，终端按 2 列渲染）。
-fn is_fullwidth(c: char) -> bool {
-    matches!(c,
-        '\u{1100}'..='\u{115F}' |
-        '\u{2E80}'..='\u{303E}' |
-        '\u{3040}'..='\u{33BF}' |
-        '\u{3400}'..='\u{4DBF}' |
-        '\u{4E00}'..='\u{9FFF}' |
-        '\u{A000}'..='\u{A4CF}' |
-        '\u{AC00}'..='\u{D7A3}' |
-        '\u{F900}'..='\u{FAFF}' |
-        '\u{FE30}'..='\u{FE4F}' |
-        '\u{FF00}'..='\u{FF60}' |
-        '\u{FFE0}'..='\u{FFE6}'
-    )
 }
 
 /// 十进制 u8 追加到 buf（颜色分量 0..=255；无堆分配，热路径用）。

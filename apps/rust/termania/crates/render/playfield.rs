@@ -38,11 +38,10 @@ const MISS_GRAY: Color = Color::Rgb(110, 110, 110);
 /// 音符高度（像素行；半块字符 1 cell = 2 像素 → 4px = 2 cell 厚）
 const NOTE_H_PX: i32 = 4;
 
-/// 容器配色（RGB 真彩色）：轨间隙 / 轨内底 / 边框 / receptor
+/// 容器配色（RGB 真彩色）：轨间隙 / 轨内底 / 边框
 const GAP_BG: Color = Color::Rgb(6, 7, 10);
 const LANE_BG: Color = Color::Rgb(15, 17, 23);
 const BORDER: Color = Color::Rgb(46, 50, 60);
-const RECEPTOR_EDGE: Color = Color::Rgb(120, 128, 145);
 
 /// lane → 音符颜色（4K/7K 常见配色，RGB 真彩色）
 const LANE_COLORS: [Color; 9] = [
@@ -56,10 +55,6 @@ const LANE_COLORS: [Color; 9] = [
     Color::Rgb(180, 180, 255), // 紫
     Color::Rgb(200, 255, 130), // 黄绿
 ];
-
-pub fn lane_color(lane: u8) -> Color {
-    LANE_COLORS[(lane as usize) % LANE_COLORS.len()]
-}
 
 /// 默认轨道颜色表（config [colors] lanes 未配置/全部非法时使用）。
 pub fn default_lane_colors() -> &'static [Color] {
@@ -346,10 +341,7 @@ impl Widget for Playfield<'_> {
             .notes
             .partition_point(|n| n.time <= self.song_pos_ms + 10_000.0);
         for note in self.notes[..head].iter().rev() {
-            let note_end = match note.kind {
-                NoteKind::Tap => note.time,
-                NoteKind::Hold { end_time } => end_time,
-            };
+            let note_end = note.end_time();
             let key = (note.lane, note.time as u64);
             let is_miss = self.missed.contains(&key);
             // 已结算命中（出队且非 miss）→ 立即消隐；miss 不消隐（画灰到 note_end）。
@@ -587,7 +579,6 @@ mod tests {
                 time: 0.0,
                 beat_length: 500.0,
                 uninherited: true,
-                meter: 4,
             }],
             1.4,
             20.0,

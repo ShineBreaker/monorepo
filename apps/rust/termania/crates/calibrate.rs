@@ -19,6 +19,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::Terminal;
 
 use crate::render::backend::{probe_2026, BufferedBackend};
+use crate::util::line_centered;
 
 /// 默认采样目标次数。
 const TARGET_SAMPLES: usize = 30;
@@ -128,86 +129,76 @@ impl Calibration {
 /// 校准 TUI 入口：跟拍按键 30 次 → 显示统计 → Enter 写入 config.toml / q 放弃。
 pub fn run_calibrate(bpm: f64, full_redraw: bool) -> Result<()> {
     let support_2026 = probe_2026();
-    crossterm::terminal::enable_raw_mode().context("进入 raw mode 失败")?;
-    let mut stdout = std::io::stdout();
-    crossterm::execute!(
-        stdout,
-        crossterm::terminal::EnterAlternateScreen,
-        crossterm::cursor::Hide
-    )
-    .context("进入备用屏幕失败")?;
-    let result = (|| -> Result<Option<f64>> {
-        let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
-        let mut cal = Calibration::new(bpm);
-        // 命中判定线瞬间的「标记闪亮」宽限（ms）
-        let flash_ms = 150.0;
-        // 应用后保存的 offset（None = 未应用）
-        let mut applied_offset: Option<f64> = None;
-        let mut finished_msg = String::new();
+    // TUI 接管（RAII）；guard 的 scope 在 result 计算后即结束，
+    // 保证下方 println 在终端恢复后的主屏可见
+    let result = {
+        let _guard = crate::util::TerminalGuard::enter()?;
+        (|| -> Result<Option<f64>> {
+            let mut terminal = Terminal::new(BufferedBackend::new()).context("初始化终端失败")?;
+            let mut cal = Calibration::new(bpm);
+            // 命中判定线瞬间的「标记闪亮」宽限（ms）
+            let flash_ms = 150.0;
+            // 应用后保存的 offset（None = 未应用）
+            let mut applied_offset: Option<f64> = None;
+            let mut finished_msg = String::new();
 
-        loop {
-            // 尺寸变化感知
-            if let Ok((w, h)) = crossterm::terminal::size() {
-                terminal.backend_mut().set_size(w, h);
-            }
-            let now = Instant::now();
-            // ratatui Terminal::size() 返回 Size（列/行）；转 Rect 供渲染
-            let size = terminal.size()?;
-            let area = Rect::new(0, 0, size.width, size.height);
-            terminal.draw(|f| {
-                let buf = f.buffer_mut();
-                render_frame(buf, area, &cal, now, flash_ms, &finished_msg);
-            })?;
-            if full_redraw {
-                terminal.backend_mut().clear()?;
-            }
-            terminal.backend_mut().flush_frame(support_2026)?;
+            loop {
+                // 尺寸变化感知
+                if let Ok((w, h)) = crossterm::terminal::size() {
+                    terminal.backend_mut().set_size(w, h);
+                }
+                let now = Instant::now();
+                // ratatui Terminal::size() 返回 Size（列/行）；转 Rect 供渲染
+                let size = terminal.size()?;
+                let area = Rect::new(0, 0, size.width, size.height);
+                terminal.draw(|f| {
+                    let buf = f.buffer_mut();
+                    render_frame(buf, area, &cal, now, flash_ms, &finished_msg);
+                })?;
+                if full_redraw {
+                    terminal.backend_mut().clear()?;
+                }
+                terminal.backend_mut().flush_frame(support_2026)?;
 
-            // 按键：50ms 轮询（q 退出 / Enter 应用 / 任意 lane 键采样）
-            let mut quit = false;
-            let mut apply = false;
-            while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
-                if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
-                    match k.code {
-                        crossterm::event::KeyCode::Char('q') | crossterm::event::KeyCode::Esc => {
-                            quit = true
-                        }
-                        crossterm::event::KeyCode::Enter => apply = true,
-                        crossterm::event::KeyCode::Char(c) if c.is_ascii_alphanumeric() => {
-                            if !cal.done() {
-                                cal.record(Instant::now());
+                // 按键：50ms 轮询（q 退出 / Enter 应用 / 任意 lane 键采样）
+                let mut quit = false;
+                let mut apply = false;
+                while crossterm::event::poll(Duration::ZERO).unwrap_or(false) {
+                    if let crossterm::event::Event::Key(k) = crossterm::event::read()? {
+                        match k.code {
+                            crossterm::event::KeyCode::Char('q')
+                            | crossterm::event::KeyCode::Esc => quit = true,
+                            crossterm::event::KeyCode::Enter => apply = true,
+                            crossterm::event::KeyCode::Char(c) if c.is_ascii_alphanumeric() => {
+                                if !cal.done() {
+                                    cal.record(Instant::now());
+                                }
                             }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 }
-            }
-            if quit {
-                break;
-            }
-            if apply {
-                if cal.done() {
-                    // 写入 config.toml（负数合法；保留其它字段与注释）
-                    let offset = cal.suggest_offset();
-                    crate::config::Config::save_audio_offset_ms(offset)?;
-                    applied_offset = Some(offset);
+                if quit {
                     break;
                 }
-                finished_msg = "采样不足，继续跟拍".into();
+                if apply {
+                    if cal.done() {
+                        // 写入 config.toml（负数合法；保留其它字段与注释）
+                        let offset = cal.suggest_offset();
+                        crate::config::Config::save_audio_offset_ms(offset)?;
+                        applied_offset = Some(offset);
+                        break;
+                    }
+                    finished_msg = "采样不足，继续跟拍".into();
+                }
+                if cal.done() && finished_msg.is_empty() {
+                    finished_msg = "采样完成！按 Enter 应用，q 放弃".into();
+                }
+                std::thread::sleep(Duration::from_millis(8));
             }
-            if cal.done() && finished_msg.is_empty() {
-                finished_msg = "采样完成！按 Enter 应用，q 放弃".into();
-            }
-            std::thread::sleep(Duration::from_millis(8));
-        }
-        Ok(applied_offset)
-    })();
-    let _ = crossterm::execute!(
-        std::io::stdout(),
-        crossterm::cursor::Show,
-        crossterm::terminal::LeaveAlternateScreen
-    );
-    crossterm::terminal::disable_raw_mode().ok();
+            Ok(applied_offset)
+        })()
+    };
     // 终端恢复后打印保存结果（stdout 可见）
     if let Some(offset) = result? {
         println!("已保存 audio_offset_ms = {offset:.1} 到 config.toml（判定提前为正，负值合法）");
@@ -344,35 +335,6 @@ fn render_frame(
         "offset 正值 = 判定提前；建议值已含符号（负值合法）",
         Style::default().fg(Color::DarkGray).bg(bg),
     );
-}
-
-/// 在 `area` 内水平居中写一行（按显示宽度截断）。
-fn line_centered(buf: &mut Buffer, area: Rect, y: u16, text: &str, style: Style) {
-    if y < area.y || y >= area.bottom() || area.width == 0 {
-        return;
-    }
-    let max_w = area.width as usize;
-    let mut t: String = text.chars().take(max_w).collect();
-    // 显示宽度近似：ASCII=1，其余按 2（CJK 全角为主）
-    let disp: usize = t.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
-    let x = area.x + area.width.saturating_sub(disp as u16) / 2;
-    // 截断到不超宽
-    let mut w = 0usize;
-    let mut kept = String::new();
-    for c in t.chars() {
-        let cw = if c.is_ascii() { 1 } else { 2 };
-        if w + cw > area.width as usize {
-            break;
-        }
-        kept.push(c);
-        w += cw;
-    }
-    t = kept;
-    let st = Style {
-        bg: style.bg,
-        ..style
-    };
-    buf.set_string(x, y, &t, st);
 }
 
 #[cfg(test)]
