@@ -29,7 +29,6 @@ tracing-appender   = "0.2"
 libc      = "0.2"
 spin_sleep = "1"
 anyhow    = "1"
-thiserror = "1"
 clap      = { version = "4", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

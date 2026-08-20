@@ -1575,7 +1575,6 @@ dependencies = [
  "serde_json",
  "spin_sleep",
  "symphonia",
- "thiserror 1.0.69",
  "toml",
  "tracing",
  "tracing-appender",
