@@ -50,12 +50,14 @@ export function detectNerdFont(): boolean {
     return true;
   }
 
-  // 4. GNOME/xterm + truecolor
+  // 4. GNOME/xterm 类终端 + truecolor（truecolor 通常伴随 Nerd Font 主题）
+  //    ⚠ 判定依据是 TERM（终端类型）而非 TERM_PROGRAM：herdr 等复用器
+  //    spawn pane 时会剥掉 TERM_PROGRAM，但保留 TERM/COLORTERM
   if (term.includes("gnome") && colorTerm.includes("truecolor")) return true;
-  if (term.includes("xterm") && colorTerm.includes("truecolor")) return true;
+  const termName = (process.env.TERM ?? "").toLowerCase();
+  if (termName.includes("xterm") && colorTerm.includes("truecolor")) return true;
 
   // 5. TERM 名字直标
-  const termName = (process.env.TERM ?? "").toLowerCase();
   if (termName.includes("nerd") || termName.includes("nf-")) return true;
 
   // 6. tmux 内的 terminal 通常来自外层 terminal，假定支持
