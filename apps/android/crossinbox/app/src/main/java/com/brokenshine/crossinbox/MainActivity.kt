@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -95,20 +96,35 @@ class MainActivity : Activity() {
      * 单个 Uri 会抛 ClassCastException。少数 app 只填 clipData 不填 extra，
      * 这里一并兜住。
      */
-    @Suppress("DEPRECATION")
     private fun extractUris(intent: Intent): List<Uri> {
         if (intent.action == Intent.ACTION_SEND) {
-            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+            singleStream(intent)?.let { return listOf(it) }
         } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
+            multipleStreams(intent)?.let { return it }
         } else {
             // action 缺失或非标准：两种 extra 都试一次
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
-            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+            multipleStreams(intent)?.let { return it }
+            singleStream(intent)?.let { return listOf(it) }
         }
         val clip = intent.clipData ?: return emptyList()
         return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     }
+
+    private fun singleStream(intent: Intent): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+
+    private fun multipleStreams(intent: Intent): List<Uri>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+        }
 
     private companion object {
         const val TAG = "CrossInbox"
