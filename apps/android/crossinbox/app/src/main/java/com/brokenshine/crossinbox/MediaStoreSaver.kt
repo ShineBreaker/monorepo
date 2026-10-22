@@ -11,6 +11,45 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 
+/** 落盘目标分类。 */
+internal enum class SaveCategory { IMAGE, VIDEO, OTHER }
+
+/** 按 mime 分流目录：图片→Pictures，视频→Movies，其余→Download。 */
+internal fun categoryFor(mime: String): SaveCategory = when {
+    mime.startsWith("image/") -> SaveCategory.IMAGE
+    mime.startsWith("video/") -> SaveCategory.VIDEO
+    else -> SaveCategory.OTHER
+}
+
+internal fun relativePathFor(category: SaveCategory): String = when (category) {
+    SaveCategory.IMAGE -> SavePlan.IMAGE_DIR
+    SaveCategory.VIDEO -> SavePlan.VIDEO_DIR
+    SaveCategory.OTHER -> SavePlan.OTHER_DIR
+}
+
+/**
+ * 文件名来自外部 app，属于信任边界：路径分隔符与空字符必须去掉，
+ * 否则可能写出目录穿越或让 MediaStore 报错。
+ */
+internal fun sanitizeName(raw: String?): String? = raw
+    ?.replace(ILLEGAL_NAME_CHARS, "_")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() && it != "." && it != ".." }
+
+internal fun fallbackName(timestamp: Long, extension: String): String =
+    "crossinbox_$timestamp$extension"
+
+private val ILLEGAL_NAME_CHARS = Regex("[/\\\\\u0000]")
+
+internal object SavePlan {
+    const val IMAGE_DIR = "Pictures/CrossInbox/"
+    const val VIDEO_DIR = "Movies/CrossInbox/"
+    const val OTHER_DIR = "Download/CrossInbox/"
+
+    const val ANY_MIME = "*/*"
+    const val DEFAULT_MIME = "application/octet-stream"
+}
+
 /**
  * 把分享进来的 Uri 写进本 profile 的公开媒体目录。
  *
@@ -30,7 +69,8 @@ class MediaStoreSaver(private val context: Context) {
         val resolver = context.contentResolver
         val mime = resolveMime(resolver, uri, fallbackMime)
         val name = resolveName(resolver, uri, mime)
-        val (collection, relativePath) = targetFor(mime)
+        val category = categoryFor(mime)
+        val relativePath = relativePathFor(category)
 
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -39,7 +79,7 @@ class MediaStoreSaver(private val context: Context) {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
 
-        val target = resolver.insert(collection, values)
+        val target = resolver.insert(collectionFor(category), values)
             ?: return Result(false, null, "MediaStore 拒绝插入")
 
         return try {
@@ -55,6 +95,12 @@ class MediaStoreSaver(private val context: Context) {
             resolver.delete(target, null, null)
             Result(false, null, e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    private fun collectionFor(category: SaveCategory): Uri = when (category) {
+        SaveCategory.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        SaveCategory.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        SaveCategory.OTHER -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
     }
 
     /** 流式拷贝，禁止把整个文件读进内存。 */
@@ -88,19 +134,17 @@ class MediaStoreSaver(private val context: Context) {
     private fun resolveMime(resolver: ContentResolver, uri: Uri, fallbackMime: String?): String {
         resolver.getType(uri)?.let { return it }
         fallbackMime?.let {
-            if (it.isNotBlank() && it != ANY_MIME) return it
+            if (it.isNotBlank() && it != SavePlan.ANY_MIME) return it
         }
-        return DEFAULT_MIME
+        return SavePlan.DEFAULT_MIME
     }
 
     /** 取展示名；查不到就用时间戳加按 mime 推出的扩展名。 */
     private fun resolveName(resolver: ContentResolver, uri: Uri, mime: String): String {
-        val queried = queryDisplayName(resolver, uri)
-        val sanitized = sanitize(queried)
-        if (sanitized != null) return sanitized
+        sanitizeName(queryDisplayName(resolver, uri))?.let { return it }
 
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty()
-        return "crossinbox_${System.currentTimeMillis()}$extension"
+        return fallbackName(System.currentTimeMillis(), extension)
     }
 
     private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? {
@@ -115,37 +159,7 @@ class MediaStoreSaver(private val context: Context) {
         }
     }
 
-    /**
-     * 文件名来自外部 app，属于信任边界：路径分隔符与空字符必须去掉，
-     * 否则可能写出目录穿越或让 MediaStore 报错。
-     */
-    private fun sanitize(raw: String?): String? {
-        val cleaned = raw
-            ?.replace(ILLEGAL_NAME_CHARS, "_")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && it != "." && it != ".." }
-        return cleaned
-    }
-
-    /** 按 mime 分流目录：图片→Pictures，视频→Movies，其余→Download。 */
-    private fun targetFor(mime: String): Pair<Uri, String> = when {
-        mime.startsWith("image/") ->
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI to IMAGE_DIR
-        mime.startsWith("video/") ->
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI to VIDEO_DIR
-        else ->
-            MediaStore.Downloads.EXTERNAL_CONTENT_URI to OTHER_DIR
-    }
-
-    companion object {
-        private const val BUFFER_SIZE = 8 * 1024
-        private const val ANY_MIME = "*/*"
-        private const val DEFAULT_MIME = "application/octet-stream"
-
-        const val IMAGE_DIR = "Pictures/CrossInbox/"
-        const val VIDEO_DIR = "Movies/CrossInbox/"
-        const val OTHER_DIR = "Download/CrossInbox/"
-
-        private val ILLEGAL_NAME_CHARS = Regex("[/\\\\\u0000]")
+    private companion object {
+        const val BUFFER_SIZE = 8 * 1024
     }
 }

@@ -90,12 +90,22 @@ class MainActivity : Activity() {
 
     /**
      * 取分享过来的 Uri：SEND 是单个，SEND_MULTIPLE 是列表。
-     * 少数 app 只填 clipData 不填 extra，这里一并兜住。
+     *
+     * 单个与列表必须按 action 分开取——用 getParcelableArrayListExtra 去取
+     * 单个 Uri 会抛 ClassCastException。少数 app 只填 clipData 不填 extra，
+     * 这里一并兜住。
      */
     @Suppress("DEPRECATION")
     private fun extractUris(intent: Intent): List<Uri> {
-        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
-        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+        if (intent.action == Intent.ACTION_SEND) {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+        } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
+        } else {
+            // action 缺失或非标准：两种 extra 都试一次
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+        }
         val clip = intent.clipData ?: return emptyList()
         return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
     }
