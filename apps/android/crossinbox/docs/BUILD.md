@@ -29,16 +29,50 @@ gradle --no-daemon assembleDebug
 ## 常用命令
 
 ```bash
-# 构建
-gradle --no-daemon assembleDebug
+# 构建（CI 用的是 wrapper，与本机 gradle 等价）
+./gradlew --no-daemon assembleDebug
+./gradlew --no-daemon assembleRelease
 
 # 单测（7 项，覆盖目录分流与文件名净化）
-gradle --no-daemon testDebugUnitTest
+./gradlew --no-daemon testDebugUnitTest
 
 # 查看产物注册情况
 ~/Programs/Android/SDK/build-tools/36.0.0/aapt2 dump badging \
   app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## 签名
+
+签名材料走 `keystore.properties`（该文件与 `*.keystore` 均已 gitignore）：
+
+```properties
+storeFile=/path/to/crossinbox.keystore
+keyAlias=<别名>
+keyPassword=<口令>
+storePassword=<口令>
+```
+
+- 文件存在时：debug 与 release **都**用这份签名（这样本地构建的 APK 与 CI 发布版同签名，
+  可互相覆盖安装）
+- 文件不存在时：release 退化为 debug 签名，CI 也会降级为发布 debug APK
+- 本机用的是与 dakala 相同的密钥（`CN=BrokenShine`，SHA-256 `8485626e…b331f985b`），
+  因为跨 profile 安装要求两侧同签名
+
+## 发版
+
+推 `v*` tag 触发 `.github/workflows/release.yml`：CI 构建 APK → 从
+`docs/CHANGELOG.md` 提取该版本段落作 release notes → 创建 GitHub Release。
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+仓库需配 4 个 secrets：`KEYSTORE_BASE64`（密钥库的 base64）、
+`KEY_ALIAS`、`KEY_PASSWORD`、`STORE_PASSWORD`。缺 `KEYSTORE_BASE64` 时
+workflow 降级为 debug 构建。
+
+**版本号有两处要同步**：`app/build.gradle.kts` 的 `versionName`/`versionCode`，
+以及 `docs/CHANGELOG.md` 的 `## [x.y.z] - 日期` 段落。
 
 ## 安装
 
