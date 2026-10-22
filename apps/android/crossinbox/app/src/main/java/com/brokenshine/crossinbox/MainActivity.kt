@@ -44,7 +44,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        io.shutdownNow()
+        // 用 shutdown 而非 shutdownNow：正在进行的拷贝不该被中断，否则文件会写一半
+        io.shutdown()
         super.onDestroy()
     }
 

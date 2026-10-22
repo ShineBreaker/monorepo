@@ -98,9 +98,11 @@ class MediaStoreSaver(private val context: Context) {
     }
 
     private fun collectionFor(category: SaveCategory): Uri = when (category) {
-        SaveCategory.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        SaveCategory.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        SaveCategory.OTHER -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        // minSdk 29，VOLUME_EXTERNAL_PRIMARY 可用；显式指定主卷，
+        // 避免多卷设备上落错位置
+        SaveCategory.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        SaveCategory.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        SaveCategory.OTHER -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
     }
 
     /** 流式拷贝，禁止把整个文件读进内存。 */
