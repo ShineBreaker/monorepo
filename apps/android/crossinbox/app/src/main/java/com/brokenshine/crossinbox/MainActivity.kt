@@ -5,20 +5,34 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
+import java.util.concurrent.Executors
 
 /**
- * 分享收件箱：任何 app 分享内容给它，内容落到本 profile 的公开媒体目录。
+ * 分享收件箱：任何 app 分享内容给它，内容落到本 profile 的公开媒体目录；
+ * 分享纯文本则复制到剪贴板。
  *
  * 跨 profile 那一跳完全交给系统分享面板，本 app 不做任何跨 profile 通信。
  */
 class MainActivity : Activity() {
 
+    private val io = Executors.newSingleThreadExecutor()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val text = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val intent = intent ?: return finish()
+
+        val uris = extractUris(intent)
+        if (uris.isNotEmpty()) {
+            saveAll(uris, intent.type)
+            return
+        }
+
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         if (!text.isNullOrEmpty()) {
             copyToClipboard(text)
             return
@@ -28,6 +42,45 @@ class MainActivity : Activity() {
         finish()
     }
 
+    override fun onDestroy() {
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    /** 逐个落盘：单个失败只记日志，不影响其余文件。 */
+    private fun saveAll(uris: List<Uri>, intentType: String?) {
+        io.execute {
+            val saver = MediaStoreSaver(applicationContext)
+            var ok = 0
+            var failed = 0
+            val directories = linkedSetOf<String>()
+
+            for (uri in uris) {
+                val result = saver.save(uri, intentType)
+                if (result.ok) {
+                    ok++
+                    result.directory?.let(directories::add)
+                } else {
+                    failed++
+                    Log.e(TAG, "保存失败: $uri -> ${result.error}")
+                }
+            }
+
+            val message = when {
+                failed == 0 -> "已保存 $ok 个文件" + directorySuffix(directories)
+                else -> "成功 $ok / 失败 $failed"
+            }
+            runOnUiThread {
+                Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }
+    }
+
+    /** 全部落在同一目录时补上目录名；分散在多个目录就不提了。 */
+    private fun directorySuffix(directories: Set<String>): String =
+        if (directories.size == 1) " → ${directories.first()}" else ""
+
     private fun copyToClipboard(text: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
@@ -35,7 +88,20 @@ class MainActivity : Activity() {
         finish()
     }
 
+    /**
+     * 取分享过来的 Uri：SEND 是单个，SEND_MULTIPLE 是列表。
+     * 少数 app 只填 clipData 不填 extra，这里一并兜住。
+     */
+    @Suppress("DEPRECATION")
+    private fun extractUris(intent: Intent): List<Uri> {
+        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { return it }
+        intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { return listOf(it) }
+        val clip = intent.clipData ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+    }
+
     private companion object {
+        const val TAG = "CrossInbox"
         const val CLIP_LABEL = "CrossInbox"
     }
 }
