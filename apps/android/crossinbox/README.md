@@ -90,29 +90,44 @@ saveViaMediaStore(uri):
 ## 4. 环境事实（本机）
 
 - Android SDK：`~/Programs/Android/SDK`（platforms 35/36/36.1 均在）
-- 工程位置建议：`~/Projects/Android/CrossInbox`
-- JDK/Gradle 不在 PATH 时用一次性环境（**禁止持久安装**）：
-  `guix shell openjdk@17 gradle -- gradle assembleDebug`
-- 首次构建需从 google()/mavenCentral() 拉 AGP + Kotlin 插件，走本机代理
+- 工程位置：`~/Projects/Android/crossinbox`
+- 构建命令见 `docs/BUILD.md`。本机在沙箱下有四个硬约束，与原始设想不同：
+  - `guix shell openjdk@17 gradle -- ...` **会失败**：`symlink：只读文件系统`
+    （沙箱禁止写 `/var/guix/profiles`）。改为直接用 store 里已构建的
+    openjdk@17 绝对路径
+  - `~/.gradle` 与 Android SDK 只读：`GRADLE_USER_HOME` 须指到工作区；
+    `buildToolsVersion` 显式写 `35.0.1`（本机没装 AGP 默认的 35.0.0）
+  - `dl.google.com` 直连不通（301 后 SSL 失败）：仓库走阿里云镜像
+  - debug keystore 默认落在 `~/.config/.android`（只读）：复用该目录下已有那份
+- 首次构建需从镜像拉 AGP + Kotlin 插件
 
 ## 5. 执行步骤
 
-1. 建工程（gradle init 或手写 4 个文件：settings.gradle.kts、build.gradle.kts、AndroidManifest.xml、MainActivity.kt）
-2. `gradle assembleDebug` → 出 APK
-3. 安装：`adb install app-debug.apk`（主 profile）
+1. ~~建工程~~ **已完成**（`settings.gradle.kts` / `build.gradle.kts` /
+   `app/build.gradle.kts` / `AndroidManifest.xml` / `MainActivity.kt` /
+   `MediaStoreSaver.kt`）
+2. ~~`gradle assembleDebug` → 出 APK~~ **已完成**，
+   见 `docs/BUILD.md`；自动化验收 `./docs/verify.sh`
+3. 安装：`adb install -r app/build/outputs/apk/debug/app-debug.apk`（主 profile）
 4. 装进炼妖壶：Island app → 应用安装/「Install user app」选同一 APK（同签名，两 profile 各一份）
 5. 按第 6 节矩阵逐项验收
 
 ## 6. 验收清单（全过才算完成）
 
-| # | 用例 | 期望 |
-|---|---|---|
-| 1 | 主 profile 图库分享 1 张图 → 分享面板切「工作」→ CrossInbox | Toast 提示；工作侧 `Pictures/CrossInbox` 出现原图名；工作侧图库可见 |
-| 2 | 岛内 app 分享视频 → 切「个人」→ CrossInbox | 个人侧 `Movies/CrossInbox` 落盘 |
-| 3 | 多选 3 张图 SEND_MULTIPLE | 3 个全落，Toast「已保存 3」 |
-| 4 | 分享一个 .zip / .pdf | `Download/CrossInbox` 落盘 |
-| 5 | 分享纯文本（浏览器网址等） | 剪贴板可粘贴出原文，**无文件产生** |
-| 6 | 重名文件再传一次 | MediaStore 自动 " (1)"，不报错 |
+| # | 用例 | 期望 | 状态 |
+|---|---|---|---|
+| 1 | 主 profile 图库分享 1 张图 → 分享面板切「工作」→ CrossInbox | Toast 提示；工作侧 `Pictures/CrossInbox` 出现原图名；工作侧图库可见 | **待真机** |
+| 2 | 岛内 app 分享视频 → 切「个人」→ CrossInbox | 个人侧 `Movies/CrossInbox` 落盘 | **待真机** |
+| 3 | 多选 3 张图 SEND_MULTIPLE | 3 个全落，Toast「已保存 3」 | **待真机** |
+| 4 | 分享一个 .zip / .pdf | `Download/CrossInbox` 落盘 | **待真机** |
+| 5 | 分享纯文本（浏览器网址等） | 剪贴板可粘贴出原文，**无文件产生** | **待真机** |
+| 6 | 重名文件再传一次 | MediaStore 自动 " (1)"，不报错 | **待真机** |
+| A1 | APK 结构：包名 / minSdk 29 / targetSdk 36 / 零权限声明 | aapt2 核对一致 | ✅ 自动通过 |
+| A2 | 两个 intent-filter（SEND + SEND_MULTIPLE，`*/*`）正确注册 | aapt2 xmltree 核对 | ✅ 自动通过 |
+| A3 | 目录分流与文件名净化逻辑 | 7 项单测通过 | ✅ 自动通过 |
+
+自动化验收：`./docs/verify.sh`。用例 1–6 需要实体设备与 Island，当前环境
+无连接设备、无模拟器、无系统镜像，**尚未真机验证**。
 
 **False-success 条件（任一命中即未完成）：**
 - APK 构建成功但没有两侧真机各走过至少用例 1+2（双向都要）
