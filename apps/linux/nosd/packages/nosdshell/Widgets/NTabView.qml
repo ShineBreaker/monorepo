@@ -132,7 +132,11 @@ Item {
   }
 
   // Deferred: children walks during async incubation can crash in the QV4 GC.
-  Component.onCompleted: Qt.callLater(_initializeItems)
+  // Keep the root explicit: passing a bare QML method to callLater can lose
+  // its object context while an incubated settings page is being replaced.
+  Component.onCompleted: Qt.callLater(function () {
+    root.initializeItems();
+  })
 
   // Position every sub-tab so they stack vertically. Each y is a binding so the
   // stack re-flows when an earlier page changes height.
@@ -183,7 +187,7 @@ Item {
     return null;
   }
 
-  function _initializeItems() {
+  function initializeItems() {
     contentItems = [];
     for (let i = 0; i < container.children.length; i++) {
       const child = container.children[i];
@@ -199,8 +203,8 @@ Item {
       }
     }
     if (stacked) {
-      setIndexWithoutAnimation(currentIndex);
-      _layoutStacked();
+      root.setIndexWithoutAnimation(root.currentIndex);
+      root._layoutStacked();
     }
     initialized = true;
   }
@@ -210,8 +214,8 @@ Item {
     if (!initialized)
       return;
     if (stacked) {
-      setIndexWithoutAnimation(currentIndex);
-      _layoutStacked();
+      root.setIndexWithoutAnimation(root.currentIndex);
+      root._layoutStacked();
     }
   }
 
