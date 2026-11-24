@@ -26,6 +26,8 @@ Singleton {
   readonly property string wpBlurredDir: baseDir + "wallpapers/blurred/"
   readonly property string notificationsDir: baseDir + "notifications/"
   readonly property string contributorsDir: baseDir + "contributors/"
+  // Keep all generated image variants bounded while allowing large wallpaper caches.
+  readonly property real maxCacheBytes: 2.0 * 1024 * 1024 * 1024
 
   // Supported image formats - extended list when ImageMagick is available
   readonly property var basicImageFilters: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.bmp"]
@@ -87,7 +89,65 @@ Singleton {
     dirs.forEach(function (dir) {
       Quickshell.execDetached(["find", dir, "-type", "f", "-mtime", "+15", "-delete"]);
     });
-    Logger.d("ImageCache", "Cleanup triggered for files older than 15 days");
+    pruneCacheBySize();
+    Logger.d("ImageCache", "Cleanup triggered for files older than 15 days and caches over 2 GiB");
+  }
+
+  function pruneCacheBySize() {
+    const processString = `
+      import QtQuick
+      import Quickshell.Io
+      Process {
+        command: ["find", ${JSON.stringify(baseDir)}, "-type", "f", "-printf", ${JSON.stringify("%T\t%s\t%p\n")}]
+        stdout: StdioCollector {}
+        stderr: StdioCollector {}
+      }
+    `;
+    const processObject = Qt.createQmlObject(processString, root, "ImageCacheSizeScan");
+
+    processObject.exited.connect(function (exitCode) {
+      if (exitCode !== 0) {
+        processObject.destroy();
+        return;
+      }
+
+      const files = processObject.stdout.text.split("\n").reduce(function (result, line) {
+        const fields = line.split("\t");
+        if (fields.length < 3)
+          return result;
+
+        const mtime = Number(fields[0]);
+        const size = Number(fields[1]);
+        const path = fields.slice(2).join("\t");
+        if (Number.isFinite(mtime) && Number.isFinite(size) && path)
+          result.push({ mtime: mtime, size: size, path: path });
+        return result;
+      }, []);
+      processObject.destroy();
+
+      files.sort(function (left, right) {
+        return left.mtime - right.mtime;
+      });
+
+      let totalBytes = files.reduce(function (total, file) {
+        return total + file.size;
+      }, 0);
+      while (totalBytes > root.maxCacheBytes && files.length > 0) {
+        const oldest = files.shift();
+        totalBytes -= oldest.size;
+        Quickshell.execDetached(["rm", "-f", "--", oldest.path]);
+      }
+    });
+
+    processObject.running = true;
+  }
+
+  Timer {
+    id: cacheCleanupTimer
+    interval: 3600000
+    repeat: true
+    running: root.initialized
+    onTriggered: root.cleanupOldCache()
   }
 
   // -------------------------------------------------

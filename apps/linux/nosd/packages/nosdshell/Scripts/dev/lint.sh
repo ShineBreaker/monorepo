@@ -43,6 +43,7 @@ fi
 
 # --- repo consistency checks ---------------------------------------------
 FAIL=0
+pushd "$REPO" > /dev/null
 for check in check-settings-keys check-translations check-popup-motion check-motion check-locale-format check-docs-sync check-groove-separators check-launch-path check-layer-namespaces check-wheel-accepted check-scrollview-content check-migration-registry check-settings-row-budget check-raw-values check-on-signal-collision; do
   if ! python3 "$SCRIPT_DIR/$check.py"; then
     FAIL=1
@@ -53,12 +54,16 @@ done
 if ! python3 "$REPO/Scripts/test/test-motion-curves.py"; then
   FAIL=1
 fi
-[ "$FAIL" -gt 0 ] && exit 1
+if [ "$FAIL" -gt 0 ]; then
+  popd > /dev/null
+  exit 1
+fi
 # The settings search index must match what the current sources generate
 # (lefthook's pre-commit rebuild is not available on this machine).
 if ! python3 "$REPO/Scripts/test/build-settings-search-index.py" --check; then
   FAIL=1
 fi
+popd > /dev/null
 [ "$FAIL" -gt 0 ] && exit 1
 
 QMLLINT="${QMLLINT:-$HOME/.guix-home/profile/bin/qmllint}"
