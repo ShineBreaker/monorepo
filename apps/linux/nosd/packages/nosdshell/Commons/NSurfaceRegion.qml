@@ -130,7 +130,7 @@ Item {
     _inResend = false;
   }
 
-  // flushWaylandState only exists on noctalia-qs (it polishes and commits
+  // flushWaylandState is a nosDshell fork extension (it polishes and commits
   // the wl_surface directly); on stock quickshell the QML-reachable way to
   // force the same pending state out is QQuickWindow.update() — it
   // schedules a frame whose present carries the region change. On a fully

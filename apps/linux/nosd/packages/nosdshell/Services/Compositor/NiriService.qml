@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Services.Keyboard
 
 // Niri backend implemented on top of `niri msg --json` instead of the
-// (archived) noctalia-qs Quickshell.Niri module. The event stream replays the
+// (archived) Noctalia-specific Quickshell.Niri module. The event stream replays the
 // full workspace/window/keyboard-layout state on connect, so one long-lived
 // process plus one-shot queries for outputs cover the whole data surface.
 Item {

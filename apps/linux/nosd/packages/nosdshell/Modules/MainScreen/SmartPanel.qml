@@ -598,7 +598,7 @@ Item {
   // Push pending double-buffered Wayland state (blur/mask regions) to the
   // compositor without waiting for a rendered frame — an instant close can
   // render zero frames, leaving the last committed region ghosted.
-  // flushWaylandState only exists on noctalia-qs (calling a missing method
+  // flushWaylandState is a nosDshell fork extension (calling a missing method
   // throws a TypeError even through ?.); on stock quickshell
   // QQuickWindow.update() schedules the frame whose present carries the
   // same pending state. Same dispatch as NSurfaceRegion.scheduleRegionFlush.

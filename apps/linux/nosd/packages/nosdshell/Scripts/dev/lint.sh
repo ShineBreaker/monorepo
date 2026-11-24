@@ -10,8 +10,8 @@
 #
 # Mirror tree: $NOSD_VERIFY_DIR/qmlimp/qs/... with a generated `qmldir` per
 # dir (qmllint requires qmldir to resolve directory imports; Quickshell
-# itself doesn't need it). Quickshell.* qmltypes come from the guix
-# quickshell package; noctalia-qs is accepted as a fallback for comparison.
+# itself doesn't need it). Quickshell.* qmltypes come from the same fork as
+# runtime by default; QS_PKG=quickshell is an explicit upstream check.
 #
 # Prints only Error:/Critical:/Fatal: diagnostics; full output for failing
 # files goes to $NOSD_VERIFY_DIR/logs/lint-errors.log. Exits non-zero if any
@@ -72,15 +72,32 @@ QTQML="${QTQML:-${NOSD_QTQML:-$HOME/.guix-home/profile/lib/qt6/qml}}"
 [ -d "$QTQML" ] || QTQML=/usr/lib/qt6/qml   # distro layout fallback (CI containers)
 [ -d "$QTQML" ] || QTQML=""
 
-# upstream quickshell qml dir; noctalia-qs kept as fallback for comparison.
-# QSQML env override wins (CI passes the distro package's lib/qt6/qml);
-# otherwise ask guix only when it exists.
+# Quickshell qml dir. QSQML/NOSD_QSQML overrides win (CI can pass a
+# distro package's lib/qt6/qml); otherwise resolve the selected package from
+# the same backend as the runtime. Do not silently lint against a different
+# fork: that hides missing fork-only imports and qmltypes.
+# The earlier nix fallback branch is skipped when this host already has
+# qmllint, so load the backend helpers before resolving the runtime package.
+if ! declare -F nosd_pkg_backend >/dev/null; then
+  # shellcheck source=../test/lib/pkgenv.sh
+  . "$REPO/Scripts/test/lib/pkgenv.sh"
+fi
 QSQML="${QSQML:-${NOSD_QSQML:-}}"
-if [ -z "$QSQML" ] && command -v guix >/dev/null; then
-  for pkg in quickshell noctalia-qs; do
-    d=$(guix build "$pkg" 2>/dev/null | tail -1)/lib/qt6/qml
-    [ -d "$d" ] && { QSQML="$d"; break; }
-  done
+if [ -z "$QSQML" ]; then
+  qspkg="${QS_PKG:-quickshell-nosd-git}"
+  case "$(nosd_pkg_backend)" in
+    guix)
+      d=$(guix build "$qspkg" 2>/dev/null | tail -1)/lib/qt6/qml
+      [ -d "$d" ] && QSQML="$d"
+      ;;
+    nix)
+      qspkg_path=$(nosd_nix_env 2>/dev/null) || qspkg_path=""
+      if [ -n "$qspkg_path" ] && [ -f "$qspkg_path/quickshell-path" ]; then
+        d=$(cat "$qspkg_path/quickshell-path")/lib/qt-6/qml
+        [ -d "$d" ] && QSQML="$d"
+      fi
+      ;;
+  esac
 fi
 echo "qmllint=$QMLLINT  qsqml=${QSQML:-none}"
 

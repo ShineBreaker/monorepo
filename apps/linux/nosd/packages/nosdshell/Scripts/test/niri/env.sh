@@ -59,16 +59,30 @@ export XDG_CURRENT_DESKTOP=niri
 # own client code all probe these).
 unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID SWAYSOCK I3SOCK WAYLAND_DISPLAY
 
-# quickshell binary: caller override, then PATH, then a one-off resolution via
-# `guix shell` (same way verify.sh obtains it — nothing is installed into any
-# profile). Never hardcode a guix store path; it breaks on every update.
+# quickshell binary: caller override, then resolve the selected package. The
+# shipped runtime is the nosDshell fork; QS_PKG=quickshell is an explicit
+# upstream compatibility check. The package shells are one-off and do not
+# alter any profile. Never hardcode a store path: upgrades invalidate it.
 if [ -z "${QS_BIN:-}" ]; then
-  QS_BIN="$(command -v quickshell || command -v qs || true)"
+  QS_PKG="${QS_PKG:-quickshell-nosd-git}"
+  if command -v guix >/dev/null 2>&1; then
+    QS_BIN="$(guix shell "$QS_PKG" -- sh -c 'command -v quickshell || command -v qs' 2>/dev/null || true)"
+  elif command -v nix >/dev/null 2>&1; then
+    NOSD_NIX_FLAKE="${NOSD_NIX_FLAKE:-$(cd "$REPO/../../../nosd-pkgs" && pwd)}"
+    case "$QS_PKG" in
+      quickshell-nosd-git|quickshell)
+        qs_path="$(nix build --no-link --print-out-paths "$NOSD_NIX_FLAKE#$QS_PKG" 2>/dev/null | tail -1 || true)"
+        if [ -x "$qs_path/bin/qs" ]; then
+          QS_BIN="$qs_path/bin/qs"
+        elif [ -x "$qs_path/bin/quickshell" ]; then
+          QS_BIN="$qs_path/bin/quickshell"
+        fi
+        ;;
+    esac
+  fi
 fi
-if [ -z "$QS_BIN" ] && command -v guix >/dev/null 2>&1; then
-  QS_BIN="$(guix shell quickshell -- sh -c 'command -v quickshell' 2>/dev/null || true)"
-fi
-[ -n "$QS_BIN" ] || echo "warning: no quickshell binary found; set QS_BIN" >&2
+[ -n "${QS_PKG:-}" ] || QS_PKG=quickshell-nosd-git
+[ -n "$QS_BIN" ] || echo "warning: no selected quickshell runtime found; set QS_BIN or install $QS_PKG" >&2
 export QS_BIN
 
 # --- helpers ---------------------------------------------------------------
