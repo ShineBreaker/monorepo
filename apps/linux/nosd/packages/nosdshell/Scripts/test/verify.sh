@@ -1853,7 +1853,7 @@ PYEOF
     media-panel)          toggle media toggle 1.5 media-panel ;;
     system-monitor)       toggle systemMonitor toggle 1.5 system-monitor ;;
     notification-history) toggle notifications toggleHistory 1.5 notification-history ;;
-    wallpaper)            call wallpaper set "$REPO/Assets/Wallpaper/nosdshell.png" 2
+    wallpaper)            call wallpaper set "$REPO/Assets/Wallpaper/nosdshell.png" HEADLESS-1 2
                           shot wallpaper ;;
     wallpaper-panel)      call wallpaper toggle 2
                           shot wallpaper-panel
