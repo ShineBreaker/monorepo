@@ -304,7 +304,7 @@ Singleton {
   }
 
   function startBlurProcessing(sourcePath, outputPath, width, height, sigma, cacheKey) {
-    const tempPath = outputPath + ".tmp-" + cacheKey;
+    const tempPath = cacheTempPath(outputPath, cacheKey);
     const srcEsc = sourcePath.replace(/'/g, "'\\''");
     const dstEsc = tempPath.replace(/'/g, "'\\''");
     const toolEsc = blurToolPath.replace(/'/g, "'\\''");
@@ -318,6 +318,7 @@ Singleton {
                                 if (exitCode !== 0) {
                                   const stderrText = proc ? proc.stderr : "";
                                   Logger.e("ImageCache", "nosd-blur failed:", stderrText);
+                                  removeTempFile(tempPath);
                                   notifyCallbacks(cacheKey, "", false);
                                 } else {
                                   commitCacheFile(tempPath, outputPath, cacheKey, function (committed) {
@@ -331,6 +332,7 @@ Singleton {
                                 }
                               },
                               onError: function () {
+                                removeTempFile(tempPath);
                                 notifyCallbacks(cacheKey, "", false);
                               }
                             });
@@ -376,6 +378,21 @@ Singleton {
     return path.startsWith("/tmp/");
   }
 
+  // Every generated artifact is a PNG. Keep the suffix on temporary paths:
+  // grabToImage().saveToFile() uses it to select an image encoder.
+  function cacheTempPath(destPath, cacheKey) {
+    const dot = destPath.lastIndexOf(".");
+    const slash = destPath.lastIndexOf("/");
+    if (dot > slash)
+      return destPath.substring(0, dot) + ".tmp-" + cacheKey + destPath.substring(dot);
+    return destPath + ".tmp-" + cacheKey + ".png";
+  }
+
+  function removeTempFile(path) {
+    if (path)
+      Quickshell.execDetached(["rm", "-f", "--", path]);
+  }
+
   // Commit a completed cache artifact with rename semantics. ImageMagick and
   // copy operations write a per-request temporary path first, so readers can
   // never observe a partially written PNG at the final cache path.
@@ -394,9 +411,12 @@ Singleton {
                           name: "CommitCacheFile_" + cacheKey,
                           processString: processString,
                           onComplete: function (exitCode) {
+                            if (exitCode !== 0)
+                              removeTempFile(tempPath);
                             callback(exitCode === 0);
                           },
                           onError: function () {
+                            removeTempFile(tempPath);
                             callback(false);
                           }
                         });
@@ -404,7 +424,7 @@ Singleton {
 
   // Copy a temporary file to the cache directory
   function copyTempFileToCache(sourcePath, destPath, cacheKey) {
-    const tempPath = destPath + ".tmp-" + cacheKey;
+    const tempPath = cacheTempPath(destPath, cacheKey);
     const processString = `
       import QtQuick
       import Quickshell.Io
@@ -430,11 +450,13 @@ Singleton {
                               });
                             } else {
                               Logger.w("ImageCache", "Failed to cache temp file:", sourcePath);
+                              removeTempFile(tempPath);
                               notifyCallbacks(cacheKey, "", false);
                             }
                           },
                           onError: function () {
                             Logger.e("ImageCache", "Error caching temp file:", sourcePath);
+                            removeTempFile(tempPath);
                             notifyCallbacks(cacheKey, "", false);
                           }
                         });
@@ -449,7 +471,10 @@ Singleton {
       return;
     }
 
-    const cacheKey = Checksum.sha256(username);
+    // Keep the username hash as a filename prefix so invalidateAvatar() can
+    // remove every URL variant after a profile image changes.
+    const usernameKey = Checksum.sha256(username);
+    const cacheKey = usernameKey + "_" + Checksum.sha256(url);
     const cachedPath = contributorsDir + cacheKey + "_circular.png";
 
     processRequest(cacheKey, cachedPath, url, callback, function () {
@@ -524,10 +549,13 @@ Singleton {
   function notifyCallbacks(cacheKey, path, success) {
     const request = pendingRequests[cacheKey];
     if (request) {
+      // Remove the request before invoking user callbacks. A callback may
+      // synchronously request the same key again; it must create a new entry,
+      // not be appended to the entry that is about to be discarded.
+      delete pendingRequests[cacheKey];
       request.callbacks.forEach(function (cb) {
         cb(path, success);
       });
-      delete pendingRequests[cacheKey];
     }
 
     if (success) {
@@ -541,26 +569,28 @@ Singleton {
   // ImageMagick Processing: Thumbnail
   // -------------------------------------------------
   function startThumbnailProcessing(sourcePath, outputPath, cacheKey) {
+    const tempPath = cacheTempPath(outputPath, cacheKey);
     const srcEsc = sourcePath.replace(/'/g, "'\\''");
-    const dstEsc = outputPath.replace(/'/g, "'\\''");
+    const dstEsc = tempPath.replace(/'/g, "'\\''");
 
     // Use Lanczos filter for high-quality downscaling, subtle unsharp mask, and PNG for lossless output
     const command = `magick '${srcEsc}' -auto-orient -filter Lanczos -resize '384x384^' -gravity center -extent 384x384 -unsharp 0x0.5 '${dstEsc}'`;
 
-    runProcess(command, cacheKey, outputPath, sourcePath);
+    runProcess(command, cacheKey, outputPath, sourcePath, tempPath);
   }
 
   // -------------------------------------------------
   // ImageMagick Processing: Large
   // -------------------------------------------------
   function startLargeProcessing(sourcePath, outputPath, width, height, cacheKey) {
+    const tempPath = cacheTempPath(outputPath, cacheKey);
     const srcEsc = sourcePath.replace(/'/g, "'\\''");
-    const dstEsc = outputPath.replace(/'/g, "'\\''");
+    const dstEsc = tempPath.replace(/'/g, "'\\''");
 
     // Use Lanczos filter for high-quality downscaling and PNG for lossless output
     const command = `magick '${srcEsc}' -auto-orient -filter Lanczos -resize '${width}x${height}^' '${dstEsc}'`;
 
-    runProcess(command, cacheKey, outputPath, sourcePath);
+    runProcess(command, cacheKey, outputPath, sourcePath, tempPath);
   }
 
   // -------------------------------------------------
@@ -578,7 +608,7 @@ Singleton {
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["sh", "-c", "${downloadCmd.replace(/"/g, '\\"')}"]
+        command: ["sh", "-c", ${JSON.stringify(downloadCmd)}]
         stdout: StdioCollector { waitForEnd: true }
         stderr: StdioCollector { waitForEnd: true }
       }
@@ -590,6 +620,7 @@ Singleton {
                           onComplete: function (exitCode) {
                             if (exitCode !== 0) {
                               Logger.e("ImageCache", "Failed to download avatar for", cacheKey);
+                              removeTempFile(tempPath);
                               notifyCallbacks(cacheKey, "", false);
                               return;
                             }
@@ -597,14 +628,16 @@ Singleton {
                             processCircularAvatar(tempPath, outputPath, cacheKey);
                           },
                           onError: function () {
+                            removeTempFile(tempPath);
                             notifyCallbacks(cacheKey, "", false);
                           }
                         });
   }
 
   function processCircularAvatar(inputPath, outputPath, cacheKey) {
+    const tempOutputPath = cacheTempPath(outputPath, cacheKey);
     const srcEsc = inputPath.replace(/'/g, "'\\''");
-    const dstEsc = outputPath.replace(/'/g, "'\\''");
+    const dstEsc = tempOutputPath.replace(/'/g, "'\\''");
 
     // ImageMagick command for circular crop with alpha
     const command = `magick '${srcEsc}' -resize 256x256^ -gravity center -extent 256x256 -alpha set \\( +clone -channel A -evaluate set 0 +channel -fill white -draw 'circle 128,128 128,0' \\) -compose DstIn -composite '${dstEsc}'`;
@@ -618,14 +651,22 @@ Singleton {
 
                                 if (exitCode !== 0) {
                                   Logger.e("ImageCache", "Failed to create circular avatar");
+                                  removeTempFile(tempOutputPath);
                                   notifyCallbacks(cacheKey, "", false);
                                 } else {
-                                  Logger.d("ImageCache", "Circular avatar created:", outputPath);
-                                  notifyCallbacks(cacheKey, outputPath, true);
+                                  commitCacheFile(tempOutputPath, outputPath, cacheKey, function (committed) {
+                                    if (committed) {
+                                      Logger.d("ImageCache", "Circular avatar created:", outputPath);
+                                      notifyCallbacks(cacheKey, outputPath, true);
+                                    } else {
+                                      notifyCallbacks(cacheKey, "", false);
+                                    }
+                                  });
                                 }
                               },
                               onError: function () {
                                 Quickshell.execDetached(["rm", "-f", inputPath]);
+                                removeTempFile(tempOutputPath);
                                 notifyCallbacks(cacheKey, "", false);
                               }
                             });
@@ -687,21 +728,29 @@ Singleton {
     }
   }
 
-  function runProcess(command, cacheKey, outputPath, sourcePath) {
+  function runProcess(command, cacheKey, outputPath, sourcePath, tempPath) {
     queueImageMagickProcess({
                               command: command,
                               cacheKey: cacheKey,
                               onComplete: function (exitCode, proc) {
                                 if (exitCode !== 0) {
-                                  const stderrText = proc.stderr || "";
+                                  const stderrText = proc ? proc.stderr : "";
                                   Logger.e("ImageCache", "Processing failed:", stderrText);
+                                  removeTempFile(tempPath);
                                   notifyCallbacks(cacheKey, sourcePath, false);
                                 } else {
-                                  Logger.d("ImageCache", "Processing complete:", outputPath);
-                                  notifyCallbacks(cacheKey, outputPath, true);
+                                  commitCacheFile(tempPath, outputPath, cacheKey, function (committed) {
+                                    if (committed) {
+                                      Logger.d("ImageCache", "Processing complete:", outputPath);
+                                      notifyCallbacks(cacheKey, outputPath, true);
+                                    } else {
+                                      notifyCallbacks(cacheKey, sourcePath, false);
+                                    }
+                                  });
                                 }
                               },
                               onError: function () {
+                                removeTempFile(tempPath);
                                 notifyCallbacks(cacheKey, sourcePath, false);
                               }
                             });
@@ -723,6 +772,7 @@ Singleton {
       id: fallbackImage
       property string cacheKey: ""
       property string destPath: ""
+      property string tempDestPath: ""
       property int targetSize: 256
 
       width: targetSize
@@ -739,18 +789,29 @@ Singleton {
           return;
 
         if (status === Image.Ready) {
+          tempDestPath = root.cacheTempPath(destPath, cacheKey);
           grabToImage(function (result) {
-            if (result.saveToFile(destPath)) {
-              Logger.d("ImageCache", "Fallback cache created:", destPath);
-              root.notifyCallbacks(cacheKey, destPath, true);
+            if (result && result.saveToFile(tempDestPath)) {
+              root.commitCacheFile(tempDestPath, destPath, cacheKey, function (committed) {
+                if (committed) {
+                  Logger.d("ImageCache", "Fallback cache created:", destPath);
+                  root.notifyCallbacks(cacheKey, destPath, true);
+                } else {
+                  Logger.e("ImageCache", "Failed to commit fallback cache");
+                  root.notifyCallbacks(cacheKey, "", false);
+                }
+                processNextFallback();
+              });
             } else {
               Logger.e("ImageCache", "Failed to save fallback cache");
+              root.removeTempFile(tempDestPath);
               root.notifyCallbacks(cacheKey, "", false);
+              processNextFallback();
             }
-            processNextFallback();
           });
         } else if (status === Image.Error) {
           Logger.e("ImageCache", "Fallback image load failed");
+          root.removeTempFile(tempDestPath);
           root.notifyCallbacks(cacheKey, "", false);
           processNextFallback();
         }
@@ -759,14 +820,20 @@ Singleton {
       function processNextFallback() {
         cacheKey = "";
         destPath = "";
+        tempDestPath = "";
         source = "";
 
         if (fallbackQueue.length > 0) {
           const next = fallbackQueue.shift();
-          cacheKey = next.cacheKey;
-          destPath = next.destPath;
-          targetSize = next.size;
-          source = next.sourcePath;
+          // Defer the next load until the cleared source has propagated. This
+          // matters when consecutive requests use the same image URI: assigning
+          // the same source synchronously would not emit another status change.
+          Qt.callLater(function () {
+            cacheKey = next.cacheKey;
+            destPath = next.destPath;
+            targetSize = next.size;
+            source = next.sourcePath;
+          });
         } else {
           fallbackProcessing = false;
         }
@@ -787,6 +854,7 @@ Singleton {
       const item = fallbackQueue.shift();
       fallbackImage.cacheKey = item.cacheKey;
       fallbackImage.destPath = item.destPath;
+      fallbackImage.tempDestPath = "";
       fallbackImage.targetSize = item.size;
       fallbackImage.source = item.sourcePath;
     }
@@ -936,9 +1004,10 @@ Singleton {
   }
 
   function invalidateAvatar(username) {
-    const cacheKey = Checksum.sha256(username);
-    const path = contributorsDir + cacheKey + "_circular.png";
-    Quickshell.execDetached(["rm", "-f", path]);
+    const usernameKey = Checksum.sha256(username);
+    // URLs are part of the cache key, so remove every variant for this user,
+    // including the legacy username-only filename and download temp files.
+    Quickshell.execDetached(["find", contributorsDir, "-type", "f", "-name", usernameKey + "_*", "-delete"]);
   }
 
   // -------------------------------------------------

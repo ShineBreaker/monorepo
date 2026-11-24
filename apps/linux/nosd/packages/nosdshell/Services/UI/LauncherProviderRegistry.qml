@@ -14,6 +14,7 @@ Singleton {
   // Keep one debounced snapshot for all per-screen launcher models instead of
   // making every model rescan the shared service independently.
   property var applicationEntries: []
+  property var _desktopApplications: null
 
   Timer {
     id: applicationsRefreshDebounce
@@ -31,7 +32,7 @@ Singleton {
   }
 
   Connections {
-    target: typeof DesktopEntries !== "undefined" ? DesktopEntries.applications : null
+    target: root._desktopApplications
     function onValuesChanged() {
       root._applicationRefreshAttempts = 0;
       applicationsRefreshDebounce.restart();
@@ -52,6 +53,8 @@ Singleton {
       return;
     }
     _applicationRefreshAttempts = 0;
+    if (_desktopApplications !== DesktopEntries.applications)
+      _desktopApplications = DesktopEntries.applications;
     applicationEntries = (DesktopEntries.applications.values || []).slice();
   }
 
@@ -111,9 +114,8 @@ Singleton {
 
   // Create a provider instance owned by a LauncherModel. The owner keeps the
   // provider alive exactly as long as that model and prevents cross-screen
-  // launcher references from overwriting one another. The caller assigns
-  // `launcher` and calls `init()` after creation so providers see their owner
-  // during initialization.
+  // launcher references from overwriting one another. Inject the launcher
+  // before init() so providers can safely use it while loading their data.
   function createProviderInstance(providerId, owner) {
     var component = pluginProviders[providerId];
     if (!component || !owner)
@@ -125,9 +127,14 @@ Singleton {
       return null;
 
     var instance = component.createObject(owner, {
-                                            pluginApi: pluginApi
+                                            pluginApi: pluginApi,
+                                            launcher: owner
                                           });
-    return instance || null;
+    if (!instance)
+      return null;
+    if (instance.init)
+      instance.init();
+    return instance;
   }
 
   // Get provider component by ID

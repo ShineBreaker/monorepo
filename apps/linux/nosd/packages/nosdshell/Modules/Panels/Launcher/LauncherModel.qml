@@ -90,7 +90,7 @@ Item {
   function onOpened() {
     // Results populate asynchronously as providers come up
     Qt.callLater(() => {
-      syncPluginProviders();
+      syncPluginProviders(false);
       for (let provider of _providers) {
         if (provider.onOpened)
           provider.onOpened();
@@ -308,7 +308,7 @@ Item {
     updateResults();
   }
 
-  function syncPluginProviders() {
+  function syncPluginProviders(openNewProviders = true) {
     const registeredIds = LauncherProviderRegistry.getPluginProviders();
     let changed = false;
 
@@ -322,6 +322,8 @@ Item {
         const idx = _providers.indexOf(instance);
         if (idx >= 0)
           _providers.splice(idx, 1);
+        if (root.isOpen && instance && instance.onClosed)
+          instance.onClosed();
         if (instance && instance.destroy)
           instance.destroy();
         delete _pluginProviderInstances[existingId];
@@ -349,6 +351,8 @@ Item {
         _providers.push(instance);
         _providersById[providerId] = instance;
         _publishProvidersById();
+        if (openNewProviders && root.isOpen && instance.onOpened)
+          instance.onOpened();
         Logger.d("Launcher", "Created plugin provider for launcher:", providerId);
         changed = true;
       }
