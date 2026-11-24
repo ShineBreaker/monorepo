@@ -116,12 +116,13 @@ if [ "${1:-}" = "--changed" ]; then
   mapfile -t CHANGED < <(cd "$REPO" && { git diff --name-only HEAD -- '*.qml'; git ls-files -o --exclude-standard -- '*.qml'; } | sort -u | grep -v '^references/')
   # A changed component can break the files that instantiate it (a removed
   # property fails `Foo { bar: 1 }` at load time, and the whole config with
-  # it), so lint every file that uses a changed type name too.
+  # it), so lint every file that uses a changed type name too. Build one
+  # regular expression instead of rescanning the repository once per file.
+  types_pattern=$(printf '%s\n' "${CHANGED[@]}" | sed 's/\.qml$//' | grep -v '^$' | paste -sd'|' -)
   USERS=()
-  for f in "${CHANGED[@]}"; do
-    t=$(basename "$f" .qml)
-    mapfile -t -O "${#USERS[@]}" USERS < <(cd "$REPO" && grep -rlE --include='*.qml' "(^|[^A-Za-z0-9_.])$t[[:space:]]*\{" . | sed 's|^\./||' | grep -v '^references/')
-  done
+  if [ -n "$types_pattern" ]; then
+    mapfile -t USERS < <(cd "$REPO" && grep -rlE --include='*.qml' "(^|[^A-Za-z0-9_.])(${types_pattern})[[:space:]]*\{" . | sed 's|^\./||' | grep -v '^references/' || true)
+  fi
   mapfile -t FILES < <(printf '%s\n' "${CHANGED[@]}" "${USERS[@]}" | grep -v '^$' | sort -u | sed "s|^|$REPO/|")
 elif [ $# -gt 0 ]; then
   mapfile -t FILES < <(printf "%s\n" "$@" | while read -r f; do

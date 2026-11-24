@@ -55,10 +55,12 @@
 #   bluetooth, airplaneMode, battery, powerProfile, media, state,
 #   desktopWidgets, location, systemMonitor, plugin
 #
-# Runs under upstream `quickshell` by default; set QS_PKG=noctalia-qs to
-# compare against the (archived) fork. Packages come from `guix shell` or the
-# nix test environment (NOSD_PKG_BACKEND, Scripts/test/lib/pkgenv.sh);
-# nothing is installed into any profile.
+# Runs under the upstream `quickshell` by default for compatibility checks.
+# The packaged nosDshell runtime uses `quickshell-nosd-git` because the keyring
+# prompter module is a fork feature; set QS_PKG explicitly when verifying the
+# packaged runtime. Packages come from `guix shell` or the nix test environment
+# (NOSD_PKG_BACKEND, Scripts/test/lib/pkgenv.sh); nothing is installed into any
+# profile.
 #
 # Environment knobs:
 #   NOSD_VERIFY_DIR          isolated root (default /tmp/nosd-verify)
