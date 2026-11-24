@@ -47,7 +47,7 @@ First enable and sync the repository as described at [Guru Information for End U
 ```
 
 
-Next, update the /etc/portage/package.accept_keywords file/folder to enable the unstable keyword on the gui-apps/noctalia and gui-apps/noctalia-qs packages:
+Next, update the /etc/portage/package.accept_keywords file/folder to enable the unstable keyword on the legacy gui-apps/noctalia and gui-apps/noctalia-qs packages. These package names belong to the archived upstream instructions; nosDshell's supported runtime is the separately packaged quickshell-nosd fork:
 
 ```toml
 gui-apps/noctalia ~amd64
@@ -133,10 +133,10 @@ sudo xbps-install -S
 sudo xbps-install noctalia-shell
 ```
 
-This will automatically pull in `noctalia-qs` (the Quickshell runtime) as a dependency. If you only want the Quickshell fork without the shell config, install `noctalia-qs` instead.
+This archived repository will automatically pull in `noctalia-qs` (the legacy Quickshell runtime) as a dependency. For nosDshell, use the `quickshell-nosd-git` package from the nosd-pkgs distribution repository instead; if you only need the fork, install that package without the shell config.
 
 > **Note**
-> If you already have the `quickshell` or `quickshell-git` package installed, you must remove it first as `noctalia-qs` conflicts with it:
+> If you already have an upstream `quickshell` package installed, remove or isolate it before adding the fork: both provide the `qs` executable, but only `quickshell-nosd` provides nosDshell's `Quickshell.Services.Keyring` module:
 > ```bash
 > sudo xbps-remove quickshell
 > ```
@@ -154,7 +154,7 @@ cd void-packages
 ./xbps-src binary-bootstrap
 
 # Copy Noctalia build templates
-mkdir srcpkgs/noctalia-shell srcpkgs/noctalia-qs
+mkdir srcpkgs/noctalia-shell srcpkgs/noctalia-qs  # legacy upstream instructions
 wget https://git.voiders.dev/voiders-community/repository/raw/branch/main/pkgs/noctalia-shell/template -P srcpkgs/noctalia-shell/
 wget https://git.voiders.dev/voiders-community/repository/raw/branch/main/pkgs/noctalia-qs/template -P srcpkgs/noctalia-qs/
 
@@ -182,7 +182,11 @@ For Arch Linux:
 
 ```bash
 # Core dependencies (required)
-paru -S noctalia-qs brightnessctl git imagemagick python
+# Install the fork from nosd-pkgs (choose Guix or Nix), then install the
+# ordinary command-line dependencies with the system package manager.
+# guix install quickshell-nosd-git
+# nix profile install github:nosDshell/nosd-pkgs#quickshell-nosd-git
+paru -S brightnessctl git imagemagick python
 
 # Desktop monitor brightness (may cause instability with some monitors)
 paru -S ddcutil
@@ -204,7 +208,7 @@ mkdir -p ~/.config/quickshell/noctalia-shell && curl -sL https://github.com/noct
 
 **Required:**
 
-- `noctalia-qs` - Core shell framework
+- `quickshell-nosd-git` - Core shell framework; provides the fork-only Keyring QML module
 - `brightnessctl` - Internal/laptop monitor brightness control
 - `imagemagick` - Required for template processing & wallpaper resizing
 - `python` - Required for template processing

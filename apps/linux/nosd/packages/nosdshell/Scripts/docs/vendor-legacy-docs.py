@@ -206,6 +206,64 @@ def slug_to_relpath(slug):
     return slug + ".md"
 
 
+def patch_runtime_page(text, out_rel):
+    """Keep the vendored installation pages correct for nosDshell.
+
+    These pages originate in the archived Noctalia v4 docs. The source is
+    intentionally not edited, but regeneration must not restore instructions
+    for the retired noctalia-qs package: nosDshell imports the fork-only
+    Quickshell.Services.Keyring module.
+    """
+    if out_rel == "getting-started/faq.md":
+        replacements = [
+            (
+                "For other distributions, you can install manually but will need **[noctalia-qs](https://github.com/noctalia-dev/noctalia-qs)** (our custom fork of Quickshell) from source - the upstream `quickshell` package from your distro's repositories will not work. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
+                "For other distributions, install the **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
+            ),
+            (
+                "<summary><strong>Can I use noctalia-qs with other Quickshell-based projects?</strong></summary>\n",
+                "<summary><strong>Can I use quickshell-nosd with other Quickshell-based projects?</strong></summary>\n",
+            ),
+            (
+                "Yes! **noctalia-qs** is a drop-in replacement for upstream Quickshell - it provides the same `qs` command and supports the same configs, so any Quickshell-based project will work with noctalia-qs without changes.\n\nHowever, **noctalia-qs and upstream Quickshell cannot be installed at the same time** since they provide the same packages. If you already have noctalia-qs installed for Noctalia, you can use it to run any other Quickshell config - no need to install upstream Quickshell separately.\n",
+                "**quickshell-nosd** is a nosDshell-specific fork. It provides the `qs` command and the upstream modules, but nosDshell also relies on its fork-only `Quickshell.Services.Keyring` module. Do not treat an arbitrary upstream `quickshell` package as an equivalent runtime.\n\nInstall only one provider for the `qs` executable in a given environment. If you are checking upstream compatibility explicitly, set `QS_PKG=quickshell` in the test scripts and expect fork-only imports to remain unavailable.\n",
+            ),
+        ]
+    elif out_rel == "getting-started/installation.md":
+        replacements = [
+            (
+                "Next, update the /etc/portage/package.accept_keywords file/folder to enable the unstable keyword on the gui-apps/noctalia and gui-apps/noctalia-qs packages:\n",
+                "Next, update the /etc/portage/package.accept_keywords file/folder to enable the unstable keyword on the legacy gui-apps/noctalia and gui-apps/noctalia-qs packages. These package names belong to the archived upstream instructions; nosDshell's supported runtime is the separately packaged quickshell-nosd fork:\n",
+            ),
+            (
+                "This will automatically pull in `noctalia-qs` (the Quickshell runtime) as a dependency. If you only want the Quickshell fork without the shell config, install `noctalia-qs` instead.\n",
+                "This archived repository will automatically pull in `noctalia-qs` (the legacy Quickshell runtime) as a dependency. For nosDshell, use the `quickshell-nosd` package from the nosd-pkgs distribution repository instead; if you only need the fork, install that package without the shell config.\n",
+            ),
+            (
+                "> If you already have the `quickshell` or `quickshell-git` package installed, you must remove it first as `noctalia-qs` conflicts with it:\n",
+                "> If you already have an upstream `quickshell` package installed, remove or isolate it before adding the fork: both provide the `qs` executable, but only `quickshell-nosd` provides nosDshell's `Quickshell.Services.Keyring` module:\n",
+            ),
+            (
+                "mkdir srcpkgs/noctalia-shell srcpkgs/noctalia-qs\n",
+                "mkdir srcpkgs/noctalia-shell srcpkgs/noctalia-qs  # legacy upstream instructions\n",
+            ),
+            (
+                "paru -S noctalia-qs brightnessctl git imagemagick python\n",
+                "# Use the nosd-pkgs channel/flake for the runtime; the legacy `noctalia-qs`\n# package below is not a supported nosDshell runtime.\nparu -S quickshell-nosd brightnessctl git imagemagick python\n",
+            ),
+            (
+                "- `noctalia-qs` - Core shell framework\n",
+                "- `quickshell-nosd` - Core shell framework; provides the fork-only Keyring QML module\n",
+            ),
+        ]
+    else:
+        return text
+
+    for old, new in replacements:
+        text = text.replace(old, new)
+    return text
+
+
 class Converter:
     def __init__(self, src_root):
         self.src_root = Path(src_root)
@@ -344,7 +402,11 @@ class Converter:
         text = re.sub(r"\]\(/noctalia/([^)\s]*)",
                       r"](https://docs.noctalia.dev/noctalia/\1", text)
 
-        # 11. nosDshell fork patches: the vendored niri page shows upstream's
+        # 11. Keep the vendored installation pages aligned with nosDshell's
+        # fork runtime, then apply the niri compositor patch.
+        text = patch_runtime_page(text, out_rel)
+
+        # 12. nosDshell fork patches: the vendored niri page shows upstream's
         # flat `noctalia-*` namespaces. Ours carry a "-<output>" suffix and a
         # different stem set, so upstream's anchored regexes match nothing.
         # Point the page at the canonical rule set (kept in sync with the

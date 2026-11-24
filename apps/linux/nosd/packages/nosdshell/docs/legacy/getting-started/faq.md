@@ -17,15 +17,15 @@ Find answers to common questions about Noctalia installation, configuration, and
 
 Noctalia v4 is packaged for NixOS, Gentoo, Fedora, Debian (including Ubuntu and PikaOS), openSUSE, and Void Linux. The `noctalia-shell` and `noctalia-shell-git` packages are no longer in the AUR, so Arch users need to build and install v4 manually. See the [Installation guide](installation.md) for details.
 
-For other distributions, you can install manually but will need to build **[noctalia-qs](https://github.com/noctalia-dev/noctalia-qs)** (our custom fork of Quickshell) from source - the upstream `quickshell` package from your distro's repositories will not work. See the [manual installation instructions](installation.md#manual-install) for steps.
+For other distributions, install the **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.
 
 </details>
 <details markdown="1">
-<summary><strong>Can I use noctalia-qs with other Quickshell-based projects?</strong></summary>
+<summary><strong>Can I use quickshell-nosd with other Quickshell-based projects?</strong></summary>
 
-Yes! **noctalia-qs** is a drop-in replacement for upstream Quickshell - it provides the same `qs` command and supports the same configs, so any Quickshell-based project will work with noctalia-qs without changes.
+**quickshell-nosd** is a nosDshell-specific fork. It provides the `qs` command and the upstream modules, but nosDshell also relies on its fork-only `Quickshell.Services.Keyring` module. Do not treat an arbitrary upstream `quickshell` package as an equivalent runtime.
 
-However, **noctalia-qs and upstream Quickshell cannot be installed at the same time** since they provide the same packages. If you already have noctalia-qs installed for Noctalia, you can use it to run any other Quickshell config - no need to install upstream Quickshell separately.
+Install only one provider for the `qs` executable in a given environment. If you are checking upstream compatibility explicitly, set `QS_PKG=quickshell` in the test scripts and expect fork-only imports to remain unavailable.
 
 </details>
 <details markdown="1">
