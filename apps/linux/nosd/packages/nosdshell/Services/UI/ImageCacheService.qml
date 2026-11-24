@@ -690,6 +690,13 @@ Singleton {
     }
   }
 
+  function processOutput(processObj) {
+    return {
+      stdout: processObj && processObj.stdout ? processObj.stdout.text : "",
+      stderr: processObj && processObj.stderr ? processObj.stderr.text : ""
+    };
+  }
+
   // Actually run an ImageMagick process
   function runImageMagickProcess(request) {
     runningImageMagickProcesses++;
@@ -706,25 +713,47 @@ Singleton {
 
     try {
       const processObj = Qt.createQmlObject(processString, root, "ImageProcess_" + request.cacheKey);
-      processObj.command = ["sh", "-c", request.command];
-
-      processObj.exited.connect(function (exitCode) {
-        const output = {
-          stdout: processObj.stdout ? processObj.stdout.text : "",
-          stderr: processObj.stderr ? processObj.stderr.text : ""
-        };
+      let settled = false;
+      const settle = function (exitCode, failedToStart) {
+        if (settled)
+          return;
+        settled = true;
+        const output = root.processOutput(processObj);
         processObj.destroy();
         runningImageMagickProcesses--;
-        request.onComplete(exitCode, output);
-        processImageMagickQueue();
+        try {
+          if (failedToStart)
+            request.onError("ImageMagick process failed to start");
+          else
+            request.onComplete(exitCode, output);
+        } finally {
+          processImageMagickQueue();
+        }
+      };
+
+      processObj.command = ["sh", "-c", request.command];
+      processObj.exited.connect(function (exitCode) {
+        // The fork finalizes StdioCollector buffers before emitting exited;
+        // snapshot the completed strings before destroying the QML object.
+        settle(exitCode, false);
+      });
+      processObj.runningChanged.connect(function () {
+        // FailedToStart clears Process.running without emitting exited. Treat
+        // that path as a completed request so one missing binary cannot stall
+        // the queue forever.
+        if (!processObj.running)
+          settle(-1, true);
       });
 
       processObj.running = true;
     } catch (e) {
       Logger.e("ImageCache", "Failed to create process:", e);
       runningImageMagickProcesses--;
-      request.onError(e);
-      processImageMagickQueue();
+      try {
+        request.onError(e);
+      } finally {
+        processImageMagickQueue();
+      }
     }
   }
 
@@ -885,23 +914,43 @@ Singleton {
     try {
       const processObj = Qt.createQmlObject(request.processString, root, request.name);
 
-      processObj.exited.connect(function (exitCode) {
-        const output = {
-          stdout: processObj.stdout ? processObj.stdout.text : "",
-          stderr: processObj.stderr ? processObj.stderr.text : ""
-        };
+      let settled = false;
+      const settle = function (exitCode, failedToStart) {
+        if (settled)
+          return;
+        settled = true;
+        const output = root.processOutput(processObj);
         processObj.destroy();
         runningUtilityProcesses--;
-        request.onComplete(exitCode, output);
-        processUtilityQueue();
+        try {
+          if (failedToStart)
+            request.onError("Utility process failed to start");
+          else
+            request.onComplete(exitCode, output);
+        } finally {
+          processUtilityQueue();
+        }
+      };
+
+      processObj.exited.connect(function (exitCode) {
+        // StdioCollector buffers are finalized before the fork emits exited.
+        settle(exitCode, false);
+      });
+      processObj.runningChanged.connect(function () {
+        // Process emits runningChanged, but not exited, on FailedToStart.
+        if (!processObj.running)
+          settle(-1, true);
       });
 
       processObj.running = true;
     } catch (e) {
       Logger.e("ImageCache", "Failed to create " + request.name + ":", e);
       runningUtilityProcesses--;
-      request.onError(e);
-      processUtilityQueue();
+      try {
+        request.onError(e);
+      } finally {
+        processUtilityQueue();
+      }
     }
   }
 

@@ -1,10 +1,10 @@
 import QtQuick
 import Quickshell
+import "../../../../Helpers/sha256.js" as Checksum
 import qs.Commons
 import qs.Services.Compositor
 import qs.Services.System
 import qs.Services.UI
-import "../../../../Helpers/sha256.js" as Checksum
 
 Item {
   id: root
@@ -193,23 +193,14 @@ Item {
     showsCategories = true;
   }
 
-  // Reload applications when desktop entries change on disk. DesktopEntries
-  // emits valuesChanged once per discovered entry during its async scan, so
-  // reloads are debounced — reloading the full list per emission is O(n²) and
-  // stalls the UI thread for minutes on a cold start.
-  Timer {
-    id: rescanDebounce
-    interval: 400
-    onTriggered: {
-      Logger.d("ApplicationsProvider", "Desktop entries changed, reloading applications");
-      loadApplications();
-    }
-  }
-
+  // LauncherProviderRegistry already coalesces DesktopEntries' per-file
+  // notifications into one shared snapshot, so reload immediately when that
+  // snapshot changes instead of adding another per-screen debounce delay.
   Connections {
     target: LauncherProviderRegistry
     function onApplicationEntriesChanged() {
-      rescanDebounce.restart();
+      Logger.d("ApplicationsProvider", "Desktop entries changed, reloading applications");
+      loadApplications();
     }
   }
 
