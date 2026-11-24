@@ -25,6 +25,7 @@ Singleton {
 
   property var wallpaperLists: ({})
   property int scanningCount: 0
+  // One active list scan per screen; browse requests use separate contexts.
   property var recursiveProcesses: ({})
   property var browseScanContexts: ({})
 
@@ -1404,7 +1405,7 @@ Singleton {
       }
 
       // Clean up
-      if (updateList)
+      if (updateList && recursiveProcesses[screenName] === processObject)
         delete recursiveProcesses[screenName];
 
       if (callback)
