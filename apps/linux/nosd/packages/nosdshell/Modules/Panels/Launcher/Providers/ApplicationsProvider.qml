@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Services.Compositor
 import qs.Services.System
 import qs.Services.UI
+import "../../../../Helpers/sha256.js" as Checksum
 
 Item {
   id: root
@@ -338,6 +339,7 @@ Item {
   // once per pinnedApps change.
   property var _pinnedKeySet: null
   property var _appKeys: null
+  property var _pinKeys: null
 
   function pinnedKeySet() {
     if (!_pinnedKeySet) {
@@ -350,10 +352,21 @@ Item {
   }
 
   // Helper function to check if an app is pinned
+  function getPinKey(app) {
+    if (!app)
+      return "";
+    if (_pinKeys) {
+      const cachedKey = _pinKeys.get(app);
+      if (cachedKey)
+        return cachedKey;
+    }
+    return String(app.id || app.name || "");
+  }
+
   function isAppPinned(app) {
     if (!app)
       return false;
-    return pinnedKeySet().has(normalizeAppId(getAppKey(app)));
+    return pinnedKeySet().has(normalizeAppId(getPinKey(app)));
   }
 
   function appMatchesCategory(app, category) {
@@ -478,6 +491,7 @@ Item {
     const allApps = root.allApps;
     const seen = new Map(); // Map of appId -> executable names
     const appKeys = new WeakMap();
+    const pinKeys = new WeakMap();
 
     entries = allApps.filter(app => {
       if (!app || app.noDisplay || app.hidden)
@@ -498,18 +512,22 @@ Item {
       }
 
       executables.add(execCmd);
+      const canonicalId = String(appId);
+      pinKeys.set(app, canonicalId);
       if (executables.size > 1) {
         // A different executable is a legitimate variant. Keep the shared
-        // DesktopEntry untouched and derive a provider-local key instead.
-        const variantKey = `${appId}_${execCmd}`;
+        // DesktopEntry untouched and derive a collision-free provider-local
+        // key for usage tracking; pinning still uses the real desktop ID.
+        const variantKey = canonicalId + "@" + Checksum.sha256(canonicalId + "\u0000" + execCmd);
         Logger.d("ApplicationsProvider", `Keeping variant of ${appId}: ${execCmd}`);
         appKeys.set(app, variantKey);
       } else {
-        appKeys.set(app, String(appId));
+        appKeys.set(app, canonicalId);
       }
       return true;
     });
     _appKeys = appKeys;
+    _pinKeys = pinKeys;
 
     Logger.d("ApplicationsProvider", `Loaded ${entries.length} applications`);
     // Entry objects were replaced — drop cached result entries so their
@@ -707,8 +725,9 @@ Item {
     let entry = _entryCache.get(app);
     if (!entry) {
       entry = {
-        "appId": getAppKey(app),
+        "appId": getPinKey(app),
         "usageKey": getAppKey(app),
+        "variantKey": getAppKey(app),
         "name": app.name || "Unknown",
         "description": app.genericName || app.comment || "",
         "icon": app.icon || "application-x-executable",
@@ -739,14 +758,11 @@ Item {
   function getItemActions(item) {
     if (!item || !item.appId)
       return [];
+    const pinned = pinnedKeySet().has(normalizeAppId(item.appId));
     return [
           {
-            "icon": isAppPinned({
-                                  "id": item.appId
-                                }) ? "unpin" : "pin",
-            "tooltip": isAppPinned({
-                                     "id": item.appId
-                                   }) ? I18n.tr("common.unpin") : I18n.tr("common.pin"),
+            "icon": pinned ? "unpin" : "pin",
+            "tooltip": pinned ? I18n.tr("common.unpin") : I18n.tr("common.pin"),
             "action": function () {
               togglePin(item.appId);
             }

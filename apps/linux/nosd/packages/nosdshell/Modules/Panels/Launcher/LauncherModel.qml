@@ -44,6 +44,7 @@ Item {
   property var _providers: []
   property var _activeProvider: null
   property var _pluginProviderInstances: ({})
+  property var _pluginProviderComponents: ({})
 
   // ---------------------------------------------------------------
   // Geometry helpers (DESIGN §3.4.1, gxde-launcher calculate_util.cpp)
@@ -311,34 +312,45 @@ Item {
     const registeredIds = LauncherProviderRegistry.getPluginProviders();
     let changed = false;
 
-    // Remove providers that are no longer registered
+    // Remove providers that are no longer registered or whose component was
+    // replaced by a plugin reload. Each model owns its instance because the
+    // provider's launcher reference is model-specific.
     for (let existingId in _pluginProviderInstances) {
-      if (registeredIds.indexOf(existingId) === -1) {
-        const idx = _providers.indexOf(_pluginProviderInstances[existingId]);
+      const currentComponent = LauncherProviderRegistry.getProviderComponent(existingId);
+      if (registeredIds.indexOf(existingId) === -1 || _pluginProviderComponents[existingId] !== currentComponent) {
+        const instance = _pluginProviderInstances[existingId];
+        const idx = _providers.indexOf(instance);
         if (idx >= 0)
           _providers.splice(idx, 1);
+        if (instance && instance.destroy)
+          instance.destroy();
         delete _pluginProviderInstances[existingId];
+        delete _pluginProviderComponents[existingId];
+        if (_providersById[existingId]) {
+          delete _providersById[existingId];
+          _publishProvidersById();
+        }
         Logger.d("Launcher", "Removed plugin provider:", existingId);
         changed = true;
       }
     }
 
-    // Adopt persistent instances from the registry
+    // Create a model-owned instance for each registered plugin provider.
     for (let i = 0; i < registeredIds.length; i++) {
       const providerId = registeredIds[i];
-      if (!_pluginProviderInstances[providerId]) {
-        const instance = LauncherProviderRegistry.getProviderInstance(providerId);
-        if (instance) {
-          _pluginProviderInstances[providerId] = instance;
-          _providers.push(instance);
-          instance.launcher = root;
-          if (instance.init)
-            instance.init();
-          _providersById[providerId] = instance;
-          _publishProvidersById();
-          Logger.d("Launcher", "Adopted plugin provider:", providerId);
-          changed = true;
-        }
+      if (_pluginProviderInstances[providerId])
+        continue;
+
+      const component = LauncherProviderRegistry.getProviderComponent(providerId);
+      const instance = LauncherProviderRegistry.createProviderInstance(providerId, root);
+      if (instance) {
+        _pluginProviderInstances[providerId] = instance;
+        _pluginProviderComponents[providerId] = component;
+        _providers.push(instance);
+        _providersById[providerId] = instance;
+        _publishProvidersById();
+        Logger.d("Launcher", "Created plugin provider for launcher:", providerId);
+        changed = true;
       }
     }
 

@@ -18,6 +18,8 @@ Singleton {
   property bool blurToolAvailable: false
   property string blurToolPath: ""
   property bool initialized: false
+  property bool _directoriesChecked: false
+  property bool _directoriesReady: false
   property bool _imageMagickChecked: false
   property bool _cleanupStarted: false
   property var _cacheSizeProcess: null
@@ -79,7 +81,7 @@ Singleton {
   }
 
   function updateInitialized() {
-    if (!_imageMagickChecked || createDirectoriesProcess.exitCode !== 0 || _cleanupStarted)
+    if (!_directoriesChecked || !_directoriesReady || !_imageMagickChecked || _cleanupStarted)
       return;
     _cleanupStarted = true;
     initialized = true;
@@ -90,7 +92,13 @@ Singleton {
     id: createDirectoriesProcess
     command: ["mkdir", "-p", root.wpThumbDir, root.wpLargeDir, root.wpBlurredDir, root.notificationsDir, root.contributorsDir]
     running: false
-    onExited: root.updateInitialized()
+    onExited: function (exitCode) {
+      root._directoriesChecked = true;
+      root._directoriesReady = exitCode === 0;
+      root.updateInitialized();
+      if (!root._directoriesReady)
+        Logger.e("ImageCache", "Failed to create cache directories");
+    }
   }
 
   function cleanupOldCache() {
@@ -111,8 +119,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["find", ${JSON.stringify(baseDir)}, "-type", "f", "-printf", ${JSON.stringify("%T\t%s\t%p\n")}]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -296,8 +304,9 @@ Singleton {
   }
 
   function startBlurProcessing(sourcePath, outputPath, width, height, sigma, cacheKey) {
+    const tempPath = outputPath + ".tmp-" + cacheKey;
     const srcEsc = sourcePath.replace(/'/g, "'\\''");
-    const dstEsc = outputPath.replace(/'/g, "'\\''");
+    const dstEsc = tempPath.replace(/'/g, "'\\''");
     const toolEsc = blurToolPath.replace(/'/g, "'\\''");
 
     const command = `'${toolEsc}' '${srcEsc}' '${dstEsc}' --width ${width} --height ${height} --sigma ${sigma.toFixed(2)}`;
@@ -311,8 +320,14 @@ Singleton {
                                   Logger.e("ImageCache", "nosd-blur failed:", stderrText);
                                   notifyCallbacks(cacheKey, "", false);
                                 } else {
-                                  Logger.d("ImageCache", "Blurred wallpaper cached:", outputPath);
-                                  notifyCallbacks(cacheKey, outputPath, true);
+                                  commitCacheFile(tempPath, outputPath, cacheKey, function (committed) {
+                                    if (committed) {
+                                      Logger.d("ImageCache", "Blurred wallpaper cached:", outputPath);
+                                      notifyCallbacks(cacheKey, outputPath, true);
+                                    } else {
+                                      notifyCallbacks(cacheKey, "", false);
+                                    }
+                                  });
                                 }
                               },
                               onError: function () {
@@ -361,18 +376,42 @@ Singleton {
     return path.startsWith("/tmp/");
   }
 
-  // Copy a temporary file to the cache directory
-  function copyTempFileToCache(sourcePath, destPath, cacheKey) {
-    const srcEsc = sourcePath.replace(/'/g, "'\\''");
-    const dstEsc = destPath.replace(/'/g, "'\\''");
-
+  // Commit a completed cache artifact with rename semantics. ImageMagick and
+  // copy operations write a per-request temporary path first, so readers can
+  // never observe a partially written PNG at the final cache path.
+  function commitCacheFile(tempPath, destPath, cacheKey, callback) {
     const processString = `
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["cp", "--", "${srcEsc}", "${dstEsc}"]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        command: ["mv", "-f", "--", ${JSON.stringify(tempPath)}, ${JSON.stringify(destPath)}]
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+      }
+    `;
+
+    queueUtilityProcess({
+                          name: "CommitCacheFile_" + cacheKey,
+                          processString: processString,
+                          onComplete: function (exitCode) {
+                            callback(exitCode === 0);
+                          },
+                          onError: function () {
+                            callback(false);
+                          }
+                        });
+  }
+
+  // Copy a temporary file to the cache directory
+  function copyTempFileToCache(sourcePath, destPath, cacheKey) {
+    const tempPath = destPath + ".tmp-" + cacheKey;
+    const processString = `
+      import QtQuick
+      import Quickshell.Io
+      Process {
+        command: ["cp", "--", ${JSON.stringify(sourcePath)}, ${JSON.stringify(tempPath)}]
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -381,8 +420,14 @@ Singleton {
                           processString: processString,
                           onComplete: function (exitCode) {
                             if (exitCode === 0) {
-                              Logger.d("ImageCache", "Temp file cached:", destPath);
-                              notifyCallbacks(cacheKey, destPath, true);
+                              commitCacheFile(tempPath, destPath, cacheKey, function (committed) {
+                                if (committed) {
+                                  Logger.d("ImageCache", "Temp file cached:", destPath);
+                                  notifyCallbacks(cacheKey, destPath, true);
+                                } else {
+                                  notifyCallbacks(cacheKey, "", false);
+                                }
+                              });
                             } else {
                               Logger.w("ImageCache", "Failed to cache temp file:", sourcePath);
                               notifyCallbacks(cacheKey, "", false);
@@ -404,12 +449,12 @@ Singleton {
       return;
     }
 
-    const cacheKey = username;
-    const cachedPath = contributorsDir + username + "_circular.png";
+    const cacheKey = Checksum.sha256(username);
+    const cachedPath = contributorsDir + cacheKey + "_circular.png";
 
     processRequest(cacheKey, cachedPath, url, callback, function () {
       if (imageMagickAvailable) {
-        downloadAndProcessAvatar(url, username, cachedPath, cacheKey);
+        downloadAndProcessAvatar(url, cachedPath, cacheKey);
       } else {
         // No fallback for circular avatars without ImageMagick
         Logger.w("ImageCache", "Circular avatars require ImageMagick");
@@ -521,8 +566,8 @@ Singleton {
   // -------------------------------------------------
   // ImageMagick Processing: Circular Avatar
   // -------------------------------------------------
-  function downloadAndProcessAvatar(url, username, outputPath, cacheKey) {
-    const tempPath = contributorsDir + username + "_temp.png";
+  function downloadAndProcessAvatar(url, outputPath, cacheKey) {
+    const tempPath = contributorsDir + cacheKey + "_temp.png";
     const tempEsc = tempPath.replace(/'/g, "'\\''");
     const urlEsc = url.replace(/'/g, "'\\''");
 
@@ -534,8 +579,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["sh", "-c", "${downloadCmd.replace(/"/g, '\\"')}"]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -544,7 +589,7 @@ Singleton {
                           processString: processString,
                           onComplete: function (exitCode) {
                             if (exitCode !== 0) {
-                              Logger.e("ImageCache", "Failed to download avatar for", username);
+                              Logger.e("ImageCache", "Failed to download avatar for", cacheKey);
                               notifyCallbacks(cacheKey, "", false);
                               return;
                             }
@@ -613,8 +658,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["sh", "-c", ""]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -798,8 +843,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["stat", "-c", "%Y", ${JSON.stringify(filePath)}]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -822,8 +867,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["test", "-f", ${JSON.stringify(filePath)}]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -845,8 +890,8 @@ Singleton {
       import Quickshell.Io
       Process {
         command: ["identify", "-ping", "-format", "%w %h", ${JSON.stringify(filePath + "[0]")}]
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
+        stdout: StdioCollector { waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
       }
     `;
 
@@ -891,7 +936,8 @@ Singleton {
   }
 
   function invalidateAvatar(username) {
-    const path = contributorsDir + username + "_circular.png";
+    const cacheKey = Checksum.sha256(username);
+    const path = contributorsDir + cacheKey + "_circular.png";
     Quickshell.execDetached(["rm", "-f", path]);
   }
 

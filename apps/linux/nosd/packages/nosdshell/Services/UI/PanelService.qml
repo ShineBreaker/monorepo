@@ -63,6 +63,23 @@ Singleton {
         Logger.d("PanelService", "Unregistered panel:", key);
       }
     }
+
+    // A Loader can destroy a panel while it is still opening or closing. Do
+    // not leave a dead QObject in the global routing or background slots.
+    var wasOpened = openedPanel === panel;
+    var wasClosing = closingPanel === panel;
+    if (wasOpened) {
+      openedPanel = null;
+      assignToSlot(0, null);
+    }
+    if (wasClosing) {
+      closingPanel = null;
+      assignToSlot(1, null);
+    }
+    if (wasOpened || wasClosing) {
+      isInitializingKeyboard = false;
+      keyboardInitTimer.stop();
+    }
   }
 
   // Register popup menu window for a screen
