@@ -18,6 +18,9 @@ Singleton {
   property bool blurToolAvailable: false
   property string blurToolPath: ""
   property bool initialized: false
+  property bool _imageMagickChecked: false
+  property bool _cleanupStarted: false
+  property var _cacheSizeProcess: null
 
   // Cache directories
   readonly property string baseDir: Settings.cacheDir + "images/"
@@ -70,18 +73,24 @@ Singleton {
   // -------------------------------------------------
   function init() {
     Logger.i("ImageCache", "Service started");
-    createDirectories();
-    cleanupOldCache();
+    createDirectoriesProcess.running = true;
     checkMagickProcess.running = true;
     checkBlurProcess.running = true;
   }
 
-  function createDirectories() {
-    Quickshell.execDetached(["mkdir", "-p", wpThumbDir]);
-    Quickshell.execDetached(["mkdir", "-p", wpLargeDir]);
-    Quickshell.execDetached(["mkdir", "-p", wpBlurredDir]);
-    Quickshell.execDetached(["mkdir", "-p", notificationsDir]);
-    Quickshell.execDetached(["mkdir", "-p", contributorsDir]);
+  function updateInitialized() {
+    if (!_imageMagickChecked || createDirectoriesProcess.exitCode !== 0 || _cleanupStarted)
+      return;
+    _cleanupStarted = true;
+    initialized = true;
+    cleanupOldCache();
+  }
+
+  Process {
+    id: createDirectoriesProcess
+    command: ["mkdir", "-p", root.wpThumbDir, root.wpLargeDir, root.wpBlurredDir, root.notificationsDir, root.contributorsDir]
+    running: false
+    onExited: root.updateInitialized()
   }
 
   function cleanupOldCache() {
@@ -94,6 +103,9 @@ Singleton {
   }
 
   function pruneCacheBySize() {
+    if (_cacheSizeProcess)
+      return;
+
     const processString = `
       import QtQuick
       import Quickshell.Io
@@ -103,10 +115,13 @@ Singleton {
         stderr: StdioCollector {}
       }
     `;
+
     const processObject = Qt.createQmlObject(processString, root, "ImageCacheSizeScan");
+    _cacheSizeProcess = processObject;
 
     processObject.exited.connect(function (exitCode) {
       if (exitCode !== 0) {
+        _cacheSizeProcess = null;
         processObject.destroy();
         return;
       }
@@ -120,9 +135,14 @@ Singleton {
         const size = Number(fields[1]);
         const path = fields.slice(2).join("\t");
         if (Number.isFinite(mtime) && Number.isFinite(size) && path)
-          result.push({ mtime: mtime, size: size, path: path });
+          result.push({
+                        mtime: mtime,
+                        size: size,
+                        path: path
+                      });
         return result;
       }, []);
+      _cacheSizeProcess = null;
       processObject.destroy();
 
       files.sort(function (left, right) {
@@ -287,7 +307,7 @@ Singleton {
                               cacheKey: cacheKey,
                               onComplete: function (exitCode, proc) {
                                 if (exitCode !== 0) {
-                                  const stderrText = proc && proc.stderr ? proc.stderr.text : "";
+                                  const stderrText = proc ? proc.stderr : "";
                                   Logger.e("ImageCache", "nosd-blur failed:", stderrText);
                                   notifyCallbacks(cacheKey, "", false);
                                 } else {
@@ -603,9 +623,13 @@ Singleton {
       processObj.command = ["sh", "-c", request.command];
 
       processObj.exited.connect(function (exitCode) {
+        const output = {
+          stdout: processObj.stdout ? processObj.stdout.text : "",
+          stderr: processObj.stderr ? processObj.stderr.text : ""
+        };
         processObj.destroy();
         runningImageMagickProcesses--;
-        request.onComplete(exitCode, processObj);
+        request.onComplete(exitCode, output);
         processImageMagickQueue();
       });
 
@@ -624,7 +648,7 @@ Singleton {
                               cacheKey: cacheKey,
                               onComplete: function (exitCode, proc) {
                                 if (exitCode !== 0) {
-                                  const stderrText = proc.stderr.text || "";
+                                  const stderrText = proc.stderr || "";
                                   Logger.e("ImageCache", "Processing failed:", stderrText);
                                   notifyCallbacks(cacheKey, sourcePath, false);
                                 } else {
@@ -667,7 +691,7 @@ Singleton {
 
       onStatusChanged: {
         if (!cacheKey)
-        return;
+          return;
 
         if (status === Image.Ready) {
           grabToImage(function (result) {
@@ -749,9 +773,13 @@ Singleton {
       const processObj = Qt.createQmlObject(request.processString, root, request.name);
 
       processObj.exited.connect(function (exitCode) {
+        const output = {
+          stdout: processObj.stdout ? processObj.stdout.text : "",
+          stderr: processObj.stderr ? processObj.stderr.text : ""
+        };
         processObj.destroy();
         runningUtilityProcesses--;
-        request.onComplete(exitCode, processObj);
+        request.onComplete(exitCode, output);
         processUtilityQueue();
       });
 
@@ -765,12 +793,11 @@ Singleton {
   }
 
   function getMtime(filePath, callback) {
-    const pathEsc = filePath.replace(/'/g, "'\\''");
     const processString = `
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["stat", "-c", "%Y", "${pathEsc}"]
+        command: ["stat", "-c", "%Y", ${JSON.stringify(filePath)}]
         stdout: StdioCollector {}
         stderr: StdioCollector {}
       }
@@ -780,7 +807,7 @@ Singleton {
                           name: "MtimeProcess",
                           processString: processString,
                           onComplete: function (exitCode, proc) {
-                            const mtime = exitCode === 0 ? proc.stdout.text.trim() : "";
+                            const mtime = exitCode === 0 ? proc.stdout.trim() : "";
                             callback(mtime);
                           },
                           onError: function () {
@@ -790,12 +817,11 @@ Singleton {
   }
 
   function checkFileExists(filePath, callback) {
-    const pathEsc = filePath.replace(/'/g, "'\\''");
     const processString = `
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["test", "-f", "${pathEsc}"]
+        command: ["test", "-f", ${JSON.stringify(filePath)}]
         stdout: StdioCollector {}
         stderr: StdioCollector {}
       }
@@ -814,12 +840,11 @@ Singleton {
   }
 
   function getImageDimensions(filePath, callback) {
-    const pathEsc = filePath.replace(/'/g, "'\\''");
     const processString = `
       import QtQuick
       import Quickshell.Io
       Process {
-        command: ["identify", "-ping", "-format", "%w %h", "${pathEsc}[0]"]
+        command: ["identify", "-ping", "-format", "%w %h", ${JSON.stringify(filePath + "[0]")}]
         stdout: StdioCollector {}
         stderr: StdioCollector {}
       }
@@ -831,7 +856,7 @@ Singleton {
                           onComplete: function (exitCode, proc) {
                             let width = 0, height = 0;
                             if (exitCode === 0) {
-                              const parts = proc.stdout.text.trim().split(" ");
+                              const parts = proc.stdout.trim().split(" ");
                               if (parts.length >= 2) {
                                 width = parseInt(parts[0], 10) || 0;
                                 height = parseInt(parts[1], 10) || 0;
@@ -947,7 +972,8 @@ Singleton {
 
     onExited: function (exitCode) {
       root.imageMagickAvailable = (exitCode === 0);
-      root.initialized = true;
+      root._imageMagickChecked = true;
+      root.updateInitialized();
       if (root.imageMagickAvailable) {
         Logger.i("ImageCache", "ImageMagick available");
       } else {

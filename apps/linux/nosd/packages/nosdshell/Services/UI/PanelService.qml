@@ -47,8 +47,22 @@ Singleton {
 
   // Register this panel (called after panel is loaded)
   function registerPanel(panel) {
+    if (!panel || !panel.objectName)
+      return;
     registeredPanels[panel.objectName] = panel;
     Logger.d("PanelService", "Registered panel:", panel.objectName);
+  }
+
+  function unregisterPanel(panel) {
+    if (!panel)
+      return;
+
+    for (const key in registeredPanels) {
+      if (registeredPanels[key] === panel) {
+        delete registeredPanels[key];
+        Logger.d("PanelService", "Unregistered panel:", key);
+      }
+    }
   }
 
   // Register popup menu window for a screen

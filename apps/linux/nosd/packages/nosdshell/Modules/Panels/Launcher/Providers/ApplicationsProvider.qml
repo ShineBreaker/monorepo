@@ -3,6 +3,7 @@ import Quickshell
 import qs.Commons
 import qs.Services.Compositor
 import qs.Services.System
+import qs.Services.UI
 
 Item {
   id: root
@@ -12,8 +13,9 @@ Item {
   property bool handleSearch: true
   property var entries: []
   // All installed applications (unfiltered) — the DDE mini view's category list
-  // filters this by DDE bucket.
-  readonly property var allApps: (DesktopEntries.applications ? DesktopEntries.applications.values : []) || []
+  // filters this by DDE bucket. LauncherProviderRegistry owns the single
+  // debounced DesktopEntries snapshot shared by every screen's model.
+  readonly property var allApps: LauncherProviderRegistry.applicationEntries || []
   property string supportedLayouts: "both"
   property bool isDefaultProvider: true // This provider handles empty search
   property bool ignoreDensity: false // Apps should scale with launcher density
@@ -204,8 +206,8 @@ Item {
   }
 
   Connections {
-    target: typeof DesktopEntries !== 'undefined' ? DesktopEntries.applications : null
-    function onValuesChanged() {
+    target: LauncherProviderRegistry
+    function onApplicationEntriesChanged() {
       rescanDebounce.restart();
     }
   }
@@ -335,6 +337,7 @@ Item {
   // per-call property-chain read + O(p) linear scan is folded into a Set built
   // once per pinnedApps change.
   property var _pinnedKeySet: null
+  property var _appKeys: null
 
   function pinnedKeySet() {
     if (!_pinnedKeySet) {
@@ -472,40 +475,41 @@ Item {
       return;
     }
 
-    const allApps = DesktopEntries.applications.values || [];
-    const seen = new Map(); // Map of appId -> exec command
+    const allApps = root.allApps;
+    const seen = new Map(); // Map of appId -> executable names
+    const appKeys = new WeakMap();
 
     entries = allApps.filter(app => {
-                               if (!app || app.noDisplay || app.hidden)
-                               return false;
+      if (!app || app.noDisplay || app.hidden)
+        return false;
 
-                               const appId = app.id || app.name;
-                               const execCmd = getExecutableName(app);
+      const appId = app.id || app.name;
+      const execCmd = getExecutableName(app);
 
-                               // Check if we've seen this app ID before
-                               if (seen.has(appId)) {
-                                 const previousExec = seen.get(appId);
+      let executables = seen.get(appId);
+      if (!executables) {
+        executables = new Set();
+        seen.set(appId, executables);
+      }
+      if (executables.has(execCmd)) {
+        // Same appId AND same exec = true duplicate, skip it.
+        Logger.d("ApplicationsProvider", `Skipping duplicate: ${appId}`);
+        return false;
+      }
 
-                                 // If exec is different, it's a legitimate different entry - keep it
-                                 if (previousExec !== execCmd) {
-                                   Logger.d("ApplicationsProvider", `Keeping variant of ${appId}: ${execCmd} (differs from ${previousExec})`);
-                                   // Add with modified ID to make it unique
-                                   app.id = `${appId}_${execCmd}`;
-                                   seen.set(app.id, execCmd);
-                                   return true;
-                                 }
-
-                                 // Same appId AND same exec = true duplicate, skip it
-                                 Logger.d("ApplicationsProvider", `Skipping duplicate: ${appId}`);
-                                 return false;
-                               }
-
-                               seen.set(appId, execCmd);
-                               return true;
-                             }).map(app => {
-                                      app.executableName = getExecutableName(app);
-                                      return app;
-                                    });
+      executables.add(execCmd);
+      if (executables.size > 1) {
+        // A different executable is a legitimate variant. Keep the shared
+        // DesktopEntry untouched and derive a provider-local key instead.
+        const variantKey = `${appId}_${execCmd}`;
+        Logger.d("ApplicationsProvider", `Keeping variant of ${appId}: ${execCmd}`);
+        appKeys.set(app, variantKey);
+      } else {
+        appKeys.set(app, String(appId));
+      }
+      return true;
+    });
+    _appKeys = appKeys;
 
     Logger.d("ApplicationsProvider", `Loaded ${entries.length} applications`);
     // Entry objects were replaced — drop cached result entries so their
@@ -598,34 +602,44 @@ Item {
       let sorted;
       if (Settings.data.appLauncher.sortByMostUsed) {
         sorted = filteredEntries.map(app => ({
-                                          "pinned": isAppPinned(app),
-                                          "usage": getUsageCount(app),
-                                          "name": (app.name || "").toLowerCase(),
-                                          "app": app
-                                        })).sort((a, b) => {
-                                                if (a.pinned !== b.pinned)
-                                                return a.pinned ? -1 : 1;
-                                                if (b.usage !== a.usage)
-                                                return b.usage - a.usage;
-                                                return a.name.localeCompare(b.name);
-                                              }).map(row => row.app);
+          "pinned": isAppPinned(app),
+          "usage": getUsageCount(app),
+          "name": (app.name || "").toLowerCase(),
+          "app": app
+        })).sort((a, b) => {
+          if (a.pinned !== b.pinned)
+            return a.pinned ? -1 : 1;
+          if (b.usage !== a.usage)
+            return b.usage - a.usage;
+          return a.name.localeCompare(b.name);
+        }).map(row => row.app);
       } else {
         sorted = filteredEntries.map(app => ({
-                                          "pinned": isAppPinned(app),
-                                          "name": (app.name || "").toLowerCase(),
-                                          "app": app
-                                        })).sort((a, b) => {
-                                                if (a.pinned !== b.pinned)
-                                                return a.pinned ? -1 : 1;
-                                                return a.name.localeCompare(b.name);
-                                              }).map(row => row.app);
+          "pinned": isAppPinned(app),
+          "name": (app.name || "").toLowerCase(),
+          "app": app
+        })).sort((a, b) => {
+          if (a.pinned !== b.pinned)
+            return a.pinned ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        }).map(row => row.app);
       }
       return sorted.map(app => createResultEntry(app));
     }
 
     // Use fuzzy search if available, fallback to simple search
     if (typeof FuzzySort !== 'undefined') {
-      const fuzzyResults = FuzzySort.go(query, filteredEntries, {
+      // Search records are provider-local projections. Do not add dynamic
+      // properties to DesktopEntry QObjects: other services share those
+      // objects and expect their identity/schema to remain untouched.
+      const searchEntries = filteredEntries.map(app => ({
+        "app": app,
+        "name": app.name || "",
+        "comment": app.comment || "",
+        "genericName": app.genericName || "",
+        "executableName": getExecutableName(app)
+      }));
+      const fuzzyResults = FuzzySort.go(query, searchEntries, {
                                           "keys": ["name", "comment", "genericName", "executableName"],
                                           "limit": 20
                                         });
@@ -634,47 +648,47 @@ Item {
       const pinned = [];
       const nonPinned = [];
       for (const r of fuzzyResults) {
-        const app = r.obj;
+        const app = r.obj.app;
         if (isAppPinned(app))
           pinned.push(r);
         else
           nonPinned.push(r);
       }
-      return pinned.concat(nonPinned).map(result => createResultEntry(result.obj, result.score));
+      return pinned.concat(nonPinned).map(result => createResultEntry(result.obj.app, result.score));
     } else {
       // Fallback to simple search
       const searchTerm = query.toLowerCase();
       return filteredEntries.filter(app => {
-                                      const name = (app.name || "").toLowerCase();
-                                      const comment = (app.comment || "").toLowerCase();
-                                      const generic = (app.genericName || "").toLowerCase();
-                                      const executable = getExecutableName(app).toLowerCase();
-                                      return name.includes(searchTerm) || comment.includes(searchTerm) || generic.includes(searchTerm) || executable.includes(searchTerm);
-                                    }).sort((a, b) => {
-                                              // Prioritize name matches, then executable matches
-                                              const aName = a.name.toLowerCase();
-                                              const bName = b.name.toLowerCase();
-                                              const aExecutable = getExecutableName(a).toLowerCase();
-                                              const bExecutable = getExecutableName(b).toLowerCase();
-                                              const aStarts = aName.startsWith(searchTerm);
-                                              const bStarts = bName.startsWith(searchTerm);
-                                              const aExecStarts = aExecutable.startsWith(searchTerm);
-                                              const bExecStarts = bExecutable.startsWith(searchTerm);
+        const name = (app.name || "").toLowerCase();
+        const comment = (app.comment || "").toLowerCase();
+        const generic = (app.genericName || "").toLowerCase();
+        const executable = getExecutableName(app).toLowerCase();
+        return name.includes(searchTerm) || comment.includes(searchTerm) || generic.includes(searchTerm) || executable.includes(searchTerm);
+      }).sort((a, b) => {
+        // Prioritize name matches, then executable matches
+        const aName = a.name.toLowerCase();
+        const bName = b.name.toLowerCase();
+        const aExecutable = getExecutableName(a).toLowerCase();
+        const bExecutable = getExecutableName(b).toLowerCase();
+        const aStarts = aName.startsWith(searchTerm);
+        const bStarts = bName.startsWith(searchTerm);
+        const aExecStarts = aExecutable.startsWith(searchTerm);
+        const bExecStarts = bExecutable.startsWith(searchTerm);
 
-                                              // Prioritize name matches first
-                                              if (aStarts && !bStarts)
-                                              return -1;
-                                              if (!aStarts && bStarts)
-                                              return 1;
+        // Prioritize name matches first
+        if (aStarts && !bStarts)
+          return -1;
+        if (!aStarts && bStarts)
+          return 1;
 
-                                              // Then prioritize executable matches
-                                              if (aExecStarts && !bExecStarts)
-                                              return -1;
-                                              if (!aExecStarts && bExecStarts)
-                                              return 1;
+        // Then prioritize executable matches
+        if (aExecStarts && !bExecStarts)
+          return -1;
+        if (!aExecStarts && bExecStarts)
+          return 1;
 
-                                              return aName.localeCompare(bName);
-                                            }).slice(0, 20).map(app => createResultEntry(app));
+        return aName.localeCompare(bName);
+      }).slice(0, 20).map(app => createResultEntry(app));
     }
   }
 
@@ -708,9 +722,9 @@ Item {
 
           // Defer execution to next event loop iteration to ensure panel is fully closed
           Qt.callLater(() => {
-                         Logger.d("ApplicationsProvider", `Launching: ${app.name} (App ID: ${app.id || "unknown"})`);
-                         CompositorService.launchDesktopEntry(app);
-                       });
+            Logger.d("ApplicationsProvider", `Launching: ${app.name} (App ID: ${app.id || "unknown"})`);
+            CompositorService.launchDesktopEntry(app);
+          });
         }
       };
       _entryCache.set(app, entry);
@@ -771,11 +785,18 @@ Item {
   // -------------------------
   // Usage tracking helpers
   function getAppKey(app) {
-    if (app && app.id)
+    if (!app)
+      return "unknown";
+    if (_appKeys) {
+      const cachedKey = _appKeys.get(app);
+      if (cachedKey)
+        return cachedKey;
+    }
+    if (app.id)
       return String(app.id);
-    if (app && app.command && app.command.join)
+    if (app.command && app.command.join)
       return app.command.join(" ");
-    return String(app && app.name ? app.name : "unknown");
+    return String(app.name || "unknown");
   }
 
   function getUsageCount(app) {

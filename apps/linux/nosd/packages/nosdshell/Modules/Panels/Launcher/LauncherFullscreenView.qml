@@ -90,8 +90,8 @@ Item {
     // Real open state — hardcoding true would keep onClosed() (search clear,
     // result reset) from ever firing since the view lives in an always-on Loader.
     isOpen: LauncherState.fullscreenOpen && LauncherState.fullscreenScreen?.name === root.screen?.name
-    Component.onCompleted: LauncherState.registerModel("fullscreen", model)
-    Component.onDestruction: LauncherState.unregisterModel("fullscreen", model)
+    Component.onCompleted: LauncherState.registerModel("fullscreen", root.screen, model)
+    Component.onDestruction: LauncherState.unregisterModel("fullscreen", root.screen, model)
     onRequestClose: root.requestClose()
     onRequestCloseImmediately: root.requestCloseImmediately()
   }
@@ -111,60 +111,60 @@ Item {
     }
 
     Keys.onPressed: event => {
-                      // Escape works from every zone
-                      if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
-                        LauncherState.close(root.screen);
-                        event.accepted = true;
-                        return;
-                      }
+      // Escape works from every zone
+      if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
+        LauncherState.close(root.screen);
+        event.accepted = true;
+        return;
+      }
 
-                      // While the search field has focus it handles its own keys
-                      if (root.focusZone === 2) {
-                        if (searchField.textInput.activeFocus) {
-                          if (event.key === Qt.Key_Tab) {
-                            root.focusZone = 0;
-                            event.accepted = true;
-                          }
-                          return;
-                        }
-                      }
+      // While the search field has focus it handles its own keys
+      if (root.focusZone === 2) {
+        if (searchField.textInput.activeFocus) {
+          if (event.key === Qt.Key_Tab) {
+            root.focusZone = 0;
+            event.accepted = true;
+          }
+          return;
+        }
+      }
 
-                      // Typing anywhere goes to the search field
-                      if (event.text !== "" && event.text >= " " && !(event.modifiers & Qt.ControlModifier)) {
-                        if (root.focusZone !== 2) {
-                          root.focusZone = 2;
-                        }
-                        if (!searchField.textInput.activeFocus) {
-                          searchField.textInput.forceActiveFocus();
-                        }
-                        // Forward the typed character
-                        searchField.textInput.text = searchField.textInput.text + event.text;
-                        model.setSearchText(searchField.textInput.text);
-                        event.accepted = true;
-                        return;
-                      }
+      // Typing anywhere goes to the search field
+      if (event.text !== "" && event.text >= " " && !(event.modifiers & Qt.ControlModifier)) {
+        if (root.focusZone !== 2) {
+          root.focusZone = 2;
+        }
+        if (!searchField.textInput.activeFocus) {
+          searchField.textInput.forceActiveFocus();
+        }
+        // Forward the typed character
+        searchField.textInput.text = searchField.textInput.text + event.text;
+        model.setSearchText(searchField.textInput.text);
+        event.accepted = true;
+        return;
+      }
 
-                      if (event.modifiers & Qt.ControlModifier) {
-                        // Ctrl+V pastes into the search field (DESIGN §3.4.1)
-                        if (event.matches(StandardKey.Paste)) {
-                          root.pasteIntoSearch();
-                          event.accepted = true;
-                          return;
-                        }
-                        if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
-                          root.adjustIconRatio(0.1);
-                          event.accepted = true;
-                          return;
-                        }
-                        if (event.key === Qt.Key_Minus) {
-                          root.adjustIconRatio(-0.1);
-                          event.accepted = true;
-                          return;
-                        }
-                      }
+      if (event.modifiers & Qt.ControlModifier) {
+        // Ctrl+V pastes into the search field (DESIGN §3.4.1)
+        if (event.matches(StandardKey.Paste)) {
+          root.pasteIntoSearch();
+          event.accepted = true;
+          return;
+        }
+        if (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal) {
+          root.adjustIconRatio(0.1);
+          event.accepted = true;
+          return;
+        }
+        if (event.key === Qt.Key_Minus) {
+          root.adjustIconRatio(-0.1);
+          event.accepted = true;
+          return;
+        }
+      }
 
-                      root.handleGridKeys(event);
-                    }
+      root.handleGridKeys(event);
+    }
   }
 
   function handleGridKeys(event) {
@@ -576,8 +576,8 @@ Item {
   // The grid already shows one category's apps, so the pinned title follows
   // the active DDE category; the nav column owns selection.
   Component.onCompleted: Qt.callLater(() => {
-                                        mainContainer.forceActiveFocus();
-                                      })
+    mainContainer.forceActiveFocus();
+  })
 
   Item {
     id: mainContainer
@@ -596,15 +596,15 @@ Item {
     acceptedButtons: Qt.NoButton
     enabled: !root.ignoreMouse
     onWheel: event => {
-               if (!(event.modifiers & Qt.ControlModifier)) {
-                 event.accepted = false;
-                 return;
-               }
-               if (event.angleDelta.y > 0)
-               root.adjustIconRatio(0.1);
-               else
-               root.adjustIconRatio(-0.1);
-               event.accepted = true;
-             }
+      if (!(event.modifiers & Qt.ControlModifier)) {
+        event.accepted = false;
+        return;
+      }
+      if (event.angleDelta.y > 0)
+        root.adjustIconRatio(0.1);
+      else
+        root.adjustIconRatio(-0.1);
+      event.accepted = true;
+    }
   }
 }

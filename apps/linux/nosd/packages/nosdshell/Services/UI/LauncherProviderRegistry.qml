@@ -10,6 +10,33 @@ Singleton {
 
   signal pluginProviderRegistryUpdated
 
+  // DesktopEntries emits once per discovered file during its asynchronous scan.
+  // Keep one debounced snapshot for all per-screen launcher models instead of
+  // making every model rescan the shared service independently.
+  property var applicationEntries: []
+
+  Timer {
+    id: applicationsRefreshDebounce
+    interval: 400
+    repeat: false
+    onTriggered: root.refreshApplications()
+  }
+
+  Connections {
+    target: typeof DesktopEntries !== "undefined" ? DesktopEntries.applications : null
+    function onValuesChanged() {
+      applicationsRefreshDebounce.restart();
+    }
+  }
+
+  Component.onCompleted: root.refreshApplications()
+
+  function refreshApplications() {
+    if (typeof DesktopEntries === "undefined" || !DesktopEntries.applications)
+      return;
+    applicationEntries = (DesktopEntries.applications.values || []).slice();
+  }
+
   // Plugin provider storage
   property var pluginProviders: ({}) // { "plugin:pluginId": component }
   property var pluginProviderMetadata: ({}) // { "plugin:pluginId": metadata }

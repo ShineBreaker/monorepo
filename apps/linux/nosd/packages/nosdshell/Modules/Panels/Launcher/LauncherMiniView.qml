@@ -112,8 +112,8 @@ Item {
     // Real open state — hardcoding true would keep onClosed() (search clear,
     // result reset) from ever firing since the view lives in an always-on Loader.
     isOpen: LauncherState.miniOpen && LauncherState.miniScreen?.name === root.screen?.name
-    Component.onCompleted: LauncherState.registerModel("mini", model)
-    Component.onDestruction: LauncherState.unregisterModel("mini", model)
+    Component.onCompleted: LauncherState.registerModel("mini", root.screen, model)
+    Component.onDestruction: LauncherState.unregisterModel("mini", root.screen, model)
     onRequestClose: root.requestClose()
     onRequestCloseImmediately: root.requestCloseImmediately()
   }
@@ -124,51 +124,51 @@ Item {
     focus: true
 
     Keys.onPressed: event => {
-                      if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
-                        LauncherState.close(root.screen);
-                        event.accepted = true;
-                        return;
-                      }
+      if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
+        LauncherState.close(root.screen);
+        event.accepted = true;
+        return;
+      }
 
-                      // Typing anywhere goes to search
-                      if (event.text !== "" && event.text >= " " && !(event.modifiers & Qt.ControlModifier)) {
-                        if (!searchField.textInput.activeFocus)
-                        searchField.textInput.forceActiveFocus();
-                        searchField.textInput.text = searchField.textInput.text + event.text;
-                        model.setSearchText(searchField.textInput.text);
-                        event.accepted = true;
-                        return;
-                      }
+      // Typing anywhere goes to search
+      if (event.text !== "" && event.text >= " " && !(event.modifiers & Qt.ControlModifier)) {
+        if (!searchField.textInput.activeFocus)
+          searchField.textInput.forceActiveFocus();
+        searchField.textInput.text = searchField.textInput.text + event.text;
+        model.setSearchText(searchField.textInput.text);
+        event.accepted = true;
+        return;
+      }
 
-                      switch (event.key) {
-                        case Qt.Key_Up:
-                        if (root.showingCategoryRows)
-                        root.catIndex = Math.max(0, root.catIndex - 1);
-                        else
-                        model.selectPreviousRow(1);
-                        event.accepted = true;
-                        break;
-                        case Qt.Key_Down:
-                        if (root.showingCategoryRows)
-                        root.catIndex = Math.min(root.categoryRows.length - 1, root.catIndex + 1);
-                        else
-                        model.selectNextRow(1);
-                        event.accepted = true;
-                        break;
-                        case Qt.Key_Enter:
-                        case Qt.Key_Return:
-                        // On the bucket rows Enter enters/buckets the row
-                        // (upstream switchToCategory); elsewhere the result.
-                        if (root.showingCategoryRows) {
-                          if (root.catIndex >= 0 && root.catIndex < root.categoryRows.length)
-                          root.pickCategory(root.categoryRows[root.catIndex]);
-                        } else {
-                          model.activate();
-                        }
-                        event.accepted = true;
-                        break;
-                      }
-                    }
+      switch (event.key) {
+      case Qt.Key_Up:
+        if (root.showingCategoryRows)
+          root.catIndex = Math.max(0, root.catIndex - 1);
+        else
+          model.selectPreviousRow(1);
+        event.accepted = true;
+        break;
+      case Qt.Key_Down:
+        if (root.showingCategoryRows)
+          root.catIndex = Math.min(root.categoryRows.length - 1, root.catIndex + 1);
+        else
+          model.selectNextRow(1);
+        event.accepted = true;
+        break;
+      case Qt.Key_Enter:
+      case Qt.Key_Return:
+        // On the bucket rows Enter enters/buckets the row
+        // (upstream switchToCategory); elsewhere the result.
+        if (root.showingCategoryRows) {
+          if (root.catIndex >= 0 && root.catIndex < root.categoryRows.length)
+            root.pickCategory(root.categoryRows[root.catIndex]);
+        } else {
+          model.activate();
+        }
+        event.accepted = true;
+        break;
+      }
+    }
   }
 
   RowLayout {

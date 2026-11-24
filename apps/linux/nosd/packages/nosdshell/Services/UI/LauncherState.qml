@@ -19,12 +19,16 @@ Singleton {
   property bool miniOpen: false
   property var miniScreen: null
 
-  // Both views live for the whole session (their layer surfaces persist), so
-  // each registers its LauncherModel into its own slot; the open flag decides
-  // which one is active — creation order must not matter.
-  property var fullscreenModel: null
-  property var miniModel: null
-  readonly property var activeModel: fullscreenOpen ? fullscreenModel : (miniOpen ? miniModel : null)
+  // Both views live for the whole session (their layer surfaces persist). Keep
+  // one model per mode and screen: on multi-monitor setups view construction
+  // order is not stable, so a single last-registered model is not safe.
+  property var fullscreenModels: ({})
+  property var miniModels: ({})
+  readonly property var activeModel: {
+    const activeScreen = fullscreenOpen ? fullscreenScreen : (miniOpen ? miniScreen : null);
+    const models = fullscreenOpen ? fullscreenModels : miniModels;
+    return activeScreen && activeScreen.name ? models[activeScreen.name] || null : null;
+  }
   property var _pendingSearch: null
 
   readonly property bool anyOpen: fullscreenOpen || miniOpen
@@ -53,9 +57,11 @@ Singleton {
   function modelForScreen(screen) {
     if (!screen)
       return null;
-    if (!isOpen(screen))
-      return null;
-    return activeModel;
+    if (fullscreenOpen && fullscreenScreen?.name === screen.name)
+      return fullscreenModels[screen.name] || null;
+    if (miniOpen && miniScreen?.name === screen.name)
+      return miniModels[screen.name] || null;
+    return null;
   }
 
   // ---- state transitions ----
@@ -123,19 +129,39 @@ Singleton {
   // ---- model handshake ----
 
   // Called by a view when its LauncherModel exists; applies the primed search.
-  function registerModel(viewMode, model) {
+  function registerModel(viewMode, screen, model) {
+    if (!screen || !screen.name || !model)
+      return;
+
+    const models = viewMode === "mini" ? miniModels : fullscreenModels;
+    if (models[screen.name] === model) {
+      takePendingSearch();
+      return;
+    }
+
+    const nextModels = Object.assign({}, models);
+    nextModels[screen.name] = model;
     if (viewMode === "mini")
-      miniModel = model;
+      miniModels = nextModels;
     else
-      fullscreenModel = model;
+      fullscreenModels = nextModels;
     takePendingSearch();
   }
 
-  function unregisterModel(viewMode, model) {
-    if (viewMode === "mini" && miniModel === model)
-      miniModel = null;
-    if (viewMode === "fullscreen" && fullscreenModel === model)
-      fullscreenModel = null;
+  function unregisterModel(viewMode, screen, model) {
+    if (!screen || !screen.name)
+      return;
+
+    const models = viewMode === "mini" ? miniModels : fullscreenModels;
+    if (models[screen.name] !== model)
+      return;
+
+    const nextModels = Object.assign({}, models);
+    delete nextModels[screen.name];
+    if (viewMode === "mini")
+      miniModels = nextModels;
+    else
+      fullscreenModels = nextModels;
   }
 
   function takePendingSearch() {

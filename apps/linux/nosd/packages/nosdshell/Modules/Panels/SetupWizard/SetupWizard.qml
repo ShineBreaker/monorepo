@@ -79,6 +79,7 @@ PanelWindow {
   }
 
   Component.onCompleted: PanelService.registerPanel(root)
+  Component.onDestruction: PanelService.unregisterPanel(root)
 
   Item {
     id: panelContent

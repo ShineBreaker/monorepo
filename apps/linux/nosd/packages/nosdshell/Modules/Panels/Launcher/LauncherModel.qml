@@ -89,19 +89,19 @@ Item {
   function onOpened() {
     // Results populate asynchronously as providers come up
     Qt.callLater(() => {
-                   syncPluginProviders();
-                   for (let provider of _providers) {
-                     if (provider.onOpened)
-                     provider.onOpened();
-                   }
-                   // The views' layer surfaces persist for the whole session
-                   // and updateResults() flags input changes that arrived
-                   // while closed — recompute only when something actually
-                   // changed, so grid and list delegates survive the
-                   // close/open cycle instead of being re-incubated.
-                   if (_resultsDirty)
-                     updateResults();
-                 });
+      syncPluginProviders();
+      for (let provider of _providers) {
+        if (provider.onOpened)
+          provider.onOpened();
+      }
+      // The views' layer surfaces persist for the whole session
+      // and updateResults() flags input changes that arrived
+      // while closed — recompute only when something actually
+      // changed, so grid and list delegates survive the
+      // close/open cycle instead of being re-incubated.
+      if (_resultsDirty)
+        updateResults();
+    });
   }
 
   function onClosed() {
@@ -133,6 +133,9 @@ Item {
   // Search / results
   // ---------------------------------------------------------------
   function setSearchText(text) {
+    text = text || "";
+    if (_searchText === text)
+      return;
     _searchText = text;
     updateResults();
   }
@@ -216,23 +219,23 @@ Item {
         const boostByUsage = Settings.data.appLauncher.sortByMostUsed;
 
         allResults.sort((a, b) => {
-                          let sa = a._score !== undefined ? a._score : 0;
-                          let sb = b._score !== undefined ? b._score : 0;
+          let sa = a._score !== undefined ? a._score : 0;
+          let sb = b._score !== undefined ? b._score : 0;
 
-                          // Boost frequently used items from tracked providers.
-                          // _score is normalized 0-1, so the boost is scaled to
-                          // nudge rather than overwhelm.
-                          if (boostByUsage) {
-                            if (a.provider && a.provider.trackUsage && a.usageKey) {
-                              sa += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(a.usageKey));
-                            }
-                            if (b.provider && b.provider.trackUsage && b.usageKey) {
-                              sb += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(b.usageKey));
-                            }
-                          }
+          // Boost frequently used items from tracked providers.
+          // _score is normalized 0-1, so the boost is scaled to
+          // nudge rather than overwhelm.
+          if (boostByUsage) {
+            if (a.provider && a.provider.trackUsage && a.usageKey) {
+              sa += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(a.usageKey));
+            }
+            if (b.provider && b.provider.trackUsage && b.usageKey) {
+              sb += 0.1 * Math.log2(1 + ShellState.getLauncherUsageCount(b.usageKey));
+            }
+          }
 
-                          return sb - sa;
-                        });
+          return sb - sa;
+        });
       }
       _results = allResults;
     }
@@ -445,8 +448,8 @@ Item {
         item.onAutoPaste();
       closeImmediately();
       Qt.callLater(() => {
-                     ClipboardService.pasteText(item.autoPasteText);
-                   });
+        ClipboardService.pasteText(item.autoPasteText);
+      });
       return;
     }
 

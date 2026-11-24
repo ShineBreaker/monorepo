@@ -124,6 +124,7 @@ PanelWindow {
       DebugService.registerRoot("session-" + root.screen.name, content);
   }
   Component.onDestruction: {
+    PanelService.unregisterPanel(root);
     if (root.screen)
       DebugService.unregisterRoot("session-" + root.screen.name);
   }
