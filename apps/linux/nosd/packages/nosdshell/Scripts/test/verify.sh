@@ -55,10 +55,10 @@
 #   bluetooth, airplaneMode, battery, powerProfile, media, state,
 #   desktopWidgets, location, systemMonitor, plugin
 #
-# Runs under the upstream `quickshell` by default for compatibility checks.
-# The packaged nosDshell runtime uses `quickshell-nosd-git` because the keyring
-# prompter module is a fork feature; set QS_PKG explicitly when verifying the
-# packaged runtime. Packages come from `guix shell` or the nix test environment
+# Runs under the nosDshell fork by default because the shell imports the
+# fork-only `Quickshell.Services.Keyring` module. Set QS_PKG=quickshell for an
+# upstream compatibility check only when the configuration does not require
+# that module. Packages come from `guix shell` or the nix test environment
 # (NOSD_PKG_BACKEND, Scripts/test/lib/pkgenv.sh); nothing is installed into any
 # profile.
 #
@@ -217,7 +217,7 @@ output * resolution 1920x1080 position 0 0
 output * bg #1d2430 solid_color
 EOF
 
-PKGS="${QS_PKG:-quickshell} sway grim dbus imagemagick libnotify pipewire wireplumber
+PKGS="${QS_PKG:-quickshell-nosd-git} sway grim dbus imagemagick libnotify pipewire wireplumber
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
 qtwayland qtmultimedia qt5compat qtimageformats python python-dbus python-pygobject python-pillow foot
 coreutils findutils grep gawk procps"

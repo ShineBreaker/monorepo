@@ -159,7 +159,7 @@ chmod +x "$INNER"
 export WORK REPO LOG NOSD_CONFIG_DIR NOSD_CACHE_DIR
 # shellcheck source=lib/pkgenv.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/pkgenv.sh"
-nosd_pkg_run "${QS_PKG:-quickshell} sway grim dbus foot pipewire wireplumber
+nosd_pkg_run "${QS_PKG:-quickshell-nosd-git} sway grim dbus foot pipewire wireplumber
   font-google-noto papirus-icon-theme adwaita-icon-theme qtwayland qtmultimedia qt5compat qtimageformats
   coreutils findutils grep gawk procps" \
   dbus-run-session -- bash "$INNER"

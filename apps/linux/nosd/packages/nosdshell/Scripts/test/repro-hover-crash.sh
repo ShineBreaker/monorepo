@@ -65,7 +65,7 @@ output * resolution 1920x1080 position 0 0
 output * bg #1d2430 solid_color
 EOF
 
-PKGS="${QS_PKG:-quickshell} sway foot wlrctl grim niri gdb binutils pipewire wireplumber dbus
+PKGS="${QS_PKG:-quickshell-nosd-git} sway foot wlrctl grim niri gdb binutils pipewire wireplumber dbus
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
 qtwayland qtmultimedia qt5compat python coreutils findutils grep gawk procps"
 
