@@ -4,8 +4,9 @@
 # NOSD_PKG_BACKEND selects where the tools come from:
 #   guix  `guix shell <list> -- cmd`: the default on the Guix dev machine.
 #   nix   the superset environment in Scripts/test/lib/testenv.nix, built
-#         from the nixpkgs pinned in flake.lock: for Nix hosts and the
-#         cloud containers agents run in (see DEBUGGING.md「运行环境」).
+#         from the nixpkgs pinned in nosd-pkgs/flake.lock. The default
+#         quickshell is nosd-pkgs#quickshell-nosd-git; QS_PKG=quickshell
+#         explicitly selects upstream for compatibility checks.
 #   auto  (default) guix when `guix` is on PATH, else nix, else fail.
 #
 # With no GPU render node (/dev/dri/renderD*), both backends switch the
@@ -18,6 +19,7 @@
 # package lists ship; set it yourself to try another theme.
 
 NOSD_PKGENV_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+NOSD_NIX_FLAKE="${NOSD_NIX_FLAKE:-$(cd "$NOSD_PKGENV_REPO/../../../nosd-pkgs" && pwd)}"
 
 nosd_pkg_backend() {
   case "${NOSD_PKG_BACKEND:-auto}" in
@@ -33,10 +35,33 @@ nosd_pkg_backend() {
 
 # Prints the store path of the nix test environment, building it on first use.
 nosd_nix_env() {
-  local nixpkgs
-  nixpkgs=$(nix eval --raw --inputs-from "$NOSD_PKGENV_REPO" nixpkgs#path) || return 1
+  local nixpkgs quickshell quickshell_pkg
+  [ -f "$NOSD_NIX_FLAKE/flake.nix" ] || {
+    echo "Nix test flake not found: $NOSD_NIX_FLAKE" >&2
+    return 1
+  }
+
+  nixpkgs=$(nix eval --raw --inputs-from "$NOSD_NIX_FLAKE" nixpkgs#path) || return 1
+  quickshell_pkg="${QS_PKG:-quickshell-nosd-git}"
+  case "$quickshell_pkg" in
+    quickshell-nosd-git)
+      quickshell=$(nix build --no-link --print-out-paths \
+        "$NOSD_NIX_FLAKE#quickshell-nosd-git" | tail -1) || return 1
+      ;;
+    quickshell)
+      # The compatibility path uses the same locked nixpkgs, but does not
+      # silently substitute the fork.
+      quickshell=$(nix build --no-link --print-out-paths --impure \
+        --expr "(import $nixpkgs {}).quickshell" | tail -1) || return 1
+      ;;
+    *)
+      echo "unsupported QS_PKG for Nix backend: $quickshell_pkg" >&2
+      return 2
+      ;;
+  esac
+
   nix build --no-link --print-out-paths --impure \
-    --expr "import $NOSD_PKGENV_REPO/Scripts/test/lib/testenv.nix { nixpkgs = $nixpkgs; }" | tail -1
+    --expr "import $NOSD_PKGENV_REPO/Scripts/test/lib/testenv.nix { nixpkgs = $nixpkgs; quickshell = $quickshell; }" | tail -1
 }
 
 nosd_software_render_env() {

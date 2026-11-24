@@ -6,9 +6,10 @@
 # the single source. When a script's guix list gains a package, add its
 # nixpkgs counterpart here (the comment after each entry names the guix one).
 #
-# nixpkgs comes from the repository's flake.lock (pkgenv.sh passes its store
-# path), so the harness runs the same quickshell/Qt build as `nix develop`.
-{ nixpkgs }:
+# nixpkgs comes from nosd-pkgs/flake.lock (pkgenv.sh passes its store path),
+# and quickshell is passed explicitly so the harness cannot silently fall back
+# to upstream when nosDshell needs the fork-only Keyring module.
+{ nixpkgs, quickshell }:
 let
   pkgs = import nixpkgs { };
   qt = pkgs.kdePackages;
@@ -31,7 +32,7 @@ pkgs.buildEnv {
   name = "nosdshell-test-env";
   paths = [
     (pkgs.lib.hiPrio dbusRunSession)
-    pkgs.quickshell # quickshell
+    quickshell # quickshell-nosd-git by default; explicit upstream override is supported
     pkgs.sway # sway
     pkgs.grim # grim
     pkgs.dbus # dbus
@@ -68,6 +69,6 @@ pkgs.buildEnv {
   extraOutputsToInstall = [ "out" ];
   postBuild = ''
     cp ${pkgs.makeFontsConf { fontDirectories = fonts; }} $out/fonts.conf
-    echo ${pkgs.quickshell} > $out/quickshell-path
+    echo ${quickshell} > $out/quickshell-path
   '';
 }

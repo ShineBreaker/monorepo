@@ -7,7 +7,7 @@
 `verify.sh`、`bench.sh`、`debug-smoke.sh`、`repro-hover-crash.sh` 和 `lint.sh` 都通过 `Scripts/test/lib/pkgenv.sh` 取得 quickshell、sway、grim、qmllint 等工具，由 `NOSD_PKG_BACKEND` 选择来源：
 
 - `guix`：`guix shell <各脚本自己的包清单>`。Guix 开发机的默认值。
-- `nix`：`Scripts/test/lib/testenv.nix` 定义的一个超集环境，nixpkgs 版本由仓库的 `flake.lock` 锁定。给 Nix 主机和云端容器（agent 运行的环境）用。脚本的 guix 包清单加了包时，在 `testenv.nix` 里补上对应的 nixpkgs 包，行尾注释写 guix 包名。
+- `nix`：`Scripts/test/lib/testenv.nix` 定义的一个超集环境，nixpkgs 版本由 `nosd-pkgs/flake.lock` 锁定。默认使用 `nosd-pkgs#quickshell-nosd-git`，因为 shell 无条件导入 fork-only 的 `Quickshell.Services.Keyring`；只有显式设置 `QS_PKG=quickshell` 才选择上游兼容性检查。给 Nix 主机和云端容器（agent 运行的环境）用。脚本的 guix 包清单加了包时，在 `testenv.nix` 里补上对应的 nixpkgs 包，行尾注释写 guix 包名。
 - `auto`（默认）：有 `guix` 用 guix，否则有 `nix` 用 nix。
 
 `lint.sh` 在本机找不到 `qmllint` 时，会自动在 nix 环境里重跑自己。
