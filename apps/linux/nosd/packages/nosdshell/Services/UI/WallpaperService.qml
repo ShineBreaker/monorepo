@@ -25,6 +25,17 @@ Singleton {
 
   property var wallpaperLists: ({})
   property int scanningCount: 0
+  property var recursiveProcesses: ({})
+  property var browseScanContexts: ({})
+
+  // Coalesce settings changes and wait for ImageCacheService without re-queuing
+  // an unbounded callback on every event-loop turn.
+  Timer {
+    id: wallpaperRefreshTimer
+    interval: 0
+    repeat: false
+    onTriggered: root._refreshWallpapersListNow()
+  }
 
   // Cache for current wallpapers - can be updated directly since we use signals for notifications
   property var currentWallpapers: ({})
@@ -207,6 +218,14 @@ Singleton {
     }
   }
 
+  Connections {
+    target: ImageCacheService
+    function onInitializedChanged() {
+      if (ImageCacheService.initialized)
+        root.refreshWallpapersList();
+    }
+  }
+
   // translateModels snapshots I18n.tr into ListModel rows. languageChanged
   // fires before the new catalog is parsed; rebuild once it has loaded.
   Connections {
@@ -233,7 +252,7 @@ Singleton {
 
     // Note: isInitialized will be set to true in wallpaperCacheView.onLoaded
     Logger.d("Wallpaper", "Triggering initial wallpaper scan");
-    Qt.callLater(refreshWallpapersList);
+    refreshWallpapersList();
   }
 
   // Cache restore updates currentWallpapers without _setWallpaper, so wallpaperChanged does not fire.
@@ -1019,6 +1038,8 @@ Singleton {
   // Scan directory with optional directory listing (for browse mode)
   // callback receives { files: [], directories: [] }
   function scanDirectoryWithDirs(screenName, directory, callback) {
+    _cancelBrowseScan(screenName);
+
     if (!directory || directory === "") {
       callback({
                  files: [],
@@ -1027,36 +1048,87 @@ Singleton {
       return;
     }
 
-    var result = {
-      files: [],
-      directories: []
+    var context = {
+      cancelled: false,
+      processes: [],
+      pendingScans: 2,
+      result: {
+        files: [],
+        directories: []
+      }
     };
-    var pendingScans = 2;
+    browseScanContexts[screenName] = context;
 
     function checkComplete() {
-      pendingScans--;
-      if (pendingScans === 0) {
-        // Files are already sorted by _scanDirectoryInternal according to sortOrder setting
-        // Only sort directories alphabetically
-        result.directories.sort();
-        callback(result);
+      if (context.cancelled)
+        return;
+      context.pendingScans--;
+      if (context.pendingScans === 0) {
+        context.result.directories.sort();
+        if (browseScanContexts[screenName] === context)
+          delete browseScanContexts[screenName];
+        callback(context.result);
       }
     }
 
-    // Scan for files
+    // Both processes belong to one cancellable browse request. A newer path
+    // cancels this context, so an old directory cannot overwrite the new view.
     _scanDirectoryInternal(screenName, directory, false, false, function (files) {
-      result.files = files;
+      if (context.cancelled)
+        return;
+      context.result.files = files;
       checkComplete();
-    });
+    }, context);
 
-    // Scan for directories
     _scanForDirectories(directory, function (dirs) {
-      result.directories = dirs;
+      if (context.cancelled)
+        return;
+      context.result.directories = dirs;
       checkComplete();
+    }, context);
+  }
+
+  function _cancelBrowseScan(screenName) {
+    var context = browseScanContexts[screenName];
+    if (!context)
+      return;
+
+    context.cancelled = true;
+    var processes = context.processes.slice();
+    context.processes = [];
+    processes.forEach(function (processObject) {
+      processObject.running = false;
+      processObject.destroy();
+    });
+    delete browseScanContexts[screenName];
+  }
+
+  function _cancelAllBrowseScans() {
+    var screenNames = Object.keys(browseScanContexts);
+    screenNames.forEach(function (screenName) {
+      _cancelBrowseScan(screenName);
     });
   }
 
-  function _scanForDirectories(directory, callback) {
+  function _cancelRecursiveScan(screenName) {
+    var processObject = recursiveProcesses[screenName];
+    if (!processObject)
+      return;
+
+    delete recursiveProcesses[screenName];
+    scanningCount = Math.max(0, scanningCount - 1);
+    processObject.running = false;
+    processObject.destroy();
+  }
+
+  function _cancelAllRecursiveScans() {
+    var screenNames = Object.keys(recursiveProcesses);
+    screenNames.forEach(function (screenName) {
+      _cancelRecursiveScan(screenName);
+    });
+  }
+
+  function _scanForDirectories(directory, callback, context) {
     var findArgs = ["find", "-L", directory, "-maxdepth", "1", "-mindepth", "1", "-type", "d"];
 
     var processString = `
@@ -1071,8 +1143,15 @@ Singleton {
     `;
 
     var processObject = Qt.createQmlObject(processString, root, "DirScan");
+    if (context)
+      context.processes.push(processObject);
 
     processObject.exited.connect(function (exitCode) {
+      if (context && context.cancelled) {
+        processObject.destroy();
+        return;
+      }
+
       var dirs = [];
       if (exitCode === 0) {
         var lines = processObject.stdout.text.split('\n');
@@ -1087,6 +1166,11 @@ Singleton {
           }
         }
       }
+      if (context) {
+        var index = context.processes.indexOf(processObject);
+        if (index >= 0)
+          context.processes.splice(index, 1);
+      }
       callback(dirs);
       processObject.destroy();
     });
@@ -1096,14 +1180,19 @@ Singleton {
 
   // -------------------------------------------------------------------
   function refreshWallpapersList() {
-    // Wait for imageMagickAvailable to be correctly set for ImageCacheService.imageFilters
-    if (!ImageCacheService.initialized) {
-      Qt.callLater(refreshWallpapersList);
+    wallpaperRefreshTimer.restart();
+  }
+
+  function _refreshWallpapersListNow() {
+    // ImageCacheService emits initializedChanged after its format probe. Do
+    // not spin the event loop while that asynchronous probe is pending.
+    if (!ImageCacheService.initialized)
       return;
-    }
 
     var mode = Settings.data.wallpaper.viewMode;
     Logger.d("Wallpaper", "refreshWallpapersList", "viewMode:", mode);
+    _cancelAllRecursiveScans();
+    _cancelAllBrowseScans();
     scanningCount = 0;
 
     if (mode === "recursive") {
@@ -1136,7 +1225,8 @@ Singleton {
   // recursive: whether to scan subdirectories
   // updateList: whether to update wallpaperLists and emit signal
   // callback: optional callback with files array
-  function _scanDirectoryInternal(screenName, directory, recursive, updateList, callback) {
+  // context: optional cancellable browse-scan context
+  function _scanDirectoryInternal(screenName, directory, recursive, updateList, callback, context) {
     if (!directory || directory === "") {
       Logger.w("Wallpaper", "Empty directory for", screenName);
       if (updateList) {
@@ -1148,18 +1238,15 @@ Singleton {
       return;
     }
 
-    // Cancel any existing scan for this screen
-    if (recursiveProcesses[screenName]) {
-      Logger.d("Wallpaper", "Cancelling existing scan for", screenName);
-      recursiveProcesses[screenName].running = false;
-      recursiveProcesses[screenName].destroy();
-      delete recursiveProcesses[screenName];
-      if (updateList)
-        scanningCount--;
-    }
-
-    if (updateList)
+    // A list refresh owns one cancellable scan per screen. Browse requests
+    // pass their own context and are cancelled separately below.
+    if (updateList) {
+      if (recursiveProcesses[screenName]) {
+        Logger.d("Wallpaper", "Cancelling existing scan for", screenName);
+        _cancelRecursiveScan(screenName);
+      }
       scanningCount++;
+    }
     Logger.i("Wallpaper", "Starting scan for", screenName, "in", directory, "recursive:", recursive);
 
     // Build find command args dynamically from ImageCacheService filters
@@ -1196,15 +1283,31 @@ Singleton {
     `;
 
     var processObject = Qt.createQmlObject(processString, root, "Scan_" + screenName);
+    if (context)
+      context.processes.push(processObject);
 
     // Store reference to avoid garbage collection
-    if (updateList) {
+    if (updateList)
       recursiveProcesses[screenName] = processObject;
-    }
 
     var handler = function (exitCode) {
+      if (context && context.cancelled) {
+        processObject.destroy();
+        return;
+      }
+
+      if (updateList && recursiveProcesses[screenName] !== processObject) {
+        processObject.destroy();
+        return;
+      }
+
+      if (context) {
+        var contextIndex = context.processes.indexOf(processObject);
+        if (contextIndex >= 0)
+          context.processes.splice(contextIndex, 1);
+      }
       if (updateList)
-        scanningCount--;
+        scanningCount = Math.max(0, scanningCount - 1);
       Logger.d("Wallpaper", "Process exited with code", exitCode, "for", screenName);
 
       var files = [];
@@ -1301,9 +1404,8 @@ Singleton {
       }
 
       // Clean up
-      if (updateList) {
+      if (updateList)
         delete recursiveProcesses[screenName];
-      }
 
       if (callback)
         callback(files);
@@ -1314,9 +1416,6 @@ Singleton {
     Logger.d("Wallpaper", "Starting process for", screenName);
     processObject.running = true;
   }
-
-  // Process instances for scanning (one per screen)
-  property var recursiveProcesses: ({})
 
   // -------------------------------------------------------------------
   function scanDirectoryRecursive(screenName, directory) {
