@@ -245,11 +245,11 @@ Singleton {
 
     // Initialize cache file path
     Qt.callLater(() => {
-                   if (typeof Settings !== 'undefined' && Settings.cacheDir) {
-                     wallpaperCacheFile = Settings.cacheDir + "wallpapers.json";
-                     wallpaperCacheView.path = wallpaperCacheFile;
-                   }
-                 });
+      if (typeof Settings !== 'undefined' && Settings.cacheDir) {
+        wallpaperCacheFile = Settings.cacheDir + "wallpapers.json";
+        wallpaperCacheView.path = wallpaperCacheFile;
+      }
+    });
 
     // Note: isInitialized will be set to true in wallpaperCacheView.onLoaded
     Logger.d("Wallpaper", "Triggering initial wallpaper scan");
@@ -1336,14 +1336,14 @@ Singleton {
               }
             } else if (line.indexOf('|') === -1) {
               // Fallback for unexpected output format or old find versions (unlikely but safe)
-              var path = line;
+              var fallbackPath = line;
               var showHidden = Settings.data.wallpaper.showHiddenFiles;
-              var name = path.split('/').pop();
-              if (showHidden || !name.startsWith('.')) {
+              var fallbackName = fallbackPath.split('/').pop();
+              if (showHidden || !fallbackName.startsWith('.')) {
                 parsedFiles.push({
-                                   path: path,
+                                   path: fallbackPath,
                                    time: 0,
-                                   name: name
+                                   name: fallbackName
                                  });
               }
             }

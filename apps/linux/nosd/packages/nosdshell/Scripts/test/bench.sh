@@ -7,7 +7,8 @@
 #
 # stdout carries EXACTLY two machine-parseable lines (written last, from a
 # file, so dbus-activated helper processes that inherit stdout cannot pollute
-# them; everything else goes to stderr):
+# them; everything else goes to stderr). QS_PKG may select another Quickshell
+# package, but it must provide every QML module imported by shell.qml:
 #   metric: startup_ms = <int>
 #   metric: panel_toggle_ms = <int>
 #
@@ -153,7 +154,11 @@ output * resolution 1920x1080 position 0 0
 output * bg #1d2430 solid_color
 EOF
 
-PKGS="quickshell sway dbus grim pipewire wireplumber
+# The shell imports Quickshell.Services.Keyring, which is only provided by the
+# nosDshell fork. Keep QS_PKG overridable for upstream-only smoke tests, but
+# benchmark the shipped runtime by default so the baseline exercises the real
+# configuration instead of failing before the first metric.
+PKGS="${QS_PKG:-quickshell-nosd-git} sway dbus grim pipewire wireplumber
 font-google-noto font-google-noto-sans-cjk papirus-icon-theme adwaita-icon-theme
 qtwayland qtmultimedia qt5compat qtimageformats coreutils"
 
