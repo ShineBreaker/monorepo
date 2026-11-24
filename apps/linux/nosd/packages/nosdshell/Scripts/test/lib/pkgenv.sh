@@ -41,7 +41,11 @@ nosd_nix_env() {
     return 1
   }
 
-  nixpkgs=$(nix eval --raw --inputs-from "$NOSD_NIX_FLAKE" nixpkgs#path) || return 1
+  # The nixpkgs input is not a flake output named `path`; resolve its locked
+  # store path through the root flake instead of accidentally using a registry
+  # input or an unlocked nixpkgs.
+  nixpkgs=$(nix eval --raw --impure --expr \
+    "(builtins.getFlake \"path:$NOSD_NIX_FLAKE\").inputs.nixpkgs.outPath") || return 1
   quickshell_pkg="${QS_PKG:-quickshell-nosd-git}"
   case "$quickshell_pkg" in
     quickshell-nosd-git)
