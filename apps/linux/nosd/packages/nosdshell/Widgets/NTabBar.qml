@@ -22,14 +22,24 @@ Rectangle {
   // collapses; pair the two with `NTabView.stacked`.
   property bool groupMode: false
   visible: !groupMode
+  property var _visibilityConnections: []
 
   onGroupModeChanged: _updateGroupMode()
   onDistributeEvenlyChanged: _applyDistribution()
   // Deferred: children walks during async incubation can crash in the QV4 GC.
-  Component.onCompleted: {
-    Qt.callLater(_updateGroupMode);
-    Qt.callLater(_applyDistribution);
+  // A zero-delay Timer also keeps signal handlers from retaining a stale
+  // incubator callback context when settings pages are replaced.
+  Timer {
+    id: childrenUpdateTimer
+    interval: 0
+    repeat: false
+    onTriggered: {
+      root._updateGroupMode();
+      root._refreshChildren();
+    }
   }
+
+  Component.onCompleted: childrenUpdateTimer.start()
 
   function _updateGroupMode() {
     if (!tabRow)
@@ -131,6 +141,32 @@ Rectangle {
     }
   }
 
+  function _refreshChildren() {
+    for (const connection of _visibilityConnections) {
+      try {
+        connection.item.visibleChanged.disconnect(connection.handler);
+      } catch (e) {}
+    }
+    const connections = [];
+    if (tabRow && tabRow.children) {
+      for (const child of tabRow.children) {
+        if (!child || !child.visibleChanged || typeof child.visibleChanged.connect !== "function")
+          continue;
+        const handler = function () {
+          root._updateFirstLast();
+        };
+        child.visibleChanged.connect(handler);
+        connections.push({
+                             "item": child,
+                             "handler": handler
+                           });
+      }
+    }
+    _visibilityConnections = connections;
+    _updateFirstLast();
+    _applyDistribution();
+  }
+
   // Styling
   Layout.margins: Style.borderS
   implicitWidth: tabRow.implicitWidth + (margins * 2)
@@ -144,13 +180,6 @@ Rectangle {
     anchors.margins: margins
     spacing: root.spacing
 
-    onChildrenChanged: Qt.callLater(function () {
-      for (var i = 0; i < children.length; i++) {
-        var child = children[i];
-        child.visibleChanged.connect(root._updateFirstLast);
-      }
-      root._updateFirstLast();
-      root._applyDistribution();
-    })
+    onChildrenChanged: childrenUpdateTimer.start()
   }
 }
