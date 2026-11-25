@@ -96,6 +96,13 @@ FAIL=0
 check() { # check <desc> <expected-extended-regex> <haystack>
   if grep -qE "$2" <<<"$3"; then echo "  ok: $1"; else echo "  FAIL: $1 — expected '$2'"; FAIL=1; fi
 }
+wait_for_setting() { # wait_for_setting <extended-regex>
+  for _ in $(seq 1 30); do
+    grep -qE "$1" "$NOSD_CONFIG_DIR/settings.json" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  return 1
+}
 
 echo "=== debug.status (pre-toggle) ==="
 OUT=$(call status)
@@ -105,7 +112,7 @@ check "roots registered unconditionally" "roots=.*dock-" "$OUT"
 
 echo "=== debug.toggle on ==="
 call toggle
-sleep 0.5
+wait_for_setting '"enabled": true'
 check "persisted flag" '"enabled": true' "$(cat "$NOSD_CONFIG_DIR/settings.json")"
 
 echo "=== debug.list ==="
@@ -136,17 +143,17 @@ fi
 
 echo "=== debug.setModules ==="
 call setModules "Dock"
-sleep 1
+wait_for_setting '"modules": "Dock"'
 check "modules persisted" '"modules": "Dock"' "$(cat "$NOSD_CONFIG_DIR/settings.json")"
 
 echo "=== debug.setLogLevel warn ==="
 call setLogLevel warn
-sleep 1
+wait_for_setting '"logLevel": "warn"'
 check "logLevel persisted" '"logLevel": "warn"' "$(cat "$NOSD_CONFIG_DIR/settings.json")"
 
 echo "=== debug.toggle off ==="
 call toggle
-sleep 0.5
+wait_for_setting '"enabled": false'
 check "persisted off" '"enabled": false' "$(cat "$NOSD_CONFIG_DIR/settings.json")"
 
 echo

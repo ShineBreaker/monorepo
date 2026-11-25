@@ -33,6 +33,17 @@ NIRI_OUT="${NIRI_OUT:-HEADLESS-1}"
 NIRI_W="${NIRI_W:-1920}"
 NIRI_H="${NIRI_H:-1080}"
 
+# A previous run can leave compositor sockets behind after an interrupted
+# session. Never wipe a live runtime; require stop.sh first, then rebuild the
+# isolated runtime directory so socket discovery cannot bind to stale state.
+for name in shell niri; do
+  pidfile="$ISO/runtime/$name.pid"
+  if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile" 2>/dev/null)" 2>/dev/null; then
+    echo "$name is still running (pid $(cat "$pidfile")); run stop.sh first" >&2
+    exit 1
+  fi
+done
+rm -rf "$ISO/runtime"
 mkdir -p "$ISO"/{home,config/niri,config/nosdshell,cache/nosdshell,state,data,log,runtime,shots/incoming}
 chmod 700 "$ISO/runtime"
 

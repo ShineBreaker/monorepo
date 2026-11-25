@@ -62,7 +62,8 @@ d=json.load(open(p)); d["dock"]["enabled"]=False; json.dump(d,open(p,"w"))'
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `NOSD_NIRI_DIR` | `/tmp/nosd-niri-verify` | 隔离根目录。解析到 `$HOME` 或系统路径时脚本拒绝运行 |
-| `QS_BIN` | 先找显式覆盖；否则按 `QS_PKG`（默认 `quickshell-nosd-git`）解析，`QS_PKG=quickshell` 才选上游 | shell 二进制。不要填 guix store 路径，升级后会失效 |
+| `NOSD_PKG_BACKEND` | `auto` | `guix` 或 `nix`。显式设置后不会因另一套工具也在 PATH 中而切换后端；Nix 会注入与 `verify.sh` 相同的 Qt/QML/插件环境 |
+| `QS_BIN` | 先找显式覆盖；否则按 `QS_PKG`（默认 `quickshell-nosd-git`）解析，`QS_PKG=quickshell` 才选上游 | shell 二进制。Guix 后端由 `qs_exec`/`qs_start` 在包 shell 内运行；不要填 Guix store 路径，升级后会失效 |
 | `NIRI_OUT` | `HEADLESS-1` | 嵌套输出名（winit 后端的输出名） |
 | `NIRI_W` / `NIRI_H` | `1920` / `1080` | 嵌套输出分辨率，也就是窗口大小 |
 

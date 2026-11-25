@@ -15,6 +15,10 @@
 ISO="${NOSD_NIRI_DIR:-/tmp/nosd-niri-verify}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+# Reuse the test backend resolver so explicit NOSD_PKG_BACKEND=nix never
+# falls through to Guix merely because both tools are installed.
+# shellcheck source=../lib/pkgenv.sh
+. "$SCRIPT_DIR/../lib/pkgenv.sh"
 
 # Same safety rule as repro-hover-crash.sh: the tree below ISO is wiped and
 # repopulated, so it must never resolve to $HOME or a system path.
@@ -63,27 +67,85 @@ unset NIRI_SOCKET HYPRLAND_INSTANCE_SIGNATURE LABWC_PID SWAYSOCK I3SOCK WAYLAND_
 # shipped runtime is the nosDshell fork; QS_PKG=quickshell is an explicit
 # upstream compatibility check. The package shells are one-off and do not
 # alter any profile. Never hardcode a store path: upgrades invalidate it.
-if [ -z "${QS_BIN:-}" ]; then
-  QS_PKG="${QS_PKG:-quickshell-nosd-git}"
-  if command -v guix >/dev/null 2>&1; then
-    QS_BIN="$(guix shell "$QS_PKG" -- sh -c 'command -v quickshell || command -v qs' 2>/dev/null || true)"
-  elif command -v nix >/dev/null 2>&1; then
-    NOSD_NIX_FLAKE="${NOSD_NIX_FLAKE:-$(cd "$REPO/../../../nosd-pkgs" && pwd)}"
-    case "$QS_PKG" in
-      quickshell-nosd-git|quickshell)
-        qs_path="$(nix build --no-link --print-out-paths "$NOSD_NIX_FLAKE#$QS_PKG" 2>/dev/null | tail -1 || true)"
-        if [ -x "$qs_path/bin/qs" ]; then
-          QS_BIN="$qs_path/bin/qs"
-        elif [ -x "$qs_path/bin/quickshell" ]; then
-          QS_BIN="$qs_path/bin/quickshell"
-        fi
-        ;;
-    esac
-  fi
+QS_PKG="${QS_PKG:-quickshell-nosd-git}"
+QS_EXEC_BACKEND=direct
+if [ -n "${QS_BIN:-}" ]; then
+  QS_EXEC_BACKEND=explicit
 fi
-[ -n "${QS_PKG:-}" ] || QS_PKG=quickshell-nosd-git
+if [ -z "${QS_BIN:-}" ]; then
+  QS_BACKEND="$(nosd_pkg_backend)"
+  case "$QS_BACKEND" in
+    guix)
+      QS_EXEC_BACKEND=guix
+      # Keep the command name, not an ephemeral profile path. qs_exec/qs_start
+      # enter the same package shell for every invocation, so the command is
+      # resolved inside the environment that actually launches it.
+      QS_BIN=quickshell
+      ;;
+    nix)
+      QS_EXEC_BACKEND=nix
+      QS_ENV="$(nosd_nix_env 2>/dev/null || true)"
+      if [ -n "$QS_ENV" ] && [ -d "$QS_ENV/bin" ]; then
+        # The Nix test environment carries the fork, Qt plugins, QML modules,
+        # GI typelibs and runtime helpers together. Export the same search
+        # paths as pkgenv.sh so direct nested-niri launches cannot differ from
+        # verify.sh or lint.sh.
+        export PATH="$QS_ENV/bin:$PATH"
+        export QML_IMPORT_PATH="$QS_ENV/lib/qt-6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+        export QT_PLUGIN_PATH="$QS_ENV/lib/qt-6/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+        export XDG_DATA_DIRS="$QS_ENV/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+        export FONTCONFIG_FILE="$QS_ENV/fonts.conf"
+        export GI_TYPELIB_PATH="$QS_ENV/lib/girepository-1.0"
+        export NOSD_QSQML="$(cat "$QS_ENV/quickshell-path")/lib/qt-6/qml"
+        export NOSD_QTQML="$QS_ENV/lib/qt-6/qml"
+        if [ ! -d /run/opengl-driver ] && [ -f "$QS_ENV/share/glvnd/egl_vendor.d/50_mesa.json" ]; then
+          export __EGL_VENDOR_LIBRARY_FILENAMES="$QS_ENV/share/glvnd/egl_vendor.d/50_mesa.json"
+          export LIBGL_DRIVERS_PATH="$QS_ENV/lib/dri"
+          export GBM_BACKENDS_PATH="$QS_ENV/lib/gbm"
+        fi
+        QS_BIN="$QS_ENV/bin/qs"
+        [ -x "$QS_BIN" ] || QS_BIN="$QS_ENV/bin/quickshell"
+        [ -x "$QS_BIN" ] || QS_BIN=""
+      fi
+      ;;
+    none)
+      ;;
+  esac
+fi
 [ -n "$QS_BIN" ] || echo "warning: no selected quickshell runtime found; set QS_BIN or install $QS_PKG" >&2
-export QS_BIN
+export QS_BIN QS_EXEC_BACKEND
+
+# Run the selected shell with the package backend's runtime search paths. A
+# Guix store binary is not self-contained, so it must be launched through the
+# same `guix shell` that resolved it; explicit paths and the Nix environment
+# are already self-contained and execute directly.
+qs_exec() {
+  if [ "$QS_EXEC_BACKEND" = guix ]; then
+    # Callers commonly use `VAR=value qs_exec ...`; export those assignments
+    # before entering Guix so the inner process receives the nested socket and
+    # isolated XDG paths too.
+    export HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME
+    export XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP NOSD_CONFIG_DIR NOSD_CACHE_DIR
+    export WAYLAND_DISPLAY NIRI_SOCKET
+    guix shell "$QS_PKG" -- "$@"
+  else
+    "$@"
+  fi
+}
+
+# Start the long-running shell with exec so the pidfile identifies the actual
+# Guix/Nix launcher rather than an extra Bash wrapper. This keeps stop.sh's
+# pidfile-only cleanup reliable on both backends.
+qs_start() {
+  if [ "$QS_EXEC_BACKEND" = guix ]; then
+    export HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_DATA_HOME
+    export XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP NOSD_CONFIG_DIR NOSD_CACHE_DIR
+    export WAYLAND_DISPLAY NIRI_SOCKET
+    exec guix shell "$QS_PKG" -- "$@"
+  else
+    exec "$@"
+  fi
+}
 
 # --- helpers ---------------------------------------------------------------
 
@@ -99,7 +161,7 @@ qs() {
   XDG_STATE_HOME="$ISO/state" XDG_DATA_HOME="$ISO/data" XDG_RUNTIME_DIR="$ISO/runtime" \
   NOSD_CONFIG_DIR="$ISO/config/nosdshell/" NOSD_CACHE_DIR="$ISO/cache/nosdshell/" \
   WAYLAND_DISPLAY="$(wayland_socket)" \
-  "$QS_BIN" -p "$REPO" ipc call "$@"
+  qs_exec "$QS_BIN" -p "$REPO" ipc call "$@"
 }
 
 # Talk to the nested niri's IPC (screenshot, layers, windows, ...).

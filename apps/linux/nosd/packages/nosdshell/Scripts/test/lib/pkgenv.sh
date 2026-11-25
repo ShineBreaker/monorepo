@@ -96,7 +96,8 @@ nosd_pkg_run() {
         "LIBGL_DRIVERS_PATH=$env/lib/dri"
         "GBM_BACKENDS_PATH=$env/lib/gbm"
       )
-      env "PATH=$env/bin:$PATH" \
+      env "NOSD_PKG_BACKEND=nix" \
+        "PATH=$env/bin:$PATH" \
         "QML_IMPORT_PATH=$env/lib/qt-6/qml" \
         "QT_PLUGIN_PATH=$env/lib/qt-6/plugins" \
         "XDG_DATA_DIRS=$env/share" \
