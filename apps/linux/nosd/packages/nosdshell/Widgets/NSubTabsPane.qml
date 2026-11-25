@@ -56,6 +56,12 @@ Item {
       // flag readable for NTabBar.groupIndexShown.
       property bool tabShown: modelData.shown
       visible: tabShown
+      onTabShownChanged: {
+        if (root.bar) {
+          root.bar.visibilityRevision++;
+          root.bar.scheduleChildrenUpdate();
+        }
+      }
     }
   }
 

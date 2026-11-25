@@ -22,7 +22,10 @@ Rectangle {
   // collapses; pair the two with `NTabView.stacked`.
   property bool groupMode: false
   visible: !groupMode
-  property var _visibilityConnections: []
+  // Bump when a generated tab's local `tabShown` binding changes. NTabView
+  // reads this revision before calculating its stacked groups, making the
+  // function-based groupIndexShown() dependency observable to QML bindings.
+  property int visibilityRevision: 0
 
   onGroupModeChanged: _updateGroupMode()
   onDistributeEvenlyChanged: _applyDistribution()
@@ -34,8 +37,10 @@ Rectangle {
     interval: 0
     repeat: false
     onTriggered: {
+      root.visibilityRevision++;
       root._updateGroupMode();
-      root._refreshChildren();
+      root._updateFirstLast();
+      root._applyDistribution();
     }
   }
 
@@ -141,30 +146,8 @@ Rectangle {
     }
   }
 
-  function _refreshChildren() {
-    for (const connection of _visibilityConnections) {
-      try {
-        connection.item.visibleChanged.disconnect(connection.handler);
-      } catch (e) {}
-    }
-    const connections = [];
-    if (tabRow && tabRow.children) {
-      for (const child of tabRow.children) {
-        if (!child || !child.visibleChanged || typeof child.visibleChanged.connect !== "function")
-          continue;
-        const handler = function () {
-          root._updateFirstLast();
-        };
-        child.visibleChanged.connect(handler);
-        connections.push({
-                             "item": child,
-                             "handler": handler
-                           });
-      }
-    }
-    _visibilityConnections = connections;
-    _updateFirstLast();
-    _applyDistribution();
+  function scheduleChildrenUpdate() {
+    childrenUpdateTimer.start();
   }
 
   // Styling
@@ -180,6 +163,6 @@ Rectangle {
     anchors.margins: margins
     spacing: root.spacing
 
-    onChildrenChanged: childrenUpdateTimer.start()
+    onChildrenChanged: root.scheduleChildrenUpdate()
   }
 }

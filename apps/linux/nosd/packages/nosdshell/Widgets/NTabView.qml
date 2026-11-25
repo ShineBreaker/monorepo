@@ -27,6 +27,7 @@ Item {
   // Private
   property int previousIndex: 0
   property bool initialized: false
+  property var tabBar: null
   property bool animating: false
   property real animatingHeight: 0
   property real transitionGap: Style.marginXL
@@ -52,20 +53,8 @@ Item {
   // owns a single slice; otherwise every page is a group — except pages whose
   // sub-tab title is hidden (a feature switch hides its settings, including
   // the stacked group; NTabBar.groupIndexShown reads the button's live
-  // visibility so this re-evaluates on toggle).
-  readonly property var _groups: {
-    if (contentItems.length === 0)
-      return [];
-    if (onlyGroup >= 0 && onlyGroup < contentItems.length)
-      return [onlyGroup];
-    const bar = _findTabBar();
-    var all = [];
-    for (var i = 0; i < contentItems.length; i++) {
-      if (!bar || bar.groupIndexShown(i))
-        all.push(i);
-    }
-    return all;
-  }
+  // visibility so this is recomputed when a feature switch changes).
+  property var _groups: []
 
   // During animation, use max height to prevent clipping. Otherwise use current item height.
   implicitHeight: {
@@ -145,7 +134,26 @@ Item {
 
   // Position every sub-tab so they stack vertically. Each y is a binding so the
   // stack re-flows when an earlier page changes height.
+  function _recomputeGroups() {
+    if (contentItems.length === 0) {
+      _groups = [];
+      return;
+    }
+    if (onlyGroup >= 0 && onlyGroup < contentItems.length) {
+      _groups = [onlyGroup];
+      return;
+    }
+    const bar = tabBar || _findTabBar();
+    const all = [];
+    for (let i = 0; i < contentItems.length; i++) {
+      if (!bar || bar.groupIndexShown(i))
+        all.push(i);
+    }
+    _groups = all;
+  }
+
   function _layoutStacked() {
+    _recomputeGroups();
     for (let i = 0; i < contentItems.length; i++) {
       const child = contentItems[i];
       child.y = Qt.binding(() => root._stackedOffset(i) + root.stackHeadHeight);
@@ -193,6 +201,7 @@ Item {
   }
 
   function _initializeItems() {
+    tabBar = _findTabBar();
     contentItems = [];
     for (let i = 0; i < container.children.length; i++) {
       const child = container.children[i];
@@ -207,6 +216,7 @@ Item {
         child.visible = false;
       }
     }
+    _recomputeGroups();
     if (stacked) {
       setIndexWithoutAnimation(currentIndex);
       _layoutStacked();
@@ -216,6 +226,7 @@ Item {
 
   onStackedChanged: {
     _syncStackTitles();
+    _recomputeGroups();
     if (!initialized)
       return;
     if (stacked) {
@@ -225,6 +236,7 @@ Item {
   }
 
   onOnlyGroupChanged: {
+    _recomputeGroups();
     if (initialized && stacked)
       _layoutStacked();
   }
@@ -232,6 +244,15 @@ Item {
   // groupTitles() copies button text into a JS array. A live language
   // switch updates I18n.tr bindings, but not that snapshot, so stacked
   // section heads stayed in the previous language until a restart.
+  Connections {
+    target: tabBar
+    function onVisibilityRevisionChanged() {
+      root._recomputeGroups();
+      if (root.initialized && root.stacked)
+        root._layoutStacked();
+    }
+  }
+
   Connections {
     target: I18n
     function onLanguageChanged() {
