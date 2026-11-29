@@ -10,6 +10,42 @@
 
 ## [Unreleased]
 
+## [1.7.7.5] - 2026-11-29
+
+这一版集中加固启动器、服务生命周期、壁纸与图片缓存，也修好了标签页初始化与设置响应；测试环境统一改用 nosDshell 的 Quickshell fork，让验证链更贴近实际运行。
+
+---
+
+### 修复
+
+- harden nested niri runtime selection：[`52db8ed14`](https://github.com/nosDshell/nosd/commit/52db8ed14e2b730db9060be14fb73e7b7c1855a7)
+- keep stacked tab groups reactive：[`3d683a2c5`](https://github.com/nosDshell/nosd/commit/3d683a2c5b29b86b5a430f73b5d8b9d87216e1e1)
+- guard deferred tab bar signal wiring：[`ca51f9cdb`](https://github.com/nosDshell/nosd/commit/ca51f9cdb7d0f5611b40bd8f89ab83ea85a5d653)
+- align lint and nested niri with fork runtime：[`da7bdd7c0`](https://github.com/nosDshell/nosd/commit/da7bdd7c0ace5a028de2bdb7fb96958670d80331)
+- resolve locked nixpkgs path from flake：[`cc1b2ceb6`](https://github.com/nosDshell/nosd/commit/cc1b2ceb6b512a4b3d3d8a9d9104badb7d961759)
+- pass screen to wallpaper IPC：[`7483b8ab2`](https://github.com/nosDshell/nosd/commit/7483b8ab282f6eb27698bf59e767ff6afe331a1d)
+- defer tab view initialization through timer：[`ab8ea58d2`](https://github.com/nosDshell/nosd/commit/ab8ea58d2d8dac0548d703983129ac27da88cb4b)
+- preserve deferred tab view context：[`1c14ae239`](https://github.com/nosDshell/nosd/commit/1c14ae2394b9920251f908d5404ccdd4cf782c3b)
+- use fork runtime in Nix backend：[`9e2c44319`](https://github.com/nosDshell/nosd/commit/9e2c443198bd3c4f44707960c70136a33d86ec40)
+- close plugin providers and harden cache writes：[`858dd2bc9`](https://github.com/nosDshell/nosd/commit/858dd2bc98485718f7169e2ec293abbd0a33cd62)
+- isolate launcher providers and cache keys：[`8ff4ee5d6`](https://github.com/nosDshell/nosd/commit/8ff4ee5d63f8e0a0521387691784f692d541bef9)
+- harden launcher and service lifetimes：[`7033cffec`](https://github.com/nosDshell/nosd/commit/7033cffec68eb4fda3d4ac4a541f29cb1f4413b3)
+- restore benchmark startup：[`6ac752115`](https://github.com/nosDshell/nosd/commit/6ac752115c00b6ad5d811219381121fcc0a1eaa6)
+- preserve active scan reference：[`5d0c8ca99`](https://github.com/nosDshell/nosd/commit/5d0c8ca99a4bdfab4d906c2b683bc85f4685a47f)
+- cancel stale scans：[`db5379131`](https://github.com/nosDshell/nosd/commit/db53791318b46bb2d30dd0dd039d8e502e28a2cd)
+- bound image cache and lint working directory：[`2b9ac32e8`](https://github.com/nosDshell/nosd/commit/2b9ac32e8f567745dbc430c117092fa5005e4090)
+
+### 性能
+
+- coalesce app reloads and harden cache processes：[`9acafa91c`](https://github.com/nosDshell/nosd/commit/9acafa91c0b7310262c7bba6102fc916460eba66)
+- batch changed-file lint lookup：[`fbf6aaee3`](https://github.com/nosDshell/nosd/commit/fbf6aaee382e424e047441487dead42de17be106)
+
+### 文档
+
+- describe quickshell nosd runtime：[`6ab3b7a6d`](https://github.com/nosDshell/nosd/commit/6ab3b7a6dfddf2b162d0d1716d4a8301d77cfca0)
+- document fork runtime requirement：[`63499502e`](https://github.com/nosDshell/nosd/commit/63499502eed4749533da0ff7e829b4fde141ddc1)
+- 修正 1.7.7.4 的提交链接：[`630c09561`](https://github.com/nosDshell/nosd/commit/630c09561bc05a1436545dd18ad5ddfdaa21bfa6)
+
 ## [1.7.7.4] - 2026-11-21
 
 Kvantum 激活标签页的高亮重新浮现：状态面从与底色相同的实色改为前景叠加，并补上守护这条规则的契约与审计基准。
@@ -920,7 +956,8 @@ nosDshell 基于 Noctalia v4（Quickshell/QML），保留其全部功能，以 D
 - Guix 打包（`nosdshell.scm`）与 Nix flake（含 home-manager / NixOS 模块）。
 - 运行在上游 Quickshell 0.3.1，另带两个 pipewire UAF 补丁（`packaging/patches/`）。
 
-[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.4...HEAD
+[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.5...HEAD
+[1.7.7.5]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.4...nosdshell-v1.7.7.5
 [1.7.7.4]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.3...nosdshell-v1.7.7.4
 [1.7.7]: https://github.com/nosDshell/nosD/compare/v1.7.6.1...nosdshell-v1.7.7
 [1.7.6.1]: https://github.com/nosDshell/nosDshell/compare/v1.7.6...v1.7.6.1
