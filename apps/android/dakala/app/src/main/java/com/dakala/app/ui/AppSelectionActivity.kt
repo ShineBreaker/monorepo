@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dakala.app.data.local.entity.AppItem
 import com.dakala.app.ui.components.drawableToBitmap
 import com.dakala.app.ui.theme.DakalaTheme
@@ -73,10 +74,10 @@ fun AppSelectionScreen(
     viewModel: AppSelectionViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val filteredApps by viewModel.filteredApps.collectAsState()
-    val selectedPackages by viewModel.selectedPackages.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
+    val filteredApps by viewModel.filteredApps.collectAsStateWithLifecycle()
+    val selectedPackages by viewModel.selectedPackages.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     // 搜索状态：TextFieldState 持有查询文本，实时同步给 ViewModel 过滤
     var isSearching by remember { mutableStateOf(false) }

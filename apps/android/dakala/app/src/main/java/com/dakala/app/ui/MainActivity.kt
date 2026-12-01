@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dakala.app.R
 import com.dakala.app.data.local.entity.CustomCheckItem
 import com.dakala.app.data.org.OrgNote
@@ -93,14 +94,15 @@ fun MainScreen(
     todoViewModel: TodoViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val monitorStatusGroup by viewModel.monitorStatusGroup.collectAsState()
-    val customCheckStatusGroup by viewModel.customCheckStatusGroup.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val todoUiState by todoViewModel.uiState.collectAsState()
-    val defaultResetTime by viewModel.defaultResetTime.collectAsState()
+    val monitorStatusGroup by viewModel.monitorStatusGroup.collectAsStateWithLifecycle()
+    val customCheckStatusGroup by viewModel.customCheckStatusGroup.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val todoUiState by todoViewModel.uiState.collectAsStateWithLifecycle()
+    val defaultResetTime by viewModel.defaultResetTime.collectAsStateWithLifecycle()
 
     // 当前选中的Tab
     var selectedTab by remember { mutableStateOf(CheckTab.APP_CHECK) }
+    val currentTab by rememberUpdatedState(selectedTab)
 
     // 权限检查状态
     var hasPermission by remember { mutableStateOf(false) }
@@ -163,7 +165,10 @@ fun MainScreen(
     // 检测日期变更（跨天后自动刷新数据），同时刷新待办（捕获外部修改）
     LifecycleResumeEffect(Unit) {
         viewModel.checkDateAndRefresh()
-        todoViewModel.refresh()
+        // 未停留在待办页时不读 SAF 文件；切到待办页的 LaunchedEffect 会负责首次加载
+        if (currentTab == CheckTab.ORG_TODO) {
+            todoViewModel.refresh()
+        }
         onPauseOrDispose { }
     }
 
@@ -287,7 +292,10 @@ fun MainScreen(
                                         count = monitorStatusGroup.incomplete.size
                                     )
                                 }
-                                items(monitorStatusGroup.incomplete) { status ->
+                                items(
+                                    items = monitorStatusGroup.incomplete,
+                                    key = { it.appItem.packageName }
+                                ) { status ->
                                     AppMonitorCard(
                                         status = status,
                                         onAppClick = { packageName ->
@@ -309,7 +317,10 @@ fun MainScreen(
                                         count = monitorStatusGroup.completed.size
                                     )
                                 }
-                                items(monitorStatusGroup.completed) { status ->
+                                items(
+                                    items = monitorStatusGroup.completed,
+                                    key = { it.appItem.packageName }
+                                ) { status ->
                                     AppMonitorCard(
                                         status = status,
                                         onAppClick = { packageName ->

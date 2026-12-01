@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ fun AppMonitorCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val isCompleted = status.isCompleted
 
     // 应用图标（含完成态灰度化）：PackageManager 读取与位图处理放到 IO 线程，
@@ -68,7 +70,7 @@ fun AppMonitorCard(
             val drawable = try {
                 context.packageManager.getApplicationIcon(status.appItem.packageName)
             } catch (e: Exception) {
-                context.getDrawable(android.R.drawable.sym_def_app_icon)
+                resources.getDrawable(android.R.drawable.sym_def_app_icon, null)
             }
             drawable?.let { drawableToBitmap(it) }?.let { bitmap ->
                 if (isCompleted) toGrayscale(bitmap) else bitmap

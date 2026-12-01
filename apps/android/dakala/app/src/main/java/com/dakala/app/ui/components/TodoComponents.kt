@@ -38,9 +38,9 @@ fun TodoList(
     onEdit: (OrgNote) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ordered = notes.sortedForDisplay()
-    val incomplete = ordered.filter { !it.isDone }
-    val done = ordered.filter { it.isDone }
+    val (incomplete, done) = remember(notes) {
+        notes.sortedForDisplay().partition { !it.isDone }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

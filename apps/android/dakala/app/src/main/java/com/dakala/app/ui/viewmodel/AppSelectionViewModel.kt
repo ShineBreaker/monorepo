@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -95,30 +96,37 @@ class AppSelectionViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val packageManager = getApplication<Application>().packageManager
+                val (appList, monitoredPackageNames) = withContext(Dispatchers.IO) {
+                    val packageManager = getApplication<Application>().packageManager
 
-                // 获取所有可启动的应用
-                val intent = android.content.Intent(android.content.Intent.ACTION_MAIN, null).apply {
-                    addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-                }
-                val resolveInfoList = packageManager.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_ALL)
-
-                // 获取已监控的应用
-                val monitoredApps = repository.getMonitoredApps()
-                val monitoredPackageNames = monitoredApps.map { it.packageName }.toSet()
-
-                // 构建应用列表
-                val appList = resolveInfoList
-                    .map { resolveInfo ->
-                        val appInfo = resolveInfo.activityInfo.applicationInfo
-                        AppItem(
-                            packageName = appInfo.packageName,
-                            appName = appInfo.loadLabel(packageManager).toString(),
-                            isMonitored = appInfo.packageName in monitoredPackageNames
-                        )
+                    // 获取所有可启动的应用
+                    val intent = android.content.Intent(android.content.Intent.ACTION_MAIN, null).apply {
+                        addCategory(android.content.Intent.CATEGORY_LAUNCHER)
                     }
-                    .distinctBy { it.packageName }
-                    .sortedBy { it.appName.lowercase() }
+                    val resolveInfoList = packageManager.queryIntentActivities(
+                        intent,
+                        android.content.pm.PackageManager.MATCH_ALL
+                    )
+
+                    // 获取已监控的应用
+                    val monitoredApps = repository.getMonitoredApps()
+                    val monitoredNames = monitoredApps.map { it.packageName }.toSet()
+
+                    // 构建应用列表
+                    val apps = resolveInfoList
+                        .map { resolveInfo ->
+                            val appInfo = resolveInfo.activityInfo.applicationInfo
+                            AppItem(
+                                packageName = appInfo.packageName,
+                                appName = appInfo.loadLabel(packageManager).toString(),
+                                isMonitored = appInfo.packageName in monitoredNames
+                            )
+                        }
+                        .distinctBy { it.packageName }
+                        .sortedBy { it.appName.lowercase() }
+
+                    apps to monitoredNames
+                }
 
                 _installedApps.value = appList
                 _selectedPackages.value = monitoredPackageNames
@@ -180,22 +188,21 @@ class AppSelectionViewModel @Inject constructor(
                 val selectedPackageNames = _selectedPackages.value
                 val allApps = _installedApps.value
 
-                // 获取默认时长阈值
-                val defaultThreshold = repository.getDefaultDurationThreshold()
-
-                // 构建要保存的应用列表
-                val appsToSave = allApps
-                    .filter { it.packageName in selectedPackageNames }
-                    .map { app ->
-                        app.copy(
-                            isMonitored = true,
-                            durationThreshold = defaultThreshold
-                        )
-                    }
+                val appsToSave = withContext(Dispatchers.IO) {
+                    val defaultThreshold = repository.getDefaultDurationThreshold()
+                    allApps
+                        .filter { it.packageName in selectedPackageNames }
+                        .map { app ->
+                            app.copy(
+                                isMonitored = true,
+                                durationThreshold = defaultThreshold
+                            )
+                        }
+                }
 
                 // 界面保存后会立即 finish()，viewModelScope 随之取消：
                 // 写入必须脱离取消作用域且整批原子生效，否则可能只保存一半
-                withContext(NonCancellable) {
+                withContext(NonCancellable + Dispatchers.IO) {
                     repository.syncMonitoredApps(appsToSave)
                 }
 

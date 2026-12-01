@@ -31,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dakala.app.R
 import com.dakala.app.domain.model.AppMonitorStatus
 import com.dakala.app.domain.model.DayResetTime
@@ -100,13 +100,13 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val notificationTime by viewModel.notificationTime.collectAsState()
-    val defaultDurationThreshold by viewModel.defaultDurationThreshold.collectAsState()
-    val defaultResetTime by viewModel.defaultResetTime.collectAsState()
-    val monitoredAppCount by viewModel.monitoredAppCount.collectAsState()
-    val orgFilePath by viewModel.orgFilePath.collectAsState()
-    val widgetOpacity by viewModel.widgetOpacity.collectAsState()
-    val widgetTodoShowAll by viewModel.widgetTodoShowAll.collectAsState()
+    val notificationTime by viewModel.notificationTime.collectAsStateWithLifecycle()
+    val defaultDurationThreshold by viewModel.defaultDurationThreshold.collectAsStateWithLifecycle()
+    val defaultResetTime by viewModel.defaultResetTime.collectAsStateWithLifecycle()
+    val monitoredAppCount by viewModel.monitoredAppCount.collectAsStateWithLifecycle()
+    val orgFilePath by viewModel.orgFilePath.collectAsStateWithLifecycle()
+    val widgetOpacity by viewModel.widgetOpacity.collectAsStateWithLifecycle()
+    val widgetTodoShowAll by viewModel.widgetTodoShowAll.collectAsStateWithLifecycle()
 
     var hasUsagePermission by remember { mutableStateOf(false) }
 

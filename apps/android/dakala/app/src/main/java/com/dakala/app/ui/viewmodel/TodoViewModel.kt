@@ -62,12 +62,11 @@ class TodoViewModel @Inject constructor(
     private val _isWriting = MutableStateFlow(false)
     val isWriting: StateFlow<Boolean> = _isWriting.asStateFlow()
 
-    init {
-        refresh()
-    }
-
     /**
      * 重新读取 org 文件
+     *
+     * 首次进入待办 Tab 时由界面触发；不在主界面启动时预读，
+     * 避免用户从不看待办也被 SAF 读文件与全量解析拖慢启动。
      */
     fun refresh() {
         viewModelScope.launch {

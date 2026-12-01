@@ -117,6 +117,8 @@ class MainViewModel @Inject constructor(
      * 重置时间本身被修改也会使快照失配，从而触发刷新。
      */
     fun checkDateAndRefresh() {
+        // 初始化刷新已在读同一份数据；等它完成后再由下一次 onResume 判断周期即可
+        if (_isLoading.value) return
         viewModelScope.launch {
             val clock = Clock.systemDefaultZone()
             val defaultReset = repository.getDefaultResetTime()

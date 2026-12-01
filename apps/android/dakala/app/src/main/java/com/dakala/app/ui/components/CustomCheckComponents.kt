@@ -103,7 +103,10 @@ fun CustomCheckList(
                         count = statusGroup.incomplete.size
                     )
                 }
-                items(statusGroup.incomplete) { status ->
+                items(
+                    items = statusGroup.incomplete,
+                    key = { it.item.id }
+                ) { status ->
                     CustomCheckCard(
                         status = status,
                         onCheckToggle = { onCheckToggle(status.item.id, true) },
@@ -122,7 +125,10 @@ fun CustomCheckList(
                         count = statusGroup.completed.size
                     )
                 }
-                items(statusGroup.completed) { status ->
+                items(
+                    items = statusGroup.completed,
+                    key = { it.item.id }
+                ) { status ->
                     CustomCheckCard(
                         status = status,
                         onCheckToggle = { onCheckToggle(status.item.id, false) },
