@@ -132,3 +132,11 @@
 
 - `NotificationWorker.cancelNotification`（`NotificationWorker.kt`）：全仓零调用，属同一类投机性接口面，下轮审计确认后可删。
 - `ktlintCheck` 只覆盖 `.kts` 脚本、不覆盖 `.kt` 源码：AGP 9 built-in Kotlin 取代了 `kotlin-android` 插件，而 ktlint-gradle 12.1.2（已是最新版）依赖后者挂接 sourceSet，任务图上只有 `runKtlintCheckOverKotlinScripts`。可选修法：等插件支持，或基于 `KtLintCheckTask`/`GenerateReportsTask` 手工注册 `src/**/*.kt` 任务并挂进 `check`。
+
+## 2026-12-02 性能专项复审（未立卡）
+
+- **小部件重复取数**：`UsageWidgetProvider.updateAllWidgets` 为判断空状态先查一次 `GetIncompleteAppsUseCase`，随后 `notifyAppWidgetViewDataChanged` 又让 `WidgetRemoteViewsFactory.onDataSetChanged` 查第二次；可加短 TTL 的进程内结果快照，按 Tab 共享给 provider/factory/notification。
+- **应用图标缓存**：主界面与桌面小部件仍会在行重新进入组合/滚动时重新走 PackageManager + Bitmap 转换；可加按字节上限的 `LruCache`，键包含包名与完成态，应用升级后按 `lastUpdateTime` 失效。
+- **只写不读的使用记录**：`usage_records` 每次刷新全量 REPLACE，但当前无任何查询方；若确定不保留历史，可删表并做显式 Room 迁移，否则应补历史查询入口，避免长期无收益写入。
+- **刷新串行化**：`MainViewModel.refreshUsageStats` 仍可被按钮/设置改动并发触发，当前只挡掉了初始化与 onResume 的重复路径；可改单飞 Job 或 Mutex，并在重置时间/阈值改动后合并一次尾随刷新。
+- **设置页读取合并**：`SettingsViewModel.refresh` 串行发 6 次单行查询；可在 DAO 增加一次 `SELECT key, value FROM app_settings WHERE key IN (...)` 后统一解析，减少设置页打开时的往返。
