@@ -135,4 +135,55 @@ class UsageStatsUseCaseTest {
 
         assertEquals(0, events.foregroundSeconds("com.test.app", windowStart, windowEnd))
     }
+
+    @Test
+    fun foregroundSecondsByPackage_matches_independent_queries() {
+        val appStart = windowStart
+        val otherStart = windowStart + 120_000L
+        val events = listOf(
+            resumed("com.test.app", "A", appStart - 60_000L),
+            resumed("com.other.app", "Main", otherStart - 30_000L),
+            paused("com.test.app", "A", appStart + 30_000L),
+            paused("com.other.app", "Main", otherStart + 90_000L),
+            resumed("com.test.app", "B", appStart + 600_000L),
+            paused("com.test.app", "B", appStart + 660_000L),
+            resumed("com.unqueried.app", "Main", appStart + 1_000L),
+            paused("com.unqueried.app", "Main", appStart + 120_000L)
+        )
+
+        val durations = events.foregroundSecondsByPackage(
+            mapOf(
+                "com.test.app" to appStart,
+                "com.other.app" to otherStart,
+                "com.no.events" to appStart
+            ),
+            windowEnd
+        )
+
+        assertEquals(
+            mapOf(
+                "com.test.app" to events.foregroundSeconds("com.test.app", appStart, windowEnd),
+                "com.other.app" to events.foregroundSeconds("com.other.app", otherStart, windowEnd),
+                "com.no.events" to 0
+            ),
+            durations
+        )
+        assertEquals(90, durations.getValue("com.test.app"))
+        assertEquals(90, durations.getValue("com.other.app"))
+    }
+
+    @Test
+    fun foregroundSecondsByPackage_handles_empty_input() {
+        assertEquals(
+            emptyMap<String, Int>(),
+            emptyList<ForegroundEvent>().foregroundSecondsByPackage(emptyMap(), windowEnd)
+        )
+        assertEquals(
+            mapOf("com.test.app" to 0),
+            emptyList<ForegroundEvent>().foregroundSecondsByPackage(
+                mapOf("com.test.app" to windowStart),
+                windowEnd
+            )
+        )
+    }
 }

@@ -39,6 +39,54 @@ internal data class ForegroundEvent(
 )
 
 /**
+ * 单个应用的前台状态回放器
+ *
+ * 同一套状态机同时服务单包与批量查询，避免两条路径的边界行为漂移。
+ */
+private class ForegroundTracker(private val periodStart: Long) {
+    private var totalMillis = 0L
+    private var foregroundSince = -1L
+    private var resumedCount = 0
+    private val resumedClasses = HashMap<String, Int>()
+
+    fun accept(event: ForegroundEvent) {
+        val key = event.className ?: event.packageName
+        when (event.kind) {
+            ForegroundEventKind.RESUMED -> {
+                resumedClasses[key] = (resumedClasses[key] ?: 0) + 1
+                resumedCount++
+                if (resumedCount == 1) foregroundSince = event.timeStamp
+            }
+            ForegroundEventKind.PAUSED -> {
+                val count = resumedClasses[key] ?: 0
+                if (count > 0) {
+                    resumedClasses[key] = count - 1
+                    resumedCount--
+                    if (resumedCount == 0 && foregroundSince >= 0) {
+                        totalMillis += overlapMillis(foregroundSince, event.timeStamp)
+                        foregroundSince = -1
+                    }
+                }
+            }
+        }
+    }
+
+    fun durationSeconds(endTime: Long): Int {
+        val total = totalMillis + if (foregroundSince >= 0) {
+            overlapMillis(foregroundSince, endTime)
+        } else {
+            0L
+        }
+        return (total / 1000).toInt().coerceAtLeast(0)
+    }
+
+    private fun overlapMillis(from: Long, to: Long): Long {
+        val clippedFrom = maxOf(from, periodStart)
+        return if (to > clippedFrom) to - clippedFrom else 0L
+    }
+}
+
+/**
  * 由前台事件流计算 [packageName] 在 [startTime, endTime] 内的前台总时长
  *
  * 事件先按时间戳排序，再用「按类名计数」判定应用是否处于前台：
@@ -56,47 +104,45 @@ internal fun List<ForegroundEvent>.foregroundSeconds(
     startTime: Long,
     endTime: Long
 ): Int {
-    var totalMillis = 0L
-    var foregroundSince = -1L
-    var resumedCount = 0
-    val resumedClasses = HashMap<String, Int>()
+    val tracker = ForegroundTracker(startTime)
+    for (event in asSequence()
+        .filter { it.packageName == packageName && it.timeStamp <= endTime }
+        .sortedBy { it.timeStamp }) {
+        tracker.accept(event)
+    }
+    return tracker.durationSeconds(endTime)
+}
 
-    for (event in this.sortedBy { it.timeStamp }) {
-        if (event.packageName != packageName) continue
+/**
+ * 一次排序、一次扫描，计算多个应用各自 [startTime, endTime] 内的前台总时长
+ *
+ * 批量刷新时每个应用的重置点可能不同。旧实现为每个应用重复排序整份事件流，
+ * 复杂度为 O(应用数 × 事件数 × log 事件数)；这里所有应用共享同一份有序事件，
+ * 把复杂度降到 O(事件数 × log 事件数 + 应用数)。
+ *
+ * @param periodStartByPackage 包名到各自打卡周期起点的映射
+ * @param endTime 共同的窗口终点
+ * @return 包名到前台时长（秒）的映射；没有事件的应用返回 0
+ */
+internal fun List<ForegroundEvent>.foregroundSecondsByPackage(
+    periodStartByPackage: Map<String, Long>,
+    endTime: Long
+): Map<String, Int> {
+    if (periodStartByPackage.isEmpty()) return emptyMap()
+
+    val trackers = HashMap<String, ForegroundTracker>(periodStartByPackage.size)
+    for (event in sortedBy { it.timeStamp }) {
         if (event.timeStamp > endTime) break
-
-        val key = event.className ?: event.packageName
-        when (event.kind) {
-            ForegroundEventKind.RESUMED -> {
-                resumedClasses[key] = (resumedClasses[key] ?: 0) + 1
-                resumedCount++
-                if (resumedCount == 1) foregroundSince = event.timeStamp
-            }
-            ForegroundEventKind.PAUSED -> {
-                val count = resumedClasses[key] ?: 0
-                if (count > 0) {
-                    resumedClasses[key] = count - 1
-                    resumedCount--
-                    if (resumedCount == 0 && foregroundSince >= 0) {
-                        val from = maxOf(foregroundSince, startTime)
-                        if (event.timeStamp > from) {
-                            totalMillis += event.timeStamp - from
-                        }
-                        foregroundSince = -1
-                    }
-                }
-            }
+        val periodStart = periodStartByPackage[event.packageName] ?: continue
+        val tracker = trackers.getOrPut(event.packageName) {
+            ForegroundTracker(periodStart)
         }
+        tracker.accept(event)
     }
 
-    if (foregroundSince >= 0) {
-        val from = maxOf(foregroundSince, startTime)
-        if (endTime > from) {
-            totalMillis += endTime - from
-        }
+    return periodStartByPackage.mapValues { (packageName, _) ->
+        trackers[packageName]?.durationSeconds(endTime) ?: 0
     }
-
-    return (totalMillis / 1000).toInt().coerceAtLeast(0)
 }
 
 /**
@@ -132,7 +178,11 @@ class UsageStatsUseCase(private val context: Context) {
      *
      * 取不到 UsageStatsManager 服务（未授予 PACKAGE_USAGE_STATS）时返回null。
      */
-    private fun queryForegroundEvents(startTime: Long, endTime: Long): List<ForegroundEvent>? {
+    private fun queryForegroundEvents(
+        startTime: Long,
+        endTime: Long,
+        packageNames: Set<String>
+    ): List<ForegroundEvent>? {
         val usageStatsManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: run {
                 Log.w(TAG, "无法获取UsageStatsManager服务")
@@ -144,13 +194,15 @@ class UsageStatsUseCase(private val context: Context) {
         val event = UsageEvents.Event()
         while (usageEvents.hasNextEvent()) {
             usageEvents.getNextEvent(event)
+            val packageName = event.packageName ?: continue
+            if (packageName !in packageNames) continue
             val kind = when (event.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventKind.RESUMED
                 UsageEvents.Event.ACTIVITY_PAUSED -> ForegroundEventKind.PAUSED
                 else -> continue
             }
             events += ForegroundEvent(
-                packageName = event.packageName,
+                packageName = packageName,
                 className = event.className,
                 timeStamp = event.timeStamp,
                 kind = kind
@@ -180,16 +232,10 @@ class UsageStatsUseCase(private val context: Context) {
         val rangeStart = periodStarts.values.min() - EVENT_LOOKBACK_MS
         Log.d(TAG, "批量查询 ${queries.size} 个应用: 范围=${rangeStart}~${now}")
 
-        val events = queryForegroundEvents(rangeStart, now) ?: return emptyMap()
+        val events = queryForegroundEvents(rangeStart, now, periodStarts.keys) ?: return emptyMap()
 
-        return queries.associate { query ->
-            val durationSeconds = events.foregroundSeconds(
-                packageName = query.packageName,
-                startTime = periodStarts.getValue(query.packageName),
-                endTime = now
-            )
-            Log.d(TAG, "应用 ${query.packageName} 本周期使用时长: ${durationSeconds}秒")
-            query.packageName to durationSeconds
-        }
+        val durations = events.foregroundSecondsByPackage(periodStarts, now)
+        Log.d(TAG, "批量聚合完成: ${durations.size} 个应用")
+        return durations
     }
 }

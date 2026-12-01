@@ -6,7 +6,7 @@ import com.dakala.app.data.org.OrgWriter
 import com.dakala.app.domain.model.appMonitorStatuses
 import com.dakala.app.domain.usecase.ForegroundEvent
 import com.dakala.app.domain.usecase.ForegroundEventKind
-import com.dakala.app.domain.usecase.foregroundSeconds
+import com.dakala.app.domain.usecase.foregroundSecondsByPackage
 import java.io.File
 import java.time.LocalDateTime
 import java.util.Random
@@ -31,8 +31,9 @@ import org.junit.Test
  * - OrgParser.parse：org 待办文件全量解析
  * - OrgWriter.toggleNote：打卡写回（行级改写；显式传入同源 states，
  *   全量 parse 的成本由 parse 基准单独承担）
- * - 使用时长→打卡聚合：foregroundSeconds 逐包事件聚合 + appMonitorStatuses
- *   映射与派生属性（GetIncompleteAppsUseCase 的纯 JVM 链路）
+ * - 使用时长→打卡聚合：生产路径的单次排序批量事件聚合 + appMonitorStatuses
+ *   映射与派生属性（GetIncompleteAppsUseCase 的纯 JVM 链路），同轮附带旧版
+ *   「每个应用重复排序全部事件」参照实现，便于同环境对照
  */
 class PerfBenchmarkTest {
 
@@ -77,8 +78,10 @@ class PerfBenchmarkTest {
         assertEquals(200, large.apps.size)
         assertTrue(medium.events.isNotEmpty())
 
-        medianNanos("aggregate_usage_medium") { aggregateOnce(medium) }
-        medianNanos("aggregate_usage_large") { aggregateOnce(large) }
+        medianNanos("aggregate_usage_medium") { aggregateBatchOnce(medium) }
+        medianNanos("aggregate_usage_large") { aggregateBatchOnce(large) }
+        medianNanos("aggregate_usage_legacy_medium") { aggregateLegacyOnce(medium) }
+        medianNanos("aggregate_usage_legacy_large") { aggregateLegacyOnce(large) }
     }
 
     // ---- 测量与结果落盘 ----
@@ -96,11 +99,28 @@ class PerfBenchmarkTest {
         record(name, samples[samples.size / 2])
     }
 
-    /** 模拟 GetIncompleteAppsUseCase 的纯 JVM 链路：逐包事件聚合 → 状态映射 → 派生属性与完成过滤 */
-    private fun aggregateOnce(sample: UsageSample): Int {
-        val durations = sample.apps.map { it.packageName }.associateWith { pkg ->
-            sample.events.foregroundSeconds(pkg, sample.dayStart, sample.dayEnd)
+    /** 生产路径：一次排序后批量聚合 */
+    private fun aggregateBatchOnce(sample: UsageSample): Int {
+        val durations = sample.events.foregroundSecondsByPackage(
+            sample.apps.associate { it.packageName to sample.dayStart },
+            sample.dayEnd
+        )
+        return statusChecksum(sample, durations)
+    }
+
+    /** 旧版参照：每个应用各自排序一遍完整事件流 */
+    private fun aggregateLegacyOnce(sample: UsageSample): Int {
+        val durations = sample.apps.associate { app ->
+            app.packageName to sample.events.legacyForegroundSeconds(
+                app.packageName,
+                sample.dayStart,
+                sample.dayEnd
+            )
         }
+        return statusChecksum(sample, durations)
+    }
+
+    private fun statusChecksum(sample: UsageSample, durations: Map<String, Int>): Int {
         val statuses = appMonitorStatuses(sample.apps, durations)
         var checksum = 0
         for (status in statuses) {
@@ -111,6 +131,54 @@ class PerfBenchmarkTest {
             }
         }
         return checksum + statuses.count { !it.isCompleted }
+    }
+
+    /** 迁移前 foregroundSeconds 的实现快照，仅用于同轮性能对照 */
+    private fun List<ForegroundEvent>.legacyForegroundSeconds(
+        packageName: String,
+        startTime: Long,
+        endTime: Long
+    ): Int {
+        var totalMillis = 0L
+        var foregroundSince = -1L
+        var resumedCount = 0
+        val resumedClasses = HashMap<String, Int>()
+
+        for (event in sortedBy { it.timeStamp }) {
+            if (event.packageName != packageName) continue
+            if (event.timeStamp > endTime) break
+
+            val key = event.className ?: event.packageName
+            when (event.kind) {
+                ForegroundEventKind.RESUMED -> {
+                    resumedClasses[key] = (resumedClasses[key] ?: 0) + 1
+                    resumedCount++
+                    if (resumedCount == 1) foregroundSince = event.timeStamp
+                }
+                ForegroundEventKind.PAUSED -> {
+                    val count = resumedClasses[key] ?: 0
+                    if (count > 0) {
+                        resumedClasses[key] = count - 1
+                        resumedCount--
+                        if (resumedCount == 0 && foregroundSince >= 0) {
+                            val from = maxOf(foregroundSince, startTime)
+                            if (event.timeStamp > from) {
+                                totalMillis += event.timeStamp - from
+                            }
+                            foregroundSince = -1
+                        }
+                    }
+                }
+            }
+        }
+
+        if (foregroundSince >= 0) {
+            val from = maxOf(foregroundSince, startTime)
+            if (endTime > from) {
+                totalMillis += endTime - from
+            }
+        }
+        return (totalMillis / 1000).toInt().coerceAtLeast(0)
     }
 
     // ---- 固定输入构造 ----
