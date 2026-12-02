@@ -4,6 +4,16 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本管理遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.7] - 2026-12-03
+
+`agenote setup` 在宿主内部运行时（例如在 Cindy / omp 的子会话里）不再把插件装进一份会话结束就消失的配置，而是明确告诉你该去普通终端重跑。
+
+---
+
+### Fixed
+
+- `PI_CODING_AGENT_DIR` 指向 `run-tmp` / `tmp` / `sessions` 一类临时区时，`setup` 跳过 `pi install` 并提示在普通终端重跑，而不是静默写进随会话消失的配置。
+
 ## [0.2.6] - 2026-12-03
 
 新增 `agenote setup`：探测本机装了哪些 agent 宿主，走各自**原生的**安装通道（`claude plugin install` / `codex plugin add` / `pi install` / `dsh plugin add` / `hermes plugins install`）把插件和 skill 装上，多个宿主时弹预勾选的多选表单。`agenote doctor` 顺带提示已装组件有没有新版。
