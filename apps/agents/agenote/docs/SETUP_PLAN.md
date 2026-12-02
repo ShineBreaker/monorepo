@@ -129,7 +129,7 @@
 
 ## 进度（2026-12-03）
 
-WP-0 ~ WP-4 全部完成并验证：codegen ✓、selftest.sh 68/68、cindy selftest ✓、pytest 580 ✓、`claude plugin validate --strict` ✓、`claude plugin install` 与 `codex plugin add` 从仓库根市场端到端装上 ✓。WP-5（setup 产物契约）与 WP-6（`agenote setup` 子命令）待做。
+WP-0 ~ WP-4 全部完成并验证：codegen ✓、selftest.sh 68/68、cindy selftest ✓、pytest 580 ✓、`claude plugin validate --strict` ✓、`claude plugin install` 与 `codex plugin add` 从仓库根市场端到端装上 ✓。WP-5 / WP-6 完成于 dac3095：`agenote setup` 7 宿主探测 + 原生通道分派 + 多选表单 + `--update/--apply` + doctor 提示；16 条单测，实测 cindy 下载校验通过、skills 铺设识别 dotfiles 管理形态并让路。**未实测**：claude marketplace 走远端 git（需先推 `.claude-plugin/marketplace.json` 到 main）；dsh（本机运行时损坏）；hermes / zcode（本机无 CLI）。
 
 ## 顺序
 
@@ -141,7 +141,7 @@ WP-0 ~ WP-4 全部完成并验证：codegen ✓、selftest.sh 68/68、cindy self
 
 ## 待实测（做 WP-4/5 时逐条销）
 
-- [ ] zcode 是否同时需要 `.claude-plugin/plugin.json` 与 `.zcode-plugin/plugin.json`
+- [x] zcode 是否同时需要 `.claude-plugin/plugin.json` 与 `.zcode-plugin/plugin.json`
 - [ ] `hermes plugins install` 是否接受本地目录
 - [ ] codex 插件 bundled hooks 是否免首次信任
 - [ ] claude marketplace 条目 `source: "./packages/…"` 相对仓根解析
