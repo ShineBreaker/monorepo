@@ -4,7 +4,7 @@
 """agenote.inject — 状态化注入决策（追加型注入器的单一实现）。
 
 背景：指纹缓存、recall 门槛、单会话累计预算与状态文件这四件事，原先在
-`injectors/lib.sh`（bash）、`agenote-zcode/hooks/lib.mjs`（JS）、
+`injectors/lib.sh`（bash）、`agenote-hooks/hooks/lib.mjs`（JS）、
 `agenote-hermes/__init__.py`（Python）各实现一遍（ADR 0005 记录的复制债）。
 本模块把它们收成 CLI 的一个子命令，宿主插件只负责「读事件 → 调本命令 →
 把 content 封给宿主协议」。

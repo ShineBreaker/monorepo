@@ -6,7 +6,7 @@ on:
   pull_request:
 
 # monorepo（ADR 0005）：7 个包、4 种语言。此前只有 CLI 的 pytest，
-# 其余 6 个包零 CI 覆盖——agenote-zcode 与 hermes 甚至连 git 边界都没有。
+# 其余包零 CI 覆盖——hermes 甚至连 git 边界都没有过。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -73,7 +73,7 @@ jobs:
       - name: node 语法检查（zcode / dsh / pi）
         run: |
           set -euo pipefail
-          for f in packages/agenote-zcode/hooks/*.mjs; do node --check "$f"; echo "  ok $f"; done
+          for f in packages/agenote-hooks/hooks/*.mjs; do node --check "$f"; echo "  ok $f"; done
           # dsh 包是 "type": "module"，--check 按 CJS 解析会误报 export，
           # 故复制成 .mjs 再检。五个源文件全查（注入逻辑在 hooks.js + lib.js）。
           for f in packages/dsh-agenote/*.js; do

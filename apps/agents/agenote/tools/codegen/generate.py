@@ -280,20 +280,6 @@ TARGETS: list[tuple[str, str, list[Block]]] = [
             ("hosts.cindy.budgets", render_cindy_budgets),
         ],
     ),
-    # —— zcode（ZCode 插件）——
-    (
-        "packages/agenote-zcode/hooks/prompt-submit.mjs",
-        "//",
-        [
-            ("signals.completion", lambda s: render_signals_js(s)),
-            ("timing.debounce", render_debounce_js),
-        ],
-    ),
-    (
-        "packages/agenote-zcode/hooks/lib.mjs",
-        "//",
-        [("hosts.zcode.budgets", lambda s: render_budgets_mjs(s, "zcode"))],
-    ),
     # —— agenote-hooks（claude / codex / zcode 共用插件，Node 脚本）——
     (
         "packages/agenote-hooks/hooks/lib.mjs",

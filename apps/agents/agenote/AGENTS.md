@@ -10,7 +10,7 @@
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------- |
 | `packages/agenote`                                         | Python CLI（PyPI: `agenote`），**唯一实现层**                                  | [§agenote](CODING_STANDARDS.md#agenote)               |
 | `packages/agenote-el`                                      | Emacs 插件（ELPA），纯 CLI 适配层                                              | [§agenote-el](CODING_STANDARDS.md#agenote-el)         |
-| `packages/agenote-zcode` / `agenote-hermes` / `agenote-pi` | 宿主注入插件：zcode hooks、hermes Python 插件、omp 单文件 TS                   | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
+| `packages/agenote-hermes` / `agenote-pi` | 宿主注入插件：hermes Python 插件、omp 单文件 TS（zcode 已并入 `agenote-hooks`） | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/agenote-cindy`                                   | Cindy ghost 插件（`.cindy`）：`ghost.json` + 沙箱 `main.js` + 随包 Node worker | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/agenote-hooks`                                   | claude / codex / zcode 共用插件：三份 manifest + 共用 `hooks/*.mjs`；市场清单在仓库根 `.claude-plugin/` | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/dsh-agenote`                                     | DSH cordis bundle（npm），本包另有自带 `AGENTS.md`，冲突时以它为准             | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |

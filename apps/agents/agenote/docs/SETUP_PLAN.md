@@ -20,7 +20,7 @@
 - [x] `spec/injection.toml` `idle_ms = 270000`，注释写明 prompt cache TTL 理由
 - [x] 重新生成三处 `timing.idle` 生成块（pi / dsh / cindy）
 - [x] **文案去时长**：pi `index.ts`、dsh `hooks.js` 的「会话已空闲 5 分钟且未检测到显式完成信号——…」→ 统一为「会话已空闲一段时间且未检测到显式完成信号——可能是一段工作已结束」（cindy 已是不带时长的版本，对齐它的措辞）
-- [x] 散文同步：`agenote-review/references/triggers.md` 第 3/4 条、`agenote-pi/docs/usage.md`、`agenote-pi/README{,.zh}.md`、`agenote-zcode/README_CN.md`、`docs/PLUGIN_CAPABILITIES.md` F6 判据——**全部去掉具体分钟数**，改为引用 `spec/injection.toml [timing]`
+- [x] 散文同步：`agenote-review/references/triggers.md` 第 3/4 条、`agenote-pi/docs/usage.md`、`agenote-pi/README{,.zh}.md`、`docs/PLUGIN_CAPABILITIES.md` F6 判据——**全部去掉具体分钟数**，改为引用 `spec/injection.toml [timing]`
 - [x] `triggers.md` 的两节信号清单由 `check.py` 校验，改文案不碰清单本身
 
 ## WP-1 已有宿主：触发条件统一为「本轮有工作 + 非提问收尾」

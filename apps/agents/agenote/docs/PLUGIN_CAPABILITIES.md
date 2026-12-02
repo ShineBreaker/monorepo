@@ -8,7 +8,7 @@
 
 | 类型         | 成员                                                              | 职责                                 |
 | ------------ | ----------------------------------------------------------------- | ------------------------------------ |
-| **完整插件** | `agenote-hooks`（claude / codex / zcode 共用）/ `agenote-zcode`（旧，待退役）/ `agenote-hermes` / `agenote-pi` / `dsh-agenote` / `agenote-cindy` | 注入 + 触发 + 命令入口 |
+| **完整插件** | `agenote-hooks`（claude / codex / zcode 共用）/ `agenote-hermes` / `agenote-pi` / `dsh-agenote` / `agenote-cindy` | 注入 + 触发 + 命令入口 |
 | **注入器**   | `injectors/opencode`（recipe）；`injectors/claude` `injectors/codex` 已升级为完整插件，目录保留为无插件时的兜底脚本 | 只承担记忆注入，不承担完成信号与命令 |
 
 拿完整插件的基线去要求注入器，会逼着注入器复制行为规范；反过来拿注入器的基线去要求完整插件，则会漏掉触发与命令。**先按类型选尺子，再看缺口。**
@@ -45,7 +45,7 @@
 
 `✅` 已实现；`—` 未实现（缺口）；`N/A` 宿主能力不支持或组件类型不适用（理由见 [豁免记录](#豁免记录)）。
 
-| 功能          | hooks(claude/codex/zcode) | zcode(旧) | hermes | pi  | dsh | cindy | opencode |
+| 功能          | hooks(claude/codex/zcode) | hermes | pi  | dsh | cindy | opencode |
 | ------------- | ------------------------- | --------- | ------ | --- | --- | ----- | -------- |
 | F1 记忆简报   | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
 | F2 每轮召回   | ✅                        | ✅        | ✅     | N/A | ✅  | ✅    | N/A      |

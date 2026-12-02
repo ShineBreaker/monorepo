@@ -56,7 +56,6 @@ monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 00
 | [`packages/agenote-hermes`](packages/agenote-hermes/) | hermes Python 插件 | Release tar.gz |
 | [`packages/dsh-agenote`](packages/dsh-agenote/) | DSH cordis bundle（npm） | npm `dsh-agenote` |
 | [`packages/agenote-skills`](packages/agenote-skills/) | 3 个 agent skill（base / curator / review），行为规范的载体 | Release tar.gz |
-| [`packages/agenote-zcode`](packages/agenote-zcode/) | 旧 ZCode 插件，已由 `agenote-hooks` 覆盖，保留给已部署用户 | Release tar.gz |
 
 ## 文档
 

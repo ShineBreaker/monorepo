@@ -103,7 +103,7 @@
 - **市场与安装**：`zcode plugins marketplace add <owner/repo|本地目录>`；`zcode plugins overview`；`zcode plugins install <plugin>@<marketplace>`。安装**复制**到 `~/.zcode/cli/plugins/cache/` 并默认启用。
 - **格式**：仓库根 `.claude-plugin/marketplace.json`（`{name, owner, plugins:[{name, source, version, description, category, keywords}]}`）；插件目录 `.zcode-plugin/plugin.json`（`{name, version, mcpServers, commands, skills, ...}`）。`${ZCODE_PLUGIN_ROOT}` 变量可用。
 - **与 claude 的关系**：**同一套 marketplace + plugin 目录约定**。差异主要在 plugin.json 位于 `.zcode-plugin/` 而非 `.claude-plugin/`（待实测是否需要两处都放）。
-- **对 agenote 的意义**：现有 `agenote-zcode` 已是「插件目录 + plugin.json」形态，只差把它纳入一个 marketplace 清单即可走原生安装；`commands/` 与 `hooks/` 已是现成结构。
+- **对 agenote 的意义**：插件是「目录 + `.zcode-plugin/plugin.json` + `hooks/hooks.json`」形态；`agenote-hooks` 同时放三份 manifest，zcode 侧读 `.zcode-plugin/` 与 `hooks/hooks.json`。旧的 `agenote-zcode` 包已于 2026-12-03 删除（zcode 插件已全部并入 `agenote-hooks`）。
 
 ### 1.5 hermes
 

@@ -16,7 +16,7 @@ agenote context --mode session|recall --query Q --budget N --host H [--format js
 ┌──────────────┬───────────────┬────────────────┬──────────────┬───────────┐
 │ zcode        │ claude        │ codex          │ opencode     │ hermes    │
 │ 追加型       │ 追加型        │ 追加型         │ 重写型       │ 追加型    │
-│ agenote-zcode│ injectors/    │ injectors/     │ injectors/   │ agenote   │
+│ agenote-hooks│ injectors/    │ injectors/     │ injectors/   │ agenote   │
 │ 插件(mjs)    │ claude/ (sh)  │ codex/ (sh 模板)│ opencode/(ts)│ 插件(py)  │
 └──────────────┴───────────────┴────────────────┴──────────────┴───────────┘
      │               │              │                │              │
@@ -32,7 +32,7 @@ agenote context --mode session|recall --query Q --budget N --host H [--format js
 
 | 路径 | 形态 | 挂点 | 单次预算（简报/recall） |
 |---|---|---|---|
-| `zcode/` | 仅 README——实装在本仓 packages/agenote-zcode 插件 | SessionStart + UserPromptSubmit（插件 hooks.json） | 8000 / 4000 |
+| zcode | 实装在本仓 `packages/agenote-hooks`（与 claude / codex 共用，`.zcode-plugin/plugin.json` + `hooks/hooks.json`） | SessionStart + UserPromptSubmit | 8000 / 4000 |
 | `claude/` | 成品脚本（sh）+ README | `~/.claude/settings.json` hooks 节 | 8000 / 4000 |
 | `codex/` | recipe 模板（sh）+ README | `~/.codex/config.toml` [hooks]（示例待实装核对） | 2800 / 2800（CJK 折算保守值） |
 | `opencode/` | recipe 模板（ts）+ README | `experimental.chat.messages.transform` | 8000 / —（重写型） |
@@ -46,7 +46,7 @@ agenote context --mode session|recall --query Q --budget N --host H [--format js
 1. **前置**：agenote CLI 含 `inject` 子命令（旧版 CLI 静默空串 = 不注入，会话永不受影响）。每次注入都带 `AGENOTE_AGENT=<host>` 归因前缀；状态机与状态文件都在 CLI 内，注入器不保存任何跨轮状态（pi/opencode/dsh 的进程内指纹缓存只是省 spawn 的镜像）。
 2. **挂接**：按各宿主子目录 README 操作；注入器绝不代改宿主配置。
 3. **写侧禁用**（防双真相源，接管硬前提）：claude 关 `autoMemoryEnabled`+`autoDreamEnabled`；codex 保持 `[features] memories` 默认关；hermes 关 `memory.memory_enabled`+`user_profile_enabled`；zcode 关 `features.memory`/`memory.use`。状态用 `agenote doctor` 例行检测。
-4. **验收**：先 `bash injectors/selftest.sh`（离线全量；zcode/hermes 实装在本仓 packages/agenote-zcode、packages/agenote-hermes，selftest 默认验证仓内源码），再按各 README 的宿主内观测面复核；每个 README 标注协议来源版本（R2 漂移应对）。
+4. **验收**：先 `bash injectors/selftest.sh`（离线全量；zcode/claude/codex 实装在 packages/agenote-hooks，hermes 在 packages/agenote-hermes，selftest 默认验证仓内源码），再按各 README 的宿主内观测面复核；每个 README 标注协议来源版本（R2 漂移应对）。
 
 ## 开关（一键全关）
 

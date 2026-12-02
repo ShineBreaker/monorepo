@@ -3,7 +3,7 @@
 
 `generate.py` 负责写源码里的常量块；本脚本负责另外两类无法安全重写的产物：
 
-1. **JSON 里的正则**（`agenote-zcode/hooks/hooks.json`）——JSON 不支持注释，
+1. **JSON 里的正则**（`agenote-hooks/hooks/hooks.{claude,codex,zcode}.json`）——JSON 不支持注释，
    塞不进生成块标记。改为验证 spec 的每个信号都能被该正则命中。
    正则刻意写得比清单紧凑（如 `[Dd]one[.!]` 一条覆盖 `done.` 与 `done!`），
    所以这里验的是**覆盖度**而非字符串相等。
@@ -45,10 +45,6 @@ def fail(msg: str) -> None:
 
 
 def check_zcode_matcher(spec) -> None:
-    path = REPO_ROOT / "packages/agenote-zcode/hooks/hooks.json"
-    _check_matcher_coverage(
-        spec, path, "packages/agenote-zcode/hooks/hooks.json",
-    )
     # agenote-hooks（claude / codex / zcode 共用）：三份 hooks.json 只有变量名不同，
     # matcher 必须逐份覆盖全部信号。
     for name in ("hooks.claude.json", "hooks.codex.json", "hooks.zcode.json"):

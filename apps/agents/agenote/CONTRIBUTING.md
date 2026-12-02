@@ -22,7 +22,7 @@ uv tool install --editable .  # 本地体验 CLI（改源即生效，在本目�
 | ------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `packages/agenote`                                | `uv run pytest -q` + `bash injectors/selftest.sh`（注入器 30 项断言）         |
 | `packages/agenote-el`                             | `emacs -Q --batch -L . -l package -f batch-byte-compile *.el`                 |
-| `packages/agenote-zcode` / `packages/dsh-agenote` | `node --check`（mjs/js 语法）                                                 |
+| `packages/agenote-hooks` / `packages/dsh-agenote` | `node --check`（mjs/js 语法）；`claude plugin validate`                         |
 | `packages/agenote-hermes`                         | `python3 -m py_compile __init__.py`                                           |
 | 跨组件常量（`spec/`）                             | `python3 tools/codegen/generate.py --check && python3 tools/codegen/check.py` |
 

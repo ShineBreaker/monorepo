@@ -7,7 +7,6 @@ name: Release
 #   agenote-el-v0.1.0     → ELPA 格式 tar + GitHub Release
 #   dsh-agenote-v0.2.0    → npm + GitHub Release
 #   agenote-pi-v0.1.0     → tar.gz + GitHub Release（另出 -package.tar.gz：解包根即 Pi package 根）
-#   agenote-zcode-v0.1.0  → tar.gz + GitHub Release
 #   agenote-hermes-v0.1.0 → tar.gz + GitHub Release
 #   agenote-skills-v0.1.0 → tar.gz + GitHub Release
 #   agenote-cindy-v0.3.0  → .cindy zip + GitHub Release
@@ -23,7 +22,6 @@ on:
       - "agenote-el-v*"
       - "dsh-agenote-v*"
       - "agenote-pi-v*"
-      - "agenote-zcode-v*"
       - "agenote-hermes-v*"
       - "agenote-skills-v*"
       - "agenote-cindy-v*"

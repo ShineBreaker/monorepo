@@ -265,49 +265,6 @@ else
   bad "agenote-hooks 源码缺失或无 node"
 fi
 
-# ═══ zcode 插件（本仓实装，env 可覆盖为部署副本）══════════════════════════════
-ZZ_SRC="${AGENOTE_ZCODE_PLUGIN_SRC:-$MONOREPO_ROOT/packages/agenote-zcode}"
-section "zcode agenote-zcode 插件（mjs）"
-if [[ -d "$ZZ_SRC" ]] && command -v node >/dev/null 2>&1; then
-  HOOKS="$ZZ_SRC/hooks"
-  node --check "$HOOKS/lib.mjs" 2>/dev/null && ok "lib.mjs 语法 ✓" || bad "lib.mjs 语法"
-  node --check "$HOOKS/prompt-inject.mjs" 2>/dev/null && ok "prompt-inject.mjs 语法 ✓" || bad "prompt-inject.mjs 语法"
-  node --check "$HOOKS/session-start.mjs" 2>/dev/null && ok "session-start.mjs 语法 ✓" || bad "session-start.mjs 语法"
-  python3 -m json.tool "$HOOKS/hooks.json" >/dev/null 2>&1 && ok "hooks.json 合法 JSON ✓" || bad "hooks.json 非法"
-  grep -q 'prompt-inject.mjs' "$HOOKS/hooks.json" \
-    && ok "hooks.json 含无 matcher 的每轮召回条目 ✓" || bad "hooks.json 缺召回条目"
-
-  reset_state
-  ZOUT="$(printf '%s\n' '{"hook_event_name":"SessionStart","session_id":"z1","source":"startup","cwd":"'"$T"'"}' \
-    | node "$HOOKS/session-start.mjs" 2>/dev/null)"
-  printf '%s' "$ZOUT" | python3 -c '
-import json, sys
-c = json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]
-assert "agenote-context v1 mode=session" in c  # 简报段已追加
-' 2>/dev/null && ok "zcode SessionStart 注入简报段 ✓" || bad "zcode SessionStart 简报段缺失"
-  ZOUT2="$(printf '%s\n' '{"hook_event_name":"SessionStart","session_id":"z1","source":"compact","cwd":"'"$T"'"}' \
-    | node "$HOOKS/session-start.mjs" 2>/dev/null)"
-  printf '%s' "$ZOUT2" | grep -q 'agenote-context v1 mode=session' \
-    && ok "zcode SessionStart 重触发：CLI 缓存重放简报 ✓" \
-    || bad "zcode 重触发应重放简报"
-
-  ZOUT="$(printf '%s\n' "$P_LONG" | node "$HOOKS/prompt-inject.mjs" 2>/dev/null)"
-  printf '%s' "$ZOUT" | grep -q 'mode=recall' && ok "zcode prompt-inject recall ✓" || bad "zcode recall 注入失败"
-  [[ -z "$(printf '%s\n' "$P_LONG" | node "$HOOKS/prompt-inject.mjs" 2>/dev/null)" ]] \
-    && ok "zcode 三件套①同 query 去重 ✓" || bad "zcode 同 query 应去重"
-  [[ -z "$(printf '%s\n' "$P_SHORT" | node "$HOOKS/prompt-inject.mjs" 2>/dev/null)" ]] \
-    && ok "zcode 三件套②短 prompt 门槛 ✓" || bad "zcode 短 prompt 应跳过"
-  # 防抖状态隔离到临时目录：不污染用户真实 ~/.local/state，且自测可重复触发
-  mkdir -p "$T/zdata"
-  printf '%s\n' '{"hook_event_name":"UserPromptSubmit","session_id":"z1","prompt":"搞定了"}' \
-    | ZCODE_PLUGIN_DATA="$T/zdata" node "$ZZ_SRC/hooks/prompt-submit.mjs" 2>/dev/null | grep -q 'agenote-hook' \
-    && ok "既有完成信号 hook 未受影响 ✓" || bad "完成信号 hook 被破坏"
-elif [[ ! -d "$ZZ_SRC" ]]; then
-  printf '  - 跳过（未找到 %s）\n' "$ZZ_SRC"
-else
-  printf '  - 跳过（node 不可用）\n'
-fi
-
 # ═══ hermes 插件（本仓实装，env 可覆盖为部署副本）═════════════════════════════
 HZ_SRC="${AGENOTE_HERMES_PLUGIN_SRC:-$MONOREPO_ROOT/packages/agenote-hermes}"
 section "hermes agenote 插件（python）"

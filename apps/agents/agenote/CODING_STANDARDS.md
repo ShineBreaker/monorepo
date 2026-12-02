@@ -91,7 +91,6 @@ python3 tools/codegen/check.py              # 校验 JSON 正则 / Markdown 散�
 | `agenote`                                          | PyPI + GitHub Release | `packages/agenote/pyproject.toml`                                     |
 | `agenote-el`                                       | ELPA tar + Release    | `packages/agenote-el/agenote-pkg.el` 的 `define-package`              |
 | `dsh-agenote`                                      | npm + Release         | `packages/dsh-agenote/package.json`                                   |
-| `agenote-zcode`                                    | tar.gz + Release      | `packages/agenote-zcode/.zcode-plugin/plugin.json`（无 VERSION 文件） |
 | `agenote-pi` / `agenote-hermes` / `agenote-skills` | tar.gz + Release      | 各包 `VERSION` 文件                                                   |
 
 流程：
@@ -144,7 +143,7 @@ python3 tools/release/build.py --component agenote --tag agenote-v0.3.0
 `Guix-configs` **不用 submodule 消费本仓**，改用钉版本的拉取脚本（`dotfiles/mutable/agenote/{sync-agenote.sh,agenote.lock}`）：
 
 - `agenote.lock` 每行 `包:版本:sha256`。**版本变更就是改这一行**——纯文本 diff 友好、天然原子、不可能漏推。
-- `sync-agenote.sh` 拉取钉版本 tag 的产物、逐个校验 sha256、解包到内容寻址缓存（`~/.cache/agenote/packages/<包>/<版本>/`，多版本共存），再逐文件铺相对 symlink 到四个宿主目录：`~/.config/agents/skills`、`~/.config/omp/extensions/agenote-hooks`、`~/.zcode/plugins/agenote-zcode`、`~/.local/share/hermes/plugins/agenote`。
+- `sync-agenote.sh` 拉取钉版本 tag 的产物、逐个校验 sha256、解包到内容寻址缓存（`~/.cache/agenote/packages/<包>/<版本>/`，多版本共存），再逐文件铺相对 symlink 到各宿主目录：`~/.config/agents/skills`、`~/.config/omp/extensions/agenote-hooks`、`~/.local/share/hermes/plugins/agenote`（zcode 侧已随旧插件一并退役）。
 - CLI / elisp / dsh 不由该脚本部署，分别走 `uv tool install` / `package.el` / `npm install`。
 
 **改了本仓的插件代码 ≠ dotfiles 侧生效。** 生效路径：合仓提交 → 打 `<pkg>-v*` tag → 推上去（tag 一并）→ 拿 `dist/<pkg>/SHA256SUMS` 里的值 → 改 `agenote.lock` 对应行 → 跑 `sync-agenote.sh --dry-run` 确认 → 实跑。
@@ -164,7 +163,7 @@ bash packages/agenote/injectors/selftest.sh
 python3 tools/codegen/generate.py --check && python3 tools/codegen/check.py
 
 # 各宿主适配器语法
-node --check packages/agenote-zcode/hooks/*.mjs
+for f in packages/agenote-hooks/hooks/*.mjs; do node --check "$f"; done
 for f in packages/dsh-agenote/*.js; do cp "$f" "/tmp/dsh-$(basename "${f%.js}").mjs"; node --check "/tmp/dsh-$(basename "${f%.js}").mjs"; done
 # agenote-hooks（claude / codex / zcode 共用）：上游校验器 + 语法
 claude plugin validate packages/agenote-hooks --strict && claude plugin validate .
