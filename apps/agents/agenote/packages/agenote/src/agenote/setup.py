@@ -409,6 +409,15 @@ def install_host(det: Detected, *, dry_run: bool, env: dict) -> Step:
             return Step(h.name, "pi-install", False, "下载 / 校验 Pi package 失败")
         if dry_run:
             return Step(h.name, "pi-install", True, f"{verb}执行 pi install {pkg_dir}", f"pi install {pkg_dir}")
+        # PI_CODING_AGENT_DIR 可能被宿主临时改写（如 Cindy 的子代理把配置指到 run-tmp），
+        # 那样 pi install 会写进一份会话结束就消失的配置。点名这一行，别让用户以为装到全局了。
+        ambient = env.get("PI_CODING_AGENT_DIR") or ""
+        if ambient and re.search(r"(?:^|/)(?:run-tmp|tmp|temp|sessions?)(?:/|$)", ambient):
+            return Step(
+                h.name, "pi-install", True,
+                f"已装入临时配置 {ambient}——它随当前宿主会话消失",
+                "若要装进你自己的 Pi 配置，请在普通终端重跑：agenote setup --agent pi",
+            )
         rc, out = _run(["pi", "install", str(pkg_dir)])
         return Step(h.name, "pi-install", rc == 0, out[:300])
     if h.channel == "dsh":

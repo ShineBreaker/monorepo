@@ -236,3 +236,26 @@ def test_cli_json_listing(tmp_path, capsys):
     assert set(x["host"] for x in payload) == set(HOST_BY_NAME)
     assert all(isinstance(x["installed"], bool) for x in payload)
     json.dumps(payload)  # 可序列化
+
+
+def test_pi_warns_when_config_dir_is_ephemeral(monkeypatch, tmp_path):
+    """PI_CODING_AGENT_DIR 指向 run-tmp 时不静默装进临时配置，而是明确提示。"""
+    monkeypatch.setattr(setup, "cache_dir", lambda env=None: tmp_path)
+    monkeypatch.setattr(setup, "_ensure_pi_package", lambda local, dry_run, env: tmp_path / "pkg")
+    monkeypatch.setattr(setup, "_run", lambda *a, **k: pytest.fail("不该真的跑 pi install"))
+    step = setup.install_host(
+        _det("pi"), dry_run=False,
+        env={"PI_CODING_AGENT_DIR": "/home/u/.config/Cindy/pi-agent-home/run-tmp/abc/bash-package-home"},
+    )
+    assert step.ok
+    assert "临时配置" in step.detail
+    assert "普通终端" in step.manual
+
+
+def test_pi_installs_normally_without_ephemeral_dir(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(setup, "cache_dir", lambda env=None: tmp_path)
+    monkeypatch.setattr(setup, "_ensure_pi_package", lambda local, dry_run, env: tmp_path / "pkg")
+    monkeypatch.setattr(setup, "_run", lambda cmd, timeout=120.0: (calls.append(cmd), (0, "ok"))[1])
+    step = setup.install_host(_det("pi"), dry_run=False, env={"PI_CODING_AGENT_DIR": "/home/u/.pi/agent"})
+    assert step.ok and calls[0][:2] == ["pi", "install"]
