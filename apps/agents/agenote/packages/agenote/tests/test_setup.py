@@ -145,15 +145,27 @@ def test_marketplace_failure_is_reported(monkeypatch):
     assert not step.ok and "boom" in step.detail
 
 
-def test_dsh_uses_profile_env_and_version(monkeypatch, tmp_path):
+def test_dsh_passes_release_url_to_pnpm(monkeypatch, tmp_path):
+    """dsh 的 spec 是 Release 资产 URL（与本机 profile 既有做法一致），不经本地缓存。"""
     calls: list[list[str]] = []
-    monkeypatch.setattr(setup, "cache_dir", lambda env=None: tmp_path)
+    monkeypatch.setattr(setup, "_ensure_asset", lambda *a, **k: pytest.fail("dsh 不该走本地缓存"))
     monkeypatch.setattr(setup, "component_version", lambda pkg, env: "0.2.0")
-    monkeypatch.setattr(setup, "_ensure_asset", lambda pkg, ver, asset, dest: True)
     monkeypatch.setattr(setup, "_run", lambda cmd, timeout=120.0: (calls.append(cmd), (0, "ok"))[1])
     step = setup.install_host(_det("dsh"), dry_run=False, env={"DSH_PROFILE": "custom"})
     assert step.ok
-    assert calls[0] == ["dsh", "plugin", "--profile", "custom", "add", str(tmp_path / "dsh-agenote" / "0.2.0" / "dsh-agenote-0.2.0.tgz")]
+    assert calls[0][:5] == ["dsh", "plugin", "--profile", "custom", "add"]
+    assert calls[0][5] == "https://github.com/ShineBreaker/agenote/releases/download/dsh-agenote-v0.2.0/dsh-agenote-0.2.0.tgz"
+
+
+def test_dsh_installed_version_parses_release_url(tmp_path, monkeypatch):
+    """profile package.json 里是 Release URL 时，从 URL 尾部截版本号。"""
+    home = tmp_path / "home"
+    pj = home / ".local" / "share" / "dsh" / "profiles" / "web" / "package.json"
+    pj.parent.mkdir(parents=True)
+    pj.write_text(json.dumps({"dependencies": {"dsh-agenote": "https://github.com/ShineBreaker/agenote/releases/download/dsh-agenote-v0.1.4/dsh-agenote-0.1.4.tgz"}}))
+    monkeypatch.setattr(Path, "home", lambda: home)
+    det = Detected(HOST_BY_NAME["dsh"], True, None, None, "")
+    assert setup.installed_version(det, {}) == "0.1.4"
 
 
 def test_skills_symlink_into_host_dir(monkeypatch, tmp_path):

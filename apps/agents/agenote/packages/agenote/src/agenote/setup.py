@@ -412,15 +412,16 @@ def install_host(det: Detected, *, dry_run: bool, env: dict) -> Step:
         rc, out = _run(["pi", "install", str(pkg_dir)])
         return Step(h.name, "pi-install", rc == 0, out[:300])
     if h.channel == "dsh":
+        # spec 直接用 Release 资产 URL（与本机 dsh profile 的既有做法一致）：pnpm 自己做
+        # integrity 校验并写 lock，不需要 setup 再维护一份 tgz 缓存。tag 名 = 包名-v版本。
         ver = component_version(h.package, env)
-        tgz = cache_dir(env) / h.package / ver / f"{h.package}-{ver}.tgz"
-        if dry_run:
-            return Step(h.name, "dsh-plugin", True, f"{verb}执行 dsh plugin add {tgz.name}", f"dsh plugin --profile <profile> add {tgz}")
-        if not _ensure_asset(h.package, ver, tgz.name, tgz):
-            return Step(h.name, "dsh-plugin", False, f"下载 / 校验 {tgz.name} 失败")
+        asset = f"{h.package}-{ver}.tgz"
+        url = f"https://github.com/{REPO}/releases/download/{_tag_of(h.package, ver)}/{asset}"
         profile = env.get("DSH_PROFILE", "web")
-        rc, out = _run(["dsh", "plugin", "--profile", profile, "add", str(tgz)])
-        return Step(h.name, "dsh-plugin", rc == 0, out[:300], "" if rc == 0 else "确认 profile 名（dsh --profile <name>），再重跑")
+        if dry_run:
+            return Step(h.name, "dsh-plugin", True, f"{verb}执行 dsh plugin add <Release URL>", f"dsh plugin --profile {profile} add {url}")
+        rc, out = _run(["dsh", "plugin", "--profile", profile, "add", url])
+        return Step(h.name, "dsh-plugin", rc == 0, out[:300], "" if rc == 0 else "确认 profile 名（DSH_PROFILE 或 dsh --profile <name>），再重跑")
     if h.channel == "hermes":
         local = cache_dir(env) / h.package
         pkg_dir = _ensure_release_tree(h.package, local, dry_run=dry_run, env=env)
@@ -708,8 +709,13 @@ def installed_version(det: Detected, env: dict) -> str | None:
             if pj.exists():
                 deps = json.loads(pj.read_text()).get("dependencies", {})
                 v = deps.get("dsh-agenote")
-                # link: / file: 形态的本地依赖没有版本，当作未知
-                return v if v and v[0].isdigit() else None
+                if not v:
+                    return None
+                if v[0].isdigit():
+                    return v
+                # Release URL 形态：…/releases/download/<tag>/dsh-agenote-<ver>.tgz
+                m = re.search(r"/dsh-agenote-(\d[^/]*)\.tgz", v)
+                return m.group(1) if m else None
             return None
         if h.channel == "cindy":
             local = cache_dir(env) / "agenote-cindy"
