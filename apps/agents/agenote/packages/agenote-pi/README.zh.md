@@ -2,6 +2,8 @@
 
 pi-agenote 把 agenote 知识库接进 oh-my-pi (omp)。它是单文件 TypeScript 扩展，omp 直接加载源码，改完下次会话启动就生效，没有构建步骤。
 
+它同时是一个标准的 **Pi package**（`package.json` + `extensions/` + `skills/`）：`pi install` 会把它登记进 `~/.pi/agent/settings.json`，`pi update --extensions` 接管更新，随包携带的三个 agenote skill 一并装上。
+
 ## 它解决什么问题
 
 omp 里每个会话都从空白开始。agent 不知道你上周在哪个依赖上踩过坑，也不记得你定过什么技术决策，于是同一个坑踩第二遍。agenote 存着这些经验，pi-agenote 负责把它们送进每轮对话。
@@ -22,8 +24,8 @@ omp 里每个会话都从空白开始。agent 不知道你上周在哪个依赖�
 
 经验总结由两个时机触发：
 
-- 完成信号。`agent_end` 时读用户最后一条消息，命中完成词表（搞定、做完了、测试通过、done.、ship it 等）且距上次触发超过 5 分钟，就给下一轮注入一条 review 提示。插件会排除自己注入的提示，断开自触发。
-- 空闲兜底。会话连续空闲 5 分钟且本会话从没触发过，注入同一条提示。用来兜住夜间无人值守那种没人说「完成」的场景。新的 turn 一开始就取消倒计时。
+- 完成信号。`agent_end` 时读用户最后一条消息，命中完成词表（搞定、做完了、测试通过、done.、ship it 等）且已过冷却期（时长见 `spec/injection.toml` 的 `[timing]`），就给下一轮注入一条 review 提示。插件会排除自己注入的提示，断开自触发。
+- 空闲兜底。会话连续空闲一段时间（`IDLE_FALLBACK_MS`，比宿主的 prompt cache TTL 略短）且本会话从没触发过，注入同一条提示。用来兜住夜间无人值守那种没人说「完成」的场景。新的 turn 一开始就取消倒计时。
 
 判断和写盘都交给 agent。完成信号清单、写入流程、卡片格式在 agenote-skills 里定义，插件只做触发和命令入口，两边不重复维护。`/agenote-curate` 同理：它注入的是策展任务提示，策展流程由 agent 按 agenote-curator skill 主导执行，插件不直接跑策展命令。
 
@@ -41,9 +43,9 @@ agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/agenote) �
 
 日常部署由 Guix-configs dotfiles 托管：`agenote.lock` 钉住发布 tag （`agenote-pi-v<版本>`），`sync-agenote.sh` 拉取对应 GitHub Release 的 tar.gz、校验 sha256 后把扩展软链进 omp 扩展目录。机制详见 monorepo 根 AGENTS.md §7。
 
-没有 dotfiles 时，从对应 GitHub Release 下载 `agenote-pi-<版本>.tar.gz`，把 `index.ts` 放到 `~/.config/omp/extensions/agenote-hooks/` 下，下次 omp 会话启动即被扫描加载。
+没有 dotfiles 时，优先走 Pi 原生安装：从对应 GitHub Release 下载 `agenote-pi-<版本>-package.tar.gz`（解包根即 package 根），然后 `pi install <解包目录>`；或直接 `agenote setup`，它会代你完成下载、校验与调用。老形态的 `agenote-pi-<版本>.tar.gz`（顶层是 `agenote-pi/`、无 `package.json`）仅供 dotfiles 的 sync 脚本使用，需要手动把 `extensions/index.ts` 链到 `~/.config/omp/extensions/agenote-hooks/index.ts`。
 
-开发则 clone monorepo——omp 直接加载 `packages/agenote-pi/index.ts` 源码。
+开发则 clone monorepo——omp 直接加载 `packages/agenote-pi/extensions/index.ts` 源码。
 
 ## 深入阅读
 

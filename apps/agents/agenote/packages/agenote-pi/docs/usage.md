@@ -77,11 +77,11 @@ agenote-cli context --mode session --host pi --budget 8000
 
 `agent_end` 有两条触发路径。
 
-**完成信号。** 只读用户最后一条消息，不扫全会话历史。命中完成词表（搞定、做完了、测试通过、done.、ship it 等）且距上次触发超过 5 分钟（`DEBOUNCE_MS`）时，注入一条 review 提示。词表来自 agenote-review skill 的 `references/triggers.md`，代码里改要同步那份文件。
+**完成信号。** 只读用户最后一条消息，不扫全会话历史。命中完成词表（搞定、做完了、测试通过、done.、ship it 等）且已过冷却期（`DEBOUNCE_MS`）时，注入一条 review 提示。词表来自 agenote-review skill 的 `references/triggers.md`，代码里改要同步那份文件。
 
 注入的提示带 `<agenote-hook>` 标记。下一轮 `agent_end` 会跳过含这个标记的消息，断开自触发反馈环。
 
-**空闲兜底。** `agent_end` 时武装一个 5 分钟（`IDLE_FALLBACK_MS`）的定时器。到点后会话仍无新 turn、本会话从未被完成信号触发过、且至少处理过一轮真实工作，就注入同一条 review 提示。覆盖夜间无人值守那种没人说「完成」的场景。两个条件任一命中就不触发：完成信号触发过一次（`signalTriggered`），或兜底已触发过。
+**空闲兜底。** `agent_end` 时武装一个 `IDLE_FALLBACK_MS` 的定时器（数值见 `spec/injection.toml`，刻意比宿主 prompt cache 的 5 分钟 TTL 略短，让评估轮仍能命中缓存）。到点后会话仍无新 turn、本会话从未被完成信号触发过、且至少处理过一轮真实工作，就注入同一条 review 提示。覆盖夜间无人值守那种没人说「完成」的场景。两个条件任一命中就不触发：完成信号触发过一次（`signalTriggered`），或兜底已触发过。
 
 `agent_start` 一到就取消定时器。空闲计时只能从会话真正安静下来那刻起算，否则长输出 turn 期间定时器会到点误触发。
 
@@ -159,7 +159,7 @@ export default function init(pi: ExtensionAPI): void {
 
 ### 从源码开发
 
-clone [agenote monorepo](https://github.com/ShineBreaker/agenote)，扩展源码在 `packages/agenote-pi/index.ts`。生效方式见文末「改源生效路径」。
+clone [agenote monorepo](https://github.com/ShineBreaker/agenote)，扩展源码在 `packages/agenote-pi/extensions/index.ts`。生效方式见文末「改源生效路径」。
 
 ## 依赖
 

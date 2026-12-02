@@ -40,7 +40,8 @@ cd packages/agenote && AGENOTE_CONTRACT_UPDATE=1 uv run pytest tests/test_contra
 
 五个插件（zcode / hermes / pi / dsh / cindy）职责**仅限**「事件触发 + 注入通道 + 命令快捷入口」。行为规范由 `agenote-skills` 定义，知识库逻辑由 CLI 实现——两者都不在插件里重复。**每个宿主应实现哪些功能、哪些项豁免、验证入口在哪，以 [`docs/PLUGIN_CAPABILITIES.md`](docs/PLUGIN_CAPABILITIES.md) 为准**：改插件前先对照该表，改完同步矩阵。两处需联动修改时放进同一次 monorepo 提交，这是合仓的主要收益。
 
-- **`agenote-pi`**：单文件 TypeScript。omp 运行时自动扫描加载，无需构建、无需在 `config.yml` 注册；`ExtensionAPI` 是全局类型无需 import。只读 CLI 查询走 `agenote-cli` shim。
+- **`agenote-pi`**：单文件 TypeScript，位于 `extensions/index.ts`，同时是标准 Pi package（`package.json` 的 `pi` 键声明 `extensions/` 与 `skills/`；skills 在发版时从 `agenote-skills` 打进 `-package.tar.gz`，源码树不复制）。omp 运行时自动扫描加载，无需构建、无需在 `config.yml` 注册；`ExtensionAPI` 是全局类型无需 import。只读 CLI 查询走 `agenote-cli` shim。触发锚点是 `agent_settled`（带 `aborted`），不是 `agent_end`。
+- **`agenote-hooks`**：claude / codex / zcode 三宿主共用，一个目录三份 manifest（`.claude-plugin` / `.codex-plugin` / `.zcode-plugin`），hooks 脚本本体共用，宿主名由各 `hooks/hooks.<host>.json` 的 `command` 里 `AGENOTE_HOST=<host>` 传入。**三份 manifest 版本与仓库根 `.claude-plugin/marketplace.json` 条目版本必须一致**（`tools/codegen/check.py` 守着），条目 `name` 必须等于 manifest `name`（claude 按条目名安装）。Stop 的三道门槛（本轮有工具 / 非提问收尾 / `stop_hook_active=false`）在 `stop.mjs`，快路径在 `prompt-submit.mjs`，两者共用 `turn-<host>-<sid>.json` 里的工具计数——**Stop 不清零，下一条用户消息到达时 `prompt-inject.mjs` 才清**，快路径要靠这份证据。改完跑 `claude plugin validate packages/agenote-hooks --strict` 与 `claude plugin validate .`（仓库根即市场）。
 - **`agenote-cindy`**：Cindy ghost 插件（`.cindy` = zip）。两层代码分工固定：`main.js` 是**浏览器沙箱电子脑**（无 Node、无文件系统、无网络直连），只做事件分发与协议封装；所有 CLI 调用在 `node/worker.cjs` 里执行，并带 `AGENOTE_AGENT=cindy`。宿主用 `--no-extensions` 启动内置 Pi，所以 omp 扩展（`agenote-pi`）在这条路上不可用。注入走资料节点 `will-compose-context` （2 秒裁决窗口，超时 fail-open）：只往 wire 消息附材料，不动显示与落库的原话。**不要用 `will-user-message` 改写**——用户气泡是纯文本 `whitespace-pre-wrap`，任何注入都会原样显示（0.1.0/0.2.0 两版都在这上面栽过）。资料节点只问选中了本插件的任务，所以简报/召回要逐任务勾选；完成信号走 `message` / `turn` 旁听，全局生效。发布产物由 Cindy 宿主工具 `ghost_forge_pack` 打包，版本号在 `ghost.json`。详细接口与实测结论见该包 `README.md`。
 - **`dsh-agenote`**：本包自带 [`packages/dsh-agenote/AGENTS.md`](packages/dsh-agenote/AGENTS.md)，**以那份为准**——它写了 `runKb` 收敛、投递二分、状态二分等更细的规则，以及本包独有的冷启动验证与 peer cohort 约束。本节只留一条跨包禁令：**不 import `@deepseek-ai/*`**（`link:` 部署下解析不到 `$DSH_HOME/profiles/node_modules`）；需要上游纯函数就在 `lib.js` 复刻并注明出处。配置默认值单一真相源是导出的 `Config` schema，`apply()` 不做二次默认值或静默降级。
 - **追加型注入器**（zcode / claude / codex / hermes）只做协议适配；三件套（指纹去重、recall 门槛、单会话累计预算）与状态文件由 `agenote inject` 单一实现——改行为改 CLI，不要在插件里补一份。
@@ -165,6 +166,9 @@ python3 tools/codegen/generate.py --check && python3 tools/codegen/check.py
 # 各宿主适配器语法
 node --check packages/agenote-zcode/hooks/*.mjs
 for f in packages/dsh-agenote/*.js; do cp "$f" "/tmp/dsh-$(basename "${f%.js}").mjs"; node --check "/tmp/dsh-$(basename "${f%.js}").mjs"; done
+# agenote-hooks（claude / codex / zcode 共用）：上游校验器 + 语法
+claude plugin validate packages/agenote-hooks --strict && claude plugin validate .
+for f in packages/agenote-hooks/hooks/*.mjs; do node --check "$f"; done
 # Cindy 插件：main.js 是沙箱脚本，worker 是 CJS；selftest 用桩替身跑分支
 node --check packages/agenote-cindy/main.js
 node --check packages/agenote-cindy/node/worker.cjs

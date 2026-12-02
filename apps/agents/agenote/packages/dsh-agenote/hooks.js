@@ -77,7 +77,7 @@ const DEBOUNCE_MS = 300000;
 /** 空闲兜底：turn 结束后静置超过此时长且本会话从未触发过 → 触发一次（覆盖无人值守）。 */
 // ─── BEGIN GENERATED: timing.idle ───
 // 本块由 tools/codegen 从 spec/injection.toml 生成，请勿手改；改 spec 后重跑 python3 tools/codegen/generate.py
-const IDLE_FALLBACK_MS = 300000;
+const IDLE_FALLBACK_MS = 270000;
 // ─── END GENERATED: timing.idle ───
 /** 健康度摘要缓存时长：system prompt 每个请求都拼装，摘要无需每步重算。 */
 const STATUS_TTL_MS = 5 * 60 * 1000;
@@ -154,6 +154,49 @@ export function extractText(content) {
     )
     .map((block) => block.text ?? "")
     .join(" ");
+}
+
+/**
+ * agent 是否以「向用户提问 / 请求确认」收尾。
+ *
+ * 「成功完成」的排除条件：agent 列出待拍板事项等用户决策时，会话看似安静，但工作
+ * 没完成，此时提醒「任务完成请留痕」是误报。只看最后一段非空文本的尾部。
+ */
+export function endsWithQuestion(text) {
+  const tail = String(text || "").trim().slice(-200);
+  if (!tail) return false;
+  if (/[？?]\s*$/.test(tail)) return true;
+  if (
+    /(要不要|是否需要|需要我|请确认|请你确认|请拍板|等你(?:来)?(?:决定|拍板|确认|回复)|由你(?:决定|选择)|你(?:来)?选|待你|请回复|请告知|请指示|等你回复)[^。！!？?]{0,12}$/.test(
+      tail,
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:should|could|would|shall|do you want|let me know|please confirm|please decide|your call|up to you|which .*(?:do you|would you))\b[^.!?]{0,40}[?]?\s*$/i.test(
+      tail,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 从 durable log 取最近一条 assistant 文本（供「是否以提问收尾」判定）。
+ * 只认模型自己产出的消息，不读工具结果；拿不到 log 时返回空串（视为非提问，
+ * 不单独据此拦截——门槛还有工具调用与完成信号两道）。
+ */
+export function lastAssistantText(session) {
+  const events = logEvents(session);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event?.type !== "assistant/message") continue;
+    const text = extractText(event.data?.content ?? event.data?.text);
+    if (text) return text;
+  }
+  return "";
 }
 
 /**
@@ -432,7 +475,10 @@ export function apply(ctx, cfg) {
     const everFired = lastOwn !== undefined;
 
     // 显式完成信号
-    if (cfg.completionSignals) {
+    // 两条触发路径共用同一套门槛：本轮真的干过活（workedThisTurn），且 agent 不是
+    // 以提问收尾（在等用户拍板时，用户回答里带「完成」二字不是宣告完成——实测误报）。
+    const askingUser = endsWithQuestion(lastAssistantText(agent.session));
+    if (cfg.completionSignals && workedThisTurn && !askingUser) {
       const text = state.lastUserText.toLowerCase();
       if (text.length > 0) {
         const now = Date.now();
@@ -454,10 +500,11 @@ export function apply(ctx, cfg) {
     if (!cfg.idleFallback) return;
     clearIdle(state);
     if (everFired) return;
-    // 只有"刚结束的这一轮真的干过活"才武装：纯对话轮不该在 5 分钟后收到
+    // 只有"刚结束的这一轮真的干过活"才武装：纯对话轮不该在空闲一段时间后收到
     // "一段工作已结束"的提示。workedThisTurn 随闭包进入本次 timer 的回调，
     // 因此判定的是**触发本轮**，不受后续轮次影响。
-    if (!workedThisTurn) return;
+    // agent 以提问收尾时同样不武装：它在等用户拍板，不是干完了。
+    if (!workedThisTurn || askingUser) return;
     state.timer = setTimeout(() => {
       state.timer = undefined;
       // timer 到点时日志里可能有新的注入（信号路径在别的轮次触发过），
@@ -467,7 +514,7 @@ export function apply(ctx, cfg) {
         deliver(
           agent,
           buildReviewPrompt(
-            "会话已空闲 5 分钟且未检测到显式完成信号——可能是一段工作（含夜间自动任务）已结束",
+            "会话已空闲一段时间且未检测到显式完成信号——可能是一段工作（含夜间自动任务）已结束",
           ),
         );
       } catch (error) {

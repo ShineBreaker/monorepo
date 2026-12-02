@@ -4,6 +4,16 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见仓库根 `docs/adr/0005-monorepo-unify-seven-components.md`），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [0.2.2] - 2026-12-03
+
+`triggers.md` 的机制说明不再写死分钟数，改为引用 `spec/injection.toml`；空闲阈值 4.5 分钟的理由（prompt cache TTL）也写在那里。
+
+---
+
+### Changed
+
+- `agenote-review/references/triggers.md`：防抖与空闲兜底两条去掉具体时长，补一句「idle_ms 刻意比宿主 prompt cache TTL 略短」。
+
 ## [0.2.1] - 2026-10-20
 
 写入侧与校验侧职责归位：卡片格式由 CLI 在写入时保证，`lint` 从每次会话的例行步骤收回策展环节——会话总结不再被全库报告拖住，格式债集中清理。

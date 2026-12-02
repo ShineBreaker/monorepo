@@ -2,6 +2,8 @@
 
 pi-agenote wires the agenote knowledge base into oh-my-pi (omp). It is a single-file TypeScript extension that omp loads straight from source, so edits take effect on the next session start with no build step.
 
+It is also a standard **Pi package** (`package.json` + `extensions/` + `skills/`): `pi install` registers it in `~/.pi/agent/settings.json`, `pi update --extensions` handles updates, and the three bundled agenote skills come along.
+
 ## The problem it solves
 
 Every omp session starts blank. The agent does not know which dependency tripped you up last week, or which technical decisions you already made, so it walks into the same trap twice. agenote stores that experience. pi-agenote delivers it into each turn.
@@ -22,8 +24,8 @@ The memory brief is attached before every LLM call:
 
 Experience capture fires on two triggers:
 
-- Completion signal. On `agent_end` the extension reads the user's most recent message. A hit against the completion word list (搞定, 做完了, 测试通过, done., ship it, and similar), more than 5 minutes after the last trigger, injects a review prompt into the next turn. Self-injected prompts are excluded so the trigger cannot feed itself.
-- Idle fallback. A session idle for 5 consecutive minutes that has never triggered injects the same prompt. It covers unattended overnight runs where nobody says "done". A new turn cancels the timer.
+- Completion signal. On `agent_end` the extension reads the user's most recent message. A hit against the completion word list (搞定, 做完了, 测试通过, done., ship it, and similar), once the debounce window has passed (see `[timing]` in `spec/injection.toml`), injects a review prompt into the next turn. Self-injected prompts are excluded so the trigger cannot feed itself.
+- Idle fallback. A session idle for `IDLE_FALLBACK_MS` (set slightly shorter than the host's prompt cache TTL) that has never triggered injects the same prompt. It covers unattended overnight runs where nobody says "done". A new turn cancels the timer.
 
 Judging and writing are left to the agent. The completion word list, the write flow, and card formats are defined in agenote-skills; this extension only triggers and registers commands, so the two never drift apart. `/agenote-curate` works the same way. It injects a curation task prompt, and the agent runs the curation through the agenote-curator skill. The extension does not execute the curation itself.
 
@@ -41,9 +43,9 @@ agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://gith
 
 Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See the monorepo root AGENTS.md §7 for the mechanism.
 
-Without the dotfiles, download `agenote-pi-<version>.tar.gz` from the matching GitHub Release and put `index.ts` under `~/.config/omp/extensions/agenote-hooks/`; omp picks it up on the next session start.
+Without the dotfiles, prefer Pi's native install: download `agenote-pi-<version>-package.tar.gz` from the matching GitHub Release (its top level is the package root) and run `pi install <unpacked-dir>` — or just run `agenote setup`, which downloads, verifies, and calls it for you. The legacy `agenote-pi-<version>.tar.gz` (top level `agenote-pi/`, no `package.json`) only serves the dotfiles sync script; with it you link `extensions/index.ts` to `~/.config/omp/extensions/agenote-hooks/index.ts` by hand.
 
-For development, clone the monorepo — omp loads the TypeScript source at `packages/agenote-pi/index.ts` directly.
+For development, clone the monorepo — omp loads the TypeScript source at `packages/agenote-pi/extensions/index.ts` directly.
 
 ## Read more
 

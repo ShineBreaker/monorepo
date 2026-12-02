@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -223,6 +224,23 @@ def _has_completion_signal(text_lower: str) -> bool:
     return False
 
 
+# 用户消息本身是疑问 / 请求确认 / 在描述而不是宣布：不算完成信号。
+# 词面匹配挡不住「讨论完成」的自指话语（实测：描述「完成信号」需求的文本含「完成」），
+# 这一条至少挡掉问句形态。hermes 的 pre_llm_call 拿不到「本轮工具调用数」与
+# 「agent 是否以提问收尾」，所以这里做不到 pi / dsh / cindy 那种三道门槛。
+_USER_ASKING_RE = re.compile(
+    r"(?:[？?]\s*$)"
+    r"|(?:了吗|算不算|是不是|要不要|需要吗|行不行|可以吗|对不对|如何|怎么|为什么|什么)[^。！!？?]{0,8}$"
+    r"|\b(?:is|are|does|do|should|could|would|how|why|what|whether)\b[^.!?]{0,40}[?]?$",
+    re.I,
+)
+
+
+def _user_is_asking(text: str) -> bool:
+    """用户消息尾部是问句 / 请求确认 → True（不触发完成信号）。"""
+    return bool(_USER_ASKING_RE.search(text.strip()[-120:]))
+
+
 # ── pre_llm_call hook（召回注入 + 完成信号检测合一）───────────────
 
 
@@ -251,7 +269,7 @@ def _pre_llm_call(
         parts.append(recall)
 
     lower = text.lower()
-    if _has_completion_signal(lower):
+    if _has_completion_signal(lower) and not _user_is_asking(text):
         now_ms = time.time() * 1000
         if now_ms - _last_trigger_ms >= DEBOUNCE_MS:
             _last_trigger_ms = now_ms

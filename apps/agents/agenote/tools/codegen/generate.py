@@ -212,6 +212,28 @@ def render_cindy_budgets(spec: Spec) -> str:
     )
 
 
+def render_hooks_host_budgets(spec: Spec, host: str) -> str:
+    """agenote-hooks（claude / codex / zcode 共用）按宿主取预算。
+
+    与 render_budgets_mjs 不同：这里渲染的是 BUDGETS.<host> 的一行赋值，宿主名
+    跟着 key 走，三个宿主各一个生成块，脚本本体不写死任何数值。
+    """
+    h = spec.host(host)
+    return (
+        f"BUDGETS.{host} = {{ "
+        f"brief: Number(process.env.AGENOTE_INJECTION_BRIEF_BUDGET || {h['brief']}), "
+        f"recall: Number(process.env.AGENOTE_INJECTION_RECALL_BUDGET || {h['recall']}) }};"
+    )
+
+
+def render_hooks_cli_timeout(spec: Spec) -> str:
+    """三宿主里只有 zcode / codex 显式给了 cli_timeout_ms（都 6000）；claude 未给。
+    取三者中显式声明的最小值，与原来 zcode 插件单独写死 6000 的行为一致。"""
+    vals = [spec.timeout(h) for h in ("claude", "codex", "zcode")]
+    explicit = [v for v in vals if v is not None]
+    return f"const CLI_TIMEOUT_MS = {min(explicit)};"
+
+
 # ══════════════════════════════════════════════════════════════
 # 目标表
 # ══════════════════════════════════════════════════════════════
@@ -222,7 +244,7 @@ Block = tuple[str, Callable[[Spec], str]]
 TARGETS: list[tuple[str, str, list[Block]]] = [
     # —— pi（omp 扩展，重写型）——
     (
-        "packages/agenote-pi/index.ts",
+        "packages/agenote-pi/extensions/index.ts",
         "//",
         [
             ("signals.completion", lambda s: render_signals_js(s)),
@@ -271,6 +293,30 @@ TARGETS: list[tuple[str, str, list[Block]]] = [
         "packages/agenote-zcode/hooks/lib.mjs",
         "//",
         [("hosts.zcode.budgets", lambda s: render_budgets_mjs(s, "zcode"))],
+    ),
+    # —— agenote-hooks（claude / codex / zcode 共用插件，Node 脚本）——
+    (
+        "packages/agenote-hooks/hooks/lib.mjs",
+        "//",
+        [
+            ("hosts.claude.budgets", lambda s: render_hooks_host_budgets(s, "claude")),
+            ("hosts.codex.budgets", lambda s: render_hooks_host_budgets(s, "codex")),
+            ("hosts.zcode.budgets", lambda s: render_hooks_host_budgets(s, "zcode")),
+            ("hosts.hooks.cli_timeout", render_hooks_cli_timeout),
+        ],
+    ),
+    (
+        "packages/agenote-hooks/hooks/prompt-submit.mjs",
+        "//",
+        [
+            ("signals.completion", lambda s: render_signals_js(s)),
+            ("timing.debounce", render_debounce_js),
+        ],
+    ),
+    (
+        "packages/agenote-hooks/hooks/stop.mjs",
+        "//",
+        [("timing.debounce", render_debounce_js)],
     ),
     # —— hermes（Python 插件）——
     (

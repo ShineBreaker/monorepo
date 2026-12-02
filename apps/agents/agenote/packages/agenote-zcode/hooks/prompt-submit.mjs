@@ -92,6 +92,16 @@ if (!COMPLETION_SIGNALS.some((s) => lower.includes(s.toLowerCase()))) {
   process.exit(0);
 }
 
+// 用户在问 / 在请求确认 / 在描述而不是宣布 → 不算完成。
+// 词面匹配挡不住「讨论完成」的自指话语，这一条至少挡掉问句形态。zcode 的事件模型
+// 拿不到「本轮工具调用数」与「agent 是否以提问收尾」，三道门槛在这里做不到。
+const tail = String(prompt).trim().slice(-120);
+const isAsking =
+  /[？?]\s*$/.test(tail) ||
+  /(了吗|算不算|是不是|要不要|需要吗|行不行|可以吗|对不对|如何|怎么|为什么|什么)[^。！!？?]{0,8}$/.test(tail) ||
+  /\b(?:is|are|does|do|should|could|would|how|why|what|whether)\b[^.!?]{0,40}[?]?$/i.test(tail);
+if (isAsking) process.exit(0);
+
 // 防抖：冷却期内不重复触发（读失败按无状态处理；写失败宁可重复也不漏报）
 const stampFile = join(DATA_DIR, "last-review-trigger");
 let last = 0;

@@ -4,6 +4,16 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见仓库根 `docs/adr/0005-monorepo-unify-seven-components.md`），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [0.1.2] - 2026-12-03
+
+完成信号不再被问句误触发。
+
+---
+
+### Changed
+
+- 用户消息本身是疑问 / 请求确认（「完成了吗？」「这样算完成了吧？」）时不触发完成信号。`pre_llm_call` 拿不到工具计数与 agent 收尾文本，三道门槛只能做到这一层。
+
 ## [0.1.1] - 2026-10-20
 
 注入状态机移到 CLI（`agenote inject`）——插件只传事件与预算，累计预算跨会话延续的问题随状态机下沉一并消除。**依赖 agenote CLI ≥ 0.2.2** （旧版 CLI 无 `inject` 子命令，注入将静默降级为空）。

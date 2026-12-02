@@ -4,6 +4,16 @@
 
 本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见仓库根 `docs/adr/0005-monorepo-unify-seven-components.md`），由 `<component>-v<version>` 形式的 tag 触发发布。
 
+## [0.1.2] - 2026-12-03
+
+完成信号不再被问句误触发。新宿主请优先用 `agenote-hooks`（claude / codex / zcode 共用），本插件保留给已部署的用户。
+
+---
+
+### Changed
+
+- 用户消息本身是疑问 / 请求确认时不触发完成信号。`UserPromptSubmit` 拿不到本轮工具计数，三道门槛只能做到这一层。
+
 ## [0.1.1] - 2026-10-20
 
 注入状态机移到 CLI——hooks 不再自己算指纹、拼 query、读写状态文件，改为调 `agenote inject` 只做协议封包；改语义只动 CLI，不再跨宿主同步。**依赖 agenote CLI ≥ 0.2.2**（旧版 CLI 无 `inject` 子命令）。

@@ -183,6 +183,12 @@ async function main() {
   {
     console.log("\n完成信号");
     const h = boot({ context: { text: "", parts: 0 } });
+    await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "s5" } });
+    await h.emit({
+      type: "event",
+      name: "did-tool-execution",
+      data: { sessionId: "s5", eventType: "tool_use" },
+    });
     await h.emit({
       type: "event",
       name: "did-message-created",
@@ -192,6 +198,11 @@ async function main() {
         role: "user",
         content: "都搞定了，测试通过",
       },
+    });
+    await h.emit({
+      type: "event",
+      name: "did-message-created",
+      data: { sessionId: "s5", messageId: "a1", role: "assistant", content: "改好了。" },
     });
     await h.emit({
       type: "event",
@@ -209,10 +220,21 @@ async function main() {
     check("短轮次不武装空闲定时器", h.timers.length === 0);
 
     // 第二轮再说一次「完成」：防抖内不再投递
+    await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "s5" } });
+    await h.emit({
+      type: "event",
+      name: "did-tool-execution",
+      data: { sessionId: "s5", eventType: "tool_use" },
+    });
     await h.emit({
       type: "event",
       name: "did-message-created",
       data: { sessionId: "s5", messageId: "m2", role: "user", content: "完成了" },
+    });
+    await h.emit({
+      type: "event",
+      name: "did-message-created",
+      data: { sessionId: "s5", messageId: "a2", role: "assistant", content: "好的。" },
     });
     await h.emit({
       type: "event",
@@ -221,6 +243,126 @@ async function main() {
     });
     await sleep();
     check("防抖期内不重复投递", h.hostCalls.length === 1);
+  }
+
+  // ── 「成功完成」三道门槛 ────────────────────────────────────────────
+  {
+    console.log("\n成功完成门槛");
+    // 零工具轮：用户说「完成」但本轮什么都没干（描述需求、开新话题）→ 不触发
+    {
+      const h = boot({ context: { text: "", parts: 0 } });
+      await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "g1" } });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g1", messageId: "m", role: "user", content: "搞定了" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g1", messageId: "a", role: "assistant", content: "收到。" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-turn-end",
+        data: { sessionId: "g1", durationMs: 3000, endReason: "completed" },
+      });
+      await sleep();
+      check("零工具轮不触发信号路径", h.hostCalls.length === 0);
+      check("零工具轮不武装空闲兜底", h.timers.length === 0);
+    }
+    // 提问收尾：agent 在等用户拍板，用户回答里带「完成」→ 不触发（本次实测的误报）
+    {
+      const h = boot({ context: { text: "", parts: 0 } });
+      await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "g2" } });
+      await h.emit({
+        type: "event",
+        name: "did-tool-execution",
+        data: { sessionId: "g2", eventType: "tool_use" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g2", messageId: "a", role: "assistant", content: "改好了。要不要把这条也加进实施清单？" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-turn-end",
+        data: { sessionId: "g2", durationMs: 30000, endReason: "completed" },
+      });
+      await sleep();
+      check("提问收尾不武装空闲兜底", h.timers.length === 0);
+      // 用户回答里含「完成」二字
+      await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "g2" } });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g2", messageId: "m", role: "user", content: "严格限制只有在成功完成任务之后才提示" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g2", messageId: "a2", role: "assistant", content: "明白。" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-turn-end",
+        data: { sessionId: "g2", durationMs: 3000, endReason: "completed" },
+      });
+      await sleep();
+      check("agent 提问后的用户回答不触发", h.hostCalls.length === 0);
+    }
+    // 打断轮：endReason 非completed → 连定时器都不武装
+    {
+      const h = boot({ context: { text: "", parts: 0 } });
+      await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: "g3" } });
+      await h.emit({
+        type: "event",
+        name: "did-tool-execution",
+        data: { sessionId: "g3", eventType: "tool_use" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-message-created",
+        data: { sessionId: "g3", messageId: "m", role: "user", content: "跑吧" },
+      });
+      await h.emit({
+        type: "event",
+        name: "did-turn-end",
+        data: { sessionId: "g3", durationMs: 60000, endReason: "aborted" },
+      });
+      await sleep();
+      check("打断轮不触发也不武装", h.hostCalls.length === 0 && h.timers.length === 0);
+    }
+    // 跨会话去重：两个会话簿记遇到同一信号文本只投一次
+    {
+      const h = boot({ context: { text: "", parts: 0 } });
+      for (const sid of ["g4a", "g4b"]) {
+        await h.emit({ type: "event", name: "did-turn-start", data: { sessionId: sid } });
+        await h.emit({
+          type: "event",
+          name: "did-tool-execution",
+          data: { sessionId: sid, eventType: "tool_use" },
+        });
+        await h.emit({
+          type: "event",
+          name: "did-message-created",
+          data: { sessionId: sid, messageId: "m", role: "user", content: "搞定了" },
+        });
+        await h.emit({
+          type: "event",
+          name: "did-message-created",
+          data: { sessionId: sid, messageId: "a", role: "assistant", content: "好。" },
+        });
+        await h.emit({
+          type: "event",
+          name: "did-turn-end",
+          data: { sessionId: sid, durationMs: 3000, endReason: "completed" },
+        });
+        await sleep();
+      }
+      check("跨会话同一信号只投一次", h.hostCalls.length === 1);
+    }
   }
 
   // ── 完成信号边界 ────────────────────────────────────────────────────
@@ -309,10 +451,21 @@ async function main() {
         resolveNudge = resolve;
       }),
     });
+    await race.emit({ type: "event", name: "did-turn-start", data: { sessionId: "race" } });
+    await race.emit({
+      type: "event",
+      name: "did-tool-execution",
+      data: { sessionId: "race", eventType: "tool_use" },
+    });
     await race.emit({
       type: "event",
       name: "did-message-created",
       data: { sessionId: "race", messageId: "m1", role: "user", content: "完成了" },
+    });
+    await race.emit({
+      type: "event",
+      name: "did-message-created",
+      data: { sessionId: "race", messageId: "a1", role: "assistant", content: "改好了。" },
     });
     const pendingEnd = race.emit({
       type: "event",

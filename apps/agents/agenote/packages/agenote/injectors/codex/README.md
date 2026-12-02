@@ -1,5 +1,8 @@
 # agenote → codex 注入器（recipe 级模板）
 
+> **已升级为原生插件。** 自 2026-12 起 codex 走 `packages/agenote-hooks`（与 Claude Code / ZCode 共用，仓库根 marketplace 一条命令安装，带 `Stop` 完成检测与斜杠命令）。本目录的手写脚本保留为**无插件时的兜底**，不再新增功能。安装插件：`agenote setup`，或手动 `codex plugin marketplace add ShineBreaker/agenote && codex plugin add agenote@agenote`。
+
+
 codex 内置 Claude 兼容 hooks 引擎（12 事件；SessionStart matcher startup/resume/clear/compact/fork），`additionalContext` flatten 后进 developer 消息并**进 rollout 持久化**。本目录是模板：协议形状按 Claude 兼容引擎写，`[hooks]` config.toml 键名以你本版 codex 文档为准（recipe 级不设验收门，R2 漂移自担）。
 
 ## 挂接（示例，待实装核对）

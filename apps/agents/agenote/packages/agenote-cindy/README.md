@@ -4,7 +4,7 @@
 
 ## 为什么不是 Pi 扩展
 
-Cindy 用 `--no-extensions` 启动内置 Pi（实参见进程列表），omp 那套 `agenote-pi/index.ts` 在这条路上不会被加载。所以这里是一个 ghost 插件（`.cindy`），能力来自 Cindy 自己的插件协议，而不是 Pi 的扩展点。
+Cindy 用 `--no-extensions` 启动内置 Pi（实参见进程列表），omp 那套 `agenote-pi/extensions/index.ts` 在这条路上不会被加载。所以这里是一个 ghost 插件（`.cindy`），能力来自 Cindy 自己的插件协议，而不是 Pi 的扩展点。
 
 ## 它怎么工作
 

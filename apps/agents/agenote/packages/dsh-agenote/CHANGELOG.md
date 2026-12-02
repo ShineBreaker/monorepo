@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-03
+
+完成信号的触发收紧为「任务真的做完」：本轮要真的跑过工具、agent 不是在等你拍板，才提醒留痕。
+
+---
+
+### Changed
+
+- 显式完成信号路径加 `workedThisTurn` 门槛（此前只有空闲兜底看它），并从 durable log 读最近一条 `assistant/message` 判「是否以提问收尾」——agent 问「要不要…」时，用户回答里带「完成」二字不再被当成宣告完成。
+- 空闲兜底阈值 270000 ms，文案不再写具体时长。
+
 ## [0.1.4] - 2026-10-29
 
 压缩不再让注入判定失效：召回 query 与「已触发过」都改读 durable log，压缩后 idle 兜底不会二次注入；`agenote_write` 顺带修掉最高频的一类工具失败。

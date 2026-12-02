@@ -1,5 +1,8 @@
 # agenote → claude-code 注入器（成品级）
 
+> **已升级为原生插件。** 自 2026-12 起 claude 走 `packages/agenote-hooks`（与 Codex / ZCode 共用，仓库根 marketplace 一条命令安装，带 `Stop` 完成检测与斜杠命令）。本目录的手写脚本保留为**无插件时的兜底**，不再新增功能。安装插件：`agenote setup`，或手动 `claude plugin marketplace add ShineBreaker/agenote && claude plugin install agenote@agenote`。
+
+
 把 agenote 记忆简报/召回实时注入 claude-code 会话。协议形状依据官方 hooks 文档（code.claude.com/docs/en/hooks，2026-09 核对；hookSpecificOutput. additionalContext；UserPromptSubmit 注入上限 10000 字符）。宿主版本漂移（R2）时先核对文档再改脚本。
 
 宿主版本（验证时）：协议参照公开 hooks 文档 2026-09 版；验证机装有 claude-code 2.1.278（脚本为标准 hooks 协议，不依赖特定版本特性）。

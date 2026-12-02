@@ -7,7 +7,10 @@
  * agent 专属记事本（agenote）集成钩子：
  * - session_start: 重置触发状态（健康度摘要由 pi-ui 扩展在欢迎框中显示，不经本插件注入）
  * - context:       每 LLM 调用前注入 agenote 记忆简报（指纹缓存幂等重写，先剥旧块再注新块）
- * - agent_end:     检测"任务完成信号"，命中时注入 agenote-review 评估提示（含留痕）
+ * - tool_execution_end: 记本轮工具调用数，作为两条触发路径共同的「有工作」门槛
+ * - agent_end:     记下本轮用户/助手文本快照（不触发，裁决留给 agent_settled）
+ * - agent_settled: 会话真正安静且未被打断、本轮有工具调用、agent 不是以提问收尾时，
+ *                  命中完成信号则注入 agenote-review 评估提示，否则武装空闲兜底
  * - /agenote-summarize: 在当前会话触发经验总结 + 留痕
  * - /agenote-curate:    注入策展任务提示（agent 按 agenote-curator skill 主导执行）
  * - /agenote-health:    显示 agenote 健康度报告
@@ -81,6 +84,28 @@ const COMPLETION_SIGNALS = [
 ];
 // ─── END GENERATED: signals.completion ───
 
+/**
+ * agent 是否以「向用户提问 / 请求确认」收尾。
+ *
+ * 这是「成功完成」的排除条件：agent 列出待拍板事项等用户决策时，会话看似安静，
+ * 但工作没完成，此时提醒「任务完成请留痕」是误报（实测：用户在描述「完成信号」
+ * 需求时含「完成」二字，与 agent 的提问收尾叠加，连续触发两次）。
+ * 只看最后一段非空文本的尾部，避免正文里的问句误判。
+ */
+export function endsWithQuestion(text: string): boolean {
+  const tail = (text || "").trim().slice(-200);
+  if (!tail) return false;
+  // 中文问句 / 请求确认 / 等待用户
+  if (/[？?]\s*$/.test(tail)) return true;
+  if (/(要不要|是否需要|需要我|请确认|请你确认|请拍板|等你(?:来)?(?:决定|拍板|确认|回复)|由你(?:决定|选择)|你(?:来)?选|待你|请回复|请告知|请指示|等你回复)[^。！!？?]{0,12}$/.test(tail)) {
+    return true;
+  }
+  // 英文问句 / 请求确认
+  if (/\b(?:should|could|would|shall|do you want|let me know|please confirm|please decide|your call|up to you|which .*(?:do you|would you))\b[^.!?]{0,40}[?]?\s*$/i.test(tail)) {
+    return true;
+  }
+  return false;
+}
 /** 注入到下一轮的 agenote-review 评估提示（含留痕环节）。reason 说明触发来源。 */
 function buildReviewPrompt(reason: string): string {
   return [
@@ -113,7 +138,7 @@ const DEBOUNCE_MS = 300000;
 /** 空闲兜底：会话连续空闲超过此时长且本会话从未触发过总结 → 触发一次（覆盖夜间无人值守） */
 // ─── BEGIN GENERATED: timing.idle ───
 // 本块由 tools/codegen 从 spec/injection.toml 生成，请勿手改；改 spec 后重跑 python3 tools/codegen/generate.py
-const IDLE_FALLBACK_MS = 300000;
+const IDLE_FALLBACK_MS = 270000;
 // ─── END GENERATED: timing.idle ───
 
 let lastTriggerTime = 0;
@@ -121,8 +146,12 @@ let lastTriggerTime = 0;
 let signalTriggered = false;
 /** 本会话是否已触发过空闲兜底（至多一次） */
 let idleFallbackFired = false;
-/** 已处理的 agent_end 轮次计数（用于判断是否有真实工作） */
+/** 已处理的 agent_end 轮次计数（仅供诊断/扩展命令参考，不参与触发门槛） */
 let turnCount = 0;
+/** 本轮已最终化的工具调用数：两条触发路径共同的「有工作」门槛（agent_start 清零） */
+let turnToolUses = 0;
+/** agent_end 记下的本轮快照，等 agent_settled 裁决是否被打断后再用 */
+let pendingTurn: { lastUserText: string; lastAssistantText: string; toolUses: number } | null = null;
 /** 空闲兜底定时器 */
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 /** 本扩展注入的 review 提示的标识符——用于排除自注入消息，断开自触发反馈环 */
@@ -498,7 +527,7 @@ function initBody(pi: ExtensionAPI): void {
 
   // ── session_start：新会话彻底重置触发状态（修 bug：状态跨会话残留）──
   // 模块级状态（idleTimer / idleFallbackFired / turnCount 等）在 /new 切换会话时
-  // 不随进程重启而清除——旧会话中断时那次 agent_end 武装的 5 分钟定时器会被
+  // 不随进程重启而清除——旧会话中断时那次 agent_end 武装的空闲定时器会被
   // "串台"到新会话，导致新会话刚开、agent 正干活时旧定时器到点误触发。
   // 故每次新会话开始：清定时器 + 归零所有触发状态。
   pi.on("session_start", () => {
@@ -522,12 +551,22 @@ function initBody(pi: ExtensionAPI): void {
     signalTriggered = false;
     turnCount = 0;
     lastTriggerTime = 0;
+    turnToolUses = 0;
+    pendingTurn = null;
+  });
+
+  // ── tool_execution_end: 记本轮「有工作」证据 ──
+  // 每个最终化的调用（含出错/被拦的）都会发，比 agent_end 的轮次时长准得多；
+  // 两条触发路径（显式信号 / 空闲兜底）都以它为共同门槛，纯对话轮不触发。
+  pi.on("tool_execution_end", () => {
+    if (isSubagentProcess()) return;
+    turnToolUses++;
   });
 
   // ── agent_start：新一轮 turn 开始 = 会话不再空闲，取消空闲定时器 ──
   // （修 bug：定时器只在 agent_end 武装，长输出 turn 期间从不取消，
   //  上一轮武装的定时器会在"正在流式输出"时到点误触发——截图所示现象。）
-  // 语义：idle 计时只能从 agent_end（会话真正安静下来）起算；
+  // 语义：idle 计时只能从会话真正安静下来（agent_settled）起算；
   //  一旦 agent_start（新一轮开始），任何待发的 idle 定时器都作废。
   pi.on("agent_start", () => {
     if (isSubagentProcess()) return;
@@ -535,34 +574,59 @@ function initBody(pi: ExtensionAPI): void {
       clearTimeout(idleTimer);
       idleTimer = undefined;
     }
+    turnToolUses = 0;
+    pendingTurn = null;
   });
 
-  // ── agent_end: 检测完成信号 + 空闲兜底，提示 agent 进入总结流程 ──
-  pi.on("agent_end", async (event, ctx) => {
-    // subagent 进程的内部对话不应触发本扩展——见 isSubagentProcess 注释。
-    // 这是修复"hook 在 worker 进程触发，污染 handoff"问题的关键守卫。
+  // ── agent_end: 记下本轮快照，裁决留给 agent_settled ──
+  // agent_end 只是「低层 run 结束」：pi 之后还可能自动重试、自动压缩后重试、
+  // 继续处理排队的 follow-up；被打断（Escape）的 run 也会经过这里。所以这里
+  // **不触发**，只快照本轮的用户/助手文本与工具调用数。
+  pi.on("agent_end", async (event, _ctx) => {
     if (isSubagentProcess()) return;
-
     turnCount++;
 
     const messages = (event as any).messages || [];
     // 只看最近一条用户消息：完成信号应来自用户"刚说"的话，
     // 而非全会话历史的拼接（旧实现把历史拼成一坠，任何完成词说一次就永久上膛）。
     let lastUserText = "";
+    let lastAssistantText = "";
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i]?.role === "user") {
+      const role = messages[i]?.role;
+      if (role === "assistant" && !lastAssistantText) {
+        lastAssistantText = extractText(messages[i].content);
+      }
+      if (role === "user") {
         lastUserText = extractText(messages[i].content);
         break;
       }
     }
+    pendingTurn = { lastUserText, lastAssistantText, toolUses: turnToolUses };
+  });
+
+  // ── agent_settled: 会话真正安静下来 → 检测完成信号 + 武装空闲兜底 ──
+  // 这是宿主给的两个关键事实：①ctx.isIdle() 为真（pi 不会再自动继续）；
+  // ②event.aborted 标明这次 run 是否因打断（Escape）结束——打断轮不触发。
+  pi.on("agent_settled", async (event, ctx) => {
+    if (isSubagentProcess()) return;
+    const snapshot = pendingTurn;
+    pendingTurn = null;
+    const aborted = Boolean((event as any)?.aborted);
+    const lastUserText = snapshot?.lastUserText ?? "";
+    const lastAssistantText = snapshot?.lastAssistantText ?? "";
+    const workedThisTurn = (snapshot?.toolUses ?? 0) > 0;
+    const askingUser = endsWithQuestion(lastAssistantText);
     const lastLower = lastUserText.toLowerCase();
 
     // 排除本扩展自注入的 review 提示（含 HOOK_MARKER）——断开自触发反馈环。
     // 旧实现的 SUMMARIZE_PROMPT 自身含"完成"/"通过"，注入后下轮又匹配到自己，造成重复触发。
     const isSelfInjection = lastUserText.includes(HOOK_MARKER);
 
+    // 三个前提任一不成立即不触发也不武装：被打断 / 本轮没干活 / 在等用户拍板。
+    if (aborted || isSelfInjection || !workedThisTurn || askingUser) return;
+
     // ── 显式完成信号触发 ──
-    if (!isSelfInjection && lastLower) {
+    if (lastLower) {
       const now = Date.now();
       const hasCompletion = COMPLETION_SIGNALS.some((s) =>
         lastLower.includes(s.toLowerCase()),
@@ -579,23 +643,25 @@ function initBody(pi: ExtensionAPI): void {
           "[agenote] 任务完成信号已检测，建议运行 /agenote-summarize 总结经验",
           "info",
         );
+        return;
       }
     }
 
     // ── 空闲兜底：会话连续空闲超过阈值且从未被信号触发 → 触发一次 ──
     // 覆盖夜间无人值守工作：用户 kick-off 后离开，agent 自主完成，无人说"完成"。
     // 仅当本会话从未被显式信号触发过时启用（signalTriggered 为 true 则永久禁用，避免与信号路径重复）。
+    if (signalTriggered || idleFallbackFired) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
+      idleTimer = undefined;
       if (idleFallbackFired || signalTriggered) return;
-      if (turnCount < 1) return; // 至少处理过一轮真实工作
       idleFallbackFired = true;
       lastTriggerTime = Date.now();
       // 定时器回调在 pi 事件流之外执行，session 状态可能已变，故守护异常。
       try {
         pi.sendUserMessage(
           buildReviewPrompt(
-            "会话已空闲 5 分钟且未检测到显式完成信号——可能是一段工作（含夜间自动任务）已结束",
+            "会话已空闲一段时间且未检测到显式完成信号——可能是一段工作（含夜间自动任务）已结束",
           ),
           { deliverAs: "followUp" },
         );

@@ -8,8 +8,8 @@
 
 | 类型         | 成员                                                              | 职责                                 |
 | ------------ | ----------------------------------------------------------------- | ------------------------------------ |
-| **完整插件** | `agenote-zcode` / `agenote-hermes` / `agenote-pi` / `dsh-agenote` / `agenote-cindy` | 注入 + 触发 + 命令入口 |
-| **注入器**   | `injectors/claude` / `injectors/codex` / `injectors/opencode`     | 只承担记忆注入，不承担完成信号与命令 |
+| **完整插件** | `agenote-hooks`（claude / codex / zcode 共用）/ `agenote-zcode`（旧，待退役）/ `agenote-hermes` / `agenote-pi` / `dsh-agenote` / `agenote-cindy` | 注入 + 触发 + 命令入口 |
+| **注入器**   | `injectors/opencode`（recipe）；`injectors/claude` `injectors/codex` 已升级为完整插件，目录保留为无插件时的兜底脚本 | 只承担记忆注入，不承担完成信号与命令 |
 
 拿完整插件的基线去要求注入器，会逼着注入器复制行为规范；反过来拿注入器的基线去要求完整插件，则会漏掉触发与命令。**先按类型选尺子，再看缺口。**
 
@@ -36,7 +36,8 @@
 - **F2 的两种注入模式**：追加型每轮追加正文，靠 CLI 的三件套防膨胀；重写型每请求幂等重写，只需简报 + query 缓存。重写型宿主做召回不是错，但不做也不算缺口——见豁免记录。
 - **F3 的单一实现**：三件套与状态文件只在 `agenote inject` 里实现，注入器不得复制。插件侧出现指纹/累计/状态文件逻辑即为架构回退——那正是 ADR 0005 记录的四份语言副本。
 - **F5 的防抖**：显式信号触发后 `timing.debounce_ms` 内不再触发；自注入提示必须能被识别（`<agenote-hook>` 标记或消息 source），否则会形成反馈环。
-- **F6 的「有工作」门槛**：不能拿裸 turn 数判定；优先使用宿主提供的工具消息，拿不到时才用轮次时长近似，否则纯问答轮会在 5 分钟后误报。
+- **F5/F6 的三道共同门槛**（2026-12 起）：两条触发路径都要求 ①**本轮至少一次工具调用**（宿主给工具事件时）②**agent 不是以提问 / 请求确认收尾**（它在等用户拍板，用户回答里带「完成」不是宣告完成——实测误报 `20261203-002431`）③**不是打断轮**（有 `endReason` / `aborted` / `Interrupt` 的宿主直接用）。拿不到工具事件的宿主（zcode / hermes）退回「显式信号 + 问句排除」，并在豁免记录里写明。
+- **F6 的「有工作」门槛**：不能拿裸 turn 数判定；优先使用宿主提供的工具消息，拿不到时才用轮次时长近似，否则纯问答轮会在空闲到点后误报。
 - **F8 是静默失败的重灾区**：`AGENOTE_AGENT` 只打归因标签、不做写入隔离。漏了不会报错，只会让卡片都记到默认 agent 名下。
 - **F10 的底线**：注入是纯增益路径，任何异常都只能让本轮少注入，不能让宿主会话失败。
 
@@ -44,19 +45,19 @@
 
 `✅` 已实现；`—` 未实现（缺口）；`N/A` 宿主能力不支持或组件类型不适用（理由见 [豁免记录](#豁免记录)）。
 
-| 功能          | zcode | hermes | pi  | dsh | cindy | claude | codex | opencode |
-| ------------- | ----- | ------ | --- | --- | ----- | ------ | ----- | -------- |
-| F1 记忆简报   | ✅    | ✅     | ✅  | ✅  | ✅    | ✅     | ✅    | ✅       |
-| F2 每轮召回   | ✅    | ✅     | N/A | ✅  | ✅    | ✅     | ✅    | N/A      |
-| F3 状态与缓存 | ✅    | ✅     | ✅  | ✅  | ✅    | ✅     | ✅    | ✅       |
-| F4 语义开关   | ✅    | ✅     | ✅  | ✅  | ✅    | ✅     | ✅    | ✅       |
-| F5 完成信号   | ✅    | ✅     | ✅  | ✅  | ✅    | N/A    | N/A   | N/A      |
-| F6 空闲兜底   | N/A   | N/A    | ✅  | ✅  | ✅    | N/A    | N/A   | N/A      |
-| F7 命令三件套 | ✅    | ✅     | ✅  | ✅  | N/A   | N/A    | N/A   | N/A      |
-| F8 归因       | ✅    | ✅     | ✅  | ✅  | ✅    | ✅     | ✅    | ✅       |
-| F9 子代理豁免 | N/A   | ✅     | ✅  | ✅  | N/A   | N/A    | N/A   | N/A      |
-| F10 故障静默  | ✅    | ✅     | ✅  | ✅  | ✅    | ✅     | ✅    | ✅       |
-| F11 写侧适配  | N/A   | N/A    | N/A | ✅  | N/A   | N/A    | N/A   | N/A      |
+| 功能          | hooks(claude/codex/zcode) | zcode(旧) | hermes | pi  | dsh | cindy | opencode |
+| ------------- | ------------------------- | --------- | ------ | --- | --- | ----- | -------- |
+| F1 记忆简报   | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
+| F2 每轮召回   | ✅                        | ✅        | ✅     | N/A | ✅  | ✅    | N/A      |
+| F3 状态与缓存 | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
+| F4 语义开关   | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
+| F5 完成信号   | ✅ 三道门槛                | ✅ 问句排除 | ✅ 问句排除 | ✅ 三道门槛 | ✅ 三道门槛 | ✅ 三道门槛 | N/A |
+| F6 空闲兜底   | ✅ claude/codex（Stop 锚点） | N/A    | N/A   | ✅  | ✅  | ✅    | N/A      |
+| F7 命令三件套 | ✅                        | ✅        | ✅     | ✅  | ✅  | N/A   | N/A      |
+| F8 归因       | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
+| F9 子代理豁免 | N/A（见豁免）              | N/A       | ✅     | ✅  | ✅  | N/A   | N/A      |
+| F10 故障静默  | ✅                        | ✅        | ✅     | ✅  | ✅  | ✅    | ✅       |
+| F11 写侧适配  | N/A                       | N/A       | N/A   | N/A | ✅  | N/A   | N/A      |
 
 cindy 的落地差异与限制：
 
@@ -64,7 +65,11 @@ cindy 的落地差异与限制：
 - **F6 优先看工具事件，缺失时再用轮次时长近似「有工作」**：`tool-execution` topic 若收到 `tool_use` / `tool_result`，短轮次也能武装定时器；否则才使用 `did-turn-end.durationMs` 门槛。当前包把最低 Cindy 版本锁到已验证支持该 topic 的 `0.1.143`；事件丢失时会放弃当前轮次证据而不猜测。
 - **F7 不由 ghost 包注册**：Cindy 的 manifest 没有 slash-command 注册能力，`agenote-skills` 需另行安装才能提供 `/agenote-summarize`、`/agenote-curate` 等入口；本包的 `agenote_search` / `agenote_health` / `agenote_diag` 是工具入口，不等同于命令三件套。
 
-注入器（claude / codex / opencode）的 `N/A` 是组件类型边界：它们不是插件，没有命令注册与 turn 生命周期挂点。完整插件的 `N/A` 是宿主能力边界，逐条记在下面。
+`hooks(claude/codex/zcode)` 即 `packages/agenote-hooks`，一个目录三份 manifest；F5/F6 的「三道门槛」见判据补充。cindy 自 0.3.5 起把 `did-turn-end.endReason` 纳入判定（非 `completed` 直接返回）。
+
+`agenote-hooks`（claude / codex）的 F6 以 `Stop` 为锚点：Claude Code 文档保证 `Stop` 在用户打断时不触发、API 错误走 `StopFailure`；Codex 另有 `Interrupt` 清掉本轮证据。这是三个宿主里唯一由**宿主保证**「成功完成」的挂点；pi / dsh / cindy 靠工具计数 + 提问判定 + `endReason` 逼近。
+
+注入器（opencode）与旧 zcode 插件的 `N/A` 是组件类型边界：注入器没有命令注册与 turn 生命周期挂点。完整插件的 `N/A` 是宿主能力边界，逐条记在下面。
 
 ## 豁免记录
 
@@ -73,11 +78,14 @@ cindy 的落地差异与限制：
 | 宿主                                            | 功能              | 理由                                                                                       | 重开条件                                        |
 | ----------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------- |
 | zcode                                           | F6 空闲兜底       | 无 `agent_end` 挂点；`Stop` hook 的 continuation request 会干扰正常会话结束                | ZCode 提供静默结束事件                          |
+| agenote-hooks（zcode 形态）                      | F6 空闲兜底       | zcode 无 `Stop` 事件，只有 `UserPromptSubmit`；事件模型拿不到本轮工具计数，F5 退回「显式信号 + 问句排除」 | zcode 提供 Stop / turn 结束事件 |
+| agenote-hooks                                   | F9 子代理豁免     | Claude Code 文档：插件 hooks 在 subagent 内也触发；Stop 需读 input 的 `agent_id` 判定，当前未实现 | 实测 subagent 内 Stop 误触发后补 `agent_id` 守卫 |
+| hermes                                          | F5 三道门槛       | `pre_llm_call` 只在用户消息进入时触发，拿不到工具计数与 agent 收尾文本，只能做问句排除    | 宿主提供 turn 结束钩子                          |
 | zcode                                           | F9 子代理豁免     | `UserPromptSubmit` 只在主会话的用户输入上触发，事件模型本身不会收到子代理内部消息          | 事件模型改变                                    |
 | hermes                                          | F6 空闲兜底       | `pre_llm_call` 只在用户消息进入时触发，没有「会话静置」事件                                | 宿主提供 idle/agent_end 钩子                    |
 | pi                                              | F2 每轮召回       | 重写型注入：每 LLM 调用重写简报块，已覆盖长期记忆；召回由 agent 按需 `agenote search` 补足 | 需要按用户消息做逐轮检索时                      |
 | opencode                                        | F2 每轮召回       | 同上（`experimental.chat.messages.transform` 重写型）                                      | 同上                                            |
-| claude / codex / opencode                       | F5 / F6 / F7 / F9 | 注入器边界：只做记忆注入，不承担完成信号、命令入口与 turn 生命周期                         | 升级为完整插件（新增触发与命令实现）            |
+| opencode                                        | F5 / F6 / F7 / F9 | 注入器边界：只做记忆注入，不承担完成信号、命令入口与 turn 生命周期                         | 升级为完整插件（新增触发与命令实现）            |
 | cindy                                           | F7 命令三件套    | ghost manifest 不注册 slash command；命令由外部 `agenote-skills` 提供，本包不验证其安装状态       | Cindy 提供命令桥接，或安装流程能验证 skill 可达性 |
 | cindy                                           | F9 子代理豁免    | `message` / `turn` 仍只提供会话与轮次元数据；`tool-execution` 是全局工具旁听且仅按已观察到的活动会话计数，代码未读取可靠的 subagent / cron 来源标识，无法安全区分非交互会话 | 宿主事件提供稳定的 origin / session-kind 字段 |
 | zcode / hermes / pi / claude / codex / opencode | F11 写侧适配      | 宿主无文件沙箱或沙箱不拦 KB 路径，`agenote` CLI 经 bash 直接可写；条件不成立，功能不适用   | 宿主引入文件围栏挡住 KB_ROOT 时（dsh 即此形态） |

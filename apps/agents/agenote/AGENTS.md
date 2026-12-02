@@ -1,6 +1,6 @@
 # AGENTS.md — agenote monorepo
 
-跨 Agent 经验平台。**单仓 8 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/adr/0005`](docs/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`CONTEXT.md`](CONTEXT.md)。
+跨 Agent 经验平台。**单仓 9 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/adr/0005`](docs/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`CONTEXT.md`](CONTEXT.md)。
 
 改动前先定位分支：**你在改哪一层**决定了其余全部动作。各分支的细则按分支分节写在 [`CODING_STANDARDS.md`](CODING_STANDARDS.md)——只读你那一节，不必通读。
 
@@ -12,6 +12,7 @@
 | `packages/agenote-el`                                      | Emacs 插件（ELPA），纯 CLI 适配层                                              | [§agenote-el](CODING_STANDARDS.md#agenote-el)         |
 | `packages/agenote-zcode` / `agenote-hermes` / `agenote-pi` | 宿主注入插件：zcode hooks、hermes Python 插件、omp 单文件 TS                   | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/agenote-cindy`                                   | Cindy ghost 插件（`.cindy`）：`ghost.json` + 沙箱 `main.js` + 随包 Node worker | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
+| `packages/agenote-hooks`                                   | claude / codex / zcode 共用插件：三份 manifest + 共用 `hooks/*.mjs`；市场清单在仓库根 `.claude-plugin/` | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/dsh-agenote`                                     | DSH cordis bundle（npm），本包另有自带 `AGENTS.md`，冲突时以它为准             | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
 | `packages/agenote-skills`                                  | 3 个 agent skill（base / curator / review），**行为规范的载体**                | [§agenote-skills](CODING_STANDARDS.md#agenote-skills) |
 | `spec/injection.toml`                                      | 跨组件语义源（信号 / 预算 / 时序），被 `tools/codegen` 消费                    | [§spec](CODING_STANDARDS.md#spec)                     |

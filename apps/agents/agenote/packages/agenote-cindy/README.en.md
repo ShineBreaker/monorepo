@@ -4,7 +4,7 @@ Brings the agenote cross-agent knowledge base into Cindy. Each user message carr
 
 ## Why not a Pi extension
 
-Cindy launches its embedded Pi with `--no-extensions`, so the omp extension (`agenote-pi/index.ts`) is never loaded. This is a ghost plugin (`.cindy`), built on Cindy's own plugin protocol instead of Pi's extension points.
+Cindy launches its embedded Pi with `--no-extensions`, so the omp extension (`agenote-pi/extensions/index.ts`) is never loaded. This is a ghost plugin (`.cindy`), built on Cindy's own plugin protocol instead of Pi's extension points.
 
 ## How it works
 

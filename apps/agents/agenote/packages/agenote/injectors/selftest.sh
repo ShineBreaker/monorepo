@@ -203,6 +203,68 @@ assert d["hookEventName"] == "UserPromptSubmit" and "mode=recall" in d["addition
 ' 2>/dev/null && ok "codex recall 通道协议形状 ✓" \
   || bad "codex recall 通道应输出合法 JSON"
 
+# ═══ agenote-hooks 插件（claude / codex / zcode 共用，本仓实装）════════════════════
+AH_SRC="${AGENOTE_HOOKS_PLUGIN_SRC:-$MONOREPO_ROOT/packages/agenote-hooks}"
+section "agenote-hooks 插件（claude / codex / zcode 共用，Stop 门槛）"
+if [[ -d "$AH_SRC" ]] && command -v node >/dev/null 2>&1; then
+  AH_HOOKS="$AH_SRC/hooks"
+  for f in lib prompt-submit prompt-inject session-start pre-tool-use post-tool-use stop interrupt; do
+    node --check "$AH_HOOKS/$f.mjs" 2>/dev/null && ok "$f.mjs 语法 ✓" || bad "$f.mjs 语法"
+  done
+  for f in hooks.claude.json hooks.codex.json hooks.zcode.json; do
+    python3 -c "import json;json.load(open('$AH_HOOKS/$f'))" 2>/dev/null && ok "$f 合法 JSON ✓" || bad "$f 非法 JSON"
+  done
+  python3 -c "import json;d=json.load(open('$AH_HOOKS/hooks.codex.json'));assert 'Interrupt' in d['hooks'] and 'Stop' in d['hooks']" 2>/dev/null \
+    && ok "codex hooks.json 含 Stop + Interrupt ✓" || bad "codex 缺 Stop/Interrupt"
+  python3 -c "import json;d=json.load(open('$AH_HOOKS/hooks.claude.json'));assert 'Stop' in d['hooks'] and 'Interrupt' not in d['hooks']" 2>/dev/null \
+    && ok "claude hooks.json 含 Stop、无 Interrupt ✓" || bad "claude hooks.json 事件集不对"
+
+  # Stop 门槛：用临时数据目录离线跑，不依赖宿主
+  AH_DATA="$(mktemp -d)"
+  ah_tool() { printf '%s\n' "{\"session_id\":\"$2\"}" | AGENOTE_HOST="$1" CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/post-tool-use.mjs" 2>/dev/null; }
+
+  # ① 零工具轮 → 静默
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z1","stop_hook_active":false,"last_assistant_message":"ok。"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  [[ -z "$OUT" ]] && ok "Stop：零工具轮静默 ✓" || bad "Stop：零工具轮误触发"
+  # ② 有工具 + 正常收尾 → claude 形态 additionalContext
+  ah_tool claude z2; ah_tool claude z2
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z2","stop_hook_active":false,"last_assistant_message":"改完了。"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  python3 -c "import json,sys;d=json.loads(sys.argv[1]);assert d['hookSpecificOutput']['hookEventName']=='Stop' and '<agenote-hook>' in d['hookSpecificOutput']['additionalContext']" "$OUT" 2>/dev/null \
+    && ok "Stop：有工具+正常收尾触发（claude additionalContext）✓" || bad "Stop：有工具轮未触发"
+  # ③ 有工具 + 提问收尾 → 静默
+  ah_tool claude z3
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z3","stop_hook_active":false,"last_assistant_message":"要不要也更新文档？"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  [[ -z "$OUT" ]] && ok "Stop：提问收尾静默 ✓" || bad "Stop：提问收尾误触发"
+  # ④ stop_hook_active → 静默（断反馈环）
+  ah_tool claude z4
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z4","stop_hook_active":true,"last_assistant_message":"ok。"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  [[ -z "$OUT" ]] && ok "Stop：stop_hook_active 静默 ✓" || bad "Stop：反馈环未断开"
+  # ⑤ codex 形态 decision:block；Interrupt 清零后静默
+  ah_tool codex z5
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z5","stop_hook_active":false,"last_assistant_message":"done."}' | AGENOTE_HOST=codex CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  python3 -c "import json,sys;d=json.loads(sys.argv[1]);assert d['decision']=='block' and '<agenote-hook>' in d['reason']" "$OUT" 2>/dev/null \
+    && ok "Stop：codex 形态 decision:block ✓" || bad "Stop：codex 形态不对"
+  ah_tool codex z6
+  printf '%s\n' '{"session_id":"z6"}' | AGENOTE_HOST=codex CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/interrupt.mjs"
+  OUT="$(printf '%s\n' '{"hook_event_name":"Stop","session_id":"z6","stop_hook_active":false,"last_assistant_message":"done."}' | AGENOTE_HOST=codex CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs")"
+  [[ -z "$OUT" ]] && ok "Stop：Interrupt 后静默 ✓" || bad "Interrupt 未清零证据"
+  # ⑥ prompt-submit 快路径：无上一轮证据 / agent 提问收尾 → 静默；正常 → 触发
+  OUT="$(printf '%s\n' '{"hook_event_name":"UserPromptSubmit","session_id":"z7","prompt":"搞定了"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/prompt-submit.mjs")"
+  [[ -z "$OUT" ]] && ok "快路径：无上一轮证据静默 ✓" || bad "快路径：零证据误触发"
+  ah_tool claude z8
+  printf '%s\n' '{"hook_event_name":"Stop","session_id":"z8","stop_hook_active":false,"last_assistant_message":"要我把这条加进清单吗？"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs" >/dev/null
+  OUT="$(printf '%s\n' '{"hook_event_name":"UserPromptSubmit","session_id":"z8","prompt":"严格限制只有在成功完成任务之后才提示"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/prompt-submit.mjs")"
+  [[ -z "$OUT" ]] && ok "快路径：agent 提问后的回答静默 ✓" || bad "快路径：提问后回答误触发"
+  ah_tool claude z9
+  printf '%s\n' '{"hook_event_name":"Stop","session_id":"z9","stop_hook_active":false,"last_assistant_message":"改好了。"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/stop.mjs" >/dev/null
+  rm -f "$AH_DATA"/last-review-trigger-*
+  OUT="$(printf '%s\n' '{"hook_event_name":"UserPromptSubmit","session_id":"z9","prompt":"搞定了"}' | AGENOTE_HOST=claude CLAUDE_PLUGIN_DATA="$AH_DATA" node "$AH_HOOKS/prompt-submit.mjs")"
+  [[ -n "$OUT" ]] && ok "快路径：上一轮干过活+正常收尾 → 触发 ✓" || bad "快路径：正常确认未触发"
+  rm -rf "$AH_DATA"
+else
+  bad "agenote-hooks 源码缺失或无 node"
+fi
+
 # ═══ zcode 插件（本仓实装，env 可覆盖为部署副本）══════════════════════════════
 ZZ_SRC="${AGENOTE_ZCODE_PLUGIN_SRC:-$MONOREPO_ROOT/packages/agenote-zcode}"
 section "zcode agenote-zcode 插件（mjs）"
@@ -365,7 +427,33 @@ session.header.origin = "main";
 handlers.get("agent/inbox/inserted")(
   { agent, message: { source: { kind: "user" }, content: [{ type: "text", text: "搞定了" }] } },
 );
+// 零工具轮：用户说「搞定」但本轮没干活 → 不触发（两条路径共用「有工作」门槛）
 handlers.get("agent/turn-stopping")({ agent });
+const reviewNoTools = followed.length === 0;
+
+// 有工具调用 + agent 正常收尾 → 触发
+handlers.get("tools/result")({ agent });
+handlers.get("agent/inbox/inserted")(
+  { agent, message: { source: { kind: "user" }, content: [{ type: "text", text: "搞定了" }] } },
+);
+events.push({
+  type: "assistant/message",
+  data: { content: [{ type: "text", text: "三处都改好了。" }] },
+});
+handlers.get("agent/turn-stopping")({ agent });
+const reviewFired = followed.length === 1 && followed[0].content[0].text.includes("agenote-hook");
+
+// agent 以提问收尾 → 用户回答里带「完成」也不触发（实测误报）
+handlers.get("tools/result")({ agent });
+events.push({
+  type: "assistant/message",
+  data: { content: [{ type: "text", text: "要我把这条加进清单吗？" }] },
+});
+handlers.get("agent/inbox/inserted")(
+  { agent, message: { source: { kind: "user" }, content: [{ type: "text", text: "严格限制只有在成功完成任务之后才提示" }] } },
+);
+handlers.get("agent/turn-stopping")({ agent });
+const reviewAskingBlocked = followed.length === 1;
 
 console.log(JSON.stringify({
   session: text.includes("mode=session"),
@@ -374,7 +462,9 @@ console.log(JSON.stringify({
   idempotent: again === text && spawns() === s1,
   short: shortText.includes("mode=session") && !shortText.includes("mode=recall") && shortSpawns === s1,
   subagent: subagentText === "",
-  review: followed.length === 1 && followed[0].content[0].text.includes("agenote-hook"),
+  reviewNoTools,
+  review: reviewFired,
+  reviewAskingBlocked,
   spawns: s1,
 }));
 JSEOF
@@ -392,7 +482,11 @@ JSEOF
   printf '%s' "$DOUT" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["subagent"],d' 2>/dev/null \
     && ok "subagent 会话不注入 ✓" || bad "subagent 未豁免"
   printf '%s' "$DOUT" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["review"],d' 2>/dev/null \
-    && ok "完成信号触发 review 提示 ✓" || bad "完成信号未触发"
+    && ok "完成信号触发 review 提示（本轮有工具调用）✓" || bad "完成信号未触发"
+  printf '%s' "$DOUT" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["reviewNoTools"],d' 2>/dev/null \
+    && ok "零工具轮不触发完成信号 ✓" || bad "零工具轮误触发"
+  printf '%s' "$DOUT" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["reviewAskingBlocked"],d' 2>/dev/null \
+    && ok "agent 提问收尾后用户回答不触发 ✓" || bad "提问收尾误触发"
   DOUT3="$(node --input-type=module - "$DSH_SRC" "$T" <<'JSEOF3'
 const [src, tmp] = process.argv.slice(2);
 const { pathToFileURL } = await import("node:url");

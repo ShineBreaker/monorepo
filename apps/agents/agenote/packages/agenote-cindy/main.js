@@ -73,7 +73,7 @@ const DEBOUNCE_MS = 300000;
 
 // ─── BEGIN GENERATED: timing.idle ───
 // 本块由 tools/codegen 从 spec/injection.toml 生成，请勿手改；改 spec 后重跑 python3 tools/codegen/generate.py
-const IDLE_FALLBACK_MS = 300000;
+const IDLE_FALLBACK_MS = 270000;
 // ─── END GENERATED: timing.idle ───
 
 // ─── BEGIN GENERATED: hosts.cindy.budgets ───
@@ -98,6 +98,19 @@ const diag = {
 
 /** sessionId → 本轮状态。会话是插件自己的簿记，不落盘。 */
 const sessions = new Map();
+
+/** 最近一条 assistant 文本（按会话）：供「是否以提问收尾」判定。 */
+const lastAssistantText = new Map();
+
+/** 最近投递过的信号指纹（文本前缀 + 分钟桶），跨会话去重；上限 50 条，先入先出。 */
+const recentNudgeKeys = new Set();
+function rememberNudgeKey(key) {
+  recentNudgeKeys.add(key);
+  if (recentNudgeKeys.size > 50) {
+    const first = recentNudgeKeys.values().next().value;
+    recentNudgeKeys.delete(first);
+  }
+}
 
 function stateOf(sessionId) {
   let state = sessions.get(sessionId);
@@ -125,6 +138,7 @@ function stateOf(sessionId) {
         if (removed >= 100) break;
         if (old.turnActive || old.nudgeInFlight || old.idleTimer) continue;
         sessions.delete(key);
+        lastAssistantText.delete(key);
         removed += 1;
       }
     }
@@ -380,10 +394,45 @@ function hasCompletionSignal(text) {
   return false;
 }
 
+/**
+ * agent 是否以「向用户提问 / 请求确认」收尾。
+ *
+ * 「成功完成」的排除条件：agent 列出待拍板事项等用户决策时，会话看似安静，但工作
+ * 没完成，此时提醒「任务完成请留痕」是误报。只看最后一段非空文本的尾部。
+ * 与 pi / dsh / agenote-hooks 里的同名函数同一套正则——这是跨宿主复制的语义，
+ * 改动要四处同步（尚未进 spec：它不是数值，是规则；进 spec 前先在四处对齐）。
+ */
+function endsWithQuestion(text) {
+  const tail = String(text || "").trim().slice(-200);
+  if (!tail) return false;
+  if (/[？?]\s*$/.test(tail)) return true;
+  if (
+    /(要不要|是否需要|需要我|请确认|请你确认|请拍板|等你(?:来)?(?:决定|拍板|确认|回复)|由你(?:决定|选择)|你(?:来)?选|待你|请回复|请告知|请指示|等你回复)[^。！!？?]{0,12}$/.test(
+      tail,
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:should|could|would|shall|do you want|let me know|please confirm|please decide|your call|up to you|which .*(?:do you|would you))\b[^.!?]{0,40}[?]?\s*$/i.test(
+      tail,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function onMessageCreated(msg) {
   const data = msg.data || {};
   const sessionId = data.sessionId;
-  if (!sessionId || data.role !== "user") return;
+  if (!sessionId) return;
+  if (data.role === "assistant") {
+    const text = contentText(data.content);
+    if (text) lastAssistantText.set(sessionId, text);
+    return;
+  }
+  if (data.role !== "user") return;
   const text = contentText(data.content);
   // 插件自己投递的 review 提示既不算用户发言，也不应凭空开启一轮本地簿记。
   if (!text || text.indexOf(HOOK_MARKER) !== -1) return;
@@ -428,6 +477,10 @@ async function onTurnEnd(msg) {
   const state = sessions.get(sessionId);
   // 不为没有任何本地轮次证据的孤立收尾创建簿记；这类事件不能安全触发兜底。
   if (!state) return;
+  // 宿主标明非正常结束（用户打断等）的轮次不触发：did-turn-end.endReason 是
+  // Cindy 给的权威字段，比我们自己猜准。
+  const endReason = String(data.endReason || "");
+  const aborted = /abort|cancel|interrupt|stop/i.test(endReason) && endReason !== "completed";
   const hadTurnEvidence = state.turnActive || Boolean(state.lastUserText) || state.toolUses > 0;
   clearIdle(state);
   state.turnActive = false;
@@ -440,6 +493,7 @@ async function onTurnEnd(msg) {
     durationMs: data.durationMs,
     endReason: data.endReason,
     toolUses: state.toolUses,
+    aborted,
   };
 
   const lastText = state.lastUserText || "";
@@ -448,13 +502,28 @@ async function onTurnEnd(msg) {
   const hasSignal = !isSelfInjection && lower.length > 0 && hasCompletionSignal(lastText);
   const turnGeneration = state.turnGeneration;
 
+  // 两条路径的共同门槛：本轮真的干过活，且 agent 不是以提问收尾（在等用户拍板）。
+  // 打断轮直接返回，连定时器都不武装。
+  const workedThisTurn = state.toolUses > 0;
+  const askingUser = endsWithQuestion(lastAssistantText.get(sessionId) || "");
+  if (aborted) {
+    state.lastUserText = "";
+    state.toolUses = 0;
+    return;
+  }
+
   const now = Date.now();
-  const mayTrigger = hasSignal && now - state.lastTriggerAt >= DEBOUNCE_MS;
+  const mayTrigger = hasSignal && workedThisTurn && !askingUser && now - state.lastTriggerAt >= DEBOUNCE_MS;
   // 先保存本轮证据，再清掉快照，避免异步投递期间下一轮消息被旧快照覆盖。
-  const workedThisTurn = state.toolUses > 0 || (data.durationMs || 0) >= IDLE_ARM_MIN_TURN_MS;
   state.lastUserText = "";
   state.toolUses = 0;
   if (mayTrigger) {
+    // 跨会话去重：Cindy 的事件不带可靠的 origin 字段，主任务与 subagent 可能各有一份
+    // 簿记（实测 sessions=2 时同一信号投了两次）。同一个用户文本指纹只投一次：
+    // 投递成功后记入 recentNudgeKeys，其他会话再遇到同一文本直接放弃。
+    const nudgeKey = `${lower.slice(0, 80)}@${Math.floor(Date.now() / 60000)}`;
+    if (recentNudgeKeys.has(nudgeKey)) return;
+    rememberNudgeKey(nudgeKey);
     const delivered = await requestNudge(
       state,
       sessionId,
@@ -462,15 +531,17 @@ async function onTurnEnd(msg) {
       turnGeneration,
     );
     if (delivered) return;
+    recentNudgeKeys.delete(nudgeKey); // 投递失败不占用去重键
   }
 
   // 投递等待期间可能已经开始了新轮次；不要让旧轮次在 await 后重新武装定时器。
   if (state.turnGeneration !== turnGeneration) return;
 
-  // 空闲兜底：本会话从未被显式信号触发过，且这一轮确实在干活。
+  // 空闲兜底：本会话从未被显式信号触发过，且这一轮确实在干活、不是在等用户拍板。
   // 优先用本轮保存下来的工具调用条数；拿不到时退回轮次时长近似。
   if (state.signalTriggered) return;
-  const shouldArmIdle = workedThisTurn || mayTrigger;
+  const shouldArmIdle =
+    !askingUser && (workedThisTurn || (data.durationMs || 0) >= IDLE_ARM_MIN_TURN_MS);
   diag.lastTurnEnd = Object.assign(diag.lastTurnEnd || {}, { armed: shouldArmIdle });
   if (!shouldArmIdle) return;
 

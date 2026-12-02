@@ -46,11 +46,22 @@ def fail(msg: str) -> None:
 
 def check_zcode_matcher(spec) -> None:
     path = REPO_ROOT / "packages/agenote-zcode/hooks/hooks.json"
+    _check_matcher_coverage(
+        spec, path, "packages/agenote-zcode/hooks/hooks.json",
+    )
+    # agenote-hooks（claude / codex / zcode 共用）：三份 hooks.json 只有变量名不同，
+    # matcher 必须逐份覆盖全部信号。
+    for name in ("hooks.claude.json", "hooks.codex.json", "hooks.zcode.json"):
+        rel = f"packages/agenote-hooks/hooks/{name}"
+        _check_matcher_coverage(spec, REPO_ROOT / rel, rel)
+
+
+def _check_matcher_coverage(spec, path: Path, label: str) -> None:
     data = json.loads(path.read_text())
     rules = data.get("hooks", {}).get("UserPromptSubmit", [])
     matchers = [r.get("matcher") for r in rules if r.get("matcher")]
     if not matchers:
-        fail("hooks.json 的 UserPromptSubmit 没有任何 matcher，无法做信号覆盖校验")
+        fail(f"{label} 的 UserPromptSubmit 没有任何 matcher，无法做信号覆盖校验")
         return
 
     # 逐条 hook 校验：只要**存在一条**规则能覆盖全部信号即可（当前就是单条）。
@@ -70,7 +81,7 @@ def check_zcode_matcher(spec) -> None:
         if not missed:
             return
     fail(
-        "hooks.json 的 UserPromptSubmit matcher 未覆盖 spec 的完成信号："
+        f"{label} 的 UserPromptSubmit matcher 未覆盖 spec 的完成信号："
         + "、".join(missed)
     )
 
@@ -154,6 +165,50 @@ def check_no_rogue_copies() -> None:
 
 
 # ══════════════════════════════════════════════════════════════
+# 4. marketplace.json 的 agenote 条目版本 = 插件 manifest 版本
+# ══════════════════════════════════════════════════════════════
+
+
+def check_marketplace_version() -> None:
+    """仓库根 .claude-plugin/marketplace.json 是 claude / codex / zcode 三宿主共用的市场。
+
+    条目 `version` 是宿主判断「有没有新版」的依据，必须与插件三份 manifest 一致；
+    条目 `name` 必须等于 manifest `name`（claude 文档：不等则按 manifest 名装不上）。
+    """
+    mkt_path = REPO_ROOT / ".claude-plugin" / "marketplace.json"
+    pkg = REPO_ROOT / "packages" / "agenote-hooks"
+    if not mkt_path.exists() or not pkg.exists():
+        return
+    mkt = json.loads(mkt_path.read_text())
+    entries = [p for p in mkt.get("plugins", []) if p.get("source") == "./packages/agenote-hooks"]
+    if len(entries) != 1:
+        fail(f"marketplace.json 应恰好有一条 source=./packages/agenote-hooks 的条目，实际 {len(entries)} 条")
+        return
+    entry = entries[0]
+    versions = {}
+    for rel in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".zcode-plugin/plugin.json"):
+        f = pkg / rel
+        if not f.exists():
+            fail(f"packages/agenote-hooks 缺 {rel}")
+            continue
+        data = json.loads(f.read_text())
+        versions[rel] = str(data.get("version"))
+        if data.get("name") != entry.get("name"):
+            fail(
+                f"{rel} 的 name={data.get('name')!r} 与 marketplace 条目 name={entry.get('name')!r} 不等"
+                f"——claude 按条目名安装，不等则报 not found"
+            )
+    if versions and len(set(versions.values())) != 1:
+        fail(f"agenote-hooks 三份 manifest 版本不一致：{versions}")
+    canonical = versions.get(".claude-plugin/plugin.json")
+    if canonical and str(entry.get("version")) != canonical:
+        fail(
+            f"marketplace.json 条目 version={entry.get('version')!r} 与 "
+            f".claude-plugin/plugin.json version={canonical!r} 不等"
+        )
+
+
+# ══════════════════════════════════════════════════════════════
 
 
 def main() -> int:
@@ -161,13 +216,14 @@ def main() -> int:
     check_zcode_matcher(spec)
     check_triggers_md(spec)
     check_no_rogue_copies()
+    check_marketplace_version()
 
     if problems:
         print("spec 一致性检查未通过：", file=sys.stderr)
         for p in problems:
             print(f"  ✗ {p}", file=sys.stderr)
         return 1
-    print("✓ hooks.json matcher / triggers.md 散文 / 副本清点 三项均与 spec 一致")
+    print("✓ hooks.json matcher / triggers.md 散文 / 副本清点 / marketplace 版本 四项均与 spec 一致")
     return 0
 
 

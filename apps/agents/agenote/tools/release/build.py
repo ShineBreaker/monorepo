@@ -40,6 +40,7 @@ COMPONENTS: dict[str, str] = {
     "agenote-hermes": "agenote-hermes",
     "agenote-skills": "agenote-skills",
     "agenote-cindy": "agenote-cindy",
+    "agenote-hooks": "agenote-hooks",
 }
 
 # 需要哪些构建工具（缺失时报错而不是静默跳过——发版漏产物比失败更糟）。
@@ -67,7 +68,12 @@ def read_version(pkg: str) -> str:
         if m:
             return m.group(1)
 
-    for rel, key in (("package.json", "version"), (".zcode-plugin/plugin.json", "version")):
+    for rel, key in (
+        ("package.json", "version"),
+        (".zcode-plugin/plugin.json", "version"),
+        (".claude-plugin/plugin.json", "version"),
+        (".codex-plugin/plugin.json", "version"),
+    ):
         f = d / rel
         if f.exists():
             return str(json.loads(f.read_text())[key])
@@ -103,7 +109,28 @@ def check_tag(tag: str, pkg: str) -> str:
             f"tag {tag} 指向提交的 {pkg} 版本是 {actual}，不一致。"
             f"核对 tag 是否打在改过版本的 release commit 上"
         )
+    if pkg == "agenote-hooks":
+        check_manifest_versions(version)
     return version
+
+
+def check_manifest_versions(version: str) -> None:
+    """agenote-hooks 三份 manifest（claude / codex / zcode）版本必须一致。
+
+    三个宿主各认自己的 manifest，任一份漂移都会让「装了哪个版本」变成三个答案。
+    真相源是 .claude-plugin/plugin.json（read_version 第一个命中），另两份必须对齐它。
+    """
+    d = REPO_ROOT / "packages" / "agenote-hooks"
+    for rel in (".codex-plugin/plugin.json", ".zcode-plugin/plugin.json"):
+        f = d / rel
+        if not f.exists():
+            die(f"agenote-hooks 缺 {rel}——三宿主各认自己的 manifest，缺一份就装不上")
+        got = str(json.loads(f.read_text()).get("version"))
+        if got != version:
+            die(
+                f"agenote-hooks/{rel} 的 version 是 {got}，与 .claude-plugin/plugin.json "
+                f"的 {version} 不一致——三份 manifest 必须同步"
+            )
 
 
 # ══════════════════════════════════════════════════════════════
@@ -305,11 +332,52 @@ def build_tarball(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
     return [archive]
 
 
+def build_agenote_pi(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
+    """Pi 扩展：两种产物。
+
+    1. `agenote-pi-<ver>.tar.gz`：传统形态，顶层 `agenote-pi/`，供 dotfiles 的
+       sync-agenote.sh 逐文件铺软链（它按「唯一顶层目录」探测，改结构会破坏它）。
+    2. `agenote-pi-<ver>-package.tar.gz`：**解包根即 Pi package 根**——
+       `package.json` + `extensions/index.ts` + `skills/agenote-{base,review,curator}/`
+       + CHANGELOG/LICENSE/README。`pi install <解包目录>` 直接可用，
+       `pi update --extensions` 接管更新。skills 从 packages/agenote-skills 现取，
+       版本随 pi 包一起走（CHANGELOG 注明），源码树里不复制一份。
+
+    pi 的 git source 不支持子目录（已核对 1.7.0 文档），monorepo 里的
+    packages/agenote-pi 装不进去，所以必须有这个「根即 package」的产物。
+    """
+    legacy = build_tarball(pkg, version, out, mtime)
+
+    src = REPO_ROOT / "packages" / pkg
+    skills_src = REPO_ROOT / "packages" / "agenote-skills"
+    archive = out / f"{pkg}-{version}-package.tar.gz"
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tf:
+        # 包文件：按 Pi package 约定，extensions/ 自动发现；package.json 声明 skills/ 与 changelog
+        for rel in (
+            "package.json",
+            "extensions/index.ts",
+            "CHANGELOG.md",
+            "LICENSE",
+            "README.md",
+            "README.zh.md",
+        ):
+            f = src / rel
+            if f.is_file():
+                _add_to_tar(tf, f, arcname=rel, mtime=mtime)
+        for skill in ("agenote-base", "agenote-review", "agenote-curator"):
+            _add_tree_to_tar(tf, skills_src / skill, arcname=f"skills/{skill}", mtime=mtime)
+    with archive.open("wb") as fh:
+        with gzip.GzipFile(filename="", fileobj=fh, mode="wb", mtime=0) as gz:
+            gz.write(raw.getvalue())
+    return [*legacy, archive]
+
+
 def build_agenote_cindy(pkg: str, version: str, out: Path, mtime: int) -> list[Path]:
+
     """Cindy ghost 插件：.cindy 是 zip，内容=git 跟踪的包文件（不含 .gitignore）。
 
-    zip 条目的日期时间规范化到 commit mtime（zip 纪元从 1980 起，
-    更早的 commit 时间一律截到 1980-01-01——这是格式限制不是错误），
+    zip 条目的日期时间规范化到 commit mtime（zip 纪元从 1980 起，    更早的 commit 时间一律截到 1980-01-01——这是格式限制不是错误），
     同一 commit 两次构建产物 sha256 一致。
     """
     import zipfile
@@ -346,11 +414,12 @@ BUILDERS = {
     "agenote": build_agenote,
     "agenote-el": build_agenote_el,
     "dsh-agenote": build_dsh_agenote,
-    "agenote-pi": build_tarball,
+    "agenote-pi": build_agenote_pi,
     "agenote-zcode": build_tarball,
     "agenote-hermes": build_tarball,
     "agenote-skills": build_tarball,
     "agenote-cindy": build_agenote_cindy,
+    "agenote-hooks": build_tarball,
 }
 
 
