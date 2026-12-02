@@ -79,6 +79,7 @@ from agenote.lint import cmd_lint
 from agenote.orgfmt import cmd_format
 from agenote.health import CARD_STALE_DAYS, cmd_health, cmd_gaps
 from agenote.doctor import cmd_doctor
+from agenote.setup import add_setup_parser, dispatch_setup
 from agenote.viz.cli import add_viz_parser, cmd_viz
 
 # 跨 agent 协同 4 件套（lazy import 到 wrapper 内，避免顶层拉起 sqlite/JSONL 依赖）
@@ -679,6 +680,18 @@ def print_help() -> None:
   extract  跨 agent 对话抽取为 Org 文件（输出到 conversations/<date>/）
             agenote extract [--source all] [--date YYYY-MM-DD] [--limit N] [--dry-run]
             --date 非空时按对话时间戳过滤（只抽该日对话）；--limit 0=不限（默认 500）
+
+  doctor   环境自诊断：外部工具/配置/KB 结构（纯只读）
+            agenote doctor [--json]
+
+  setup    为已安装的 agent 宿主安装 / 更新 agenote 插件与 skill（不碰 KB）
+            agenote setup                     探测宿主 → 多选表单 → 调各宿主原生安装命令
+            agenote setup --agent claude,pi   只处理指定宿主
+            agenote setup --yes               非交互：装全部探测到的
+            agenote setup --dry-run           只打印计划
+            agenote setup --json              只输出探测结果
+            agenote setup --update [--apply]  比对远端最新 tag，有新版则重装
+            宿主：pi claude codex zcode dsh hermes cindy（配置根 env 优先、默认目录兜底）
 
   help     显示本帮助
 
@@ -1439,6 +1452,9 @@ def _main() -> None:
         "--json", action="store_true", help="JSON 结构化输出（agent 消费）"
     )
 
+    # ── setup ──────────────────────────────────────────────────────────────
+    add_setup_parser(subparsers)
+
     # ── completions ─────────────────────────────────────────────────────────
     comp_parser = subparsers.add_parser(
         "completions", help="生成 shell 补全脚本（bash/zsh/fish）"
@@ -1514,6 +1530,8 @@ def _main() -> None:
         "context": cmd_context,
         # 状态化注入决策（写注入状态缓存，不写知识库；免 KB 锁）
         "inject": cmd_inject,
+        # 宿主插件 / skill 的安装与更新（不碰 KB；免锁）
+        "setup": dispatch_setup,
     }
     if args.command in commands:
         # 初始化上下文与后续命令参数都在同一公共错误边界内；未知异常

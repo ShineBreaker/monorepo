@@ -4,6 +4,18 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本管理遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.6] - 2026-12-03
+
+新增 `agenote setup`：探测本机装了哪些 agent 宿主，走各自**原生的**安装通道（`claude plugin install` / `codex plugin add` / `pi install` / `dsh plugin add` / `hermes plugins install`）把插件和 skill 装上，多个宿主时弹预勾选的多选表单。`agenote doctor` 顺带提示已装组件有没有新版。
+
+---
+
+### Added
+
+- `agenote setup [--agent a,b] [--yes] [--dry-run] [--json] [--update [--apply]]`：探测 → 选择 → 原生安装 → 结果报告。探测二段：`shutil.which` 或配置根存在；配置根 env 优先（`CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `DSH_HOME` / `PI_CODING_AGENT_DIR` / `HERMES_HOME`）、默认目录兜底。
+- `doctor` 新增 `plugin-updates` 项：已装组件有新版时 warn（24h 缓存节流，复用 setup 的比对逻辑）。
+- Release 构建器登记 `agenote-hooks` 组件；`agenote-pi` 另出 `-package.tar.gz`（解包根即 Pi package 根）。
+
 ## [0.2.5] - 2026-11-25
 
 只读命令不再是隐藏的写者：全量 lint 审查暴露出一组只读命令在只读挂载/沙箱下创建骨架、共享锁语义缺失、以及 orgfmt 两条格式规则互相打架永不收敛的根因，本轮一次性根治。在本机真实语料（1,149 张卡）上实测：`lint` 可修复项 495 → 0，剩余 583 条均为规则文档明示「信息性、非必须」的骨架缺失提示。

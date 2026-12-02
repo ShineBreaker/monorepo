@@ -27,11 +27,14 @@ agenote 把所有 agent 的经验收进**一个 Org 目录**：纯文本、人�
 ```bash
 uv tool install agenote
 agenote init                  # 建知识库，默认 ~/Documents/Org
+agenote setup                 # 探测本机装了哪些 agent，走各自原生通道装插件 + skill
 agenote add "标题" --body "一条经验" --category debug
 agenote search "关键词"       # 跨域搜索
 ```
 
-装上对应宿主的插件（见下表）之后就是全自动：会话开始注入简报，任务完成触发记卡。你随时可以用 Emacs 打开知识库直接改——`org agenda` 按状态列卡片，`org-refile` 移动它们。它是你的文件，不是 agent 的黑盒。
+`agenote setup` 会找出本机的 Claude Code / Codex / ZCode / Pi / DSH / Hermes / Cindy（配置根**先看环境变量再退默认目录**，`CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `DSH_HOME` 之类都认），多个宿主时弹一张预勾选的多选表单，然后调**宿主自己的安装命令**——`claude plugin install`、`codex plugin add`、`pi install`、`dsh plugin add`……而不是替你铺文件。`agenote setup --update --apply` 更新，`agenote doctor` 顺带提示有没有新版。
+
+装上之后就是全自动：会话开始注入简报，任务真正做完（不是被打断、不是在等你拍板）时提醒 agent 留痕。你随时可以用 Emacs 打开知识库直接改——`org agenda` 按状态列卡片，`org-refile` 移动它们。它是你的文件，不是 agent 的黑盒。
 
 ## 适合谁 / 不适合谁
 
@@ -41,17 +44,19 @@ agenote search "关键词"       # 跨域搜索
 
 ## 组件
 
-monorepo，7 个组件共用一套语义真相源，各自独立发版（[ADR 0005](docs/adr/0005-monorepo-unify-seven-components.md)）：
+monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 0005](docs/adr/0005-monorepo-unify-seven-components.md)）：
 
 | 组件 | 是什么 | 发布渠道 |
 | --- | --- | --- |
 | [`packages/agenote`](packages/agenote/) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` |
 | [`packages/agenote-el`](packages/agenote-el/) | Emacs 插件，纯 CLI 适配层 | ELPA tar |
-| [`packages/agenote-zcode`](packages/agenote-zcode/) | ZCode 插件（hooks 注入 + 完成信号） | Release tar.gz |
-| [`packages/agenote-pi`](packages/agenote-pi/) | omp 单文件 TypeScript 扩展 | Release tar.gz |
+| [`packages/agenote-hooks`](packages/agenote-hooks/) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（仓库根 `.claude-plugin/`） |
+| [`packages/agenote-cindy`](packages/agenote-cindy/) | Cindy ghost 插件 | `.cindy` zip |
+| [`packages/agenote-pi`](packages/agenote-pi/) | Pi 扩展，标准 Pi package（随包带三个 skill） | `pi install` / Release tar.gz |
 | [`packages/agenote-hermes`](packages/agenote-hermes/) | hermes Python 插件 | Release tar.gz |
 | [`packages/dsh-agenote`](packages/dsh-agenote/) | DSH cordis bundle（npm） | npm `dsh-agenote` |
 | [`packages/agenote-skills`](packages/agenote-skills/) | 3 个 agent skill（base / curator / review），行为规范的载体 | Release tar.gz |
+| [`packages/agenote-zcode`](packages/agenote-zcode/) | 旧 ZCode 插件，已由 `agenote-hooks` 覆盖，保留给已部署用户 | Release tar.gz |
 
 ## 文档
 
@@ -59,6 +64,8 @@ monorepo，7 个组件共用一套语义真相源，各自独立发版（[ADR 00
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境与 commit 规范
 - [AGENTS.md](AGENTS.md) — monorepo 规范本体（改代码前必读）
 - [docs/adr/](docs/adr/) — 跨组件架构决策
+- [docs/PLUGIN_CAPABILITIES.md](docs/PLUGIN_CAPABILITIES.md) — 各宿主插件功能基线与豁免记录
+- [docs/SETUP_AND_PLUGIN_CHANNELS.md](docs/SETUP_AND_PLUGIN_CHANNELS.md) — 各宿主原生安装通道调研（2026-12）
 - [CONTEXT.md](CONTEXT.md) — 领域术语：卡片、记忆条目、reconcile 是什么
 
 ## License

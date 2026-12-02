@@ -42,7 +42,7 @@ pip install --user git+https://github.com/ShineBreaker/agenote.git
 
 | 命令          | 用途                                                             |
 | ------------- | ---------------------------------------------------------------- |
-| `agenote`     | 主 CLI（37 个子命令）：卡片、检索、记忆、策展、跨 agent 协同     |
+| `agenote`     | 主 CLI（38 个子命令）：卡片、检索、记忆、策展、跨 agent 协同、宿主插件安装 |
 | `agenote-cli` | 轻量 shim，供 pi 扩展调用，只透传 `health` 与 `context`         |
 | `orgfmt`      | 通用 org-mode 格式化 CLI（共享 agenote 库）                      |
 
@@ -58,7 +58,9 @@ pip install --user git+https://github.com/ShineBreaker/agenote.git
 
 **跨 agent** `reconcile` 从外部 agent 记忆抽取已沉淀经验进只读索引，`dream` 发现知识库未覆盖的高频主题，`distill` 聚类出候选工作流，`extract` 把原始对话抽成 org 文件。
 
-**维护** `init` 建库，`commit` 提交 KB 变更，`config` 管配置，`doctor` 做环境自诊断（含宿主记忆开关检测与 kb-secrets 审计），`completions` 生成 Shell 补全，`viz` 出 HTML 可视化。
+**维护** `init` 建库，`commit` 提交 KB 变更，`config` 管配置，`doctor` 做环境自诊断（含宿主记忆开关检测、kb-secrets 审计与已装组件更新提示），`completions` 生成 Shell 补全，`viz` 出 HTML 可视化。
+
+**宿主插件** `setup` 探测本机装了哪些 agent 宿主（Claude Code / Codex / ZCode / Pi / DSH / Hermes / Cindy），走**各自原生的安装命令**把插件与三个 skill 装上；多个宿主时弹预勾选的多选表单（↑↓ 空格 回车），非交互环境用 `--agent a,b` 或 `--yes`。`--update [--apply]` 比对远端最新 tag 更新，`--dry-run` 只看计划，`--json` 只出探测结果。配置根**先看环境变量再退默认目录**（`CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `DSH_HOME` / `PI_CODING_AGENT_DIR` / `HERMES_HOME`），dotfiles 把它们 XDG 化了也认得。各宿主的原生通道与证据见 [`docs/SETUP_AND_PLUGIN_CHANNELS.md`](../../../docs/SETUP_AND_PLUGIN_CHANNELS.md)。
 
 多 agent 并发写入安全：变更类命令持进程级 KB 独占锁（flock，超时可配置，默认 10 s），只读命令在已有锁文件时取共享锁（缺失锁文件不创建），落盘走原子写（tmp + rename），同秒 `add` 自动追加 ID 序号防覆盖。`context` 是零写盘的注入通道，保持免锁。
 

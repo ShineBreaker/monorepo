@@ -54,6 +54,7 @@ COMMANDS: dict[str, str] = {
     "scan-memories": "只读扫描各 agent 记忆库",
     "context": "生成注入简报（只读免锁）",
     "inject": "状态化注入决策（宿主插件调用）",
+    "setup": "为已安装的 agent 宿主安装 / 更新 agenote 插件与 skill",
     "completions": "生成 shell 补全脚本",
 }
 

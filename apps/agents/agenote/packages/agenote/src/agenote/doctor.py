@@ -292,6 +292,7 @@ def run_checks() -> list[dict]:
     checks.append(_check_kb_secrets())
     checks.append(_check_memory_entry_budget())
     checks.extend(_host_memory_checks())
+    checks.extend(_check_plugin_updates())
     return checks
 
 
@@ -480,6 +481,95 @@ def _check_dual_channel() -> dict:
         "name": "dual-channel", "status": "ok",
         "detail": "无双通道并存（投影 targets 空或注入关闭）", "section": _HOST_SECTION,
     }
+
+
+def _check_plugin_updates() -> list[dict]:
+    """已装宿主插件有没有新版（setup --update 的只读版，24h 节流）。
+
+    比对逻辑复用 setup.installed_version / latest_tag，保证 doctor 与 setup 给出
+    同一个答案。网络失败静默跳过——doctor 是纯只读诊断，不能因为离线就报错。
+    """
+    from agenote.setup import (
+        _remote_tags_cached,
+        _ver_key,
+        detect_all,
+        installed_version,
+        latest_tag,
+    )
+
+    try:
+        cache = _update_check_cache()
+        if cache is not None:
+            return [_update_check_result(cache)]
+        tags = _remote_tags_cached()
+        det = [d for d in detect_all() if d.installed]
+        outdated: list[str] = []
+        for d in det:
+            pkg = d.host.package
+            latest = latest_tag(pkg, tags)
+            local = installed_version(d, dict(os.environ))
+            if not latest or not local:
+                continue
+            latest_v = latest[len(pkg) + 2:]
+            if _ver_key(local) < _ver_key(latest_v):
+                outdated.append(f"{d.host.display} {local}→{latest_v}")
+        result = {
+            "name": "plugin-updates",
+            "status": "warn" if outdated else "ok",
+            "detail": ("有新版: " + "; ".join(outdated)) if outdated else "已装组件均为最新",
+            "affects": "运行 agenote setup --update --apply 更新" if outdated else "",
+        }
+        _write_update_check_cache(outdated)
+        return [result]
+    except Exception:
+        return [{
+            "name": "plugin-updates", "status": "ok",
+            "detail": "跳过（离线或宿主未装）",
+        }]
+
+
+_UPDATE_CACHE = "plugin-update-check.json"
+
+
+def _update_check_cache_path() -> Path:
+    import os
+    base = os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
+    return Path(base).expanduser() / "agenote" / "setup" / _UPDATE_CACHE
+
+
+def _update_check_cache() -> dict | None:
+    """24h 内检查过就用缓存；返回 None 表示要现查。"""
+    import json
+    import time
+    p = _update_check_cache_path()
+    try:
+        data = json.loads(p.read_text())
+        if time.time() - float(data.get("at", 0)) < 86400:
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _update_check_result(cache: dict) -> dict:
+    outdated = cache.get("outdated", [])
+    return {
+        "name": "plugin-updates",
+        "status": "warn" if outdated else "ok",
+        "detail": ("有新版: " + "; ".join(outdated)) if outdated else "已装组件均为最新",
+        "affects": "运行 agenote setup --update --apply 更新" if outdated else "",
+    }
+
+
+def _write_update_check_cache(outdated: list[str]) -> None:
+    import json
+    import time
+    p = _update_check_cache_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"at": time.time(), "outdated": outdated}))
+    except OSError:
+        pass
 
 
 def _host_memory_checks() -> list[dict]:
