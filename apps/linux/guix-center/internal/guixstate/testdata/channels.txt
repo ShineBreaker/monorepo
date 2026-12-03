@@ -1,0 +1,25 @@
+Generation 149	Dec 03 2026 23:55:50	(current)
+  guix ee51a3f
+    repository URL: https://git.guix.gnu.org/guix.git
+    branch: master
+    commit: ee51a3fdc1cc768ec71172ecd488167a5f095181
+  bluebox db72ed9
+    repository URL: https://codeberg.org/lapislazuli/bluebox
+    branch: main
+    commit: db72ed92aca17d4ca7b85e6bd6ee3c210c7cb2ae
+  jeans ec72b5c
+    repository URL: https://github.com/ShineBreaker/jeans.git
+    branch: main
+    commit: ec72b5c2e46168f4b98889377391c9b11aa88013
+  nonguix c34986e
+    repository URL: https://gitlab.com/nonguix/nonguix
+    branch: master
+    commit: c34986e6b23c50844cf7153596322a1e89714640
+  nosd c8a56a6
+    repository URL: https://github.com/nosDshell/nosd-pkgs
+    branch: main
+    commit: c8a56a6481f1c1d9674cb90181ed36d7fd8aeb4c
+  rosenthal 2f77ce5
+    repository URL: https://codeberg.org/hako/rosenthal.git
+    branch: trunk
+    commit: 2f77ce5db22111c182ea9168b97f8ea23ab526c8

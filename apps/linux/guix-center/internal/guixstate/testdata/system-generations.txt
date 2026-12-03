@@ -1,0 +1,99 @@
+Generation 829	Dec 01 2026 20:18:12
+  file name: /var/guix/profiles/system-829-link
+  canonical file name: /gnu/store/z5vcyhnzv1pnp22ddgmryxcpyvdmyx58-system
+  label: GNU with Linux-Cachyos 7.3.5-2
+  bootloader: grub-efi-removable-bootloader
+  root device: label: "tmpfs"
+  kernel: /gnu/store/6xsp6fzmy8cji2f03h8j5alhvm16zwn9-linux-cachyos-7.3.5-2/bzImage
+  channels:
+    guix:
+      repository URL: https://git.guix.gnu.org/guix.git
+      branch: master
+      commit: 5cea8de04500ba7904e02ee7b53178fb06856e13
+    bluebox:
+      repository URL: https://codeberg.org/lapislazuli/bluebox
+      branch: main
+      commit: db72ed92aca17d4ca7b85e6bd6ee3c210c7cb2ae
+    jeans:
+      repository URL: https://github.com/ShineBreaker/jeans.git
+      branch: main
+      commit: 09bcd3f555fa2741905dd68dfdb247e15b60d3b0
+    nonguix:
+      repository URL: https://gitlab.com/nonguix/nonguix
+      branch: master
+      commit: 6b8897cd6f3223b158c070cdc9cc638279f8c337
+    nosd:
+      repository URL: https://github.com/nosDshell/nosd-pkgs
+      branch: main
+      commit: c8a56a6481f1c1d9674cb90181ed36d7fd8aeb4c
+    rosenthal:
+      repository URL: https://codeberg.org/hako/rosenthal.git
+      branch: trunk
+      commit: 2f77ce5db22111c182ea9168b97f8ea23ab526c8
+  configuration file: /gnu/store/w15lkcmnvxmc9bqzvl563ixdizq2qvam-configuration.scm
+Generation 830	Dec 01 2026 22:10:52
+  file name: /var/guix/profiles/system-830-link
+  canonical file name: /gnu/store/ysykrlhn0k0fsc0p1nddaa8vhm6gqnva-system
+  label: GNU with Linux-Cachyos 7.3.5-2
+  bootloader: grub-efi-removable-bootloader
+  root device: label: "tmpfs"
+  kernel: /gnu/store/6xsp6fzmy8cji2f03h8j5alhvm16zwn9-linux-cachyos-7.3.5-2/bzImage
+  channels:
+    guix:
+      repository URL: https://git.guix.gnu.org/guix.git
+      branch: master
+      commit: 5cea8de04500ba7904e02ee7b53178fb06856e13
+    bluebox:
+      repository URL: https://codeberg.org/lapislazuli/bluebox
+      branch: main
+      commit: db72ed92aca17d4ca7b85e6bd6ee3c210c7cb2ae
+    jeans:
+      repository URL: https://github.com/ShineBreaker/jeans.git
+      branch: main
+      commit: 09bcd3f555fa2741905dd68dfdb247e15b60d3b0
+    nonguix:
+      repository URL: https://gitlab.com/nonguix/nonguix
+      branch: master
+      commit: 6b8897cd6f3223b158c070cdc9cc638279f8c337
+    nosd:
+      repository URL: https://github.com/nosDshell/nosd-pkgs
+      branch: main
+      commit: c8a56a6481f1c1d9674cb90181ed36d7fd8aeb4c
+    rosenthal:
+      repository URL: https://codeberg.org/hako/rosenthal.git
+      branch: trunk
+      commit: 2f77ce5db22111c182ea9168b97f8ea23ab526c8
+  configuration file: /gnu/store/ax63s4l5gp319mhi3cv5900w58yvfcmb-configuration.scm
+Generation 831	Dec 02 2026 20:30:08	(current)
+  file name: /var/guix/profiles/system-831-link
+  canonical file name: /gnu/store/02m6lshrxinh91qzn1f04h098xg7l3in-system
+  label: GNU with Linux-Cachyos 7.3.5-2
+  bootloader: grub-efi-removable-bootloader
+  root device: label: "tmpfs"
+  kernel: /gnu/store/6xsp6fzmy8cji2f03h8j5alhvm16zwn9-linux-cachyos-7.3.5-2/bzImage
+  channels:
+    guix:
+      repository URL: https://git.guix.gnu.org/guix.git
+      branch: master
+      commit: 5cea8de04500ba7904e02ee7b53178fb06856e13
+    bluebox:
+      repository URL: https://codeberg.org/lapislazuli/bluebox
+      branch: main
+      commit: db72ed92aca17d4ca7b85e6bd6ee3c210c7cb2ae
+    jeans:
+      repository URL: https://github.com/ShineBreaker/jeans.git
+      branch: main
+      commit: 1d5f04e81ab8900de87525c15be80edcb683eac1
+    nonguix:
+      repository URL: https://gitlab.com/nonguix/nonguix
+      branch: master
+      commit: 6b8897cd6f3223b158c070cdc9cc638279f8c337
+    nosd:
+      repository URL: https://github.com/nosDshell/nosd-pkgs
+      branch: main
+      commit: c8a56a6481f1c1d9674cb90181ed36d7fd8aeb4c
+    rosenthal:
+      repository URL: https://codeberg.org/hako/rosenthal.git
+      branch: trunk
+      commit: 2f77ce5db22111c182ea9168b97f8ea23ab526c8
+  configuration file: /gnu/store/6yw5pnkm4pq4xz3ir7y7mlbm6rnncdz0-configuration.scm
