@@ -103,27 +103,31 @@ type Options struct {
 
 // Collect gathers everything it can within each source's timeout and
 // returns it, with Errors naming what failed. ctx bounds the whole.
-func Collect(ctx context.Context, opts Options) *Snapshot { return nil }
+func Collect(ctx context.Context, opts Options) *Snapshot { return collect(ctx, opts) }
 
 // Generations lists the generations of a layer, newest first, from
 // `guix system|home list-generations`, parsing the number, time, label,
 // the channels and the "配置文件"/"Config file" path.
-func Generations(ctx context.Context, layer Layer) ([]Generation, error) { return nil, nil }
+func Generations(ctx context.Context, layer Layer) ([]Generation, error) {
+	return generations(ctx, layer)
+}
 
 // Channels describes the current guix profile from `guix describe`.
-func Channels(ctx context.Context) ([]ChannelCommit, error) { return nil, nil }
+func Channels(ctx context.Context) ([]ChannelCommit, error) { return channels(ctx) }
 
 // Installed lists a profile's packages from `guix package -p PROFILE -I`.
-func Installed(ctx context.Context, profile string) ([]InstalledPackage, error) { return nil, nil }
+func Installed(ctx context.Context, profile string) ([]InstalledPackage, error) {
+	return installed(ctx, profile)
+}
 
 // FreeSpace reports the free bytes of the store's file system.
-func FreeSpace() (uint64, error) { return 0, nil }
+func FreeSpace() (uint64, error) { return freeSpace() }
 
 // ReadParams reads /run/current-system/parameters and the hostname.
-func ReadParams() Params { return Params{} }
+func ReadParams() Params { return readParams() }
 
 // UserServices lists the user's Shepherd services from `herd status`.
-func UserServices(ctx context.Context) ([]Service, error) { return nil, nil }
+func UserServices(ctx context.Context) ([]Service, error) { return userServices(ctx) }
 
 // SystemServices lists the system's Shepherd services; it needs the
 // privileged helper, so it takes a runner that executes one command.
@@ -132,12 +136,14 @@ type Runner interface {
 }
 
 // SystemServicesOf lists system services through a privileged runner.
-func SystemServicesOf(ctx context.Context, r Runner) ([]Service, error) { return nil, nil }
+func SystemServicesOf(ctx context.Context, r Runner) ([]Service, error) {
+	return systemServicesOf(ctx, r)
+}
 
 // PowerProfile reads the current power profile.
-func PowerProfile(ctx context.Context) (string, error) { return "", nil }
+func PowerProfile(ctx context.Context) (string, error) { return powerProfile(ctx) }
 
 // GuixPath returns the absolute path of the guix that should run the
 // pipeline: the user's current profile's binary (~/.config/guix/current/bin/guix)
 // when it exists, else the one on PATH.
-func GuixPath() string { return "" }
+func GuixPath() string { return guixPath() }

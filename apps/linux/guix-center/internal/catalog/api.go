@@ -83,22 +83,24 @@ type Cache struct {
 
 // New makes a client of the API rooted at base (DefaultBase when empty),
 // with requests cancelled after timeout (8 s when 0) and answers cached.
-func New(base string, cache *Cache, timeout time.Duration) *Client { return nil }
+func New(base string, cache *Cache, timeout time.Duration) *Client {
+	return newClient(base, cache, timeout)
+}
 
 // SearchPackages queries the directory; query is trimmed and must not
 // be empty. Results are cached by (query, page, limit).
 func (c *Client) SearchPackages(ctx context.Context, query string, page, limit int) (Page[Package], error) {
-	return Page[Package]{}, nil
+	return searchPackages(c, ctx, query, page, limit)
 }
 
 // SearchServices is SearchPackages for services.
 func (c *Client) SearchServices(ctx context.Context, query string, page, limit int) (Page[Service], error) {
-	return Page[Service]{}, nil
+	return searchServices(c, ctx, query, page, limit)
 }
 
 // SearchChannels is SearchPackages for channels.
 func (c *Client) SearchChannels(ctx context.Context, query string, page, limit int) (Page[Channel], error) {
-	return Page[Channel]{}, nil
+	return searchChannels(c, ctx, query, page, limit)
 }
 
 // StripTexinfo removes the Texinfo marks of a description: @code{…},
@@ -106,29 +108,29 @@ func (c *Client) SearchChannels(ctx context.Context, query string, page, limit i
 // text, or the url), @url{…}, @email{…}, @abbr{…}, @footnote{…} (removed),
 // @point @bullet @minus and the like replaced by their characters, and
 // "@@" by "@".
-func StripTexinfo(s string) string { return "" }
+func StripTexinfo(s string) string { return stripTexinfo(s) }
 
 // ChannelOf returns the channel of a module path: "guix" for "gnu …",
 // otherwise the first segment ("nongnu …" is "nongnu", "rosenthal …" is
 // "rosenthal").
-func ChannelOf(module string) string { return "" }
+func ChannelOf(module string) string { return channelOf(module) }
 
 // CategoryOf returns the last segment of a module path, "games" of
 // "gnu packages games", which with ChannelOf is the two-level clustering
 // the interface groups by.
-func CategoryOf(module string) string { return "" }
+func CategoryOf(module string) string { return categoryOf(module) }
 
 // IsHomeModule reports whether a service module is a home service's, as
 // "gnu home services …" is.
-func IsHomeModule(module string) bool { return false }
+func IsHomeModule(module string) bool { return isHomeModule(module) }
 
 // ServiceType is the symbol of a service: "openssh-service-type" of
 // "openssh".
-func ServiceType(name string) string { return "" }
+func ServiceType(name string) string { return serviceType(name) }
 
 // ConfigurationType is the configuration record of a service when it has
 // one: "openssh-configuration" of "openssh"; "" when the directory knows
 // of none. The knowledge is a built-in table of the services of the
 // guix channel and the common third-party ones; it is a hint for the
 // "needs configuration" marking, not a proof.
-func ConfigurationType(name string) string { return "" }
+func ConfigurationType(name string) string { return configurationType(name) }
