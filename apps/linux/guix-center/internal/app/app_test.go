@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
 // writeFixture makes a minimal pure-Scheme repository like the SPEC's
@@ -196,4 +199,58 @@ func TestPending(t *testing.T) {
 	if !strings.Contains(pending.SystemDiff, "ripgrep") && !strings.Contains(pending.SystemDiff, "git") {
 		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.SystemDiff)
 	}
+}
+
+func TestPasswordRoundtrip(t *testing.T) {
+	a := New()
+	done := make(chan string, 1)
+	go func() {
+		pw, err := a.askPassword(privPrompt())
+		if err != nil {
+			t.Errorf("askPassword: %v", err)
+		}
+		done <- pw
+	}()
+	// wait for the request to appear
+	for range 1000 {
+		_, _, pending := a.PasswordRequest()
+		if pending {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	argv, reason, pending := a.PasswordRequest()
+	if !pending {
+		t.Fatal("no pending password request")
+	}
+	if len(argv) == 0 || argv[0] != "guix" {
+		t.Errorf("argv = %v", argv)
+	}
+	if reason != "polkit 不可用" {
+		t.Errorf("reason = %q", reason)
+	}
+	a.AnswerPassword("hunter2")
+	if pw := <-done; pw != "hunter2" {
+		t.Errorf("password = %q", pw)
+	}
+	// cancel path
+	done2 := make(chan error, 1)
+	go func() {
+		_, err := a.askPassword(privPrompt())
+		done2 <- err
+	}()
+	for range 1000 {
+		if _, _, pending := a.PasswordRequest(); pending {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	a.AnswerPassword("")
+	if err := <-done2; err == nil {
+		t.Error("cancel should be an error")
+	}
+}
+
+func privPrompt() priv.Prompt {
+	return priv.Prompt{Argv: []string{"guix", "system", "reconfigure", "config.scm"}, Reason: "polkit 不可用"}
 }
