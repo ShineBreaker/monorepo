@@ -1,0 +1,299 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/shinebreaker/guix-center/locales"
+)
+
+// configState is what the config pages keep between frames.
+type configState struct {
+	softwareQuery  string
+	serviceQuery   string
+	softwareFocus  string // the collection a search result will be added to, "" for the suggestion
+	serviceFocus   string
+	fileQuery      string
+	fileSelected   int
+	files          ui.ListState
+	code           *editor.State
+	codePath       string
+	landingOpen    bool
+	landingChoices []string
+	landingPick    string
+	pendingDiscard bool
+}
+
+func defaultConfigState() configState { return configState{} }
+
+// pageSoftware: the catalog search on top, the package collections below.
+func (s *Shell) pageSoftware(c *ui.Context) {
+	t := c.Theme()
+	results := s.src.Search("packages", s.config.softwareQuery)
+	collections := s.src.Collections()
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
+					if ui.Button(c, locales.ActionSearch()).Clicked() {
+						s.searchNow("packages")
+					}
+				})
+				if s.config.softwareQuery == "" {
+					desc(c, locales.GetAppsEmpty())
+				}
+				for _, r := range results {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+								ui.Text(c, r.Name).Bold()
+								ui.Text(c, r.Version).FontSize(12).TextColor(t.TextMuted)
+								chip(c, r.Channel, "")
+								if r.Category != "" {
+									ui.Text(c, r.Category).FontSize(12).TextColor(t.TextMuted)
+								}
+							})
+							ui.Text(c, r.Synopsis).FontSize(13).Wrap()
+						})
+						if r.Added {
+							chip(c, locales.CatalogAdded(), "ok")
+						} else if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+							s.addFromCatalog("packages", r)
+						}
+					})
+					ui.Divider(c)
+				}
+			})
+			sectionTitle(c, locales.SectionCollections())
+			if len(collections) == 0 {
+				card(c, "", "", func() { desc(c, locales.NoCollections()) })
+			}
+			for _, col := range collections {
+				if col.Kind != "packages" {
+					continue
+				}
+				s.collectionCard(c, col, "packages")
+			}
+			ui.Column(c).Height(20)
+		})
+	})
+}
+
+// pageServices: service collections as switchable rows, plus the catalog.
+func (s *Shell) pageServices(c *ui.Context) {
+	results := s.src.Search("services", s.config.serviceQuery)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+			card(c, locales.AddService(), locales.AddServiceHint(), func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
+					if ui.Button(c, locales.ActionSearch()).Clicked() {
+						s.searchNow("services")
+					}
+				})
+				for _, r := range results {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+								ui.Text(c, r.Name).Bold()
+								chip(c, r.Channel, "")
+								if r.NeedsConfig {
+									chip(c, locales.ServiceNeedsConfig(), "warn")
+								}
+							})
+							ui.Text(c, r.Synopsis).FontSize(13).Wrap()
+						})
+						if r.Added {
+							chip(c, locales.CatalogAdded(), "ok")
+						} else if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+							s.addFromCatalog("services", r)
+						}
+					})
+					ui.Divider(c)
+				}
+			})
+			for _, col := range s.src.Collections() {
+				if col.Kind != "services" {
+					continue
+				}
+				s.collectionCard(c, col, "services")
+			}
+			ui.Column(c).Height(20)
+		})
+	})
+}
+
+// collectionCard draws one collection: groups of items with remove or a
+// switch, and the layer badge.
+func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
+	t := c.Theme()
+	card(c, col.Title, col.Doc, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			chip(c, locales.LayerName(col.Layer), "")
+			chip(c, locales.KindName(col.Kind), "")
+			if col.Channel != "" {
+				ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
+			}
+			ui.Row(c).Grow(1)
+			if ui.Button(c, locales.ActionOpenFile()).Clicked() {
+				s.router.Push("/config/files?path=" + col.ID)
+			}
+		})
+		for _, g := range col.Groups {
+			if g.Label != "" {
+				ui.Text(c, g.Label).FontSize(12).Bold().TextColor(t.TextMuted)
+			}
+			for _, it := range g.Items {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 0).Children(func() {
+					if kind == "services" {
+						on := it.On
+						if ui.Switch(c, &on).Changed() {
+							s.setToggle(col.ID, it.Text, on)
+						}
+					}
+					ui.Column(c).Grow(1).Gap(1).Children(func() {
+						ui.Text(c, it.Text)
+						if it.Note != "" {
+							ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						}
+					})
+					if !it.On && kind == "services" {
+						chip(c, locales.ItemDisabled(), "warn")
+					}
+					if ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
+						s.removeItem(col.ID, it.Text)
+					}
+				})
+			}
+		}
+		if col.Count == 0 {
+			desc(c, locales.CollectionEmpty())
+		}
+	})
+}
+
+// pageFields: scalar cards for a group.
+func (s *Shell) pageFields(c *ui.Context, group string) {
+	fields := s.src.Fields(group)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+			if len(fields) == 0 {
+				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				return
+			}
+			for _, f := range fields {
+				title, doc := f.Title, f.Doc
+				card(c, title, doc, func() {
+					switch f.Kind {
+					case "bool":
+						on := f.Value == "#t"
+						ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+							if ui.Switch(c, &on).Changed() {
+								s.setField(f.ID, on)
+							}
+							ui.Text(c, locales.FieldValue(ofBool(on))).TextColor(c.Theme().TextMuted)
+						})
+					case "enum":
+						v := f.Value
+						if ui.Select(c, &v, f.Options).Changed() {
+							s.setFieldText(f.ID, v)
+						}
+					case "string-list":
+						desc(c, locales.FieldStringList(f.Value))
+					default:
+						v := f.Value
+						if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
+							s.setFieldText(f.ID, v)
+						}
+					}
+				})
+			}
+			ui.Column(c).Height(20)
+		})
+	})
+}
+
+// pageFiles: file tree on the left, the editor on the right.
+func (s *Shell) pageFiles(c *ui.Context) {
+	ov := s.src.Overview()
+	oldTitle, newTitle, oldText, newText := s.src.DiffText()
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).FillHeight().Width(280).Padding(12, 12, 12, 12).Gap(8).Children(func() {
+			ui.TextInput(c, &s.config.fileQuery).FillWidth()
+			if ov.RepoPath == "" {
+				desc(c, locales.StatusNoRepo())
+			}
+			files := s.src.Files(s.config.fileQuery)
+			s.config.files.Selected = &s.config.fileSelected
+			ui.Table(c, &s.config.files, []ui.TableColumn{{Title: locales.ColFile()}}, len(files), func(row, col int) {
+				ui.Text(c, files[row]).NoWrap().Ellipsis("…")
+			}).FillWidth().Grow(1).OnChange(func() {
+				if s.config.fileSelected < len(files) {
+					s.config.codePath = ""
+					s.config.code = nil
+				}
+			})
+		})
+		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Children(func() {
+			if s.config.codePath == "" && oldText != "" {
+				cardFill(c, "", "", func() { s.diffView(c, oldTitle, newTitle, oldText, newText) })
+			} else {
+				cardFill(c, s.config.codePath, "", func() { editor.View(c, s.editor()).Grow(1).FillWidth() })
+			}
+		})
+	})
+}
+
+// editor lazily makes the editor state for the selected file.
+func (s *Shell) editor() *editor.State {
+	if s.config.code == nil {
+		files := s.src.Files(s.config.fileQuery)
+		path := ""
+		if s.config.fileSelected < len(files) {
+			path = files[s.config.fileSelected]
+		}
+		path, text := s.src.File(path)
+		buf := editor.NewBuffer(text)
+		buf.SetLanguage(schemeLanguage())
+		s.config.code = &editor.State{Buffer: buf}
+		s.config.codePath = path
+	}
+	return s.config.code
+}
+
+func ofBool(b bool) string {
+	if b {
+		return "#t"
+	}
+	return "#f"
+}
+
+// searchNow, addFromCatalog, setToggle, removeItem, setField and
+// setFieldText are the page actions; they go through the landing dialog
+// for additions.
+func (s *Shell) searchNow(kind string)                       {}
+func (s *Shell) addFromCatalog(kind string, r CatalogResult) {}
+func (s *Shell) setToggle(coll, item string, on bool)        {}
+func (s *Shell) removeItem(coll, item string)                {}
+func (s *Shell) setField(id string, on bool)                 {}
+func (s *Shell) setFieldText(id, value string)               {}
+
+func iconSliders() *ui.SVG { return iconConfig }
+
+// trimList is a helper for fake data.
+func trimList(items []string) []string {
+	out := items[:0]
+	for _, it := range items {
+		if strings.TrimSpace(it) != "" {
+			out = append(out, it)
+		}
+	}
+	return out
+}

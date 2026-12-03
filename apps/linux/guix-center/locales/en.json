@@ -3,7 +3,164 @@
   "appName": "Guix Center",
   "navDeploy": "Deploy",
   "navConfig": "Config",
+  "navSoftware": "Software",
+  "navServices": "Services",
+  "navSystem": "System",
+  "navNetwork": "Network",
+  "navDesktop": "Desktop",
   "navFiles": "Files",
   "navSettings": "Settings",
-  "pageNotImplemented": "This page is still being built."
+  "pageNotImplemented": "This page is still being built.",
+  "pageNotFound": "No such page.",
+  "tabName": "{id, select, current {Current} pending {Pending} history {History} channels {Channels} maintenance {Maintenance} other {{id}}}",
+  "tabPending": "Pending",
+  "tabHistory": "History",
+  "tabChannels": "Channels",
+  "tabMaintenance": "Maintenance",
+  "layerName": "{id, select, system {System} home {Home} other {{id}}}",
+  "kindName": "{id, select, packages {Packages} services {Services} strings {Strings} alist {Key-value} users {Users} channels {Channels} other {{id}}}",
+  "elevationName": "{id, select, auto {Automatic} polkit {polkit only} password {Password dialog} other {{id}}}",
+  "statusNoRepo": "No config repository open",
+  "statusUpToDate": "Up to date",
+  "pendingCount": "{n, plural, one {# pending change} other {# pending changes}}",
+  "uncommittedCount": "{n, plural, one {# uncommitted file} other {# uncommitted files}}",
+  "channelBehind": "{n, plural, one {channels # commit ahead of the system} other {channels # commits ahead of the system}}",
+  "systemGeneration": "System generation {n}",
+  "homeGeneration": "Home generation {n}",
+  "applyHint": "{n, plural, =0 {Config matches the current generation} one {# change will be applied} other {# changes will be applied}}",
+  "actionApply": "Apply changes",
+  "actionApplyHome": "Apply Home only",
+  "actionRefresh": "Refresh",
+  "actionCancel": "Cancel",
+  "actionCommit": "Save to Git",
+  "actionDiscard": "Discard changes",
+  "actionCompare": "Compare",
+  "actionRollback": "Roll back to this generation",
+  "actionPull": "Update channels",
+  "actionLockChannels": "Lock current channels",
+  "actionGC": "Garbage-collect store",
+  "actionPrune": "Delete old generations",
+  "actionLocateUpdate": "Update locate index",
+  "actionSearch": "Search",
+  "actionAdd": "Add",
+  "actionRemove": "Remove",
+  "actionOpenFile": "View file",
+  "actionOpenRepo": "Open",
+  "tileChannels": "Channels",
+  "channelLockedIn": "locked at {commit}",
+  "tileStore": "Store",
+  "tileStoreNote": "free on the /gnu/store file system",
+  "tileRepo": "Config repository",
+  "repoState": "{n, plural, =0 {no uncommitted changes} one {# uncommitted file} other {# uncommitted files}}",
+  "tileElevation": "Elevation",
+  "tileElevationNote": "polkit first, password dialog as fallback; for rebuild, roll-back and GC",
+  "sectionRecentJobs": "Recent jobs",
+  "noJobs": "No job has run yet.",
+  "jobDone": "Done",
+  "jobFailed": "Failed",
+  "jobRunning": "Running",
+  "jobCancelled": "Cancelled",
+  "jobShow": "Show output",
+  "jobHide": "Hide output",
+  "jobPreparing": "Preparing…",
+  "justNow": "just now",
+  "minutesAgo": "{n} min ago",
+  "hoursAgo": "{n} h ago",
+  "sectionConfigDiff": "Config diff",
+  "configDiffHint": "The bundle as it would be built now against the current generation's configuration.scm.",
+  "sectionGit": "Save to Git",
+  "gitHint": "Changes in the config repository. Committing saves a version; it does not apply anything.",
+  "gitClean": "The working tree is clean.",
+  "gitStaged": "staged",
+  "gitUnstaged": "unstaged",
+  "gitUntracked": "untracked",
+  "pendingExplain": "“Apply changes” checks the config, dry-runs, builds, then reconfigures the system; it asks for your password or fingerprint. If something goes wrong, roll back in History.",
+  "colNumber": "Number",
+  "colTime": "Time",
+  "colLabel": "Label",
+  "colChannels": "Channels",
+  "colName": "Name",
+  "colUrl": "URL",
+  "colBranch": "Branch",
+  "colCommit": "Commit",
+  "colFile": "File",
+  "colVersion": "Version",
+  "colLicense": "License",
+  "genCurrent": "current",
+  "noGenerations": "No generations found.",
+  "historyHint": "Select a generation to roll back; select two to compare their configs.",
+  "channelsHint": "The channels file decides where guix takes package and service definitions from; once locked, every build uses the same revision.",
+  "noChannels": "No channels file.",
+  "noChannelsHint": "Put a channels.scm in the config repository, or add a channel from the online directory.",
+  "sectionStore": "Store",
+  "storeFree": "free space",
+  "sectionGenerations": "Generations and indexes",
+  "pruneHint": "Deletes generations older than N days and collects garbage; before a rebuild, generations beyond “keep” are pruned automatically.",
+  "getApps": "Get apps",
+  "getAppsHint": "Search the online directory and click Add; the package goes into the config, then apply it in Deploy.",
+  "getAppsEmpty": "Type a name or a keyword, such as ripgrep, font or terminal.",
+  "catalogAdded": "in config",
+  "addService": "Add a service",
+  "addServiceHint": "From the online directory. A missing channel is asked about first; the needed module import is added for you.",
+  "serviceNeedsConfig": "needs configuration",
+  "sectionCollections": "Collections",
+  "noCollections": "No package collections found. The config needs a (specifications->packages '(...)) definition, or let the tool create the base collections.",
+  "collectionEmpty": "This collection is empty.",
+  "itemDisabled": "disabled",
+  "noFields": "No editable fields in this group.",
+  "noFieldsHint": "Fields come from the literals of operating-system and service configurations, or from descriptors.",
+  "fieldStringList": "{value}",
+  "fieldValue": "{value}",
+  "sectionRepo": "Config repository",
+  "sectionRepoHint": "The directory that holds config.scm.",
+  "fieldRepoPath": "Path",
+  "sectionElevation": "Elevation",
+  "sectionElevationHint": "Rebuilding the system, rolling back, deleting generations and GC need administrator rights.",
+  "fieldElevation": "Method",
+  "fieldLandingNoAsk": "Add without asking",
+  "fieldLandingNoAskHint": "Use the suggested landing directly instead of showing the chooser.",
+  "sectionPipeline": "Deploy pipeline",
+  "sectionPipelineHint": "Extra options for rebuilding the system.",
+  "fieldKeepGenerations": "Generations to keep",
+  "fieldKeepGenerationsHint": "Older generations beyond this count are deleted before a rebuild; 0 keeps all.",
+  "fieldSystemFlags": "Extra reconfigure flags",
+  "fieldSystemFlagsHint": "For example --allow-downgrades --fallback --no-kexec, separated by spaces.",
+  "sectionLanguage": "Language",
+  "fieldLanguage": "Interface language",
+  "sectionAbout": "About",
+  "@systemGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@homeGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@minutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@hoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -3,45 +3,105 @@
 // SPDX-License-Identifier: MIT
 
 // Package gui draws the window of Guix Center with MyGo's native UI.
-// Pages are thin: they read the App's state and call its methods; all
-// work happens below internal/app. The shell here has the sidebar, the
-// router and placeholder pages; real pages arrive with W6 and W7.
+// Pages are thin: they read view models from a Source and call the
+// window's actions; all work happens below internal/app. The layout
+// follows Windows 11 settings: a sidebar of groups, a status bar, pages
+// of cards, and a job strip at the bottom.
 package gui
 
 import (
+	"os"
+
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// Shell is the window's state: the router and what the pages keep.
+// Shell is the window's state: the router, the data source, the pages'
+// own state and the job strip.
 type Shell struct {
-	router *ui.Router
+	router           *ui.Router
+	src              Source
+	search           string
+	job              *JobLine
+	jobOpen          bool
+	deploy           deployState
+	config           configState
+	diff             *editor.DiffState
+	diffOld, diffNew string
 }
 
-// New makes the shell of a window, showing the deploy page first.
-func New() *Shell { return &Shell{router: ui.NewRouter("/deploy")} }
+// New makes the shell of a window over a source, showing the deploy page
+// first. GUIX_CENTER_PAGE, when set, is the page shown first, for
+// screenshots and tests.
+func New(src Source) *Shell {
+	if src == nil {
+		src = fakeSource{}
+	}
+	page := os.Getenv("GUIX_CENTER_PAGE")
+	if page == "" {
+		page = "/deploy"
+	}
+	return &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}}
+}
+
+// SetSource swaps the data source (the app adapter once it is ready).
+func (s *Shell) SetSource(src Source) { s.src = src }
 
 // View builds the window for a frame.
 func (s *Shell) View(c *ui.Context) {
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		s.sidebar(c)
-		s.router.View(c, func(r *ui.Route) {
-			switch {
-			case r.Match("/deploy"):
-				r.Title(locales.NavDeploy())
-				placeholder(c)
-			case r.Match("/config"):
-				r.Title(locales.NavConfig())
-				placeholder(c)
-			case r.Match("/files"):
-				r.Title(locales.NavFiles())
-				placeholder(c)
-			case r.Match("/settings"):
-				r.Title(locales.NavSettings())
-				placeholder(c)
-			default:
-				r.Title(locales.AppName())
-				placeholder(c)
+		ui.Column(c).Fill().Children(func() {
+			s.statusBar(c)
+			ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
+				s.router.View(c, func(r *ui.Route) {
+					switch {
+					case r.Match("/deploy"):
+						r.Title(locales.NavDeploy())
+						s.pageDeploy(c, "current")
+					case r.Match("/deploy/pending"):
+						r.Title(locales.TabPending())
+						s.pageDeploy(c, "pending")
+					case r.Match("/deploy/history"):
+						r.Title(locales.TabHistory())
+						s.pageDeploy(c, "history")
+					case r.Match("/deploy/channels"):
+						r.Title(locales.TabChannels())
+						s.pageDeploy(c, "channels")
+					case r.Match("/deploy/maintenance"):
+						r.Title(locales.TabMaintenance())
+						s.pageDeploy(c, "maintenance")
+					case r.Match("/config/software"):
+						r.Title(locales.NavSoftware())
+						s.pageSoftware(c)
+					case r.Match("/config/services"):
+						r.Title(locales.NavServices())
+						s.pageServices(c)
+					case r.Match("/config/system"):
+						r.Title(locales.NavSystem())
+						s.pageFields(c, "system")
+					case r.Match("/config/network"):
+						r.Title(locales.NavNetwork())
+						s.pageFields(c, "network")
+					case r.Match("/config/desktop"):
+						r.Title(locales.NavDesktop())
+						s.pageFields(c, "desktop")
+					case r.Match("/config/files"):
+						r.Title(locales.NavFiles())
+						s.pageFiles(c)
+					case r.Match("/settings"):
+						r.Title(locales.NavSettings())
+						s.pageSettings(c)
+					default:
+						r.Title(locales.AppName())
+						emptyState(c, iconAlert, locales.PageNotFound(), "")
+					}
+				})
+			})
+			if s.job != nil {
+				s.jobPanel(c)
 			}
 		})
 	})
@@ -49,19 +109,85 @@ func (s *Shell) View(c *ui.Context) {
 
 func (s *Shell) sidebar(c *ui.Context) {
 	page := s.router.Path()
-	if ui.Sidebar(c, &page, func() {
-		ui.SidebarItem(c, "/deploy", nil, locales.NavDeploy())
-		ui.SidebarItem(c, "/config", nil, locales.NavConfig())
-		ui.SidebarItem(c, "/files", nil, locales.NavFiles())
-		ui.SidebarItem(c, "/settings", nil, locales.NavSettings())
-	}).Width(220).Changed() {
-		s.router.Push(page)
-	}
-}
-
-func placeholder(c *ui.Context) {
-	ui.Column(c).Fill().Center().Gap(12).Children(func() {
-		ui.Text(c, locales.AppName()).FontSize(28).Bold()
-		ui.Text(c, locales.PageNotImplemented()).TextColor(c.Theme().TextMuted)
+	ui.Column(c).FillHeight().Width(240).Children(func() {
+		ui.Row(c).Padding(12, 12, 8, 12).Children(func() {
+			ui.SearchField(c, &s.search).FillWidth()
+		})
+		ui.Scroll(c).Grow(1).Children(func() {
+			if ui.Sidebar(c, &page, func() {
+				ui.SidebarItem(c, "/deploy", iconDeploy, locales.NavDeploy())
+				ui.SidebarSection(c, locales.NavConfig(), nil, func() {
+					ui.SidebarItem(c, "/config/software", iconBox, locales.NavSoftware())
+					ui.SidebarItem(c, "/config/services", iconServer, locales.NavServices())
+					ui.SidebarItem(c, "/config/system", iconCpu, locales.NavSystem())
+					ui.SidebarItem(c, "/config/network", iconRadio, locales.NavNetwork())
+					ui.SidebarItem(c, "/config/desktop", iconHome, locales.NavDesktop())
+					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
+				})
+			}).FillWidth().Changed() {
+				s.router.Push(s.sidebarTarget(page))
+			}
+		})
+		ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
+			page := s.router.Path()
+			if ui.Sidebar(c, &page, func() {
+				ui.SidebarItem(c, "/settings", iconGear, locales.NavSettings())
+			}).FillWidth().Changed() {
+				s.router.Push(page)
+			}
+		})
 	})
 }
+
+// sidebarTarget maps the deploy entry to the tab the page was last on.
+func (s *Shell) sidebarTarget(page string) string {
+	if page == "/deploy" {
+		return deployTabPath(s.deploy.tab)
+	}
+	return page
+}
+
+// statusBar is the top strip: repository, branch, drift, refresh.
+func (s *Shell) statusBar(c *ui.Context) {
+	t := c.Theme()
+	ov := s.src.Overview()
+	ui.Row(c).FillWidth().Padding(8, 20, 8, 12).AlignItems(ui.Center).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+		if ov.RepoPath == "" {
+			chip(c, locales.StatusNoRepo(), "warn")
+		} else {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Icon(c, iconFiles).FontSize(13).TextColor(t.TextMuted)
+				ui.Text(c, ov.RepoPath).FontSize(12).NoWrap().Ellipsis("…")
+				if ov.RepoBranch != "" {
+					ui.Icon(c, iconGit).FontSize(13).TextColor(t.TextMuted)
+					ui.Text(c, ov.RepoBranch).FontSize(12).TextColor(t.TextMuted)
+				}
+			})
+		}
+		ui.Row(c).Grow(1)
+		switch {
+		case ov.PendingCount > 0:
+			chip(c, locales.PendingCount(ov.PendingCount), "accent")
+		default:
+			chip(c, locales.StatusUpToDate(), "ok")
+		}
+		if ov.Uncommitted > 0 {
+			chip(c, locales.UncommittedCount(ov.Uncommitted), "warn")
+		}
+		if ov.ChannelBehind > 0 {
+			chip(c, locales.ChannelBehind(ov.ChannelBehind), "warn")
+		}
+		if ui.Button(c, locales.ActionRefresh()).Clicked() {
+			s.refresh()
+		}
+	})
+}
+
+func (s *Shell) jobPanel(c *ui.Context) {
+	jobPanel(c, s.job, &s.jobOpen, s.cancelJob)
+}
+
+// refresh, cancelJob and the page actions call into the app layer; the
+// fake source ignores them for now.
+func (s *Shell) refresh()   {}
+func (s *Shell) cancelJob() {}

@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/locales"
+)
+
+// deployState is what the deploy page keeps between frames.
+type deployState struct {
+	tab       string // current, pending, history, channels, maintenance
+	layer     string // system, home
+	history   ui.ListState
+	compareA  int
+	compareB  int
+	commitMsg string
+	splitPct  float32
+}
+
+var deployTabs = []struct{ id, path string }{
+	{"current", "/deploy"},
+	{"pending", "/deploy/pending"},
+	{"history", "/deploy/history"},
+	{"channels", "/deploy/channels"},
+	{"maintenance", "/deploy/maintenance"},
+}
+
+func deployTabPath(tab string) string {
+	for _, t := range deployTabs {
+		if t.id == tab {
+			return t.path
+		}
+	}
+	return "/deploy"
+}
+
+// pageDeploy draws the tab bar and the chosen tab.
+func (s *Shell) pageDeploy(c *ui.Context, tab string) {
+	s.deploy.tab = tab
+	chosen := 0
+	labels := make([]string, len(deployTabs))
+	for i, t := range deployTabs {
+		labels[i] = locales.TabName(t.id)
+		if t.id == tab {
+			chosen = i
+		}
+	}
+	ui.Column(c).Fill().Padding(pagePadding, pagePadding, 0, pagePadding).Gap(14).Children(func() {
+		ui.Tabs(c, &chosen, labels...).OnChange(func() {
+			s.router.Push(deployTabPath(deployTabs[chosen].id))
+		})
+		switch tab {
+		case "pending":
+			s.tabPending(c)
+		case "history":
+			s.tabHistory(c)
+		case "channels":
+			s.tabChannels(c)
+		case "maintenance":
+			s.tabMaintenance(c)
+		default:
+			s.tabCurrent(c)
+		}
+	})
+}
+
+// tabCurrent: the hero card, four stat tiles, recent jobs.
+func (s *Shell) tabCurrent(c *ui.Context) {
+	t := c.Theme()
+	ov := s.src.Overview()
+	now := time.Now()
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Gap(14).Children(func() {
+			card(c, "", "", func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(20).Children(func() {
+					ui.Column(c).Gap(4).Children(func() {
+						ui.Text(c, locales.SystemGeneration(ov.SystemNumber)).FontSize(26).Bold()
+						ui.Text(c, ov.SystemTime.Format("2006-01-02 15:04")).FontSize(13).TextColor(t.TextMuted)
+						if ov.SystemLabel != "" {
+							ui.Text(c, ov.SystemLabel).FontSize(13).TextColor(t.TextMuted).Ellipsis("…")
+						}
+						ui.Text(c, locales.HomeGeneration(ov.HomeNumber)).FontSize(13)
+					})
+					ui.Column(c).Gap(8).AlignItems(ui.End).Children(func() {
+						if ui.PrimaryButton(c, locales.ActionApply()).FontSize(15).Padding(10, 22, 10, 22).Clicked() {
+							s.apply()
+						}
+						ui.Text(c, locales.ApplyHint(ov.PendingCount)).FontSize(12).TextColor(t.TextMuted)
+						if ui.Button(c, locales.ActionApplyHome()).Clicked() {
+							s.applyHome()
+						}
+					})
+				})
+			})
+			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
+				statTile(c, iconGit, locales.TileChannels(), ov.ChannelCurrent, locales.ChannelLockedIn(ov.ChannelLocked))
+				statTile(c, iconDisk, locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
+				statTile(c, iconFiles, locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
+				statTile(c, iconLock, locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
+			})
+			sectionTitle(c, locales.SectionRecentJobs())
+			if len(ov.Jobs) == 0 {
+				card(c, "", "", func() { desc(c, locales.NoJobs()) })
+			}
+			for _, j := range ov.Jobs {
+				card(c, j.Title, relativeTime(j.When, now), func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						switch j.State {
+						case "done":
+							chip(c, locales.JobDone(), "ok")
+						case "failed":
+							chip(c, locales.JobFailed(), "danger")
+						case "running":
+							chip(c, locales.JobRunning(), "accent")
+						default:
+							chip(c, locales.JobCancelled(), "")
+						}
+						ui.Text(c, j.Detail).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					})
+				})
+			}
+			ui.Column(c).Height(20)
+		})
+	})
+}
+
+// tabPending: config diff on the left, Git on the right.
+func (s *Shell) tabPending(c *ui.Context) {
+	changes := s.src.Changes()
+	oldTitle, newTitle, oldText, newText := s.src.DiffText()
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(14).Children(func() {
+		ui.Column(c).Grow(3).FillHeight().Children(func() {
+			cardFill(c, locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
+				s.diffView(c, oldTitle, newTitle, oldText, newText)
+			})
+		})
+		ui.Column(c).Grow(2).FillHeight().Gap(12).Children(func() {
+			card(c, locales.SectionGit(), locales.GitHint(), func() {
+				ui.Column(c).FillWidth().Gap(6).Children(func() {
+					if len(changes) == 0 {
+						desc(c, locales.GitClean())
+					}
+					for _, ch := range changes {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+							if ch.Staged {
+								chip(c, locales.GitStaged(), "ok")
+							} else if ch.Unstaged {
+								chip(c, locales.GitUnstaged(), "warn")
+							} else {
+								chip(c, locales.GitUntracked(), "")
+							}
+							ui.Text(c, ch.Path).Grow(1).NoWrap().Ellipsis("…")
+							ui.Text(c, ch.Summary).FontSize(12).TextColor(c.Theme().TextMuted)
+						})
+					}
+					ui.Divider(c)
+					ui.TextInput(c, &s.deploy.commitMsg).FillWidth()
+					ui.Row(c).Gap(8).Children(func() {
+						if ui.PrimaryButton(c, locales.ActionCommit()).Disabled(len(changes) == 0).Clicked() {
+							s.commit()
+						}
+						if ui.Button(c, locales.ActionDiscard()).Disabled(len(changes) == 0).Clicked() {
+							s.discard()
+						}
+					})
+				})
+			})
+			card(c, "", "", func() {
+				desc(c, locales.PendingExplain())
+			})
+		})
+	})
+}
+
+// tabHistory: two layers, a table, compare and roll back.
+func (s *Shell) tabHistory(c *ui.Context) {
+	rows := s.src.History(s.deploy.layer)
+	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 110}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
+	s.deploy.history.Selected = &s.deploy.compareB
+	ui.Column(c).Grow(1).FillHeight().Gap(12).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			layer := locales.LayerName(s.deploy.layer)
+			if ui.Select(c, &layer, []string{locales.LayerName("system"), locales.LayerName("home")}).Changed() {
+				s.deploy.layer = layerKey(layer)
+			}
+			ui.Row(c).Grow(1)
+			if ui.Button(c, locales.ActionCompare()).Clicked() {
+				s.compare()
+			}
+			if ui.Button(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
+				s.rollback()
+			}
+		})
+		if len(rows) == 0 {
+			emptyState(c, iconClock, locales.NoGenerations(), "")
+			return
+		}
+		ui.Table(c, &s.deploy.history, cols, len(rows), func(row, col int) {
+			r := rows[row]
+			switch col {
+			case 0:
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, itoa(r.Number))
+					if r.Current {
+						chip(c, locales.GenCurrent(), "accent")
+					}
+				})
+			case 1:
+				ui.Text(c, r.Time.Format("2006-01-02 15:04:05"))
+			case 2:
+				ui.Text(c, r.Label).NoWrap().Ellipsis("…")
+			case 3:
+				ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).NoWrap().Ellipsis("…")
+			}
+		}).FillWidth().Grow(1).MinHeight(160)
+		desc(c, locales.HistoryHint())
+	})
+}
+
+// tabChannels: the channels table and the two actions.
+func (s *Shell) tabChannels(c *ui.Context) {
+	rows := s.src.Channels()
+	cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
+	ui.Column(c).Fill().Gap(14).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, locales.ActionPull()).Clicked() {
+				s.pull()
+			}
+			if ui.Button(c, locales.ActionLockChannels()).Clicked() {
+				s.lockChannels()
+			}
+			ui.Row(c).Grow(1)
+			desc(c, locales.ChannelsHint())
+		})
+		if len(rows) == 0 {
+			emptyState(c, iconRadio, locales.NoChannels(), locales.NoChannelsHint())
+			return
+		}
+		card(c, "", "", func() {
+			ui.Table(c, &ui.ListState{}, cols, len(rows), func(row, col int) {
+				r := rows[row]
+				switch col {
+				case 0:
+					ui.Text(c, r.Name).Bold()
+				case 1:
+					ui.Text(c, r.URL).FontSize(12).NoWrap().Ellipsis("…")
+				case 2:
+					ui.Text(c, r.Branch)
+				case 3:
+					ui.Text(c, r.Commit).FontSize(12)
+				}
+			}).FillWidth().Height(float32(min(48+40*len(rows), 480)))
+		})
+	})
+}
+
+// tabMaintenance: generations pruning and garbage collection.
+func (s *Shell) tabMaintenance(c *ui.Context) {
+	ov := s.src.Overview()
+	card(c, locales.SectionStore(), "", func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Column(c).Gap(4).Children(func() {
+				ui.Text(c, bytesString(ov.FreeBytes)).FontSize(24).Bold()
+				desc(c, locales.StoreFree())
+			})
+			if ui.PrimaryButton(c, locales.ActionGC()).Clicked() {
+				s.gc()
+			}
+		})
+	})
+	card(c, locales.SectionGenerations(), locales.PruneHint(), func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if ui.Button(c, locales.ActionPrune()).Clicked() {
+				s.prune()
+			}
+			if ui.Button(c, locales.ActionLocateUpdate()).Clicked() {
+				s.locateUpdate()
+			}
+		})
+	})
+}
+
+func itoa(n int) string {
+	return fmtInt(n)
+}

@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import "time"
+
+// 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
+// W6 用 fake 填充；W7 起由 app 适配器填充。
+
+// Overview is the "current" card of the deploy page.
+type Overview struct {
+	SystemNumber   int
+	SystemTime     time.Time
+	SystemLabel    string
+	Kernel         string
+	HomeNumber     int
+	HomeTime       time.Time
+	PendingCount   int // files whose bundle differs from the current generation
+	Uncommitted    int // git entries
+	FreeBytes      uint64
+	ChannelBehind  int // commits the current system's guix lags the lock
+	ChannelCurrent string
+	ChannelLocked  string
+	RepoPath       string
+	RepoBranch     string
+	Jobs           []RecentJob
+}
+
+// RecentJob is one recent job in the overview.
+type RecentJob struct {
+	Title  string
+	State  string // running, done, failed, cancelled
+	When   time.Time
+	Detail string
+}
+
+// HistoryRow is one generation.
+type HistoryRow struct {
+	Number   int
+	Time     time.Time
+	Label    string
+	Channels string // "guix ee51a3f · jeans 31625cb"
+	Config   string
+	Current  bool
+}
+
+// ChannelRow is one channel.
+type ChannelRow struct {
+	Name   string
+	URL    string
+	Branch string
+	Commit string
+	// Behind is how many commits the pinned commit lags the branch, -1 unknown.
+	Behind int
+}
+
+// ChangeEntry is one changed file of the repository.
+type ChangeEntry struct {
+	Path      string
+	Staged    bool
+	Unstaged  bool
+	Untracked bool
+	Summary   string // "+12 −3"
+}
+
+// Collection is a package or service collection card.
+type Collection struct {
+	ID       string
+	Title    string
+	Kind     string // packages, services, strings, alist
+	Layer    string // system, home
+	Channel  string // clustering level 1
+	Category string // clustering level 2
+	Doc      string
+	Groups   []ItemGroup
+	Count    int
+}
+
+// ItemGroup is a ";; 分类" group inside a collection.
+type ItemGroup struct {
+	Label string
+	Items []Item
+}
+
+// Item is one entry of a collection.
+type Item struct {
+	Text  string
+	Note  string // for services: channel · module; for packages: installed version
+	On    bool   // services: enabled
+	Added bool   // packages: already in the config (for catalog results)
+}
+
+// Field is one scalar setting card.
+type Field struct {
+	ID      string
+	Title   string
+	Doc     string
+	Value   string
+	Options []string // enum
+	Kind    string   // bool, int, string, enum, string-list
+}
+
+// CatalogResult is one online directory hit.
+type CatalogResult struct {
+	Name        string
+	Version     string
+	Synopsis    string
+	Channel     string
+	Category    string
+	NeedsConfig bool
+	Added       bool
+}
+
+// Settings are the user's preferences as the page shows them.
+type Settings struct {
+	RepoPath        string
+	Elevation       string // auto, polkit, password
+	LandingNoAsk    bool
+	KeepGenerations int
+	SystemFlags     string
+	Language        string
+}
+
+// Source feeds the pages. app will implement it; fake does for now.
+type Source interface {
+	Overview() Overview
+	History(layer string) []HistoryRow
+	Channels() []ChannelRow
+	Changes() []ChangeEntry
+	Collections() []Collection
+	Fields(group string) []Field
+	Search(kind, query string) []CatalogResult
+	Settings() Settings
+	DiffText() (oldTitle, newTitle, oldText, newText string)
+	// Files lists the repository's files matching query; File returns a
+	// file's path and text for the editor.
+	Files(query string) []string
+	File(path string) (string, string)
+}

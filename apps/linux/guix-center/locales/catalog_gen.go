@@ -68,6 +68,56 @@ func (msgs Messages) NavConfig() string {
 	return Catalog.Format(msgs.locale, "navConfig", nil)
 }
 
+// NavSoftware says "软件"
+// in the language the app shows.
+func NavSoftware() string { return In(i18n.Locale()).NavSoftware() }
+
+// NavSoftware says "软件"
+// in the language of msgs.
+func (msgs Messages) NavSoftware() string {
+	return Catalog.Format(msgs.locale, "navSoftware", nil)
+}
+
+// NavServices says "服务"
+// in the language the app shows.
+func NavServices() string { return In(i18n.Locale()).NavServices() }
+
+// NavServices says "服务"
+// in the language of msgs.
+func (msgs Messages) NavServices() string {
+	return Catalog.Format(msgs.locale, "navServices", nil)
+}
+
+// NavSystem says "系统"
+// in the language the app shows.
+func NavSystem() string { return In(i18n.Locale()).NavSystem() }
+
+// NavSystem says "系统"
+// in the language of msgs.
+func (msgs Messages) NavSystem() string {
+	return Catalog.Format(msgs.locale, "navSystem", nil)
+}
+
+// NavNetwork says "网络"
+// in the language the app shows.
+func NavNetwork() string { return In(i18n.Locale()).NavNetwork() }
+
+// NavNetwork says "网络"
+// in the language of msgs.
+func (msgs Messages) NavNetwork() string {
+	return Catalog.Format(msgs.locale, "navNetwork", nil)
+}
+
+// NavDesktop says "桌面"
+// in the language the app shows.
+func NavDesktop() string { return In(i18n.Locale()).NavDesktop() }
+
+// NavDesktop says "桌面"
+// in the language of msgs.
+func (msgs Messages) NavDesktop() string {
+	return Catalog.Format(msgs.locale, "navDesktop", nil)
+}
+
 // NavFiles says "文件"
 // in the language the app shows.
 func NavFiles() string { return In(i18n.Locale()).NavFiles() }
@@ -90,14 +140,1180 @@ func (msgs Messages) NavSettings() string {
 
 // PageNotImplemented says "这一页还在建设中。"
 // in the language the app shows.
-//
-// 骨架阶段的页面占位
 func PageNotImplemented() string { return In(i18n.Locale()).PageNotImplemented() }
 
 // PageNotImplemented says "这一页还在建设中。"
 // in the language of msgs.
-//
-// 骨架阶段的页面占位
 func (msgs Messages) PageNotImplemented() string {
 	return Catalog.Format(msgs.locale, "pageNotImplemented", nil)
+}
+
+// PageNotFound says "没有这一页。"
+// in the language the app shows.
+func PageNotFound() string { return In(i18n.Locale()).PageNotFound() }
+
+// PageNotFound says "没有这一页。"
+// in the language of msgs.
+func (msgs Messages) PageNotFound() string {
+	return Catalog.Format(msgs.locale, "pageNotFound", nil)
+}
+
+// TabName says "{id, select, current {当前} pending {待应用} history {历史} channels {频道} maintenance {维护} other {{id}}}"
+// in the language the app shows.
+func TabName(id string) string { return In(i18n.Locale()).TabName(id) }
+
+// TabName says "{id, select, current {当前} pending {待应用} history {历史} channels {频道} maintenance {维护} other {{id}}}"
+// in the language of msgs.
+func (msgs Messages) TabName(id string) string {
+	return Catalog.Format(msgs.locale, "tabName", map[string]any{"id": id})
+}
+
+// TabPending says "待应用"
+// in the language the app shows.
+func TabPending() string { return In(i18n.Locale()).TabPending() }
+
+// TabPending says "待应用"
+// in the language of msgs.
+func (msgs Messages) TabPending() string {
+	return Catalog.Format(msgs.locale, "tabPending", nil)
+}
+
+// TabHistory says "历史"
+// in the language the app shows.
+func TabHistory() string { return In(i18n.Locale()).TabHistory() }
+
+// TabHistory says "历史"
+// in the language of msgs.
+func (msgs Messages) TabHistory() string {
+	return Catalog.Format(msgs.locale, "tabHistory", nil)
+}
+
+// TabChannels says "频道"
+// in the language the app shows.
+func TabChannels() string { return In(i18n.Locale()).TabChannels() }
+
+// TabChannels says "频道"
+// in the language of msgs.
+func (msgs Messages) TabChannels() string {
+	return Catalog.Format(msgs.locale, "tabChannels", nil)
+}
+
+// TabMaintenance says "维护"
+// in the language the app shows.
+func TabMaintenance() string { return In(i18n.Locale()).TabMaintenance() }
+
+// TabMaintenance says "维护"
+// in the language of msgs.
+func (msgs Messages) TabMaintenance() string {
+	return Catalog.Format(msgs.locale, "tabMaintenance", nil)
+}
+
+// LayerName says "{id, select, system {系统} home {Home} other {{id}}}"
+// in the language the app shows.
+func LayerName(id string) string { return In(i18n.Locale()).LayerName(id) }
+
+// LayerName says "{id, select, system {系统} home {Home} other {{id}}}"
+// in the language of msgs.
+func (msgs Messages) LayerName(id string) string {
+	return Catalog.Format(msgs.locale, "layerName", map[string]any{"id": id})
+}
+
+// KindName says "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} …"
+// in the language the app shows.
+func KindName(id string) string { return In(i18n.Locale()).KindName(id) }
+
+// KindName says "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} …"
+// in the language of msgs.
+func (msgs Messages) KindName(id string) string {
+	return Catalog.Format(msgs.locale, "kindName", map[string]any{"id": id})
+}
+
+// ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
+// in the language the app shows.
+func ElevationName(id string) string { return In(i18n.Locale()).ElevationName(id) }
+
+// ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
+// in the language of msgs.
+func (msgs Messages) ElevationName(id string) string {
+	return Catalog.Format(msgs.locale, "elevationName", map[string]any{"id": id})
+}
+
+// StatusNoRepo says "尚未打开配置仓库"
+// in the language the app shows.
+func StatusNoRepo() string { return In(i18n.Locale()).StatusNoRepo() }
+
+// StatusNoRepo says "尚未打开配置仓库"
+// in the language of msgs.
+func (msgs Messages) StatusNoRepo() string {
+	return Catalog.Format(msgs.locale, "statusNoRepo", nil)
+}
+
+// StatusUpToDate says "已是最新"
+// in the language the app shows.
+func StatusUpToDate() string { return In(i18n.Locale()).StatusUpToDate() }
+
+// StatusUpToDate says "已是最新"
+// in the language of msgs.
+func (msgs Messages) StatusUpToDate() string {
+	return Catalog.Format(msgs.locale, "statusUpToDate", nil)
+}
+
+// PendingCount says "{n, plural, other {# 处待应用}}"
+// in the language the app shows.
+func PendingCount(n int) string { return In(i18n.Locale()).PendingCount(n) }
+
+// PendingCount says "{n, plural, other {# 处待应用}}"
+// in the language of msgs.
+func (msgs Messages) PendingCount(n int) string {
+	return Catalog.Format(msgs.locale, "pendingCount", map[string]any{"n": n})
+}
+
+// UncommittedCount says "{n, plural, other {# 个文件未提交}}"
+// in the language the app shows.
+func UncommittedCount(n int) string { return In(i18n.Locale()).UncommittedCount(n) }
+
+// UncommittedCount says "{n, plural, other {# 个文件未提交}}"
+// in the language of msgs.
+func (msgs Messages) UncommittedCount(n int) string {
+	return Catalog.Format(msgs.locale, "uncommittedCount", map[string]any{"n": n})
+}
+
+// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
+// in the language the app shows.
+func ChannelBehind(n int) string { return In(i18n.Locale()).ChannelBehind(n) }
+
+// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
+// in the language of msgs.
+func (msgs Messages) ChannelBehind(n int) string {
+	return Catalog.Format(msgs.locale, "channelBehind", map[string]any{"n": n})
+}
+
+// SystemGeneration says "系统 第 {n} 代"
+// in the language the app shows.
+func SystemGeneration(n int) string { return In(i18n.Locale()).SystemGeneration(n) }
+
+// SystemGeneration says "系统 第 {n} 代"
+// in the language of msgs.
+func (msgs Messages) SystemGeneration(n int) string {
+	return Catalog.Format(msgs.locale, "systemGeneration", map[string]any{"n": n})
+}
+
+// HomeGeneration says "Home 第 {n} 代"
+// in the language the app shows.
+func HomeGeneration(n int) string { return In(i18n.Locale()).HomeGeneration(n) }
+
+// HomeGeneration says "Home 第 {n} 代"
+// in the language of msgs.
+func (msgs Messages) HomeGeneration(n int) string {
+	return Catalog.Format(msgs.locale, "homeGeneration", map[string]any{"n": n})
+}
+
+// ApplyHint says "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}"
+// in the language the app shows.
+func ApplyHint(n int) string { return In(i18n.Locale()).ApplyHint(n) }
+
+// ApplyHint says "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}"
+// in the language of msgs.
+func (msgs Messages) ApplyHint(n int) string {
+	return Catalog.Format(msgs.locale, "applyHint", map[string]any{"n": n})
+}
+
+// ActionApply says "应用更改"
+// in the language the app shows.
+func ActionApply() string { return In(i18n.Locale()).ActionApply() }
+
+// ActionApply says "应用更改"
+// in the language of msgs.
+func (msgs Messages) ActionApply() string {
+	return Catalog.Format(msgs.locale, "actionApply", nil)
+}
+
+// ActionApplyHome says "仅应用 Home"
+// in the language the app shows.
+func ActionApplyHome() string { return In(i18n.Locale()).ActionApplyHome() }
+
+// ActionApplyHome says "仅应用 Home"
+// in the language of msgs.
+func (msgs Messages) ActionApplyHome() string {
+	return Catalog.Format(msgs.locale, "actionApplyHome", nil)
+}
+
+// ActionRefresh says "刷新"
+// in the language the app shows.
+func ActionRefresh() string { return In(i18n.Locale()).ActionRefresh() }
+
+// ActionRefresh says "刷新"
+// in the language of msgs.
+func (msgs Messages) ActionRefresh() string {
+	return Catalog.Format(msgs.locale, "actionRefresh", nil)
+}
+
+// ActionCancel says "取消"
+// in the language the app shows.
+func ActionCancel() string { return In(i18n.Locale()).ActionCancel() }
+
+// ActionCancel says "取消"
+// in the language of msgs.
+func (msgs Messages) ActionCancel() string {
+	return Catalog.Format(msgs.locale, "actionCancel", nil)
+}
+
+// ActionCommit says "保存到 Git"
+// in the language the app shows.
+func ActionCommit() string { return In(i18n.Locale()).ActionCommit() }
+
+// ActionCommit says "保存到 Git"
+// in the language of msgs.
+func (msgs Messages) ActionCommit() string {
+	return Catalog.Format(msgs.locale, "actionCommit", nil)
+}
+
+// ActionDiscard says "丢弃更改"
+// in the language the app shows.
+func ActionDiscard() string { return In(i18n.Locale()).ActionDiscard() }
+
+// ActionDiscard says "丢弃更改"
+// in the language of msgs.
+func (msgs Messages) ActionDiscard() string {
+	return Catalog.Format(msgs.locale, "actionDiscard", nil)
+}
+
+// ActionCompare says "对比"
+// in the language the app shows.
+func ActionCompare() string { return In(i18n.Locale()).ActionCompare() }
+
+// ActionCompare says "对比"
+// in the language of msgs.
+func (msgs Messages) ActionCompare() string {
+	return Catalog.Format(msgs.locale, "actionCompare", nil)
+}
+
+// ActionRollback says "回滚到此代"
+// in the language the app shows.
+func ActionRollback() string { return In(i18n.Locale()).ActionRollback() }
+
+// ActionRollback says "回滚到此代"
+// in the language of msgs.
+func (msgs Messages) ActionRollback() string {
+	return Catalog.Format(msgs.locale, "actionRollback", nil)
+}
+
+// ActionPull says "更新频道"
+// in the language the app shows.
+func ActionPull() string { return In(i18n.Locale()).ActionPull() }
+
+// ActionPull says "更新频道"
+// in the language of msgs.
+func (msgs Messages) ActionPull() string {
+	return Catalog.Format(msgs.locale, "actionPull", nil)
+}
+
+// ActionLockChannels says "锁定当前频道"
+// in the language the app shows.
+func ActionLockChannels() string { return In(i18n.Locale()).ActionLockChannels() }
+
+// ActionLockChannels says "锁定当前频道"
+// in the language of msgs.
+func (msgs Messages) ActionLockChannels() string {
+	return Catalog.Format(msgs.locale, "actionLockChannels", nil)
+}
+
+// ActionGC says "清理存储（GC）"
+// in the language the app shows.
+func ActionGC() string { return In(i18n.Locale()).ActionGC() }
+
+// ActionGC says "清理存储（GC）"
+// in the language of msgs.
+func (msgs Messages) ActionGC() string {
+	return Catalog.Format(msgs.locale, "actionGC", nil)
+}
+
+// ActionPrune says "删除旧世代"
+// in the language the app shows.
+func ActionPrune() string { return In(i18n.Locale()).ActionPrune() }
+
+// ActionPrune says "删除旧世代"
+// in the language of msgs.
+func (msgs Messages) ActionPrune() string {
+	return Catalog.Format(msgs.locale, "actionPrune", nil)
+}
+
+// ActionLocateUpdate says "更新 locate 索引"
+// in the language the app shows.
+func ActionLocateUpdate() string { return In(i18n.Locale()).ActionLocateUpdate() }
+
+// ActionLocateUpdate says "更新 locate 索引"
+// in the language of msgs.
+func (msgs Messages) ActionLocateUpdate() string {
+	return Catalog.Format(msgs.locale, "actionLocateUpdate", nil)
+}
+
+// ActionSearch says "搜索"
+// in the language the app shows.
+func ActionSearch() string { return In(i18n.Locale()).ActionSearch() }
+
+// ActionSearch says "搜索"
+// in the language of msgs.
+func (msgs Messages) ActionSearch() string {
+	return Catalog.Format(msgs.locale, "actionSearch", nil)
+}
+
+// ActionAdd says "添加"
+// in the language the app shows.
+func ActionAdd() string { return In(i18n.Locale()).ActionAdd() }
+
+// ActionAdd says "添加"
+// in the language of msgs.
+func (msgs Messages) ActionAdd() string {
+	return Catalog.Format(msgs.locale, "actionAdd", nil)
+}
+
+// ActionRemove says "移除"
+// in the language the app shows.
+func ActionRemove() string { return In(i18n.Locale()).ActionRemove() }
+
+// ActionRemove says "移除"
+// in the language of msgs.
+func (msgs Messages) ActionRemove() string {
+	return Catalog.Format(msgs.locale, "actionRemove", nil)
+}
+
+// ActionOpenFile says "查看文件"
+// in the language the app shows.
+func ActionOpenFile() string { return In(i18n.Locale()).ActionOpenFile() }
+
+// ActionOpenFile says "查看文件"
+// in the language of msgs.
+func (msgs Messages) ActionOpenFile() string {
+	return Catalog.Format(msgs.locale, "actionOpenFile", nil)
+}
+
+// ActionOpenRepo says "打开"
+// in the language the app shows.
+func ActionOpenRepo() string { return In(i18n.Locale()).ActionOpenRepo() }
+
+// ActionOpenRepo says "打开"
+// in the language of msgs.
+func (msgs Messages) ActionOpenRepo() string {
+	return Catalog.Format(msgs.locale, "actionOpenRepo", nil)
+}
+
+// TileChannels says "频道"
+// in the language the app shows.
+func TileChannels() string { return In(i18n.Locale()).TileChannels() }
+
+// TileChannels says "频道"
+// in the language of msgs.
+func (msgs Messages) TileChannels() string {
+	return Catalog.Format(msgs.locale, "tileChannels", nil)
+}
+
+// ChannelLockedIn says "锁定于 {commit}"
+// in the language the app shows.
+func ChannelLockedIn(commit string) string { return In(i18n.Locale()).ChannelLockedIn(commit) }
+
+// ChannelLockedIn says "锁定于 {commit}"
+// in the language of msgs.
+func (msgs Messages) ChannelLockedIn(commit string) string {
+	return Catalog.Format(msgs.locale, "channelLockedIn", map[string]any{"commit": commit})
+}
+
+// TileStore says "存储空间"
+// in the language the app shows.
+func TileStore() string { return In(i18n.Locale()).TileStore() }
+
+// TileStore says "存储空间"
+// in the language of msgs.
+func (msgs Messages) TileStore() string {
+	return Catalog.Format(msgs.locale, "tileStore", nil)
+}
+
+// TileStoreNote says "/gnu/store 所在文件系统剩余"
+// in the language the app shows.
+func TileStoreNote() string { return In(i18n.Locale()).TileStoreNote() }
+
+// TileStoreNote says "/gnu/store 所在文件系统剩余"
+// in the language of msgs.
+func (msgs Messages) TileStoreNote() string {
+	return Catalog.Format(msgs.locale, "tileStoreNote", nil)
+}
+
+// TileRepo says "配置仓库"
+// in the language the app shows.
+func TileRepo() string { return In(i18n.Locale()).TileRepo() }
+
+// TileRepo says "配置仓库"
+// in the language of msgs.
+func (msgs Messages) TileRepo() string {
+	return Catalog.Format(msgs.locale, "tileRepo", nil)
+}
+
+// RepoState says "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}"
+// in the language the app shows.
+func RepoState(n int) string { return In(i18n.Locale()).RepoState(n) }
+
+// RepoState says "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}"
+// in the language of msgs.
+func (msgs Messages) RepoState(n int) string {
+	return Catalog.Format(msgs.locale, "repoState", map[string]any{"n": n})
+}
+
+// TileElevation says "提权方式"
+// in the language the app shows.
+func TileElevation() string { return In(i18n.Locale()).TileElevation() }
+
+// TileElevation says "提权方式"
+// in the language of msgs.
+func (msgs Messages) TileElevation() string {
+	return Catalog.Format(msgs.locale, "tileElevation", nil)
+}
+
+// TileElevationNote says "polkit 为主，失败时密码框；用于重建、回滚、GC"
+// in the language the app shows.
+func TileElevationNote() string { return In(i18n.Locale()).TileElevationNote() }
+
+// TileElevationNote says "polkit 为主，失败时密码框；用于重建、回滚、GC"
+// in the language of msgs.
+func (msgs Messages) TileElevationNote() string {
+	return Catalog.Format(msgs.locale, "tileElevationNote", nil)
+}
+
+// SectionRecentJobs says "最近作业"
+// in the language the app shows.
+func SectionRecentJobs() string { return In(i18n.Locale()).SectionRecentJobs() }
+
+// SectionRecentJobs says "最近作业"
+// in the language of msgs.
+func (msgs Messages) SectionRecentJobs() string {
+	return Catalog.Format(msgs.locale, "sectionRecentJobs", nil)
+}
+
+// NoJobs says "还没有运行过作业。"
+// in the language the app shows.
+func NoJobs() string { return In(i18n.Locale()).NoJobs() }
+
+// NoJobs says "还没有运行过作业。"
+// in the language of msgs.
+func (msgs Messages) NoJobs() string {
+	return Catalog.Format(msgs.locale, "noJobs", nil)
+}
+
+// JobDone says "完成"
+// in the language the app shows.
+func JobDone() string { return In(i18n.Locale()).JobDone() }
+
+// JobDone says "完成"
+// in the language of msgs.
+func (msgs Messages) JobDone() string {
+	return Catalog.Format(msgs.locale, "jobDone", nil)
+}
+
+// JobFailed says "失败"
+// in the language the app shows.
+func JobFailed() string { return In(i18n.Locale()).JobFailed() }
+
+// JobFailed says "失败"
+// in the language of msgs.
+func (msgs Messages) JobFailed() string {
+	return Catalog.Format(msgs.locale, "jobFailed", nil)
+}
+
+// JobRunning says "运行中"
+// in the language the app shows.
+func JobRunning() string { return In(i18n.Locale()).JobRunning() }
+
+// JobRunning says "运行中"
+// in the language of msgs.
+func (msgs Messages) JobRunning() string {
+	return Catalog.Format(msgs.locale, "jobRunning", nil)
+}
+
+// JobCancelled says "已取消"
+// in the language the app shows.
+func JobCancelled() string { return In(i18n.Locale()).JobCancelled() }
+
+// JobCancelled says "已取消"
+// in the language of msgs.
+func (msgs Messages) JobCancelled() string {
+	return Catalog.Format(msgs.locale, "jobCancelled", nil)
+}
+
+// JobShow says "展开输出"
+// in the language the app shows.
+func JobShow() string { return In(i18n.Locale()).JobShow() }
+
+// JobShow says "展开输出"
+// in the language of msgs.
+func (msgs Messages) JobShow() string {
+	return Catalog.Format(msgs.locale, "jobShow", nil)
+}
+
+// JobHide says "收起输出"
+// in the language the app shows.
+func JobHide() string { return In(i18n.Locale()).JobHide() }
+
+// JobHide says "收起输出"
+// in the language of msgs.
+func (msgs Messages) JobHide() string {
+	return Catalog.Format(msgs.locale, "jobHide", nil)
+}
+
+// JobPreparing says "正在准备…"
+// in the language the app shows.
+func JobPreparing() string { return In(i18n.Locale()).JobPreparing() }
+
+// JobPreparing says "正在准备…"
+// in the language of msgs.
+func (msgs Messages) JobPreparing() string {
+	return Catalog.Format(msgs.locale, "jobPreparing", nil)
+}
+
+// JustNow says "刚刚"
+// in the language the app shows.
+func JustNow() string { return In(i18n.Locale()).JustNow() }
+
+// JustNow says "刚刚"
+// in the language of msgs.
+func (msgs Messages) JustNow() string {
+	return Catalog.Format(msgs.locale, "justNow", nil)
+}
+
+// MinutesAgo says "{n} 分钟前"
+// in the language the app shows.
+func MinutesAgo(n int) string { return In(i18n.Locale()).MinutesAgo(n) }
+
+// MinutesAgo says "{n} 分钟前"
+// in the language of msgs.
+func (msgs Messages) MinutesAgo(n int) string {
+	return Catalog.Format(msgs.locale, "minutesAgo", map[string]any{"n": n})
+}
+
+// HoursAgo says "{n} 小时前"
+// in the language the app shows.
+func HoursAgo(n int) string { return In(i18n.Locale()).HoursAgo(n) }
+
+// HoursAgo says "{n} 小时前"
+// in the language of msgs.
+func (msgs Messages) HoursAgo(n int) string {
+	return Catalog.Format(msgs.locale, "hoursAgo", map[string]any{"n": n})
+}
+
+// SectionConfigDiff says "配置差异"
+// in the language the app shows.
+func SectionConfigDiff() string { return In(i18n.Locale()).SectionConfigDiff() }
+
+// SectionConfigDiff says "配置差异"
+// in the language of msgs.
+func (msgs Messages) SectionConfigDiff() string {
+	return Catalog.Format(msgs.locale, "sectionConfigDiff", nil)
+}
+
+// ConfigDiffHint says "当前打包结果与系统当前代的 configuration.scm 之间的差异。"
+// in the language the app shows.
+func ConfigDiffHint() string { return In(i18n.Locale()).ConfigDiffHint() }
+
+// ConfigDiffHint says "当前打包结果与系统当前代的 configuration.scm 之间的差异。"
+// in the language of msgs.
+func (msgs Messages) ConfigDiffHint() string {
+	return Catalog.Format(msgs.locale, "configDiffHint", nil)
+}
+
+// SectionGit says "保存到 Git"
+// in the language the app shows.
+func SectionGit() string { return In(i18n.Locale()).SectionGit() }
+
+// SectionGit says "保存到 Git"
+// in the language of msgs.
+func (msgs Messages) SectionGit() string {
+	return Catalog.Format(msgs.locale, "sectionGit", nil)
+}
+
+// GitHint says "配置仓库里的改动。提交只是保存版本，不会应用到系统。"
+// in the language the app shows.
+func GitHint() string { return In(i18n.Locale()).GitHint() }
+
+// GitHint says "配置仓库里的改动。提交只是保存版本，不会应用到系统。"
+// in the language of msgs.
+func (msgs Messages) GitHint() string {
+	return Catalog.Format(msgs.locale, "gitHint", nil)
+}
+
+// GitClean says "工作区是干净的。"
+// in the language the app shows.
+func GitClean() string { return In(i18n.Locale()).GitClean() }
+
+// GitClean says "工作区是干净的。"
+// in the language of msgs.
+func (msgs Messages) GitClean() string {
+	return Catalog.Format(msgs.locale, "gitClean", nil)
+}
+
+// GitStaged says "已暂存"
+// in the language the app shows.
+func GitStaged() string { return In(i18n.Locale()).GitStaged() }
+
+// GitStaged says "已暂存"
+// in the language of msgs.
+func (msgs Messages) GitStaged() string {
+	return Catalog.Format(msgs.locale, "gitStaged", nil)
+}
+
+// GitUnstaged says "未暂存"
+// in the language the app shows.
+func GitUnstaged() string { return In(i18n.Locale()).GitUnstaged() }
+
+// GitUnstaged says "未暂存"
+// in the language of msgs.
+func (msgs Messages) GitUnstaged() string {
+	return Catalog.Format(msgs.locale, "gitUnstaged", nil)
+}
+
+// GitUntracked says "未跟踪"
+// in the language the app shows.
+func GitUntracked() string { return In(i18n.Locale()).GitUntracked() }
+
+// GitUntracked says "未跟踪"
+// in the language of msgs.
+func (msgs Messages) GitUntracked() string {
+	return Catalog.Format(msgs.locale, "gitUntracked", nil)
+}
+
+// PendingExplain says "…"
+// in the language the app shows.
+func PendingExplain() string { return In(i18n.Locale()).PendingExplain() }
+
+// PendingExplain says "…"
+// in the language of msgs.
+func (msgs Messages) PendingExplain() string {
+	return Catalog.Format(msgs.locale, "pendingExplain", nil)
+}
+
+// ColNumber says "代号"
+// in the language the app shows.
+func ColNumber() string { return In(i18n.Locale()).ColNumber() }
+
+// ColNumber says "代号"
+// in the language of msgs.
+func (msgs Messages) ColNumber() string {
+	return Catalog.Format(msgs.locale, "colNumber", nil)
+}
+
+// ColTime says "时间"
+// in the language the app shows.
+func ColTime() string { return In(i18n.Locale()).ColTime() }
+
+// ColTime says "时间"
+// in the language of msgs.
+func (msgs Messages) ColTime() string {
+	return Catalog.Format(msgs.locale, "colTime", nil)
+}
+
+// ColLabel says "标签"
+// in the language the app shows.
+func ColLabel() string { return In(i18n.Locale()).ColLabel() }
+
+// ColLabel says "标签"
+// in the language of msgs.
+func (msgs Messages) ColLabel() string {
+	return Catalog.Format(msgs.locale, "colLabel", nil)
+}
+
+// ColChannels says "频道"
+// in the language the app shows.
+func ColChannels() string { return In(i18n.Locale()).ColChannels() }
+
+// ColChannels says "频道"
+// in the language of msgs.
+func (msgs Messages) ColChannels() string {
+	return Catalog.Format(msgs.locale, "colChannels", nil)
+}
+
+// ColName says "名称"
+// in the language the app shows.
+func ColName() string { return In(i18n.Locale()).ColName() }
+
+// ColName says "名称"
+// in the language of msgs.
+func (msgs Messages) ColName() string {
+	return Catalog.Format(msgs.locale, "colName", nil)
+}
+
+// ColUrl says "地址"
+// in the language the app shows.
+func ColUrl() string { return In(i18n.Locale()).ColUrl() }
+
+// ColUrl says "地址"
+// in the language of msgs.
+func (msgs Messages) ColUrl() string {
+	return Catalog.Format(msgs.locale, "colUrl", nil)
+}
+
+// ColBranch says "分支"
+// in the language the app shows.
+func ColBranch() string { return In(i18n.Locale()).ColBranch() }
+
+// ColBranch says "分支"
+// in the language of msgs.
+func (msgs Messages) ColBranch() string {
+	return Catalog.Format(msgs.locale, "colBranch", nil)
+}
+
+// ColCommit says "提交"
+// in the language the app shows.
+func ColCommit() string { return In(i18n.Locale()).ColCommit() }
+
+// ColCommit says "提交"
+// in the language of msgs.
+func (msgs Messages) ColCommit() string {
+	return Catalog.Format(msgs.locale, "colCommit", nil)
+}
+
+// ColFile says "文件"
+// in the language the app shows.
+func ColFile() string { return In(i18n.Locale()).ColFile() }
+
+// ColFile says "文件"
+// in the language of msgs.
+func (msgs Messages) ColFile() string {
+	return Catalog.Format(msgs.locale, "colFile", nil)
+}
+
+// ColVersion says "版本"
+// in the language the app shows.
+func ColVersion() string { return In(i18n.Locale()).ColVersion() }
+
+// ColVersion says "版本"
+// in the language of msgs.
+func (msgs Messages) ColVersion() string {
+	return Catalog.Format(msgs.locale, "colVersion", nil)
+}
+
+// ColLicense says "许可"
+// in the language the app shows.
+func ColLicense() string { return In(i18n.Locale()).ColLicense() }
+
+// ColLicense says "许可"
+// in the language of msgs.
+func (msgs Messages) ColLicense() string {
+	return Catalog.Format(msgs.locale, "colLicense", nil)
+}
+
+// GenCurrent says "当前"
+// in the language the app shows.
+func GenCurrent() string { return In(i18n.Locale()).GenCurrent() }
+
+// GenCurrent says "当前"
+// in the language of msgs.
+func (msgs Messages) GenCurrent() string {
+	return Catalog.Format(msgs.locale, "genCurrent", nil)
+}
+
+// NoGenerations says "没有读到世代。"
+// in the language the app shows.
+func NoGenerations() string { return In(i18n.Locale()).NoGenerations() }
+
+// NoGenerations says "没有读到世代。"
+// in the language of msgs.
+func (msgs Messages) NoGenerations() string {
+	return Catalog.Format(msgs.locale, "noGenerations", nil)
+}
+
+// HistoryHint says "选中一代后可回滚；选两代可对比它们的配置。"
+// in the language the app shows.
+func HistoryHint() string { return In(i18n.Locale()).HistoryHint() }
+
+// HistoryHint says "选中一代后可回滚；选两代可对比它们的配置。"
+// in the language of msgs.
+func (msgs Messages) HistoryHint() string {
+	return Catalog.Format(msgs.locale, "historyHint", nil)
+}
+
+// ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
+// in the language the app shows.
+func ChannelsHint() string { return In(i18n.Locale()).ChannelsHint() }
+
+// ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
+// in the language of msgs.
+func (msgs Messages) ChannelsHint() string {
+	return Catalog.Format(msgs.locale, "channelsHint", nil)
+}
+
+// NoChannels says "没有频道文件。"
+// in the language the app shows.
+func NoChannels() string { return In(i18n.Locale()).NoChannels() }
+
+// NoChannels says "没有频道文件。"
+// in the language of msgs.
+func (msgs Messages) NoChannels() string {
+	return Catalog.Format(msgs.locale, "noChannels", nil)
+}
+
+// NoChannelsHint says "在配置仓库里放一个 channels.scm，或从在线目录添加频道。"
+// in the language the app shows.
+func NoChannelsHint() string { return In(i18n.Locale()).NoChannelsHint() }
+
+// NoChannelsHint says "在配置仓库里放一个 channels.scm，或从在线目录添加频道。"
+// in the language of msgs.
+func (msgs Messages) NoChannelsHint() string {
+	return Catalog.Format(msgs.locale, "noChannelsHint", nil)
+}
+
+// SectionStore says "存储"
+// in the language the app shows.
+func SectionStore() string { return In(i18n.Locale()).SectionStore() }
+
+// SectionStore says "存储"
+// in the language of msgs.
+func (msgs Messages) SectionStore() string {
+	return Catalog.Format(msgs.locale, "sectionStore", nil)
+}
+
+// StoreFree says "剩余空间"
+// in the language the app shows.
+func StoreFree() string { return In(i18n.Locale()).StoreFree() }
+
+// StoreFree says "剩余空间"
+// in the language of msgs.
+func (msgs Messages) StoreFree() string {
+	return Catalog.Format(msgs.locale, "storeFree", nil)
+}
+
+// SectionGenerations says "世代与索引"
+// in the language the app shows.
+func SectionGenerations() string { return In(i18n.Locale()).SectionGenerations() }
+
+// SectionGenerations says "世代与索引"
+// in the language of msgs.
+func (msgs Messages) SectionGenerations() string {
+	return Catalog.Format(msgs.locale, "sectionGenerations", nil)
+}
+
+// PruneHint says "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。"
+// in the language the app shows.
+func PruneHint() string { return In(i18n.Locale()).PruneHint() }
+
+// PruneHint says "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。"
+// in the language of msgs.
+func (msgs Messages) PruneHint() string {
+	return Catalog.Format(msgs.locale, "pruneHint", nil)
+}
+
+// GetApps says "获取应用"
+// in the language the app shows.
+func GetApps() string { return In(i18n.Locale()).GetApps() }
+
+// GetApps says "获取应用"
+// in the language of msgs.
+func (msgs Messages) GetApps() string {
+	return Catalog.Format(msgs.locale, "getApps", nil)
+}
+
+// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// in the language the app shows.
+func GetAppsHint() string { return In(i18n.Locale()).GetAppsHint() }
+
+// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// in the language of msgs.
+func (msgs Messages) GetAppsHint() string {
+	return Catalog.Format(msgs.locale, "getAppsHint", nil)
+}
+
+// GetAppsEmpty says "输入名称或关键词，比如 ripgrep、字体、终端。"
+// in the language the app shows.
+func GetAppsEmpty() string { return In(i18n.Locale()).GetAppsEmpty() }
+
+// GetAppsEmpty says "输入名称或关键词，比如 ripgrep、字体、终端。"
+// in the language of msgs.
+func (msgs Messages) GetAppsEmpty() string {
+	return Catalog.Format(msgs.locale, "getAppsEmpty", nil)
+}
+
+// CatalogAdded says "已在配置中"
+// in the language the app shows.
+func CatalogAdded() string { return In(i18n.Locale()).CatalogAdded() }
+
+// CatalogAdded says "已在配置中"
+// in the language of msgs.
+func (msgs Messages) CatalogAdded() string {
+	return Catalog.Format(msgs.locale, "catalogAdded", nil)
+}
+
+// AddService says "添加服务"
+// in the language the app shows.
+func AddService() string { return In(i18n.Locale()).AddService() }
+
+// AddService says "添加服务"
+// in the language of msgs.
+func (msgs Messages) AddService() string {
+	return Catalog.Format(msgs.locale, "addService", nil)
+}
+
+// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// in the language the app shows.
+func AddServiceHint() string { return In(i18n.Locale()).AddServiceHint() }
+
+// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// in the language of msgs.
+func (msgs Messages) AddServiceHint() string {
+	return Catalog.Format(msgs.locale, "addServiceHint", nil)
+}
+
+// ServiceNeedsConfig says "需要配置"
+// in the language the app shows.
+func ServiceNeedsConfig() string { return In(i18n.Locale()).ServiceNeedsConfig() }
+
+// ServiceNeedsConfig says "需要配置"
+// in the language of msgs.
+func (msgs Messages) ServiceNeedsConfig() string {
+	return Catalog.Format(msgs.locale, "serviceNeedsConfig", nil)
+}
+
+// SectionCollections says "集合"
+// in the language the app shows.
+func SectionCollections() string { return In(i18n.Locale()).SectionCollections() }
+
+// SectionCollections says "集合"
+// in the language of msgs.
+func (msgs Messages) SectionCollections() string {
+	return Catalog.Format(msgs.locale, "sectionCollections", nil)
+}
+
+// NoCollections says "没有识别出包集合。配置里需要有 (specifications->packages '(...)) …"
+// in the language the app shows.
+func NoCollections() string { return In(i18n.Locale()).NoCollections() }
+
+// NoCollections says "没有识别出包集合。配置里需要有 (specifications->packages '(...)) …"
+// in the language of msgs.
+func (msgs Messages) NoCollections() string {
+	return Catalog.Format(msgs.locale, "noCollections", nil)
+}
+
+// CollectionEmpty says "这个集合是空的。"
+// in the language the app shows.
+func CollectionEmpty() string { return In(i18n.Locale()).CollectionEmpty() }
+
+// CollectionEmpty says "这个集合是空的。"
+// in the language of msgs.
+func (msgs Messages) CollectionEmpty() string {
+	return Catalog.Format(msgs.locale, "collectionEmpty", nil)
+}
+
+// ItemDisabled says "已停用"
+// in the language the app shows.
+func ItemDisabled() string { return In(i18n.Locale()).ItemDisabled() }
+
+// ItemDisabled says "已停用"
+// in the language of msgs.
+func (msgs Messages) ItemDisabled() string {
+	return Catalog.Format(msgs.locale, "itemDisabled", nil)
+}
+
+// NoFields says "这一组没有可编辑的字段。"
+// in the language the app shows.
+func NoFields() string { return In(i18n.Locale()).NoFields() }
+
+// NoFields says "这一组没有可编辑的字段。"
+// in the language of msgs.
+func (msgs Messages) NoFields() string {
+	return Catalog.Format(msgs.locale, "noFields", nil)
+}
+
+// NoFieldsHint says "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。"
+// in the language the app shows.
+func NoFieldsHint() string { return In(i18n.Locale()).NoFieldsHint() }
+
+// NoFieldsHint says "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。"
+// in the language of msgs.
+func (msgs Messages) NoFieldsHint() string {
+	return Catalog.Format(msgs.locale, "noFieldsHint", nil)
+}
+
+// FieldStringList says "{value}"
+// in the language the app shows.
+func FieldStringList(value string) string { return In(i18n.Locale()).FieldStringList(value) }
+
+// FieldStringList says "{value}"
+// in the language of msgs.
+func (msgs Messages) FieldStringList(value string) string {
+	return Catalog.Format(msgs.locale, "fieldStringList", map[string]any{"value": value})
+}
+
+// FieldValue says "{value}"
+// in the language the app shows.
+func FieldValue(value string) string { return In(i18n.Locale()).FieldValue(value) }
+
+// FieldValue says "{value}"
+// in the language of msgs.
+func (msgs Messages) FieldValue(value string) string {
+	return Catalog.Format(msgs.locale, "fieldValue", map[string]any{"value": value})
+}
+
+// SectionRepo says "配置仓库"
+// in the language the app shows.
+func SectionRepo() string { return In(i18n.Locale()).SectionRepo() }
+
+// SectionRepo says "配置仓库"
+// in the language of msgs.
+func (msgs Messages) SectionRepo() string {
+	return Catalog.Format(msgs.locale, "sectionRepo", nil)
+}
+
+// SectionRepoHint says "包含 config.scm 的目录。"
+// in the language the app shows.
+func SectionRepoHint() string { return In(i18n.Locale()).SectionRepoHint() }
+
+// SectionRepoHint says "包含 config.scm 的目录。"
+// in the language of msgs.
+func (msgs Messages) SectionRepoHint() string {
+	return Catalog.Format(msgs.locale, "sectionRepoHint", nil)
+}
+
+// FieldRepoPath says "路径"
+// in the language the app shows.
+func FieldRepoPath() string { return In(i18n.Locale()).FieldRepoPath() }
+
+// FieldRepoPath says "路径"
+// in the language of msgs.
+func (msgs Messages) FieldRepoPath() string {
+	return Catalog.Format(msgs.locale, "fieldRepoPath", nil)
+}
+
+// SectionElevation says "提权"
+// in the language the app shows.
+func SectionElevation() string { return In(i18n.Locale()).SectionElevation() }
+
+// SectionElevation says "提权"
+// in the language of msgs.
+func (msgs Messages) SectionElevation() string {
+	return Catalog.Format(msgs.locale, "sectionElevation", nil)
+}
+
+// SectionElevationHint says "重建系统、回滚、删除世代、GC 需要管理员权限。"
+// in the language the app shows.
+func SectionElevationHint() string { return In(i18n.Locale()).SectionElevationHint() }
+
+// SectionElevationHint says "重建系统、回滚、删除世代、GC 需要管理员权限。"
+// in the language of msgs.
+func (msgs Messages) SectionElevationHint() string {
+	return Catalog.Format(msgs.locale, "sectionElevationHint", nil)
+}
+
+// FieldElevation says "方式"
+// in the language the app shows.
+func FieldElevation() string { return In(i18n.Locale()).FieldElevation() }
+
+// FieldElevation says "方式"
+// in the language of msgs.
+func (msgs Messages) FieldElevation() string {
+	return Catalog.Format(msgs.locale, "fieldElevation", nil)
+}
+
+// FieldLandingNoAsk says "添加时不询问"
+// in the language the app shows.
+func FieldLandingNoAsk() string { return In(i18n.Locale()).FieldLandingNoAsk() }
+
+// FieldLandingNoAsk says "添加时不询问"
+// in the language of msgs.
+func (msgs Messages) FieldLandingNoAsk() string {
+	return Catalog.Format(msgs.locale, "fieldLandingNoAsk", nil)
+}
+
+// FieldLandingNoAskHint says "直接使用建议的落点，不弹出选择框。"
+// in the language the app shows.
+func FieldLandingNoAskHint() string { return In(i18n.Locale()).FieldLandingNoAskHint() }
+
+// FieldLandingNoAskHint says "直接使用建议的落点，不弹出选择框。"
+// in the language of msgs.
+func (msgs Messages) FieldLandingNoAskHint() string {
+	return Catalog.Format(msgs.locale, "fieldLandingNoAskHint", nil)
+}
+
+// SectionPipeline says "部署管线"
+// in the language the app shows.
+func SectionPipeline() string { return In(i18n.Locale()).SectionPipeline() }
+
+// SectionPipeline says "部署管线"
+// in the language of msgs.
+func (msgs Messages) SectionPipeline() string {
+	return Catalog.Format(msgs.locale, "sectionPipeline", nil)
+}
+
+// SectionPipelineHint says "重建系统时的附加选项。"
+// in the language the app shows.
+func SectionPipelineHint() string { return In(i18n.Locale()).SectionPipelineHint() }
+
+// SectionPipelineHint says "重建系统时的附加选项。"
+// in the language of msgs.
+func (msgs Messages) SectionPipelineHint() string {
+	return Catalog.Format(msgs.locale, "sectionPipelineHint", nil)
+}
+
+// FieldKeepGenerations says "保留世代数"
+// in the language the app shows.
+func FieldKeepGenerations() string { return In(i18n.Locale()).FieldKeepGenerations() }
+
+// FieldKeepGenerations says "保留世代数"
+// in the language of msgs.
+func (msgs Messages) FieldKeepGenerations() string {
+	return Catalog.Format(msgs.locale, "fieldKeepGenerations", nil)
+}
+
+// FieldKeepGenerationsHint says "超出数量的旧世代在重建前删除；0 表示不删。"
+// in the language the app shows.
+func FieldKeepGenerationsHint() string { return In(i18n.Locale()).FieldKeepGenerationsHint() }
+
+// FieldKeepGenerationsHint says "超出数量的旧世代在重建前删除；0 表示不删。"
+// in the language of msgs.
+func (msgs Messages) FieldKeepGenerationsHint() string {
+	return Catalog.Format(msgs.locale, "fieldKeepGenerationsHint", nil)
+}
+
+// FieldSystemFlags says "reconfigure 额外参数"
+// in the language the app shows.
+func FieldSystemFlags() string { return In(i18n.Locale()).FieldSystemFlags() }
+
+// FieldSystemFlags says "reconfigure 额外参数"
+// in the language of msgs.
+func (msgs Messages) FieldSystemFlags() string {
+	return Catalog.Format(msgs.locale, "fieldSystemFlags", nil)
+}
+
+// FieldSystemFlagsHint says "例如 --allow-downgrades --fallback --no-kexec，用空格分开。"
+// in the language the app shows.
+func FieldSystemFlagsHint() string { return In(i18n.Locale()).FieldSystemFlagsHint() }
+
+// FieldSystemFlagsHint says "例如 --allow-downgrades --fallback --no-kexec，用空格分开。"
+// in the language of msgs.
+func (msgs Messages) FieldSystemFlagsHint() string {
+	return Catalog.Format(msgs.locale, "fieldSystemFlagsHint", nil)
+}
+
+// SectionLanguage says "语言"
+// in the language the app shows.
+func SectionLanguage() string { return In(i18n.Locale()).SectionLanguage() }
+
+// SectionLanguage says "语言"
+// in the language of msgs.
+func (msgs Messages) SectionLanguage() string {
+	return Catalog.Format(msgs.locale, "sectionLanguage", nil)
+}
+
+// FieldLanguage says "界面语言"
+// in the language the app shows.
+func FieldLanguage() string { return In(i18n.Locale()).FieldLanguage() }
+
+// FieldLanguage says "界面语言"
+// in the language of msgs.
+func (msgs Messages) FieldLanguage() string {
+	return Catalog.Format(msgs.locale, "fieldLanguage", nil)
+}
+
+// SectionAbout says "关于"
+// in the language the app shows.
+func SectionAbout() string { return In(i18n.Locale()).SectionAbout() }
+
+// SectionAbout says "关于"
+// in the language of msgs.
+func (msgs Messages) SectionAbout() string {
+	return Catalog.Format(msgs.locale, "sectionAbout", nil)
 }

@@ -19,7 +19,7 @@ import (
 )
 
 func main() {
-	shell := gui.New()
+	shell := gui.New(nil)
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Guix Center",

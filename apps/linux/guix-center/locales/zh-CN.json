@@ -1,11 +1,176 @@
 {
   "@@locale": "zh-CN",
   "appName": "Guix Center",
-  "@appName": { "description": "窗口标题与应用名" },
+  "@appName": {
+    "description": "窗口标题与应用名"
+  },
   "navDeploy": "部署",
   "navConfig": "配置",
+  "navSoftware": "软件",
+  "navServices": "服务",
+  "navSystem": "系统",
+  "navNetwork": "网络",
+  "navDesktop": "桌面",
   "navFiles": "文件",
   "navSettings": "设置",
   "pageNotImplemented": "这一页还在建设中。",
-  "@pageNotImplemented": { "description": "骨架阶段的页面占位" }
+  "pageNotFound": "没有这一页。",
+  "tabName": "{id, select, current {当前} pending {待应用} history {历史} channels {频道} maintenance {维护} other {{id}}}",
+  "@tabName": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "tabPending": "待应用",
+  "tabHistory": "历史",
+  "tabChannels": "频道",
+  "tabMaintenance": "维护",
+  "layerName": "{id, select, system {系统} home {Home} other {{id}}}",
+  "kindName": "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} channels {频道} other {{id}}}",
+  "elevationName": "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}",
+  "statusNoRepo": "尚未打开配置仓库",
+  "statusUpToDate": "已是最新",
+  "pendingCount": "{n, plural, other {# 处待应用}}",
+  "uncommittedCount": "{n, plural, other {# 个文件未提交}}",
+  "channelBehind": "{n, plural, other {频道落后 # 个提交}}",
+  "systemGeneration": "系统 第 {n} 代",
+  "homeGeneration": "Home 第 {n} 代",
+  "applyHint": "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}",
+  "actionApply": "应用更改",
+  "actionApplyHome": "仅应用 Home",
+  "actionRefresh": "刷新",
+  "actionCancel": "取消",
+  "actionCommit": "保存到 Git",
+  "actionDiscard": "丢弃更改",
+  "actionCompare": "对比",
+  "actionRollback": "回滚到此代",
+  "actionPull": "更新频道",
+  "actionLockChannels": "锁定当前频道",
+  "actionGC": "清理存储（GC）",
+  "actionPrune": "删除旧世代",
+  "actionLocateUpdate": "更新 locate 索引",
+  "actionSearch": "搜索",
+  "actionAdd": "添加",
+  "actionRemove": "移除",
+  "actionOpenFile": "查看文件",
+  "actionOpenRepo": "打开",
+  "tileChannels": "频道",
+  "channelLockedIn": "锁定于 {commit}",
+  "tileStore": "存储空间",
+  "tileStoreNote": "/gnu/store 所在文件系统剩余",
+  "tileRepo": "配置仓库",
+  "repoState": "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}",
+  "tileElevation": "提权方式",
+  "tileElevationNote": "polkit 为主，失败时密码框；用于重建、回滚、GC",
+  "sectionRecentJobs": "最近作业",
+  "noJobs": "还没有运行过作业。",
+  "jobDone": "完成",
+  "jobFailed": "失败",
+  "jobRunning": "运行中",
+  "jobCancelled": "已取消",
+  "jobShow": "展开输出",
+  "jobHide": "收起输出",
+  "jobPreparing": "正在准备…",
+  "justNow": "刚刚",
+  "minutesAgo": "{n} 分钟前",
+  "hoursAgo": "{n} 小时前",
+  "sectionConfigDiff": "配置差异",
+  "configDiffHint": "当前打包结果与系统当前代的 configuration.scm 之间的差异。",
+  "sectionGit": "保存到 Git",
+  "gitHint": "配置仓库里的改动。提交只是保存版本，不会应用到系统。",
+  "gitClean": "工作区是干净的。",
+  "gitStaged": "已暂存",
+  "gitUnstaged": "未暂存",
+  "gitUntracked": "未跟踪",
+  "pendingExplain": "“应用更改”会先检查配置，再预演、构建，最后重建系统；需要管理员密码或指纹。出错时可以在“历史”里回到上一代。",
+  "colNumber": "代号",
+  "colTime": "时间",
+  "colLabel": "标签",
+  "colChannels": "频道",
+  "colName": "名称",
+  "colUrl": "地址",
+  "colBranch": "分支",
+  "colCommit": "提交",
+  "colFile": "文件",
+  "colVersion": "版本",
+  "colLicense": "许可",
+  "genCurrent": "当前",
+  "noGenerations": "没有读到世代。",
+  "historyHint": "选中一代后可回滚；选两代可对比它们的配置。",
+  "channelsHint": "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。",
+  "noChannels": "没有频道文件。",
+  "noChannelsHint": "在配置仓库里放一个 channels.scm，或从在线目录添加频道。",
+  "sectionStore": "存储",
+  "storeFree": "剩余空间",
+  "sectionGenerations": "世代与索引",
+  "pruneHint": "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。",
+  "getApps": "获取应用",
+  "getAppsHint": "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。",
+  "getAppsEmpty": "输入名称或关键词，比如 ripgrep、字体、终端。",
+  "catalogAdded": "已在配置中",
+  "addService": "添加服务",
+  "addServiceHint": "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。",
+  "serviceNeedsConfig": "需要配置",
+  "sectionCollections": "集合",
+  "noCollections": "没有识别出包集合。配置里需要有 (specifications->packages '(...)) 这样的定义，或让工具创建基础集合。",
+  "collectionEmpty": "这个集合是空的。",
+  "itemDisabled": "已停用",
+  "noFields": "这一组没有可编辑的字段。",
+  "noFieldsHint": "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。",
+  "fieldStringList": "{value}",
+  "fieldValue": "{value}",
+  "sectionRepo": "配置仓库",
+  "sectionRepoHint": "包含 config.scm 的目录。",
+  "fieldRepoPath": "路径",
+  "sectionElevation": "提权",
+  "sectionElevationHint": "重建系统、回滚、删除世代、GC 需要管理员权限。",
+  "fieldElevation": "方式",
+  "fieldLandingNoAsk": "添加时不询问",
+  "fieldLandingNoAskHint": "直接使用建议的落点，不弹出选择框。",
+  "sectionPipeline": "部署管线",
+  "sectionPipelineHint": "重建系统时的附加选项。",
+  "fieldKeepGenerations": "保留世代数",
+  "fieldKeepGenerationsHint": "超出数量的旧世代在重建前删除；0 表示不删。",
+  "fieldSystemFlags": "reconfigure 额外参数",
+  "fieldSystemFlagsHint": "例如 --allow-downgrades --fallback --no-kexec，用空格分开。",
+  "sectionLanguage": "语言",
+  "fieldLanguage": "界面语言",
+  "sectionAbout": "关于",
+  "@systemGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@homeGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@minutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@hoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
+  }
 }

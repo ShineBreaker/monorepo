@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// fakeSource feeds the pages with plausible data until the app adapter
+// exists, so the layout can be judged with real shapes.
+type fakeSource struct {
+	now time.Time
+}
+
+func (f fakeSource) Overview() Overview {
+	now := f.now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return Overview{
+		SystemNumber: 813, SystemTime: now.Add(-26 * time.Hour), SystemLabel: "GNU with Linux-Cachyos 7.3.5-2", Kernel: "linux-cachyos",
+		HomeNumber: 41, HomeTime: now.Add(-26 * time.Hour),
+		PendingCount: 2, Uncommitted: 1, FreeBytes: 204882345984,
+		ChannelBehind: 3, ChannelCurrent: "ee51a3f", ChannelLocked: "5cea8de",
+		RepoPath: "~/Projects/dotfiles/guix/Guix-configs", RepoBranch: "main",
+		Jobs: []RecentJob{
+			{Title: "重建系统", State: "done", When: now.Add(-26 * time.Hour), Detail: "第 813 代，用时 6 分 12 秒"},
+			{Title: "预演", State: "done", When: now.Add(-26*time.Hour - 7*time.Minute), Detail: "derivation 2 项待构建"},
+			{Title: "应用 Home", State: "failed", When: now.Add(-30 * time.Hour), Detail: "font-maple-font-nf-cn: substitute 下载失败"},
+		},
+	}
+}
+
+func (f fakeSource) History(layer string) []HistoryRow {
+	now := time.Now()
+	rows := make([]HistoryRow, 0, 12)
+	for i := 0; i < 12; i++ {
+		rows = append(rows, HistoryRow{
+			Number: 813 - i, Time: now.Add(-time.Duration(26*i+1) * time.Hour),
+			Label:    "GNU with Linux-Cachyos 7.3.5-2",
+			Channels: fmt.Sprintf("guix %s · jeans 31625cb", []string{"5cea8de", "5cea8de", "4f1c9aa", "4f1c9aa", "3d0b771"}[i%5]),
+			Config:   fmt.Sprintf("/gnu/store/%s-configuration.scm", strings.Repeat("0", 30)+fmt.Sprintf("%02x", i)),
+			Current:  i == 0,
+		})
+	}
+	return rows
+}
+
+func (f fakeSource) Channels() []ChannelRow {
+	return []ChannelRow{
+		{"guix", "https://git.guix.gnu.org/guix.git", "master", "ee51a3f", -1},
+		{"bluebox", "https://codeberg.org/lapislazuli/bluebox", "main", "db72ed9", -1},
+		{"jeans", "https://github.com/ShineBreaker/jeans.git", "main", "31625cb", -1},
+		{"nonguix", "https://gitlab.com/nonguix/nonguix", "master", "897c1a4", -1},
+		{"rosenthal", "https://codeberg.org/hako/rosenthal.git", "trunk", "7677db7", -1},
+	}
+}
+
+func (f fakeSource) Changes() []ChangeEntry {
+	return []ChangeEntry{
+		{Path: "modules/packages/guix/desktop.scm", Unstaged: true, Summary: "+1 −0"},
+		{Path: "modules/services/guix/ssh.scm", Staged: true, Summary: "+2 −1"},
+	}
+}
+
+func (f fakeSource) Collections() []Collection {
+	return []Collection{
+		{ID: "desktop", Title: "桌面应用", Kind: "packages", Layer: "home", Channel: "guix", Category: "desktop", Doc: "图形界面配套组件：字体、输入法、剪切板、主题。", Count: 6,
+			Groups: []ItemGroup{{Label: "字体", Items: []Item{{Text: "font-awesome", Note: "6.7.2 · 已安装"}, {Text: "font-google-noto-emoji", Note: "已安装"}, {Text: "font-lxgw-neozhisong"}}}, {Label: "输入法", Items: []Item{{Text: "fcitx5", Note: "已安装"}, {Text: "fcitx5-configtool", Note: "已安装"}}}}},
+		{ID: "terminal", Title: "终端工具", Kind: "packages", Layer: "home", Channel: "guix", Category: "terminal", Count: 4,
+			Groups: []ItemGroup{{Items: []Item{{Text: "kitty"}, {Text: "ripgrep", Note: "15.1.0 · 已安装"}, {Text: "fd"}, {Text: "btop"}}}}},
+		{ID: "system", Title: "系统软件包", Kind: "packages", Layer: "system", Channel: "guix", Category: "system", Count: 0},
+		{ID: "ssh", Title: "SSH 服务", Kind: "services", Layer: "system", Channel: "guix", Category: "ssh", Doc: "openssh 守护进程，密码登录关闭。",
+			Groups: []ItemGroup{{Items: []Item{{Text: "openssh-service-type", Note: "guix · gnu services ssh", On: true}}}}},
+		{ID: "user-desktop", Title: "桌面常驻服务", Kind: "services", Layer: "home", Channel: "guix", Category: "desktop",
+			Groups: []ItemGroup{{Items: []Item{{Text: "home-fcitx5-service-type", Note: "guix · gnu home services fcitx5", On: true}, {Text: "home-kdeconnect-service-type", Note: "guix · gnu home services kde", On: true}, {Text: "home-clipsync-service-type", Note: "jeans · jeans home services clipsync", On: true}}}}},
+	}
+}
+
+func (f fakeSource) Fields(group string) []Field {
+	switch group {
+	case "system":
+		return []Field{
+			{ID: "host-name", Title: "主机名", Kind: "string", Value: "BrokenShine-Laptop", Doc: "来自机器档案 redmibook-laptop。"},
+			{ID: "timezone", Title: "时区", Kind: "string", Value: "Asia/Shanghai"},
+			{ID: "locale", Title: "语言", Kind: "string", Value: "zh_CN.utf8"},
+			{ID: "kernel-arguments", Title: "内核参数", Kind: "string-list", Value: "kvm_intel.nested=1 module_blacklist=xe nowatchdog preempt=lazy quiet"},
+			{ID: "kexec", Title: "重建后 kexec 加载新内核", Kind: "bool", Value: "#f", Doc: "本机 kexec 会与 elogind 冲突，关闭。"},
+		}
+	case "network":
+		return []Field{
+			{ID: "ssh-password", Title: "SSH 密码登录", Kind: "bool", Value: "#f"},
+			{ID: "power-key", Title: "电源键动作", Kind: "enum", Value: "lock", Options: []string{"ignore", "poweroff", "reboot", "suspend", "hibernate", "lock"}},
+		}
+	case "desktop":
+		return []Field{
+			{ID: "lid-switch", Title: "合盖动作", Kind: "enum", Value: "suspend", Options: []string{"ignore", "suspend", "hibernate", "lock"}},
+			{ID: "autologin", Title: "自动登录", Kind: "bool", Value: "#t"},
+		}
+	}
+	return nil
+}
+
+func (f fakeSource) Search(kind, query string) []CatalogResult {
+	if query == "" {
+		return nil
+	}
+	return []CatalogResult{
+		{Name: "ripgrep", Version: "15.1.0", Synopsis: "Line-oriented search tool and Rust successor to grep", Channel: "guix", Category: "rust-apps", Added: true},
+		{Name: "bat", Version: "0.24.0", Synopsis: "A cat(1) clone with syntax highlighting and Git integration", Channel: "guix", Category: "rust-apps"},
+		{Name: "niri", Version: "0.1.10", Synopsis: "A scrollable-tiling Wayland compositor", Channel: "rosenthal", Category: "desktop", NeedsConfig: kind == "services"},
+	}
+}
+
+func (f fakeSource) Settings() Settings {
+	return Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
+}
+
+func (f fakeSource) DiffText() (string, string, string, string) {
+	oldText := `(define %ssh-services
+  (list (service openssh-service-type
+                 (openssh-configuration
+                  (password-authentication? #f)
+                  (port-number 22)))))`
+	newText := `(define %ssh-services
+  (list (service openssh-service-type
+                 (openssh-configuration
+                  (password-authentication? #f)
+                  (permit-root-login 'prohibit-password)
+                  (port-number 22)))
+        ;; (service tailscale-service-type)
+        ))`
+	return "第 813 代 configuration.scm", "当前 tmp/config.scm", oldText, newText
+}
+
+func (f fakeSource) Files(query string) []string {
+	all := []string{"config.scm", "channels.scm", "modules/packages/guix/desktop.scm", "modules/packages/guix/terminal.scm", "modules/packages/guix/system.scm", "modules/services/guix/ssh.scm", "modules/home/user-desktop.scm", "modules/system/kernel.scm", "guix-center/modules/software/module.scm"}
+	out := all[:0]
+	for _, p := range all {
+		if query == "" || containsFold(p, query) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (f fakeSource) File(path string) (string, string) {
+	_, _, _, text := f.DiffText()
+	if path == "" {
+		path = "modules/services/guix/ssh.scm"
+	}
+	return path, ";;; " + path + "\n" + text
+}
+
+func containsFold(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if equalFold(s[i:i+len(sub)], sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func equalFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if 'A' <= x && x <= 'Z' {
+			x += 32
+		}
+		if 'A' <= y && y <= 'Z' {
+			y += 32
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
+}
