@@ -8,6 +8,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
 const (
@@ -46,20 +48,18 @@ func readParamsFrom(parametersPath, hostnamePath, timezonePath, configPath strin
 	return params
 }
 
+// parseParams reads a boot-parameters form with internal/sexp.
 func parseParams(data []byte) (Params, error) {
 	if strings.TrimSpace(string(data)) == "" {
 		return Params{}, nil
 	}
-	root, err := parseSexp(data)
+	src, err := sexp.Parse(data)
 	if err != nil {
 		return Params{}, err
 	}
-	boot := root
-	if len(root.list) > 0 && root.list[0].atom != "boot-parameters" {
-		boot = fieldValue(root, "boot-parameters")
-	}
-	if boot == nil {
-		return Params{}, nil
+	boot := src.Root
+	if boot.Find("boot-parameters") != nil {
+		boot = boot.Find("boot-parameters")
 	}
 	params := Params{
 		Label:      fieldString(boot, "label"),
@@ -69,35 +69,42 @@ func parseParams(data []byte) (Params, error) {
 		Bootloader: fieldString(boot, "bootloader-name"),
 		Locale:     fieldString(boot, "locale"),
 	}
-	if arguments := fieldValue(boot, "kernel-arguments"); arguments != nil {
-		for _, item := range arguments.list {
-			if item.atom != "" {
-				params.KernelArguments = append(params.KernelArguments, item.atom)
+	if field := boot.Find("kernel-arguments"); field != nil {
+		forms := field.Forms()
+		if len(forms) < 2 {
+			return params, nil
+		}
+		arguments := forms[1]
+		for _, item := range arguments.Forms() {
+			switch item.Kind {
+			case sexp.String:
+				if v, ok := item.Value(); ok {
+					params.KernelArguments = append(params.KernelArguments, v)
+				}
+			case sexp.Symbol:
+				params.KernelArguments = append(params.KernelArguments, item.Text)
 			}
 		}
 	}
 	return params, nil
 }
 
-func fieldValue(list *sexpValue, name string) *sexpValue {
-	if list == nil {
-		return nil
-	}
-	for _, item := range list.list {
-		if len(item.list) > 0 && item.list[0].atom == name {
-			if len(item.list) > 1 {
-				return item.list[1]
-			}
-			return &sexpValue{}
-		}
-	}
-	return nil
-}
-
-func fieldString(list *sexpValue, name string) string {
-	value := fieldValue(list, name)
-	if value == nil {
+// fieldString is the string or symbol after the field named name.
+func fieldString(list *sexp.Node, name string) string {
+	field := list.Find(name)
+	if field == nil {
 		return ""
 	}
-	return value.atom
+	forms := field.Forms()
+	if len(forms) < 2 {
+		return ""
+	}
+	switch forms[1].Kind {
+	case sexp.String:
+		v, _ := forms[1].Value()
+		return v
+	case sexp.Symbol, sexp.Number:
+		return forms[1].Text
+	}
+	return ""
 }
