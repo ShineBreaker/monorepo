@@ -148,6 +148,12 @@ sidecar 文件：`source/machines.scm`（机器档案库，`%machine-profiles` +
 - 本机 guix 入口解析后都叫 `guix-command`：`~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都是符号链接，`filepath.EvalSymlinks` 之后得到 `/gnu/store/<hash>-guix-command`；guix 包输出里的 `…/bin/guix` 是普通文件。`priv.Request.Validate` 先解析符号链接再按 basename 认程序，因此前两种路径被判为不在白名单内。
 - `git log --format` 里要用 `%x00` 写字段分隔符；命令行参数不能含 NUL 字节，`fork/exec` 会报 `invalid argument`。`git commit -F -` 配 `--cleanup=verbatim` 原样保存标准输入的内容，含引号、反引号与以 `-` 开头的行。
 
+### 3.6 用户 shepherd、后置动作与 `guix locate` 的三条裁决
+
+- **用户 shepherd 不需要 root**：用户自己的 shepherd 监听 `$XDG_RUNTIME_DIR/shepherd/socket`（本机实测存在），`herd status` 与 `herd -s $XDG_RUNTIME_DIR/shepherd/socket start|stop|restart` 都以用户身份直接执行；系统 shepherd 的 socket 是 `/var/run/shepherd/socket`，只读也要 root。因此特权白名单只收系统 socket 那一种调用，用户服务操作走非特权运行器，不进白名单。herd 客户端靠 Unix socket 的属主与权限做访问控制，白名单不是这一层的防线。
+- **后置动作由调用方决定是否锁频道**：`deploy.Plan.Post` 的每条命令原样执行，运行器是非特权的 `Runner.Run`，管线不自己加 `time-machine` 前缀。需要与频道锁一致的后置动作，由 app 层先用 `plan.Timemachine(args…)` 包好再放进 `Post`。
+- **`guix locate --update` 写两份数据库**：以 root 运行写 `/var/cache/guix/locate/db.sqlite`（`guix.texi` 的 `--update` 条目），以用户运行写 `$XDG_CACHE_HOME/guix/locate/db.sqlite`（本机 `~/.cache/guix/locate/db.sqlite` 222 MB）。维护页的"更新文件名数据库"需要系统库时走助手，白名单收 `guix locate --update`，可选 `--stats`；`--database=FILE`（文件可能尚不存在，`fileArg` 无法校验）、`--clear`、搜索模式都不收。
+
 ## 4. polkit 提权在本机的可行性
 
 | 事实 | 证据 |

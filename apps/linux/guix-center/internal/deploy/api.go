@@ -12,6 +12,8 @@ package deploy
 import (
 	"context"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
 // Step is one stage of the pipeline.
@@ -30,18 +32,32 @@ var Steps = []Step{Check, DryRun, Build, Home, System}
 
 // Plan is how the pipeline runs for a repository.
 type Plan struct {
-	Guix            string     // absolute path of the guix binary
-	Lock            string     // absolute path of the lock file, "" for none
-	Entry           string     // absolute path of the bundled entry (tmp/config.scm)
-	HomeEntry       string     // absolute path of the bundled home entry, "" when none
-	KeepGenerations int        // prune older generations beyond this before reconfiguring; 0 keeps all
-	SystemFlags     []string   // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
-	Post            [][]string // commands run after a successful system step, each an argv
-	Dir             string     // the repository root
+	Guix            string   // absolute path of the guix binary
+	Lock            string   // absolute path of the lock file, "" for none
+	Entry           string   // absolute path of the bundled entry (tmp/config.scm)
+	HomeEntry       string   // absolute path of the bundled home entry, "" when none
+	KeepGenerations int      // prune older generations beyond this before reconfiguring; 0 keeps all
+	SystemFlags     []string // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
+	// Post holds commands run after a successful system step, each an
+	// argv. They run as the user, not through the helper, and are run
+	// verbatim: a post action that must be reproducible against the
+	// lock's channels is wrapped by the caller with Timemachine before
+	// it is put here. The pipeline adds no prefix of its own.
+	Post [][]string
+	Dir  string // the repository root
 }
 
 // Timemachine wraps a guix subcommand in the lock's time-machine.
 func (p Plan) Timemachine(args ...string) []string { return timemachine(p, args...) }
+
+// PruneCommand returns the argv that deletes the system generations
+// beyond KeepGenerations, or nil when there is nothing to prune:
+// KeepGenerations is 0, gens has no more than KeepGenerations entries,
+// or the ones over the limit are only the current generation and
+// generation 0. gens is the system generation list as
+// guixstate.Generations returns it, newest first. The command runs
+// through Runner.RunPrivileged, like the pruning inside the system step.
+func (p Plan) PruneCommand(gens []guixstate.Generation) []string { return pruneCommand(p, gens) }
 
 // Command returns the argv of a step. Step Check runs no command and
 // returns nil.

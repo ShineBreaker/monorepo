@@ -316,3 +316,13 @@ func Write(repo *Repo, changes []Change, expected map[string][32]byte) error {
 
 // LoadDescriptors reads the module.scm files of dir, in name order.
 func LoadDescriptors(dir string) ([]Module, error) { return loadDescriptorModules(dir) }
+
+// ScaffoldDescriptors generates a skeleton descriptor for every package
+// or service collection under Repo.ModulesDir that no descriptor
+// describes yet, at guix-center/modules/<channel>/<category>/module.scm
+// (one level when the collection sits directly in modules/<area>/). The
+// title is the first line of the collection's ";;;" comment; actions
+// and status stay empty. An existing module.scm is never overwritten, so
+// a second run returns no changes. The returned changes are new files;
+// Write writes them.
+func ScaffoldDescriptors(repo *Repo) ([]Change, error) { return scaffoldDescriptors(repo) }
