@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Exec 在安装时由 guix.scm 改写为 bin/guix-center 的绝对路径。
+Type=Application
+Name=Guix Center
+Comment=Guix System 的控制中心：配置、部署、世代
+Exec=guix-center
+Icon=guix-center
+Categories=Settings;System;
+Terminal=false
+StartupWMClass=guix-center

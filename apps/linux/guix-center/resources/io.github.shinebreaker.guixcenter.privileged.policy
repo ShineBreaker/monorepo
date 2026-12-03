@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+
+<!-- 特权助手 guix-center-helper 的 pkexec 动作。exec.path 的占位符在安装时由
+     guix.scm 改写为 bin/guix-center-helper 的绝对路径；wheel 组经本机 wheel.rules
+     是管理员，所以 auth_admin_keep 要的是用户自己的密码或指纹，五分钟内不再重复
+     询问。 -->
+<policyconfig>
+  <vendor>BrokenShine</vendor>
+
+  <action id="io.github.shinebreaker.guixcenter.privileged">
+    <description>Run a privileged Guix Center request</description>
+    <description xml:lang="zh_CN">运行 Guix Center 的特权请求</description>
+    <message>Authentication is required to let Guix Center run a privileged request such as reconfiguring the system, rolling back or collecting garbage.</message>
+    <message xml:lang="zh_CN">需要认证才能让 Guix Center 执行特权请求：重建系统、回滚、删除世代、垃圾回收。</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@HELPER@</annotate>
+  </action>
+</policyconfig>
