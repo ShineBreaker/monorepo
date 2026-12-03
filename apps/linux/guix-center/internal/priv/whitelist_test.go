@@ -66,6 +66,54 @@ func TestWhitelist(t *testing.T) {
 	}
 }
 
+// guix is one self-contained file at the store root, named after the
+// store hash, so the whitelist has to read it as guix and nothing else.
+func TestWhitelistGuixCommand(t *testing.T) {
+	dir := t.TempDir()
+	old := storeRoot
+	storeRoot = dir + "/"
+	t.Cleanup(func() { storeRoot = old })
+	const hash = "qylpgx874vmzzaqwcprdaakdk8sczzd5"
+	command := filepath.Join(dir, hash+"-guix-command")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Request{Argv: []string{command, "gc", "--free-space"}}).Validate(); err != nil {
+		t.Errorf("gc: want allowed, got %v", err)
+	}
+	if err := (Request{Argv: []string{command, "system", "roll-back"}}).Validate(); err != nil {
+		t.Errorf("roll-back: want allowed, got %v", err)
+	}
+	refused := [][]string{
+		{command, "shell", "python"},
+		{command, "gc", "-e", "(begin)"},
+	}
+	for _, argv := range refused {
+		if err := (Request{Argv: argv}).Validate(); err == nil {
+			t.Errorf("%v: want refused", argv)
+		}
+	}
+	// the same file name inside a store item is not a guix
+	item := filepath.Join(dir, hash+"-guix", "bin", "guix-command")
+	if err := os.MkdirAll(filepath.Dir(item), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(item, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Request{Argv: []string{item, "gc"}}).Validate(); err == nil {
+		t.Error("guix-command inside a store item: want refused")
+	}
+	// and neither a store file that only ends like it
+	near := filepath.Join(dir, hash+"-not-guix-command")
+	if err := os.WriteFile(near, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Request{Argv: []string{near, "gc"}}).Validate(); err == nil {
+		t.Error("not-guix-command: want refused")
+	}
+}
+
 func TestWhitelistHerdAndNft(t *testing.T) {
 	dir := t.TempDir()
 	old := storeRoot

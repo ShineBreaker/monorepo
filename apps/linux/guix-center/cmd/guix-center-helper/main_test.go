@@ -47,9 +47,8 @@ func helper(t *testing.T) string {
 	return binPath
 }
 
-// storeProgram resolves name on PATH into a store path. The whitelist
-// takes the program's name from the resolved path, so only a path whose
-// base name still is name is one it accepts.
+// storeProgram resolves name on PATH into a store path whose file name
+// still is name, the shape of herd and nft.
 func storeProgram(t *testing.T, name string) (string, bool) {
 	t.Helper()
 	p, err := exec.LookPath(name)
@@ -60,22 +59,46 @@ func storeProgram(t *testing.T, name string) (string, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(real, "/gnu/store/") {
+	if !strings.HasPrefix(real, "/gnu/store/") || filepath.Base(real) != name {
 		return "", false
 	}
-	return real, filepath.Base(real) == name
+	return real, true
 }
 
-// guixPath is the guix the whitelist accepts. guix installs bin/guix as
-// one self-contained store item named <hash>-guix-command, so the
-// resolved base name is not "guix" and the whitelist refuses it.
-func guixPath(t *testing.T) string {
+// guixProgram is the guix the whitelist accepts, "" when there is none.
+func guixProgram(t *testing.T) string {
 	t.Helper()
-	real, ok := storeProgram(t, "guix")
-	if !ok {
-		t.Skipf("白名单拒绝 %s：解析后的文件名必须仍是 guix", real)
+	p, err := exec.LookPath("guix")
+	if err != nil {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil || !strings.HasPrefix(real, "/gnu/store/") {
+		return ""
+	}
+	if err := (priv.Request{Argv: []string{real, "gc", "--free-space"}}).Validate(); err != nil {
+		return ""
 	}
 	return real
+}
+
+// guixPath is guixProgram, or a skip saying what the whitelist did with
+// the guix on PATH.
+func guixPath(t *testing.T) string {
+	t.Helper()
+	if guix := guixProgram(t); guix != "" {
+		return guix
+	}
+	p, _ := exec.LookPath("guix")
+	if p == "" {
+		t.Skip("guix 不在 PATH 上")
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Skipf("白名单拒绝 %s: %v", real, (priv.Request{Argv: []string{real, "gc", "--free-space"}}).Validate())
+	return ""
 }
 
 // herdPath is the herd the whitelist accepts, or "" when herd is not
@@ -165,7 +188,7 @@ func TestRunsWhitelistedCommand(t *testing.T) {
 	cases := []run{
 		{"herd socket", []string{herd, "-s", "/var/run/shepherd/socket", "status"}, "Permission denied"},
 	}
-	if guix, ok := storeProgram(t, "guix"); ok {
+	if guix := guixProgram(t); guix != "" {
 		cases = append(cases, run{"guix gc", []string{guix, "gc", "--free-space"}, "Missing required argument after `--free-space'"})
 	}
 	for _, tc := range cases {
@@ -212,7 +235,7 @@ func TestRefusesNotWhitelisted(t *testing.T) {
 		{Argv: []string{"/bin/sh", "-c", "id"}},
 		{Argv: []string{herd, "-s", "/var/run/shepherd/socket", "status", "a b"}},
 	}
-	if guix, ok := storeProgram(t, "guix"); ok {
+	if guix := guixProgram(t); guix != "" {
 		cases = append(cases, priv.Request{Argv: []string{guix, "shell", "python"}})
 	}
 	for _, req := range cases {

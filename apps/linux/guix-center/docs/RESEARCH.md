@@ -47,7 +47,7 @@ Native UI 的编程纪律（`.agents/skills/mygo-maintenance/SKILL.md`）：视�
 | Native UI 窗口 | **成功** | `examples/counter-native` 编译后运行 4 秒仍存活，窗口创建无报错；GTK 3 由 `~/.guix-home/profile/lib` 提供，Mesa 26.2.6 提供 OpenGL |
 | WebKitGTK 是否在 store | 在，但不在任何 profile 的 lib 目录 | `nix-ld-services` 的 `webkitgtk`/`webkitgtk-for-gtk3` 与 LZSync 把它们拉进了 store |
 | polkit / pkexec / sudo | 都在 | `/run/privileged/bin/{sudo,pkexec,polkit-agent-helper-1}`；`sudo -n true` 需要密码；root 密码锁定 |
-| `guix` 的 profile 入口 | 指向单个自包含 store 项 | `~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都解析到 `/gnu/store/<hash>-guix-command`，它是一个文件而不是 store 项里的 `bin/guix`；按解析后的文件名识别程序的白名单会因此拒绝 guix |
+| `guix` 的 profile 入口 | 指向单个自包含 store 项 | `~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都解析到 `/gnu/store/<hash>-guix-command`，它是一个文件而不是 store 项里的 `bin/guix`；白名单按解析后的路径识别程序，store 根下的 `<hash>-guix-command` 即 guix |
 | `herd` 用户级 | 可用 | `herd status` 列出用户 Shepherd 服务 |
 | `herd` 系统级 | 需 root | `herd -s /var/run/shepherd/socket status` 报权限不够 |
 | Orca CLI | 在线 | `ORCA_CLI_COMMAND` 指向 `~/.config/orca/linux-orca-cli-shim/orca`，`status --json` 返回 runtime ready |
