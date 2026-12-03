@@ -1,0 +1,458 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+// AppSource adapts internal/app to the pages' Source, and carries the
+// actions the pages trigger. It reads the app's state on each frame and
+// never blocks: anything slow is started by an action and arrives as an
+// event.
+type AppSource struct {
+	App *app.App
+}
+
+// NewAppSource makes the adapter and opens the remembered repository.
+func NewAppSource(a *app.App) *AppSource {
+	src := &AppSource{App: a}
+	go func() {
+		if err := a.Open(""); err != nil && !errors.Is(err, errs.ErrNotFound) && !errors.Is(err, errs.ErrNotImplemented) {
+			_ = err // shown by the status bar through the missing repository
+		}
+	}()
+	return src
+}
+
+func (s AppSource) Overview() Overview {
+	var ov Overview
+	ov.RepoPath = s.App.Settings().RepoPath
+	snap := s.App.Snapshot()
+	if snap != nil {
+		if len(snap.System) > 0 {
+			g := snap.System[0]
+			ov.SystemNumber, ov.SystemTime, ov.SystemLabel = g.Number, g.Time, g.Label
+			ov.ChannelLocked = short(guixCommit(g.Channels))
+		}
+		if len(snap.Home) > 0 {
+			ov.HomeNumber, ov.HomeTime = snap.Home[0].Number, snap.Home[0].Time
+		}
+		ov.ChannelCurrent = short(guixCommit(snap.Channels))
+		ov.FreeBytes = snap.FreeBytes
+		if c, l := commitOf(snap.Channels, "guix"), ""; len(snap.System) > 0 {
+			l = commitOf(snap.System[0].Channels, "guix")
+			if c != "" && l != "" && c != l {
+				ov.ChannelBehind = 1 // the exact count needs the git log; "behind" is enough for the badge
+			}
+		}
+	}
+	p := s.App.Pending()
+	if !p.SystemSame {
+		ov.PendingCount++
+	}
+	if !p.HomeSame {
+		ov.PendingCount++
+	}
+	if st := s.App.GitStatusEntries(); len(st) > 0 {
+		ov.Uncommitted = len(st)
+		ov.RepoBranch = s.App.GitBranch()
+	}
+	for _, j := range s.App.Jobs() {
+		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: time.Now(), Detail: strings.Join(lastN(j.Lines, 1), "")})
+	}
+	return ov
+}
+
+func guixCommit(channels []guixstate.ChannelCommit) string {
+	for _, ch := range channels {
+		if ch.Name == "guix" {
+			return short(ch.Commit)
+		}
+	}
+	return ""
+}
+
+func commitOf(channels []guixstate.ChannelCommit, name string) string {
+	for _, ch := range channels {
+		if ch.Name == name {
+			return ch.Commit
+		}
+	}
+	return ""
+}
+
+func short(commit string) string {
+	if len(commit) > 7 {
+		return commit[:7]
+	}
+	return commit
+}
+
+func lastN(lines []string, n int) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	return lines[len(lines)-n:]
+}
+
+func (s AppSource) History(layer string) []HistoryRow {
+	snap := s.App.Snapshot()
+	if snap == nil {
+		return nil
+	}
+	gens := snap.System
+	if layer == "home" {
+		gens = snap.Home
+	}
+	rows := make([]HistoryRow, 0, len(gens))
+	for _, g := range gens {
+		parts := make([]string, 0, len(g.Channels))
+		for _, ch := range g.Channels {
+			parts = append(parts, ch.Name+" "+short(ch.Commit))
+		}
+		rows = append(rows, HistoryRow{Number: g.Number, Time: g.Time, Label: g.Label, Channels: strings.Join(parts, " · "), Config: g.ConfigFile, Current: g.Current})
+	}
+	return rows
+}
+
+func (s AppSource) Channels() []ChannelRow {
+	snap := s.App.Snapshot()
+	if snap == nil {
+		return nil
+	}
+	rows := make([]ChannelRow, 0, len(snap.Channels))
+	for _, ch := range snap.Channels {
+		rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Commit: short(ch.Commit), Behind: -1})
+	}
+	return rows
+}
+
+func (s AppSource) Changes() []ChangeEntry {
+	entries := s.App.GitStatusEntries()
+	out := make([]ChangeEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, ChangeEntry{Path: e.Path, Staged: e.Staged, Unstaged: e.Unstaged, Untracked: e.Untracked})
+	}
+	return out
+}
+
+func (s AppSource) Collections() []Collection {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	installed := installedNames(s.App.Snapshot())
+	out := make([]Collection, 0, len(m.Collections))
+	for _, col := range m.Collections {
+		if col.Kind != config.Packages && col.Kind != config.Services {
+			continue
+		}
+		vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services)}
+		switch col.Kind {
+		case config.Packages:
+			vm.Groups = groupsOf(col, func(i int) Item {
+				it := col.Items[i]
+				return Item{Text: it.Value, Note: installed[it.Value]}
+			}, len(col.Items))
+		case config.Services:
+			vm.Groups = groupsOf(col, func(i int) Item {
+				n := col.Services[i]
+				name := serviceHead(n)
+				on := !commented(n)
+				note := ""
+				if d := descriptorOf(m, name); d != "" {
+					note = d
+				}
+				return Item{Text: name, Note: note, On: on}
+			}, len(col.Services))
+		}
+		out = append(out, vm)
+	}
+	return out
+}
+
+// groupsOf turns a collection's flat items into its ";; 分类" groups.
+func groupsOf(col config.Collection, item func(int) Item, n int) []ItemGroup {
+	var groups []ItemGroup
+	start := 0
+	for _, g := range col.Groups {
+		if g.First > start {
+			groups = append(groups, ItemGroup{Items: mapRange(start, g.First, item)})
+		}
+		groups = append(groups, ItemGroup{Label: g.Label, Items: mapRange(g.First, clamp(g.Last, n), item)})
+		start = clamp(g.Last, n)
+	}
+	if start < n {
+		groups = append(groups, ItemGroup{Items: mapRange(start, n, item)})
+	}
+	return groups
+}
+
+func clamp(v, max int) int {
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func mapRange(from, to int, item func(int) Item) []Item {
+	items := make([]Item, 0, to-from)
+	for i := from; i < to; i++ {
+		items = append(items, item(i))
+	}
+	return items
+}
+
+func installedNames(snap *guixstate.Snapshot) map[string]string {
+	out := map[string]string{}
+	if snap == nil {
+		return out
+	}
+	for _, pkgs := range snap.Installed {
+		for _, p := range pkgs {
+			if _, ok := out[p.Name]; !ok {
+				out[p.Name] = p.Version
+			}
+		}
+	}
+	return out
+}
+
+func serviceHead(n *sexp.Node) string { return n.Head() }
+
+// commented reports whether a service entry is out; the model lists only
+// the entries that are in, so this is false until toggles are linked to
+// their collections.
+func commented(n *sexp.Node) bool { return false }
+
+func descriptorOf(m *config.Model, name string) string { return "" }
+func orDefault(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+func (s AppSource) Fields(group string) []Field {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	out := make([]Field, 0)
+	for _, f := range m.Fields {
+		if fieldGroup(f) != group {
+			continue
+		}
+		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type)})
+	}
+	return out
+}
+
+// fieldGroup guesses a field's page from its path until descriptors
+// declare it: operating-system fields are "system", fields inside
+// services are "network" or "desktop" by the service's name.
+func fieldGroup(f config.Field) string {
+	if len(f.Path) >= 2 && f.Path[1] == "%system" {
+		return "system"
+	}
+	joined := strings.Join(f.Path, " ")
+	switch {
+	case strings.Contains(joined, "ssh"), strings.Contains(joined, "network"), strings.Contains(joined, "tailscale"), strings.Contains(joined, "nm-"), strings.Contains(joined, "wpa"):
+		return "network"
+	case strings.Contains(joined, "elogind"), strings.Contains(joined, "greetd"), strings.Contains(joined, "bluetooth"), strings.Contains(joined, "desktop"), strings.Contains(joined, "fcitx"), strings.Contains(joined, "seatd"):
+		return "desktop"
+	}
+	return "system"
+}
+
+func (s AppSource) Search(kind, query string) []CatalogResult {
+	var out []CatalogResult
+	if query == "" {
+		return nil
+	}
+	inConfig := s.inConfigSet()
+	add := func(name, version, synopsis, ch, module string, needs bool) {
+		out = append(out, CatalogResult{Name: name, Version: version, Synopsis: synopsis, Channel: ch, Module: module, Category: catalog.CategoryOf(module), NeedsConfig: needs, Added: inConfig[name]})
+	}
+	switch kind {
+	case "services":
+		for _, r := range s.App.LastServices().Items {
+			add(r.Name, "", r.Description, r.Channel, r.Module, catalog.ConfigurationType(r.Name) != "")
+		}
+	case "channels":
+		for _, r := range s.App.LastChannels().Items {
+			add(r.Name, short(r.Commit), r.URL, r.Name, "", false)
+			out[len(out)-1].Snippet = r.SubscriptionSnippet
+		}
+	default:
+		for _, r := range s.App.LastPackages().Items {
+			add(r.Name, r.Version, r.Synopsis, r.Channel, r.Module, false)
+		}
+	}
+	return out
+}
+
+func (s AppSource) inConfigSet() map[string]bool {
+	m := s.App.Model()
+	out := map[string]bool{}
+	if m == nil {
+		return out
+	}
+	for _, col := range m.Collections {
+		for _, it := range col.Items {
+			out[it.Value] = true
+		}
+		for _, sv := range col.Services {
+			name := strings.TrimSuffix(serviceHead(sv), "-service-type")
+			out[name] = true
+		}
+	}
+	for _, ch := range m.Channels {
+		out[ch.Name] = true
+	}
+	return out
+}
+
+// Jobs lists the session's jobs as the strip shows them, newest first.
+func (s AppSource) Jobs() []JobLine {
+	jobs := s.App.Jobs()
+	out := make([]JobLine, 0, len(jobs))
+	for _, j := range jobs {
+		detail := ""
+		if n := len(j.Lines); n > 0 {
+			detail = j.Lines[n-1]
+		}
+		out = append(out, JobLine{Title: j.Title, State: j.State, Detail: detail, Lines: j.Lines})
+	}
+	return out
+}
+
+func (s AppSource) Cancel(title string) {
+	for _, j := range s.App.Jobs() {
+		if j.Title == title {
+			s.App.Cancel(j.ID)
+			return
+		}
+	}
+}
+
+func (s AppSource) Settings() Settings {
+	st := s.App.Settings()
+	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
+}
+
+// DiffText reads the bundle and the current generation's configuration
+// for the diff views; an empty text when a file is missing.
+func (s AppSource) DiffText() (string, string, string, string) {
+	plan := s.App.Plan()
+	snap := s.App.Snapshot()
+	newTitle, oldTitle := "tmp/config.scm", "configuration.scm"
+	if snap != nil && snap.SystemConfig != "" {
+		oldTitle = snap.SystemConfig
+	}
+	oldText, _ := os.ReadFile(orDefault(oldTitle, "/run/current-system/configuration.scm"))
+	newText, _ := os.ReadFile(plan.Entry)
+	return oldTitle, newTitle, string(oldText), string(newText)
+}
+
+func (s AppSource) Files(query string) []string {
+	repo := s.App.Repo()
+	if repo == nil {
+		return nil
+	}
+	var files []string
+	roots := []string{repo.Entry, repo.Channels, repo.ModulesDir, repo.DescriptorDir}
+	_ = roots
+	filepath.WalkDir(repo.Root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, _ := filepath.Rel(repo.Root, path)
+		if strings.HasSuffix(rel, ".scm") || strings.HasSuffix(rel, ".lock") {
+			files = append(files, rel)
+		}
+		return nil
+	})
+	sort.Strings(files)
+	out := files[:0]
+	for _, f := range files {
+		if query == "" || strings.Contains(strings.ToLower(f), strings.ToLower(query)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (s AppSource) File(path string) (string, string) {
+	repo := s.App.Repo()
+	if repo == nil || path == "" {
+		return path, ";;; 尚未打开配置仓库\n"
+	}
+	data, err := os.ReadFile(filepath.Join(repo.Root, path))
+	if err != nil {
+		return path, ";;; 无法读取 " + path + "\n"
+	}
+	return path, string(data)
+}
+
+// ---- actions ----
+
+// Apply, ApplyHome and the others are bound by the shell in Bind.
+type pageActions interface{}
+
+var _ pageActions = AppSource{}
+
+func (s AppSource) ctx() context.Context { return context.Background() }
+
+// Apply runs the whole pipeline as one job.
+func (s AppSource) Apply() (string, error)                { return s.App.Apply() }
+func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep(deploy.Home) }
+func (s AppSource) Commit(message string) (string, error) { return s.App.GitCommit(message) }
+func (s AppSource) Discard(paths ...string) error         { return s.App.GitDiscard(paths...) }
+func (s AppSource) Compare(a, b string) (string, error)   { return s.App.GenerationDiff(a, b) }
+func (s AppSource) RollBack(layer string, to int) (string, error) {
+	return s.App.RollBack(guixstate.Layer(layer), to)
+}
+func (s AppSource) Pull() (string, error)         { return "", errs.ErrNotImplemented }
+func (s AppSource) LockChannels() (string, error) { return "", errs.ErrNotImplemented }
+func (s AppSource) GC() (string, error)           { return s.App.CollectGarbage("") }
+func (s AppSource) Prune() (string, error) {
+	return s.App.DeleteGenerations(guixstate.System, 30*24*time.Hour)
+}
+func (s AppSource) LocateUpdate() (string, error) { return "", errs.ErrNotImplemented }
+func (s AppSource) RunSearch(kind, query string) error {
+	return s.App.Search(s.ctx(), config.Kind(kind), query, 1)
+}
+func (s AppSource) AddPackage(coll, spec string) error { return s.App.AddPackage(coll, spec) }
+func (s AppSource) AddService(coll, module, name string, needsConfig bool) error {
+	return s.App.AddService(coll, module, name, needsConfig)
+}
+func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
+func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
+func (s AppSource) SetToggle(id string, on bool) error  { return s.App.SetToggle(id, on) }
+func (s AppSource) SetField(id, value string) error     { return s.App.SetField(id, value) }
+func (s AppSource) Refresh()                            { s.App.RefreshSnapshot(); s.App.RefreshPending() }

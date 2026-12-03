@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -30,6 +31,7 @@ type Shell struct {
 	config           configState
 	diff             *editor.DiffState
 	diffOld, diffNew string
+	lastErr          error
 }
 
 // New makes the shell of a window over a source, showing the deploy page
@@ -100,8 +102,8 @@ func (s *Shell) View(c *ui.Context) {
 					}
 				})
 			})
-			if s.job != nil {
-				s.jobPanel(c)
+			if job := s.currentJob(); job != nil {
+				jobPanel(c, job, &s.jobOpen, s.cancelJob)
 			}
 		})
 	})
@@ -183,11 +185,29 @@ func (s *Shell) statusBar(c *ui.Context) {
 	})
 }
 
-func (s *Shell) jobPanel(c *ui.Context) {
-	jobPanel(c, s.job, &s.jobOpen, s.cancelJob)
+// currentJob is the job the strip shows: the source's newest job, else
+// the fake one a page action started.
+func (s *Shell) currentJob() *JobLine {
+	if jobs := s.src.Jobs(); len(jobs) > 0 {
+		j := jobs[0]
+		return &j
+	}
+	return s.job
 }
 
-// refresh, cancelJob and the page actions call into the app layer; the
-// fake source ignores them for now.
-func (s *Shell) refresh()   {}
-func (s *Shell) cancelJob() {}
+func (s *Shell) cancelJob() {
+	if c, ok := s.src.(interface{ Cancel(title string) }); ok {
+		if j := s.currentJob(); j != nil {
+			c.Cancel(j.Title)
+		}
+	}
+}
+
+// OnEvent is called on the main thread for every event of the app layer;
+// the pages read the source again on their next frame, so most events
+// need nothing here. Errors are kept for the status bar.
+func (s *Shell) OnEvent(e app.Event) {
+	if e.Err != nil {
+		s.lastErr = e.Err
+	}
+}

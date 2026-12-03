@@ -275,16 +275,6 @@ func ofBool(b bool) string {
 	return "#f"
 }
 
-// searchNow, addFromCatalog, setToggle, removeItem, setField and
-// setFieldText are the page actions; they go through the landing dialog
-// for additions.
-func (s *Shell) searchNow(kind string)                       {}
-func (s *Shell) addFromCatalog(kind string, r CatalogResult) {}
-func (s *Shell) setToggle(coll, item string, on bool)        {}
-func (s *Shell) removeItem(coll, item string)                {}
-func (s *Shell) setField(id string, on bool)                 {}
-func (s *Shell) setFieldText(id, value string)               {}
-
 func iconSliders() *ui.SVG { return iconConfig }
 
 // trimList is a helper for fake data.

@@ -108,9 +108,11 @@ type CatalogResult struct {
 	Version     string
 	Synopsis    string
 	Channel     string
+	Module      string
 	Category    string
 	NeedsConfig bool
 	Added       bool
+	Snippet     string
 }
 
 // Settings are the user's preferences as the page shows them.
@@ -138,4 +140,26 @@ type Source interface {
 	// file's path and text for the editor.
 	Files(query string) []string
 	File(path string) (string, string)
+	// Jobs lists the session's jobs, newest first.
+	Jobs() []JobLine
+}
+
+// Actions are what the pages trigger; a Source may implement it, and the
+// shell falls back to its fake jobs when it does not.
+type Actions interface {
+	Apply() (string, error)
+	ApplyHome() (string, error)
+	Commit(message string) (string, error)
+	Discard(paths ...string) error
+	RollBack(layer string, to int) (string, error)
+	GC() (string, error)
+	Prune() (string, error)
+	Refresh()
+	RunSearch(kind, query string) error
+	AddPackage(coll, spec string) error
+	AddService(coll, module, name string, needsConfig bool) error
+	AddChannel(snippet string) error
+	RemoveItem(coll string, i int) error
+	SetToggle(id string, on bool) error
+	SetField(id, value string) error
 }

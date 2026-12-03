@@ -6,30 +6,102 @@ package gui
 
 import (
 	"strconv"
-	"time"
 
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// 页面动作：W6 阶段只启动作业条里的一个假作业，验证面板与状态流转；
-// W7 由 app 适配器替换为真实调用。
+// 页面动作：Source 实现了 Actions 时转发给它，否则启动作业条里的一个
+// 假作业，以便在 app 层接入前验证面板与状态流转。
+
+func (s *Shell) act() Actions {
+	if a, ok := s.src.(Actions); ok {
+		return a
+	}
+	return nil
+}
 
 func (s *Shell) startJob(title string) {
 	s.job = &JobLine{Title: title, State: "running", Detail: locales.JobPreparing()}
 	s.jobOpen = true
 }
 
-func (s *Shell) apply()        { s.startJob(locales.ActionApply()) }
-func (s *Shell) applyHome()    { s.startJob(locales.ActionApplyHome()) }
-func (s *Shell) commit()       { s.startJob(locales.ActionCommit()) }
-func (s *Shell) discard()      {}
-func (s *Shell) compare()      {}
-func (s *Shell) rollback()     { s.startJob(locales.ActionRollback()) }
-func (s *Shell) pull()         { s.startJob(locales.ActionPull()) }
-func (s *Shell) lockChannels() { s.startJob(locales.ActionLockChannels()) }
-func (s *Shell) gc()           { s.startJob(locales.ActionGC()) }
-func (s *Shell) prune()        { s.startJob(locales.ActionPrune()) }
-func (s *Shell) locateUpdate() { s.startJob(locales.ActionLocateUpdate()) }
+func (s *Shell) fake() bool {
+	if s.act() == nil {
+		s.startJob(locales.JobPreparing())
+		return true
+	}
+	return false
+}
+
+func (s *Shell) apply() {
+	if a := s.act(); a != nil {
+		_, _ = a.Apply()
+		return
+	}
+	s.startJob(locales.ActionApply())
+}
+func (s *Shell) applyHome() {
+	if a := s.act(); a != nil {
+		_, _ = a.ApplyHome()
+		return
+	}
+	s.startJob(locales.ActionApplyHome())
+}
+func (s *Shell) commit() {
+	if a := s.act(); a != nil {
+		_, _ = a.Commit(s.deploy.commitMsg)
+		return
+	}
+	s.startJob(locales.ActionCommit())
+}
+func (s *Shell) discard() {
+	if a := s.act(); a != nil {
+		_ = a.Discard()
+	}
+}
+func (s *Shell) compare() {}
+func (s *Shell) rollback() {
+	if a := s.act(); a != nil {
+		row := s.deploy.compareB
+		rows := s.src.History(s.deploy.layer)
+		if row >= 0 && row < len(rows) {
+			_, _ = a.RollBack(s.deploy.layer, rows[row].Number)
+		}
+		return
+	}
+	s.startJob(locales.ActionRollback())
+}
+func (s *Shell) pull()         { s.fake() }
+func (s *Shell) lockChannels() { s.fake() }
+func (s *Shell) gc() {
+	if a := s.act(); a != nil {
+		_, _ = a.GC()
+		return
+	}
+	s.startJob(locales.ActionGC())
+}
+func (s *Shell) prune() {
+	if a := s.act(); a != nil {
+		_, _ = a.Prune()
+		return
+	}
+	s.startJob(locales.ActionPrune())
+}
+func (s *Shell) locateUpdate() { s.fake() }
+func (s *Shell) searchNow(kind string) {
+	if a := s.act(); a != nil {
+		q := s.config.softwareQuery
+		if kind == "services" {
+			q = s.config.serviceQuery
+		}
+		_ = a.RunSearch(kind, q)
+	}
+}
+func (s *Shell) refresh() {
+	if a := s.act(); a != nil {
+		a.Refresh()
+	}
+}
 
 func fmtInt(n int) string { return strconv.Itoa(n) }
 
@@ -39,6 +111,3 @@ func layerKey(name string) string {
 	}
 	return "system"
 }
-
-// tick finishes a fake job after a few seconds so the strip's states show.
-func (s *Shell) tick(now time.Time) {}

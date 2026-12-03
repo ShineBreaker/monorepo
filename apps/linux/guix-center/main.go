@@ -14,23 +14,28 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/gui"
 	_ "github.com/shinebreaker/guix-center/locales"
 )
 
 func main() {
-	shell := gui.New(nil)
+	core := app.New()
+	shell := gui.New(gui.NewAppSource(core))
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Guix Center",
-			Width:           1100,
-			Height:          720,
-			MinWidth:        860,
-			MinHeight:       560,
+			Width:           1180,
+			Height:          760,
+			MinWidth:        900,
+			MinHeight:       600,
 			BackgroundColor: "light-dark(#f6f7f9, #0f1115)",
 			StateKey:        "main",
 			Content:         ui.View(shell.View),
 		})
+		// Events from the goroutines of the app layer redraw the window;
+		// the shell reads the app's state again on the next frame.
+		core.Notify = func(e app.Event) { win.Update(func() { shell.OnEvent(e) }) }
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
