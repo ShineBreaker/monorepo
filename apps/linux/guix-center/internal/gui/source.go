@@ -252,9 +252,9 @@ func serviceHead(n *sexp.Node) string { return n.Head() }
 // commented reports whether a service entry is out; the model lists only
 // the entries that are in, so this is false until toggles are linked to
 // their collections.
-func commented(n *sexp.Node) bool { return false }
+func commented(_ *sexp.Node) bool { return false }
 
-func descriptorOf(m *config.Model, name string) string { return "" }
+func descriptorOf(_ *config.Model, _ string) string { return "" }
 func orDefault(s, fallback string) string {
 	if s == "" {
 		return fallback
