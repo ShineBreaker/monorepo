@@ -42,6 +42,9 @@ func New() *App {
 	a.loadSettings()
 	a.runner = &exec.Runner{}
 	a.priv = &priv.Client{Mode: priv.Auto}
+	if a.settings.Elevation != "" {
+		a.priv.Mode = priv.Mode(a.settings.Elevation)
+	}
 	a.priv.Ask = a.askPassword
 	return a
 }
@@ -493,6 +496,12 @@ func (a *App) Settings() Settings {
 func (a *App) SetSettings(s Settings) error {
 	a.mu.Lock()
 	a.settings = s
+	if a.priv != nil {
+		a.priv.Mode = priv.Mode(s.Elevation)
+		if a.priv.Mode == "" {
+			a.priv.Mode = priv.Auto
+		}
+	}
 	a.mu.Unlock()
 	return a.Save()
 }

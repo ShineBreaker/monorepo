@@ -76,9 +76,47 @@ func (s *Shell) pageSettings(c *ui.Context) {
 	})
 }
 
-func (s *Shell) openRepo()                   {}
-func (s *Shell) setElevation(name string)    {}
-func (s *Shell) setLandingNoAsk(b bool)      {}
-func (s *Shell) setKeepGenerations(n int)    {}
-func (s *Shell) setSystemFlags(flags string) {}
-func (s *Shell) setLanguage(name string)     {}
+// SettingsWriter 是数据源可选的接口：把设置写回应用。
+type SettingsWriter interface {
+	UpdateSettings(mutate func(st Settings) Settings) error
+}
+
+func (s *Shell) updateSettings(mutate func(st Settings) Settings) {
+	if w, ok := s.src.(SettingsWriter); ok {
+		if err := w.UpdateSettings(mutate); err != nil {
+			s.lastErr = err
+		}
+	}
+}
+
+func (s *Shell) openRepo() {}
+
+func (s *Shell) setElevation(name string) {
+	key := "auto"
+	for _, k := range []string{"auto", "polkit", "password"} {
+		if locales.ElevationName(k) == name {
+			key = k
+		}
+	}
+	s.updateSettings(func(st Settings) Settings { st.Elevation = key; return st })
+}
+
+func (s *Shell) setLandingNoAsk(b bool) {
+	s.updateSettings(func(st Settings) Settings { st.LandingNoAsk = b; return st })
+}
+
+func (s *Shell) setKeepGenerations(n int) {
+	s.updateSettings(func(st Settings) Settings { st.KeepGenerations = n; return st })
+}
+
+func (s *Shell) setSystemFlags(flags string) {
+	s.updateSettings(func(st Settings) Settings { st.SystemFlags = flags; return st })
+}
+
+func (s *Shell) setLanguage(name string) {
+	lang := "zh-CN"
+	if name == "English" {
+		lang = "en"
+	}
+	s.updateSettings(func(st Settings) Settings { st.Language = lang; return st })
+}

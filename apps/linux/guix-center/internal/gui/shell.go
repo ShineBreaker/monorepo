@@ -35,6 +35,8 @@ type Shell struct {
 	passwordOpen     bool
 	passwordText     string
 	landing          landingState
+	rollbackOpen     bool
+	rollbackTo       int
 }
 
 // New makes the shell of a window over a source, showing the deploy page
@@ -110,6 +112,7 @@ func (s *Shell) View(c *ui.Context) {
 			}
 			s.passwordDialog(c)
 			s.landingDialog(c)
+			s.rollbackDialog(c)
 		})
 	})
 }

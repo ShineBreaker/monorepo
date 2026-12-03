@@ -210,5 +210,17 @@
   "discardOne": "Undo",
   "@discardOne": {
     "description": "undo one staged change"
+  },
+  "rollbackTitle": "Roll back to generation {number}?",
+  "@rollbackTitle": {
+    "description": "rollback confirm title"
+  },
+  "rollbackMessage": "The system returns to this generation's config and package set. You can roll forward again at any time.",
+  "@rollbackMessage": {
+    "description": "rollback confirm message"
+  },
+  "rollbackConfirm": "Roll back",
+  "@rollbackConfirm": {
+    "description": "rollback confirm button"
   }
 }

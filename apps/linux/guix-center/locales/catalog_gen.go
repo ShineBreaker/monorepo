@@ -1485,3 +1485,45 @@ func DiscardOne() string { return In(i18n.Locale()).DiscardOne() }
 func (msgs Messages) DiscardOne() string {
 	return Catalog.Format(msgs.locale, "discardOne", nil)
 }
+
+// RollbackTitle says "回滚到第 {number} 代？"
+// in the language the app shows.
+//
+// 回滚确认框标题
+func RollbackTitle(number string) string { return In(i18n.Locale()).RollbackTitle(number) }
+
+// RollbackTitle says "回滚到第 {number} 代？"
+// in the language of msgs.
+//
+// 回滚确认框标题
+func (msgs Messages) RollbackTitle(number string) string {
+	return Catalog.Format(msgs.locale, "rollbackTitle", map[string]any{"number": number})
+}
+
+// RollbackMessage says "系统会回到这一代的配置与软件集。可以随时再回滚回来。"
+// in the language the app shows.
+//
+// 回滚确认框说明
+func RollbackMessage() string { return In(i18n.Locale()).RollbackMessage() }
+
+// RollbackMessage says "系统会回到这一代的配置与软件集。可以随时再回滚回来。"
+// in the language of msgs.
+//
+// 回滚确认框说明
+func (msgs Messages) RollbackMessage() string {
+	return Catalog.Format(msgs.locale, "rollbackMessage", nil)
+}
+
+// RollbackConfirm says "回滚"
+// in the language the app shows.
+//
+// 回滚确认按钮
+func RollbackConfirm() string { return In(i18n.Locale()).RollbackConfirm() }
+
+// RollbackConfirm says "回滚"
+// in the language of msgs.
+//
+// 回滚确认按钮
+func (msgs Messages) RollbackConfirm() string {
+	return Catalog.Format(msgs.locale, "rollbackConfirm", nil)
+}

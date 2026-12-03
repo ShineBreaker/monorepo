@@ -220,5 +220,17 @@
   "discardOne": "撤销",
   "@discardOne": {
     "description": "撤销单条暂存"
+  },
+  "rollbackTitle": "回滚到第 {number} 代？",
+  "@rollbackTitle": {
+    "description": "回滚确认框标题"
+  },
+  "rollbackMessage": "系统会回到这一代的配置与软件集。可以随时再回滚回来。",
+  "@rollbackMessage": {
+    "description": "回滚确认框说明"
+  },
+  "rollbackConfirm": "回滚",
+  "@rollbackConfirm": {
+    "description": "回滚确认按钮"
   }
 }

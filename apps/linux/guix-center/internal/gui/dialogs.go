@@ -128,3 +128,17 @@ func (s *Shell) landingDialog(c *ui.Context) {
 		})
 	})
 }
+
+// rollbackDialog 在历史页确认回滚；回滚经 polkit，确认后才举手。
+func (s *Shell) rollbackDialog(c *ui.Context) {
+	if !s.rollbackOpen {
+		return
+	}
+	switch ui.AlertDialog(c, &s.rollbackOpen,
+		locales.RollbackTitle(fmtInt(s.rollbackTo)),
+		locales.RollbackMessage(),
+		locales.PasswordCancel(), locales.RollbackConfirm()) {
+	case 1:
+		s.confirmRollback()
+	}
+}

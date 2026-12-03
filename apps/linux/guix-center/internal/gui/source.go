@@ -423,6 +423,15 @@ func (s AppSource) Cancel(title string) {
 	}
 }
 
+// UpdateSettings 改写并保存设置。
+func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
+	st := s.App.Settings()
+	guiSt := Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
+	guiSt = mutate(guiSt)
+	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language
+	return s.App.SetSettings(st)
+}
+
 func (s AppSource) Settings() Settings {
 	st := s.App.Settings()
 	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}

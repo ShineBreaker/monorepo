@@ -75,13 +75,19 @@ func (s *Shell) discardStaged(key string) {
 	}
 }
 func (s *Shell) compare() {}
+
+// rollback 先弹确认框；confirmRollback 是确认后的动作。
 func (s *Shell) rollback() {
+	rows := s.src.History(s.deploy.layer)
+	if s.deploy.compareB >= 0 && s.deploy.compareB < len(rows) {
+		s.rollbackTo = rows[s.deploy.compareB].Number
+		s.rollbackOpen = true
+	}
+}
+
+func (s *Shell) confirmRollback() {
 	if a := s.act(); a != nil {
-		row := s.deploy.compareB
-		rows := s.src.History(s.deploy.layer)
-		if row >= 0 && row < len(rows) {
-			_, _ = a.RollBack(s.deploy.layer, rows[row].Number)
-		}
+		_, _ = a.RollBack(s.deploy.layer, s.rollbackTo)
 		return
 	}
 	s.startJob(locales.ActionRollback())
