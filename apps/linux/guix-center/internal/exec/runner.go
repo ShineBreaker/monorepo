@@ -1,0 +1,440 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package exec
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+)
+
+// Sizes and delays of a job. Tests shorten sigtermDelay.
+const (
+	queueSize  = 256      // lines kept for the interface when nobody reads them
+	tailSize   = 50       // lines kept in Result.Tail
+	maxPartial = 64 << 10 // a line longer than this is emitted in pieces
+	ownerOnly  = 0o700    // logs and request files are private to the user
+	logSuffix  = ".log"
+)
+
+var (
+	sigtermDelay = 10 * time.Second // between SIGINT and SIGTERM to the process group
+	pipeGrace    = 2 * time.Second  // wait for output pipes a grandchild keeps open after the process exits
+)
+
+// job is a running Handle: the process, its log, its queues.
+type job struct {
+	id      string
+	title   string
+	logPath string
+
+	mu      sync.Mutex
+	log     *os.File
+	tail    []string
+	tap     func(Line, bool) // Run's private consumer of every line, nil for Start
+	dropped atomic.Int64
+
+	lines     chan Line
+	done      chan Result
+	ended     chan struct{} // closed once the process is reaped
+	endOnce   sync.Once
+	reaped    bool // guarded by mu: after it, no signal is sent to the pid
+	pid       int
+	termDelay time.Duration // read from sigtermDelay at start, so tests may change the latter
+	grace     time.Duration // read from pipeGrace at start
+	signals   sync.Once
+	cause     error // why the job was interrupted, errs.ErrCancelled or the context's error
+	waitErr   error // the *exec.ExitError of a non-zero exit
+}
+
+// Start is documented in api.go. A setup failure (no command, no log
+// directory) is returned here; a process that cannot be started reports
+// through Done with Result.Err, like a cancelled or failing job.
+func (r *Runner) start(ctx context.Context, spec Job, tap func(Line, bool)) (*Handle, *job, error) {
+	if len(spec.Argv) == 0 || spec.Argv[0] == "" {
+		return nil, nil, errors.New("作业缺少命令")
+	}
+	dir := r.LogDir
+	if dir == "" {
+		var err error
+		if dir, err = defaultLogDir(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := os.MkdirAll(dir, ownerOnly); err != nil {
+		return nil, nil, fmt.Errorf("日志目录 %s: %w", dir, err)
+	}
+	j := &job{
+		title:     spec.Title,
+		lines:     make(chan Line, queueSize),
+		done:      make(chan Result, 1),
+		ended:     make(chan struct{}),
+		tap:       tap,
+		termDelay: sigtermDelay,
+		grace:     pipeGrace,
+	}
+	if err := j.openLog(dir, spec); err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.Command(spec.Argv[0], spec.Argv[1:]...)
+	cmd.Dir = spec.Dir
+	cmd.Env = jobEnv(spec.Env)
+	cmd.Stdin = spec.Stdin
+	cmd.SysProcAttr = newProcessGroup()
+	out, errw := &streamWriter{stream: "out", job: j}, &streamWriter{stream: "err", job: j}
+	cmd.Stdout, cmd.Stderr = out, errw
+	cmd.WaitDelay = j.grace
+	if err := cmd.Start(); err != nil {
+		j.finish(cmd, err)
+		return j.handle(), j, nil
+	}
+	j.mu.Lock()
+	j.pid = cmd.Process.Pid
+	j.mu.Unlock()
+	go j.wait(ctx, cmd, out, errw)
+	return j.handle(), j, nil
+}
+
+// handle is the public view of the job.
+func (j *job) handle() *Handle {
+	return &Handle{
+		ID:     j.id,
+		Title:  j.title,
+		Lines:  j.lines,
+		Done:   j.done,
+		Cancel: func() { j.interrupt(errs.ErrCancelled) },
+	}
+}
+
+// openLog creates the job's log file and writes its header.
+func (j *job) openLog(dir string, spec Job) error {
+	var path string
+	var f *os.File
+	var err error
+	for try := 0; try < 8; try++ {
+		j.id = newID()
+		path = filepath.Join(dir, j.id+logSuffix)
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		break
+	}
+	if err != nil {
+		return fmt.Errorf("日志文件 %s: %w", path, err)
+	}
+	j.logPath, j.log = path, f
+	argv := make([]string, len(spec.Argv))
+	for i, a := range spec.Argv {
+		argv[i] = fmt.Sprintf("%q", a)
+	}
+	fmt.Fprintf(f, "# %s cwd=%s argv=%s\n", time.Now().Format(time.RFC3339), spec.Dir, strings.Join(argv, " "))
+	return nil
+}
+
+// wait reaps the process and publishes the result. The context ends up
+// as an interruption; output pipes still open after the exit are closed
+// after pipeGrace.
+func (j *job) wait(ctx context.Context, cmd *exec.Cmd, out, errw *streamWriter) {
+	go func() {
+		select {
+		case <-ctx.Done():
+			j.interrupt(ctx.Err())
+		case <-j.ended:
+		}
+	}()
+	err := cmd.Wait()
+	j.markEnded() // nothing may signal the pid group once it is reaped
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
+	out.flush()
+	errw.flush()
+	j.finish(cmd, err)
+}
+
+// markEnded records that the process is gone and wakes what waits on
+// the job; it is safe to call more than once.
+func (j *job) markEnded() {
+	j.endOnce.Do(func() {
+		j.mu.Lock()
+		j.reaped = true
+		j.mu.Unlock()
+		close(j.ended)
+	})
+}
+
+// finish writes the trailer, sends Done and closes Lines.
+func (j *job) finish(cmd *exec.Cmd, waitErr error) {
+	j.markEnded()
+	code, how := -1, ""
+	if cmd.ProcessState != nil {
+		code, how = cmd.ProcessState.ExitCode(), cmd.ProcessState.String()
+	}
+	res := Result{ExitCode: code, LogPath: j.logPath}
+
+	j.mu.Lock()
+	switch cause := j.cause; {
+	case cause == errs.ErrCancelled:
+		res.Err = fmt.Errorf("%w：%s", errs.ErrCancelled, how)
+	case cause != nil:
+		res.Err = fmt.Errorf("%w（%w）：%s", errs.ErrCancelled, cause, how)
+	case waitErr != nil:
+		var exit *exec.ExitError
+		if errors.As(waitErr, &exit) {
+			j.waitErr = exit // for Run; res.Err stays nil on a plain non-zero exit
+		} else {
+			res.Err = waitErr
+		}
+	}
+	if res.Err != nil {
+		j.log.WriteString(res.Err.Error() + "\n")
+		j.tail = append(j.tail, res.Err.Error())
+	}
+	fmt.Fprintf(j.log, "# exit %d %s\n", code, time.Now().Format(time.RFC3339))
+	j.log.Close()
+	if n := len(j.tail) - tailSize; n > 0 {
+		j.tail = append([]string(nil), j.tail[n:]...)
+	}
+	res.Tail = j.tail
+	j.mu.Unlock()
+
+	j.done <- res
+	close(j.lines)
+}
+
+// interrupt sends SIGINT to the process group, then SIGTERM after
+// termDelay if it is still alive. The first call wins; a job that ended
+// is never signalled, so a reused pid cannot be hit.
+func (j *job) interrupt(cause error) {
+	j.signals.Do(func() {
+		j.mu.Lock()
+		j.cause = cause
+		pid, reaped := j.pid, j.reaped
+		j.mu.Unlock()
+		if reaped || pid <= 0 {
+			return
+		}
+		interruptGroup(pid)
+		go func() {
+			t := time.NewTimer(j.termDelay)
+			defer t.Stop()
+			select {
+			case <-t.C:
+				j.mu.Lock()
+				reaped, pid := j.reaped, j.pid
+				j.mu.Unlock()
+				if !reaped && pid > 0 {
+					terminateGroup(pid)
+				}
+			case <-j.ended:
+			}
+		}()
+	})
+}
+
+// emit is called by the stream writers with every complete line.
+func (j *job) emit(l Line, nl bool) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.log != nil {
+		j.log.WriteString(l.Text + "\n") // the log keeps everything; a write error cannot be reported usefully
+	}
+	j.tail = append(j.tail, l.Text)
+	j.pushLocked(l)
+	if j.tap != nil {
+		j.tap(l, nl)
+	}
+}
+
+// pushLocked queues a line for the interface, dropping the oldest ones
+// while the queue is full. The caller holds mu.
+func (j *job) pushLocked(l Line) {
+	for {
+		select {
+		case j.lines <- l:
+			return
+		default:
+		}
+		select {
+		case <-j.lines:
+			j.dropped.Add(1)
+		default:
+			// a reader drained the queue in the meantime: push again
+		}
+	}
+}
+
+// streamWriter is a job's stdout or stderr. It cuts the stream into
+// lines on "\n" (a trailing "\r" is dropped, sudo's pty sends CRLF) and
+// emits a line that has not ended when the stream closes.
+type streamWriter struct {
+	stream  string
+	job     *job
+	partial []byte
+}
+
+func (w *streamWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			w.partial = append(w.partial, p...)
+			if len(w.partial) >= maxPartial {
+				w.emit(false)
+			}
+			break
+		}
+		w.partial = append(w.partial, p[:i]...)
+		p = p[i+1:]
+		w.emit(true)
+	}
+	return n, nil
+}
+
+func (w *streamWriter) emit(nl bool) {
+	text := string(w.partial)
+	w.partial = w.partial[:0]
+	if nl {
+		text = strings.TrimSuffix(text, "\r")
+	}
+	w.job.emit(Line{Stream: w.stream, Text: text, Time: time.Now()}, nl)
+}
+
+func (w *streamWriter) flush() {
+	if len(w.partial) > 0 {
+		w.emit(false)
+	}
+}
+
+// run is Run. The output is the standard output only; the standard
+// error is in the log and the tail. The error returned is the setup
+// failure, Result.Err, or the *exec.ExitError of a non-zero exit.
+func (r *Runner) run(ctx context.Context, spec Job) ([]byte, Result, error) {
+	var out bytes.Buffer
+	h, j, err := r.start(ctx, spec, func(l Line, nl bool) {
+		if l.Stream != "out" {
+			return
+		}
+		out.WriteString(l.Text)
+		if nl {
+			out.WriteByte('\n')
+		}
+	})
+	if err != nil {
+		return nil, Result{}, err
+	}
+	res := <-h.Done
+	for range h.Lines {
+	}
+	if res.Err != nil {
+		return out.Bytes(), res, res.Err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if res.ExitCode != 0 && j.waitErr != nil {
+		return out.Bytes(), res, j.waitErr
+	}
+	return out.Bytes(), res, nil
+}
+
+// history is History.
+func (r *Runner) history() ([]string, error) {
+	dir := r.LogDir
+	if dir == "" {
+		var err error
+		if dir, err = defaultLogDir(); err != nil {
+			return nil, err
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	type logFile struct {
+		path     string
+		modified time.Time
+	}
+	var logs []logFile
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), logSuffix) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue // removed between ReadDir and Info
+		}
+		logs = append(logs, logFile{filepath.Join(dir, e.Name()), info.ModTime()})
+	}
+	sort.Slice(logs, func(a, b int) bool { return logs[a].modified.After(logs[b].modified) })
+	paths := make([]string, len(logs))
+	for i, l := range logs {
+		paths[i] = l.path
+	}
+	return paths, nil
+}
+
+// defaultLogDir is ~/.cache/guix-center/jobs.
+func defaultLogDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "guix-center", "jobs"), nil
+}
+
+// newID is a time-ordered job id with a random suffix, so that logs sort
+// by age and never collide.
+func newID() string {
+	var b [4]byte
+	rand.Read(b[:])
+	return time.Now().Format("20060102-150405.000") + "-" + hex.EncodeToString(b[:])
+}
+
+// keptEnv are the variables of the parent's environment that a job
+// keeps; everything else is dropped so a job does not depend on the
+// session that started it. PATH and HOME locate guix and git, SHELL is
+// checked by pkexec against /etc/shells, the certificate variables let
+// guix pull, SSH_AUTH_SOCK lets git reach a remote.
+var keptEnv = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR",
+	"XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+	"GUIX_LOCPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "SSH_AUTH_SOCK",
+}
+
+// jobEnv is the minimal environment, the job's additions and LC_ALL=C,
+// which nothing overrides so output stays parseable.
+func jobEnv(extra []string) []string {
+	env := make([]string, 0, len(keptEnv)+len(extra)+1)
+	for _, k := range keptEnv {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	for _, kv := range extra {
+		if strings.HasPrefix(kv, "LC_ALL=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "LC_ALL=C")
+}

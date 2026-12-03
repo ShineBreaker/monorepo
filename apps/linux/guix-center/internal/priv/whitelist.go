@@ -38,10 +38,12 @@ type Request struct {
 //	nft [-j] list ARGS
 //
 // The program must be an absolute path that resolves under /gnu/store
-// (profiles and ~/.config/guix/current are symlinks into it). File
-// arguments must be existing regular files given by absolute path.
-// Options that take Scheme code (-e, --expression, --file and the like)
-// are refused.
+// (profiles and ~/.config/guix/current are symlinks into it). guix ships
+// bin/guix as one self-contained file at the store root,
+// /gnu/store/<hash>-guix-command, and that name stands for guix; every
+// other program keeps its file name. File arguments must be existing
+// regular files given by absolute path. Options that take Scheme code
+// (-e, --expression, --file and the like) are refused.
 func (r Request) Validate() error { return validate(r) }
 
 var (
@@ -93,7 +95,7 @@ func validate(r Request) error {
 	if err != nil {
 		return err
 	}
-	switch filepath.Base(program) {
+	switch programName(program) {
 	case "guix":
 		return validateGuix(r.Argv[1:])
 	case "herd":
@@ -102,6 +104,19 @@ func validate(r Request) error {
 		return validateNft(r.Argv[1:])
 	}
 	return errs.ErrNotWhitelisted
+}
+
+// programName is the name the whitelist decides on. guix is one
+// self-contained file at the store root whose name carries the store
+// hash, so it is guix; a program inside a store item (herd, nft) is its
+// file name.
+func programName(real string) string {
+	base := filepath.Base(real)
+	const command = "guix-command"
+	if filepath.Dir(real) == filepath.Clean(storeRoot) && len(base) == 32+1+len(command) && base[32:] == "-"+command {
+		return "guix"
+	}
+	return base
 }
 
 // resolveProgram follows symlinks and insists on a store path.
