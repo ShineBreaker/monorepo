@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,12 @@ func texts(lines []Line) []string {
 	return out
 }
 
+func sorted(s []string) []string {
+	out := append([]string(nil), s...)
+	sort.Strings(out)
+	return out
+}
+
 func TestStartStreamsLines(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -81,6 +88,9 @@ func TestStartStreamsLines(t *testing.T) {
 	}{
 		{"both streams and a non-zero exit", "echo out; echo err >&2; exit 3",
 			[]string{"out:out", "err:err"}, 3, "out\n"},
+		{"order within a stream", "echo 1; echo 2; echo 3", []string{"out:1", "out:2", "out:3"}, 0, "1\n2\n3\n"},
+		{"interleaved streams", "for i in 1 2 3; do echo o$i; echo e$i >&2; done",
+			[]string{"out:o1", "out:o2", "out:o3", "err:e1", "err:e2", "err:e3"}, 0, "o1\no2\no3\n"},
 		{"last line without newline", "printf 'a\\nb'", []string{"out:a", "out:b"}, 0, "a\nb"},
 		{"crlf", "printf 'x\\r\\ny\\r\\n'", []string{"out:x", "out:y"}, 0, "x\ny\n"},
 		{"no output", "true", nil, 0, ""},
@@ -98,7 +108,9 @@ func TestStartStreamsLines(t *testing.T) {
 				t.Fatalf("handle: %+v", h)
 			}
 			lines, res := collect(h)
-			if got := texts(lines); strings.Join(got, " ") != strings.Join(tc.lines, " ") {
+			// the two streams are read by separate goroutines, so only
+			// their own order is fixed
+			if got := sorted(texts(lines)); strings.Join(got, " ") != strings.Join(sorted(tc.lines), " ") {
 				t.Errorf("lines = %v, want %v", got, tc.lines)
 			}
 			for _, l := range lines {
