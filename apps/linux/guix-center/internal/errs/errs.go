@@ -44,3 +44,7 @@ var ErrElevationDenied = errors.New("提权被拒绝或取消")
 
 // ErrCancelled says a job was cancelled before it ended.
 var ErrCancelled = errors.New("已取消")
+
+// ErrNoGit says the config repository is not a git repository; the Git
+// page stays empty.
+var ErrNoGit = errors.New("配置仓库不是 Git 仓库")

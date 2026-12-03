@@ -34,8 +34,11 @@ type AppSource struct {
 func NewAppSource(a *app.App) *AppSource {
 	src := &AppSource{App: a}
 	go func() {
-		if err := a.Open(""); err != nil && !errors.Is(err, errs.ErrNotFound) && !errors.Is(err, errs.ErrNotImplemented) {
-			_ = err // shown by the status bar through the missing repository
+		if err := a.Open(""); err != nil {
+			// 打开失败的错误经事件到达状态条；没记住仓库时静默。
+			if errors.Is(err, errs.ErrNotFound) {
+				a.RefreshSnapshot()
+			}
 		}
 	}()
 	return src
@@ -63,15 +66,20 @@ func (s AppSource) Overview() Overview {
 			}
 		}
 	}
+	for _, e := range s.App.GitStatusEntries() {
+		if strings.HasPrefix(e.Path, "tmp/") {
+			continue
+		}
+		ov.Uncommitted++
+	}
 	p := s.App.Pending()
-	if !p.SystemSame {
+	if !p.SystemSame && p.SystemDiff != "" {
 		ov.PendingCount++
 	}
-	if !p.HomeSame {
+	if !p.HomeSame && p.HomeDiff != "" {
 		ov.PendingCount++
 	}
-	if st := s.App.GitStatusEntries(); len(st) > 0 {
-		ov.Uncommitted = len(st)
+	if ov.Uncommitted > 0 || s.App.GitBranch() != "" {
 		ov.RepoBranch = s.App.GitBranch()
 	}
 	for _, j := range s.App.Jobs() {
@@ -148,6 +156,10 @@ func (s AppSource) Changes() []ChangeEntry {
 	entries := s.App.GitStatusEntries()
 	out := make([]ChangeEntry, 0, len(entries))
 	for _, e := range entries {
+		// tmp/ 是打包产物的家，不是用户的改动。
+		if strings.HasPrefix(e.Path, "tmp/") {
+			continue
+		}
 		out = append(out, ChangeEntry{Path: e.Path, Staged: e.Staged, Unstaged: e.Unstaged, Untracked: e.Untracked})
 	}
 	return out

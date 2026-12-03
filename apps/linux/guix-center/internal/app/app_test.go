@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// writeFixture makes a minimal pure-Scheme repository like the SPEC's
+// layout: an entry that loads two collections.
+func writeFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write := func(rel, text string) {
+		abs := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("modules/packages/base.scm", `;;; 基础软件
+(define-module (packages base))
+
+(define %packages-base
+  (specifications->packages
+    (list "git"
+          "curl")))
+`)
+	write("modules/services/base.scm", `;;; 基础服务
+(define-module (services base))
+
+(define %services-base
+  (list (service openssh-service-type)))
+`)
+	write("config.scm", `;;; 入口
+(use-modules (gnu))
+
+(load "modules/packages/base.scm")
+(load "modules/services/base.scm")
+
+(define %system
+  (operating-system
+    (host-name "fixture")
+    (timezone "Asia/Shanghai")
+    (packages (append %packages-base %base-packages))
+    (services (append %services-base %base-services))))
+%system
+`)
+	write("channels.scm", `(cons* (channel
+         (name 'guix)
+         (url "https://git.savannah.gnu.org/git/guix.git"))
+       %default-channels)
+`)
+	return root
+}
+
+func TestOpenAndModel(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	if m == nil {
+		t.Fatal("no model")
+	}
+	var pkgs int
+	for _, c := range m.Collections {
+		if c.Kind == "packages" {
+			pkgs++
+			if len(c.Items) != 2 {
+				t.Errorf("packages collection has %d items, want 2", len(c.Items))
+			}
+		}
+	}
+	if pkgs == 0 {
+		t.Error("no packages collection found")
+	}
+}
+
+func TestStageWriteRoundtrip(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "packages" {
+			collID = c.ID
+		}
+	}
+	if collID == "" {
+		t.Fatal("no collection")
+	}
+	if err := a.AddPackage(collID, "ripgrep"); err != nil {
+		t.Fatalf("AddPackage: %v", err)
+	}
+	staged := a.Staged()
+	if len(staged) == 0 {
+		t.Fatal("nothing staged")
+	}
+	// the staged diff mentions ripgrep
+	found := false
+	for _, ch := range staged {
+		if strings.Contains(string(ch.New), `"ripgrep"`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("staged change lacks ripgrep")
+	}
+	// disk not touched yet
+	data, _ := os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
+	if strings.Contains(string(data), "ripgrep") {
+		t.Error("file changed before Write")
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if len(a.Staged()) != 0 {
+		t.Error("staging not cleared after Write")
+	}
+	data, _ = os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
+	if !strings.Contains(string(data), `"ripgrep"`) {
+		t.Errorf("file lacks ripgrep after write:\n%s", data)
+	}
+	// round-trip: the model reread sees three items
+	m = a.Model()
+	for _, c := range m.Collections {
+		if c.ID == collID && len(c.Items) != 3 {
+			t.Errorf("after reread %d items, want 3", len(c.Items))
+		}
+	}
+}
+
+func TestWriteDetectsExternalChange(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "packages" {
+			collID = c.ID
+		}
+	}
+	if err := a.AddPackage(collID, "vim"); err != nil {
+		t.Fatalf("AddPackage: %v", err)
+	}
+	// an editor rewrites the file behind our back
+	data, _ := os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
+	_ = os.WriteFile(filepath.Join(root, "modules/packages/base.scm"), append(data, []byte("\n;; outside\n")...), 0o644)
+	err := a.Write()
+	if err == nil {
+		t.Fatal("Write should fail on external change")
+	}
+	// nothing clobbered: the outside comment survives
+	data, _ = os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
+	if !strings.Contains(string(data), "outside") {
+		t.Error("external edit was clobbered")
+	}
+}
+
+func TestPending(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	pending, err := a.pendingNow(t.Context())
+	if err != nil {
+		t.Fatalf("pendingNow: %v", err)
+	}
+	// no current generation: everything pending
+	if pending.SystemSame {
+		t.Error("nothing pending with no current generation")
+	}
+	if pending.SystemDiff == "" {
+		t.Error("empty pending diff")
+	}
+	if !strings.Contains(pending.SystemDiff, "ripgrep") && !strings.Contains(pending.SystemDiff, "git") {
+		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.SystemDiff)
+	}
+}

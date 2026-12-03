@@ -1,0 +1,528 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/shinebreaker/guix-center/internal/bundle"
+	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/exec"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/priv"
+)
+
+// settingsPath is where the user's preferences live.
+func settingsPath() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = "."
+	}
+	return filepath.Join(base, "guix-center", "settings.json")
+}
+
+// New makes an App with its settings loaded and its runners made.
+func New() *App {
+	a := &App{
+		jobs:     map[string]*Job{},
+		cancels:  map[string]func(){},
+		settings: defaultSettings(),
+	}
+	a.loadSettings()
+	a.runner = &exec.Runner{}
+	a.priv = &priv.Client{Mode: priv.Auto}
+	return a
+}
+
+func defaultSettings() Settings {
+	return Settings{
+		Elevation:       "auto",
+		KeepGenerations: 20,
+		Language:        "zh-CN",
+	}
+}
+
+func (a *App) loadSettings() {
+	data, err := os.ReadFile(settingsPath())
+	if err != nil {
+		return
+	}
+	var s Settings
+	if json.Unmarshal(data, &s) != nil {
+		return
+	}
+	if s.Elevation == "" {
+		s.Elevation = "auto"
+	}
+	if s.KeepGenerations == 0 {
+		s.KeepGenerations = 20
+	}
+	a.settings = s
+}
+
+// Save persists the settings.
+func (a *App) Save() error {
+	a.mu.Lock()
+	s := a.settings
+	a.mu.Unlock()
+	path := settingsPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Repo returns the opened repository, nil before Open.
+func (a *App) Repo() *config.Repo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.repo
+}
+
+// Model returns the config model, nil before Open.
+func (a *App) Model() *config.Model {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.model
+}
+
+// Open loads the repository at path (or the remembered one when path is
+// ""), builds its model and starts the live collection. The machine's
+// state is collected either way: the deploy page is useful before any
+// repository opens.
+func (a *App) Open(path string) error {
+	a.RefreshSnapshot()
+	if path == "" {
+		a.mu.Lock()
+		path = a.settings.RepoPath
+		a.mu.Unlock()
+	}
+	if path == "" {
+		return errs.ErrNotFound
+	}
+	repo, err := config.Open(path)
+	if err != nil {
+		a.emit(Event{Kind: Conflict, Err: err})
+		return err
+	}
+	model, err := config.Load(repo)
+	if err != nil {
+		a.emit(Event{Kind: Conflict, Err: err})
+		return err
+	}
+	a.mu.Lock()
+	a.repo, a.model = repo, model
+	a.staged = nil
+	a.settings.RepoPath = repo.Root
+	a.mu.Unlock()
+	a.RefreshPending()
+	a.GitStatus()
+	return nil
+}
+
+// Staged lists the changes not written yet.
+func (a *App) Staged() []config.Change {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]config.Change(nil), a.staged...)
+}
+
+// Discard drops one staged change.
+func (a *App) Discard(change config.Change) {
+	a.mu.Lock()
+	out := a.staged[:0]
+	for _, ch := range a.staged {
+		if ch.File != change.File || ch.Source != change.Source {
+			out = append(out, ch)
+		}
+	}
+	a.staged = out
+	a.mu.Unlock()
+	a.emit(Event{Kind: StagedChanged})
+}
+
+// StageDiff is the diff of one staged change against the file on disk.
+func (a *App) StageDiff(change config.Change) string {
+	return deploy.Diff(change.Old, change.New, 3)
+}
+
+// Write writes every staged change atomically.
+func (a *App) Write() error {
+	a.mu.Lock()
+	changes := append([]config.Change(nil), a.staged...)
+	model := a.model
+	a.mu.Unlock()
+	if model == nil || len(changes) == 0 {
+		return nil
+	}
+	expected := map[string][32]byte{}
+	for path, f := range model.Files {
+		expected[path] = f.SHA256
+	}
+	if err := config.Write(model.Repo, changes, expected); err != nil {
+		if errors.Is(err, errs.ErrChangedExternally) {
+			a.rereadAll()
+			a.emit(Event{Kind: Conflict, Err: err})
+		}
+		return err
+	}
+	a.mu.Lock()
+	a.staged = nil
+	a.mu.Unlock()
+	a.rereadAll()
+	a.RefreshPending()
+	a.emit(Event{Kind: StagedChanged})
+	return nil
+}
+
+// reread reloads every file of the model after a write or an external
+// change.
+func (a *App) rereadAll() {
+	model := a.Model()
+	if model == nil {
+		return
+	}
+	for _, path := range model.LoadOrder {
+		_ = model.Reread(path)
+	}
+	a.emit(Event{Kind: ModelLoaded})
+}
+
+// stage records changes from the model, replacing an older change of the
+// same file and source.
+func (a *App) stage(changes []config.Change, err error) error {
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	for _, ch := range changes {
+		replaced := false
+		for i, old := range a.staged {
+			if old.File == ch.File && old.Source == ch.Source {
+				a.staged[i] = ch
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			a.staged = append(a.staged, ch)
+		}
+	}
+	a.mu.Unlock()
+	a.emit(Event{Kind: StagedChanged})
+	return nil
+}
+
+func (a *App) AddPackage(collID, spec string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.AddPackage(collID, spec))
+}
+
+func (a *App) AddService(collID, module, name string, needsConfig bool) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.AddService(collID, module, name, needsConfig))
+}
+
+func (a *App) AddChannel(snippet string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.AddChannel(snippet))
+}
+
+func (a *App) RemoveItem(collID string, i int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.RemoveItem(collID, i))
+}
+
+func (a *App) SetToggle(id string, on bool) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetToggle(id, on))
+}
+
+func (a *App) SetField(id, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetField(id, value))
+}
+
+func (a *App) SetPair(collID string, i int, k, v string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetPair(collID, i, k, v))
+}
+
+// Landing returns the landing choice for an addition.
+func (a *App) Landing(kind config.Kind, module string) (config.Landing, error) {
+	m := a.Model()
+	if m == nil {
+		return config.Landing{}, errs.ErrNotFound
+	}
+	return m.SuggestLanding(kind, module)
+}
+
+// CreateCollection makes a new collection and stages the new file and
+// the entry's new reference.
+func (a *App) CreateCollection(layer config.Layer, kind config.Kind, channel, category, title, module string) (string, error) {
+	m := a.Model()
+	if m == nil {
+		return "", errs.ErrNotFound
+	}
+	change, id, err := m.CreateCollection(layer, kind, channel, category, title, module)
+	if err != nil {
+		return "", err
+	}
+	return id, a.stage([]config.Change{change}, nil)
+}
+
+// Search queries the online directory; the result arrives as a
+// CatalogReady event.
+func (a *App) Search(ctx context.Context, kind config.Kind, query string, page int) error {
+	a.mu.Lock()
+	client := a.catalog
+	a.mu.Unlock()
+	if client == nil {
+		client = catalog.New(catalog.DefaultBase, &catalog.Cache{Dir: catalogCacheDir()}, 0)
+		a.mu.Lock()
+		a.catalog = client
+		a.mu.Unlock()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var err error
+	switch kind {
+	case config.Services:
+		a.lastServices, err = client.SearchServices(ctx, query, page, 20)
+	case config.Channels:
+		a.lastChannels, err = client.SearchChannels(ctx, query, page, 20)
+	default:
+		a.lastPackages, err = client.SearchPackages(ctx, query, page, 20)
+	}
+	a.emit(Event{Kind: CatalogReady, Err: err})
+	return err
+}
+
+func catalogCacheDir() string {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "guix-center", "catalog")
+}
+
+// RefreshSnapshot collects the live state on a goroutine.
+func (a *App) RefreshSnapshot() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		snap := guixstate.Collect(ctx, guixstate.Options{})
+		a.mu.Lock()
+		a.snapshot = snap
+		a.mu.Unlock()
+		a.emit(Event{Kind: SnapshotReady})
+	}()
+}
+
+// Snapshot is the last collected state, nil before the first.
+func (a *App) Snapshot() *guixstate.Snapshot {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.snapshot
+}
+
+// RefreshPending bundles the entry and diffs it against the current
+// generation on a goroutine.
+func (a *App) RefreshPending() {
+	go func() {
+		pending, err := a.pendingNow(context.Background())
+		a.mu.Lock()
+		a.pending = pending
+		a.mu.Unlock()
+		a.emit(Event{Kind: PendingReady, Err: err})
+	}()
+}
+
+func (a *App) pendingNow(ctx context.Context) (deploy.Pending, error) {
+	m := a.Model()
+	snap := a.Snapshot()
+	if m == nil {
+		return deploy.Pending{}, errs.ErrNotFound
+	}
+	result, err := bundleExpand(m.Repo)
+	if err != nil {
+		return deploy.Pending{}, err
+	}
+	current, homeCurrent := "", ""
+	if snap != nil {
+		current, homeCurrent = snap.SystemConfig, snap.HomeConfig
+	}
+	return deploy.PendingOf(result, current, "", homeCurrent)
+}
+
+// Pending is the last computed pending diff.
+func (a *App) Pending() deploy.Pending {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.pending
+}
+
+// Plan is the pipeline plan for the repository and the settings.
+func (a *App) Plan() deploy.Plan {
+	a.mu.Lock()
+	repo, s := a.repo, a.settings
+	a.mu.Unlock()
+	plan := deploy.Plan{
+		Guix:            guixstate.GuixPath(),
+		KeepGenerations: s.KeepGenerations,
+		SystemFlags:     strings.Fields(s.SystemFlags),
+		Post:            s.PostActions,
+	}
+	if repo != nil {
+		plan.Dir = repo.Root
+		plan.Lock = repo.Abs(repo.Lock)
+		plan.Entry = bundleExpandPath(repo)
+		plan.HomeEntry = ""
+	}
+	return plan
+}
+
+// Jobs lists the jobs of this session, newest first.
+func (a *App) Jobs() []*Job {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]*Job, 0, len(a.jobs))
+	for _, j := range a.jobs {
+		out = append(out, j)
+	}
+	return out
+}
+
+// Cancel interrupts a job.
+func (a *App) Cancel(id string) {
+	a.mu.Lock()
+	cancel := a.cancels[id]
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// emit hands an event to the window from any goroutine.
+func (a *App) emit(e Event) {
+	a.mu.Lock()
+	notify := a.Notify
+	a.mu.Unlock()
+	if notify != nil {
+		notify(e)
+	}
+}
+
+// ResolveExternalChange applies the user's choice after a conflict.
+func (a *App) ResolveExternalChange(keepStaged bool) error {
+	if !keepStaged {
+		a.mu.Lock()
+		a.staged = nil
+		a.mu.Unlock()
+	}
+	a.rereadAll()
+	return nil
+}
+
+// bundleExpandPath is where the expanded entry goes for a repository.
+func bundleExpandPath(repo *config.Repo) string {
+	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))
+	return filepath.Join(dest.Dir, dest.Name)
+}
+
+// bundleExpand expands the entry and writes it to its destination,
+// returning the path of the written file.
+func bundleExpand(repo *config.Repo) (string, error) {
+	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))
+	result, err := bundle.Expand(bundle.Options{Entry: repo.Abs(repo.Entry)})
+	if err != nil {
+		return "", err
+	}
+	return bundle.Write(dest.Dir, dest.Name, result.Bytes)
+}
+
+// Settings returns a copy of the settings.
+func (a *App) Settings() Settings {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settings
+}
+
+// SetSettings replaces the settings and saves them.
+func (a *App) SetSettings(s Settings) error {
+	a.mu.Lock()
+	a.settings = s
+	a.mu.Unlock()
+	return a.Save()
+}
+
+// GitStatusEntries is the last git status.
+func (a *App) GitStatusEntries() []deploy.GitStatusEntry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]deploy.GitStatusEntry(nil), a.gitStatus...)
+}
+
+// GitBranch is the repository's current branch, "" when unknown.
+func (a *App) GitBranch() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.branch
+}
+
+// LastPackages, LastServices and LastChannels are the last search pages.
+func (a *App) LastPackages() catalog.Page[catalog.Package] {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastPackages
+}
+func (a *App) LastServices() catalog.Page[catalog.Service] {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastServices
+}
+func (a *App) LastChannels() catalog.Page[catalog.Channel] {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastChannels
+}
