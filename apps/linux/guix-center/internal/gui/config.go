@@ -167,7 +167,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 					if kind == "services" {
 						on := it.On
 						if ui.Switch(c, &on).Changed() {
-							s.setToggle(col.ID, it.Text, on)
+							s.setToggle(it.ToggleID, on)
 						}
 					}
 					ui.Column(c).Grow(1).Gap(1).Children(func() {
@@ -180,7 +180,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 						chip(c, locales.ItemDisabled(), "warn")
 					}
 					if ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
-						s.removeItem(col.ID, it.Text)
+						s.removeItem(col.ID, it.Index)
 					}
 				})
 			}

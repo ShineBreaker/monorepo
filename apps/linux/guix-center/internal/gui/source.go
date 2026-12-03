@@ -184,6 +184,7 @@ func (s AppSource) Collections() []Collection {
 				return Item{Text: it.Value, Note: installed[it.Value]}
 			}, len(col.Items))
 		case config.Services:
+			toggles := toggleIDsOf(m, col)
 			vm.Groups = groupsOf(col, func(i int) Item {
 				n := col.Services[i]
 				name := serviceHead(n)
@@ -193,7 +194,7 @@ func (s AppSource) Collections() []Collection {
 				if d := descriptorOf(m, name); d != "" {
 					note = d
 				}
-				return Item{Text: display, Note: note, On: on}
+				return Item{Text: display, Note: note, On: on, ToggleID: toggles[name]}
 			}, len(col.Services))
 		}
 		out = append(out, vm)
@@ -203,17 +204,22 @@ func (s AppSource) Collections() []Collection {
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
 func groupsOf(col config.Collection, item func(int) Item, n int) []ItemGroup {
+	numbered := func(i int) Item {
+		it := item(i)
+		it.Index = i
+		return it
+	}
 	var groups []ItemGroup
 	start := 0
 	for _, g := range col.Groups {
 		if g.First > start {
-			groups = append(groups, ItemGroup{Items: mapRange(start, g.First, item)})
+			groups = append(groups, ItemGroup{Items: mapRange(start, g.First, numbered)})
 		}
-		groups = append(groups, ItemGroup{Label: g.Label, Items: mapRange(g.First, clamp(g.Last, n), item)})
+		groups = append(groups, ItemGroup{Label: g.Label, Items: mapRange(g.First, clamp(g.Last, n), numbered)})
 		start = clamp(g.Last, n)
 	}
 	if start < n {
-		groups = append(groups, ItemGroup{Items: mapRange(start, n, item)})
+		groups = append(groups, ItemGroup{Items: mapRange(start, n, numbered)})
 	}
 	return groups
 }
@@ -267,6 +273,23 @@ func serviceHead(n *sexp.Node) string {
 func commented(_ *sexp.Node) bool { return false }
 
 func descriptorOf(_ *config.Model, _ string) string { return "" }
+
+// toggleIDsOf maps service type names to the model's toggle ids of one
+// collection's file.
+func toggleIDsOf(m *config.Model, col config.Collection) map[string]string {
+	out := map[string]string{}
+	if m == nil {
+		return out
+	}
+	for _, tg := range m.Toggles {
+		if strings.HasPrefix(tg.ID, col.File+"#") || strings.HasPrefix(tg.ID, "config.scm#") {
+			if tg.Target != "" {
+				out[tg.Target] = tg.ID
+			}
+		}
+	}
+	return out
+}
 func orDefault(s, fallback string) string {
 	if s == "" {
 		return fallback

@@ -86,27 +86,17 @@ func (r CatalogResult) ChannelModule() string {
 	return r.Channel
 }
 
-func (s *Shell) setToggle(coll, item string, on bool) {
+// setToggle 收到的是条目在集合里的全局索引编码；真正的 toggle id
+// 由 collectionCard 传进来（见调用处）。
+func (s *Shell) setToggle(toggleID string, on bool) {
 	if a := s.act(); a != nil {
-		_ = a.SetToggle(coll+"/"+item, on)
+		_ = a.SetToggle(toggleID, on)
 	}
 }
 
-func (s *Shell) removeItem(coll, item string) {
+func (s *Shell) removeItem(coll string, index int) {
 	if a := s.act(); a != nil {
-		for _, c := range s.src.Collections() {
-			if c.ID != coll {
-				continue
-			}
-			for _, g := range c.Groups {
-				for i, it := range g.Items {
-					if it.Text == item {
-						_ = a.RemoveItem(coll, i)
-						return
-					}
-				}
-			}
-		}
+		_ = a.RemoveItem(coll, index)
 	}
 }
 
