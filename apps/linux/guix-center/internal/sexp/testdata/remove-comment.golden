@@ -1,0 +1,6 @@
+(define %features
+  (list
+    ;; first group
+    "beta"
+    ;; last group
+    "gamma"))
