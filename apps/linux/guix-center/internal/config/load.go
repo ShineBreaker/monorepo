@@ -61,6 +61,7 @@ func load(repo *Repo) (*Model, error) {
 		}
 	}
 	infer(m, descriptors)
+	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
 	return m, nil
 }
 

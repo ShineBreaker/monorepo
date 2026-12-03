@@ -34,6 +34,7 @@ type Request struct {
 //	guix [time-machine -C LOCK --] system init CONFIG MOUNTPOINT
 //	guix [time-machine -C LOCK --] system roll-back|delete-generations [ARG]
 //	guix gc [FLAGS]
+//	guix locate --update|-u [--stats]
 //	herd -s /var/run/shepherd/socket status|start|stop|restart [SERVICE]
 //	nft [-j] list ARGS
 //
@@ -249,8 +250,33 @@ func validateGuix(args []string) error {
 			return errors.New("不允许的 gc 选项: " + a)
 		}
 		return nil
+	case "locate":
+		return validateLocate(args[1:])
 	}
 	return errs.ErrNotWhitelisted
+}
+
+// validateLocate accepts the maintenance action only: rebuilding the
+// file name database, optionally printing its statistics. Run as root,
+// guix locate --update writes /var/cache/guix/locate/db.sqlite; run by
+// the user it writes $XDG_CACHE_HOME/guix/locate/db.sqlite. Searches,
+// --database=FILE (the file may not exist yet, so fileArg cannot check
+// it) and --clear stay out of the whitelist.
+func validateLocate(args []string) error {
+	update := false
+	for _, a := range args {
+		switch a {
+		case "--update", "-u":
+			update = true
+		case "--stats":
+		default:
+			return errors.New("locate 只接受 --update 与 --stats: " + a)
+		}
+	}
+	if !update {
+		return errors.New("locate 只允许重建数据库: 缺少 --update")
+	}
+	return nil
 }
 
 func validateHerd(args []string) error {

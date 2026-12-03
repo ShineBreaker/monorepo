@@ -122,6 +122,8 @@ func TestPruneCommand(t *testing.T) {
 		flags string // the delete-generations arguments, "" for no command
 	}{
 		{"keep zero keeps all", 0, gens(9, 8, 7), ""},
+		{"no generation data", 2, nil, ""},
+		{"empty generation list", 2, gens(), ""},
 		{"within the limit", 3, gens(9, 8, 7), ""},
 		{"under the limit", 20, gens(9, 8, 7), ""},
 		{"over the limit", 2, gens(5, 4, 3, 2), "2,3"},
@@ -134,16 +136,16 @@ func TestPruneCommand(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			plan.KeepGenerations = tc.keep
-			argv := pruneCommand(plan, tc.gens)
+			argv := plan.PruneCommand(tc.gens)
 			if tc.flags == "" {
 				if argv != nil {
-					t.Fatalf("pruneCommand = %q, want nil", join(argv...))
+					t.Fatalf("PruneCommand = %q, want nil", join(argv...))
 				}
 				return
 			}
 			want := plan.Guix + " time-machine -C " + plan.Lock + " -- system delete-generations " + tc.flags
 			if join(argv...) != want {
-				t.Fatalf("pruneCommand = %q, want %q", join(argv...), want)
+				t.Fatalf("PruneCommand = %q, want %q", join(argv...), want)
 			}
 		})
 	}
@@ -155,11 +157,11 @@ func TestPruneKeepsCurrentAndZero(t *testing.T) {
 	plan := testPlan()
 	plan.KeepGenerations = 1
 	plan.Guix = "/gnu/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-guix-1.5.0/bin/guix"
-	if argv := pruneCommand(plan, gens(1)); argv != nil {
-		t.Fatalf("pruneCommand = %q, want nil when only the current generation is over the limit", join(argv...))
+	if argv := plan.PruneCommand(gens(1)); argv != nil {
+		t.Fatalf("PruneCommand = %q, want nil when only the current generation is over the limit", join(argv...))
 	}
-	if argv := pruneCommand(plan, gens(0)); argv != nil {
-		t.Fatalf("pruneCommand = %q, want nil when only generation 0 is over the limit", join(argv...))
+	if argv := plan.PruneCommand(gens(0)); argv != nil {
+		t.Fatalf("PruneCommand = %q, want nil when only generation 0 is over the limit", join(argv...))
 	}
 }
 
@@ -245,9 +247,9 @@ func TestPlanCommandsWhitelisted(t *testing.T) {
 			t.Errorf("%s: 白名单拒绝 %q: %v", step, join(argv...), err)
 		}
 	}
-	prune := pruneCommand(plan, gens(4, 3, 2))
+	prune := plan.PruneCommand(gens(4, 3, 2))
 	if prune == nil {
-		t.Fatal("pruneCommand is empty with generations over the limit")
+		t.Fatal("PruneCommand is empty with generations over the limit")
 	}
 	if err := (priv.Request{Argv: prune, Dir: plan.Dir}).Validate(); err != nil {
 		t.Errorf("修剪: 白名单拒绝 %q: %v", join(prune...), err)

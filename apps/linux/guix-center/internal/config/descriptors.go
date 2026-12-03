@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -75,25 +76,12 @@ func loadDescriptorFiles(dir string) ([]*descriptor, []Issue, error) {
 	if !info.IsDir() {
 		return nil, nil, fmt.Errorf("%s 不是目录: %w", dir, errs.ErrValidation)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if _, err := os.ReadDir(dir); err != nil {
 		return nil, nil, err
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	var descriptors []*descriptor
 	var issues []Issue
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		switch {
-		case entry.IsDir():
-			path = filepath.Join(path, "module.scm")
-			if !isFile(path) {
-				continue
-			}
-		case entry.Name() == "module.scm":
-		default:
-			continue
-		}
+	for _, path := range descriptorPaths(dir) {
 		d, di, err := parseDescriptorFile(path)
 		if err != nil {
 			issues = append(issues, issueOf(path, err))
@@ -103,6 +91,29 @@ func loadDescriptorFiles(dir string) ([]*descriptor, []Issue, error) {
 		descriptors = append(descriptors, d)
 	}
 	return descriptors, issues, nil
+}
+
+// descriptorPaths lists the module.scm files of dir in path order. A
+// descriptor lives one level down (guix-center/modules/<id>/module.scm)
+// or two (guix-center/modules/<channel>/<category>/module.scm), the
+// layout the scaffold generator writes. Directories without module.scm
+// are still searched: a nested descriptor may sit below them.
+func descriptorPaths(dir string) []string {
+	var paths []string
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if d.Name() == "module.scm" {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	sort.Strings(paths)
+	return paths
 }
 
 func loadDescriptorModules(dir string) ([]Module, error) {

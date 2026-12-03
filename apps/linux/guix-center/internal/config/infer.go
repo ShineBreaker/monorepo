@@ -626,6 +626,12 @@ func inferFields(m *Model, envs []*environment) {
 			if node == nil {
 				continue
 			}
+			if head == "bootloader" {
+				if nested := bootloaderSetting(env.file, env.define, node, f.Data); nested != nil {
+					m.Fields = append(m.Fields, *nested)
+					continue
+				}
+			}
 			path := []string{"define", env.define, head}
 			field := newField(env.file, path, node, f.Data, nil)
 			m.Fields = append(m.Fields, field)
@@ -665,6 +671,46 @@ func inferFields(m *Model, envs []*environment) {
 		}
 	}
 	dedupeFieldIDs(m.Fields)
+}
+
+// bootloaderOptions are the bootloader variables the enum offers, from
+// the exports of (gnu bootloader) in Guix 1.4 and 1.5: the module
+// re-exports gnu/bootloader/grub, extlinux, u-boot and depthcharge. The
+// variants the catalog knows nothing about stay out, so the list is the
+// six a desktop, a server or an embedded board picks in practice.
+var bootloaderOptions = []string{
+	"grub-bootloader",
+	"grub-efi-bootloader",
+	"grub-efi-removable-bootloader",
+	"extlinux-bootloader",
+	"u-boot-bootloader",
+	"depthcharge-bootloader",
+}
+
+// bootloaderSetting reads the bootloader variable out of a
+// (bootloader-configuration …) value: it is the one nested field the
+// model infers with fixed options, because the set of bootloaders comes
+// from (gnu bootloader) rather than from the repository. A value of any
+// other shape is left to the caller, which then keeps the outer field
+// as an opaque string.
+func bootloaderSetting(file, define string, value *sexp.Node, data []byte) *Field {
+	list := unwrapList(value)
+	if list == nil || list.Head() != "bootloader-configuration" {
+		return nil
+	}
+	node := fieldValue(list.Find("bootloader"))
+	if node == nil || node.Kind != sexp.Symbol {
+		return nil
+	}
+	options := bootloaderOptions
+	if !containsString(options, node.Text) {
+		// A channel's own bootloader (limine, for one) stays selectable.
+		options = append([]string{node.Text}, options...)
+	}
+	path := []string{"define", define, "bootloader", "bootloader-configuration", "bootloader"}
+	field := newField(file, path, node, data, append([]string(nil), options...))
+	field.Title = "引导器"
+	return &field
 }
 
 func newField(file string, path []string, node *sexp.Node, data []byte, options []string) Field {

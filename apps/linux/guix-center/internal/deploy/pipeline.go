@@ -143,7 +143,7 @@ func systemCommands(ctx context.Context, plan Plan, d deps) ([]systemCommand, er
 		if err != nil {
 			return nil, fmt.Errorf("列出系统世代: %w", err)
 		}
-		if argv := pruneCommand(plan, gens); argv != nil {
+		if argv := plan.PruneCommand(gens); argv != nil {
 			cmds = append(cmds, systemCommand{title: "修剪系统世代", argv: argv, privileged: true})
 		}
 	}
