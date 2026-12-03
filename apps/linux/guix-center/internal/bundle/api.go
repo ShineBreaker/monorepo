@@ -11,11 +11,7 @@
 // diffed and lets the pending changes be a plain text diff.
 package bundle
 
-import (
-	"errors"
-
-	"github.com/shinebreaker/guix-center/internal/errs"
-)
+import "errors"
 
 // ErrLoadCycle says the entry loads a file that loads itself.
 var ErrLoadCycle = errors.New("load 形成循环")
@@ -37,7 +33,7 @@ type Result struct {
 // file is missing is ErrNotFound naming the path; a relative load path
 // resolves against the directory of the file that loads it, as Guile
 // does. A load that is commented out, or inside a string, is left alone.
-func Expand(opts Options) (*Result, error) { return nil, errs.ErrNotImplemented }
+func Expand(opts Options) (*Result, error) { return expand(opts) }
 
 // Destination is where the expanded file goes for a repository: the
 // directory the entry's relative paths assume (tmp/ by convention) and
@@ -51,7 +47,9 @@ type Destination struct {
 // DefaultDestination returns <repo>/tmp/config.scm for an entry at
 // <repo>/config.scm, so that the relative local-file paths written
 // against tmp/ keep working.
-func DefaultDestination(entry string) Destination { return Destination{} }
+func DefaultDestination(entry string) Destination { return defaultDestination(entry) }
 
 // Write writes the expansion to dir/name atomically and returns its path.
-func Write(dir, name string, content []byte) (string, error) { return "", errs.ErrNotImplemented }
+func Write(dir, name string, content []byte) (string, error) {
+	return writeBundle(dir, name, content)
+}

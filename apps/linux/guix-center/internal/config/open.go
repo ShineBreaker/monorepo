@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+)
+
+func open(root string) (*Repo, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("%s: %w", abs, errs.ErrNotFound)
+		}
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s 不是目录: %w", abs, errs.ErrValidation)
+	}
+	entry := filepath.Join(abs, "config.scm")
+	if !isFile(entry) {
+		return nil, fmt.Errorf("%s: %w", entry, errs.ErrNotFound)
+	}
+	repo := &Repo{Root: abs, Entry: "config.scm"}
+	if isFile(filepath.Join(abs, "home.scm")) {
+		repo.HomeEntry = "home.scm"
+	}
+	switch {
+	case isFile(filepath.Join(abs, "channels.scm")):
+		repo.Channels = "channels.scm"
+	case isFile(filepath.Join(abs, "channel.scm")):
+		repo.Channels = "channel.scm"
+	}
+	if isFile(filepath.Join(abs, "channel.lock")) {
+		repo.Lock = "channel.lock"
+	}
+	if isDir(filepath.Join(abs, "modules")) {
+		repo.ModulesDir = "modules"
+	}
+	if isDir(filepath.Join(abs, "guix-center", "modules")) {
+		repo.DescriptorDir = "guix-center/modules"
+	}
+	return repo, nil
+}
+
+func (r *Repo) abs(rel string) string {
+	if r == nil {
+		return ""
+	}
+	if filepath.IsAbs(rel) {
+		return filepath.Clean(rel)
+	}
+	return filepath.Join(r.Root, filepath.FromSlash(rel))
+}

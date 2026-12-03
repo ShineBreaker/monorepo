@@ -1,0 +1,728 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+func (m *Model) collection(id string) (*Collection, error) {
+	i := m.collectionIndex(id)
+	if i < 0 {
+		return nil, fmt.Errorf("%s: %w", id, errs.ErrNotFound)
+	}
+	return &m.Collections[i], nil
+}
+
+func (m *Model) field(id string) (*Field, error) {
+	i := m.fieldIndex(id)
+	if i < 0 {
+		return nil, fmt.Errorf("%s: %w", id, errs.ErrNotFound)
+	}
+	return &m.Fields[i], nil
+}
+
+func (m *Model) toggle(id string) (*Toggle, error) {
+	i := m.toggleIndex(id)
+	if i < 0 {
+		return nil, fmt.Errorf("%s: %w", id, errs.ErrNotFound)
+	}
+	return &m.Toggles[i], nil
+}
+
+func validateEdit(rel string, data []byte) error {
+	if strings.HasSuffix(rel, ".scm") {
+		if imbalance := sexp.Balance(data); len(imbalance) > 0 {
+			first := imbalance[0]
+			return fmt.Errorf("%s:%d:%d: %s: %w", rel, first.Line, first.Col, first.Message, errs.ErrValidation)
+		}
+	}
+	if _, err := sexp.Parse(data); err != nil {
+		return fmt.Errorf("%s: %w", rel, err)
+	}
+	return nil
+}
+
+func (m *Model) change(rel string, data []byte, summary, source string) (Change, error) {
+	if err := validateEdit(rel, data); err != nil {
+		return Change{}, err
+	}
+	change := Change{File: rel, New: data, Summary: summary, Source: source}
+	if f := m.Files[rel]; f != nil {
+		change.Old = f.Data
+	}
+	return change, nil
+}
+
+func (m *Model) addPackage(collID, spec string) ([]Change, error) {
+	if err := validatePackageSpec(spec); err != nil {
+		return nil, err
+	}
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Packages {
+		return nil, fmt.Errorf("%s 不是包集合: %w", collID, errs.ErrUnsupportedShape)
+	}
+	data := m.Files[c.File].Data
+	item := spec
+	if packageItemsAreStrings(c) {
+		item = sexp.QuoteString(spec)
+	}
+	updated, err := appendElement(data, c.Node, item)
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "添加软件包 "+spec, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func validatePackageSpec(spec string) error {
+	if spec == "" {
+		return fmt.Errorf("包规格为空: %w", errs.ErrValidation)
+	}
+	if strings.ContainsAny(spec, " \t\r\n\"'`;()\\") {
+		return fmt.Errorf("包规格 %q 含空格、引号或控制字符: %w", spec, errs.ErrValidation)
+	}
+	return nil
+}
+
+func validSymbolToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	for _, r := range token {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			continue
+		}
+		switch r {
+		case '-', '_', '.', '+', '@', '%':
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func packageItemsAreStrings(c *Collection) bool {
+	nodes := dataNodes(c.Node)
+	if len(nodes) == 0 {
+		// A literal (list) is the variable-list form; an empty quoted
+		// list is the specifications form and takes quoted strings.
+		return c.Node == nil || c.Node.Head() != "list"
+	}
+	return nodes[0].Kind == sexp.String
+}
+
+func (m *Model) addString(collID, value string) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Strings {
+		return nil, fmt.Errorf("%s 不是字符串清单: %w", collID, errs.ErrUnsupportedShape)
+	}
+	updated, err := appendElement(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "添加字符串 "+value, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) removeItem(collID string, i int) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	var target *sexp.Node
+	count := 0
+	switch c.Kind {
+	case Packages, Strings:
+		count = len(c.Items)
+		if i >= 0 && i < count {
+			target = c.Items[i].Node
+		}
+	case Services:
+		count = len(c.Services)
+		if i >= 0 && i < count {
+			target = c.Services[i]
+		}
+	case Users:
+		count = len(c.Items)
+		if i >= 0 && i < count {
+			target = c.Items[i].Node
+		}
+	default:
+		return nil, fmt.Errorf("%s 的集合类型 %s 不支持移除: %w", collID, c.Kind, errs.ErrUnsupportedShape)
+	}
+	if target == nil {
+		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, count, errs.ErrNotFound)
+	}
+	updated, err := removeNode(m.Files[c.File].Data, c.Node, target)
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "移除第 "+strconv.Itoa(i+1)+" 项", c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Services {
+		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
+	}
+	if !validSymbolToken(name) {
+		return nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
+	}
+	serviceType := catalog.ServiceType(name)
+	item := fmt.Sprintf("(service %s)", serviceType)
+	if needsConfig {
+		configType := catalog.ConfigurationType(name)
+		if configType == "" {
+			configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
+		}
+		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
+	}
+	data := m.Files[c.File].Data
+	updated, err := appendElement(data, c.Node, item)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(module) != "" {
+		parts := strings.Fields(module)
+		for _, part := range parts {
+			if !validSymbolToken(part) {
+				return nil, fmt.Errorf("模块名 %q 无效: %w", module, errs.ErrValidation)
+			}
+		}
+		updated, err = ensureUseModules(updated, parts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	change, err := m.change(c.File, updated, "添加服务 "+name, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) setToggle(id string, on bool) ([]Change, error) {
+	t, err := m.toggle(id)
+	if err != nil {
+		return nil, err
+	}
+	if t.On == on {
+		return nil, nil
+	}
+	data := m.Files[t.File].Data
+	var updated []byte
+	if on {
+		updated, err = sexp.Uncomment(data, t.Node.Start, t.Node.End)
+	} else {
+		updated, err = sexp.CommentOut(data, t.Node)
+	}
+	if err != nil {
+		return nil, err
+	}
+	summary := "启用 " + t.Title
+	if !on {
+		summary = "停用 " + t.Title
+	}
+	change, err := m.change(t.File, updated, summary, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) setField(id, value string) ([]Change, error) {
+	f, err := m.field(id)
+	if err != nil {
+		return nil, err
+	}
+	if f.Node == nil {
+		return nil, fmt.Errorf("%s 没有值节点: %w", id, errs.ErrUnsupportedShape)
+	}
+	text, err := renderFieldValue(f, value)
+	if err != nil {
+		return nil, err
+	}
+	data := m.Files[f.File].Data
+	updated := sexp.Replace(data, f.Node.Start, f.Node.End, []byte(text))
+	if err := validateEdit(f.File, updated); err != nil {
+		return nil, err
+	}
+	if err := verifyFieldRoundTrip(updated, f, text, value); err != nil {
+		return nil, err
+	}
+	change, err := m.change(f.File, updated, "设置 "+f.ID, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func renderFieldValue(f *Field, value string) (string, error) {
+	switch f.Type {
+	case Bool:
+		on, ok := parseBoolValue(value)
+		if !ok {
+			return "", fmt.Errorf("%q 不是布尔值: %w", value, errs.ErrValidation)
+		}
+		if on {
+			return "#t", nil
+		}
+		return "#f", nil
+	case Int:
+		if _, err := strconv.Atoi(strings.TrimSpace(value)); err != nil {
+			return "", fmt.Errorf("%q 不是整数: %w", value, errs.ErrValidation)
+		}
+		return strings.TrimSpace(value), nil
+	case Enum:
+		if len(f.Options) > 0 && !containsString(f.Options, value) {
+			return "", fmt.Errorf("%q 不在枚举 %v 中: %w", value, f.Options, errs.ErrValidation)
+		}
+		switch f.Node.Kind {
+		case sexp.Quote:
+			return "'" + value, nil
+		case sexp.Symbol:
+			return value, nil
+		case sexp.String:
+			return sexp.QuoteString(value), nil
+		}
+		return "'" + value, nil
+	case StringList:
+		items := splitStringList(value)
+		quoted := make([]string, 0, len(items))
+		for _, item := range items {
+			quoted = append(quoted, sexp.QuoteString(item))
+		}
+		return "(list " + strings.Join(quoted, " ") + ")", nil
+	default:
+		return sexp.QuoteString(value), nil
+	}
+}
+
+func splitStringList(value string) []string {
+	var out []string
+	for _, line := range strings.Split(value, "\n") {
+		for _, item := range strings.Split(line, ",") {
+			item = strings.TrimSpace(item)
+			if item != "" {
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+func containsString(values []string, value string) bool {
+	for _, v := range values {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
+
+func parseBoolValue(value string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "#t", "#true", "true", "1":
+		return true, true
+	case "#f", "#false", "false", "0":
+		return false, true
+	}
+	return false, false
+}
+
+// verifyFieldRoundTrip re-parses the edited file and reads the value back
+// from the node that now occupies the replaced byte range. It covers
+// direct system fields, service configuration fields and fields the
+// descriptor added.
+func verifyFieldRoundTrip(data []byte, f *Field, text, want string) error {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return err
+	}
+	node := nodeAtSpan(src.Root, f.Node.Start, f.Node.Start+len(text))
+	if node == nil {
+		return fmt.Errorf("字段 %s 写入后找不到值节点: %w", f.ID, errs.ErrValidation)
+	}
+	expected, err := normalizedFieldValue(f.Type, want)
+	if err != nil {
+		return err
+	}
+	if got := valueText(node, data); got != expected {
+		return fmt.Errorf("字段 %s 回读为 %q，期望 %q: %w", f.ID, got, expected, errs.ErrValidation)
+	}
+	return nil
+}
+
+func nodeAtSpan(n *sexp.Node, start, end int) *sexp.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Kind != sexp.Whitespace && n.Kind != sexp.Comment && n.Start == start && n.End == end {
+		return n
+	}
+	for _, child := range n.Children {
+		if found := nodeAtSpan(child, start, end); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func normalizedFieldValue(typ ValueType, value string) (string, error) {
+	switch typ {
+	case Bool:
+		on, ok := parseBoolValue(value)
+		if !ok {
+			return "", fmt.Errorf("%q 不是布尔值: %w", value, errs.ErrValidation)
+		}
+		if on {
+			return "#t", nil
+		}
+		return "#f", nil
+	case Int:
+		trimmed := strings.TrimSpace(value)
+		if _, err := strconv.Atoi(trimmed); err != nil {
+			return "", fmt.Errorf("%q 不是整数: %w", value, errs.ErrValidation)
+		}
+		return trimmed, nil
+	case StringList:
+		return strings.Join(splitStringList(value), "\n"), nil
+	default:
+		return value, nil
+	}
+}
+
+func (m *Model) setPair(collID string, i int, key, value string) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Alist {
+		return nil, fmt.Errorf("%s 不是键值表: %w", collID, errs.ErrUnsupportedShape)
+	}
+	if i < 0 || i >= len(c.Pairs) {
+		return nil, fmt.Errorf("第 %d 项不存在: %w", i, errs.ErrNotFound)
+	}
+	for j, pair := range c.Pairs {
+		if j != i && pair.Key.Value == key {
+			return nil, fmt.Errorf("键 %q 重复: %w", key, errs.ErrValidation)
+		}
+	}
+	data := m.Files[c.File].Data
+	// Replace the value first: it is to the right of the key.
+	if c.Pairs[i].Value.Value != value {
+		data = sexp.Replace(data, c.Pairs[i].Value.Node.Start, c.Pairs[i].Value.Node.End, []byte(sexp.QuoteString(value)))
+	}
+	if c.Pairs[i].Key.Value != key {
+		data = sexp.Replace(data, c.Pairs[i].Key.Node.Start, c.Pairs[i].Key.Node.End, []byte(sexp.QuoteString(key)))
+	}
+	change, err := m.change(c.File, data, "设置键值 "+key, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) addPair(collID, key, value string) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Alist {
+		return nil, fmt.Errorf("%s 不是键值表: %w", collID, errs.ErrUnsupportedShape)
+	}
+	if key == "" {
+		return nil, fmt.Errorf("键为空: %w", errs.ErrValidation)
+	}
+	for _, pair := range c.Pairs {
+		if pair.Key.Value == key {
+			return nil, fmt.Errorf("键 %q 重复: %w", key, errs.ErrValidation)
+		}
+	}
+	item := "(" + sexp.QuoteString(key) + " . " + sexp.QuoteString(value) + ")"
+	updated, err := appendElement(m.Files[c.File].Data, c.Node, item)
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "添加键值 "+key, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) addChannel(snippet string) ([]Change, error) {
+	if m.Repo.Channels == "" {
+		return nil, fmt.Errorf("没有频道文件: %w", errs.ErrNotFound)
+	}
+	f := m.Files[m.Repo.Channels]
+	if f == nil || f.Src == nil {
+		return nil, fmt.Errorf("%s: %w", m.Repo.Channels, errs.ErrNotFound)
+	}
+	form := parseSingleForm(snippet)
+	if form == nil || form.Head() != "channel" {
+		return nil, fmt.Errorf("频道片段必须是单个 (channel …): %w", errs.ErrValidation)
+	}
+	list := findChannelInsertionList(f.Src.Root)
+	if list == nil {
+		return nil, fmt.Errorf("%s 里没有频道列表: %w", m.Repo.Channels, errs.ErrUnsupportedShape)
+	}
+	updated, err := appendElement(f.Data, list, strings.TrimSpace(snippet))
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(m.Repo.Channels, updated, "添加频道", m.Repo.Channels+"#channels")
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func findChannelInsertionList(n *sexp.Node) *sexp.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == sexp.File {
+		for _, form := range n.Forms() {
+			if found := findChannelInsertionList(form); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	if found := findChannelList(n); found != nil {
+		return found
+	}
+	list := unwrapList(n)
+	if list == nil {
+		return nil
+	}
+	data := dataNodes(list)
+	head := list.Head()
+	if len(data) == 0 && head != "" && head != "append" && head != "cons*" {
+		return list
+	}
+	for _, item := range data {
+		if found := findChannelInsertionList(item); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func (m *Model) hasChannel(name string) bool {
+	return m.channelIndex(name) >= 0
+}
+
+// appendElement adds item before the list's closing parenthesis. It
+// treats the first symbol as a constructor head (list, append, cons*),
+// unlike sexp.AppendItem which only knows list.
+func appendElement(src []byte, list *sexp.Node, item string) ([]byte, error) {
+	if list == nil || list.Kind != sexp.List {
+		return nil, fmt.Errorf("节点不是列表: %w", errs.ErrUnsupportedShape)
+	}
+	if list.Open < 0 || list.Close <= list.Open || list.Close >= len(src) {
+		return nil, fmt.Errorf("列表区间无效: %w", errs.ErrValidation)
+	}
+	data := dataNodes(list)
+	if len(data) == 0 {
+		forms := list.Forms()
+		pos := list.Open + 1
+		if len(forms) > 0 && forms[0].Kind == sexp.Symbol && constructorHeads[forms[0].Text] {
+			pos = forms[0].End
+		}
+		if bytes.IndexByte(src[list.Open:list.Close], '\n') >= 0 {
+			indent := lineIndentAt(src, list.Start) + "  "
+			for _, child := range list.Children {
+				if child.Kind == sexp.Comment {
+					indent = lineIndentAt(src, child.Start)
+					break
+				}
+			}
+			closeLine := bytes.LastIndexByte(src[:list.Close], '\n') + 1
+			if closeLine > 0 && allBlankBytes(src[closeLine:list.Close]) && closeLine < list.Close {
+				indent = string(src[closeLine:list.Close])
+			}
+			if closeLine > 0 && allBlankBytes(src[closeLine:list.Close]) {
+				return sexp.Insert(src, closeLine, []byte(indent+item+"\n")), nil
+			}
+			return sexp.Insert(src, list.Close, []byte("\n"+indent+item)), nil
+		}
+		return sexp.Insert(src, pos, []byte(" "+item)), nil
+	}
+	last := data[len(data)-1]
+	if last.Start < list.Open || last.End > list.Close {
+		return nil, fmt.Errorf("列表元素区间无效: %w", errs.ErrValidation)
+	}
+	multiline := bytes.IndexByte(src[list.Open:list.Close], '\n') >= 0
+	if !multiline {
+		return sexp.Insert(src, last.End, []byte(" "+item)), nil
+	}
+	indent := lineIndentAt(src, last.Start)
+	closeLine := bytes.LastIndexByte(src[:list.Close], '\n') + 1
+	if !allBlankBytes(src[lineStartAt(src, last.Start):last.Start]) {
+		if closeLine > 0 && allBlankBytes(src[closeLine:list.Close]) {
+			indent = string(src[closeLine:list.Close])
+		} else {
+			indent = strings.Repeat(" ", columnAt(src, data[0].Start))
+		}
+	}
+	if closeLine > 0 && allBlankBytes(src[closeLine:list.Close]) {
+		return sexp.Insert(src, closeLine, []byte(indent+item+"\n")), nil
+	}
+	return sexp.Insert(src, list.Close, []byte("\n"+indent+item)), nil
+}
+
+func removeNode(src []byte, list, target *sexp.Node) ([]byte, error) {
+	if list == nil || list.Kind != sexp.List {
+		return nil, fmt.Errorf("节点不是列表: %w", errs.ErrUnsupportedShape)
+	}
+	data := dataNodes(list)
+	i := -1
+	for j, node := range data {
+		if node == target {
+			i = j
+			break
+		}
+	}
+	if i < 0 {
+		return nil, fmt.Errorf("要移除的项不是集合的直接元素: %w", errs.ErrUnsupportedShape)
+	}
+	if len(data) == 1 {
+		return sexp.Remove(src, dataStart(list), list.Close), nil
+	}
+	if i < len(data)-1 {
+		return sexp.Remove(src, data[i].Start, data[i+1].Start), nil
+	}
+	return sexp.Remove(src, data[i-1].End, data[i].End), nil
+}
+
+func dataStart(list *sexp.Node) int {
+	forms := list.Forms()
+	if len(forms) > 0 && forms[0].Kind == sexp.Symbol && constructorHeads[forms[0].Text] {
+		return forms[0].End
+	}
+	return list.Open + 1
+}
+
+func lineStartAt(src []byte, off int) int {
+	if off > len(src) {
+		off = len(src)
+	}
+	for off > 0 && src[off-1] != '\n' {
+		off--
+	}
+	return off
+}
+
+func lineIndentAt(src []byte, off int) string {
+	start := lineStartAt(src, off)
+	i := start
+	for i < off && (src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	return string(src[start:i])
+}
+
+func columnAt(src []byte, off int) int {
+	return off - lineStartAt(src, off)
+}
+
+func ensureUseModules(src []byte, module []string) ([]byte, error) {
+	parsed, err := sexp.Parse(src)
+	if err != nil {
+		return nil, err
+	}
+	moduleForm := "(" + strings.Join(module, " ") + ")"
+	var useModules []*sexp.Node
+	var firstDefine *sexp.Node
+	for _, form := range parsed.Root.Forms() {
+		if form.IsList("use-modules") {
+			useModules = append(useModules, form)
+		}
+		if _, ok := defineName(form); ok && firstDefine == nil {
+			firstDefine = form
+		}
+	}
+	if len(useModules) > 0 {
+		for _, form := range useModules {
+			if hasModule(form, module) {
+				return src, nil
+			}
+		}
+		return insertModule(src, useModules[0], moduleForm), nil
+	}
+	text := "(use-modules " + moduleForm + ")\n\n"
+	if firstDefine != nil {
+		return sexp.Insert(src, firstDefine.Start, []byte(text)), nil
+	}
+	if len(src) == 0 || src[len(src)-1] == '\n' {
+		return append(append([]byte(nil), src...), []byte(text)...), nil
+	}
+	return append(append([]byte(nil), src...), []byte("\n"+text)...), nil
+}
+
+func hasModule(useModules *sexp.Node, module []string) bool {
+	want := strings.Join(module, " ")
+	for _, item := range useModules.Forms()[1:] {
+		parts, ok := modulePath(item)
+		if ok && strings.Join(parts, " ") == want {
+			return true
+		}
+	}
+	return false
+}
+
+func insertModule(src []byte, useModules *sexp.Node, moduleForm string) []byte {
+	forms := useModules.Forms()
+	var anchor *sexp.Node
+	if len(forms) > 1 {
+		anchor = forms[1]
+	}
+	multiline := bytes.IndexByte(src[useModules.Open:useModules.Close], '\n') >= 0
+	if !multiline {
+		if len(forms) == 1 {
+			return sexp.Insert(src, forms[0].End, []byte(" "+moduleForm))
+		}
+		return sexp.Insert(src, useModules.Close, []byte(" "+moduleForm))
+	}
+	if anchor == nil {
+		return sexp.Insert(src, forms[0].End, []byte("\n  "+moduleForm))
+	}
+	indent := strings.Repeat(" ", columnAt(src, anchor.Start))
+	closeLine := bytes.LastIndexByte(src[:useModules.Close], '\n') + 1
+	if closeLine > 0 && allBlankBytes(src[closeLine:useModules.Close]) {
+		return sexp.Insert(src, closeLine, []byte(indent+moduleForm+"\n"))
+	}
+	return sexp.Insert(src, useModules.Close, []byte("\n"+indent+moduleForm))
+}

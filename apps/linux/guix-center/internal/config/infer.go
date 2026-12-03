@@ -1,0 +1,1173 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+func inferCollections(m *Model, envs []*environment) {
+	for _, rel := range m.LoadOrder {
+		f := m.Files[rel]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		for _, form := range f.Src.Root.Forms() {
+			name, ok := defineName(form)
+			if !ok {
+				continue
+			}
+			value := valueOf(form)
+			if value == nil {
+				continue
+			}
+			doc := docAbove(f.Src, form)
+			c, ok := collectionFromValue(rel, name, value, doc)
+			if !ok {
+				continue
+			}
+			m.Collections = append(m.Collections, *c)
+		}
+	}
+	for _, env := range envs {
+		for _, head := range []string{"packages", "services", "users"} {
+			field := environmentField(env, head)
+			if field == nil {
+				continue
+			}
+			value := fieldValue(field)
+			c, ok := collectionFromField(env.file, env.define, head, value)
+			if !ok {
+				continue
+			}
+			c.Layer = env.layer
+			m.Collections = append(m.Collections, *c)
+		}
+	}
+}
+
+func collectionFromField(rel, define, head string, value *sexp.Node) (*Collection, bool) {
+	switch head {
+	case "packages":
+		if list := unwrapList(value); list != nil && len(dataNodes(list)) == 0 && (list.Head() == "list" || list.Head() == "") {
+			c, ok := packageCollection(rel, "", list, "")
+			if !ok {
+				return nil, false
+			}
+			c.ID = fieldCollectionID(rel, define, head)
+			return c, true
+		}
+		c, ok := collectionFromValue(rel, "", value, "")
+		if ok && c.Kind == Strings {
+			c.Kind = Packages
+		}
+		if ok && c.Kind != Packages {
+			return nil, false
+		}
+		if ok {
+			c.ID = fieldCollectionID(rel, define, head)
+		}
+		return c, ok
+	case "services":
+		if list := unwrapList(value); list != nil && len(dataNodes(list)) == 0 && (list.Head() == "list" || list.Head() == "") {
+			c := servicesCollection(rel, "", list, nil, "")
+			c.ID = fieldCollectionID(rel, define, head)
+			return c, true
+		}
+		c, ok := collectionFromValue(rel, "", value, "")
+		if ok && c.Kind != Services {
+			return nil, false
+		}
+		if ok {
+			c.ID = fieldCollectionID(rel, define, head)
+		}
+		return c, ok
+	case "users":
+		list := unwrapList(value)
+		if list == nil {
+			return nil, false
+		}
+		items := dataNodes(list)
+		var accounts []*sexp.Node
+		for _, item := range items {
+			if isUserAccountForm(item) {
+				accounts = append(accounts, item)
+				continue
+			}
+			if item.Kind == sexp.Symbol {
+				continue
+			}
+			return nil, false
+		}
+		if len(accounts) == 0 {
+			return nil, false
+		}
+		id := fieldCollectionID(rel, define, head)
+		c := &Collection{
+			ID:     id,
+			Kind:   Users,
+			File:   rel,
+			Define: "",
+			Node:   list,
+			Title:  "users",
+		}
+		for _, item := range accounts {
+			c.Items = append(c.Items, sexp.Item{Value: userAccountName(item), Node: item})
+		}
+		c.Groups = groupsForItems(list, accounts)
+		return c, true
+	}
+	return nil, false
+}
+
+func fieldCollectionID(rel, define, head string) string {
+	if define == "" {
+		return rel + "#" + head
+	}
+	return rel + "#" + define + "/" + head
+}
+
+func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Collection, bool) {
+	list := unwrapList(value)
+	if list == nil {
+		return nil, false
+	}
+	items := dataNodes(list)
+	head := list.Head()
+	if len(items) == 0 && (head == "list" || head == "") {
+		lower := strings.ToLower(define)
+		switch {
+		case define == "":
+			return nil, false
+		case strings.HasSuffix(lower, "-services"):
+			return servicesCollection(rel, define, list, nil, doc), true
+		case strings.HasSuffix(lower, "-packages"):
+			return packageCollection(rel, define, list, doc)
+		default:
+			c := &Collection{
+				ID:     defineID(rel, define),
+				Kind:   Strings,
+				File:   rel,
+				Define: define,
+				Node:   list,
+				Title:  titleFor(doc, define),
+				Doc:    doc,
+			}
+			return c, true
+		}
+	}
+	if head == "append" && allSymbols(items) {
+		return nil, false
+	}
+	if head == "append" && !allKind(items, isServiceForm) {
+		return nil, false
+	}
+	if head == "append" && allKind(items, isServiceForm) {
+		return servicesCollection(rel, define, list, items, doc), true
+	}
+	if head == "specifications->packages" || head == "specifications->manifest" {
+		forms := list.Forms()
+		if len(forms) < 2 {
+			return nil, false
+		}
+		inner := unwrapList(forms[1])
+		if inner == nil {
+			return nil, false
+		}
+		return packageCollection(rel, define, inner, doc)
+	}
+	if head == "cons*" && allKind(items, isUserAccountForm) {
+		return usersCollection(rel, define, list, items, doc), true
+	}
+	if head == "cons*" {
+		var accounts []*sexp.Node
+		for _, item := range items {
+			if isUserAccountForm(item) {
+				accounts = append(accounts, item)
+				continue
+			}
+			if item.Kind == sexp.Symbol {
+				continue
+			}
+			accounts = nil
+			break
+		}
+		if len(accounts) > 0 {
+			return usersCollection(rel, define, list, accounts, doc), true
+		}
+	}
+	if head == "user-account" {
+		return nil, false
+	}
+	switch {
+	case allStrings(items):
+		c := &Collection{
+			ID:     defineID(rel, define),
+			Kind:   Strings,
+			File:   rel,
+			Define: define,
+			Node:   list,
+			Title:  titleFor(doc, define),
+			Doc:    doc,
+		}
+		for _, item := range items {
+			if v, ok := item.Value(); ok {
+				c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
+			}
+		}
+		c.Groups = groupsFor(list)
+		return c, true
+	case allPairs(items):
+		return alistCollection(rel, define, list, doc)
+	case allSymbols(items):
+		return packageSymbolCollection(rel, define, list, doc)
+	case allKind(items, isServiceForm):
+		return servicesCollection(rel, define, list, items, doc), true
+	case allKind(items, isUserAccountForm):
+		return usersCollection(rel, define, list, items, doc), true
+	}
+	return nil, false
+}
+
+func packageCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	items := dataNodes(list)
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   Packages,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+	}
+	for _, item := range items {
+		switch item.Kind {
+		case sexp.String:
+			v, ok := item.Value()
+			if !ok {
+				return nil, false
+			}
+			c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
+		case sexp.Symbol:
+			c.Items = append(c.Items, sexp.Item{Value: item.Text, Node: item})
+		default:
+			return nil, false
+		}
+	}
+	c.Groups = groupsFor(list)
+	return c, true
+}
+
+func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	return packageCollection(rel, define, list, doc)
+}
+
+func servicesCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) *Collection {
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   Services,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+	}
+	c.Services = append(c.Services, items...)
+	c.Groups = groupsFor(list)
+	return c
+}
+
+func usersCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) *Collection {
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   Users,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+	}
+	for _, item := range items {
+		c.Items = append(c.Items, sexp.Item{Value: userAccountName(item), Node: item})
+	}
+	c.Groups = groupsForItems(list, items)
+	return c
+}
+
+func alistCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	pairs, err := list.Pairs()
+	if err != nil {
+		return nil, false
+	}
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   Alist,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+		Pairs:  pairs,
+	}
+	c.Groups = groupsFor(list)
+	return c, true
+}
+
+func defineID(rel, define string) string {
+	if define == "" {
+		return rel + "#"
+	}
+	return rel + "#" + define
+}
+
+func userAccountName(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	form := n.Find("name")
+	if form == nil {
+		return ""
+	}
+	forms := form.Forms()
+	if len(forms) < 2 {
+		return ""
+	}
+	return unquoteSymbol(forms[1])
+}
+
+func inferChannels(m *Model) {
+	if m.Repo.Channels == "" {
+		return
+	}
+	f := m.Files[m.Repo.Channels]
+	if f == nil || f.Src == nil {
+		return
+	}
+	list := findChannelList(f.Src.Root)
+	if list == nil {
+		return
+	}
+	items := dataNodes(list)
+	c := &Collection{
+		ID:    m.Repo.Channels + "#channels",
+		Kind:  Channels,
+		File:  m.Repo.Channels,
+		Node:  list,
+		Title: "频道",
+	}
+	for _, item := range items {
+		if !isChannelForm(item) {
+			continue
+		}
+		name := stringField(item, "name")
+		c.Items = append(c.Items, sexp.Item{Value: name, Node: item})
+		m.Channels = append(m.Channels, channelOf(item))
+	}
+	c.Groups = groupsFor(list)
+	m.Collections = append(m.Collections, *c)
+}
+
+func findChannelList(n *sexp.Node) *sexp.Node {
+	if n != nil && n.Kind == sexp.File {
+		for _, form := range n.Forms() {
+			if found := findChannelList(form); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	list := unwrapList(n)
+	if list == nil {
+		return nil
+	}
+	items := dataNodes(list)
+	if allKind(items, isChannelForm) {
+		return list
+	}
+	for _, item := range items {
+		if found := findChannelList(item); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func channelOf(n *sexp.Node) Channel {
+	ch := Channel{
+		Name:         stringField(n, "name"),
+		URL:          stringField(n, "url"),
+		Branch:       stringField(n, "branch"),
+		Introduction: channelIntroduction(n),
+		Node:         n,
+	}
+	return ch
+}
+
+func channelIntroduction(n *sexp.Node) string {
+	intro := n.Find("introduction")
+	if intro == nil {
+		return ""
+	}
+	var first string
+	var walk func(*sexp.Node)
+	walk = func(node *sexp.Node) {
+		if node == nil || first != "" {
+			return
+		}
+		if node.Kind == sexp.String {
+			if v, ok := node.Value(); ok {
+				first = v
+			}
+			return
+		}
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	walk(intro)
+	return first
+}
+
+func assignLayers(m *Model, envs []*environment) {
+	for _, env := range envs {
+		for _, spec := range []struct {
+			head string
+			kind Kind
+		}{
+			{"packages", Packages},
+			{"services", Services},
+		} {
+			field := environmentField(env, spec.head)
+			if field == nil {
+				continue
+			}
+			for _, ref := range fieldRefs(fieldValue(field)) {
+				for i := range m.Collections {
+					c := &m.Collections[i]
+					if c.Kind == spec.kind && c.Define == ref {
+						c.Layer = env.layer
+					}
+				}
+			}
+			// A literal (list …) in the environment is a field
+			// collection, not a top-level define. Its value node sits
+			// inside this environment's field, which tells the layer
+			// apart when a file holds both system and home.
+			value := fieldValue(field)
+			for i := range m.Collections {
+				c := &m.Collections[i]
+				if c.File != env.file || c.Define != "" || c.Kind != spec.kind || c.Node == nil || value == nil {
+					continue
+				}
+				if value.Start <= c.Node.Start && c.Node.End <= value.End {
+					c.Layer = env.layer
+				}
+			}
+		}
+	}
+	for i := range m.Collections {
+		c := &m.Collections[i]
+		if c.Layer == "" {
+			c.Layer = inferLayer(c.File, c.Define, c.Kind)
+		}
+		if c.Kind == Packages || c.Kind == Services {
+			c.Channel, c.Category = channelCategory(c.File)
+		}
+	}
+}
+
+func inferLayer(rel, define string, kind Kind) Layer {
+	if kind != Packages && kind != Services {
+		return Shared
+	}
+	name := strings.ToLower(strings.TrimPrefix(define, "%"))
+	base := strings.ToLower(fileBase(rel))
+	if strings.Contains(rel, "/home/") || strings.HasPrefix(base, "home") || strings.HasPrefix(name, "home") {
+		return Home
+	}
+	return System
+}
+
+func channelCategory(rel string) (string, string) {
+	parts := pathParts(rel)
+	for i, part := range parts {
+		if part != "packages" && part != "services" {
+			continue
+		}
+		tail := parts[i+1:]
+		switch len(tail) {
+		case 0:
+			return "", ""
+		case 1:
+			return "", strings.TrimSuffix(tail[0], ".scm")
+		default:
+			return tail[0], strings.TrimSuffix(tail[1], ".scm")
+		}
+	}
+	return "", ""
+}
+
+func fieldRefs(value *sexp.Node) []string {
+	if value == nil {
+		return nil
+	}
+	if value.Kind == sexp.Symbol {
+		return []string{value.Text}
+	}
+	list := unwrapList(value)
+	if list == nil {
+		return nil
+	}
+	items := list.Forms()
+	if len(items) == 0 || !(items[0].Kind == sexp.Symbol && items[0].Text == "append") {
+		return nil
+	}
+	var refs []string
+	for _, item := range items[1:] {
+		if item.Kind == sexp.Symbol {
+			refs = append(refs, item.Text)
+		}
+	}
+	return refs
+}
+
+func markBase(m *Model, envs []*environment) {
+	for _, env := range envs {
+		for _, spec := range []struct {
+			head string
+			kind Kind
+			base string
+		}{
+			{"packages", Packages, "%system-packages"},
+			{"services", Services, "%system-services"},
+		} {
+			baseName := spec.base
+			if env.layer == Home {
+				if spec.kind == Packages {
+					baseName = "%home-packages"
+				} else {
+					baseName = "%home-services"
+				}
+			}
+			field := environmentField(env, spec.head)
+			if field == nil {
+				continue
+			}
+			value := fieldValue(field)
+			// A literal collection in the environment itself is a base.
+			for i := range m.Collections {
+				c := &m.Collections[i]
+				if c.File == env.file && c.Define == "" && c.Kind == spec.kind {
+					if value != nil && c.Node != nil && value.Start <= c.Node.Start && c.Node.End <= value.End {
+						c.Base = true
+					}
+				}
+			}
+			refs := fieldRefs(value)
+			if len(refs) == 0 {
+				continue
+			}
+			pick := ""
+			for _, ref := range refs {
+				if ref == baseName {
+					pick = ref
+					break
+				}
+			}
+			if pick == "" {
+				for _, ref := range refs {
+					if strings.Contains(strings.ToLower(ref), "base") {
+						pick = ref
+						break
+					}
+				}
+			}
+			if pick == "" {
+				pick = refs[0]
+			}
+			for i := range m.Collections {
+				c := &m.Collections[i]
+				if c.Kind == spec.kind && c.Define == pick {
+					c.Base = true
+					break
+				}
+			}
+		}
+	}
+}
+
+func inferFields(m *Model, envs []*environment) {
+	systemFields := map[string]bool{
+		"host-name": true, "timezone": true, "locale": true,
+		"kernel": true, "kernel-arguments": true, "firmware": true,
+		"bootloader": true,
+	}
+	for _, env := range envs {
+		if env.layer != System {
+			continue
+		}
+		f := m.Files[env.file]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		for _, form := range env.envNode.Forms() {
+			head := form.Head()
+			if !systemFields[head] {
+				continue
+			}
+			node := fieldValue(form)
+			if node == nil {
+				continue
+			}
+			path := []string{"define", env.define, head}
+			field := newField(env.file, path, node, f.Data, nil)
+			m.Fields = append(m.Fields, field)
+		}
+	}
+	for ci := range m.Collections {
+		c := &m.Collections[ci]
+		if c.Kind != Services {
+			continue
+		}
+		f := m.Files[c.File]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		for _, service := range c.Services {
+			forms := service.Forms()
+			if len(forms) < 2 || service.Head() != "service" {
+				continue
+			}
+			target := forms[1].Text
+			for _, form := range forms[2:] {
+				if form.Kind != sexp.List || !strings.HasSuffix(form.Head(), "-configuration") {
+					continue
+				}
+				configHead := form.Head()
+				for _, setting := range form.Forms() {
+					value := fieldValue(setting)
+					if value == nil {
+						continue
+					}
+					path := []string{"service", target, configHead, setting.Head()}
+					field := newField(c.File, path, value, f.Data, nil)
+					m.Fields = append(m.Fields, field)
+				}
+				break
+			}
+		}
+	}
+	dedupeFieldIDs(m.Fields)
+}
+
+func newField(file string, path []string, node *sexp.Node, data []byte, options []string) Field {
+	return Field{
+		ID:      file + "#" + strings.Join(path, "/"),
+		File:    file,
+		Path:    append([]string(nil), path...),
+		Node:    node,
+		Type:    inferValueType(node, options),
+		Options: options,
+		Value:   valueText(node, data),
+		Title:   path[len(path)-1],
+	}
+}
+
+func dedupeFieldIDs(fields []Field) {
+	seen := make(map[string]int)
+	for i := range fields {
+		id := fields[i].ID
+		seen[id]++
+		if seen[id] > 1 {
+			fields[i].ID = fmt.Sprintf("%s#%d", id, seen[id])
+		}
+	}
+}
+
+func inferValueType(n *sexp.Node, options []string) ValueType {
+	if len(options) > 0 {
+		return Enum
+	}
+	if n == nil {
+		return String
+	}
+	switch n.Kind {
+	case sexp.Bool:
+		return Bool
+	case sexp.Number:
+		return Int
+	case sexp.String:
+		return String
+	case sexp.Symbol:
+		return String
+	case sexp.Quote:
+		child := n
+		if len(n.Children) == 1 {
+			child = n.Children[0]
+		}
+		if child.Kind == sexp.List {
+			if _, err := n.Strings(); err == nil {
+				return StringList
+			}
+		}
+		return String
+	case sexp.List:
+		if _, err := n.Strings(); err == nil {
+			return StringList
+		}
+	}
+	return String
+}
+
+func valueText(n *sexp.Node, data []byte) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case sexp.String:
+		if v, ok := n.Value(); ok {
+			return v
+		}
+	case sexp.Symbol, sexp.Number, sexp.Bool, sexp.Char:
+		return n.Text
+	case sexp.Quote:
+		if items, err := n.Strings(); err == nil {
+			values := make([]string, 0, len(items))
+			for _, item := range items {
+				values = append(values, item.Value)
+			}
+			return strings.Join(values, "\n")
+		}
+		if text := symbolText(n); text != "" {
+			return text
+		}
+	case sexp.List:
+		if items, err := n.Strings(); err == nil {
+			values := make([]string, 0, len(items))
+			for _, item := range items {
+				values = append(values, item.Value)
+			}
+			return strings.Join(values, "\n")
+		}
+	}
+	if n.Start >= 0 && n.End <= len(data) {
+		return string(data[n.Start:n.End])
+	}
+	return ""
+}
+
+func inferToggles(m *Model, envs []*environment) {
+	seen := make(map[string]int)
+	add := func(t Toggle) {
+		if t.ID == "" {
+			return
+		}
+		seen[t.ID]++
+		if seen[t.ID] > 1 {
+			t.ID = fmt.Sprintf("%s#%d", t.ID, seen[t.ID])
+		}
+		m.Toggles = append(m.Toggles, t)
+	}
+	for _, env := range envs {
+		f := m.Files[env.file]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		for _, head := range []string{"packages", "services"} {
+			field := environmentField(env, head)
+			if field == nil {
+				continue
+			}
+			list := unwrapList(fieldValue(field))
+			if list == nil || list.Head() != "append" {
+				continue
+			}
+			for _, item := range dataNodes(list) {
+				if item.Kind != sexp.Symbol || !ownsLine(f.Data, item) {
+					continue
+				}
+				add(Toggle{
+					ID:     env.file + "#toggle/" + item.Text,
+					File:   env.file,
+					Title:  item.Text,
+					Target: item.Text,
+					Node:   item,
+					On:     true,
+				})
+			}
+			for _, run := range commentRuns(list) {
+				form, start, end, ok := toggleFormFromRun(run)
+				if !ok || form.Kind != sexp.Symbol {
+					continue
+				}
+				add(Toggle{
+					ID:     env.file + "#toggle/" + form.Text,
+					File:   env.file,
+					Title:  form.Text,
+					Target: form.Text,
+					Node:   &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
+					On:     false,
+				})
+			}
+		}
+	}
+	for ci := range m.Collections {
+		c := &m.Collections[ci]
+		if c.Kind != Services || c.Node == nil {
+			continue
+		}
+		for _, service := range c.Services {
+			target := serviceTarget(service)
+			add(Toggle{
+				ID:     c.File + "#toggle/" + target,
+				File:   c.File,
+				Title:  target,
+				Target: target,
+				Node:   service,
+				On:     true,
+			})
+		}
+		for _, run := range commentRuns(c.Node) {
+			form, start, end, ok := toggleFormFromRun(run)
+			if !ok || !isServiceForm(form) {
+				continue
+			}
+			target := serviceTarget(form)
+			add(Toggle{
+				ID:     c.File + "#toggle/" + target,
+				File:   c.File,
+				Title:  target,
+				Target: target,
+				Node:   &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
+				On:     false,
+			})
+		}
+	}
+}
+
+type commentRun struct {
+	nodes []*sexp.Node
+	lines []string
+	block bool
+	start int
+	end   int
+}
+
+func commentRuns(list *sexp.Node) []commentRun {
+	if list == nil {
+		return nil
+	}
+	children := list.Children
+	var runs []commentRun
+	for i := 0; i < len(children); i++ {
+		n := children[i]
+		if n.Kind != sexp.Comment {
+			continue
+		}
+		if strings.HasPrefix(n.Text, "#|") {
+			runs = append(runs, commentRun{nodes: []*sexp.Node{n}, block: true, start: n.Start, end: n.End})
+			continue
+		}
+		if !isToggleLineComment(n.Text) {
+			continue
+		}
+		if i > 0 {
+			prev := children[i-1]
+			if prev.Kind == sexp.Comment && isToggleLineComment(prev.Text) {
+				continue
+			}
+		}
+		run := commentRun{}
+		j := i
+		for j < len(children) {
+			cur := children[j]
+			if cur.Kind == sexp.Comment && isToggleLineComment(cur.Text) {
+				run.nodes = append(run.nodes, cur)
+				run.lines = append(run.lines, cleanLineComment(cur.Text))
+				run.start = cur.Start
+				run.end = cur.End
+				j++
+				if j < len(children) {
+					if ws := children[j]; ws.Kind == sexp.Whitespace {
+						if strings.Count(ws.Text, "\n") != 1 {
+							break
+						}
+						j++
+					} else {
+						break
+					}
+				}
+				continue
+			}
+			break
+		}
+		runs = append(runs, run)
+		i = j - 1
+	}
+	return runs
+}
+
+func isToggleLineComment(text string) bool {
+	return strings.HasPrefix(text, ";;") && !strings.HasPrefix(text, ";;;")
+}
+
+func cleanLineComment(text string) string {
+	text = strings.TrimPrefix(text, ";;")
+	return strings.TrimPrefix(text, " ")
+}
+
+func toggleFormFromRun(run commentRun) (*sexp.Node, int, int, bool) {
+	if run.block {
+		text := run.nodes[0].Text
+		if !strings.HasPrefix(text, "#|") || !strings.HasSuffix(text, "|#") || len(text) < 4 {
+			return nil, 0, 0, false
+		}
+		inner := text[2 : len(text)-2]
+		form := parseSingleForm(inner)
+		if form == nil {
+			return nil, 0, 0, false
+		}
+		return form, run.start, run.end, true
+	}
+	if len(run.lines) == 0 {
+		return nil, 0, 0, false
+	}
+	best := -1
+	var bestForm *sexp.Node
+	for k := len(run.lines) - 1; k >= 0; k-- {
+		candidate := strings.Join(run.lines[k:], "\n")
+		form := parseSingleForm(candidate)
+		if form != nil {
+			best = k
+			bestForm = form
+		}
+	}
+	if best < 0 || bestForm == nil {
+		return nil, 0, 0, false
+	}
+	start := run.nodes[best].Start
+	return bestForm, start, run.end, true
+}
+
+func parseSingleForm(text string) *sexp.Node {
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return nil
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 {
+		return nil
+	}
+	return forms[0]
+}
+
+func ownsLine(src []byte, n *sexp.Node) bool {
+	ls := bytes.LastIndexByte(src[:n.Start], '\n') + 1
+	if !allBlankBytes(src[ls:n.Start]) {
+		return false
+	}
+	le := bytes.IndexByte(src[n.End:], '\n')
+	if le < 0 {
+		le = len(src)
+	} else {
+		le += n.End
+	}
+	rest := src[n.End:le]
+	return allBlankBytes(rest) || bytes.HasPrefix(rest, []byte(";"))
+}
+
+func allBlankBytes(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' && c != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+func inferImports(m *Model) {
+	for _, rel := range importFiles(m) {
+		f := m.Files[rel]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		for _, form := range f.Src.Root.Forms() {
+			if !form.IsList("use-modules") {
+				continue
+			}
+			for _, item := range form.Forms()[1:] {
+				module, ok := modulePath(item)
+				if !ok {
+					continue
+				}
+				m.Imports = append(m.Imports, Import{Module: module, File: rel, Start: item.Start, End: item.End})
+			}
+		}
+	}
+}
+
+func modulePath(item *sexp.Node) ([]string, bool) {
+	if item == nil || item.Kind != sexp.List {
+		return nil, false
+	}
+	var parts []string
+	for _, part := range item.Forms() {
+		if part.Kind != sexp.Symbol && part.Kind != sexp.Number {
+			return nil, false
+		}
+		if part.Kind == sexp.Symbol && strings.HasPrefix(part.Text, "#:") {
+			break
+		}
+		parts = append(parts, part.Text)
+	}
+	if len(parts) == 0 {
+		return nil, false
+	}
+	return parts, true
+}
+
+func importFiles(m *Model) []string {
+	files := append([]string(nil), m.LoadOrder...)
+	seen := make(map[string]bool, len(files))
+	for _, rel := range files {
+		seen[rel] = true
+	}
+	var rest []string
+	for rel := range m.Files {
+		if !seen[rel] {
+			rest = append(rest, rel)
+		}
+	}
+	sort.Strings(rest)
+	return append(files, rest...)
+}
+
+func docAbove(src *sexp.Source, form *sexp.Node) string {
+	if src == nil || form == nil {
+		return ""
+	}
+	children := src.Root.Children
+	idx := -1
+	for i, child := range children {
+		if child == form {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return ""
+	}
+	var lines []string
+	for i := idx - 1; i >= 0; i-- {
+		child := children[i]
+		switch child.Kind {
+		case sexp.Whitespace:
+			if strings.Count(child.Text, "\n") > 1 {
+				return strings.Join(lines, "\n")
+			}
+		case sexp.Comment:
+			if !strings.HasPrefix(child.Text, ";;;") {
+				return strings.Join(lines, "\n")
+			}
+			lines = append([]string{cleanDocComment(child.Text)}, lines...)
+		default:
+			return strings.Join(lines, "\n")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func cleanDocComment(text string) string {
+	text = strings.TrimLeft(text, ";")
+	return strings.TrimPrefix(text, " ")
+}
+
+func titleFor(doc, define string) string {
+	if doc != "" {
+		if line := strings.SplitN(doc, "\n", 2)[0]; line != "" {
+			return line
+		}
+	}
+	return define
+}
+
+func groupsFor(list *sexp.Node) []Group {
+	return groupsForItems(list, dataNodes(list))
+}
+
+func groupsForItems(list *sexp.Node, data []*sexp.Node) []Group {
+	if list == nil {
+		return nil
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	index := make(map[*sexp.Node]int, len(data))
+	for i, node := range data {
+		index[node] = i
+	}
+	var groups []Group
+	var current *Group
+	pending := ""
+	for i, child := range list.Children {
+		if child.Kind == sexp.Comment && isToggleLineComment(child.Text) {
+			label := strings.TrimSpace(cleanLineComment(child.Text))
+			if !validGroupLabel(label) || !nextIsData(list.Children[i+1:], index) {
+				pending = ""
+				continue
+			}
+			pending = label
+			current = nil
+			continue
+		}
+		idx, ok := index[child]
+		if !ok {
+			continue
+		}
+		if pending != "" {
+			groups = append(groups, Group{Label: pending, First: idx, Last: idx + 1})
+			current = &groups[len(groups)-1]
+			pending = ""
+			continue
+		}
+		if current != nil {
+			current.Last = idx + 1
+		}
+	}
+	out := groups[:0]
+	for _, g := range groups {
+		if g.Last > g.First {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func validGroupLabel(label string) bool {
+	if label == "" {
+		return false
+	}
+	switch label[0] {
+	case '(', '\'', '`', '%', '#', '"':
+		return false
+	}
+	return true
+}
+
+func nextIsData(children []*sexp.Node, data map[*sexp.Node]int) bool {
+	for _, child := range children {
+		if child.Kind == sexp.Whitespace {
+			continue
+		}
+		_, ok := data[child]
+		return ok
+	}
+	return false
+}

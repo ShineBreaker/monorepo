@@ -1,0 +1,296 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package config
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func readFile(path string) (*File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("%s: %w", path, errs.ErrNotFound)
+		}
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return &File{
+		Data:    data,
+		SHA256:  sha256.Sum256(data),
+		ModTime: info.ModTime(),
+		Src:     src,
+	}, nil
+}
+
+func relativePath(root, path string) (string, error) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return "", err
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", fmt.Errorf("%s 在仓库之外: %w", path, errs.ErrValidation)
+	}
+	return rel, nil
+}
+
+func fileBase(rel string) string {
+	base := filepath.Base(rel)
+	return strings.TrimSuffix(base, filepath.Ext(base))
+}
+
+func pathParts(rel string) []string {
+	if rel == "" || rel == "." {
+		return nil
+	}
+	return strings.Split(filepath.ToSlash(rel), "/")
+}
+
+// valueOf returns the value form of a top-level (define name value).
+func valueOf(define *sexp.Node) *sexp.Node {
+	if define == nil || define.Kind != sexp.List {
+		return nil
+	}
+	forms := define.Forms()
+	if len(forms) < 3 {
+		return nil
+	}
+	return forms[2]
+}
+
+// unwrapList returns the list behind a quote, or the node itself when it
+// is already a list.
+func unwrapList(n *sexp.Node) *sexp.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == sexp.List {
+		return n
+	}
+	if n.Kind == sexp.Quote && len(n.Children) == 1 {
+		return unwrapList(n.Children[0])
+	}
+	return nil
+}
+
+// constructorHeads are the heads whose next forms are data elements.
+var constructorHeads = map[string]bool{
+	"list":                     true,
+	"list*":                    true,
+	"append":                   true,
+	"cons":                     true,
+	"cons*":                    true,
+	"specifications->packages": true,
+	"specifications->manifest": true,
+}
+
+// dataNodes returns the elements of a list past a leading constructor
+// such as list or append. It is the config package's equivalent of
+// sexp's dataForms, which is unexported.
+func dataNodes(list *sexp.Node) []*sexp.Node {
+	if list == nil || list.Kind != sexp.List {
+		return nil
+	}
+	forms := list.Forms()
+	if len(forms) > 0 && forms[0].Kind == sexp.Symbol && constructorHeads[forms[0].Text] {
+		return forms[1:]
+	}
+	return forms
+}
+
+func isServiceForm(n *sexp.Node) bool {
+	if n == nil || n.Kind != sexp.List {
+		return false
+	}
+	switch n.Head() {
+	case "service", "simple-service":
+		return true
+	}
+	return false
+}
+
+func serviceTarget(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	forms := n.Forms()
+	if len(forms) < 2 {
+		return ""
+	}
+	head := n.Head()
+	switch head {
+	case "service":
+		return forms[1].Text
+	case "simple-service":
+		target := forms[1]
+		if target.Kind == sexp.Quote && len(target.Children) == 1 {
+			target = target.Children[0]
+		}
+		return target.Text
+	}
+	return ""
+}
+
+func isUserAccountForm(n *sexp.Node) bool {
+	return n != nil && n.Kind == sexp.List && n.Head() == "user-account"
+}
+
+func isChannelForm(n *sexp.Node) bool {
+	return n != nil && n.Kind == sexp.List && n.Head() == "channel"
+}
+
+func allKind(nodes []*sexp.Node, pred func(*sexp.Node) bool) bool {
+	if len(nodes) == 0 {
+		return false
+	}
+	for _, n := range nodes {
+		if !pred(n) {
+			return false
+		}
+	}
+	return true
+}
+
+func allStrings(nodes []*sexp.Node) bool {
+	for _, n := range nodes {
+		if n.Kind != sexp.String {
+			return false
+		}
+	}
+	return len(nodes) > 0
+}
+
+func allSymbols(nodes []*sexp.Node) bool {
+	for _, n := range nodes {
+		if n.Kind != sexp.Symbol {
+			return false
+		}
+	}
+	return len(nodes) > 0
+}
+
+func allPairs(nodes []*sexp.Node) bool {
+	for _, n := range nodes {
+		if n.Kind != sexp.List {
+			return false
+		}
+		forms := n.Forms()
+		if len(forms) != 3 || forms[1].Kind != sexp.Symbol || forms[1].Text != "." ||
+			forms[0].Kind != sexp.String || forms[2].Kind != sexp.String {
+			return false
+		}
+	}
+	return len(nodes) > 0
+}
+
+func symbolText(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case sexp.Symbol, sexp.String, sexp.Number, sexp.Bool, sexp.Char:
+		return n.Text
+	case sexp.Quote:
+		if len(n.Children) == 1 {
+			return symbolText(n.Children[0])
+		}
+	}
+	return ""
+}
+
+func unquoteSymbol(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	if n.Kind == sexp.Quote && len(n.Children) == 1 {
+		n = n.Children[0]
+	}
+	switch n.Kind {
+	case sexp.Symbol, sexp.String:
+		if n.Kind == sexp.String {
+			if v, ok := n.Value(); ok {
+				return v
+			}
+		}
+		return n.Text
+	}
+	return ""
+}
+
+func stringField(n *sexp.Node, field string) string {
+	if n == nil {
+		return ""
+	}
+	form := n.Find(field)
+	if form == nil {
+		return ""
+	}
+	forms := form.Forms()
+	if len(forms) < 2 {
+		return ""
+	}
+	v := forms[1]
+	if v.Kind == sexp.String {
+		if s, ok := v.Value(); ok {
+			return s
+		}
+		return ""
+	}
+	return symbolText(v)
+}
+
+func boolField(n *sexp.Node, field string) bool {
+	form := n.Find(field)
+	if form == nil {
+		return false
+	}
+	forms := form.Forms()
+	if len(forms) < 2 {
+		return false
+	}
+	v := forms[1]
+	return v.Kind == sexp.Bool && (strings.EqualFold(v.Text, "#t") || strings.EqualFold(v.Text, "#true"))
+}
+
+func numberField(n *sexp.Node, field string) int {
+	form := n.Find(field)
+	if form == nil {
+		return 0
+	}
+	forms := form.Forms()
+	if len(forms) < 2 || forms[1].Kind != sexp.Number {
+		return 0
+	}
+	var v int
+	if _, err := fmt.Sscanf(forms[1].Text, "%d", &v); err != nil {
+		return 0
+	}
+	return v
+}

@@ -16,7 +16,6 @@ package config
 import (
 	"time"
 
-	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -34,10 +33,10 @@ type Repo struct {
 // Open detects the layout of root: config.scm, home.scm, channels.scm or
 // channel.scm, channel.lock, modules/ and guix-center/modules/. A root
 // without config.scm is ErrNotFound.
-func Open(root string) (*Repo, error) { return nil, errs.ErrNotImplemented }
+func Open(root string) (*Repo, error) { return open(root) }
 
 // Abs joins a path relative to the repository root.
-func (r *Repo) Abs(rel string) string { return "" }
+func (r *Repo) Abs(rel string) string { return r.abs(rel) }
 
 // Kind is what a collection holds.
 type Kind string
@@ -191,35 +190,35 @@ type Model struct {
 // Load reads the entry, the files it loads, the channels file and the
 // descriptors, then infers collections, fields and toggles. Files it
 // cannot parse are reported in Issues and left out.
-func Load(repo *Repo) (*Model, error) { return nil, errs.ErrNotImplemented }
+func Load(repo *Repo) (*Model, error) { return load(repo) }
 
 // Reread replaces one file after it changed on disk and rebuilds what
 // pointed into it.
-func (m *Model) Reread(path string) error { return errs.ErrNotImplemented }
+func (m *Model) Reread(path string) error { return m.reread(path) }
 
 // Collection returns the collection of id, or ErrNotFound.
-func (m *Model) Collection(id string) (*Collection, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) Collection(id string) (*Collection, error) { return m.collection(id) }
 
 // EnsureBaseCollections makes sure the four base collections exist
 // (system packages, system services, home packages, home services, the
 // home ones when the repository has a home layer), creating a module
 // file and a line in the entry's (append …) for each that is missing.
-func (m *Model) EnsureBaseCollections() ([]Change, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) EnsureBaseCollections() ([]Change, error) { return m.ensureBaseCollections() }
 
 // AddPackage appends a Package Spec to a Packages collection. The spec is
 // validated (no spaces, no quotes) and the item is appended with the
 // list's indentation.
 func (m *Model) AddPackage(collID, spec string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	return m.addPackage(collID, spec)
 }
 
 // AddString appends a string to a Strings collection.
-func (m *Model) AddString(collID, s string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) AddString(collID, s string) ([]Change, error) { return m.addString(collID, s) }
 
 // RemoveItem takes the item at index i out of a Packages, Strings,
 // Services or Users collection.
 func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	return m.removeItem(collID, i)
 }
 
 // AddService appends (service NAME-service-type) to a Services collection
@@ -229,33 +228,33 @@ func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 // (service NAME-service-type (NAME-configuration)) so the user fills it.
 // MODULE is the catalog's space-separated module path.
 func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	return m.addService(collID, module, name, needsConfig)
 }
 
 // SetToggle comments a toggle out or back in.
-func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setToggle(id, on) }
 
 // SetField replaces a field's value: a quoted string, a boolean, an
 // integer or an enum member, each checked against Type and Options.
-func (m *Model) SetField(id, value string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) SetField(id, value string) ([]Change, error) { return m.setField(id, value) }
 
 // SetPair changes the key or the value of an Alist item; SetPair refuses
 // a key that would duplicate another.
 func (m *Model) SetPair(collID string, i int, key, value string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	return m.setPair(collID, i, key, value)
 }
 
 // AddPair appends ("key" . "value") to an Alist collection.
 func (m *Model) AddPair(collID, key, value string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	return m.addPair(collID, key, value)
 }
 
 // AddChannel inserts the subscription snippet of a channel into the
 // channels file's list, before its closing parenthesis.
-func (m *Model) AddChannel(snippet string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+func (m *Model) AddChannel(snippet string) ([]Change, error) { return m.addChannel(snippet) }
 
 // HasChannel reports whether the channels file declares name.
-func (m *Model) HasChannel(name string) bool { return false }
+func (m *Model) HasChannel(name string) bool { return m.hasChannel(name) }
 
 // LandingOption is a place an addition may go.
 type LandingOption struct {
@@ -284,7 +283,7 @@ type Landing struct {
 // default to the Home layer when the repository has one, services to
 // Home or System by whether the module starts with "gnu home".
 func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
-	return Landing{}, errs.ErrNotImplemented
+	return m.suggestLanding(kind, module)
 }
 
 // CreateCollection makes a new module file modules/<packages|services>/
@@ -293,7 +292,7 @@ func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
 // module when kind is Services, and adds a reference to it in the entry's
 // (append …) of that layer and kind. It returns the change and the id.
 func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) (Change, string, error) {
-	return Change{}, "", errs.ErrNotImplemented
+	return m.createCollection(layer, kind, channel, category, title, module)
 }
 
 // Change is a whole file before and after an edit, with a sentence for
@@ -311,8 +310,8 @@ type Change struct {
 // writes, writes a temporary file in the same directory and renames it
 // over the target. On ErrChangedExternally nothing has been written.
 func Write(repo *Repo, changes []Change, expected map[string][32]byte) error {
-	return errs.ErrNotImplemented
+	return writeChanges(repo, changes, expected)
 }
 
 // LoadDescriptors reads the module.scm files of dir, in name order.
-func LoadDescriptors(dir string) ([]Module, error) { return nil, errs.ErrNotImplemented }
+func LoadDescriptors(dir string) ([]Module, error) { return loadDescriptorModules(dir) }
