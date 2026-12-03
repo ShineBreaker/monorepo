@@ -43,32 +43,34 @@ const (
 	Conflict                        // a staged change meets an external change
 	CatalogReady                    // a search answered
 	GitStatusEvent                  // the repository's git status refreshed
+	PasswordNeeded                  // the privilege fallback wants a password
 )
 
 // App is the application state. Its methods that only read state are
 // safe to call from the view; the others start goroutines and report
 // through Notify, which the window turns into Window.Update.
 type App struct {
-	mu           sync.Mutex
-	repo         *config.Repo
-	model        *config.Model
-	staged       []config.Change
-	snapshot     *guixstate.Snapshot
-	pending      deploy.Pending
-	jobs         map[string]*Job
-	cancels      map[string]func()
-	branch       string
-	gitStatus    []deploy.GitStatusEntry
-	gitLog       []deploy.Commit
-	settings     Settings
-	priv         *priv.Client
-	runner       *exec.Runner
-	catalog      *catalog.Client
-	lastPackages catalog.Page[catalog.Package]
-	lastServices catalog.Page[catalog.Service]
-	lastChannels catalog.Page[catalog.Channel]
-	tracker      jobTracker
-	Notify       func(Event) // set by the window; called from goroutines
+	mu               sync.Mutex
+	repo             *config.Repo
+	model            *config.Model
+	staged           []config.Change
+	snapshot         *guixstate.Snapshot
+	pending          deploy.Pending
+	jobs             map[string]*Job
+	cancels          map[string]func()
+	branch           string
+	gitStatus        []deploy.GitStatusEntry
+	gitLog           []deploy.Commit
+	settings         Settings
+	priv             *priv.Client
+	runner           *exec.Runner
+	catalog          *catalog.Client
+	lastPackages     catalog.Page[catalog.Package]
+	lastServices     catalog.Page[catalog.Service]
+	lastChannels     catalog.Page[catalog.Channel]
+	tracker          jobTracker
+	passwordReqState *PasswordRequest
+	Notify           func(Event) // set by the window; called from goroutines
 }
 
 // Job is one running or finished command.

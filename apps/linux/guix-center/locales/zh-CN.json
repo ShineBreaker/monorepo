@@ -172,5 +172,37 @@
         "type": "String"
       }
     }
+  },
+  "passwordTitle": "需要管理员密码",
+  "@passwordTitle": {
+    "description": "密码框标题"
+  },
+  "passwordReason": "polkit 不可用，改用密码。将执行的命令：",
+  "@passwordReason": {
+    "description": "密码框说明"
+  },
+  "passwordPlaceholder": "输入密码（不会显示）",
+  "@passwordPlaceholder": {
+    "description": "密码输入占位"
+  },
+  "passwordConfirm": "执行",
+  "@passwordConfirm": {
+    "description": "密码框确认按钮"
+  },
+  "passwordCancel": "取消",
+  "@passwordCancel": {
+    "description": "密码框取消按钮"
+  },
+  "passwordWrong": "密码错误或权限不足，请重试",
+  "@passwordWrong": {
+    "description": "密码错误提示"
+  },
+  "landingTitle": "选择落点",
+  "@landingTitle": {
+    "description": "添加软件或服务时的落点对话框标题"
+  },
+  "landingHint": "把 {name} 加到哪个集合？",
+  "@landingHint": {
+    "description": "落点对话框说明"
   }
 }

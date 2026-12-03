@@ -162,5 +162,37 @@
         "type": "String"
       }
     }
+  },
+  "passwordTitle": "Administrator password needed",
+  "@passwordTitle": {
+    "description": "password dialog title"
+  },
+  "passwordReason": "polkit is unavailable; falling back to a password. The command to run:",
+  "@passwordReason": {
+    "description": "password dialog explanation"
+  },
+  "passwordPlaceholder": "Password (not shown)",
+  "@passwordPlaceholder": {
+    "description": "password input placeholder"
+  },
+  "passwordConfirm": "Run",
+  "@passwordConfirm": {
+    "description": "confirm button"
+  },
+  "passwordCancel": "Cancel",
+  "@passwordCancel": {
+    "description": "cancel button"
+  },
+  "passwordWrong": "Wrong password or insufficient rights; try again",
+  "@passwordWrong": {
+    "description": "wrong password hint"
+  },
+  "landingTitle": "Choose a collection",
+  "@landingTitle": {
+    "description": "landing dialog title"
+  },
+  "landingHint": "Which collection should {name} go into?",
+  "@landingHint": {
+    "description": "landing dialog hint"
   }
 }

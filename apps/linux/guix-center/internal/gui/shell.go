@@ -32,6 +32,9 @@ type Shell struct {
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
+	passwordOpen     bool
+	passwordText     string
+	landing          landingState
 }
 
 // New makes the shell of a window over a source, showing the deploy page
@@ -105,6 +108,8 @@ func (s *Shell) View(c *ui.Context) {
 			if job := s.currentJob(); job != nil {
 				jobPanel(c, job, &s.jobOpen, s.cancelJob)
 			}
+			s.passwordDialog(c)
+			s.landingDialog(c)
 		})
 	})
 }

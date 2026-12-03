@@ -1317,3 +1317,115 @@ func SectionAbout() string { return In(i18n.Locale()).SectionAbout() }
 func (msgs Messages) SectionAbout() string {
 	return Catalog.Format(msgs.locale, "sectionAbout", nil)
 }
+
+// PasswordTitle says "需要管理员密码"
+// in the language the app shows.
+//
+// 密码框标题
+func PasswordTitle() string { return In(i18n.Locale()).PasswordTitle() }
+
+// PasswordTitle says "需要管理员密码"
+// in the language of msgs.
+//
+// 密码框标题
+func (msgs Messages) PasswordTitle() string {
+	return Catalog.Format(msgs.locale, "passwordTitle", nil)
+}
+
+// PasswordReason says "polkit 不可用，改用密码。将执行的命令："
+// in the language the app shows.
+//
+// 密码框说明
+func PasswordReason() string { return In(i18n.Locale()).PasswordReason() }
+
+// PasswordReason says "polkit 不可用，改用密码。将执行的命令："
+// in the language of msgs.
+//
+// 密码框说明
+func (msgs Messages) PasswordReason() string {
+	return Catalog.Format(msgs.locale, "passwordReason", nil)
+}
+
+// PasswordPlaceholder says "输入密码（不会显示）"
+// in the language the app shows.
+//
+// 密码输入占位
+func PasswordPlaceholder() string { return In(i18n.Locale()).PasswordPlaceholder() }
+
+// PasswordPlaceholder says "输入密码（不会显示）"
+// in the language of msgs.
+//
+// 密码输入占位
+func (msgs Messages) PasswordPlaceholder() string {
+	return Catalog.Format(msgs.locale, "passwordPlaceholder", nil)
+}
+
+// PasswordConfirm says "执行"
+// in the language the app shows.
+//
+// 密码框确认按钮
+func PasswordConfirm() string { return In(i18n.Locale()).PasswordConfirm() }
+
+// PasswordConfirm says "执行"
+// in the language of msgs.
+//
+// 密码框确认按钮
+func (msgs Messages) PasswordConfirm() string {
+	return Catalog.Format(msgs.locale, "passwordConfirm", nil)
+}
+
+// PasswordCancel says "取消"
+// in the language the app shows.
+//
+// 密码框取消按钮
+func PasswordCancel() string { return In(i18n.Locale()).PasswordCancel() }
+
+// PasswordCancel says "取消"
+// in the language of msgs.
+//
+// 密码框取消按钮
+func (msgs Messages) PasswordCancel() string {
+	return Catalog.Format(msgs.locale, "passwordCancel", nil)
+}
+
+// PasswordWrong says "密码错误或权限不足，请重试"
+// in the language the app shows.
+//
+// 密码错误提示
+func PasswordWrong() string { return In(i18n.Locale()).PasswordWrong() }
+
+// PasswordWrong says "密码错误或权限不足，请重试"
+// in the language of msgs.
+//
+// 密码错误提示
+func (msgs Messages) PasswordWrong() string {
+	return Catalog.Format(msgs.locale, "passwordWrong", nil)
+}
+
+// LandingTitle says "选择落点"
+// in the language the app shows.
+//
+// 添加软件或服务时的落点对话框标题
+func LandingTitle() string { return In(i18n.Locale()).LandingTitle() }
+
+// LandingTitle says "选择落点"
+// in the language of msgs.
+//
+// 添加软件或服务时的落点对话框标题
+func (msgs Messages) LandingTitle() string {
+	return Catalog.Format(msgs.locale, "landingTitle", nil)
+}
+
+// LandingHint says "把 {name} 加到哪个集合？"
+// in the language the app shows.
+//
+// 落点对话框说明
+func LandingHint(name string) string { return In(i18n.Locale()).LandingHint(name) }
+
+// LandingHint says "把 {name} 加到哪个集合？"
+// in the language of msgs.
+//
+// 落点对话框说明
+func (msgs Messages) LandingHint(name string) string {
+	return Catalog.Format(msgs.locale, "landingHint", map[string]any{"name": name})
+}
