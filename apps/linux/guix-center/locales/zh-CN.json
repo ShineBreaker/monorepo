@@ -204,5 +204,21 @@
   "landingHint": "把 {name} 加到哪个集合？",
   "@landingHint": {
     "description": "落点对话框说明"
+  },
+  "stagedCount": "{count, plural, other {# 处待写入}}",
+  "@stagedCount": {
+    "description": "暂存条的数量"
+  },
+  "stagedHint": "改动还在内存里，写入后才进配置文件。",
+  "@stagedHint": {
+    "description": "暂存条说明"
+  },
+  "writeNow": "写入",
+  "@writeNow": {
+    "description": "写入按钮"
+  },
+  "discardOne": "撤销",
+  "@discardOne": {
+    "description": "撤销单条暂存"
   }
 }

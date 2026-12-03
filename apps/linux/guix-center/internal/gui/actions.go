@@ -59,6 +59,21 @@ func (s *Shell) discard() {
 		_ = a.Discard()
 	}
 }
+
+// writeStaged 写入全部暂存；discardStaged 撤销一条。
+func (s *Shell) writeStaged() {
+	if a := s.act(); a != nil {
+		if err := a.Write(); err != nil {
+			s.lastErr = err
+		}
+	}
+}
+
+func (s *Shell) discardStaged(key string) {
+	if a := s.act(); a != nil {
+		a.DiscardStaged(key)
+	}
+}
 func (s *Shell) compare() {}
 func (s *Shell) rollback() {
 	if a := s.act(); a != nil {

@@ -142,6 +142,15 @@ type Source interface {
 	File(path string) (string, string)
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
+	// Staged lists the changes in memory, not written yet.
+	Staged() []StagedEntry
+}
+
+// StagedEntry is one memory change the staging strip shows.
+type StagedEntry struct {
+	File    string
+	Summary string
+	Key     string // File+Source, for discarding
 }
 
 // Actions are what the pages trigger; a Source may implement it, and the
@@ -162,4 +171,6 @@ type Actions interface {
 	RemoveItem(coll string, i int) error
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
+	Write() error
+	DiscardStaged(key string)
 }

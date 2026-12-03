@@ -194,5 +194,21 @@
   "landingHint": "Which collection should {name} go into?",
   "@landingHint": {
     "description": "landing dialog hint"
+  },
+  "stagedCount": "{count, plural, one {# change pending write} other {# changes pending write}}",
+  "@stagedCount": {
+    "description": "staging strip count"
+  },
+  "stagedHint": "Changes are in memory; they reach the config files once written.",
+  "@stagedHint": {
+    "description": "staging strip hint"
+  },
+  "writeNow": "Write",
+  "@writeNow": {
+    "description": "write button"
+  },
+  "discardOne": "Undo",
+  "@discardOne": {
+    "description": "undo one staged change"
   }
 }

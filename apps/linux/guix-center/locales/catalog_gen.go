@@ -1429,3 +1429,59 @@ func LandingHint(name string) string { return In(i18n.Locale()).LandingHint(name
 func (msgs Messages) LandingHint(name string) string {
 	return Catalog.Format(msgs.locale, "landingHint", map[string]any{"name": name})
 }
+
+// StagedCount says "{count, plural, other {# 处待写入}}"
+// in the language the app shows.
+//
+// 暂存条的数量
+func StagedCount(count int) string { return In(i18n.Locale()).StagedCount(count) }
+
+// StagedCount says "{count, plural, other {# 处待写入}}"
+// in the language of msgs.
+//
+// 暂存条的数量
+func (msgs Messages) StagedCount(count int) string {
+	return Catalog.Format(msgs.locale, "stagedCount", map[string]any{"count": count})
+}
+
+// StagedHint says "改动还在内存里，写入后才进配置文件。"
+// in the language the app shows.
+//
+// 暂存条说明
+func StagedHint() string { return In(i18n.Locale()).StagedHint() }
+
+// StagedHint says "改动还在内存里，写入后才进配置文件。"
+// in the language of msgs.
+//
+// 暂存条说明
+func (msgs Messages) StagedHint() string {
+	return Catalog.Format(msgs.locale, "stagedHint", nil)
+}
+
+// WriteNow says "写入"
+// in the language the app shows.
+//
+// 写入按钮
+func WriteNow() string { return In(i18n.Locale()).WriteNow() }
+
+// WriteNow says "写入"
+// in the language of msgs.
+//
+// 写入按钮
+func (msgs Messages) WriteNow() string {
+	return Catalog.Format(msgs.locale, "writeNow", nil)
+}
+
+// DiscardOne says "撤销"
+// in the language the app shows.
+//
+// 撤销单条暂存
+func DiscardOne() string { return In(i18n.Locale()).DiscardOne() }
+
+// DiscardOne says "撤销"
+// in the language of msgs.
+//
+// 撤销单条暂存
+func (msgs Messages) DiscardOne() string {
+	return Catalog.Format(msgs.locale, "discardOne", nil)
+}
