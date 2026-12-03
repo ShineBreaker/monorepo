@@ -174,15 +174,27 @@ func TestCreateCollection(t *testing.T) {
 		t.Errorf("入口没有接入新集合:\n%s", changes[1].New)
 	}
 
-	change, gotID, err := m.CreateCollection(Home, Packages, "guix", "education", "教育", "")
+	changes, gotID, err := m.CreateCollection(Home, Packages, "guix", "education", "教育", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotID != "modules/packages/guix/education.scm#%education-packages" {
 		t.Errorf("CreateCollection id = %q", gotID)
 	}
-	if change.File != "modules/packages/guix/education.scm" || change.Old != nil {
-		t.Errorf("CreateCollection change = %+v", change)
+	if len(changes) < 2 {
+		t.Fatalf("CreateCollection 改动数 %d，至少 2（新文件与入口）", len(changes))
+	}
+	if changes[0].File != "modules/packages/guix/education.scm" || changes[0].Old != nil {
+		t.Errorf("CreateCollection 新文件改动 = %+v", changes[0])
+	}
+	entryTouched := false
+	for _, ch := range changes[1:] {
+		if ch.Old != nil {
+			entryTouched = true
+		}
+	}
+	if !entryTouched {
+		t.Error("CreateCollection 没有入口的接入改动")
 	}
 	if _, _, err := m.CreateCollection(Home, Packages, "guix", "security", "x\n(evil)", ""); !errors.Is(err, errs.ErrValidation) {
 		t.Errorf("非法标题错误 = %v", err)

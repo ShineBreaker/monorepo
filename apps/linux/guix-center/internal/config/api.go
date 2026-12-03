@@ -289,10 +289,11 @@ func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
 // CreateCollection makes a new module file modules/<packages|services>/
 // <channel>/<category>.scm holding the collection's define with an empty
 // list and a ";;;" title comment, with the use-modules header for the
-// module when kind is Services, and adds a reference to it in the entry's
-// (append …) of that layer and kind. It returns the change and the id.
-func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) (Change, string, error) {
-	return m.createCollection(layer, kind, channel, category, title, module)
+// module when kind is Services, and adds the entry's (load …) line for
+// it. It returns every change and the collection's id: the first change
+// is the new file, the rest are the files that reference it.
+func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) ([]Change, string, error) {
+	return m.createCollectionChanges(layer, kind, channel, category, title, module)
 }
 
 // Change is a whole file before and after an edit, with a sentence for

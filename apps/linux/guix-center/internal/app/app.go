@@ -304,11 +304,11 @@ func (a *App) CreateCollection(layer config.Layer, kind config.Kind, channel, ca
 	if m == nil {
 		return "", errs.ErrNotFound
 	}
-	change, id, err := m.CreateCollection(layer, kind, channel, category, title, module)
+	changes, id, err := m.CreateCollection(layer, kind, channel, category, title, module)
 	if err != nil {
 		return "", err
 	}
-	return id, a.stage([]config.Change{change}, nil)
+	return id, a.stage(changes, nil)
 }
 
 // Search queries the online directory; the result arrives as a

@@ -211,7 +211,7 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 ### 9.2 兜底：应用内密码框 + sudo
 
-`pkexec` 失败且原因是 polkit 不可用（没有认证代理、`polkitd` 未运行、策略未装、用户取消）时，界面提示"polkit 不可用，改用密码"并弹出应用自己的密码对话框（遮蔽输入，三次机会，说明文字写明将执行的命令）。确认后运行 `sudo -S -p '' -- <助手> run <请求文件>`，密码写在标准输入第一行，用完即清。两条路径走**同一个助手、同一份白名单**，差别只在谁来问密码。设置项"提权方式"：自动（先 polkit，失败再密码框）/ 仅 polkit / 仅密码框。
+`pkexec` 失败且原因是 polkit 不可用（没有认证代理、`polkitd` 未运行、策略未装）时，界面提示"polkit 不可用，改用密码"并弹出应用自己的密码对话框（遮蔽输入，三次机会，说明文字写明将执行的命令）。确认后运行 `sudo -S -p '' -- <助手> run <请求文件>`，密码写在标准输入第一行，用完即清。两条路径走**同一个助手、同一份白名单**，差别只在谁来问密码。**用户取消 polkit 对话框不是兜底触发条件**：取消即 `ErrElevationDenied`，动作就此结束，不再弹密码框。设置项"提权方式"：自动（先 polkit，失败再密码框）/ 仅 polkit / 仅密码框。
 
 ### 9.3 助手白名单`guix system reconfigure|build|init|roll-back|delete-generations`、`guix gc`、`guix home reconfigure`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`、`guix pull`。路径限定在 `/gnu/store/`、`/run/current-system/profile/`、`~/.config/guix/current/`。
 

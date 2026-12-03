@@ -552,22 +552,6 @@ func categoryBoundary(s string, i int) bool {
 	return !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
 }
 
-func (m *Model) createCollection(layer Layer, kind Kind, channel, category, title, module string) (Change, string, error) {
-	changes, id, err := m.createCollectionChanges(layer, kind, channel, category, title, module)
-	if err != nil {
-		return Change{}, "", err
-	}
-	for _, change := range changes {
-		if change.Old == nil {
-			return change, id, nil
-		}
-	}
-	if len(changes) > 0 {
-		return changes[0], id, nil
-	}
-	return Change{}, id, fmt.Errorf("新建集合没有产生改动: %w", errs.ErrValidation)
-}
-
 func relativeLoadPath(from, target string) string {
 	dir := filepath.Dir(filepath.FromSlash(from))
 	rel, err := filepath.Rel(dir, filepath.FromSlash(target))
