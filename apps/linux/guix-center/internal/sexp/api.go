@@ -14,8 +14,6 @@
 // Guix ones (#~ #$ #$@ $#), line and block comments and #; datum comments.
 package sexp
 
-import "github.com/shinebreaker/guix-center/internal/errs"
-
 // Kind tells what a Node is.
 type Kind uint8
 
@@ -54,39 +52,39 @@ type Source struct {
 
 // Parse reads src. An unterminated string, comment or list is an error
 // naming its line and column.
-func Parse(src []byte) (*Source, error) { return nil, errs.ErrNotImplemented }
+func Parse(src []byte) (*Source, error) { return parseSource(src) }
 
 // LineCol gives the 1-based line and column of a byte offset.
-func (s *Source) LineCol(off int) (line, col int) { return 0, 0 }
+func (s *Source) LineCol(off int) (line, col int) { return sourceLineCol(s, off) }
 
 // Offset is the byte offset of a 1-based line and column, or len(Data).
-func (s *Source) Offset(line, col int) int { return 0 }
+func (s *Source) Offset(line, col int) int { return sourceOffset(s, line, col) }
 
 // Forms returns the node's children that are forms, without trivia.
-func (n *Node) Forms() []*Node { return nil }
+func (n *Node) Forms() []*Node { return formsOf(n) }
 
 // Head is the head symbol of a list, "" when its first form is not a
 // symbol.
-func (n *Node) Head() string { return "" }
+func (n *Node) Head() string { return headOf(n) }
 
 // IsList reports whether n is a list whose head is head.
-func (n *Node) IsList(head string) bool { return false }
+func (n *Node) IsList(head string) bool { return isList(n, head) }
 
 // WithHead returns the direct children that are lists with the head.
-func (n *Node) WithHead(head string) []*Node { return nil }
+func (n *Node) WithHead(head string) []*Node { return withHead(n, head) }
 
 // Find descends by heads: the first child list with path[0], inside it
 // the first with path[1], and so on. It returns nil when none is found.
-func (n *Node) Find(path ...string) *Node { return nil }
+func (n *Node) Find(path ...string) *Node { return findPath(n, path...) }
 
 // Define returns the top-level (define name …) of a File node.
-func (n *Node) Define(name string) *Node { return nil }
+func (n *Node) Define(name string) *Node { return defineOf(n, name) }
 
 // Defines lists the names of a File node's top-level defines, in order.
-func (n *Node) Defines() []string { return nil }
+func (n *Node) Defines() []string { return definesOf(n) }
 
 // Value is the string content of a String node, escapes resolved.
-func (n *Node) Value() (string, bool) { return "", false }
+func (n *Node) Value() (string, bool) { return stringValue(n) }
 
 // Item is a string element of a list with its node, so it can be replaced.
 type Item struct {
@@ -103,53 +101,55 @@ type Pair struct {
 // Strings returns the String elements of a list, in order. A list whose
 // elements are not all strings returns ErrUnsupportedShape; the quote
 // prefix of the list, if any, is irrelevant.
-func (n *Node) Strings() ([]Item, error) { return nil, errs.ErrNotImplemented }
+func (n *Node) Strings() ([]Item, error) { return stringsOf(n) }
 
 // Pairs returns the elements of a list of ("key" . "value") pairs.
-func (n *Node) Pairs() ([]Pair, error) { return nil, errs.ErrNotImplemented }
+func (n *Node) Pairs() ([]Pair, error) { return pairsOf(n) }
 
 // QuoteString makes a Scheme string literal of s, escaping only `"` and `\`.
-func QuoteString(s string) string { return "" }
+func QuoteString(s string) string { return quoteString(s) }
 
 // Insert returns src with text inserted at off.
-func Insert(src []byte, off int, text []byte) []byte { return nil }
+func Insert(src []byte, off int, text []byte) []byte { return insertBytes(src, off, text) }
 
 // Remove returns src without the bytes of [start, end).
-func Remove(src []byte, start, end int) []byte { return nil }
+func Remove(src []byte, start, end int) []byte { return removeBytes(src, start, end) }
 
 // Replace returns src with the bytes of [start, end) replaced by text.
-func Replace(src []byte, start, end int, text []byte) []byte { return nil }
+func Replace(src []byte, start, end int, text []byte) []byte {
+	return replaceBytes(src, start, end, text)
+}
 
 // AppendItem adds item before the list's closing parenthesis, on a new
 // line indented like its last element when the elements are on separate
 // lines, or after one space when they share a line. A comment that ends
 // the last element's line stays above the new item.
 func AppendItem(src []byte, list *Node, item string) ([]byte, error) {
-	return nil, errs.ErrNotImplemented
+	return appendItem(src, list, item)
 }
 
 // RemoveItem takes out the list's element at index i together with the
 // whitespace and comments that follow it (those that precede it, when it
 // is the last).
-func RemoveItem(src []byte, list *Node, i int) ([]byte, error) { return nil, errs.ErrNotImplemented }
+func RemoveItem(src []byte, list *Node, i int) ([]byte, error) { return removeItem(src, list, i) }
 
 // ReplaceItem substitutes the list's element at index i by text.
 func ReplaceItem(src []byte, list *Node, i int, text string) ([]byte, error) {
-	return nil, errs.ErrNotImplemented
+	return replaceItem(src, list, i, text)
 }
 
 // SetString replaces a String node by the literal of value.
 func SetString(src []byte, node *Node, value string) ([]byte, error) {
-	return nil, errs.ErrNotImplemented
+	return setString(src, node, value)
 }
 
 // CommentOut puts ";;" before every line of the node's span, after each
 // line's indentation; Uncomment removes such a prefix. Both refuse nodes
 // that already are, or are not, commented.
-func CommentOut(src []byte, n *Node) ([]byte, error) { return nil, errs.ErrNotImplemented }
+func CommentOut(src []byte, n *Node) ([]byte, error) { return commentOut(src, n) }
 
 // Uncomment reverses CommentOut.
-func Uncomment(src []byte, n *Node) ([]byte, error) { return nil, errs.ErrNotImplemented }
+func Uncomment(src []byte, n *Node) ([]byte, error) { return uncomment(src, n) }
 
 // Imbalance is one unbalanced parenthesis or bracket of a file.
 type Imbalance struct {
@@ -160,4 +160,4 @@ type Imbalance struct {
 // Balance scans Scheme the way `blue check` does: ( with ) and [ with ],
 // skipping strings, characters, and `;` and #| |# comments. An empty
 // result means balance. It does not report unterminated strings.
-func Balance(src []byte) []Imbalance { return nil }
+func Balance(src []byte) []Imbalance { return balance(src) }
