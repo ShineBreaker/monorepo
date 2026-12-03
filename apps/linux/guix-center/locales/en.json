@@ -1,0 +1,9 @@
+{
+  "@@locale": "en",
+  "appName": "Guix Center",
+  "navDeploy": "Deploy",
+  "navConfig": "Config",
+  "navFiles": "Files",
+  "navSettings": "Settings",
+  "pageNotImplemented": "This page is still being built."
+}

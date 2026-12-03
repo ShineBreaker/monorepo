@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+// Package exec runs the commands of the interface as jobs: a process in a
+// directory, its output streamed line by line to the interface, a cancel
+// that interrupts it and the whole log kept on disk. Jobs never carry a
+// password and never run with privileges; privileged commands go through
+// internal/priv, which uses this runner with the helper.
+package exec
+
+import (
+	"context"
+	"io"
+	"time"
+)
+
+// Line is one line of a job's output.
+type Line struct {
+	Stream string // "out" or "err"
+	Text   string
+	Time   time.Time
+}
+
+// Result is how a job ended.
+type Result struct {
+	ExitCode int
+	Err      error // ErrCancelled, the context's error, or a start failure; nil on a normal end
+	LogPath  string
+	Tail     []string // the last 50 lines, for an error message
+}
+
+// Job is one command to run.
+type Job struct {
+	Title string    // for the interface: "检查", "重建系统"
+	Dir   string    // working directory, "" for the process's
+	Argv  []string  // program and arguments, no shell
+	Env   []string  // KEY=VALUE added on top of a minimal environment
+	Stdin io.Reader // nil for an empty input
+}
+
+// Handle is a running job.
+type Handle struct {
+	ID     string
+	Title  string
+	Lines  <-chan Line // closed after Done is sent
+	Done   <-chan Result
+	Cancel func() // interrupts: SIGINT to the process group, SIGTERM after 10 s
+}
+
+// Runner starts jobs and keeps their logs under LogDir.
+type Runner struct {
+	LogDir string // "" for ~/.cache/guix-center/jobs
+}
+
+// Start runs job. The returned lines are dropped beyond a bounded
+// queue when nobody reads them, so a fast command never grows memory;
+// the log file keeps everything. Jobs run with LC_ALL=C.
+func (r *Runner) Start(ctx context.Context, job Job) (*Handle, error) { return nil, io.EOF }
+
+// Run is Start waited to the end, returning the output and the result.
+func (r *Runner) Run(ctx context.Context, job Job) ([]byte, Result, error) {
+	return nil, Result{}, io.EOF
+}
+
+// History lists the logs kept, newest first.
+func (r *Runner) History() ([]string, error) { return nil, io.EOF }

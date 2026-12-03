@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+#
+# SPDX-License-Identifier: MIT
+
+# 决策记录（ADR）
+
+每条决策一行结论、一段理由。已通过的门不再翻案；要改，新增一条并写明取代哪一条。
+
+| 编号 | 日期 | 决策 | 理由 |
+|---|---|---|---|
+| A-01 | 2026-12-04 | 产品名 `Guix Center`，slug `guix-center`，identifier `io.github.shinebreaker.guixcenter` | 发布后 slug 不可改，先定 |
+| A-02 | 2026-12-04 | UI 用 MyGo 原生 UI（`ui` 包），不用 Web 页面 | 本机验证原生可开窗；Web 形态缺 WebKitGTK 不能开窗，且启动慢、内存大；原生形态自带代码编辑器与 diff 视图，适合"设置"类程序 |
+| A-03 | 2026-12-05 | 不用 Org，配置是纯 Scheme 模块文件，入口用 `load` 串联 | 去掉整个 tangle 环节；Guile 的相对 `load` 以被加载文件目录为基准（已验证） |
+| A-04 | 2026-12-05 | 部署时把入口展开为单文件再交给 guix | Guix 只保存传给它的那个文件为该代的 `configuration.scm`；打包后每代自包含，两代对比与待应用 diff 都是纯文本 diff |
+| A-05 | 2026-12-05 | 应用配置、世代、Git 合为一个"部署"页；包、服务、频道、存储、系统信息合为"配置"页 | 它们分别是"系统的时间线"与"同一份 Scheme 的不同视图" |
+| A-06 | 2026-12-05 | 不调用 `blue`，工具自带管线并用 `guix time-machine -C` 锁频道 | 工具面向所有用户，不能依赖个人仓库的脚本 |
+| A-07 | 2026-12-05 | 提权以 polkit 为主（助手 + 策略 + `wheel.rules` 的管理员身份），polkit 不可用时应用内密码框 + `sudo -S` 兜底，两条路同一助手同一白名单 | 桌面有认证代理（nosdshell 提供）；兜底覆盖无代理与非 Guix 桌面 |
+| A-08 | 2026-12-05 | 特权白名单只含 `guix system reconfigure/build/init/roll-back/delete-generations`、`guix gc`、`herd`（系统 socket 的 status/start/stop/restart）、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file`） |
+| A-09 | 2026-12-05 | "添加"的落点：四个基础集合永远存在（不存在则自动创建），有集合时弹选择框并预选自动建议；聚类两级：频道 → 频道内分类 | 包集合与服务集合是聚类；目录的 `module` 字段天然给出频道与分类 |
+| A-10 | 2026-12-05 | 添加服务时自动在该集合所在文件头部补 `use-modules`（去重）；包不需要导入 | 每个模块文件头部的 `use-modules` 就是该文件的聚类声明 |
+| A-11 | 2026-12-05 | 在线目录用 `toys.whereis.social`，只读，24 小时磁盘缓存 | 三类接口在线且字段齐全；应用从 Go 侧请求无 CORS 问题 |
+| A-12 | 2026-12-05 | 不提供命令式 `guix install`，一切经配置再部署 | 保持一个真相 |
+| A-13 | 2026-12-05 | 许可 MIT；安装方式为 Guix 包进 `jeans` 频道并加入系统包清单 | polkit 策略需要包在系统 profile 里 |
+| A-14 | 2026-12-05 | 语言 zh-CN 为主、en 为辅；视觉参考 Windows 11 设置 | 用户裁决 |
+| A-15 | 2026-12-05 | 结构化编辑 fail-closed，最小字节替换，原子写，写前 sha256 复核 | 配置文件是用户的真相，不能被工具弄坏 |
+| A-16 | 2026-12-05 | 对当前 `Guix-configs` 的拆分是独立工作流，验收为新旧布局 derivation 哈希一致 | 软件不依赖某个仓库的拆分进度 |

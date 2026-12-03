@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+// Package priv runs the commands that need root through the helper
+// binary, which enforces the whitelist in whitelist.go. The client asks
+// polkit first (pkexec, the desktop's authentication agent prompting);
+// when polkit cannot be used it falls back to a password dialog of the
+// interface and sudo -S, running the very same helper.
+package priv
+
+import (
+	"context"
+	"io"
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+)
+
+// Mode chooses how privilege is obtained.
+type Mode string
+
+const (
+	Auto     Mode = "auto"     // polkit, then the password dialog
+	Polkit   Mode = "polkit"   // only polkit
+	Password Mode = "password" // only the password dialog
+)
+
+// AskPassword shows the interface's password dialog and returns what the
+// user typed; an empty string means cancelled.
+type AskPassword func(prompt Prompt) (string, error)
+
+// Prompt tells the dialog what will run, so the user sees the command
+// they are approving.
+type Prompt struct {
+	Argv   []string
+	Reason string // why polkit was not used, in the password fallback
+}
+
+// Client runs privileged requests.
+type Client struct {
+	HelperPath string // absolute path of guix-center-helper in the same package
+	Mode       Mode
+	Ask        AskPassword // nil means no fallback: polkit failure is final
+	SudoPath   string      // "sudo" when empty
+}
+
+// Result is how a privileged command ended.
+type Result struct {
+	ExitCode int
+	Via      string // "polkit" or "password"
+	Err      error
+}
+
+// Helper returns the helper path beside the running executable.
+func Helper() string { return "" }
+
+// Run executes req with root privileges, streaming the command's output
+// to out. The request is validated before anything is asked for. With
+// Mode Auto a pkexec failure that means polkit is unusable (no agent,
+// daemon absent, policy missing) leads to the password dialog; a user
+// who cancels the polkit dialog gets ErrElevationDenied with no fallback.
+func (c *Client) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
+	return Result{}, errs.ErrNotImplemented
+}
+
+// polkitUnusable tells whether pkexec's stderr means polkit cannot be
+// used at all, as against the user having cancelled the dialog.
+func polkitUnusable(stderr string) bool {
+	return strings.Contains(stderr, "No authentication agent found") ||
+		strings.Contains(stderr, "not authorized") && strings.Contains(stderr, "polkit")
+}

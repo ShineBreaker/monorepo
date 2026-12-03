@@ -1,0 +1,292 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package priv
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+)
+
+// Request is what the client asks the helper to run as root. It crosses
+// as JSON in a file whose path is the helper's argument, never through
+// a shell, and never carries a password.
+type Request struct {
+	Argv []string `json:"argv"`
+	Dir  string   `json:"dir,omitempty"`
+}
+
+// Validate is the whitelist: the one place that decides what the helper
+// will run as root. Everything not matched here is refused with a reason,
+// and the helper and the client both call it, so a refused command is
+// refused before any password is asked for.
+//
+// Allowed:
+//
+//	guix [time-machine -C LOCK --] system reconfigure|build CONFIG [FLAGS]
+//	guix [time-machine -C LOCK --] system init CONFIG MOUNTPOINT
+//	guix [time-machine -C LOCK --] system roll-back|delete-generations [ARG]
+//	guix gc [FLAGS]
+//	herd -s /var/run/shepherd/socket status|start|stop|restart [SERVICE]
+//	nft [-j] list ARGS
+//
+// The program must be an absolute path that resolves under /gnu/store
+// (profiles and ~/.config/guix/current are symlinks into it). File
+// arguments must be existing regular files given by absolute path.
+// Options that take Scheme code (-e, --expression, --file and the like)
+// are refused.
+func (r Request) Validate() error { return validate(r) }
+
+var (
+	safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+@-]*$`)
+	safeWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/,+@%-]*$`)
+)
+
+// storeRoot is where a program must resolve; tests point it at a
+// temporary directory.
+var storeRoot = "/gnu/store/"
+
+// fileRoots are where a file argument may live after symlinks resolve.
+var fileRoots = []string{"/gnu/store/", "/home/", "/data/", "/root/", "/tmp/", "/var/", "/mnt/", "/etc/"}
+
+var guixSystemSub = map[string]bool{
+	"reconfigure": true, "build": true, "init": true,
+	"roll-back": true, "delete-generations": true,
+}
+
+var guixAllowedFlags = map[string]bool{
+	"--dry-run": true, "--derivation": true, "--derivations": true,
+	"--allow-downgrades": true, "--fallback": true, "--no-kexec": true,
+	"--no-substitutes": true, "--no-build": true,
+	"--verbosity=0": true, "--verbosity=1": true, "--verbosity=2": true,
+	"--verbosity=3": true, "--verbosity=4": true,
+	"-d": true, "-n": true,
+}
+
+var guixRefused = []string{"-e", "--expression", "-x", "--load", "-l", "-f", "--file", "-m", "--manifest"}
+
+func validate(r Request) error {
+	if len(r.Argv) == 0 {
+		return errors.New("空命令")
+	}
+	for _, a := range r.Argv {
+		if a == "" || strings.ContainsAny(a, "\x00\n\r") || len(a) > 4096 {
+			return errors.New("参数为空或含非法字符")
+		}
+	}
+	if r.Dir != "" {
+		if !filepath.IsAbs(r.Dir) {
+			return errors.New("工作目录必须是绝对路径")
+		}
+		if st, err := os.Stat(r.Dir); err != nil || !st.IsDir() {
+			return errors.New("工作目录不存在")
+		}
+	}
+	program, err := resolveProgram(r.Argv[0])
+	if err != nil {
+		return err
+	}
+	switch filepath.Base(program) {
+	case "guix":
+		return validateGuix(r.Argv[1:])
+	case "herd":
+		return validateHerd(r.Argv[1:])
+	case "nft":
+		return validateNft(r.Argv[1:])
+	}
+	return errs.ErrNotWhitelisted
+}
+
+// resolveProgram follows symlinks and insists on a store path.
+func resolveProgram(p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", errors.New("程序必须是绝对路径")
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", errors.New("程序不存在: " + p)
+	}
+	if !strings.HasPrefix(real, storeRoot) {
+		return "", errors.New("程序不在 " + storeRoot + " 下: " + p)
+	}
+	return real, nil
+}
+
+func underRoot(real string) bool {
+	for _, root := range fileRoots {
+		if strings.HasPrefix(real, root) {
+			return true
+		}
+	}
+	return false
+}
+
+func fileArg(p string) error {
+	if !filepath.IsAbs(p) {
+		return errors.New("文件参数必须是绝对路径: " + p)
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.Mode().IsRegular() {
+		return errors.New("文件参数不是普通文件: " + p)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil || !underRoot(real) {
+		return errors.New("文件参数位置异常: " + p)
+	}
+	return nil
+}
+
+func dirArg(p string) error {
+	if !filepath.IsAbs(p) {
+		return errors.New("目录参数必须是绝对路径: " + p)
+	}
+	st, err := os.Stat(p)
+	if err != nil || !st.IsDir() {
+		return errors.New("目录参数不存在: " + p)
+	}
+	return nil
+}
+
+func validateGuix(args []string) error {
+	// Look through time-machine -C LOCK -- to the command it wraps.
+	if len(args) > 0 && args[0] == "time-machine" {
+		lock := ""
+		if len(args) >= 3 && args[1] == "-C" {
+			lock, args = args[2], args[3:]
+		} else if len(args) >= 2 && strings.HasPrefix(args[1], "--channels=") {
+			lock, args = strings.TrimPrefix(args[1], "--channels="), args[2:]
+		} else {
+			return errors.New("time-machine 只接受 -C/--channels")
+		}
+		if err := fileArg(lock); err != nil {
+			return err
+		}
+		if len(args) == 0 || args[0] != "--" {
+			return errors.New("time-machine 之后必须是 -- 命令")
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return errors.New("guix 缺少子命令")
+	}
+	for _, a := range args {
+		for _, bad := range guixRefused {
+			if a == bad {
+				return errors.New("不允许执行代码的选项: " + a)
+			}
+		}
+	}
+	switch args[0] {
+	case "system":
+		if len(args) < 2 || !guixSystemSub[args[1]] {
+			return errs.ErrNotWhitelisted
+		}
+		sub, rest := args[1], args[2:]
+		switch sub {
+		case "reconfigure", "build":
+			files := 0
+			for _, a := range rest {
+				if guixAllowedFlags[a] {
+					continue
+				}
+				if strings.HasPrefix(a, "-") {
+					return errors.New("不允许的选项: " + a)
+				}
+				if err := fileArg(a); err != nil {
+					return err
+				}
+				files++
+			}
+			if files != 1 {
+				return errors.New("需要且只能有一个配置文件参数")
+			}
+		case "init":
+			if len(rest) != 2 {
+				return errors.New("init 需要配置文件与挂载点两个参数")
+			}
+			if err := fileArg(rest[0]); err != nil {
+				return err
+			}
+			if err := dirArg(rest[1]); err != nil {
+				return err
+			}
+		default: // roll-back, delete-generations
+			for _, a := range rest {
+				if guixAllowedFlags[a] || safeWord.MatchString(a) {
+					continue
+				}
+				return errors.New("不允许的参数: " + a)
+			}
+		}
+		return nil
+	case "gc":
+		for _, a := range args[1:] {
+			if guixAllowedFlags[a] || a == "-C" || a == "-F" || a == "--collect-garbage" || a == "--free-space" || a == "--list-dead" || a == "--list-live" || a == "--delete-generations" || safeWord.MatchString(a) {
+				continue
+			}
+			return errors.New("不允许的 gc 选项: " + a)
+		}
+		return nil
+	}
+	return errs.ErrNotWhitelisted
+}
+
+func validateHerd(args []string) error {
+	if len(args) < 3 || args[0] != "-s" || args[1] != "/var/run/shepherd/socket" {
+		return errors.New("herd 只允许操作系统 socket")
+	}
+	switch args[2] {
+	case "status", "start", "stop", "restart":
+	default:
+		return errs.ErrNotWhitelisted
+	}
+	rest := args[3:]
+	if len(rest) > 1 {
+		return errors.New("herd 最多一个服务名")
+	}
+	for _, a := range rest {
+		if !safeName.MatchString(a) {
+			return errors.New("服务名不合法: " + a)
+		}
+	}
+	return nil
+}
+
+func validateNft(args []string) error {
+	for i, a := range args {
+		switch a {
+		case "-j", "--json", "-s", "--stateless":
+			continue
+		case "list":
+			for _, x := range args[i+1:] {
+				if !safeWord.MatchString(x) {
+					return errors.New("nft 参数不合法: " + x)
+				}
+			}
+			return nil
+		default:
+			return errors.New("nft 只允许 list")
+		}
+	}
+	return errors.New("nft 缺少 list")
+}
+
+// ParseRequest reads the JSON request file.
+func ParseRequest(path string) (Request, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Request{}, err
+	}
+	var r Request
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Request{}, err
+	}
+	return r, nil
+}

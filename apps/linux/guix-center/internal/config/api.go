@@ -1,0 +1,318 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+// Package config builds the model of a Guix config repository that the
+// interface edits: the files, the collections one adds items to, the
+// fields one sets, the toggles one flips, the imports, the channels and
+// the descriptors that label them. Everything it knows about a repository
+// comes from the shapes of its Scheme and from the optional descriptors;
+// nothing is written for one repository in particular.
+//
+// Every edit returns whole-file Changes for the caller to stage, show as
+// diffs and write with Write; the model never touches disk itself.
+package config
+
+import (
+	"time"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+// Repo is an opened config repository and its detected layout.
+type Repo struct {
+	Root          string // absolute
+	Entry         string // relative path of config.scm; the file guix evaluates
+	HomeEntry     string // relative path of home.scm, "" when the Home layer is embedded in Entry or absent
+	Channels      string // relative path of the channels file, "" when none
+	Lock          string // relative path of the lock file, "" when none
+	ModulesDir    string // "modules" when the directory exists, "" otherwise
+	DescriptorDir string // "guix-center/modules" when it exists, "" otherwise
+}
+
+// Open detects the layout of root: config.scm, home.scm, channels.scm or
+// channel.scm, channel.lock, modules/ and guix-center/modules/. A root
+// without config.scm is ErrNotFound.
+func Open(root string) (*Repo, error) { return nil, errs.ErrNotImplemented }
+
+// Abs joins a path relative to the repository root.
+func (r *Repo) Abs(rel string) string { return "" }
+
+// Kind is what a collection holds.
+type Kind string
+
+const (
+	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package variables
+	Services Kind = "services" // (list (service …) (simple-service …) …), or (append …) of those
+	Strings  Kind = "strings"  // (list "a" "b") or '("a" "b")
+	Alist    Kind = "alist"    // (("k" . "v") …)
+	Users    Kind = "users"    // (user-account …) entries
+	Channels Kind = "channels" // (channel …) entries of the channels file
+)
+
+// Layer tells whether a thing belongs to the operating-system or to the
+// home-environment; Shared is neither in particular.
+type Layer string
+
+const (
+	System Layer = "system"
+	Home   Layer = "home"
+	Shared Layer = ""
+)
+
+// Group is a ";; 分类" comment inside a collection, with the items that
+// follow it up to the next such comment.
+type Group struct {
+	Label string
+	First int // index of the first item, inclusive
+	Last  int // index after the last item
+}
+
+// Collection is a list one adds items to and removes them from.
+type Collection struct {
+	ID         string // stable: "<file>#<define>" or "<file>#<path with slashes>"
+	Kind       Kind
+	Layer      Layer
+	File       string
+	Define     string // the top-level define it belongs to, "" when it is a field
+	Node       *sexp.Node
+	Items      []sexp.Item  // Packages, Strings, Channels (as text)
+	Pairs      []sexp.Pair  // Alist
+	Services   []*sexp.Node // Services
+	Groups     []Group
+	Title      string // descriptor title, else the doc comment's first line, else the define name
+	Doc        string // the ";;;" comment above the define
+	Channel    string // clustering level 1, the channel whose packages or services it holds, "" when mixed or unknown
+	Category   string // clustering level 2, the category within the channel, "" when unknown
+	Default    bool   // the descriptor names it the landing for additions of its kind
+	Base       bool   // one of the four base collections (SPEC §6.4)
+	Descriptor string // id of the descriptor that described it, ""
+}
+
+// ValueType is what a field's value is.
+type ValueType string
+
+const (
+	Bool       ValueType = "bool"
+	Int        ValueType = "int"
+	String     ValueType = "string"
+	Enum       ValueType = "enum"
+	StringList ValueType = "string-list"
+)
+
+// Field is one value inside a define, addressed by the heads of the
+// lists on the way to it.
+type Field struct {
+	ID         string
+	File       string
+	Path       []string // e.g. ["define", "%system", "host-name"] or ["service", "openssh-service-type", "openssh-configuration", "password-authentication?"]
+	Node       *sexp.Node
+	Type       ValueType
+	Options    []string // Enum
+	Value      string
+	Title      string
+	Doc        string
+	Descriptor string
+}
+
+// Toggle is a line or an entry that is switched by commenting it out:
+// a module variable in the entry's (append …), or a service entry.
+type Toggle struct {
+	ID         string
+	File       string
+	Title      string
+	Target     string // the variable or the service type
+	Node       *sexp.Node
+	On         bool
+	Descriptor string
+}
+
+// Import is one (module …) inside a use-modules form.
+type Import struct {
+	Module []string // ("gnu services ssh")
+	File   string
+	Start  int
+	End    int
+}
+
+// Channel is one (channel …) of the channels file.
+type Channel struct {
+	Name         string
+	URL          string
+	Branch       string
+	Introduction string // the openpgp fingerprint, ""
+	Node         *sexp.Node
+}
+
+// File is a loaded file.
+type File struct {
+	Path    string
+	Data    []byte
+	SHA256  [32]byte
+	ModTime time.Time
+	Src     *sexp.Source
+}
+
+// Issue is something wrong in the repository or a descriptor, shown to
+// the user without stopping the rest.
+type Issue struct {
+	File    string
+	Line    int
+	Col     int
+	Message string
+}
+
+// Module is a loaded descriptor: a private module of the interface.
+type Module struct {
+	ID    string
+	File  string
+	Title map[string]string // language tag to title
+	Group string
+	Icon  string
+	Order int
+	Help  string // relative path of help.org, ""
+}
+
+// Model is everything the interface knows about a repository.
+type Model struct {
+	Repo        *Repo
+	Files       map[string]*File
+	LoadOrder   []string // the entry and the files it loads, in load order
+	Collections []Collection
+	Fields      []Field
+	Toggles     []Toggle
+	Imports     []Import
+	Channels    []Channel
+	Modules     []Module
+	Issues      []Issue
+}
+
+// Load reads the entry, the files it loads, the channels file and the
+// descriptors, then infers collections, fields and toggles. Files it
+// cannot parse are reported in Issues and left out.
+func Load(repo *Repo) (*Model, error) { return nil, errs.ErrNotImplemented }
+
+// Reread replaces one file after it changed on disk and rebuilds what
+// pointed into it.
+func (m *Model) Reread(path string) error { return errs.ErrNotImplemented }
+
+// Collection returns the collection of id, or ErrNotFound.
+func (m *Model) Collection(id string) (*Collection, error) { return nil, errs.ErrNotImplemented }
+
+// EnsureBaseCollections makes sure the four base collections exist
+// (system packages, system services, home packages, home services, the
+// home ones when the repository has a home layer), creating a module
+// file and a line in the entry's (append …) for each that is missing.
+func (m *Model) EnsureBaseCollections() ([]Change, error) { return nil, errs.ErrNotImplemented }
+
+// AddPackage appends a Package Spec to a Packages collection. The spec is
+// validated (no spaces, no quotes) and the item is appended with the
+// list's indentation.
+func (m *Model) AddPackage(collID, spec string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// AddString appends a string to a Strings collection.
+func (m *Model) AddString(collID, s string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+
+// RemoveItem takes the item at index i out of a Packages, Strings,
+// Services or Users collection.
+func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// AddService appends (service NAME-service-type) to a Services collection
+// and adds (use-modules (MODULE…)) to the header of that collection's
+// file when the module is not imported there yet, creating the
+// use-modules form when the file has none. With needsConfig the entry is
+// (service NAME-service-type (NAME-configuration)) so the user fills it.
+// MODULE is the catalog's space-separated module path.
+func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// SetToggle comments a toggle out or back in.
+func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return nil, errs.ErrNotImplemented }
+
+// SetField replaces a field's value: a quoted string, a boolean, an
+// integer or an enum member, each checked against Type and Options.
+func (m *Model) SetField(id, value string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+
+// SetPair changes the key or the value of an Alist item; SetPair refuses
+// a key that would duplicate another.
+func (m *Model) SetPair(collID string, i int, key, value string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// AddPair appends ("key" . "value") to an Alist collection.
+func (m *Model) AddPair(collID, key, value string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// AddChannel inserts the subscription snippet of a channel into the
+// channels file's list, before its closing parenthesis.
+func (m *Model) AddChannel(snippet string) ([]Change, error) { return nil, errs.ErrNotImplemented }
+
+// HasChannel reports whether the channels file declares name.
+func (m *Model) HasChannel(name string) bool { return false }
+
+// LandingOption is a place an addition may go.
+type LandingOption struct {
+	CollectionID string
+	Title        string
+	Layer        Layer
+	Channel      string
+	Category     string
+}
+
+// Landing is the choice offered when something is added: the existing
+// collections of that kind, the one suggested first, and the name of a
+// new collection to offer when none fits.
+type Landing struct {
+	Options                 []LandingOption
+	Suggested               int    // index into Options, -1 when a new collection is suggested
+	NewTitle                string // title of the suggested new collection, "" when none
+	NewChannel, NewCategory string
+}
+
+// SuggestLanding ranks the collections of kind for something from the
+// catalog's module path (space separated, as "gnu packages games"): by
+// the descriptor's defaults, then by matching the path's last segments
+// against each collection's Category, Title, Groups' labels and file
+// name, then by the built-in table of Guix module categories. Packages
+// default to the Home layer when the repository has one, services to
+// Home or System by whether the module starts with "gnu home".
+func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
+	return Landing{}, errs.ErrNotImplemented
+}
+
+// CreateCollection makes a new module file modules/<packages|services>/
+// <channel>/<category>.scm holding the collection's define with an empty
+// list and a ";;;" title comment, with the use-modules header for the
+// module when kind is Services, and adds a reference to it in the entry's
+// (append …) of that layer and kind. It returns the change and the id.
+func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) (Change, string, error) {
+	return Change{}, "", errs.ErrNotImplemented
+}
+
+// Change is a whole file before and after an edit, with a sentence for
+// the interface.
+type Change struct {
+	File    string // relative path, or a new path
+	Old     []byte // nil for a new file
+	New     []byte
+	Summary string
+	Source  string // the collection, field or toggle id
+}
+
+// Write writes changes to the repository: it checks that each existing
+// file still has the sha256 it had when loaded, balances every .scm it
+// writes, writes a temporary file in the same directory and renames it
+// over the target. On ErrChangedExternally nothing has been written.
+func Write(repo *Repo, changes []Change, expected map[string][32]byte) error {
+	return errs.ErrNotImplemented
+}
+
+// LoadDescriptors reads the module.scm files of dir, in name order.
+func LoadDescriptors(dir string) ([]Module, error) { return nil, errs.ErrNotImplemented }

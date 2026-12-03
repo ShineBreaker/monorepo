@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+// Package sexp reads Scheme with positions and edits it by the smallest
+// possible text change. It never re-serializes a form: every edit is an
+// insertion, a removal or a replacement of a byte range of the source,
+// so comments, indentation and quoting style survive untouched.
+//
+// The reader keeps whitespace and comments as nodes, so that a form's
+// surroundings can be edited too (removing an item takes the comment that
+// trailed it). It knows lists, vectors and bytevectors, strings, characters,
+// booleans, numbers, symbols, the quote read macros (' ` , ,@) and the
+// Guix ones (#~ #$ #$@ $#), line and block comments and #; datum comments.
+package sexp
+
+import "github.com/shinebreaker/guix-center/internal/errs"
+
+// Kind tells what a Node is.
+type Kind uint8
+
+const (
+	File       Kind = iota // the root; its Children are the top-level forms
+	List                   // (…) with any prefix, including vectors #(…) and #vu8(…)
+	Symbol                 // foo, %bar, ..., a keyword #:baz, the dot of pairs
+	String                 // "…" with Scheme escapes
+	Number                 // 42, -1.5e3, 1/2, #x1f
+	Bool                   // #t #f #true #false
+	Char                   // #\a #\space #\( #\x41
+	Quote                  // 'x  `x  ,x  ,@x  #~(…)  #$…  #$@…  $#
+	Comment                // ; … to the end of the line, or #| … |#
+	Whitespace             // a run of blanks, tabs and newlines
+)
+
+// Node is one form or one piece of trivia of the source, with the byte
+// range it occupies. Start is inclusive, End exclusive.
+type Node struct {
+	Kind     Kind
+	Text     string // atoms, comments and whitespace verbatim; empty otherwise
+	Start    int
+	End      int
+	Children []*Node // List: elements; Quote: [the prefixed form]; File: forms and trivia
+	Open     int     // List: offset of the "("; Quote: offset of the prefix
+	Close    int     // List: offset of the ")"; Quote: same as Open
+	Prefix   string  // List: "", "#", "#vu8"; Quote: "'", "`", ",", ",@", "#~", "#$", "#$@", "$#"
+}
+
+// Source is a parsed file.
+type Source struct {
+	Data  []byte
+	Root  *Node
+	lines []int // the offset of each line's first byte
+}
+
+// Parse reads src. An unterminated string, comment or list is an error
+// naming its line and column.
+func Parse(src []byte) (*Source, error) { return nil, errs.ErrNotImplemented }
+
+// LineCol gives the 1-based line and column of a byte offset.
+func (s *Source) LineCol(off int) (line, col int) { return 0, 0 }
+
+// Offset is the byte offset of a 1-based line and column, or len(Data).
+func (s *Source) Offset(line, col int) int { return 0 }
+
+// Forms returns the node's children that are forms, without trivia.
+func (n *Node) Forms() []*Node { return nil }
+
+// Head is the head symbol of a list, "" when its first form is not a
+// symbol.
+func (n *Node) Head() string { return "" }
+
+// IsList reports whether n is a list whose head is head.
+func (n *Node) IsList(head string) bool { return false }
+
+// WithHead returns the direct children that are lists with the head.
+func (n *Node) WithHead(head string) []*Node { return nil }
+
+// Find descends by heads: the first child list with path[0], inside it
+// the first with path[1], and so on. It returns nil when none is found.
+func (n *Node) Find(path ...string) *Node { return nil }
+
+// Define returns the top-level (define name …) of a File node.
+func (n *Node) Define(name string) *Node { return nil }
+
+// Defines lists the names of a File node's top-level defines, in order.
+func (n *Node) Defines() []string { return nil }
+
+// Value is the string content of a String node, escapes resolved.
+func (n *Node) Value() (string, bool) { return "", false }
+
+// Item is a string element of a list with its node, so it can be replaced.
+type Item struct {
+	Value string
+	Node  *Node
+}
+
+// Pair is a ("key" . "value") element of an association list.
+type Pair struct {
+	Key   Item
+	Value Item
+}
+
+// Strings returns the String elements of a list, in order. A list whose
+// elements are not all strings returns ErrUnsupportedShape; the quote
+// prefix of the list, if any, is irrelevant.
+func (n *Node) Strings() ([]Item, error) { return nil, errs.ErrNotImplemented }
+
+// Pairs returns the elements of a list of ("key" . "value") pairs.
+func (n *Node) Pairs() ([]Pair, error) { return nil, errs.ErrNotImplemented }
+
+// QuoteString makes a Scheme string literal of s, escaping only `"` and `\`.
+func QuoteString(s string) string { return "" }
+
+// Insert returns src with text inserted at off.
+func Insert(src []byte, off int, text []byte) []byte { return nil }
+
+// Remove returns src without the bytes of [start, end).
+func Remove(src []byte, start, end int) []byte { return nil }
+
+// Replace returns src with the bytes of [start, end) replaced by text.
+func Replace(src []byte, start, end int, text []byte) []byte { return nil }
+
+// AppendItem adds item before the list's closing parenthesis, on a new
+// line indented like its last element when the elements are on separate
+// lines, or after one space when they share a line. A comment that ends
+// the last element's line stays above the new item.
+func AppendItem(src []byte, list *Node, item string) ([]byte, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// RemoveItem takes out the list's element at index i together with the
+// whitespace and comments that follow it (those that precede it, when it
+// is the last).
+func RemoveItem(src []byte, list *Node, i int) ([]byte, error) { return nil, errs.ErrNotImplemented }
+
+// ReplaceItem substitutes the list's element at index i by text.
+func ReplaceItem(src []byte, list *Node, i int, text string) ([]byte, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// SetString replaces a String node by the literal of value.
+func SetString(src []byte, node *Node, value string) ([]byte, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+// CommentOut puts ";;" before every line of the node's span, after each
+// line's indentation; Uncomment removes such a prefix. Both refuse nodes
+// that already are, or are not, commented.
+func CommentOut(src []byte, n *Node) ([]byte, error) { return nil, errs.ErrNotImplemented }
+
+// Uncomment reverses CommentOut.
+func Uncomment(src []byte, n *Node) ([]byte, error) { return nil, errs.ErrNotImplemented }
+
+// Imbalance is one unbalanced parenthesis or bracket of a file.
+type Imbalance struct {
+	Line, Col int
+	Message   string
+}
+
+// Balance scans Scheme the way `blue check` does: ( with ) and [ with ],
+// skipping strings, characters, and `;` and #| |# comments. An empty
+// result means balance. It does not report unterminated strings.
+func Balance(src []byte) []Imbalance { return nil }

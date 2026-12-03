@@ -1,0 +1,16 @@
+{
+  "name": "Guix Center",
+  "slug": "guix-center",
+  "identifier": "io.github.shinebreaker.guixcenter",
+  "version": "0.1.0",
+  "copyright": "© 2026 BrokenShine",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "linux": {
+    "maintainer": "BrokenShine <xchai404@gmail.com>",
+    "comment": "Guix System 的控制中心：配置、部署、世代",
+    "categories": ["Settings", "System"],
+    "webview": false
+  },
+  "i18n": { "dir": "locales", "source": "zh-CN" }
+}

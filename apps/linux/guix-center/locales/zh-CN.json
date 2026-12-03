@@ -1,0 +1,11 @@
+{
+  "@@locale": "zh-CN",
+  "appName": "Guix Center",
+  "@appName": { "description": "窗口标题与应用名" },
+  "navDeploy": "部署",
+  "navConfig": "配置",
+  "navFiles": "文件",
+  "navSettings": "设置",
+  "pageNotImplemented": "这一页还在建设中。",
+  "@pageNotImplemented": { "description": "骨架阶段的页面占位" }
+}

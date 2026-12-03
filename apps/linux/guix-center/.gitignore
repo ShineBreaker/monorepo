@@ -1,11 +1,13 @@
-node_modules/
-/dist/
+# build outputs
 /build/
 /.mygo/
-mygo_windows_*.syso
+/guix-center
+/guix-center-helper
+*.syso
 # direnv
-.direnv/
-# Editor
+/.direnv/
+/.envrc.cache
+# editor
 *~
 # OS
 .DS_Store
