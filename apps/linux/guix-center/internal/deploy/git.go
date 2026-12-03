@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package deploy
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func status(g Git, ctx context.Context) ([]GitStatusEntry, error) {
+	out, err := g.run(ctx, nil, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, err
+	}
+	return parseStatus(out)
+}
+
+// parseStatus reads porcelain v2 records, as -z writes them. A renamed
+// or copied entry comes as two records, the new path and then the old
+// one in a record of its own.
+func parseStatus(out []byte) ([]GitStatusEntry, error) {
+	var entries []GitStatusEntry
+	renamed := false
+	for _, record := range strings.Split(string(out), "\x00") {
+		if record == "" || strings.HasPrefix(record, "# ") {
+			continue
+		}
+		if renamed {
+			renamed = false
+			continue
+		}
+		switch record[0] {
+		case '1':
+			fields := strings.SplitN(record, " ", 9)
+			if len(fields) != 9 {
+				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+			}
+			entries = append(entries, statusEntry(fields[1], fields[8]))
+		case '2':
+			fields := strings.SplitN(record, " ", 10)
+			if len(fields) != 10 {
+				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+			}
+			entries = append(entries, statusEntry(fields[1], fields[9]))
+			renamed = true
+		case 'u':
+			fields := strings.SplitN(record, " ", 11)
+			if len(fields) != 11 {
+				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+			}
+			entry := statusEntry(fields[1], fields[10])
+			entry.Unstaged = true
+			entries = append(entries, entry)
+		case '?':
+			if len(record) < 3 {
+				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+			}
+			entries = append(entries, GitStatusEntry{Path: record[2:], Untracked: true})
+		case '!':
+			// Ignored files are not listed.
+		default:
+			return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+		}
+	}
+	return entries, nil
+}
+
+// statusEntry is one entry from its XY code and its path.
+func statusEntry(xy, path string) GitStatusEntry {
+	entry := GitStatusEntry{Path: path}
+	entry.Staged = xy[0] != '.'
+	entry.Unstaged = xy[1] != '.'
+	entry.Deleted = xy[0] == 'D' || xy[1] == 'D'
+	return entry
+}
+
+func gitDiff(g Git, ctx context.Context, path string, staged bool) (string, error) {
+	args := []string{"diff", "--no-color", "--no-ext-diff"}
+	if staged {
+		args = append(args, "--cached")
+	}
+	if path != "" {
+		args = append(args, "--", path)
+	}
+	out, err := g.run(ctx, nil, args...)
+	return string(out), err
+}
+
+func stage(g Git, ctx context.Context, paths ...string) error {
+	_, err := g.run(ctx, nil, append([]string{"add", "--"}, paths...)...)
+	return err
+}
+
+// unstage restores the index entry from HEAD. Before the first commit
+// there is no HEAD to restore from; reset then drops the entries alone,
+// which is the same thing for an index without a parent.
+func unstage(g Git, ctx context.Context, paths ...string) error {
+	_, err := g.run(ctx, nil, append([]string{"restore", "--staged", "--"}, paths...)...)
+	if err == nil {
+		return nil
+	}
+	if headHash(g, ctx) != "" {
+		return err
+	}
+	_, err = g.run(ctx, nil, append([]string{"reset", "-q", "--"}, paths...)...)
+	return err
+}
+
+// commit writes the message in on stdin, so nothing in it is quoted or
+// escaped, and keeps it verbatim, as the interface wrote it.
+func commit(g Git, ctx context.Context, message string) (string, error) {
+	out, err := g.run(ctx, strings.NewReader(message), "commit", "-q", "--cleanup=verbatim", "-F", "-")
+	if err != nil {
+		return "", err
+	}
+	hash, err := head(g, ctx)
+	if err != nil {
+		return "", err
+	}
+	if hash == "" {
+		return "", fmt.Errorf("提交后读不到 HEAD: %s", strings.TrimSpace(string(out)))
+	}
+	return hash, nil
+}
+
+// logField separates the fields of a log line, and logFormat is the
+// git format that writes them; git expands %x00 itself, because an
+// argument cannot hold a NUL byte.
+const (
+	logField  = "\x00"
+	logFormat = "%H%x00%at%x00%s"
+)
+
+func logOf(g Git, ctx context.Context, n int) ([]Commit, error) {
+	// git log refuses an unborn branch; with no commit there is no log.
+	if headHash(g, ctx) == "" {
+		return nil, nil
+	}
+	args := []string{"log", "--format=" + logFormat}
+	if n >= 0 {
+		args = append(args, "-n", strconv.Itoa(n))
+	}
+	args = append(args, "--")
+	out, err := g.run(ctx, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+func parseLog(out []byte) ([]Commit, error) {
+	var commits []Commit
+	for _, line := range strings.Split(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, logField, 3)
+		if len(fields) != 3 {
+			return nil, fmt.Errorf("无法解析 git log 行 %q", line)
+		}
+		seconds, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("git log 时间 %q: %w", fields[1], err)
+		}
+		commits = append(commits, Commit{
+			Hash:    fields[0],
+			When:    time.Unix(seconds, 0),
+			Subject: fields[2],
+		})
+	}
+	return commits, nil
+}
+
+func show(g Git, ctx context.Context, hash string) (string, error) {
+	out, err := g.run(ctx, nil, "show", "--no-color", "--no-ext-diff", "--format=fuller", hash, "--")
+	return string(out), err
+}
+
+func discard(g Git, ctx context.Context, paths ...string) error {
+	_, err := g.run(ctx, nil, append([]string{"restore", "--"}, paths...)...)
+	return err
+}
+
+// headHash is Head: an unreadable HEAD is reported as no commit.
+func headHash(g Git, ctx context.Context) string {
+	hash, err := head(g, ctx)
+	if err != nil {
+		return ""
+	}
+	return hash
+}
+
+func head(g Git, ctx context.Context) (string, error) {
+	out, err := g.run(ctx, nil, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func summary(line string) string { return strings.TrimSpace(line) }
+
+// run runs one git command in Dir with LC_ALL=C and returns its stdout.
+// Stderr goes into the error of a failed command. The environment is a
+// short allowlist, so no ambient GIT_* variable points git at another
+// repository or index.
+func (g Git) run(ctx context.Context, stdin *strings.Reader, args ...string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = g.Dir
+	cmd.Env = append(gitEnv(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), ctxErr)
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return stdout.Bytes(), nil
+}
+
+// gitEnv is what git inherits: enough to find the user's configuration
+// and the ssh agent, nothing more.
+func gitEnv() []string {
+	env := make([]string, 0, 8)
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK", "PATH"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}

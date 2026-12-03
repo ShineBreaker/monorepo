@@ -1,0 +1,351 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package deploy
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// git runs a git command in dir with a fixed environment, for the test's
+// own setup and checks.
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// testRepo is a repository with one commit and a Git value over it. The
+// identity is local, so the test does not read the user's configuration.
+func testRepo(t *testing.T) (Git, string) {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "config", "user.name", "测试")
+	git(t, dir, "config", "user.email", "test@example.invalid")
+	git(t, dir, "config", "commit.gpgsign", "false")
+	git(t, dir, "config", "tag.gpgsign", "false")
+	git(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".hooks"))
+	return Git{Dir: dir}, dir
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func statusOf(t *testing.T, g Git) map[string]GitStatusEntry {
+	t.Helper()
+	entries, err := g.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := make(map[string]GitStatusEntry, len(entries))
+	for _, entry := range entries {
+		if _, ok := byPath[entry.Path]; ok {
+			t.Fatalf("path %q listed twice: %+v", entry.Path, entries)
+		}
+		byPath[entry.Path] = entry
+	}
+	return byPath
+}
+
+func TestGitHeadWithoutCommits(t *testing.T) {
+	g, dir := testRepo(t)
+	if head := g.Head(context.Background()); head != "" {
+		t.Fatalf("Head = %q, want the empty string before the first commit", head)
+	}
+	if commits, err := g.Log(context.Background(), 10); err != nil || len(commits) != 0 {
+		t.Fatalf("Log = %v, %v, want no commits and no error", commits, err)
+	}
+	writeFile(t, filepath.Join(dir, "config.scm"), "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := g.Commit(context.Background(), "feat: 初始提交")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hash) != 40 || strings.Trim(hash, "0123456789abcdef") != "" {
+		t.Fatalf("hash = %q, want 40 hexadecimal characters", hash)
+	}
+	if head := g.Head(context.Background()); head != hash {
+		t.Fatalf("Head = %q, want %q", head, hash)
+	}
+}
+
+func TestGitStatusAndStage(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	entries := statusOf(t, g)
+	entry, ok := entries["config.scm"]
+	if !ok || !entry.Untracked || entry.Staged || entry.Unstaged {
+		t.Fatalf("entry = %+v, want untracked and nothing else", entry)
+	}
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	entry = statusOf(t, g)["config.scm"]
+	if !entry.Staged || entry.Untracked || entry.Unstaged {
+		t.Fatalf("entry = %+v, want staged only", entry)
+	}
+	staged, err := g.Diff(context.Background(), "config.scm", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(staged, "+") || !strings.Contains(staged, "(define %system 1)") {
+		t.Fatalf("staged diff = %q, want the added line", staged)
+	}
+	if err := g.Unstage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	entry = statusOf(t, g)["config.scm"]
+	if !entry.Untracked || entry.Staged {
+		t.Fatalf("entry = %+v, want untracked again", entry)
+	}
+	// All paths, staged or not, when the path is empty.
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := g.Diff(context.Background(), "", true)
+	if err != nil || !strings.Contains(all, "config.scm") {
+		t.Fatalf("diff = %q, %v, want every staged path", all, err)
+	}
+}
+
+func TestGitCommitAndLog(t *testing.T) {
+	g, dir := testRepo(t)
+	writeFile(t, filepath.Join(dir, "config.scm"), "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Add(-time.Minute)
+	// Quotes, a dollar sign, a backtick and a line starting with "-" go
+	// in through stdin and must come back unchanged.
+	message := "feat: 添加 \"引号\" $HOME `cmd`\n\n- 一行以减号开头的正文\n"
+	hash, err := g.Commit(context.Background(), message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := git(t, dir, "cat-file", "commit", hash)
+	if i := strings.Index(stored, "\n\n"); i >= 0 {
+		stored = stored[i+2:]
+	}
+	if stored != message {
+		t.Fatalf("stored message = %q, want it verbatim %q", stored, message)
+	}
+	commits, err := g.Log(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 1 {
+		t.Fatalf("Log = %+v, want one commit", commits)
+	}
+	if commits[0].Hash != hash {
+		t.Errorf("log hash = %q, want %q", commits[0].Hash, hash)
+	}
+	if commits[0].Subject != "feat: 添加 \"引号\" $HOME `cmd`" {
+		t.Errorf("subject = %q", commits[0].Subject)
+	}
+	if commits[0].When.Before(before) || commits[0].When.After(time.Now().Add(time.Minute)) {
+		t.Errorf("when = %v, want the author time", commits[0].When)
+	}
+	if commits, err := g.Log(context.Background(), 0); err != nil || len(commits) != 0 {
+		t.Fatalf("Log(0) = %v, %v, want none", commits, err)
+	}
+	writeFile(t, filepath.Join(dir, "second.scm"), "(define %system 2)\n")
+	if err := g.Stage(context.Background(), "second.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "fix: 第二代\n"); err != nil {
+		t.Fatal(err)
+	}
+	commits, err = g.Log(context.Background(), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(commits) != 2 || commits[0].Subject != "fix: 第二代" || commits[1].Subject != "feat: 添加 \"引号\" $HOME `cmd`" {
+		t.Fatalf("Log(-1) = %+v, want newest first", commits)
+	}
+	if got := Summary(commits[0].Subject); got != "fix: 第二代" {
+		t.Fatalf("Summary = %q", got)
+	}
+}
+
+func TestGitShow(t *testing.T) {
+	g, dir := testRepo(t)
+	writeFile(t, filepath.Join(dir, "config.scm"), "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := g.Commit(context.Background(), "feat: 初始提交")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := g.Show(context.Background(), hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shown, "feat: 初始提交") || !strings.Contains(shown, "+(define %system 1)") {
+		t.Fatalf("show = %q, want the message and the added line", shown)
+	}
+}
+
+func TestGitDiffStagedAndUnstaged(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "(define %system 2)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "(define %system 3)\n")
+	entry := statusOf(t, g)["config.scm"]
+	if !entry.Staged || !entry.Unstaged || entry.Untracked || entry.Deleted {
+		t.Fatalf("entry = %+v, want staged and unstaged", entry)
+	}
+	staged, err := g.Diff(context.Background(), "config.scm", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(staged, "+(define %system 2)") {
+		t.Fatalf("staged diff = %q, want the staged change", staged)
+	}
+	unstaged, err := g.Diff(context.Background(), "config.scm", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unstaged, "+(define %system 3)") {
+		t.Fatalf("unstaged diff = %q, want the working tree change", unstaged)
+	}
+	if !strings.Contains(staged, "-(define %system 1)") {
+		t.Fatalf("staged diff = %q, want the change against HEAD", staged)
+	}
+	if strings.Contains(staged, "%system 3") {
+		t.Fatalf("staged diff = %q, want the working tree change left out", staged)
+	}
+	if !strings.Contains(unstaged, "-(define %system 2)") || strings.Contains(unstaged, "%system 1)") {
+		t.Fatalf("unstaged diff = %q, want only the change against the index", unstaged)
+	}
+}
+
+func TestGitDiscard(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "(define %system 2)\n")
+	if err := g.Discard(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "(define %system 1)\n" {
+		t.Fatalf("file = %q, want the committed content back", data)
+	}
+	if entries := statusOf(t, g); len(entries) != 0 {
+		t.Fatalf("status = %+v, want a clean tree", entries)
+	}
+}
+
+func TestGitDeletedPath(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	entry := statusOf(t, g)["config.scm"]
+	if !entry.Deleted || !entry.Staged {
+		t.Fatalf("entry = %+v, want a staged deletion", entry)
+	}
+	if err := g.Unstage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	entry = statusOf(t, g)["config.scm"]
+	if !entry.Deleted || !entry.Unstaged || entry.Staged {
+		t.Fatalf("entry = %+v, want an unstaged deletion", entry)
+	}
+	if err := g.Discard(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("discard did not restore the deleted file: %v", err)
+	}
+}
+
+func TestGitRename(t *testing.T) {
+	g, dir := testRepo(t)
+	writeFile(t, filepath.Join(dir, "old.scm"), "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "old.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "old.scm"), filepath.Join(dir, "new.scm")); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Stage(context.Background(), "old.scm", "new.scm"); err != nil {
+		t.Fatal(err)
+	}
+	entries := statusOf(t, g)
+	entry, ok := entries["new.scm"]
+	if !ok || !entry.Staged {
+		t.Fatalf("entries = %+v, want the new path staged and the old one left out", entries)
+	}
+	if _, ok := entries["old.scm"]; ok {
+		t.Fatalf("entries = %+v, want the rename's old path left out", entries)
+	}
+}
+
+func TestGitCommandFails(t *testing.T) {
+	g, _ := testRepo(t)
+	if err := g.Stage(context.Background(), "no-such-file.scm"); err == nil {
+		t.Fatal("staging a missing path: want an error")
+	}
+	if _, err := g.Show(context.Background(), "0000000000000000000000000000000000000000"); err == nil {
+		t.Fatal("showing an unknown commit: want an error")
+	}
+	if _, err := g.Log(context.Background(), -1); err != nil {
+		t.Fatalf("Log on a repository without commits: %v", err)
+	}
+}
