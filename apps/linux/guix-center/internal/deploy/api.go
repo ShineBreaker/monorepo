@@ -11,10 +11,7 @@ package deploy
 
 import (
 	"context"
-	"strings"
 	"time"
-
-	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // Step is one stage of the pipeline.
@@ -44,11 +41,11 @@ type Plan struct {
 }
 
 // Timemachine wraps a guix subcommand in the lock's time-machine.
-func (p Plan) Timemachine(args ...string) []string { return nil }
+func (p Plan) Timemachine(args ...string) []string { return timemachine(p, args...) }
 
 // Command returns the argv of a step. Step Check runs no command and
 // returns nil.
-func (p Plan) Command(s Step) []string { return nil }
+func (p Plan) Command(s Step) []string { return command(p, s) }
 
 // Outcome is one finished step.
 type Outcome struct {
@@ -75,15 +72,15 @@ type Runner interface {
 // all of them. Step Check runs the caller's check function, so that the
 // model's own parse and balance results count.
 func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func(ctx context.Context) Outcome, done func(Outcome)) ([]Outcome, error) {
-	return nil, errs.ErrNotImplemented
+	return pipeline(ctx, plan, steps, r, check, done, defaultDeps)
 }
 
 // Diff is a unified diff of two texts, with n lines of context.
-func Diff(a, b []byte, n int) string { return "" }
+func Diff(a, b []byte, n int) string { return diff(a, b, n) }
 
 // DiffFiles is Diff of two files, read as UTF-8 and compared by lines;
 // a missing file is an error.
-func DiffFiles(a, b string, n int) (string, error) { return "", errs.ErrNotImplemented }
+func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }
 
 // Pending says what applying would change: the diff of the bundle that
 // would be built now against the current generation's configuration.scm,
@@ -98,7 +95,7 @@ type Pending struct {
 // PendingOf computes Pending from the two pairs of paths; an empty
 // current path (no generation yet) means everything is pending.
 func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error) {
-	return Pending{}, errs.ErrNotImplemented
+	return pendingOf(bundle, current, homeBundle, homeCurrent)
 }
 
 // GitStatus is one changed path of the repository.
@@ -117,42 +114,38 @@ type Git struct {
 }
 
 // Status lists the changed paths.
-func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) {
-	return nil, errs.ErrNotImplemented
-}
+func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) { return status(g, ctx) }
 
 // Diff is the diff of a path: staged when staged, else unstaged; all
 // paths when path is "".
 func (g Git) Diff(ctx context.Context, path string, staged bool) (string, error) {
-	return "", errs.ErrNotImplemented
+	return gitDiff(g, ctx, path, staged)
 }
 
 // Stage and Unstage add or remove paths from the index.
-func (g Git) Stage(ctx context.Context, paths ...string) error { return errs.ErrNotImplemented }
+func (g Git) Stage(ctx context.Context, paths ...string) error { return stage(g, ctx, paths...) }
 
 // Unstage reverses Stage.
-func (g Git) Unstage(ctx context.Context, paths ...string) error { return errs.ErrNotImplemented }
+func (g Git) Unstage(ctx context.Context, paths ...string) error { return unstage(g, ctx, paths...) }
 
 // Commit commits the index with message; signing follows the
 // repository's configuration. It returns the new commit's hash.
 func (g Git) Commit(ctx context.Context, message string) (string, error) {
-	return "", errs.ErrNotImplemented
+	return commit(g, ctx, message)
 }
 
 // Log lists the last n commits: hash, subject, author time.
-func (g Git) Log(ctx context.Context, n int) ([]Commit, error) { return nil, errs.ErrNotImplemented }
+func (g Git) Log(ctx context.Context, n int) ([]Commit, error) { return logOf(g, ctx, n) }
 
 // Show is the diff of a commit.
-func (g Git) Show(ctx context.Context, hash string) (string, error) {
-	return "", errs.ErrNotImplemented
-}
+func (g Git) Show(ctx context.Context, hash string) (string, error) { return show(g, ctx, hash) }
 
 // Discard restores the working tree's paths from the index; the
 // interface asks for confirmation first.
-func (g Git) Discard(ctx context.Context, paths ...string) error { return errs.ErrNotImplemented }
+func (g Git) Discard(ctx context.Context, paths ...string) error { return discard(g, ctx, paths...) }
 
 // Head is the current commit's hash, "" with no commits.
-func (g Git) Head(ctx context.Context) string { return "" }
+func (g Git) Head(ctx context.Context) string { return headHash(g, ctx) }
 
 // Commit is one entry of the log.
 type Commit struct {
@@ -162,4 +155,4 @@ type Commit struct {
 }
 
 // Summary is the one-line subject of a git log line.
-func Summary(line string) string { return strings.TrimSpace(line) }
+func Summary(line string) string { return summary(line) }

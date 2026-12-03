@@ -141,6 +141,13 @@ sidecar 文件：`source/machines.scm`（机器档案库，`%machine-profiles` +
 | 电源档位 | `powerprofilesctl get` | 即时 | tuned-ppd 提供 D-Bus 接口 |
 | 网络 | `nmcli` | 即时 | 可信 WiFi 名单在 `wifi-trust.age`，需 age 私钥 |
 
+### 3.5 部署命令与特权白名单（2026-12-04 实测）
+
+- `guix system delete-generations` 的参数接受显式世代号（逗号分隔）、时长（如 `30d`）或省略；省略时删除除当前代以外的全部，当前代与第 0 代永不删除（本机 `guix.texi`，`guix-6670d25`）。`blue rebuild` 先算出超出保留数的世代号，再用显式列表调用一次。
+- `guix home reconfigure` 不需要 root：`blue home` 直接调用；`blue rebuild` 里 Home 层内嵌在系统配置中，由 `system reconfigure` 一并生效。本仓库的特权白名单没有 `home` 条目，部署页的 Home 步骤走非特权作业。
+- 本机 guix 入口解析后都叫 `guix-command`：`~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都是符号链接，`filepath.EvalSymlinks` 之后得到 `/gnu/store/<hash>-guix-command`；guix 包输出里的 `…/bin/guix` 是普通文件。`priv.Request.Validate` 先解析符号链接再按 basename 认程序，因此前两种路径被判为不在白名单内。
+- `git log --format` 里要用 `%x00` 写字段分隔符；命令行参数不能含 NUL 字节，`fork/exec` 会报 `invalid argument`。`git commit -F -` 配 `--cleanup=verbatim` 原样保存标准输入的内容，含引号、反引号与以 `-` 开头的行。
+
 ## 4. polkit 提权在本机的可行性
 
 | 事实 | 证据 |
