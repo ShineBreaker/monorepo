@@ -56,12 +56,15 @@ type Runner struct {
 // Start runs job. The returned lines are dropped beyond a bounded
 // queue when nobody reads them, so a fast command never grows memory;
 // the log file keeps everything. Jobs run with LC_ALL=C.
-func (r *Runner) Start(ctx context.Context, job Job) (*Handle, error) { return nil, io.EOF }
+func (r *Runner) Start(ctx context.Context, job Job) (*Handle, error) {
+	h, _, err := r.start(ctx, job, nil)
+	return h, err
+}
 
 // Run is Start waited to the end, returning the output and the result.
 func (r *Runner) Run(ctx context.Context, job Job) ([]byte, Result, error) {
-	return nil, Result{}, io.EOF
+	return r.run(ctx, job)
 }
 
 // History lists the logs kept, newest first.
-func (r *Runner) History() ([]string, error) { return nil, io.EOF }
+func (r *Runner) History() ([]string, error) { return r.history() }

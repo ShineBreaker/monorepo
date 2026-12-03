@@ -47,6 +47,7 @@ Native UI 的编程纪律（`.agents/skills/mygo-maintenance/SKILL.md`）：视�
 | Native UI 窗口 | **成功** | `examples/counter-native` 编译后运行 4 秒仍存活，窗口创建无报错；GTK 3 由 `~/.guix-home/profile/lib` 提供，Mesa 26.2.6 提供 OpenGL |
 | WebKitGTK 是否在 store | 在，但不在任何 profile 的 lib 目录 | `nix-ld-services` 的 `webkitgtk`/`webkitgtk-for-gtk3` 与 LZSync 把它们拉进了 store |
 | polkit / pkexec / sudo | 都在 | `/run/privileged/bin/{sudo,pkexec,polkit-agent-helper-1}`；`sudo -n true` 需要密码；root 密码锁定 |
+| `guix` 的 profile 入口 | 指向单个自包含 store 项 | `~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都解析到 `/gnu/store/<hash>-guix-command`，它是一个文件而不是 store 项里的 `bin/guix`；按解析后的文件名识别程序的白名单会因此拒绝 guix |
 | `herd` 用户级 | 可用 | `herd status` 列出用户 Shepherd 服务 |
 | `herd` 系统级 | 需 root | `herd -s /var/run/shepherd/socket status` 报权限不够 |
 | Orca CLI | 在线 | `ORCA_CLI_COMMAND` 指向 `~/.config/orca/linux-orca-cli-shim/orca`，`status --json` 返回 runtime ready |
@@ -153,6 +154,25 @@ sidecar 文件：`source/machines.scm`（机器档案库，`%machine-profiles` +
 | PAM `polkit-1` 指纹在前 | `config.org` 的 `fingerprint-pam` 把 `pam_fprintd.so` 以 `sufficient` 插到 `polkit-1` 的 auth 链首位 |
 
 结论：`.policy` 用 `auth_admin_keep`，wheel 用户用自己的密码或指纹即可；助手二进制需与 `.policy` 同在一个 store 输出，策略里用 `$out` 写入 `exec.path`；polkit 不可用时的兜底是应用内密码框 + `sudo -S`，两条路径走同一个助手。
+
+### 4.1 pkexec 121 的失败消息
+
+`pkexec` 没有运行程序时以 126 或 127 退出，stderr 的句子区分两种情况：polkit 本身不可用时切到密码框；用户取消或授权被拒是最终结果。证据是 `/run/privileged/bin/pkexec`（版本 121）里的字符串。
+
+| 消息 | 分类 |
+|---|---|
+| `Error executing command as another user: No authentication agent found.` | polkit 不可用 |
+| `Error getting authority: …` | polkit 不可用 |
+| `Error checking for authorization …` | polkit 不可用 |
+| `Error creating textual authentication agent` / `Error registering local authentication agent` | polkit 不可用 |
+| `The value for the SHELL variable was not found in the /etc/shells file` | polkit 不可用 |
+| `pkexec must be setuid root` | polkit 不可用 |
+| `Error executing command as another user: Request dismissed` | 用户取消 |
+| `Error executing command as another user: Not authorized` | 授权被拒 |
+
+助手自己拒绝请求时也以 126 退出，消息以 `guix-center-helper:` 开头；客户端只把 pkexec 的 126/127 当提权失败，其余退出码是命令的结果。
+
+兜底的 sudo 用 `-S -p ''` 从标准输入第一行读密码，三次错误后停止；`sudo: a password is required` 表示免密凭证已过期，`Sorry, try again.` 与 `sudo: N incorrect password attempt` 表示密码错误，`… is not in the sudoers file` 表示用户不能用 sudo。sudo 经终端运行命令，输出里的换行可能带 `\r`。
 
 ## 5. v2 的三个事实（纯 Scheme 模块、打包、在线目录）
 

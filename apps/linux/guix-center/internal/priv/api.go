@@ -12,9 +12,6 @@ package priv
 import (
 	"context"
 	"io"
-	"strings"
-
-	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // Mode chooses how privilege is obtained.
@@ -53,7 +50,7 @@ type Result struct {
 }
 
 // Helper returns the helper path beside the running executable.
-func Helper() string { return "" }
+func Helper() string { return helperPath() }
 
 // Run executes req with root privileges, streaming the command's output
 // to out. The request is validated before anything is asked for. With
@@ -61,12 +58,9 @@ func Helper() string { return "" }
 // daemon absent, policy missing) leads to the password dialog; a user
 // who cancels the polkit dialog gets ErrElevationDenied with no fallback.
 func (c *Client) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
-	return Result{}, errs.ErrNotImplemented
+	return c.run(ctx, req, out)
 }
 
 // polkitUnusable tells whether pkexec's stderr means polkit cannot be
 // used at all, as against the user having cancelled the dialog.
-func polkitUnusable(stderr string) bool {
-	return strings.Contains(stderr, "No authentication agent found") ||
-		strings.Contains(stderr, "not authorized") && strings.Contains(stderr, "polkit")
-}
+func polkitUnusable(stderr string) bool { return pkKindOf(stderr) == pkUnusable }
