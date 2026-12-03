@@ -1,0 +1,12 @@
+node_modules/
+/dist/
+/build/
+/.mygo/
+mygo_windows_*.syso
+# direnv
+.direnv/
+# Editor
+*~
+# OS
+.DS_Store
+Thumbs.db
