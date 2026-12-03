@@ -86,7 +86,7 @@ func TestLoadMinimalExample(t *testing.T) {
 		title string
 	}{
 		{"modules/packages/guix/desktop.scm#%desktop-packages", Packages, "桌面应用"},
-		{"modules/services/guix/ssh.scm#%ssh-services", Services, "%ssh-services"},
+		{"modules/services/guix/ssh.scm#%ssh-services", Services, "SSH 服务（频道 guix，分类 ssh）。文件头部就是它需要的导入。"},
 		{"channels.scm#channels", Channels, "频道"},
 	}
 	for _, test := range tests {
@@ -268,12 +268,12 @@ func TestLoadRepo(t *testing.T) {
 		{"modules/packages/guix/base.scm#%base-packages", Packages, System, true, "base", "基础软件包。", 2, 0, 0},
 		{"modules/packages/guix/desktop.scm#%desktop-packages", Packages, System, false, "desktop", "桌面应用", 3, 0, 0},
 		{"modules/packages/guix/symbols.scm#%symbol-packages", Packages, System, false, "symbols", "变量形式的包集合。", 1, 0, 0},
-		{"modules/services/guix/base.scm#%base-services", Services, System, true, "base", "%base-services", 0, 2, 0},
-		{"modules/services/guix/ssh.scm#%ssh-services", Services, System, false, "ssh", "%ssh-services", 0, 1, 0},
+		{"modules/services/guix/base.scm#%base-services", Services, System, true, "base", "基础服务。", 0, 2, 0},
+		{"modules/services/guix/ssh.scm#%ssh-services", Services, System, false, "ssh", "SSH 服务（频道 guix，分类 ssh）。文件头部就是它需要的导入。", 0, 1, 0},
 		{"modules/services/guix/web.scm#%web-services", Services, System, false, "web", "Web 服务（没有 use-modules，用来测自动补齐）。", 0, 1, 0},
 		{"modules/packages/guix/home.scm#%home-base-packages", Packages, Home, true, "home", "Home 基础软件包。", 1, 0, 0},
-		{"modules/services/guix/home-base.scm#%home-base-services", Services, Home, true, "home-base", "%home-base-services", 0, 0, 0},
-		{"modules/services/guix/home-ssh.scm#%home-ssh-services", Services, Home, false, "home-ssh", "%home-ssh-services", 0, 1, 0},
+		{"modules/services/guix/home-base.scm#%home-base-services", Services, Home, true, "home-base", "Home 基础服务。", 0, 0, 0},
+		{"modules/services/guix/home-ssh.scm#%home-ssh-services", Services, Home, false, "home-ssh", "Home SSH 服务。", 0, 1, 0},
 		{"config.scm#%system/users", Users, System, false, "", "users", 1, 0, 0},
 		{"channels.scm#channels", Channels, Shared, false, "", "频道", 1, 0, 0},
 	}

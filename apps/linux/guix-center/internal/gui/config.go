@@ -150,10 +150,13 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 		})
 		for _, g := range col.Groups {
 			if g.Label != "" {
-				ui.Text(c, g.Label).FontSize(12).Bold().TextColor(t.TextMuted)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
+					ui.Text(c, g.Label).FontSize(11).Bold().TextColor(t.Accent)
+					ui.Divider(c).Grow(1)
+				})
 			}
 			for _, it := range g.Items {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
 					if kind == "services" {
 						on := it.On
 						if ui.Switch(c, &on).Changed() {

@@ -19,6 +19,7 @@ func inferCollections(m *Model, envs []*environment) {
 		if f == nil || f.Src == nil {
 			continue
 		}
+		var fileCols []*Collection
 		for _, form := range f.Src.Root.Forms() {
 			name, ok := defineName(form)
 			if !ok {
@@ -33,6 +34,17 @@ func inferCollections(m *Model, envs []*environment) {
 			if !ok {
 				continue
 			}
+			fileCols = append(fileCols, c)
+		}
+		// 一个文件只载一个集合时，define 上没有 ";;;" 注释就用文件头的：
+		// 模块文件的惯用写法是把集合的标题写在 define-module 之前。
+		if len(fileCols) == 1 && fileCols[0].Title == fileCols[0].Define {
+			if head := fileLeadingDoc(f.Src); head != "" {
+				fileCols[0].Title = strings.SplitN(head, "\n", 2)[0]
+				fileCols[0].Doc = head
+			}
+		}
+		for _, c := range fileCols {
 			m.Collections = append(m.Collections, *c)
 		}
 	}
@@ -1142,6 +1154,33 @@ func titleFor(doc, define string) string {
 		}
 	}
 	return define
+}
+
+// fileLeadingDoc returns the ";;;" comment block at the head of a file,
+// skipping the define-module form and whitespace: a module file that
+// holds one collection usually carries the collection's title there.
+func fileLeadingDoc(src *sexp.Source) string {
+	if src == nil {
+		return ""
+	}
+	var lines []string
+	for _, child := range src.Root.Children {
+		switch child.Kind {
+		case sexp.Whitespace:
+			if len(lines) > 0 && strings.Count(child.Text, "\n") > 1 {
+				return strings.Join(lines, "\n")
+			}
+		case sexp.Comment:
+			if !strings.HasPrefix(child.Text, ";;;") {
+				return strings.Join(lines, "\n")
+			}
+			lines = append(lines, cleanDocComment(child.Text))
+		default:
+			// the define-module form ends the header; anything else too
+			return strings.Join(lines, "\n")
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func groupsFor(list *sexp.Node) []Group {
