@@ -187,12 +187,13 @@ func (s AppSource) Collections() []Collection {
 			vm.Groups = groupsOf(col, func(i int) Item {
 				n := col.Services[i]
 				name := serviceHead(n)
+				display := strings.TrimSuffix(name, "-service-type")
 				on := !commented(n)
 				note := ""
 				if d := descriptorOf(m, name); d != "" {
 					note = d
 				}
-				return Item{Text: name, Note: note, On: on}
+				return Item{Text: display, Note: note, On: on}
 			}, len(col.Services))
 		}
 		out = append(out, vm)
@@ -247,7 +248,18 @@ func installedNames(snap *guixstate.Snapshot) map[string]string {
 	return out
 }
 
-func serviceHead(n *sexp.Node) string { return n.Head() }
+// serviceHead 是服务条目的类型名：(service openssh-service-type …)
+// 取第二个元素；simple-service 之类取头加名字。
+func serviceHead(n *sexp.Node) string {
+	forms := n.Forms()
+	if len(forms) >= 2 && forms[0].Text == "service" {
+		return forms[1].Text
+	}
+	if len(forms) >= 3 && forms[0].Text == "simple-service" {
+		return forms[1].Text + " (" + forms[2].Text + ")"
+	}
+	return n.Head()
+}
 
 // commented reports whether a service entry is out; the model lists only
 // the entries that are in, so this is false until toggles are linked to

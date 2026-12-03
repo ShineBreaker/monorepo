@@ -136,7 +136,14 @@ func (s *Shell) pageServices(c *ui.Context) {
 // switch, and the layer badge.
 func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 	t := c.Theme()
-	card(c, col.Title, col.Doc, func() {
+	doc := col.Doc
+	if doc == col.Title || strings.SplitN(doc, "\n", 2)[0] == col.Title {
+		doc = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(doc, col.Title), "\n"))
+		if idx := strings.Index(doc, "\n"); idx >= 0 {
+			doc = strings.TrimSpace(doc[idx+1:])
+		}
+	}
+	card(c, col.Title, doc, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			chip(c, locales.LayerName(col.Layer), "")
 			chip(c, locales.KindName(col.Kind), "")
