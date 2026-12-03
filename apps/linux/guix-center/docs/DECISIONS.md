@@ -24,3 +24,13 @@
 | A-14 | 2026-12-05 | 语言 zh-CN 为主、en 为辅；视觉参考 Windows 11 设置 | 用户裁决 |
 | A-15 | 2026-12-05 | 结构化编辑 fail-closed，最小字节替换，原子写，写前 sha256 复核 | 配置文件是用户的真相，不能被工具弄坏 |
 | A-16 | 2026-12-05 | 对当前 `Guix-configs` 的拆分是独立工作流，验收为新旧布局 derivation 哈希一致 | 软件不依赖某个仓库的拆分进度 |
+
+## A-17 集成期裁决（2026-12-04）
+
+1. `config.CreateCollection` 返回 `[]Change`：新文件 + 入口接入等全部改动（W4 报告后裁决，已改 api.go）。
+2. SPEC §9.2 修订：用户取消 polkit 对话框即 `ErrElevationDenied`，不触发密码框兜底（与 api.go 一致）。
+3. `priv` 白名单接受 `/gnu/store/<hash>-guix-command` 作为 guix（W2 裁决落地）。
+4. Home 步骤（`guix home reconfigure`）不需 root，走非特权 runner；用户 shepherd 的 herd 操作同理（用户自己的 socket 即访问控制），白名单不加 herd 用户条目。
+5. `Plan.Post` 后置动作不自动套 time-machine；需要锁定的由调用方用 `plan.Timemachine` 包装。
+6. 密码框接线：`priv.Client.Ask` 回调阻塞作业 goroutine，app 暴露 `PasswordRequest`/`AnswerPassword` 给界面，事件 `PasswordNeeded` 触发弹窗。
+7. bundle 产物写 `<repo>/tmp/`；界面把 `tmp/` 从 git 面板过滤；`.gitignore` 建议以 Issue 形式提示（W7），不自动改用户文件。
