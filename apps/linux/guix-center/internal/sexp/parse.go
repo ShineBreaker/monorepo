@@ -816,6 +816,27 @@ func listValue(n *Node) *Node {
 	return nil
 }
 
+// dataForms returns the list's data elements: its forms without a
+// leading `list` constructor, which Strings, Pairs and the item edits
+// count past.
+func dataForms(list *Node) []*Node {
+	forms := formsOf(list)
+	if len(forms) > 0 && forms[0].Kind == Symbol && forms[0].Text == "list" {
+		return forms[1:]
+	}
+	return forms
+}
+
+// dataStart is where the list's data begins: after a `list` head, else
+// after the open parenthesis.
+func dataStart(list *Node) int {
+	forms := formsOf(list)
+	if len(forms) > 0 && forms[0].Kind == Symbol && forms[0].Text == "list" {
+		return forms[0].End
+	}
+	return list.Open + 1
+}
+
 // Strings returns the String elements of a list, in order. A list whose
 // elements are not all strings returns ErrUnsupportedShape; the quote
 // prefix of the list, if any, is irrelevant.
@@ -824,7 +845,7 @@ func stringsOf(n *Node) ([]Item, error) {
 	if list == nil {
 		return nil, fmt.Errorf("不是列表: %w", errs.ErrUnsupportedShape)
 	}
-	forms := formsOf(list)
+	forms := dataForms(list)
 	items := make([]Item, 0, len(forms))
 	for i, c := range forms {
 		if c.Kind != String {
@@ -845,7 +866,7 @@ func pairsOf(n *Node) ([]Pair, error) {
 	if list == nil {
 		return nil, fmt.Errorf("不是列表: %w", errs.ErrUnsupportedShape)
 	}
-	forms := formsOf(list)
+	forms := dataForms(list)
 	pairs := make([]Pair, 0, len(forms))
 	for i, c := range forms {
 		if c.Kind != List {

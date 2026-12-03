@@ -65,9 +65,13 @@ func appendItem(src []byte, list *Node, item string) ([]byte, error) {
 	if err := checkList(src, list); err != nil {
 		return nil, err
 	}
-	elems := formsOf(list)
+	elems := dataForms(list)
 	if len(elems) == 0 {
-		return insertBytes(src, list.Open+1, []byte(item)), nil
+		at := dataStart(list)
+		if at > list.Open+1 {
+			return insertBytes(src, at, []byte(" "+item)), nil
+		}
+		return insertBytes(src, at, []byte(item)), nil
 	}
 	last := elems[len(elems)-1]
 	if last.Start < list.Open || last.End > list.Close {
@@ -145,12 +149,12 @@ func removeItem(src []byte, list *Node, i int) ([]byte, error) {
 	if err := checkList(src, list); err != nil {
 		return nil, err
 	}
-	elems := formsOf(list)
+	elems := dataForms(list)
 	if i < 0 || i >= len(elems) {
 		return nil, fmt.Errorf("第 %d 项不存在: %w", i, errs.ErrNotFound)
 	}
 	if len(elems) == 1 {
-		return removeBytes(src, list.Open+1, list.Close), nil
+		return removeBytes(src, dataStart(list), list.Close), nil
 	}
 	if i < len(elems)-1 {
 		return removeBytes(src, elems[i].Start, elems[i+1].Start), nil
@@ -163,7 +167,7 @@ func replaceItem(src []byte, list *Node, i int, text string) ([]byte, error) {
 	if err := checkList(src, list); err != nil {
 		return nil, err
 	}
-	elems := formsOf(list)
+	elems := dataForms(list)
 	if i < 0 || i >= len(elems) {
 		return nil, fmt.Errorf("第 %d 项不存在: %w", i, errs.ErrNotFound)
 	}
@@ -181,9 +185,13 @@ func setString(src []byte, node *Node, value string) ([]byte, error) {
 	return replaceBytes(src, node.Start, node.End, []byte(quoteString(value))), nil
 }
 
-// CommentOut puts ";;" before every line of the node's span, after each
-// line's indentation; Uncomment removes such a prefix. Both refuse nodes
-// that already are, or are not, commented.
+// CommentOut disables the form n in src. When n owns whole lines, nothing
+// but blanks before its first line's start and nothing but blanks or a
+// comment after its last line's end, each of its lines gets ";;" after its
+// indentation, the style of the configuration's toggles; otherwise n is
+// wrapped in a #| … |# block comment, which is valid anywhere a form is.
+// The result parses with a Comment node in n's place whose Start and End
+// are the span Uncomment takes.
 func commentOut(src []byte, n *Node) ([]byte, error) {
 	if err := checkSpan(src, n); err != nil {
 		return nil, err
@@ -191,82 +199,81 @@ func commentOut(src []byte, n *Node) ([]byte, error) {
 	if n.Kind == Comment {
 		return nil, fmt.Errorf("节点已经是注释: %w", errs.ErrValidation)
 	}
-	firstStart := lineStartAt(src, n.Start)
-	firstEnd := lineEndAt(src, firstStart)
-	firstText := firstNonBlank(src, firstStart, firstEnd)
-	if firstText <= n.Start && firstText+1 < len(src) &&
-		src[firstText] == ';' && src[firstText+1] == ';' {
+	if first := firstNonBlank(src, lineStartAt(src, n.Start), n.End); first < n.End && first+1 < len(src) && src[first] == ';' && src[first+1] == ';' {
 		return nil, fmt.Errorf("节点已经注释: %w", errs.ErrValidation)
 	}
-	if n.Start+1 < len(src) && src[n.Start] == ';' && src[n.Start+1] == ';' {
-		return nil, fmt.Errorf("节点已经注释: %w", errs.ErrValidation)
+	if !ownsLines(src, n) {
+		out := insertBytes(src, n.End, []byte("|#"))
+		return insertBytes(out, n.Start, []byte("#|")), nil
 	}
-
 	var positions []int
-	first := true
-	for ls := firstStart; ls < n.End; ls = lineEndAt(src, ls) + 1 {
-		le := lineEndAt(src, ls)
-		ins := firstNonBlank(src, ls, le)
-		if first && ins < n.Start {
-			ins = n.Start
-		}
+	for ls := lineStartAt(src, n.Start); ls < n.End; ls = lineEndAt(src, ls) + 1 {
+		ins := firstNonBlank(src, ls, lineEndAt(src, ls))
 		positions = append(positions, ins)
-		first = false
-		if le >= len(src) {
-			break
-		}
 	}
 	out := clone(src)
 	for k := len(positions) - 1; k >= 0; k-- {
-		out = insertBytes(out, positions[k], []byte(";;"))
+		out = insertBytes(out, positions[k], []byte(";; "))
 	}
-	// 插入后把 End 移到返回文本中的对应位置，同一个节点可直接交给 Uncomment。
-	n.End += 2 * len(positions)
 	return out, nil
 }
 
-// Uncomment reverses CommentOut.
-func uncomment(src []byte, n *Node) ([]byte, error) {
-	if err := checkSpan(src, n); err != nil {
-		return nil, err
+// ownsLines reports whether nothing but blanks precedes n on its first
+// line and nothing but blanks or a comment follows it on its last.
+func ownsLines(src []byte, n *Node) bool {
+	if !allBlank(src[lineStartAt(src, n.Start):n.Start]) {
+		return false
 	}
-	firstStart := lineStartAt(src, n.Start)
-	firstEnd := lineEndAt(src, firstStart)
-	firstText := firstNonBlank(src, firstStart, firstEnd)
-	prefix := firstText
-	if prefix+1 >= len(src) || src[prefix] != ';' || src[prefix+1] != ';' || prefix > n.Start {
-		if n.Start+1 < len(src) && src[n.Start] == ';' && src[n.Start+1] == ';' {
-			prefix = n.Start
-		} else {
-			return nil, fmt.Errorf("节点未注释: %w", errs.ErrValidation)
-		}
-	}
+	last := n.End - 1
+	le := lineEndAt(src, last)
+	rest := src[n.End:le]
+	return allBlank(rest) || (len(rest) > 0 && rest[0] == ';')
+}
 
+// Uncomment reverses CommentOut on the commented span [start, end) of
+// src: a #| … |# block loses its delimiters, or every line of the span
+// loses the ";;" after its indentation. Any other span is ErrValidation.
+func uncomment(src []byte, start, end int) ([]byte, error) {
+	if start < 0 || end > len(src) || start+2 > end {
+		return nil, fmt.Errorf("区间无效: %w", errs.ErrValidation)
+	}
+	if string(src[start:start+2]) == "#|" && string(src[end-2:end]) == "|#" {
+		out := removeBytes(src, end-2, end)
+		return removeBytes(out, start, start+2), nil
+	}
 	var positions []int
-	first := true
-	for ls := firstStart; ls < n.End; ls = lineEndAt(src, ls) + 1 {
-		le := lineEndAt(src, ls)
-		ins := firstNonBlank(src, ls, le)
-		if first {
-			ins = prefix
-			first = false
+	for ls := lineStartAt(src, start); ls < end; ls = lineEndAt(src, ls) + 1 {
+		if lineStartAt(src, ls) >= end {
+			break
 		}
-		if ins+1 >= len(src) || src[ins] != ';' || src[ins+1] != ';' {
+		ins := firstNonBlank(src, ls, lineEndAt(src, ls))
+		if ins+1 >= len(src) || ins >= end || src[ins] != ';' || src[ins+1] != ';' {
 			line, col := offsetLineCol(lineOffsets(src), len(src), ls)
 			return nil, fmt.Errorf("第 %d 行第 %d 列缺少 ;; 前缀: %w", line, col, errs.ErrValidation)
 		}
-		positions = append(positions, ins)
-		if le >= len(src) {
+		width := 2
+		if ins+2 < end && src[ins+2] == ' ' {
+			width = 3
+		}
+		positions = append(positions, ins, ins+width)
+		if lineEndAt(src, ls) >= len(src) {
 			break
 		}
 	}
 	out := clone(src)
-	for k := len(positions) - 1; k >= 0; k-- {
-		out = removeBytes(out, positions[k], positions[k]+2)
+	for k := len(positions) - 2; k >= 0; k -= 2 {
+		out = removeBytes(out, positions[k], positions[k+1])
 	}
-	// 移除前缀后把 End 移回未注释文本中的位置。
-	n.End -= 2 * len(positions)
 	return out, nil
+}
+
+func allBlank(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' && c != '\r' {
+			return false
+		}
+	}
+	return true
 }
 
 func checkSpan(src []byte, n *Node) error {

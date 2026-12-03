@@ -98,12 +98,14 @@ type Pair struct {
 	Value Item
 }
 
-// Strings returns the String elements of a list, in order. A list whose
-// elements are not all strings returns ErrUnsupportedShape; the quote
-// prefix of the list, if any, is irrelevant.
+// Strings returns the String elements of a list, in order, past a
+// leading `list` constructor. A list whose data elements are not all
+// strings returns ErrUnsupportedShape; the quote prefix of the list, if
+// any, is irrelevant.
 func (n *Node) Strings() ([]Item, error) { return stringsOf(n) }
 
-// Pairs returns the elements of a list of ("key" . "value") pairs.
+// Pairs returns the data elements of a list of ("key" . "value") pairs,
+// past a leading `list` constructor.
 func (n *Node) Pairs() ([]Pair, error) { return pairsOf(n) }
 
 // QuoteString makes a Scheme string literal of s, escaping only `"` and `\`.
@@ -123,14 +125,15 @@ func Replace(src []byte, start, end int, text []byte) []byte {
 // AppendItem adds item before the list's closing parenthesis, on a new
 // line indented like its last element when the elements are on separate
 // lines, or after one space when they share a line. A comment that ends
-// the last element's line stays above the new item.
+// the last element's line stays above the new item. Items are the list's
+// data elements: a leading `list` constructor is not one, as in Strings.
 func AppendItem(src []byte, list *Node, item string) ([]byte, error) {
 	return appendItem(src, list, item)
 }
 
-// RemoveItem takes out the list's element at index i together with the
-// whitespace and comments that follow it (those that precede it, when it
-// is the last).
+// RemoveItem takes out the list's data element at index i together with
+// the whitespace and comments that follow it (those that precede it,
+// when it is the last).
 func RemoveItem(src []byte, list *Node, i int) ([]byte, error) { return removeItem(src, list, i) }
 
 // ReplaceItem substitutes the list's element at index i by text.
@@ -143,13 +146,20 @@ func SetString(src []byte, node *Node, value string) ([]byte, error) {
 	return setString(src, node, value)
 }
 
-// CommentOut puts ";;" before every line of the node's span, after each
-// line's indentation; Uncomment removes such a prefix. Both refuse nodes
-// that already are, or are not, commented.
+// CommentOut disables the form n. When n owns whole lines (blanks only
+// before it on its first line, blanks or a comment after it on its
+// last), each of its lines gets ";;" after its indentation, the style of
+// the configuration's toggles; otherwise n is wrapped in a #| … |# block
+// comment. The result parses with a Comment node in n's place whose Start
+// and End are the span Uncomment takes. A node that is already commented
+// is ErrValidation.
 func CommentOut(src []byte, n *Node) ([]byte, error) { return commentOut(src, n) }
 
-// Uncomment reverses CommentOut.
-func Uncomment(src []byte, n *Node) ([]byte, error) { return uncomment(src, n) }
+// Uncomment reverses CommentOut on the commented span [start, end) of
+// src: a #| … |# block loses its delimiters, or every line of the span
+// loses its ";;" and one following blank after its indentation. Any
+// other span is ErrValidation.
+func Uncomment(src []byte, start, end int) ([]byte, error) { return uncomment(src, start, end) }
 
 // Imbalance is one unbalanced parenthesis or bracket of a file.
 type Imbalance struct {
