@@ -80,7 +80,7 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 	if packageItemsAreStrings(c) {
 		item = sexp.QuoteString(spec)
 	}
-	updated, err := appendElement(data, c.Node, item)
+	updated, err := insertCollectionItem(data, c.Node, item)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +119,9 @@ func validSymbolToken(token string) bool {
 }
 
 func packageItemsAreStrings(c *Collection) bool {
+	if len(c.Items) > 0 {
+		return c.Items[0].Node.Kind == sexp.String
+	}
 	nodes := dataNodes(c.Node)
 	if len(nodes) == 0 {
 		// A literal (list) is the variable-list form; an empty quoted
@@ -136,7 +139,7 @@ func (m *Model) addString(collID, value string) ([]Change, error) {
 	if c.Kind != Strings {
 		return nil, fmt.Errorf("%s 不是字符串清单: %w", collID, errs.ErrUnsupportedShape)
 	}
-	updated, err := appendElement(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
+	updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +179,7 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	if target == nil {
 		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, count, errs.ErrNotFound)
 	}
-	updated, err := removeNode(m.Files[c.File].Data, c.Node, target)
+	updated, err := removeCollectionItem(m.Files[c.File].Data, c.Node, target)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +211,7 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
 	}
 	data := m.Files[c.File].Data
-	updated, err := appendElement(data, c.Node, item)
+	updated, err := insertCollectionItem(data, c.Node, item)
 	if err != nil {
 		return nil, err
 	}
