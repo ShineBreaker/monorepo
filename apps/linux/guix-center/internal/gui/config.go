@@ -366,8 +366,9 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 	ui.Column(c).Gap(6).Children(func() {
 		for i, item := range items {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, item).FontSize(13).Grow(0)
-				ui.Row(c).Grow(1)
+				ui.Column(c).Grow(1).Children(func() {
+					ui.Text(c, item).FontSize(13).NoWrap().Ellipsis("…")
+				})
 				if ui.Button(c, locales.ActionRemove()).Clicked() {
 					rest := append(append([]string{}, items[:i]...), items[i+1:]...)
 					commit(strings.Join(rest, "\n"))
@@ -380,9 +381,11 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 				s.config.listInputs = map[string]string{}
 			}
 			text := s.config.listInputs[key]
-			input := ui.TextInput(c, &text).FillWidth()
+			var input ui.Element
 			if len(f.Options) > 0 {
 				input = ui.Autocomplete(c, &text, f.Options).FillWidth()
+			} else {
+				input = ui.TextInput(c, &text).FillWidth()
 			}
 			input.Placeholder(locales.ListAddPlaceholder())
 			if input.Changed() {
