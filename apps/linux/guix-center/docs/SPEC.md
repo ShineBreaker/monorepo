@@ -98,7 +98,7 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 | `(list (service …) …)`，或 `(append (list (service …)) …)` 里字面 `(list …)` 元素为 `(service …)` / `(simple-service …)` | **服务集合** | 变量名 | 整条启停（整段注释）；向字面列表追加新服务 |
 | 顶层 define 值为 `(map (lambda (x) (service …)) '("a" …))`：lambda 体是 `(service …)` 或 `(file-system …)`，清单是字面 `(list …)` 或 `'(…)` | **循环生成集合** | 变量名 | 模板字段一次改全部实例；实例清单增删；循环变量位只读 |
 | 顶层 define 值为 `(list "a" …)` / `'("a" …)`，或 `(list a b)` 这类全符号列表而变量名不以 `-packages` 结尾，或 `(append …)` 里既不是服务也不是包规格的字符串与符号（`%system-kernel-arguments`、`%system-firmware`） | **字符串清单** | 变量名 | 增删 |
-| `(("k" . "v") …)` 或 `(list ("k" . "v") …)` | **键值表** | 变量名 | 改值、增删 |
+| `(("k" . "v") …)`、`((key . value) …)` 或 `(list …)` 包起来的点对 | **键值表** | 变量名 | 标量值按原类型改；嵌套列表与引用值只读、跳源码片段 |
 | `(operating-system (host-name …) (timezone …) (locale …) (kernel …) (kernel-arguments …) (firmware …) (bootloader …) …)` 的直接字段 | **系统字段** | 字段名 | 标量或清单编辑 |
 | 系统字段里 `(kernel linux)` 这类单符号值 | **枚举** | 字段名 | 选一个符号；选项由界面从频道索引填 |
 | 系统字段里 `(list a b …)` / `'(a b …)` 且元素全是符号，如 `(firmware (list linux-firmware))` | **符号清单** | 字段名 | 按行编辑每个符号，渲染回 `(list a b …)` |
@@ -154,9 +154,9 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 内置板块与用户板块同机制：软件/系统页的说明书与用户的机器板块都是 `guix-center/modules/<id>/module.scm`，只是仓库自带的 `software` 说明书标了 `(attach-to 'config)` 且其侧栏项由代码内置，不重复出现。
 
-机器抽象是该机制的第一个用户实例：`machines` 板块（`section` 挂载）+ 每台机器一个 `modules/machines/<host>.scm` 的 `(define %machine '((key . value) …))` 键值表集合。config.scm 以 `(machine-ref 'host-name)` 这类访问器消费——访问器本身由配置仓库的 `modules/machines.scm` 定义，guix-center 不需要理解它，只编辑键值表。
+机器抽象是该机制的第一个用户实例：`machines` 板块（`section` 挂载）+ 每台机器一个档案文件（`machines/<id>.scm` 或 `modules/machines/<host>.scm`）里的 `(define %machine '((key . value) …))` 键值表集合。档案路径由 `machines.scm` 的选择器拼出：模型对 `(load (string-append (dirname (current-filename)) "/machines/" %machine-id ".scm"))` 做常量折叠，`%machine-id` 必须是字面字符串 define；折叠失败就不猜路径。机器板块的 id 是 `machines`，加载到的 `%machine` 集合自动归到该板块，卡片标题取档案的 `id` 值。config.scm 以 `(machine-ref 'host-name)` 这类访问器消费——访问器本身由配置仓库的 `modules/machines.scm` 定义，guix-center 不需要理解它，只编辑键值表。
 
-键值表编辑语义：值是字符串的对可编辑（A2）；值为引用或计算式（`(string-append …)`）的对只读展示，编辑引导到文件页。
+键值表编辑语义：键是字符串或符号，值可以是字符串、数字、符号、布尔、嵌套列表或嵌套 alist。标量值可编辑，写回保持原类型（字符串带引号、符号与数字裸写、布尔 `#t`/`#f`）；类型不切换，改了类型或结构与引用的对只读展示，编辑引导到文件页。机器档案的键不增删，结构变更走源码。
 
 
 ## 6. 在线目录：像应用商店一样添加

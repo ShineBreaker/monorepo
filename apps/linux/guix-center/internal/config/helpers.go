@@ -233,8 +233,12 @@ func allPairs(nodes []*sexp.Node) bool {
 			return false
 		}
 		forms := n.Forms()
-		if len(forms) != 3 || forms[1].Kind != sexp.Symbol || forms[1].Text != "." ||
-			forms[0].Kind != sexp.String || forms[2].Kind != sexp.String {
+		if len(forms) != 3 || forms[1].Kind != sexp.Symbol || forms[1].Text != "." {
+			return false
+		}
+		// The key is a string or a symbol; the value is any data element,
+		// as a machine archive's numbers, booleans and nested lists are.
+		if kind := forms[0].Kind; kind != sexp.String && kind != sexp.Symbol {
 			return false
 		}
 	}

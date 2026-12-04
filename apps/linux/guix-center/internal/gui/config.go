@@ -348,12 +348,18 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							s.setToggle(it.ToggleID, on)
 						}
 					}
-					ui.Column(c).Grow(1).Gap(1).Children(func() {
-						ui.Text(c, it.Text)
-						if it.Note != "" {
-							ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
-						}
-					})
+					if col.Kind == "alist" {
+						ui.Column(c).Width(220).Shrink(0).Children(func() {
+							ui.Text(c, it.Text).NoWrap().Ellipsis("…")
+						})
+					} else {
+						ui.Column(c).Grow(1).Gap(1).Children(func() {
+							ui.Text(c, it.Text)
+							if it.Note != "" {
+								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+							}
+						})
+					}
 					if col.Kind == "alist" {
 						s.alistValueEditor(c, col, it)
 					}
@@ -378,7 +384,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
-					if ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
+					if col.Kind != "alist" && ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
 				})
@@ -792,16 +798,22 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 	})
 }
 
-// alistValueEditor 编辑键值表一行的值。引用或计算形状（以 ( ' 开头）
-// 只读；字符串值直接在行内编辑。
+// alistValueEditor 编辑键值表一行的值：标量按原类型行内改写，嵌套
+// 列表与引用值只读，「代码片段」跳到集合的 define。
 func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	t := c.Theme()
 	v := it.Sub
-	if v == "" {
-		return
-	}
-	if strings.HasPrefix(v, "(") || strings.HasPrefix(v, "'") {
-		ui.Text(c, v).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+	switch it.SubKind {
+	case "list", "quote":
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, v).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+			chip(c, locales.AlistValueNested(), "")
+			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
+				s.config.snippetColl = col.ID
+				s.config.snippetTitle = col.Title
+				s.config.snippetOpen = true
+			}
+		})
 		return
 	}
 	if s.config.listInputs == nil {

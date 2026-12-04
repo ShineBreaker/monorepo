@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -66,13 +67,13 @@ func load(repo *Repo) (*Model, error) {
 	return m, nil
 }
 
-// loadDescriptorReferencedFiles reads the files a descriptor points at that the
-// entry walk could not reach, because the entry loads them through a computed
-// path. The machine selector is the case this exists for: the entry runs
-// (load (string-append … %machine-id ".scm")), which is not a literal, yet the
-// key-value table must be in the model for the machines section to edit it.
-// A file that cannot be read stays out; applying the descriptor then reports the
-// missing collection or field as an issue.
+// loadDescriptorReferencedFiles reads the files a descriptor points at that
+// the entry walk could not reach, because their path is computed from a
+// value the model cannot fold. The entry walk already folds the machine
+// selector's (string-append … %machine-id ".scm"); this stays as the
+// fallback for a descriptor that names a file no (load …) form reaches.
+// A file that cannot be read stays out; applying the descriptor then reports
+// the missing collection or field as an issue.
 func loadDescriptorReferencedFiles(m *Model, descriptors []*descriptor) {
 	for _, d := range descriptors {
 		for _, dc := range d.Collections {
@@ -166,13 +167,18 @@ func loadEntry(m *Model) error {
 	return nil
 }
 
-// loadChildren follows top-level (load "literal") forms and recurses.
-// LoadOrder is a pre-order walk. A file already loaded is not loaded
-// twice; a missing file becomes an Issue.
+// loadChildren follows top-level (load …) forms and recurses: a string
+// literal names the file directly, and a (string-append …) of literals and
+// literal string defines is folded to a path. LoadOrder is a pre-order
+// walk. A file already loaded is not loaded twice; a missing file becomes
+// an Issue.
 func loadChildren(m *Model, rel string, src *sexp.Source) {
 	baseDir := filepath.Dir(m.Repo.Abs(rel))
 	for _, form := range src.Root.Forms() {
 		target, ok := loadTarget(form)
+		if !ok {
+			target, ok = m.loadFoldTarget(rel, form)
+		}
 		if !ok {
 			continue
 		}
@@ -217,12 +223,124 @@ func loadTarget(form *sexp.Node) (string, bool) {
 	return value, true
 }
 
+// loadFoldTarget resolves the computed path of a (load …) form the
+// repository builds from literals, as the machine selector does:
+//
+//	(load (string-append (dirname (current-filename))
+//	                     "/machines/" %machine-id ".scm"))
+//
+// Every part must fold: string literals, (string-append …),
+// (dirname (current-filename)), (current-filename) and a symbol naming a
+// top-level (define NAME "literal") in the file being loaded or in a file
+// already loaded. When any part does not fold the form is left alone: the
+// model does not guess a path.
+func (m *Model) loadFoldTarget(rel string, form *sexp.Node) (string, bool) {
+	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
+		return "", false
+	}
+	forms := form.Forms()
+	if len(forms) != 2 {
+		return "", false
+	}
+	path, ok := m.foldPathExpr(rel, forms[1])
+	if !ok || path == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(filepath.Dir(m.Repo.Abs(rel)), filepath.FromSlash(path))
+	}
+	return filepath.Clean(path), true
+}
+
+// foldPathExpr is the constant folding of loadFoldTarget: the path text an
+// expression stands for, false when it is not a literal path expression.
+func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
+	switch n.Kind {
+	case sexp.String:
+		return n.Value()
+	case sexp.Symbol:
+		return m.literalDefine(rel, n.Text)
+	}
+	if n.Kind != sexp.List {
+		return "", false
+	}
+	forms := n.Forms()
+	if len(forms) == 0 || forms[0].Kind != sexp.Symbol {
+		return "", false
+	}
+	switch forms[0].Text {
+	case "string-append":
+		var b strings.Builder
+		for _, arg := range forms[1:] {
+			part, ok := m.foldPathExpr(rel, arg)
+			if !ok {
+				return "", false
+			}
+			b.WriteString(part)
+		}
+		return b.String(), true
+	case "current-filename":
+		if len(forms) != 1 {
+			return "", false
+		}
+		return filepath.Join(m.Repo.Root, filepath.FromSlash(rel)), true
+	case "dirname":
+		if len(forms) != 2 {
+			return "", false
+		}
+		part, ok := m.foldPathExpr(rel, forms[1])
+		if !ok {
+			return "", false
+		}
+		return filepath.Dir(part), true
+	}
+	return "", false
+}
+
+// literalDefine looks up (define NAME "literal") in the file being loaded
+// first, then in the files already loaded. Other define values do not fold.
+func (m *Model) literalDefine(rel, name string) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+	lookup := func(f *File) (string, bool) {
+		if f == nil || f.Src == nil {
+			return "", false
+		}
+		for _, form := range f.Src.Root.Forms() {
+			got, ok := defineName(form)
+			if !ok || got != name {
+				continue
+			}
+			value := valueOf(form)
+			if value == nil || value.Kind != sexp.String {
+				continue
+			}
+			return value.Value()
+		}
+		return "", false
+	}
+	if v, ok := lookup(m.Files[rel]); ok {
+		return v, true
+	}
+	for _, other := range m.LoadOrder {
+		if other == rel {
+			continue
+		}
+		if v, ok := lookup(m.Files[other]); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
 func infer(m *Model, descriptors []*descriptor) {
 	envs := findEnvironments(m)
 	indexDefines(m)
 	inferCollections(m, envs)
 	inferChannels(m)
 	applyDescriptorCollections(m, descriptors)
+	attachMachineArchives(m, descriptors)
 	assignLayers(m, envs)
 	markInline(m, envs)
 	markBase(m, envs)

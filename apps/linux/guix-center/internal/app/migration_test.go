@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/config"
 )
 
 // 真实配置仓库的加载探针：只在 GC_REAL_REPO 指向存在目录时运行。
@@ -52,5 +54,20 @@ func TestMigrationRepoLoads(t *testing.T) {
 	}
 	if kernelArg == "" {
 		t.Log("kernel-arguments not inferred as field (may live in modules)")
+	}
+	// 机器板块的编辑对象：档案是符号键的 alist，键数只记录不断言。
+	var machine *config.Collection
+	for i := range m.Collections {
+		if m.Collections[i].Define == "%machine" {
+			machine = &m.Collections[i]
+		}
+	}
+	if machine == nil {
+		t.Error("%machine collection missing from the model")
+	} else {
+		t.Logf("%%machine: file=%s kind=%s pairs=%d descriptor=%q title=%q", machine.File, machine.Kind, len(machine.Pairs), machine.Descriptor, machine.Title)
+		if len(machine.Pairs) == 0 {
+			t.Error("%machine collection has no pairs")
+		}
 	}
 }

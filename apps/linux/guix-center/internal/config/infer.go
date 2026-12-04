@@ -239,7 +239,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		c := stringsCollection(rel, define, list, items, doc)
 		return c, true
 	case allPairs(items):
-		return alistCollection(rel, define, list, doc)
+		return m.alistCollection(rel, define, list, doc)
 	case allKind(items, isFileSystemForm):
 		return fileSystemsCollection(rel, define, list, doc), true
 	case m.allFileSystemSymbols(rel, items):
@@ -480,8 +480,18 @@ func usersCollection(rel, define string, list *sexp.Node, items []*sexp.Node, do
 	return c
 }
 
-func alistCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
-	pairs, err := list.Pairs()
+// alistCollection reads a list of (KEY . VALUE) pairs. The key is a string
+// or a symbol; the value is any data element, so a machine archive's
+// numbers, symbols, booleans and nested lists all keep their node, and a
+// nested value keeps its source text for the read-only cell.
+func (m *Model) alistCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	var pairs []sexp.Pair
+	var err error
+	if f := m.Files[rel]; f != nil && f.Src != nil {
+		pairs, err = f.Src.Pairs(list)
+	} else {
+		pairs, err = list.Pairs()
+	}
 	if err != nil {
 		return nil, false
 	}

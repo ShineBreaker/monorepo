@@ -57,6 +57,10 @@ func Parse(src []byte) (*Source, error) { return parseSource(src) }
 // LineCol gives the 1-based line and column of a byte offset.
 func (s *Source) LineCol(off int) (line, col int) { return sourceLineCol(s, off) }
 
+// Pairs is Node.Pairs with the source text of a nested list or quoted
+// value in Value.Value: the file's bytes are what the value cell shows.
+func (s *Source) Pairs(n *Node) ([]Pair, error) { return pairsOf(n, s.Data) }
+
 // Offset is the byte offset of a 1-based line and column, or len(Data).
 func (s *Source) Offset(line, col int) int { return sourceOffset(s, line, col) }
 
@@ -92,7 +96,11 @@ type Item struct {
 	Node  *Node
 }
 
-// Pair is a ("key" . "value") element of an association list.
+// Pair is one (KEY . VALUE) element of an association list. KEY is a
+// string or a symbol; VALUE is any data element, and its Node carries the
+// kind. Value.Value is the decoded text of a string, the atom text of a
+// symbol, number or boolean, and the source text of a nested list or
+// quoted value when the pairs were read through Source.Pairs.
 type Pair struct {
 	Key   Item
 	Value Item
@@ -104,9 +112,11 @@ type Pair struct {
 // any, is irrelevant.
 func (n *Node) Strings() ([]Item, error) { return stringsOf(n) }
 
-// Pairs returns the data elements of a list of ("key" . "value") pairs,
-// past a leading `list` constructor.
-func (n *Node) Pairs() ([]Pair, error) { return pairsOf(n) }
+// Pairs returns the data elements of a list of (KEY . VALUE) pairs, past a
+// leading `list` constructor. The key is a string or a symbol; the value
+// is any data element, and Value.Node says which. A nested list or quoted
+// value has no text here: read the pairs through Source.Pairs for that.
+func (n *Node) Pairs() ([]Pair, error) { return pairsOf(n, nil) }
 
 // QuoteString makes a Scheme string literal of s, escaping only `"` and `\`.
 func QuoteString(s string) string { return quoteString(s) }

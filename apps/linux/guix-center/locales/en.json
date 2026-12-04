@@ -283,6 +283,10 @@
   "@fieldDefault": {
     "description": "the field shows the schema default"
   },
+  "alistValueNested": "nested value",
+  "@alistValueNested": {
+    "description": "a nested list or quoted value of an alist, not edited inline"
+  },
   "fieldOpaque": "reference",
   "@fieldOpaque": {
     "description": "the default is a reference or computation"

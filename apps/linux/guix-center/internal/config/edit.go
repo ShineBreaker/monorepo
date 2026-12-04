@@ -558,24 +558,105 @@ func (m *Model) setPair(collID string, i int, key, value string) ([]Change, erro
 	if i < 0 || i >= len(c.Pairs) {
 		return nil, fmt.Errorf("第 %d 项不存在: %w", i, errs.ErrNotFound)
 	}
-	for j, pair := range c.Pairs {
-		if j != i && pair.Key.Value == key {
-			return nil, fmt.Errorf("键 %q 重复: %w", key, errs.ErrValidation)
+	pair := c.Pairs[i]
+	if key == "" {
+		key = pair.Key.Value
+	}
+	if key != pair.Key.Value {
+		for j, other := range c.Pairs {
+			if j != i && other.Key.Value == key {
+				return nil, fmt.Errorf("键 %q 重复: %w", key, errs.ErrValidation)
+			}
 		}
 	}
 	data := m.Files[c.File].Data
-	// Replace the value first: it is to the right of the key.
-	if c.Pairs[i].Value.Value != value {
-		data = sexp.Replace(data, c.Pairs[i].Value.Node.Start, c.Pairs[i].Value.Node.End, []byte(sexp.QuoteString(value)))
+	// Replace the value first: it is to the right of the key. A value keeps
+	// the type of the node it replaces, so a number stays a number and a
+	// boolean stays a boolean; a nested list or quoted value is read-only.
+	if value != pair.Value.Value {
+		text, err := renderPairValue(pair.Value.Node.Kind, value)
+		if err != nil {
+			return nil, fmt.Errorf("键 %s 的值: %w", key, err)
+		}
+		data = sexp.Replace(data, pair.Value.Node.Start, pair.Value.Node.End, []byte(text))
 	}
-	if c.Pairs[i].Key.Value != key {
-		data = sexp.Replace(data, c.Pairs[i].Key.Node.Start, c.Pairs[i].Key.Node.End, []byte(sexp.QuoteString(key)))
+	if key != pair.Key.Value {
+		text, err := renderPairKey(pair.Key.Node.Kind, key)
+		if err != nil {
+			return nil, err
+		}
+		data = sexp.Replace(data, pair.Key.Node.Start, pair.Key.Node.End, []byte(text))
 	}
 	change, err := m.change(c.File, data, "设置键值 "+key, c.ID)
 	if err != nil {
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// renderPairValue writes value back in the kind the pair's value already
+// has: a string stays quoted, a symbol, number or boolean stays a bare
+// atom. Switching type and changing a nested list or reference goes
+// through the file editor, so those are ErrUnsupportedShape.
+func renderPairValue(kind sexp.Kind, value string) (string, error) {
+	switch kind {
+	case sexp.String:
+		return sexp.QuoteString(value), nil
+	case sexp.Symbol, sexp.Number, sexp.Bool:
+		return atomValueText(kind, value)
+	}
+	return "", fmt.Errorf("%s值只读，改类型或引用请到源码编辑: %w", kindLabel(kind), errs.ErrUnsupportedShape)
+}
+
+// renderPairKey writes a key back in the kind it already has.
+func renderPairKey(kind sexp.Kind, key string) (string, error) {
+	switch kind {
+	case sexp.String:
+		return sexp.QuoteString(key), nil
+	case sexp.Symbol:
+		return atomValueText(sexp.Symbol, key)
+	}
+	return "", fmt.Errorf("键 %s 不能编辑: %w", kindLabel(kind), errs.ErrUnsupportedShape)
+}
+
+// atomValueText checks that value is exactly one atom of kind and returns
+// it as source text.
+func atomValueText(kind sexp.Kind, value string) (string, error) {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return "", fmt.Errorf("值为空: %w", errs.ErrValidation)
+	}
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("%q 不是合法的 Scheme 形式: %w", value, errs.ErrValidation)
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 || forms[0].Start != 0 || forms[0].End != len(text) {
+		return "", fmt.Errorf("%q 不是单个 Scheme 值: %w", value, errs.ErrValidation)
+	}
+	if forms[0].Kind != kind {
+		return "", fmt.Errorf("%q 不是%s: %w", value, kindLabel(kind), errs.ErrValidation)
+	}
+	return text, nil
+}
+
+// kindLabel names a node kind for the interface's error sentences.
+func kindLabel(kind sexp.Kind) string {
+	switch kind {
+	case sexp.String:
+		return "字符串"
+	case sexp.Symbol:
+		return "符号"
+	case sexp.Number:
+		return "数字"
+	case sexp.Bool:
+		return "布尔"
+	case sexp.List:
+		return "列表"
+	case sexp.Quote:
+		return "引用"
+	}
+	return "表达式"
 }
 
 func (m *Model) addPair(collID, key, value string) ([]Change, error) {

@@ -598,6 +598,46 @@ func applyDescriptorCollections(m *Model, descriptors []*descriptor) {
 	}
 }
 
+// attachMachineArchives gives the machine board every (define %machine '…)
+// alist of the repository. The archive file is chosen by the repository's
+// machine selector at load time, so no descriptor collection can name a
+// fixed path for it; the board is the section descriptor whose id is
+// machines. A repository without that section keeps the archives
+// unattached, and a descriptor that already claims an archive keeps its
+// own title.
+func attachMachineArchives(m *Model, descriptors []*descriptor) {
+	for _, d := range descriptors {
+		if d.Module.ID != machineSectionID || d.AttachTo != "section" {
+			continue
+		}
+		for i := range m.Collections {
+			c := &m.Collections[i]
+			if c.Kind != Alist || c.Define != machineDefine || c.Descriptor != "" {
+				continue
+			}
+			c.Descriptor = d.Module.ID
+			if id, ok := pairValue(c.Pairs, "id"); ok && id != "" {
+				c.Title = id
+			}
+		}
+	}
+}
+
+const (
+	machineSectionID = "machines"
+	machineDefine    = "%machine"
+)
+
+// pairValue returns the text of the first pair whose key is key.
+func pairValue(pairs []sexp.Pair, key string) (string, bool) {
+	for _, p := range pairs {
+		if p.Key.Value == key {
+			return p.Value.Value, true
+		}
+	}
+	return "", false
+}
+
 func applyDescriptorSettings(m *Model, descriptors []*descriptor) {
 	for _, d := range descriptors {
 		for _, ds := range d.Settings {

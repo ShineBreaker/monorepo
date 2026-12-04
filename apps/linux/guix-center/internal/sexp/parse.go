@@ -860,8 +860,12 @@ func stringsOf(n *Node) ([]Item, error) {
 	return items, nil
 }
 
-// Pairs returns the elements of a list of ("key" . "value") pairs.
-func pairsOf(n *Node) ([]Pair, error) {
+// Pairs returns the elements of a list of (KEY . VALUE) pairs, past a
+// leading `list` constructor. KEY is a string or a symbol; VALUE is any
+// data element. src is the parsed file's bytes: a nested list or quoted
+// value then keeps its source text in Value.Value, while a plain atom
+// needs none.
+func pairsOf(n *Node, src []byte) ([]Pair, error) {
 	list := listValue(n)
 	if list == nil {
 		return nil, fmt.Errorf("不是列表: %w", errs.ErrUnsupportedShape)
@@ -873,17 +877,16 @@ func pairsOf(n *Node) ([]Pair, error) {
 			return nil, fmt.Errorf("第 %d 个元素不是点对: %w", i+1, errs.ErrUnsupportedShape)
 		}
 		parts := formsOf(c)
-		if len(parts) != 3 || parts[1].Kind != Symbol || parts[1].Text != "." ||
-			parts[0].Kind != String || parts[2].Kind != String {
-			return nil, fmt.Errorf("第 %d 个元素不是 (\"key\" . \"value\") 点对: %w", i+1, errs.ErrUnsupportedShape)
+		if len(parts) != 3 || parts[1].Kind != Symbol || parts[1].Text != "." {
+			return nil, fmt.Errorf("第 %d 个元素不是 (key . value) 点对: %w", i+1, errs.ErrUnsupportedShape)
 		}
-		key, ok := stringValue(parts[0])
+		key, ok := pairKeyText(parts[0])
 		if !ok {
-			return nil, fmt.Errorf("第 %d 个点对的键无法解析: %w", i+1, errs.ErrUnsupportedShape)
+			return nil, fmt.Errorf("第 %d 个点对的键不是字符串或符号: %w", i+1, errs.ErrUnsupportedShape)
 		}
-		value, ok := stringValue(parts[2])
+		value, ok := pairValueText(parts[2], src)
 		if !ok {
-			return nil, fmt.Errorf("第 %d 个点对的值无法解析: %w", i+1, errs.ErrUnsupportedShape)
+			return nil, fmt.Errorf("第 %d 个点对的值缺失: %w", i+1, errs.ErrUnsupportedShape)
 		}
 		pairs = append(pairs, Pair{
 			Key:   Item{Value: key, Node: parts[0]},
@@ -891,6 +894,34 @@ func pairsOf(n *Node) ([]Pair, error) {
 		})
 	}
 	return pairs, nil
+}
+
+// pairKeyText is the text a pair's key carries: the decoded string, or a
+// symbol's name.
+func pairKeyText(n *Node) (string, bool) {
+	switch n.Kind {
+	case String:
+		return stringValue(n)
+	case Symbol:
+		return n.Text, true
+	}
+	return "", false
+}
+
+// pairValueText is the text Pair.Value carries for a value node: decoded
+// for a string, the atom text for any other atom, and the source text of
+// a nested list or quoted value when src is available.
+func pairValueText(n *Node, src []byte) (string, bool) {
+	switch n.Kind {
+	case String:
+		return stringValue(n)
+	case Comment, Whitespace, File:
+		return "", false
+	}
+	if src != nil && n.Start >= 0 && n.Start < n.End && n.End <= len(src) {
+		return string(src[n.Start:n.End]), true
+	}
+	return n.Text, true
 }
 
 // QuoteString makes a Scheme string literal of s, escaping only `"` and `\`.

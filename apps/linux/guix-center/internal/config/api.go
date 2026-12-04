@@ -50,7 +50,7 @@ const (
 	// refuse it with ErrUnsupportedShape.
 	FileSystems Kind = "file-systems"
 	Strings     Kind = "strings"  // (list "a" "b") or '("a" "b")
-	Alist       Kind = "alist"    // (("k" . "v") …)
+	Alist       Kind = "alist"    // (("k" . "v") …) or ((key . value) …): string or symbol keys, any value
 	Users       Kind = "users"    // (user-account …) entries
 	Channels    Kind = "channels" // (channel …) entries of the channels file
 )
@@ -99,7 +99,7 @@ type Collection struct {
 	Define     string // the top-level define it belongs to, "" when it is a field
 	Node       *sexp.Node
 	Items      []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
-	Pairs      []sexp.Pair  // Alist
+	Pairs      []sexp.Pair  // Alist: string or symbol keys, values of any kind
 	Services   []*sexp.Node // Services
 	Groups     []Group
 	Title      string // descriptor title, else the doc comment's first line, else the define name
@@ -464,8 +464,14 @@ func (m *Model) SetServiceField(collID string, index int, configType, field, val
 	return m.setServiceField(collID, index, configType, field, value)
 }
 
-// SetPair changes the key or the value of an Alist item; SetPair refuses
-// a key that would duplicate another.
+// SetPair changes the key or the value of an Alist item. The written text
+// keeps the kind the pair already has: a string value stays quoted, a
+// symbol, number or boolean stays a bare atom, a string key stays quoted
+// and a symbol key stays bare. The written value must parse as that same
+// kind, else the call is ErrValidation; a nested list or quoted value,
+// and a value whose type would change, is ErrUnsupportedShape (edit the
+// file instead). An empty key keeps the current key. SetPair refuses a
+// key that would duplicate another.
 func (m *Model) SetPair(collID string, i int, key, value string) ([]Change, error) {
 	return m.setPair(collID, i, key, value)
 }

@@ -70,6 +70,10 @@ _避免_：包名（不含输出与版本部分）。
 包集合里的一个符号条目，指向本仓库 define 的 package 值或频道的包变量，如 `my-fix`、`steam-fixed`、`%base-packages`。界面把它标成「定制包变量」，详情跳到定义处的源码，不查在线目录。
 _避免_：包名（那是规格字符串）。
 
+**Machine Archive（机器档案）**
+每台机器一个文件里的 `(define %machine '((key . value) …))` 键值表：符号键、混合类型的纯数据，标量值在机器板块行内编辑，嵌套值与引用只读。档案文件由 `machines.scm` 的 `%machine-id` 选择器 load 进来。
+_避免_：机器配置（配置体里 `machine-ref` 的消费点才是配置）。
+
 **Service Entry（服务条目）**
 服务集合里的一个元素：`(service TYPE …)` 或 `(simple-service 'name …)`。整条可启停。
 _避免_：守护进程（那是运行期的事）。

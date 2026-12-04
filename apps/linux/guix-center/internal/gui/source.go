@@ -213,7 +213,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 	case config.Alist:
 		items := make([]Item, len(col.Pairs))
 		for i, pair := range col.Pairs {
-			items[i] = Item{Text: pair.Key.Value, Sub: pair.Value.Value, Index: i}
+			items[i] = Item{Text: pair.Key.Value, Sub: pair.Value.Value, SubKind: alistValueKind(pair.Value.Node), Index: i}
 		}
 		vm.Groups = []ItemGroup{{Items: items}}
 	case config.Strings:
@@ -288,6 +288,29 @@ func mapRange(from, to int, item func(int) Item) []Item {
 		items = append(items, item(i))
 	}
 	return items
+}
+
+// alistValueKind names the node kind of an alist value for the page: the
+// scalar kinds are editable, a list or quote is shown read-only.
+func alistValueKind(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case sexp.String:
+		return "string"
+	case sexp.Symbol:
+		return "symbol"
+	case sexp.Number:
+		return "number"
+	case sexp.Bool:
+		return "bool"
+	case sexp.List:
+		return "list"
+	case sexp.Quote:
+		return "quote"
+	}
+	return ""
 }
 
 func installedNames(snap *guixstate.Snapshot) map[string]string {

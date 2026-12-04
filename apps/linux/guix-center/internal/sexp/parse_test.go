@@ -282,7 +282,9 @@ func TestPairs(t *testing.T) {
 		{name: "plain pairs", src: `(("k" . "v"))`, want: [][2]string{{"k", "v"}}},
 		{name: "empty", src: `()`, want: [][2]string{}},
 		{name: "bad pair", src: `(("k" "v"))`, err: errs.ErrUnsupportedShape},
-		{name: "non string pair", src: `(("k" . 1))`, err: errs.ErrUnsupportedShape},
+		{name: "non string key", src: `((1 . "v"))`, err: errs.ErrUnsupportedShape},
+		{name: "symbol keys", src: `((id . "redmi") (cpu-vendor . intel))`, want: [][2]string{{"id", "redmi"}, {"cpu-vendor", "intel"}}},
+		{name: "typed values", src: `((cpu-cores . 22) (thermald-adaptive? . #t) (ac-supply-name . #f))`, want: [][2]string{{"cpu-cores", "22"}, {"thermald-adaptive?", "#t"}, {"ac-supply-name", "#f"}}},
 		{name: "not a list", src: `foo`, err: errs.ErrUnsupportedShape},
 	}
 	for _, tt := range tests {
@@ -308,6 +310,33 @@ func TestPairs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPairsSourceText keeps the source text of nested values: the machine
+// archive's lists and nested alists are shown, not edited.
+func TestPairsSourceText(t *testing.T) {
+	src := `'((kernel-hardware-arguments . ("a" "b"))
+   (ppd-ac . (("power-saver" . "x")))
+   (quoted . 'sym))`
+	s := mustParse(t, []byte(src))
+	pairs, err := s.Pairs(s.Root.Forms()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`("a" "b")`, `(("power-saver" . "x"))`, `'sym`}
+	for i, w := range want {
+		if pairs[i].Value.Value != w {
+			t.Errorf("value %d = %q, want %q", i, pairs[i].Value.Value, w)
+		}
+	}
+	// Node.Pairs keeps the atoms and cannot show a nested list without src.
+	bare, err := s.Root.Forms()[0].Pairs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bare[0].Value.Value != "" {
+		t.Errorf("nested value without src = %q, want empty", bare[0].Value.Value)
 	}
 }
 

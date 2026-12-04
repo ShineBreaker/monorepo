@@ -293,6 +293,10 @@
   "@fieldDefault": {
     "description": "字段值是 schema 默认值而非配置的标记"
   },
+  "alistValueNested": "嵌套值",
+  "@alistValueNested": {
+    "description": "键值表里不可行内编辑的嵌套列表或引用值"
+  },
   "fieldOpaque": "引用",
   "@fieldOpaque": {
     "description": "字段默认值是引用或计算的标记"

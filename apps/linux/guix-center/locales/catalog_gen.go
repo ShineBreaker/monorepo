@@ -1738,6 +1738,20 @@ func (msgs Messages) FieldDefault() string {
 	return Catalog.Format(msgs.locale, "fieldDefault", nil)
 }
 
+// AlistValueNested says "嵌套值"
+// in the language the app shows.
+//
+// 键值表里不可行内编辑的嵌套列表或引用值
+func AlistValueNested() string { return In(i18n.Locale()).AlistValueNested() }
+
+// AlistValueNested says "嵌套值"
+// in the language of msgs.
+//
+// 键值表里不可行内编辑的嵌套列表或引用值
+func (msgs Messages) AlistValueNested() string {
+	return Catalog.Format(msgs.locale, "alistValueNested", nil)
+}
+
 // FieldOpaque says "引用"
 // in the language the app shows.
 //

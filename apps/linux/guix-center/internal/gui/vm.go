@@ -119,6 +119,10 @@ type Item struct {
 	Domain    string
 	HasFields bool   // services: this entry carries a configuration record
 	Sub       string // alist: the value half of the pair
+	// SubKind is the kind of an alist value: string, symbol, number, bool,
+	// list or quote. Only the scalar kinds are edited in the page; a list
+	// or quote is read-only and links to the source snippet.
+	SubKind string
 	// VarRef marks a package entry that is a package variable of the
 	// repository rather than a specification string; its Details button
 	// opens the define's source instead of the online catalog.
