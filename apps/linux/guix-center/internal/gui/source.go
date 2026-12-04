@@ -302,6 +302,30 @@ func serviceHead(n *sexp.Node) string {
 	return n.Head()
 }
 
+// serviceKey 是条目在模型字段路径里的键：service 取类型名，
+// simple-service 取实例名（与 config.serviceTarget 同口径）。
+func serviceKey(n *sexp.Node) string {
+	forms := n.Forms()
+	if len(forms) >= 3 && forms[0].Text == "simple-service" {
+		return unquoteSymbol(forms[1])
+	}
+	if len(forms) >= 2 && forms[0].Text == "service" {
+		return forms[1].Text
+	}
+	return n.Head()
+}
+
+// schemaTypeOf 是查 schema 用的类型名：simple-service 的 schema 属于它
+// 扩展的目标类型（home-shepherd-service-type 无 schema，退回配置字段），
+// 普通 service 就是它自己的类型名。
+func schemaTypeOf(n *sexp.Node, key string) string {
+	forms := n.Forms()
+	if len(forms) >= 3 && forms[0].Text == "simple-service" {
+		return forms[2].Text
+	}
+	return key
+}
+
 // unquoteSymbol 取 'name 这类 quote 节点里的符号原文。
 func unquoteSymbol(n *sexp.Node) string {
 	if n.Kind == sexp.Quote && len(n.Children) == 1 {
@@ -675,7 +699,7 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 	if err != nil || index < 0 || index >= len(col.Services) {
 		return nil
 	}
-	name := serviceHead(col.Services[index])
+	name := serviceKey(col.Services[index])
 	// 配置里已设的字段，按字段名索引
 	set := map[string]config.Field{}
 	for _, f := range m.Fields {
@@ -684,7 +708,7 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		}
 		set[f.Path[len(f.Path)-1]] = f
 	}
-	schema, ok := s.App.LookupServiceSchema(name)
+	schema, ok := s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
 	if !ok {
 		var out []Field
 		for _, f := range m.Fields {
