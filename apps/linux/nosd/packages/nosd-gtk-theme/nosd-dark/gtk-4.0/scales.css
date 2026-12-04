@@ -1,0 +1,193 @@
+scale {
+    min-height: 15px;
+    min-width: 15px;
+    padding: 3px;
+}
+scale.horizontal trough {
+    padding: 0 4px;
+    min-height: 2px;
+}
+scale.horizontal highlight,
+scale.horizontal fill {
+    margin: 0;
+}
+scale.vertical trough {
+    padding: 4px 0;
+    min-width: 2px;
+}
+scale.vertical highlight,
+scale.vertical fill {
+    margin: 0;
+}
+scale slider {
+    min-height: 12px;
+    min-width: 12px;
+    margin: -5px;
+}
+scale.fine-tune slider {
+    margin: -4px;
+}
+scale.fine-tune fill,
+scale.fine-tune highlight,
+scale.fine-tune trough {
+    border-radius: 5px;
+}
+scale trough {
+    outline-offset: 2px;
+    border-radius: 5px;
+    background-color: @strong_color;
+}
+scale trough:disabled {
+    background-color: @field_color;
+}
+.osd scale trough {
+    background-color: rgba(69, 74, 89, 0.95);
+}
+.osd scale trough highlight {
+    background-color: @active_color;
+}
+menuitem:hover scale trough,
+row:selected scale trough,
+infobar scale trough {
+    background-color: rgba(0, 0, 0, 0.2);
+}
+menuitem:hover scale trough highlight,
+row:selected scale trough highlight,
+infobar scale trough highlight {
+    background-color: @base_color;
+}
+menuitem:hover scale trough highlight:disabled,
+row:selected scale trough highlight:disabled,
+infobar scale trough highlight:disabled {
+    background-color: @accent_disabled_color;
+}
+menuitem:hover scale trough:disabled,
+row:selected scale trough:disabled,
+infobar scale trough:disabled {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+scale highlight {
+    border-radius: 5px;
+    background-color: @active_color;
+}
+scale highlight:disabled {
+    background-color: @checked_color;
+    box-shadow: none;
+}
+scale fill {
+    border-radius: 5px;
+    background-color: transparent;
+}
+scale fill:disabled {
+    background-color: transparent;
+}
+scale slider {
+    background-color: @slider_knob_color;
+    border: 1px solid @slider_knob_border_color;
+    border-radius: 100%;
+    box-shadow: none;
+    transition: all 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    transition-property: background, border;
+}
+scale slider:hover {
+    background-color: @slider_knob_color;
+}
+scale slider:active {
+    background-color: @slider_knob_color;
+    border-color: @slider_knob_border_color;
+    transition: all 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+scale slider:disabled {
+    background-color: alpha(@slider_knob_color,0.55);
+    border-color: transparent;
+}
+menuitem:hover scale slider,
+row:selected scale slider,
+infobar scale slider {
+    background-clip: border-box;
+    background-color: @base_color;
+    border-color: @view_fg_color;
+}
+menuitem:hover scale slider:hover,
+row:selected scale slider:hover,
+infobar scale slider:hover {
+    background-color: @accent_light_hover_color;
+    border-color: @accent_light_hover_color;
+}
+menuitem:hover scale slider:active,
+row:selected scale slider:active,
+infobar scale slider:active {
+    background-color: @accent_light_color;
+    border-color: @accent_light_color;
+}
+menuitem:hover scale slider:disabled,
+row:selected scale slider:disabled,
+infobar scale slider:disabled {
+    background-color: @accent_disabled_color;
+    border-color: @accent_disabled_color;
+}
+.osd scale slider {
+    background-clip: border-box;
+    background-color: @active_color;
+    border-color: @active_color;
+}
+.osd scale slider:hover {
+    background-color: @accent_light_active_color;
+    border-color: @accent_light_active_color;
+}
+.osd scale slider:active {
+    background-color: @link_color;
+    border-color: @link_color;
+}
+scale value {
+    color: alpha(currentColor, 0.4);
+}
+scale marks {
+    color: alpha(currentColor, 0.4);
+}
+scale marks.top {
+    margin-bottom: 1px;
+    margin-top: -4px;
+}
+scale marks.bottom {
+    margin-top: 1px;
+    margin-bottom: -4px;
+}
+scale marks.top {
+    margin-right: 1px;
+    margin-left: -4px;
+}
+scale marks.bottom {
+    margin-left: 1px;
+    margin-right: -4px;
+}
+scale.fine-tune marks.top {
+    margin-bottom: 0px;
+    margin-top: -2px;
+}
+scale.fine-tune marks.bottom {
+    margin-top: 0px;
+    margin-bottom: -2px;
+}
+scale.fine-tune marks.top {
+    margin-right: 0px;
+    margin-left: -2px;
+}
+scale.fine-tune marks.bottom {
+    margin-left: 0px;
+    margin-right: -2px;
+}
+scale.horizontal indicator {
+    min-height: 3px;
+    min-width: 1px;
+}
+scale.horizontal.fine-tune indicator {
+    min-height: 2px;
+}
+scale.vertical indicator {
+    min-height: 1px;
+    min-width: 3px;
+}
+scale.vertical.fine-tune indicator {
+    min-width: 2px;
+}

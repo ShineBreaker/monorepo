@@ -1,0 +1,83 @@
+calendar {
+    color: @window_fg_color;
+    border: 1px solid @borders;
+    border-radius: 4px;
+    padding: 2px;
+}
+calendar:selected {
+    background-color: @active_color;
+    color: @accent_fg_color;
+    border-radius: 4px;
+}
+calendar.header {
+    color: @window_fg_color;
+    border: none;
+    border-radius: 0;
+}
+calendar.button,
+calendar.button:focus {
+    color: rgba(92, 97, 108, 0.45);
+    border-color: transparent;
+    background-color: transparent;
+    background-image: none;
+}
+calendar.button:hover,
+calendar.button:focus:hover {
+    color: @window_fg_color;
+}
+calendar.button:disabled,
+calendar.button:focus:disabled {
+    color: rgba(92, 97, 108, 0.55);
+    background-color: transparent;
+    background-image: none;
+}
+calendar:indeterminate {
+    color: alpha(currentColor, 0.55);
+}
+calendar.highlight {
+    color: @window_fg_color;
+}
+messagedialog .titlebar {
+    min-height: 20px;
+    background-color: rgba(231, 232, 235, 0.95);
+    border-bottom: 1px solid rgba(212, 213, 219, 0.95);
+}
+messagedialog .dialog-action-area button {
+    padding: 8px;
+    min-height: 0;
+}
+messagedialog.csd.background {
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    border: none;
+}
+messagedialog.csd .dialog-action-area button {
+    border-bottom-style: none;
+}
+messagedialog.csd .dialog-action-area button:hover {
+    border: none;
+}
+messagedialog.csd .dialog-action-area button {
+    border-radius: 0;
+    border-right-style: none;
+}
+messagedialog.csd .dialog-action-area button:last-child {
+    border-radius: 0 0 8px 0;
+    border-right-style: none;
+}
+messagedialog.csd .dialog-action-area button:first-child {
+    border-radius: 0 0 0 8px;
+    border-left-style: none;
+}
+messagedialog.csd .dialog-action-area button:only-child {
+    border-radius: 0 0 8px 8px;
+    border-left-style: none;
+    border-right-style: none;
+}
+filechooser #pathbarbox {
+    border-bottom: 1px solid @borders;
+}
+filechooserbutton:drop(active) {
+    box-shadow: none;
+    border-color: transparent;
+}

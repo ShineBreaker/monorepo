@@ -1,0 +1,175 @@
+infobar {
+    border-style: none;
+}
+.info,
+.question,
+.warning,
+.error {
+    background-color: @active_color;
+    color: @warning_fg_color;
+}
+.info label:selected:focus,
+.info label:selected:hover,
+.info label:selected,
+.question label:selected:focus,
+.question label:selected:hover,
+.question label:selected,
+.warning label:selected:focus,
+.warning label:selected:hover,
+.warning label:selected,
+.error label:selected:focus,
+.error label:selected:hover,
+.error label:selected {
+    color: @active_color;
+    background-color: @base_color;
+}
+.selection-mode.primary-toolbar button:hover,
+headerbar.selection-mode button:hover,
+row:selected button,
+.info button,
+.question button,
+.warning button,
+.error button,
+.nautilus-window .floating-bar button {
+    color: @warning_fg_color;
+    outline-color: rgba(255, 255, 255, 0.3);
+    background-color: rgba(255, 255, 255, 0);
+    border-color: rgba(255, 255, 255, 0.5);
+}
+row:selected button.flat,
+row:selected button.sidebar-button,
+.info button.flat,
+.info button.sidebar-button,
+.question button.flat,
+.question button.sidebar-button,
+.warning button.flat,
+.warning button.sidebar-button,
+.error button.flat,
+.error button.sidebar-button,
+.nautilus-window .floating-bar button.flat,
+.nautilus-window .floating-bar button.sidebar-button {
+    border-color: transparent;
+    background-color: transparent;
+    background-image: none;
+    color: @warning_fg_color;
+    background-color: rgba(255, 255, 255, 0);
+}
+.selection-mode.primary-toolbar button:disabled,
+headerbar.selection-mode button:disabled,
+row:selected button.flat:disabled,
+row:selected button.sidebar-button:disabled,
+.info button.flat:disabled,
+.info button.sidebar-button:disabled,
+.question button.flat:disabled,
+.question button.sidebar-button:disabled,
+.warning button.flat:disabled,
+.warning button.sidebar-button:disabled,
+.error button.flat:disabled,
+.error button.sidebar-button:disabled,
+.nautilus-window .floating-bar button.flat:disabled,
+.nautilus-window .floating-bar button.sidebar-button:disabled,
+.selection-mode.primary-toolbar button:disabled label,
+headerbar.selection-mode button:disabled label,
+row:selected button.flat:disabled label,
+row:selected button.sidebar-button:disabled label,
+.info button.flat:disabled label,
+.info button.sidebar-button:disabled label,
+.question button.flat:disabled label,
+.question button.sidebar-button:disabled label,
+.warning button.flat:disabled label,
+.warning button.sidebar-button:disabled label,
+.error button.flat:disabled label,
+.error button.sidebar-button:disabled label,
+.nautilus-window .floating-bar button.flat:disabled label,
+.nautilus-window .floating-bar button.sidebar-button:disabled label {
+    color: rgba(255, 255, 255, 0.4);
+}
+row:selected button:hover,
+.info button:hover,
+.question button:hover,
+.warning button:hover,
+.error button:hover,
+.nautilus-window .floating-bar button:hover {
+    color: @warning_fg_color;
+    outline-color: rgba(255, 255, 255, 0.3);
+    background-color: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.8);
+}
+.selection-mode.primary-toolbar button:active,
+headerbar.selection-mode button:active,
+.selection-mode.primary-toolbar button:checked,
+headerbar.selection-mode button:checked,
+row:selected button:active,
+.info button:active,
+.question button:active,
+.warning button:active,
+.error button:active,
+.nautilus-window .floating-bar button:active,
+.selection-mode.primary-toolbar button:hover:active,
+headerbar.selection-mode button:hover:active,
+.selection-mode.primary-toolbar button:hover:checked,
+headerbar.selection-mode button:hover:checked,
+row:selected button:active:hover,
+.info button:active:hover,
+.question button:active:hover,
+.warning button:active:hover,
+.error button:active:hover,
+.nautilus-window .floating-bar button:active:hover,
+row:selected button:checked,
+.info button:checked,
+.question button:checked,
+.warning button:checked,
+.error button:checked,
+.nautilus-window .floating-bar button:checked {
+    color: @active_color;
+    outline-color: rgba(82, 148, 226, 0.3);
+    background-color: @base_color;
+    border-color: @view_fg_color;
+}
+row:selected button:disabled,
+.info button:disabled,
+.question button:disabled,
+.warning button:disabled,
+.error button:disabled,
+.nautilus-window .floating-bar button:disabled {
+    background-color: rgba(255, 255, 255, 0);
+    border-color: rgba(255, 255, 255, 0.4);
+}
+row:selected button:disabled,
+.info button:disabled,
+.question button:disabled,
+.warning button:disabled,
+.error button:disabled,
+.nautilus-window .floating-bar button:disabled,
+row:selected button:disabled label,
+.info button:disabled label,
+.question button:disabled label,
+.warning button:disabled label,
+.error button:disabled label,
+.nautilus-window .floating-bar button:disabled label {
+    color: rgba(255, 255, 255, 0.5);
+}
+.selection-mode.primary-toolbar button:disabled:active,
+headerbar.selection-mode button:disabled:active,
+.selection-mode.primary-toolbar button:disabled:checked,
+headerbar.selection-mode button:disabled:checked,
+row:selected button:disabled:active,
+.info button:disabled:active,
+.question button:disabled:active,
+.warning button:disabled:active,
+.error button:disabled:active,
+.nautilus-window .floating-bar button:disabled:active,
+.selection-mode.primary-toolbar button:disabled:checked,
+headerbar.selection-mode button:disabled:checked,
+.selection-mode.primary-toolbar button:disabled:active,
+headerbar.selection-mode button:disabled:active,
+row:selected button:disabled:checked,
+.info button:disabled:checked,
+.question button:disabled:checked,
+.warning button:disabled:checked,
+.error button:disabled:checked,
+.nautilus-window .floating-bar button:disabled:checked {
+    color: @active_color;
+    background-color: rgba(255, 255, 255, 0.5);
+    border-color: rgba(255, 255, 255, 0.4);
+}
