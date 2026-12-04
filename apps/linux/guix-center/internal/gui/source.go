@@ -788,4 +788,9 @@ func (s AppSource) SetServiceField(collID string, index int, configType, field, 
 	return s.App.SetServiceField(collID, index, configType, field, value)
 }
 
+// SetPair 是 Actions 的接口实现。
+func (s AppSource) SetPair(collID string, i int, key, value string) error {
+	return s.App.SetPair(collID, i, key, value)
+}
+
 func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending() }

@@ -456,3 +456,44 @@ func TestFirmwareSymbolListEdit(t *testing.T) {
 		t.Error("symbols got quoted")
 	}
 }
+
+func TestPairRoundtrip(t *testing.T) {
+	root := writeFixture(t)
+	os.MkdirAll(filepath.Join(root, "modules/machines"), 0o755)
+	os.WriteFile(filepath.Join(root, "modules/machines/redmi.scm"), []byte(`;;; machines
+(define %machine
+  '(("host-name" . "redmi")
+    ("microcode" . "amd")))
+`), 0o644)
+	data, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	text := strings.Replace(string(data), "(load \"modules/packages/base.scm\")", "(load \"modules/packages/base.scm\")\n(load \"modules/machines/redmi.scm\")", 1)
+	os.WriteFile(filepath.Join(root, "config.scm"), []byte(text), 0o644)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "alist" && len(c.Pairs) > 0 {
+			collID = c.ID
+		}
+	}
+	if collID == "" {
+		t.Fatal("no alist collection")
+	}
+	if err := a.SetPair(collID, 1, "", "intel"); err != nil {
+		t.Fatalf("SetPair: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	out, _ := os.ReadFile(filepath.Join(root, "modules/machines/redmi.scm"))
+	if !strings.Contains(string(out), `"intel"`) {
+		t.Errorf("pair value not written:\n%s", out)
+	}
+	if strings.Contains(string(out), `"amd"`) {
+		t.Error("old value still there")
+	}
+}

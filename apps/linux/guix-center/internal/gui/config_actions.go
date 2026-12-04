@@ -121,3 +121,10 @@ func (s *Shell) editServiceField(f Field, value string) {
 	}
 	_ = a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind))
 }
+
+// setAlistValue 修改键值表一对的值（键不动）。
+func (s *Shell) setAlistValue(collID string, i int, value string) {
+	if a := s.act(); a != nil {
+		_ = a.SetPair(collID, i, "", value)
+	}
+}

@@ -188,8 +188,8 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 							ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 						}
 					})
-					if col.Kind == "alist" && it.Sub != "" {
-						ui.Text(c, it.Sub).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+					if col.Kind == "alist" {
+						s.alistValueEditor(c, col, it)
 					}
 					if !it.On && kind == "services" {
 						chip(c, locales.ItemDisabled(), "warn")
@@ -462,6 +462,35 @@ func (s *Shell) pageSection(c *ui.Context, id string) {
 			ui.Column(c).Height(20)
 		})
 	})
+}
+
+// alistValueEditor 编辑键值表一行的值。引用或计算形状（以 ( ' 开头）
+// 只读；字符串值直接在行内编辑。
+func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
+	t := c.Theme()
+	v := it.Sub
+	if v == "" {
+		return
+	}
+	if strings.HasPrefix(v, "(") || strings.HasPrefix(v, "'") {
+		ui.Text(c, v).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+		return
+	}
+	if s.config.listInputs == nil {
+		s.config.listInputs = map[string]string{}
+	}
+	key := col.ID + "#pair" + itoa(it.Index)
+	if _, ok := s.config.listInputs[key]; !ok {
+		s.config.listInputs[key] = v
+	}
+	text := s.config.listInputs[key]
+	input := ui.TextInput(c, &text).Width(300)
+	if input.Changed() {
+		s.config.listInputs[key] = text
+	}
+	if input.Submitted() && text != v {
+		s.setAlistValue(col.ID, it.Index, text)
+	}
 }
 
 // pageFiles: file tree on the left, the editor on the right.

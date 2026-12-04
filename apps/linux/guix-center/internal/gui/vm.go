@@ -222,6 +222,7 @@ type Actions interface {
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error
+	SetPair(collID string, i int, key, value string) error
 	Write() error
 	DiscardStaged(key string)
 }
