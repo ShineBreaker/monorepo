@@ -98,6 +98,7 @@ const (
 	String     ValueType = "string"
 	Enum       ValueType = "enum"
 	StringList ValueType = "string-list"
+	SymbolList ValueType = "symbol-list" // (list a b) or '(a b), all symbols
 )
 
 // Field is one value inside a define, addressed by the heads of the
@@ -235,7 +236,10 @@ func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Cha
 func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setToggle(id, on) }
 
 // SetField replaces a field's value: a quoted string, a boolean, an
-// integer or an enum member, each checked against Type and Options.
+// integer, an enum member or a list of strings or of symbols, each
+// checked against Type and Options. A value built by (append …),
+// (cons …) or (cons* …) is ErrUnsupportedShape, because replacing it
+// whole would drop the variables it composes.
 func (m *Model) SetField(id, value string) ([]Change, error) { return m.setField(id, value) }
 
 // SetServiceField sets one field of one service entry: when the entry

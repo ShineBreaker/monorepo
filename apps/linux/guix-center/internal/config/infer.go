@@ -646,6 +646,12 @@ func inferFields(m *Model, envs []*environment) {
 			}
 			path := []string{"define", env.define, head}
 			field := newField(env.file, path, node, f.Data, nil)
+			// (kernel linux) names the kernel by a variable; the interface
+			// offers the kernels the channel index knows, so the type is an
+			// enum with the options filled in by the caller.
+			if head == "kernel" && isSymbolValue(node) {
+				field.Type = Enum
+			}
 			m.Fields = append(m.Fields, field)
 		}
 	}
@@ -834,14 +840,74 @@ func inferValueType(n *sexp.Node, options []string) ValueType {
 			if _, err := n.Strings(); err == nil {
 				return StringList
 			}
+			if _, ok := symbolListItems(n); ok {
+				return SymbolList
+			}
 		}
 		return String
 	case sexp.List:
 		if _, err := n.Strings(); err == nil {
 			return StringList
 		}
+		if _, ok := symbolListItems(n); ok {
+			return SymbolList
+		}
 	}
 	return String
+}
+
+// symbolListItems returns the symbol elements of a (list …) or '(…)
+// value, and whether it is one: every element a symbol, and at least
+// one. A bare list of symbols is a procedure call, not data, so an
+// unquoted value has to carry the `list` head; a quoted list carries its
+// elements directly. A list mixing symbols with strings or numbers is
+// not a symbol list.
+func symbolListItems(n *sexp.Node) ([]*sexp.Node, bool) {
+	if n == nil {
+		return nil, false
+	}
+	var items []*sexp.Node
+	switch n.Kind {
+	case sexp.List:
+		if n.Head() != "list" {
+			return nil, false
+		}
+		items = dataNodes(n)
+	case sexp.Quote:
+		if len(n.Children) != 1 {
+			return nil, false
+		}
+		list := unwrapList(n.Children[0])
+		if list == nil {
+			return nil, false
+		}
+		items = list.Forms()
+	default:
+		return nil, false
+	}
+	if len(items) == 0 {
+		return nil, false
+	}
+	for _, item := range items {
+		if item.Kind != sexp.Symbol {
+			return nil, false
+		}
+	}
+	return items, true
+}
+
+// isSymbolValue reports whether a field value is a symbol, quoted or not.
+func isSymbolValue(n *sexp.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.Kind == sexp.Symbol {
+		return true
+	}
+	if n.Kind == sexp.Quote && len(n.Children) == 1 {
+		return n.Children[0].Kind == sexp.Symbol
+	}
+	return false
 }
 
 func valueText(n *sexp.Node, data []byte) string {
@@ -863,6 +929,9 @@ func valueText(n *sexp.Node, data []byte) string {
 			}
 			return strings.Join(values, "\n")
 		}
+		if items, ok := symbolListItems(n); ok {
+			return joinSymbols(items)
+		}
 		if text := symbolText(n); text != "" {
 			return text
 		}
@@ -874,11 +943,24 @@ func valueText(n *sexp.Node, data []byte) string {
 			}
 			return strings.Join(values, "\n")
 		}
+		if items, ok := symbolListItems(n); ok {
+			return joinSymbols(items)
+		}
 	}
 	if n.Start >= 0 && n.End <= len(data) {
 		return string(data[n.Start:n.End])
 	}
 	return ""
+}
+
+// joinSymbols writes symbol elements one per line, the way valueText
+// writes the elements of a string list.
+func joinSymbols(items []*sexp.Node) string {
+	values := make([]string, 0, len(items))
+	for _, item := range items {
+		values = append(values, item.Text)
+	}
+	return strings.Join(values, "\n")
 }
 
 func inferToggles(m *Model, envs []*environment) {
