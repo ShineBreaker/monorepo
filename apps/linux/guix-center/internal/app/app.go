@@ -200,16 +200,23 @@ func (a *App) Write() error {
 	return nil
 }
 
-// reread reloads every file of the model after a write or an external
-// change.
+// rereadAll 全量重建模型并原子替换：发布后不再被修改的模型才能被
+// pendingNow 等 goroutine 无锁地并发读取。
 func (a *App) rereadAll() {
-	model := a.Model()
-	if model == nil {
+	a.mu.Lock()
+	repo := a.repo
+	a.mu.Unlock()
+	if repo == nil {
 		return
 	}
-	for _, path := range model.LoadOrder {
-		_ = model.Reread(path)
+	model, err := config.Load(repo)
+	if err != nil {
+		a.emit(Event{Kind: ModelLoaded, Err: err})
+		return
 	}
+	a.mu.Lock()
+	a.model = model
+	a.mu.Unlock()
 	a.emit(Event{Kind: ModelLoaded})
 }
 
@@ -385,13 +392,21 @@ func (a *App) Snapshot() *guixstate.Snapshot {
 // RefreshPending bundles the entry and diffs it against the current
 // generation on a goroutine.
 func (a *App) RefreshPending() {
+	a.wg.Add(1)
 	go func() {
+		defer a.wg.Done()
 		pending, err := a.pendingNow(context.Background())
 		a.mu.Lock()
 		a.pending = pending
 		a.mu.Unlock()
 		a.emit(Event{Kind: PendingReady, Err: err})
 	}()
+}
+
+// WaitIdle 等后台任务（写仓库 tmp/ 的 bundle 展开等）全部结束。
+// 测试在拆 TempDir 前调用；窗口关闭时同样应调用。
+func (a *App) WaitIdle() {
+	a.wg.Wait()
 }
 
 func (a *App) pendingNow(ctx context.Context) (deploy.Pending, error) {

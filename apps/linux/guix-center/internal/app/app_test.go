@@ -71,6 +71,7 @@ func TestOpenAndModel(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	if m == nil {
 		t.Fatal("no model")
@@ -96,6 +97,7 @@ func TestStageWriteRoundtrip(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
@@ -154,6 +156,7 @@ func TestWriteDetectsExternalChange(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
@@ -185,6 +188,7 @@ func TestPending(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	pending, err := a.pendingNow(t.Context())
 	if err != nil {
 		t.Fatalf("pendingNow: %v", err)
@@ -264,6 +268,7 @@ func TestServiceNames(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var services, toggles int
 	for _, c := range m.Collections {
@@ -293,6 +298,7 @@ func TestServiceFieldInsertRoundtrip(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
@@ -348,6 +354,7 @@ func TestServiceFieldCreateRecord(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
@@ -386,6 +393,7 @@ func TestKernelArgumentsEdit(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var fieldID string
 	for _, f := range m.Fields {
@@ -429,6 +437,7 @@ func TestFirmwareSymbolListEdit(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var fieldID, typ string
 	for _, f := range m.Fields {
@@ -473,6 +482,7 @@ func TestPairRoundtrip(t *testing.T) {
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	defer a.WaitIdle()
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {

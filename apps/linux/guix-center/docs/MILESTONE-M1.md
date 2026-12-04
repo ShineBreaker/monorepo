@@ -4,17 +4,17 @@
 
 ## 已验证（命令与输出）
 
-| 验证 | 命令 | 结果 |
-|---|---|---|
-| 全量构建 | `go build ./...` | 无输出 |
-| 静态检查 | `go vet ./...` `go tool mygo vet .` | 无输出 |
-| 单元测试 | `CGO_ENABLED=0 go test ./...` | 9 包全 ok（含 race） |
-| 状态采集 | 探针测试 | 系统 20 代 / Home 41 代 / 6 频道 / 190.7 GB / 0.72s |
-| 端到端写路径 | `go test ./internal/app/` | 暂存→原子写→重读闭环、外部修改拒绝、pending diff |
-| 密码框状态机 | `go test -race -run TestPassword` | 往返与取消路径通过 |
-| 窗口真机截图 | grim + niri | 部署页真数据（第 831 代、Linux-Cachyos 7.3.5-2、三频道哈希）、历史页 20 代、待应用页 diff 对照真机 2173 行配置、软件页集合与已装版本标注 |
-| bundle 保真（W4） | derivation 对比 | load 与 bundle 同为 `/gnu/store/d2hs457n5mpjqfvprw59yc2hirn2xyby-system.drv` |
-| Guix 包构建（W8） | `guix build -f guix.scm` | 产物含 wrapper/助手/policy/desktop/图标，最小环境可开窗 |
+| 验证              | 命令                                | 结果                                                                                                                                     |
+| ----------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 全量构建          | `go build ./...`                    | 无输出                                                                                                                                   |
+| 静态检查          | `go vet ./...` `go tool mygo vet .` | 无输出                                                                                                                                   |
+| 单元测试          | `CGO_ENABLED=0 go test ./...`       | 9 包全 ok（含 race）                                                                                                                     |
+| 状态采集          | 探针测试                            | 系统 20 代 / Home 41 代 / 6 频道 / 190.7 GB / 0.72s                                                                                      |
+| 端到端写路径      | `go test ./internal/app/`           | 暂存→原子写→重读闭环、外部修改拒绝、pending diff                                                                                         |
+| 密码框状态机      | `go test -race -run TestPassword`   | 往返与取消路径通过                                                                                                                       |
+| 窗口真机截图      | grim + niri                         | 部署页真数据（第 831 代、Linux-Cachyos 7.3.5-2、三频道哈希）、历史页 20 代、待应用页 diff 对照真机 2173 行配置、软件页集合与已装版本标注 |
+| bundle 保真（W4） | derivation 对比                     | load 与 bundle 同为 `/gnu/store/d2hs457n5mpjqfvprw59yc2hirn2xyby-system.drv`                                                             |
+| Guix 包构建（W8） | `guix build -f guix.scm`            | 产物含 wrapper/助手/policy/desktop/图标，最小环境可开窗                                                                                  |
 
 ## 未验证（需用户人工）
 

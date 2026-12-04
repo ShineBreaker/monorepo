@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+
 #
+
 # SPDX-License-Identifier: MIT
 
 # 打包（PACKAGING）
@@ -8,15 +10,15 @@
 
 ## 产物
 
-| 路径 | 说明 |
-|---|---|
-| `bin/guix-center` | wrapper 脚本（`wrap-program` 生成），desktop 的 `Exec` 指向它 |
-| `bin/.guix-center-real` | 真正的应用二进制，wrapper 用 `exec -a "$0"` 启动它 |
-| `bin/guix-center-helper` | 特权助手，**不包** wrapper：`pkexec` 要求策略里的 `exec.path` 是真实程序 |
-| `share/polkit-1/actions/io.github.shinebreaker.guixcenter.privileged.policy` | 动作 `io.github.shinebreaker.guixcenter.privileged`，`exec.path` 在构建期改写为该产物的助手路径 |
-| `share/applications/guix-center.desktop` | `Categories=Settings;System;`、`StartupWMClass=guix-center`，`Exec` 在构建期改写为 wrapper 的绝对路径 |
-| `share/icons/hicolor/256x256/apps/guix-center.png` | 由 `resources/icon-256.png` 装出 |
-| `share/icons/hicolor/512x512/apps/guix-center.png` | 由 `resources/icon-512.png` 装出 |
+| 路径                                                                         | 说明                                                                                                  |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `bin/guix-center`                                                            | wrapper 脚本（`wrap-program` 生成），desktop 的 `Exec` 指向它                                         |
+| `bin/.guix-center-real`                                                      | 真正的应用二进制，wrapper 用 `exec -a "$0"` 启动它                                                    |
+| `bin/guix-center-helper`                                                     | 特权助手，**不包** wrapper：`pkexec` 要求策略里的 `exec.path` 是真实程序                              |
+| `share/polkit-1/actions/io.github.shinebreaker.guixcenter.privileged.policy` | 动作 `io.github.shinebreaker.guixcenter.privileged`，`exec.path` 在构建期改写为该产物的助手路径       |
+| `share/applications/guix-center.desktop`                                     | `Categories=Settings;System;`、`StartupWMClass=guix-center`，`Exec` 在构建期改写为 wrapper 的绝对路径 |
+| `share/icons/hicolor/256x256/apps/guix-center.png`                           | 由 `resources/icon-256.png` 装出                                                                      |
+| `share/icons/hicolor/512x512/apps/guix-center.png`                           | 由 `resources/icon-512.png` 装出                                                                      |
 
 `resources/guix-center.desktop` 与 `resources/io.github.shinebreaker.guixcenter.privileged.policy` 是构建期模板，里面用 `@HELPER@` 占位助手路径。
 
@@ -53,12 +55,12 @@ guix hash <zip>                                                 # 填第三列 s
 
 `#:phases` 在 `go-build-system` 的标准阶段上做四处改动：
 
-| 阶段 | 动作 |
-|---|---|
-| `unpack-go-modules`（`add-before 'build`） | 把 `%go-modules` 的 zip 解到 `$GOPATH/src` |
-| `build`（replace） | `CGO_ENABLED=0 go install -trimpath "-ldflags=<注入>" <import-path> <import-path>/cmd/guix-center-helper` |
-| `validate-runpath` | 删除：Go 自决 linkage，产物没有 RUNPATH |
-| `install`（replace） | 装 policy、desktop、图标，最后 `wrap-program` |
+| 阶段                                       | 动作                                                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `unpack-go-modules`（`add-before 'build`） | 把 `%go-modules` 的 zip 解到 `$GOPATH/src`                                                                |
+| `build`（replace）                         | `CGO_ENABLED=0 go install -trimpath "-ldflags=<注入>" <import-path> <import-path>/cmd/guix-center-helper` |
+| `validate-runpath`                         | 删除：Go 自决 linkage，产物没有 RUNPATH                                                                   |
+| `install`（replace）                       | 装 policy、desktop、图标，最后 `wrap-program`                                                             |
 
 `-ldflags` 注入 mygo 的三个元数据（`packageName=Guix Center`、`packageVersion=<版本>`、`packageIdentifier=io.github.shinebreaker.guixcenter`）。Linux 可执行文件自身不带元数据，缺这三项时 `App.Name()` 回退到可执行文件 basename，wrapper 下配置目录会变成 `~/.config/.guix-center-real`。名字带空格，`go` 按 shell 规则切分 `-ldflags`，所以这个值加单引号。
 
@@ -68,11 +70,11 @@ guix hash <zip>                                                 # 填第三列 s
 
 `wrap-program` 生成的 `bin/guix-center` 设三个变量后 `exec -a "$0"` 启动 `.guix-center-real`：
 
-| 变量 | 值 | 原因 |
-|---|---|---|
-| `LD_LIBRARY_PATH` | `glib`、`gtk+`、`cairo`、`gdk-pixbuf` 的 `lib` | mygo 的 Linux 后端用 `purego` 按裸 soname `dlopen`（`libgtk-3.so.0`、`libgdk-3.so.0`、`libcairo.so.2` 等），Guix 没有全局库路径 |
-| `XDG_DATA_DIRS` | 上面三个加 `gsettings-desktop-schemas` 的 `share` | GSettings schema、GTK 的 `share` 数据只从这里找 |
-| `GUIX_GTK3_PATH` | `gtk+` 的 `lib/gtk-3.0` | GTK 3 模块目录（输入法 immodule 等） |
+| 变量              | 值                                                | 原因                                                                                                                            |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `LD_LIBRARY_PATH` | `glib`、`gtk+`、`cairo`、`gdk-pixbuf` 的 `lib`    | mygo 的 Linux 后端用 `purego` 按裸 soname `dlopen`（`libgtk-3.so.0`、`libgdk-3.so.0`、`libcairo.so.2` 等），Guix 没有全局库路径 |
+| `XDG_DATA_DIRS`   | 上面三个加 `gsettings-desktop-schemas` 的 `share` | GSettings schema、GTK 的 `share` 数据只从这里找                                                                                 |
+| `GUIX_GTK3_PATH`  | `gtk+` 的 `lib/gtk-3.0`                           | GTK 3 模块目录（输入法 immodule 等）                                                                                            |
 
 wrapper 的 shebang 指向 `bash-minimal` 的 `sh`，避免把完整 `bash` 拉进闭包。助手不包 wrapper：`pkexec` 只放行策略里写的真实路径。
 

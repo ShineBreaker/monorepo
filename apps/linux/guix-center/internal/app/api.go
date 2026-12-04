@@ -74,7 +74,8 @@ type App struct {
 	kernels          []string
 	firmwares        []string
 	passwordReqState *PasswordRequest
-	Notify           func(Event) // set by the window; called from goroutines
+	Notify           func(Event)    // set by the window; called from goroutines
+	wg               sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
 }
 
 // Job is one running or finished command.
