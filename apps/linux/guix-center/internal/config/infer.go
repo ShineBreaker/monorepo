@@ -953,7 +953,31 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 		field.Append = true
 		field.Anchors = anchors
 	}
+	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
+	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
+	if !field.Append && isComputedForm(node) && field.Type == String {
+		field.Opaque = true
+	}
 	return field
+}
+
+// isComputedForm reports the node is a list that computes its value
+// rather than being data: a call form like (machine-required …) or
+// (local-file …). Plain data lists are handled as string or symbol
+// lists before this ever matters.
+func isComputedForm(n *sexp.Node) bool {
+	if n == nil || n.Kind != sexp.List {
+		return false
+	}
+	head := n.Head()
+	if head == "" {
+		return false
+	}
+	switch head {
+	case "list", "quote", "quasiquote":
+		return false
+	}
+	return true
 }
 
 func dedupeFieldIDs(fields []Field) {

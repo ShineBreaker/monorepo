@@ -393,7 +393,7 @@ func (s AppSource) Fields(group string) []Field {
 		if fieldGroup(f) != group {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f)}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
