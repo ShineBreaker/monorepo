@@ -55,14 +55,14 @@ guix time-machine -C <channels-lock文件> -- system build <入口.scm> -d
 
 ### 为什么不能手工做
 
-79 个模块、4454 个导出符号、31 个重复导出（遮蔽）符号——人脑追踪不了。而且**导入环境参与 gexp 编译输出，且耦合是双向的**：
+79 个模块、4454 个导出符号、31 个重复导出（遮蔽）符号——人脑追踪不了。而且 gexp 序列化是**逐字引用**：builder 文本是 `(write (quote …))`，quote 内不做宏展开，源码里写什么 builder 里就是什么。所以 gexp 体内的任何文本改动都直接改变 derivation——**导入工作必须完全不碰 gexp 体内的任何形式**。
 
-- 少导入：gexp 体内的 use-modules 存活于序列化 builder，builder 文本多一句。
-- 多导入：文件头导入了 gexp 体内 use-modules 的同一模块，编译时体内 use-modules 被宏展开省略，builder 文本少一句。
+实证（同一仓库两次独立漂移，下钻链路都是 etc.drv → udev.drv → udev-rules.d.drv → 具体规则的 builder 文本）：
 
-两者都改变 derivation。实证案例：ppd 电源档切换的 udev 规则，分析器把 gexp 体内的 `(use-modules (ice-9 ftw))` 符号误算为文件级需求、给文件头加了 `(ice-9 ftw)`，builder 序列化里的 use-modules 就此消失。下钻链路 etc.drv → udev.drv → udev-rules.d.drv → rules.drv → ppd-profile-switch-builder，diff 到 `(write (quote (begin (use-modules …` 的有无。
+1. **重写器吃掉嵌套导入**：按行扫描 `(use-modules` 不区分缩进时，会把 gexp 体内缩进的 `(use-modules (ice-9 ftw))` 当成顶层导入块整段删掉。builder 少一句、derivation 漂移。铁律：导入重写只认**第 0 列起始**的顶层 form；重写前后对全部文件统计缩进 use-modules 的数量，必须逐文件一致。
+2. **分析器误算引号内符号**：用正则不分上下文地数符号时，gexp/quote 体内的符号（scandir、ftw）会被当成文件级需求多加导入。铁律：分析器必须用真正的 sexp 读取器做引号深度遍历——quote/quasiquote/`#~` 处深度+1，ungexp `#$` 处深度-1；深度>0 的符号只有 ungexp 片段内的才算文件级引用。唯一例外是 specifications->packages 的规格字符串（运行时解析）。
 
-**铁律：gexp/引号体内的符号不消耗配置期导入**。分析器必须做引号深度跟踪的 sexp 遍历：Quote/quasiquote/`#~` 处深度+1，ungexp `#$` 处深度-1；深度>0 的符号只有 ungexp 片段内的才算文件级引用。唯一例外是 specifications->packages 的规格字符串（运行时解析）。反过来，gexp 体内显式的 use-modules 是合法形状，不要动它。
+注意推翻过的错误理论：曾猜测「文件头多导入会让 gexp 体内的 use-modules 在编译时被宏展开省略」——不成立，quote 内文本逐字序列化，编译器不碰它。遇到漂移以文本 diff 为准，不要发明编译器行为。
 
 ### 方法
 
