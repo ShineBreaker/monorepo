@@ -466,8 +466,13 @@ func (a *App) Plan() deploy.Plan {
 	if repo != nil {
 		plan.Dir = repo.Root
 		plan.Lock = repo.Abs(repo.Lock)
-		plan.Entry = bundleExpandPath(repo)
+		// 部署用原始入口：load 链与 include/local-file 的词法路径
+		// 在仓库原地解析才正确；bundle 展开只服务于 pending diff。
+		plan.Entry = repo.Abs(repo.Entry)
 		plan.HomeEntry = ""
+		if repo.HomeEntry != "" {
+			plan.HomeEntry = repo.Abs(repo.HomeEntry)
+		}
 	}
 	return plan
 }
