@@ -1,0 +1,102 @@
+---
+name: guix-config-migration
+description: 把用户的 Guix/Guix Home 配置（org/tangle 文学化配置或手写 Scheme）迁移为 guix-center 的程序原生结构，迁移后用户用 guix-center 日常管理。触发：有人要把现有 Guix 配置交给 guix-center 管 / 从 org 配置迁移 / 让 guix-center 接管真实仓库——任一出现即调用。
+---
+
+# Guix 配置迁移到 guix-center 程序原生结构
+
+这份 skill 是一次真实迁移（十六个 define、两千行 tangle 产物、多频道、shepherd 服务群）的全部方法论与事故教训的固化。目标读者是帮用户做同类迁移的 agent。
+
+## 一、迁移的本质与验收红线
+
+迁移是**结构变换**：配置的语义不变，形状变为程序可读写。唯一的验收标准是 derivation 逐字一致：
+
+```sh
+# 迁移前在仓库根跑一次，记录基线 drv 路径
+guix time-machine -C <channels-lock文件> -- system build <入口.scm> -d
+# 之后每完成一个变换阶段再跑，输出必须与基线逐字相同
+```
+
+三条纪律，每条都来自真实事故：
+
+1. **time-machine 加 lock 文件是强制的**：不用 lock 时频道版本漂移，同一个配置文件编译出不同的 drv，验证失效。
+2. **每个变换阶段独立验证**：不要一次改完再验。实测一次全量 import 修剪让 drv 无声漂移（没有任何编译错误），二分定位花了半小时。阶段拆小后漂移立即暴露在当前这一步。
+3. **漂移先修变换器，不手改文件凑数**：手改文件掩盖变换器的系统性错误，下一个文件还会错。
+
+## 二、目标结构：程序原生的序列化格式
+
+先读仓库里的 `docs/design/STRUCTURE.md`（在 guix-center 源码仓库的 docs 下，迁移目标仓库应复制一份）。核心立论：**配置文件从此是 guix-center 的序列化格式**，形状由程序的读写能力决定，不迁就 Guix 社区惯例。用户原来的 org/手写配置是输入，不是范本。
+
+要点（细节以 STRUCTURE.md 为准）：
+
+- 包集合的唯一锚点是 `(specifications->packages '(…))`，define 只用于分组。
+- 服务集合扁平：每条 `(service …)` 是独立兄弟节点。
+- shepherd 服务只有两种 start/stop 形状（make-forkexec-constructor / make-kill-destructor），程序逻辑外置到 `files/scripts/`。
+- 配置体里禁止条件分支与局部计算绑定（let/lambda 工厂）；机器差异进 machines.scm 的纯数据表。
+- 每文件词法自足，use-modules 恰好覆盖本文件符号，不多不少。
+- 保留 org 配置的散文：define 上方的前导注释块是正式文档位，迁移时把 org 各节的散文搬进去。
+
+## 三、迁移阶段序
+
+按依赖序执行，每阶段末尾验证 derivation：
+
+| 阶段 | 内容 | 主要风险 |
+|---|---|---|
+| G0 | 摸底盘点：define 清单、加载图、机器维度、local-file 资产 | 漏数跨文件符号依赖 |
+| G1 | 目录重组为 lib/system·home·shared + packages/ + files/ | load 路径与 dirname 相对锚点失效 |
+| G2 | 词法自足：导入程序生成，展开 use-package-modules | **derivation 无声漂移**（见第五节） |
+| G3 | 字段归位：伪集合拆开，包集合收敛锚点 | 语义误分类（firmware 不是包） |
+| G4 | shepherd 标准化：脚本外置，start 形状收敛 | gexp 内嵌双引号技巧（#$#~）的等价改写 |
+| G5 | 机器维度数据化：配置体条件分支进 machines.scm | 漏掉隐式的机器相关值 |
+| G6 | 路径参数化：%repo-file 统一资产引用 | local-file 的展开期解析限制 |
+| G7 | 装配根生成化：load 列表拓扑排序由程序维护 | 循环依赖暴露（好事） |
+
+## 四、G2 导入生成的技术核心（最难的一步）
+
+### 为什么不能手工做
+
+79 个模块、4454 个导出符号、31 个重复导出（遮蔽）符号——人脑追踪不了。而且**导入环境参与 gexp 编译输出**：same file、same semantics，不同的 import 集合能编译出不同的 builder 文本，derivation 就此漂移。实测案例：udev rules 的 builder 哈希变化，根因链路 etc.drv → udev.drv → udev-rules.d.drv → builder 文本内嵌的包路径。
+
+### 方法
+
+1. 用 `tools/dump_exports.scm` 模板转储目标仓库用到的全部模块的导出表：`guix time-machine -C <lock> -- repl < dump_exports.scm`，过滤 `^[0-9]+\|` 行。必须包含 `(guile)` 核心（约 1766 个绑定），否则内建符号全部被误判为需要导入。
+2. 用 `tools/gen_imports.py` 做符号归因：每文件的自由符号减去本文件 define、仓库 define、guile 核心、lambda 形参，剩下的在导出表找提供者。
+3. 三个必须处理的微妙点（都是事故实证）：
+   - **遮蔽全局序**：多提供者符号保留原文件里的全部提供者并保持原相对顺序；原文件没有时选字典序第一个并记入人工审查清单。Guile 后导入者胜出，跨文件共享模块，顺序就是语义。
+   - **记录字段关键字噪声**：`(operating-system (firmware …))` 的 firmware 不是符号引用。对已知记录头（xxx-configuration、operating-system、home-environment、shepherd-service、package、origin）直接子位的裸符号豁免归因。宁多勿少：豁免错的代价只是一个多余导入，归因错的代价是 derivation 漂移。
+   - **字符串计入符号**：`specifications->packages` 的包名是字符串，运行时查符号，掩码掉字符串会误删必需导入。代价是路径字符串也计入（无害噪声）。
+4. 被 load 的文件同样自足；load 图归因（loader 吸收 loaded 的符号需求）只是分析期的保底，目标态里不存在靠加载者施舍的文件。
+
+### 验证循环
+
+每改一个文件跑一次第三节的验证命令。漂移时的排查法：
+
+```sh
+# diff 两个 drv 的输入集，沿链下钻
+python3 -c "
+import re
+def inputs(p): return set(re.findall(r'/gnu/store/[a-z0-9]{32}-[^\"\s\),]+', open(p).read()))
+# 逐层对比 inputs(A)-inputs(B)，文件名相同哈希不同的就是语义分叉点"
+```
+
+实测分叉链：system.drv → etc.drv → udev.drv → udev-rules.d.drv → builder 文本。builder 是纯文本可直接 diff，差异处会指到具体哪个符号的解析变了。
+
+## 五、gexp/desugar 的两个实证陷阱
+
+1. **`#~(environ)` 的序列化陷阱**：shepherd start 里内嵌 `#$#~(environ)` 这种双 gexp 技巧时，朴素内联展开会把 `(environ)` 序列化成 `(gexp (environ))`，derivation 变。必须保留 `#0~(environ)` 的语法引用形式或原样的 `#$` ungexp。迁移 shepherd 服务时逐字段 diff 展开前后的序列化文本。
+2. **helper 宏的展开**：仓库自定义的服务构造 helper（如 home-daemon-service 这类 define*）展开为字面 `(shepherd-service …)` 后 UI 才能逐字段编辑。desugar 是正确的方向：字面 Guix 形式是机器的原生语言，人类简写是程序管理的敌人。展开后用 derivation 验证等价。
+
+## 六、org 散文的迁移
+
+org 文学化配置的真正资产是**散文**：每个块上方写的为什么、失败模式、操作命令（如何轮转密钥、如何重启生效）。迁移时：
+
+- 每节散文压缩为 define 上方的前导注释块（`;;` 行，紧贴 define 无空行）。
+- 操作命令保留原文（用户照它操作）；推理性散文保留结论，删掉演进史。
+- 表格化的导航索引不迁移——guix-center 的侧栏就是导航。
+- noweb 的逐模块开关（注释掉一行 <<ref>> 停用功能）不迁移文本形态，迁移后在 UI 里是服务条目的 toggle。
+
+## 七、迁移后的交接
+
+- 告诉用户停止使用 tangle/blue 工作流：真源已是 modules 拆分后的 Scheme 文件，org 只作历史档案。
+- 用 guix-center 打开仓库验证：包集合数量、服务字段数、toggles 数应该符合预期（内核参数不再算包、shepherd 字段可编辑）。
+- 仓库里留 `docs/design/STRUCTURE.md` 的副本作为结构契约，后续新增实体按它归位。
