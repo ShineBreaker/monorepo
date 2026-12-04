@@ -294,6 +294,9 @@ func (m *Model) setField(id, value string) ([]Change, error) {
 	if f.Node == nil {
 		return nil, fmt.Errorf("%s 没有值节点: %w", id, errs.ErrUnsupportedShape)
 	}
+	if f.Opaque {
+		return nil, fmt.Errorf("字段 %s 的值是仓库外的符号，只读: %w", id, errs.ErrUnsupportedShape)
+	}
 	if head := compositeHead(f.Node); head != "" {
 		return nil, fmt.Errorf("字段 %s 的值是 (%s …) 复合形式，替换会丢掉它引用的变量: %w", id, head, errs.ErrUnsupportedShape)
 	}

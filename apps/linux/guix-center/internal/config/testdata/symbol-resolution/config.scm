@@ -9,6 +9,7 @@
 (load "modules/system/dup-b.scm")
 (load "modules/system/more-services.scm")
 (load "modules/system/file-systems.scm")
+(load "modules/system/kernel.scm")
 (load "modules/home/base-packages.scm")
 (load "modules/home/base-services.scm")
 
@@ -19,6 +20,9 @@
 (define %system
   (operating-system
    (host-name "symbols")
+   (kernel %system-kernel)
+   (kernel-arguments %system-kernel-arguments)
+   (bootloader %system-bootloader)
    (packages (append %system-base-packages
                      (list "c")))
    (services (append

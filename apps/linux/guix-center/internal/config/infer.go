@@ -767,14 +767,29 @@ func inferFields(m *Model, envs []*environment) {
 			if node == nil {
 				continue
 			}
+			// A migrated entry names its value by a variable. The field
+			// belongs to the define's file, which is where its bytes are,
+			// and every shape decision below reads the value it stands
+			// for. A variable outside the repository keeps the symbol as
+			// one opaque read-only value, except a kernel name: that is
+			// always a channel package variable the interface offers.
+			file, data, opaque := env.file, f.Data, false
+			if node.Kind == sexp.Symbol {
+				if site, ok := m.resolveSite(env.file, node.Text); ok {
+					file, node, data = site.file, site.value, m.Files[site.file].Data
+				} else if head != "kernel" {
+					opaque = true
+				}
+			}
 			if head == "bootloader" {
-				if nested := bootloaderSetting(env.file, env.define, node, f.Data); nested != nil {
+				if nested := bootloaderSetting(file, env.define, node, data); nested != nil {
 					m.Fields = append(m.Fields, *nested)
 					continue
 				}
 			}
 			path := []string{"define", env.define, head}
-			field := newField(env.file, path, node, f.Data, nil)
+			field := newField(file, path, node, data, nil)
+			field.Opaque = opaque
 			// (kernel linux) names the kernel by a variable; the interface
 			// offers the kernels the channel index knows, so the type is an
 			// enum with the options filled in by the caller.
@@ -1102,9 +1117,21 @@ func joinSymbols(items []*sexp.Node) string {
 
 func inferToggles(m *Model, envs []*environment) {
 	seen := make(map[string]int)
+	// A node reaches this list through at most one collection: a view
+	// that expands a define and the define itself would otherwise both
+	// offer the same entry, and a toggle that edits the wrong file is
+	// worse than none. The id suffix below stays for distinct nodes that
+	// happen to share a target name.
+	seenNodes := make(map[*sexp.Node]bool)
 	add := func(t Toggle) {
 		if t.ID == "" {
 			return
+		}
+		if t.Node != nil {
+			if seenNodes[t.Node] {
+				return
+			}
+			seenNodes[t.Node] = true
 		}
 		seen[t.ID]++
 		if seen[t.ID] > 1 {

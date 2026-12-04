@@ -145,6 +145,13 @@ type Field struct {
 	// replacing it whole would drop the variables it composes;
 	// ListInsert and ListRemove edit its elements instead.
 	Append bool
+	// Opaque reports that the value is a symbol the repository does not
+	// define: the model cannot tell its shape, so the interface shows it
+	// as one read-only value. SetField refuses such a field with
+	// ErrUnsupportedShape. A kernel name is never opaque: it names a
+	// package variable of the channel, which the interface offers as an
+	// enum.
+	Opaque bool
 	// Anchors are the parts of an append-style value in document order:
 	// one argument of (append …) each, or the leading elements of a
 	// (cons …) or (cons* …) chain. Only an Editable anchor may be
