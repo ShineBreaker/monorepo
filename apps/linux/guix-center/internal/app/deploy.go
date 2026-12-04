@@ -90,9 +90,13 @@ func (a *App) finishJob(j *Job, state string, err error, logPath string) {
 // client, streaming lines into the job tracker.
 func (a *App) deployRunner() *deploy.Adapter {
 	a.mu.Lock()
-	runner, client := a.runner, a.priv
+	runner, client, repo := a.runner, a.priv, a.repo
 	a.mu.Unlock()
-	return deploy.NewRunner(runner, client).Output(&a.tracker)
+	adapter := deploy.NewRunner(runner, client).Output(&a.tracker)
+	if repo != nil {
+		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + repo.Root}
+	}
+	return adapter
 }
 
 // start launches fn on a goroutine as one job.

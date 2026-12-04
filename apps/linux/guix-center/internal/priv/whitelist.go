@@ -7,6 +7,7 @@ package priv
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,7 +22,14 @@ import (
 type Request struct {
 	Argv []string `json:"argv"`
 	Dir  string   `json:"dir,omitempty"`
+	// Env 是额外传给子进程的环境变量。只放行白名单内的名字——任意
+	// 环境变量意味着 LD_PRELOAD 之类的提权注入向量。
+	Env []string `json:"env,omitempty"`
 }
+
+// allowedEnv 是可以穿过特权边界的环境变量。GUIX_CONFIG_ROOT 告诉配置
+// 求值时仓库根在哪里（docs/design/RUNTIME-PATHS.md）。
+var allowedEnv = map[string]bool{"GUIX_CONFIG_ROOT": true}
 
 // Validate is the whitelist: the one place that decides what the helper
 // will run as root. Everything not matched here is refused with a reason,
@@ -45,7 +53,15 @@ type Request struct {
 // other program keeps its file name. File arguments must be existing
 // regular files given by absolute path. Options that take Scheme code
 // (-e, --expression, --file and the like) are refused.
-func (r Request) Validate() error { return validate(r) }
+func (r Request) Validate() error {
+	for _, kv := range r.Env {
+		name, _, _ := strings.Cut(kv, "=")
+		if !allowedEnv[name] {
+			return fmt.Errorf("环境变量 %s 不在白名单: %w", name, errs.ErrNotWhitelisted)
+		}
+	}
+	return validate(r)
+}
 
 var (
 	safeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+@-]*$`)

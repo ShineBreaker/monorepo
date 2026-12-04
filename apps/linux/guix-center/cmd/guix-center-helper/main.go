@@ -96,6 +96,9 @@ func run(requestPath string) error {
 		"GUIX_LOCPATH=/run/current-system/profile/lib/locale",
 		"XDG_CACHE_HOME=/root/.cache",
 	}
+	// 白名单环境变量经 Validate 过滤后转发；这是 GUIX_CONFIG_ROOT
+	// 穿过特权边界到达配置求值的唯一通道。
+	cmd.Env = append(cmd.Env, req.Env...)
 	cmd.Stdin = nil
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

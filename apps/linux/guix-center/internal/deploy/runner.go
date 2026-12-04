@@ -26,6 +26,11 @@ type Adapter struct {
 	exec *exec.Runner
 	priv *priv.Client
 
+	// Env 是每条命令都要带上的环境变量（特权命令经白名单过滤）。
+	// GUIX_CONFIG_ROOT 让配置求值找到仓库根，见
+	// docs/design/RUNTIME-PATHS.md。
+	Env []string
+
 	mu  sync.Mutex
 	out io.Writer
 }
@@ -91,7 +96,7 @@ func (a *Adapter) Run(ctx context.Context, title, dir string, argv []string) (Ou
 		err := errors.New("空命令")
 		return Outcome{Err: err}, err
 	}
-	handle, err := a.exec.Start(ctx, exec.Job{Title: title, Dir: dir, Argv: argv})
+	handle, err := a.exec.Start(ctx, exec.Job{Title: title, Dir: dir, Argv: argv, Env: a.Env})
 	if err != nil {
 		out := Outcome{Err: err, Seconds: time.Since(start)}
 		return out, err
@@ -114,7 +119,7 @@ func (a *Adapter) Run(ctx context.Context, title, dir string, argv []string) (Ou
 // asked for, so a command outside the whitelist fails at once.
 func (a *Adapter) RunPrivileged(ctx context.Context, title, dir string, argv []string) (Outcome, error) {
 	start := time.Now()
-	req := priv.Request{Argv: argv, Dir: dir}
+	req := priv.Request{Argv: argv, Dir: dir, Env: a.Env}
 	// The whitelist comes first: a refused command must fail before any
 	// password is asked for, and before the client is even needed.
 	if err := req.Validate(); err != nil {
