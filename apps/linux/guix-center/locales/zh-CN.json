@@ -340,5 +340,13 @@
   "dotfilesMeta": "{links} 条链接 · {files} 个文件 · {missing} 缺失",
   "@dotfilesMeta": {
     "description": "包的元信息，links/files/missing 是数字"
+  },
+  "issuesTitle": "发现 {count} 个问题",
+  "@issuesTitle": {
+    "description": "仓库问题卡片标题"
+  },
+  "issueLocation": "{file}:{line}",
+  "@issueLocation": {
+    "description": "问题位置"
   }
 }

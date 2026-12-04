@@ -330,5 +330,13 @@
   "dotfilesMeta": "{links} links · {files} files · {missing} missing",
   "@dotfilesMeta": {
     "description": "package meta"
+  },
+  "issuesTitle": "{count} issues found",
+  "@issuesTitle": {
+    "description": "issues card title"
+  },
+  "issueLocation": "{file}:{line}",
+  "@issueLocation": {
+    "description": "issue location"
   }
 }

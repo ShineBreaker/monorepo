@@ -317,6 +317,19 @@ func orDefault(s, fallback string) string {
 	return s
 }
 
+// Issues 是模型加载时收集的问题清单（坏说明书、gitignore 建议等）。
+func (s AppSource) Issues() []Issue {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	out := make([]Issue, len(m.Issues))
+	for i, iss := range m.Issues {
+		out[i] = Issue{File: iss.File, Line: iss.Line, Message: iss.Message}
+	}
+	return out
+}
+
 // Sections 按说明书的 order 排序返回板块清单。
 func (s AppSource) Sections() []Section {
 	m := s.App.Model()

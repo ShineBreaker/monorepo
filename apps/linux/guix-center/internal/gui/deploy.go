@@ -77,6 +77,7 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 	now := time.Now()
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Gap(14).Children(func() {
+			s.issuesCard(c)
 			card(c, "", "", func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(20).Children(func() {
 					ui.Column(c).Gap(4).Children(func() {
@@ -127,6 +128,31 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 			}
 			ui.Column(c).Height(20)
 		})
+	})
+}
+
+// issuesCard 列出模型加载时发现的问题（坏说明书、gitignore 建议等）。
+// 没有问题时不渲染。
+func (s *Shell) issuesCard(c *ui.Context) {
+	issues := s.src.Issues()
+	if len(issues) == 0 {
+		return
+	}
+	t := c.Theme()
+	card(c, locales.IssuesTitle(itoa(len(issues))), "", func() {
+		for _, iss := range issues {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 0).Children(func() {
+				ui.Icon(c, iconAlert).FontSize(14).TextColor(t.Warning)
+				ui.Column(c).Grow(1).Gap(1).Children(func() {
+					ui.Text(c, iss.Message).FontSize(13).Wrap()
+					loc := iss.File
+					if iss.Line > 0 {
+						loc = locales.IssueLocation(iss.File, itoa(iss.Line))
+					}
+					ui.Text(c, loc).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				})
+			})
+		}
 	})
 }
 

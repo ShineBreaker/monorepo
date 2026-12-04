@@ -10,6 +10,12 @@ import "time"
 // W6 用 fake 填充；W7 起由 app 适配器填充。
 
 // Overview is the "current" card of the deploy page.
+type Issue struct {
+	File    string
+	Line    int
+	Message string
+}
+
 type Overview struct {
 	SystemNumber   int
 	SystemTime     time.Time
@@ -169,6 +175,9 @@ type Source interface {
 	// in one collection (index across groups), nil when it has no
 	// configuration or is not written yet.
 	ServiceFields(collID string, index int) []Field
+	// Issues lists what the model flagged while loading: broken
+	// descriptors, layout suggestions. Empty when the load was clean.
+	Issues() []Issue
 	// PackageDetails is the metadata of one package for its expansion:
 	// what the channel's own checkout says about it.
 	PackageDetails(name string) *PackageInfo

@@ -1907,3 +1907,33 @@ func DotfilesMeta(links string, files string, missing string) string {
 func (msgs Messages) DotfilesMeta(links string, files string, missing string) string {
 	return Catalog.Format(msgs.locale, "dotfilesMeta", map[string]any{"links": links, "files": files, "missing": missing})
 }
+
+// IssuesTitle says "发现 {count} 个问题"
+// in the language the app shows.
+//
+// 仓库问题卡片标题
+func IssuesTitle(count string) string { return In(i18n.Locale()).IssuesTitle(count) }
+
+// IssuesTitle says "发现 {count} 个问题"
+// in the language of msgs.
+//
+// 仓库问题卡片标题
+func (msgs Messages) IssuesTitle(count string) string {
+	return Catalog.Format(msgs.locale, "issuesTitle", map[string]any{"count": count})
+}
+
+// IssueLocation says "{file}:{line}"
+// in the language the app shows.
+//
+// 问题位置
+func IssueLocation(file string, line string) string {
+	return In(i18n.Locale()).IssueLocation(file, line)
+}
+
+// IssueLocation says "{file}:{line}"
+// in the language of msgs.
+//
+// 问题位置
+func (msgs Messages) IssueLocation(file string, line string) string {
+	return Catalog.Format(msgs.locale, "issueLocation", map[string]any{"file": file, "line": line})
+}

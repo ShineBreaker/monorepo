@@ -202,3 +202,6 @@ func equalFold(a, b string) bool {
 	}
 	return true
 }
+
+// Issues feeds nothing in the fake.
+func (f fakeSource) Issues() []Issue { return nil }
