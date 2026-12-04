@@ -37,6 +37,9 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	}
 
 	entry := c.Services[index]
+	if c.foreignNode(entry) {
+		return nil, fmt.Errorf("第 %d 个服务条目来自符号引用的模块集合，请在该 define 里编辑: %w", index, errs.ErrUnsupportedShape)
+	}
 	forms := entry.Forms()
 	if len(forms) < 2 || entry.Head() != "service" || forms[1].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("第 %d 个服务条目不是 (service TYPE …): %w", index, errs.ErrUnsupportedShape)

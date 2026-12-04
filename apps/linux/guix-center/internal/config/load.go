@@ -180,10 +180,12 @@ func loadTarget(form *sexp.Node) (string, bool) {
 
 func infer(m *Model, descriptors []*descriptor) {
 	envs := findEnvironments(m)
+	indexDefines(m)
 	inferCollections(m, envs)
 	inferChannels(m)
 	applyDescriptorCollections(m, descriptors)
 	assignLayers(m, envs)
+	markInline(m, envs)
 	markBase(m, envs)
 	inferFields(m, envs)
 	applyDescriptorSettings(m, descriptors)

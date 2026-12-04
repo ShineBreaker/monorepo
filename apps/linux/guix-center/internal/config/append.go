@@ -29,6 +29,7 @@ type compoundAnchor struct {
 	editable bool
 	items    []*sexp.Node
 	tail     *sexp.Node // cons/cons*: the form after the leading elements
+	parent   *sexp.Node // append: the (append …) form the anchor belongs to
 }
 
 // compoundOf reads n as a compound value, descending one quote layer.
@@ -54,10 +55,24 @@ func compoundOf(n *sexp.Node) *compound {
 					head:     "list",
 					editable: true,
 					items:    dataNodes(inner),
+					parent:   list,
 				})
 				continue
 			}
-			c.anchors = append(c.anchors, compoundAnchor{node: item, head: item.Head()})
+			// A simple-service argument is a whole service entry, not a
+			// list of them: it is added to and removed from the append as
+			// one argument.
+			if item.Kind == sexp.List && item.Head() == "simple-service" {
+				c.anchors = append(c.anchors, compoundAnchor{
+					node:     item,
+					head:     "arg",
+					editable: true,
+					items:    []*sexp.Node{item},
+					parent:   list,
+				})
+				continue
+			}
+			c.anchors = append(c.anchors, compoundAnchor{node: item, head: item.Head(), parent: list})
 		}
 		return c
 	case "cons", "cons*":
@@ -222,6 +237,9 @@ func (m *Model) listRemove(fieldID string, anchor, item int) ([]Change, error) {
 	switch a.head {
 	case "list":
 		updated, err = removeNode(data, a.node, a.items[item])
+	case "arg":
+		// The anchor is one whole append argument.
+		updated, err = removeNode(data, a.parent, a.items[item])
 	case "cons", "cons*":
 		if len(a.items) == 1 {
 			tail := strings.TrimSpace(string(data[a.tail.Start:a.tail.End]))
@@ -347,6 +365,8 @@ func removeCollectionItem(src []byte, node, target *sexp.Node) ([]byte, error) {
 			switch a.head {
 			case "list":
 				return removeNode(src, a.node, target)
+			case "arg":
+				return removeNode(src, a.parent, target)
 			case "cons", "cons*":
 				if len(a.items) == 1 {
 					tail := strings.TrimSpace(string(src[a.tail.Start:a.tail.End]))

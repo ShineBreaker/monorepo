@@ -162,6 +162,11 @@ func isUserAccountForm(n *sexp.Node) bool {
 	return n != nil && n.Kind == sexp.List && n.Head() == "user-account"
 }
 
+// isFileSystemForm reports whether n is one (file-system …) record.
+func isFileSystemForm(n *sexp.Node) bool {
+	return n != nil && n.Kind == sexp.List && n.Head() == "file-system"
+}
+
 func isChannelForm(n *sexp.Node) bool {
 	return n != nil && n.Kind == sexp.List && n.Head() == "channel"
 }

@@ -10,13 +10,13 @@
 
 模型需要的能力：
 
-1. **跨文件符号解析**：`(append %a %b)` 的 `%a` 能解析到 `modules/system/base-services.scm` 里的 define，把它的集合条目并入环境级集合的呈现，或至少建立「环境集合 → 模块集合」的归属关系。
-2. 好消息：`inferCollections` 已经遍历 LoadOrder 全部文件的顶层 define，所以模块文件里的 `%system-console-services` 本身会被识别为集合；缺的是 **layer 归属**（它是 system 还是 home 的服务）与**排序呈现**（服务页按 append 顺序而不是文件名字典序）。
-3. `(specifications->packages` 嵌在 append 块里的形状要下降展开：真机 home packages 5 块全是 `(append (specifications->packages '(…)) …)`，目前只识别出 3 个条目。
+1. ~~**跨文件符号解析**：`(append %a %b)` 的 `%a` 能解析到 `modules/system/base-services.scm` 里的 define，把它的集合条目并入环境级集合的呈现，或至少建立「环境集合 → 模块集合」的归属关系。~~（W17：`Model.Resolve` 按 LoadOrder 解析符号，append 的符号参数递归展开，环境级集合保留为入口，被包含的模块集合标 `Inline` 并由引用链传递 layer。）
+2. 好消息：`inferCollections` 已经遍历 LoadOrder 全部文件的顶层 define，所以模块文件里的 `%system-console-services` 本身会被识别为集合；缺的是 **layer 归属**（它是 system 还是 home 的服务）与**排序呈现**（服务页按 append 顺序而不是文件名字典序）。layer 归属由 W17 的 `Inline` 标记补上；按 append 顺序排序仍待做。
+3. ~~`(specifications->packages` 嵌在 append 块里的形状要下降展开：真机 home packages 5 块全是 `(append (specifications->packages '(…)) …)`，目前只识别出 3 个条目。~~（W17：append 直接参数里的 `specifications->packages` 展开，真机实测 package items=383、service entries=116、`%home/packages` 165 条。）
 
 ## I-02 file-systems 误识别为包集合
 
-`%file-systems-config`（file-system 记录的列表）被推断为 packages 集合（items=3）。file-system 记录形状 `(file-system (device …) …)` 与 `(service …)`/`(package …)` 都不同，需要专属识别——按 M2 既定方向 v1 只读展示即可，但不能错标成包（用户会在软件页看到 `tmpfs` 这种鬼东西）。
+~~`%file-systems-config`（file-system 记录的列表）被推断为 packages 集合（items=3）。file-system 记录形状 `(file-system (device …) …)` 与 `(service …)`/`(package …)` 都不同，需要专属识别——按 M2 既定方向 v1 只读展示即可，但不能错标成包（用户会在软件页看到 `tmpfs` 这种鬼东西）。~~（W17：新增 `Kind = "file-systems"`，`%file-systems-config`、`%tmpfs` 识别为只读挂载表，编辑调用返回 `ErrUnsupportedShape`。）
 
 ## I-03 users 集合已识别但待细化
 

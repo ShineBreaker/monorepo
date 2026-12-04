@@ -30,7 +30,7 @@ func inferCollections(m *Model, envs []*environment) {
 				continue
 			}
 			doc := docAbove(f.Src, form)
-			c, ok := collectionFromValue(rel, name, value, doc)
+			c, ok := m.collectionFromValue(rel, name, value, doc)
 			if !ok {
 				continue
 			}
@@ -55,7 +55,7 @@ func inferCollections(m *Model, envs []*environment) {
 				continue
 			}
 			value := fieldValue(field)
-			c, ok := collectionFromField(env.file, env.define, head, value)
+			c, ok := m.collectionFromField(env.file, env.define, head, value)
 			if !ok {
 				continue
 			}
@@ -65,11 +65,11 @@ func inferCollections(m *Model, envs []*environment) {
 	}
 }
 
-func collectionFromField(rel, define, head string, value *sexp.Node) (*Collection, bool) {
+func (m *Model) collectionFromField(rel, define, head string, value *sexp.Node) (*Collection, bool) {
 	switch head {
 	case "packages":
 		if list := unwrapList(value); list != nil && list.Head() == "append" {
-			c, ok := collectionFromAppend(rel, "", list, Packages, "")
+			c, ok := m.collectionFromAppend(rel, "", list, Packages, "")
 			if !ok {
 				return nil, false
 			}
@@ -84,7 +84,7 @@ func collectionFromField(rel, define, head string, value *sexp.Node) (*Collectio
 			c.ID = fieldCollectionID(rel, define, head)
 			return c, true
 		}
-		c, ok := collectionFromValue(rel, "", value, "")
+		c, ok := m.collectionFromValue(rel, "", value, "")
 		if ok && c.Kind == Strings {
 			c.Kind = Packages
 		}
@@ -97,7 +97,7 @@ func collectionFromField(rel, define, head string, value *sexp.Node) (*Collectio
 		return c, ok
 	case "services":
 		if list := unwrapList(value); list != nil && list.Head() == "append" {
-			c, ok := collectionFromAppend(rel, "", list, Services, "")
+			c, ok := m.collectionFromAppend(rel, "", list, Services, "")
 			if !ok {
 				return nil, false
 			}
@@ -109,7 +109,7 @@ func collectionFromField(rel, define, head string, value *sexp.Node) (*Collectio
 			c.ID = fieldCollectionID(rel, define, head)
 			return c, true
 		}
-		c, ok := collectionFromValue(rel, "", value, "")
+		c, ok := m.collectionFromValue(rel, "", value, "")
 		if ok && c.Kind != Services {
 			return nil, false
 		}
@@ -162,7 +162,7 @@ func fieldCollectionID(rel, define, head string) string {
 	return rel + "#" + define + "/" + head
 }
 
-func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Collection, bool) {
+func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Collection, bool) {
 	list := unwrapList(value)
 	if list == nil {
 		return nil, false
@@ -192,10 +192,7 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 		}
 	}
 	if head == "append" {
-		if allSymbols(items) {
-			return nil, false
-		}
-		return collectionFromAppend(rel, define, list, "", doc)
+		return m.collectionFromAppend(rel, define, list, "", doc)
 	}
 	if head == "specifications->packages" || head == "specifications->manifest" {
 		forms := list.Forms()
@@ -251,6 +248,10 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 		return c, true
 	case allPairs(items):
 		return alistCollection(rel, define, list, doc)
+	case allKind(items, isFileSystemForm):
+		return fileSystemsCollection(rel, define, list, doc), true
+	case m.allFileSystemSymbols(rel, items):
+		return fileSystemsCollection(rel, define, list, doc), true
 	case allSymbols(items):
 		return packageSymbolCollection(rel, define, list, doc)
 	case allKind(items, isServiceForm):
@@ -293,69 +294,45 @@ func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*
 	return packageCollection(rel, define, list, dataNodes(list), doc)
 }
 
-// collectionFromAppend reads an (append …) value whose literal parts are
-// (list …) children: the service forms or the packages they hold become
-// the collection's items, and an addition goes into the last such list.
-// kind names the collection a caller already knows, "" to infer it from
-// the items or, when they are none, from the define name. A value made of
-// variable references only is not a collection, because it holds no
-// literal item to edit.
-func collectionFromAppend(rel, define string, list *sexp.Node, kind Kind, doc string) (*Collection, bool) {
-	c := compoundOf(list)
-	if c == nil {
-		return nil, false
-	}
-	var items []*sexp.Node
-	allServices, allPackages := true, true
-	editable := 0
-	for _, a := range c.anchors {
-		if !a.editable {
-			continue
-		}
-		editable++
-		for _, item := range a.items {
-			items = append(items, item)
-			if !isServiceForm(item) {
-				allServices = false
-			}
-			if item.Kind != sexp.String && item.Kind != sexp.Symbol {
-				allPackages = false
-			}
-		}
-	}
-	if editable == 0 {
+// collectionFromAppend reads an (append …) value into a collection. Each
+// (list …) argument gives its elements, each simple-service argument is a
+// service entry, a specifications->packages argument gives its specs, and
+// a symbol argument is resolved across the repository and read by the
+// same rules, up to symbolDepthLimit deep. An unresolved symbol, a
+// (map …) or a (let …) argument stays a read-only part. kind names the
+// collection a caller already knows, "" to infer it from the elements or,
+// when they are none, from the define name. A value of unresolved symbols
+// only is not a collection, because it holds nothing the model can read.
+func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind Kind, doc string) (*Collection, bool) {
+	scan := m.scanAppendValue(rel, list, 0, make(map[string]bool))
+	if scan == nil || !scan.readable {
 		return nil, false
 	}
 	if kind == "" {
-		switch {
-		case len(items) == 0:
-			kind = collectionKindFromName(define)
-		case allServices:
-			kind = Services
-		case allPackages:
-			kind = Packages
-		}
+		kind = scan.collectionKind(define)
 	}
+	if kind == "" || scan.conflicts(kind) {
+		return nil, false
+	}
+	var col *Collection
 	switch kind {
 	case Services:
-		if len(items) > 0 && !allServices {
-			return nil, false
-		}
-		col := servicesCollection(rel, define, list, items, doc)
-		col.Groups = nil
-		return col, true
+		col = servicesCollection(rel, define, list, scan.elements(Services), doc)
 	case Packages:
-		if len(items) > 0 && !allPackages {
-			return nil, false
-		}
-		col, ok := packageCollection(rel, define, list, items, doc)
+		c, ok := packageCollection(rel, define, list, scan.elements(Packages), doc)
 		if !ok {
 			return nil, false
 		}
-		col.Groups = nil
-		return col, true
+		col = c
+	case FileSystems:
+		col = fileSystemsCollection(rel, define, list, doc)
+	default:
+		return nil, false
 	}
-	return nil, false
+	col.Groups = nil
+	col.foreign = scan.foreign
+	col.linked = scan.linked
+	return col, true
 }
 
 // collectionKindFromName reads the kind out of the conventional define
@@ -386,6 +363,36 @@ func servicesCollection(rel, define string, list *sexp.Node, items []*sexp.Node,
 	c.Services = append(c.Services, items...)
 	c.Groups = groupsFor(list)
 	return c
+}
+
+// fileSystemsCollection is the mount table a define holds: a read-only
+// collection, so it keeps no Items and the editing calls refuse it.
+func fileSystemsCollection(rel, define string, list *sexp.Node, doc string) *Collection {
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   FileSystems,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+	}
+	c.Groups = groupsFor(list)
+	return c
+}
+
+// allFileSystemSymbols reports whether every element is a symbol that
+// resolves to a (file-system …) record of the repository.
+func (m *Model) allFileSystemSymbols(rel string, items []*sexp.Node) bool {
+	if len(items) == 0 || m == nil {
+		return false
+	}
+	for _, item := range items {
+		if item.Kind != sexp.Symbol || !isFileSystemForm(m.resolve(rel, item.Text)) {
+			return false
+		}
+	}
+	return true
 }
 
 func usersCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) *Collection {
@@ -587,8 +594,38 @@ func assignLayers(m *Model, envs []*environment) {
 	}
 }
 
+// markInline marks the module defines that an environment-level
+// (packages …) or (services …) collection includes through symbol
+// references: the environment entry already shows their items, so the
+// interface hides the copies. The environment's layer carries down the
+// reference chain.
+func markInline(m *Model, envs []*environment) {
+	for _, env := range envs {
+		for _, head := range []string{"packages", "services"} {
+			if environmentField(env, head) == nil {
+				continue
+			}
+			i := m.collectionIndex(fieldCollectionID(env.file, env.define, head))
+			if i < 0 {
+				continue
+			}
+			entry := &m.Collections[i]
+			for _, ref := range entry.linked {
+				for j := range m.Collections {
+					c := &m.Collections[j]
+					if c.File != ref.file || c.Define != ref.name || c.Kind != entry.Kind {
+						continue
+					}
+					c.Layer = env.layer
+					c.Inline = true
+				}
+			}
+		}
+	}
+}
+
 func inferLayer(rel, define string, kind Kind) Layer {
-	if kind != Packages && kind != Services {
+	if kind != Packages && kind != Services && kind != FileSystems {
 		return Shared
 	}
 	name := strings.ToLower(strings.TrimPrefix(define, "%"))
@@ -763,6 +800,9 @@ func inferFields(m *Model, envs []*environment) {
 			ordinals[c.File] = ordinal
 		}
 		for _, service := range c.Services {
+			if c.foreignNode(service) {
+				continue
+			}
 			forms := service.Forms()
 			if len(forms) < 2 || service.Head() != "service" || forms[1].Kind != sexp.Symbol {
 				continue
@@ -1121,6 +1161,9 @@ func inferToggles(m *Model, envs []*environment) {
 			continue
 		}
 		for _, service := range c.Services {
+			if c.foreignNode(service) {
+				continue
+			}
 			target := serviceTarget(service)
 			add(Toggle{
 				ID:     c.File + "#toggle/" + target,

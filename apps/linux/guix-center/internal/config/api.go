@@ -44,10 +44,15 @@ type Kind string
 const (
 	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package variables
 	Services Kind = "services" // (list (service …) (simple-service …) …), or (append …) of those
-	Strings  Kind = "strings"  // (list "a" "b") or '("a" "b")
-	Alist    Kind = "alist"    // (("k" . "v") …)
-	Users    Kind = "users"    // (user-account …) entries
-	Channels Kind = "channels" // (channel …) entries of the channels file
+	// FileSystems is a list of (file-system …) records, or references to
+	// such records, as (file-systems …) takes. v1 shows it read-only: it
+	// holds no Items and AddPackage, AddService, RemoveItem and SetPair
+	// refuse it with ErrUnsupportedShape.
+	FileSystems Kind = "file-systems"
+	Strings     Kind = "strings"  // (list "a" "b") or '("a" "b")
+	Alist       Kind = "alist"    // (("k" . "v") …)
+	Users       Kind = "users"    // (user-account …) entries
+	Channels    Kind = "channels" // (channel …) entries of the channels file
 )
 
 // Layer tells whether a thing belongs to the operating-system or to the
@@ -87,6 +92,26 @@ type Collection struct {
 	Default    bool   // the descriptor names it the landing for additions of its kind
 	Base       bool   // one of the four base collections (SPEC §6.4)
 	Descriptor string // id of the descriptor that described it, ""
+
+	// Inline reports that this is a module define an environment-level
+	// (packages …) or (services …) collection already shows through a
+	// symbol reference. The environment collection is the entry; the
+	// interface hides the inline copy so the same items appear once.
+	Inline bool
+
+	// foreign marks items this collection shows through a symbol
+	// reference: their nodes belong to another define, so field and
+	// toggle inference and the by-index edits skip them.
+	foreign map[*sexp.Node]bool
+	// linked names the defines this collection includes through symbol
+	// references, in reference order and one entry per reference chain.
+	linked []defineRef
+}
+
+// foreignNode reports whether n came into the collection through a
+// symbol reference rather than being one of its direct elements.
+func (c *Collection) foreignNode(n *sexp.Node) bool {
+	return c != nil && c.foreign != nil && c.foreign[n]
 }
 
 // ValueType is what a field's value is.
@@ -206,12 +231,25 @@ type Model struct {
 	Channels    []Channel
 	Modules     []Module
 	Issues      []Issue
+
+	// defines indexes the top-level (define NAME VALUE) forms of the
+	// loaded files in load order, for Resolve.
+	defines map[string][]defineSite
 }
 
 // Load reads the entry, the files it loads, the channels file and the
 // descriptors, then infers collections, fields and toggles. Files it
 // cannot parse are reported in Issues and left out.
 func Load(repo *Repo) (*Model, error) { return load(repo) }
+
+// Resolve looks up a symbol's defining value node across the repository.
+// 返回 nil 表示本仓库内无定义（外部符号或未定义）。
+//
+// A define in file wins over one in another file; among defines of the
+// same symbol the last in load order wins, the way Guile's load evaluates
+// every file into one environment. A symbol a use-modules form brings in
+// is outside the repository and stays unresolved.
+func (m *Model) Resolve(file, symbol string) *sexp.Node { return m.resolve(file, symbol) }
 
 // Reread replaces one file after it changed on disk and rebuilds what
 // pointed into it.

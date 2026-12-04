@@ -179,6 +179,9 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	if target == nil {
 		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, count, errs.ErrNotFound)
 	}
+	if c.foreignNode(target) {
+		return nil, fmt.Errorf("第 %d 项来自符号引用的模块集合，请在该 define 里移除: %w", i, errs.ErrUnsupportedShape)
+	}
 	updated, err := removeCollectionItem(m.Files[c.File].Data, c.Node, target)
 	if err != nil {
 		return nil, err
