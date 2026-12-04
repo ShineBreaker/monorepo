@@ -58,3 +58,19 @@ simple-service 的扩展数据是 shepherd-service 记录列表，字段（requi
 
 - Pipeline 无 lock 时裸跑，VERIFICATION-C 证明这会按错误频道版本求值。现 fail-closed。
 - GUIX_CONFIG_ROOT 注入通道打通：deploy.Adapter.Env → exec.Job.Env / priv.Request.Env（白名单只允许 GUIX_CONFIG_ROOT，任意环境变量是 LD_PRELOAD 注入向量）→ helper 转发。等阶段 3 落地 `%repo-root` 后生效。
+
+## I-13 域页平铺服务字段卡的混乱（已修）
+
+网络页曾把 dnsmasq 的服务字段平铺成页级卡片，与服务行重复且脱离条目上下文；「查看文件」跳集合 ID 而不是文件路径。修复：服务字段只待在服务行展开区；跳转取 ID 的文件段。遗留语义问题：provision 这种单值列表也显示「添加」（schema 无基数标记）；移除按钮对语义必填项无防护。这两项需要 schema/说明书标注机制，记入待办。
+
+## I-14 隐式服务集不可见
+
+network-manager 经 `%desktop-services` 的 `modify-services` 引入，配置里没有一个字面 `(service …)` 节点，模型无从显示。这是 modify-services 大主题的一部分（M2 已列），但域页的用户预期「网络页看到我的网络管理」因此落空——域页应该有种方式呈现隐式默认集，哪怕只读。
+
+## I-15 map 循环生成的服务完全不可见（W21 进行中）
+
+kmscon tty2-6、persist-filesystem、bind-mounts 三处循环生成，模型不识别为集合。W21 做副本生成机制。
+
+## I-16 helpers.scm 残骸（已删）
+
+desugar 后 135 行只剩导入块，0 个 define。删除后 derivation 第四次逐字一致。各模块文件的 use-modules 是整块复制的所以本来就自给自足——这同时证明 W16 的保守复制让文件级独立性很强。
