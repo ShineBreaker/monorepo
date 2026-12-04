@@ -1566,7 +1566,9 @@ func docAbove(src *sexp.Source, form *sexp.Node) string {
 				return strings.Join(lines, "\n")
 			}
 		case sexp.Comment:
-			if !strings.HasPrefix(child.Text, ";;;") {
+			// 实体文档位是 ;; 起步的注释块（Scheme 惯例：;; 随代码缩进、
+			// 顶格时是实体文档），单斜杠 ; 是行尾闲聊不算文档。
+			if !strings.HasPrefix(child.Text, ";;") {
 				return strings.Join(lines, "\n")
 			}
 			lines = append([]string{cleanDocComment(child.Text)}, lines...)
