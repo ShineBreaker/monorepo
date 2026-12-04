@@ -109,6 +109,11 @@ def inputs(p): return set(re.findall(r'/gnu/store/[a-z0-9]{32}-[^\"\s\),]+', ope
 2. **差分构建**：当工作树混有他人的未提交改动时，用 `git archive` 建隔离副本，同一副本同一路径下「有改动 vs 无改动」各构建一次，两 drv 相同即证改动零影响——不需要等工作树干净。
 3. **绝对路径泄漏**：`git archive` 副本的 drv 与原地 drv 不同，因为仓库绝对路径进了生成物。这证明配置里存在路径硬编码（G6 要消除的），也是「副本验证」与「原地验证」不能混用的原因。
 
+## 五点六、gexp 内机器查询的两个序列化陷阱（G6 实战）
+
+1. **gexp 里的普通调用不会求值**：`(mkdir-p (machine-required 'data-root))` 写在 gexp 里，序列化后激活脚本留下的是 `(machine-required (quote data-root))` 调用本身——运行期未绑定。必须 `#$(machine-required 'data-root)` 在配置期取值插进去。
+2. **第一层验证粒度到 builder 文本**：`(string-append #$(machine-required 'data-root) "/" dir)` 序列化成 `(string-append "/data" "/" dir)`，与原 `(string-append "/data/" dir)` 运行等价但不逐字相同——按第一层口径就是漂移。要么折成配置期拼接 `#$(string-append (machine-required 'data-root) "/")`，要么承认这类差异走第二层。drv 二分下钻路径：system → activate.scm.drv → builder 文本 diff。
+
 ## 六、org 散文的迁移
 
 org 文学化配置的真正资产是**散文**：每个块上方写的为什么、失败模式、操作命令（如何轮转密钥、如何重启生效）。迁移时：
