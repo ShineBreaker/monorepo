@@ -31,6 +31,9 @@ type configState struct {
 	expandedService string
 	showAllInputs   bool
 	listInputs      map[string]string
+	snippetOpen     bool
+	snippetColl     string
+	snippetTitle    string
 	grids           map[string]*ui.GridState
 	detailPackage   string
 	detailOpen      bool
@@ -173,8 +176,10 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 				ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
 			}
 			ui.Row(c).Grow(1)
-			if ui.Button(c, locales.ActionOpenFile()).Clicked() {
-				s.router.Push("/config/files?path=" + collectionFile(col))
+			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
+				s.config.snippetColl = col.ID
+				s.config.snippetTitle = col.Title
+				s.config.snippetOpen = true
 			}
 		})
 		switch {

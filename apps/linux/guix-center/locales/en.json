@@ -350,5 +350,9 @@
   "replicaTemplate": "Shared template",
   "@replicaTemplate": {
     "description": "replica template title"
+  },
+  "actionViewSnippet": "Snippet",
+  "@actionViewSnippet": {
+    "description": "view the collection define source"
   }
 }

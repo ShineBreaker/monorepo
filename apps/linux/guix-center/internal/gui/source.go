@@ -201,6 +201,9 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		}
 		vm.Replica = &Replica{Var: col.Replica.Var, Instances: instances}
 	}
+	if col.Node != nil {
+		vm.SourceText = col.Node.Text
+	}
 	switch col.Kind {
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
@@ -702,6 +705,19 @@ func (s AppSource) PackageDetails(name string) *PackageInfo {
 		}
 	}
 	return nil
+}
+
+// SourceSnippet 取集合 define 的原文（含文档注释）。
+func (s AppSource) SourceSnippet(collID string) string {
+	m := s.App.Model()
+	if m == nil {
+		return ""
+	}
+	sn, err := m.SourceSnippet(collID)
+	if err != nil {
+		return ""
+	}
+	return sn
 }
 
 // ReplicaFields 是循环生成集合的模板字段（循环变量位除外）。

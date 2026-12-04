@@ -197,3 +197,26 @@ func (s *Shell) packageDialog(c *ui.Context) {
 		})
 	})
 }
+
+// snippetDialog 是「查看代码片段」：生成这个集合的 define 原文与文档注释。
+func (s *Shell) snippetDialog(c *ui.Context) {
+	if !s.config.snippetOpen {
+		return
+	}
+	t := c.Theme()
+	ui.DialogBase(c, &s.config.snippetOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		panel.Width(680).Height(520).Padding(20).Radius(14).Background(t.Background).Border(1, t.Border)
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)
+			ui.Row(c).Grow(1)
+			if ui.Button(c, locales.ActionCancel()).Clicked() {
+				s.config.snippetOpen = false
+			}
+		})
+		ui.Box(c).Height(10)
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Text(c, s.src.SourceSnippet(s.config.snippetColl)).FontSize(12).Font("monospace").Wrap()
+		})
+	})
+}

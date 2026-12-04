@@ -360,5 +360,9 @@
   "replicaTemplate": "共享模板",
   "@replicaTemplate": {
     "description": "副本集合模板字段标题"
+  },
+  "actionViewSnippet": "代码片段",
+  "@actionViewSnippet": {
+    "description": "查看集合的 define 原文"
   }
 }

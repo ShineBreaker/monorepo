@@ -121,6 +121,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.landingDialog(c)
 			s.rollbackDialog(c)
 			s.packageDialog(c)
+			s.snippetDialog(c)
 		})
 	})
 }

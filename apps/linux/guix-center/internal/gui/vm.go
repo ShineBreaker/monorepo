@@ -89,6 +89,9 @@ type Collection struct {
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
 	// 实例清单可增删。非循环生成为 nil。
 	Replica *Replica
+	// SourceText 是这个集合生成它的 define 原文（含文档注释），
+	// 供「查看代码片段」对话框渲染。
+	SourceText string
 }
 
 // Replica is the view of a loop-generated collection.
@@ -197,6 +200,8 @@ type Source interface {
 	ServiceFields(collID string, index int) []Field
 	// ReplicaFields lists a replica collection's template fields.
 	ReplicaFields(collID string) []Field
+	// SourceSnippet is the define's source text with its doc comment.
+	SourceSnippet(collID string) string
 	// Issues lists what the model flagged while loading: broken
 	// descriptors, layout suggestions. Empty when the load was clean.
 	Issues() []Issue

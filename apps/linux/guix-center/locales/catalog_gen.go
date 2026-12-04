@@ -1979,3 +1979,17 @@ func ReplicaTemplate() string { return In(i18n.Locale()).ReplicaTemplate() }
 func (msgs Messages) ReplicaTemplate() string {
 	return Catalog.Format(msgs.locale, "replicaTemplate", nil)
 }
+
+// ActionViewSnippet says "代码片段"
+// in the language the app shows.
+//
+// 查看集合的 define 原文
+func ActionViewSnippet() string { return In(i18n.Locale()).ActionViewSnippet() }
+
+// ActionViewSnippet says "代码片段"
+// in the language of msgs.
+//
+// 查看集合的 define 原文
+func (msgs Messages) ActionViewSnippet() string {
+	return Catalog.Format(msgs.locale, "actionViewSnippet", nil)
+}
