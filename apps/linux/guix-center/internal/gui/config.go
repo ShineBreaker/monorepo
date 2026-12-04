@@ -729,6 +729,10 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 		s.machineRefEditor(c, f)
 		return
 	}
+	if f.Argv != nil {
+		s.forkexecArgvEditor(c, f)
+		return
+	}
 	if f.Opaque {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
@@ -811,6 +815,53 @@ func (s *Shell) machineRefsNote(c *ui.Context, f Field) {
 		if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
 			s.router.Push("/section/machines")
 		}
+	})
+}
+
+// forkexecArgvEditor 画 forkexec start 的结构化 argv：程序只读标注，
+// 字符串参数逐条行内编辑，引用/插值参数只读。增删参数仍走代码片段。
+func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
+	t := c.Theme()
+	if s.config.listInputs == nil {
+		s.config.listInputs = map[string]string{}
+	}
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, locales.ForkexecProgram()).FontSize(11).Bold().TextColor(t.Accent).Width(90).Shrink(0)
+			ui.Text(c, f.Argv.Program.Text).FontSize(13).NoWrap().Ellipsis("…").Grow(1)
+			if f.Argv.Program.Kind != "" && f.Argv.Program.Kind != "string" {
+				chip(c, locales.FieldOpaque(), "")
+			}
+			if f.Argv.Program.Kind != "" {
+				ui.Text(c, f.Argv.Program.Kind).FontSize(11).TextColor(t.TextMuted)
+			}
+		})
+		for i, arg := range f.Argv.Args {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, itoa(i+1)).FontSize(11).TextColor(t.TextMuted).Width(22).Shrink(0)
+				if arg.Editable {
+					key := f.ID + "#argv" + itoa(i)
+					if _, ok := s.config.listInputs[key]; !ok {
+						s.config.listInputs[key] = arg.Text
+					}
+					text := s.config.listInputs[key]
+					input := ui.TextInput(c, &text).FillWidth()
+					if input.Changed() {
+						s.config.listInputs[key] = text
+					}
+					if input.Submitted() && text != arg.Text {
+						s.setForkexecArg(f.ID, i, text)
+					}
+					return
+				}
+				ui.Text(c, arg.Text).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Grow(1)
+				chip(c, locales.FieldOpaque(), "")
+				if arg.Kind != "" {
+					ui.Text(c, arg.Kind).FontSize(11).TextColor(t.TextMuted)
+				}
+			})
+		}
+		ui.Text(c, locales.ForkexecArgvHint()).FontSize(11).TextColor(t.TextMuted).Wrap()
 	})
 }
 

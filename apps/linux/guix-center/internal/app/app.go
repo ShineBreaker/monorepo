@@ -366,6 +366,15 @@ func (a *App) SetServiceConfigString(collID string, index, item int, value strin
 	return a.stage(m.SetServiceConfigString(collID, index, item, value))
 }
 
+// SetForkexecArg 修改 forkexec start 的一个字符串启动参数。
+func (a *App) SetForkexecArg(fieldID string, index int, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetForkexecArg(fieldID, index, value))
+}
+
 // ReplaceSnippet 用编辑后的整段 define 替换集合的源码；校验在 config 层。
 func (a *App) ReplaceSnippet(collID, text string) error {
 	m := a.Model()

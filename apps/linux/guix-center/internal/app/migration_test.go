@@ -99,6 +99,19 @@ func TestMigrationRepoLoads(t *testing.T) {
 			t.Errorf("file-systems %s entries=%d boot=%v", c.ID, len(c.FileSystems), hasBoot)
 		}
 	}
+	// forkexec argv：真机上 mihomo 与 cpu-dma 应能解析成程序 + 参数。
+	for i := range m.Fields {
+		f := &m.Fields[i]
+		if f.Argv == nil {
+			continue
+		}
+		if strings.Contains(f.ID, "mihomo") || strings.Contains(f.ID, "cpu-dma") || strings.Contains(f.ID, "beesd") {
+			t.Logf("argv %s: program=%q kind=%s args=%d", f.ID, f.Argv.Program.Text, f.Argv.Program.Kind, len(f.Argv.Args))
+			for j, arg := range f.Argv.Args {
+				t.Logf("  arg %d: %q kind=%s editable=%v", j, arg.Text, arg.Kind, arg.Editable)
+			}
+		}
+	}
 	// 列表形服务配置的可见条目数（环境变量服务约 40 对），只记录不断言。
 	for ci := range m.Collections {
 		c := &m.Collections[ci]

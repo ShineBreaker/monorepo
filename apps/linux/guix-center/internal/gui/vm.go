@@ -195,6 +195,24 @@ type Field struct {
 	// MachineRefsInComposite 是复合值内部引用的机器档案键，只读标注
 	// 用；复合值的编辑仍走代码片段。
 	MachineRefsInComposite []string
+	// Argv 非空时字段是 forkexec 构造函数的 start：程序与参数分开展示，
+	// 只有字符串字面量参数可编辑。
+	Argv *ForkexecArgv
+}
+
+// ForkexecArgv is a #~(make-forkexec-constructor …) start split into its
+// program and arguments. Kind labels a reference: string, file-append,
+// local-file, symbol, gexp or list.
+type ForkexecArgv struct {
+	Program ArgvValue
+	Args    []ArgvValue
+}
+
+// ArgvValue is one program or argument of a forkexec start.
+type ArgvValue struct {
+	Text     string
+	Kind     string
+	Editable bool
 }
 
 // MachineRef 是机器档案引用在界面上的形态：键、是否必填、默认值、档案
@@ -372,6 +390,8 @@ type Actions interface {
 	SetServiceConfigPair(collID string, index, pair int, key, value string) error
 	// SetServiceConfigString edits one item of a string-list-shaped service config.
 	SetServiceConfigString(collID string, index, item int, value string) error
+	// SetForkexecArg edits one string argument of a forkexec start.
+	SetForkexecArg(fieldID string, index int, value string) error
 	// ReplaceSnippet replaces a collection's whole define source.
 	ReplaceSnippet(collID, text string) error
 	// SetReplicaField edits one field of a replica template.

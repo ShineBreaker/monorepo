@@ -340,6 +340,14 @@
   "@fileSystemOptions": {
     "description": "the mount options of a file-system record"
   },
+  "forkexecProgram": "Program",
+  "@forkexecProgram": {
+    "description": "the program row of a forkexec start"
+  },
+  "forkexecArgvHint": "Start argument changes take effect after the next deployment.",
+  "@forkexecArgvHint": {
+    "description": "quiet hint above forkexec argument editing"
+  },
   "fieldMachineRefOpen": "Open machine page",
   "@fieldMachineRefOpen": {
     "description": "button that jumps to the machine board"

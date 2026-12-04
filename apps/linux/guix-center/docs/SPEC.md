@@ -118,6 +118,8 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 复合值的模型：`Field.Append` 为真，`Field.Anchors` 按文档顺序给出每个参数；`Editable` 标出可编辑的纯 `(list …)` 与 `specifications->packages` 的引号列表，变量引用与嵌套的 `(append …)` 只读。`ListInsert(fieldID, anchor, item)` 在锚定列表的右括号前插入一个条目，缩进跟随现有元素；`ListRemove(fieldID, anchor, item)` 删除第 `item` 项。`(cons …)` / `(cons* …)` 只有一个锚点，即尾部之前的逐项元素；删掉唯一一项时整条链折叠为尾部表达式。集合本身是 `(append …)` 时，`AddPackage` 落进规格锚点、`AddService` 落进最后一个可编辑的 `(list …)`，`RemoveItem` 从条目所在的列表删除。
 
+shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关键字 …)` 时，模型把程序与参数序列拆成 forkexec argv：程序可以是 file-append、local-file、脚本符号或 `#$` 插值，显示可读形式并标引用类型，始终只读；参数里只有字符串字面量可编辑，`#$`/`#$@` 插值、符号和 file-append/local-file 引用只读。编辑用最小字节替换，节点在 gexp 内但仍是同一文件上的绝对字节区间；不提供增删参数，结构调整走代码片段。程序是 `string-append` 等计算式时整段 fail-closed，保持 Opaque。编辑启动参数的界面附一行「启动参数改动在下次部署后生效」。
+
 服务字段的 id 是 `<文件>#service/<类型>[<n>]/<配置类型>/<字段>`：`n` 是同一文件里该服务条目的序号，从 0 起，第一个省略 `[n]`。两个同类服务条目因此各有独立的字段。
 
 服务条目展开只有四种状态，每态都说清来源：裸条目（`(service <type>-service-type)`）把频道 schema 的全部字段按默认值列出，标「默认」，顶部写明「未配置，正在用默认值运行；改任意字段会生成配置记录」；配置是引号 alist 或字符串清单时按对/按项编辑，跨 `(append …)` 分片定位到实际节点，重复键在所有分片间检查，频道索引没有该类型 schema 时在编辑器上方说明；配置形状读不懂（gexp、计算式、异形记录）时显示「配置形状无法解析」加配置原文与「编辑片段」；既无 schema 也无配置时显示「这个服务类型的字段 schema 不在频道索引里」。界面上不再出现让用户去文件页自己想办法的提示。

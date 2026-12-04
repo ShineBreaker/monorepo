@@ -168,6 +168,12 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	if list == nil {
 		return nil, false
 	}
+	// A services define often wraps its (list …) in a let/let* that binds
+	// helper values (scripts, a simple-service). Treat the body as the
+	// collection and resolve body symbols against those bindings.
+	if head := list.Head(); head == "let" || head == "let*" {
+		return m.collectionFromLet(rel, define, list, doc)
+	}
 	items := dataNodes(list)
 	head := list.Head()
 	if head == "map" && define != "" {
@@ -396,6 +402,50 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 		}
 	}
 	return col, true
+}
+
+// collectionFromLet reads a (let/let* bindings body) whose body is a list
+// of service entries. Body symbols resolve to service forms bound in the
+// same let, so a helper simple-service and the daemon records around it
+// become one collection instead of disappearing. Other body elements are
+// ignored; the shape is not guessed beyond service forms.
+func (m *Model) collectionFromLet(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	forms := list.Forms()
+	if len(forms) < 3 {
+		return nil, false
+	}
+	bindings := make(map[string]*sexp.Node)
+	if forms[1].Kind == sexp.List {
+		for _, binding := range forms[1].Forms() {
+			parts := binding.Forms()
+			if len(parts) == 2 && parts[0].Kind == sexp.Symbol {
+				bindings[parts[0].Text] = parts[1]
+			}
+		}
+	}
+	body := unwrapList(forms[len(forms)-1])
+	if body == nil {
+		return nil, false
+	}
+	var services []*sexp.Node
+	seen := make(map[*sexp.Node]bool)
+	add := func(n *sexp.Node) {
+		if n == nil || seen[n] || !isServiceForm(n) {
+			return
+		}
+		seen[n] = true
+		services = append(services, n)
+	}
+	for _, item := range dataNodes(body) {
+		add(item)
+		if item.Kind == sexp.Symbol {
+			add(bindings[item.Text])
+		}
+	}
+	if len(services) == 0 {
+		return nil, false
+	}
+	return servicesCollection(rel, define, body, services, doc), true
 }
 
 // appendAnchor is the name that decides whether a bare string reads as a
@@ -1071,6 +1121,9 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 		// A composite value can still read machine keys inside itself, as
 		// (string-append "resume=" (machine-required 'swap-uuid)) does.
 		field.MachineRefsInComposite = machineRefsIn(node, data)
+	}
+	if argv := forkexecArgvOf(node, data); argv != nil {
+		field.Argv = argv
 	}
 	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
 	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
