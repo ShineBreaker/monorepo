@@ -800,6 +800,7 @@ func inferFields(m *Model, envs []*environment) {
 		}
 	}
 	ordinals := make(map[string]map[*sexp.Node]int)
+	shepherdOrdinals := make(map[string]map[*sexp.Node]int)
 	for ci := range m.Collections {
 		c := &m.Collections[ci]
 		if c.Kind != Services {
@@ -814,8 +815,17 @@ func inferFields(m *Model, envs []*environment) {
 			ordinal = serviceEntryOrdinals(f.Src.Root)
 			ordinals[c.File] = ordinal
 		}
+		shepherdOrdinal := shepherdOrdinals[c.File]
+		if shepherdOrdinal == nil {
+			shepherdOrdinal = simpleServiceOrdinals(f.Src.Root)
+			shepherdOrdinals[c.File] = shepherdOrdinal
+		}
 		for _, service := range c.Services {
 			if c.foreignNode(service) {
+				continue
+			}
+			if service.Head() == "simple-service" {
+				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, shepherdOrdinal[service])...)
 				continue
 			}
 			forms := service.Forms()
