@@ -83,3 +83,8 @@ desugar 后 135 行只剩导入块，0 个 define。删除后 derivation 第四�
 
 现象：机器板块说明书挂的 host-name 字段显示原文 `(machine-required 'host-name)`，文本框可输入。编辑它会用字面值覆盖机器引用——恰好是逆 G5 方向。
 定位：结构性。config.scm 里机器相关字段经 machine-ref 查询是 S5 的正确形状；字段本身不该呈现为可编辑文本。消解路径：G5 机器维度数据化后，字段编辑器对机器引用形态应显示只读+指向机器档案的链接，或说明书把这类字段标只读。记入 G5 任务卡。
+
+## I-19 shepherd start 的 argv 结构化编辑（迭代点，未排期）
+
+现状：G4 批次一后 start 收敛为 `#~(make-forkexec-constructor …)` 纯构造函数，模型按 Opaque 只读展示原文，用户可经 W27 的可写代码片段编辑——这是已满足的底线。
+深层机会：forkexec argv 是固定形状（程序路径 + 参数列表），可解析为结构化编辑：程序路径（file-append 引用或脚本）、逐参数编辑、#:log-file/#:user/#:group 等关键字已在 shepherd 字段体系里。argv 里的 file-append 与 script 引用需要理解 gexp 插值，复杂度高。等批次二落地、用户实际用片段编辑几次后再决定是否值得。
