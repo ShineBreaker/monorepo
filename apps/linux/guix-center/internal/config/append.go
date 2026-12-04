@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package config
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+// compound is an append-style value, (append …), (cons …) or (cons* …),
+// read into the parts an element edit addresses.
+type compound struct {
+	head    string
+	anchors []compoundAnchor
+}
+
+// compoundAnchor is one part of a compound value: one argument of
+// (append …), or the chain of leading elements of (cons …)/(cons* …).
+type compoundAnchor struct {
+	node     *sexp.Node // the (list …), or the compound form for a cons/cons* chain
+	head     string
+	editable bool
+	items    []*sexp.Node
+	tail     *sexp.Node // cons/cons*: the form after the leading elements
+}
+
+// compoundOf reads n as a compound value, descending one quote layer.
+// Each plain (list …) argument of (append …) is editable, as is the chain
+// of leading elements of (cons …) or (cons* …); every other argument is a
+// reference and stays read-only. A nil result means n is not compound.
+func compoundOf(n *sexp.Node) *compound {
+	list := unwrapList(n)
+	if list == nil {
+		return nil
+	}
+	items := dataNodes(list)
+	switch list.Head() {
+	case "append":
+		if len(items) == 0 {
+			return nil
+		}
+		c := &compound{head: "append"}
+		for _, item := range items {
+			if inner := unwrapList(item); inner != nil && inner.Head() == "list" {
+				c.anchors = append(c.anchors, compoundAnchor{
+					node:     inner,
+					head:     "list",
+					editable: true,
+					items:    dataNodes(inner),
+				})
+				continue
+			}
+			c.anchors = append(c.anchors, compoundAnchor{node: item, head: item.Head()})
+		}
+		return c
+	case "cons", "cons*":
+		if len(items) < 2 {
+			return nil
+		}
+		return &compound{head: list.Head(), anchors: []compoundAnchor{{
+			node:     list,
+			head:     list.Head(),
+			editable: true,
+			items:    items[:len(items)-1],
+			tail:     items[len(items)-1],
+		}}}
+	}
+	return nil
+}
+
+func (c *compound) anchorAt(i int) (compoundAnchor, error) {
+	if i < 0 || i >= len(c.anchors) {
+		return compoundAnchor{}, fmt.Errorf("第 %d 个锚点不存在（共 %d 个）: %w", i, len(c.anchors), errs.ErrUnsupportedShape)
+	}
+	return c.anchors[i], nil
+}
+
+// listAnchorsOf projects a compound onto the exported part description.
+func listAnchorsOf(n *sexp.Node) []ListAnchor {
+	c := compoundOf(n)
+	if c == nil {
+		return nil
+	}
+	out := make([]ListAnchor, 0, len(c.anchors))
+	for _, a := range c.anchors {
+		items := make([]*sexp.Node, 0, len(a.items))
+		items = append(items, a.items...)
+		out = append(out, ListAnchor{
+			Node:     a.node,
+			Head:     a.head,
+			Editable: a.editable,
+			Items:    items,
+		})
+	}
+	return out
+}
+
+// itemTexts is the source text of each element, trimmed.
+func itemTexts(data []byte, items []*sexp.Node) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item == nil || item.Start < 0 || item.End > len(data) || item.Start >= item.End {
+			continue
+		}
+		out = append(out, strings.TrimSpace(string(data[item.Start:item.End])))
+	}
+	return out
+}
+
+// listItemText validates the text of one element to insert: one balanced
+// Scheme form and nothing else.
+func listItemText(item string) (string, error) {
+	text := strings.TrimSpace(item)
+	if text == "" {
+		return "", fmt.Errorf("条目为空: %w", errs.ErrValidation)
+	}
+	if imbalance := sexp.Balance([]byte(text)); len(imbalance) > 0 {
+		return "", fmt.Errorf("条目 %q 括号不平衡: %s: %w", text, imbalance[0].Message, errs.ErrValidation)
+	}
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("条目 %q 不是合法的 Scheme 形式: %w", text, errs.ErrValidation)
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 || forms[0].Start != 0 || forms[0].End != len(text) {
+		return "", fmt.Errorf("条目 %q 不是单个 Scheme 形式: %w", text, errs.ErrValidation)
+	}
+	return text, nil
+}
+
+// insertChainItem adds item after the chain's last leading element, before
+// its tail. The element joins the tail's line when they share one.
+func insertChainItem(src []byte, a compoundAnchor, item string) ([]byte, error) {
+	if len(a.items) == 0 || a.tail == nil {
+		return nil, fmt.Errorf("cons 链没有可插入的位置: %w", errs.ErrUnsupportedShape)
+	}
+	last := a.items[len(a.items)-1]
+	if last.Start < 0 || last.End > a.tail.Start || a.tail.End > len(src) {
+		return nil, fmt.Errorf("cons 链的元素区间无效: %w", errs.ErrValidation)
+	}
+	if bytes.IndexByte(src[last.End:a.tail.Start], '\n') >= 0 {
+		return sexp.Insert(src, last.End, []byte("\n"+lineIndentAt(src, last.Start)+item)), nil
+	}
+	return sexp.Insert(src, last.End, []byte(" "+item)), nil
+}
+
+func (m *Model) listInsert(fieldID string, anchor int, item string) ([]Change, error) {
+	f, err := m.field(fieldID)
+	if err != nil {
+		return nil, err
+	}
+	text, err := listItemText(item)
+	if err != nil {
+		return nil, err
+	}
+	c := compoundOf(f.Node)
+	if c == nil {
+		return nil, fmt.Errorf("字段 %s 的值不是 append/cons/cons* 复合值: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	a, err := c.anchorAt(anchor)
+	if err != nil {
+		return nil, err
+	}
+	data := m.Files[f.File].Data
+	var updated []byte
+	switch a.head {
+	case "list":
+		updated, err = appendElement(data, a.node, text)
+	case "cons*":
+		updated, err = insertChainItem(data, a, text)
+	default:
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能插入条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	if err != nil {
+		return nil, err
+	}
+	want := append(itemTexts(data, a.items), text)
+	if err := verifyListItems(updated, f, anchor, want, ""); err != nil {
+		return nil, err
+	}
+	change, err := m.change(f.File, updated, "插入条目 "+text, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+func (m *Model) listRemove(fieldID string, anchor, item int) ([]Change, error) {
+	f, err := m.field(fieldID)
+	if err != nil {
+		return nil, err
+	}
+	c := compoundOf(f.Node)
+	if c == nil {
+		return nil, fmt.Errorf("字段 %s 的值不是 append/cons/cons* 复合值: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	a, err := c.anchorAt(anchor)
+	if err != nil {
+		return nil, err
+	}
+	if !a.editable {
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能移除条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	if item < 0 || item >= len(a.items) {
+		return nil, fmt.Errorf("字段 %s 第 %d 个锚点没有第 %d 项（共 %d 项）: %w",
+			fieldID, anchor, item, len(a.items), errs.ErrNotFound)
+	}
+	data := m.Files[f.File].Data
+	old := itemTexts(data, a.items)
+	want := make([]string, 0, len(old)-1)
+	want = append(want, old[:item]...)
+	want = append(want, old[item+1:]...)
+	collapsed := ""
+	var updated []byte
+	switch a.head {
+	case "list":
+		updated, err = removeNode(data, a.node, a.items[item])
+	case "cons", "cons*":
+		if len(a.items) == 1 {
+			tail := strings.TrimSpace(string(data[a.tail.Start:a.tail.End]))
+			collapsed = quotePrefix(data, f.Node) + tail
+			updated = sexp.Replace(data, f.Node.Start, f.Node.End, []byte(collapsed))
+			want = nil
+		} else {
+			updated, err = removeNode(data, a.node, a.items[item])
+		}
+	default:
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能移除条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyListItems(updated, f, anchor, want, collapsed); err != nil {
+		return nil, err
+	}
+	change, err := m.change(f.File, updated, "移除条目 "+old[item], f.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// quotePrefix is the read-macro prefix a value node carries, "" for a
+// list.
+func quotePrefix(data []byte, n *sexp.Node) string {
+	if n == nil || n.Kind != sexp.Quote || len(n.Children) != 1 {
+		return ""
+	}
+	return string(data[n.Start:n.Children[0].Start])
+}
+
+// verifyListItems re-parses the edited bytes and reads the anchor's
+// elements back: they must be want. A collapsed chain instead must read
+// as exactly the expected text.
+func verifyListItems(data []byte, f *Field, anchor int, want []string, collapsed string) error {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return err
+	}
+	node := nodeStartingAt(src.Root, f.Node.Start)
+	if node == nil {
+		return fmt.Errorf("字段 %s 写入后找不到值节点: %w", f.ID, errs.ErrValidation)
+	}
+	if collapsed != "" {
+		got := strings.TrimSpace(string(data[node.Start:node.End]))
+		if got != collapsed {
+			return fmt.Errorf("字段 %s 回读为 %q，期望 %q: %w", f.ID, got, collapsed, errs.ErrValidation)
+		}
+		return nil
+	}
+	c := compoundOf(node)
+	if c == nil {
+		return fmt.Errorf("字段 %s 写入后不是复合值: %w", f.ID, errs.ErrValidation)
+	}
+	a, err := c.anchorAt(anchor)
+	if err != nil {
+		return fmt.Errorf("字段 %s 写入后锚点丢失: %w", f.ID, errs.ErrValidation)
+	}
+	got := itemTexts(data, a.items)
+	if !slices.Equal(got, want) {
+		return fmt.Errorf("字段 %s 回读为 %v，期望 %v: %w", f.ID, got, want, errs.ErrValidation)
+	}
+	return nil
+}
+
+// nodeStartingAt is the form whose first byte is start.
+func nodeStartingAt(n *sexp.Node, start int) *sexp.Node {
+	if n == nil {
+		return nil
+	}
+	if n.Kind != sexp.File && n.Kind != sexp.Whitespace && n.Kind != sexp.Comment && n.Start == start {
+		return n
+	}
+	for _, child := range n.Children {
+		if found := nodeStartingAt(child, start); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// insertCollectionItem appends item to the part of a collection that holds
+// its literal elements: the collection's own list, or the last editable
+// part of an append-style collection.
+func insertCollectionItem(src []byte, node *sexp.Node, item string) ([]byte, error) {
+	c := compoundOf(node)
+	if c == nil {
+		return appendElement(src, node, item)
+	}
+	for i := len(c.anchors) - 1; i >= 0; i-- {
+		a := c.anchors[i]
+		if !a.editable {
+			continue
+		}
+		switch a.head {
+		case "list":
+			return appendElement(src, a.node, item)
+		case "cons*":
+			return insertChainItem(src, a, item)
+		}
+	}
+	return nil, fmt.Errorf("复合值没有可插入的锚定列表: %w", errs.ErrUnsupportedShape)
+}
+
+// removeCollectionItem removes target from the part of a collection that
+// holds it.
+func removeCollectionItem(src []byte, node, target *sexp.Node) ([]byte, error) {
+	c := compoundOf(node)
+	if c == nil {
+		return removeNode(src, node, target)
+	}
+	for _, a := range c.anchors {
+		if !a.editable {
+			continue
+		}
+		for _, item := range a.items {
+			if item != target {
+				continue
+			}
+			switch a.head {
+			case "list":
+				return removeNode(src, a.node, target)
+			case "cons", "cons*":
+				if len(a.items) == 1 {
+					tail := strings.TrimSpace(string(src[a.tail.Start:a.tail.End]))
+					return sexp.Replace(src, node.Start, node.End, []byte(tail)), nil
+				}
+				return removeNode(src, a.node, target)
+			}
+			return nil, fmt.Errorf("要移除的项所在的锚点不能编辑: %w", errs.ErrUnsupportedShape)
+		}
+	}
+	return nil, fmt.Errorf("要移除的项不在集合的锚定列表里: %w", errs.ErrUnsupportedShape)
+}

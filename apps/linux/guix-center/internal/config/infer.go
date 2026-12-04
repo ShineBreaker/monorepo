@@ -68,8 +68,16 @@ func inferCollections(m *Model, envs []*environment) {
 func collectionFromField(rel, define, head string, value *sexp.Node) (*Collection, bool) {
 	switch head {
 	case "packages":
+		if list := unwrapList(value); list != nil && list.Head() == "append" {
+			c, ok := collectionFromAppend(rel, "", list, Packages, "")
+			if !ok {
+				return nil, false
+			}
+			c.ID = fieldCollectionID(rel, define, head)
+			return c, true
+		}
 		if list := unwrapList(value); list != nil && len(dataNodes(list)) == 0 && (list.Head() == "list" || list.Head() == "") {
-			c, ok := packageCollection(rel, "", list, "")
+			c, ok := packageCollection(rel, "", list, dataNodes(list), "")
 			if !ok {
 				return nil, false
 			}
@@ -88,6 +96,14 @@ func collectionFromField(rel, define, head string, value *sexp.Node) (*Collectio
 		}
 		return c, ok
 	case "services":
+		if list := unwrapList(value); list != nil && list.Head() == "append" {
+			c, ok := collectionFromAppend(rel, "", list, Services, "")
+			if !ok {
+				return nil, false
+			}
+			c.ID = fieldCollectionID(rel, define, head)
+			return c, true
+		}
 		if list := unwrapList(value); list != nil && len(dataNodes(list)) == 0 && (list.Head() == "list" || list.Head() == "") {
 			c := servicesCollection(rel, "", list, nil, "")
 			c.ID = fieldCollectionID(rel, define, head)
@@ -161,7 +177,7 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 		case strings.HasSuffix(lower, "-services"):
 			return servicesCollection(rel, define, list, nil, doc), true
 		case strings.HasSuffix(lower, "-packages"):
-			return packageCollection(rel, define, list, doc)
+			return packageCollection(rel, define, list, dataNodes(list), doc)
 		default:
 			c := &Collection{
 				ID:     defineID(rel, define),
@@ -175,14 +191,11 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 			return c, true
 		}
 	}
-	if head == "append" && allSymbols(items) {
-		return nil, false
-	}
-	if head == "append" && !allKind(items, isServiceForm) {
-		return nil, false
-	}
-	if head == "append" && allKind(items, isServiceForm) {
-		return servicesCollection(rel, define, list, items, doc), true
+	if head == "append" {
+		if allSymbols(items) {
+			return nil, false
+		}
+		return collectionFromAppend(rel, define, list, "", doc)
 	}
 	if head == "specifications->packages" || head == "specifications->manifest" {
 		forms := list.Forms()
@@ -193,7 +206,7 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 		if inner == nil {
 			return nil, false
 		}
-		return packageCollection(rel, define, inner, doc)
+		return packageCollection(rel, define, inner, dataNodes(inner), doc)
 	}
 	if head == "cons*" && allKind(items, isUserAccountForm) {
 		return usersCollection(rel, define, list, items, doc), true
@@ -248,8 +261,7 @@ func collectionFromValue(rel, define string, value *sexp.Node, doc string) (*Col
 	return nil, false
 }
 
-func packageCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
-	items := dataNodes(list)
+func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) (*Collection, bool) {
 	c := &Collection{
 		ID:     defineID(rel, define),
 		Kind:   Packages,
@@ -278,7 +290,87 @@ func packageCollection(rel, define string, list *sexp.Node, doc string) (*Collec
 }
 
 func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
-	return packageCollection(rel, define, list, doc)
+	return packageCollection(rel, define, list, dataNodes(list), doc)
+}
+
+// collectionFromAppend reads an (append …) value whose literal parts are
+// (list …) children: the service forms or the packages they hold become
+// the collection's items, and an addition goes into the last such list.
+// kind names the collection a caller already knows, "" to infer it from
+// the items or, when they are none, from the define name. A value made of
+// variable references only is not a collection, because it holds no
+// literal item to edit.
+func collectionFromAppend(rel, define string, list *sexp.Node, kind Kind, doc string) (*Collection, bool) {
+	c := compoundOf(list)
+	if c == nil {
+		return nil, false
+	}
+	var items []*sexp.Node
+	allServices, allPackages := true, true
+	editable := 0
+	for _, a := range c.anchors {
+		if !a.editable {
+			continue
+		}
+		editable++
+		for _, item := range a.items {
+			items = append(items, item)
+			if !isServiceForm(item) {
+				allServices = false
+			}
+			if item.Kind != sexp.String && item.Kind != sexp.Symbol {
+				allPackages = false
+			}
+		}
+	}
+	if editable == 0 {
+		return nil, false
+	}
+	if kind == "" {
+		switch {
+		case len(items) == 0:
+			kind = collectionKindFromName(define)
+		case allServices:
+			kind = Services
+		case allPackages:
+			kind = Packages
+		}
+	}
+	switch kind {
+	case Services:
+		if len(items) > 0 && !allServices {
+			return nil, false
+		}
+		col := servicesCollection(rel, define, list, items, doc)
+		col.Groups = nil
+		return col, true
+	case Packages:
+		if len(items) > 0 && !allPackages {
+			return nil, false
+		}
+		col, ok := packageCollection(rel, define, list, items, doc)
+		if !ok {
+			return nil, false
+		}
+		col.Groups = nil
+		return col, true
+	}
+	return nil, false
+}
+
+// collectionKindFromName reads the kind out of the conventional define
+// suffixes, for an (append …) whose literal lists are still empty.
+func collectionKindFromName(define string) Kind {
+	lower := strings.ToLower(define)
+	switch {
+	case define == "":
+		return ""
+	case strings.HasSuffix(lower, "-services"):
+		return Services
+	case strings.HasSuffix(lower, "-packages"):
+		return Packages
+	}
+	return ""
 }
 
 func servicesCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) *Collection {
@@ -792,7 +884,7 @@ func bootloaderSetting(file, define string, value *sexp.Node, data []byte) *Fiel
 }
 
 func newField(file string, path []string, node *sexp.Node, data []byte, options []string) Field {
-	return Field{
+	field := Field{
 		ID:      file + "#" + strings.Join(path, "/"),
 		File:    file,
 		Path:    append([]string(nil), path...),
@@ -802,6 +894,11 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 		Value:   valueText(node, data),
 		Title:   path[len(path)-1],
 	}
+	if anchors := listAnchorsOf(node); len(anchors) > 0 {
+		field.Append = true
+		field.Anchors = anchors
+	}
+	return field
 }
 
 func dedupeFieldIDs(fields []Field) {

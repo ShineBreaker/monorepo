@@ -114,6 +114,26 @@ type Field struct {
 	Title      string
 	Doc        string
 	Descriptor string
+
+	// Append reports that the value is a list composed by (append …),
+	// (cons …) or (cons* …). SetField refuses such a value, because
+	// replacing it whole would drop the variables it composes;
+	// ListInsert and ListRemove edit its elements instead.
+	Append bool
+	// Anchors are the parts of an append-style value in document order:
+	// one argument of (append …) each, or the leading elements of a
+	// (cons …) or (cons* …) chain. Only an Editable anchor may be
+	// edited; a variable such as %default-kernel-arguments and a nested
+	// compound form stay read-only.
+	Anchors []ListAnchor
+}
+
+// ListAnchor is one part of an append-style field value.
+type ListAnchor struct {
+	Node     *sexp.Node   // the (list …) argument, or the chain form of (cons …)/(cons* …)
+	Head     string       // "list", "cons", "cons*", or "" for another form
+	Editable bool         // ListInsert and ListRemove may edit it
+	Items    []*sexp.Node // its elements: the (list …) elements, or the chain's leading elements
 }
 
 // Toggle is a line or an entry that is switched by commenting it out:
@@ -239,8 +259,33 @@ func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setTo
 // integer, an enum member or a list of strings or of symbols, each
 // checked against Type and Options. A value built by (append …),
 // (cons …) or (cons* …) is ErrUnsupportedShape, because replacing it
-// whole would drop the variables it composes.
+// whole would drop the variables it composes; ListInsert and ListRemove
+// edit one element of it instead.
 func (m *Model) SetField(id, value string) ([]Change, error) { return m.setField(id, value) }
+
+// ListInsert inserts item (a Scheme form in source text, e.g. "\"quiet\""
+// or "(service x …)") into the anchor-th part of an append-style field
+// value. For (append …) anchor 0 is the first argument in document order,
+// and only a plain (list …) argument takes an item. For (cons* …) the one
+// anchor is the chain before its tail. The item goes before the list's
+// closing parenthesis, following the indentation of the elements already
+// there; a one-line (list "a") grows as (list "a" "b"). An anchor out of
+// range or one that cannot take an item is ErrUnsupportedShape; an item
+// that is not one balanced Scheme form is ErrValidation.
+func (m *Model) ListInsert(fieldID string, anchor int, item string) ([]Change, error) {
+	return m.listInsert(fieldID, anchor, item)
+}
+
+// ListRemove removes the item-th element of the anchor-th part of an
+// append-style field value. Removing the last element of a (list …)
+// leaves (list); removing an element of a (cons* …) chain rewrites just
+// that element, and removing the only leading element of a (cons …) or
+// (cons* …) chain replaces the chain by its tail. An anchor out of range
+// or one that cannot lose an element is ErrUnsupportedShape; an item out
+// of range is ErrNotFound.
+func (m *Model) ListRemove(fieldID string, anchor, item int) ([]Change, error) {
+	return m.listRemove(fieldID, anchor, item)
+}
 
 // SetServiceField sets one field of one service entry: when the entry
 // already has the field its value is replaced; when the configuration
