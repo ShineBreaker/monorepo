@@ -169,6 +169,11 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	}
 	items := dataNodes(list)
 	head := list.Head()
+	if head == "map" && define != "" {
+		if c, ok := replicaCollection(rel, define, list, doc); ok {
+			return c, true
+		}
+	}
 	if len(items) == 0 && (head == "list" || head == "") {
 		lower := strings.ToLower(define)
 		switch {
@@ -853,6 +858,7 @@ func inferFields(m *Model, envs []*environment) {
 			}
 		}
 	}
+	inferReplicaFields(m)
 	dedupeFieldIDs(m.Fields)
 }
 

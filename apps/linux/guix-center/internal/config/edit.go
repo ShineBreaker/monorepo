@@ -156,6 +156,17 @@ func (m *Model) addString(collID, value string) ([]Change, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.Replica != nil {
+		updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
+		if err != nil {
+			return nil, err
+		}
+		change, err := m.change(c.File, updated, "添加实例 "+value, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		return []Change{change}, nil
+	}
 	if c.Kind != Strings {
 		return nil, fmt.Errorf("%s 不是字符串清单: %w", collID, errs.ErrUnsupportedShape)
 	}
@@ -174,6 +185,20 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	c, err := m.collection(collID)
 	if err != nil {
 		return nil, err
+	}
+	if c.Replica != nil {
+		if i < 0 || i >= len(c.Items) {
+			return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, len(c.Items), errs.ErrNotFound)
+		}
+		updated, err := removeNode(m.Files[c.File].Data, c.Node, c.Items[i].Node)
+		if err != nil {
+			return nil, err
+		}
+		change, err := m.change(c.File, updated, "移除第 "+strconv.Itoa(i+1)+" 项", c.ID)
+		if err != nil {
+			return nil, err
+		}
+		return []Change{change}, nil
 	}
 	var target *sexp.Node
 	count := 0
@@ -293,6 +318,9 @@ func (m *Model) setField(id, value string) ([]Change, error) {
 	}
 	if f.Node == nil {
 		return nil, fmt.Errorf("%s 没有值节点: %w", id, errs.ErrUnsupportedShape)
+	}
+	if f.LoopVar {
+		return nil, fmt.Errorf("字段 %s 是循环变量，编辑请改实例清单: %w", id, errs.ErrUnsupportedShape)
 	}
 	if f.Opaque {
 		return nil, fmt.Errorf("字段 %s 的值是仓库外的符号，只读: %w", id, errs.ErrUnsupportedShape)

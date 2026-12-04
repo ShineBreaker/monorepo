@@ -73,6 +73,23 @@ type Group struct {
 	Last  int // index after the last item
 }
 
+// ReplicaSpec describes a collection a define builds by mapping one
+// template over an instance list, the (map (lambda …) …) loop:
+//
+//	(define %system-console-services
+//	  (map (lambda (tty) (service kmscon-service-type …)) '("tty2" …)))
+//
+// The collection's Items are the instance names (tty2 …) and its Node is
+// the instance list the edits land in, so RemoveItem and AddString edit
+// that list with ordinary list semantics. Editing a template field
+// applies to every instance, because all instances share the one body.
+// A collection that is not built by such a loop has a nil Replica.
+type ReplicaSpec struct {
+	Var      string     // lambda 的形参名（tty）
+	Template *sexp.Node // lambda 的体（service/file-system 形式）
+	List     *sexp.Node // 实例清单节点（编辑落点）
+}
+
 // Collection is a list one adds items to and removes them from.
 type Collection struct {
 	ID         string // stable: "<file>#<define>" or "<file>#<path with slashes>"
@@ -81,7 +98,7 @@ type Collection struct {
 	File       string
 	Define     string // the top-level define it belongs to, "" when it is a field
 	Node       *sexp.Node
-	Items      []sexp.Item  // Packages, Strings, Channels (as text)
+	Items      []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
 	Pairs      []sexp.Pair  // Alist
 	Services   []*sexp.Node // Services
 	Groups     []Group
@@ -98,6 +115,12 @@ type Collection struct {
 	// symbol reference. The environment collection is the entry; the
 	// interface hides the inline copy so the same items appear once.
 	Inline bool
+
+	// Replica describes a collection the define builds by mapping one
+	// template over an instance list, as the loop of ReplicaSpec does.
+	// Its Items are the instance names, its Node the instance list and
+	// its Services stay empty. It is nil for an ordinary collection.
+	Replica *ReplicaSpec
 
 	// foreign marks items this collection shows through a symbol
 	// reference: their nodes belong to another define, so field and
@@ -159,6 +182,13 @@ type Field struct {
 	// package variable of the channel, which the interface offers as an
 	// enum.
 	Opaque bool
+	// LoopVar reports that the value is the map lambda's parameter of a
+	// replica collection, as (virtual-terminal tty) is. The value differs
+	// per instance, so there is no single value to set: Load also marks
+	// the field Opaque, and SetField and SetReplicaField refuse it with
+	// ErrUnsupportedShape. Such a field is the only one the interface may
+	// show as varying across the instances.
+	LoopVar bool
 	// Anchors are the parts of an append-style value in document order:
 	// one argument of (append …) each, or the leading elements of a
 	// (cons …) or (cons* …) chain. Only an Editable anchor may be
@@ -291,11 +321,14 @@ func (m *Model) AddPackage(collID, spec string) ([]Change, error) {
 	return m.addPackage(collID, spec)
 }
 
-// AddString appends a string to a Strings collection.
+// AddString appends a string to a Strings collection, or an instance
+// name to a replica collection's instance list: the new name joins the
+// list the (map …) loop walks, so one more instance is generated.
 func (m *Model) AddString(collID, s string) ([]Change, error) { return m.addString(collID, s) }
 
 // RemoveItem takes the item at index i out of a Packages, Strings,
-// Services or Users collection.
+// Services or Users collection, or an instance name out of a replica
+// collection's instance list.
 func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 	return m.removeItem(collID, i)
 }
@@ -350,6 +383,21 @@ func (m *Model) ListInsert(fieldID string, anchor int, item string) ([]Change, e
 // of range is ErrNotFound.
 func (m *Model) ListRemove(fieldID string, anchor, item int) ([]Change, error) {
 	return m.listRemove(fieldID, anchor, item)
+}
+
+// SetReplicaField sets one field of the template a replica collection
+// maps over its instance list, so every instance gets the new value.
+// configType is the head of the template's configuration record
+// (kmscon-configuration) and field the record field (font-size); value
+// is Scheme source, checked against the existing field's type the way
+// SetServiceField checks it. A field that carries the loop variable, a
+// value built by a call or by (append …), and a collection that is not
+// a replica are ErrUnsupportedShape; a field the template lacks is
+// ErrNotFound. The change source is
+// "<file>#replica/<define>/<config-type>/<field>", the field id Load
+// gives the template field.
+func (m *Model) SetReplicaField(collID, configType, field, value string) ([]Change, error) {
+	return m.setReplicaField(collID, configType, field, value)
 }
 
 // SetServiceField sets one field of one service entry: when the entry
