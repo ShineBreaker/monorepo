@@ -6,6 +6,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/shinebreaker/guix-center/internal/dotfiles"
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -33,6 +34,11 @@ func (a *App) RefreshDotfiles() {
 			return
 		}
 		root := dotfiles.DefaultRoot(repo.Root)
+		// 链接目标记的是真实路径：根目录本身经符号链接到达时
+		//（比如演示环境把 dotfiles 链进仓库）必须先解引用再比对。
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
 		if _, err := os.Stat(root); err != nil {
 			a.mu.Lock()
 			a.dotfiles = nil
