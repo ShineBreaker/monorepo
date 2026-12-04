@@ -1723,3 +1723,17 @@ func FieldOpaque() string { return In(i18n.Locale()).FieldOpaque() }
 func (msgs Messages) FieldOpaque() string {
 	return Catalog.Format(msgs.locale, "fieldOpaque", nil)
 }
+
+// ListAddPlaceholder says "添加一项…"
+// in the language the app shows.
+//
+// 列表编辑器的输入框占位
+func ListAddPlaceholder() string { return In(i18n.Locale()).ListAddPlaceholder() }
+
+// ListAddPlaceholder says "添加一项…"
+// in the language of msgs.
+//
+// 列表编辑器的输入框占位
+func (msgs Messages) ListAddPlaceholder() string {
+	return Catalog.Format(msgs.locale, "listAddPlaceholder", nil)
+}

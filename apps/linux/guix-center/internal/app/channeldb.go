@@ -6,11 +6,11 @@ package app
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/channeldb"
-	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // RefreshIndexes builds the local channel indexes on a goroutine: the
@@ -80,8 +80,10 @@ func (a *App) refreshIndexes(ctx context.Context) error {
 		// 配置里有但没有本地 checkout 的频道：索引自然缺它们，
 		// 待应用提示以后会用到这个名单；先记着。
 	}
+	kernels, firmwares := candidatesOf(indexes)
 	a.mu.Lock()
 	a.indexes = indexes
+	a.kernels, a.firmwares = kernels, firmwares
 	a.mu.Unlock()
 	a.emit(Event{Kind: SnapshotReady})
 	return nil
@@ -125,4 +127,32 @@ func (a *App) LookupServiceSchema(name string) (*channeldb.Service, bool) {
 	return channeldb.LookupService(a.Indexes(), name)
 }
 
-var errNoIndex = errs.ErrNotImplemented // 占位：索引未建时搜索为空而不是错误
+// candidatesOf 预筛内核与固件候选，界面不必每帧扫全量索引。
+func candidatesOf(indexes []*channeldb.Index) (kernels, firmwares []string) {
+	kseen, fseen := map[string]bool{}, map[string]bool{}
+	for _, idx := range indexes {
+		for _, p := range idx.Packages {
+			if (p.Name == "linux" || strings.HasPrefix(p.Name, "linux-")) && !strings.Contains(p.Name, "firmware") && !strings.Contains(p.Name, "module") && !strings.Contains(p.Name, "headers") && !kseen[p.Name] {
+				kseen[p.Name] = true
+				kernels = append(kernels, p.Name)
+			}
+			if strings.Contains(p.Name, "firmware") && !fseen[p.Name] {
+				fseen[p.Name] = true
+				firmwares = append(firmwares, p.Name)
+			}
+		}
+	}
+	return kernels, firmwares
+}
+
+// KernelCandidates 与 FirmwareCandidates 是索引建好后的候选清单。
+func (a *App) KernelCandidates() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.kernels...)
+}
+func (a *App) FirmwareCandidates() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.firmwares...)
+}

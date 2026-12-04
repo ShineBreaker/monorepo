@@ -30,6 +30,7 @@ type configState struct {
 	pendingDiscard  bool
 	expandedService string
 	showAllInputs   bool
+	listInputs      map[string]string
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -296,7 +297,7 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 			commit(v)
 		}
 	case "string-list":
-		desc(c, locales.FieldStringList(f.Value))
+		s.stringListEditor(c, f, commit)
 	default:
 		v := f.Value
 		if ui.TextInput(c, &v).FillWidth().Disabled(!editable).Changed() && v != f.Value {
@@ -355,6 +356,62 @@ func (s *Shell) packageDetails(c *ui.Context, name string) {
 			})
 		}
 	})
+}
+
+// stringListEditor 编辑换行分隔的列表字段：每行一项可删，底部输入框
+// 添加；firmware 这类有候选清单的用 Autocomplete 提示。
+func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
+	t := c.Theme()
+	items := splitLines(f.Value)
+	ui.Column(c).Gap(6).Children(func() {
+		for i, item := range items {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, item).FontSize(13).Grow(0)
+				ui.Row(c).Grow(1)
+				if ui.Button(c, locales.ActionRemove()).Clicked() {
+					rest := append(append([]string{}, items[:i]...), items[i+1:]...)
+					commit(strings.Join(rest, "\n"))
+				}
+			})
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			key := f.ID
+			if s.config.listInputs == nil {
+				s.config.listInputs = map[string]string{}
+			}
+			text := s.config.listInputs[key]
+			input := ui.TextInput(c, &text).FillWidth()
+			if len(f.Options) > 0 {
+				input = ui.Autocomplete(c, &text, f.Options).FillWidth()
+			}
+			input.Placeholder(locales.ListAddPlaceholder())
+			if input.Changed() {
+				s.config.listInputs[key] = text
+			}
+			add := ui.Button(c, locales.ActionAdd())
+			if add.Disabled(strings.TrimSpace(text) == "").Clicked() {
+				item := strings.TrimSpace(text)
+				if item != "" {
+					commit(strings.Join(append(append([]string{}, items...), item), "\n"))
+					s.config.listInputs[key] = ""
+				}
+			}
+		})
+		if len(items) == 0 {
+			ui.Text(c, locales.CollectionEmpty()).FontSize(12).TextColor(t.TextMuted)
+		}
+	})
+}
+
+func splitLines(v string) []string {
+	var out []string
+	for _, line := range strings.Split(v, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 // pageFiles: file tree on the left, the editor on the right.

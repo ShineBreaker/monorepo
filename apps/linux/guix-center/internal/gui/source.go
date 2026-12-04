@@ -308,7 +308,49 @@ func (s AppSource) Fields(group string) []Field {
 		if fieldGroup(f) != group {
 			continue
 		}
-		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type)})
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true}
+		tail := f.Path[len(f.Path)-1]
+		switch tail {
+		case "kernel":
+			vm.Kind = "enum"
+			vm.Options = s.kernelOptions(f.Value)
+		case "firmware":
+			vm.Kind = "string-list"
+			vm.Options = s.firmwareOptions()
+		}
+		out = append(out, vm)
+	}
+	return out
+}
+
+// kernelOptions 是频道索引里名字像内核的包：linux 与 linux-*。
+func (s AppSource) kernelOptions(current string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	if current != "" {
+		add(current)
+	}
+	for _, name := range s.App.KernelCandidates() {
+		add(name)
+	}
+	return out
+}
+
+// firmwareOptions 是名字带 firmware 的包。
+func (s AppSource) firmwareOptions() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, name := range s.App.FirmwareCandidates() {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
 	}
 	return out
 }

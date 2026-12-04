@@ -278,5 +278,9 @@
   "fieldOpaque": "reference",
   "@fieldOpaque": {
     "description": "the default is a reference or computation"
+  },
+  "listAddPlaceholder": "Add an item…",
+  "@listAddPlaceholder": {
+    "description": "list editor input placeholder"
   }
 }

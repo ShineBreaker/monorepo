@@ -71,6 +71,8 @@ type App struct {
 	lastChannels     catalog.Page[catalog.Channel]
 	tracker          jobTracker
 	indexes          []*channeldb.Index
+	kernels          []string
+	firmwares        []string
 	passwordReqState *PasswordRequest
 	Notify           func(Event) // set by the window; called from goroutines
 }

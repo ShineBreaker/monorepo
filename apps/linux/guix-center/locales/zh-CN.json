@@ -288,5 +288,9 @@
   "fieldOpaque": "引用",
   "@fieldOpaque": {
     "description": "字段默认值是引用或计算的标记"
+  },
+  "listAddPlaceholder": "添加一项…",
+  "@listAddPlaceholder": {
+    "description": "列表编辑器的输入框占位"
   }
 }
