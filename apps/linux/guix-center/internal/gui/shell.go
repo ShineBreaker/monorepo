@@ -96,6 +96,9 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/config/desktop"):
 						r.Title(locales.NavDesktop())
 						s.pageFields(c, "desktop")
+					case r.Match("/section/{id}"):
+						r.Title("板块")
+						s.pageSection(c, r.Param("id"))
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles(c)
