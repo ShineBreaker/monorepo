@@ -99,6 +99,9 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/section/{id}"):
 						r.Title("板块")
 						s.pageSection(c, r.Param("id"))
+					case r.Match("/config/dotfiles"):
+						r.Title(locales.NavDotfiles())
+						s.pageDotfiles(c)
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles(c)
@@ -146,6 +149,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
 						}
 					}
+					ui.SidebarItem(c, "/config/dotfiles", iconFiles, locales.NavDotfiles())
 					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
 				})
 			}).FillWidth().Changed() {

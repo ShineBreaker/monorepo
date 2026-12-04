@@ -1751,3 +1751,159 @@ func CatalogInstalled() string { return In(i18n.Locale()).CatalogInstalled() }
 func (msgs Messages) CatalogInstalled() string {
 	return Catalog.Format(msgs.locale, "catalogInstalled", nil)
 }
+
+// NavDotfiles says "Dotfiles"
+// in the language the app shows.
+//
+// 侧栏 dotfiles 板块
+func NavDotfiles() string { return In(i18n.Locale()).NavDotfiles() }
+
+// NavDotfiles says "Dotfiles"
+// in the language of msgs.
+//
+// 侧栏 dotfiles 板块
+func (msgs Messages) NavDotfiles() string {
+	return Catalog.Format(msgs.locale, "navDotfiles", nil)
+}
+
+// DotfilesHint says "stow 包与家目录的链接状态"
+// in the language the app shows.
+//
+// dotfiles 板块说明
+func DotfilesHint() string { return In(i18n.Locale()).DotfilesHint() }
+
+// DotfilesHint says "stow 包与家目录的链接状态"
+// in the language of msgs.
+//
+// dotfiles 板块说明
+func (msgs Messages) DotfilesHint() string {
+	return Catalog.Format(msgs.locale, "dotfilesHint", nil)
+}
+
+// DotfilesEmpty says "没有 dotfiles 仓库"
+// in the language the app shows.
+//
+// 空状态标题
+func DotfilesEmpty() string { return In(i18n.Locale()).DotfilesEmpty() }
+
+// DotfilesEmpty says "没有 dotfiles 仓库"
+// in the language of msgs.
+//
+// 空状态标题
+func (msgs Messages) DotfilesEmpty() string {
+	return Catalog.Format(msgs.locale, "dotfilesEmpty", nil)
+}
+
+// DotfilesEmptyHint says "配置仓库里没有 dotfiles/mutable 目录"
+// in the language the app shows.
+//
+// 空状态提示
+func DotfilesEmptyHint() string { return In(i18n.Locale()).DotfilesEmptyHint() }
+
+// DotfilesEmptyHint says "配置仓库里没有 dotfiles/mutable 目录"
+// in the language of msgs.
+//
+// 空状态提示
+func (msgs Messages) DotfilesEmptyHint() string {
+	return Catalog.Format(msgs.locale, "dotfilesEmptyHint", nil)
+}
+
+// DotfilesDeployed says "已部署"
+// in the language the app shows.
+//
+// 全部链接就位
+func DotfilesDeployed() string { return In(i18n.Locale()).DotfilesDeployed() }
+
+// DotfilesDeployed says "已部署"
+// in the language of msgs.
+//
+// 全部链接就位
+func (msgs Messages) DotfilesDeployed() string {
+	return Catalog.Format(msgs.locale, "dotfilesDeployed", nil)
+}
+
+// DotfilesPartial says "部分部署"
+// in the language the app shows.
+//
+// 部分链接就位
+func DotfilesPartial() string { return In(i18n.Locale()).DotfilesPartial() }
+
+// DotfilesPartial says "部分部署"
+// in the language of msgs.
+//
+// 部分链接就位
+func (msgs Messages) DotfilesPartial() string {
+	return Catalog.Format(msgs.locale, "dotfilesPartial", nil)
+}
+
+// DotfilesNotDeployed says "未部署"
+// in the language the app shows.
+//
+// 没有链接
+func DotfilesNotDeployed() string { return In(i18n.Locale()).DotfilesNotDeployed() }
+
+// DotfilesNotDeployed says "未部署"
+// in the language of msgs.
+//
+// 没有链接
+func (msgs Messages) DotfilesNotDeployed() string {
+	return Catalog.Format(msgs.locale, "dotfilesNotDeployed", nil)
+}
+
+// DotfilesConflict says "有冲突"
+// in the language the app shows.
+//
+// 存在阻塞 stow 的文件
+func DotfilesConflict() string { return In(i18n.Locale()).DotfilesConflict() }
+
+// DotfilesConflict says "有冲突"
+// in the language of msgs.
+//
+// 存在阻塞 stow 的文件
+func (msgs Messages) DotfilesConflict() string {
+	return Catalog.Format(msgs.locale, "dotfilesConflict", nil)
+}
+
+// DotfilesDeploy says "部署"
+// in the language the app shows.
+//
+// stow 这个包
+func DotfilesDeploy() string { return In(i18n.Locale()).DotfilesDeploy() }
+
+// DotfilesDeploy says "部署"
+// in the language of msgs.
+//
+// stow 这个包
+func (msgs Messages) DotfilesDeploy() string {
+	return Catalog.Format(msgs.locale, "dotfilesDeploy", nil)
+}
+
+// DotfilesUndeploy says "撤出"
+// in the language the app shows.
+//
+// unstow 这个包
+func DotfilesUndeploy() string { return In(i18n.Locale()).DotfilesUndeploy() }
+
+// DotfilesUndeploy says "撤出"
+// in the language of msgs.
+//
+// unstow 这个包
+func (msgs Messages) DotfilesUndeploy() string {
+	return Catalog.Format(msgs.locale, "dotfilesUndeploy", nil)
+}
+
+// DotfilesMeta says "{links} 条链接 · {files} 个文件 · {missing} 缺失"
+// in the language the app shows.
+//
+// 包的元信息，links/files/missing 是数字
+func DotfilesMeta(links string, files string, missing string) string {
+	return In(i18n.Locale()).DotfilesMeta(links, files, missing)
+}
+
+// DotfilesMeta says "{links} 条链接 · {files} 个文件 · {missing} 缺失"
+// in the language of msgs.
+//
+// 包的元信息，links/files/missing 是数字
+func (msgs Messages) DotfilesMeta(links string, files string, missing string) string {
+	return Catalog.Format(msgs.locale, "dotfilesMeta", map[string]any{"links": links, "files": files, "missing": missing})
+}

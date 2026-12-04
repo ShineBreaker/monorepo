@@ -286,5 +286,49 @@
   "catalogInstalled": "Installed",
   "@catalogInstalled": {
     "description": "result installed locally"
+  },
+  "navDotfiles": "Dotfiles",
+  "@navDotfiles": {
+    "description": "sidebar dotfiles"
+  },
+  "dotfilesHint": "stow packages and their links in home",
+  "@dotfilesHint": {
+    "description": "dotfiles section hint"
+  },
+  "dotfilesEmpty": "No dotfiles repository",
+  "@dotfilesEmpty": {
+    "description": "empty title"
+  },
+  "dotfilesEmptyHint": "The config repository has no dotfiles/mutable directory",
+  "@dotfilesEmptyHint": {
+    "description": "empty hint"
+  },
+  "dotfilesDeployed": "Deployed",
+  "@dotfilesDeployed": {
+    "description": "fully linked"
+  },
+  "dotfilesPartial": "Partial",
+  "@dotfilesPartial": {
+    "description": "partially linked"
+  },
+  "dotfilesNotDeployed": "Not deployed",
+  "@dotfilesNotDeployed": {
+    "description": "no links"
+  },
+  "dotfilesConflict": "Conflicts",
+  "@dotfilesConflict": {
+    "description": "stow is blocked"
+  },
+  "dotfilesDeploy": "Deploy",
+  "@dotfilesDeploy": {
+    "description": "stow this package"
+  },
+  "dotfilesUndeploy": "Undeploy",
+  "@dotfilesUndeploy": {
+    "description": "unstow this package"
+  },
+  "dotfilesMeta": "{links} links · {files} files · {missing} missing",
+  "@dotfilesMeta": {
+    "description": "package meta"
   }
 }

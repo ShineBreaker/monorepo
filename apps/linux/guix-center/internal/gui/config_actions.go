@@ -128,3 +128,28 @@ func (s *Shell) setAlistValue(collID string, i int, value string) {
 		_ = a.SetPair(collID, i, "", value)
 	}
 }
+
+// listInsert/listRemove 编辑 append 字段的锚定列表；item 加引号成字符串。
+func (s *Shell) listInsert(fieldID string, anchor int, item string) {
+	if a := s.act(); a != nil {
+		_ = a.ListInsert(fieldID, anchor, "\""+item+"\"")
+	}
+}
+
+func (s *Shell) listRemove(fieldID string, anchor, item int) {
+	if a := s.act(); a != nil {
+		_ = a.ListRemove(fieldID, anchor, item)
+	}
+}
+
+func (s *Shell) stowPackage(name string) {
+	if a := s.act(); a != nil {
+		_ = a.StowPackage(name)
+	}
+}
+
+func (s *Shell) unstowPackage(name string) {
+	if a := s.act(); a != nil {
+		_ = a.UnstowPackage(name)
+	}
+}

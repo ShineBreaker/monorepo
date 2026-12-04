@@ -19,6 +19,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/dotfiles"
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
@@ -74,6 +75,7 @@ type App struct {
 	kernels          []string
 	firmwares        []string
 	passwordReqState *PasswordRequest
+	dotfiles         *dotfiles.State
 	Notify           func(Event)    // set by the window; called from goroutines
 	wg               sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
 }

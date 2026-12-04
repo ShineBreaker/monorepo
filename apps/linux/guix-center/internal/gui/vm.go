@@ -213,6 +213,24 @@ type Sectioned interface {
 	SectionCollections(id string) []Collection
 }
 
+// DotfilePackage 是一个 stow 包的视图模型。
+type DotfilePackage struct {
+	Name      string
+	Group     string
+	Complete  bool
+	Partial   bool
+	Missing   int
+	Conflicts []string
+	LinkCount int
+	FileCount int
+}
+
+// Dotfiles 是 Source 的 dotfiles 能力。
+type Dotfiles interface {
+	Dotfiles() []DotfilePackage
+	HasDotfiles() bool
+}
+
 // Actions are what the pages trigger; a Source may implement it, and the
 // shell falls back to its fake jobs when it does not.
 type Actions interface {
@@ -233,6 +251,9 @@ type Actions interface {
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error
+	StowPackage(name string) error
+	UnstowPackage(name string) error
+	RefreshDotfiles()
 	ListInsert(fieldID string, anchor int, item string) error
 	ListRemove(fieldID string, anchor, item int) error
 	Write() error

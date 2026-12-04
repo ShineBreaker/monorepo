@@ -296,5 +296,49 @@
   "catalogInstalled": "已安装",
   "@catalogInstalled": {
     "description": "目录结果已装在本机的标记"
+  },
+  "navDotfiles": "Dotfiles",
+  "@navDotfiles": {
+    "description": "侧栏 dotfiles 板块"
+  },
+  "dotfilesHint": "stow 包与家目录的链接状态",
+  "@dotfilesHint": {
+    "description": "dotfiles 板块说明"
+  },
+  "dotfilesEmpty": "没有 dotfiles 仓库",
+  "@dotfilesEmpty": {
+    "description": "空状态标题"
+  },
+  "dotfilesEmptyHint": "配置仓库里没有 dotfiles/mutable 目录",
+  "@dotfilesEmptyHint": {
+    "description": "空状态提示"
+  },
+  "dotfilesDeployed": "已部署",
+  "@dotfilesDeployed": {
+    "description": "全部链接就位"
+  },
+  "dotfilesPartial": "部分部署",
+  "@dotfilesPartial": {
+    "description": "部分链接就位"
+  },
+  "dotfilesNotDeployed": "未部署",
+  "@dotfilesNotDeployed": {
+    "description": "没有链接"
+  },
+  "dotfilesConflict": "有冲突",
+  "@dotfilesConflict": {
+    "description": "存在阻塞 stow 的文件"
+  },
+  "dotfilesDeploy": "部署",
+  "@dotfilesDeploy": {
+    "description": "stow 这个包"
+  },
+  "dotfilesUndeploy": "撤出",
+  "@dotfilesUndeploy": {
+    "description": "unstow 这个包"
+  },
+  "dotfilesMeta": "{links} 条链接 · {files} 个文件 · {missing} 缺失",
+  "@dotfilesMeta": {
+    "description": "包的元信息，links/files/missing 是数字"
   }
 }

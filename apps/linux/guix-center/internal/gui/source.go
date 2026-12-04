@@ -394,6 +394,29 @@ func (s AppSource) Fields(group string) []Field {
 	return out
 }
 
+// Dotfiles 实现 Dotfiles 接口。
+func (s AppSource) Dotfiles() []DotfilePackage {
+	st := s.App.Dotfiles()
+	if st == nil {
+		return nil
+	}
+	out := make([]DotfilePackage, len(st.Packages))
+	for i, p := range st.Packages {
+		out[i] = DotfilePackage{
+			Name: p.Name, Group: p.Group, Complete: p.Complete, Partial: p.Partial,
+			Missing: len(p.Missing), Conflicts: p.Conflicts, LinkCount: len(p.Links), FileCount: len(p.Files),
+		}
+	}
+	return out
+}
+
+func (s AppSource) HasDotfiles() bool { return s.App.Dotfiles() != nil }
+
+// StowPackage/UnstowPackage/RefreshDotfiles 是 Actions 的接口实现。
+func (s AppSource) StowPackage(name string) error   { return s.App.StowPackage(name) }
+func (s AppSource) UnstowPackage(name string) error { return s.App.UnstowPackage(name) }
+func (s AppSource) RefreshDotfiles()                { s.App.RefreshDotfiles() }
+
 // anchorsOf 把模型的锚定列表转成视图模型：每个可编辑列表的条目原文。
 func anchorsOf(f config.Field) []ListAnchor {
 	if !f.Append {
