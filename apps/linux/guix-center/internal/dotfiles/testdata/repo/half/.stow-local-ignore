@@ -1,0 +1,4 @@
+# local list replaces the default one; name patterns match the whole
+# basename, so a suffix needs .*
+AGENTS\.md
+.*\.tmp$
