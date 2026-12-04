@@ -78,3 +78,8 @@ desugar 后 135 行只剩导入块，0 个 define。删除后 derivation 第四�
 ## I-17 裸字符串与符号被当成包（已修，用户裁决）
 
 真机 `package items=383` 里混进了 `%system-kernel-arguments` 的 11 条内核参数（`nowatchdog` 这类字符串）与 `%system-firmware`、`%system-kernel-loadable-modules` 的 6 个符号，界面上它们成了带「详情/移除」的包卡片。根因：`scanElement` 把任何字符串与未解析符号都当包。修复：包集合的锚点只有 `specifications->packages` / `specifications->manifest`；`(append …)` 里的裸字符串与未解析符号只在 define 名以 `-packages` 结尾（字段级集合看 `packages` 头）且字符串具备规格形态时才算包，其余落字符串清单。真机实测 `package items=366`。
+
+## I-18 机器页主机名显示 machine-required 且看似可编辑（待 G5 消解）
+
+现象：机器板块说明书挂的 host-name 字段显示原文 `(machine-required 'host-name)`，文本框可输入。编辑它会用字面值覆盖机器引用——恰好是逆 G5 方向。
+定位：结构性。config.scm 里机器相关字段经 machine-ref 查询是 S5 的正确形状；字段本身不该呈现为可编辑文本。消解路径：G5 机器维度数据化后，字段编辑器对机器引用形态应显示只读+指向机器档案的链接，或说明书把这类字段标只读。记入 G5 任务卡。
