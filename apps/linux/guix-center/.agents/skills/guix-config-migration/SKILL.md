@@ -64,6 +64,15 @@ guix time-machine -C <channels-lock文件> -- system build <入口.scm> -d
 
 注意推翻过的错误理论：曾猜测「文件头多导入会让 gexp 体内的 use-modules 在编译时被宏展开省略」——不成立，quote 内文本逐字序列化，编译器不碰它。遇到漂移以文本 diff 为准，不要发明编译器行为。
 
+实证战果（30 个文件、3073→157 个导入、35 次逐文件构建全绿、derivation 逐字一致）逼出的另外三个分析器陷阱：
+
+1. **`match`/`match-lambda` 的语法结构**：子句头不是特殊形式引用，按函数调用处理会整段跳过导致符号漏算。
+2. **`modify-services` 的 `(delete TYPE)` 子句**：TYPE 是服务类型符号引用，必须归因；当普通数据跳过会少导入。
+3. **准引用 alist 的 `(k . ,v)`**：打印形态是 `(k unquote v)`,v 里的符号在 unquote 语义下是真引用不是数据——unquote 处引号深度-1 的规则覆盖它，但分析器若把点对当原子处理会漏。
+4. **`include` 进来的文件**（如 channel.lock）：它的符号需求算进 include 发生的文件。
+
+正面归属清单（原先靠 `(gnu)` 的 %public-modules 或前序文件施舍，词法自足后必须显式导入）：`(gnu services base)`、`(gnu packages)`（specifications->packages）、`(gnu system file-systems)`、`(gnu system mapped-devices)`、`(gnu bootloader)`、`(gnu home)`。多提供者符号按**变量同一性**（eq? 分组）取原提供者，服务/包的重导出等价——这条规则消除了全部 review-needed。
+
 ### 方法
 
 1. 用 `tools/dump_exports.scm` 模板转储目标仓库用到的全部模块的导出表：`guix time-machine -C <lock> -- repl < dump_exports.scm`，过滤 `^[0-9]+\|` 行。必须包含 `(guile)` 核心（约 1766 个绑定），否则内建符号全部被误判为需要导入。
