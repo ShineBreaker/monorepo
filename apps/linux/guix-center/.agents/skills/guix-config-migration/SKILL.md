@@ -99,7 +99,8 @@ def inputs(p): return set(re.findall(r'/gnu/store/[a-z0-9]{32}-[^\"\s\),]+', ope
 
 ## 五、gexp/desugar 的两个实证陷阱
 
-1. **`#~(environ)` 的序列化陷阱**：shepherd start 里内嵌 `#$#~(environ)` 这种双 gexp 技巧时，朴素内联展开会把 `(environ)` 序列化成 `(gexp (environ))`，derivation 变。必须保留 `#0~(environ)` 的语法引用形式或原样的 `#$` ungexp。迁移 shepherd 服务时逐字段 diff 展开前后的序列化文本。
+1. **`#$#~(environ)` 的正确处置（G4 实战推翻两版假设）**：最终答案是**消除双 gexp、在纯 make-forkexec-constructor 里保留 `#:environment-variables (environ)`**——`(environ)` 直接写在构造函数的 gexp 里。两个被推翻的假设必须警惕：(a)「不传关键字即继承环境」是错的，shepherd 1.0.9 的 default-environment-variables 是**空表参数**，不传等于清空服务环境（HOME/DBUS/DISPLAY 全丢）——取证方法：读锁定版本 shepherd/service.scm 源码加本机 guile 实测 `(environ '())`；(b)「双 gexp 是展开机制必需的语法技巧」也是错的，单 gexp 里直接写 `(environ)` 求值时机在同一 shepherd 会话内等价。教训：**凡涉及运行时行为假设，先读锁定版本的实际源码再写规则**，不要从 API 名字或惯例推测。
+2. **G4 三批次作业法**：(a) 全量扫描先行（22 个 shepherd-service 按 start 形状 × 程序来源两轴分类），smartd 这类已达标的做验证锚点（它的 shepherd-smartd.scm 全程 sha256 不变即证据）；(b) 机械 lambda 包装 `#~(lambda args ((make-forkexec-constructor …) args))` 直接拆；(c) 进程内 lambda（with-imported-modules 闭包）外置为 files/scripts/ 的 guile 脚本，argv 传插值，闭包消失脚本自带 use-modules；(d) 调外部程序的 lambda 提成 argv，退出码语义写不进 argv 就包薄脚本；(e) sed 模板渲染改成 program-file 薄包装 setenv 后 execl 外置脚本，环境变量逐项与旧展开值比对。**验收不比 system drv 哈希**（home 经 guix-home-service-type 编进 system，home 改动必传播），比生成物：shepherd.conf 的服务文件未触碰的逐字节相同、唯一变化经 guix-home 入口。
 2. **helper 宏的展开**：仓库自定义的服务构造 helper（如 home-daemon-service 这类 define*）展开为字面 `(shepherd-service …)` 后 UI 才能逐字段编辑。desugar 是正确的方向：字面 Guix 形式是机器的原生语言，人类简写是程序管理的敌人。展开后用 derivation 验证等价。
 
 ## 五点五、验证工具箱增补（G4c 实证）
