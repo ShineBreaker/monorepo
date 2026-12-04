@@ -654,11 +654,15 @@ func findDescriptorField(m *Model, ds descriptorSetting) *Field {
 	}
 	for i := range m.Fields {
 		f := &m.Fields[i]
-		if f.File != ds.File {
+		defineField := len(f.Path) >= 2 && f.Path[0] == "define"
+		// A field whose value is a symbol belongs to the define's file,
+		// not to the entry the descriptor names; the define path then
+		// identifies it across files.
+		if f.File != ds.File && !(defineField && ds.Define != "" && f.Path[1] == ds.Define) {
 			continue
 		}
 		if ds.Define != "" {
-			if len(f.Path) < 2 || f.Path[0] != "define" || f.Path[1] != ds.Define {
+			if !defineField || f.Path[1] != ds.Define {
 				continue
 			}
 		}

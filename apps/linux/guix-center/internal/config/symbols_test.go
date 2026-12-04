@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
 const symbolRepo = "testdata/symbol-resolution"
@@ -290,4 +291,193 @@ func equalStrings(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// TestResolvedFieldValue reads a field whose value is a symbol: the model
+// follows the define, so the append shape, the anchors and the byte
+// target all belong to the define's file.
+func TestResolvedFieldValue(t *testing.T) {
+	m := mustLoad(t, symbolRepo)
+	const id = "modules/system/kernel.scm#define/%system/kernel-arguments"
+	f := fieldByID(t, m, id)
+	if f.File != "modules/system/kernel.scm" {
+		t.Errorf("File = %q, want modules/system/kernel.scm", f.File)
+	}
+	if !f.Append {
+		t.Fatalf("kernel-arguments 解析后不是 append: %+v", f)
+	}
+	if len(f.Anchors) != 3 {
+		t.Fatalf("Anchors = %d, want 3: %+v", len(f.Anchors), f.Anchors)
+	}
+	if a := f.Anchors[0]; !a.Editable || a.Head != "list" || len(a.Items) != 1 {
+		t.Errorf("anchor 0 = %+v", a)
+	}
+	if a := f.Anchors[2]; a.Editable || a.Head != "" {
+		t.Errorf("外部符号锚点应只读: %+v", a)
+	}
+
+	changes, err := m.ListInsert(id, 0, `"nowatchdog"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].File != "modules/system/kernel.scm" {
+		t.Fatalf("改动落点 = %+v", changes)
+	}
+	if got := string(changes[0].New); !strings.Contains(got, `(list "quiet" "nowatchdog")`) {
+		t.Errorf("插入没有落进 define 的锚点:\n%s", got)
+	}
+	checkValidChange(t, changes[0])
+	if _, err := m.ListInsert("config.scm#define/%system/kernel-arguments", 0, `"x"`); err == nil {
+		t.Error("入口路径不该再是字段 id")
+	}
+
+	// 类型推断基于解析后的节点：(kernel %system-kernel) 的值是包变量。
+	kernel := fieldByID(t, m, "modules/system/kernel.scm#define/%system/kernel")
+	if kernel.File != "modules/system/kernel.scm" || kernel.Type != Enum || kernel.Value != "linux-cachyos" {
+		t.Errorf("kernel 字段 = %+v", kernel)
+	}
+	kchanges, err := m.SetField(kernel.ID, "linux-libre")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kchanges[0].File != "modules/system/kernel.scm" || !strings.Contains(string(kchanges[0].New), "(define %system-kernel\n  linux-libre)") {
+		t.Errorf("内核没有写回 define:\n%s", kchanges[0].New)
+	}
+	checkValidChange(t, kchanges[0])
+
+	// bootloader 的嵌套提取同样经解析后的节点。
+	nested := fieldByID(t, m, "modules/system/kernel.scm#define/%system/bootloader/bootloader-configuration/bootloader")
+	if nested.Type != Enum || nested.Value != "grub-efi-bootloader" {
+		t.Errorf("bootloader 嵌套字段 = %+v", nested)
+	}
+}
+
+// TestOpaqueUnresolvedField keeps a symbol the repository does not define
+// as one read-only value; the kernel stays an editable enum because its
+// value is always a channel package variable.
+func TestOpaqueUnresolvedField(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(use-modules (gnu))
+(define %system
+  (operating-system
+   (host-name %external-host)
+   (kernel linux)
+   (firmware %external-firmware)))
+%system
+`)
+	m := mustLoad(t, dir)
+	host := fieldByID(t, m, "config.scm#define/%system/host-name")
+	if !host.Opaque || host.Append || host.File != "config.scm" || host.Value != "%external-host" {
+		t.Errorf("外部符号字段 = %+v", host)
+	}
+	if _, err := m.SetField(host.ID, "renamed"); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Errorf("SetField err = %v, want ErrUnsupportedShape", err)
+	}
+	kernel := fieldByID(t, m, "config.scm#define/%system/kernel")
+	if kernel.Opaque || kernel.Type != Enum {
+		t.Errorf("kernel 字段 = %+v", kernel)
+	}
+	if _, err := m.SetField(kernel.ID, "linux-libre"); err != nil {
+		t.Errorf("kernel 应可编辑: %v", err)
+	}
+}
+
+// TestForeignServiceHasNoToggle keeps toggles off the entries an
+// environment view brings in through a symbol: the define's own
+// collection already has them, and an id suffix would make SetToggle
+// edit the view's file.
+func TestForeignServiceHasNoToggle(t *testing.T) {
+	m := mustLoad(t, symbolRepo)
+	env, err := m.Collection("config.scm#%system/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := 0
+	for _, service := range env.Services {
+		if !env.foreignNode(service) {
+			continue
+		}
+		foreign++
+		owners := 0
+		for _, toggle := range m.Toggles {
+			if toggle.Node != service {
+				continue
+			}
+			owners++
+			// 开关属于定义该条目的模块文件，不属于入口视图。
+			if toggle.File == env.File {
+				t.Errorf("foreign 条目 %s 在入口文件里推了开关 %s", serviceTarget(service), toggle.ID)
+			}
+		}
+		if owners > 1 {
+			t.Errorf("foreign 条目 %s 推了 %d 个开关", serviceTarget(service), owners)
+		}
+	}
+	if foreign == 0 {
+		t.Fatal("fixture 里没有 foreign 服务条目")
+	}
+	// 同一个节点全模型只出现一次，ID 不靠 #2 后缀去重。
+	perNode := make(map[*sexp.Node]int)
+	for _, toggle := range m.Toggles {
+		perNode[toggle.Node]++
+	}
+	for node, n := range perNode {
+		if n > 1 {
+			t.Errorf("节点 %d-%d 推了 %d 个开关", node.Start, node.End, n)
+		}
+	}
+	// 模块集合自己的服务条目有开关。
+	inner, err := m.Collection("modules/system/base-services.scm#%system-console-services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range inner.Services {
+		found := false
+		for _, toggle := range m.Toggles {
+			if toggle.Node == service {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("模块条目 %s 缺少开关", serviceTarget(service))
+		}
+	}
+}
+
+// TestToggleNodeDeduped pushes one service node through two collections:
+// the second must not add a toggle, and the id suffix stays for two
+// distinct nodes of the same target.
+func TestToggleNodeDeduped(t *testing.T) {
+	m := loadConfigSource(t, `(use-modules (gnu))
+(define %svc-services
+  (list (service a-service-type)))
+`)
+	c := collectionByKind(t, m, Services)
+	duplicate := *c
+	duplicate.ID = "config.scm#duplicate"
+	m.Collections = append(m.Collections, duplicate)
+	m.Toggles = nil
+	inferToggles(m, findEnvironments(m))
+	if len(m.Toggles) != 1 {
+		t.Fatalf("同一节点应只推一个开关: %+v", m.Toggles)
+	}
+	if strings.Contains(m.Toggles[0].ID, "#2") {
+		t.Errorf("同一节点不该用 id 后缀去重: %s", m.Toggles[0].ID)
+	}
+
+	m = loadConfigSource(t, `(use-modules (gnu))
+(define %svc-services
+  (list (service a-service-type)
+        (service a-service-type)))
+`)
+	targets := 0
+	for _, toggle := range m.Toggles {
+		if toggle.Target == "a-service-type" {
+			targets++
+		}
+	}
+	if targets != 2 {
+		t.Fatalf("两个同名不同节点应各有一个开关: %+v", m.Toggles)
+	}
 }
