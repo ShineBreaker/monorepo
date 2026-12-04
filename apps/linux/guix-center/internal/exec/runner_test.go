@@ -401,8 +401,20 @@ func TestLongLine(t *testing.T) {
 	if want := strings.Repeat("a", n) + "\n"; string(out) != want {
 		t.Errorf("output has %d bytes, want %d", len(out), len(want))
 	}
-	if len(res.Tail) != 2 || len(res.Tail[0]) != maxPartial || len(res.Tail[1]) != n-maxPartial {
-		t.Errorf("tail split into %d pieces of %d and %d bytes", len(res.Tail), len(first(res.Tail)), len(last(res.Tail)))
+	// 分片边界取决于内核 pipe 分块与时序，不可预测；不变量是：至少两片
+	// （行长超过 maxPartial 必切）、每片不超 maxPartial、全部拼起来是完整行。
+	if len(res.Tail) < 2 {
+		t.Errorf("tail has %d pieces, want at least 2", len(res.Tail))
+	}
+	var joined string
+	for _, piece := range res.Tail {
+		if len(piece) > maxPartial {
+			t.Errorf("piece has %d bytes, over maxPartial %d", len(piece), maxPartial)
+		}
+		joined += piece
+	}
+	if joined != strings.Repeat("a", n) {
+		t.Errorf("tail pieces join to %d bytes, want %d", len(joined), n)
 	}
 }
 
