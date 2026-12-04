@@ -55,7 +55,14 @@ guix time-machine -C <channels-lock文件> -- system build <入口.scm> -d
 
 ### 为什么不能手工做
 
-79 个模块、4454 个导出符号、31 个重复导出（遮蔽）符号——人脑追踪不了。而且**导入环境参与 gexp 编译输出**：same file、same semantics，不同的 import 集合能编译出不同的 builder 文本，derivation 就此漂移。实测案例：udev rules 的 builder 哈希变化，根因链路 etc.drv → udev.drv → udev-rules.d.drv → builder 文本内嵌的包路径。
+79 个模块、4454 个导出符号、31 个重复导出（遮蔽）符号——人脑追踪不了。而且**导入环境参与 gexp 编译输出，且耦合是双向的**：
+
+- 少导入：gexp 体内的 use-modules 存活于序列化 builder，builder 文本多一句。
+- 多导入：文件头导入了 gexp 体内 use-modules 的同一模块，编译时体内 use-modules 被宏展开省略，builder 文本少一句。
+
+两者都改变 derivation。实证案例：ppd 电源档切换的 udev 规则，分析器把 gexp 体内的 `(use-modules (ice-9 ftw))` 符号误算为文件级需求、给文件头加了 `(ice-9 ftw)`，builder 序列化里的 use-modules 就此消失。下钻链路 etc.drv → udev.drv → udev-rules.d.drv → rules.drv → ppd-profile-switch-builder，diff 到 `(write (quote (begin (use-modules …` 的有无。
+
+**铁律：gexp/引号体内的符号不消耗配置期导入**。分析器必须做引号深度跟踪的 sexp 遍历：Quote/quasiquote/`#~` 处深度+1，ungexp `#$` 处深度-1；深度>0 的符号只有 ungexp 片段内的才算文件级引用。唯一例外是 specifications->packages 的规格字符串（运行时解析）。反过来，gexp 体内显式的 use-modules 是合法形状，不要动它。
 
 ### 方法
 
