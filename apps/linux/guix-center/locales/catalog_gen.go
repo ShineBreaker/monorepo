@@ -348,6 +348,118 @@ func (msgs Messages) ActionRefresh() string {
 	return Catalog.Format(msgs.locale, "actionRefresh", nil)
 }
 
+// ActionSnippetApply says "应用"
+// in the language the app shows.
+//
+// 代码片段对话框的应用按钮
+func ActionSnippetApply() string { return In(i18n.Locale()).ActionSnippetApply() }
+
+// ActionSnippetApply says "应用"
+// in the language of msgs.
+//
+// 代码片段对话框的应用按钮
+func (msgs Messages) ActionSnippetApply() string {
+	return Catalog.Format(msgs.locale, "actionSnippetApply", nil)
+}
+
+// ActionEditSnippet says "编辑片段"
+// in the language the app shows.
+//
+// 不可解析配置的片段编辑按钮
+func ActionEditSnippet() string { return In(i18n.Locale()).ActionEditSnippet() }
+
+// ActionEditSnippet says "编辑片段"
+// in the language of msgs.
+//
+// 不可解析配置的片段编辑按钮
+func (msgs Messages) ActionEditSnippet() string {
+	return Catalog.Format(msgs.locale, "actionEditSnippet", nil)
+}
+
+// SnippetHint says "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。"
+// in the language the app shows.
+//
+// 代码片段对话框的说明
+func SnippetHint() string { return In(i18n.Locale()).SnippetHint() }
+
+// SnippetHint says "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。"
+// in the language of msgs.
+//
+// 代码片段对话框的说明
+func (msgs Messages) SnippetHint() string {
+	return Catalog.Format(msgs.locale, "snippetHint", nil)
+}
+
+// SnippetInvalid says "片段未写入"
+// in the language the app shows.
+//
+// 片段校验失败的前缀
+func SnippetInvalid() string { return In(i18n.Locale()).SnippetInvalid() }
+
+// SnippetInvalid says "片段未写入"
+// in the language of msgs.
+//
+// 片段校验失败的前缀
+func (msgs Messages) SnippetInvalid() string {
+	return Catalog.Format(msgs.locale, "snippetInvalid", nil)
+}
+
+// SnippetNoSource says "当前没有可写入的仓库连接。"
+// in the language the app shows.
+//
+// 代码片段无法应用时的提示
+func SnippetNoSource() string { return In(i18n.Locale()).SnippetNoSource() }
+
+// SnippetNoSource says "当前没有可写入的仓库连接。"
+// in the language of msgs.
+//
+// 代码片段无法应用时的提示
+func (msgs Messages) SnippetNoSource() string {
+	return Catalog.Format(msgs.locale, "snippetNoSource", nil)
+}
+
+// ServiceDefaultsHint says "未配置，正在用默认值运行；改任意字段会生成配置记录。"
+// in the language the app shows.
+//
+// 裸服务条目的说明
+func ServiceDefaultsHint() string { return In(i18n.Locale()).ServiceDefaultsHint() }
+
+// ServiceDefaultsHint says "未配置，正在用默认值运行；改任意字段会生成配置记录。"
+// in the language of msgs.
+//
+// 裸服务条目的说明
+func (msgs Messages) ServiceDefaultsHint() string {
+	return Catalog.Format(msgs.locale, "serviceDefaultsHint", nil)
+}
+
+// ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"
+// in the language the app shows.
+//
+// 服务配置无法解析时的说明
+func ServiceConfigUnparsed() string { return In(i18n.Locale()).ServiceConfigUnparsed() }
+
+// ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"
+// in the language of msgs.
+//
+// 服务配置无法解析时的说明
+func (msgs Messages) ServiceConfigUnparsed() string {
+	return Catalog.Format(msgs.locale, "serviceConfigUnparsed", nil)
+}
+
+// ServiceSchemaMissing says "这个服务类型的字段 schema 不在频道索引里。"
+// in the language the app shows.
+//
+// 服务 schema 缺失时的说明
+func ServiceSchemaMissing() string { return In(i18n.Locale()).ServiceSchemaMissing() }
+
+// ServiceSchemaMissing says "这个服务类型的字段 schema 不在频道索引里。"
+// in the language of msgs.
+//
+// 服务 schema 缺失时的说明
+func (msgs Messages) ServiceSchemaMissing() string {
+	return Catalog.Format(msgs.locale, "serviceSchemaMissing", nil)
+}
+
 // ActionCancel says "取消"
 // in the language the app shows.
 func ActionCancel() string { return In(i18n.Locale()).ActionCancel() }
@@ -1540,20 +1652,6 @@ func ActionConfigure() string { return In(i18n.Locale()).ActionConfigure() }
 // 服务条目的展开配置按钮
 func (msgs Messages) ActionConfigure() string {
 	return Catalog.Format(msgs.locale, "actionConfigure", nil)
-}
-
-// ServiceNoFields says "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。"
-// in the language the app shows.
-//
-// 服务展开区无字段提示
-func ServiceNoFields() string { return In(i18n.Locale()).ServiceNoFields() }
-
-// ServiceNoFields says "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。"
-// in the language of msgs.
-//
-// 服务展开区无字段提示
-func (msgs Messages) ServiceNoFields() string {
-	return Catalog.Format(msgs.locale, "serviceNoFields", nil)
 }
 
 // ActionDetails says "详情"

@@ -198,7 +198,8 @@ func (s *Shell) packageDialog(c *ui.Context) {
 	})
 }
 
-// snippetDialog 是「查看代码片段」：生成这个集合的 define 原文与文档注释。
+// snippetDialog 是「代码片段」：可编辑集合 define 原文（含文档注释）。
+// 应用时整段替换原 define，校验在 config 层；失败留在对话框里显示。
 func (s *Shell) snippetDialog(c *ui.Context) {
 	if !s.config.snippetOpen {
 		return
@@ -206,17 +207,37 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 	t := c.Theme()
 	ui.DialogBase(c, &s.config.snippetOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(680).Height(520).Padding(20).Radius(14).Background(t.Background).Border(1, t.Border)
+		panel.Width(760).Height(620).Padding(20).Radius(14).Background(t.Background).Border(1, t.Border)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)
 			ui.Row(c).Grow(1)
 			if ui.Button(c, locales.ActionCancel()).Clicked() {
 				s.config.snippetOpen = false
 			}
+			if ui.PrimaryButton(c, locales.ActionSnippetApply()).Clicked() {
+				s.applySnippet()
+			}
 		})
-		ui.Box(c).Height(10)
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Text(c, s.src.SourceSnippet(s.config.snippetColl)).FontSize(12).Font("monospace").Wrap()
-		})
+		ui.Text(c, locales.SnippetHint()).FontSize(11).TextColor(t.TextMuted).Wrap()
+		if s.config.snippetErr != "" {
+			ui.Text(c, locales.SnippetInvalid()+"："+s.config.snippetErr).FontSize(12).TextColor(t.Danger).Wrap()
+		}
+		ui.TextArea(c, &s.config.snippetText).Fill().Font("monospace").FontSize(12)
 	})
+}
+
+// applySnippet stages the edited define and keeps the model's validation
+// error in the dialog, so a broken shape never closes it silently.
+func (s *Shell) applySnippet() {
+	a := s.act()
+	if a == nil {
+		s.config.snippetErr = locales.SnippetNoSource()
+		return
+	}
+	if err := a.ReplaceSnippet(s.config.snippetColl, s.config.snippetText); err != nil {
+		s.config.snippetErr = err.Error()
+		return
+	}
+	s.config.snippetErr = ""
+	s.config.snippetOpen = false
 }

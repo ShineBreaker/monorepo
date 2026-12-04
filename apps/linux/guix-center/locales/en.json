@@ -31,6 +31,38 @@
   "actionApply": "Apply changes",
   "actionApplyHome": "Apply Home only",
   "actionRefresh": "Refresh",
+  "actionSnippetApply": "Apply",
+  "@actionSnippetApply": {
+    "description": "apply button of the snippet dialog"
+  },
+  "actionEditSnippet": "Edit snippet",
+  "@actionEditSnippet": {
+    "description": "edit button for an unreadable configuration"
+  },
+  "snippetHint": "Edit the whole define, then apply. It must stay one define with the same name.",
+  "@snippetHint": {
+    "description": "snippet dialog hint"
+  },
+  "snippetInvalid": "Snippet not written",
+  "@snippetInvalid": {
+    "description": "prefix of a snippet validation error"
+  },
+  "snippetNoSource": "No writable repository connection.",
+  "@snippetNoSource": {
+    "description": "shown when a snippet cannot be applied"
+  },
+  "serviceDefaultsHint": "Not configured; it runs on the defaults. Changing any field writes a configuration record.",
+  "@serviceDefaultsHint": {
+    "description": "note above a bare service entry"
+  },
+  "serviceConfigUnparsed": "The configuration shape cannot be parsed. Its source is below; open the snippet editor to change it.",
+  "@serviceConfigUnparsed": {
+    "description": "note for an unreadable service configuration"
+  },
+  "serviceSchemaMissing": "The channel index has no field schema for this service type.",
+  "@serviceSchemaMissing": {
+    "description": "note for a service type without schema"
+  },
   "actionCancel": "Cancel",
   "actionCommit": "Save to Git",
   "actionDiscard": "Discard changes",
@@ -226,10 +258,6 @@
   "actionConfigure": "Configure",
   "@actionConfigure": {
     "description": "expand button of a service entry"
-  },
-  "serviceNoFields": "This service entry has no configuration record; add one in the files page and its fields can be edited here.",
-  "@serviceNoFields": {
-    "description": "no fields hint"
   },
   "actionDetails": "Details",
   "@actionDetails": {

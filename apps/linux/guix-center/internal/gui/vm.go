@@ -117,7 +117,8 @@ type Item struct {
 	// Domain is the config page a service entry belongs to: "network",
 	// "desktop", "system" or "" when the type could not be classified.
 	Domain    string
-	HasFields bool   // services: this entry carries a configuration record
+	HasFields bool   // services: this entry has a configuration record, a list configuration, or schema defaults
+	Bare      bool   // services: no configuration argument; the schema defaults are what orbits
 	Sub       string // alist: the value half of the pair
 	// SubKind is the kind of an alist value: string, symbol, number, bool,
 	// list or quote. Only the scalar kinds are edited in the page; a list
@@ -127,6 +128,26 @@ type Item struct {
 	// repository rather than a specification string; its Details button
 	// opens the define's source instead of the online catalog.
 	VarRef bool
+}
+
+// ServiceConfig is the list-shaped configuration of one service entry: an
+// alist or a string list, possibly spanning several append fragments.
+// Entries are in document order and each Index addresses the model's pair or
+// item list.
+type ServiceConfig struct {
+	Kind        string // "pairs" or "strings"
+	Entries     []ServiceConfigEntry
+	SchemaKnown bool // the channel index has a field schema for the type
+}
+
+// ServiceConfigEntry is one pair (Key and Value) or one string (Value).
+// Kind is the node kind: string, symbol, number and bool are edited inline;
+// list and quote are computed values shown read-only.
+type ServiceConfigEntry struct {
+	Key   string
+	Value string
+	Kind  string
+	Index int
 }
 
 // Field is one scalar setting card.
@@ -204,8 +225,16 @@ type Source interface {
 	Staged() []StagedEntry
 	// ServiceFields lists the configuration fields of one service entry
 	// in one collection (index across groups), nil when it has no
-	// configuration or is not written yet.
+	// configuration or is not written yet. A bare entry with a channel
+	// schema still lists the schema's defaults.
 	ServiceFields(collID string, index int) []Field
+	// ServiceConfig is the alist or string-list configuration of one
+	// service entry, nil when it has a configuration record, no
+	// configuration, or a shape the model cannot read.
+	ServiceConfig(collID string, index int) *ServiceConfig
+	// ServiceConfigSource is the source text of an entry's configuration
+	// arguments, shown when ServiceConfig cannot read the shape.
+	ServiceConfigSource(collID string, index int) string
 	// ReplicaFields lists a replica collection's template fields.
 	ReplicaFields(collID string) []Field
 	// SourceSnippet is the define's source text with its doc comment.
@@ -301,6 +330,12 @@ type Actions interface {
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error
+	// SetServiceConfigPair edits one pair of an alist-shaped service config.
+	SetServiceConfigPair(collID string, index, pair int, key, value string) error
+	// SetServiceConfigString edits one item of a string-list-shaped service config.
+	SetServiceConfigString(collID string, index, item int, value string) error
+	// ReplaceSnippet replaces a collection's whole define source.
+	ReplaceSnippet(collID, text string) error
 	// SetReplicaField edits one field of a replica template.
 	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error

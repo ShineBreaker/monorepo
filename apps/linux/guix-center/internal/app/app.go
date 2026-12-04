@@ -348,6 +348,33 @@ func (a *App) SetPair(collID string, i int, k, v string) error {
 	return a.stage(m.SetPair(collID, i, k, v))
 }
 
+// SetServiceConfigPair 修改列表形服务配置里的一对的值（键不动时传空 key）。
+func (a *App) SetServiceConfigPair(collID string, index, pair int, key, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetServiceConfigPair(collID, index, pair, key, value))
+}
+
+// SetServiceConfigString 修改字符串列表形服务配置里的一项。
+func (a *App) SetServiceConfigString(collID string, index, item int, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetServiceConfigString(collID, index, item, value))
+}
+
+// ReplaceSnippet 用编辑后的整段 define 替换集合的源码；校验在 config 层。
+func (a *App) ReplaceSnippet(collID, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.ReplaceSnippet(collID, text))
+}
+
 // Landing returns the landing choice for an addition.
 func (a *App) Landing(kind config.Kind, module string) (config.Landing, error) {
 	m := a.Model()

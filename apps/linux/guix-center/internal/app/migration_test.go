@@ -70,4 +70,19 @@ func TestMigrationRepoLoads(t *testing.T) {
 			t.Error("%machine collection has no pairs")
 		}
 	}
+	// 列表形服务配置的可见条目数（环境变量服务约 40 对），只记录不断言。
+	for ci := range m.Collections {
+		c := &m.Collections[ci]
+		for i := range c.Services {
+			cfg := c.ServiceConfig(i)
+			if cfg == nil {
+				continue
+			}
+			count := len(cfg.Pairs) + len(cfg.Items)
+			t.Logf("service config %s[%d] type=%s kind=%s entries=%d", c.ID, i, config.ServiceTypeName(c.Services[i]), cfg.Kind, count)
+			if count == 0 {
+				t.Errorf("service config %s[%d] has no entries", c.ID, i)
+			}
+		}
+	}
 }

@@ -41,6 +41,38 @@
   "actionApply": "应用更改",
   "actionApplyHome": "仅应用 Home",
   "actionRefresh": "刷新",
+  "actionSnippetApply": "应用",
+  "@actionSnippetApply": {
+    "description": "代码片段对话框的应用按钮"
+  },
+  "actionEditSnippet": "编辑片段",
+  "@actionEditSnippet": {
+    "description": "不可解析配置的片段编辑按钮"
+  },
+  "snippetHint": "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。",
+  "@snippetHint": {
+    "description": "代码片段对话框的说明"
+  },
+  "snippetInvalid": "片段未写入",
+  "@snippetInvalid": {
+    "description": "片段校验失败的前缀"
+  },
+  "snippetNoSource": "当前没有可写入的仓库连接。",
+  "@snippetNoSource": {
+    "description": "代码片段无法应用时的提示"
+  },
+  "serviceDefaultsHint": "未配置，正在用默认值运行；改任意字段会生成配置记录。",
+  "@serviceDefaultsHint": {
+    "description": "裸服务条目的说明"
+  },
+  "serviceConfigUnparsed": "配置形状无法解析。下面是配置原文，可打开片段编辑。",
+  "@serviceConfigUnparsed": {
+    "description": "服务配置无法解析时的说明"
+  },
+  "serviceSchemaMissing": "这个服务类型的字段 schema 不在频道索引里。",
+  "@serviceSchemaMissing": {
+    "description": "服务 schema 缺失时的说明"
+  },
   "actionCancel": "取消",
   "actionCommit": "保存到 Git",
   "actionDiscard": "丢弃更改",
@@ -236,10 +268,6 @@
   "actionConfigure": "配置",
   "@actionConfigure": {
     "description": "服务条目的展开配置按钮"
-  },
-  "serviceNoFields": "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。",
-  "@serviceNoFields": {
-    "description": "服务展开区无字段提示"
   },
   "actionDetails": "详情",
   "@actionDetails": {

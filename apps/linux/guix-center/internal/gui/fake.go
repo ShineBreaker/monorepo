@@ -136,6 +136,10 @@ func (f fakeSource) ServiceFields(_ string, _ int) []Field {
 	}
 }
 
+func (f fakeSource) ServiceConfig(_ string, _ int) *ServiceConfig { return nil }
+
+func (f fakeSource) ServiceConfigSource(_ string, _ int) string { return "" }
+
 func (f fakeSource) Settings() Settings {
 	return Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
 }
