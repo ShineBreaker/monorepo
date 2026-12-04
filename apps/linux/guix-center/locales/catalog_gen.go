@@ -1864,6 +1864,120 @@ func (msgs Messages) FieldOpaque() string {
 	return Catalog.Format(msgs.locale, "fieldOpaque", nil)
 }
 
+// FieldMachineRef says "机器档案"
+// in the language the app shows.
+//
+// 机器引用字段的徽标
+func FieldMachineRef() string { return In(i18n.Locale()).FieldMachineRef() }
+
+// FieldMachineRef says "机器档案"
+// in the language of msgs.
+//
+// 机器引用字段的徽标
+func (msgs Messages) FieldMachineRef() string {
+	return Catalog.Format(msgs.locale, "fieldMachineRef", nil)
+}
+
+// FieldMachineRefOpen says "打开机器板块"
+// in the language the app shows.
+//
+// 机器引用字段跳转机器板块的按钮
+func FieldMachineRefOpen() string { return In(i18n.Locale()).FieldMachineRefOpen() }
+
+// FieldMachineRefOpen says "打开机器板块"
+// in the language of msgs.
+//
+// 机器引用字段跳转机器板块的按钮
+func (msgs Messages) FieldMachineRefOpen() string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefOpen", nil)
+}
+
+// FieldMachineRefHint says "编辑写回 {file}，引用本身不动，所有消费点跟着档案变"
+// in the language the app shows.
+//
+// 机器引用字段的编辑说明
+func FieldMachineRefHint(file string) string { return In(i18n.Locale()).FieldMachineRefHint(file) }
+
+// FieldMachineRefHint says "编辑写回 {file}，引用本身不动，所有消费点跟着档案变"
+// in the language of msgs.
+//
+// 机器引用字段的编辑说明
+func (msgs Messages) FieldMachineRefHint(file string) string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefHint", map[string]any{"file": file})
+}
+
+// FieldMachineRefMissing says "档案缺少键 {key}，先补键再编辑"
+// in the language the app shows.
+//
+// 机器引用字段缺必填键的提示
+func FieldMachineRefMissing(key string) string { return In(i18n.Locale()).FieldMachineRefMissing(key) }
+
+// FieldMachineRefMissing says "档案缺少键 {key}，先补键再编辑"
+// in the language of msgs.
+//
+// 机器引用字段缺必填键的提示
+func (msgs Messages) FieldMachineRefMissing(key string) string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefMissing", map[string]any{"key": key})
+}
+
+// FieldMachineRefDefault says "档案未设置，默认值 {default}"
+// in the language the app shows.
+//
+// 机器引用字段缺键但有默认值的提示
+func FieldMachineRefDefault(default_ string) string {
+	return In(i18n.Locale()).FieldMachineRefDefault(default_)
+}
+
+// FieldMachineRefDefault says "档案未设置，默认值 {default}"
+// in the language of msgs.
+//
+// 机器引用字段缺键但有默认值的提示
+func (msgs Messages) FieldMachineRefDefault(default_ string) string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefDefault", map[string]any{"default": default_})
+}
+
+// FieldMachineRefUnset says "档案未设置"
+// in the language the app shows.
+//
+// 机器引用字段缺键且无默认值的提示
+func FieldMachineRefUnset() string { return In(i18n.Locale()).FieldMachineRefUnset() }
+
+// FieldMachineRefUnset says "档案未设置"
+// in the language of msgs.
+//
+// 机器引用字段缺键且无默认值的提示
+func (msgs Messages) FieldMachineRefUnset() string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefUnset", nil)
+}
+
+// FieldMachineRefList says "{n, plural, other {# 项列表}}"
+// in the language the app shows.
+//
+// 机器引用字段的列表值占位
+func FieldMachineRefList(n int) string { return In(i18n.Locale()).FieldMachineRefList(n) }
+
+// FieldMachineRefList says "{n, plural, other {# 项列表}}"
+// in the language of msgs.
+//
+// 机器引用字段的列表值占位
+func (msgs Messages) FieldMachineRefList(n int) string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefList", map[string]any{"n": n})
+}
+
+// FieldMachineRefListSource says "列表值在机器档案源码里编辑"
+// in the language the app shows.
+//
+// 机器引用字段的列表值只读说明
+func FieldMachineRefListSource() string { return In(i18n.Locale()).FieldMachineRefListSource() }
+
+// FieldMachineRefListSource says "列表值在机器档案源码里编辑"
+// in the language of msgs.
+//
+// 机器引用字段的列表值只读说明
+func (msgs Messages) FieldMachineRefListSource() string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefListSource", nil)
+}
+
 // ListAddPlaceholder says "添加一项…"
 // in the language the app shows.
 //

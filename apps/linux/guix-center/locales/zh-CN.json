@@ -326,6 +326,38 @@
     "description": "键值表里不可行内编辑的嵌套列表或引用值"
   },
   "fieldOpaque": "引用",
+  "fieldMachineRef": "机器档案",
+  "@fieldMachineRef": {
+    "description": "机器引用字段的徽标"
+  },
+  "fieldMachineRefOpen": "打开机器板块",
+  "@fieldMachineRefOpen": {
+    "description": "机器引用字段跳转机器板块的按钮"
+  },
+  "fieldMachineRefHint": "编辑写回 {file}，引用本身不动，所有消费点跟着档案变",
+  "@fieldMachineRefHint": {
+    "description": "机器引用字段的编辑说明"
+  },
+  "fieldMachineRefMissing": "档案缺少键 {key}，先补键再编辑",
+  "@fieldMachineRefMissing": {
+    "description": "机器引用字段缺必填键的提示"
+  },
+  "fieldMachineRefDefault": "档案未设置，默认值 {default}",
+  "@fieldMachineRefDefault": {
+    "description": "机器引用字段缺键但有默认值的提示"
+  },
+  "fieldMachineRefUnset": "档案未设置",
+  "@fieldMachineRefUnset": {
+    "description": "机器引用字段缺键且无默认值的提示"
+  },
+  "fieldMachineRefList": "{n, plural, other {# 项列表}}",
+  "@fieldMachineRefList": {
+    "description": "机器引用字段的列表值占位"
+  },
+  "fieldMachineRefListSource": "列表值在机器档案源码里编辑",
+  "@fieldMachineRefListSource": {
+    "description": "机器引用字段的列表值只读说明"
+  },
   "@fieldOpaque": {
     "description": "字段默认值是引用或计算的标记"
   },

@@ -649,6 +649,10 @@ func filterCollectionDomain(col Collection, domain string) *Collection {
 // 的插入语义落地前禁用；Opaque 的默认值是引用或计算，永远只读。
 func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 	t := c.Theme()
+	if f.Machine != nil {
+		s.machineRefEditor(c, f)
+		return
+	}
 	if f.Opaque {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
@@ -707,6 +711,60 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 			commit(v)
 		}
 	}
+}
+
+// machineRefEditor 画机器引用字段：值是机器档案里那个键的当前值，编辑
+// 写回档案那一处，引用本身不动，因此所有消费点（这里、服务、内核参数）
+// 跟着档案一起变。缺键时只读并提示先补键；列表值显示项数，结构在档案
+// 源码里改。
+func (s *Shell) machineRefEditor(c *ui.Context, f Field) {
+	t := c.Theme()
+	ref := f.Machine
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			chip(c, locales.FieldMachineRef(), "")
+			ui.Text(c, "'"+ref.Key).FontSize(12).TextColor(t.TextMuted)
+			switch {
+			case !ref.Found && ref.Required:
+				chip(c, locales.FieldMachineRefMissing(ref.Key), "warn")
+			case !ref.Found && ref.Default != "":
+				ui.Text(c, locales.FieldMachineRefDefault(ref.Default)).FontSize(12).TextColor(t.TextMuted)
+			case !ref.Found:
+				ui.Text(c, locales.FieldMachineRefUnset()).FontSize(12).TextColor(t.TextMuted)
+			}
+			if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+				s.router.Push("/section/machines")
+			}
+		})
+		switch {
+		case !ref.Found:
+			// 加键是结构性变更，留在源码里：行内只读并说明缺的是哪个键。
+			value := f.Value
+			if value == "" {
+				value = ref.Default
+			}
+			ui.TextInput(c, &value).FillWidth().Disabled(true)
+		case ref.Kind == "list" || ref.Kind == "quote":
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, locales.FieldMachineRefList(ref.Count)).FontSize(12).TextColor(t.TextMuted)
+				chip(c, locales.FieldMachineRefListSource(), "")
+			})
+		case f.Kind == "bool":
+			on := f.Value == "#t" || f.Value == "#true"
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+				if ui.Switch(c, &on).Changed() {
+					s.setFieldText(f.ID, ofBool(on))
+				}
+				ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
+			})
+		default:
+			v := f.Value
+			if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
+				s.setFieldText(f.ID, v)
+			}
+		}
+		ui.Text(c, locales.FieldMachineRefHint(ref.File)).FontSize(11).TextColor(t.TextMuted)
+	})
 }
 
 // packageDetails 是包条目的展开区：频道里这个包的元数据。

@@ -205,6 +205,42 @@ const (
 	SymbolList ValueType = "symbol-list" // (list a b) or '(a b), all symbols
 )
 
+// MachineRef is a field value that reads a key of the machine archive, as
+// (machine-required 'host-name) does. The archive is the %machine alist of
+// the selected machine file, so the field is a view of that one entry:
+// editing the field edits the entry, every consumer of the key follows, and
+// the machine stays described in one place.
+//
+// Load fills Value with the archive's current value and the fields below
+// with what the interface needs to label and guard the row.
+type MachineRef struct {
+	// Key is the archive key, as host-name.
+	Key string
+	// Required reports a machine-required reference: a key the archive
+	// does not hold is an error the field row shows, not an empty value.
+	// A machine-ref key falls back to Default instead.
+	Required bool
+	// Default is the literal default argument of (machine-ref 'key
+	// default), "" when the call has none. It applies while the archive
+	// lacks the key and is never written back.
+	Default string
+	// File is the repository-relative path of the archive the key lives
+	// in. The interface names it in the hint and diff summaries.
+	File string
+	// Found reports that the archive holds Key. A missing key is
+	// read-only: adding keys is a structural change that stays in the
+	// source.
+	Found bool
+	// Kind names the archive value's kind as the interface names alist
+	// values: string, symbol, number, bool, list, quote. A list or quoted
+	// value shows as an item count and is read-only, because replacing it
+	// whole would drop the structure inside.
+	Kind string
+	// Count is the number of elements of a list or quoted value, 0 for
+	// the other kinds.
+	Count int
+}
+
 // Field is one value inside a define, addressed by the heads of the
 // lists on the way to it.
 type Field struct {
@@ -251,6 +287,17 @@ type Field struct {
 	// edited; a variable such as %default-kernel-arguments and a nested
 	// compound form stay read-only.
 	Anchors []ListAnchor
+
+	// Machine is the machine archive reference this field's value reads,
+	// as host-name for (machine-required 'host-name), nil for an ordinary
+	// field. A reference marks the field as a transparent view of the
+	// archive: Value is the key's current value, and SetField writes that
+	// pair of the archive file instead of the field's own bytes. The
+	// reference itself never changes, so every consumer of the key follows
+	// the one edit. A form that is not (machine-ref 'key) or
+	// (machine-required 'key) leaves Machine nil and stays an ordinary
+	// computed value.
+	Machine *MachineRef
 }
 
 // ListAnchor is one part of an append-style field value.

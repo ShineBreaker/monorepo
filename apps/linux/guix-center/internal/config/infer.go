@@ -1053,12 +1053,55 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 		field.Append = true
 		field.Anchors = anchors
 	}
+	// 机器引用的值是档案键的透明视图：识别出来供 Load 解析、界面标注，
+	// 编辑重定向到档案（见 Model.SetField）。识别不了就保持普通计算值。
+	if key, required, def, ok := machineRefOf(node, data); ok {
+		field.Machine = &MachineRef{Key: key, Required: required, Default: def}
+	}
 	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
 	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
 	if !field.Append && isComputedForm(node) && field.Type == String {
 		field.Opaque = true
 	}
 	return field
+}
+
+// machineRefOf reads a (machine-ref 'key) or (machine-required 'key)
+// value, with the optional default of machine-ref: the archive key, whether
+// the key is required, and the default's text. A key that is not a quoted
+// symbol, a call with another argument count and a key that is a string
+// instead of a symbol do not match, so the field keeps its shape as an
+// ordinary computed value.
+func machineRefOf(n *sexp.Node, data []byte) (key string, required bool, def string, ok bool) {
+	if n == nil || n.Kind != sexp.List {
+		return "", false, "", false
+	}
+	head := n.Head()
+	if head != "machine-ref" && head != "machine-required" {
+		return "", false, "", false
+	}
+	forms := n.Forms()
+	if len(forms) < 2 {
+		return "", false, "", false
+	}
+	arg := forms[1]
+	if arg.Kind != sexp.Quote || len(arg.Children) != 1 || arg.Children[0].Kind != sexp.Symbol {
+		return "", false, "", false
+	}
+	key = arg.Children[0].Text
+	if head == "machine-required" {
+		if len(forms) != 2 {
+			return "", false, "", false
+		}
+		return key, true, "", true
+	}
+	switch len(forms) {
+	case 2:
+		return key, false, "", true
+	case 3:
+		return key, false, valueText(forms[2], data), true
+	}
+	return "", false, "", false
 }
 
 // isComputedForm reports the node is a list that computes its value

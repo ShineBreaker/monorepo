@@ -83,6 +83,14 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	ordinal := serviceEntryOrdinals(f.Src.Root)[entry]
 	fieldID := c.File + "#service/" + servicePathTarget(target, ordinal) + "/" + configType + "/" + field
 
+	// 机器引用字段的值在档案里：编辑重定向到那个键的点对，服务记录本身
+	// 不动（引用是清单里的一行，值只有档案一处）。
+	if i := m.fieldIndex(fieldID); i >= 0 {
+		if m.Fields[i].Machine != nil {
+			return m.setMachineRef(&m.Fields[i], value)
+		}
+	}
+
 	var record *sexp.Node
 	if len(forms) == 3 {
 		record = forms[2]

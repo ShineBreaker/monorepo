@@ -316,6 +316,38 @@
     "description": "a nested list or quoted value of an alist, not edited inline"
   },
   "fieldOpaque": "reference",
+  "fieldMachineRef": "Machine profile",
+  "@fieldMachineRef": {
+    "description": "badge of a machine reference field"
+  },
+  "fieldMachineRefOpen": "Open machine page",
+  "@fieldMachineRefOpen": {
+    "description": "button that jumps to the machine board"
+  },
+  "fieldMachineRefHint": "Edits write {file}; the reference stays and every consumer follows",
+  "@fieldMachineRefHint": {
+    "description": "hint under a machine reference field"
+  },
+  "fieldMachineRefMissing": "Profile lacks key {key}; add it before editing",
+  "@fieldMachineRefMissing": {
+    "description": "hint for a missing required machine key"
+  },
+  "fieldMachineRefDefault": "Not set in the profile; default {default}",
+  "@fieldMachineRefDefault": {
+    "description": "hint for a missing machine key with a default"
+  },
+  "fieldMachineRefUnset": "Not set in the profile",
+  "@fieldMachineRefUnset": {
+    "description": "hint for a missing machine key without a default"
+  },
+  "fieldMachineRefList": "{n, plural, one {# item} other {# items}}",
+  "@fieldMachineRefList": {
+    "description": "placeholder for a list machine value"
+  },
+  "fieldMachineRefListSource": "Edit a list value in the machine profile source",
+  "@fieldMachineRefListSource": {
+    "description": "read-only note for a list machine value"
+  },
   "@fieldOpaque": {
     "description": "the default is a reference or computation"
   },
