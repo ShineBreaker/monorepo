@@ -142,3 +142,58 @@ func (s *Shell) rollbackDialog(c *ui.Context) {
 		s.confirmRollback()
 	}
 }
+
+// packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
+func (s *Shell) packageDialog(c *ui.Context) {
+	if !s.config.detailOpen {
+		return
+	}
+	t := c.Theme()
+	name := s.config.detailPackage
+	info := s.src.PackageDetails(name)
+	ui.DialogBase(c, &s.config.detailOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		panel.Width(560).Padding(24).Radius(14).Background(t.Background).Border(1, t.Border)
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			if src := s.src.PackageIcon(name); src != nil {
+				ui.Image(c, src).Width(48).Height(48).Shrink(0)
+			}
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, name).Bold().FontSize(17).NoWrap().Ellipsis("…")
+				if info != nil && info.Synopsis != "" {
+					ui.Text(c, info.Synopsis).FontSize(12).TextColor(t.TextMuted).Wrap()
+				}
+			})
+		})
+		if info == nil {
+			ui.Text(c, locales.PackageNoInfo()).FontSize(12).TextColor(t.TextMuted).Padding(12, 0, 0, 0)
+			return
+		}
+		ui.Column(c).Gap(6).Padding(14, 0, 0, 0).Children(func() {
+			row := func(label, value string) {
+				if value == "" {
+					return
+				}
+				ui.Row(c).FillWidth().Gap(12).Children(func() {
+					ui.Column(c).Width(96).Shrink(0).Children(func() {
+						ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						ui.Text(c, value).FontSize(12).Wrap()
+					})
+				})
+			}
+			row(locales.ColVersion(), info.Version)
+			row(locales.ColChannels(), info.Channel+"  "+info.Module)
+			row(locales.MetaLicense(), info.License)
+			row(locales.MetaHomePage(), info.HomePage)
+			row(locales.MetaLocation(), info.Location)
+			if info.Description != "" {
+				ui.Text(c, info.Description).FontSize(12).Wrap().Padding(6, 0, 0, 0)
+			}
+			if len(info.Inputs) > 0 {
+				row(locales.MetaInputs(), itoa(len(info.Inputs)))
+			}
+		})
+	})
+}

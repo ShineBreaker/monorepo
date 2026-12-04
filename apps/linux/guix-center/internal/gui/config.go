@@ -31,6 +31,9 @@ type configState struct {
 	expandedService string
 	showAllInputs   bool
 	listInputs      map[string]string
+	grids           map[string]*ui.GridState
+	detailPackage   string
+	detailOpen      bool
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -175,11 +178,11 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 }
 
 // packageGrid 把包集合渲染成应用商店式卡片网格：图标、名字、一句
-// 简述，右侧竖排「详细」「移除」。网格用固定 3 列的 chunk row 而不是
-// GridView——集合的展开详情要在卡片行下方内联展开，虚拟滚动网格的行高
-// 是死的，装不下。
+// 简述，右侧竖排「详细」「移除」。GridView 按可用宽度自动分列并虚拟化；
+// 网格行高是死的，「详细」开对话框而不是内联展开。
 func (s *Shell) packageGrid(c *ui.Context, col Collection) {
 	t := c.Theme()
+	_ = t
 	type entry struct {
 		it    Item
 		group string
@@ -194,71 +197,46 @@ func (s *Shell) packageGrid(c *ui.Context, col Collection) {
 		desc(c, locales.CollectionEmpty())
 		return
 	}
-	const cols = 3
-	ui.Column(c).FillWidth().Gap(8).Padding(6, 0, 0, 0).Children(func() {
-		lastGroup := ""
-		for start := 0; start < len(flat); start += cols {
-			end := start + cols
-			if end > len(flat) {
-				end = len(flat)
-			}
-			chunk := flat[start:end]
-			if g := chunk[0].group; g != "" && g != lastGroup {
-				lastGroup = g
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(6, 0, 0, 0).Children(func() {
-					ui.Text(c, g).FontSize(11).Bold().TextColor(t.Accent)
-					ui.Divider(c).Grow(1)
-				})
-			}
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				for _, e := range chunk {
-					s.packageCard(c, col, e.it)
-				}
-				for i := len(chunk); i < cols; i++ {
-					ui.Column(c).Grow(1) // 占位保持列宽一致
-				}
-			})
-			// 展开详情跟在所在行下面
-			for _, e := range chunk {
-				rowKey := col.ID + "#" + itoa(e.it.Index)
-				if s.config.expandedService == rowKey {
-					s.packageDetails(c, e.it.Text)
-				}
-			}
-		}
-	})
+	state := s.gridState(col.ID)
+	ui.GridView(c, state, len(flat), 330, 84, func(i int) {
+		s.packageCard(c, col, flat[i].it)
+	}).Grow(1)
+}
+
+// gridState 是每个集合一个的网格状态（行位置记忆）。
+func (s *Shell) gridState(collID string) *ui.GridState {
+	if s.config.grids == nil {
+		s.config.grids = map[string]*ui.GridState{}
+	}
+	if st, ok := s.config.grids[collID]; ok {
+		return st
+	}
+	st := &ui.GridState{}
+	st.Key = func(i int) any { return collID + "#" + itoa(i) }
+	s.config.grids[collID] = st
+	return st
 }
 
 // packageCard 是网格里的一张卡片。
 func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	t := c.Theme()
-	rowKey := col.ID + "#" + itoa(it.Index)
-	ui.Box(c).Grow(1).Radius(8).Background(t.Surface).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 12, 10, 12).Children(func() {
+	ui.Box(c).Grow(1).Margin(4).Radius(8).Background(t.Surface).Border(1, t.Border).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(8, 10, 8, 10).Children(func() {
 			if src := s.src.PackageIcon(it.Text); src != nil {
-				ui.Image(c, src).Width(40).Height(40)
+				ui.Image(c, src).Width(40).Height(40).Shrink(0)
 			} else {
-				ui.Box(c).Width(40).Height(40).Radius(8).Background(t.SurfaceHover).Children(func() {
+				ui.Box(c).Width(40).Height(40).Shrink(0).Radius(8).Background(t.SurfaceHover).Children(func() {
 					ui.Icon(c, iconBox).FontSize(20).TextColor(t.TextMuted).AlignSelf(ui.Center)
 				})
 			}
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
-				})
-				syn := s.src.PackageSynopsis(it.Text)
-				if it.Note != "" {
-					syn = "[" + it.Note + "] " + syn
-				}
-				ui.Text(c, syn).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
+				ui.Text(c, s.src.PackageSynopsis(it.Text)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 			})
-			ui.Column(c).Shrink(0).Gap(4).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Width(58).Shrink(0).Gap(4).AlignItems(ui.Stretch).Children(func() {
 				if ui.Button(c, locales.ActionDetails()).Clicked() {
-					if s.config.expandedService == rowKey {
-						s.config.expandedService = ""
-					} else {
-						s.config.expandedService = rowKey
-					}
+					s.config.detailPackage = it.Text
+					s.config.detailOpen = true
 				}
 				if ui.Button(c, locales.ActionRemove()).Clicked() {
 					s.removeItem(col.ID, it.Index)

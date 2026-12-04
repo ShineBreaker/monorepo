@@ -120,6 +120,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.passwordDialog(c)
 			s.landingDialog(c)
 			s.rollbackDialog(c)
+			s.packageDialog(c)
 		})
 	})
 }
