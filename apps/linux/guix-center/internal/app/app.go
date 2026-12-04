@@ -142,6 +142,7 @@ func (a *App) Open(path string) error {
 	a.RefreshPending()
 	a.GitStatus()
 	a.RefreshIndexes()
+	a.RefreshDotfiles()
 	return nil
 }
 
