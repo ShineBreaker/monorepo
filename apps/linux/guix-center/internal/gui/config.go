@@ -54,7 +54,7 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 					desc(c, locales.GetAppsEmpty())
 				}
 				for _, r := range results {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 0, 10, 0).Children(func() {
 						ui.Column(c).Grow(1).Gap(2).Children(func() {
 							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 								ui.Text(c, r.Name).Bold()
@@ -66,17 +66,19 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 							})
 							ui.Text(c, r.Synopsis).FontSize(13).Wrap()
 						})
-						if r.Added {
-							chip(c, locales.CatalogAdded(), "ok")
-						}
-						if r.Installed && !r.Added {
-							chip(c, locales.CatalogInstalled(), "")
-						}
-						if !r.Added {
-							if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
-								s.addFromCatalog("packages", r)
+						// 右侧状态区独立成列，避免与相邻行挤压重叠。
+						ui.Column(c).AlignItems(ui.End).Gap(6).Children(func() {
+							if r.Added {
+								chip(c, locales.CatalogAdded(), "ok")
+							} else {
+								if r.Installed {
+									chip(c, locales.CatalogInstalled(), "")
+								}
+								if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+									s.addFromCatalog("packages", r)
+								}
 							}
-						}
+						})
 					})
 					ui.Divider(c)
 				}
