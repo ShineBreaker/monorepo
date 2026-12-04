@@ -105,6 +105,10 @@ type Field struct {
 	Kind    string   // bool, int, string, enum, string-list
 	IsSet   bool     // false: the value shown is the schema's default, not written yet
 	Opaque  bool     // the default is a reference or computation: read-only
+	// 服务字段的归属；空表示这是配置页的普通字段。
+	ServiceColl  string
+	ServiceIndex int
+	ConfigType   string
 }
 
 // CatalogResult is one online directory hit.
@@ -198,6 +202,7 @@ type Actions interface {
 	RemoveItem(coll string, i int) error
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
+	SetServiceField(collID string, index int, configType, field, value string) error
 	Write() error
 	DiscardStaged(key string)
 }

@@ -469,19 +469,21 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		}
 		return out
 	}
+	configType := ""
+	if idx := strings.Index(name, "-service-type"); idx > 0 {
+		configType = name[:idx] + "-configuration"
+	}
 	out := make([]Field, 0, len(schema.Fields))
 	for _, sf := range schema.Fields {
 		if sf.Name == "" || sf.Name == "innert" {
 			continue
 		}
 		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 			continue
 		}
-		// 未设置：展示 schema 的默认值；编辑语义待 W10 的插入支持，
-		// 目前 id 为空，UI 里显示但编辑无效（禁用）。
 		kind := kindOfSchemaField(sf.Type, sf.Default)
-		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque})
+		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 	}
 	return out
 }
@@ -665,4 +667,10 @@ func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChanne
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
 func (s AppSource) SetToggle(id string, on bool) error  { return s.App.SetToggle(id, on) }
 func (s AppSource) SetField(id, value string) error     { return s.App.SetField(id, value) }
-func (s AppSource) Refresh()                            { s.App.RefreshSnapshot(); s.App.RefreshPending() }
+
+// SetServiceField 是 Actions 的接口实现。
+func (s AppSource) SetServiceField(collID string, index int, configType, field, value string) error {
+	return s.App.SetServiceField(collID, index, configType, field, value)
+}
+
+func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending() }

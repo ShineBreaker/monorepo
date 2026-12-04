@@ -111,3 +111,13 @@ func (s *Shell) setFieldText(id, value string) {
 		_ = a.SetField(id, value)
 	}
 }
+
+// editServiceField 编辑服务展开区的字段：按字段归属走 SetServiceField，
+// 值换回 Scheme 原文。
+func (s *Shell) editServiceField(f Field, value string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	_ = a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind))
+}

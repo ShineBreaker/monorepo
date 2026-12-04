@@ -269,13 +269,22 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 		})
 		return
 	}
-	editable := f.IsSet || f.ID != ""
+	serviceField := f.ServiceColl != ""
+	editable := f.IsSet || f.ID != "" || serviceField
+	// 编辑动作：服务字段走插入语义，其余走字段 id 的替换。
+	commit := func(value string) {
+		if serviceField {
+			s.editServiceField(f, value)
+		} else {
+			s.setFieldText(f.ID, value)
+		}
+	}
 	switch f.Kind {
 	case "bool":
 		on := f.Value == "#t" || f.Value == "#true"
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			if ui.Switch(c, &on).Disabled(!editable).Changed() {
-				s.setField(f.ID, on)
+				commit(ofBool(on))
 			}
 			ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 		})
@@ -284,14 +293,14 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 		if len(f.Options) == 0 {
 			ui.TextInput(c, &v).FillWidth().Disabled(!editable)
 		} else if ui.Select(c, &v, f.Options).Disabled(!editable).Changed() {
-			s.setFieldText(f.ID, v)
+			commit(v)
 		}
 	case "string-list":
 		desc(c, locales.FieldStringList(f.Value))
 	default:
 		v := f.Value
 		if ui.TextInput(c, &v).FillWidth().Disabled(!editable).Changed() && v != f.Value {
-			s.setFieldText(f.ID, v)
+			commit(v)
 		}
 	}
 }

@@ -286,6 +286,16 @@ func (a *App) SetField(id, value string) error {
 	return a.stage(m.SetField(id, value))
 }
 
+// SetServiceField edits one field of one service entry, inserting the
+// field or creating the configuration record when it is not there yet.
+func (a *App) SetServiceField(collID string, index int, configType, field, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetServiceField(collID, index, configType, field, value))
+}
+
 func (a *App) SetPair(collID string, i int, k, v string) error {
 	m := a.Model()
 	if m == nil {

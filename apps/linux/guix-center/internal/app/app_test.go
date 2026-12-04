@@ -285,3 +285,90 @@ func TestServiceNames(t *testing.T) {
 		t.Log("no openssh toggle inferred (acceptable: toggle inference covers entries in append forms)")
 	}
 }
+
+func TestServiceFieldInsertRoundtrip(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "services" && len(c.Services) > 0 {
+			collID = c.ID
+		}
+	}
+	if collID == "" {
+		t.Fatal("no services collection")
+	}
+	// openssh in the fixture has a record with password-authentication? only;
+	// insert a new field port-number, then write and reread
+	if err := a.SetServiceField(collID, 0, "openssh-configuration", "port-number", "2222"); err != nil {
+		t.Fatalf("SetServiceField: %v", err)
+	}
+	if len(a.Staged()) == 0 {
+		t.Fatal("nothing staged")
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
+	if !strings.Contains(string(data), "port-number") || !strings.Contains(string(data), "2222") {
+		t.Errorf("file lacks inserted field:\n%s", data)
+	}
+	// round-trip: the field is inferred again
+	m = a.Model()
+	found := false
+	for _, f := range m.Fields {
+		if strings.Contains(f.ID, "port-number") && f.Value == "2222" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("inserted field not found after reread")
+	}
+}
+
+func TestServiceFieldCreateRecord(t *testing.T) {
+	root := writeFixture(t)
+	// make a service without any configuration record
+	data, _ := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
+	plain := strings.Replace(string(data), ` (openssh-configuration
+                  (password-authentication? #t))`, "", 1)
+	if plain == string(data) {
+		plain = strings.Replace(string(data), "(service openssh-service-type\n                 (openssh-configuration\n                  (password-authentication? #t)))", "(service openssh-service-type)", 1)
+	}
+	if err := os.WriteFile(filepath.Join(root, "modules/services/base.scm"), []byte(plain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "services" && len(c.Services) > 0 {
+			collID = c.ID
+		}
+	}
+	if err := a.SetServiceField(collID, 0, "openssh-configuration", "port-number", "2222"); err != nil {
+		t.Fatalf("SetServiceField create: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	out, _ := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
+	text := string(out)
+	if !strings.Contains(text, "openssh-configuration") || !strings.Contains(text, "port-number") {
+		t.Errorf("record not created:\n%s", text)
+	}
+	// the file must still parse: the model rereads fine
+	m = a.Model()
+	if m == nil {
+		t.Fatal("model lost")
+	}
+}
