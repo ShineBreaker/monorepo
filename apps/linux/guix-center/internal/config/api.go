@@ -128,6 +128,14 @@ type Collection struct {
 	// its Services stay empty. It is nil for an ordinary collection.
 	Replica *ReplicaSpec
 
+	// MachineSlices are the (append …) arguments of this collection that
+	// read a machine archive key holding a list, as
+	// (machine-required 'kernel-hardware-arguments) in the kernel
+	// arguments. The items live in the archive, so the interface shows the
+	// argument as a read-only segment and the collection's item edits skip
+	// it. Load fills File, Found and Count from the archive.
+	MachineSlices []MachineSlice
+
 	// VarRefs marks the Items of a Packages collection that are package
 	// variable references rather than specification strings: it is the
 	// same length as Items, or nil when the collection has none. An entry
@@ -241,6 +249,27 @@ type MachineRef struct {
 	Count int
 }
 
+// MachineSlice is one (append …) argument that reads a machine archive key
+// holding a list, as (machine-required 'kernel-hardware-arguments) does in
+// the kernel arguments. Its items are not part of the collection's Items:
+// they live in the archive, so the interface renders the argument as a
+// read-only segment and the by-index edits never touch it.
+type MachineSlice struct {
+	// Key is the archive key, as kernel-hardware-arguments.
+	Key string
+	// Required reports a machine-required reference: a missing key is a
+	// warning on the segment instead of an empty list.
+	Required bool
+	// File is the repository-relative archive file, "" when the repository
+	// has no machine archive.
+	File string
+	// Found reports that the archive holds Key.
+	Found bool
+	// Count is the number of items in the archive's list value; 0 when the
+	// key is missing or the value is not a list.
+	Count int
+}
+
 // Field is one value inside a define, addressed by the heads of the
 // lists on the way to it.
 type Field struct {
@@ -298,6 +327,15 @@ type Field struct {
 	// (machine-required 'key) leaves Machine nil and stays an ordinary
 	// computed value.
 	Machine *MachineRef
+	// MachineRefsInComposite lists the machine archive keys a composite
+	// value reads, in document order and without duplicates: the keys of
+	// (machine-ref 'key) and (machine-required 'key) calls anywhere inside
+	// the value, as (string-append "resume=" (machine-required 'swap-uuid))
+	// does. It is empty when the value is not a machine reference at all or
+	// is a whole-value reference (Machine covers that case). The interface
+	// shows the keys as a read-only annotation and never edits them inline:
+	// the value stays a computed form.
+	MachineRefsInComposite []string
 }
 
 // ListAnchor is one part of an append-style field value.
@@ -306,6 +344,10 @@ type ListAnchor struct {
 	Head     string       // "list", "specifications->packages", "cons", "cons*", or "" for another form
 	Editable bool         // ListInsert and ListRemove may edit it: a plain (list …) or the quoted data list of a specifications call
 	Items    []*sexp.Node // its elements: the (list …) elements, the quoted spec strings, or the chain's leading elements
+	// Machine is set when the anchor is a (machine-ref 'key) or
+	// (machine-required 'key) call the archive resolves to a list: the part
+	// is read-only and the interface shows its size instead of items.
+	Machine *MachineSlice
 }
 
 // Toggle is a line or an entry that is switched by commenting it out:

@@ -204,6 +204,9 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 	if col.Node != nil {
 		vm.SourceText = col.Node.Text
 	}
+	for _, ms := range col.MachineSlices {
+		vm.MachineSlices = append(vm.MachineSlices, MachineRef{Key: ms.Key, Required: ms.Required, File: ms.File, Found: ms.Found, Count: ms.Count})
+	}
 	switch col.Kind {
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
@@ -450,7 +453,7 @@ func (s AppSource) SectionFields(id string) []Field {
 		if f.Descriptor != id {
 			continue
 		}
-		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f), Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
 	}
 	return out
 }
@@ -486,7 +489,7 @@ func (s AppSource) Fields(group string) []Field {
 		if len(f.Path) > 0 && f.Path[0] == "service" {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f)}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
@@ -545,7 +548,11 @@ func anchorsOf(f config.Field) []ListAnchor {
 		if !a.Editable && head == "" && a.Node != nil {
 			head = a.Node.Text // 变量引用显示原文，如 %default-kernel-arguments
 		}
-		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: head}
+		var machine *MachineRef
+		if a.Machine != nil {
+			machine = &MachineRef{Key: a.Machine.Key, Required: a.Machine.Required, File: a.Machine.File, Found: a.Machine.Found, Count: a.Machine.Count}
+		}
+		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: head, Machine: machine}
 	}
 	return out
 }
@@ -823,7 +830,7 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
 				continue
 			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f)})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
 		}
 		return out
 	}
@@ -859,7 +866,7 @@ func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, col
 			continue
 		}
 		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f)})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
 			continue
 		}
 		kind := kindOfSchemaField(sf.Type, sf.Default)

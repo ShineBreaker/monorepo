@@ -25,11 +25,19 @@ const (
 // its elements with their kinds, the defines it includes through symbol
 // references, and whether it holds a part the model could read at all.
 type appendScan struct {
-	items    []*sexp.Node
-	kinds    []scanKind
-	foreign  map[*sexp.Node]bool
-	linked   []defineRef
-	readable bool
+	items         []*sexp.Node
+	kinds         []scanKind
+	foreign       map[*sexp.Node]bool
+	linked        []defineRef
+	machineSlices []machineSliceRef
+	readable      bool
+}
+
+// machineSliceRef is an (append …) argument that reads a machine archive key
+// holding a list; the archive resolves its size at Load time.
+type machineSliceRef struct {
+	key      string
+	required bool
 }
 
 func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool) {
@@ -59,6 +67,7 @@ func (s *appendScan) merge(sub *appendScan) {
 		s.add(item, sub.kinds[i], true)
 	}
 	s.linked = append(s.linked, sub.linked...)
+	s.machineSlices = append(s.machineSlices, sub.machineSlices...)
 }
 
 // singleKind is the one kind every element shares, scanUnknown when the
@@ -185,6 +194,15 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 			for _, item := range specificationItems(a.node) {
 				s.add(item, scanPackage, false)
 			}
+		case a.node != nil && a.node.Kind == sexp.List:
+			// (machine-required 'kernel-hardware-arguments) is one slice of
+			// the append: its items live in the machine archive, not here.
+			if key, required, _, ok := machineRefOf(a.node, m.Files[rel].Data); ok {
+				s.readable = true
+				s.machineSlices = append(s.machineSlices, machineSliceRef{key: key, required: required})
+				continue
+			}
+			s.readable = true
 		case a.node != nil && a.node.Kind == sexp.Symbol:
 			sub, ok := m.scanSymbol(rel, anchor, a.node, depth, seen)
 			if !ok {

@@ -86,6 +86,9 @@ type Collection struct {
 	Doc      string
 	Groups   []ItemGroup
 	Count    int
+	// MachineSlices are append arguments that read a machine archive key
+	// holding a list; the page shows them as read-only segments.
+	MachineSlices []MachineRef
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
 	// 实例清单可增删。非循环生成为 nil。
 	Replica *Replica
@@ -174,6 +177,9 @@ type Field struct {
 	// Machine 非空时这个字段是机器档案键的视图：值来自档案，编辑写回
 	// 档案文件，引用本身不动，所有消费点跟着档案变。
 	Machine *MachineRef
+	// MachineRefsInComposite 是复合值内部引用的机器档案键，只读标注
+	// 用；复合值的编辑仍走代码片段。
+	MachineRefsInComposite []string
 }
 
 // MachineRef 是机器档案引用在界面上的形态：键、是否必填、默认值、档案
@@ -193,6 +199,8 @@ type ListAnchor struct {
 	Editable bool
 	Items    []string
 	Head     string
+	// Machine 非空时这个锚点是机器档案提供的列表切片，只读显示项数。
+	Machine *MachineRef
 }
 
 // CatalogResult is one online directory hit.

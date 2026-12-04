@@ -405,7 +405,25 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 				}
 			}
 		}
-		if col.Count == 0 {
+		for _, ms := range col.MachineSlices {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
+				chip(c, locales.FieldMachineRef(), "")
+				ui.Text(c, "'"+ms.Key).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				switch {
+				case !ms.Found && ms.Required:
+					chip(c, locales.FieldMachineRefMissing(ms.Key), "warn")
+				case !ms.Found:
+					ui.Text(c, locales.FieldMachineRefUnset()).FontSize(12).TextColor(t.TextMuted)
+				default:
+					ui.Text(c, locales.MachineSliceProvided(ms.Count)).FontSize(13)
+				}
+				ui.Row(c).Grow(1)
+				if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+					s.router.Push("/section/machines")
+				}
+			})
+		}
+		if col.Count == 0 && len(col.MachineSlices) == 0 {
 			desc(c, locales.CollectionEmpty())
 		}
 	})
@@ -647,7 +665,7 @@ func filterCollectionDomain(col Collection, domain string) *Collection {
 // fieldEditor 画一个字段的编辑控件；服务展开区与字段页共用。
 // 未写入配置的字段（IsSet=false）显示 schema 的默认值，编辑在 W10
 // 的插入语义落地前禁用；Opaque 的默认值是引用或计算，永远只读。
-func (s *Shell) fieldEditor(c *ui.Context, f Field) {
+func (s *Shell) fieldControl(c *ui.Context, f Field) {
 	t := c.Theme()
 	if f.Machine != nil {
 		s.machineRefEditor(c, f)
@@ -711,6 +729,31 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 			commit(v)
 		}
 	}
+}
+
+// fieldEditor 画字段控件，并在复合值嵌有机器档案键时补一行只读标注。
+// 复合值本身仍按 Opaque/append 规则编辑，行内不改机器键。
+func (s *Shell) fieldEditor(c *ui.Context, f Field) {
+	s.fieldControl(c, f)
+	if f.Machine == nil {
+		s.machineRefsNote(c, f)
+	}
+}
+
+// machineRefsNote 标注复合值里嵌着的机器档案键；点击打开机器板块。
+func (s *Shell) machineRefsNote(c *ui.Context, f Field) {
+	if len(f.MachineRefsInComposite) == 0 {
+		return
+	}
+	t := c.Theme()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		chip(c, locales.FieldMachineRef(), "")
+		ui.Text(c, locales.FieldMachineRefsComposite(strings.Join(f.MachineRefsInComposite, ", "))).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+		ui.Row(c).Grow(1)
+		if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+			s.router.Push("/section/machines")
+		}
+	})
 }
 
 // machineRefEditor 画机器引用字段：值是机器档案里那个键的当前值，编辑
@@ -973,6 +1016,25 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 	ui.Column(c).Gap(8).Children(func() {
 		for ai, anchor := range f.Anchors {
 			if !anchor.Editable {
+				if m := anchor.Machine; m != nil {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						chip(c, locales.FieldMachineRef(), "")
+						ui.Text(c, "'"+m.Key).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						switch {
+						case !m.Found && m.Required:
+							chip(c, locales.FieldMachineRefMissing(m.Key), "warn")
+						case !m.Found:
+							ui.Text(c, locales.FieldMachineRefUnset()).FontSize(12).TextColor(t.TextMuted)
+						default:
+							ui.Text(c, locales.MachineSliceProvided(m.Count)).FontSize(13)
+						}
+						ui.Row(c).Grow(1)
+						if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+							s.router.Push("/section/machines")
+						}
+					})
+					continue
+				}
 				label := anchor.Head
 				if label == "" {
 					label = locales.AnchorReadonly()
