@@ -42,6 +42,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `internal/config/` | 配置模型：形状推断、集合、字段、开关、基础集合保障、聚类建议、说明书 |
 | `internal/bundle/` | 入口文件展开为单文件 |
 | `internal/catalog/` | 在线目录客户端（`toys.whereis.social`）、缓存、Texinfo 去标记 |
+| `internal/channeldb/` | 本地频道 checkout 索引：发现、URL 匹配、包/服务/字段解析、JSON 缓存与搜索 |
 | `internal/guixstate/` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
 | `internal/deploy/` | 管线、两代 diff、Git 操作 |
 | `internal/exec/` | 作业运行器：流式输出、取消、日志落盘 |
