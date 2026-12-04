@@ -29,6 +29,7 @@ type configState struct {
 	landingPick     string
 	pendingDiscard  bool
 	expandedService string
+	showAllInputs   bool
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -190,6 +191,15 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
+					if kind == "packages" {
+						if ui.Button(c, locales.ActionDetails()).Clicked() {
+							if s.config.expandedService == rowKey {
+								s.config.expandedService = ""
+							} else {
+								s.config.expandedService = rowKey
+							}
+						}
+					}
 					if ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
@@ -211,6 +221,9 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 							})
 						}
 					})
+				}
+				if kind == "packages" && s.config.expandedService == rowKey {
+					s.packageDetails(c, it.Text)
 				}
 			}
 		}
@@ -245,12 +258,12 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 	switch f.Kind {
 	case "bool":
-		on := f.Value == "#t"
+		on := f.Value == "#t" || f.Value == "#true"
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			if ui.Switch(c, &on).Changed() {
 				s.setField(f.ID, on)
 			}
-			ui.Text(c, locales.FieldValue(ofBool(on))).TextColor(c.Theme().TextMuted)
+			ui.Text(c, ofBool(on)).FontSize(12).TextColor(c.Theme().TextMuted)
 		})
 	case "enum":
 		v := f.Value
@@ -267,6 +280,58 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 			s.setFieldText(f.ID, v)
 		}
 	}
+}
+
+// packageDetails 是包条目的展开区：频道里这个包的元数据。
+func (s *Shell) packageDetails(c *ui.Context, name string) {
+	t := c.Theme()
+	info := s.src.PackageDetails(name)
+	ui.Column(c).FillWidth().Padding(2, 24, 8, 40).Gap(5).Children(func() {
+		if info == nil {
+			ui.Text(c, locales.PackageNoInfo()).FontSize(12).TextColor(t.TextMuted)
+			return
+		}
+		row := func(label, value string) {
+			if value == "" {
+				return
+			}
+			ui.Row(c).FillWidth().Gap(12).Children(func() {
+				ui.Column(c).Width(110).Shrink(0).Children(func() {
+					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+				})
+				ui.Column(c).Grow(1).Children(func() {
+					ui.Text(c, value).FontSize(12).Wrap()
+				})
+			})
+		}
+		row(locales.ColChannels(), info.Channel+"  "+info.Module)
+		row(locales.ColVersion(), info.Version)
+		row(locales.MetaLocation(), info.Location)
+		row(locales.MetaHomePage(), info.HomePage)
+		row(locales.MetaLicense(), info.License)
+		row(locales.MetaBuildSystem(), info.BuildSystem)
+		row(locales.MetaSynopsis(), info.Synopsis)
+		row(locales.MetaDescription(), info.Description)
+		if len(info.Inputs) > 0 {
+			ui.Row(c).FillWidth().Gap(12).Children(func() {
+				ui.Column(c).Width(110).Shrink(0).Children(func() {
+					ui.Text(c, locales.MetaInputs()).FontSize(12).TextColor(t.TextMuted)
+				})
+				ui.Column(c).Grow(1).Children(func() {
+					shown := info.Inputs
+					if len(shown) > 12 && !s.config.showAllInputs {
+						shown = shown[:12]
+					}
+					ui.Text(c, strings.Join(shown, "  ")).FontSize(12).Wrap()
+					if len(info.Inputs) > 12 && !s.config.showAllInputs {
+						if ui.Button(c, locales.MetaMoreInputs(fmtInt(len(info.Inputs)-12))).Clicked() {
+							s.config.showAllInputs = true
+						}
+					}
+				})
+			})
+		}
+	})
 }
 
 // pageFiles: file tree on the left, the editor on the right.

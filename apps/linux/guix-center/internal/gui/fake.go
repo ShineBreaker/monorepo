@@ -118,6 +118,16 @@ func (f fakeSource) Search(kind, query string) []CatalogResult {
 
 func (f fakeSource) Jobs() []JobLine       { return nil }
 func (f fakeSource) Staged() []StagedEntry { return nil }
+func (f fakeSource) PackageDetails(name string) *PackageInfo {
+	return &PackageInfo{
+		Name: name, Version: "15.2.0", Channel: "guix", Module: "gnu packages rust-apps",
+		Location: "gnu/packages/rust-apps.scm", HomePage: "https://github.com/BurntSushi/ripgrep",
+		License: "MIT", BuildSystem: "cargo", Synopsis: "快速递归搜索",
+		Description: "ripgrep 是面向行的搜索工具，递归搜索当前目录。",
+		Inputs:      []string{"pcre2", "rust-regex"},
+	}
+}
+
 func (f fakeSource) ServiceFields(_ string, _ int) []Field {
 	return []Field{
 		{ID: "fake/port", Title: "port", Kind: "int", Value: "22"},

@@ -240,5 +240,45 @@
   "serviceNoFields": "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。",
   "@serviceNoFields": {
     "description": "服务展开区无字段提示"
+  },
+  "actionDetails": "详情",
+  "@actionDetails": {
+    "description": "包条目的展开详情按钮"
+  },
+  "packageNoInfo": "本地索引还没有这个包的信息；索引构建后显示。",
+  "@packageNoInfo": {
+    "description": "包详情无数据提示"
+  },
+  "metaLocation": "位置",
+  "@metaLocation": {
+    "description": "包元数据"
+  },
+  "metaHomePage": "主页",
+  "@metaHomePage": {
+    "description": "包元数据"
+  },
+  "metaLicense": "许可证",
+  "@metaLicense": {
+    "description": "包元数据"
+  },
+  "metaBuildSystem": "构建系统",
+  "@metaBuildSystem": {
+    "description": "包元数据"
+  },
+  "metaSynopsis": "简介",
+  "@metaSynopsis": {
+    "description": "包元数据"
+  },
+  "metaDescription": "描述",
+  "@metaDescription": {
+    "description": "包元数据"
+  },
+  "metaInputs": "依赖",
+  "@metaInputs": {
+    "description": "包元数据"
+  },
+  "metaMoreInputs": "还有 {count} 个…",
+  "@metaMoreInputs": {
+    "description": "依赖折叠展开按钮"
   }
 }

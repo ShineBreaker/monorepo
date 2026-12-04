@@ -401,6 +401,22 @@ func (s AppSource) DiscardStaged(key string) {
 }
 
 // Jobs lists the session's jobs as the strip shows them, newest first.
+// PackageDetails 目前只认本机已装的信息；频道索引接入后改为索引数据。
+func (s AppSource) PackageDetails(name string) *PackageInfo {
+	snap := s.App.Snapshot()
+	if snap == nil {
+		return nil
+	}
+	for _, pkgs := range snap.Installed {
+		for _, p := range pkgs {
+			if p.Name == name {
+				return &PackageInfo{Name: p.Name, Version: p.Version}
+			}
+		}
+	}
+	return nil
+}
+
 // ServiceFields 列出某集合里某条服务的配置字段；按字段 id 的文件与
 // 路径中的服务类型匹配。同类型服务在同一文件出现两次时会串，已知的
 // 模型限制。

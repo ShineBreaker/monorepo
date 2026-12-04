@@ -151,6 +151,24 @@ type Source interface {
 	// in one collection (index across groups), nil when it has no
 	// configuration or is not written yet.
 	ServiceFields(collID string, index int) []Field
+	// PackageDetails is the metadata of one package for its expansion:
+	// what the channel's own checkout says about it.
+	PackageDetails(name string) *PackageInfo
+}
+
+// PackageInfo is a package's metadata as `guix package --show` tells it.
+type PackageInfo struct {
+	Name        string
+	Version     string // the channel's version
+	Synopsis    string
+	Description string
+	Channel     string
+	Module      string
+	Location    string
+	HomePage    string
+	License     string
+	BuildSystem string
+	Inputs      []string
 }
 
 // StagedEntry is one memory change the staging strip shows.

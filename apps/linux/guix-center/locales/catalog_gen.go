@@ -1555,3 +1555,143 @@ func ServiceNoFields() string { return In(i18n.Locale()).ServiceNoFields() }
 func (msgs Messages) ServiceNoFields() string {
 	return Catalog.Format(msgs.locale, "serviceNoFields", nil)
 }
+
+// ActionDetails says "详情"
+// in the language the app shows.
+//
+// 包条目的展开详情按钮
+func ActionDetails() string { return In(i18n.Locale()).ActionDetails() }
+
+// ActionDetails says "详情"
+// in the language of msgs.
+//
+// 包条目的展开详情按钮
+func (msgs Messages) ActionDetails() string {
+	return Catalog.Format(msgs.locale, "actionDetails", nil)
+}
+
+// PackageNoInfo says "本地索引还没有这个包的信息；索引构建后显示。"
+// in the language the app shows.
+//
+// 包详情无数据提示
+func PackageNoInfo() string { return In(i18n.Locale()).PackageNoInfo() }
+
+// PackageNoInfo says "本地索引还没有这个包的信息；索引构建后显示。"
+// in the language of msgs.
+//
+// 包详情无数据提示
+func (msgs Messages) PackageNoInfo() string {
+	return Catalog.Format(msgs.locale, "packageNoInfo", nil)
+}
+
+// MetaLocation says "位置"
+// in the language the app shows.
+//
+// 包元数据
+func MetaLocation() string { return In(i18n.Locale()).MetaLocation() }
+
+// MetaLocation says "位置"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaLocation() string {
+	return Catalog.Format(msgs.locale, "metaLocation", nil)
+}
+
+// MetaHomePage says "主页"
+// in the language the app shows.
+//
+// 包元数据
+func MetaHomePage() string { return In(i18n.Locale()).MetaHomePage() }
+
+// MetaHomePage says "主页"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaHomePage() string {
+	return Catalog.Format(msgs.locale, "metaHomePage", nil)
+}
+
+// MetaLicense says "许可证"
+// in the language the app shows.
+//
+// 包元数据
+func MetaLicense() string { return In(i18n.Locale()).MetaLicense() }
+
+// MetaLicense says "许可证"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaLicense() string {
+	return Catalog.Format(msgs.locale, "metaLicense", nil)
+}
+
+// MetaBuildSystem says "构建系统"
+// in the language the app shows.
+//
+// 包元数据
+func MetaBuildSystem() string { return In(i18n.Locale()).MetaBuildSystem() }
+
+// MetaBuildSystem says "构建系统"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaBuildSystem() string {
+	return Catalog.Format(msgs.locale, "metaBuildSystem", nil)
+}
+
+// MetaSynopsis says "简介"
+// in the language the app shows.
+//
+// 包元数据
+func MetaSynopsis() string { return In(i18n.Locale()).MetaSynopsis() }
+
+// MetaSynopsis says "简介"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaSynopsis() string {
+	return Catalog.Format(msgs.locale, "metaSynopsis", nil)
+}
+
+// MetaDescription says "描述"
+// in the language the app shows.
+//
+// 包元数据
+func MetaDescription() string { return In(i18n.Locale()).MetaDescription() }
+
+// MetaDescription says "描述"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaDescription() string {
+	return Catalog.Format(msgs.locale, "metaDescription", nil)
+}
+
+// MetaInputs says "依赖"
+// in the language the app shows.
+//
+// 包元数据
+func MetaInputs() string { return In(i18n.Locale()).MetaInputs() }
+
+// MetaInputs says "依赖"
+// in the language of msgs.
+//
+// 包元数据
+func (msgs Messages) MetaInputs() string {
+	return Catalog.Format(msgs.locale, "metaInputs", nil)
+}
+
+// MetaMoreInputs says "还有 {count} 个…"
+// in the language the app shows.
+//
+// 依赖折叠展开按钮
+func MetaMoreInputs(count string) string { return In(i18n.Locale()).MetaMoreInputs(count) }
+
+// MetaMoreInputs says "还有 {count} 个…"
+// in the language of msgs.
+//
+// 依赖折叠展开按钮
+func (msgs Messages) MetaMoreInputs(count string) string {
+	return Catalog.Format(msgs.locale, "metaMoreInputs", map[string]any{"count": count})
+}

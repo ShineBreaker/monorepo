@@ -230,5 +230,45 @@
   "serviceNoFields": "This service entry has no configuration record; add one in the files page and its fields can be edited here.",
   "@serviceNoFields": {
     "description": "no fields hint"
+  },
+  "actionDetails": "Details",
+  "@actionDetails": {
+    "description": "expand button of a package entry"
+  },
+  "packageNoInfo": "The local index has nothing about this package yet.",
+  "@packageNoInfo": {
+    "description": "no package info hint"
+  },
+  "metaLocation": "Location",
+  "@metaLocation": {
+    "description": "package metadata"
+  },
+  "metaHomePage": "Home page",
+  "@metaHomePage": {
+    "description": "package metadata"
+  },
+  "metaLicense": "License",
+  "@metaLicense": {
+    "description": "package metadata"
+  },
+  "metaBuildSystem": "Build system",
+  "@metaBuildSystem": {
+    "description": "package metadata"
+  },
+  "metaSynopsis": "Synopsis",
+  "@metaSynopsis": {
+    "description": "package metadata"
+  },
+  "metaDescription": "Description",
+  "@metaDescription": {
+    "description": "package metadata"
+  },
+  "metaInputs": "Inputs",
+  "@metaInputs": {
+    "description": "package metadata"
+  },
+  "metaMoreInputs": "{count} more…",
+  "@metaMoreInputs": {
+    "description": "expand inputs button"
   }
 }
