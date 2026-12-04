@@ -238,6 +238,26 @@ func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setTo
 // integer or an enum member, each checked against Type and Options.
 func (m *Model) SetField(id, value string) ([]Change, error) { return m.setField(id, value) }
 
+// SetServiceField sets one field of one service entry: when the entry
+// already has the field its value is replaced; when the configuration
+// record exists but lacks the field the (name value) pair is inserted
+// with the record's indentation; when the entry is (service X-type)
+// without a record, the record (X-configuration (name value)) is added
+// as the entry's last element. value is Scheme source (a boolean, a
+// number, a string or a symbol, not a plain string for SetField) and is
+// checked against the existing field's type; a field that does not exist
+// yet accepts any single form. Empty values are ErrValidation and an
+// entry that is not (service TYPE) or (service TYPE (CONFIG …)) is
+// ErrUnsupportedShape.
+//
+// The change source is the field id
+// "<file>#service/<type>[<n>]/<config-type>/<field>", where [<n>] is the
+// entry's occurrence among the file's entries of the same type, counting
+// from 0 and omitted for the first; Load gives Field ids the same way.
+func (m *Model) SetServiceField(collID string, index int, configType, field, value string) ([]Change, error) {
+	return m.setServiceField(collID, index, configType, field, value)
+}
+
 // SetPair changes the key or the value of an Alist item; SetPair refuses
 // a key that would duplicate another.
 func (m *Model) SetPair(collID string, i int, key, value string) ([]Change, error) {
