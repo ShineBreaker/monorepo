@@ -33,3 +33,28 @@
 ## I-06 issues 机制的验证样本
 
 gitignore 建议正确触发（tmp/ 产物），证明 Issues 管线在真实仓库上工作。
+
+## I-07 main.go 从未调用 core.Open（已修）
+
+启动后 UI 一直显示 fakeSource 的 example/linux 假数据，Open 只在设置页改路径时触发。修复：main.go 启动时后台 Open。教训：M1 的端到端测试全绿但全走 app 层，没人测过 main.go 的接线——GUI 冒烟测试要覆盖「窗口里看到的值是模型来的」。
+
+## I-08 simple-service 显示名与 toggle 键不匹配（已修）
+
+quote 节点 Text 为空导致 `(simple-service 'x …)` 显示成裸类型名；toggle 查找用展示名而不是 serviceTarget 口径，55 个服务开关全部落空。修复：unquoteSymbol + 键口径统一 + 类型名降为注记小字。
+
+## I-09 计算形式字段曾可编辑（已修）
+
+host-name 的 `(machine-required 'host-name)`、subuids 的 list 构造等，之前类型推断成 string 可编辑，编辑会破坏计算。修复：isComputedForm → Opaque 只读。append 锚定形状例外。
+
+## I-10 shepherd-service 记录不识别（W19 进行中）
+
+simple-service 的扩展数据是 shepherd-service 记录列表，字段（requirement/one-shot?/documentation 等）本应可编辑，模型完全不认识。W19 做识别与编辑。
+
+## I-11 化简 define 是机器解析的障碍（W20 进行中，用户裁决）
+
+`home-daemon-service`/`root-daemon-service`/`root-one-shot-service` 把 shepherd-service 样板折进自定义函数。用户裁决：程序管理时规范化优先于简洁性，21 处调用点展开回 Guix 原貌，derivation 相等性验证。
+
+## I-12 部署安全链两个缺口（已修）
+
+- Pipeline 无 lock 时裸跑，VERIFICATION-C 证明这会按错误频道版本求值。现 fail-closed。
+- GUIX_CONFIG_ROOT 注入通道打通：deploy.Adapter.Env → exec.Job.Env / priv.Request.Env（白名单只允许 GUIX_CONFIG_ROOT，任意环境变量是 LD_PRELOAD 注入向量）→ helper 转发。等阶段 3 落地 `%repo-root` 后生效。
