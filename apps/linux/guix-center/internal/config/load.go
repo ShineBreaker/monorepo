@@ -60,9 +60,48 @@ func load(repo *Repo) (*Model, error) {
 			}
 		}
 	}
+	loadDescriptorReferencedFiles(m, descriptors)
 	infer(m, descriptors)
 	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
 	return m, nil
+}
+
+// loadDescriptorReferencedFiles reads the files a descriptor points at that the
+// entry walk could not reach, because the entry loads them through a computed
+// path. The machine selector is the case this exists for: the entry runs
+// (load (string-append … %machine-id ".scm")), which is not a literal, yet the
+// key-value table must be in the model for the machines section to edit it.
+// A file that cannot be read stays out; applying the descriptor then reports the
+// missing collection or field as an issue.
+func loadDescriptorReferencedFiles(m *Model, descriptors []*descriptor) {
+	for _, d := range descriptors {
+		for _, dc := range d.Collections {
+			loadDescriptorFile(m, dc.File)
+		}
+		for _, ds := range d.Settings {
+			loadDescriptorFile(m, ds.File)
+		}
+	}
+}
+
+func loadDescriptorFile(m *Model, rel string) {
+	if rel == "" {
+		return
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if _, ok := m.Files[rel]; ok {
+		return
+	}
+	f, err := readFile(m.Repo.Abs(rel))
+	if err != nil {
+		return
+	}
+	f.Path = rel
+	m.Files[rel] = f
+	m.LoadOrder = append(m.LoadOrder, rel)
+	if f.Src != nil {
+		loadChildren(m, rel, f.Src)
+	}
 }
 
 func loadExtraEntry(m *Model, rel string) {
