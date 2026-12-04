@@ -40,7 +40,7 @@ W16 执行时对每一处做判断：
 
 | 构造 | 现状 | 改写 |
 |---|---|---|
-| `(include "./channel.lock")` | information.scm，词法相对 | `(include (string-append (%repo-root) "/source/channel.lock"))` |
+| `(include "./channel.lock")` | information.scm，词法相对 | `(primitive-load (string-append (%repo-root) "/source/channel.lock"))`——注意 include 是宏展开期语法，参数必须是字面字符串，不能动态拼接（W16 实测）；primitive-load 在运行期求值，对 channel.lock 这种纯数据文件语义等价 |
 | `(local-file "../dotfiles/...")` | 服务定义多处 | `(local-file (string-append (%repo-root) "/dotfiles/..."))` |
 | `(local-file "./nftables.conf")` 等 | tangle 产物引用 | 同上，指向 tmp/ 或迁移后的新位置 |
 | 动态 load unless 分支 | information.scm:15 | 迁移后机器档案固定就位，分支可删除（execution-log 记录） |
