@@ -81,6 +81,7 @@ name = "nosd-theme"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "indexmap",
  "serde_json",
  "toml",
 ]

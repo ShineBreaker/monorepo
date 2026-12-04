@@ -13,6 +13,7 @@
 
 use crate::color::{lab_to_rgb, rgb_to_lab};
 use crate::hct::{Cam16, Hct};
+use indexmap::IndexMap;
 
 const INDEX_BITS: usize = 5;
 const SIDE: usize = 33;
@@ -220,7 +221,20 @@ fn cut(mo: &Moments, one: &mut Cube, two: &mut Cube) -> bool {
         true
 }
 
+// WSMeans assigns initial clusters in first-seen color order.
+fn histogram(pixels: &[(u8, u8, u8)]) -> IndexMap<u32, usize> {
+    let mut counts = IndexMap::new();
+    for &(r, g, b) in pixels {
+        *counts.entry(argb_from_rgb(r, g, b)).or_insert(0) += 1;
+    }
+    counts
+}
+
 pub fn quantize_wu(pixels: &[(u8, u8, u8)], max_colors: usize) -> Vec<u32> {
+    wu(&histogram(pixels), max_colors)
+}
+
+fn wu(counts: &IndexMap<u32, usize>, max_colors: usize) -> Vec<u32> {
     let mut mo = Moments {
         weights: vec![0; TOTAL],
         mr: vec![0; TOTAL],
@@ -229,15 +243,7 @@ pub fn quantize_wu(pixels: &[(u8, u8, u8)], max_colors: usize) -> Vec<u32> {
         moments: vec![0.0; TOTAL],
     };
     let mut cubes = vec![Cube::new(); max_colors.max(1)];
-    let mut counts: Vec<(u32, usize)> = Vec::new();
-    for (r, g, b) in pixels {
-        let argb = argb_from_rgb(*r, *g, *b);
-        match counts.iter_mut().find(|(c, _)| *c == argb) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((argb, 1)),
-        }
-    }
-    for (pixel, count) in &counts {
+    for (pixel, count) in counts {
         let red = ((pixel >> 16) & 0xFF) as i64;
         let green = ((pixel >> 8) & 0xFF) as i64;
         let blue = (pixel & 0xFF) as i64;
@@ -369,19 +375,14 @@ fn lab_dist2(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
 }
 
 pub fn quantize_wsmeans(pixels: &[(u8, u8, u8)], max_colors: usize, starting: &[u32]) -> Vec<(u32, usize)> {
-    let mut counts: Vec<(u32, usize)> = Vec::new();
-    let mut points: Vec<(f64, f64, f64)> = Vec::new();
-    for (r, g, b) in pixels {
-        let argb = argb_from_rgb(*r, *g, *b);
-        match counts.iter_mut().find(|(c, _)| *c == argb) {
-            Some((_, n)) => *n += 1,
-            None => {
-                counts.push((argb, 1));
-                let lab = rgb_to_lab(*r, *g, *b);
-                points.push(lab);
-            }
-        }
-    }
+    wsmeans(&histogram(pixels), max_colors, starting)
+}
+
+fn wsmeans(counts: &IndexMap<u32, usize>, max_colors: usize, starting: &[u32]) -> Vec<(u32, usize)> {
+    let points: Vec<_> = counts.keys().map(|&argb| {
+        let (r, g, b) = rgb_from_argb(argb);
+        rgb_to_lab(r, g, b)
+    }).collect();
     let cluster_count = max_colors.min(points.len());
     if cluster_count == 0 {
         return Vec::new();
@@ -431,7 +432,7 @@ pub fn quantize_wsmeans(pixels: &[(u8, u8, u8)], max_colors: usize, starting: &[
             let mut new_idx = -1i64;
             for j in 0..cluster_count {
                 if matrix[prev][j].0 >= 4.0 * prev_dist {
-                    continue;
+                    break;
                 }
                 if lab_dist2(*point, clusters[j]) < prev_dist {
                     new_idx = j as i64;
@@ -448,12 +449,8 @@ pub fn quantize_wsmeans(pixels: &[(u8, u8, u8)], max_colors: usize, starting: &[
         let mut cl = vec![0.0; cluster_count];
         let mut ca = vec![0.0; cluster_count];
         let mut cb = vec![0.0; cluster_count];
-        for k in 0..cluster_count {
-            sums[k] = 0;
-        }
-        for (pi, point) in points.iter().enumerate() {
-            let cidx = cluster_of[pi];
-            let count = counts[pi].1;
+        sums.fill(0);
+        for ((point, &cidx), &count) in points.iter().zip(&cluster_of).zip(counts.values()) {
             sums[cidx] += count;
             cl[cidx] += point.0 * count as f64;
             ca[cidx] += point.1 * count as f64;
@@ -561,8 +558,8 @@ pub fn extract_source_color(pixels: &[(u8, u8, u8)], fallback: u32) -> u32 {
     if pixels.is_empty() {
         return fallback;
     }
-    let wu = quantize_wu(pixels, 128);
-    let ws = quantize_wsmeans(pixels, 128, &wu);
+    let counts = histogram(pixels);
+    let ws = wsmeans(&counts, 128, &wu(&counts, 128));
     let mut filtered: Vec<(u32, usize)> = Vec::new();
     for (argb, count) in &ws {
         let (r, g, b) = rgb_from_argb(*argb);
