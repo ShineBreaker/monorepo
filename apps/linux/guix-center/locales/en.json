@@ -222,5 +222,13 @@
   "rollbackConfirm": "Roll back",
   "@rollbackConfirm": {
     "description": "rollback confirm button"
+  },
+  "actionConfigure": "Configure",
+  "@actionConfigure": {
+    "description": "expand button of a service entry"
+  },
+  "serviceNoFields": "This service entry has no configuration record; add one in the files page and its fields can be edited here.",
+  "@serviceNoFields": {
+    "description": "no fields hint"
   }
 }

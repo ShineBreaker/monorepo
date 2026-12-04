@@ -118,6 +118,12 @@ func (f fakeSource) Search(kind, query string) []CatalogResult {
 
 func (f fakeSource) Jobs() []JobLine       { return nil }
 func (f fakeSource) Staged() []StagedEntry { return nil }
+func (f fakeSource) ServiceFields(_ string, _ int) []Field {
+	return []Field{
+		{ID: "fake/port", Title: "port", Kind: "int", Value: "22"},
+		{ID: "fake/password-authentication?", Title: "password-authentication?", Kind: "bool", Value: "#f"},
+	}
+}
 
 func (f fakeSource) Settings() Settings {
 	return Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}

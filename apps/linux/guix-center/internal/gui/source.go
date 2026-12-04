@@ -194,7 +194,7 @@ func (s AppSource) Collections() []Collection {
 				if d := descriptorOf(m, name); d != "" {
 					note = d
 				}
-				return Item{Text: display, Note: note, On: on, ToggleID: toggles[name]}
+				return Item{Text: display, Note: note, On: on, ToggleID: toggles[name], HasFields: len(n.Forms()) >= 3}
 			}, len(col.Services))
 		}
 		out = append(out, vm)
@@ -401,6 +401,29 @@ func (s AppSource) DiscardStaged(key string) {
 }
 
 // Jobs lists the session's jobs as the strip shows them, newest first.
+// ServiceFields 列出某集合里某条服务的配置字段；按字段 id 的文件与
+// 路径中的服务类型匹配。同类型服务在同一文件出现两次时会串，已知的
+// 模型限制。
+func (s AppSource) ServiceFields(collID string, index int) []Field {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	col, err := m.Collection(collID)
+	if err != nil || index < 0 || index >= len(col.Services) {
+		return nil
+	}
+	name := serviceHead(col.Services[index])
+	var out []Field
+	for _, f := range m.Fields {
+		if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
+			continue
+		}
+		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type)})
+	}
+	return out
+}
+
 func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))

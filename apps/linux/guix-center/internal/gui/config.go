@@ -15,19 +15,20 @@ import (
 
 // configState is what the config pages keep between frames.
 type configState struct {
-	softwareQuery  string
-	serviceQuery   string
-	softwareFocus  string // the collection a search result will be added to, "" for the suggestion
-	serviceFocus   string
-	fileQuery      string
-	fileSelected   int
-	files          ui.ListState
-	code           *editor.State
-	codePath       string
-	landingOpen    bool
-	landingChoices []string
-	landingPick    string
-	pendingDiscard bool
+	softwareQuery   string
+	serviceQuery    string
+	softwareFocus   string // the collection a search result will be added to, "" for the suggestion
+	serviceFocus    string
+	fileQuery       string
+	fileSelected    int
+	files           ui.ListState
+	code            *editor.State
+	codePath        string
+	landingOpen     bool
+	landingChoices  []string
+	landingPick     string
+	pendingDiscard  bool
+	expandedService string
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -163,6 +164,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 				})
 			}
 			for _, it := range g.Items {
+				rowKey := col.ID + "#" + itoa(it.Index)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
 					if kind == "services" {
 						on := it.On
@@ -179,10 +181,37 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 					if !it.On && kind == "services" {
 						chip(c, locales.ItemDisabled(), "warn")
 					}
+					if kind == "services" && it.HasFields {
+						if ui.Button(c, locales.ActionConfigure()).Clicked() {
+							if s.config.expandedService == rowKey {
+								s.config.expandedService = ""
+							} else {
+								s.config.expandedService = rowKey
+							}
+						}
+					}
 					if ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
 				})
+				if kind == "services" && s.config.expandedService == rowKey {
+					fields := s.src.ServiceFields(col.ID, it.Index)
+					ui.Column(c).FillWidth().Padding(2, 24, 8, 40).Gap(6).Children(func() {
+						if len(fields) == 0 {
+							ui.Text(c, locales.ServiceNoFields()).FontSize(12).TextColor(t.TextMuted)
+						}
+						for _, f := range fields {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+								ui.Column(c).Width(200).Shrink(0).Children(func() {
+									ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+								})
+								ui.Column(c).Grow(1).Children(func() {
+									s.fieldEditor(c, f)
+								})
+							})
+						}
+					})
+				}
 			}
 		}
 		if col.Count == 0 {
@@ -204,33 +233,40 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 			for _, f := range fields {
 				title, doc := f.Title, f.Doc
 				card(c, title, doc, func() {
-					switch f.Kind {
-					case "bool":
-						on := f.Value == "#t"
-						ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-							if ui.Switch(c, &on).Changed() {
-								s.setField(f.ID, on)
-							}
-							ui.Text(c, locales.FieldValue(ofBool(on))).TextColor(c.Theme().TextMuted)
-						})
-					case "enum":
-						v := f.Value
-						if ui.Select(c, &v, f.Options).Changed() {
-							s.setFieldText(f.ID, v)
-						}
-					case "string-list":
-						desc(c, locales.FieldStringList(f.Value))
-					default:
-						v := f.Value
-						if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
-							s.setFieldText(f.ID, v)
-						}
-					}
+					s.fieldEditor(c, f)
 				})
 			}
 			ui.Column(c).Height(20)
 		})
 	})
+}
+
+// fieldEditor 画一个字段的编辑控件；服务展开区与字段页共用。
+func (s *Shell) fieldEditor(c *ui.Context, f Field) {
+	switch f.Kind {
+	case "bool":
+		on := f.Value == "#t"
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			if ui.Switch(c, &on).Changed() {
+				s.setField(f.ID, on)
+			}
+			ui.Text(c, locales.FieldValue(ofBool(on))).TextColor(c.Theme().TextMuted)
+		})
+	case "enum":
+		v := f.Value
+		if len(f.Options) == 0 {
+			ui.TextInput(c, &v).FillWidth()
+		} else if ui.Select(c, &v, f.Options).Changed() {
+			s.setFieldText(f.ID, v)
+		}
+	case "string-list":
+		desc(c, locales.FieldStringList(f.Value))
+	default:
+		v := f.Value
+		if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
+			s.setFieldText(f.ID, v)
+		}
+	}
 }
 
 // pageFiles: file tree on the left, the editor on the right.

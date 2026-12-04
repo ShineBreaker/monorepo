@@ -232,5 +232,13 @@
   "rollbackConfirm": "回滚",
   "@rollbackConfirm": {
     "description": "回滚确认按钮"
+  },
+  "actionConfigure": "配置",
+  "@actionConfigure": {
+    "description": "服务条目的展开配置按钮"
+  },
+  "serviceNoFields": "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。",
+  "@serviceNoFields": {
+    "description": "服务展开区无字段提示"
   }
 }

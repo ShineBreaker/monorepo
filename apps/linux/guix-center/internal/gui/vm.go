@@ -86,12 +86,13 @@ type ItemGroup struct {
 
 // Item is one entry of a collection.
 type Item struct {
-	Text     string
-	Note     string // for services: channel · module; for packages: installed version
-	On       bool   // services: enabled
-	Added    bool   // packages: already in the config (for catalog results)
-	Index    int    // the item's index in its collection, across groups
-	ToggleID string // services: the model's toggle id, "" when none
+	Text      string
+	Note      string // for services: channel · module; for packages: installed version
+	On        bool   // services: enabled
+	Added     bool   // packages: already in the config (for catalog results)
+	Index     int    // the item's index in its collection, across groups
+	ToggleID  string // services: the model's toggle id, "" when none
+	HasFields bool   // services: this entry carries a configuration record
 }
 
 // Field is one scalar setting card.
@@ -146,6 +147,10 @@ type Source interface {
 	Jobs() []JobLine
 	// Staged lists the changes in memory, not written yet.
 	Staged() []StagedEntry
+	// ServiceFields lists the configuration fields of one service entry
+	// in one collection (index across groups), nil when it has no
+	// configuration or is not written yet.
+	ServiceFields(collID string, index int) []Field
 }
 
 // StagedEntry is one memory change the staging strip shows.

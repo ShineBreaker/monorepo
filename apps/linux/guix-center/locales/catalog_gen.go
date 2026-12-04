@@ -1527,3 +1527,31 @@ func RollbackConfirm() string { return In(i18n.Locale()).RollbackConfirm() }
 func (msgs Messages) RollbackConfirm() string {
 	return Catalog.Format(msgs.locale, "rollbackConfirm", nil)
 }
+
+// ActionConfigure says "配置"
+// in the language the app shows.
+//
+// 服务条目的展开配置按钮
+func ActionConfigure() string { return In(i18n.Locale()).ActionConfigure() }
+
+// ActionConfigure says "配置"
+// in the language of msgs.
+//
+// 服务条目的展开配置按钮
+func (msgs Messages) ActionConfigure() string {
+	return Catalog.Format(msgs.locale, "actionConfigure", nil)
+}
+
+// ServiceNoFields says "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。"
+// in the language the app shows.
+//
+// 服务展开区无字段提示
+func ServiceNoFields() string { return In(i18n.Locale()).ServiceNoFields() }
+
+// ServiceNoFields says "这个服务条目没有填配置；在文件页给它加配置记录后可以在这里编辑。"
+// in the language of msgs.
+//
+// 服务展开区无字段提示
+func (msgs Messages) ServiceNoFields() string {
+	return Catalog.Format(msgs.locale, "serviceNoFields", nil)
+}
