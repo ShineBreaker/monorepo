@@ -91,23 +91,10 @@ AT_RULE_ALLOW = {
 
 def strip_comments(text: str) -> str:
     """把 /* ... */ 换成空格，保留换行，使偏移与行号仍可对上原文件。"""
-    out = []
-    i, n, in_comment = 0, len(text), False
-    while i < n:
-        if not in_comment and text.startswith("/*", i):
-            in_comment = True
-            out.append("  ")
-            i += 2
-            continue
-        if in_comment and text.startswith("*/", i):
-            in_comment = False
-            out.append("  ")
-            i += 2
-            continue
-        ch = text[i]
-        out.append(("\n" if ch == "\n" else " ") if in_comment else ch)
-        i += 1
-    return "".join(out)
+    def mask(comment):
+        return "\n".join(" " * len(line) for line in comment[0].split("\n"))
+
+    return re.sub(r"/\*.*?(?:\*/|\Z)", mask, text, flags=re.S)
 
 
 def _vertical_extras(text: str, block_id: int) -> float:
@@ -145,50 +132,22 @@ def iter_decls(text: str):
     block_id 用开块 '{' 的偏移标识，用来把同一规则内的声明归到一组
     （派生圆角要看同规则的 outline-offset）。
     """
-    def build(decl: str, start: int):
-        """把一段声明文本变成元组；偏移取首个非空白字符，行号才对得上。"""
-        if ":" not in decl:
-            return None
-        off = start + (len(decl) - len(decl.lstrip()))
-        prop, val = decl.split(":", 1)
-        return (
-            stack[-1] if stack else "",
-            prop.strip(),
-            val.strip(),
-            ids[-1] if ids else -1,
-            off,
-        )
-
-    i, n = 0, len(text)
-    stack, ids, buf = [], [], []
+    stack = []
     start = 0
-    while i < n:
-        c = text[i]
-        if c == "{":
-            stack.append("".join(buf).strip())
-            ids.append(i)
-            buf = []
-            start = i + 1
-        elif c == "}":
-            # 收块前先 flush：规则可以写成 `radius: Xpx}` 而不带分号，
-            # 不清一次缓冲就会把最后一条声明整个吞掉。
-            item = build("".join(buf), start)
-            buf = []
-            if item:
-                yield item
-            if stack:
-                stack.pop()
-                ids.pop()
-            start = i + 1
-        elif c == ";":
-            item = build("".join(buf), start)
-            buf = []
-            if item:
-                yield item
-            start = i + 1
+    for delim in re.finditer(r"[{};]", text):
+        end = delim.start()
+        fragment = text[start:end]
+        if delim[0] == "{":
+            stack.append((fragment.strip(), end))
         else:
-            buf.append(c)
-        i += 1
+            prop, colon, val = fragment.partition(":")
+            if colon:
+                selector, block = stack[-1] if stack else ("", -1)
+                off = start + len(fragment) - len(fragment.lstrip())
+                yield selector, prop.strip(), val.strip(), block, off
+            if delim[0] == "}" and stack:
+                stack.pop()
+        start = end + 1
 
 
 def radius_tokens(expr: str):
@@ -210,6 +169,82 @@ def selector_parts(selector: str):
     return [part.strip() for part in selector.split(",")]
 
 
+OVERLAY_RE = re.compile(
+    r"@define-color\s+(idle|subtle|hover|field|strong|checked|press|indicator)"
+    r"(?:_color)?\s+alpha\(\s*@[\w-]+\s*,\s*([0-9.]+)\s*\)"
+)
+# 选择器 → 必须等于令牌值的 min-* 几何（px）。
+GTK_GEOM = {
+    ("scale slider", "min-height"): "slider_knob",
+    ("scale slider", "min-width"): "slider_knob",
+    ("scale trough", "min-height"): "slider_groove",
+    ("scale.vertical trough", "min-width"): "slider_groove",
+    ("switch", "min-width"): "switch_width",
+    ("switch", "min-height"): "switch_height",
+    ("switch slider", "min-width"): "switch_knob",
+    ("switch slider", "min-height"): "switch_knob",
+    ("entry", "min-height"): "field_height",
+    ("combobox button.combo", "min-height"): "field_height",
+    ("spinbutton:not(.vertical)", "min-height"): "field_height",
+    ("dropdown > button", "min-height"): "field_height",
+    ("button", "min-height"): "button_height",
+    ("progressbar trough", "min-height"): "slider_groove",
+    ("progressbar > trough > progress", "min-height"): "slider_groove",
+    ("progressbar progress", "min-height"): "slider_groove",
+    ("headerbar progressbar trough", "min-height"): "slider_groove",
+    (".primary-toolbar progressbar trough", "min-height"): "slider_groove",
+}
+
+
+def check_gtk_geometry(text, decls, rel, sub, overlay, controls, failures):
+    found_levels = set()
+    for m in OVERLAY_RE.finditer(text):
+        level, alpha = m.group(1), float(m.group(2))
+        found_levels.add(level)
+        if level in overlay and abs(alpha - overlay[level]) > 1e-6:
+            ln = text.count("\n", 0, m.start()) + 1
+            failures.append(
+                f"{rel}:{ln} {level}_color α={alpha:g} 与"
+                f" overlay.{level}={overlay[level]} 不一致"
+            )
+    # 完整控件样式表（含 entry 规则）必须声明四个核心叠加面；
+    # window-controls/gtk4-compat 这类片段不强制。
+    if re.search(r"^entry\s*\{", text, re.M):
+        for level in ("idle", "field", "strong", "checked"):
+            if level not in found_levels:
+                failures.append(
+                    f"{rel} 缺 @define-color {level}_color"
+                    f" alpha(<前景色>, {overlay.get(level)})"
+                )
+    for selector, prop, val, _block, off in decls:
+        # 按钮胶囊半径必须恰为 button_radius（集合成员检查不够：
+        # 4/6px 也在令牌集合内，但会把胶囊压成圆角矩形）。
+        if (selector, prop) == ("button", "border-radius") and "button_radius" in controls:
+            if val.rstrip("px") != str(controls["button_radius"]):
+                ln = text.count("\n", 0, off) + 1
+                failures.append(
+                    f"{rel}:{ln} button border-radius={val}"
+                    f" 与 controls.button_radius={controls['button_radius']}px 不一致"
+                )
+        want = GTK_GEOM.get((selector, prop))
+        if want is None or want not in controls:
+            continue
+        try:
+            num = float(val.rstrip("px"))
+        except ValueError:
+            continue
+        # GTK3 的 min-height 是内容高，总高还要加上下 padding/边框；
+        # GTK4 的 min-height 含边框与内边距，直接比令牌。
+        if sub == "gtk-3.0" and want in ("field_height", "button_height"):
+            num += _vertical_extras(text, _block)
+        if num != controls[want]:
+            ln = text.count("\n", 0, off) + 1
+            failures.append(
+                f"{rel}:{ln} {selector} {prop}={val} 与"
+                f" controls.{want}={controls[want]}px 不一致"
+            )
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     want_stats = "--stats" in sys.argv[1:]
@@ -221,6 +256,7 @@ def main() -> int:
     exempt = tokens["radius"].get("exempt", {})
     outline_offset_default = tokens["radius"].get("outline", {}).get("offset", 0)
     failures = []
+    geometry_failures = []
     # 目录缺失会让 GTK 检查整段静默跳过（改名事故），必须显式报错。
     for theme in THEME_DIRS:
         if not (root / GTK_PKG / theme).is_dir():
@@ -239,6 +275,8 @@ def main() -> int:
                 rel = css.relative_to(root)
                 # 先收集本文件的声明，才能按规则取 outline-offset。
                 decls = list(iter_decls(text))
+                check_gtk_geometry(text, decls, rel, sub, tokens.get("overlay", {}), controls, geometry_failures)
+
                 def px(expr: str) -> float:
                     try:
                         return float(expr.strip().rstrip("px"))
@@ -262,23 +300,8 @@ def main() -> int:
                     )
 
                 for selector, prop, val, block, off in decls:
-                    if prop == "border-radius":
-                        stats["short"] += 1
-                        for tok, num in radius_tokens(val):
-                            if num is None:
-                                stats["pct"] += 1
-                            elif num == 0:
-                                stats["zero"] += 1
-                            elif num in allowed_radii or exempted(selector, tok):
-                                stats["ok"] += 1
-                            else:
-                                stats["drift"] += 1
-                                failures.append(
-                                    f"{rel}:{lineno(off)} border-radius {tok} 不在令牌集合 {sorted(allowed_radii)}"
-                                )
-                                break
-                    elif prop in LONG_PROPS:
-                        stats["long"] += 1
+                    if prop == "border-radius" or prop in LONG_PROPS:
+                        stats["short" if prop == "border-radius" else "long"] += 1
                         for tok, num in radius_tokens(val):
                             if num is None:
                                 stats["pct"] += 1
@@ -415,10 +438,6 @@ def main() -> int:
     # 8. [overlay] 梯级 ↔ GTK 叠加面 @define-color 的 α；
     #    [controls] 控件几何 ↔ GTK 控件尺寸 / kvconfig / Style.qml。
     overlay = tokens.get("overlay", {})
-    overlay_re = re.compile(
-        r"@define-color\s+(idle|subtle|hover|field|strong|checked|press|indicator)"
-        r"(?:_color)?\s+alpha\(\s*@[\w-]+\s*,\s*([0-9.]+)\s*\)"
-    )
     # 7b. shell GTK 模板（审计/真机渲染的真正来源）叠加梯必须是 alpha 相对形式。
     #     模板 define 在运行时覆盖主题包静态 define；若烘焙成 overlay_* 实色，
     #     滑槽(strong)与设置行卡(strong)同值→滑槽隐形（DESIGN §8.1 要求 GTK 用
@@ -431,7 +450,7 @@ def main() -> int:
         ttext = strip_comments(tpl.read_text(errors="replace"))
         trel = tpl.relative_to(root)
         tlevels = {}
-        for m in overlay_re.finditer(ttext):
+        for m in OVERLAY_RE.finditer(ttext):
             level, alpha = m.group(1), float(m.group(2))
             tlevels[level] = alpha
             if level in overlay and abs(alpha - overlay[level]) > 1e-6:
@@ -446,82 +465,7 @@ def main() -> int:
                     f" alpha(<前景色>, {overlay.get(level)})"
                     "（GTK 叠加梯须 alpha 相对形式，不得烘焙实色）"
                 )
-    # 选择器 → 必须等于令牌值的 min-* 几何（px）。
-    gtk_geom = {
-        ("scale slider", "min-height"): "slider_knob",
-        ("scale slider", "min-width"): "slider_knob",
-        ("scale trough", "min-height"): "slider_groove",
-        ("scale.vertical trough", "min-width"): "slider_groove",
-        ("switch", "min-width"): "switch_width",
-        ("switch", "min-height"): "switch_height",
-        ("switch slider", "min-width"): "switch_knob",
-        ("switch slider", "min-height"): "switch_knob",
-        ("entry", "min-height"): "field_height",
-        ("combobox button.combo", "min-height"): "field_height",
-        ("spinbutton:not(.vertical)", "min-height"): "field_height",
-        ("dropdown > button", "min-height"): "field_height",
-        ("button", "min-height"): "button_height",
-        ("progressbar trough", "min-height"): "slider_groove",
-        ("progressbar > trough > progress", "min-height"): "slider_groove",
-        ("progressbar progress", "min-height"): "slider_groove",
-        ("headerbar progressbar trough", "min-height"): "slider_groove",
-        (".primary-toolbar progressbar trough", "min-height"): "slider_groove",
-    }
-    for theme in THEME_DIRS:
-        for sub in GTK_SUBDIRS:
-            css_dir = root / GTK_PKG / theme / sub
-            if not css_dir.is_dir():
-                continue
-            for css in sorted(css_dir.rglob("*.css")):
-                raw = css.read_text(errors="replace")
-                text = strip_comments(raw)
-                rel = css.relative_to(root)
-                found_levels = set()
-                for m in overlay_re.finditer(text):
-                    level, alpha = m.group(1), float(m.group(2))
-                    found_levels.add(level)
-                    if level in overlay and abs(alpha - overlay[level]) > 1e-6:
-                        ln = text.count("\n", 0, m.start()) + 1
-                        failures.append(
-                            f"{rel}:{ln} {level}_color α={alpha:g} 与"
-                            f" overlay.{level}={overlay[level]} 不一致"
-                        )
-                # 完整控件样式表（含 entry 规则）必须声明四个核心叠加面；
-                # window-controls/gtk4-compat 这类片段不强制。
-                if re.search(r"^entry\s*\{", text, re.M):
-                    for level in ("idle", "field", "strong", "checked"):
-                        if level not in found_levels:
-                            failures.append(
-                                f"{rel} 缺 @define-color {level}_color"
-                                f" alpha(<前景色>, {overlay.get(level)})"
-                            )
-                for selector, prop, val, _block, off in iter_decls(text):
-                    # 按钮胶囊半径必须恰为 button_radius（集合成员检查不够：
-                    # 4/6px 也在令牌集合内，但会把胶囊压成圆角矩形）。
-                    if (selector, prop) == ("button", "border-radius") and "button_radius" in controls:
-                        if val.rstrip("px") != str(controls["button_radius"]):
-                            ln = text.count("\n", 0, off) + 1
-                            failures.append(
-                                f"{rel}:{ln} button border-radius={val}"
-                                f" 与 controls.button_radius={controls['button_radius']}px 不一致"
-                            )
-                    want = gtk_geom.get((selector, prop))
-                    if want is None or want not in controls:
-                        continue
-                    try:
-                        num = float(val.rstrip("px"))
-                    except ValueError:
-                        continue
-                    # GTK3 的 min-height 是内容高，总高还要加上下 padding/边框；
-                    # GTK4 的 min-height 含边框与内边距，直接比令牌。
-                    if sub == "gtk-3.0" and want in ("field_height", "button_height"):
-                        num += _vertical_extras(text, _block)
-                    if num != controls[want]:
-                        ln = text.count("\n", 0, off) + 1
-                        failures.append(
-                            f"{rel}:{ln} {selector} {prop}={val} 与"
-                            f" controls.{want}={controls[want]}px 不一致"
-                        )
+    failures.extend(geometry_failures)
     # Style.qml 侧控件几何（沿用 #5 的 Math.round(N * 缩放) 形式）
     if style_qml.exists():
         style = style_qml.read_text()
