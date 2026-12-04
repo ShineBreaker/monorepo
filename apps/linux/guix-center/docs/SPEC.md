@@ -95,6 +95,7 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 |---|---|---|---|
 | `(specifications->packages '("a" …))` / `(specifications->manifest '(...))` / `(list pkg …)` 作为顶层 define 的值 | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删 Package Spec；保留 `;; 分类` 注释分组 |
 | `(list (service …) …)`，或 `(append (list (service …)) …)` 里字面 `(list …)` 元素为 `(service …)` / `(simple-service …)` | **服务集合** | 变量名 | 整条启停（整段注释）；向字面列表追加新服务 |
+| 顶层 define 值为 `(map (lambda (x) (service …)) '("a" …))`：lambda 体是 `(service …)` 或 `(file-system …)`，清单是字面 `(list …)` 或 `'(…)` | **循环生成集合** | 变量名 | 模板字段一次改全部实例；实例清单增删；循环变量位只读 |
 | 顶层 define 值为 `(list "a" …)` / `'("a" …)` | **字符串清单** | 变量名 | 增删 |
 | `(("k" . "v") …)` 或 `(list ("k" . "v") …)` | **键值表** | 变量名 | 改值、增删 |
 | `(operating-system (host-name …) (timezone …) (locale …) (kernel …) (kernel-arguments …) (firmware …) (bootloader …) …)` 的直接字段 | **系统字段** | 字段名 | 标量或清单编辑 |
@@ -113,6 +114,8 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 复合值的模型：`Field.Append` 为真，`Field.Anchors` 按文档顺序给出每个参数；`Editable` 标出可编辑的纯 `(list …)`，变量引用与嵌套的 `(append …)` 只读。`ListInsert(fieldID, anchor, item)` 在锚定列表的右括号前插入一个条目，缩进跟随现有元素；`ListRemove(fieldID, anchor, item)` 删除第 `item` 项。`(cons …)` / `(cons* …)` 只有一个锚点，即尾部之前的逐项元素；删掉唯一一项时整条链折叠为尾部表达式。集合本身是 `(append …)` 时，`AddPackage` / `AddService` 落进最后一个可编辑的 `(list …)`，`RemoveItem` 从条目所在的列表删除。
 
 服务字段的 id 是 `<文件>#service/<类型>[<n>]/<配置类型>/<字段>`：`n` 是同一文件里该服务条目的序号，从 0 起，第一个省略 `[n]`。两个同类服务条目因此各有独立的字段。
+
+循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` …），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。file-system 模板只识别集合、实例清单与循环变量，记录字段留给后续的 fstab 主题。
 
 ## 5. 说明书（配置作者用，可选）
 
