@@ -185,6 +185,23 @@ type StagedEntry struct {
 	Key     string // File+Source, for discarding
 }
 
+// Section 是一个说明书声明的板块：侧栏一项，页面由字段、键值表
+// 集合与动作按钮组成。内置板块由代码声明，用户板块由仓库的
+// guix-center/modules/*/module.scm 声明，两者同机制。
+type Section struct {
+	ID    string
+	Title string
+	Icon  string
+	Order int
+}
+
+// Sectioned 是 Source 的动态板块能力；说明书机制的数据入口。
+type Sectioned interface {
+	Sections() []Section
+	SectionFields(id string) []Field
+	SectionCollections(id string) []Collection
+}
+
 // Actions are what the pages trigger; a Source may implement it, and the
 // shell falls back to its fake jobs when it does not.
 type Actions interface {

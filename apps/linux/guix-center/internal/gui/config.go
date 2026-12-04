@@ -299,10 +299,18 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 		})
 	case "enum":
 		v := f.Value
-		if len(f.Options) == 0 {
+		switch {
+		case len(f.Options) == 0:
 			ui.TextInput(c, &v).FillWidth().Disabled(!editable)
-		} else if ui.Select(c, &v, f.Options).Disabled(!editable).Changed() {
-			commit(v)
+		case len(f.Options) > 20:
+			// 时区这类长清单用可搜索输入，Select 无法承载几百项。
+			if ui.Autocomplete(c, &v, f.Options).FillWidth().Disabled(!editable).Changed() && v != f.Value {
+				commit(v)
+			}
+		default:
+			if ui.Select(c, &v, f.Options).Disabled(!editable).Changed() {
+				commit(v)
+			}
 		}
 	case "string-list", "symbol-list":
 		s.stringListEditor(c, f, commit)
@@ -423,6 +431,34 @@ func splitLines(v string) []string {
 		}
 	}
 	return out
+}
+
+// pageSection 渲染一个说明书板块：字段卡片在上，集合（含键值表）在下。
+func (s *Shell) pageSection(c *ui.Context, id string) {
+	sec, ok := s.src.(Sectioned)
+	if !ok {
+		return
+	}
+	fields := sec.SectionFields(id)
+	collections := sec.SectionCollections(id)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+			s.stagingStrip(c)
+			for _, f := range fields {
+				title, doc := f.Title, f.Doc
+				card(c, title, doc, func() {
+					s.fieldEditor(c, f)
+				})
+			}
+			for _, col := range collections {
+				s.collectionCard(c, col, "section")
+			}
+			if len(fields) == 0 && len(collections) == 0 {
+				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+			}
+			ui.Column(c).Height(20)
+		})
+	})
 }
 
 // pageFiles: file tree on the left, the editor on the right.

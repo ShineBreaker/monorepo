@@ -11,6 +11,7 @@ package gui
 
 import (
 	"os"
+	"sort"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -132,6 +133,16 @@ func (s *Shell) sidebar(c *ui.Context) {
 					ui.SidebarItem(c, "/config/system", iconCpu, locales.NavSystem())
 					ui.SidebarItem(c, "/config/network", iconRadio, locales.NavNetwork())
 					ui.SidebarItem(c, "/config/desktop", iconHome, locales.NavDesktop())
+					if sec, ok := s.src.(Sectioned); ok {
+						sections := sec.Sections()
+						sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
+						for _, sect := range sections {
+							if sect.Icon == "package" || sect.ID == "software" {
+								continue // 内置板块的说明书不重复出现
+							}
+							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
+						}
+					}
 					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
 				})
 			}).FillWidth().Changed() {

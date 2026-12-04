@@ -19,6 +19,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/gui/tzdata"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
@@ -177,30 +178,42 @@ func (s AppSource) Collections() []Collection {
 		if col.Kind != config.Packages && col.Kind != config.Services {
 			continue
 		}
-		vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services)}
-		switch col.Kind {
-		case config.Packages:
-			vm.Groups = groupsOf(col, func(i int) Item {
-				it := col.Items[i]
-				return Item{Text: it.Value, Note: installed[it.Value]}
-			}, len(col.Items))
-		case config.Services:
-			toggles := toggleIDsOf(m, col)
-			vm.Groups = groupsOf(col, func(i int) Item {
-				n := col.Services[i]
-				name := serviceHead(n)
-				display := strings.TrimSuffix(name, "-service-type")
-				on := !commented(n)
-				note := ""
-				if d := descriptorOf(m, name); d != "" {
-					note = d
-				}
-				return Item{Text: display, Note: note, On: on, ToggleID: toggles[name], HasFields: len(n.Forms()) >= 3}
-			}, len(col.Services))
-		}
-		out = append(out, vm)
+		out = append(out, s.collectionVM(col, installed))
 	}
 	return out
+}
+
+// collectionVM 把一个模型集合转成视图模型，packages/services/alist 各按
+// 形态填充分组。
+func (s AppSource) collectionVM(col config.Collection, installed map[string]string) Collection {
+	m := s.App.Model()
+	vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services)}
+	switch col.Kind {
+	case config.Packages:
+		vm.Groups = groupsOf(col, func(i int) Item {
+			it := col.Items[i]
+			return Item{Text: it.Value, Note: installed[it.Value]}
+		}, len(col.Items))
+	case config.Alist, config.Strings:
+		vm.Groups = groupsOf(col, func(i int) Item {
+			it := col.Items[i]
+			return Item{Text: it.Value}
+		}, len(col.Items))
+	case config.Services:
+		toggles := toggleIDsOf(m, col)
+		vm.Groups = groupsOf(col, func(i int) Item {
+			n := col.Services[i]
+			name := serviceHead(n)
+			display := strings.TrimSuffix(name, "-service-type")
+			on := !commented(n)
+			note := ""
+			if d := descriptorOf(m, name); d != "" {
+				note = d
+			}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[name], HasFields: len(n.Forms()) >= 3}
+		}, len(col.Services))
+	}
+	return vm
 }
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
@@ -298,6 +311,56 @@ func orDefault(s, fallback string) string {
 	return s
 }
 
+// Sections 按说明书的 order 排序返回板块清单。
+func (s AppSource) Sections() []Section {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	var out []Section
+	for _, mod := range m.Modules {
+		out = append(out, Section{
+			ID:    mod.ID,
+			Title: orDefault(mod.Title["zh-CN"], orDefault(mod.Title["en"], mod.ID)),
+			Icon:  mod.Icon,
+			Order: mod.Order,
+		})
+	}
+	return out
+}
+
+// SectionFields 是说明书标注（Field.Descriptor == id）的字段。
+func (s AppSource) SectionFields(id string) []Field {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	var out []Field
+	for _, f := range m.Fields {
+		if f.Descriptor != id {
+			continue
+		}
+		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+	}
+	return out
+}
+
+// SectionCollections 是说明书标注的集合（含 alist 键值表）。
+func (s AppSource) SectionCollections(id string) []Collection {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	var out []Collection
+	for _, col := range m.Collections {
+		if col.Descriptor != id {
+			continue
+		}
+		out = append(out, s.collectionVM(col, installedNames(s.App.Snapshot())))
+	}
+	return out
+}
+
 func (s AppSource) Fields(group string) []Field {
 	m := s.App.Model()
 	if m == nil {
@@ -314,6 +377,9 @@ func (s AppSource) Fields(group string) []Field {
 		case "kernel":
 			vm.Kind = "enum"
 			vm.Options = s.kernelOptions(f.Value)
+		case "timezone":
+			vm.Kind = "enum"
+			vm.Options = tzdata.Zones
 		case "firmware":
 			vm.Options = s.firmwareOptions()
 		}
