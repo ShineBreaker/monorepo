@@ -131,7 +131,7 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 ## 6. 在线目录：像应用商店一样添加
 
-数据源：`https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（已验证在线；包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）。描述含 Texinfo 标记，展示前去掉。
+搜索与读取来自本机频道索引：`internal/channeldb` 扫 `~/.cache/guix/checkouts/<hash>/` 的 git checkout，解析包、服务与配置字段，每个频道每提交一份索引存在 `~/.cache/guix-center/index/`。在线目录 `https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）只用于发现新频道。描述保留 Texinfo 原文，展示前用 `catalog.StripTexinfo`。
 
 ### 6.1 添加软件包
 
@@ -235,6 +235,7 @@ UI（mygo ui，薄） → app（用例与状态机）
                     ├─ config      配置模型：文件、集合、字段、开关；形状推断；说明书应用
                     ├─ bundle      入口展开为单文件
                     ├─ catalog     在线目录客户端（去抖、缓存、Texinfo 去标记）
+                    ├─ channeldb   本地频道 checkout 索引（包、服务、字段、搜索）
                     ├─ deploy      管线、世代、两代 diff、Git 操作
                     ├─ priv        polkit 客户端 + cmd/guix-center-helper
                     ├─ exec        作业运行器（流式、取消、日志）
@@ -255,6 +256,7 @@ Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk+3` 与运行期 dlo
 | `config` | 对当前仓库拆分后的真实文件：识别出全部包集合、服务集合、字段；每类编辑 golden 测试；形状不符拒绝 |
 | `bundle` | 展开结果字节稳定；与 `guix system build --derivations` 对当前配置的哈希一致 |
 | `catalog` | 录制样本测解析、Texinfo 去标记、缓存；频道缺失判定 |
+| `channeldb` | 迷你频道测 checkout 发现与匹配、包/服务字段提取、缓存命中与换提交、搜索排序；真实 guix checkout 测全量与增量耗时 |
 | `deploy` | 临时 git 仓库测全部 Git 操作；两代 diff 样本 |
 | `exec` / `priv` | 假命令测流式与取消；助手白名单拒绝用例；`pkexec` 集成人工 |
 | UI | `ui.NewTester` 测导航、添加流程、暂存与写入、对比页；人工检查中文与输入法 |
