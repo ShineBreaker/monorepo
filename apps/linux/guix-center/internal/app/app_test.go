@@ -5,6 +5,7 @@
 package app
 
 import (
+	"github.com/shinebreaker/guix-center/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -505,5 +506,85 @@ func TestPairRoundtrip(t *testing.T) {
 	}
 	if strings.Contains(string(out), `"amd"`) {
 		t.Error("old value still there")
+	}
+}
+
+func TestAppendKernelArgumentsRoundtrip(t *testing.T) {
+	root := writeFixture(t)
+	data, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	text := strings.Replace(string(data), "(host-name \"fixture\")", `(host-name "fixture")
+    (kernel-arguments
+     (append (list (string-append "resume=" %swap-uuid))
+             (list "quiet" "loglevel=0")
+             %default-kernel-arguments))`, 1)
+	os.WriteFile(filepath.Join(root, "config.scm"), []byte(text), 0o644)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer a.WaitIdle()
+	m := a.Model()
+	var fieldID string
+	var f config.Field
+	for _, fl := range m.Fields {
+		if strings.Contains(fl.ID, "kernel-arguments") {
+			fieldID, f = fl.ID, fl
+		}
+	}
+	if fieldID == "" {
+		t.Fatal("kernel-arguments field missing")
+	}
+	if !f.Append {
+		t.Fatal("append shape not detected")
+	}
+	t.Logf("anchors: %d", len(f.Anchors))
+	editable := -1
+	for i, an := range f.Anchors {
+		if an.Editable && len(an.Items) == 2 {
+			editable = i
+		}
+	}
+	if editable < 0 {
+		t.Fatal("no editable anchor with 2 items")
+	}
+	quoted := "\"nowatchdog\""
+	if err := a.ListInsert(fieldID, editable, quoted); err != nil {
+		t.Fatalf("ListInsert: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	if !strings.Contains(string(out), `"nowatchdog"`) {
+		t.Errorf("item not inserted:\n%s", out)
+	}
+	if !strings.Contains(string(out), "%default-kernel-arguments") {
+		t.Error("default tail lost")
+	}
+	// remove quiet
+	idx := -1
+	m = a.Model()
+	for _, fl := range m.Fields {
+		if strings.Contains(fl.ID, "kernel-arguments") {
+			for i, it := range fl.Anchors[editable].Items {
+				if v, ok := it.Value(); ok && v == "quiet" {
+					idx = i
+				}
+			}
+		}
+	}
+	if idx < 0 {
+		t.Fatal("quiet not found after insert")
+	}
+	if err := a.ListRemove(fieldID, editable, idx); err != nil {
+		t.Fatalf("ListRemove: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write2: %v", err)
+	}
+	out, _ = os.ReadFile(filepath.Join(root, "config.scm"))
+	if strings.Contains(string(out), `"quiet"`) {
+		t.Errorf("quiet not removed:\n%s", out)
 	}
 }

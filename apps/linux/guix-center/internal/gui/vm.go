@@ -110,6 +110,16 @@ type Field struct {
 	ServiceColl  string
 	ServiceIndex int
 	ConfigType   string
+	// 复合值（append/cons/cons*）：按锚定列表编辑。
+	Append  bool
+	Anchors []ListAnchor
+}
+
+// ListAnchor 是复合值的一个部分。
+type ListAnchor struct {
+	Editable bool
+	Items    []string
+	Head     string
 }
 
 // CatalogResult is one online directory hit.
@@ -223,6 +233,8 @@ type Actions interface {
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error
+	ListInsert(fieldID string, anchor int, item string) error
+	ListRemove(fieldID string, anchor, item int) error
 	Write() error
 	DiscardStaged(key string)
 }

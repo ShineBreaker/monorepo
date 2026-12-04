@@ -303,6 +303,24 @@ func (a *App) SetServiceField(collID string, index int, configType, field, value
 	return a.stage(m.SetServiceField(collID, index, configType, field, value))
 }
 
+// ListInsert 向 append 形状字段的锚定列表插入一个条目（Scheme 原文）。
+func (a *App) ListInsert(fieldID string, anchor int, item string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.ListInsert(fieldID, anchor, item))
+}
+
+// ListRemove 删除锚定列表的一项。
+func (a *App) ListRemove(fieldID string, anchor, item int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.ListRemove(fieldID, anchor, item))
+}
+
 func (a *App) SetPair(collID string, i int, k, v string) error {
 	m := a.Model()
 	if m == nil {

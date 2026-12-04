@@ -377,7 +377,7 @@ func (s AppSource) Fields(group string) []Field {
 		if fieldGroup(f) != group {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f)}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
@@ -390,6 +390,26 @@ func (s AppSource) Fields(group string) []Field {
 			vm.Options = s.firmwareOptions()
 		}
 		out = append(out, vm)
+	}
+	return out
+}
+
+// anchorsOf 把模型的锚定列表转成视图模型：每个可编辑列表的条目原文。
+func anchorsOf(f config.Field) []ListAnchor {
+	if !f.Append {
+		return nil
+	}
+	out := make([]ListAnchor, len(f.Anchors))
+	for i, a := range f.Anchors {
+		items := make([]string, len(a.Items))
+		for j, n := range a.Items {
+			if v, ok := n.Value(); ok {
+				items[j] = v
+			} else {
+				items[j] = n.Text
+			}
+		}
+		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: a.Head}
 	}
 	return out
 }
@@ -791,6 +811,14 @@ func (s AppSource) SetServiceField(collID string, index int, configType, field, 
 // SetPair 是 Actions 的接口实现。
 func (s AppSource) SetPair(collID string, i int, key, value string) error {
 	return s.App.SetPair(collID, i, key, value)
+}
+
+// ListInsert 与 ListRemove 是 Actions 的接口实现。
+func (s AppSource) ListInsert(fieldID string, anchor int, item string) error {
+	return s.App.ListInsert(fieldID, anchor, item)
+}
+func (s AppSource) ListRemove(fieldID string, anchor, item int) error {
+	return s.App.ListRemove(fieldID, anchor, item)
 }
 
 func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending() }
