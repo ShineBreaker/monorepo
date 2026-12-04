@@ -445,7 +445,11 @@ func anchorsOf(f config.Field) []ListAnchor {
 				items[j] = n.Text
 			}
 		}
-		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: a.Head}
+		head := a.Head
+		if !a.Editable && head == "" && a.Node != nil {
+			head = a.Node.Text // 变量引用显示原文，如 %default-kernel-arguments
+		}
+		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: head}
 	}
 	return out
 }

@@ -523,8 +523,12 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 	ui.Column(c).Gap(8).Children(func() {
 		for ai, anchor := range f.Anchors {
 			if !anchor.Editable {
+				label := anchor.Head
+				if label == "" {
+					label = locales.AnchorReadonly()
+				}
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, anchor.Head).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 					chip(c, locales.FieldOpaque(), "")
 				})
 				continue

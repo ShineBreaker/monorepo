@@ -1937,3 +1937,17 @@ func IssueLocation(file string, line string) string {
 func (msgs Messages) IssueLocation(file string, line string) string {
 	return Catalog.Format(msgs.locale, "issueLocation", map[string]any{"file": file, "line": line})
 }
+
+// AnchorReadonly says "引用部分"
+// in the language the app shows.
+//
+// 不可编辑锚点的占位标签
+func AnchorReadonly() string { return In(i18n.Locale()).AnchorReadonly() }
+
+// AnchorReadonly says "引用部分"
+// in the language of msgs.
+//
+// 不可编辑锚点的占位标签
+func (msgs Messages) AnchorReadonly() string {
+	return Catalog.Format(msgs.locale, "anchorReadonly", nil)
+}
