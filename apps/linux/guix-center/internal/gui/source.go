@@ -437,6 +437,11 @@ func (s AppSource) Fields(group string) []Field {
 		if s.fieldGroup(f) != group {
 			continue
 		}
+		// 服务字段属于服务行的展开区，平铺成页级卡片既与服务行
+		// 重复，又丢掉了它所属条目的上下文。
+		if len(f.Path) > 0 && f.Path[0] == "service" {
+			continue
+		}
 		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {

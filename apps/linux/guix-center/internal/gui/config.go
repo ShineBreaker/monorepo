@@ -146,6 +146,14 @@ func (s *Shell) pageServices(c *ui.Context) {
 	})
 }
 
+// collectionFile 是集合所在的仓库相对路径：ID 形如 file#define。
+func collectionFile(col Collection) string {
+	if i := strings.Index(col.ID, "#"); i > 0 {
+		return col.ID[:i]
+	}
+	return col.ID
+}
+
 // collectionCard draws one collection: groups of items with remove or a
 // switch, and the layer badge.
 func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
@@ -166,7 +174,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 			}
 			ui.Row(c).Grow(1)
 			if ui.Button(c, locales.ActionOpenFile()).Clicked() {
-				s.router.Push("/config/files?path=" + col.ID)
+				s.router.Push("/config/files?path=" + collectionFile(col))
 			}
 		})
 		if col.Kind == "packages" {
