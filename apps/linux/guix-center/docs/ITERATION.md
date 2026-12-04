@@ -74,3 +74,7 @@ kmscon tty2-6、persist-filesystem、bind-mounts 三处循环生成，模型不�
 ## I-16 helpers.scm 残骸（已删）
 
 desugar 后 135 行只剩导入块，0 个 define。删除后 derivation 第四次逐字一致。各模块文件的 use-modules 是整块复制的所以本来就自给自足——这同时证明 W16 的保守复制让文件级独立性很强。
+
+## I-17 裸字符串与符号被当成包（已修，用户裁决）
+
+真机 `package items=383` 里混进了 `%system-kernel-arguments` 的 11 条内核参数（`nowatchdog` 这类字符串）与 `%system-firmware`、`%system-kernel-loadable-modules` 的 6 个符号，界面上它们成了带「详情/移除」的包卡片。根因：`scanElement` 把任何字符串与未解析符号都当包。修复：包集合的锚点只有 `specifications->packages` / `specifications->manifest`；`(append …)` 里的裸字符串与未解析符号只在 define 名以 `-packages` 结尾（字段级集合看 `packages` 头）且字符串具备规格形态时才算包，其余落字符串清单。真机实测 `package items=366`。

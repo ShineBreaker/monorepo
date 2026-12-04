@@ -93,10 +93,11 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 | 形状 | 识别为 | 默认标签 | 可做的编辑 |
 |---|---|---|---|
-| `(specifications->packages '("a" …))` / `(specifications->manifest '(...))` / `(list pkg …)` 作为顶层 define 的值 | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删 Package Spec；保留 `;; 分类` 注释分组 |
+| `(specifications->packages '("a" …))` / `(specifications->manifest '(...))`，无论写成顶层 define 的值、`operating-system` 的 `packages` 字段，还是 `(append …)` 的一个参数 | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删 Package Spec；保留 `;; 分类` 注释分组 |
+| `(list pkg …)` 或 `(append (list "a" …) …)` 里裸字符串与未解析符号，且 define 名以 `-packages` 结尾（或字段就是 `packages`），字符串还得是规格形态：无空格、无 `=`、无 `/`、无 `:` | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删 Package Spec；保留 `;; 分类` 注释分组 |
 | `(list (service …) …)`，或 `(append (list (service …)) …)` 里字面 `(list …)` 元素为 `(service …)` / `(simple-service …)` | **服务集合** | 变量名 | 整条启停（整段注释）；向字面列表追加新服务 |
 | 顶层 define 值为 `(map (lambda (x) (service …)) '("a" …))`：lambda 体是 `(service …)` 或 `(file-system …)`，清单是字面 `(list …)` 或 `'(…)` | **循环生成集合** | 变量名 | 模板字段一次改全部实例；实例清单增删；循环变量位只读 |
-| 顶层 define 值为 `(list "a" …)` / `'("a" …)` | **字符串清单** | 变量名 | 增删 |
+| 顶层 define 值为 `(list "a" …)` / `'("a" …)`，或 `(list a b)` 这类全符号列表而变量名不以 `-packages` 结尾，或 `(append …)` 里既不是服务也不是包规格的字符串与符号（`%system-kernel-arguments`、`%system-firmware`） | **字符串清单** | 变量名 | 增删 |
 | `(("k" . "v") …)` 或 `(list ("k" . "v") …)` | **键值表** | 变量名 | 改值、增删 |
 | `(operating-system (host-name …) (timezone …) (locale …) (kernel …) (kernel-arguments …) (firmware …) (bootloader …) …)` 的直接字段 | **系统字段** | 字段名 | 标量或清单编辑 |
 | 系统字段里 `(kernel linux)` 这类单符号值 | **枚举** | 字段名 | 选一个符号；选项由界面从频道索引填 |
@@ -110,6 +111,8 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 
 所有编辑都是对字节区间的最小替换，不重新序列化；写后括号平衡与 round-trip 校验；形状不符就拒绝并引导到源码编辑。
+
+包集合只有一个锚点：`specifications->packages` / `specifications->manifest` 本身。`(append …)` 里的裸字符串与未解析符号只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 这个头）且字符串是规格形态时才算包；其余落字符串清单，不进包集合，也不渲染成包卡片。
 
 复合值的模型：`Field.Append` 为真，`Field.Anchors` 按文档顺序给出每个参数；`Editable` 标出可编辑的纯 `(list …)`，变量引用与嵌套的 `(append …)` 只读。`ListInsert(fieldID, anchor, item)` 在锚定列表的右括号前插入一个条目，缩进跟随现有元素；`ListRemove(fieldID, anchor, item)` 删除第 `item` 项。`(cons …)` / `(cons* …)` 只有一个锚点，即尾部之前的逐项元素；删掉唯一一项时整条链折叠为尾部表达式。集合本身是 `(append …)` 时，`AddPackage` / `AddService` 落进最后一个可编辑的 `(list …)`，`RemoveItem` 从条目所在的列表删除。
 

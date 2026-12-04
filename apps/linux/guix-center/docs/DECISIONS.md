@@ -36,3 +36,7 @@
 5. `Plan.Post` 后置动作不自动套 time-machine；需要锁定的由调用方用 `plan.Timemachine` 包装。
 6. 密码框接线：`priv.Client.Ask` 回调阻塞作业 goroutine，app 暴露 `PasswordRequest`/`AnswerPassword` 给界面，事件 `PasswordNeeded` 触发弹窗。
 7. bundle 产物写 `<repo>/tmp/`；界面把 `tmp/` 从 git 面板过滤；`.gitignore` 建议以 Issue 形式提示（W7），不自动改用户文件。
+
+## A-18 集合类型推断：包集合的锚点（2026-12-04，用户裁决）
+
+包集合的唯一锚点是 `specifications->packages` / `specifications->manifest`；define 只是分组，不是类型声明。`(append …)` 里的裸字符串与未解析符号只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 头）且字符串是规格形态（无空格、无 `=`、`/`、`:`）时才算包，否则落字符串清单。理由：内核参数与固件这类裸数据混进包集合后，界面把它们渲染成包卡片，用户会在软件页看到 `nowatchdog`；类型判断必须看锚点与命名约定，不能看元素的字面形状。
