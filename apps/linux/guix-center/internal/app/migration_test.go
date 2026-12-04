@@ -70,6 +70,17 @@ func TestMigrationRepoLoads(t *testing.T) {
 			t.Error("%machine collection has no pairs")
 		}
 	}
+	// 复合值里的机器键：让我先看真机有哪些字段被扫描到。
+	for i := range m.Fields {
+		if refs := m.Fields[i].MachineRefsInComposite; len(refs) > 0 {
+			t.Logf("composite machine refs %s: %v", m.Fields[i].ID, refs)
+		}
+	}
+	for i := range m.Collections {
+		for _, ms := range m.Collections[i].MachineSlices {
+			t.Logf("machine slice %s: key=%s required=%v found=%v count=%d", m.Collections[i].ID, ms.Key, ms.Required, ms.Found, ms.Count)
+		}
+	}
 	// 列表形服务配置的可见条目数（环境变量服务约 40 对），只记录不断言。
 	for ci := range m.Collections {
 		c := &m.Collections[ci]

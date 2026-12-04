@@ -330,6 +330,14 @@
   "@fieldMachineRef": {
     "description": "机器引用字段的徽标"
   },
+  "fieldMachineRefsComposite": "引用机器键：{keys}",
+  "@fieldMachineRefsComposite": {
+    "description": "复合值内部引用的机器档案键只读标注"
+  },
+  "machineSliceProvided": "{n, plural, other {机器档案提供 # 项}}",
+  "@machineSliceProvided": {
+    "description": "集合里由机器档案提供的列表切片"
+  },
   "fieldMachineRefOpen": "打开机器板块",
   "@fieldMachineRefOpen": {
     "description": "机器引用字段跳转机器板块的按钮"

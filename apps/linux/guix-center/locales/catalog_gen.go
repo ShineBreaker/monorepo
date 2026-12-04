@@ -1878,6 +1878,36 @@ func (msgs Messages) FieldMachineRef() string {
 	return Catalog.Format(msgs.locale, "fieldMachineRef", nil)
 }
 
+// FieldMachineRefsComposite says "引用机器键：{keys}"
+// in the language the app shows.
+//
+// 复合值内部引用的机器档案键只读标注
+func FieldMachineRefsComposite(keys string) string {
+	return In(i18n.Locale()).FieldMachineRefsComposite(keys)
+}
+
+// FieldMachineRefsComposite says "引用机器键：{keys}"
+// in the language of msgs.
+//
+// 复合值内部引用的机器档案键只读标注
+func (msgs Messages) FieldMachineRefsComposite(keys string) string {
+	return Catalog.Format(msgs.locale, "fieldMachineRefsComposite", map[string]any{"keys": keys})
+}
+
+// MachineSliceProvided says "{n, plural, other {机器档案提供 # 项}}"
+// in the language the app shows.
+//
+// 集合里由机器档案提供的列表切片
+func MachineSliceProvided(n int) string { return In(i18n.Locale()).MachineSliceProvided(n) }
+
+// MachineSliceProvided says "{n, plural, other {机器档案提供 # 项}}"
+// in the language of msgs.
+//
+// 集合里由机器档案提供的列表切片
+func (msgs Messages) MachineSliceProvided(n int) string {
+	return Catalog.Format(msgs.locale, "machineSliceProvided", map[string]any{"n": n})
+}
+
 // FieldMachineRefOpen says "打开机器板块"
 // in the language the app shows.
 //

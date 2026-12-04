@@ -8,6 +8,46 @@ import (
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
+// machineRefsIn lists the machine archive keys a composite value reads, in
+// document order and without duplicates. It stops descending at a matching
+// call so the key's own quoted argument is not scanned as data. A value that
+// is not a call yields nil.
+func machineRefsIn(n *sexp.Node, data []byte) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]bool)
+	var walk func(*sexp.Node)
+	walk = func(node *sexp.Node) {
+		if node == nil {
+			return
+		}
+		if key, _, _, ok := machineRefOf(node, data); ok {
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, key)
+			}
+			return
+		}
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	walk(n)
+	return out
+}
+
+// machineListCount is the number of items in a machine archive list value,
+// 0 for a missing value or one that is not a list.
+func machineListCount(n *sexp.Node) int {
+	list := unwrapList(n)
+	if list == nil {
+		return 0
+	}
+	return len(dataNodes(list))
+}
+
 // machineArchive returns the %machine alist collection of the selected
 // machine file, nil when the repository has none. Load reads the archive
 // from the file the machine selector computes (W26); a repository without
@@ -67,6 +107,52 @@ func resolveMachineRefs(m *Model) {
 		default:
 			f.Value = value.Value
 			f.Type = machineValueType(f.Machine.Kind)
+		}
+	}
+	// An append anchor that reads a machine key as a list is a read-only
+	// slice of the field value, not an editable element list.
+	for i := range m.Fields {
+		f := &m.Fields[i]
+		if len(f.Anchors) == 0 {
+			continue
+		}
+		file := m.Files[f.File]
+		if file == nil {
+			continue
+		}
+		for j := range f.Anchors {
+			a := &f.Anchors[j]
+			key, required, _, ok := machineRefOf(a.Node, file.Data)
+			if !ok {
+				continue
+			}
+			slice := &MachineSlice{Key: key, Required: required}
+			if arch != nil {
+				slice.File = arch.File
+				if pi, ok := machinePairIndex(arch, key); ok {
+					slice.Found = true
+					slice.Count = machineListCount(arch.Pairs[pi].Value.Node)
+				}
+			}
+			a.Machine = slice
+		}
+	}
+	// Append arguments that read a machine key as a list are not items: the
+	// interface shows their size and leaves them out of the item edits.
+	for ci := range m.Collections {
+		c := &m.Collections[ci]
+		for i := range c.MachineSlices {
+			slice := &c.MachineSlices[i]
+			if arch == nil {
+				continue
+			}
+			slice.File = arch.File
+			pi, ok := machinePairIndex(arch, slice.Key)
+			if !ok {
+				continue
+			}
+			slice.Found = true
+			slice.Count = machineListCount(arch.Pairs[pi].Value.Node)
 		}
 	}
 }

@@ -320,6 +320,14 @@
   "@fieldMachineRef": {
     "description": "badge of a machine reference field"
   },
+  "fieldMachineRefsComposite": "Machine keys: {keys}",
+  "@fieldMachineRefsComposite": {
+    "description": "read-only annotation of machine archive keys inside a composite value"
+  },
+  "machineSliceProvided": "{n, plural, one {Provided by the machine profile: # item} other {Provided by the machine profile: # items}}",
+  "@machineSliceProvided": {
+    "description": "a list slice a collection reads from the machine profile"
+  },
   "fieldMachineRefOpen": "Open machine page",
   "@fieldMachineRefOpen": {
     "description": "button that jumps to the machine board"

@@ -389,6 +389,12 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.Groups = nil
 	col.foreign = scan.foreign
 	col.linked = scan.linked
+	if len(scan.machineSlices) > 0 {
+		col.MachineSlices = make([]MachineSlice, len(scan.machineSlices))
+		for i, ref := range scan.machineSlices {
+			col.MachineSlices[i] = MachineSlice{Key: ref.key, Required: ref.required}
+		}
+	}
 	return col, true
 }
 
@@ -1057,6 +1063,10 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 	// 编辑重定向到档案（见 Model.SetField）。识别不了就保持普通计算值。
 	if key, required, def, ok := machineRefOf(node, data); ok {
 		field.Machine = &MachineRef{Key: key, Required: required, Default: def}
+	} else {
+		// A composite value can still read machine keys inside itself, as
+		// (string-append "resume=" (machine-required 'swap-uuid)) does.
+		field.MachineRefsInComposite = machineRefsIn(node, data)
 	}
 	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
 	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
