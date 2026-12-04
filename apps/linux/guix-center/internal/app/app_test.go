@@ -102,7 +102,7 @@ func TestStageWriteRoundtrip(t *testing.T) {
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
-		if c.Kind == "packages" {
+		if c.Kind == "packages" && c.Inline {
 			collID = c.ID
 		}
 	}
@@ -161,7 +161,7 @@ func TestWriteDetectsExternalChange(t *testing.T) {
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
-		if c.Kind == "packages" {
+		if c.Kind == "packages" && c.Inline {
 			collID = c.ID
 		}
 	}
@@ -273,6 +273,9 @@ func TestServiceNames(t *testing.T) {
 	m := a.Model()
 	var services, toggles int
 	for _, c := range m.Collections {
+		if c.Inline {
+			continue
+		}
 		services += len(c.Services)
 	}
 	toggles = len(m.Toggles)
@@ -303,7 +306,7 @@ func TestServiceFieldInsertRoundtrip(t *testing.T) {
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
-		if c.Kind == "services" && len(c.Services) > 0 {
+		if c.Kind == "services" && len(c.Services) > 0 && c.Inline {
 			collID = c.ID
 		}
 	}
@@ -359,7 +362,7 @@ func TestServiceFieldCreateRecord(t *testing.T) {
 	m := a.Model()
 	var collID string
 	for _, c := range m.Collections {
-		if c.Kind == "services" && len(c.Services) > 0 {
+		if c.Kind == "services" && len(c.Services) > 0 && c.Inline {
 			collID = c.ID
 		}
 	}

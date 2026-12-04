@@ -24,6 +24,26 @@ func (m *Model) collection(id string) (*Collection, error) {
 	return &m.Collections[i], nil
 }
 
+// editCollection resolves a collection for editing: an environment-level
+// (packages …)/(services …) view holds no bytes itself, so adds redirect
+// to its first inline member; everything else is itself.
+func (m *Model) editCollection(id string) (*Collection, error) {
+	c, err := m.collection(id)
+	if err != nil {
+		return nil, err
+	}
+	if c.Inline || len(c.linked) == 0 {
+		return c, nil
+	}
+	for _, ref := range c.linked {
+		member := defineID(ref.file, ref.name)
+		if j := m.collectionIndex(member); j >= 0 && m.Collections[j].Inline {
+			return &m.Collections[j], nil
+		}
+	}
+	return c, nil
+}
+
 func (m *Model) field(id string) (*Field, error) {
 	i := m.fieldIndex(id)
 	if i < 0 {
@@ -68,7 +88,7 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 	if err := validatePackageSpec(spec); err != nil {
 		return nil, err
 	}
-	c, err := m.collection(collID)
+	c, err := m.editCollection(collID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +152,7 @@ func packageItemsAreStrings(c *Collection) bool {
 }
 
 func (m *Model) addString(collID, value string) ([]Change, error) {
-	c, err := m.collection(collID)
+	c, err := m.editCollection(collID)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +214,7 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 }
 
 func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
-	c, err := m.collection(collID)
+	c, err := m.editCollection(collID)
 	if err != nil {
 		return nil, err
 	}

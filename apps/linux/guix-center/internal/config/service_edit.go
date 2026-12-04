@@ -38,7 +38,26 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 
 	entry := c.Services[index]
 	if c.foreignNode(entry) {
-		return nil, fmt.Errorf("第 %d 个服务条目来自符号引用的模块集合，请在该 define 里编辑: %w", index, errs.ErrUnsupportedShape)
+		// 重定向：找出定义该条目的模块集合，在其内部按序号重新索引。
+		target := serviceOwner(m, c, entry)
+		if target == "" {
+			return nil, fmt.Errorf("第 %d 个服务条目来自符号引用的模块集合，请在该 define 里编辑: %w", index, errs.ErrUnsupportedShape)
+		}
+		inner, err := m.collection(target)
+		if err != nil {
+			return nil, err
+		}
+		innerIndex := -1
+		for i, se := range inner.Services {
+			if se == entry {
+				innerIndex = i
+				break
+			}
+		}
+		if innerIndex < 0 {
+			return nil, fmt.Errorf("第 %d 个服务条目在 %s 里定位失败: %w", index, target, errs.ErrUnsupportedShape)
+		}
+		return m.SetServiceField(target, innerIndex, configType, field, value)
 	}
 	forms := entry.Forms()
 	if len(forms) < 2 || entry.Head() != "service" || forms[1].Kind != sexp.Symbol {
@@ -234,6 +253,24 @@ func validSchemeName(name string) bool {
 	}
 	node := forms[0]
 	return node.Kind == sexp.Symbol && node.Start == 0 && node.End == len(name)
+}
+
+// serviceOwner names the inline collection one foreign entry belongs to:
+// the first linked define whose collection holds the entry node itself.
+func serviceOwner(m *Model, c *Collection, entry *sexp.Node) string {
+	for _, ref := range c.linked {
+		id := defineID(ref.file, ref.name)
+		j := m.collectionIndex(id)
+		if j < 0 {
+			continue
+		}
+		for _, se := range m.Collections[j].Services {
+			if se == entry {
+				return id
+			}
+		}
+	}
+	return ""
 }
 
 // parseServiceFieldValue reads value as one Scheme form. The whole input

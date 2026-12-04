@@ -178,6 +178,9 @@ func (s AppSource) Collections() []Collection {
 		if col.Kind != config.Packages && col.Kind != config.Services {
 			continue
 		}
+		if col.Inline {
+			continue // 环境级视图已展示同一批条目，模块 define 副本隐藏
+		}
 		out = append(out, s.collectionVM(col, installed))
 	}
 	return out
@@ -372,7 +375,7 @@ func (s AppSource) SectionCollections(id string) []Collection {
 	}
 	var out []Collection
 	for _, col := range m.Collections {
-		if col.Descriptor != id {
+		if col.Descriptor != id || col.Inline {
 			continue
 		}
 		out = append(out, s.collectionVM(col, installedNames(s.App.Snapshot())))
