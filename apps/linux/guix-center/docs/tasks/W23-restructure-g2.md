@@ -4,7 +4,9 @@
 
 接 W22（目录重组）。按 `docs/design/STRUCTURE.md` S9：每文件 use-modules 恰好覆盖本文件符号，不多不少；use-package-modules/use-service-modules 全部展开；home.scm/linux-cachyos.scm 等被 load 的文件同样自足。配置仓库 `/home/brokenshine/Projects/dotfiles/guix/Guix-configs` 的 migration/pure-scheme 分支。
 
-**先决条件：W22 已合并**。动手前先 `git pull`（本地 fetch+merge）或确认工作树里是 lib/ 新布局；若仍是 modules/ 旧布局，停止并报告协调者。
+**先决条件：W22 已完成**（db274d61，lib/ 新布局已就位，derivation 已验证一致）。
+
+顺手先做一件小事并单独提交：`source/files/kernel/AGENTS.md` 搬到 `files/kernel/AGENTS.md`，正文里的路径引用改写为新布局（linux-cachyos.scm 在 lib/shared/、机器档案与 trim/defconfig/patches 在 files/kernel/）。提交信息 `docs(kernel): AGENTS 随文件树搬迁并更新路径`。
 
 ## 已有资产
 
