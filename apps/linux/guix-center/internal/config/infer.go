@@ -235,21 +235,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	}
 	switch {
 	case allStrings(items):
-		c := &Collection{
-			ID:     defineID(rel, define),
-			Kind:   Strings,
-			File:   rel,
-			Define: define,
-			Node:   list,
-			Title:  titleFor(doc, define),
-			Doc:    doc,
-		}
-		for _, item := range items {
-			if v, ok := item.Value(); ok {
-				c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
-			}
-		}
-		c.Groups = groupsFor(list)
+		c := stringsCollection(rel, define, list, items, doc)
 		return c, true
 	case allPairs(items):
 		return alistCollection(rel, define, list, doc)
@@ -258,7 +244,13 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	case m.allFileSystemSymbols(rel, items):
 		return fileSystemsCollection(rel, define, list, doc), true
 	case allSymbols(items):
-		return packageSymbolCollection(rel, define, list, doc)
+		// A list of package variables is a package collection only under a
+		// -packages define; else it is plain data, such as the firmware
+		// symbols of (firmware %system-firmware).
+		if anchorReadsPackages(define) {
+			return packageSymbolCollection(rel, define, list, doc)
+		}
+		return stringsCollection(rel, define, list, items, doc), true
 	case allKind(items, isServiceForm):
 		return servicesCollection(rel, define, list, items, doc), true
 	case allKind(items, isUserAccountForm):
@@ -281,7 +273,9 @@ func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, 
 		switch item.Kind {
 		case sexp.String:
 			v, ok := item.Value()
-			if !ok {
+			// The specification list is the anchor, so its entries are
+			// packages as written; a string with whitespace is not one.
+			if !ok || strings.ContainsAny(v, " \t\r\n") {
 				return nil, false
 			}
 			c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
@@ -295,6 +289,36 @@ func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, 
 	return c, true
 }
 
+// stringsCollection is a list of plain data the model reads one entry per
+// line: the strings of (list "a" …) and the symbols of (list a b), which
+// the interface shows by name.
+func stringsCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) *Collection {
+	c := &Collection{
+		ID:     defineID(rel, define),
+		Kind:   Strings,
+		File:   rel,
+		Define: define,
+		Node:   list,
+		Title:  titleFor(doc, define),
+		Doc:    doc,
+	}
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		value := item.Text
+		if v, ok := item.Value(); ok {
+			value = v
+		}
+		switch item.Kind {
+		case sexp.String, sexp.Symbol:
+			c.Items = append(c.Items, sexp.Item{Value: value, Node: item})
+		}
+	}
+	c.Groups = groupsFor(list)
+	return c
+}
+
 func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
 	return packageCollection(rel, define, list, dataNodes(list), doc)
 }
@@ -306,10 +330,11 @@ func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*
 // same rules, up to symbolDepthLimit deep. An unresolved symbol, a
 // (map …) or a (let …) argument stays a read-only part. kind names the
 // collection a caller already knows, "" to infer it from the elements or,
-// when they are none, from the define name. A value of unresolved symbols
-// only is not a collection, because it holds nothing the model can read.
+// when they are none, from the define name. Elements that are plain data
+// instead of services or packages make a strings collection. A value the
+// model cannot read at all is not a collection.
 func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind Kind, doc string) (*Collection, bool) {
-	scan := m.scanAppendValue(rel, list, 0, make(map[string]bool))
+	scan := m.scanAppendValue(rel, appendAnchor(define, kind), list, 0, make(map[string]bool))
 	if scan == nil || !scan.readable {
 		return nil, false
 	}
@@ -331,6 +356,8 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 		col = c
 	case FileSystems:
 		col = fileSystemsCollection(rel, define, list, doc)
+	case Strings:
+		col = stringsCollection(rel, define, list, scan.elements(Strings), doc)
 	default:
 		return nil, false
 	}
@@ -338,6 +365,17 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.foreign = scan.foreign
 	col.linked = scan.linked
 	return col, true
+}
+
+// appendAnchor is the name that decides whether a bare string reads as a
+// package. A collection a field holds has no define name: the environment
+// (packages …) entry is the specification anchor itself, so it takes the
+// field head.
+func appendAnchor(define string, kind Kind) string {
+	if define != "" || kind != Packages {
+		return define
+	}
+	return "packages"
 }
 
 // collectionKindFromName reads the kind out of the conventional define

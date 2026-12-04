@@ -4,7 +4,11 @@
 
 package config
 
-import "github.com/shinebreaker/guix-center/internal/sexp"
+import (
+	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
 
 // scanKind is what one element of a collection value is.
 type scanKind int
@@ -12,8 +16,9 @@ type scanKind int
 const (
 	scanUnknown    scanKind = iota // a form whose kind the model cannot tell
 	scanService                    // (service …) or (simple-service …)
-	scanPackage                    // a package spec string or a package variable
+	scanPackage                    // a package specification or a package variable of a packages collection
 	scanFileSystem                 // a (file-system …) record or a reference to one
+	scanString                     // a string or symbol that is plain data, not any of the above
 )
 
 // appendScan is what an append-style or list value yields as a collection:
@@ -79,22 +84,42 @@ func (s *appendScan) singleKind() scanKind {
 }
 
 func (s *appendScan) collectionKind(define string) Kind {
-	switch s.singleKind() {
-	case scanService:
-		return Services
-	case scanPackage:
-		return Packages
-	case scanFileSystem:
-		return FileSystems
+	if kind := kindOfScan(s.singleKind()); kind != "" {
+		return kind
 	}
-	return collectionKindFromName(define)
+	// The elements disagree or the model could read none of them: the
+	// define name decides, then a specifications anchor and plain data.
+	if kind := collectionKindFromName(define); kind != "" {
+		return kind
+	}
+	if s.hasKind(scanPackage) {
+		return Packages
+	}
+	if s.hasKind(scanString) {
+		return Strings
+	}
+	return ""
+}
+
+// hasKind reports whether some element has this kind.
+func (s *appendScan) hasKind(k scanKind) bool {
+	if s == nil {
+		return false
+	}
+	for _, kind := range s.kinds {
+		if kind == k {
+			return true
+		}
+	}
+	return false
 }
 
 // conflicts reports whether an element contradicts the collection kind a
-// caller already knows. An unknown element does not.
+// caller already knows. An unknown element and a plain string or symbol do
+// not: they are no item of any other kind, they just are not packages.
 func (s *appendScan) conflicts(kind Kind) bool {
 	for _, k := range s.kinds {
-		if k == scanUnknown {
+		if k == scanUnknown || k == scanString {
 			continue
 		}
 		if kindOfScan(k) != kind {
@@ -112,6 +137,8 @@ func kindOfScan(k scanKind) Kind {
 		return Packages
 	case scanFileSystem:
 		return FileSystems
+	case scanString:
+		return Strings
 	}
 	return ""
 }
@@ -134,9 +161,10 @@ func (s *appendScan) elements(kind Kind) []*sexp.Node {
 // its elements, each simple-service argument is one service entry, a
 // specifications->packages argument gives its specs, a symbol argument is
 // resolved and read by the same rules, and any other argument ((map …),
-// (let …), a nested compound) stays a read-only part. depth and seen stop
-// a reference cycle.
-func (m *Model) scanAppendValue(rel string, list *sexp.Node, depth int, seen map[string]bool) *appendScan {
+// (let …), a nested compound) stays a read-only part. anchor names the
+// collection the value belongs to, which decides whether a bare string or
+// symbol is a package; depth and seen stop a reference cycle.
+func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, seen map[string]bool) *appendScan {
 	c := compoundOf(list)
 	if c == nil {
 		return nil
@@ -147,7 +175,7 @@ func (m *Model) scanAppendValue(rel string, list *sexp.Node, depth int, seen map
 		case a.head == "list" && a.editable:
 			s.readable = true
 			for _, item := range a.items {
-				s.add(item, m.scanElement(rel, item, depth, seen), false)
+				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
 			}
 		case a.head == "arg" && a.editable:
 			s.readable = true
@@ -158,7 +186,7 @@ func (m *Model) scanAppendValue(rel string, list *sexp.Node, depth int, seen map
 				s.add(item, scanPackage, false)
 			}
 		case a.node != nil && a.node.Kind == sexp.Symbol:
-			sub, ok := m.scanSymbol(rel, a.node, depth, seen)
+			sub, ok := m.scanSymbol(rel, anchor, a.node, depth, seen)
 			if !ok {
 				continue
 			}
@@ -174,7 +202,7 @@ func (m *Model) scanAppendValue(rel string, list *sexp.Node, depth int, seen map
 // scanSymbol reads the define a symbol names. It reports false for an
 // external or undefined symbol, for a value that is not a list of
 // elements, and for a symbol already on the reference chain.
-func (m *Model) scanSymbol(rel string, ref *sexp.Node, depth int, seen map[string]bool) (*appendScan, bool) {
+func (m *Model) scanSymbol(rel, anchor string, ref *sexp.Node, depth int, seen map[string]bool) (*appendScan, bool) {
 	if ref == nil || ref.Kind != sexp.Symbol {
 		return nil, false
 	}
@@ -190,7 +218,7 @@ func (m *Model) scanSymbol(rel string, ref *sexp.Node, depth int, seen map[strin
 		seen = make(map[string]bool)
 	}
 	seen[name] = true
-	sub := m.scanValue(rel, site.value, depth+1, seen)
+	sub := m.scanValue(rel, anchor, site.value, depth+1, seen)
 	delete(seen, name)
 	if sub == nil {
 		return nil, false
@@ -201,7 +229,7 @@ func (m *Model) scanSymbol(rel string, ref *sexp.Node, depth int, seen map[strin
 }
 
 // scanValue reads the value of a define.
-func (m *Model) scanValue(rel string, value *sexp.Node, depth int, seen map[string]bool) *appendScan {
+func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen map[string]bool) *appendScan {
 	if value == nil {
 		return nil
 	}
@@ -221,7 +249,7 @@ func (m *Model) scanValue(rel string, value *sexp.Node, depth int, seen map[stri
 		}
 		s := &appendScan{readable: true}
 		for _, item := range items {
-			s.add(item, m.scanElement(rel, item, depth, seen), false)
+			s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
 		}
 		return s
 	}
@@ -231,7 +259,7 @@ func (m *Model) scanValue(rel string, value *sexp.Node, depth int, seen map[stri
 	}
 	switch list.Head() {
 	case "append":
-		return m.scanAppendValue(rel, list, depth, seen)
+		return m.scanAppendValue(rel, anchor, list, depth, seen)
 	case "list", "list*", "cons", "cons*":
 	case "specifications->packages", "specifications->manifest":
 		s := &appendScan{readable: true}
@@ -245,15 +273,16 @@ func (m *Model) scanValue(rel string, value *sexp.Node, depth int, seen map[stri
 	}
 	s := &appendScan{readable: true}
 	for _, item := range dataNodes(list) {
-		s.add(item, m.scanElement(rel, item, depth, seen), false)
+		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
 	}
 	return s
 }
 
 // scanElement classifies one element of a literal list. A symbol that
-// names a define takes that define's kind; a symbol no define names is a
-// package variable, the way a package list names packages.
-func (m *Model) scanElement(rel string, item *sexp.Node, depth int, seen map[string]bool) scanKind {
+// names a define takes that define's kind. A bare string or a symbol no
+// define names is a package only in a packages collection: the anchor is
+// the specification list, not the string. Elsewhere it is plain data.
+func (m *Model) scanElement(rel, anchor string, item *sexp.Node, depth int, seen map[string]bool) scanKind {
 	switch {
 	case item == nil:
 		return scanUnknown
@@ -262,14 +291,41 @@ func (m *Model) scanElement(rel string, item *sexp.Node, depth int, seen map[str
 	case isFileSystemForm(item):
 		return scanFileSystem
 	case item.Kind == sexp.String:
-		return scanPackage
+		if value, ok := item.Value(); ok && anchorReadsPackages(anchor) && packageSpecText(value) {
+			return scanPackage
+		}
+		return scanString
 	case item.Kind == sexp.Symbol:
-		if sub, ok := m.scanSymbol(rel, item, depth, seen); ok {
+		if sub, ok := m.scanSymbol(rel, anchor, item, depth, seen); ok {
 			return sub.singleKind()
 		}
-		return scanPackage
+		if anchorReadsPackages(anchor) {
+			return scanPackage
+		}
+		return scanString
 	}
 	return scanUnknown
+}
+
+// anchorReadsPackages reports whether a collection reads a bare string or
+// symbol as a package: the collection is the environment's (packages …)
+// field, or a define whose name carries the -packages suffix. A package
+// list that refers to another define keeps the referring collection's
+// name, because that define is the group the items belong to.
+func anchorReadsPackages(anchor string) bool {
+	lower := strings.ToLower(anchor)
+	if lower == "" {
+		return false
+	}
+	return lower == "packages" || strings.HasSuffix(lower, "-packages")
+}
+
+// packageSpecText reports whether a string has the shape of a
+// specifications entry: a package name or name@version, with no space,
+// no `=` and no `/` or `:`. Anything else reads as plain data, which is
+// what a kernel argument in the same (list …) is.
+func packageSpecText(text string) bool {
+	return text != "" && !strings.ContainsAny(text, " \t\r\n=:/")
 }
 
 // specificationItems are the elements of the quoted spec list of
