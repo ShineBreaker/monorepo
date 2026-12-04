@@ -268,6 +268,9 @@ func (m *Model) setField(id, value string) ([]Change, error) {
 	if f.Node == nil {
 		return nil, fmt.Errorf("%s 没有值节点: %w", id, errs.ErrUnsupportedShape)
 	}
+	if head := compositeHead(f.Node); head != "" {
+		return nil, fmt.Errorf("字段 %s 的值是 (%s …) 复合形式，替换会丢掉它引用的变量: %w", id, head, errs.ErrUnsupportedShape)
+	}
 	text, err := renderFieldValue(f, value)
 	if err != nil {
 		return nil, err
@@ -323,9 +326,52 @@ func renderFieldValue(f *Field, value string) (string, error) {
 			quoted = append(quoted, sexp.QuoteString(item))
 		}
 		return "(list " + strings.Join(quoted, " ") + ")", nil
+	case SymbolList:
+		items := splitStringList(value)
+		for _, item := range items {
+			if !validSymbolValue(item) {
+				return "", fmt.Errorf("%q 不是符号: %w", item, errs.ErrValidation)
+			}
+		}
+		return "(list " + strings.Join(items, " ") + ")", nil
 	default:
 		return sexp.QuoteString(value), nil
 	}
+}
+
+// validSymbolValue reports whether value can stand as one Scheme symbol
+// in a (list …): it must not contain the characters that start another
+// form or separate two.
+func validSymbolValue(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		switch r {
+		case ' ', '\t', '\r', '\n', '"', '\'', '`', ',', '(', ')', '[', ']', ';', '\\':
+			return false
+		}
+	}
+	return true
+}
+
+// compositeHeads are the constructors whose value composes a field from
+// other variables and lists. Replacing such a value whole would drop the
+// variables, so the field is left to source editing.
+var compositeHeads = map[string]bool{"append": true, "cons": true, "cons*": true}
+
+// compositeHead is the composite constructor a field value is built with,
+// quoted or not, "" when it is none.
+func compositeHead(n *sexp.Node) string {
+	list := unwrapList(n)
+	if list == nil {
+		return ""
+	}
+	head := list.Head()
+	if compositeHeads[head] {
+		return head
+	}
+	return ""
 }
 
 func splitStringList(value string) []string {
@@ -415,7 +461,7 @@ func normalizedFieldValue(typ ValueType, value string) (string, error) {
 			return "", fmt.Errorf("%q 不是整数: %w", value, errs.ErrValidation)
 		}
 		return trimmed, nil
-	case StringList:
+	case StringList, SymbolList:
 		return strings.Join(splitStringList(value), "\n"), nil
 	default:
 		return value, nil

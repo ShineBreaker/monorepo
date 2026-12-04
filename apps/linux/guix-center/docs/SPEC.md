@@ -96,6 +96,9 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 | 顶层 define 值为 `(list "a" …)` / `'("a" …)` | **字符串清单** | 变量名 | 增删 |
 | `(("k" . "v") …)` 或 `(list ("k" . "v") …)` | **键值表** | 变量名 | 改值、增删 |
 | `(operating-system (host-name …) (timezone …) (locale …) (kernel …) (kernel-arguments …) (firmware …) (bootloader …) …)` 的直接字段 | **系统字段** | 字段名 | 标量或清单编辑 |
+| 系统字段里 `(kernel linux)` 这类单符号值 | **枚举** | 字段名 | 选一个符号；选项由界面从频道索引填 |
+| 系统字段里 `(list a b …)` / `'(a b …)` 且元素全是符号，如 `(firmware (list linux-firmware))` | **符号清单** | 字段名 | 按行编辑每个符号，渲染回 `(list a b …)` |
+| 字段值是 `(append …)`、`(cons …)` 或 `(cons* …)` | **复合值** | 字段名 | 拒绝替换（`ErrUnsupportedShape`），引导到源码编辑 |
 | `(users (cons* (user-account …) …))` | **用户账户** | 用户名 | 补充组多选、shell |
 | `(channel (name …) (url …) …)` 列表（频道文件） | **频道** | 频道名 | 增（用目录给的片段）删 |
 | `(use-modules …)` | **导入** | 无 | 添加服务时自动补齐、去重 |
