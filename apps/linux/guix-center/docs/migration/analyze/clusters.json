@@ -548,6 +548,18 @@
     "rationale": "dotfiles 的两种投放方式（xdg 配置片段、home-dotfiles 链接）同属 stow/声明式文件管理，SPEC §3.1 已预留 home/dotfiles.scm。"
   },
   {
+    "suggestion": "modules/repo.scm",
+    "defines": [],
+    "new_defines": [
+      {
+        "name": "%repo-root",
+        "source": "docs/design/RUNTIME-PATHS.md:机制设计 1",
+        "note": "(%repo-root)：优先 getenv GUIX_CONFIG_ROOT，回退 (dirname (dirname (current-filename)))，纯 Guile，入口第 0 步 load"
+      }
+    ],
+    "rationale": "阶段 2 的路径参数化落点：全部 local-file 与 channel.lock 读取经它拼接，消除词法位置依赖；独立成文件避免与机器档案数据混在一起（execution-log E4）。"
+  },
+  {
     "suggestion": "modules/machines.scm",
     "defines": [],
     "new_defines": [

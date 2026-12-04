@@ -78,6 +78,8 @@ type define struct {
 	Name     string
 	Line     int
 	EndLine  int
+	start    int
+	end      int
 	Kind     string
 	Refs     []string
 	External []string
@@ -114,6 +116,8 @@ type mapJSON struct {
 	Loads            []loadRef    `json:"loads"`
 	Homed            homedRef     `json:"homed"`
 	Structure        structure    `json:"structure"`
+	PathForms        []pathForm   `json:"path_forms"`
+	LocalFiles       []localSite  `json:"local_file_sites"`
 }
 
 // cluster is one proposed module file. clusters.json is hand written; the
@@ -150,6 +154,7 @@ type sourceInfo struct {
 	UnresolvedMachine bool   `json:"machine_symbols_treated_external"`
 	ClusterNoMiss     bool   `json:"clusters_cover_all_defines_once"`
 	ClusteredDefines  int    `json:"clustered_defines"`
+	InformationFile   string `json:"information_file"`
 	NewDefines        int    `json:"new_define_count"`
 }
 
@@ -181,6 +186,38 @@ type structure struct {
 	HomeSecs     []sectionRef   `json:"home_services"`
 	Helpers      []string       `json:"helpers"`
 	Packages     []packageEntry `json:"package_entries"`
+}
+
+// pathForm is one (load …) or (include …): both resolve at read time,
+// relative to the directory of the file that contains the form, so where the
+// text lives decides what is read.
+type pathForm struct {
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Form     string `json:"form"`
+	Arg      string `json:"arg"`
+	Static   bool   `json:"static"`
+	Guarded  bool   `json:"guarded"`
+	Context  string `json:"context"`
+	Resolves string `json:"resolves_to,omitempty"`
+	Reach    string `json:"resolved_at"`
+	Planned  string `json:"planned,omitempty"`
+	Note     string `json:"note,omitempty"`
+}
+
+// localSite is one (local-file …) call site. local-file takes its base from
+// the source file the form is read from, so a moved form reads a different
+// directory unless the path is absolute.
+type localSite struct {
+	Line     int    `json:"line"`
+	Define   string `json:"define"`
+	Arg      string `json:"arg"`
+	Static   bool   `json:"static"`
+	Kind     string `json:"kind"`
+	Resolves string `json:"resolves_to,omitempty"`
+	RepoRel  string `json:"repo_rel,omitempty"`
+	Planned  string `json:"planned,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // chunkRef is one argument of the field's top-level (append …): the coarse
@@ -335,6 +372,43 @@ func main() {
 	}
 	m.Structure.Helpers = []string{"home-daemon-service", "root-daemon-service", "root-one-shot-service"}
 
+	// path facts: (load …) / (include …) in the entry and in information.scm,
+	// plus every (local-file …) site. These are the forms whose meaning
+	// depends on where their text lives.
+	baseDir := filepath.Dir(path)
+	m.PathForms = append(m.PathForms, pathFormsOf(src, filepath.Base(path), baseDir, lineOf)...)
+	infoPath := filepath.Join(baseDir, "..", "source", "information.scm")
+	if data, err := os.ReadFile(infoPath); err == nil {
+		if infoSrc, err := sexp.Parse(data); err == nil {
+			infoLine := func(off int) int { l, _ := infoSrc.LineCol(off); return l }
+			m.PathForms = append(m.PathForms, pathFormsOf(infoSrc, "source/information.scm", filepath.Dir(infoPath), infoLine)...)
+		} else {
+			fmt.Fprintln(os.Stderr, "analyze: information.scm:", err)
+		}
+	}
+	m.Source.InformationFile = infoPath
+	m.LocalFiles = localSites(src, defsRanges(defines), baseDir, lineOf)
+
+	// planned path rewrites (user ruling 2026-12-04: no lexical dependence).
+	repoRoot := filepath.Dir(baseDir)
+	for i := range m.LocalFiles {
+		lf := &m.LocalFiles[i]
+		if lf.Static && lf.Resolves != "" {
+			if rel, err := filepath.Rel(repoRoot, lf.Resolves); err == nil && !strings.HasPrefix(rel, "..") {
+				lf.RepoRel = rel
+				lf.Planned = `(local-file (string-append (%repo-root) "/` + rel + `"))`
+			}
+		} else if sk, ok := dynamicSketches[lf.Line]; ok {
+			lf.Planned, lf.Note = sk.Planned, sk.Note
+		}
+	}
+	for i := range m.PathForms {
+		key := m.PathForms[i].File + ":" + strconv.Itoa(m.PathForms[i].Line)
+		if rw, ok := pathRewrites[key]; ok {
+			m.PathForms[i].Planned, m.PathForms[i].Note = rw.Planned, rw.Note
+		}
+	}
+
 	// clusters: hand authored, merged so regeneration keeps them.
 	clustersPath := filepath.Join(filepath.Dir(out), "analyze", "clusters.json")
 	raw, err := os.ReadFile(clustersPath)
@@ -424,6 +498,175 @@ func main() {
 	for _, s := range m.Structure.HomeSecs {
 		fmt.Printf("%5d %-16s %s\n", s.Line, s.Head, s.Text)
 	}
+}
+
+// dynamicSketches are the two (local-file …) sites whose argument is a
+// computed path. The rewrite is hand written because it also changes the
+// machine profile's value semantics.
+var dynamicSketches = map[int]struct{ Planned, Note string }{
+	1551: {
+		`(local-file (string-append (%repo-root) "/" (machine-required 'tuned-dir) "/" name) #:recursive? #t)`,
+		"tuned-dir 的档案值改为仓库相对（source/files/tuned），并去掉 assume-source-relative-file-name：绝对路径不需要它。",
+	},
+	1632: {
+		`(local-file (string-append (%repo-root) "/dotfiles/mutable/tools/secrets/.local/share/secrets-encrypted/" name ".age"))`,
+		"密文目录在 dotfiles 子仓库内，按仓库根拼接；去掉 assume-source-relative-file-name。",
+	},
+}
+
+// pathRewrites are the planned rewrites for (load …) / (include …) forms.
+// (include …) takes a literal string: a computed argument fails in Guile 3.0.9
+// with "Wrong type argument in position 2 (expecting string)", so the
+// channel.lock read moves to primitive-load, which evaluates in the current
+// module and returns the last expression's value.
+var pathRewrites = map[string]struct{ Planned, Note string }{
+	"source/information.scm:23": {
+		`(primitive-load (string-append (%repo-root) "/source/channel.lock"))`,
+		"include 的参数必须是字面字符串（Guile 3.0.9 实测）；channel.lock 只有一个 (list …) 表达式，primitive-load 在当前模块求值并返回它，语义等价。",
+	},
+	"source/information.scm:15": {
+		"",
+		"守卫分支：迁移后机器档案固定就位，定为阶段 3 删除（execution-log E1）。",
+	},
+}
+
+// rawText returns the source bytes of a form, flattened and truncated, so a
+// computed path stays readable in the JSON.
+func rawText(src *sexp.Source, n *sexp.Node, max int) string {
+	if n == nil || n.Start < 0 || n.End > len(src.Data) || n.Start > n.End {
+		return ""
+	}
+	text := strings.Join(strings.Fields(string(src.Data[n.Start:n.End])), " ")
+	if len(text) > max {
+		text = text[:max] + "…"
+	}
+	return text
+}
+
+// defineRange is a define's byte range, used to attribute a form to its
+// enclosing define.
+type defineRange struct {
+	Name       string
+	Start, End int
+}
+
+func defsRanges(defs []*define) []defineRange {
+	var out []defineRange
+	for _, d := range defs {
+		out = append(out, defineRange{Name: d.Name, Start: d.start, End: d.end})
+	}
+	return out
+}
+
+func enclosingDefine(ranges []defineRange, off int) string {
+	for _, r := range ranges {
+		if off > r.Start && off < r.End {
+			return r.Name
+		}
+	}
+	return ""
+}
+
+// pathFormsOf collects (load …) and (include …) forms with the nearest
+// enclosing special form, so a guarded or nested load is visible as such.
+func pathFormsOf(src *sexp.Source, file, baseDir string, lineOf func(int) int) []pathForm {
+	var out []pathForm
+	var walk func(n *sexp.Node, ctx string)
+	walk = func(n *sexp.Node, ctx string) {
+		if n == nil {
+			return
+		}
+		if n.Kind == sexp.Quote && n.Prefix == "'" {
+			return
+		}
+		if n.Kind == sexp.List {
+			h := headOfForm(n)
+			switch h {
+			case "load", "include":
+				fs := n.Forms()
+				pf := pathForm{File: file, Line: lineOf(n.Start), Form: h, Context: ctx, Reach: "read-time, relative to the containing file"}
+				pf.Guarded = ctx != ""
+				if len(fs) > 1 {
+					arg := fs[1]
+					if arg.Kind == sexp.String {
+						v, _ := arg.Value()
+						pf.Arg = v
+						pf.Static = true
+						pf.Resolves = filepath.Clean(filepath.Join(baseDir, v))
+					} else {
+						pf.Arg = rawText(src, arg, 160)
+					}
+				}
+				out = append(out, pf)
+				return
+			}
+			next := ctx
+			if h == "unless" || h == "when" {
+				next = rawText(src, n.Forms()[1], 120)
+			}
+			for _, c := range n.Forms() {
+				walk(c, next)
+			}
+			return
+		}
+		for _, c := range n.Children {
+			walk(c, ctx)
+		}
+	}
+	for _, f := range src.Root.Forms() {
+		walk(f, "")
+	}
+	return out
+}
+
+// localSites collects every (local-file …) call site with the define that owns
+// it and the directory it resolves against today.
+func localSites(src *sexp.Source, ranges []defineRange, baseDir string, lineOf func(int) int) []localSite {
+	var out []localSite
+	var walk func(n *sexp.Node)
+	walk = func(n *sexp.Node) {
+		if n == nil {
+			return
+		}
+		if n.Kind == sexp.Quote && n.Prefix == "'" {
+			return
+		}
+		if n.Kind == sexp.List && headOfForm(n) == "local-file" {
+			fs := n.Forms()
+			ls := localSite{Line: lineOf(n.Start), Define: enclosingDefine(ranges, n.Start), Kind: "dynamic"}
+			if len(fs) > 1 {
+				arg := fs[1]
+				switch {
+				case arg.Kind == sexp.String:
+					v, _ := arg.Value()
+					ls.Arg = v
+					ls.Static = true
+					ls.Resolves = filepath.Clean(filepath.Join(baseDir, v))
+					switch {
+					case strings.HasPrefix(v, "../source/"):
+						ls.Kind = "repo-source"
+					case strings.HasPrefix(v, "../dotfiles/"):
+						ls.Kind = "repo-dotfiles"
+					default:
+						ls.Kind = "tangle-asset"
+					}
+				case arg.Kind == sexp.List:
+					ls.Arg = "(" + headOfForm(arg) + " …)"
+					ls.Kind = "dynamic"
+				default:
+					ls.Arg = arg.Text
+				}
+			}
+			out = append(out, ls)
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	for _, f := range src.Root.Forms() {
+		walk(f)
+	}
+	return out
 }
 
 // machineModules says which proposed module file consumes which
@@ -829,7 +1072,7 @@ func collectDefines(src *sexp.Source) ([]*define, []string) {
 		if len(fs) < 2 {
 			continue
 		}
-		d := &define{Line: lineOf(f.Start), EndLine: lineOf(f.End)}
+		d := &define{Line: lineOf(f.Start), EndLine: lineOf(f.End), start: f.Start, end: f.End}
 		body := fs[2:]
 		switch fs[1].Kind {
 		case sexp.Symbol:
