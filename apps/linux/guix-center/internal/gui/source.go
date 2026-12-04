@@ -499,7 +499,7 @@ func (s AppSource) Fields(group string) []Field {
 		if len(f.Path) > 0 && (f.Path[0] == "service" || f.Path[0] == "file-system") {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
@@ -840,7 +840,7 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
 				continue
 			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
 		}
 		return out
 	}
@@ -855,7 +855,22 @@ func fieldVM(f config.Field) Field {
 		Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
 		Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f),
 		Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite,
+		Argv: argvOf(f),
 	}
+}
+
+// argvOf projects a forkexec start onto the page.
+func argvOf(f config.Field) *ForkexecArgv {
+	if f.Argv == nil {
+		return nil
+	}
+	out := &ForkexecArgv{
+		Program: ArgvValue{Text: f.Argv.Program.Text, Kind: f.Argv.Program.Kind, Editable: f.Argv.Program.Editable},
+	}
+	for _, arg := range f.Argv.Args {
+		out.Args = append(out.Args, ArgvValue{Text: arg.Text, Kind: arg.Kind, Editable: arg.Editable})
+	}
+	return out
 }
 
 // machineOf projects a configuration machine reference onto the page,
@@ -887,7 +902,7 @@ func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, col
 			continue
 		}
 		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
 			continue
 		}
 		kind := kindOfSchemaField(sf.Type, sf.Default)
@@ -1140,6 +1155,11 @@ func (s AppSource) SetServiceConfigPair(collID string, index, pair int, key, val
 // SetServiceConfigString 是 Actions 的接口实现。
 func (s AppSource) SetServiceConfigString(collID string, index, item int, value string) error {
 	return s.App.SetServiceConfigString(collID, index, item, value)
+}
+
+// SetForkexecArg 是 Actions 的接口实现。
+func (s AppSource) SetForkexecArg(fieldID string, index int, value string) error {
+	return s.App.SetForkexecArg(fieldID, index, value)
 }
 
 // ReplaceSnippet 是 Actions 的接口实现。

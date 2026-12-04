@@ -1950,6 +1950,34 @@ func (msgs Messages) FileSystemOptions() string {
 	return Catalog.Format(msgs.locale, "fileSystemOptions", nil)
 }
 
+// ForkexecProgram says "启动程序"
+// in the language the app shows.
+//
+// forkexec start 的程序行
+func ForkexecProgram() string { return In(i18n.Locale()).ForkexecProgram() }
+
+// ForkexecProgram says "启动程序"
+// in the language of msgs.
+//
+// forkexec start 的程序行
+func (msgs Messages) ForkexecProgram() string {
+	return Catalog.Format(msgs.locale, "forkexecProgram", nil)
+}
+
+// ForkexecArgvHint says "启动参数改动在下次部署后生效。"
+// in the language the app shows.
+//
+// 启动参数编辑的克制提示
+func ForkexecArgvHint() string { return In(i18n.Locale()).ForkexecArgvHint() }
+
+// ForkexecArgvHint says "启动参数改动在下次部署后生效。"
+// in the language of msgs.
+//
+// 启动参数编辑的克制提示
+func (msgs Messages) ForkexecArgvHint() string {
+	return Catalog.Format(msgs.locale, "forkexecArgvHint", nil)
+}
+
 // FieldMachineRefOpen says "打开机器板块"
 // in the language the app shows.
 //

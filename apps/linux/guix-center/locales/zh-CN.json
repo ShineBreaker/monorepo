@@ -350,6 +350,14 @@
   "@fileSystemOptions": {
     "description": "文件系统记录的挂载选项"
   },
+  "forkexecProgram": "启动程序",
+  "@forkexecProgram": {
+    "description": "forkexec start 的程序行"
+  },
+  "forkexecArgvHint": "启动参数改动在下次部署后生效。",
+  "@forkexecArgvHint": {
+    "description": "启动参数编辑的克制提示"
+  },
   "fieldMachineRefOpen": "打开机器板块",
   "@fieldMachineRefOpen": {
     "description": "机器引用字段跳转机器板块的按钮"

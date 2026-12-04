@@ -82,6 +82,10 @@ _避免_：机器配置、覆盖值（值只存在档案里）。
 文件系统集合里的一条 `(file-system …)`：挂载点、设备、类型与选项是摘要，记录内的设置按普通字段编辑。`(map …)` 从字面列表静态展开的记录只读，值来自模板与列表。
 _避免_：挂载表（那是整份 `file-systems` 字段）。
 
+**Forkexec Argv（启动参数）**
+shepherd start 的 `#~(make-forkexec-constructor (list 程序 参数…) #:关键字 …)` 拆出的程序与参数序列。程序只读显示可读路径与引用类型，字符串字面量参数可逐条改，插值与 file-append/local-file 引用只读；增删参数仍走代码片段。
+_避免_：命令行（那是整条 argv 的字符串拼法）。
+
 **Service Entry（服务条目）**
 服务集合里的一个元素：`(service TYPE …)` 或 `(simple-service 'name …)`。整条可启停。
 _避免_：守护进程（那是运行期的事）。

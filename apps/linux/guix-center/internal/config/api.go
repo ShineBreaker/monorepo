@@ -357,6 +357,12 @@ type Field struct {
 	// shows the keys as a read-only annotation and never edits them inline:
 	// the value stays a computed form.
 	MachineRefsInComposite []string
+	// Argv is the program and arguments of a
+	// #~(make-forkexec-constructor …) start value, nil for any other
+	// field. Only a string literal argument is editable: the interface
+	// rewrites its bytes inside the gexp and never adds or removes argv
+	// elements.
+	Argv *ForkexecArgv
 }
 
 // ListAnchor is one part of an append-style field value.
@@ -556,6 +562,16 @@ func (m *Model) ListInsert(fieldID string, anchor int, item string) ([]Change, e
 // of range is ErrNotFound.
 func (m *Model) ListRemove(fieldID string, anchor, item int) ([]Change, error) {
 	return m.listRemove(fieldID, anchor, item)
+}
+
+// SetForkexecArg replaces one string argument of a field whose value is a
+// #~(make-forkexec-constructor …) start. index addresses Args; the program
+// (index -1) is never edited. A string literal is written back as a quoted
+// string; an interpolation, a file-append/local-file reference and a start
+// of another shape are ErrUnsupportedShape. Adding or removing arguments
+// stays in the snippet editor. The change source is the start field's id.
+func (m *Model) SetForkexecArg(fieldID string, index int, value string) ([]Change, error) {
+	return m.setForkexecArg(fieldID, index, value)
 }
 
 // SetReplicaField sets one field of the template a replica collection

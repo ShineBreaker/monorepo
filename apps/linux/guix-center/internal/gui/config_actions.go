@@ -122,6 +122,13 @@ func (s *Shell) editServiceField(f Field, value string) {
 	_ = a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind))
 }
 
+// setForkexecArg 修改 forkexec start 的一个字符串参数。
+func (s *Shell) setForkexecArg(fieldID string, index int, value string) {
+	if a := s.act(); a != nil {
+		_ = a.SetForkexecArg(fieldID, index, value)
+	}
+}
+
 // setAlistValue 修改键值表一对的值（键不动）。
 func (s *Shell) setAlistValue(collID string, i int, value string) {
 	if a := s.act(); a != nil {
