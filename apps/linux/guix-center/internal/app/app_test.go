@@ -372,3 +372,87 @@ func TestServiceFieldCreateRecord(t *testing.T) {
 		t.Fatal("model lost")
 	}
 }
+
+func TestKernelArgumentsEdit(t *testing.T) {
+	root := writeFixture(t)
+	// give the fixture kernel arguments
+	data, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	text := strings.Replace(string(data), "(host-name \"fixture\")", "(host-name \"fixture\")\n    (kernel-arguments (list \"quiet\" \"splash\"))", 1)
+	if err := os.WriteFile(filepath.Join(root, "config.scm"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var fieldID string
+	for _, f := range m.Fields {
+		if strings.Contains(f.ID, "kernel-arguments") {
+			fieldID = f.ID
+			if f.Type != "string-list" {
+				t.Errorf("kernel-arguments type = %q, want string-list", f.Type)
+			}
+			if f.Value != "quiet\nsplash" {
+				t.Errorf("value = %q", f.Value)
+			}
+		}
+	}
+	if fieldID == "" {
+		t.Fatal("kernel-arguments field not inferred")
+	}
+	if err := a.SetField(fieldID, "quiet\nsplash\nnet.ifnames=0"); err != nil {
+		t.Fatalf("SetField: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	if !strings.Contains(string(out), `"net.ifnames=0"`) {
+		t.Errorf("written file lacks new item:\n%s", out)
+	}
+	if !strings.Contains(string(out), `(list "quiet" "splash" "net.ifnames=0")`) {
+		t.Errorf("list shape unexpected:\n%s", out)
+	}
+}
+
+func TestFirmwareSymbolListEdit(t *testing.T) {
+	root := writeFixture(t)
+	data, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	text := strings.Replace(string(data), "(host-name \"fixture\")", "(host-name \"fixture\")\n    (firmware (list linux-firmware))", 1)
+	if err := os.WriteFile(filepath.Join(root, "config.scm"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := a.Model()
+	var fieldID, typ string
+	for _, f := range m.Fields {
+		if strings.HasSuffix(f.ID, "/firmware") {
+			fieldID, typ = f.ID, string(f.Type)
+		}
+	}
+	if fieldID == "" {
+		t.Fatal("firmware field not inferred")
+	}
+	if typ != "symbol-list" {
+		t.Fatalf("firmware type = %q, want symbol-list", typ)
+	}
+	if err := a.SetField(fieldID, "linux-firmware\namd-ucode"); err != nil {
+		t.Fatalf("SetField: %v", err)
+	}
+	if err := a.Write(); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
+	if !strings.Contains(string(out), "(list linux-firmware amd-ucode)") {
+		t.Errorf("written firmware wrong:\n%s", out)
+	}
+	if strings.Contains(string(out), `"linux-firmware"`) {
+		t.Error("symbols got quoted")
+	}
+}

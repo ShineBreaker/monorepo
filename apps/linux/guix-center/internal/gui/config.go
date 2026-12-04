@@ -296,7 +296,7 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 		} else if ui.Select(c, &v, f.Options).Disabled(!editable).Changed() {
 			commit(v)
 		}
-	case "string-list":
+	case "string-list", "symbol-list":
 		s.stringListEditor(c, f, commit)
 	default:
 		v := f.Value

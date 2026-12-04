@@ -315,7 +315,6 @@ func (s AppSource) Fields(group string) []Field {
 			vm.Kind = "enum"
 			vm.Options = s.kernelOptions(f.Value)
 		case "firmware":
-			vm.Kind = "string-list"
 			vm.Options = s.firmwareOptions()
 		}
 		out = append(out, vm)
