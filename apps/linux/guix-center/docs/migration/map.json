@@ -10,7 +10,8 @@
     "machine_symbols_treated_external": true,
     "clusters_cover_all_defines_once": true,
     "clustered_defines": 16,
-    "new_define_count": 74
+    "information_file": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/information.scm",
+    "new_define_count": 75
   },
   "defines": [
     {
@@ -1735,6 +1736,18 @@
         }
       ],
       "rationale": "dotfiles 的两种投放方式（xdg 配置片段、home-dotfiles 链接）同属 stow/声明式文件管理，SPEC §3.1 已预留 home/dotfiles.scm。"
+    },
+    {
+      "suggestion": "modules/repo.scm",
+      "defines": [],
+      "new_defines": [
+        {
+          "name": "%repo-root",
+          "source": "docs/design/RUNTIME-PATHS.md:机制设计 1",
+          "note": "(%repo-root)：优先 getenv GUIX_CONFIG_ROOT，回退 (dirname (dirname (current-filename)))，纯 Guile，入口第 0 步 load"
+        }
+      ],
+      "rationale": "阶段 2 的路径参数化落点：全部 local-file 与 channel.lock 读取经它拼接，消除词法位置依赖；独立成文件避免与机器档案数据混在一起（execution-log E4）。"
     },
     {
       "suggestion": "modules/machines.scm",
@@ -3468,5 +3481,224 @@
         "name": "kvmfr-linux-module"
       }
     ]
-  }
+  },
+  "path_forms": [
+    {
+      "file": "config.scm",
+      "line": 1,
+      "form": "load",
+      "arg": "../source/machines.scm",
+      "static": true,
+      "guarded": false,
+      "context": "",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/machines.scm",
+      "resolved_at": "read-time, relative to the containing file"
+    },
+    {
+      "file": "config.scm",
+      "line": 2,
+      "form": "load",
+      "arg": "../source/information.scm",
+      "static": true,
+      "guarded": false,
+      "context": "",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/information.scm",
+      "resolved_at": "read-time, relative to the containing file"
+    },
+    {
+      "file": "config.scm",
+      "line": 279,
+      "form": "load",
+      "arg": "../source/files/kernel/linux-cachyos.scm",
+      "static": true,
+      "guarded": false,
+      "context": "",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/files/kernel/linux-cachyos.scm",
+      "resolved_at": "read-time, relative to the containing file"
+    },
+    {
+      "file": "source/information.scm",
+      "line": 15,
+      "form": "load",
+      "arg": "(string-append (dirname (current-filename)) \"/machines.scm\")",
+      "static": false,
+      "guarded": true,
+      "context": "(defined? 'machine-ref)",
+      "resolved_at": "read-time, relative to the containing file",
+      "note": "守卫分支：迁移后机器档案固定就位，定为阶段 3 删除（execution-log E1）。"
+    },
+    {
+      "file": "source/information.scm",
+      "line": 23,
+      "form": "include",
+      "arg": "./channel.lock",
+      "static": true,
+      "guarded": false,
+      "context": "",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/channel.lock",
+      "resolved_at": "read-time, relative to the containing file",
+      "planned": "(primitive-load (string-append (%repo-root) \"/source/channel.lock\"))",
+      "note": "include 的参数必须是字面字符串（Guile 3.0.9 实测）；channel.lock 只有一个 (list …) 表达式，primitive-load 在当前模块求值并返回它，语义等价。"
+    }
+  ],
+  "local_file_sites": [
+    {
+      "line": 697,
+      "define": "%home",
+      "arg": "clipsync.scm",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/clipsync.scm",
+      "repo_rel": "tmp/clipsync.scm",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/clipsync.scm\"))"
+    },
+    {
+      "line": 708,
+      "define": "%home",
+      "arg": "../dotfiles/immutable/utilities/.local/bin/winapps-watchdog",
+      "static": true,
+      "kind": "repo-dotfiles",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/dotfiles/immutable/utilities/.local/bin/winapps-watchdog",
+      "repo_rel": "dotfiles/immutable/utilities/.local/bin/winapps-watchdog",
+      "planned": "(local-file (string-append (%repo-root) \"/dotfiles/immutable/utilities/.local/bin/winapps-watchdog\"))"
+    },
+    {
+      "line": 721,
+      "define": "%home",
+      "arg": "../source/files/flatpak/apps.list",
+      "static": true,
+      "kind": "repo-source",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/source/files/flatpak/apps.list",
+      "repo_rel": "source/files/flatpak/apps.list",
+      "planned": "(local-file (string-append (%repo-root) \"/source/files/flatpak/apps.list\"))"
+    },
+    {
+      "line": 780,
+      "define": "%home",
+      "arg": "../dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services",
+      "static": true,
+      "kind": "repo-dotfiles",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services",
+      "repo_rel": "dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services",
+      "planned": "(local-file (string-append (%repo-root) \"/dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services\"))"
+    },
+    {
+      "line": 858,
+      "define": "%home",
+      "arg": "logind-lock-bridge.scm",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/logind-lock-bridge.scm",
+      "repo_rel": "tmp/logind-lock-bridge.scm",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/logind-lock-bridge.scm\"))"
+    },
+    {
+      "line": 1444,
+      "define": "%system",
+      "arg": "./smartd.conf",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/smartd.conf",
+      "repo_rel": "tmp/smartd.conf",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/smartd.conf\"))"
+    },
+    {
+      "line": 1551,
+      "define": "%system",
+      "arg": "(assume-source-relative-file-name …)",
+      "static": false,
+      "kind": "dynamic",
+      "planned": "(local-file (string-append (%repo-root) \"/\" (machine-required 'tuned-dir) \"/\" name) #:recursive? #t)",
+      "note": "tuned-dir 的档案值改为仓库相对（source/files/tuned），并去掉 assume-source-relative-file-name：绝对路径不需要它。"
+    },
+    {
+      "line": 1632,
+      "define": "%system",
+      "arg": "(assume-source-relative-file-name …)",
+      "static": false,
+      "kind": "dynamic",
+      "planned": "(local-file (string-append (%repo-root) \"/dotfiles/mutable/tools/secrets/.local/share/secrets-encrypted/\" name \".age\"))",
+      "note": "密文目录在 dotfiles 子仓库内，按仓库根拼接；去掉 assume-source-relative-file-name。"
+    },
+    {
+      "line": 1667,
+      "define": "%system",
+      "arg": "./nm-dispatcher-trusted-connection",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/nm-dispatcher-trusted-connection",
+      "repo_rel": "tmp/nm-dispatcher-trusted-connection",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/nm-dispatcher-trusted-connection\"))"
+    },
+    {
+      "line": 1677,
+      "define": "%system",
+      "arg": "./nftables-reconcile",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/nftables-reconcile",
+      "repo_rel": "tmp/nftables-reconcile",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/nftables-reconcile\"))"
+    },
+    {
+      "line": 1684,
+      "define": "%system",
+      "arg": "./mihomo-run",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/mihomo-run",
+      "repo_rel": "tmp/mihomo-run",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/mihomo-run\"))"
+    },
+    {
+      "line": 1707,
+      "define": "%system",
+      "arg": "./nftables.conf",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/nftables.conf",
+      "repo_rel": "tmp/nftables.conf",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/nftables.conf\"))"
+    },
+    {
+      "line": 1811,
+      "define": "%system",
+      "arg": "./v4l2loopback.conf",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/v4l2loopback.conf",
+      "repo_rel": "tmp/v4l2loopback.conf",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/v4l2loopback.conf\"))"
+    },
+    {
+      "line": 2012,
+      "define": "%system",
+      "arg": "kanata-laptop.kbd",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/kanata-laptop.kbd",
+      "repo_rel": "tmp/kanata-laptop.kbd",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/kanata-laptop.kbd\"))"
+    },
+    {
+      "line": 2146,
+      "define": "%system",
+      "arg": "50-hibernate.rules",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/50-hibernate.rules",
+      "repo_rel": "tmp/50-hibernate.rules",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/50-hibernate.rules\"))"
+    },
+    {
+      "line": 2166,
+      "define": "%system",
+      "arg": "./mount_options.conf",
+      "static": true,
+      "kind": "tangle-asset",
+      "resolves_to": "/home/brokenshine/Projects/dotfiles/guix/Guix-configs/tmp/mount_options.conf",
+      "repo_rel": "tmp/mount_options.conf",
+      "planned": "(local-file (string-append (%repo-root) \"/tmp/mount_options.conf\"))"
+    }
+  ]
 }
