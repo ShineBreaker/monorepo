@@ -294,6 +294,24 @@ func (a *App) SetField(id, value string) error {
 	return a.stage(m.SetField(id, value))
 }
 
+// AddString 向字符串集合或副本集合的实例清单追加一项。
+func (a *App) AddString(collID, item string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.AddString(collID, item))
+}
+
+// SetReplicaField 编辑循环生成集合的模板字段（作用于全部实例）。
+func (a *App) SetReplicaField(collID, configType, field, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.SetReplicaField(collID, configType, field, value))
+}
+
 // SetServiceField edits one field of one service entry, inserting the
 // field or creating the configuration record when it is not there yet.
 func (a *App) SetServiceField(collID string, index int, configType, field, value string) error {

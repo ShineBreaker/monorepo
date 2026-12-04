@@ -177,10 +177,69 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 				s.router.Push("/config/files?path=" + collectionFile(col))
 			}
 		})
-		if col.Kind == "packages" {
+		switch {
+		case col.Kind == "packages":
 			s.packageGrid(c, col)
-		} else {
+		case col.Replica != nil:
+			s.replicaEditor(c, col)
+		default:
 			s.itemList(c, col, kind)
+		}
+	})
+}
+
+// replicaEditor 渲染循环生成集合：实例名只读列出（可增删），共享模板
+// 的字段在下面编辑，改动作用于全部实例。
+func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(4, 0, 0, 0).Children(func() {
+			ui.Text(c, locales.ReplicaTitle(col.Replica.Var)).FontSize(11).Bold().TextColor(t.Accent)
+			ui.Divider(c).Grow(1)
+		})
+		for i, name := range col.Replica.Instances {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 14).Children(func() {
+				ui.Text(c, name).FontSize(13)
+				ui.Row(c).Grow(1)
+				if ui.Button(c, locales.ActionRemove()).Clicked() {
+					s.removeItem(col.ID, i)
+				}
+			})
+		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(2, 0, 2, 14).Children(func() {
+			key := col.ID + "#add"
+			if s.config.listInputs == nil {
+				s.config.listInputs = map[string]string{}
+			}
+			text := s.config.listInputs[key]
+			input := ui.TextInput(c, &text).FillWidth()
+			input.Placeholder(locales.ListAddPlaceholder())
+			if input.Changed() {
+				s.config.listInputs[key] = text
+			}
+			if ui.Button(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
+				if a := s.act(); a != nil {
+					_ = a.AddString(col.ID, strings.TrimSpace(text))
+				}
+				s.config.listInputs[key] = ""
+			}
+		})
+		fields := s.src.ReplicaFields(col.ID)
+		if len(fields) > 0 {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 0, 0, 0).Children(func() {
+				ui.Text(c, locales.ReplicaTemplate()).FontSize(11).Bold().TextColor(t.Accent)
+				ui.Divider(c).Grow(1)
+			})
+			for _, f := range fields {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(2, 0, 2, 14).Children(func() {
+					ui.Column(c).Width(200).Shrink(0).Children(func() {
+						ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+					})
+					ui.Column(c).Grow(1).Children(func() {
+						s.fieldEditor(c, f)
+					})
+				})
+			}
 		}
 	})
 }
@@ -423,12 +482,17 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 		return
 	}
 	serviceField := f.ServiceColl != ""
-	editable := f.IsSet || f.ID != "" || serviceField
-	// 编辑动作：服务字段走插入语义，其余走字段 id 的替换。
+	editable := f.IsSet || f.ID != "" || serviceField || f.ReplicaColl != ""
+	// 编辑动作：服务字段走插入语义，副本模板走模板编辑，其余走字段 id 的替换。
 	commit := func(value string) {
-		if serviceField {
+		switch {
+		case serviceField:
 			s.editServiceField(f, value)
-		} else {
+		case f.ReplicaColl != "":
+			if a := s.act(); a != nil {
+				_ = a.SetReplicaField(f.ReplicaColl, f.ConfigType, f.Title, value)
+			}
+		default:
 			s.setFieldText(f.ID, value)
 		}
 	}

@@ -1951,3 +1951,31 @@ func AnchorReadonly() string { return In(i18n.Locale()).AnchorReadonly() }
 func (msgs Messages) AnchorReadonly() string {
 	return Catalog.Format(msgs.locale, "anchorReadonly", nil)
 }
+
+// ReplicaTitle says "实例（按 {var} 循环生成）"
+// in the language the app shows.
+//
+// 副本集合实例标题
+func ReplicaTitle(var_ string) string { return In(i18n.Locale()).ReplicaTitle(var_) }
+
+// ReplicaTitle says "实例（按 {var} 循环生成）"
+// in the language of msgs.
+//
+// 副本集合实例标题
+func (msgs Messages) ReplicaTitle(var_ string) string {
+	return Catalog.Format(msgs.locale, "replicaTitle", map[string]any{"var": var_})
+}
+
+// ReplicaTemplate says "共享模板"
+// in the language the app shows.
+//
+// 副本集合模板字段标题
+func ReplicaTemplate() string { return In(i18n.Locale()).ReplicaTemplate() }
+
+// ReplicaTemplate says "共享模板"
+// in the language of msgs.
+//
+// 副本集合模板字段标题
+func (msgs Messages) ReplicaTemplate() string {
+	return Catalog.Format(msgs.locale, "replicaTemplate", nil)
+}

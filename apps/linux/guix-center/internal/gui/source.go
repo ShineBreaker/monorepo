@@ -194,6 +194,13 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
 	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs)}
+	if col.Replica != nil {
+		instances := make([]string, len(col.Items))
+		for i, it := range col.Items {
+			instances[i] = it.Value
+		}
+		vm.Replica = &Replica{Var: col.Replica.Var, Instances: instances}
+	}
 	switch col.Kind {
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
@@ -695,6 +702,31 @@ func (s AppSource) PackageDetails(name string) *PackageInfo {
 		}
 	}
 	return nil
+}
+
+// ReplicaFields 是循环生成集合的模板字段（循环变量位除外）。
+func (s AppSource) ReplicaFields(collID string) []Field {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	col, err := m.Collection(collID)
+	if err != nil || col.Replica == nil {
+		return nil
+	}
+	var out []Field
+	for _, f := range m.Fields {
+		if len(f.Path) < 4 || f.Path[0] != "replica" || f.Path[1] != col.Define {
+			continue
+		}
+		out = append(out, Field{
+			ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc,
+			Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
+			Opaque: f.Opaque, LoopVar: f.LoopVar,
+			ReplicaColl: collID, ConfigType: f.Path[2],
+		})
+	}
+	return out
 }
 
 // ServiceFields 列出某集合里某条服务的配置字段：schema（channeldb

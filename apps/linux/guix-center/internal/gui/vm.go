@@ -86,6 +86,15 @@ type Collection struct {
 	Doc      string
 	Groups   []ItemGroup
 	Count    int
+	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
+	// 实例清单可增删。非循环生成为 nil。
+	Replica *Replica
+}
+
+// Replica is the view of a loop-generated collection.
+type Replica struct {
+	Var       string   // the loop variable (tty)
+	Instances []string // instance names in list order
 }
 
 // ItemGroup is a ";; 分类" group inside a collection.
@@ -119,6 +128,10 @@ type Field struct {
 	Kind    string   // bool, int, string, enum, string-list
 	IsSet   bool     // false: the value shown is the schema's default, not written yet
 	Opaque  bool     // the default is a reference or computation: read-only
+	LoopVar bool     // replica templates: the field carries the loop variable
+	// ReplicaColl 非空时这个字段是循环生成集合的模板字段，
+	// 编辑走 SetReplicaField 而不是 SetField。
+	ReplicaColl string
 	// 服务字段的归属；空表示这是配置页的普通字段。
 	ServiceColl  string
 	ServiceIndex int
@@ -182,6 +195,8 @@ type Source interface {
 	// in one collection (index across groups), nil when it has no
 	// configuration or is not written yet.
 	ServiceFields(collID string, index int) []Field
+	// ReplicaFields lists a replica collection's template fields.
+	ReplicaFields(collID string) []Field
 	// Issues lists what the model flagged while loading: broken
 	// descriptors, layout suggestions. Empty when the load was clean.
 	Issues() []Issue
@@ -265,12 +280,16 @@ type Actions interface {
 	Refresh()
 	RunSearch(kind, query string) error
 	AddPackage(coll, spec string) error
+	// AddString appends one item to a strings or replica instance list.
+	AddString(coll, item string) error
 	AddService(coll, module, name string, needsConfig bool) error
 	AddChannel(snippet string) error
 	RemoveItem(coll string, i int) error
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error
+	// SetReplicaField edits one field of a replica template.
+	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error
 	StowPackage(name string) error
 	UnstowPackage(name string) error

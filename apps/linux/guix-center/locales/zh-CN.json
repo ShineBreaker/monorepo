@@ -352,5 +352,13 @@
   "anchorReadonly": "引用部分",
   "@anchorReadonly": {
     "description": "不可编辑锚点的占位标签"
+  },
+  "replicaTitle": "实例（按 {var} 循环生成）",
+  "@replicaTitle": {
+    "description": "副本集合实例标题"
+  },
+  "replicaTemplate": "共享模板",
+  "@replicaTemplate": {
+    "description": "副本集合模板字段标题"
   }
 }

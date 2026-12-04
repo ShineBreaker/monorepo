@@ -342,5 +342,13 @@
   "anchorReadonly": "referenced part",
   "@anchorReadonly": {
     "description": "readonly anchor label"
+  },
+  "replicaTitle": "Instances (looped over {var})",
+  "@replicaTitle": {
+    "description": "replica instances title"
+  },
+  "replicaTemplate": "Shared template",
+  "@replicaTemplate": {
+    "description": "replica template title"
   }
 }
