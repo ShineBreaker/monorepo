@@ -219,7 +219,13 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			if d := descriptorOf(m, name); d != "" {
 				note = d
 			}
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[name], HasFields: len(n.Forms()) >= 3}
+			// toggle 的 target 是模型 serviceTarget 的口径：service 取类型名，
+			// simple-service 取实例名；serviceHead 为了展示拼了两者，不能当键。
+			key := name
+			if idx := strings.Index(name, " ("); idx > 0 {
+				key = name[:idx]
+			}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], HasFields: len(n.Forms()) >= 3}
 		}, len(col.Services))
 	}
 	return vm
@@ -285,9 +291,17 @@ func serviceHead(n *sexp.Node) string {
 		return forms[1].Text
 	}
 	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return forms[1].Text + " (" + forms[2].Text + ")"
+		return unquoteSymbol(forms[1]) + " (" + forms[2].Text + ")"
 	}
 	return n.Head()
+}
+
+// unquoteSymbol 取 'name 这类 quote 节点里的符号原文。
+func unquoteSymbol(n *sexp.Node) string {
+	if n.Kind == sexp.Quote && len(n.Children) == 1 {
+		return n.Children[0].Text
+	}
+	return n.Text
 }
 
 // commented reports whether a service entry is out; the model lists only
