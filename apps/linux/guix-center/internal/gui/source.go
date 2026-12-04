@@ -208,7 +208,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
 			it := col.Items[i]
-			return Item{Text: it.Value, Note: installed[it.Value]}
+			return Item{Text: it.Value, Note: installed[it.Value], VarRef: col.IsVarRef(i)}
 		}, len(col.Items))
 	case config.Alist:
 		items := make([]Item, len(col.Pairs))

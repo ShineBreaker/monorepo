@@ -344,3 +344,37 @@ func specificationItems(n *sexp.Node) []*sexp.Node {
 	}
 	return dataNodes(inner)
 }
+
+// specificationsDataList is the quoted data list of a
+// (specifications->packages '(…)) argument: where a new specification
+// lands. It is nil for any other argument and for a computed spec list
+// ((specifications->packages %specs), (specifications->packages (list …)))
+// and for a list that holds something other than strings.
+func specificationsDataList(n *sexp.Node) *sexp.Node {
+	if n == nil || n.Kind != sexp.List {
+		return nil
+	}
+	switch n.Head() {
+	case "specifications->packages", "specifications->manifest":
+	default:
+		return nil
+	}
+	forms := n.Forms()
+	if len(forms) < 2 {
+		return nil
+	}
+	arg := forms[1]
+	if arg.Kind != sexp.Quote || len(arg.Children) != 1 {
+		return nil
+	}
+	list := unwrapList(arg)
+	if list == nil || list.Kind != sexp.List {
+		return nil
+	}
+	for _, item := range dataNodes(list) {
+		if item == nil || item.Kind != sexp.String {
+			return nil
+		}
+	}
+	return list
+}

@@ -119,6 +119,10 @@ type Item struct {
 	Domain    string
 	HasFields bool   // services: this entry carries a configuration record
 	Sub       string // alist: the value half of the pair
+	// VarRef marks a package entry that is a package variable of the
+	// repository rather than a specification string; its Details button
+	// opens the define's source instead of the online catalog.
+	VarRef bool
 }
 
 // Field is one scalar setting card.

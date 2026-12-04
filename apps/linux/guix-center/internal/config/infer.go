@@ -7,6 +7,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -77,7 +78,7 @@ func (m *Model) collectionFromField(rel, define, head string, value *sexp.Node) 
 			return c, true
 		}
 		if list := unwrapList(value); list != nil && len(dataNodes(list)) == 0 && (list.Head() == "list" || list.Head() == "") {
-			c, ok := packageCollection(rel, "", list, dataNodes(list), "")
+			c, ok := m.packageCollection(rel, "", list, dataNodes(list), "")
 			if !ok {
 				return nil, false
 			}
@@ -182,7 +183,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		case strings.HasSuffix(lower, "-services"):
 			return servicesCollection(rel, define, list, nil, doc), true
 		case strings.HasSuffix(lower, "-packages"):
-			return packageCollection(rel, define, list, dataNodes(list), doc)
+			return m.packageCollection(rel, define, list, dataNodes(list), doc)
 		default:
 			c := &Collection{
 				ID:     defineID(rel, define),
@@ -208,7 +209,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		if inner == nil {
 			return nil, false
 		}
-		return packageCollection(rel, define, inner, dataNodes(inner), doc)
+		return m.packageCollection(rel, define, inner, dataNodes(inner), doc)
 	}
 	if head == "cons*" && allKind(items, isUserAccountForm) {
 		return usersCollection(rel, define, list, items, doc), true
@@ -248,7 +249,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		// -packages define; else it is plain data, such as the firmware
 		// symbols of (firmware %system-firmware).
 		if anchorReadsPackages(define) {
-			return packageSymbolCollection(rel, define, list, doc)
+			return m.packageSymbolCollection(rel, define, list, doc)
 		}
 		return stringsCollection(rel, define, list, items, doc), true
 	case allKind(items, isServiceForm):
@@ -259,7 +260,7 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	return nil, false
 }
 
-func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) (*Collection, bool) {
+func (m *Model) packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, doc string) (*Collection, bool) {
 	c := &Collection{
 		ID:     defineID(rel, define),
 		Kind:   Packages,
@@ -269,6 +270,7 @@ func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, 
 		Title:  titleFor(doc, define),
 		Doc:    doc,
 	}
+	var refs []bool
 	for _, item := range items {
 		switch item.Kind {
 		case sexp.String:
@@ -279,14 +281,37 @@ func packageCollection(rel, define string, list *sexp.Node, items []*sexp.Node, 
 				return nil, false
 			}
 			c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
+			refs = append(refs, false)
 		case sexp.Symbol:
 			c.Items = append(c.Items, sexp.Item{Value: item.Text, Node: item})
+			refs = append(refs, m.packageVarRef(rel, item))
 		default:
 			return nil, false
 		}
 	}
+	if slices.Contains(refs, true) {
+		c.VarRefs = refs
+	}
 	c.Groups = groupsFor(list)
 	return c, true
+}
+
+// packageVarRef reports whether a symbol item of a packages collection is a
+// package variable rather than a specification string: a symbol that is not
+// shaped like a specification (a %-prefixed variable), or one the
+// repository itself defines, as the replacement packages of a converged
+// repository are. A specification-shaped symbol no define names is a
+// channel package, and the channel index is not needed to tell them apart.
+func (m *Model) packageVarRef(rel string, item *sexp.Node) bool {
+	if item == nil || item.Kind != sexp.Symbol {
+		return false
+	}
+	name := item.Text
+	if strings.HasPrefix(name, "%") || !packageSpecText(name) {
+		return true
+	}
+	_, ok := m.resolveSite(rel, name)
+	return ok
 }
 
 // stringsCollection is a list of plain data the model reads one entry per
@@ -319,8 +344,8 @@ func stringsCollection(rel, define string, list *sexp.Node, items []*sexp.Node, 
 	return c
 }
 
-func packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
-	return packageCollection(rel, define, list, dataNodes(list), doc)
+func (m *Model) packageSymbolCollection(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
+	return m.packageCollection(rel, define, list, dataNodes(list), doc)
 }
 
 // collectionFromAppend reads an (append …) value into a collection. Each
@@ -349,7 +374,7 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	case Services:
 		col = servicesCollection(rel, define, list, scan.elements(Services), doc)
 	case Packages:
-		c, ok := packageCollection(rel, define, list, scan.elements(Packages), doc)
+		c, ok := m.packageCollection(rel, define, list, scan.elements(Packages), doc)
 		if !ok {
 			return nil, false
 		}

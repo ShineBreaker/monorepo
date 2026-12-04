@@ -294,13 +294,30 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 				})
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
-				ui.Text(c, s.src.PackageSynopsis(it.Text)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
+					if it.VarRef {
+						chip(c, locales.PackageVarRef(), "")
+					}
+				})
+				note := s.src.PackageSynopsis(it.Text)
+				if it.VarRef {
+					note = locales.PackageVarRefHint()
+				}
+				ui.Text(c, note).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 			})
 			ui.Column(c).Width(72).Shrink(0).Gap(4).AlignItems(ui.Stretch).Children(func() {
 				if ui.Button(c, locales.ActionDetails()).Clicked() {
-					s.config.detailPackage = it.Text
-					s.config.detailOpen = true
+					if it.VarRef {
+						// A package variable has no catalog entry: show the
+						// define that holds it.
+						s.config.snippetColl = col.ID
+						s.config.snippetTitle = col.Title
+						s.config.snippetOpen = true
+					} else {
+						s.config.detailPackage = it.Text
+						s.config.detailOpen = true
+					}
 				}
 				if ui.Button(c, locales.ActionRemove()).Clicked() {
 					s.removeItem(col.ID, it.Index)

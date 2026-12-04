@@ -97,10 +97,12 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 	}
 	data := m.Files[c.File].Data
 	item := spec
-	if packageItemsAreStrings(c) {
+	// A specifications anchor holds quoted strings; the variable list form
+	// of the collection decides elsewhere.
+	if packageItemsAreStrings(c) || hasSpecificationAnchor(c.Node) {
 		item = sexp.QuoteString(spec)
 	}
-	updated, err := insertCollectionItem(data, c.Node, item)
+	updated, err := insertCollectionItem(data, c.Node, item, Packages)
 	if err != nil {
 		return nil, err
 	}
@@ -111,12 +113,32 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 	return []Change{change}, nil
 }
 
+// validatePackageSpec checks a Package Spec: a package name with an
+// optional @version and an optional :output, such as "emacs",
+// "emacs@30.1" or "guile:debug". Spaces, control characters and the
+// characters that would break the quoted element are refused, as is an
+// empty part around a separator.
 func validatePackageSpec(spec string) error {
 	if spec == "" {
 		return fmt.Errorf("包规格为空: %w", errs.ErrValidation)
 	}
-	if strings.ContainsAny(spec, " \t\r\n\"'`;()\\") {
-		return fmt.Errorf("包规格 %q 含空格、引号或控制字符: %w", spec, errs.ErrValidation)
+	for _, r := range spec {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf("包规格 %q 含空格或控制字符: %w", spec, errs.ErrValidation)
+		}
+		switch r {
+		case '"', '\'', '`', ';', '(', ')', '\\':
+			return fmt.Errorf("包规格 %q 含引号或分隔字符: %w", spec, errs.ErrValidation)
+		}
+	}
+	name, version, hasVersion := strings.Cut(spec, "@")
+	if hasVersion && (name == "" || version == "" || strings.Contains(version, "@")) {
+		return fmt.Errorf("包规格 %q 的版本写法不对: %w", spec, errs.ErrValidation)
+	}
+	if base, output, hasOutput := strings.Cut(name, ":"); hasOutput {
+		if base == "" || output == "" || strings.Contains(output, ":") {
+			return fmt.Errorf("包规格 %q 的输出写法不对: %w", spec, errs.ErrValidation)
+		}
 	}
 	return nil
 }
@@ -157,7 +179,7 @@ func (m *Model) addString(collID, value string) ([]Change, error) {
 		return nil, err
 	}
 	if c.Replica != nil {
-		updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
+		updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value), c.Kind)
 		if err != nil {
 			return nil, err
 		}
@@ -170,7 +192,7 @@ func (m *Model) addString(collID, value string) ([]Change, error) {
 	if c.Kind != Strings {
 		return nil, fmt.Errorf("%s 不是字符串清单: %w", collID, errs.ErrUnsupportedShape)
 	}
-	updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value))
+	updated, err := insertCollectionItem(m.Files[c.File].Data, c.Node, sexp.QuoteString(value), c.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +281,7 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
 	}
 	data := m.Files[c.File].Data
-	updated, err := insertCollectionItem(data, c.Node, item)
+	updated, err := insertCollectionItem(data, c.Node, item, c.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -661,8 +683,10 @@ func appendElement(src []byte, list *sexp.Node, item string) ([]byte, error) {
 	if len(data) == 0 {
 		forms := list.Forms()
 		pos := list.Open + 1
+		constructor := false
 		if len(forms) > 0 && forms[0].Kind == sexp.Symbol && constructorHeads[forms[0].Text] {
 			pos = forms[0].End
+			constructor = true
 		}
 		if bytes.IndexByte(src[list.Open:list.Close], '\n') >= 0 {
 			indent := lineIndentAt(src, list.Start) + "  "
@@ -681,7 +705,11 @@ func appendElement(src []byte, list *sexp.Node, item string) ([]byte, error) {
 			}
 			return sexp.Insert(src, list.Close, []byte("\n"+indent+item)), nil
 		}
-		return sexp.Insert(src, pos, []byte(" "+item)), nil
+		if constructor {
+			return sexp.Insert(src, pos, []byte(" "+item)), nil
+		}
+		// An empty quoted list has no head to separate the item from.
+		return sexp.Insert(src, pos, []byte(item)), nil
 	}
 	last := data[len(data)-1]
 	if last.Start < list.Open || last.End > list.Close {

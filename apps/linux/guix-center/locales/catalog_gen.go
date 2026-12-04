@@ -1570,6 +1570,34 @@ func (msgs Messages) ActionDetails() string {
 	return Catalog.Format(msgs.locale, "actionDetails", nil)
 }
 
+// PackageVarRef says "定制包变量"
+// in the language the app shows.
+//
+// 包集合里引用仓库 define 的包变量徽标
+func PackageVarRef() string { return In(i18n.Locale()).PackageVarRef() }
+
+// PackageVarRef says "定制包变量"
+// in the language of msgs.
+//
+// 包集合里引用仓库 define 的包变量徽标
+func (msgs Messages) PackageVarRef() string {
+	return Catalog.Format(msgs.locale, "packageVarRef", nil)
+}
+
+// PackageVarRefHint says "仓库内定义的包变量，详情查看它的代码。"
+// in the language the app shows.
+//
+// 包变量条目的副标题
+func PackageVarRefHint() string { return In(i18n.Locale()).PackageVarRefHint() }
+
+// PackageVarRefHint says "仓库内定义的包变量，详情查看它的代码。"
+// in the language of msgs.
+//
+// 包变量条目的副标题
+func (msgs Messages) PackageVarRefHint() string {
+	return Catalog.Format(msgs.locale, "packageVarRefHint", nil)
+}
+
 // PackageNoInfo says "本地索引还没有这个包的信息；索引构建后显示。"
 // in the language the app shows.
 //

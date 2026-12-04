@@ -28,6 +28,7 @@ type compoundAnchor struct {
 	head     string
 	editable bool
 	items    []*sexp.Node
+	spec     *sexp.Node // specifications->packages: the quoted data list an element lands in
 	tail     *sexp.Node // cons/cons*: the form after the leading elements
 	parent   *sexp.Node // append: the (append …) form the anchor belongs to
 }
@@ -55,6 +56,19 @@ func compoundOf(n *sexp.Node) *compound {
 					head:     "list",
 					editable: true,
 					items:    dataNodes(inner),
+					parent:   list,
+				})
+				continue
+			}
+			// A specifications argument is editable through its quoted
+			// data list: that list, not the call form, holds the entries.
+			if spec := specificationsDataList(item); spec != nil {
+				c.anchors = append(c.anchors, compoundAnchor{
+					node:     item,
+					head:     item.Head(),
+					editable: true,
+					items:    dataNodes(spec),
+					spec:     spec,
 					parent:   list,
 				})
 				continue
@@ -88,6 +102,27 @@ func compoundOf(n *sexp.Node) *compound {
 		}}}
 	}
 	return nil
+}
+
+// specificationAnchor is the first specifications anchor: where a
+// packages collection adds a new spec, ahead of any variable list.
+func (c *compound) specificationAnchor() (compoundAnchor, bool) {
+	if c == nil {
+		return compoundAnchor{}, false
+	}
+	for _, a := range c.anchors {
+		if a.spec != nil {
+			return a, true
+		}
+	}
+	return compoundAnchor{}, false
+}
+
+// hasSpecificationAnchor reports whether an append-style value has a
+// (specifications->packages '(…)) part a new spec may be inserted into.
+func hasSpecificationAnchor(n *sexp.Node) bool {
+	_, ok := compoundOf(n).specificationAnchor()
+	return ok
 }
 
 func (c *compound) anchorAt(i int) (compoundAnchor, error) {
@@ -185,10 +220,12 @@ func (m *Model) listInsert(fieldID string, anchor int, item string) ([]Change, e
 	}
 	data := m.Files[f.File].Data
 	var updated []byte
-	switch a.head {
-	case "list":
+	switch {
+	case a.spec != nil:
+		updated, err = appendElement(data, a.spec, text)
+	case a.head == "list":
 		updated, err = appendElement(data, a.node, text)
-	case "cons*":
+	case a.head == "cons*":
 		updated, err = insertChainItem(data, a, text)
 	default:
 		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能插入条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
@@ -234,13 +271,15 @@ func (m *Model) listRemove(fieldID string, anchor, item int) ([]Change, error) {
 	want = append(want, old[item+1:]...)
 	collapsed := ""
 	var updated []byte
-	switch a.head {
-	case "list":
+	switch {
+	case a.spec != nil:
+		updated, err = removeNode(data, a.spec, a.items[item])
+	case a.head == "list":
 		updated, err = removeNode(data, a.node, a.items[item])
-	case "arg":
+	case a.head == "arg":
 		// The anchor is one whole append argument.
 		updated, err = removeNode(data, a.parent, a.items[item])
-	case "cons", "cons*":
+	case a.head == "cons" || a.head == "cons*":
 		if len(a.items) == 1 {
 			tail := strings.TrimSpace(string(data[a.tail.Start:a.tail.End]))
 			collapsed = quotePrefix(data, f.Node) + tail
@@ -325,16 +364,24 @@ func nodeStartingAt(n *sexp.Node, start int) *sexp.Node {
 }
 
 // insertCollectionItem appends item to the part of a collection that holds
-// its literal elements: the collection's own list, or the last editable
-// part of an append-style collection.
-func insertCollectionItem(src []byte, node *sexp.Node, item string) ([]byte, error) {
+// its literal elements: the collection's own list, or an editable part of
+// an append-style collection. A packages collection puts the item into its
+// (specifications->packages '(…)) anchor when there is one, ahead of any
+// variable list; every other collection takes the last editable (list …)
+// or (cons* …) part.
+func insertCollectionItem(src []byte, node *sexp.Node, item string, kind Kind) ([]byte, error) {
 	c := compoundOf(node)
 	if c == nil {
 		return appendElement(src, node, item)
 	}
+	if kind == Packages {
+		if a, ok := c.specificationAnchor(); ok {
+			return appendElement(src, a.spec, item)
+		}
+	}
 	for i := len(c.anchors) - 1; i >= 0; i-- {
 		a := c.anchors[i]
-		if !a.editable {
+		if !a.editable || a.spec != nil {
 			continue
 		}
 		switch a.head {
@@ -362,12 +409,14 @@ func removeCollectionItem(src []byte, node, target *sexp.Node) ([]byte, error) {
 			if item != target {
 				continue
 			}
-			switch a.head {
-			case "list":
+			switch {
+			case a.spec != nil:
+				return removeNode(src, a.spec, target)
+			case a.head == "list":
 				return removeNode(src, a.node, target)
-			case "arg":
+			case a.head == "arg":
 				return removeNode(src, a.parent, target)
-			case "cons", "cons*":
+			case a.head == "cons" || a.head == "cons*":
 				if len(a.items) == 1 {
 					tail := strings.TrimSpace(string(src[a.tail.Start:a.tail.End]))
 					return sexp.Replace(src, node.Start, node.End, []byte(tail)), nil

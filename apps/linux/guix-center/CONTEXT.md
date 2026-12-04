@@ -66,6 +66,10 @@ _避免_：自动分类、推荐（界面上可叫"建议"）。
 包集合里的一个字符串，如 `"ripgrep"`、`"kitty:terminfo"`、`"freerdp@3"`。
 _避免_：包名（不含输出与版本部分）。
 
+**Package Variable（包变量）**
+包集合里的一个符号条目，指向本仓库 define 的 package 值或频道的包变量，如 `my-fix`、`steam-fixed`、`%base-packages`。界面把它标成「定制包变量」，详情跳到定义处的源码，不查在线目录。
+_避免_：包名（那是规格字符串）。
+
 **Service Entry（服务条目）**
 服务集合里的一个元素：`(service TYPE …)` 或 `(simple-service 'name …)`。整条可启停。
 _避免_：守护进程（那是运行期的事）。

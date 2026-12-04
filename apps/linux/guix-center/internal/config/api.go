@@ -122,6 +122,17 @@ type Collection struct {
 	// its Services stay empty. It is nil for an ordinary collection.
 	Replica *ReplicaSpec
 
+	// VarRefs marks the Items of a Packages collection that are package
+	// variable references rather than specification strings: it is the
+	// same length as Items, or nil when the collection has none. An entry
+	// is a variable reference when its node is a symbol that either is not
+	// shaped like a specification (a %-prefixed variable) or names a
+	// define of the repository; a specification-shaped symbol no define
+	// names is a channel package and stays false. The interface renders
+	// these entries differently and sends them to the define's source
+	// instead of the online catalog.
+	VarRefs []bool
+
 	// foreign marks items this collection shows through a symbol
 	// reference: their nodes belong to another define, so field and
 	// toggle inference and the by-index edits skip them.
@@ -135,6 +146,12 @@ type Collection struct {
 // symbol reference rather than being one of its direct elements.
 func (c *Collection) foreignNode(n *sexp.Node) bool {
 	return c != nil && c.foreign != nil && c.foreign[n]
+}
+
+// IsVarRef reports whether item i of a Packages collection is a package
+// variable reference rather than a specification string.
+func (c *Collection) IsVarRef(i int) bool {
+	return c != nil && i >= 0 && i < len(c.VarRefs) && c.VarRefs[i]
 }
 
 // ValueType is what a field's value is.
@@ -199,10 +216,10 @@ type Field struct {
 
 // ListAnchor is one part of an append-style field value.
 type ListAnchor struct {
-	Node     *sexp.Node   // the (list …) argument, or the chain form of (cons …)/(cons* …)
-	Head     string       // "list", "cons", "cons*", or "" for another form
-	Editable bool         // ListInsert and ListRemove may edit it
-	Items    []*sexp.Node // its elements: the (list …) elements, or the chain's leading elements
+	Node     *sexp.Node   // the (list …) argument, the (specifications->packages '(…)) call or the chain form of (cons …)/(cons* …)
+	Head     string       // "list", "specifications->packages", "cons", "cons*", or "" for another form
+	Editable bool         // ListInsert and ListRemove may edit it: a plain (list …) or the quoted data list of a specifications call
+	Items    []*sexp.Node // its elements: the (list …) elements, the quoted spec strings, or the chain's leading elements
 }
 
 // Toggle is a line or an entry that is switched by commenting it out:
@@ -314,9 +331,13 @@ func (m *Model) Collection(id string) (*Collection, error) { return m.collection
 // file and a line in the entry's (append …) for each that is missing.
 func (m *Model) EnsureBaseCollections() ([]Change, error) { return m.ensureBaseCollections() }
 
-// AddPackage appends a Package Spec to a Packages collection. The spec is
-// validated (no spaces, no quotes) and the item is appended with the
-// list's indentation.
+// AddPackage appends a Package Spec to a Packages collection: to the
+// quoted data list of its (specifications->packages '(…)) anchor when the
+// collection has one, otherwise to its list of package variables. The spec
+// is validated (a name with an optional @version and :output, no spaces or
+// control characters) and rendered the way the collection writes its
+// entries: as a quoted string in a specifications anchor, as a bare symbol
+// in a variable list.
 func (m *Model) AddPackage(collID, spec string) ([]Change, error) {
 	return m.addPackage(collID, spec)
 }
@@ -364,12 +385,15 @@ func (m *Model) SetField(id, value string) ([]Change, error) { return m.setField
 // ListInsert inserts item (a Scheme form in source text, e.g. "\"quiet\""
 // or "(service x …)") into the anchor-th part of an append-style field
 // value. For (append …) anchor 0 is the first argument in document order,
-// and only a plain (list …) argument takes an item. For (cons* …) the one
-// anchor is the chain before its tail. The item goes before the list's
-// closing parenthesis, following the indentation of the elements already
-// there; a one-line (list "a") grows as (list "a" "b"). An anchor out of
-// range or one that cannot take an item is ErrUnsupportedShape; an item
-// that is not one balanced Scheme form is ErrValidation.
+// and only a plain (list …) argument or the quoted data list of a
+// (specifications->packages '(…)) argument takes an item; a specifications
+// item goes before the closing parenthesis of its quoted list. For
+// (cons* …) the one anchor is the chain before its tail. The item goes
+// before the list's closing parenthesis, following the indentation of the
+// elements already there; a one-line (list "a") grows as
+// (list "a" "b"). An anchor out of range or one that cannot take an item
+// is ErrUnsupportedShape; an item that is not one balanced Scheme form is
+// ErrValidation.
 func (m *Model) ListInsert(fieldID string, anchor int, item string) ([]Change, error) {
 	return m.listInsert(fieldID, anchor, item)
 }

@@ -245,6 +245,14 @@
   "@actionDetails": {
     "description": "包条目的展开详情按钮"
   },
+  "packageVarRef": "定制包变量",
+  "@packageVarRef": {
+    "description": "包集合里引用仓库 define 的包变量徽标"
+  },
+  "packageVarRefHint": "仓库内定义的包变量，详情查看它的代码。",
+  "@packageVarRefHint": {
+    "description": "包变量条目的副标题"
+  },
   "packageNoInfo": "本地索引还没有这个包的信息；索引构建后显示。",
   "@packageNoInfo": {
     "description": "包详情无数据提示"

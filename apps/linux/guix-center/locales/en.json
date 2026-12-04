@@ -235,6 +235,14 @@
   "@actionDetails": {
     "description": "expand button of a package entry"
   },
+  "packageVarRef": "Custom package variable",
+  "@packageVarRef": {
+    "description": "badge of a package entry that names a variable the repository defines"
+  },
+  "packageVarRefHint": "A package variable this repository defines; Details shows its code.",
+  "@packageVarRefHint": {
+    "description": "subtitle of a package variable entry"
+  },
   "packageNoInfo": "The local index has nothing about this package yet.",
   "@packageNoInfo": {
     "description": "no package info hint"

@@ -189,10 +189,24 @@ func TestSpecificationsInsideAppend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(changes[0].New); !strings.Contains(got, `(list "c" "d")`) {
-		t.Errorf("新包没有落进字面列表:\n%s", got)
+	got := string(changes[0].New)
+	// A packages collection prefers its specifications anchor: the new
+	// spec joins the quoted list, the variable list stays untouched.
+	if !strings.Contains(got, `(specifications->packages '("a" "b" "d"))`) {
+		t.Errorf("新包没有落进规格锚点:\n%s", got)
+	}
+	if !strings.Contains(got, `(list "c")`) {
+		t.Errorf("追加改动了字面列表:\n%s", got)
 	}
 	checkValidChange(t, changes[0])
+	after := loadEdited(t, changes[0].New)
+	edited, err := after.Collection("config.scm#%system/packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := packageValues(edited); !equalStrings(got, []string{"a", "b", "d", "c"}) {
+		t.Errorf("回读 items = %v", got)
+	}
 }
 
 // TestFileSystemsNotPackages keeps a mount table out of the package
