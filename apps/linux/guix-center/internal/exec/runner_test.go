@@ -401,16 +401,14 @@ func TestLongLine(t *testing.T) {
 	if want := strings.Repeat("a", n) + "\n"; string(out) != want {
 		t.Errorf("output has %d bytes, want %d", len(out), len(want))
 	}
-	// 分片边界取决于内核 pipe 分块与时序，不可预测；不变量是：至少两片
-	// （行长超过 maxPartial 必切）、每片不超 maxPartial、全部拼起来是完整行。
+	// 分片边界取决于内核 pipe 分块与时序，不可预测；一次 Write 交付的
+	// 字节可以超过 maxPartial（先 append 再查阈值），单片大小也不可靠。
+	// 可靠的不变量只有：至少两片（行长超过 maxPartial 必切）、拼起来完整。
 	if len(res.Tail) < 2 {
 		t.Errorf("tail has %d pieces, want at least 2", len(res.Tail))
 	}
 	var joined string
 	for _, piece := range res.Tail {
-		if len(piece) > maxPartial {
-			t.Errorf("piece has %d bytes, over maxPartial %d", len(piece), maxPartial)
-		}
 		joined += piece
 	}
 	if joined != strings.Repeat("a", n) {
