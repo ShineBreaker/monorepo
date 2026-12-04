@@ -158,6 +158,32 @@ func serviceTarget(n *sexp.Node) string {
 	return ""
 }
 
+// serviceTypeName is the service type a service entry extends. A
+// (simple-service NAME TYPE VALUE …) names the instance in NAME and the
+// type it extends in TYPE, so its target is the third element, not the
+// same as serviceTarget.
+func serviceTypeName(n *sexp.Node) string {
+	if n == nil || n.Kind != sexp.List {
+		return ""
+	}
+	forms := n.Forms()
+	switch n.Head() {
+	case "service":
+		if len(forms) >= 2 {
+			return forms[1].Text
+		}
+	case "simple-service":
+		if len(forms) >= 3 {
+			target := forms[2]
+			if target.Kind == sexp.Quote && len(target.Children) == 1 {
+				target = target.Children[0]
+			}
+			return target.Text
+		}
+	}
+	return ""
+}
+
 func isUserAccountForm(n *sexp.Node) bool {
 	return n != nil && n.Kind == sexp.List && n.Head() == "user-account"
 }

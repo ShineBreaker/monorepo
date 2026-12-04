@@ -1,0 +1,51 @@
+{
+  "channel": "domain",
+  "url": "https://example.org/domain.git",
+  "commit": "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+  "built_at": "2026-01-01T00:00:00Z",
+  "packages": [],
+  "services": [
+    {
+      "name": "openssh",
+      "config_type": "openssh-configuration",
+      "module": "gnu services ssh",
+      "channel": "domain"
+    },
+    {
+      "name": "network-manager",
+      "config_type": "network-manager-configuration",
+      "module": "gnu services networking",
+      "channel": "domain"
+    },
+    {
+      "name": "niri",
+      "config_type": "niri-configuration",
+      "module": "gnu home services desktop",
+      "channel": "domain"
+    },
+    {
+      "name": "pipewire",
+      "config_type": "pipewire-configuration",
+      "module": "gnu home services sound",
+      "channel": "domain"
+    },
+    {
+      "name": "fontutils",
+      "config_type": "fontutils-configuration",
+      "module": "gnu services fontutils",
+      "channel": "domain"
+    },
+    {
+      "name": "demo",
+      "config_type": "demo-configuration",
+      "module": "gnu services demo",
+      "channel": "domain"
+    },
+    {
+      "name": "custom-ntp",
+      "config_type": "custom-ntp-configuration",
+      "module": "my channel services",
+      "channel": "domain"
+    }
+  ]
+}
