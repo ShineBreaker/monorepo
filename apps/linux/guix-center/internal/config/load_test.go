@@ -534,3 +534,55 @@ func TestRoundTripDocuments(t *testing.T) {
 		}
 	}
 }
+
+// The machine selector loads its file through (string-append … %machine-id …),
+// which the entry walk cannot resolve. A descriptor that points at that file
+// must still see its key-value table, and must not produce an issue.
+func TestLoadDescriptorReferencedFile(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(use-modules (gnu))
+(load "modules/machines.scm")
+(define %system (operating-system (host-name "fixture")))
+%system
+`)
+	writeTestFile(t, filepath.Join(dir, "modules/machines.scm"), `(define %machine-id "redmi")
+(load (string-append (dirname (current-filename))
+                     "/machines/" %machine-id ".scm"))
+(define (machine-ref key) (cdr (assq key %machine)))
+`)
+	writeTestFile(t, filepath.Join(dir, "modules/machines/redmi.scm"), `(define %machine
+  '(("host-name" . "redmi")
+    ("microcode" . "intel")))
+`)
+	writeTestFile(t, filepath.Join(dir, "guix-center/modules/machines/module.scm"), `(guix-center-module
+ (id 'machines)
+ (attach-to 'section)
+ (title (zh-CN "机器"))
+ (collections
+  (list (alist (file "modules/machines/redmi.scm") (define '%machine)
+               (title (zh-CN "档案"))))))
+`)
+	repo, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range m.Issues {
+		if issue.File == ".gitignore" {
+			continue // 夹具没有 .gitignore 是正常的
+		}
+		t.Errorf("unexpected issue: %s: %s", issue.File, issue.Message)
+	}
+	for _, c := range m.Collections {
+		if c.File == "modules/machines/redmi.scm" && c.Kind == Alist && c.Define == "%machine" {
+			if len(c.Pairs) != 2 {
+				t.Fatalf("pairs = %d, want 2", len(c.Pairs))
+			}
+			return
+		}
+	}
+	t.Fatal("machine alist collection not loaded")
+}

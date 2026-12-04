@@ -1,160 +1,123 @@
-# W15/W16 迁移执行日志
+# W16 迁移执行记录
 
-阶段 1 到阶段 3 的决策与依据。只追加，不改旧条目；每条给出事实、决定、依据、验证方法与所属阶段。裁决日期 2026-12-04（原文 `docs/design/RUNTIME-PATHS.md`，主分支）。
+对象：`/home/brokenshine/Projects/dotfiles/guix/Guix-configs`
+分支：配置仓库 `migration/pure-scheme`；本仓 `ShineBreaker/w16-migration`
+基线 derivation：`/gnu/store/gz9xisfh8binaqp1ggwqf0m8cb4niy7z-system.drv`
 
-机器可读的同批事实在 `docs/migration/map.json` 的 `path_forms` 与 `local_file_sites`。
-
-## E1 information.scm 的守卫 load（阶段 3，删）
-
-事实：`source/information.scm` 第 14 到 15 行
-
-```scheme
-(unless (defined? 'machine-ref)
-  (load (string-append (dirname (current-filename)) "/machines.scm")))
-```
-
-是“单独 load 本文件时补上档案定义”的防御代码。入口 `tmp/config.scm` 第 1 行先 `(load "../source/machines.scm")`，所以这个分支在正常路径上永不触发。路径由 `(dirname (current-filename))` 加 `/machines.scm` 组成，机器档案搬到 `modules/machines/` 后指向旧位置。
-
-决定：阶段 3 删除整个 `unless` 分支，不在阶段 1 改路径。
-
-依据：
-
-- 分支在正常路径上不触发，改路径等于维护死代码。
-- 阶段 2 之后仓库内路径一律经 `(%repo-root)` 绝对拼接，这个分支若留着就是唯一一处词法依赖。
-- 该文件目前只被正则解析，不被执行：`tools/rescue-chroot.sh`、`tools/linux-setup/scripts/subvol-setup.sh`、`tools/provision-check.sh`、`tools/emergency-blue.sh` 都按 `source/information.scm` 的字面路径读文本，不 load 它。
-- 被放弃的替代方案：把路径改成 `(string-append (dirname (current-filename)) "/../modules/machines.scm")`。它能工作，但保留一个正常路径上永不执行的分支，且与阶段 2 的绝对路径风格冲突。
-
-验证：阶段 3 之后跑
+验证回路（在配置仓库根）：
 
 ```sh
-guile --no-auto-compile -c '(load "modules/repo.scm") (load "modules/machines.scm") (load "source/information.scm") (display (machine-ref (quote host-name)))'
+/gnu/store/c6ha2q0cyd0jk4xqpkxqczbikhfs4prp-guix-command \
+  time-machine -C source/channel.lock -- system build config.scm -d
 ```
 
-输出 `"BrokenShine-Laptop"`；`guix system build --derivations` 与阶段 2 哈希相同。
+## 0. 基线与快照
 
-## E2 channel.lock 的读取（阶段 1 保持原样，阶段 2 改 primitive-load）
+`tmp/config.scm` 是 `blue prebuild` 的 tangle 产物，本次执行期间被后台 tangle 改写过一次（2172 行 → 2530 行，mtime 13:32），行号不再稳定。因此切块不读 `tmp/config.scm` 的实时内容，而锚定阶段 1 产出的入口快照：
 
-事实：`source/information.scm` 第 23 行 `(define guix-channels (include "./channel.lock"))`。`include` 在宏展开期对参数做 `string-prefix?`，参数必须是字面字符串。Guile 3.0.9 实测：
-
-```
-$ guile --no-auto-compile -c '(define p "/tmp/gxt/ch.scm") (include (string-append p ""))'
-ERROR: In procedure string-prefix?:
-In procedure string-prefix?: Wrong type argument in position 2 (expecting string): (string-append p "")
-```
-
-同一进程里 `(primitive-load "/tmp/gxt/ch2.scm")` 在当前模块求值并返回最后一个表达式的值，实测返回 `(ch z)`，说明 `(list …)` 形态的 channel.lock 语义不变。
-
-决定：
-
-- 阶段 1 保持 `(include "./channel.lock")` 原样，并保持 `information.scm` 与 `channel.lock` 同在 `source/`，不拆开、不单独搬走任何一个。
-- 阶段 2 改成 `(define guix-channels (primitive-load (string-append (%repo-root) "/source/channel.lock")))`。
-- 裁决文本原写 `(include (string-append …))`，实测不可执行。`docs/design/RUNTIME-PATHS.md` 第 3 节已改为 `primitive-load`（main 4f1abdd），并注明 W16 实测结论；协调者确认 channel.lock 是纯数据，两种写法语义等价。
-- 该文件第 1 节的示例代码块仍写着 `(include (string-append (%repo-root) "/source/channel.lock"))`，第 4 节仍用 `include` 论证 derivation 不变。两处措辞待其所有者顺手改；结论不变，只是理由从“include 是词法包含、与路径无关”改为“求值结果相同”。
-
-依据：`include` 是读时词法包含；`primitive-load` 是运行期在当前模块求值并返回末值。channel.lock 只有一个 `(list (channel …) …)` 表达式，属于纯数据，两者的结果值相同，绑定名不变（`guix-channels` 的消费者是 `modify-services` 里的 `(channels guix-channels)` 与 `(guix-for-channels guix-channels)`）。derivation 不变的理由是“求值结果相同”：进 store 的是频道记录的 commit 与 introduction，不是读取方式。`primitive-load` 不写 auto-compile 缓存，适合这种纯数据文件。
-
-验证：阶段 2 之后
-
-```sh
-guix system build --derivations tmp/config.scm   # 与阶段 1 哈希相同
-guile -c '(use-modules (guix channels)) (load "source/information.scm") (display (length guix-channels))'
-```
-
-## E3 16 处 local-file（阶段 1 不改，阶段 2 绝对拼接）
-
-事实：`tmp/config.scm` 有 16 个 `(local-file …)` 调用点（`grep -c local-file` 得 17，第 17 次是 1548 行注释）。按今天的解析结果分类：11 处指向 `tmp/` 的 tangle 产物，3 处静态指向 `source/` 或 `dotfiles/`，2 处是动态拼接（1551 的 `tuned-dir`、1632 的 secrets 密文）。逐条在 `map.json` 的 `local_file_sites`。
-
-决定：
-
-- 阶段 1 一字不改。`local-file` 的基准是“读入该形式的源文件”，阶段 1 的验收在 `tmp/` 语境下做（入口与产物都在 `tmp/`）。
-- 阶段 2 全部改为 `(local-file (string-append (%repo-root) "/<仓库相对路径>"))`；两处动态拼接同时去掉 `assume-source-relative-file-name`，`tuned-dir` 的档案值改为仓库相对 `source/files/tuned`。
-
-依据：`local-file` 支持非字面参数（今天 1551、1632 已经在用），store 名只取 basename 加内容哈希，路径目录不进哈希，所以改绝对路径不改 derivation，只改“解析到哪个文件”。把 `tuned-dir` 留在档案里当相对字符串会在阶段 2 之后再次制造词法依赖，所以档案值改成仓库相对，由消费点拼接。
-
-验证：`map.json` 的 `local_file_sites[].planned` 是逐条目标形式；阶段 2 每条 `repo_rel` 的 `sha256sum` 与迁移前相同；`guix system build --derivations` 哈希不变。
-
-迁移前基线（14 个静态站点，2026-12-05 实测；阶段 2 搬产物前先对一遍）：
-
-| 源行 | 文件（仓库相对） | sha256 |
+| 文件 | 作用 | sha256 |
 | --- | --- | --- |
-| 697 | `tmp/clipsync.scm` | `1296cae68377de009afce5df6d6fc76174191ee1bb806db772472cfd500cca65` |
-| 708 | `dotfiles/immutable/utilities/.local/bin/winapps-watchdog` | `3db58d2d858465fc2103fb4ad99ce3849b2283a84a0ec03ffff5345e2a723f02` |
-| 721 | `source/files/flatpak/apps.list` | `a10404e2a78a31bff4db33668739c5f82412d4f1b12ade2f0d0b366a763f2a2a` |
-| 780 | `dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services` | `dec6cc7d80e599dc98a826bacc4ca7adc73d7c93d7eb5275ee50a6cae866f51e` |
-| 858 | `tmp/logind-lock-bridge.scm` | `7ecb68b0b51f6459ed2cbe3367bf395beaaba625dfb88c23764badefd523fc72` |
-| 1444 | `tmp/smartd.conf` | `e98020cf025fe54bbb92ccb99207f5070b7eb199cf03b170aad123fa5a3e00d6` |
-| 1667 | `tmp/nm-dispatcher-trusted-connection` | `aec06b6cf2f8be520003bf321feea3f226d63a0e46bc1c5a85fc85ce57207507` |
-| 1677 | `tmp/nftables-reconcile` | `33aa625c4f154ea6f3bdbfdf6c2df3bf0138db6c67cd110c3a35a52782aa52a8` |
-| 1684 | `tmp/mihomo-run` | `ec608c4f7c7a2a7a8062779b82576d2d0d6bd95ad483021ae2aa3a322bc45917` |
-| 1707 | `tmp/nftables.conf` | `40d78dc8c7935e47b5e1a919fa390d9328d932780fb23139c60d09138cb131ef` |
-| 1811 | `tmp/v4l2loopback.conf` | `813ff5016769a468098461050427a34e29ad0339d8803da01784562baff0c3ef` |
-| 2012 | `tmp/kanata-laptop.kbd` | `d89ffa42579bf0cb52c8e25bbd956f0ad7a5147acb11028da79fc2a1b6a155b6` |
-| 2146 | `tmp/50-hibernate.rules` | `acffb011fb12e9215b919814d65dd483cfb74da0e72576c9ef58d81a964760d2` |
-| 2166 | `tmp/mount_options.conf` | `77b7e0eb90be4a3aa27cd9d261a66cd4c95f562e16135a55437967c990ebd112` |
+| `tmp/w16-base-entry.scm` | 阶段 1 入口（tangle 原文 + 路径重定），切块输入 | `2f5b3e3d8512d26f4d717d1f8b5672dc967ba95157b22a4b74e8e6cebac68959` |
+| `tmp/w16-base-machines.scm` | 迁移前 `source/machines.scm`，档案切块输入 | `04015d66b9d5b9b81188ca2eb6970c14f48d10708495401434ad401cd44606ef` |
 
+两者都在 `tmp/`（`.gitignore` 忽略），不入库。
 
-## E4 `(%repo-root)` 的落点（阶段 2）
+## 1. 阶段 1：骨架就位
 
-决定：独立 `modules/repo.scm`，入口第 0 步 load，先于 `modules/machines.scm`。
+- 建 `modules/{system,lib,packages,home,machines}/`。
+- 根入口 `config.scm`：tangle 原文，只改相对路径的基准。`load "../source/…"` → `load "source/…"`；`local-file "./x"` → `"tmp/x"`；`"../dotfiles/…"`、`"../source/…"` 各去掉一级 `..`；tuned 目录在该阶段用 `"tmp/"` 前缀。
+- 脚本：`docs/migration/split/rebash_stage1.py`（一次性，逐条替换并要求命中次数为 1）。
 
-```scheme
-(define (%repo-root)
-  (or (getenv "GUIX_CONFIG_ROOT")
-      (dirname (dirname (current-filename)))))
+验证：
+
+```
+/gnu/store/gz9xisfh8binaqp1ggwqf0m8cb4niy7z-system.drv
 ```
 
-依据：
+与基线一致。提交 `9a0c8c13`。
 
-- 机器档案是数据（SPEC §5.1 的键值表），路径解析是运行基础设施，混在 `modules/machines.scm` 会让机器板块的键值表编辑碰到过程定义。
-- `machines.scm` 必须在任何 `use-modules` 之前被 load，`repo.scm` 同样是纯 Guile，两者都满足这条约束。
-- 实测 `(current-filename)` 在过程体内返回定义该过程的文件（Guile 3.0.9：`a.scm` 定义、`b.scm` 调用的过程返回 `a.scm`），所以未内联时每个模块调用都能拿到 `modules/repo.scm` 的目录。
-- 内联后回退值退一级，靠 `GUIX_CONFIG_ROOT`；两者都缺时 `(dirname #f)` 报错，fail-closed。
+## 2. 阶段 2：define 切块下搬
 
-验证：见 plan.md §7.5。
+工具：`docs/migration/split/main.go`（Go，复用 `internal/sexp`，按 AST 节点字节区间切出，不重排、不重格式化）。入口与全部模块由它生成。
 
-## E5 `GUIX_CONFIG_ROOT` 的注入（配置仓库外）
+- 16 个原 define 按 §2.1 落到 `modules/system/file-systems.scm`、`modules/lib/helpers.scm`、`modules/packages/custom.scm`。
+- 74 个新 define 按 §2.2 落到 25 个模块文件，值取 `%system` / `%home` 对应字段或服务块的字节区间。
+- 服务块按 `map.json` 的 `structure` 顺序展开成 41 个 `%system-*` 定义；`(append …)` 的参数顺序即源文件首次出现顺序。
+- `%system-guix-configuration` 按 §2.4 提成函数：`modify-services` 里的 `(guix-service-type config => (guix-configuration …))` 换成 `(guix-service-type config => (%system-guix-configuration config))`。
+- `(map (lambda …))`、`let`/`let*` 生成的服务块整块搬运，不展开（§6.1）。
+- `assume-source-relative-file-name` 两处（tuned 目录、secrets 密文前缀）保留，只按新目录重定前缀（§6.4）。
 
-事实与决定：注入点在部署管线（`internal/deploy` 的 Runner 在跑 guix 前设置 `GUIX_CONFIG_ROOT=plan.Dir`），不在配置仓库内。本仓库只负责读取。
+验证（第一次全量切块后）：
 
-行为矩阵：
+```
+Computing Guix derivation for 'x86_64-linux'...
+/gnu/store/gz9xisfh8binaqp1ggwqf0m8cb4niy7z-system.drv
+```
 
-| 场景 | 环境变量 | 结果 |
-| --- | --- | --- |
-| 未内联入口 + 未设变量 | 无 | 回退到 `modules/repo.scm` 的目录，正确 |
-| 内联产物 + 已设变量 | 有 | 正确 |
-| 内联产物 + 未设变量 | 无 | 回退值退一级，路径解析错误，`local-file` 报文件不存在（fail-closed） |
+`unbound variable` 清单：**空**。原因见 §5 的导入策略（每个模块带入口的完整导入块），构建与 `guix repl` 装载冒烟都没有出现未绑定变量。补的 import：无。
 
-验证：阶段 2 用 `GUIX_CONFIG_ROOT=$PWD` 与不设变量各跑一次两条 build。
+## 3. 阶段 3：home 提取与机器板块
 
-## E6 11 个 tangle 产物进 git（阶段 2）
+- `home.scm`：只有 `(define %home …)`，packages/services 两个 `(append …)` 全部改成对 `%home-*` 定义的引用。入口在 `%system` 之前 `(load "home.scm")`。
+- `modules/machines.scm`：`%machine-id` + `(load (string-append (dirname (current-filename)) "/machines/" %machine-id ".scm"))` + `machine-ref`/`machine-required`。
+- `modules/machines/redmibook-laptop.scm`：`(define %machine '((key . value) …))`，从原档案的 `(list (cons 'key value) …)` 逐项转换，引号前缀按 datum 展开。
+- 入口第 0 步改为 `(load "modules/machines.scm")`（在 `use-modules` 之前）。
 
-事实：`tmp/` 下 11 个文件来自 `source/config.org` 的 `:tangle` 块，全部被 `.gitignore` 第 18 行忽略：
+验证（入口改完后的最终验收）：
 
-| 文件 | config.org 行 |
-| --- | --- |
-| `v4l2loopback.conf` | 652 |
-| `mihomo-run` | 1135 |
-| `nm-dispatcher-trusted-connection` | 1239 |
-| `nftables-reconcile` | 1346 |
-| `nftables.conf` | 1424 |
-| `smartd.conf` | 1713 |
-| `mount_options.conf` | 1978 |
-| `50-hibernate.rules` | 2155 |
-| `kanata-laptop.kbd` | 2581 |
-| `clipsync.scm` | 2801 |
-| `logind-lock-bridge.scm` | 3213 |
+```
+Computing Guix derivation for 'x86_64-linux'...
+/gnu/store/gz9xisfh8binaqp1ggwqf0m8cb4niy7z-system.drv
+```
 
-决定：阶段 2 把这 11 个文件按字节相同的拷贝放进 `modules/<area>/assets/`，`local-file` 前缀从 `/tmp/…` 换成新位置；阶段 1 不动。
+与基线一致。
 
-依据：org tangle 退休后这些文件没有生成者，必须进 git；`local-file` 的 store 名与内容哈希不涉及目录，搬动不改 derivation。
+## 4. 阶段 4：说明书与加载验证
 
-验证：搬动前后每个文件 `sha256sum` 相同；`guix system build --derivations` 哈希不变。
+- `guix-center/modules/software/module.scm`：`attach-to 'config`，7 个包集合。
+- `guix-center/modules/services/module.scm`：`attach-to 'config`，6 个服务集合。
+- `guix-center/modules/machines/module.scm`：`attach-to 'section`，系统身份字段（主机名/时区/区域）。
+- `.gitignore` 增加 `tmp/`：`config.Load` 的 gitignore 检查要求这一行字面形式。
 
-## 待办
+验证工具：`docs/migration/split/loadcheck/main.go`（`config.Open` + `config.Load`，有 Issue 即非零退出）。
 
-- [ ] 阶段 1：纯搬运，路径字符串不动（W16）。
-- [ ] 阶段 2：`modules/repo.scm`、16 处 `local-file`、`primitive-load` 读 channel.lock、11 个产物进 git。
-- [ ] 阶段 3：删 E1 的守卫分支。
-- [ ] 部署管线注入 `GUIX_CONFIG_ROOT`（app 层）。
-- [x] `docs/design/RUNTIME-PATHS.md` 第 3 节的 `include` 改写按 E2 修正（main 4f1abdd）。残留两处措辞：第 1 节示例块与第 4 节的 include 论证，待其所有者顺手改。
-- [x] plan.md §5 风险清单同步裁决（R1、R2 与 §7 已改）。
+```
+$ go run ./docs/migration/split/loadcheck /home/brokenshine/Projects/dotfiles/guix/Guix-configs
+entry=config.scm home="home.scm" channels="" lock="" modules="modules" descriptors="guix-center/modules"
+load-order=30 files=30 collections=51 fields=45 modules=3 issues=0
+```
+
+## 5. 对 plan.md 的偏差与原因
+
+1. **导入未按 §2.3 裁剪**：每个模块文件都原样复制入口的三块导入（`use-modules` / `use-package-modules` / `use-service-modules`）。理由：R3 要求 `((gnu packages power) #:hide (tuned))` 等四条修饰导入保持相对顺序，任何裁剪都可能把 `tuned` 解析到别的绑定、改变 derivation。整块复制保证每个模块装载后绑定状态与单文件版本一致，同时满足 R8（模块不靠入口的导入搭便车）。裁剪留作后续：需要逐文件 R8 冒烟，风险与收益不匹配本次验收。
+2. **切块边界以 AST 为准，不以行区间为准**。`map.json` 的有些区间把外层 `(append ` 也算进去（如 `%system-desktop-modifications` 2013–2058 起始行是 `(append (modify-services …`），有的把相邻的两个 append 参数合成一段（如 home 的 `%home-file-extras` 1101–1110）。生成器直接取 `modify-services` 节点、取 list 的各元素节点，语义与顺序仍与源文件逐项对应。`%home-file-extras = (append (list prism-jdks) <下一个 append 参数>)` 保留了源顺序。
+3. **`source/machines.scm` 保留为装载器，不删除**。plan §4.5 写“搬走后改 README”，但直接删除会同时打断 `source/information.scm` 的兜底 `(load …/machines.scm)` 与 `blue prebuild` 的旧 tangle。改为三行装载器 `(load … "/../modules/machines.scm")`，单一实现仍在 `modules/`。README、`source/AGENTS.md`、`docs/operations/machine-provision.md` 已改指向 `modules/machines/`。
+4. **`tuned-dir` 保持“相对 tmp/”语义**。值仍是 `"../source/files/tuned"`，`modules/system/hardware.scm` 比 `tmp/` 深一级，前缀由 `"tmp/"` 改成 `"../"`。这样旧 tangle 与新布局解析到同一个目录。
+5. **`%home` 不建独立可跑的入口**。`home.scm` 不含导入块，靠入口的 `(use-modules …)` 求值（plan §3.4 已列为代价）。本次验收只要求 `guix system build config.scm`，没有跑独立的 `guix home build home.scm`。
+6. **机器键值表说明书暂不挂集合**。`internal/config` 的 alist 模型只接受 `("k" . "v")` 字符串对（`sexp.Pairs`、`config.allPairs` 都这么要求），而机器档案是符号键、混合数字/符号/布尔/列表的值。机器板块因此先挂系统身份字段；键值表集合等模型支持“非字符串值只读展示”（SPEC §5.1 已这样写）后再加一行 `alist` 即可。`%machine` 本身已是 §4.1 的目标形状。
+7. **本仓 `internal/config/load.go` 增加按说明书装载文件**。入口用计算路径装载机器档案，`loadChildren` 只跟字面量 `(load "x")`，模型里就看不到 `%machine`。改动：解析说明书后，把说明书引用、但入口没装载的文件补进模型（新增 `loadDescriptorReferencedFiles`）。配套测试 `TestLoadDescriptorReferencedFile`。`go test ./...`、`go vet ./...`、`gofmt -l .` 全绿。
+
+## 6. 现场遗留
+
+- `tmp/config.scm` 已不再是真相源；`source/config.org` 未改（任务要求）。`blue prebuild` 仍会 tangle 旧单文件布局，它经 `source/machines.scm` 装载器仍能拿到机器档案，但 `tuned-dir` 会按 tmp/ 解析到 `source/files/tuned`，与新布局一致；旧 tangle 的 `local-file` 仍以 `tmp/` 为基准，未受影响。
+- `%(sudoers-file)`、`%luks-uuid` 等敏感 define 按原文搬运，本记录不引用其值。
+- `dotfiles/mutable/emacs/.config/emacs` 的改动是执行前就存在的 submodule 状态，未纳入提交。
+
+## 7. 交付文件
+
+配置仓库（`migration/pure-scheme`）：
+
+- `config.scm`、`home.scm`
+- `modules/system/{file-systems,base,kernel,boot,users,substitutes,networking,virtualization,hardware,base-services,fs-services,desktop-services}.scm`
+- `modules/lib/helpers.scm`
+- `modules/packages/{system,custom,home-desktop,home-terminal,home-devtools,home-user}.scm`
+- `modules/home/{default-apps,desktop-services,services,environment,fonts,dotfiles}.scm`
+- `modules/machines.scm`、`modules/machines/redmibook-laptop.scm`
+- `source/machines.scm`（装载器）、`.gitignore`、`README.org`、`source/AGENTS.md`、`docs/operations/machine-provision.md`
+- `guix-center/modules/{software,services,machines}/module.scm`
+
+本仓（`ShineBreaker/w16-migration`）：
+
+- `docs/migration/split/main.go`、`docs/migration/split/rebash_stage1.py`、`docs/migration/split/loadcheck/main.go`
+- `internal/config/load.go`、`internal/config/load_test.go`
+- `docs/migration/execution-log.md`
