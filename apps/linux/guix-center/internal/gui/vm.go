@@ -92,12 +92,15 @@ type ItemGroup struct {
 
 // Item is one entry of a collection.
 type Item struct {
-	Text      string
-	Note      string // for services: channel · module; for packages: installed version
-	On        bool   // services: enabled
-	Added     bool   // packages: already in the config (for catalog results)
-	Index     int    // the item's index in its collection, across groups
-	ToggleID  string // services: the model's toggle id, "" when none
+	Text     string
+	Note     string // for services: channel · module; for packages: installed version
+	On       bool   // services: enabled
+	Added    bool   // packages: already in the config (for catalog results)
+	Index    int    // the item's index in its collection, across groups
+	ToggleID string // services: the model's toggle id, "" when none
+	// Domain is the config page a service entry belongs to: "network",
+	// "desktop", "system" or "" when the type could not be classified.
+	Domain    string
 	HasFields bool   // services: this entry carries a configuration record
 	Sub       string // alist: the value half of the pair
 }

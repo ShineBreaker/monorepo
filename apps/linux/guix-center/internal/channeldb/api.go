@@ -188,3 +188,95 @@ func SearchServices(idx []*Index, query string, limit int) []Service {
 func LookupService(idx []*Index, name string) (*Service, bool) {
 	return lookupService(idx, name)
 }
+
+// DomainRule maps a Guile module path to a config-page domain. Module
+// accepts spaces, dots or slashes as separators, so both the index's
+// "gnu services networking" and the catalog's "gnu.services.networking"
+// match.
+type DomainRule struct {
+	Module string // module path prefix, e.g. "gnu.services.networking"
+	Domain string // "network", "desktop" or "system"
+}
+
+// DomainRules is the built-in module to domain table. A rule matches when
+// its module path is a segment prefix of the service's module; the rule
+// with the most segments wins, so "gnu.home.services.sound" stays
+// "desktop" even though "gnu.home.services" also matches. Descriptors and
+// later versions extend the table; code must not assume its order.
+var DomainRules = []DomainRule{
+	{Module: "gnu.services.networking", Domain: "network"},
+	{Module: "gnu.home.services.networking", Domain: "network"},
+	{Module: "gnu.services.dns", Domain: "network"},
+	{Module: "gnu.services.ssh", Domain: "network"},
+	{Module: "gnu.services.vpn", Domain: "network"},
+
+	{Module: "gnu.services.desktop", Domain: "desktop"},
+	{Module: "gnu.home.services.desktop", Domain: "desktop"},
+	{Module: "gnu.services.xorg", Domain: "desktop"},
+	{Module: "gnu.services.sound", Domain: "desktop"},
+	{Module: "gnu.home.services.sound", Domain: "desktop"},
+	{Module: "gnu.services.fontutils", Domain: "desktop"},
+	{Module: "gnu.home.services.fontutils", Domain: "desktop"},
+	{Module: "gnu.services.sddm", Domain: "desktop"},
+	{Module: "gnu.services.greetd", Domain: "desktop"},
+
+	// 兜底：其余 Guix 服务留在系统页。长前缀规则仍然优先。
+	{Module: "gnu.services", Domain: "system"},
+	{Module: "gnu.home.services", Domain: "system"},
+}
+
+// DomainKeyword is a substring rule of the fallback table: a service type
+// name that contains Word belongs to Domain. It is consulted when the
+// index has no schema for the type, or the schema's module maps to no
+// domain, which is the case for custom service types and for a channel
+// whose index is not built yet.
+type DomainKeyword struct {
+	Word   string // matched case-insensitively against the type name
+	Domain string // "network" or "desktop"
+}
+
+// DomainKeywords is the built-in keyword fallback table, checked in order.
+// Descriptors and later versions extend it.
+var DomainKeywords = []DomainKeyword{
+	{Word: "network", Domain: "network"},
+	{Word: "dnsmasq", Domain: "network"},
+	{Word: "nftables", Domain: "network"},
+	{Word: "ssh", Domain: "network"},
+	{Word: "wireless", Domain: "network"},
+	{Word: "wpa", Domain: "network"},
+	{Word: "tailscale", Domain: "network"},
+	{Word: "vpn", Domain: "network"},
+	{Word: "network-manager", Domain: "network"},
+	{Word: "ntp", Domain: "network"},
+	{Word: "tor", Domain: "network"},
+
+	{Word: "x11", Domain: "desktop"},
+	{Word: "wayland", Domain: "desktop"},
+	{Word: "niri", Domain: "desktop"},
+	{Word: "sddm", Domain: "desktop"},
+	{Word: "greetd", Domain: "desktop"},
+	{Word: "pipewire", Domain: "desktop"},
+	{Word: "fontconfig", Domain: "desktop"},
+	{Word: "fcitx", Domain: "desktop"},
+	{Word: "ibus", Domain: "desktop"},
+	{Word: "bluetooth", Domain: "desktop"},
+	{Word: "elogind", Domain: "desktop"},
+	{Word: "seatd", Domain: "desktop"},
+	{Word: "sound", Domain: "desktop"},
+	{Word: "pulse", Domain: "desktop"},
+}
+
+// DomainOf maps a Guile module path to a config-page domain: "network",
+// "desktop" or "system". It returns "" for a module outside the table, as
+// "gnu packages games" is. Spaces, dots and slashes are equivalent.
+func DomainOf(module string) string { return domainOf(module) }
+
+// DomainOfServiceType maps a service type name, as "openssh-service-type"
+// or the configuration name "openssh", to a config-page domain. The
+// channel index answers first: the type's schema gives its module, and
+// DomainOf maps the module. When the index has no schema for the type, or
+// the schema's module is outside the module table, the keyword table
+// decides; a name that matches neither returns "".
+func DomainOfServiceType(idx []*Index, typeName string) string {
+	return domainOfServiceType(idx, typeName)
+}

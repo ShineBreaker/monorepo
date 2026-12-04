@@ -127,6 +127,13 @@ func (a *App) LookupServiceSchema(name string) (*channeldb.Service, bool) {
 	return channeldb.LookupService(a.Indexes(), name)
 }
 
+// DomainOfServiceType 把一个服务类型名归到网络页、桌面页或系统页：先查
+// 已建好的频道索引里的 schema 模块，再退到内置关键词表。返回 "" 表示
+// 两边都归不了类，界面放系统页。
+func (a *App) DomainOfServiceType(typeName string) string {
+	return channeldb.DomainOfServiceType(a.Indexes(), typeName)
+}
+
 // candidatesOf 预筛内核与固件候选，界面不必每帧扫全量索引。
 func candidatesOf(indexes []*channeldb.Index) (kernels, firmwares []string) {
 	kseen, fseen := map[string]bool{}, map[string]bool{}

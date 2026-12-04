@@ -225,7 +225,13 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			if idx := strings.Index(name, " ("); idx > 0 {
 				key = name[:idx]
 			}
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], HasFields: len(n.Forms()) >= 3}
+			typeName := config.ServiceTypeName(n)
+			if typeName == "" {
+				// 环境级集合里的条目可能只是 %networking-services 这类
+				// 变量名；关键词表还能认出一部分。
+				typeName = n.Text
+			}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.App.DomainOfServiceType(typeName), HasFields: len(n.Forms()) >= 3}
 		}, len(col.Services))
 	}
 	return vm
@@ -404,7 +410,7 @@ func (s AppSource) Fields(group string) []Field {
 	}
 	out := make([]Field, 0)
 	for _, f := range m.Fields {
-		if fieldGroup(f) != group {
+		if s.fieldGroup(f) != group {
 			continue
 		}
 		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque}
@@ -503,19 +509,18 @@ func (s AppSource) firmwareOptions() []string {
 	return out
 }
 
-// fieldGroup guesses a field's page from its path until descriptors
-// declare it: operating-system fields are "system", fields inside
-// services are "network" or "desktop" by the service's name.
-func fieldGroup(f config.Field) string {
+// fieldGroup places a field on a config page: the operating-system fields
+// are "system"; a service field goes by the domain of the type its entry
+// extends, through the channel index first and the keyword table second.
+// A field that neither classifies stays on the system page.
+func (s AppSource) fieldGroup(f config.Field) string {
 	if len(f.Path) >= 2 && f.Path[1] == "%system" {
 		return "system"
 	}
-	joined := strings.Join(f.Path, " ")
-	switch {
-	case strings.Contains(joined, "ssh"), strings.Contains(joined, "network"), strings.Contains(joined, "tailscale"), strings.Contains(joined, "nm-"), strings.Contains(joined, "wpa"):
-		return "network"
-	case strings.Contains(joined, "elogind"), strings.Contains(joined, "greetd"), strings.Contains(joined, "bluetooth"), strings.Contains(joined, "desktop"), strings.Contains(joined, "fcitx"), strings.Contains(joined, "seatd"):
-		return "desktop"
+	if f.ServiceType != "" {
+		if domain := s.App.DomainOfServiceType(f.ServiceType); domain != "" {
+			return domain
+		}
 	}
 	return "system"
 }

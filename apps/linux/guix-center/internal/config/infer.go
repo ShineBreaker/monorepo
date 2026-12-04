@@ -836,6 +836,7 @@ func inferFields(m *Model, envs []*environment) {
 					}
 					path := []string{"service", targetPath, configHead, setting.Head()}
 					field := newField(c.File, path, value, f.Data, nil)
+					field.ServiceType = target
 					m.Fields = append(m.Fields, field)
 				}
 				break
@@ -1217,12 +1218,13 @@ func inferToggles(m *Model, envs []*environment) {
 			}
 			target := serviceTarget(service)
 			add(Toggle{
-				ID:     c.File + "#toggle/" + target,
-				File:   c.File,
-				Title:  target,
-				Target: target,
-				Node:   service,
-				On:     true,
+				ID:          c.File + "#toggle/" + target,
+				File:        c.File,
+				Title:       target,
+				Target:      target,
+				Node:        service,
+				On:          true,
+				ServiceType: serviceTypeName(service),
 			})
 		}
 		for _, run := range commentRuns(c.Node) {
@@ -1232,12 +1234,13 @@ func inferToggles(m *Model, envs []*environment) {
 			}
 			target := serviceTarget(form)
 			add(Toggle{
-				ID:     c.File + "#toggle/" + target,
-				File:   c.File,
-				Title:  target,
-				Target: target,
-				Node:   &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
-				On:     false,
+				ID:          c.File + "#toggle/" + target,
+				File:        c.File,
+				Title:       target,
+				Target:      target,
+				Node:        &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
+				On:          false,
+				ServiceType: serviceTypeName(form),
 			})
 		}
 	}

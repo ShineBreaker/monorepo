@@ -140,6 +140,12 @@ type Field struct {
 	Doc        string
 	Descriptor string
 
+	// ServiceType is the type a service field's entry extends, as
+	// "openssh-service-type". The config pages use it to place the field
+	// on the network, desktop or system page. It is empty on an ordinary
+	// field.
+	ServiceType string
+
 	// Append reports that the value is a list composed by (append …),
 	// (cons …) or (cons* …). SetField refuses such a value, because
 	// replacing it whole would drop the variables it composes;
@@ -178,6 +184,12 @@ type Toggle struct {
 	Node       *sexp.Node
 	On         bool
 	Descriptor string
+	// ServiceType is the service type a service entry extends: the same
+	// as Target for (service …), and the third element (the target type)
+	// for (simple-service NAME TYPE …), whose Target is the instance
+	// name. It is empty for a module variable. The config pages use it to
+	// place the entry on the network, desktop or system page.
+	ServiceType string
 }
 
 // Import is one (module …) inside a use-modules form.
@@ -296,6 +308,13 @@ func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Change, error) {
 	return m.addService(collID, module, name, needsConfig)
 }
+
+// ServiceTypeName is the service type a service entry extends:
+// "openssh-service-type" of (service openssh-service-type …), and the
+// target type of (simple-service NAME TYPE …). It is "" for other forms.
+// A simple-service's toggle Target is its instance name, so this is the
+// name to classify by.
+func ServiceTypeName(n *sexp.Node) string { return serviceTypeName(n) }
 
 // SetToggle comments a toggle out or back in.
 func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setToggle(id, on) }
