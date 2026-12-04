@@ -6,6 +6,7 @@ package gui
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"time"
 )
@@ -205,3 +206,6 @@ func equalFold(a, b string) bool {
 
 // Issues feeds nothing in the fake.
 func (f fakeSource) Issues() []Issue { return nil }
+
+func (f fakeSource) PackageIcon(name string) ui.ImageSource { return nil }
+func (f fakeSource) PackageSynopsis(name string) string     { return "" }

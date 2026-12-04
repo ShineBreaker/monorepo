@@ -166,6 +166,113 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 				s.router.Push("/config/files?path=" + col.ID)
 			}
 		})
+		if col.Kind == "packages" {
+			s.packageGrid(c, col)
+		} else {
+			s.itemList(c, col, kind)
+		}
+	})
+}
+
+// packageGrid 把包集合渲染成应用商店式卡片网格：图标、名字、一句
+// 简述，右侧竖排「详细」「移除」。网格用固定 3 列的 chunk row 而不是
+// GridView——集合的展开详情要在卡片行下方内联展开，虚拟滚动网格的行高
+// 是死的，装不下。
+func (s *Shell) packageGrid(c *ui.Context, col Collection) {
+	t := c.Theme()
+	type entry struct {
+		it    Item
+		group string
+	}
+	var flat []entry
+	for _, g := range col.Groups {
+		for _, it := range g.Items {
+			flat = append(flat, entry{it, g.Label})
+		}
+	}
+	if col.Count == 0 || len(flat) == 0 {
+		desc(c, locales.CollectionEmpty())
+		return
+	}
+	const cols = 3
+	ui.Column(c).FillWidth().Gap(8).Padding(6, 0, 0, 0).Children(func() {
+		lastGroup := ""
+		for start := 0; start < len(flat); start += cols {
+			end := start + cols
+			if end > len(flat) {
+				end = len(flat)
+			}
+			chunk := flat[start:end]
+			if g := chunk[0].group; g != "" && g != lastGroup {
+				lastGroup = g
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(6, 0, 0, 0).Children(func() {
+					ui.Text(c, g).FontSize(11).Bold().TextColor(t.Accent)
+					ui.Divider(c).Grow(1)
+				})
+			}
+			ui.Row(c).FillWidth().Gap(8).Children(func() {
+				for _, e := range chunk {
+					s.packageCard(c, col, e.it)
+				}
+				for i := len(chunk); i < cols; i++ {
+					ui.Column(c).Grow(1) // 占位保持列宽一致
+				}
+			})
+			// 展开详情跟在所在行下面
+			for _, e := range chunk {
+				rowKey := col.ID + "#" + itoa(e.it.Index)
+				if s.config.expandedService == rowKey {
+					s.packageDetails(c, e.it.Text)
+				}
+			}
+		}
+	})
+}
+
+// packageCard 是网格里的一张卡片。
+func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
+	t := c.Theme()
+	rowKey := col.ID + "#" + itoa(it.Index)
+	ui.Box(c).Grow(1).Radius(8).Background(t.Surface).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 12, 10, 12).Children(func() {
+			if src := s.src.PackageIcon(it.Text); src != nil {
+				ui.Image(c, src).Width(40).Height(40)
+			} else {
+				ui.Box(c).Width(40).Height(40).Radius(8).Background(t.SurfaceHover).Children(func() {
+					ui.Icon(c, iconBox).FontSize(20).TextColor(t.TextMuted).AlignSelf(ui.Center)
+				})
+			}
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
+				})
+				syn := s.src.PackageSynopsis(it.Text)
+				if it.Note != "" {
+					syn = "[" + it.Note + "] " + syn
+				}
+				ui.Text(c, syn).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+			})
+			ui.Column(c).Shrink(0).Gap(4).AlignItems(ui.End).Children(func() {
+				if ui.Button(c, locales.ActionDetails()).Clicked() {
+					if s.config.expandedService == rowKey {
+						s.config.expandedService = ""
+					} else {
+						s.config.expandedService = rowKey
+					}
+				}
+				if ui.Button(c, locales.ActionRemove()).Clicked() {
+					s.removeItem(col.ID, it.Index)
+				}
+			})
+		})
+	})
+}
+
+// itemList 是服务与键值表集合的逐行渲染（原来所有集合共用的渲染）。
+func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
+	t := c.Theme()
+	_ = t
+	ui.Column(c).FillWidth().Children(func() {
 		for _, g := range col.Groups {
 			if g.Label != "" {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
@@ -236,9 +343,6 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 							})
 						}
 					})
-				}
-				if kind == "packages" && s.config.expandedService == rowKey {
-					s.packageDetails(c, it.Text)
 				}
 			}
 		}

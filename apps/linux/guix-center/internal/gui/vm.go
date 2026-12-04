@@ -4,7 +4,11 @@
 
 package gui
 
-import "time"
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
 // W6 用 fake 填充；W7 起由 app 适配器填充。
@@ -184,6 +188,11 @@ type Source interface {
 	// PackageDetails is the metadata of one package for its expansion:
 	// what the channel's own checkout says about it.
 	PackageDetails(name string) *PackageInfo
+	// PackageIcon is the app's icon from the freedesktop lookup chain,
+	// nil for packages without one: the generic glyph shows instead.
+	PackageIcon(name string) ui.ImageSource
+	// PackageSynopsis is the one-line pitch the channel index knows.
+	PackageSynopsis(name string) string
 }
 
 // PackageInfo is a package's metadata as `guix package --show` tells it.
