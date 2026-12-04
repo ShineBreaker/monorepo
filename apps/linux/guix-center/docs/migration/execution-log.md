@@ -48,9 +48,10 @@ In procedure string-prefix?: Wrong type argument in position 2 (expecting string
 
 - 阶段 1 保持 `(include "./channel.lock")` 原样，并保持 `information.scm` 与 `channel.lock` 同在 `source/`，不拆开、不单独搬走任何一个。
 - 阶段 2 改成 `(define guix-channels (primitive-load (string-append (%repo-root) "/source/channel.lock")))`。
-- 裁决文本里的 `(include (string-append …))` 写法不可执行，`docs/design/RUNTIME-PATHS.md` 第 3 节那张表需要同步（该文件在主分支，不在本分支修改）。
+- 裁决文本原写 `(include (string-append …))`，实测不可执行。`docs/design/RUNTIME-PATHS.md` 第 3 节已改为 `primitive-load`（main 4f1abdd），并注明 W16 实测结论；协调者确认 channel.lock 是纯数据，两种写法语义等价。
+- 该文件第 1 节的示例代码块仍写着 `(include (string-append (%repo-root) "/source/channel.lock"))`，第 4 节仍用 `include` 论证 derivation 不变。两处措辞待其所有者顺手改；结论不变，只是理由从“include 是词法包含、与路径无关”改为“求值结果相同”。
 
-依据：`include` 是读时词法包含；`primitive-load` 是运行期在当前模块求值并返回末值。channel.lock 只有一个 `(list (channel …) …)` 表达式，两者的结果值相同，绑定名不变（`guix-channels` 的消费者是 `modify-services` 里的 `(channels guix-channels)` 与 `(guix-for-channels guix-channels)`）。`primitive-load` 不写 auto-compile 缓存，适合这种纯数据文件。
+依据：`include` 是读时词法包含；`primitive-load` 是运行期在当前模块求值并返回末值。channel.lock 只有一个 `(list (channel …) …)` 表达式，属于纯数据，两者的结果值相同，绑定名不变（`guix-channels` 的消费者是 `modify-services` 里的 `(channels guix-channels)` 与 `(guix-for-channels guix-channels)`）。derivation 不变的理由是“求值结果相同”：进 store 的是频道记录的 commit 与 introduction，不是读取方式。`primitive-load` 不写 auto-compile 缓存，适合这种纯数据文件。
 
 验证：阶段 2 之后
 
@@ -71,6 +72,26 @@ guile -c '(use-modules (guix channels)) (load "source/information.scm") (display
 依据：`local-file` 支持非字面参数（今天 1551、1632 已经在用），store 名只取 basename 加内容哈希，路径目录不进哈希，所以改绝对路径不改 derivation，只改“解析到哪个文件”。把 `tuned-dir` 留在档案里当相对字符串会在阶段 2 之后再次制造词法依赖，所以档案值改成仓库相对，由消费点拼接。
 
 验证：`map.json` 的 `local_file_sites[].planned` 是逐条目标形式；阶段 2 每条 `repo_rel` 的 `sha256sum` 与迁移前相同；`guix system build --derivations` 哈希不变。
+
+迁移前基线（14 个静态站点，2026-12-05 实测；阶段 2 搬产物前先对一遍）：
+
+| 源行 | 文件（仓库相对） | sha256 |
+| --- | --- | --- |
+| 697 | `tmp/clipsync.scm` | `1296cae68377de009afce5df6d6fc76174191ee1bb806db772472cfd500cca65` |
+| 708 | `dotfiles/immutable/utilities/.local/bin/winapps-watchdog` | `3db58d2d858465fc2103fb4ad99ce3849b2283a84a0ec03ffff5345e2a723f02` |
+| 721 | `source/files/flatpak/apps.list` | `a10404e2a78a31bff4db33668739c5f82412d4f1b12ade2f0d0b366a763f2a2a` |
+| 780 | `dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services` | `dec6cc7d80e599dc98a826bacc4ca7adc73d7c93d7eb5275ee50a6cae866f51e` |
+| 858 | `tmp/logind-lock-bridge.scm` | `7ecb68b0b51f6459ed2cbe3367bf395beaaba625dfb88c23764badefd523fc72` |
+| 1444 | `tmp/smartd.conf` | `e98020cf025fe54bbb92ccb99207f5070b7eb199cf03b170aad123fa5a3e00d6` |
+| 1667 | `tmp/nm-dispatcher-trusted-connection` | `aec06b6cf2f8be520003bf321feea3f226d63a0e46bc1c5a85fc85ce57207507` |
+| 1677 | `tmp/nftables-reconcile` | `33aa625c4f154ea6f3bdbfdf6c2df3bf0138db6c67cd110c3a35a52782aa52a8` |
+| 1684 | `tmp/mihomo-run` | `ec608c4f7c7a2a7a8062779b82576d2d0d6bd95ad483021ae2aa3a322bc45917` |
+| 1707 | `tmp/nftables.conf` | `40d78dc8c7935e47b5e1a919fa390d9328d932780fb23139c60d09138cb131ef` |
+| 1811 | `tmp/v4l2loopback.conf` | `813ff5016769a468098461050427a34e29ad0339d8803da01784562baff0c3ef` |
+| 2012 | `tmp/kanata-laptop.kbd` | `d89ffa42579bf0cb52c8e25bbd956f0ad7a5147acb11028da79fc2a1b6a155b6` |
+| 2146 | `tmp/50-hibernate.rules` | `acffb011fb12e9215b919814d65dd483cfb74da0e72576c9ef58d81a964760d2` |
+| 2166 | `tmp/mount_options.conf` | `77b7e0eb90be4a3aa27cd9d261a66cd4c95f562e16135a55437967c990ebd112` |
+
 
 ## E4 `(%repo-root)` 的落点（阶段 2）
 
@@ -135,4 +156,5 @@ guile -c '(use-modules (guix channels)) (load "source/information.scm") (display
 - [ ] 阶段 2：`modules/repo.scm`、16 处 `local-file`、`primitive-load` 读 channel.lock、11 个产物进 git。
 - [ ] 阶段 3：删 E1 的守卫分支。
 - [ ] 部署管线注入 `GUIX_CONFIG_ROOT`（app 层）。
-- [ ] `docs/design/RUNTIME-PATHS.md` 第 3 节的 `include` 改写按 E2 修正为主分支文件，需其所有者处理。
+- [x] `docs/design/RUNTIME-PATHS.md` 第 3 节的 `include` 改写按 E2 修正（main 4f1abdd）。残留两处措辞：第 1 节示例块与第 4 节的 include 论证，待其所有者顺手改。
+- [x] plan.md §5 风险清单同步裁决（R1、R2 与 §7 已改）。
