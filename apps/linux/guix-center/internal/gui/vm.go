@@ -171,6 +171,21 @@ type Field struct {
 	// 复合值（append/cons/cons*）：按锚定列表编辑。
 	Append  bool
 	Anchors []ListAnchor
+	// Machine 非空时这个字段是机器档案键的视图：值来自档案，编辑写回
+	// 档案文件，引用本身不动，所有消费点跟着档案变。
+	Machine *MachineRef
+}
+
+// MachineRef 是机器档案引用在界面上的形态：键、是否必填、默认值、档案
+// 文件、键是否存在、档案值的种类与列表项数。
+type MachineRef struct {
+	Key      string
+	Required bool
+	Default  string
+	File     string
+	Found    bool
+	Kind     string
+	Count    int
 }
 
 // ListAnchor 是复合值的一个部分。

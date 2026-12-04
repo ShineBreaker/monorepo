@@ -344,6 +344,11 @@ func (m *Model) setField(id, value string) ([]Change, error) {
 	if f.LoopVar {
 		return nil, fmt.Errorf("字段 %s 是循环变量，编辑请改实例清单: %w", id, errs.ErrUnsupportedShape)
 	}
+	// 机器引用的字段是档案键的视图：值写在档案那一处，引用本身不动，
+	// 所有消费点（这里、服务、内核参数）随之读到新值。
+	if f.Machine != nil {
+		return m.setMachineRef(f, value)
+	}
 	if f.Opaque {
 		return nil, fmt.Errorf("字段 %s 的值是仓库外的符号，只读: %w", id, errs.ErrUnsupportedShape)
 	}
@@ -367,6 +372,29 @@ func (m *Model) setField(id, value string) ([]Change, error) {
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// setMachineRef writes a machine-ref field's value to the machine archive:
+// the field keeps its reference and the archive keeps the value, so one edit
+// reaches every consumer of the key. The write keeps the pair's kind, as
+// SetPair does, and a list or quoted value is refused whole. A key the
+// archive does not hold is ErrNotFound: adding keys is a structural change
+// that stays in the source.
+func (m *Model) setMachineRef(f *Field, value string) ([]Change, error) {
+	ref := f.Machine
+	arch := m.machineArchive()
+	if arch == nil {
+		return nil, fmt.Errorf("仓库没有机器档案，%s 的机器引用无法编辑: %w", f.ID, errs.ErrUnsupportedShape)
+	}
+	i, ok := machinePairIndex(arch, ref.Key)
+	if !ok {
+		return nil, fmt.Errorf("机器档案 %s 缺少键 %s，先在档案里补键: %w", arch.File, ref.Key, errs.ErrNotFound)
+	}
+	switch ref.Kind {
+	case "list", "quote":
+		return nil, fmt.Errorf("键 %s 的值是列表，替换会丢掉列表结构，请在 %s 里编辑: %w", ref.Key, arch.File, errs.ErrUnsupportedShape)
+	}
+	return m.setPair(arch.ID, i, "", value)
 }
 
 func renderFieldValue(f *Field, value string) (string, error) {

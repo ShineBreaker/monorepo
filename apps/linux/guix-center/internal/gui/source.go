@@ -486,7 +486,7 @@ func (s AppSource) Fields(group string) []Field {
 		if len(f.Path) > 0 && f.Path[0] == "service" {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f)}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
@@ -823,11 +823,21 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
 				continue
 			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f)})
 		}
 		return out
 	}
 	return schemaFieldList(schema, set, collID, index, configType)
+}
+
+// machineOf projects a configuration machine reference onto the page,
+// nil when the field is an ordinary value.
+func machineOf(f config.Field) *MachineRef {
+	if f.Machine == nil {
+		return nil
+	}
+	ref := f.Machine
+	return &MachineRef{Key: ref.Key, Required: ref.Required, Default: ref.Default, File: ref.File, Found: ref.Found, Kind: ref.Kind, Count: ref.Count}
 }
 
 // serviceConfigType is the configuration record name of a service type,
@@ -849,7 +859,7 @@ func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, col
 			continue
 		}
 		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f)})
 			continue
 		}
 		kind := kindOfSchemaField(sf.Type, sf.Default)

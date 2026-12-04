@@ -41,6 +41,9 @@ var machinePairs = []pairCase{
 	{"ac-supply-name", "#f", sexp.Bool},
 	{"kernel-hardware-arguments", `("kvm_intel.nested=1" "module_blacklist=xe")`, sexp.List},
 	{"ppd-ac", `(("power-saver" . "redmibook-battery") ("balanced" . "redmibook-ac"))`, sexp.List},
+	{"guix-http-proxy", "http://127.0.0.1:7890", sexp.String},
+	{"kernel", "linux-cachyos", sexp.Symbol},
+	{"ssh-password?", "#f", sexp.Bool},
 }
 
 // TestMachineArchiveLoaded loads the archive through the computed (load …)
