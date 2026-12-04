@@ -248,13 +248,17 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 	})
 }
 
-// pageFields: scalar cards for a group.
+// pageFields: scalar cards for a group. The network and desktop groups
+// also show their domain's service entries, filtered out of the service
+// collections, so the pages are the domain's whole configuration rather
+// than the few operating-system fields it happens to have.
 func (s *Shell) pageFields(c *ui.Context, group string) {
 	fields := s.src.Fields(group)
+	domainPage := group == "network" || group == "desktop"
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
 			s.stagingStrip(c)
-			if len(fields) == 0 {
+			if len(fields) == 0 && !domainPage {
 				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
 				return
 			}
@@ -264,9 +268,52 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 					s.fieldEditor(c, f)
 				})
 			}
+			if domainPage {
+				shown := 0
+				for _, col := range s.src.Collections() {
+					if col.Kind != "services" {
+						continue
+					}
+					filtered := filterCollectionDomain(col, group)
+					if filtered == nil {
+						continue
+					}
+					shown++
+					s.collectionCard(c, *filtered, "services")
+				}
+				if len(fields) == 0 && shown == 0 {
+					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				}
+			}
 			ui.Column(c).Height(20)
 		})
 	})
+}
+
+// filterCollectionDomain returns the collection with only the items of
+// one domain, nil when it has none.
+func filterCollectionDomain(col Collection, domain string) *Collection {
+	groups := make([]ItemGroup, 0, len(col.Groups))
+	count := 0
+	for _, g := range col.Groups {
+		items := make([]Item, 0, len(g.Items))
+		for _, it := range g.Items {
+			if it.Domain == domain {
+				items = append(items, it)
+				count++
+			}
+		}
+		if len(items) > 0 {
+			groups = append(groups, ItemGroup{Label: g.Label, Items: items})
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	out := col
+	out.Groups = groups
+	out.Count = count
+	return &out
 }
 
 // fieldEditor 画一个字段的编辑控件；服务展开区与字段页共用。
