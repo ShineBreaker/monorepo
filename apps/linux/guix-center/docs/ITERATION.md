@@ -88,3 +88,7 @@ desugar 后 135 行只剩导入块，0 个 define。删除后 derivation 第四�
 
 现状：G4 批次一后 start 收敛为 `#~(make-forkexec-constructor …)` 纯构造函数，模型按 Opaque 只读展示原文，用户可经 W27 的可写代码片段编辑——这是已满足的底线。
 深层机会：forkexec argv 是固定形状（程序路径 + 参数列表），可解析为结构化编辑：程序路径（file-append 引用或脚本）、逐参数编辑、#:log-file/#:user/#:group 等关键字已在 shepherd 字段体系里。argv 里的 file-append 与 script 引用需要理解 gexp 插值，复杂度高。等批次二落地、用户实际用片段编辑几次后再决定是否值得。
+
+## I-20 file-systems 等集合级机器键消费点视图（迭代点）
+
+W29 探针发现：esp-uuid 只出现在 %system-file-systems 集合的记录里（file-system/uuid 记录字段），不是顶层 Field；GUI Collections() 只渲染 Packages/Services，file-systems 集合本身就没有页面。机器键的消费点全景（哪些配置在吃哪个键）要等 file-systems 集合获得展示位后补齐。与 I-14（隐式默认服务展示）同属「系统侧呈现面」设计范畴。
