@@ -233,7 +233,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 				ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
 				ui.Text(c, s.src.PackageSynopsis(it.Text)).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 			})
-			ui.Column(c).Width(58).Shrink(0).Gap(4).AlignItems(ui.Stretch).Children(func() {
+			ui.Column(c).Width(72).Shrink(0).Gap(4).AlignItems(ui.Stretch).Children(func() {
 				if ui.Button(c, locales.ActionDetails()).Clicked() {
 					s.config.detailPackage = it.Text
 					s.config.detailOpen = true
