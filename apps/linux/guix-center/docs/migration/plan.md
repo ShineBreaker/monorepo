@@ -320,7 +320,7 @@ R12 预期内的文本差异。`/run/current-system/configuration.scm` 与历史
 
 ## 7. 阶段隔离与路径参数化（2026-12-04 裁决）
 
-裁决：消除配置里的词法位置依赖，`local-file`、`include`、脚本自反查一律改成“部署时取仓库路径再拼接”（机制原文 `docs/design/RUNTIME-PATHS.md`，在主分支）。执行分三段，每段单独验证 derivation，一次只动一层变量。
+裁决：消除配置里的词法位置依赖，`local-file`、`include`、脚本自反查一律改成“部署时取仓库路径再拼接”（机制原文 `docs/design/RUNTIME-PATHS.md`，主分支；第 3 节的 channel.lock 一行已按实测改为 `primitive-load`，commit 4f1abdd）。执行分三段，每段单独验证 derivation，一次只动一层变量。
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
@@ -381,7 +381,7 @@ In procedure string-prefix?: Wrong type argument in position 2 (expecting string
 | `eval` 加 `read` | `(eval (call-with-input-file p read) (current-module))` | 多一层 datum 往返，行为等价 |
 | 保持字面 `include` | `(include "./channel.lock")` | 只在 information.scm 与 channel.lock 同目录且不内联时成立，放弃仓库可移动 |
 
-阶段 1 保持 `(include "./channel.lock")` 原样并保持同目录；阶段 2 用 `primitive-load`，`guix-channels` 的绑定名、类型与消费点（`channels` 与 `guix-for-channels`）都不变。
+阶段 1 保持 `(include "./channel.lock")` 原样并保持同目录；阶段 2 用 `primitive-load`，`guix-channels` 的绑定名、类型与消费点（`channels` 与 `guix-for-channels`）都不变。`docs/design/RUNTIME-PATHS.md` 第 3 节已采用这个写法（commit 4f1abdd）；该文件第 1 节的示例代码块与第 4 节仍留着 `include` 的旧说法，措辞待其所有者顺手改，不影响本方案。
 
 ### 7.4 information.scm 的守卫 `load`
 
@@ -396,14 +396,17 @@ guix home   build --derivations tmp/config.scm > /tmp/s1-home.txt
 diff /tmp/before-sys.txt /tmp/s1-sys.txt && diff /tmp/before-home.txt /tmp/s1-home.txt
 python3 -c "import json;m=json.load(open('docs/migration/map.json'));print([p['resolves_to'] for p in m['path_forms']])"
 
-# 阶段 2（路径参数化）：哈希同上；逐点比对解析目标
+# 阶段 2（路径参数化）：哈希同上；逐点比对解析目标。
+# 仓库根从 map.json 的 source.path 推，不写死绝对路径。
 python3 - <<'EOF'
-import json, hashlib
+import json, hashlib, os
 m = json.load(open('docs/migration/map.json'))
+root = os.path.dirname(os.path.dirname(m['source']['path']))   # tmp/config.scm -> 仓库根
 for site in m['local_file_sites']:
-    if site.get('repo_rel'):
-        p = '/home/brokenshine/Projects/dotfiles/guix/Guix-configs/' + site['repo_rel']
-        print(site['line'], site['repo_rel'], hashlib.sha256(open(p,'rb').read()).hexdigest()[:12])
+    rel = site.get('repo_rel')                                  # 阶段 2b 搬产物后这里换成新前缀
+    if rel:
+        p = os.path.join(root, rel)
+        print(site['line'], rel, hashlib.sha256(open(p,'rb').read()).hexdigest()[:12])
 EOF
 # 设置与不设置 GUIX_CONFIG_ROOT 各跑一次
 GUIX_CONFIG_ROOT=$PWD guix system build --derivations tmp/config.scm > /tmp/s2-env.txt
