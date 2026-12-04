@@ -24,6 +24,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/icons"
 	"github.com/shinebreaker/guix-center/internal/sexp"
+	"github.com/shinebreaker/guix-center/locales"
 )
 
 // AppSource adapts internal/app to the pages' Source, and carries the
@@ -187,7 +188,12 @@ func (s AppSource) Collections() []Collection {
 // 形态填充分组。
 func (s AppSource) collectionVM(col config.Collection, installed map[string]string) Collection {
 	m := s.App.Model()
-	vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs)}
+	title := orDefault(col.Title, col.Define)
+	if title == "" {
+		// 环境级视图没有 define 名，用层加种类兜底。
+		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
+	}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs)}
 	switch col.Kind {
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
