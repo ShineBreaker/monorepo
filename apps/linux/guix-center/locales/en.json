@@ -354,5 +354,9 @@
   "actionViewSnippet": "Snippet",
   "@actionViewSnippet": {
     "description": "view the collection define source"
+  },
+  "listEmptyValue": "(empty)",
+  "@listEmptyValue": {
+    "description": "empty list placeholder"
   }
 }

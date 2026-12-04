@@ -592,7 +592,19 @@ func (s *Shell) packageDetails(c *ui.Context, name string) {
 func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 	t := c.Theme()
 	items := splitLines(f.Value)
+	// 空列表的具象化「'()」「()」不是条目：过滤掉，下面统一画「空」。
+	filtered := items[:0]
+	for _, it := range items {
+		if it == "()" || it == "'()" {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	items = filtered
 	ui.Column(c).Gap(6).Children(func() {
+		if len(items) == 0 {
+			ui.Text(c, locales.ListEmptyValue()).FontSize(12).TextColor(t.TextMuted)
+		}
 		for i, item := range items {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Column(c).Grow(1).Children(func() {

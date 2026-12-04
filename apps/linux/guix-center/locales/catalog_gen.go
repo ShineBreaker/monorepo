@@ -1993,3 +1993,17 @@ func ActionViewSnippet() string { return In(i18n.Locale()).ActionViewSnippet() }
 func (msgs Messages) ActionViewSnippet() string {
 	return Catalog.Format(msgs.locale, "actionViewSnippet", nil)
 }
+
+// ListEmptyValue says "（空）"
+// in the language the app shows.
+//
+// 空列表字段的占位显示
+func ListEmptyValue() string { return In(i18n.Locale()).ListEmptyValue() }
+
+// ListEmptyValue says "（空）"
+// in the language of msgs.
+//
+// 空列表字段的占位显示
+func (msgs Messages) ListEmptyValue() string {
+	return Catalog.Format(msgs.locale, "listEmptyValue", nil)
+}

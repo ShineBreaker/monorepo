@@ -364,5 +364,9 @@
   "actionViewSnippet": "代码片段",
   "@actionViewSnippet": {
     "description": "查看集合的 define 原文"
+  },
+  "listEmptyValue": "（空）",
+  "@listEmptyValue": {
+    "description": "空列表字段的占位显示"
   }
 }
