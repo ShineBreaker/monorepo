@@ -215,15 +215,18 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			name := serviceHead(n)
 			display := strings.TrimSuffix(name, "-service-type")
 			on := !commented(n)
-			note := ""
-			if d := descriptorOf(m, name); d != "" {
-				note = d
-			}
 			// toggle 的 target 是模型 serviceTarget 的口径：service 取类型名，
 			// simple-service 取实例名；serviceHead 为了展示拼了两者，不能当键。
 			key := name
+			note := ""
 			if idx := strings.Index(name, " ("); idx > 0 {
 				key = name[:idx]
+				display = key
+				// simple-service 的类型名放小字注记，主文本只留实例名。
+				note = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name[idx+2:], "("), ")"), "-service-type")
+			}
+			if d := descriptorOf(m, key); d != "" {
+				note = d
 			}
 			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], HasFields: len(n.Forms()) >= 3}
 		}, len(col.Services))
