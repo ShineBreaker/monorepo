@@ -102,6 +102,12 @@ def inputs(p): return set(re.findall(r'/gnu/store/[a-z0-9]{32}-[^\"\s\),]+', ope
 1. **`#~(environ)` 的序列化陷阱**：shepherd start 里内嵌 `#$#~(environ)` 这种双 gexp 技巧时，朴素内联展开会把 `(environ)` 序列化成 `(gexp (environ))`，derivation 变。必须保留 `#0~(environ)` 的语法引用形式或原样的 `#$` ungexp。迁移 shepherd 服务时逐字段 diff 展开前后的序列化文本。
 2. **helper 宏的展开**：仓库自定义的服务构造 helper（如 home-daemon-service 这类 define*）展开为字面 `(shepherd-service …)` 后 UI 才能逐字段编辑。desugar 是正确的方向：字面 Guix 形式是机器的原生语言，人类简写是程序管理的敌人。展开后用 derivation 验证等价。
 
+## 五点五、验证工具箱增补（G4c 实证）
+
+1. **datum 等价验证**：注释/空白类改动不必跑 5 分钟构建——用 Guile 读取器把改动前后的顶层 form 规范化（读入再打印）逐字比对，SAME 即证求值输入未变。比构建快两个数量级，适合批量文件。
+2. **差分构建**：当工作树混有他人的未提交改动时，用 `git archive` 建隔离副本，同一副本同一路径下「有改动 vs 无改动」各构建一次，两 drv 相同即证改动零影响——不需要等工作树干净。
+3. **绝对路径泄漏**：`git archive` 副本的 drv 与原地 drv 不同，因为仓库绝对路径进了生成物。这证明配置里存在路径硬编码（G6 要消除的），也是「副本验证」与「原地验证」不能混用的原因。
+
 ## 六、org 散文的迁移
 
 org 文学化配置的真正资产是**散文**：每个块上方写的为什么、失败模式、操作命令（如何轮转密钥、如何重启生效）。迁移时：
