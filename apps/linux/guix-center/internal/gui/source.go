@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -329,28 +330,34 @@ func fieldGroup(f config.Field) string {
 	return "system"
 }
 
+// Search 同步查本地索引（快）；频道还走在线目录（发现新频道的唯一用途）。
 func (s AppSource) Search(kind, query string) []CatalogResult {
 	var out []CatalogResult
 	if query == "" {
 		return nil
 	}
 	inConfig := s.inConfigSet()
-	add := func(name, version, synopsis, ch, module string, needs bool) {
-		out = append(out, CatalogResult{Name: name, Version: version, Synopsis: synopsis, Channel: ch, Module: module, Category: catalog.CategoryOf(module), NeedsConfig: needs, Added: inConfig[name]})
-	}
-	switch kind {
-	case "services":
-		for _, r := range s.App.LastServices().Items {
-			add(r.Name, "", r.Description, r.Channel, r.Module, catalog.ConfigurationType(r.Name) != "")
-		}
-	case "channels":
+	if kind == "channels" {
 		for _, r := range s.App.LastChannels().Items {
-			add(r.Name, short(r.Commit), r.URL, r.Name, "", false)
-			out[len(out)-1].Snippet = r.SubscriptionSnippet
+			out = append(out, CatalogResult{Name: r.Name, Version: short(r.Commit), Synopsis: r.URL, Channel: r.Name, Snippet: r.SubscriptionSnippet, Added: inConfig[r.Name]})
 		}
-	default:
-		for _, r := range s.App.LastPackages().Items {
-			add(r.Name, r.Version, r.Synopsis, r.Channel, r.Module, false)
+		return out
+	}
+	for _, hit := range s.App.SearchLocal(kind, query) {
+		if hit.Package != nil {
+			p := hit.Package
+			out = append(out, CatalogResult{
+				Name: p.Name, Version: p.Version, Synopsis: catalog.StripTexinfo(p.Synopsis),
+				Channel: p.Channel, Module: p.Module, Category: catalog.CategoryOf(p.Module), Added: inConfig[p.Name],
+			})
+		}
+		if hit.Service != nil {
+			sv := hit.Service
+			name := sv.Name + "-service-type"
+			out = append(out, CatalogResult{
+				Name: name, Synopsis: "", Channel: sv.Channel, Module: sv.Module,
+				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[sv.Name] || inConfig[name],
+			})
 		}
 	}
 	return out
@@ -401,8 +408,20 @@ func (s AppSource) DiscardStaged(key string) {
 }
 
 // Jobs lists the session's jobs as the strip shows them, newest first.
-// PackageDetails 目前只认本机已装的信息；频道索引接入后改为索引数据。
+// PackageDetails 是频道索引里这个包的元数据；索引未覆盖时退回本机已装信息。
 func (s AppSource) PackageDetails(name string) *PackageInfo {
+	for _, hit := range s.App.SearchLocal("packages", name) {
+		if hit.Package != nil && hit.Package.Name == name {
+			p := hit.Package
+			return &PackageInfo{
+				Name: p.Name, Version: p.Version, Channel: p.Channel, Module: p.Module,
+				Location: p.Location, HomePage: p.HomePage, License: p.License,
+				BuildSystem: p.BuildSystem, Inputs: p.Inputs,
+				Synopsis:    catalog.StripTexinfo(p.Synopsis),
+				Description: catalog.StripTexinfo(p.Description),
+			}
+		}
+	}
 	snap := s.App.Snapshot()
 	if snap == nil {
 		return nil
@@ -417,9 +436,10 @@ func (s AppSource) PackageDetails(name string) *PackageInfo {
 	return nil
 }
 
-// ServiceFields 列出某集合里某条服务的配置字段；按字段 id 的文件与
-// 路径中的服务类型匹配。同类型服务在同一文件出现两次时会串，已知的
-// 模型限制。
+// ServiceFields 列出某集合里某条服务的配置字段：schema（channeldb
+// 的频道索引）给全部可配置项与默认值，配置里的覆写盖在上面；没有
+// schema 时退回配置里已有的字段。同类型服务在同一文件出现两次时会
+// 串，已知的模型限制。
 func (s AppSource) ServiceFields(collID string, index int) []Field {
 	m := s.App.Model()
 	if m == nil {
@@ -430,14 +450,86 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		return nil
 	}
 	name := serviceHead(col.Services[index])
-	var out []Field
+	// 配置里已设的字段，按字段名索引
+	set := map[string]config.Field{}
 	for _, f := range m.Fields {
 		if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
 			continue
 		}
-		out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type)})
+		set[f.Path[len(f.Path)-1]] = f
+	}
+	schema, ok := s.App.LookupServiceSchema(name)
+	if !ok {
+		var out []Field
+		for _, f := range m.Fields {
+			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
+				continue
+			}
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+		}
+		return out
+	}
+	out := make([]Field, 0, len(schema.Fields))
+	for _, sf := range schema.Fields {
+		if sf.Name == "" || sf.Name == "innert" {
+			continue
+		}
+		if f, isSet := set[sf.Name]; isSet {
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+			continue
+		}
+		// 未设置：展示 schema 的默认值；编辑语义待 W10 的插入支持，
+		// 目前 id 为空，UI 里显示但编辑无效（禁用）。
+		kind := kindOfSchemaField(sf.Type, sf.Default)
+		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque})
 	}
 	return out
+}
+
+// displayDefault 把 schema 的默认值原文洗成适合输入框的形态：
+// 字符串去引号、quote 前缀去掉；布尔与数字原样。写入时由
+// writeValueOf 补回 Scheme 形式。
+func displayDefault(def, kind string) string {
+	switch kind {
+	case "string":
+		if len(def) >= 2 && def[0] == '"' && def[len(def)-1] == '"' {
+			return def[1 : len(def)-1]
+		}
+		return strings.TrimPrefix(def, "'")
+	case "bool", "int":
+		return def
+	default:
+		return strings.TrimPrefix(def, "'")
+	}
+}
+
+// writeValueOf 把输入框的值换回 Scheme 原文。
+func writeValueOf(value, kind string) string {
+	switch kind {
+	case "string":
+		if strings.HasPrefix(value, `"`) || strings.HasPrefix(value, "'") || strings.HasPrefix(value, "(") {
+			return value
+		}
+		return strconv.Quote(value)
+	default:
+		return value
+	}
+}
+
+// kindOfSchemaField 从 schema 的类型符号与默认值猜编辑控件类型。
+func kindOfSchemaField(typeSym, def string) string {
+	low := strings.ToLower(typeSym)
+	switch {
+	case strings.Contains(low, "boolean"), def == "#t" || def == "#f":
+		return "bool"
+	case strings.Contains(low, "integer"), strings.Contains(low, "number"):
+		return "int"
+	case strings.Contains(low, "list"), strings.HasPrefix(def, "(") || strings.HasPrefix(def, "'("):
+		return "string-list"
+	case strings.HasPrefix(def, "\""):
+		return "string"
+	}
+	return "string"
 }
 
 func (s AppSource) Jobs() []JobLine {

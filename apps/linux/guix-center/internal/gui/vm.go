@@ -103,6 +103,8 @@ type Field struct {
 	Value   string
 	Options []string // enum
 	Kind    string   // bool, int, string, enum, string-list
+	IsSet   bool     // false: the value shown is the schema's default, not written yet
+	Opaque  bool     // the default is a reference or computation: read-only
 }
 
 // CatalogResult is one online directory hit.

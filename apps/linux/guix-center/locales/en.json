@@ -270,5 +270,13 @@
   "metaMoreInputs": "{count} more…",
   "@metaMoreInputs": {
     "description": "expand inputs button"
+  },
+  "fieldDefault": "default",
+  "@fieldDefault": {
+    "description": "the field shows the schema default"
+  },
+  "fieldOpaque": "reference",
+  "@fieldOpaque": {
+    "description": "the default is a reference or computation"
   }
 }

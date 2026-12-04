@@ -115,6 +115,7 @@ func (a *App) Model() *config.Model {
 // repository opens.
 func (a *App) Open(path string) error {
 	a.RefreshSnapshot()
+	a.RefreshIndexes()
 	if path == "" {
 		a.mu.Lock()
 		path = a.settings.RepoPath
@@ -140,6 +141,7 @@ func (a *App) Open(path string) error {
 	a.mu.Unlock()
 	a.RefreshPending()
 	a.GitStatus()
+	a.RefreshIndexes()
 	return nil
 }
 

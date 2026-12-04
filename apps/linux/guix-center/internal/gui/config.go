@@ -212,8 +212,11 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 						}
 						for _, f := range fields {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-								ui.Column(c).Width(200).Shrink(0).Children(func() {
+								ui.Column(c).Width(260).Shrink(0).Gap(1).Children(func() {
 									ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+									if !f.IsSet {
+										ui.Text(c, locales.FieldDefault()).FontSize(10).TextColor(t.TextMuted)
+									}
 								})
 								ui.Column(c).Grow(1).Children(func() {
 									s.fieldEditor(c, f)
@@ -255,28 +258,39 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 }
 
 // fieldEditor 画一个字段的编辑控件；服务展开区与字段页共用。
+// 未写入配置的字段（IsSet=false）显示 schema 的默认值，编辑在 W10
+// 的插入语义落地前禁用；Opaque 的默认值是引用或计算，永远只读。
 func (s *Shell) fieldEditor(c *ui.Context, f Field) {
+	t := c.Theme()
+	if f.Opaque {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+			chip(c, locales.FieldOpaque(), "")
+		})
+		return
+	}
+	editable := f.IsSet || f.ID != ""
 	switch f.Kind {
 	case "bool":
 		on := f.Value == "#t" || f.Value == "#true"
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			if ui.Switch(c, &on).Changed() {
+			if ui.Switch(c, &on).Disabled(!editable).Changed() {
 				s.setField(f.ID, on)
 			}
-			ui.Text(c, ofBool(on)).FontSize(12).TextColor(c.Theme().TextMuted)
+			ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 		})
 	case "enum":
 		v := f.Value
 		if len(f.Options) == 0 {
-			ui.TextInput(c, &v).FillWidth()
-		} else if ui.Select(c, &v, f.Options).Changed() {
+			ui.TextInput(c, &v).FillWidth().Disabled(!editable)
+		} else if ui.Select(c, &v, f.Options).Disabled(!editable).Changed() {
 			s.setFieldText(f.ID, v)
 		}
 	case "string-list":
 		desc(c, locales.FieldStringList(f.Value))
 	default:
 		v := f.Value
-		if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
+		if ui.TextInput(c, &v).FillWidth().Disabled(!editable).Changed() && v != f.Value {
 			s.setFieldText(f.ID, v)
 		}
 	}

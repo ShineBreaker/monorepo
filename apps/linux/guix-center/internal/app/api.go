@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/exec"
@@ -69,6 +70,7 @@ type App struct {
 	lastServices     catalog.Page[catalog.Service]
 	lastChannels     catalog.Page[catalog.Channel]
 	tracker          jobTracker
+	indexes          []*channeldb.Index
 	passwordReqState *PasswordRequest
 	Notify           func(Event) // set by the window; called from goroutines
 }

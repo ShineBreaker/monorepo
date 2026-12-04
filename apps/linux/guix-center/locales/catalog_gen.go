@@ -1695,3 +1695,31 @@ func MetaMoreInputs(count string) string { return In(i18n.Locale()).MetaMoreInpu
 func (msgs Messages) MetaMoreInputs(count string) string {
 	return Catalog.Format(msgs.locale, "metaMoreInputs", map[string]any{"count": count})
 }
+
+// FieldDefault says "默认"
+// in the language the app shows.
+//
+// 字段值是 schema 默认值而非配置的标记
+func FieldDefault() string { return In(i18n.Locale()).FieldDefault() }
+
+// FieldDefault says "默认"
+// in the language of msgs.
+//
+// 字段值是 schema 默认值而非配置的标记
+func (msgs Messages) FieldDefault() string {
+	return Catalog.Format(msgs.locale, "fieldDefault", nil)
+}
+
+// FieldOpaque says "引用"
+// in the language the app shows.
+//
+// 字段默认值是引用或计算的标记
+func FieldOpaque() string { return In(i18n.Locale()).FieldOpaque() }
+
+// FieldOpaque says "引用"
+// in the language of msgs.
+//
+// 字段默认值是引用或计算的标记
+func (msgs Messages) FieldOpaque() string {
+	return Catalog.Format(msgs.locale, "fieldOpaque", nil)
+}
