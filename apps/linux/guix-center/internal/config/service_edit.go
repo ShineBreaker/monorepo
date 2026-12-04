@@ -25,15 +25,12 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	if index < 0 || index >= len(c.Services) {
 		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
 	}
-	if !validSchemeName(configType) {
-		return nil, fmt.Errorf("配置类型 %q 不是合法的符号: %w", configType, errs.ErrValidation)
+	configHead, recordIndex, err := splitRecordType(configType)
+	if err != nil {
+		return nil, err
 	}
 	if !validSchemeName(field) {
 		return nil, fmt.Errorf("字段名 %q 不是合法的符号: %w", field, errs.ErrValidation)
-	}
-	valueNode, valueText, err := parseServiceFieldValue(value)
-	if err != nil {
-		return nil, err
 	}
 
 	entry := c.Services[index]
@@ -59,12 +56,23 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 		}
 		return m.SetServiceField(target, innerIndex, configType, field, value)
 	}
+	if entry.Head() == "simple-service" {
+		return m.setShepherdServiceField(c, entry, configHead, recordIndex, field, value)
+	}
+	if configHead != configType {
+		// 只有 shepherd-service 记录才允许序号后缀。
+		return nil, fmt.Errorf("配置类型 %q 不是合法的符号: %w", configType, errs.ErrValidation)
+	}
 	forms := entry.Forms()
 	if len(forms) < 2 || entry.Head() != "service" || forms[1].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("第 %d 个服务条目不是 (service TYPE …): %w", index, errs.ErrUnsupportedShape)
 	}
 	if len(forms) > 3 {
 		return nil, fmt.Errorf("服务条目 %s 的参数多于一个配置记录: %w", forms[1].Text, errs.ErrUnsupportedShape)
+	}
+	valueNode, valueText, err := parseServiceFieldValue(value)
+	if err != nil {
+		return nil, err
 	}
 
 	f := m.Files[c.File]
@@ -126,6 +134,128 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// setShepherdServiceField edits one field of the n-th shepherd-service
+// record a (simple-service name type (list …)) entry registers. The
+// record is the entry's extension data, so configType names it instead
+// of naming a -configuration record; configHead is the head the record
+// must carry and recordIndex picks the record among the entry's ones.
+func (m *Model) setShepherdServiceField(c *Collection, entry *sexp.Node, configHead string, recordIndex int, field, value string) ([]Change, error) {
+	instance := serviceTarget(entry)
+	if configHead != ShepherdServiceRecordType {
+		return nil, fmt.Errorf("simple-service %s 的记录不是 %s: %w", instance, configHead, errs.ErrUnsupportedShape)
+	}
+	if !shepherdServiceFields[field] {
+		return nil, fmt.Errorf("%s 不是 shepherd-service 的字段: %w", field, errs.ErrUnsupportedShape)
+	}
+	records := shepherdServiceRecords(entry)
+	if len(records) == 0 {
+		return nil, fmt.Errorf("simple-service %s 没有 shepherd-service 记录: %w", instance, errs.ErrUnsupportedShape)
+	}
+	if recordIndex >= len(records) {
+		return nil, fmt.Errorf("第 %d 个 shepherd-service 记录不存在（共 %d 个）: %w", recordIndex, len(records), errs.ErrNotFound)
+	}
+	record := records[recordIndex]
+	valueNode, valueText, err := parseServiceFieldValue(normalizeShepherdValue(field, value))
+	if err != nil {
+		return nil, err
+	}
+
+	f := m.Files[c.File]
+	if f == nil || f.Src == nil {
+		return nil, fmt.Errorf("%s: %w", c.File, errs.ErrNotFound)
+	}
+	ordinal := simpleServiceOrdinals(f.Src.Root)[entry]
+	configType := shepherdRecordType(recordIndex)
+	fieldID := c.File + "#service/" + servicePathTarget(instance, ordinal) + "/" + configType + "/" + field
+
+	data := f.Data
+	summary := "设置 " + fieldID
+	var updated []byte
+	existing, err := serviceFieldNode(record, field)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		item := "(" + field + " " + valueText + ")"
+		updated, err = insertServiceRecordField(data, record, item)
+		summary = "添加字段 " + fieldID
+	} else {
+		existingForms := existing.Forms()
+		if len(existingForms) != 2 {
+			return nil, fmt.Errorf("字段 %s 不是 (name value): %w", field, errs.ErrUnsupportedShape)
+		}
+		if shepherdFieldOpaque(existingForms[1]) {
+			return nil, fmt.Errorf("字段 %s 的值是 gexp 或计算形式，只读: %w", fieldID, errs.ErrUnsupportedShape)
+		}
+		typ := inferValueType(existingForms[1], nil)
+		var options []string
+		if i := m.fieldIndex(fieldID); i >= 0 {
+			typ = m.Fields[i].Type
+			options = m.Fields[i].Options
+		}
+		if err := checkServiceFieldValue(valueNode, existingForms[1], typ, options); err != nil {
+			return nil, err
+		}
+		updated = sexp.Replace(data, existingForms[1].Start, existingForms[1].End, []byte(valueText))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyShepherdField(updated, instance, ordinal, recordIndex, field, valueText); err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, summary, fieldID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// verifyShepherdField re-reads the edited bytes and checks that the same
+// simple-service entry, counted by instance name, now carries the field
+// with the value that was inserted or replaced.
+func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int, field, want string) error {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return err
+	}
+	seen := 0
+	var entry *sexp.Node
+	for _, candidate := range simpleServiceEntryForms(src.Root) {
+		if serviceTarget(candidate) != instance {
+			continue
+		}
+		if seen == ordinal {
+			entry = candidate
+			break
+		}
+		seen++
+	}
+	if entry == nil {
+		return fmt.Errorf("写入后找不到第 %d 个 %s 条目: %w", ordinal, instance, errs.ErrValidation)
+	}
+	records := shepherdServiceRecords(entry)
+	if recordIndex >= len(records) {
+		return fmt.Errorf("写入后找不到第 %d 个 shepherd-service 记录: %w", recordIndex, errs.ErrValidation)
+	}
+	setting, err := serviceFieldNode(records[recordIndex], field)
+	if err != nil {
+		return err
+	}
+	if setting == nil {
+		return fmt.Errorf("写入后找不到字段 %s: %w", field, errs.ErrValidation)
+	}
+	forms := setting.Forms()
+	if len(forms) != 2 {
+		return fmt.Errorf("写入后的字段 %s 不是 (name value): %w", field, errs.ErrValidation)
+	}
+	got := strings.TrimSpace(string(data[forms[1].Start:forms[1].End]))
+	if got != want {
+		return fmt.Errorf("字段 %s 回读为 %q，期望 %q: %w", field, got, want, errs.ErrValidation)
+	}
+	return nil
 }
 
 // serviceFieldNode returns the record's direct (name value) form, nil
@@ -321,6 +451,10 @@ func checkServiceFieldValue(node, existing *sexp.Node, typ ValueType, options []
 	case StringList:
 		if _, err := node.Strings(); err != nil {
 			return fmt.Errorf("值不是字符串列表: %w", errs.ErrValidation)
+		}
+	case SymbolList:
+		if _, ok := shepherdSymbolList(node); !ok {
+			return fmt.Errorf("值不是符号列表: %w", errs.ErrValidation)
 		}
 	case String:
 		if existing == nil {

@@ -131,7 +131,7 @@ const (
 type Field struct {
 	ID         string
 	File       string
-	Path       []string // e.g. ["define", "%system", "host-name"] or ["service", "openssh-service-type", "openssh-configuration", "password-authentication?"]
+	Path       []string // e.g. ["define", "%system", "host-name"], ["service", "openssh-service-type", "openssh-configuration", "password-authentication?"] or ["service", "adhoc-services", "shepherd-service[1]", "provision"]
 	Node       *sexp.Node
 	Type       ValueType
 	Options    []string // Enum
@@ -146,8 +146,9 @@ type Field struct {
 	// ListInsert and ListRemove edit its elements instead.
 	Append bool
 	// Opaque reports that the value is a symbol the repository does not
-	// define: the model cannot tell its shape, so the interface shows it
-	// as one read-only value. SetField refuses such a field with
+	// define, or a form that computes its value (a call, a gexp), so the
+	// model cannot tell its shape and the interface shows it as one
+	// read-only value. SetField refuses such a field with
 	// ErrUnsupportedShape. A kernel name is never opaque: it names a
 	// package variable of the channel, which the interface offers as an
 	// enum.
@@ -340,14 +341,34 @@ func (m *Model) ListRemove(fieldID string, anchor, item int) ([]Change, error) {
 // as the entry's last element. value is Scheme source (a boolean, a
 // number, a string or a symbol, not a plain string for SetField) and is
 // checked against the existing field's type; a field that does not exist
-// yet accepts any single form. Empty values are ErrValidation and an
-// entry that is not (service TYPE) or (service TYPE (CONFIG …)) is
+// yet accepts any single form. A symbol-list field also takes the bare
+// symbol names of its elements, one per line or comma separated, which
+// become (list …). Empty values are ErrValidation and an entry that is
+// not (service TYPE) or (service TYPE (CONFIG …)) is
 // ErrUnsupportedShape.
 //
+// A (simple-service name shepherd-service-type (list (shepherd-service
+// …) …)) entry is edited through its shepherd-service records: the field
+// list is the fixed shape of Guix's shepherd-service record, configType
+// is ShepherdServiceRecordType and the field is set in the record it
+// names. A simple-service entry without such a record, a field outside
+// the record's shape and a read-only value are ErrUnsupportedShape.
+//
 // The change source is the field id
-// "<file>#service/<type>[<n>]/<config-type>/<field>", where [<n>] is the
-// entry's occurrence among the file's entries of the same type, counting
-// from 0 and omitted for the first; Load gives Field ids the same way.
+// "<file>#service/<instance>/<config-type>/<field>". <instance> is the
+// service type with an occurrence suffix (the second (service TYPE …) of
+// a file is TYPE[1], the first keeps the bare type), or the name symbol
+// of a (simple-service …) entry. <config-type> is the head of the
+// entry's configuration record, or ShepherdServiceRecordType when the
+// entry registers shepherd-service records as its extension data; when
+// one entry registers several of them the n-th record of the entry is
+// shepherd-service[n], the first keeps the bare head. Load gives Field
+// ids the same way.
+//
+// A shepherd-service field value that is a gexp, a call form or a bare
+// symbol stays read-only: SetServiceField and SetField refuse it with
+// ErrUnsupportedShape. The editable kinds are booleans, integers, the
+// documentation string and the symbol lists provision and requirement.
 func (m *Model) SetServiceField(collID string, index int, configType, field, value string) ([]Change, error) {
 	return m.setServiceField(collID, index, configType, field, value)
 }
