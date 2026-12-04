@@ -251,9 +251,9 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 	})
 }
 
-// packageGrid 把包集合渲染成应用商店式卡片网格：图标、名字、一句
-// 简述，右侧竖排「详细」「移除」。GridView 按可用宽度自动分列并虚拟化；
-// 网格行高是死的，「详细」开对话框而不是内联展开。
+// packageGrid 把包集合渲染成应用商店式卡片网格：上行图标、名字与一句
+// 简述，右下横排「详情」「移除」。GridView 按可用宽度自动分列并虚拟化；
+// 网格行高是死的，卡片内容必须控制在行高内，「详情」开对话框而不是内联展开。
 func (s *Shell) packageGrid(c *ui.Context, col Collection) {
 	t := c.Theme()
 	_ = t
@@ -272,7 +272,7 @@ func (s *Shell) packageGrid(c *ui.Context, col Collection) {
 		return
 	}
 	state := s.gridState(col.ID)
-	ui.GridView(c, state, len(flat), 330, 84, func(i int) {
+	ui.GridView(c, state, len(flat), 330, 108, func(i int) {
 		s.packageCard(c, col, flat[i].it)
 	}).Grow(1)
 }
@@ -295,28 +295,31 @@ func (s *Shell) gridState(collID string) *ui.GridState {
 func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	t := c.Theme()
 	ui.Box(c).Grow(1).Margin(4).Radius(8).Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(8, 10, 8, 10).Children(func() {
-			if src := s.src.PackageIcon(it.Text); src != nil {
-				ui.Image(c, src).Width(40).Height(40).Shrink(0)
-			} else {
-				ui.Box(c).Width(40).Height(40).Shrink(0).Radius(8).Background(t.SurfaceHover).Children(func() {
-					ui.Icon(c, iconBox).FontSize(20).TextColor(t.TextMuted).AlignSelf(ui.Center)
-				})
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
-					if it.VarRef {
-						chip(c, locales.PackageVarRef(), "")
-					}
-				})
-				note := s.src.PackageSynopsis(it.Text)
-				if it.VarRef {
-					note = locales.PackageVarRefHint()
+		ui.Column(c).FillWidth().Padding(8, 12, 6, 12).Gap(4).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				if src := s.src.PackageIcon(it.Text); src != nil {
+					ui.Image(c, src).Width(32).Height(32).Shrink(0)
+				} else {
+					ui.Box(c).Width(32).Height(32).Shrink(0).Radius(8).Background(t.SurfaceHover).Center().Children(func() {
+						ui.Icon(c, iconBox).FontSize(16).TextColor(t.TextMuted)
+					})
 				}
-				ui.Text(c, note).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+						ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
+						if it.VarRef {
+							chip(c, locales.PackageVarRef(), "")
+						}
+					})
+					note := s.src.PackageSynopsis(it.Text)
+					if it.VarRef {
+						note = locales.PackageVarRefHint()
+					}
+					ui.Text(c, note).FillWidth().FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				})
 			})
-			ui.Column(c).Width(72).Shrink(0).Gap(4).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Row(c).Grow(1)
 				if ui.Button(c, locales.ActionDetails()).Clicked() {
 					if it.VarRef {
 						// A package variable has no catalog entry: show the
