@@ -328,6 +328,18 @@
   "@machineSliceProvided": {
     "description": "a list slice a collection reads from the machine profile"
   },
+  "fileSystemMapped": "Expanded from map, read-only",
+  "@fileSystemMapped": {
+    "description": "a file-system record generated from a map template; its fields are read-only"
+  },
+  "fileSystemDevice": "Device",
+  "@fileSystemDevice": {
+    "description": "the device of a file-system record"
+  },
+  "fileSystemOptions": "Options",
+  "@fileSystemOptions": {
+    "description": "the mount options of a file-system record"
+  },
   "fieldMachineRefOpen": "Open machine page",
   "@fieldMachineRefOpen": {
     "description": "button that jumps to the machine board"

@@ -80,6 +80,24 @@ func TestMigrationRepoLoads(t *testing.T) {
 		for _, ms := range m.Collections[i].MachineSlices {
 			t.Logf("machine slice %s: key=%s required=%v found=%v count=%d", m.Collections[i].ID, ms.Key, ms.Required, ms.Found, ms.Count)
 		}
+		c := &m.Collections[i]
+		if c.Kind != config.FileSystems {
+			continue
+		}
+		generated := 0
+		hasBoot := false
+		for _, entry := range c.FileSystems {
+			if entry.ReadOnly {
+				generated++
+			}
+			if entry.MountPoint == "/boot" {
+				hasBoot = true
+			}
+		}
+		t.Logf("file-systems %s entries=%d generated=%d", c.ID, len(c.FileSystems), generated)
+		if c.Define == "%file-systems-config" && (len(c.FileSystems) < 17 || !hasBoot) {
+			t.Errorf("file-systems %s entries=%d boot=%v", c.ID, len(c.FileSystems), hasBoot)
+		}
 	}
 	// 列表形服务配置的可见条目数（环境变量服务约 40 对），只记录不断言。
 	for ci := range m.Collections {

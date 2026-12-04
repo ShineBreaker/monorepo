@@ -241,9 +241,9 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	case allPairs(items):
 		return m.alistCollection(rel, define, list, doc)
 	case allKind(items, isFileSystemForm):
-		return fileSystemsCollection(rel, define, list, doc), true
+		return m.fileSystemsCollection(rel, define, list, doc), true
 	case m.allFileSystemSymbols(rel, items):
-		return fileSystemsCollection(rel, define, list, doc), true
+		return m.fileSystemsCollection(rel, define, list, doc), true
 	case allSymbols(items):
 		// A list of package variables is a package collection only under a
 		// -packages define; else it is plain data, such as the firmware
@@ -380,7 +380,7 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 		}
 		col = c
 	case FileSystems:
-		col = fileSystemsCollection(rel, define, list, doc)
+		col = m.fileSystemsCollection(rel, define, list, doc)
 	case Strings:
 		col = stringsCollection(rel, define, list, scan.elements(Strings), doc)
 	default:
@@ -439,9 +439,11 @@ func servicesCollection(rel, define string, list *sexp.Node, items []*sexp.Node,
 	return c
 }
 
-// fileSystemsCollection is the mount table a define holds: a read-only
-// collection, so it keeps no Items and the editing calls refuse it.
-func fileSystemsCollection(rel, define string, list *sexp.Node, doc string) *Collection {
+// fileSystemsCollection is the mount table a define holds. It keeps no
+// Items because its editable objects are the fields of the file-system
+// records; FileSystems lists one entry per record, including records
+// statically expanded from a literal (map …).
+func (m *Model) fileSystemsCollection(rel, define string, list *sexp.Node, doc string) *Collection {
 	c := &Collection{
 		ID:     defineID(rel, define),
 		Kind:   FileSystems,
@@ -451,6 +453,8 @@ func fileSystemsCollection(rel, define string, list *sexp.Node, doc string) *Col
 		Title:  titleFor(doc, define),
 		Doc:    doc,
 	}
+	index := 0
+	m.collectFileSystems(rel, define, list, make(map[string]bool), &c.FileSystems, &index)
 	c.Groups = groupsFor(list)
 	return c
 }
