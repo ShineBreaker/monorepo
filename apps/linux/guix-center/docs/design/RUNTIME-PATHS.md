@@ -21,7 +21,7 @@
 
 ```scheme
 (local-file (string-append (%repo-root) "/dotfiles/mutable/tools/adhoc-services/.local/bin/adhoc-services"))
-(include (string-append (%repo-root) "/source/channel.lock"))
+(primitive-load (string-append (%repo-root) "/source/channel.lock"))
 ```
 
 要点：
@@ -49,7 +49,7 @@ W16 执行时对每一处做判断：
 
 `local-file` 进 store 按**内容+基名**哈希，与绝对路径无关，所以改写后 derivation 不变——只要解析到同一文件。验证回路（W16 已有）会逐阶段确认。
 
-`include` 是词法包含，展开后的文本进求值，与路径无关，derivation 同样不变。
+`primitive-load` 求值同一文件得到同一绑定集合，与路径无关，derivation 同样不变。
 
 唯一的行为差异：`GUIX_CONFIG_ROOT` 未设置且文件被移动时，回退路径推导可能出错。这是可接受的失败模式（报错而不是静默错值），因为部署管线总会设置它。
 
