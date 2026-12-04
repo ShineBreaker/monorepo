@@ -22,6 +22,13 @@ import (
 func main() {
 	core := app.New()
 	shell := gui.New(gui.NewAppSource(core))
+	// Open 的耗时在索引与快照采集的 goroutine 上；仓库解析本身是
+	// 毫秒级，但失败不该挡住窗口出现，所以后台开。
+	go func() {
+		if err := core.Open(""); err != nil {
+			log.Printf("open repository: %v", err)
+		}
+	}()
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Guix Center",
