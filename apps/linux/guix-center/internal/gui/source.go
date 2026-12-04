@@ -6,7 +6,6 @@ package gui
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,13 +13,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/gui/tzdata"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/icons"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -30,20 +32,15 @@ import (
 // event.
 type AppSource struct {
 	App *app.App
+
+	iconLookup *icons.Lookup
+	icons      map[string]ui.ImageSource
 }
 
 // NewAppSource makes the adapter and opens the remembered repository.
 func NewAppSource(a *app.App) *AppSource {
-	src := &AppSource{App: a}
-	go func() {
-		if err := a.Open(""); err != nil {
-			// 打开失败的错误经事件到达状态条；没记住仓库时静默。
-			if errors.Is(err, errs.ErrNotFound) {
-				a.RefreshSnapshot()
-			}
-		}
-	}()
-	return src
+	// 仓库由 main.go 后台 Open；这里不重复触发。
+	return &AppSource{App: a, iconLookup: icons.New(), icons: map[string]ui.ImageSource{}}
 }
 
 func (s AppSource) Overview() Overview {
@@ -608,6 +605,35 @@ func (s AppSource) DiscardStaged(key string) {
 }
 
 // Jobs lists the session's jobs as the strip shows them, newest first.
+// PackageIcon 是这个包的应用图标（freedesktop 查找链），nil 时用通用图标。
+func (s AppSource) PackageIcon(name string) ui.ImageSource {
+	if s.icons == nil {
+		return nil
+	}
+	if src, ok := s.icons[name]; ok {
+		return src
+	}
+	path := s.iconLookup.Icon(name)
+	var src ui.ImageSource
+	if path != "" {
+		if data, err := os.ReadFile(path); err == nil {
+			if decoded, err := ui.DecodeImage(data); err == nil {
+				src = decoded
+			}
+		}
+	}
+	s.icons[name] = src // nil 也缓存，避免每帧重查
+	return src
+}
+
+// PackageSynopsis 是这个包在频道索引里的一句简述，没有时为空。
+func (s AppSource) PackageSynopsis(name string) string {
+	if p, ok := channeldb.LookupPackage(s.App.Indexes(), name); ok {
+		return catalog.StripTexinfo(p.Synopsis)
+	}
+	return ""
+}
+
 // PackageDetails 是频道索引里这个包的元数据；索引未覆盖时退回本机已装信息。
 func (s AppSource) PackageDetails(name string) *PackageInfo {
 	for _, hit := range s.App.SearchLocal("packages", name) {

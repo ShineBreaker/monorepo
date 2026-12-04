@@ -183,6 +183,22 @@ func SearchServices(idx []*Index, query string, limit int) []Service {
 	return searchServices(idx, query, limit)
 }
 
+// LookupPackage finds a package by exact name, case-sensitively,
+// returning the first match in index order.
+func LookupPackage(idx []*Index, name string) (*Package, bool) {
+	for _, index := range idx {
+		if index == nil {
+			continue
+		}
+		for i := range index.Packages {
+			if index.Packages[i].Name == name {
+				return &index.Packages[i], true
+			}
+		}
+	}
+	return nil, false
+}
+
 // LookupService finds a service by name, configuration type or service
 // type, case-insensitively. It returns the first match in index order.
 func LookupService(idx []*Index, name string) (*Service, bool) {
