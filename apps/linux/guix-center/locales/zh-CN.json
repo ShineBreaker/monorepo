@@ -292,5 +292,9 @@
   "listAddPlaceholder": "添加一项…",
   "@listAddPlaceholder": {
     "description": "列表编辑器的输入框占位"
+  },
+  "catalogInstalled": "已安装",
+  "@catalogInstalled": {
+    "description": "目录结果已装在本机的标记"
   }
 }

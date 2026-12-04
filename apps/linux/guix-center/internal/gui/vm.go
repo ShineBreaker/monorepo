@@ -120,7 +120,8 @@ type CatalogResult struct {
 	Module      string
 	Category    string
 	NeedsConfig bool
-	Added       bool
+	Added       bool // already in the config
+	Installed   bool // installed in a local profile
 	Snippet     string
 }
 

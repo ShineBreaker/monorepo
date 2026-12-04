@@ -282,5 +282,9 @@
   "listAddPlaceholder": "Add an item…",
   "@listAddPlaceholder": {
     "description": "list editor input placeholder"
+  },
+  "catalogInstalled": "Installed",
+  "@catalogInstalled": {
+    "description": "result installed locally"
   }
 }

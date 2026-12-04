@@ -1737,3 +1737,17 @@ func ListAddPlaceholder() string { return In(i18n.Locale()).ListAddPlaceholder()
 func (msgs Messages) ListAddPlaceholder() string {
 	return Catalog.Format(msgs.locale, "listAddPlaceholder", nil)
 }
+
+// CatalogInstalled says "已安装"
+// in the language the app shows.
+//
+// 目录结果已装在本机的标记
+func CatalogInstalled() string { return In(i18n.Locale()).CatalogInstalled() }
+
+// CatalogInstalled says "已安装"
+// in the language of msgs.
+//
+// 目录结果已装在本机的标记
+func (msgs Messages) CatalogInstalled() string {
+	return Catalog.Format(msgs.locale, "catalogInstalled", nil)
+}

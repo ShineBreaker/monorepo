@@ -68,8 +68,14 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 						})
 						if r.Added {
 							chip(c, locales.CatalogAdded(), "ok")
-						} else if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
-							s.addFromCatalog("packages", r)
+						}
+						if r.Installed && !r.Added {
+							chip(c, locales.CatalogInstalled(), "")
+						}
+						if !r.Added {
+							if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+								s.addFromCatalog("packages", r)
+							}
 						}
 					})
 					ui.Divider(c)

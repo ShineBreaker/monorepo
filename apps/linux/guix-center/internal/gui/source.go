@@ -378,6 +378,7 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 		return nil
 	}
 	inConfig := s.inConfigSet()
+	installed := installedNames(s.App.Snapshot())
 	if kind == "channels" {
 		for _, r := range s.App.LastChannels().Items {
 			out = append(out, CatalogResult{Name: r.Name, Version: short(r.Commit), Synopsis: r.URL, Channel: r.Name, Snippet: r.SubscriptionSnippet, Added: inConfig[r.Name]})
@@ -387,9 +388,10 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 	for _, hit := range s.App.SearchLocal(kind, query) {
 		if hit.Package != nil {
 			p := hit.Package
+			_, isInstalled := installed[p.Name]
 			out = append(out, CatalogResult{
 				Name: p.Name, Version: p.Version, Synopsis: catalog.StripTexinfo(p.Synopsis),
-				Channel: p.Channel, Module: p.Module, Category: catalog.CategoryOf(p.Module), Added: inConfig[p.Name],
+				Channel: p.Channel, Module: p.Module, Category: catalog.CategoryOf(p.Module), Added: inConfig[p.Name], Installed: isInstalled,
 			})
 		}
 		if hit.Service != nil {
