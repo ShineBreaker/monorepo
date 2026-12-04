@@ -187,14 +187,20 @@ func (s AppSource) Collections() []Collection {
 // 形态填充分组。
 func (s AppSource) collectionVM(col config.Collection, installed map[string]string) Collection {
 	m := s.App.Model()
-	vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services)}
+	vm := Collection{ID: col.ID, Title: orDefault(col.Title, col.Define), Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs)}
 	switch col.Kind {
 	case config.Packages:
 		vm.Groups = groupsOf(col, func(i int) Item {
 			it := col.Items[i]
 			return Item{Text: it.Value, Note: installed[it.Value]}
 		}, len(col.Items))
-	case config.Alist, config.Strings:
+	case config.Alist:
+		items := make([]Item, len(col.Pairs))
+		for i, pair := range col.Pairs {
+			items[i] = Item{Text: pair.Key.Value, Sub: pair.Value.Value, Index: i}
+		}
+		vm.Groups = []ItemGroup{{Items: items}}
+	case config.Strings:
 		vm.Groups = groupsOf(col, func(i int) Item {
 			it := col.Items[i]
 			return Item{Text: it.Value}

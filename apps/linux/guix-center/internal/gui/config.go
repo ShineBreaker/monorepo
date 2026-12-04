@@ -188,6 +188,9 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 							ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 						}
 					})
+					if col.Kind == "alist" && it.Sub != "" {
+						ui.Text(c, it.Sub).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+					}
 					if !it.On && kind == "services" {
 						chip(c, locales.ItemDisabled(), "warn")
 					}

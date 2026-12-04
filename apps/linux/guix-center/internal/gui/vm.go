@@ -93,6 +93,7 @@ type Item struct {
 	Index     int    // the item's index in its collection, across groups
 	ToggleID  string // services: the model's toggle id, "" when none
 	HasFields bool   // services: this entry carries a configuration record
+	Sub       string // alist: the value half of the pair
 }
 
 // Field is one scalar setting card.
