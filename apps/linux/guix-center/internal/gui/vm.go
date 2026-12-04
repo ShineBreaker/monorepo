@@ -89,6 +89,8 @@ type Collection struct {
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
+	// FileSystems lists the mount records of a FileSystems collection.
+	FileSystems []FileSystemEntry
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
 	// 实例清单可增删。非循环生成为 nil。
 	Replica *Replica
@@ -151,6 +153,19 @@ type ServiceConfigEntry struct {
 	Value string
 	Kind  string
 	Index int
+}
+
+// FileSystemEntry is one (file-system …) record of a FileSystems
+// collection. ReadOnly marks a record expanded from a map template; its
+// Fields are display-only. A literal record's Fields are ordinary editable
+// fields.
+type FileSystemEntry struct {
+	MountPoint string
+	Device     string
+	Type       string
+	Options    string
+	ReadOnly   bool
+	Fields     []Field
 }
 
 // Field is one scalar setting card.

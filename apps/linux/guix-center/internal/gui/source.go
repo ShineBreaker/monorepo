@@ -173,7 +173,7 @@ func (s AppSource) Collections() []Collection {
 	installed := installedNames(s.App.Snapshot())
 	out := make([]Collection, 0, len(m.Collections))
 	for _, col := range m.Collections {
-		if col.Kind != config.Packages && col.Kind != config.Services {
+		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems {
 			continue
 		}
 		if col.Inline {
@@ -193,7 +193,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
 	if col.Replica != nil {
 		instances := make([]string, len(col.Items))
 		for i, it := range col.Items {
@@ -224,6 +224,16 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			it := col.Items[i]
 			return Item{Text: it.Value}
 		}, len(col.Items))
+	case config.FileSystems:
+		entries := make([]FileSystemEntry, len(col.FileSystems))
+		for i, entry := range col.FileSystems {
+			fields := make([]Field, len(entry.Fields))
+			for j, f := range entry.Fields {
+				fields[j] = fieldVM(f)
+			}
+			entries[i] = FileSystemEntry{MountPoint: entry.MountPoint, Device: entry.Device, Type: entry.Type, Options: entry.Options, ReadOnly: entry.ReadOnly, Fields: fields}
+		}
+		vm.FileSystems = entries
 	case config.Services:
 		toggles := toggleIDsOf(m, col)
 		vm.Groups = groupsOf(col, func(i int) Item {
@@ -486,7 +496,7 @@ func (s AppSource) Fields(group string) []Field {
 		}
 		// 服务字段属于服务行的展开区，平铺成页级卡片既与服务行
 		// 重复，又丢掉了它所属条目的上下文。
-		if len(f.Path) > 0 && f.Path[0] == "service" {
+		if len(f.Path) > 0 && (f.Path[0] == "service" || f.Path[0] == "file-system") {
 			continue
 		}
 		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite}
@@ -835,6 +845,17 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		return out
 	}
 	return schemaFieldList(schema, set, collID, index, configType)
+}
+
+// fieldVM projects a configuration field onto the page, including the
+// machine-reference metadata W28/W29 added.
+func fieldVM(f config.Field) Field {
+	return Field{
+		ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc,
+		Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
+		Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f),
+		Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite,
+	}
 }
 
 // machineOf projects a configuration machine reference onto the page,

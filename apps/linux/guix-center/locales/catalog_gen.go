@@ -1908,6 +1908,48 @@ func (msgs Messages) MachineSliceProvided(n int) string {
 	return Catalog.Format(msgs.locale, "machineSliceProvided", map[string]any{"n": n})
 }
 
+// FileSystemMapped says "由 map 展开，只读"
+// in the language the app shows.
+//
+// 文件系统记录由 map 模板展开，字段只读
+func FileSystemMapped() string { return In(i18n.Locale()).FileSystemMapped() }
+
+// FileSystemMapped says "由 map 展开，只读"
+// in the language of msgs.
+//
+// 文件系统记录由 map 模板展开，字段只读
+func (msgs Messages) FileSystemMapped() string {
+	return Catalog.Format(msgs.locale, "fileSystemMapped", nil)
+}
+
+// FileSystemDevice says "设备"
+// in the language the app shows.
+//
+// 文件系统记录的设备
+func FileSystemDevice() string { return In(i18n.Locale()).FileSystemDevice() }
+
+// FileSystemDevice says "设备"
+// in the language of msgs.
+//
+// 文件系统记录的设备
+func (msgs Messages) FileSystemDevice() string {
+	return Catalog.Format(msgs.locale, "fileSystemDevice", nil)
+}
+
+// FileSystemOptions says "选项"
+// in the language the app shows.
+//
+// 文件系统记录的挂载选项
+func FileSystemOptions() string { return In(i18n.Locale()).FileSystemOptions() }
+
+// FileSystemOptions says "选项"
+// in the language of msgs.
+//
+// 文件系统记录的挂载选项
+func (msgs Messages) FileSystemOptions() string {
+	return Catalog.Format(msgs.locale, "fileSystemOptions", nil)
+}
+
 // FieldMachineRefOpen says "打开机器板块"
 // in the language the app shows.
 //

@@ -128,6 +128,12 @@ type Collection struct {
 	// its Services stay empty. It is nil for an ordinary collection.
 	Replica *ReplicaSpec
 
+	// FileSystems lists the mount records of a FileSystems collection:
+	// literal (file-system …) records plus those a statically expandable
+	// (map …) over a literal list generates. Each entry carries display
+	// values and, for a literal record, the editable fields of the record.
+	FileSystems []FileSystemEntry
+
 	// MachineSlices are the (append …) arguments of this collection that
 	// read a machine archive key holding a list, as
 	// (machine-required 'kernel-hardware-arguments) in the kernel
@@ -247,6 +253,21 @@ type MachineRef struct {
 	// Count is the number of elements of a list or quoted value, 0 for
 	// the other kinds.
 	Count int
+}
+
+// FileSystemEntry is one (file-system …) record of a FileSystems
+// collection. MountPoint, Device, Type and Options are display values; a
+// computed value is kept as source text. ReadOnly marks a record generated
+// by statically expanding a (map …) over a literal list: its fields belong
+// to the template, so the interface shows them without editors. A literal
+// record carries Fields and edits them with the ordinary field rules.
+type FileSystemEntry struct {
+	MountPoint string
+	Device     string
+	Type       string
+	Options    string
+	ReadOnly   bool
+	Fields     []Field
 }
 
 // MachineSlice is one (append …) argument that reads a machine archive key

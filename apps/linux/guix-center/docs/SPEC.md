@@ -124,7 +124,9 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 代码片段对话框读写集合 define 的完整源码（含紧邻的 `;;;` 注释块）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变，失败留在对话框里显示；写入走与其它编辑相同的暂存与原子写链路。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
 
-循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` …），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。file-system 模板只识别集合、实例清单与循环变量，记录字段留给后续的 fstab 主题。
+循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` …），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。
+
+文件系统集合：`Collection.Kind` 为 `file-systems` 时 `FileSystems` 按记录列出挂载点、设备、类型与选项。字面 `(file-system …)` 记录（含经符号引用到 define 的记录）的每个 `(字段 值)` 是普通 `Field`，沿用类型推断、机器键标注与既有编辑规则；列表里的 `string-append` 设备/选项按已知字面量读出可读形式，读不出的保留源文本。`(map …)` 的 lambda 参数表与引号/档案列表字面时静态展开成只读记录（如 `%persist-filesystem` 的 subvol 与 `%bind-mounts`），模板和列表仍只在源码里改；不能静态展开的 map、外部符号和 LUKS/mapped-devices 不猜。系统页在标量字段下方渲染这些集合。
 
 ## 5. 说明书（配置作者用，可选）
 

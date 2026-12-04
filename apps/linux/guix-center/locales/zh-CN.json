@@ -338,6 +338,18 @@
   "@machineSliceProvided": {
     "description": "集合里由机器档案提供的列表切片"
   },
+  "fileSystemMapped": "由 map 展开，只读",
+  "@fileSystemMapped": {
+    "description": "文件系统记录由 map 模板展开，字段只读"
+  },
+  "fileSystemDevice": "设备",
+  "@fileSystemDevice": {
+    "description": "文件系统记录的设备"
+  },
+  "fileSystemOptions": "选项",
+  "@fileSystemOptions": {
+    "description": "文件系统记录的挂载选项"
+  },
   "fieldMachineRefOpen": "打开机器板块",
   "@fieldMachineRefOpen": {
     "description": "机器引用字段跳转机器板块的按钮"

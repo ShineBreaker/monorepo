@@ -187,10 +187,57 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 		switch {
 		case col.Kind == "packages":
 			s.packageGrid(c, col)
+		case col.Kind == "file-systems":
+			s.fileSystemsCard(c, col)
 		case col.Replica != nil:
 			s.replicaEditor(c, col)
 		default:
 			s.itemList(c, col, kind)
+		}
+	})
+}
+
+// fileSystemsCard 渲染文件系统集合：每条记录先给挂载点、设备、类型与
+// 选项的摘要；字面记录再列出可编辑字段（沿用普通字段规则），由 map
+// 静态展开的记录只读显示摘要。
+func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
+	t := c.Theme()
+	if len(col.FileSystems) == 0 {
+		desc(c, locales.CollectionEmpty())
+		return
+	}
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
+		for _, entry := range col.FileSystems {
+			ui.Box(c).FillWidth().Padding(10).Radius(8).Background(t.SurfaceHover).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, orDefault(entry.MountPoint, "?")).Bold().FontSize(13).NoWrap().Ellipsis("…")
+						if entry.Type != "" {
+							chip(c, entry.Type, "")
+						}
+						if entry.ReadOnly {
+							chip(c, locales.FileSystemMapped(), "")
+						}
+					})
+					ui.Text(c, locales.FileSystemDevice()+"："+orDefault(entry.Device, "?")).FontSize(12).TextColor(t.TextMuted).Wrap()
+					if entry.Options != "" {
+						ui.Text(c, locales.FileSystemOptions()+"："+entry.Options).FontSize(12).TextColor(t.TextMuted).Wrap()
+					}
+					if entry.ReadOnly {
+						return
+					}
+					for _, f := range entry.Fields {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+							ui.Column(c).Width(180).Shrink(0).Children(func() {
+								ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+							})
+							ui.Column(c).Grow(1).Children(func() {
+								s.fieldEditor(c, f)
+							})
+						})
+					}
+				})
+			})
 		}
 	})
 }
@@ -601,10 +648,18 @@ func truncateLines(text string, n int) string {
 func (s *Shell) pageFields(c *ui.Context, group string) {
 	fields := s.src.Fields(group)
 	domainPage := group == "network" || group == "desktop"
+	var fileSystems []Collection
+	if group == "system" {
+		for _, col := range s.src.Collections() {
+			if col.Kind == "file-systems" {
+				fileSystems = append(fileSystems, col)
+			}
+		}
+	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
 			s.stagingStrip(c)
-			if len(fields) == 0 && !domainPage {
+			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
 				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
 				return
 			}
@@ -613,6 +668,9 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 				card(c, title, doc, func() {
 					s.fieldEditor(c, f)
 				})
+			}
+			for _, col := range fileSystems {
+				s.collectionCard(c, col, "file-systems")
 			}
 			if domainPage {
 				shown := 0
