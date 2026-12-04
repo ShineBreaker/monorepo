@@ -247,7 +247,12 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 				// 变量名；关键词表还能认出一部分。
 				typeName = n.Text
 			}
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.App.DomainOfServiceType(typeName), HasFields: len(n.Forms()) >= 3}
+			forms := n.Forms()
+			bare := n.Head() == "service" && len(forms) == 2
+			// A bare entry is expandable too: it runs on the schema defaults,
+			// or explains that the channel index has no schema for it.
+			hasFields := len(forms) >= 3 || bare
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.App.DomainOfServiceType(typeName), HasFields: hasFields, Bare: bare}
 		}, len(col.Services))
 	}
 	return vm
@@ -810,6 +815,7 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		}
 		set[f.Path[len(f.Path)-1]] = f
 	}
+	configType := serviceConfigType(name)
 	schema, ok := s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
 	if !ok {
 		var out []Field
@@ -817,14 +823,26 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
 				continue
 			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true})
+			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 		}
 		return out
 	}
-	configType := ""
+	return schemaFieldList(schema, set, collID, index, configType)
+}
+
+// serviceConfigType is the configuration record name of a service type,
+// "openssh-service-type" to "openssh-configuration".
+func serviceConfigType(name string) string {
 	if idx := strings.Index(name, "-service-type"); idx > 0 {
-		configType = name[:idx] + "-configuration"
+		return name[:idx] + "-configuration"
 	}
+	return ""
+}
+
+// schemaFieldList projects a channel service schema onto the page: a field
+// written in the configuration wins; every other schema field is shown with
+// its default and stays editable, so a bare entry can create the record.
+func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, collID string, index int, configType string) []Field {
 	out := make([]Field, 0, len(schema.Fields))
 	for _, sf := range schema.Fields {
 		if sf.Name == "" || sf.Name == "innert" {
@@ -838,6 +856,52 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 	}
 	return out
+}
+
+// ServiceConfig 把模型里的列表形服务配置转成视图：键值对或字符串项
+// 按文档顺序排列，跨 append 分片。
+func (s AppSource) ServiceConfig(collID string, index int) *ServiceConfig {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	col, err := m.Collection(collID)
+	if err != nil {
+		return nil
+	}
+	cfg := col.ServiceConfig(index)
+	if cfg == nil {
+		return nil
+	}
+	out := &ServiceConfig{}
+	name := serviceKey(col.Services[index])
+	_, out.SchemaKnown = s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
+	switch cfg.Kind {
+	case config.ServicePairs:
+		out.Kind = "pairs"
+		for i, pair := range cfg.Pairs {
+			out.Entries = append(out.Entries, ServiceConfigEntry{Key: pair.Key.Value, Value: pair.Value.Value, Kind: alistValueKind(pair.Value.Node), Index: i})
+		}
+	case config.ServiceStrings:
+		out.Kind = "strings"
+		for i, item := range cfg.Items {
+			out.Entries = append(out.Entries, ServiceConfigEntry{Value: item.Value, Kind: alistValueKind(item.Node), Index: i})
+		}
+	}
+	return out
+}
+
+// ServiceConfigSource 是条目配置参数的原文；读不懂形状时页面展示它。
+func (s AppSource) ServiceConfigSource(collID string, index int) string {
+	m := s.App.Model()
+	if m == nil {
+		return ""
+	}
+	text, err := m.ServiceConfigSource(collID, index)
+	if err != nil {
+		return ""
+	}
+	return text
 }
 
 // displayDefault 把 schema 的默认值原文洗成适合输入框的形态：
@@ -1028,6 +1092,21 @@ func (s AppSource) SetServiceField(collID string, index int, configType, field, 
 // SetPair 是 Actions 的接口实现。
 func (s AppSource) SetPair(collID string, i int, key, value string) error {
 	return s.App.SetPair(collID, i, key, value)
+}
+
+// SetServiceConfigPair 是 Actions 的接口实现。
+func (s AppSource) SetServiceConfigPair(collID string, index, pair int, key, value string) error {
+	return s.App.SetServiceConfigPair(collID, index, pair, key, value)
+}
+
+// SetServiceConfigString 是 Actions 的接口实现。
+func (s AppSource) SetServiceConfigString(collID string, index, item int, value string) error {
+	return s.App.SetServiceConfigString(collID, index, item, value)
+}
+
+// ReplaceSnippet 是 Actions 的接口实现。
+func (s AppSource) ReplaceSnippet(collID, text string) error {
+	return s.App.ReplaceSnippet(collID, text)
 }
 
 // ListInsert 与 ListRemove 是 Actions 的接口实现。

@@ -898,8 +898,18 @@ func inferFields(m *Model, envs []*environment) {
 			shepherdOrdinal = simpleServiceOrdinals(f.Src.Root)
 			shepherdOrdinals[c.File] = shepherdOrdinal
 		}
-		for _, service := range c.Services {
+		for si, service := range c.Services {
 			if c.foreignNode(service) {
+				continue
+			}
+			// A configuration written as an alist or a string list (the
+			// environment variables service) has no record to scan: keep
+			// its pairs and items on the collection for the page.
+			if cfg := serviceConfigOf(f.Src, serviceConfigNode(service)); cfg != nil {
+				if len(c.ServiceConfigs) != len(c.Services) {
+					c.ServiceConfigs = make([]*ServiceConfig, len(c.Services))
+				}
+				c.ServiceConfigs[si] = cfg
 				continue
 			}
 			if service.Head() == "simple-service" {

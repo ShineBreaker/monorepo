@@ -34,12 +34,24 @@ type configState struct {
 	snippetOpen     bool
 	snippetColl     string
 	snippetTitle    string
+	snippetText     string
+	snippetErr      string
+	serviceErr      string
 	grids           map[string]*ui.GridState
 	detailPackage   string
 	detailOpen      bool
 }
 
 func defaultConfigState() configState { return configState{} }
+
+// openSnippet opens the writable source dialog on a collection's define.
+func (s *Shell) openSnippet(collID, title string) {
+	s.config.snippetColl = collID
+	s.config.snippetTitle = title
+	s.config.snippetText = s.src.SourceSnippet(collID)
+	s.config.snippetErr = ""
+	s.config.snippetOpen = true
+}
 
 // pageSoftware: the catalog search on top, the package collections below.
 func (s *Shell) pageSoftware(c *ui.Context) {
@@ -169,9 +181,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 			}
 			ui.Row(c).Grow(1)
 			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
-				s.config.snippetColl = col.ID
-				s.config.snippetTitle = col.Title
-				s.config.snippetOpen = true
+				s.openSnippet(col.ID, col.Title)
 			}
 		})
 		switch {
@@ -311,9 +321,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 					if it.VarRef {
 						// A package variable has no catalog entry: show the
 						// define that holds it.
-						s.config.snippetColl = col.ID
-						s.config.snippetTitle = col.Title
-						s.config.snippetOpen = true
+						s.openSnippet(col.ID, col.Title)
 					} else {
 						s.config.detailPackage = it.Text
 						s.config.detailOpen = true
@@ -372,6 +380,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 								s.config.expandedService = ""
 							} else {
 								s.config.expandedService = rowKey
+								s.config.serviceErr = ""
 							}
 						}
 					}
@@ -389,25 +398,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					}
 				})
 				if kind == "services" && s.config.expandedService == rowKey {
-					fields := s.src.ServiceFields(col.ID, it.Index)
-					ui.Column(c).FillWidth().Padding(2, 24, 8, 40).Gap(6).Children(func() {
-						if len(fields) == 0 {
-							ui.Text(c, locales.ServiceNoFields()).FontSize(12).TextColor(t.TextMuted)
-						}
-						for _, f := range fields {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-								ui.Column(c).Width(260).Shrink(0).Gap(1).Children(func() {
-									ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
-									if !f.IsSet {
-										ui.Text(c, locales.FieldDefault()).FontSize(10).TextColor(t.TextMuted)
-									}
-								})
-								ui.Column(c).Grow(1).Children(func() {
-									s.fieldEditor(c, f)
-								})
-							})
-						}
-					})
+					s.serviceExpansion(c, col, it)
 				}
 			}
 		}
@@ -415,6 +406,171 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			desc(c, locales.CollectionEmpty())
 		}
 	})
+}
+
+// serviceExpansion renders the four states of an expanded service entry: a
+// list-shaped configuration, record or schema fields (a bare entry shows
+// the schema defaults with a note), an unreadable configuration with its
+// source, or a missing schema with the source editor.
+func (s *Shell) serviceExpansion(c *ui.Context, col Collection, it Item) {
+	t := c.Theme()
+	cfg := s.src.ServiceConfig(col.ID, it.Index)
+	var fields []Field
+	raw := ""
+	if cfg == nil {
+		fields = s.src.ServiceFields(col.ID, it.Index)
+		raw = s.src.ServiceConfigSource(col.ID, it.Index)
+	}
+	ui.Column(c).FillWidth().Padding(2, 24, 8, 40).Gap(6).Children(func() {
+		if s.config.serviceErr != "" {
+			ui.Text(c, s.config.serviceErr).FontSize(12).TextColor(t.Danger).Wrap()
+		}
+		switch serviceExpansionKindOf(cfg != nil, len(fields), raw) {
+		case serviceExpansionConfig:
+			if !cfg.SchemaKnown {
+				ui.Text(c, locales.ServiceSchemaMissing()).FontSize(11).TextColor(t.TextMuted).Wrap()
+			}
+			s.serviceConfigEditor(c, col, it, cfg)
+		case serviceExpansionFields:
+			if it.Bare {
+				ui.Text(c, locales.ServiceDefaultsHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
+			}
+			for _, f := range fields {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Column(c).Width(260).Shrink(0).Gap(1).Children(func() {
+						ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+						if !f.IsSet {
+							ui.Text(c, locales.FieldDefault()).FontSize(10).TextColor(t.TextMuted)
+						}
+					})
+					ui.Column(c).Grow(1).Children(func() {
+						s.fieldEditor(c, f)
+					})
+				})
+			}
+		case serviceExpansionUnparsed:
+			s.serviceRawConfig(c, col, locales.ServiceConfigUnparsed(), raw)
+		default:
+			s.serviceRawConfig(c, col, locales.ServiceSchemaMissing(), "")
+		}
+	})
+}
+
+// serviceExpansionKind is which of the four states an expanded service
+// entry is in.
+type serviceExpansionKind int
+
+const (
+	serviceExpansionConfig   serviceExpansionKind = iota // a list/alist configuration
+	serviceExpansionFields                               // a record or the schema defaults
+	serviceExpansionUnparsed                             // a configuration the model cannot read
+	serviceExpansionMissing                              // no schema and no configuration
+)
+
+// serviceExpansionKindOf orders the four states: a readable list
+// configuration first, then fields (schema defaults included), then an
+// unreadable source, then the missing-schema note.
+func serviceExpansionKindOf(hasConfig bool, fieldCount int, raw string) serviceExpansionKind {
+	switch {
+	case hasConfig:
+		return serviceExpansionConfig
+	case fieldCount > 0:
+		return serviceExpansionFields
+	case raw != "":
+		return serviceExpansionUnparsed
+	}
+	return serviceExpansionMissing
+}
+
+// serviceConfigEditor renders a list-shaped configuration: one row per
+// pair (key and value) or per string. A computed value is read-only; a
+// scalar value commits in the type it already has.
+func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg *ServiceConfig) {
+	t := c.Theme()
+	if s.config.listInputs == nil {
+		s.config.listInputs = map[string]string{}
+	}
+	for _, entry := range cfg.Entries {
+		rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
+		readonly := entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Width(240).Shrink(0).Children(func() {
+				if entry.Key != "" {
+					ui.Text(c, entry.Key).FontSize(12).NoWrap().Ellipsis("…")
+				} else {
+					ui.Text(c, itoa(entry.Index+1)).FontSize(12).TextColor(t.TextMuted)
+				}
+			})
+			ui.Column(c).Grow(1).Children(func() {
+				if readonly {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, entry.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						chip(c, locales.AlistValueNested(), "")
+					})
+					return
+				}
+				if _, ok := s.config.listInputs[rowKey]; !ok {
+					s.config.listInputs[rowKey] = entry.Value
+				}
+				text := s.config.listInputs[rowKey]
+				input := ui.TextInput(c, &text).FillWidth()
+				if input.Changed() {
+					s.config.listInputs[rowKey] = text
+				}
+				if input.Submitted() && text != entry.Value {
+					s.commitServiceConfig(col.ID, it.Index, cfg.Kind, entry.Index, text)
+				}
+			})
+		})
+	}
+}
+
+// commitServiceConfig stages one list-config edit and keeps its error for
+// the expanded area, so a rejected value is not silent.
+func (s *Shell) commitServiceConfig(collID string, index int, kind string, item int, value string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	var err error
+	if kind == "pairs" {
+		err = a.SetServiceConfigPair(collID, index, item, "", value)
+	} else {
+		err = a.SetServiceConfigString(collID, index, item, value)
+	}
+	if err != nil {
+		s.config.serviceErr = err.Error()
+		return
+	}
+	s.config.serviceErr = ""
+}
+
+// serviceRawConfig shows why the model cannot read the configuration and
+// offers the writable source dialog; raw may be empty when there is no
+// configuration argument at all.
+func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw string) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, message).FontSize(12).TextColor(t.TextMuted).Wrap()
+		ui.Row(c).Grow(1)
+		if ui.Button(c, locales.ActionEditSnippet()).Clicked() {
+			s.openSnippet(col.ID, col.Title)
+		}
+	})
+	if raw != "" {
+		ui.Box(c).FillWidth().Padding(8).Radius(6).Background(t.SurfaceHover).Children(func() {
+			ui.Text(c, truncateLines(raw, 6)).FontSize(12).Font("monospace").Wrap()
+		})
+	}
+}
+
+// truncateLines cuts a source excerpt to n lines for the preview.
+func truncateLines(text string, n int) string {
+	lines := strings.Split(text, "\n")
+	if len(lines) <= n {
+		return text
+	}
+	return strings.Join(lines[:n], "\n") + "\n…"
 }
 
 // pageFields: scalar cards for a group. The network and desktop groups
@@ -809,9 +965,7 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 			ui.Text(c, v).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
 			chip(c, locales.AlistValueNested(), "")
 			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
-				s.config.snippetColl = col.ID
-				s.config.snippetTitle = col.Title
-				s.config.snippetOpen = true
+				s.openSnippet(col.ID, col.Title)
 			}
 		})
 		return

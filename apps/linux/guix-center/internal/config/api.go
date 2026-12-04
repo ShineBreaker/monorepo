@@ -92,23 +92,29 @@ type ReplicaSpec struct {
 
 // Collection is a list one adds items to and removes them from.
 type Collection struct {
-	ID         string // stable: "<file>#<define>" or "<file>#<path with slashes>"
-	Kind       Kind
-	Layer      Layer
-	File       string
-	Define     string // the top-level define it belongs to, "" when it is a field
-	Node       *sexp.Node
-	Items      []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
-	Pairs      []sexp.Pair  // Alist: string or symbol keys, values of any kind
-	Services   []*sexp.Node // Services
-	Groups     []Group
-	Title      string // descriptor title, else the doc comment's first line, else the define name
-	Doc        string // the ";;;" comment above the define
-	Channel    string // clustering level 1, the channel whose packages or services it holds, "" when mixed or unknown
-	Category   string // clustering level 2, the category within the channel, "" when unknown
-	Default    bool   // the descriptor names it the landing for additions of its kind
-	Base       bool   // one of the four base collections (SPEC §6.4)
-	Descriptor string // id of the descriptor that described it, ""
+	ID       string // stable: "<file>#<define>" or "<file>#<path with slashes>"
+	Kind     Kind
+	Layer    Layer
+	File     string
+	Define   string // the top-level define it belongs to, "" when it is a field
+	Node     *sexp.Node
+	Items    []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
+	Pairs    []sexp.Pair  // Alist: string or symbol keys, values of any kind
+	Services []*sexp.Node // Services
+	// ServiceConfigs is parallel to Services: the alist or string-list
+	// configuration of an entry written without a configuration record, as
+	// the environment variables service is. A nil entry has a record, no
+	// configuration, or a shape the model cannot read; the page then shows
+	// the source instead.
+	ServiceConfigs []*ServiceConfig
+	Groups         []Group
+	Title          string // descriptor title, else the doc comment's first line, else the define name
+	Doc            string // the ";;;" comment above the define
+	Channel        string // clustering level 1, the channel whose packages or services it holds, "" when mixed or unknown
+	Category       string // clustering level 2, the category within the channel, "" when unknown
+	Default        bool   // the descriptor names it the landing for additions of its kind
+	Base           bool   // one of the four base collections (SPEC §6.4)
+	Descriptor     string // id of the descriptor that described it, ""
 
 	// Inline reports that this is a module define an environment-level
 	// (packages …) or (services …) collection already shows through a
@@ -152,6 +158,39 @@ func (c *Collection) foreignNode(n *sexp.Node) bool {
 // variable reference rather than a specification string.
 func (c *Collection) IsVarRef(i int) bool {
 	return c != nil && i >= 0 && i < len(c.VarRefs) && c.VarRefs[i]
+}
+
+// ServiceConfig returns the list-shaped configuration of service entry i,
+// nil when the entry has a configuration record, no configuration, or a
+// shape the model cannot read.
+func (c *Collection) ServiceConfig(i int) *ServiceConfig {
+	if c == nil || i < 0 || i >= len(c.ServiceConfigs) {
+		return nil
+	}
+	return c.ServiceConfigs[i]
+}
+
+// ServiceConfigKind is how a service entry's configuration is written.
+type ServiceConfigKind string
+
+const (
+	// ServicePairs is a quoted alist or an (append …) of quoted alists:
+	// ("KEY" . "value") entries, possibly across several fragments.
+	ServicePairs ServiceConfigKind = "pairs"
+	// ServiceStrings is a quoted string list or an (append …) of them.
+	ServiceStrings ServiceConfigKind = "strings"
+)
+
+// ServiceConfig is the configuration of a service entry written as an
+// alist or a string list rather than as a configuration record; the
+// environment variables service is the case. Pairs and Items are in
+// document order across the append fragments and each carries the node it
+// lives in, so an edit replaces exactly that element. A value or item that
+// is computed (an unquote, a call form) keeps its node and is read-only.
+type ServiceConfig struct {
+	Kind  ServiceConfigKind
+	Pairs []sexp.Pair // ServicePairs
+	Items []sexp.Item // ServiceStrings
 }
 
 // ValueType is what a field's value is.
@@ -474,6 +513,48 @@ func (m *Model) SetServiceField(collID string, index int, configType, field, val
 // key that would duplicate another.
 func (m *Model) SetPair(collID string, i int, key, value string) ([]Change, error) {
 	return m.setPair(collID, i, key, value)
+}
+
+// ServiceConfigSource returns the source text of the configuration
+// arguments of a service entry, "" when it has none. The page shows it
+// when the model cannot parse the configuration shape.
+func (m *Model) ServiceConfigSource(collID string, index int) (string, error) {
+	return m.serviceConfigSource(collID, index)
+}
+
+// SetServiceConfigPair sets the value (or the key) of one pair of a service
+// entry's alist configuration. pair numbers the entries across every append
+// fragment, so a pair of the second quoted list edits the bytes of that
+// list. The write keeps the kind the pair already has, as SetPair does: a
+// string value stays quoted, a symbol, number or boolean stays a bare atom.
+// A computed value (an unquote, a call form) and a nested list are
+// ErrUnsupportedShape. An empty key keeps the current key; a key that would
+// duplicate another pair, in any fragment, is ErrValidation. An entry whose
+// configuration is not an alist is ErrUnsupportedShape, an index out of
+// range is ErrNotFound, and a foreign entry edits its owning define.
+func (m *Model) SetServiceConfigPair(collID string, index, pair int, key, value string) ([]Change, error) {
+	return m.setServiceConfigPair(collID, index, pair, key, value)
+}
+
+// SetServiceConfigString sets one item of a service entry's string-list
+// configuration, numbering items across every append fragment. The write
+// keeps the item's kind: a string stays quoted, a scalar atom stays bare, a
+// computed value (an unquote, a call form) is ErrUnsupportedShape. An entry
+// whose configuration is not a string list is ErrUnsupportedShape and an
+// index out of range is ErrNotFound.
+func (m *Model) SetServiceConfigString(collID string, index, item int, value string) ([]Change, error) {
+	return m.setServiceConfigString(collID, index, item, value)
+}
+
+// ReplaceSnippet replaces the whole source of a collection's define, the
+// doc comment block above it included, with text. text must parse as exactly
+// one top-level define whose name is the collection's define name; anything
+// else is ErrValidation, so a rename or a broken shape never reaches disk.
+// The change goes through the same whole-file Change pipeline as every other
+// edit; the file's balance and sha256 are checked when it is written. A
+// collection without a define is ErrUnsupportedShape.
+func (m *Model) ReplaceSnippet(collID, text string) ([]Change, error) {
+	return m.replaceSnippet(collID, text)
 }
 
 // AddPair appends ("key" . "value") to an Alist collection.

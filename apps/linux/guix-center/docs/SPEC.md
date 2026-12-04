@@ -107,6 +107,8 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 | `(channel (name …) (url …) …)` 列表（频道文件） | **频道** | 频道名 | 增（用目录给的片段）删 |
 | `(use-modules …)` | **导入** | 无 | 添加服务时自动补齐、去重 |
 | `(service <type>-service-type (<type>-configuration (field …) …))` | **服务的字段** | 字段名 | 替换已有值；缺失字段插入记录；记录缺失时创建 |
+| 服务条目的配置值是引号 alist `'(("K" . "V") …)`，或 `(append '(alist1) '(alist2) …)` | **服务配置键值对** | 服务条目 | 逐对编辑，值按原类型写回；跨所有分片查重复键；计算值只读 |
+| 服务条目的配置值是引号字符串列表 `'("a" "b")`，或 `(append '("a") '("b"))` | **服务配置字符串清单** | 服务条目 | 逐项编辑，字符串保持带引号；计算值只读 |
 | 其它 | 原始代码 | 文件名 | 源码编辑 |
 
 
@@ -117,6 +119,10 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 复合值的模型：`Field.Append` 为真，`Field.Anchors` 按文档顺序给出每个参数；`Editable` 标出可编辑的纯 `(list …)` 与 `specifications->packages` 的引号列表，变量引用与嵌套的 `(append …)` 只读。`ListInsert(fieldID, anchor, item)` 在锚定列表的右括号前插入一个条目，缩进跟随现有元素；`ListRemove(fieldID, anchor, item)` 删除第 `item` 项。`(cons …)` / `(cons* …)` 只有一个锚点，即尾部之前的逐项元素；删掉唯一一项时整条链折叠为尾部表达式。集合本身是 `(append …)` 时，`AddPackage` 落进规格锚点、`AddService` 落进最后一个可编辑的 `(list …)`，`RemoveItem` 从条目所在的列表删除。
 
 服务字段的 id 是 `<文件>#service/<类型>[<n>]/<配置类型>/<字段>`：`n` 是同一文件里该服务条目的序号，从 0 起，第一个省略 `[n]`。两个同类服务条目因此各有独立的字段。
+
+服务条目展开只有四种状态，每态都说清来源：裸条目（`(service <type>-service-type)`）把频道 schema 的全部字段按默认值列出，标「默认」，顶部写明「未配置，正在用默认值运行；改任意字段会生成配置记录」；配置是引号 alist 或字符串清单时按对/按项编辑，跨 `(append …)` 分片定位到实际节点，重复键在所有分片间检查，频道索引没有该类型 schema 时在编辑器上方说明；配置形状读不懂（gexp、计算式、异形记录）时显示「配置形状无法解析」加配置原文与「编辑片段」；既无 schema 也无配置时显示「这个服务类型的字段 schema 不在频道索引里」。界面上不再出现让用户去文件页自己想办法的提示。
+
+代码片段对话框读写集合 define 的完整源码（含紧邻的 `;;;` 注释块）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变，失败留在对话框里显示；写入走与其它编辑相同的暂存与原子写链路。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
 
 循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` …），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。file-system 模板只识别集合、实例清单与循环变量，记录字段留给后续的 fstab 主题。
 
@@ -156,7 +162,7 @@ Guix Center 是 Guix System 的"应用商店 + 系统设置 + 时光机"：装�
 
 机器抽象是该机制的第一个用户实例：`machines` 板块（`section` 挂载）+ 每台机器一个档案文件（`machines/<id>.scm` 或 `modules/machines/<host>.scm`）里的 `(define %machine '((key . value) …))` 键值表集合。档案路径由 `machines.scm` 的选择器拼出：模型对 `(load (string-append (dirname (current-filename)) "/machines/" %machine-id ".scm"))` 做常量折叠，`%machine-id` 必须是字面字符串 define；折叠失败就不猜路径。机器板块的 id 是 `machines`，加载到的 `%machine` 集合自动归到该板块，卡片标题取档案的 `id` 值。config.scm 以 `(machine-ref 'host-name)` 这类访问器消费——访问器本身由配置仓库的 `modules/machines.scm` 定义，guix-center 不需要理解它，只编辑键值表。
 
-键值表编辑语义：键是字符串或符号，值可以是字符串、数字、符号、布尔、嵌套列表或嵌套 alist。标量值可编辑，写回保持原类型（字符串带引号、符号与数字裸写、布尔 `#t`/`#f`）；类型不切换，改了类型或结构与引用的对只读展示，编辑引导到文件页。机器档案的键不增删，结构变更走源码。
+键值表编辑语义：键是字符串或符号，值可以是字符串、数字、符号、布尔、嵌套列表或嵌套 alist。标量值可编辑，写回保持原类型（字符串带引号、符号与数字裸写、布尔 `#t`/`#f`）；类型不切换，改了类型或结构与引用的对只读展示，编辑引导到可写代码片段。机器档案的键不增删，结构变更走源码。
 
 
 ## 6. 在线目录：像应用商店一样添加
