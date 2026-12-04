@@ -11,8 +11,10 @@ package deploy
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
@@ -87,7 +89,14 @@ type Runner interface {
 // outcome is reported as it ends through done; the returned slice holds
 // all of them. Step Check runs the caller's check function, so that the
 // model's own parse and balance results count.
+//
+// A plan without a lock is rejected: reconfiguring against whatever
+// channels ~/.config/guix/current happens to hold is the failure mode
+// VERIFICATION-C.md documents (packages vanish or downgrade silently).
 func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func(ctx context.Context) Outcome, done func(Outcome)) ([]Outcome, error) {
+	if plan.Lock == "" {
+		return nil, fmt.Errorf("部署缺少 channel.lock——没有锁定的频道版本，reconfigure 会按当前 guix 求值出错误的系统: %w", errs.ErrValidation)
+	}
 	return pipeline(ctx, plan, steps, r, check, done, defaultDeps)
 }
 
