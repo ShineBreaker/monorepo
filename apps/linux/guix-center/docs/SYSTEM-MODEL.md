@@ -61,9 +61,10 @@ blue 是 Guile 任务运行器，六类命令：
 3. **mutable 的正确抽象不是 dotfiles 而是工具发行**：dotfiles 板块继续管 immutable 式静态文件；tools/* 需要「工具」视角——脚本、文档、它操纵的运行态、它依赖的材料。
 4. **密钥材料要进模型**：age 密钥/密文是功能的合法部件，界面至少要知道「此功能依赖某密钥，密钥在不在位」。
 
-## 开放问题（待用户裁决）
+## 裁决（2026-12-04）
 
-1. immutable/mutable 的准确语义边界：immutable 是「可以公开分发的静态配置」、mutable 是「本机私有」？还是按变动频率分？
-2. submodule 命令群（sub-update/sub-push/push）在接管后的去向。
-3. 工具脚本要不要进 guix-center 编辑，还是只读展示+跳转编辑器？
-4. 密钥管理（secrets 脚本）介入多深：只显示状态，还是连加密/解密操作也接管？
+1. **immutable/mutable 的边界是两套范式而不是内容属性**：immutable 由 `home-dotfiles-service-type` 这类系统自带的声明式服务管理（服务+配置体系，服务本身可替换）；mutable 是外部 stow + 自写脚本组成的脚本+配置体系。guix-center 的 dotfiles 板块因此分两个视角：immutable 部分展示「服务管理的文件」，mutable 部分展示「工具发行」。
+2. 工具脚本在 guix-center 里**完整编辑**（与配置文本同等地位，文件页承载）。
+3. 密钥材料**接管操作**：加解密、轮转、在位检查都进 guix-center。
+4. blue 的 submodule 命令群进**频道页**（频道子模块的版本与更新推送）。
+
