@@ -691,7 +691,7 @@ func (s *Shell) serviceExpansion(c *ui.Context, col Collection, it Item) {
 		fields = s.src.ServiceFields(col.ID, it.Index)
 		raw = s.src.ServiceConfigSource(col.ID, it.Index)
 	}
-	ui.Column(c).FillWidth().Padding(2, 24, 8, 40).Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Padding(2, 16, 8, 16).Gap(6).Children(func() {
 		if s.config.serviceErr != "" {
 			ui.Text(c, s.config.serviceErr).FontSize(12).TextColor(t.Danger).Wrap()
 		}
@@ -705,19 +705,9 @@ func (s *Shell) serviceExpansion(c *ui.Context, col Collection, it Item) {
 			if it.Bare {
 				ui.Text(c, locales.ServiceDefaultsHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
 			}
-			for _, f := range fields {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Column(c).Width(260).Shrink(0).Gap(1).Children(func() {
-						ui.Text(c, f.Title).FontSize(12).SingleLine()
-						if !f.IsSet {
-							ui.Text(c, locales.FieldDefault()).FontSize(10).TextColor(t.TextMuted)
-						}
-					})
-					ui.Column(c).Grow(1).Children(func() {
-						s.fieldEditor(c, f)
-					})
-				})
-			}
+			s.prefFieldGroups(c, fields, func(f Field) {
+				s.fieldEditor(c, f)
+			})
 		case serviceExpansionUnparsed:
 			s.serviceRawConfig(c, col, locales.ServiceConfigUnparsed(), raw)
 		default:
@@ -760,18 +750,15 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 	if s.config.listInputs == nil {
 		s.config.listInputs = map[string]string{}
 	}
-	for _, entry := range cfg.Entries {
-		rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
-		readonly := entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Width(240).Shrink(0).Children(func() {
-				if entry.Key != "" {
-					ui.Text(c, entry.Key).FontSize(12).SingleLine()
-				} else {
-					ui.Text(c, itoa(entry.Index+1)).FontSize(12).TextColor(t.TextMuted)
-				}
-			})
-			ui.Column(c).Grow(1).Children(func() {
+	prefGroup(c, "", func() {
+		for ei, entry := range cfg.Entries {
+			rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
+			readonly := entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
+			label := entry.Key
+			if label == "" {
+				label = itoa(entry.Index + 1)
+			}
+			prefRow(c, ei == len(cfg.Entries)-1, label, "", func() {
 				if readonly {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Text(c, oneLine(entry.Value)).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
@@ -783,7 +770,7 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 					s.config.listInputs[rowKey] = entry.Value
 				}
 				text := s.config.listInputs[rowKey]
-				input := ui.TextInput(c, &text).FillWidth()
+				input := ui.TextInput(c, &text).Grow(1).MinWidth(0)
 				if input.Changed() {
 					s.config.listInputs[rowKey] = text
 				}
@@ -791,8 +778,8 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 					s.commitServiceConfig(col.ID, it.Index, cfg.Kind, entry.Index, text)
 				}
 			})
-		})
-	}
+		}
+	})
 }
 
 // commitServiceConfig stages one list-config edit and keeps its error for
@@ -938,8 +925,10 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 	}
 	if f.Opaque {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).SingleLine()
-			chip(c, locales.FieldOpaque(), "")
+			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+			if textButton(c, locales.ActionViewSnippet()).Clicked() {
+				s.openFieldSnippet(f)
+			}
 		})
 		return
 	}
@@ -975,10 +964,10 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 		v := f.Value
 		switch {
 		case len(f.Options) == 0:
-			ui.TextInput(c, &v).FillWidth().Disabled(!editable)
+			ui.TextInput(c, &v).Grow(1).MinWidth(0).Disabled(!editable)
 		case len(f.Options) > 20:
 			// 时区这类长清单用可搜索输入，Select 无法承载几百项。
-			if ui.Autocomplete(c, &v, f.Options).FillWidth().Disabled(!editable).Changed() && v != f.Value {
+			if ui.Autocomplete(c, &v, f.Options).Grow(1).MinWidth(0).Disabled(!editable).Changed() && v != f.Value {
 				commit(v)
 			}
 		default:
@@ -989,10 +978,111 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 	case "string-list", "symbol-list":
 		s.stringListEditor(c, f, commit)
 	default:
-		v := f.Value
-		if ui.TextInput(c, &v).FillWidth().Disabled(!editable).Changed() && v != f.Value {
-			commit(v)
+		// 字面量行内直编；符号引用与 gexp 不是文本值，改写会断布线——
+		// 它们的编辑入口是片段编辑器（DESIGN.md 偏好行：每个值都必须有
+		// 编辑路径）。
+		switch fieldValueKind(f.Value) {
+		case "symbol", "gexp":
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+				if textButton(c, locales.ActionViewSnippet()).Clicked() {
+					if f.ServiceColl != "" {
+						s.openSnippet(f.ServiceColl, f.Title)
+					} else if f.ID != "" {
+						if idx := strings.IndexByte(f.ID, '#'); idx > 0 {
+							s.openSnippet(f.ID[:idx], f.Title)
+						}
+					}
+				}
+			})
+		default:
+			v := f.Value
+			if ui.TextInput(c, &v).Grow(1).MinWidth(0).Disabled(!editable).Changed() && v != f.Value {
+				commit(v)
+			}
 		}
+	}
+}
+
+// prefFieldGroups 把字段按名称族分组渲染为偏好行：身份/生命周期/进程/
+// 其他四组，组内行间 1px 分隔。分组只影响视觉节奏，不改变字段顺序语义；
+// 一组为空不渲染该组标题。
+func (s *Shell) prefFieldGroups(c *ui.Context, fields []Field, render func(f Field)) {
+	families := []struct {
+		name    string
+		markers []string
+	}{
+		{"身份", []string{"provision", "requirement", "documentation"}},
+		{"生命周期", []string{"one-shot", "respawn", "auto-start", "start-fast", "fast-start"}},
+		{"进程", []string{"start", "stop", "actions", "environment", "directory", "user", "group", "pid", "log"}},
+	}
+	grouped := make([][]Field, len(families)+1)
+	rest := len(families) // 「其他」组的索引
+	for _, f := range fields {
+		name := strings.ToLower(f.Title)
+		placed := -1
+		for gi, fam := range families {
+			for _, m := range fam.markers {
+				if strings.Contains(name, m) {
+					placed = gi
+					break
+				}
+			}
+			if placed >= 0 {
+				break
+			}
+		}
+		if placed < 0 {
+			placed = rest
+		}
+		grouped[placed] = append(grouped[placed], f)
+	}
+	nonEmpty := 0
+	for _, g := range grouped {
+		if len(g) > 0 {
+			nonEmpty++
+		}
+	}
+	ui.Column(c).FillWidth().Gap(16).Children(func() {
+		for gi, g := range grouped {
+			if len(g) == 0 {
+				continue
+			}
+			title := ""
+			if nonEmpty > 1 {
+				if gi < len(families) {
+					title = families[gi].name
+				} else {
+					title = "其他"
+				}
+			}
+			prefGroup(c, title, func() {
+				for ri, f := range g {
+					subtitle := ""
+					if !f.IsSet {
+						subtitle = locales.FieldDefault()
+					}
+					prefRow(c, ri == len(g)-1, f.Title, subtitle, func() {
+						render(f)
+					})
+				}
+			})
+		}
+	})
+}
+
+// openFieldSnippet 打开字段所属集合的片段编辑器：符号引用与 gexp 的编辑
+// 在源码层面进行。字段级粒度（只编该字段的值区间）需要 config 层的值区间
+// 替换 API，目前的集合级片段是最小语义单位；单字段集合里两者等价。
+func (s *Shell) openFieldSnippet(f Field) {
+	collID := f.ServiceColl
+	if collID == "" && f.ID != "" {
+		if idx := strings.IndexByte(f.ID, '#'); idx > 0 {
+			collID = f.ID[:idx]
+		}
+	}
+	if collID != "" {
+		s.openSnippet(collID, f.Title)
 	}
 }
 
@@ -1202,15 +1292,22 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 		filtered = append(filtered, it)
 	}
 	items = filtered
-	ui.Column(c).Gap(6).Children(func() {
-		for i, item := range items {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Column(c).Grow(1).Children(func() {
-					ui.Text(c, item).FontSize(13).SingleLine()
-				})
-				if dangerTextButton(c, locales.ActionRemove()).Clicked() {
-					rest := append(append([]string{}, items[:i]...), items[i+1:]...)
-					commit(strings.Join(rest, "\n"))
+	p := paletteOf(c)
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		if len(items) > 0 {
+			// chip 流：已有项横向排列自动换行，每项可单独删除。控件的
+			// 增删对象与值本身的对应关系一目了然（DESIGN.md 偏好行）。
+			ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+				for i, item := range items {
+					ui.Row(c).AlignItems(ui.Center).Gap(4).Padding(3, 4, 4, 10).Radius(999).Background(p.SurfaceContainerHigh).MaxWidth(220).Children(func() {
+						ui.Text(c, item).FontSize(12).SingleLine()
+						if ui.ButtonBase(c).Padding(2, 6).Radius(999).Children(func() {
+							ui.Text(c, "×").FontSize(12).TextColor(p.OnSurfaceVariant)
+						}).Clicked() {
+							rest := append(append([]string{}, items[:i]...), items[i+1:]...)
+							commit(strings.Join(rest, "\n"))
+						}
+					})
 				}
 			})
 		}
@@ -1222,9 +1319,9 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 			text := s.config.listInputs[key]
 			var input ui.Element
 			if len(f.Options) > 0 {
-				input = ui.Autocomplete(c, &text, f.Options).FillWidth()
+				input = ui.Autocomplete(c, &text, f.Options).Grow(1).MinWidth(0)
 			} else {
-				input = ui.TextInput(c, &text).FillWidth()
+				input = ui.TextInput(c, &text).Grow(1).MinWidth(0)
 			}
 			input.Placeholder(locales.ListAddPlaceholder())
 			if input.Changed() {

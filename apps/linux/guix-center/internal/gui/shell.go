@@ -51,7 +51,13 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
-	return &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}}
+	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}}
+	// GUIX_CENTER_EXPAND 预展开一个服务条目（值是 rowKey），只用于截图
+	// 与测试，和 GUIX_CENTER_PAGE 同族。
+	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
+		sh.config.expandedService = expand
+	}
+	return sh
 }
 
 // SetSource swaps the data source (the app adapter once it is ready).

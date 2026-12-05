@@ -6,6 +6,7 @@ package gui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -241,4 +242,70 @@ type JobLine struct {
 	State  string
 	Detail string
 	Lines  []string
+}
+
+// prefRow 是偏好行的实体容器：确定高度、左右内边距与底部分隔线，
+// 标签列固定宽，控件区在行内垂直居中。设计依据 DESIGN.md「偏好行」一节：
+// 标签与控件的对应关系由同一个行容器保证，不再依赖视觉漂移。
+func prefRow(c *ui.Context, last bool, label string, subtitle string, control func()) {
+	p := paletteOf(c)
+	ui.Column(c).FillWidth().Children(func() {
+		// 内边距四边一致（上下 8 左右 16）。多行内容时标签钉在左上
+		// （AlignItems Start），单行时标签列在 40px 行高内自居中
+		// （AlignSelf Center）——单行与多行的标签基线因此一致。
+		ui.Row(c).FillWidth().MinHeight(40).Padding(8, 16, 8, 16).AlignItems(ui.Start).Gap(12).Children(func() {
+			ui.Column(c).Width(200).Shrink(0).MinHeight(24).AlignSelf(ui.Center).Gap(1).Children(func() {
+				ui.Text(c, label).FontSize(13).SingleLine()
+				if subtitle != "" {
+					ui.Text(c, subtitle).FontSize(12).TextColor(p.OnSurfaceVariant).MaxLines(2).Ellipsis("…")
+				}
+			})
+			// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素
+			// 自然封顶；AlignItems(End) 让天然窄的控件（开关、按钮）右对齐。
+			// 用 Row+Justify(End) 时内部宽行不受约束会向右溢出卡片。
+			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.End).Children(control)
+		})
+		if !last {
+			ui.Box(c).FillWidth().Height(1).Background(p.OutlineVariant)
+		}
+	})
+}
+
+// prefGroup 是一组偏好行的分组容器：细边框圆角，行间的分隔由 prefRow 自带。
+func prefGroup(c *ui.Context, title string, rows func()) {
+	p := paletteOf(c)
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		if title != "" {
+			ui.Text(c, title).FontSize(12).Bold().TextColor(p.OnSurfaceVariant).Padding(0, 0, 4, 4)
+		}
+		ui.Column(c).FillWidth().Radius(12).Border(1, p.OutlineVariant).Children(rows)
+	})
+}
+
+// fieldValueKind 从词法推断字段值的形态：字符串字面、符号引用、gexp、
+// 数字或布尔。它只决定编辑入口的形态，不影响写入语义——符号引用与 gexp
+// 不能当字符串改写（I-18 的机器引用陷阱的通用形式）。
+func fieldValueKind(value string) string {
+	v := strings.TrimSpace(value)
+	switch {
+	case strings.HasPrefix(v, "#~") || strings.HasPrefix(v, "#$"):
+		return "gexp"
+	case strings.HasPrefix(v, "\""):
+		return "string"
+	case v == "#t" || v == "#f" || v == "#true" || v == "#false":
+		return "bool"
+	case len(v) > 0 && (v[0] >= '0' && v[0] <= '9' || v[0] == '-' || v[0] == '+'):
+		return "number"
+	case v == "":
+		return "string"
+	default:
+		// 模型给出的字符串已剥引号。裸 token（无空白无括号，Scheme 符号
+		// 字符集）才按符号引用对待；含空白的散文是字符串值。
+		for _, r := range v {
+			if r == ' ' || r == '\t' || r == '\n' || r == '(' || r == ')' {
+				return "string"
+			}
+		}
+		return "symbol"
+	}
 }
