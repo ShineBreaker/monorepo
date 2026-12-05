@@ -182,6 +182,14 @@ func (g Git) HistoryFile(ctx context.Context, hash, path string) ([]byte, error)
 	return historyFileBytes(g, ctx, hash, path)
 }
 
+// EnsureBaseline snapshots the working-tree state of files when it differs
+// from the chain tip, so undo can always reach the state an edit started
+// from. It returns the baseline commit hash, or empty when the tip already
+// matches the disk.
+func (g Git) EnsureBaseline(ctx context.Context, files []string, summary string) (string, error) {
+	return ensureBaseline(g, ctx, files, summary)
+}
+
 // HistoryTip is the snapshot chain's current head commit, empty before
 // the first snapshot.
 func (g Git) HistoryTip(ctx context.Context) string { return historyTip(g, ctx) }

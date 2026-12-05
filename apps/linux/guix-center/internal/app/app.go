@@ -238,6 +238,8 @@ func (a *App) apply(changes []config.Change, err error) error {
 	for path, f := range m.Files {
 		expected[path] = f.SHA256
 	}
+	files := snapshotFilesOf(m, changes)
+	a.ensureBaseline(m, files)
 	if err := config.Write(m.Repo, changes, expected); err != nil {
 		if errors.Is(err, errs.ErrChangedExternally) {
 			a.rereadAll()
@@ -245,16 +247,15 @@ func (a *App) apply(changes []config.Change, err error) error {
 		}
 		return err
 	}
-	a.snapshotAfterWrite(m, changes)
+	a.snapshotAfterWrite(m, files, changes)
 	a.rereadAll()
 	a.RefreshPending()
 	return nil
 }
 
-// snapshotAfterWrite appends the post-write state to the history chain.
-// Snapshot failures degrade to an issue event, never block the write that
-// already happened.
-func (a *App) snapshotAfterWrite(m *config.Model, changes []config.Change) {
+// snapshotFilesOf 是一次写入后要快照的文件集合：模型管理的全部文件
+// 加上改动新引入的文件，排序去重。
+func snapshotFilesOf(m *config.Model, changes []config.Change) []string {
 	files := make([]string, 0, len(m.Files)+len(changes))
 	seen := map[string]bool{}
 	for path := range m.Files {
@@ -270,6 +271,29 @@ func (a *App) snapshotAfterWrite(m *config.Model, changes []config.Change) {
 		}
 	}
 	sort.Strings(files)
+	return files
+}
+
+// ensureBaseline 在写入前把不在链上的工作区状态补进快照链：首个编辑
+// 留住仓库的最初状态，外部改动留住它自己，undo 由此能走回任意一个点。
+// 失败降级为 issue，不挡写入——写入本身的原子性不依赖快照。
+func (a *App) ensureBaseline(m *config.Model, files []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	g := deploy.Git{Dir: m.Repo.Root}
+	summary := "外部改动"
+	if g.HistoryTip(ctx) == "" {
+		summary = "初始状态"
+	}
+	if _, err := g.EnsureBaseline(ctx, files, summary); err != nil {
+		a.emit(Event{Kind: ModelLoaded, Err: fmt.Errorf("基线快照失败（编辑继续）: %w", err)})
+	}
+}
+
+// snapshotAfterWrite appends the post-write state to the history chain.
+// Snapshot failures degrade to an issue event, never block the write that
+// already happened.
+func (a *App) snapshotAfterWrite(m *config.Model, files []string, changes []config.Change) {
 	summary := changeSummary(changes)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

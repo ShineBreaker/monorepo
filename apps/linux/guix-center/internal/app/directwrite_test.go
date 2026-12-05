@@ -59,17 +59,26 @@ func TestDirectWriteSnapshots(t *testing.T) {
 		t.Fatalf("history has %d snapshots, want >= 3", len(history))
 	}
 
-	// 最早的快照（链尾）只有 ripgrep 没有 fd——逐点可恢复。
-	oldest := history[len(history)-1]
-	content, err := g.HistoryFile(context.Background(), oldest.Hash, "modules/packages/base.scm")
+	// 链尾是初始基线（编辑前的状态）；其上一节是首个编辑快照
+	//（只有 ripgrep 没有 fd）——逐点可恢复。
+	baseline := history[len(history)-1]
+	content, err := g.HistoryFile(context.Background(), baseline.Hash, "modules/packages/base.scm")
 	if err != nil {
-		t.Fatalf("HistoryFile: %v", err)
+		t.Fatalf("HistoryFile baseline: %v", err)
+	}
+	if strings.Contains(string(content), "ripgrep") {
+		t.Error("baseline should predate every edit")
+	}
+	first := history[len(history)-2]
+	content, err = g.HistoryFile(context.Background(), first.Hash, "modules/packages/base.scm")
+	if err != nil {
+		t.Fatalf("HistoryFile first: %v", err)
 	}
 	if !strings.Contains(string(content), "ripgrep") {
-		t.Error("first snapshot lacks ripgrep")
+		t.Error("first edit snapshot lacks ripgrep")
 	}
 	if strings.Contains(string(content), `"fd"`) {
-		t.Error("first snapshot should not have fd yet")
+		t.Error("first edit snapshot should not have fd yet")
 	}
 }
 

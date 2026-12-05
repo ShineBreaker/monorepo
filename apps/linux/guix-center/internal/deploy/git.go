@@ -348,6 +348,52 @@ func snapshotFiles(g Git, ctx context.Context, files []string, summary string) (
 	return hash, nil
 }
 
+// ensureBaseline 在写入前保底：工作区的当前状态与快照链顶端不一致
+// 时，先把当前状态作为一个快照补进链里。首个编辑之前链是空的，基线
+// 就是仓库的最初状态；之后不一致说明有人绕过程序改了文件，基线把
+// 那份外部改动留住，undo 才能跨过它走回任意一个点。返回补进的快照
+// hash；状态一致、无需基线时返回空串。
+func ensureBaseline(g Git, ctx context.Context, files []string, summary string) (string, error) {
+	index, err := os.CreateTemp("", "guix-center-index-*")
+	if err != nil {
+		return "", err
+	}
+	indexPath := index.Name()
+	index.Close()
+	defer os.Remove(indexPath)
+
+	tree, err := snapshotTree(g, ctx, indexPath, files)
+	if err != nil {
+		return "", err
+	}
+	tip := historyTip(g, ctx)
+	if tip != "" {
+		tipTree, err := historyTree(g, ctx, tip)
+		if err != nil {
+			return "", err
+		}
+		if tipTree == tree {
+			return "", nil
+		}
+	}
+	args := []string{"commit-tree", tree}
+	if tip != "" {
+		args = append(args, "-p", tip)
+	}
+	out, err := g.runIndex(ctx, indexPath, strings.NewReader(summary), args...)
+	if err != nil {
+		return "", err
+	}
+	hash := strings.TrimSpace(string(out))
+	if hash == "" {
+		return "", fmt.Errorf("commit-tree 没有输出 hash")
+	}
+	if _, err := g.run(ctx, nil, "update-ref", historyRef, hash); err != nil {
+		return "", err
+	}
+	return hash, nil
+}
+
 // historyTip 是快照链的当前顶端；从未快照过时为空。
 func historyTip(g Git, ctx context.Context) string {
 	out, err := g.run(ctx, nil, "rev-parse", "--verify", "--quiet", historyRef)
