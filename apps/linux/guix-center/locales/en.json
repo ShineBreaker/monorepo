@@ -458,5 +458,9 @@
   "listEmptyValue": "(empty)",
   "@listEmptyValue": {
     "description": "empty list placeholder"
-  }
+  },
+  "fieldCollectionRefHint": "This field references a collection; edit it in the collection’s own section.",
+  "fieldCollectionRefOpen": "Open section",
+  "domainFoldTitle": "Entries managed in domain pages ({count})",
+  "domainFoldOpen": "Edit in {group}"
 }

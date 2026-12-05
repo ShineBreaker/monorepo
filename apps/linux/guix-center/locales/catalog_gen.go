@@ -2361,3 +2361,43 @@ func ListEmptyValue() string { return In(i18n.Locale()).ListEmptyValue() }
 func (msgs Messages) ListEmptyValue() string {
 	return Catalog.Format(msgs.locale, "listEmptyValue", nil)
 }
+
+// FieldCollectionRefHint says "这一字段的值引用一份集合，编辑在集合自己的板块进行。"
+// in the language the app shows.
+func FieldCollectionRefHint() string { return In(i18n.Locale()).FieldCollectionRefHint() }
+
+// FieldCollectionRefHint says "这一字段的值引用一份集合，编辑在集合自己的板块进行。"
+// in the language of msgs.
+func (msgs Messages) FieldCollectionRefHint() string {
+	return Catalog.Format(msgs.locale, "fieldCollectionRefHint", nil)
+}
+
+// FieldCollectionRefOpen says "打开所在板块"
+// in the language the app shows.
+func FieldCollectionRefOpen() string { return In(i18n.Locale()).FieldCollectionRefOpen() }
+
+// FieldCollectionRefOpen says "打开所在板块"
+// in the language of msgs.
+func (msgs Messages) FieldCollectionRefOpen() string {
+	return Catalog.Format(msgs.locale, "fieldCollectionRefOpen", nil)
+}
+
+// DomainFoldTitle says "已在领域页安家的条目（{count} 条）"
+// in the language the app shows.
+func DomainFoldTitle(count string) string { return In(i18n.Locale()).DomainFoldTitle(count) }
+
+// DomainFoldTitle says "已在领域页安家的条目（{count} 条）"
+// in the language of msgs.
+func (msgs Messages) DomainFoldTitle(count string) string {
+	return Catalog.Format(msgs.locale, "domainFoldTitle", map[string]any{"count": count})
+}
+
+// DomainFoldOpen says "在{group}页编辑"
+// in the language the app shows.
+func DomainFoldOpen(group string) string { return In(i18n.Locale()).DomainFoldOpen(group) }
+
+// DomainFoldOpen says "在{group}页编辑"
+// in the language of msgs.
+func (msgs Messages) DomainFoldOpen(group string) string {
+	return Catalog.Format(msgs.locale, "domainFoldOpen", map[string]any{"group": group})
+}

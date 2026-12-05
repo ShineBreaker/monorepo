@@ -198,6 +198,12 @@ type Field struct {
 	// Argv 非空时字段是 forkexec 构造函数的 start：程序与参数分开展示，
 	// 只有字符串字面量参数可编辑。
 	Argv *ForkexecArgv
+	// CollectionRef 非空时字段值只是该集合 define 的引用：编辑在集合
+	// 自己的板块，这里显示跳转链接而不是编辑器。
+	CollectionRef string
+	// CollectionSection 是 CollectionRef 所在板块的 id（说明书 descriptor），
+	// 空表示没有专属板块。
+	CollectionSection string
 }
 
 // ForkexecArgv is a #~(make-forkexec-constructor …) start split into its

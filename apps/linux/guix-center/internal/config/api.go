@@ -331,6 +331,13 @@ type Field struct {
 	// ErrUnsupportedShape. Such a field is the only one the interface may
 	// show as varying across the instances.
 	LoopVar bool
+	// CollectionRef is the id of the collection this field's value merely
+	// references, as (firmware %system-firmware) does: the field and the
+	// collection are two views of the same bytes, so the interface keeps
+	// editing in the collection's own place and shows a link here instead.
+	// It is empty when the value is not a bare reference to a collection.
+	CollectionRef string
+
 	// Anchors are the parts of an append-style value in document order:
 	// one argument of (append …) each, or the leading elements of a
 	// (cons …) or (cons* …) chain. Only an Editable anchor may be

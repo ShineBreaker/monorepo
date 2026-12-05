@@ -912,8 +912,10 @@ func inferFields(m *Model, envs []*environment) {
 			// one opaque read-only value, except a kernel name: that is
 			// always a channel package variable the interface offers.
 			file, data, opaque := env.file, f.Data, false
+			refName := ""
 			if node.Kind == sexp.Symbol {
 				if site, ok := m.resolveSite(env.file, node.Text); ok {
+					refName = node.Text
 					file, node, data = site.file, site.value, m.Files[site.file].Data
 				} else if head != "kernel" {
 					opaque = true
@@ -928,6 +930,15 @@ func inferFields(m *Model, envs []*environment) {
 			path := []string{"define", env.define, head}
 			field := newField(file, path, node, data, nil)
 			field.Opaque = opaque
+			if refName != "" {
+				for ci := range m.Collections {
+					cc := &m.Collections[ci]
+					if cc.Define == refName && cc.File == file {
+						field.CollectionRef = defineID(cc.File, cc.Define)
+						break
+					}
+				}
+			}
 			// (kernel linux) names the kernel by a variable; the interface
 			// offers the kernels the channel index knows, so the type is an
 			// enum with the options filled in by the caller.

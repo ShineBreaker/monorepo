@@ -468,5 +468,9 @@
   "listEmptyValue": "（空）",
   "@listEmptyValue": {
     "description": "空列表字段的占位显示"
-  }
+  },
+  "fieldCollectionRefHint": "这一字段的值引用一份集合，编辑在集合自己的板块进行。",
+  "fieldCollectionRefOpen": "打开所在板块",
+  "domainFoldTitle": "已在领域页安家的条目（{count} 条）",
+  "domainFoldOpen": "在{group}页编辑"
 }

@@ -40,6 +40,7 @@ type configState struct {
 	grids           map[string]*ui.GridState
 	detailPackage   string
 	detailOpen      bool
+	domainFold      map[string]bool
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -389,8 +390,28 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 	t := c.Theme()
 	_ = t
-	ui.Column(c).FillWidth().Children(func() {
+	// 服务总览里，已在网络/桌面领域页安家的条目收进末尾的折叠组：
+	// 只读展示加跳转按钮，编辑只在领域页进行，一处数据一个编辑位。
+	groups := col.Groups
+	var domainItems []Item
+	if kind == "services" {
+		groups = nil
 		for _, g := range col.Groups {
+			keep := ItemGroup{Label: g.Label}
+			for _, it := range g.Items {
+				if it.Domain != "" {
+					domainItems = append(domainItems, it)
+				} else {
+					keep.Items = append(keep.Items, it)
+				}
+			}
+			if len(keep.Items) > 0 {
+				groups = append(groups, keep)
+			}
+		}
+	}
+	ui.Column(c).FillWidth().Children(func() {
+		for _, g := range groups {
 			if g.Label != "" {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
 					ui.Text(c, g.Label).FontSize(11).Bold().TextColor(t.Accent)
@@ -449,6 +470,41 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 				})
 				if kind == "services" && s.config.expandedService == rowKey {
 					s.serviceExpansion(c, col, it)
+				}
+			}
+		}
+		if len(domainItems) > 0 {
+			foldKey := col.ID + "#domainfold"
+			open := s.config.domainFold[foldKey]
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
+				label := locales.DomainFoldTitle(itoa(len(domainItems)))
+				if ui.Button(c, label).Clicked() {
+					if s.config.domainFold == nil {
+						s.config.domainFold = map[string]bool{}
+					}
+					s.config.domainFold[foldKey] = !open
+				}
+				ui.Divider(c).Grow(1)
+			})
+			if open {
+				for _, it := range domainItems {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
+						ui.Column(c).Grow(1).Gap(1).Children(func() {
+							ui.Text(c, it.Text).TextColor(t.TextMuted)
+							if it.Note != "" {
+								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
+							}
+						})
+						target := "/config/network"
+						groupName := locales.NavNetwork()
+						if it.Domain == "desktop" {
+							target = "/config/desktop"
+							groupName = locales.NavDesktop()
+						}
+						if ui.Button(c, locales.DomainFoldOpen(groupName)).Clicked() {
+							s.router.Push(target)
+						}
+					})
 				}
 			}
 		}
@@ -796,6 +852,21 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 // fieldEditor 画字段控件，并在复合值嵌有机器档案键时补一行只读标注。
 // 复合值本身仍按 Opaque/append 规则编辑，行内不改机器键。
 func (s *Shell) fieldEditor(c *ui.Context, f Field) {
+	if f.CollectionRef != "" {
+		// 值只是集合 define 的引用：编辑在集合自己的板块，这里跳转。
+		t := c.Theme()
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, locales.FieldCollectionRefHint()).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+			target := "/config/system"
+			if f.CollectionSection != "" {
+				target = "/section/" + f.CollectionSection
+			}
+			if ui.Button(c, locales.FieldCollectionRefOpen()).Clicked() {
+				s.router.Push(target)
+			}
+		})
+		return
+	}
 	s.fieldControl(c, f)
 	if f.Machine == nil {
 		s.machineRefsNote(c, f)

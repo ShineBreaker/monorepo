@@ -500,6 +500,15 @@ func (s AppSource) Fields(group string) []Field {
 			continue
 		}
 		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)}
+		if f.CollectionRef != "" {
+			vm.CollectionRef = f.CollectionRef
+			for _, col := range m.Collections {
+				if col.ID == f.CollectionRef && col.Descriptor != "" {
+					vm.CollectionSection = col.Descriptor
+					break
+				}
+			}
+		}
 		tail := f.Path[len(f.Path)-1]
 		switch tail {
 		case "kernel":
