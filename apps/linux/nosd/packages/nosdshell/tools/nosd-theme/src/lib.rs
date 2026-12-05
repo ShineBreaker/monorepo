@@ -13,4 +13,5 @@ pub mod quantizer;
 pub mod renderer;
 pub mod scheme;
 pub mod shell_accent;
+pub mod terminal;
 pub mod theme;

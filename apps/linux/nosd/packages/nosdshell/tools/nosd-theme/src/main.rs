@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use nosd_theme::color::Color;
 use nosd_theme::image::{read_image, ImageError};
-use nosd_theme::{palette, quantizer, scheme, theme};
+use nosd_theme::{palette, quantizer, scheme, terminal, theme};
 use nosd_theme::renderer::{TemplateRenderer, ThemeData};
 
 const M3_SCHEMES: &[&str] = &["tonal-spot", "content", "fruit-salad", "rainbow", "monochrome"];
@@ -326,7 +326,12 @@ fn run() -> i32 {
                 return 1;
             }
             for mode in &args.modes {
-                result.push((mode.clone(), theme::generate_theme(&palette, mode, &args.scheme_type)));
+                let mut generated = theme::generate_theme(&palette, mode, &args.scheme_type);
+                // Image extraction yields M3 roles only; community terminal
+                // templates need the terminal_* ANSI slots, synthesized from
+                // the roles the way upstream v5 does it.
+                terminal::synthesize_terminal_colors(&mut generated);
+                result.push((mode.clone(), generated));
             }
         }
     }

@@ -141,14 +141,14 @@ const KNOWN_FORMATS: &[&str] = &[
 ];
 
 const SUPPORTED_ORDER: &str = "auto_lightness, darken, desaturate, grayscale, invert, lighten, \
-    saturate, set_alpha, set_blue, set_green, set_hue, set_lightness, set_red, set_saturation";
+    rotate_hue, saturate, set_alpha, set_blue, set_green, set_hue, set_lightness, set_red, set_saturation";
 
 fn supported_args(name: &str) -> Option<u8> {
     match name {
         "grayscale" | "invert" => Some(0),
         "set_alpha" | "set_lightness" | "set_hue" | "set_saturation" | "set_red"
         | "set_green" | "set_blue" | "lighten" | "darken" | "saturate" | "desaturate"
-        | "auto_lightness" => Some(1),
+        | "auto_lightness" | "rotate_hue" => Some(1),
         _ => None,
     }
 }
@@ -763,7 +763,13 @@ impl TemplateRenderer {
             self.log_error(&format!("Unknown mode '{mode}'"), base);
             return None;
         };
-        match Self::lookup(data, key) {
+        // `source_color` is the extraction seed on wallpaper-generated themes.
+        // Predefined schemes carry no seed — the palette IS the source — so
+        // upstream exposes it as the scheme's own primary there; templates
+        // that recolor from the source (icon themes) rely on this fallback.
+        match Self::lookup(data, key).or_else(|| {
+            (key == "source_color").then(|| Self::lookup(data, "primary")).flatten()
+        }) {
             Some(h) => Some(h),
             None => {
                 self.log_error(&format!("Unknown color '{key}'"), base);
@@ -1001,6 +1007,9 @@ impl TemplateRenderer {
             }
             "set_lightness" => Color::from_hsl(h, s, py_clamp(num / 100.0, 0.0, 1.0)),
             "set_hue" => Color::from_hsl(py_mod(num, 360.0), s, l),
+            // Upstream v5 addition (template_engine.cpp `rotate_hue`): shift
+            // rather than set, wrapping into [0, 360).
+            "rotate_hue" => Color::from_hsl(py_mod(h + num, 360.0), s, l),
             "set_saturation" => Color::from_hsl(h, py_clamp(num / 100.0, 0.0, 1.0), l),
             "lighten" => Color::from_hsl(h, s, py_clamp(l + num / 100.0, 0.0, 1.0)),
             "darken" => Color::from_hsl(h, s, py_clamp(l - num / 100.0, 0.0, 1.0)),
@@ -1276,12 +1285,43 @@ impl TemplateRenderer {
             .map(|t| t as &toml::map::Map<String, toml::Value>)
             .unwrap_or(&empty);
         for (name, template) in templates {
-            let input = template.get("input_path").and_then(|v| v.as_str());
-            let output = template.get("output_path").and_then(|v| v.as_str());
-            let (Some(input), Some(output)) = (input, output) else {
+            // `requires_path` (upstream community manifests): skip the entry
+            // unless the path exists, so one template can ship entries for
+            // variants a user may not have installed.
+            if let Some(req) = template.get("requires_path").and_then(|v| v.as_str()) {
+                if !expand_path_vars(req).exists() {
+                    continue;
+                }
+            }
+            // `input_path_modes` (upstream): per-mode inputs, selected with
+            // the renderer's default mode. Plain `input_path` wins when both
+            // are present.
+            let input = template.get("input_path").and_then(|v| v.as_str()).map(str::to_string)
+                .or_else(|| {
+                    template.get("input_path_modes").and_then(|v| v.as_table()).and_then(|modes| {
+                        modes
+                            .get(&self.default_mode)
+                            .or_else(|| modes.get("default"))
+                            .or_else(|| modes.get("dark"))
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                    })
+                });
+            // `output_path` may be a single string or an array of paths that
+            // all receive the same render (upstream qt writes qt5ct + qt6ct).
+            let outputs: Vec<String> = match template.get("output_path") {
+                Some(toml::Value::String(s)) => vec![s.clone()],
+                Some(toml::Value::Array(arr)) => arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let (Some(input), false) = (input, outputs.is_empty()) else {
                 eprintln!("Warning: Template '{name}' missing input_path or output_path");
                 continue;
             };
+            let input = input.as_str();
             // Reset per template to avoid state pollution.
             self.closest_color = String::new();
             let colors_to_compare = template
@@ -1315,41 +1355,150 @@ impl TemplateRenderer {
                     self.closest_color = find_closest_color(&rendered, &pairs);
                 }
             }
-            let (ok, wrote) = self.render_file(
-                &expand_user(Path::new(input)),
-                &expand_user(Path::new(output)),
-            );
-            if !ok {
+            let input_path = expand_path_vars(input);
+            let config_dir = input_path
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            // `{{ config_dir }}` in hooks: the directory holding the input
+            // file. Upstream community manifests ship hook scripts next to
+            // the input and reference them as `bash '{{ config_dir }}/x.sh'`.
+            fn run_hook(renderer: &mut TemplateRenderer, name: &str, config_dir: &str, hook_text: &str) {
+                let mut hook = hook_text.to_string();
+                hook = substitute_config_dir(&hook, config_dir);
+                if !renderer.closest_color.is_empty() {
+                    let closest = renderer.closest_color.clone();
+                    hook = substitute_closest(&hook, &closest);
+                }
+                hook = renderer.render(&hook);
+                if let Err(e) = run_shell(&hook) {
+                    eprintln!("Error running hook for {name}: {e}");
+                }
+            }
+            // Render the input once, then write it to every output. Splitting
+            // render from write lets pre_hook run before the first real write
+            // (the upstream konsole pre-hook backs up sections the write is
+            // about to destroy — it only works in that order) and keeps
+            // hook-once semantics when an entry fans out to several paths.
+            let rendered = match self.render_input(&input_path) {
+                Some(r) => r,
+                None => continue,
+            };
+            let pre_hook = template.get("pre_hook").and_then(|v| v.as_str());
+            let mut pre_done = false;
+            let mut any_ok = false;
+            let mut any_wrote = false;
+            let mut last_out: Option<PathBuf> = None;
+            for output in &outputs {
+                // Relative output paths (upstream icon-theme templates write
+                // scratch files like "colors-final") resolve inside the
+                // template's own directory, not the process cwd — the hook
+                // scripts read them back from there.
+                let mut output_path = expand_path_vars(output);
+                if output_path.is_relative() {
+                    output_path = input_path
+                        .parent()
+                        .map(|p| p.join(&output_path))
+                        .unwrap_or(output_path);
+                }
+                if !write_needed(&output_path, &rendered) {
+                    any_ok = true;
+                    last_out = Some(output_path);
+                    continue;
+                }
+                if !pre_done {
+                    if let Some(pre) = pre_hook {
+                        run_hook(self, name, &config_dir, pre);
+                    }
+                    pre_done = true;
+                }
+                match write_rendered(&output_path, &rendered) {
+                    Ok(()) => {
+                        any_ok = true;
+                        any_wrote = true;
+                        last_out = Some(output_path);
+                    }
+                    Err(()) => {
+                        last_out = Some(output_path);
+                    }
+                }
+            }
+            if !any_ok {
                 continue;
             }
-            let out_path = expand_user(Path::new(output));
+            let wrote = any_wrote;
+            let out_path = last_out.unwrap_or_default();
             let force_hooks =
                 name == "kitty" && kitty_needs_current_theme_link(&out_path);
             if !wrote && !force_hooks {
                 continue;
             }
-            if wrote {
-                if let Some(pre) = template.get("pre_hook").and_then(|v| v.as_str()) {
-                    let mut hook = pre.to_string();
-                    if !self.closest_color.is_empty() {
-                        hook = substitute_closest(&hook, &self.closest_color);
-                    }
-                    hook = self.render(&hook);
-                    if let Err(e) = run_shell(&hook) {
-                        eprintln!("Error running pre_hook for {name}: {e}");
-                    }
-                }
-            }
             if let Some(post) = template.get("post_hook").and_then(|v| v.as_str()) {
-                let mut hook = post.to_string();
-                if !self.closest_color.is_empty() {
-                    hook = substitute_closest(&hook, &self.closest_color);
-                }
-                hook = self.render(&hook);
-                if let Err(e) = run_shell(&hook) {
-                    eprintln!("Error running post_hook for {name}: {e}");
-                }
+                run_hook(self, name, &config_dir, post);
             }
+        }
+    }
+}
+
+/// Render an input file to a string, honoring the same error semantics as
+/// `render_file_inner` (error count gates the write). Returns None when the
+/// template is unreadable or has errors.
+impl TemplateRenderer {
+    fn render_input(&mut self, input: &Path) -> Option<String> {
+        self.current_file = Some(input.to_string_lossy().to_string());
+        let text = match std::fs::read_to_string(input) {
+            Ok(t) => Some(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                self.log_error(&format!("Template file not found: {}", input.display()), "");
+                None
+            }
+            Err(e) => {
+                self.log_error(&format!("Unexpected error: {e}"), "");
+                None
+            }
+        }?;
+        let rendered = self.render(&text);
+        self.current_file = None;
+        if self.error_count > 0 {
+            eprintln!("Skipping outputs of {}: template has {} error(s)", input.display(), self.error_count);
+            return None;
+        }
+        Some(rendered)
+    }
+}
+
+/// Whether the output differs from what would be written.
+fn write_needed(output: &Path, rendered: &str) -> bool {
+    match std::fs::read_to_string(output) {
+        Ok(cur) => cur != rendered,
+        Err(_) => true,
+    }
+}
+
+/// Write `rendered` to `output`, creating parents. Error lines keep the
+/// "Template error:" prefix the shell watches for; Err(()) means write failed.
+fn write_rendered(output: &Path, rendered: &str) -> Result<(), ()> {
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    eprintln!("Template error: Permission denied: {}", output.display());
+                } else {
+                    eprintln!("Template error: Unexpected error: {e}");
+                }
+                return Err(());
+            }
+        }
+    }
+    match std::fs::write(output, rendered) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!("Template error: Permission denied: {}", output.display());
+            Err(())
+        }
+        Err(e) => {
+            eprintln!("Template error: Unexpected error: {e}");
+            Err(())
         }
     }
 }
@@ -1379,6 +1528,40 @@ fn expand_user(p: &Path) -> PathBuf {
     p.to_path_buf()
 }
 
+/// Expand `~` plus the XDG variable prefixes upstream template manifests use:
+/// `$XDG_CONFIG_HOME/...`, `$XDG_DATA_HOME/...`, `$XDG_STATE_HOME/...`,
+/// `$XDG_CACHE_HOME/...`. Unset variables fall back to the XDG defaults under
+/// `$HOME`, matching the spec and upstream's template engine.
+fn expand_path_vars(path_str: &str) -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let xdg = |var: &str, default_sub: &str| -> String {
+        std::env::var(var).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| {
+            if home.is_empty() {
+                String::new()
+            } else {
+                format!("{home}/{default_sub}")
+            }
+        })
+    };
+    let pairs: [(&str, &str, &str); 4] = [
+        ("$XDG_CONFIG_HOME", "XDG_CONFIG_HOME", ".config"),
+        ("$XDG_DATA_HOME", "XDG_DATA_HOME", ".local/share"),
+        ("$XDG_STATE_HOME", "XDG_STATE_HOME", ".local/state"),
+        ("$XDG_CACHE_HOME", "XDG_CACHE_HOME", ".cache"),
+    ];
+    for (prefix, var, default_sub) in pairs {
+        if let Some(rest) = path_str.strip_prefix(prefix) {
+            let base = xdg(var, default_sub);
+            if base.is_empty() {
+                return PathBuf::from(path_str);
+            }
+            let rest = rest.strip_prefix('/').unwrap_or(rest);
+            return expand_user(&PathBuf::from(base).join(rest));
+        }
+    }
+    expand_user(Path::new(path_str))
+}
+
 fn kitty_needs_current_theme_link(nosdshell_theme_path: &Path) -> bool {
     if !nosdshell_theme_path.is_file() {
         return false;
@@ -1393,6 +1576,15 @@ fn run_shell(hook: &str) -> std::io::Result<()> {
 
 /// Substitute {{ closest_color }} (whitespace-tolerant).
 fn substitute_closest(text: &str, replacement: &str) -> String {
+    substitute_tag(text, "closest_color", replacement)
+}
+
+/// Substitute {{ config_dir }} (whitespace-tolerant).
+fn substitute_config_dir(text: &str, replacement: &str) -> String {
+    substitute_tag(text, "config_dir", replacement)
+}
+
+fn substitute_tag(text: &str, tag: &str, replacement: &str) -> String {
     let mut out = String::new();
     let mut i = 0;
     let b = text.as_bytes();
@@ -1400,7 +1592,7 @@ fn substitute_closest(text: &str, replacement: &str) -> String {
         if b[i] == b'{' && i + 1 < b.len() && b[i + 1] == b'{' {
             if let Some(rel) = text[i + 2..].find("}}") {
                 let inner = text[i + 2..i + 2 + rel].trim();
-                if inner == "closest_color" {
+                if inner == tag {
                     out.push_str(replacement);
                     i = i + 2 + rel + 2;
                     continue;
@@ -1763,5 +1955,132 @@ esc=a\b
         assert!(text.starts_with("c=#"), "got {text}");
         assert!(text.contains("m=light"), "got {text}");
         assert_eq!(std::fs::read_to_string(&hook_out).unwrap().trim(), "hi");
+    }
+
+    #[test]
+    fn config_output_array_writes_all_paths() {
+        let dir = scratch_dir("array");
+        let tpl = dir.join("t.tpl");
+        let out_a = dir.join("a.txt");
+        let out_b = dir.join("b.txt");
+        std::fs::write(&tpl, "v={{colors.primary.dark.hex}}").unwrap();
+        let cfg = dir.join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[templates.q]\ninput_path = \"{}\"\noutput_path = [\"{}\", \"{}\"]\n",
+                tpl.display(),
+                out_a.display(),
+                out_b.display()
+            ),
+        )
+        .unwrap();
+        let mut r = TemplateRenderer::new(theme());
+        r.process_config_file(&cfg);
+        for out in [&out_a, &out_b] {
+            assert_eq!(std::fs::read_to_string(out).unwrap(), "v=#7aa2f7");
+        }
+    }
+
+    #[test]
+    fn config_input_path_modes_picks_default_mode() {
+        let dir = scratch_dir("modes");
+        let dark_tpl = dir.join("dark.tpl");
+        let light_tpl = dir.join("light.tpl");
+        let out = dir.join("o.txt");
+        std::fs::write(&dark_tpl, "dark-input").unwrap();
+        std::fs::write(&light_tpl, "light-input").unwrap();
+        let cfg = dir.join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[templates.m]\ninput_path_modes = {{ dark = \"{}\", light = \"{}\" }}\noutput_path = \"{}\"\n",
+                dark_tpl.display(),
+                light_tpl.display(),
+                out.display()
+            ),
+        )
+        .unwrap();
+        let mut r = TemplateRenderer::with_options(theme(), false, "light", None, "content");
+        r.process_config_file(&cfg);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "light-input");
+    }
+
+    #[test]
+    fn config_requires_path_skips_missing() {
+        let dir = scratch_dir("requires");
+        let tpl = dir.join("t.tpl");
+        let out = dir.join("o.txt");
+        std::fs::write(&tpl, "x").unwrap();
+        let cfg = dir.join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[templates.r]\ninput_path = \"{}\"\noutput_path = \"{}\"\nrequires_path = \"{}\"\n",
+                tpl.display(),
+                out.display(),
+                dir.join("does-not-exist").display()
+            ),
+        )
+        .unwrap();
+        let mut r = TemplateRenderer::new(theme());
+        r.process_config_file(&cfg);
+        assert!(!out.exists(), "output must not be written when requires_path is missing");
+    }
+
+    #[test]
+    fn config_hook_expands_config_dir_and_xdg_output() {
+        let dir = scratch_dir("configdir");
+        let tpldir = dir.join("tpl");
+        std::fs::create_dir_all(&tpldir).unwrap();
+        let tpl = tpldir.join("t.tpl");
+        let marker = dir.join("marker.txt");
+        std::fs::write(&tpl, "x").unwrap();
+        // XDG output: point XDG_CONFIG_HOME at a scratch root.
+        let xdg_root = dir.join("xdg");
+        std::env::set_var("XDG_CONFIG_HOME", &xdg_root);
+        let cfg = dir.join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[templates.d]\ninput_path = \"{}\"\noutput_path = \"$XDG_CONFIG_HOME/app/out.txt\"\npost_hook = \"printf '%s' '{{{{ config_dir }}}}' > {}\"\n",
+                tpl.display(),
+                marker.display()
+            ),
+        )
+        .unwrap();
+        let mut r = TemplateRenderer::new(theme());
+        r.process_config_file(&cfg);
+        std::env::remove_var("XDG_CONFIG_HOME");
+        assert!(xdg_root.join("app/out.txt").exists(), "xdg output not written");
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), tpldir.to_string_lossy());
+    }
+
+    #[test]
+    fn config_pre_hook_runs_before_write() {
+        let dir = scratch_dir("prehook");
+        let tpl = dir.join("t.tpl");
+        let out = dir.join("o.txt");
+        let captured = dir.join("captured.txt");
+        std::fs::write(&tpl, "new-content").unwrap();
+        // Seed the output with old content; the pre-hook copies it away, and
+        // the copy must contain the OLD bytes, proving pre-hook ran first.
+        std::fs::write(&out, "old-content").unwrap();
+        let cfg = dir.join("c.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "[templates.p]\ninput_path = \"{}\"\noutput_path = \"{}\"\npre_hook = \"cp {} {}\"\n",
+                tpl.display(),
+                out.display(),
+                out.display(),
+                captured.display()
+            ),
+        )
+        .unwrap();
+        let mut r = TemplateRenderer::new(theme());
+        r.process_config_file(&cfg);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "new-content");
+        assert_eq!(std::fs::read_to_string(&captured).unwrap(), "old-content");
     }
 }
