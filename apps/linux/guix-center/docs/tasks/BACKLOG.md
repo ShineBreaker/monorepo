@@ -73,12 +73,14 @@ GUI 路由到字段级编辑器。粒度：config+GUI 一个任务。
 
 ## P3 架构与验证欠债
 
-### B13 真机编辑验收全链路
-证据：机器字段编辑、forkexec argv 编辑、snippet 应用、多选分类——这些路径
-代码完成但从未在真机上端到端验证过写入结果的正确性。
-修法：每条路径在真实仓库副本（worktree 或 copy）上执行一次写入，
-验证 diff 落在正确文件的正确区间、round-trip 重读得到写入值。
-粒度：验证任务，不写新代码除非发现 bug。
+### B13 真机编辑验收全链路 —— 已清（2026-12-05）
+`internal/app/realrepo_probe_test.go` 五条 GC_REAL_REPO 门控测试全过（副本上）：
+DirectWrite（加包+移除+快照链+恢复+用户分支零污染）、MachineField（机器档案
+host-name 经 SetPair 落 machines/）、ForkexecArg（smartd argv[0] 替换，邻服务
+argv 不受影响）、ReplaceSnippet（坏形状被拒，合法整段替换 diff 不出 define
+区间）、MoveServices（条目字节移动、新 define 装配可达、恢复基线全还原）。
+发现的事实修正：机器档案是 quote alist，走 SetPair 而非 SetField；SetPair 接收
+裸值由 config 层按节点类型加引号；smartd 的可编辑字符串参数只有 arg[0]。
 
 ### B14 部署链路真机验证
 证据：apply/rollback/GC 从未真跑过（需要 polkit/sudo 在场）。
