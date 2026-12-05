@@ -5,25 +5,19 @@
 
 ## P0 产品级断裂
 
-### B1 编辑动作的错误吞没与零反馈
-证据：`internal/gui/config_actions.go` 的 `removeItem`/`setField`/`addToCollection` 全部 `_ = a.Xxx(...)`；
-用户点「移除」看不到任何反应（改动进暂存但条目无视觉变化，顶栏计数变化太微弱）。
-修法：错误上界面（每条动作配错误展示位）；移除后条目立即标灰加「待移除」徽章；
-写入失败要回滚徽章。同步盘点 `internal/gui/actions.go` 的 `_ =` 家族。
-粒度：一个任务，GUI 层为主。
+### B1 编辑动作的错误吞没与零反馈 —— 已清（2026-12-05）
+错误面：config 页 `runOrReport` + `actionErrBanner`；app 事件错误（快照失败、外部
+冲突）挂全局横幅 `eventErrBanner`（顶栏下，JobDone 例外不重复）；部署页恢复错误
+就地显示。staged 语义随直写架构退役，「移除无视觉变化」整类消失。
 
-### B2 频道维护三桩是空实现
-证据：`internal/gui/source.go` `Pull`/`LockChannels`/`LocateUpdate` 全返回 `ErrNotImplemented`，
-但部署页频道卡片上的按钮是活的（`deploy.go:263-313`）——点击必报错或静默失败。
-修法：实现三个动作（pull = time-machine 后的 channel fetch；lock = 写 channel.lock；
-locate-update = `guix describe` 对比），或按「不自动应用」裁决先禁用按钮并标注。
-粒度：一个任务，app+deploy 层。
+### B2 频道维护三桩是空实现 —— 已清（2026-12-05）
+`Pull`/`LockChannels`/`LocateUpdate` 已落地（`internal/app/channels.go`）：pull 用
+当前 guix（不进 time-machine，要点就是更新的 guix）；锁定把 `guix describe` 输出
+原子写进 channel.lock 并入快照链，撤销锁更新能拿回旧锁字节；locate-update 走
+非特权 runner。UI 接线到 Actions 接口，返回错误上事件横幅。
 
-### B3 服务条目移除后的界面一致性
-证据：移除进暂存但条目仍在列表里原样显示，再点一次会怎样？staged 替换语义
-（同文件同 source 覆盖）意味着第二次移除操作的是**旧模型的索引**——索引已漂移。
-修法：staged 后模型重读或条目标记「待移除」禁止重复操作；写代数层面对同集合
-多操作需要合并或序列化语义。这与 B1 的徽章是同一任务的两面。
+### B3 服务条目移除后的界面一致性 —— 已死（2026-12-05）
+staged 架构退役后整类不存在：移除即写入即重读，索引漂移无发生面。
 
 ## P1 建模欠债
 
