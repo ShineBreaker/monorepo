@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,14 +113,11 @@ func (a *App) Model() *config.Model {
 	return a.model
 }
 
-// Open loads the repository at path (or the remembered one when path is
-// ""), builds its model and starts the live collection. The machine's
-// state is collected either way: the deploy page is useful before any
-// repository opens.
-// scaffoldConfig is the minimal operating-system config a new repository
-// starts with: one file the model can load, edit and deploy from.
-const scaffoldConfig = `;; Guix Center 创建的配置仓库。
-;; 这是装配根：服务的集合 define 在 lib/ 下，这里引用它们。
+//go:embed scaffold/apply.scm
+var scaffoldApply []byte
+
+const scaffoldConfig = `;; Guix Center 创建的示例配置。
+;; 应用前请核对本机的启动方式、根分区、区域设置和用户。
 (use-modules (gnu)
              (gnu system nss))
 
@@ -171,8 +169,7 @@ func (a *App) InitGit() error {
 	return nil
 }
 
-// CreateRepo scaffolds a minimal config repository at path: config.scm, a
-// git init and a first commit. The path must not exist or be empty.
+// CreateRepo 在新目录或空目录写入示例声明和独立部署入口，然后初始化 Git，不提交。
 func (a *App) CreateRepo(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -182,13 +179,22 @@ func (a *App) CreateRepo(path string) error {
 		if !info.IsDir() {
 			return fmt.Errorf("%s 已存在且不是目录: %w", abs, errs.ErrValidation)
 		}
-		if entries, _ := os.ReadDir(abs); len(entries) > 0 {
+		entries, err := os.ReadDir(abs)
+		if err != nil {
+			return err
+		}
+		if len(entries) > 0 {
 			return fmt.Errorf("%s 非空: %w", abs, errs.ErrValidation)
 		}
+	} else if !os.IsNotExist(err) {
+		return err
 	} else if err := os.MkdirAll(abs, 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(abs, "config.scm"), []byte(scaffoldConfig), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(abs, "apply.scm"), scaffoldApply, 0o755); err != nil {
 		return err
 	}
 	cmd := osexec.Command("git", "init")
@@ -737,7 +743,9 @@ func (a *App) Plan() deploy.Plan {
 	}
 	if repo != nil {
 		plan.Dir = repo.Root
-		plan.Lock = repo.Abs(repo.Lock)
+		if repo.Lock != "" {
+			plan.Lock = repo.Abs(repo.Lock)
+		}
 		// 部署用原始入口：load 链与 include/local-file 的词法路径
 		// 在仓库原地解析才正确；bundle 展开只服务于 pending diff。
 		plan.Entry = repo.Abs(repo.Entry)
