@@ -189,7 +189,7 @@ func (s AppSource) Collections() []Collection {
 	installed := installedNames(s.App.Snapshot())
 	out := make([]Collection, 0, len(m.Collections))
 	for _, col := range m.Collections {
-		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems {
+		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems && col.Kind != config.ModifyServices {
 			continue
 		}
 		if !collectionVisible(col) {
@@ -262,7 +262,23 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), File: col.File, Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	if col.Modify != nil {
+		spec := &ModifySpec{Base: col.Modify.Base}
+		for i, clause := range col.Modify.Clauses {
+			kind := "replace"
+			if clause.Kind == config.ModifyDelete {
+				kind = "delete"
+			}
+			spec.Clauses = append(spec.Clauses, ModifyClause{
+				Kind: kind, TypeName: clause.TypeName, Record: clause.Record != nil, Index: i,
+			})
+		}
+		for _, imp := range col.Modify.ImplicitServices {
+			spec.ImplicitServices = append(spec.ImplicitServices, ImplicitService{TypeName: imp.TypeName, Note: imp.Note})
+		}
+		vm.Modify = spec
+	}
 	if col.Replica != nil {
 		instances := make([]string, len(col.Items))
 		for i, it := range col.Items {
@@ -1374,7 +1390,29 @@ func (s AppSource) AddService(coll, module, name string, needsConfig bool) error
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
-func (s AppSource) AddString(coll, item string) error   { return s.App.AddString(coll, item) }
+func (s AppSource) RemoveModifyDelete(collID string, clause int) error {
+	return s.App.RemoveModifyDelete(collID, clause)
+}
+
+// ModifyClauseFields 列出 modify-services 一条替换子句的记录字段，
+// 键是子句序号——与服务条目不同，这里没有 schema 叠加：替换条款
+// 继承基准配置，schema 默认值在基准一侧，覆写的就是配置里写出来的。
+func (s AppSource) ModifyClauseFields(collID string, clause int) []Field {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	prefix := collID + "#mc" + strconv.Itoa(clause) + "/"
+	var out []Field
+	for _, f := range m.Fields {
+		if !strings.HasPrefix(f.ID, prefix) {
+			continue
+		}
+		out = append(out, fieldVM(f))
+	}
+	return out
+}
+func (s AppSource) AddString(coll, item string) error { return s.App.AddString(coll, item) }
 func (s AppSource) SetReplicaField(collID, configType, field, value string) error {
 	return s.App.SetReplicaField(collID, configType, field, value)
 }

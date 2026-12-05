@@ -57,7 +57,17 @@ func (s *Shell) AttachThemes(m *ThemeManager) { s.themes = m }
 func (s *Shell) Navigate(path string) { s.router.Replace(path) }
 
 // ExpandService pre-expands the service row key, for offscreen shots.
+// A key ending in "#implicitfold" or "#domainfold" opens the fold of
+// the same name instead: modify-services implicit enumeration and the
+// domain residency fold share the one pre-seeding hook.
 func (s *Shell) ExpandService(key string) {
+	if strings.HasSuffix(key, "#implicitfold") || strings.HasSuffix(key, "#domainfold") {
+		if s.config.domainFold == nil {
+			s.config.domainFold = map[string]bool{}
+		}
+		s.config.domainFold[key] = true
+		return
+	}
 	if s.config.selected == nil {
 		s.config.selected = map[string]bool{}
 	}

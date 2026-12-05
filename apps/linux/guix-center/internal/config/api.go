@@ -49,10 +49,13 @@ const (
 	// holds no Items and AddPackage, AddService, RemoveItem and SetPair
 	// refuse it with ErrUnsupportedShape.
 	FileSystems Kind = "file-systems"
-	Strings     Kind = "strings"  // (list "a" "b") or '("a" "b")
-	Alist       Kind = "alist"    // (("k" . "v") …) or ((key . value) …): string or symbol keys, any value
-	Users       Kind = "users"    // (user-account …) entries
-	Channels    Kind = "channels" // (channel …) entries of the channels file
+	// ModifyServices is a define whose value is one (modify-services …)
+	// form: its clauses, not its entries, are the editable surface.
+	ModifyServices Kind = "modify-services"
+	Strings        Kind = "strings"  // (list "a" "b") or '("a" "b")
+	Alist          Kind = "alist"    // (("k" . "v") …) or ((key . value) …): string or symbol keys, any value
+	Users          Kind = "users"    // (user-account …) entries
+	Channels       Kind = "channels" // (channel …) entries of the channels file
 )
 
 // Layer tells whether a thing belongs to the operating-system or to the
@@ -71,6 +74,47 @@ type Group struct {
 	Label string
 	First int // index of the first item, inclusive
 	Last  int // index after the last item
+}
+
+// ModifyServicesSpec is the model of one (modify-services BASE CLAUSE…)
+// define: the base variable and its clauses in document order.
+type ModifyServicesSpec struct {
+	Base             string
+	Clauses          []ModifyClause
+	ImplicitServices []ImplicitService
+}
+
+// ModifyClause is one clause of a modify-services form: either a deletion
+// of a service type from the base list, or a replacement of its
+// configuration. Record is the replacement's plain (*-configuration …)
+// constructor when it is one; then the clause's fields scan like a service
+// entry's. Value is the replacement expression whatever its shape.
+type ModifyClause struct {
+	Kind     ModifyClauseKind
+	TypeName string
+	Node     *sexp.Node // 整个子句形式，恢复时删除它
+	Value    *sexp.Node // 替换表达式的值节点
+	Record   *sexp.Node // 普通记录构造器形状时的记录节点
+}
+
+// ModifyClauseKind distinguishes the two clause shapes of modify-services.
+type ModifyClauseKind string
+
+const (
+	// ModifyDelete is a (delete TYPE) clause.
+	ModifyDelete ModifyClauseKind = "delete"
+	// ModifyReplace is a (TYPE config => VALUE) clause.
+	ModifyReplace ModifyClauseKind = "replace"
+)
+
+// ImplicitService is one entry of a base services list (%base-services or
+// %desktop-services) as the channel checkout statically spells it out.
+// Note carries the annotations static parsing owes: "变量" for a module
+// variable it does not expand, "条件分支: …" for an entry whose presence
+// depends on the target architecture, "未解析形状" for anything else.
+type ImplicitService struct {
+	TypeName string
+	Note     string
 }
 
 // ReplicaSpec describes a collection a define builds by mapping one
@@ -172,6 +216,13 @@ type Collection struct {
 	// collection, makes its assembly uncovered: it stays visible (with its
 	// members inline) so those entries keep a display place.
 	AssemblyCovered bool
+
+	// Modify describes a ModifyServices collection: the base variable and
+	// the clauses of the (modify-services …) form. ImplicitServices is the
+	// read-only enumeration of the base list's service types, parsed from
+	// the channel checkout the lock file names; it is empty when the lock
+	// or the checkout is missing or the file's shape is not plain data.
+	Modify *ModifyServicesSpec
 
 	// Replica describes a collection the define builds by mapping one
 	// template over an instance list, as the loop of ReplicaSpec does.
@@ -586,6 +637,14 @@ func (m *Model) AddPackage(collID, spec string) ([]Change, error) {
 // name to a replica collection's instance list: the new name joins the
 // list the (map …) loop walks, so one more instance is generated.
 func (m *Model) AddString(collID, s string) ([]Change, error) { return m.addString(collID, s) }
+
+// RemoveModifyDelete deletes one (delete TYPE) clause of a modify-services
+// define: the type returns to the implicit base list. It refuses a
+// replacement clause with ErrUnsupportedShape, because dropping a
+// configuration is not restoring anything.
+func (m *Model) RemoveModifyDelete(collID string, clause int) ([]Change, error) {
+	return m.removeModifyDelete(collID, clause)
+}
 
 // RemoveItem takes the item at index i out of a Packages, Strings,
 // Services or Users collection, or an instance name out of a replica

@@ -150,6 +150,8 @@ func (f fakeSource) ServiceFields(_ string, _ int) []Field {
 	}
 }
 
+func (f fakeSource) ModifyClauseFields(_ string, _ int) []Field { return nil }
+
 func (f fakeSource) ServiceConfig(_ string, _ int) *ServiceConfig { return nil }
 
 func (f fakeSource) ServiceConfigSource(_ string, _ int) string { return "" }

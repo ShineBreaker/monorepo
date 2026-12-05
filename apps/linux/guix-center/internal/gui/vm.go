@@ -86,9 +86,12 @@ type ChangeEntry struct {
 
 // Collection is a package or service collection card.
 type Collection struct {
-	ID       string
-	Title    string
-	Kind     string // packages, services, strings, alist
+	ID    string
+	Title string
+	Kind  string // packages, services, strings, alist
+	// File 是集合所在文件的仓库相对路径：条目级分类之外的归类
+	// （modify-services 这类无条目集合）按文件名事实域用它。
+	File     string
 	Layer    string // system, home
 	Channel  string // clustering level 1
 	Category string // clustering level 2
@@ -111,12 +114,37 @@ type Collection struct {
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
 	// 实例清单可增删。非循环生成为 nil。
 	Replica *Replica
+	// Modify 非空时这是 modify-services 集合：子句与隐式基准的呈现。
+	Modify *ModifySpec
 	// SourceText 是这个集合生成它的 define 原文（含文档注释），
 	// 供「查看代码片段」对话框渲染。
 	SourceText string
 }
 
 // Replica is the view of a loop-generated collection.
+// ModifySpec 是 modify-services 集合的呈现模型：基准变量、子句与
+// 隐式服务的只读枚举。
+type ModifySpec struct {
+	Base             string
+	Clauses          []ModifyClause
+	ImplicitServices []ImplicitService
+}
+
+// ModifyClause 是 modify-services 的一条子句。Kind 为 delete 或 replace；
+// Record 为真时替换是普通配置记录，字段走内联编辑，否则走代码片段。
+type ModifyClause struct {
+	Kind     string
+	TypeName string
+	Record   bool
+	Index    int // 子句在 modify-services 里的序号，写路径的键
+}
+
+// ImplicitService 是隐式基准清单的一项；Note 标注条件分支或变量身份。
+type ImplicitService struct {
+	TypeName string
+	Note     string
+}
+
 type Replica struct {
 	Var       string   // the loop variable (tty)
 	Instances []string // instance names in list order
@@ -315,6 +343,9 @@ type Source interface {
 	File(path string) (string, string)
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
+	// ModifyClauseFields lists the record fields of one replace clause of
+	// a modify-services collection, keyed by the clause index.
+	ModifyClauseFields(collID string, clause int) []Field
 	// ServiceFields lists the configuration fields of one service entry
 	// in one collection (index across groups), nil when it has no
 	// configuration or is not written yet. A bare entry with a channel
@@ -424,6 +455,9 @@ type Actions interface {
 	AddService(coll, module, name string, needsConfig bool) error
 	AddChannel(snippet string) error
 	RemoveItem(coll string, i int) error
+	// RemoveModifyDelete removes one delete clause of a modify-services
+	// define: the type returns to the implicit base list.
+	RemoveModifyDelete(collID string, clause int) error
 	SetToggle(id string, on bool) error
 	SetField(id, value string) error
 	SetServiceField(collID string, index int, configType, field, value string) error

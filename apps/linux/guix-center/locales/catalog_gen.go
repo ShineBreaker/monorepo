@@ -2050,6 +2050,66 @@ func (msgs Messages) MinutesAgo(n int) string {
 	return Catalog.Format(msgs.locale, "minutesAgo", map[string]any{"n": n})
 }
 
+// ModifyBase says "基准："
+// in the language the app shows.
+func ModifyBase() string { return In(i18n.Locale()).ModifyBase() }
+
+// ModifyBase says "基准："
+// in the language of msgs.
+func (msgs Messages) ModifyBase() string {
+	return Catalog.Format(msgs.locale, "modifyBase", nil)
+}
+
+// ModifyDeleted says "已删除"
+// in the language the app shows.
+func ModifyDeleted() string { return In(i18n.Locale()).ModifyDeleted() }
+
+// ModifyDeleted says "已删除"
+// in the language of msgs.
+func (msgs Messages) ModifyDeleted() string {
+	return Catalog.Format(msgs.locale, "modifyDeleted", nil)
+}
+
+// ModifyImplicitEmpty says "隐式枚举不可用：仓库没有 channel.lock，或本地没有匹配的频道 checkout…"
+// in the language the app shows.
+func ModifyImplicitEmpty() string { return In(i18n.Locale()).ModifyImplicitEmpty() }
+
+// ModifyImplicitEmpty says "隐式枚举不可用：仓库没有 channel.lock，或本地没有匹配的频道 checkout…"
+// in the language of msgs.
+func (msgs Messages) ModifyImplicitEmpty() string {
+	return Catalog.Format(msgs.locale, "modifyImplicitEmpty", nil)
+}
+
+// ModifyImplicitTitle says "频道隐式默认服务（只读，来自频道快照），{n, plural, other {# 项}}"
+// in the language the app shows.
+func ModifyImplicitTitle(n int) string { return In(i18n.Locale()).ModifyImplicitTitle(n) }
+
+// ModifyImplicitTitle says "频道隐式默认服务（只读，来自频道快照），{n, plural, other {# 项}}"
+// in the language of msgs.
+func (msgs Messages) ModifyImplicitTitle(n int) string {
+	return Catalog.Format(msgs.locale, "modifyImplicitTitle", map[string]any{"n": n})
+}
+
+// ModifyReplaced says "配置已替换"
+// in the language the app shows.
+func ModifyReplaced() string { return In(i18n.Locale()).ModifyReplaced() }
+
+// ModifyReplaced says "配置已替换"
+// in the language of msgs.
+func (msgs Messages) ModifyReplaced() string {
+	return Catalog.Format(msgs.locale, "modifyReplaced", nil)
+}
+
+// ModifyRestore says "恢复"
+// in the language the app shows.
+func ModifyRestore() string { return In(i18n.Locale()).ModifyRestore() }
+
+// ModifyRestore says "恢复"
+// in the language of msgs.
+func (msgs Messages) ModifyRestore() string {
+	return Catalog.Format(msgs.locale, "modifyRestore", nil)
+}
+
 // NavConfig says "配置"
 // in the language the app shows.
 func NavConfig() string { return In(i18n.Locale()).NavConfig() }

@@ -173,7 +173,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 				}
 			})
 			for _, col := range s.src.Collections() {
-				if col.Kind != "services" {
+				if col.Kind != "services" && col.Modify == nil {
 					continue
 				}
 				s.collectionCard(c, col, "services")
@@ -511,7 +511,9 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 	card(c, col.Title, doc, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			chip(c, locales.LayerName(col.Layer), "")
-			chip(c, locales.KindName(col.Kind), "")
+			// ICU select 的臂名不许连字符：file-systems/modify-services
+			// 这类复合 Kind 归一化成连写再查。
+			chip(c, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")), "")
 			if col.Channel != "" {
 				ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
 			}
@@ -525,10 +527,101 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 			s.packageGrid(c, col)
 		case col.Kind == "file-systems":
 			s.fileSystemsCard(c, col)
+		case col.Modify != nil:
+			s.modifyServicesCard(c, col)
 		case col.Replica != nil:
 			s.replicaEditor(c, col)
 		default:
 			s.itemList(c, col, kind)
+		}
+	})
+}
+
+// modifyServicesCard 渲染 modify-services 集合：基准标注、删除子句
+// （一键恢复=删掉这行 delete，类型回到隐式基准）、替换子句（记录形状
+// 展开内联字段，其余走代码片段）、隐式服务的只读折叠枚举。隐式枚举
+// 来自频道 checkout 的静态解析，架构条件项只能标注不能求值。
+func (s *Shell) modifyServicesCard(c *ui.Context, col Collection) {
+	t := c.Theme()
+	mod := col.Modify
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
+		ui.Text(c, locales.ModifyBase()+col.Modify.Base).FontSize(12).TextColor(t.TextMuted).Wrap()
+		for _, clause := range mod.Clauses {
+			rowKey := col.ID + "#mc" + itoa(clause.Index)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
+				if clause.Kind == "delete" {
+					chip(c, locales.ModifyDeleted(), "warn")
+					ui.Column(c).Grow(1).Children(func() {
+						ui.Text(c, clause.TypeName).SingleLine()
+					})
+					if dangerTextButton(c, locales.ModifyRestore()).Clicked() {
+						s.runOrReport(a0(s).RemoveModifyDelete(col.ID, clause.Index))
+					}
+					return
+				}
+				chip(c, locales.ModifyReplaced(), "")
+				ui.Column(c).Grow(1).Children(func() {
+					ui.Text(c, clause.TypeName).SingleLine()
+				})
+				if clause.Record {
+					if tonalButton(c, locales.ActionConfigure()).Clicked() {
+						if s.config.expandedService == rowKey {
+							s.config.expandedService = ""
+						} else {
+							s.config.expandedService = rowKey
+						}
+					}
+				} else if textButton(c, locales.ActionViewSnippet()).Clicked() {
+					s.openSnippet(col.ID, col.Title)
+				}
+			})
+			if clause.Kind == "replace" && clause.Record && s.config.expandedService == rowKey {
+				fields := s.src.ModifyClauseFields(col.ID, clause.Index)
+				ui.Column(c).FillWidth().Padding(2, 16, 8, 16).Gap(6).Children(func() {
+					s.prefFieldGroups(c, fields, func(f Field) {
+						s.fieldEditor(c, f)
+					})
+				})
+			}
+		}
+		// 隐式基准的只读折叠：内容来自频道 checkout 的静态解析，
+		// 不是求值结果；空枚举说明 lock 或 checkout 缺失，如实写明。
+		foldKey := col.ID + "#implicitfold"
+		open := s.config.domainFold[foldKey]
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
+			label := locales.ModifyImplicitTitle(len(mod.ImplicitServices))
+			if textButton(c, label).Clicked() {
+				if s.config.domainFold == nil {
+					s.config.domainFold = map[string]bool{}
+				}
+				s.config.domainFold[foldKey] = !open
+			}
+			ui.Divider(c).Grow(1)
+		})
+		if open {
+			if len(mod.ImplicitServices) == 0 {
+				ui.Text(c, locales.ModifyImplicitEmpty()).FontSize(12).TextColor(t.TextMuted).Wrap()
+			}
+			deleted := map[string]bool{}
+			for _, clause := range mod.Clauses {
+				if clause.Kind == "delete" {
+					deleted[clause.TypeName] = true
+				}
+			}
+			for _, imp := range mod.ImplicitServices {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(1, 0, 1, 24).Children(func() {
+					text := ui.Text(c, imp.TypeName).FontSize(12)
+					if deleted[imp.TypeName] {
+						text.TextColor(t.TextMuted)
+					}
+					if imp.Note != "" {
+						ui.Text(c, imp.Note).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					}
+					if deleted[imp.TypeName] {
+						chip(c, locales.ModifyDeleted(), "warn")
+					}
+				})
+			}
 		}
 	})
 }
@@ -1188,6 +1281,17 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 			if domainPage {
 				shown := 0
 				for _, col := range s.src.Collections() {
+					// modify-services 集合没有条目可过滤，归类沿用
+					// 文件名事实域（desktop.scm/networking.scm）与
+					// 说明书 domain——与条目级分类同一套优先级，不猜名字。
+					if col.Modify != nil {
+						if collectionFileDomain(col, s.src) != group {
+							continue
+						}
+						shown++
+						s.collectionCard(c, col, "services-domain")
+						continue
+					}
 					if col.Kind != "services" {
 						continue
 					}
@@ -1208,6 +1312,15 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 			ui.Column(c).Height(20)
 		})
 	})
+}
+
+// collectionFileDomain classifies an item-less collection (a
+// modify-services define) onto a domain page by the same priority the
+// entries use: the descriptor's explicit domain, then the collection
+// file's domain word. There is no service type to consult, and the
+// clauses' types are never guessed at.
+func collectionFileDomain(col Collection, src Source) string {
+	return domainPriority(col.Domain, "", col.File)
 }
 
 // filterCollectionDomain returns the collection with only the items of

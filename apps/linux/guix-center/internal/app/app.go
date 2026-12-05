@@ -381,6 +381,15 @@ func (a *App) RemoveItem(collID string, i int) error {
 	return a.apply(m.RemoveItem(collID, i))
 }
 
+// RemoveModifyDelete 移除 modify-services 的一条删除子句：类型回到隐式基准。
+func (a *App) RemoveModifyDelete(collID string, clause int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.RemoveModifyDelete(collID, clause))
+}
+
 func (a *App) SetToggle(id string, on bool) error {
 	m := a.Model()
 	if m == nil {

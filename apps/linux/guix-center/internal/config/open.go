@@ -40,9 +40,16 @@ func open(root string) (*Repo, error) {
 		repo.Channels = "channels.scm"
 	case isFile(filepath.Join(abs, "channel.scm")):
 		repo.Channels = "channel.scm"
+	case isFile(filepath.Join(abs, "source", "channels.scm")):
+		repo.Channels = "source/channels.scm"
+	case isFile(filepath.Join(abs, "source", "channel.scm")):
+		repo.Channels = "source/channel.scm"
 	}
-	if isFile(filepath.Join(abs, "channel.lock")) {
+	switch {
+	case isFile(filepath.Join(abs, "channel.lock")):
 		repo.Lock = "channel.lock"
+	case isFile(filepath.Join(abs, "source", "channel.lock")):
+		repo.Lock = "source/channel.lock"
 	}
 	if isDir(filepath.Join(abs, "modules")) {
 		repo.ModulesDir = "modules"

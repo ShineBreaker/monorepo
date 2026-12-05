@@ -104,19 +104,19 @@ services-domain，批量条挂载到领域页分支。gcshot 验收：领域页�
 复选框、批量条三行（计数/登记/聚类）、新领域输入框宽度受控。
 新增 gcshot 开关 `-classify-new` 预置新建领域目标。
 
-### B11 隐式默认服务呈现（I-14）
-证据（2026-12-05 schema 盘点）：`%desktop-services` 不是静态 list，
-是 `(desktop-services-for-system)` 过程调用（identifier-syntax），内容
-随频道版本变且按目标架构分支（gdm vs sddm）；真机
-`%system-desktop-modifications` 是 `(modify-services %desktop-services …)`，
-删除 console-font/gdm/mingetty 三类、替换 elogind/guix/ntp 等的配置——
-这个 define 的形状不是 (list …)，当前扫描器整体不收，修改条款在界面
-上完全不可见，是真机最大的呈现盲区。修法方向：modify-services 建模
-为「基准（只读标注）+删除项+配置替换项」的结构；隐式部分
-（%base-services 的 dbus 等）按频道 schema 只读列出，内容依赖频道
-checkout 解析，不猜。粒度：config+GUI 一个任务，需要先出 ASCII 设计
-稿给用户裁决呈现深度。
-
+### B11 隐式默认服务呈现（I-14）—— 已清（2026-12-05，用户裁决 B+一键恢复）
+实现：`modify-services` define 建模为 ModifyServices 集合（`internal/config/modify.go`），
+删除子句一键恢复（最小字节删除，类型回到隐式基准），替换子句的记录字段
+内联编辑（引号符号写入保留引号）；隐式基准只读折叠枚举，内容从 lock
+commit 匹配的频道 checkout（`~/.cache/guix/checkouts/*`，`.git` refs 手工
+walk 不开 shell）静态解析：%base-services 的 list 与 desktop-services-for-system
+的 cons* 主体，条件分支项标注不求值，simple-service 注 simple-service，
+模块级变量注变量，未解析形状注未解析形状。子句形状不在词表内整个
+define 拒收（fail-closed）。GUI：服务总页与领域页双挂载，无条目集合
+按文件名事实域归类。附带修复：open.go 的频道文件检测补 source/ 子目录
+（真机 B2 失效的根因）。验收：TestModify*/TestImplicit*/TestRemoveModifyDelete
+六项通过；gcshot 真机 /config/desktop 卡片、elogind 展开六字段内联可编辑、
+53 项隐式折叠渲染正确。
 ### B12 GUI 投影冒烟测试 —— 已清（2026-12-05）
 `internal/gui/routes_smoke_test.go`：16 条路由（含 /section/{id}、/plugin/{id}
 动态路由与未知路由 404）在 fake/full 与 bare 两种数据源下各渲染一帧，无 panic、

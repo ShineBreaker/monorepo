@@ -205,6 +205,9 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 			return c, true
 		}
 	}
+	if head == "modify-services" && define != "" {
+		return modifyServicesCollection(rel, define, list, doc)
+	}
 	if head == "append" {
 		return m.collectionFromAppend(rel, define, list, "", doc)
 	}
@@ -1086,6 +1089,23 @@ func inferFields(m *Model, envs []*environment) {
 				break
 			}
 		}
+	}
+	for ci := range m.Collections {
+		c := &m.Collections[ci]
+		if c.Kind != ModifyServices || c.Modify == nil {
+			continue
+		}
+		f := m.Files[c.File]
+		if f == nil {
+			continue
+		}
+		for mi := range c.Modify.Clauses {
+			clause := &c.Modify.Clauses[mi]
+			if clause.Kind == ModifyReplace {
+				m.Fields = append(m.Fields, modifyReplaceFields(c.File, f.Data, c.ID, clause, mi)...)
+			}
+		}
+		c.Modify.ImplicitServices = m.implicitServicesOf(c.Modify.Base)
 	}
 	inferReplicaFields(m)
 	dedupeFieldIDs(m.Fields)
