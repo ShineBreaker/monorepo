@@ -177,6 +177,7 @@ func parseDescriptorFile(path string) (*descriptor, []Issue, error) {
 			d.Module.Help = descriptorString(value)
 		case "attach-to":
 			d.AttachTo = unquoteSymbol(value)
+			d.Module.AttachTo = d.AttachTo
 		case "collections":
 			cols, colIssues := parseDescriptorCollections(path, value, src)
 			d.Collections = append(d.Collections, cols...)

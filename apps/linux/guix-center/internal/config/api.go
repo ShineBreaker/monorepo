@@ -133,6 +133,24 @@ type Collection struct {
 	// symbol reference. The environment collection is the entry; the
 	// interface hides the inline copy so the same items appear once.
 	Inline bool
+	// InlineAssembly reports that the environment collection that includes
+	// this one is an IsAssembly. That wiring collection is hidden, so the
+	// interface shows this inline copy instead of hiding it; when a
+	// non-assembly environment also includes it, this stays false and the
+	// copy remains hidden.
+	InlineAssembly bool
+
+	// IsAssembly reports that this collection is pure wiring: its value is
+	// an append/list whose elements are all symbols, and every symbol that
+	// resolves inside the repository names another collection define. An
+	// unresolved symbol is an external collection list (%base-home-services)
+	// and does not make the value a data list; a symbol resolving to a
+	// package variable does. The environment's services/packages lists and
+	// the module assembly defines are assemblies; %system-firmware is not,
+	// because its symbols are package values. The interface hides
+	// assemblies entirely; their entries appear in the collections they
+	// point at.
+	IsAssembly bool
 
 	// Replica describes a collection the define builds by mapping one
 	// template over an instance list, as the loop of ReplicaSpec does.
@@ -458,6 +476,12 @@ type Module struct {
 	Icon  string
 	Order int
 	Help  string // relative path of help.org, ""
+	// AttachTo is where the descriptor's content renders: "section" for
+	// its own sidebar board, "config" for one of the built-in config
+	// pages. The interface routes a collection reference to the board a
+	// section descriptor names, and to the config page a built-in one
+	// names.
+	AttachTo string
 }
 
 // Model is everything the interface knows about a repository.
@@ -550,6 +574,19 @@ type ServiceRef struct {
 // is ErrValidation.
 func (m *Model) MoveServices(items []ServiceRef, targetFile, targetDefine string) ([]Change, error) {
 	return m.moveServices(items, targetFile, targetDefine)
+}
+
+// RenameDefine renames the top-level define oldName in file to newName and
+// rewrites every reference to it across the repository's .scm files,
+// including the environment assembly lists. References are found through
+// the model's symbol resolver, so a same-named let/lambda binding stays
+// untouched; comments are prose and only counted in the change summaries,
+// never rewritten. A missing define, a duplicate new name or an invalid
+// symbol is ErrValidation/ErrNotFound. The returned Changes are whole-file
+// edits for the ordinary write path; reload the model to observe the
+// rename.
+func (m *Model) RenameDefine(file, oldName, newName string) ([]Change, error) {
+	return m.renameDefine(file, oldName, newName)
 }
 
 // AddService appends (service NAME-service-type) to a Services collection
