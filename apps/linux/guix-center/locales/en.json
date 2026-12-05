@@ -348,6 +348,38 @@
   "@forkexecArgvHint": {
     "description": "quiet hint above forkexec argument editing"
   },
+  "domainSelect": "Select",
+  "@domainSelect": {
+    "description": "enter multi-select classification mode in the service overview"
+  },
+  "domainSelectHint": "Pick services, then choose the domain to classify them into.",
+  "@domainSelectHint": {
+    "description": "hint of multi-select classification mode"
+  },
+  "domainSelectUnmovable": "no define source",
+  "@domainSelectUnmovable": {
+    "description": "a service entry with no movable define"
+  },
+  "domainClassified": "in {domain}",
+  "@domainClassified": {
+    "description": "marks an entry already shown on a domain page"
+  },
+  "domainClassifyNetwork": "Classify into network",
+  "@domainClassifyNetwork": {
+    "description": "multi-select action: move to the network domain"
+  },
+  "domainClassifyDesktop": "Classify into desktop",
+  "@domainClassifyDesktop": {
+    "description": "multi-select action: move to the desktop domain"
+  },
+  "domainSelectEmpty": "No services selected",
+  "@domainSelectEmpty": {
+    "description": "shown when nothing is checked"
+  },
+  "domainSelectError": "Classification failed: ",
+  "@domainSelectError": {
+    "description": "prefix of a MoveServices error"
+  },
   "fieldMachineRefOpen": "Open machine page",
   "@fieldMachineRefOpen": {
     "description": "button that jumps to the machine board"

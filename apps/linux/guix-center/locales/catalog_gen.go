@@ -1978,6 +1978,118 @@ func (msgs Messages) ForkexecArgvHint() string {
 	return Catalog.Format(msgs.locale, "forkexecArgvHint", nil)
 }
 
+// DomainSelect says "选择"
+// in the language the app shows.
+//
+// 服务总览进入多选分类模式
+func DomainSelect() string { return In(i18n.Locale()).DomainSelect() }
+
+// DomainSelect says "选择"
+// in the language of msgs.
+//
+// 服务总览进入多选分类模式
+func (msgs Messages) DomainSelect() string {
+	return Catalog.Format(msgs.locale, "domainSelect", nil)
+}
+
+// DomainSelectHint says "勾选服务后选择要分类到的领域"
+// in the language the app shows.
+//
+// 多选分类模式的说明
+func DomainSelectHint() string { return In(i18n.Locale()).DomainSelectHint() }
+
+// DomainSelectHint says "勾选服务后选择要分类到的领域"
+// in the language of msgs.
+//
+// 多选分类模式的说明
+func (msgs Messages) DomainSelectHint() string {
+	return Catalog.Format(msgs.locale, "domainSelectHint", nil)
+}
+
+// DomainSelectUnmovable says "无 define 来源"
+// in the language the app shows.
+//
+// 没有可移动 define 的服务条目
+func DomainSelectUnmovable() string { return In(i18n.Locale()).DomainSelectUnmovable() }
+
+// DomainSelectUnmovable says "无 define 来源"
+// in the language of msgs.
+//
+// 没有可移动 define 的服务条目
+func (msgs Messages) DomainSelectUnmovable() string {
+	return Catalog.Format(msgs.locale, "domainSelectUnmovable", nil)
+}
+
+// DomainClassified says "已在{domain}"
+// in the language the app shows.
+//
+// 已归入领域页的条目标注
+func DomainClassified(domain string) string { return In(i18n.Locale()).DomainClassified(domain) }
+
+// DomainClassified says "已在{domain}"
+// in the language of msgs.
+//
+// 已归入领域页的条目标注
+func (msgs Messages) DomainClassified(domain string) string {
+	return Catalog.Format(msgs.locale, "domainClassified", map[string]any{"domain": domain})
+}
+
+// DomainClassifyNetwork says "分类到网络"
+// in the language the app shows.
+//
+// 多选动作：移到网络领域
+func DomainClassifyNetwork() string { return In(i18n.Locale()).DomainClassifyNetwork() }
+
+// DomainClassifyNetwork says "分类到网络"
+// in the language of msgs.
+//
+// 多选动作：移到网络领域
+func (msgs Messages) DomainClassifyNetwork() string {
+	return Catalog.Format(msgs.locale, "domainClassifyNetwork", nil)
+}
+
+// DomainClassifyDesktop says "分类到桌面"
+// in the language the app shows.
+//
+// 多选动作：移到桌面领域
+func DomainClassifyDesktop() string { return In(i18n.Locale()).DomainClassifyDesktop() }
+
+// DomainClassifyDesktop says "分类到桌面"
+// in the language of msgs.
+//
+// 多选动作：移到桌面领域
+func (msgs Messages) DomainClassifyDesktop() string {
+	return Catalog.Format(msgs.locale, "domainClassifyDesktop", nil)
+}
+
+// DomainSelectEmpty says "还没有勾选服务"
+// in the language the app shows.
+//
+// 未选择任何服务时的提示
+func DomainSelectEmpty() string { return In(i18n.Locale()).DomainSelectEmpty() }
+
+// DomainSelectEmpty says "还没有勾选服务"
+// in the language of msgs.
+//
+// 未选择任何服务时的提示
+func (msgs Messages) DomainSelectEmpty() string {
+	return Catalog.Format(msgs.locale, "domainSelectEmpty", nil)
+}
+
+// DomainSelectError says "分类失败："
+// in the language the app shows.
+//
+// 移动服务的错误前缀
+func DomainSelectError() string { return In(i18n.Locale()).DomainSelectError() }
+
+// DomainSelectError says "分类失败："
+// in the language of msgs.
+//
+// 移动服务的错误前缀
+func (msgs Messages) DomainSelectError() string {
+	return Catalog.Format(msgs.locale, "domainSelectError", nil)
+}
+
 // FieldMachineRefOpen says "打开机器板块"
 // in the language the app shows.
 //

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/config"
 )
 
 // 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
@@ -84,8 +85,13 @@ type Collection struct {
 	Channel  string // clustering level 1
 	Category string // clustering level 2
 	Doc      string
-	Groups   []ItemGroup
-	Count    int
+	// Domain is the descriptor's explicit domain, "" when none.
+	Domain string
+	// Define is the top-level define the collection lives in, "" for an
+	// environment-level collection with no movable source.
+	Define string
+	Groups []ItemGroup
+	Count  int
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
@@ -398,6 +404,8 @@ type Actions interface {
 	SetServiceConfigString(collID string, index, item int, value string) error
 	// SetForkexecArg edits one string argument of a forkexec start.
 	SetForkexecArg(fieldID string, index int, value string) error
+	// MoveServices moves service entries into a domain define.
+	MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error
 	// ReplaceSnippet replaces a collection's whole define source.
 	ReplaceSnippet(collID, text string) error
 	// SetReplicaField edits one field of a replica template.
