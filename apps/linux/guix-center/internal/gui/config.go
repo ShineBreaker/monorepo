@@ -386,6 +386,12 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	})
 }
 
+// isServiceKind 把服务总览与领域页的服务渲染视为同类；
+// 领域折叠只在总览（字面 services）发生。
+func isServiceKind(kind string) bool {
+	return kind == "services" || kind == "services-domain"
+}
+
 // itemList 是服务与键值表集合的逐行渲染（原来所有集合共用的渲染）。
 func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 	t := c.Theme()
@@ -394,7 +400,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 	// 只读展示加跳转按钮，编辑只在领域页进行，一处数据一个编辑位。
 	groups := col.Groups
 	var domainItems []Item
-	if kind == "services" {
+	if isServiceKind(kind) {
 		groups = nil
 		for _, g := range col.Groups {
 			keep := ItemGroup{Label: g.Label}
@@ -421,7 +427,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			for _, it := range g.Items {
 				rowKey := col.ID + "#" + itoa(it.Index)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
-					if kind == "services" {
+					if isServiceKind(kind) {
 						on := it.On
 						if ui.Switch(c, &on).Changed() {
 							s.setToggle(it.ToggleID, on)
@@ -442,10 +448,10 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					if col.Kind == "alist" {
 						s.alistValueEditor(c, col, it)
 					}
-					if !it.On && kind == "services" {
+					if !it.On && isServiceKind(kind) {
 						chip(c, locales.ItemDisabled(), "warn")
 					}
-					if kind == "services" && it.HasFields {
+					if isServiceKind(kind) && it.HasFields {
 						if ui.Button(c, locales.ActionConfigure()).Clicked() {
 							if s.config.expandedService == rowKey {
 								s.config.expandedService = ""
@@ -464,11 +470,11 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
-					if col.Kind != "alist" && ui.Button(c, locales.ActionRemove()).Disabled(kind == "services").Clicked() {
+					if col.Kind != "alist" && ui.Button(c, locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
 				})
-				if kind == "services" && s.config.expandedService == rowKey {
+				if isServiceKind(kind) && s.config.expandedService == rowKey {
 					s.serviceExpansion(c, col, it)
 				}
 			}
@@ -739,7 +745,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 						continue
 					}
 					shown++
-					s.collectionCard(c, *filtered, "services")
+					s.collectionCard(c, *filtered, "services-domain")
 				}
 				if len(fields) == 0 && shown == 0 {
 					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())

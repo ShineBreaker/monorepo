@@ -265,10 +265,27 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			// A bare entry is expandable too: it runs on the schema defaults,
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.App.DomainOfServiceType(typeName), HasFields: hasFields, Bare: bare}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName), HasFields: hasFields, Bare: bare}
 		}, len(col.Services))
 	}
 	return vm
+}
+
+// domainOf 决定条目归哪个领域页：目录即领域树——集合文件的网络/
+// 桌面含义优先于服务类型的关键词猜测；文件无归属时才看类型。
+func (s AppSource) domainOf(col config.Collection, typeName string) string {
+	base := col.File
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.TrimSuffix(base, ".scm")
+	switch {
+	case strings.Contains(base, "network"):
+		return "network"
+	case strings.Contains(base, "desktop"):
+		return "desktop"
+	}
+	return s.App.DomainOfServiceType(typeName)
 }
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
