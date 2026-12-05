@@ -105,10 +105,17 @@ services-domain，批量条挂载到领域页分支。gcshot 验收：领域页�
 新增 gcshot 开关 `-classify-new` 预置新建领域目标。
 
 ### B11 隐式默认服务呈现（I-14）
-证据：`%base-services`/`%desktop-services` 隐式带的服务（dbus 等）在界面上没有呈现位，
-用户对「系统在跑什么」的图景不完整。
-修法：聚合视图加「基础服务（隐式）」只读组。需要先盘点 schema 事实。
-粒度：config+GUI 一个任务。
+证据（2026-12-05 schema 盘点）：`%desktop-services` 不是静态 list，
+是 `(desktop-services-for-system)` 过程调用（identifier-syntax），内容
+随频道版本变且按目标架构分支（gdm vs sddm）；真机
+`%system-desktop-modifications` 是 `(modify-services %desktop-services …)`，
+删除 console-font/gdm/mingetty 三类、替换 elogind/guix/ntp 等的配置——
+这个 define 的形状不是 (list …)，当前扫描器整体不收，修改条款在界面
+上完全不可见，是真机最大的呈现盲区。修法方向：modify-services 建模
+为「基准（只读标注）+删除项+配置替换项」的结构；隐式部分
+（%base-services 的 dbus 等）按频道 schema 只读列出，内容依赖频道
+checkout 解析，不猜。粒度：config+GUI 一个任务，需要先出 ASCII 设计
+稿给用户裁决呈现深度。
 
 ### B12 GUI 投影冒烟测试 —— 已清（2026-12-05）
 `internal/gui/routes_smoke_test.go`：16 条路由（含 /section/{id}、/plugin/{id}
@@ -166,9 +173,15 @@ Kind 决定，界面不猜）；引号符号是数据不是引用，写入时 `r
 验收 `TestFileSystemFieldRefFlags`/`TestSetFieldQuotedSymbolKeepsQuote`；
 gcshot 真机：file-systems 字段全部内联可编辑。
 
-### B16 replica 识别覆盖面
-证据：循环生成集合的识别目前覆盖部分形状。
-粒度：config 一个任务，先盘点真机有多少未识别的循环形状。
+### B16 replica 识别覆盖面 —— 已清（2026-12-05，盘点后判无需扩展）
+真机盘点结论：集合级循环只有一个实例 `%system-console-services`
+（map+单参 lambda+引号字符串清单），已被 replicaCollection 完整识别
+（replica:tty，5 实例可增删）。其余循环形状都不是集合级：
+tuned-profiles 的 map 在 tuned-configuration 字段内部（服务配置域，
+走字段片段编辑）；file-systems 的 subvol/bind map 已被 file-systems
+扫描器静态展开为只读条目；`#%`(… ) gexp 内的 map 是构建期逻辑。
+未识别形状（match-lambda 模板、多参 lambda、档案键做实例清单）在
+真机零实例，按复杂度预算不预先建模，出现实例时再扩。
 
 ## 已关闭（不再追踪）
 
