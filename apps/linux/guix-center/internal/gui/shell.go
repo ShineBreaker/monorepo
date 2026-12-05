@@ -111,6 +111,7 @@ func (s *Shell) View(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
 			s.statusBar(c)
 			s.eventErrBanner(c)
+			s.actionErrBanner(c)
 			ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
 				s.router.View(c, func(r *ui.Route) {
 					switch {

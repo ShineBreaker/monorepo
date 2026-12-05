@@ -771,16 +771,6 @@ func (a *App) emit(e Event) {
 	}
 }
 
-// ResolveExternalChange applies the user's choice after a conflict.
-func (a *App) ResolveExternalChange(keepStaged bool) error {
-	if !keepStaged {
-		a.mu.Lock()
-		a.mu.Unlock()
-	}
-	a.rereadAll()
-	return nil
-}
-
 // bundleExpandPath is where the expanded entry goes for a repository.
 func bundleExpandPath(repo *config.Repo) string {
 	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))

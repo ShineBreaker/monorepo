@@ -22,6 +22,14 @@
 错误面：config 页 `runOrReport` + `actionErrBanner`；app 事件错误（快照失败、外部
 冲突）挂全局横幅 `eventErrBanner`（顶栏下，JobDone 例外不重复）；部署页恢复错误
 就地显示。staged 语义随直写架构退役，「移除无视觉变化」整类消失。
+2026-12-05 审计收尾：deploy 页 apply/commit/discard/rollback/gc/prune/search
+的同步错误全部接上 `eventErr`；config 的 listInsert/AddString/SetReplicaField
+三处 `_ =` 改走 `runOrReport`。发现真真空洞：`actionErr` 原只在软件/服务页
+渲染，字段页、领域节页、文件页的错误写入后永不可见——横幅上移到 shell 级
+（`eventErrBanner` 之后），页内重复挂载删除。`ResolveExternalChange` 经核实
+是 staged 时代的空转死代码（函数体只剩空锁+重读，而冲突路径本就重读），
+外部修改语义已由 A-19 闭环（中止编辑+重读+盘上字节永远赢），无可「解决」
+的选择，函数删除。
 
 ### B2 频道维护三桩是空实现 —— 已清（2026-12-05）
 `Pull`/`LockChannels`/`LocateUpdate` 已落地（`internal/app/channels.go`）：pull 用

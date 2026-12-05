@@ -84,7 +84,6 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 	collections := s.src.Collections()
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.actionErrBanner(c)
 			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
@@ -145,7 +144,6 @@ func (s *Shell) pageServices(c *ui.Context) {
 	results := s.src.Search("services", s.config.serviceQuery)
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.actionErrBanner(c)
 			card(c, locales.AddService(), locales.AddServiceHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
@@ -622,7 +620,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 			}
 			if tonalButton(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
 				if a := s.act(); a != nil {
-					_ = a.AddString(col.ID, strings.TrimSpace(text))
+					s.runOrReport(a.AddString(col.ID, strings.TrimSpace(text)))
 				}
 				s.config.listInputs[key] = ""
 			}
@@ -1258,7 +1256,7 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 			s.editServiceField(f, value)
 		case f.ReplicaColl != "":
 			if a := s.act(); a != nil {
-				_ = a.SetReplicaField(f.ReplicaColl, f.ConfigType, f.Title, value)
+				s.runOrReport(a.SetReplicaField(f.ReplicaColl, f.ConfigType, f.Title, value))
 			}
 		default:
 			s.setFieldText(f.ID, value)

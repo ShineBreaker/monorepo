@@ -35,28 +35,36 @@ func (s *Shell) fake() bool {
 
 func (s *Shell) apply() {
 	if a := s.act(); a != nil {
-		_, _ = a.Apply()
+		if _, err := a.Apply(); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionApply())
 }
 func (s *Shell) applyHome() {
 	if a := s.act(); a != nil {
-		_, _ = a.ApplyHome()
+		if _, err := a.ApplyHome(); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionApplyHome())
 }
 func (s *Shell) commit() {
 	if a := s.act(); a != nil {
-		_, _ = a.Commit(s.deploy.commitMsg)
+		if _, err := a.Commit(s.deploy.commitMsg); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionCommit())
 }
 func (s *Shell) discard() {
 	if a := s.act(); a != nil {
-		_ = a.Discard()
+		if err := a.Discard(); err != nil {
+			s.eventErr = err
+		}
 	}
 }
 
@@ -84,7 +92,9 @@ func (s *Shell) confirmRestore() {
 
 func (s *Shell) confirmRollback() {
 	if a := s.act(); a != nil {
-		_, _ = a.RollBack(s.deploy.layer, s.rollbackTo)
+		if _, err := a.RollBack(s.deploy.layer, s.rollbackTo); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionRollback())
@@ -112,14 +122,18 @@ func (s *Shell) lockChannels() {
 }
 func (s *Shell) gc() {
 	if a := s.act(); a != nil {
-		_, _ = a.GC()
+		if _, err := a.GC(); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionGC())
 }
 func (s *Shell) prune() {
 	if a := s.act(); a != nil {
-		_, _ = a.Prune()
+		if _, err := a.Prune(); err != nil {
+			s.eventErr = err
+		}
 		return
 	}
 	s.startJob(locales.ActionPrune())
@@ -139,7 +153,9 @@ func (s *Shell) searchNow(kind string) {
 		if kind == "services" {
 			q = s.config.serviceQuery
 		}
-		_ = a.RunSearch(kind, q)
+		if err := a.RunSearch(kind, q); err != nil {
+			s.eventErr = err
+		}
 	}
 }
 func (s *Shell) refresh() {
