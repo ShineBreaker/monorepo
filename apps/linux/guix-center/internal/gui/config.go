@@ -400,7 +400,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 	// 只读展示加跳转按钮，编辑只在领域页进行，一处数据一个编辑位。
 	groups := col.Groups
 	var domainItems []Item
-	if isServiceKind(kind) {
+	if kind == "services" {
 		groups = nil
 		for _, g := range col.Groups {
 			keep := ItemGroup{Label: g.Label}
