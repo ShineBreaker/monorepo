@@ -358,6 +358,38 @@
   "@forkexecArgvHint": {
     "description": "启动参数编辑的克制提示"
   },
+  "domainSelect": "选择",
+  "@domainSelect": {
+    "description": "服务总览进入多选分类模式"
+  },
+  "domainSelectHint": "勾选服务后选择要分类到的领域",
+  "@domainSelectHint": {
+    "description": "多选分类模式的说明"
+  },
+  "domainSelectUnmovable": "无 define 来源",
+  "@domainSelectUnmovable": {
+    "description": "没有可移动 define 的服务条目"
+  },
+  "domainClassified": "已在{domain}",
+  "@domainClassified": {
+    "description": "已归入领域页的条目标注"
+  },
+  "domainClassifyNetwork": "分类到网络",
+  "@domainClassifyNetwork": {
+    "description": "多选动作：移到网络领域"
+  },
+  "domainClassifyDesktop": "分类到桌面",
+  "@domainClassifyDesktop": {
+    "description": "多选动作：移到桌面领域"
+  },
+  "domainSelectEmpty": "还没有勾选服务",
+  "@domainSelectEmpty": {
+    "description": "未选择任何服务时的提示"
+  },
+  "domainSelectError": "分类失败：",
+  "@domainSelectError": {
+    "description": "移动服务的错误前缀"
+  },
   "fieldMachineRefOpen": "打开机器板块",
   "@fieldMachineRefOpen": {
     "description": "机器引用字段跳转机器板块的按钮"

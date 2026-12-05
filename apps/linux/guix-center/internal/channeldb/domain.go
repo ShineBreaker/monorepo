@@ -53,31 +53,13 @@ func domainOf(module string) string {
 	return best
 }
 
-func domainOfKeyword(name string) string {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	if lower == "" {
-		return ""
-	}
-	for _, keyword := range DomainKeywords {
-		if keyword.Domain == "" || keyword.Word == "" {
-			continue
-		}
-		if strings.Contains(lower, strings.ToLower(keyword.Word)) {
-			return keyword.Domain
-		}
-	}
-	return ""
-}
-
 func domainOfServiceType(idx []*Index, typeName string) string {
 	name := strings.TrimSpace(typeName)
 	if name == "" {
 		return ""
 	}
 	if svc, ok := lookupService(idx, name); ok {
-		if domain := domainOf(svc.Module); domain != "" {
-			return domain
-		}
+		return domainOf(svc.Module)
 	}
-	return domainOfKeyword(name)
+	return ""
 }

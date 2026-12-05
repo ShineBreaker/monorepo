@@ -34,6 +34,7 @@ type descriptorCollection struct {
 	Define  string
 	Title   map[string]string
 	Default bool
+	Domain  string // "network", "desktop" or "system"
 }
 
 type descriptorSetting struct {
@@ -317,6 +318,13 @@ func parseDescriptorCollections(path string, value *sexp.Node, src *sexp.Source)
 				c.Title = parseLanguageMap(field)
 			case "default":
 				c.Default = boolField(item, "default")
+			case "domain":
+				c.Domain = descriptorString(fieldValue(field))
+				switch c.Domain {
+				case "", "network", "desktop", "system":
+				default:
+					addIssue(field, "domain %q 不是 network、desktop 或 system", c.Domain)
+				}
 			default:
 				addIssue(field, "无法识别的集合字段 %q", field.Head())
 			}
@@ -586,6 +594,9 @@ func applyDescriptorCollections(m *Model, descriptors []*descriptor) {
 				}
 				c.Default = dc.Default
 				c.Descriptor = d.Module.ID
+				if dc.Domain != "" {
+					c.Domain = dc.Domain
+				}
 				found = true
 			}
 			if !found {

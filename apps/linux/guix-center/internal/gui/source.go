@@ -193,7 +193,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
 	if col.Replica != nil {
 		instances := make([]string, len(col.Items))
 		for i, it := range col.Items {
@@ -271,10 +271,26 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 	return vm
 }
 
-// domainOf 决定条目归哪个领域页：目录即领域树——集合文件的网络/
-// 桌面含义优先于服务类型的关键词猜测；文件无归属时才看类型。
+// domainOf decides which domain page an entry belongs to, highest
+// priority first: the descriptor's explicit domain, the service type's
+// channel schema module, the collection file's domain word (networking.scm
+// or desktop.scm), and otherwise no classification. A custom service type
+// is never guessed from its name.
 func (s AppSource) domainOf(col config.Collection, typeName string) string {
-	base := col.File
+	return domainPriority(col.Domain, s.App.DomainOfServiceType(typeName), col.File)
+}
+
+// domainPriority applies the classification order: descriptor annotation,
+// schema module fact, collection file name, and no classification. It is
+// pure so the priority can be tested without a channel index.
+func domainPriority(explicit, schema, file string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if schema != "" {
+		return schema
+	}
+	base := file
 	if i := strings.LastIndex(base, "/"); i >= 0 {
 		base = base[i+1:]
 	}
@@ -285,7 +301,7 @@ func (s AppSource) domainOf(col config.Collection, typeName string) string {
 	case strings.Contains(base, "desktop"):
 		return "desktop"
 	}
-	return s.App.DomainOfServiceType(typeName)
+	return ""
 }
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
@@ -1195,6 +1211,11 @@ func (s AppSource) SetServiceConfigString(collID string, index, item int, value 
 // SetForkexecArg 是 Actions 的接口实现。
 func (s AppSource) SetForkexecArg(fieldID string, index int, value string) error {
 	return s.App.SetForkexecArg(fieldID, index, value)
+}
+
+// MoveServices 是 Actions 的接口实现。
+func (s AppSource) MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error {
+	return s.App.MoveServices(items, targetFile, targetDefine)
 }
 
 // ReplaceSnippet 是 Actions 的接口实现。
