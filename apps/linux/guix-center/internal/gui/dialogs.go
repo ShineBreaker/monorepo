@@ -42,7 +42,7 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 			ui.Text(c, locales.PasswordReason()).FontSize(12).TextColor(t.TextMuted)
 		}
 		if len(argv) > 0 {
-			ui.Text(c, strings.Join(argv, " ")).FontSize(12).TextColor(t.Warning).NoWrap().Ellipsis("…")
+			ui.Text(c, strings.Join(argv, " ")).FontSize(12).TextColor(t.Warning).SingleLine()
 		}
 		ui.TextInput(c, &s.passwordText).Password().AutoFocus().FillWidth()
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
@@ -159,7 +159,7 @@ func (s *Shell) packageDialog(c *ui.Context) {
 				ui.Image(c, src).Width(48).Height(48).Shrink(0)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, name).Bold().FontSize(17).NoWrap().Ellipsis("…")
+				ui.Text(c, name).Bold().FontSize(17).SingleLine()
 				if info != nil && info.Synopsis != "" {
 					ui.Text(c, info.Synopsis).FontSize(12).TextColor(t.TextMuted).Wrap()
 				}

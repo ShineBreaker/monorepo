@@ -190,7 +190,7 @@ func (s *Shell) statusBar(c *ui.Context) {
 		} else {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Icon(c, iconFiles).FontSize(13).TextColor(t.TextMuted)
-				ui.Text(c, ov.RepoPath).FontSize(12).NoWrap().Ellipsis("…")
+				ui.Text(c, ov.RepoPath).FontSize(12).SingleLine()
 				if ov.RepoBranch != "" {
 					ui.Icon(c, iconGit).FontSize(13).TextColor(t.TextMuted)
 					ui.Text(c, ov.RepoBranch).FontSize(12).TextColor(t.TextMuted)

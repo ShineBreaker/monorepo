@@ -84,7 +84,7 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 						ui.Text(c, locales.SystemGeneration(ov.SystemNumber)).FontSize(26).Bold()
 						ui.Text(c, ov.SystemTime.Format("2006-01-02 15:04")).FontSize(13).TextColor(t.TextMuted)
 						if ov.SystemLabel != "" {
-							ui.Text(c, ov.SystemLabel).FontSize(13).TextColor(t.TextMuted).Ellipsis("…")
+							ui.Text(c, ov.SystemLabel).FontSize(13).TextColor(t.TextMuted).SingleLine()
 						}
 						ui.Text(c, locales.HomeGeneration(ov.HomeNumber)).FontSize(13)
 					})
@@ -122,7 +122,7 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 						default:
 							chip(c, locales.JobCancelled(), "")
 						}
-						ui.Text(c, j.Detail).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						ui.Text(c, j.Detail).FontSize(13).TextColor(t.TextMuted).SingleLine()
 					})
 				})
 			}
@@ -149,7 +149,7 @@ func (s *Shell) issuesCard(c *ui.Context) {
 					if iss.Line > 0 {
 						loc = locales.IssueLocation(iss.File, itoa(iss.Line))
 					}
-					ui.Text(c, loc).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					ui.Text(c, loc).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 			})
 		}
@@ -181,7 +181,7 @@ func (s *Shell) tabPending(c *ui.Context) {
 							} else {
 								chip(c, locales.GitUntracked(), "")
 							}
-							ui.Text(c, ch.Path).Grow(1).NoWrap().Ellipsis("…")
+							ui.Text(c, ch.Path).Grow(1).SingleLine()
 							ui.Text(c, ch.Summary).FontSize(12).TextColor(c.Theme().TextMuted)
 						})
 					}
@@ -240,9 +240,9 @@ func (s *Shell) tabHistory(c *ui.Context) {
 			case 1:
 				ui.Text(c, r.Time.Format("2006-01-02 15:04:05"))
 			case 2:
-				ui.Text(c, r.Label).NoWrap().Ellipsis("…")
+				ui.Text(c, r.Label).SingleLine()
 			case 3:
-				ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).NoWrap().Ellipsis("…")
+				ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 			}
 		}).FillWidth().Grow(1).MinHeight(160)
 		desc(c, locales.HistoryHint())
@@ -275,7 +275,7 @@ func (s *Shell) tabChannels(c *ui.Context) {
 				case 0:
 					ui.Text(c, r.Name).Bold()
 				case 1:
-					ui.Text(c, r.URL).FontSize(12).NoWrap().Ellipsis("…")
+					ui.Text(c, r.URL).FontSize(12).SingleLine()
 				case 2:
 					ui.Text(c, r.Branch)
 				case 3:

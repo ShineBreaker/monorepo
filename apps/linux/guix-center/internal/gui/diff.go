@@ -23,8 +23,8 @@ func (s *Shell) diffView(c *ui.Context, oldTitle, newTitle, oldText, newText str
 	t := c.Theme()
 	ui.Column(c).Grow(1).FillHeight().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, oldTitle).FontSize(12).TextColor(t.TextMuted).Ellipsis("…")
-			ui.Text(c, newTitle).FontSize(12).TextColor(t.TextMuted).Ellipsis("…")
+			ui.Text(c, oldTitle).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			ui.Text(c, newTitle).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		})
 		editor.DiffView(c, s.diff).Grow(1).FillWidth()
 	})

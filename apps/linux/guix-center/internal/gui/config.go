@@ -211,7 +211,7 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 			ui.Box(c).FillWidth().Padding(10).Radius(8).Background(t.SurfaceHover).Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, orDefault(entry.MountPoint, "?")).Bold().FontSize(13).NoWrap().Ellipsis("…")
+						ui.Text(c, orDefault(entry.MountPoint, "?")).Bold().FontSize(13).SingleLine()
 						if entry.Type != "" {
 							chip(c, entry.Type, "")
 						}
@@ -229,7 +229,7 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 					for _, f := range entry.Fields {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 							ui.Column(c).Width(180).Shrink(0).Children(func() {
-								ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+								ui.Text(c, f.Title).FontSize(12).SingleLine()
 							})
 							ui.Column(c).Grow(1).Children(func() {
 								s.fieldEditor(c, f)
@@ -287,7 +287,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 			for _, f := range fields {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(2, 0, 2, 14).Children(func() {
 					ui.Column(c).Width(200).Shrink(0).Children(func() {
-						ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+						ui.Text(c, f.Title).FontSize(12).SingleLine()
 					})
 					ui.Column(c).Grow(1).Children(func() {
 						s.fieldEditor(c, f)
@@ -353,7 +353,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Text(c, it.Text).FontSize(13).Bold().NoWrap().Ellipsis("…")
+						ui.Text(c, it.Text).FontSize(13).Bold().SingleLine()
 						if it.VarRef {
 							chip(c, locales.PackageVarRef(), "")
 						}
@@ -362,7 +362,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 					if it.VarRef {
 						note = locales.PackageVarRefHint()
 					}
-					ui.Text(c, note).FillWidth().FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					ui.Text(c, note).FillWidth().FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
@@ -408,13 +408,13 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					}
 					if col.Kind == "alist" {
 						ui.Column(c).Width(220).Shrink(0).Children(func() {
-							ui.Text(c, it.Text).NoWrap().Ellipsis("…")
+							ui.Text(c, it.Text).SingleLine()
 						})
 					} else {
 						ui.Column(c).Grow(1).Gap(1).Children(func() {
 							ui.Text(c, it.Text)
 							if it.Note != "" {
-								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
 							}
 						})
 					}
@@ -455,7 +455,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 		for _, ms := range col.MachineSlices {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
 				chip(c, locales.FieldMachineRef(), "")
-				ui.Text(c, "'"+ms.Key).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				ui.Text(c, "'"+ms.Key).FontSize(12).TextColor(t.TextMuted).SingleLine()
 				switch {
 				case !ms.Found && ms.Required:
 					chip(c, locales.FieldMachineRefMissing(ms.Key), "warn")
@@ -506,7 +506,7 @@ func (s *Shell) serviceExpansion(c *ui.Context, col Collection, it Item) {
 			for _, f := range fields {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Column(c).Width(260).Shrink(0).Gap(1).Children(func() {
-						ui.Text(c, f.Title).FontSize(12).NoWrap().Ellipsis("…")
+						ui.Text(c, f.Title).FontSize(12).SingleLine()
 						if !f.IsSet {
 							ui.Text(c, locales.FieldDefault()).FontSize(10).TextColor(t.TextMuted)
 						}
@@ -564,7 +564,7 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Width(240).Shrink(0).Children(func() {
 				if entry.Key != "" {
-					ui.Text(c, entry.Key).FontSize(12).NoWrap().Ellipsis("…")
+					ui.Text(c, entry.Key).FontSize(12).SingleLine()
 				} else {
 					ui.Text(c, itoa(entry.Index+1)).FontSize(12).TextColor(t.TextMuted)
 				}
@@ -572,7 +572,7 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 			ui.Column(c).Grow(1).Children(func() {
 				if readonly {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, oneLine(entry.Value)).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						ui.Text(c, oneLine(entry.Value)).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 						chip(c, locales.AlistValueNested(), "")
 					})
 					return
@@ -735,7 +735,7 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 	}
 	if f.Opaque {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+			ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			chip(c, locales.FieldOpaque(), "")
 		})
 		return
@@ -810,7 +810,7 @@ func (s *Shell) machineRefsNote(c *ui.Context, f Field) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 		chip(c, locales.FieldMachineRef(), "")
-		ui.Text(c, locales.FieldMachineRefsComposite(strings.Join(f.MachineRefsInComposite, ", "))).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+		ui.Text(c, locales.FieldMachineRefsComposite(strings.Join(f.MachineRefsInComposite, ", "))).FontSize(11).TextColor(t.TextMuted).SingleLine()
 		ui.Row(c).Grow(1)
 		if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
 			s.router.Push("/section/machines")
@@ -828,7 +828,7 @@ func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, locales.ForkexecProgram()).FontSize(11).Bold().TextColor(t.Accent).Width(90).Shrink(0)
-			ui.Text(c, f.Argv.Program.Text).FontSize(13).NoWrap().Ellipsis("…").Grow(1)
+			ui.Text(c, f.Argv.Program.Text).FontSize(13).SingleLine().Grow(1)
 			if f.Argv.Program.Kind != "" && f.Argv.Program.Kind != "string" {
 				chip(c, locales.FieldOpaque(), "")
 			}
@@ -854,7 +854,7 @@ func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
 					}
 					return
 				}
-				ui.Text(c, arg.Text).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Grow(1)
+				ui.Text(c, arg.Text).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1)
 				chip(c, locales.FieldOpaque(), "")
 				if arg.Kind != "" {
 					ui.Text(c, arg.Kind).FontSize(11).TextColor(t.TextMuted)
@@ -974,7 +974,6 @@ func (s *Shell) packageDetails(c *ui.Context, name string) {
 // stringListEditor 编辑换行分隔的列表字段：每行一项可删，底部输入框
 // 添加；firmware 这类有候选清单的用 Autocomplete 提示。
 func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
-	t := c.Theme()
 	items := splitLines(f.Value)
 	// 空列表的具象化「'()」「()」不是条目：过滤掉，下面统一画「空」。
 	filtered := items[:0]
@@ -986,13 +985,10 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 	}
 	items = filtered
 	ui.Column(c).Gap(6).Children(func() {
-		if len(items) == 0 {
-			ui.Text(c, locales.ListEmptyValue()).FontSize(12).TextColor(t.TextMuted)
-		}
 		for i, item := range items {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Column(c).Grow(1).Children(func() {
-					ui.Text(c, item).FontSize(13).NoWrap().Ellipsis("…")
+					ui.Text(c, item).FontSize(13).SingleLine()
 				})
 				if ui.Button(c, locales.ActionRemove()).Clicked() {
 					rest := append(append([]string{}, items[:i]...), items[i+1:]...)
@@ -1025,9 +1021,6 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 				}
 			}
 		})
-		if len(items) == 0 {
-			ui.Text(c, locales.CollectionEmpty()).FontSize(12).TextColor(t.TextMuted)
-		}
 	})
 }
 
@@ -1128,7 +1121,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 				if m := anchor.Machine; m != nil {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						chip(c, locales.FieldMachineRef(), "")
-						ui.Text(c, "'"+m.Key).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						ui.Text(c, "'"+m.Key).FontSize(12).TextColor(t.TextMuted).SingleLine()
 						switch {
 						case !m.Found && m.Required:
 							chip(c, locales.FieldMachineRefMissing(m.Key), "warn")
@@ -1149,7 +1142,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 					label = locales.AnchorReadonly()
 				}
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+					ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).SingleLine()
 					chip(c, locales.FieldOpaque(), "")
 				})
 				continue
@@ -1158,7 +1151,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 				for ii, item := range anchor.Items {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Column(c).Grow(1).Children(func() {
-							ui.Text(c, item).FontSize(13).NoWrap().Ellipsis("…")
+							ui.Text(c, item).FontSize(13).SingleLine()
 						})
 						if ui.Button(c, locales.ActionRemove()).Clicked() {
 							s.listRemove(f.ID, ai, ii)
@@ -1193,10 +1186,8 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	v := it.Sub
 	switch it.SubKind {
 	case "list", "quote":
-		// 嵌套值压成单行摘要：多行原文在行内会溢出重叠。
-		// 完整文本在代码片段编辑器里看。
+		// 嵌套值不显示原文（再压单行也是噪音），只有徽标与片段编辑。
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, oneLine(v)).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
 			chip(c, locales.AlistValueNested(), "")
 			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
 				s.openSnippet(col.ID, col.Title)
@@ -1244,7 +1235,7 @@ func (s *Shell) pageFiles(c *ui.Context) {
 			files := s.src.Files(s.config.fileQuery)
 			s.config.files.Selected = &s.config.fileSelected
 			ui.Table(c, &s.config.files, []ui.TableColumn{{Title: locales.ColFile()}}, len(files), func(row, col int) {
-				ui.Text(c, files[row]).NoWrap().Ellipsis("…")
+				ui.Text(c, files[row]).SingleLine()
 			}).FillWidth().Grow(1).OnChange(func() {
 				if s.config.fileSelected < len(files) {
 					s.config.codePath = ""
@@ -1316,9 +1307,9 @@ func (s *Shell) stagingStrip(c *ui.Context) {
 		for _, st := range staged {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 0).Children(func() {
 				ui.Column(c).Grow(1).Gap(1).Children(func() {
-					ui.Text(c, orText(st.Summary, st.File)).FontSize(13).NoWrap().Ellipsis("…")
+					ui.Text(c, orText(st.Summary, st.File)).FontSize(13).SingleLine()
 					if st.Summary != "" {
-						ui.Text(c, st.File).FontSize(11).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						ui.Text(c, st.File).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					}
 				})
 				if ui.Button(c, locales.DiscardOne()).Clicked() {

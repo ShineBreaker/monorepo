@@ -74,9 +74,9 @@ func statTile(c *ui.Context, icon *ui.SVG, label, value, note string) {
 			}
 			ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
 		})
-		ui.Text(c, value).FontSize(20).Bold().NoWrap().Ellipsis("…")
+		ui.Text(c, value).FontSize(20).Bold().SingleLine()
 		if note != "" {
-			ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+			ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).SingleLine()
 		}
 	})
 }
@@ -140,7 +140,7 @@ func jobPanel(c *ui.Context, job *JobLine, open *bool, onCancel func()) {
 			}
 			ui.Text(c, job.Title).Bold()
 			if job.Detail != "" {
-				ui.Text(c, job.Detail).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+				ui.Text(c, job.Detail).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			}
 			ui.Row(c).Grow(1)
 			if job.State == "running" {
