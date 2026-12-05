@@ -572,7 +572,7 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 			ui.Column(c).Grow(1).Children(func() {
 				if readonly {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, entry.Value).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
+						ui.Text(c, oneLine(entry.Value)).FontSize(12).TextColor(t.TextMuted).NoWrap().Ellipsis("…")
 						chip(c, locales.AlistValueNested(), "")
 					})
 					return
@@ -1193,12 +1193,24 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	v := it.Sub
 	switch it.SubKind {
 	case "list", "quote":
+		// 嵌套值压成单行摘要：多行原文在行内会溢出重叠。
+		// 完整文本在代码片段编辑器里看。
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, v).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
+			ui.Text(c, oneLine(v)).FontSize(13).TextColor(t.TextMuted).NoWrap().Ellipsis("…").Width(300)
 			chip(c, locales.AlistValueNested(), "")
 			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
 				s.openSnippet(col.ID, col.Title)
 			}
+		})
+		return
+	case "bool":
+		// 布尔用开关不用文本框；SetPair 类型保持会写回 #t/#f。
+		on := v == "#t" || v == "#true"
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			if ui.Switch(c, &on).Changed() {
+				s.setAlistValue(col.ID, it.Index, ofBool(on))
+			}
+			ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -1265,6 +1277,12 @@ func (s *Shell) editor() *editor.State {
 		s.config.codePath = path
 	}
 	return s.config.code
+}
+
+// oneLine flattens a multi-line source text into a single line for
+// inline display: whitespace runs collapse to one space.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func ofBool(b bool) string {
