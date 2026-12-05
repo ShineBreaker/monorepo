@@ -394,9 +394,12 @@ func symbolName(s string) string {
 func (m *Model) suggestLanding(kind Kind, module string) (Landing, error) {
 	var collections []*Collection
 	for i := range m.Collections {
-		if m.Collections[i].Kind == kind {
-			collections = append(collections, &m.Collections[i])
+		c := &m.Collections[i]
+		if c.Kind != kind || c.IsAssembly {
+			// 纯装配集合只是布线，自身没有条目；落点只能是承载集合。
+			continue
 		}
+		collections = append(collections, c)
 	}
 	preferred := Shared
 	switch kind {

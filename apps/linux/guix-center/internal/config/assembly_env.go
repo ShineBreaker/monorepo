@@ -68,3 +68,39 @@ func collectionValue(n *sexp.Node) bool {
 	}
 	return false
 }
+
+// markAssemblyCoverage marks the wiring collections that can be hidden
+// without losing an entry: every same-kind define they include through a
+// symbol reference has a collection of its own in the model. A mixed
+// define that did not become a collection (it holds service forms next to
+// values, as %system-udev-services does) leaves its assembly uncovered;
+// the interface keeps that assembly visible and its members inline, so
+// every entry still has exactly one display place.
+func markAssemblyCoverage(m *Model) {
+	for i := range m.Collections {
+		c := &m.Collections[i]
+		if !c.IsAssembly {
+			continue
+		}
+		c.AssemblyCovered = true
+		for _, ref := range c.linked {
+			if m.collectionOf(ref.file, ref.name, c.Kind) != nil {
+				continue
+			}
+			c.AssemblyCovered = false
+			break
+		}
+	}
+}
+
+// collectionOf returns the collection of a define, nil when the define did
+// not become a collection of kind.
+func (m *Model) collectionOf(file, define string, kind Kind) *Collection {
+	for i := range m.Collections {
+		c := &m.Collections[i]
+		if c.File == file && c.Define == define && c.Kind == kind {
+			return c
+		}
+	}
+	return nil
+}

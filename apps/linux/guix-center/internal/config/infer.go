@@ -812,7 +812,7 @@ func markInline(m *Model, envs []*environment) {
 						continue
 					}
 					c.Layer = env.layer
-					if entry.IsAssembly {
+					if entry.IsAssembly && entry.AssemblyCovered {
 						if !c.Inline {
 							c.InlineAssembly = true
 						}

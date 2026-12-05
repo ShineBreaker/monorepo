@@ -131,13 +131,16 @@ type Collection struct {
 	// Inline reports that this is a module define an environment-level
 	// (packages …) or (services …) collection already shows through a
 	// symbol reference. The environment collection is the entry; the
-	// interface hides the inline copy so the same items appear once.
+	// interface hides the inline copy while that aggregate itself is
+	// visible, and InlineAssembly makes the copy visible when the aggregate
+	// is a hidden assembly.
 	Inline bool
 	// InlineAssembly reports that the environment collection that includes
-	// this one is an IsAssembly. That wiring collection is hidden, so the
-	// interface shows this inline copy instead of hiding it; when a
-	// non-assembly environment also includes it, this stays false and the
-	// copy remains hidden.
+	// this one is a hidden assembly (IsAssembly and AssemblyCovered). That
+	// wiring collection is hidden, so the interface shows this inline copy
+	// instead of hiding it; when a non-assembly environment, or an assembly
+	// that stays visible, also includes it, this stays false and the copy
+	// remains hidden behind the aggregate that does show it.
 	InlineAssembly bool
 
 	// IsAssembly reports that this collection is pure wiring: its value is
@@ -147,10 +150,20 @@ type Collection struct {
 	// and does not make the value a data list; a symbol resolving to a
 	// package variable does. The environment's services/packages lists and
 	// the module assembly defines are assemblies; %system-firmware is not,
-	// because its symbols are package values. The interface hides
-	// assemblies entirely; their entries appear in the collections they
-	// point at.
+	// because its symbols are package values. The interface hides a wiring
+	// collection only when AssemblyCovered is true; otherwise hiding it
+	// would drop entries whose define did not become a collection.
 	IsAssembly bool
+
+	// AssemblyCovered reports that every define this assembly includes
+	// through a symbol reference has a collection of the same kind in the
+	// model. Only then does hiding the assembly leave every entry reachable
+	// on its own collection's page. A mixed define such as
+	// %system-udev-services, which holds service forms next to
+	// udev-rules-service values and therefore is not inferred as a
+	// collection, makes its assembly uncovered: it stays visible (with its
+	// members inline) so those entries keep a display place.
+	AssemblyCovered bool
 
 	// Replica describes a collection the define builds by mapping one
 	// template over an instance list, as the loop of ReplicaSpec does.
@@ -578,14 +591,47 @@ func (m *Model) MoveServices(items []ServiceRef, targetFile, targetDefine string
 
 // RenameDefine renames the top-level define oldName in file to newName and
 // rewrites every reference to it across the repository's .scm files,
-// including the environment assembly lists. References are found through
-// the model's symbol resolver, so a same-named let/lambda binding stays
-// untouched; comments are prose and only counted in the change summaries,
-// never rewritten. A missing define, a duplicate new name or an invalid
-// symbol is ErrValidation/ErrNotFound. The returned Changes are whole-file
-// edits for the ordinary write path; reload the model to observe the
-// rename.
+// including the environment assembly lists and the descriptor entries
+// (define 'oldName) under guix-center/modules. The target define must start
+// at column 0, the layout discipline; an indented one is
+// ErrUnsupportedShape. References are found through the model's symbol
+// resolver, so a same-named let/lambda binding stays untouched. Quoted data,
+// quasiquote data and the bare symbols of a gexp template are data or
+// build-time bindings and stay untouched; only a gexp's #$ ungexp names a
+// host variable. Comments are prose and only counted, never rewritten. A
+// missing define, a duplicate new name or an invalid symbol is
+// ErrValidation/ErrNotFound. Other .scm files that cannot be read or parsed
+// are skipped so one unrelated broken file cannot block the rename; see
+// RenameDefineReport. The returned Changes are whole-file edits for the
+// ordinary write path; reload the model to observe the rename.
 func (m *Model) RenameDefine(file, oldName, newName string) ([]Change, error) {
+	report, err := m.renameDefine(file, oldName, newName)
+	return report.Changes, err
+}
+
+// RenameSkipped is one .scm file a rename could not read or parse. The
+// rename continues past it, so the caller can show the file and the reason
+// instead of losing the whole operation.
+type RenameSkipped struct {
+	File   string
+	Reason string
+}
+
+// RenameReport is what a define rename rewrote and what it left alone: the
+// whole-file changes, the files skipped as unreadable or malformed,
+// References, the number of symbol occurrences rewritten (the define's own
+// name included), and Comments, the comment mentions still spelling the old
+// name. Comments are prose the interface does not edit; the count lets a
+// page remind the author to update them.
+type RenameReport struct {
+	Changes    []Change
+	Skipped    []RenameSkipped
+	References int
+	Comments   int
+}
+
+// RenameDefineReport is RenameDefine with the skipped files and counts.
+func (m *Model) RenameDefineReport(file, oldName, newName string) (RenameReport, error) {
 	return m.renameDefine(file, oldName, newName)
 }
 
