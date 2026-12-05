@@ -10,6 +10,28 @@
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-12-05
+
+这一版把主题模板接进上游社区生态：支持的应用从原来的几十个扩到一百多个，模板页按「已安装 / 未安装」分区，PATH 里探测到的应用直接可点，未安装的支持项收进默认折叠的清单；nosd-theme 同时补齐上游 v5 清单格式与终端 ANSI 色合成，社区终端主题也能生成完整配色。
+
+---
+
+### 新功能
+
+- 模板页按已安装/未安装分区重设计：[`eefc83fc7`](https://github.com/nosDshell/nosd/commit/eefc83fc708abb0dab3377332589eb24aa71df5c)
+- vendored 上游社区模板目录：[`6ca90900c`](https://github.com/nosDshell/nosd/commit/6ca90900cd671d08fdc2ddf01e1b6c61481d7973)
+- 兼容上游 v5 清单：[`cae8bde79`](https://github.com/nosDshell/nosd/commit/cae8bde79dca6a7cb8d881b6afcf4630fac651b1)
+
+### 重构
+
+- 共用启动器的桌面应用夹具：[`2a277a139`](https://github.com/nosDshell/nosd/commit/2a277a13980ef71d6e726c0fb7d3b0ee14d480e5)
+- 合并变体共用的控件样式：[`8de679442`](https://github.com/nosDshell/nosd/commit/8de679442f0196416b77294ab9dfb539162d859d)
+
+### 性能
+
+- 共用按首次出现顺序统计的颜色直方图：[`3621709c9`](https://github.com/nosDshell/nosd/commit/3621709c940cc71e6c379eeffbe3a997307e1b31)
+- 对每份 GTK 样式只解析一次：[`91714a128`](https://github.com/nosDshell/nosd/commit/91714a128cb1f37d319cb21bdb4f0c796d8f11c4)
+
 ## [1.7.7.5] - 2026-11-29
 
 这一版集中加固启动器、服务生命周期、壁纸与图片缓存，也修好了标签页初始化与设置响应；测试环境统一改用 nosDshell 的 Quickshell fork，让验证链更贴近实际运行。
@@ -956,7 +978,8 @@ nosDshell 基于 Noctalia v4（Quickshell/QML），保留其全部功能，以 D
 - Guix 打包（`nosdshell.scm`）与 Nix flake（含 home-manager / NixOS 模块）。
 - 运行在上游 Quickshell 0.3.1，另带两个 pipewire UAF 补丁（`packaging/patches/`）。
 
-[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.5...HEAD
+[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.8...HEAD
+[1.7.8]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.5...nosdshell-v1.7.8
 [1.7.7.5]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.4...nosdshell-v1.7.7.5
 [1.7.7.4]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.3...nosdshell-v1.7.7.4
 [1.7.7]: https://github.com/nosDshell/nosD/compare/v1.7.6.1...nosdshell-v1.7.7
