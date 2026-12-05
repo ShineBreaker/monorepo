@@ -244,6 +244,11 @@ const (
 	ServicePairs ServiceConfigKind = "pairs"
 	// ServiceStrings is a quoted string list or an (append …) of them.
 	ServiceStrings ServiceConfigKind = "strings"
+	// ServiceFileMap is a list of (PATH TARGET) two-element entries or
+	// their (list PATH TARGET) constructors, the shape of
+	// special-files-service-type: the key is a string path, the target
+	// any form, a file-append most of the time.
+	ServiceFileMap ServiceConfigKind = "filemap"
 )
 
 // ServiceConfig is the configuration of a service entry written as an
@@ -254,8 +259,15 @@ const (
 // is computed (an unquote, a call form) keeps its node and is read-only.
 type ServiceConfig struct {
 	Kind  ServiceConfigKind
-	Pairs []sexp.Pair // ServicePairs
+	Pairs []sexp.Pair // ServicePairs and ServiceFileMap
 	Items []sexp.Item // ServiceStrings
+	// Fragments are the data-list nodes of the configuration fragments in
+	// document order, the quote prefix removed. ServiceFileMap uses them
+	// to locate an entry's containing list for removal and the last list
+	// for insertion. Elems runs parallel to Pairs and names the entry
+	// element node itself, the (PATH TARGET) or (list PATH TARGET) form.
+	Fragments []*sexp.Node
+	Elems     []*sexp.Node
 }
 
 // ValueType is what a field's value is.
@@ -852,6 +864,32 @@ func (m *Model) RemoveForkexecArg(fieldID string, index int) ([]Change, error) {
 // AddPair appends ("key" . "value") to an Alist collection.
 func (m *Model) AddPair(collID, key, value string) ([]Change, error) {
 	return m.addPair(collID, key, value)
+}
+
+// AddServiceConfigPair appends a minimal two-element entry to a
+// file-map-shaped service configuration (ServiceFileMap); the user edits
+// both cells in place afterwards. RemoveServiceConfigPair removes the
+// entry at pair. ReplaceServiceConfigPairValue replaces one entry's value
+// byte range with text that must parse as exactly one form, so a
+// file-append target stays editable where SetServiceConfigPair refuses
+// the computed value.
+func (m *Model) AddServiceConfigPair(collID string, index int) ([]Change, error) {
+	return m.addServiceConfigPair(collID, index)
+}
+
+func (m *Model) RemoveServiceConfigPair(collID string, index, pair int) ([]Change, error) {
+	return m.removeServiceConfigPair(collID, index, pair)
+}
+
+func (m *Model) ReplaceServiceConfigPairValue(collID string, index, pair int, text string) ([]Change, error) {
+	return m.replaceServiceConfigPairValue(collID, index, pair, text)
+}
+
+// FileAppendParts reads the shape of a (file-append BASE SUB …) form:
+// the base expression's source text and the sub path strings in order.
+// A node of any other shape, or a sub that is not a string, fails.
+func FileAppendParts(n *sexp.Node) (base string, subs []string, ok bool) {
+	return fileAppendParts(n)
 }
 
 // AddChannel inserts the subscription snippet of a channel into the

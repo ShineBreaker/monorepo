@@ -124,6 +124,9 @@
   "@fieldOpaque": {
     "description": "the default is a reference or computation"
   },
+  "@fileMapAdd": {
+    "description": "The add button at the bottom of a file map editor"
+  },
   "@fileSystemAdd": {
     "description": "add-record button of a file-systems collection"
   },
@@ -409,6 +412,7 @@
   "fieldSystemFlags": "Extra reconfigure flags",
   "fieldSystemFlagsHint": "For example --allow-downgrades --fallback --no-kexec, separated by spaces.",
   "fieldValue": "{value}",
+  "fileMapAdd": "Add mapping",
   "fileSystemAdd": "Add record",
   "forkexecArgAdd": "Add argument…",
   "fileSystemDevice": "Device",

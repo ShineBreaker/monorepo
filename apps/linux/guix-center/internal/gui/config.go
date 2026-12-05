@@ -37,6 +37,9 @@ type configState struct {
 	snippetOpen     bool
 	snippetColl     string
 	snippetField    string
+	snippetSvcColl  string
+	snippetSvcIndex int
+	snippetSvcPair  int
 	snippetTitle    string
 	snippetText     string
 	snippetErr      string
@@ -61,6 +64,7 @@ func defaultConfigState() configState {
 func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetColl = collID
 	s.config.snippetField = ""
+	s.config.snippetSvcColl = ""
 	s.config.snippetTitle = title
 	s.config.snippetText = s.src.SourceSnippet(collID)
 	s.config.snippetErr = ""
@@ -882,6 +886,10 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 	if s.config.listInputs == nil {
 		s.config.listInputs = map[string]string{}
 	}
+	if cfg.Kind == "filemap" {
+		s.fileMapEditor(c, col, it, cfg)
+		return
+	}
 	prefGroup(c, "", func() {
 		for ei, entry := range cfg.Entries {
 			rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
@@ -912,6 +920,88 @@ func (s *Shell) serviceConfigEditor(c *ui.Context, col Collection, it Item, cfg 
 			})
 		}
 	})
+}
+
+// fileMapEditor renders a file-map-shaped configuration: the path column
+// is an inline-editable string, the target column is the file-append's
+// structured parts (base and sub paths) with a snippet button for the
+// whole value, and every row can be removed. A bottom row adds a minimal
+// entry the user edits in place.
+func (s *Shell) fileMapEditor(c *ui.Context, col Collection, it Item, cfg *ServiceConfig) {
+	t := c.Theme()
+	if s.config.listInputs == nil {
+		s.config.listInputs = map[string]string{}
+	}
+	prefGroup(c, "", func() {
+		for ei, entry := range cfg.Entries {
+			rowKey := col.ID + "#svc" + itoa(it.Index) + "#fm" + itoa(entry.Index)
+			prefRow(c, false, itoa(ei+1), "", func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					if _, ok := s.config.listInputs[rowKey]; !ok {
+						s.config.listInputs[rowKey] = entry.Key
+					}
+					text := s.config.listInputs[rowKey]
+					input := ui.TextInput(c, &text).Width(200).Shrink(0)
+					if input.Changed() {
+						s.config.listInputs[rowKey] = text
+					}
+					if input.Submitted() && text != entry.Key {
+						s.commitFileMapKey(col.ID, it.Index, entry.Index, text, entry.ValueRaw)
+					}
+					if entry.TargetBase != "" {
+						ui.Text(c, strings.Join(entry.TargetSubs, "")).FontSize(12).SingleLine().Grow(1).MinWidth(0)
+						ui.Text(c, entry.TargetBase).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					} else {
+						ui.Text(c, oneLine(entry.Value)).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+					}
+					if textButton(c, locales.ActionEditSnippet()).Clicked() {
+						s.openSvcValueSnippet(col.ID, it.Index, entry.Index, entry.Key, entry.ValueRaw)
+					}
+					if dangerTextButton(c, locales.ActionRemove()).Clicked() {
+						s.runOrReport(a0(s).RemoveServiceConfigPair(col.ID, it.Index, entry.Index))
+					}
+				})
+			})
+		}
+	})
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(6, 16, 2, 16).Children(func() {
+		ui.Row(c).Grow(1)
+		if tonalButton(c, locales.FileMapAdd()).Clicked() {
+			s.runOrReport(a0(s).AddServiceConfigPair(col.ID, it.Index))
+		}
+	})
+}
+
+// commitFileMapKey edits only the key of a file-map entry, passing the
+// entry's raw source value back unchanged.
+func (s *Shell) commitFileMapKey(collID string, index, pair int, key, valueRaw string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	if err := a.SetServiceConfigPair(collID, index, pair, key, valueRaw); err != nil {
+		s.config.serviceErr = err.Error()
+		return
+	}
+	s.config.serviceErr = ""
+}
+
+// openSvcValueSnippet opens the writable source dialog on one pair's value.
+func (s *Shell) openSvcValueSnippet(collID string, index, pair int, key, valueRaw string) {
+	s.config.snippetColl = ""
+	s.config.snippetField = ""
+	s.config.snippetSvcColl = collID
+	s.config.snippetSvcIndex = index
+	s.config.snippetSvcPair = pair
+	s.config.snippetTitle = key
+	s.config.snippetText = valueRaw
+	s.config.snippetErr = ""
+	s.config.snippetOpen = true
+}
+
+// a0 resolves the actions interface or nil, for inline row actions.
+func a0(s *Shell) Actions {
+	return s.act()
 }
 
 // commitServiceConfig stages one list-config edit and keeps its error for
@@ -1207,6 +1297,7 @@ func (s *Shell) prefFieldGroups(c *ui.Context, fields []Field, render func(f Fie
 // 不变才能写入；复合值与机器引用在 config 层被拒绝。
 func (s *Shell) openFieldSnippet(f Field) {
 	s.config.snippetColl = ""
+	s.config.snippetSvcColl = ""
 	s.config.snippetField = f.ID
 	s.config.snippetTitle = f.Title
 	s.config.snippetText = f.Value

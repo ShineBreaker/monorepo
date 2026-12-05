@@ -21,12 +21,18 @@ staged 架构退役后整类不存在：移除即写入即重读，索引漂移�
 
 ## P1 建模欠债
 
-### B4 文件映射表（special-files）建模
-证据：`(service special-files-service-type (list (list "/usr/bin/env" (file-append ...))))`
-现在落「配置形状无法解析」兜底。语义是「路径→目标文件」的链接映射表。
-修法：建模为两列映射编辑器（路径列字符串、目标列 file-append 结构），
-与 alist 集合同族但值是 file-append 而非字面量。真机实例：`/usr/bin/env`。
-粒度：config 建模 + GUI 编辑器，一个任务。
+### B4 文件映射表（special-files）建模 —— 已清（2026-12-05）
+裁决（用户）：两列映射编辑器。实现：扫描器新增 ServiceFileMap 形状
+（(PATH TARGET) 两元素列表或其 (list …) 构造器，键必须字符串，跨 append
+分片），Pairs 复用 sexp.Pair 但 Value 保持节点原文；ServiceConfig 新增
+Fragments/Elems 节点供增删定位。编辑四操作：SetServiceConfigPair 扩展到
+filemap（键行内编辑，结构化值靠原文等值跳过）；AddServiceConfigPair
+按末元素风格插 (list "" "") 或 ("" "") 骨架；RemoveServiceConfigPair
+按分片定位容器字节删；ReplaceServiceConfigPairValue 单 form 片段替换。
+FileAppendParts 导出 file-append 结构化读取。GUI：filemap 行键输入 +
+子路径 + base 弱化 + 编辑片段 + 移除，底部添加映射；值片段走第三种
+snippet 判别（snippetSvcColl）。真机三实例（networking/default-apps/
+environment）验收：键改、值片段、增删 round-trip 全过。
 
 ### B5 混合形状 define 的服务集合化 —— 已清（2026-12-05）
 udev-rules-service 与 extra-special-file 在 Guix 里是返回 <service> 的

@@ -258,9 +258,12 @@ func (s *Shell) applySnippet() {
 		return
 	}
 	var err error
-	if s.config.snippetField != "" {
+	switch {
+	case s.config.snippetField != "":
 		err = a.ReplaceFieldSnippet(s.config.snippetField, s.config.snippetText)
-	} else {
+	case s.config.snippetSvcColl != "":
+		err = a.ReplaceServiceConfigPairValue(s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair, s.config.snippetText)
+	default:
 		err = a.ReplaceSnippet(s.config.snippetColl, s.config.snippetText)
 	}
 	if err != nil {

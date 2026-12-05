@@ -170,6 +170,14 @@ type ServiceConfigEntry struct {
 	Value string
 	Kind  string
 	Index int
+	// TargetBase and TargetSubs are the parts of a file-append target of a
+	// file-map entry: the base expression's source and the sub path
+	// strings. TargetBase is empty when the target has another shape, and
+	// Value carries its raw source then. ValueRaw is the pair's raw source
+	// value passed back unchanged when only the key is edited.
+	TargetBase string
+	TargetSubs []string
+	ValueRaw   string
 }
 
 // FileSystemEntry is one (file-system …) record of a FileSystems
@@ -413,6 +421,12 @@ type Actions interface {
 	SetServiceConfigPair(collID string, index, pair int, key, value string) error
 	// SetServiceConfigString edits one item of a string-list-shaped service config.
 	SetServiceConfigString(collID string, index, item int, value string) error
+	// AddServiceConfigPair appends a minimal entry to a file-map config;
+	// RemoveServiceConfigPair removes one. ReplaceServiceConfigPairValue
+	// replaces one entry's value with exactly one form of source text.
+	AddServiceConfigPair(collID string, index int) error
+	RemoveServiceConfigPair(collID string, index, pair int) error
+	ReplaceServiceConfigPairValue(collID string, index, pair int, text string) error
 	// SetForkexecArg edits one string argument of a forkexec start.
 	SetForkexecArg(fieldID string, index int, value string) error
 	// MoveServices moves service entries into a domain define.

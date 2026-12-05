@@ -427,6 +427,32 @@ func (a *App) SetServiceConfigPair(collID string, index, pair int, key, value st
 	return a.apply(m.SetServiceConfigPair(collID, index, pair, key, value))
 }
 
+// AddServiceConfigPair 在文件映射配置末尾追加最小映射对，RemoveServiceConfigPair
+// 移除一对，ReplaceServiceConfigPairValue 用恰好一个 form 的源码替换一对的值。
+func (a *App) AddServiceConfigPair(collID string, index int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddServiceConfigPair(collID, index))
+}
+
+func (a *App) RemoveServiceConfigPair(collID string, index, pair int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.RemoveServiceConfigPair(collID, index, pair))
+}
+
+func (a *App) ReplaceServiceConfigPairValue(collID string, index, pair int, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ReplaceServiceConfigPairValue(collID, index, pair, text))
+}
+
 // SetServiceConfigString 修改字符串列表形服务配置里的一项。
 func (a *App) SetServiceConfigString(collID string, index, item int, value string) error {
 	m := a.Model()

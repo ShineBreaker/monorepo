@@ -1300,6 +1300,20 @@ func (msgs Messages) FieldValue(value string) string {
 	return Catalog.Format(msgs.locale, "fieldValue", map[string]any{"value": value})
 }
 
+// FileMapAdd says "添加映射"
+// in the language the app shows.
+//
+// 文件映射编辑器底部的添加按钮
+func FileMapAdd() string { return In(i18n.Locale()).FileMapAdd() }
+
+// FileMapAdd says "添加映射"
+// in the language of msgs.
+//
+// 文件映射编辑器底部的添加按钮
+func (msgs Messages) FileMapAdd() string {
+	return Catalog.Format(msgs.locale, "fileMapAdd", nil)
+}
+
 // FileSystemAdd says "添加记录"
 // in the language the app shows.
 //

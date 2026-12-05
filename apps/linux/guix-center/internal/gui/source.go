@@ -1161,6 +1161,16 @@ func (s AppSource) ServiceConfig(collID string, index int) *ServiceConfig {
 		for i, item := range cfg.Items {
 			out.Entries = append(out.Entries, ServiceConfigEntry{Value: item.Value, Kind: alistValueKind(item.Node), Index: i})
 		}
+	case config.ServiceFileMap:
+		out.Kind = "filemap"
+		for i, pair := range cfg.Pairs {
+			entry := ServiceConfigEntry{Key: pair.Key.Value, Value: pair.Value.Value, ValueRaw: pair.Value.Value, Kind: alistValueKind(pair.Value.Node), Index: i}
+			if base, subs, ok := config.FileAppendParts(pair.Value.Node); ok {
+				entry.TargetBase = base
+				entry.TargetSubs = subs
+			}
+			out.Entries = append(out.Entries, entry)
+		}
 	}
 	return out
 }
@@ -1396,6 +1406,21 @@ func (s AppSource) SetServiceConfigPair(collID string, index, pair int, key, val
 // SetServiceConfigString 是 Actions 的接口实现。
 func (s AppSource) SetServiceConfigString(collID string, index, item int, value string) error {
 	return s.App.SetServiceConfigString(collID, index, item, value)
+}
+
+// AddServiceConfigPair 是 Actions 的接口实现。
+func (s AppSource) AddServiceConfigPair(collID string, index int) error {
+	return s.App.AddServiceConfigPair(collID, index)
+}
+
+// RemoveServiceConfigPair 是 Actions 的接口实现。
+func (s AppSource) RemoveServiceConfigPair(collID string, index, pair int) error {
+	return s.App.RemoveServiceConfigPair(collID, index, pair)
+}
+
+// ReplaceServiceConfigPairValue 是 Actions 的接口实现。
+func (s AppSource) ReplaceServiceConfigPairValue(collID string, index, pair int, text string) error {
+	return s.App.ReplaceServiceConfigPairValue(collID, index, pair, text)
 }
 
 // SetForkexecArg 是 Actions 的接口实现。

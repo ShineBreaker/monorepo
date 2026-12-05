@@ -127,6 +127,9 @@
   "@fieldOpaque": {
     "description": "字段默认值是引用或计算的标记"
   },
+  "@fileMapAdd": {
+    "description": "文件映射编辑器底部的添加按钮"
+  },
   "@fileSystemAdd": {
     "description": "file-systems 集合的添加记录按钮"
   },
@@ -419,6 +422,7 @@
   "fieldSystemFlags": "reconfigure 额外参数",
   "fieldSystemFlagsHint": "例如 --allow-downgrades --fallback --no-kexec，用空格分开。",
   "fieldValue": "{value}",
+  "fileMapAdd": "添加映射",
   "fileSystemAdd": "添加记录",
   "forkexecArgAdd": "添加参数…",
   "fileSystemDevice": "设备",
