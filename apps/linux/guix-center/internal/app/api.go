@@ -103,6 +103,7 @@ type Settings struct {
 	SystemFlags       string
 	PostActions       [][]string
 	Language          string
+	Appearance        string // "system", "light", "dark"
 }
 
 // PrivMode selects how privilege is obtained.

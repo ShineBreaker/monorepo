@@ -362,6 +362,7 @@ func applyRole(p *Palette, name, value string) error {
 type ThemeManager struct {
 	path string
 	dark func() bool
+	mode string // "system", "light", "dark"
 
 	mu           sync.RWMutex
 	current      ThemeState
@@ -371,8 +372,8 @@ type ThemeManager struct {
 
 // NewThemeManager loads the theme at path; a broken file falls back to the
 // baseline so the window always opens.
-func NewThemeManager(path string, dark func() bool) *ThemeManager {
-	m := &ThemeManager{path: path, dark: dark, pollInterval: themePollInterval}
+func NewThemeManager(path string, dark func() bool, mode string) *ThemeManager {
+	m := &ThemeManager{path: path, dark: dark, mode: mode, pollInterval: themePollInterval}
 	m.reload(true)
 	return m
 }
@@ -410,10 +411,47 @@ func (m *ThemeManager) SetDark(dark bool) {
 }
 
 func (m *ThemeManager) darkNow() bool {
+	m.mu.RLock()
+	mode := m.mode
+	m.mu.RUnlock()
+	switch mode {
+	case "light":
+		return false
+	case "dark":
+		return true
+	}
 	if m.dark == nil {
 		return false
 	}
 	return m.dark()
+}
+
+// SetMode switches among following the system, forcing light and forcing
+// dark, reloading the matching table. An unknown mode means the system.
+func (m *ThemeManager) SetMode(mode string) {
+	if mode != "light" && mode != "dark" {
+		mode = "system"
+	}
+	m.mu.RLock()
+	same := m.mode == mode
+	m.mu.RUnlock()
+	if same {
+		return
+	}
+	m.mu.Lock()
+	m.mode = mode
+	m.mu.Unlock()
+	m.reload(false)
+}
+
+// Mode reports the display mode: system, light or dark.
+func (m *ThemeManager) Mode() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.mode == "" {
+		return "system"
+	}
+	return m.mode
 }
 
 // Reload reads the file now and reports whether the active palette changed.
@@ -432,6 +470,7 @@ func (m *ThemeManager) reload(initial bool) bool {
 		}
 	}
 	uiTheme := registerTheme(p)
+	bakeIcons(p.Dark)
 	m.mu.Lock()
 	changed := initial || m.current.Palette != p
 	m.current = ThemeState{Palette: p, UI: uiTheme, Path: m.path}

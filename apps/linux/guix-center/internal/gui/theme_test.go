@@ -68,7 +68,7 @@ func TestLoadThemeBadColor(t *testing.T) {
 func TestThemeManagerKeepsLastGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theme.json")
 	writeTheme(t, path, `{"light":{"primary":"#112233"}}`)
-	m := NewThemeManager(path, func() bool { return false })
+	m := NewThemeManager(path, func() bool { return false }, "system")
 	if got := m.Current().Palette.Primary; got != ui.Hex("#112233") {
 		t.Fatalf("initial primary = %v", got)
 	}
@@ -90,7 +90,7 @@ func TestThemeManagerKeepsLastGood(t *testing.T) {
 
 func TestThemeManagerWatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theme.json")
-	m := NewThemeManager(path, func() bool { return false })
+	m := NewThemeManager(path, func() bool { return false }, "system")
 	m.pollInterval = 10 * time.Millisecond
 	changed := make(chan struct{}, 1)
 	m.OnChange(func() { changed <- struct{}{} })
@@ -121,7 +121,7 @@ func writeTheme(t *testing.T, path, body string) {
 func TestThemeManagerFollowsDark(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theme.json")
 	dark := false
-	m := NewThemeManager(path, func() bool { return dark })
+	m := NewThemeManager(path, func() bool { return dark }, "system")
 	if m.Current().Palette.Dark {
 		t.Fatal("light source loaded a dark palette")
 	}

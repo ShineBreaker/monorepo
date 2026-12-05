@@ -1248,7 +1248,7 @@ func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
 
 func (s AppSource) Settings() Settings {
 	st := s.App.Settings()
-	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
+	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance}
 }
 
 // DiffText reads the bundle and the current generation's configuration

@@ -6,6 +6,7 @@ package gui
 
 import (
 	"github.com/shinebreaker/guix-center/internal/plugin"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -43,8 +44,9 @@ type configState struct {
 	detailPackage   string
 	detailOpen      bool
 	domainFold      map[string]bool
-	selecting       bool
 	selected        map[string]bool
+	classifyTarget  string
+	newDefineName   string
 	selectionErr    string
 }
 
@@ -156,23 +158,13 @@ func (s *Shell) pageServices(c *ui.Context) {
 					ui.Divider(c)
 				}
 			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				if textButton(c, locales.DomainSelect()).Clicked() {
-					s.config.selecting = !s.config.selecting
-					s.config.selected = map[string]bool{}
-					s.config.selectionErr = ""
-				}
-				if s.config.selecting {
-					ui.Text(c, locales.DomainSelectHint()).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
-				}
-			})
 			for _, col := range s.src.Collections() {
 				if col.Kind != "services" {
 					continue
 				}
 				s.collectionCard(c, col, "services")
 			}
-			if s.config.selecting {
+			if len(s.config.selected) > 0 {
 				s.selectionBar(c)
 			}
 			ui.Column(c).Height(20)
@@ -180,19 +172,23 @@ func (s *Shell) pageServices(c *ui.Context) {
 	})
 }
 
-// selectionBar draws the classification action bar shown in service
-// selection mode.
+// selectionBar draws the batch action bar that appears while services are
+// checked: batch removal and batch classification into a user-chosen
+// collection, an existing one or a new define in the layer's services file.
 func (s *Shell) selectionBar(c *ui.Context) {
 	t := c.Theme()
 	p := paletteOf(c)
+	count := len(s.config.selected)
 	ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerHigh).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.DomainSelectHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
+				ui.Text(c, locales.BatchSelectedHint(count)).FontSize(12).TextColor(t.TextMuted).Wrap()
 				ui.Row(c).Grow(1)
+				if dangerTextButton(c, locales.BatchRemove(itoa(count))).Clicked() {
+					s.removeSelected()
+				}
 				if textButton(c, locales.ActionCancel()).Clicked() {
-					s.config.selecting = false
-					s.config.selected = nil
+					s.config.selected = map[string]bool{}
 					s.config.selectionErr = ""
 				}
 			})
@@ -200,20 +196,79 @@ func (s *Shell) selectionBar(c *ui.Context) {
 				ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if filledButton(c, locales.DomainClassifyNetwork()).Clicked() {
-					s.classifySelected("network")
+				ui.Text(c, locales.BatchClassifyLabel()).FontSize(12).TextColor(t.TextMuted)
+				targets := s.classifyTargets()
+				if ui.Select(c, &s.config.classifyTarget, targets).Changed() {
 				}
-				if filledButton(c, locales.DomainClassifyDesktop()).Clicked() {
-					s.classifySelected("desktop")
+				if strings.HasSuffix(s.config.classifyTarget, locales.BatchClassifyNew()) {
+					ui.TextInput(c, &s.config.newDefineName).Width(220).Placeholder(locales.BatchClassifyPrompt())
+				}
+				if filledButton(c, locales.BatchClassifyGo()).Disabled(s.config.classifyTarget == "").Clicked() {
+					s.classifySelected()
 				}
 			})
 		})
 	})
 }
 
-// classifySelected moves every checked service into the domain target for
-// its layer, one MoveServices call per layer, then leaves selection mode.
-func (s *Shell) classifySelected(domain string) {
+// classifyTargets lists the classification destinations as "文件 › define"
+// pairs of the layers present in the current selection, plus one creation
+// entry per layer. The value is stored back in config.classifyTarget.
+func (s *Shell) classifyTargets() []string {
+	layers := map[string]bool{}
+	for key := range s.config.selected {
+		for _, col := range s.src.Collections() {
+			if col.Kind != "services" {
+				continue
+			}
+			prefix := col.ID + "#"
+			if len(key) > len(prefix) && key[:len(prefix)] == prefix {
+				layers[col.Layer] = true
+			}
+		}
+	}
+	out := []string{""}
+	seen := map[string]bool{}
+	for _, col := range s.src.Collections() {
+		if col.Kind != "services" || col.Define == "" {
+			continue
+		}
+		// 装配根与未归类环境集合不是分类落点。
+		if strings.HasPrefix(col.ID, "config.scm#") || strings.HasPrefix(col.ID, "home.scm#") {
+			continue
+		}
+		if len(layers) > 0 && !layers[col.Layer] {
+			continue
+		}
+		file := col.ID
+		if idx := strings.Index(col.ID, "#"); idx >= 0 {
+			file = col.ID[:idx]
+		}
+		label := file + " › " + col.Define
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, label)
+	}
+	for layer := range layers {
+		file := "lib/system/services.scm"
+		if layer == "home" {
+			file = "lib/home/services.scm"
+		}
+		out = append(out, file+" › "+locales.BatchClassifyNew())
+	}
+	return out
+}
+
+// classifySelected moves every checked service into the target the batch
+// bar's selector names: an existing collection's define, or a new define
+// created in the layer's services file.
+func (s *Shell) classifySelected() {
+	target := s.config.classifyTarget
+	if target == "" {
+		return
+	}
 	refs := make(map[string][]config.ServiceRef)
 	for _, col := range s.src.Collections() {
 		for _, group := range col.Groups {
@@ -234,21 +289,77 @@ func (s *Shell) classifySelected(domain string) {
 		s.config.selectionErr = locales.DomainSelectError()
 		return
 	}
-	for layer, items := range refs {
-		file, define, ok := serviceDomainTarget(layer, domain)
-		if !ok {
-			s.config.selectionErr = locales.DomainSelectError() + layer + "/" + domain
+	// 目标串形如「lib/system/networking.scm › %system-network-services」。
+	idx := strings.LastIndex(target, " › ")
+	if idx < 0 {
+		s.config.selectionErr = locales.DomainSelectError() + target
+		return
+	}
+	file, define := target[:idx], target[idx+3:]
+	if define == locales.BatchClassifyNew() {
+		define = strings.TrimSpace(s.config.newDefineName)
+		if define == "" {
+			s.config.selectionErr = locales.BatchClassifyPrompt()
 			return
 		}
-		if err := a.MoveServices(items, file, define); err != nil {
+	}
+	for layer, items := range refs {
+		// 新建目标按层各建一个 define：system 层与 home 层分文件。
+		df := define
+		f := file
+		if strings.HasSuffix(target, locales.BatchClassifyNew()) {
+			f = "lib/system/services.scm"
+			if layer == "home" {
+				f = "lib/home/services.scm"
+				df = strings.Replace(define, "%system-", "%home-", 1)
+			}
+		}
+		if err := a.MoveServices(items, f, df); err != nil {
 			s.config.selectionErr = locales.DomainSelectError() + err.Error()
 			return
 		}
 	}
-	s.config.selecting = false
-	s.config.selected = nil
+	s.config.selected = map[string]bool{}
 	s.config.selectionErr = ""
-	s.refresh()
+	s.config.classifyTarget = ""
+}
+
+// removeSelected deletes every checked service entry, highest index first
+// inside each collection so earlier removals do not shift later ones.
+func (s *Shell) removeSelected() {
+	type hit struct {
+		coll  string
+		index int
+	}
+	byColl := map[string][]int{}
+	for _, col := range s.src.Collections() {
+		for _, group := range col.Groups {
+			for _, item := range group.Items {
+				if s.config.selected[col.ID+"#"+itoa(item.Index)] {
+					byColl[col.ID] = append(byColl[col.ID], item.Index)
+				}
+			}
+		}
+	}
+	if len(byColl) == 0 {
+		return
+	}
+	a := s.act()
+	if a == nil {
+		s.config.selectionErr = locales.DomainSelectError()
+		return
+	}
+	for coll, indexes := range byColl {
+		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
+		for _, i := range indexes {
+			if err := a.RemoveItem(coll, i); err != nil {
+				s.config.selectionErr = locales.DomainSelectError() + err.Error()
+				return
+			}
+		}
+	}
+	s.config.selected = map[string]bool{}
+	s.config.selectionErr = ""
 }
 
 // serviceDomainTarget is the file and define a domain classification moves
@@ -553,23 +664,26 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			for _, it := range g.Items {
 				rowKey := col.ID + "#" + itoa(it.Index)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
-					if s.config.selecting && kind == "services" {
+					// 服务行首是常驻多选框：勾选后底部的批量条浮现，
+					// 支持批量移除与批量聚类。装配残余视图（无 define）
+					// 的条目不可移动，框禁用。
+					if kind == "services" {
 						selectable := col.Define != ""
 						checked := s.config.selected[rowKey]
 						box := ui.Checkbox(c, &checked, "").Disabled(!selectable)
 						if box.Changed() && selectable {
 							s.config.selected[rowKey] = checked
+							if !checked {
+								delete(s.config.selected, rowKey)
+							}
 						}
 						if !selectable {
 							chip(c, locales.DomainSelectUnmovable(), "warn")
 						}
 					}
-					if isServiceKind(kind) {
-						on := it.On
-						if ui.Switch(c, &on).Changed() {
-							s.setToggle(it.ToggleID, on)
-						}
-					}
+					// 注释切换开关已退役：配置文件是程序的序列化格式，
+					// 注释残骸是数据垃圾；停用服务的语义就是移除。
+					// 存量被注释的条目仍以「已停用」徽章展示。
 					if col.Kind == "alist" {
 						ui.Column(c).Width(220).Shrink(0).Children(func() {
 							ui.Text(c, it.Text).SingleLine()
@@ -638,9 +752,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
 							}
 						})
-						if s.config.selecting {
-							chip(c, locales.DomainClassified(domainLabel(it.Domain)), "")
-						}
+
 						target := "/config/network"
 						groupName := locales.NavNetwork()
 						if it.Domain == "desktop" {

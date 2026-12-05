@@ -25,6 +25,7 @@ import (
 type Shell struct {
 	router           *ui.Router
 	src              Source
+	themes           *ThemeManager
 	search           string
 	job              *JobLine
 	jobOpen          bool
@@ -43,6 +44,21 @@ type Shell struct {
 // New makes the shell of a window over a source, showing the deploy page
 // first. GUIX_CENTER_PAGE, when set, is the page shown first, for
 // screenshots and tests.
+// AttachThemes hands the theme manager to the shell so the settings page
+// can switch the display mode live.
+func (s *Shell) AttachThemes(m *ThemeManager) { s.themes = m }
+
+// Navigate moves the router to path, for deep links and offscreen shots.
+func (s *Shell) Navigate(path string) { s.router.Replace(path) }
+
+// ExpandService pre-expands the service row key, for offscreen shots.
+func (s *Shell) ExpandService(key string) {
+	if s.config.selected == nil {
+		s.config.selected = map[string]bool{}
+	}
+	s.config.expandedService = key
+}
+
 func New(src Source) *Shell {
 	if src == nil {
 		src = fakeSource{}

@@ -13,6 +13,9 @@ import (
 
 // fakeSource feeds the pages with plausible data until the app adapter
 // exists, so the layout can be judged with real shapes.
+// NewFake returns the demo source the prototypes and offscreen shots use.
+func NewFake() Source { return fakeSource{} }
+
 type fakeSource struct {
 	now time.Time
 }

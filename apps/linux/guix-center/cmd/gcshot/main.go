@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+// gcshot renders the shell's pages offscreen to PNGs, so visual
+// verification never needs a visible window or the user's focus.
+// Usage:
+//
+//	gcshot -repo /path/to/configs -page /settings -dark=false -out /tmp/shot.png
+package main
+
+import (
+	"flag"
+	"fmt"
+	"image/png"
+	"log"
+	"os"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/gui"
+)
+
+func main() {
+	repo := flag.String("repo", "", "config repository to open; empty uses the fake source")
+	page := flag.String("page", "/deploy", "route to render")
+	dark := flag.Bool("dark", false, "render the dark theme")
+	expand := flag.String("expand", "", "service row key to pre-expand")
+	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
+	w := flag.Int("width", 1280, "window width in DIPs")
+	h := flag.Int("height", 860, "window height in DIPs")
+	flag.Parse()
+
+	var src gui.Source
+	if *repo != "" {
+		a := app.New()
+		if err := a.Open(*repo); err != nil {
+			log.Printf("open: %v", err)
+		}
+		a.WaitIdle()
+		src = gui.NewAppSource(a)
+	} else {
+		src = gui.NewFake()
+	}
+	shell := gui.New(src)
+	themes := gui.NewThemeManager("/nonexistent-theme.json", func() bool { return *dark }, "system")
+	shell.AttachThemes(themes)
+	shell.Navigate(*page)
+	if *expand != "" {
+		shell.ExpandService(*expand)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Themed(c, themes.Theme()).Fill().Children(func() {
+			shell.View(c)
+		})
+	}, *w, *h)
+	img := tt.Image()
+	f, err := os.Create(*out)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(out)
+}

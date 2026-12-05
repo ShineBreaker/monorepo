@@ -274,6 +274,7 @@ type Settings struct {
 	KeepGenerations int
 	SystemFlags     string
 	Language        string
+	Appearance      string // system, light, dark
 }
 
 // Source feeds the pages. app will implement it; fake does for now.

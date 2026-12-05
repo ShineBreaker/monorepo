@@ -15,6 +15,11 @@ func (s *Shell) pageSettings(c *ui.Context) {
 	st := s.src.Settings()
 	elev := locales.ElevationName(st.Elevation)
 	lang := st.Language
+	if lang == "zh-CN" {
+		lang = "简体中文"
+	} else if lang == "en" {
+		lang = "English"
+	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.SectionRepo(), locales.SectionRepoHint(), func() {
@@ -55,6 +60,19 @@ func (s *Shell) pageSettings(c *ui.Context) {
 							s.setSystemFlags(st.SystemFlags)
 						}
 					}).Description(locales.FieldSystemFlagsHint())
+				})
+			})
+			card(c, locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {
+				ui.Form(c, func() {
+					mode := locales.AppearanceName(st.Appearance)
+					if st.Appearance == "" {
+						mode = locales.AppearanceName("system")
+					}
+					ui.Field(c, locales.FieldAppearance(), func() {
+						if ui.Select(c, &mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).Changed() {
+							s.setAppearance(mode)
+						}
+					}).Description(locales.FieldAppearanceHint())
 				})
 			})
 			card(c, locales.SectionLanguage(), "", func() {
@@ -111,6 +129,19 @@ func (s *Shell) setKeepGenerations(n int) {
 
 func (s *Shell) setSystemFlags(flags string) {
 	s.updateSettings(func(st Settings) Settings { st.SystemFlags = flags; return st })
+}
+
+func (s *Shell) setAppearance(name string) {
+	key := "system"
+	for _, k := range []string{"system", "light", "dark"} {
+		if locales.AppearanceName(k) == name {
+			key = k
+		}
+	}
+	s.updateSettings(func(st Settings) Settings { st.Appearance = key; return st })
+	if s.themes != nil {
+		s.themes.SetMode(key)
+	}
 }
 
 func (s *Shell) setLanguage(name string) {
