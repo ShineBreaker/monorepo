@@ -5,8 +5,12 @@
 package config
 
 import (
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 const fileSystemsRepo = "testdata/filesystems"
@@ -98,4 +102,68 @@ func TestFileSystemLiteralEdit(t *testing.T) {
 		t.Errorf("mount options not written:\n%s", changes[0].New)
 	}
 	checkValidChange(t, changes[0])
+}
+
+// TestFileSystemFieldRefFlags 是 Ref 语义的验收：字符串字面字段（device、
+// mount-point、type、options）不是引用，词法上它们剥了引号像裸符号，
+// 形状只能由节点 Kind 定；真引用（如计算形 local-file）另说。
+func TestFileSystemFieldRefFlags(t *testing.T) {
+	m := mustLoad(t, fileSystemsRepo)
+	c, err := m.Collection("lib/fs.scm#%fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpfs := c.FileSystems[4]
+	for _, f := range tmpfs.Fields {
+		switch f.Title {
+		case "mount-point", "device", "type", "options":
+			if f.Ref {
+				t.Errorf("字段 %s 的值是字符串字面，不该标 Ref", f.Title)
+			}
+			if f.Opaque {
+				t.Errorf("字段 %s 的值是字符串字面，不该标 Opaque", f.Title)
+			}
+		}
+	}
+}
+
+// TestSetFieldQuotedSymbolKeepsQuote 验收引号保留：'(sym) 形状的值编辑
+// 后仍是引号符号，不被写成字符串——Scheme 里符号与字符串是两种类型。
+func TestSetFieldQuotedSymbolKeepsQuote(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(use-modules (gnu))
+(define %system
+  (operating-system
+   (host-name 'testhost)
+   (file-systems '())))
+`)
+	repo, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, err := m.SetField("config.scm#define/%system/host-name", "myhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(changes[0].New), "(host-name 'myhost)") {
+		t.Errorf("引号符号被写成别的形状:\n%s", changes[0].New)
+	}
+	if strings.Contains(string(changes[0].New), `(host-name "myhost")`) {
+		t.Errorf("符号被写成字符串:\n%s", changes[0].New)
+	}
+	// 非法符号被拒
+	if _, err := m.SetField("config.scm#define/%system/host-name", "not a symbol"); !errors.Is(err, errs.ErrValidation) {
+		t.Errorf("非法符号错误 = %v", err)
+	}
+	// 裸符号引用标 Ref，setField 不该走到这（界面只读），但模型不拦：
+	// Ref 是呈现层信息。这里验证字符串字面字段不标 Ref。
+	for _, f := range m.Fields {
+		if f.Title == "host-name" && f.Ref {
+			t.Errorf("host-name 是引号符号数据，不该标 Ref")
+		}
+	}
 }

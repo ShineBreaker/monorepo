@@ -390,6 +390,12 @@ type Field struct {
 	// package variable of the channel, which the interface offers as an
 	// enum.
 	Opaque bool
+	// Ref reports that the value node is a bare symbol: in Scheme that is
+	// a variable reference, not a literal, so writing a quoted string in
+	// its place breaks the wiring. The interface shows the value read-only
+	// with the snippet editor as its edit path. Quoted symbols are data,
+	// not references, and stay editable as text.
+	Ref bool
 	// LoopVar reports that the value is the map lambda's parameter of a
 	// replica collection, as (virtual-terminal tty) is. The value differs
 	// per instance, so there is no single value to set: Load also marks

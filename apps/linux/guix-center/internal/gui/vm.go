@@ -206,6 +206,7 @@ type Field struct {
 	Kind    string   // bool, int, string, enum, string-list
 	IsSet   bool     // false: the value shown is the schema's default, not written yet
 	Opaque  bool     // the default is a reference or computation: read-only
+	Ref     bool     // the value node is a bare symbol: a variable reference, snippet-only
 	LoopVar bool     // replica templates: the field carries the loop variable
 	// ReplicaColl 非空时这个字段是循环生成集合的模板字段，
 	// 编辑走 SetReplicaField 而不是 SetField。

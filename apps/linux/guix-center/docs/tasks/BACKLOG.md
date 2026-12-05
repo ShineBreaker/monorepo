@@ -155,9 +155,16 @@ argv 不受影响）、ReplaceSnippet（坏形状被拒，合法整段替换 dif
 证据：apply/rollback/GC 从未真跑过（需要 polkit/sudo 在场）。
 粒度：用户手动任务，代码侧已无已知阻塞。
 
-### B15 `%tmpfs` 噪音
-证据：file-systems 里 tmpfs 条目的呈现（`lib/system/file-systems.scm:16`）
-粒度：小修，顺手做。
+### B15 `%tmpfs` 噪音 —— 已清（2026-12-05）
+噪音实情是三层：条目头（挂载点+类型）、摘要行（设备/选项）、字段行三重
+重复；且 mount-point/device/type/options 全是字符串字面却只有「代码片段」
+一个编辑位。根因是 GUI 的 `fieldValueKind` 词法猜测：模型把字符串剥了
+引号存 Value，剥后词法与裸符号不可区分，短字符串（/、tmpfs）被误判为
+符号引用变只读。修法是模型层定形状：`Field.Ref` 标记裸符号引用（节点
+Kind 决定，界面不猜）；引号符号是数据不是引用，写入时 `renderFieldValue`
+按节点形状把引号放回去（'sym 不变成 "sym"）。摘要行只留给只读条目。
+验收 `TestFileSystemFieldRefFlags`/`TestSetFieldQuotedSymbolKeepsQuote`；
+gcshot 真机：file-systems 字段全部内联可编辑。
 
 ### B16 replica 识别覆盖面
 证据：循环生成集合的识别目前覆盖部分形状。

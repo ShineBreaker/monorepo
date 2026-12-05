@@ -1074,7 +1074,7 @@ func fieldVM(f config.Field) Field {
 	return Field{
 		ID: f.ID, Title: orDefault(fallback, f.ID), Doc: f.Doc,
 		Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
-		Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f),
+		Opaque: f.Opaque, Ref: f.Ref, Append: f.Append, Anchors: anchorsOf(f),
 		Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite,
 		Argv: argvOf(f),
 	}

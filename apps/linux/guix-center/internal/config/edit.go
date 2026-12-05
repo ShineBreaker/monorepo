@@ -447,6 +447,16 @@ func renderFieldValue(f *Field, value string) (string, error) {
 		}
 		return "(list " + strings.Join(items, " ") + ")", nil
 	default:
+		// 引号符号是数据不是引用（'us、'host-name）：词法上界面分不出
+		// 它与剥了引号的字符串，写入必须以节点形状为准把引号放回去，
+		// 否则 'sym 变成 "sym"，Scheme 里符号与字符串是两种类型。
+		if f.Node != nil && f.Node.Kind == sexp.Quote && len(f.Node.Children) == 1 &&
+			f.Node.Children[0].Kind == sexp.Symbol {
+			if !validSymbolValue(value) {
+				return "", fmt.Errorf("%q 不是符号: %w", value, errs.ErrValidation)
+			}
+			return "'" + value, nil
+		}
 		return sexp.QuoteString(value), nil
 	}
 }

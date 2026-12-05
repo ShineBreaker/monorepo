@@ -560,11 +560,13 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 							s.removeItem(col.ID, ei)
 						}
 					})
-					ui.Text(c, locales.FileSystemDevice()+"："+orDefault(entry.Device, "?")).FontSize(12).TextColor(t.TextMuted).Wrap()
-					if entry.Options != "" {
-						ui.Text(c, locales.FileSystemOptions()+"："+entry.Options).FontSize(12).TextColor(t.TextMuted).Wrap()
-					}
+					// 摘要行只服务只读条目：字面条目的字段逐行列出同样的
+					// 值，头（挂载点+类型）+摘要+字段三重重复是 B15 的噪音。
 					if entry.ReadOnly {
+						ui.Text(c, locales.FileSystemDevice()+"："+orDefault(entry.Device, "?")).FontSize(12).TextColor(t.TextMuted).Wrap()
+						if entry.Options != "" {
+							ui.Text(c, locales.FileSystemOptions()+"："+entry.Options).FontSize(12).TextColor(t.TextMuted).Wrap()
+						}
 						return
 					}
 					for _, f := range entry.Fields {
@@ -1304,8 +1306,15 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 	default:
 		// 字面量行内直编；符号引用与 gexp 不是文本值，改写会断布线——
 		// 它们的编辑入口是片段编辑器（DESIGN.md 偏好行：每个值都必须有
-		// 编辑路径）。
-		switch fieldValueKind(f.Value) {
+		// 编辑路径）。引用身份由模型的 Ref 定，词法猜测只管 gexp——
+		// 剥了引号的短字符串词法上像符号，猜就是错。
+		kind := fieldValueKind(f.Value)
+		if f.Ref {
+			kind = "symbol"
+		} else if kind == "symbol" {
+			kind = "string"
+		}
+		switch kind {
 		case "symbol", "gexp":
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, f.Value).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)

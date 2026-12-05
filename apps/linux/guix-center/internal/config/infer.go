@@ -1211,6 +1211,11 @@ func newField(file string, path []string, node *sexp.Node, data []byte, options 
 	if argv := forkexecArgvOf(node, data); argv != nil {
 		field.Argv = argv
 	}
+	// 裸符号是变量引用：词法上与剥了引号的短字符串不可区分，
+	// 形状只能在这一层定，界面不许再猜。
+	if node != nil && node.Kind == sexp.Symbol {
+		field.Ref = true
+	}
 	// 计算形式（函数调用、机器引用、local-file 拼接等）编辑会破坏
 	// 计算逻辑：显示原文但只读。append 锚定与纯列表类型例外。
 	if !field.Append && isComputedForm(node) && field.Type == String {
