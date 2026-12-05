@@ -32,6 +32,10 @@ func main() {
 		}
 	}()
 	mygo.App.WhenReady(func() {
+		title := "Guix Center"
+		if gui.DebugActive() {
+			title = "Guix Center [dev]"
+		}
 		mode := core.Settings().Appearance
 		if mode == "" {
 			mode = "system"
@@ -39,7 +43,7 @@ func main() {
 		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() }, mode)
 		shell.AttachThemes(themes)
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Guix Center",
+			Title:     title,
 			Width:     1180,
 			Height:    760,
 			MinWidth:  900,

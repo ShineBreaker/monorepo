@@ -6,6 +6,7 @@ package gui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1249,6 +1250,15 @@ func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
 func (s AppSource) Settings() Settings {
 	st := s.App.Settings()
 	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance}
+}
+
+// Stats 是调试页的模型统计。实现调试接口。
+func (s AppSource) Stats() string {
+	m := s.App.Model()
+	if m == nil {
+		return "模型未加载"
+	}
+	return fmt.Sprintf("文件 %d · 字段 %d · 开关 %d · 导入 %d", len(m.Files), len(m.Fields), len(m.Toggles), len(m.Imports))
 }
 
 // DiffText reads the bundle and the current generation's configuration

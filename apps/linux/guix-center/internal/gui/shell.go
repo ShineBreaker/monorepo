@@ -26,6 +26,7 @@ type Shell struct {
 	router           *ui.Router
 	src              Source
 	themes           *ThemeManager
+	debug            Debug
 	search           string
 	job              *JobLine
 	jobOpen          bool
@@ -67,7 +68,7 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
-	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}}
+	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}, debug: debugOn()}
 	// GUIX_CENTER_EXPAND 预展开一个服务条目（值是 rowKey），只用于截图
 	// 与测试，和 GUIX_CENTER_PAGE 同族。
 	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
@@ -127,6 +128,9 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles(c)
+					case r.Match("/debug"):
+						r.Title("调试")
+						s.pageDebug(c)
 					case r.Match("/settings"):
 						r.Title(locales.NavSettings())
 						s.pageSettings(c)
@@ -221,6 +225,9 @@ func (s *Shell) sidebar(c *ui.Context) {
 			ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
 				page := s.router.Path()
 				if ui.Sidebar(c, &page, func() {
+					if s.debug.Stats {
+						ui.SidebarItem(c, "/debug", iconTerminal, "调试")
+					}
 					ui.SidebarItem(c, "/settings", iconGear, locales.NavSettings())
 				}).FillWidth().Changed() {
 					s.router.Push(page)
