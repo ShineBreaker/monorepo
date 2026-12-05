@@ -311,6 +311,15 @@
     "subTabLabel": "common.templates"
   },
   {
+    "labelKey": "panels.color-scheme.templates-section-installed",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 1,
+    "subTabLabel": "common.templates"
+  },
+  {
     "labelKey": "panels.color-scheme.templates-misc-user-templates-label",
     "descriptionKey": null,
     "widget": "NCheckbox",

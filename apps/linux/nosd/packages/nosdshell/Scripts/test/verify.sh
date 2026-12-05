@@ -223,7 +223,7 @@ if [ -n "$SCENES_ARG" ]; then
   # pass any requested ones through in the order given.
   for s in $WANTED; do
     case "$s" in
-      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
+      settings-*/*|settings-scroll-*|settings-themeswitch|settings-search|settings-combo|settings-combo-scheme|settings-subpage|settings-templates|settings-reset|dock-fullscreen|dock-battery-wheel|dock-context-menu|dock-widget-settings|taskbar-settings-write|taskbar-add-widgets|efficient-taskbar|fashion-dock|dark-mode-system|idle-inhibit|usb-panel|motion-*) [[ " $SELECTED " == *" $s "* ]] || SELECTED="$SELECTED $s" ;;
     esac
   done
 else
@@ -1341,6 +1341,124 @@ PYEOF
                               sleep 1.0
                               shot settings-combo-scheme-popup
                             fi
+                          fi
+                          call settings toggle 1 ;;
+    # Templates sub-tab (配色方案 → 模板): the redesigned split into an
+    # always-visible 已安装 grid and a collapsed-by-default 未安装 expander.
+    # The module view stacks both sub-tabs on one scrollable page
+    # (NTabBar.groupMode hides the pill strip, so there is no bar to click):
+    # the scene jumps the scroll with `debug set` and asserts the sections as
+    # expander toggles. Off the default set — the community catalog makes
+    # the not-installed grid big enough that coordinates of everything below
+    # it shift with the host's installed apps, so shots are for eyeballing,
+    # assertions only check structure.
+    settings-templates)  call settings openTab colorscheme 3
+                          VINPUT="$REPO/tools/nosd-helpers/target/release/nosd-helpers"
+                          [ -x "$VINPUT" ] || VINPUT="$REPO/tools/nosd-helpers/target/debug/nosd-helpers"
+                          SROOT=cc-HEADLESS-1
+                          tfind() { qs -p "$REPO" ipc call debug find "$SROOT" "$1" 2>/dev/null; }
+                          # tready <objectName>: prints describe() when the item
+                          # exists, is not hidden, and has a real width — the
+                          # lazily incubated tab content takes seconds to
+                          # arrive, and the install-detection probe re-flips
+                          # section visibility when its sh batch finishes.
+                          tready() {
+                            local d w
+                            d=$(tfind "$1")
+                            case "$d" in "" | *hidden* | *"no item"*) return 1 ;; esac
+                            w=$(echo "$d" | sed -n 's/.* \([0-9][0-9]*\)x[0-9][0-9]* @.*/\1/p')
+                            [ -n "$w" ] && [ "$w" -gt 0 ] || return 1
+                            echo "$d"
+                          }
+                          txy() { # like item_centre but returns "x y w h"
+                            local d w h x y
+                            d=$(tfind "$1")
+                            case "$d" in "" | *hidden* | *"no item"*) return ;; esac
+                            read -r w h x y < <(echo "$d" | sed -n 's/.* \([0-9][0-9]*\)x\([0-9][0-9]*\) @\([0-9][0-9]*\),\([0-9][0-9]*\).*/\1 \2 \3 \4/p')
+                            [ -n "${x:-}" ] && echo "$x $y $w $h"
+                          }
+                          # Wait for the templates section to materialize:
+                          # async tab incubation + the install-detection probe.
+                          INSTALLED=""; TWAIT=0
+                          while [ $TWAIT -lt 30 ]; do
+                            INSTALLED=$(tready templatesInstalledGrid || echo "")
+                            [ -n "$INSTALLED" ] && break
+                            sleep 0.5; TWAIT=$((TWAIT + 1))
+                          done
+                          NOTINSTALLED=""; TWAIT=0
+                          while [ $TWAIT -lt 20 ]; do
+                            NOTINSTALLED=$(tready templatesNotInstalledHeader || echo "")
+                            [ -n "$NOTINSTALLED" ] && break
+                            sleep 0.5; TWAIT=$((TWAIT + 1))
+                          done
+                          echo "installedGrid → $INSTALLED" >> "$WORK/logs/templates-find.txt"
+                          echo "notInstalledHeader → $NOTINSTALLED" >> "$WORK/logs/templates-find.txt"
+                          case "$INSTALLED" in *@*) : ;; *)
+                            echo "FAIL settings-templates: installed grid missing on the templates sub-tab"
+                            SCENE_FAIL=1 ;; esac
+                          case "$NOTINSTALLED" in *@*) : ;; *)
+                            echo "FAIL settings-templates: not-installed expander header missing"
+                            SCENE_FAIL=1 ;; esac
+                          # Collapsed by default: the not-installed grid must
+                          # NOT be laid out before the header is clicked.
+                          PRE=$(tready templatesNotInstalledGrid || echo "")
+                          echo "notInstalledGrid before expand → $PRE" >> "$WORK/logs/templates-find.txt"
+                          case "$PRE" in "")
+                            : ;;
+                          *)
+                            echo "FAIL settings-templates: not-installed grid visible before expanding (must be collapsed by default)"
+                            SCENE_FAIL=1 ;; esac
+                          # Scroll the templates section into the viewport:
+                          # small wheel ticks (one discrete notch each — larger
+                          # values jump >1000 px per event and overshoot past
+                          # the personalization section, whose tab loader then
+                          # UNLOADS under the rail's module-follow logic and
+                          # destroys the whole page) until the header sits in
+                          # the viewport's middle band.
+                          HX=""; HY=""; HW=""; HH=""
+                          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
+                            read -r HX HY HW HH < <(txy templatesNotInstalledHeader || echo "")
+                            if [ -n "${HY:-}" ]; then
+                              [ "$HY" -ge 300 ] && [ "$HY" -le 800 ] && break
+                              if [ "$HY" -gt 800 ]; then
+                                "$VINPUT" vinput scroll 1600 540 120 2>>"$WORK/logs/vinput.log" || true
+                              else
+                                "$VINPUT" vinput scroll 1600 540 -120 2>>"$WORK/logs/vinput.log" || true
+                              fi
+                            else
+                              # Hidden or unloaded: keep scrolling down — the
+                              # first hiding usually means we passed the
+                              # section; smaller steps stop inside it.
+                              "$VINPUT" vinput scroll 1600 540 120 2>>"$WORK/logs/vinput.log" || true
+                            fi
+                            sleep 0.5
+                          done
+                          echo "header after scroll → x=$HX y=$HY w=$HW h=$HH" >> "$WORK/logs/templates-find.txt"
+                          shot settings-templates-installed
+                          # Expand the not-installed group with a real click on
+                          # the header — its scene position shifted with the
+                          # scroll, so re-read it.
+                          read -r HX HY HW HH < <(txy templatesNotInstalledHeader || echo "")
+                          if [ -n "${HX:-}" ]; then
+                            "$VINPUT" vinput click $((HX + HW / 2)) $((HY + HH / 2)) 2>>"$WORK/logs/vinput.log" || true
+                            sleep 1.5
+                            POST=$(tready templatesNotInstalledGrid || echo "")
+                            # One retry: injected clicks can be eaten by a busy
+                            # render pass.
+                            if [ -z "$POST" ]; then
+                              read -r HX HY HW HH < <(txy templatesNotInstalledHeader || echo "")
+                              [ -n "${HX:-}" ] && "$VINPUT" vinput click $((HX + HW / 2)) $((HY + HH / 2)) 2>>"$WORK/logs/vinput.log" || true
+                              sleep 1.5
+                              POST=$(tready templatesNotInstalledGrid || echo "")
+                            fi
+                            echo "notInstalledGrid after expand → $POST" >> "$WORK/logs/templates-find.txt"
+                            case "$POST" in "")
+                              echo "FAIL settings-templates: not-installed grid did not appear after expanding"
+                              SCENE_FAIL=1 ;; esac
+                            shot settings-templates-expanded
+                          else
+                            echo "FAIL settings-templates: not-installed header position unreadable after scroll"
+                            SCENE_FAIL=1
                           fi
                           call settings toggle 1 ;;
     # A fullscreen window must fully release the dock strip: the dock slides

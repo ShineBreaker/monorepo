@@ -15,6 +15,142 @@ Singleton {
   // Signal emitted when color generation completes successfully (for wallpaper-based theming)
   signal colorsGenerated
 
+  // ------------------------------------------------------------------
+  // 安装门控与 undo hook
+  //
+  // 渲染只给「已安装」的应用写配置（systemTarget 永远算已安装；探测
+  // 还没跑完时按已安装处理，保持探测引入前的行为）。 undo_hook 是
+  // 上游社区模板的撤销机制：关闭模板时执行它，把 post_hook 写进应用
+  // 配置的 include/选择行撤掉。每次生成把「启用且已安装且带 undo_hook」
+  // 的快照写到 cacheDir/templates-applied.json，下一次生成 diff 出
+  // 被关掉的条目执行 undo；失败的条目留在快照里下次重试。
+  // ------------------------------------------------------------------
+
+  readonly property string appliedStatePath: Settings.cacheDir + "templates-applied.json"
+  property var appliedState: null // null = 尚未加载；{} = 已加载为空
+
+  function isInstalledForApply(id) {
+    var entry = TemplateRegistry.findTemplate(id);
+    if (!entry)
+      return false;
+    if (entry.systemTarget)
+      return true;
+    if (id === "discord" || id === "code" || id === "emacs")
+      return true; // 客户端制探测在各自的 emission 分支里处理
+    if (TemplateRegistry.installedMap[id] !== undefined)
+      return TemplateRegistry.installedMap[id];
+    return true; // 探测未完成：不挡
+  }
+
+  FileView {
+    id: appliedStateFile
+    path: Settings.directoriesCreated ? root.appliedStatePath : undefined
+    printErrors: false
+    watchChanges: false
+    onLoaded: {
+      try {
+        root.appliedState = JSON.parse(text());
+      } catch (e) {
+        root.appliedState = ({});
+      }
+    }
+    onLoadFailed: function (error) {
+      root.appliedState = ({});
+    }
+    onPathChanged: {
+      if (path !== undefined)
+        reload();
+    }
+  }
+
+  // 当前应渲染的社区/内置 undo 条目集合：{ templateKey: undoCommand }
+  // templateKey 与 TOML 里的 [templates.<key>] 同名。
+  function collectUndoEntries() {
+    var result = {};
+    const homeDir = Quickshell.env("HOME");
+    TemplateRegistry.communityApps.forEach(app => {
+      if (!isTemplateEnabled(app.id) || !isInstalledForApply(app.id))
+        return;
+      app.entries.forEach(entry => {
+        if (!entry.undo_hook)
+          return;
+        const dir = `${Quickshell.shellDir}/Assets/Templates/community/${app.id}`;
+        const cmd = entry.undo_hook.replace(/\{\{\s*config_dir\s*\}\}/g, dir);
+        result[`community_${app.id}_${entry.key}`] = cmd;
+      });
+    });
+    return result;
+  }
+
+  // 生成成功后（generateProcess exit 0）由 onExited 调用：
+  // diff 出上次启用、这次不再渲染的条目，逐个跑 undo hook，
+  // 然后把新快照写盘。失败的 undo 保留在快照里下次生成时重试
+  // （与上游语义一致）。
+  function runUndoHooks() {
+    const current = collectUndoEntries();
+    const prev = root.appliedState || {};
+    var pending = [];
+    for (var key in prev) {
+      if (!(key in current)) {
+        pending.push({
+                       "key": key,
+                       "cmd": prev[key]
+                     });
+      }
+    }
+    if (pending.length === 0) {
+      writeAppliedState(current);
+      return;
+    }
+    var script = "";
+    pending.forEach(p => {
+      // 每条 undo 独立执行；失败的 key 回显出来，留在快照里重试
+      script += `( ${p.cmd.replace(/'/g, "'\\''")} ) || echo 'UNDO_FAILED:${p.key}'\n`;
+    });
+    undoProcess.pendingNext = current;
+    undoProcess.command = ["sh", "-c", script];
+    undoProcess.running = true;
+  }
+
+  Process {
+    id: undoProcess
+    running: false
+    property var pendingNext: ({})
+    stdout: StdioCollector {}
+    stderr: StdioCollector {}
+    onExited: function (exitCode) {
+      var next = pendingNext;
+      var out = stdout.text || "";
+      out.split("\n").forEach(line => {
+        if (line.indexOf("UNDO_FAILED:") === 0) {
+          var key = line.substring("UNDO_FAILED:".length).trim();
+          if (key && root.appliedState && root.appliedState[key]) {
+            next[key] = root.appliedState[key];
+            Logger.w("TemplateProcessor", "undo hook failed, will retry:", key);
+          }
+        }
+      });
+      root.writeAppliedState(next);
+    }
+  }
+
+  function writeAppliedState(state) {
+    root.appliedState = state;
+    const pathEsc = root.appliedStatePath.replace(/'/g, "'\\''");
+    const dirEsc = Settings.cacheDir.replace(/'/g, "'\\''");
+    const delimiter = "APPLIED_EOF_" + Math.random().toString(36).substr(2, 9);
+    var script = `mkdir -p '${dirEsc}' && cat > '${pathEsc}' << '${delimiter}'\n`;
+    script += JSON.stringify(state, null, 1) + "\n";
+    script += `${delimiter}\n`;
+    writeStateProcess.command = ["sh", "-c", script];
+    writeStateProcess.running = true;
+  }
+
+  Process {
+    id: writeStateProcess
+    running: false
+  }
+
   readonly property string dynamicConfigPath: Settings.cacheDir + "theming.dynamic.toml"
 
   // Debounce state for wallpaper processing
@@ -77,6 +213,52 @@ Singleton {
     if (!value)
       return "";
     return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  // ------------------------------------------------------------------
+  // 社区模板发射：catalog-community.json 里的条目直接翻译成模板 TOML。
+  // 与内置条目不同，社区模板的 output_path 保留 $XDG_* 变量原样下发，
+  // 由 nosd-theme 渲染器在运行时展开（比 QML 侧展开更贴近用户真实环境）。
+  // ------------------------------------------------------------------
+  function addCommunityTheming(lines, mode) {
+    TemplateRegistry.communityApps.forEach(app => {
+      if (!isTemplateEnabled(app.id))
+        return;
+      if (!isInstalledForApply(app.id)) {
+        Logger.d("TemplateProcessor", `community template ${app.id} skipped: app not installed`);
+        return;
+      }
+      app.entries.forEach(entry => {
+        const dir = `${Quickshell.shellDir}/Assets/Templates/community/${app.id}`;
+        lines.push(`\n[templates.community_${app.id}_${entry.key}]`);
+        if (entry.input) {
+          lines.push(`input_path = "${escapeTomlString(dir + "/" + entry.input)}"`);
+        } else if (entry.input_modes) {
+          var parts = [];
+          for (var m in entry.input_modes) {
+            parts.push(`${m} = "${escapeTomlString(dir + "/" + entry.input_modes[m])}"`);
+          }
+          lines.push(`input_path_modes = { ${parts.join(", ")} }`);
+        }
+        const outputs = entry.outputs.map(o => `"${escapeTomlString(o)}"`).join(", ");
+        if (entry.outputs.length === 1) {
+          lines.push(`output_path = "${escapeTomlString(entry.outputs[0])}"`);
+        } else {
+          lines.push(`output_path = [${outputs}]`);
+        }
+        if (entry.requires_path) {
+          lines.push(`requires_path = "${escapeTomlString(entry.requires_path)}"`);
+        }
+        if (entry.pre_hook) {
+          lines.push(`pre_hook = "${escapeTomlString(entry.pre_hook)}"`);
+        }
+        if (entry.post_hook) {
+          lines.push(`post_hook = "${escapeTomlString(entry.post_hook)}"`);
+        }
+        // undo_hook 不进渲染配置：它只在模板被关闭时执行，
+        // 由 runUndoHooks 按 templates-applied.json 的 diff 驱动。
+      });
+    });
   }
 
   /**
@@ -186,17 +368,18 @@ Singleton {
 
     // Add terminal templates
     TemplateRegistry.terminals.forEach(terminal => {
-                                         if (isTemplateEnabled(terminal.id)) {
-                                           lines.push(`\n[templates.${terminal.id}]`);
-                                           lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${terminal.predefinedTemplatePath}"`);
-                                           const outputPath = terminal.outputPath.replace("~", homeDir);
-                                           lines.push(`output_path = "${outputPath}"`);
-                                           const postHookEsc = escapeTomlString(terminal.postHook);
-                                           lines.push(`post_hook = "${postHookEsc}"`);
-                                         }
-                                       });
+      if (isTemplateEnabled(terminal.id) && isInstalledForApply(terminal.id)) {
+        lines.push(`\n[templates.${terminal.id}]`);
+        lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${terminal.predefinedTemplatePath}"`);
+        const outputPath = terminal.outputPath.replace("~", homeDir);
+        lines.push(`output_path = "${outputPath}"`);
+        const postHookEsc = escapeTomlString(terminal.postHook);
+        lines.push(`post_hook = "${postHookEsc}"`);
+      }
+    });
 
     addApplicationTheming(lines, mode);
+    addCommunityTheming(lines, mode);
 
     if (lines.length > 0) {
       return ["[config]"].concat(lines).join("\n") + "\n";
@@ -216,6 +399,7 @@ Singleton {
     }
 
     addApplicationTheming(lines, mode);
+    addCommunityTheming(lines, mode);
 
     if (lines.length > 0) {
       return ["[config]"].concat(lines).join("\n") + "\n";
@@ -232,85 +416,85 @@ Singleton {
 
     // Terminal templates
     TemplateRegistry.terminals.forEach(terminal => {
-                                         if (isTemplateEnabled(terminal.id)) {
-                                           lines.push(`\n[templates.${terminal.id}]`);
-                                           lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${terminal.templatePath}"`);
-                                           const outputPath = terminal.outputPath.replace("~", homeDir);
-                                           lines.push(`output_path = "${outputPath}"`);
-                                           const postHookEsc = escapeTomlString(terminal.postHook);
-                                           lines.push(`post_hook = "${postHookEsc}"`);
-                                         }
-                                       });
+      if (isTemplateEnabled(terminal.id) && isInstalledForApply(terminal.id)) {
+        lines.push(`\n[templates.${terminal.id}]`);
+        lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${terminal.templatePath}"`);
+        const outputPath = terminal.outputPath.replace("~", homeDir);
+        lines.push(`output_path = "${outputPath}"`);
+        const postHookEsc = escapeTomlString(terminal.postHook);
+        lines.push(`post_hook = "${postHookEsc}"`);
+      }
+    });
   }
 
   function addApplicationTheming(lines, mode) {
     const homeDir = Quickshell.env("HOME");
     TemplateRegistry.applications.forEach(app => {
-                                            if (app.id === "discord") {
-                                              // Handle Discord clients specially - multiple CSS themes
-                                              if (isTemplateEnabled("discord")) {
-                                                const inputs = Array.isArray(app.input) ? app.input : [app.input];
-                                                inputs.forEach((inputFile, idx) => {
-                                                                 // Derive theme suffix from input filename: discord-midnight.css → midnight
-                                                                 const themeSuffix = inputFile.replace(/^discord-/, "").replace(/\.css$/, "");
-                                                                 app.clients.forEach(client => {
-                                                                                       if (isDiscordClientEnabled(client.name)) {
-                                                                                         lines.push(`\n[templates.discord_${themeSuffix}_${client.name}]`);
-                                                                                         lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${inputFile}"`);
-                                                                                         // First input uses legacy name for backward compatibility
-                                                                                         const outputFile = idx === 0 ? "nosdshell.theme.css" : `nosdshell-${themeSuffix}.theme.css`;
-                                                                                         const outputPath = client.path.replace("~", homeDir) + `/themes/${outputFile}`;
-                                                                                         lines.push(`output_path = "${outputPath}"`);
-                                                                                       }
-                                                                                     });
-                                                               });
-                                              }
-                                            } else if (app.id === "code") {
-                                              // Handle Code clients specially
-                                              if (isTemplateEnabled("code")) {
-                                                app.clients.forEach(client => {
-                                                                      // Check if this specific client is detected
-                                                                      var resolvedPaths = TemplateRegistry.resolvedCodeClientPaths(client.name);
-                                                                      if (isCodeClientEnabled(client.name) && resolvedPaths.length > 0) {
-                                                                        resolvedPaths.forEach((resolvedPath, pathIndex) => {
-                                                                                                var suffix = resolvedPaths.length > 1 ? `_${pathIndex}` : "";
-                                                                                                lines.push(`\n[templates.code_${client.name}${suffix}]`);
-                                                                                                lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
-                                                                                                lines.push(`output_path = "${resolvedPath}"`);
-                                                                                              });
-                                                                      }
-                                                                    });
-                                              }
-                                            } else if (app.id === "emacs") {
-                                              if (isTemplateEnabled("emacs")) {
-                                                ProgramCheckerService.availableEmacsClients.forEach(client => {
-                                                                                                      lines.push(`\n[templates.emacs_${client.name}]`);
-                                                                                                      lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
-                                                                                                      const expandedPath = client.path.replace("~", homeDir) + "/themes/nosdshell-theme.el";
-                                                                                                      lines.push(`output_path = "${expandedPath}"`);
-                                                                                                      if (app.postProcess) {
-                                                                                                        const postHook = escapeTomlString(app.postProcess(mode));
-                                                                                                        lines.push(`post_hook = "${postHook}"`);
-                                                                                                      }
-                                                                                                    });
-                                              }
-                                            } else {
-                                              // Handle regular apps
-                                              if (isTemplateEnabled(app.id)) {
-                                                app.outputs.forEach((output, idx) => {
-                                                                      lines.push(`\n[templates.${app.id}_${idx}]`);
-                                                                      const inputFile = output.input || app.input;
-                                                                      lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${inputFile}"`);
-                                                                      const outputPath = output.path.replace("~", homeDir);
-                                                                      lines.push(`output_path = "${outputPath}"`);
-                                                                      if (app.postProcess && output.postProcess !== false) {
-                                                                        const postHook = escapeTomlString(app.postProcess(mode));
-                                                                        lines.push(`post_hook = "${postHook}"`);
-                                                                      }
-                                                                    });
-                                              }
-                                            }
-                                          });
+      if (app.id === "discord") {
+        // Handle Discord clients specially - multiple CSS themes
+        if (isTemplateEnabled("discord")) {
+          const inputs = Array.isArray(app.input) ? app.input : [app.input];
+          inputs.forEach((inputFile, idx) => {
+            // Derive theme suffix from input filename: discord-midnight.css → midnight
+            const themeSuffix = inputFile.replace(/^discord-/, "").replace(/\.css$/, "");
+            app.clients.forEach(client => {
+              if (isDiscordClientEnabled(client.name)) {
+                lines.push(`\n[templates.discord_${themeSuffix}_${client.name}]`);
+                lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${inputFile}"`);
+                // First input uses legacy name for backward compatibility
+                const outputFile = idx === 0 ? "nosdshell.theme.css" : `nosdshell-${themeSuffix}.theme.css`;
+                const outputPath = client.path.replace("~", homeDir) + `/themes/${outputFile}`;
+                lines.push(`output_path = "${outputPath}"`);
+              }
+            });
+          });
+        }
+      } else if (app.id === "code") {
+        // Handle Code clients specially
+        if (isTemplateEnabled("code")) {
+          app.clients.forEach(client => {
+            // Check if this specific client is detected
+            var resolvedPaths = TemplateRegistry.resolvedCodeClientPaths(client.name);
+            if (isCodeClientEnabled(client.name) && resolvedPaths.length > 0) {
+              resolvedPaths.forEach((resolvedPath, pathIndex) => {
+                var suffix = resolvedPaths.length > 1 ? `_${pathIndex}` : "";
+                lines.push(`\n[templates.code_${client.name}${suffix}]`);
+                lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
+                lines.push(`output_path = "${resolvedPath}"`);
+              });
+            }
+          });
+        }
+      } else if (app.id === "emacs") {
+        if (isTemplateEnabled("emacs")) {
+          ProgramCheckerService.availableEmacsClients.forEach(client => {
+            lines.push(`\n[templates.emacs_${client.name}]`);
+            lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${app.input}"`);
+            const expandedPath = client.path.replace("~", homeDir) + "/themes/nosdshell-theme.el";
+            lines.push(`output_path = "${expandedPath}"`);
+            if (app.postProcess) {
+              const postHook = escapeTomlString(app.postProcess(mode));
+              lines.push(`post_hook = "${postHook}"`);
+            }
+          });
+        }
+      } else {
+        // Handle regular apps
+        if (isTemplateEnabled(app.id) && isInstalledForApply(app.id)) {
+          app.outputs.forEach((output, idx) => {
+            lines.push(`\n[templates.${app.id}_${idx}]`);
+            const inputFile = output.input || app.input;
+            lines.push(`input_path = "${Quickshell.shellDir}/Assets/Templates/${inputFile}"`);
+            const outputPath = output.path.replace("~", homeDir);
+            lines.push(`output_path = "${outputPath}"`);
+            if (app.postProcess && output.postProcess !== false) {
+              const postHook = escapeTomlString(app.postProcess(mode));
+              lines.push(`post_hook = "${postHook}"`);
+            }
+          });
+        }
+      }
+    });
   }
 
   function isDiscordClientEnabled(clientName) {
@@ -463,6 +647,7 @@ Singleton {
         executePendingRequest();
       } else if (exitCode === 0) {
         // No pending request and successful completion - emit signal
+        root.runUndoHooks();
         root.colorsGenerated();
       }
     }

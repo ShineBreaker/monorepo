@@ -4,13 +4,183 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Services.System
 
 Singleton {
   id: root
 
   Component.onCompleted: {
     if (Settings.data.templates.enableUserTheming)
-    writeUserTemplatesToml();
+      writeUserTemplatesToml();
+    detectInstalledTemplates();
+  }
+
+  // ------------------------------------------------------------------
+  // 安装探测：设置页把模板分成「已安装 / 未安装」两块，渲染管线只给
+  // 已安装的应用写配置。探测以 PATH 里的可执行文件为主（bins），无
+  // 二进制的对象（图标主题、配置框架）回落到 home 相对路径（paths）。
+  // 条目上没有 detect 的视为系统级目标（GTK/Qt/Kvantum…），永远算已安装。
+  // ------------------------------------------------------------------
+
+  // id -> bool。批量探测脚本跑完才填充；之前按未安装处理。
+  property var installedMap: ({})
+
+  function detectOf(entry) {
+    if (!entry)
+      return null;
+    if (entry.detect)
+      return entry.detect;
+    // 终端条目只声明了输出路径，这里按 id 推导二进制名（与本文件
+    // terminals 表一一对应；改名时同步）。
+    if (entry.templatePath !== undefined) {
+      var bins = {
+        "foot": ["foot"],
+        "ghostty": ["ghostty"],
+        "kitty": ["kitty"],
+        "alacritty": ["alacritty"],
+        "wezterm": ["wezterm"],
+        "starship": ["starship"]
+      };
+      return {
+        "bins": bins[entry.id] || [entry.id],
+        "paths": []
+      };
+    }
+    return null;
+  }
+
+  function isInstalled(id) {
+    var entry = findTemplate(id);
+    if (!entry)
+      return false;
+    if (entry.systemTarget)
+      return true;
+    if (id === "discord")
+      return ProgramCheckerService.availableDiscordClients.length > 0;
+    if (id === "code")
+      return ProgramCheckerService.availableCodeClients.length > 0;
+    if (id === "emacs")
+      return ProgramCheckerService.availableEmacsClients.length > 0;
+    if (installedMap[id] !== undefined)
+      return installedMap[id];
+    return false;
+  }
+
+  // 统一查找：内置终端 / 内置应用 / 社区应用
+  function findTemplate(id) {
+    var i;
+    for (i = 0; i < terminals.length; i++) {
+      if (terminals[i].id === id)
+        return terminals[i];
+    }
+    for (i = 0; i < applications.length; i++) {
+      if (applications[i].id === id)
+        return applications[i];
+    }
+    for (i = 0; i < communityApps.length; i++) {
+      if (communityApps[i].id === id)
+        return communityApps[i];
+    }
+    return null;
+  }
+
+  // 收集全部需要探测的 (id, bins, paths)，生成一个 sh 脚本一次跑完：
+  // 每个 id 打印一行 "id=1" 或 "id=0"。探测结果变化时（用户新装了
+  // 应用）界面与渲染管线随 installedMap 的赋值一起刷新。
+  function detectInstalledTemplates() {
+    var probes = [];
+    var i;
+    function collect(entry) {
+      if (!entry || entry.systemTarget)
+        return;
+      if (["discord", "code", "emacs"].indexOf(entry.id) >= 0)
+        return; // 客户端制探测，ProgramCheckerService 负责
+      var d = detectOf(entry);
+      if (!d)
+        return;
+      if ((d.bins && d.bins.length > 0) || (d.paths && d.paths.length > 0)) {
+        probes.push({
+                      "id": entry.id,
+                      "bins": d.bins || [],
+                      "paths": d.paths || []
+                    });
+      }
+    }
+    for (i = 0; i < terminals.length; i++)
+      collect(terminals[i]);
+    for (i = 0; i < applications.length; i++)
+      collect(applications[i]);
+    for (i = 0; i < communityApps.length; i++)
+      collect(communityApps[i]);
+
+    var parts = [];
+    for (i = 0; i < probes.length; i++) {
+      var p = probes[i];
+      var checks = [];
+      for (var b = 0; b < p.bins.length; b++) {
+        checks.push("command -v " + p.bins[b] + " >/dev/null 2>&1");
+      }
+      for (var q = 0; q < p.paths.length; q++) {
+        checks.push("[ -e \"$HOME/" + p.paths[q] + "\" ]");
+      }
+      if (checks.length === 0)
+        continue;
+      parts.push("if " + checks.join(" || ") + "; then echo '" + p.id + "=1'; else echo '" + p.id + "=0'; fi");
+    }
+    installProbeProcess.command = ["sh", "-c", parts.join("; ")];
+    installProbeProcess.running = true;
+  }
+
+  Process {
+    id: installProbeProcess
+    running: false
+    stdout: StdioCollector {}
+    onExited: {
+      var map = {};
+      var lines = stdout.text.trim().split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var kv = lines[i].split("=");
+        if (kv.length === 2)
+          map[kv[0]] = (kv[1].trim() === "1");
+      }
+      root.installedMap = map;
+      Logger.d("TemplateRegistry", "install detection done:", Object.keys(map).length, "entries probed");
+    }
+  }
+
+  // 刷新入口（设置页的重查按钮；新装应用后无需重启 shell）
+  function refreshInstalled() {
+    detectInstalledTemplates();
+    ProgramCheckerService.checkAllPrograms();
+  }
+
+  // ------------------------------------------------------------------
+  // 社区模板目录（上游 noctalia-dev/community-templates + v5 内置的
+  // luciole/umbriel，vendored 在 Assets/Templates/community/，清单由
+  // Scripts/dev/sync-community-templates.py 生成）。
+  // ------------------------------------------------------------------
+  property var communityApps: []
+
+  FileView {
+    id: catalogFile
+    path: `file://${Quickshell.shellDir}/Assets/Templates/community/catalog-community.json`
+    printErrors: false
+    watchChanges: false
+    onLoaded: {
+      try {
+        var doc = JSON.parse(text());
+        root.communityApps = doc.apps || [];
+        Logger.i("TemplateRegistry", "community catalog loaded:", root.communityApps.length, "apps");
+        // catalog 到位后重跑一次探测，把社区应用纳入 installedMap
+        root.detectInstalledTemplates();
+      } catch (e) {
+        Logger.e("TemplateRegistry", "failed to parse community catalog:", e);
+      }
+    }
+    onLoadFailed: function (error) {
+      Logger.w("TemplateRegistry", "community catalog not found:", error);
+    }
+    Component.onCompleted: reload()
   }
 
   // Rust helpers (tools/nosd-helpers): PATH install, else the in-tree
@@ -94,9 +264,9 @@ Singleton {
     onExited: {
       root.helpersBin = stdout.text.trim();
       if (root.helpersBin !== "")
-      Logger.i("Theming", "nosd-helpers available:", root.helpersBin);
+        Logger.i("Theming", "nosd-helpers available:", root.helpersBin);
       else
-      Logger.w("Theming", "nosd-helpers not found; theming helpers are unavailable");
+        Logger.w("Theming", "nosd-helpers not found; theming helpers are unavailable");
       codeResolverProcess.running = root.helpersBin !== "";
       codiumResolverProcess.running = root.helpersBin !== "";
     }
@@ -110,9 +280,9 @@ Singleton {
     onExited: {
       root.themeBin = stdout.text.trim();
       if (root.themeBin !== "")
-      Logger.i("Theming", "nosd-theme available:", root.themeBin);
+        Logger.i("Theming", "nosd-theme available:", root.themeBin);
       else
-      Logger.w("Theming", "nosd-theme not found; template processing is unavailable");
+        Logger.w("Theming", "nosd-theme not found; template processing is unavailable");
     }
   }
 
@@ -179,6 +349,7 @@ Singleton {
       "id": "gtk",
       "name": "GTK",
       "category": "system",
+      "systemTarget": true,
       "input": "gtk4.css",
       "outputs": [
         {
@@ -196,6 +367,7 @@ Singleton {
       "id": "qt",
       "name": "Qt",
       "category": "system",
+      "systemTarget": true,
       "input": "qtct.conf",
       "outputs": [
         {
@@ -213,6 +385,7 @@ Singleton {
       "id": "kvantum",
       "name": "Kvantum",
       "category": "system",
+      "systemTarget": true,
       "input": "kvantum-colloid.svg",
       "outputs": [
         {
@@ -224,6 +397,7 @@ Singleton {
       "id": "flea",
       "name": "Flea",
       "category": "system",
+      "systemTarget": true,
       "input": "flea-colors.toml",
       "outputs": [
         {
@@ -239,6 +413,7 @@ Singleton {
       "id": "shell-cinnamon",
       "name": "Cinnamon 取色",
       "category": "system",
+      "systemTarget": true,
       "input": "shell-accent.css",
       "outputs": [
         {
@@ -255,6 +430,7 @@ Singleton {
       "id": "shell-gnome",
       "name": "GNOME Shell 取色",
       "category": "system",
+      "systemTarget": true,
       "input": "shell-accent.css",
       "outputs": [
         {
@@ -271,6 +447,7 @@ Singleton {
       "id": "kvantum-config",
       "name": "Kvantum 配置",
       "category": "system",
+      "systemTarget": true,
       "input": "kvantum-colloid.kvconfig",
       "outputs": [
         {
@@ -282,6 +459,7 @@ Singleton {
       "id": "kcolorscheme",
       "name": "KColorScheme",
       "category": "system",
+      "systemTarget": true,
       "input": "kcolorscheme.colors",
       "outputs": [
         {
@@ -294,6 +472,10 @@ Singleton {
       "id": "fuzzel",
       "name": "Fuzzel",
       "category": "launcher",
+      "detect": {
+        "bins": ["fuzzel"],
+        "paths": []
+      },
       "input": "fuzzel.conf",
       "outputs": [
         {
@@ -306,6 +488,10 @@ Singleton {
       "id": "vicinae",
       "name": "Vicinae",
       "category": "launcher",
+      "detect": {
+        "bins": ["vicinae"],
+        "paths": []
+      },
       "input": "vicinae.toml",
       "outputs": [
         {
@@ -318,19 +504,26 @@ Singleton {
       "id": "walker",
       "name": "Walker",
       "category": "launcher",
+      "detect": {
+        "bins": ["walker"],
+        "paths": []
+      },
       "input": "walker.css",
       "outputs": [
         {
           "path": "~/.config/walker/themes/nosdshell/style.css"
         }
       ],
-      "postProcess": () => `${applyHook("walker")}`,
-      "strict": true // Use strict mode for palette generation (preserves custom surface/outline values)
+      "postProcess": () => `${applyHook("walker")}`
     },
     {
       "id": "pywalfox",
       "name": "Pywalfox",
       "category": "browser",
+      "detect": {
+        "bins": ["pywalfox"],
+        "paths": [".mozilla"]
+      },
       "input": "pywalfox.json",
       "outputs": [
         {
@@ -408,18 +601,25 @@ Singleton {
       "id": "zed",
       "name": "Zed",
       "category": "editor",
+      "detect": {
+        "bins": ["zed", "zeditor"],
+        "paths": []
+      },
       "input": "zed.json",
       "outputs": [
         {
           "path": "~/.config/zed/themes/nosdshell.json"
         }
-      ],
-      "dualMode": true // Template contains both dark and light theme patterns
+      ]
     },
     {
       "id": "helix",
       "name": "Helix",
       "category": "editor",
+      "detect": {
+        "bins": ["hx", "helix"],
+        "paths": []
+      },
       "input": "helix.toml",
       "outputs": [
         {
@@ -431,6 +631,10 @@ Singleton {
       "id": "spicetify",
       "name": "Spicetify",
       "category": "audio",
+      "detect": {
+        "bins": ["spicetify"],
+        "paths": []
+      },
       "input": "spicetify.ini",
       "outputs": [
         {
@@ -443,6 +647,10 @@ Singleton {
       "id": "telegram",
       "name": "Telegram",
       "category": "misc",
+      "detect": {
+        "bins": ["telegram-desktop"],
+        "paths": [".var/app/org.telegram.desktop"]
+      },
       "input": "telegram.tdesktop-theme",
       "outputs": [
         {
@@ -454,6 +662,10 @@ Singleton {
       "id": "zenBrowser",
       "name": "Zen Browser",
       "category": "browser",
+      "detect": {
+        "bins": ["zen", "zen-browser"],
+        "paths": [".zen", ".config/zen"]
+      },
       "input": "zen-browser/zen-userChrome.css",
       "outputs": [
         {
@@ -471,6 +683,10 @@ Singleton {
       "id": "cava",
       "name": "Cava",
       "category": "audio",
+      "detect": {
+        "bins": ["cava"],
+        "paths": []
+      },
       "input": "cava.ini",
       "outputs": [
         {
@@ -483,6 +699,10 @@ Singleton {
       "id": "yazi",
       "name": "Yazi",
       "category": "misc",
+      "detect": {
+        "bins": ["yazi"],
+        "paths": []
+      },
       "input": "yazi.toml",
       "outputs": [
         {
@@ -502,6 +722,10 @@ Singleton {
       "id": "labwc",
       "name": "Labwc",
       "category": "compositor",
+      "detect": {
+        "bins": ["labwc"],
+        "paths": []
+      },
       "input": "labwc.conf",
       "outputs": [
         {
@@ -514,6 +738,10 @@ Singleton {
       "id": "niri",
       "name": "Niri",
       "category": "compositor",
+      "detect": {
+        "bins": ["niri"],
+        "paths": []
+      },
       "input": "niri.kdl",
       "outputs": [
         {
@@ -526,6 +754,10 @@ Singleton {
       "id": "sway",
       "name": "Sway",
       "category": "compositor",
+      "detect": {
+        "bins": ["sway"],
+        "paths": []
+      },
       "input": "sway",
       "outputs": [
         {
@@ -538,6 +770,10 @@ Singleton {
       "id": "scroll",
       "name": "Scroll",
       "category": "compositor",
+      "detect": {
+        "bins": ["scroll"],
+        "paths": []
+      },
       "input": "scroll",
       "outputs": [
         {
@@ -550,6 +786,10 @@ Singleton {
       "id": "hyprland",
       "name": "Hyprland",
       "category": "compositor",
+      "detect": {
+        "bins": ["Hyprland", "hyprland"],
+        "paths": []
+      },
       "input": "hyprland.conf",
       "outputs": [
         {
@@ -567,6 +807,10 @@ Singleton {
       "id": "hyprtoolkit",
       "name": "Hyprtoolkit",
       "category": "system",
+      "detect": {
+        "bins": [],
+        "paths": [".config/hypr"]
+      },
       "input": "hyprtoolkit.conf",
       "outputs": [
         {
@@ -578,6 +822,10 @@ Singleton {
       "id": "mango",
       "name": "Mango",
       "category": "compositor",
+      "detect": {
+        "bins": ["mangowc", "mango"],
+        "paths": []
+      },
       "input": "mango.conf",
       "outputs": [
         {
@@ -590,6 +838,10 @@ Singleton {
       "id": "btop",
       "name": "btop",
       "category": "misc",
+      "detect": {
+        "bins": ["btop"],
+        "paths": []
+      },
       "input": "btop.theme",
       "outputs": [
         {
@@ -602,6 +854,10 @@ Singleton {
       "id": "zathura",
       "name": "Zathura",
       "category": "misc",
+      "detect": {
+        "bins": ["zathura"],
+        "paths": [".var/app/org.pwmt.zathura"]
+      },
       "input": "zathurarc",
       "outputs": [
         {
@@ -614,6 +870,10 @@ Singleton {
       "id": "steam",
       "name": "Steam",
       "category": "misc",
+      "detect": {
+        "bins": ["steam"],
+        "paths": [".steam", ".var/app/com.valvesoftware.Steam"]
+      },
       "input": "steam.css",
       "outputs": [
         {
@@ -629,12 +889,12 @@ Singleton {
     var discordApp = applications.find(app => app.id === "discord");
     if (discordApp && discordApp.clients) {
       discordApp.clients.forEach(client => {
-                                   clients.push({
-                                                  "name": client.name,
-                                                  "configPath": client.path,
-                                                  "themePath": `${client.path}/themes/nosdshell.theme.css`
-                                                });
-                                 });
+        clients.push({
+                       "name": client.name,
+                       "configPath": client.path,
+                       "themePath": `${client.path}/themes/nosdshell.theme.css`
+                     });
+      });
     }
     return clients;
   }
@@ -654,22 +914,22 @@ Singleton {
     var codeApp = applications.find(app => app.id === "code");
     if (codeApp && codeApp.clients) {
       codeApp.clients.forEach(client => {
-                                // Extract base config directory from theme path
-                                var themePath = client.path;
-                                var baseConfigDir = "";
-                                if (client.name === "code") {
-                                  // For VSCode: ~/.vscode/extensions/... -> ~/.vscode
-                                  baseConfigDir = "~/.vscode";
-                                } else if (client.name === "codium") {
-                                  // For VSCodium: ~/.vscode-oss/extensions/... -> ~/.vscode-oss
-                                  baseConfigDir = "~/.vscode-oss";
-                                }
-                                clients.push({
-                                               "name": client.name,
-                                               "configPath": baseConfigDir,
-                                               "themePath": "" // resolved dynamically via resolvedCodeClientPaths()
-                                             });
-                              });
+        // Extract base config directory from theme path
+        var themePath = client.path;
+        var baseConfigDir = "";
+        if (client.name === "code") {
+          // For VSCode: ~/.vscode/extensions/... -> ~/.vscode
+          baseConfigDir = "~/.vscode";
+        } else if (client.name === "codium") {
+          // For VSCodium: ~/.vscode-oss/extensions/... -> ~/.vscode-oss
+          baseConfigDir = "~/.vscode-oss";
+        }
+        clients.push({
+                       "name": client.name,
+                       "configPath": baseConfigDir,
+                       "themePath": "" // resolved dynamically via resolvedCodeClientPaths()
+                     });
+      });
     }
     return clients;
   }
@@ -685,7 +945,7 @@ Singleton {
       onRead: data => {
         var line = data.trim();
         if (line)
-        codeResolverProcess.paths.push(line);
+          codeResolverProcess.paths.push(line);
       }
     }
     onExited: {
@@ -702,7 +962,7 @@ Singleton {
       onRead: data => {
         var line = data.trim();
         if (line)
-        codiumResolverProcess.paths.push(line);
+          codiumResolverProcess.paths.push(line);
       }
     }
     onExited: {

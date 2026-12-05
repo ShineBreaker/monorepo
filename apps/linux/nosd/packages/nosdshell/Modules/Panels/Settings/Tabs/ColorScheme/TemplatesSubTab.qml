@@ -8,6 +8,12 @@ import qs.Services.Theming
 import qs.Services.UI
 import qs.Widgets
 
+// 模板选择页（配色方案 → 模板）。上游社区目录接入后支持的应用过百，
+// 一屏平铺不可用，所以按应用是否安装分两块：已安装的模板常显成格，
+// 未安装但支持的收进一个默认折叠的展开组（DESIGN §3.5.4 的"不折叠"
+// 规则在这里被覆盖：这不是藏配置项，而是把一张 100+ 项的清单按
+// 可用性分层，否则清单本身不可用）。安装判定走 PATH 里的可执行文件，
+// 无二进制的对象回落到 home 相对路径（TemplateRegistry 的探测）。
 ColumnLayout {
   id: root
   spacing: 0
@@ -18,6 +24,16 @@ ColumnLayout {
     return I18n.tr("panels.color-scheme.templates-write-path", {
                      "filepath": fallbackPath
                    });
+  }
+
+  function communityTooltip(app) {
+    var paths = [];
+    for (var i = 0; i < app.entries.length; i++) {
+      for (var j = 0; j < app.entries[i].outputs.length; j++) {
+        paths.push(app.entries[i].outputs[j]);
+      }
+    }
+    return getDesc(paths.join("\n"));
   }
 
   // Build a combined list of all available templates from TemplateRegistry, sorted alphabetically
@@ -99,6 +115,17 @@ ColumnLayout {
                      });
     }
 
+    // Community templates (vendored upstream catalog)
+    for (var c = 0; c < TemplateRegistry.communityApps.length; c++) {
+      var capp = TemplateRegistry.communityApps[c];
+      templates.push({
+                       "id": capp.id,
+                       "name": capp.name,
+                       "category": capp.category || "misc",
+                       "tooltip": communityTooltip(capp)
+                     });
+    }
+
     // Sort alphabetically by name
     templates.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -119,6 +146,10 @@ ColumnLayout {
 
   // Filter toggle
   property bool showOnlyActive: false
+
+  // 未安装区的展开状态：默认收起（用户要求），搜索时强制展开视角失效——
+  // 搜索结果是平铺的，不分区。
+  property bool notInstalledExpanded: false
 
   // Filtered templates based on category, search, and toggle
   property string searchText: ""
@@ -143,6 +174,11 @@ ColumnLayout {
 
     return result;
   }
+
+  readonly property bool searching: searchText.trim() !== ""
+
+  readonly property var installedTemplates: filteredTemplates.filter(t => TemplateRegistry.isInstalled(t.id))
+  readonly property var notInstalledTemplates: filteredTemplates.filter(t => !TemplateRegistry.isInstalled(t.id))
 
   // Check if a template is active
   function isTemplateActive(templateId) {
@@ -193,6 +229,13 @@ ColumnLayout {
     selectedTag: root.selectedCategory
     onSelectedTagChanged: root.selectedCategory = selectedTag
     label: I18n.tr("panels.color-scheme.templates-filter-label")
+    formatTag: function (tag) {
+      if (tag === "")
+        return I18n.tr("launcher.categories.all");
+      const key = "panels.color-scheme.templates-category-" + tag;
+      const translated = I18n.tr(key);
+      return translated !== key ? translated : tag;
+    }
   }
 
   ColumnLayout {
@@ -221,72 +264,103 @@ ColumnLayout {
 
         onClicked: root.showOnlyActive = !root.showOnlyActive
       }
+
+      // 重新探测已安装的应用（装完新软件不用重启 shell）
+      NIconButton {
+        icon: "refresh"
+        tooltipText: I18n.tr("panels.color-scheme.templates-refresh-detect")
+        colorBg: Colors.overlay("strong")
+        colorFg: Colors.onShell
+        onClicked: TemplateRegistry.refreshInstalled()
+      }
     }
 
-    // Template picker: the entries are name + check only, so a single column
-    // of full-width rows wastes most of the card. Lay them out as compact
-    // tiles, ≥2 columns at 170 px each — the ~352 px frame fits two, the
-    // windowed settings page grows to three (DESIGN §3.5.3).
-    GridLayout {
+    // 搜索时平铺，不分区；否则先「已安装」后「未安装（默认收起）」
+    TemplateGrid {
+      visible: root.searching || root.showOnlyActive
+      items: root.filteredTemplates
+    }
+
+    NHeader {
       Layout.fillWidth: true
-      columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
-      rowSpacing: Style.marginXS
-      columnSpacing: Style.marginXS
+      visible: !root.searching && !root.showOnlyActive
+      label: I18n.tr("panels.color-scheme.templates-section-installed")
+    }
 
-      Repeater {
-        model: filteredTemplates
+    TemplateGrid {
+      visible: !root.searching && !root.showOnlyActive && root.installedTemplates.length > 0
+      objectName: "templatesInstalledGrid"
+      items: root.installedTemplates
+    }
 
-        delegate: Rectangle {
-          id: templateCell
-          Layout.fillWidth: true
-          implicitHeight: Style.settingsRowHeight
+    NDccGap {
+      Layout.fillWidth: true
+      visible: !root.searching && !root.showOnlyActive && root.notInstalledTemplates.length > 0
+    }
 
-          required property int index
-          required property var modelData
-          readonly property bool isActive: root.isTemplateActive(modelData.id)
+    // 未安装但支持：整组收在一个 chevron 头行后面，默认折叠。
+    // 头行借 SettingsGroup 的行形态（见文件头注释的设计例外说明）。
+    ColumnLayout {
+      Layout.fillWidth: true
+      visible: !root.searching && !root.showOnlyActive && root.notInstalledTemplates.length > 0
+      spacing: Style.marginS
 
-          radius: Style.radiusItem
-          color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
+      Rectangle {
+        id: notInstalledHeader
+        objectName: "templatesNotInstalledHeader"
+        Layout.fillWidth: true
+        implicitHeight: Style.settingsRowHeight
+        radius: Style.radiusRow
+        color: headArea.containsMouse ? Colors.overlay("hover") : Colors.overlay("strong")
 
-          RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Style.settingsRowPaddingH
-            anchors.rightMargin: Style.settingsRowPaddingH
-            spacing: Style.marginS
+        RowLayout {
+          anchors.fill: parent
+          anchors.leftMargin: Style.settingsRowPaddingH
+          anchors.rightMargin: Style.settingsRowPaddingH
+          spacing: Style.marginS
 
-            NText {
-              text: templateCell.modelData.name
-              pointSize: Style.fontSizeS
-              color: Colors.onShell
-              elide: Text.ElideRight
-              Layout.fillWidth: true
-            }
-
-            NIcon {
-              icon: "check"
-              pointSize: Style.fontSizeL
-              color: Colors.accent
-              visible: templateCell.isActive
-            }
-          }
-
-          HoverHandler {
-            id: cellHover
-            onHoveredChanged: {
-              if (hovered && templateCell.modelData.tooltip) {
-                TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
-              } else {
-                TooltipService.hide();
+          NIcon {
+            icon: "chevron-right"
+            pointSize: Style.fontSizeL
+            color: Colors.onShellSecondary
+            rotation: root.notInstalledExpanded ? 90 : 0
+            Behavior on rotation {
+              NAnim {
+                duration: Style.motionExpand
+                curve: "expand"
               }
             }
           }
 
-          MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.toggleTemplate(templateCell.modelData.id)
+          NText {
+            text: I18n.tr("panels.color-scheme.templates-section-not-installed")
+            pointSize: Style.fontSizeM
+            font.weight: Style.fontWeightSemiBold
+            color: Colors.onShell
+            Layout.fillWidth: true
+          }
+
+          NText {
+            text: root.notInstalledTemplates.length.toString()
+            pointSize: Style.fontSizeS
+            color: Colors.onShellTertiary
           }
         }
+
+        MouseArea {
+          id: headArea
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          hoverEnabled: true
+          onClicked: root.notInstalledExpanded = !root.notInstalledExpanded
+        }
+      }
+
+      TemplateGrid {
+        visible: root.notInstalledExpanded
+        objectName: "templatesNotInstalledGrid"
+        items: root.notInstalledTemplates
+        dimmed: true
       }
     }
 
@@ -295,6 +369,74 @@ ColumnLayout {
       visible: filteredTemplates.length === 0 && searchText.trim() !== ""
       text: I18n.tr("common.no-results")
       color: Colors.onShellTertiary
+    }
+  }
+
+  // 模板格：平铺时的单格。已安装/未安装两个区共用；未安装区降不透明度。
+  component TemplateGrid: GridLayout {
+    property var items: []
+    property bool dimmed: false
+
+    Layout.fillWidth: true
+    columns: Math.max(2, Math.floor(width / (170 * Style.uiScaleRatio)))
+    rowSpacing: Style.marginXS
+    columnSpacing: Style.marginXS
+
+    Repeater {
+      model: items
+
+      delegate: Rectangle {
+        id: templateCell
+        Layout.fillWidth: true
+        implicitHeight: Style.settingsRowHeight
+        opacity: dimmed ? 0.55 : 1.0 // nosd:raw-ok 未安装区的降档是固定的视觉语义，不是交互态
+
+        required property int index
+        required property var modelData
+        readonly property bool isActive: root.isTemplateActive(modelData.id)
+
+        radius: Style.radiusItem
+        color: cellHover.hovered ? Colors.overlay("checked") : Colors.overlay("strong")
+
+        RowLayout {
+          anchors.fill: parent
+          anchors.leftMargin: Style.settingsRowPaddingH
+          anchors.rightMargin: Style.settingsRowPaddingH
+          spacing: Style.marginS
+
+          NText {
+            text: templateCell.modelData.name
+            pointSize: Style.fontSizeS
+            color: Colors.onShell
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+          }
+
+          NIcon {
+            icon: "check"
+            pointSize: Style.fontSizeL
+            color: Colors.accent
+            visible: templateCell.isActive
+          }
+        }
+
+        HoverHandler {
+          id: cellHover
+          onHoveredChanged: {
+            if (hovered && templateCell.modelData.tooltip) {
+              TooltipService.show(templateCell, templateCell.modelData.tooltip, "bottom");
+            } else {
+              TooltipService.hide();
+            }
+          }
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.toggleTemplate(templateCell.modelData.id)
+        }
+      }
     }
   }
 
