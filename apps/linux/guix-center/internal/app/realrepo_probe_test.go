@@ -16,7 +16,7 @@ func TestRealRepoDirectWrite(t *testing.T) {
 	if src == "" {
 		t.Skip("GC_REAL_REPO 未设置")
 	}
-	// 副本：硬链接树省空间不可行（写入会穿透），用 cp -r 但排除 .git 的大对象？ 
+	// 副本：硬链接树省空间不可行（写入会穿透），用 cp -r 但排除 .git 的大对象？
 	// 仓库不大，直接完整复制。
 	root := filepath.Join(t.TempDir(), "repo")
 	cp := exec.Command("cp", "-r", src, root)

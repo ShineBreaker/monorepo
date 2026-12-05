@@ -14,11 +14,11 @@ import (
 
 // deployState is what the deploy page keeps between frames.
 type deployState struct {
-	tab       string // current, pending, history, channels, maintenance
-	layer     string // system, home
-	history   ui.ListState
-	compareA  int
-	compareB  int
+	tab         string // current, pending, history, channels, maintenance
+	layer       string // system, home
+	history     ui.ListState
+	compareA    int
+	compareB    int
 	commitMsg   string
 	splitPct    float32
 	restoreOpen bool
@@ -218,45 +218,45 @@ func (s *Shell) tabHistory(c *ui.Context) {
 	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 110}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
 	s.deploy.history.Selected = &s.deploy.compareB
 	ui.Scroll(c).Fill().Children(func() {
-	ui.Column(c).Grow(1).FillWidth().Gap(12).Children(func() {
-		s.editHistoryCard(c)
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			layer := locales.LayerName(s.deploy.layer)
-			if ui.Select(c, &layer, []string{locales.LayerName("system"), locales.LayerName("home")}).Changed() {
-				s.deploy.layer = layerKey(layer)
+		ui.Column(c).Grow(1).FillWidth().Gap(12).Children(func() {
+			s.editHistoryCard(c)
+			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+				layer := locales.LayerName(s.deploy.layer)
+				if ui.Select(c, &layer, []string{locales.LayerName("system"), locales.LayerName("home")}).Changed() {
+					s.deploy.layer = layerKey(layer)
+				}
+				ui.Row(c).Grow(1)
+				if tonalButton(c, locales.ActionCompare()).Clicked() {
+					s.compare()
+				}
+				if tonalButton(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
+					s.rollback()
+				}
+			})
+			if len(rows) == 0 {
+				emptyState(c, iconClock, locales.NoGenerations(), "")
+				return
 			}
-			ui.Row(c).Grow(1)
-			if tonalButton(c, locales.ActionCompare()).Clicked() {
-				s.compare()
-			}
-			if tonalButton(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
-				s.rollback()
-			}
+			ui.Table(c, &s.deploy.history, cols, len(rows), func(row, col int) {
+				r := rows[row]
+				switch col {
+				case 0:
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, itoa(r.Number))
+						if r.Current {
+							chip(c, locales.GenCurrent(), "accent")
+						}
+					})
+				case 1:
+					ui.Text(c, r.Time.Format("2006-01-02 15:04:05"))
+				case 2:
+					ui.Text(c, r.Label).SingleLine()
+				case 3:
+					ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
+				}
+			}).FillWidth().MinHeight(160)
+			desc(c, locales.HistoryHint())
 		})
-		if len(rows) == 0 {
-			emptyState(c, iconClock, locales.NoGenerations(), "")
-			return
-		}
-		ui.Table(c, &s.deploy.history, cols, len(rows), func(row, col int) {
-			r := rows[row]
-			switch col {
-			case 0:
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, itoa(r.Number))
-					if r.Current {
-						chip(c, locales.GenCurrent(), "accent")
-					}
-				})
-			case 1:
-				ui.Text(c, r.Time.Format("2006-01-02 15:04:05"))
-			case 2:
-				ui.Text(c, r.Label).SingleLine()
-			case 3:
-				ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
-			}
-		}).FillWidth().MinHeight(160)
-		desc(c, locales.HistoryHint())
-	})
 	})
 }
 
