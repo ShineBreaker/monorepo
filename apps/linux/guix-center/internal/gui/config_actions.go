@@ -148,15 +148,3 @@ func (s *Shell) listRemove(fieldID string, anchor, item int) {
 		_ = a.ListRemove(fieldID, anchor, item)
 	}
 }
-
-func (s *Shell) stowPackage(name string) {
-	if a := s.act(); a != nil {
-		_ = a.StowPackage(name)
-	}
-}
-
-func (s *Shell) unstowPackage(name string) {
-	if a := s.act(); a != nil {
-		_ = a.UnstowPackage(name)
-	}
-}

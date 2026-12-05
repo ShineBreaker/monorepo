@@ -1112,54 +1112,6 @@ func splitLines(v string) []string {
 	return out
 }
 
-// pageDotfiles 是 dotfiles 板块：每个 stow 包一行，状态徽章与部署/撤出按钮。
-func (s *Shell) pageDotfiles(c *ui.Context) {
-	t := c.Theme()
-	df, ok := s.src.(Dotfiles)
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
-			if !ok || !df.HasDotfiles() {
-				emptyState(c, iconFiles, locales.DotfilesEmpty(), locales.DotfilesEmptyHint())
-				return
-			}
-			card(c, locales.NavDotfiles(), locales.DotfilesHint(), func() {
-				for _, p := range df.Dotfiles() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-								ui.Text(c, p.Name).Bold()
-								if p.Complete {
-									chip(c, locales.DotfilesDeployed(), "ok")
-								} else if p.Partial {
-									chip(c, locales.DotfilesPartial(), "warn")
-								} else {
-									chip(c, locales.DotfilesNotDeployed(), "")
-								}
-								if len(p.Conflicts) > 0 {
-									chip(c, locales.DotfilesConflict(), "danger")
-								}
-							})
-							ui.Text(c, locales.DotfilesMeta(itoa(p.LinkCount), itoa(p.FileCount), itoa(p.Missing))).FontSize(12).TextColor(t.TextMuted)
-						})
-						if !p.Complete {
-							if ui.PrimaryButton(c, locales.DotfilesDeploy()).Clicked() {
-								s.stowPackage(p.Name)
-							}
-						}
-						if p.LinkCount > 0 {
-							if ui.Button(c, locales.DotfilesUndeploy()).Clicked() {
-								s.unstowPackage(p.Name)
-							}
-						}
-					})
-					ui.Divider(c)
-				}
-			})
-			ui.Column(c).Height(20)
-		})
-	})
-}
-
 // pageSection 渲染一个说明书板块：字段卡片在上，集合（含键值表）在下。
 func (s *Shell) pageSection(c *ui.Context, id string) {
 	sec, ok := s.src.(Sectioned)

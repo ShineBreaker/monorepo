@@ -99,9 +99,6 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/section/{id}"):
 						r.Title("板块")
 						s.pageSection(c, r.Param("id"))
-					case r.Match("/config/dotfiles"):
-						r.Title(locales.NavDotfiles())
-						s.pageDotfiles(c)
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles(c)
@@ -148,13 +145,12 @@ func (s *Shell) sidebar(c *ui.Context) {
 							// 内置板块同名的说明书只补充注解不重复出现：
 							// 它们的集合在内置页已有各自的展示位。
 							switch sect.ID {
-							case "software", "services", "system", "network", "desktop", "dotfiles", "files":
+							case "software", "services", "system", "network", "desktop", "files":
 								continue
 							}
 							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
 						}
 					}
-					ui.SidebarItem(c, "/config/dotfiles", iconFiles, locales.NavDotfiles())
 					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
 				})
 			}).FillWidth().Changed() {

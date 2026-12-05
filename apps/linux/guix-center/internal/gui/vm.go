@@ -365,12 +365,6 @@ type DotfilePackage struct {
 	FileCount int
 }
 
-// Dotfiles 是 Source 的 dotfiles 能力。
-type Dotfiles interface {
-	Dotfiles() []DotfilePackage
-	HasDotfiles() bool
-}
-
 // Actions are what the pages trigger; a Source may implement it, and the
 // shell falls back to its fake jobs when it does not.
 type Actions interface {
