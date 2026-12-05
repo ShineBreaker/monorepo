@@ -128,61 +128,82 @@ func (s *Shell) View(c *ui.Context) {
 
 func (s *Shell) sidebar(c *ui.Context) {
 	page := s.router.Path()
-	ui.Column(c).FillHeight().Width(240).Children(func() {
-		ui.Row(c).Padding(12, 12, 8, 12).Children(func() {
-			ui.SearchField(c, &s.search).FillWidth()
-		})
-		ui.Scroll(c).Grow(1).Children(func() {
-			if ui.Sidebar(c, &page, func() {
-				ui.SidebarItem(c, "/deploy", iconDeploy, locales.NavDeploy())
-				ui.SidebarSection(c, locales.NavConfig(), nil, func() {
-					ui.SidebarItem(c, "/config/software", iconBox, locales.NavSoftware())
-					ui.SidebarItem(c, "/config/services", iconServer, locales.NavServices())
-					ui.SidebarItem(c, "/config/system", iconCpu, locales.NavSystem())
-					ui.SidebarItem(c, "/config/network", iconRadio, locales.NavNetwork())
-					ui.SidebarItem(c, "/config/desktop", iconHome, locales.NavDesktop())
-					if sec, ok := s.src.(Sectioned); ok {
-						sections := sec.Sections()
-						sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
-						for _, sect := range sections {
-							// 内置板块同名的说明书只补充注解不重复出现：
-							// 它们的集合在内置页已有各自的展示位。
-							switch sect.ID {
-							case "software", "services", "system", "network", "desktop", "files":
-								continue
-							}
-							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
-						}
-					}
-					if ps, ok := s.src.(Plugins); ok {
-						plugins := ps.Plugins()
-						sort.SliceStable(plugins, func(i, j int) bool {
-							if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
-								return plugins[i].Plugin.Order < plugins[j].Plugin.Order
-							}
-							return plugins[i].Plugin.ID < plugins[j].Plugin.ID
-						})
-						for _, st := range plugins {
-							p := st.Plugin
-							if !p.Page {
-								continue
-							}
-							ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
-						}
-					}
-					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
+	// The sidebar's selected row is the MD3 navigation-drawer pill: give
+	// this subtree a copy of the theme with the full radius, leaving
+	// buttons and inputs elsewhere at radius-sm.
+	base := c.Theme()
+	p := paletteOf(c)
+	side := *base
+	side.Radius = pillRadius
+	side.Background = base.Surface
+	// mygo paints a chosen sidebar row with Accent only while the sidebar
+	// has the focus; the unfocused row uses SurfacePressed. In this drawer
+	// both are the primary_container pill DESIGN.md asks for.
+	side.Accent = p.PrimaryContainer
+	side.AccentHover = p.PrimaryContainer
+	side.AccentPressed = p.PrimaryContainer
+	side.AccentText = p.OnPrimaryContainer
+	side.SurfacePressed = p.PrimaryContainer
+	ui.Themed(c, &side).FillHeight().Width(240).Children(func() {
+		ui.Column(c).FillHeight().Children(func() {
+			ui.Row(c).Padding(12, 12, 8, 12).Children(func() {
+				// Search is an input, not a navigation pill: keep radius-sm.
+				ui.Themed(c, base).FillWidth().Children(func() {
+					ui.SearchField(c, &s.search).FillWidth()
 				})
-			}).FillWidth().Changed() {
-				s.router.Push(s.sidebarTarget(page))
-			}
-		})
-		ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
-			page := s.router.Path()
-			if ui.Sidebar(c, &page, func() {
-				ui.SidebarItem(c, "/settings", iconGear, locales.NavSettings())
-			}).FillWidth().Changed() {
-				s.router.Push(page)
-			}
+			})
+			ui.Scroll(c).Grow(1).Children(func() {
+				if ui.Sidebar(c, &page, func() {
+					ui.SidebarItem(c, "/deploy", iconDeploy, locales.NavDeploy())
+					ui.SidebarSection(c, locales.NavConfig(), nil, func() {
+						ui.SidebarItem(c, "/config/software", iconBox, locales.NavSoftware())
+						ui.SidebarItem(c, "/config/services", iconServer, locales.NavServices())
+						ui.SidebarItem(c, "/config/system", iconCpu, locales.NavSystem())
+						ui.SidebarItem(c, "/config/network", iconRadio, locales.NavNetwork())
+						ui.SidebarItem(c, "/config/desktop", iconHome, locales.NavDesktop())
+						if sec, ok := s.src.(Sectioned); ok {
+							sections := sec.Sections()
+							sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
+							for _, sect := range sections {
+								// 内置板块同名的说明书只补充注解不重复出现：
+								// 它们的集合在内置页已有各自的展示位。
+								switch sect.ID {
+								case "software", "services", "system", "network", "desktop", "files":
+									continue
+								}
+								ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
+							}
+						}
+						if ps, ok := s.src.(Plugins); ok {
+							plugins := ps.Plugins()
+							sort.SliceStable(plugins, func(i, j int) bool {
+								if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
+									return plugins[i].Plugin.Order < plugins[j].Plugin.Order
+								}
+								return plugins[i].Plugin.ID < plugins[j].Plugin.ID
+							})
+							for _, st := range plugins {
+								p := st.Plugin
+								if !p.Page {
+									continue
+								}
+								ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
+							}
+						}
+						ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
+					})
+				}).FillWidth().Changed() {
+					s.router.Push(s.sidebarTarget(page))
+				}
+			})
+			ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
+				page := s.router.Path()
+				if ui.Sidebar(c, &page, func() {
+					ui.SidebarItem(c, "/settings", iconGear, locales.NavSettings())
+				}).FillWidth().Changed() {
+					s.router.Push(page)
+				}
+			})
 		})
 	})
 }
@@ -199,7 +220,7 @@ func (s *Shell) sidebarTarget(page string) string {
 func (s *Shell) statusBar(c *ui.Context) {
 	t := c.Theme()
 	ov := s.src.Overview()
-	ui.Row(c).FillWidth().Padding(8, 20, 8, 12).AlignItems(ui.Center).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+	ui.Row(c).FillWidth().Padding(8, pagePadding, 8, 12).AlignItems(ui.Center).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		if ov.RepoPath == "" {
 			chip(c, locales.StatusNoRepo(), "warn")
 		} else {
@@ -215,17 +236,17 @@ func (s *Shell) statusBar(c *ui.Context) {
 		ui.Row(c).Grow(1)
 		switch {
 		case ov.PendingCount > 0:
-			chip(c, locales.PendingCount(ov.PendingCount), "accent")
+			chip(c, locales.PendingCount(ov.PendingCount), "ok")
 		default:
 			chip(c, locales.StatusUpToDate(), "ok")
 		}
 		if ov.Uncommitted > 0 {
-			chip(c, locales.UncommittedCount(ov.Uncommitted), "warn")
+			chip(c, locales.UncommittedCount(ov.Uncommitted), "danger")
 		}
 		if ov.ChannelBehind > 0 {
-			chip(c, locales.ChannelBehind(ov.ChannelBehind), "warn")
+			chip(c, locales.ChannelBehind(ov.ChannelBehind), "ok")
 		}
-		if ui.Button(c, locales.ActionRefresh()).Clicked() {
+		if textButton(c, locales.ActionRefresh()).Clicked() {
 			s.refresh()
 		}
 	})

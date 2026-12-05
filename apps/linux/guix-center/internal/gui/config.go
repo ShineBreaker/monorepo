@@ -65,12 +65,12 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 	results := s.src.Search("packages", s.config.softwareQuery)
 	collections := s.src.Collections()
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			s.stagingStrip(c)
 			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
-					if ui.Button(c, locales.ActionSearch()).Clicked() {
+					if tonalButton(c, locales.ActionSearch()).Clicked() {
 						s.searchNow("packages")
 					}
 				})
@@ -98,7 +98,7 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 								if r.Installed {
 									chip(c, locales.CatalogInstalled(), "")
 								}
-								if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+								if filledButton(c, locales.ActionAdd()).Clicked() {
 									s.addFromCatalog("packages", r)
 								}
 							}
@@ -126,12 +126,12 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 func (s *Shell) pageServices(c *ui.Context) {
 	results := s.src.Search("services", s.config.serviceQuery)
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			s.stagingStrip(c)
 			card(c, locales.AddService(), locales.AddServiceHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
-					if ui.Button(c, locales.ActionSearch()).Clicked() {
+					if tonalButton(c, locales.ActionSearch()).Clicked() {
 						s.searchNow("services")
 					}
 				})
@@ -149,7 +149,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 						})
 						if r.Added {
 							chip(c, locales.CatalogAdded(), "ok")
-						} else if ui.PrimaryButton(c, locales.ActionAdd()).Clicked() {
+						} else if filledButton(c, locales.ActionAdd()).Clicked() {
 							s.addFromCatalog("services", r)
 						}
 					})
@@ -157,7 +157,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 				}
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c, locales.DomainSelect()).Clicked() {
+				if textButton(c, locales.DomainSelect()).Clicked() {
 					s.config.selecting = !s.config.selecting
 					s.config.selected = map[string]bool{}
 					s.config.selectionErr = ""
@@ -184,12 +184,13 @@ func (s *Shell) pageServices(c *ui.Context) {
 // selection mode.
 func (s *Shell) selectionBar(c *ui.Context) {
 	t := c.Theme()
-	ui.Box(c).FillWidth().Padding(10).Radius(8).Background(t.SurfaceHover).Children(func() {
+	p := paletteOf(c)
+	ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerHigh).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, locales.DomainSelectHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
 				ui.Row(c).Grow(1)
-				if ui.Button(c, locales.ActionCancel()).Clicked() {
+				if textButton(c, locales.ActionCancel()).Clicked() {
 					s.config.selecting = false
 					s.config.selected = nil
 					s.config.selectionErr = ""
@@ -199,10 +200,10 @@ func (s *Shell) selectionBar(c *ui.Context) {
 				ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.PrimaryButton(c, locales.DomainClassifyNetwork()).Clicked() {
+				if filledButton(c, locales.DomainClassifyNetwork()).Clicked() {
 					s.classifySelected("network")
 				}
-				if ui.PrimaryButton(c, locales.DomainClassifyDesktop()).Clicked() {
+				if filledButton(c, locales.DomainClassifyDesktop()).Clicked() {
 					s.classifySelected("desktop")
 				}
 			})
@@ -304,7 +305,7 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 				ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
 			}
 			ui.Row(c).Grow(1)
-			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
+			if textButton(c, locales.ActionViewSnippet()).Clicked() {
 				s.openSnippet(col.ID, col.Title)
 			}
 		})
@@ -332,7 +333,8 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 	}
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		for _, entry := range col.FileSystems {
-			ui.Box(c).FillWidth().Padding(10).Radius(8).Background(t.SurfaceHover).Children(func() {
+			p := paletteOf(c)
+			ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerLow).Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Text(c, orDefault(entry.MountPoint, "?")).Bold().FontSize(13).SingleLine()
@@ -379,7 +381,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 14).Children(func() {
 				ui.Text(c, name).FontSize(13)
 				ui.Row(c).Grow(1)
-				if ui.Button(c, locales.ActionRemove()).Clicked() {
+				if dangerTextButton(c, locales.ActionRemove()).Clicked() {
 					s.removeItem(col.ID, i)
 				}
 			})
@@ -395,7 +397,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 			if input.Changed() {
 				s.config.listInputs[key] = text
 			}
-			if ui.Button(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
+			if tonalButton(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
 				if a := s.act(); a != nil {
 					_ = a.AddString(col.ID, strings.TrimSpace(text))
 				}
@@ -465,13 +467,14 @@ func (s *Shell) gridState(collID string) *ui.GridState {
 // packageCard 是网格里的一张卡片。
 func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	t := c.Theme()
-	ui.Box(c).Grow(1).Margin(4).Radius(8).Background(t.Surface).Border(1, t.Border).Children(func() {
+	p := paletteOf(c)
+	ui.Box(c).Grow(1).Margin(4).Radius(cardRadius).Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Children(func() {
 		ui.Column(c).FillWidth().Padding(8, 12, 6, 12).Gap(4).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				if src := s.src.PackageIcon(it.Text); src != nil {
 					ui.Image(c, src).Width(32).Height(32).Shrink(0)
 				} else {
-					ui.Box(c).Width(32).Height(32).Shrink(0).Radius(8).Background(t.SurfaceHover).Center().Children(func() {
+					ui.Box(c).Width(32).Height(32).Shrink(0).Radius(controlRadius).Background(p.SurfaceContainerHigh).Center().Children(func() {
 						ui.Icon(c, iconBox).FontSize(16).TextColor(t.TextMuted)
 					})
 				}
@@ -491,7 +494,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Row(c).Grow(1)
-				if ui.Button(c, locales.ActionDetails()).Clicked() {
+				if textButton(c, locales.ActionDetails()).Clicked() {
 					if it.VarRef {
 						// A package variable has no catalog entry: show the
 						// define that holds it.
@@ -501,7 +504,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 						s.config.detailOpen = true
 					}
 				}
-				if ui.Button(c, locales.ActionRemove()).Clicked() {
+				if dangerTextButton(c, locales.ActionRemove()).Clicked() {
 					s.removeItem(col.ID, it.Index)
 				}
 			})
@@ -586,7 +589,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 						chip(c, locales.ItemDisabled(), "warn")
 					}
 					if isServiceKind(kind) && it.HasFields {
-						if ui.Button(c, locales.ActionConfigure()).Clicked() {
+						if tonalButton(c, locales.ActionConfigure()).Clicked() {
 							if s.config.expandedService == rowKey {
 								s.config.expandedService = ""
 							} else {
@@ -596,7 +599,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 						}
 					}
 					if kind == "packages" {
-						if ui.Button(c, locales.ActionDetails()).Clicked() {
+						if textButton(c, locales.ActionDetails()).Clicked() {
 							if s.config.expandedService == rowKey {
 								s.config.expandedService = ""
 							} else {
@@ -604,7 +607,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
-					if col.Kind != "alist" && ui.Button(c, locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
+					if col.Kind != "alist" && dangerTextButton(c, locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
 				})
@@ -618,7 +621,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			open := s.config.domainFold[foldKey]
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
 				label := locales.DomainFoldTitle(itoa(len(domainItems)))
-				if ui.Button(c, label).Clicked() {
+				if textButton(c, label).Clicked() {
 					if s.config.domainFold == nil {
 						s.config.domainFold = map[string]bool{}
 					}
@@ -644,7 +647,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							target = "/config/desktop"
 							groupName = locales.NavDesktop()
 						}
-						if ui.Button(c, locales.DomainFoldOpen(groupName)).Clicked() {
+						if textButton(c, locales.DomainFoldOpen(groupName)).Clicked() {
 							s.router.Push(target)
 						}
 					})
@@ -664,7 +667,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					ui.Text(c, locales.MachineSliceProvided(ms.Count)).FontSize(13)
 				}
 				ui.Row(c).Grow(1)
-				if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+				if textButton(c, locales.FieldMachineRefOpen()).Clicked() {
 					s.router.Push("/section/machines")
 				}
 			})
@@ -820,12 +823,13 @@ func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw str
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, message).FontSize(12).TextColor(t.TextMuted).Wrap()
 		ui.Row(c).Grow(1)
-		if ui.Button(c, locales.ActionEditSnippet()).Clicked() {
+		if textButton(c, locales.ActionEditSnippet()).Clicked() {
 			s.openSnippet(col.ID, col.Title)
 		}
 	})
 	if raw != "" {
-		ui.Box(c).FillWidth().Padding(8).Radius(6).Background(t.SurfaceHover).Children(func() {
+		p := paletteOf(c)
+		ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
 			ui.Text(c, truncateLines(raw, 6)).FontSize(12).Font("monospace").Wrap()
 		})
 	}
@@ -856,7 +860,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 		}
 	}
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			s.stagingStrip(c)
 			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
 				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
@@ -1004,7 +1008,7 @@ func (s *Shell) fieldEditor(c *ui.Context, f Field) {
 			if f.CollectionSection != "" {
 				target = "/section/" + f.CollectionSection
 			}
-			if ui.Button(c, locales.FieldCollectionRefOpen()).Clicked() {
+			if textButton(c, locales.FieldCollectionRefOpen()).Clicked() {
 				s.router.Push(target)
 			}
 		})
@@ -1026,7 +1030,7 @@ func (s *Shell) machineRefsNote(c *ui.Context, f Field) {
 		chip(c, locales.FieldMachineRef(), "")
 		ui.Text(c, locales.FieldMachineRefsComposite(strings.Join(f.MachineRefsInComposite, ", "))).FontSize(11).TextColor(t.TextMuted).SingleLine()
 		ui.Row(c).Grow(1)
-		if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+		if textButton(c, locales.FieldMachineRefOpen()).Clicked() {
 			s.router.Push("/section/machines")
 		}
 	})
@@ -1098,7 +1102,7 @@ func (s *Shell) machineRefEditor(c *ui.Context, f Field) {
 			case !ref.Found:
 				ui.Text(c, locales.FieldMachineRefUnset()).FontSize(12).TextColor(t.TextMuted)
 			}
-			if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+			if textButton(c, locales.FieldMachineRefOpen()).Clicked() {
 				s.router.Push("/section/machines")
 			}
 		})
@@ -1175,7 +1179,7 @@ func (s *Shell) packageDetails(c *ui.Context, name string) {
 					}
 					ui.Text(c, strings.Join(shown, "  ")).FontSize(12).Wrap()
 					if len(info.Inputs) > 12 && !s.config.showAllInputs {
-						if ui.Button(c, locales.MetaMoreInputs(fmtInt(len(info.Inputs)-12))).Clicked() {
+						if tonalButton(c, locales.MetaMoreInputs(fmtInt(len(info.Inputs)-12))).Clicked() {
 							s.config.showAllInputs = true
 						}
 					}
@@ -1204,7 +1208,7 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 				ui.Column(c).Grow(1).Children(func() {
 					ui.Text(c, item).FontSize(13).SingleLine()
 				})
-				if ui.Button(c, locales.ActionRemove()).Clicked() {
+				if dangerTextButton(c, locales.ActionRemove()).Clicked() {
 					rest := append(append([]string{}, items[:i]...), items[i+1:]...)
 					commit(strings.Join(rest, "\n"))
 				}
@@ -1226,7 +1230,7 @@ func (s *Shell) stringListEditor(c *ui.Context, f Field, commit func(string)) {
 			if input.Changed() {
 				s.config.listInputs[key] = text
 			}
-			add := ui.Button(c, locales.ActionAdd())
+			add := tonalButton(c, locales.ActionAdd())
 			if add.Disabled(strings.TrimSpace(text) == "").Clicked() {
 				item := strings.TrimSpace(text)
 				if item != "" {
@@ -1284,7 +1288,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 		return
 	}
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			s.stagingStrip(c)
 			reason := st.Plugin.Err
 			if st.State.Err != "" {
@@ -1295,7 +1299,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 					for _, line := range strings.Split(reason, " | ") {
 						ui.Text(c, line).FontSize(12).TextColor(t.TextMuted).Wrap()
 					}
-					if ui.Button(c, locales.PluginRescan()).Clicked() {
+					if textButton(c, locales.PluginRescan()).Clicked() {
 						if a := s.act(); a != nil {
 							a.Refresh()
 						}
@@ -1338,7 +1342,7 @@ func (s *Shell) pluginRow(c *ui.Context, pluginID string, row plugin.Row) {
 			ui.Column(c).Grow(1)
 			for _, act := range row.Actions {
 				a := act
-				if ui.Button(c, s.pluginActionTitle(pluginID, a.Action)).Clicked() {
+				if tonalButton(c, s.pluginActionTitle(pluginID, a.Action)).Clicked() {
 					s.runPluginAction(pluginID, a.Action, a.Args)
 				}
 			}
@@ -1386,7 +1390,7 @@ func (s *Shell) pageSection(c *ui.Context, id string) {
 	fields := sec.SectionFields(id)
 	collections := sec.SectionCollections(id)
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			s.stagingStrip(c)
 			for _, f := range fields {
 				title, doc := f.Title, f.Doc
@@ -1425,7 +1429,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 							ui.Text(c, locales.MachineSliceProvided(m.Count)).FontSize(13)
 						}
 						ui.Row(c).Grow(1)
-						if ui.Button(c, locales.FieldMachineRefOpen()).Clicked() {
+						if textButton(c, locales.FieldMachineRefOpen()).Clicked() {
 							s.router.Push("/section/machines")
 						}
 					})
@@ -1447,7 +1451,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 						ui.Column(c).Grow(1).Children(func() {
 							ui.Text(c, item).FontSize(13).SingleLine()
 						})
-						if ui.Button(c, locales.ActionRemove()).Clicked() {
+						if dangerTextButton(c, locales.ActionRemove()).Clicked() {
 							s.listRemove(f.ID, ai, ii)
 						}
 					})
@@ -1460,7 +1464,7 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 					text := s.config.listInputs[key]
 					ui.TextInput(c, &text).FillWidth().Placeholder(locales.ListAddPlaceholder())
 					s.config.listInputs[key] = text
-					if ui.Button(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
+					if tonalButton(c, locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").Clicked() {
 						item := strings.TrimSpace(text)
 						if item != "" {
 							s.listInsert(f.ID, ai, item)
@@ -1483,7 +1487,7 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 		// 嵌套值不显示原文（再压单行也是噪音），只有徽标与片段编辑。
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			chip(c, locales.AlistValueNested(), "")
-			if ui.Button(c, locales.ActionViewSnippet()).Clicked() {
+			if textButton(c, locales.ActionViewSnippet()).Clicked() {
 				s.openSnippet(col.ID, col.Title)
 			}
 		})
@@ -1606,13 +1610,13 @@ func (s *Shell) stagingStrip(c *ui.Context) {
 						ui.Text(c, st.File).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					}
 				})
-				if ui.Button(c, locales.DiscardOne()).Clicked() {
+				if dangerTextButton(c, locales.DiscardOne()).Clicked() {
 					s.discardStaged(st.Key)
 				}
 			})
 		}
 		ui.Row(c).Justify(ui.End).Padding(8, 0, 0, 0).Children(func() {
-			if ui.PrimaryButton(c, locales.WriteNow()+" "+itoa(len(staged))).Clicked() {
+			if filledButton(c, locales.WriteNow()+" "+itoa(len(staged))).Clicked() {
 				s.writeStaged()
 			}
 		})

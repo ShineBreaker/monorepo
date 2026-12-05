@@ -9,6 +9,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/egoist/mygo"
@@ -22,6 +23,7 @@ import (
 func main() {
 	core := app.New()
 	shell := gui.New(gui.NewAppSource(core))
+	var themes *gui.ThemeManager
 	// Open 的耗时在索引与快照采集的 goroutine 上；仓库解析本身是
 	// 毫秒级，但失败不该挡住窗口出现，所以后台开。
 	go func() {
@@ -30,16 +32,28 @@ func main() {
 		}
 	}()
 	mygo.App.WhenReady(func() {
+		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() })
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "Guix Center",
-			Width:           1180,
-			Height:          760,
-			MinWidth:        900,
-			MinHeight:       600,
-			BackgroundColor: "light-dark(#f6f7f9, #0f1115)",
-			StateKey:        "main",
-			Content:         ui.View(shell.View),
+			Title:     "Guix Center",
+			Width:     1180,
+			Height:    760,
+			MinWidth:  900,
+			MinHeight: 600,
+			StateKey:  "main",
+			Content: ui.View(func(c *ui.Context) {
+				ui.Themed(c, themes.Theme()).Fill().Children(func() {
+					shell.View(c)
+				})
+			}),
 		})
+		// A theme reload or a system appearance change redraws the window;
+		// the next frame reads the new palette from the manager.
+		themes.OnChange(func() { win.Update(func() {}) })
+		mygo.Theme.OnUpdated(func() {
+			themes.SetDark(mygo.Theme.IsDark())
+			win.Update(func() {})
+		})
+		go themes.Watch(context.Background())
 		// Events from the goroutines of the app layer redraw the window;
 		// the shell reads the app's state again on the next frame.
 		core.Notify = func(e app.Event) { win.Update(func() { shell.OnEvent(e) }) }

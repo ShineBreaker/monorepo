@@ -16,13 +16,13 @@ func (s *Shell) pageSettings(c *ui.Context) {
 	elev := locales.ElevationName(st.Elevation)
 	lang := st.Language
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.SectionRepo(), locales.SectionRepoHint(), func() {
 				ui.Form(c, func() {
 					ui.Field(c, locales.FieldRepoPath(), func() {
 						ui.TextInput(c, &st.RepoPath).FillWidth()
 					})
-					if ui.Button(c, locales.ActionOpenRepo()).Clicked() {
+					if textButton(c, locales.ActionOpenRepo()).Clicked() {
 						s.openRepo()
 					}
 				})
