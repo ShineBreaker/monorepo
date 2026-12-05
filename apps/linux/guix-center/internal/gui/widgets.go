@@ -27,35 +27,26 @@ const (
 // on_primary. The MD3 filled button, not the theme's accent button, because
 // Accent is the sidebar's primary_container pill.
 func filledButton(c *ui.Context, label string) ui.Element {
-	p := paletteOf(c)
-	return ui.ButtonBase(c).Padding(6, 14).Radius(controlRadius).Background(p.Primary).TextColor(p.OnPrimary).Children(func() {
-		ui.Text(c, label).FontSize(13)
-	})
+	return ui.PrimaryButton(c, label)
 }
 
 // tonalButton is the row action: secondary_container on
 // on_secondary_container.
 func tonalButton(c *ui.Context, label string) ui.Element {
 	p := paletteOf(c)
-	return ui.ButtonBase(c).Padding(6, 12).Radius(controlRadius).Background(p.SecondaryContainer).TextColor(p.OnSecondaryContainer).Children(func() {
-		ui.Text(c, label).FontSize(13)
-	})
+	return ui.Button(c, label).Padding(6, 12).Radius(controlRadius).Background(p.SecondaryContainer).TextColor(p.OnSecondaryContainer)
 }
 
 // textButton is the weak action: no fill, primary text.
 func textButton(c *ui.Context, label string) ui.Element {
 	p := paletteOf(c)
-	return ui.ButtonBase(c).Padding(6, 10).Radius(controlRadius).TextColor(p.Primary).Children(func() {
-		ui.Text(c, label).FontSize(13)
-	})
+	return ui.Button(c, label).Padding(6, 10).Radius(controlRadius).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(p.Primary)
 }
 
 // dangerTextButton is a destructive weak action: no fill, error text.
 func dangerTextButton(c *ui.Context, label string) ui.Element {
 	p := paletteOf(c)
-	return ui.ButtonBase(c).Padding(6, 10).Radius(controlRadius).TextColor(p.Error).Children(func() {
-		ui.Text(c, label).FontSize(13)
-	})
+	return ui.Button(c, label).Padding(6, 10).Radius(controlRadius).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(p.Error)
 }
 
 // card is a surface with a border and a title row; cardFill is one that

@@ -134,3 +134,22 @@ func TestThemeManagerFollowsDark(t *testing.T) {
 		t.Errorf("dark surface = %v", m.Current().Palette.Surface)
 	}
 }
+
+func TestLoadThemeReadableContainerPairs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theme.json")
+	if err := os.WriteFile(path, []byte(`{"light":{"tertiary_container":"#101010","error_container":"#F0F0F0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadTheme(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pair := range map[string][2]ui.Color{
+		"tertiary": {p.TertiaryContainer, p.OnTertiaryContainer},
+		"error":    {p.ErrorContainer, p.OnErrorContainer},
+	} {
+		if got := contrastRatio(pair[0], pair[1]); got < 4.5 {
+			t.Errorf("%s contrast = %.2f, want >= 4.5", name, got)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -233,7 +234,56 @@ func LoadTheme(path string, dark bool) (Palette, error) {
 			return Palette{}, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	ensureReadablePairs(&p)
 	return p, nil
+}
+
+// ensureReadablePairs keeps every text/background role pair legible when a
+// theme overrides only one half of a container pair. MD3's on_* role is
+// normally the right answer; a baseline on_* left beside a new dark or light
+// container can be unreadable, so choose black or white in that case.
+func ensureReadablePairs(p *Palette) {
+	p.OnPrimary = readableOn(p.Primary, p.OnPrimary)
+	p.OnPrimaryContainer = readableOn(p.PrimaryContainer, p.OnPrimaryContainer)
+	p.OnSecondary = readableOn(p.Secondary, p.OnSecondary)
+	p.OnSecondaryContainer = readableOn(p.SecondaryContainer, p.OnSecondaryContainer)
+	p.OnTertiary = readableOn(p.Tertiary, p.OnTertiary)
+	p.OnTertiaryContainer = readableOn(p.TertiaryContainer, p.OnTertiaryContainer)
+	p.OnError = readableOn(p.Error, p.OnError)
+	p.OnErrorContainer = readableOn(p.ErrorContainer, p.OnErrorContainer)
+	p.OnSurface = readableOn(p.Surface, p.OnSurface)
+	p.OnSurfaceVariant = readableOn(p.Surface, p.OnSurfaceVariant)
+}
+
+func readableOn(bg, fg ui.Color) ui.Color {
+	if contrastRatio(bg, fg) >= 4.5 {
+		return fg
+	}
+	black := ui.Hex("#000000")
+	white := ui.Hex("#FFFFFF")
+	if contrastRatio(bg, black) >= contrastRatio(bg, white) {
+		return black
+	}
+	return white
+}
+
+func contrastRatio(a, b ui.Color) float64 {
+	la, lb := relativeLuminance(a), relativeLuminance(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+func relativeLuminance(c ui.Color) float64 {
+	channel := func(v uint8) float64 {
+		s := float64(v) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
 }
 
 func applyRole(p *Palette, name, value string) error {
