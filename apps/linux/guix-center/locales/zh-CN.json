@@ -274,6 +274,9 @@
   "@serviceSchemaMissing": {
     "description": "服务 schema 缺失时的说明"
   },
+  "@snippetFieldHint": {
+    "description": "字段级片段对话框的说明"
+  },
   "@snippetHint": {
     "description": "代码片段对话框的说明"
   },
@@ -527,6 +530,7 @@
   "serviceDefaultsHint": "未配置，正在用默认值运行；改任意字段会生成配置记录。",
   "serviceNeedsConfig": "需要配置",
   "serviceSchemaMissing": "这个服务类型的字段 schema 不在频道索引里。",
+  "snippetFieldHint": "编辑这个字段的值后应用。文本必须是恰好一个 form，类型不变的标量才能写入。",
   "snippetHint": "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。",
   "snippetInvalid": "片段未写入",
   "snippetNoSource": "写入通道未接上（程序缺陷，非环境问题）。",

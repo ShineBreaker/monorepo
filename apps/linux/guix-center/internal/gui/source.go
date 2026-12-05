@@ -1397,6 +1397,11 @@ func (s AppSource) ReplaceSnippet(collID, text string) error {
 	return s.App.ReplaceSnippet(collID, text)
 }
 
+// ReplaceFieldSnippet 是 Actions 的接口实现。
+func (s AppSource) ReplaceFieldSnippet(fieldID, text string) error {
+	return s.App.ReplaceFieldSnippet(fieldID, text)
+}
+
 // ListInsert 与 ListRemove 是 Actions 的接口实现。
 func (s AppSource) ListInsert(fieldID string, anchor int, item string) error {
 	return s.App.ListInsert(fieldID, anchor, item)

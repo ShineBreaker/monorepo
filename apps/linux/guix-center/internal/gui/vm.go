@@ -419,6 +419,8 @@ type Actions interface {
 	MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error
 	// ReplaceSnippet replaces a collection's whole define source.
 	ReplaceSnippet(collID, text string) error
+	// ReplaceFieldSnippet replaces one field's value byte range.
+	ReplaceFieldSnippet(fieldID, text string) error
 	// SetReplicaField edits one field of a replica template.
 	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error

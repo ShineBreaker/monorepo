@@ -489,6 +489,15 @@ func (a *App) ReplaceSnippet(collID, text string) error {
 	return a.apply(m.ReplaceSnippet(collID, text))
 }
 
+// ReplaceFieldSnippet 替换一个字段的值区间；校验在 config 层。
+func (a *App) ReplaceFieldSnippet(fieldID, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ReplaceFieldSnippet(fieldID, text))
+}
+
 // Landing returns the landing choice for an addition.
 func (a *App) Landing(kind config.Kind, module string) (config.Landing, error) {
 	m := a.Model()

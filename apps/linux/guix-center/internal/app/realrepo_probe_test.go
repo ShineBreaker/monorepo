@@ -377,3 +377,66 @@ func TestRealRepoMoveServices(t *testing.T) {
 		t.Error("move survived baseline restore")
 	}
 }
+
+// TestRealRepoFieldSnippet 字段级片段编辑：smartd 的 start（gexp）整段
+// 替换后 diff 落在值区间内，周围字段不动，round-trip 重读得到新文本。
+func TestRealRepoFieldSnippet(t *testing.T) {
+	a, root := openRealRepoCopy(t)
+	defer a.WaitIdle()
+	m := a.Model()
+
+	fieldID := "lib/system/services.scm#service/smartd/shepherd-service/start"
+	var before string
+	found := false
+	for i := range m.Fields {
+		if m.Fields[i].ID == fieldID {
+			before, found = m.Fields[i].Value, true
+		}
+	}
+	if !found {
+		t.Skip("smartd start field missing")
+	}
+	if !strings.Contains(before, "make-forkexec-constructor") {
+		t.Skipf("start is not a gexp: %.60q", before)
+	}
+
+	// 多 form 与不平衡文本被拒。
+	if err := a.ReplaceFieldSnippet(fieldID, "#t #t"); err == nil {
+		t.Error("multi-form snippet accepted")
+	}
+	if err := a.ReplaceFieldSnippet(fieldID, "#~(unbalanced"); err == nil {
+		t.Error("broken snippet accepted")
+	}
+
+	// 合法替换：argv 加一行注释级的改动（字符串参数换值）。
+	edited := strings.Replace(before, `"-n"`, `"--gc-field-snippet"`, 1)
+	if edited == before {
+		t.Skip("argv element not in field source")
+	}
+	if err := a.ReplaceFieldSnippet(fieldID, edited); err != nil {
+		t.Fatalf("ReplaceFieldSnippet: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(root, "lib/system/services.scm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"--gc-field-snippet"`) {
+		t.Error("disk lacks field snippet edit")
+	}
+	// 邻近字段不动：smartd 的 provision 与 stop 原样。
+	if !strings.Contains(string(data), "(provision (list 'smartd))") {
+		t.Error("neighboring provision clobbered")
+	}
+	if !strings.Contains(string(data), "(stop #~(make-kill-destructor))") {
+		t.Error("neighboring stop clobbered")
+	}
+	// round-trip。
+	for _, f := range a.Model().Fields {
+		if f.ID == fieldID {
+			if !strings.Contains(f.Value, "--gc-field-snippet") {
+				t.Errorf("round-trip value lacks edit: %.60q", f.Value)
+			}
+		}
+	}
+}

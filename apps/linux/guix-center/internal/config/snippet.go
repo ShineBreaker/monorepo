@@ -149,3 +149,50 @@ func (m *Model) locateDefineSnippet(col *Collection) (defineSnippet, error) {
 	}
 	return defineSnippet{file: f, target: target, start: start}, nil
 }
+
+// replaceFieldSnippet 替换一个字段的值区间，文本必须是恰好一个 form。
+// 纯标量字段（布尔、数字、字符串、枚举）要求类型不变：布尔换成字符串是
+// 手误不是编辑。Opaque 字段的值本来就是符号引用或计算形式（gexp、调用），
+// 接受任何单 form。复合值（append/cons/cons*）整体替换会丢掉它组合的变量，
+// 拒绝，走集合级片段。循环变量与机器引用的编辑各有自己的路径，这里同样拒绝。
+func (m *Model) replaceFieldSnippet(fieldID, text string) ([]Change, error) {
+	f, err := m.field(fieldID)
+	if err != nil {
+		return nil, err
+	}
+	if f.Node == nil {
+		return nil, fmt.Errorf("%s 没有值节点: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	if f.LoopVar {
+		return nil, fmt.Errorf("字段 %s 是循环变量，编辑请改实例清单: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	if f.Machine != nil {
+		return nil, fmt.Errorf("字段 %s 是机器档案键的视图，编辑写档案那一处: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	if head := compositeHead(f.Node); head != "" {
+		return nil, fmt.Errorf("字段 %s 的值是 (%s …) 复合形式，替换会丢掉它引用的变量: %w", fieldID, head, errs.ErrUnsupportedShape)
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, fmt.Errorf("片段为空: %w", errs.ErrValidation)
+	}
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return nil, fmt.Errorf("片段无法解析（括号或引号不平衡）: %v: %w", err, errs.ErrValidation)
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 {
+		return nil, fmt.Errorf("片段必须恰好一个 form（当前 %d 个）: %w", len(forms), errs.ErrValidation)
+	}
+	if !f.Opaque {
+		if got := inferValueType(forms[0], nil); got != f.Type {
+			return nil, fmt.Errorf("片段的类型是 %s，字段是 %s: %w", got, f.Type, errs.ErrValidation)
+		}
+	}
+	data := m.Files[f.File].Data
+	updated := sexp.Replace(data, f.Node.Start, f.Node.End, []byte(strings.TrimSpace(text)))
+	change, err := m.change(f.File, updated, "编辑字段片段 "+fieldID, fieldID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}

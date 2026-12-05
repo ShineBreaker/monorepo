@@ -237,7 +237,11 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 				s.applySnippet()
 			}
 		})
-		ui.Text(c, locales.SnippetHint()).FontSize(11).TextColor(t.TextMuted).Wrap()
+		hint := locales.SnippetHint()
+		if s.config.snippetField != "" {
+			hint = locales.SnippetFieldHint()
+		}
+		ui.Text(c, hint).FontSize(11).TextColor(t.TextMuted).Wrap()
 		if s.config.snippetErr != "" {
 			ui.Text(c, locales.SnippetInvalid()+"："+s.config.snippetErr).FontSize(12).TextColor(t.Danger).Wrap()
 		}
@@ -253,7 +257,13 @@ func (s *Shell) applySnippet() {
 		s.config.snippetErr = locales.SnippetNoSource()
 		return
 	}
-	if err := a.ReplaceSnippet(s.config.snippetColl, s.config.snippetText); err != nil {
+	var err error
+	if s.config.snippetField != "" {
+		err = a.ReplaceFieldSnippet(s.config.snippetField, s.config.snippetText)
+	} else {
+		err = a.ReplaceSnippet(s.config.snippetColl, s.config.snippetText)
+	}
+	if err != nil {
 		s.config.snippetErr = err.Error()
 		return
 	}

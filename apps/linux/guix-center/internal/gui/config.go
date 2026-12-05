@@ -36,6 +36,7 @@ type configState struct {
 	listInputs      map[string]string
 	snippetOpen     bool
 	snippetColl     string
+	snippetField    string
 	snippetTitle    string
 	snippetText     string
 	snippetErr      string
@@ -59,6 +60,7 @@ func defaultConfigState() configState {
 // openSnippet opens the writable source dialog on a collection's define.
 func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetColl = collID
+	s.config.snippetField = ""
 	s.config.snippetTitle = title
 	s.config.snippetText = s.src.SourceSnippet(collID)
 	s.config.snippetErr = ""
@@ -1190,19 +1192,16 @@ func (s *Shell) prefFieldGroups(c *ui.Context, fields []Field, render func(f Fie
 	})
 }
 
-// openFieldSnippet 打开字段所属集合的片段编辑器：符号引用与 gexp 的编辑
-// 在源码层面进行。字段级粒度（只编该字段的值区间）需要 config 层的值区间
-// 替换 API，目前的集合级片段是最小语义单位；单字段集合里两者等价。
+// openFieldSnippet 打开字段级的片段编辑器：编辑范围是这个字段的值区间
+// 本身，不是整个 define。替换走 config 层的 ReplaceFieldSnippet，标量类型
+// 不变才能写入；复合值与机器引用在 config 层被拒绝。
 func (s *Shell) openFieldSnippet(f Field) {
-	collID := f.ServiceColl
-	if collID == "" && f.ID != "" {
-		if idx := strings.IndexByte(f.ID, '#'); idx > 0 {
-			collID = f.ID[:idx]
-		}
-	}
-	if collID != "" {
-		s.openSnippet(collID, f.Title)
-	}
+	s.config.snippetColl = ""
+	s.config.snippetField = f.ID
+	s.config.snippetTitle = f.Title
+	s.config.snippetText = f.Value
+	s.config.snippetErr = ""
+	s.config.snippetOpen = true
 }
 
 // fieldEditor 画字段控件，并在复合值嵌有机器档案键时补一行只读标注。

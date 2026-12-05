@@ -817,6 +817,17 @@ func (m *Model) ReplaceSnippet(collID, text string) ([]Change, error) {
 	return m.replaceSnippet(collID, text)
 }
 
+// ReplaceFieldSnippet replaces one field's value byte range with text:
+// the text must parse as exactly one form, a scalar field keeps its type
+// (a boolean replaced by a string is a slip, not an edit), an opaque field
+// accepts any single form. Composite (append/cons/cons*) values, loop
+// variables and machine-reference views are ErrUnsupportedShape: they have
+// their own editing paths. The change goes through the whole-file Change
+// pipeline like every other edit.
+func (m *Model) ReplaceFieldSnippet(fieldID, text string) ([]Change, error) {
+	return m.replaceFieldSnippet(fieldID, text)
+}
+
 // AddPair appends ("key" . "value") to an Alist collection.
 func (m *Model) AddPair(collID, key, value string) ([]Change, error) {
 	return m.addPair(collID, key, value)

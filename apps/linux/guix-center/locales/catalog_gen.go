@@ -2640,6 +2640,20 @@ func (msgs Messages) ServiceSchemaMissing() string {
 	return Catalog.Format(msgs.locale, "serviceSchemaMissing", nil)
 }
 
+// SnippetFieldHint says "编辑这个字段的值后应用。文本必须是恰好一个 form，类型不变的标量才能写入。"
+// in the language the app shows.
+//
+// 字段级片段对话框的说明
+func SnippetFieldHint() string { return In(i18n.Locale()).SnippetFieldHint() }
+
+// SnippetFieldHint says "编辑这个字段的值后应用。文本必须是恰好一个 form，类型不变的标量才能写入。"
+// in the language of msgs.
+//
+// 字段级片段对话框的说明
+func (msgs Messages) SnippetFieldHint() string {
+	return Catalog.Format(msgs.locale, "snippetFieldHint", nil)
+}
+
 // SnippetHint says "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。"
 // in the language the app shows.
 //

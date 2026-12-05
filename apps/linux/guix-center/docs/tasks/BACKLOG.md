@@ -35,11 +35,13 @@ hardware.scm 的 `udev-rules-service` 同。这些条目现在是否可见、在
 或登记为「只读展示+片段编辑」的显式支持形状。先盘点真机有多少这类条目。
 粒度：config 层一个任务。
 
-### B6 字段级片段编辑
-证据：`config.go:1193` 注释自承：符号/gexp 值的「代码片段」按钮开的是**集合级**编辑器，
-不是该字段值的区间。用户改 `start` 的 gexp 会看到整个 define 的源码。
-修法：config 层增加值区间的 ReplaceFieldSnippet（字段值节点有自己的 byte range），
-GUI 路由到字段级编辑器。粒度：config+GUI 一个任务。
+### B6 字段级片段编辑 —— 已清（2026-12-05）
+`config.ReplaceFieldSnippet`：替换字段的值区间，文本必须恰好一个 form，
+标量类型不变（布尔换成字符串是手误），Opaque 接受任意单 form，
+append/cons/cons* 复合值与机器引用拒绝。GUI 的「代码片段」按钮在
+Opaque 字段上开字段级编辑器（snippetField 判别），不再开整个 define。
+真机验收 TestRealRepoFieldSnippet 过：smartd 的 gexp start 替换后
+provision/stop 邻域字节不动，round-trip 正确。
 
 ### B7 file-systems 与 argv 的增删 UI
 证据：file-systems 的记录、forkexec argv 的参数目前只读或只改不增删。

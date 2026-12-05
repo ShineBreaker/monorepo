@@ -271,6 +271,9 @@
   "@serviceSchemaMissing": {
     "description": "note for a service type without schema"
   },
+  "@snippetFieldHint": {
+    "description": "hint of the field-level snippet dialog"
+  },
   "@snippetHint": {
     "description": "snippet dialog hint"
   },
@@ -517,6 +520,7 @@
   "serviceDefaultsHint": "Not configured; it runs on the defaults. Changing any field writes a configuration record.",
   "serviceNeedsConfig": "needs configuration",
   "serviceSchemaMissing": "The channel index has no field schema for this service type.",
+  "snippetFieldHint": "Edit this field value, then apply. The text must be exactly one form; a scalar keeps its type.",
   "snippetHint": "Edit the whole define, then apply. It must stay one define with the same name.",
   "snippetInvalid": "Snippet not written",
   "snippetNoSource": "Write channel not connected (a program defect, not your setup).",
