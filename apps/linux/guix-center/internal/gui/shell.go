@@ -10,6 +10,7 @@
 package gui
 
 import (
+	"errors"
 	"os"
 	"sort"
 
@@ -35,6 +36,7 @@ type Shell struct {
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
+	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
 	passwordOpen     bool
 	passwordText     string
 	landing          landingState
@@ -74,6 +76,10 @@ func New(src Source) *Shell {
 	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
 		sh.config.expandedService = expand
 	}
+	// GUIX_CENTER_ERR 预置一条事件错误，只用于截图与测试横幅的呈现。
+	if msg := os.Getenv("GUIX_CENTER_ERR"); msg != "" {
+		sh.eventErr = errors.New(msg)
+	}
 	return sh
 }
 
@@ -86,6 +92,7 @@ func (s *Shell) View(c *ui.Context) {
 		s.sidebar(c)
 		ui.Column(c).Fill().Children(func() {
 			s.statusBar(c)
+			s.eventErrBanner(c)
 			ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
 				s.router.View(c, func(r *ui.Route) {
 					switch {
@@ -304,7 +311,26 @@ func (s *Shell) cancelJob() {
 // the pages read the source again on their next frame, so most events
 // need nothing here. Errors are kept for the status bar.
 func (s *Shell) OnEvent(e app.Event) {
-	if e.Err != nil {
-		s.lastErr = e.Err
+	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
+	if e.Err != nil && e.Kind != app.JobDone {
+		s.eventErr = e.Err
 	}
+}
+
+// eventErrBanner 是 app 事件错误的全局呈现：快照失败、外部修改冲突
+// 这类后台错误不属于任何页面，挂在这里比塞进某个页面诚实。
+// 新错误替换旧错误；× 关闭，关闭后无新错误不再出现。
+func (s *Shell) eventErrBanner(c *ui.Context) {
+	if s.eventErr == nil {
+		return
+	}
+	p := paletteOf(c)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 16, 8, 16).
+		Background(p.ErrorContainer).Children(func() {
+		ui.Icon(c, iconAlert).FontSize(16).TextColor(p.OnErrorContainer)
+		ui.Text(c, s.eventErr.Error()).FontSize(13).TextColor(p.OnErrorContainer).Wrap().Grow(1)
+		if textButton(c, "×").Clicked() {
+			s.eventErr = nil
+		}
+	})
 }
