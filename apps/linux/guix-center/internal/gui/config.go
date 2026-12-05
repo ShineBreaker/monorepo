@@ -5,6 +5,7 @@
 package gui
 
 import (
+	"github.com/shinebreaker/guix-center/internal/plugin"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -1246,6 +1247,134 @@ func splitLines(v string) []string {
 		}
 	}
 	return out
+}
+
+// pluginTitle 是插件页的标题：取声明里的中文名，插件不在时退回 id。
+func (s *Shell) pluginTitle(id string) string {
+	if ps, ok := s.src.(Plugins); ok {
+		for _, st := range ps.Plugins() {
+			if st.Plugin.ID == id {
+				return st.Plugin.Title.Text(id)
+			}
+		}
+	}
+	return id
+}
+
+// pagePlugin 渲染一个插件页：scan 报告的 rows 按 section 分组，每行是状态徽标
+// 加标题与副标题，下面是详情与动作按钮；scan 或声明失败时整页显示失败原因，
+// 这是"宁可是准确空白"里的准确错误，而不是假装插件不存在。
+func (s *Shell) pagePlugin(c *ui.Context, id string) {
+	t := c.Theme()
+	ps, ok := s.src.(Plugins)
+	if !ok {
+		emptyState(c, iconAlert, locales.PluginEmpty(), locales.PluginEmptyHint())
+		return
+	}
+	var st PluginState
+	found := false
+	for _, cand := range ps.Plugins() {
+		if cand.Plugin.ID == id {
+			st, found = cand, true
+			break
+		}
+	}
+	if !found {
+		emptyState(c, iconAlert, locales.PageNotFound(), "")
+		return
+	}
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Padding(pagePadding).Gap(14).Children(func() {
+			s.stagingStrip(c)
+			reason := st.Plugin.Err
+			if st.State.Err != "" {
+				reason = st.State.Err
+			}
+			if reason != "" {
+				card(c, locales.PluginScanFailed(), st.Plugin.Title.Text(id), func() {
+					for _, line := range strings.Split(reason, " | ") {
+						ui.Text(c, line).FontSize(12).TextColor(t.TextMuted).Wrap()
+					}
+					if ui.Button(c, locales.PluginRescan()).Clicked() {
+						if a := s.act(); a != nil {
+							a.Refresh()
+						}
+					}
+				})
+				ui.Column(c).Height(20)
+				return
+			}
+			for _, note := range st.State.Report.Notices {
+				chip(c, note.Level+": "+note.Text, pluginTone(note.Level))
+			}
+			for _, sec := range st.State.Report.Sections {
+				section := sec
+				card(c, orDefault(section.Title, section.ID), "", func() {
+					for _, row := range section.Rows {
+						s.pluginRow(c, st.Plugin.ID, row)
+					}
+				})
+			}
+			if len(st.State.Report.Sections) == 0 {
+				emptyState(c, iconBox, locales.PluginEmpty(), locales.PluginEmptyHint())
+			}
+			ui.Column(c).Height(20)
+		})
+	})
+}
+
+// pluginRow 画一行插件报告：状态徽标、标题与副标题、详情、动作按钮。
+func (s *Shell) pluginRow(c *ui.Context, pluginID string, row plugin.Row) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(4).Padding(6, 0, 6, 0).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, orDefault(row.Title, row.ID)).Bold()
+			if row.Status != "" {
+				chip(c, row.Status, pluginTone(row.Status))
+			}
+			if row.Subtitle != "" {
+				ui.Text(c, row.Subtitle).FontSize(12).TextColor(t.TextMuted)
+			}
+			ui.Column(c).Grow(1)
+			for _, act := range row.Actions {
+				a := act
+				if ui.Button(c, s.pluginActionTitle(pluginID, a.Action)).Clicked() {
+					s.runPluginAction(pluginID, a.Action, a.Args)
+				}
+			}
+		})
+		if row.Detail != "" {
+			ui.Text(c, row.Detail).FontSize(12).TextColor(t.TextMuted).Wrap()
+		}
+	})
+}
+
+// pluginActionTitle 是按钮上的动作名：声明里的中文名，缺省用 id。
+func (s *Shell) pluginActionTitle(pluginID, action string) string {
+	if ps, ok := s.src.(Plugins); ok {
+		for _, st := range ps.Plugins() {
+			if st.Plugin.ID != pluginID {
+				continue
+			}
+			if a, ok := st.Plugin.Action(action); ok {
+				return a.Title.Text(action)
+			}
+		}
+	}
+	return action
+}
+
+// pluginTone 把行状态与通知级别映射成徽标色。
+func pluginTone(status string) string {
+	switch status {
+	case "deployed", "info", "ok":
+		return "ok"
+	case "partial", "warn":
+		return "warn"
+	case "error", "failed":
+		return "danger"
+	}
+	return ""
 }
 
 // pageSection 渲染一个说明书板块：字段卡片在上，集合（含键值表）在下。

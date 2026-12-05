@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+)
+
+// scanTimeout is ScanTimeout, shortened by tests that check the timeout
+// path without waiting ten seconds.
+var scanTimeout = ScanTimeout
+
+// Scan runs the plugin's scan executable in its own directory with
+// GUI_CENTER_REPO pointing at the repository, and decodes the JSON report.
+// The call is bounded by ScanTimeout and OutputLimit; a timeout, an
+// over-limit output, a non-zero exit or bad JSON comes back as an error
+// carrying the stderr tail, which the page shows instead of the rows.
+func Scan(p Plugin, repoRoot string) (Report, error) {
+	if p.Err != "" {
+		return Report{}, errors.New(p.Err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "./"+p.Scan)
+	cmd.Dir = p.Dir
+	cmd.Env = append(os.Environ(), RepoEnv+"="+repoRoot)
+	cmd.WaitDelay = WaitDelay
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &limitedWriter{w: &stdout, limit: OutputLimit}
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return Report{}, fmt.Errorf("scan 超时（%s）: %s", ScanTimeout, tail(stderr.String()))
+	}
+	if err != nil {
+		return Report{}, fmt.Errorf("scan 失败: %v: %s", err, tail(stderr.String()))
+	}
+	if stdout.Len() >= OutputLimit {
+		return Report{}, fmt.Errorf("scan 输出超过 %d 字节上限", OutputLimit)
+	}
+	rep, err := DecodeReport(&stdout)
+	if err != nil {
+		return Report{}, fmt.Errorf("scan 输出不是合法 JSON: %v: %s", err, tail(stderr.String()))
+	}
+	for i := range rep.Sections {
+		for j := range rep.Sections[i].Rows {
+			row := &rep.Sections[i].Rows[j]
+			if row.Status == "" {
+				row.Status = "unknown"
+			}
+		}
+	}
+	return rep, nil
+}
+
+// Run calls one declared action. The arguments travel as JSON on stdin;
+// stdout and stderr are merged into out so the interface shows one job log.
+// The plugin's exit code decides success; the output tail goes into the
+// error so a failed action explains itself.
+func Run(ctx context.Context, p Plugin, action string, args map[string]any, repoRoot string, out io.Writer) error {
+	if p.Err != "" {
+		return errors.New(p.Err)
+	}
+	act, ok := p.Action(action)
+	if !ok {
+		return fmt.Errorf("插件 %s 没有声明动作 %s", p.ID, action)
+	}
+	req := map[string]any{"action": action, "args": args, "repo": repoRoot}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "./"+act.Exec)
+	cmd.Dir = p.Dir
+	cmd.Env = append(os.Environ(), RepoEnv+"="+repoRoot)
+	cmd.Stdin = bytes.NewReader(body)
+	var buf bytes.Buffer
+	// 合并输出：作业日志拿全量，错误信息只留尾部。stdout 与 stderr
+	// 由两个 copier goroutine 同时写，必须串行化，否则缓冲区和作业日志
+	// 都会并发写。
+	merged := &lockedWriter{w: io.MultiWriter(out, &buf)}
+	cmd.Stdout = merged
+	cmd.Stderr = merged
+	cmd.WaitDelay = WaitDelay
+	err = cmd.Run()
+	if err != nil {
+		return fmt.Errorf("动作 %s 失败: %v: %s", action, err, tail(buf.String()))
+	}
+	return nil
+}
+
+// lockedWriter serializes writes from the stdout and stderr copier
+// goroutines into one destination.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// limitedWriter fails the write once more than limit bytes have arrived,
+// so a plugin cannot make the interface buffer an unbounded report.
+type limitedWriter struct {
+	w     io.Writer
+	limit int
+	n     int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	l.n += len(p)
+	if l.n > l.limit {
+		return 0, fmt.Errorf("超过 %d 字节", l.limit)
+	}
+	return l.w.Write(p)
+}
+
+// tail keeps the last few lines of stderr for an error message.
+func tail(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	return strings.Join(lines, " | ")
+}
+
+// WaitDelay bounds how long a killed action's pipes may stay open, so a
+// cancelled job does not wait on a grandchild holding the log pipe.
+const WaitDelay = 2 * time.Second

@@ -12,6 +12,32 @@ func lucide(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 }
 
+// pluginIcon maps a plugin declaration's icon name to an icon; an unknown
+// name falls back to files, the plugin default.
+func pluginIcon(name string) *ui.SVG {
+	switch name {
+	case "box":
+		return iconBox
+	case "server":
+		return iconServer
+	case "cpu":
+		return iconCpu
+	case "radio":
+		return iconRadio
+	case "disk":
+		return iconDisk
+	case "terminal":
+		return iconTerminal
+	case "home":
+		return iconHome
+	case "settings":
+		return iconGear
+	case "lock":
+		return iconLock
+	}
+	return iconFiles
+}
+
 var (
 	iconDeploy   = lucide(`<path d="M12 2v8"/><path d="m4.5 10.5 7.5-7.5 7.5 7.5"/><path d="M4 14v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/>`)
 	iconConfig   = lucide(`<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>`)

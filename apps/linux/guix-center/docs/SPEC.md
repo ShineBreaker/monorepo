@@ -276,6 +276,16 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 侧栏：**部署**（当前 / 待应用 / 历史 / 频道）、**配置**（软件、服务、系统、网络、桌面、硬件与电源、虚拟化、文件……分组由配置决定）、顶部搜索框（同时搜本机配置与在线目录，结果分"配置中"与"可添加"两栏）。底部可折叠作业面板。
 
+## 11.5 插件
+
+核心只支持 Guix 原生机制；用户自制机制（dotfiles 的 stow 部署、同步脚本、第三方工具包装）走插件。插件是独立可执行程序，协议与编写方法见 `docs/PLUGINS.md`，设计裁决见 `docs/design/PLUGIN.md`。
+
+- 发现：`<仓库>/guix-center/plugins/<id>/` 与 `$XDG_DATA_HOME/guix-center/plugins/<id>/`，仓库级遮蔽用户级；缺 `plugin.scm` 的目录忽略。
+- 声明：`(guix-center-plugin (id …) (version 1) (title …) (icon …) (page (order N)) (scan (exec "…")) (actions …))`，未知版本与缺字段 fail-closed。
+- 页面：声明了 `page` 的插件在侧栏「配置」分组里有一个条目；页面渲染 `scan` 报告的 `rows`（状态徽标、标题/副标题、详情、动作按钮），失败时显示失败原因与 stderr 尾部。
+- 动作：stdin 收 JSON，输出进作业面板，退出码判成败，完成后自动重新 scan；同插件动作串行。
+- 内置的 dotfiles 页已退役：immutable 的部署是 `home-dotfiles-service-type` 的服务配置，在服务页编辑；mutable 的 stow 部署是 `mutable-stow` 插件。
+
 ## 12. 架构
 
 ```
@@ -288,6 +298,7 @@ UI（mygo ui，薄） → app（用例与状态机）
                     ├─ deploy      管线、世代、两代 diff、Git 操作
                     ├─ priv        polkit 客户端 + cmd/guix-center-helper
                     ├─ exec        作业运行器（流式、取消、日志）
+                    ├─ plugin      插件发现、声明解析、scan/action 调用
                     └─ guixstate   世代、频道、已装包、服务、空间、系统参数采集
 ```
 

@@ -2190,6 +2190,62 @@ func (msgs Messages) FieldMachineRefListSource() string {
 	return Catalog.Format(msgs.locale, "fieldMachineRefListSource", nil)
 }
 
+// PluginScanFailed says "插件 scan 失败"
+// in the language the app shows.
+//
+// 插件页的失败标题
+func PluginScanFailed() string { return In(i18n.Locale()).PluginScanFailed() }
+
+// PluginScanFailed says "插件 scan 失败"
+// in the language of msgs.
+//
+// 插件页的失败标题
+func (msgs Messages) PluginScanFailed() string {
+	return Catalog.Format(msgs.locale, "pluginScanFailed", nil)
+}
+
+// PluginRescan says "重新扫描"
+// in the language the app shows.
+//
+// 插件页失败时的重试按钮
+func PluginRescan() string { return In(i18n.Locale()).PluginRescan() }
+
+// PluginRescan says "重新扫描"
+// in the language of msgs.
+//
+// 插件页失败时的重试按钮
+func (msgs Messages) PluginRescan() string {
+	return Catalog.Format(msgs.locale, "pluginRescan", nil)
+}
+
+// PluginEmpty says "插件没有报告任何内容"
+// in the language the app shows.
+//
+// 插件页的空状态标题
+func PluginEmpty() string { return In(i18n.Locale()).PluginEmpty() }
+
+// PluginEmpty says "插件没有报告任何内容"
+// in the language of msgs.
+//
+// 插件页的空状态标题
+func (msgs Messages) PluginEmpty() string {
+	return Catalog.Format(msgs.locale, "pluginEmpty", nil)
+}
+
+// PluginEmptyHint says "scan 正常但 sections 为空，检查插件输出"
+// in the language the app shows.
+//
+// 插件页空状态说明
+func PluginEmptyHint() string { return In(i18n.Locale()).PluginEmptyHint() }
+
+// PluginEmptyHint says "scan 正常但 sections 为空，检查插件输出"
+// in the language of msgs.
+//
+// 插件页空状态说明
+func (msgs Messages) PluginEmptyHint() string {
+	return Catalog.Format(msgs.locale, "pluginEmptyHint", nil)
+}
+
 // ListAddPlaceholder says "添加一项…"
 // in the language the app shows.
 //

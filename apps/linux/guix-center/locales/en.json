@@ -405,6 +405,22 @@
     "description": "placeholder for a list machine value"
   },
   "fieldMachineRefListSource": "Edit a list value in the machine profile source",
+  "pluginScanFailed": "Plugin scan failed",
+  "@pluginScanFailed": {
+    "description": "title of the plugin failure card"
+  },
+  "pluginRescan": "Scan again",
+  "@pluginRescan": {
+    "description": "retry button on a failed plugin page"
+  },
+  "pluginEmpty": "The plugin reported nothing",
+  "@pluginEmpty": {
+    "description": "empty state title of a plugin page"
+  },
+  "pluginEmptyHint": "scan succeeded but sections is empty; check the plugin output",
+  "@pluginEmptyHint": {
+    "description": "empty state hint of a plugin page"
+  },
   "@fieldMachineRefListSource": {
     "description": "read-only note for a list machine value"
   },

@@ -19,9 +19,9 @@ import (
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
-	"github.com/shinebreaker/guix-center/internal/dotfiles"
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/plugin"
 	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
@@ -46,6 +46,7 @@ const (
 	CatalogReady                    // a search answered
 	GitStatusEvent                  // the repository's git status refreshed
 	PasswordNeeded                  // the privilege fallback wants a password
+	PluginsReady                    // plugin discovery or a plugin scan finished
 )
 
 // App is the application state. Its methods that only read state are
@@ -75,7 +76,9 @@ type App struct {
 	kernels          []string
 	firmwares        []string
 	passwordReqState *PasswordRequest
-	dotfiles         *dotfiles.State
+	plugins          []plugin.Plugin
+	pluginStates     map[string]plugin.State
+	pluginLocks      map[string]*sync.Mutex
 	Notify           func(Event)    // set by the window; called from goroutines
 	wg               sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
 }

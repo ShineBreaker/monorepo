@@ -99,6 +99,9 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/section/{id}"):
 						r.Title("板块")
 						s.pageSection(c, r.Param("id"))
+					case r.Match("/plugin/{id}"):
+						r.Title(s.pluginTitle(r.Param("id")))
+						s.pagePlugin(c, r.Param("id"))
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles(c)
@@ -149,6 +152,22 @@ func (s *Shell) sidebar(c *ui.Context) {
 								continue
 							}
 							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
+						}
+					}
+					if ps, ok := s.src.(Plugins); ok {
+						plugins := ps.Plugins()
+						sort.SliceStable(plugins, func(i, j int) bool {
+							if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
+								return plugins[i].Plugin.Order < plugins[j].Plugin.Order
+							}
+							return plugins[i].Plugin.ID < plugins[j].Plugin.ID
+						})
+						for _, st := range plugins {
+							p := st.Plugin
+							if !p.Page {
+								continue
+							}
+							ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
 						}
 					}
 					ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())

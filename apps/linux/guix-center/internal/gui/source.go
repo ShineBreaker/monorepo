@@ -565,10 +565,20 @@ func (s AppSource) Fields(group string) []Field {
 	return out
 }
 
-// StowPackage/UnstowPackage/RefreshDotfiles 是 Actions 的接口实现。
-func (s AppSource) StowPackage(name string) error   { return s.App.StowPackage(name) }
-func (s AppSource) UnstowPackage(name string) error { return s.App.UnstowPackage(name) }
-func (s AppSource) RefreshDotfiles()                { s.App.RefreshDotfiles() }
+// Plugins 是插件页的数据入口。
+func (s AppSource) Plugins() []PluginState {
+	states := s.App.Plugins()
+	out := make([]PluginState, len(states))
+	for i, st := range states {
+		out[i] = PluginState{Plugin: st.Plugin, State: st.State}
+	}
+	return out
+}
+
+// RunPluginAction 实现 Actions 的插件动作。
+func (s AppSource) RunPluginAction(id, action string, args map[string]any) error {
+	return s.App.RunPluginAction(id, action, args)
+}
 
 // anchorsOf 把模型的锚定列表转成视图模型：每个可编辑列表的条目原文。
 func anchorsOf(f config.Field) []ListAnchor {
@@ -1220,4 +1230,4 @@ func (s AppSource) ListRemove(fieldID string, anchor, item int) error {
 	return s.App.ListRemove(fieldID, anchor, item)
 }
 
-func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending() }
+func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending(); s.App.RefreshPlugins() }

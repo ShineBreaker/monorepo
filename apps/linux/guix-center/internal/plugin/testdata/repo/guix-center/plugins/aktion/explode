@@ -1,0 +1,5 @@
+#!/bin/sh
+cat >/dev/null
+echo "boom" >&2
+echo "more detail"
+exit 3

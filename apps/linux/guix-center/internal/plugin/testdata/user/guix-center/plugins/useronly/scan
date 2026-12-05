@@ -1,0 +1,2 @@
+#!/bin/sh
+printf '{"sections":[{"id":"s","title":"S","kind":"rows","rows":[{"id":"u","title":"u"}]}]}\n'

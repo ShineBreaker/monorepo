@@ -5,6 +5,7 @@
 package gui
 
 import (
+	"github.com/shinebreaker/guix-center/internal/plugin"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -362,16 +363,17 @@ type Sectioned interface {
 	SectionCollections(id string) []Collection
 }
 
-// DotfilePackage 是一个 stow 包的视图模型。
-type DotfilePackage struct {
-	Name      string
-	Group     string
-	Complete  bool
-	Partial   bool
-	Missing   int
-	Conflicts []string
-	LinkCount int
-	FileCount int
+// PluginState is one discovered plugin with its latest scan. The pages read
+// the plugin package's own types: a plugin's report is its data, not the
+// interface's, so there is nothing to mirror.
+type PluginState struct {
+	Plugin plugin.Plugin
+	State  plugin.State
+}
+
+// Plugins is a Source with plugins to show.
+type Plugins interface {
+	Plugins() []PluginState
 }
 
 // Actions are what the pages trigger; a Source may implement it, and the
@@ -408,9 +410,8 @@ type Actions interface {
 	// SetReplicaField edits one field of a replica template.
 	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error
-	StowPackage(name string) error
-	UnstowPackage(name string) error
-	RefreshDotfiles()
+	// RunPluginAction calls one declared plugin action as a job.
+	RunPluginAction(id, action string, args map[string]any) error
 	ListInsert(fieldID string, anchor int, item string) error
 	ListRemove(fieldID string, anchor, item int) error
 	Write() error

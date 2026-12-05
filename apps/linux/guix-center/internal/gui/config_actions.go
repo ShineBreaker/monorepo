@@ -148,3 +148,9 @@ func (s *Shell) listRemove(fieldID string, anchor, item int) {
 		_ = a.ListRemove(fieldID, anchor, item)
 	}
 }
+
+func (s *Shell) runPluginAction(id, action string, args map[string]any) {
+	if a := s.act(); a != nil {
+		_ = a.RunPluginAction(id, action, args)
+	}
+}

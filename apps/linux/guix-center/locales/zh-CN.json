@@ -415,6 +415,22 @@
     "description": "机器引用字段的列表值占位"
   },
   "fieldMachineRefListSource": "列表值在机器档案源码里编辑",
+  "pluginScanFailed": "插件 scan 失败",
+  "@pluginScanFailed": {
+    "description": "插件页的失败标题"
+  },
+  "pluginRescan": "重新扫描",
+  "@pluginRescan": {
+    "description": "插件页失败时的重试按钮"
+  },
+  "pluginEmpty": "插件没有报告任何内容",
+  "@pluginEmpty": {
+    "description": "插件页的空状态标题"
+  },
+  "pluginEmptyHint": "scan 正常但 sections 为空，检查插件输出",
+  "@pluginEmptyHint": {
+    "description": "插件页空状态说明"
+  },
   "@fieldMachineRefListSource": {
     "description": "机器引用字段的列表值只读说明"
   },
