@@ -9,7 +9,7 @@ import (
 )
 
 // TestEventErrBanner 事件流错误必须上全局横幅；JobDone 错误不进横幅
-//（已在作业面板）；关闭按钮清掉横幅。
+// （已在作业面板）；关闭按钮清掉横幅。
 func TestEventErrBanner(t *testing.T) {
 	sh := New(fakeSource{})
 	tr := ui.NewTester(sh.View, 1208, 900)
