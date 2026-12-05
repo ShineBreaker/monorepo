@@ -17,3 +17,6 @@
 
 (define %system-extra-services
   (append %system-base-services %system-other-services))
+
+(define %system-all-services
+  (append %system-services %system-mixed-services))

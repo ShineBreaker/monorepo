@@ -176,12 +176,24 @@ func (s AppSource) Collections() []Collection {
 		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems {
 			continue
 		}
-		if col.IsAssembly || (col.Inline && !col.InlineAssembly) {
+		if !collectionVisible(col) {
 			continue // 纯装配层只是布线；被装配层包含的条目改由自身集合展示
 		}
 		out = append(out, s.collectionVM(col, installed))
 	}
 	return out
+}
+
+// collectionVisible reports whether a config page lists a collection. A
+// pure assembly is listed only when hiding it would lose entries, that is
+// when AssemblyCovered is false. An inline copy is shown when the
+// environment that includes it is a hidden assembly, and hidden when the
+// aggregate itself stays visible.
+func collectionVisible(col config.Collection) bool {
+	if col.IsAssembly && col.AssemblyCovered {
+		return false
+	}
+	return !(col.Inline && !col.InlineAssembly)
 }
 
 // collectionVM 把一个模型集合转成视图模型，packages/services/alist 各按
@@ -508,34 +520,98 @@ func (s AppSource) SectionFields(id string) []Field {
 	return out
 }
 
-// SectionCollections 是说明书标注的集合（含 alist 键值表）。
+// SectionCollections 是说明书标注的集合（含 alist 键值表），加上声明
+// 文件里未被其他板块认领的集合。内核板块因此能显示 %system-firmware 与
+// %system-kernel-arguments：后者没有自己的说明书条目，但和前者同在
+// lib/system/kernel.scm。只对 attach-to section 的板块补文件兄弟；内置
+// config 页已经列出全部集合，不重复。
 func (s AppSource) SectionCollections(id string) []Collection {
 	m := s.App.Model()
 	if m == nil {
 		return nil
 	}
-	var out []Collection
-	for _, col := range m.Collections {
-		if col.Descriptor != id || col.IsAssembly || (col.Inline && !col.InlineAssembly) {
-			continue
-		}
+	cols := sectionCollections(m, id)
+	out := make([]Collection, 0, len(cols))
+	for _, col := range cols {
 		out = append(out, s.collectionVM(col, installedNames(s.App.Snapshot())))
 	}
 	return out
 }
 
+// sectionCollections selects the collections a section page lists: those
+// the descriptor names, plus the unclaimed collections of the files those
+// declared collections live in. A file sibling with a descriptor of its
+// own belongs to that other board and is skipped. A config-attached
+// descriptor (the built-in software/services pages) gets no siblings: the
+// built-in page lists every collection already.
+func sectionCollections(m *config.Model, id string) []config.Collection {
+	if m == nil {
+		return nil
+	}
+	files := make(map[string]bool)
+	out := make([]config.Collection, 0)
+	for _, c := range m.Collections {
+		if c.Descriptor != id {
+			continue
+		}
+		files[c.File] = true
+		if collectionVisible(c) {
+			out = append(out, c)
+		}
+	}
+	if len(files) == 0 || !sectionAttach(m, id) {
+		return out
+	}
+	for _, c := range m.Collections {
+		if c.Descriptor != "" || !files[c.File] || !collectionVisible(c) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// sectionAttach reports whether a descriptor renders as its own board. A
+// descriptor the model does not know (synthetic tests) counts as a section.
+func sectionAttach(m *config.Model, id string) bool {
+	for _, mod := range m.Modules {
+		if mod.ID == id {
+			return mod.AttachTo != "config"
+		}
+	}
+	return true
+}
+
 // collectionSection finds the section a collection's field jump should
 // open. A descriptor collection names its own section; a collection in the
 // same file (for example %system-kernel-arguments next to the descriptor's
-// %system-firmware) inherits that file's section instead of falling back to
-// the domain page, which used to make the jump look like a no-op.
+// %system-firmware) inherits a section descriptor of that file instead of
+// falling back to the domain page, which used to make the jump look like a
+// no-op. A section descriptor wins over a config-attached one, so the
+// result does not depend on collection order.
 func collectionSection(m *config.Model, col config.Collection) string {
 	if col.Descriptor != "" {
 		return col.Descriptor
 	}
+	fallback := ""
 	for _, other := range m.Collections {
-		if other.File == col.File && other.Descriptor != "" {
+		if other.File != col.File || other.Descriptor == "" {
+			continue
+		}
+		if moduleAttach(m, other.Descriptor) == "section" {
 			return other.Descriptor
+		}
+		if fallback == "" {
+			fallback = other.Descriptor
+		}
+	}
+	return fallback
+}
+
+func moduleAttach(m *config.Model, id string) string {
+	for _, mod := range m.Modules {
+		if mod.ID == id {
+			return mod.AttachTo
 		}
 	}
 	return ""

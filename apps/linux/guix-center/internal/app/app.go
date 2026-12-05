@@ -418,13 +418,51 @@ func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine s
 }
 
 // RenameDefine renames a top-level define and every resolved reference
-// across the repository. The changes are staged; Write applies them.
-func (a *App) RenameDefine(file, oldName, newName string) error {
+// across the repository, including descriptor files. A rename rewrites
+// whole files, so it writes them immediately, as MoveServices does, and
+// drops the staged edits of every touched file: leaving two whole-file
+// changes for one file would make Write refuse the batch. The report names
+// the files skipped as unreadable or malformed.
+func (a *App) RenameDefine(file, oldName, newName string) (config.RenameReport, error) {
 	m := a.Model()
 	if m == nil {
-		return errs.ErrNotFound
+		return config.RenameReport{}, errs.ErrNotFound
 	}
-	return a.stage(m.RenameDefine(file, oldName, newName))
+	report, err := m.RenameDefineReport(file, oldName, newName)
+	if err != nil {
+		return config.RenameReport{}, err
+	}
+	if len(report.Changes) == 0 {
+		return report, nil
+	}
+	expected := map[string][32]byte{}
+	for path, f := range m.Files {
+		expected[path] = f.SHA256
+	}
+	if err := config.Write(m.Repo, report.Changes, expected); err != nil {
+		if errors.Is(err, errs.ErrChangedExternally) {
+			a.rereadAll()
+			a.emit(Event{Kind: Conflict, Err: err})
+		}
+		return config.RenameReport{}, err
+	}
+	touched := map[string]bool{}
+	for _, change := range report.Changes {
+		touched[change.File] = true
+	}
+	a.mu.Lock()
+	out := a.staged[:0]
+	for _, change := range a.staged {
+		if !touched[change.File] {
+			out = append(out, change)
+		}
+	}
+	a.staged = out
+	a.mu.Unlock()
+	a.rereadAll()
+	a.RefreshPending()
+	a.emit(Event{Kind: StagedChanged})
+	return report, nil
 }
 
 // ReplaceSnippet 用编辑后的整段 define 替换集合的源码；校验在 config 层。

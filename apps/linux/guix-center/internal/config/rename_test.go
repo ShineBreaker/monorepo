@@ -5,12 +5,16 @@
 package config
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // TestRenameDefine rewrites the define and every resolved reference across
-// files, leaves a let-bound shadow alone, and leaves comment prose alone.
+// files, leaves a let-bound shadow alone, leaves comment prose alone, and
+// keeps quoted/quasiquoted/gexp data untouched.
 func TestRenameDefine(t *testing.T) {
 	m := mustLoad(t, "testdata/rename")
 	changes, err := m.RenameDefine("modules/system/web.scm", "%web-services", "%frontend-services")
@@ -22,8 +26,15 @@ func TestRenameDefine(t *testing.T) {
 	if _, err := after.Collection("modules/system/web.scm#%web-services"); err == nil {
 		t.Error("old collection still exists")
 	}
-	if _, err := after.Collection("modules/system/web.scm#%frontend-services"); err != nil {
-		t.Errorf("new collection missing: %v", err)
+	renamed, err := after.Collection("modules/system/web.scm#%frontend-services")
+	if err != nil {
+		t.Fatalf("new collection missing: %v", err)
+	}
+	if renamed.Descriptor != "web" {
+		t.Errorf("descriptor = %q, want web (说明书引用没有跟着改)", renamed.Descriptor)
+	}
+	for _, issue := range after.Issues {
+		t.Errorf("reload issue: %s: %s", issue.File, issue.Message)
 	}
 	assembly := string(after.Files["modules/system/assembly.scm"].Data)
 	if !strings.Contains(assembly, "(append %frontend-services %other-services)") {
@@ -39,14 +50,44 @@ func TestRenameDefine(t *testing.T) {
 	if !strings.Contains(string(after.Files["modules/system/web.scm"].Data), "旧名") {
 		t.Error("comment was rewritten")
 	}
+	// Quoted data, quasiquote data and gexp template symbols are not host
+	// references; only the , unquote and #$ ungexp inside them follow.
+	quoted := string(after.Files["modules/system/quoted.scm"].Data)
+	for _, want := range []string{
+		"(list '%web-services",
+		"`(%web-services ,%frontend-services)",
+		"#~(list %web-services #$%frontend-services)",
+		"(let ((%web-services 1)) %web-services)",
+	} {
+		if !strings.Contains(quoted, want) {
+			t.Errorf("quoted fixture lost %q:\n%s", want, quoted)
+		}
+	}
+	if !strings.HasSuffix(strings.TrimSpace(quoted), "%frontend-services))") {
+		t.Errorf("final code reference not renamed:\n%s", quoted)
+	}
+	descriptor := ""
 	unused := false
 	for _, change := range changes {
+		if change.File == "guix-center/modules/web/module.scm" {
+			descriptor = string(change.New)
+		}
 		if change.File == "unused.scm" {
 			unused = true
-			if !strings.Contains(string(change.New), "%frontend-services") {
-				t.Errorf("unloaded reference not renamed:\n%s", change.New)
+			text := string(change.New)
+			if !strings.Contains(text, "(define %unused-reference %frontend-services)") {
+				t.Errorf("unloaded reference not renamed:\n%s", text)
+			}
+			if !strings.Contains(text, "(define %unused-quoted '%web-services)") {
+				t.Errorf("quoted datum in an unloaded file was rewritten:\n%s", text)
 			}
 		}
+	}
+	if descriptor == "" {
+		t.Fatalf("descriptor file was not rewritten: %+v", changes)
+	}
+	if !strings.Contains(descriptor, "(define '%frontend-services)") || strings.Contains(descriptor, "(define '%web-services)") {
+		t.Errorf("descriptor define entry not renamed:\n%s", descriptor)
 	}
 	if !unused {
 		t.Error("unloaded .scm file was not scanned")
@@ -59,6 +100,45 @@ func TestRenameDefine(t *testing.T) {
 	}
 	if !foundSummary {
 		t.Errorf("no change reports the comment mention: %+v", changes)
+	}
+}
+
+// TestRenameDefineSkipsBrokenFile keeps one malformed .scm from blocking the
+// whole rename: the file is reported in Skipped and every other reference is
+// still rewritten.
+func TestRenameDefineSkipsBrokenFile(t *testing.T) {
+	m := mustLoad(t, "testdata/rename")
+	report, err := m.RenameDefineReport("modules/system/web.scm", "%web-services", "%frontend-services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Skipped) != 1 || report.Skipped[0].File != "broken.scm" {
+		t.Fatalf("Skipped = %+v, want broken.scm", report.Skipped)
+	}
+	if report.Skipped[0].Reason == "" {
+		t.Error("skipped file has no reason")
+	}
+	for _, change := range report.Changes {
+		if change.File == "broken.scm" {
+			t.Errorf("broken file produced a change: %+v", change)
+		}
+	}
+	if report.References == 0 || report.Comments == 0 {
+		t.Errorf("report counts = refs %d comments %d", report.References, report.Comments)
+	}
+}
+
+// TestRenameDefineRequiresColumnZero refuses to rewrite a top-level define
+// that does not follow the column-0 layout discipline.
+func TestRenameDefineRequiresColumnZero(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir+"/config.scm", `(use-modules (gnu))
+  (define %a-services
+    (list (service a-service-type)))
+`)
+	m := mustLoad(t, dir)
+	if _, err := m.RenameDefine("config.scm", "%a-services", "%b-services"); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Errorf("indented define rename err = %v, want ErrUnsupportedShape", err)
 	}
 }
 
