@@ -10,12 +10,12 @@
 package main
 
 import (
-	"strings"
 	"flag"
 	"fmt"
 	"image/png"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 

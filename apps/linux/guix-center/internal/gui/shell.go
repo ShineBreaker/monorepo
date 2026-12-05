@@ -79,7 +79,6 @@ func (s *Shell) OpenRegisterDialog() {
 	s.openRegisterDialog()
 }
 
-
 func New(src Source) *Shell {
 	if src == nil {
 		src = fakeSource{}
