@@ -145,8 +145,11 @@ func (s *Shell) sidebar(c *ui.Context) {
 						sections := sec.Sections()
 						sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
 						for _, sect := range sections {
-							if sect.Icon == "package" || sect.ID == "software" {
-								continue // 内置板块的说明书不重复出现
+							// 内置板块同名的说明书只补充注解不重复出现：
+							// 它们的集合在内置页已有各自的展示位。
+							switch sect.ID {
+							case "software", "services", "system", "network", "desktop", "dotfiles", "files":
+								continue
 							}
 							ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
 						}

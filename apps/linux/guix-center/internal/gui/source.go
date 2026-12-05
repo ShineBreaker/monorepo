@@ -850,8 +850,13 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 // fieldVM projects a configuration field onto the page, including the
 // machine-reference metadata W28/W29 added.
 func fieldVM(f config.Field) Field {
+	// 合成字段（静态展开的 subvol/bind 记录）没有 Path，标题退化用 Title。
+	fallback := f.Title
+	if len(f.Path) > 0 {
+		fallback = orDefault(fallback, f.Path[len(f.Path)-1])
+	}
 	return Field{
-		ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc,
+		ID: f.ID, Title: orDefault(fallback, f.ID), Doc: f.Doc,
 		Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
 		Opaque: f.Opaque, Append: f.Append, Anchors: anchorsOf(f),
 		Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite,
