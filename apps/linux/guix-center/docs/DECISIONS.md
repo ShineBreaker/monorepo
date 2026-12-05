@@ -65,3 +65,11 @@
 
 防线是文档而不是机制：本文件、`docs/SPEC.md` 与仓库说明书注释写明纪律——配置仓库永不推送；任何 mirror 推送或显式推送 `refs/guix-center/*` 等于公开全部历史快照。否决的三条机制路：自动写 git config 限制 push refspec 侵入用户配置且挡不住命令行直推；快照时检测并排除密钥文件违背「快照范围=受管文件全集」且让密钥文件上的编辑失去 undo；密钥文件加密存储属于配置仓库自身的设计，不在本程序范围。
 
+
+## A-21 modify-services 的呈现模型（2026-12-05，用户裁决）
+
+`(modify-services BASE CLAUSE…)` define 建模为独立集合类型，编辑面是子句而不是条目：`(delete TYPE)` 子句的逆操作是恢复，一键恢复就是从源码删掉这行 delete（最小字节删除），类型回到隐式基准集合——与「在=启用，不在=没有」同一精神；`(TYPE config => VALUE)` 子句的普通记录构造器按服务条目的字段规则内联编辑，非记录形状（过程调用等）只读走代码片段。子句形状不在词表内整个 define 拒收，半解析比不解析更危险：界面会漏掉它认不出的子句。
+
+隐式基准（%base-services、%desktop-services）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：%base-services 是静态 list，desktop-services-for-system 的 cons* 主体逐参数读取，架构条件项（if 分支）标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
+
+checkout 定位不开 shell：`.git/HEAD` 与 loose/packed refs 手工 walk。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels`/`Repo.Lock`），真机的频道文件在 `source/`。
