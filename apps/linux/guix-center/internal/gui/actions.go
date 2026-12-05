@@ -71,6 +71,17 @@ func (s *Shell) rollback() {
 	}
 }
 
+// confirmRestore 是恢复确认后的动作：同步写，几十毫秒量级，
+// 出错上横幅。
+func (s *Shell) confirmRestore() {
+	if a := s.act(); a != nil {
+		s.deploy.restoreErr = nil
+		if err := a.RestoreTo(s.deploy.restoreHash); err != nil {
+			s.deploy.restoreErr = err
+		}
+	}
+}
+
 func (s *Shell) confirmRollback() {
 	if a := s.act(); a != nil {
 		_, _ = a.RollBack(s.deploy.layer, s.rollbackTo)

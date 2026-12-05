@@ -19,8 +19,11 @@ type deployState struct {
 	history   ui.ListState
 	compareA  int
 	compareB  int
-	commitMsg string
-	splitPct  float32
+	commitMsg   string
+	splitPct    float32
+	restoreOpen bool
+	restoreHash string
+	restoreErr  error
 }
 
 var deployTabs = []struct{ id, path string }{
@@ -214,7 +217,9 @@ func (s *Shell) tabHistory(c *ui.Context) {
 	rows := s.src.History(s.deploy.layer)
 	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 110}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
 	s.deploy.history.Selected = &s.deploy.compareB
-	ui.Column(c).Grow(1).FillHeight().Gap(12).Children(func() {
+	ui.Scroll(c).Fill().Children(func() {
+	ui.Column(c).Grow(1).FillWidth().Gap(12).Children(func() {
+		s.editHistoryCard(c)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			layer := locales.LayerName(s.deploy.layer)
 			if ui.Select(c, &layer, []string{locales.LayerName("system"), locales.LayerName("home")}).Changed() {
@@ -249,9 +254,70 @@ func (s *Shell) tabHistory(c *ui.Context) {
 			case 3:
 				ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 			}
-		}).FillWidth().Grow(1).MinHeight(160)
+		}).FillWidth().MinHeight(160)
 		desc(c, locales.HistoryHint())
 	})
+	})
+}
+
+// editHistoryCard 是编辑历史区：快照链逐条列出，每条可恢复。
+// 恢复走确认框；恢复本身入链，误恢复可以再恢复回来。
+func (s *Shell) editHistoryCard(c *ui.Context) {
+	t := c.Theme()
+	snaps, err := s.src.Snapshots()
+	sectionTitle(c, locales.SectionEditHistory())
+	desc(c, locales.EditHistoryHint())
+	if err != nil {
+		card(c, "", "", func() {
+			ui.Text(c, locales.EditHistoryError()+": "+err.Error()).FontSize(13).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if s.deploy.restoreErr != nil {
+		card(c, "", "", func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, s.deploy.restoreErr.Error()).FontSize(13).TextColor(t.Danger).Wrap()
+				})
+				if textButton(c, "×").Clicked() {
+					s.deploy.restoreErr = nil
+				}
+			})
+		})
+	}
+	if len(snaps) == 0 {
+		emptyState(c, iconClock, locales.NoEditHistory(), locales.NoEditHistoryHint())
+		return
+	}
+	const shown = 50
+	count := len(snaps)
+	if count > shown {
+		count = shown
+	}
+	card(c, "", "", func() {
+		ui.Column(c).FillWidth().Children(func() {
+			for i := 0; i < count; i++ {
+				sn := snaps[i]
+				hash := sn.Hash
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(6, 4, 6, 4).Children(func() {
+					ui.Text(c, sn.When.Format("01-02 15:04")).FontSize(12).TextColor(t.TextMuted).Width(90)
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						ui.Text(c, sn.Subject).FontSize(13).SingleLine()
+					})
+					if tonalButton(c, locales.ActionRestore()).Clicked() {
+						s.deploy.restoreHash = hash
+						s.deploy.restoreOpen = true
+					}
+				})
+				if i < count-1 {
+					ui.Divider(c)
+				}
+			}
+		})
+	})
+	if len(snaps) > shown {
+		desc(c, itoa(len(snaps)-shown)+" 条更早的记录未显示")
+	}
 }
 
 // tabChannels: the channels table and the two actions.

@@ -49,6 +49,13 @@ type RecentJob struct {
 }
 
 // HistoryRow is one generation.
+// SnapshotEntry is one point of the edit history chain.
+type SnapshotEntry struct {
+	Hash    string
+	Subject string
+	When    time.Time
+}
+
 type HistoryRow struct {
 	Number   int
 	Time     time.Time
@@ -281,6 +288,8 @@ type Settings struct {
 type Source interface {
 	Overview() Overview
 	History(layer string) []HistoryRow
+	// Snapshots lists the edit history chain, newest first.
+	Snapshots() ([]SnapshotEntry, error)
 	Channels() []ChannelRow
 	Changes() []ChangeEntry
 	Collections() []Collection
@@ -379,6 +388,9 @@ type Actions interface {
 	Commit(message string) (string, error)
 	Discard(paths ...string) error
 	RollBack(layer string, to int) (string, error)
+	// RestoreTo returns the managed files to one snapshot of the edit
+	// history chain.
+	RestoreTo(hash string) error
 	GC() (string, error)
 	Prune() (string, error)
 	Refresh()

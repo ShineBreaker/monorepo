@@ -266,6 +266,16 @@ func (msgs Messages) ActionRemove() string {
 	return Catalog.Format(msgs.locale, "actionRemove", nil)
 }
 
+// ActionRestore says "恢复"
+// in the language the app shows.
+func ActionRestore() string { return In(i18n.Locale()).ActionRestore() }
+
+// ActionRestore says "恢复"
+// in the language of msgs.
+func (msgs Messages) ActionRestore() string {
+	return Catalog.Format(msgs.locale, "actionRestore", nil)
+}
+
 // ActionRollback says "回滚到此代"
 // in the language the app shows.
 func ActionRollback() string { return In(i18n.Locale()).ActionRollback() }
@@ -950,6 +960,26 @@ func DotfilesUndeploy() string { return In(i18n.Locale()).DotfilesUndeploy() }
 // unstow 这个包
 func (msgs Messages) DotfilesUndeploy() string {
 	return Catalog.Format(msgs.locale, "dotfilesUndeploy", nil)
+}
+
+// EditHistoryError says "读取编辑历史失败"
+// in the language the app shows.
+func EditHistoryError() string { return In(i18n.Locale()).EditHistoryError() }
+
+// EditHistoryError says "读取编辑历史失败"
+// in the language of msgs.
+func (msgs Messages) EditHistoryError() string {
+	return Catalog.Format(msgs.locale, "editHistoryError", nil)
+}
+
+// EditHistoryHint says "每次编辑自动留档。恢复到任意一版，误操作随时可回。"
+// in the language the app shows.
+func EditHistoryHint() string { return In(i18n.Locale()).EditHistoryHint() }
+
+// EditHistoryHint says "每次编辑自动留档。恢复到任意一版，误操作随时可回。"
+// in the language of msgs.
+func (msgs Messages) EditHistoryHint() string {
+	return Catalog.Format(msgs.locale, "editHistoryHint", nil)
 }
 
 // ElevationName says "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}"
@@ -1986,6 +2016,26 @@ func (msgs Messages) NoCollections() string {
 	return Catalog.Format(msgs.locale, "noCollections", nil)
 }
 
+// NoEditHistory says "还没有编辑历史"
+// in the language the app shows.
+func NoEditHistory() string { return In(i18n.Locale()).NoEditHistory() }
+
+// NoEditHistory says "还没有编辑历史"
+// in the language of msgs.
+func (msgs Messages) NoEditHistory() string {
+	return Catalog.Format(msgs.locale, "noEditHistory", nil)
+}
+
+// NoEditHistoryHint says "第一次修改配置后，这里会留下记录"
+// in the language the app shows.
+func NoEditHistoryHint() string { return In(i18n.Locale()).NoEditHistoryHint() }
+
+// NoEditHistoryHint says "第一次修改配置后，这里会留下记录"
+// in the language of msgs.
+func (msgs Messages) NoEditHistoryHint() string {
+	return Catalog.Format(msgs.locale, "noEditHistoryHint", nil)
+}
+
 // NoFields says "这一组没有可编辑的字段。"
 // in the language the app shows.
 func NoFields() string { return In(i18n.Locale()).NoFields() }
@@ -2296,6 +2346,36 @@ func (msgs Messages) RepoState(n int) string {
 	return Catalog.Format(msgs.locale, "repoState", map[string]any{"n": n})
 }
 
+// RestoreConfirm says "恢复"
+// in the language the app shows.
+func RestoreConfirm() string { return In(i18n.Locale()).RestoreConfirm() }
+
+// RestoreConfirm says "恢复"
+// in the language of msgs.
+func (msgs Messages) RestoreConfirm() string {
+	return Catalog.Format(msgs.locale, "restoreConfirm", nil)
+}
+
+// RestoreMessage says "配置文件将回到这一版的样子。恢复本身也会留档，随时可以再恢复回来。"
+// in the language the app shows.
+func RestoreMessage() string { return In(i18n.Locale()).RestoreMessage() }
+
+// RestoreMessage says "配置文件将回到这一版的样子。恢复本身也会留档，随时可以再恢复回来。"
+// in the language of msgs.
+func (msgs Messages) RestoreMessage() string {
+	return Catalog.Format(msgs.locale, "restoreMessage", nil)
+}
+
+// RestoreTitle says "恢复到此版本"
+// in the language the app shows.
+func RestoreTitle() string { return In(i18n.Locale()).RestoreTitle() }
+
+// RestoreTitle says "恢复到此版本"
+// in the language of msgs.
+func (msgs Messages) RestoreTitle() string {
+	return Catalog.Format(msgs.locale, "restoreTitle", nil)
+}
+
 // RollbackConfirm says "回滚"
 // in the language the app shows.
 //
@@ -2386,6 +2466,16 @@ func SectionConfigDiff() string { return In(i18n.Locale()).SectionConfigDiff() }
 // in the language of msgs.
 func (msgs Messages) SectionConfigDiff() string {
 	return Catalog.Format(msgs.locale, "sectionConfigDiff", nil)
+}
+
+// SectionEditHistory says "编辑历史"
+// in the language the app shows.
+func SectionEditHistory() string { return In(i18n.Locale()).SectionEditHistory() }
+
+// SectionEditHistory says "编辑历史"
+// in the language of msgs.
+func (msgs Messages) SectionEditHistory() string {
+	return Catalog.Format(msgs.locale, "sectionEditHistory", nil)
 }
 
 // SectionElevation says "提权"

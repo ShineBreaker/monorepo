@@ -145,6 +145,21 @@ func (s *Shell) rollbackDialog(c *ui.Context) {
 	}
 }
 
+// restoreDialog 确认恢复到编辑历史的一个点。恢复本身入链，
+// 确认框的文案就把这层可逆性说死。
+func (s *Shell) restoreDialog(c *ui.Context) {
+	if !s.deploy.restoreOpen {
+		return
+	}
+	switch ui.AlertDialog(c, &s.deploy.restoreOpen,
+		locales.RestoreTitle(),
+		locales.RestoreMessage(),
+		locales.PasswordCancel(), locales.RestoreConfirm()) {
+	case 1:
+		s.confirmRestore()
+	}
+}
+
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
 func (s *Shell) packageDialog(c *ui.Context) {
 	if !s.config.detailOpen {

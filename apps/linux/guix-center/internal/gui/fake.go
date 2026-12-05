@@ -123,6 +123,15 @@ func (f fakeSource) Search(kind, query string) []CatalogResult {
 	}
 }
 
+func (f fakeSource) Snapshots() ([]SnapshotEntry, error) {
+	now := time.Now()
+	return []SnapshotEntry{
+		{Hash: "aaaa1111bbbb2222", Subject: "添加 ripgrep 到 基础软件", When: now.Add(-10 * time.Minute)},
+		{Hash: "cccc3333dddd4444", Subject: "设置 kernel-arguments", When: now.Add(-time.Hour)},
+		{Hash: "eeee5555ffff6666", Subject: "初始状态", When: now.Add(-2 * time.Hour)},
+	}, nil
+}
+
 func (f fakeSource) Jobs() []JobLine { return nil }
 func (f fakeSource) PackageDetails(name string) *PackageInfo {
 	return &PackageInfo{

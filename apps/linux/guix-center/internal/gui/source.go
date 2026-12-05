@@ -121,6 +121,22 @@ func lastN(lines []string, n int) []string {
 	return lines[len(lines)-n:]
 }
 
+// Snapshots 投影编辑历史链。
+func (s AppSource) Snapshots() ([]SnapshotEntry, error) {
+	entries, err := s.App.Snapshots()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SnapshotEntry, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, SnapshotEntry{Hash: e.Hash, Subject: e.Subject, When: e.When})
+	}
+	return out, nil
+}
+
+// RestoreTo 恢复到编辑历史链的一个点。
+func (s AppSource) RestoreTo(hash string) error { return s.App.RestoreTo(hash) }
+
 func (s AppSource) History(layer string) []HistoryRow {
 	snap := s.App.Snapshot()
 	if snap == nil {
