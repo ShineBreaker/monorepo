@@ -1139,12 +1139,12 @@ func (s AppSource) AddService(coll, module, name string, needsConfig bool) error
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
-func (s AppSource) AddString(coll, item string) error    { return s.App.AddString(coll, item) }
+func (s AppSource) AddString(coll, item string) error   { return s.App.AddString(coll, item) }
 func (s AppSource) SetReplicaField(collID, configType, field, value string) error {
 	return s.App.SetReplicaField(collID, configType, field, value)
 }
-func (s AppSource) SetToggle(id string, on bool) error  { return s.App.SetToggle(id, on) }
-func (s AppSource) SetField(id, value string) error     { return s.App.SetField(id, value) }
+func (s AppSource) SetToggle(id string, on bool) error { return s.App.SetToggle(id, on) }
+func (s AppSource) SetField(id, value string) error    { return s.App.SetField(id, value) }
 
 // SetServiceField 是 Actions 的接口实现。
 func (s AppSource) SetServiceField(collID string, index int, configType, field, value string) error {
