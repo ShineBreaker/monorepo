@@ -37,9 +37,6 @@
       }
     }
   },
-  "@discardOne": {
-    "description": "undo one staged change"
-  },
   "@domainClassified": {
     "description": "marks an entry already shown on a domain page"
   },
@@ -283,12 +280,6 @@
   "@snippetNoSource": {
     "description": "shown when a snippet cannot be applied"
   },
-  "@stagedCount": {
-    "description": "staging strip count"
-  },
-  "@stagedHint": {
-    "description": "staging strip hint"
-  },
   "@systemGeneration": {
     "placeholders": {
       "n": {
@@ -359,7 +350,6 @@
   "colVersion": "Version",
   "collectionEmpty": "This collection is empty.",
   "configDiffHint": "The bundle as it would be built now against the current generation's configuration.scm.",
-  "discardOne": "Undo",
   "domainClassified": "in {domain}",
   "domainClassifyDesktop": "Classify into desktop",
   "domainClassifyNetwork": "Classify into network",
@@ -521,8 +511,6 @@
   "snippetHint": "Edit the whole define, then apply. It must stay one define with the same name.",
   "snippetInvalid": "Snippet not written",
   "snippetNoSource": "Write channel not connected (a program defect, not your setup).",
-  "stagedCount": "{count, plural, one {# change pending write} other {# changes pending write}}",
-  "stagedHint": "Changes are in memory; they reach the config files once written.",
   "statusNoRepo": "No config repository open",
   "statusUpToDate": "Up to date",
   "storeFree": "free space",

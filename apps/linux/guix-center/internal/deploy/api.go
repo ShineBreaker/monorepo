@@ -159,6 +159,33 @@ func (g Git) Commit(ctx context.Context, message string) (string, error) {
 	return commit(g, ctx, message)
 }
 
+// Snapshot writes the working-tree bytes of files as one commit onto the
+// snapshot chain refs/guix-center/history, a ref the user's branches, log
+// and push never see. The user's index and HEAD stay untouched: the tree
+// is built on a temporary index. A file missing from the disk is skipped,
+// which is how deletions enter the chain. It returns the new commit's
+// hash, or an empty string when nothing was snapshotted.
+func (g Git) Snapshot(ctx context.Context, files []string, summary string) (string, error) {
+	return snapshotFiles(g, ctx, files, summary)
+}
+
+// History lists the snapshot chain, newest first. n < 0 means all.
+func (g Git) History(ctx context.Context, n int) ([]Commit, error) { return historyList(g, ctx, n) }
+
+// HistoryFiles lists the files one snapshot carries.
+func (g Git) HistoryFiles(ctx context.Context, hash string) ([]string, error) {
+	return historyFileList(g, ctx, hash)
+}
+
+// HistoryFile reads one file's bytes out of a snapshot.
+func (g Git) HistoryFile(ctx context.Context, hash, path string) ([]byte, error) {
+	return historyFileBytes(g, ctx, hash, path)
+}
+
+// HistoryTip is the snapshot chain's current head commit, empty before
+// the first snapshot.
+func (g Git) HistoryTip(ctx context.Context) string { return historyTip(g, ctx) }
+
 // Log lists the last n commits: hash, subject, author time.
 func (g Git) Log(ctx context.Context, n int) ([]Commit, error) { return logOf(g, ctx, n) }
 

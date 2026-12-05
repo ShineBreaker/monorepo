@@ -294,8 +294,6 @@ type Source interface {
 	File(path string) (string, string)
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
-	// Staged lists the changes in memory, not written yet.
-	Staged() []StagedEntry
 	// ServiceFields lists the configuration fields of one service entry
 	// in one collection (index across groups), nil when it has no
 	// configuration or is not written yet. A bare entry with a channel
@@ -338,13 +336,6 @@ type PackageInfo struct {
 	License     string
 	BuildSystem string
 	Inputs      []string
-}
-
-// StagedEntry is one memory change the staging strip shows.
-type StagedEntry struct {
-	File    string
-	Summary string
-	Key     string // File+Source, for discarding
 }
 
 // Section 是一个说明书声明的板块：侧栏一项，页面由字段、键值表
@@ -418,6 +409,4 @@ type Actions interface {
 	RunPluginAction(id, action string, args map[string]any) error
 	ListInsert(fieldID string, anchor int, item string) error
 	ListRemove(fieldID string, anchor, item int) error
-	Write() error
-	DiscardStaged(key string)
 }

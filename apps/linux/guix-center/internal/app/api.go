@@ -36,7 +36,6 @@ type EventKind uint8
 
 const (
 	ModelLoaded    EventKind = iota // repository loaded or reread
-	StagedChanged                   // changes staged, written or discarded
 	SnapshotReady                   // live state collected
 	PendingReady                    // pending diff computed
 	JobLines                        // a job produced output
@@ -56,7 +55,6 @@ type App struct {
 	mu               sync.Mutex
 	repo             *config.Repo
 	model            *config.Model
-	staged           []config.Change
 	snapshot         *guixstate.Snapshot
 	pending          deploy.Pending
 	jobs             map[string]*Job

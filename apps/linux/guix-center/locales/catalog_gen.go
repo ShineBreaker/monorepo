@@ -678,20 +678,6 @@ func (msgs Messages) ConfigDiffHint() string {
 	return Catalog.Format(msgs.locale, "configDiffHint", nil)
 }
 
-// DiscardOne says "撤销"
-// in the language the app shows.
-//
-// 撤销单条暂存
-func DiscardOne() string { return In(i18n.Locale()).DiscardOne() }
-
-// DiscardOne says "撤销"
-// in the language of msgs.
-//
-// 撤销单条暂存
-func (msgs Messages) DiscardOne() string {
-	return Catalog.Format(msgs.locale, "discardOne", nil)
-}
-
 // DomainClassified says "已在{domain}"
 // in the language the app shows.
 //
@@ -2604,34 +2590,6 @@ func SnippetNoSource() string { return In(i18n.Locale()).SnippetNoSource() }
 // 代码片段无法应用时的提示
 func (msgs Messages) SnippetNoSource() string {
 	return Catalog.Format(msgs.locale, "snippetNoSource", nil)
-}
-
-// StagedCount says "{count, plural, other {# 处待写入}}"
-// in the language the app shows.
-//
-// 暂存条的数量
-func StagedCount(count int) string { return In(i18n.Locale()).StagedCount(count) }
-
-// StagedCount says "{count, plural, other {# 处待写入}}"
-// in the language of msgs.
-//
-// 暂存条的数量
-func (msgs Messages) StagedCount(count int) string {
-	return Catalog.Format(msgs.locale, "stagedCount", map[string]any{"count": count})
-}
-
-// StagedHint says "改动还在内存里，写入后才进配置文件。"
-// in the language the app shows.
-//
-// 暂存条说明
-func StagedHint() string { return In(i18n.Locale()).StagedHint() }
-
-// StagedHint says "改动还在内存里，写入后才进配置文件。"
-// in the language of msgs.
-//
-// 暂存条说明
-func (msgs Messages) StagedHint() string {
-	return Catalog.Format(msgs.locale, "stagedHint", nil)
 }
 
 // StatusNoRepo says "尚未打开配置仓库"

@@ -11,10 +11,10 @@ import (
 	"testing"
 )
 
-// TestRenameDefineWritesAndDropsStaged pins the whole-file write rule: a
-// rename writes immediately, like MoveServices, and drops the staged edits
-// of the files it rewrites. A staged edit of another file survives.
-func TestRenameDefineWritesAndDropsStaged(t *testing.T) {
+// TestRenameDefineWritesAndKeepsEdits pins the direct-write rule: earlier
+// edits are already on the disk when a rename lands, so the rename keeps
+// them. nginx-service-type was added before the rename and survives it.
+func TestRenameDefineWritesAndKeepsEdits(t *testing.T) {
 	root := writeFixture(t)
 	a := New()
 	a.settings.RepoPath = root
@@ -35,7 +35,6 @@ func TestRenameDefineWritesAndDropsStaged(t *testing.T) {
 	if len(report.Changes) == 0 {
 		t.Fatal("rename made no changes")
 	}
-	// The rename wrote the file; the staged service edit for it is gone.
 	data, err := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +46,15 @@ func TestRenameDefineWritesAndDropsStaged(t *testing.T) {
 	if strings.Contains(text, "(define %services-base") {
 		t.Errorf("old define still on disk:\n%s", text)
 	}
-	if strings.Contains(text, "nginx-service-type") {
-		t.Errorf("staged service edit was written instead of dropped:\n%s", text)
+	if !strings.Contains(text, "nginx-service-type") {
+		t.Errorf("earlier edit lost by the rename:\n%s", text)
 	}
-	staged := a.Staged()
-	if len(staged) != 1 || staged[0].File != "modules/packages/base.scm" {
-		t.Fatalf("staged = %+v, want only the package edit", staged)
+	pkgs, err := os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pkgs), "ripgrep") {
+		t.Errorf("package edit missing:\n%s", pkgs)
 	}
 	if m := a.Model(); m == nil {
 		t.Fatal("no model after rename")

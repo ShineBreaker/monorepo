@@ -123,8 +123,7 @@ func (f fakeSource) Search(kind, query string) []CatalogResult {
 	}
 }
 
-func (f fakeSource) Jobs() []JobLine       { return nil }
-func (f fakeSource) Staged() []StagedEntry { return nil }
+func (f fakeSource) Jobs() []JobLine { return nil }
 func (f fakeSource) PackageDetails(name string) *PackageInfo {
 	return &PackageInfo{
 		Name: name, Version: "15.2.0", Channel: "guix", Module: "gnu packages rust-apps",

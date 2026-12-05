@@ -12,6 +12,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -188,68 +189,12 @@ func (a *App) Open(path string) error {
 	}
 	a.mu.Lock()
 	a.repo, a.model = repo, model
-	a.staged = nil
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
 	a.RefreshPending()
 	a.GitStatus()
 	a.RefreshIndexes()
 	a.RefreshPlugins()
-	return nil
-}
-
-// Staged lists the changes not written yet.
-func (a *App) Staged() []config.Change {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]config.Change(nil), a.staged...)
-}
-
-// Discard drops one staged change.
-func (a *App) Discard(change config.Change) {
-	a.mu.Lock()
-	out := a.staged[:0]
-	for _, ch := range a.staged {
-		if ch.File != change.File || ch.Source != change.Source {
-			out = append(out, ch)
-		}
-	}
-	a.staged = out
-	a.mu.Unlock()
-	a.emit(Event{Kind: StagedChanged})
-}
-
-// StageDiff is the diff of one staged change against the file on disk.
-func (a *App) StageDiff(change config.Change) string {
-	return deploy.Diff(change.Old, change.New, 3)
-}
-
-// Write writes every staged change atomically.
-func (a *App) Write() error {
-	a.mu.Lock()
-	changes := append([]config.Change(nil), a.staged...)
-	model := a.model
-	a.mu.Unlock()
-	if model == nil || len(changes) == 0 {
-		return nil
-	}
-	expected := map[string][32]byte{}
-	for path, f := range model.Files {
-		expected[path] = f.SHA256
-	}
-	if err := config.Write(model.Repo, changes, expected); err != nil {
-		if errors.Is(err, errs.ErrChangedExternally) {
-			a.rereadAll()
-			a.emit(Event{Kind: Conflict, Err: err})
-		}
-		return err
-	}
-	a.mu.Lock()
-	a.staged = nil
-	a.mu.Unlock()
-	a.rereadAll()
-	a.RefreshPending()
-	a.emit(Event{Kind: StagedChanged})
 	return nil
 }
 
@@ -273,169 +218,21 @@ func (a *App) rereadAll() {
 	a.emit(Event{Kind: ModelLoaded})
 }
 
-// stage records changes from the model, replacing an older change of the
-// same file and source.
-func (a *App) stage(changes []config.Change, err error) error {
+// apply writes the changes to the disk at once, snapshots the repository's
+// managed files onto the history chain, and rereads the model. Editing is
+// writing: there is no staging, the history chain is the undo journal.
+// A write failure leaves the disk untouched (config.Write is atomic per
+// file) and nothing is snapshotted.
+func (a *App) apply(changes []config.Change, err error) error {
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	for _, ch := range changes {
-		replaced := false
-		for i, old := range a.staged {
-			if old.File == ch.File && old.Source == ch.Source {
-				a.staged[i] = ch
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			a.staged = append(a.staged, ch)
-		}
+	if len(changes) == 0 {
+		return nil
 	}
-	a.mu.Unlock()
-	a.emit(Event{Kind: StagedChanged})
-	return nil
-}
-
-func (a *App) AddPackage(collID, spec string) error {
 	m := a.Model()
 	if m == nil {
 		return errs.ErrNotFound
-	}
-	return a.stage(m.AddPackage(collID, spec))
-}
-
-func (a *App) AddService(collID, module, name string, needsConfig bool) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.AddService(collID, module, name, needsConfig))
-}
-
-func (a *App) AddChannel(snippet string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.AddChannel(snippet))
-}
-
-func (a *App) RemoveItem(collID string, i int) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.RemoveItem(collID, i))
-}
-
-func (a *App) SetToggle(id string, on bool) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetToggle(id, on))
-}
-
-func (a *App) SetField(id, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetField(id, value))
-}
-
-// AddString 向字符串集合或副本集合的实例清单追加一项。
-func (a *App) AddString(collID, item string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.AddString(collID, item))
-}
-
-// SetReplicaField 编辑循环生成集合的模板字段（作用于全部实例）。
-func (a *App) SetReplicaField(collID, configType, field, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetReplicaField(collID, configType, field, value))
-}
-
-// SetServiceField edits one field of one service entry, inserting the
-// field or creating the configuration record when it is not there yet.
-func (a *App) SetServiceField(collID string, index int, configType, field, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetServiceField(collID, index, configType, field, value))
-}
-
-// ListInsert 向 append 形状字段的锚定列表插入一个条目（Scheme 原文）。
-func (a *App) ListInsert(fieldID string, anchor int, item string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.ListInsert(fieldID, anchor, item))
-}
-
-// ListRemove 删除锚定列表的一项。
-func (a *App) ListRemove(fieldID string, anchor, item int) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.ListRemove(fieldID, anchor, item))
-}
-
-func (a *App) SetPair(collID string, i int, k, v string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetPair(collID, i, k, v))
-}
-
-// SetServiceConfigPair 修改列表形服务配置里的一对的值（键不动时传空 key）。
-func (a *App) SetServiceConfigPair(collID string, index, pair int, key, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetServiceConfigPair(collID, index, pair, key, value))
-}
-
-// SetServiceConfigString 修改字符串列表形服务配置里的一项。
-func (a *App) SetServiceConfigString(collID string, index, item int, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetServiceConfigString(collID, index, item, value))
-}
-
-// SetForkexecArg 修改 forkexec start 的一个字符串启动参数。
-func (a *App) SetForkexecArg(fieldID string, index int, value string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	return a.stage(m.SetForkexecArg(fieldID, index, value))
-}
-
-// MoveServices 把服务条目移动到目标领域 define。
-func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	changes, err := m.MoveServices(items, targetFile, targetDefine)
-	if err != nil {
-		return err
 	}
 	expected := map[string][32]byte{}
 	for path, f := range m.Files {
@@ -448,32 +245,198 @@ func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine s
 		}
 		return err
 	}
-	// The move rewrites whole files, so staged edits of the same files no
-	// longer match their base bytes; drop them before the reread.
-	touched := map[string]bool{}
-	for _, change := range changes {
-		touched[change.File] = true
-	}
-	a.mu.Lock()
-	out := a.staged[:0]
-	for _, change := range a.staged {
-		if !touched[change.File] {
-			out = append(out, change)
-		}
-	}
-	a.staged = out
-	a.mu.Unlock()
+	a.snapshotAfterWrite(m, changes)
 	a.rereadAll()
 	a.RefreshPending()
-	a.emit(Event{Kind: StagedChanged})
 	return nil
 }
 
+// snapshotAfterWrite appends the post-write state to the history chain.
+// Snapshot failures degrade to an issue event, never block the write that
+// already happened.
+func (a *App) snapshotAfterWrite(m *config.Model, changes []config.Change) {
+	files := make([]string, 0, len(m.Files)+len(changes))
+	seen := map[string]bool{}
+	for path := range m.Files {
+		if !seen[path] {
+			seen[path] = true
+			files = append(files, path)
+		}
+	}
+	for _, ch := range changes {
+		if !seen[ch.File] {
+			seen[ch.File] = true
+			files = append(files, ch.File)
+		}
+	}
+	sort.Strings(files)
+	summary := changeSummary(changes)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	g := deploy.Git{Dir: m.Repo.Root}
+	if _, err := g.Snapshot(ctx, files, summary); err != nil {
+		a.emit(Event{Kind: ModelLoaded, Err: fmt.Errorf("历史快照失败（编辑已写入）: %w", err)})
+	}
+}
+
+// changeSummary 把一次写入的改动折成一行快照信息。
+func changeSummary(changes []config.Change) string {
+	if len(changes) == 1 && changes[0].Summary != "" {
+		return changes[0].Summary
+	}
+	for _, ch := range changes {
+		if ch.Summary != "" {
+			return fmt.Sprintf("%s 等 %d 项", ch.Summary, len(changes))
+		}
+	}
+	return fmt.Sprintf("%d 项改动", len(changes))
+}
+
+func (a *App) AddPackage(collID, spec string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddPackage(collID, spec))
+}
+
+func (a *App) AddService(collID, module, name string, needsConfig bool) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddService(collID, module, name, needsConfig))
+}
+
+func (a *App) AddChannel(snippet string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddChannel(snippet))
+}
+
+func (a *App) RemoveItem(collID string, i int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.RemoveItem(collID, i))
+}
+
+func (a *App) SetToggle(id string, on bool) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetToggle(id, on))
+}
+
+func (a *App) SetField(id, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetField(id, value))
+}
+
+// AddString 向字符串集合或副本集合的实例清单追加一项。
+func (a *App) AddString(collID, item string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddString(collID, item))
+}
+
+// SetReplicaField 编辑循环生成集合的模板字段（作用于全部实例）。
+func (a *App) SetReplicaField(collID, configType, field, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetReplicaField(collID, configType, field, value))
+}
+
+// SetServiceField edits one field of one service entry, inserting the
+// field or creating the configuration record when it is not there yet.
+func (a *App) SetServiceField(collID string, index int, configType, field, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetServiceField(collID, index, configType, field, value))
+}
+
+// ListInsert 向 append 形状字段的锚定列表插入一个条目（Scheme 原文）。
+func (a *App) ListInsert(fieldID string, anchor int, item string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ListInsert(fieldID, anchor, item))
+}
+
+// ListRemove 删除锚定列表的一项。
+func (a *App) ListRemove(fieldID string, anchor, item int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ListRemove(fieldID, anchor, item))
+}
+
+func (a *App) SetPair(collID string, i int, k, v string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetPair(collID, i, k, v))
+}
+
+// SetServiceConfigPair 修改列表形服务配置里的一对的值（键不动时传空 key）。
+func (a *App) SetServiceConfigPair(collID string, index, pair int, key, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetServiceConfigPair(collID, index, pair, key, value))
+}
+
+// SetServiceConfigString 修改字符串列表形服务配置里的一项。
+func (a *App) SetServiceConfigString(collID string, index, item int, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetServiceConfigString(collID, index, item, value))
+}
+
+// SetForkexecArg 修改 forkexec start 的一个字符串启动参数。
+func (a *App) SetForkexecArg(fieldID string, index int, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetForkexecArg(fieldID, index, value))
+}
+
+// MoveServices 把服务条目移动到目标领域 define。
+func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	changes, err := m.MoveServices(items, targetFile, targetDefine)
+	if err != nil {
+		return err
+	}
+	return a.apply(changes, nil)
+}
+
 // RenameDefine renames a top-level define and every resolved reference
-// across the repository, including descriptor files. A rename rewrites
-// whole files, so it writes them immediately, as MoveServices does, and
-// drops the staged edits of every touched file: leaving two whole-file
-// changes for one file would make Write refuse the batch. The report names
+// across the repository, including descriptor files. The rename writes
+// and snapshots through the same path as every edit. The report names
 // the files skipped as unreadable or malformed.
 func (a *App) RenameDefine(file, oldName, newName string) (config.RenameReport, error) {
 	m := a.Model()
@@ -487,33 +450,9 @@ func (a *App) RenameDefine(file, oldName, newName string) (config.RenameReport, 
 	if len(report.Changes) == 0 {
 		return report, nil
 	}
-	expected := map[string][32]byte{}
-	for path, f := range m.Files {
-		expected[path] = f.SHA256
-	}
-	if err := config.Write(m.Repo, report.Changes, expected); err != nil {
-		if errors.Is(err, errs.ErrChangedExternally) {
-			a.rereadAll()
-			a.emit(Event{Kind: Conflict, Err: err})
-		}
+	if err := a.apply(report.Changes, nil); err != nil {
 		return config.RenameReport{}, err
 	}
-	touched := map[string]bool{}
-	for _, change := range report.Changes {
-		touched[change.File] = true
-	}
-	a.mu.Lock()
-	out := a.staged[:0]
-	for _, change := range a.staged {
-		if !touched[change.File] {
-			out = append(out, change)
-		}
-	}
-	a.staged = out
-	a.mu.Unlock()
-	a.rereadAll()
-	a.RefreshPending()
-	a.emit(Event{Kind: StagedChanged})
 	return report, nil
 }
 
@@ -523,7 +462,7 @@ func (a *App) ReplaceSnippet(collID, text string) error {
 	if m == nil {
 		return errs.ErrNotFound
 	}
-	return a.stage(m.ReplaceSnippet(collID, text))
+	return a.apply(m.ReplaceSnippet(collID, text))
 }
 
 // Landing returns the landing choice for an addition.
@@ -546,7 +485,7 @@ func (a *App) CreateCollection(layer config.Layer, kind config.Kind, channel, ca
 	if err != nil {
 		return "", err
 	}
-	return id, a.stage(changes, nil)
+	return id, a.apply(changes, nil)
 }
 
 // Search queries the online directory; the result arrives as a
@@ -708,7 +647,6 @@ func (a *App) emit(e Event) {
 func (a *App) ResolveExternalChange(keepStaged bool) error {
 	if !keepStaged {
 		a.mu.Lock()
-		a.staged = nil
 		a.mu.Unlock()
 	}
 	a.rereadAll()

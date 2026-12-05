@@ -40,9 +40,6 @@
       }
     }
   },
-  "@discardOne": {
-    "description": "撤销单条暂存"
-  },
   "@domainClassified": {
     "description": "已归入领域页的条目标注"
   },
@@ -286,12 +283,6 @@
   "@snippetNoSource": {
     "description": "代码片段无法应用时的提示"
   },
-  "@stagedCount": {
-    "description": "暂存条的数量"
-  },
-  "@stagedHint": {
-    "description": "暂存条说明"
-  },
   "@systemGeneration": {
     "placeholders": {
       "n": {
@@ -369,7 +360,6 @@
   "colVersion": "版本",
   "collectionEmpty": "这个集合是空的。",
   "configDiffHint": "当前打包结果与系统当前代的 configuration.scm 之间的差异。",
-  "discardOne": "撤销",
   "domainClassified": "已在{domain}",
   "domainClassifyDesktop": "分类到桌面",
   "domainClassifyNetwork": "分类到网络",
@@ -531,8 +521,6 @@
   "snippetHint": "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。",
   "snippetInvalid": "片段未写入",
   "snippetNoSource": "写入通道未接上（程序缺陷，非环境问题）。",
-  "stagedCount": "{count, plural, other {# 处待写入}}",
-  "stagedHint": "改动还在内存里，写入后才进配置文件。",
   "statusNoRepo": "尚未打开配置仓库",
   "statusUpToDate": "已是最新",
   "storeFree": "剩余空间",

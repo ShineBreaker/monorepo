@@ -46,6 +46,7 @@ type configState struct {
 	domainFold      map[string]bool
 	selected        map[string]bool
 	classifyTarget  string
+	actionErr       string
 	newRepoPath     string
 	newDefineName   string
 	selectionErr    string
@@ -71,7 +72,7 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 	collections := s.src.Collections()
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.stagingStrip(c)
+			s.actionErrBanner(c)
 			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
@@ -132,7 +133,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 	results := s.src.Search("services", s.config.serviceQuery)
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.stagingStrip(c)
+			s.actionErrBanner(c)
 			card(c, locales.AddService(), locales.AddServiceHint(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
@@ -967,7 +968,6 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.stagingStrip(c)
 			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
 				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
 				return
@@ -1505,7 +1505,6 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.stagingStrip(c)
 			reason := st.Plugin.Err
 			if st.State.Err != "" {
 				reason = st.State.Err
@@ -1607,7 +1606,6 @@ func (s *Shell) pageSection(c *ui.Context, id string) {
 	collections := sec.SectionCollections(id)
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			s.stagingStrip(c)
 			for _, f := range fields {
 				title, doc := f.Title, f.Doc
 				card(c, title, doc, func() {
@@ -1808,35 +1806,6 @@ func trimList(items []string) []string {
 		}
 	}
 	return out
-}
-
-// stagingStrip 是配置页顶部的暂存条：列出内存里的改动，一键写入或逐条撤销。
-func (s *Shell) stagingStrip(c *ui.Context) {
-	staged := s.src.Staged()
-	if len(staged) == 0 {
-		return
-	}
-	t := c.Theme()
-	card(c, locales.StagedCount(len(staged)), locales.StagedHint(), func() {
-		for _, st := range staged {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 0).Children(func() {
-				ui.Column(c).Grow(1).Gap(1).Children(func() {
-					ui.Text(c, orText(st.Summary, st.File)).FontSize(13).SingleLine()
-					if st.Summary != "" {
-						ui.Text(c, st.File).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					}
-				})
-				if dangerTextButton(c, locales.DiscardOne()).Clicked() {
-					s.discardStaged(st.Key)
-				}
-			})
-		}
-		ui.Row(c).Justify(ui.End).Padding(8, 0, 0, 0).Children(func() {
-			if filledButton(c, locales.WriteNow()+" "+itoa(len(staged))).Clicked() {
-				s.writeStaged()
-			}
-		})
-	})
 }
 
 func orText(s, fallback string) string {

@@ -309,3 +309,22 @@ func fieldValueKind(value string) string {
 		return "symbol"
 	}
 }
+
+// actionErrBanner renders the config action error as a dismissable banner;
+// nothing renders while the error is empty.
+func (s *Shell) actionErrBanner(c *ui.Context) {
+	if s.config.actionErr == "" {
+		return
+	}
+	t := c.Theme()
+	p := paletteOf(c)
+	ui.Box(c).FillWidth().Padding(8, 12).Radius(cardRadius).Background(p.ErrorContainer).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, s.config.actionErr).FontSize(12).TextColor(p.OnErrorContainer).Wrap().Grow(1)
+			if textButton(c, "×").Clicked() {
+				s.config.actionErr = ""
+			}
+		})
+		_ = t
+	})
+}

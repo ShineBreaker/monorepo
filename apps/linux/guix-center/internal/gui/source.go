@@ -879,29 +879,6 @@ func (s AppSource) inConfigSet() map[string]bool {
 	return out
 }
 
-// Staged lists the memory changes for the staging strip.
-func (s AppSource) Staged() []StagedEntry {
-	changes := s.App.Staged()
-	out := make([]StagedEntry, 0, len(changes))
-	for _, ch := range changes {
-		out = append(out, StagedEntry{File: ch.File, Summary: ch.Summary, Key: ch.File + "|" + ch.Source})
-	}
-	return out
-}
-
-// Write writes every staged change.
-func (s AppSource) Write() error { return s.App.Write() }
-
-// DiscardStaged drops one change by its key.
-func (s AppSource) DiscardStaged(key string) {
-	for _, ch := range s.App.Staged() {
-		if ch.File+"|"+ch.Source == key {
-			s.App.Discard(ch)
-			return
-		}
-	}
-}
-
 // Jobs lists the session's jobs as the strip shows them, newest first.
 // PackageIcon 是这个包的应用图标（freedesktop 查找链），nil 时用通用图标。
 func (s AppSource) PackageIcon(name string) ui.ImageSource {

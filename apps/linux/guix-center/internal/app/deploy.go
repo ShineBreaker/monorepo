@@ -133,16 +133,10 @@ func (a *App) checkStep() deploy.Outcome {
 	return deploy.Outcome{Step: deploy.Check}
 }
 
-// Apply runs the whole pipeline as one job. It writes the staged changes
-// first when there are any.
+// Apply runs the whole pipeline as one job.
 func (a *App) Apply() (string, error) {
 	if a.Model() == nil {
 		return "", errs.ErrNotFound
-	}
-	if len(a.Staged()) > 0 {
-		if err := a.Write(); err != nil {
-			return "", err
-		}
 	}
 	plan := a.Plan()
 	id := a.start("重建系统", true, func(ctx context.Context) error {

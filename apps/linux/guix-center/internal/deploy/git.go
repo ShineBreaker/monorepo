@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -248,4 +249,156 @@ func gitEnv() []string {
 		}
 	}
 	return env
+}
+
+// historyRef 是快照链挂的引用。它在用户的分支与标签之外，git log、
+// git status 与推送都看不见它；仓库里只有 git fsck 把它当可达对象。
+const historyRef = "refs/guix-center/history"
+
+// snapshotEnv 在 gitEnv 上补快照提交的身份。机器快照不属于用户，
+// 用工具自身的名义，免得用户的提交统计里混入机器条目。
+func snapshotEnv() []string {
+	return append(gitEnv(),
+		"LC_ALL=C", "GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Guix Center",
+		"GIT_AUTHOR_EMAIL=guix-center@localhost",
+		"GIT_COMMITTER_NAME=Guix Center",
+		"GIT_COMMITTER_EMAIL=guix-center@localhost",
+	)
+}
+
+// runIndex 在隔离的临时索引上跑一条 git 命令：快照机制全程不碰用户的
+// 索引、HEAD 与工作区以外的任何状态。env 必须含 GIT_INDEX_FILE。
+func (g Git) runIndex(ctx context.Context, indexPath string, stdin *strings.Reader, args ...string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = g.Dir
+	cmd.Env = append(snapshotEnv(), "GIT_INDEX_FILE="+indexPath)
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return stdout.Bytes(), nil
+}
+
+// snapshotTree 把 files 的当前工作区字节装进一棵树：在临时索引上
+// update-index --add 逐文件写入再 write-tree。文件不存在时跳过（删除
+// 的文件不进快照，恢复语义由此而来）。返回树 hash 与实际收录的文件。
+func snapshotTree(g Git, ctx context.Context, indexPath string, files []string) (string, error) {
+	if _, err := g.runIndex(ctx, indexPath, nil, "read-tree", "--empty"); err != nil {
+		return "", err
+	}
+	for _, file := range files {
+		if _, err := os.Stat(filepath.Join(g.Dir, filepath.FromSlash(file))); err != nil {
+			continue
+		}
+		if _, err := g.runIndex(ctx, indexPath, nil, "update-index", "-q", "--add", "--", file); err != nil {
+			return "", err
+		}
+	}
+	out, err := g.runIndex(ctx, indexPath, nil, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// snapshotFiles 是 Snapshot 的实现：把 files 的工作区状态快照成一个
+// commit 挂在 historyRef 链上，返回新 commit 的 hash。files 为空或全部
+// 不存在时返回空串——没有内容就没有快照。
+func snapshotFiles(g Git, ctx context.Context, files []string, summary string) (string, error) {
+	index, err := os.CreateTemp("", "guix-center-index-*")
+	if err != nil {
+		return "", err
+	}
+	indexPath := index.Name()
+	index.Close()
+	defer os.Remove(indexPath)
+
+	tree, err := snapshotTree(g, ctx, indexPath, files)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"commit-tree", tree}
+	if tip := historyTip(g, ctx); tip != "" {
+		args = append(args, "-p", tip)
+	}
+	out, err := g.runIndex(ctx, indexPath, strings.NewReader(summary), args...)
+	if err != nil {
+		return "", err
+	}
+	hash := strings.TrimSpace(string(out))
+	if hash == "" {
+		return "", fmt.Errorf("commit-tree 没有输出 hash")
+	}
+	if _, err := g.run(ctx, nil, "update-ref", historyRef, hash); err != nil {
+		return "", err
+	}
+	return hash, nil
+}
+
+// historyTip 是快照链的当前顶端；从未快照过时为空。
+func historyTip(g Git, ctx context.Context) string {
+	out, err := g.run(ctx, nil, "rev-parse", "--verify", "--quiet", historyRef)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// historyTree 读一个 commit 的树 hash。
+func historyTree(g Git, ctx context.Context, hash string) (string, error) {
+	out, err := g.run(ctx, nil, "show", "-s", "--format=%T", hash)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// historyList 是 History 的实现：沿快照链从新到旧列出 commit。
+func historyList(g Git, ctx context.Context, n int) ([]Commit, error) {
+	if historyTip(g, ctx) == "" {
+		return nil, nil
+	}
+	args := []string{"log", "--format=" + logFormat}
+	if n >= 0 {
+		args = append(args, "-n", strconv.Itoa(n))
+	}
+	args = append(args, historyRef)
+	out, err := g.run(ctx, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return parseLog(out)
+}
+
+// historyFileList 是快照里的文件清单。
+func historyFileList(g Git, ctx context.Context, hash string) ([]string, error) {
+	out, err := g.run(ctx, nil, "ls-tree", "-r", "--name-only", hash)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			files = append(files, line)
+		}
+	}
+	return files, nil
+}
+
+// historyFileBytes 读快照里一个文件的内容。
+func historyFileBytes(g Git, ctx context.Context, hash, path string) ([]byte, error) {
+	return g.run(ctx, nil, "show", hash+":"+path)
 }

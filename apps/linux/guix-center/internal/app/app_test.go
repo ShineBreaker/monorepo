@@ -7,6 +7,7 @@ package app
 import (
 	"github.com/shinebreaker/guix-center/internal/config"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,6 +63,15 @@ func writeFixture(t *testing.T) string {
          (url "https://git.savannah.gnu.org/git/guix.git"))
        %default-channels)
 `)
+	gitInit := exec.Command("git", "init", "-q", ".")
+	gitInit.Dir = root
+	env := append(os.Environ(),
+		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t",
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	gitInit.Env = env
+	if out, err := gitInit.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
 	return root
 }
 
@@ -112,32 +122,8 @@ func TestStageWriteRoundtrip(t *testing.T) {
 	if err := a.AddPackage(collID, "ripgrep"); err != nil {
 		t.Fatalf("AddPackage: %v", err)
 	}
-	staged := a.Staged()
-	if len(staged) == 0 {
-		t.Fatal("nothing staged")
-	}
-	// the staged diff mentions ripgrep
-	found := false
-	for _, ch := range staged {
-		if strings.Contains(string(ch.New), `"ripgrep"`) {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("staged change lacks ripgrep")
-	}
-	// disk not touched yet
+	// 直写语义：编辑即落盘
 	data, _ := os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
-	if strings.Contains(string(data), "ripgrep") {
-		t.Error("file changed before Write")
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	if len(a.Staged()) != 0 {
-		t.Error("staging not cleared after Write")
-	}
-	data, _ = os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
 	if !strings.Contains(string(data), `"ripgrep"`) {
 		t.Errorf("file lacks ripgrep after write:\n%s", data)
 	}
@@ -168,12 +154,13 @@ func TestWriteDetectsExternalChange(t *testing.T) {
 	if err := a.AddPackage(collID, "vim"); err != nil {
 		t.Fatalf("AddPackage: %v", err)
 	}
-	// an editor rewrites the file behind our back
+	// an editor rewrites the file behind our back; the next edit must
+	// fail closed instead of clobbering it.
 	data, _ := os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
 	_ = os.WriteFile(filepath.Join(root, "modules/packages/base.scm"), append(data, []byte("\n;; outside\n")...), 0o644)
-	err := a.Write()
+	err := a.AddPackage(collID, "nano")
 	if err == nil {
-		t.Fatal("Write should fail on external change")
+		t.Fatal("edit after external change should fail")
 	}
 	// nothing clobbered: the outside comment survives
 	data, _ = os.ReadFile(filepath.Join(root, "modules/packages/base.scm"))
@@ -318,12 +305,6 @@ func TestServiceFieldInsertRoundtrip(t *testing.T) {
 	if err := a.SetServiceField(collID, 0, "openssh-configuration", "port-number", "2222"); err != nil {
 		t.Fatalf("SetServiceField: %v", err)
 	}
-	if len(a.Staged()) == 0 {
-		t.Fatal("nothing staged")
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
 	data, _ := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
 	if !strings.Contains(string(data), "port-number") || !strings.Contains(string(data), "2222") {
 		t.Errorf("file lacks inserted field:\n%s", data)
@@ -368,9 +349,6 @@ func TestServiceFieldCreateRecord(t *testing.T) {
 	}
 	if err := a.SetServiceField(collID, 0, "openssh-configuration", "port-number", "2222"); err != nil {
 		t.Fatalf("SetServiceField create: %v", err)
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
 	}
 	out, _ := os.ReadFile(filepath.Join(root, "modules/services/base.scm"))
 	text := string(out)
@@ -417,9 +395,6 @@ func TestKernelArgumentsEdit(t *testing.T) {
 	if err := a.SetField(fieldID, "quiet\nsplash\nnet.ifnames=0"); err != nil {
 		t.Fatalf("SetField: %v", err)
 	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
 	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
 	if !strings.Contains(string(out), `"net.ifnames=0"`) {
 		t.Errorf("written file lacks new item:\n%s", out)
@@ -457,9 +432,6 @@ func TestFirmwareSymbolListEdit(t *testing.T) {
 	}
 	if err := a.SetField(fieldID, "linux-firmware\namd-ucode"); err != nil {
 		t.Fatalf("SetField: %v", err)
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
 	}
 	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
 	if !strings.Contains(string(out), "(list linux-firmware amd-ucode)") {
@@ -499,9 +471,6 @@ func TestPairRoundtrip(t *testing.T) {
 	}
 	if err := a.SetPair(collID, 1, "", "intel"); err != nil {
 		t.Fatalf("SetPair: %v", err)
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
 	}
 	out, _ := os.ReadFile(filepath.Join(root, "modules/machines/redmi.scm"))
 	if !strings.Contains(string(out), `"intel"`) {
@@ -555,9 +524,6 @@ func TestAppendKernelArgumentsRoundtrip(t *testing.T) {
 	if err := a.ListInsert(fieldID, editable, quoted); err != nil {
 		t.Fatalf("ListInsert: %v", err)
 	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
 	out, _ := os.ReadFile(filepath.Join(root, "config.scm"))
 	if !strings.Contains(string(out), `"nowatchdog"`) {
 		t.Errorf("item not inserted:\n%s", out)
@@ -582,9 +548,6 @@ func TestAppendKernelArgumentsRoundtrip(t *testing.T) {
 	}
 	if err := a.ListRemove(fieldID, editable, idx); err != nil {
 		t.Fatalf("ListRemove: %v", err)
-	}
-	if err := a.Write(); err != nil {
-		t.Fatalf("Write2: %v", err)
 	}
 	out, _ = os.ReadFile(filepath.Join(root, "config.scm"))
 	if strings.Contains(string(out), `"quiet"`) {

@@ -20,13 +20,24 @@ type LandingOption struct {
 	Category     string
 }
 
+// runOrReport 执行配置动作并把错误放上界面；配置页的错误横幅读
+// config.actionErr。静默默认（_ =）在编辑路径上禁止：用户点了按钮
+// 就必须看到结果或原因。
+func (s *Shell) runOrReport(err error) {
+	if err != nil {
+		s.config.actionErr = err.Error()
+	} else {
+		s.config.actionErr = ""
+	}
+}
+
 func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 	a := s.act()
 	if a == nil {
 		return
 	}
 	if kind == "channels" {
-		_ = a.AddChannel(r.Snippet)
+		s.runOrReport(a.AddChannel(r.Snippet))
 		return
 	}
 	// 有焦点集合时直接落入；否则问落点。
@@ -71,9 +82,9 @@ func (s *Shell) addToCollection(kind, collID string, r CatalogResult) {
 		return
 	}
 	if kind == "services" {
-		_ = a.AddService(collID, r.ChannelModule(), r.Name, r.NeedsConfig)
+		s.runOrReport(a.AddService(collID, r.ChannelModule(), r.Name, r.NeedsConfig))
 	} else {
-		_ = a.AddPackage(collID, r.Name)
+		s.runOrReport(a.AddPackage(collID, r.Name))
 	}
 }
 
@@ -88,19 +99,19 @@ func (r CatalogResult) ChannelModule() string {
 
 func (s *Shell) removeItem(coll string, index int) {
 	if a := s.act(); a != nil {
-		_ = a.RemoveItem(coll, index)
+		s.runOrReport(a.RemoveItem(coll, index))
 	}
 }
 
 func (s *Shell) setField(id string, on bool) {
 	if a := s.act(); a != nil {
-		_ = a.SetField(id, ofBool(on))
+		s.runOrReport(a.SetField(id, ofBool(on)))
 	}
 }
 
 func (s *Shell) setFieldText(id, value string) {
 	if a := s.act(); a != nil {
-		_ = a.SetField(id, value)
+		s.runOrReport(a.SetField(id, value))
 	}
 }
 
@@ -111,20 +122,20 @@ func (s *Shell) editServiceField(f Field, value string) {
 	if a == nil {
 		return
 	}
-	_ = a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind))
+	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind)))
 }
 
 // setForkexecArg 修改 forkexec start 的一个字符串参数。
 func (s *Shell) setForkexecArg(fieldID string, index int, value string) {
 	if a := s.act(); a != nil {
-		_ = a.SetForkexecArg(fieldID, index, value)
+		s.runOrReport(a.SetForkexecArg(fieldID, index, value))
 	}
 }
 
 // setAlistValue 修改键值表一对的值（键不动）。
 func (s *Shell) setAlistValue(collID string, i int, value string) {
 	if a := s.act(); a != nil {
-		_ = a.SetPair(collID, i, "", value)
+		s.runOrReport(a.SetPair(collID, i, "", value))
 	}
 }
 
@@ -137,12 +148,12 @@ func (s *Shell) listInsert(fieldID string, anchor int, item string) {
 
 func (s *Shell) listRemove(fieldID string, anchor, item int) {
 	if a := s.act(); a != nil {
-		_ = a.ListRemove(fieldID, anchor, item)
+		s.runOrReport(a.ListRemove(fieldID, anchor, item))
 	}
 }
 
 func (s *Shell) runPluginAction(id, action string, args map[string]any) {
 	if a := s.act(); a != nil {
-		_ = a.RunPluginAction(id, action, args)
+		s.runOrReport(a.RunPluginAction(id, action, args))
 	}
 }
