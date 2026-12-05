@@ -64,6 +64,16 @@ func (msgs Messages) ActionApplyHome() string {
 	return Catalog.Format(msgs.locale, "actionApplyHome", nil)
 }
 
+// ActionBrowse says "浏览…"
+// in the language the app shows.
+func ActionBrowse() string { return In(i18n.Locale()).ActionBrowse() }
+
+// ActionBrowse says "浏览…"
+// in the language of msgs.
+func (msgs Messages) ActionBrowse() string {
+	return Catalog.Format(msgs.locale, "actionBrowse", nil)
+}
+
 // ActionCancel says "取消"
 // in the language the app shows.
 func ActionCancel() string { return In(i18n.Locale()).ActionCancel() }
@@ -106,6 +116,16 @@ func ActionConfigure() string { return In(i18n.Locale()).ActionConfigure() }
 // 服务条目的展开配置按钮
 func (msgs Messages) ActionConfigure() string {
 	return Catalog.Format(msgs.locale, "actionConfigure", nil)
+}
+
+// ActionCreateAndOpen says "创建并打开"
+// in the language the app shows.
+func ActionCreateAndOpen() string { return In(i18n.Locale()).ActionCreateAndOpen() }
+
+// ActionCreateAndOpen says "创建并打开"
+// in the language of msgs.
+func (msgs Messages) ActionCreateAndOpen() string {
+	return Catalog.Format(msgs.locale, "actionCreateAndOpen", nil)
 }
 
 // ActionDetails says "详情"
@@ -194,6 +214,16 @@ func ActionOpenRepo() string { return In(i18n.Locale()).ActionOpenRepo() }
 // in the language of msgs.
 func (msgs Messages) ActionOpenRepo() string {
 	return Catalog.Format(msgs.locale, "actionOpenRepo", nil)
+}
+
+// ActionOpenThis says "打开"
+// in the language the app shows.
+func ActionOpenThis() string { return In(i18n.Locale()).ActionOpenThis() }
+
+// ActionOpenThis says "打开"
+// in the language of msgs.
+func (msgs Messages) ActionOpenThis() string {
+	return Catalog.Format(msgs.locale, "actionOpenThis", nil)
 }
 
 // ActionPrune says "删除旧世代"
@@ -414,11 +444,11 @@ func (msgs Messages) BatchClassifyLabel() string {
 	return Catalog.Format(msgs.locale, "batchClassifyLabel", nil)
 }
 
-// BatchClassifyNew says "＋新建领域…"
+// BatchClassifyNew says "新建领域…"
 // in the language the app shows.
 func BatchClassifyNew() string { return In(i18n.Locale()).BatchClassifyNew() }
 
-// BatchClassifyNew says "＋新建领域…"
+// BatchClassifyNew says "新建领域…"
 // in the language of msgs.
 func (msgs Messages) BatchClassifyNew() string {
 	return Catalog.Format(msgs.locale, "batchClassifyNew", nil)
@@ -434,24 +464,34 @@ func (msgs Messages) BatchClassifyPrompt() string {
 	return Catalog.Format(msgs.locale, "batchClassifyPrompt", nil)
 }
 
-// BatchRemove says "移除所选项（{count}）"
+// BatchRemove says "移除 {count} 项"
 // in the language the app shows.
 func BatchRemove(count string) string { return In(i18n.Locale()).BatchRemove(count) }
 
-// BatchRemove says "移除所选项（{count}）"
+// BatchRemove says "移除 {count} 项"
 // in the language of msgs.
 func (msgs Messages) BatchRemove(count string) string {
 	return Catalog.Format(msgs.locale, "batchRemove", map[string]any{"count": count})
 }
 
-// BatchSelectedHint says "{count, plural, one {已选 # 项} other {已选 # 项}}"
+// BatchSelectedHint says "已选 {count} 项"
 // in the language the app shows.
-func BatchSelectedHint(count int) string { return In(i18n.Locale()).BatchSelectedHint(count) }
+func BatchSelectedHint(count string) string { return In(i18n.Locale()).BatchSelectedHint(count) }
 
-// BatchSelectedHint says "{count, plural, one {已选 # 项} other {已选 # 项}}"
+// BatchSelectedHint says "已选 {count} 项"
 // in the language of msgs.
-func (msgs Messages) BatchSelectedHint(count int) string {
+func (msgs Messages) BatchSelectedHint(count string) string {
 	return Catalog.Format(msgs.locale, "batchSelectedHint", map[string]any{"count": count})
+}
+
+// BrowseRepoTitle says "选择配置仓库目录"
+// in the language the app shows.
+func BrowseRepoTitle() string { return In(i18n.Locale()).BrowseRepoTitle() }
+
+// BrowseRepoTitle says "选择配置仓库目录"
+// in the language of msgs.
+func (msgs Messages) BrowseRepoTitle() string {
+	return Catalog.Format(msgs.locale, "browseRepoTitle", nil)
 }
 
 // CatalogAdded says "已在配置中"
@@ -1284,6 +1324,66 @@ func FileSystemOptions() string { return In(i18n.Locale()).FileSystemOptions() }
 // 文件系统记录的挂载选项
 func (msgs Messages) FileSystemOptions() string {
 	return Catalog.Format(msgs.locale, "fileSystemOptions", nil)
+}
+
+// FirstRunCreate says "创建新仓库"
+// in the language the app shows.
+func FirstRunCreate() string { return In(i18n.Locale()).FirstRunCreate() }
+
+// FirstRunCreate says "创建新仓库"
+// in the language of msgs.
+func (msgs Messages) FirstRunCreate() string {
+	return Catalog.Format(msgs.locale, "firstRunCreate", nil)
+}
+
+// FirstRunCreateHint says "在选定的目录生成最小的 config.scm 并 git init"
+// in the language the app shows.
+func FirstRunCreateHint() string { return In(i18n.Locale()).FirstRunCreateHint() }
+
+// FirstRunCreateHint says "在选定的目录生成最小的 config.scm 并 git init"
+// in the language of msgs.
+func (msgs Messages) FirstRunCreateHint() string {
+	return Catalog.Format(msgs.locale, "firstRunCreateHint", nil)
+}
+
+// FirstRunHint says "Guix Center 的配置仓库是一个 git 仓库，装着系统的 config.scm。创建一个，或者打开已有的。"
+// in the language the app shows.
+func FirstRunHint() string { return In(i18n.Locale()).FirstRunHint() }
+
+// FirstRunHint says "Guix Center 的配置仓库是一个 git 仓库，装着系统的 config.scm。创建一个，或者打开已有的。"
+// in the language of msgs.
+func (msgs Messages) FirstRunHint() string {
+	return Catalog.Format(msgs.locale, "firstRunHint", nil)
+}
+
+// FirstRunOpen says "打开已有仓库"
+// in the language the app shows.
+func FirstRunOpen() string { return In(i18n.Locale()).FirstRunOpen() }
+
+// FirstRunOpen says "打开已有仓库"
+// in the language of msgs.
+func (msgs Messages) FirstRunOpen() string {
+	return Catalog.Format(msgs.locale, "firstRunOpen", nil)
+}
+
+// FirstRunOpenHint says "选择包含 config.scm 的目录"
+// in the language the app shows.
+func FirstRunOpenHint() string { return In(i18n.Locale()).FirstRunOpenHint() }
+
+// FirstRunOpenHint says "选择包含 config.scm 的目录"
+// in the language of msgs.
+func (msgs Messages) FirstRunOpenHint() string {
+	return Catalog.Format(msgs.locale, "firstRunOpenHint", nil)
+}
+
+// FirstRunTitle says "开始"
+// in the language the app shows.
+func FirstRunTitle() string { return In(i18n.Locale()).FirstRunTitle() }
+
+// FirstRunTitle says "开始"
+// in the language of msgs.
+func (msgs Messages) FirstRunTitle() string {
+	return Catalog.Format(msgs.locale, "firstRunTitle", nil)
 }
 
 // ForkexecArgvHint says "启动参数改动在下次部署后生效。"

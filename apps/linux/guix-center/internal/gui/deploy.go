@@ -43,6 +43,11 @@ func deployTabPath(tab string) string {
 // pageDeploy draws the tab bar and the chosen tab.
 func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 	s.deploy.tab = tab
+	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
+	if s.src.Settings().RepoPath == "" {
+		s.pageFirstRun(c)
+		return
+	}
 	chosen := 0
 	labels := make([]string, len(deployTabs))
 	for i, t := range deployTabs {

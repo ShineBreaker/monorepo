@@ -1243,7 +1243,7 @@ func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
 	st := s.App.Settings()
 	guiSt := Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
 	guiSt = mutate(guiSt)
-	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language
+	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language, st.Appearance = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language, guiSt.Appearance
 	return s.App.SetSettings(st)
 }
 
@@ -1360,6 +1360,13 @@ func (s AppSource) AddString(coll, item string) error   { return s.App.AddString
 func (s AppSource) SetReplicaField(collID, configType, field, value string) error {
 	return s.App.SetReplicaField(collID, configType, field, value)
 }
+
+// CreateRepo 实现首启引导的仓库创建。
+func (s AppSource) CreateRepo(path string) error { return s.App.CreateRepo(path) }
+
+// OpenRepo 是 Actions 的接口实现。
+func (s AppSource) OpenRepo(path string) error { return s.App.Open(path) }
+
 func (s AppSource) SetToggle(id string, on bool) error { return s.App.SetToggle(id, on) }
 func (s AppSource) SetField(id, value string) error    { return s.App.SetField(id, value) }
 

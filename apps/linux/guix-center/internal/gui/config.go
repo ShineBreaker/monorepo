@@ -46,6 +46,7 @@ type configState struct {
 	domainFold      map[string]bool
 	selected        map[string]bool
 	classifyTarget  string
+	newRepoPath     string
 	newDefineName   string
 	selectionErr    string
 }
@@ -182,7 +183,7 @@ func (s *Shell) selectionBar(c *ui.Context) {
 	ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerHigh).Children(func() {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.BatchSelectedHint(count)).FontSize(12).TextColor(t.TextMuted).Wrap()
+				ui.Text(c, locales.BatchSelectedHint(itoa(count))).FontSize(12).TextColor(t.TextMuted).Wrap()
 				ui.Row(c).Grow(1)
 				if dangerTextButton(c, locales.BatchRemove(itoa(count))).Clicked() {
 					s.removeSelected()

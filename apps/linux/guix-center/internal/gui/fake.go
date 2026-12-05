@@ -13,6 +13,9 @@ import (
 
 // fakeSource feeds the pages with plausible data until the app adapter
 // exists, so the layout can be judged with real shapes.
+// NewBare returns the source of a first run: no repository open.
+func NewBare() Source { return bareSource{} }
+
 // NewFake returns the demo source the prototypes and offscreen shots use.
 func NewFake() Source { return fakeSource{} }
 
@@ -220,3 +223,7 @@ func (f fakeSource) PackageSynopsis(name string) string     { return "" }
 func (f fakeSource) ReplicaFields(collID string) []Field { return nil }
 
 func (f fakeSource) SourceSnippet(collID string) string { return "" }
+
+type bareSource struct{ fakeSource }
+
+func (bareSource) Settings() Settings { return Settings{} }

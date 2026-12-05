@@ -33,7 +33,10 @@ func main() {
 	flag.Parse()
 
 	var src gui.Source
-	if *repo != "" {
+	bare := os.Getenv("GCSHOT_BARE") != ""
+	if bare {
+		src = gui.NewBare()
+	} else if *repo != "" {
 		a := app.New()
 		if err := a.Open(*repo); err != nil {
 			log.Printf("open: %v", err)

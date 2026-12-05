@@ -380,6 +380,9 @@ type Plugins interface {
 // Actions are what the pages trigger; a Source may implement it, and the
 // shell falls back to its fake jobs when it does not.
 type Actions interface {
+	// OpenRepo opens the repository at path, persistently: the path was
+	// already written to the settings by the caller.
+	OpenRepo(path string) error
 	Apply() (string, error)
 	ApplyHome() (string, error)
 	Commit(message string) (string, error)

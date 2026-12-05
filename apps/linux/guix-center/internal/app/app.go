@@ -8,7 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -113,6 +115,56 @@ func (a *App) Model() *config.Model {
 // ""), builds its model and starts the live collection. The machine's
 // state is collected either way: the deploy page is useful before any
 // repository opens.
+// scaffoldConfig is the minimal operating-system config a new repository
+// starts with: one file the model can load, edit and deploy from.
+const scaffoldConfig = `;; Guix Center 创建的配置仓库。
+;; 这是装配根：服务的集合 define 在 lib/ 下，这里引用它们。
+(use-modules (gnu)
+             (gnu system nss))
+
+(operating-system
+  (host-name "guix")
+  (timezone "Asia/Shanghai")
+  (locale "zh_CN.utf8")
+  (bootloader (bootloader-configuration
+               (bootloader grub-efi-bootloader)
+               (targets '("/boot/efi"))))
+  (file-systems (cons (file-system
+                       (device (file-system-label "root"))
+                       (mount-point "/")
+                       (type "btrfs"))
+                     %base-file-systems))
+  (services %base-services))
+`
+
+// CreateRepo scaffolds a minimal config repository at path: config.scm, a
+// git init and a first commit. The path must not exist or be empty.
+func (a *App) CreateRepo(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(abs); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("%s 已存在且不是目录: %w", abs, errs.ErrValidation)
+		}
+		if entries, _ := os.ReadDir(abs); len(entries) > 0 {
+			return fmt.Errorf("%s 非空: %w", abs, errs.ErrValidation)
+		}
+	} else if err := os.MkdirAll(abs, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(abs, "config.scm"), []byte(scaffoldConfig), 0o644); err != nil {
+		return err
+	}
+	cmd := osexec.Command("git", "init")
+	cmd.Dir = abs
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init: %s: %w", out, err)
+	}
+	return a.Open(abs)
+}
+
 func (a *App) Open(path string) error {
 	a.RefreshSnapshot()
 	a.RefreshIndexes()
