@@ -1,0 +1,718 @@
+# 社区模板本地覆盖与排除规则。sync-community-templates.py 读取本文件，
+# 与上游 template.toml 清单合并生成 catalog-community.json。
+# exclude 的应用仍会复制文件（保持 vendoring 完整）但不进 catalog。
+
+[overlap]
+# 与精选内置模板覆盖同一应用的社区模板：内置版本优先（已做 nosd/DDE 适配），
+# 社区版本不进 catalog。
+ids = ["discord", "flea", "fuzzel", "hyprtoolkit", "pywalfox", "spicetify", "starship", "steam", "telegram", "vicinae", "vscode", "walker", "yazi", "zathura", "zed", "zen-browser"]
+
+[skip]
+chromium-based = "动态输出路径（output_path_dynamic 由 hook 脚本决定），渲染器不支持，待单独适配"
+claude-code = "动态输出路径（CLAUDE_CONFIG_DIR 环境变量），渲染器不支持，待单独适配"
+hermes = "动态输出路径（HERMES_HOME 环境变量），渲染器不支持，待单独适配"
+ibus = "模板体引用 config.shell.*（noctalia shell 自身配置），v4 渲染器没有该变量"
+obsidian = "动态输出路径（vault 发现逻辑在 hook 脚本里），渲染器不支持，待单独适配"
+pywalfox = "post_action 未实现；pywalfox 已由内置模板覆盖"
+spicetify-noctalia = "动态输出路径，渲染器不支持；spicetify 本体已由内置模板覆盖"
+thunar = "gtk_extension 合并机制未实现"
+
+[apps."antigravity"]
+name = "Antigravity"
+category = "ai"
+bins = ["antigravity"]
+paths = [".gemini"]
+
+[apps."archetype-pokemmo"]
+name = "Archetype (PokeMMO)"
+category = "gaming"
+paths = [".var/app/com.pokemmo.PokeMMO", "PokeMMO", ".local/share/PokeMMO"]
+
+[apps."bat"]
+name = "bat"
+category = "terminal"
+bins = ["bat", "batcat"]
+paths = [".config/bat"]
+
+[apps."betterbird"]
+name = "Betterbird"
+category = "misc"
+bins = ["betterbird"]
+paths = [".betterbird", ".var/app/eu.betterbird.Betterbird", "snap/betterbird"]
+
+[apps."blender"]
+name = "Blender"
+category = "editor"
+bins = ["blender"]
+paths = [".config/blender", ".var/app/org.blender.Blender"]
+
+[apps."brave"]
+name = "Brave"
+category = "browser"
+bins = ["brave", "brave-browser"]
+paths = [".config/BraveSoftware/Brave-Browser"]
+
+[apps."brave-origin"]
+name = "Brave Origin"
+category = "browser"
+bins = ["brave-origin"]
+paths = [".config/BraveSoftware/Brave-Origin"]
+
+[apps."chromium-based"]
+name = "Chromium based"
+category = "browser"
+bins = ["chromium", "chromium-browser", "ungoogled-chromium", "google-chrome", "google-chrome-stable", "helium-browser", "helium", "brave", "brave-browser"]
+
+[apps."claude-code"]
+name = "Claude Code"
+category = "ai"
+bins = ["claude"]
+paths = [".claude"]
+
+[apps."codex"]
+name = "Codex"
+category = "ai"
+bins = ["codex"]
+paths = [".codex"]
+
+[apps."cosmic"]
+name = "COSMIC"
+category = "system"
+bins = ["cosmic-files", "cosmic-edit", "cosmic-term"]
+paths = [".config/cosmic"]
+
+[apps."cressida"]
+name = "Cressida"
+category = "chat"
+bins = ["cressida"]
+paths = [".config/cressida"]
+
+[apps."darktable"]
+name = "darktable"
+category = "editor"
+bins = ["darktable"]
+paths = [".config/darktable", ".var/app/org.darktable.Darktable"]
+
+[apps."discord"]
+name = "Discord"
+category = "chat"
+bins = ["discord", "vesktop", "webcord", "legcord", "equibop", "dorion"]
+paths = [".var/app/com.discordapp.Discord", ".var/app/dev.vencord.Vesktop", ".config/vesktop", ".config/webcord", ".config/legcord", ".config/equibop", ".config/BetterDiscord"]
+
+[apps."driftwm"]
+name = "DriftWM"
+category = "compositor"
+bins = ["driftwm"]
+paths = [".config/driftwm"]
+
+[apps."dux-icons-color"]
+name = "Dux Icons Color"
+category = "system"
+bins = ["dux-icons"]
+paths = [".local/share/icons/dux-icons"]
+
+[apps."dux-icons-standard"]
+name = "Dux Icons Standard"
+category = "system"
+bins = ["dux-icons"]
+paths = [".local/share/icons/dux-icons"]
+
+[apps."eza"]
+name = "eza"
+category = "terminal"
+bins = ["eza"]
+
+[apps."fastfetch"]
+name = "Fastfetch"
+category = "misc"
+bins = ["fastfetch"]
+paths = [".config/fastfetch"]
+
+[apps."fcitx5"]
+name = "Fcitx5"
+category = "system"
+bins = ["fcitx5"]
+paths = [".config/fcitx5"]
+
+[apps."feishin"]
+name = "Feishin"
+category = "audio"
+bins = ["feishin"]
+paths = [".config/feishin", ".var/app/org.jeffvli.feishin"]
+
+[apps."flea"]
+name = "Flea"
+category = "misc"
+bins = ["flea"]
+paths = [".local/state/omarchy"]
+
+[apps."fuzzel"]
+name = "Fuzzel"
+category = "launcher"
+bins = ["fuzzel"]
+paths = [".config/fuzzel"]
+
+[apps."fzf"]
+name = "fzf"
+category = "terminal"
+bins = ["fzf"]
+
+[apps."gimp"]
+name = "GIMP"
+category = "editor"
+bins = ["gimp"]
+paths = [".config/GIMP", ".var/app/org.gimp.GIMP"]
+
+[apps."glow"]
+name = "Glow"
+category = "terminal"
+bins = ["glow"]
+paths = [".config/glow"]
+
+[apps."gnome-text-editor"]
+name = "GNOME Text Editor"
+category = "editor"
+bins = ["gnome-text-editor"]
+
+[apps."gruvbox-plus-icons"]
+name = "Gruvbox Plus Icon Theme"
+category = "system"
+paths = [".local/share/icons/Gruvbox-Plus-Dark", ".local/share/icons/Gruvbox-Plus-Light", ".icons/Gruvbox-Plus-Dark", ".icons/Gruvbox-Plus-Light"]
+
+[apps."halloy"]
+name = "halloy"
+category = "chat"
+bins = ["halloy"]
+paths = [".config/halloy"]
+
+[apps."herdr"]
+name = "herdr"
+category = "terminal"
+bins = ["herdr"]
+paths = [".config/herdr"]
+
+[apps."herdr-app"]
+name = "Herdr App"
+category = "terminal"
+bins = ["herdr-app"]
+paths = [".config/herdr-app"]
+
+[apps."hermes"]
+name = "Hermes Agent"
+category = "ai"
+bins = ["hermes"]
+paths = [".hermes"]
+
+[apps."heroiclauncher"]
+name = "Heroic Launcher"
+category = "gaming"
+bins = ["heroic"]
+paths = [".config/heroic", ".var/app/com.heroicgameslauncher.hgl"]
+
+[apps."hyprfm"]
+name = "HyprFM"
+category = "misc"
+bins = ["hyprfm"]
+paths = [".config/hyprfm"]
+
+[apps."hyprtoolkit"]
+name = "Hyprtoolkit"
+category = "system"
+paths = [".config/hypr"]
+
+[apps."iamb"]
+name = "iamb"
+category = "chat"
+bins = ["iamb"]
+paths = [".config/iamb"]
+
+[apps."ibus"]
+name = "ibus"
+category = "system"
+bins = ["ibus"]
+
+[apps."inkscape"]
+name = "Inkscape"
+category = "editor"
+bins = ["inkscape"]
+paths = [".config/inkscape", ".var/app/org.inkscape.Inkscape"]
+
+[apps."jay"]
+name = "Jay"
+category = "compositor"
+bins = ["jay"]
+paths = [".config/jay"]
+
+[apps."karere"]
+name = "Karere"
+category = "chat"
+bins = ["karere"]
+paths = [".config/io.github.tobagin.karere", ".var/app/io.github.tobagin.karere"]
+
+[apps."konsole"]
+name = "Konsole"
+category = "terminal"
+bins = ["konsole"]
+paths = [".local/share/konsole", ".var/app/org.kde.konsole"]
+
+[apps."lazydocker"]
+name = "lazydocker"
+category = "terminal"
+bins = ["lazydocker"]
+paths = [".config/lazydocker"]
+
+[apps."lazygit"]
+name = "lazygit"
+category = "terminal"
+bins = ["lazygit"]
+paths = [".config/lazygit"]
+
+[apps."lazyvim"]
+name = "LazyVim"
+category = "editor"
+paths = [".config/nvim/lazyvim.json"]
+
+[apps."libreoffice"]
+name = "LibreOffice"
+category = "editor"
+bins = ["libreoffice", "soffice"]
+paths = [".config/libreoffice", ".var/app/org.libreoffice.LibreOffice"]
+
+[apps."lsd"]
+name = "lsd"
+category = "terminal"
+bins = ["lsd"]
+paths = [".config/lsd"]
+
+[apps."mailspring"]
+name = "Mailspring"
+category = "misc"
+bins = ["mailspring"]
+paths = [".config/Mailspring", ".var/app/com.getmailspring.Mailspring"]
+
+[apps."meiro"]
+name = "Meiro"
+category = "audio"
+bins = ["meiro"]
+paths = [".config/Meiro", ".var/app/com.elianiva.meiro"]
+
+[apps."micro"]
+name = "micro"
+category = "editor"
+bins = ["micro"]
+paths = [".config/micro"]
+
+[apps."musescore"]
+name = "MuseScore4"
+category = "editor"
+bins = ["musescore", "mscore"]
+paths = [".config/MuseScore", ".var/app/org.musescore.MuseScore"]
+
+[apps."nchat"]
+name = "nchat"
+category = "chat"
+bins = ["nchat"]
+paths = [".config/nchat"]
+
+[apps."neovim"]
+name = "Neovim"
+category = "editor"
+bins = ["nvim"]
+paths = [".config/nvim"]
+
+[apps."nordend"]
+name = "Nordend"
+category = "system"
+bins = ["nordend"]
+paths = [".config/nordend"]
+
+[apps."obs"]
+name = "OBS"
+category = "misc"
+bins = ["obs"]
+paths = [".config/obs-studio", ".var/app/com.obsproject.Studio"]
+
+[apps."obsidian"]
+name = "Obsidian"
+category = "editor"
+bins = ["obsidian"]
+paths = [".config/obsidian", ".var/app/md.obsidian.Obsidian"]
+
+[apps."oh-my-posh"]
+name = "Oh My Posh"
+category = "terminal"
+bins = ["oh-my-posh"]
+paths = [".config/oh-my-posh"]
+
+[apps."opencode"]
+name = "Opencode"
+category = "ai"
+bins = ["opencode"]
+paths = [".config/opencode"]
+
+[apps."openmeters"]
+name = "OpenMeters"
+category = "audio"
+bins = ["openmeters"]
+paths = [".config/openmeters"]
+
+[apps."pandora-launcher"]
+name = "Pandora Launcher"
+category = "gaming"
+bins = ["pandora-launcher"]
+paths = [".local/share/PandoraLauncher"]
+
+[apps."papirus-icons"]
+name = "Papirus Icon Theme"
+category = "system"
+paths = [".local/share/icons/Papirus", ".local/share/icons/Papirus-Dark"]
+
+[apps."paseo"]
+name = "Paseo"
+category = "ai"
+bins = ["paseo"]
+paths = [".paseo"]
+
+[apps."pear-desktop"]
+name = "Pear Desktop"
+category = "audio"
+bins = ["pear-desktop"]
+paths = [".config/YouTube Music"]
+
+[apps."pi-agent"]
+name = "Pi Agent"
+category = "ai"
+bins = ["pi"]
+paths = [".pi"]
+
+[apps."prismlauncher"]
+name = "Prism Launcher"
+category = "gaming"
+bins = ["prismlauncher"]
+paths = [".local/share/PrismLauncher", ".var/app/org.prismlauncher.PrismLauncher"]
+
+[apps."pywalfox"]
+name = "Pywalfox"
+category = "browser"
+bins = ["firefox"]
+paths = [".mozilla"]
+
+[apps."qutebrowser"]
+name = "qutebrowser"
+category = "browser"
+bins = ["qutebrowser"]
+paths = [".config/qutebrowser"]
+
+[apps."ratune"]
+name = "Ratune"
+category = "audio"
+bins = ["ratune"]
+paths = [".config/ratune"]
+
+[apps."rawmakase"]
+name = "RAWmakase"
+category = "editor"
+bins = ["rawmakase"]
+paths = [".local/share/rawmakase"]
+
+[apps."retch"]
+name = "retch"
+category = "terminal"
+bins = ["retch"]
+paths = [".config/retch"]
+
+[apps."rhun"]
+name = "rhun"
+category = "editor"
+bins = ["rhun"]
+paths = [".config/rhun"]
+
+[apps."rio"]
+name = "rio"
+category = "terminal"
+bins = ["rio"]
+paths = [".config/rio"]
+
+[apps."rofi"]
+name = "Rofi"
+category = "launcher"
+bins = ["rofi"]
+paths = [".config/rofi"]
+
+[apps."rummage"]
+name = "rummage"
+category = "system"
+bins = ["rummage"]
+paths = [".config/rummage"]
+
+[apps."sable"]
+name = "sable"
+category = "chat"
+bins = ["sable"]
+paths = [".config/sable"]
+
+[apps."seanime"]
+name = "Seanime"
+category = "misc"
+bins = ["seanime"]
+paths = [".config/Seanime"]
+
+[apps."senpai"]
+name = "senpai"
+category = "chat"
+bins = ["senpai"]
+paths = [".config/senpai"]
+
+[apps."serein"]
+name = "serein"
+category = "chat"
+bins = ["serein"]
+paths = [".local/share/serein", ".var/app/cz.viceverse.serein"]
+
+[apps."sidra"]
+name = "Sidra"
+category = "audio"
+bins = ["sidra"]
+paths = [".config/Sidra"]
+
+[apps."sioyek"]
+name = "sioyek"
+category = "misc"
+bins = ["sioyek"]
+paths = [".config/sioyek"]
+
+[apps."siyuan"]
+name = "Siyuan"
+category = "misc"
+bins = ["siyuan"]
+paths = [".siyuan", "SiYuan", "Documents/SiYuan"]
+
+[apps."slick"]
+name = "slick"
+category = "chat"
+paths = [".config/slick"]
+
+[apps."snappy-switcher"]
+name = "snappy-switcher"
+category = "system"
+bins = ["snappy-switcher", "snappy-install-config"]
+
+[apps."sone"]
+name = "Sone"
+category = "audio"
+bins = ["sone"]
+paths = [".var/app/io.github.lullabyX.sone", "snap/sone"]
+
+[apps."sonora"]
+name = "Sonora"
+category = "audio"
+bins = ["sonora"]
+paths = [".var/app/io.github.nolight132.sonora"]
+
+[apps."speedcrunch"]
+name = "SpeedCrunch"
+category = "misc"
+bins = ["speedcrunch"]
+
+[apps."spicetify"]
+name = "Spicetify"
+category = "audio"
+bins = ["spicetify"]
+
+[apps."spicetify-noctalia"]
+name = "Spicetify (Noctalia colors, any theme)"
+category = "audio"
+bins = ["spicetify"]
+
+[apps."spotifast"]
+name = "Spotifast"
+category = "audio"
+bins = ["spotifast"]
+paths = [".var/app/rocks.spotifast.Spotifast"]
+
+[apps."starship"]
+name = "Starship"
+category = "terminal"
+bins = ["starship"]
+
+[apps."steam"]
+name = "Steam"
+category = "gaming"
+bins = ["steam"]
+paths = [".steam", ".var/app/com.valvesoftware.Steam"]
+
+[apps."strata"]
+name = "Strata"
+category = "misc"
+bins = ["strata"]
+
+[apps."stremio-enhanced"]
+name = "Stremio Enhanced"
+category = "misc"
+bins = ["stremio-enhanced"]
+paths = [".config/stremio-enhanced"]
+
+[apps."sublime-merge"]
+name = "Sublime Merge"
+category = "editor"
+bins = ["smerge", "sublime_merge"]
+
+[apps."sublime-text"]
+name = "Sublime Text"
+category = "editor"
+bins = ["subl"]
+
+[apps."superfile"]
+name = "superfile"
+category = "terminal"
+bins = ["spf"]
+
+[apps."supersonic"]
+name = "Supersonic"
+category = "audio"
+bins = ["supersonic"]
+paths = [".var/app/io.github.dweymouth.supersonic"]
+
+[apps."surgedm"]
+name = "surgedm"
+category = "terminal"
+bins = ["surge"]
+
+[apps."tauon"]
+name = "Tauon"
+category = "audio"
+bins = ["tauon"]
+paths = [".var/app/com.github.taiko2k.tauonmb"]
+
+[apps."tele"]
+name = "tele"
+category = "chat"
+bins = ["tele"]
+paths = [".config/tele"]
+
+[apps."telegram"]
+name = "Telegram"
+category = "chat"
+bins = ["telegram-desktop"]
+paths = [".var/app/org.telegram.desktop", "snap/telegram-desktop"]
+
+[apps."thunar"]
+name = "Thunar"
+category = "system"
+bins = ["thunar", "Thunar"]
+
+[apps."thunderbird"]
+name = "Thunderbird"
+category = "misc"
+bins = ["thunderbird"]
+paths = [".thunderbird", ".var/app/org.mozilla.Thunderbird", "snap/thunderbird"]
+
+[apps."tinkerwell"]
+name = "Tinkerwell"
+category = "editor"
+bins = ["tinkerwell"]
+paths = [".config/Tinkerwell"]
+
+[apps."tmux"]
+name = "tmux"
+category = "terminal"
+bins = ["tmux"]
+
+[apps."tuios"]
+name = "tuios"
+category = "terminal"
+bins = ["tuios"]
+
+[apps."ungoogled-chromium"]
+name = "Ungoogled Chromium"
+category = "browser"
+bins = ["ungoogled-chromium", "ungoogled_chromium"]
+paths = [".var/app/io.github.ungoogled_software.ungoogled_chromium"]
+
+[apps."velo"]
+name = "velo"
+category = "launcher"
+bins = ["velo"]
+
+[apps."vicinae"]
+name = "Vicinae"
+category = "launcher"
+bins = ["vicinae"]
+
+[apps."vivaldi"]
+name = "Vivaldi"
+category = "browser"
+bins = ["vivaldi", "vivaldi-stable"]
+paths = [".var/app/com.vivaldi.Vivaldi", ".var/app/com.vivaldi.Vivaldi.Snapshot"]
+
+[apps."vscode"]
+name = "VSCode"
+category = "editor"
+bins = ["code", "codium"]
+paths = [".vscode", ".vscode-oss", ".antigravity-ide"]
+
+[apps."walker"]
+name = "Walker"
+category = "launcher"
+bins = ["walker"]
+
+[apps."wayvr"]
+name = "WayVR"
+category = "gaming"
+bins = ["wayvr"]
+paths = [".config/wayvr"]
+
+[apps."whitesur-icons"]
+name = "WhiteSur Icon Theme"
+category = "system"
+paths = [".local/share/icons/WhiteSur", ".icons/WhiteSur"]
+
+[apps."yapfast"]
+name = "yapfast"
+category = "chat"
+bins = ["yapfast"]
+paths = [".local/share/yapfast"]
+
+[apps."yazi"]
+name = "Yazi"
+category = "terminal"
+bins = ["yazi", "ya"]
+
+[apps."yeet"]
+name = "Yeet"
+category = "launcher"
+bins = ["yeet"]
+
+[apps."ytm-player"]
+name = "YTM Player"
+category = "audio"
+bins = ["ytm-player"]
+paths = [".config/ytm-player"]
+
+[apps."zapfast"]
+name = "Zapfast"
+category = "chat"
+bins = ["zapfast"]
+
+[apps."zathura"]
+name = "Zathura"
+category = "misc"
+bins = ["zathura"]
+paths = [".var/app/org.pwmt.zathura", ".config/zathura"]
+
+[apps."zed"]
+name = "Zed"
+category = "editor"
+bins = ["zed", "zeditor"]
+paths = [".var/app/dev.zed.Zed"]
+
+[apps."zellij"]
+name = "Zellij"
+category = "terminal"
+bins = ["zellij"]
+
+[apps."zen-browser"]
+name = "Zen Browser"
+category = "browser"
+bins = ["zen", "zen-browser"]
+paths = [".config/zen", ".zen", ".var/app/app.zen_browser.zen"]

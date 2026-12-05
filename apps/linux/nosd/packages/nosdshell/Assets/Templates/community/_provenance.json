@@ -1,0 +1,16 @@
+{
+  "sources": {
+    "community-templates": {
+      "repo": "https://github.com/noctalia-dev/community-templates",
+      "commit": "db1ae4b1fcab96dbe4d54949ea3948a365c75dd5"
+    },
+    "noctalia-v5-builtin": {
+      "repo": "https://github.com/noctalia-dev/noctalia-shell",
+      "commit": "16e4fbe501dfc93813905a981a6b9e8724870577",
+      "apps": [
+        "luciole",
+        "umbriel"
+      ]
+    }
+  }
+}
