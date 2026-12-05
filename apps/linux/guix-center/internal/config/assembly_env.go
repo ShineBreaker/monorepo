@@ -104,3 +104,37 @@ func (m *Model) collectionOf(file, define string, kind Kind) *Collection {
 	}
 	return nil
 }
+
+// markServiceCoverage pushes the assembly coverage down to each service
+// entry. A covered entry's bytes come from a define that is itself a
+// Services collection, so the entry has its own card and the residual view
+// drops it. An uncovered entry comes from a mixed define that did not
+// become a collection (%system-udev-services) or is written inline; it
+// stays in the residual view. The per-entry scan is the same append scan
+// that decided IsAssembly, so no second reference model is introduced.
+func markServiceCoverage(m *Model) {
+	for i := range m.Collections {
+		c := &m.Collections[i]
+		if !c.IsAssembly || c.Kind != Services || c.Node == nil {
+			continue
+		}
+		scan := m.scanAppendValue(c.File, appendAnchor(c.Define, c.Kind), c.Node, 0, make(map[string]bool))
+		if scan == nil {
+			continue
+		}
+		covered := make([]bool, 0, len(c.Services))
+		for j, k := range scan.kinds {
+			if kindOfScan(k) != Services {
+				continue
+			}
+			src := defineRef{}
+			if j < len(scan.sources) {
+				src = scan.sources[j]
+			}
+			covered = append(covered, src.name != "" && m.collectionOf(src.file, src.name, Services) != nil)
+		}
+		if len(covered) == len(c.Services) {
+			c.ServiceCovered = covered
+		}
+	}
+}

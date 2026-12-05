@@ -2569,3 +2569,31 @@ func DomainFoldOpen(group string) string { return In(i18n.Locale()).DomainFoldOp
 func (msgs Messages) DomainFoldOpen(group string) string {
 	return Catalog.Format(msgs.locale, "domainFoldOpen", map[string]any{"group": group})
 }
+
+// AssemblyResidualTitle says "未归类的服务"
+// in the language the app shows.
+//
+// 装配残余视图中没有自己集合 define 的服务标题
+func AssemblyResidualTitle() string { return In(i18n.Locale()).AssemblyResidualTitle() }
+
+// AssemblyResidualTitle says "未归类的服务"
+// in the language of msgs.
+//
+// 装配残余视图中没有自己集合 define 的服务标题
+func (msgs Messages) AssemblyResidualTitle() string {
+	return Catalog.Format(msgs.locale, "assemblyResidualTitle", nil)
+}
+
+// AssemblyResidualDoc says "这些条目没有自己的集合 define，仍随环境生效。"
+// in the language the app shows.
+//
+// 装配残余视图说明
+func AssemblyResidualDoc() string { return In(i18n.Locale()).AssemblyResidualDoc() }
+
+// AssemblyResidualDoc says "这些条目没有自己的集合 define，仍随环境生效。"
+// in the language of msgs.
+//
+// 装配残余视图说明
+func (msgs Messages) AssemblyResidualDoc() string {
+	return Catalog.Format(msgs.locale, "assemblyResidualDoc", nil)
+}

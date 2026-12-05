@@ -27,7 +27,8 @@ const (
 type appendScan struct {
 	items         []*sexp.Node
 	kinds         []scanKind
-	origins       []string // file each item's bytes live in
+	origins       []string    // file each item's bytes live in
+	sources       []defineRef // define each item's bytes come from, zero for a literal entry
 	foreign       map[*sexp.Node]bool
 	linked        []defineRef
 	machineSlices []machineSliceRef
@@ -49,13 +50,14 @@ type machineSliceRef struct {
 	required bool
 }
 
-func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool, origin string) {
+func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool, origin string, source defineRef) {
 	if s == nil || n == nil {
 		return
 	}
 	s.items = append(s.items, n)
 	s.kinds = append(s.kinds, k)
 	s.origins = append(s.origins, origin)
+	s.sources = append(s.sources, source)
 	if foreign {
 		if s.foreign == nil {
 			s.foreign = make(map[*sexp.Node]bool)
@@ -65,7 +67,11 @@ func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool, origin string) 
 }
 
 // merge appends everything sub found. Its elements came through a symbol
-// reference, so they are foreign to the collection that merges them.
+// reference, so they are foreign to the collection that merges them, and
+// an element whose own source is empty comes from the define the reference
+// names (sub.linked[0], prepended by scanSymbol). An element from a deeper
+// reference keeps that deeper define, so per-entry coverage names the
+// leaf define that owns the bytes.
 func (s *appendScan) merge(sub *appendScan) {
 	if s == nil || sub == nil {
 		return
@@ -73,12 +79,23 @@ func (s *appendScan) merge(sub *appendScan) {
 	if sub.readable {
 		s.readable = true
 	}
+	var ref defineRef
+	if len(sub.linked) > 0 {
+		ref = sub.linked[0]
+	}
 	for i, item := range sub.items {
 		origin := ""
 		if i < len(sub.origins) {
 			origin = sub.origins[i]
 		}
-		s.add(item, sub.kinds[i], true, origin)
+		source := defineRef{}
+		if i < len(sub.sources) {
+			source = sub.sources[i]
+		}
+		if source.name == "" {
+			source = ref
+		}
+		s.add(item, sub.kinds[i], true, origin, source)
 	}
 	s.linked = append(s.linked, sub.linked...)
 	s.machineSlices = append(s.machineSlices, sub.machineSlices...)
@@ -245,17 +262,17 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 			s.literalArgs++
 			s.readable = true
 			for _, item := range a.items {
-				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
+				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel, defineRef{})
 			}
 		case a.head == "arg" && a.editable:
 			s.literalArgs++
 			s.readable = true
-			s.add(a.node, scanService, false, rel)
+			s.add(a.node, scanService, false, rel, defineRef{})
 		case a.head == "specifications->packages" || a.head == "specifications->manifest":
 			s.literalArgs++
 			s.readable = true
 			for _, item := range specificationItems(a.node) {
-				s.add(item, scanPackage, false, rel)
+				s.add(item, scanPackage, false, rel, defineRef{})
 			}
 		case a.node != nil && a.node.Kind == sexp.List:
 			s.literalArgs++
@@ -320,7 +337,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	}
 	if isFileSystemForm(value) {
 		s := &appendScan{readable: true}
-		s.add(value, scanFileSystem, false, rel)
+		s.add(value, scanFileSystem, false, rel, defineRef{})
 		return s
 	}
 	if value.Kind == sexp.Quote && len(value.Children) == 1 {
@@ -334,7 +351,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 		}
 		s := &appendScan{readable: true}
 		for _, item := range items {
-			s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
+			s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel, defineRef{})
 		}
 		return s
 	}
@@ -349,7 +366,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	case "specifications->packages", "specifications->manifest":
 		s := &appendScan{readable: true}
 		for _, item := range specificationItems(list) {
-			s.add(item, scanPackage, false, rel)
+			s.add(item, scanPackage, false, rel, defineRef{})
 		}
 		return s
 	default:
@@ -358,7 +375,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	}
 	s := &appendScan{readable: true}
 	for _, item := range dataNodes(list) {
-		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
+		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel, defineRef{})
 	}
 	return s
 }

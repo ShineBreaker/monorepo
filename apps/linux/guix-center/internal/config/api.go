@@ -114,6 +114,14 @@ type Collection struct {
 	// configuration, or a shape the model cannot read; the page then shows
 	// the source instead.
 	ServiceConfigs []*ServiceConfig
+	// ServiceCovered is parallel to Services for an assembly collection:
+	// it reports whether entry i's bytes come from a define that is itself
+	// a Services collection of the same file and name. A covered entry has
+	// its own page, so the assembly's residual view drops it; an entry from
+	// a mixed define (%system-udev-services) or written inline has no
+	// collection of its own and stays in the residual. It is nil when the
+	// collection is not a services assembly or the per-entry scan failed.
+	ServiceCovered []bool
 	Groups         []Group
 	Title          string // descriptor title, else the doc comment's first line, else the define name
 	Doc            string // the ";;;" comment above the define

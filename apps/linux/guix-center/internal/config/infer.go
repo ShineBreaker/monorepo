@@ -814,7 +814,16 @@ func markInline(m *Model, envs []*environment) {
 						continue
 					}
 					c.Layer = env.layer
-					if entry.IsAssembly && entry.AssemblyCovered {
+					showMembers := false
+					if entry.IsAssembly {
+						if entry.Kind == Services {
+							// 逐条目覆盖：成员集合自己有页面，即使装配整体仍可见。
+							showMembers = len(entry.ServiceCovered) == len(entry.Services)
+						} else {
+							showMembers = entry.AssemblyCovered
+						}
+					}
+					if showMembers {
 						if !c.Inline {
 							c.InlineAssembly = true
 						}

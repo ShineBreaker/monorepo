@@ -510,5 +510,13 @@
   "fieldCollectionRefHint": "This field references a collection; edit it in the collection’s own section.",
   "fieldCollectionRefOpen": "Open section",
   "domainFoldTitle": "Entries managed in domain pages ({count})",
-  "domainFoldOpen": "Edit in {group}"
+  "domainFoldOpen": "Edit in {group}",
+  "assemblyResidualTitle": "Unclassified services",
+  "@assemblyResidualTitle": {
+    "description": "services in the assembly residual view that have no collection define"
+  },
+  "assemblyResidualDoc": "These entries have no collection define of their own; they still take effect through the environment.",
+  "@assemblyResidualDoc": {
+    "description": "assembly residual view explanation"
+  }
 }

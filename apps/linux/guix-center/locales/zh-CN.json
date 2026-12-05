@@ -520,5 +520,13 @@
   "fieldCollectionRefHint": "这一字段的值引用一份集合，编辑在集合自己的板块进行。",
   "fieldCollectionRefOpen": "打开所在板块",
   "domainFoldTitle": "已在领域页安家的条目（{count} 条）",
-  "domainFoldOpen": "在{group}页编辑"
+  "domainFoldOpen": "在{group}页编辑",
+  "assemblyResidualTitle": "未归类的服务",
+  "@assemblyResidualTitle": {
+    "description": "装配残余视图中没有自己集合 define 的服务标题"
+  },
+  "assemblyResidualDoc": "这些条目没有自己的集合 define，仍随环境生效。",
+  "@assemblyResidualDoc": {
+    "description": "装配残余视图说明"
+  }
 }

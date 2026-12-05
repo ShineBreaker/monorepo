@@ -61,6 +61,45 @@ func TestAssemblyClassification(t *testing.T) {
 	if len(fw.Items) != 2 {
 		t.Errorf("firmware items = %d, want 2", len(fw.Items))
 	}
+	// Per-entry coverage: the environment assembly keeps only the mixed
+	// define's service in the residual; the covered entries name their own
+	// collections.
+	services, err := m.Collection("config.scm#%system/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(services.ServiceCovered) != len(services.Services) {
+		t.Fatalf("ServiceCovered = %d, Services = %d", len(services.ServiceCovered), len(services.Services))
+	}
+	if got, want := services.ServiceCovered, []bool{true, true, false, true, true}; !sameBools(got, want) {
+		t.Errorf("env ServiceCovered = %v, want %v", got, want)
+	}
+	all, err := m.Collection("modules/system/services.scm#%system-all-services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := all.ServiceCovered, []bool{true, true, false}; !sameBools(got, want) {
+		t.Errorf("all-services ServiceCovered = %v, want %v", got, want)
+	}
+	plain, err := m.Collection("modules/system/services.scm#%system-services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := plain.ServiceCovered, []bool{true, true}; !sameBools(got, want) {
+		t.Errorf("services ServiceCovered = %v, want %v", got, want)
+	}
+}
+
+func sameBools(got, want []bool) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // TestSuggestLandingSkipsAssemblies keeps wiring collections out of the
@@ -97,6 +136,77 @@ func realRepoModel(t *testing.T) *Model {
 		t.Skip("仓库不存在")
 	}
 	return mustLoad(t, root)
+}
+
+// TestRealRepoServiceCoverage pins the W37 per-entry coverage on the real
+// config: 36 system entries come from their own collections, the six mixed
+// entries stay in the residual, and the home environment is fully covered.
+func TestRealRepoServiceCoverage(t *testing.T) {
+	m := realRepoModel(t)
+	services, err := m.Collection("config.scm#%system/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(services.ServiceCovered) != len(services.Services) {
+		t.Fatalf("ServiceCovered = %d, Services = %d", len(services.ServiceCovered), len(services.Services))
+	}
+	uncovered := map[string]bool{}
+	for i, covered := range services.ServiceCovered {
+		if !covered {
+			uncovered[serviceTarget(services.Services[i])] = true
+		}
+	}
+	want := map[string]bool{
+		"backlight":                   true,
+		"extend-kernel-module-loader": true,
+		"modprobe-configs":            true,
+		"waydroid-gbinder":            true,
+		"waydroid-service-type":       true,
+		"zswap-zstd":                  true,
+	}
+	if len(uncovered) != len(want) {
+		t.Errorf("uncovered = %v, want %v", uncovered, want)
+	}
+	for name := range want {
+		if !uncovered[name] {
+			t.Errorf("service %q 不在残余集里", name)
+		}
+	}
+	covered := 0
+	for _, ok := range services.ServiceCovered {
+		if ok {
+			covered++
+		}
+	}
+	if covered != 36 {
+		t.Errorf("covered = %d, want 36", covered)
+	}
+	// dnsmasq has its own define-level collection, so it must be covered
+	// and absent from the residual.
+	dnsmasq := false
+	for i, sv := range services.Services {
+		if serviceTarget(sv) == "dnsmasq-service-type" {
+			dnsmasq = services.ServiceCovered[i]
+		}
+	}
+	if !dnsmasq {
+		t.Error("dnsmasq 没有被标成 covered")
+	}
+	if _, err := m.Collection("lib/system/networking.scm#%system-dnsmasq-service"); err != nil {
+		t.Errorf("dnsmasq 集合缺失: %v", err)
+	}
+	home, err := m.Collection("home.scm#%home/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(home.ServiceCovered) != len(home.Services) {
+		t.Fatalf("home ServiceCovered = %d, Services = %d", len(home.ServiceCovered), len(home.Services))
+	}
+	for i, ok := range home.ServiceCovered {
+		if !ok {
+			t.Errorf("home 条目 %q 没有 covered", serviceTarget(home.Services[i]))
+		}
+	}
 }
 
 // TestRealRepoAssemblyCoverage is the W35f regression on the real config:

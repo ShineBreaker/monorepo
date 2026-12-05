@@ -51,7 +51,7 @@ _避免_：列表、数组。
 _避免_：副本、复制集合。
 
 **Assembly Collection（装配集合）**
-内容是符号引用的 `(append …)` 或 `(list …)`，每个已解析符号指向另一个同 kind 集合 define 的集合，如环境 `(services (append %system-services …))`。它自身不拥有条目：每个引用都有承载集合（`AssemblyCovered`）时界面完全隐藏，条目在成员集合的页面出现；有混合 define 没成为集合时保持可见，其成员维持 Inline，避免条目失去展示位。
+内容是符号引用的 `(append …)` 或 `(list …)`，每个已解析符号指向另一个同 kind 集合 define 的集合，如环境 `(services (append %system-services …))`。它自身不拥有条目：`ServiceCovered` 逐条目标出字节来源 define 是否已是同 kind 集合；有自己集合的条目在自己的页面出现，没有集合的条目（混合 define 或字面内联）留在装配残余视图「未归类的服务」，全部有归属后装配消失。
 _避免_：合集、聚合列表（装配层是布线，不是用户要编辑的列表）。
 
 **Base Collection（基础集合）**

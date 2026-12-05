@@ -185,15 +185,56 @@ func (s AppSource) Collections() []Collection {
 }
 
 // collectionVisible reports whether a config page lists a collection. A
-// pure assembly is listed only when hiding it would lose entries, that is
-// when AssemblyCovered is false. An inline copy is shown when the
-// environment that includes it is a hidden assembly, and hidden when the
-// aggregate itself stays visible.
+// pure assembly is listed only when hiding it would lose entries: for a
+// services assembly that means the residual view has at least one entry
+// without a collection define; for the other kinds it means
+// AssemblyCovered is false. An inline copy is shown when the environment
+// that includes it is an assembly (the copy is the entry's own page) and
+// hidden when the aggregate itself stays visible. A nested assembly never
+// renders itself: the environment residual or the parent view covers it.
 func collectionVisible(col config.Collection) bool {
+	if col.IsAssembly && col.Inline {
+		return false
+	}
+	if col.Inline && !col.InlineAssembly {
+		return false
+	}
+	if col.Kind == config.Services && col.IsAssembly {
+		if _, ok := serviceCoverage(col); !ok {
+			return true // no per-entry data: the aggregate is the only view
+		}
+		return residualServiceCount(col) > 0
+	}
 	if col.IsAssembly && col.AssemblyCovered {
 		return false
 	}
-	return !(col.Inline && !col.InlineAssembly)
+	return true
+}
+
+// serviceCoverage returns the per-entry coverage of a services assembly,
+// false when the collection is not a services assembly or the scan did not
+// produce a value per service.
+func serviceCoverage(col config.Collection) ([]bool, bool) {
+	if col.Kind != config.Services || !col.IsAssembly || col.ServiceCovered == nil || len(col.ServiceCovered) != len(col.Services) {
+		return nil, false
+	}
+	return col.ServiceCovered, true
+}
+
+// residualServiceCount counts the entries the residual view keeps: the
+// service entries that have no collection define of their own.
+func residualServiceCount(col config.Collection) int {
+	covered, ok := serviceCoverage(col)
+	if !ok {
+		return len(col.Services)
+	}
+	n := 0
+	for _, ok := range covered {
+		if !ok {
+			n++
+		}
+	}
+	return n
 }
 
 // collectionVM 把一个模型集合转成视图模型，packages/services/alist 各按
@@ -283,7 +324,38 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
 		}, len(col.Services))
 	}
+	if covered, ok := serviceCoverage(col); ok {
+		// 装配残余视图：只保留没有自己集合 define 的条目，标题与说明
+		// 不再借用环境聚合的「系统服务集合」无脸标题。
+		vm.Groups = filterUncoveredServiceGroups(vm.Groups, covered)
+		vm.Count = residualServiceCount(col)
+		vm.Title = locales.AssemblyResidualTitle()
+		vm.Doc = locales.AssemblyResidualDoc()
+	}
 	return vm
+}
+
+// filterUncoveredServiceGroups drops the covered entries from an assembly's
+// service groups. Item.Index stays the original model index, so toggle and
+// remove actions keep addressing the right entry.
+func filterUncoveredServiceGroups(groups []ItemGroup, covered []bool) []ItemGroup {
+	out := make([]ItemGroup, 0, len(groups))
+	for _, group := range groups {
+		items := make([]Item, 0, len(group.Items))
+		for _, item := range group.Items {
+			if item.Index >= 0 && item.Index < len(covered) && covered[item.Index] {
+				continue
+			}
+			// 残余条目没有自己的集合，领域页没有它的位置；清空 Domain，
+			// 避免 itemList 把它折进「已在领域页安家」而看不见。
+			item.Domain = ""
+			items = append(items, item)
+		}
+		if len(items) > 0 {
+			out = append(out, ItemGroup{Label: group.Label, Items: items})
+		}
+	}
+	return out
 }
 
 // domainOf decides which domain page an entry belongs to, highest

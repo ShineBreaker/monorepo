@@ -250,7 +250,7 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 分类动作是用户对配置文件的编辑：服务总览进入多选模式后勾选条目，选择网络或桌面，程序把条目字节从源 define 的列表移到目标领域 define（目标不存在时在对应文件末尾新建 `(define %system-network-services (append (list)))` 风格的空集合）。源 define 被环境 `(services …)` 引用时，目标 define 同步加入该引用链，否则条目会从环境消失；已在引用链上则不重复。条目内部格式逐字保留，增删参数等结构调整仍走源码。无 define 来源的条目和经符号引用来的条目不可移动。
 
-纯装配集合（内容是 `(append %a %b …)` 或 `(list %a %b …)`、每个符号都解析到另一个集合 define 的集合）在**每个同 kind 引用都能在模型里找到承载集合**时完全隐藏：不出现在服务总览、软件页、领域页、板块页、集合计数或落点候选里。它的条目在来源集合的页面出现，装配层只是布线。有一个引用没成为集合（如 `%system-udev-services` 混有 `udev-rules-service` 形态）时，装配保持可见、其成员维持 Inline，否则那些条目会失去唯一展示位；`%system-firmware` 这类由包变量组成的列表不是装配。判定按符号解析结果而不是名字猜测。
+纯装配集合（内容是 `(append %a %b …)` 或 `(list %a %b …)`、每个符号都解析到另一个集合 define 的集合）按**逐条目**处理，不再整卡隐藏或整卡展示：`ServiceCovered` 标出每个条目的字节来源 define 是否已是同 kind 集合。有自己集合的条目在自己的页面出现，装配视图里过滤掉；没有集合的条目（混合 define 或字面内联）留在装配残余视图，标题为「未归类的服务」，说明「这些条目没有自己的集合 define」。全部条目都有归属时残余为空，装配完全消失；`%system-firmware` 这类由包变量组成的列表不是装配。判定按符号解析结果而不是名字猜测。
 
 define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 的 define 名，并扫描全仓库 `.scm`，按符号解析结果改写所有引用（包括 config.scm/home.scm 装配层、未加载文件与说明书 `(define 'sym)` 条目）；`let`/`lambda` 的同名局部绑定、引号数据、quasiquote 数据与 gexp 内非 `#$` 的裸符号不动，注释只统计不改。无法读取或解析的其他 `.scm` 记入 `RenameReport.Skipped` 并跳过，目标文件本身必须可解析。app 层的 rename 是整文件重写，参照 MoveServices 立即写入并丢弃被触碰文件的暂存改动。
 
