@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -41,6 +42,9 @@ type configState struct {
 	detailPackage   string
 	detailOpen      bool
 	domainFold      map[string]bool
+	selecting       bool
+	selected        map[string]bool
+	selectionErr    string
 }
 
 func defaultConfigState() configState { return configState{} }
@@ -151,15 +155,133 @@ func (s *Shell) pageServices(c *ui.Context) {
 					ui.Divider(c)
 				}
 			})
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if ui.Button(c, locales.DomainSelect()).Clicked() {
+					s.config.selecting = !s.config.selecting
+					s.config.selected = map[string]bool{}
+					s.config.selectionErr = ""
+				}
+				if s.config.selecting {
+					ui.Text(c, locales.DomainSelectHint()).FontSize(12).TextColor(c.Theme().TextMuted).Wrap()
+				}
+			})
 			for _, col := range s.src.Collections() {
 				if col.Kind != "services" {
 					continue
 				}
 				s.collectionCard(c, col, "services")
 			}
+			if s.config.selecting {
+				s.selectionBar(c)
+			}
 			ui.Column(c).Height(20)
 		})
 	})
+}
+
+// selectionBar draws the classification action bar shown in service
+// selection mode.
+func (s *Shell) selectionBar(c *ui.Context) {
+	t := c.Theme()
+	ui.Box(c).FillWidth().Padding(10).Radius(8).Background(t.SurfaceHover).Children(func() {
+		ui.Column(c).Gap(6).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, locales.DomainSelectHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
+				ui.Row(c).Grow(1)
+				if ui.Button(c, locales.ActionCancel()).Clicked() {
+					s.config.selecting = false
+					s.config.selected = nil
+					s.config.selectionErr = ""
+				}
+			})
+			if s.config.selectionErr != "" {
+				ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
+			}
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				if ui.PrimaryButton(c, locales.DomainClassifyNetwork()).Clicked() {
+					s.classifySelected("network")
+				}
+				if ui.PrimaryButton(c, locales.DomainClassifyDesktop()).Clicked() {
+					s.classifySelected("desktop")
+				}
+			})
+		})
+	})
+}
+
+// classifySelected moves every checked service into the domain target for
+// its layer, one MoveServices call per layer, then leaves selection mode.
+func (s *Shell) classifySelected(domain string) {
+	refs := make(map[string][]config.ServiceRef)
+	for _, col := range s.src.Collections() {
+		for _, group := range col.Groups {
+			for _, item := range group.Items {
+				if !s.config.selected[col.ID+"#"+itoa(item.Index)] {
+					continue
+				}
+				refs[col.Layer] = append(refs[col.Layer], config.ServiceRef{CollectionID: col.ID, Index: item.Index})
+			}
+		}
+	}
+	if len(refs) == 0 {
+		s.config.selectionErr = locales.DomainSelectEmpty()
+		return
+	}
+	a := s.act()
+	if a == nil {
+		s.config.selectionErr = locales.DomainSelectError()
+		return
+	}
+	for layer, items := range refs {
+		file, define, ok := serviceDomainTarget(layer, domain)
+		if !ok {
+			s.config.selectionErr = locales.DomainSelectError() + layer + "/" + domain
+			return
+		}
+		if err := a.MoveServices(items, file, define); err != nil {
+			s.config.selectionErr = locales.DomainSelectError() + err.Error()
+			return
+		}
+	}
+	s.config.selecting = false
+	s.config.selected = nil
+	s.config.selectionErr = ""
+	s.refresh()
+}
+
+// serviceDomainTarget is the file and define a domain classification moves
+// services into for a layer.
+func serviceDomainTarget(layer, domain string) (string, string, bool) {
+	switch layer {
+	case "system":
+		switch domain {
+		case "network":
+			return "lib/system/networking.scm", "%system-network-services", true
+		case "desktop":
+			return "lib/system/desktop.scm", "%system-desktop-services", true
+		}
+	case "home":
+		switch domain {
+		case "network":
+			return "lib/home/services.scm", "%home-network-services", true
+		case "desktop":
+			return "lib/home/desktop.scm", "%home-desktop-services", true
+		}
+	}
+	return "", "", false
+}
+
+// domainLabel names a domain for a chip.
+func domainLabel(domain string) string {
+	switch domain {
+	case "network":
+		return locales.NavNetwork()
+	case "desktop":
+		return locales.NavDesktop()
+	case "system":
+		return locales.NavSystem()
+	}
+	return domain
 }
 
 // collectionCard draws one collection: groups of items with remove or a
@@ -427,6 +549,17 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			for _, it := range g.Items {
 				rowKey := col.ID + "#" + itoa(it.Index)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
+					if s.config.selecting && kind == "services" {
+						selectable := col.Define != ""
+						checked := s.config.selected[rowKey]
+						box := ui.Checkbox(c, &checked, "").Disabled(!selectable)
+						if box.Changed() && selectable {
+							s.config.selected[rowKey] = checked
+						}
+						if !selectable {
+							chip(c, locales.DomainSelectUnmovable(), "warn")
+						}
+					}
 					if isServiceKind(kind) {
 						on := it.On
 						if ui.Switch(c, &on).Changed() {
@@ -501,6 +634,9 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
 							}
 						})
+						if s.config.selecting {
+							chip(c, locales.DomainClassified(domainLabel(it.Domain)), "")
+						}
 						target := "/config/network"
 						groupName := locales.NavNetwork()
 						if it.Domain == "desktop" {

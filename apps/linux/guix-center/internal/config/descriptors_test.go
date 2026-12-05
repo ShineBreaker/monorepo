@@ -135,3 +135,68 @@ func TestDescriptorDeclaresNestedField(t *testing.T) {
 		t.Errorf("nested field value = %q", m.Fields[i].Value)
 	}
 }
+
+// TestDescriptorCollectionDomain reads the optional (domain '…) annotation
+// and rejects an unknown domain as an issue.
+func TestDescriptorCollectionDomain(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "machines")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(sub, "module.scm"), `(guix-center-module
+ (id 'machines)
+ (attach-to 'config)
+ (collections
+  (list (services (file "modules/services/net.scm")
+                  (define '%net-services)
+                  (domain 'network)))))
+`)
+	descriptors, issues, err := loadDescriptorFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 0 {
+		t.Fatalf("issues = %+v", issues)
+	}
+	if len(descriptors) != 1 || len(descriptors[0].Collections) != 1 {
+		t.Fatalf("descriptors = %+v", descriptors)
+	}
+	if got := descriptors[0].Collections[0].Domain; got != "network" {
+		t.Errorf("Domain = %q, want network", got)
+	}
+
+	writeTestFile(t, filepath.Join(sub, "module.scm"), `(guix-center-module
+ (id 'machines)
+ (attach-to 'config)
+ (collections
+  (list (services (file "modules/services/net.scm")
+                  (define '%net-services)
+                  (domain 'storage)))))
+`)
+	_, issues, err = loadDescriptorFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) == 0 {
+		t.Error("unknown domain should be an issue")
+	}
+}
+
+// TestDescriptorDomainApplied mounts the parsed domain on the collection.
+func TestDescriptorDomainApplied(t *testing.T) {
+	m := &Model{Collections: []Collection{{File: "modules/services/net.scm", Define: "%net-services", Kind: Services}}}
+	d := &descriptor{
+		Module: Module{ID: "net"},
+		Collections: []descriptorCollection{{
+			Kind: Services, File: "modules/services/net.scm", Define: "%net-services", Domain: "network",
+		}},
+	}
+	applyDescriptorCollections(m, []*descriptor{d})
+	if got := m.Collections[0].Domain; got != "network" {
+		t.Errorf("Domain = %q, want network", got)
+	}
+	if got := m.Collections[0].Descriptor; got != "net" {
+		t.Errorf("Descriptor = %q, want net", got)
+	}
+}

@@ -27,6 +27,7 @@ const (
 type appendScan struct {
 	items         []*sexp.Node
 	kinds         []scanKind
+	origins       []string // file each item's bytes live in
 	foreign       map[*sexp.Node]bool
 	linked        []defineRef
 	machineSlices []machineSliceRef
@@ -40,12 +41,13 @@ type machineSliceRef struct {
 	required bool
 }
 
-func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool) {
+func (s *appendScan) add(n *sexp.Node, k scanKind, foreign bool, origin string) {
 	if s == nil || n == nil {
 		return
 	}
 	s.items = append(s.items, n)
 	s.kinds = append(s.kinds, k)
+	s.origins = append(s.origins, origin)
 	if foreign {
 		if s.foreign == nil {
 			s.foreign = make(map[*sexp.Node]bool)
@@ -64,7 +66,11 @@ func (s *appendScan) merge(sub *appendScan) {
 		s.readable = true
 	}
 	for i, item := range sub.items {
-		s.add(item, sub.kinds[i], true)
+		origin := ""
+		if i < len(sub.origins) {
+			origin = sub.origins[i]
+		}
+		s.add(item, sub.kinds[i], true, origin)
 	}
 	s.linked = append(s.linked, sub.linked...)
 	s.machineSlices = append(s.machineSlices, sub.machineSlices...)
@@ -184,15 +190,15 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 		case a.head == "list" && a.editable:
 			s.readable = true
 			for _, item := range a.items {
-				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
+				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
 			}
 		case a.head == "arg" && a.editable:
 			s.readable = true
-			s.add(a.node, scanService, false)
+			s.add(a.node, scanService, false, rel)
 		case a.head == "specifications->packages" || a.head == "specifications->manifest":
 			s.readable = true
 			for _, item := range specificationItems(a.node) {
-				s.add(item, scanPackage, false)
+				s.add(item, scanPackage, false, rel)
 			}
 		case a.node != nil && a.node.Kind == sexp.List:
 			// (machine-required 'kernel-hardware-arguments) is one slice of
@@ -236,7 +242,7 @@ func (m *Model) scanSymbol(rel, anchor string, ref *sexp.Node, depth int, seen m
 		seen = make(map[string]bool)
 	}
 	seen[name] = true
-	sub := m.scanValue(rel, anchor, site.value, depth+1, seen)
+	sub := m.scanValue(site.file, anchor, site.value, depth+1, seen)
 	delete(seen, name)
 	if sub == nil {
 		return nil, false
@@ -253,7 +259,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	}
 	if isFileSystemForm(value) {
 		s := &appendScan{readable: true}
-		s.add(value, scanFileSystem, false)
+		s.add(value, scanFileSystem, false, rel)
 		return s
 	}
 	if value.Kind == sexp.Quote && len(value.Children) == 1 {
@@ -267,7 +273,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 		}
 		s := &appendScan{readable: true}
 		for _, item := range items {
-			s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
+			s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
 		}
 		return s
 	}
@@ -282,7 +288,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	case "specifications->packages", "specifications->manifest":
 		s := &appendScan{readable: true}
 		for _, item := range specificationItems(list) {
-			s.add(item, scanPackage, false)
+			s.add(item, scanPackage, false, rel)
 		}
 		return s
 	default:
@@ -291,7 +297,7 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	}
 	s := &appendScan{readable: true}
 	for _, item := range dataNodes(list) {
-		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false)
+		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
 	}
 	return s
 }

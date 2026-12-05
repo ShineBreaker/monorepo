@@ -241,47 +241,6 @@ var DomainRules = []DomainRule{
 	{Module: "gnu.home.services", Domain: "system"},
 }
 
-// DomainKeyword is a substring rule of the fallback table: a service type
-// name that contains Word belongs to Domain. It is consulted when the
-// index has no schema for the type, or the schema's module maps to no
-// domain, which is the case for custom service types and for a channel
-// whose index is not built yet.
-type DomainKeyword struct {
-	Word   string // matched case-insensitively against the type name
-	Domain string // "network" or "desktop"
-}
-
-// DomainKeywords is the built-in keyword fallback table, checked in order.
-// Descriptors and later versions extend it.
-var DomainKeywords = []DomainKeyword{
-	{Word: "network", Domain: "network"},
-	{Word: "dnsmasq", Domain: "network"},
-	{Word: "nftables", Domain: "network"},
-	{Word: "ssh", Domain: "network"},
-	{Word: "wireless", Domain: "network"},
-	{Word: "wpa", Domain: "network"},
-	{Word: "tailscale", Domain: "network"},
-	{Word: "vpn", Domain: "network"},
-	{Word: "network-manager", Domain: "network"},
-	{Word: "ntp", Domain: "network"},
-	{Word: "tor", Domain: "network"},
-
-	{Word: "x11", Domain: "desktop"},
-	{Word: "wayland", Domain: "desktop"},
-	{Word: "niri", Domain: "desktop"},
-	{Word: "sddm", Domain: "desktop"},
-	{Word: "greetd", Domain: "desktop"},
-	{Word: "pipewire", Domain: "desktop"},
-	{Word: "fontconfig", Domain: "desktop"},
-	{Word: "fcitx", Domain: "desktop"},
-	{Word: "ibus", Domain: "desktop"},
-	{Word: "bluetooth", Domain: "desktop"},
-	{Word: "elogind", Domain: "desktop"},
-	{Word: "seatd", Domain: "desktop"},
-	{Word: "sound", Domain: "desktop"},
-	{Word: "pulse", Domain: "desktop"},
-}
-
 // DomainOf maps a Guile module path to a config-page domain: "network",
 // "desktop" or "system". It returns "" for a module outside the table, as
 // "gnu packages games" is. Spaces, dots and slashes are equivalent.
@@ -289,10 +248,12 @@ func DomainOf(module string) string { return domainOf(module) }
 
 // DomainOfServiceType maps a service type name, as "openssh-service-type"
 // or the configuration name "openssh", to a config-page domain. The
-// channel index answers first: the type's schema gives its module, and
-// DomainOf maps the module. When the index has no schema for the type, or
-// the schema's module is outside the module table, the keyword table
-// decides; a name that matches neither returns "".
+// channel index answers: the type's schema gives its module, and DomainOf
+// maps the module. A type without a schema, or one whose module is outside
+// the module table, returns "". There is no keyword fallback: guessing a
+// custom service type's domain is not the index's job, and the interface
+// leaves the entry unclassified unless a descriptor or the file name
+// classifies it.
 func DomainOfServiceType(idx []*Index, typeName string) string {
 	return domainOfServiceType(idx, typeName)
 }

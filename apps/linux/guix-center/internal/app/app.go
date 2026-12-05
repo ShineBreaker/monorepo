@@ -375,6 +375,48 @@ func (a *App) SetForkexecArg(fieldID string, index int, value string) error {
 	return a.stage(m.SetForkexecArg(fieldID, index, value))
 }
 
+// MoveServices 把服务条目移动到目标领域 define。
+func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	changes, err := m.MoveServices(items, targetFile, targetDefine)
+	if err != nil {
+		return err
+	}
+	expected := map[string][32]byte{}
+	for path, f := range m.Files {
+		expected[path] = f.SHA256
+	}
+	if err := config.Write(m.Repo, changes, expected); err != nil {
+		if errors.Is(err, errs.ErrChangedExternally) {
+			a.rereadAll()
+			a.emit(Event{Kind: Conflict, Err: err})
+		}
+		return err
+	}
+	// The move rewrites whole files, so staged edits of the same files no
+	// longer match their base bytes; drop them before the reread.
+	touched := map[string]bool{}
+	for _, change := range changes {
+		touched[change.File] = true
+	}
+	a.mu.Lock()
+	out := a.staged[:0]
+	for _, change := range a.staged {
+		if !touched[change.File] {
+			out = append(out, change)
+		}
+	}
+	a.staged = out
+	a.mu.Unlock()
+	a.rereadAll()
+	a.RefreshPending()
+	a.emit(Event{Kind: StagedChanged})
+	return nil
+}
+
 // ReplaceSnippet 用编辑后的整段 define 替换集合的源码；校验在 config 层。
 func (a *App) ReplaceSnippet(collID, text string) error {
 	m := a.Model()
