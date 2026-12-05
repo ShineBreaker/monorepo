@@ -89,8 +89,27 @@ func (s *Shell) confirmRollback() {
 	}
 	s.startJob(locales.ActionRollback())
 }
-func (s *Shell) pull()         { s.fake() }
-func (s *Shell) lockChannels() { s.fake() }
+
+// pull / lockChannels / locateUpdate 的返回错误上事件横幅；作业错误
+// 在作业面板。
+func (s *Shell) pull() {
+	if a := s.act(); a != nil {
+		if _, err := a.PullChannels(); err != nil {
+			s.eventErr = err
+		}
+		return
+	}
+	s.startJob(locales.ActionPull())
+}
+func (s *Shell) lockChannels() {
+	if a := s.act(); a != nil {
+		if err := a.LockChannels(); err != nil {
+			s.eventErr = err
+		}
+		return
+	}
+	s.startJob(locales.ActionLockChannels())
+}
 func (s *Shell) gc() {
 	if a := s.act(); a != nil {
 		_, _ = a.GC()
@@ -105,7 +124,15 @@ func (s *Shell) prune() {
 	}
 	s.startJob(locales.ActionPrune())
 }
-func (s *Shell) locateUpdate() { s.fake() }
+func (s *Shell) locateUpdate() {
+	if a := s.act(); a != nil {
+		if _, err := a.LocateUpdate(); err != nil {
+			s.eventErr = err
+		}
+		return
+	}
+	s.startJob(locales.ActionLocateUpdate())
+}
 func (s *Shell) searchNow(kind string) {
 	if a := s.act(); a != nil {
 		q := s.config.softwareQuery

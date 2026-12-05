@@ -391,7 +391,12 @@ type Actions interface {
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.
 	RestoreTo(hash string) error
+	// PullChannels runs guix pull -C channels.scm as a job.
+	PullChannels() (string, error)
+	// LockChannels writes guix describe -f channels into channel.lock.
+	LockChannels() error
 	GC() (string, error)
+	LocateUpdate() (string, error)
 	Prune() (string, error)
 	Refresh()
 	RunSearch(kind, query string) error

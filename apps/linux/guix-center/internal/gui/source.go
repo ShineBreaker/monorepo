@@ -20,7 +20,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
-	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/gui/tzdata"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/icons"
@@ -1333,13 +1332,13 @@ func (s AppSource) Compare(a, b string) (string, error)   { return s.App.Generat
 func (s AppSource) RollBack(layer string, to int) (string, error) {
 	return s.App.RollBack(guixstate.Layer(layer), to)
 }
-func (s AppSource) Pull() (string, error)         { return "", errs.ErrNotImplemented }
-func (s AppSource) LockChannels() (string, error) { return "", errs.ErrNotImplemented }
-func (s AppSource) GC() (string, error)           { return s.App.CollectGarbage("") }
+func (s AppSource) GC() (string, error) { return s.App.CollectGarbage("") }
 func (s AppSource) Prune() (string, error) {
 	return s.App.DeleteGenerations(guixstate.System, 30*24*time.Hour)
 }
-func (s AppSource) LocateUpdate() (string, error) { return "", errs.ErrNotImplemented }
+func (s AppSource) LocateUpdate() (string, error) { return s.App.LocateUpdate() }
+func (s AppSource) PullChannels() (string, error) { return s.App.PullChannels() }
+func (s AppSource) LockChannels() error           { return s.App.LockChannels() }
 func (s AppSource) RunSearch(kind, query string) error {
 	return s.App.Search(s.ctx(), config.Kind(kind), query, 1)
 }
