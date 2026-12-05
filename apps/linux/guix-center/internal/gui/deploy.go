@@ -51,7 +51,7 @@ func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 			chosen = i
 		}
 	}
-	ui.Column(c).Fill().Padding(pagePadding, pagePadding, 0, pagePadding).Gap(14).Children(func() {
+	ui.Column(c).Fill().Padding(pagePadding, pagePadding, 0, pagePadding).Gap(cardGap).Children(func() {
 		ui.Tabs(c, &chosen, labels...).OnChange(func() {
 			s.router.Push(deployTabPath(deployTabs[chosen].id))
 		})
@@ -76,7 +76,7 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 	ov := s.src.Overview()
 	now := time.Now()
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(14).Children(func() {
+		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
 			s.issuesCard(c)
 			card(c, "", "", func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(20).Children(func() {
@@ -89,11 +89,11 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 						ui.Text(c, locales.HomeGeneration(ov.HomeNumber)).FontSize(13)
 					})
 					ui.Column(c).Gap(8).AlignItems(ui.End).Children(func() {
-						if ui.PrimaryButton(c, locales.ActionApply()).FontSize(15).Padding(10, 22, 10, 22).Clicked() {
+						if filledButton(c, locales.ActionApply()).FontSize(15).Padding(10, 22, 10, 22).Clicked() {
 							s.apply()
 						}
 						ui.Text(c, locales.ApplyHint(ov.PendingCount)).FontSize(12).TextColor(t.TextMuted)
-						if ui.Button(c, locales.ActionApplyHome()).Clicked() {
+						if tonalButton(c, locales.ActionApplyHome()).Clicked() {
 							s.applyHome()
 						}
 					})
@@ -160,7 +160,7 @@ func (s *Shell) issuesCard(c *ui.Context) {
 func (s *Shell) tabPending(c *ui.Context) {
 	changes := s.src.Changes()
 	oldTitle, newTitle, oldText, newText := s.src.DiffText()
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(14).Children(func() {
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(cardGap).Children(func() {
 		ui.Column(c).Grow(3).FillHeight().Children(func() {
 			cardFill(c, locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
 				s.diffView(c, oldTitle, newTitle, oldText, newText)
@@ -188,10 +188,10 @@ func (s *Shell) tabPending(c *ui.Context) {
 					ui.Divider(c)
 					ui.TextInput(c, &s.deploy.commitMsg).FillWidth()
 					ui.Row(c).Gap(8).Children(func() {
-						if ui.PrimaryButton(c, locales.ActionCommit()).Disabled(len(changes) == 0).Clicked() {
+						if filledButton(c, locales.ActionCommit()).Disabled(len(changes) == 0).Clicked() {
 							s.commit()
 						}
-						if ui.Button(c, locales.ActionDiscard()).Disabled(len(changes) == 0).Clicked() {
+						if dangerTextButton(c, locales.ActionDiscard()).Disabled(len(changes) == 0).Clicked() {
 							s.discard()
 						}
 					})
@@ -216,10 +216,10 @@ func (s *Shell) tabHistory(c *ui.Context) {
 				s.deploy.layer = layerKey(layer)
 			}
 			ui.Row(c).Grow(1)
-			if ui.Button(c, locales.ActionCompare()).Clicked() {
+			if tonalButton(c, locales.ActionCompare()).Clicked() {
 				s.compare()
 			}
-			if ui.Button(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
+			if tonalButton(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
 				s.rollback()
 			}
 		})
@@ -253,12 +253,12 @@ func (s *Shell) tabHistory(c *ui.Context) {
 func (s *Shell) tabChannels(c *ui.Context) {
 	rows := s.src.Channels()
 	cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
-	ui.Column(c).Fill().Gap(14).Children(func() {
+	ui.Column(c).Fill().Gap(cardGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, locales.ActionPull()).Clicked() {
+			if filledButton(c, locales.ActionPull()).Clicked() {
 				s.pull()
 			}
-			if ui.Button(c, locales.ActionLockChannels()).Clicked() {
+			if tonalButton(c, locales.ActionLockChannels()).Clicked() {
 				s.lockChannels()
 			}
 			ui.Row(c).Grow(1)
@@ -295,17 +295,17 @@ func (s *Shell) tabMaintenance(c *ui.Context) {
 				ui.Text(c, bytesString(ov.FreeBytes)).FontSize(24).Bold()
 				desc(c, locales.StoreFree())
 			})
-			if ui.PrimaryButton(c, locales.ActionGC()).Clicked() {
+			if filledButton(c, locales.ActionGC()).Clicked() {
 				s.gc()
 			}
 		})
 	})
 	card(c, locales.SectionGenerations(), locales.PruneHint(), func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if ui.Button(c, locales.ActionPrune()).Clicked() {
+			if tonalButton(c, locales.ActionPrune()).Clicked() {
 				s.prune()
 			}
-			if ui.Button(c, locales.ActionLocateUpdate()).Clicked() {
+			if textButton(c, locales.ActionLocateUpdate()).Clicked() {
 				s.locateUpdate()
 			}
 		})

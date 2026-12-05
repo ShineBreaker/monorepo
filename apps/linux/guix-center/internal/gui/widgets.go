@@ -14,10 +14,49 @@ import (
 
 // 布局常量：Windows 11 设置的节奏，内容区 20 的边距、卡片 16 的内边距。
 const (
-	pagePadding = 20
-	cardPadding = 16
-	cardRadius  = 10
+	pagePadding   = 24
+	cardPadding   = 16
+	cardGap       = 12
+	cardRadius    = 12
+	controlRadius = 8
+	dialogRadius  = 16
+	pillRadius    = 999
 )
+
+// filledButton is the one primary action of a page: primary on
+// on_primary. The MD3 filled button, not the theme's accent button, because
+// Accent is the sidebar's primary_container pill.
+func filledButton(c *ui.Context, label string) ui.Element {
+	p := paletteOf(c)
+	return ui.ButtonBase(c).Padding(6, 14).Radius(controlRadius).Background(p.Primary).TextColor(p.OnPrimary).Children(func() {
+		ui.Text(c, label).FontSize(13)
+	})
+}
+
+// tonalButton is the row action: secondary_container on
+// on_secondary_container.
+func tonalButton(c *ui.Context, label string) ui.Element {
+	p := paletteOf(c)
+	return ui.ButtonBase(c).Padding(6, 12).Radius(controlRadius).Background(p.SecondaryContainer).TextColor(p.OnSecondaryContainer).Children(func() {
+		ui.Text(c, label).FontSize(13)
+	})
+}
+
+// textButton is the weak action: no fill, primary text.
+func textButton(c *ui.Context, label string) ui.Element {
+	p := paletteOf(c)
+	return ui.ButtonBase(c).Padding(6, 10).Radius(controlRadius).TextColor(p.Primary).Children(func() {
+		ui.Text(c, label).FontSize(13)
+	})
+}
+
+// dangerTextButton is a destructive weak action: no fill, error text.
+func dangerTextButton(c *ui.Context, label string) ui.Element {
+	p := paletteOf(c)
+	return ui.ButtonBase(c).Padding(6, 10).Radius(controlRadius).TextColor(p.Error).Children(func() {
+		ui.Text(c, label).FontSize(13)
+	})
+}
 
 // card is a surface with a border and a title row; cardFill is one that
 // takes the height of its parent, for bodies that fill (a diff, an editor).
@@ -31,13 +70,14 @@ func cardFill(c *ui.Context, title string, subtitle string, body func()) {
 
 func cardSized(c *ui.Context, title string, subtitle string, fill bool, body func()) {
 	t := c.Theme()
-	box := ui.Column(c).FillWidth().Background(t.Surface).Border(1, t.Border).Radius(cardRadius)
+	p := paletteOf(c)
+	box := ui.Column(c).FillWidth().Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Radius(cardRadius)
 	if fill {
 		box = box.Fill()
 	}
 	box.Children(func() {
 		if title != "" {
-			ui.Row(c).FillWidth().Padding(16, 20, 4, 20).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).FillWidth().Padding(16, 16, 4, 16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Column(c).Children(func() {
 					ui.Text(c, title).FontSize(15).Bold()
 					if subtitle != "" {
@@ -46,7 +86,7 @@ func cardSized(c *ui.Context, title string, subtitle string, fill bool, body fun
 				})
 			})
 		}
-		inner := ui.Column(c).FillWidth().Padding(cardPadding, 20, 20, 20)
+		inner := ui.Column(c).FillWidth().Padding(cardPadding, cardPadding, cardPadding, cardPadding)
 		if fill {
 			inner = inner.Grow(1).FillHeight()
 		}
@@ -67,7 +107,8 @@ func desc(c *ui.Context, s string) {
 // statTile is a small metric: label over a big value.
 func statTile(c *ui.Context, icon *ui.SVG, label, value, note string) {
 	t := c.Theme()
-	ui.Column(c).Grow(1).MinWidth(180).Padding(14, 16, 14, 16).Gap(6).Background(t.Surface).Border(1, t.Border).Radius(cardRadius).Children(func() {
+	p := paletteOf(c)
+	ui.Column(c).Grow(1).MinWidth(180).Padding(16).Gap(6).Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Radius(cardRadius).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			if icon != nil {
 				ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted)
@@ -83,19 +124,21 @@ func statTile(c *ui.Context, icon *ui.SVG, label, value, note string) {
 
 // chip is a small status pill; tone is "accent", "warn", "danger", "ok" or "".
 func chip(c *ui.Context, text, tone string) {
-	t := c.Theme()
-	fg, bg := t.TextMuted, t.Surface
+	p := paletteOf(c)
+	fg, bg := p.OnSurfaceVariant, p.SurfaceContainerLow
 	switch tone {
 	case "accent":
-		fg, bg = t.AccentText, t.Accent
+		fg, bg = p.OnPrimaryContainer, p.PrimaryContainer
 	case "warn":
-		fg, bg = t.Text, t.Warning
+		// Warning uses the secondary container: tertiary is reserved for
+		// success so a warning and a deployed badge never look alike.
+		fg, bg = p.OnSecondaryContainer, p.SecondaryContainer
 	case "danger":
-		fg, bg = t.AccentText, t.Danger
+		fg, bg = p.OnErrorContainer, p.ErrorContainer
 	case "ok":
-		fg, bg = t.AccentText, t.Success
+		fg, bg = p.OnTertiaryContainer, p.TertiaryContainer
 	}
-	ui.Text(c, text).FontSize(12).NoWrap().TextColor(fg).Padding(2, 8, 2, 8).Background(bg).Radius(9)
+	ui.Text(c, text).FontSize(12).NoWrap().TextColor(fg).Padding(2, 8, 2, 8).Background(bg).Radius(pillRadius)
 }
 
 // emptyState fills a page with an icon, a line and a hint.
@@ -125,8 +168,9 @@ func kv(c *ui.Context, key, value string) {
 // the last lines, and a cancel button.
 func jobPanel(c *ui.Context, job *JobLine, open *bool, onCancel func()) {
 	t := c.Theme()
+	p := paletteOf(c)
 	lines := jobLines(job)
-	ui.Column(c).FillWidth().Background(t.Surface).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+	ui.Column(c).FillWidth().Background(p.SurfaceContainer).BorderWidth(1, 0, 0, 0).BorderColor(p.OutlineVariant).Children(func() {
 		ui.Row(c).FillWidth().Padding(8, 20, 8, 20).AlignItems(ui.Center).Gap(12).Children(func() {
 			switch job.State {
 			case "running":
@@ -144,11 +188,11 @@ func jobPanel(c *ui.Context, job *JobLine, open *bool, onCancel func()) {
 			}
 			ui.Row(c).Grow(1)
 			if job.State == "running" {
-				if ui.Button(c, locales.ActionCancel()).Clicked() && onCancel != nil {
+				if textButton(c, locales.ActionCancel()).Clicked() && onCancel != nil {
 					onCancel()
 				}
 			}
-			if ui.Button(c, map[bool]string{true: locales.JobHide(), false: locales.JobShow()}[*open]).Clicked() {
+			if textButton(c, map[bool]string{true: locales.JobHide(), false: locales.JobShow()}[*open]).Clicked() {
 				*open = !*open
 			}
 		})

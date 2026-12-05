@@ -34,9 +34,10 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 	}
 	s.passwordOpen = true
 	t := c.Theme()
+	p := paletteOf(c)
 	ui.DialogBase(c, &s.passwordOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(440).Padding(24).Radius(14).Background(t.Background).Border(1, t.Border)
+		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.PasswordTitle()).Bold().FontSize(16)
 		if reason != "" {
 			ui.Text(c, locales.PasswordReason()).FontSize(12).TextColor(t.TextMuted)
@@ -46,12 +47,12 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 		}
 		ui.TextInput(c, &s.passwordText).Password().AutoFocus().FillWidth()
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
-			if ui.Button(c, locales.PasswordCancel()).Clicked() {
+			if textButton(c, locales.PasswordCancel()).Clicked() {
 				s.passwordText = ""
 				ask.AnswerPassword("")
 				s.passwordOpen = false
 			}
-			confirm := ui.PrimaryButton(c, locales.PasswordConfirm())
+			confirm := filledButton(c, locales.PasswordConfirm())
 			if confirm.Clicked() {
 				pw := s.passwordText
 				s.passwordText = ""
@@ -83,9 +84,10 @@ func (s *Shell) landingDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	p := paletteOf(c)
 	ui.DialogBase(c, &s.landing.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(480).Padding(24).Radius(14).Background(t.Background).Border(1, t.Border)
+		panel.Width(480).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.LandingTitle()).Bold().FontSize(16)
 		ui.Text(c, locales.LandingHint(s.landing.result.Name)).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Gap(4).Padding(8, 0, 8, 0).Children(func() {
@@ -117,10 +119,10 @@ func (s *Shell) landingDialog(c *ui.Context) {
 			}
 		})
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
-			if ui.Button(c, locales.PasswordCancel()).Clicked() {
+			if textButton(c, locales.PasswordCancel()).Clicked() {
 				s.landing.open = false
 			}
-			if ui.PrimaryButton(c, locales.ActionAdd()).Disabled(s.landing.pick < 0).Clicked() {
+			if filledButton(c, locales.ActionAdd()).Disabled(s.landing.pick < 0).Clicked() {
 				opt := s.landing.options[s.landing.pick]
 				s.addToCollection(s.landing.kind, opt.CollectionID, s.landing.result)
 				s.landing.open = false
@@ -149,11 +151,12 @@ func (s *Shell) packageDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	p := paletteOf(c)
 	name := s.config.detailPackage
 	info := s.src.PackageDetails(name)
 	ui.DialogBase(c, &s.config.detailOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(560).Padding(24).Radius(14).Background(t.Background).Border(1, t.Border)
+		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			if src := s.src.PackageIcon(name); src != nil {
 				ui.Image(c, src).Width(48).Height(48).Shrink(0)
@@ -205,16 +208,17 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	p := paletteOf(c)
 	ui.DialogBase(c, &s.config.snippetOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
-		panel.Width(760).Height(620).Padding(20).Radius(14).Background(t.Background).Border(1, t.Border)
+		panel.Width(760).Height(620).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)
 			ui.Row(c).Grow(1)
-			if ui.Button(c, locales.ActionCancel()).Clicked() {
+			if textButton(c, locales.ActionCancel()).Clicked() {
 				s.config.snippetOpen = false
 			}
-			if ui.PrimaryButton(c, locales.ActionSnippetApply()).Clicked() {
+			if filledButton(c, locales.ActionSnippetApply()).Clicked() {
 				s.applySnippet()
 			}
 		})
