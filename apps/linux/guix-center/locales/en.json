@@ -368,7 +368,7 @@
   "batchClassifyGo": "Move",
   "batchClassifyLabel": "Classify into:",
   "batchClassifyNew": "New domain…",
-  "batchClassifyPrompt": "Define name of the new domain, e.g. %system-audio-services",
+  "batchClassifyPrompt": "%system-audio-services",
   "batchRegister": "Register to manual",
   "batchRegisterEmpty": "Every selected entry belongs to a registered collection.",
   "batchRegisterHint": "Register the collections of the selection:",

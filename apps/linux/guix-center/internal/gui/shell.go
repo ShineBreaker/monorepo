@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -78,6 +79,18 @@ func (s *Shell) SelectRows(keys ...string) {
 
 func (s *Shell) OpenRegisterDialog() {
 	s.openRegisterDialog()
+}
+
+// PickClassifyNewDomain is the gcshot hook pre-selecting the new-domain
+// classification target so the define-name input shows in the bar.
+func (s *Shell) PickClassifyNewDomain() {
+	targets := s.classifyTargets()
+	for _, t := range targets {
+		if strings.HasSuffix(t, locales.BatchClassifyNew()) {
+			s.config.classifyTarget = t
+			return
+		}
+	}
 }
 
 func New(src Source) *Shell {

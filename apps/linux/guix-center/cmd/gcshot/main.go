@@ -30,6 +30,7 @@ func main() {
 	expand := flag.String("expand", "", "service row key to pre-expand")
 	selectRows := flag.String("select", "", "comma-separated service row keys to pre-check")
 	register := flag.Bool("register", false, "open the batch registration dialog")
+	classifyNew := flag.Bool("classify-new", false, "pre-select the new-domain classification target")
 	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
 	w := flag.Int("width", 1280, "window width in DIPs")
 	h := flag.Int("height", 860, "window height in DIPs")
@@ -58,6 +59,9 @@ func main() {
 	}
 	if *selectRows != "" {
 		shell.SelectRows(strings.Split(*selectRows, ",")...)
+	}
+	if *classifyNew {
+		shell.PickClassifyNewDomain()
 	}
 	if *register {
 		shell.OpenRegisterDialog()

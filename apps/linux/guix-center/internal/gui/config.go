@@ -777,7 +777,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					// 服务行首是常驻多选框：勾选后底部的批量条浮现，
 					// 支持批量移除与批量聚类。装配残余视图（无 define）
 					// 的条目不可移动，框禁用。
-					if kind == "services" {
+					if kind == "services" || kind == "services-domain" {
 						selectable := col.Define != ""
 						checked := s.config.selected[rowKey]
 						box := ui.Checkbox(c, &checked, "").Disabled(!selectable)
@@ -898,7 +898,17 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 				}
 			})
 		}
-		if col.Count == 0 && len(col.MachineSlices) == 0 {
+		// 空消息以实际条目数为准：Count 是投影口径（条目数），
+		// 与组内条目不一致时信组——空集合却摆出条目的矛盾文案
+		// 比沉默的计数更糟。
+		hasItems := false
+		for _, g := range col.Groups {
+			if len(g.Items) > 0 {
+				hasItems = true
+				break
+			}
+		}
+		if !hasItems && len(col.MachineSlices) == 0 {
 			desc(c, locales.CollectionEmpty())
 		}
 	})
@@ -1188,6 +1198,9 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 				}
 				if len(fields) == 0 && shown == 0 {
 					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				}
+				if len(s.config.selected) > 0 {
+					s.selectionBar(c)
 				}
 			}
 			ui.Column(c).Height(20)

@@ -464,11 +464,11 @@ func (msgs Messages) BatchClassifyNew() string {
 	return Catalog.Format(msgs.locale, "batchClassifyNew", nil)
 }
 
-// BatchClassifyPrompt says "新领域 define 名（如 %system-audio-services）"
+// BatchClassifyPrompt says "%system-audio-services"
 // in the language the app shows.
 func BatchClassifyPrompt() string { return In(i18n.Locale()).BatchClassifyPrompt() }
 
-// BatchClassifyPrompt says "新领域 define 名（如 %system-audio-services）"
+// BatchClassifyPrompt says "%system-audio-services"
 // in the language of msgs.
 func (msgs Messages) BatchClassifyPrompt() string {
 	return Catalog.Format(msgs.locale, "batchClassifyPrompt", nil)

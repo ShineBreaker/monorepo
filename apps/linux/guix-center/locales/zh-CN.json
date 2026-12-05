@@ -378,7 +378,7 @@
   "batchClassifyGo": "移动",
   "batchClassifyLabel": "聚类到：",
   "batchClassifyNew": "新建领域…",
-  "batchClassifyPrompt": "新领域 define 名（如 %system-audio-services）",
+  "batchClassifyPrompt": "%system-audio-services",
   "batchRegister": "登记到说明书",
   "batchRegisterEmpty": "选中的条目都属于已登记的集合。",
   "batchRegisterHint": "把选中条目所在集合登记到说明书：",
