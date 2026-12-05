@@ -256,16 +256,19 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			}
 			typeName := config.ServiceTypeName(n)
 			if typeName == "" {
-				// 环境级集合里的条目可能只是 %networking-services 这类
-				// 变量名；关键词表还能认出一部分。
+				// 环境级集合里的条目可能只是 %networking-services 这类变量名。
 				typeName = n.Text
+			}
+			origin := col.File
+			if i < len(col.ServiceFiles) && col.ServiceFiles[i] != "" {
+				origin = col.ServiceFiles[i]
 			}
 			forms := n.Forms()
 			bare := n.Head() == "service" && len(forms) == 2
 			// A bare entry is expandable too: it runs on the schema defaults,
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName), HasFields: hasFields, Bare: bare}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
 		}, len(col.Services))
 	}
 	return vm
@@ -276,8 +279,12 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 // channel schema module, the collection file's domain word (networking.scm
 // or desktop.scm), and otherwise no classification. A custom service type
 // is never guessed from its name.
-func (s AppSource) domainOf(col config.Collection, typeName string) string {
-	return domainPriority(col.Domain, s.App.DomainOfServiceType(typeName), col.File)
+func (s AppSource) domainOf(col config.Collection, typeName, origin string) string {
+	file := col.File
+	if origin != "" {
+		file = origin
+	}
+	return domainPriority(col.Domain, s.App.DomainOfServiceType(typeName), file)
 }
 
 // domainPriority applies the classification order: descriptor annotation,

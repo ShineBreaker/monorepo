@@ -127,10 +127,13 @@ type Item struct {
 	ToggleID string // services: the model's toggle id, "" when none
 	// Domain is the config page a service entry belongs to: "network",
 	// "desktop", "system" or "" when the type could not be classified.
-	Domain    string
-	HasFields bool   // services: this entry has a configuration record, a list configuration, or schema defaults
-	Bare      bool   // services: no configuration argument; the schema defaults are what orbits
-	Sub       string // alist: the value half of the pair
+	Domain string
+	// OriginFile is the file the entry's bytes live in. It differs from
+	// the collection file when the entry came through a symbol reference.
+	OriginFile string
+	HasFields  bool   // services: this entry has a configuration record, a list configuration, or schema defaults
+	Bare       bool   // services: no configuration argument; the schema defaults are what orbits
+	Sub        string // alist: the value half of the pair
 	// SubKind is the kind of an alist value: string, symbol, number, bool,
 	// list or quote. Only the scalar kinds are edited in the page; a list
 	// or quote is read-only and links to the source snippet.

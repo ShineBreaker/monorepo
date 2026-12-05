@@ -101,6 +101,13 @@ type Collection struct {
 	Items    []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
 	Pairs    []sexp.Pair  // Alist: string or symbol keys, values of any kind
 	Services []*sexp.Node // Services
+	// ServiceFiles is parallel to Services: the file each entry's bytes
+	// live in. It differs from File when the collection shows an entry
+	// through a symbol reference, as an environment (services …) list
+	// merging %networking-services does. The interface uses it for the
+	// file-domain classification, so an entry keeps the domain of the
+	// file that defines it.
+	ServiceFiles []string
 	// ServiceConfigs is parallel to Services: the alist or string-list
 	// configuration of an entry written without a configuration record, as
 	// the environment variables service is. A nil entry has a record, no

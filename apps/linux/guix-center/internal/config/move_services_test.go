@@ -122,3 +122,25 @@ func TestMoveServicesRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestServiceFilesTrackOrigin pins the origin file used by the interface's
+// file-domain classification: an entry merged through a symbol reference
+// keeps the file that defines it, not the environment file that lists the
+// reference.
+func TestServiceFilesTrackOrigin(t *testing.T) {
+	m := mustLoad(t, moveRepo)
+	c, err := m.Collection("config.scm#%system/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range c.Services {
+		if serviceTarget(c.Services[i]) != "alpha" {
+			continue
+		}
+		if i >= len(c.ServiceFiles) || c.ServiceFiles[i] != "modules/services/guix/web.scm" {
+			t.Fatalf("alpha origin = %v, want web.scm", c.ServiceFiles)
+		}
+		return
+	}
+	t.Fatal("alpha not found in the environment collection")
+}
