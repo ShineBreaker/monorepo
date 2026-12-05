@@ -132,6 +132,10 @@ func isServiceForm(n *sexp.Node) bool {
 	switch n.Head() {
 	case "service", "simple-service":
 		return true
+	case "udev-rules-service", "extra-special-file":
+		// 这两个构造器返回一个 <service>，条目语义与 (service …) 相同；
+		// 配置体不是 <type>-configuration 记录，行内没有可建模的字段。
+		return true
 	}
 	return false
 }
@@ -148,10 +152,18 @@ func serviceTarget(n *sexp.Node) string {
 	switch head {
 	case "service":
 		return forms[1].Text
-	case "simple-service":
+	case "simple-service", "udev-rules-service":
 		target := forms[1]
 		if target.Kind == sexp.Quote && len(target.Children) == 1 {
 			target = target.Children[0]
+		}
+		return target.Text
+	case "extra-special-file":
+		// 实例名是目标路径（"/etc/libvirt/qemu.conf"），字符串节点的
+		// Value 是裸文本，Text 带引号。
+		target := forms[1]
+		if v, ok := target.Value(); ok {
+			return v
 		}
 		return target.Text
 	}
@@ -180,6 +192,9 @@ func serviceTypeName(n *sexp.Node) string {
 			}
 			return target.Text
 		}
+	case "udev-rules-service", "extra-special-file":
+		// 构造器本身就是类型：没有 <type>-configuration 记录可解析。
+		return n.Head()
 	}
 	return ""
 }

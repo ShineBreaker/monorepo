@@ -496,6 +496,14 @@ func serviceHead(n *sexp.Node) string {
 	if len(forms) >= 3 && forms[0].Text == "simple-service" {
 		return unquoteSymbol(forms[1]) + " (" + forms[2].Text + ")"
 	}
+	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
+		return unquoteSymbol(forms[1]) + " (udev-rules-service)"
+	}
+	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
+		if v, ok := forms[1].Value(); ok {
+			return v + " (extra-special-file)"
+		}
+	}
 	return n.Head()
 }
 
@@ -506,8 +514,16 @@ func serviceKey(n *sexp.Node) string {
 	if len(forms) >= 3 && forms[0].Text == "simple-service" {
 		return unquoteSymbol(forms[1])
 	}
+	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
+		return unquoteSymbol(forms[1])
+	}
 	if len(forms) >= 2 && forms[0].Text == "service" {
 		return forms[1].Text
+	}
+	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
+		if v, ok := forms[1].Value(); ok {
+			return v
+		}
 	}
 	return n.Head()
 }

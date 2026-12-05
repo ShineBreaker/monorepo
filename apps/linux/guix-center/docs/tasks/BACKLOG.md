@@ -28,12 +28,15 @@ staged 架构退役后整类不存在：移除即写入即重读，索引漂移�
 与 alist 集合同族但值是 file-append 而非字面量。真机实例：`/usr/bin/env`。
 粒度：config 建模 + GUI 编辑器，一个任务。
 
-### B5 混合形状 define 的服务集合化
-证据：`lib/system/virtualization.scm` 里 `extra-special-file` 与 service 混在一个 define，
-hardware.scm 的 `udev-rules-service` 同。这些条目现在是否可见、在哪编辑未验证。
-修法：扩展集合识别覆盖 `simple-service`/`udev-rules-service`/`extra-special-file` 形状，
-或登记为「只读展示+片段编辑」的显式支持形状。先盘点真机有多少这类条目。
-粒度：config 层一个任务。
+### B5 混合形状 define 的服务集合化 —— 已清（2026-12-05）
+udev-rules-service 与 extra-special-file 在 Guix 里是返回 <service> 的
+构造器，isServiceForm 现识别两者：混合 define 成为服务集合，条目在
+define 自身与装配视图都可见。显示名：udev 取实例名（android 等），
+extra-special-file 取目标路径（/etc/libvirt/qemu.conf）。真机验收：
+%system-udev-services 9 条、%system-waydroid-services 3 条全部渲染，
+RemoveItem 字节路径 round-trip 正确；展开无 schema 时 fail-closed 到
+「编辑片段」。assembly fixture 改用 program-file 保持 uncovered 残余
+测试面。残余欠债见 B17。
 
 ### B6 字段级片段编辑 —— 已清（2026-12-05）
 `config.ReplaceFieldSnippet`：替换字段的值区间，文本必须恰好一个 form，
@@ -74,6 +77,15 @@ provision/stop 邻域字节不动，round-trip 正确。
 关键文本全中。
 
 ## P3 架构与验证欠债
+
+### B17 服务集合里的未知形状条目静默消失
+证据：services 集合的 scan 只收 scanService，scanUnknown 条目（如
+program-file、computed-file 直接写在 (list …) 里当服务）在 define 自身
+与装配视图都不渲染。真机当前无实例（扫描 lib/**/*.scm：直接条目形状
+只有 service/simple-service/udev-rules-service/extra-special-file），
+按复杂度预算不预先建模。修法方向：未知形状作为只读+片段编辑条目收进
+Collection.Services（注意装配 foreign 去重与文档序）。
+粒度：config 一个任务，出现真机实例时再做。
 
 ### B13 真机编辑验收全链路 —— 已清（2026-12-05）
 `internal/app/realrepo_probe_test.go` 五条 GC_REAL_REPO 门控测试全过（副本上）：
