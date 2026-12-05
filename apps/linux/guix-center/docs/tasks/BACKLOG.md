@@ -88,13 +88,21 @@ AddFileSystem 插骨架记录到末尾可编辑锚点；AddForkexecArg 在最后
 
 ## P3 架构与验证欠债
 
-### B18 未注册集合的说明书登记功能
-裁决（2026-12-05 用户）：未注册集合照常列出（现状已是）；批量多选框
-提供手动选板块等功能，由程序把注册条目写进 guix-center/modules 说明书。
-现状：53 个服务集合只有 16 个注册，未注册集合用 define 名当标题、无
-分组排序。修法：批量条加「注册到说明书」动作，用户选板块（说明书 id）
-后程序在对应 module.scm 的 collections 里追加条目（最小字节插入）。
-粒度：config 写说明书 + GUI 批量条，一个任务。
+### B18 未注册集合的说明书登记功能 —— 已清（2026-12-05）
+实现：config.RegisterCollections(regs) 按目标模块归组，每个模块文件一个
+Change，条目经 appendElement 连续追加进 (collections (list …))（逐条重解析
+保持区间新鲜）；kind 必须说明书词汇表（packages/services/strings/alist/
+users/channels），file-systems 等拒绝；已登记（Descriptor 非空）、无 define、
+未知模块、坏 domain 全部 fail-fast 不写字节。条目形状跟现有说明书惯例：
+(kind (file …) (define '%x) (title (zh-CN …)) (domain 'network))。GUI：批量条
+新增「登记到说明书」行，openRegisterDialog 收齐选中条目覆盖的去重未注册
+集合（已登记与无 define 的在打开时丢弃），对话框顶部选模块、每行标题预填
+当前显示标题可改、服务集合带领域选择器（不设/network/desktop/system）。
+app 层薄包装走 a.apply（说明书文件不在 m.Files，Write 回退 change.Old 哈希，
+快照经 snapshotFilesOf 的 change 追加覆盖）。验收：单测三例（写入+重载
+Descriptor/Title 生效、三拒绝路径不落盘、无标题省略 title）；真机副本登记
+config.scm#%system-home-service 往返成功；gcshot 单卡片与双卡片渲染正确
+（SelectRows/OpenRegisterDialog 是 gcshot 专用预置钩子）。
 
 ### B17 服务集合里的未知形状条目静默消失
 证据：services 集合的 scan 只收 scanService，scanUnknown 条目（如

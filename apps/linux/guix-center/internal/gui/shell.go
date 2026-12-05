@@ -62,6 +62,24 @@ func (s *Shell) ExpandService(key string) {
 	s.config.expandedService = key
 }
 
+// SelectRows checks service rows before the first frame, the same
+// pre-seeding ExpandService does for expansion; OpenRegisterDialog opens
+// the batch registration dialog over them. Both are debug and screenshot
+// affordances (cmd/gcshot), not user interface.
+func (s *Shell) SelectRows(keys ...string) {
+	if s.config.selected == nil {
+		s.config.selected = map[string]bool{}
+	}
+	for _, key := range keys {
+		s.config.selected[key] = true
+	}
+}
+
+func (s *Shell) OpenRegisterDialog() {
+	s.openRegisterDialog()
+}
+
+
 func New(src Source) *Shell {
 	if src == nil {
 		src = fakeSource{}
@@ -156,6 +174,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.restoreDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)
+			s.registerDialog(c)
 		})
 	})
 }

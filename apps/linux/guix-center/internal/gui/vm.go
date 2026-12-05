@@ -98,8 +98,11 @@ type Collection struct {
 	// Define is the top-level define the collection lives in, "" for an
 	// environment-level collection with no movable source.
 	Define string
-	Groups []ItemGroup
-	Count  int
+	// Descriptor is the id of the manual that registered the collection,
+	// "" while it is unregistered.
+	Descriptor string
+	Groups     []ItemGroup
+	Count      int
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
@@ -424,6 +427,9 @@ type Actions interface {
 	// AddServiceConfigPair appends a minimal entry to a file-map config;
 	// RemoveServiceConfigPair removes one. ReplaceServiceConfigPairValue
 	// replaces one entry's value with exactly one form of source text.
+	// RegisterCollections appends the unregistered collections to the
+	// target manual's collections list.
+	RegisterCollections(regs []config.Registration) error
 	AddServiceConfigPair(collID string, index int) error
 	RemoveServiceConfigPair(collID string, index, pair int) error
 	ReplaceServiceConfigPairValue(collID string, index, pair int, text string) error

@@ -866,6 +866,17 @@ func (m *Model) AddPair(collID, key, value string) ([]Change, error) {
 	return m.addPair(collID, key, value)
 }
 
+// RegisterCollections appends one entry per registration to the target
+// manual's collections list, as minimal byte insertions grouped into one
+// Change per module file. A collection already described by a manual, a
+// kind outside the descriptor vocabulary, or a collection with no define
+// fails the whole batch before any byte moves. Title lands as
+// (title (zh-CN …)) following the manuals' convention; Domain is for
+// services entries only.
+func (m *Model) RegisterCollections(regs []Registration) ([]Change, error) {
+	return m.registerCollections(regs)
+}
+
 // AddServiceConfigPair appends a minimal two-element entry to a
 // file-map-shaped service configuration (ServiceFileMap); the user edits
 // both cells in place afterwards. RemoveServiceConfigPair removes the

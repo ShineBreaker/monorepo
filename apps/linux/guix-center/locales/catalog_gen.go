@@ -474,6 +474,56 @@ func (msgs Messages) BatchClassifyPrompt() string {
 	return Catalog.Format(msgs.locale, "batchClassifyPrompt", nil)
 }
 
+// BatchRegister says "登记到说明书"
+// in the language the app shows.
+func BatchRegister() string { return In(i18n.Locale()).BatchRegister() }
+
+// BatchRegister says "登记到说明书"
+// in the language of msgs.
+func (msgs Messages) BatchRegister() string {
+	return Catalog.Format(msgs.locale, "batchRegister", nil)
+}
+
+// BatchRegisterEmpty says "选中的条目都属于已登记的集合。"
+// in the language the app shows.
+func BatchRegisterEmpty() string { return In(i18n.Locale()).BatchRegisterEmpty() }
+
+// BatchRegisterEmpty says "选中的条目都属于已登记的集合。"
+// in the language of msgs.
+func (msgs Messages) BatchRegisterEmpty() string {
+	return Catalog.Format(msgs.locale, "batchRegisterEmpty", nil)
+}
+
+// BatchRegisterHint says "把选中条目所在集合登记到说明书："
+// in the language the app shows.
+func BatchRegisterHint() string { return In(i18n.Locale()).BatchRegisterHint() }
+
+// BatchRegisterHint says "把选中条目所在集合登记到说明书："
+// in the language of msgs.
+func (msgs Messages) BatchRegisterHint() string {
+	return Catalog.Format(msgs.locale, "batchRegisterHint", nil)
+}
+
+// BatchRegisterPickModule says "先选择目标说明书。"
+// in the language the app shows.
+func BatchRegisterPickModule() string { return In(i18n.Locale()).BatchRegisterPickModule() }
+
+// BatchRegisterPickModule says "先选择目标说明书。"
+// in the language of msgs.
+func (msgs Messages) BatchRegisterPickModule() string {
+	return Catalog.Format(msgs.locale, "batchRegisterPickModule", nil)
+}
+
+// RegisterDomainNone says "不设领域"
+// in the language the app shows.
+func RegisterDomainNone() string { return In(i18n.Locale()).RegisterDomainNone() }
+
+// RegisterDomainNone says "不设领域"
+// in the language of msgs.
+func (msgs Messages) RegisterDomainNone() string {
+	return Catalog.Format(msgs.locale, "registerDomainNone", nil)
+}
+
 // BatchRemove says "移除 {count} 项"
 // in the language the app shows.
 func BatchRemove(count string) string { return In(i18n.Locale()).BatchRemove(count) }

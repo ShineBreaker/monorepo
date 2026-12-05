@@ -216,6 +216,81 @@ func (s *Shell) packageDialog(c *ui.Context) {
 	})
 }
 
+// registerDialog 把选中条目所在的未注册集合写进一本说明书：顶部选
+// 模块，每行一个集合，标题行内编辑，服务集合可选领域。应用时走
+// config 层的最小字节插入；失败留在对话框里显示。
+func (s *Shell) registerDialog(c *ui.Context) {
+	if !s.config.registerOpen {
+		return
+	}
+	t := c.Theme()
+	p := paletteOf(c)
+	ui.DialogBase(c, &s.config.registerOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf(c).Scrim)
+		panel.Width(680).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Text(c, locales.BatchRegister()).Bold().FontSize(15)
+			ui.Row(c).Grow(1)
+			if textButton(c, locales.ActionCancel()).Clicked() {
+				s.config.registerOpen = false
+			}
+			if filledButton(c, locales.ActionSnippetApply()).Clicked() {
+				s.registerSelected()
+			}
+		})
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, locales.BatchRegisterHint()).FontSize(12).TextColor(t.TextMuted)
+			if ui.Select(c, &s.config.registerModule, s.registerTargets()).Changed() {
+			}
+		})
+		if s.config.registerErr != "" {
+			ui.Text(c, s.config.registerErr).FontSize(12).TextColor(t.Danger).Wrap()
+		}
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Gap(8).Children(func() {
+				for _, id := range s.config.registerColls {
+					rowID := id
+					ui.Column(c).FillWidth().Padding(10).Radius(12).Border(1, p.OutlineVariant).Gap(6).Children(func() {
+						ui.Text(c, rowID).FontSize(11).Font("monospace").TextColor(t.TextMuted).Wrap()
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+							title := s.config.registerTitles[rowID]
+							input := ui.TextInput(c, &title).Grow(1).MinWidth(0)
+							if input.Changed() {
+								s.config.registerTitles[rowID] = title
+							}
+							kind := ""
+							for _, col := range s.src.Collections() {
+								if col.ID == rowID {
+									kind = col.Kind
+									break
+								}
+							}
+							if kind == "services" {
+								domain := s.config.registerDomains[rowID]
+								options := []string{"", "network", "desktop", "system"}
+								labels := make([]string, len(options))
+								copy(labels, options)
+								labels[0] = locales.RegisterDomainNone()
+								pick := domain
+								if pick == "" {
+									pick = labels[0]
+								}
+								if ui.Select(c, &pick, labels).Changed() {
+									if pick == labels[0] {
+										s.config.registerDomains[rowID] = ""
+									} else {
+										s.config.registerDomains[rowID] = pick
+									}
+								}
+							}
+						})
+					})
+				}
+			})
+		})
+	})
+}
+
 // snippetDialog 是「代码片段」：可编辑集合 define 原文（含文档注释）。
 // 应用时整段替换原 define，校验在 config 层；失败留在对话框里显示。
 func (s *Shell) snippetDialog(c *ui.Context) {

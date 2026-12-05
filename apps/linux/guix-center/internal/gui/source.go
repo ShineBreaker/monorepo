@@ -262,7 +262,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
 	if col.Replica != nil {
 		instances := make([]string, len(col.Items))
 		for i, it := range col.Items {
@@ -1406,6 +1406,11 @@ func (s AppSource) SetServiceConfigPair(collID string, index, pair int, key, val
 // SetServiceConfigString 是 Actions 的接口实现。
 func (s AppSource) SetServiceConfigString(collID string, index, item int, value string) error {
 	return s.App.SetServiceConfigString(collID, index, item, value)
+}
+
+// RegisterCollections 是 Actions 的接口实现。
+func (s AppSource) RegisterCollections(regs []config.Registration) error {
+	return s.App.RegisterCollections(regs)
 }
 
 // AddServiceConfigPair 是 Actions 的接口实现。

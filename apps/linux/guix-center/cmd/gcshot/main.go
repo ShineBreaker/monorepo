@@ -10,6 +10,7 @@
 package main
 
 import (
+	"strings"
 	"flag"
 	"fmt"
 	"image/png"
@@ -27,6 +28,8 @@ func main() {
 	page := flag.String("page", "/deploy", "route to render")
 	dark := flag.Bool("dark", false, "render the dark theme")
 	expand := flag.String("expand", "", "service row key to pre-expand")
+	selectRows := flag.String("select", "", "comma-separated service row keys to pre-check")
+	register := flag.Bool("register", false, "open the batch registration dialog")
 	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
 	w := flag.Int("width", 1280, "window width in DIPs")
 	h := flag.Int("height", 860, "window height in DIPs")
@@ -52,6 +55,12 @@ func main() {
 	shell.Navigate(*page)
 	if *expand != "" {
 		shell.ExpandService(*expand)
+	}
+	if *selectRows != "" {
+		shell.SelectRows(strings.Split(*selectRows, ",")...)
+	}
+	if *register {
+		shell.OpenRegisterDialog()
 	}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Themed(c, themes.Theme()).Fill().Children(func() {

@@ -50,6 +50,12 @@ type configState struct {
 	domainFold      map[string]bool
 	selected        map[string]bool
 	classifyTarget  string
+	registerOpen    bool
+	registerModule  string
+	registerTitles  map[string]string
+	registerDomains map[string]string
+	registerColls   []string
+	registerErr     string
 	actionErr       string
 	newRepoPath     string
 	newDefineName   string
@@ -182,6 +188,85 @@ func (s *Shell) pageServices(c *ui.Context) {
 	})
 }
 
+// openRegisterDialog collects the distinct collections the selection
+// covers and seeds their registration rows. Already-registered and
+// non-registrable collections are dropped here; an empty remainder is
+// reported in the bar instead of opening an empty dialog.
+func (s *Shell) openRegisterDialog() {
+	seen := map[string]bool{}
+	var colls []string
+	for _, col := range s.src.Collections() {
+		if col.Define == "" || col.Descriptor != "" {
+			continue
+		}
+		prefix := col.ID + "#"
+		for key := range s.config.selected {
+			if len(key) > len(prefix) && key[:len(prefix)] == prefix && !seen[col.ID] {
+				seen[col.ID] = true
+				colls = append(colls, col.ID)
+			}
+		}
+	}
+	if len(colls) == 0 {
+		s.config.selectionErr = locales.BatchRegisterEmpty()
+		return
+	}
+	s.config.registerColls = colls
+	s.config.registerTitles = map[string]string{}
+	s.config.registerDomains = map[string]string{}
+	for _, id := range colls {
+		for _, col := range s.src.Collections() {
+			if col.ID == id {
+				s.config.registerTitles[id] = col.Title
+				break
+			}
+		}
+	}
+	s.config.registerModule = ""
+	s.config.registerErr = ""
+	s.config.registerOpen = true
+}
+
+// registerTargets lists the manuals a collection can register into.
+func (s *Shell) registerTargets() []string {
+	out := []string{""}
+	if sec, ok := s.src.(Sectioned); ok {
+		for _, sect := range sec.Sections() {
+			out = append(out, sect.ID)
+		}
+	}
+	return out
+}
+
+// registerSelected writes every row into the chosen manual.
+func (s *Shell) registerSelected() {
+	a := s.act()
+	if a == nil {
+		s.config.registerErr = locales.DomainSelectError()
+		return
+	}
+	if s.config.registerModule == "" {
+		s.config.registerErr = locales.BatchRegisterPickModule()
+		return
+	}
+	regs := make([]config.Registration, 0, len(s.config.registerColls))
+	for _, id := range s.config.registerColls {
+		regs = append(regs, config.Registration{
+			CollectionID: id,
+			ModuleID:     s.config.registerModule,
+			Title:        strings.TrimSpace(s.config.registerTitles[id]),
+			Domain:       s.config.registerDomains[id],
+		})
+	}
+	if err := a.RegisterCollections(regs); err != nil {
+		s.config.registerErr = err.Error()
+		return
+	}
+	s.config.registerErr = ""
+	s.config.registerOpen = false
+	s.config.selected = map[string]bool{}
+}
+
 // selectionBar draws the batch action bar that appears while services are
 // checked: batch removal and batch classification into a user-chosen
 // collection, an existing one or a new define in the layer's services file.
@@ -205,6 +290,13 @@ func (s *Shell) selectionBar(c *ui.Context) {
 			if s.config.selectionErr != "" {
 				ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
 			}
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, locales.BatchRegisterHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
+				ui.Row(c).Grow(1)
+				if textButton(c, locales.BatchRegister()).Clicked() {
+					s.openRegisterDialog()
+				}
+			})
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, locales.BatchClassifyLabel()).FontSize(12).TextColor(t.TextMuted)
 				targets := s.classifyTargets()
