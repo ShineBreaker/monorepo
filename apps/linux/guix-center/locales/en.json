@@ -47,7 +47,7 @@
   "@snippetInvalid": {
     "description": "prefix of a snippet validation error"
   },
-  "snippetNoSource": "No writable repository connection.",
+  "snippetNoSource": "Write channel not connected (a program defect, not your setup).",
   "@snippetNoSource": {
     "description": "shown when a snippet cannot be applied"
   },

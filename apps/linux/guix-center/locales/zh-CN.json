@@ -57,7 +57,7 @@
   "@snippetInvalid": {
     "description": "片段校验失败的前缀"
   },
-  "snippetNoSource": "当前没有可写入的仓库连接。",
+  "snippetNoSource": "写入通道未接上（程序缺陷，非环境问题）。",
   "@snippetNoSource": {
     "description": "代码片段无法应用时的提示"
   },

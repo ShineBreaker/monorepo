@@ -404,13 +404,13 @@ func (msgs Messages) SnippetInvalid() string {
 	return Catalog.Format(msgs.locale, "snippetInvalid", nil)
 }
 
-// SnippetNoSource says "当前没有可写入的仓库连接。"
+// SnippetNoSource says "写入通道未接上（程序缺陷，非环境问题）。"
 // in the language the app shows.
 //
 // 代码片段无法应用时的提示
 func SnippetNoSource() string { return In(i18n.Locale()).SnippetNoSource() }
 
-// SnippetNoSource says "当前没有可写入的仓库连接。"
+// SnippetNoSource says "写入通道未接上（程序缺陷，非环境问题）。"
 // in the language of msgs.
 //
 // 代码片段无法应用时的提示
