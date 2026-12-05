@@ -240,6 +240,11 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 		if i >= 0 && i < count {
 			target = c.Items[i].Node
 		}
+	case FileSystems:
+		count = len(c.FileSystems)
+		if i >= 0 && i < count {
+			target = c.FileSystems[i].Node
+		}
 	default:
 		return nil, fmt.Errorf("%s 的集合类型 %s 不支持移除: %w", collID, c.Kind, errs.ErrUnsupportedShape)
 	}
@@ -965,4 +970,28 @@ func insertModule(src []byte, useModules *sexp.Node, moduleForm string) []byte {
 		return sexp.Insert(src, closeLine, []byte(indent+moduleForm+"\n"))
 	}
 	return sexp.Insert(src, useModules.Close, []byte("\n"+indent+moduleForm))
+}
+
+// addFileSystem 向 file-systems 集合插入最小骨架记录：device 与
+// mount-point 是占位的空字符串，用户在行内编辑器里改成真值。ext4 是
+// 最常见的根文件系统类型，作为默认比空类型可读。
+func (m *Model) addFileSystem(collID string) ([]Change, error) {
+	c, err := m.editCollection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != FileSystems {
+		return nil, fmt.Errorf("%s 不是 file-systems 集合: %w", collID, errs.ErrUnsupportedShape)
+	}
+	item := `(file-system (device "") (mount-point "") (type "ext4"))`
+	data := m.Files[c.File].Data
+	updated, err := insertCollectionItem(data, c.Node, item, c.Kind)
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "添加文件系统记录", c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
 }

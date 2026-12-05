@@ -127,6 +127,12 @@
   "@fieldOpaque": {
     "description": "字段默认值是引用或计算的标记"
   },
+  "@fileSystemAdd": {
+    "description": "file-systems 集合的添加记录按钮"
+  },
+  "@forkexecArgAdd": {
+    "description": "forkexec argv 的添加参数输入占位"
+  },
   "@fileSystemDevice": {
     "description": "文件系统记录的设备"
   },
@@ -413,6 +419,8 @@
   "fieldSystemFlags": "reconfigure 额外参数",
   "fieldSystemFlagsHint": "例如 --allow-downgrades --fallback --no-kexec，用空格分开。",
   "fieldValue": "{value}",
+  "fileSystemAdd": "添加记录",
+  "forkexecArgAdd": "添加参数…",
   "fileSystemDevice": "设备",
   "fileSystemMapped": "由 map 展开，只读",
   "fileSystemOptions": "选项",

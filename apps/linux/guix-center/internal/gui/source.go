@@ -1418,6 +1418,21 @@ func (s AppSource) ReplaceFieldSnippet(fieldID, text string) error {
 	return s.App.ReplaceFieldSnippet(fieldID, text)
 }
 
+// AddFileSystem 是 Actions 的接口实现。
+func (s AppSource) AddFileSystem(collID string) error {
+	return s.App.AddFileSystem(collID)
+}
+
+// AddForkexecArg 是 Actions 的接口实现。
+func (s AppSource) AddForkexecArg(fieldID, value string) error {
+	return s.App.AddForkexecArg(fieldID, value)
+}
+
+// RemoveForkexecArg 是 Actions 的接口实现。
+func (s AppSource) RemoveForkexecArg(fieldID string, index int) error {
+	return s.App.RemoveForkexecArg(fieldID, index)
+}
+
 // ListInsert 与 ListRemove 是 Actions 的接口实现。
 func (s AppSource) ListInsert(fieldID string, anchor int, item string) error {
 	return s.App.ListInsert(fieldID, anchor, item)

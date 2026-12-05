@@ -449,7 +449,7 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 		return
 	}
 	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		for _, entry := range col.FileSystems {
+		for ei, entry := range col.FileSystems {
 			p := paletteOf(c)
 			ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerLow).Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
@@ -460,6 +460,10 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 						}
 						if entry.ReadOnly {
 							chip(c, locales.FileSystemMapped(), "")
+						}
+						ui.Row(c).Grow(1)
+						if !entry.ReadOnly && dangerTextButton(c, locales.ActionRemove()).Clicked() {
+							s.removeItem(col.ID, ei)
 						}
 					})
 					ui.Text(c, locales.FileSystemDevice()+"："+orDefault(entry.Device, "?")).FontSize(12).TextColor(t.TextMuted).Wrap()
@@ -482,6 +486,12 @@ func (s *Shell) fileSystemsCard(c *ui.Context, col Collection) {
 				})
 			})
 		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
+			ui.Row(c).Grow(1)
+			if tonalButton(c, locales.FileSystemAdd()).Clicked() {
+				s.addFileSystem(col.ID)
+			}
+		})
 	})
 }
 
@@ -1245,7 +1255,7 @@ func (s *Shell) machineRefsNote(c *ui.Context, f Field) {
 }
 
 // forkexecArgvEditor 画 forkexec start 的结构化 argv：程序只读标注，
-// 字符串参数逐条行内编辑，引用/插值参数只读。增删参数仍走代码片段。
+// 字符串参数逐条行内编辑，引用/插值参数只读。引用参数可删除但行内不可改值；结构性改动走代码片段。
 func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
 	t := c.Theme()
 	if s.config.listInputs == nil {
@@ -1278,6 +1288,9 @@ func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
 					if input.Submitted() && text != arg.Text {
 						s.setForkexecArg(f.ID, i, text)
 					}
+					if textButton(c, "×").Clicked() {
+						s.removeForkexecArg(f.ID, i)
+					}
 					return
 				}
 				ui.Text(c, arg.Text).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1)
@@ -1285,8 +1298,27 @@ func (s *Shell) forkexecArgvEditor(c *ui.Context, f Field) {
 				if arg.Kind != "" {
 					ui.Text(c, arg.Kind).FontSize(11).TextColor(t.TextMuted)
 				}
+				if textButton(c, "×").Clicked() {
+					s.removeForkexecArg(f.ID, i)
+				}
 			})
 		}
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			key := f.ID + "#argvadd"
+			if _, ok := s.config.listInputs[key]; !ok {
+				s.config.listInputs[key] = ""
+			}
+			text := s.config.listInputs[key]
+			input := ui.TextInput(c, &text).FillWidth()
+			input.Placeholder(locales.ForkexecArgAdd())
+			if input.Changed() {
+				s.config.listInputs[key] = text
+			}
+			if input.Submitted() && strings.TrimSpace(text) != "" {
+				s.addForkexecArg(f.ID, strings.TrimSpace(text))
+				s.config.listInputs[key] = ""
+			}
+		})
 		ui.Text(c, locales.ForkexecArgvHint()).FontSize(11).TextColor(t.TextMuted).Wrap()
 	})
 }

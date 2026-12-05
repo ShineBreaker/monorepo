@@ -421,6 +421,11 @@ type Actions interface {
 	ReplaceSnippet(collID, text string) error
 	// ReplaceFieldSnippet replaces one field's value byte range.
 	ReplaceFieldSnippet(fieldID, text string) error
+	// AddFileSystem inserts a skeleton record; AddForkexecArg and
+	// RemoveForkexecArg edit a forkexec argv.
+	AddFileSystem(collID string) error
+	AddForkexecArg(fieldID, value string) error
+	RemoveForkexecArg(fieldID string, index int) error
 	// SetReplicaField edits one field of a replica template.
 	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error

@@ -46,10 +46,14 @@ Opaque 字段上开字段级编辑器（snippetField 判别），不再开整个
 真机验收 TestRealRepoFieldSnippet 过：smartd 的 gexp start 替换后
 provision/stop 邻域字节不动，round-trip 正确。
 
-### B7 file-systems 与 argv 的增删 UI
-证据：file-systems 的记录、forkexec argv 的参数目前只读或只改不增删。
-修法：写代数的 add-item/remove-item 已通用化，UI 上加「添加记录」「删除参数」按钮。
-粒度：GUI 一个任务。
+### B7 file-systems 与 argv 的增删 UI —— 已清（2026-12-05）
+config 层：FileSystemEntry 回填 Node，RemoveItem 支持 FileSystems；
+AddFileSystem 插骨架记录到末尾可编辑锚点；AddForkexecArg 在最后参数
+（或程序）之后插入字符串参数，RemoveForkexecArg 按容器（含 #$@ splice
+内层 list）字节删除，引用参数可删不可改。GUI：file-systems 记录卡右上加
+「移除」（生成的只读条目没有）、卡尾「添加记录」；argv 编辑器行尾 × 与
+「添加参数…」输入行。真机验收：smartd 末尾加删参数 round-trip、
+%file-systems-config 33→34 条 round-trip 全过；gcshot 视觉确认。
 
 ### B8 LUKS/mapped-devices 建模
 证据：`%luks-uuid`/`%luks-mapper` 在 machines 档案里但 mapped-devices 的完整模型未建。
@@ -77,6 +81,14 @@ provision/stop 邻域字节不动，round-trip 正确。
 关键文本全中。
 
 ## P3 架构与验证欠债
+
+### B18 未注册集合的说明书登记功能
+裁决（2026-12-05 用户）：未注册集合照常列出（现状已是）；批量多选框
+提供手动选板块等功能，由程序把注册条目写进 guix-center/modules 说明书。
+现状：53 个服务集合只有 16 个注册，未注册集合用 define 名当标题、无
+分组排序。修法：批量条加「注册到说明书」动作，用户选板块（说明书 id）
+后程序在对应 module.scm 的 collections 里追加条目（最小字节插入）。
+粒度：config 写说明书 + GUI 批量条，一个任务。
 
 ### B17 服务集合里的未知形状条目静默消失
 证据：services 集合的 scan 只收 scanService，scanUnknown 条目（如

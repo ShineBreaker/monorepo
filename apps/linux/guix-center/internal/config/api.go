@@ -319,6 +319,9 @@ type FileSystemEntry struct {
 	Options    string
 	ReadOnly   bool
 	Fields     []Field
+	// Node is the literal (file-system …) record's byte range; nil on a
+	// generated entry, which is read-only and cannot be removed here.
+	Node *sexp.Node
 }
 
 // MachineSlice is one (append …) argument that reads a machine archive key
@@ -702,8 +705,8 @@ func (m *Model) ListRemove(fieldID string, anchor, item int) ([]Change, error) {
 // #~(make-forkexec-constructor …) start. index addresses Args; the program
 // (index -1) is never edited. A string literal is written back as a quoted
 // string; an interpolation, a file-append/local-file reference and a start
-// of another shape are ErrUnsupportedShape. Adding or removing arguments
-// stays in the snippet editor. The change source is the start field's id.
+// of another shape are ErrUnsupportedShape. The change source is the start
+// field's id.
 func (m *Model) SetForkexecArg(fieldID string, index int, value string) ([]Change, error) {
 	return m.setForkexecArg(fieldID, index, value)
 }
@@ -826,6 +829,24 @@ func (m *Model) ReplaceSnippet(collID, text string) ([]Change, error) {
 // pipeline like every other edit.
 func (m *Model) ReplaceFieldSnippet(fieldID, text string) ([]Change, error) {
 	return m.replaceFieldSnippet(fieldID, text)
+}
+
+// AddFileSystem inserts a minimal (file-system …) record skeleton into a
+// FileSystems collection; the user edits device and mount-point in place
+// afterwards. AddForkexecArg appends one string argument after the last
+// argument (or the program), RemoveForkexecArg removes the argument at
+// index — reference arguments can be removed even though they cannot be
+// edited in place, since removal is byte-range, not value, editing.
+func (m *Model) AddFileSystem(collID string) ([]Change, error) {
+	return m.addFileSystem(collID)
+}
+
+func (m *Model) AddForkexecArg(fieldID, value string) ([]Change, error) {
+	return m.addForkexecArg(fieldID, value)
+}
+
+func (m *Model) RemoveForkexecArg(fieldID string, index int) ([]Change, error) {
+	return m.removeForkexecArg(fieldID, index)
 }
 
 // AddPair appends ("key" . "value") to an Alist collection.

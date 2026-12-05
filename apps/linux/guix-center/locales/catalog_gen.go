@@ -1300,6 +1300,34 @@ func (msgs Messages) FieldValue(value string) string {
 	return Catalog.Format(msgs.locale, "fieldValue", map[string]any{"value": value})
 }
 
+// FileSystemAdd says "添加记录"
+// in the language the app shows.
+//
+// file-systems 集合的添加记录按钮
+func FileSystemAdd() string { return In(i18n.Locale()).FileSystemAdd() }
+
+// FileSystemAdd says "添加记录"
+// in the language of msgs.
+//
+// file-systems 集合的添加记录按钮
+func (msgs Messages) FileSystemAdd() string {
+	return Catalog.Format(msgs.locale, "fileSystemAdd", nil)
+}
+
+// ForkexecArgAdd says "添加参数…"
+// in the language the app shows.
+//
+// forkexec argv 的添加参数输入占位
+func ForkexecArgAdd() string { return In(i18n.Locale()).ForkexecArgAdd() }
+
+// ForkexecArgAdd says "添加参数…"
+// in the language of msgs.
+//
+// forkexec argv 的添加参数输入占位
+func (msgs Messages) ForkexecArgAdd() string {
+	return Catalog.Format(msgs.locale, "forkexecArgAdd", nil)
+}
+
 // FileSystemDevice says "设备"
 // in the language the app shows.
 //

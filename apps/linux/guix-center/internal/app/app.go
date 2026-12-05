@@ -498,6 +498,33 @@ func (a *App) ReplaceFieldSnippet(fieldID, text string) error {
 	return a.apply(m.ReplaceFieldSnippet(fieldID, text))
 }
 
+// AddFileSystem 向 file-systems 集合插入骨架记录。
+func (a *App) AddFileSystem(collID string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddFileSystem(collID))
+}
+
+// AddForkexecArg 在 forkexec start 的 argv 末尾添加一个字符串参数。
+func (a *App) AddForkexecArg(fieldID, value string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.AddForkexecArg(fieldID, value))
+}
+
+// RemoveForkexecArg 移除 forkexec start 的一个参数。
+func (a *App) RemoveForkexecArg(fieldID string, index int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.RemoveForkexecArg(fieldID, index))
+}
+
 // Landing returns the landing choice for an addition.
 func (a *App) Landing(kind config.Kind, module string) (config.Landing, error) {
 	m := a.Model()

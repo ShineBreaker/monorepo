@@ -132,6 +132,28 @@ func (s *Shell) setForkexecArg(fieldID string, index int, value string) {
 	}
 }
 
+// addForkexecArg 在 forkexec argv 末尾添加一个字符串参数。
+func (s *Shell) addForkexecArg(fieldID, value string) {
+	if a := s.act(); a != nil {
+		s.runOrReport(a.AddForkexecArg(fieldID, value))
+	}
+}
+
+// removeForkexecArg 移除 forkexec argv 的一个参数；引用参数也能移除
+// （字节区间删除，与可编辑性无关）。
+func (s *Shell) removeForkexecArg(fieldID string, index int) {
+	if a := s.act(); a != nil {
+		s.runOrReport(a.RemoveForkexecArg(fieldID, index))
+	}
+}
+
+// addFileSystem 向 file-systems 集合插入骨架记录。
+func (s *Shell) addFileSystem(collID string) {
+	if a := s.act(); a != nil {
+		s.runOrReport(a.AddFileSystem(collID))
+	}
+}
+
 // setAlistValue 修改键值表一对的值（键不动）。
 func (s *Shell) setAlistValue(collID string, i int, value string) {
 	if a := s.act(); a != nil {

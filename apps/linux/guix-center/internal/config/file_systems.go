@@ -70,7 +70,7 @@ func (m *Model) collectFileSystems(file, define string, node *sexp.Node, seen ma
 // storage card shows.
 func (m *Model) literalFileSystem(file, define string, form *sexp.Node, index *int) FileSystemEntry {
 	data := m.Files[file].Data
-	entry := FileSystemEntry{Fields: make([]Field, 0, len(form.Forms()))}
+	entry := FileSystemEntry{Fields: make([]Field, 0, len(form.Forms())), Node: form}
 	for _, setting := range form.Forms()[1:] {
 		forms := setting.Forms()
 		if len(forms) != 2 || forms[0].Kind != sexp.Symbol {
