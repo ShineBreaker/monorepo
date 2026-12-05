@@ -3,8 +3,9 @@
 
 # Guix Center
 
-Guix System 的桌面控制中心：看配置、改配置、像应用商店一样从在线目录添加软件包与服务、一键部署、对比任意两代、回滚。原生 UI（[MyGo](https://github.com/egoist/mygo)），纯 Go，无 cgo。
+Guix System 的桌面控制中心：查看和编辑 Scheme 配置，从目录添加软件包与服务，按频道锁构建和部署，查看配置历史与世代。原生 UI（[MyGo](https://github.com/egoist/mygo)），纯 Go，无 cgo。
 
+- 从安装器配置或现有 Home 开始：[新手路径、当前限制与手工接续](docs/design/NOVICE-PATH.md)
 - 设计与范围：[`docs/SPEC.md`](docs/SPEC.md)
 - 术语：[`CONTEXT.md`](CONTEXT.md)
 - 决策：[`docs/DECISIONS.md`](docs/DECISIONS.md)
