@@ -36,7 +36,7 @@ type Shell struct {
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
-		eventErr         error // app 事件流错误，全局横幅显示，× 关闭
+	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
 	gitInitDismissed bool  // 非 git 仓库的初始化提示，本会话不再问
 	passwordOpen     bool
 	passwordText     string
