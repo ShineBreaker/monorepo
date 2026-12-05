@@ -348,3 +348,30 @@ func (s *Shell) applySnippet() {
 	s.config.snippetErr = ""
 	s.config.snippetOpen = false
 }
+
+// gitInitDialog 在非 git 仓库打开后提示一次：编辑历史依赖 git 快照链，
+// 初始化是用户点头的动作，程序不擅自执行。「暂不」本会话内不再问。
+func (s *Shell) gitInitDialog(c *ui.Context) {
+	if s.gitInitDismissed {
+		return
+	}
+	gb, ok := s.src.(GitBacked)
+	if !ok || gb.RepoIsGit() {
+		return
+	}
+	open := true
+	switch ui.AlertDialog(c, &open,
+		locales.GitInitTitle(),
+		locales.GitInitMessage(),
+		locales.GitInitLater(), locales.GitInitConfirm()) {
+	case 1:
+		if a := s.act(); a != nil {
+			if err := a.InitGit(); err != nil {
+				s.eventErr = err
+			}
+		}
+		s.gitInitDismissed = true
+	case 0:
+		s.gitInitDismissed = true
+	}
+}

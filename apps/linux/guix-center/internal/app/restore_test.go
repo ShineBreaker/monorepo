@@ -1,12 +1,14 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 )
 
 // TestBaselineAndRestore 是基线与恢复的端到端验收：首个编辑前有初始
@@ -152,4 +154,105 @@ func TestRestoreDeletesNewerFiles(t *testing.T) {
 	if !strings.Contains(string(data), "ripgrep") {
 		t.Error("ripgrep missing after restore")
 	}
+}
+
+// TestRestoreProtectsExternalEdits 是 F1 裁决的验收：恢复写入前的严格
+// 基线把外部（编辑器）手改补进历史链，手改内容沿链可找回；链端即盘上
+// 状态时恢复不产生冗余基线条目。
+func TestRestoreProtectsExternalEdits(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	defer a.WaitIdle()
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "packages" && c.Inline {
+			collID = c.ID
+		}
+	}
+	pkgFile := filepath.Join(root, "modules/packages/base.scm")
+
+	if err := a.AddPackage(collID, "ripgrep"); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := a.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := snaps[len(snaps)-1]
+
+	// 外部手改：绕过 App 直接写盘，模拟 Emacs 编辑。
+	external := strings.Replace(string(mustRead(t, pkgFile)), `"ripgrep"`, `"ripgrep" ;; 手改标记`, 1)
+	if err := os.WriteFile(pkgFile, []byte(external), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 恢复到基线：手改被覆盖，但必须先入链。
+	if err := a.RestoreTo(baseline.Hash); err != nil {
+		t.Fatalf("RestoreTo baseline: %v", err)
+	}
+	data := mustRead(t, pkgFile)
+	if strings.Contains(string(data), "手改标记") {
+		t.Error("手改标记不该在恢复后的文件里")
+	}
+	snaps2, err := a.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var protect *SnapshotEntry
+	for i := range snaps2 {
+		if snaps2[i].Subject == "外部改动" {
+			protect = &snaps2[i]
+			break
+		}
+	}
+	if protect == nil {
+		t.Fatalf("缺外部改动基线快照: %+v", snaps2)
+	}
+	// 基线快照里手改标记完整可读。
+	ctx := context.Background()
+	g := deploy.Git{Dir: root}
+	blob, err := g.HistoryFile(ctx, protect.Hash, "modules/packages/base.scm")
+	if err != nil {
+		t.Fatalf("读取基线快照: %v", err)
+	}
+	if !strings.Contains(string(blob), "手改标记") {
+		t.Errorf("基线快照丢了手改:\n%s", blob)
+	}
+	// 恢复到基线快照本身：手改状态可重建。
+	if err := a.RestoreTo(protect.Hash); err != nil {
+		t.Fatalf("RestoreTo protect point: %v", err)
+	}
+	if !strings.Contains(string(mustRead(t, pkgFile)), "手改标记") {
+		t.Error("手改状态沿链不可重建")
+	}
+
+	// 链端即盘上状态时连续恢复：无新增「外部改动」条目。
+	before, _ := a.Snapshots()
+	if err := a.RestoreTo(baseline.Hash); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := a.Snapshots()
+	count := 0
+	for _, s := range after {
+		if s.Subject == "外部改动" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("外部改动条目 = %d, want 1（before=%d after=%d）", count, len(before), len(after))
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

@@ -36,7 +36,8 @@ type Shell struct {
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
-	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
+		eventErr         error // app 事件流错误，全局横幅显示，× 关闭
+	gitInitDismissed bool  // 非 git 仓库的初始化提示，本会话不再问
 	passwordOpen     bool
 	passwordText     string
 	landing          landingState
@@ -174,6 +175,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.packageDialog(c)
 			s.snippetDialog(c)
 			s.registerDialog(c)
+			s.gitInitDialog(c)
 		})
 	})
 }
@@ -332,6 +334,13 @@ func (s *Shell) OnEvent(e app.Event) {
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr = e.Err
+	}
+	// F2 裁决：任何写入后的重载都清空多选。多选键是位置索引，
+	// 增删会让它漂移到别的条目，批量移除因此可能删错；匿名服务条目
+	// 没有稳定身份可重映射，清空是唯一诚实的语义。批量移除与批量
+	// 分类在动手前已收齐引用，循环内的清空不影响它们自身。
+	if e.Kind == app.ModelLoaded && len(s.config.selected) > 0 {
+		s.config.selected = map[string]bool{}
 	}
 }
 

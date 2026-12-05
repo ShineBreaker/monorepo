@@ -40,6 +40,21 @@
       }
     }
   },
+  "@batchRegister": {
+    "description": "批量条里打开说明书登记对话框的按钮"
+  },
+  "@batchRegisterEmpty": {
+    "description": "选中条目都属于已登记集合时的错误"
+  },
+  "@batchRegisterHint": {
+    "description": "批量条登记行的引导文案"
+  },
+  "@batchRegisterPickModule": {
+    "description": "未选说明书时的错误"
+  },
+  "@registerDomainNone": {
+    "description": "登记对话框里不设领域的选项"
+  },
   "@domainClassified": {
     "description": "已归入领域页的条目标注"
   },
@@ -150,6 +165,18 @@
   },
   "@forkexecProgram": {
     "description": "forkexec start 的程序行"
+  },
+  "@gitInitConfirm": {
+    "description": "非 git 仓库提示框的确认按钮"
+  },
+  "@gitInitLater": {
+    "description": "非 git 仓库提示框的取消按钮"
+  },
+  "@gitInitMessage": {
+    "description": "非 git 仓库提示框的正文"
+  },
+  "@gitInitTitle": {
+    "description": "非 git 仓库提示框的标题"
   },
   "@homeGeneration": {
     "placeholders": {
@@ -447,6 +474,10 @@
   "getAppsHint": "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。",
   "gitClean": "工作区是干净的。",
   "gitHint": "配置仓库里的改动。提交只是保存版本，不会应用到系统。",
+  "gitInitConfirm": "初始化 git 仓库",
+  "gitInitLater": "暂不",
+  "gitInitMessage": "这个配置目录还不是 git 仓库。编辑可以照常用，但改动历史、撤销和恢复依赖 git 快照，不初始化就一直不可用。初始化只执行 git init，不提交任何内容。",
+  "gitInitTitle": "启用改动历史？",
   "gitStaged": "已暂存",
   "gitUnstaged": "未暂存",
   "gitUntracked": "未跟踪",

@@ -476,50 +476,70 @@ func (msgs Messages) BatchClassifyPrompt() string {
 
 // BatchRegister says "登记到说明书"
 // in the language the app shows.
+//
+// 批量条里打开说明书登记对话框的按钮
 func BatchRegister() string { return In(i18n.Locale()).BatchRegister() }
 
 // BatchRegister says "登记到说明书"
 // in the language of msgs.
+//
+// 批量条里打开说明书登记对话框的按钮
 func (msgs Messages) BatchRegister() string {
 	return Catalog.Format(msgs.locale, "batchRegister", nil)
 }
 
 // BatchRegisterEmpty says "选中的条目都属于已登记的集合。"
 // in the language the app shows.
+//
+// 选中条目都属于已登记集合时的错误
 func BatchRegisterEmpty() string { return In(i18n.Locale()).BatchRegisterEmpty() }
 
 // BatchRegisterEmpty says "选中的条目都属于已登记的集合。"
 // in the language of msgs.
+//
+// 选中条目都属于已登记集合时的错误
 func (msgs Messages) BatchRegisterEmpty() string {
 	return Catalog.Format(msgs.locale, "batchRegisterEmpty", nil)
 }
 
 // BatchRegisterHint says "把选中条目所在集合登记到说明书："
 // in the language the app shows.
+//
+// 批量条登记行的引导文案
 func BatchRegisterHint() string { return In(i18n.Locale()).BatchRegisterHint() }
 
 // BatchRegisterHint says "把选中条目所在集合登记到说明书："
 // in the language of msgs.
+//
+// 批量条登记行的引导文案
 func (msgs Messages) BatchRegisterHint() string {
 	return Catalog.Format(msgs.locale, "batchRegisterHint", nil)
 }
 
 // BatchRegisterPickModule says "先选择目标说明书。"
 // in the language the app shows.
+//
+// 未选说明书时的错误
 func BatchRegisterPickModule() string { return In(i18n.Locale()).BatchRegisterPickModule() }
 
 // BatchRegisterPickModule says "先选择目标说明书。"
 // in the language of msgs.
+//
+// 未选说明书时的错误
 func (msgs Messages) BatchRegisterPickModule() string {
 	return Catalog.Format(msgs.locale, "batchRegisterPickModule", nil)
 }
 
 // RegisterDomainNone says "不设领域"
 // in the language the app shows.
+//
+// 登记对话框里不设领域的选项
 func RegisterDomainNone() string { return In(i18n.Locale()).RegisterDomainNone() }
 
 // RegisterDomainNone says "不设领域"
 // in the language of msgs.
+//
+// 登记对话框里不设领域的选项
 func (msgs Messages) RegisterDomainNone() string {
 	return Catalog.Format(msgs.locale, "registerDomainNone", nil)
 }
@@ -1580,6 +1600,62 @@ func GitHint() string { return In(i18n.Locale()).GitHint() }
 // in the language of msgs.
 func (msgs Messages) GitHint() string {
 	return Catalog.Format(msgs.locale, "gitHint", nil)
+}
+
+// GitInitConfirm says "初始化 git 仓库"
+// in the language the app shows.
+//
+// 非 git 仓库提示框的确认按钮
+func GitInitConfirm() string { return In(i18n.Locale()).GitInitConfirm() }
+
+// GitInitConfirm says "初始化 git 仓库"
+// in the language of msgs.
+//
+// 非 git 仓库提示框的确认按钮
+func (msgs Messages) GitInitConfirm() string {
+	return Catalog.Format(msgs.locale, "gitInitConfirm", nil)
+}
+
+// GitInitLater says "暂不"
+// in the language the app shows.
+//
+// 非 git 仓库提示框的取消按钮
+func GitInitLater() string { return In(i18n.Locale()).GitInitLater() }
+
+// GitInitLater says "暂不"
+// in the language of msgs.
+//
+// 非 git 仓库提示框的取消按钮
+func (msgs Messages) GitInitLater() string {
+	return Catalog.Format(msgs.locale, "gitInitLater", nil)
+}
+
+// GitInitMessage says "这个配置目录还不是 git 仓库。编辑可以照常用，但改动历史、撤销和恢复依赖 git …"
+// in the language the app shows.
+//
+// 非 git 仓库提示框的正文
+func GitInitMessage() string { return In(i18n.Locale()).GitInitMessage() }
+
+// GitInitMessage says "这个配置目录还不是 git 仓库。编辑可以照常用，但改动历史、撤销和恢复依赖 git …"
+// in the language of msgs.
+//
+// 非 git 仓库提示框的正文
+func (msgs Messages) GitInitMessage() string {
+	return Catalog.Format(msgs.locale, "gitInitMessage", nil)
+}
+
+// GitInitTitle says "启用改动历史？"
+// in the language the app shows.
+//
+// 非 git 仓库提示框的标题
+func GitInitTitle() string { return In(i18n.Locale()).GitInitTitle() }
+
+// GitInitTitle says "启用改动历史？"
+// in the language of msgs.
+//
+// 非 git 仓库提示框的标题
+func (msgs Messages) GitInitTitle() string {
+	return Catalog.Format(msgs.locale, "gitInitTitle", nil)
 }
 
 // GitStaged says "已暂存"

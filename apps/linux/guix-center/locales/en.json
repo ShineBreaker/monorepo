@@ -37,6 +37,21 @@
       }
     }
   },
+  "@batchRegister": {
+    "description": "The batch bar button opening the manual registration dialog"
+  },
+  "@batchRegisterEmpty": {
+    "description": "Error when every selected entry belongs to a registered collection"
+  },
+  "@batchRegisterHint": {
+    "description": "The batch bar registration row's lead-in"
+  },
+  "@batchRegisterPickModule": {
+    "description": "Error when no manual is picked"
+  },
+  "@registerDomainNone": {
+    "description": "The no-domain option of the registration dialog"
+  },
   "@domainClassified": {
     "description": "marks an entry already shown on a domain page"
   },
@@ -147,6 +162,18 @@
   },
   "@forkexecProgram": {
     "description": "the program row of a forkexec start"
+  },
+  "@gitInitConfirm": {
+    "description": "The non-git dialog's confirm button"
+  },
+  "@gitInitLater": {
+    "description": "The non-git dialog's cancel button"
+  },
+  "@gitInitMessage": {
+    "description": "The non-git dialog's message"
+  },
+  "@gitInitTitle": {
+    "description": "The non-git dialog's title"
   },
   "@homeGeneration": {
     "placeholders": {
@@ -437,6 +464,10 @@
   "getAppsHint": "Search the online directory and click Add; the package goes into the config, then apply it in Deploy.",
   "gitClean": "The working tree is clean.",
   "gitHint": "Changes in the config repository. Committing saves a version; it does not apply anything.",
+  "gitInitConfirm": "Initialize git repository",
+  "gitInitLater": "Not now",
+  "gitInitMessage": "This config directory is not a git repository. Editing works either way, but the change history, undo and restore need git snapshots and stay unavailable without one. Initialization runs git init only and commits nothing.",
+  "gitInitTitle": "Enable change history?",
   "gitStaged": "staged",
   "gitUnstaged": "unstaged",
   "gitUntracked": "untracked",

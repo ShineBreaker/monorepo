@@ -368,6 +368,12 @@ type Section struct {
 	Order int
 }
 
+// GitBacked is the source's git detection for the open repository; a
+// source without it (the fake) never raises the non-git dialog.
+type GitBacked interface {
+	RepoIsGit() bool
+}
+
 // Sectioned 是 Source 的动态板块能力；说明书机制的数据入口。
 type Sectioned interface {
 	Sections() []Section
@@ -430,6 +436,9 @@ type Actions interface {
 	// RegisterCollections appends the unregistered collections to the
 	// target manual's collections list.
 	RegisterCollections(regs []config.Registration) error
+	// InitGit runs git init in the opened repository after the user
+	// consents in the non-git dialog.
+	InitGit() error
 	AddServiceConfigPair(collID string, index int) error
 	RemoveServiceConfigPair(collID string, index, pair int) error
 	ReplaceServiceConfigPairValue(collID string, index, pair int, text string) error

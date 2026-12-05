@@ -1408,6 +1408,16 @@ func (s AppSource) SetServiceConfigString(collID string, index, item int, value 
 	return s.App.SetServiceConfigString(collID, index, item, value)
 }
 
+// RepoIsGit 是 GitBacked 的接口实现。
+func (s AppSource) RepoIsGit() bool {
+	return s.App.RepoIsGit()
+}
+
+// InitGit 是 Actions 的接口实现。
+func (s AppSource) InitGit() error {
+	return s.App.InitGit()
+}
+
 // RegisterCollections 是 Actions 的接口实现。
 func (s AppSource) RegisterCollections(regs []config.Registration) error {
 	return s.App.RegisterCollections(regs)

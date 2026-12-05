@@ -108,7 +108,14 @@ func (a *App) RestoreTo(hash string) error {
 		flat = append(flat, f)
 	}
 	sort.Strings(flat)
-	a.ensureBaseline(m, flat)
+	// F1 裁决：恢复是覆盖性操作，与编辑共用同一条基线纪律但失败语义
+	// 收紧——盘上状态与链端不一致时先把当前状态补进链（外部手改因此
+	// 可找回），补不进就中止恢复，盘上不动一个字节。编辑路径的基线
+	// 失败降级为事件，是因为编辑本身合法且原子；恢复的唯一合法性
+	// 来自链可逆，保护缺位就没有恢复。
+	if err := strictBaseline(ctx, g, flat); err != nil {
+		return fmt.Errorf("恢复前基线快照失败，已中止（未改动任何文件）: %w", err)
+	}
 
 	for _, w := range writes {
 		if err := writeFileAtomic(filepath.Join(m.Repo.Root, filepath.FromSlash(w.path)), w.data); err != nil {
@@ -182,4 +189,15 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	return nil
+}
+
+// strictBaseline 是恢复的基线纪律：工作区状态与链端不一致时补进链，
+// 失败返回错误而不是降级为事件——调用方据此中止覆盖性操作。
+func strictBaseline(ctx context.Context, g deploy.Git, files []string) error {
+	summary := "外部改动"
+	if g.HistoryTip(ctx) == "" {
+		summary = "初始状态"
+	}
+	_, err := g.EnsureBaseline(ctx, files, summary)
+	return err
 }

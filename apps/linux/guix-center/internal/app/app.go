@@ -138,6 +138,39 @@ const scaffoldConfig = `;; Guix Center 创建的配置仓库。
   (services %base-services))
 `
 
+// RepoIsGit reports whether the opened repository is a git repository.
+// Snapshots need one; a plain directory edits fine but the history chain
+// is dead, so the interface offers InitGit once per session.
+func (a *App) RepoIsGit() bool {
+	a.mu.Lock()
+	repo := a.repo
+	a.mu.Unlock()
+	if repo == nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(repo.Root, ".git"))
+	return err == nil
+}
+
+// InitGit runs git init in the opened repository, the user-consented
+// answer to a non-git directory. No first commit: the snapshot chain
+// does not need one and committing belongs to the user. A pre-existing
+// repository is a no-op.
+func (a *App) InitGit() error {
+	a.mu.Lock()
+	repo := a.repo
+	a.mu.Unlock()
+	if repo == nil {
+		return errs.ErrNotFound
+	}
+	cmd := osexec.Command("git", "init")
+	cmd.Dir = repo.Root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init: %s: %w", out, err)
+	}
+	return nil
+}
+
 // CreateRepo scaffolds a minimal config repository at path: config.scm, a
 // git init and a first commit. The path must not exist or be empty.
 func (a *App) CreateRepo(path string) error {
