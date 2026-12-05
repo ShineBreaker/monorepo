@@ -36,7 +36,7 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 	t := c.Theme()
 	p := paletteOf(c)
 	ui.DialogBase(c, &s.passwordOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.PasswordTitle()).Bold().FontSize(16)
 		if reason != "" {
@@ -86,7 +86,7 @@ func (s *Shell) landingDialog(c *ui.Context) {
 	t := c.Theme()
 	p := paletteOf(c)
 	ui.DialogBase(c, &s.landing.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(480).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.LandingTitle()).Bold().FontSize(16)
 		ui.Text(c, locales.LandingHint(s.landing.result.Name)).FontSize(12).TextColor(t.TextMuted)
@@ -155,7 +155,7 @@ func (s *Shell) packageDialog(c *ui.Context) {
 	name := s.config.detailPackage
 	info := s.src.PackageDetails(name)
 	ui.DialogBase(c, &s.config.detailOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			if src := s.src.PackageIcon(name); src != nil {
@@ -210,7 +210,7 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 	t := c.Theme()
 	p := paletteOf(c)
 	ui.DialogBase(c, &s.config.snippetOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.45))
+		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(760).Height(620).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)

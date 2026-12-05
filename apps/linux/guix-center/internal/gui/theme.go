@@ -51,6 +51,9 @@ type Palette struct {
 	SurfaceContainerHighest ui.Color
 	Outline                 ui.Color
 	OutlineVariant          ui.Color
+	// Scrim 是对话框背后的蒙层，MD3 规范角色，恒为黑色半透明，
+	// 不随配色方案变化；入 Palette 是为了界面无一处就地取色。
+	Scrim ui.Color
 }
 
 // ThemeState is the active palette and the ui.Theme built from it.
@@ -124,6 +127,7 @@ var baselineLight = Palette{
 	SurfaceContainerHighest: ui.Hex("#E3E2E9"),
 	Outline:                 ui.Hex("#757680"),
 	OutlineVariant:          ui.Hex("#C5C6D0"),
+	Scrim:                   ui.RGBA(0, 0, 0, 0.45),
 }
 
 // baselineDark is the MD3 baseline dark counterpart of the light table.
@@ -155,6 +159,7 @@ var baselineDark = Palette{
 	SurfaceContainerHighest: ui.Hex("#34343A"),
 	Outline:                 ui.Hex("#8F909A"),
 	OutlineVariant:          ui.Hex("#45464F"),
+	Scrim:                   ui.RGBA(0, 0, 0, 0.45),
 }
 
 // BaselinePalette returns the MD3 fallback for the requested appearance.

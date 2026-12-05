@@ -38,8 +38,10 @@ func inferCollections(m *Model, envs []*environment) {
 			fileCols = append(fileCols, c)
 		}
 		// 一个文件只载一个集合时，define 上没有 ";;;" 注释就用文件头的：
-		// 模块文件的惯用写法是把集合的标题写在 define-module 之前。
-		if len(fileCols) == 1 && fileCols[0].Title == fileCols[0].Define {
+		// 模块文件的惯用写法是把集合的标题写在 define-module 之前。判定用
+		// Doc 是否为空而不是 Title 是否等于 Define：titleFor 的兜底输出会
+		// 随派生规则变化，Doc 为空才是「没有自己的文档」的可靠信号。
+		if len(fileCols) == 1 && fileCols[0].Doc == "" {
 			if head := fileLeadingDoc(f.Src); head != "" {
 				fileCols[0].Title = strings.SplitN(head, "\n", 2)[0]
 				fileCols[0].Doc = head
@@ -1775,7 +1777,27 @@ func titleFor(doc, define string) string {
 			return line
 		}
 	}
-	return define
+	return DeriveTitle(define)
+}
+
+// DeriveTitle 把程序维护的 define 名转成给人看的标题：剥去层前缀
+// （%system-/%home-/%machine-）与种类后缀（-service/-services/-packages），
+// 连字符转空格。define 名是布线不是标题（WRITE-MODEL 裁决），界面永远不
+// 该把 %system-dnsmasq-service 这样的原始名字摆到卡片头上；项目的原始大
+// 小写（openssh、bluez）不是配置仓库能知道的，保留小写。
+func DeriveTitle(define string) string {
+	name := strings.TrimPrefix(define, "%")
+	for _, prefix := range []string{"system-", "home-", "machine-"} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	for _, suffix := range []string{"-services", "-service", "-packages"} {
+		name = strings.TrimSuffix(name, suffix)
+	}
+	name = strings.ReplaceAll(name, "-", " ")
+	if name == "" {
+		return define
+	}
+	return name
 }
 
 // fileLeadingDoc returns the ";;;" comment block at the head of a file,

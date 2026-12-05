@@ -218,7 +218,7 @@ func TestMachineArchiveWithoutDescriptor(t *testing.T) {
 	if c.Descriptor != "" {
 		t.Errorf("Descriptor = %q, want empty without a machines section", c.Descriptor)
 	}
-	if c.Title != "%machine" {
+	if c.Title != "machine" {
 		t.Errorf("Title = %q", c.Title)
 	}
 }
