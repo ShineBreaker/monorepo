@@ -88,12 +88,13 @@ AddFileSystem 插骨架记录到末尾可编辑锚点；AddForkexecArg 在最后
 
 ## P2 交互与呈现欠债
 
-### B9 fake 演示数据的裸标题 `service` —— 挂起（2026-12-05）
-排查结论：现行 fake 数据不复现，没有任何条目标题派生为裸 `service`；
-W37 截图时代的演示数据已几轮重写。无证据不动手，复现时再修。
-排查中顺手修了一个真矛盾：fake 卡片有条目却显示「这个集合是空的。」，
-空消息改为以组内实际条目数为准（Count 是投影计数口径，与渲染数据
-不一致时信渲染）。
+### B9 裸标题 `service` —— 已清（2026-12-05）
+真机复现：`config.scm#%system-home-service`（无注释 define）卡片标题渲染成裸
+`service`。根因是 `DeriveTitle` 的层前缀循环连续剥离：system- 剥掉后剩下的
+home- 又被剥掉，剩 service 刚好等于种类后缀，剥光。修复：层前缀最多剥一层
+（剥到第一个匹配即停），suffix 剥光或剥成纯类名时回退到剥 suffix 之前的形式。
+真机 107 个 define 受此影响的只有这一个实例。fake 不复现的原因同时明了：
+fake 数据的 define 命名从来不撞这个形状。
 
 ### B10 「新建领域」输入框占位符过长撑宽行 —— 已清（2026-12-05）
 placeholder 缩成纯示例 `%system-audio-services`（形状由示例自证，行内

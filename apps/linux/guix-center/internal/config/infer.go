@@ -1821,16 +1821,25 @@ func titleFor(doc, define string) string {
 // 小写（openssh、bluez）不是配置仓库能知道的，保留小写。
 func DeriveTitle(define string) string {
 	name := strings.TrimPrefix(define, "%")
+	// 层前缀最多剥一层：define 只属于一个层，连续剥会把 %system-home-service
+	// 的 home 一并吃掉。剥到第一个匹配就停。
 	for _, prefix := range []string{"system-", "home-", "machine-"} {
-		name = strings.TrimPrefix(name, prefix)
+		if strings.HasPrefix(name, prefix) {
+			name = strings.TrimPrefix(name, prefix)
+			break
+		}
 	}
+	base := name
 	for _, suffix := range []string{"-services", "-service", "-packages"} {
 		name = strings.TrimSuffix(name, suffix)
 	}
-	name = strings.ReplaceAll(name, "-", " ")
-	if name == "" {
-		return define
+	// suffix 剥光或剥成纯类名时这个词不属于命名约定：%system-home-service
+	// 里的 -service 就是语义本体，剥掉只剩「service」是无脸标题。回退到
+	// 剥 suffix 之前的形式，单词边界仍在，读者看得到 home service。
+	if name == "" || name == "service" || name == "services" || name == "package" || name == "packages" {
+		name = base
 	}
+	name = strings.ReplaceAll(name, "-", " ")
 	return name
 }
 
