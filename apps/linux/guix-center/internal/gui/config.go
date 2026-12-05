@@ -51,7 +51,9 @@ type configState struct {
 	selectionErr    string
 }
 
-func defaultConfigState() configState { return configState{} }
+func defaultConfigState() configState {
+	return configState{selected: map[string]bool{}}
+}
 
 // openSnippet opens the writable source dialog on a collection's define.
 func (s *Shell) openSnippet(collID, title string) {
@@ -673,8 +675,12 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 						checked := s.config.selected[rowKey]
 						box := ui.Checkbox(c, &checked, "").Disabled(!selectable)
 						if box.Changed() && selectable {
-							s.config.selected[rowKey] = checked
-							if !checked {
+							if s.config.selected == nil {
+								s.config.selected = map[string]bool{}
+							}
+							if checked {
+								s.config.selected[rowKey] = true
+							} else {
 								delete(s.config.selected, rowKey)
 							}
 						}
