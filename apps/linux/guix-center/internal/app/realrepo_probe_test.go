@@ -10,7 +10,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/config"
 )
 
-
 // openRealRepoCopy 把真仓库复制到临时目录并打开；返回的 App 操作的是
 // 副本，原仓库一个字节不动。
 func openRealRepoCopy(t *testing.T) (*App, string) {
@@ -233,7 +232,6 @@ func TestRealRepoForkexecArg(t *testing.T) {
 		}
 	}
 }
-
 
 // TestRealRepoReplaceSnippet 片段应用：非 inline 集合整段替换，
 // 校验拒绝坏形状（括号不平衡）、接受合法替换。
