@@ -417,6 +417,16 @@ func (a *App) MoveServices(items []config.ServiceRef, targetFile, targetDefine s
 	return nil
 }
 
+// RenameDefine renames a top-level define and every resolved reference
+// across the repository. The changes are staged; Write applies them.
+func (a *App) RenameDefine(file, oldName, newName string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.stage(m.RenameDefine(file, oldName, newName))
+}
+
 // ReplaceSnippet 用编辑后的整段 define 替换集合的源码；校验在 config 层。
 func (a *App) ReplaceSnippet(collID, text string) error {
 	m := a.Model()

@@ -176,8 +176,8 @@ func (s AppSource) Collections() []Collection {
 		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems {
 			continue
 		}
-		if col.Inline {
-			continue // 环境级视图已展示同一批条目，模块 define 副本隐藏
+		if col.IsAssembly || (col.Inline && !col.InlineAssembly) {
+			continue // 纯装配层只是布线；被装配层包含的条目改由自身集合展示
 		}
 		out = append(out, s.collectionVM(col, installed))
 	}
@@ -516,12 +516,29 @@ func (s AppSource) SectionCollections(id string) []Collection {
 	}
 	var out []Collection
 	for _, col := range m.Collections {
-		if col.Descriptor != id || col.Inline {
+		if col.Descriptor != id || col.IsAssembly || (col.Inline && !col.InlineAssembly) {
 			continue
 		}
 		out = append(out, s.collectionVM(col, installedNames(s.App.Snapshot())))
 	}
 	return out
+}
+
+// collectionSection finds the section a collection's field jump should
+// open. A descriptor collection names its own section; a collection in the
+// same file (for example %system-kernel-arguments next to the descriptor's
+// %system-firmware) inherits that file's section instead of falling back to
+// the domain page, which used to make the jump look like a no-op.
+func collectionSection(m *config.Model, col config.Collection) string {
+	if col.Descriptor != "" {
+		return col.Descriptor
+	}
+	for _, other := range m.Collections {
+		if other.File == col.File && other.Descriptor != "" {
+			return other.Descriptor
+		}
+	}
+	return ""
 }
 
 func (s AppSource) Fields(group string) []Field {
@@ -543,10 +560,11 @@ func (s AppSource) Fields(group string) []Field {
 		if f.CollectionRef != "" {
 			vm.CollectionRef = f.CollectionRef
 			for _, col := range m.Collections {
-				if col.ID == f.CollectionRef && col.Descriptor != "" {
-					vm.CollectionSection = col.Descriptor
-					break
+				if col.ID != f.CollectionRef {
+					continue
 				}
+				vm.CollectionSection = collectionSection(m, col)
+				break
 			}
 		}
 		tail := f.Path[len(f.Path)-1]

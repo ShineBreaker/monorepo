@@ -343,6 +343,7 @@ func infer(m *Model, descriptors []*descriptor) {
 	applyDescriptorCollections(m, descriptors)
 	attachMachineArchives(m, descriptors)
 	assignLayers(m, envs)
+	markEnvironmentAssemblies(m)
 	markInline(m, envs)
 	markBase(m, envs)
 	inferFields(m, envs)

@@ -253,11 +253,21 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 	case allSymbols(items):
 		// A list of package variables is a package collection only under a
 		// -packages define; else it is plain data, such as the firmware
-		// symbols of (firmware %system-firmware).
+		// symbols of (firmware %system-firmware). A list whose symbols all
+		// name collection defines of its own kind is wiring instead: the
+		// entries live in those defines.
 		if anchorReadsPackages(define) {
-			return m.packageSymbolCollection(rel, define, list, doc)
+			c, ok := m.packageSymbolCollection(rel, define, list, doc)
+			if ok && value.Kind != sexp.Quote {
+				c.IsAssembly = m.listAssembly(rel, define, list, c.Kind)
+			}
+			return c, ok
 		}
-		return stringsCollection(rel, define, list, items, doc), true
+		c := stringsCollection(rel, define, list, items, doc)
+		if value.Kind != sexp.Quote {
+			c.IsAssembly = m.listAssembly(rel, define, list, c.Kind)
+		}
+		return c, true
 	case allKind(items, isServiceForm):
 		return servicesCollection(rel, define, list, items, doc), true
 	case allKind(items, isUserAccountForm):
@@ -300,6 +310,35 @@ func (m *Model) packageCollection(rel, define string, list *sexp.Node, items []*
 	}
 	c.Groups = groupsFor(list)
 	return c, true
+}
+
+// listAssembly reports that every element of a plain (list …) value is a
+// symbol that names another collection define of the same kind. It is the
+// list-shaped form of assembly: (list %system-firmware) references the
+// firmware collection, while (list bluez-firmware …) holds values and
+// stays a collection of its own. A quoted list is data and never counts.
+func (m *Model) listAssembly(rel, define string, list *sexp.Node, kind Kind) bool {
+	if kind != Packages && kind != Services && kind != Strings {
+		return false
+	}
+	want := scanKindOfKind(kind)
+	if want == scanUnknown {
+		return false
+	}
+	items := dataNodes(list)
+	if len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if item.Kind != sexp.Symbol {
+			return false
+		}
+		sub, ok := m.scanSymbol(rel, define, item, 0, nil)
+		if !ok || sub.singleKind() != want {
+			return false
+		}
+	}
+	return true
 }
 
 // packageVarRef reports whether a symbol item of a packages collection is a
@@ -395,6 +434,7 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.Groups = nil
 	col.foreign = scan.foreign
 	col.linked = scan.linked
+	col.IsAssembly = scan.isAssembly(col.Kind)
 	if col.Kind == Services {
 		col.ServiceFiles = nil
 		for i, kind := range scan.kinds {
@@ -772,6 +812,13 @@ func markInline(m *Model, envs []*environment) {
 						continue
 					}
 					c.Layer = env.layer
+					if entry.IsAssembly {
+						if !c.Inline {
+							c.InlineAssembly = true
+						}
+					} else {
+						c.InlineAssembly = false
+					}
 					c.Inline = true
 				}
 			}

@@ -32,6 +32,14 @@ type appendScan struct {
 	linked        []defineRef
 	machineSlices []machineSliceRef
 	readable      bool
+
+	// assembly inputs: an (append …) is pure wiring when every argument is
+	// a bare symbol and at least one of them resolves to a data list. A
+	// literal argument (a (list …), a specifications call, a whole service
+	// form, a machine slice, a computed form) makes it data, not wiring.
+	literalArgs int
+	symbolArgs  int
+	refKinds    []scanKind
 }
 
 // machineSliceRef is an (append …) argument that reads a machine archive key
@@ -74,6 +82,52 @@ func (s *appendScan) merge(sub *appendScan) {
 	}
 	s.linked = append(s.linked, sub.linked...)
 	s.machineSlices = append(s.machineSlices, sub.machineSlices...)
+}
+
+// scanKindOfKind is the element kind a collection of kind reads.
+func scanKindOfKind(kind Kind) scanKind {
+	switch kind {
+	case Services:
+		return scanService
+	case Packages:
+		return scanPackage
+	case FileSystems:
+		return scanFileSystem
+	case Strings:
+		return scanString
+	}
+	return scanUnknown
+}
+
+// isAssembly reports that the scanned (append …) value is pure wiring: it
+// has no literal argument, at least one argument is a bare symbol, and
+// every symbol argument that resolves inside the repository reads another
+// collection define of this collection's kind. A symbol outside the
+// repository is an external list the model cannot expand; it is wiring
+// too, since it contributes no literal entry. Every element therefore
+// came through a reference (foreign), and the collection owns nothing.
+func (s *appendScan) isAssembly(kind Kind) bool {
+	if s == nil || !s.readable || s.literalArgs > 0 || len(s.machineSlices) > 0 {
+		return false
+	}
+	if s.symbolArgs == 0 || len(s.refKinds) == 0 {
+		return false
+	}
+	want := scanKindOfKind(kind)
+	if want == scanUnknown {
+		return false
+	}
+	for _, k := range s.refKinds {
+		if k != want {
+			return false
+		}
+	}
+	for _, item := range s.items {
+		if !s.foreign[item] {
+			return false
+		}
+	}
+	return true
 }
 
 // singleKind is the one kind every element shares, scanUnknown when the
@@ -188,19 +242,23 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 	for _, a := range c.anchors {
 		switch {
 		case a.head == "list" && a.editable:
+			s.literalArgs++
 			s.readable = true
 			for _, item := range a.items {
 				s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel)
 			}
 		case a.head == "arg" && a.editable:
+			s.literalArgs++
 			s.readable = true
 			s.add(a.node, scanService, false, rel)
 		case a.head == "specifications->packages" || a.head == "specifications->manifest":
+			s.literalArgs++
 			s.readable = true
 			for _, item := range specificationItems(a.node) {
 				s.add(item, scanPackage, false, rel)
 			}
 		case a.node != nil && a.node.Kind == sexp.List:
+			s.literalArgs++
 			// (machine-required 'kernel-hardware-arguments) is one slice of
 			// the append: its items live in the machine archive, not here.
 			if key, required, _, ok := machineRefOf(a.node, m.Files[rel].Data); ok {
@@ -210,13 +268,16 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 			}
 			s.readable = true
 		case a.node != nil && a.node.Kind == sexp.Symbol:
+			s.symbolArgs++
 			sub, ok := m.scanSymbol(rel, anchor, a.node, depth, seen)
 			if !ok {
 				continue
 			}
 			s.readable = true
+			s.refKinds = append(s.refKinds, sub.singleKind())
 			s.merge(sub)
 		default:
+			s.literalArgs++
 			s.readable = true
 		}
 	}
