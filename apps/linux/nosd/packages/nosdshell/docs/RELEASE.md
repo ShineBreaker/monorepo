@@ -40,7 +40,7 @@ nav_exclude: true
 
 `nosd-pkgs` 的 Guix 包定义（`guix/nosd/packages.scm`）与 flake input 按组件 tag pin。发版后在本地检出里把 `nosdshell` 的 ref 改到新 tag、更新 hash，用你自己的 GPG 签名提交并推送。`quickshell-nosd` 的 pin 只在 quickshell fork 有推进时同步。确认 `commit.gpgsign` 是开着的；不要用 `--no-gpg-sign`。
 
-本地核对 hash：`git worktree add /tmp/nosd-<版号> nosdshell-v<版号>`，在 worktree 里跑 `guix hash -S nar -x packages/nosdshell`，输出应当与 `packages.scm` 里 nosdshell 的 base32 一致。核对完 `git worktree remove /tmp/nosd-<版号>`。
+本地核对 hash：`git worktree add /tmp/nosd-<版号> nosdshell-v<版号>`，在 worktree **根目录**跑 `guix hash -S nar -x .`（origin 抓的是整仓 checkout，不是 `packages/nosdshell` 子树），输出应当与 `packages.scm` 里 nosdshell 的 base32 一致。`flake.lock` 的 `narHash` 是同一份 NAR 的 base64 形式：`guix hash -S nar -x -f base64 .` 加 `sha256-` 前缀。核对完 `git worktree remove /tmp/nosd-<版号>`。
 
 ## 版号位置
 
