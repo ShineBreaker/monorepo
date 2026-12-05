@@ -28,6 +28,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 - **添加时自动补 `use-modules`**：向服务集合追加 `(service …)` 时，必须同时在该集合所在文件头部补上目录给出的模块导入（去重，保持现有排序风格）。包不需要导入。
 - **特权命令只经助手**：任何需要 root 的命令走 `internal/priv` → `guix-center-helper`，白名单在 `internal/priv/whitelist.go`；不在白名单的命令返回 `errs.ErrNotWhitelisted`。界面上先显示完整命令行再执行。
 - **不自动应用、不自动提交、不自动 GC**：这些动作只由用户点击触发。从在线目录添加的东西只进入配置文件。
+- **编辑即写入，快照入链**：没有内存暂存层。每次编辑直接原子写工作树，写入后把受管文件集合快照进 `refs/guix-center/history`（经 `commit-tree`，机器身份，用户分支与 hook 零接触）。写入前基线保底：链与工作树不一致先拍基线。快照失败降级为事件，绝不阻断已完成的写入。恢复（`App.RestoreTo`）逐字节写回快照内容并自身入链。详见 `docs/DECISIONS.md` A-19。
 - **无 cgo，无第三方重依赖**：核心包只依赖标准库；只有 `main.go`、`cmd/guix-center-helper` 与 `internal/ui` 依赖 `github.com/egoist/mygo`。
 - **外部命令用 `LC_ALL=C` 运行**以便解析，展示时经 `locales` 本地化。
 
@@ -37,14 +38,14 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 |---|---|
 | `main.go` | 入口：窗口、菜单、单实例 |
 | `internal/ui/` | 页面与组件（薄），只调用 `internal/app` |
-| `internal/app/` | 用例与状态机：打开、加载、暂存、写入、部署、刷新、冲突 |
+| `internal/app/` | 用例与状态机：打开、加载、直写、快照历史、恢复、部署、刷新、冲突 |
 | `internal/sexp/` | 位置保留的 Scheme 读取器、路径选择、最小文本编辑、括号平衡 |
 | `internal/config/` | 配置模型：形状推断、集合、字段、开关、基础集合保障、聚类建议、说明书 |
 | `internal/bundle/` | 入口文件展开为单文件 |
 | `internal/catalog/` | 在线目录客户端（`toys.whereis.social`）、缓存、Texinfo 去标记 |
 | `internal/channeldb/` | 本地频道 checkout 索引：发现、URL 匹配、包/服务/字段解析、JSON 缓存与搜索 |
 | `internal/guixstate/` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
-| `internal/deploy/` | 管线、两代 diff、Git 操作 |
+| `internal/deploy/` | 管线、两代 diff、Git 操作、git 对象库快照历史（`refs/guix-center/history`） |
 | `internal/exec/` | 作业运行器：流式输出、取消、日志落盘 |
 | `internal/priv/` | polkit 客户端、密码框兜底、白名单（与助手共用） |
 | `cmd/guix-center-helper/` | 特权助手：校验请求、执行、回流 |

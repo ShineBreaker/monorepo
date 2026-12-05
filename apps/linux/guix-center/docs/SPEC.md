@@ -124,7 +124,7 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 服务条目展开只有四种状态，每态都说清来源：裸条目（`(service <type>-service-type)`）把频道 schema 的全部字段按默认值列出，标「默认」，顶部写明「未配置，正在用默认值运行；改任意字段会生成配置记录」；配置是引号 alist 或字符串清单时按对/按项编辑，跨 `(append …)` 分片定位到实际节点，重复键在所有分片间检查，频道索引没有该类型 schema 时在编辑器上方说明；配置形状读不懂（gexp、计算式、异形记录）时显示「配置形状无法解析」加配置原文与「编辑片段」；既无 schema 也无配置时显示「这个服务类型的字段 schema 不在频道索引里」。界面上不再出现让用户去文件页自己想办法的提示。
 
-代码片段对话框读写集合 define 的完整源码（含紧邻的 `;;;` 注释块）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变，失败留在对话框里显示；写入走与其它编辑相同的暂存与原子写链路。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
+代码片段对话框读写集合 define 的完整源码（含紧邻的 `;;;` 注释块）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变，失败留在对话框里显示；写入走与其它编辑相同的直写与快照链路。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
 
 循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` …），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。
 
@@ -234,6 +234,8 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 ### 7.4 历史
 
+编辑历史卡在最上：快照链按时间倒序列出每次编辑（时间、摘要），每条有"恢复"。恢复把该快照的受管文件逐字节写回工作树，快照没有而当前有的文件删除；恢复本身也入链，因此永远可以再恢复回来，确认框把这层可逆性写进文案。链尾是"初始状态"基线，程序外的改动在写入前自动拍成"外部改动"基线。
+
 世代列表（系统 / Home 切换）：代号、时间、标签、频道提交、配置文件路径。勾选两代 → 配置 diff。单代操作：回滚、删除。"维护"：删除 N 天前的世代、`guix gc`、`guix gc --free-space`。
 
 ### 7.5 频道
@@ -242,7 +244,7 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 ## 8. 配置页
 
-分组来自说明书或文件名推断。每个分组下是卡片，每张卡片对应一个包集合 / 服务集合 / 键值表 / 系统字段 / 开关 / 原始代码。卡片状态：未改动 / 待写入（内存暂存）/ 已写入待应用 / 校验失败。顶部有"写入 N 处"按钮；写入走原子写、写前 sha256 复核、写前括号检查；外部修改（编辑器同时打开）监视到即重解析，冲突三选一。
+分组来自说明书或文件名推断。每个分组下是卡片，每张卡片对应一个包集合 / 服务集合 / 键值表 / 系统字段 / 开关 / 原始代码。编辑即写入：没有内存暂存层，每次编辑直接原子写工作树，写前复核 sha256 与括号平衡，写入后快照进编辑历史链（决策 A-19）。写前 sha256 不一致即外部修改冲突，编辑不生效，重新加载模型并上报事件，程序从不覆盖界面外写入的字节。
 
 "文件"分组：文件树 + 源码编辑器（Scheme 高亮、括号匹配、跳转到 define），保存即写入工作树。
 
@@ -252,7 +254,7 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 纯装配集合（内容是 `(append %a %b …)` 或 `(list %a %b …)`、每个符号都解析到另一个集合 define 的集合）按**逐条目**处理，不再整卡隐藏或整卡展示：`ServiceCovered` 标出每个条目的字节来源 define 是否已是同 kind 集合。有自己集合的条目在自己的页面出现，装配视图里过滤掉；没有集合的条目（混合 define 或字面内联）留在装配残余视图，标题为「未归类的服务」，说明「这些条目没有自己的集合 define」。全部条目都有归属时残余为空，装配完全消失；`%system-firmware` 这类由包变量组成的列表不是装配。判定按符号解析结果而不是名字猜测。
 
-define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 的 define 名，并扫描全仓库 `.scm`，按符号解析结果改写所有引用（包括 config.scm/home.scm 装配层、未加载文件与说明书 `(define 'sym)` 条目）；`let`/`lambda` 的同名局部绑定、引号数据、quasiquote 数据与 gexp 内非 `#$` 的裸符号不动，注释只统计不改。无法读取或解析的其他 `.scm` 记入 `RenameReport.Skipped` 并跳过，目标文件本身必须可解析。app 层的 rename 是整文件重写，参照 MoveServices 立即写入并丢弃被触碰文件的暂存改动。
+define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 的 define 名，并扫描全仓库 `.scm`，按符号解析结果改写所有引用（包括 config.scm/home.scm 装配层、未加载文件与说明书 `(define 'sym)` 条目）；`let`/`lambda` 的同名局部绑定、引号数据、quasiquote 数据与 gexp 内非 `#$` 的裸符号不动，注释只统计不改。无法读取或解析的其他 `.scm` 记入 `RenameReport.Skipped` 并跳过，目标文件本身必须可解析。app 层的 rename 与 MoveServices 同样经直写链路写入并拍快照。
 
 ## 9. 特权：polkit 为主，密码框兜底
 
@@ -323,7 +325,7 @@ Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk+3` 与运行期 dlo
 | `channeldb`     | 迷你频道测 checkout 发现与匹配、包/服务字段提取、缓存命中与换提交、搜索排序；真实 guix checkout 测全量与增量耗时 |
 | `deploy`        | 临时 git 仓库测全部 Git 操作；两代 diff 样本                                                                     |
 | `exec` / `priv` | 假命令测流式与取消；助手白名单拒绝用例；`pkexec` 集成人工                                                        |
-| UI              | `ui.NewTester` 测导航、添加流程、暂存与写入、对比页；人工检查中文与输入法                                        |
+| UI              | `ui.NewTester` 测导航、添加流程、直写与快照、对比页；人工检查中文与输入法                                        |
 
 ## 15. 工作分解与里程碑
 
