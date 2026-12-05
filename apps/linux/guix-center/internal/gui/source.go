@@ -193,7 +193,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
 	if col.Replica != nil {
 		instances := make([]string, len(col.Items))
 		for i, it := range col.Items {
@@ -256,25 +256,48 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			}
 			typeName := config.ServiceTypeName(n)
 			if typeName == "" {
-				// 环境级集合里的条目可能只是 %networking-services 这类
-				// 变量名；关键词表还能认出一部分。
+				// 环境级集合里的条目可能只是 %networking-services 这类变量名。
 				typeName = n.Text
+			}
+			origin := col.File
+			if i < len(col.ServiceFiles) && col.ServiceFiles[i] != "" {
+				origin = col.ServiceFiles[i]
 			}
 			forms := n.Forms()
 			bare := n.Head() == "service" && len(forms) == 2
 			// A bare entry is expandable too: it runs on the schema defaults,
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName), HasFields: hasFields, Bare: bare}
+			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
 		}, len(col.Services))
 	}
 	return vm
 }
 
-// domainOf 决定条目归哪个领域页：目录即领域树——集合文件的网络/
-// 桌面含义优先于服务类型的关键词猜测；文件无归属时才看类型。
-func (s AppSource) domainOf(col config.Collection, typeName string) string {
-	base := col.File
+// domainOf decides which domain page an entry belongs to, highest
+// priority first: the descriptor's explicit domain, the service type's
+// channel schema module, the collection file's domain word (networking.scm
+// or desktop.scm), and otherwise no classification. A custom service type
+// is never guessed from its name.
+func (s AppSource) domainOf(col config.Collection, typeName, origin string) string {
+	file := col.File
+	if origin != "" {
+		file = origin
+	}
+	return domainPriority(col.Domain, s.App.DomainOfServiceType(typeName), file)
+}
+
+// domainPriority applies the classification order: descriptor annotation,
+// schema module fact, collection file name, and no classification. It is
+// pure so the priority can be tested without a channel index.
+func domainPriority(explicit, schema, file string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if schema != "" {
+		return schema
+	}
+	base := file
 	if i := strings.LastIndex(base, "/"); i >= 0 {
 		base = base[i+1:]
 	}
@@ -285,7 +308,7 @@ func (s AppSource) domainOf(col config.Collection, typeName string) string {
 	case strings.Contains(base, "desktop"):
 		return "desktop"
 	}
-	return s.App.DomainOfServiceType(typeName)
+	return ""
 }
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
@@ -1195,6 +1218,11 @@ func (s AppSource) SetServiceConfigString(collID string, index, item int, value 
 // SetForkexecArg 是 Actions 的接口实现。
 func (s AppSource) SetForkexecArg(fieldID string, index int, value string) error {
 	return s.App.SetForkexecArg(fieldID, index, value)
+}
+
+// MoveServices 是 Actions 的接口实现。
+func (s AppSource) MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error {
+	return s.App.MoveServices(items, targetFile, targetDefine)
 }
 
 // ReplaceSnippet 是 Actions 的接口实现。

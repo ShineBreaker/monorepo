@@ -26,7 +26,7 @@ func TestDomainOfServiceType(t *testing.T) {
 	}{
 		{"indexed service", "openssh-service-type", "network"},
 		{"indexed home service", "niri-service-type", "desktop"},
-		{"keyword fallback", "nftables-service-type", "network"},
+		{"no schema, no guess", "nftables-service-type", ""},
 		{"unknown", "totally-unknown-service-type", ""},
 	}
 	for _, tc := range tests {
@@ -37,10 +37,10 @@ func TestDomainOfServiceType(t *testing.T) {
 		})
 	}
 
-	// 索引还没建好时只剩关键词表。
+	// 索引还没建好时没有 schema 事实，不分类。
 	a.indexes = nil
-	if got := a.DomainOfServiceType("pipewire-service-type"); got != "desktop" {
-		t.Fatalf("无索引时 DomainOfServiceType = %q, want desktop", got)
+	if got := a.DomainOfServiceType("pipewire-service-type"); got != "" {
+		t.Fatalf("无索引时 DomainOfServiceType = %q, want empty", got)
 	}
 	if got := a.DomainOfServiceType("totally-unknown-service-type"); got != "" {
 		t.Fatalf("无索引时未知类型 = %q, want empty", got)

@@ -101,6 +101,13 @@ type Collection struct {
 	Items    []sexp.Item  // Packages, Strings, Channels (as text), or a replica collection's instance names
 	Pairs    []sexp.Pair  // Alist: string or symbol keys, values of any kind
 	Services []*sexp.Node // Services
+	// ServiceFiles is parallel to Services: the file each entry's bytes
+	// live in. It differs from File when the collection shows an entry
+	// through a symbol reference, as an environment (services …) list
+	// merging %networking-services does. The interface uses it for the
+	// file-domain classification, so an entry keeps the domain of the
+	// file that defines it.
+	ServiceFiles []string
 	// ServiceConfigs is parallel to Services: the alist or string-list
 	// configuration of an entry written without a configuration record, as
 	// the environment variables service is. A nil entry has a record, no
@@ -115,6 +122,11 @@ type Collection struct {
 	Default        bool   // the descriptor names it the landing for additions of its kind
 	Base           bool   // one of the four base collections (SPEC §6.4)
 	Descriptor     string // id of the descriptor that described it, ""
+	// Domain is the descriptor's explicit domain for this collection:
+	// "network", "desktop" or "system", "" when the descriptor does not
+	// name one. It is the highest-priority classification and wins over
+	// the service type's channel schema and the collection file's name.
+	Domain string
 
 	// Inline reports that this is a module define an environment-level
 	// (packages …) or (services …) collection already shows through a
@@ -514,6 +526,30 @@ func (m *Model) AddString(collID, s string) ([]Change, error) { return m.addStri
 // collection's instance list.
 func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 	return m.removeItem(collID, i)
+}
+
+// ServiceRef identifies one entry of a Services collection by the
+// collection id and its index in Services (the same index the pages use).
+type ServiceRef struct {
+	CollectionID string
+	Index        int
+}
+
+// MoveServices moves the selected service entries into the target define:
+// each entry's exact bytes leave its source list, the target define is
+// reused or created at the end of targetFile as
+// (define NAME (append (list))), and the entries are inserted in the
+// target collection. When the environment's services field references a
+// source define, the target define is added to that reference as well, so
+// the moved entries stay reachable from the environment; a target already
+// in the reference chain is left alone. Source entries without a define
+// (environment-level collections) and entries reached through a symbol
+// reference are ErrUnsupportedShape. The returned Changes are whole-file
+// edits for the ordinary write path; reload the model to observe the
+// move. An empty selection or a target define that exists in another file
+// is ErrValidation.
+func (m *Model) MoveServices(items []ServiceRef, targetFile, targetDefine string) ([]Change, error) {
+	return m.moveServices(items, targetFile, targetDefine)
 }
 
 // AddService appends (service NAME-service-type) to a Services collection

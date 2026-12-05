@@ -395,6 +395,19 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.Groups = nil
 	col.foreign = scan.foreign
 	col.linked = scan.linked
+	if col.Kind == Services {
+		col.ServiceFiles = nil
+		for i, kind := range scan.kinds {
+			if kind != scanService {
+				continue
+			}
+			origin := ""
+			if i < len(scan.origins) {
+				origin = scan.origins[i]
+			}
+			col.ServiceFiles = append(col.ServiceFiles, origin)
+		}
+	}
 	if len(scan.machineSlices) > 0 {
 		col.MachineSlices = make([]MachineSlice, len(scan.machineSlices))
 		for i, ref := range scan.machineSlices {
@@ -485,6 +498,10 @@ func servicesCollection(rel, define string, list *sexp.Node, items []*sexp.Node,
 		Doc:    doc,
 	}
 	c.Services = append(c.Services, items...)
+	c.ServiceFiles = make([]string, len(items))
+	for i := range c.ServiceFiles {
+		c.ServiceFiles[i] = rel
+	}
 	c.Groups = groupsFor(list)
 	return c
 }

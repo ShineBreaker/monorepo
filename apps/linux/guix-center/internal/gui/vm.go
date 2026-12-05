@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/config"
 )
 
 // 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
@@ -84,8 +85,13 @@ type Collection struct {
 	Channel  string // clustering level 1
 	Category string // clustering level 2
 	Doc      string
-	Groups   []ItemGroup
-	Count    int
+	// Domain is the descriptor's explicit domain, "" when none.
+	Domain string
+	// Define is the top-level define the collection lives in, "" for an
+	// environment-level collection with no movable source.
+	Define string
+	Groups []ItemGroup
+	Count  int
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
@@ -121,10 +127,13 @@ type Item struct {
 	ToggleID string // services: the model's toggle id, "" when none
 	// Domain is the config page a service entry belongs to: "network",
 	// "desktop", "system" or "" when the type could not be classified.
-	Domain    string
-	HasFields bool   // services: this entry has a configuration record, a list configuration, or schema defaults
-	Bare      bool   // services: no configuration argument; the schema defaults are what orbits
-	Sub       string // alist: the value half of the pair
+	Domain string
+	// OriginFile is the file the entry's bytes live in. It differs from
+	// the collection file when the entry came through a symbol reference.
+	OriginFile string
+	HasFields  bool   // services: this entry has a configuration record, a list configuration, or schema defaults
+	Bare       bool   // services: no configuration argument; the schema defaults are what orbits
+	Sub        string // alist: the value half of the pair
 	// SubKind is the kind of an alist value: string, symbol, number, bool,
 	// list or quote. Only the scalar kinds are edited in the page; a list
 	// or quote is read-only and links to the source snippet.
@@ -398,6 +407,8 @@ type Actions interface {
 	SetServiceConfigString(collID string, index, item int, value string) error
 	// SetForkexecArg edits one string argument of a forkexec start.
 	SetForkexecArg(fieldID string, index int, value string) error
+	// MoveServices moves service entries into a domain define.
+	MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error
 	// ReplaceSnippet replaces a collection's whole define source.
 	ReplaceSnippet(collID, text string) error
 	// SetReplicaField edits one field of a replica template.
