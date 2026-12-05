@@ -66,10 +66,10 @@ GUI 路由到字段级编辑器。粒度：config+GUI 一个任务。
 修法：聚合视图加「基础服务（隐式）」只读组。需要先盘点 schema 事实。
 粒度：config+GUI 一个任务。
 
-### B12 GUI 投影冒烟测试
-证据：缺少遍历所有路由、构造所有 VM 的端到端渲染测试；现在的测试是逐页手写的。
-修法：一个测试走遍 `/deploy` `/config/*` `/section/*` `/debug` `/settings` 每路由
-渲染并断言无 panic、关键文本存在。粒度：纯测试任务。
+### B12 GUI 投影冒烟测试 —— 已清（2026-12-05）
+`internal/gui/routes_smoke_test.go`：16 条路由（含 /section/{id}、/plugin/{id}
+动态路由与未知路由 404）在 fake/full 与 bare 两种数据源下各渲染一帧，无 panic、
+关键文本全中。
 
 ## P3 架构与验证欠债
 
