@@ -164,7 +164,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 内置板块与用户板块同机制：软件、系统页的说明书与用户的机器板块都是 `guix-center/modules/<id>/module.scm`，只是仓库自带的 `software` 说明书标了 `(attach-to 'config)` 且其侧栏项由代码内置，不重复出现。
 
-机器抽象是该机制的第一个用户实例：`machines` 板块（`section` 挂载）加每台机器一个档案文件（`machines/<id>.scm` 或 `modules/machines/<host>.scm`）里的 `(define %machine '((key . value) …))` 键值表集合。档案路径由 `machines.scm` 的选择器拼出：模型对 `(load (string-append (dirname (current-filename)) "/machines/" %machine-id ".scm"))` 做常量折叠，`%machine-id` 必须是字面字符串 define；折叠失败就不猜路径。机器板块的 id 是 `machines`，加载到的 `%machine` 集合自动归到该板块，卡片标题取档案的 `id` 值。配置以 `(machine-ref 'host-name)` 这类访问器消费：访问器由配置仓库的 `modules/machines.scm` 定义，guix-center 只识别字段值是哪种访问器调用，编辑落回键值表。
+机器抽象是该机制的第一个用户实例：`machines` 板块（`section` 挂载）加每台机器一个档案文件（`machines/<id>.scm` 或 `modules/machines/<host>.scm`）里的 `(define %machine '((key . value) …))` 键值表集合。档案路径由 `machines.scm` 的选择器拼出：模型对 `(load (string-append (dirname (current-filename)) "/machines/" %machine-id ".scm"))` 做常量折叠，`%machine-id` 取当前入口加载到此处时已绑定的字面字符串。后续定义、未知表达式和其他入口的绑定均不能提供该值。机器板块的 id 是 `machines`，加载到的 `%machine` 集合自动归到该板块，卡片标题取档案的 `id` 值。配置以 `(machine-ref 'host-name)` 这类访问器消费：访问器由配置仓库的 `modules/machines.scm` 定义，guix-center 只识别字段值是哪种访问器调用，编辑落回键值表。
 
 机器引用的字段是档案键的透明视图：值是 `(machine-ref 'key)`（带可选默认参数）或 `(machine-required 'key)`，键必须是引号符号、参数个数固定，其余形态按计算值只读。模型在字段上记下键、是否必填、默认值、档案文件与键是否存在，展示值取档案里的当前值（字符串去引号，数字、布尔与符号原样，列表与嵌套 alist 显示项数）。字段行标「机器档案」并可跳到机器板块；必填键缺失时行内告警且只读，缺键不自动补。编辑这样的字段写的是档案里那个键的点对，`Change.File` 是档案文件，所以 diff 落在档案上、引用所在文件不变，所有消费点跟着一处改动走；列表与嵌套值不整段替换，引导到源码。
 

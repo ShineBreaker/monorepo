@@ -254,3 +254,47 @@ func loadAfterChanges(t *testing.T, src string, changes []Change) *Model {
 	}
 	return mustLoad(t, dir)
 }
+
+func TestComputedLoadsUseBindingsAtTheLoad(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(load later)
+(define later "too-early.scm")
+(load "selector.scm")
+(load selected)
+(define selected (getenv "UNKNOWN"))
+(load selected)
+(define (procedure) "not-a-path.scm")
+(load procedure)
+(define only-system "system-only.scm")`)
+	writeTestFile(t, filepath.Join(dir, "home.scm"), `(load only-system)
+(load "selector.scm")
+(load selected)`)
+	writeTestFile(t, filepath.Join(dir, "selector.scm"), `(define selected "correct.scm")`)
+	writeTestFile(t, filepath.Join(dir, "correct.scm"), "")
+	m := mustLoad(t, dir)
+	if len(m.Issues) != 0 || !slices.Equal(m.LoadOrder, []string{"config.scm", "selector.scm", "correct.scm", "home.scm"}) {
+		t.Fatalf("order %v, issues %+v", m.LoadOrder, m.Issues)
+	}
+}
+
+func TestReplayedLoadUsesCurrentEntryBindings(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(define selected "one.scm")
+(load "selector.scm")
+(set! selected "two.scm")
+(load "selector.scm")
+(load selected)`)
+	writeTestFile(t, filepath.Join(dir, "home.scm"), `(define selected "home-module.scm")
+(load "selector.scm")
+(load selected)`)
+	writeTestFile(t, filepath.Join(dir, "selector.scm"), `(load selected)
+(set! selected "after-selector.scm")`)
+	for _, file := range []string{"one.scm", "two.scm", "after-selector.scm", "home-module.scm"} {
+		writeTestFile(t, filepath.Join(dir, file), "")
+	}
+	m := mustLoad(t, dir)
+	want := []string{"config.scm", "selector.scm", "one.scm", "two.scm", "after-selector.scm", "home.scm", "home-module.scm"}
+	if len(m.Issues) != 0 || !slices.Equal(m.LoadOrder, want) {
+		t.Fatalf("order %v, issues %+v", m.LoadOrder, m.Issues)
+	}
+}

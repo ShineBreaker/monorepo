@@ -98,40 +98,75 @@ func load(repo *Repo) (*Model, error) {
 // A file that cannot be read stays out; applying the descriptor then reports
 // the missing collection or field as an issue.
 func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor) {
-	for _, d := range descriptors {
-		for _, dc := range d.Collections {
-			if dc.File != "" {
-				_ = m.loadTree(root, filepath.Clean(dc.File))
+	load := func(file string) {
+		if file != "" {
+			rel := filepath.Clean(file)
+			if m.Files[rel] == nil {
+				_ = m.loadTree(root, rel)
 			}
 		}
+	}
+	for _, d := range descriptors {
+		for _, dc := range d.Collections {
+			load(dc.File)
+		}
 		for _, ds := range d.Settings {
-			if ds.File != "" {
-				_ = m.loadTree(root, filepath.Clean(ds.File))
-			}
+			load(ds.File)
 		}
 	}
 }
 
-// loadTree records a file once, before following its load forms. Cyclic
-// load graphs terminate at the first already-recorded path.
+// Each entry has its own Guile environment. Only literal string bindings
+// encountered on its load walk can contribute to a computed path.
+type loadWalk struct {
+	root     *os.Root
+	model    *Model
+	literals map[string]string
+	active   map[string]bool
+	revision int
+	stableAt map[string]int
+}
+
 func (m *Model) loadTree(root *os.Root, rel string) error {
-	if m.Files[rel] != nil {
+	w := loadWalk{
+		root:     root,
+		model:    m,
+		literals: make(map[string]string),
+		active:   make(map[string]bool),
+		stableAt: make(map[string]int),
+		revision: 1,
+	}
+	return w.visit(rel)
+}
+
+func (w *loadWalk) visit(rel string) error {
+	if w.active[rel] || w.stableAt[rel] == w.revision {
 		return nil
 	}
-	f, err := readFile(root, rel)
-	if err != nil {
-		return err
+	m := w.model
+	f := m.Files[rel]
+	if f == nil {
+		var err error
+		f, err = readFile(w.root, rel)
+		if err != nil {
+			return err
+		}
+		m.Files[rel] = f
+		m.LoadOrder = append(m.LoadOrder, rel)
 	}
-	m.Files[rel] = f
-	m.LoadOrder = append(m.LoadOrder, rel)
+	w.active[rel] = true
+	defer delete(w.active, rel)
+	start := w.revision
 	src := f.Src
-	baseDir := filepath.Dir(m.Repo.Abs(rel))
+	abs := m.Repo.Abs(rel)
+	baseDir := filepath.Dir(abs)
 	for _, form := range src.Root.Forms() {
 		arg := form.SingleArgument("load")
 		if arg == nil {
+			w.bind(form)
 			continue
 		}
-		target, ok := m.foldPathExpr(rel, arg)
+		target, ok := w.foldPathExpr(abs, arg)
 		if !ok || target == "" {
 			continue
 		}
@@ -146,21 +181,57 @@ func (m *Model) loadTree(root *os.Root, rel string) error {
 			m.Issues = append(m.Issues, Issue{File: rel, Line: line, Col: col, Message: err.Error()})
 			continue
 		}
-		if err := m.loadTree(root, childRel); err != nil {
+		if err := w.visit(childRel); err != nil {
 			m.Issues = append(m.Issues, issueOf(childRel, err))
 		}
+	}
+	// Repeated imports with unchanged bindings have no further effect.
+	if w.revision == start {
+		w.stableAt[rel] = start
 	}
 	return nil
 }
 
+func (w *loadWalk) bind(form *sexp.Node) {
+	if form.Kind != sexp.List || form.Prefix != "" {
+		return
+	}
+	name, defined := form.DefineName()
+	if !defined && !form.IsList("set!") {
+		return
+	}
+	forms := form.Forms()
+	if len(forms) < 3 {
+		return
+	}
+	if !defined {
+		if forms[1].Kind != sexp.Symbol {
+			return
+		}
+		name = forms[1].Text
+	}
+	old, had := w.literals[name]
+	value, literal := forms[2].Value()
+	if literal && len(forms) == 3 && forms[1].Kind == sexp.Symbol && form.Head() != "define-syntax" {
+		if !had || old != value {
+			w.literals[name] = value
+			w.revision++
+		}
+	} else if had {
+		delete(w.literals, name)
+		w.revision++
+	}
+}
+
 // foldPathExpr resolves a load path composed of literal strings, literal
 // string definitions, current-filename, dirname and string-append.
-func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
+func (w *loadWalk) foldPathExpr(abs string, n *sexp.Node) (string, bool) {
 	switch n.Kind {
 	case sexp.String:
 		return n.Value()
 	case sexp.Symbol:
-		return m.literalDefine(rel, n.Text)
+		value, ok := w.literals[n.Text]
+		return value, ok
 	}
 	if n.Kind != sexp.List || n.Prefix != "" {
 		return "", false
@@ -173,7 +244,7 @@ func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 	case "string-append":
 		var b strings.Builder
 		for _, arg := range forms[1:] {
-			part, ok := m.foldPathExpr(rel, arg)
+			part, ok := w.foldPathExpr(abs, arg)
 			if !ok {
 				return "", false
 			}
@@ -184,53 +255,16 @@ func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 		if len(forms) != 1 {
 			return "", false
 		}
-		return filepath.Join(m.Repo.Root, filepath.FromSlash(rel)), true
+		return abs, true
 	case "dirname":
 		if len(forms) != 2 {
 			return "", false
 		}
-		part, ok := m.foldPathExpr(rel, forms[1])
+		part, ok := w.foldPathExpr(abs, forms[1])
 		if !ok {
 			return "", false
 		}
 		return filepath.Dir(part), true
-	}
-	return "", false
-}
-
-// literalDefine looks up (define NAME "literal") in the file being loaded
-// first, then in the files already loaded. Other define values do not fold.
-func (m *Model) literalDefine(rel, name string) (string, bool) {
-	if name == "" {
-		return "", false
-	}
-	lookup := func(f *File) (string, bool) {
-		if f == nil || f.Src == nil {
-			return "", false
-		}
-		for _, form := range f.Src.Root.Forms() {
-			got, ok := form.DefineName()
-			if !ok || got != name {
-				continue
-			}
-			value := valueOf(form)
-			if value == nil || value.Kind != sexp.String {
-				continue
-			}
-			return value.Value()
-		}
-		return "", false
-	}
-	if v, ok := lookup(m.Files[rel]); ok {
-		return v, true
-	}
-	for _, other := range m.LoadOrder {
-		if other == rel {
-			continue
-		}
-		if v, ok := lookup(m.Files[other]); ok {
-			return v, true
-		}
 	}
 	return "", false
 }
