@@ -45,6 +45,7 @@ const (
 	GitStatusEvent                  // the repository's git status refreshed
 	PasswordNeeded                  // the privilege fallback wants a password
 	PluginsReady                    // plugin discovery or a plugin scan finished
+	FilesReady                      // file browser listing refreshed
 )
 
 // App is the application state. Its methods that only read state are
@@ -65,6 +66,8 @@ type App struct {
 	branch           string
 	gitStatus        []deploy.GitStatusEntry
 	gitRevision      uint64
+	filesRevision    uint64
+	filePaths        []string
 	indexRevision    uint64
 	pluginRevision   uint64
 	settings         Settings

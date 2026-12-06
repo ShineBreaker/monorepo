@@ -335,10 +335,10 @@ type Source interface {
 	HasChannel(name string) bool
 	Settings() app.Settings
 	Pending() deploy.Pending
-	// Files lists the repository's files matching query; File returns a
-	// file's path and text for the editor.
-	Files(query string) []string
-	File(path string) (string, string)
+	// Files lists source files. File reads the preview and its editable definitions.
+	Files() []string
+	File(path string) (string, []string, error)
+	RefreshFiles()
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
 	// ModifyClauseFields lists the record fields of one replace clause of

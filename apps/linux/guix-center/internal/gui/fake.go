@@ -192,52 +192,13 @@ func (f fakeSource) Pending() deploy.Pending {
 	return deploy.Pending{System: deploy.Comparison{Old: deploy.FileText{Path: "第 813 代 configuration.scm", Text: oldText}, New: deploy.FileText{Path: "tmp/config.scm", Text: newText}}}
 }
 
-func (f fakeSource) Files(query string) []string {
-	all := []string{"config.scm", "channels.scm", "modules/packages/guix/desktop.scm", "modules/packages/guix/terminal.scm", "modules/packages/guix/system.scm", "modules/services/guix/ssh.scm", "modules/home/user-desktop.scm", "modules/system/kernel.scm", "guix-center/modules/software/module.scm"}
-	out := all[:0]
-	for _, p := range all {
-		if query == "" || containsFold(p, query) {
-			out = append(out, p)
-		}
-	}
-	return out
+func (f fakeSource) Files() []string {
+	return []string{"config.scm", "channels.scm", "modules/packages/guix/desktop.scm", "modules/packages/guix/terminal.scm", "modules/packages/guix/system.scm", "modules/services/guix/ssh.scm", "modules/home/user-desktop.scm", "modules/system/kernel.scm", "guix-center/modules/software/module.scm"}
 }
-
-func (f fakeSource) File(path string) (string, string) {
-	text := f.Pending().System.New.Text
-	if path == "" {
-		path = "modules/services/guix/ssh.scm"
-	}
-	return path, ";;; " + path + "\n" + text
+func (f fakeSource) File(path string) (string, []string, error) {
+	return ";;; " + path + "\n" + f.Pending().System.New.Text, nil, nil
 }
-
-func containsFold(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if equalFold(s[i:i+len(sub)], sub) {
-			return true
-		}
-	}
-	return false
-}
-
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		x, y := a[i], b[i]
-		if 'A' <= x && x <= 'Z' {
-			x += 32
-		}
-		if 'A' <= y && y <= 'Z' {
-			y += 32
-		}
-		if x != y {
-			return false
-		}
-	}
-	return true
-}
+func (f fakeSource) RefreshFiles() {}
 
 // Issues feeds nothing in the fake.
 func (f fakeSource) Issues() []Issue { return nil }

@@ -5,15 +5,17 @@
 package gui
 
 import (
-	"github.com/shinebreaker/guix-center/internal/plugin"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/plugin"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -28,6 +30,10 @@ type configState struct {
 	files           ui.ListState
 	code            *editor.State
 	codePath        string
+	fileRepo        string
+	fileRevision    uint64
+	fileDefines     []string
+	fileDefine      string
 	landingOpen     bool
 	landingChoices  []string
 	landingPick     string
@@ -85,6 +91,7 @@ func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetField = ""
 	s.config.snippetSvcColl = ""
 	s.config.snippetTitle = title
+	s.config.snippetEd = nil
 	s.config.snippetText = s.src.SourceSnippet(collID)
 	s.config.snippetErr = ""
 	s.config.snippetOpen = true
@@ -2477,53 +2484,107 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	})
 }
 
-// pageFiles: file tree on the left, the editor on the right.
+// pageFiles keeps selection by path across filtering and listing refreshes.
 func (s *Shell) pageFiles(c *ui.Context) {
-	ov := s.src.Overview()
+	root := s.src.Overview().RepoPath
+	if root != s.config.fileRepo {
+		s.config.fileRepo = root
+		s.selectSourceFile("")
+	}
 	pair := s.src.Pending().System
+	if !pair.Changed() {
+		pair = s.src.Pending().Home
+	}
+	files := s.src.Files()
+	query := strings.ToLower(s.config.fileQuery)
+	if query != "" {
+		var visible []string
+		for _, path := range files {
+			if strings.Contains(strings.ToLower(path), query) {
+				visible = append(visible, path)
+			}
+		}
+		files = visible
+	}
+	if s.config.codePath == "" && !pair.Changed() && len(files) > 0 {
+		s.selectSourceFile(files[0])
+	}
+	s.config.fileSelected = slices.Index(files, s.config.codePath)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).FillHeight().Width(280).Padding(12, 12, 12, 12).Gap(8).Children(func() {
-			ui.TextInput(c, &s.config.fileQuery).FillWidth()
-			if ov.RepoPath == "" {
+			ui.Row(c).Gap(6).Children(func() {
+				ui.TextInput(c, &s.config.fileQuery).Grow(1).MinWidth(0)
+				if textButton(c, locales.ActionRefresh()).Clicked() {
+					s.src.RefreshFiles()
+				}
+			})
+			if root == "" {
 				desc(c, locales.StatusNoRepo())
 			}
-			files := s.src.Files(s.config.fileQuery)
 			s.config.files.Selected = &s.config.fileSelected
 			ui.Table(c, &s.config.files, []ui.TableColumn{{Title: locales.ColFile()}}, len(files), func(row, col int) {
 				ui.Text(c, files[row]).SingleLine()
 			}).FillWidth().Grow(1).OnChange(func() {
-				if s.config.fileSelected < len(files) {
-					s.config.codePath = ""
-					s.config.code = nil
+				if i := s.config.fileSelected; i >= 0 && i < len(files) {
+					s.selectSourceFile(files[i])
 				}
 			})
 		})
 		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Children(func() {
-			if s.config.codePath == "" && pair.Old.Text != "" {
+			if s.config.codePath == "" && pair.Changed() {
 				cardFill(c, "", "", func() { s.diffView(c, pair) })
-			} else {
-				cardFill(c, s.config.codePath, "", func() { editor.View(c, s.editor()).Grow(1).FillWidth() })
+				return
 			}
+			cardFill(c, s.config.codePath, "", func() {
+				if len(s.config.fileDefines) > 0 {
+					ui.Row(c).Gap(8).Children(func() {
+						ui.Select(c, &s.config.fileDefine, s.config.fileDefines).Grow(1)
+						if textButton(c, locales.ActionEditSnippet()).Clicked() {
+							s.openSnippet(s.config.codePath+"#"+s.config.fileDefine, s.config.fileDefine)
+						}
+					})
+				}
+				if s.config.code != nil {
+					editor.View(c, s.config.code).Grow(1).FillWidth()
+				}
+			})
 		})
 	})
 }
 
-// editor lazily makes the editor state for the selected file. The state
-// comes from newCodeEditor (textview.go), the one constructor of code
-// editors, so the file editor, the snippet dialog and any future source
-// editing share line numbers, wrapping and highlighting.
-func (s *Shell) editor() *editor.State {
-	if s.config.code == nil {
-		files := s.src.Files(s.config.fileQuery)
-		path := ""
-		if s.config.fileSelected < len(files) {
-			path = files[s.config.fileSelected]
-		}
-		path, text := s.src.File(path)
-		s.config.code = newCodeEditor(text)
-		s.config.codePath = path
+// selectSourceFile discards stale completions after another selection or refresh.
+func (s *Shell) selectSourceFile(path string) {
+	s.config.fileRevision++
+	revision := s.config.fileRevision
+	s.config.codePath, s.config.code = path, nil
+	s.config.fileDefines, s.config.fileDefine = nil, ""
+	if path == "" {
+		return
 	}
-	return s.config.code
+	src := s.src
+	load := func() func() {
+		text, defines, err := src.File(path)
+		return func() {
+			if s.config.fileRevision != revision || s.config.codePath != path {
+				return
+			}
+			if err != nil {
+				s.eventErr = err
+				return
+			}
+			s.config.code = newSourcePreview(text)
+			s.config.fileDefines = defines
+			if len(defines) > 0 {
+				s.config.fileDefine = defines[0]
+			}
+		}
+	}
+	if win := mygo.FocusedWindow(); win != nil {
+		go func() { win.Update(load()) }()
+	} else {
+		// Offscreen views have no native update loop.
+		load()()
+	}
 }
 
 // oneLine flattens a multi-line source text into a single line for

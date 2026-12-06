@@ -8,8 +8,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1232,52 +1230,9 @@ func (s AppSource) Stats() string {
 
 func (s AppSource) Pending() deploy.Pending { return s.App.Pending() }
 
-func (s AppSource) Files(query string) []string {
-	repo := s.App.Repo()
-	if repo == nil {
-		return nil
-	}
-	var files []string
-	roots := []string{repo.Entry, repo.Channels, repo.ModulesDir, repo.DescriptorDir}
-	_ = roots
-	filepath.WalkDir(repo.Root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || strings.HasPrefix(name, ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, _ := filepath.Rel(repo.Root, path)
-		if strings.HasSuffix(rel, ".scm") || strings.HasSuffix(rel, ".lock") {
-			files = append(files, rel)
-		}
-		return nil
-	})
-	sort.Strings(files)
-	out := files[:0]
-	for _, f := range files {
-		if query == "" || strings.Contains(strings.ToLower(f), strings.ToLower(query)) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func (s AppSource) File(path string) (string, string) {
-	repo := s.App.Repo()
-	if repo == nil || path == "" {
-		return path, ";;; 尚未打开配置仓库\n"
-	}
-	data, err := os.ReadFile(filepath.Join(repo.Root, path))
-	if err != nil {
-		return path, ";;; 无法读取 " + path + "\n"
-	}
-	return path, string(data)
-}
+func (s AppSource) Files() []string                            { return s.App.SourceFiles() }
+func (s AppSource) File(path string) (string, []string, error) { return s.App.SourceFile(path) }
+func (s AppSource) RefreshFiles()                              { s.App.RefreshFiles() }
 
 // ---- actions ----
 

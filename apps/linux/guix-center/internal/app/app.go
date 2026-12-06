@@ -169,6 +169,8 @@ func (a *App) Open(path string) error {
 	a.mu.Lock()
 	a.repo, a.model = repo, model
 	a.gitRevision++
+	a.filesRevision++
+	a.filePaths = nil
 	a.indexRevision++
 	a.pluginRevision++
 	a.gitStatus, a.branch = nil, ""
@@ -177,6 +179,8 @@ func (a *App) Open(path string) error {
 	a.pending = deploy.Pending{}
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
+	a.emit(Event{Kind: ModelLoaded})
+	a.RefreshFiles()
 	a.RefreshPending()
 	a.GitStatus()
 	a.RefreshIndexes()
@@ -209,6 +213,7 @@ func (a *App) rereadAll() {
 	a.mu.Lock()
 	a.repo, a.model = model.Repo, model
 	a.mu.Unlock()
+	a.RefreshFiles()
 	a.emit(Event{Kind: ModelLoaded})
 }
 

@@ -12,6 +12,7 @@ package gui
 import (
 	"errors"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,7 +40,8 @@ type Shell struct {
 	diffOld, diffNew string
 	lastErr          error
 	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
-	gitInitDismissed bool  // 非 git 仓库的初始化提示，本会话不再问
+	repoPath         string
+	gitInitDismissed bool // 非 git 仓库的初始化提示，本会话不再问
 	passwordRequest  *app.PasswordRequest
 	passwordOpen     bool
 	passwordText     string
@@ -371,6 +373,27 @@ func (s *Shell) OnEvent(e app.Event) {
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr = e.Err
+	}
+	if e.Kind == app.ModelLoaded {
+		root := s.src.Overview().RepoPath
+		if s.repoPath != "" && s.repoPath != root {
+			nextRevision := s.config.fileRevision + 1
+			s.config = defaultConfigState()
+			s.config.fileRevision = nextRevision
+			s.landing = landingState{}
+			s.deploy.restoreOpen = false
+			s.deploy.restoreHash, s.deploy.commitMsg = "", ""
+			s.rollbackOpen, s.formatAllOpen = false, false
+			s.gitInitDismissed = false
+		}
+		s.repoPath = root
+	}
+	if e.Kind == app.FilesReady && s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {
+		path := s.config.codePath
+		if !slices.Contains(s.src.Files(), path) {
+			path = ""
+		}
+		s.selectSourceFile(path)
 	}
 	// F2 裁决：任何写入后的重载都清空多选。多选键是位置索引，
 	// 增删会让它漂移到别的条目，批量移除因此可能删错；匿名服务条目
