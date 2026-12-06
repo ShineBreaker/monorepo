@@ -200,3 +200,25 @@ func TestDescriptorDomainApplied(t *testing.T) {
 		t.Errorf("Descriptor = %q, want net", got)
 	}
 }
+
+func TestDescriptorSourcesStayInRepository(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), "(define x 1)")
+	module := filepath.Join(dir, "guix-center/modules")
+	external := filepath.Join(t.TempDir(), "module.scm")
+	writeTestFile(t, external, "(guix-center-module (id 'outside))")
+	writeTestFile(t, filepath.Join(dir, "shared.scm"), "(guix-center-module (id 'inside))")
+	for name, target := range map[string]string{"inside": "../../../shared.scm", "outside": external} {
+		parent := filepath.Join(module, name)
+		if err := os.MkdirAll(parent, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(parent, "module.scm")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := mustLoad(t, dir)
+	if len(m.Modules) != 1 || m.Modules[0].ID != "inside" || len(m.Issues) != 1 || m.Issues[0].File != filepath.Join(module, "outside/module.scm") {
+		t.Fatalf("modules %+v, issues %+v", m.Modules, m.Issues)
+	}
+}

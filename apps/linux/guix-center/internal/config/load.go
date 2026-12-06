@@ -73,7 +73,7 @@ func load(repo *Repo) (*Model, error) {
 	if repo.DescriptorDir != "" {
 		var issues []Issue
 		var err error
-		descriptors, issues, err = loadDescriptorFiles(repo.Abs(repo.DescriptorDir))
+		descriptors, issues, err = readDescriptors(root, repo.DescriptorDir)
 		if err != nil {
 			m.Issues = append(m.Issues, Issue{File: repo.DescriptorDir, Message: err.Error()})
 		} else {
