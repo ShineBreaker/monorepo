@@ -105,6 +105,29 @@ type Options struct {
 // returns it, with Errors naming what failed. ctx bounds the whole.
 func Collect(ctx context.Context, opts Options) *Snapshot { return collect(ctx, opts) }
 
+// GenerationsOf returns the collected history of the requested layer, newest first.
+func (s *Snapshot) GenerationsOf(layer Layer) []Generation {
+	if s != nil {
+		switch layer {
+		case System:
+			return s.System
+		case Home:
+			return s.Home
+		}
+	}
+	return nil
+}
+
+// CurrentGeneration reports the active generation, including after a switch to an older one.
+func (s *Snapshot) CurrentGeneration(layer Layer) (Generation, bool) {
+	for _, g := range s.GenerationsOf(layer) {
+		if g.Current {
+			return g, true
+		}
+	}
+	return Generation{}, false
+}
+
 // Generations lists the generations of a layer, newest first, from
 // `guix system|home list-generations`, parsing the number, time, label,
 // the channels and the "配置文件"/"Config file" path.

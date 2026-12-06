@@ -11,6 +11,8 @@ import (
 
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/plugin"
 )
 
@@ -326,7 +328,8 @@ type CatalogResult struct {
 // Source feeds the pages. app will implement it; fake does for now.
 type Source interface {
 	Overview() Overview
-	History(layer string) []HistoryRow
+	History(layer guixstate.Layer) []HistoryRow
+	CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error)
 	// Snapshots lists the edit history chain, newest first.
 	Snapshots() ([]SnapshotEntry, error)
 	Channels() []ChannelRow
@@ -440,7 +443,7 @@ type Actions interface {
 	ApplyHome() (string, error)
 	Commit(message string) (string, error)
 	Discard(paths ...string) error
-	PrepareRollBack(layer string, to int) (app.PreparedJob, error)
+	PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error)
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.
 	RestoreTo(hash string) error

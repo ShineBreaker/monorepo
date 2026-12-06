@@ -26,15 +26,19 @@ func diff(a, b []byte, n int) string {
 }
 
 func diffFiles(a, b string, n int) (string, error) {
-	da, err := os.ReadFile(a)
+	pair, err := ReadComparison(a, b)
 	if err != nil {
-		return "", fmt.Errorf("读取 %s: %w", a, err)
+		return "", err
 	}
-	db, err := os.ReadFile(b)
+	return diff([]byte(pair.Old.Text), []byte(pair.New.Text), n), nil
+}
+
+func readFileText(path string) (FileText, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("读取 %s: %w", b, err)
+		return FileText{}, fmt.Errorf("读取 %s: %w", path, err)
 	}
-	return diff(da, db, n), nil
+	return FileText{Path: path, Text: string(data)}, nil
 }
 
 // diffContext is the context of the pending diffs.

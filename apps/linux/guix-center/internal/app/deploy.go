@@ -191,25 +191,21 @@ func (a *App) CollectGarbage(freeSpace string) (string, error) {
 	return a.runGuixPrivileged("垃圾回收", args...)
 }
 
-// GenerationDiff diffs the configuration.scm of two generations.
-func (a *App) GenerationDiff(aNum, bNum string) (string, error) {
-	snap := a.Snapshot()
-	if snap == nil {
-		return "", errs.ErrNotFound
-	}
-	find := func(num string) string {
-		for _, g := range append(append([]guixstate.Generation{}, snap.System...), snap.Home...) {
-			if fmt.Sprintf("%d", g.Number) == strings.TrimPrefix(num, "#") {
-				return g.ConfigFile
-			}
+// CompareGenerations reads the selected layer's two stored configurations.
+func (a *App) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	var old, next string
+	for _, g := range a.Snapshot().GenerationsOf(layer) {
+		if g.Number == from {
+			old = g.ConfigFile
 		}
-		return ""
+		if g.Number == to {
+			next = g.ConfigFile
+		}
 	}
-	fa, fb := find(aNum), find(bNum)
-	if fa == "" || fb == "" {
-		return "", errs.ErrNotFound
+	if old == "" || next == "" {
+		return deploy.Comparison{}, errs.ErrNotFound
 	}
-	return deploy.DiffFiles(fa, fb, 3)
+	return deploy.ReadComparison(old, next)
 }
 
 // ServiceAction runs herd status/start/stop/restart as root.

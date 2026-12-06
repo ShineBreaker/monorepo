@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
 // fakeSource feeds the pages with plausible data until the app adapter
@@ -45,7 +47,7 @@ func (f fakeSource) Overview() Overview {
 	}
 }
 
-func (f fakeSource) History(layer string) []HistoryRow {
+func (f fakeSource) History(layer guixstate.Layer) []HistoryRow {
 	now := time.Now()
 	rows := make([]HistoryRow, 0, 12)
 	for i := 0; i < 12; i++ {
@@ -58,6 +60,11 @@ func (f fakeSource) History(layer string) []HistoryRow {
 		})
 	}
 	return rows
+}
+
+func (f fakeSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	_, _, old, next := f.DiffText()
+	return deploy.Comparison{Old: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, from), Text: old}, New: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, to), Text: next}}, nil
 }
 
 func (f fakeSource) Channels() []ChannelRow {

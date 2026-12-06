@@ -5,25 +5,30 @@
 package gui
 
 import (
+	"slices"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
 // deployState is what the deploy page keeps between frames.
 type deployState struct {
-	tab         string // current, pending, history, channels, maintenance
-	layer       string // system, home
-	history     ui.ListState
-	compareA    int
-	compareB    int
-	commitMsg   string
-	splitPct    float32
-	restoreOpen bool
-	restoreHash string
-	restoreErr  error
+	tab             string // current, pending, history, channels, maintenance
+	historyLayer    int    // System (0) or Home (1)
+	history         ui.ListState
+	selected        []int // generation numbers in selection order
+	comparison      *deploy.Comparison
+	compareRevision uint64
+	commitMsg       string
+	splitPct        float32
+	restoreOpen     bool
+	restoreHash     string
+	restoreErr      error
 }
 
 var deployTabs = []struct{ id, path string }{
@@ -212,25 +217,70 @@ func (s *Shell) tabPending(c *ui.Context) {
 	})
 }
 
+func (d *deployState) clearHistorySelection() {
+	d.selected = nil
+	d.comparison = nil
+	d.compareRevision++
+}
+
+func (d *deployState) toggleGeneration(n int) {
+	if i := slices.Index(d.selected, n); i >= 0 {
+		d.selected = slices.Delete(d.selected, i, i+1)
+	} else if len(d.selected) < 2 {
+		d.selected = append(d.selected, n)
+	}
+	d.comparison = nil
+	d.compareRevision++
+}
+
+func (s *Shell) compare(layer guixstate.Layer) {
+	win := mygo.FocusedWindow()
+	if win == nil {
+		return
+	}
+	from, to := s.deploy.selected[0], s.deploy.selected[1]
+	revision := s.deploy.compareRevision
+	go func() {
+		pair, err := s.src.CompareGenerations(layer, from, to)
+		win.Update(func() {
+			if s.deploy.compareRevision != revision {
+				return
+			}
+			if err != nil {
+				s.eventErr = err
+				return
+			}
+			s.deploy.comparison = &pair
+		})
+	}()
+}
+
 // tabHistory: two layers, a table, compare and roll back.
 func (s *Shell) tabHistory(c *ui.Context) {
-	rows := s.src.History(s.deploy.layer)
-	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 110}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
-	s.deploy.history.Selected = &s.deploy.compareB
+	layer := guixstate.System
+	if s.deploy.historyLayer == 1 {
+		layer = guixstate.Home
+	}
+	rows := s.src.History(layer)
+	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
+	for _, n := range s.deploy.selected {
+		if !slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == n }) {
+			s.deploy.clearHistorySelection()
+			break
+		}
+	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).Grow(1).FillWidth().Gap(12).Children(func() {
 			s.editHistoryCard(c)
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-				layer := locales.LayerName(s.deploy.layer)
-				if ui.Select(c, &layer, []string{locales.LayerName("system"), locales.LayerName("home")}).Changed() {
-					s.deploy.layer = layerKey(layer)
-				}
+				ui.Tabs(c, &s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() { s.deploy.clearHistorySelection() })
 				ui.Row(c).Grow(1)
-				if tonalButton(c, locales.ActionCompare()).Clicked() {
-					s.compare()
+				if tonalButton(c, locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).Clicked() {
+					s.compare(layer)
 				}
-				if tonalButton(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
-					s.rollback(rows[s.deploy.compareB].Number)
+				canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
+				if tonalButton(c, locales.ActionRollback()).Disabled(!canSwitch).Clicked() {
+					s.rollback(layer, s.deploy.selected[0])
 				}
 			})
 			if len(rows) == 0 {
@@ -242,7 +292,10 @@ func (s *Shell) tabHistory(c *ui.Context) {
 				switch col {
 				case 0:
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, itoa(r.Number))
+						checked := slices.Contains(s.deploy.selected, r.Number)
+						ui.Checkbox(c, &checked, itoa(r.Number)).Disabled(!checked && len(s.deploy.selected) >= 2).OnClick(func() {
+							s.deploy.toggleGeneration(r.Number)
+						})
 						if r.Current {
 							chip(c, locales.GenCurrent(), "accent")
 						}
@@ -255,6 +308,11 @@ func (s *Shell) tabHistory(c *ui.Context) {
 					ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 				}
 			}).FillWidth().MinHeight(160)
+			if pair := s.deploy.comparison; pair != nil {
+				ui.Box(c).FillWidth().Height(360).Children(func() {
+					s.diffView(c, pair.Old.Path, pair.New.Path, pair.Old.Text, pair.New.Text)
+				})
+			}
 			desc(c, locales.HistoryHint())
 		})
 	})

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -71,13 +72,11 @@ func (s *Shell) discard() {
 	}
 }
 
-func (s *Shell) compare() {}
-
 // rollback 先弹确认框；confirmRollback 是确认后的动作。
-func (s *Shell) rollback(to int) {
+func (s *Shell) rollback(layer guixstate.Layer, to int) {
 	s.rollbackJob = app.PreparedJob{}
 	if a := s.act(); a != nil {
-		job, err := a.PrepareRollBack(s.deploy.layer, to)
+		job, err := a.PrepareRollBack(layer, to)
 		if err != nil {
 			s.eventErr = err
 			return
@@ -197,10 +196,3 @@ func (s *Shell) refresh() {
 }
 
 func fmtInt(n int) string { return strconv.Itoa(n) }
-
-func layerKey(name string) string {
-	if name == locales.LayerName("home") {
-		return "home"
-	}
-	return "system"
-}

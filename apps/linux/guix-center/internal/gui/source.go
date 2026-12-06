@@ -66,22 +66,20 @@ func (s AppSource) Overview() Overview {
 	}
 	snap := s.App.Snapshot()
 	if snap != nil {
-		if len(snap.System) > 0 {
-			g := snap.System[0]
+		current := commitOf(snap.Channels, "guix")
+		ov.ChannelCurrent = short(current)
+		if g, ok := snap.CurrentGeneration(guixstate.System); ok {
 			ov.SystemNumber, ov.SystemTime, ov.SystemLabel = g.Number, g.Time, g.Label
-			ov.ChannelLocked = short(guixCommit(g.Channels))
-		}
-		if len(snap.Home) > 0 {
-			ov.HomeNumber, ov.HomeTime = snap.Home[0].Number, snap.Home[0].Time
-		}
-		ov.ChannelCurrent = short(guixCommit(snap.Channels))
-		ov.FreeBytes = snap.FreeBytes
-		if c, l := commitOf(snap.Channels, "guix"), ""; len(snap.System) > 0 {
-			l = commitOf(snap.System[0].Channels, "guix")
-			if c != "" && l != "" && c != l {
-				ov.ChannelBehind = 1 // the exact count needs the git log; "behind" is enough for the badge
+			locked := commitOf(g.Channels, "guix")
+			ov.ChannelLocked = short(locked)
+			if current != "" && locked != "" && current != locked {
+				ov.ChannelBehind = 1
 			}
 		}
+		if g, ok := snap.CurrentGeneration(guixstate.Home); ok {
+			ov.HomeNumber, ov.HomeTime = g.Number, g.Time
+		}
+		ov.FreeBytes = snap.FreeBytes
 	}
 	for _, e := range s.App.GitStatusEntries() {
 		if strings.HasPrefix(e.Path, "tmp/") {
@@ -103,15 +101,6 @@ func (s AppSource) Overview() Overview {
 		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: time.Now(), Detail: strings.Join(lastN(j.Lines, 1), "")})
 	}
 	return ov
-}
-
-func guixCommit(channels []guixstate.ChannelCommit) string {
-	for _, ch := range channels {
-		if ch.Name == "guix" {
-			return short(ch.Commit)
-		}
-	}
-	return ""
 }
 
 func commitOf(channels []guixstate.ChannelCommit, name string) string {
@@ -153,15 +142,8 @@ func (s AppSource) Snapshots() ([]SnapshotEntry, error) {
 // RestoreTo 恢复到编辑历史链的一个点。
 func (s AppSource) RestoreTo(hash string) error { return s.App.RestoreTo(hash) }
 
-func (s AppSource) History(layer string) []HistoryRow {
-	snap := s.App.Snapshot()
-	if snap == nil {
-		return nil
-	}
-	gens := snap.System
-	if layer == "home" {
-		gens = snap.Home
-	}
+func (s AppSource) History(layer guixstate.Layer) []HistoryRow {
+	gens := s.App.Snapshot().GenerationsOf(layer)
 	rows := make([]HistoryRow, 0, len(gens))
 	for _, g := range gens {
 		parts := make([]string, 0, len(g.Channels))
@@ -1443,9 +1425,11 @@ func (s AppSource) Apply() (string, error)                { return s.App.Apply()
 func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep(deploy.Home) }
 func (s AppSource) Commit(message string) (string, error) { return s.App.GitCommit(message) }
 func (s AppSource) Discard(paths ...string) error         { return s.App.GitDiscard(paths...) }
-func (s AppSource) Compare(a, b string) (string, error)   { return s.App.GenerationDiff(a, b) }
-func (s AppSource) PrepareRollBack(layer string, to int) (app.PreparedJob, error) {
-	return s.App.PrepareRollBack(guixstate.Layer(layer), to)
+func (s AppSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	return s.App.CompareGenerations(layer, from, to)
+}
+func (s AppSource) PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error) {
+	return s.App.PrepareRollBack(layer, to)
 }
 func (s AppSource) GC() (string, error) { return s.App.CollectGarbage("") }
 func (s AppSource) Prune() (string, error) {

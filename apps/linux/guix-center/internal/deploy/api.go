@@ -121,6 +121,25 @@ func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func
 // Diff is a unified diff of two texts, with n lines of context.
 func Diff(a, b []byte, n int) string { return diff(a, b, n) }
 
+// FileText is the source label and bytes shown on one side of a comparison.
+type FileText struct{ Path, Text string }
+
+// Comparison keeps the two inputs in display order.
+type Comparison struct{ Old, New FileText }
+
+// ReadComparison reads both files for a side-by-side comparison.
+func ReadComparison(oldPath, newPath string) (Comparison, error) {
+	old, err := readFileText(oldPath)
+	if err != nil {
+		return Comparison{}, err
+	}
+	next, err := readFileText(newPath)
+	if err != nil {
+		return Comparison{}, err
+	}
+	return Comparison{Old: old, New: next}, nil
+}
+
 // DiffFiles is Diff of two files, read as UTF-8 and compared by lines;
 // a missing file is an error.
 func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }

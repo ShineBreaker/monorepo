@@ -115,7 +115,7 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
-	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}, debug: debugOn()}
+	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current"}, debug: debugOn()}
 	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
 	// 动画只带来无意义的翻页感。
 	sh.router.Transition = ui.TransitionNone
