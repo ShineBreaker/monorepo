@@ -127,16 +127,8 @@ func lastN(lines []string, n int) []string {
 }
 
 // Snapshots 投影编辑历史链。
-func (s AppSource) Snapshots() ([]SnapshotEntry, error) {
-	entries, err := s.App.Snapshots()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SnapshotEntry, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, SnapshotEntry{Hash: e.Hash, Subject: e.Subject, When: e.When})
-	}
-	return out, nil
+func (s AppSource) Snapshots() ([]deploy.Commit, error) {
+	return s.App.Snapshots()
 }
 
 // RestoreTo 恢复到编辑历史链的一个点。

@@ -54,13 +54,6 @@ type RecentJob struct {
 }
 
 // HistoryRow is one generation.
-// SnapshotEntry is one point of the edit history chain.
-type SnapshotEntry struct {
-	Hash    string
-	Subject string
-	When    time.Time
-}
-
 type HistoryRow struct {
 	Number   int
 	Time     time.Time
@@ -331,7 +324,7 @@ type Source interface {
 	History(layer guixstate.Layer) []HistoryRow
 	CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error)
 	// Snapshots lists the edit history chain, newest first.
-	Snapshots() ([]SnapshotEntry, error)
+	Snapshots() ([]deploy.Commit, error)
 	Channels() []ChannelRow
 	Changes() []ChangeEntry
 	Collections() []Collection

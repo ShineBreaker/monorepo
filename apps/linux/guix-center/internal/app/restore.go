@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,16 +15,9 @@ import (
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
-// SnapshotEntry is one point of the change history chain.
-type SnapshotEntry struct {
-	Hash    string
-	Subject string
-	When    time.Time
-}
-
 // Snapshots lists the change history chain, newest first. It is empty
 // before the first edit.
-func (a *App) Snapshots() ([]SnapshotEntry, error) {
+func (a *App) Snapshots() ([]deploy.Commit, error) {
 	m := a.Model()
 	if m == nil {
 		return nil, errs.ErrNotFound
@@ -32,15 +25,7 @@ func (a *App) Snapshots() ([]SnapshotEntry, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	g := deploy.Git{Dir: m.Repo.Root}
-	commits, err := g.History(ctx, -1)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SnapshotEntry, 0, len(commits))
-	for _, c := range commits {
-		out = append(out, SnapshotEntry{Hash: c.Hash, Subject: c.Subject, When: c.When})
-	}
-	return out, nil
+	return g.History(ctx, -1)
 }
 
 // RestoreTo returns the repository's managed files to the state one
@@ -60,95 +45,71 @@ func (a *App) RestoreTo(hash string) error {
 	defer cancel()
 	g := deploy.Git{Dir: m.Repo.Root}
 
-	files, err := g.HistoryFiles(ctx, hash)
+	history, err := g.History(ctx, -1)
+	if err != nil {
+		return err
+	}
+	var point deploy.Commit
+	for _, c := range history {
+		if len(hash) >= 4 && strings.HasPrefix(c.Hash, hash) {
+			if point.Hash != "" {
+				return fmt.Errorf("快照缩写不唯一: %w", errs.ErrValidation)
+			}
+			point = c
+		}
+	}
+	if point.Hash == "" {
+		return fmt.Errorf("编辑历史中没有该快照: %w", errs.ErrNotFound)
+	}
+	files, err := g.HistoryFiles(ctx, point.Hash)
 	if err != nil {
 		return fmt.Errorf("读取快照: %w", err)
 	}
-
-	// 当前管理的文件并集：模型文件 ∪ 链端快照文件。目标是快照没有而
-	// 当前有的文件要被删掉。
-	current := map[string]bool{}
-	for path := range m.Files {
-		current[path] = true
+	tipFiles, err := g.HistoryFiles(ctx, history[0].Hash)
+	if err != nil {
+		return err
 	}
-	if tip := g.HistoryTip(ctx); tip != "" {
-		if tipFiles, err := g.HistoryFiles(ctx, tip); err == nil {
-			for _, f := range tipFiles {
-				current[f] = true
-			}
-		}
-	}
-	target := map[string]bool{}
-	for _, f := range files {
-		target[f] = true
-	}
+	managed := append(snapshotFilesOf(m, nil), tipFiles...)
+	managed = append(managed, files...)
+	slices.Sort(managed)
+	managed = slices.Compact(managed)
 
 	// 先读出全部内容再动盘：读失败时盘上一个字节都没改。
-	type blob struct {
-		path string
-		data []byte
-	}
-	var writes []blob
+	target := make(map[string][]byte, len(files))
 	for _, f := range files {
-		data, err := g.HistoryFile(ctx, hash, f)
+		data, err := g.HistoryFile(ctx, point.Hash, f)
 		if err != nil {
 			return fmt.Errorf("读取 %s: %w", f, err)
 		}
-		writes = append(writes, blob{f, data})
-	}
-	sort.Slice(writes, func(i, j int) bool { return writes[i].path < writes[j].path })
-
-	var removals []string
-	for f := range current {
-		if !target[f] {
-			removals = append(removals, f)
-		}
+		target[f] = data
 	}
 
-	// 写入前补基线，写入后拍快照——与 apply 同一条纪律。
-	flat := make([]string, 0, len(current))
-	for f := range current {
-		flat = append(flat, f)
+	root, err := os.OpenRoot(m.Repo.Root)
+	if err != nil {
+		return err
 	}
-	sort.Strings(flat)
-	// F1 裁决：恢复是覆盖性操作，与编辑共用同一条基线纪律但失败语义
-	// 收紧——盘上状态与链端不一致时先把当前状态补进链（外部手改因此
-	// 可找回），补不进就中止恢复，盘上不动一个字节。编辑路径的基线
-	// 失败降级为事件，是因为编辑本身合法且原子；恢复的唯一合法性
-	// 来自链可逆，保护缺位就没有恢复。
-	if err := strictBaseline(ctx, g, flat); err != nil {
+	defer root.Close()
+	if _, err := g.EnsureBaseline(ctx, managed, "外部改动"); err != nil {
 		return fmt.Errorf("恢复前基线快照失败，已中止（未改动任何文件）: %w", err)
 	}
-
-	for _, w := range writes {
-		path := filepath.Join(m.Repo.Root, filepath.FromSlash(w.path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	for _, path := range managed {
+		data, keep := target[path]
+		if !keep {
+			if err := root.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := atomicfile.WriteFile(path, w.data, 0o600); err != nil {
-			return fmt.Errorf("写入 %s: %w", w.path, err)
-		}
-	}
-	for _, f := range removals {
-		abs := filepath.Join(m.Repo.Root, filepath.FromSlash(f))
-		if err := os.Remove(abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("删除 %s: %w", f, err)
+		if err := atomicfile.WriteFileIn(root, path, data, 0o600); err != nil {
+			return fmt.Errorf("写入 %s: %w", path, err)
 		}
 	}
 
-	subject := restoreSummary(ctx, g, hash)
-	// 恢复快照直接走链，summary 指名回到的点；失败降级同 apply。
-	snapFiles := append(append([]string{}, flat...), files...)
-	sort.Strings(snapFiles)
-	dedup := snapFiles[:0]
-	last := ""
-	for _, f := range snapFiles {
-		if f != last {
-			dedup = append(dedup, f)
-			last = f
-		}
-	}
-	if _, err := g.Snapshot(ctx, dedup, subject); err != nil {
+	subject := fmt.Sprintf("恢复到 %.8s（%s）", point.Hash, point.Subject)
+	if _, err := g.Snapshot(ctx, managed, subject); err != nil {
 		a.emit(Event{Kind: ModelLoaded, Err: fmt.Errorf("恢复快照失败（文件已恢复）: %w", err)})
 	}
 	a.rereadAll()
@@ -156,31 +117,4 @@ func (a *App) RestoreTo(hash string) error {
 	a.GitStatus()
 	a.RefreshIndexes()
 	return nil
-}
-
-// restoreSummary 给恢复快照起名：指名回到哪个点的哪条改动。
-func restoreSummary(ctx context.Context, g deploy.Git, hash string) string {
-	if len(hash) > 8 {
-		hash = hash[:8]
-	}
-	out, err := g.History(ctx, -1)
-	if err == nil {
-		for _, c := range out {
-			if strings.HasPrefix(c.Hash, hash) {
-				return fmt.Sprintf("恢复到 %s（%s）", hash, c.Subject)
-			}
-		}
-	}
-	return fmt.Sprintf("恢复到 %s", hash)
-}
-
-// strictBaseline 是恢复的基线纪律：工作区状态与链端不一致时补进链，
-// 失败返回错误而不是降级为事件——调用方据此中止覆盖性操作。
-func strictBaseline(ctx context.Context, g deploy.Git, files []string) error {
-	summary := "外部改动"
-	if g.HistoryTip(ctx) == "" {
-		summary = "初始状态"
-	}
-	_, err := g.EnsureBaseline(ctx, files, summary)
-	return err
 }
