@@ -159,6 +159,9 @@ func TestSnapshotSkipsUserReferenceHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := filepath.Join(root, ".git", "hooks", "reference-transaction")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(hook, []byte("#!"+sh+"\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
