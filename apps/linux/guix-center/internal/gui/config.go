@@ -761,7 +761,7 @@ func (s *Shell) modifyServicesCard(c *ui.Context, col Collection) {
 				}
 				s.config.domainFold[foldKey] = !open
 			}
-			ui.Divider(c).Grow(1)
+			ui.Box(c).Grow(1).Height(1).Background(t.Border)
 		})
 		if open {
 			if len(mod.ImplicitServices) == 0 {
@@ -856,7 +856,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(4, 0, 0, 0).Children(func() {
 			ui.Text(c, locales.ReplicaTitle(col.Replica.Var)).FontSize(11).Bold().TextColor(t.Accent)
-			ui.Divider(c).Grow(1)
+			ui.Box(c).Grow(1).Height(1).Background(t.Border)
 		})
 		for i, name := range col.Replica.Instances {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 14).Children(func() {
@@ -889,7 +889,7 @@ func (s *Shell) replicaEditor(c *ui.Context, col Collection) {
 		if len(fields) > 0 {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 0, 0, 0).Children(func() {
 				ui.Text(c, locales.ReplicaTemplate()).FontSize(11).Bold().TextColor(t.Accent)
-				ui.Divider(c).Grow(1)
+				ui.Box(c).Grow(1).Height(1).Background(t.Border)
 			})
 			for _, f := range fields {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(2, 0, 2, 14).Children(func() {
@@ -1037,7 +1037,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			if g.Label != "" {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 0, 2, 0).Children(func() {
 					ui.Text(c, g.Label).FontSize(11).Bold().TextColor(t.Accent)
-					ui.Divider(c).Grow(1)
+					ui.Box(c).Grow(1).Height(1).Background(t.Border)
 				})
 			}
 			for _, it := range g.Items {
@@ -1181,7 +1181,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					}
 					s.config.domainFold[foldKey] = !open
 				}
-				ui.Divider(c).Grow(1)
+				ui.Box(c).Grow(1).Height(1).Background(t.Border)
 			})
 			if open {
 				for _, it := range domainItems {
