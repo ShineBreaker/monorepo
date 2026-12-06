@@ -1039,24 +1039,8 @@ func (s AppSource) PackageDetails(name string) *PackageInfo {
 	return nil
 }
 
-// SuggestLanding 实现 LandingQuerier：把模型的落点建议转成对话框选项。
-func (s AppSource) SuggestLanding(kind, module string) ([]LandingOption, int, error) {
-	k := config.Packages
-	if kind == "services" {
-		k = config.Services
-	}
-	landing, err := s.App.Landing(k, module)
-	if err != nil {
-		return nil, -1, err
-	}
-	options := make([]LandingOption, len(landing.Options))
-	for i, o := range landing.Options {
-		options[i] = LandingOption{
-			CollectionID: o.CollectionID, Title: o.Title, Layer: string(o.Layer),
-			Channel: o.Channel, Category: o.Category,
-		}
-	}
-	return options, landing.Suggested, nil
+func (s AppSource) Landing(kind config.Kind, module string) (config.Landing, error) {
+	return s.App.Landing(kind, module)
 }
 
 // SourceSnippet 取集合 define 的原文（含文档注释）。
@@ -1418,9 +1402,8 @@ func (s AppSource) HasChannel(name string) bool {
 	return m != nil && m.HasChannel(name)
 
 }
-func (s AppSource) AddPackage(coll, spec string) error { return s.App.AddPackage(coll, spec) }
-func (s AppSource) AddService(coll, module, name string, needsConfig bool) error {
-	return s.App.AddService(coll, module, name, needsConfig)
+func (s AppSource) AddCatalogItem(kind config.Kind, to config.LandingOption, r CatalogResult) error {
+	return s.App.AddCatalogItem(kind, to, r.Module, r.Name, r.NeedsConfig)
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }

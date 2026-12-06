@@ -520,6 +520,8 @@
   "jobShow": "展开输出",
   "justNow": "刚刚",
   "kindName": "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} channels {频道} modifyservices {服务修改} other {{id}}}",
+  "landingCreate": "新建集合 · {name}",
+  "noLanding": "这项结果没有可用的目标集合。",
   "landingHint": "把 {name} 加到哪个集合？",
   "landingTitle": "选择落点",
   "layerName": "{id, select, system {系统} home {Home} other {{id}}}",

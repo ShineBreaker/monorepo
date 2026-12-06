@@ -91,7 +91,7 @@ func (m *Model) ensureBaseCollections() ([]Change, error) {
 			if isFile(m.Repo.Abs(path)) {
 				return nil, fmt.Errorf("%s 已存在于磁盘: %w", path, errs.ErrChangedExternally)
 			}
-			content := collectionFileContent(spec.title, spec.modules, spec.define, spec.kind)
+			content := collectionFileContent(spec.title, spec.modules, spec.define, spec.kind, "")
 			changes = append(changes, Change{
 				File:    path,
 				New:     []byte(content),
@@ -222,7 +222,7 @@ func attachReference(data []byte, layer Layer, field, ref string) ([]byte, error
 	return nil, fmt.Errorf("%s 字段的值无法接入 append: %w", field, errs.ErrUnsupportedShape)
 }
 
-func (m *Model) createCollectionChanges(layer Layer, kind Kind, channel, category, title, module string) ([]Change, string, error) {
+func (m *Model) createCollectionChanges(layer Layer, kind Kind, channel, category, title, module, first string) ([]Change, string, error) {
 	if kind != Packages && kind != Services {
 		return nil, "", fmt.Errorf("只能新建包集合或服务集合: %w", errs.ErrUnsupportedShape)
 	}
@@ -254,6 +254,9 @@ func (m *Model) createCollectionChanges(layer Layer, kind Kind, channel, categor
 		return nil, "", fmt.Errorf("%s 已存在于磁盘: %w", rel, errs.ErrChangedExternally)
 	}
 	name := "%" + symbolName(category) + suffix
+	if m.defineExists(name) {
+		return nil, "", fmt.Errorf("集合名 %s 已存在: %w", name, errs.ErrValidation)
+	}
 	id := rel + "#" + name
 	if title == "" {
 		title = categoryTitle(category)
@@ -269,7 +272,7 @@ func (m *Model) createCollectionChanges(layer Layer, kind Kind, channel, categor
 			modules = strings.Fields(module)
 		}
 	}
-	content := collectionFileContent(title, modules, name, kind)
+	content := collectionFileContent(title, modules, name, kind, first)
 	changes := []Change{{
 		File:    rel,
 		New:     []byte(content),
@@ -302,7 +305,7 @@ func (m *Model) createCollectionChanges(layer Layer, kind Kind, channel, categor
 	return changes, id, nil
 }
 
-func collectionFileContent(title string, modules []string, name string, kind Kind) string {
+func collectionFileContent(title string, modules []string, name string, kind Kind, first string) string {
 	var b strings.Builder
 	b.WriteString(";;; ")
 	b.WriteString(title)
@@ -313,9 +316,12 @@ func collectionFileContent(title string, modules []string, name string, kind Kin
 		b.WriteString("))\n\n")
 	}
 	if kind == Services {
-		fmt.Fprintf(&b, "(define %s (list))\n", name)
+		if first != "" {
+			first = " " + first
+		}
+		fmt.Fprintf(&b, "(define %s (list%s))\n", name, first)
 	} else {
-		fmt.Fprintf(&b, "(define %s (specifications->packages '()))\n", name)
+		fmt.Fprintf(&b, "(define %s (specifications->packages '(%s)))\n", name, first)
 	}
 	return b.String()
 }
@@ -432,14 +438,40 @@ func (m *Model) suggestLanding(kind Kind, module string) (Landing, error) {
 			return landing, nil
 		}
 	}
-	landing.Suggested = -1
-	landing.NewTitle = zh
-	if landing.NewTitle == "" {
-		landing.NewTitle = category
+	if zh == "" {
+		zh = category
 	}
-	landing.NewChannel = catalog.ChannelOf(module)
-	landing.NewCategory = category
+	if channel := catalog.ChannelOf(module); channel != "" && category != "" {
+		landing.New = &LandingOption{Layer: preferred, Channel: channel, Category: category, Title: zh}
+	}
 	return landing, nil
+}
+
+func (m *Model) addCatalogItem(kind Kind, to LandingOption, module, name string, needsConfig bool) ([]Change, error) {
+	var first string
+	switch kind {
+	case Packages:
+		if to.CollectionID != "" {
+			return m.AddPackage(to.CollectionID, name)
+		}
+		if err := validatePackageSpec(name); err != nil {
+			return nil, err
+		}
+		first = sexp.QuoteString(name)
+	case Services:
+		if to.CollectionID != "" {
+			return m.AddService(to.CollectionID, module, name, needsConfig)
+		}
+		item, _, err := serviceExpression(name, needsConfig)
+		if err != nil {
+			return nil, err
+		}
+		first = item
+	default:
+		return nil, errs.ErrUnsupportedShape
+	}
+	changes, _, err := m.createCollectionChanges(to.Layer, kind, to.Channel, to.Category, to.Title, module, first)
+	return changes, err
 }
 
 func layerRank(layer, preferred Layer) int {

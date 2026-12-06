@@ -510,6 +510,8 @@
   "jobShow": "Show output",
   "justNow": "just now",
   "kindName": "{id, select, packages {Packages} services {Services} strings {Strings} alist {Key-value} users {Users} channels {Channels} modifyservices {service modifications} other {{id}}}",
+  "landingCreate": "Create collection · {name}",
+  "noLanding": "No collection is available for this result.",
   "landingHint": "Which collection should {name} go into?",
   "landingTitle": "Choose a collection",
   "layerName": "{id, select, system {System} home {Home} other {{id}}}",

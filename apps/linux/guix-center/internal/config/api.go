@@ -1057,10 +1057,9 @@ type LandingOption struct {
 // collections of that kind, the one suggested first, and the name of a
 // new collection to offer when none fits.
 type Landing struct {
-	Options                 []LandingOption
-	Suggested               int    // index into Options, -1 when a new collection is suggested
-	NewTitle                string // title of the suggested new collection, "" when none
-	NewChannel, NewCategory string
+	Options   []LandingOption
+	Suggested int            // index into Options, -1 when a new collection is suggested
+	New       *LandingOption // proposed collection when no existing destination matches
 }
 
 // SuggestLanding ranks the collections of kind for something from the
@@ -1081,7 +1080,13 @@ func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
 // it. It returns every change and the collection's id: the first change
 // is the new file, the rest are the files that reference it.
 func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) ([]Change, string, error) {
-	return m.createCollectionChanges(layer, kind, channel, category, title, module)
+	return m.createCollectionChanges(layer, kind, channel, category, title, module, "")
+}
+
+// AddCatalogItem plans one addition to a chosen landing. A proposal with
+// no collection ID creates and attaches the populated module in the same edit.
+func (m *Model) AddCatalogItem(kind Kind, to LandingOption, module, name string, needsConfig bool) ([]Change, error) {
+	return m.addCatalogItem(kind, to, module, name, needsConfig)
 }
 
 // Change is a whole file before and after an edit, with a sentence for

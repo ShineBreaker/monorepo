@@ -79,9 +79,9 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 // landingState 是一次添加的落点选择。
 type landingState struct {
 	open    bool
-	kind    string
+	kind    config.Kind
 	result  CatalogResult
-	options []LandingOption
+	options []config.LandingOption
 	pick    int
 }
 
@@ -109,8 +109,12 @@ func (s *Shell) landingDialog(c *ui.Context) {
 					}
 					row.Children(func() {
 						ui.Column(c).Grow(1).Gap(1).Children(func() {
-							ui.Text(c, opt.Title)
-							detail := locales.LayerName(opt.Layer)
+							title := opt.Title
+							if opt.CollectionID == "" {
+								title = locales.LandingCreate(opt.Title)
+							}
+							ui.Text(c, title)
+							detail := locales.LayerName(string(opt.Layer))
 							if opt.Channel != "" {
 								detail += " · " + opt.Channel
 								if opt.Category != "" {
@@ -135,7 +139,9 @@ func (s *Shell) landingDialog(c *ui.Context) {
 			}
 			if filledButton(c, locales.ActionAdd()).Disabled(s.landing.pick < 0).Clicked() {
 				opt := s.landing.options[s.landing.pick]
-				s.addToCollection(s.landing.kind, opt.CollectionID, s.landing.result)
+				if a := s.act(); a != nil {
+					s.runOrReport(a.AddCatalogItem(s.landing.kind, opt, s.landing.result))
+				}
 				s.landing.open = false
 			}
 		})

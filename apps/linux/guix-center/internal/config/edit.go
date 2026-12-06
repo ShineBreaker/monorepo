@@ -275,16 +275,9 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	return []Change{change}, nil
 }
 
-func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
-	c, err := m.editCollection(collID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Kind != Services {
-		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
+func serviceExpression(name string, needsConfig bool) (string, []string, error) {
 	if !validSymbolToken(name) {
-		return nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
+		return "", nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
 	}
 	serviceType := catalog.ServiceType(name)
 	bindings := []string{serviceType}
@@ -296,6 +289,21 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 		}
 		bindings = append(bindings, configType)
 		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
+	}
+	return item, bindings, nil
+}
+
+func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
+	c, err := m.editCollection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Services {
+		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
+	}
+	item, bindings, err := serviceExpression(name, needsConfig)
+	if err != nil {
+		return nil, err
 	}
 	data := m.Files[c.File].Data
 	updated, err := insertCollectionItem(data, c.Node, item, c.Kind)

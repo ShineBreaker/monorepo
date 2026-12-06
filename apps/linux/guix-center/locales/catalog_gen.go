@@ -2084,6 +2084,26 @@ func (msgs Messages) KindName(id string) string {
 	return Catalog.Format(msgs.locale, "kindName", map[string]any{"id": id})
 }
 
+// LandingCreate says "新建集合 · {name}"
+// in the language the app shows.
+func LandingCreate(name string) string { return In(i18n.Locale()).LandingCreate(name) }
+
+// LandingCreate says "新建集合 · {name}"
+// in the language of msgs.
+func (msgs Messages) LandingCreate(name string) string {
+	return Catalog.Format(msgs.locale, "landingCreate", map[string]any{"name": name})
+}
+
+// NoLanding says "这项结果没有可用的目标集合。"
+// in the language the app shows.
+func NoLanding() string { return In(i18n.Locale()).NoLanding() }
+
+// NoLanding says "这项结果没有可用的目标集合。"
+// in the language of msgs.
+func (msgs Messages) NoLanding() string {
+	return Catalog.Format(msgs.locale, "noLanding", nil)
+}
+
 // LandingHint says "把 {name} 加到哪个集合？"
 // in the language the app shows.
 //

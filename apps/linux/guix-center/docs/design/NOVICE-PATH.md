@@ -34,9 +34,9 @@
 | 已有 `(specifications->packages '(…))` 的命名集合 | 可用。目录添加写入包规格字符串；多处可写时选择实际目标。服务则把条目写进列表，按需补 `use-modules`。**在即启用**是指条目存在于实际接入装配的集合，不另设服务开关。 | 检查源码差异和最终构建，不把索引里搜得到当作锁定版本一定有。 |
 | 安装器省略 System 的 `packages` 字段 | 新建包集合时在入口接入该集合，保留 Guix 的默认基础包，并在系统记录求值前加载集合模块。 | 继承其他系统且未显式给出包集合时，先确认继承来源，再编辑源码。 |
 | 安装器的 `(packages (append (list (specification->package "icewm")) %base-packages))` | 包集合列出已有规格。添加和行内修改沿用单数调用，移除时删除整条调用。 | 单数调用接受包名和版本；指定输出的包放到接受完整规格字符串的集合。 |
-| `(use-service-modules …)`、`(use-package-modules …)`、内联服务 | 部分。能解析不少服务条目，但导入清单的推断和补写针对 `use-modules`；能显示的内联服务也不一定能搬家。 | 保留原导入简写、模块次序及不认识的表达式；需要时编辑原片段。不能证明语义等价就不自动改。 |
+| `(use-service-modules …)`、`(use-package-modules …)`、内联服务 | 模型按完整路径列出简写导入，添加服务时保留同类简写。 | 搬动内联服务仍需核对条目归属与加载顺序。 |
 
-**可复核的反例**：以同一 Guix checkout 的 `gnu/system/examples/bare-bones.tmpl` 为底，只把包字段替换为上表 IceWM 写法（来自 `gnu/installer/services.scm`）。用 `config.Open`、`config.Load`、`Model.AddPackage` 得到拟议源码。修改前 Guix 可读为 `operating-system`，包字段每项都是 package；修改后错误为 `ripgrep: unbound variable`。测试用的是临时副本，没有安装包。这个反例比「能打开单文件」更接近新用户第一次点击添加的结果。
+软件页第一次添加可在落点框确认目标层和新集合。确认后，新模块、首个包和入口引用作为一次编辑写入。启用 Git 的仓库可用一次恢复撤销这次添加。
 
 ## 从单文件逐步走到模块化
 

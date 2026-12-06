@@ -450,10 +450,10 @@ type Actions interface {
 	LocateUpdate() (string, error)
 	Prune() (string, error)
 	Refresh()
-	AddPackage(coll, spec string) error
+	Landing(kind config.Kind, module string) (config.Landing, error)
+	AddCatalogItem(kind config.Kind, to config.LandingOption, r CatalogResult) error
 	// AddString appends one item to a strings or replica instance list.
 	AddString(coll, item string) error
-	AddService(coll, module, name string, needsConfig bool) error
 	AddChannel(snippet string) error
 	RemoveItem(coll string, i int) error
 	// RemoveModifyDelete removes one delete clause of a modify-services

@@ -630,6 +630,13 @@ func (a *App) Landing(kind config.Kind, module string) (config.Landing, error) {
 	return m.SuggestLanding(kind, module)
 }
 
+// AddCatalogItem writes the selected result and any new collection as one history entry.
+func (a *App) AddCatalogItem(kind config.Kind, to config.LandingOption, module, name string, needsConfig bool) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddCatalogItem(kind, to, module, name, needsConfig)
+	})
+}
+
 // CreateCollection writes the new collection file and the entry's new reference.
 func (a *App) CreateCollection(layer config.Layer, kind config.Kind, channel, category, title, module string) (string, error) {
 	a.repoMu.Lock()

@@ -153,7 +153,7 @@ func TestEnsureBaseCollectionsLiteralHomeLayers(t *testing.T) {
 
 func TestCreateCollection(t *testing.T) {
 	m := mustLoad(t, "testdata/repo")
-	changes, id, err := m.createCollectionChanges(Home, Services, "guix", "games", "游戏", "gnu home services games")
+	changes, id, err := m.CreateCollection(Home, Services, "guix", "games", "游戏", "gnu home services games")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestSuggestLanding(t *testing.T) {
 	if landing.Suggested != -1 {
 		t.Errorf("没有集合时 Suggested = %d", landing.Suggested)
 	}
-	if landing.NewTitle != "游戏" || landing.NewCategory != "games" || landing.NewChannel != "guix" {
+	if landing.New == nil || landing.New.Title != "游戏" || landing.New.Category != "games" || landing.New.Channel != "guix" {
 		t.Errorf("新集合建议 = %+v", landing)
 	}
 
@@ -251,7 +251,7 @@ func TestSuggestLanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if landing.Suggested != -1 || landing.NewTitle != "Rust 应用" {
+	if landing.Suggested != -1 || landing.New == nil || landing.New.Title != "Rust 应用" {
 		t.Errorf("Rust 建议 = %+v", landing)
 	}
 
@@ -270,7 +270,7 @@ func TestSuggestLanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if landing.Suggested != -1 || landing.NewTitle != "基础" {
+	if landing.Suggested != -1 || landing.New == nil || landing.New.Title != "基础" {
 		t.Errorf("base 不应匹配 databases: %+v", landing)
 	}
 }
