@@ -12,6 +12,7 @@ import (
 	"os"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -32,12 +33,8 @@ func (a *App) PullChannels() (string, error) {
 	}
 	argv := []string{guixstate.GuixPath(), "pull", "-C", repo.Channels}
 	return a.start("更新频道", false, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out, repo.Root).Run(ctx, "更新频道", repo.Root, argv)
-		if err := firstErr(err, result.Err); err != nil {
+		if _, err := deploy.RunCommand(ctx, a.deployRunner(out, repo.Root), false, "更新频道", repo.Root, argv); err != nil {
 			return err
-		}
-		if result.ExitCode != 0 {
-			return fmt.Errorf("guix pull 退出码 %d", result.ExitCode)
 		}
 		a.GitStatus()
 		return nil
@@ -69,16 +66,13 @@ func (a *App) LockChannels() error {
 		return err
 	}
 	return a.beginJob("锁定频道", false).run(func(ctx context.Context, _ io.Writer) error {
-		out, result, err := a.runner.Run(ctx, exec.Job{
+		out, _, err := a.runner.Run(ctx, exec.Job{
 			Title: "锁定频道",
 			Dir:   repo.Root,
 			Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
 		})
-		if err := firstErr(err, result.Err); err != nil {
+		if err != nil {
 			return err
-		}
-		if result.ExitCode != 0 {
-			return fmt.Errorf("guix describe 退出码 %d", result.ExitCode)
 		}
 		if len(out) == 0 {
 			return fmt.Errorf("guix describe 输出为空: %w", errs.ErrValidation)
@@ -100,13 +94,7 @@ func (a *App) LockChannels() error {
 func (a *App) LocateUpdate() (string, error) {
 	root := a.Plan().Dir
 	return a.start("更新 locate 数据库", false, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out, root).Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
-		if err := firstErr(err, result.Err); err != nil {
-			return err
-		}
-		if result.ExitCode != 0 {
-			return fmt.Errorf("guix locate 退出码 %d", result.ExitCode)
-		}
-		return nil
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
+		return err
 	}), nil
 }

@@ -61,20 +61,12 @@ func (a *App) Apply() (string, error) {
 	go func() {
 		job.run(func(ctx context.Context, out io.Writer) error {
 			runner := a.deployRunner(out, plan.Dir)
-			outcomes, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
+			_, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
 				func(context.Context) deploy.Outcome { return checkStep(plan) },
 				func(o deploy.Outcome) {
 					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())
 				})
-			if err != nil {
-				return err
-			}
-			for _, o := range outcomes {
-				if o.Err != nil {
-					return fmt.Errorf("%s: %w", string(o.Step), o.Err)
-				}
-			}
-			return nil
+			return err
 		})
 		a.RefreshSnapshot()
 	}()
@@ -96,17 +88,9 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 		deploy.System: "重建系统",
 	}[step]
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
-		outcomes, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
+		_, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
 			func(context.Context) deploy.Outcome { return checkStep(plan) }, nil)
-		if err != nil {
-			return err
-		}
-		for _, o := range outcomes {
-			if o.Err != nil {
-				return o.Err
-			}
-		}
-		return nil
+		return err
 	})
 	return id, nil
 }
@@ -116,19 +100,10 @@ func (a *App) runGuixPrivileged(title string, args ...string) (string, error) {
 	plan := a.Plan()
 	argv := plan.Timemachine(args...)
 	id := a.start(title, true, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out, plan.Dir).RunPrivileged(ctx, title, plan.Dir, argv)
-		return firstErr(err, result.Err)
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, plan.Dir), true, title, plan.Dir, argv)
+		return err
 	})
 	return id, nil
-}
-
-func firstErr(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // PreparedJob pairs the command shown in a confirmation with its start action.
@@ -149,12 +124,7 @@ func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error
 	return PreparedJob{Argv: slices.Clone(argv), Start: func() string {
 		return a.start(title, privileged, func(ctx context.Context, w io.Writer) error {
 			runner := a.deployRunner(w, plan.Dir)
-			run := runner.Run
-			if privileged {
-				run = runner.RunPrivileged
-			}
-			result, err := run(ctx, title, plan.Dir, argv)
-			if err := firstErr(err, result.Err); err != nil {
+			if _, err := deploy.RunCommand(ctx, runner, privileged, title, plan.Dir, argv); err != nil {
 				return err
 			}
 			a.RefreshSnapshot()
@@ -169,8 +139,8 @@ func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) 
 	if layer == guixstate.Home {
 		root := a.Plan().Dir
 		id := a.start("修剪 Home 世代", false, func(ctx context.Context, out io.Writer) error {
-			result, err := a.deployRunner(out, root).Run(ctx, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
-			return firstErr(err, result.Err)
+			_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
+			return err
 		})
 		return id, nil
 	}
@@ -210,8 +180,8 @@ func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string,
 	argv := []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket", action, name}
 	root := a.Plan().Dir
 	id := a.start("herd "+action+" "+name, true, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out, root).RunPrivileged(ctx, "herd "+action, "", argv)
-		return firstErr(err, result.Err)
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), true, "herd "+action, "", argv)
+		return err
 	})
 	return id, nil
 }

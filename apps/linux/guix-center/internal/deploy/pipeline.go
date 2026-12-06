@@ -116,9 +116,9 @@ func runStep(ctx context.Context, plan Plan, s Step, r Runner, check func(contex
 		if argv == nil {
 			return Outcome{}, false, nil
 		}
-		out = invoke(ctx, r.Run, stepTitle(s), plan.Dir, argv)
+		out, err = RunCommand(ctx, r, false, stepTitle(s), plan.Dir, argv)
 		out.Step = s
-		return out, true, failure(stepTitle(s), out)
+		return out, true, err
 	case System:
 		return runSystem(ctx, plan, r, d)
 	}
@@ -181,33 +181,16 @@ func runSystem(ctx context.Context, plan Plan, r Runner, d deps) (Outcome, bool,
 		return total, true, failure(stepTitle(System), total)
 	}
 	for _, c := range cmds {
-		run := r.Run
-		if c.privileged {
-			run = r.RunPrivileged
-		}
-		out := invoke(ctx, run, c.title, plan.Dir, c.argv)
-		if failed(out) {
+		out, err := RunCommand(ctx, r, c.privileged, c.title, plan.Dir, c.argv)
+		if err != nil {
 			total.ExitCode, total.Err, total.LogPath = out.ExitCode, out.Err, out.LogPath
 			total.Seconds = time.Since(start)
-			return total, true, failure(c.title, out)
+			return total, true, err
 		}
 		total.LogPath = out.LogPath
 	}
 	total.Seconds = time.Since(start)
 	return total, true, nil
-}
-
-// invoke runs one command and completes its outcome: an error the runner
-// only returns counts as the outcome's error, and a context that ended
-// turns the interruption into errs.ErrCancelled.
-func invoke(ctx context.Context, run func(context.Context, string, string, []string) (Outcome, error), title, dir string, argv []string) Outcome {
-	start := time.Now()
-	out, err := run(ctx, title, dir, argv)
-	if out.Err == nil {
-		out.Err = err
-	}
-	finalize(ctx, start, &out)
-	return out
 }
 
 // finalize measures an outcome's duration when the runner did not, and

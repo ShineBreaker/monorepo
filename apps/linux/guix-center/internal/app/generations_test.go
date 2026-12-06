@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -38,5 +39,26 @@ func TestCompareGenerationsByLayer(t *testing.T) {
 	}
 	if _, err := a.CompareGenerations("unknown", 3, 4); !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("unknown layer: %v", err)
+	}
+}
+
+func TestHomeGenerationFailureReachesJob(t *testing.T) {
+	fakeGuix(t, "")
+	a := New()
+	defer a.WaitIdle()
+	finished := make(chan Event, 1)
+	a.Notify = func(e Event) {
+		if e.Kind == JobDone {
+			finished <- e
+		}
+	}
+	job, err := a.PrepareRollBack(guixstate.Home, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.Start()
+	event := <-finished
+	if event.Err == nil || !strings.Contains(event.Err.Error(), "退出码 1") || a.Jobs()[0].State != "failed" {
+		t.Fatalf("event %v, job %+v", event.Err, a.Jobs()[0])
 	}
 }

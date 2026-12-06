@@ -102,6 +102,22 @@ type Runner interface {
 	RunPrivileged(ctx context.Context, title, dir string, argv []string) (Outcome, error)
 }
 
+// RunCommand executes one command and returns its outcome. Launch errors,
+// cancellation and nonzero exit codes all produce an error for the caller.
+func RunCommand(ctx context.Context, r Runner, privileged bool, title, dir string, argv []string) (Outcome, error) {
+	start := time.Now()
+	run := r.Run
+	if privileged {
+		run = r.RunPrivileged
+	}
+	out, err := run(ctx, title, dir, argv)
+	if out.Err == nil {
+		out.Err = err
+	}
+	finalize(ctx, start, &out)
+	return out, failure(title, out)
+}
+
 // Pipeline runs steps in order and stops at the first failure. Each
 // outcome is reported as it ends through done; the returned slice holds
 // all of them. Step Check runs the caller's check function, so that the
