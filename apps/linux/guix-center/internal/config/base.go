@@ -91,7 +91,7 @@ func (m *Model) ensureBaseCollections() ([]Change, error) {
 			if isFile(m.Repo.Abs(path)) {
 				return nil, fmt.Errorf("%s 已存在于磁盘: %w", path, errs.ErrChangedExternally)
 			}
-			content := baseFileContent(spec)
+			content := collectionFileContent(spec.title, spec.modules, spec.define, spec.kind)
 			changes = append(changes, Change{
 				File:    path,
 				New:     []byte(content),
@@ -164,25 +164,6 @@ func (m *Model) collectionByDefine(define string, kind Kind) *Collection {
 	return nil
 }
 
-func baseFileContent(spec baseSpec) string {
-	var b strings.Builder
-	b.WriteString(";;; ")
-	b.WriteString(spec.title)
-	b.WriteString("\n\n")
-	if len(spec.modules) > 0 {
-		b.WriteString("(use-modules (")
-		b.WriteString(strings.Join(spec.modules, " "))
-		b.WriteString("))\n\n")
-	}
-	switch spec.kind {
-	case Packages:
-		fmt.Fprintf(&b, "(define %s (specifications->packages '()))\n", spec.define)
-	case Services:
-		fmt.Fprintf(&b, "(define %s (list))\n", spec.define)
-	}
-	return b.String()
-}
-
 // attachReference adds ref to the chosen field of the layer's
 // environment, wrapping a bare variable and a literal value in append.
 func attachReference(data []byte, layer Layer, field, ref string) ([]byte, error) {
@@ -192,35 +173,25 @@ func attachReference(data []byte, layer Layer, field, ref string) ([]byte, error
 	}
 	var found *sexp.Node
 	for _, form := range src.Root.Forms() {
-		if name, ok := defineName(form); ok {
-			_ = name
-			value := valueOf(form)
-			if value == nil {
-				continue
-			}
-			if value.Head() == "operating-system" && layer == System {
-				found = value
-				break
-			}
-			if value.Head() == "home-environment" && layer == Home {
-				found = value
-				break
-			}
-		}
-		if form.Head() == "operating-system" && layer == System {
-			found = form
-			break
-		}
-		if form.Head() == "home-environment" && layer == Home {
-			found = form
+		if env := environmentForm("", form); env != nil && env.layer == layer {
+			found = env.envNode
 			break
 		}
 	}
 	if found == nil {
 		return nil, fmt.Errorf("%s 层没有环境定义: %w", layer, errs.ErrNotFound)
 	}
-	fieldForm := found.Find(field)
+	fieldForm, err := recordFieldNode(found, field)
+	if err != nil {
+		return nil, err
+	}
 	if fieldForm == nil {
+		if layer == System && field == "packages" {
+			if found.Find("inherit") != nil {
+				return nil, fmt.Errorf("系统继承的包集合需要显式声明: %w", errs.ErrUnsupportedShape)
+			}
+			return insertRecordField(data, found, "(packages (append "+ref+" (@ (gnu system) %base-packages)))")
+		}
 		return nil, fmt.Errorf("%s 没有 %s 字段: %w", layer, field, errs.ErrNotFound)
 	}
 	value := fieldValue(fieldForm)
@@ -570,27 +541,33 @@ func ensureLoad(data []byte, rel string) ([]byte, error) {
 		return nil, err
 	}
 	var lastLoad *sexp.Node
-	var firstDefine *sexp.Node
+	var consumer *sexp.Node
 	loadText := "(load " + sexp.QuoteString(rel) + ")"
 	for _, form := range src.Root.Forms() {
 		if target, ok := loadTarget(form); ok {
 			if target == rel {
 				return data, nil
 			}
-			lastLoad = form
+			if consumer == nil {
+				lastLoad = form
+			}
 		}
-		if _, ok := defineName(form); ok && firstDefine == nil {
-			firstDefine = form
+		if _, ok := defineName(form); consumer == nil && (ok || environmentForm("", form) != nil) {
+			consumer = form
 		}
 	}
 	if lastLoad != nil {
-		if i := bytes.IndexByte(data[lastLoad.End:], '\n'); i >= 0 {
+		end := len(data)
+		if consumer != nil {
+			end = consumer.Start
+		}
+		if i := bytes.IndexByte(data[lastLoad.End:end], '\n'); i >= 0 {
 			return sexp.Insert(data, lastLoad.End+i, []byte("\n"+loadText)), nil
 		}
 		return sexp.Insert(data, lastLoad.End, []byte("\n"+loadText)), nil
 	}
-	if firstDefine != nil {
-		return sexp.Insert(data, firstDefine.Start, []byte(loadText+"\n\n")), nil
+	if consumer != nil {
+		return sexp.Insert(data, consumer.Start, []byte(loadText+"\n\n")), nil
 	}
 	if len(data) == 0 || data[len(data)-1] == '\n' {
 		return append(append([]byte(nil), data...), []byte(loadText+"\n")...), nil

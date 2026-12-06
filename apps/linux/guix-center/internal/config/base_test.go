@@ -291,3 +291,47 @@ func TestCategoryTableCoversServiceModules(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstSystemPackageCollection(t *testing.T) {
+	for _, tc := range []struct {
+		field  string
+		refuse bool
+	}{
+		{"", false}, {"(inherit other-os)", true}, {"(packages x) (packages y)", true},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir+"/config.scm", "(use-modules (gnu))\n(operating-system (host-name \"keep\") "+tc.field+")\n")
+			m := mustLoad(t, dir)
+			changes, id, err := m.CreateCollection(System, Packages, "guix", "tools", "工具", "")
+			if tc.refuse {
+				if !errors.Is(err, errs.ErrUnsupportedShape) || len(changes) != 0 {
+					t.Fatalf("changes=%v, err=%v", changes, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(m.Repo, changes, nil); err != nil {
+				t.Fatal(err)
+			}
+			m = mustLoad(t, dir)
+			entry := string(m.Files["config.scm"].Data)
+			if strings.Index(entry, "(load ") > strings.Index(entry, "(operating-system") || !strings.Contains(entry, "(host-name \"keep\")") || !strings.Contains(entry, "(packages (append %tools-packages (@ (gnu system) %base-packages)))") {
+				t.Fatal(entry)
+			}
+			changes, err = m.AddPackage(id, "ripgrep")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(m.Repo, changes, nil); err != nil {
+				t.Fatal(err)
+			}
+			c, err := mustLoad(t, dir).Collection(id)
+			if err != nil || len(c.Items) != 1 || c.Items[0].Value != "ripgrep" {
+				t.Fatalf("collection=%v, err=%v", c, err)
+			}
+		})
+	}
+}

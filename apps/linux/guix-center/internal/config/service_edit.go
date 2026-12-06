@@ -106,13 +106,13 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 		updated, err = appendServiceRecord(data, entry, configType, field, valueText)
 		summary = "添加配置 " + configType
 	} else {
-		existing, settingsErr := serviceFieldNode(record, field)
+		existing, settingsErr := recordFieldNode(record, field)
 		if settingsErr != nil {
 			return nil, settingsErr
 		}
 		if existing == nil {
 			item := "(" + field + " " + valueText + ")"
-			updated, err = insertServiceRecordField(data, record, item)
+			updated, err = insertRecordField(data, record, item)
 			summary = "添加字段 " + fieldID
 		} else {
 			existingForms := existing.Forms()
@@ -181,13 +181,13 @@ func (m *Model) setShepherdServiceField(c *Collection, entry *sexp.Node, configH
 	data := f.Data
 	summary := "设置 " + fieldID
 	var updated []byte
-	existing, err := serviceFieldNode(record, field)
+	existing, err := recordFieldNode(record, field)
 	if err != nil {
 		return nil, err
 	}
 	if existing == nil {
 		item := "(" + field + " " + valueText + ")"
-		updated, err = insertServiceRecordField(data, record, item)
+		updated, err = insertRecordField(data, record, item)
 		summary = "添加字段 " + fieldID
 	} else {
 		existingForms := existing.Forms()
@@ -248,7 +248,7 @@ func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int,
 	if recordIndex >= len(records) {
 		return fmt.Errorf("写入后找不到第 %d 个 shepherd-service 记录: %w", recordIndex, errs.ErrValidation)
 	}
-	setting, err := serviceFieldNode(records[recordIndex], field)
+	setting, err := recordFieldNode(records[recordIndex], field)
 	if err != nil {
 		return err
 	}
@@ -266,10 +266,10 @@ func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int,
 	return nil
 }
 
-// serviceFieldNode returns the record's direct (name value) form, nil
+// recordFieldNode returns the record's direct (name value) form, nil
 // when it has none. Any other element of the record is a shape the edit
 // does not understand, so it is refused rather than skipped.
-func serviceFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
+func recordFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
 	forms := record.Forms()
 	if len(forms) == 0 || forms[0].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("配置记录 %s 没有类型名: %w", record.Head(), errs.ErrUnsupportedShape)
@@ -290,11 +290,11 @@ func serviceFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
 	return found, nil
 }
 
-// insertServiceRecordField places item after the record's last field,
+// insertRecordField places item after the record's last field,
 // before any comment lines that follow that field, and indents it like
 // the first field line. A record without fields indents by two past its
 // own line; a one-line record keeps its one-line style.
-func insertServiceRecordField(src []byte, record *sexp.Node, item string) ([]byte, error) {
+func insertRecordField(src []byte, record *sexp.Node, item string) ([]byte, error) {
 	forms := record.Forms()
 	if len(forms) == 0 || forms[0].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("配置记录 %s 没有类型名: %w", record.Head(), errs.ErrUnsupportedShape)
@@ -546,7 +546,7 @@ func verifyServiceField(data []byte, target string, ordinal int, configType, fie
 	if record == nil {
 		return fmt.Errorf("写入后找不到配置记录 %s: %w", configType, errs.ErrValidation)
 	}
-	setting, err := serviceFieldNode(record, field)
+	setting, err := recordFieldNode(record, field)
 	if err != nil {
 		return err
 	}

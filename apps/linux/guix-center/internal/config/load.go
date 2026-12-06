@@ -364,29 +364,14 @@ func findEnvironments(m *Model) []*environment {
 			continue
 		}
 		for _, form := range f.Src.Root.Forms() {
-			if name, ok := defineName(form); ok {
-				value := valueOf(form)
-				switch value.Head() {
-				case "operating-system":
-					envs = append(envs, &environment{file: rel, define: name, defineNode: form, envNode: value, layer: System})
-				case "home-environment":
-					env := &environment{file: rel, define: name, defineNode: form, envNode: value, layer: Home}
-					if rel == m.Repo.HomeEntry && homeEntryEnv == nil {
-						homeEntryEnv = env
-					}
-					envs = append(envs, env)
-				}
+			env := environmentForm(rel, form)
+			if env == nil {
 				continue
 			}
-			if form.Head() == "operating-system" {
-				envs = append(envs, &environment{file: rel, envNode: form, layer: System})
-			} else if form.Head() == "home-environment" {
-				env := &environment{file: rel, envNode: form, layer: Home}
-				if rel == m.Repo.HomeEntry && homeEntryEnv == nil {
-					homeEntryEnv = env
-				}
-				envs = append(envs, env)
+			if env.layer == Home && rel == m.Repo.HomeEntry && homeEntryEnv == nil {
+				homeEntryEnv = env
 			}
+			envs = append(envs, env)
 		}
 	}
 	// Put the dedicated home entry first among the home environments.
@@ -401,6 +386,29 @@ func findEnvironments(m *Model) []*environment {
 		envs = out
 	}
 	return envs
+}
+
+// environmentForm recognizes direct records and top-level definitions.
+func environmentForm(file string, form *sexp.Node) *environment {
+	value := form
+	name, defined := defineName(form)
+	if defined {
+		value = valueOf(form)
+	}
+	var layer Layer
+	switch value.Head() {
+	case "operating-system":
+		layer = System
+	case "home-environment":
+		layer = Home
+	default:
+		return nil
+	}
+	env := &environment{file: file, envNode: value, layer: layer, define: name}
+	if defined {
+		env.defineNode = form
+	}
+	return env
 }
 
 func defineName(n *sexp.Node) (string, bool) {
