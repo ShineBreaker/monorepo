@@ -47,7 +47,8 @@ func deployTabPath(tab string) string {
 func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 	s.deploy.tab = tab
 	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
-	if s.src.Settings().RepoPath == "" {
+	overview := s.src.Overview()
+	if overview.RepoPath == "" {
 		s.pageFirstRun(c)
 		return
 	}
@@ -71,17 +72,16 @@ func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 		case "channels":
 			s.tabChannels(c)
 		case "maintenance":
-			s.tabMaintenance(c)
+			s.tabMaintenance(c, overview)
 		default:
-			s.tabCurrent(c)
+			s.tabCurrent(c, overview)
 		}
 	})
 }
 
 // tabCurrent: the hero card, four stat tiles, recent jobs.
-func (s *Shell) tabCurrent(c *ui.Context) {
+func (s *Shell) tabCurrent(c *ui.Context, ov Overview) {
 	t := c.Theme()
-	ov := s.src.Overview()
 	now := time.Now()
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
@@ -358,8 +358,7 @@ func (s *Shell) tabChannels(c *ui.Context) {
 }
 
 // tabMaintenance: generations pruning and garbage collection.
-func (s *Shell) tabMaintenance(c *ui.Context) {
-	ov := s.src.Overview()
+func (s *Shell) tabMaintenance(c *ui.Context, ov Overview) {
 	card(c, locales.SectionStore(), "", func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			ui.Column(c).Gap(4).Children(func() {

@@ -5,11 +5,13 @@
 package gui
 
 import (
-	"github.com/shinebreaker/guix-center/internal/plugin"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/plugin"
 )
 
 // 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
@@ -321,18 +323,6 @@ type CatalogResult struct {
 	Snippet     string
 }
 
-// Settings are the user's preferences as the page shows them.
-type Settings struct {
-	RepoPath        string
-	Elevation       string // auto, polkit, password
-	LandingNoAsk    bool
-	KeepGenerations int
-	SystemFlags     string
-	Language        string
-	Appearance      string // system, light, dark
-	AutoFormat      bool
-}
-
 // Source feeds the pages. app will implement it; fake does for now.
 type Source interface {
 	Overview() Overview
@@ -344,7 +334,7 @@ type Source interface {
 	Collections() []Collection
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
-	Settings() Settings
+	Settings() app.Settings
 	DiffText() (oldTitle, newTitle, oldText, newText string)
 	// Files lists the repository's files matching query; File returns a
 	// file's path and text for the editor.

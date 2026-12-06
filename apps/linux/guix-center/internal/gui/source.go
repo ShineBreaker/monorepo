@@ -61,7 +61,9 @@ func NewAppSource(a *app.App) *AppSource {
 
 func (s AppSource) Overview() Overview {
 	var ov Overview
-	ov.RepoPath = s.App.Settings().RepoPath
+	if repo := s.App.Repo(); repo != nil {
+		ov.RepoPath = repo.Root
+	}
 	snap := s.App.Snapshot()
 	if snap != nil {
 		if len(snap.System) > 0 {
@@ -1350,19 +1352,11 @@ func (s AppSource) Jobs() []JobLine {
 
 func (s AppSource) Cancel(id string) { s.App.Cancel(id) }
 
-// UpdateSettings 改写并保存设置。
-func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
-	st := s.App.Settings()
-	guiSt := Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
-	guiSt = mutate(guiSt)
-	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language, st.Appearance, st.AutoFormat = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language, guiSt.Appearance, guiSt.AutoFormat
-	return s.App.SetSettings(st)
+func (s AppSource) UpdateSettings(edit func(app.Settings) app.Settings) error {
+	return s.App.UpdateSettings(edit)
 }
 
-func (s AppSource) Settings() Settings {
-	st := s.App.Settings()
-	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance, AutoFormat: st.AutoFormat}
-}
+func (s AppSource) Settings() app.Settings { return s.App.Settings() }
 
 // Stats 是调试页的模型统计。实现调试接口。
 func (s AppSource) Stats() string {

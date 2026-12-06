@@ -7,7 +7,6 @@ package app
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
@@ -27,15 +25,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
 )
-
-// settingsPath is where the user's preferences live.
-func settingsPath() string {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		base = "."
-	}
-	return filepath.Join(base, "guix-center", "settings.json")
-}
 
 // New makes an App with its settings loaded and its runners made.
 func New() *App {
@@ -51,48 +40,6 @@ func New() *App {
 	}
 	a.priv.Ask = a.askPassword
 	return a
-}
-
-func defaultSettings() Settings {
-	return Settings{
-		Elevation:       "auto",
-		KeepGenerations: 20,
-		Language:        "zh-CN",
-	}
-}
-
-func (a *App) loadSettings() {
-	data, err := os.ReadFile(settingsPath())
-	if err != nil {
-		return
-	}
-	var s Settings
-	if json.Unmarshal(data, &s) != nil {
-		return
-	}
-	if s.Elevation == "" {
-		s.Elevation = "auto"
-	}
-	if s.KeepGenerations == 0 {
-		s.KeepGenerations = 20
-	}
-	a.settings = s
-}
-
-// Save persists the settings.
-func (a *App) Save() error {
-	a.mu.Lock()
-	s := a.settings
-	a.mu.Unlock()
-	path := settingsPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(path, data, 0o600)
 }
 
 // Repo returns the opened repository, nil before Open.
@@ -829,7 +776,7 @@ func (a *App) Pending() deploy.Pending {
 // Plan is the pipeline plan for the repository and the settings.
 func (a *App) Plan() deploy.Plan {
 	a.mu.Lock()
-	repo, s := a.repo, a.settings
+	repo, s := a.repo, a.settings.clone()
 	a.mu.Unlock()
 	plan := deploy.Plan{
 		Guix:            guixstate.GuixPath(),
@@ -904,27 +851,6 @@ func bundleExpand(repo *config.Repo) (string, error) {
 		return "", err
 	}
 	return bundle.Write(dest.Dir, dest.Name, result.Bytes)
-}
-
-// Settings returns a copy of the settings.
-func (a *App) Settings() Settings {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.settings
-}
-
-// SetSettings replaces the settings and saves them.
-func (a *App) SetSettings(s Settings) error {
-	a.mu.Lock()
-	a.settings = s
-	if a.priv != nil {
-		a.priv.Mode = priv.Mode(s.Elevation)
-		if a.priv.Mode == "" {
-			a.priv.Mode = priv.Auto
-		}
-	}
-	a.mu.Unlock()
-	return a.Save()
 }
 
 // GitStatusEntries is the last git status.

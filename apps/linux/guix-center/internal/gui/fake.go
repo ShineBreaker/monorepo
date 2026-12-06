@@ -6,9 +6,12 @@ package gui
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
 )
 
 // fakeSource feeds the pages with plausible data until the app adapter
@@ -156,8 +159,8 @@ func (f fakeSource) ServiceConfig(_ string, _ int) *ServiceConfig { return nil }
 
 func (f fakeSource) ServiceConfigSource(_ string, _ int) string { return "" }
 
-func (f fakeSource) Settings() Settings {
-	return Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
+func (f fakeSource) Settings() app.Settings {
+	return app.Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
 }
 
 func (f fakeSource) DiffText() (string, string, string, string) {
@@ -230,7 +233,7 @@ func (f fakeSource) Issues() []Issue { return nil }
 func (f fakeSource) PackageIcon(name string) ui.ImageSource                    { return nil }
 func (f fakeSource) ItemDoc(collID string, index int) string                   { return "" }
 func (f fakeSource) SortCollection(collID, kind string, descending bool) error { return nil }
-func (f fakeSource) ReplaceSnippetRenaming(collID, text string) error     { return nil }
+func (f fakeSource) ReplaceSnippetRenaming(collID, text string) error          { return nil }
 func (f fakeSource) FormatDefine(collID string) error                          { return nil }
 func (f fakeSource) FormatFiles() ([]string, error)                            { return nil, nil }
 func (f fakeSource) PackageIconInfo(name string) (ui.ImageSource, string) {
@@ -244,4 +247,4 @@ func (f fakeSource) SourceSnippet(collID string) string { return "" }
 
 type bareSource struct{ fakeSource }
 
-func (bareSource) Settings() Settings { return Settings{} }
+func (bareSource) Settings() app.Settings { return app.Settings{} }

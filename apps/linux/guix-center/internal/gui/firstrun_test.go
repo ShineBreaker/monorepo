@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
 )
 
 // TestFirstRunRenders 首启引导页渲染出创建与打开两条路径。
@@ -11,7 +13,7 @@ func TestFirstRunRenders(t *testing.T) {
 	sh := &Shell{src: firstRunFake{}, config: defaultConfigState()}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(900).Children(func() {
-			sh.pageFirstRun(c)
+			sh.pageDeploy(c, "current")
 		})
 	}, 940, 500)
 	texts := tt.Texts()
@@ -32,4 +34,5 @@ func TestFirstRunRenders(t *testing.T) {
 
 type firstRunFake struct{ fakeSource }
 
-func (firstRunFake) Settings() Settings { return Settings{} }
+func (firstRunFake) Overview() Overview     { return Overview{} }
+func (firstRunFake) Settings() app.Settings { return app.Settings{RepoPath: "/saved/but/missing"} }
