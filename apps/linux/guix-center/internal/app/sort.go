@@ -18,44 +18,26 @@ import (
 // Uncommitted lines count as now, matching blame's own convention.
 
 // blameTimes returns one unix-seconds entry per line of the file
-// (1-based index = line number). A non-Git repository or missing file
+// (index zero is the first line). A non-Git repository or missing file
 // yields nil without error: unknown times sort last.
 func blameTimes(ctx context.Context, root, rel string) []int64 {
-	cmd := osexec.CommandContext(ctx, "git", "blame", "--porcelain", "--", rel)
+	cmd := osexec.CommandContext(ctx, "git", "blame", "--line-porcelain", "--", rel)
 	cmd.Dir = root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
-	// --porcelain 为每一行重复提交头；按行号推进，作者时间戳取每行第一次
-	// 出现的 author-time。行号来自 porcelain 的 final lineno 头字段。
+	// --line-porcelain emits one author-time per output line, in file order.
 	var times []int64
-	lines := bytes.Split(out, []byte("\n"))
-	var curTime int64
-	var curLine int
-	for _, ln := range lines {
-		fields := bytes.Fields(ln)
-		if len(fields) == 4 && len(fields[0]) == 40 {
-			// 头行：<sha> <orig> <final> <nlines>
-			if n, err := strconv.Atoi(string(fields[2])); err == nil {
-				curLine = n
+	for ln := range bytes.SplitSeq(out, []byte("\n")) {
+		value, ok := bytes.CutPrefix(ln, []byte("author-time "))
+		if ok {
+			t, err := strconv.ParseInt(string(value), 10, 64)
+			if err != nil {
+				return nil
 			}
-			curTime = 0
-			continue
-		}
-		if bytes.HasPrefix(ln, []byte("author-time ")) {
-			if t, err := strconv.ParseInt(string(bytes.TrimPrefix(ln, []byte("author-time "))), 10, 64); err == nil {
-				curTime = t
-			}
-			continue
-		}
-		if len(ln) > 0 && ln[0] == '\t' && curLine > 0 {
-			for len(times) < curLine {
-				times = append(times, 0)
-			}
-			times[curLine-1] = curTime
-			curLine++
+			times = append(times, t)
 		}
 	}
 	return times

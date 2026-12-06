@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/shinebreaker/guix-center/internal/config"
 )
@@ -32,9 +34,14 @@ func TestSortCollectionByTime(t *testing.T) {
     ))
 `)
 	gitRun(t, root, "init")
-	gitRun(t, root, "add", ".")
-	gitRun(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-m", "test: init")
-	time.Sleep(1100 * time.Millisecond)
+	commit := func(date, message string) {
+		t.Helper()
+		t.Setenv("GIT_AUTHOR_DATE", date)
+		t.Setenv("GIT_COMMITTER_DATE", date)
+		gitRun(t, root, "add", "--", "config.scm", "svc.scm")
+		gitRun(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "--no-verify", "-m", message)
+	}
+	commit("2020-01-01T00:00:00Z", "test: init")
 	writeTestFile(t, root, "svc.scm", `(define-module (svc))
 
 ;; 演示集合。
@@ -45,9 +52,14 @@ func TestSortCollectionByTime(t *testing.T) {
     (service zeta-service-type)
     ))
 `)
-	gitRun(t, root, "add", ".")
-	gitRun(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-m", "test: add zeta")
+	commit("2020-01-02T00:00:00Z", "test: add zeta")
+	// The final line and the unchanged block above the insertion share a commit.
+	const first, second int64 = 1577836800, 1577923200
+	if got := blameTimes(context.Background(), root, "svc.scm"); !slices.Equal(got, []int64{first, first, first, first, first, first, first, second, first}) {
+		t.Fatalf("per-line author times: %v", got)
+	}
 	a := New()
+	defer a.WaitIdle()
 	if err := a.Open(root); err != nil {
 		t.Fatal(err)
 	}
@@ -56,16 +68,16 @@ func TestSortCollectionByTime(t *testing.T) {
 	}
 	// 读回文件：alpha 仍在 zeta 前（zeta 更新，排后）。
 	data, _ := os.ReadFile(filepath.Join(root, "svc.scm"))
-	ai := indexOf(string(data), "alpha-service-type")
-	zi := indexOf(string(data), "zeta-service-type")
+	ai := strings.Index(string(data), "alpha-service-type")
+	zi := strings.Index(string(data), "zeta-service-type")
 	if ai < 0 || zi < 0 || ai > zi {
 		t.Errorf("升序后 alpha=%d zeta=%d", ai, zi)
 	}
 	// 提交落盘，让 blame 能看到行龄；否则未提交行都算「现在」，时间键无区分度。
-	gitRun(t, root, "add", ".")
-	gitRun(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--no-verify", "-m", "test: sorted")
-	// 逆序：zeta（新）在前。
+	a.WaitIdle()
+	commit("2020-01-03T00:00:00Z", "test: sorted")
 	a2 := New()
+	defer a2.WaitIdle()
 	if err := a2.Open(root); err != nil {
 		t.Fatal(err)
 	}
@@ -73,9 +85,9 @@ func TestSortCollectionByTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(filepath.Join(root, "svc.scm"))
-	ai = indexOf(string(data), "alpha-service-type")
-	zi = indexOf(string(data), "zeta-service-type")
-	if zi > ai {
+	ai = strings.Index(string(data), "alpha-service-type")
+	zi = strings.Index(string(data), "zeta-service-type")
+	if ai < 0 || zi < 0 || zi > ai {
 		t.Errorf("逆序后 zeta=%d alpha=%d", zi, ai)
 	}
 }
@@ -99,13 +111,4 @@ func gitRun(t *testing.T, dir string, args ...string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
