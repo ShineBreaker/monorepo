@@ -1896,10 +1896,9 @@ func groupsForItems(list *sexp.Node, data []*sexp.Node) []Group {
 		if child.Kind == sexp.Comment && isToggleLineComment(child.Text) {
 			label := strings.TrimSpace(cleanLineComment(child.Text))
 			if !validGroupLabel(label) || !nextIsData(list.Children[i+1:], index) {
-				pending = ""
 				continue
 			}
-			pending = label
+			pending = stripBannerDecoration(label)
 			current = nil
 			continue
 		}
@@ -1926,15 +1925,27 @@ func groupsForItems(list *sexp.Node, data []*sexp.Node) []Group {
 	return out
 }
 
+// stripBannerDecoration 剥掉横幅的装饰符号，留下展示用的标题。
+func stripBannerDecoration(label string) string {
+	switch {
+	case strings.HasPrefix(label, "——"):
+		return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(label, "——"), "——"))
+	case strings.HasPrefix(label, "---"):
+		return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(label, "---"), "---"))
+	}
+	return label
+}
+
 func validGroupLabel(label string) bool {
-	if label == "" {
+	// 分组标签必须是装饰横幅（—— 标题 —— 或 --- 标题 ---）：普通
+	// ;; 注释一律是所属条目的文档，不当节标题。两种语法分开后，
+	// 条目文档的第一行标题不会被误放大成卡片里的蓝色分节行。
+	if len(label) < 6 {
 		return false
 	}
-	switch label[0] {
-	case '(', '\'', '`', '%', '#', '"':
-		return false
-	}
-	return true
+	cjk := strings.HasPrefix(label, "——") && strings.HasSuffix(label, "——")
+	ascii := strings.HasPrefix(label, "---") && strings.HasSuffix(label, "---")
+	return cjk || ascii
 }
 
 func nextIsData(children []*sexp.Node, data map[*sexp.Node]int) bool {

@@ -82,7 +82,13 @@ func scanItemDoc(parent, target *sexp.Node) itemDocScan {
 				i = -1
 				break
 			}
-			pieces = append([]piece{{cleanDocComment(child.Text), child.Start, child.End}}, pieces...)
+			line := cleanDocComment(child.Text)
+			if isDecoratedBanner(line) {
+				// 装饰横幅是分组标签，不属于条目文档；它也终结文档块。
+				i = -1
+				break
+			}
+			pieces = append([]piece{{line, child.Start, child.End}}, pieces...)
 		default:
 			i = -1
 		}
@@ -131,6 +137,17 @@ func (m *Model) itemNode(col *Collection, index int) (*sexp.Node, error) {
 		return nil, errs.ErrNotFound
 	}
 	return node, nil
+}
+
+// isDecoratedBanner 与 infer.go 的分组标签判定同一条规则。
+func isDecoratedBanner(label string) bool {
+	label = strings.TrimSpace(label)
+	if len(label) < 6 {
+		return false
+	}
+	cjk := strings.HasPrefix(label, "——") && strings.HasSuffix(label, "——")
+	ascii := strings.HasPrefix(label, "---") && strings.HasSuffix(label, "---")
+	return cjk || ascii
 }
 
 // itemScan 定位条目的注释块扫描现场：条目节点、它的父列表、所在文件

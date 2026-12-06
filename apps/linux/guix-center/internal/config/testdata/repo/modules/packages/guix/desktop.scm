@@ -2,9 +2,9 @@
 ;;; 包不需要 use-modules，字符串规格由频道解析。
 (define %desktop-packages
   (specifications->packages
-   '(;; 字体
+   '(;; —— 字体 ——
      "font-awesome"
 
-     ;; 工具
+     ;; —— 工具 ——
      "ripgrep"
      "fd")))
