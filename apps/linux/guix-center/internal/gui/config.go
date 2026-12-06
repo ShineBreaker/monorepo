@@ -7,6 +7,7 @@ package gui
 import (
 	"github.com/shinebreaker/guix-center/internal/plugin"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -61,6 +62,9 @@ type configState struct {
 	newRepoPath     string
 	newDefineName   string
 	selectionErr    string
+	itemDocKey      string // 正在编辑注释的条目键（colID#i#index），"" 表示无
+	itemDocOpen     bool
+	itemDocErr      string
 }
 
 func defaultConfigState() configState {
@@ -1161,6 +1165,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
+					s.itemDocIndicator(c, col, it)
 					if col.Kind != "alist" && dangerTextButton(c, locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
@@ -2303,6 +2308,109 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 			})
 		}
 	})
+}
+
+// itemDocIndicator 是条目行尾的注释指示器：条目上方有注释时显示 ?，
+// 鼠标指上去 tooltip 显示注释全文；双击 ? 弹出编辑框修改注释。没有
+// 注释的条目显示淡色 +，双击同样弹出编辑框——注释机制的价值一半在
+// 「随时能给条目写说明」，藏起来就废了。
+func (s *Shell) itemDocIndicator(c *ui.Context, col Collection, it Item) {
+	t := c.Theme()
+	key := col.ID + "#i" + itoa(it.Index)
+	// 有注释是亮色，没有是淡色；统一问号形状，加注释与看注释同一个
+	// 入口，不学加一个符号一套语义。
+	mark := "?"
+	row := ui.Row(c).AlignItems(ui.Center).Children(func() {
+		tx := ui.Text(c, mark).FontSize(12).TextColor(t.TextMuted)
+		if it.Doc != "" {
+			tx.TextColor(t.Accent)
+		}
+	})
+	if it.Doc != "" {
+		row.Tooltip(it.Doc)
+	}
+	if row.DoubleClicked() {
+		s.config.itemDocKey = key
+		s.config.itemDocOpen = true
+		s.config.itemDocErr = ""
+		if s.config.listInputs == nil {
+			s.config.listInputs = map[string]string{}
+		}
+		s.config.listInputs[key+"#doc"] = it.Doc
+	}
+}
+
+// itemDocDialog 是条目注释的编辑框：多行文本域，保存经 SetItemDoc
+// 最小字节写回。空文本删除整块注释。
+func (s *Shell) itemDocDialog(c *ui.Context) {
+	if !s.config.itemDocOpen {
+		return
+	}
+	t := c.Theme()
+	p := paletteOf(c)
+	key := s.config.itemDocKey
+	ui.DialogBase(c, &s.config.itemDocOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(p.Scrim)
+		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+		ui.Text(c, locales.ItemDocTitle()).Bold().FontSize(16)
+		if s.config.listInputs == nil {
+			s.config.listInputs = map[string]string{}
+		}
+		draft := s.config.listInputs[key+"#doc"]
+		area := ui.TextArea(c, &draft).FillWidth().Lines(3, 12)
+		if area.Changed() {
+			s.config.listInputs[key+"#doc"] = draft
+		}
+		if s.config.itemDocErr != "" {
+			ui.Text(c, s.config.itemDocErr).FontSize(12).TextColor(p.Error).Wrap()
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Row(c).Grow(1)
+			if tonalButton(c, locales.ActionCancel()).Clicked() {
+				s.config.itemDocOpen = false
+			}
+			commitDoc := func() {
+				a := s.act()
+				if a == nil {
+					return
+				}
+				// 键的格式是 colID#i<index>；colID 自身含 #，从最后一个 #i 切开。
+				coll, idx := splitItemDocKey(key)
+				if idx < 0 {
+					s.config.itemDocErr = "条目键无效"
+					return
+				}
+				text := strings.TrimRight(s.config.listInputs[key+"#doc"], "\n")
+				var lines []string
+				if text != "" {
+					lines = strings.Split(text, "\n")
+				}
+				if err := a.SetItemDoc(coll, idx, lines); err != nil {
+					s.config.itemDocErr = err.Error()
+				} else {
+					s.config.itemDocOpen = false
+					delete(s.config.listInputs, key+"#doc")
+				}
+			}
+			if filledButton(c, locales.ActionCommit()).Clicked() || area.Shortcut(ui.Ctrl, ui.KeyEnter) {
+				commitDoc()
+			}
+		})
+		_ = t
+	})
+}
+
+// splitItemDocKey 把 colID#i<index> 拆回集合与序号。
+func splitItemDocKey(key string) (string, int) {
+	i := strings.LastIndex(key, "#i")
+	if i < 0 {
+		return key, -1
+	}
+	n, err := strconv.Atoi(key[i+2:])
+	if err != nil {
+		return key[:i], -1
+	}
+	return key[:i], n
 }
 
 // alistValueEditor 编辑键值表一行的值：标量按原类型行内改写，嵌套

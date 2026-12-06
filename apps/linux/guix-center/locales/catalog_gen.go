@@ -774,6 +774,16 @@ func (msgs Messages) DocTitlePlaceholder() string {
 	return Catalog.Format(msgs.locale, "docTitlePlaceholder", nil)
 }
 
+// ItemDocTitle says "条目注释"
+// in the language the app shows.
+func ItemDocTitle() string { return In(i18n.Locale()).ItemDocTitle() }
+
+// ItemDocTitle says "条目注释"
+// in the language of msgs.
+func (msgs Messages) ItemDocTitle() string {
+	return Catalog.Format(msgs.locale, "itemDocTitle", nil)
+}
+
 // HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
 // in the language the app shows.
 func HintCtrlEnterCommit() string { return In(i18n.Locale()).HintCtrlEnterCommit() }

@@ -203,6 +203,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.snippetDialog(c)
 			s.registerDialog(c)
 			s.gitInitDialog(c)
+			s.itemDocDialog(c)
 		})
 	})
 }

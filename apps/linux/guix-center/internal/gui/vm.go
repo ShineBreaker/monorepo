@@ -181,6 +181,10 @@ type Item struct {
 	// repository rather than a specification string; its Details button
 	// opens the define's source instead of the online catalog.
 	VarRef bool
+	// Doc is the comment block directly above the entry in the source:
+	// the entry's own explanation, as distinct from the collection's
+	// two-line documentation. Empty when the entry has none.
+	Doc string
 }
 
 // ServiceConfig is the list-shaped configuration of one service entry: an
@@ -380,6 +384,8 @@ type Source interface {
 	PackageIconInfo(name string) (src ui.ImageSource, origin string)
 	// PackageSynopsis is the one-line pitch the channel index knows.
 	PackageSynopsis(name string) string
+	// ItemDoc is the comment block above one entry of a collection.
+	ItemDoc(collID string, index int) string
 }
 
 // PackageInfo is a package's metadata as `guix package --show` tells it.
@@ -503,6 +509,9 @@ type Actions interface {
 	// SetCollectionDoc 把集合 define 的文档注释改写为标题与正文两行；
 	// 都空时整块删除。
 	SetCollectionDoc(collID, title, body string) error
+	// SetItemDoc rewrites the comment block above one entry: one slice
+	// entry per line, an empty slice removes the block.
+	SetItemDoc(collID string, index int, lines []string) error
 	// ListSet 改写 append 字段锚定列表的一项原文；ListMove 把一项移到
 	// 目标位置。item 文本由界面加引号成字符串形式。
 	ListSet(fieldID string, anchor, item int, text string) error

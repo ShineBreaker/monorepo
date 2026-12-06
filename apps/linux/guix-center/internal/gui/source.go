@@ -312,18 +312,18 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		vm.Groups = groupsOf(col, func(i int) Item {
 			it := col.Items[i]
 			return Item{Text: it.Value, Note: installed[it.Value], VarRef: col.IsVarRef(i)}
-		}, len(col.Items))
+		}, len(col.Items), s.App.ItemDoc)
 	case config.Alist:
 		items := make([]Item, len(col.Pairs))
 		for i, pair := range col.Pairs {
-			items[i] = Item{Text: pair.Key.Value, Sub: pair.Value.Value, SubKind: alistValueKind(pair.Value.Node), Index: i}
+			items[i] = Item{Text: pair.Key.Value, Sub: pair.Value.Value, SubKind: alistValueKind(pair.Value.Node), Index: i, Doc: m.ItemDoc(col.ID, i)}
 		}
 		vm.Groups = []ItemGroup{{Items: items}}
 	case config.Strings:
 		vm.Groups = groupsOf(col, func(i int) Item {
 			it := col.Items[i]
 			return Item{Text: it.Value}
-		}, len(col.Items))
+		}, len(col.Items), s.App.ItemDoc)
 	case config.FileSystems:
 		entries := make([]FileSystemEntry, len(col.FileSystems))
 		for i, entry := range col.FileSystems {
@@ -369,7 +369,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
 			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
-		}, len(col.Services))
+		}, len(col.Services), s.App.ItemDoc)
 	}
 	if covered, ok := serviceCoverage(col); ok {
 		// 装配残余视图：只保留没有自己集合 define 的条目，标题与说明
@@ -443,10 +443,11 @@ func domainPriority(explicit, schema, file string) string {
 }
 
 // groupsOf turns a collection's flat items into its ";; 分类" groups.
-func groupsOf(col config.Collection, item func(int) Item, n int) []ItemGroup {
+func groupsOf(col config.Collection, item func(int) Item, n int, doc func(string, int) string) []ItemGroup {
 	numbered := func(i int) Item {
 		it := item(i)
 		it.Index = i
+		it.Doc = doc(col.ID, i)
 		return it
 	}
 	var groups []ItemGroup
@@ -945,6 +946,11 @@ func (s AppSource) inConfigSet() map[string]bool {
 
 // Jobs lists the session's jobs as the strip shows them, newest first.
 // PackageIcon 是这个包的应用图标（freedesktop 查找链），nil 时用通用图标。
+// ItemDoc 是这个条目上方的注释块文本。
+func (s AppSource) ItemDoc(collID string, index int) string {
+	return s.App.ItemDoc(collID, index)
+}
+
 func (s AppSource) PackageIcon(name string) ui.ImageSource {
 	src, _ := s.PackageIconInfo(name)
 	return src
@@ -1518,6 +1524,11 @@ func (s AppSource) SetPair(collID string, i int, key, value string) error {
 // SetCollectionDoc 是 Actions 的接口实现：改写集合 define 上方的文档注释。
 func (s AppSource) SetCollectionDoc(collID, title, body string) error {
 	return s.App.SetCollectionDoc(collID, title, body)
+}
+
+// SetItemDoc 改写条目上方的注释块。
+func (s AppSource) SetItemDoc(collID string, index int, lines []string) error {
+	return s.App.SetItemDoc(collID, index, lines)
 }
 
 // ListSet 是 Actions 的接口实现。

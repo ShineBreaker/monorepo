@@ -397,6 +397,7 @@
   "docAddHint": "Add a description (double-click)",
   "docBodyPlaceholder": "Body (double-click to edit)",
   "docTitlePlaceholder": "Title (double-click to edit)",
+  "itemDocTitle": "Entry notes",
   "hintCtrlEnterCommit": "Ctrl+Enter commits; Enter inserts a newline",
   "domainClassified": "in {domain}",
   "domainClassifyDesktop": "Classify into desktop",
