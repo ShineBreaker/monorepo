@@ -3,7 +3,7 @@ package icons
 import "testing"
 
 func TestParseDesktop(t *testing.T) {
-	icon, exec, noDisplay := parseDesktop([]byte(`[Desktop Entry]
+	icon, exec, name, noDisplay := parseDesktop([]byte(`[Desktop Entry]
 Type=Application
 Name=Kitty
 Exec=kitty --single-instance
@@ -12,8 +12,8 @@ NoDisplay=false
 [Desktop Action new]
 Exec=kitty
 `))
-	if icon != "kitty" || exec != "kitty --single-instance" || noDisplay {
-		t.Errorf("icon=%q exec=%q noDisplay=%v", icon, exec, noDisplay)
+	if icon != "kitty" || exec != "kitty --single-instance" || name != "Kitty" || noDisplay {
+		t.Errorf("icon=%q exec=%q name=%q noDisplay=%v", icon, exec, name, noDisplay)
 	}
 }
 
