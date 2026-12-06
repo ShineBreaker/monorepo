@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +19,11 @@ import (
 // the checkouts under ~/.cache/guix/checkouts. The result arrives as a
 // SnapshotReady event.
 func (a *App) RefreshIndexes() {
+	// 计入 wg：内核枚举在内的索引构建可能跑几秒，窗口关闭与测试
+	// 收尾的 WaitIdle 要等它，而不是让进程带着半成品缓存退出。
+	a.wg.Add(1)
 	go func() {
+		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if err := a.refreshIndexes(ctx); err != nil {
@@ -81,12 +86,39 @@ func (a *App) refreshIndexes(ctx context.Context) error {
 		// 待应用提示以后会用到这个名单；先记着。
 	}
 	kernels, firmwares := candidatesOf(indexes)
+	// 内核候选改用事实枚举：与部署同一把锁的频道求值，判据是包的
+	// base-initrd-modules 属性。静态索引看不到宏与别名定义的内核，
+	// 前缀过滤又会收进 linux-pam 这类非内核；枚举失败退回静态候选，
+	// 字段本身始终允许自由输入，枚举只是补全清单。
+	if evaluated, err := a.enumerateKernels(ctx, cache); err == nil {
+		kernels = evaluated
+	} else {
+		log.Printf("guix-center: 内核枚举失败，退回静态索引: %v", err)
+	}
 	a.mu.Lock()
 	a.indexes = indexes
 	a.kernels, a.firmwares = kernels, firmwares
 	a.mu.Unlock()
 	a.emit(Event{Kind: SnapshotReady})
 	return nil
+}
+
+// enumerateKernels 在与部署一致的频道修订上枚举内核包变量名。
+// 仓库有锁时用 time-machine，没有时用运行中的 guix（近似，字段可自由
+// 输入补齐）；连仓库都没打开时同上。
+func (a *App) enumerateKernels(ctx context.Context, cache string) ([]string, error) {
+	ev := channeldb.KernelEvaluation{}
+	// 直接读字段不走 Repo()：refreshIndexes 的调用点不持锁，但其他
+	// 路径（事件处理）可能正在写；这里只要一份快照值，读取即放锁，
+	// 不在持锁期间跑外部进程。
+	a.mu.Lock()
+	var lock string
+	if a.repo != nil && a.repo.Lock != "" {
+		lock = a.repo.Abs(a.repo.Lock)
+	}
+	a.mu.Unlock()
+	ev.Lock = lock
+	return channeldb.EnumerateKernels(ctx, ev, cache)
 }
 
 // wantedChannels 是要索引的频道：配置仓库频道文件里的优先，其次是机器的。

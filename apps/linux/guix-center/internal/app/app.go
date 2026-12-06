@@ -207,7 +207,7 @@ func (a *App) CreateRepo(path string) error {
 
 func (a *App) Open(path string) error {
 	a.RefreshSnapshot()
-	a.RefreshIndexes()
+	// 索引构建在 repo 赋值之后启动：内核枚举要读仓库的锁。
 	if path == "" {
 		a.mu.Lock()
 		path = a.settings.RepoPath
