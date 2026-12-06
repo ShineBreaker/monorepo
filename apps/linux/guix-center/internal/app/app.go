@@ -842,6 +842,24 @@ func (a *App) EmitSnapshotReady() {
 	a.emit(Event{Kind: SnapshotReady})
 }
 
+// ItemDoc is the documentation block above one entry of a collection.
+func (a *App) ItemDoc(collID string, index int) string {
+	m := a.Model()
+	if m == nil {
+		return ""
+	}
+	return m.ItemDoc(collID, index)
+}
+
+// SetItemDoc rewrites the comment block above one entry.
+func (a *App) SetItemDoc(collID string, index int, lines []string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetItemDoc(collID, index, lines))
+}
+
 // bundleExpandPath is where the expanded entry goes for a repository.
 func bundleExpandPath(repo *config.Repo) string {
 	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))

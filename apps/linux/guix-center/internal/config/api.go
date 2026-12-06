@@ -653,6 +653,21 @@ func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 	return m.removeItem(collID, i)
 }
 
+// ItemDoc is the documentation block above one entry of a collection,
+// "" when there is none. See SetItemDoc for the parsing rule.
+func (m *Model) ItemDoc(collID string, index int) string {
+	return m.itemDoc(collID, index)
+}
+
+// SetItemDoc rewrites the comment block directly above one entry of the
+// collection: the contiguous lines starting with ";;" above the entry's
+// form, inside whatever list the entry lives in. lines is one entry per
+// comment line; an empty slice removes the block. Entries whose bytes
+// live in a referenced define of another file fail closed.
+func (m *Model) SetItemDoc(collID string, index int, lines []string) ([]Change, error) {
+	return m.setItemDoc(collID, index, lines)
+}
+
 // SetCollectionDoc rewrites the ;; comment block above the collection's
 // define to exactly two lines: the title, then the body. An empty body
 // drops the second line; empty title and body remove the block. Both
