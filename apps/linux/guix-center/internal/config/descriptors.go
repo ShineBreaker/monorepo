@@ -751,7 +751,7 @@ func addDescriptorField(m *Model, ds descriptorSetting) *Field {
 	path := []string{"define", ds.Define}
 	if ds.Define != "" {
 		define := f.Src.Root.Define(ds.Define)
-		node = valueOf(define)
+		_, node = define.VariableDefinition()
 		for i, head := range ds.Field {
 			if node == nil {
 				break

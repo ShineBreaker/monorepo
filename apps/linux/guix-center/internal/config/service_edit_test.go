@@ -197,7 +197,8 @@ func TestServiceFieldIDsDisambiguateEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := unwrapList(valueOf(src.Root.Define("%service-edit-services")))
+	_, value := src.Root.Define("%service-edit-services").VariableDefinition()
+	list := unwrapList(value)
 	entries := dataNodes(list)
 	if len(entries) < 2 {
 		t.Fatalf("服务条目 = %d", len(entries))

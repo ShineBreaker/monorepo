@@ -193,32 +193,32 @@ func (w *loadWalk) visit(rel string) error {
 }
 
 func (w *loadWalk) bind(form *sexp.Node) {
-	if form.Kind != sexp.List || form.Prefix != "" {
-		return
-	}
-	name, defined := form.DefineName()
-	if !defined && !form.IsList("set!") {
-		return
-	}
-	forms := form.Forms()
-	if len(forms) < 3 {
-		return
-	}
-	if !defined {
-		if forms[1].Kind != sexp.Symbol {
+	name, value := form.VariableDefinition()
+	var key string
+	switch {
+	case name != nil:
+		key = name.Text
+	case form.IsList("set!") && form.Prefix == "":
+		forms := form.Forms()
+		if len(forms) != 3 || forms[1].Kind != sexp.Symbol {
 			return
 		}
-		name = forms[1].Text
+		key, value = forms[1].Text, forms[2]
+	default:
+		// Redefining a known variable as a procedure or syntax shadows its literal.
+		key, _ = form.DefineName()
+		if key == "" {
+			return
+		}
 	}
-	old, had := w.literals[name]
-	value, literal := forms[2].Value()
-	if literal && len(forms) == 3 && forms[1].Kind == sexp.Symbol && form.Head() != "define-syntax" {
+	old, had := w.literals[key]
+	if value, literal := value.Value(); literal {
 		if !had || old != value {
-			w.literals[name] = value
+			w.literals[key] = value
 			w.revision++
 		}
 	} else if had {
-		delete(w.literals, name)
+		delete(w.literals, key)
 		w.revision++
 	}
 }
@@ -325,9 +325,10 @@ func findEnvironments(m *Model) []*environment {
 // environmentForm recognizes direct records and top-level definitions.
 func environmentForm(file string, form *sexp.Node) *environment {
 	value := form
-	name, defined := form.DefineName()
-	if defined {
-		value = valueOf(form)
+	var name string
+	target, expr := form.VariableDefinition()
+	if target != nil {
+		name, value = target.Text, expr
 	}
 	var layer Layer
 	switch value.Head() {
@@ -339,7 +340,7 @@ func environmentForm(file string, form *sexp.Node) *environment {
 		return nil
 	}
 	env := &environment{file: file, envNode: value, layer: layer, define: name}
-	if defined {
+	if target != nil {
 		env.defineNode = form
 	}
 	return env

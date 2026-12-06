@@ -85,18 +85,6 @@ func pathParts(rel string) []string {
 	return strings.Split(filepath.ToSlash(rel), "/")
 }
 
-// valueOf returns the value form of a top-level (define name value).
-func valueOf(define *sexp.Node) *sexp.Node {
-	if define == nil || define.Kind != sexp.List {
-		return nil
-	}
-	forms := define.Forms()
-	if len(forms) < 3 {
-		return nil
-	}
-	return forms[2]
-}
-
 // unwrapList returns the list behind a quote, or the node itself when it
 // is already a list.
 func unwrapList(n *sexp.Node) *sexp.Node {

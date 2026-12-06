@@ -31,7 +31,7 @@
 - 在线目录加包 → `add-item`(包集合)；没有合适的包集合 → `add-define` 加 `add-item` 加自动布线，用户无感。
 - 分类移动（`MoveServices`）→ `remove-item` 加 `add-item`，目标集合不存在时前置 `add-define`。
 - 删除 define 里最后一项 → define 还在但空了，不自动删 define（空集合是合法的占位）；用户显式「删除这个集合」才走 `remove-define`。
-- 程序拒绝的形态：任何跨越 define 边界的自由编辑。集合片段连同紧邻的独立文档注释读写一个 `define` 或 `define-public`，空行和上一个表达式的行尾注释划开边界（`ReplaceSnippet` 已是此约束），超界即 fail-closed。
+- 程序拒绝的形态：任何跨越 define 边界的自由编辑。集合片段连同紧邻的独立文档注释读写一个具名变量定义（`define`、`define-public` 或 `define*`，恰有一个值表达式），空行和上一个表达式的行尾注释划开边界（`ReplaceSnippet` 已是此约束），超界即 fail-closed。
 
 ## 与 SPEC 的关系
 

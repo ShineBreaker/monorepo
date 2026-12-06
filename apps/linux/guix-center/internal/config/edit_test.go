@@ -214,7 +214,7 @@ func TestEditRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	define := src.Root.Define("%desktop-packages")
-	value := valueOf(define)
+	_, value := define.VariableDefinition()
 	packageList := unwrapList(value.Forms()[1])
 	items, err := packageList.Strings()
 	if err != nil {
@@ -233,7 +233,7 @@ func TestEditRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value = valueOf(src.Root.Define("%sysctl"))
+	_, value = src.Root.Define("%sysctl").VariableDefinition()
 	pairs, err := value.Pairs()
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,8 @@ func TestSetFieldRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := valueOf(src.Root.Define("%system")).Find("kernel-arguments")
+	_, system := src.Root.Define("%system").VariableDefinition()
+	args := system.Find("kernel-arguments")
 	items, err := fieldValue(args).Strings()
 	if err != nil {
 		t.Fatal(err)

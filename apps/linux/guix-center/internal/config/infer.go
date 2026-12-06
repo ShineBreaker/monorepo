@@ -21,16 +21,12 @@ func inferCollections(m *Model, envs []*environment) {
 		}
 		var fileCols []*Collection
 		for _, form := range f.Src.Root.Forms() {
-			name, ok := form.DefineName()
-			if !ok {
-				continue
-			}
-			value := valueOf(form)
+			name, value := form.VariableDefinition()
 			if value == nil {
 				continue
 			}
 			doc := docAbove(f.Src, form)
-			c, ok := m.collectionFromValue(rel, name, value, doc)
+			c, ok := m.collectionFromValue(rel, name.Text, value, doc)
 			if !ok {
 				continue
 			}

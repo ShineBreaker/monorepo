@@ -495,3 +495,20 @@ func TestToggleNodeDeduped(t *testing.T) {
 		t.Fatalf("两个同名不同节点应各有一个开关: %+v", m.Toggles)
 	}
 }
+
+func TestOnlyVariableDefinitionsOwnConfigurationValues(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `#(define %vector-packages (specifications->packages '("a")))
+(define (%procedure-packages arg) (specifications->packages '("b")))
+(define-syntax %macro-packages (specifications->packages '("c")))
+(define-public %real-packages (specifications->packages '("d")))`)
+	m := mustLoad(t, dir)
+	for _, name := range []string{"%vector-packages", "%procedure-packages", "%macro-packages"} {
+		if c, _ := m.Collection("config.scm#" + name); c != nil || m.Resolve("config.scm", name) != nil {
+			t.Errorf("%s treated as a variable definition", name)
+		}
+	}
+	if c, err := m.Collection("config.scm#%real-packages"); err != nil || len(c.Items) != 1 {
+		t.Fatalf("public package collection: %v, %v", c, err)
+	}
+}

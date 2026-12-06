@@ -89,14 +89,11 @@ func SnippetDefineName(text string) (string, error) {
 	if len(forms) != 1 {
 		return "", fmt.Errorf("片段必须恰好一个顶层 define（当前 %d 个 form）: %w", len(forms), errs.ErrValidation)
 	}
-	if head := forms[0].Head(); head != "define" && head != "define-public" {
-		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
+	name, _ := forms[0].VariableDefinition()
+	if name == nil {
+		return "", fmt.Errorf("集合片段需要形如 (define 名称 值) 的变量定义: %w", errs.ErrValidation)
 	}
-	name, ok := forms[0].DefineName()
-	if !ok {
-		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
-	}
-	return name, nil
+	return name.Text, nil
 }
 
 // validateSnapshot checks the edited source of one define: it must parse,

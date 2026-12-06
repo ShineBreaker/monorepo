@@ -217,15 +217,8 @@ func findDefineValue(data []byte, name string) (*sexp.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, form := range src.Root.Forms() {
-		got, ok := form.DefineName()
-		if ok && got == name {
-			value := valueOf(form)
-			if value == nil {
-				break
-			}
-			return value, nil
-		}
+	if _, value := src.Root.Define(name).VariableDefinition(); value != nil {
+		return value, nil
 	}
 	return nil, fmt.Errorf("define %s 不存在: %w", name, errs.ErrNotFound)
 }

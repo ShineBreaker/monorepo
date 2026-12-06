@@ -111,15 +111,7 @@ func (n *Node) Define(name string) *Node { return defineOf(n, name) }
 
 // DefineName returns the declared symbol of a variable, procedure or syntax definition.
 func (n *Node) DefineName() (string, bool) {
-	if n == nil || n.Kind != List {
-		return "", false
-	}
-	switch headOf(n) {
-	case "define", "define*", "define-public", "define-syntax":
-	default:
-		return "", false
-	}
-	forms := formsOf(n)
+	forms := n.definitionForms()
 	if len(forms) < 2 {
 		return "", false
 	}
@@ -127,12 +119,33 @@ func (n *Node) DefineName() (string, bool) {
 	if target.Kind == Symbol {
 		return target.Text, true
 	}
-	if target.Kind == List {
+	if target.Kind == List && target.Prefix == "" {
 		if head := formsOf(target); len(head) > 0 && head[0].Kind == Symbol {
 			return head[0].Text, true
 		}
 	}
 	return "", false
+}
+
+// VariableDefinition returns the name and expression of a variable definition.
+// Procedures, syntax definitions and data have no variable value here.
+func (n *Node) VariableDefinition() (name, value *Node) {
+	forms := n.definitionForms()
+	if len(forms) != 3 || forms[0].Text == "define-syntax" || forms[1].Kind != Symbol {
+		return nil, nil
+	}
+	return forms[1], forms[2]
+}
+
+func (n *Node) definitionForms() []*Node {
+	if n == nil || n.Kind != List || n.Prefix != "" {
+		return nil
+	}
+	switch n.Head() {
+	case "define", "define*", "define-public", "define-syntax":
+		return n.Forms()
+	}
+	return nil
 }
 
 // Defines lists the names of a File node's top-level defines, in order.

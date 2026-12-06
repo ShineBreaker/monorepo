@@ -176,19 +176,14 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 					return nil, nil, fmt.Errorf("%s 有多个 define %s: %w", rel, oldName, errs.ErrValidation)
 				}
 				targetForm = true
-				forms := form.Forms()
-				if len(forms) < 2 || forms[1].Kind != sexp.Symbol {
-					return nil, nil, fmt.Errorf("%s 的 define %s 不是符号名: %w", rel, oldName, errs.ErrUnsupportedShape)
-				}
-				switch form.Head() {
-				case "define", "define*", "define-public":
-				default:
+				target, _ := form.VariableDefinition()
+				if target == nil {
 					return nil, nil, fmt.Errorf("%s 的 %s 不是变量 define: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
 				if _, col := src.LineCol(form.Start); col != 1 {
 					return nil, nil, fmt.Errorf("%s 的 define %s 不在列 0: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
-				f.spans = append(f.spans, renameSpan{start: forms[1].Start, end: forms[1].End})
+				f.spans = append(f.spans, renameSpan{start: target.Start, end: target.End})
 			} else {
 				ownOld = true
 			}
