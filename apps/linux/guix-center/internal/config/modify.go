@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -175,14 +176,7 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 // is at that commit. The checkouts are full git clones, so the commit is
 // read from .git/HEAD and its refs without shelling out.
 func (m *Model) guixCheckout() string {
-	if m.Repo == nil || m.Repo.Lock == "" {
-		return ""
-	}
-	data, err := os.ReadFile(m.Repo.abs(m.Repo.Lock))
-	if err != nil {
-		return ""
-	}
-	commit := lockGuixCommit(data)
+	commit := guixstate.ChannelRevision(m.LockedChannels, "guix")
 	if commit == "" {
 		return ""
 	}
@@ -207,65 +201,6 @@ func globDirs(pattern string) []string {
 		}
 	}
 	return dirs
-}
-
-// lockGuixCommit reads the commit of the guix channel from a lock file:
-// the (commit "…") pair inside the (channel (name 'guix) …) form. The
-// parse is structural; a file the reader cannot parse has no commit.
-func lockGuixCommit(data []byte) string {
-	src, err := sexp.Parse(data)
-	if err != nil {
-		return ""
-	}
-	for _, node := range src.Root.Forms() {
-		if node.Kind != sexp.List || node.Head() != "list" {
-			continue
-		}
-		for _, ch := range node.Forms()[1:] {
-			if ch.Kind != sexp.List || ch.Head() != "channel" {
-				continue
-			}
-			if channelFieldString(ch, "name") != "'guix" && channelName(ch) != "guix" {
-				continue
-			}
-			if commit := channelFieldString(ch, "commit"); commit != "" {
-				return commit
-			}
-		}
-	}
-	return ""
-}
-
-// channelName reads the quoted symbol of the (name 'x) pair.
-func channelName(ch *sexp.Node) string {
-	name := channelFieldString(ch, "name")
-	return strings.TrimPrefix(name, "'")
-}
-
-// channelFieldString reads the raw text of one pair's value inside a
-// (channel …) form: (KEY VALUE) with KEY a bare symbol.
-func channelFieldString(ch *sexp.Node, key string) string {
-	for _, form := range ch.Forms()[1:] {
-		if form.Kind != sexp.List || form.Head() != key {
-			continue
-		}
-		forms := form.Forms()
-		if len(forms) != 2 {
-			return ""
-		}
-		v := forms[1]
-		if v.Kind == sexp.String {
-			if s, ok := v.Value(); ok {
-				return s
-			}
-			return ""
-		}
-		if v.Kind == sexp.Quote && len(v.Children) == 1 {
-			return "'" + v.Children[0].Text
-		}
-		return v.Text
-	}
-	return ""
 }
 
 // checkoutHead reads the commit a git checkout's HEAD points at, walking

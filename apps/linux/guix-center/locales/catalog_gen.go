@@ -714,16 +714,6 @@ func (msgs Messages) CatalogInstalled() string {
 	return Catalog.Format(msgs.locale, "catalogInstalled", nil)
 }
 
-// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
-// in the language the app shows.
-func ChannelBehind(n int) string { return In(i18n.Locale()).ChannelBehind(n) }
-
-// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
-// in the language of msgs.
-func (msgs Messages) ChannelBehind(n int) string {
-	return Catalog.Format(msgs.locale, "channelBehind", map[string]any{"n": n})
-}
-
 // ChannelLockedIn says "锁定于 {commit}"
 // in the language the app shows.
 func ChannelLockedIn(commit string) string { return In(i18n.Locale()).ChannelLockedIn(commit) }
@@ -922,6 +912,16 @@ func DocTitlePlaceholder() string { return In(i18n.Locale()).DocTitlePlaceholder
 // in the language of msgs.
 func (msgs Messages) DocTitlePlaceholder() string {
 	return Catalog.Format(msgs.locale, "docTitlePlaceholder", nil)
+}
+
+// GuixRevisionDiffers says "Guix 提交与频道锁不同"
+// in the language the app shows.
+func GuixRevisionDiffers() string { return In(i18n.Locale()).GuixRevisionDiffers() }
+
+// GuixRevisionDiffers says "Guix 提交与频道锁不同"
+// in the language of msgs.
+func (msgs Messages) GuixRevisionDiffers() string {
+	return Catalog.Format(msgs.locale, "guixRevisionDiffers", nil)
 }
 
 // ItemDocTitle says "条目注释"

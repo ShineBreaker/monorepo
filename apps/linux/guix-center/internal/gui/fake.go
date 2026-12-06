@@ -38,7 +38,7 @@ func (f fakeSource) Overview() Overview {
 		SystemNumber: 813, SystemTime: now.Add(-26 * time.Hour), SystemLabel: "GNU with Linux-Cachyos 7.3.5-2", Kernel: "linux-cachyos",
 		HomeNumber: 41, HomeTime: now.Add(-26 * time.Hour),
 		PendingCount: 2, Uncommitted: 1, FreeBytes: 204882345984,
-		ChannelBehind: 3, ChannelCurrent: "ee51a3f", ChannelLocked: "5cea8de",
+		GuixRevisionDiffers: true, ChannelCurrent: "ee51a3f", ChannelLocked: "5cea8de",
 		RepoPath: "~/Projects/dotfiles/guix/Guix-configs", RepoBranch: "main",
 		Jobs: []RecentJob{
 			{Title: "重建系统", State: "done", When: now.Add(-26 * time.Hour), Detail: "第 813 代，用时 6 分 12 秒"},

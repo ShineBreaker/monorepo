@@ -28,21 +28,21 @@ type Issue struct {
 }
 
 type Overview struct {
-	SystemNumber   int
-	SystemTime     time.Time
-	SystemLabel    string
-	Kernel         string
-	HomeNumber     int
-	HomeTime       time.Time
-	PendingCount   int // files whose bundle differs from the current generation
-	Uncommitted    int // git entries
-	FreeBytes      uint64
-	ChannelBehind  int // commits the current system's guix lags the lock
-	ChannelCurrent string
-	ChannelLocked  string
-	RepoPath       string
-	RepoBranch     string
-	Jobs           []RecentJob
+	SystemNumber        int
+	SystemTime          time.Time
+	SystemLabel         string
+	Kernel              string
+	HomeNumber          int
+	HomeTime            time.Time
+	PendingCount        int // files whose bundle differs from the current generation
+	Uncommitted         int // git entries
+	FreeBytes           uint64
+	GuixRevisionDiffers bool // current and locked Guix commits are both known and differ
+	ChannelCurrent      string
+	ChannelLocked       string
+	RepoPath            string
+	RepoBranch          string
+	Jobs                []RecentJob
 }
 
 // RecentJob is one recent job in the overview.

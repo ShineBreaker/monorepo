@@ -138,6 +138,21 @@ func Generations(ctx context.Context, layer Layer) ([]Generation, error) {
 // Channels describes the current guix profile from `guix describe`.
 func Channels(ctx context.Context) ([]ChannelCommit, error) { return channels(ctx) }
 
+// ParseChannelLock reads the data emitted by guix describe -f channels.
+// Invalid literal locks return ErrValidation. Other Scheme expressions
+// return ErrUnsupportedShape and carry no statically verified revisions.
+func ParseChannelLock(data []byte) ([]ChannelCommit, error) { return parseChannelLock(data) }
+
+// ChannelRevision returns the named channel's commit, or "" when unknown.
+func ChannelRevision(channels []ChannelCommit, name string) string {
+	for _, channel := range channels {
+		if channel.Name == name {
+			return channel.Commit
+		}
+	}
+	return ""
+}
+
 // Installed lists a profile's packages from `guix package -p PROFILE -I`.
 func Installed(ctx context.Context, profile string) ([]InstalledPackage, error) {
 	return installed(ctx, profile)

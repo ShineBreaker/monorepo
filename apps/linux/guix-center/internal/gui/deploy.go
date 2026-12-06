@@ -125,7 +125,11 @@ func (s *Shell) tabCurrent(c *ui.Context, ov Overview) {
 				})
 			})
 			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
-				statTile(c, iconGit(c), locales.TileChannels(), ov.ChannelCurrent, locales.ChannelLockedIn(ov.ChannelLocked))
+				lockNote := ""
+				if ov.ChannelLocked != "" {
+					lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
+				}
+				statTile(c, iconGit(c), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
 				statTile(c, iconDisk(c), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
 				statTile(c, iconFiles(c), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
 				statTile(c, iconLock(c), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())

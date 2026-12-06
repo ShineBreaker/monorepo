@@ -57,7 +57,7 @@ func writeOldLock(t *testing.T, root, content string) {
 // TestLockChannels 端到端：guix describe 的输出原子写进 channel.lock，
 // 写入入快照链，恢复到基线拿回旧锁的字节。
 func TestLockChannels(t *testing.T) {
-	fakeGuix(t, "(list (channel (name 'guix) (url \"https://git.savannah.gnu.org/git/guix.git\") (commit \"abc123\")))\n")
+	fakeGuix(t, "(list (channel (name 'guix) (url \"https://git.savannah.gnu.org/git/guix.git\") (commit \"0123456789abcdef0123456789abcdef01234567\")))\n")
 	a := New()
 	root := writeFixture(t)
 	writeOldLock(t, root, "OLD LOCK CONTENT\n")
@@ -73,7 +73,7 @@ func TestLockChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != "(list (channel (name 'guix) (url \"https://git.savannah.gnu.org/git/guix.git\") (commit \"abc123\")))\n" {
+	if string(got) != "(list (channel (name 'guix) (url \"https://git.savannah.gnu.org/git/guix.git\") (commit \"0123456789abcdef0123456789abcdef01234567\")))\n" {
 		t.Fatalf("lock content = %q", got)
 	}
 
@@ -189,4 +189,23 @@ func TestFindChannelsKeepsResultsPerRequest(t *testing.T) {
 	lookup("fast")
 	close(release)
 	<-done
+}
+
+func TestLockChannelsPreservesOldLockOnUnpinnedDescribe(t *testing.T) {
+	fakeGuix(t, "(list (channel (name 'guix) (branch \"main\")))")
+	a := New()
+	root := writeFixture(t)
+	const old = "(list (channel (name 'guix) (commit \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"
+	writeOldLock(t, root, old)
+	if err := a.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	defer a.WaitIdle()
+	if err := a.LockChannels(); err == nil {
+		t.Fatal("accepted a branch-only describe")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "channel.lock"))
+	if err != nil || string(data) != old {
+		t.Fatalf("lock %q, err %v", data, err)
+	}
 }

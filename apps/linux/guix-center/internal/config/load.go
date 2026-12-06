@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -57,6 +58,15 @@ func load(repo *Repo) (*Model, error) {
 			m.Issues = append(m.Issues, issueOf(repo.Channels, err))
 		} else {
 			m.Files[repo.Channels] = f
+		}
+	}
+	if repo.Lock != "" {
+		data, err := root.ReadFile(repo.Lock)
+		if err == nil {
+			m.LockedChannels, err = guixstate.ParseChannelLock(data)
+		}
+		if err != nil {
+			m.Issues = append(m.Issues, issueOf(repo.Lock, err))
 		}
 	}
 	var descriptors []*descriptor

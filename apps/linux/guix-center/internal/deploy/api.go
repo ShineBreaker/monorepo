@@ -11,7 +11,9 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -129,7 +131,16 @@ func RunCommand(ctx context.Context, r Runner, privileged bool, title, dir strin
 // match the lock.
 func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func(ctx context.Context) Outcome, done func(Outcome)) ([]Outcome, error) {
 	if plan.Lock == "" {
-		return nil, fmt.Errorf("部署缺少 channel.lock——没有锁定的频道版本，reconfigure 会按当前 guix 求值出错误的系统: %w", errs.ErrValidation)
+		return nil, fmt.Errorf("部署缺少 channel.lock: %w", errs.ErrValidation)
+	}
+	data, err := os.ReadFile(plan.Lock)
+	if err != nil {
+		return nil, fmt.Errorf("读取频道锁: %w", err)
+	}
+	// Existing repositories can compute the channel list in Scheme. Guix
+	// evaluates those locks. Literal describe output can be checked here.
+	if _, err := guixstate.ParseChannelLock(data); err != nil && !errors.Is(err, errs.ErrUnsupportedShape) {
+		return nil, fmt.Errorf("%s: %w", plan.Lock, err)
 	}
 	return pipeline(ctx, plan, steps, r, check, done, defaultDeps)
 }

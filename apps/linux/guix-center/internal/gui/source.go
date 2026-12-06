@@ -59,20 +59,19 @@ func NewAppSource(a *app.App) *AppSource {
 
 func (s AppSource) Overview() Overview {
 	var ov Overview
-	if repo := s.App.Repo(); repo != nil {
-		ov.RepoPath = repo.Root
+	var locked string
+	if m := s.App.Model(); m != nil {
+		ov.RepoPath = m.Repo.Root
+		locked = guixstate.ChannelRevision(m.LockedChannels, "guix")
+		ov.ChannelLocked = short(locked)
 	}
 	snap := s.App.Snapshot()
 	if snap != nil {
-		current := commitOf(snap.Channels, "guix")
+		current := guixstate.ChannelRevision(snap.Channels, "guix")
 		ov.ChannelCurrent = short(current)
+		ov.GuixRevisionDiffers = current != "" && locked != "" && !strings.EqualFold(current, locked)
 		if g, ok := snap.CurrentGeneration(guixstate.System); ok {
 			ov.SystemNumber, ov.SystemTime, ov.SystemLabel = g.Number, g.Time, g.Label
-			locked := commitOf(g.Channels, "guix")
-			ov.ChannelLocked = short(locked)
-			if current != "" && locked != "" && current != locked {
-				ov.ChannelBehind = 1
-			}
 		}
 		if g, ok := snap.CurrentGeneration(guixstate.Home); ok {
 			ov.HomeNumber, ov.HomeTime = g.Number, g.Time
@@ -99,15 +98,6 @@ func (s AppSource) Overview() Overview {
 		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: time.Now(), Detail: strings.Join(lastN(j.Lines, 1), "")})
 	}
 	return ov
-}
-
-func commitOf(channels []guixstate.ChannelCommit, name string) string {
-	for _, ch := range channels {
-		if ch.Name == name {
-			return ch.Commit
-		}
-	}
-	return ""
 }
 
 func short(commit string) string {

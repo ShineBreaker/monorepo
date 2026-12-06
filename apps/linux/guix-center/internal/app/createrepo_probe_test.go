@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
 func TestCreateRepoEndToEnd(t *testing.T) {
@@ -74,6 +76,9 @@ func testScaffoldApply(t *testing.T, dir, script string) {
 	run(1, "build")
 	lock := "(list (channel (name 'guix) (commit \"" + strings.Repeat("a", 40) + "\")))\n"
 	for _, broken := range []string{"", "(list (channel (branch \"main\")))", "(list", lock + "42"} {
+		if _, err := guixstate.ParseChannelLock([]byte(broken)); err == nil {
+			t.Fatalf("describe accepted %q", broken)
+		}
 		writeOldLock(t, dir, broken)
 		run(1, "build")
 	}

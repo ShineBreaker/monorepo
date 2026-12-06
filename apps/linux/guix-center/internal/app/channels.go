@@ -74,8 +74,8 @@ func (a *App) LockChannels() error {
 		if err != nil {
 			return err
 		}
-		if len(out) == 0 {
-			return fmt.Errorf("guix describe 输出为空: %w", errs.ErrValidation)
+		if _, err := guixstate.ParseChannelLock(out); err != nil {
+			return fmt.Errorf("guix describe 的频道锁无效: %w", err)
 		}
 		m := a.Model()
 		if m == nil {

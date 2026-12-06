@@ -347,8 +347,8 @@ func (s *Shell) statusBar(c *ui.Context) {
 		if ov.Uncommitted > 0 {
 			chip(c, locales.UncommittedCount(ov.Uncommitted), "danger")
 		}
-		if ov.ChannelBehind > 0 {
-			chip(c, locales.ChannelBehind(ov.ChannelBehind), "ok")
+		if ov.GuixRevisionDiffers {
+			chip(c, locales.GuixRevisionDiffers(), "ok")
 		}
 		if textButton(c, locales.ActionRefresh()).Clicked() {
 			s.refresh()

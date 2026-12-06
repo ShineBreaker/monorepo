@@ -16,6 +16,7 @@ package config
 import (
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -589,16 +590,17 @@ type Module struct {
 
 // Model is everything the interface knows about a repository.
 type Model struct {
-	Repo        *Repo
-	Files       map[string]*File
-	LoadOrder   []string // the entry and the files it loads, in load order
-	Collections []Collection
-	Fields      []Field
-	Toggles     []Toggle
-	Imports     []Import
-	Channels    []Channel
-	Modules     []Module
-	Issues      []Issue
+	Repo           *Repo
+	Files          map[string]*File
+	LoadOrder      []string // the entry and the files it loads, in load order
+	Collections    []Collection
+	Fields         []Field
+	Toggles        []Toggle
+	Imports        []Import
+	Channels       []Channel
+	LockedChannels []guixstate.ChannelCommit // revisions read from the repository lock
+	Modules        []Module
+	Issues         []Issue
 
 	// defines indexes the top-level (define NAME VALUE) forms of the
 	// loaded files in load order, for Resolve.

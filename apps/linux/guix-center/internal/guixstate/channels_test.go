@@ -1,6 +1,12 @@
 package guixstate
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+)
 
 func TestParseChannelsJSON(t *testing.T) {
 	channels, err := parseChannelsJSON(readTestdata(t, "channels.json"))
@@ -49,5 +55,28 @@ func TestParseChannelsEmpty(t *testing.T) {
 	}
 	if len(channels) != 0 {
 		t.Errorf("channels = %v", channels)
+	}
+}
+
+func TestDescribeLockProvenance(t *testing.T) {
+	const rev = "0123456789abcdef0123456789abcdef01234567"
+	src := `(list (channel (name 'other) (commit "` + rev + `"))
+		(channel (name (quote guix)) (url "repo") (branch "main") (commit "` + strings.ToUpper(rev) + `")))`
+	got, err := ParseChannelLock([]byte(src))
+	if err != nil || len(got) != 2 || ChannelRevision(got, "guix") != rev || got[1].URL != "repo" || got[1].Branch != "main" {
+		t.Fatalf("%v: %v", got, err)
+	}
+	for _, tc := range []struct {
+		lock string
+		want error
+	}{
+		{`(list (channel (commit "bad")))`, errs.ErrValidation},
+		{`(list (channel (commit "a") (commit "b")))`, errs.ErrValidation},
+		{`(list (channel (inherit my-channel)))`, errs.ErrUnsupportedShape},
+		{`(list (channel (commit my-pinned-revision)))`, errs.ErrUnsupportedShape},
+	} {
+		if _, err := ParseChannelLock([]byte(tc.lock)); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", tc.lock, err)
+		}
 	}
 }
