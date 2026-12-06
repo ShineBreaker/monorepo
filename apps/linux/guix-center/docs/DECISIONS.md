@@ -46,7 +46,7 @@
 
 没有内存暂存层。编辑动作直接写工作树：原子写、写前 sha256 复核、括号检查的纪律不变，只是不再有内存里的中间层。理由：暂存层制造了编辑与整文件操作（重命名、移动服务）之间的双轨语义，连续编辑时的索引漂移是一类修不干净的 bug；用户要的是 git 式的版本管理，不是程序自造的第二种版本管理。
 
-快照历史挂在 `refs/guix-center/history`：每次写入后把受管文件集合经独立索引（`GIT_INDEX_FILE` 指向临时文件）写成 tree，再用 `commit-tree` 挂到链上，机器身份 `Guix Center <guix-center@localhost>`。整条链不进用户分支，`git log` 与 `git status` 零污染；`commit-tree` 不经过用户 hook。挂 ref 而不是挂分支，因为用户不该在 `git log` 里看到机器提交。不引入 jujutsu：外部工具依赖违反核心只依赖标准库的约束，且 jj 不会在文件写入时自动快照。
+快照历史挂在 `refs/guix-center/history`：每次写入后把受管文件集合经独立索引（`GIT_INDEX_FILE` 指向临时文件）写成 tree，用原始字节生成 blob，以 NUL 分隔路径记录，再用 `commit-tree` 挂到链上，机器身份 `Guix Center <guix-center@localhost>`。整条链不进用户分支，`git log` 与 `git status` 零污染；`commit-tree` 不经过用户 hook。快照命令关闭用户 Git hook，更新 ref 时核对读到的旧端点。挂 ref 而不是挂分支，因为用户不该在 `git log` 里看到机器提交。不引入 jujutsu：外部工具依赖违反核心只依赖标准库的约束，且 jj 不会在文件写入时自动快照。
 
 写入前基线保底：快照链末端与当前工作树不一致时（首个编辑之前，或用户在程序外改了文件），先把工作树现状拍成基线快照（首个叫「初始状态」，之后叫「外部改动」）再写入。理由：undo 必须能跨过外部改动回到任意点。
 

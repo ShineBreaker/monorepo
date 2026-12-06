@@ -125,3 +125,44 @@ func TestHistoryEmptyRepo(t *testing.T) {
 		t.Fatalf("fresh repo history = %+v", history)
 	}
 }
+
+func TestSnapshotExactBytesAndNames(t *testing.T) {
+	root := snapshotFixture(t)
+	g := Git{Dir: root}
+	name := "配置 with spaces.scm"
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("*.scm text eol=lf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const raw = ";; note\r\n(define x 1)\r\n"
+	if err := os.WriteFile(filepath.Join(root, name), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	hash, err := g.Snapshot(ctx, []string{name}, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := g.HistoryFiles(ctx, hash)
+	if err != nil || len(files) != 1 || files[0] != name {
+		t.Fatalf("files = %q, %v", files, err)
+	}
+	data, err := g.HistoryFile(ctx, hash, name)
+	if err != nil || string(data) != raw {
+		t.Fatalf("history bytes = %q, %v", data, err)
+	}
+}
+
+func TestSnapshotSkipsUserReferenceHook(t *testing.T) {
+	root := snapshotFixture(t)
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(root, ".git", "hooks", "reference-transaction")
+	if err := os.WriteFile(hook, []byte("#!"+sh+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Git{Dir: root}).Snapshot(context.Background(), []string{"a.scm"}, "edit"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -220,7 +220,7 @@ func (g Git) Commit(ctx context.Context, message string) (string, error) {
 // which is how deletions enter the chain. It returns the new commit's
 // hash, or an empty string when nothing was snapshotted.
 func (g Git) Snapshot(ctx context.Context, files []string, summary string) (string, error) {
-	return snapshotFiles(g, ctx, files, summary)
+	return recordSnapshot(g, ctx, files, summary, false)
 }
 
 // History lists the snapshot chain, newest first. n < 0 means all.
@@ -241,12 +241,12 @@ func (g Git) HistoryFile(ctx context.Context, hash, path string) ([]byte, error)
 // from. It returns the baseline commit hash, or empty when the tip already
 // matches the disk.
 func (g Git) EnsureBaseline(ctx context.Context, files []string, summary string) (string, error) {
-	return ensureBaseline(g, ctx, files, summary)
+	return recordSnapshot(g, ctx, files, summary, true)
 }
 
 // HistoryTip is the snapshot chain's current head commit, empty before
 // the first snapshot.
-func (g Git) HistoryTip(ctx context.Context) string { return historyTip(g, ctx) }
+func (g Git) HistoryTip(ctx context.Context) string { tip, _ := readHistoryTip(g, ctx); return tip }
 
 // Log lists the last n commits: hash, subject, author time.
 func (g Git) Log(ctx context.Context, n int) ([]Commit, error) { return logOf(g, ctx, n) }
