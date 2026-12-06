@@ -135,6 +135,9 @@ func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error
 
 // DeleteGenerations deletes the generations older than a duration.
 func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) (string, error) {
+	if layer != guixstate.System && layer != guixstate.Home {
+		return "", fmt.Errorf("未知的世代层 %q: %w", layer, errs.ErrValidation)
+	}
 	spec := fmt.Sprintf("%dd", int(olderThan.Hours()/24))
 	if layer == guixstate.Home {
 		root := a.Plan().Dir
@@ -175,12 +178,28 @@ func (a *App) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Co
 	return deploy.ReadComparison(old, next)
 }
 
-// ServiceAction runs herd status/start/stop/restart as root.
+// ServiceAction addresses the user's Shepherd directly and the system
+// Shepherd through the privileged helper.
 func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string, error) {
-	argv := []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket", action, name}
+	operands := []string{action, name}
+	if err := priv.ValidateHerdAction(operands); err != nil {
+		return "", err
+	}
+	var argv []string
+	switch layer {
+	case guixstate.Home:
+		argv = []string{"herd"}
+	case guixstate.System:
+		argv = []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket"}
+	default:
+		return "", fmt.Errorf("未知的服务层 %q: %w", layer, errs.ErrValidation)
+	}
+	argv = append(argv, operands...)
 	root := a.Plan().Dir
-	id := a.start("herd "+action+" "+name, true, func(ctx context.Context, out io.Writer) error {
-		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), true, "herd "+action, "", argv)
+	title := "herd " + action + " " + name
+	privileged := layer == guixstate.System
+	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), privileged, title, "", argv)
 		return err
 	})
 	return id, nil

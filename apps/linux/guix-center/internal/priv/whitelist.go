@@ -311,12 +311,21 @@ func validateHerd(args []string) error {
 	if len(args) < 3 || args[0] != "-s" || args[1] != "/var/run/shepherd/socket" {
 		return errors.New("herd 只允许操作系统 socket")
 	}
-	switch args[2] {
+	return ValidateHerdAction(args[2:])
+}
+
+// ValidateHerdAction checks the verb and optional service name accepted
+// by the service controls. Socket selection belongs to the caller.
+func ValidateHerdAction(args []string) error {
+	if len(args) == 0 {
+		return errs.ErrNotWhitelisted
+	}
+	switch args[0] {
 	case "status", "start", "stop", "restart":
 	default:
 		return errs.ErrNotWhitelisted
 	}
-	rest := args[3:]
+	rest := args[1:]
 	if len(rest) > 1 {
 		return errors.New("herd 最多一个服务名")
 	}

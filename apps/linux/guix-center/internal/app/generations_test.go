@@ -7,9 +7,11 @@ package app
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -60,5 +62,37 @@ func TestHomeGenerationFailureReachesJob(t *testing.T) {
 	event := <-finished
 	if event.Err == nil || !strings.Contains(event.Err.Error(), "退出码 1") || a.Jobs()[0].State != "failed" {
 		t.Fatalf("event %v, job %+v", event.Err, a.Jobs()[0])
+	}
+}
+
+func TestHomeServiceUsesUserShepherd(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "herd"), []byte(shellHeader(t)+"printf '%s\\n' \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	a := New()
+	if _, err := a.ServiceAction("other", "status", "demo"); !errors.Is(err, errs.ErrValidation) {
+		t.Fatalf("service layer: %v", err)
+	}
+	if _, err := a.DeleteGenerations("other", 24*time.Hour); !errors.Is(err, errs.ErrValidation) {
+		t.Fatalf("generation layer: %v", err)
+	}
+	done := make(chan Event, 1)
+	a.Notify = func(e Event) {
+		if e.Kind == JobDone {
+			done <- e
+		}
+	}
+	if _, err := a.ServiceAction(guixstate.Home, "status", "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if e := <-done; e.Err != nil {
+		t.Fatal(e.Err)
+	}
+	j := a.Jobs()[0]
+	if j.Privileged || strings.Join(j.Lines, ",") != "status,demo" {
+		t.Fatalf("job %+v", j)
 	}
 }
