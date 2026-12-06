@@ -46,7 +46,7 @@ func TestCorePackageBoundaries(t *testing.T) {
 		"bundle":    {"atomicfile", "errs", "sexp"},
 		"catalog":   {"atomicfile", "errs"},
 		"channeldb": {"atomicfile", "errs", "sexp"},
-		"config":    {"atomicfile", "catalog", "errs", "guixstate", "sexp"},
+		"config":    {"atomicfile", "catalog", "channeldb", "errs", "guixstate", "sexp"},
 		"deploy":    {"errs", "exec", "guixstate", "priv"},
 		"exec":      {"errs"},
 		"guixstate": {"errs", "sexp"},

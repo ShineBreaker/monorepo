@@ -127,7 +127,7 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 文件系统集合：`Collection.Kind` 为 `file-systems` 时 `FileSystems` 按记录列出挂载点、设备、类型与选项。字面 `(file-system …)` 记录（含经符号引用到 define 的记录）的每个 `(字段 值)` 是普通 `Field`，沿用类型推断、机器键标注与既有编辑规则；列表里的 `string-append` 设备或选项按已知字面量读出可读形式，读不出的保留源文本。`(map …)` 的 lambda 参数表与引号/档案列表字面时静态展开成只读记录，模板和列表仍只在源码里改；不能静态展开的 map、外部符号和 LUKS/mapped-devices 不猜。`AddFileSystem` 在末尾可编辑锚点插入骨架记录，`RemoveItem` 支持删除记录（静态展开的只读记录没有删除操作）。系统页在标量字段下方渲染这些集合。
 
-modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `Collection.Kind` 为 `modify-services`，`Modify` 给出基准变量与子句。`(delete TYPE)` 子句的行内操作是「恢复」：从源码删掉这行 delete（最小字节删除），类型回到隐式基准集合。`(TYPE config => VALUE)` 子句的普通记录构造器按服务条目的字段规则内联编辑（含引号符号的引号保留），非记录形状只读走代码片段；子句形状不在词表内整个 define 拒收。`Modify.ImplicitServices` 是基准的只读折叠枚举：内容从 lock commit 匹配的频道 checkout（`~/.cache/guix/checkouts/*`，`.git` refs 手工 walk）静态解析，`%base-services` 的 list 与 `desktop-services-for-system` 的 cons* 主体逐参数读取，架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份，未解析形状如实标注；无 lock 或无匹配 checkout 时枚举为空并在折叠里写明原因。无条目的集合按文件名事实域归入领域页（与条目级分类同一优先级，不猜类型名）。
+modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `Collection.Kind` 为 `modify-services`，`Modify` 给出基准变量与子句。`(delete TYPE)` 子句的行内操作是「恢复」：从源码删掉这行 delete（最小字节删除），类型回到隐式基准集合。`(TYPE config => VALUE)` 子句的普通记录构造器按服务条目的字段规则内联编辑（含引号符号的引号保留），非记录形状只读走代码片段；子句形状不在词表内整个 define 拒收。`Modify.ImplicitServices` 是基准的只读折叠枚举：内容从 lock commit 匹配的频道 checkout（见 [A-21](DECISIONS.md#a-21-modify-services-的呈现模型)）静态解析，`%base-services` 的 list 与 `desktop-services-for-system` 的 cons* 主体逐参数读取，架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份，未解析形状如实标注；无 lock 或无匹配 checkout 时枚举为空并在折叠里写明原因。无条目的集合按文件名事实域归入领域页（与条目级分类同一优先级，不猜类型名）。
 
 ## 5. 说明书（配置作者用，可选）
 
@@ -318,6 +318,7 @@ flowchart LR
     CONFIG --> SEXP[sexp]
     CONFIG --> GUIXSTATE
     CONFIG --> CATALOG
+    CONFIG --> CHANNELDB
     BUNDLE --> SEXP
     CHANNELDB --> SEXP
     GUIXSTATE --> SEXP

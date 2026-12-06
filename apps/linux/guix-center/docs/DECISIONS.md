@@ -74,7 +74,7 @@
 
 隐式基准（`%base-services`、`%desktop-services`）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：`%base-services` 是静态 list，`desktop-services-for-system` 的 cons* 主体逐参数读取，架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
 
-checkout 定位不开 shell：`.git/HEAD` 与 loose/packed refs 手工 walk。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels` / `Repo.Lock`），本机的频道文件在 `source/`。
+频道索引与隐式基准共用 channeldb 的 checkout 根目录。在 Linux 上取当前用户缓存目录下的 `guix/checkouts`，遵循 `XDG_CACHE_HOME`。隐式基准按提交号读取 `.git/HEAD`、松散或打包引用。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels` / `Repo.Lock`），本机的频道文件在 `source/`。
 
 ## A-22 文件替换
 

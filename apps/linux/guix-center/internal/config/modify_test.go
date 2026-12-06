@@ -6,7 +6,6 @@ package config
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -176,10 +175,11 @@ func TestModifyReplaceFieldEdit(t *testing.T) {
 // TestImplicitServicesFromCheckout 验收隐式枚举：假 checkout 的静态解析
 // 覆盖普通服务、变量与条件分支。
 func TestImplicitServicesFromCheckout(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	cache := filepath.Join(t.TempDir(), "cache[custom]")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", t.TempDir())
 	commit := "0123456789abcdef0123456789abcdef01234567"
-	checkout := filepath.Join(home, ".cache", "guix", "checkouts", "fakecheckout")
+	checkout := filepath.Join(cache, "guix", "checkouts", "fakecheckout")
 	writeTestFile(t, filepath.Join(checkout, ".git", "HEAD"), "ref: refs/heads/master\n")
 	writeTestFile(t, filepath.Join(checkout, ".git", "refs", "heads", "master"), commit+"\n")
 	writeTestFile(t, filepath.Join(checkout, "gnu", "services", "base.scm"), `(define %base-services
@@ -285,5 +285,3 @@ func TestModifyUnknownClauseShapeRefused(t *testing.T) {
 		t.Errorf("未知子句形状不该有 Modify: %+v", c.Modify)
 	}
 }
-
-var _ = os.Getenv // 保持 os 引用（未来环境相关测试）

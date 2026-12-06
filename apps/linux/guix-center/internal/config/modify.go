@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -156,7 +157,7 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 	if base != "%desktop-services" && base != "%base-services" {
 		return nil
 	}
-	checkout := m.guixCheckout()
+	checkout := channeldb.CheckoutForRevision(guixstate.ChannelRevision(m.LockedChannels, "guix"))
 	if checkout == "" {
 		return nil
 	}
@@ -168,74 +169,6 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 		types = append(types, scanBaseServicesFile(filepath.Join(checkout, "gnu", "services", "base.scm"))...)
 	}
 	return types
-}
-
-// guixCheckout finds the channel checkout of the guix channel matching
-// the lock file's commit. It returns "" when the repository has no lock,
-// the lock names no guix commit, or no checkout of ~/.cache/guix/checkouts
-// is at that commit. The checkouts are full git clones, so the commit is
-// read from .git/HEAD and its refs without shelling out.
-func (m *Model) guixCheckout() string {
-	commit := guixstate.ChannelRevision(m.LockedChannels, "guix")
-	if commit == "" {
-		return ""
-	}
-	pattern := filepath.Join(os.Getenv("HOME"), ".cache", "guix", "checkouts", "*")
-	for _, dir := range globDirs(pattern) {
-		if checkoutHead(dir) == commit {
-			return dir
-		}
-	}
-	return ""
-}
-
-func globDirs(pattern string) []string {
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil
-	}
-	var dirs []string
-	for _, match := range matches {
-		if info, err := os.Stat(match); err == nil && info.IsDir() {
-			dirs = append(dirs, match)
-		}
-	}
-	return dirs
-}
-
-// checkoutHead reads the commit a git checkout's HEAD points at, walking
-// refs manually: a loose ref file, then packed-refs. A detached HEAD is
-// the commit itself.
-func checkoutHead(dir string) string {
-	head, err := os.ReadFile(filepath.Join(dir, ".git", "HEAD"))
-	if err != nil {
-		return ""
-	}
-	text := strings.TrimSpace(string(head))
-	if !strings.HasPrefix(text, "ref: ") {
-		if len(text) >= 40 {
-			return text
-		}
-		return ""
-	}
-	ref := strings.TrimPrefix(text, "ref: ")
-	if data, err := os.ReadFile(filepath.Join(dir, ".git", filepath.FromSlash(ref))); err == nil {
-		return strings.TrimSpace(string(data))
-	}
-	packed, err := os.ReadFile(filepath.Join(dir, ".git", "packed-refs"))
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(packed), "\n") {
-		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) == 2 && parts[1] == ref {
-			return parts[0]
-		}
-	}
-	return ""
 }
 
 // scanBaseServicesFile lists the service types of the (list …) value of

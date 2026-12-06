@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -41,19 +40,13 @@ func discoverAtWith(root string, run gitRunner) ([]Checkout, error) {
 		}
 		return nil, fmt.Errorf("读取 Guix checkout 目录: %w", err)
 	}
-	names := make([]string, 0, len(entries))
+	ctx := context.Background()
+	var checkouts []Checkout
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		names = append(names, entry.Name())
-	}
-	sort.Strings(names)
-
-	ctx := context.Background()
-	var checkouts []Checkout
-	for _, name := range names {
-		dir := filepath.Join(root, name)
+		dir := filepath.Join(root, entry.Name())
 		url, err := run(ctx, dir, "config", "--get", "remote.origin.url")
 		if err != nil {
 			continue
@@ -86,6 +79,62 @@ func checkoutsDir() (string, error) {
 		return "", fmt.Errorf("定位缓存目录: %w", err)
 	}
 	return filepath.Join(base, "guix", "checkouts"), nil
+}
+
+func checkoutForRevision(commit string) string {
+	if commit == "" {
+		return ""
+	}
+	root, err := checkoutsDir()
+	if err != nil {
+		return ""
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		dir := filepath.Join(root, entry.Name())
+		if checkoutHead(dir) == commit {
+			return dir
+		}
+	}
+	return ""
+}
+
+// checkoutHead reads the commit a git checkout's HEAD points at, walking
+// refs manually: a loose ref file, then packed-refs. A detached HEAD is
+// the commit itself.
+func checkoutHead(dir string) string {
+	head, err := os.ReadFile(filepath.Join(dir, ".git", "HEAD"))
+	if err != nil {
+		return ""
+	}
+	text := strings.TrimSpace(string(head))
+	if !strings.HasPrefix(text, "ref: ") {
+		if len(text) >= 40 {
+			return text
+		}
+		return ""
+	}
+	ref := strings.TrimPrefix(text, "ref: ")
+	if data, err := os.ReadFile(filepath.Join(dir, ".git", filepath.FromSlash(ref))); err == nil {
+		return strings.TrimSpace(string(data))
+	}
+	packed, err := os.ReadFile(filepath.Join(dir, ".git", "packed-refs"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(packed), "\n") {
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) == 2 && parts[1] == ref {
+			return parts[0]
+		}
+	}
+	return ""
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
