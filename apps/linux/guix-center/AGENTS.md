@@ -30,6 +30,8 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 - **不自动应用、不自动提交、不自动 GC**：这些动作只由用户点击触发。从在线目录添加的东西只进入配置文件。
 - **编辑即写入，快照入链**：没有内存暂存层。每次编辑直接原子写工作树，写入后把受管文件集合快照进 `refs/guix-center/history`（经 `commit-tree`，机器身份，用户分支与 hook 零接触）。写入前基线保底：链与工作树不一致先拍基线。快照失败降级为事件，绝不阻断已完成的写入。恢复（`App.RestoreTo`）逐字节写回快照内容并自身入链。详见 `docs/DECISIONS.md` A-19。
 - **无 cgo，无第三方重依赖**：核心包只依赖标准库；只有 `main.go`、`internal/gui`、`cmd/guix-center-helper` 与 `cmd/gcshot` 依赖 `github.com/egoist/mygo`。
+- **多行文本展示与编辑只经 `internal/gui/textview.go`**：代码编辑、git/配置对比、作业日志、原文预览都走里面的构造器（`newCodeEditor`、`newSourcePreview`、`newLogView`、`diffStateFor`）。禁止在调用点用 `ui.Text`+`ui.Scroll` 手拼等宽行、用 `ui.TextArea` 编辑多行源码或自造行号与滚动逻辑；行号、软换行、高亮、字体是 textview 的预设，调用点不调。需要新形态时在 textview 加构造器，而不是开新轮子。单行输入仍用 `ui.TextInput`，不算多行文本。
+- **同类机制只留一处实现**：动手前先在仓库里找现成实现（先查 `api.go` 与 `internal/gui/textview.go`、`widgets.go` 这类共享件），有就复用或扩展；发现两份用途相同的实现时，收敛到一处并删掉另一份，不让两份并存。
 - **外部命令用 `LC_ALL=C` 运行**以便解析，展示时经 `locales` 本地化。
 
 ## 仓库地图

@@ -224,7 +224,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ### 7.3 应用
 
-「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。每步一行状态，输出在底部作业面板，可取消。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
+「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
 
 频道锁是硬约束：管线在 `channel.lock` 缺失时拒绝运行，所有 guix 调用前缀 `guix time-machine -C channel.lock --`。额外参数（如 `--allow-downgrades --fallback --no-kexec`）、保留世代数（默认 20）、后置动作（如 `guix locate --update`）是说明书里的管线设置；没有说明书用安全默认值。
 
