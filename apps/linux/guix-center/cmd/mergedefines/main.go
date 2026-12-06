@@ -1,14 +1,14 @@
 // Command mergedefines folds fine-grained single-entry service defines of
 // the real Guix-configs repository into one services collection per module
 // file. It is a one-shot migration tool: it parses with the position-
-// preserving reader, splices the raw bytes of absorbed list bodies into
-// the target collection (re-indented by the column delta), turns each
+// preserving reader, splices the raw bytes of absorbed items into
+// the target collection, turns each
 // absorbed define's documentation into the item comment above its first
 // form, deletes the absorbed defines, and rewrites the assembly lines in
 // config.scm/home.scm. Defines whose body is a computed block (let, map,
 // append) are kept whole: they are logic, not packaging.
 //
-// Usage: mergedefines -repo DIR [-apply]
+// Usage: mergedefines -repo DIR -spec FILE [-apply]
 package main
 
 import (
@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -104,69 +105,88 @@ type edit struct {
 }
 
 func run(repo string, specs []fileSpec, apply bool) error {
-	var written []string
-	for _, spec := range specs {
-		out, err := mergeFile(repo, spec)
-		if err != nil {
-			return fmt.Errorf("%s: %w", spec.File, err)
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var changes []config.Change
+	seen := map[string]bool{}
+	plan := func(rel string, edit func([]byte) ([]byte, error)) error {
+		if !filepath.IsLocal(rel) || filepath.Clean(rel) != rel || seen[rel] {
+			return fmt.Errorf("文件路径无效或重复: %s", rel)
 		}
-		if out != nil {
-			path := filepath.Join(repo, spec.File)
-			if apply {
-				if err := os.WriteFile(path, out, 0o644); err != nil {
-					return err
-				}
-			}
-			written = append(written, spec.File)
+		seen[rel] = true
+		info, err := root.Lstat(rel)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s 不是普通文件", rel)
+		}
+		before, err := root.ReadFile(rel)
+		if err != nil {
+			return err
+		}
+		after, err := edit(before)
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		if after != nil && !bytes.Equal(before, after) {
+			changes = append(changes, config.Change{File: rel, Old: before, New: after})
+		}
+		return nil
+	}
+	for _, spec := range specs {
+		if err := plan(spec.File, func(data []byte) ([]byte, error) { return mergeFile(data, spec) }); err != nil {
+			return err
 		}
 	}
 	for _, entry := range []string{"config.scm", "home.scm"} {
-		out, err := mergeAssembly(repo, entry, specs)
-		if err != nil {
-			return fmt.Errorf("%s: %w", entry, err)
+		prefix := "lib/system/"
+		if entry == "home.scm" {
+			prefix = "lib/home/"
 		}
-		if out != nil {
-			if apply {
-				if err := os.WriteFile(filepath.Join(repo, entry), out, 0o644); err != nil {
-					return err
-				}
+		var group []fileSpec
+		for _, spec := range specs {
+			if strings.HasPrefix(spec.File, prefix) {
+				group = append(group, spec)
 			}
-			written = append(written, entry)
+		}
+		if len(group) > 0 {
+			if err := plan(entry, func(data []byte) ([]byte, error) { return mergeAssembly(data, group) }); err != nil {
+				return err
+			}
 		}
 	}
-	fmt.Printf("%s %d 个文件\n", map[bool]string{true: "已改写", false: "试运行将影响"}[apply], len(written))
-	for _, f := range written {
-		fmt.Println("  " + f)
+	label := "试运行将影响"
+	if apply {
+		if err := config.Write(&config.Repo{Root: repo}, changes, nil); err != nil {
+			return err
+		}
+		label = "已改写"
+	}
+	fmt.Printf("%s %d 个文件\n", label, len(changes))
+	for _, change := range changes {
+		fmt.Println("  " + change.File)
 	}
 	return nil
-}
-
-// parseFile reads and parses one repo file.
-func parseFile(repo, rel string) ([]byte, *sexp.Source, error) {
-	data, err := os.ReadFile(filepath.Join(repo, rel))
-	if err != nil {
-		return nil, nil, err
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		return nil, nil, err
-	}
-	return data, src, nil
 }
 
 // topDefine finds the top-level (define NAME …) form.
 func topDefine(root *sexp.Node, name string) *sexp.Node {
-	for _, child := range root.Children {
-		if child.Kind != sexp.List {
+	var match *sexp.Node
+	for _, child := range root.Forms() {
+		if got, ok := child.DefineName(); !ok || got != name {
 			continue
 		}
-		vals := child.Forms()
-		if len(vals) >= 2 && vals[0].Kind == sexp.Symbol && vals[0].Text == "define" &&
-			vals[1].Kind == sexp.Symbol && vals[1].Text == name {
-			return child
+		forms := child.Forms()
+		if match != nil || !child.IsList("define") || child.Prefix != "" || len(forms) != 3 || forms[1].Kind != sexp.Symbol {
+			return nil
 		}
+		match = child
 	}
-	return nil
+	return match
 }
 
 // docBlock returns the contiguous ;; lines directly above node (the
@@ -198,7 +218,7 @@ func docBlock(data []byte, root, node *sexp.Node) (lines []string, start, end in
 				i = -1
 			}
 		case sexp.Comment:
-			if !strings.HasPrefix(child.Text, ";;") {
+			if !strings.HasPrefix(child.Text, ";;") || strings.HasPrefix(child.Text, ";;;") || len(bytes.TrimSpace(data[lineStart(data, child.Start):child.Start])) != 0 {
 				i = -1
 				break
 			}
@@ -228,7 +248,7 @@ func docBlock(data []byte, root, node *sexp.Node) (lines []string, start, end in
 // nil when the body is a computed block.
 func bodyList(def *sexp.Node) *sexp.Node {
 	forms := def.Forms()
-	if len(forms) == 3 && forms[2].IsList("list") {
+	if len(forms) == 3 && forms[2].IsList("list") && forms[2].Prefix == "" {
 		return forms[2]
 	}
 	return nil
@@ -247,7 +267,7 @@ func insertionPoint(def *sexp.Node) (node *sexp.Node, wrap bool) {
 	}
 	cur := vals[2]
 	for depth := 0; depth < 8; depth++ {
-		if cur.Kind != sexp.List {
+		if cur.Kind != sexp.List || cur.Prefix != "" {
 			return nil, false
 		}
 		inner := cur.Forms()
@@ -263,7 +283,7 @@ func insertionPoint(def *sexp.Node) (node *sexp.Node, wrap bool) {
 			return cur, false
 		case "append":
 			last := inner[len(inner)-1]
-			if last.IsList("list") {
+			if last.IsList("list") && last.Prefix == "" {
 				return last, false
 			}
 			return cur, true
@@ -283,24 +303,10 @@ func lineStart(data []byte, pos int) int {
 	return pos
 }
 
-func columnOf(data []byte, pos int) int {
-	return pos - lineStart(data, pos)
-}
-
-// indent returns the whitespace at the start of pos's line.
-func indentAt(data []byte, pos int) string {
-	ls := lineStart(data, pos)
-	i := ls
-	for i < len(data) && (data[i] == ' ' || data[i] == '\t') {
-		i++
-	}
-	return string(data[ls:i])
-}
-
 // mergeFile performs the merge inside one module file and returns the new
 // bytes, or nil when nothing changed.
-func mergeFile(repo string, spec fileSpec) ([]byte, error) {
-	data, src, err := parseFile(repo, spec.File)
+func mergeFile(data []byte, spec fileSpec) ([]byte, error) {
+	src, err := sexp.Parse(data)
 	if err != nil {
 		return nil, err
 	}
@@ -312,18 +318,24 @@ func mergeFile(repo string, spec fileSpec) ([]byte, error) {
 			return nil, fmt.Errorf("目标集合 %s 不存在", spec.RenameFrom)
 		}
 	}
-	// 新集合：插入到第一个被吸收 define 的注释块之前。
-	var createAt int
-	var createIndent string
-
-	// 收集每个被吸收 define 的内容文本。
-	type chunk struct {
-		name string
-		doc  []string
-		body string // 重新缩进后的条目文本（含条目间 trivia）
+	target, err := sexp.Parse([]byte(spec.Target))
+	if err != nil || len(target.Root.Forms()) != 1 || target.Root.Forms()[0].Kind != sexp.Symbol || target.Root.Forms()[0].Text != spec.Target {
+		return nil, fmt.Errorf("目标名无效: %q", spec.Target)
 	}
-	var chunks []chunk
+	if spec.Target != spec.RenameFrom && src.Root.Define(spec.Target) != nil {
+		return nil, fmt.Errorf("目标名已存在: %s", spec.Target)
+	}
+	if targetDef == nil && len(spec.Absorb) == 0 {
+		return nil, fmt.Errorf("新集合没有吸收项")
+	}
+	firstEdit := -1
+	var items strings.Builder
+	seen := map[string]bool{spec.Target: true, spec.RenameFrom: true}
 	for _, name := range spec.Absorb {
+		if seen[name] {
+			return nil, fmt.Errorf("吸收名重复或与目标重叠: %s", name)
+		}
+		seen[name] = true
 		def := topDefine(src.Root, name)
 		if def == nil {
 			return nil, fmt.Errorf("被吸收 define %s 不存在", name)
@@ -332,53 +344,25 @@ func mergeFile(repo string, spec fileSpec) ([]byte, error) {
 		if lst == nil {
 			return nil, fmt.Errorf("%s 的体不是字面 (list …)，失败关闭", name)
 		}
-		doc, dstart, dend := docBlock(data, src.Root, def)
-		// 提取 list 内层文本：第一个数据节点到 list 闭括号前。
-		var first *sexp.Node
-		for _, c := range lst.Children {
-			if c.Kind != sexp.Whitespace && c.Kind != sexp.Comment && !(c.Kind == sexp.Symbol && c.Text == "list") {
-				first = c
-				break
+		doc, dstart, _ := docBlock(data, src.Root, def)
+		if len(lst.Forms()) < 2 {
+			return nil, fmt.Errorf("%s 的 list 为空", name)
+		}
+		for _, line := range doc {
+			items.WriteString("\n    ;;")
+			if line != "" {
+				items.WriteString(" " + line)
 			}
 		}
-		if first == nil {
-			return nil, fmt.Errorf("%s 的 list 为空，失败关闭", name)
-		}
-		innerStart := first.Start
-		// 内层文本含条目间注释：第一数据节点到闭括号前。
-		closePos := lst.End - 1
-		inner := string(data[innerStart:closePos])
-		inner = strings.TrimRight(inner, " \t\n")
-		// 重新缩进：delta = 目标列(4) − 第一数据节点原列。后续行按 delta 平移。
-		srcCol := columnOf(data, innerStart)
-		delta := 4 - srcCol
-		lines := strings.Split(inner, "\n")
-		for i := 1; i < len(lines); i++ {
-			lines[i] = shiftLine(lines[i], delta)
-		}
-		chunks = append(chunks, chunk{name, doc, strings.Join(lines, "\n")})
-
-		// 删除整个 define 及其注释块：从注释行首（或 define 行首）吃到
-		// define 闭括号后最近的换行（含）。
-		start := def.Start
-		if len(doc) > 0 && dstart < start {
+		items.WriteString("\n    ")
+		items.WriteString(listBody(data, lst))
+		start, end := lineRange(data, def)
+		if len(doc) > 0 {
 			start = dstart
-			_ = dend
-		} else {
-			start = lineStart(data, def.Start)
-		}
-		end := def.End
-		// 吃到行尾换行。
-		for end < len(data) && data[end] != '\n' {
-			end++
-		}
-		if end < len(data) {
-			end++ // 含换行
 		}
 		edits = append(edits, edit{start, end, nil})
-		if createAt == 0 || start < createAt {
-			createAt = start
-			createIndent = ""
+		if firstEdit < 0 || start < edits[firstEdit].start {
+			firstEdit = len(edits) - 1
 		}
 	}
 
@@ -395,154 +379,152 @@ func mergeFile(repo string, spec fileSpec) ([]byte, error) {
 		}
 		// 在插入点闭括号前写入各 chunk；wrap 时新起一个 (list …) 包裹，
 		// 挂在 append 末尾，保持原装配顺序。
-		insertPos := lst.End - 1
-		var text strings.Builder
-		if wrap {
-			text.WriteString("\n   (list")
+		text := items.String()
+		if wrap && text != "" {
+			text = "\n   (list" + text + ")"
 		}
-		for _, ch := range chunks {
-			text.WriteString("\n")
-			for _, line := range ch.doc {
-				if line == "" {
-					text.WriteString("    ;;\n")
-				} else {
-					text.WriteString("    ;; " + line + "\n")
-				}
-			}
-			text.WriteString("    " + ch.body)
-		}
-		if wrap {
-			text.WriteString(")")
-		}
-		edits = append(edits, edit{insertPos, insertPos, []byte(text.String())})
+		edits = append(edits, edit{lst.Close, lst.Close, []byte(text)})
 	} else {
-		// 创建新集合：位置在第一个被吸收 define 原址。
-		var text strings.Builder
-		text.WriteString("(define " + spec.Target + "\n  (list")
-		for i, ch := range chunks {
-			text.WriteString("\n")
-			for _, line := range ch.doc {
-				if line == "" {
-					text.WriteString("    ;;\n")
-				} else {
-					text.WriteString("    ;; " + line + "\n")
-				}
-			}
-			text.WriteString("    " + ch.body)
-			if i == len(chunks)-1 {
-				text.WriteString("))")
-			}
-		}
-		text.WriteString("\n")
-		edits = append(edits, edit{createAt, createAt, []byte(text.String())})
-		_ = createIndent
+		edits[firstEdit].text = []byte("(define " + spec.Target + "\n  (list" + items.String() + "))\n")
 	}
 
-	out := applyEdits(data, edits)
-	// 验证：重新解析必须成功，被吸收符号不再出现，目标符号出现。
-	if _, err := sexp.Parse(out); err != nil {
-		return nil, fmt.Errorf("合并后解析失败: %w", err)
-	}
-	for _, name := range spec.Absorb {
-		if bytes.Contains(out, []byte("(define "+name)) {
-			return nil, fmt.Errorf("合并后 %s 的定义仍在", name)
-		}
-	}
-	if !bytes.Contains(out, []byte("(define "+spec.Target)) {
-		return nil, fmt.Errorf("合并后目标集合 %s 不存在", spec.Target)
-	}
-	return out, nil
-}
-
-// shiftLine moves a continuation line by delta columns: positive adds
-// spaces, negative strips up to -delta leading spaces.
-func shiftLine(line string, delta int) string {
-	if delta > 0 {
-		return strings.Repeat(" ", delta) + line
-	}
-	strip := -delta
-	i := 0
-	for i < len(line) && i < strip && line[i] == ' ' {
-		i++
-	}
-	return line[i:]
-}
-
-func applyEdits(data []byte, edits []edit) []byte {
-	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := bytes.Clone(data)
-	for _, e := range edits {
-		out = append(out[:e.start], append(bytes.Clone(e.text), out[e.end:]...)...)
-	}
-	return out
-}
-
-// mergeAssembly rewrites config.scm / home.scm: absorbed symbols leave the
-// append list. When the merge renamed an existing collection the renamed
-// line already carries the target name, so absorbed lines are just deleted;
-// when the target is a new define the file's first absorbed symbol's line
-// becomes the target line.
-func mergeAssembly(repo, entry string, specs []fileSpec) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(repo, entry))
+	out, err := applyEdits(data, edits)
 	if err != nil {
 		return nil, err
 	}
-	type op struct {
-		symbol  string
-		replace string // "" = 删除整行
+	parsed, err := sexp.Parse(out)
+	if err != nil {
+		return nil, err
 	}
-	var ops []op
-	wantPrefix := "lib/system/"
-	if entry == "home.scm" {
-		wantPrefix = "lib/home/"
-	}
-	for _, spec := range specs {
-		if !strings.HasPrefix(spec.File, wantPrefix) {
-			continue
+	for _, name := range spec.Absorb {
+		if parsed.Root.Define(name) != nil {
+			return nil, fmt.Errorf("合并后 %s 的定义仍在", name)
 		}
-		if spec.RenameFrom != "" {
-			if spec.RenameFrom != spec.Target {
-				ops = append(ops, op{spec.RenameFrom, spec.Target})
-			}
-			for _, name := range spec.Absorb {
-				ops = append(ops, op{name, ""})
-			}
+	}
+	if topDefine(parsed.Root, spec.Target) == nil {
+		return nil, fmt.Errorf("合并后目标集合 %s 不存在", spec.Target)
+	}
+
+	return out, nil
+}
+
+// lineRange includes leading indentation and the newline only when those
+// bytes contain no other form or trailing comment.
+func lineRange(data []byte, n *sexp.Node) (int, int) {
+	start, end := lineStart(data, n.Start), n.End
+	if len(bytes.TrimSpace(data[start:n.Start])) != 0 {
+		start = n.Start
+	}
+	tail := data[end:]
+	if i := bytes.IndexByte(tail, '\n'); i >= 0 && len(bytes.TrimSpace(tail[:i])) == 0 {
+		end += i + 1
+	}
+	return start, end
+}
+
+// Retain each form verbatim. Layout between items may change, but a newline
+// in a string, here-document or block comment belongs to the item's source.
+func listBody(data []byte, lst *sexp.Node) string {
+	rest := lst.Children
+	head := lst.Forms()[0]
+	for len(rest) > 0 && rest[0].Start < head.End {
+		rest = rest[1:]
+	}
+	for len(rest) > 0 && rest[0].Kind == sexp.Whitespace {
+		rest = rest[1:]
+	}
+	for len(rest) > 0 && rest[len(rest)-1].Kind == sexp.Whitespace {
+		rest = rest[:len(rest)-1]
+	}
+	var text strings.Builder
+	for _, n := range rest {
+		if n.Kind == sexp.Whitespace && strings.Contains(n.Text, "\n") {
+			text.WriteString(strings.Repeat("\n", strings.Count(n.Text, "\n")) + "    ")
 		} else {
-			for i, name := range spec.Absorb {
-				if i == 0 {
-					ops = append(ops, op{name, spec.Target})
-				} else {
-					ops = append(ops, op{name, ""})
-				}
-			}
+			text.Write(data[n.Start:n.End])
 		}
 	}
-	lines := strings.Split(string(data), "\n")
-	for _, o := range ops {
-		done := false
-		for i, ln := range lines {
-			if strings.TrimSpace(ln) != o.symbol {
+	if last := rest[len(rest)-1]; last.Kind == sexp.Comment && strings.HasPrefix(last.Text, ";") {
+		text.WriteByte('\n')
+	}
+	return text.String()
+}
+
+func applyEdits(data []byte, edits []edit) ([]byte, error) {
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start < edits[j].start })
+	var out bytes.Buffer
+	pos := 0
+	for _, e := range edits {
+		if e.start < pos || e.end < e.start || e.end > len(data) {
+			return nil, fmt.Errorf("编辑区间重叠或越界: %d..%d", e.start, e.end)
+		}
+		out.Write(data[pos:e.start])
+		out.Write(e.text)
+		pos = e.end
+	}
+	out.Write(data[pos:])
+	return out.Bytes(), nil
+}
+
+// Only adjacent append arguments can be folded together without moving
+// unrelated services. Ignore quoted data and require a unique occurrence.
+func mergeAssembly(data []byte, specs []fileSpec) ([]byte, error) {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	type argument struct {
+		node, parent *sexp.Node
+		index        int
+	}
+	byName := map[string][]argument{}
+	var scan func(*sexp.Node)
+	scan = func(n *sexp.Node) {
+		if n.Kind != sexp.File && (n.Kind != sexp.List || n.Prefix != "" || n.IsList("quote") || n.IsList("quasiquote")) {
+			return
+		}
+		forms := n.Forms()
+		for i, child := range forms {
+			if n.IsList("append") && i > 0 && child.Kind == sexp.Symbol {
+				byName[child.Text] = append(byName[child.Text], argument{child, n, i})
+			}
+			scan(child)
+		}
+	}
+	scan(src.Root)
+	var edits []edit
+	for _, spec := range specs {
+		names := spec.Absorb
+		if spec.RenameFrom != "" {
+			names = append([]string{spec.RenameFrom}, names...)
+		}
+		var first argument
+		for i, name := range names {
+			refs := byName[name]
+			if len(refs) != 1 {
+				return nil, fmt.Errorf("需要唯一的 append 装配项 %s，找到 %d 处", name, len(refs))
+			}
+			ref := refs[0]
+			if i == 0 {
+				first = ref
+				if name != spec.Target {
+					edits = append(edits, edit{ref.node.Start, ref.node.End, []byte(spec.Target)})
+				}
 				continue
 			}
-			if o.replace == "" {
-				lines = append(lines[:i], lines[i+1:]...)
-			} else {
-				indent := ln[:len(ln)-len(strings.TrimLeft(ln, " \t"))]
-				lines[i] = indent + o.replace
+			if ref.parent != first.parent || ref.index != first.index+i {
+				return nil, fmt.Errorf("装配项 %s 未按规格相邻排列", name)
 			}
-			done = true
-			break
-		}
-		if !done {
-			return nil, fmt.Errorf("装配行里找不到符号 %s", o.symbol)
+			start, end := lineRange(data, ref.node)
+			edits = append(edits, edit{start, end, nil})
 		}
 	}
-	out := []byte(strings.Join(lines, "\n"))
-	if bytes.Equal(out, data) {
-		return nil, nil
+	out, err := applyEdits(data, edits)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := sexp.Parse(out); err != nil {
-		return nil, fmt.Errorf("改写后解析失败: %w", err)
+		return nil, err
 	}
 	return out, nil
 }
