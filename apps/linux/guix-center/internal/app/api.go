@@ -57,7 +57,7 @@ type App struct {
 	model            *config.Model
 	snapshot         *guixstate.Snapshot
 	pending          deploy.Pending
-	jobs             map[string]*Job
+	jobs             []*Job
 	cancels          map[string]func()
 	branch           string
 	gitStatus        []deploy.GitStatusEntry
@@ -69,7 +69,6 @@ type App struct {
 	lastPackages     catalog.Page[catalog.Package]
 	lastServices     catalog.Page[catalog.Service]
 	lastChannels     catalog.Page[catalog.Channel]
-	tracker          jobTracker
 	indexes          []*channeldb.Index
 	kernels          []string
 	firmwares        []string

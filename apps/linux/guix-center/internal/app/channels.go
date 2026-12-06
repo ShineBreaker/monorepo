@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/shinebreaker/guix-center/internal/atomicfile"
@@ -30,13 +31,13 @@ func (a *App) PullChannels() (string, error) {
 		return "", fmt.Errorf("仓库没有 channels.scm: %w", errs.ErrNotFound)
 	}
 	argv := []string{guixstate.GuixPath(), "pull", "-C", repo.Channels}
-	return a.start("更新频道", false, func(ctx context.Context) error {
-		out, err := a.deployRunner().Run(ctx, "更新频道", repo.Root, argv)
-		if err := firstErr(err, out.Err); err != nil {
+	return a.start("更新频道", false, func(ctx context.Context, out io.Writer) error {
+		result, err := a.deployRunner(out).Run(ctx, "更新频道", repo.Root, argv)
+		if err := firstErr(err, result.Err); err != nil {
 			return err
 		}
-		if out.ExitCode != 0 {
-			return fmt.Errorf("guix pull 退出码 %d", out.ExitCode)
+		if result.ExitCode != 0 {
+			return fmt.Errorf("guix pull 退出码 %d", result.ExitCode)
 		}
 		a.GitStatus()
 		return nil
@@ -61,7 +62,7 @@ func (a *App) LockChannels() error {
 	if rel == "" {
 		rel = "channel.lock"
 	}
-	return a.startSync("锁定频道", func(ctx context.Context) error {
+	return a.beginJob("锁定频道", false).run(func(ctx context.Context, _ io.Writer) error {
 		out, result, err := a.runner.Run(ctx, exec.Job{
 			Title: "锁定频道",
 			Dir:   repo.Root,
@@ -100,29 +101,14 @@ func (a *App) LockChannels() error {
 // LocateUpdate runs guix locate --update: the locate database refreshes so
 // the file search finds freshly installed files. Per-user, unprivileged.
 func (a *App) LocateUpdate() (string, error) {
-	return a.start("更新 locate 数据库", false, func(ctx context.Context) error {
-		out, err := a.deployRunner().Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
-		if err := firstErr(err, out.Err); err != nil {
+	return a.start("更新 locate 数据库", false, func(ctx context.Context, out io.Writer) error {
+		result, err := a.deployRunner(out).Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
+		if err := firstErr(err, result.Err); err != nil {
 			return err
 		}
-		if out.ExitCode != 0 {
-			return fmt.Errorf("guix locate 退出码 %d", out.ExitCode)
+		if result.ExitCode != 0 {
+			return fmt.Errorf("guix locate 退出码 %d", result.ExitCode)
 		}
 		return nil
 	}), nil
-}
-
-// startSync runs fn on a goroutine like start but returns after it ends.
-// Short actions whose result is a file write use it: the caller gets the
-// real error instead of a fire-and-forget job id.
-func (a *App) startSync(title string, fn func(ctx context.Context) error) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	j := a.startJob(title, false, cancel)
-	err := fn(ctx)
-	state := "done"
-	if err != nil {
-		state = "failed"
-	}
-	a.finishJob(j, state, err, "")
-	return err
 }

@@ -40,7 +40,6 @@ func settingsPath() string {
 // New makes an App with its settings loaded and its runners made.
 func New() *App {
 	a := &App{
-		jobs:     map[string]*Job{},
 		cancels:  map[string]func(){},
 		settings: defaultSettings(),
 	}
@@ -852,27 +851,6 @@ func (a *App) Plan() deploy.Plan {
 		}
 	}
 	return plan
-}
-
-// Jobs lists the jobs of this session, newest first.
-func (a *App) Jobs() []*Job {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]*Job, 0, len(a.jobs))
-	for _, j := range a.jobs {
-		out = append(out, j)
-	}
-	return out
-}
-
-// Cancel interrupts a job.
-func (a *App) Cancel(id string) {
-	a.mu.Lock()
-	cancel := a.cancels[id]
-	a.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
 }
 
 // emit hands an event to the window from any goroutine.

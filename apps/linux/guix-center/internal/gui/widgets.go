@@ -164,7 +164,7 @@ func (s *Shell) jobPanel(c *ui.Context, job *JobLine) {
 	t := c.Theme()
 	p := paletteOf(c)
 	open := &s.jobOpen
-	onCancel := s.cancelJob
+	cancel, canCancel := s.src.(interface{ Cancel(id string) })
 	if s.logs == nil {
 		s.logs = newLogView()
 	}
@@ -187,8 +187,8 @@ func (s *Shell) jobPanel(c *ui.Context, job *JobLine) {
 			}
 			ui.Row(c).Grow(1)
 			if job.State == "running" {
-				if textButton(c, locales.ActionCancel()).Clicked() && onCancel != nil {
-					onCancel()
+				if textButton(c, locales.ActionCancel()).Clicked() && canCancel {
+					cancel.Cancel(job.ID)
 				}
 			}
 			if textButton(c, map[bool]string{true: locales.JobHide(), false: locales.JobShow()}[*open]).Clicked() {

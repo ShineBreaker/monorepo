@@ -1348,14 +1348,7 @@ func (s AppSource) Jobs() []JobLine {
 	return out
 }
 
-func (s AppSource) Cancel(title string) {
-	for _, j := range s.App.Jobs() {
-		if j.Title == title {
-			s.App.Cancel(j.ID)
-			return
-		}
-	}
-}
+func (s AppSource) Cancel(id string) { s.App.Cancel(id) }
 
 // UpdateSettings 改写并保存设置。
 func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {

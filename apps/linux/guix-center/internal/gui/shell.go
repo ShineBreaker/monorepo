@@ -362,14 +362,6 @@ func (s *Shell) currentJob() *JobLine {
 	return s.job
 }
 
-func (s *Shell) cancelJob() {
-	if c, ok := s.src.(interface{ Cancel(title string) }); ok {
-		if j := s.currentJob(); j != nil {
-			c.Cancel(j.Title)
-		}
-	}
-}
-
 // OnEvent is called on the main thread for every event of the app layer;
 // the pages read the source again on their next frame, so most events
 // need nothing here. Errors are kept for the status bar.

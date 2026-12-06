@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"io"
 	"sync"
 	"time"
 
@@ -116,10 +117,10 @@ func (a *App) RunPluginAction(id, action string, args map[string]any) error {
 	if repo != nil {
 		root = repo.Root
 	}
-	a.start("插件 "+p.Title.Text(p.ID)+": "+action, false, func(ctx context.Context) error {
+	a.start("插件 "+p.Title.Text(p.ID)+": "+action, false, func(ctx context.Context, out io.Writer) error {
 		lock.Lock()
 		defer lock.Unlock()
-		err := plugin.Run(ctx, p, action, args, root, &a.tracker)
+		err := plugin.Run(ctx, p, action, args, root, out)
 		a.RefreshPlugins()
 		return err
 	})
