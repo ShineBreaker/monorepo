@@ -34,6 +34,7 @@ type configState struct {
 	expandedService string
 	showAllInputs   bool
 	listInputs      map[string]string
+	docEditing      map[string]bool
 	snippetOpen     bool
 	snippetColl     string
 	snippetField    string
@@ -528,7 +529,9 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 		})
 		ui.Column(c).FillWidth().Padding(cardPadding, cardPadding, cardPadding, cardPadding).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				chip(c, locales.LayerName(col.Layer), "")
+				if col.Layer != "" {
+					chip(c, locales.LayerName(col.Layer), "")
+				}
 				// ICU select 的臂名不许连字符：file-systems/modify-services
 				// 这类复合 Kind 归一化成连写再查。
 				chip(c, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")), "")
@@ -565,6 +568,10 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 	if !titleKind {
 		key = collID + "#docB"
 	}
+	editKey := key + "#editing"
+	if s.config.docEditing == nil {
+		s.config.docEditing = map[string]bool{}
+	}
 	if !editable {
 		if text == "" && !titleKind {
 			return
@@ -587,10 +594,41 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 	if _, ok := s.config.listInputs[key]; !ok {
 		s.config.listInputs[key] = text
 	}
+	if !s.config.docEditing[editKey] {
+		// 非编辑态：普通文本，双击进入编辑。空文档显示占位提示，
+		// 占位文字本身双击也进入编辑；单击不做任何事。
+		label := text
+		if label == "" {
+			label = locales.DocTitlePlaceholder()
+			if !titleKind {
+				label = locales.DocBodyPlaceholder()
+			}
+			if titleKind && fallback != "" {
+				label = fallback
+			}
+		}
+		row := ui.Row(c).FillWidth().MinHeight(4)
+		row.Children(func() {
+			txt := ui.Text(c, label).FontSize(size)
+			if bold {
+				txt.Bold()
+			} else {
+				txt.TextColor(t.TextMuted).Wrap()
+			}
+		})
+		if row.DoubleClicked() {
+			s.config.docEditing[editKey] = true
+			// 占位进入编辑时输入框从空开始，不把占位文字写进去。
+			if text == "" {
+				s.config.listInputs[key] = ""
+			} else {
+				s.config.listInputs[key] = text
+			}
+		}
+		return
+	}
+	// 编辑态：无边框输入框，Enter 提交写回注释块，Escape 放弃。
 	value := s.config.listInputs[key]
-	// 无边框输入框就是文档行本身：占位符提示这是可编辑的标题或正文，
-	// Enter 提交写回注释块。不用 EditableText：空文档时它没有可点击的
-	// 文本，「添加说明」这条路径就不存在。
 	placeholder := locales.DocTitlePlaceholder()
 	if !titleKind {
 		placeholder = locales.DocBodyPlaceholder()
@@ -609,7 +647,12 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 	}
 	if input.Submitted() {
 		s.config.listInputs[key] = value
+		delete(s.config.docEditing, editKey)
 		s.commitDoc(collID)
+	}
+	if input.Shortcut(0, ui.KeyEscape) {
+		delete(s.config.docEditing, editKey)
+		delete(s.config.listInputs, key)
 	}
 }
 
@@ -909,12 +952,21 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	ui.Box(c).Grow(1).Margin(4).Radius(cardRadius).Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Children(func() {
 		ui.Column(c).FillWidth().Padding(8, 12, 6, 12).Gap(4).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-				if src := s.src.PackageIcon(it.Text); src != nil {
-					ui.Image(c, src).Width(32).Height(32).Shrink(0)
+				src, origin := s.src.PackageIconInfo(it.Text)
+				if src != nil {
+					img := ui.Image(c, src).Width(32).Height(32).Shrink(0)
+					// 调试模式下鼠标指向图标显示来源（本地解析链或网络地址），
+					// 排查「为什么这个包是通用图标」用。
+					if s.debug.On && origin != "" {
+						img.Tooltip(origin)
+					}
 				} else {
-					ui.Box(c).Width(32).Height(32).Shrink(0).Radius(controlRadius).Background(p.SurfaceContainerHigh).Center().Children(func() {
+					box := ui.Box(c).Width(32).Height(32).Shrink(0).Radius(controlRadius).Background(p.SurfaceContainerHigh).Center().Children(func() {
 						ui.Icon(c, iconBox).FontSize(16).TextColor(t.TextMuted)
 					})
+					if s.debug.On {
+						box.Tooltip("没有图标：本地查找链落空，上游主页无可用图标")
+					}
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
@@ -1020,30 +1072,56 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							ui.Text(c, it.Text).SingleLine()
 						})
 					} else if col.Kind == "strings" {
-						// 字符串清单条目行内直编：输入框就是条目本身，
-						// Enter 提交写回；上下箭头在同一清单内搬移顺序
-						// （内核参数的顺序是有语义的）。
-						ui.Column(c).Grow(1).Gap(1).Children(func() {
-							if s.config.listInputs == nil {
-								s.config.listInputs = map[string]string{}
-							}
-							inputKey := col.ID + "#ci" + itoa(it.Index)
-							if _, ok := s.config.listInputs[inputKey]; !ok {
-								s.config.listInputs[inputKey] = it.Text
-							}
-							v := s.config.listInputs[inputKey]
-							input := ui.TextInputBase(c, &v).FontSize(13)
-							if input.Changed() {
-								s.config.listInputs[inputKey] = v
-							}
-							if input.Submitted() {
-								s.config.listInputs[inputKey] = v
-								s.commitCollectionItem(col.ID, it.Index, inputKey)
-							}
-							if it.Note != "" {
-								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
-							}
-						})
+						// 字符串清单条目双击进入行内编辑，Enter 提交写回、
+						// Escape 放弃；上下箭头在同一清单内搬移顺序
+						// （内核参数的顺序是有语义的）。平时是普通文本，
+						// 单击不进入编辑。
+						inputKey := col.ID + "#ci" + itoa(it.Index)
+						editKey := inputKey + "#editing"
+						if s.config.listInputs == nil {
+							s.config.listInputs = map[string]string{}
+						}
+						if s.config.docEditing == nil {
+							s.config.docEditing = map[string]bool{}
+						}
+						if s.config.docEditing[editKey] {
+							ui.Column(c).Grow(1).Gap(1).Children(func() {
+								if _, ok := s.config.listInputs[inputKey]; !ok {
+									s.config.listInputs[inputKey] = it.Text
+								}
+								v := s.config.listInputs[inputKey]
+								input := ui.TextInputBase(c, &v).FontSize(13)
+								if input.Changed() {
+									s.config.listInputs[inputKey] = v
+								}
+								if input.Submitted() {
+									s.config.listInputs[inputKey] = v
+									delete(s.config.docEditing, editKey)
+									s.commitCollectionItem(col.ID, it.Index, inputKey)
+								}
+								if input.Shortcut(0, ui.KeyEscape) {
+									delete(s.config.docEditing, editKey)
+									delete(s.config.listInputs, inputKey)
+								}
+								if it.Note != "" {
+									ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
+								}
+							})
+						} else {
+							ui.Column(c).Grow(1).Gap(1).Children(func() {
+								row := ui.Row(c).FillWidth().MinHeight(4)
+								row.Children(func() {
+									ui.Text(c, it.Text)
+								})
+								if row.DoubleClicked() {
+									s.config.docEditing[editKey] = true
+									s.config.listInputs[inputKey] = it.Text
+								}
+								if it.Note != "" {
+									ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
+								}
+							})
+						}
 						if textButton(c, "↑").Clicked() {
 							s.moveCollectionItem(col.ID, it.Index, it.Index-1)
 						}

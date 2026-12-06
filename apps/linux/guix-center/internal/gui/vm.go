@@ -375,6 +375,9 @@ type Source interface {
 	// PackageIcon is the app's icon from the freedesktop lookup chain,
 	// nil for packages without one: the generic glyph shows instead.
 	PackageIcon(name string) ui.ImageSource
+	// PackageIconInfo reports the icon and where it came from, for the
+	// debug tooltip. Origin is "" while there is no icon.
+	PackageIconInfo(name string) (src ui.ImageSource, origin string)
 	// PackageSynopsis is the one-line pitch the channel index knows.
 	PackageSynopsis(name string) string
 }

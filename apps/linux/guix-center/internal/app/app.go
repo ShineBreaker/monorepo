@@ -834,6 +834,14 @@ func (a *App) emit(e Event) {
 	}
 }
 
+// EmitSnapshotReady posts a SnapshotReady event for a UI-level state
+// change outside the app layer itself: the icon cache filling in is the
+// one current use. It exists so the GUI does not reach into emit, which
+// is otherwise the app layer's own plumbing.
+func (a *App) EmitSnapshotReady() {
+	a.emit(Event{Kind: SnapshotReady})
+}
+
 // bundleExpandPath is where the expanded entry goes for a repository.
 func bundleExpandPath(repo *config.Repo) string {
 	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))
