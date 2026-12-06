@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -471,7 +472,17 @@ func (s *Shell) applySnippet() {
 	case s.config.snippetSvcColl != "":
 		err = a.ReplaceServiceConfigPairValue(s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair, s.config.snippetText)
 	default:
-		err = a.ReplaceSnippet(s.config.snippetColl, s.config.snippetText)
+		// define 名变了不是错误，是改名意图：先弹确认窗说明
+		// 会同步重写所有引用，确认后再写入。
+		if name, nerr := config.SnippetDefineName(s.config.snippetText); nerr == nil {
+			if cur := s.collectionDefine(s.config.snippetColl); cur != "" && name != cur {
+				s.config.renameOld = cur
+				s.config.renameNew = name
+				s.config.renameOpen = true
+				return
+			}
+		}
+		err = a.ReplaceSnippetRenaming(s.config.snippetColl, s.config.snippetText)
 	}
 	if err != nil {
 		s.config.snippetErr = err.Error()
@@ -479,6 +490,41 @@ func (s *Shell) applySnippet() {
 	}
 	s.config.snippetErr = ""
 	s.config.snippetOpen = false
+}
+
+// collectionDefine 查集合当前的 define 名；查不到返回空串，
+// 改名检测退化为普通替换。
+func (s *Shell) collectionDefine(collID string) string {
+	for _, col := range s.src.Collections() {
+		if col.ID == collID {
+			return col.Define
+		}
+	}
+	return ""
+}
+
+// renameDialog 确认 define 改名：片段里的名字与原名不同时弹出，
+// 说明所有引用会被同步重写。
+func (s *Shell) renameDialog(c *ui.Context) {
+	if !s.config.renameOpen {
+		return
+	}
+	switch ui.AlertDialog(c, &s.config.renameOpen,
+		locales.RenameTitle(s.config.renameOld, s.config.renameNew),
+		locales.RenameMessage(),
+		locales.PasswordCancel(), locales.RenameConfirm()) {
+	case 1:
+		a := s.act()
+		if a == nil {
+			return
+		}
+		if err := a.ReplaceSnippetRenaming(s.config.snippetColl, s.config.snippetText); err != nil {
+			s.config.snippetErr = err.Error()
+			return
+		}
+		s.config.snippetErr = ""
+		s.config.snippetOpen = false
+	}
 }
 
 // gitInitDialog 在非 git 仓库打开后提示一次：编辑历史依赖 git 快照链，

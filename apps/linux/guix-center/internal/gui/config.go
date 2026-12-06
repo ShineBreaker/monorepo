@@ -38,6 +38,9 @@ type configState struct {
 	docEditing      map[string]bool
 	snippetOpen     bool
 	snippetColl     string
+	renameOpen      bool
+	renameOld       string
+	renameNew       string
 	snippetField    string
 	snippetSvcColl  string
 	snippetSvcIndex int

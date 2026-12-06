@@ -499,6 +499,9 @@ type Actions interface {
 	ReplaceSnippet(collID, text string) error
 	// FormatDefine reformats a collection's define in place.
 	FormatDefine(collID string) error
+	// ReplaceSnippetRenaming replaces the define source, renaming across
+	// the repository when the snippet's define name changed.
+	ReplaceSnippetRenaming(collID, text string) error
 	// FormatFiles reformats every managed file; skipped names come back.
 	FormatFiles() ([]string, error)
 	// ReplaceFieldSnippet replaces one field's value byte range.

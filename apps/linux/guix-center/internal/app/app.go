@@ -641,6 +641,37 @@ func (a *App) FormatFiles() ([]string, error) {
 	return skipped, a.apply(changes, nil)
 }
 
+// ReplaceSnippetRenaming 用编辑后的 define 替换集合源码；片段里的 define
+// 名与原名不同时先经 RenameDefine 改名并同步重写所有引用，再替换 define
+// 本体，两步各入历史。调用方负责在改名前向用户确认——改名会跨文件重写
+// 引用，不是单点编辑。新名冲突或非法时 rename 的校验在 config 层失败关闭，
+// 写入不发生。
+func (a *App) ReplaceSnippetRenaming(collID, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	col, err := m.Collection(collID)
+	if err != nil {
+		return err
+	}
+	newName, err := config.SnippetDefineName(text)
+	if err != nil {
+		return err
+	}
+	if newName != col.Define {
+		if err := a.apply(m.RenameDefine(col.File, col.Define, newName)); err != nil {
+			return err
+		}
+		m = a.Model()
+		if m == nil {
+			return errs.ErrNotFound
+		}
+		collID = col.File + "#" + newName
+	}
+	return a.apply(m.ReplaceSnippet(collID, text))
+}
+
 // ReplaceFieldSnippet 替换一个字段的值区间；校验在 config 层。
 func (a *App) ReplaceFieldSnippet(fieldID, text string) error {
 	m := a.Model()

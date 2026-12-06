@@ -200,6 +200,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.landingDialog(c)
 			s.rollbackDialog(c)
 					s.formatAllDialog(c)
+					s.renameDialog(c)
 			s.restoreDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)

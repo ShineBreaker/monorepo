@@ -410,6 +410,36 @@ func (msgs Messages) FormatAllConfirm() string {
 	return Catalog.Format(msgs.locale, "formatAllConfirm", nil)
 }
 
+// RenameTitle says "将 {old} 改名为 {new}？"
+// in the language the app shows.
+func RenameTitle(old string, new string) string { return In(i18n.Locale()).RenameTitle(old, new) }
+
+// RenameTitle says "将 {old} 改名为 {new}？"
+// in the language of msgs.
+func (msgs Messages) RenameTitle(old string, new string) string {
+	return Catalog.Format(msgs.locale, "renameTitle", map[string]any{"old": old, "new": new})
+}
+
+// RenameMessage says "改名会同步重写仓库中所有引用这个 define …"
+// in the language the app shows.
+func RenameMessage() string { return In(i18n.Locale()).RenameMessage() }
+
+// RenameMessage says "改名会同步重写仓库中所有引用这个 define …"
+// in the language of msgs.
+func (msgs Messages) RenameMessage() string {
+	return Catalog.Format(msgs.locale, "renameMessage", nil)
+}
+
+// RenameConfirm says "同步改名"
+// in the language the app shows.
+func RenameConfirm() string { return In(i18n.Locale()).RenameConfirm() }
+
+// RenameConfirm says "同步改名"
+// in the language of msgs.
+func (msgs Messages) RenameConfirm() string {
+	return Catalog.Format(msgs.locale, "renameConfirm", nil)
+}
+
 // ActionViewSnippet says "代码片段"
 // in the language the app shows.
 //

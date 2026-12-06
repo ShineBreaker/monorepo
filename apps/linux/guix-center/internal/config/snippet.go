@@ -73,6 +73,32 @@ func (m *Model) replaceSnippet(collID, text string) ([]Change, error) {
 	return []Change{change}, nil
 }
 
+// SnippetDefineName parses an edited snippet and returns the name of its
+// single top-level define. It is the validation half of ReplaceSnippet
+// without the same-name rule, so callers can tell a rename apart from a
+// broken shape before deciding what to do.
+func SnippetDefineName(text string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("片段为空: %w", errs.ErrValidation)
+	}
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("片段无法解析（括号或引号不平衡）: %v: %w", err, errs.ErrValidation)
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 {
+		return "", fmt.Errorf("片段必须恰好一个顶层 define（当前 %d 个 form）: %w", len(forms), errs.ErrValidation)
+	}
+	if forms[0].Kind != sexp.List || forms[0].Head() != "define" {
+		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
+	}
+	name, ok := defineName(forms[0])
+	if !ok {
+		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
+	}
+	return name, nil
+}
+
 // validateSnapshot checks the edited source of one define: it must parse,
 // hold exactly one top-level form, and that form must be a define with the
 // same name, so references into the define stay valid.

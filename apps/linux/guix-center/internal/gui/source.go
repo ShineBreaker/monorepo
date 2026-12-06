@@ -1613,6 +1613,11 @@ func (s AppSource) ReplaceSnippet(collID, text string) error {
 	return s.App.ReplaceSnippet(collID, text)
 }
 
+// ReplaceSnippetRenaming 替换片段并允许改名。
+func (s AppSource) ReplaceSnippetRenaming(collID, text string) error {
+	return s.App.ReplaceSnippetRenaming(collID, text)
+}
+
 // FormatDefine 格式化集合 define。
 func (s AppSource) FormatDefine(collID string) error {
 	return s.App.FormatDefine(collID)
