@@ -96,7 +96,7 @@ func (m *Model) sortItems(collID string, kind SortKeyKind, descending bool, time
 	}
 	fm := m.Files[col.File]
 	if fm == nil {
-		return nil, errs.ErrNotFound
+		return nil, fmt.Errorf("集合的文件 %s 不在模型里: %w", col.File, errs.ErrNotFound)
 	}
 	data := fm.Data
 	// 树用模型加载时的解析：col.Node 与各条目节点同属一棵树，
@@ -116,11 +116,11 @@ func (m *Model) sortItems(collID string, kind SortKeyKind, descending bool, time
 			node = col.Items[i].Node
 		}
 		if node == nil {
-			return nil, errs.ErrNotFound
+			return nil, fmt.Errorf("第 %d 项没有语法树节点，集合形状不可排序: %w", i, errs.ErrUnsupportedShape)
 		}
 		p := parentOf(col.Node, node)
 		if p == nil {
-			return nil, errs.ErrNotFound
+			return nil, fmt.Errorf("第 %d 项不在集合定义的语法树内（let/map 等计算形状），排序失败关闭: %w", i, errs.ErrUnsupportedShape)
 		}
 		if parent == nil {
 			parent = p
