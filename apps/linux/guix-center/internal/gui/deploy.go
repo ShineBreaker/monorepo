@@ -381,6 +381,13 @@ func (s *Shell) tabMaintenance(c *ui.Context) {
 			}
 		})
 	})
+	card(c, locales.SectionFormat(), locales.FormatHint(), func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if tonalButton(c, locales.ActionFormatAll()).Clicked() {
+				s.formatAllOpen = true
+			}
+		})
+	})
 }
 
 func itoa(n int) string {

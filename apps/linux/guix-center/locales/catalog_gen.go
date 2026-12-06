@@ -310,6 +310,106 @@ func (msgs Messages) ActionSnippetApply() string {
 	return Catalog.Format(msgs.locale, "actionSnippetApply", nil)
 }
 
+// ActionFormat says "格式化"
+// in the language the app shows.
+func ActionFormat() string { return In(i18n.Locale()).ActionFormat() }
+
+// ActionFormat says "格式化"
+// in the language of msgs.
+func (msgs Messages) ActionFormat() string {
+	return Catalog.Format(msgs.locale, "actionFormat", nil)
+}
+
+// FormatSkipped says "部分文件解析失败已跳过：{names}"
+// in the language the app shows.
+func FormatSkipped(names string) string { return In(i18n.Locale()).FormatSkipped(names) }
+
+// FormatSkipped says "部分文件解析失败已跳过：{names}"
+// in the language of msgs.
+func (msgs Messages) FormatSkipped(names string) string {
+	return Catalog.Format(msgs.locale, "formatSkipped", map[string]any{"names": names})
+}
+
+// SectionFormat says "代码格式化"
+// in the language the app shows.
+func SectionFormat() string { return In(i18n.Locale()).SectionFormat() }
+
+// SectionFormat says "代码格式化"
+// in the language of msgs.
+func (msgs Messages) SectionFormat() string {
+	return Catalog.Format(msgs.locale, "sectionFormat", nil)
+}
+
+// FormatHint says "按 guix read-print …"
+// in the language the app shows.
+func FormatHint() string { return In(i18n.Locale()).FormatHint() }
+
+// FormatHint says "按 guix read-print …"
+// in the language of msgs.
+func (msgs Messages) FormatHint() string {
+	return Catalog.Format(msgs.locale, "formatHint", nil)
+}
+
+// ActionFormatAll says "格式化所有文件"
+// in the language the app shows.
+func ActionFormatAll() string { return In(i18n.Locale()).ActionFormatAll() }
+
+// ActionFormatAll says "格式化所有文件"
+// in the language of msgs.
+func (msgs Messages) ActionFormatAll() string {
+	return Catalog.Format(msgs.locale, "actionFormatAll", nil)
+}
+
+// FieldAutoFormat says "应用前自动格式化"
+// in the language the app shows.
+func FieldAutoFormat() string { return In(i18n.Locale()).FieldAutoFormat() }
+
+// FieldAutoFormat says "应用前自动格式化"
+// in the language of msgs.
+func (msgs Messages) FieldAutoFormat() string {
+	return Catalog.Format(msgs.locale, "fieldAutoFormat", nil)
+}
+
+// FieldAutoFormatHint says "在代码片段编辑器点「应用」时先用格式化器规整文本；只重排缩进与换行，不改内容。"
+// in the language the app shows.
+func FieldAutoFormatHint() string { return In(i18n.Locale()).FieldAutoFormatHint() }
+
+// FieldAutoFormatHint says "在代码片段编辑器点「应用」时先用格式化器规整文本；只重排缩进与换行，不改内容。"
+// in the language of msgs.
+func (msgs Messages) FieldAutoFormatHint() string {
+	return Catalog.Format(msgs.locale, "fieldAutoFormatHint", nil)
+}
+
+// FormatAllTitle says "格式化所有文件？"
+// in the language the app shows.
+func FormatAllTitle() string { return In(i18n.Locale()).FormatAllTitle() }
+
+// FormatAllTitle says "格式化所有文件？"
+// in the language of msgs.
+func (msgs Messages) FormatAllTitle() string {
+	return Catalog.Format(msgs.locale, "formatAllTitle", nil)
+}
+
+// FormatAllMessage says "…"
+// in the language the app shows.
+func FormatAllMessage() string { return In(i18n.Locale()).FormatAllMessage() }
+
+// FormatAllMessage says "…"
+// in the language of msgs.
+func (msgs Messages) FormatAllMessage() string {
+	return Catalog.Format(msgs.locale, "formatAllMessage", nil)
+}
+
+// FormatAllConfirm says "格式化"
+// in the language the app shows.
+func FormatAllConfirm() string { return In(i18n.Locale()).FormatAllConfirm() }
+
+// FormatAllConfirm says "格式化"
+// in the language of msgs.
+func (msgs Messages) FormatAllConfirm() string {
+	return Catalog.Format(msgs.locale, "formatAllConfirm", nil)
+}
+
 // ActionViewSnippet says "代码片段"
 // in the language the app shows.
 //

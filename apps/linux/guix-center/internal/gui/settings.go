@@ -66,6 +66,12 @@ func (s *Shell) pageSettings(c *ui.Context) {
 							s.setSystemFlags(st.SystemFlags)
 						}
 					}).Description(locales.FieldSystemFlagsHint())
+					autoFmt := st.AutoFormat
+					ui.Field(c, locales.FieldAutoFormat(), func() {
+						if ui.Switch(c, &autoFmt).Changed() {
+							s.updateSettings(func(cur Settings) Settings { cur.AutoFormat = autoFmt; return cur })
+						}
+					}).Description(locales.FieldAutoFormatHint())
 				})
 			})
 			card(c, locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -164,6 +165,21 @@ func (s *Shell) restoreDialog(c *ui.Context) {
 	}
 }
 
+// formatAllDialog 确认整文件格式化：这是唯一的文件级格式化入口，
+// 确认框说明重写范围与可恢复性。
+func (s *Shell) formatAllDialog(c *ui.Context) {
+	if !s.formatAllOpen {
+		return
+	}
+	switch ui.AlertDialog(c, &s.formatAllOpen,
+		locales.FormatAllTitle(),
+		locales.FormatAllMessage(),
+		locales.PasswordCancel(), locales.FormatAllConfirm()) {
+	case 1:
+		s.formatAll()
+	}
+}
+
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
 func (s *Shell) packageDialog(c *ui.Context) {
 	if !s.config.detailOpen {
@@ -296,7 +312,10 @@ func (s *Shell) registerDialog(c *ui.Context) {
 }
 
 // snippetDialog 是「代码片段」：可编辑集合 define 原文（含文档注释）。
-// 应用时整段替换原 define，校验在 config 层；失败留在对话框里显示。
+// 编辑器按 Lisp 的语法级习惯塑造：Enter 按括号深度自动缩进，Tab 用
+// read-print 派的格式化器就地规整当前文本，Shift-Tab 把当前行反缩进
+// 两个空格；工具栏的「格式化」与 Tab 同效。应用时整段替换原 define，
+// 校验在 config 层；失败留在对话框里显示。
 func (s *Shell) snippetDialog(c *ui.Context) {
 	if !s.config.snippetOpen {
 		return
@@ -309,6 +328,9 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)
 			ui.Row(c).Grow(1)
+			if textButton(c, locales.ActionFormat()).Clicked() {
+				s.formatSnippetDraft()
+			}
 			if textButton(c, locales.ActionCancel()).Clicked() {
 				s.config.snippetOpen = false
 			}
@@ -324,8 +346,107 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 		if s.config.snippetErr != "" {
 			ui.Text(c, locales.SnippetInvalid()+"："+s.config.snippetErr).FontSize(12).TextColor(t.Danger).Wrap()
 		}
-		ui.TextArea(c, &s.config.snippetText).Fill().Font("monospace").FontSize(12)
+		ui.TextArea(c, &s.config.snippetText).Fill().Font("monospace").FontSize(12).
+			OnTextKey(func(k ui.TextKey) bool {
+				return snippetKeyHook(k)
+			})
 	})
+}
+
+// snippetKeyHook 给片段编辑器加 Lisp 习惯的按键行为：
+// Tab 就地格式化，Shift-Tab 反缩进当前行，Enter 复制当前行缩进并按
+// 行尾的开括号加深一层。这些都只动文本域的内容，与文件无关；写文件
+// 只发生在「应用」。
+func snippetKeyHook(k ui.TextKey) bool {
+	switch {
+	case k.Key == ui.KeyTab && k.Mods == 0:
+		text := k.Text()
+		formatted, err := sexp.FormatRange([]byte(text), 0, len(text), 0)
+		if err != nil {
+			return true // 格式化失败不换文本，但 Tab 也不该移焦点
+		}
+		k.SetText(string(formatted))
+		return true
+	case k.Key == ui.KeyTab && k.Mods == ui.Shift:
+		text := k.Text()
+		start, _ := lineAt(text, len(text))
+		lines := strings.Split(text, "\n")
+		if start < len(lines) {
+			lines[start] = dedent(lines[start], 2)
+			k.SetText(strings.Join(lines, "\n"))
+		}
+		return true
+	case k.Key == ui.KeyEnter && k.Mods == 0:
+		text := k.Text()
+		lineIdx, col := lineAt(text, len(text))
+		lines := strings.Split(text, "\n")
+		if lineIdx >= len(lines) {
+			return false
+		}
+		line := lines[lineIdx]
+		indent := leadingSpaces(line)
+		// 行在光标处截断：光标后内容随换行下移。
+		before, after := line, ""
+		if col < len(line) {
+			before, after = line[:col], line[col:]
+		}
+		if trimmed := strings.TrimRight(before, " \t"); strings.HasSuffix(trimmed, "(") || strings.HasSuffix(trimmed, "[") {
+			indent += 2
+		}
+		lines[lineIdx] = before
+		rest := lines[lineIdx+1:]
+		head := append([]string{}, lines[:lineIdx+1]...)
+		head = append(head, strings.Repeat(" ", indent)+strings.TrimLeft(after, " \t"))
+		head = append(head, rest...)
+		k.SetText(strings.Join(head, "\n"))
+		return true
+	}
+	return false
+}
+
+// lineAt 返回字节偏移 off 所在的行号与行内列（按换行符计）。
+// 光标位置拿不到时的退化是把全文当一行尾。
+func lineAt(text string, off int) (line, col int) {
+	if off > len(text) {
+		off = len(text)
+	}
+	for i := 0; i < off; i++ {
+		if text[i] == '\n' {
+			line++
+			col = 0
+		} else {
+			col++
+		}
+	}
+	return line, col
+}
+
+func leadingSpaces(s string) int {
+	n := 0
+	for n < len(s) && s[n] == ' ' {
+		n++
+	}
+	return n
+}
+
+func dedent(s string, n int) string {
+	i := 0
+	for i < len(s) && i < n && s[i] == ' ' {
+		i++
+	}
+	return s[i:]
+}
+
+// formatSnippetDraft 用格式化器规整对话框里的文本，失败把错误留在
+// 对话框而不是动文本。
+func (s *Shell) formatSnippetDraft() {
+	text := s.config.snippetText
+	formatted, err := sexp.FormatRange([]byte(text), 0, len(text), 0)
+	if err != nil {
+		s.config.snippetErr = err.Error()
+		return
+	}
+	s.config.snippetText = string(formatted)
 }
 
 // applySnippet stages the edited define and keeps the model's validation
@@ -335,6 +456,13 @@ func (s *Shell) applySnippet() {
 	if a == nil {
 		s.config.snippetErr = locales.SnippetNoSource()
 		return
+	}
+	// 自动格式化开着就先规整草稿：格式化失败不动文本，
+	// 校验错误照常留在对话框里。
+	if s.src.Settings().AutoFormat {
+		if formatted, ferr := sexp.FormatRange([]byte(s.config.snippetText), 0, len(s.config.snippetText), 0); ferr == nil {
+			s.config.snippetText = string(formatted)
+		}
 	}
 	var err error
 	switch {

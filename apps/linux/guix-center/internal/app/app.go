@@ -618,6 +618,29 @@ func (a *App) ReplaceSnippet(collID, text string) error {
 	return a.apply(m.ReplaceSnippet(collID, text))
 }
 
+// FormatDefine 格式化集合的 define（含文档注释块），只重写该 define 的字节区间。
+func (a *App) FormatDefine(collID string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.FormatDefine(collID))
+}
+
+// FormatFiles 格式化全部受管文件，返回跳过的文件名。
+// 这是维护页「格式化所有文件」的唯一文件级入口。
+func (a *App) FormatFiles() ([]string, error) {
+	m := a.Model()
+	if m == nil {
+		return nil, errs.ErrNotFound
+	}
+	changes, skipped, err := m.FormatFiles()
+	if err != nil {
+		return skipped, err
+	}
+	return skipped, a.apply(changes, nil)
+}
+
 // ReplaceFieldSnippet 替换一个字段的值区间；校验在 config 层。
 func (a *App) ReplaceFieldSnippet(fieldID, text string) error {
 	m := a.Model()

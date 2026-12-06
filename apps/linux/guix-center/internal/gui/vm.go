@@ -330,6 +330,7 @@ type Settings struct {
 	SystemFlags     string
 	Language        string
 	Appearance      string // system, light, dark
+	AutoFormat      bool
 }
 
 // Source feeds the pages. app will implement it; fake does for now.
@@ -496,6 +497,10 @@ type Actions interface {
 	MoveServices(items []config.ServiceRef, targetFile, targetDefine string) error
 	// ReplaceSnippet replaces a collection's whole define source.
 	ReplaceSnippet(collID, text string) error
+	// FormatDefine reformats a collection's define in place.
+	FormatDefine(collID string) error
+	// FormatFiles reformats every managed file; skipped names come back.
+	FormatFiles() ([]string, error)
 	// ReplaceFieldSnippet replaces one field's value byte range.
 	ReplaceFieldSnippet(fieldID, text string) error
 	// AddFileSystem inserts a skeleton record; AddForkexecArg and

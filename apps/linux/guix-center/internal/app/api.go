@@ -102,6 +102,11 @@ type Settings struct {
 	PostActions       [][]string
 	Language          string
 	Appearance        string // "system", "light", "dark"
+	// AutoFormat reformats the snippet before applying it. The formatter
+	// is syntax-level and region-first: it rewrites only the text the
+	// user edited. Whole-file formatting stays manual on the maintenance
+	// page.
+	AutoFormat bool
 }
 
 // PrivMode selects how privilege is obtained.

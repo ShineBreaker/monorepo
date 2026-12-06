@@ -43,6 +43,7 @@ type Shell struct {
 	passwordText     string
 	landing          landingState
 	rollbackOpen     bool
+	formatAllOpen    bool
 	rollbackTo       int
 }
 
@@ -198,6 +199,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.passwordDialog(c)
 			s.landingDialog(c)
 			s.rollbackDialog(c)
+					s.formatAllDialog(c)
 			s.restoreDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)

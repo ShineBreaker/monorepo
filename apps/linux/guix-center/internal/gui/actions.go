@@ -5,7 +5,9 @@
 package gui
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -138,6 +140,30 @@ func (s *Shell) prune() {
 	}
 	s.startJob(locales.ActionPrune())
 }
+
+// formatAll 是维护页「格式化所有文件」的执行：重写全部受管文件，
+// 逐文件入快照链；跳过的文件在事件里点名。
+func (s *Shell) formatAll() {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	fa, ok := a.(interface {
+		FormatFiles() ([]string, error)
+	})
+	if !ok {
+		return
+	}
+	skipped, err := fa.FormatFiles()
+	if err != nil {
+		s.eventErr = err
+		return
+	}
+	if len(skipped) > 0 {
+		s.eventErr = fmt.Errorf("%s", locales.FormatSkipped(strings.Join(skipped, ", ")))
+	}
+}
+
 func (s *Shell) locateUpdate() {
 	if a := s.act(); a != nil {
 		if _, err := a.LocateUpdate(); err != nil {

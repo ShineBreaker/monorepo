@@ -1362,13 +1362,13 @@ func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
 	st := s.App.Settings()
 	guiSt := Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
 	guiSt = mutate(guiSt)
-	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language, st.Appearance = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language, guiSt.Appearance
+	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language, st.Appearance, st.AutoFormat = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language, guiSt.Appearance, guiSt.AutoFormat
 	return s.App.SetSettings(st)
 }
 
 func (s AppSource) Settings() Settings {
 	st := s.App.Settings()
-	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance}
+	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance, AutoFormat: st.AutoFormat}
 }
 
 // Stats 是调试页的模型统计。实现调试接口。
@@ -1611,6 +1611,16 @@ func (s AppSource) MoveServices(items []config.ServiceRef, targetFile, targetDef
 // ReplaceSnippet 是 Actions 的接口实现。
 func (s AppSource) ReplaceSnippet(collID, text string) error {
 	return s.App.ReplaceSnippet(collID, text)
+}
+
+// FormatDefine 格式化集合 define。
+func (s AppSource) FormatDefine(collID string) error {
+	return s.App.FormatDefine(collID)
+}
+
+// FormatFiles 格式化全部受管文件。
+func (s AppSource) FormatFiles() ([]string, error) {
+	return s.App.FormatFiles()
 }
 
 // ReplaceFieldSnippet 是 Actions 的接口实现。
