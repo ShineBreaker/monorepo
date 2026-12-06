@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -176,7 +178,9 @@ var themePalettes sync.Map
 
 func registerTheme(p Palette) *ui.Theme {
 	t := p.UITheme()
-	themePalettes.Store(t, p)
+	key := weak.Make(t)
+	themePalettes.Store(key, p)
+	runtime.AddCleanup(t, func(k weak.Pointer[ui.Theme]) { themePalettes.Delete(k) }, key)
 	return t
 }
 
@@ -184,7 +188,7 @@ func registerTheme(p Palette) *ui.Theme {
 // back to the baseline of the same appearance for a theme built elsewhere.
 func paletteOf(c *ui.Context) Palette {
 	if c != nil {
-		if p, ok := themePalettes.Load(c.Theme()); ok {
+		if p, ok := themePalettes.Load(weak.Make(c.Theme())); ok {
 			return p.(Palette)
 		}
 	}
@@ -364,6 +368,7 @@ type ThemeManager struct {
 	dark func() bool
 	mode string // "system", "light", "dark"
 
+	reloadMu     sync.Mutex
 	mu           sync.RWMutex
 	current      ThemeState
 	onChange     func()
@@ -460,64 +465,43 @@ func (m *ThemeManager) Reload() bool {
 }
 
 func (m *ThemeManager) reload(initial bool) bool {
+	m.reloadMu.Lock()
 	dark := m.darkNow()
 	p, err := LoadTheme(m.path, dark)
-	if err != nil {
-		if initial {
-			p = BaselinePalette(dark)
-		} else {
-			return false
-		}
+	if err != nil && !initial {
+		m.reloadMu.Unlock()
+		return false
 	}
-	uiTheme := registerTheme(p)
-	bakeIcons(p.Dark)
+	if err != nil {
+		p = BaselinePalette(dark)
+	}
 	m.mu.Lock()
 	changed := initial || m.current.Palette != p
-	m.current = ThemeState{Palette: p, UI: uiTheme, Path: m.path}
+	if changed {
+		m.current = ThemeState{Palette: p, UI: registerTheme(p), Path: m.path}
+	}
 	cb := m.onChange
 	m.mu.Unlock()
+	m.reloadMu.Unlock()
 	if changed && cb != nil {
 		cb()
 	}
 	return changed
 }
 
-// Watch polls the theme file's mtime and size; fsnotify is not a stdlib
-// dependency, so a two-second poll is the portable fallback.
-var themePollInterval = 2 * time.Second
+const themePollInterval = 2 * time.Second
 
+// Watch reloads the small palette file at each poll. A file replaced with the
+// same size and timestamp can still carry different colors.
 func (m *ThemeManager) Watch(ctx context.Context) {
-	// A change between NewThemeManager and the first poll is still caught:
-	// reload once before recording the baseline mtime.
-	m.reload(false)
-	var lastMod time.Time
-	var lastSize int64
-	var lastExists bool
-	if info, err := os.Stat(m.path); err == nil {
-		lastMod, lastSize, lastExists = info.ModTime(), info.Size(), true
-	}
-	interval := m.pollInterval
-	if interval <= 0 {
-		interval = themePollInterval
-	}
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(m.pollInterval)
 	defer ticker.Stop()
 	for {
+		m.Reload()
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			info, err := os.Stat(m.path)
-			exists := err == nil
-			mod, size := time.Time{}, int64(0)
-			if exists {
-				mod, size = info.ModTime(), info.Size()
-			}
-			if exists == lastExists && mod.Equal(lastMod) && size == lastSize {
-				continue
-			}
-			lastExists, lastMod, lastSize = exists, mod, size
-			m.reload(false)
 		}
 	}
 }

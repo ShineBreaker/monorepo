@@ -175,11 +175,11 @@ func (s *Shell) jobPanel(c *ui.Context, job *JobLine) {
 			case "running":
 				ui.Spinner(c)
 			case "done":
-				ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
+				ui.Icon(c, iconCheck(c)).FontSize(14).TextColor(t.Success)
 			case "failed":
-				ui.Icon(c, iconAlert).FontSize(14).TextColor(t.Danger)
+				ui.Icon(c, iconAlert(c)).FontSize(14).TextColor(t.Danger)
 			default:
-				ui.Icon(c, iconClock).FontSize(14).TextColor(t.TextMuted)
+				ui.Icon(c, iconClock(c)).FontSize(14).TextColor(t.TextMuted)
 			}
 			ui.Text(c, job.Title).Bold()
 			if job.Detail != "" {

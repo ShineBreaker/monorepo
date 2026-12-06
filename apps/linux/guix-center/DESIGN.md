@@ -207,4 +207,4 @@ flowchart LR
     C --> D[guix-center 启动读取<br/>文件监控热更新]
 ```
 
-theme.json 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。模板文件与 user-templates.toml 片段在 `assets/theming/`。
+theme.json 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。窗口每两秒读取调色板，只在颜色改变时发布新主题。导航图标按当前帧的明暗主题取用。模板文件与 user-templates.toml 片段在 `assets/theming/`。

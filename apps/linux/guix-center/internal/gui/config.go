@@ -977,7 +977,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 					}
 				} else {
 					box := ui.Box(c).Width(32).Height(32).Shrink(0).Radius(controlRadius).Background(p.SurfaceContainerHigh).Center().Children(func() {
-						ui.Icon(c, iconBox).FontSize(16).TextColor(t.TextMuted)
+						ui.Icon(c, iconBox(c)).FontSize(16).TextColor(t.TextMuted)
 					})
 					if s.debug.On {
 						box.Tooltip("没有图标：本地查找链落空，上游主页无可用图标")
@@ -1526,7 +1526,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
-				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 				return
 			}
 			for _, f := range fields {
@@ -1563,7 +1563,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 					s.collectionCard(c, *filtered, "services-domain")
 				}
 				if len(fields) == 0 && shown == 0 {
-					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+					emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 				}
 			}
 			ui.Column(c).Height(20)
@@ -2099,7 +2099,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 	t := c.Theme()
 	ps, ok := s.src.(Plugins)
 	if !ok {
-		emptyState(c, iconAlert, locales.PluginEmpty(), locales.PluginEmptyHint())
+		emptyState(c, iconAlert(c), locales.PluginEmpty(), locales.PluginEmptyHint())
 		return
 	}
 	var st PluginState
@@ -2111,7 +2111,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 		}
 	}
 	if !found {
-		emptyState(c, iconAlert, locales.PageNotFound(), "")
+		emptyState(c, iconAlert(c), locales.PageNotFound(), "")
 		return
 	}
 	ui.Scroll(c).Fill().Children(func() {
@@ -2146,7 +2146,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 				})
 			}
 			if len(st.State.Report.Sections) == 0 {
-				emptyState(c, iconBox, locales.PluginEmpty(), locales.PluginEmptyHint())
+				emptyState(c, iconBox(c), locales.PluginEmpty(), locales.PluginEmptyHint())
 			}
 			ui.Column(c).Height(20)
 		})
@@ -2227,7 +2227,7 @@ func (s *Shell) pageSection(c *ui.Context, id string) {
 				s.collectionCard(c, col, "section")
 			}
 			if len(fields) == 0 && len(collections) == 0 {
-				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 			}
 			ui.Column(c).Height(20)
 		})
@@ -2569,8 +2569,6 @@ func ofBool(b bool) string {
 	}
 	return "#f"
 }
-
-func iconSliders() *ui.SVG { return iconConfig }
 
 // trimList is a helper for fake data.
 func trimList(items []string) []string {

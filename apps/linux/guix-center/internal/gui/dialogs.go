@@ -120,7 +120,7 @@ func (s *Shell) landingDialog(c *ui.Context) {
 							ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
 						})
 						if pick {
-							ui.Icon(c, iconCheck).FontSize(14).TextColor(t.AccentText)
+							ui.Icon(c, iconCheck(c)).FontSize(14).TextColor(t.AccentText)
 						}
 					})
 					if row.Clicked() {

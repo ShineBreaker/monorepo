@@ -108,10 +108,10 @@ func (s *Shell) tabCurrent(c *ui.Context) {
 				})
 			})
 			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
-				statTile(c, iconGit, locales.TileChannels(), ov.ChannelCurrent, locales.ChannelLockedIn(ov.ChannelLocked))
-				statTile(c, iconDisk, locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
-				statTile(c, iconFiles, locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
-				statTile(c, iconLock, locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
+				statTile(c, iconGit(c), locales.TileChannels(), ov.ChannelCurrent, locales.ChannelLockedIn(ov.ChannelLocked))
+				statTile(c, iconDisk(c), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
+				statTile(c, iconFiles(c), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
+				statTile(c, iconLock(c), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
 			})
 			sectionTitle(c, locales.SectionRecentJobs())
 			if len(ov.Jobs) == 0 {
@@ -150,7 +150,7 @@ func (s *Shell) issuesCard(c *ui.Context) {
 	card(c, locales.IssuesTitle(itoa(len(issues))), "", func() {
 		for _, iss := range issues {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 0).Children(func() {
-				ui.Icon(c, iconAlert).FontSize(14).TextColor(t.Warning)
+				ui.Icon(c, iconAlert(c)).FontSize(14).TextColor(t.Warning)
 				ui.Column(c).Grow(1).Gap(1).Children(func() {
 					ui.Text(c, iss.Message).FontSize(13).Wrap()
 					loc := iss.File
@@ -234,7 +234,7 @@ func (s *Shell) tabHistory(c *ui.Context) {
 				}
 			})
 			if len(rows) == 0 {
-				emptyState(c, iconClock, locales.NoGenerations(), "")
+				emptyState(c, iconClock(c), locales.NoGenerations(), "")
 				return
 			}
 			ui.Table(c, &s.deploy.history, cols, len(rows), func(row, col int) {
@@ -286,7 +286,7 @@ func (s *Shell) editHistoryCard(c *ui.Context) {
 		})
 	}
 	if len(snaps) == 0 {
-		emptyState(c, iconClock, locales.NoEditHistory(), locales.NoEditHistoryHint())
+		emptyState(c, iconClock(c), locales.NoEditHistory(), locales.NoEditHistoryHint())
 		return
 	}
 	const shown = 50
@@ -336,7 +336,7 @@ func (s *Shell) tabChannels(c *ui.Context) {
 			desc(c, locales.ChannelsHint())
 		})
 		if len(rows) == 0 {
-			emptyState(c, iconRadio, locales.NoChannels(), locales.NoChannelsHint())
+			emptyState(c, iconRadio(c), locales.NoChannels(), locales.NoChannelsHint())
 			return
 		}
 		card(c, "", "", func() {
