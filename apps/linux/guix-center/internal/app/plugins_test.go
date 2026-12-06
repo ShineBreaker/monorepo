@@ -26,11 +26,9 @@ func TestPluginsDiscoverScanAndRun(t *testing.T) {
  (page (order 5))
  (scan (exec "scan"))
  (actions (list (action (id 'deploy) (title (zh-CN "部署")) (exec "deploy")))))`)
-	writeFile(t, filepath.Join(pluginDir, "scan"), `#!/bin/sh
-printf '%s\n' '{"sections":[{"id":"rows","title":"Rows","kind":"rows","rows":[{"id":"a","title":"A","status":"deployed"}]}]}'
+	writeFile(t, filepath.Join(pluginDir, "scan"), shellHeader(t)+`printf '%s\n' '{"sections":[{"id":"rows","title":"Rows","kind":"rows","rows":[{"id":"a","title":"A","status":"deployed"}]}]}'
 `)
-	writeFile(t, filepath.Join(pluginDir, "deploy"), `#!/bin/sh
-cat > "$GUI_CENTER_REPO/action.json"
+	writeFile(t, filepath.Join(pluginDir, "deploy"), shellHeader(t)+`cat > "$GUI_CENTER_REPO/action.json"
 `)
 	for _, name := range []string{"scan", "deploy"} {
 		if err := os.Chmod(filepath.Join(pluginDir, name), 0o755); err != nil {

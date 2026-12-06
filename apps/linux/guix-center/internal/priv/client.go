@@ -42,7 +42,11 @@ func helperPath() string {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
-	return filepath.Join(filepath.Dir(exe), helperName)
+	helper := filepath.Join(filepath.Dir(exe), helperName)
+	if real, err := filepath.EvalSymlinks(helper); err == nil {
+		return real
+	}
+	return helper
 }
 
 // run is Run. Nothing is asked for before the request passed the

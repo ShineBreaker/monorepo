@@ -11,6 +11,7 @@
 ;;; 构建流程、如何进频道与系统包清单见 docs/PACKAGING.md。
 
 (use-modules (ice-9 match)
+             (json parser)
              (guix packages)
              (guix gexp)
              (guix download)
@@ -25,22 +26,22 @@
              (gnu packages glib)
              (gnu packages golang)
              (gnu packages gnome)
-             (gnu packages gtk))
+             (gnu packages gtk)
+             (gnu packages version-control))
 
-;;; 与 mygo.json 的 version 一致；升版本时两处同改。
-(define %version
-  "0.1.0")
+(define %metadata
+  (call-with-input-file (string-append (current-source-directory) "/mygo.json")
+    json->scm))
 
-;;; mygo 在 Linux 上没有可执行文件元数据可用，App.Name、Version、Identifier 全靠
-;;; 构建时的 -ldflags -X 注入；缺失时回退到可执行文件 basename，wrapper 下配置目录
-;;; 会跟着变成 ~/.config/.guix-center-real。
+(define %version (assoc-ref %metadata "version"))
+
 (define %ldflags
-  ;; 名字里带空格，go 按 shell 规则切分 -ldflags，所以值要加单引号（与 mygo CLI 的
-  ;; ldflagsQuote 一致）。
   (string-append "-s -w"
-   " -X 'github.com/egoist/mygo.packageName=Guix Center'"
-   " -X github.com/egoist/mygo.packageVersion=" %version
-   " -X github.com/egoist/mygo.packageIdentifier=io.github.shinebreaker.guixcenter"))
+                 " -X 'github.com/egoist/mygo.packageName="
+                 (assoc-ref %metadata "name") "'"
+                 " -X github.com/egoist/mygo.packageVersion=" %version
+                 " -X github.com/egoist/mygo.packageIdentifier="
+                 (assoc-ref %metadata "identifier")))
 
 ;;; Linux 构建闭包里的全部 Go 模块（CGO_ENABLED=0 go list -deps ./ ./cmd/guix-center-helper
 ;;; 的 Module 集合），版本与 go.mod 一致，第三列是 proxy.golang.org 模块 zip 的 sha256
@@ -125,6 +126,7 @@
         (lambda* (#:key outputs inputs import-path #:allow-other-keys)
           (let* ((out (assoc-ref outputs "out"))
                  (bin (string-append out "/bin"))
+                 (libexec (string-append out "/libexec"))
                  (share (string-append out "/share"))
                  (app (string-append bin "/guix-center"))
                  (helper (string-append bin "/guix-center-helper"))
@@ -177,18 +179,15 @@
                                                       ".png")
                                        (string-append dir "/guix-center.png"))))
                         '("256" "512"))
-              ;; wrapper。mygo 的 Linux 后端经 purego 按裸 soname dlopen，Guix 没有全局
-              ;; 库路径，LD_LIBRARY_PATH 是唯一定位途径；GSettings schema 与 GTK 模块
-              ;; 同样只扫 XDG_DATA_DIRS 与 GUIX_GTK3_PATH。wrap-program 把真二进制改名
-              ;; bin/.guix-center-real；助手 bin/guix-center-helper 不包，pkexec 要真实
-              ;; 路径。解释器指明 bash-minimal，免得 wrapper 的 shebang 把完整 bash 拉
-              ;; 进闭包。
+              ;; GTK 从实际可执行文件取 app id。保留 guix-center 这个 basename。
+              (mkdir-p libexec)
+              (rename-file app (string-append libexec "/guix-center"))
+              (symlink helper (string-append libexec "/guix-center-helper"))
+              (symlink (string-append libexec "/guix-center") app)
               (wrap-program app
                 #:sh #$(file-append bash-minimal "/bin/sh")
-                `("LD_LIBRARY_PATH" ":" prefix
-                  ,lib-dirs)
-                `("XDG_DATA_DIRS" ":" prefix
-                  ,share-dirs)
+                `("LD_LIBRARY_PATH" ":" prefix ,lib-dirs)
+                `("XDG_DATA_DIRS" ":" prefix ,share-dirs)
                 `("GUIX_GTK3_PATH" ":" prefix
                   ,(search-path-as-list '("lib/gtk-3.0")
                                         (list (assoc-ref inputs "gtk+")))))))))))
@@ -198,8 +197,6 @@
         ;; go-build-system 的默认 go 是 1.26，go.mod 要求 1.27.3。
         #:go go-1.27
         #:install-source? #f
-        ;; 单元测试由 CI 跑（go test ./...），沙箱里没有它们的夹具与工具。
-        #:tests? #f
         #:phases %phases))
 
 (define-public guix-center
@@ -214,7 +211,7 @@
     (build-system go-build-system)
     (arguments
      %arguments)
-    (native-inputs (list unzip))
+    (native-inputs (list git-minimal unzip))
     (inputs (list bash-minimal
                   glib
                   gtk+

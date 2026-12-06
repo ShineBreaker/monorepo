@@ -53,7 +53,7 @@ func testScaffoldApply(t *testing.T, dir, script string) {
 	}
 	log := filepath.Join(bin, "argv")
 	t.Setenv("SAVED_ARGV", log)
-	if err := os.WriteFile(filepath.Join(bin, "guix"), []byte("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > \"$SAVED_ARGV\"\nexit \"${MOCK_RC:-0}\"\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "guix"), []byte(shellHeader(t)+"printf '%s\\n' \"$PWD\" \"$@\" > \"$SAVED_ARGV\"\nexit \"${MOCK_RC:-0}\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 仅脚本子进程使用此 PATH，不能与 Open 的后台状态采集共用记录器。

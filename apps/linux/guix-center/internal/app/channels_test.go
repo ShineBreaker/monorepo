@@ -2,9 +2,20 @@ package app
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
+
+// shellHeader points executable test fixtures at the shell of the build environment.
+func shellHeader(t *testing.T) string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "#!" + sh + "\n"
+}
 
 // fakeGuix 放一个假的 guix 脚本到 binDir，describe 输出 text，
 // 其余子命令退出码 1 并留痕（失败路径测试用）。
@@ -14,7 +25,7 @@ func fakeGuix(t *testing.T, text string) {
 	t.Setenv("HOME", home)
 	bin := t.TempDir()
 	// 输出内容写进脚本本身：作业运行器用最小环境，注入的变量传不进去。
-	script := "#!/bin/sh\n" +
+	script := shellHeader(t) +
 		"if [ \"$1\" = \"describe\" ]; then cat '" + filepath.Join(bin, "describe.out") + "'; exit 0; fi\n" +
 		"exit 1\n"
 	for path, content := range map[string]string{"guix": script, "describe.out": text} {

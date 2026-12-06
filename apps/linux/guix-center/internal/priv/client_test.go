@@ -162,9 +162,8 @@ func TestHelper(t *testing.T) {
 func TestWhitelistBeforeAnything(t *testing.T) {
 	f := newFake(t)
 	f.set("pkexec.mode", "ok")
-	// /bin/sh resolves into the store, but sh is not a program the
-	// whitelist grants.
-	req := Request{Argv: []string{"/bin/sh", "-c", "id"}}
+	guix, _ := store(t)
+	req := Request{Argv: []string{guix, "unsupported-command"}}
 	out := &bytes.Buffer{}
 	a := &asker{answers: []string{"pw"}}
 	c := f.client()
@@ -185,16 +184,14 @@ func TestWhitelistBeforeAnything(t *testing.T) {
 	bad := []Request{
 		{},
 		{Argv: []string{"guix", "gc"}}, // relative program
-		{Argv: []string{"/gnu/store/x/bin/guix", "gc"}},              // program does not exist
-		{Argv: []string{"/bin/sh", "-c", "id"}, Dir: "/nonexistent"}, // refused differently, still refused
+		{Argv: []string{"/gnu/store/x/bin/guix", "gc"}}, // program does not exist
+		{Argv: req.Argv, Dir: "/nonexistent"},           // refused differently, still refused
 	}
-	guix, _ := store(t)
 	for _, req := range bad {
 		if _, err := c.Run(context.Background(), req, out); err == nil {
 			t.Errorf("%v: want an error", req.Argv)
 		}
 	}
-	_ = guix
 }
 
 func TestPolkitSucceeds(t *testing.T) {

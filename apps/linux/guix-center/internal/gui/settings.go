@@ -100,7 +100,9 @@ func (s *Shell) pageSettings(c *ui.Context) {
 			})
 			card(c, locales.SectionAbout(), "", func() {
 				kv(c, locales.ColName(), locales.AppName())
-				kv(c, locales.ColVersion(), "0.1.0")
+				if version := mygo.App.Version(); version != "" {
+					kv(c, locales.ColVersion(), version)
+				}
 				kv(c, locales.ColLicense(), "MIT")
 			})
 			ui.Column(c).Height(20)
