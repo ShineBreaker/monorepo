@@ -19,7 +19,7 @@ import (
 
 type writePlan struct {
 	rel  string
-	abs  string
+	perm os.FileMode
 	data []byte
 }
 
@@ -27,6 +27,11 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 	if repo == nil {
 		return fmt.Errorf("仓库为空: %w", errs.ErrValidation)
 	}
+	root, err := os.OpenRoot(repo.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	plans := make([]writePlan, 0, len(changes))
 	seen := make(map[string]bool)
 	for _, change := range changes {
@@ -38,10 +43,6 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 			return fmt.Errorf("同一个文件在一次写入中出现两次: %s: %w", rel, errs.ErrValidation)
 		}
 		seen[rel] = true
-		abs := filepath.Join(repo.Root, filepath.FromSlash(rel))
-		if _, err := relativePath(repo.Root, abs); err != nil {
-			return err
-		}
 		if strings.HasSuffix(rel, ".scm") {
 			if imbalance := sexp.Balance(change.New); len(imbalance) > 0 {
 				first := imbalance[0]
@@ -51,7 +52,18 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 				return fmt.Errorf("%s: %w", rel, err)
 			}
 		}
-		exists := isFile(abs)
+		info, err := root.Lstat(rel)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		exists := err == nil
+		perm := os.FileMode(0o600)
+		if exists {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("%s 不是普通文件: %w", rel, errs.ErrUnsupportedShape)
+			}
+			perm = info.Mode().Perm()
+		}
 		if change.Old == nil {
 			if exists {
 				return fmt.Errorf("%s 已被外部创建: %w", rel, errs.ErrChangedExternally)
@@ -60,7 +72,7 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 			if !exists {
 				return fmt.Errorf("%s 已被外部删除: %w", rel, errs.ErrChangedExternally)
 			}
-			current, err := os.ReadFile(abs)
+			current, err := root.ReadFile(rel)
 			if err != nil {
 				return err
 			}
@@ -75,13 +87,13 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 				return fmt.Errorf("%s 的内容与加载时不同: %w", rel, errs.ErrChangedExternally)
 			}
 		}
-		plans = append(plans, writePlan{rel: rel, abs: abs, data: change.New})
+		plans = append(plans, writePlan{rel: rel, perm: perm, data: change.New})
 	}
 	for _, plan := range plans {
-		if err := os.MkdirAll(filepath.Dir(plan.abs), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(plan.rel), 0o755); err != nil {
 			return err
 		}
-		if err := atomicfile.WriteFile(plan.abs, plan.data, 0o600); err != nil {
+		if err := atomicfile.WriteFileIn(root, plan.rel, plan.data, plan.perm); err != nil {
 			return fmt.Errorf("%s: %w", plan.rel, err)
 		}
 	}
