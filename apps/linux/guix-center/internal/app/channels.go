@@ -90,7 +90,7 @@ func (a *App) LockChannels() error {
 		if err := a.writeChanges(m, []config.Change{{File: rel, Old: old, New: out, Summary: "锁定频道"}}); err != nil {
 			return err
 		}
-		a.GitStatus()
+		a.RefreshIndexes()
 		return nil
 	})
 }

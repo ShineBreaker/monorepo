@@ -185,7 +185,15 @@ type Git struct {
 }
 
 // Status lists the changed paths.
-func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) { return status(g, ctx) }
+func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) {
+	_, entries, err := g.BranchStatus(ctx)
+	return entries, err
+}
+
+// BranchStatus reads the current branch and changed paths from one git status.
+func (g Git) BranchStatus(ctx context.Context) (string, []GitStatusEntry, error) {
+	return status(g, ctx)
+}
 
 // Diff is the diff of a path: staged when staged, else unstaged; all
 // paths when path is "".

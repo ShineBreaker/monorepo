@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/config"
 )
 
 // TestPluginsDiscoverScanAndRun drives the app integration: Open discovers
@@ -84,6 +87,46 @@ scanned:
 		case <-deadline:
 			t.Fatal("plugin action did not finish")
 		}
+	}
+}
+
+// Two repositories may declare different plugins with the same id.
+func TestSupersededPluginScan(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	roots := []string{t.TempDir(), t.TempDir()}
+	for _, root := range roots {
+		dir := filepath.Join(root, "guix-center", "plugins", "example")
+		writeFile(t, filepath.Join(dir, "plugin.scm"), "(guix-center-plugin (id 'example) (version 1) (scan (exec \"scan\")))")
+		path := filepath.Join(dir, "scan")
+		writeFile(t, path, shellHeader(t)+"echo '{\"sections\":[{\"id\":\""+filepath.Base(root)+"\",\"kind\":\"rows\"}]}'\n")
+		if err := os.Chmod(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := New()
+	a.repo = &config.Repo{Root: roots[0]}
+	discovered, release := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	a.Notify = func(e Event) {
+		if e.Kind == PluginsReady && first.CompareAndSwap(false, true) {
+			close(discovered)
+			<-release
+		}
+	}
+	returned := make(chan struct{})
+	go func() { a.RefreshPlugins(); close(returned) }()
+	<-discovered
+	a.mu.Lock()
+	a.repo = &config.Repo{Root: roots[1]}
+	a.mu.Unlock()
+	a.RefreshPlugins()
+	a.WaitIdle()
+	close(release)
+	<-returned
+	a.WaitIdle()
+	got := a.Plugins()
+	if len(got) != 1 || len(got[0].State.Report.Sections) != 1 || got[0].State.Report.Sections[0].ID != filepath.Base(roots[1]) {
+		t.Fatalf("stale plugin scan: %+v", got)
 	}
 }
 

@@ -349,3 +349,13 @@ func TestGitCommandFails(t *testing.T) {
 		t.Fatalf("Log on a repository without commits: %v", err)
 	}
 }
+
+func TestBranchStatus(t *testing.T) {
+	g, dir := testRepo(t)
+	git(t, dir, "switch", "-c", "fixture")
+	writeFile(t, filepath.Join(dir, "new-file"), "new")
+	branch, entries, err := g.BranchStatus(context.Background())
+	if err != nil || branch != "fixture" || len(entries) != 1 || entries[0].Path != "new-file" {
+		t.Fatalf("branch=%q entries=%v err=%v", branch, entries, err)
+	}
+}

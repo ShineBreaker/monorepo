@@ -42,25 +42,19 @@ func (a *App) Plugins() []PluginState {
 func (a *App) RefreshPlugins() {
 	a.mu.Lock()
 	repo := a.repo
+	a.pluginRevision++
+	rev := a.pluginRevision
 	a.mu.Unlock()
 	root := ""
 	if repo != nil {
 		root = repo.Root
 	}
 	found := plugin.Discover(root)
-	a.mu.Lock()
-	a.plugins = found
-	if a.pluginStates == nil {
-		a.pluginStates = map[string]plugin.State{}
-	}
-	a.mu.Unlock()
-	a.emit(Event{Kind: PluginsReady})
-	if len(found) == 0 {
+	current := a.publishRefresh(&a.pluginRevision, rev, Event{Kind: PluginsReady}, func() { a.plugins = found })
+	if !current || len(found) == 0 {
 		return
 	}
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
+	a.wg.Go(func() {
 		states := make(map[string]plugin.State, len(found))
 		for _, p := range found {
 			if p.Err != "" {
@@ -74,13 +68,8 @@ func (a *App) RefreshPlugins() {
 			}
 			states[p.ID] = st
 		}
-		a.mu.Lock()
-		for id, st := range states {
-			a.pluginStates[id] = st
-		}
-		a.mu.Unlock()
-		a.emit(Event{Kind: PluginsReady})
-	}()
+		a.publishRefresh(&a.pluginRevision, rev, Event{Kind: PluginsReady}, func() { a.pluginStates = states })
+	})
 }
 
 // RunPluginAction calls one declared action as a job, streaming its output

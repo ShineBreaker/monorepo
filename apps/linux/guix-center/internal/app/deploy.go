@@ -5,15 +5,12 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
-	osexec "os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/bundle"
@@ -236,53 +233,28 @@ func isGitRepo(dir string) bool {
 	return err == nil
 }
 
-func (a *App) gitCtx() (deploy.Git, context.Context) {
-	g, _ := a.git()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	go func() {
-		time.Sleep(16 * time.Second)
-		cancel()
-	}()
-	return g, ctx
-}
-
-// GitStatus refreshes the status on a goroutine; SnapshotReady
-// arrives when it ends.
+// GitStatus collects one status for the repository selected at request time.
 func (a *App) GitStatus() error {
-	g, err := a.git()
-	if err != nil {
-		return err
+	a.mu.Lock()
+	a.gitRevision++
+	rev, repo := a.gitRevision, a.repo
+	a.mu.Unlock()
+	if repo == nil {
+		return errs.ErrNotFound
 	}
-	go func() {
+	if !isGitRepo(repo.Root) {
+		return errs.ErrNoGit
+	}
+	a.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		entries, serr := g.Status(ctx)
-		branch := ""
-		if b, berr := gitOutput(ctx, repoDir(g), "rev-parse", "--abbrev-ref", "HEAD"); berr == nil {
-			branch = strings.TrimSpace(b)
-		}
-		a.mu.Lock()
-		a.gitStatus = entries
-		a.branch = branch
-		a.mu.Unlock()
-		a.emit(Event{Kind: GitStatusEvent, Err: serr})
-	}()
+		g := deploy.Git{Dir: repo.Root}
+		branch, entries, err := g.BranchStatus(ctx)
+		a.publishRefresh(&a.gitRevision, rev, Event{Kind: GitStatusEvent, Err: err}, func() {
+			a.gitStatus, a.branch = entries, branch
+		})
+	})
 	return nil
-}
-
-func repoDir(g deploy.Git) string { return g.Dir }
-
-// gitOutput runs one git command and returns its output.
-func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := osexec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return "", err
-	}
-	return out.String(), nil
 }
 
 func (a *App) GitDiff(path string, staged bool) (string, error) {
@@ -358,6 +330,8 @@ func (a *App) GitShow(hash string) (string, error) {
 }
 
 func (a *App) GitDiscard(paths ...string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	g, err := a.git()
 	if err != nil {
 		return err
@@ -367,5 +341,7 @@ func (a *App) GitDiscard(paths ...string) error {
 	if err := g.Discard(ctx, paths...); err != nil {
 		return err
 	}
+	a.rereadAll()
+	a.RefreshPending()
 	return a.GitStatus()
 }

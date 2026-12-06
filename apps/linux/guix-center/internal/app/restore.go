@@ -153,6 +153,8 @@ func (a *App) RestoreTo(hash string) error {
 	}
 	a.rereadAll()
 	a.RefreshPending()
+	a.GitStatus()
+	a.RefreshIndexes()
 	return nil
 }
 

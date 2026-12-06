@@ -167,6 +167,12 @@ func (a *App) Open(path string) error {
 	repo := model.Repo
 	a.mu.Lock()
 	a.repo, a.model = repo, model
+	a.gitRevision++
+	a.indexRevision++
+	a.pluginRevision++
+	a.gitStatus, a.branch = nil, ""
+	a.indexes, a.kernels, a.firmwares = nil, nil, nil
+	a.plugins, a.pluginStates = nil, nil
 	a.pending = deploy.Pending{}
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
@@ -244,6 +250,7 @@ func (a *App) writeChanges(m *config.Model, changes []config.Change) error {
 	a.snapshotAfterWrite(m, files, changes)
 	a.rereadAll()
 	a.RefreshPending()
+	a.GitStatus()
 	return nil
 }
 
@@ -796,6 +803,21 @@ func (a *App) Plan() deploy.Plan {
 }
 
 // emit hands an event to the window from any goroutine.
+// publishRefresh applies one result if it still owns the latest request.
+func (a *App) publishRefresh(current *uint64, revision uint64, event Event, update func()) bool {
+	a.mu.Lock()
+	if *current != revision {
+		a.mu.Unlock()
+		return false
+	}
+	if update != nil {
+		update()
+	}
+	a.mu.Unlock()
+	a.emit(event)
+	return true
+}
+
 func (a *App) emit(e Event) {
 	a.mu.Lock()
 	notify := a.Notify

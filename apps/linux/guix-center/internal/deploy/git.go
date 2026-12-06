@@ -16,10 +16,10 @@ import (
 	"time"
 )
 
-func status(g Git, ctx context.Context) ([]GitStatusEntry, error) {
+func status(g Git, ctx context.Context) (string, []GitStatusEntry, error) {
 	out, err := g.run(ctx, nil, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	return parseStatus(out)
 }
@@ -27,51 +27,59 @@ func status(g Git, ctx context.Context) ([]GitStatusEntry, error) {
 // parseStatus reads porcelain v2 records, as -z writes them. A renamed
 // or copied entry comes as two records, the new path and then the old
 // one in a record of its own.
-func parseStatus(out []byte) ([]GitStatusEntry, error) {
+func parseStatus(out []byte) (string, []GitStatusEntry, error) {
+	var branch string
 	var entries []GitStatusEntry
 	renamed := false
 	for _, record := range strings.Split(string(out), "\x00") {
-		if record == "" || strings.HasPrefix(record, "# ") {
-			continue
-		}
 		if renamed {
 			renamed = false
+			continue
+		}
+		if name, ok := strings.CutPrefix(record, "# branch.head "); ok {
+			branch = name
+			if branch == "(detached)" {
+				branch = "HEAD"
+			}
+			continue
+		}
+		if record == "" || strings.HasPrefix(record, "# ") {
 			continue
 		}
 		switch record[0] {
 		case '1':
 			fields := strings.SplitN(record, " ", 9)
 			if len(fields) != 9 {
-				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entries = append(entries, statusEntry(fields[1], fields[8]))
 		case '2':
 			fields := strings.SplitN(record, " ", 10)
 			if len(fields) != 10 {
-				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entries = append(entries, statusEntry(fields[1], fields[9]))
 			renamed = true
 		case 'u':
 			fields := strings.SplitN(record, " ", 11)
 			if len(fields) != 11 {
-				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entry := statusEntry(fields[1], fields[10])
 			entry.Unstaged = true
 			entries = append(entries, entry)
 		case '?':
 			if len(record) < 3 {
-				return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entries = append(entries, GitStatusEntry{Path: record[2:], Untracked: true})
 		case '!':
 			// Ignored files are not listed.
 		default:
-			return nil, fmt.Errorf("无法解析 git status 记录 %q", record)
+			return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 		}
 	}
-	return entries, nil
+	return branch, entries, nil
 }
 
 // statusEntry is one entry from its XY code and its path.

@@ -65,7 +65,9 @@ type App struct {
 	cancels          map[string]func()
 	branch           string
 	gitStatus        []deploy.GitStatusEntry
-	gitLog           []deploy.Commit
+	gitRevision      uint64
+	indexRevision    uint64
+	pluginRevision   uint64
 	settings         Settings
 	priv             *priv.Client
 	runner           *exec.Runner
