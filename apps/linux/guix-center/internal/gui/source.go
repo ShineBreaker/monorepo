@@ -1343,7 +1343,7 @@ func (s AppSource) Jobs() []JobLine {
 		if n := len(j.Lines); n > 0 {
 			detail = j.Lines[n-1]
 		}
-		out = append(out, JobLine{Title: j.Title, State: j.State, Detail: detail, Lines: j.Lines})
+		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: detail, Lines: j.Lines})
 	}
 	return out
 }

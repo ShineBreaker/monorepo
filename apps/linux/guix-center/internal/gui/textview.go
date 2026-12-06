@@ -1,0 +1,184 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
+
+// 本文件是全部多行文本展示与编辑的唯一出处：代码编辑、git/配置对比、
+// 作业日志都走这里的构造器，禁止在别处手工拼等宽文本行（ui.Text 排
+// 版 + ui.Scroll 的旧日志面板就是这么长出 [K 残片与不齐换行的）。
+//
+// 四种用法对应四个构造入口：
+//
+//	newCodeEditor(text)      编辑一个 Scheme 文本：语法高亮、行号、缩进
+//	newSourcePreview(text)   只读原文预览：高亮、软换行、无行号
+//	newLogView()             只读日志流：软换行、无行号、跟随末尾
+//	diffStateFor(old, new)   git/配置对比：高亮、行号、软换行（diff.go）
+//
+// 行号与否、换行、字体都是这里的预设，调用点不得自行调整；需要新形态
+// 时在这里加构造器，而不是在调用点拼新控件。
+
+// newCodeEditor 构造编辑一个 Scheme 文本的编辑器：语法高亮、绝对行号、
+// 软换行。缓冲归调用方持有（保存时读回、格式化时整体替换）。
+func newCodeEditor(text string) *editor.State {
+	buf := editor.NewBuffer(text)
+	buf.SetLanguage(schemeLanguage())
+	return &editor.State{
+		Buffer:      buf,
+		SoftWrap:    true,
+		LineNumbers: editor.LineNumbersOn,
+	}
+}
+
+// newSourcePreview 构造一段配置原文的只读预览：Scheme 高亮、软换行、
+// 无行号、无折叠与缩进参考线，随外层给定的高度自滚动。用于形状无法
+// 解析时展示原文（serviceRawConfig）；不是编辑入口，编辑走片段对话框。
+func newSourcePreview(text string) *editor.State {
+	buf := editor.NewBuffer(text)
+	buf.SetLanguage(schemeLanguage())
+	return &editor.State{
+		Buffer:          buf,
+		ReadOnly:        true,
+		SoftWrap:        true,
+		LineNumbers:     editor.LineNumbersOff,
+		NoActiveLine:    true,
+		NoScrollPastEnd: true,
+		NoFolding:       true,
+		NoIndentGuides:  true,
+	}
+}
+
+// logView 是作业日志的展示状态：一个只读编辑器，内容由 syncLines 按
+// 作业的行流增量追加。与面板逐行重建文本不同，编辑器只排版可见行，
+// 且滚动位置在行被截断时不乱跳。
+type logView struct {
+	state   *editor.State
+	job     string // 行流所属的作业；空串表示还没接过任何作业
+	lines   int    // 缓冲里行流的行数（不含行尾空行）
+	atTail  bool   // 上一次渲染时滚动停在末尾
+	started bool   // state 已在框架里渲染过（滚动值可信）
+}
+
+// newLogView 构造日志视图：只读、软换行、无行号、不越底滚动。
+func newLogView() *logView {
+	return &logView{state: &editor.State{
+		Buffer:          editor.NewBuffer(""),
+		ReadOnly:        true,
+		SoftWrap:        true,
+		LineNumbers:     editor.LineNumbersOff,
+		NoActiveLine:    true,
+		NoScrollPastEnd: true,
+		NoFolding:       true,
+		NoIndentGuides:  true,
+	}}
+}
+
+// syncLines 把作业的行流写进缓冲：同一份行流只追加新增的行；换作业
+// 或行流变短（头部被截断，行数有上限）时整体重建。缓冲保留被截断
+// 前的行没有语义收益（磁盘日志才是全量），重建保证所见即行流本身。
+func (v *logView) syncLines(id string, lines []string) {
+	if v.job != id || v.lines > len(lines) {
+		v.reset(id, lines)
+		return
+	}
+	if len(lines) == v.lines {
+		return
+	}
+	buf := v.state.Buffer
+	text := strings.Join(lines[v.lines:], "\n") + "\n"
+	if v.lines == 0 {
+		buf.Set(text)
+	} else {
+		buf.Edit(editor.Edit{Start: buf.Len(), End: buf.Len(), Text: text})
+	}
+	v.lines = len(lines)
+}
+
+// reset 丢弃缓冲重建：换作业，或行流头部被截断导致对不齐。
+func (v *logView) reset(id string, lines []string) {
+	v.job = id
+	v.lines = len(lines)
+	text := ""
+	if len(lines) > 0 {
+		text = strings.Join(lines, "\n") + "\n"
+	}
+	if v.state.Buffer == nil {
+		v.state.Buffer = editor.NewBuffer(text)
+	} else {
+		v.state.Buffer.Set(text)
+	}
+	v.atTail = true
+}
+
+// view 渲染日志视图：渲染前把滚动钉到末尾（用户在末尾附近时），
+// 渲染后记住已渲染。编辑器自滚动，高度由外层容器给定。
+func (v *logView) view(c *ui.Context) ui.Element {
+	v.follow()
+	v.started = true
+	return editor.View(c, v.state)
+}
+
+// syncJob 把作业面板展示的作业写进日志视图。无作业时清空。
+func (v *logView) syncJob(job *JobLine) {
+	if job == nil {
+		v.reset("", nil)
+		return
+	}
+	v.syncLines(jobKey(job), job.Lines)
+}
+
+// jobKey 是行流的身份：app 作业有 ID，页面动作的假作业用标题加指针
+// 不够（JobLine 是值拷贝），用标题即可——同一时刻只有一个运行中作业。
+func jobKey(job *JobLine) string {
+	if job.ID != "" {
+		return job.ID
+	}
+	return "title:" + job.Title
+}
+
+// follow 把滚动钉在末尾：渲染前滚动值还不可信（未渲染过）或用户本就
+// 在末尾时才跟随；用户向上翻过后不打扰，翻回末尾（一行高的容差内）
+// 恢复跟随。
+func (v *logView) follow() {
+	st := v.state
+	if st.Buffer == nil {
+		return
+	}
+	if !v.started {
+		v.scrollToEnd()
+		v.atTail = true
+		return
+	}
+	contentEnd := st.LineTop(st.Buffer.LineCount()) + 24
+	maxScroll := contentEnd - st.ViewportHeight()
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	if v.atTail || maxScroll-st.ScrollY() <= 24 {
+		v.scrollToEnd()
+		v.atTail = true
+		return
+	}
+	v.atTail = false
+}
+
+// scrollToEnd 用 SetScrollY 直接钉到内容末尾；ScrollTo 行滚动会把行
+// 放在视口中间而不是贴底。
+func (v *logView) scrollToEnd() {
+	st := v.state
+	end := st.LineTop(st.Buffer.LineCount()) + 24
+	if h := st.ViewportHeight(); h > 0 {
+		end -= h
+	}
+	if end < 0 {
+		end = 0
+	}
+	st.SetScrollY(end)
+}

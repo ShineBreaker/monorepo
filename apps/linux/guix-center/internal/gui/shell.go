@@ -32,6 +32,7 @@ type Shell struct {
 	search           string
 	job              *JobLine
 	jobOpen          bool
+	logs             *logView // 作业面板的日志视图，见 textview.go
 	deploy           deployState
 	config           configState
 	diff             *editor.DiffState
@@ -125,6 +126,17 @@ func New(src Source) *Shell {
 	if msg := os.Getenv("GUIX_CENTER_ERR"); msg != "" {
 		sh.eventErr = errors.New(msg)
 	}
+	// GUIX_CENTER_JOB 预置一个页面动作作业（值是标题），面板出现并展开，
+	// 行流是 guix 进度输出的典型形状（\r 覆写已由 exec 层整行），只用于
+	// 截图与测试日志面板。
+	if title := os.Getenv("GUIX_CENTER_JOB"); title != "" {
+		sh.job = &JobLine{Title: title, State: "running", Lines: []string{
+			"Updating channel 'guix' from Git repository at 'https://git.guix.gnu.org/guix.git'...",
+			"Updating channel 'bluebox' from Git repository at 'https://codeberg.org/lapislazuli/bluebox'...",
+			"done",
+		}}
+		sh.jobOpen = true
+	}
 	return sh
 }
 
@@ -194,13 +206,13 @@ func (s *Shell) View(c *ui.Context) {
 				})
 			})
 			if job := s.currentJob(); job != nil {
-				jobPanel(c, job, &s.jobOpen, s.cancelJob)
+				s.jobPanel(c, job)
 			}
 			s.passwordDialog(c)
 			s.landingDialog(c)
 			s.rollbackDialog(c)
-					s.formatAllDialog(c)
-					s.renameDialog(c)
+			s.formatAllDialog(c)
+			s.renameDialog(c)
 			s.restoreDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)

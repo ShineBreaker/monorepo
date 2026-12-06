@@ -157,11 +157,18 @@ func kv(c *ui.Context, key, value string) {
 }
 
 // jobPanel is the bottom strip of the window: the running job, its state,
-// the last lines, and a cancel button.
-func jobPanel(c *ui.Context, job *JobLine, open *bool, onCancel func()) {
+// a log view, and a cancel button. The log area is the unified logView
+// (textview.go), which renders the job's line stream in a read-only
+// editor: soft-wrapped, scrollable, following the tail.
+func (s *Shell) jobPanel(c *ui.Context, job *JobLine) {
 	t := c.Theme()
 	p := paletteOf(c)
-	lines := jobLines(job)
+	open := &s.jobOpen
+	onCancel := s.cancelJob
+	if s.logs == nil {
+		s.logs = newLogView()
+	}
+	s.logs.syncJob(job)
 	ui.Column(c).FillWidth().Background(p.SurfaceContainer).BorderWidth(1, 0, 0, 0).BorderColor(p.OutlineVariant).Children(func() {
 		ui.Row(c).FillWidth().Padding(8, 20, 8, 20).AlignItems(ui.Center).Gap(12).Children(func() {
 			switch job.State {
@@ -189,22 +196,11 @@ func jobPanel(c *ui.Context, job *JobLine, open *bool, onCancel func()) {
 			}
 		})
 		if *open {
-			ui.Scroll(c).FillWidth().Height(220).Children(func() {
-				ui.Column(c).FillWidth().Padding(8, 20, 12, 20).Gap(2).Children(func() {
-					for _, l := range lines {
-						ui.Text(c, l).FontSize(12).Wrap()
-					}
-				})
+			ui.Box(c).FillWidth().Height(220).Padding(4, 12, 4, 20).Children(func() {
+				s.logs.view(c).Fill()
 			})
 		}
 	})
-}
-
-func jobLines(job *JobLine) []string {
-	if job == nil {
-		return nil
-	}
-	return job.Lines
 }
 
 // relativeTime is a compact "3 分钟前" for the UI.
@@ -236,8 +232,10 @@ func bytesString(n uint64) string {
 }
 
 // JobLine is a job as the panel shows it; it mirrors app.Job but keeps
-// the lines for display.
+// the lines for display. ID identifies the line stream for the log
+// view: empty for the fake jobs page actions start, keyed by title.
 type JobLine struct {
+	ID     string
 	Title  string
 	State  string
 	Detail string
