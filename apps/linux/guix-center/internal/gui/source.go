@@ -892,11 +892,11 @@ func (s AppSource) tryFetchIcon(name string) {
 		return
 	}
 	go func() {
-		path := icons.FetchFavicon(home, dir)
-		if path == "" {
+		hit := icons.FetchFavicon(home, dir)
+		if hit.Path == "" {
 			return
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(hit.Path)
 		if err != nil {
 			return
 		}
@@ -906,7 +906,7 @@ func (s AppSource) tryFetchIcon(name string) {
 		}
 		s.iconCache.mu.Lock()
 		s.iconCache.images[name] = decoded
-		s.iconCache.origins[name] = "网络图标 " + home + "/favicon.ico"
+		s.iconCache.origins[name] = hit.Origin
 		s.iconCache.mu.Unlock()
 		// 图标到位是界面状态变化：经应用层的事件通道让窗口重绘，
 		// 不等用户刷新。SnapshotReady 语义上是「界面依赖的快照变了」，
