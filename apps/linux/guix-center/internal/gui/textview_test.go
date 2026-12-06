@@ -197,15 +197,19 @@ func TestPreviewViewRenders(t *testing.T) {
 	}
 }
 
-// TestNewCodeEditorDefaults 统一构造器的预设是契约：行号开、软换行开、
-// Scheme 语言挂上。调用点不调这些项，这里挡住回归。
+// TestNewCodeEditorDefaults 统一构造器的预设是契约：行号开、单行横滚
+// （不换行）、滚动条常驻、Scheme 语言挂上。调用点不调这些项，这里
+// 挡住回归。
 func TestNewCodeEditorDefaults(t *testing.T) {
 	ed := newCodeEditor("(define x 1)")
 	if ed.LineNumbers != 0 { // LineNumbersOn 是零值
 		t.Fatal("行号应开")
 	}
-	if !ed.SoftWrap {
-		t.Fatal("软换行应开")
+	if ed.SoftWrap {
+		t.Fatal("应单行显示不软换行")
+	}
+	if !ed.KeepScrollbars {
+		t.Fatal("滚动条应常驻，横向滚动的可见性靠它")
 	}
 	if ed.Buffer.Language() == nil || ed.Buffer.Language().Name != "Scheme" {
 		t.Fatal("Scheme 语言应挂上")

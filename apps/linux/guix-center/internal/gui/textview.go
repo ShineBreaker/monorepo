@@ -17,37 +17,41 @@ import (
 //
 // 四种用法对应四个构造入口：
 //
-//	newCodeEditor(text)      编辑一个 Scheme 文本：语法高亮、行号、缩进
-//	newSourcePreview(text)   只读原文预览：高亮、软换行、无行号
+//	newCodeEditor(text)      编辑一个 Scheme 文本：高亮、行号、单行横滚
+//	newSourcePreview(text)   只读原文预览：高亮、无行号、单行横滚
 //	newLogView()             只读日志流：软换行、无行号、跟随末尾
-//	diffStateFor(old, new)   git/配置对比：高亮、行号、软换行（diff.go）
+//	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚（diff.go）
 //
 // 行号与否、换行、字体都是这里的预设，调用点不得自行调整；需要新形态
-// 时在这里加构造器，而不是在调用点拼新控件。
+// 时在这里加构造器，而不是在调用点拼新控件。除日志外一律单行显示加
+// 横向滚动：软换行把 Scheme 的缩进结构换碎，源码可读性靠的是原样缩进。
+// 日志是阅读场景，长行横滚体验差，保留软换行。
 
 // newCodeEditor 构造编辑一个 Scheme 文本的编辑器：语法高亮、绝对行号、
-// 软换行。缓冲归调用方持有（保存时读回、格式化时整体替换）。
+// 单行显示加横向滚动（不换行）。缓冲归调用方持有（保存时读回、格式化
+// 时整体替换）。
 func newCodeEditor(text string) *editor.State {
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(schemeLanguage())
 	return &editor.State{
-		Buffer:      buf,
-		SoftWrap:    true,
-		LineNumbers: editor.LineNumbersOn,
+		Buffer:         buf,
+		LineNumbers:    editor.LineNumbersOn,
+		KeepScrollbars: true,
 	}
 }
 
-// newSourcePreview 构造一段配置原文的只读预览：Scheme 高亮、软换行、
-// 无行号、无折叠与缩进参考线，随外层给定的高度自滚动。用于形状无法
-// 解析时展示原文（serviceRawConfig）；不是编辑入口，编辑走片段对话框。
+// newSourcePreview 构造一段配置原文的只读预览：Scheme 高亮、无行号、
+// 单行显示加横向滚动、无折叠与缩进参考线，随外层给定的高度自滚动。
+// 用于形状无法解析时展示原文（serviceRawConfig）；不是编辑入口，编辑
+// 走片段对话框。
 func newSourcePreview(text string) *editor.State {
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(schemeLanguage())
 	return &editor.State{
 		Buffer:          buf,
 		ReadOnly:        true,
-		SoftWrap:        true,
 		LineNumbers:     editor.LineNumbersOff,
+		KeepScrollbars:  true,
 		NoActiveLine:    true,
 		NoScrollPastEnd: true,
 		NoFolding:       true,
