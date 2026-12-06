@@ -5,14 +5,16 @@
 package app
 
 import (
-	"github.com/shinebreaker/guix-center/internal/config"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
@@ -194,52 +196,60 @@ func TestPending(t *testing.T) {
 }
 
 func TestPasswordRoundtrip(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer string
+		wantErr      error
+	}{
+		{"answer", "test-password", nil}, {"dismiss", "", errs.ErrElevationDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			a.Notify = func(e Event) {
+				if e.Kind == PasswordNeeded {
+					if r := a.PasswordRequest(); r != nil {
+						if len(r.Argv) == 0 || r.Argv[0] != "guix" || r.Reason != privPrompt().Reason {
+							t.Fatalf("prompt: %+v", r.Prompt)
+						}
+						a.AnswerPassword(r, tc.answer)
+					}
+				}
+			}
+			got, err := a.askPassword(t.Context(), privPrompt())
+			if got != tc.answer || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("answer %q, err %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPasswordJobCancellation(t *testing.T) {
 	a := New()
-	done := make(chan string, 1)
-	go func() {
-		pw, err := a.askPassword(privPrompt())
-		if err != nil {
-			t.Errorf("askPassword: %v", err)
+	events := make(chan struct{}, 8)
+	a.Notify = func(e Event) {
+		if e.Kind == PasswordNeeded {
+			events <- struct{}{}
 		}
-		done <- pw
-	}()
-	// wait for the request to appear
-	for range 1000 {
-		_, _, pending := a.PasswordRequest()
-		if pending {
-			break
-		}
-		time.Sleep(time.Millisecond)
 	}
-	argv, reason, pending := a.PasswordRequest()
-	if !pending {
-		t.Fatal("no pending password request")
+	ctx, cancel := context.WithCancel(t.Context())
+	first := make(chan error, 1)
+	go func() { _, err := a.askPassword(ctx, privPrompt()); first <- err }()
+	<-events
+	stale := a.PasswordRequest()
+	second := make(chan string, 1)
+	go func() { pw, _ := a.askPassword(t.Context(), privPrompt()); second <- pw }()
+	<-events
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
-	if len(argv) == 0 || argv[0] != "guix" {
-		t.Errorf("argv = %v", argv)
+	next := a.PasswordRequest()
+	if next == nil || next == stale {
+		t.Fatal("second request missing")
 	}
-	if reason != "polkit 不可用" {
-		t.Errorf("reason = %q", reason)
-	}
-	a.AnswerPassword("hunter2")
-	if pw := <-done; pw != "hunter2" {
-		t.Errorf("password = %q", pw)
-	}
-	// cancel path
-	done2 := make(chan error, 1)
-	go func() {
-		_, err := a.askPassword(privPrompt())
-		done2 <- err
-	}()
-	for range 1000 {
-		if _, _, pending := a.PasswordRequest(); pending {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	a.AnswerPassword("")
-	if err := <-done2; err == nil {
-		t.Error("cancel should be an error")
+	a.AnswerPassword(stale, "stale")
+	a.AnswerPassword(next, "second")
+	if pw := <-second; pw != "second" {
+		t.Fatalf("wrong answer %q", pw)
 	}
 }
 

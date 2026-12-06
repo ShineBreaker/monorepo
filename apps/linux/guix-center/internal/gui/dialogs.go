@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
@@ -20,8 +21,8 @@ import (
 
 // PrivilegedAsk 是数据源可选的接口：查询与回答密码请求。
 type PrivilegedAsk interface {
-	PasswordRequest() (argv []string, reason string, pending bool)
-	AnswerPassword(password string)
+	PasswordRequest() *app.PasswordRequest
+	AnswerPassword(req *app.PasswordRequest, password string)
 }
 
 // passwordDialog draws the modal while a request is pending.
@@ -30,8 +31,12 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 	if !ok {
 		return
 	}
-	argv, reason, pending := ask.PasswordRequest()
-	if !pending {
+	req := ask.PasswordRequest()
+	if req != s.passwordRequest {
+		s.passwordText = ""
+		s.passwordRequest = req
+	}
+	if req == nil {
 		s.passwordOpen = false
 		return
 	}
@@ -42,33 +47,32 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.PasswordTitle()).Bold().FontSize(16)
-		if reason != "" {
+		if req.Reason != "" {
 			ui.Text(c, locales.PasswordReason()).FontSize(12).TextColor(t.TextMuted)
 		}
-		if len(argv) > 0 {
-			ui.Text(c, strings.Join(argv, " ")).FontSize(12).TextColor(t.Warning).SingleLine()
+		if len(req.Argv) > 0 {
+			ui.Text(c, strings.Join(req.Argv, " ")).FontSize(12).TextColor(t.Warning).Wrap()
 		}
 		ui.TextInput(c, &s.passwordText).Password().AutoFocus().FillWidth()
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
 			if textButton(c, locales.PasswordCancel()).Clicked() {
 				s.passwordText = ""
-				ask.AnswerPassword("")
+				ask.AnswerPassword(req, "")
 				s.passwordOpen = false
 			}
 			confirm := filledButton(c, locales.PasswordConfirm())
 			if confirm.Clicked() {
 				pw := s.passwordText
 				s.passwordText = ""
-				ask.AnswerPassword(pw)
+				ask.AnswerPassword(req, pw)
 				s.passwordOpen = false
 			}
 		})
 	})
 	if !s.passwordOpen {
 		// Escape 或点击外面：取消
-		if pending {
-			ask.AnswerPassword("")
-		}
+		s.passwordText = ""
+		ask.AnswerPassword(req, "")
 	}
 }
 

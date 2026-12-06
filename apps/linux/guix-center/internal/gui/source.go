@@ -1436,10 +1436,11 @@ func (s AppSource) File(path string) (string, string) {
 
 // ---- actions ----
 
-// Apply, ApplyHome and the others are bound by the shell in Bind.
-type pageActions interface{}
+var _ Actions = AppSource{}
+var _ PrivilegedAsk = AppSource{}
 
-var _ pageActions = AppSource{}
+func (s AppSource) PasswordRequest() *app.PasswordRequest              { return s.App.PasswordRequest() }
+func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }
 
 func (s AppSource) ctx() context.Context { return context.Background() }
 

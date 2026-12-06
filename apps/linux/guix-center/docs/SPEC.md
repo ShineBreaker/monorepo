@@ -264,6 +264,8 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 `pkexec` 失败且原因是 polkit 不可用（没有认证代理、`polkitd` 未运行、策略未装）时，界面提示「polkit 不可用，改用密码」并弹出应用自己的密码对话框（遮蔽输入，三次机会，说明文字写明将执行的命令）。确认后运行 `sudo -S -p '' -- <助手> run <请求文件>`，密码写在标准输入第一行，用完即清。两条路径走**同一个助手、同一份白名单**，差别只在谁来问密码。**用户取消 polkit 对话框不是兜底触发条件**：取消即 `ErrElevationDenied`，动作就此结束，不再弹密码框。设置项「提权方式」：自动（先 polkit，失败再密码框）、仅 polkit、仅密码框。
 
+并发请求按到达顺序显示。每次答复绑定当前对话框对应的请求，取消作业会解除该作业的等待。
+
 ### 9.3 助手白名单
 
 `guix [time-machine -C LOCK --] system reconfigure|build|init|roll-back|delete-generations`、`guix gc`、`guix locate --update`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`。程序路径必须是解析后位于 `/gnu/store/` 的绝对路径；文件参数限 `/gnu/store/`、`/home/`、`/data/`、`/root/`、`/tmp/`、`/var/`、`/mnt/`、`/etc/` 下的现存普通文件；不接受任何执行代码的选项（`-e`、`--expression`、`--file`、`-l`、`-m` 等）。`guix home` 不在白名单：Home 步骤走非特权运行器。

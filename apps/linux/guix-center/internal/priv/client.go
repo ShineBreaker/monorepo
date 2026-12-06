@@ -152,7 +152,7 @@ func (c *Client) password(ctx context.Context, argv []string, helper, file, sudo
 			if c.Ask == nil {
 				return denied("需要密码但没有密码框")
 			}
-			pw, err := c.Ask(Prompt{Argv: argv, Reason: reason})
+			pw, err := c.Ask(ctx, Prompt{Argv: argv, Reason: reason})
 			if err != nil {
 				res.Err = err
 				return res, err

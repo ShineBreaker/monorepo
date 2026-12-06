@@ -72,7 +72,7 @@ type App struct {
 	indexes          []*channeldb.Index
 	kernels          []string
 	firmwares        []string
-	passwordReqState *PasswordRequest
+	passwordRequests []*PasswordRequest
 	plugins          []plugin.Plugin
 	pluginStates     map[string]plugin.State
 	pluginLocks      map[string]*sync.Mutex

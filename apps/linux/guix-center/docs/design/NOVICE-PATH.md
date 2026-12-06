@@ -93,7 +93,7 @@
 | 求值时使用的 Guix 与包集 | 经核实的 `channel.lock` | 恢复旧锁后还需按它构建；不是回退系统，也不会还原源码其他字段。 |
 | 已部署的 System 或特定用户的 Home | 各自的 generation 编号与当前指针 | `guix system list-generations` 与 `guix home list-generations` 分开查。去上一代是 `roll-back`（**无编号**），去指定代是 `switch-generation N`。System 的切换要重启才运行目标系统；Home 不重启系统，可能需重新登录。世代切换不会撤回普通用户数据的修改。 |
 
-当前界面点「选某代」却构造 `system/home roll-back N`，Home 分支还附带 System flags。编号、层与参数不符，不应依赖这个动作救机；按[System 命令][system-cli]或[Home 命令][home-cli]手工选正确的代。System 与 Home 可以恰好同号，`GenerationDiff` 只按编号查找，可能错配。后续修复须同时核对 GUI 选层、命令参数和特权助手白名单，不给 Home 加 `--no-kexec`。密码对话框已有取消按钮；独立的问题是等待密码的 goroutine 只等答复，取消作业未必能解除等待。
+当前界面点「选某代」却构造 `system/home roll-back N`，Home 分支还附带 System flags。编号、层与参数不符，不应依赖这个动作救机；按[System 命令][system-cli]或[Home 命令][home-cli]手工选正确的代。System 与 Home 可以恰好同号，`GenerationDiff` 只按编号查找，可能错配。后续修复须同时核对 GUI 选层、命令参数和特权助手白名单，不给 Home 加 `--no-kexec`。取消作业会撤下对应密码请求。
 
 ## 下一轮先做什么，怎样算走通
 

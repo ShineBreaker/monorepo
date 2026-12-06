@@ -124,7 +124,7 @@ type asker struct {
 	err     error
 }
 
-func (a *asker) Ask(p Prompt) (string, error) {
+func (a *asker) Ask(_ context.Context, p Prompt) (string, error) {
 	a.prompts = append(a.prompts, p)
 	if a.err != nil {
 		return "", a.err

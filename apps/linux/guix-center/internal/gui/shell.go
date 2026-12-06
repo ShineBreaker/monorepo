@@ -40,6 +40,7 @@ type Shell struct {
 	lastErr          error
 	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
 	gitInitDismissed bool  // 非 git 仓库的初始化提示，本会话不再问
+	passwordRequest  *app.PasswordRequest
 	passwordOpen     bool
 	passwordText     string
 	landing          landingState

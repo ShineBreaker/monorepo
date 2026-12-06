@@ -25,7 +25,7 @@ const (
 
 // AskPassword shows the interface's password dialog and returns what the
 // user typed; an empty string means cancelled.
-type AskPassword func(prompt Prompt) (string, error)
+type AskPassword func(ctx context.Context, prompt Prompt) (string, error)
 
 // Prompt tells the dialog what will run, so the user sees the command
 // they are approving.
