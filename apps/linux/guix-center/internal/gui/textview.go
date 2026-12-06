@@ -201,8 +201,7 @@ func (v *logView) syncJob(job *JobLine) {
 	v.syncLines(jobKey(job), job.Lines)
 }
 
-// jobKey 是行流的身份：app 作业有 ID，页面动作的假作业用标题加指针
-// 不够（JobLine 是值拷贝），用标题即可——同一时刻只有一个运行中作业。
+// jobKey 用 App 分配的作业 ID 区分并发日志流。页面本地动作以标题标识。
 func jobKey(job *JobLine) string {
 	if job.ID != "" {
 		return job.ID

@@ -46,9 +46,8 @@ const (
 	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package lookups or variables
 	Services Kind = "services" // (list (service …) (simple-service …) …), or (append …) of those
 	// FileSystems is a list of (file-system …) records, or references to
-	// such records, as (file-systems …) takes. v1 shows it read-only: it
-	// holds no Items and AddPackage, AddService, RemoveItem and SetPair
-	// refuse it with ErrUnsupportedShape.
+	// such records. Literal entries expose editable fields. Entries expanded
+	// from a map have no individual source node and are read-only.
 	FileSystems Kind = "file-systems"
 	// ModifyServices is a define whose value is one (modify-services …)
 	// form: its clauses, not its entries, are the editable surface.
@@ -616,13 +615,12 @@ func Load(repo *Repo) (*Model, error) { return load(repo) }
 // 返回 nil 表示本仓库内无定义（外部符号或未定义）。
 //
 // A define in file wins over one in another file; among defines of the
-// same symbol the last in load order wins, the way Guile's load evaluates
-// every file into one environment. A symbol a use-modules form brings in
+// same symbol the last in the model's load order wins. A symbol a use-modules form brings in
 // is outside the repository and stays unresolved.
 func (m *Model) Resolve(file, symbol string) *sexp.Node { return m.resolve(file, symbol) }
 
-// Reread replaces one file after it changed on disk and rebuilds what
-// pointed into it.
+// Reread reloads the repository after path changes, rebuilding the load graph
+// and all source positions before replacing the model.
 func (m *Model) Reread(path string) error { return m.reread(path) }
 
 // Collection returns the collection of id, or ErrNotFound.
@@ -996,20 +994,18 @@ func (m *Model) ReplaceFieldSnippet(fieldID, text string) ([]Change, error) {
 	return m.replaceFieldSnippet(fieldID, text)
 }
 
-// AddFileSystem inserts a minimal (file-system …) record skeleton into a
-// FileSystems collection; the user edits device and mount-point in place
-// afterwards. AddForkexecArg appends one string argument after the last
-// argument (or the program), RemoveForkexecArg removes the argument at
-// index — reference arguments can be removed even though they cannot be
-// edited in place, since removal is byte-range, not value, editing.
+// AddFileSystem inserts a minimal (file-system …) record at the collection's
+// editable anchor. The user can then edit its device and mount point.
 func (m *Model) AddFileSystem(collID string) ([]Change, error) {
 	return m.addFileSystem(collID)
 }
 
+// AddForkexecArg appends a string after the last argument or the program.
 func (m *Model) AddForkexecArg(fieldID, value string) ([]Change, error) {
 	return m.addForkexecArg(fieldID, value)
 }
 
+// RemoveForkexecArg removes the indexed argument, including a reference.
 func (m *Model) RemoveForkexecArg(fieldID string, index int) ([]Change, error) {
 	return m.removeForkexecArg(fieldID, index)
 }

@@ -72,8 +72,7 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 - 每个模块文件以 `;;;` 说明注释开头，后接若干顶层 `(define …)`。紧跟在 define 上方的 `;;;` 段落是它的帮助文案，界面直接展示。
 - 入口用 `(load "modules/….scm")` 串起模块；Guile 的相对 `load` 以被加载文件所在目录为基准（已验证），所以从任何目录都能 `guix system build config.scm`。
 - 跨模块组合只用 Scheme（变量、`append`、函数）。
-- 开关只改入口一处：模块变量在入口的 `(append …)` 列表里各占一行，注释掉即停用。
-- 文件内相对路径（`local-file` 等）以打包输出目录为基准（见 3.2）。
+- 模块开关绑定到入口 `(append …)` 里独占一行的变量，注释该行即停用。
 - 不采用这个布局的配置同样可用：工具靠 §4 的形状推断工作。
 - 所有仓库内路径由仓库根推导：部署管线在运行 guix 前设置 `GUIX_CONFIG_ROOT=<仓库根>`，配置侧写 `(or (getenv "GUIX_CONFIG_ROOT") (词法推导))`，路径因此不依赖词法位置，仓库可移动。`GUIX_CONFIG_ROOT` 是白名单里唯一允许穿过特权边界的环境变量。
 
@@ -231,7 +230,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
 
-频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，所有 guix 调用前缀 `guix time-machine -C channel.lock --`。额外参数（如 `--allow-downgrades --fallback --no-kexec`）、保留世代数（默认 20）、后置动作（如 `guix locate --update`）是说明书里的管线设置；没有说明书用安全默认值。
+频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，构建、预演与应用均通过 `guix time-machine -C channel.lock --` 执行。后置动作使用计划给出的完整命令。额外参数（如 `--allow-downgrades --fallback --no-kexec`）、保留世代数（默认 20）、后置动作（如 `guix locate --update`）是说明书里的管线设置；没有说明书用安全默认值。
 
 ### 7.4 历史
 

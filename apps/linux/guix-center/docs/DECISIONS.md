@@ -12,7 +12,7 @@
 | A-01 | 产品名 `Guix Center`，slug `guix-center`，identifier `io.github.shinebreaker.guixcenter` | 发布后 slug 不可改，先定 |
 | A-02 | UI 用 MyGo 原生 UI（`ui` 包），不用 Web 页面 | 本机原生可开窗；Web 形态缺 WebKitGTK 不能开窗，且启动慢、内存大；原生形态自带代码编辑器与 diff 视图 |
 | A-03 | 配置是纯 Scheme 模块文件，入口用 `load` 串联，不用 Org | 去掉 tangle 环节；Guile 的相对 `load` 以被加载文件目录为基准（已验证） |
-| A-04 | 部署时把入口展开为单文件再交给 guix | Guix 只保存传给它的那个文件为该代的 `configuration.scm`；打包后每代自包含，两代对比与待应用 diff 都是纯文本 diff |
+| A-04（由 A-24 取代） | 部署时把入口展开为单文件再交给 guix | Guix 只保存传给它的那个文件为该代的 `configuration.scm`；打包后每代自包含，两代对比与待应用 diff 都是纯文本 diff |
 | A-05 | 应用配置、世代、Git 合为一个「部署」页；包、服务、频道、存储、系统信息合为「配置」页 | 它们分别是系统的时间线与同一份 Scheme 的不同视图 |
 | A-06 | 不调用 `blue`，工具自带管线并用 `guix time-machine -C` 锁频道 | 工具面向所有用户，不能依赖个人仓库的脚本 |
 | A-07 | 提权以 polkit 为主（助手、策略、wheel 管理员身份），不可用时应用内密码框加 `sudo -S` 兜底，两条路同一助手同一白名单 | 桌面有认证代理；兜底覆盖无代理与非 Guix 桌面 |
@@ -83,3 +83,7 @@ checkout 定位不开 shell：`.git/HEAD` 与 loose/packed refs 手工 walk。�
 ## A-23 作业状态归属
 
 App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要、取消函数与终态归属于该 ID。作业面板读取按启动顺序倒排的快照，取消操作携带所显示作业的 ID。插件及普通、特权部署步骤共用此约定。
+
+## A-24 部署在仓库中求值原始入口
+
+本条取代 A-04。System 与独立 Home 的部署计划分别传入仓库中的原始入口。移动或展开配置会改变 `current-filename`、`include` 和 `local-file` 所依赖的源码位置。展开文件供本地检查与待应用文本对比使用。世代对比读取每代实际保存的配置。具体路径见 [SPEC §3.2](SPEC.md#32-打包bundle)。

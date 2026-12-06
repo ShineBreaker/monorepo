@@ -786,7 +786,6 @@ func (a *App) Plan() deploy.Plan {
 	return plan
 }
 
-// emit hands an event to the window from any goroutine.
 // publishRefresh applies one result if it still owns the latest request.
 func (a *App) publishRefresh(current *uint64, revision uint64, event Event, update func()) bool {
 	a.mu.Lock()
@@ -802,6 +801,7 @@ func (a *App) publishRefresh(current *uint64, revision uint64, event Event, upda
 	return true
 }
 
+// emit hands an event to the window from any goroutine.
 func (a *App) emit(e Event) {
 	a.mu.Lock()
 	notify := a.Notify

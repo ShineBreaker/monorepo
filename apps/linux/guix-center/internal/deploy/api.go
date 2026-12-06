@@ -171,9 +171,8 @@ func ReadComparison(oldPath, newPath string) (Comparison, error) {
 // a missing file is an error.
 func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }
 
-// Pending says what applying would change: the diff of the bundle that
-// would be built now against the current generation's configuration.scm,
-// for the system and the home layer.
+// Pending compares the expanded source for each layer with the configuration
+// saved by its current generation.
 type Pending struct{ System, Home Comparison }
 
 // Changed reports whether the two source texts differ.
