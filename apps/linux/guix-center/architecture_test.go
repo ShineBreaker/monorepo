@@ -7,7 +7,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,5 +59,62 @@ func TestCorePackageBoundaries(t *testing.T) {
 				t.Errorf("%s imports %s outside its layer", path, dep)
 			}
 		}
+	}
+}
+
+// Multiline widgets keep their syntax, scrolling and keyboard presets in one file.
+func TestGUITextConstructors(t *testing.T) {
+	files, err := filepath.Glob("internal/gui/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("GUI sources: %v", err)
+	}
+	fs := token.NewFileSet()
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") || filepath.Base(file) == "textview.go" {
+			continue
+		}
+		f, err := parser.ParseFile(fs, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packages := map[string]string{}
+		for _, imp := range f.Imports {
+			pkg, _ := strconv.Unquote(imp.Path.Value)
+			if pkg != "github.com/egoist/mygo/ui" && pkg != "github.com/egoist/mygo/ui/editor" {
+				continue
+			}
+			name := path.Base(pkg)
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if name == "." {
+				t.Errorf("%s: use named imports for MyGo widgets", file)
+			}
+			packages[name] = path.Base(pkg)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			var expr ast.Expr
+			switch node := n.(type) {
+			case *ast.CallExpr:
+				expr = node.Fun
+			case *ast.CompositeLit:
+				expr = node.Type
+			default:
+				return true
+			}
+			sel, ok := expr.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			ident, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			switch packages[ident.Name] + "." + sel.Sel.Name {
+			case "ui.TextArea", "ui.TextAreaBase", "editor.NewBuffer", "editor.State", "editor.DiffState":
+				t.Errorf("%s: construct multiline controls in textview.go", fs.Position(sel.Pos()))
+			}
+			return true
+		})
 	}
 }

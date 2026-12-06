@@ -35,6 +35,7 @@ type configState struct {
 	expandedService string
 	showAllInputs   bool
 	listInputs      map[string]string
+	schemeDrafts    map[string]*schemeDraft
 	docEditing      map[string]bool
 	snippetOpen     bool
 	snippetColl     string
@@ -69,6 +70,7 @@ type configState struct {
 	newDefineName   string
 	selectionErr    string
 	itemDocKey      string // 正在编辑注释的条目键（colID#i#index），"" 表示无
+	itemDocDraft    string
 	itemDocOpen     bool
 	itemDocErr      string
 }
@@ -1692,10 +1694,7 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 				}
 			})
 		default:
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			schemeValueEditor(c, s.config.listInputs, "pf#"+f.ID, f.Value, editable, func(v string) {
+			s.schemeValueEditor(c, "pf#"+f.ID, f.Value, editable, func(v string) {
 				commit(v)
 			})
 		}
@@ -1936,10 +1935,7 @@ func (s *Shell) machineRefEditor(c *ui.Context, f Field) {
 				ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 			})
 		default:
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			schemeValueEditor(c, s.config.listInputs, "mr#"+f.ID, f.Value, true, func(v string) {
+			s.schemeValueEditor(c, "mr#"+f.ID, f.Value, true, func(v string) {
 				s.setFieldText(f.ID, v)
 			})
 		}
@@ -2378,10 +2374,7 @@ func (s *Shell) itemDocIndicator(c *ui.Context, col Collection, it Item, hovered
 		s.config.itemDocKey = key
 		s.config.itemDocOpen = true
 		s.config.itemDocErr = ""
-		if s.config.listInputs == nil {
-			s.config.listInputs = map[string]string{}
-		}
-		s.config.listInputs[key+"#doc"] = it.Doc
+		s.config.itemDocDraft = it.Doc
 	}
 }
 
@@ -2398,14 +2391,7 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 		backdrop.Background(p.Scrim)
 		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.ItemDocTitle()).Bold().FontSize(16)
-		if s.config.listInputs == nil {
-			s.config.listInputs = map[string]string{}
-		}
-		draft := s.config.listInputs[key+"#doc"]
-		area := ui.TextArea(c, &draft).FillWidth().Lines(3, 12)
-		if area.Changed() {
-			s.config.listInputs[key+"#doc"] = draft
-		}
+		submit := commentEditor(c, &s.config.itemDocDraft)
 		if s.config.itemDocErr != "" {
 			ui.Text(c, s.config.itemDocErr).FontSize(12).TextColor(p.Error).Wrap()
 		}
@@ -2425,7 +2411,7 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 					s.config.itemDocErr = "条目键无效"
 					return
 				}
-				text := strings.TrimRight(s.config.listInputs[key+"#doc"], "\n")
+				text := strings.TrimRight(s.config.itemDocDraft, "\n")
 				var lines []string
 				if text != "" {
 					lines = strings.Split(text, "\n")
@@ -2434,10 +2420,9 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 					s.config.itemDocErr = err.Error()
 				} else {
 					s.config.itemDocOpen = false
-					delete(s.config.listInputs, key+"#doc")
 				}
 			}
-			if filledButton(c, locales.ActionCommit()).Clicked() || area.Shortcut(ui.Ctrl, ui.KeyEnter) {
+			if filledButton(c, locales.ActionCommit()).Clicked() || submit {
 				commitDoc()
 			}
 		})
@@ -2484,15 +2469,9 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 		})
 		return
 	}
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
-	}
 	key := col.ID + "#pair" + itoa(it.Index)
-	if _, ok := s.config.listInputs[key]; !ok {
-		s.config.listInputs[key] = v
-	}
 	ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-		schemeValueEditor(c, s.config.listInputs, key, v, true, func(text string) {
+		s.schemeValueEditor(c, key, v, true, func(text string) {
 			s.setAlistValue(col.ID, it.Index, text)
 		})
 	})

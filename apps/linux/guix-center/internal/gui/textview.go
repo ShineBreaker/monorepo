@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/shinebreaker/guix-center/locales"
 )
 
 // 本文件是全部多行文本展示与编辑的唯一出处：代码编辑、git/配置对比、
@@ -20,7 +21,7 @@ import (
 //	newCodeEditor(text)      编辑一个 Scheme 文本：高亮、行号、单行横滚
 //	newSourcePreview(text)   只读原文预览：高亮、无行号、单行横滚
 //	newLogView()             只读日志流：软换行、无行号、跟随末尾
-//	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚（diff.go）
+//	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚
 //
 // 行号与否、换行、字体都是这里的预设，调用点不得自行调整；需要新形态
 // 时在这里加构造器，而不是在调用点拼新控件。除日志外一律单行显示加
@@ -57,6 +58,68 @@ func newSourcePreview(text string) *editor.State {
 		NoFolding:       true,
 		NoIndentGuides:  true,
 	}
+}
+
+// diffStateFor 为 Git 和配置对比构造相同的双栏编辑器。
+func diffStateFor(oldText, newText string) *editor.DiffState {
+	old, next := editor.NewBuffer(oldText), editor.NewBuffer(newText)
+	lang := schemeLanguage()
+	old.SetLanguage(lang)
+	next.SetLanguage(lang)
+	return &editor.DiffState{Old: old, New: next, KeepScrollbars: true}
+}
+
+// 字段草稿跟随模型原值。切换页面保留输入，重载到新值时重建缓冲。
+type schemeDraft struct {
+	source string
+	single string
+	multi  *editor.State
+}
+
+func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable bool, commit func(string)) {
+	if s.config.schemeDrafts == nil {
+		s.config.schemeDrafts = make(map[string]*schemeDraft)
+	}
+	draft := s.config.schemeDrafts[key]
+	if draft == nil || draft.source != value {
+		draft = &schemeDraft{source: value}
+		if strings.Contains(value, "\n") {
+			draft.multi = newCodeEditor(value)
+		} else {
+			draft.single = value
+		}
+		s.config.schemeDrafts[key] = draft
+	}
+	if draft.multi == nil {
+		input := ui.TextInput(c.Key(key), &draft.single).FillWidth().Grow(1).MinWidth(0).Disabled(!editable)
+		if editable && input.Submitted() && draft.single != value {
+			commit(draft.single)
+		}
+		return
+	}
+	st := draft.multi
+	st.ReadOnly = !editable
+	st.OnInput = func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Ctrl || ev.Key != ui.KeyEnter {
+			return false
+		}
+		if text := st.Buffer.String(); editable && value != text {
+			commit(text)
+		}
+		return true
+	}
+	ui.Column(c).Key(key).FillWidth().Grow(1).MinWidth(0).Gap(2).Children(func() {
+		height := float32(min(st.Buffer.LineCount(), 12)*20 + 12)
+		editor.View(c, st).FillWidth().Height(height).Disabled(!editable)
+		ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
+	})
+}
+
+// commentEditor 编辑纯文本条目说明。Ctrl+Enter 提交，普通 Enter 插入换行。
+func commentEditor(c *ui.Context, draft *string) bool {
+	area := ui.TextArea(c, draft).FillWidth().Lines(3, 12)
+	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
+	return area.Shortcut(ui.Ctrl, ui.KeyEnter)
 }
 
 // logView 是作业日志的展示状态：一个只读编辑器，内容由 syncLines 按

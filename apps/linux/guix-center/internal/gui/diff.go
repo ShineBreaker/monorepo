@@ -10,18 +10,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/deploy"
 )
 
-// diffStateFor 构造一对文本的对比状态：Scheme 高亮、行号（默认开）、
-// 单行显示加横向滚动（不换行，与代码编辑器一致）。行号与换行不在
-// 调用点改：git 更改与配置对比的唯一构造处在这里，需要调整时改这
-// 里一处（见 textview.go 的统一约定）。
-func diffStateFor(oldText, newText string) *editor.DiffState {
-	lang := schemeLanguage()
-	ob, nb := editor.NewBuffer(oldText), editor.NewBuffer(newText)
-	ob.SetLanguage(lang)
-	nb.SetLanguage(lang)
-	return &editor.DiffState{Old: ob, New: nb, KeepScrollbars: true}
-}
-
 // diffView shows two texts side by side with Scheme highlighting; the
 // state is kept on the shell and rebuilt when either text changes.
 func (s *Shell) diffView(c *ui.Context, pair deploy.Comparison) {

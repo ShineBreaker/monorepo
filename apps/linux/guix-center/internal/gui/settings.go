@@ -152,8 +152,11 @@ func (s *Shell) openRepo() {
 		return
 	}
 	if a := s.act(); a != nil {
+		old := s.src.Overview().RepoPath
 		if err := a.OpenRepo(path); err != nil {
 			s.lastErr = err
+		} else if old != s.src.Overview().RepoPath {
+			s.config = defaultConfigState()
 		}
 	}
 }
