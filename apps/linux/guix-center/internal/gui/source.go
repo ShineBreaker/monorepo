@@ -95,7 +95,7 @@ func (s AppSource) Overview() Overview {
 		ov.RepoBranch = s.App.GitBranch()
 	}
 	for _, j := range s.App.Jobs() {
-		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: time.Now(), Detail: strings.Join(lastN(j.Lines, 1), "")})
+		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: j.StartedAt, Detail: lastLine(j.Lines)})
 	}
 	return ov
 }
@@ -107,11 +107,11 @@ func short(commit string) string {
 	return commit
 }
 
-func lastN(lines []string, n int) []string {
-	if len(lines) <= n {
-		return lines
+func lastLine(lines []string) string {
+	if len(lines) == 0 {
+		return ""
 	}
-	return lines[len(lines)-n:]
+	return lines[len(lines)-1]
 }
 
 // Snapshots 投影编辑历史链。
@@ -1203,11 +1203,7 @@ func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))
 	for _, j := range jobs {
-		detail := ""
-		if n := len(j.Lines); n > 0 {
-			detail = j.Lines[n-1]
-		}
-		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: detail, Lines: j.Lines})
+		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines})
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
@@ -27,7 +28,7 @@ func (a *App) beginJob(title string, privileged bool) runningJob {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
 	id := fmt.Sprintf("job-%d", len(a.jobs)+1)
-	j := &Job{ID: id, Title: title, State: "running", Privileged: privileged}
+	j := &Job{ID: id, StartedAt: time.Now(), Title: title, State: "running", Privileged: privileged}
 	a.jobs = append(a.jobs, j)
 	a.cancels[id] = cancel
 	a.mu.Unlock()

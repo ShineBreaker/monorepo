@@ -14,6 +14,7 @@ package app
 
 import (
 	"sync"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/channeldb"
@@ -88,6 +89,7 @@ type App struct {
 // Job is one running or finished command.
 type Job struct {
 	ID         string
+	StartedAt  time.Time
 	Title      string
 	Lines      []string // the last 400 lines
 	State      string   // "running", "done", "failed", "cancelled"

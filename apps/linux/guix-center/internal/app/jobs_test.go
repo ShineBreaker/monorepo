@@ -33,12 +33,16 @@ func TestOverlappingJobOutputAndCancel(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
+	startedAt := a.Jobs()[0].StartedAt
+	if startedAt.IsZero() {
+		t.Fatal("job missing start time")
+	}
 	a.Cancel(second)
 	<-finished
 	close(release)
 	<-finished
 	jobs := a.Jobs()
-	if jobs[0].ID != second || jobs[0].State != "cancelled" || jobs[0].Lines[0] != "second" {
+	if jobs[0].ID != second || jobs[0].StartedAt != startedAt || jobs[0].State != "cancelled" || jobs[0].Lines[0] != "second" {
 		t.Fatalf("second = %+v", jobs[0])
 	}
 	if jobs[1].ID != first || jobs[1].State != "done" || !slices.Equal(jobs[1].Lines, []string{"first"}) {
