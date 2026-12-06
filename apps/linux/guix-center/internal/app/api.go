@@ -4,7 +4,7 @@
 
 // Package app is the use-case layer between the interface and the
 // packages below: it holds the state (the opened repository and its
-// model, the staged changes, the machine's snapshot, the jobs) and the
+// model, the edit history, the machine's snapshot, the jobs) and the
 // operations the pages trigger. The interface only calls this package.
 //
 // Blocking work runs on goroutines and is published to the interface
@@ -52,6 +52,7 @@ const (
 // safe to call from the view; the others start goroutines and report
 // through Notify, which the window turns into Window.Update.
 type App struct {
+	repoMu           sync.Mutex // serializes repository selection, editing and snapshot history
 	mu               sync.Mutex
 	repo             *config.Repo
 	model            *config.Model

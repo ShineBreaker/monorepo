@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"fmt"
 	osexec "os/exec"
 	"strconv"
 	"time"
@@ -78,50 +77,38 @@ func lineOfByte(data []byte, pos int) int {
 // blame of the item's first line; repositories without Git treat every
 // item as unknown-time (stable no-op-ish ordering).
 func (a *App) SortCollection(collID string, kind config.SortKeyKind, descending bool) error {
-	m := a.Model()
-	if m == nil {
-		return errs.ErrNotFound
-	}
-	var times []int64
-	if kind == config.SortByTime {
-		col, err := collectionOf(m, collID)
-		if err != nil {
-			return err
-		}
-		n := len(col.Services)
-		if col.Kind == config.Packages {
-			n = len(col.Items)
-		}
-		fm := m.Files[col.File]
-		if fm == nil {
-			return errs.ErrNotFound
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		blame := blameTimes(ctx, m.Repo.Root, col.File)
-		times = make([]int64, n)
-		for i := 0; i < n; i++ {
-			var start int
-			if col.Kind == config.Services {
-				start = col.Services[i].Start
-			} else {
-				start = col.Items[i].Node.Start
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		var times []int64
+		if kind == config.SortByTime {
+			col, err := m.Collection(collID)
+			if err != nil {
+				return nil, err
 			}
-			line := lineOfByte(fm.Data, start)
-			if blame != nil && line-1 < len(blame) {
-				times[i] = blame[line-1]
+			n := len(col.Services)
+			if col.Kind == config.Packages {
+				n = len(col.Items)
+			}
+			fm := m.Files[col.File]
+			if fm == nil {
+				return nil, errs.ErrNotFound
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			blame := blameTimes(ctx, m.Repo.Root, col.File)
+			times = make([]int64, n)
+			for i := 0; i < n; i++ {
+				var start int
+				if col.Kind == config.Services {
+					start = col.Services[i].Start
+				} else {
+					start = col.Items[i].Node.Start
+				}
+				line := lineOfByte(fm.Data, start)
+				if blame != nil && line-1 < len(blame) {
+					times[i] = blame[line-1]
+				}
 			}
 		}
-	}
-	return a.apply(m.SortItems(collID, kind, descending, times))
-}
-
-// collectionOf 按 ID 找集合。
-func collectionOf(m *config.Model, id string) (*config.Collection, error) {
-	for i := range m.Collections {
-		if m.Collections[i].ID == id {
-			return &m.Collections[i], nil
-		}
-	}
-	return nil, fmt.Errorf("%s: %w", id, errs.ErrNotFound)
+		return m.SortItems(collID, kind, descending, times)
+	})
 }

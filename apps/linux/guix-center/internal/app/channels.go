@@ -6,11 +6,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"slices"
+	"os"
 
-	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
@@ -51,6 +51,8 @@ func (a *App) PullChannels() (string, error) {
 // lock against: the describe would capture the user's current guix, which
 // the lock is supposed to replace.
 func (a *App) LockChannels() error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	repo := a.Repo()
 	if repo == nil {
 		return errs.ErrNotFound
@@ -61,6 +63,10 @@ func (a *App) LockChannels() error {
 	rel := repo.Lock
 	if rel == "" {
 		rel = "channel.lock"
+	}
+	old, err := os.ReadFile(repo.Abs(rel))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return a.beginJob("锁定频道", false).run(func(ctx context.Context, _ io.Writer) error {
 		out, result, err := a.runner.Run(ctx, exec.Job{
@@ -81,18 +87,9 @@ func (a *App) LockChannels() error {
 		if m == nil {
 			return errs.ErrNotFound
 		}
-		abs := repo.Abs(rel)
-		files := snapshotFilesOf(m, nil)
-		// 锁文件不在模型里：快照必须额外带上它，否则撤销锁更新恢复不了旧锁。
-		if !slices.Contains(files, rel) {
-			files = append(files, rel)
-			slices.Sort(files)
+		if err := a.writeChanges(m, []config.Change{{File: rel, Old: old, New: out, Summary: "锁定频道"}}); err != nil {
+			return err
 		}
-		a.ensureBaseline(m, files)
-		if err := atomicfile.WriteFile(abs, out, 0o600); err != nil {
-			return fmt.Errorf("写入 %s: %w", rel, err)
-		}
-		a.snapshotAfterWrite(m, files, []config.Change{{File: rel, Summary: "锁定频道"}})
 		a.GitStatus()
 		return nil
 	})

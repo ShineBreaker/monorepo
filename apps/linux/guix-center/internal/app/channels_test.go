@@ -1,10 +1,13 @@
 package app
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/deploy"
 )
 
 // shellHeader points executable test fixtures at the shell of the build environment.
@@ -116,5 +119,40 @@ func TestLockChannelsNoChannels(t *testing.T) {
 	// 不产生 channel.lock。
 	if _, err := os.Stat(filepath.Join(root, "channel.lock")); !os.IsNotExist(err) {
 		t.Error("lock file written despite missing channels.scm")
+	}
+}
+
+func TestFirstLockSurvivesEditsAndRestores(t *testing.T) {
+	const lock = "(list (channel (name 'guix) (commit \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))\n"
+	fakeGuix(t, lock)
+	a := New()
+	root := writeFixture(t)
+	if err := a.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	defer a.WaitIdle()
+	if err := a.LockChannels(); err != nil {
+		t.Fatal(err)
+	}
+	if a.Plan().Lock != filepath.Join(root, "channel.lock") {
+		t.Fatalf("plan after first lock: %q", a.Plan().Lock)
+	}
+	if err := a.AddPackage("modules/packages/base.scm#%packages-base", "bat"); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := a.Snapshots()
+	if err != nil || len(hist) != 3 {
+		t.Fatalf("history=%v, err=%v", hist, err)
+	}
+	g := deploy.Git{Dir: root}
+	data, err := g.HistoryFile(context.Background(), hist[0].Hash, "channel.lock")
+	if err != nil || string(data) != lock {
+		t.Fatalf("lock after edit: %q, %v", data, err)
+	}
+	if err := a.RestoreTo(hist[2].Hash); err != nil {
+		t.Fatal(err)
+	}
+	if a.Plan().Lock != "" {
+		t.Fatalf("plan after restore: %q", a.Plan().Lock)
 	}
 }

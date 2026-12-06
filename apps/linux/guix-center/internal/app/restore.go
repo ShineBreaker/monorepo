@@ -50,6 +50,8 @@ func (a *App) Snapshots() ([]SnapshotEntry, error) {
 // created after that point); the deletion is recoverable through the
 // snapshot the restore itself leaves behind.
 func (a *App) RestoreTo(hash string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	m := a.Model()
 	if m == nil {
 		return errs.ErrNotFound
