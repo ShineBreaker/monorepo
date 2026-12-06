@@ -841,7 +841,11 @@ func markInline(m *Model, envs []*environment) {
 }
 
 func inferLayer(rel, define string, kind Kind) Layer {
-	if kind != Packages && kind != Services && kind != FileSystems {
+	// 频道定义是仓库级数据，不分层；lib/shared/ 下的集合明确共享，
+	// 不按内容猜。其余种类按路径与名字推断：modify-services 与
+	// strings 这类集合同样落在 system 或 home 模块里，空 Layer 会
+	// 在界面渲染成空白徽章。
+	if kind == Channels || strings.Contains(rel, "/shared/") {
 		return Shared
 	}
 	name := strings.ToLower(strings.TrimPrefix(define, "%"))

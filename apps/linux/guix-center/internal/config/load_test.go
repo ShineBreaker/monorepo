@@ -263,8 +263,8 @@ func TestLoadRepo(t *testing.T) {
 		services int
 		pairs    int
 	}{
-		{"modules/system/kernel.scm#%sysctl", Alist, Shared, false, "", "内核参数", 0, 0, 2},
-		{"modules/system/kernel.scm#%boot-arguments", Strings, Shared, false, "", "启动参数。", 2, 0, 0},
+		{"modules/system/kernel.scm#%sysctl", Alist, System, false, "", "内核参数", 0, 0, 2},
+		{"modules/system/kernel.scm#%boot-arguments", Strings, System, false, "", "启动参数。", 2, 0, 0},
 		{"modules/packages/guix/base.scm#%base-packages", Packages, System, true, "base", "基础软件包。", 2, 0, 0},
 		{"modules/packages/guix/desktop.scm#%desktop-packages", Packages, System, false, "desktop", "桌面应用", 3, 0, 0},
 		{"modules/packages/guix/symbols.scm#%symbol-packages", Packages, System, false, "symbols", "变量形式的包集合。", 1, 0, 0},
