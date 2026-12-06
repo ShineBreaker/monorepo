@@ -668,6 +668,17 @@ func (m *Model) SetItemDoc(collID string, index int, lines []string) ([]Change, 
 	return m.setItemDoc(collID, index, lines)
 }
 
+// SortItems reorders the items of a services or packages collection
+// within their groups: banner comments pin the boundaries and never move,
+// each item travels with its documentation comment block. kind selects
+// the key (name or introduction time); times carries one unix-seconds
+// entry per item for SortByTime (0 = unknown, sorting last ascending).
+// Other kinds fail closed, as do collections whose items span several
+// lists or live in referenced defines of other files.
+func (m *Model) SortItems(collID string, kind SortKeyKind, descending bool, times []int64) ([]Change, error) {
+	return m.sortItems(collID, kind, descending, times)
+}
+
 // SetCollectionDoc rewrites the ;; comment block above the collection's
 // define to exactly two lines: the title, then the body. An empty body
 // drops the second line; empty title and body remove the block. Both

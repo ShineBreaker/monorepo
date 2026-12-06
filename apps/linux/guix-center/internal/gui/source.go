@@ -1531,6 +1531,15 @@ func (s AppSource) SetItemDoc(collID string, index int, lines []string) error {
 	return s.App.SetItemDoc(collID, index, lines)
 }
 
+// SortCollection 组内排序。
+func (s AppSource) SortCollection(collID, kind string, descending bool) error {
+	k := config.SortByName
+	if kind == "time" {
+		k = config.SortByTime
+	}
+	return s.App.SortCollection(collID, k, descending)
+}
+
 // ListSet 是 Actions 的接口实现。
 func (s AppSource) ListSet(fieldID string, anchor, item int, text string) error {
 	return s.App.ListSet(fieldID, anchor, item, text)

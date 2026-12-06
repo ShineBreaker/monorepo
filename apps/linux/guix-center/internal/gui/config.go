@@ -543,6 +543,9 @@ func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 					ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
 				}
 				ui.Row(c).Grow(1)
+				if col.Kind == "services" || col.Kind == "packages" {
+					s.sortMenuButton(c, col)
+				}
 				if textButton(c, locales.ActionViewSnippet()).Clicked() {
 					s.openSnippet(col.ID, col.Title)
 				}
@@ -2306,6 +2309,35 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 					}
 				})
 			})
+		}
+	})
+}
+
+// sortMenuButton 是集合头部的排序入口：弹出菜单选排序方式与方向，
+// 选择立即写回。排序只在组内进行，横幅钉住边界不动。
+func (s *Shell) sortMenuButton(c *ui.Context, col Collection) {
+	ui.PopoverMenuButton(c, locales.ActionSort(), func(m *ui.Menu) {
+		a := s.act()
+		if a == nil {
+			return
+		}
+		apply := func(kind string, desc bool) {
+			if err := a.SortCollection(col.ID, kind, desc); err != nil {
+				s.config.actionErr = err.Error()
+			}
+		}
+		if m.Item(locales.SortByNameAsc()).Chosen() {
+			apply("name", false)
+		}
+		if m.Item(locales.SortByNameDesc()).Chosen() {
+			apply("name", true)
+		}
+		m.Separator()
+		if m.Item(locales.SortByTimeAsc()).Chosen() {
+			apply("time", false)
+		}
+		if m.Item(locales.SortByTimeDesc()).Chosen() {
+			apply("time", true)
 		}
 	})
 }

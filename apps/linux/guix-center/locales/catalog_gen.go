@@ -784,6 +784,56 @@ func (msgs Messages) ItemDocTitle() string {
 	return Catalog.Format(msgs.locale, "itemDocTitle", nil)
 }
 
+// ActionSort says "排序"
+// in the language the app shows.
+func ActionSort() string { return In(i18n.Locale()).ActionSort() }
+
+// ActionSort says "排序"
+// in the language of msgs.
+func (msgs Messages) ActionSort() string {
+	return Catalog.Format(msgs.locale, "actionSort", nil)
+}
+
+// SortByNameAsc says "按名称（A → Z）"
+// in the language the app shows.
+func SortByNameAsc() string { return In(i18n.Locale()).SortByNameAsc() }
+
+// SortByNameAsc says "按名称（A → Z）"
+// in the language of msgs.
+func (msgs Messages) SortByNameAsc() string {
+	return Catalog.Format(msgs.locale, "sortByNameAsc", nil)
+}
+
+// SortByNameDesc says "按名称（Z → A）"
+// in the language the app shows.
+func SortByNameDesc() string { return In(i18n.Locale()).SortByNameDesc() }
+
+// SortByNameDesc says "按名称（Z → A）"
+// in the language of msgs.
+func (msgs Messages) SortByNameDesc() string {
+	return Catalog.Format(msgs.locale, "sortByNameDesc", nil)
+}
+
+// SortByTimeAsc says "按引入时间（先旧后新）"
+// in the language the app shows.
+func SortByTimeAsc() string { return In(i18n.Locale()).SortByTimeAsc() }
+
+// SortByTimeAsc says "按引入时间（先旧后新）"
+// in the language of msgs.
+func (msgs Messages) SortByTimeAsc() string {
+	return Catalog.Format(msgs.locale, "sortByTimeAsc", nil)
+}
+
+// SortByTimeDesc says "按引入时间（先新后旧）"
+// in the language the app shows.
+func SortByTimeDesc() string { return In(i18n.Locale()).SortByTimeDesc() }
+
+// SortByTimeDesc says "按引入时间（先新后旧）"
+// in the language of msgs.
+func (msgs Messages) SortByTimeDesc() string {
+	return Catalog.Format(msgs.locale, "sortByTimeDesc", nil)
+}
+
 // HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
 // in the language the app shows.
 func HintCtrlEnterCommit() string { return In(i18n.Locale()).HintCtrlEnterCommit() }

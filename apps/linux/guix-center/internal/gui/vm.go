@@ -512,6 +512,9 @@ type Actions interface {
 	// SetItemDoc rewrites the comment block above one entry: one slice
 	// entry per line, an empty slice removes the block.
 	SetItemDoc(collID string, index int, lines []string) error
+	// SortCollection reorders a services or packages collection within
+	// its groups: kind is "name" or "time", descending reverses it.
+	SortCollection(collID, kind string, descending bool) error
 	// ListSet 改写 append 字段锚定列表的一项原文；ListMove 把一项移到
 	// 目标位置。item 文本由界面加引号成字符串形式。
 	ListSet(fieldID string, anchor, item int, text string) error

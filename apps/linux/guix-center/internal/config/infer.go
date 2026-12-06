@@ -1949,8 +1949,10 @@ func validGroupLabel(label string) bool {
 }
 
 func nextIsData(children []*sexp.Node, data map[*sexp.Node]int) bool {
+	// 跳过空白与注释：横幅正下方常常是条目的文档注释块，注释不
+	// 影响「下面是数据」的判断。
 	for _, child := range children {
-		if child.Kind == sexp.Whitespace {
+		if child.Kind == sexp.Whitespace || child.Kind == sexp.Comment {
 			continue
 		}
 		_, ok := data[child]

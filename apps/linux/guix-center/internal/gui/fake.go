@@ -227,8 +227,9 @@ func equalFold(a, b string) bool {
 // Issues feeds nothing in the fake.
 func (f fakeSource) Issues() []Issue { return nil }
 
-func (f fakeSource) PackageIcon(name string) ui.ImageSource  { return nil }
-func (f fakeSource) ItemDoc(collID string, index int) string { return "" }
+func (f fakeSource) PackageIcon(name string) ui.ImageSource                    { return nil }
+func (f fakeSource) ItemDoc(collID string, index int) string                   { return "" }
+func (f fakeSource) SortCollection(collID, kind string, descending bool) error { return nil }
 func (f fakeSource) PackageIconInfo(name string) (ui.ImageSource, string) {
 	return nil, ""
 }
