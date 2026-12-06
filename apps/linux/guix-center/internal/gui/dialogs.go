@@ -90,33 +90,37 @@ func (s *Shell) landingDialog(c *ui.Context) {
 		panel.Width(480).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.LandingTitle()).Bold().FontSize(16)
 		ui.Text(c, locales.LandingHint(s.landing.result.Name)).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Gap(4).Padding(8, 0, 8, 0).Children(func() {
-			for i, opt := range s.landing.options {
-				pick := s.landing.pick == i
-				row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 10, 8, 10).Radius(8)
-				if pick {
-					row.Background(t.Accent)
-				}
-				row.Children(func() {
-					ui.Column(c).Grow(1).Gap(1).Children(func() {
-						ui.Text(c, opt.Title)
-						detail := locales.LayerName(opt.Layer)
-						if opt.Channel != "" {
-							detail += " · " + opt.Channel
-							if opt.Category != "" {
-								detail += "/" + opt.Category
-							}
-						}
-						ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
-					})
+		// 落点清单可能很长（服务集合几十个）：限高加滚动，
+		// 不然超出的行画出面板外还点不到。
+		ui.Scroll(c).MaxHeight(420).Children(func() {
+			ui.Column(c).Gap(4).Padding(8, 0, 8, 0).Children(func() {
+				for i, opt := range s.landing.options {
+					pick := s.landing.pick == i
+					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 10, 8, 10).Radius(8)
 					if pick {
-						ui.Icon(c, iconCheck).FontSize(14).TextColor(t.AccentText)
+						row.Background(t.Accent)
 					}
-				})
-				if row.Clicked() {
-					s.landing.pick = i
+					row.Children(func() {
+						ui.Column(c).Grow(1).Gap(1).Children(func() {
+							ui.Text(c, opt.Title)
+							detail := locales.LayerName(opt.Layer)
+							if opt.Channel != "" {
+								detail += " · " + opt.Channel
+								if opt.Category != "" {
+									detail += "/" + opt.Category
+								}
+							}
+							ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
+						})
+						if pick {
+							ui.Icon(c, iconCheck).FontSize(14).TextColor(t.AccentText)
+						}
+					})
+					if row.Clicked() {
+						s.landing.pick = i
+					}
 				}
-			}
+			})
 		})
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
 			if textButton(c, locales.PasswordCancel()).Clicked() {
