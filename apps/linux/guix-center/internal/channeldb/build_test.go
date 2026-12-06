@@ -378,3 +378,29 @@ func TestBuildForUsesRequestedAliasForEveryEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupPreservesConcurrentBuild(t *testing.T) {
+	cache := t.TempDir()
+	checkout := miniCheckout(t)
+	seed, err := Build(t.Context(), checkout, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := *seed
+	slow.Commit = "slow"
+	target := filepath.Join(cache, cacheFileName(slow.URL, slow.Commit))
+	_, obsolete := previousIndex(cache, slow.URL, target)
+
+	checkout.Commit = "concurrent"
+	if _, err := Build(t.Context(), checkout, cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIndex(target, &slow); err != nil {
+		t.Fatal(err)
+	}
+	obsolete.remove()
+	concurrent := filepath.Join(cache, cacheFileName(checkout.URL, checkout.Commit))
+	if _, err := os.Stat(concurrent); err != nil {
+		t.Fatalf("concurrent build lost its cache: %v", err)
+	}
+}

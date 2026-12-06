@@ -173,7 +173,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ## 6. 在线目录：像应用商店一样添加
 
-搜索与读取来自本机频道索引：`internal/channeldb` 扫 `~/.cache/guix/checkouts/<hash>/` 的 git checkout，解析包、服务与配置字段，每个频道每提交一份索引存在 `~/.cache/guix-center/index/`。索引按来源和提交复用。包和服务显示当前仓库配置的频道名，未配置时从 checkout URL 取名。在线目录 `https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）只用于发现新频道。描述保留 Texinfo 原文，展示前用 `catalog.StripTexinfo`。
+搜索与读取来自本机频道索引：`internal/channeldb` 扫 `~/.cache/guix/checkouts/<hash>/` 的 git checkout，解析包、服务与配置字段，每个频道每提交一份索引存在 `~/.cache/guix-center/index/`。索引按来源和提交复用。包和服务显示当前仓库配置的频道名，未配置时从 checkout URL 取名。成功写入后只清理构建开始时发现的同源旧缓存。并发构建的不同提交可以暂时共存。在线目录 `https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）只用于发现新频道。描述保留 Texinfo 原文，展示前用 `catalog.StripTexinfo`。
 
 ### 6.1 添加软件包
 
