@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -1718,63 +1717,6 @@ func allBlankBytes(b []byte) bool {
 		}
 	}
 	return true
-}
-
-func inferImports(m *Model) {
-	for _, rel := range importFiles(m) {
-		f := m.Files[rel]
-		if f == nil || f.Src == nil {
-			continue
-		}
-		for _, form := range f.Src.Root.Forms() {
-			if !form.IsList("use-modules") {
-				continue
-			}
-			for _, item := range form.Forms()[1:] {
-				module, ok := modulePath(item)
-				if !ok {
-					continue
-				}
-				m.Imports = append(m.Imports, Import{Module: module, File: rel, Start: item.Start, End: item.End})
-			}
-		}
-	}
-}
-
-func modulePath(item *sexp.Node) ([]string, bool) {
-	if item == nil || item.Kind != sexp.List {
-		return nil, false
-	}
-	var parts []string
-	for _, part := range item.Forms() {
-		if part.Kind != sexp.Symbol && part.Kind != sexp.Number {
-			return nil, false
-		}
-		if part.Kind == sexp.Symbol && strings.HasPrefix(part.Text, "#:") {
-			break
-		}
-		parts = append(parts, part.Text)
-	}
-	if len(parts) == 0 {
-		return nil, false
-	}
-	return parts, true
-}
-
-func importFiles(m *Model) []string {
-	files := append([]string(nil), m.LoadOrder...)
-	seen := make(map[string]bool, len(files))
-	for _, rel := range files {
-		seen[rel] = true
-	}
-	var rest []string
-	for rel := range m.Files {
-		if !seen[rel] {
-			rest = append(rest, rel)
-		}
-	}
-	sort.Strings(rest)
-	return append(files, rest...)
 }
 
 func docAbove(src *sexp.Source, form *sexp.Node) string {

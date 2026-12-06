@@ -287,12 +287,14 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 		return nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
 	}
 	serviceType := catalog.ServiceType(name)
+	bindings := []string{serviceType}
 	item := fmt.Sprintf("(service %s)", serviceType)
 	if needsConfig {
 		configType := catalog.ConfigurationType(name)
 		if configType == "" {
 			configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
 		}
+		bindings = append(bindings, configType)
 		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
 	}
 	data := m.Files[c.File].Data
@@ -307,7 +309,7 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 				return nil, fmt.Errorf("模块名 %q 无效: %w", module, errs.ErrValidation)
 			}
 		}
-		updated, err = ensureUseModules(updated, parts)
+		updated, err = ensureUseModules(updated, c.Node.Start, parts, bindings)
 		if err != nil {
 			return nil, err
 		}
@@ -921,75 +923,6 @@ func lineIndentAt(src []byte, off int) string {
 
 func columnAt(src []byte, off int) int {
 	return off - lineStartAt(src, off)
-}
-
-func ensureUseModules(src []byte, module []string) ([]byte, error) {
-	parsed, err := sexp.Parse(src)
-	if err != nil {
-		return nil, err
-	}
-	moduleForm := "(" + strings.Join(module, " ") + ")"
-	var useModules []*sexp.Node
-	var firstDefine *sexp.Node
-	for _, form := range parsed.Root.Forms() {
-		if form.IsList("use-modules") {
-			useModules = append(useModules, form)
-		}
-		if _, ok := form.DefineName(); ok && firstDefine == nil {
-			firstDefine = form
-		}
-	}
-	if len(useModules) > 0 {
-		for _, form := range useModules {
-			if hasModule(form, module) {
-				return src, nil
-			}
-		}
-		return insertModule(src, useModules[0], moduleForm), nil
-	}
-	text := "(use-modules " + moduleForm + ")\n\n"
-	if firstDefine != nil {
-		return sexp.Insert(src, firstDefine.Start, []byte(text)), nil
-	}
-	if len(src) == 0 || src[len(src)-1] == '\n' {
-		return append(append([]byte(nil), src...), []byte(text)...), nil
-	}
-	return append(append([]byte(nil), src...), []byte("\n"+text)...), nil
-}
-
-func hasModule(useModules *sexp.Node, module []string) bool {
-	want := strings.Join(module, " ")
-	for _, item := range useModules.Forms()[1:] {
-		parts, ok := modulePath(item)
-		if ok && strings.Join(parts, " ") == want {
-			return true
-		}
-	}
-	return false
-}
-
-func insertModule(src []byte, useModules *sexp.Node, moduleForm string) []byte {
-	forms := useModules.Forms()
-	var anchor *sexp.Node
-	if len(forms) > 1 {
-		anchor = forms[1]
-	}
-	multiline := bytes.IndexByte(src[useModules.Open:useModules.Close], '\n') >= 0
-	if !multiline {
-		if len(forms) == 1 {
-			return sexp.Insert(src, forms[0].End, []byte(" "+moduleForm))
-		}
-		return sexp.Insert(src, useModules.Close, []byte(" "+moduleForm))
-	}
-	if anchor == nil {
-		return sexp.Insert(src, forms[0].End, []byte("\n  "+moduleForm))
-	}
-	indent := strings.Repeat(" ", columnAt(src, anchor.Start))
-	closeLine := bytes.LastIndexByte(src[:useModules.Close], '\n') + 1
-	if closeLine > 0 && allBlankBytes(src[closeLine:useModules.Close]) {
-		return sexp.Insert(src, closeLine, []byte(indent+moduleForm+"\n"))
-	}
-	return sexp.Insert(src, useModules.Close, []byte("\n"+indent+moduleForm))
 }
 
 // addFileSystem 向 file-systems 集合插入最小骨架记录：device 与

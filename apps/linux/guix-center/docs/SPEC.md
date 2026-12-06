@@ -210,6 +210,8 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 「已安装」来自各 profile 的 `guix package -p <profile> -I`（Home profile、系统 profile、用户 profile）。不提供命令式 `guix install`：所有添加都落到配置，保持一个真相。
 
+服务添加器按完整模块路径读取 `use-modules` 和 Guix 的 `use-service-modules`、`use-package-modules`、`use-system-modules`。新增导入在集合求值前生效。已有筛选导入只计入未改名且实际选中的绑定，缺少的服务类型或配置构造器按名补齐。
+
 ## 7. 部署页
 
 ### 7.1 当前状态
