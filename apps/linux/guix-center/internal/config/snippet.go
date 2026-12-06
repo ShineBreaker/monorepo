@@ -21,7 +21,7 @@ type defineSnippet struct {
 }
 
 // SourceSnippet 返回一个集合的「相关代码片段」：生成它的顶层 define 原文，
-// 连同 define 上方紧邻的文档注释块（;; 行，允许空行内的注释连续）。
+// 连同 define 上方紧邻的文档注释块（连续的独立 ;; 行）。
 // 集合没有 define（环境级视图）时退化为值节点本身。
 func (m *Model) SourceSnippet(collID string) (string, error) {
 	col, err := m.collection(collID)
@@ -89,7 +89,7 @@ func SnippetDefineName(text string) (string, error) {
 	if len(forms) != 1 {
 		return "", fmt.Errorf("片段必须恰好一个顶层 define（当前 %d 个 form）: %w", len(forms), errs.ErrValidation)
 	}
-	if forms[0].Kind != sexp.List || forms[0].Head() != "define" {
+	if head := forms[0].Head(); head != "define" && head != "define-public" {
 		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
 	}
 	name, ok := forms[0].DefineName()
@@ -103,23 +103,9 @@ func SnippetDefineName(text string) (string, error) {
 // hold exactly one top-level form, and that form must be a define with the
 // same name, so references into the define stay valid.
 func validateSnapshot(text, define string) error {
-	if strings.TrimSpace(text) == "" {
-		return fmt.Errorf("片段为空: %w", errs.ErrValidation)
-	}
-	src, err := sexp.Parse([]byte(text))
+	name, err := SnippetDefineName(text)
 	if err != nil {
-		return fmt.Errorf("片段无法解析（括号或引号不平衡）: %v: %w", err, errs.ErrValidation)
-	}
-	forms := src.Root.Forms()
-	if len(forms) != 1 {
-		return fmt.Errorf("片段必须恰好一个顶层 define（当前 %d 个 form）: %w", len(forms), errs.ErrValidation)
-	}
-	if forms[0].Kind != sexp.List || forms[0].Head() != "define" {
-		return fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
-	}
-	name, ok := forms[0].DefineName()
-	if !ok {
-		return fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
+		return err
 	}
 	if name != define {
 		return fmt.Errorf("片段的 define 名 %q 与原 define %q 不同，改名走源码: %w", name, define, errs.ErrValidation)
@@ -135,43 +121,22 @@ func (m *Model) locateDefineSnippet(col *Collection) (defineSnippet, error) {
 		return defineSnippet{}, errs.ErrNotFound
 	}
 	root := f.Src.Root
-	if root == nil {
-		return defineSnippet{}, errs.ErrNotFound
-	}
-	// 找顶层 define 节点与其在文件 child 序列里的下标。
 	var target *sexp.Node
-	idx := -1
-	for i, n := range root.Children {
-		if n.Kind != sexp.List {
+	for _, form := range root.Forms() {
+		if name, ok := form.DefineName(); !ok || name != col.Define {
 			continue
 		}
-		forms := n.Forms()
-		if len(forms) >= 2 && forms[0].Text == "define" && forms[1].Text == col.Define {
-			target = n
-			idx = i
-			break
+		if target != nil {
+			return defineSnippet{}, fmt.Errorf("定义 %s 不唯一: %w", col.Define, errs.ErrUnsupportedShape)
 		}
+		target = form
 	}
 	if target == nil {
 		return defineSnippet{}, errs.ErrNotFound
 	}
-	// 向前收编紧邻的注释块：注释之间只允许空白（含单个空行）；
-	// 遇到非注释节点或两个以上连续换行就停。
 	start := target.Start
-	for j := idx - 1; j >= 0; j-- {
-		n := root.Children[j]
-		switch n.Kind {
-		case sexp.Comment:
-			start = n.Start
-		case sexp.Whitespace:
-			text := string(f.Data[n.Start:n.End])
-			if strings.Count(text, "\n") > 2 {
-				// 空行隔开的注释不属于这个 define。
-				return defineSnippet{file: f, target: target, start: start}, nil
-			}
-		default:
-			return defineSnippet{file: f, target: target, start: start}, nil
-		}
+	if docs := root.LeadingComments(target, nil); len(docs) > 0 {
+		start = docs[0].Start
 	}
 	return defineSnippet{file: f, target: target, start: start}, nil
 }

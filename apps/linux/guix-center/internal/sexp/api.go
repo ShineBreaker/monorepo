@@ -67,6 +67,13 @@ func (s *Source) Offset(line, col int) int { return sourceOffset(s, line, col) }
 // Forms returns the node's children that are forms, without trivia.
 func (n *Node) Forms() []*Node { return formsOf(n) }
 
+// LeadingComments returns the contiguous standalone documentation comments
+// above a direct child in source order. Blank lines and single-semicolon
+// comments end the block. accept may further limit which comments belong.
+func (n *Node) LeadingComments(child *Node, accept func(string) bool) []*Node {
+	return leadingComments(n, child, accept)
+}
+
 // Head is the head symbol of a list, "" when its first form is not a
 // symbol.
 func (n *Node) Head() string { return headOf(n) }

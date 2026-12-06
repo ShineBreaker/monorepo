@@ -116,25 +116,18 @@ func ensureUseModules(src []byte, target int, module, bindings []string) ([]byte
 	missing := slices.Clone(bindings)
 	restricted := false
 	pos := -1
-	for i, form := range parsed.Root.Children {
+	for _, form := range parsed.Root.Children {
 		if form.Start > target {
 			break
 		}
 		if form.End > target {
 			if form.Kind == sexp.List {
 				pos = form.Start
-				if start, _ := docBlockRange(parsed.Root.Children, i); start >= 0 {
-					// Keep the module's ;;; heading first and the define's ;; notes attached.
-					for j := i - 1; j >= 0 && parsed.Root.Children[j].Start >= start; j-- {
-						prev := parsed.Root.Children[j]
-						if prev.Kind == sexp.Comment {
-							if strings.HasPrefix(prev.Text, ";;;") {
-								break
-							}
-							pos = prev.Start
-						}
-					}
+				docs := parsed.Root.LeadingComments(form, func(text string) bool { return !strings.HasPrefix(text, ";;;") })
+				if len(docs) > 0 {
+					pos = docs[0].Start
 				}
+
 			}
 			break
 		}

@@ -1711,35 +1711,9 @@ func docAbove(src *sexp.Source, form *sexp.Node) string {
 	if src == nil || form == nil {
 		return ""
 	}
-	children := src.Root.Children
-	idx := -1
-	for i, child := range children {
-		if child == form {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return ""
-	}
 	var lines []string
-	for i := idx - 1; i >= 0; i-- {
-		child := children[i]
-		switch child.Kind {
-		case sexp.Whitespace:
-			if strings.Count(child.Text, "\n") > 1 {
-				return strings.Join(lines, "\n")
-			}
-		case sexp.Comment:
-			// 实体文档位是 ;; 起步的注释块（Scheme 惯例：;; 随代码缩进、
-			// 顶格时是实体文档），单斜杠 ; 是行尾闲聊不算文档。
-			if !strings.HasPrefix(child.Text, ";;") {
-				return strings.Join(lines, "\n")
-			}
-			lines = append([]string{cleanDocComment(child.Text)}, lines...)
-		default:
-			return strings.Join(lines, "\n")
-		}
+	for _, comment := range src.Root.LeadingComments(form, nil) {
+		lines = append(lines, cleanDocComment(comment.Text))
 	}
 	return strings.Join(lines, "\n")
 }

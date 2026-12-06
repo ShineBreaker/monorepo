@@ -51,57 +51,13 @@ type itemDocScan struct {
 
 func scanItemDoc(parent, target *sexp.Node) itemDocScan {
 	var out itemDocScan
-	if parent == nil || target == nil {
-		return out
-	}
-	idx := -1
-	for i, child := range parent.Children {
-		if child == target {
-			idx = i
-			break
+	comments := parent.LeadingComments(target, func(text string) bool { return !isDecoratedBanner(cleanDocComment(text)) })
+	if len(comments) > 0 {
+		out.start, out.end, out.found = comments[0].Start, comments[len(comments)-1].End, true
+		for _, c := range comments {
+			out.lines = append(out.lines, cleanDocComment(c.Text))
 		}
 	}
-	if idx < 0 {
-		return out
-	}
-	type piece struct {
-		text  string
-		start int
-		end   int
-	}
-	var pieces []piece
-	for i := idx - 1; i >= 0; i-- {
-		child := parent.Children[i]
-		switch child.Kind {
-		case sexp.Whitespace:
-			if strings.Count(child.Text, "\n") > 1 {
-				i = -1 // 空行断开：上面的注释不属于这个条目
-			}
-		case sexp.Comment:
-			if !strings.HasPrefix(child.Text, ";;") {
-				i = -1
-				break
-			}
-			line := cleanDocComment(child.Text)
-			if isDecoratedBanner(line) {
-				// 装饰横幅是分组标签，不属于条目文档；它也终结文档块。
-				i = -1
-				break
-			}
-			pieces = append([]piece{{line, child.Start, child.End}}, pieces...)
-		default:
-			i = -1
-		}
-	}
-	if len(pieces) == 0 {
-		return out
-	}
-	for _, p := range pieces {
-		out.lines = append(out.lines, p.text)
-	}
-	out.start = pieces[0].start
-	out.end = pieces[len(pieces)-1].end
-	out.found = true
 	return out
 }
 
@@ -205,7 +161,7 @@ func (m *Model) setItemDoc(collID string, index int, lines []string) ([]Change, 
 		return nil, err
 	}
 	// 外来条目拒绝：字节在另一个 define 里，坐标体系不同。
-	if col.Kind == Services && index < len(col.ServiceFiles) && col.ServiceFiles[index] != "" && col.ServiceFiles[index] != col.File {
+	if col.Kind == Services && index >= 0 && index < len(col.ServiceFiles) && col.ServiceFiles[index] != "" && col.ServiceFiles[index] != col.File {
 		return nil, fmt.Errorf("条目的字节在 %s，不在这个集合的文件里: %w", col.ServiceFiles[index], errs.ErrUnsupportedShape)
 	}
 	node, parent, data, err := m.itemScan(col, index)
@@ -243,10 +199,9 @@ func (m *Model) setItemDoc(collID string, index int, lines []string) ([]Change, 
 		updated = append(updated[:start], updated[end:]...)
 	case doc.found:
 		repl := block.String()
-		updated = sexp.Replace(data, doc.start, doc.end, []byte(strings.TrimSuffix(repl, "\n")))
+		updated = sexp.Replace(data, doc.start-len(lineIndentAt(data, doc.start)), doc.end, []byte(strings.TrimSuffix(repl, "\n")))
 	default:
-		lineStart := node.Start - len(indent)
-		updated = sexp.Insert(data, lineStart, []byte(block.String()))
+		updated = insertDocBefore(data, node.Start, []byte(block.String()))
 	}
 	if err := validateEdit(col.File, updated); err != nil {
 		return nil, err
@@ -256,56 +211,18 @@ func (m *Model) setItemDoc(collID string, index int, lines []string) ([]Change, 
 	if err != nil {
 		return nil, fmt.Errorf("写入后重新解析失败: %w", err)
 	}
-	// 用坐标找回条目节点（新解析里的对应节点在同一字节偏移上，
-	// 插入位置之前的字节不变，条目本身没被改写）。
-	node2 := nodeAtOffset(src2.Root, node.Start+docDelta(doc, cleaned, indent))
-	if node2 == nil {
-		// 坐标漂移时退回零假设：编辑只动了注释行，条目原位仍在
-		// 的情况最常见；找不到就读全文件验证语法，文本验证跳过。
-		node2 = nodeAtOffset(src2.Root, node.Start)
+	// All replacements precede the item, so its byte shift is exact.
+	node2 := nodeStartingAt(src2.Root, node.Start+len(updated)-len(data))
+	if node2 == nil || node2.Kind != node.Kind || !bytes.Equal(data[node.Start:node.End], updated[node2.Start:node2.End]) {
+		return nil, fmt.Errorf("写入后条目原文不匹配: %w", errs.ErrValidation)
 	}
-	if node2 != nil {
-		if parent2 := parentOf(src2.Root, node2); parent2 != nil {
-			got := scanItemDoc(parent2, node2)
-			want := strings.Join(cleaned, "\n")
-			if strings.Join(got.lines, "\n") != want {
-				return nil, fmt.Errorf("写入后读到 %q，应为 %q: %w", strings.Join(got.lines, "\n"), want, errs.ErrValidation)
-			}
-		}
+	got := scanItemDoc(parentOf(src2.Root, node2), node2)
+	if strings.Join(got.lines, "\n") != strings.Join(cleaned, "\n") {
+		return nil, fmt.Errorf("写入后条目文档不匹配: %w", errs.ErrValidation)
 	}
 	change, err := m.change(col.File, updated, "改写条目注释", col.ID)
 	if err != nil {
 		return nil, err
 	}
 	return []Change{change}, nil
-}
-
-// nodeAtOffset 找 Start 正好落在 off 的非 trivia 节点。
-func nodeAtOffset(root *sexp.Node, off int) *sexp.Node {
-	for _, child := range root.Children {
-		if child.Kind == sexp.Whitespace || child.Kind == sexp.Comment {
-			continue
-		}
-		if child.Start == off {
-			return child
-		}
-		if child.Start <= off && off < child.End {
-			if n := nodeAtOffset(child, off); n != nil {
-				return n
-			}
-		}
-	}
-	return nil
-}
-
-// docDelta 是编辑导致的条目坐标漂移量。
-func docDelta(doc itemDocScan, cleaned []string, indent string) int {
-	if !doc.found && len(cleaned) > 0 {
-		n := 0
-		for _, line := range cleaned {
-			n += len(indent) + 3 + len(line) + 1 // ";; " + line + "\n"（近似，只用于定位）
-		}
-		return n
-	}
-	return 0
 }

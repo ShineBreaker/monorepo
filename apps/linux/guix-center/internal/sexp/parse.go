@@ -2,6 +2,7 @@ package sexp
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -911,4 +912,35 @@ func quoteString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+func leadingComments(parent, target *Node, accept func(string) bool) []*Node {
+	if parent == nil || target == nil {
+		return nil
+	}
+	var comments []*Node
+	children := parent.Children
+	for i := slices.Index(children, target) - 1; i >= 0; i-- {
+		n := children[i]
+		if n.Kind == Whitespace && strings.Count(n.Text, "\n") <= 1 {
+			continue
+		}
+		if n.Kind != Comment || !strings.HasPrefix(n.Text, ";;") || (accept != nil && !accept(n.Text)) {
+			break
+		}
+		// Code to the left on this line owns its trailing comment.
+		if i == 0 {
+			if parent.Kind != File {
+				break
+			}
+		} else {
+			prev := children[i-1]
+			if prev.Kind != Whitespace || (!strings.Contains(prev.Text, "\n") && !(i == 1 && parent.Kind == File)) {
+				break
+			}
+		}
+		comments = append(comments, n)
+	}
+	slices.Reverse(comments)
+	return comments
 }

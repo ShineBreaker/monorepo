@@ -189,61 +189,6 @@ func topDefine(root *sexp.Node, name string) *sexp.Node {
 	return match
 }
 
-// docBlock returns the contiguous ;; lines directly above node (the
-// define's documentation) with their byte span including line-leading
-// whitespace, mirroring the item-comment rule.
-func docBlock(data []byte, root, node *sexp.Node) (lines []string, start, end int) {
-	// 找 node 在 root 直接子级里的前一个兄弟序列。
-	idx := -1
-	for i, child := range root.Children {
-		if child == node {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return nil, 0, 0
-	}
-	type piece struct {
-		text  string
-		start int
-		end   int
-	}
-	var pieces []piece
-	for i := idx - 1; i >= 0; i-- {
-		child := root.Children[i]
-		switch child.Kind {
-		case sexp.Whitespace:
-			if strings.Count(child.Text, "\n") > 1 {
-				i = -1
-			}
-		case sexp.Comment:
-			if !strings.HasPrefix(child.Text, ";;") || strings.HasPrefix(child.Text, ";;;") || len(bytes.TrimSpace(data[lineStart(data, child.Start):child.Start])) != 0 {
-				i = -1
-				break
-			}
-			t := strings.TrimPrefix(child.Text, ";;")
-			t = strings.TrimPrefix(t, " ")
-			pieces = append([]piece{{t, child.Start, child.End}}, pieces...)
-		default:
-			i = -1
-		}
-	}
-	if len(pieces) == 0 {
-		return nil, 0, 0
-	}
-	for _, p := range pieces {
-		lines = append(lines, p.text)
-	}
-	start = pieces[0].start
-	// 回退到行首
-	for start > 0 && data[start-1] != '\n' && (data[start-1] == ' ' || data[start-1] == '\t') {
-		start--
-	}
-	end = pieces[len(pieces)-1].end
-	return lines, start, end
-}
-
 // bodyList returns the (list …) node that forms the define's value, or
 // nil when the body is a computed block.
 func bodyList(def *sexp.Node) *sexp.Node {
@@ -344,11 +289,12 @@ func mergeFile(data []byte, spec fileSpec) ([]byte, error) {
 		if lst == nil {
 			return nil, fmt.Errorf("%s 的体不是字面 (list …)，失败关闭", name)
 		}
-		doc, dstart, _ := docBlock(data, src.Root, def)
+		doc := src.Root.LeadingComments(def, func(text string) bool { return !strings.HasPrefix(text, ";;;") })
 		if len(lst.Forms()) < 2 {
 			return nil, fmt.Errorf("%s 的 list 为空", name)
 		}
-		for _, line := range doc {
+		for _, comment := range doc {
+			line := strings.TrimPrefix(strings.TrimPrefix(comment.Text, ";;"), " ")
 			items.WriteString("\n    ;;")
 			if line != "" {
 				items.WriteString(" " + line)
@@ -358,7 +304,7 @@ func mergeFile(data []byte, spec fileSpec) ([]byte, error) {
 		items.WriteString(listBody(data, lst))
 		start, end := lineRange(data, def)
 		if len(doc) > 0 {
-			start = dstart
+			start = lineStart(data, doc[0].Start)
 		}
 		edits = append(edits, edit{start, end, nil})
 		if firstEdit < 0 || start < edits[firstEdit].start {
