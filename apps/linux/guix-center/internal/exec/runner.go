@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -282,12 +283,15 @@ func (j *job) pushLocked(l Line) {
 }
 
 // streamWriter is a job's stdout or stderr. It cuts the stream into
-// lines on "\n" (a trailing "\r" is dropped, sudo's pty sends CRLF) and
-// emits a line that has not ended when the stream closes.
+// lines on "\n" and emits a line that has not ended when the stream
+// closes. Bytes pass through a terminal line model first (termCleaner)
+// so that carriage returns, backspaces and ANSI escapes mean what they
+// mean on a terminal: guix's progress updates overwrite their line
+// instead of littering it with \x1b[K fragments.
 type streamWriter struct {
 	stream  string
 	job     *job
-	partial []byte
+	cleaner termCleaner
 }
 
 func (w *streamWriter) Write(p []byte) (int, error) {
@@ -295,13 +299,13 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 	for len(p) > 0 {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
-			w.partial = append(w.partial, p...)
-			if len(w.partial) >= maxPartial {
+			w.cleaner.write(p)
+			if len(w.cleaner.line) >= maxPartial {
 				w.emit(false)
 			}
 			break
 		}
-		w.partial = append(w.partial, p[:i]...)
+		w.cleaner.write(p[:i])
 		p = p[i+1:]
 		w.emit(true)
 	}
@@ -309,17 +313,129 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 }
 
 func (w *streamWriter) emit(nl bool) {
-	text := string(w.partial)
-	w.partial = w.partial[:0]
-	if nl {
-		text = strings.TrimSuffix(text, "\r")
-	}
-	w.job.emit(Line{Stream: w.stream, Text: text, Time: time.Now()}, nl)
+	w.job.emit(Line{Stream: w.stream, Text: w.cleaner.finish(), Time: time.Now()}, nl)
 }
 
 func (w *streamWriter) flush() {
-	if len(w.partial) > 0 {
+	if len(w.cleaner.line) > 0 {
 		w.emit(false)
+	}
+}
+
+// termCleaner plays a terminal's line editing over one output line:
+// \r returns to the line start, \b steps one byte back, and bytes
+// written over the line replace what was there. ANSI escape sequences
+// are read whole: erasing ones (CSI K, J, H) truncate the line, cursor
+// ones (CSI C, D, G) move the cursor, and the rest are dropped. A
+// sequence cut across writes is completed before it acts, never half
+// interpreted. UTF-8 text passes byte for byte: cursor moves are byte
+// granular, which is exact for ASCII and harmless elsewhere.
+type termCleaner struct {
+	line []byte // the line as a terminal would show it
+	cur  int    // the cursor, a byte offset into line
+	esc  []byte // an escape sequence still incomplete
+}
+
+// write feeds a chunk of output and returns nothing; the visible line
+// is finished by finish when the line ends.
+func (t *termCleaner) write(p []byte) {
+	for len(p) > 0 {
+		if len(t.esc) > 0 {
+			t.esc = append(t.esc, p[0])
+			p = p[1:]
+			if termEscapeComplete(t.esc) {
+				t.act(t.esc)
+				t.esc = t.esc[:0]
+			}
+			continue
+		}
+		switch p[0] {
+		case 0x1b:
+			t.esc = append(t.esc[:0], p[0])
+			p = p[1:]
+		case '\r':
+			t.cur = 0
+			p = p[1:]
+		case '\b':
+			if t.cur > 0 {
+				t.cur--
+			}
+			p = p[1:]
+		case '\a', '\v', '\f', 0x00:
+			// Bells, vertical moves and NULs mean nothing on a line.
+			p = p[1:]
+		default:
+			t.put(p[0])
+			p = p[1:]
+		}
+	}
+}
+
+// put writes one byte at the cursor, overwriting what is there.
+func (t *termCleaner) put(b byte) {
+	if t.cur == len(t.line) {
+		t.line = append(t.line, b)
+	} else {
+		t.line[t.cur] = b
+	}
+	t.cur++
+}
+
+// act applies the escape sequence of esc, CSI for cursor movement and
+// erasing; everything else only stops being output.
+func (t *termCleaner) act(esc []byte) {
+	if len(esc) < 3 || esc[1] != '[' {
+		return
+	}
+	body := esc[2:]
+	final := body[len(body)-1]
+	n := 1
+	if d := string(body[:len(body)-1]); d != "" {
+		if v, err := strconv.Atoi(d); err == nil && v > 0 {
+			n = v
+		}
+	}
+	switch final {
+	case 'K': // erase to the end of the line
+		t.line = t.line[:t.cur]
+	case 'J', 'H': // erase the display or home the cursor: the line goes
+		t.line, t.cur = t.line[:0], 0
+	case 'C': // forward
+		t.cur = min(t.cur+n, len(t.line))
+	case 'D': // back
+		t.cur = max(t.cur-n, 0)
+	case 'G': // to column n, 1-based
+		t.cur = min(n-1, len(t.line))
+	}
+}
+
+// finish ends the line: the partial escape of a stream that stops in
+// the middle of one is dropped with it, and the trailing space runs an
+// overwritten line leaves behind are cut.
+func (t *termCleaner) finish() string {
+	t.esc = t.esc[:0]
+	s := strings.TrimRight(string(t.line), " \t")
+	t.line, t.cur = t.line[:0], 0
+	return s
+}
+
+// termEscapeComplete reports whether esc is a whole escape sequence:
+// CSI ends in a byte of @ through ~, OSC in BEL or ESC \, two-byte
+// sequences after their second byte.
+func termEscapeComplete(esc []byte) bool {
+	if len(esc) < 2 {
+		return false
+	}
+	switch esc[1] {
+	case '[':
+		return len(esc) >= 3 && esc[len(esc)-1] >= 0x40 && esc[len(esc)-1] <= 0x7e
+	case ']':
+		if esc[len(esc)-1] == '\a' {
+			return true
+		}
+		return len(esc) >= 2 && esc[len(esc)-2] == 0x1b && esc[len(esc)-1] == '\\'
+	default:
+		return true
 	}
 }
 
