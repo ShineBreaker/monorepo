@@ -38,7 +38,7 @@ func TestBatchBarOnSelection(t *testing.T) {
 	sh.config.selected["a#0"] = true
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(900).Children(func() {
-			sh.selectionBar(c)
+			sh.selectionOverlay(c)
 		})
 	}, 940, 300)
 	found := false

@@ -178,12 +178,14 @@ func (s *Shell) pageServices(c *ui.Context) {
 				}
 				s.collectionCard(c, col, "services")
 			}
-			if len(s.config.selected) > 0 {
-				s.selectionBar(c)
-			}
 			ui.Column(c).Height(20)
 		})
 	})
+	// 选中期间悬浮批量条盖在内容上方：不在文档流里占位，滚动时始终
+	// 钉在窗口底部中央。
+	if len(s.config.selected) > 0 {
+		s.selectionOverlay(c)
+	}
 }
 
 // openRegisterDialog collects the distinct collections the selection
@@ -265,47 +267,51 @@ func (s *Shell) registerSelected() {
 	s.config.selected = map[string]bool{}
 }
 
-// selectionBar draws the batch action bar that appears while services are
-// checked: batch removal and batch classification into a user-chosen
-// collection, an existing one or a new define in the layer's services file.
-func (s *Shell) selectionBar(c *ui.Context) {
+// selectionOverlay 是服务勾选期间的悬浮批量条：窗口底部居中、带阴影、
+// 盖在页面内容之上，滚动不随内容移动。底层容器 PassThrough，不拦截
+// 卡片区域的点击；条本身照常接收输入。
+func (s *Shell) selectionOverlay(c *ui.Context) {
 	t := c.Theme()
 	p := paletteOf(c)
 	count := len(s.config.selected)
-	ui.Box(c).FillWidth().Padding(10).Radius(cardRadius).Background(p.SurfaceContainerHigh).Children(func() {
-		ui.Column(c).Gap(6).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.BatchSelectedHint(itoa(count))).FontSize(12).TextColor(t.TextMuted).Wrap()
-				ui.Row(c).Grow(1)
-				if dangerTextButton(c, locales.BatchRemove(itoa(count))).Clicked() {
-					s.removeSelected()
-				}
-				if textButton(c, locales.ActionCancel()).Clicked() {
-					s.config.selected = map[string]bool{}
-					s.config.selectionErr = ""
-				}
-			})
-			if s.config.selectionErr != "" {
-				ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
-			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.BatchRegisterHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
-				ui.Row(c).Grow(1)
-				if textButton(c, locales.BatchRegister()).Clicked() {
-					s.openRegisterDialog()
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.BatchClassifyLabel()).FontSize(12).TextColor(t.TextMuted)
-				targets := s.classifyTargets()
-				if ui.Select(c, &s.config.classifyTarget, targets).Changed() {
-				}
-				if strings.HasSuffix(s.config.classifyTarget, locales.BatchClassifyNew()) {
-					ui.TextInput(c, &s.config.newDefineName).Width(220).Placeholder(locales.BatchClassifyPrompt())
-				}
-				if filledButton(c, locales.BatchClassifyGo()).Disabled(s.config.classifyTarget == "").Clicked() {
-					s.classifySelected()
-				}
+	ui.Overlay(c, func() {
+		ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.End).Padding(0, 0, 16, 0).PassThrough().Children(func() {
+			ui.Box(c).Padding(10).Radius(cardRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, locales.BatchSelectedHint(itoa(count))).FontSize(12).TextColor(t.TextMuted).Wrap()
+						ui.Row(c).Grow(1)
+						if dangerTextButton(c, locales.BatchRemove(itoa(count))).Clicked() {
+							s.removeSelected()
+						}
+						if textButton(c, locales.ActionCancel()).Clicked() {
+							s.config.selected = map[string]bool{}
+							s.config.selectionErr = ""
+						}
+					})
+					if s.config.selectionErr != "" {
+						ui.Text(c, locales.DomainSelectError()+s.config.selectionErr).FontSize(12).TextColor(t.Danger).Wrap()
+					}
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, locales.BatchRegisterHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
+						ui.Row(c).Grow(1)
+						if textButton(c, locales.BatchRegister()).Clicked() {
+							s.openRegisterDialog()
+						}
+					})
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, locales.BatchClassifyLabel()).FontSize(12).TextColor(t.TextMuted)
+						targets := s.classifyTargets()
+						if ui.Select(c, &s.config.classifyTarget, targets).Changed() {
+						}
+						if strings.HasSuffix(s.config.classifyTarget, locales.BatchClassifyNew()) {
+							ui.TextInput(c, &s.config.newDefineName).Width(220).Placeholder(locales.BatchClassifyPrompt())
+						}
+						if filledButton(c, locales.BatchClassifyGo()).Disabled(s.config.classifyTarget == "").Clicked() {
+							s.classifySelected()
+						}
+					})
+				})
 			})
 		})
 	})
@@ -1452,13 +1458,13 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 				if len(fields) == 0 && shown == 0 {
 					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
 				}
-				if len(s.config.selected) > 0 {
-					s.selectionBar(c)
-				}
 			}
 			ui.Column(c).Height(20)
 		})
 	})
+	if domainPage && len(s.config.selected) > 0 {
+		s.selectionOverlay(c)
+	}
 }
 
 // collectionFileDomain classifies an item-less collection (a

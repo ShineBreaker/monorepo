@@ -7,13 +7,13 @@ import (
 )
 
 // TestBatchSelectionFlow 端到端验证批量流：勾选服务行的多选框后
-// 批量条浮现，提供批量移除与聚类目标选择。
+// 悬浮批量条浮现，提供批量移除与聚类目标选择。
 func TestBatchSelectionFlow(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	sh.config.selected = map[string]bool{}
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(900).Children(func() {
-			sh.selectionBar(c)
+			sh.selectionOverlay(c)
 		})
 	}, 940, 300)
 	// 无选中时 bar 不该被调用——这里直接渲染 bar 本身验证内容
