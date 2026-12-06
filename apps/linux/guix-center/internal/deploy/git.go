@@ -32,12 +32,10 @@ func status(g Git, ctx context.Context) (string, []GitStatusEntry, error) {
 func parseStatus(out []byte) (string, []GitStatusEntry, error) {
 	var branch string
 	var entries []GitStatusEntry
-	renamed := false
-	for _, record := range strings.Split(string(out), "\x00") {
-		if renamed {
-			renamed = false
-			continue
-		}
+	records := strings.Split(string(out), "\x00")
+	for len(records) > 0 {
+		record := records[0]
+		records = records[1:]
 		if name, ok := strings.CutPrefix(record, "# branch.head "); ok {
 			branch = name
 			if branch == "(detached)" {
@@ -51,20 +49,29 @@ func parseStatus(out []byte) (string, []GitStatusEntry, error) {
 		switch record[0] {
 		case '1':
 			fields := strings.SplitN(record, " ", 9)
-			if len(fields) != 9 {
+			if len(fields) != 9 || len(fields[1]) != 2 {
 				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entries = append(entries, statusEntry(fields[1], fields[8]))
 		case '2':
 			fields := strings.SplitN(record, " ", 10)
-			if len(fields) != 10 {
+			if len(fields) != 10 || len(fields[1]) != 2 {
 				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
-			entries = append(entries, statusEntry(fields[1], fields[9]))
-			renamed = true
+			if len(records) == 0 || records[0] == "" {
+				return "", nil, fmt.Errorf("git status 改名缺少原路径 %q", record)
+			}
+			entry := statusEntry(fields[1], fields[9])
+			if fields[1][0] == 'R' {
+				entry.IndexFrom = records[0]
+			} else if fields[1][1] == 'R' {
+				entry.WorktreeFrom = records[0]
+			}
+			records = records[1:]
+			entries = append(entries, entry)
 		case 'u':
 			fields := strings.SplitN(record, " ", 11)
-			if len(fields) != 11 {
+			if len(fields) != 11 || len(fields[1]) != 2 {
 				return "", nil, fmt.Errorf("无法解析 git status 记录 %q", record)
 			}
 			entry := statusEntry(fields[1], fields[10])
@@ -93,20 +100,32 @@ func statusEntry(xy, path string) GitStatusEntry {
 	return entry
 }
 
-func gitDiff(g Git, ctx context.Context, path string, staged bool) (string, error) {
-	args := []string{"diff", "--no-color", "--no-ext-diff"}
-	if staged {
+func gitDiff(g Git, ctx context.Context, entry GitStatusEntry, staged bool) (string, error) {
+	args := []string{"--literal-pathspecs", "diff", "--no-color", "--no-ext-diff"}
+	untracked := entry.Untracked && !staged && entry.Path != ""
+	switch {
+	case untracked:
+		args = append(args, "--no-index", "--", os.DevNull, entry.Path)
+	case staged:
 		args = append(args, "--cached")
 	}
-	if path != "" {
-		args = append(args, "--", path)
+	if !untracked && entry.Path != "" {
+		args = append(args, "--")
+		args = append(args, entry.Paths(staged)...)
 	}
 	out, err := g.run(ctx, nil, args...)
+	var exit *exec.ExitError
+	if untracked && len(out) > 0 && errors.As(err, &exit) && exit.ExitCode() == 1 {
+		err = nil // git diff --no-index returns 1 for differences.
+	}
 	return string(out), err
 }
 
 func stage(g Git, ctx context.Context, paths ...string) error {
-	_, err := g.run(ctx, nil, append([]string{"add", "--"}, paths...)...)
+	if len(paths) == 0 {
+		return errors.New("未选择 Git 路径")
+	}
+	_, err := g.run(ctx, nil, append([]string{"--literal-pathspecs", "add", "--"}, paths...)...)
 	return err
 }
 
@@ -114,14 +133,17 @@ func stage(g Git, ctx context.Context, paths ...string) error {
 // there is no HEAD to restore from; reset then drops the entries alone,
 // which is the same thing for an index without a parent.
 func unstage(g Git, ctx context.Context, paths ...string) error {
-	_, err := g.run(ctx, nil, append([]string{"restore", "--staged", "--"}, paths...)...)
+	if len(paths) == 0 {
+		return errors.New("未选择 Git 路径")
+	}
+	_, err := g.run(ctx, nil, append([]string{"--literal-pathspecs", "restore", "--staged", "--"}, paths...)...)
 	if err == nil {
 		return nil
 	}
 	if headHash(g, ctx) != "" {
 		return err
 	}
-	_, err = g.run(ctx, nil, append([]string{"reset", "-q", "--"}, paths...)...)
+	_, err = g.run(ctx, nil, append([]string{"--literal-pathspecs", "reset", "-q", "--"}, paths...)...)
 	return err
 }
 
@@ -196,7 +218,10 @@ func show(g Git, ctx context.Context, hash string) (string, error) {
 }
 
 func discard(g Git, ctx context.Context, paths ...string) error {
-	_, err := g.run(ctx, nil, append([]string{"restore", "--"}, paths...)...)
+	if len(paths) == 0 {
+		return errors.New("未选择 Git 路径")
+	}
+	_, err := g.run(ctx, nil, append([]string{"--literal-pathspecs", "restore", "--"}, paths...)...)
 	return err
 }
 
@@ -246,9 +271,9 @@ func (g Git) runEnv(ctx context.Context, stdin io.Reader, env []string, args ...
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
-			return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, msg)
+			return stdout.Bytes(), fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, msg)
 		}
-		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		return stdout.Bytes(), fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return stdout.Bytes(), nil
 }

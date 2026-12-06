@@ -197,11 +197,22 @@ func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error)
 
 // GitStatus is one changed path of the repository.
 type GitStatusEntry struct {
-	Path      string
-	Staged    bool
-	Unstaged  bool
-	Untracked bool
-	Deleted   bool
+	Path                                 string
+	IndexFrom                            string // original path of a staged rename
+	WorktreeFrom                         string // original path of an unstaged rename
+	Staged, Unstaged, Untracked, Deleted bool
+}
+
+// Paths returns the literal paths on one side of the index for this change.
+func (e GitStatusEntry) Paths(staged bool) []string {
+	from := e.WorktreeFrom
+	if staged {
+		from = e.IndexFrom
+	}
+	if from != "" {
+		return []string{from, e.Path}
+	}
+	return []string{e.Path}
 }
 
 // Git runs the repository's Git operations; each one is one git command
@@ -224,7 +235,12 @@ func (g Git) BranchStatus(ctx context.Context) (string, []GitStatusEntry, error)
 // Diff is the diff of a path: staged when staged, else unstaged; all
 // paths when path is "".
 func (g Git) Diff(ctx context.Context, path string, staged bool) (string, error) {
-	return gitDiff(g, ctx, path, staged)
+	return g.ChangeDiff(ctx, GitStatusEntry{Path: path}, staged)
+}
+
+// ChangeDiff includes both paths of a rename and previews an untracked file.
+func (g Git) ChangeDiff(ctx context.Context, entry GitStatusEntry, staged bool) (string, error) {
+	return gitDiff(g, ctx, entry, staged)
 }
 
 // Stage and Unstage add or remove paths from the index.
