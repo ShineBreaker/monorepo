@@ -177,3 +177,14 @@ func TestWrite(t *testing.T) {
 		t.Error("文件名含路径应失败")
 	}
 }
+
+func TestWriteRequiresPreviewDirectory(t *testing.T) {
+	dir := t.TempDir()
+	alias := filepath.Join(dir, "tmp")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(alias, "home.scm", []byte("preview")); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Fatalf("preview directory alias: %v", err)
+	}
+}

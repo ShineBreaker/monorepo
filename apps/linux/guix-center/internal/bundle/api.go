@@ -41,7 +41,8 @@ type Destination struct {
 // DefaultDestination returns tmp/<entry name> beside the original entry.
 func DefaultDestination(entry string) Destination { return defaultDestination(entry) }
 
-// Write writes the expansion to dir/name atomically and returns its path.
+// Write publishes the expansion under dir/name atomically. The destination
+// directory itself must be a directory entry, so a symlink cannot redirect a preview.
 func Write(dir, name string, content []byte) (string, error) {
 	return writeBundle(dir, name, content)
 }

@@ -134,9 +134,26 @@ func writeBundle(dir, name string, content []byte) (string, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return "", err
 	}
-	target := filepath.Join(abs, name)
-	if err := atomicfile.WriteFile(target, content, 0o600); err != nil {
+	// Pin the directory before checking its identity. Following a tmp
+	// symlink would publish the preview over a different directory's file.
+	dest, err := os.OpenRoot(abs)
+	if err != nil {
 		return "", err
 	}
-	return target, nil
+	defer dest.Close()
+	opened, err := dest.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || !os.SameFile(info, opened) {
+		return "", fmt.Errorf("预览目录 %s 无效: %w", abs, errs.ErrUnsupportedShape)
+	}
+	if err := atomicfile.WriteFileIn(dest, name, content, 0o600); err != nil {
+		return "", err
+	}
+	return filepath.Join(abs, name), nil
 }
