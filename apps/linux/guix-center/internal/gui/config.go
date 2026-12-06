@@ -625,6 +625,34 @@ func (s *Shell) commitDoc(collID string) {
 	delete(s.config.listInputs, collID+"#docB")
 }
 
+// commitCollectionItem 把字符串集合一项的输入写回配置文件。
+func (s *Shell) commitCollectionItem(collID string, index int, inputKey string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	text := strings.TrimSpace(s.config.listInputs[inputKey])
+	if err := a.CollectionSetItem(collID, index, text); err != nil {
+		s.config.actionErr = err.Error()
+		return
+	}
+	s.config.actionErr = ""
+	delete(s.config.listInputs, inputKey)
+}
+
+// moveCollectionItem 调整字符串集合一项的顺序，失败时错误就地显示。
+func (s *Shell) moveCollectionItem(collID string, index, to int) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	if err := a.CollectionMoveItem(collID, index, to); err != nil {
+		s.config.actionErr = err.Error()
+		return
+	}
+	s.config.actionErr = ""
+}
+
 // modifyServicesCard 渲染 modify-services 集合：基准标注、删除子句
 // （一键恢复=删掉这行 delete，类型回到隐式基准）、替换子句（记录形状
 // 展开内联字段，其余走代码片段）、隐式服务的只读折叠枚举。隐式枚举
@@ -985,6 +1013,37 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 						ui.Column(c).Width(220).Shrink(0).Children(func() {
 							ui.Text(c, it.Text).SingleLine()
 						})
+					} else if col.Kind == "strings" {
+						// 字符串清单条目行内直编：输入框就是条目本身，
+						// Enter 提交写回；上下箭头在同一清单内搬移顺序
+						// （内核参数的顺序是有语义的）。
+						ui.Column(c).Grow(1).Gap(1).Children(func() {
+							if s.config.listInputs == nil {
+								s.config.listInputs = map[string]string{}
+							}
+							inputKey := col.ID + "#ci" + itoa(it.Index)
+							if _, ok := s.config.listInputs[inputKey]; !ok {
+								s.config.listInputs[inputKey] = it.Text
+							}
+							v := s.config.listInputs[inputKey]
+							input := ui.TextInputBase(c, &v).FontSize(13)
+							if input.Changed() {
+								s.config.listInputs[inputKey] = v
+							}
+							if input.Submitted() {
+								s.config.listInputs[inputKey] = v
+								s.commitCollectionItem(col.ID, it.Index, inputKey)
+							}
+							if it.Note != "" {
+								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
+							}
+						})
+						if textButton(c, "↑").Clicked() {
+							s.moveCollectionItem(col.ID, it.Index, it.Index-1)
+						}
+						if textButton(c, "↓").Clicked() {
+							s.moveCollectionItem(col.ID, it.Index, it.Index+1)
+						}
 					} else {
 						ui.Column(c).Grow(1).Gap(1).Children(func() {
 							ui.Text(c, it.Text)
@@ -2096,10 +2155,42 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 			}
 			ui.Column(c).Gap(4).Children(func() {
 				for ii, item := range anchor.Items {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Column(c).Grow(1).Children(func() {
-							ui.Text(c, item).FontSize(13).SingleLine()
-						})
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+						// 行内编辑：每条是一个无边框输入框，Enter 提交
+						// 改写该项原文；specifications/字符串条目写回时
+						// 加引号，与 listInsert 同一约定。
+						key := f.ID + "#a" + itoa(ai) + "#i" + itoa(ii)
+						if s.config.listInputs == nil {
+							s.config.listInputs = map[string]string{}
+						}
+						if _, ok := s.config.listInputs[key]; !ok {
+							s.config.listInputs[key] = item
+						}
+						value := s.config.listInputs[key]
+						input := ui.TextInputBase(c, &value).Grow(1).MinWidth(0).FontSize(13)
+						if input.Changed() {
+							s.config.listInputs[key] = value
+						}
+						if input.Submitted() && strings.TrimSpace(value) != item {
+							s.config.listInputs[key] = value
+							quoted := ii < len(anchor.ItemQuoted) && anchor.ItemQuoted[ii]
+							s.listSet(f.ID, ai, ii, strings.TrimSpace(value), quoted)
+							delete(s.config.listInputs, key)
+						}
+						if ii > 0 {
+							if textButton(c, "↑").Clicked() {
+								s.listMove(f.ID, ai, ii, ii-1)
+							}
+						} else {
+							ui.Column(c).Width(20)
+						}
+						if ii < len(anchor.Items)-1 {
+							if textButton(c, "↓").Clicked() {
+								s.listMove(f.ID, ai, ii, ii+1)
+							}
+						} else {
+							ui.Column(c).Width(20)
+						}
 						if dangerTextButton(c, locales.ActionRemove()).Clicked() {
 							s.listRemove(f.ID, ai, ii)
 						}

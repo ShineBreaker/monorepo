@@ -802,9 +802,11 @@ func anchorsOf(f config.Field) []ListAnchor {
 	out := make([]ListAnchor, len(f.Anchors))
 	for i, a := range f.Anchors {
 		items := make([]string, len(a.Items))
+		quoted := make([]bool, len(a.Items))
 		for j, n := range a.Items {
 			if v, ok := n.Value(); ok {
 				items[j] = v
+				quoted[j] = n.Kind == sexp.String
 			} else {
 				items[j] = n.Text
 			}
@@ -817,7 +819,7 @@ func anchorsOf(f config.Field) []ListAnchor {
 		if a.Machine != nil {
 			machine = &MachineRef{Key: a.Machine.Key, Required: a.Machine.Required, File: a.Machine.File, Found: a.Machine.Found, Count: a.Machine.Count}
 		}
-		out[i] = ListAnchor{Editable: a.Editable, Items: items, Head: head, Machine: machine}
+		out[i] = ListAnchor{Editable: a.Editable, Items: items, ItemQuoted: quoted, Head: head, Machine: machine}
 	}
 	return out
 }
@@ -1439,6 +1441,24 @@ func (s AppSource) SetPair(collID string, i int, key, value string) error {
 // SetCollectionDoc 是 Actions 的接口实现：改写集合 define 上方的文档注释。
 func (s AppSource) SetCollectionDoc(collID, title, body string) error {
 	return s.App.SetCollectionDoc(collID, title, body)
+}
+
+// ListSet 是 Actions 的接口实现。
+func (s AppSource) ListSet(fieldID string, anchor, item int, text string) error {
+	return s.App.ListSet(fieldID, anchor, item, text)
+}
+
+// ListMove 是 Actions 的接口实现。
+func (s AppSource) ListMove(fieldID string, anchor, item, to int) error {
+	return s.App.ListMove(fieldID, anchor, item, to)
+}
+
+func (s AppSource) CollectionSetItem(collID string, i int, text string) error {
+	return s.App.CollectionSetItem(collID, i, text)
+}
+
+func (s AppSource) CollectionMoveItem(collID string, i, to int) error {
+	return s.App.CollectionMoveItem(collID, i, to)
 }
 
 // SetServiceConfigPair 是 Actions 的接口实现。

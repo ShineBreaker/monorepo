@@ -4,6 +4,8 @@
 
 package gui
 
+import "github.com/shinebreaker/guix-center/internal/sexp"
+
 // 配置页的动作：都转发给 Actions；没有 Actions（假数据源）时什么都不做。
 
 // LandingQuerier 是数据源可选的接口：为一次添加建议落点。
@@ -171,6 +173,24 @@ func (s *Shell) listInsert(fieldID string, anchor int, item string) {
 func (s *Shell) listRemove(fieldID string, anchor, item int) {
 	if a := s.act(); a != nil {
 		s.runOrReport(a.ListRemove(fieldID, anchor, item))
+	}
+}
+
+// listSet 改写锚定列表的一项。字符串条目（quoted）加引号并转义写回；
+// 符号与计算形式按输入原文写回，由模型校验是恰好一个平衡形式。
+func (s *Shell) listSet(fieldID string, anchor, item int, text string, quoted bool) {
+	if a := s.act(); a != nil {
+		if quoted {
+			text = sexp.QuoteString(text)
+		}
+		s.runOrReport(a.ListSet(fieldID, anchor, item, text))
+	}
+}
+
+// listMove 把锚定列表的一项上移或下移一位。
+func (s *Shell) listMove(fieldID string, anchor, item, to int) {
+	if a := s.act(); a != nil {
+		s.runOrReport(a.ListMove(fieldID, anchor, item, to))
 	}
 }
 

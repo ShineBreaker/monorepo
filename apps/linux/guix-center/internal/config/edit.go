@@ -1005,3 +1005,230 @@ func (m *Model) addFileSystem(collID string) ([]Change, error) {
 	}
 	return []Change{change}, nil
 }
+
+// collectionSetItem rewrites the bytes of item i of a string or package
+// collection. text is one complete Scheme form: it passes the same
+// balanced-form validation as the append editor's item edits. A string
+// item is rewritten as a string (the bare text is quoted again), a symbol
+// item as its literal text, so a miscategorized edit cannot smuggle a
+// second form past the round-trip check. A foreign item (bytes live in a
+// module define the collection only references) is not edited here: the
+// change belongs to that define's collection.
+func (m *Model) collectionSetItem(collID string, i int, text string) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Strings && c.Kind != Packages {
+		return nil, fmt.Errorf("%s 的集合类型 %s 不支持条目改写: %w", collID, c.Kind, errs.ErrUnsupportedShape)
+	}
+	if i < 0 || i >= len(c.Items) {
+		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, len(c.Items), errs.ErrNotFound)
+	}
+	item := c.Items[i]
+	if item.Node == nil {
+		return nil, fmt.Errorf("第 %d 项没有可定位的字节: %w", i, errs.ErrUnsupportedShape)
+	}
+	if c.foreignNode(item.Node) {
+		return nil, fmt.Errorf("第 %d 项来自符号引用的模块集合，请在该 define 里编辑: %w", i, errs.ErrUnsupportedShape)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, fmt.Errorf("条目不空: %w", errs.ErrUnsupportedShape)
+	}
+	var form string
+	if item.Node.Kind == sexp.String {
+		form = sexp.QuoteString(text)
+	} else {
+		if err := validateSingleForm(text); err != nil {
+			return nil, err
+		}
+		form = text
+	}
+	data := m.Files[c.File].Data
+	if nodeText, ok := itemText(data, item.Node); ok && nodeText == form {
+		return nil, nil
+	}
+	updated := sexp.Replace(data, item.Node.Start, item.Node.End, []byte(form))
+	// 复核：重新解析后同一位置必须仍是这一项，且文本正是写入的内容。
+	if err := validateEdit(c.File, updated); err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "改写第 "+strconv.Itoa(i+1)+" 项", c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// collectionMoveItem moves item i of a string or package collection to
+// position to inside its own list. Only items that share one parent list
+// can be reordered: cross-list moves cross group boundaries and assembly
+// arguments, where order is load-bearing, so they fail closed.
+func (m *Model) collectionMoveItem(collID string, i, to int) ([]Change, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Kind != Strings && c.Kind != Packages {
+		return nil, fmt.Errorf("%s 的集合类型 %s 不支持条目排序: %w", collID, c.Kind, errs.ErrUnsupportedShape)
+	}
+	if i < 0 || i >= len(c.Items) {
+		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", i, len(c.Items), errs.ErrNotFound)
+	}
+	if to < 0 {
+		to = 0
+	}
+	if to >= len(c.Items) {
+		to = len(c.Items) - 1
+	}
+	if to == i {
+		return nil, nil
+	}
+	item := c.Items[i]
+	if item.Node == nil {
+		return nil, fmt.Errorf("第 %d 项没有可定位的字节: %w", i, errs.ErrUnsupportedShape)
+	}
+	if c.foreignNode(item.Node) {
+		return nil, fmt.Errorf("第 %d 项来自符号引用的模块集合，请在该 define 里排序: %w", i, errs.ErrUnsupportedShape)
+	}
+	data := m.Files[c.File].Data
+	parent := parentListOf(c.Node, item.Node)
+	if parent == nil {
+		return nil, fmt.Errorf("第 %d 项找不到所在的清单: %w", i, errs.ErrUnsupportedShape)
+	}
+	targetItem := c.Items[to]
+	if targetItem.Node == nil || parentListOf(c.Node, targetItem.Node) != parent {
+		return nil, fmt.Errorf("第 %d 项与第 %d 项不在同一份清单里，不能交换顺序: %w", i, to, errs.ErrUnsupportedShape)
+	}
+	siblings := dataNodes(parent)
+	fromIdx, toIdx := -1, -1
+	for idx, sib := range siblings {
+		if sib.Start == item.Node.Start && sib.End == item.Node.End {
+			fromIdx = idx
+		}
+		if sib.Start == targetItem.Node.Start && sib.End == targetItem.Node.End {
+			toIdx = idx
+		}
+	}
+	if fromIdx < 0 || toIdx < 0 {
+		return nil, fmt.Errorf("第 %d 项不在所在清单的数据序列里: %w", i, errs.ErrUnsupportedShape)
+	}
+	updated, err := moveListItem(data, parent, fromIdx, toIdx)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateEdit(c.File, updated); err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, updated, "调整第 "+strconv.Itoa(i+1)+" 项的顺序", c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// parentListOf 在 root 的子树里找直接包含 target 的清单节点。
+// 节点没有父指针，按字节范围递归：target 严格落在某个 List 孩子的
+// 括号内时，那个孩子就是候选，再向里找更紧的一层。
+func parentListOf(root, target *sexp.Node) *sexp.Node {
+	if root == nil || target == nil {
+		return nil
+	}
+	var best *sexp.Node
+	var walk func(n *sexp.Node)
+	walk = func(n *sexp.Node) {
+		if n.Kind != sexp.List {
+			// Quote 也要穿：元素常在 '(…) 或 #~(…) 之下
+			if n.Kind != sexp.Quote {
+				return
+			}
+		}
+		if target.Start < n.Start || target.End > n.End {
+			return
+		}
+		if n.Kind == sexp.List && target.Start >= n.Start && target.End <= n.End && n != target {
+			best = n
+		}
+		for _, child := range n.Children {
+			if child.Kind == sexp.List || child.Kind == sexp.Quote {
+				if target.Start >= child.Start && target.End <= child.End && child != target {
+					walk(child)
+				}
+			}
+		}
+	}
+	walk(root)
+	return best
+}
+
+// validateSingleForm 要求文本恰好是一个平衡的 Scheme 形式：剥了首尾
+// 空白后，解析出的唯一形式必须覆盖全部内容。
+func validateSingleForm(text string) error {
+	parsed, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return fmt.Errorf("不是合法的 Scheme 形式: %w", err)
+	}
+	forms := parsed.Root.Forms()
+	if len(forms) != 1 {
+		return fmt.Errorf("必须恰好是一个 Scheme 形式，现在是 %d 个: %w", len(forms), errs.ErrUnsupportedShape)
+	}
+	if string(text[forms[0].Start:forms[0].End]) != strings.TrimSpace(text) {
+		return fmt.Errorf("形式之外还有多余文本: %w", errs.ErrUnsupportedShape)
+	}
+	return nil
+}
+
+// itemText 读取节点覆盖的原文。
+func itemText(data []byte, n *sexp.Node) (string, bool) {
+	if n == nil || n.Start < 0 || n.End > len(data) || n.Start >= n.End {
+		return "", false
+	}
+	return string(data[n.Start:n.End]), true
+}
+
+// moveListItem 把清单里第 from 个数据元素移动到第 to 个位置（删除后
+// 序列的序号）。元素独占一行时按行搬移并沿用目标行的缩进；与相邻
+// 元素同行时行内加空格插入。其余字节一律不动。
+func moveListItem(data []byte, list *sexp.Node, from, to int) ([]byte, error) {
+	items := dataNodes(list)
+	if from < 0 || from >= len(items) || to < 0 {
+		return nil, fmt.Errorf("清单只有 %d 项: %w", len(items), errs.ErrNotFound)
+	}
+	if to >= len(items) {
+		to = len(items) - 1
+	}
+	if from == to {
+		return data, nil
+	}
+	target := items[from]
+	text := strings.TrimSpace(string(data[target.Start:target.End]))
+	removed, err := removeNode(data, list, target)
+	if err != nil {
+		return nil, err
+	}
+	// 重新解析定位删除后的清单与元素。
+	src2, err := sexp.Parse(removed)
+	if err != nil {
+		return nil, err
+	}
+	node := nodeStartingAt(src2.Root, list.Start)
+	if node == nil {
+		return nil, fmt.Errorf("删除后找不到清单节点: %w", errs.ErrValidation)
+	}
+	remaining := dataNodes(node)
+	switch {
+	case len(remaining) == 0:
+		return appendElement(removed, node, text)
+	case to < len(remaining):
+		anchor := remaining[to]
+		lineStart := lineStartAt(removed, anchor.Start)
+		if strings.TrimRight(string(removed[lineStart:anchor.Start]), " \t") == "" {
+			indent := lineIndentAt(removed, anchor.Start)
+			return sexp.Insert(removed, lineStart, []byte(indent+text+"\n")), nil
+		}
+		return sexp.Insert(removed, anchor.Start, []byte(text+" ")), nil
+	default:
+		return appendElement(removed, node, text)
+	}
+}

@@ -294,7 +294,11 @@ type MachineRef struct {
 type ListAnchor struct {
 	Editable bool
 	Items    []string
-	Head     string
+	// ItemQuoted 平行于 Items：字符串条目为 true（界面显示去引号后的
+	// 文本，写回时加引号并转义）；符号与计算形式为 false，行内编辑
+	// 按原文写回。
+	ItemQuoted []bool
+	Head       string
 	// Machine 非空时这个锚点是机器档案提供的列表切片，只读显示项数。
 	Machine *MachineRef
 }
@@ -496,6 +500,12 @@ type Actions interface {
 	// SetCollectionDoc 把集合 define 的文档注释改写为标题与正文两行；
 	// 都空时整块删除。
 	SetCollectionDoc(collID, title, body string) error
+	// ListSet 改写 append 字段锚定列表的一项原文；ListMove 把一项移到
+	// 目标位置。item 文本由界面加引号成字符串形式。
+	ListSet(fieldID string, anchor, item int, text string) error
+	ListMove(fieldID string, anchor, item, to int) error
+	CollectionSetItem(collID string, i int, text string) error
+	CollectionMoveItem(collID string, i, to int) error
 	// RunPluginAction calls one declared plugin action as a job.
 	RunPluginAction(id, action string, args map[string]any) error
 	ListInsert(fieldID string, anchor int, item string) error

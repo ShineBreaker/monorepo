@@ -449,6 +449,42 @@ func (a *App) ListInsert(fieldID string, anchor int, item string) error {
 	return a.apply(m.ListInsert(fieldID, anchor, item))
 }
 
+// ListSet 改写锚定列表一项的原文（Scheme 形式）。
+func (a *App) ListSet(fieldID string, anchor, item int, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ListSet(fieldID, anchor, item, text))
+}
+
+// CollectionSetItem 改写字符串/软件包集合的一项。
+func (a *App) CollectionSetItem(collID string, i int, text string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.CollectionSetItem(collID, i, text))
+}
+
+// CollectionMoveItem 调整字符串/软件包集合内一项的顺序。
+func (a *App) CollectionMoveItem(collID string, i, to int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.CollectionMoveItem(collID, i, to))
+}
+
+// ListMove 把锚定列表的一项移到目标位置。
+func (a *App) ListMove(fieldID string, anchor, item, to int) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.ListMove(fieldID, anchor, item, to))
+}
+
 // ListRemove 删除锚定列表的一项。
 func (a *App) ListRemove(fieldID string, anchor, item int) error {
 	m := a.Model()

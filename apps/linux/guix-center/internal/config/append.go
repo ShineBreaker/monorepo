@@ -428,3 +428,163 @@ func removeCollectionItem(src []byte, node, target *sexp.Node) ([]byte, error) {
 	}
 	return nil, fmt.Errorf("要移除的项不在集合的锚定列表里: %w", errs.ErrUnsupportedShape)
 }
+
+// listSet 改写锚定列表一个条目的原文。条目被替换为恰好一个平衡的
+// Scheme 形式；用于内核参数这类顺序与拼写都重要的字符串清单的行内编辑。
+func (m *Model) listSet(fieldID string, anchor, item int, text string) ([]Change, error) {
+	f, err := m.field(fieldID)
+	if err != nil {
+		return nil, err
+	}
+	validated, err := listItemText(text)
+	if err != nil {
+		return nil, err
+	}
+	c := compoundOf(f.Node)
+	if c == nil {
+		return nil, fmt.Errorf("字段 %s 的值不是 append/cons/cons* 复合值: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	a, err := c.anchorAt(anchor)
+	if err != nil {
+		return nil, err
+	}
+	if !a.editable {
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能编辑条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	if item < 0 || item >= len(a.items) {
+		return nil, fmt.Errorf("字段 %s 第 %d 个锚点没有第 %d 项（共 %d 项）: %w",
+			fieldID, anchor, item, len(a.items), errs.ErrNotFound)
+	}
+	data := m.Files[f.File].Data
+	target := a.items[item]
+	old := itemTexts(data, a.items)
+	if old[item] == validated {
+		return nil, nil // 无变化，幂等
+	}
+	updated := sexp.Replace(data, target.Start, target.End, []byte(validated))
+	want := append([]string{}, old...)
+	want[item] = validated
+	if err := verifyListItems(updated, f, anchor, want, ""); err != nil {
+		return nil, err
+	}
+	change, err := m.change(f.File, updated, "改写条目 "+validated, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// listMove 把锚定列表的第 item 项移到第 to 位（其余项相对顺序不变）。
+// 实现上取出该项原文、删除、在目标位置前插入，保留其余项的注释与排版。
+// to 与 item 相同或是其后一位时没有变化。
+func (m *Model) listMove(fieldID string, anchor, item, to int) ([]Change, error) {
+	f, err := m.field(fieldID)
+	if err != nil {
+		return nil, err
+	}
+	c := compoundOf(f.Node)
+	if c == nil {
+		return nil, fmt.Errorf("字段 %s 的值不是 append/cons/cons* 复合值: %w", fieldID, errs.ErrUnsupportedShape)
+	}
+	a, err := c.anchorAt(anchor)
+	if err != nil {
+		return nil, err
+	}
+	if !a.editable {
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不能排序条目: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	n := len(a.items)
+	if item < 0 || item >= n {
+		return nil, fmt.Errorf("字段 %s 第 %d 个锚点没有第 %d 项（共 %d 项）: %w",
+			fieldID, anchor, item, n, errs.ErrNotFound)
+	}
+	if to < 0 {
+		to = 0
+	}
+	if to > n-1 {
+		to = n - 1
+	}
+	if to == item {
+		return nil, nil
+	}
+	if a.spec != nil || a.head != "list" {
+		// cons 链与 specifications 锚点的排版假设不足，排序只支持
+		// 字面 (list …)；其余形状失败关闭。
+		return nil, fmt.Errorf("字段 %s 的第 %d 个锚点不是字面列表，不能排序: %w", fieldID, anchor, errs.ErrUnsupportedShape)
+	}
+	data := m.Files[f.File].Data
+	old := itemTexts(data, a.items)
+	target := a.items[item]
+	text := strings.TrimSpace(string(data[target.Start:target.End]))
+
+	// 先删除该项。
+	removed, err := removeNode(data, a.node, target)
+	if err != nil {
+		return nil, err
+	}
+	// 删除后列表节点区间变化，重新解析定位。
+	src2, err := sexp.Parse(removed)
+	if err != nil {
+		return nil, err
+	}
+	node := nodeStartingAt(src2.Root, f.Node.Start)
+	if node == nil {
+		return nil, fmt.Errorf("删除后找不到值节点: %w", errs.ErrValidation)
+	}
+	c2 := compoundOf(node)
+	if c2 == nil {
+		return nil, fmt.Errorf("删除后不是复合值: %w", errs.ErrValidation)
+	}
+	a2, err := c2.anchorAt(anchor)
+	if err != nil {
+		return nil, err
+	}
+
+	// 目标位置（删除后的索引）：前移时删除点之前少了一项，目标位
+	// 不变；后移时同样按删除后序列的序号理解，insertAt == to。
+	insertAt := to
+	var updated []byte
+	remaining := a2.items
+	switch {
+	case len(remaining) == 0:
+		// 只剩这一项：用通用追加写回。
+		updated, err = appendElement(removed, a2.node, text)
+		if err != nil {
+			return nil, err
+		}
+	case insertAt < len(remaining):
+		// 插到第 insertAt 项之前。目标项独占一行时按行插入并沿用其
+		// 缩进；与相邻元素同行（单行列表）时行内加空格插入。
+		anchor2 := remaining[insertAt]
+		lineStart := lineStartAt(removed, anchor2.Start)
+		// 行首到该元素之间全是空白才算独占一行，按行插入并沿用缩进；
+		// 否则（单行列表元素挤在一行）行内加空格插入。
+		if strings.TrimRight(string(removed[lineStart:anchor2.Start]), " \t") == "" {
+			indent := lineIndentAt(removed, anchor2.Start)
+			updated = sexp.Insert(removed, lineStart, []byte(indent+text+"\n"))
+		} else {
+			updated = sexp.Insert(removed, anchor2.Start, []byte(text+" "))
+		}
+	default:
+		// 移到末尾：追加。
+		updated, err = appendElement(removed, a2.node, text)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// 期望顺序：old 去掉 item 后在 insertAt 处放回。
+	rest := append([]string{}, old[:item]...)
+	rest = append(rest, old[item+1:]...)
+	want := append([]string{}, rest[:insertAt]...)
+	want = append(want, old[item])
+	want = append(want, rest[insertAt:]...)
+	if err := verifyListItems(updated, f, anchor, want, ""); err != nil {
+		return nil, err
+	}
+	change, err := m.change(f.File, updated, "移动条目 "+text, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}

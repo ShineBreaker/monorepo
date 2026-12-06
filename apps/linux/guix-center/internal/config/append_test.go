@@ -558,3 +558,81 @@ func TestAppendStringPackageList(t *testing.T) {
 		t.Errorf("字符串包没有按引号形式追加:\n%s", got)
 	}
 }
+
+func TestListSet(t *testing.T) {
+	m := mustLoad(t, appendRepo)
+	changes, err := m.ListSet(kernelArgsID, 1, 0, "\"silent\"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("changes = %d, want 1", len(changes))
+	}
+	text := string(changes[0].New)
+	if !strings.Contains(text, `(list "silent" "loglevel=0")`) {
+		t.Fatalf("改写未生效:\n%s", text)
+	}
+	// 第一项原样：计算形式（string-append …）不被碰。
+	if !strings.Contains(text, `(string-append "resume=" %swap-uuid)`) {
+		t.Fatal("无关元素被改动")
+	}
+	// 多行文本被拒绝。
+	if _, err := m.ListSet(kernelArgsID, 1, 0, "\"a\" \"b\""); err == nil {
+		t.Fatal("两个形式的条目应被拒绝")
+	}
+	// 只读锚点被拒绝。
+	if _, err := m.ListSet(kernelArgsID, 2, 0, "\"x\""); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Fatalf("符号引用锚点应报 ErrUnsupportedShape，得到: %v", err)
+	}
+	// 越界报 ErrNotFound。
+	if _, err := m.ListSet(kernelArgsID, 1, 9, "\"x\""); !errors.Is(err, errs.ErrNotFound) {
+		t.Fatalf("越界应报 ErrNotFound，得到: %v", err)
+	}
+}
+
+func TestListMove(t *testing.T) {
+	m := mustLoad(t, appendRepo)
+	// (list "quiet" "loglevel=0")：把 quiet 移到 loglevel=0 之后。
+	changes, err := m.ListMove(kernelArgsID, 1, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("changes = %d, want 1", len(changes))
+	}
+	text := string(changes[0].New)
+	if !strings.Contains(text, `(list "loglevel=0" "quiet")`) {
+		t.Fatalf("移动后顺序不对:\n%s", text)
+	}
+	// 未涉及的锚点原样。
+	if !strings.Contains(text, `(string-append "resume=" %swap-uuid)`) {
+		t.Fatal("无关元素被改动")
+	}
+	// 原位置移动是无变化。
+	if changes, err := m.ListMove(kernelArgsID, 1, 0, 0); err != nil || len(changes) != 0 {
+		t.Fatalf("原位移动应无变化: %v %d", err, len(changes))
+	}
+	// specifications/cons 锚点失败关闭。
+	m2 := loadConfigSource(t, appendConsStarSource)
+	if _, err := m2.ListMove(kernelArgsID, 0, 0, 1); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Fatalf("cons 链排序应报 ErrUnsupportedShape，得到: %v", err)
+	}
+}
+
+func TestListMoveMultiline(t *testing.T) {
+	m := loadConfigSource(t, appendMultilineSource)
+	// 第一个锚点 (list "a") 里只有一项，测第二个锚点两行清单的移动。
+	changes, err := m.ListMove(kernelArgsID, 1, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("changes = %d, want 1", len(changes))
+	}
+	text := string(changes[0].New)
+	qi := strings.Index(text, `"quiet"`)
+	li := strings.Index(text, `"loglevel=0"`)
+	if qi < 0 || li < 0 || qi < li {
+		t.Fatalf("多行清单移动后顺序不对:\n%s", text)
+	}
+}

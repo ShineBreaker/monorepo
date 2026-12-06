@@ -662,6 +662,40 @@ func (m *Model) SetCollectionDoc(collID, title, body string) ([]Change, error) {
 	return m.setCollectionDoc(collID, title, body)
 }
 
+// ListSet rewrites the item-th element of the anchor-th part of an
+// append-style field value to text: one balanced Scheme form, validated
+// like ListInsert's items. An anchor out of range or one that is not
+// editable is ErrUnsupportedShape; an item out of range is ErrNotFound.
+func (m *Model) ListSet(fieldID string, anchor, item int, text string) ([]Change, error) {
+	return m.listSet(fieldID, anchor, item, text)
+}
+
+// CollectionSetItem rewrites item i of a Strings or Packages collection.
+// String items are rewritten as strings (text is the content, quoting is
+// restored); symbol items are rewritten as their literal text, validated
+// as exactly one Scheme form. Foreign items (bytes in a referenced module
+// define) are ErrUnsupportedShape: edit them in their own collection.
+func (m *Model) CollectionSetItem(collID string, i int, text string) ([]Change, error) {
+	return m.collectionSetItem(collID, i, text)
+}
+
+// CollectionMoveItem moves item i of a Strings or Packages collection to
+// index to. Only items of one parent list reorder; moves across list
+// boundaries are ErrUnsupportedShape because group and assembly argument
+// order is load-bearing.
+func (m *Model) CollectionMoveItem(collID string, i, to int) ([]Change, error) {
+	return m.collectionMoveItem(collID, i, to)
+}
+
+// ListMove moves the item-th element of the anchor-th part to position
+// to, keeping the relative order of the rest. Only a plain (list …)
+// anchor supports reordering; a specifications or cons-chain anchor is
+// ErrUnsupportedShape. to is clamped into range; moving onto the same
+// position is a no-op.
+func (m *Model) ListMove(fieldID string, anchor, item, to int) ([]Change, error) {
+	return m.listMove(fieldID, anchor, item, to)
+}
+
 // ServiceRef identifies one entry of a Services collection by the
 // collection id and its index in Services (the same index the pages use).
 type ServiceRef struct {
