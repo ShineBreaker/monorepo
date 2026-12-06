@@ -54,17 +54,21 @@ type job struct {
 	tap      func(Line, bool) // synchronous consumer of every line, nil for Start
 	dropped  atomic.Int64
 
-	lines     chan Line
-	done      chan Result
-	ended     chan struct{} // closed once the process is reaped
-	endOnce   sync.Once
-	reaped    bool // guarded by mu: after it, no signal is sent to the pid
-	pid       int
-	termDelay time.Duration // read from sigtermDelay at start, so tests may change the latter
-	grace     time.Duration // read from pipeGrace at start
-	signals   sync.Once
-	cause     error // why the job was interrupted, errs.ErrCancelled or the context's error
-	waitErr   error // the *exec.ExitError of a non-zero exit
+	lines        chan Line
+	done         chan Result
+	ended        chan struct{} // closed once the process is reaped
+	endOnce      sync.Once
+	reaped       bool // guarded by mu: after it, no signal is sent to the pid
+	pid          int
+	process      *os.Process
+	waitable     bool          // group leader has exited and is reserved for reaping
+	escalated    chan struct{} // numeric group signalling must finish before reaping
+	groupCleanup func()        // completes cancellation against the retained group handle
+	termDelay    time.Duration // read from sigtermDelay at start, so tests may change the latter
+	grace        time.Duration // read from pipeGrace at start
+	signals      sync.Once
+	cause        error // why the job was interrupted, errs.ErrCancelled or the context's error
+	waitErr      error // the *exec.ExitError of a non-zero exit
 }
 
 // Start is documented in api.go. A setup failure (no command, no log
@@ -110,6 +114,7 @@ func (r *Runner) start(ctx context.Context, spec Job, tap func(Line, bool)) (*Ha
 	}
 	j.mu.Lock()
 	j.pid = cmd.Process.Pid
+	j.process = cmd.Process
 	j.mu.Unlock()
 	go j.wait(ctx, cmd, out, errw)
 	return j.handle(), j, nil
@@ -163,8 +168,22 @@ func (j *job) wait(ctx context.Context, cmd *exec.Cmd, out, errw *streamWriter) 
 		case <-j.ended:
 		}
 	}()
+	// On Linux, reserve the group ID until late signals either have a
+	// kernel group handle or have been delivered.
+	if waitForGroupLeader(j.pid) {
+		j.mu.Lock()
+		j.waitable = true
+		escalated := j.escalated
+		j.mu.Unlock()
+		if escalated != nil {
+			<-escalated
+		}
+	}
 	err := cmd.Wait()
-	j.markEnded() // nothing may signal the pid group once it is reaped
+	j.markEnded() // prevents further signals through the numeric PID
+	if j.groupCleanup != nil {
+		j.groupCleanup()
+	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
@@ -226,24 +245,30 @@ func (j *job) finish(cmd *exec.Cmd, waitErr error) {
 func (j *job) interrupt(cause error) {
 	j.signals.Do(func() {
 		j.mu.Lock()
-		j.cause = cause
-		pid, reaped := j.pid, j.reaped
-		j.mu.Unlock()
-		if reaped || pid <= 0 {
+		defer j.mu.Unlock()
+		if j.waitable || j.reaped || j.pid <= 0 {
 			return
 		}
-		interruptGroup(pid)
+		j.cause = cause
+		interruptGroup(j.pid)
+		if cleanup := scheduleGroupTermination(j.process, j.termDelay); cleanup != nil {
+			j.groupCleanup = cleanup
+			return
+		}
+
+		escalated := make(chan struct{})
+		j.escalated = escalated
 		go func() {
+			defer close(escalated)
 			t := time.NewTimer(j.termDelay)
 			defer t.Stop()
 			select {
 			case <-t.C:
 				j.mu.Lock()
-				reaped, pid := j.reaped, j.pid
-				j.mu.Unlock()
-				if !reaped && pid > 0 {
-					terminateGroup(pid)
+				if !j.reaped {
+					terminateGroup(j.pid)
 				}
+				j.mu.Unlock()
 			case <-j.ended:
 			}
 		}()

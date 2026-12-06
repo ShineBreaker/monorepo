@@ -5,6 +5,7 @@
 package exec
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
@@ -274,6 +275,57 @@ func TestCancelInterruptsTheGroup(t *testing.T) {
 				t.Error("Lines not closed")
 			}
 		})
+	}
+}
+
+// A shell can exit on INT before a background child that ignores INT.
+// The TERM acknowledgement is independent of orphan reaping by PID 1.
+func TestCancelOutlivesGroupLeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux process group lifetime")
+	}
+	dir := t.TempDir()
+	oldTerm, oldGrace := sigtermDelay, pipeGrace
+	sigtermDelay, pipeGrace = 200*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { sigtermDelay, pipeGrace = oldTerm, oldGrace })
+	fifo := func(name string) *os.File {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { file.Close() })
+		return file
+	}
+	hold, ack := fifo("hold"), fifo("ack")
+	t.Cleanup(func() { hold.WriteString("release\n") })
+	spec := sh(`trap 'exit 1' INT
+sh -c 'trap "" INT; trap "echo stopped > ack; exit" TERM; echo ready; read line < hold' &
+wait`)
+	spec.Dir = dir
+	h, _, err := runner(t).start(context.Background(), spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-h.Lines:
+		if line.Text != "ready" {
+			t.Fatalf("child output %q", line.Text)
+		}
+	case <-time.After(deadline):
+		t.Fatal("child did not start")
+	}
+	h.Cancel()
+	waitDone(t, h)
+	if err := ack.SetReadDeadline(time.Now().Add(deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(ack).ReadString('\n'); err != nil || line != "stopped\n" {
+		t.Fatalf("child TERM acknowledgement %q: %v", line, err)
 	}
 }
 
