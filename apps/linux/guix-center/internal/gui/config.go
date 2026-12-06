@@ -956,7 +956,9 @@ func (s *Shell) gridState(collID string) *ui.GridState {
 func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 	t := c.Theme()
 	p := paletteOf(c)
-	ui.Box(c).Grow(1).Margin(4).Radius(cardRadius).Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Children(func() {
+	cardBox := ui.Box(c).Grow(1).Margin(4).Radius(cardRadius).Background(p.SurfaceContainer).Border(1, p.OutlineVariant)
+	cardHov := cardBox.Hovered()
+	cardBox.Children(func() {
 		ui.Column(c).FillWidth().Padding(8, 12, 6, 12).Gap(4).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 				src, origin := s.src.PackageIconInfo(it.Text)
@@ -978,6 +980,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 						ui.Text(c, it.Text).FontSize(13).Bold().SingleLine()
+						s.itemDocIndicator(c, col, it, cardHov)
 						if it.VarRef {
 							chip(c, locales.PackageVarRef(), "")
 						}
@@ -1049,7 +1052,9 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 			}
 			for _, it := range g.Items {
 				rowKey := col.ID + "#" + itoa(it.Index)
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14).Children(func() {
+				itemRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(4, 0, 4, 14)
+				rowHov := itemRow.Hovered()
+				itemRow.Children(func() {
 					// 服务行首是常驻多选框：勾选后底部的批量条浮现，
 					// 支持批量移除与批量聚类。装配残余视图（无 define）
 					// 的条目不可移动，框禁用。
@@ -1076,7 +1081,10 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 					// 存量被注释的条目仍以「已停用」徽章展示。
 					if col.Kind == "alist" {
 						ui.Column(c).Width(220).Shrink(0).Children(func() {
-							ui.Text(c, it.Text).SingleLine()
+							ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+								ui.Text(c, it.Text).SingleLine()
+								s.itemDocIndicator(c, col, it, rowHov)
+							})
 						})
 					} else if col.Kind == "strings" {
 						// 字符串清单条目双击进入行内编辑，Enter 提交写回、
@@ -1116,9 +1124,10 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							})
 						} else {
 							ui.Column(c).Grow(1).Gap(1).Children(func() {
-								row := ui.Row(c).FillWidth().MinHeight(4)
+								row := ui.Row(c).FillWidth().MinHeight(4).AlignItems(ui.Center).Gap(4)
 								row.Children(func() {
 									ui.Text(c, it.Text)
+									s.itemDocIndicator(c, col, it, rowHov)
 								})
 								if row.DoubleClicked() {
 									s.config.docEditing[editKey] = true
@@ -1137,7 +1146,10 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 						}
 					} else {
 						ui.Column(c).Grow(1).Gap(1).Children(func() {
-							ui.Text(c, it.Text)
+							ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+								ui.Text(c, it.Text)
+								s.itemDocIndicator(c, col, it, rowHov)
+							})
 							if it.Note != "" {
 								ui.Text(c, it.Note).FontSize(12).TextColor(t.TextMuted).SingleLine()
 							}
@@ -1168,7 +1180,6 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						}
 					}
-					s.itemDocIndicator(c, col, it)
 					if col.Kind != "alist" && dangerTextButton(c, locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
 						s.removeItem(col.ID, it.Index)
 					}
@@ -2342,15 +2353,17 @@ func (s *Shell) sortMenuButton(c *ui.Context, col Collection) {
 	})
 }
 
-// itemDocIndicator 是条目行尾的注释指示器：条目上方有注释时显示 ?，
-// 鼠标指上去 tooltip 显示注释全文；双击 ? 弹出编辑框修改注释。没有
-// 注释的条目显示淡色 +，双击同样弹出编辑框——注释机制的价值一半在
-// 「随时能给条目写说明」，藏起来就废了。
-func (s *Shell) itemDocIndicator(c *ui.Context, col Collection, it Item) {
+// itemDocIndicator 是条目名旁的注释指示器：条目上方有注释时常显
+// 亮色 ?，鼠标指上去 tooltip 显示全文，双击弹出编辑框修改。没有
+// 注释的条目平时不显示，行悬停时浮现淡色 ? 作为加注释的入口。
+func (s *Shell) itemDocIndicator(c *ui.Context, col Collection, it Item, hovered bool) {
+	// 无注释的条目平时不显示 ?：满屏灰问号是噪音。行悬停时浮现，
+	// 加注释的入口仍在；有注释的条目常显亮色。
+	if it.Doc == "" && !hovered {
+		return
+	}
 	t := c.Theme()
 	key := col.ID + "#i" + itoa(it.Index)
-	// 有注释是亮色，没有是淡色；统一问号形状，加注释与看注释同一个
-	// 入口，不学加一个符号一套语义。
 	mark := "?"
 	row := ui.Row(c).AlignItems(ui.Center).Children(func() {
 		tx := ui.Text(c, mark).FontSize(12).TextColor(t.TextMuted)
