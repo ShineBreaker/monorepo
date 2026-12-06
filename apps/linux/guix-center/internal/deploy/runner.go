@@ -27,8 +27,7 @@ type Adapter struct {
 	priv *priv.Client
 
 	// Env 是每条命令都要带上的环境变量（特权命令经白名单过滤）。
-	// GUIX_CONFIG_ROOT 让配置求值找到仓库根，见
-	// docs/design/RUNTIME-PATHS.md。
+	// GUIX_CONFIG_ROOT 让配置求值找到仓库根，见 docs/RUNTIME-PATHS.md。
 	Env []string
 
 	mu  sync.Mutex

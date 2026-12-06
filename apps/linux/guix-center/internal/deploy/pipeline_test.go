@@ -449,8 +449,8 @@ func TestPipelineDeadline(t *testing.T) {
 	}
 }
 
-// 无 lock 的 plan 必须被拒绝：VERIFICATION-C 实测不带 lock 会按错误的
-// 频道版本求值（包消失或静默降级）。
+// 无 lock 的 plan 必须被拒绝：不带 lock 会按当前 guix 的频道求值，
+// 而不是锁定的那一份（包消失或静默降级）。
 func TestPipelineRejectsMissingLock(t *testing.T) {
 	_, err := Pipeline(context.Background(), Plan{Guix: "/x", Lock: "", Entry: "/e"}, Steps, nil, nil, nil)
 	if err == nil {

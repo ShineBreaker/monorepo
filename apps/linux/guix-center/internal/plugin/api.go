@@ -4,7 +4,8 @@
 
 // Package plugin discovers guix-center plugins and calls them: each plugin
 // is an independent executable directory described by plugin.scm and spoken
-// to over a JSON protocol on stdin/stdout (docs/design/PLUGIN.md).
+// to over a JSON protocol on stdin/stdout (docs/PLUGINS.md, and the
+// guix-center-plugins skill for writing one).
 //
 // Discovery reads two levels, the repository's guix-center/plugins/ first
 // and $XDG_DATA_HOME/guix-center/plugins/ second; a repository plugin

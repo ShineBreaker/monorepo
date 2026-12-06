@@ -91,8 +91,9 @@ type Runner interface {
 // model's own parse and balance results count.
 //
 // A plan without a lock is rejected: reconfiguring against whatever
-// channels ~/.config/guix/current happens to hold is the failure mode
-// VERIFICATION-C.md documents (packages vanish or downgrade silently).
+// channels ~/.config/guix/current happens to hold silently drops or
+// downgrades packages, because the checkout on the load path need not
+// match the lock.
 func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func(ctx context.Context) Outcome, done func(Outcome)) ([]Outcome, error) {
 	if plan.Lock == "" {
 		return nil, fmt.Errorf("部署缺少 channel.lock——没有锁定的频道版本，reconfigure 会按当前 guix 求值出错误的系统: %w", errs.ErrValidation)

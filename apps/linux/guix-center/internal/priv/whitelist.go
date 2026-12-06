@@ -28,7 +28,7 @@ type Request struct {
 }
 
 // allowedEnv 是可以穿过特权边界的环境变量。GUIX_CONFIG_ROOT 告诉配置
-// 求值时仓库根在哪里（docs/design/RUNTIME-PATHS.md）。
+// 求值时仓库根在哪里（docs/RUNTIME-PATHS.md）。
 var allowedEnv = map[string]bool{"GUIX_CONFIG_ROOT": true}
 
 // Validate is the whitelist: the one place that decides what the helper

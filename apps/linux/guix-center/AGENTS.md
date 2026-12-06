@@ -29,7 +29,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 - **特权命令只经助手**：任何需要 root 的命令走 `internal/priv` → `guix-center-helper`，白名单在 `internal/priv/whitelist.go`；不在白名单的命令返回 `errs.ErrNotWhitelisted`。界面上先显示完整命令行再执行。
 - **不自动应用、不自动提交、不自动 GC**：这些动作只由用户点击触发。从在线目录添加的东西只进入配置文件。
 - **编辑即写入，快照入链**：没有内存暂存层。每次编辑直接原子写工作树，写入后把受管文件集合快照进 `refs/guix-center/history`（经 `commit-tree`，机器身份，用户分支与 hook 零接触）。写入前基线保底：链与工作树不一致先拍基线。快照失败降级为事件，绝不阻断已完成的写入。恢复（`App.RestoreTo`）逐字节写回快照内容并自身入链。详见 `docs/DECISIONS.md` A-19。
-- **无 cgo，无第三方重依赖**：核心包只依赖标准库；只有 `main.go`、`cmd/guix-center-helper` 与 `internal/ui` 依赖 `github.com/egoist/mygo`。
+- **无 cgo，无第三方重依赖**：核心包只依赖标准库；只有 `main.go`、`internal/gui`、`cmd/guix-center-helper` 与 `cmd/gcshot` 依赖 `github.com/egoist/mygo`。
 - **外部命令用 `LC_ALL=C` 运行**以便解析，展示时经 `locales` 本地化。
 
 ## 仓库地图
@@ -37,7 +37,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | 路径 | 职责 |
 |---|---|
 | `main.go` | 入口：窗口、菜单、单实例 |
-| `internal/ui/` | 页面与组件（薄），只调用 `internal/app` |
+| `internal/gui/` | 页面与组件（薄）：业务状态与用例经 `internal/app`，模型与状态的读取类型直接来自 config、deploy、plugin 等包 |
 | `internal/app/` | 用例与状态机：打开、加载、直写、快照历史、恢复、部署、刷新、冲突 |
 | `internal/sexp/` | 位置保留的 Scheme 读取器、路径选择、最小文本编辑、括号平衡 |
 | `internal/config/` | 配置模型：形状推断、集合、字段、开关、基础集合保障、聚类建议、说明书 |
@@ -45,13 +45,14 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `internal/catalog/` | 在线目录客户端（`toys.whereis.social`）、缓存、Texinfo 去标记 |
 | `internal/channeldb/` | 本地频道 checkout 索引：发现、URL 匹配、包/服务/字段解析、JSON 缓存与搜索 |
 | `internal/guixstate/` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
+| `internal/plugin/` | 插件发现、声明解析、scan 与动作调用 |
 | `internal/deploy/` | 管线、两代 diff、Git 操作、git 对象库快照历史（`refs/guix-center/history`） |
 | `internal/exec/` | 作业运行器：流式输出、取消、日志落盘 |
 | `internal/priv/` | polkit 客户端、密码框兜底、白名单（与助手共用） |
 | `cmd/guix-center-helper/` | 特权助手：校验请求、执行、回流 |
 | `internal/errs/` | 跨包的哨兵错误 |
 | `locales/` | ICU 目录；`catalog_gen.go` 是生成物，提交它 |
-| `docs/` | SPEC、RESEARCH、DECISIONS |
+| `docs/` | SPEC、RESEARCH、DECISIONS、PLUGINS、PACKAGING |
 
 每个包的 `api.go` 是它的公开契约，带完整注释。**并行开发期间只有协调者改 `api.go`**：发现签名不够用，在回报里提出，不要私自改。
 
