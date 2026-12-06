@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -312,13 +313,32 @@ func (s *Shell) registerDialog(c *ui.Context) {
 	})
 }
 
+// snippetEditor 是片段对话框的编辑器，懒构造：对话框打开时以
+// snippetText 为初始内容建一份；文本的权威在编辑器的缓冲里，应用与
+// 格式化时从缓冲读回（snippetDraft）。关闭对话框时丢弃。
+func (s *Shell) snippetEditor() *editor.State {
+	if s.config.snippetEd == nil {
+		s.config.snippetEd = newCodeEditor(s.config.snippetText)
+	}
+	return s.config.snippetEd
+}
+
+// snippetDraft 读回编辑器里的当前文本。
+func (s *Shell) snippetDraft() string {
+	if ed := s.config.snippetEd; ed != nil && ed.Buffer != nil {
+		return ed.Buffer.String()
+	}
+	return s.config.snippetText
+}
+
 // snippetDialog 是「代码片段」：可编辑集合 define 原文（含文档注释）。
-// 编辑器按 Lisp 的语法级习惯塑造：Enter 按括号深度自动缩进，Tab 用
-// read-print 派的格式化器就地规整当前文本，Shift-Tab 把当前行反缩进
-// 两个空格；工具栏的「格式化」与 Tab 同效。应用时整段替换原 define，
-// 校验在 config 层；失败留在对话框里显示。
+// 编辑器是统一的 newCodeEditor（textview.go）：Scheme 高亮、行号、括号
+// 自动缩进都是编辑器自带；工具栏的「格式化」用 read-print 派格式化器
+// 规整整段文本。应用时整段替换原 define，校验在 config 层；失败留在
+// 对话框里显示。
 func (s *Shell) snippetDialog(c *ui.Context) {
 	if !s.config.snippetOpen {
+		s.config.snippetEd = nil
 		return
 	}
 	t := c.Theme()
@@ -334,6 +354,7 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 			}
 			if textButton(c, locales.ActionCancel()).Clicked() {
 				s.config.snippetOpen = false
+				s.config.snippetEd = nil
 			}
 			if filledButton(c, locales.ActionSnippetApply()).Clicked() {
 				s.applySnippet()
@@ -347,107 +368,22 @@ func (s *Shell) snippetDialog(c *ui.Context) {
 		if s.config.snippetErr != "" {
 			ui.Text(c, locales.SnippetInvalid()+"："+s.config.snippetErr).FontSize(12).TextColor(t.Danger).Wrap()
 		}
-		ui.TextArea(c, &s.config.snippetText).Fill().Font("monospace").FontSize(12).
-			OnTextKey(func(k ui.TextKey) bool {
-				return snippetKeyHook(k)
-			})
+		ui.Box(c).Fill().Padding(4, 0, 0, 0).Children(func() {
+			editor.View(c, s.snippetEditor()).Fill()
+		})
 	})
-}
-
-// snippetKeyHook 给片段编辑器加 Lisp 习惯的按键行为：
-// Tab 就地格式化，Shift-Tab 反缩进当前行，Enter 复制当前行缩进并按
-// 行尾的开括号加深一层。这些都只动文本域的内容，与文件无关；写文件
-// 只发生在「应用」。
-func snippetKeyHook(k ui.TextKey) bool {
-	switch {
-	case k.Key == ui.KeyTab && k.Mods == 0:
-		text := k.Text()
-		formatted, err := sexp.FormatRange([]byte(text), 0, len(text), 0)
-		if err != nil {
-			return true // 格式化失败不换文本，但 Tab 也不该移焦点
-		}
-		k.SetText(string(formatted))
-		return true
-	case k.Key == ui.KeyTab && k.Mods == ui.Shift:
-		text := k.Text()
-		start, _ := lineAt(text, len(text))
-		lines := strings.Split(text, "\n")
-		if start < len(lines) {
-			lines[start] = dedent(lines[start], 2)
-			k.SetText(strings.Join(lines, "\n"))
-		}
-		return true
-	case k.Key == ui.KeyEnter && k.Mods == 0:
-		text := k.Text()
-		lineIdx, col := lineAt(text, len(text))
-		lines := strings.Split(text, "\n")
-		if lineIdx >= len(lines) {
-			return false
-		}
-		line := lines[lineIdx]
-		indent := leadingSpaces(line)
-		// 行在光标处截断：光标后内容随换行下移。
-		before, after := line, ""
-		if col < len(line) {
-			before, after = line[:col], line[col:]
-		}
-		if trimmed := strings.TrimRight(before, " \t"); strings.HasSuffix(trimmed, "(") || strings.HasSuffix(trimmed, "[") {
-			indent += 2
-		}
-		lines[lineIdx] = before
-		rest := lines[lineIdx+1:]
-		head := append([]string{}, lines[:lineIdx+1]...)
-		head = append(head, strings.Repeat(" ", indent)+strings.TrimLeft(after, " \t"))
-		head = append(head, rest...)
-		k.SetText(strings.Join(head, "\n"))
-		return true
-	}
-	return false
-}
-
-// lineAt 返回字节偏移 off 所在的行号与行内列（按换行符计）。
-// 光标位置拿不到时的退化是把全文当一行尾。
-func lineAt(text string, off int) (line, col int) {
-	if off > len(text) {
-		off = len(text)
-	}
-	for i := 0; i < off; i++ {
-		if text[i] == '\n' {
-			line++
-			col = 0
-		} else {
-			col++
-		}
-	}
-	return line, col
-}
-
-func leadingSpaces(s string) int {
-	n := 0
-	for n < len(s) && s[n] == ' ' {
-		n++
-	}
-	return n
-}
-
-func dedent(s string, n int) string {
-	i := 0
-	for i < len(s) && i < n && s[i] == ' ' {
-		i++
-	}
-	return s[i:]
 }
 
 // formatSnippetDraft 用格式化器规整对话框里的文本，失败把错误留在
 // 对话框而不是动文本。
 func (s *Shell) formatSnippetDraft() {
-	text := s.config.snippetText
+	text := s.snippetDraft()
 	formatted, err := sexp.FormatRange([]byte(text), 0, len(text), 0)
 	if err != nil {
 		s.config.snippetErr = err.Error()
 		return
 	}
-	s.config.snippetText = string(formatted)
+	s.config.snippetEd.Buffer.Set(string(formatted))
 }
 
 // applySnippet stages the edited define and keeps the model's validation
@@ -461,20 +397,19 @@ func (s *Shell) applySnippet() {
 	// 自动格式化开着就先规整草稿：格式化失败不动文本，
 	// 校验错误照常留在对话框里。
 	if s.src.Settings().AutoFormat {
-		if formatted, ferr := sexp.FormatRange([]byte(s.config.snippetText), 0, len(s.config.snippetText), 0); ferr == nil {
-			s.config.snippetText = string(formatted)
-		}
+		s.formatSnippetDraft()
 	}
+	text := s.snippetDraft()
 	var err error
 	switch {
 	case s.config.snippetField != "":
-		err = a.ReplaceFieldSnippet(s.config.snippetField, s.config.snippetText)
+		err = a.ReplaceFieldSnippet(s.config.snippetField, text)
 	case s.config.snippetSvcColl != "":
-		err = a.ReplaceServiceConfigPairValue(s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair, s.config.snippetText)
+		err = a.ReplaceServiceConfigPairValue(s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair, text)
 	default:
 		// define 名变了不是错误，是改名意图：先弹确认窗说明
 		// 会同步重写所有引用，确认后再写入。
-		if name, nerr := config.SnippetDefineName(s.config.snippetText); nerr == nil {
+		if name, nerr := config.SnippetDefineName(text); nerr == nil {
 			if cur := s.collectionDefine(s.config.snippetColl); cur != "" && name != cur {
 				s.config.renameOld = cur
 				s.config.renameNew = name
@@ -482,7 +417,7 @@ func (s *Shell) applySnippet() {
 				return
 			}
 		}
-		err = a.ReplaceSnippetRenaming(s.config.snippetColl, s.config.snippetText)
+		err = a.ReplaceSnippetRenaming(s.config.snippetColl, text)
 	}
 	if err != nil {
 		s.config.snippetErr = err.Error()
@@ -518,7 +453,7 @@ func (s *Shell) renameDialog(c *ui.Context) {
 		if a == nil {
 			return
 		}
-		if err := a.ReplaceSnippetRenaming(s.config.snippetColl, s.config.snippetText); err != nil {
+		if err := a.ReplaceSnippetRenaming(s.config.snippetColl, s.snippetDraft()); err != nil {
 			s.config.snippetErr = err.Error()
 			return
 		}

@@ -9,15 +9,22 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// diffStateFor 构造一对文本的对比状态：Scheme 高亮、行号（默认开）、
+// 软换行。行号与换行不在调用点改：git 更改与配置对比的唯一构造处
+// 在这里，需要调整时改这里一处（见 textview.go 的统一约定）。
+func diffStateFor(oldText, newText string) *editor.DiffState {
+	lang := schemeLanguage()
+	ob, nb := editor.NewBuffer(oldText), editor.NewBuffer(newText)
+	ob.SetLanguage(lang)
+	nb.SetLanguage(lang)
+	return &editor.DiffState{Old: ob, New: nb, Wrap: true}
+}
+
 // diffView shows two texts side by side with Scheme highlighting; the
 // state is kept on the shell and rebuilt when either text changes.
 func (s *Shell) diffView(c *ui.Context, oldTitle, newTitle, oldText, newText string) {
 	if s.diff == nil || s.diffOld != oldText || s.diffNew != newText {
-		lang := schemeLanguage()
-		ob, nb := editor.NewBuffer(oldText), editor.NewBuffer(newText)
-		ob.SetLanguage(lang)
-		nb.SetLanguage(lang)
-		s.diff = &editor.DiffState{Old: ob, New: nb}
+		s.diff = diffStateFor(oldText, newText)
 		s.diffOld, s.diffNew = oldText, newText
 	}
 	t := c.Theme()

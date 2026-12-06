@@ -48,6 +48,9 @@ type configState struct {
 	snippetTitle    string
 	snippetText     string
 	snippetErr      string
+	snippetEd       *editor.State            // 片段对话框的编辑器，打开时懒构造，关闭即弃
+	previews        map[string]*editor.State // 集合原文预览，键是集合 ID
+	previewRaw      map[string]string        // 预览对应的原文，变了重建
 	serviceErr      string
 	grids           map[string]*ui.GridState
 	detailPackage   string
@@ -1474,7 +1477,9 @@ func (s *Shell) commitServiceConfig(collID string, index int, kind string, item 
 
 // serviceRawConfig shows why the model cannot read the configuration and
 // offers the writable source dialog; raw may be empty when there is no
-// configuration argument at all.
+// configuration argument at all. The excerpt is the unified read-only
+// source preview (textview.go): highlighted, soft-wrapped, scrollable
+// within six rows, with accurate line numbers implied by the full text.
 func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw string) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
@@ -1486,20 +1491,22 @@ func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw str
 	})
 	if raw != "" {
 		p := paletteOf(c)
+		if s.config.previews == nil {
+			s.config.previews = map[string]*editor.State{}
+			s.config.previewRaw = map[string]string{}
+		}
+		if s.config.previews[col.ID] == nil || s.config.previewRaw[col.ID] != raw {
+			s.config.previews[col.ID] = newSourcePreview(raw)
+			s.config.previewRaw[col.ID] = raw
+		}
 		ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
-			ui.Text(c, truncateLines(raw, 6)).FontSize(12).Font("monospace").Wrap()
+			editor.View(c, s.config.previews[col.ID]).FillWidth().Height(previewRowsHeight)
 		})
 	}
 }
 
-// truncateLines cuts a source excerpt to n lines for the preview.
-func truncateLines(text string, n int) string {
-	lines := strings.Split(text, "\n")
-	if len(lines) <= n {
-		return text
-	}
-	return strings.Join(lines[:n], "\n") + "\n…"
-}
+// previewRowsHeight 是原文预览的高度：编辑器默认行高约六行。
+const previewRowsHeight = 120
 
 // pageFields: scalar cards for a group. The network and desktop groups
 // also show their domain's service entries, filtered out of the service
@@ -2532,7 +2539,10 @@ func (s *Shell) pageFiles(c *ui.Context) {
 	})
 }
 
-// editor lazily makes the editor state for the selected file.
+// editor lazily makes the editor state for the selected file. The state
+// comes from newCodeEditor (textview.go), the one constructor of code
+// editors, so the file editor, the snippet dialog and any future source
+// editing share line numbers, wrapping and highlighting.
 func (s *Shell) editor() *editor.State {
 	if s.config.code == nil {
 		files := s.src.Files(s.config.fileQuery)
@@ -2541,9 +2551,7 @@ func (s *Shell) editor() *editor.State {
 			path = files[s.config.fileSelected]
 		}
 		path, text := s.src.File(path)
-		buf := editor.NewBuffer(text)
-		buf.SetLanguage(schemeLanguage())
-		s.config.code = &editor.State{Buffer: buf}
+		s.config.code = newCodeEditor(text)
 		s.config.codePath = path
 	}
 	return s.config.code
