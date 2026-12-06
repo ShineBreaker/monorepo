@@ -112,6 +112,12 @@ func (m *Model) collectionFromField(rel, define, head string, value *sexp.Node) 
 			return c, true
 		}
 		c, ok := m.collectionFromValue(rel, "", value, "")
+		if !ok && value.IsList("list") {
+			scan := m.scanValue(rel, "", value, 0, nil)
+			if scan != nil && !scan.conflicts(Services) && scan.hasKind(scanUnknown) {
+				c, ok = scannedServices(rel, "", value, scan, ""), true
+			}
+		}
 		if ok && c.Kind != Services {
 			return nil, false
 		}
@@ -431,7 +437,7 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	var col *Collection
 	switch kind {
 	case Services:
-		col = servicesCollection(rel, define, list, scan.elements(Services), doc)
+		col = scannedServices(rel, define, list, scan, doc)
 	case Packages:
 		c, ok := m.packageCollection(rel, define, list, scan.elements(Packages), doc)
 		if !ok {
@@ -449,19 +455,6 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.foreign = scan.foreign
 	col.linked = scan.linked
 	col.IsAssembly = scan.isAssembly(col.Kind)
-	if col.Kind == Services {
-		col.ServiceFiles = nil
-		for i, kind := range scan.kinds {
-			if kind != scanService {
-				continue
-			}
-			origin := ""
-			if i < len(scan.origins) {
-				origin = scan.origins[i]
-			}
-			col.ServiceFiles = append(col.ServiceFiles, origin)
-		}
-	}
 	if len(scan.machineSlices) > 0 {
 		col.MachineSlices = make([]MachineSlice, len(scan.machineSlices))
 		for i, ref := range scan.machineSlices {
@@ -471,11 +464,26 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	return col, true
 }
 
+// scannedServices retains source expressions outside the editable index.
+func scannedServices(rel, define string, list *sexp.Node, scan *appendScan, doc string) *Collection {
+	c := servicesCollection(rel, define, list, scan.elements(Services), doc)
+	c.ServiceFiles = c.ServiceFiles[:0]
+	for i, k := range scan.kinds {
+		switch k {
+		case scanService:
+			c.ServiceFiles = append(c.ServiceFiles, scan.origins[i])
+		case scanUnknown:
+			c.Expressions = append(c.Expressions, SourceExpression{File: scan.origins[i], Node: scan.items[i]})
+		}
+	}
+	c.Groups = groupsForItems(list, c.Services)
+	return c
+}
+
 // collectionFromLet reads a (let/let* bindings body) whose body is a list
 // of service entries. Body symbols resolve to service forms bound in the
 // same let, so a helper simple-service and the daemon records around it
-// become one collection instead of disappearing. Other body elements are
-// ignored; the shape is not guessed beyond service forms.
+// become one collection instead of disappearing. Other body elements retain their source location for display.
 func (m *Model) collectionFromLet(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
 	forms := list.Forms()
 	if len(forms) < 3 {
@@ -495,24 +503,27 @@ func (m *Model) collectionFromLet(rel, define string, list *sexp.Node, doc strin
 		return nil, false
 	}
 	var services []*sexp.Node
+	var expressions []SourceExpression
 	seen := make(map[*sexp.Node]bool)
-	add := func(n *sexp.Node) {
-		if n == nil || seen[n] || !isServiceForm(n) {
-			return
-		}
-		seen[n] = true
-		services = append(services, n)
-	}
 	for _, item := range dataNodes(body) {
-		add(item)
-		if item.Kind == sexp.Symbol {
-			add(bindings[item.Text])
+		entry := item
+		if item.Kind == sexp.Symbol && bindings[item.Text] != nil {
+			entry = bindings[item.Text]
+		}
+		if !isServiceForm(entry) {
+			expressions = append(expressions, SourceExpression{File: rel, Node: item})
+		} else if !seen[entry] {
+			seen[entry] = true
+			services = append(services, entry)
 		}
 	}
 	if len(services) == 0 {
 		return nil, false
 	}
-	return servicesCollection(rel, define, body, services, doc), true
+	col := servicesCollection(rel, define, body, services, doc)
+	col.Expressions = expressions
+	col.Groups = groupsForItems(body, services)
+	return col, true
 }
 
 // appendAnchor is the name that decides whether a bare string reads as a

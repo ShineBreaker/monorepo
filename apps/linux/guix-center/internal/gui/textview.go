@@ -249,3 +249,22 @@ func (v *logView) scrollToEnd() {
 	}
 	st.SetScrollY(end)
 }
+
+// previewRowsHeight is about six lines of Scheme source.
+const previewRowsHeight = 120
+
+// sourcePreview retains editor state across frames until the underlying bytes change.
+func (s *Shell) sourcePreview(c *ui.Context, key, raw string) {
+	p := paletteOf(c)
+	if s.config.previews == nil {
+		s.config.previews = map[string]*editor.State{}
+		s.config.previewRaw = map[string]string{}
+	}
+	if s.config.previews[key] == nil || s.config.previewRaw[key] != raw {
+		s.config.previews[key] = newSourcePreview(raw)
+		s.config.previewRaw[key] = raw
+	}
+	ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
+		editor.View(c, s.config.previews[key]).FillWidth().Height(previewRowsHeight)
+	})
+}

@@ -105,36 +105,45 @@ func (m *Model) collectionOf(file, define string, kind Kind) *Collection {
 	return nil
 }
 
-// markServiceCoverage pushes the assembly coverage down to each service
-// entry. A covered entry's bytes come from a define that is itself a
-// Services collection, so the entry has its own card and the residual view
-// drops it. An uncovered entry comes from a mixed define that did not
-// become a collection (%system-udev-services) or is written inline; it
-// stays in the residual view. The per-entry scan is the same append scan
-// that decided IsAssembly, so no second reference model is introduced.
+// markServiceCoverage uses node identity to give each assembly member one
+// display place. A computed expression can link back to its defining
+// collection without acquiring a service index.
 func markServiceCoverage(m *Model) {
+	owners := make(map[*sexp.Node]string)
 	for i := range m.Collections {
 		c := &m.Collections[i]
-		if !c.IsAssembly || c.Kind != Services || c.Node == nil {
+		if c.Kind != Services || c.Define == "" || c.IsAssembly {
 			continue
 		}
-		scan := m.scanAppendValue(c.File, appendAnchor(c.Define, c.Kind), c.Node, 0, make(map[string]bool))
-		if scan == nil {
+		for _, node := range c.Services {
+			if !c.foreignNode(node) {
+				owners[node] = c.ID
+			}
+		}
+		for _, expr := range c.Expressions {
+			if !c.foreignNode(expr.Node) {
+				owners[expr.Node] = c.ID
+			}
+		}
+	}
+	for i := range m.Collections {
+		c := &m.Collections[i]
+		if c.Kind != Services {
 			continue
 		}
-		covered := make([]bool, 0, len(c.Services))
-		for j, k := range scan.kinds {
-			if kindOfScan(k) != Services {
-				continue
+		if c.IsAssembly {
+			c.ServiceCovered = make([]bool, len(c.Services))
+			for j, node := range c.Services {
+				c.ServiceCovered[j] = owners[node] != ""
 			}
-			src := defineRef{}
-			if j < len(scan.sources) {
-				src = scan.sources[j]
+		}
+		visible := c.Expressions[:0]
+		for _, expr := range c.Expressions {
+			expr.CollectionID = owners[expr.Node]
+			if !c.IsAssembly || expr.CollectionID == "" {
+				visible = append(visible, expr)
 			}
-			covered = append(covered, src.name != "" && m.collectionOf(src.file, src.name, Services) != nil)
 		}
-		if len(covered) == len(c.Services) {
-			c.ServiceCovered = covered
-		}
+		c.Expressions = visible
 	}
 }

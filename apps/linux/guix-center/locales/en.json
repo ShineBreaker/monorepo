@@ -597,6 +597,8 @@
   "sectionRepo": "Config repository",
   "sectionRepoHint": "The directory that holds config.scm.",
   "sectionStore": "Store",
+  "computedServiceSource": "Computed service expression · {file}, line {line}",
+  "@computedServiceSource": {"placeholders":{"file":{"type":"String"},"line":{"type":"int"}}},
   "serviceConfigUnparsed": "The configuration shape cannot be parsed. Its source is below; open the snippet editor to change it.",
   "serviceDefaultsHint": "Not configured; it runs on the defaults. Changing any field writes a configuration record.",
   "serviceNeedsConfig": "needs configuration",

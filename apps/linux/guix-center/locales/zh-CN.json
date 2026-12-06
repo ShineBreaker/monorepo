@@ -607,6 +607,8 @@
   "sectionRepo": "配置仓库",
   "sectionRepoHint": "包含 config.scm 的目录。",
   "sectionStore": "存储",
+  "computedServiceSource": "计算得到的服务表达式 · {file} 第 {line} 行",
+  "@computedServiceSource": {"placeholders":{"file":{"type":"String"},"line":{"type":"int"}}},
   "serviceConfigUnparsed": "配置形状无法解析。下面是配置原文，可打开片段编辑。",
   "serviceDefaultsHint": "未配置，正在用默认值运行；改任意字段会生成配置记录。",
   "serviceNeedsConfig": "需要配置",

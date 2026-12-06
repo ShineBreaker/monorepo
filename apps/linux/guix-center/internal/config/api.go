@@ -134,6 +134,14 @@ type ReplicaSpec struct {
 	List     *sexp.Node // 实例清单节点（编辑落点）
 }
 
+// SourceExpression is one computed part of a service collection. Its bytes
+// have a source location but it has no editable service index.
+type SourceExpression struct {
+	File         string
+	Node         *sexp.Node
+	CollectionID string // writable defining collection, when available
+}
+
 // Collection is a list one adds items to and removes them from.
 type Collection struct {
 	ID       string // stable: "<file>#<define>" or "<file>#<path with slashes>"
@@ -152,6 +160,7 @@ type Collection struct {
 	// file-domain classification, so an entry keeps the domain of the
 	// file that defines it.
 	ServiceFiles []string
+	Expressions  []SourceExpression // unmodeled parts shown by this collection
 	// ServiceConfigs is parallel to Services: the alist or string-list
 	// configuration of an entry written without a configuration record, as
 	// the environment variables service is. A nil entry has a record, no

@@ -208,7 +208,7 @@ func collectionVisible(col config.Collection) bool {
 		if _, ok := serviceCoverage(col); !ok {
 			return true // no per-entry data: the aggregate is the only view
 		}
-		return residualServiceCount(col) > 0
+		return residualServiceCount(col) > 0 || len(col.Expressions) > 0
 	}
 	if col.IsAssembly && col.AssemblyCovered {
 		return false
@@ -252,6 +252,17 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
 	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), File: col.File, Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	for _, expr := range col.Expressions {
+		if m == nil {
+			break
+		}
+		f := m.Files[expr.File]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		line, _ := f.Src.LineCol(expr.Node.Start)
+		vm.Expressions = append(vm.Expressions, sourceExpression{file: expr.File, line: line, text: string(f.Data[expr.Node.Start:expr.Node.End]), collectionID: expr.CollectionID})
+	}
 	if col.Modify != nil {
 		spec := &ModifySpec{Base: col.Modify.Base}
 		for i, clause := range col.Modify.Clauses {

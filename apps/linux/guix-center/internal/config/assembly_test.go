@@ -71,6 +71,13 @@ func TestAssemblyClassification(t *testing.T) {
 	if len(services.ServiceCovered) != len(services.Services) {
 		t.Fatalf("ServiceCovered = %d, Services = %d", len(services.ServiceCovered), len(services.Services))
 	}
+	if len(services.Expressions) != 1 {
+		t.Fatalf("residual expressions: %+v", services.Expressions)
+	}
+	expr := services.Expressions[0]
+	if expr.File != "modules/system/mixed.scm" || expr.CollectionID != "" || expr.Node.Head() != "program-file" {
+		t.Fatalf("residual source: %+v", expr)
+	}
 	if got, want := services.ServiceCovered, []bool{true, true, false, true, true}; !sameBools(got, want) {
 		t.Errorf("env ServiceCovered = %v, want %v", got, want)
 	}

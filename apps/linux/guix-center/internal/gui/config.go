@@ -1258,7 +1258,23 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 				break
 			}
 		}
-		if !hasItems && len(col.MachineSlices) == 0 {
+		for i, expr := range col.Expressions {
+			key := col.ID + "#expr" + itoa(i)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, locales.ComputedServiceSource(expr.file, expr.line)).FontSize(12).TextColor(t.TextMuted).Grow(1)
+				if expr.collectionID != "" {
+					if textButton(c, locales.ActionEditSnippet()).Clicked() {
+						s.openSnippet(expr.collectionID, expr.file)
+					}
+				} else if textButton(c, locales.ActionOpenFile()).Clicked() {
+					s.config.fileRepo = s.src.Overview().RepoPath
+					s.selectSourceFile(expr.file)
+					s.router.Push("/config/files")
+				}
+			})
+			s.sourcePreview(c, key, expr.text)
+		}
+		if !hasItems && len(col.MachineSlices) == 0 && len(col.Expressions) == 0 {
 			desc(c, locales.CollectionEmpty())
 		}
 	})
@@ -1489,23 +1505,9 @@ func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw str
 		}
 	})
 	if raw != "" {
-		p := paletteOf(c)
-		if s.config.previews == nil {
-			s.config.previews = map[string]*editor.State{}
-			s.config.previewRaw = map[string]string{}
-		}
-		if s.config.previews[col.ID] == nil || s.config.previewRaw[col.ID] != raw {
-			s.config.previews[col.ID] = newSourcePreview(raw)
-			s.config.previewRaw[col.ID] = raw
-		}
-		ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
-			editor.View(c, s.config.previews[col.ID]).FillWidth().Height(previewRowsHeight)
-		})
+		s.sourcePreview(c, col.ID, raw)
 	}
 }
-
-// previewRowsHeight 是原文预览的高度：编辑器默认行高约六行。
-const previewRowsHeight = 120
 
 // pageFields: scalar cards for a group. The network and desktop groups
 // also show their domain's service entries, filtered out of the service
@@ -1604,6 +1606,7 @@ func filterCollectionDomain(col Collection, domain string) *Collection {
 	}
 	out := col
 	out.Groups = groups
+	out.Expressions = nil
 	out.Count = count
 	return &out
 }

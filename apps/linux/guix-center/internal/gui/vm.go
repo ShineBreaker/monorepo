@@ -107,6 +107,7 @@ type Collection struct {
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
+	Expressions   []sourceExpression
 	// FileSystems lists the mount records of a FileSystems collection.
 	FileSystems []FileSystemEntry
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
@@ -146,6 +147,11 @@ type ImplicitService struct {
 type Replica struct {
 	Var       string   // the loop variable (tty)
 	Instances []string // instance names in list order
+}
+
+type sourceExpression struct {
+	file, text, collectionID string
+	line                     int
 }
 
 // ItemGroup is a ";; 分类" group inside a collection.

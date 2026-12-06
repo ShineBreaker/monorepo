@@ -3086,6 +3086,18 @@ func (msgs Messages) SectionStore() string {
 	return Catalog.Format(msgs.locale, "sectionStore", nil)
 }
 
+// ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
+// in the language the app shows.
+func ComputedServiceSource(file string, line int) string {
+	return In(i18n.Locale()).ComputedServiceSource(file, line)
+}
+
+// ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
+// in the language of msgs.
+func (msgs Messages) ComputedServiceSource(file string, line int) string {
+	return Catalog.Format(msgs.locale, "computedServiceSource", map[string]any{"file": file, "line": line})
+}
+
 // ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"
 // in the language the app shows.
 //

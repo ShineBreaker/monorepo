@@ -284,6 +284,7 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 				continue
 			}
 			s.readable = true
+			s.add(a.node, scanUnknown, false, rel, defineRef{})
 		case a.node != nil && a.node.Kind == sexp.Symbol:
 			s.symbolArgs++
 			sub, ok := m.scanSymbol(rel, anchor, a.node, depth, seen)
