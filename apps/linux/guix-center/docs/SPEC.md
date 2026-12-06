@@ -255,7 +255,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 纯装配集合（内容是 `(append %a %b …)` 或 `(list %a %b …)`、每个符号都解析到另一个集合 define 的集合）按逐条目处理：`ServiceCovered` 标出每个条目的字节来源 define 是否已是同 kind 集合。有自己集合的条目在自己的页面出现，装配视图里过滤掉；没有集合的条目（混合 define 或字面内联）留在装配残余视图，标题为「未归类的服务」，说明「这些条目没有自己的集合 define」。全部条目都有归属时残余为空，装配完全消失；`%system-firmware` 这类由包变量组成的列表不是装配。判定按符号解析结果而不是名字猜测。
 
-define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 的 define 名，并扫描全仓库 `.scm`，按符号解析结果改写所有引用（包括 `config.scm` / `home.scm` 装配层、未加载文件与说明书 `(define 'sym)` 条目）；`let` / `lambda` 的同名局部绑定、引号数据、quasiquote 数据与 gexp 内非 `#$` 的裸符号不动，注释只统计不改。无法读取或解析的其他 `.scm` 记入 `RenameReport.Skipped` 并跳过，目标文件本身必须可解析。app 层的 rename 与 MoveServices 同样经直写链路写入并拍快照。
+define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 的 define 名，并扫描全仓库 `.scm`，按符号解析结果改写所有引用（包括 `config.scm` / `home.scm` 装配层、未加载文件与说明书 `(define 'sym)` 条目）；识别 `let` 系列、`lambda`、`do` 与 `guard` 的局部绑定。新名会捕获这些作用域内的引用时拒绝改名。引号和向量里的数据保持原文，quasiquote 或 gexp 里只改回到宿主表达式的引用，注释只统计不改。无法读取或解析的其他 `.scm` 记入 `RenameReport.Skipped` 并跳过，目标文件本身必须可解析。app 层的 rename 与 MoveServices 同样经直写链路写入并拍快照。
 
 ## 9. 特权：polkit 为主，密码框兜底
 
