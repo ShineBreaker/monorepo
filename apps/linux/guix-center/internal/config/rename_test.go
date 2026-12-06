@@ -6,6 +6,8 @@ package config
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -151,5 +153,20 @@ func TestRenameDefineRejectsCollision(t *testing.T) {
 	}
 	if _, err := m.RenameDefine("modules/system/web.scm", "%missing", "%x"); err == nil {
 		t.Error("rename of a missing define should fail")
+	}
+}
+
+func TestRenameReadsOnlyRepositorySources(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), "(define old 1)")
+	outside := filepath.Join(t.TempDir(), "other.scm")
+	writeTestFile(t, outside, "(define new 2)")
+	if err := os.Symlink(outside, filepath.Join(dir, "external.scm")); err != nil {
+		t.Fatal(err)
+	}
+	m := mustLoad(t, dir)
+	report, err := m.RenameDefineReport("config.scm", "old", "new")
+	if err != nil || len(report.Changes) != 1 || len(report.Skipped) != 1 || report.Skipped[0].File != "external.scm" {
+		t.Fatalf("rename report %+v, error %v", report, err)
 	}
 }

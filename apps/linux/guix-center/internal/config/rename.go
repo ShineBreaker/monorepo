@@ -26,9 +26,7 @@ type renameSpan struct {
 // the symbol spans to rewrite and the number of comment mentions left
 // untouched for the report.
 type renameFile struct {
-	rel      string
 	old      []byte
-	src      *sexp.Source
 	spans    []renameSpan
 	comments int
 }
@@ -113,50 +111,44 @@ func (m *Model) renameDefine(file, oldName, newName string) (RenameReport, error
 // must parse. Descriptor files additionally get their (define 'name)
 // entries rewritten.
 func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*renameFile, []RenameSkipped, error) {
-	paths := make(map[string]bool)
-	err := filepath.WalkDir(m.Repo.Root, func(path string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(m.Repo.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	paths := map[string]bool{targetRel: true}
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			if d.Name() == ".git" {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
-			return nil
-		}
-		if strings.HasSuffix(d.Name(), ".scm") {
-			rel, err := filepath.Rel(m.Repo.Root, path)
-			if err != nil {
-				return err
-			}
-			paths[filepath.ToSlash(rel)] = true
+		} else if strings.HasSuffix(d.Name(), ".scm") {
+			paths[path] = true
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	paths[targetRel] = true
 	out := make(map[string]*renameFile, len(paths))
 	var skipped []RenameSkipped
 	for rel := range paths {
-		old, err := m.renameRead(rel)
-		if err != nil {
-			if rel == targetRel {
-				return nil, nil, fmt.Errorf("%s: %w", rel, err)
+		file := m.Files[rel]
+		if file == nil {
+			file, err = readFile(root, rel)
+			if err != nil {
+				if rel == targetRel {
+					return nil, nil, fmt.Errorf("%s: %w", rel, err)
+				}
+				skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
+				continue
 			}
-			skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
-			continue
 		}
-		src, err := sexp.Parse(old)
-		if err != nil {
-			if rel == targetRel {
-				return nil, nil, fmt.Errorf("%s: %w", rel, err)
-			}
-			skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
-			continue
-		}
-		f := &renameFile{rel: rel, old: old, src: src}
+		src := file.Src
+		f := &renameFile{old: file.Data}
 		f.comments = countCommentMentions(src.Root, oldName)
 		ownOld := false
 		targetForm := false
@@ -249,19 +241,6 @@ func walkDescriptorRename(n *sexp.Node, oldName string, f *renameFile) {
 	for _, form := range forms {
 		walkDescriptorRename(form, oldName, f)
 	}
-}
-
-// renameRead uses the loaded bytes when the model has them, so the change
-// compares against the same base the write path will check.
-func (m *Model) renameRead(rel string) ([]byte, error) {
-	if f := m.Files[rel]; f != nil {
-		return f.Data, nil
-	}
-	data, err := os.ReadFile(m.Repo.Abs(rel))
-	if err != nil {
-		return nil, err
-	}
-	return data, nil
 }
 
 // walkRename visits one form, tracking whether oldName is locally bound and
