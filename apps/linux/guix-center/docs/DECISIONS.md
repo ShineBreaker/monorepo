@@ -16,7 +16,7 @@
 | A-05 | 应用配置、世代、Git 合为一个「部署」页；包、服务、频道、存储、系统信息合为「配置」页 | 它们分别是系统的时间线与同一份 Scheme 的不同视图 |
 | A-06 | 不调用 `blue`，工具自带管线并用 `guix time-machine -C` 锁频道 | 工具面向所有用户，不能依赖个人仓库的脚本 |
 | A-07 | 提权以 polkit 为主（助手、策略、wheel 管理员身份），不可用时应用内密码框加 `sudo -S` 兜底，两条路同一助手同一白名单 | 桌面有认证代理；兜底覆盖无代理与非 Guix 桌面 |
-| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
+| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/switch-generation/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
 | A-09 | 「添加」的落点：四个基础集合永远存在（不存在则自动创建），有集合时弹选择框并预选建议；聚类按频道与分类两级 | 包集合与服务集合就是聚类；目录的 `module` 字段天然给出频道与分类 |
 | A-10 | 添加服务时自动在该集合所在文件头部补 `use-modules`（去重）；包不需要导入 | 模块文件头部的 `use-modules` 就是该文件的聚类声明 |
 | A-11 | 在线目录用 `toys.whereis.social`，只读，24 小时磁盘缓存 | 三类接口在线且字段齐全；Go 侧请求无 CORS 问题 |

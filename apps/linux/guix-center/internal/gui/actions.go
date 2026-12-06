@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -73,12 +74,18 @@ func (s *Shell) discard() {
 func (s *Shell) compare() {}
 
 // rollback 先弹确认框；confirmRollback 是确认后的动作。
-func (s *Shell) rollback() {
-	rows := s.src.History(s.deploy.layer)
-	if s.deploy.compareB >= 0 && s.deploy.compareB < len(rows) {
-		s.rollbackTo = rows[s.deploy.compareB].Number
-		s.rollbackOpen = true
+func (s *Shell) rollback(to int) {
+	s.rollbackJob = app.PreparedJob{}
+	if a := s.act(); a != nil {
+		job, err := a.PrepareRollBack(s.deploy.layer, to)
+		if err != nil {
+			s.eventErr = err
+			return
+		}
+		s.rollbackJob = job
 	}
+	s.rollbackTo = to
+	s.rollbackOpen = true
 }
 
 // confirmRestore 是恢复确认后的动作：同步写，几十毫秒量级，
@@ -93,10 +100,9 @@ func (s *Shell) confirmRestore() {
 }
 
 func (s *Shell) confirmRollback() {
-	if a := s.act(); a != nil {
-		if _, err := a.RollBack(s.deploy.layer, s.rollbackTo); err != nil {
-			s.eventErr = err
-		}
+	if s.rollbackJob.Start != nil {
+		s.rollbackJob.Start()
+		s.rollbackJob = app.PreparedJob{}
 		return
 	}
 	s.startJob(locales.ActionRollback())

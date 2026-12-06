@@ -268,7 +268,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ### 9.3 助手白名单
 
-`guix [time-machine -C LOCK --] system reconfigure|build|init|roll-back|delete-generations`、`guix gc`、`guix locate --update`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`。程序路径必须是解析后位于 `/gnu/store/` 的绝对路径；文件参数限 `/gnu/store/`、`/home/`、`/data/`、`/root/`、`/tmp/`、`/var/`、`/mnt/`、`/etc/` 下的现存普通文件；不接受任何执行代码的选项（`-e`、`--expression`、`--file`、`-l`、`-m` 等）。`guix home` 不在白名单：Home 步骤走非特权运行器。
+`guix [time-machine -C LOCK --] system reconfigure|build|init|roll-back|switch-generation|delete-generations`、`guix gc`、`guix locate --update`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`。程序路径必须是解析后位于 `/gnu/store/` 的绝对路径；文件参数限 `/gnu/store/`、`/home/`、`/data/`、`/root/`、`/tmp/`、`/var/`、`/mnt/`、`/etc/` 下的现存普通文件；不接受任何执行代码的选项（`-e`、`--expression`、`--file`、`-l`、`-m` 等）。`guix home` 不在白名单：Home 步骤走非特权运行器。
 
 ## 10. 安全不变量
 

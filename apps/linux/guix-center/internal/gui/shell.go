@@ -47,6 +47,7 @@ type Shell struct {
 	rollbackOpen     bool
 	formatAllOpen    bool
 	rollbackTo       int
+	rollbackJob      app.PreparedJob
 }
 
 // New makes the shell of a window over a source, showing the deploy page

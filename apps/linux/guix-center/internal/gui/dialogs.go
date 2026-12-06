@@ -149,7 +149,7 @@ func (s *Shell) rollbackDialog(c *ui.Context) {
 	}
 	switch ui.AlertDialog(c, &s.rollbackOpen,
 		locales.RollbackTitle(fmtInt(s.rollbackTo)),
-		locales.RollbackMessage(),
+		locales.RollbackMessage()+"\n"+strings.Join(s.rollbackJob.Argv, " "),
 		locales.PasswordCancel(), locales.RollbackConfirm()) {
 	case 1:
 		s.confirmRollback()

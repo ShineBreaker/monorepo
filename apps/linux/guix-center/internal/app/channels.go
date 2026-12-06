@@ -32,7 +32,7 @@ func (a *App) PullChannels() (string, error) {
 	}
 	argv := []string{guixstate.GuixPath(), "pull", "-C", repo.Channels}
 	return a.start("更新频道", false, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out).Run(ctx, "更新频道", repo.Root, argv)
+		result, err := a.deployRunner(out, repo.Root).Run(ctx, "更新频道", repo.Root, argv)
 		if err := firstErr(err, result.Err); err != nil {
 			return err
 		}
@@ -101,8 +101,9 @@ func (a *App) LockChannels() error {
 // LocateUpdate runs guix locate --update: the locate database refreshes so
 // the file search finds freshly installed files. Per-user, unprivileged.
 func (a *App) LocateUpdate() (string, error) {
+	root := a.Plan().Dir
 	return a.start("更新 locate 数据库", false, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out).Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
+		result, err := a.deployRunner(out, root).Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
 		if err := firstErr(err, result.Err); err != nil {
 			return err
 		}

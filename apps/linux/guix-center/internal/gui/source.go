@@ -1444,8 +1444,8 @@ func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep
 func (s AppSource) Commit(message string) (string, error) { return s.App.GitCommit(message) }
 func (s AppSource) Discard(paths ...string) error         { return s.App.GitDiscard(paths...) }
 func (s AppSource) Compare(a, b string) (string, error)   { return s.App.GenerationDiff(a, b) }
-func (s AppSource) RollBack(layer string, to int) (string, error) {
-	return s.App.RollBack(guixstate.Layer(layer), to)
+func (s AppSource) PrepareRollBack(layer string, to int) (app.PreparedJob, error) {
+	return s.App.PrepareRollBack(guixstate.Layer(layer), to)
 }
 func (s AppSource) GC() (string, error) { return s.App.CollectGarbage("") }
 func (s AppSource) Prune() (string, error) {

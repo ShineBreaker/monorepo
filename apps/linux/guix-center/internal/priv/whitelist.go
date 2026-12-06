@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -40,7 +41,7 @@ var allowedEnv = map[string]bool{"GUIX_CONFIG_ROOT": true}
 //
 //	guix [time-machine -C LOCK --] system reconfigure|build CONFIG [FLAGS]
 //	guix [time-machine -C LOCK --] system init CONFIG MOUNTPOINT
-//	guix [time-machine -C LOCK --] system roll-back|delete-generations [ARG]
+//	guix [time-machine -C LOCK --] system switch-generation N | roll-back | delete-generations [ARG]
 //	guix gc [FLAGS]
 //	guix locate --update|-u [--stats]
 //	herd -s /var/run/shepherd/socket status|start|stop|restart [SERVICE]
@@ -74,11 +75,6 @@ var storeRoot = "/gnu/store/"
 
 // fileRoots are where a file argument may live after symlinks resolve.
 var fileRoots = []string{"/gnu/store/", "/home/", "/data/", "/root/", "/tmp/", "/var/", "/mnt/", "/etc/"}
-
-var guixSystemSub = map[string]bool{
-	"reconfigure": true, "build": true, "init": true,
-	"roll-back": true, "delete-generations": true,
-}
 
 var guixAllowedFlags = map[string]bool{
 	"--dry-run": true, "--derivation": true, "--derivations": true,
@@ -217,7 +213,7 @@ func validateGuix(args []string) error {
 	}
 	switch args[0] {
 	case "system":
-		if len(args) < 2 || !guixSystemSub[args[1]] {
+		if len(args) < 2 {
 			return errs.ErrNotWhitelisted
 		}
 		sub, rest := args[1], args[2:]
@@ -249,13 +245,29 @@ func validateGuix(args []string) error {
 			if err := dirArg(rest[1]); err != nil {
 				return err
 			}
-		default: // roll-back, delete-generations
+		case "switch-generation":
+			if len(rest) != 1 {
+				return errs.ErrNotWhitelisted
+			}
+			n, err := strconv.Atoi(rest[0])
+			if err != nil || n <= 0 || strconv.Itoa(n) != rest[0] {
+				return errs.ErrNotWhitelisted
+			}
+		case "roll-back":
+			for _, flag := range rest {
+				if !guixAllowedFlags[flag] {
+					return errs.ErrNotWhitelisted
+				}
+			}
+		case "delete-generations":
 			for _, a := range rest {
 				if guixAllowedFlags[a] || safeWord.MatchString(a) {
 					continue
 				}
 				return errors.New("不允许的参数: " + a)
 			}
+		default:
+			return errs.ErrNotWhitelisted
 		}
 		return nil
 	case "gc":

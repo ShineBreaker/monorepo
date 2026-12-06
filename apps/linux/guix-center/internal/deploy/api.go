@@ -12,6 +12,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -51,6 +52,22 @@ type Plan struct {
 
 // Timemachine wraps a guix subcommand in the lock's time-machine.
 func (p Plan) Timemachine(args ...string) []string { return timemachine(p, args...) }
+
+// SwitchGeneration constructs the command for one explicitly selected generation.
+func (p Plan) SwitchGeneration(layer guixstate.Layer, to int) ([]string, error) {
+	if to <= 0 {
+		return nil, fmt.Errorf("世代号 %d 无效: %w", to, errs.ErrValidation)
+	}
+	args := []string{string(layer), "switch-generation", strconv.Itoa(to)}
+	switch layer {
+	case guixstate.System:
+		return p.Timemachine(args...), nil
+	case guixstate.Home:
+		return append([]string{p.Guix}, args...), nil
+	default:
+		return nil, fmt.Errorf("未知的世代层 %q: %w", layer, errs.ErrValidation)
+	}
+}
 
 // PruneCommand returns the argv that deletes the system generations
 // beyond KeepGenerations, or nil when there is nothing to prune:

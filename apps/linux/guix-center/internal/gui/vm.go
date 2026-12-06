@@ -440,7 +440,7 @@ type Actions interface {
 	ApplyHome() (string, error)
 	Commit(message string) (string, error)
 	Discard(paths ...string) error
-	RollBack(layer string, to int) (string, error)
+	PrepareRollBack(layer string, to int) (app.PreparedJob, error)
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.
 	RestoreTo(hash string) error

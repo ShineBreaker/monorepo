@@ -54,6 +54,24 @@ func TestTimemachine(t *testing.T) {
 	}
 }
 
+func TestSelectedGeneration(t *testing.T) {
+	p := testPlan()
+	for _, tc := range []struct {
+		layer guixstate.Layer
+		n     int
+		want  string
+	}{
+		{guixstate.Home, 3, p.Guix + " home switch-generation 3"},
+		{guixstate.System, 3, p.Guix + " time-machine -C " + p.Lock + " -- system switch-generation 3"},
+		{"unknown", 3, ""}, {guixstate.Home, 0, ""},
+	} {
+		argv, err := p.SwitchGeneration(tc.layer, tc.n)
+		if join(argv...) != tc.want || (err != nil) != (tc.want == "") {
+			t.Fatalf("%s %d: argv %q, err %v", tc.layer, tc.n, argv, err)
+		}
+	}
+}
+
 func TestCommand(t *testing.T) {
 	plan := testPlan()
 	withoutLock := plan

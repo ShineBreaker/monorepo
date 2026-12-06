@@ -230,7 +230,7 @@ func (s *Shell) tabHistory(c *ui.Context) {
 					s.compare()
 				}
 				if tonalButton(c, locales.ActionRollback()).Disabled(s.deploy.compareB < 0 || s.deploy.compareB >= len(rows) || rows[s.deploy.compareB].Current).Clicked() {
-					s.rollback()
+					s.rollback(rows[s.deploy.compareB].Number)
 				}
 			})
 			if len(rows) == 0 {

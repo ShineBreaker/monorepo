@@ -12,6 +12,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,9 +24,9 @@ import (
 
 // runner builds the deploy adapter over the job runner and the privilege
 // client, streaming lines into the job tracker.
-func (a *App) deployRunner(out io.Writer) *deploy.Adapter {
+func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	a.mu.Lock()
-	runner, repo := a.runner, a.repo
+	runner := a.runner
 	var client *priv.Client
 	if a.priv != nil {
 		snapshot := *a.priv
@@ -33,8 +34,8 @@ func (a *App) deployRunner(out io.Writer) *deploy.Adapter {
 	}
 	a.mu.Unlock()
 	adapter := deploy.NewRunner(runner, client).Output(out)
-	if repo != nil {
-		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + repo.Root}
+	if root != "" {
+		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + root}
 	}
 	return adapter
 }
@@ -61,7 +62,7 @@ func (a *App) Apply() (string, error) {
 	job := a.beginJob("重建系统", true)
 	go func() {
 		job.run(func(ctx context.Context, out io.Writer) error {
-			runner := a.deployRunner(out)
+			runner := a.deployRunner(out, plan.Dir)
 			outcomes, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
 				func(context.Context) deploy.Outcome { return a.checkStep() },
 				func(o deploy.Outcome) {
@@ -98,7 +99,7 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 		deploy.System: "重建系统",
 	}[step]
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
-		outcomes, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out),
+		outcomes, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
 			func(context.Context) deploy.Outcome { return a.checkStep() }, nil)
 		if err != nil {
 			return err
@@ -113,16 +114,12 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 	return id, nil
 }
 
-// guixArgv builds one guix command inside the lock's time-machine.
-func (a *App) guixArgv(args ...string) []string {
-	return a.Plan().Timemachine(args...)
-}
-
 // runGuixPrivileged runs a whitelisted guix command as root.
 func (a *App) runGuixPrivileged(title string, args ...string) (string, error) {
-	argv := a.guixArgv(args...)
+	plan := a.Plan()
+	argv := plan.Timemachine(args...)
 	id := a.start(title, true, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out).RunPrivileged(ctx, title, a.Plan().Dir, argv)
+		result, err := a.deployRunner(out, plan.Dir).RunPrivileged(ctx, title, plan.Dir, argv)
 		return firstErr(err, result.Err)
 	})
 	return id, nil
@@ -137,26 +134,45 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
-// RollBack rolls a layer back to a generation.
-func (a *App) RollBack(layer guixstate.Layer, to int) (string, error) {
-	n := fmt.Sprintf("%d", to)
-	if layer == guixstate.Home {
-		argv := append([]string{guixstate.GuixPath(), "home", "roll-back", n}, a.Plan().SystemFlags...)
-		id := a.start("回滚 Home 到第 "+n+" 代", false, func(ctx context.Context, out io.Writer) error {
-			result, err := a.deployRunner(out).Run(ctx, "回滚 Home", "", argv)
-			return firstErr(err, result.Err)
-		})
-		return id, nil
+// PreparedJob pairs the command shown in a confirmation with its start action.
+type PreparedJob struct {
+	Argv  []string
+	Start func() string
+}
+
+// PrepareRollBack captures the layer, target, repository and command at selection time.
+func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error) {
+	plan := a.Plan()
+	argv, err := plan.SwitchGeneration(layer, to)
+	if err != nil {
+		return PreparedJob{}, err
 	}
-	return a.runGuixPrivileged("回滚系统到第 "+n+" 代", "system", "roll-back", n)
+	privileged := layer == guixstate.System
+	title := fmt.Sprintf("回滚 %s 到第 %d 代", layer, to)
+	return PreparedJob{Argv: slices.Clone(argv), Start: func() string {
+		return a.start(title, privileged, func(ctx context.Context, w io.Writer) error {
+			runner := a.deployRunner(w, plan.Dir)
+			run := runner.Run
+			if privileged {
+				run = runner.RunPrivileged
+			}
+			result, err := run(ctx, title, plan.Dir, argv)
+			if err := firstErr(err, result.Err); err != nil {
+				return err
+			}
+			a.RefreshSnapshot()
+			return nil
+		})
+	}}, nil
 }
 
 // DeleteGenerations deletes the generations older than a duration.
 func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) (string, error) {
 	spec := fmt.Sprintf("%dd", int(olderThan.Hours()/24))
 	if layer == guixstate.Home {
+		root := a.Plan().Dir
 		id := a.start("修剪 Home 世代", false, func(ctx context.Context, out io.Writer) error {
-			result, err := a.deployRunner(out).Run(ctx, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
+			result, err := a.deployRunner(out, root).Run(ctx, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
 			return firstErr(err, result.Err)
 		})
 		return id, nil
@@ -199,8 +215,9 @@ func (a *App) GenerationDiff(aNum, bNum string) (string, error) {
 // ServiceAction runs herd status/start/stop/restart as root.
 func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string, error) {
 	argv := []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket", action, name}
+	root := a.Plan().Dir
 	id := a.start("herd "+action+" "+name, true, func(ctx context.Context, out io.Writer) error {
-		result, err := a.deployRunner(out).RunPrivileged(ctx, "herd "+action, "", argv)
+		result, err := a.deployRunner(out, root).RunPrivileged(ctx, "herd "+action, "", argv)
 		return firstErr(err, result.Err)
 	})
 	return id, nil
