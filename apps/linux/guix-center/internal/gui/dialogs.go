@@ -336,7 +336,7 @@ func (s *Shell) snippetEditor() *editor.State {
 // snippetDraft 读回编辑器里的当前文本。
 func (s *Shell) snippetDraft() string {
 	if ed := s.config.snippetEd; ed != nil && ed.Buffer != nil {
-		return ed.Buffer.String()
+		return editorSource(ed)
 	}
 	return s.config.snippetText
 }

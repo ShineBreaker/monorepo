@@ -253,3 +253,27 @@ func TestSchemeFieldCommitKeys(t *testing.T) {
 		t.Fatalf("single line after reload = %v", writes)
 	}
 }
+
+func TestSchemeEditorsPreserveSourceLineEndings(t *testing.T) {
+	const source = "(list\r\n  a\n  b\r\n  c)"
+	sh := &Shell{config: defaultConfigState()}
+	sh.config.snippetText = source
+	sh.snippetEditor()
+	if got := sh.snippetDraft(); got != source {
+		t.Errorf("untouched snippet = %q", got)
+	}
+	var writes []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		sh.schemeValueEditor(c, "field", source, true, func(v string) { writes = append(writes, v) })
+	}, 600, 240)
+	tt.ClickAt(70, 10)
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) != 0 {
+		t.Errorf("untouched field was written: %q", writes)
+	}
+	tt.Type("x")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) == 0 || !strings.Contains(writes[len(writes)-1], "x") || strings.Count(writes[len(writes)-1], "\r\n") != 2 {
+		t.Errorf("edited field lost original endings: %q", writes)
+	}
+}

@@ -42,6 +42,14 @@ func newCodeEditor(text string) *editor.State {
 	}
 }
 
+// editorSource reads the bytes for saving. Buffer.String presents every
+// line break as LF for display, while WriteTo retains individual endings.
+func editorSource(st *editor.State) string {
+	var text strings.Builder
+	_, _ = st.Buffer.WriteTo(&text)
+	return text.String()
+}
+
 // newSourcePreview 构造一段配置原文的只读预览：Scheme 高亮、无行号、
 // 单行显示加横向滚动、无折叠与缩进参考线，随外层给定的高度自滚动。
 // 用于形状无法解析时展示原文（serviceRawConfig）；不是编辑入口，编辑
@@ -88,7 +96,7 @@ func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable boo
 	draft := s.config.schemeDrafts[key]
 	if draft == nil || draft.source != value {
 		draft = &schemeDraft{source: value}
-		if strings.Contains(value, "\n") {
+		if strings.ContainsAny(value, "\r\n") {
 			draft.multi = newCodeEditor(value)
 		} else {
 			draft.single = value
@@ -108,7 +116,7 @@ func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable boo
 		if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Ctrl || ev.Key != ui.KeyEnter {
 			return false
 		}
-		if text := st.Buffer.String(); editable && value != text {
+		if text := editorSource(st); editable && value != text {
 			commit(text)
 		}
 		return true
