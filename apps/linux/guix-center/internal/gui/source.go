@@ -7,10 +7,8 @@ package gui
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -21,7 +19,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/gui/tzdata"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
-	"github.com/shinebreaker/guix-center/internal/icons"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -33,28 +30,12 @@ import (
 type AppSource struct {
 	App *app.App
 
-	iconLookup *icons.Lookup
-	iconCache  *iconCache
+	iconCache *packageIcons
 }
 
-// iconCache 是图标解析结果的共享缓存：本地解析在主线程，网络图标
-// 在后台 goroutine 写入，全部经一把锁。图标解码是计算不是平台调用，
-// 在后台做不违反 MyGo 的线程纪律。
-type iconCache struct {
-	mu       sync.Mutex
-	images   map[string]ui.ImageSource
-	origins  map[string]string
-	fetching map[string]bool
-}
-
-func newIconCache() *iconCache {
-	return &iconCache{images: map[string]ui.ImageSource{}, origins: map[string]string{}, fetching: map[string]bool{}}
-}
-
-// NewAppSource makes the adapter and opens the remembered repository.
+// NewAppSource adapts the app state and publishes completed icon loads.
 func NewAppSource(a *app.App) *AppSource {
-	// 仓库由 main.go 后台 Open；这里不重复触发。
-	return &AppSource{App: a, iconLookup: icons.New(), iconCache: newIconCache()}
+	return &AppSource{App: a, iconCache: newPackageIcons(a.EmitSnapshotReady)}
 }
 
 func (s AppSource) Overview() Overview {
@@ -826,8 +807,6 @@ func (s AppSource) inConfigSet(kind string) map[string]bool {
 	return out
 }
 
-// Jobs lists the session's jobs as the strip shows them, newest first.
-// PackageIcon 是这个包的应用图标（freedesktop 查找链），nil 时用通用图标。
 // ItemDoc 是这个条目上方的注释块文本。
 func (s AppSource) ItemDoc(collID string, index int) string {
 	return s.App.ItemDoc(collID, index)
@@ -838,81 +817,13 @@ func (s AppSource) PackageIcon(name string) ui.ImageSource {
 	return src
 }
 
-// PackageIconInfo 是 PackageIcon 加来源说明：本地解析命中时说明哪条链，
-// 落空时后台尝试从上游主页取 favicon，取到后下次刷新即是本地缓存文件。
+// PackageIconInfo returns the decoded icon and its source when the worker is ready.
 func (s AppSource) PackageIconInfo(name string) (ui.ImageSource, string) {
 	if s.iconCache == nil {
 		return nil, ""
 	}
-	s.iconCache.mu.Lock()
-	src, cached := s.iconCache.images[name]
-	origin := s.iconCache.origins[name]
-	s.iconCache.mu.Unlock()
-	if cached {
-		return src, origin
-	}
-	hit := s.iconLookup.Lookup(name)
-	if hit.Path != "" {
-		if data, err := os.ReadFile(hit.Path); err == nil {
-			if decoded, err := ui.DecodeImage(data); err == nil {
-				src = decoded
-			}
-		}
-		s.iconCache.mu.Lock()
-		s.iconCache.images[name] = src // nil 也缓存，避免每帧重查
-		s.iconCache.origins[name] = hit.Origin
-		s.iconCache.mu.Unlock()
-		return src, hit.Origin
-	}
-	s.tryFetchIcon(name)
-	return nil, ""
-}
-
-// tryFetchIcon 后台为包取网络图标，只在频道索引给了主页时进行。
-// 取不到时负缓存落盘，不重复打网络；取到后写入缓存，下一帧生效。
-func (s AppSource) tryFetchIcon(name string) {
-	s.iconCache.mu.Lock()
-	if s.iconCache.fetching[name] {
-		s.iconCache.mu.Unlock()
-		return
-	}
-	s.iconCache.mu.Unlock()
-	home := ""
-	if p, ok := channeldb.LookupPackage(s.App.Indexes(), name); ok {
-		home = p.HomePage
-	}
-	if home == "" {
-		return
-	}
-	s.iconCache.mu.Lock()
-	s.iconCache.fetching[name] = true
-	s.iconCache.mu.Unlock()
-	dir, err := channeldb.DefaultCacheDir()
-	if err != nil {
-		return
-	}
-	go func() {
-		hit := icons.FetchFavicon(home, dir)
-		if hit.Path == "" {
-			return
-		}
-		data, err := os.ReadFile(hit.Path)
-		if err != nil {
-			return
-		}
-		decoded, err := ui.DecodeImage(data)
-		if err != nil {
-			return
-		}
-		s.iconCache.mu.Lock()
-		s.iconCache.images[name] = decoded
-		s.iconCache.origins[name] = hit.Origin
-		s.iconCache.mu.Unlock()
-		// 图标到位是界面状态变化：经应用层的事件通道让窗口重绘，
-		// 不等用户刷新。SnapshotReady 语义上是「界面依赖的快照变了」，
-		// 页面本来就会因它整页重建。
-		s.App.EmitSnapshotReady()
-	}()
+	dir, _ := channeldb.DefaultCacheDir()
+	return s.iconCache.get(name, s.App.Indexes(), dir)
 }
 
 // PackageSynopsis 是这个包在频道索引里的一句简述，没有时为空。
@@ -925,16 +836,13 @@ func (s AppSource) PackageSynopsis(name string) string {
 
 // PackageDetails 是频道索引里这个包的元数据；索引未覆盖时退回本机已装信息。
 func (s AppSource) PackageDetails(name string) *PackageInfo {
-	for _, hit := range s.App.SearchLocal("packages", name) {
-		if hit.Package != nil && hit.Package.Name == name {
-			p := hit.Package
-			return &PackageInfo{
-				Name: p.Name, Version: p.Version, Channel: p.Channel, Module: p.Module,
-				Location: p.Location, HomePage: p.HomePage, License: p.License,
-				BuildSystem: p.BuildSystem, Inputs: p.Inputs,
-				Synopsis:    catalog.StripTexinfo(p.Synopsis),
-				Description: catalog.StripTexinfo(p.Description),
-			}
+	if p, ok := channeldb.LookupPackage(s.App.Indexes(), name); ok {
+		return &PackageInfo{
+			Name: p.Name, Version: p.Version, Channel: p.Channel, Module: p.Module,
+			Location: p.Location, HomePage: p.HomePage, License: p.License,
+			BuildSystem: p.BuildSystem, Inputs: p.Inputs,
+			Synopsis:    catalog.StripTexinfo(p.Synopsis),
+			Description: catalog.StripTexinfo(p.Description),
 		}
 	}
 	snap := s.App.Snapshot()
