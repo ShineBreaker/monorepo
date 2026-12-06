@@ -136,7 +136,7 @@ func TestSymbolReferenceRemoval(t *testing.T) {
 	}
 	index := -1
 	for i, service := range c.Services {
-		if serviceTarget(service) == "extra" {
+		if ServiceInstanceName(service) == "extra" {
 			index = i
 		}
 	}
@@ -282,7 +282,7 @@ func TestRealShapeServicesAppend(t *testing.T) {
 func serviceTargets(c *Collection) []string {
 	targets := make([]string, 0, len(c.Services))
 	for _, service := range c.Services {
-		targets = append(targets, serviceTarget(service))
+		targets = append(targets, ServiceInstanceName(service))
 	}
 	return targets
 }
@@ -420,11 +420,11 @@ func TestForeignServiceHasNoToggle(t *testing.T) {
 			owners++
 			// 开关属于定义该条目的模块文件，不属于入口视图。
 			if toggle.File == env.File {
-				t.Errorf("foreign 条目 %s 在入口文件里推了开关 %s", serviceTarget(service), toggle.ID)
+				t.Errorf("foreign 条目 %s 在入口文件里推了开关 %s", ServiceInstanceName(service), toggle.ID)
 			}
 		}
 		if owners > 1 {
-			t.Errorf("foreign 条目 %s 推了 %d 个开关", serviceTarget(service), owners)
+			t.Errorf("foreign 条目 %s 推了 %d 个开关", ServiceInstanceName(service), owners)
 		}
 	}
 	if foreign == 0 {
@@ -454,7 +454,7 @@ func TestForeignServiceHasNoToggle(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("模块条目 %s 缺少开关", serviceTarget(service))
+			t.Errorf("模块条目 %s 缺少开关", ServiceInstanceName(service))
 		}
 	}
 }

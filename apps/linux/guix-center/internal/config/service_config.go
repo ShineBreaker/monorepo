@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -239,17 +240,7 @@ func serviceConfigNode(entry *sexp.Node) *sexp.Node {
 // service entry, "" when it has none. The page shows it when the model cannot
 // parse the shape.
 func (m *Model) serviceConfigSource(collID string, index int) (string, error) {
-	c, err := m.collection(collID)
-	if err != nil {
-		return "", err
-	}
-	if c.Kind != Services {
-		return "", fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
-	if index < 0 || index >= len(c.Services) {
-		return "", fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
-	}
-	c, index, err = m.serviceOwnerIndex(c, index)
+	c, index, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return "", err
 	}
@@ -283,17 +274,7 @@ func (m *Model) serviceConfigSource(collID string, index int) (string, error) {
 }
 
 func (m *Model) setServiceConfigPair(collID string, index, pair int, key, value string) ([]Change, error) {
-	c, err := m.collection(collID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Kind != Services {
-		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
-	if index < 0 || index >= len(c.Services) {
-		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
-	}
-	c, index, err = m.serviceOwnerIndex(c, index)
+	c, index, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil, err
 	}
@@ -339,17 +320,7 @@ func (m *Model) setServiceConfigPair(collID string, index, pair int, key, value 
 }
 
 func (m *Model) setServiceConfigString(collID string, index, item int, value string) ([]Change, error) {
-	c, err := m.collection(collID)
-	if err != nil {
-		return nil, err
-	}
-	if c.Kind != Services {
-		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
-	if index < 0 || index >= len(c.Services) {
-		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
-	}
-	c, index, err = m.serviceOwnerIndex(c, index)
+	c, index, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil, err
 	}
@@ -373,27 +344,32 @@ func (m *Model) setServiceConfigString(collID string, index, item int, value str
 	return []Change{change}, nil
 }
 
-// serviceOwnerIndex resolves a foreign service entry to the collection and
-// index that actually hold its bytes.
-func (m *Model) serviceOwnerIndex(c *Collection, index int) (*Collection, int, error) {
+// ServiceOwner resolves a collection index to the collection and index
+// holding the entry's bytes, through any number of assembly references.
+func (m *Model) ServiceOwner(collID string, index int) (*Collection, int, error) {
+	c, err := m.collection(collID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if c.Kind != Services {
+		return nil, 0, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
+	}
+	if index < 0 || index >= len(c.Services) {
+		return nil, 0, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
+	}
 	entry := c.Services[index]
 	if !c.foreignNode(entry) {
 		return c, index, nil
 	}
-	target := serviceOwner(m, c, entry)
-	if target == "" {
-		return nil, 0, fmt.Errorf("第 %d 个服务条目来自符号引用的模块集合，请在该 define 里编辑: %w", index, errs.ErrUnsupportedShape)
-	}
-	inner, err := m.collection(target)
-	if err != nil {
-		return nil, 0, err
-	}
-	for i, se := range inner.Services {
-		if se == entry {
-			return inner, i, nil
+	for _, ref := range c.linked {
+		inner := m.collectionOf(ref.file, ref.name, Services)
+		if inner != nil && !inner.foreignNode(entry) {
+			if i := slices.Index(inner.Services, entry); i >= 0 {
+				return inner, i, nil
+			}
 		}
 	}
-	return nil, 0, fmt.Errorf("第 %d 个服务条目在 %s 里定位失败: %w", index, target, errs.ErrUnsupportedShape)
+	return nil, 0, fmt.Errorf("第 %d 个服务条目缺少所属集合: %w", index, errs.ErrUnsupportedShape)
 }
 
 // servicePairConfig resolves the collection (foreign redirection applied)
@@ -401,17 +377,7 @@ func (m *Model) serviceOwnerIndex(c *Collection, index int) (*Collection, int, e
 // ServiceFileMap. It is the shared preamble of the file-map edit
 // operations.
 func (m *Model) servicePairConfig(collID string, index int) (*Collection, *ServiceConfig, error) {
-	c, err := m.collection(collID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if c.Kind != Services {
-		return nil, nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
-	if index < 0 || index >= len(c.Services) {
-		return nil, nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
-	}
-	c, index, err = m.serviceOwnerIndex(c, index)
+	c, index, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil, nil, err
 	}

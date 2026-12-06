@@ -311,26 +311,22 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		}
 		vm.FileSystems = entries
 	case config.Services:
-		toggles := toggleIDsOf(m, col)
+		toggles := make(map[*sexp.Node]string)
+		if m != nil {
+			for _, tg := range m.Toggles {
+				toggles[tg.Node] = tg.ID
+			}
+		}
 		vm.Groups = groupsOf(col, func(i int) Item {
 			n := col.Services[i]
-			name := serviceHead(n)
-			display := strings.TrimSuffix(name, "-service-type")
-			on := !commented(n)
-			// toggle 的 target 是模型 serviceTarget 的口径：service 取类型名，
-			// simple-service 取实例名；serviceHead 为了展示拼了两者，不能当键。
-			key := name
-			note := ""
-			if idx := strings.Index(name, " ("); idx > 0 {
-				key = name[:idx]
-				display = key
-				// simple-service 的类型名放小字注记，主文本只留实例名。
-				note = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name[idx+2:], "("), ")"), "-service-type")
-			}
-			if d := descriptorOf(m, key); d != "" {
-				note = d
-			}
+			key := config.ServiceInstanceName(n)
 			typeName := config.ServiceTypeName(n)
+			display, note := key, ""
+			if n.Head() == "service" {
+				display = strings.TrimSuffix(key, "-service-type")
+			} else {
+				note = strings.TrimSuffix(typeName, "-service-type")
+			}
 			if typeName == "" {
 				// 环境级集合里的条目可能只是 %networking-services 这类变量名。
 				typeName = n.Text
@@ -344,7 +340,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			// A bare entry is expandable too: it runs on the schema defaults,
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
+			return Item{Text: display, Note: note, On: true, ToggleID: toggles[n], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
 		}, len(col.Services), s.App.ItemDoc)
 	}
 	if covered, ok := serviceCoverage(col); ok {
@@ -494,90 +490,6 @@ func installedNames(snap *guixstate.Snapshot) map[string]string {
 	return out
 }
 
-// serviceHead 是服务条目的类型名：(service openssh-service-type …)
-// 取第二个元素；simple-service 之类取头加名字。
-func serviceHead(n *sexp.Node) string {
-	forms := n.Forms()
-	if len(forms) >= 2 && forms[0].Text == "service" {
-		return forms[1].Text
-	}
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return unquoteSymbol(forms[1]) + " (" + forms[2].Text + ")"
-	}
-	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
-		return unquoteSymbol(forms[1]) + " (udev-rules-service)"
-	}
-	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
-		if v, ok := forms[1].Value(); ok {
-			return v + " (extra-special-file)"
-		}
-	}
-	return n.Head()
-}
-
-// serviceKey 是条目在模型字段路径里的键：service 取类型名，
-// simple-service 取实例名（与 config.serviceTarget 同口径）。
-func serviceKey(n *sexp.Node) string {
-	forms := n.Forms()
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return unquoteSymbol(forms[1])
-	}
-	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
-		return unquoteSymbol(forms[1])
-	}
-	if len(forms) >= 2 && forms[0].Text == "service" {
-		return forms[1].Text
-	}
-	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
-		if v, ok := forms[1].Value(); ok {
-			return v
-		}
-	}
-	return n.Head()
-}
-
-// schemaTypeOf 是查 schema 用的类型名：simple-service 的 schema 属于它
-// 扩展的目标类型（home-shepherd-service-type 无 schema，退回配置字段），
-// 普通 service 就是它自己的类型名。
-func schemaTypeOf(n *sexp.Node, key string) string {
-	forms := n.Forms()
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return forms[2].Text
-	}
-	return key
-}
-
-// unquoteSymbol 取 'name 这类 quote 节点里的符号原文。
-func unquoteSymbol(n *sexp.Node) string {
-	if n.Kind == sexp.Quote && len(n.Children) == 1 {
-		return n.Children[0].Text
-	}
-	return n.Text
-}
-
-// commented reports whether a service entry is out; the model lists only
-// the entries that are in, so this is false until toggles are linked to
-// their collections.
-func commented(_ *sexp.Node) bool { return false }
-
-func descriptorOf(_ *config.Model, _ string) string { return "" }
-
-// toggleIDsOf maps service type names to the model's toggle ids of one
-// collection's file.
-func toggleIDsOf(m *config.Model, col config.Collection) map[string]string {
-	out := map[string]string{}
-	if m == nil {
-		return out
-	}
-	for _, tg := range m.Toggles {
-		if strings.HasPrefix(tg.ID, col.File+"#") || strings.HasPrefix(tg.ID, "config.scm#") {
-			if tg.Target != "" {
-				out[tg.Target] = tg.ID
-			}
-		}
-	}
-	return out
-}
 func orDefault(s, fallback string) string {
 	if s == "" {
 		return fallback
@@ -886,7 +798,7 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 			name := sv.Name + "-service-type"
 			out = append(out, CatalogResult{
 				Name: name, Synopsis: "", Channel: sv.Channel, Module: sv.Module,
-				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[sv.Name] || inConfig[name],
+				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[name],
 			})
 		}
 	}
@@ -907,8 +819,9 @@ func (s AppSource) inConfigSet(kind string) map[string]bool {
 			out[it.Value] = true
 		}
 		for _, sv := range col.Services {
-			name := strings.TrimSuffix(serviceHead(sv), "-service-type")
-			out[name] = true
+			if sv.Head() == "service" {
+				out[config.ServiceTypeName(sv)] = true
+			}
 		}
 	}
 	return out
@@ -1081,10 +994,8 @@ func (s AppSource) ReplicaFields(collID string) []Field {
 	return out
 }
 
-// ServiceFields 列出某集合里某条服务的配置字段：schema（channeldb
-// 的频道索引）给全部可配置项与默认值，配置里的覆写盖在上面；没有
-// schema 时退回配置里已有的字段。同类型服务在同一文件出现两次时会
-// 串，已知的模型限制。
+// ServiceFields combines this instance's configured fields with the channel
+// defaults for a service record. Extensions own their own data shape.
 func (s AppSource) ServiceFields(collID string, index int) []Field {
 	m := s.App.Model()
 	if m == nil {
@@ -1094,28 +1005,13 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 	if err != nil || index < 0 || index >= len(col.Services) {
 		return nil
 	}
-	name := serviceKey(col.Services[index])
-	// 配置里已设的字段，按字段名索引
-	set := map[string]config.Field{}
-	for _, f := range m.Fields {
-		if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
-			continue
-		}
-		set[f.Path[len(f.Path)-1]] = f
+	entry := col.Services[index]
+	var schema *channeldb.Service
+	forms := entry.Forms()
+	if entry.Head() == "service" && (len(forms) == 2 || (len(forms) == 3 && strings.HasSuffix(forms[2].Head(), "-configuration"))) {
+		schema, _ = s.App.LookupServiceSchema(config.ServiceTypeName(entry))
 	}
-	configType := serviceConfigType(name)
-	schema, ok := s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
-	if !ok {
-		var out []Field
-		for _, f := range m.Fields {
-			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
-				continue
-			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
-		}
-		return out
-	}
-	return schemaFieldList(schema, set, collID, index, configType)
+	return schemaFieldList(schema, m.ServiceFields(entry), collID, index)
 }
 
 // fieldVM projects a configuration field onto the page, including the
@@ -1159,32 +1055,48 @@ func machineOf(f config.Field) *MachineRef {
 	return &MachineRef{Key: ref.Key, Required: ref.Required, Default: ref.Default, File: ref.File, Found: ref.Found, Kind: ref.Kind, Count: ref.Count}
 }
 
-// serviceConfigType is the configuration record name of a service type,
-// "openssh-service-type" to "openssh-configuration".
-func serviceConfigType(name string) string {
-	if idx := strings.Index(name, "-service-type"); idx > 0 {
-		return name[:idx] + "-configuration"
-	}
-	return ""
-}
-
 // schemaFieldList projects a channel service schema onto the page: a field
 // written in the configuration wins; every other schema field is shown with
 // its default and stays editable, so a bare entry can create the record.
-func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, collID string, index int, configType string) []Field {
-	out := make([]Field, 0, len(schema.Fields))
+func schemaFieldList(schema *channeldb.Service, configured []config.Field, collID string, index int) []Field {
+	var out []Field
+	configuredByName := make(map[string]Field, len(configured))
+	for _, f := range configured {
+		vm := fieldVM(f)
+		vm.ServiceColl, vm.ServiceIndex = collID, index
+		vm.ConfigType, vm.FieldName = f.Path[2], f.Path[3]
+		out = append(out, vm)
+		configuredByName[vm.FieldName] = vm
+	}
+	if schema == nil {
+		return out
+	}
+	configType := schema.ConfigType
+	if configType == "" {
+		configType = schema.Name + "-configuration"
+	}
+	if len(out) > 0 {
+		configType = out[0].ConfigType
+	}
+	var merged []Field
 	for _, sf := range schema.Fields {
 		if sf.Name == "" || sf.Name == "innert" {
 			continue
 		}
-		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
-			continue
+		if f, ok := configuredByName[sf.Name]; ok {
+			merged = append(merged, f)
+			delete(configuredByName, sf.Name)
+		} else {
+			kind := kindOfSchemaField(sf.Type, sf.Default)
+			merged = append(merged, Field{Title: sf.Name, FieldName: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 		}
-		kind := kindOfSchemaField(sf.Type, sf.Default)
-		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 	}
-	return out
+	for _, f := range out {
+		if _, ok := configuredByName[f.FieldName]; ok {
+			merged = append(merged, f)
+		}
+	}
+	return merged
 }
 
 // ServiceConfig 把模型里的列表形服务配置转成视图：键值对或字符串项
@@ -1194,17 +1106,16 @@ func (s AppSource) ServiceConfig(collID string, index int) *ServiceConfig {
 	if m == nil {
 		return nil
 	}
-	col, err := m.Collection(collID)
+	col, ownerIndex, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil
 	}
-	cfg := col.ServiceConfig(index)
+	cfg := col.ServiceConfig(ownerIndex)
 	if cfg == nil {
 		return nil
 	}
 	out := &ServiceConfig{}
-	name := serviceKey(col.Services[index])
-	_, out.SchemaKnown = s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
+	_, out.SchemaKnown = s.App.LookupServiceSchema(config.ServiceTypeName(col.Services[ownerIndex]))
 	switch cfg.Kind {
 	case config.ServicePairs:
 		out.Kind = "pairs"

@@ -21,7 +21,7 @@ func serviceInstances(t *testing.T, m *Model, id string) []string {
 	}
 	out := make([]string, 0, len(c.Services))
 	for _, service := range c.Services {
-		out = append(out, serviceTarget(service))
+		out = append(out, ServiceInstanceName(service))
 	}
 	return out
 }
@@ -134,7 +134,7 @@ func TestServiceFilesTrackOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range c.Services {
-		if serviceTarget(c.Services[i]) != "alpha" {
+		if ServiceInstanceName(c.Services[i]) != "alpha" {
 			continue
 		}
 		if i >= len(c.ServiceFiles) || c.ServiceFiles[i] != "modules/services/guix/web.scm" {

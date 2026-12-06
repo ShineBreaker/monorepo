@@ -153,7 +153,7 @@ func TestRealRepoServiceCoverage(t *testing.T) {
 	uncovered := map[string]bool{}
 	for i, covered := range services.ServiceCovered {
 		if !covered {
-			uncovered[serviceTarget(services.Services[i])] = true
+			uncovered[ServiceInstanceName(services.Services[i])] = true
 		}
 	}
 	want := map[string]bool{
@@ -185,7 +185,7 @@ func TestRealRepoServiceCoverage(t *testing.T) {
 	// and absent from the residual.
 	dnsmasq := false
 	for i, sv := range services.Services {
-		if serviceTarget(sv) == "dnsmasq-service-type" {
+		if ServiceInstanceName(sv) == "dnsmasq-service-type" {
 			dnsmasq = services.ServiceCovered[i]
 		}
 	}
@@ -204,7 +204,7 @@ func TestRealRepoServiceCoverage(t *testing.T) {
 	}
 	for i, ok := range home.ServiceCovered {
 		if !ok {
-			t.Errorf("home 条目 %q 没有 covered", serviceTarget(home.Services[i]))
+			t.Errorf("home 条目 %q 没有 covered", ServiceInstanceName(home.Services[i]))
 		}
 	}
 }

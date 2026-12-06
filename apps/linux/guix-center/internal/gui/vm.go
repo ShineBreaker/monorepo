@@ -245,6 +245,7 @@ type Field struct {
 	ServiceColl  string
 	ServiceIndex int
 	ConfigType   string
+	FieldName    string // Scheme field name, independent of the translated title
 	// 复合值（append/cons/cons*）：按锚定列表编辑。
 	Append  bool
 	Anchors []ListAnchor

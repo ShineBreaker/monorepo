@@ -9,8 +9,8 @@
 // comes from the shapes of its Scheme and from the optional descriptors;
 // nothing is written for one repository in particular.
 //
-// Every edit returns whole-file Changes for the caller to stage, show as
-// diffs and write with Write; the model never touches disk itself.
+// Edit operations return byte-preserving Changes. The application writes
+// them with Write and records the managed files in its snapshot history.
 package config
 
 import (
@@ -426,7 +426,8 @@ type Field struct {
 	// "openssh-service-type". The config pages use it to place the field
 	// on the network, desktop or system page. It is empty on an ordinary
 	// field.
-	ServiceType string
+	ServiceType  string
+	serviceEntry *sexp.Node
 
 	// Append reports that the value is a list composed by (append …),
 	// (cons …) or (cons* …). SetField refuses such a value, because
@@ -802,12 +803,19 @@ func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Cha
 	return m.addService(collID, module, name, needsConfig)
 }
 
-// ServiceTypeName is the service type a service entry extends:
-// "openssh-service-type" of (service openssh-service-type …), and the
-// target type of (simple-service NAME TYPE …). It is "" for other forms.
-// A simple-service's toggle Target is its instance name, so this is the
-// name to classify by.
-func ServiceTypeName(n *sexp.Node) string { return serviceTypeName(n) }
+// ServiceFields returns the inferred fields owned by this exact service
+// entry, including fields reached through references to its collection.
+func (m *Model) ServiceFields(entry *sexp.Node) []Field {
+	var fields []Field
+	if entry != nil {
+		for _, f := range m.Fields {
+			if f.serviceEntry == entry {
+				fields = append(fields, f)
+			}
+		}
+	}
+	return fields
+}
 
 // SetToggle comments a toggle out or back in.
 func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setToggle(id, on) }

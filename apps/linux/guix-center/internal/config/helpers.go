@@ -140,7 +140,9 @@ func isServiceForm(n *sexp.Node) bool {
 	return false
 }
 
-func serviceTarget(n *sexp.Node) string {
+// ServiceInstanceName names an entry for display, sorting and toggle identity.
+// An ordinary service uses its type, an extension its instance name.
+func ServiceInstanceName(n *sexp.Node) string {
 	if n == nil {
 		return ""
 	}
@@ -170,11 +172,9 @@ func serviceTarget(n *sexp.Node) string {
 	return ""
 }
 
-// serviceTypeName is the service type a service entry extends. A
-// (simple-service NAME TYPE VALUE …) names the instance in NAME and the
-// type it extends in TYPE, so its target is the third element, not the
-// same as serviceTarget.
-func serviceTypeName(n *sexp.Node) string {
+// ServiceTypeName returns the declared or extended type, or the constructor
+// for udev-rules-service and extra-special-file.
+func ServiceTypeName(n *sexp.Node) string {
 	if n == nil || n.Kind != sexp.List {
 		return ""
 	}

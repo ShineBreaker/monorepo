@@ -90,7 +90,7 @@ func (s *Shell) editServiceField(f Field, value string) {
 	if a == nil {
 		return
 	}
-	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind)))
+	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.FieldName, writeValueOf(value, f.Kind)))
 }
 
 // setForkexecArg 修改 forkexec start 的一个字符串参数。

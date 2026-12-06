@@ -1,7 +1,11 @@
 package config
 
 import (
+	"errors"
+	"path/filepath"
 	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"testing"
 )
 
@@ -89,21 +93,15 @@ func TestSortByTime(t *testing.T) {
 
 // TestSortAlreadySorted 已有序时无改动。
 func TestSortAlreadySorted(t *testing.T) {
-	m := mustLoad(t, "testdata/sortrepo")
+	m := mustLoad(t, copyRepo(t, "testdata/sortrepo"))
 	changes, err := m.SortItems(demoSvcID, SortByName, false, nil)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("first sort: %v, %v", changes, err)
 	}
-	if changes == nil {
-		t.Fatal("首次排序应产生改动")
-	}
-	// 再排一次：对排序后的文本重建模型太贵，直接验证幂等逻辑用降序再升序。
-	changes2, err := m.SortItems(demoSvcID, SortByName, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changes2 == nil {
-		t.Fatal("降序应产生改动")
+	writeAndReload(t, m, changes)
+	changes, err = m.SortItems(demoSvcID, SortByName, false, nil)
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("second sort: %v, %v", changes, err)
 	}
 }
 
@@ -112,5 +110,36 @@ func TestSortRejectsStrings(t *testing.T) {
 	m := mustLoad(t, "testdata/itemdoc")
 	if _, err := m.SortItems(factArgsID, SortByName, false, nil); err == nil {
 		t.Fatal("字符串集合应拒绝排序")
+	}
+}
+
+func TestSortUsesQuotedInstanceNames(t *testing.T) {
+	root := t.TempDir()
+	const original = "(define %demo-services (list (simple-service 'z example-type 1) (udev-rules-service 'a rules)))\n"
+	writeTestFile(t, filepath.Join(root, "config.scm"), original)
+	m := mustLoad(t, root)
+	changes, err := m.SortItems("config.scm#%demo-services", SortByName, false, nil)
+	if err != nil || len(changes) != 1 || string(changes[0].New) != "(define %demo-services (list (udev-rules-service 'a rules) (simple-service 'z example-type 1)))\n" {
+		t.Fatalf("sort: %v, %v", changes, err)
+	}
+}
+
+func TestSortRefusesUnorderedOrMissingSourceItems(t *testing.T) {
+	for _, name := range []string{"reverse", "overlap", "gap"} {
+		t.Run(name, func(t *testing.T) {
+			m := mustLoad(t, "testdata/sortrepo")
+			col := collectionOfID(t, m, demoSvcID)
+			switch name {
+			case "reverse":
+				col.Services[0], col.Services[1] = col.Services[1], col.Services[0]
+			case "overlap":
+				col.Services[1] = col.Services[0]
+			case "gap":
+				col.Services = append(col.Services[:1], col.Services[2:]...)
+			}
+			if changes, err := m.SortItems(col.ID, SortByName, false, nil); !errors.Is(err, errs.ErrUnsupportedShape) || len(changes) > 0 {
+				t.Fatalf("%v %v", changes, err)
+			}
+		})
 	}
 }

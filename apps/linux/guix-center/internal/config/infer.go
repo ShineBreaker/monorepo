@@ -1040,7 +1040,6 @@ func inferFields(m *Model, envs []*environment) {
 		}
 	}
 	ordinals := make(map[string]map[*sexp.Node]int)
-	shepherdOrdinals := make(map[string]map[*sexp.Node]int)
 	for ci := range m.Collections {
 		c := &m.Collections[ci]
 		if c.Kind != Services {
@@ -1054,11 +1053,6 @@ func inferFields(m *Model, envs []*environment) {
 		if ordinal == nil {
 			ordinal = serviceEntryOrdinals(f.Src.Root)
 			ordinals[c.File] = ordinal
-		}
-		shepherdOrdinal := shepherdOrdinals[c.File]
-		if shepherdOrdinal == nil {
-			shepherdOrdinal = simpleServiceOrdinals(f.Src.Root)
-			shepherdOrdinals[c.File] = shepherdOrdinal
 		}
 		for si, service := range c.Services {
 			if c.foreignNode(service) {
@@ -1075,7 +1069,7 @@ func inferFields(m *Model, envs []*environment) {
 				continue
 			}
 			if service.Head() == "simple-service" {
-				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, shepherdOrdinal[service])...)
+				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, ordinal[service])...)
 				continue
 			}
 			forms := service.Forms()
@@ -1097,6 +1091,7 @@ func inferFields(m *Model, envs []*environment) {
 					path := []string{"service", targetPath, configHead, setting.Head()}
 					field := newField(c.File, path, value, f.Data, nil)
 					field.ServiceType = target
+					field.serviceEntry = service
 					m.Fields = append(m.Fields, field)
 				}
 				break
@@ -1124,45 +1119,38 @@ func inferFields(m *Model, envs []*environment) {
 	dedupeFieldIDs(m.Fields)
 }
 
-// serviceEntryForms lists every (service TYPE …) in the parse tree in
-// document order. A quoted form is a value, not an entry, so its subtree
-// is not searched.
+// serviceEntryForms visits record-bearing service constructors in document
+// order. Quoted data is outside the traversal.
 func serviceEntryForms(root *sexp.Node) []*sexp.Node {
 	var entries []*sexp.Node
 	var walk func(*sexp.Node)
 	walk = func(n *sexp.Node) {
-		if n == nil {
+		if n == nil || (n.Kind != sexp.File && n.Kind != sexp.List) {
 			return
 		}
-		switch n.Kind {
-		case sexp.File:
-			for _, child := range n.Children {
-				walk(child)
-			}
-		case sexp.List:
+		if n.Kind == sexp.List {
 			forms := n.Forms()
-			if len(forms) >= 2 && n.Head() == "service" && forms[1].Kind == sexp.Symbol {
+			if len(forms) >= 2 && (n.Head() == "simple-service" || (n.Head() == "service" && forms[1].Kind == sexp.Symbol)) {
 				entries = append(entries, n)
 			}
-			for _, child := range n.Children {
-				walk(child)
-			}
+		}
+		for _, child := range n.Children {
+			walk(child)
 		}
 	}
 	walk(root)
 	return entries
 }
 
-// serviceEntryOrdinals numbers the service entries of each type in a
-// file, from 0 in document order. The number is part of a service
-// field's path so that two entries of the same type stay distinct.
+// Each constructor numbers occurrences of its instance name independently.
 func serviceEntryOrdinals(root *sexp.Node) map[*sexp.Node]int {
+	type identity struct{ constructor, name string }
+	seen := make(map[identity]int)
 	ordinals := make(map[*sexp.Node]int)
-	seen := make(map[string]int)
 	for _, entry := range serviceEntryForms(root) {
-		target := entry.Forms()[1].Text
-		ordinals[entry] = seen[target]
-		seen[target]++
+		key := identity{entry.Head(), ServiceInstanceName(entry)}
+		ordinals[entry] = seen[key]
+		seen[key]++
 	}
 	return ordinals
 }
@@ -1549,7 +1537,7 @@ func inferToggles(m *Model, envs []*environment) {
 			if c.foreignNode(service) {
 				continue
 			}
-			target := serviceTarget(service)
+			target := ServiceInstanceName(service)
 			add(Toggle{
 				ID:          c.File + "#toggle/" + target,
 				File:        c.File,
@@ -1557,7 +1545,7 @@ func inferToggles(m *Model, envs []*environment) {
 				Target:      target,
 				Node:        service,
 				On:          true,
-				ServiceType: serviceTypeName(service),
+				ServiceType: ServiceTypeName(service),
 			})
 		}
 		for _, run := range commentRuns(c.Node) {
@@ -1565,7 +1553,7 @@ func inferToggles(m *Model, envs []*environment) {
 			if !ok || !isServiceForm(form) {
 				continue
 			}
-			target := serviceTarget(form)
+			target := ServiceInstanceName(form)
 			add(Toggle{
 				ID:          c.File + "#toggle/" + target,
 				File:        c.File,
@@ -1573,7 +1561,7 @@ func inferToggles(m *Model, envs []*environment) {
 				Target:      target,
 				Node:        &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
 				On:          false,
-				ServiceType: serviceTypeName(form),
+				ServiceType: ServiceTypeName(form),
 			})
 		}
 	}
