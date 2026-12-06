@@ -458,6 +458,16 @@ func (a *App) ListRemove(fieldID string, anchor, item int) error {
 	return a.apply(m.ListRemove(fieldID, anchor, item))
 }
 
+// SetCollectionDoc 把集合 define 上方的文档注释改写成标题与正文两行；
+// 两者都空时整块删除。
+func (a *App) SetCollectionDoc(collID, title, body string) error {
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	return a.apply(m.SetCollectionDoc(collID, title, body))
+}
+
 func (a *App) SetPair(collID string, i int, k, v string) error {
 	m := a.Model()
 	if m == nil {

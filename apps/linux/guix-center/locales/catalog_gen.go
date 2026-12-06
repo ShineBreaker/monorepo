@@ -530,20 +530,6 @@ func (msgs Messages) BatchRegisterPickModule() string {
 	return Catalog.Format(msgs.locale, "batchRegisterPickModule", nil)
 }
 
-// RegisterDomainNone says "不设领域"
-// in the language the app shows.
-//
-// 登记对话框里不设领域的选项
-func RegisterDomainNone() string { return In(i18n.Locale()).RegisterDomainNone() }
-
-// RegisterDomainNone says "不设领域"
-// in the language of msgs.
-//
-// 登记对话框里不设领域的选项
-func (msgs Messages) RegisterDomainNone() string {
-	return Catalog.Format(msgs.locale, "registerDomainNone", nil)
-}
-
 // BatchRemove says "移除 {count} 项"
 // in the language the app shows.
 func BatchRemove(count string) string { return In(i18n.Locale()).BatchRemove(count) }
@@ -756,6 +742,36 @@ func ConfigDiffHint() string { return In(i18n.Locale()).ConfigDiffHint() }
 // in the language of msgs.
 func (msgs Messages) ConfigDiffHint() string {
 	return Catalog.Format(msgs.locale, "configDiffHint", nil)
+}
+
+// DocAddHint says "添加说明（双击）"
+// in the language the app shows.
+func DocAddHint() string { return In(i18n.Locale()).DocAddHint() }
+
+// DocAddHint says "添加说明（双击）"
+// in the language of msgs.
+func (msgs Messages) DocAddHint() string {
+	return Catalog.Format(msgs.locale, "docAddHint", nil)
+}
+
+// DocBodyPlaceholder says "正文（双击编辑）"
+// in the language the app shows.
+func DocBodyPlaceholder() string { return In(i18n.Locale()).DocBodyPlaceholder() }
+
+// DocBodyPlaceholder says "正文（双击编辑）"
+// in the language of msgs.
+func (msgs Messages) DocBodyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "docBodyPlaceholder", nil)
+}
+
+// DocTitlePlaceholder says "标题（双击编辑）"
+// in the language the app shows.
+func DocTitlePlaceholder() string { return In(i18n.Locale()).DocTitlePlaceholder() }
+
+// DocTitlePlaceholder says "标题（双击编辑）"
+// in the language of msgs.
+func (msgs Messages) DocTitlePlaceholder() string {
+	return Catalog.Format(msgs.locale, "docTitlePlaceholder", nil)
 }
 
 // DomainClassified says "已在{domain}"
@@ -1398,20 +1414,6 @@ func (msgs Messages) FileSystemAdd() string {
 	return Catalog.Format(msgs.locale, "fileSystemAdd", nil)
 }
 
-// ForkexecArgAdd says "添加参数…"
-// in the language the app shows.
-//
-// forkexec argv 的添加参数输入占位
-func ForkexecArgAdd() string { return In(i18n.Locale()).ForkexecArgAdd() }
-
-// ForkexecArgAdd says "添加参数…"
-// in the language of msgs.
-//
-// forkexec argv 的添加参数输入占位
-func (msgs Messages) ForkexecArgAdd() string {
-	return Catalog.Format(msgs.locale, "forkexecArgAdd", nil)
-}
-
 // FileSystemDevice says "设备"
 // in the language the app shows.
 //
@@ -1512,6 +1514,20 @@ func FirstRunTitle() string { return In(i18n.Locale()).FirstRunTitle() }
 // in the language of msgs.
 func (msgs Messages) FirstRunTitle() string {
 	return Catalog.Format(msgs.locale, "firstRunTitle", nil)
+}
+
+// ForkexecArgAdd says "添加参数…"
+// in the language the app shows.
+//
+// forkexec argv 的添加参数输入占位
+func ForkexecArgAdd() string { return In(i18n.Locale()).ForkexecArgAdd() }
+
+// ForkexecArgAdd says "添加参数…"
+// in the language of msgs.
+//
+// forkexec argv 的添加参数输入占位
+func (msgs Messages) ForkexecArgAdd() string {
+	return Catalog.Format(msgs.locale, "forkexecArgAdd", nil)
 }
 
 // ForkexecArgvHint says "启动参数改动在下次部署后生效。"
@@ -2534,6 +2550,20 @@ func PruneHint() string { return In(i18n.Locale()).PruneHint() }
 // in the language of msgs.
 func (msgs Messages) PruneHint() string {
 	return Catalog.Format(msgs.locale, "pruneHint", nil)
+}
+
+// RegisterDomainNone says "不设领域"
+// in the language the app shows.
+//
+// 登记对话框里不设领域的选项
+func RegisterDomainNone() string { return In(i18n.Locale()).RegisterDomainNone() }
+
+// RegisterDomainNone says "不设领域"
+// in the language of msgs.
+//
+// 登记对话框里不设领域的选项
+func (msgs Messages) RegisterDomainNone() string {
+	return Catalog.Format(msgs.locale, "registerDomainNone", nil)
 }
 
 // ReplicaTemplate says "共享模板"

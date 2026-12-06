@@ -498,43 +498,131 @@ func domainLabel(domain string) string {
 }
 
 // collectionCard draws one collection: groups of items with remove or a
-// switch, and the layer badge.
+// switch, and the layer badge. 文档契约：define 上方的 ;; 注释块至多两行，
+// 第一行是标题，第二行是正文；标题与正文在卡片头部行内编辑
+// （EditableText），写回注释块本身。
 func (s *Shell) collectionCard(c *ui.Context, col Collection, kind string) {
 	t := c.Theme()
-	doc := col.Doc
-	if doc == col.Title || strings.SplitN(doc, "\n", 2)[0] == col.Title {
-		doc = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(doc, col.Title), "\n"))
-		if idx := strings.Index(doc, "\n"); idx >= 0 {
-			doc = strings.TrimSpace(doc[idx+1:])
-		}
+	p := paletteOf(c)
+	// 文档行拆分：首行标题、其余行全部算正文。两行契约由写路径保证；
+	// 尚未规范化的多行文档原样展示，不错误截断。
+	docTitle, docBody := col.Doc, ""
+	if idx := strings.IndexByte(col.Doc, '\n'); idx >= 0 {
+		docTitle = strings.TrimSpace(col.Doc[:idx])
+		docBody = strings.TrimSpace(col.Doc[idx+1:])
 	}
-	card(c, col.Title, doc, func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			chip(c, locales.LayerName(col.Layer), "")
-			// ICU select 的臂名不许连字符：file-systems/modify-services
-			// 这类复合 Kind 归一化成连写再查。
-			chip(c, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")), "")
-			if col.Channel != "" {
-				ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
-			}
-			ui.Row(c).Grow(1)
-			if textButton(c, locales.ActionViewSnippet()).Clicked() {
-				s.openSnippet(col.ID, col.Title)
+	editable := col.Define != ""
+	box := ui.Column(c).FillWidth().Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Radius(cardRadius)
+	box.Children(func() {
+		ui.Row(c).FillWidth().Padding(16, 16, 4, 16).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				s.docLine(c, col.ID, true, editable, col.Title, docTitle, 15, true)
+				s.docLine(c, col.ID, false, editable, "", docBody, 12, false)
+			})
+		})
+		ui.Column(c).FillWidth().Padding(cardPadding, cardPadding, cardPadding, cardPadding).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				chip(c, locales.LayerName(col.Layer), "")
+				// ICU select 的臂名不许连字符：file-systems/modify-services
+				// 这类复合 Kind 归一化成连写再查。
+				chip(c, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")), "")
+				if col.Channel != "" {
+					ui.Text(c, col.Channel+"/"+col.Category).FontSize(12).TextColor(t.TextMuted)
+				}
+				ui.Row(c).Grow(1)
+				if textButton(c, locales.ActionViewSnippet()).Clicked() {
+					s.openSnippet(col.ID, col.Title)
+				}
+			})
+			switch {
+			case col.Kind == "packages":
+				s.packageGrid(c, col)
+			case col.Kind == "file-systems":
+				s.fileSystemsCard(c, col)
+			case col.Modify != nil:
+				s.modifyServicesCard(c, col)
+			case col.Replica != nil:
+				s.replicaEditor(c, col)
+			default:
+				s.itemList(c, col, kind)
 			}
 		})
-		switch {
-		case col.Kind == "packages":
-			s.packageGrid(c, col)
-		case col.Kind == "file-systems":
-			s.fileSystemsCard(c, col)
-		case col.Modify != nil:
-			s.modifyServicesCard(c, col)
-		case col.Replica != nil:
-			s.replicaEditor(c, col)
-		default:
-			s.itemList(c, col, kind)
-		}
 	})
+}
+
+// docLine 渲染一行文档：可编辑时双击或 Enter 行内编辑，提交写回注释块。
+// titleKind 区分标题行（粗体大字）与正文行（灰字）。空文档显示占位提示，
+// 让「没有文档」也有一条明确的编辑路径。
+func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, fallback, text string, size float32, bold bool) {
+	t := c.Theme()
+	key := collID + "#docT"
+	if !titleKind {
+		key = collID + "#docB"
+	}
+	if !editable {
+		if text == "" && !titleKind {
+			return
+		}
+		label := text
+		if titleKind {
+			label = fallback
+		}
+		txt := ui.Text(c, label).FontSize(size)
+		if bold {
+			txt.Bold()
+		} else {
+			txt.TextColor(t.TextMuted).Wrap()
+		}
+		return
+	}
+	if s.config.listInputs == nil {
+		s.config.listInputs = map[string]string{}
+	}
+	if _, ok := s.config.listInputs[key]; !ok {
+		s.config.listInputs[key] = text
+	}
+	value := s.config.listInputs[key]
+	// 无边框输入框就是文档行本身：占位符提示这是可编辑的标题或正文，
+	// Enter 提交写回注释块。不用 EditableText：空文档时它没有可点击的
+	// 文本，「添加说明」这条路径就不存在。
+	placeholder := locales.DocTitlePlaceholder()
+	if !titleKind {
+		placeholder = locales.DocBodyPlaceholder()
+	}
+	if titleKind && text == "" && fallback != "" {
+		placeholder = fallback
+	}
+	input := ui.TextInputBase(c, &value).FontSize(size).Placeholder(placeholder)
+	if bold {
+		input.Bold()
+	} else {
+		input.TextColor(t.TextMuted)
+	}
+	if input.Changed() {
+		s.config.listInputs[key] = value
+	}
+	if input.Submitted() {
+		s.config.listInputs[key] = value
+		s.commitDoc(collID)
+	}
+}
+
+// commitDoc 把该集合两行文档的当前输入写回注释块。
+func (s *Shell) commitDoc(collID string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	title := strings.TrimSpace(s.config.listInputs[collID+"#docT"])
+	body := strings.TrimSpace(s.config.listInputs[collID+"#docB"])
+	if err := a.SetCollectionDoc(collID, title, body); err != nil {
+		s.config.actionErr = err.Error()
+		return
+	}
+	s.config.actionErr = ""
+	// 提交成功后丢弃本地草稿，下一帧从模型重新取最新值。
+	delete(s.config.listInputs, collID+"#docT")
+	delete(s.config.listInputs, collID+"#docB")
 }
 
 // modifyServicesCard 渲染 modify-services 集合：基准标注、删除子句

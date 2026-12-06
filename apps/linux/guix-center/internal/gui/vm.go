@@ -493,6 +493,9 @@ type Actions interface {
 	// SetReplicaField edits one field of a replica template.
 	SetReplicaField(collID, configType, field, value string) error
 	SetPair(collID string, i int, key, value string) error
+	// SetCollectionDoc 把集合 define 的文档注释改写为标题与正文两行；
+	// 都空时整块删除。
+	SetCollectionDoc(collID, title, body string) error
 	// RunPluginAction calls one declared plugin action as a job.
 	RunPluginAction(id, action string, args map[string]any) error
 	ListInsert(fieldID string, anchor int, item string) error

@@ -1436,6 +1436,11 @@ func (s AppSource) SetPair(collID string, i int, key, value string) error {
 	return s.App.SetPair(collID, i, key, value)
 }
 
+// SetCollectionDoc 是 Actions 的接口实现：改写集合 define 上方的文档注释。
+func (s AppSource) SetCollectionDoc(collID, title, body string) error {
+	return s.App.SetCollectionDoc(collID, title, body)
+}
+
 // SetServiceConfigPair 是 Actions 的接口实现。
 func (s AppSource) SetServiceConfigPair(collID string, index, pair int, key, value string) error {
 	return s.App.SetServiceConfigPair(collID, index, pair, key, value)

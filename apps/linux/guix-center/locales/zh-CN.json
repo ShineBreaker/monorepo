@@ -30,16 +30,6 @@
   "@assemblyResidualTitle": {
     "description": "装配残余视图中没有自己集合 define 的服务标题"
   },
-  "@catalogInstalled": {
-    "description": "目录结果已装在本机的标记"
-  },
-  "@channelLockedIn": {
-    "placeholders": {
-      "commit": {
-        "type": "String"
-      }
-    }
-  },
   "@batchRegister": {
     "description": "批量条里打开说明书登记对话框的按钮"
   },
@@ -52,8 +42,15 @@
   "@batchRegisterPickModule": {
     "description": "未选说明书时的错误"
   },
-  "@registerDomainNone": {
-    "description": "登记对话框里不设领域的选项"
+  "@catalogInstalled": {
+    "description": "目录结果已装在本机的标记"
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
   },
   "@domainClassified": {
     "description": "已归入领域页的条目标注"
@@ -148,9 +145,6 @@
   "@fileSystemAdd": {
     "description": "file-systems 集合的添加记录按钮"
   },
-  "@forkexecArgAdd": {
-    "description": "forkexec argv 的添加参数输入占位"
-  },
   "@fileSystemDevice": {
     "description": "文件系统记录的设备"
   },
@@ -159,6 +153,9 @@
   },
   "@fileSystemOptions": {
     "description": "文件系统记录的挂载选项"
+  },
+  "@forkexecArgAdd": {
+    "description": "forkexec argv 的添加参数输入占位"
   },
   "@forkexecArgvHint": {
     "description": "启动参数编辑的克制提示"
@@ -286,6 +283,9 @@
   "@pluginScanFailed": {
     "description": "插件页的失败标题"
   },
+  "@registerDomainNone": {
+    "description": "登记对话框里不设领域的选项"
+  },
   "@replicaTemplate": {
     "description": "副本集合模板字段标题"
   },
@@ -383,7 +383,6 @@
   "batchRegisterEmpty": "选中的条目都属于已登记的集合。",
   "batchRegisterHint": "把选中条目所在集合登记到说明书：",
   "batchRegisterPickModule": "先选择目标说明书。",
-  "registerDomainNone": "不设领域",
   "batchRemove": "移除 {count} 项",
   "batchSelectedHint": "已选 {count} 项",
   "browseRepoTitle": "选择配置仓库目录",
@@ -405,6 +404,9 @@
   "colVersion": "版本",
   "collectionEmpty": "这个集合是空的。",
   "configDiffHint": "当前打包结果与系统当前代的 configuration.scm 之间的差异。",
+  "docAddHint": "添加说明（双击）",
+  "docBodyPlaceholder": "正文（双击编辑）",
+  "docTitlePlaceholder": "标题（双击编辑）",
   "domainClassified": "已在{domain}",
   "domainClassifyDesktop": "分类到桌面",
   "domainClassifyNetwork": "分类到网络",
@@ -456,7 +458,6 @@
   "fieldValue": "{value}",
   "fileMapAdd": "添加映射",
   "fileSystemAdd": "添加记录",
-  "forkexecArgAdd": "添加参数…",
   "fileSystemDevice": "设备",
   "fileSystemMapped": "由 map 展开，只读",
   "fileSystemOptions": "选项",
@@ -466,6 +467,7 @@
   "firstRunOpen": "打开已有仓库",
   "firstRunOpenHint": "选择包含 config.scm 的目录",
   "firstRunTitle": "开始",
+  "forkexecArgAdd": "添加参数…",
   "forkexecArgvHint": "启动参数改动在下次部署后生效。",
   "forkexecProgram": "启动程序",
   "genCurrent": "当前",
@@ -554,6 +556,7 @@
   "pluginRescan": "重新扫描",
   "pluginScanFailed": "插件 scan 失败",
   "pruneHint": "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。",
+  "registerDomainNone": "不设领域",
   "replicaTemplate": "共享模板",
   "replicaTitle": "实例（按 {var} 循环生成）",
   "repoState": "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}",

@@ -653,6 +653,15 @@ func (m *Model) RemoveItem(collID string, i int) ([]Change, error) {
 	return m.removeItem(collID, i)
 }
 
+// SetCollectionDoc rewrites the ;; comment block above the collection's
+// define to exactly two lines: the title, then the body. An empty body
+// drops the second line; empty title and body remove the block. Both
+// must be single lines. The collection must have a define of its own:
+// a residual assembly view is ErrUnsupportedShape.
+func (m *Model) SetCollectionDoc(collID, title, body string) ([]Change, error) {
+	return m.setCollectionDoc(collID, title, body)
+}
+
 // ServiceRef identifies one entry of a Services collection by the
 // collection id and its index in Services (the same index the pages use).
 type ServiceRef struct {

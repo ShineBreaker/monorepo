@@ -27,16 +27,6 @@
   "@assemblyResidualTitle": {
     "description": "services in the assembly residual view that have no collection define"
   },
-  "@catalogInstalled": {
-    "description": "result installed locally"
-  },
-  "@channelLockedIn": {
-    "placeholders": {
-      "commit": {
-        "type": "String"
-      }
-    }
-  },
   "@batchRegister": {
     "description": "The batch bar button opening the manual registration dialog"
   },
@@ -49,8 +39,15 @@
   "@batchRegisterPickModule": {
     "description": "Error when no manual is picked"
   },
-  "@registerDomainNone": {
-    "description": "The no-domain option of the registration dialog"
+  "@catalogInstalled": {
+    "description": "result installed locally"
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
   },
   "@domainClassified": {
     "description": "marks an entry already shown on a domain page"
@@ -145,9 +142,6 @@
   "@fileSystemAdd": {
     "description": "add-record button of a file-systems collection"
   },
-  "@forkexecArgAdd": {
-    "description": "add-argument input placeholder of a forkexec argv"
-  },
   "@fileSystemDevice": {
     "description": "the device of a file-system record"
   },
@@ -156,6 +150,9 @@
   },
   "@fileSystemOptions": {
     "description": "the mount options of a file-system record"
+  },
+  "@forkexecArgAdd": {
+    "description": "add-argument input placeholder of a forkexec argv"
   },
   "@forkexecArgvHint": {
     "description": "quiet hint above forkexec argument editing"
@@ -283,6 +280,9 @@
   "@pluginScanFailed": {
     "description": "title of the plugin failure card"
   },
+  "@registerDomainNone": {
+    "description": "The no-domain option of the registration dialog"
+  },
   "@replicaTemplate": {
     "description": "replica template title"
   },
@@ -373,7 +373,6 @@
   "batchRegisterEmpty": "Every selected entry belongs to a registered collection.",
   "batchRegisterHint": "Register the collections of the selection:",
   "batchRegisterPickModule": "Pick a manual first.",
-  "registerDomainNone": "No domain",
   "batchRemove": "Remove {count}",
   "batchSelectedHint": "{count} selected",
   "browseRepoTitle": "Choose the config repository",
@@ -395,6 +394,9 @@
   "colVersion": "Version",
   "collectionEmpty": "This collection is empty.",
   "configDiffHint": "The bundle as it would be built now against the current generation's configuration.scm.",
+  "docAddHint": "Add a description (double-click)",
+  "docBodyPlaceholder": "Body (double-click to edit)",
+  "docTitlePlaceholder": "Title (double-click to edit)",
   "domainClassified": "in {domain}",
   "domainClassifyDesktop": "Classify into desktop",
   "domainClassifyNetwork": "Classify into network",
@@ -446,7 +448,6 @@
   "fieldValue": "{value}",
   "fileMapAdd": "Add mapping",
   "fileSystemAdd": "Add record",
-  "forkexecArgAdd": "Add argument…",
   "fileSystemDevice": "Device",
   "fileSystemMapped": "Expanded from map, read-only",
   "fileSystemOptions": "Options",
@@ -456,6 +457,7 @@
   "firstRunOpen": "Open an existing repository",
   "firstRunOpenHint": "Choose the directory holding config.scm",
   "firstRunTitle": "Get started",
+  "forkexecArgAdd": "Add argument…",
   "forkexecArgvHint": "Start argument changes take effect after the next deployment.",
   "forkexecProgram": "Program",
   "genCurrent": "current",
@@ -544,6 +546,7 @@
   "pluginRescan": "Scan again",
   "pluginScanFailed": "Plugin scan failed",
   "pruneHint": "Deletes generations older than N days and collects garbage; before a rebuild, generations beyond “keep” are pruned automatically.",
+  "registerDomainNone": "No domain",
   "replicaTemplate": "Shared template",
   "replicaTitle": "Instances (looped over {var})",
   "repoState": "{n, plural, =0 {no uncommitted changes} one {# uncommitted file} other {# uncommitted files}}",
