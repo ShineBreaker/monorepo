@@ -231,7 +231,7 @@ func (f fakeSource) PackageIcon(name string) ui.ImageSource { return nil }
 func (f fakeSource) PackageIconInfo(name string) (ui.ImageSource, string) {
 	return nil, ""
 }
-func (f fakeSource) PackageSynopsis(name string) string     { return "" }
+func (f fakeSource) PackageSynopsis(name string) string { return "" }
 
 func (f fakeSource) ReplicaFields(collID string) []Field { return nil }
 

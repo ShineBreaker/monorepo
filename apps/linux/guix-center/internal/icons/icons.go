@@ -60,7 +60,9 @@ type Hit struct {
 	Origin string
 }
 
-func New() *Lookup { return &Lookup{desktops: map[string]string{}, cache: map[string]string{}, origins: map[string]string{}} }
+func New() *Lookup {
+	return &Lookup{desktops: map[string]string{}, cache: map[string]string{}, origins: map[string]string{}}
+}
 
 // Icon 返回包名的图标文件路径；没有对应应用或图标时返回 ""。
 func (l *Lookup) Icon(pkg string) string { return l.Lookup(pkg).Path }
