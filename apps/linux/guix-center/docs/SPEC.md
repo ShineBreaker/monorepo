@@ -189,7 +189,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ### 6.3 添加频道
 
-搜索 → 卡片（名称、地址、分支、包数、服务数）→ 添加 → 把 `subscriptionSnippet` 插入频道文件 → 待应用（下次部署的频道锁随之变化，界面提示）。
+部署页的频道标签发起后台搜索 → 卡片（名称、地址、分支、包数、服务数）→ 添加 → 把 `subscriptionSnippet` 插入频道文件 → 待应用（下次部署的频道锁随之变化，界面提示）。
 
 ### 6.4 落点与聚类
 

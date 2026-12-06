@@ -42,7 +42,6 @@ const (
 	JobDone                         // a job ended
 	ExternalChange                  // a watched file changed on disk
 	Conflict                        // a staged change meets an external change
-	CatalogReady                    // a search answered
 	GitStatusEvent                  // the repository's git status refreshed
 	PasswordNeeded                  // the privilege fallback wants a password
 	PluginsReady                    // plugin discovery or a plugin scan finished
@@ -72,9 +71,6 @@ type App struct {
 	priv             *priv.Client
 	runner           *exec.Runner
 	catalog          *catalog.Client
-	lastPackages     catalog.Page[catalog.Package]
-	lastServices     catalog.Page[catalog.Service]
-	lastChannels     catalog.Page[catalog.Channel]
 	indexes          []*channeldb.Index
 	kernels          []string
 	firmwares        []string

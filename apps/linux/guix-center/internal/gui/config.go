@@ -96,12 +96,7 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
-					if tonalButton(c, locales.ActionSearch()).Clicked() {
-						s.searchNow("packages")
-					}
-				})
+				ui.TextInput(c, &s.config.softwareQuery).FillWidth()
 				if s.config.softwareQuery == "" {
 					desc(c, locales.GetAppsEmpty())
 				}
@@ -156,12 +151,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.AddService(), locales.AddServiceHint(), func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
-					if tonalButton(c, locales.ActionSearch()).Clicked() {
-						s.searchNow("services")
-					}
-				})
+				ui.TextInput(c, &s.config.serviceQuery).FillWidth()
 				for _, r := range results {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
 						ui.Column(c).Grow(1).Gap(2).Children(func() {

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
@@ -122,6 +123,9 @@ func (f fakeSource) Fields(group string) []Field {
 	}
 	return nil
 }
+
+func (f fakeSource) FindChannels(string) ([]catalog.Channel, error) { return nil, nil }
+func (f fakeSource) HasChannel(string) bool                         { return false }
 
 func (f fakeSource) Search(kind, query string) []CatalogResult {
 	if query == "" {

@@ -464,11 +464,11 @@ func (msgs Messages) AddService() string {
 	return Catalog.Format(msgs.locale, "addService", nil)
 }
 
-// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
 // in the language the app shows.
 func AddServiceHint() string { return In(i18n.Locale()).AddServiceHint() }
 
-// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
 // in the language of msgs.
 func (msgs Messages) AddServiceHint() string {
 	return Catalog.Format(msgs.locale, "addServiceHint", nil)
@@ -732,6 +732,26 @@ func ChannelLockedIn(commit string) string { return In(i18n.Locale()).ChannelLoc
 // in the language of msgs.
 func (msgs Messages) ChannelLockedIn(commit string) string {
 	return Catalog.Format(msgs.locale, "channelLockedIn", map[string]any{"commit": commit})
+}
+
+// DiscoverChannels says "查找频道"
+// in the language the app shows.
+func DiscoverChannels() string { return In(i18n.Locale()).DiscoverChannels() }
+
+// DiscoverChannels says "查找频道"
+// in the language of msgs.
+func (msgs Messages) DiscoverChannels() string {
+	return Catalog.Format(msgs.locale, "discoverChannels", nil)
+}
+
+// ChannelSearchEmpty says "没有匹配的频道。"
+// in the language the app shows.
+func ChannelSearchEmpty() string { return In(i18n.Locale()).ChannelSearchEmpty() }
+
+// ChannelSearchEmpty says "没有匹配的频道。"
+// in the language of msgs.
+func (msgs Messages) ChannelSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "channelSearchEmpty", nil)
 }
 
 // ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
@@ -1788,11 +1808,11 @@ func (msgs Messages) GetAppsEmpty() string {
 	return Catalog.Format(msgs.locale, "getAppsEmpty", nil)
 }
 
-// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
 // in the language the app shows.
 func GetAppsHint() string { return In(i18n.Locale()).GetAppsHint() }
 
-// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
 // in the language of msgs.
 func (msgs Messages) GetAppsHint() string {
 	return Catalog.Format(msgs.locale, "getAppsHint", nil)

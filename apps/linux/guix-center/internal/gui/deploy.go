@@ -6,18 +6,29 @@ package gui
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
 // deployState is what the deploy page keeps between frames.
+type channelSearch struct {
+	query     string
+	submitted string
+	busy      bool
+	matches   []catalog.Channel
+	err       error
+}
+
 type deployState struct {
+	channels        channelSearch
 	tab             string // current, pending, history, channels, maintenance
 	pendingLayer    int
 	historyLayer    int // System (0) or Home (1)
@@ -389,38 +400,93 @@ func (s *Shell) editHistoryCard(c *ui.Context) {
 }
 
 // tabChannels: the channels table and the two actions.
+func (s *Shell) channelDirectory(c *ui.Context) {
+	state := &s.deploy.channels
+	card(c, locales.DiscoverChannels(), "", func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			input := ui.TextInput(c, &state.query).Grow(1)
+			query := strings.TrimSpace(state.query)
+			disabled := state.busy || query == ""
+			search := tonalButton(c, locales.ActionSearch()).Disabled(disabled)
+			if state.busy {
+				ui.Spinner(c)
+			}
+			if (input.Submitted() || search.Clicked()) && !disabled {
+				win := mygo.FocusedWindow()
+				if win != nil {
+					state.submitted, state.busy, state.matches, state.err = query, true, nil, nil
+					go func() {
+						hits, err := s.src.FindChannels(query)
+						win.Update(func() { state.matches, state.err, state.busy = hits, err, false })
+					}()
+				}
+			}
+		})
+		if state.busy || state.submitted == "" || state.submitted != strings.TrimSpace(state.query) {
+			return
+		}
+		if state.err != nil {
+			desc(c, state.err.Error())
+			return
+		}
+		if len(state.matches) == 0 {
+			desc(c, locales.ChannelSearchEmpty())
+			return
+		}
+		for _, hit := range state.matches {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).Children(func() {
+					ui.Text(c, hit.Name).Bold()
+					desc(c, hit.URL+"  "+hit.Branch)
+					desc(c, locales.KindName("packages")+" "+fmtInt(hit.PackagesCount)+" · "+locales.KindName("services")+" "+fmtInt(hit.ServicesCount))
+				})
+				if s.src.HasChannel(hit.Name) {
+					chip(c, locales.CatalogAdded(), "ok")
+				} else if filledButton(c, locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").Clicked() {
+					if a := s.act(); a != nil {
+						s.runOrReport(a.AddChannel(hit.SubscriptionSnippet))
+					}
+				}
+			})
+		}
+	})
+}
+
 func (s *Shell) tabChannels(c *ui.Context) {
 	rows := s.src.Channels()
 	cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
-	ui.Column(c).Fill().Gap(cardGap).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if filledButton(c, locales.ActionPull()).Clicked() {
-				s.pull()
-			}
-			if tonalButton(c, locales.ActionLockChannels()).Clicked() {
-				s.lockChannels()
-			}
-			ui.Row(c).Grow(1)
-			desc(c, locales.ChannelsHint())
-		})
-		if len(rows) == 0 {
-			emptyState(c, iconRadio(c), locales.NoChannels(), locales.NoChannelsHint())
-			return
-		}
-		card(c, "", "", func() {
-			ui.Table(c, &ui.ListState{}, cols, len(rows), func(row, col int) {
-				r := rows[row]
-				switch col {
-				case 0:
-					ui.Text(c, r.Name).Bold()
-				case 1:
-					ui.Text(c, r.URL).FontSize(12).SingleLine()
-				case 2:
-					ui.Text(c, r.Branch)
-				case 3:
-					ui.Text(c, r.Commit).FontSize(12)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				if filledButton(c, locales.ActionPull()).Clicked() {
+					s.pull()
 				}
-			}).FillWidth().Height(float32(min(48+40*len(rows), 480)))
+				if tonalButton(c, locales.ActionLockChannels()).Clicked() {
+					s.lockChannels()
+				}
+				ui.Row(c).Grow(1)
+				desc(c, locales.ChannelsHint())
+			})
+			s.channelDirectory(c)
+			if len(rows) == 0 {
+				emptyState(c, iconRadio(c), locales.NoChannels(), locales.NoChannelsHint())
+				return
+			}
+			card(c, "", "", func() {
+				ui.Table(c, &ui.ListState{}, cols, len(rows), func(row, col int) {
+					r := rows[row]
+					switch col {
+					case 0:
+						ui.Text(c, r.Name).Bold()
+					case 1:
+						ui.Text(c, r.URL).FontSize(12).SingleLine()
+					case 2:
+						ui.Text(c, r.Branch)
+					case 3:
+						ui.Text(c, r.Commit).FontSize(12)
+					}
+				}).FillWidth().Height(float32(min(48+40*len(rows), 480)))
+			})
 		})
 	})
 }

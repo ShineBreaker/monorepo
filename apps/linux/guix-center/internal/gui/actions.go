@@ -178,17 +178,6 @@ func (s *Shell) locateUpdate() {
 	}
 	s.startJob(locales.ActionLocateUpdate())
 }
-func (s *Shell) searchNow(kind string) {
-	if a := s.act(); a != nil {
-		q := s.config.softwareQuery
-		if kind == "services" {
-			q = s.config.serviceQuery
-		}
-		if err := a.RunSearch(kind, q); err != nil {
-			s.eventErr = err
-		}
-	}
-}
 func (s *Shell) refresh() {
 	if a := s.act(); a != nil {
 		a.Refresh()

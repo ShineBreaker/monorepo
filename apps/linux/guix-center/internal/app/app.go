@@ -30,6 +30,7 @@ import (
 func New() *App {
 	a := &App{
 		cancels:  map[string]func(){},
+		catalog:  catalog.New("", &catalog.Cache{}, 0),
 		settings: defaultSettings(),
 	}
 	a.loadSettings()
@@ -644,39 +645,10 @@ func (a *App) CreateCollection(layer config.Layer, kind config.Kind, channel, ca
 	return id, a.writeChanges(m, changes)
 }
 
-// Search queries the online directory; the result arrives as a
-// CatalogReady event.
-func (a *App) Search(ctx context.Context, kind config.Kind, query string, page int) error {
-	a.mu.Lock()
-	client := a.catalog
-	a.mu.Unlock()
-	if client == nil {
-		client = catalog.New(catalog.DefaultBase, &catalog.Cache{Dir: catalogCacheDir()}, 0)
-		a.mu.Lock()
-		a.catalog = client
-		a.mu.Unlock()
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	var err error
-	switch kind {
-	case config.Services:
-		a.lastServices, err = client.SearchServices(ctx, query, page, 20)
-	case config.Channels:
-		a.lastChannels, err = client.SearchChannels(ctx, query, page, 20)
-	default:
-		a.lastPackages, err = client.SearchPackages(ctx, query, page, 20)
-	}
-	a.emit(Event{Kind: CatalogReady, Err: err})
-	return err
-}
-
-func catalogCacheDir() string {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(base, "guix-center", "catalog")
+// FindChannels returns one page from the online channel directory.
+func (a *App) FindChannels(ctx context.Context, query string) ([]catalog.Channel, error) {
+	page, err := a.catalog.SearchChannels(ctx, query, 1, 20)
+	return page.Items, err
 }
 
 // RefreshSnapshot collects the live state on a goroutine.
@@ -872,21 +844,4 @@ func (a *App) GitBranch() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.branch
-}
-
-// LastPackages, LastServices and LastChannels are the last search pages.
-func (a *App) LastPackages() catalog.Page[catalog.Package] {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.lastPackages
-}
-func (a *App) LastServices() catalog.Page[catalog.Service] {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.lastServices
-}
-func (a *App) LastChannels() catalog.Page[catalog.Channel] {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.lastChannels
 }

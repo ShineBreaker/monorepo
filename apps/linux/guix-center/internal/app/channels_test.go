@@ -2,11 +2,15 @@ package app
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 )
 
@@ -155,4 +159,34 @@ func TestFirstLockSurvivesEditsAndRestores(t *testing.T) {
 	if a.Plan().Lock != "" {
 		t.Fatalf("plan after restore: %q", a.Plan().Lock)
 	}
+}
+
+func TestFindChannelsKeepsResultsPerRequest(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("search")
+		if q == "slow" {
+			close(started)
+			<-release
+		}
+		if r.URL.Path != "/channels" {
+			t.Errorf("path=%s", r.URL.Path)
+		}
+		io.WriteString(w, "[{\"name\":\""+q+"\"}]")
+	}))
+	defer server.Close()
+	a := New()
+	a.catalog = catalog.New(server.URL, nil, 0)
+	done := make(chan struct{})
+	lookup := func(query string) {
+		hits, err := a.FindChannels(context.Background(), query)
+		if err != nil || len(hits) != 1 || hits[0].Name != query {
+			t.Errorf("%s: hits=%v err=%v", query, hits, err)
+		}
+	}
+	go func() { defer close(done); lookup("slow") }()
+	<-started
+	lookup("fast")
+	close(release)
+	<-done
 }

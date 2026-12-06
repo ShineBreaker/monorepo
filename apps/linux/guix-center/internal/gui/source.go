@@ -878,14 +878,8 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 	if query == "" {
 		return nil
 	}
-	inConfig := s.inConfigSet()
+	inConfig := s.inConfigSet(kind)
 	installed := installedNames(s.App.Snapshot())
-	if kind == "channels" {
-		for _, r := range s.App.LastChannels().Items {
-			out = append(out, CatalogResult{Name: r.Name, Version: short(r.Commit), Synopsis: r.URL, Channel: r.Name, Snippet: r.SubscriptionSnippet, Added: inConfig[r.Name]})
-		}
-		return out
-	}
 	for _, hit := range s.App.SearchLocal(kind, query) {
 		if hit.Package != nil {
 			p := hit.Package
@@ -907,13 +901,16 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 	return out
 }
 
-func (s AppSource) inConfigSet() map[string]bool {
+func (s AppSource) inConfigSet(kind string) map[string]bool {
 	m := s.App.Model()
 	out := map[string]bool{}
 	if m == nil {
 		return out
 	}
 	for _, col := range m.Collections {
+		if string(col.Kind) != kind {
+			continue
+		}
 		for _, it := range col.Items {
 			out[it.Value] = true
 		}
@@ -921,9 +918,6 @@ func (s AppSource) inConfigSet() map[string]bool {
 			name := strings.TrimSuffix(serviceHead(sv), "-service-type")
 			out[name] = true
 		}
-	}
-	for _, ch := range m.Channels {
-		out[ch.Name] = true
 	}
 	return out
 }
@@ -1406,8 +1400,6 @@ var _ PrivilegedAsk = AppSource{}
 func (s AppSource) PasswordRequest() *app.PasswordRequest              { return s.App.PasswordRequest() }
 func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }
 
-func (s AppSource) ctx() context.Context { return context.Background() }
-
 // Apply runs the whole pipeline as one job.
 func (s AppSource) Apply() (string, error)                { return s.App.Apply() }
 func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep(deploy.Home) }
@@ -1426,8 +1418,13 @@ func (s AppSource) Prune() (string, error) {
 func (s AppSource) LocateUpdate() (string, error) { return s.App.LocateUpdate() }
 func (s AppSource) PullChannels() (string, error) { return s.App.PullChannels() }
 func (s AppSource) LockChannels() error           { return s.App.LockChannels() }
-func (s AppSource) RunSearch(kind, query string) error {
-	return s.App.Search(s.ctx(), config.Kind(kind), query, 1)
+func (s AppSource) FindChannels(query string) ([]catalog.Channel, error) {
+	return s.App.FindChannels(context.Background(), query)
+}
+func (s AppSource) HasChannel(name string) bool {
+	m := s.App.Model()
+	return m != nil && m.HasChannel(name)
+
 }
 func (s AppSource) AddPackage(coll, spec string) error { return s.App.AddPackage(coll, spec) }
 func (s AppSource) AddService(coll, module, name string, needsConfig bool) error {

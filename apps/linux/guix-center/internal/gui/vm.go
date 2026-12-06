@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -322,7 +323,6 @@ type CatalogResult struct {
 	NeedsConfig bool
 	Added       bool // already in the config
 	Installed   bool // installed in a local profile
-	Snippet     string
 }
 
 // Source feeds the pages. app will implement it; fake does for now.
@@ -337,6 +337,8 @@ type Source interface {
 	Collections() []Collection
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
+	FindChannels(query string) ([]catalog.Channel, error)
+	HasChannel(name string) bool
 	Settings() app.Settings
 	Pending() deploy.Pending
 	// Files lists the repository's files matching query; File returns a
@@ -455,7 +457,6 @@ type Actions interface {
 	LocateUpdate() (string, error)
 	Prune() (string, error)
 	Refresh()
-	RunSearch(kind, query string) error
 	AddPackage(coll, spec string) error
 	// AddString appends one item to a strings or replica instance list.
 	AddString(coll, item string) error

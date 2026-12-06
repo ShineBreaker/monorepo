@@ -38,10 +38,6 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 	if a == nil {
 		return
 	}
-	if kind == "channels" {
-		s.runOrReport(a.AddChannel(r.Snippet))
-		return
-	}
 	// 有焦点集合时直接落入；否则问落点。
 	focus := s.config.softwareFocus
 	if kind == "services" {
