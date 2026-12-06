@@ -7,9 +7,11 @@ package config
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -25,15 +27,24 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func readFile(path string) (*File, error) {
-	info, err := os.Stat(path)
+func readFile(root *os.Root, rel string) (*File, error) {
+	// A FIFO in a configuration path must not block opening the model.
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s: %w", path, errs.ErrNotFound)
+			return nil, fmt.Errorf("%s: %w", rel, errs.ErrNotFound)
 		}
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s 不是普通文件: %w", rel, errs.ErrUnsupportedShape)
+	}
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +53,7 @@ func readFile(path string) (*File, error) {
 		return nil, err
 	}
 	return &File{
+		Path:    rel,
 		Data:    data,
 		SHA256:  sha256.Sum256(data),
 		ModTime: info.ModTime(),

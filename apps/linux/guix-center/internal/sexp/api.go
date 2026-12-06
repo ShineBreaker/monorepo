@@ -50,6 +50,12 @@ type Source struct {
 	lines []int // the offset of each line's first byte
 }
 
+// ParseError locates a reader failure at a one-based line and column.
+type ParseError struct {
+	Line, Col int
+	Message   string
+}
+
 // Parse reads src. An unterminated string, comment or list is an error
 // naming its line and column.
 func Parse(src []byte) (*Source, error) { return parseSource(src) }

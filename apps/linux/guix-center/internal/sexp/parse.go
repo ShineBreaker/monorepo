@@ -483,9 +483,13 @@ func isDecimal(s string) bool {
 	return digitsRadix(s, 10)
 }
 
+func (e *ParseError) Error() string {
+	return fmt.Sprintf("第 %d 行第 %d 列: %s", e.Line, e.Col, e.Message)
+}
+
 func (p *parser) errAt(off int, format string, args ...any) error {
 	line, col := offsetLineCol(lineOffsets(p.src), len(p.src), off)
-	return fmt.Errorf("第 %d 行第 %d 列: %s", line, col, fmt.Sprintf(format, args...))
+	return &ParseError{Line: line, Col: col, Message: fmt.Sprintf(format, args...)}
 }
 
 func (p *parser) enter(off int) error {

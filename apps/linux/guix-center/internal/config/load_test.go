@@ -5,11 +5,13 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -585,4 +587,44 @@ func TestLoadDescriptorReferencedFile(t *testing.T) {
 		}
 	}
 	t.Fatal("machine alist collection not loaded")
+}
+
+func TestLoadGraphReportsOriginsAndPreservesEntryErrors(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "config.scm"), "(load \"child.scm\")\n(load \"broken.scm\")\n(load \"link.scm\")\n")
+	writeTestFile(t, filepath.Join(root, "child.scm"), "(load \"config.scm\")\n")
+	writeTestFile(t, filepath.Join(root, "broken.scm"), ";; bad\n  (list\n")
+	writeTestFile(t, filepath.Join(root, "home.scm"), "(load \"child.scm\")\n")
+	external := filepath.Join(t.TempDir(), "file.scm")
+	writeTestFile(t, external, "(define x #t)\n")
+	if err := os.Symlink(external, filepath.Join(root, "link.scm")); err != nil {
+		t.Fatal(err)
+	}
+	m := mustLoad(t, root)
+	if strings.Join(m.LoadOrder, ",") != "config.scm,child.scm,home.scm" {
+		t.Fatalf("load order %v", m.LoadOrder)
+	}
+	var syntax, outside bool
+	for _, issue := range m.Issues {
+		switch issue.File {
+		case "broken.scm":
+			syntax = issue.Line == 2 && issue.Col == 3
+		case "link.scm":
+			outside = true
+		}
+	}
+	if !syntax || !outside || m.Files["link.scm"] != nil {
+		t.Fatalf("issues %+v", m.Issues)
+	}
+	writeTestFile(t, filepath.Join(root, "config.scm"), "(")
+	partial, err := Load(m.Repo)
+	if err != nil || len(partial.Issues) == 0 || partial.Issues[0].Line != 1 {
+		t.Fatalf("invalid entry: %v %v", partial, err)
+	}
+	if err := os.Remove(filepath.Join(root, "config.scm")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(m.Repo); !errors.Is(err, errs.ErrNotFound) {
+		t.Fatalf("missing entry: %v", err)
+	}
 }

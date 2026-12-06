@@ -5,12 +5,10 @@
 package config
 
 import (
-	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -33,17 +31,31 @@ func load(repo *Repo) (*Model, error) {
 		Repo:  repo,
 		Files: make(map[string]*File),
 	}
-	if err := loadEntry(m); err != nil {
+	root, err := os.OpenRoot(repo.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s: %w", repo.Root, errs.ErrNotFound)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if repo.HomeEntry != "" {
-		loadExtraEntry(m, repo.HomeEntry)
+	defer root.Close()
+	if err := m.loadTree(root, repo.Entry); err != nil {
+		var syntax *sexp.ParseError
+		if !errors.As(err, &syntax) {
+			return nil, err
+		}
+		m.Issues = append(m.Issues, issueOf(repo.Entry, err))
 	}
-	if repo.Channels != "" {
-		if f, err := readFile(repo.Abs(repo.Channels)); err != nil {
+	if repo.HomeEntry != "" {
+		if err := m.loadTree(root, repo.HomeEntry); err != nil {
+			m.Issues = append(m.Issues, issueOf(repo.HomeEntry, err))
+		}
+	}
+	if repo.Channels != "" && m.Files[repo.Channels] == nil {
+		f, err := readFile(root, repo.Channels)
+		if err != nil {
 			m.Issues = append(m.Issues, issueOf(repo.Channels, err))
 		} else {
-			f.Path = repo.Channels
 			m.Files[repo.Channels] = f
 		}
 	}
@@ -61,7 +73,7 @@ func load(repo *Repo) (*Model, error) {
 			}
 		}
 	}
-	loadDescriptorReferencedFiles(m, descriptors)
+	loadDescriptorReferencedFiles(m, root, descriptors)
 	infer(m, descriptors)
 	resolveMachineRefs(m)
 	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
@@ -75,105 +87,34 @@ func load(repo *Repo) (*Model, error) {
 // fallback for a descriptor that names a file no (load …) form reaches.
 // A file that cannot be read stays out; applying the descriptor then reports
 // the missing collection or field as an issue.
-func loadDescriptorReferencedFiles(m *Model, descriptors []*descriptor) {
+func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor) {
 	for _, d := range descriptors {
 		for _, dc := range d.Collections {
-			loadDescriptorFile(m, dc.File)
+			if dc.File != "" {
+				_ = m.loadTree(root, filepath.Clean(dc.File))
+			}
 		}
 		for _, ds := range d.Settings {
-			loadDescriptorFile(m, ds.File)
+			if ds.File != "" {
+				_ = m.loadTree(root, filepath.Clean(ds.File))
+			}
 		}
 	}
 }
 
-func loadDescriptorFile(m *Model, rel string) {
-	if rel == "" {
-		return
-	}
-	rel = filepath.ToSlash(filepath.Clean(rel))
-	if _, ok := m.Files[rel]; ok {
-		return
-	}
-	f, err := readFile(m.Repo.Abs(rel))
-	if err != nil {
-		return
-	}
-	f.Path = rel
-	m.Files[rel] = f
-	m.LoadOrder = append(m.LoadOrder, rel)
-	if f.Src != nil {
-		loadChildren(m, rel, f.Src)
-	}
-}
-
-func loadExtraEntry(m *Model, rel string) {
-	if _, ok := m.Files[rel]; ok {
-		return
-	}
-	path := m.Repo.Abs(rel)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	m.Files[rel] = &File{
-		Path:    rel,
-		Data:    data,
-		SHA256:  sha256.Sum256(data),
-		ModTime: info.ModTime(),
-		Src:     src,
-	}
-	m.LoadOrder = append(m.LoadOrder, rel)
-	loadChildren(m, rel, src)
-}
-
-func loadEntry(m *Model) error {
-	rel := m.Repo.Entry
-	path := m.Repo.Abs(rel)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("%s: %w", path, errs.ErrNotFound)
-		}
-		return err
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
+// loadTree records a file once, before following its load forms. Cyclic
+// load graphs terminate at the first already-recorded path.
+func (m *Model) loadTree(root *os.Root, rel string) error {
+	if m.Files[rel] != nil {
 		return nil
 	}
-	info, err := os.Stat(path)
+	f, err := readFile(root, rel)
 	if err != nil {
 		return err
 	}
-	m.Files[rel] = &File{
-		Path:    rel,
-		Data:    data,
-		SHA256:  sha256.Sum256(data),
-		ModTime: info.ModTime(),
-		Src:     src,
-	}
+	m.Files[rel] = f
 	m.LoadOrder = append(m.LoadOrder, rel)
-	loadChildren(m, rel, src)
-	return nil
-}
-
-// loadChildren follows top-level (load …) forms and recurses: a string
-// literal names the file directly, and a (string-append …) of literals and
-// literal string defines is folded to a path. LoadOrder is a pre-order
-// walk. A file already loaded is not loaded twice; a missing file becomes
-// an Issue.
-func loadChildren(m *Model, rel string, src *sexp.Source) {
+	src := f.Src
 	baseDir := filepath.Dir(m.Repo.Abs(rel))
 	for _, form := range src.Root.Forms() {
 		target, ok := loadTarget(form)
@@ -194,19 +135,11 @@ func loadChildren(m *Model, rel string, src *sexp.Source) {
 			m.Issues = append(m.Issues, Issue{File: rel, Line: line, Col: col, Message: err.Error()})
 			continue
 		}
-		if _, ok := m.Files[childRel]; ok {
-			continue
-		}
-		f, err := readFile(path)
-		if err != nil {
+		if err := m.loadTree(root, childRel); err != nil {
 			m.Issues = append(m.Issues, issueOf(childRel, err))
-			continue
 		}
-		f.Path = childRel
-		m.Files[childRel] = f
-		m.LoadOrder = append(m.LoadOrder, childRel)
-		loadChildren(m, childRel, f.Src)
 	}
+	return nil
 }
 
 func loadTarget(form *sexp.Node) (string, bool) {
@@ -499,17 +432,16 @@ func (m *Model) channelIndex(name string) int {
 	return -1
 }
 
-var posError = regexp.MustCompile(`^第 (\d+) 行第 (\d+) 列: (.*)$`)
-
 func issueOf(rel string, err error) Issue {
+	issue := Issue{File: rel}
 	if err == nil {
-		return Issue{File: rel}
+		return issue
 	}
-	m := posError.FindStringSubmatch(err.Error())
-	if m == nil {
-		return Issue{File: rel, Message: err.Error()}
+	var syntax *sexp.ParseError
+	if errors.As(err, &syntax) {
+		issue.Line, issue.Col, issue.Message = syntax.Line, syntax.Col, syntax.Message
+	} else {
+		issue.Message = err.Error()
 	}
-	line, _ := strconv.Atoi(m[1])
-	col, _ := strconv.Atoi(m[2])
-	return Issue{File: rel, Line: line, Col: col, Message: m[3]}
+	return issue
 }
