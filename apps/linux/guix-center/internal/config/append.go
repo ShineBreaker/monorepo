@@ -118,13 +118,6 @@ func (c *compound) specificationAnchor() (compoundAnchor, bool) {
 	return compoundAnchor{}, false
 }
 
-// hasSpecificationAnchor reports whether an append-style value has a
-// (specifications->packages '(…)) part a new spec may be inserted into.
-func hasSpecificationAnchor(n *sexp.Node) bool {
-	_, ok := compoundOf(n).specificationAnchor()
-	return ok
-}
-
 func (c *compound) anchorAt(i int) (compoundAnchor, error) {
 	if i < 0 || i >= len(c.anchors) {
 		return compoundAnchor{}, fmt.Errorf("第 %d 个锚点不存在（共 %d 个）: %w", i, len(c.anchors), errs.ErrUnsupportedShape)
@@ -370,28 +363,40 @@ func nodeStartingAt(n *sexp.Node, start int) *sexp.Node {
 // variable list; every other collection takes the last editable (list …)
 // or (cons* …) part.
 func insertCollectionItem(src []byte, node *sexp.Node, item string, kind Kind) ([]byte, error) {
+	a, err := insertionAnchor(node, kind)
+	if err != nil {
+		return nil, err
+	}
+	if kind == Packages {
+		item, err = packageExpression(a, item)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if a.tail != nil {
+		return insertChainItem(src, a, item)
+	}
+	return appendElement(src, a.node, item)
+}
+
+func insertionAnchor(node *sexp.Node, kind Kind) (compoundAnchor, error) {
 	c := compoundOf(node)
 	if c == nil {
-		return appendElement(src, node, item)
+		return compoundAnchor{node: node, items: dataNodes(node)}, nil
 	}
 	if kind == Packages {
 		if a, ok := c.specificationAnchor(); ok {
-			return appendElement(src, a.spec, item)
+			a.node = a.spec
+			return a, nil
 		}
 	}
 	for i := len(c.anchors) - 1; i >= 0; i-- {
 		a := c.anchors[i]
-		if !a.editable || a.spec != nil {
-			continue
-		}
-		switch a.head {
-		case "list":
-			return appendElement(src, a.node, item)
-		case "cons*":
-			return insertChainItem(src, a, item)
+		if a.editable && (a.head == "list" || a.head == "cons*") {
+			return a, nil
 		}
 	}
-	return nil, fmt.Errorf("复合值没有可插入的锚定列表: %w", errs.ErrUnsupportedShape)
+	return compoundAnchor{}, fmt.Errorf("复合值没有可插入的锚定列表: %w", errs.ErrUnsupportedShape)
 }
 
 // removeCollectionItem removes target from the part of a collection that

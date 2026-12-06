@@ -246,6 +246,8 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		return nil, false
 	}
 	switch {
+	case value.Kind == sexp.List && head == "list" && allKind(items, func(n *sexp.Node) bool { return singleSpecification(n) != nil }):
+		return m.packageCollection(rel, define, list, items, doc)
 	case allStrings(items):
 		c := stringsCollection(rel, define, list, items, doc)
 		return c, true
@@ -294,6 +296,14 @@ func (m *Model) packageCollection(rel, define string, list *sexp.Node, items []*
 	var refs []bool
 	for _, item := range items {
 		switch item.Kind {
+		case sexp.List:
+			arg := singleSpecification(item)
+			v, ok := arg.Value()
+			if !ok {
+				return nil, false
+			}
+			c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
+			refs = append(refs, false)
 		case sexp.String:
 			v, ok := item.Value()
 			// The specification list is the anchor, so its entries are

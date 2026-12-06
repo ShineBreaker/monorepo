@@ -380,6 +380,18 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 	return s
 }
 
+// singleSpecification returns the string argument of a literal package lookup.
+func singleSpecification(n *sexp.Node) *sexp.Node {
+	if !n.IsList("specification->package") {
+		return nil
+	}
+	forms := n.Forms()
+	if len(forms) != 2 || forms[1].Kind != sexp.String {
+		return nil
+	}
+	return forms[1]
+}
+
 // scanElement classifies one element of a literal list. A symbol that
 // names a define takes that define's kind. A bare string or a symbol no
 // define names is a package only in a packages collection: the anchor is
@@ -388,6 +400,8 @@ func (m *Model) scanElement(rel, anchor string, item *sexp.Node, depth int, seen
 	switch {
 	case item == nil:
 		return scanUnknown
+	case singleSpecification(item) != nil:
+		return scanPackage
 	case isServiceForm(item):
 		return scanService
 	case isFileSystemForm(item):

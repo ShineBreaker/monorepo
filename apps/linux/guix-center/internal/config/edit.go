@@ -96,13 +96,7 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 		return nil, fmt.Errorf("%s 不是包集合: %w", collID, errs.ErrUnsupportedShape)
 	}
 	data := m.Files[c.File].Data
-	item := spec
-	// A specifications anchor holds quoted strings; the variable list form
-	// of the collection decides elsewhere.
-	if packageItemsAreStrings(c) || hasSpecificationAnchor(c.Node) {
-		item = sexp.QuoteString(spec)
-	}
-	updated, err := insertCollectionItem(data, c.Node, item, Packages)
+	updated, err := insertCollectionItem(data, c.Node, spec, Packages)
 	if err != nil {
 		return nil, err
 	}
@@ -160,17 +154,33 @@ func validSymbolToken(token string) bool {
 	return true
 }
 
-func packageItemsAreStrings(c *Collection) bool {
-	if len(c.Items) > 0 {
-		return c.Items[0].Node.Kind == sexp.String
+// packageExpression uses the actual insertion list to choose its Scheme form.
+func packageExpression(a compoundAnchor, spec string) (string, error) {
+	if a.spec != nil {
+		return sexp.QuoteString(spec), nil
 	}
-	nodes := dataNodes(c.Node)
-	if len(nodes) == 0 {
-		// A literal (list) is the variable-list form; an empty quoted
-		// list is the specifications form and takes quoted strings.
-		return c.Node == nil || c.Node.Head() != "list"
+	for _, n := range a.items {
+		if n.IsList("specification->package") {
+			if singleSpecification(n) == nil {
+				return "", errs.ErrUnsupportedShape
+			}
+			if err := validateSingleSpecification(spec); err != nil {
+				return "", err
+			}
+			return "(specification->package " + sexp.QuoteString(spec) + ")", nil
+		}
 	}
-	return nodes[0].Kind == sexp.String
+	if (len(a.items) > 0 && a.items[0].Kind == sexp.String) || (len(a.items) == 0 && a.node.Head() != "list") {
+		return sexp.QuoteString(spec), nil
+	}
+	return spec, nil
+}
+
+func validateSingleSpecification(spec string) error {
+	if strings.Contains(spec, ":") {
+		return fmt.Errorf("specification->package 只接受包名和版本: %w", errs.ErrUnsupportedShape)
+	}
+	return validatePackageSpec(spec)
 }
 
 func (m *Model) addString(collID, value string) ([]Change, error) {
@@ -1037,7 +1047,14 @@ func (m *Model) collectionSetItem(collID string, i int, text string) ([]Change, 
 		return nil, fmt.Errorf("条目不空: %w", errs.ErrUnsupportedShape)
 	}
 	var form string
-	if item.Node.Kind == sexp.String {
+	target := item.Node
+	if arg := singleSpecification(target); arg != nil {
+		if err := validateSingleSpecification(text); err != nil {
+			return nil, err
+		}
+		target = arg
+	}
+	if target.Kind == sexp.String {
 		form = sexp.QuoteString(text)
 	} else {
 		if err := validateSingleForm(text); err != nil {
@@ -1046,10 +1063,10 @@ func (m *Model) collectionSetItem(collID string, i int, text string) ([]Change, 
 		form = text
 	}
 	data := m.Files[c.File].Data
-	if nodeText, ok := itemText(data, item.Node); ok && nodeText == form {
+	if nodeText, ok := itemText(data, target); ok && nodeText == form {
 		return nil, nil
 	}
-	updated := sexp.Replace(data, item.Node.Start, item.Node.End, []byte(form))
+	updated := sexp.Replace(data, target.Start, target.End, []byte(form))
 	// 复核：重新解析后同一位置必须仍是这一项，且文本正是写入的内容。
 	if err := validateEdit(c.File, updated); err != nil {
 		return nil, err

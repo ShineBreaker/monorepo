@@ -46,6 +46,10 @@ type sortUnit struct {
 // service display rule: the type name for (service …), the instance name
 // for simple-service and udev-rules-service.
 func sortKeyOf(node *sexp.Node) string {
+	if arg := singleSpecification(node); arg != nil {
+		name, _ := arg.Value()
+		return name
+	}
 	forms := node.Forms()
 	if len(forms) >= 2 && forms[0].Text == "service" {
 		return strings.TrimSuffix(forms[1].Text, "-service-type")

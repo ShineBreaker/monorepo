@@ -42,7 +42,7 @@ func (r *Repo) Abs(rel string) string { return r.abs(rel) }
 type Kind string
 
 const (
-	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package variables
+	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package lookups or variables
 	Services Kind = "services" // (list (service …) (simple-service …) …), or (append …) of those
 	// FileSystems is a list of (file-system …) records, or references to
 	// such records, as (file-systems …) takes. v1 shows it read-only: it
