@@ -61,6 +61,17 @@ func (r *Runner) Start(ctx context.Context, job Job) (*Handle, error) {
 	return h, err
 }
 
+// Stream waits for the job and delivers every output line in log order.
+// The consumer runs synchronously. A slow consumer applies backpressure.
+// Setup failures return an error. Process failures are reported in Result.
+func (r *Runner) Stream(ctx context.Context, job Job, consume func(Line)) (Result, error) {
+	h, _, err := r.start(ctx, job, func(line Line, _ bool) { consume(line) })
+	if err != nil {
+		return Result{}, err
+	}
+	return <-h.Done, nil
+}
+
 // Run is Start waited to the end, returning the output and the result.
 func (r *Runner) Run(ctx context.Context, job Job) ([]byte, Result, error) {
 	return r.run(ctx, job)

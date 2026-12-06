@@ -153,6 +153,16 @@ func TestStartStreamsLines(t *testing.T) {
 	}
 }
 
+func TestTailBoundWhileRunning(t *testing.T) {
+	j := &job{lines: make(chan Line, queueSize)}
+	for i := range tailSize * 3 {
+		j.emit(Line{Text: strconv.Itoa(i)}, true)
+		if len(j.tail) > tailSize {
+			t.Fatalf("after %d lines the tail holds %d", i+1, len(j.tail))
+		}
+	}
+}
+
 func TestFastOutput(t *testing.T) {
 	const n = 1000
 	script := "i=0; while [ $i -lt " + strconv.Itoa(n) + " ]; do echo line$i; i=$((i+1)); done"
@@ -196,18 +206,16 @@ func TestFastOutput(t *testing.T) {
 		}
 	})
 
-	t.Run("a reader keeps everything", func(t *testing.T) {
-		r := runner(t)
-		h, j, err := r.start(context.Background(), sh(script), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines, res := collect(h)
-		if res.Err != nil || len(lines) != n || lines[n-1].Text != "line999" {
-			t.Errorf("got %d lines, result %+v", len(lines), res)
-		}
-		if d := j.dropped.Load(); d != 0 {
-			t.Errorf("dropped = %d", d)
+	t.Run("stream delivers every line in order", func(t *testing.T) {
+		count := 0
+		res, err := runner(t).Stream(context.Background(), sh(script), func(l Line) {
+			if l.Text != "line"+strconv.Itoa(count) {
+				t.Errorf("line %d = %q", count, l.Text)
+			}
+			count++
+		})
+		if err != nil || res.Err != nil || count != n {
+			t.Fatalf("got %d lines, result %+v, error %v", count, res, err)
 		}
 	})
 
@@ -217,8 +225,8 @@ func TestFastOutput(t *testing.T) {
 		if err != nil || res.ExitCode != 0 {
 			t.Fatalf("err = %v, result %+v", err, res)
 		}
-		if n := strings.Count(string(out), "line"); n != n {
-			t.Errorf("output has %d lines", n)
+		if got := strings.Count(string(out), "line"); got != n {
+			t.Errorf("output has %d lines, want %d", got, n)
 		}
 	})
 }

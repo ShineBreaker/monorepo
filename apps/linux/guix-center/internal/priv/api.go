@@ -60,7 +60,3 @@ func Helper() string { return helperPath() }
 func (c *Client) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
 	return c.run(ctx, req, out)
 }
-
-// polkitUnusable tells whether pkexec's stderr means polkit cannot be
-// used at all, as against the user having cancelled the dialog.
-func polkitUnusable(stderr string) bool { return pkKindOf(stderr) == pkUnusable }

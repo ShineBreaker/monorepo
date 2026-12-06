@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,11 +46,13 @@ type job struct {
 	title   string
 	logPath string
 
-	mu      sync.Mutex
-	log     *os.File
-	tail    []string
-	tap     func(Line, bool) // Run's private consumer of every line, nil for Start
-	dropped atomic.Int64
+	mu       sync.Mutex // process lifecycle
+	outputMu sync.Mutex // serializes the two output streams
+	log      *os.File
+	tail     []string
+	nextTail int              // oldest slot once the tail is full
+	tap      func(Line, bool) // synchronous consumer of every line, nil for Start
+	dropped  atomic.Int64
 
 	lines     chan Line
 	done      chan Result
@@ -206,14 +209,11 @@ func (j *job) finish(cmd *exec.Cmd, waitErr error) {
 	}
 	if res.Err != nil {
 		j.log.WriteString(res.Err.Error() + "\n")
-		j.tail = append(j.tail, res.Err.Error())
+		j.remember(res.Err.Error())
 	}
 	fmt.Fprintf(j.log, "# exit %d %s\n", code, time.Now().Format(time.RFC3339))
 	j.log.Close()
-	if n := len(j.tail) - tailSize; n > 0 {
-		j.tail = append([]string(nil), j.tail[n:]...)
-	}
-	res.Tail = j.tail
+	res.Tail = slices.Concat(j.tail[j.nextTail:], j.tail[:j.nextTail])
 	j.mu.Unlock()
 
 	j.done <- res
@@ -252,20 +252,32 @@ func (j *job) interrupt(cause error) {
 
 // emit is called by the stream writers with every complete line.
 func (j *job) emit(l Line, nl bool) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+	j.outputMu.Lock()
+	defer j.outputMu.Unlock()
 	if j.log != nil {
 		j.log.WriteString(l.Text + "\n") // the log keeps everything; a write error cannot be reported usefully
 	}
-	j.tail = append(j.tail, l.Text)
-	j.pushLocked(l)
-	if j.tap != nil {
+	j.remember(l.Text)
+	if j.tap == nil {
+		j.pushLocked(l)
+	} else {
 		j.tap(l, nl)
 	}
 }
 
+// remember keeps the last tailSize lines in a circular buffer. finish
+// also calls it after both stream writers have stopped.
+func (j *job) remember(line string) {
+	if len(j.tail) < tailSize {
+		j.tail = append(j.tail, line)
+		return
+	}
+	j.tail[j.nextTail] = line
+	j.nextTail = (j.nextTail + 1) % tailSize
+}
+
 // pushLocked queues a line for the interface, dropping the oldest ones
-// while the queue is full. The caller holds mu.
+// while the queue is full. The caller holds outputMu.
 func (j *job) pushLocked(l Line) {
 	for {
 		select {
@@ -457,8 +469,6 @@ func (r *Runner) run(ctx context.Context, spec Job) ([]byte, Result, error) {
 		return nil, Result{}, err
 	}
 	res := <-h.Done
-	for range h.Lines {
-	}
 	if res.Err != nil {
 		return out.Bytes(), res, res.Err
 	}

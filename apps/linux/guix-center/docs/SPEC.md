@@ -337,7 +337,7 @@ flowchart LR
 | `internal/catalog` | 在线目录客户端、缓存、Texinfo 去标记 |
 | `internal/channeldb` | 本地频道 checkout 索引：发现、URL 匹配、包、服务、字段解析、JSON 缓存与搜索 |
 | `internal/deploy` | 管线、两代 diff、Git 操作、git 对象库快照历史 |
-| `internal/exec` | 作业运行器：流式输出、取消、日志落盘 |
+| `internal/exec` | 作业运行器，完整日志落盘，内存保留末 50 行。部署和认证逐行消费完整输出，取消经作业上下文 |
 | `internal/priv` | polkit 客户端、密码框兜底、白名单 |
 | `internal/plugin` | 插件发现、声明解析、scan 与动作调用 |
 | `internal/guixstate` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |

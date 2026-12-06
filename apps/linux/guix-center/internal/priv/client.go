@@ -106,23 +106,24 @@ func (c *Client) polkit(ctx context.Context, argv []string, helper, file string,
 		res.Err = e
 		return res, e
 	}
+	var diag diagnostics
 	r, err := stream(ctx, out, exec.Job{
 		Title: "pkexec " + filepath.Base(argv[0]),
 		Argv:  []string{pkexec, "--disable-internal-agent", helper, helperRun, file},
-	})
+	}, diag.observePk)
 	if err != nil {
 		res.Err = err
 		return res, err
 	}
-	if r.err != nil {
-		res.Err = r.err
-		return res, r.err
+	if r.Err != nil {
+		res.Err = r.Err
+		return res, r.Err
 	}
-	res.ExitCode = r.code
-	if r.code == 0 {
+	res.ExitCode = r.ExitCode
+	if r.ExitCode == 0 {
 		return res, nil
 	}
-	kind, reason := classifyPkexec(r.code, strings.Join(r.stderr, "\n"))
+	kind, reason := diag.polkit(r.ExitCode)
 	switch kind {
 	case pkDenied:
 		e := fmt.Errorf("%w: %s", errs.ErrElevationDenied, reason)
@@ -133,7 +134,7 @@ func (c *Client) polkit(ctx context.Context, argv []string, helper, file string,
 		res.Err = e
 		return res, e
 	}
-	return res, fmt.Errorf("%s 以退出码 %d 结束", helperName, r.code)
+	return res, fmt.Errorf("%s 以退出码 %d 结束", helperName, r.ExitCode)
 }
 
 // password runs the helper through sudo. A sudo credential that is
@@ -167,7 +168,8 @@ func (c *Client) password(ctx context.Context, argv []string, helper, file, sudo
 			job.Argv = []string{sudo, "-S", "-p", "", "--", helper, helperRun, file}
 			job.Stdin = newSecret(pw)
 		}
-		r, err := stream(ctx, out, job)
+		var diag diagnostics
+		r, err := stream(ctx, out, job, diag.observeSudo)
 		if secret, ok := job.Stdin.(*secret); ok {
 			secret.wipe()
 		}
@@ -175,15 +177,15 @@ func (c *Client) password(ctx context.Context, argv []string, helper, file, sudo
 			res.Err = err
 			return res, err
 		}
-		if r.err != nil {
-			res.Err = r.err
-			return res, r.err
+		if r.Err != nil {
+			res.Err = r.Err
+			return res, r.Err
 		}
-		res.ExitCode = r.code
-		if r.code == 0 {
+		res.ExitCode = r.ExitCode
+		if r.ExitCode == 0 {
 			return res, nil
 		}
-		kind, text := classifySudo(r.code, strings.Join(r.stderr, "\n"))
+		kind, text := diag.password(r.ExitCode)
 		switch kind {
 		case sudoNeedsPassword:
 			if given > 0 {
@@ -201,29 +203,14 @@ func (c *Client) password(ctx context.Context, argv []string, helper, file, sudo
 	}
 }
 
-// stream is one job whose lines go to out; it returns the exit code,
-// the stderr lines and the runner's error (cancellation, start failure).
-type streamResult struct {
-	code   int
-	stderr []string
-	err    error
-}
-
-func stream(ctx context.Context, out io.Writer, job exec.Job) (*streamResult, error) {
-	h, err := (&exec.Runner{}).Start(ctx, job)
-	if err != nil {
-		return nil, err
-	}
-	r := &streamResult{code: -1}
-	for l := range h.Lines {
-		fmt.Fprintln(out, l.Text)
-		if l.Stream == "err" {
-			r.stderr = append(r.stderr, l.Text)
+// stream publishes every line and feeds stderr to the authentication classifier.
+func stream(ctx context.Context, out io.Writer, job exec.Job, observe func(string)) (exec.Result, error) {
+	return (&exec.Runner{}).Stream(ctx, job, func(line exec.Line) {
+		if line.Stream == "err" {
+			observe(line.Text)
 		}
-	}
-	res := <-h.Done
-	r.code, r.err = res.ExitCode, res.Err
-	return r, nil
+		fmt.Fprintln(out, line.Text)
+	})
 }
 
 // writeRequest writes the request as JSON into a private file of the

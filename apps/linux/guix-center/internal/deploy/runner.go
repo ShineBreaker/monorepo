@@ -95,15 +95,11 @@ func (a *Adapter) Run(ctx context.Context, title, dir string, argv []string) (Ou
 		err := errors.New("空命令")
 		return Outcome{Err: err}, err
 	}
-	handle, err := a.exec.Start(ctx, exec.Job{Title: title, Dir: dir, Argv: argv, Env: a.Env})
+	result, err := a.exec.Stream(ctx, exec.Job{Title: title, Dir: dir, Argv: argv, Env: a.Env}, a.write)
 	if err != nil {
 		out := Outcome{Err: err, Seconds: time.Since(start)}
 		return out, err
 	}
-	for line := range handle.Lines {
-		a.write(line)
-	}
-	result := <-handle.Done
 	out := Outcome{
 		ExitCode: result.ExitCode,
 		Err:      result.Err,
