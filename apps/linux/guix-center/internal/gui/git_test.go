@@ -41,6 +41,12 @@ func TestGitPanelActsOnDisplayedFileAndIndex(t *testing.T) {
 		}
 	}
 	core := app.New()
+	committed := make(chan error, 1)
+	core.Notify = func(e app.Event) {
+		if e.Kind == app.JobDone {
+			committed <- e.Err
+		}
+	}
 	defer core.WaitIdle()
 	if err := core.Open(root); err != nil {
 		t.Fatal(err)
@@ -120,9 +126,14 @@ func TestGitPanelActsOnDisplayedFileAndIndex(t *testing.T) {
 	write("keep-unstaged")
 	s.deploy.commitMsg = "save reviewed index"
 	click(locales.ActionCommit())
+	if jobs := core.Jobs(); len(jobs) != 1 {
+		t.Fatalf("commit jobs = %d, want 1", len(jobs))
+	}
+	if err := <-committed; err != nil {
+		t.Fatal(err)
+	}
 	data, err := exec.Command("git", "-C", root, "show", "HEAD:config.scm").Output()
 	if err != nil || !strings.Contains(string(data), "initial") {
 		t.Fatalf("commit took working tree instead of index: %q, %v", data, err)
 	}
-
 }
