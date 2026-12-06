@@ -309,7 +309,7 @@ func (m *Model) literalDefine(rel, name string) (string, bool) {
 			return "", false
 		}
 		for _, form := range f.Src.Root.Forms() {
-			got, ok := defineName(form)
+			got, ok := form.DefineName()
 			if !ok || got != name {
 				continue
 			}
@@ -391,7 +391,7 @@ func findEnvironments(m *Model) []*environment {
 // environmentForm recognizes direct records and top-level definitions.
 func environmentForm(file string, form *sexp.Node) *environment {
 	value := form
-	name, defined := defineName(form)
+	name, defined := form.DefineName()
 	if defined {
 		value = valueOf(form)
 	}
@@ -409,32 +409,6 @@ func environmentForm(file string, form *sexp.Node) *environment {
 		env.defineNode = form
 	}
 	return env
-}
-
-func defineName(n *sexp.Node) (string, bool) {
-	if n == nil || n.Kind != sexp.List {
-		return "", false
-	}
-	switch n.Head() {
-	case "define", "define*", "define-public", "define-syntax":
-	default:
-		return "", false
-	}
-	forms := n.Forms()
-	if len(forms) < 2 {
-		return "", false
-	}
-	target := forms[1]
-	if target.Kind == sexp.Symbol {
-		return target.Text, true
-	}
-	if target.Kind == sexp.List {
-		head := target.Forms()
-		if len(head) > 0 && head[0].Kind == sexp.Symbol {
-			return head[0].Text, true
-		}
-	}
-	return "", false
 }
 
 func environmentField(env *environment, head string) *sexp.Node {

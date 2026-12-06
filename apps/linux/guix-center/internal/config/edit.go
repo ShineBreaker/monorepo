@@ -935,7 +935,7 @@ func ensureUseModules(src []byte, module []string) ([]byte, error) {
 		if form.IsList("use-modules") {
 			useModules = append(useModules, form)
 		}
-		if _, ok := defineName(form); ok && firstDefine == nil {
+		if _, ok := form.DefineName(); ok && firstDefine == nil {
 			firstDefine = form
 		}
 	}

@@ -22,7 +22,7 @@ func inferCollections(m *Model, envs []*environment) {
 		}
 		var fileCols []*Collection
 		for _, form := range f.Src.Root.Forms() {
-			name, ok := defineName(form)
+			name, ok := form.DefineName()
 			if !ok {
 				continue
 			}

@@ -552,7 +552,7 @@ func ensureLoad(data []byte, rel string) ([]byte, error) {
 				lastLoad = form
 			}
 		}
-		if _, ok := defineName(form); consumer == nil && (ok || environmentForm("", form) != nil) {
+		if _, ok := form.DefineName(); consumer == nil && (ok || environmentForm("", form) != nil) {
 			consumer = form
 		}
 	}

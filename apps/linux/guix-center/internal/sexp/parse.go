@@ -662,7 +662,7 @@ func defineOf(n *Node, name string) *Node {
 		return nil
 	}
 	for _, c := range formsOf(n) {
-		if got, ok := defineName(c); ok && got == name {
+		if got, ok := c.DefineName(); ok && got == name {
 			return c
 		}
 	}
@@ -676,36 +676,11 @@ func definesOf(n *Node) []string {
 	}
 	var names []string
 	for _, c := range formsOf(n) {
-		if name, ok := defineName(c); ok {
+		if name, ok := c.DefineName(); ok {
 			names = append(names, name)
 		}
 	}
 	return names
-}
-
-func defineName(n *Node) (string, bool) {
-	if n == nil || n.Kind != List {
-		return "", false
-	}
-	switch headOf(n) {
-	case "define", "define*", "define-public", "define-syntax":
-	default:
-		return "", false
-	}
-	forms := formsOf(n)
-	if len(forms) < 2 {
-		return "", false
-	}
-	target := forms[1]
-	if target.Kind == Symbol {
-		return target.Text, true
-	}
-	if target.Kind == List {
-		if head := formsOf(target); len(head) > 0 && head[0].Kind == Symbol {
-			return head[0].Text, true
-		}
-	}
-	return "", false
 }
 
 // Value is the string content of a String node, escapes resolved.

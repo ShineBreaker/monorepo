@@ -161,7 +161,7 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		ownOld := false
 		targetForm := false
 		for _, form := range src.Root.Forms() {
-			name, ok := defineName(form)
+			name, ok := form.DefineName()
 			if !ok {
 				continue
 			}
@@ -209,7 +209,7 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		}
 		loaded := m.Files[rel] != nil
 		for _, form := range src.Root.Forms() {
-			if name, ok := defineName(form); ok && name == oldName && rel == targetRel {
+			if name, ok := form.DefineName(); ok && name == oldName && rel == targetRel {
 				// The define name itself was added above; only walk its value.
 				forms := form.Forms()
 				for _, child := range forms[2:] {

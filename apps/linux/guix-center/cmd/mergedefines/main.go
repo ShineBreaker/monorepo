@@ -160,24 +160,13 @@ func topDefine(root *sexp.Node, name string) *sexp.Node {
 		if child.Kind != sexp.List {
 			continue
 		}
-		vals := dataChildren(child)
+		vals := child.Forms()
 		if len(vals) >= 2 && vals[0].Kind == sexp.Symbol && vals[0].Text == "define" &&
 			vals[1].Kind == sexp.Symbol && vals[1].Text == name {
 			return child
 		}
 	}
 	return nil
-}
-
-// dataChildren is the node's children without whitespace and comments.
-func dataChildren(node *sexp.Node) []*sexp.Node {
-	var out []*sexp.Node
-	for _, c := range node.Children {
-		if c.Kind != sexp.Whitespace && c.Kind != sexp.Comment {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 // docBlock returns the contiguous ;; lines directly above node (the
@@ -238,27 +227,9 @@ func docBlock(data []byte, root, node *sexp.Node) (lines []string, start, end in
 // bodyList returns the (list …) node that forms the define's value, or
 // nil when the body is a computed block.
 func bodyList(def *sexp.Node) *sexp.Node {
-	// children: define NAME value ; skip whitespace
-	var vals []*sexp.Node
-	for _, c := range def.Children {
-		if c.Kind == sexp.Whitespace || c.Kind == sexp.Comment {
-			continue
-		}
-		vals = append(vals, c)
-	}
-	if len(vals) < 3 {
-		return nil
-	}
-	body := vals[2]
-	if body.Kind == sexp.List && len(body.Children) > 0 {
-		for _, c := range body.Children {
-			if c.Kind == sexp.Symbol && c.Text == "list" {
-				return body
-			}
-			if c.Kind != sexp.Whitespace && c.Kind != sexp.Comment {
-				return nil
-			}
-		}
+	forms := def.Forms()
+	if len(forms) == 3 && forms[2].IsList("list") {
+		return forms[2]
 	}
 	return nil
 }
@@ -270,7 +241,7 @@ func bodyList(def *sexp.Node) *sexp.Node {
 // argument (wrap=true), which preserves the original assembly order
 // exactly. Anything else fails closed.
 func insertionPoint(def *sexp.Node) (node *sexp.Node, wrap bool) {
-	vals := dataChildren(def)
+	vals := def.Forms()
 	if len(vals) < 3 {
 		return nil, false
 	}
@@ -279,7 +250,7 @@ func insertionPoint(def *sexp.Node) (node *sexp.Node, wrap bool) {
 		if cur.Kind != sexp.List {
 			return nil, false
 		}
-		inner := dataChildren(cur)
+		inner := cur.Forms()
 		if len(inner) == 0 {
 			return nil, false
 		}
@@ -292,11 +263,8 @@ func insertionPoint(def *sexp.Node) (node *sexp.Node, wrap bool) {
 			return cur, false
 		case "append":
 			last := inner[len(inner)-1]
-			if last.Kind == sexp.List {
-				linner := dataChildren(last)
-				if len(linner) > 0 && linner[0].Kind == sexp.Symbol && linner[0].Text == "list" {
-					return last, false
-				}
+			if last.IsList("list") {
+				return last, false
 			}
 			return cur, true
 		case "let", "let*":
@@ -422,7 +390,7 @@ func mergeFile(repo string, spec fileSpec) ([]byte, error) {
 		}
 		// 重命名。
 		if spec.RenameFrom != spec.Target {
-			nameNode := dataChildren(targetDef)[1]
+			nameNode := targetDef.Forms()[1]
 			edits = append(edits, edit{nameNode.Start, nameNode.End, []byte(spec.Target)})
 		}
 		// 在插入点闭括号前写入各 chunk；wrap 时新起一个 (list …) 包裹，

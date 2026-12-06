@@ -218,7 +218,7 @@ func findDefineValue(data []byte, name string) (*sexp.Node, error) {
 		return nil, err
 	}
 	for _, form := range src.Root.Forms() {
-		got, ok := defineName(form)
+		got, ok := form.DefineName()
 		if ok && got == name {
 			value := valueOf(form)
 			if value == nil {

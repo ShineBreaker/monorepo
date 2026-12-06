@@ -92,7 +92,7 @@ func SnippetDefineName(text string) (string, error) {
 	if forms[0].Kind != sexp.List || forms[0].Head() != "define" {
 		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
 	}
-	name, ok := defineName(forms[0])
+	name, ok := forms[0].DefineName()
 	if !ok {
 		return "", fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
 	}
@@ -117,7 +117,7 @@ func validateSnapshot(text, define string) error {
 	if forms[0].Kind != sexp.List || forms[0].Head() != "define" {
 		return fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
 	}
-	name, ok := defineName(forms[0])
+	name, ok := forms[0].DefineName()
 	if !ok {
 		return fmt.Errorf("片段的头不是 define: %w", errs.ErrValidation)
 	}

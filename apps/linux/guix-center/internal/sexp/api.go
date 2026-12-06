@@ -84,6 +84,32 @@ func (n *Node) Find(path ...string) *Node { return findPath(n, path...) }
 // Define returns the top-level (define name …) of a File node.
 func (n *Node) Define(name string) *Node { return defineOf(n, name) }
 
+// DefineName returns the declared symbol of a variable, procedure or syntax definition.
+func (n *Node) DefineName() (string, bool) {
+	if n == nil || n.Kind != List {
+		return "", false
+	}
+	switch headOf(n) {
+	case "define", "define*", "define-public", "define-syntax":
+	default:
+		return "", false
+	}
+	forms := formsOf(n)
+	if len(forms) < 2 {
+		return "", false
+	}
+	target := forms[1]
+	if target.Kind == Symbol {
+		return target.Text, true
+	}
+	if target.Kind == List {
+		if head := formsOf(target); len(head) > 0 && head[0].Kind == Symbol {
+			return head[0].Text, true
+		}
+	}
+	return "", false
+}
+
 // Defines lists the names of a File node's top-level defines, in order.
 func (n *Node) Defines() []string { return definesOf(n) }
 
