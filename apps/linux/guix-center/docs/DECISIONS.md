@@ -38,7 +38,7 @@
 
 ## A-18 集合类型推断：包集合的锚点
 
-包集合的唯一锚点是 `specifications->packages` / `specifications->manifest`；define 只是分组，不是类型声明。`(append …)` 里的裸字符串与未解析符号，只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 头）且字符串是规格形态（无空格，无 `=`、`/`、`:`）时才算包，否则落字符串清单。
+包集合由规格调用或受限的命名约定识别。复数规格清单、单数 `specification->package` 与包变量的写入规则见 [SPEC §4](SPEC.md)。define 只负责分组。
 
 理由：内核参数与固件这类裸数据混进包集合后，界面会把它们渲染成包卡片，用户在软件页看到 `nowatchdog`。类型判断看锚点与命名约定，不看元素的字面形状。
 

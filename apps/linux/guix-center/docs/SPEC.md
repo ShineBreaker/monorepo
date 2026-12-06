@@ -90,6 +90,7 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 | 形状 | 识别为 | 默认标签 | 可做的编辑 |
 |---|---|---|---|
 | `(specifications->packages '("a" …))` / `(specifications->manifest '(...))`，无论写成顶层 define 的值、`operating-system` 的 `packages` 字段，还是 `(append …)` 的一个参数 | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删包规格（新规格插进引号列表末尾）；保留 `;; 分类` 注释分组 |
+| `(list (specification->package "a") …)`，可作为 `append` 参数 | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 在同一列表中追加单数规格调用，支持包名与版本 |
 | `(list pkg …)` 或 `(append (list "a" …) …)` 里裸字符串与未解析符号，且 define 名以 `-packages` 结尾（或字段就是 `packages`），字符串还得是规格形态：无空格、无 `=`、无 `/`、无 `:` | **包集合** | 变量名去 `%` 与 `-packages` 后缀 | 增删包规格；保留 `;; 分类` 注释分组 |
 | `(list (service …) …)`，或 `(append (list (service …)) …)` 里字面 `(list …)` 元素为 `(service …)` / `(simple-service …)` | **服务集合** | 变量名 | 整条启停（整段注释）；向字面列表追加新服务 |
 | 顶层 define 值为 `(map (lambda (x) (service …)) '("a" …))`：lambda 体是 `(service …)` 或 `(file-system …)`，清单是字面 `(list …)` 或 `'(…)` | **循环生成集合** | 变量名 | 模板字段一次改全部实例；实例清单增删；循环变量位只读 |
@@ -109,7 +110,7 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 
 所有编辑都是对字节区间的最小替换，不重新序列化；写后括号平衡与 round-trip 校验；形状不符就拒绝并引导到源码编辑。
 
-包集合的规格锚点是 `specifications->packages` / `specifications->manifest` 的引号数据列表；收敛后的写法把替换包变量并列在同一 `(append …)` 里，如 `(append (specifications->packages '("a")) (list my-fix))`。`AddPackage` 总是把带引号的规格插进规格锚点的引号列表末尾，没有规格锚点才落 `(list …)` 变量锚点；替换包变量在界面里带「定制包变量」徽标，详情跳到集合的源码片段。`(append …)` 里的裸字符串与未解析符号只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 这个头）且字符串是规格形态时才算包；其余落字符串清单，不进包集合，也不渲染成包卡片。变量引用的判定不依赖频道索引：符号不以 `%` 开头、符合规格形态且本仓库没有同名 define 时按频道包名处理，否则是包变量。
+包集合的规格锚点是 `specifications->packages` / `specifications->manifest` 的引号数据列表；收敛后的写法把替换包变量并列在同一 `(append …)` 里，如 `(append (specifications->packages '("a")) (list my-fix))`。`AddPackage` 优先插入复数规格清单的引号列表。没有复数锚点时按实际落点的表示追加，单数查找列表保留 `specification->package` 调用，包变量列表追加变量；替换包变量在界面里带「定制包变量」徽标，详情跳到集合的源码片段。`(append …)` 里的裸字符串与未解析符号只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 这个头）且字符串是规格形态时才算包；其余落字符串清单，不进包集合，也不渲染成包卡片。变量引用的判定不依赖频道索引：符号不以 `%` 开头、符合规格形态且本仓库没有同名 define 时按频道包名处理，否则是包变量。
 
 复合值的模型：`Field.Append` 为真，`Field.Anchors` 按文档顺序给出每个参数；`Editable` 标出可编辑的纯 `(list …)` 与 `specifications->packages` 的引号列表，变量引用与嵌套的 `(append …)` 只读。`ListInsert(fieldID, anchor, item)` 在锚定列表的右括号前插入一个条目，缩进跟随现有元素；`ListRemove(fieldID, anchor, item)` 删除第 `item` 项。`(cons …)` / `(cons* …)` 只有一个锚点，即尾部之前的逐项元素；删掉唯一一项时整条链折叠为尾部表达式。集合本身是 `(append …)` 时，`AddPackage` 落进规格锚点、`AddService` 落进最后一个可编辑的 `(list …)`，`RemoveItem` 从条目所在的列表删除。
 
