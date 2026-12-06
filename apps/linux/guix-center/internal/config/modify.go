@@ -161,123 +161,74 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 	if checkout == "" {
 		return nil
 	}
-	var types []ImplicitService
-	if base == "%base-services" {
-		types = scanBaseServicesFile(filepath.Join(checkout, "gnu", "services", "base.scm"))
-	} else {
-		types = scanDesktopServicesFile(filepath.Join(checkout, "gnu", "services", "desktop.scm"))
-		types = append(types, scanBaseServicesFile(filepath.Join(checkout, "gnu", "services", "base.scm"))...)
+	dir := filepath.Join(checkout, "gnu", "services")
+	var entries []ImplicitService
+	if base == "%desktop-services" {
+		src, def := implicitDefinition(filepath.Join(dir, "desktop.scm"), "desktop-services-for-system")
+		forms := def.Forms()
+		if len(forms) < 3 || (def.Head() != "define*" && def.Head() != "define" && def.Head() != "define-public") || forms[1].Kind != sexp.List {
+			return nil
+		}
+		body := forms[len(forms)-1]
+		if body.Kind != sexp.List || body.Prefix != "" {
+			return nil
+		}
+		args := body.Forms()
+		switch body.Head() {
+		case "list":
+			return implicitEntries(src, args[1:])
+		case "cons", "cons*":
+			if len(args) < 2 || (body.Head() == "cons" && len(args) != 3) {
+				return nil
+			}
+			tail := args[len(args)-1]
+			entries = implicitEntries(src, args[1:len(args)-1])
+			if tail.Kind != sexp.Symbol || tail.Text != "%base-services" {
+				return append(entries, ImplicitService{TypeName: "?", Note: "未解析形状"})
+			}
+		default:
+			return nil
+		}
 	}
-	return types
+
+	src, def := implicitDefinition(filepath.Join(dir, "base.scm"), "%base-services")
+	_, value := def.VariableDefinition()
+	if !value.IsList("list") || value.Prefix != "" {
+		return entries
+	}
+	return append(entries, implicitEntries(src, value.Forms()[1:])...)
 }
 
-// scanBaseServicesFile lists the service types of the (list …) value of
-// %base-services. The list is plain data in every channel so far; a
-// different shape yields nothing rather than a guess.
-func scanBaseServicesFile(path string) []ImplicitService {
+// implicitDefinition reads one top-level definition in the locked checkout.
+func implicitDefinition(path, name string) (*sexp.Source, *sexp.Node) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	src, err := sexp.Parse(data)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	def := src.Root.Define("%base-services")
-	if def == nil {
-		return nil
-	}
-	value := defineValue(def)
-	list := unwrapList(value)
-	if list == nil {
-		return nil
-	}
-	return scanImplicitList(list)
+	return src, src.Root.Define(name)
 }
 
-// scanDesktopServicesFile lists the service types of the body of
-// desktop-services-for-system: a (cons* …) construction whose tail is
-// %base-services. Conditional entries carry their branch condition; a
-// form that is not a service entry keeps the enumeration incomplete but
-// honest, one Unparsed note per shape.
-func scanDesktopServicesFile(path string) []ImplicitService {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		return nil
-	}
-	var body *sexp.Node
-	for _, node := range src.Root.Forms() {
-		if node.Kind != sexp.List {
-			continue
-		}
-		head := node.Head()
-		if head != "define*" && head != "define" {
-			continue
-		}
-		forms := node.Forms()
-		if len(forms) < 3 {
-			continue
-		}
-		sig := forms[1]
-		if sig.Kind != sexp.List || len(sig.Forms()) == 0 || sig.Forms()[0].Text != "desktop-services-for-system" {
-			continue
-		}
-		body = forms[len(forms)-1]
-	}
-	if body == nil {
-		return nil
-	}
-	list := unwrapList(body)
-	if list == nil {
-		return nil
-	}
-	return scanImplicitCons(list)
-}
-
-// scanImplicitList reads the elements of a (list …) or quoted list of
-// service entries.
-func scanImplicitList(list *sexp.Node) []ImplicitService {
+func implicitEntries(src *sexp.Source, items []*sexp.Node) []ImplicitService {
 	var out []ImplicitService
-	for _, item := range dataNodes(list) {
-		out = append(out, implicitEntry(item))
-	}
-	return out
-}
-
-// scanImplicitCons reads a (cons* …) construction: every argument but
-// the last is an entry, the last is the tail list's variable.
-func scanImplicitCons(list *sexp.Node) []ImplicitService {
-	if list.Head() != "cons*" && list.Head() != "cons" {
-		return scanImplicitList(list)
-	}
-	args := dataNodes(list)
-	if len(args) == 0 {
-		return nil
-	}
-	entries := args
-	if list.Head() == "cons*" {
-		entries = args[:len(args)-1]
-	}
-	var out []ImplicitService
-	for _, item := range entries {
-		out = append(out, implicitEntry(item))
+	for _, item := range items {
+		out = append(out, implicitEntry(src, item))
 	}
 	return out
 }
 
 // implicitEntry reads one construction argument: a plain (service TYPE …)
 // entry, a simple-service, a module-level variable, or a conditional.
-func implicitEntry(item *sexp.Node) ImplicitService {
+func implicitEntry(src *sexp.Source, item *sexp.Node) ImplicitService {
 	if item.Kind == sexp.Symbol {
 		// 模块级变量（polkit-wheel-service 等）：内容在同文件别处，
 		// 不展开，名字照实列出。
 		return ImplicitService{TypeName: item.Text, Note: "变量"}
 	}
-	if item.Kind != sexp.List {
+	if item.Kind != sexp.List || item.Prefix != "" {
 		return ImplicitService{TypeName: "?", Note: "未解析形状"}
 	}
 	switch item.Head() {
@@ -296,39 +247,14 @@ func implicitEntry(item *sexp.Node) ImplicitService {
 		return ImplicitService{TypeName: "?", Note: "未解析形状"}
 	case "if":
 		forms := item.Forms()
-		if len(forms) >= 3 {
-			cond := implicitCondText(forms[1])
+		if len(forms) == 3 || len(forms) == 4 {
+			cond := string(src.Data[forms[1].Start:forms[1].End])
 			var names []string
 			for _, branch := range forms[2:] {
-				if s := implicitEntry(branch); s.TypeName != "?" {
-					names = append(names, s.TypeName)
-				}
+				names = append(names, implicitEntry(src, branch).TypeName)
 			}
 			return ImplicitService{TypeName: strings.Join(names, "/"), Note: "条件分支: " + cond}
 		}
 	}
 	return ImplicitService{TypeName: "?", Note: "未解析形状"}
-}
-
-// implicitCondText renders a condition form compactly, as
-// (target-64bit? system).
-func implicitCondText(n *sexp.Node) string {
-	if n.Kind == sexp.List {
-		parts := make([]string, 0, len(n.Forms()))
-		for _, f := range n.Forms() {
-			parts = append(parts, f.Text)
-		}
-		return "(" + strings.Join(parts, " ") + ")"
-	}
-	return n.Text
-}
-
-// defineValue returns the value form of a define node: the third form of
-// (define NAME VALUE), or the body tail of (define (NAME ARGS…) BODY).
-func defineValue(def *sexp.Node) *sexp.Node {
-	forms := def.Forms()
-	if len(forms) < 3 {
-		return nil
-	}
-	return forms[len(forms)-1]
 }

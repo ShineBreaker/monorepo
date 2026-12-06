@@ -72,7 +72,7 @@
 
 `(modify-services BASE CLAUSE…)` define 建模为独立集合类型，编辑面是子句而不是条目：`(delete TYPE)` 子句的逆操作是恢复，一键恢复就是从源码删掉这行 delete（最小字节删除），类型回到隐式基准集合，与「在即启用，不在即没有」同一精神；`(TYPE config => VALUE)` 子句的普通记录构造器按服务条目的字段规则内联编辑，非记录形状只读走代码片段。子句形状不在词表内整个 define 拒收：半解析比不解析更危险，界面会漏掉它认不出的子句。
 
-隐式基准（`%base-services`、`%desktop-services`）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：`%base-services` 是静态 list，`desktop-services-for-system` 的 cons* 主体逐参数读取，架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
+隐式基准（`%base-services`、`%desktop-services`）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：`%base-services` 是静态 list，`desktop-services-for-system` 的 list、cons、cons* 主体逐参数读取。只有 cons 或 cons* 的尾项是 `%base-services` 时才展开基础服务，其他尾项标为未解析。架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
 
 频道索引与隐式基准共用 channeldb 的 checkout 根目录。在 Linux 上取当前用户缓存目录下的 `guix/checkouts`，遵循 `XDG_CACHE_HOME`。隐式基准按提交号读取 `.git/HEAD`、松散或打包引用。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels` / `Repo.Lock`），本机的频道文件在 `source/`。
 
