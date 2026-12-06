@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
@@ -154,34 +155,9 @@ func writeBundle(dir, name string, content []byte) (string, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(abs, "."+name+".tmp-*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	remove := true
-	defer func() {
-		tmp.Close()
-		if remove {
-			os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return "", err
-	}
-	if _, err := tmp.Write(content); err != nil {
-		return "", err
-	}
-	if err := tmp.Sync(); err != nil {
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
 	target := filepath.Join(abs, name)
-	if err := os.Rename(tmpName, target); err != nil {
+	if err := atomicfile.WriteFile(target, content, 0o600); err != nil {
 		return "", err
 	}
-	remove = false
 	return target, nil
 }

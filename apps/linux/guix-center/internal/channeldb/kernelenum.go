@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 )
 
 // 内核候选的事实枚举。静态索引看不到宏展开与别名定义的包
@@ -127,12 +129,8 @@ func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string)
 	if err != nil {
 		return nil, err
 	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := atomicfile.WriteFile(target, data, 0o644); err != nil {
 		return nil, fmt.Errorf("写内核缓存: %w", err)
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		return nil, fmt.Errorf("落盘内核缓存: %w", err)
 	}
 	return kernels, nil
 }
@@ -146,12 +144,8 @@ func writeKernelScript(cacheDir string) (string, error) {
 	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, kernelEnumScript) {
 		return target, nil
 	}
-	tmp := target + ".tmp"
-	if err := os.WriteFile(tmp, kernelEnumScript, 0o644); err != nil {
+	if err := atomicfile.WriteFile(target, kernelEnumScript, 0o644); err != nil {
 		return "", fmt.Errorf("写内核枚举脚本: %w", err)
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		return "", fmt.Errorf("落盘内核枚举脚本: %w", err)
 	}
 	return target, nil
 }

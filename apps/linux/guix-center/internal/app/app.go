@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
@@ -92,11 +93,7 @@ func (a *App) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteFile(path, data, 0o600)
 }
 
 // Repo returns the opened repository, nil before Open.

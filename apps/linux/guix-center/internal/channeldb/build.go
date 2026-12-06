@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -337,26 +339,9 @@ func loadAnyIndex(path string) (*Index, bool) {
 }
 
 func writeIndex(path string, idx *Index) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".index-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建索引临时文件: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	enc := json.NewEncoder(tmp)
-	if err := enc.Encode(idx); err != nil {
-		tmp.Close()
-		return fmt.Errorf("编码索引: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("写入索引: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("替换索引文件: %w", err)
-	}
-	return nil
+	return atomicfile.Write(path, 0o600, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(idx)
+	})
 }
 
 func cleanupOld(cacheDir, url, target string) {

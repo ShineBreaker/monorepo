@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
@@ -77,7 +78,10 @@ func writeChanges(repo *Repo, changes []Change, expected map[string][32]byte) er
 		plans = append(plans, writePlan{rel: rel, abs: abs, data: change.New})
 	}
 	for _, plan := range plans {
-		if err := atomicWrite(plan.abs, plan.data); err != nil {
+		if err := os.MkdirAll(filepath.Dir(plan.abs), 0o755); err != nil {
+			return err
+		}
+		if err := atomicfile.WriteFile(plan.abs, plan.data, 0o600); err != nil {
 			return fmt.Errorf("%s: %w", plan.rel, err)
 		}
 	}
@@ -93,40 +97,4 @@ func cleanChangePath(path string) (string, error) {
 		return "", fmt.Errorf("文件路径 %q 在仓库之外: %w", path, errs.ErrValidation)
 	}
 	return rel, nil
-}
-
-func atomicWrite(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	remove := true
-	defer func() {
-		tmp.Close()
-		if remove {
-			os.Remove(name)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		return err
-	}
-	remove = false
-	return nil
 }

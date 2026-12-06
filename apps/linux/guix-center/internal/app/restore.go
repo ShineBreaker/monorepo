@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
@@ -118,7 +119,11 @@ func (a *App) RestoreTo(hash string) error {
 	}
 
 	for _, w := range writes {
-		if err := writeFileAtomic(filepath.Join(m.Repo.Root, filepath.FromSlash(w.path)), w.data); err != nil {
+		path := filepath.Join(m.Repo.Root, filepath.FromSlash(w.path))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+		if err := atomicfile.WriteFile(path, w.data, 0o600); err != nil {
 			return fmt.Errorf("写入 %s: %w", w.path, err)
 		}
 	}
@@ -163,32 +168,6 @@ func restoreSummary(ctx context.Context, g deploy.Git, hash string) string {
 		}
 	}
 	return fmt.Sprintf("恢复到 %s", hash)
-}
-
-// writeFileAtomic 是同目录临时文件加 rename 的最小原子写。
-func writeFileAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
-	return nil
 }
 
 // strictBaseline 是恢复的基线纪律：工作区状态与链端不一致时补进链，

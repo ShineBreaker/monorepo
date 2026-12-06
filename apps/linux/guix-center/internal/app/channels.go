@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
@@ -87,7 +88,7 @@ func (a *App) LockChannels() error {
 			slices.Sort(files)
 		}
 		a.ensureBaseline(m, files)
-		if err := writeFileAtomic(abs, out); err != nil {
+		if err := atomicfile.WriteFile(abs, out, 0o600); err != nil {
 			return fmt.Errorf("写入 %s: %w", rel, err)
 		}
 		a.snapshotAfterWrite(m, files, []config.Change{{File: rel, Summary: "锁定频道"}})

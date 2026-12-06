@@ -322,6 +322,7 @@ flowchart LR
 | `internal/priv` | polkit 客户端、密码框兜底、白名单 |
 | `internal/plugin` | 插件发现、声明解析、scan 与动作调用 |
 | `internal/guixstate` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
+| `internal/atomicfile` | 同目录临时文件与原子替换，见 [A-22](DECISIONS.md#a-22-文件替换) |
 | `internal/errs` | 跨包的哨兵错误 |
 | `internal/icons` | 包与界面图标的解析与取用 |
 | `cmd/guix-center-helper` | 特权助手：校验请求、执行、回流 |

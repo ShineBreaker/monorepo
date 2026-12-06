@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
@@ -271,21 +272,5 @@ func (c *Client) writeCache(key string, data []byte) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	f, err := os.CreateTemp(dir, ".catalog-*")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	if err := os.Chmod(name, 0o644); err != nil {
-		return
-	}
-	_ = os.Rename(name, filepath.Join(dir, key+".json"))
+	_ = atomicfile.WriteFile(filepath.Join(dir, key+".json"), data, 0o644)
 }

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 )
 
 // desktopDirs 按优先级排列：home profile 优先于系统 profile。
@@ -300,12 +302,12 @@ func FetchFavicon(homePage, dir string) string {
 	resp, err := client.Get(url)
 	if err != nil {
 		// 负缓存也落盘，免得每帧重试一个挂掉的站点。
-		_ = os.WriteFile(target, nil, 0o644)
+		_ = atomicfile.WriteFile(target, nil, 0o644)
 		return ""
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		_ = os.WriteFile(target, nil, 0o644)
+		_ = atomicfile.WriteFile(target, nil, 0o644)
 		return ""
 	}
 	data := make([]byte, 0, 64*1024)
@@ -318,10 +320,10 @@ func FetchFavicon(homePage, dir string) string {
 		}
 	}
 	if len(data) < 64 {
-		_ = os.WriteFile(target, nil, 0o644)
+		_ = atomicfile.WriteFile(target, nil, 0o644)
 		return ""
 	}
-	if err := os.WriteFile(target, data, 0o644); err != nil {
+	if err := atomicfile.WriteFile(target, data, 0o644); err != nil {
 		return ""
 	}
 	return target
