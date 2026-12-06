@@ -87,6 +87,18 @@ func (n *Node) Head() string { return headOf(n) }
 // IsList reports whether n is a list whose head is head.
 func (n *Node) IsList(head string) bool { return isList(n, head) }
 
+// SingleArgument returns x in (head x). Vectors and other arities return nil.
+func (n *Node) SingleArgument(head string) *Node {
+	if !n.IsList(head) || n.Prefix != "" {
+		return nil
+	}
+	forms := n.Forms()
+	if len(forms) != 2 {
+		return nil
+	}
+	return forms[1]
+}
+
 // WithHead returns the direct children that are lists with the head.
 func (n *Node) WithHead(head string) []*Node { return withHead(n, head) }
 

@@ -84,8 +84,8 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	var out []byte
 	last := 0
 	for _, form := range src.Root.Forms() {
-		target, ok := loadForm(form)
-		if !ok {
+		target, ok := form.SingleArgument("load").Value()
+		if !ok || target == "" {
 			continue
 		}
 		if form.Start < last || form.End > len(data) {
@@ -96,12 +96,6 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 			targetPath = filepath.Join(filepath.Dir(abs), filepath.FromSlash(target))
 		}
 		targetPath = filepath.Clean(targetPath)
-		if _, err := os.Stat(targetPath); err != nil {
-			if os.IsNotExist(err) {
-				return nil, fmt.Errorf("%s: %w", targetPath, errs.ErrNotFound)
-			}
-			return nil, err
-		}
 		out = append(out, data[last:form.Start]...)
 		child, err := e.expandFile(targetPath, depth+1)
 		if err != nil {
@@ -113,21 +107,6 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	}
 	out = append(out, data[last:]...)
 	return out, nil
-}
-
-func loadForm(form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 || forms[1].Kind != sexp.String {
-		return "", false
-	}
-	value, ok := forms[1].Value()
-	if !ok || value == "" {
-		return "", false
-	}
-	return value, true
 }
 
 func defaultDestination(entry string) Destination {

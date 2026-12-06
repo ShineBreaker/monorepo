@@ -576,7 +576,7 @@ func ensureLoad(data []byte, rel string) ([]byte, error) {
 	var consumer *sexp.Node
 	loadText := "(load " + sexp.QuoteString(rel) + ")"
 	for _, form := range src.Root.Forms() {
-		if target, ok := loadTarget(form); ok {
+		if target, ok := form.SingleArgument("load").Value(); ok && target != "" {
 			if target == rel {
 				return data, nil
 			}

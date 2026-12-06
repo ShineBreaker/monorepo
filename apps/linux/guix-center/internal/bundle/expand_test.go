@@ -88,6 +88,7 @@ func TestExpandIgnoresNonTopLevelLoads(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "config.scm")
 	content := "(define %s \"(load \\\"missing.scm\\\")\")\n(define %nested (load \"also-missing.scm\"))\n"
+	content += `#(load "vector.scm") (load "extra.scm" #t) (load "") (load (string-append "a" "b"))`
 	if err := os.WriteFile(entry, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

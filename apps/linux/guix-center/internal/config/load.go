@@ -117,11 +117,12 @@ func (m *Model) loadTree(root *os.Root, rel string) error {
 	src := f.Src
 	baseDir := filepath.Dir(m.Repo.Abs(rel))
 	for _, form := range src.Root.Forms() {
-		target, ok := loadTarget(form)
-		if !ok {
-			target, ok = m.loadFoldTarget(rel, form)
+		arg := form.SingleArgument("load")
+		if arg == nil {
+			continue
 		}
-		if !ok {
+		target, ok := m.foldPathExpr(rel, arg)
+		if !ok || target == "" {
 			continue
 		}
 		path := target
@@ -142,52 +143,8 @@ func (m *Model) loadTree(root *os.Root, rel string) error {
 	return nil
 }
 
-func loadTarget(form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 || forms[1].Kind != sexp.String {
-		return "", false
-	}
-	value, ok := forms[1].Value()
-	if !ok || value == "" {
-		return "", false
-	}
-	return value, true
-}
-
-// loadFoldTarget resolves the computed path of a (load …) form the
-// repository builds from literals, as the machine selector does:
-//
-//	(load (string-append (dirname (current-filename))
-//	                     "/machines/" %machine-id ".scm"))
-//
-// Every part must fold: string literals, (string-append …),
-// (dirname (current-filename)), (current-filename) and a symbol naming a
-// top-level (define NAME "literal") in the file being loaded or in a file
-// already loaded. When any part does not fold the form is left alone: the
-// model does not guess a path.
-func (m *Model) loadFoldTarget(rel string, form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 {
-		return "", false
-	}
-	path, ok := m.foldPathExpr(rel, forms[1])
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(filepath.Dir(m.Repo.Abs(rel)), filepath.FromSlash(path))
-	}
-	return filepath.Clean(path), true
-}
-
-// foldPathExpr is the constant folding of loadFoldTarget: the path text an
-// expression stands for, false when it is not a literal path expression.
+// foldPathExpr resolves a load path composed of literal strings, literal
+// string definitions, current-filename, dirname and string-append.
 func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 	switch n.Kind {
 	case sexp.String:
@@ -195,7 +152,7 @@ func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 	case sexp.Symbol:
 		return m.literalDefine(rel, n.Text)
 	}
-	if n.Kind != sexp.List {
+	if n.Kind != sexp.List || n.Prefix != "" {
 		return "", false
 	}
 	forms := n.Forms()

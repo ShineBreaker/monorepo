@@ -628,3 +628,20 @@ func TestLoadGraphReportsOriginsAndPreservesEntryErrors(t *testing.T) {
 		t.Fatalf("missing entry: %v", err)
 	}
 }
+
+func TestLoadIgnoresDataAndMalformedCalls(t *testing.T) {
+	root := t.TempDir()
+	data := `#(load "vector.scm")
+(load #(string-append "a" "b"))
+(load "extra.scm" #t)
+(load "")`
+	writeTestFile(t, filepath.Join(root, "config.scm"), data)
+	m := mustLoad(t, root)
+	if len(m.Issues) != 0 || len(m.LoadOrder) != 1 {
+		t.Fatalf("load order %v, issues %+v", m.LoadOrder, m.Issues)
+	}
+	withLoad, err := ensureLoad([]byte(data), "vector.scm")
+	if err != nil || !strings.Contains(string(withLoad), "\n(load \"vector.scm\")") {
+		t.Fatalf("inserted load: %s (%v)", withLoad, err)
+	}
+}
