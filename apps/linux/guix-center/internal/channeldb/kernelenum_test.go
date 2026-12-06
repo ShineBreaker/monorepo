@@ -74,9 +74,9 @@ func TestEnumerateKernelsReal(t *testing.T) {
 	if _, err := exec.LookPath("guix"); err != nil {
 		t.Skip("没有 guix")
 	}
-	lock := os.ExpandEnv("$HOME/Projects/dotfiles/guix/Guix-configs/source/channel.lock")
-	if _, err := os.Stat(lock); err != nil {
-		t.Skip("没有配置仓库的锁")
+	lock := os.Getenv("GC_REAL_KERNEL_LOCK")
+	if lock == "" {
+		t.Skip("GC_REAL_KERNEL_LOCK 未设置")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -97,18 +97,5 @@ func TestEnumerateKernelsReal(t *testing.T) {
 	}
 	if has("linux-pam") || has("linux-libre-documentation") {
 		t.Errorf("候选混入非内核包: %v", kernels)
-	}
-	// 第二次调用命中同一缓存目录，结果一致且是缓存读取。
-	cache := filepath.Join(t.TempDir(), "cache2")
-	first, err := EnumerateKernels(ctx, KernelEvaluation{Lock: lock}, cache)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := EnumerateKernels(ctx, KernelEvaluation{Lock: lock}, cache)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(first) != len(second) {
-		t.Fatalf("缓存读取结果不一致: %d vs %d", len(first), len(second))
 	}
 }

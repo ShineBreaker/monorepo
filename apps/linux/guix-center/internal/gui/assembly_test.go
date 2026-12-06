@@ -8,13 +8,13 @@ import (
 	"os"
 	"slices"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -133,13 +133,7 @@ func TestCollectionSectionPrefersSectionDescriptor(t *testing.T) {
 
 func realRepoModel(t *testing.T) *config.Model {
 	t.Helper()
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	if _, err := os.Stat(root); err != nil {
-		t.Skip("仓库不存在")
-	}
+	root := testrepo.Path(t)
 	repo, err := config.Open(root)
 	if err != nil {
 		t.Fatal(err)

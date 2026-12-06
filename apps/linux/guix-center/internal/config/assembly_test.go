@@ -5,8 +5,9 @@
 package config
 
 import (
-	"os"
 	"testing"
+
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 )
 
 // TestAssemblyClassification pins the distinction between wiring and values:
@@ -135,13 +136,7 @@ func TestSuggestLandingSkipsAssemblies(t *testing.T) {
 
 func realRepoModel(t *testing.T) *Model {
 	t.Helper()
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	if _, err := os.Stat(root); err != nil {
-		t.Skip("仓库不存在")
-	}
+	root := testrepo.Path(t)
 	return mustLoad(t, root)
 }
 

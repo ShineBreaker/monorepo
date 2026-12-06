@@ -375,3 +375,5 @@ Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk+3` 与运行期 dlo
 | `exec` / `priv` | 假命令测流式与取消；助手白名单拒绝用例；`pkexec` 集成人工 |
 | `plugin` | 测试插件目录测发现、遮蔽、坏声明、scan 与动作协议 |
 | UI | `ui.NewTester` 测导航、添加流程、直写与快照、对比页；`gcshot` 离屏渲染做视觉检查；人工检查中文与输入法 |
+
+真实配置探针由 `GC_REAL_REPO` 指定仓库。纯模型检查直接读取，涉及打开应用或编辑的探针在临时副本运行。副本保留工作树字节与快照引用。真实内核枚举可通过 `GC_REAL_KERNEL_LOCK` 指向含 GNU 与 Nonguix 的频道锁运行。

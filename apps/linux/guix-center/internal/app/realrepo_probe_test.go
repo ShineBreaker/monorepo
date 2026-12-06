@@ -9,21 +9,14 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 )
 
 // openRealRepoCopy 把真仓库复制到临时目录并打开；返回的 App 操作的是
 // 副本，原仓库一个字节不动。
 func openRealRepoCopy(t *testing.T) (*App, string) {
 	t.Helper()
-	src := os.Getenv("GC_REAL_REPO")
-	if src == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	root := filepath.Join(t.TempDir(), "repo")
-	cp := exec.Command("cp", "-r", src, root)
-	if out, err := cp.CombinedOutput(); err != nil {
-		t.Fatalf("copy repo: %v\n%s", err, out)
-	}
+	root := testrepo.Copy(t)
 	a := New()
 	a.settings.RepoPath = root
 	if err := a.Open(root); err != nil {

@@ -1,23 +1,14 @@
 package gui
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 )
 
 func TestClassifyTargetsRealRepo(t *testing.T) {
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO unset")
-	}
-	copyRoot := filepath.Join(t.TempDir(), "repo")
-	if out, err := exec.Command("cp", "-R", "--", root, copyRoot).CombinedOutput(); err != nil {
-		t.Fatalf("copy repository: %s: %v", out, err)
-	}
+	copyRoot := testrepo.Copy(t)
 	a := app.New()
 	if err := a.Open(copyRoot); err != nil {
 		t.Fatal(err)
