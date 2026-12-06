@@ -27,3 +27,7 @@ jobs:
         run: go test ./...
       - name: mygo vet
         run: go tool mygo vet .
+      - name: generated locales
+        run: go tool mygo generate && git diff --exit-code -- locales
+      - name: race
+        run: CGO_ENABLED=1 go test -race ./...

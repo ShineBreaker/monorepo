@@ -294,20 +294,35 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ## 12. 架构
 
+下图标出主要生产依赖。实线表示 Go 导入，虚线表示进程间请求。运行 `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` 可取得当前平台全部直接依赖。
+
 ```mermaid
 flowchart LR
-    UI[internal/gui<br/>页面与组件，薄] --> APP[internal/app<br/>用例与状态机]
-    APP --> SEXP[internal/sexp]
-    APP --> CONFIG[internal/config]
-    APP --> BUNDLE[internal/bundle]
-    APP --> CATALOG[internal/catalog]
-    APP --> CHANNELDB[internal/channeldb]
-    APP --> DEPLOY[internal/deploy]
-    APP --> PRIV[internal/priv]
-    APP --> EXEC[internal/exec]
-    APP --> PLUGIN[internal/plugin]
-    APP --> GUIXSTATE[internal/guixstate]
-    PRIV --> HELPER[cmd/guix-center-helper]
+    MAIN[main] --> UI[gui]
+    MAIN --> APP[app]
+    UI --> APP
+    UI --> CONFIG[config]
+    APP --> CONFIG
+    APP --> BUNDLE[bundle]
+    APP --> CATALOG[catalog]
+    APP --> CHANNELDB[channeldb]
+    APP --> DEPLOY[deploy]
+    APP --> PRIV[priv]
+    APP --> EXEC[exec]
+    APP --> PLUGIN[plugin]
+    APP --> GUIXSTATE[guixstate]
+    CONFIG --> SEXP[sexp]
+    CONFIG --> CATALOG
+    BUNDLE --> SEXP
+    CHANNELDB --> SEXP
+    GUIXSTATE --> SEXP
+    PLUGIN --> SEXP
+    DEPLOY --> PRIV
+    DEPLOY --> GUIXSTATE
+    DEPLOY --> EXEC
+    PRIV --> EXEC
+    HELPER[guix-center-helper] --> PRIV
+    PRIV -. JSON .-> HELPER
 ```
 
 | 包 | 职责 |
@@ -329,7 +344,13 @@ flowchart LR
 | `internal/icons` | 包与界面图标的解析与取用 |
 | `cmd/guix-center-helper` | 特权助手：校验请求、执行、回流 |
 
-只有 `main.go`、`internal/gui`、`cmd/guix-center-helper` 与 `cmd/gcshot` 依赖 mygo；其余只依赖标准库。并发遵循 MyGo：慢 I/O 在 goroutine，经 `Window.Update` 发布；每个采集函数独立超时；作业输出有界通道加日志落盘。外部命令用 `LC_ALL=C` 运行，展示时本地化。
+窗口的 `gui.Shell` 持有路由、选择、草稿、编辑缓冲和对话框。生产 UI 经 `AppSource` 调用用例，领域模型提供只读数据。MyGo 入口、页面、截图工具与翻译目录使用框架；原型单独位于 `prototypes/ui`。
+
+`app.App` 持有当前仓库、已加载模型、部署计划与异步采集结果。打开、编辑、历史恢复和重载在同一仓库操作锁内完成。刷新插件、频道索引与 Git 状态按请求版本发布。作业状态的归属见 [A-23](DECISIONS.md#a-23-作业状态归属)。
+
+配置原文、字节区间和变更计划属于 `config.Model`。编辑历史由 `deploy.Git` 持久化到专用 ref。系统采集结果来自 `guixstate`，目录响应和本地 checkout 索引分别由 `catalog`、`channeldb` 缓存。外部命令使用 `LC_ALL=C`，界面经 `locales` 展示。
+
+领域包可导入标准库和仓内核心包。应用层编排领域包，界面与翻译处在依赖图上层。根包的架构测试逐包核对生产导入，随 `go test ./...` 执行。慢 I/O 在 goroutine 执行，页面通过 `Window.Update` 接收更新。
 
 ## 13. 打包与分发
 
