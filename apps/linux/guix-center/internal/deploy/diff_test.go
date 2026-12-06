@@ -392,7 +392,7 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !p.SystemSame || !p.HomeSame || p.SystemDiff != "" || p.HomeDiff != "" {
+		if p.System.Changed() || p.Home.Changed() || p.System.Unified(3) != "" || p.Home.Unified(3) != "" {
 			t.Fatalf("pending = %+v, want two empty same layers", p)
 		}
 	})
@@ -401,10 +401,10 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !p.SystemSame || p.SystemDiff != "" {
+		if p.System.Changed() || p.System.Unified(3) != "" {
 			t.Fatalf("pending = %+v, want the system layer same", p)
 		}
-		if !p.HomeSame {
+		if p.Home.Changed() {
 			t.Fatalf("pending = %+v, want the home layer same", p)
 		}
 	})
@@ -413,12 +413,12 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.SystemSame || !p.HomeSame {
+		if !p.System.Changed() || p.Home.Changed() {
 			t.Fatalf("pending = %+v, want the system layer changed and no home layer", p)
 		}
 		want := "@@ -1 +1 @@\n-(define %system 1)\n+(define %system 2)\n"
-		if p.SystemDiff != want {
-			t.Fatalf("system diff = %q, want %q", p.SystemDiff, want)
+		if p.System.Unified(3) != want {
+			t.Fatalf("system diff = %q, want %q", p.System.Unified(3), want)
 		}
 	})
 	t.Run("no generation yet", func(t *testing.T) {
@@ -426,12 +426,12 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.SystemSame {
+		if !p.System.Changed() {
 			t.Fatal("system layer reported same without a current generation")
 		}
 		want := "@@ -0,0 +1 @@\n+(define %system 2)\n"
-		if p.SystemDiff != want {
-			t.Fatalf("system diff = %q, want %q", p.SystemDiff, want)
+		if p.System.Unified(3) != want {
+			t.Fatalf("system diff = %q, want %q", p.System.Unified(3), want)
 		}
 	})
 	t.Run("empty bundle", func(t *testing.T) {
@@ -439,7 +439,7 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !p.SystemSame || p.SystemDiff != "" {
+		if p.System.Changed() || p.System.Unified(3) != "" {
 			t.Fatalf("pending = %+v, want an empty bundle to be nothing pending", p)
 		}
 	})
@@ -450,7 +450,7 @@ func TestPendingOf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !p.HomeSame || p.HomeDiff != "" {
+		if p.Home.Changed() || p.Home.Unified(3) != "" {
 			t.Fatalf("pending = %+v, want the home layer left alone", p)
 		}
 	})

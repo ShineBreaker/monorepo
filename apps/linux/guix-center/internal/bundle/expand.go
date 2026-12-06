@@ -137,7 +137,7 @@ func defaultDestination(entry string) Destination {
 	}
 	return Destination{
 		Dir:  filepath.Join(filepath.Dir(abs), "tmp"),
-		Name: "config.scm",
+		Name: filepath.Base(abs),
 	}
 }
 

@@ -19,7 +19,8 @@ import (
 // deployState is what the deploy page keeps between frames.
 type deployState struct {
 	tab             string // current, pending, history, channels, maintenance
-	historyLayer    int    // System (0) or Home (1)
+	pendingLayer    int
+	historyLayer    int // System (0) or Home (1)
 	history         ui.ListState
 	selected        []int // generation numbers in selection order
 	comparison      *deploy.Comparison
@@ -172,11 +173,20 @@ func (s *Shell) issuesCard(c *ui.Context) {
 // tabPending: config diff on the left, Git on the right.
 func (s *Shell) tabPending(c *ui.Context) {
 	changes := s.src.Changes()
-	oldTitle, newTitle, oldText, newText := s.src.DiffText()
+	pending := s.src.Pending()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(cardGap).Children(func() {
 		ui.Column(c).Grow(3).FillHeight().Children(func() {
 			cardFill(c, locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
-				s.diffView(c, oldTitle, newTitle, oldText, newText)
+				pair := pending.System
+				if pending.Home.New.Path != "" {
+					ui.Tabs(c, &s.deploy.pendingLayer, locales.LayerName("system"), locales.LayerName("home"))
+					if s.deploy.pendingLayer == 1 {
+						pair = pending.Home
+					}
+				} else {
+					s.deploy.pendingLayer = 0
+				}
+				s.diffView(c, pair)
 			})
 		})
 		ui.Column(c).Grow(2).FillHeight().Gap(12).Children(func() {
@@ -310,7 +320,7 @@ func (s *Shell) tabHistory(c *ui.Context) {
 			}).FillWidth().MinHeight(160)
 			if pair := s.deploy.comparison; pair != nil {
 				ui.Box(c).FillWidth().Height(360).Children(func() {
-					s.diffView(c, pair.Old.Path, pair.New.Path, pair.Old.Text, pair.New.Text)
+					s.diffView(c, *pair)
 				})
 			}
 			desc(c, locales.HistoryHint())

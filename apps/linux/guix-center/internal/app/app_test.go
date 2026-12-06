@@ -15,6 +15,7 @@ import (
 
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
@@ -179,19 +180,56 @@ func TestPending(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	defer a.WaitIdle()
-	pending, err := a.pendingNow(t.Context())
+	pending, err := pendingNow(a.Model(), nil)
 	if err != nil {
 		t.Fatalf("pendingNow: %v", err)
 	}
 	// no current generation: everything pending
-	if pending.SystemSame {
+	if !pending.System.Changed() {
 		t.Error("nothing pending with no current generation")
 	}
-	if pending.SystemDiff == "" {
+	if pending.System.Unified(3) == "" {
 		t.Error("empty pending diff")
 	}
-	if !strings.Contains(pending.SystemDiff, "ripgrep") && !strings.Contains(pending.SystemDiff, "git") {
-		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.SystemDiff)
+	if !strings.Contains(pending.System.Unified(3), "ripgrep") && !strings.Contains(pending.System.Unified(3), "git") {
+		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.System.Unified(3))
+	}
+}
+
+func TestPendingHomeModuleOnly(t *testing.T) {
+	root := writeFixture(t)
+	homeModule := filepath.Join(root, "modules", "home.scm")
+	writeFile(t, filepath.Join(root, "home.scm"), "(load \"modules/home.scm\")\n")
+	writeFile(t, homeModule, "(define value 1)\n")
+	repo, err := config.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := pendingNow(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	snap := &guixstate.Snapshot{SystemConfig: filepath.Join(dir, "deployed-system"), HomeConfig: filepath.Join(dir, "deployed-home")}
+	writeFile(t, snap.SystemConfig, initial.System.New.Text)
+	writeFile(t, snap.HomeConfig, initial.Home.New.Text)
+	writeFile(t, homeModule, "(define value 2)\n")
+	pending, err := pendingNow(m, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.System.Changed() || !pending.Home.Changed() {
+		t.Fatal("incorrect changed layer")
+	}
+	if pending.Home.Old.Path != snap.HomeConfig || pending.Home.New.Path != filepath.Join(root, "tmp", "home.scm") {
+		t.Fatalf("home paths: %+v", pending.Home)
+	}
+	if !strings.Contains(pending.Home.New.Text, "value 2") || !strings.Contains(pending.Home.Old.Text, "value 1") {
+		t.Fatalf("home inputs: %+v", pending.Home)
 	}
 }
 

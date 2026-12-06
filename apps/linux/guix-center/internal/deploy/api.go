@@ -37,8 +37,8 @@ var Steps = []Step{Check, DryRun, Build, Home, System}
 type Plan struct {
 	Guix            string   // absolute path of the guix binary
 	Lock            string   // absolute path of the lock file, "" for none
-	Entry           string   // absolute path of the bundled entry (tmp/config.scm)
-	HomeEntry       string   // absolute path of the bundled home entry, "" when none
+	Entry           string   // absolute path of the repository entry
+	HomeEntry       string   // absolute path of the repository home entry, "" when none
 	KeepGenerations int      // prune older generations beyond this before reconfiguring; 0 keeps all
 	SystemFlags     []string // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
 	// Post holds commands run after a successful system step, each an
@@ -146,18 +146,27 @@ func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }
 
 // Pending says what applying would change: the diff of the bundle that
 // would be built now against the current generation's configuration.scm,
-// for the system and the home layer. Same is true when nothing differs.
-type Pending struct {
-	SystemDiff string
-	HomeDiff   string
-	SystemSame bool
-	HomeSame   bool
-}
+// for the system and the home layer.
+type Pending struct{ System, Home Comparison }
 
-// PendingOf computes Pending from the two pairs of paths; an empty
-// current path (no generation yet) means everything is pending.
+// Changed reports whether the two source texts differ.
+func (c Comparison) Changed() bool { return c.Old.Text != c.New.Text }
+
+// Unified renders the comparison with n context lines.
+func (c Comparison) Unified(n int) string { return Diff([]byte(c.Old.Text), []byte(c.New.Text), n) }
+
+// PendingOf reads the deployed configuration and expanded bundle of each managed layer.
+// An empty bundle omits a layer. An empty current path means no generation yet.
 func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error) {
-	return pendingOf(bundle, current, homeBundle, homeCurrent)
+	system, err := pendingLayer(bundle, current)
+	if err != nil {
+		return Pending{}, err
+	}
+	home, err := pendingLayer(homeBundle, homeCurrent)
+	if err != nil {
+		return Pending{}, err
+	}
+	return Pending{System: system, Home: home}, nil
 }
 
 // GitStatus is one changed path of the repository.

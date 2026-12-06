@@ -63,7 +63,8 @@ func (f fakeSource) History(layer guixstate.Layer) []HistoryRow {
 }
 
 func (f fakeSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
-	_, _, old, next := f.DiffText()
+	pair := f.Pending().System
+	old, next := pair.Old.Text, pair.New.Text
 	return deploy.Comparison{Old: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, from), Text: old}, New: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, to), Text: next}}, nil
 }
 
@@ -170,7 +171,7 @@ func (f fakeSource) Settings() app.Settings {
 	return app.Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
 }
 
-func (f fakeSource) DiffText() (string, string, string, string) {
+func (f fakeSource) Pending() deploy.Pending {
 	oldText := `(define %ssh-services
   (list (service openssh-service-type
                  (openssh-configuration
@@ -184,7 +185,7 @@ func (f fakeSource) DiffText() (string, string, string, string) {
                   (port-number 22)))
         ;; (service tailscale-service-type)
         ))`
-	return "第 813 代 configuration.scm", "当前 tmp/config.scm", oldText, newText
+	return deploy.Pending{System: deploy.Comparison{Old: deploy.FileText{Path: "第 813 代 configuration.scm", Text: oldText}, New: deploy.FileText{Path: "tmp/config.scm", Text: newText}}}
 }
 
 func (f fakeSource) Files(query string) []string {
@@ -199,7 +200,7 @@ func (f fakeSource) Files(query string) []string {
 }
 
 func (f fakeSource) File(path string) (string, string) {
-	_, _, _, text := f.DiffText()
+	text := f.Pending().System.New.Text
 	if path == "" {
 		path = "modules/services/guix/ssh.scm"
 	}

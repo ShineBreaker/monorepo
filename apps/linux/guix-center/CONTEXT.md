@@ -27,7 +27,7 @@ _避免_：变量（口语可用，文档统一用 define）。
 _避免_：正文、Prose。
 
 **Bundle（打包文件）**
-部署时由入口文件展开成的单个 `tmp/config.scm`：每个 `(load "x.scm")` 行被目标文件内容原样替换，递归进行，其他字节不动。每一代的 `configuration.scm` 就是它。
+待应用比较使用的展开文件。System 为 `tmp/config.scm`，Home 为 `tmp/home.scm`。字面 `(load "x.scm")` 被目标内容递归替换。部署使用仓库原始入口。
 _避免_：tangle、产物、生成文件。
 
 **Layout Convention（布局约定）**

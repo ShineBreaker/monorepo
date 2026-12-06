@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -42,13 +43,13 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 
 // checkStep is the pipeline's check: it parses the model, bundles the
 // entry and balances the result. Its outcome carries the error.
-func (a *App) checkStep() deploy.Outcome {
-	m := a.Model()
-	if m == nil {
-		return deploy.Outcome{Step: deploy.Check, Err: errs.ErrNotFound}
-	}
-	if _, err := bundleExpand(m.Repo); err != nil {
-		return deploy.Outcome{Step: deploy.Check, Err: err}
+func checkStep(plan deploy.Plan) deploy.Outcome {
+	for _, entry := range []string{plan.Entry, plan.HomeEntry} {
+		if entry != "" {
+			if _, err := bundle.Expand(bundle.Options{Entry: entry}); err != nil {
+				return deploy.Outcome{Step: deploy.Check, Err: err}
+			}
+		}
 	}
 	return deploy.Outcome{Step: deploy.Check}
 }
@@ -64,7 +65,7 @@ func (a *App) Apply() (string, error) {
 		job.run(func(ctx context.Context, out io.Writer) error {
 			runner := a.deployRunner(out, plan.Dir)
 			outcomes, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
-				func(context.Context) deploy.Outcome { return a.checkStep() },
+				func(context.Context) deploy.Outcome { return checkStep(plan) },
 				func(o deploy.Outcome) {
 					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())
 				})
@@ -79,7 +80,6 @@ func (a *App) Apply() (string, error) {
 			return nil
 		})
 		a.RefreshSnapshot()
-		a.RefreshPending()
 	}()
 	return job.job.ID, nil
 }
@@ -100,7 +100,7 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 	}[step]
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
 		outcomes, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
-			func(context.Context) deploy.Outcome { return a.checkStep() }, nil)
+			func(context.Context) deploy.Outcome { return checkStep(plan) }, nil)
 		if err != nil {
 			return err
 		}

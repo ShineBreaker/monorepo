@@ -79,9 +79,9 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 
 ### 3.2 打包（bundle）
 
-部署时工具把入口文件展开成一个 `tmp/config.scm`：遇到 `(load "x.scm")` 就把那个文件的内容原样嵌在那一行，递归展开，其他字节不动。`use-modules` 出现在任何顶层位置都是合法 Guile，所以纯文本嵌入就是正确的。
+检查和待应用比较递归展开入口中的字面 `(load "x.scm")`，其他字节保持原样。System 与可选的 Home 分别写入 `tmp/config.scm` 和 `tmp/home.scm`。界面按层读取当前代的 `configuration.scm` 与对应展开文本。
 
-打包的原因：Guix 把传给 `reconfigure` 的那一个文件存为该代的 `configuration.scm`，`load` 的模块不会被存。打包后每一代的配置都是完整、自包含的，两代对比与待应用 diff 都是对两份 store 文件的纯文本 diff；`/run/current-system/configuration.scm` 也能单独重建系统。
+部署管线向 Guix 传入仓库中的原始入口。`load`、`include` 和 `local-file` 因此沿用配置声明的相对路径。Guix 在世代中保存传入的入口；历史对比以该代实际保存的文件为准。
 
 ## 4. 工具如何理解一份配置（无需说明书的默认能力）
 

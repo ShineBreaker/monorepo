@@ -41,46 +41,15 @@ func readFileText(path string) (FileText, error) {
 	return FileText{Path: path, Text: string(data)}, nil
 }
 
-// diffContext is the context of the pending diffs.
-const diffContext = 3
-
-func pendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error) {
-	var p Pending
-	var err error
-	if p.SystemDiff, p.SystemSame, err = pairDiff(bundle, current); err != nil {
-		return Pending{}, err
+func pendingLayer(bundle, current string) (Comparison, error) {
+	if bundle == "" {
+		return Comparison{}, nil
 	}
-	if p.HomeDiff, p.HomeSame, err = pairDiff(homeBundle, homeCurrent); err != nil {
-		return Pending{}, err
+	if current != "" {
+		return ReadComparison(current, bundle)
 	}
-	return p, nil
-}
-
-// pairDiff is one layer of pendingOf. A layer without a bundle has
-// nothing to apply, whatever the machine holds; a bundle without a
-// current generation is pending in full, shown as added lines.
-func pairDiff(bundle, current string) (text string, same bool, err error) {
-	switch {
-	case bundle == "":
-		return "", true, nil
-	case current == "":
-		data, err := os.ReadFile(bundle)
-		if err != nil {
-			return "", false, fmt.Errorf("读取 %s: %w", bundle, err)
-		}
-		if len(data) == 0 {
-			return "", true, nil
-		}
-		return diff(nil, data, diffContext), false, nil
-	default:
-		// The diff reads from the deployed generation to the bundle, so
-		// that "-" is what leaves and "+" is what applying adds.
-		d, err := diffFiles(current, bundle, diffContext)
-		if err != nil {
-			return "", false, err
-		}
-		return d, d == "", nil
-	}
+	next, err := readFileText(bundle)
+	return Comparison{New: next}, err
 }
 
 // splitLines keeps the newline on every line but a last one without it;

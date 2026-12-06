@@ -88,10 +88,10 @@ func (s AppSource) Overview() Overview {
 		ov.Uncommitted++
 	}
 	p := s.App.Pending()
-	if !p.SystemSame && p.SystemDiff != "" {
+	if p.System.Changed() {
 		ov.PendingCount++
 	}
-	if !p.HomeSame && p.HomeDiff != "" {
+	if p.Home.Changed() {
 		ov.PendingCount++
 	}
 	if ov.Uncommitted > 0 || s.App.GitBranch() != "" {
@@ -1349,19 +1349,7 @@ func (s AppSource) Stats() string {
 	return fmt.Sprintf("文件 %d · 字段 %d · 开关 %d · 导入 %d", len(m.Files), len(m.Fields), len(m.Toggles), len(m.Imports))
 }
 
-// DiffText reads the bundle and the current generation's configuration
-// for the diff views; an empty text when a file is missing.
-func (s AppSource) DiffText() (string, string, string, string) {
-	plan := s.App.Plan()
-	snap := s.App.Snapshot()
-	newTitle, oldTitle := "tmp/config.scm", "configuration.scm"
-	if snap != nil && snap.SystemConfig != "" {
-		oldTitle = snap.SystemConfig
-	}
-	oldText, _ := os.ReadFile(orDefault(oldTitle, "/run/current-system/configuration.scm"))
-	newText, _ := os.ReadFile(plan.Entry)
-	return oldTitle, newTitle, string(oldText), string(newText)
-}
+func (s AppSource) Pending() deploy.Pending { return s.App.Pending() }
 
 func (s AppSource) Files(query string) []string {
 	repo := s.App.Repo()
@@ -1628,4 +1616,4 @@ func (s AppSource) ListRemove(fieldID string, anchor, item int) error {
 	return s.App.ListRemove(fieldID, anchor, item)
 }
 
-func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending(); s.App.RefreshPlugins() }
+func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPlugins() }

@@ -2,13 +2,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Package bundle expands a config entry file into the single file that
-// guix stores as a generation's configuration.scm: every (load "x.scm")
-// line is replaced by the bytes of x, recursively, and nothing else
-// changes. use-modules may appear anywhere at the top level in Guile, so
-// inlining text is a correct program, and each generation becomes
-// complete and self-contained, which is what lets two generations be
-// diffed and lets the pending changes be a plain text diff.
+// Package bundle expands literal Guile loads in place for configuration previews.
 package bundle
 
 import "errors"
@@ -44,9 +38,7 @@ type Destination struct {
 	Name string // "config.scm"
 }
 
-// DefaultDestination returns <repo>/tmp/config.scm for an entry at
-// <repo>/config.scm, so that the relative local-file paths written
-// against tmp/ keep working.
+// DefaultDestination returns tmp/<entry name> beside the original entry.
 func DefaultDestination(entry string) Destination { return defaultDestination(entry) }
 
 // Write writes the expansion to dir/name atomically and returns its path.

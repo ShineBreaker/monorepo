@@ -2511,7 +2511,7 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 // pageFiles: file tree on the left, the editor on the right.
 func (s *Shell) pageFiles(c *ui.Context) {
 	ov := s.src.Overview()
-	oldTitle, newTitle, oldText, newText := s.src.DiffText()
+	pair := s.src.Pending().System
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).FillHeight().Width(280).Padding(12, 12, 12, 12).Gap(8).Children(func() {
 			ui.TextInput(c, &s.config.fileQuery).FillWidth()
@@ -2530,8 +2530,8 @@ func (s *Shell) pageFiles(c *ui.Context) {
 			})
 		})
 		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Children(func() {
-			if s.config.codePath == "" && oldText != "" {
-				cardFill(c, "", "", func() { s.diffView(c, oldTitle, newTitle, oldText, newText) })
+			if s.config.codePath == "" && pair.Old.Text != "" {
+				cardFill(c, "", "", func() { s.diffView(c, pair) })
 			} else {
 				cardFill(c, s.config.codePath, "", func() { editor.View(c, s.editor()).Grow(1).FillWidth() })
 			}

@@ -338,7 +338,7 @@ type Source interface {
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
 	Settings() app.Settings
-	DiffText() (oldTitle, newTitle, oldText, newText string)
+	Pending() deploy.Pending
 	// Files lists the repository's files matching query; File returns a
 	// file's path and text for the editor.
 	Files(query string) []string

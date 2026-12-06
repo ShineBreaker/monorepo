@@ -171,6 +171,7 @@ func (a *App) Open(path string) error {
 	}
 	a.mu.Lock()
 	a.repo, a.model = repo, model
+	a.pending = deploy.Pending{}
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
 	a.RefreshPending()
@@ -711,15 +712,27 @@ func catalogCacheDir() string {
 
 // RefreshSnapshot collects the live state on a goroutine.
 func (a *App) RefreshSnapshot() {
-	go func() {
+	a.mu.Lock()
+	a.snapshotRevision++
+	rev := a.snapshotRevision
+	a.mu.Unlock()
+	a.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		snap := guixstate.Collect(ctx, guixstate.Options{})
 		a.mu.Lock()
+		if rev != a.snapshotRevision {
+			a.mu.Unlock()
+			return
+		}
 		a.snapshot = snap
+		hasRepo := a.repo != nil
 		a.mu.Unlock()
 		a.emit(Event{Kind: SnapshotReady})
-	}()
+		if hasRepo {
+			a.RefreshPending()
+		}
+	})
 }
 
 // Snapshot is the last collected state, nil before the first.
@@ -732,15 +745,33 @@ func (a *App) Snapshot() *guixstate.Snapshot {
 // RefreshPending bundles the entry and diffs it against the current
 // generation on a goroutine.
 func (a *App) RefreshPending() {
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		pending, err := a.pendingNow(context.Background())
+	a.mu.Lock()
+	a.pendingRevision++
+	rev, model, snap := a.pendingRevision, a.model, a.snapshot
+	a.mu.Unlock()
+	if model == nil {
+		return
+	}
+	a.wg.Go(func() {
+		a.pendingMu.Lock()
 		a.mu.Lock()
+		obsolete := rev != a.pendingRevision
+		a.mu.Unlock()
+		if obsolete {
+			a.pendingMu.Unlock()
+			return
+		}
+		pending, err := pendingNow(model, snap)
+		a.pendingMu.Unlock()
+		a.mu.Lock()
+		if rev != a.pendingRevision || model != a.model || snap != a.snapshot {
+			a.mu.Unlock()
+			return
+		}
 		a.pending = pending
 		a.mu.Unlock()
 		a.emit(Event{Kind: PendingReady, Err: err})
-	}()
+	})
 }
 
 // WaitIdle 等后台任务（写仓库 tmp/ 的 bundle 展开等）全部结束。
@@ -749,21 +780,23 @@ func (a *App) WaitIdle() {
 	a.wg.Wait()
 }
 
-func (a *App) pendingNow(ctx context.Context) (deploy.Pending, error) {
-	m := a.Model()
-	snap := a.Snapshot()
-	if m == nil {
-		return deploy.Pending{}, errs.ErrNotFound
-	}
-	result, err := bundleExpand(m.Repo)
+func pendingNow(m *config.Model, snap *guixstate.Snapshot) (deploy.Pending, error) {
+	system, err := expandEntry(m.Repo.Abs(m.Repo.Entry))
 	if err != nil {
 		return deploy.Pending{}, err
 	}
-	current, homeCurrent := "", ""
-	if snap != nil {
-		current, homeCurrent = snap.SystemConfig, snap.HomeConfig
+	var home string
+	if m.Repo.HomeEntry != "" {
+		home, err = expandEntry(m.Repo.Abs(m.Repo.HomeEntry))
+		if err != nil {
+			return deploy.Pending{}, err
+		}
 	}
-	return deploy.PendingOf(result, current, "", homeCurrent)
+	var sysCurrent, homeCurrent string
+	if snap != nil {
+		sysCurrent, homeCurrent = snap.SystemConfig, snap.HomeConfig
+	}
+	return deploy.PendingOf(system, sysCurrent, home, homeCurrent)
 }
 
 // Pending is the last computed pending diff.
@@ -836,20 +869,12 @@ func (a *App) SetItemDoc(collID string, index int, lines []string) error {
 	return a.apply(m.SetItemDoc(collID, index, lines))
 }
 
-// bundleExpandPath is where the expanded entry goes for a repository.
-func bundleExpandPath(repo *config.Repo) string {
-	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))
-	return filepath.Join(dest.Dir, dest.Name)
-}
-
-// bundleExpand expands the entry and writes it to its destination,
-// returning the path of the written file.
-func bundleExpand(repo *config.Repo) (string, error) {
-	dest := bundle.DefaultDestination(repo.Abs(repo.Entry))
-	result, err := bundle.Expand(bundle.Options{Entry: repo.Abs(repo.Entry)})
+func expandEntry(entry string) (string, error) {
+	result, err := bundle.Expand(bundle.Options{Entry: entry})
 	if err != nil {
 		return "", err
 	}
+	dest := bundle.DefaultDestination(entry)
 	return bundle.Write(dest.Dir, dest.Name, result.Bytes)
 }
 

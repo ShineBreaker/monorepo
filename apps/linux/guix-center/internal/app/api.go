@@ -57,6 +57,9 @@ type App struct {
 	model            *config.Model
 	snapshot         *guixstate.Snapshot
 	pending          deploy.Pending
+	pendingRevision  uint64
+	snapshotRevision uint64
+	pendingMu        sync.Mutex
 	jobs             []*Job
 	cancels          map[string]func()
 	branch           string
