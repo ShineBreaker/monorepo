@@ -144,6 +144,7 @@ func Build(ctx context.Context, checkout Checkout, cacheDir string) (*Index, err
 }
 
 // BuildFor is Build with the channel name that the configuration uses.
+// The index and every entry use this name, including on a cache hit.
 // An empty channel means the name inferred from the checkout URL.
 func BuildFor(ctx context.Context, checkout Checkout, channel, cacheDir string) (*Index, error) {
 	return build(ctx, checkout, channel, cacheDir)

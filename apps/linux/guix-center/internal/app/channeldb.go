@@ -45,12 +45,8 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, channels []channel
 	if err != nil {
 		return err
 	}
-	matched, _, _ := channeldb.MatchCheckouts(checkouts, channels)
+	matched, unmatched, _ := channeldb.MatchCheckouts(checkouts, channels)
 	// 无配置的频道只要有 checkout 也索引：搜索应该覆盖本地已有的全部内容。
-	used := map[string]bool{}
-	for _, m := range matched {
-		used[m.Checkout.Dir] = true
-	}
 	type todo struct {
 		name string
 		co   channeldb.Checkout
@@ -59,10 +55,8 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, channels []channel
 	for _, m := range matched {
 		jobs = append(jobs, todo{m.Channel.Name, m.Checkout})
 	}
-	for _, co := range checkouts {
-		if !used[co.Dir] {
-			jobs = append(jobs, todo{"", co})
-		}
+	for _, co := range unmatched {
+		jobs = append(jobs, todo{"", co})
 	}
 	cache, err := channeldb.DefaultCacheDir()
 	if err != nil {

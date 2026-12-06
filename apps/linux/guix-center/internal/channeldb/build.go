@@ -55,8 +55,9 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 	}
 
 	target := filepath.Join(cacheDir, cacheFileName(checkout.URL, checkout.Commit))
-	if idx, ok := loadIndex(target, checkout.Commit); ok && idx.Channel == channel &&
+	if idx, ok := readIndex(target); ok && idx.Commit == checkout.Commit &&
 		normalizeURL(idx.URL) == normalizeURL(checkout.URL) {
+		idx.setChannel(channel)
 		return idx, nil
 	}
 
@@ -66,7 +67,6 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 	}
 	previous := previousIndex(cacheDir, checkout.URL, target)
 	idx := &Index{
-		Channel: channel,
 		URL:     checkout.URL,
 		Commit:  checkout.Commit,
 		BuiltAt: time.Now().UTC(),
@@ -106,7 +106,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		}
 
 		module := moduleOf(file.rel)
-		packages, services, skipped := extractFile(src, file.rel, module, channel)
+		packages, services, skipped := extractFile(src, file.rel, module)
 		stamp.PackagesStart = len(idx.Packages)
 		stamp.PackagesCount = len(packages)
 		stamp.ServicesStart = len(idx.Services)
@@ -118,6 +118,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		idx.Files = append(idx.Files, stamp)
 	}
 
+	idx.setChannel(channel)
 	if err := writeIndex(target, idx); err != nil {
 		return nil, err
 	}
@@ -272,19 +273,16 @@ func shortCommit(commit string) string {
 	return commit
 }
 
-func loadIndex(path, commit string) (*Index, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
+// The name belongs to the repository opening the index. Apply it equally
+// to fresh entries, reused entries and caches written under an older alias.
+func (idx *Index) setChannel(channel string) {
+	idx.Channel = channel
+	for i := range idx.Packages {
+		idx.Packages[i].Channel = channel
 	}
-	var idx Index
-	if err := json.Unmarshal(data, &idx); err != nil {
-		return nil, false
+	for i := range idx.Services {
+		idx.Services[i].Channel = channel
 	}
-	if idx.Commit != commit {
-		return nil, false
-	}
-	return &idx, true
 }
 
 func previousIndex(cacheDir, url, target string) *Index {
@@ -317,7 +315,7 @@ func previousIndex(cacheDir, url, target string) *Index {
 		return candidates[i].modTime.After(candidates[j].modTime)
 	})
 	for _, candidate := range candidates {
-		idx, ok := loadAnyIndex(candidate.path)
+		idx, ok := readIndex(candidate.path)
 		if !ok || normalizeURL(idx.URL) != normalizeURL(url) {
 			continue
 		}
@@ -326,7 +324,7 @@ func previousIndex(cacheDir, url, target string) *Index {
 	return nil
 }
 
-func loadAnyIndex(path string) (*Index, bool) {
+func readIndex(path string) (*Index, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
@@ -357,7 +355,7 @@ func cleanupOld(cacheDir, url, target string) {
 			continue
 		}
 		path := filepath.Join(cacheDir, name)
-		idx, ok := loadAnyIndex(path)
+		idx, ok := readIndex(path)
 		if !ok || normalizeURL(idx.URL) != normalizeURL(url) {
 			continue
 		}
