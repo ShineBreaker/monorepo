@@ -1673,10 +1673,12 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 				}
 			})
 		default:
-			v := f.Value
-			if ui.TextInput(c, &v).Grow(1).MinWidth(0).Disabled(!editable).Changed() && v != f.Value {
-				commit(v)
+			if s.config.listInputs == nil {
+				s.config.listInputs = map[string]string{}
 			}
+			schemeValueEditor(c, s.config.listInputs, "pf#"+f.ID, f.Value, editable, func(v string) {
+				commit(v)
+			})
 		}
 	}
 }
@@ -1915,10 +1917,12 @@ func (s *Shell) machineRefEditor(c *ui.Context, f Field) {
 				ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 			})
 		default:
-			v := f.Value
-			if ui.TextInput(c, &v).FillWidth().Changed() && v != f.Value {
-				s.setFieldText(f.ID, v)
+			if s.config.listInputs == nil {
+				s.config.listInputs = map[string]string{}
 			}
+			schemeValueEditor(c, s.config.listInputs, "mr#"+f.ID, f.Value, true, func(v string) {
+				s.setFieldText(f.ID, v)
+			})
 		}
 		ui.Text(c, locales.FieldMachineRefHint(ref.File)).FontSize(11).TextColor(t.TextMuted)
 	})
@@ -2334,14 +2338,11 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	if _, ok := s.config.listInputs[key]; !ok {
 		s.config.listInputs[key] = v
 	}
-	text := s.config.listInputs[key]
-	input := ui.TextInput(c, &text).Width(300)
-	if input.Changed() {
-		s.config.listInputs[key] = text
-	}
-	if input.Submitted() && text != v {
-		s.setAlistValue(col.ID, it.Index, text)
-	}
+	ui.Row(c).Grow(1).MinWidth(0).Children(func() {
+		schemeValueEditor(c, s.config.listInputs, key, v, true, func(text string) {
+			s.setAlistValue(col.ID, it.Index, text)
+		})
+	})
 }
 
 // pageFiles: file tree on the left, the editor on the right.

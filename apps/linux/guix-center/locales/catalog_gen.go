@@ -774,6 +774,16 @@ func (msgs Messages) DocTitlePlaceholder() string {
 	return Catalog.Format(msgs.locale, "docTitlePlaceholder", nil)
 }
 
+// HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
+// in the language the app shows.
+func HintCtrlEnterCommit() string { return In(i18n.Locale()).HintCtrlEnterCommit() }
+
+// HintCtrlEnterCommit says "Ctrl+Enter 提交，Enter 换行"
+// in the language of msgs.
+func (msgs Messages) HintCtrlEnterCommit() string {
+	return Catalog.Format(msgs.locale, "hintCtrlEnterCommit", nil)
+}
+
 // DomainClassified says "已在{domain}"
 // in the language the app shows.
 //

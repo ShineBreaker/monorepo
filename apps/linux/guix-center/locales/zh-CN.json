@@ -407,6 +407,7 @@
   "docAddHint": "添加说明（双击）",
   "docBodyPlaceholder": "正文（双击编辑）",
   "docTitlePlaceholder": "标题（双击编辑）",
+  "hintCtrlEnterCommit": "Ctrl+Enter 提交，Enter 换行",
   "domainClassified": "已在{domain}",
   "domainClassifyDesktop": "分类到桌面",
   "domainClassifyNetwork": "分类到网络",

@@ -328,3 +328,41 @@ func (s *Shell) actionErrBanner(c *ui.Context) {
 		_ = t
 	})
 }
+
+// schemeValueEditor 渲染一个 Scheme 字面量值的编辑控件，并管理它的
+// 草稿与提交节奏。单行值用单行输入框、Enter 提交；多行值用随内容长高
+// 的 TextArea（1 到 12 行，超出滚动），Enter 在框内换行，Ctrl+Enter
+// 提交。单行输入框装不下换行值，第二行溢出框外被裁掉一半，servers
+// 字段的「半行字」就是这么来的。drafts 是调用方的草稿表（按 key 存），
+// editable 为假时控件禁用。
+func schemeValueEditor(c *ui.Context, drafts map[string]string, key, value string, editable bool, commit func(string)) {
+	if _, ok := drafts[key]; !ok {
+		drafts[key] = value
+	}
+	draft := drafts[key]
+	if strings.Contains(draft, "\n") {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			area := ui.TextArea(c, &draft).Grow(1).MinWidth(0).Lines(1, 12).Disabled(!editable)
+			if area.Changed() {
+				drafts[key] = draft
+			}
+			if area.Shortcut(ui.Ctrl, ui.KeyEnter) {
+				drafts[key] = draft
+				if draft != value {
+					commit(draft)
+				}
+			}
+			area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
+			ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
+		})
+		return
+	}
+	input := ui.TextInput(c, &draft).Grow(1).MinWidth(0).Disabled(!editable)
+	if input.Changed() {
+		drafts[key] = draft
+	}
+	if input.Submitted() && draft != value {
+		drafts[key] = draft
+		commit(draft)
+	}
+}
