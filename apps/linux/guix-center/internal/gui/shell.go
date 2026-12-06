@@ -112,6 +112,9 @@ func New(src Source) *Shell {
 		page = "/deploy"
 	}
 	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}, debug: debugOn()}
+	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
+	// 动画只带来无意义的翻页感。
+	sh.router.Transition = ui.TransitionNone
 	// GUIX_CENTER_EXPAND 预展开一个服务条目（值是 rowKey），只用于截图
 	// 与测试，和 GUIX_CENTER_PAGE 同族。
 	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
