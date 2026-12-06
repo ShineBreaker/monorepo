@@ -52,7 +52,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `cmd/guix-center-helper/` | 特权助手：校验请求、执行、回流 |
 | `internal/errs/` | 跨包的哨兵错误 |
 | `locales/` | ICU 目录；`catalog_gen.go` 是生成物，提交它 |
-| `docs/` | SPEC、RESEARCH、DECISIONS、PLUGINS、PACKAGING |
+| `docs/` | SPEC、RESEARCH、DECISIONS、PLUGINS、PACKAGING、SYSTEM-MODEL、WRITE-MODEL、RUNTIME-PATHS、design/NOVICE-PATH |
 
 每个包的 `api.go` 是它的公开契约，带完整注释。**并行开发期间只有协调者改 `api.go`**：发现签名不够用，在回报里提出，不要私自改。
 
@@ -70,3 +70,11 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 ## 文风
 
 文档与注释直陈机制与数字，一句话一事；中文不用破折号 `——`；只写当前状态，不写演进史（历史留给 git 与 `docs/DECISIONS.md`）。
+
+文档只增当下事实，不增多余的篇：
+
+- 新内容先找现有文档的对应章节写进去；一个文档能说清就不开第二篇。
+- 计划、进度、任务拆解、验证流水不进仓库；未完成事项写不入库的 `PLAN.md`。
+- 被取代的章节直接删掉重写，不留「旧方案」「已废弃」段落，历史由 git 与 `docs/DECISIONS.md` 承担。
+- 删文档前先改掉引用它的链接与代码注释；`doc-check.py` 无 MISSING 才算改完。
+- 同一事实只写在一处，其他位置用链接指向它。
