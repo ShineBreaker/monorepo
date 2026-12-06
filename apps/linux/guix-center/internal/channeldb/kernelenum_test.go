@@ -6,9 +6,11 @@ package channeldb
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -22,6 +24,45 @@ func TestParseKernelLines(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}
+
+func TestKernelCacheTracksEveryChannel(t *testing.T) {
+	dir := t.TempDir()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guix := filepath.Join(dir, "guix")
+	script := "#!" + sh + `
+case "$1" in
+describe) cat "$CHANNELS" ;;
+repl) cat "$KERNELS" ;;
+*) exit 7 ;;
+esac
+`
+	if err := os.WriteFile(guix, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, path)
+	}
+	for i, tc := range []struct{ rev, result, want string }{
+		{"one", "linux-first", "linux-first"},
+		{"one", "unexpected cache miss", "linux-first"},
+		{"two", "linux-second", "linux-second"},
+	} {
+		write("CHANNELS", fmt.Sprintf(`(list (channel (name 'guix) (commit "base")) (channel (name 'extra) (commit "%s")))`, tc.rev))
+		write("KERNELS", tc.result)
+		got, err := EnumerateKernels(t.Context(), KernelEvaluation{Guix: guix}, dir)
+		if err != nil || !slices.Equal(got, []string{tc.want}) {
+			t.Fatalf("call %d: %v, %v", i, got, err)
 		}
 	}
 }

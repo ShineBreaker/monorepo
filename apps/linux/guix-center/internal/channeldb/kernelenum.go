@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/atomicfile"
+	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // 内核候选的事实枚举。静态索引看不到宏展开与别名定义的包
@@ -32,8 +32,7 @@ import (
 //
 // 求值走与部署相同的 guix time-machine：候选属于固定修订的频道，
 // 选中的名字在部署时保证存在。锁缺失时用运行中的 guix（近似值，
-// 字段仍可自由输入）。结果按锁内容（或 guix 提交）缓存，
-// 重复枚举是毫秒级读文件。
+// 字段仍可自由输入）。缓存按枚举脚本和全部频道声明的内容寻址。
 
 //go:embed kernelenum.scm
 var kernelEnumScript []byte
@@ -55,8 +54,7 @@ type kernelCacheEntry struct {
 // EnumerateKernels evaluates the channels at the lock's revision and
 // returns the variable names of the kernel packages, sorted and without
 // duplicates. The result is cached under the index cache directory keyed
-// by the lock bytes (or the running guix's commit when there is no lock),
-// so repeated calls cost one file read. A failing evaluation is an error:
+// by the enumeration script and full channel input (the lock, or describe output). A failing evaluation is an error:
 // the caller falls back to the static index, never to a stale cache of a
 // different revision.
 func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string) ([]string, error) {
@@ -76,25 +74,19 @@ func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string)
 		guix = resolved
 	}
 
-	argv := []string{guix}
-	key := ""
-	if ev.Lock != "" {
-		lockBytes, err := os.ReadFile(ev.Lock)
-		if err != nil {
-			return nil, fmt.Errorf("读取频道锁: %w", err)
-		}
-		sum := sha256.Sum256(lockBytes)
-		key = "lock-" + hex.EncodeToString(sum[:])
-		argv = append(argv, "time-machine", "-C", ev.Lock, "--", "repl", "-q", "--")
-	} else {
-		// 无锁时用运行中的 guix：key 取它的提交，pull 后自然失效。
-		commit, err := guixCommit(ctx, guix)
-		if err != nil {
-			return nil, err
-		}
-		key = "current-" + commit
-		argv = append(argv, "repl", "-q", "--")
+	input, err := kernelChannelInput(ctx, guix, ev.Lock)
+	if err != nil {
+		return nil, err
 	}
+	argv := []string{guix}
+	mode := "current"
+	if ev.Lock != "" {
+		mode = "lock"
+		argv = append(argv, "time-machine", "-C", ev.Lock, "--")
+	}
+	argv = append(argv, "repl", "-q", "--")
+	scriptHash := sha256.Sum256(kernelEnumScript)
+	key := fmt.Sprintf("%s-%x-%x", mode, scriptHash, sha256.Sum256(input))
 
 	target := filepath.Join(cacheDir, "kernels-"+key+".json")
 	if data, err := os.ReadFile(target); err == nil {
@@ -104,7 +96,7 @@ func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string)
 		}
 	}
 
-	script, err := writeKernelScript(cacheDir)
+	script, err := writeKernelScript(cacheDir, scriptHash)
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +116,13 @@ func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string)
 		return nil, fmt.Errorf("枚举内核包没有结果: %s", strings.TrimSpace(stderr.String()))
 	}
 
+	current, err := kernelChannelInput(ctx, guix, ev.Lock)
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Equal(current, input) {
+		return nil, fmt.Errorf("枚举期间频道已改变: %w", errs.ErrChangedExternally)
+	}
 	entry := kernelCacheEntry{Key: key, Kernels: kernels}
 	data, err := json.Marshal(entry)
 	if err != nil {
@@ -136,11 +135,11 @@ func EnumerateKernels(ctx context.Context, ev KernelEvaluation, cacheDir string)
 }
 
 // writeKernelScript 把内嵌的枚举脚本落到缓存目录，内容不变时复用。
-func writeKernelScript(cacheDir string) (string, error) {
+func writeKernelScript(cacheDir string, hash [sha256.Size]byte) (string, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return "", fmt.Errorf("创建索引缓存目录: %w", err)
 	}
-	target := filepath.Join(cacheDir, "kernel-enum.scm")
+	target := filepath.Join(cacheDir, fmt.Sprintf("kernel-enum-%x.scm", hash))
 	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, kernelEnumScript) {
 		return target, nil
 	}
@@ -166,26 +165,20 @@ func parseKernelLines(data []byte) []string {
 	return out
 }
 
-// guixCommit 是运行中的 guix 的提交，取 describe 的第一行频道提交。
-func guixCommit(ctx context.Context, guix string) (string, error) {
+func kernelChannelInput(ctx context.Context, guix, lock string) ([]byte, error) {
+	if lock != "" {
+		return os.ReadFile(lock)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, guix, "describe", "-f", "channels")
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("guix describe 失败: %w", err)
+		return nil, fmt.Errorf("guix describe 失败: %w", err)
 	}
-	// (list (channel (name guix) … (commit "abc…") …) …)
-	text := string(out)
-	idx := strings.Index(text, "(commit ")
-	if idx < 0 {
-		return "", fmt.Errorf("guix describe 输出没有 commit 字段")
+	if len(bytes.TrimSpace(out)) == 0 {
+		return nil, fmt.Errorf("guix describe 输出为空")
 	}
-	rest := text[idx+len("(commit "):]
-	end := strings.IndexByte(rest, ')')
-	if end <= 0 {
-		return "", fmt.Errorf("guix describe 的 commit 字段不完整")
-	}
-	return strings.Trim(strings.TrimSpace(rest[:end]), `"`), nil
+	return out, nil
 }
