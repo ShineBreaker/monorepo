@@ -246,45 +246,49 @@ func (a *App) GitStatus() error {
 	return nil
 }
 
-func (a *App) GitDiff(path string, staged bool) (string, error) {
+// gitAt binds an action to the repository whose status supplied the path.
+func (a *App) gitAt(root string) (deploy.Git, error) {
 	g, err := a.git()
+	if err == nil && g.Dir != root {
+		return deploy.Git{}, errs.ErrChangedExternally
+	}
+	return g, err
+}
+
+func (a *App) GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error) {
+	g, err := a.gitAt(root)
 	if err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return g.Diff(ctx, path, staged)
+	return g.ChangeDiff(ctx, entry, staged)
 }
 
-func (a *App) GitStage(paths ...string) error {
-	g, err := a.git()
+// GitSetStaged moves the displayed change into or out of the index.
+func (a *App) GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := g.Stage(ctx, paths...); err != nil {
-		return err
+	if staged {
+		err = g.Stage(ctx, entry.Paths(false)...)
+	} else {
+		err = g.Unstage(ctx, entry.Paths(true)...)
 	}
-	return a.GitStatus()
-}
-
-func (a *App) GitUnstage(paths ...string) error {
-	g, err := a.git()
 	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := g.Unstage(ctx, paths...); err != nil {
 		return err
 	}
 	return a.GitStatus()
 }
 
 // GitCommit commits the index as one job.
-func (a *App) GitCommit(message string) (string, error) {
-	g, err := a.git()
+func (a *App) GitCommit(root, message string) (string, error) {
+	g, err := a.gitAt(root)
 	if err != nil {
 		return "", err
 	}
@@ -318,17 +322,42 @@ func (a *App) GitShow(hash string) (string, error) {
 	return g.Show(ctx, hash)
 }
 
-func (a *App) GitDiscard(paths ...string) error {
+// GitDiscard restores one tracked worktree change from the index. Managed
+// files remain recoverable through the same history as configuration edits.
+func (a *App) GitDiscard(root string, entry deploy.GitStatusEntry, expected string) error {
 	a.repoMu.Lock()
 	defer a.repoMu.Unlock()
-	g, err := a.git()
+	if !entry.Unstaged || entry.Untracked {
+		return errs.ErrValidation
+	}
+	g, err := a.gitAt(root)
 	if err != nil {
 		return err
 	}
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	patch, err := g.ChangeDiff(ctx, entry, false)
+	if err != nil {
+		return err
+	}
+	if patch == "" || patch != expected {
+		return errs.ErrChangedExternally
+	}
+	files := snapshotFilesOf(m, nil)
+	paths := entry.Paths(false)
+	managed := slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(files, p) })
+	if managed {
+		a.ensureBaseline(m, files)
+	}
 	if err := g.Discard(ctx, paths...); err != nil {
 		return err
+	}
+	if managed {
+		a.snapshotAfterWrite(m, files, "丢弃 "+entry.Path+" 的工作树改动")
 	}
 	a.rereadAll()
 	a.RefreshPending()

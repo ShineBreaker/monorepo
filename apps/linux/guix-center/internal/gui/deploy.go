@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
@@ -36,6 +35,7 @@ type deployState struct {
 	selected        []int // generation numbers in selection order
 	comparison      *deploy.Comparison
 	compareRevision uint64
+	gitFile         *gitFileView
 	commitMsg       string
 	splitPct        float32
 	restoreOpen     bool
@@ -187,7 +187,7 @@ func (s *Shell) issuesCard(c *ui.Context) {
 
 // tabPending: config diff on the left, Git on the right.
 func (s *Shell) tabPending(c *ui.Context) {
-	changes := s.src.Changes()
+	git := s.src.GitState()
 	pending := s.src.Pending()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(cardGap).Children(func() {
 		ui.Column(c).Grow(3).FillHeight().Children(func() {
@@ -206,34 +206,7 @@ func (s *Shell) tabPending(c *ui.Context) {
 		})
 		ui.Column(c).Grow(2).FillHeight().Gap(12).Children(func() {
 			card(c, locales.SectionGit(), locales.GitHint(), func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					if len(changes) == 0 {
-						desc(c, locales.GitClean())
-					}
-					for _, ch := range changes {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-							if ch.Staged {
-								chip(c, locales.GitStaged(), "ok")
-							} else if ch.Unstaged {
-								chip(c, locales.GitUnstaged(), "warn")
-							} else {
-								chip(c, locales.GitUntracked(), "")
-							}
-							ui.Text(c, ch.Path).Grow(1).SingleLine()
-							ui.Text(c, ch.Summary).FontSize(12).TextColor(c.Theme().TextMuted)
-						})
-					}
-					ui.Divider(c)
-					ui.TextInput(c, &s.deploy.commitMsg).FillWidth()
-					ui.Row(c).Gap(8).Children(func() {
-						if filledButton(c, locales.ActionCommit()).Disabled(len(changes) == 0).Clicked() {
-							s.commit()
-						}
-						if dangerTextButton(c, locales.ActionDiscard()).Disabled(len(changes) == 0).Clicked() {
-							s.discard()
-						}
-					})
-				})
+				s.gitPanel(c, git)
 			})
 			card(c, "", "", func() {
 				desc(c, locales.PendingExplain())
@@ -259,15 +232,12 @@ func (d *deployState) toggleGeneration(n int) {
 }
 
 func (s *Shell) compare(layer guixstate.Layer) {
-	win := mygo.FocusedWindow()
-	if win == nil {
-		return
-	}
 	from, to := s.deploy.selected[0], s.deploy.selected[1]
 	revision := s.deploy.compareRevision
-	go func() {
-		pair, err := s.src.CompareGenerations(layer, from, to)
-		win.Update(func() {
+	src := s.src
+	updateAfter(func() func() {
+		pair, err := src.CompareGenerations(layer, from, to)
+		return func() {
 			if s.deploy.compareRevision != revision {
 				return
 			}
@@ -276,8 +246,8 @@ func (s *Shell) compare(layer guixstate.Layer) {
 				return
 			}
 			s.deploy.comparison = &pair
-		})
-	}()
+		}
+	})
 }
 
 // tabHistory: two layers, a table, compare and roll back.
@@ -416,14 +386,12 @@ func (s *Shell) channelDirectory(c *ui.Context) {
 				ui.Spinner(c)
 			}
 			if (input.Submitted() || search.Clicked()) && !disabled {
-				win := mygo.FocusedWindow()
-				if win != nil {
-					state.submitted, state.busy, state.matches, state.err = query, true, nil, nil
-					go func() {
-						hits, err := s.src.FindChannels(query)
-						win.Update(func() { state.matches, state.err, state.busy = hits, err, false })
-					}()
-				}
+				state.submitted, state.busy, state.matches, state.err = query, true, nil, nil
+				src := s.src
+				updateAfter(func() func() {
+					hits, err := src.FindChannels(query)
+					return func() { state.matches, state.err, state.busy = hits, err, false }
+				})
 			}
 		})
 		if state.busy || state.submitted == "" || state.submitted != strings.TrimSpace(state.query) {

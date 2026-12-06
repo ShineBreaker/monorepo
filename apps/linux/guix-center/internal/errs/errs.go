@@ -12,7 +12,7 @@ import "errors"
 // still open. Nothing in a released build may return it.
 var ErrNotImplemented = errors.New("尚未实现")
 
-// ErrNotSupportedShape says a form did not have the shape a setting
+// ErrUnsupportedShape says a form did not have the shape a setting
 // declared, so the edit was refused rather than guessed.
 var ErrUnsupportedShape = errors.New("配置的形状与声明不符")
 
@@ -26,9 +26,6 @@ var ErrNotFound = errors.New("未找到")
 // ErrChangedExternally says a file changed on disk since it was loaded;
 // the caller reloads and asks the user what to keep.
 var ErrChangedExternally = errors.New("文件已被外部修改")
-
-// ErrStagedConflict says a staged edit touches text that changed on disk.
-var ErrStagedConflict = errors.New("暂存的改动与外部修改冲突")
 
 // ErrNotWhitelisted says a command asked for privilege the helper never
 // grants.

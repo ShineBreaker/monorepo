@@ -79,11 +79,11 @@ func (f fakeSource) Channels() []ChannelRow {
 	}
 }
 
-func (f fakeSource) Changes() []ChangeEntry {
-	return []ChangeEntry{
-		{Path: "modules/packages/guix/desktop.scm", Unstaged: true, Summary: "+1 −0"},
-		{Path: "modules/services/guix/ssh.scm", Staged: true, Summary: "+2 −1"},
-	}
+func (f fakeSource) GitState() app.GitState {
+	return app.GitState{Root: f.Overview().RepoPath, Entries: []deploy.GitStatusEntry{
+		{Path: "modules/packages/guix/desktop.scm", Unstaged: true},
+		{Path: "modules/services/guix/ssh.scm", Staged: true},
+	}}
 }
 
 func (f fakeSource) Collections() []Collection {

@@ -12,6 +12,7 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -253,7 +254,7 @@ func (a *App) writeChanges(m *config.Model, changes []config.Change) error {
 		}
 		return err
 	}
-	a.snapshotAfterWrite(m, files, changes)
+	a.snapshotAfterWrite(m, files, changeSummary(changes))
 	a.rereadAll()
 	a.RefreshPending()
 	a.GitStatus()
@@ -304,8 +305,7 @@ func (a *App) ensureBaseline(m *config.Model, files []string) {
 // snapshotAfterWrite appends the post-write state to the history chain.
 // Snapshot failures degrade to an issue event, never block the write that
 // already happened.
-func (a *App) snapshotAfterWrite(m *config.Model, files []string, changes []config.Change) {
-	summary := changeSummary(changes)
+func (a *App) snapshotAfterWrite(m *config.Model, files []string, summary string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	g := deploy.Git{Dir: m.Repo.Root}
@@ -844,16 +844,12 @@ func expandEntry(entry string) (string, error) {
 	return bundle.Write(dest.Dir, dest.Name, result.Bytes)
 }
 
-// GitStatusEntries is the last git status.
-func (a *App) GitStatusEntries() []deploy.GitStatusEntry {
+// GitState returns the branch and file statuses of one open repository.
+func (a *App) GitState() GitState {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return append([]deploy.GitStatusEntry(nil), a.gitStatus...)
-}
-
-// GitBranch is the repository's current branch, "" when unknown.
-func (a *App) GitBranch() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.branch
+	if a.repo == nil {
+		return GitState{}
+	}
+	return GitState{Root: a.repo.Root, Branch: a.branch, Entries: slices.Clone(a.gitStatus)}
 }

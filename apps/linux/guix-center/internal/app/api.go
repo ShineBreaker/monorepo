@@ -42,12 +42,18 @@ const (
 	JobLines                        // a job produced output
 	JobDone                         // a job ended
 	ExternalChange                  // a watched file changed on disk
-	Conflict                        // a staged change meets an external change
+	Conflict                        // the working tree changed since the model was read
 	GitStatusEvent                  // the repository's git status refreshed
 	PasswordNeeded                  // the privilege fallback wants a password
 	PluginsReady                    // plugin discovery or a plugin scan finished
 	FilesReady                      // file browser listing refreshed
 )
+
+// GitState is the displayed Git status and the repository that owns its paths.
+type GitState struct {
+	Root, Branch string
+	Entries      []deploy.GitStatusEntry
+}
 
 // App is the application state. Its methods that only read state are
 // safe to call from the view; the others start goroutines and report

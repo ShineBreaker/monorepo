@@ -7,6 +7,7 @@ package gui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,21 +60,14 @@ func (s AppSource) Overview() Overview {
 		}
 		ov.FreeBytes = snap.FreeBytes
 	}
-	for _, e := range s.App.GitStatusEntries() {
-		if strings.HasPrefix(e.Path, "tmp/") {
-			continue
-		}
-		ov.Uncommitted++
-	}
+	git := s.GitState()
+	ov.Uncommitted, ov.RepoBranch = len(git.Entries), git.Branch
 	p := s.App.Pending()
 	if p.System.Changed() {
 		ov.PendingCount++
 	}
 	if p.Home.Changed() {
 		ov.PendingCount++
-	}
-	if ov.Uncommitted > 0 || s.App.GitBranch() != "" {
-		ov.RepoBranch = s.App.GitBranch()
 	}
 	for _, j := range s.App.Jobs() {
 		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: j.StartedAt, Detail: lastLine(j.Lines)})
@@ -128,17 +122,14 @@ func (s AppSource) Channels() []ChannelRow {
 	return rows
 }
 
-func (s AppSource) Changes() []ChangeEntry {
-	entries := s.App.GitStatusEntries()
-	out := make([]ChangeEntry, 0, len(entries))
-	for _, e := range entries {
-		// tmp/ 是打包产物的家，不是用户的改动。
-		if strings.HasPrefix(e.Path, "tmp/") {
-			continue
-		}
-		out = append(out, ChangeEntry{Path: e.Path, Staged: e.Staged, Unstaged: e.Unstaged, Untracked: e.Untracked})
-	}
-	return out
+func (s AppSource) GitState() app.GitState {
+	state := s.App.GitState()
+	// Untracked bundle output is operational. Tracked changes are visible
+	// even under tmp/ because a commit includes every staged path.
+	state.Entries = slices.DeleteFunc(state.Entries, func(e deploy.GitStatusEntry) bool {
+		return e.Untracked && strings.HasPrefix(e.Path, "tmp/")
+	})
+	return state
 }
 
 func (s AppSource) Collections() []Collection {
@@ -1148,10 +1139,20 @@ func (s AppSource) PasswordRequest() *app.PasswordRequest              { return 
 func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }
 
 // Apply runs the whole pipeline as one job.
-func (s AppSource) Apply() (string, error)                { return s.App.Apply() }
-func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep(deploy.Home) }
-func (s AppSource) Commit(message string) (string, error) { return s.App.GitCommit(message) }
-func (s AppSource) Discard(paths ...string) error         { return s.App.GitDiscard(paths...) }
+func (s AppSource) Apply() (string, error)     { return s.App.Apply() }
+func (s AppSource) ApplyHome() (string, error) { return s.App.RunStep(deploy.Home) }
+func (s AppSource) Commit(root, message string) (string, error) {
+	return s.App.GitCommit(root, message)
+}
+func (s AppSource) GitDiff(root string, e deploy.GitStatusEntry, staged bool) (string, error) {
+	return s.App.GitDiff(root, e, staged)
+}
+func (s AppSource) GitSetStaged(root string, e deploy.GitStatusEntry, staged bool) error {
+	return s.App.GitSetStaged(root, e, staged)
+}
+func (s AppSource) Discard(root string, e deploy.GitStatusEntry, expected string) error {
+	return s.App.GitDiscard(root, e, expected)
+}
 func (s AppSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
 	return s.App.CompareGenerations(layer, from, to)
 }

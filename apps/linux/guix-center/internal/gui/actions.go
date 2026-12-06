@@ -55,21 +55,14 @@ func (s *Shell) applyHome() {
 	}
 	s.startJob(locales.ActionApplyHome())
 }
-func (s *Shell) commit() {
+func (s *Shell) commit(root string) {
 	if a := s.act(); a != nil {
-		if _, err := a.Commit(s.deploy.commitMsg); err != nil {
+		if _, err := a.Commit(root, s.deploy.commitMsg); err != nil {
 			s.eventErr = err
 		}
 		return
 	}
 	s.startJob(locales.ActionCommit())
-}
-func (s *Shell) discard() {
-	if a := s.act(); a != nil {
-		if err := a.Discard(); err != nil {
-			s.eventErr = err
-		}
-	}
 }
 
 // rollback 先弹确认框；confirmRollback 是确认后的动作。

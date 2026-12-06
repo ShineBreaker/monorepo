@@ -1818,6 +1818,86 @@ func (msgs Messages) GetAppsHint() string {
 	return Catalog.Format(msgs.locale, "getAppsHint", nil)
 }
 
+// GitIndexDiff says "暂存区差异"
+// in the language the app shows.
+func GitIndexDiff() string { return In(i18n.Locale()).GitIndexDiff() }
+
+// GitIndexDiff says "暂存区差异"
+// in the language of msgs.
+func (msgs Messages) GitIndexDiff() string {
+	return Catalog.Format(msgs.locale, "gitIndexDiff", nil)
+}
+
+// GitWorktreeDiff says "工作树差异"
+// in the language the app shows.
+func GitWorktreeDiff() string { return In(i18n.Locale()).GitWorktreeDiff() }
+
+// GitWorktreeDiff says "工作树差异"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeDiff() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeDiff", nil)
+}
+
+// GitStage says "暂存"
+// in the language the app shows.
+func GitStage() string { return In(i18n.Locale()).GitStage() }
+
+// GitStage says "暂存"
+// in the language of msgs.
+func (msgs Messages) GitStage() string {
+	return Catalog.Format(msgs.locale, "gitStage", nil)
+}
+
+// GitUnstage says "取消暂存"
+// in the language the app shows.
+func GitUnstage() string { return In(i18n.Locale()).GitUnstage() }
+
+// GitUnstage says "取消暂存"
+// in the language of msgs.
+func (msgs Messages) GitUnstage() string {
+	return Catalog.Format(msgs.locale, "gitUnstage", nil)
+}
+
+// GitClose says "关闭"
+// in the language the app shows.
+func GitClose() string { return In(i18n.Locale()).GitClose() }
+
+// GitClose says "关闭"
+// in the language of msgs.
+func (msgs Messages) GitClose() string {
+	return Catalog.Format(msgs.locale, "gitClose", nil)
+}
+
+// GitDiffLoading says "正在读取改动…"
+// in the language the app shows.
+func GitDiffLoading() string { return In(i18n.Locale()).GitDiffLoading() }
+
+// GitDiffLoading says "正在读取改动…"
+// in the language of msgs.
+func (msgs Messages) GitDiffLoading() string {
+	return Catalog.Format(msgs.locale, "gitDiffLoading", nil)
+}
+
+// GitDiscardConfirm says "从暂存区恢复"
+// in the language the app shows.
+func GitDiscardConfirm() string { return In(i18n.Locale()).GitDiscardConfirm() }
+
+// GitDiscardConfirm says "从暂存区恢复"
+// in the language of msgs.
+func (msgs Messages) GitDiscardConfirm() string {
+	return Catalog.Format(msgs.locale, "gitDiscardConfirm", nil)
+}
+
+// GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
+// in the language the app shows.
+func GitDiscardMessage(path string) string { return In(i18n.Locale()).GitDiscardMessage(path) }
+
+// GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
+// in the language of msgs.
+func (msgs Messages) GitDiscardMessage(path string) string {
+	return Catalog.Format(msgs.locale, "gitDiscardMessage", map[string]any{"path": path})
+}
+
 // GitClean says "工作区是干净的。"
 // in the language the app shows.
 func GitClean() string { return In(i18n.Locale()).GitClean() }

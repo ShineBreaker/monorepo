@@ -16,9 +16,10 @@ import (
 // 作业日志都走这里的构造器，禁止在别处手工拼等宽文本行（ui.Text 排
 // 版 + ui.Scroll 的旧日志面板就是这么长出 [K 残片与不齐换行的）。
 //
-// 四种用法对应四个构造入口：
+// 多行文本的构造入口：
 //
 //	newCodeEditor(text)      编辑一个 Scheme 文本：高亮、行号、单行横滚
+//	newPlainPreview(text)    只读纯文本与 Git 补丁
 //	newSourcePreview(text)   只读原文预览：高亮、无行号、单行横滚
 //	newLogView()             只读日志流：软换行、无行号、跟随末尾
 //	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚
@@ -46,10 +47,14 @@ func newCodeEditor(text string) *editor.State {
 // 用于形状无法解析时展示原文（serviceRawConfig）；不是编辑入口，编辑
 // 走片段对话框。
 func newSourcePreview(text string) *editor.State {
-	buf := editor.NewBuffer(text)
-	buf.SetLanguage(schemeLanguage())
+	state := newPlainPreview(text)
+	state.Buffer.SetLanguage(schemeLanguage())
+	return state
+}
+
+func newPlainPreview(text string) *editor.State {
 	return &editor.State{
-		Buffer:          buf,
+		Buffer:          editor.NewBuffer(text),
 		ReadOnly:        true,
 		LineNumbers:     editor.LineNumbersOff,
 		KeepScrollbars:  true,

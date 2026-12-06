@@ -17,10 +17,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/plugin"
 )
 
-// 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
-// W6 用 fake 填充；W7 起由 app 适配器填充。
-
-// Overview is the "current" card of the deploy page.
+// Issue locates a configuration diagnostic for the overview.
 type Issue struct {
 	File    string
 	Line    int
@@ -71,15 +68,6 @@ type ChannelRow struct {
 	Commit string
 	// Behind is how many commits the pinned commit lags the branch, -1 unknown.
 	Behind int
-}
-
-// ChangeEntry is one changed file of the repository.
-type ChangeEntry struct {
-	Path      string
-	Staged    bool
-	Unstaged  bool
-	Untracked bool
-	Summary   string // "+12 −3"
 }
 
 // Collection is a package or service collection card.
@@ -333,7 +321,7 @@ type Source interface {
 	// Snapshots lists the edit history chain, newest first.
 	Snapshots() ([]deploy.Commit, error)
 	Channels() []ChannelRow
-	Changes() []ChangeEntry
+	GitState() app.GitState
 	Collections() []Collection
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
@@ -443,8 +431,10 @@ type Actions interface {
 	OpenRepo(path string) error
 	Apply() (string, error)
 	ApplyHome() (string, error)
-	Commit(message string) (string, error)
-	Discard(paths ...string) error
+	Commit(root, message string) (string, error)
+	GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error)
+	GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool) error
+	Discard(root string, entry deploy.GitStatusEntry, expected string) error
 	PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error)
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.

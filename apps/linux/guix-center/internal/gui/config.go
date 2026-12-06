@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -2582,12 +2581,7 @@ func (s *Shell) selectSourceFile(path string) {
 			}
 		}
 	}
-	if win := mygo.FocusedWindow(); win != nil {
-		go func() { win.Update(load()) }()
-	} else {
-		// Offscreen views have no native update loop.
-		load()()
-	}
+	updateAfter(load)
 }
 
 // oneLine flattens a multi-line source text into a single line for

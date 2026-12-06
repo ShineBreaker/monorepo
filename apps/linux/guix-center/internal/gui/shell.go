@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -218,6 +219,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.formatAllDialog(c)
 			s.renameDialog(c)
 			s.restoreDialog(c)
+			s.gitFileDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)
 			s.registerDialog(c)
@@ -381,6 +383,7 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.config = defaultConfigState()
 			s.config.fileRevision = nextRevision
 			s.landing = landingState{}
+			s.deploy.gitFile = nil
 			s.deploy.restoreOpen = false
 			s.deploy.restoreHash, s.deploy.commitMsg = "", ""
 			s.rollbackOpen, s.formatAllOpen = false, false
@@ -420,4 +423,14 @@ func (s *Shell) eventErrBanner(c *ui.Context) {
 			s.eventErr = nil
 		}
 	})
+}
+
+// updateAfter performs I/O outside the native frame and publishes on the window thread.
+func updateAfter(load func() func()) {
+	if win := mygo.FocusedWindow(); win != nil {
+		go func() { win.Update(load()) }()
+	} else {
+		// Offscreen views have no native update loop.
+		load()()
+	}
 }
