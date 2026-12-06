@@ -356,7 +356,7 @@ flowchart LR
 
 配置原文、字节区间和变更计划属于 `config.Model`。编辑历史由 `deploy.Git` 持久化到专用 ref。系统采集结果来自 `guixstate`，目录响应和本地 checkout 索引分别由 `catalog`、`channeldb` 缓存。外部命令使用 `LC_ALL=C`，界面经 `locales` 展示。
 
-领域包可导入标准库和仓内核心包。应用层编排领域包，界面与翻译处在依赖图上层。根包的架构测试逐包核对生产导入，随 `go test ./...` 执行。慢 I/O 在 goroutine 执行，页面通过 `Window.Update` 接收更新。
+领域包可导入标准库和仓内核心包。应用层编排领域包，界面与翻译处在依赖图上层。根包 [架构测试](../architecture_test.go) 的 `domainImports` 列出领域包之间允许的直接导入。该测试随 `go test ./...` 核对构建图，并检查生产代码与集成测试夹具的边界。慢 I/O 在 goroutine 执行，页面通过 `Window.Update` 接收更新。
 
 ## 13. 打包与分发
 

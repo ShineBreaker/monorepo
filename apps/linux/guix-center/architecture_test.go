@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,12 +40,30 @@ func TestCorePackageBoundaries(t *testing.T) {
 		}
 		graph[p.ImportPath] = p
 	}
+	// Domain packages can grow internally without a change here. A new
+	// production dependency between domains is an architecture decision.
+	domainImports := map[string][]string{
+		"bundle":    {"atomicfile", "errs", "sexp"},
+		"catalog":   {"atomicfile", "errs"},
+		"channeldb": {"atomicfile", "errs", "sexp"},
+		"config":    {"atomicfile", "catalog", "errs", "guixstate", "sexp"},
+		"deploy":    {"errs", "exec", "guixstate", "priv"},
+		"exec":      {"errs"},
+		"guixstate": {"errs", "sexp"},
+		"icons":     {"atomicfile"},
+		"plugin":    {"sexp"},
+		"priv":      {"errs", "exec"},
+		"sexp":      {"errs"},
+	}
 	for name, p := range graph {
-		if !strings.HasPrefix(name, repo) {
+		if name != strings.TrimSuffix(repo, "/") && !strings.HasPrefix(name, repo) {
 			continue
 		}
+		if slices.Contains(p.Imports, repo+"internal/testrepo") {
+			t.Errorf("%s imports the integration-test fixture in production", name)
+		}
 		path := strings.TrimPrefix(name, repo)
-		if path == "internal/gui" || strings.HasPrefix(path, "internal/gui/") ||
+		if name == strings.TrimSuffix(repo, "/") || path == "internal/gui" || strings.HasPrefix(path, "internal/gui/") ||
 			path == "cmd/gcshot" || path == "cmd/guix-center-helper" || path == "locales" ||
 			strings.HasPrefix(path, "prototypes/") {
 			continue
@@ -57,6 +76,12 @@ func TestCorePackageBoundaries(t *testing.T) {
 			if !strings.HasPrefix(local, "internal/") || local == "internal/gui" ||
 				strings.HasPrefix(local, "internal/gui/") || (local == "internal/app" && strings.HasPrefix(path, "internal/")) {
 				t.Errorf("%s imports %s outside its layer", path, dep)
+			}
+			if domain, internal := strings.CutPrefix(path, "internal/"); internal && domain != "app" {
+				depDomain := strings.TrimPrefix(local, "internal/")
+				if !slices.Contains(domainImports[domain], depDomain) {
+					t.Errorf("%s imports %s outside its domain contract", path, dep)
+				}
 			}
 		}
 	}
