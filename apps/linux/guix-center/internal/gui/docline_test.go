@@ -5,9 +5,12 @@
 package gui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/locales"
 )
 
 // TestDocBodyEditKeepsLines 复现领域页正文双击被压成一行的回归：正文是
@@ -62,6 +65,44 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 	tt.Frame()
 	if sh.config.docEditing["net#docB#editing"] {
 		t.Errorf("Escape kept the editor open")
+	}
+}
+
+// TestDocBodyEnterCommits 正文存储只有一行，Enter 直接提交，不插入换行，
+// 也不再显示 Ctrl+Enter 提示。
+func TestDocBodyEnterCommits(t *testing.T) {
+	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
+	body := "用来放置各种与系统安全相关的服务选项"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Padding(16).Children(func() {
+			sh.docLine(c, "net", false, true, "", body, 12, false)
+		})
+	}, 700, 240)
+	r, ok := tt.Find(body)
+	if !ok {
+		t.Fatalf("body text missing: %v", tt.Texts())
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if !sh.config.docEditing["net#docB#editing"] {
+		t.Fatalf("double click did not open the editor: %v", sh.config.docEditing)
+	}
+	if tt.HasText(locales.HintCtrlEnterCommit()) {
+		t.Fatal("正文编辑仍显示 Ctrl+Enter 提示")
+	}
+	tt.Type("。")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if sh.config.docEditing["net#docB#editing"] {
+		t.Fatal("Enter did not submit the body")
+	}
+	got := sh.config.listInputs["net#docB"]
+	if got != body+"。" {
+		t.Errorf("submitted %q, want %q", got, body+"。")
+	}
+	if strings.Contains(got, "\n") {
+		t.Errorf("Enter inserted a newline: %q", got)
 	}
 }
 

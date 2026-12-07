@@ -643,10 +643,10 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 		}
 		return
 	}
-	// 编辑态：editFrame 画出填充与边框，Escape 放弃；标题是单行 Enter 提交，
-	// 正文是散文，用软换行的多行输入框（单行框把整段压成一行、只剩一截
-	// 可见），Enter 换行、Ctrl+Enter 提交。正文内的换行在提交时折成
-	// 一行（SetCollectionDoc 的两行契约）。
+	// 编辑态：editFrame 画出填充与边框，Escape 放弃。标题与正文都由
+	// Enter 提交；正文是散文，用软换行的多行输入框显示（单行框把整段
+	// 压成一行、只剩一截可见），但不接受换行输入。粘贴进来的换行在
+	// 提交时折成一行（SetCollectionDoc 的两行契约）。
 	value := s.config.listInputs[key]
 	placeholder := locales.DocTitlePlaceholder()
 	if !titleKind {
@@ -656,16 +656,14 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 		placeholder = fallback
 	}
 	if !titleKind {
-		changed, submitted, cancelled := docBodyEditor(c, &value, placeholder, size, s.config.docFresh[editKey])
+		changed, cancelled := docBodyEditor(c, &value, placeholder, size, s.config.docFresh[editKey], func(text string) {
+			s.config.listInputs[key] = text
+			delete(s.config.docEditing, editKey)
+			s.commitDoc(collID)
+		})
 		delete(s.config.docFresh, editKey)
 		if changed {
 			s.config.listInputs[key] = value
-		}
-		if submitted {
-			s.config.listInputs[key] = value
-			delete(s.config.docEditing, editKey)
-			s.commitDoc(collID)
-			return
 		}
 		if cancelled {
 			delete(s.config.docEditing, editKey)

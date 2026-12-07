@@ -136,10 +136,11 @@ func commentEditor(c *ui.Context, draft *string) bool {
 	return area.Shortcut(ui.Ctrl, ui.KeyEnter)
 }
 
-// docBodyEditor 是集合文档正文的行内编辑控件：软换行、随内容长高的
-// 多行文本。fresh 表示进入编辑的第一帧，这一帧交焦点并把光标移到末尾，
-// 用户双击后可以直接接着写。Ctrl+Enter 提交，Escape 放弃。
-func docBodyEditor(c *ui.Context, value *string, placeholder string, size float32, fresh bool) (changed, submitted, cancelled bool) {
+// docBodyEditor 是集合文档正文的行内编辑控件：软换行显示、随内容长高。
+// fresh 表示进入编辑的第一帧，这一帧交焦点并把光标移到末尾，用户双击后
+// 可以直接接着写。正文在文件里只有一行，Enter 提交而不是插入换行；
+// Escape 放弃。onSubmit 在按键时读到输入框的当前文本。
+func docBodyEditor(c *ui.Context, value *string, placeholder string, size float32, fresh bool, onSubmit func(string)) (changed, cancelled bool) {
 	base := ui.TextAreaBase(c, value).FillWidth().Lines(1, 12).FontSize(size)
 	area := editFrame(c, base)
 	area.TextColor(c.Theme().TextMuted).Placeholder(placeholder)
@@ -148,11 +149,15 @@ func docBodyEditor(c *ui.Context, value *string, placeholder string, size float3
 		area.Focus()
 		area.SetTextSelection(end, end)
 	}
+	area.OnTextKey(func(k ui.TextKey) bool {
+		if k.Key != ui.KeyEnter {
+			return false
+		}
+		onSubmit(k.Text())
+		return true
+	})
 	changed = area.Changed()
-	submitted = area.Shortcut(ui.Ctrl, ui.KeyEnter)
-	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
 	cancelled = area.Shortcut(0, ui.KeyEscape)
-	ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
 	return
 }
 
