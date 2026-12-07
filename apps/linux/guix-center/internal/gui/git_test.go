@@ -251,7 +251,7 @@ func TestGitWorkspaceCommitDialog(t *testing.T) {
 
 	// 打开提交对话框。
 	click(locales.ActionCommit())
-	if !s.git.commitOpen {
+	if !s.git.commitOpen.Get() {
 		t.Fatal("commit dialog did not open")
 	}
 	for i := 0; i < 20 && s.git.commitLoading; i++ {
@@ -265,9 +265,9 @@ func TestGitWorkspaceCommitDialog(t *testing.T) {
 		t.Fatalf("commit preview: %q", s.git.commitTexts[0].pair.New.Text)
 	}
 	// 信息为空提交按钮禁用：直接验证状态而不是点禁用按钮。
-	s.git.commitMsg = ""
+	s.git.commitMsg.Set("")
 	tt.Frame()
-	s.git.commitMsg = "save reviewed index"
+	s.git.commitMsg.Set("save reviewed index")
 	tt.Frame()
 	click(locales.ActionCommit())
 	if err := <-committed; err != nil {

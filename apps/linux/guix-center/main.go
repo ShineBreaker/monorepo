@@ -36,8 +36,6 @@ func main() {
 		}
 		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() }, mode)
 		shell.AttachThemes(themes)
-		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() }, mode)
-		shell.AttachThemes(themes)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     title,
 			Width:     1180,
@@ -56,7 +54,9 @@ func main() {
 		// 主题的初始发布与后续变化都在窗口线程推进信号；reload 本身可能
 		// 在 Watch 的 goroutine 里跑，不能在那里写信号。
 		themes.SyncSignals()
-		themes.OnChange(themes.SyncSignals)
+		// reload 的回调跑在触发它的线程上（Watch 轮询 goroutine 或
+		// SetDark 的窗口线程），信号写必须回到窗口线程。
+		themes.OnChange(func() { win.Update(func() { themes.SyncSignals() }) })
 		mygo.Theme.OnUpdated(func() {
 			win.Update(func() { themes.SetDark(mygo.Theme.IsDark()) })
 		})

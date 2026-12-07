@@ -9,20 +9,12 @@ import (
 )
 
 // 图标来自 Lucide（https://lucide.dev，ISC 许可），取 24×24、描边 2 的路径。
-// SidebarItem 的选中态会改变 currentColor。图标预先着色明暗两套；
-// 返回的函数在 Icon 的绑定里求值，读调色板信号随主题切换重算，
-// 与 1.0 的 reactive Icon 契约一致（ui.Icon 接受 func() *SVG 并跟踪）。
+// ui.Icon 把 SVG 形状画成继承的文本色，内部 stroke 颜色不参与显示，
+// 所以一份 SVG 足够；返回函数形态只是顺 ui.Icon 的 SVGValue 契约
+// （函数值会被跟踪求值），图标本身不随主题换内容。
 func lucide(body string) func() *ui.SVG {
-	svg := func(stroke string) *ui.SVG {
-		return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="` + stroke + `" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
-	}
-	light, dark := svg("#45464F"), svg("#C5C6D0")
-	return func() *ui.SVG {
-		if paletteOf().Dark {
-			return dark
-		}
-		return light
-	}
+	svg := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+	return func() *ui.SVG { return svg }
 }
 
 // 图标路径体是单一事实源，明暗两套 SVG 都从它派生。

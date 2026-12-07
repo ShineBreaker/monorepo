@@ -31,10 +31,10 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 		t.Fatalf("body text missing: %v", tt.Texts())
 	}
 	// 双击进入编辑：两次单击落在同一位置即计为双击。
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if !sh.config.docEditing["net#docB#editing"] {
+	if !sh.config.editFlag("net#docB#editing").Get() {
 		t.Fatalf("double click did not open the editor; docEditing=%v", sh.config.docEditing)
 	}
 	var area ui.AccessInfo
@@ -57,14 +57,14 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 	tt.Type("续写。")
 	tt.Frame()
 	want := body + "续写。"
-	if sh.config.listInputs["net#docB"] != want {
-		t.Errorf("typed text went elsewhere: %q, want %q", sh.config.listInputs["net#docB"], want)
+	if sh.config.draftText("net#docB") != want {
+		t.Errorf("typed text went elsewhere: %q, want %q", sh.config.draftText("net#docB"), want)
 	}
 	// Escape 放弃草稿：多行框不把 Escape 吞成别的动作。
-	tt.ClickAt(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: area.Bounds.X + area.Bounds.W/2, Y: area.Bounds.Y + area.Bounds.H/2})
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if sh.config.docEditing["net#docB#editing"] {
+	if sh.config.editFlag("net#docB#editing").Get() {
 		t.Errorf("Escape kept the editor open")
 	}
 }
@@ -83,10 +83,10 @@ func TestDocBodyEnterCommits(t *testing.T) {
 	if !ok {
 		t.Fatalf("body text missing: %v", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
-	if !sh.config.docEditing["net#docB#editing"] {
+	if !sh.config.editFlag("net#docB#editing").Get() {
 		t.Fatalf("double click did not open the editor: %v", sh.config.docEditing)
 	}
 	if tt.HasText(locales.HintCtrlEnterCommit()) {
@@ -95,10 +95,10 @@ func TestDocBodyEnterCommits(t *testing.T) {
 	tt.Type("。")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if sh.config.docEditing["net#docB#editing"] {
+	if sh.config.editFlag("net#docB#editing").Get() {
 		t.Fatal("Enter did not submit the body")
 	}
-	got := sh.config.listInputs["net#docB"]
+	got := sh.config.draftText("net#docB")
 	if got != body+"。" {
 		t.Errorf("submitted %q, want %q", got, body+"。")
 	}

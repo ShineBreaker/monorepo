@@ -53,7 +53,7 @@ func TestFileBrowserBrowsesAndEdits(t *testing.T) {
 	if err := tt.Click(locales.ActionEditSnippet()); err != nil {
 		t.Fatal(err)
 	}
-	if !sh.config.snippetOpen || !strings.Contains(sh.config.snippetText, "define-public %demo-packages") {
+	if !sh.config.snippetOpen.Get() || !strings.Contains(sh.config.snippetText, "define-public %demo-packages") {
 		t.Fatalf("snippet %q", sh.config.snippetText)
 	}
 	sh.snippetEditor().Buffer.Set("(define-public %demo-packages (list a c))")

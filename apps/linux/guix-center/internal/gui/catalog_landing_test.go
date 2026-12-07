@@ -29,10 +29,11 @@ func TestFirstCatalogAdditionCreatesOneUndoableEdit(t *testing.T) {
 	if err := core.Open(root); err != nil {
 		t.Fatal(err)
 	}
-	sh := &Shell{src: NewAppSource(core)}
+	sh := &Shell{src: NewAppSource(core), config: defaultConfigState()}
 	sh.addFromCatalog("packages", CatalogResult{Name: "ripgrep", Module: "gnu packages rust-apps"})
-	if !sh.landing.open || sh.landing.pick < 0 || sh.landing.options[sh.landing.pick].CollectionID != "" {
-		t.Fatalf("first destination: %+v (%s)", sh.landing, sh.config.actionErr)
+	open, pick := sh.landingSignals()
+	if !open.Get() || pick.Get() < 0 || sh.landing.options[pick.Get()].CollectionID != "" {
+		t.Fatalf("first destination: %+v (%s)", sh.landing, sh.config.actionErr.Get())
 	}
 	if data, err := os.ReadFile(entry); err != nil || string(data) != original {
 		t.Fatalf("changed before confirmation: %s, %v", data, err)
@@ -41,8 +42,8 @@ func TestFirstCatalogAdditionCreatesOneUndoableEdit(t *testing.T) {
 	if err := tt.Click(locales.ActionAdd()); err != nil {
 		t.Fatal(err)
 	}
-	if sh.config.actionErr != "" {
-		t.Fatal(sh.config.actionErr)
+	if sh.config.actionErr.Get() != "" {
+		t.Fatal(sh.config.actionErr.Get())
 	}
 	module := filepath.Join(root, "modules/packages/guix/rust-apps.scm")
 	data, err := os.ReadFile(module)

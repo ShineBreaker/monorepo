@@ -11,7 +11,7 @@ import (
 // 悬浮批量条浮现，提供批量移除与聚类目标选择。
 func TestBatchSelectionFlow(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
-	sh.config.selected = map[string]bool{}
+	sh.config.selected.Set(map[string]bool{})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(900)).Children(func() {
 			sh.selectionOverlay()
@@ -36,7 +36,7 @@ func TestBatchSelectionFlow(t *testing.T) {
 func TestClassifyTargetsReal(t *testing.T) {
 	src := fakeSource{}
 	sh := New(src)
-	sh.config.selected = map[string]bool{"lib/system/networking.scm#%system-networking-services#2": true}
+	sh.config.selected.Set(map[string]bool{"lib/system/networking.scm#%system-networking-services#2": true})
 	// fakeSource 的 Collections 是演示数据；目标枚举不应 panic
 	targets := sh.classifyTargets()
 	t.Logf("targets: %v", targets)

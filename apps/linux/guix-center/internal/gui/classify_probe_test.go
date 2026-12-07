@@ -38,14 +38,16 @@ func TestClassifyTargetsRealRepo(t *testing.T) {
 	if sysKey == "" {
 		t.Fatal("no system service to select")
 	}
-	sh.config.selected = map[string]bool{sysKey: true}
+	sh.config.selected.Set(map[string]bool{sysKey: true})
 	targets := sh.classifyTargets()
 	t.Logf("system-only targets: %v", targets)
 	if len(targets) < 2 {
 		t.Fatalf("too few targets for system selection: %v", targets)
 	}
 	if homeKey != "" {
-		sh.config.selected[homeKey] = true
+		now := sh.config.selected.Peek()
+		now[homeKey] = true
+		sh.config.selected.Set(now)
 		targets2 := sh.classifyTargets()
 		t.Logf("both-layer targets: %v", targets2)
 	}
