@@ -5,14 +5,17 @@
 package app
 
 import (
-	"github.com/shinebreaker/guix-center/internal/config"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
 )
 
@@ -177,69 +180,114 @@ func TestPending(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	defer a.WaitIdle()
-	pending, err := a.pendingNow(t.Context())
+	pending, err := pendingNow(a.Model(), nil)
 	if err != nil {
 		t.Fatalf("pendingNow: %v", err)
 	}
 	// no current generation: everything pending
-	if pending.SystemSame {
+	if !pending.System.Changed() {
 		t.Error("nothing pending with no current generation")
 	}
-	if pending.SystemDiff == "" {
+	if pending.System.Unified(3) == "" {
 		t.Error("empty pending diff")
 	}
-	if !strings.Contains(pending.SystemDiff, "ripgrep") && !strings.Contains(pending.SystemDiff, "git") {
-		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.SystemDiff)
+	if !strings.Contains(pending.System.Unified(3), "ripgrep") && !strings.Contains(pending.System.Unified(3), "git") {
+		t.Errorf("diff lacks the fixture's packages:\n%.400s", pending.System.Unified(3))
+	}
+}
+
+func TestPendingHomeModuleOnly(t *testing.T) {
+	root := writeFixture(t)
+	homeModule := filepath.Join(root, "modules", "home.scm")
+	writeFile(t, filepath.Join(root, "home.scm"), "(load \"modules/home.scm\")\n")
+	writeFile(t, homeModule, "(define value 1)\n")
+	repo, err := config.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := pendingNow(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	snap := &guixstate.Snapshot{SystemConfig: filepath.Join(dir, "deployed-system"), HomeConfig: filepath.Join(dir, "deployed-home")}
+	writeFile(t, snap.SystemConfig, initial.System.New.Text)
+	writeFile(t, snap.HomeConfig, initial.Home.New.Text)
+	writeFile(t, homeModule, "(define value 2)\n")
+	pending, err := pendingNow(m, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.System.Changed() || !pending.Home.Changed() {
+		t.Fatal("incorrect changed layer")
+	}
+	if pending.Home.Old.Path != snap.HomeConfig || pending.Home.New.Path != filepath.Join(root, "tmp", "home.scm") {
+		t.Fatalf("home paths: %+v", pending.Home)
+	}
+	if !strings.Contains(pending.Home.New.Text, "value 2") || !strings.Contains(pending.Home.Old.Text, "value 1") {
+		t.Fatalf("home inputs: %+v", pending.Home)
 	}
 }
 
 func TestPasswordRoundtrip(t *testing.T) {
+	for _, tc := range []struct {
+		name, answer string
+		wantErr      error
+	}{
+		{"answer", "test-password", nil}, {"dismiss", "", errs.ErrElevationDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			a.Notify = func(e Event) {
+				if e.Kind == PasswordNeeded {
+					if r := a.PasswordRequest(); r != nil {
+						if len(r.Argv) == 0 || r.Argv[0] != "guix" || r.Reason != privPrompt().Reason {
+							t.Fatalf("prompt: %+v", r.Prompt)
+						}
+						a.AnswerPassword(r, tc.answer)
+					}
+				}
+			}
+			got, err := a.askPassword(t.Context(), privPrompt())
+			if got != tc.answer || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("answer %q, err %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPasswordJobCancellation(t *testing.T) {
 	a := New()
-	done := make(chan string, 1)
-	go func() {
-		pw, err := a.askPassword(privPrompt())
-		if err != nil {
-			t.Errorf("askPassword: %v", err)
+	events := make(chan struct{}, 8)
+	a.Notify = func(e Event) {
+		if e.Kind == PasswordNeeded {
+			events <- struct{}{}
 		}
-		done <- pw
-	}()
-	// wait for the request to appear
-	for range 1000 {
-		_, _, pending := a.PasswordRequest()
-		if pending {
-			break
-		}
-		time.Sleep(time.Millisecond)
 	}
-	argv, reason, pending := a.PasswordRequest()
-	if !pending {
-		t.Fatal("no pending password request")
+	ctx, cancel := context.WithCancel(t.Context())
+	first := make(chan error, 1)
+	go func() { _, err := a.askPassword(ctx, privPrompt()); first <- err }()
+	<-events
+	stale := a.PasswordRequest()
+	second := make(chan string, 1)
+	go func() { pw, _ := a.askPassword(t.Context(), privPrompt()); second <- pw }()
+	<-events
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
-	if len(argv) == 0 || argv[0] != "guix" {
-		t.Errorf("argv = %v", argv)
+	next := a.PasswordRequest()
+	if next == nil || next == stale {
+		t.Fatal("second request missing")
 	}
-	if reason != "polkit 不可用" {
-		t.Errorf("reason = %q", reason)
-	}
-	a.AnswerPassword("hunter2")
-	if pw := <-done; pw != "hunter2" {
-		t.Errorf("password = %q", pw)
-	}
-	// cancel path
-	done2 := make(chan error, 1)
-	go func() {
-		_, err := a.askPassword(privPrompt())
-		done2 <- err
-	}()
-	for range 1000 {
-		if _, _, pending := a.PasswordRequest(); pending {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	a.AnswerPassword("")
-	if err := <-done2; err == nil {
-		t.Error("cancel should be an error")
+	a.AnswerPassword(stale, "stale")
+	a.AnswerPassword(next, "second")
+	if pw := <-second; pw != "second" {
+		t.Fatalf("wrong answer %q", pw)
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -53,32 +55,29 @@ func (s *Shell) applyHome() {
 	}
 	s.startJob(locales.ActionApplyHome())
 }
-func (s *Shell) commit() {
+func (s *Shell) commit(root string) {
 	if a := s.act(); a != nil {
-		if _, err := a.Commit(s.deploy.commitMsg); err != nil {
+		if _, err := a.Commit(root, s.deploy.commitMsg); err != nil {
 			s.eventErr = err
 		}
 		return
 	}
 	s.startJob(locales.ActionCommit())
 }
-func (s *Shell) discard() {
-	if a := s.act(); a != nil {
-		if err := a.Discard(); err != nil {
-			s.eventErr = err
-		}
-	}
-}
-
-func (s *Shell) compare() {}
 
 // rollback 先弹确认框；confirmRollback 是确认后的动作。
-func (s *Shell) rollback() {
-	rows := s.src.History(s.deploy.layer)
-	if s.deploy.compareB >= 0 && s.deploy.compareB < len(rows) {
-		s.rollbackTo = rows[s.deploy.compareB].Number
-		s.rollbackOpen = true
+func (s *Shell) rollback(layer guixstate.Layer, to int) {
+	s.rollbackJob = app.PreparedJob{}
+	if a := s.act(); a != nil {
+		job, err := a.PrepareRollBack(layer, to)
+		if err != nil {
+			s.eventErr = err
+			return
+		}
+		s.rollbackJob = job
 	}
+	s.rollbackTo = to
+	s.rollbackOpen = true
 }
 
 // confirmRestore 是恢复确认后的动作：同步写，几十毫秒量级，
@@ -93,10 +92,9 @@ func (s *Shell) confirmRestore() {
 }
 
 func (s *Shell) confirmRollback() {
-	if a := s.act(); a != nil {
-		if _, err := a.RollBack(s.deploy.layer, s.rollbackTo); err != nil {
-			s.eventErr = err
-		}
+	if s.rollbackJob.Start != nil {
+		s.rollbackJob.Start()
+		s.rollbackJob = app.PreparedJob{}
 		return
 	}
 	s.startJob(locales.ActionRollback())
@@ -173,17 +171,6 @@ func (s *Shell) locateUpdate() {
 	}
 	s.startJob(locales.ActionLocateUpdate())
 }
-func (s *Shell) searchNow(kind string) {
-	if a := s.act(); a != nil {
-		q := s.config.softwareQuery
-		if kind == "services" {
-			q = s.config.serviceQuery
-		}
-		if err := a.RunSearch(kind, q); err != nil {
-			s.eventErr = err
-		}
-	}
-}
 func (s *Shell) refresh() {
 	if a := s.act(); a != nil {
 		a.Refresh()
@@ -191,10 +178,3 @@ func (s *Shell) refresh() {
 }
 
 func fmtInt(n int) string { return strconv.Itoa(n) }
-
-func layerKey(name string) string {
-	if name == locales.LayerName("home") {
-		return "home"
-	}
-	return "system"
-}

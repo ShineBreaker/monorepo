@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,23 +46,29 @@ type job struct {
 	title   string
 	logPath string
 
-	mu      sync.Mutex
-	log     *os.File
-	tail    []string
-	tap     func(Line, bool) // Run's private consumer of every line, nil for Start
-	dropped atomic.Int64
+	mu       sync.Mutex // process lifecycle
+	outputMu sync.Mutex // serializes the two output streams
+	log      *os.File
+	tail     []string
+	nextTail int              // oldest slot once the tail is full
+	tap      func(Line, bool) // synchronous consumer of every line, nil for Start
+	dropped  atomic.Int64
 
-	lines     chan Line
-	done      chan Result
-	ended     chan struct{} // closed once the process is reaped
-	endOnce   sync.Once
-	reaped    bool // guarded by mu: after it, no signal is sent to the pid
-	pid       int
-	termDelay time.Duration // read from sigtermDelay at start, so tests may change the latter
-	grace     time.Duration // read from pipeGrace at start
-	signals   sync.Once
-	cause     error // why the job was interrupted, errs.ErrCancelled or the context's error
-	waitErr   error // the *exec.ExitError of a non-zero exit
+	lines        chan Line
+	done         chan Result
+	ended        chan struct{} // closed once the process is reaped
+	endOnce      sync.Once
+	reaped       bool // guarded by mu: after it, no signal is sent to the pid
+	pid          int
+	process      *os.Process
+	waitable     bool          // group leader has exited and is reserved for reaping
+	escalated    chan struct{} // numeric group signalling must finish before reaping
+	groupCleanup func()        // completes cancellation against the retained group handle
+	termDelay    time.Duration // read from sigtermDelay at start, so tests may change the latter
+	grace        time.Duration // read from pipeGrace at start
+	signals      sync.Once
+	cause        error // why the job was interrupted, errs.ErrCancelled or the context's error
+	waitErr      error // the *exec.ExitError of a non-zero exit
 }
 
 // Start is documented in api.go. A setup failure (no command, no log
@@ -107,6 +114,7 @@ func (r *Runner) start(ctx context.Context, spec Job, tap func(Line, bool)) (*Ha
 	}
 	j.mu.Lock()
 	j.pid = cmd.Process.Pid
+	j.process = cmd.Process
 	j.mu.Unlock()
 	go j.wait(ctx, cmd, out, errw)
 	return j.handle(), j, nil
@@ -160,8 +168,22 @@ func (j *job) wait(ctx context.Context, cmd *exec.Cmd, out, errw *streamWriter) 
 		case <-j.ended:
 		}
 	}()
+	// On Linux, reserve the group ID until late signals either have a
+	// kernel group handle or have been delivered.
+	if waitForGroupLeader(j.pid) {
+		j.mu.Lock()
+		j.waitable = true
+		escalated := j.escalated
+		j.mu.Unlock()
+		if escalated != nil {
+			<-escalated
+		}
+	}
 	err := cmd.Wait()
-	j.markEnded() // nothing may signal the pid group once it is reaped
+	j.markEnded() // prevents further signals through the numeric PID
+	if j.groupCleanup != nil {
+		j.groupCleanup()
+	}
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil
 	}
@@ -206,14 +228,11 @@ func (j *job) finish(cmd *exec.Cmd, waitErr error) {
 	}
 	if res.Err != nil {
 		j.log.WriteString(res.Err.Error() + "\n")
-		j.tail = append(j.tail, res.Err.Error())
+		j.remember(res.Err.Error())
 	}
 	fmt.Fprintf(j.log, "# exit %d %s\n", code, time.Now().Format(time.RFC3339))
 	j.log.Close()
-	if n := len(j.tail) - tailSize; n > 0 {
-		j.tail = append([]string(nil), j.tail[n:]...)
-	}
-	res.Tail = j.tail
+	res.Tail = slices.Concat(j.tail[j.nextTail:], j.tail[:j.nextTail])
 	j.mu.Unlock()
 
 	j.done <- res
@@ -226,24 +245,30 @@ func (j *job) finish(cmd *exec.Cmd, waitErr error) {
 func (j *job) interrupt(cause error) {
 	j.signals.Do(func() {
 		j.mu.Lock()
-		j.cause = cause
-		pid, reaped := j.pid, j.reaped
-		j.mu.Unlock()
-		if reaped || pid <= 0 {
+		defer j.mu.Unlock()
+		if j.waitable || j.reaped || j.pid <= 0 {
 			return
 		}
-		interruptGroup(pid)
+		j.cause = cause
+		interruptGroup(j.pid)
+		if cleanup := scheduleGroupTermination(j.process, j.termDelay); cleanup != nil {
+			j.groupCleanup = cleanup
+			return
+		}
+
+		escalated := make(chan struct{})
+		j.escalated = escalated
 		go func() {
+			defer close(escalated)
 			t := time.NewTimer(j.termDelay)
 			defer t.Stop()
 			select {
 			case <-t.C:
 				j.mu.Lock()
-				reaped, pid := j.reaped, j.pid
-				j.mu.Unlock()
-				if !reaped && pid > 0 {
-					terminateGroup(pid)
+				if !j.reaped {
+					terminateGroup(j.pid)
 				}
+				j.mu.Unlock()
 			case <-j.ended:
 			}
 		}()
@@ -252,20 +277,32 @@ func (j *job) interrupt(cause error) {
 
 // emit is called by the stream writers with every complete line.
 func (j *job) emit(l Line, nl bool) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
+	j.outputMu.Lock()
+	defer j.outputMu.Unlock()
 	if j.log != nil {
 		j.log.WriteString(l.Text + "\n") // the log keeps everything; a write error cannot be reported usefully
 	}
-	j.tail = append(j.tail, l.Text)
-	j.pushLocked(l)
-	if j.tap != nil {
+	j.remember(l.Text)
+	if j.tap == nil {
+		j.pushLocked(l)
+	} else {
 		j.tap(l, nl)
 	}
 }
 
+// remember keeps the last tailSize lines in a circular buffer. finish
+// also calls it after both stream writers have stopped.
+func (j *job) remember(line string) {
+	if len(j.tail) < tailSize {
+		j.tail = append(j.tail, line)
+		return
+	}
+	j.tail[j.nextTail] = line
+	j.nextTail = (j.nextTail + 1) % tailSize
+}
+
 // pushLocked queues a line for the interface, dropping the oldest ones
-// while the queue is full. The caller holds mu.
+// while the queue is full. The caller holds outputMu.
 func (j *job) pushLocked(l Line) {
 	for {
 		select {
@@ -457,8 +494,6 @@ func (r *Runner) run(ctx context.Context, spec Job) ([]byte, Result, error) {
 		return nil, Result{}, err
 	}
 	res := <-h.Done
-	for range h.Lines {
-	}
 	if res.Err != nil {
 		return out.Bytes(), res, res.Err
 	}

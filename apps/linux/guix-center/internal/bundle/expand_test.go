@@ -88,6 +88,7 @@ func TestExpandIgnoresNonTopLevelLoads(t *testing.T) {
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "config.scm")
 	content := "(define %s \"(load \\\"missing.scm\\\")\")\n(define %nested (load \"also-missing.scm\"))\n"
+	content += `#(load "vector.scm") (load "extra.scm" #t) (load "") (load (string-append "a" "b"))`
 	if err := os.WriteFile(entry, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -174,5 +175,16 @@ func TestWrite(t *testing.T) {
 	}
 	if _, err := Write(dir, "../escape.scm", nil); err == nil {
 		t.Error("文件名含路径应失败")
+	}
+}
+
+func TestWriteRequiresPreviewDirectory(t *testing.T) {
+	dir := t.TempDir()
+	alias := filepath.Join(dir, "tmp")
+	if err := os.Symlink(t.TempDir(), alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(alias, "home.scm", []byte("preview")); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Fatalf("preview directory alias: %v", err)
 	}
 }

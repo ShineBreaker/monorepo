@@ -26,24 +26,20 @@ type renameSpan struct {
 // the symbol spans to rewrite and the number of comment mentions left
 // untouched for the report.
 type renameFile struct {
-	rel      string
 	old      []byte
-	src      *sexp.Source
 	spans    []renameSpan
 	comments int
+	captured *sexp.Node
 }
 
-// renameMode says what the current form is: executable code, quasiquoted
-// data (only unquote is code) or a gexp template (only ungexp is host
-// code). Symbols in the two data modes are values or build-time bindings,
-// not references to the repository define being renamed.
-type renameMode int
-
-const (
-	renameCode renameMode = iota
-	renameQuasiquote
-	renameGexp
-)
+// A scope is copied when entering a binding form. Each copy records
+// references in the same file. A local binding of the destination name
+// makes a rename unsafe only if an actual reference would be captured.
+type renameScope struct {
+	oldName, newName   string
+	oldBound, newBound bool
+	file               *renameFile
+}
 
 // renameDefine rewrites one top-level define name and every reference to
 // it in the repository. References are found by walking symbol nodes and
@@ -113,55 +109,49 @@ func (m *Model) renameDefine(file, oldName, newName string) (RenameReport, error
 // must parse. Descriptor files additionally get their (define 'name)
 // entries rewritten.
 func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*renameFile, []RenameSkipped, error) {
-	paths := make(map[string]bool)
-	err := filepath.WalkDir(m.Repo.Root, func(path string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(m.Repo.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	paths := map[string]bool{targetRel: true}
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			if d.Name() == ".git" {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
-			return nil
-		}
-		if strings.HasSuffix(d.Name(), ".scm") {
-			rel, err := filepath.Rel(m.Repo.Root, path)
-			if err != nil {
-				return err
-			}
-			paths[filepath.ToSlash(rel)] = true
+		} else if strings.HasSuffix(d.Name(), ".scm") {
+			paths[path] = true
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	paths[targetRel] = true
 	out := make(map[string]*renameFile, len(paths))
 	var skipped []RenameSkipped
 	for rel := range paths {
-		old, err := m.renameRead(rel)
-		if err != nil {
-			if rel == targetRel {
-				return nil, nil, fmt.Errorf("%s: %w", rel, err)
+		file := m.Files[rel]
+		if file == nil {
+			file, err = readFile(root, rel)
+			if err != nil {
+				if rel == targetRel {
+					return nil, nil, fmt.Errorf("%s: %w", rel, err)
+				}
+				skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
+				continue
 			}
-			skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
-			continue
 		}
-		src, err := sexp.Parse(old)
-		if err != nil {
-			if rel == targetRel {
-				return nil, nil, fmt.Errorf("%s: %w", rel, err)
-			}
-			skipped = append(skipped, RenameSkipped{File: rel, Reason: err.Error()})
-			continue
-		}
-		f := &renameFile{rel: rel, old: old, src: src}
+		src := file.Src
+		f := &renameFile{old: file.Data}
 		f.comments = countCommentMentions(src.Root, oldName)
 		ownOld := false
 		targetForm := false
 		for _, form := range src.Root.Forms() {
-			name, ok := defineName(form)
+			name, ok := form.DefineName()
 			if !ok {
 				continue
 			}
@@ -176,19 +166,14 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 					return nil, nil, fmt.Errorf("%s 有多个 define %s: %w", rel, oldName, errs.ErrValidation)
 				}
 				targetForm = true
-				forms := form.Forms()
-				if len(forms) < 2 || forms[1].Kind != sexp.Symbol {
-					return nil, nil, fmt.Errorf("%s 的 define %s 不是符号名: %w", rel, oldName, errs.ErrUnsupportedShape)
-				}
-				switch form.Head() {
-				case "define", "define*", "define-public":
-				default:
+				target, _ := form.VariableDefinition()
+				if target == nil {
 					return nil, nil, fmt.Errorf("%s 的 %s 不是变量 define: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
 				if _, col := src.LineCol(form.Start); col != 1 {
 					return nil, nil, fmt.Errorf("%s 的 define %s 不在列 0: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
-				f.spans = append(f.spans, renameSpan{start: forms[1].Start, end: forms[1].End})
+				f.spans = append(f.spans, renameSpan{start: target.Start, end: target.End})
 			} else {
 				ownOld = true
 			}
@@ -201,23 +186,20 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		if rel == targetRel && !targetForm {
 			return nil, nil, fmt.Errorf("%s 没有 define %s: %w", rel, oldName, errs.ErrNotFound)
 		}
-		if rel != targetRel && ownOld {
-			// The file has its own top-level define of the name; references
-			// in it resolve locally, so no symbol in this file changes.
-			out[rel] = f
-			continue
-		}
 		loaded := m.Files[rel] != nil
-		for _, form := range src.Root.Forms() {
-			if name, ok := defineName(form); ok && name == oldName && rel == targetRel {
-				// The define name itself was added above; only walk its value.
-				forms := form.Forms()
-				for _, child := range forms[2:] {
-					walkRename(child, oldName, false, renameCode, rel, targetRel, loaded, m, f)
+		if !ownOld && renameRefersToTarget(rel, targetRel, oldName, loaded, m) {
+			scope := renameScope{oldName: oldName, newName: newName, file: f}
+			for _, form := range src.Root.Forms() {
+				if name, value := form.VariableDefinition(); name != nil && rel == targetRel && name.Text == oldName {
+					scope.walk(value, 0)
+				} else {
+					scope.walk(form, 0)
 				}
-				continue
 			}
-			walkRename(form, oldName, false, renameCode, rel, targetRel, loaded, m, f)
+			if f.captured != nil {
+				line, col := src.LineCol(f.captured.Start)
+				return nil, nil, fmt.Errorf("%s:%d:%d 的引用会落到局部变量 %s: %w", rel, line, col, newName, errs.ErrValidation)
+			}
 		}
 		out[rel] = f
 	}
@@ -240,210 +222,164 @@ func (m *Model) isDescriptorFile(rel string) bool {
 // data. Other quoted values in the file stay untouched, so the rule is the
 // exact shape (define '<old name>), not the quote syntax in general.
 func walkDescriptorRename(n *sexp.Node, oldName string, f *renameFile) {
-	if n == nil || n.Kind != sexp.List {
+	if n == nil || n.Kind != sexp.List || n.Prefix != "" {
 		return
 	}
-	forms := n.Forms()
-	if len(forms) >= 2 && forms[0].Kind == sexp.Symbol && forms[0].Text == "define" {
-		q := forms[1]
+	if q := n.SingleArgument("define"); q != nil {
 		if q.Kind == sexp.Quote && q.Prefix == "'" && len(q.Children) == 1 &&
 			q.Children[0].Kind == sexp.Symbol && q.Children[0].Text == oldName {
 			f.spans = append(f.spans, renameSpan{start: q.Children[0].Start, end: q.Children[0].End})
 		}
 	}
-	for _, form := range forms {
+	for _, form := range n.Forms() {
 		walkDescriptorRename(form, oldName, f)
 	}
 }
 
-// renameRead uses the loaded bytes when the model has them, so the change
-// compares against the same base the write path will check.
-func (m *Model) renameRead(rel string) ([]byte, error) {
-	if f := m.Files[rel]; f != nil {
-		return f.Data, nil
-	}
-	data, err := os.ReadFile(m.Repo.Abs(rel))
-	if err != nil {
-		return nil, err
-	}
-	return data, nil
+func (s renameScope) withBinding(n *sexp.Node) renameScope {
+	s.oldBound = s.oldBound || bindingHasName(n, s.oldName)
+	s.newBound = s.newBound || bindingHasName(n, s.newName)
+	return s
 }
 
-// walkRename visits one form, tracking whether oldName is locally bound and
-// whether the form is executable code, quasiquote data or a gexp template.
-// The special forms are the binding constructs that can shadow a top-level
-// define; a generic walk would rename the bound occurrences too.
-func walkRename(n *sexp.Node, oldName string, shadowed bool, mode renameMode, file, targetFile string, loaded bool, m *Model, f *renameFile) {
-	if n == nil {
+func (s renameScope) walkAll(nodes []*sexp.Node, depth int) {
+	for _, node := range nodes {
+		s.walk(node, depth)
+	}
+}
+
+// depth is zero in host code, positive in nested quasiquotes and negative
+// in gexp templates. Only an unquote at the matching depth re-enters code.
+func (s renameScope) walk(n *sexp.Node, depth int) {
+	if n == nil || s.oldBound || s.file.captured != nil {
 		return
 	}
-	if n.Kind == sexp.Symbol {
-		if mode == renameCode && !shadowed && n.Text == oldName && renameRefersToTarget(file, targetFile, oldName, loaded, m) {
-			f.spans = append(f.spans, renameSpan{start: n.Start, end: n.End})
+	switch n.Kind {
+	case sexp.Symbol:
+		if depth == 0 && n.Text == s.oldName {
+			if s.newBound {
+				s.file.captured = n
+			} else {
+				s.file.spans = append(s.file.spans, renameSpan{start: n.Start, end: n.End})
+			}
 		}
 		return
-	}
-	if n.Kind == sexp.Quote {
-		walkRenameQuote(n, oldName, shadowed, mode, file, targetFile, loaded, m, f)
+	case sexp.Quote:
+		if len(n.Children) == 1 {
+			s.walkQuoted(n.Prefix, n.Children[0], depth)
+		}
 		return
-	}
-	if n.Kind != sexp.List {
+	case sexp.List:
+	default:
 		return
 	}
 	forms := n.Forms()
-	if len(forms) == 0 {
-		return
-	}
-	if mode != renameCode {
-		// Quasiquote data and gexp templates are not host code. Only the
-		// matching unquote read macro is an expression again; a (unquote …)
-		// list form is accepted too for sources the reader leaves as lists.
-		if mode == renameQuasiquote && (n.Head() == "unquote" || n.Head() == "unquote-splicing") {
-			for _, child := range forms[1:] {
-				walkRename(child, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
-			}
-			return
-		}
-		for _, child := range forms {
-			walkRename(child, oldName, shadowed, mode, file, targetFile, loaded, m, f)
+	if n.Prefix != "" {
+		if depth != 0 {
+			s.walkAll(forms, depth)
 		}
 		return
 	}
-	switch n.Head() {
-	case "quote":
-		return
-	case "quasiquote":
-		for _, child := range forms[1:] {
-			walkRename(child, oldName, shadowed, renameQuasiquote, file, targetFile, loaded, m, f)
-		}
-		return
-	case "unquote", "unquote-splicing":
-		for _, child := range forms[1:] {
-			walkRename(child, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
-		}
-		return
-	case "let", "let*", "letrec", "letrec*":
-		walkRenameLet(n, forms, oldName, shadowed, file, targetFile, loaded, m, f)
-		return
-	case "lambda":
-		bodyShadow := shadowed
-		if len(forms) > 1 && bindingHasName(forms[1], oldName) {
-			bodyShadow = true
-		}
-		for _, body := range forms[2:] {
-			walkRename(body, oldName, bodyShadow, renameCode, file, targetFile, loaded, m, f)
-		}
-		return
-	case "define", "define*", "define-public":
-		if len(forms) >= 2 {
-			if bindingHasName(forms[1], oldName) {
-				for _, body := range forms[2:] {
-					walkRename(body, oldName, true, renameCode, file, targetFile, loaded, m, f)
-				}
-				return
-			}
-			for _, body := range forms[2:] {
-				walkRename(body, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
-			}
+	head := n.Head()
+	if len(forms) == 2 {
+		switch head {
+		case "quote", "quasiquote", "unquote", "unquote-splicing":
+			s.walkQuoted(head, forms[1], depth)
 			return
 		}
-	case "do":
-		bodyShadow := shadowed
-		if len(forms) > 1 && forms[1].Kind == sexp.List {
-			for _, binding := range forms[1].Forms() {
-				parts := binding.Forms()
-				if len(parts) > 0 && parts[0].Text == oldName {
-					bodyShadow = true
-				}
-				for _, value := range parts[1:] {
-					walkRename(value, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
-				}
-			}
-		}
-		for _, body := range forms[2:] {
-			walkRename(body, oldName, bodyShadow, renameCode, file, targetFile, loaded, m, f)
-		}
+	}
+	if depth != 0 || len(forms) < 2 {
+		s.walkAll(forms, depth)
 		return
+	}
+	switch head {
+	case "let", "let*", "letrec", "letrec*", "do":
+		s.walkBindings(head, forms[1:])
+	case "lambda", "define", "define*", "define-public":
+		s.withBinding(forms[1]).walkBody(forms[2:])
 	case "guard":
-		bodyShadow := shadowed
-		if len(forms) > 1 && forms[1].Kind == sexp.List {
-			parts := forms[1].Forms()
-			if len(parts) > 0 && parts[0].Text == oldName {
-				bodyShadow = true
-			}
+		clause := forms[1].Forms()
+		if len(clause) > 0 {
+			s.withBinding(clause[0]).walkAll(clause[1:], 0)
 		}
-		for _, body := range forms[2:] {
-			walkRename(body, oldName, bodyShadow, renameCode, file, targetFile, loaded, m, f)
-		}
-		return
-	}
-	for _, child := range forms {
-		walkRename(child, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
+		s.walkBody(forms[2:])
+	default:
+		s.walkAll(forms, 0)
 	}
 }
 
-// walkRenameLet handles the let family: bindings' init expressions, then the
-// body with the binding names shadowed. A named let's name shadows the body
-// only, not the init expressions.
-func walkRenameLet(n *sexp.Node, forms []*sexp.Node, oldName string, shadowed bool, file, targetFile string, loaded bool, m *Model, f *renameFile) {
-	idx := 1
-	bodyShadow := shadowed
-	if len(forms) > 1 && forms[1].Kind == sexp.Symbol {
-		if forms[1].Text == oldName {
-			bodyShadow = true
-		}
-		idx = 2
-	}
-	if len(forms) > idx && forms[idx].Kind == sexp.List {
-		bindings := forms[idx].Forms()
-		sequential := n.Head() != "let" && n.Head() != "letrec"
-		for _, binding := range bindings {
-			parts := binding.Forms()
-			if len(parts) < 2 {
-				continue
-			}
-			for _, value := range parts[1:] {
-				walkRename(value, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
-			}
-			if parts[0].Text == oldName {
-				bodyShadow = true
-				if sequential {
-					shadowed = true
-				}
-			}
+// Internal definitions bind throughout their enclosing body.
+func (s renameScope) walkBody(body []*sexp.Node) {
+	for _, form := range body {
+		if name, ok := form.DefineName(); ok {
+			s.oldBound = s.oldBound || name == s.oldName
+			s.newBound = s.newBound || name == s.newName
 		}
 	}
-	for _, body := range forms[idx+1:] {
-		walkRename(body, oldName, bodyShadow, renameCode, file, targetFile, loaded, m, f)
-	}
+	s.walkAll(body, 0)
 }
 
-// walkRenameQuote follows the read macros: quote is data, quasiquote keeps
-// only its unquotes as code, a gexp keeps only its ungexps as host code.
-func walkRenameQuote(n *sexp.Node, oldName string, shadowed bool, mode renameMode, file, targetFile string, loaded bool, m *Model, f *renameFile) {
-	if len(n.Children) == 0 {
+func (s renameScope) walkBindings(head string, args []*sexp.Node) {
+	body := s
+	if head == "let" && args[0].Kind == sexp.Symbol {
+		body = body.withBinding(args[0])
+		args = args[1:]
+	}
+	if len(args) == 0 || args[0].Kind != sexp.List {
 		return
 	}
-	child := n.Children[0]
-	switch n.Prefix {
-	case "'":
-		return
-	case "`":
-		walkRename(child, oldName, shadowed, renameQuasiquote, file, targetFile, loaded, m, f)
-	case ",", ",@":
-		if mode == renameQuasiquote || mode == renameCode {
-			walkRename(child, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
+	bindings := args[0].Forms()
+	for _, binding := range bindings {
+		if parts := binding.Forms(); len(parts) >= 2 {
+			body = body.withBinding(parts[0])
+		}
+	}
+	init := s
+	if head == "letrec" || head == "letrec*" {
+		init = body
+	}
+	for _, binding := range bindings {
+		parts := binding.Forms()
+		if len(parts) < 2 {
+			continue
+		}
+		init.walk(parts[1], 0)
+		if head == "do" {
+			body.walkAll(parts[2:], 0)
+		}
+		if head == "let*" {
+			init = init.withBinding(parts[0])
+		}
+	}
+	body.walkBody(args[1:])
+}
+
+func (s renameScope) walkQuoted(prefix string, child *sexp.Node, depth int) {
+	switch prefix {
+	case "'", "quote":
+		if depth == 0 {
+			return
+		}
+	case "`", "quasiquote":
+		if depth >= 0 {
+			depth++
+		}
+	case ",", ",@", "unquote", "unquote-splicing":
+		if depth > 0 {
+			depth--
 		}
 	case "#~":
-		if mode == renameQuasiquote {
-			return
+		if depth <= 0 {
+			depth--
 		}
-		walkRename(child, oldName, shadowed, renameGexp, file, targetFile, loaded, m, f)
 	case "#$", "#$@":
-		if mode == renameGexp {
-			walkRename(child, oldName, shadowed, renameCode, file, targetFile, loaded, m, f)
+		if depth < 0 {
+			depth++
 		}
+	default:
+		return
 	}
+	s.walk(child, depth)
 }
 
 // bindingHasName reports whether a binding form (a symbol, a list of

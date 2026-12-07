@@ -214,7 +214,7 @@ func TestEditRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	define := src.Root.Define("%desktop-packages")
-	value := valueOf(define)
+	_, value := define.VariableDefinition()
 	packageList := unwrapList(value.Forms()[1])
 	items, err := packageList.Strings()
 	if err != nil {
@@ -233,7 +233,7 @@ func TestEditRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value = valueOf(src.Root.Define("%sysctl"))
+	_, value = src.Root.Define("%sysctl").VariableDefinition()
 	pairs, err := value.Pairs()
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,8 @@ func TestSetFieldRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := valueOf(src.Root.Define("%system")).Find("kernel-arguments")
+	_, system := src.Root.Define("%system").VariableDefinition()
+	args := system.Find("kernel-arguments")
 	items, err := fieldValue(args).Strings()
 	if err != nil {
 		t.Fatal(err)
@@ -481,5 +482,57 @@ func checkGolden(t *testing.T, name string, got []byte) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s 与 golden 不同\n--- got ---\n%s\n--- want ---\n%s", path, got, want)
+	}
+}
+
+func TestServiceModuleSpellingAndScope(t *testing.T) {
+	for _, tc := range []struct {
+		name, pre, mod, want string
+		config               bool
+	}{
+		{"shorthand existing", "(use-service-modules ssh)", "gnu services ssh", "(use-service-modules ssh)", false},
+		{"shorthand ordered", "(use-modules (gnu))\n(use-service-modules base web)", "gnu services ssh", "(use-modules (gnu))\n(use-service-modules base ssh web)", false},
+		{"foreign", "(use-service-modules base)", "other services ssh", "(use-service-modules base)\n\n(use-modules (other services ssh))", false},
+		{"select constructor", "(use-modules ((gnu services ssh) #:select (openssh-service-type)))", "gnu services ssh", "(use-modules ((gnu services ssh) #:select (openssh-service-type)) ((gnu services ssh) #:select (openssh-configuration)))", true},
+		{"prefix", "(use-modules ((gnu services ssh) #:prefix ssh:))", "gnu services ssh", "(use-modules ((gnu services ssh) #:prefix ssh:) ((gnu services ssh) #:select (openssh-service-type)))", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const decl = ";; 服务\n(define %svc-services (list))\n"
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, "config.scm"), tc.pre+"\n\n"+decl)
+			m := mustLoad(t, dir)
+			changes, err := m.AddService("config.scm#%svc-services", tc.mod, "openssh", tc.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(string(changes[0].New), tc.want+"\n\n;; 服务\n(define") {
+				t.Fatalf("got %s", changes[0].New)
+			}
+		})
+	}
+}
+
+func TestGuixImportsRetainOriginalRanges(t *testing.T) {
+	dir := t.TempDir()
+	const src = "(use-modules ((gnu services ssh) #:select (openssh-service-type)))\n(use-service-modules web)\n(use-package-modules base)\n(use-system-modules file-systems)\n"
+	writeTestFile(t, filepath.Join(dir, "config.scm"), src)
+	m := mustLoad(t, dir)
+	want := []string{"gnu services ssh", "gnu services web", "gnu packages base", "gnu system file-systems"}
+	raw := []string{"((gnu services ssh) #:select (openssh-service-type))", "web", "base", "file-systems"}
+	if len(m.Imports) != len(want) {
+		t.Fatalf("imports = %v", m.Imports)
+	}
+	for i, imp := range m.Imports {
+		if strings.Join(imp.Module, " ") != want[i] || src[imp.Start:imp.End] != raw[i] {
+			t.Errorf("import %d = %+v", i, imp)
+		}
+	}
+}
+
+func TestImportPrecedesAnonymousConsumer(t *testing.T) {
+	const src = "(operating-system (services (list (service base-service-type))))\n(use-service-modules ssh)\n"
+	out, err := ensureUseModules([]byte(src), strings.Index(src, "(list"), []string{"gnu", "services", "ssh"}, []string{"openssh-service-type"})
+	if err != nil || string(out) != "(use-modules (gnu services ssh))\n\n"+src {
+		t.Fatalf("import order = %s, %v", out, err)
 	}
 }

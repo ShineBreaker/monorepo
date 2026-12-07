@@ -6,6 +6,8 @@ package config
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -151,5 +153,60 @@ func TestRenameDefineRejectsCollision(t *testing.T) {
 	}
 	if _, err := m.RenameDefine("modules/system/web.scm", "%missing", "%x"); err == nil {
 		t.Error("rename of a missing define should fail")
+	}
+}
+
+func TestRenameReadsOnlyRepositorySources(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), "(define old 1)")
+	outside := filepath.Join(t.TempDir(), "other.scm")
+	writeTestFile(t, outside, "(define new 2)")
+	if err := os.Symlink(outside, filepath.Join(dir, "external.scm")); err != nil {
+		t.Fatal(err)
+	}
+	m := mustLoad(t, dir)
+	report, err := m.RenameDefineReport("config.scm", "old", "new")
+	if err != nil || len(report.Changes) != 1 || len(report.Skipped) != 1 || report.Skipped[0].File != "external.scm" {
+		t.Fatalf("rename report %+v, error %v", report, err)
+	}
+}
+
+func TestRenamePreservesLexicalScope(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"#(old)", "#(old)"},
+		{"(let ((old 1) (x old)) old)", "(let ((old 1) (x next)) old)"},
+		{"(let* ((old 1) (x old)) old)", "(let* ((old 1) (x old)) old)"},
+		{"(letrec ((x (lambda () old)) (old 1)) old)", "(letrec ((x (lambda () old)) (old 1)) old)"},
+		{"(letrec* ((x (lambda () old)) (old 1)) old)", "(letrec* ((x (lambda () old)) (old 1)) old)"},
+		{"(let old ((v old)) (old v))", "(let old ((v next)) (old v))"},
+		{"(do ((v old old) (old 0)) ((zero? old) old))", "(do ((v next old) (old 0)) ((zero? old) old))"},
+		{"(guard (old (#t old)) old)", "(guard (old (#t old)) next)"},
+		{"(guard (e (#t old)) old)", "(guard (e (#t next)) next)"},
+		{"`#(old ,old `(,old ,,old))", "`#(old ,next `(,old ,,next))"},
+		{"(let) (lambda) (let loop) (do) (guard) (do (v))", "(let) (lambda) (let loop) (do) (guard) (do (v))"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, "config.scm"), "(define old 1)\n"+tc.input)
+			m := mustLoad(t, dir)
+			changes, err := m.RenameDefine("config.scm", "old", "next")
+			if err != nil || len(changes) != 1 {
+				t.Fatalf("changes %v, error %v", changes, err)
+			}
+			if got := string(changes[0].New); got != "(define next 1)\n"+tc.want {
+				t.Errorf("renamed source %q", got)
+			}
+		})
+	}
+}
+
+func TestRenameRefusesToCaptureReference(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), "(define old 1)\n(let ((next 2)) old)")
+	m := mustLoad(t, dir)
+	changes, err := m.RenameDefine("config.scm", "old", "next")
+	if !errors.Is(err, errs.ErrValidation) || len(changes) != 0 {
+		t.Fatalf("changes %v, error %v", changes, err)
 	}
 }

@@ -149,7 +149,7 @@ spacing:
 
 ### 状态横条（配置页顶部）
 
-仓库路径、分支、待应用数、未提交数、频道落后数五个事实一行排开，语义是「仓库现在的健康度」：正常事实用 `on_surface_variant` 灰字，需要注意的（有待应用、有落后）用 `tertiary_container` 徽标，必须处理的（未提交、冲突）用 `error_container` 徽标。一行放不下时优先压缩路径（中间省略），徽标永不换行。
+仓库路径、分支、待应用数、未提交数、Guix 提交与锁的差异五个事实一行排开，语义是「仓库现在的健康度」：正常事实用 `on_surface_variant` 灰字，需要注意的（有待应用、提交与锁不同）用 `tertiary_container` 徽标，必须处理的（未提交、冲突）用 `error_container` 徽标。一行放不下时优先压缩路径（中间省略），徽标永不换行。
 
 ### 卡片与行
 
@@ -207,4 +207,4 @@ flowchart LR
     C --> D[guix-center 启动读取<br/>文件监控热更新]
 ```
 
-theme.json 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。模板文件与 user-templates.toml 片段在 `assets/theming/`。
+theme.json 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。窗口每两秒读取调色板，只在颜色改变时发布新主题。导航图标按当前帧的明暗主题取用。模板文件与 user-templates.toml 片段在 `assets/theming/`。

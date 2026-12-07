@@ -282,3 +282,36 @@ func TestSpecAnchorFieldListInsert(t *testing.T) {
 	}
 	checkValidChange(t, changes[0])
 }
+
+func TestInstallerPackageCalls(t *testing.T) {
+	const expr = "(specification->package \"icewm\")"
+	for _, list := range []string{"(list " + expr + ")", "(append (list " + expr + ") %base-packages)"} {
+		src := "(use-modules (gnu))\n(operating-system (packages " + list + "))\n"
+		const id = "config.scm#packages"
+		m := loadConfigSource(t, src)
+		col, err := m.Collection(id)
+		if err != nil || len(col.Items) != 1 || col.Items[0].Value != "icewm" {
+			t.Fatalf("read %s: %v, %v", list, col, err)
+		}
+		changes, err := m.AddPackage(id, "ripgrep")
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := strings.Replace(src, expr, expr+" (specification->package \"ripgrep\")", 1)
+		if string(changes[0].New) != expected {
+			t.Fatalf("add: %s", changes[0].New)
+		}
+		edited := loadEdited(t, changes[0].New)
+		changes, err = edited.CollectionSetItem(id, 1, "fd")
+		if err != nil || string(changes[0].New) != strings.Replace(expected, "ripgrep", "fd", 1) {
+			t.Fatalf("rename: %v, %v", changes, err)
+		}
+		changes, err = edited.RemoveItem(id, 1)
+		if err != nil || string(changes[0].New) != src {
+			t.Fatalf("remove: %v, %v", changes, err)
+		}
+		if _, err := m.AddPackage(id, "kitty:terminfo"); !errors.Is(err, errs.ErrUnsupportedShape) {
+			t.Fatalf("single-output conversion: %v", err)
+		}
+	}
+}

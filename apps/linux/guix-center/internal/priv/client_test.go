@@ -124,7 +124,7 @@ type asker struct {
 	err     error
 }
 
-func (a *asker) Ask(p Prompt) (string, error) {
+func (a *asker) Ask(_ context.Context, p Prompt) (string, error) {
 	a.prompts = append(a.prompts, p)
 	if a.err != nil {
 		return "", a.err
@@ -162,9 +162,8 @@ func TestHelper(t *testing.T) {
 func TestWhitelistBeforeAnything(t *testing.T) {
 	f := newFake(t)
 	f.set("pkexec.mode", "ok")
-	// /bin/sh resolves into the store, but sh is not a program the
-	// whitelist grants.
-	req := Request{Argv: []string{"/bin/sh", "-c", "id"}}
+	guix, _ := store(t)
+	req := Request{Argv: []string{guix, "unsupported-command"}}
 	out := &bytes.Buffer{}
 	a := &asker{answers: []string{"pw"}}
 	c := f.client()
@@ -185,16 +184,14 @@ func TestWhitelistBeforeAnything(t *testing.T) {
 	bad := []Request{
 		{},
 		{Argv: []string{"guix", "gc"}}, // relative program
-		{Argv: []string{"/gnu/store/x/bin/guix", "gc"}},              // program does not exist
-		{Argv: []string{"/bin/sh", "-c", "id"}, Dir: "/nonexistent"}, // refused differently, still refused
+		{Argv: []string{"/gnu/store/x/bin/guix", "gc"}}, // program does not exist
+		{Argv: req.Argv, Dir: "/nonexistent"},           // refused differently, still refused
 	}
-	guix, _ := store(t)
 	for _, req := range bad {
 		if _, err := c.Run(context.Background(), req, out); err == nil {
 			t.Errorf("%v: want an error", req.Argv)
 		}
 	}
-	_ = guix
 }
 
 func TestPolkitSucceeds(t *testing.T) {
@@ -503,6 +500,13 @@ func TestNilWriter(t *testing.T) {
 	}
 }
 
+type cancelOnOutput struct{ cancel context.CancelFunc }
+
+func (w cancelOnOutput) Write(p []byte) (int, error) {
+	w.cancel()
+	return len(p), nil
+}
+
 func TestCancel(t *testing.T) {
 	f := newFake(t)
 	f.set("pkexec.mode", "ok")
@@ -510,17 +514,11 @@ func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
+	req := f.request()
 	go func() {
-		_, err := f.client().Run(ctx, f.request(), &bytes.Buffer{})
+		_, err := f.client().Run(ctx, req, cancelOnOutput{cancel})
 		done <- err
 	}()
-	// The helper is running once it has recorded its arguments.
-	for start := time.Now(); f.read("helper.args") == ""; time.Sleep(10 * time.Millisecond) {
-		if time.Since(start) > deadline {
-			t.Fatal("the helper never started")
-		}
-	}
-	cancel()
 	select {
 	case err := <-done:
 		if !errors.Is(err, errs.ErrCancelled) {
@@ -627,11 +625,28 @@ func TestPolkitUnusable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := polkitUnusable(tc.stderr); got != tc.want {
+			kind, _ := classifyPkexec(127, tc.stderr)
+			if got := kind == pkUnusable; got != tc.want {
 				t.Errorf("polkitUnusable(%q) = %v", tc.stderr, got)
 			}
 		})
 	}
+}
+
+func classifyPkexec(code int, stderr string) (pkKind, string) {
+	var d diagnostics
+	for line := range strings.SplitSeq(stderr, "\n") {
+		d.observePk(line)
+	}
+	return d.polkit(code)
+}
+
+func classifySudo(code int, stderr string) (sudoKind, string) {
+	var d diagnostics
+	for line := range strings.SplitSeq(stderr, "\n") {
+		d.observeSudo(line)
+	}
+	return d.password(code)
 }
 
 func TestClassifyPkexec(t *testing.T) {
@@ -648,6 +663,8 @@ func TestClassifyPkexec(t *testing.T) {
 		{"not authorized", 126, "Error executing command as another user: Not authorized", pkDenied},
 		{"authentication failed", 126, "** (process:1): CRITICAL **: polkit_agent_text_listener: authentication failed", pkDenied},
 		{"no agent", 127, "Error executing command as another user: No authentication agent found.", pkUnusable},
+		{"denial takes precedence", 127, "error getting authority\nrequest dismissed", pkDenied},
+		{"helper origin takes precedence", 127, "guix-center-helper: error\nrequest dismissed", pkNone},
 		{"dismissed but not 126", 1, "Error executing command as another user: Request dismissed", pkNone},
 	}
 	for _, tc := range cases {
@@ -669,6 +686,7 @@ func TestClassifySudo(t *testing.T) {
 		stderr string
 		want   sudoKind
 	}{
+		{"needs credential takes precedence", "a password is required\nsorry, try again", sudoNeedsPassword},
 		{"needs password", "sudo: a password is required", sudoNeedsPassword},
 		{"wrong password", "Sorry, try again.\nsudo: 1 incorrect password attempt", sudoWrongPassword},
 		{"not in sudoers", "brokenshine is not in the sudoers file.  This incident will be reported.", sudoDenied},

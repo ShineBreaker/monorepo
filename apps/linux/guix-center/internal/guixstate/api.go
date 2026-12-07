@@ -105,6 +105,29 @@ type Options struct {
 // returns it, with Errors naming what failed. ctx bounds the whole.
 func Collect(ctx context.Context, opts Options) *Snapshot { return collect(ctx, opts) }
 
+// GenerationsOf returns the collected history of the requested layer, newest first.
+func (s *Snapshot) GenerationsOf(layer Layer) []Generation {
+	if s != nil {
+		switch layer {
+		case System:
+			return s.System
+		case Home:
+			return s.Home
+		}
+	}
+	return nil
+}
+
+// CurrentGeneration reports the active generation, including after a switch to an older one.
+func (s *Snapshot) CurrentGeneration(layer Layer) (Generation, bool) {
+	for _, g := range s.GenerationsOf(layer) {
+		if g.Current {
+			return g, true
+		}
+	}
+	return Generation{}, false
+}
+
 // Generations lists the generations of a layer, newest first, from
 // `guix system|home list-generations`, parsing the number, time, label,
 // the channels and the "配置文件"/"Config file" path.
@@ -114,6 +137,21 @@ func Generations(ctx context.Context, layer Layer) ([]Generation, error) {
 
 // Channels describes the current guix profile from `guix describe`.
 func Channels(ctx context.Context) ([]ChannelCommit, error) { return channels(ctx) }
+
+// ParseChannelLock reads the data emitted by guix describe -f channels.
+// Invalid literal locks return ErrValidation. Other Scheme expressions
+// return ErrUnsupportedShape and carry no statically verified revisions.
+func ParseChannelLock(data []byte) ([]ChannelCommit, error) { return parseChannelLock(data) }
+
+// ChannelRevision returns the named channel's commit, or "" when unknown.
+func ChannelRevision(channels []ChannelCommit, name string) string {
+	for _, channel := range channels {
+		if channel.Name == name {
+			return channel.Commit
+		}
+	}
+	return ""
+}
 
 // Installed lists a profile's packages from `guix package -p PROFILE -I`.
 func Installed(ctx context.Context, profile string) ([]InstalledPackage, error) {

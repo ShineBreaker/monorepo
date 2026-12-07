@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -455,5 +457,28 @@ func TestPipelineRejectsMissingLock(t *testing.T) {
 	_, err := Pipeline(context.Background(), Plan{Guix: "/x", Lock: "", Entry: "/e"}, Steps, nil, nil, nil)
 	if err == nil {
 		t.Fatal("missing lock accepted")
+	}
+}
+
+func TestPipelineChecksLockBeforeStartingCommands(t *testing.T) {
+	plan := pipelinePlan()
+	plan.Lock = filepath.Join(t.TempDir(), "channel.lock")
+	pin := `(list (channel (name 'guix) (commit "0123456789abcdef0123456789abcdef01234567")))`
+	for _, tc := range []struct {
+		lock string
+		runs bool
+	}{
+		{"", false}, {"(list)", false}, {"(list", false},
+		{`(list (channel (branch "main")))`, false}, {pin + " 42", false},
+		{pin, true}, {"(compute-my-pinned-channels)", true},
+	} {
+		if err := os.WriteFile(plan.Lock, []byte(tc.lock), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := &fakeRunner{}
+		_, err := Pipeline(t.Context(), plan, []Step{DryRun}, r, nil, nil)
+		if tc.runs != (err == nil) || tc.runs != (len(r.calls) == 1) || (!tc.runs && !errors.Is(err, errs.ErrValidation)) {
+			t.Errorf("%q: calls %v, error %v", tc.lock, r.calls, err)
+		}
 	}
 }

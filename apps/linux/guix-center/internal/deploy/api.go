@@ -11,7 +11,10 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -36,8 +39,8 @@ var Steps = []Step{Check, DryRun, Build, Home, System}
 type Plan struct {
 	Guix            string   // absolute path of the guix binary
 	Lock            string   // absolute path of the lock file, "" for none
-	Entry           string   // absolute path of the bundled entry (tmp/config.scm)
-	HomeEntry       string   // absolute path of the bundled home entry, "" when none
+	Entry           string   // absolute path of the repository entry
+	HomeEntry       string   // absolute path of the repository home entry, "" when none
 	KeepGenerations int      // prune older generations beyond this before reconfiguring; 0 keeps all
 	SystemFlags     []string // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
 	// Post holds commands run after a successful system step, each an
@@ -51,6 +54,22 @@ type Plan struct {
 
 // Timemachine wraps a guix subcommand in the lock's time-machine.
 func (p Plan) Timemachine(args ...string) []string { return timemachine(p, args...) }
+
+// SwitchGeneration constructs the command for one explicitly selected generation.
+func (p Plan) SwitchGeneration(layer guixstate.Layer, to int) ([]string, error) {
+	if to <= 0 {
+		return nil, fmt.Errorf("世代号 %d 无效: %w", to, errs.ErrValidation)
+	}
+	args := []string{string(layer), "switch-generation", strconv.Itoa(to)}
+	switch layer {
+	case guixstate.System:
+		return p.Timemachine(args...), nil
+	case guixstate.Home:
+		return append([]string{p.Guix}, args...), nil
+	default:
+		return nil, fmt.Errorf("未知的世代层 %q: %w", layer, errs.ErrValidation)
+	}
+}
 
 // PruneCommand returns the argv that deletes the system generations
 // beyond KeepGenerations, or nil when there is nothing to prune:
@@ -85,6 +104,22 @@ type Runner interface {
 	RunPrivileged(ctx context.Context, title, dir string, argv []string) (Outcome, error)
 }
 
+// RunCommand executes one command and returns its outcome. Launch errors,
+// cancellation and nonzero exit codes all produce an error for the caller.
+func RunCommand(ctx context.Context, r Runner, privileged bool, title, dir string, argv []string) (Outcome, error) {
+	start := time.Now()
+	run := r.Run
+	if privileged {
+		run = r.RunPrivileged
+	}
+	out, err := run(ctx, title, dir, argv)
+	if out.Err == nil {
+		out.Err = err
+	}
+	finalize(ctx, start, &out)
+	return out, failure(title, out)
+}
+
 // Pipeline runs steps in order and stops at the first failure. Each
 // outcome is reported as it ends through done; the returned slice holds
 // all of them. Step Check runs the caller's check function, so that the
@@ -96,7 +131,16 @@ type Runner interface {
 // match the lock.
 func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func(ctx context.Context) Outcome, done func(Outcome)) ([]Outcome, error) {
 	if plan.Lock == "" {
-		return nil, fmt.Errorf("部署缺少 channel.lock——没有锁定的频道版本，reconfigure 会按当前 guix 求值出错误的系统: %w", errs.ErrValidation)
+		return nil, fmt.Errorf("部署缺少 channel.lock: %w", errs.ErrValidation)
+	}
+	data, err := os.ReadFile(plan.Lock)
+	if err != nil {
+		return nil, fmt.Errorf("读取频道锁: %w", err)
+	}
+	// Existing repositories can compute the channel list in Scheme. Guix
+	// evaluates those locks. Literal describe output can be checked here.
+	if _, err := guixstate.ParseChannelLock(data); err != nil && !errors.Is(err, errs.ErrUnsupportedShape) {
+		return nil, fmt.Errorf("%s: %w", plan.Lock, err)
 	}
 	return pipeline(ctx, plan, steps, r, check, done, defaultDeps)
 }
@@ -104,33 +148,71 @@ func Pipeline(ctx context.Context, plan Plan, steps []Step, r Runner, check func
 // Diff is a unified diff of two texts, with n lines of context.
 func Diff(a, b []byte, n int) string { return diff(a, b, n) }
 
+// FileText is the source label and bytes shown on one side of a comparison.
+type FileText struct{ Path, Text string }
+
+// Comparison keeps the two inputs in display order.
+type Comparison struct{ Old, New FileText }
+
+// ReadComparison reads both files for a side-by-side comparison.
+func ReadComparison(oldPath, newPath string) (Comparison, error) {
+	old, err := readFileText(oldPath)
+	if err != nil {
+		return Comparison{}, err
+	}
+	next, err := readFileText(newPath)
+	if err != nil {
+		return Comparison{}, err
+	}
+	return Comparison{Old: old, New: next}, nil
+}
+
 // DiffFiles is Diff of two files, read as UTF-8 and compared by lines;
 // a missing file is an error.
 func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }
 
-// Pending says what applying would change: the diff of the bundle that
-// would be built now against the current generation's configuration.scm,
-// for the system and the home layer. Same is true when nothing differs.
-type Pending struct {
-	SystemDiff string
-	HomeDiff   string
-	SystemSame bool
-	HomeSame   bool
-}
+// Pending compares the expanded source for each layer with the configuration
+// saved by its current generation.
+type Pending struct{ System, Home Comparison }
 
-// PendingOf computes Pending from the two pairs of paths; an empty
-// current path (no generation yet) means everything is pending.
+// Changed reports whether the two source texts differ.
+func (c Comparison) Changed() bool { return c.Old.Text != c.New.Text }
+
+// Unified renders the comparison with n context lines.
+func (c Comparison) Unified(n int) string { return Diff([]byte(c.Old.Text), []byte(c.New.Text), n) }
+
+// PendingOf reads the deployed configuration and expanded bundle of each managed layer.
+// An empty bundle omits a layer. An empty current path means no generation yet.
 func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error) {
-	return pendingOf(bundle, current, homeBundle, homeCurrent)
+	system, err := pendingLayer(bundle, current)
+	if err != nil {
+		return Pending{}, err
+	}
+	home, err := pendingLayer(homeBundle, homeCurrent)
+	if err != nil {
+		return Pending{}, err
+	}
+	return Pending{System: system, Home: home}, nil
 }
 
 // GitStatus is one changed path of the repository.
 type GitStatusEntry struct {
-	Path      string
-	Staged    bool
-	Unstaged  bool
-	Untracked bool
-	Deleted   bool
+	Path                                 string
+	IndexFrom                            string // original path of a staged rename
+	WorktreeFrom                         string // original path of an unstaged rename
+	Staged, Unstaged, Untracked, Deleted bool
+}
+
+// Paths returns the literal paths on one side of the index for this change.
+func (e GitStatusEntry) Paths(staged bool) []string {
+	from := e.WorktreeFrom
+	if staged {
+		from = e.IndexFrom
+	}
+	if from != "" {
+		return []string{from, e.Path}
+	}
+	return []string{e.Path}
 }
 
 // Git runs the repository's Git operations; each one is one git command
@@ -140,12 +222,25 @@ type Git struct {
 }
 
 // Status lists the changed paths.
-func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) { return status(g, ctx) }
+func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) {
+	_, entries, err := g.BranchStatus(ctx)
+	return entries, err
+}
+
+// BranchStatus reads the current branch and changed paths from one git status.
+func (g Git) BranchStatus(ctx context.Context) (string, []GitStatusEntry, error) {
+	return status(g, ctx)
+}
 
 // Diff is the diff of a path: staged when staged, else unstaged; all
 // paths when path is "".
 func (g Git) Diff(ctx context.Context, path string, staged bool) (string, error) {
-	return gitDiff(g, ctx, path, staged)
+	return g.ChangeDiff(ctx, GitStatusEntry{Path: path}, staged)
+}
+
+// ChangeDiff includes both paths of a rename and previews an untracked file.
+func (g Git) ChangeDiff(ctx context.Context, entry GitStatusEntry, staged bool) (string, error) {
+	return gitDiff(g, ctx, entry, staged)
 }
 
 // Stage and Unstage add or remove paths from the index.
@@ -167,7 +262,7 @@ func (g Git) Commit(ctx context.Context, message string) (string, error) {
 // which is how deletions enter the chain. It returns the new commit's
 // hash, or an empty string when nothing was snapshotted.
 func (g Git) Snapshot(ctx context.Context, files []string, summary string) (string, error) {
-	return snapshotFiles(g, ctx, files, summary)
+	return recordSnapshot(g, ctx, files, summary, false)
 }
 
 // History lists the snapshot chain, newest first. n < 0 means all.
@@ -188,12 +283,12 @@ func (g Git) HistoryFile(ctx context.Context, hash, path string) ([]byte, error)
 // from. It returns the baseline commit hash, or empty when the tip already
 // matches the disk.
 func (g Git) EnsureBaseline(ctx context.Context, files []string, summary string) (string, error) {
-	return ensureBaseline(g, ctx, files, summary)
+	return recordSnapshot(g, ctx, files, summary, true)
 }
 
 // HistoryTip is the snapshot chain's current head commit, empty before
 // the first snapshot.
-func (g Git) HistoryTip(ctx context.Context) string { return historyTip(g, ctx) }
+func (g Git) HistoryTip(ctx context.Context) string { tip, _ := readHistoryTip(g, ctx); return tip }
 
 // Log lists the last n commits: hash, subject, author time.
 func (g Git) Log(ctx context.Context, n int) ([]Commit, error) { return logOf(g, ctx, n) }

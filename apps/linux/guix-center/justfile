@@ -22,11 +22,11 @@ shot-expand page key out="/tmp/gcshot-expand.png":
 check:
     go build ./... && go vet ./... && \
     CGO_ENABLED=0 go test ./... -count=1 && \
-    test -z "$(gofmt -l .)" && echo ALL-GREEN
+    go tool mygo vet . && test -z "$(gofmt -l .)" && echo ALL-GREEN
 
 # 竞态测试
 race:
-    go test -race ./internal/config/ ./internal/gui/ -count=1
+    CGO_ENABLED=1 go test -race ./... -count=1
 
 # 改 locales/*.json 后重生 catalog
 gen:

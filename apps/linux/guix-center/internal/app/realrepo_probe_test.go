@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,21 +9,14 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 )
 
 // openRealRepoCopy 把真仓库复制到临时目录并打开；返回的 App 操作的是
 // 副本，原仓库一个字节不动。
 func openRealRepoCopy(t *testing.T) (*App, string) {
 	t.Helper()
-	src := os.Getenv("GC_REAL_REPO")
-	if src == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	root := filepath.Join(t.TempDir(), "repo")
-	cp := exec.Command("cp", "-r", src, root)
-	if out, err := cp.CombinedOutput(); err != nil {
-		t.Fatalf("copy repo: %v\n%s", err, out)
-	}
+	root := testrepo.Copy(t)
 	a := New()
 	a.settings.RepoPath = root
 	if err := a.Open(root); err != nil {
@@ -35,23 +29,7 @@ func openRealRepoCopy(t *testing.T) (*App, string) {
 // 真实加载 → 真实编辑 → 落盘字节正确 → 快照链正确 → 恢复正确。
 // 经 GC_REAL_REPO 启用，不碰原仓库一个字节。
 func TestRealRepoDirectWrite(t *testing.T) {
-	src := os.Getenv("GC_REAL_REPO")
-	if src == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	// 副本：硬链接树省空间不可行（写入会穿透），用 cp -r 但排除 .git 的大对象？
-	// 仓库不大，直接完整复制。
-	root := filepath.Join(t.TempDir(), "repo")
-	cp := exec.Command("cp", "-r", src, root)
-	if out, err := cp.CombinedOutput(); err != nil {
-		t.Fatalf("copy repo: %v\n%s", err, out)
-	}
-
-	a := New()
-	a.settings.RepoPath = root
-	if err := a.Open(root); err != nil {
-		t.Fatalf("Open: %v", err)
-	}
+	a, root := openRealRepoCopy(t)
 	defer a.WaitIdle()
 	m := a.Model()
 	if m == nil {
@@ -74,6 +52,18 @@ func TestRealRepoDirectWrite(t *testing.T) {
 	}
 	t.Logf("editing %s (%d items)", collID, itemCount)
 
+	before, err := a.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := func() []byte {
+		out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	branchBefore := head()
 	// 编辑一：添加包。
 	if err := a.AddPackage(collID, "ripgrep"); err != nil {
 		t.Fatalf("AddPackage: %v", err)
@@ -83,17 +73,20 @@ func TestRealRepoDirectWrite(t *testing.T) {
 		t.Fatalf("RemoveItem: %v", err)
 	}
 
-	// 快照链：初始基线 + ripgrep + remove = 3 节。
+	// The copy may have existing history. Two edits add two commits and
+	// at most one baseline when its working tree differs from that history.
 	snaps, err := a.Snapshots()
 	if err != nil {
-		t.Fatalf("Snapshots: %v", err)
+		t.Fatal(err)
 	}
-	if len(snaps) != 3 {
-		t.Fatalf("snapshots = %d, want 3: %+v", len(snaps), snaps)
+	added := len(snaps) - len(before)
+	if len(snaps) < 3 || (added != 2 && added != 3) {
+		t.Fatalf("history length %d -> %d", len(before), len(snaps))
 	}
-	t.Logf("chain: %q ← %q ← %q", snaps[0].Subject, snaps[1].Subject, snaps[2].Subject)
-	if snaps[2].Subject != "初始状态" {
-		t.Errorf("baseline = %q", snaps[2].Subject)
+	for i, old := range before {
+		if snaps[i+added].Hash != old.Hash {
+			t.Fatalf("previous history changed at %d", i)
+		}
 	}
 
 	// 落盘验证：ripgrep 在、移除生效。
@@ -125,19 +118,15 @@ func TestRealRepoDirectWrite(t *testing.T) {
 	if len(coll2.Items) != itemCount {
 		t.Errorf("after restore items = %d, want %d", len(coll2.Items), itemCount)
 	}
-	for _, it := range coll2.Items {
-		if strings.Contains(it.Value, "ripgrep") {
-			t.Error("ripgrep survived baseline restore")
+	for path, old := range m.Files {
+		data, err := os.ReadFile(filepath.Join(root, path))
+		if err != nil || !bytes.Equal(data, old.Data) {
+			t.Fatalf("restore did not reproduce %s: %v", path, err)
 		}
 	}
-	// 用户的 git 状态零污染：副本里 git status 与快照前一致（无机器 commit 进用户分支）。
-	gitLog := exec.Command("git", "log", "--oneline", "-3")
-	gitLog.Dir = root
-	out, _ := gitLog.Output()
-	if strings.Contains(string(out), "ripgrep") || strings.Contains(string(out), "Guix Center") {
-		t.Errorf("user branch polluted by machine commits:\n%s", out)
+	if !bytes.Equal(head(), branchBefore) {
+		t.Fatal("user branch changed")
 	}
-	t.Log("user branch clean, machine history only in refs/guix-center/history")
 }
 
 // TestRealRepoMachineField 机器字段（alist 键值）编辑：host-name 改值，

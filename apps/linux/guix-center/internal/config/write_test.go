@@ -227,3 +227,33 @@ func TestWriteRejectsOutsidePath(t *testing.T) {
 		t.Error("不应写出仓库")
 	}
 }
+
+func TestWritePreservesExistingPermissionsAndPreflightsBatch(t *testing.T) {
+	root := t.TempDir()
+	repo := &Repo{Root: root}
+	path := filepath.Join(root, "host.scm")
+	if err := os.WriteFile(path, []byte("(old)"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := Change{File: "host.scm", Old: []byte("(old)"), New: []byte("(new)")}
+	if err := os.Mkdir(filepath.Join(root, "occupied"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(repo, []Change{change, {File: "occupied", New: []byte("x")}}, nil); err == nil {
+		t.Fatal("expected invalid destination")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "(old)" {
+		t.Fatalf("after preflight: %q, %v", got, err)
+	}
+	if err := Write(repo, []Change{change}, nil); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || after.Mode().Perm() != info.Mode().Perm() {
+		t.Fatalf("after replace: %v, %v", after, err)
+	}
+}

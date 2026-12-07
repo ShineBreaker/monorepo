@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
@@ -83,8 +84,8 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	var out []byte
 	last := 0
 	for _, form := range src.Root.Forms() {
-		target, ok := loadForm(form)
-		if !ok {
+		target, ok := form.SingleArgument("load").Value()
+		if !ok || target == "" {
 			continue
 		}
 		if form.Start < last || form.End > len(data) {
@@ -95,12 +96,6 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 			targetPath = filepath.Join(filepath.Dir(abs), filepath.FromSlash(target))
 		}
 		targetPath = filepath.Clean(targetPath)
-		if _, err := os.Stat(targetPath); err != nil {
-			if os.IsNotExist(err) {
-				return nil, fmt.Errorf("%s: %w", targetPath, errs.ErrNotFound)
-			}
-			return nil, err
-		}
 		out = append(out, data[last:form.Start]...)
 		child, err := e.expandFile(targetPath, depth+1)
 		if err != nil {
@@ -114,21 +109,6 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	return out, nil
 }
 
-func loadForm(form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 || forms[1].Kind != sexp.String {
-		return "", false
-	}
-	value, ok := forms[1].Value()
-	if !ok || value == "" {
-		return "", false
-	}
-	return value, true
-}
-
 func defaultDestination(entry string) Destination {
 	abs, err := filepath.Abs(entry)
 	if err != nil {
@@ -136,7 +116,7 @@ func defaultDestination(entry string) Destination {
 	}
 	return Destination{
 		Dir:  filepath.Join(filepath.Dir(abs), "tmp"),
-		Name: "config.scm",
+		Name: filepath.Base(abs),
 	}
 }
 
@@ -154,34 +134,26 @@ func writeBundle(dir, name string, content []byte) (string, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(abs, "."+name+".tmp-*")
+	// Pin the directory before checking its identity. Following a tmp
+	// symlink would publish the preview over a different directory's file.
+	dest, err := os.OpenRoot(abs)
 	if err != nil {
 		return "", err
 	}
-	tmpName := tmp.Name()
-	remove := true
-	defer func() {
-		tmp.Close()
-		if remove {
-			os.Remove(tmpName)
-		}
-	}()
-	if err := tmp.Chmod(0o600); err != nil {
+	defer dest.Close()
+	opened, err := dest.Stat(".")
+	if err != nil {
 		return "", err
 	}
-	if _, err := tmp.Write(content); err != nil {
+	info, err := os.Lstat(abs)
+	if err != nil {
 		return "", err
 	}
-	if err := tmp.Sync(); err != nil {
+	if !info.IsDir() || !os.SameFile(info, opened) {
+		return "", fmt.Errorf("预览目录 %s 无效: %w", abs, errs.ErrUnsupportedShape)
+	}
+	if err := atomicfile.WriteFileIn(dest, name, content, 0o600); err != nil {
 		return "", err
 	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	target := filepath.Join(abs, name)
-	if err := os.Rename(tmpName, target); err != nil {
-		return "", err
-	}
-	remove = false
-	return target, nil
+	return filepath.Join(abs, name), nil
 }

@@ -2,6 +2,7 @@ package sexp
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -482,9 +483,13 @@ func isDecimal(s string) bool {
 	return digitsRadix(s, 10)
 }
 
+func (e *ParseError) Error() string {
+	return fmt.Sprintf("第 %d 行第 %d 列: %s", e.Line, e.Col, e.Message)
+}
+
 func (p *parser) errAt(off int, format string, args ...any) error {
 	line, col := offsetLineCol(lineOffsets(p.src), len(p.src), off)
-	return fmt.Errorf("第 %d 行第 %d 列: %s", line, col, fmt.Sprintf(format, args...))
+	return &ParseError{Line: line, Col: col, Message: fmt.Sprintf(format, args...)}
 }
 
 func (p *parser) enter(off int) error {
@@ -662,7 +667,7 @@ func defineOf(n *Node, name string) *Node {
 		return nil
 	}
 	for _, c := range formsOf(n) {
-		if got, ok := defineName(c); ok && got == name {
+		if got, ok := c.DefineName(); ok && got == name {
 			return c
 		}
 	}
@@ -676,36 +681,11 @@ func definesOf(n *Node) []string {
 	}
 	var names []string
 	for _, c := range formsOf(n) {
-		if name, ok := defineName(c); ok {
+		if name, ok := c.DefineName(); ok {
 			names = append(names, name)
 		}
 	}
 	return names
-}
-
-func defineName(n *Node) (string, bool) {
-	if n == nil || n.Kind != List {
-		return "", false
-	}
-	switch headOf(n) {
-	case "define", "define*", "define-public", "define-syntax":
-	default:
-		return "", false
-	}
-	forms := formsOf(n)
-	if len(forms) < 2 {
-		return "", false
-	}
-	target := forms[1]
-	if target.Kind == Symbol {
-		return target.Text, true
-	}
-	if target.Kind == List {
-		if head := formsOf(target); len(head) > 0 && head[0].Kind == Symbol {
-			return head[0].Text, true
-		}
-	}
-	return "", false
 }
 
 // Value is the string content of a String node, escapes resolved.
@@ -936,4 +916,35 @@ func quoteString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+func leadingComments(parent, target *Node, accept func(string) bool) []*Node {
+	if parent == nil || target == nil {
+		return nil
+	}
+	var comments []*Node
+	children := parent.Children
+	for i := slices.Index(children, target) - 1; i >= 0; i-- {
+		n := children[i]
+		if n.Kind == Whitespace && strings.Count(n.Text, "\n") <= 1 {
+			continue
+		}
+		if n.Kind != Comment || !strings.HasPrefix(n.Text, ";;") || (accept != nil && !accept(n.Text)) {
+			break
+		}
+		// Code to the left on this line owns its trailing comment.
+		if i == 0 {
+			if parent.Kind != File {
+				break
+			}
+		} else {
+			prev := children[i-1]
+			if prev.Kind != Whitespace || (!strings.Contains(prev.Text, "\n") && !(i == 1 && parent.Kind == File)) {
+				break
+			}
+		}
+		comments = append(comments, n)
+	}
+	slices.Reverse(comments)
+	return comments
 }

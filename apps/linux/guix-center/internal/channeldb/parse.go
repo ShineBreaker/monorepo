@@ -65,13 +65,13 @@ var controlForms = map[string]bool{
 	"string-append":             true,
 }
 
-func extractFile(src *sexp.Source, rel, module, channel string) (packages []Package, services []Service, skipped int) {
+func extractFile(src *sexp.Source, rel, module string) (packages []Package, services []Service, skipped int) {
 	for _, form := range src.Root.Forms() {
 		switch form.Head() {
 		case "define-public":
-			pkg, isPackage, bad := packageOf(src, form, rel, module, channel)
+			pkg, isPackage, bad := packageOf(src, form, rel, module)
 			if !isPackage {
-				if svc, isService, serviceBad := serviceOf(src, form, module, channel); isService {
+				if svc, isService, serviceBad := serviceOf(src, form, module); isService {
 					if serviceBad {
 						skipped++
 						continue
@@ -89,7 +89,7 @@ func extractFile(src *sexp.Source, rel, module, channel string) (packages []Pack
 			}
 			packages = append(packages, pkg)
 		case "define-record-type*", "define-configuration", "define-configuration/no-serialization":
-			svc, ok, bad := serviceOf(src, form, module, channel)
+			svc, ok, bad := serviceOf(src, form, module)
 			if !ok {
 				continue
 			}
@@ -103,7 +103,7 @@ func extractFile(src *sexp.Source, rel, module, channel string) (packages []Pack
 	return packages, services, skipped
 }
 
-func packageOf(src *sexp.Source, form *sexp.Node, rel, module, channel string) (Package, bool, bool) {
+func packageOf(src *sexp.Source, form *sexp.Node, rel, module string) (Package, bool, bool) {
 	forms := form.Forms()
 	if len(forms) < 3 {
 		return Package{}, false, false
@@ -118,7 +118,7 @@ func packageOf(src *sexp.Source, form *sexp.Node, rel, module, channel string) (
 		}
 	}
 
-	pkg := Package{Module: module, Channel: channel, Location: rel}
+	pkg := Package{Module: module, Location: rel}
 	headerName, headerVersion, headerOK := packageHeader(forms[1])
 	if headerOK {
 		pkg.Name = headerName
@@ -172,7 +172,7 @@ func packageOf(src *sexp.Source, form *sexp.Node, rel, module, channel string) (
 	return pkg, true, bad
 }
 
-func serviceOf(src *sexp.Source, form *sexp.Node, module, channel string) (Service, bool, bool) {
+func serviceOf(src *sexp.Source, form *sexp.Node, module string) (Service, bool, bool) {
 	forms := form.Forms()
 	if len(forms) < 2 {
 		return Service{}, false, false
@@ -225,7 +225,6 @@ func serviceOf(src *sexp.Source, form *sexp.Node, module, channel string) (Servi
 		Name:       strings.TrimSuffix(name, "-configuration"),
 		ConfigType: name,
 		Module:     module,
-		Channel:    channel,
 	}
 	var fields []*sexp.Node
 	switch form.Head() {

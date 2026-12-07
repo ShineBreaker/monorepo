@@ -50,6 +50,12 @@ type Source struct {
 	lines []int // the offset of each line's first byte
 }
 
+// ParseError locates a reader failure at a one-based line and column.
+type ParseError struct {
+	Line, Col int
+	Message   string
+}
+
 // Parse reads src. An unterminated string, comment or list is an error
 // naming its line and column.
 func Parse(src []byte) (*Source, error) { return parseSource(src) }
@@ -67,12 +73,31 @@ func (s *Source) Offset(line, col int) int { return sourceOffset(s, line, col) }
 // Forms returns the node's children that are forms, without trivia.
 func (n *Node) Forms() []*Node { return formsOf(n) }
 
+// LeadingComments returns the contiguous standalone documentation comments
+// above a direct child in source order. Blank lines and single-semicolon
+// comments end the block. accept may further limit which comments belong.
+func (n *Node) LeadingComments(child *Node, accept func(string) bool) []*Node {
+	return leadingComments(n, child, accept)
+}
+
 // Head is the head symbol of a list, "" when its first form is not a
 // symbol.
 func (n *Node) Head() string { return headOf(n) }
 
 // IsList reports whether n is a list whose head is head.
 func (n *Node) IsList(head string) bool { return isList(n, head) }
+
+// SingleArgument returns x in (head x). Vectors and other arities return nil.
+func (n *Node) SingleArgument(head string) *Node {
+	if !n.IsList(head) || n.Prefix != "" {
+		return nil
+	}
+	forms := n.Forms()
+	if len(forms) != 2 {
+		return nil
+	}
+	return forms[1]
+}
 
 // WithHead returns the direct children that are lists with the head.
 func (n *Node) WithHead(head string) []*Node { return withHead(n, head) }
@@ -83,6 +108,45 @@ func (n *Node) Find(path ...string) *Node { return findPath(n, path...) }
 
 // Define returns the top-level (define name …) of a File node.
 func (n *Node) Define(name string) *Node { return defineOf(n, name) }
+
+// DefineName returns the declared symbol of a variable, procedure or syntax definition.
+func (n *Node) DefineName() (string, bool) {
+	forms := n.definitionForms()
+	if len(forms) < 2 {
+		return "", false
+	}
+	target := forms[1]
+	if target.Kind == Symbol {
+		return target.Text, true
+	}
+	if target.Kind == List && target.Prefix == "" {
+		if head := formsOf(target); len(head) > 0 && head[0].Kind == Symbol {
+			return head[0].Text, true
+		}
+	}
+	return "", false
+}
+
+// VariableDefinition returns the name and expression of a variable definition.
+// Procedures, syntax definitions and data have no variable value here.
+func (n *Node) VariableDefinition() (name, value *Node) {
+	forms := n.definitionForms()
+	if len(forms) != 3 || forms[0].Text == "define-syntax" || forms[1].Kind != Symbol {
+		return nil, nil
+	}
+	return forms[1], forms[2]
+}
+
+func (n *Node) definitionForms() []*Node {
+	if n == nil || n.Kind != List || n.Prefix != "" {
+		return nil
+	}
+	switch n.Head() {
+	case "define", "define*", "define-public", "define-syntax":
+		return n.Forms()
+	}
+	return nil
+}
 
 // Defines lists the names of a File node's top-level defines, in order.
 func (n *Node) Defines() []string { return definesOf(n) }

@@ -6,9 +6,15 @@ package gui
 
 import (
 	"fmt"
-	"github.com/egoist/mygo/ui"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
 // fakeSource feeds the pages with plausible data until the app adapter
@@ -32,7 +38,7 @@ func (f fakeSource) Overview() Overview {
 		SystemNumber: 813, SystemTime: now.Add(-26 * time.Hour), SystemLabel: "GNU with Linux-Cachyos 7.3.5-2", Kernel: "linux-cachyos",
 		HomeNumber: 41, HomeTime: now.Add(-26 * time.Hour),
 		PendingCount: 2, Uncommitted: 1, FreeBytes: 204882345984,
-		ChannelBehind: 3, ChannelCurrent: "ee51a3f", ChannelLocked: "5cea8de",
+		GuixRevisionDiffers: true, ChannelCurrent: "ee51a3f", ChannelLocked: "5cea8de",
 		RepoPath: "~/Projects/dotfiles/guix/Guix-configs", RepoBranch: "main",
 		Jobs: []RecentJob{
 			{Title: "重建系统", State: "done", When: now.Add(-26 * time.Hour), Detail: "第 813 代，用时 6 分 12 秒"},
@@ -42,7 +48,7 @@ func (f fakeSource) Overview() Overview {
 	}
 }
 
-func (f fakeSource) History(layer string) []HistoryRow {
+func (f fakeSource) History(layer guixstate.Layer) []HistoryRow {
 	now := time.Now()
 	rows := make([]HistoryRow, 0, 12)
 	for i := 0; i < 12; i++ {
@@ -57,6 +63,12 @@ func (f fakeSource) History(layer string) []HistoryRow {
 	return rows
 }
 
+func (f fakeSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	pair := f.Pending().System
+	old, next := pair.Old.Text, pair.New.Text
+	return deploy.Comparison{Old: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, from), Text: old}, New: deploy.FileText{Path: fmt.Sprintf("%s #%d", layer, to), Text: next}}, nil
+}
+
 func (f fakeSource) Channels() []ChannelRow {
 	return []ChannelRow{
 		{"guix", "https://git.guix.gnu.org/guix.git", "master", "ee51a3f", -1},
@@ -67,11 +79,11 @@ func (f fakeSource) Channels() []ChannelRow {
 	}
 }
 
-func (f fakeSource) Changes() []ChangeEntry {
-	return []ChangeEntry{
-		{Path: "modules/packages/guix/desktop.scm", Unstaged: true, Summary: "+1 −0"},
-		{Path: "modules/services/guix/ssh.scm", Staged: true, Summary: "+2 −1"},
-	}
+func (f fakeSource) GitState() app.GitState {
+	return app.GitState{Root: f.Overview().RepoPath, Entries: []deploy.GitStatusEntry{
+		{Path: "modules/packages/guix/desktop.scm", Unstaged: true},
+		{Path: "modules/services/guix/ssh.scm", Staged: true},
+	}}
 }
 
 func (f fakeSource) Collections() []Collection {
@@ -112,6 +124,9 @@ func (f fakeSource) Fields(group string) []Field {
 	return nil
 }
 
+func (f fakeSource) FindChannels(string) ([]catalog.Channel, error) { return nil, nil }
+func (f fakeSource) HasChannel(string) bool                         { return false }
+
 func (f fakeSource) Search(kind, query string) []CatalogResult {
 	if query == "" {
 		return nil
@@ -123,9 +138,9 @@ func (f fakeSource) Search(kind, query string) []CatalogResult {
 	}
 }
 
-func (f fakeSource) Snapshots() ([]SnapshotEntry, error) {
+func (f fakeSource) Snapshots() ([]deploy.Commit, error) {
 	now := time.Now()
-	return []SnapshotEntry{
+	return []deploy.Commit{
 		{Hash: "aaaa1111bbbb2222", Subject: "添加 ripgrep 到 基础软件", When: now.Add(-10 * time.Minute)},
 		{Hash: "cccc3333dddd4444", Subject: "设置 kernel-arguments", When: now.Add(-time.Hour)},
 		{Hash: "eeee5555ffff6666", Subject: "初始状态", When: now.Add(-2 * time.Hour)},
@@ -156,11 +171,11 @@ func (f fakeSource) ServiceConfig(_ string, _ int) *ServiceConfig { return nil }
 
 func (f fakeSource) ServiceConfigSource(_ string, _ int) string { return "" }
 
-func (f fakeSource) Settings() Settings {
-	return Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
+func (f fakeSource) Settings() app.Settings {
+	return app.Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
 }
 
-func (f fakeSource) DiffText() (string, string, string, string) {
+func (f fakeSource) Pending() deploy.Pending {
 	oldText := `(define %ssh-services
   (list (service openssh-service-type
                  (openssh-configuration
@@ -174,55 +189,16 @@ func (f fakeSource) DiffText() (string, string, string, string) {
                   (port-number 22)))
         ;; (service tailscale-service-type)
         ))`
-	return "第 813 代 configuration.scm", "当前 tmp/config.scm", oldText, newText
+	return deploy.Pending{System: deploy.Comparison{Old: deploy.FileText{Path: "第 813 代 configuration.scm", Text: oldText}, New: deploy.FileText{Path: "tmp/config.scm", Text: newText}}}
 }
 
-func (f fakeSource) Files(query string) []string {
-	all := []string{"config.scm", "channels.scm", "modules/packages/guix/desktop.scm", "modules/packages/guix/terminal.scm", "modules/packages/guix/system.scm", "modules/services/guix/ssh.scm", "modules/home/user-desktop.scm", "modules/system/kernel.scm", "guix-center/modules/software/module.scm"}
-	out := all[:0]
-	for _, p := range all {
-		if query == "" || containsFold(p, query) {
-			out = append(out, p)
-		}
-	}
-	return out
+func (f fakeSource) Files() []string {
+	return []string{"config.scm", "channels.scm", "modules/packages/guix/desktop.scm", "modules/packages/guix/terminal.scm", "modules/packages/guix/system.scm", "modules/services/guix/ssh.scm", "modules/home/user-desktop.scm", "modules/system/kernel.scm", "guix-center/modules/software/module.scm"}
 }
-
-func (f fakeSource) File(path string) (string, string) {
-	_, _, _, text := f.DiffText()
-	if path == "" {
-		path = "modules/services/guix/ssh.scm"
-	}
-	return path, ";;; " + path + "\n" + text
+func (f fakeSource) File(path string) (string, []string, error) {
+	return ";;; " + path + "\n" + f.Pending().System.New.Text, nil, nil
 }
-
-func containsFold(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if equalFold(s[i:i+len(sub)], sub) {
-			return true
-		}
-	}
-	return false
-}
-
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		x, y := a[i], b[i]
-		if 'A' <= x && x <= 'Z' {
-			x += 32
-		}
-		if 'A' <= y && y <= 'Z' {
-			y += 32
-		}
-		if x != y {
-			return false
-		}
-	}
-	return true
-}
+func (f fakeSource) RefreshFiles() {}
 
 // Issues feeds nothing in the fake.
 func (f fakeSource) Issues() []Issue { return nil }
@@ -230,7 +206,7 @@ func (f fakeSource) Issues() []Issue { return nil }
 func (f fakeSource) PackageIcon(name string) ui.ImageSource                    { return nil }
 func (f fakeSource) ItemDoc(collID string, index int) string                   { return "" }
 func (f fakeSource) SortCollection(collID, kind string, descending bool) error { return nil }
-func (f fakeSource) ReplaceSnippetRenaming(collID, text string) error     { return nil }
+func (f fakeSource) ReplaceSnippetRenaming(collID, text string) error          { return nil }
 func (f fakeSource) FormatDefine(collID string) error                          { return nil }
 func (f fakeSource) FormatFiles() ([]string, error)                            { return nil, nil }
 func (f fakeSource) PackageIconInfo(name string) (ui.ImageSource, string) {
@@ -244,4 +220,4 @@ func (f fakeSource) SourceSnippet(collID string) string { return "" }
 
 type bareSource struct{ fakeSource }
 
-func (bareSource) Settings() Settings { return Settings{} }
+func (bareSource) Settings() app.Settings { return app.Settings{} }

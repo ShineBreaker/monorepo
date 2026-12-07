@@ -15,15 +15,9 @@ import (
 )
 
 func (m *Model) setServiceField(collID string, index int, configType, field, value string) ([]Change, error) {
-	c, err := m.collection(collID)
+	c, index, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil, err
-	}
-	if c.Kind != Services {
-		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
-	}
-	if index < 0 || index >= len(c.Services) {
-		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", index, len(c.Services), errs.ErrNotFound)
 	}
 	configHead, recordIndex, err := splitRecordType(configType)
 	if err != nil {
@@ -34,28 +28,6 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	}
 
 	entry := c.Services[index]
-	if c.foreignNode(entry) {
-		// 重定向：找出定义该条目的模块集合，在其内部按序号重新索引。
-		target := serviceOwner(m, c, entry)
-		if target == "" {
-			return nil, fmt.Errorf("第 %d 个服务条目来自符号引用的模块集合，请在该 define 里编辑: %w", index, errs.ErrUnsupportedShape)
-		}
-		inner, err := m.collection(target)
-		if err != nil {
-			return nil, err
-		}
-		innerIndex := -1
-		for i, se := range inner.Services {
-			if se == entry {
-				innerIndex = i
-				break
-			}
-		}
-		if innerIndex < 0 {
-			return nil, fmt.Errorf("第 %d 个服务条目在 %s 里定位失败: %w", index, target, errs.ErrUnsupportedShape)
-		}
-		return m.SetServiceField(target, innerIndex, configType, field, value)
-	}
 	if entry.Head() == "simple-service" {
 		return m.setShepherdServiceField(c, entry, configHead, recordIndex, field, value)
 	}
@@ -106,13 +78,13 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 		updated, err = appendServiceRecord(data, entry, configType, field, valueText)
 		summary = "添加配置 " + configType
 	} else {
-		existing, settingsErr := serviceFieldNode(record, field)
+		existing, settingsErr := recordFieldNode(record, field)
 		if settingsErr != nil {
 			return nil, settingsErr
 		}
 		if existing == nil {
 			item := "(" + field + " " + valueText + ")"
-			updated, err = insertServiceRecordField(data, record, item)
+			updated, err = insertRecordField(data, record, item)
 			summary = "添加字段 " + fieldID
 		} else {
 			existingForms := existing.Forms()
@@ -150,7 +122,7 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 // of naming a -configuration record; configHead is the head the record
 // must carry and recordIndex picks the record among the entry's ones.
 func (m *Model) setShepherdServiceField(c *Collection, entry *sexp.Node, configHead string, recordIndex int, field, value string) ([]Change, error) {
-	instance := serviceTarget(entry)
+	instance := ServiceInstanceName(entry)
 	if configHead != ShepherdServiceRecordType {
 		return nil, fmt.Errorf("simple-service %s 的记录不是 %s: %w", instance, configHead, errs.ErrUnsupportedShape)
 	}
@@ -174,20 +146,20 @@ func (m *Model) setShepherdServiceField(c *Collection, entry *sexp.Node, configH
 	if f == nil || f.Src == nil {
 		return nil, fmt.Errorf("%s: %w", c.File, errs.ErrNotFound)
 	}
-	ordinal := simpleServiceOrdinals(f.Src.Root)[entry]
+	ordinal := serviceEntryOrdinals(f.Src.Root)[entry]
 	configType := shepherdRecordType(recordIndex)
 	fieldID := c.File + "#service/" + servicePathTarget(instance, ordinal) + "/" + configType + "/" + field
 
 	data := f.Data
 	summary := "设置 " + fieldID
 	var updated []byte
-	existing, err := serviceFieldNode(record, field)
+	existing, err := recordFieldNode(record, field)
 	if err != nil {
 		return nil, err
 	}
 	if existing == nil {
 		item := "(" + field + " " + valueText + ")"
-		updated, err = insertServiceRecordField(data, record, item)
+		updated, err = insertRecordField(data, record, item)
 		summary = "添加字段 " + fieldID
 	} else {
 		existingForms := existing.Forms()
@@ -229,18 +201,7 @@ func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int,
 	if err != nil {
 		return err
 	}
-	seen := 0
-	var entry *sexp.Node
-	for _, candidate := range simpleServiceEntryForms(src.Root) {
-		if serviceTarget(candidate) != instance {
-			continue
-		}
-		if seen == ordinal {
-			entry = candidate
-			break
-		}
-		seen++
-	}
+	entry := serviceOccurrence(src.Root, "simple-service", instance, ordinal)
 	if entry == nil {
 		return fmt.Errorf("写入后找不到第 %d 个 %s 条目: %w", ordinal, instance, errs.ErrValidation)
 	}
@@ -248,7 +209,7 @@ func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int,
 	if recordIndex >= len(records) {
 		return fmt.Errorf("写入后找不到第 %d 个 shepherd-service 记录: %w", recordIndex, errs.ErrValidation)
 	}
-	setting, err := serviceFieldNode(records[recordIndex], field)
+	setting, err := recordFieldNode(records[recordIndex], field)
 	if err != nil {
 		return err
 	}
@@ -266,10 +227,10 @@ func verifyShepherdField(data []byte, instance string, ordinal, recordIndex int,
 	return nil
 }
 
-// serviceFieldNode returns the record's direct (name value) form, nil
+// recordFieldNode returns the record's direct (name value) form, nil
 // when it has none. Any other element of the record is a shape the edit
 // does not understand, so it is refused rather than skipped.
-func serviceFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
+func recordFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
 	forms := record.Forms()
 	if len(forms) == 0 || forms[0].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("配置记录 %s 没有类型名: %w", record.Head(), errs.ErrUnsupportedShape)
@@ -290,11 +251,11 @@ func serviceFieldNode(record *sexp.Node, field string) (*sexp.Node, error) {
 	return found, nil
 }
 
-// insertServiceRecordField places item after the record's last field,
+// insertRecordField places item after the record's last field,
 // before any comment lines that follow that field, and indents it like
 // the first field line. A record without fields indents by two past its
 // own line; a one-line record keeps its one-line style.
-func insertServiceRecordField(src []byte, record *sexp.Node, item string) ([]byte, error) {
+func insertRecordField(src []byte, record *sexp.Node, item string) ([]byte, error) {
 	forms := record.Forms()
 	if len(forms) == 0 || forms[0].Kind != sexp.Symbol {
 		return nil, fmt.Errorf("配置记录 %s 没有类型名: %w", record.Head(), errs.ErrUnsupportedShape)
@@ -391,24 +352,6 @@ func validSchemeName(name string) bool {
 	}
 	node := forms[0]
 	return node.Kind == sexp.Symbol && node.Start == 0 && node.End == len(name)
-}
-
-// serviceOwner names the inline collection one foreign entry belongs to:
-// the first linked define whose collection holds the entry node itself.
-func serviceOwner(m *Model, c *Collection, entry *sexp.Node) string {
-	for _, ref := range c.linked {
-		id := defineID(ref.file, ref.name)
-		j := m.collectionIndex(id)
-		if j < 0 {
-			continue
-		}
-		for _, se := range m.Collections[j].Services {
-			if se == entry {
-				return id
-			}
-		}
-	}
-	return ""
 }
 
 // parseServiceFieldValue reads value as one Scheme form. The whole input
@@ -512,6 +455,18 @@ func serviceValueText(node *sexp.Node) string {
 	return node.Text
 }
 
+func serviceOccurrence(root *sexp.Node, constructor, name string, ordinal int) *sexp.Node {
+	for _, entry := range serviceEntryForms(root) {
+		if entry.Head() == constructor && ServiceInstanceName(entry) == name {
+			if ordinal == 0 {
+				return entry
+			}
+			ordinal--
+		}
+	}
+	return nil
+}
+
 // verifyServiceField re-reads the edited bytes and checks that the same
 // service entry, counted by type, now carries the field with the value
 // that was inserted or replaced.
@@ -520,19 +475,7 @@ func verifyServiceField(data []byte, target string, ordinal int, configType, fie
 	if err != nil {
 		return err
 	}
-	seen := 0
-	var entry *sexp.Node
-	for _, candidate := range serviceEntryForms(src.Root) {
-		forms := candidate.Forms()
-		if len(forms) < 2 || forms[1].Text != target {
-			continue
-		}
-		if seen == ordinal {
-			entry = candidate
-			break
-		}
-		seen++
-	}
+	entry := serviceOccurrence(src.Root, "service", target, ordinal)
 	if entry == nil {
 		return fmt.Errorf("写入后找不到第 %d 个 %s 条目: %w", ordinal, target, errs.ErrValidation)
 	}
@@ -546,7 +489,7 @@ func verifyServiceField(data []byte, target string, ordinal int, configType, fie
 	if record == nil {
 		return fmt.Errorf("写入后找不到配置记录 %s: %w", configType, errs.ErrValidation)
 	}
-	setting, err := serviceFieldNode(record, field)
+	setting, err := recordFieldNode(record, field)
 	if err != nil {
 		return err
 	}

@@ -5,130 +5,48 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os"
-	osexec "os/exec"
 	"path/filepath"
-	"strings"
-	"sync"
+	"slices"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/priv"
 )
-
-// jobTracker appends the output lines of commands to the job that
-// started them. Jobs run one at a time in v1, so the newest running job
-// receives the lines; a finished job keeps its own lines.
-type jobTracker struct {
-	mu      sync.Mutex
-	running *Job
-}
-
-// Write is io.Writer for the runner adapter: lines arrive as text.
-func (t *jobTracker) Write(p []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.running == nil {
-		return len(p), nil
-	}
-	for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		t.running.Lines = append(t.running.Lines, line)
-		if len(t.running.Lines) > 400 {
-			t.running.Lines = t.running.Lines[len(t.running.Lines)-400:]
-		}
-	}
-	return len(p), nil
-}
-
-// startJob registers a job and returns its id.
-func (a *App) startJob(title string, privileged bool, cancel func()) *Job {
-	a.mu.Lock()
-	if a.cancels == nil {
-		a.cancels = map[string]func(){}
-	}
-	id := fmt.Sprintf("job-%d", time.Now().UnixNano())
-	j := &Job{ID: id, Title: title, State: "running", Privileged: privileged}
-	a.jobs[id] = j
-	if cancel != nil {
-		a.cancels[id] = cancel
-	}
-	a.tracker.mu.Lock()
-	a.tracker.running = j
-	a.tracker.mu.Unlock()
-	a.mu.Unlock()
-	a.emit(Event{Kind: JobLines})
-	return j
-}
-
-// finishJob closes a job.
-func (a *App) finishJob(j *Job, state string, err error, logPath string) {
-	a.tracker.mu.Lock()
-	if a.tracker.running == j {
-		a.tracker.running = nil
-	}
-	a.tracker.mu.Unlock()
-	a.mu.Lock()
-	j.State = state
-	j.LogPath = logPath
-	if err != nil {
-		j.Lines = append(j.Lines, "! "+err.Error())
-	}
-	delete(a.cancels, j.ID)
-	a.mu.Unlock()
-	a.emit(Event{Kind: JobDone, Err: err})
-}
 
 // runner builds the deploy adapter over the job runner and the privilege
 // client, streaming lines into the job tracker.
-func (a *App) deployRunner() *deploy.Adapter {
+func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	a.mu.Lock()
-	runner, client, repo := a.runner, a.priv, a.repo
+	runner := a.runner
+	var client *priv.Client
+	if a.priv != nil {
+		snapshot := *a.priv
+		client = &snapshot
+	}
 	a.mu.Unlock()
-	adapter := deploy.NewRunner(runner, client).Output(&a.tracker)
-	if repo != nil {
-		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + repo.Root}
+	adapter := deploy.NewRunner(runner, client).Output(out)
+	if root != "" {
+		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + root}
 	}
 	return adapter
 }
 
-// start launches fn on a goroutine as one job.
-func (a *App) start(title string, privileged bool, fn func(ctx context.Context) error) string {
-	ctx, cancel := context.WithCancel(context.Background())
-	j := a.startJob(title, privileged, cancel)
-	go func() {
-		err := fn(ctx)
-		state := "done"
-		if errors.Is(err, errs.ErrCancelled) || errors.Is(err, context.Canceled) {
-			state = "cancelled"
-		} else if err != nil {
-			state = "failed"
-		}
-		a.finishJob(j, state, err, "")
-	}()
-	return j.ID
-}
-
 // checkStep is the pipeline's check: it parses the model, bundles the
 // entry and balances the result. Its outcome carries the error.
-func (a *App) checkStep() deploy.Outcome {
-	m := a.Model()
-	if m == nil {
-		return deploy.Outcome{Step: deploy.Check, Err: errs.ErrNotFound}
-	}
-	for _, issue := range m.Issues {
-		// issues are warnings; a parse failure of the entry is fatal
-		_ = issue
-	}
-	if _, err := bundleExpand(m.Repo); err != nil {
-		return deploy.Outcome{Step: deploy.Check, Err: err}
+func checkStep(plan deploy.Plan) deploy.Outcome {
+	for _, entry := range []string{plan.Entry, plan.HomeEntry} {
+		if entry != "" {
+			if _, err := bundle.Expand(bundle.Options{Entry: entry}); err != nil {
+				return deploy.Outcome{Step: deploy.Check, Err: err}
+			}
+		}
 	}
 	return deploy.Outcome{Step: deploy.Check}
 }
@@ -139,46 +57,20 @@ func (a *App) Apply() (string, error) {
 		return "", errs.ErrNotFound
 	}
 	plan := a.Plan()
-	id := a.start("重建系统", true, func(ctx context.Context) error {
-		runner := a.deployRunner()
-		outcomes, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
-			func(context.Context) deploy.Outcome { return a.checkStep() },
-			func(o deploy.Outcome) {
-				a.mu.Lock()
-				for _, j := range a.jobs {
-					if j.State == "running" {
-						j.Lines = append(j.Lines, fmt.Sprintf("── %s 结束 (退出码 %d, %.0f 秒)", string(o.Step), o.ExitCode, o.Seconds.Seconds()))
-					}
-				}
-				a.mu.Unlock()
-				a.emit(Event{Kind: JobLines})
-			})
-		if err != nil {
-			return err
-		}
-		for _, o := range outcomes {
-			if o.Err != nil {
-				return fmt.Errorf("%s: %w", string(o.Step), o.Err)
-			}
-		}
-		return nil
-	})
+	job := a.beginJob("重建系统", true)
 	go func() {
-		// when the job ends, the machine has new generations
-		for {
-			a.mu.Lock()
-			j := a.jobs[id]
-			done := j == nil || j.State != "running"
-			a.mu.Unlock()
-			if done {
-				a.RefreshSnapshot()
-				a.RefreshPending()
-				return
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
+		job.run(func(ctx context.Context, out io.Writer) error {
+			runner := a.deployRunner(out, plan.Dir)
+			_, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
+				func(context.Context) deploy.Outcome { return checkStep(plan) },
+				func(o deploy.Outcome) {
+					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())
+				})
+			return err
+		})
+		a.RefreshSnapshot()
 	}()
-	return id, nil
+	return job.job.ID, nil
 }
 
 // RunStep runs one step of the pipeline as its own job.
@@ -195,67 +87,63 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 		deploy.Home:   "重建 Home",
 		deploy.System: "重建系统",
 	}[step]
-	id := a.start(title, privileged, func(ctx context.Context) error {
-		outcomes, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(),
-			func(context.Context) deploy.Outcome { return a.checkStep() }, nil)
-		if err != nil {
-			return err
-		}
-		for _, o := range outcomes {
-			if o.Err != nil {
-				return o.Err
-			}
-		}
-		return nil
+	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
+		_, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
+			func(context.Context) deploy.Outcome { return checkStep(plan) }, nil)
+		return err
 	})
 	return id, nil
-}
-
-// guixArgv builds one guix command inside the lock's time-machine.
-func (a *App) guixArgv(args ...string) []string {
-	return a.Plan().Timemachine(args...)
 }
 
 // runGuixPrivileged runs a whitelisted guix command as root.
 func (a *App) runGuixPrivileged(title string, args ...string) (string, error) {
-	argv := a.guixArgv(args...)
-	id := a.start(title, true, func(ctx context.Context) error {
-		out, err := a.deployRunner().RunPrivileged(ctx, title, a.Plan().Dir, argv)
-		return firstErr(err, out.Err)
+	plan := a.Plan()
+	argv := plan.Timemachine(args...)
+	id := a.start(title, true, func(ctx context.Context, out io.Writer) error {
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, plan.Dir), true, title, plan.Dir, argv)
+		return err
 	})
 	return id, nil
 }
 
-func firstErr(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+// PreparedJob pairs the command shown in a confirmation with its start action.
+type PreparedJob struct {
+	Argv  []string
+	Start func() string
 }
 
-// RollBack rolls a layer back to a generation.
-func (a *App) RollBack(layer guixstate.Layer, to int) (string, error) {
-	n := fmt.Sprintf("%d", to)
-	if layer == guixstate.Home {
-		argv := append([]string{guixstate.GuixPath(), "home", "roll-back", n}, a.Plan().SystemFlags...)
-		id := a.start("回滚 Home 到第 "+n+" 代", false, func(ctx context.Context) error {
-			out, err := a.deployRunner().Run(ctx, "回滚 Home", "", argv)
-			return firstErr(err, out.Err)
-		})
-		return id, nil
+// PrepareRollBack captures the layer, target, repository and command at selection time.
+func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error) {
+	plan := a.Plan()
+	argv, err := plan.SwitchGeneration(layer, to)
+	if err != nil {
+		return PreparedJob{}, err
 	}
-	return a.runGuixPrivileged("回滚系统到第 "+n+" 代", "system", "roll-back", n)
+	privileged := layer == guixstate.System
+	title := fmt.Sprintf("回滚 %s 到第 %d 代", layer, to)
+	return PreparedJob{Argv: slices.Clone(argv), Start: func() string {
+		return a.start(title, privileged, func(ctx context.Context, w io.Writer) error {
+			runner := a.deployRunner(w, plan.Dir)
+			if _, err := deploy.RunCommand(ctx, runner, privileged, title, plan.Dir, argv); err != nil {
+				return err
+			}
+			a.RefreshSnapshot()
+			return nil
+		})
+	}}, nil
 }
 
 // DeleteGenerations deletes the generations older than a duration.
 func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) (string, error) {
+	if layer != guixstate.System && layer != guixstate.Home {
+		return "", fmt.Errorf("未知的世代层 %q: %w", layer, errs.ErrValidation)
+	}
 	spec := fmt.Sprintf("%dd", int(olderThan.Hours()/24))
 	if layer == guixstate.Home {
-		id := a.start("修剪 Home 世代", false, func(ctx context.Context) error {
-			out, err := a.deployRunner().Run(ctx, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
-			return firstErr(err, out.Err)
+		root := a.Plan().Dir
+		id := a.start("修剪 Home 世代", false, func(ctx context.Context, out io.Writer) error {
+			_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "修剪 Home 世代", "", []string{guixstate.GuixPath(), "home", "delete-generations", spec})
+			return err
 		})
 		return id, nil
 	}
@@ -273,33 +161,46 @@ func (a *App) CollectGarbage(freeSpace string) (string, error) {
 	return a.runGuixPrivileged("垃圾回收", args...)
 }
 
-// GenerationDiff diffs the configuration.scm of two generations.
-func (a *App) GenerationDiff(aNum, bNum string) (string, error) {
-	snap := a.Snapshot()
-	if snap == nil {
-		return "", errs.ErrNotFound
-	}
-	find := func(num string) string {
-		for _, g := range append(append([]guixstate.Generation{}, snap.System...), snap.Home...) {
-			if fmt.Sprintf("%d", g.Number) == strings.TrimPrefix(num, "#") {
-				return g.ConfigFile
-			}
+// CompareGenerations reads the selected layer's two stored configurations.
+func (a *App) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	var old, next string
+	for _, g := range a.Snapshot().GenerationsOf(layer) {
+		if g.Number == from {
+			old = g.ConfigFile
 		}
-		return ""
+		if g.Number == to {
+			next = g.ConfigFile
+		}
 	}
-	fa, fb := find(aNum), find(bNum)
-	if fa == "" || fb == "" {
-		return "", errs.ErrNotFound
+	if old == "" || next == "" {
+		return deploy.Comparison{}, errs.ErrNotFound
 	}
-	return deploy.DiffFiles(fa, fb, 3)
+	return deploy.ReadComparison(old, next)
 }
 
-// ServiceAction runs herd status/start/stop/restart as root.
+// ServiceAction addresses the user's Shepherd directly and the system
+// Shepherd through the privileged helper.
 func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string, error) {
-	argv := []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket", action, name}
-	id := a.start("herd "+action+" "+name, true, func(ctx context.Context) error {
-		out, err := a.deployRunner().RunPrivileged(ctx, "herd "+action, "", argv)
-		return firstErr(err, out.Err)
+	operands := []string{action, name}
+	if err := priv.ValidateHerdAction(operands); err != nil {
+		return "", err
+	}
+	var argv []string
+	switch layer {
+	case guixstate.Home:
+		argv = []string{"herd"}
+	case guixstate.System:
+		argv = []string{"/run/current-system/profile/bin/herd", "-s", "/var/run/shepherd/socket"}
+	default:
+		return "", fmt.Errorf("未知的服务层 %q: %w", layer, errs.ErrValidation)
+	}
+	argv = append(argv, operands...)
+	root := a.Plan().Dir
+	title := "herd " + action + " " + name
+	privileged := layer == guixstate.System
+	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), privileged, title, "", argv)
+		return err
 	})
 	return id, nil
 }
@@ -321,98 +222,77 @@ func isGitRepo(dir string) bool {
 	return err == nil
 }
 
-func (a *App) gitCtx() (deploy.Git, context.Context) {
-	g, _ := a.git()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	go func() {
-		time.Sleep(16 * time.Second)
-		cancel()
-	}()
-	return g, ctx
-}
-
-// GitStatus refreshes the status on a goroutine; SnapshotReady
-// arrives when it ends.
+// GitStatus collects one status for the repository selected at request time.
 func (a *App) GitStatus() error {
-	g, err := a.git()
-	if err != nil {
-		return err
+	a.mu.Lock()
+	a.gitRevision++
+	rev, repo := a.gitRevision, a.repo
+	a.mu.Unlock()
+	if repo == nil {
+		return errs.ErrNotFound
 	}
-	go func() {
+	if !isGitRepo(repo.Root) {
+		return errs.ErrNoGit
+	}
+	a.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		entries, serr := g.Status(ctx)
-		branch := ""
-		if b, berr := gitOutput(ctx, repoDir(g), "rev-parse", "--abbrev-ref", "HEAD"); berr == nil {
-			branch = strings.TrimSpace(b)
-		}
-		a.mu.Lock()
-		a.gitStatus = entries
-		a.branch = branch
-		a.mu.Unlock()
-		a.emit(Event{Kind: GitStatusEvent, Err: serr})
-	}()
+		g := deploy.Git{Dir: repo.Root}
+		branch, entries, err := g.BranchStatus(ctx)
+		a.publishRefresh(&a.gitRevision, rev, Event{Kind: GitStatusEvent, Err: err}, func() {
+			a.gitStatus, a.branch = entries, branch
+		})
+	})
 	return nil
 }
 
-func repoDir(g deploy.Git) string { return g.Dir }
-
-// gitOutput runs one git command and returns its output.
-func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := osexec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return "", err
+// gitAt binds an action to the repository whose status supplied the path.
+func (a *App) gitAt(root string) (deploy.Git, error) {
+	g, err := a.git()
+	if err == nil && g.Dir != root {
+		return deploy.Git{}, errs.ErrChangedExternally
 	}
-	return out.String(), nil
+	return g, err
 }
 
-func (a *App) GitDiff(path string, staged bool) (string, error) {
-	g, err := a.git()
+func (a *App) GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error) {
+	g, err := a.gitAt(root)
 	if err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return g.Diff(ctx, path, staged)
+	return g.ChangeDiff(ctx, entry, staged)
 }
 
-func (a *App) GitStage(paths ...string) error {
-	g, err := a.git()
+// GitSetStaged moves the displayed change into or out of the index.
+func (a *App) GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := g.Stage(ctx, paths...); err != nil {
-		return err
+	if staged {
+		err = g.Stage(ctx, entry.Paths(false)...)
+	} else {
+		err = g.Unstage(ctx, entry.Paths(true)...)
 	}
-	return a.GitStatus()
-}
-
-func (a *App) GitUnstage(paths ...string) error {
-	g, err := a.git()
 	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := g.Unstage(ctx, paths...); err != nil {
 		return err
 	}
 	return a.GitStatus()
 }
 
 // GitCommit commits the index as one job.
-func (a *App) GitCommit(message string) (string, error) {
-	g, err := a.git()
+func (a *App) GitCommit(root, message string) (string, error) {
+	g, err := a.gitAt(root)
 	if err != nil {
 		return "", err
 	}
-	id := a.start("提交配置", false, func(ctx context.Context) error {
+	id := a.start("提交配置", false, func(ctx context.Context, out io.Writer) error {
 		_, err := g.Commit(ctx, message)
 		if err == nil {
 			a.GitStatus()
@@ -442,15 +322,44 @@ func (a *App) GitShow(hash string) (string, error) {
 	return g.Show(ctx, hash)
 }
 
-func (a *App) GitDiscard(paths ...string) error {
-	g, err := a.git()
+// GitDiscard restores one tracked worktree change from the index. Managed
+// files remain recoverable through the same history as configuration edits.
+func (a *App) GitDiscard(root string, entry deploy.GitStatusEntry, expected string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	if !entry.Unstaged || entry.Untracked {
+		return errs.ErrValidation
+	}
+	g, err := a.gitAt(root)
 	if err != nil {
 		return err
 	}
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	patch, err := g.ChangeDiff(ctx, entry, false)
+	if err != nil {
+		return err
+	}
+	if patch == "" || patch != expected {
+		return errs.ErrChangedExternally
+	}
+	files := snapshotFilesOf(m, nil)
+	paths := entry.Paths(false)
+	managed := slices.ContainsFunc(paths, func(p string) bool { return slices.Contains(files, p) })
+	if managed {
+		a.ensureBaseline(m, files)
+	}
 	if err := g.Discard(ctx, paths...); err != nil {
 		return err
 	}
+	if managed {
+		a.snapshotAfterWrite(m, files, "丢弃 "+entry.Path+" 的工作树改动")
+	}
+	a.rereadAll()
+	a.RefreshPending()
 	return a.GitStatus()
 }

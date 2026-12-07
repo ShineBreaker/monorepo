@@ -46,30 +46,42 @@ var pkexecLeads = []string{
 	"error ", "cannot run program", "the value for", "pkexec ", "refusing to render", "user `", "** ",
 }
 
-// classifyPkexec separates a failure of pkexec from a failure of what
-// it ran. pkexec exits with 126 or 127 when it did not run the program;
-// the helper prefixes its own messages with its name.
-func classifyPkexec(code int, stderr string) (pkKind, string) {
-	reason := firstLine(stderr)
-	if code != 126 && code != 127 {
-		return pkNone, reason
-	}
-	if strings.HasPrefix(reason, helperName+":") {
-		return pkNone, reason
-	}
-	return pkKindOf(stderr), reason
+// diagnostics retains the first non-empty message and the highest-priority
+// authentication failure seen so far, regardless of command output volume.
+type diagnostics struct {
+	first string
+	pk    pkKind
+	sudo  sudoKind
 }
 
-// pkKindOf classifies pkexec's stderr.
-func pkKindOf(stderr string) pkKind {
-	low := strings.ToLower(stderr)
+func (d *diagnostics) observePk(line string) {
+	if d.first == "" {
+		d.first = strings.TrimSpace(line)
+	}
+	if d.pk == pkDenied {
+		return
+	}
+	low := strings.ToLower(line)
 	switch {
 	case containsAny(low, deniedMarks):
-		return pkDenied
-	case containsAny(low, unusableMarks), hasLead(low, pkexecLeads):
-		return pkUnusable
+		d.pk = pkDenied
+	case containsAny(low, unusableMarks):
+		d.pk = pkUnusable
+	default:
+		for _, prefix := range pkexecLeads {
+			if strings.HasPrefix(low, prefix) {
+				d.pk = pkUnusable
+				break
+			}
+		}
 	}
-	return pkNone
+}
+
+func (d diagnostics) polkit(code int) (pkKind, string) {
+	if (code != 126 && code != 127) || strings.HasPrefix(d.first, helperName+":") {
+		return pkNone, d.first
+	}
+	return d.pk, d.first
 }
 
 func containsAny(s string, marks []string) bool {
@@ -79,28 +91,6 @@ func containsAny(s string, marks []string) bool {
 		}
 	}
 	return false
-}
-
-// hasLead tells whether a line of s starts with one of leads.
-func hasLead(s string, leads []string) bool {
-	for _, line := range strings.Split(s, "\n") {
-		for _, l := range leads {
-			if strings.HasPrefix(line, l) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// firstLine is the first non-empty line of stderr, for a message.
-func firstLine(stderr string) string {
-	for _, line := range strings.Split(stderr, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			return line
-		}
-	}
-	return ""
 }
 
 // polkitFailure is pkexec failing for a reason that is neither the
@@ -125,21 +115,26 @@ const (
 	sudoDenied                        // the user may not use sudo for this
 )
 
-// classifySudo reads sudo's stderr after a non-zero exit. The output of
-// the command is in the same stderr; only sudo's own sentences count.
-func classifySudo(code int, stderr string) (sudoKind, string) {
-	low := strings.ToLower(stderr)
-	text := firstLine(stderr)
-	if text == "" {
-		text = "退出码 " + strconv.Itoa(code)
+func (d *diagnostics) observeSudo(line string) {
+	if d.first == "" {
+		d.first = strings.TrimSpace(line)
 	}
+	low := strings.ToLower(line)
 	switch {
 	case strings.Contains(low, "a password is required"):
-		return sudoNeedsPassword, text
+		d.sudo = sudoNeedsPassword
+	case d.sudo == sudoNeedsPassword:
 	case strings.Contains(low, "incorrect password attempt"), strings.Contains(low, "sorry, try again"), strings.Contains(low, "authentication failure"):
-		return sudoWrongPassword, text
+		d.sudo = sudoWrongPassword
+	case d.sudo == sudoWrongPassword:
 	case strings.Contains(low, "sudoers"), strings.Contains(low, "not allowed to execute"):
-		return sudoDenied, text
+		d.sudo = sudoDenied
 	}
-	return sudoOther, text
+}
+
+func (d diagnostics) password(code int) (sudoKind, string) {
+	if d.first == "" {
+		return d.sudo, "退出码 " + strconv.Itoa(code)
+	}
+	return d.sudo, d.first
 }

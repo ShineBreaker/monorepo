@@ -10,13 +10,16 @@ package icons
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 )
 
 // desktopDirs 按优先级排列：home profile 优先于系统 profile。
@@ -49,8 +52,7 @@ type Lookup struct {
 	mu       sync.Mutex
 	desktops map[string]string // 包名（小写）→ Icon 值
 	scanned  bool
-	cache    map[string]string // Icon 值 → 文件路径（"" 表示没有）
-	origins  map[string]string // 缓存键 → 来源说明（调试模式的 tooltip）
+	cache    map[string]Hit // 小写包名到本地图标及来源，空值记录未命中
 }
 
 // Hit 是一次图标解析的结果：Path 是文件路径（"" 表示没找到），
@@ -61,7 +63,7 @@ type Hit struct {
 }
 
 func New() *Lookup {
-	return &Lookup{desktops: map[string]string{}, cache: map[string]string{}, origins: map[string]string{}}
+	return &Lookup{desktops: map[string]string{}, cache: map[string]Hit{}}
 }
 
 // Icon 返回包名的图标文件路径；没有对应应用或图标时返回 ""。
@@ -80,8 +82,8 @@ func (l *Lookup) Lookup(pkg string) Hit {
 		l.scanned = true
 	}
 	key := strings.ToLower(pkg)
-	if hit, ok := l.origins[key]; ok {
-		return Hit{Path: l.cache[key], Origin: hit}
+	if hit, ok := l.cache[key]; ok {
+		return hit
 	}
 	var hit Hit
 	if name, ok := l.desktops[key]; ok {
@@ -113,8 +115,7 @@ func (l *Lookup) Lookup(pkg string) Hit {
 			}
 		}
 	}
-	l.cache[key] = hit.Path
-	l.origins[key] = hit.Origin
+	l.cache[key] = hit
 	return hit
 }
 
@@ -249,9 +250,6 @@ func (l *Lookup) findIcon(name string) string {
 			for _, ext := range []string{".png", ".svg", ".xpm"} {
 				for _, sub := range []string{"apps", ""} {
 					path := filepath.Join(root, "hicolor", size, sub, name+ext)
-					if sub == "" {
-						path = filepath.Join(root, "hicolor", size, name+ext)
-					}
 					if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
 						return path
 					}
@@ -269,70 +267,58 @@ func (l *Lookup) findIcon(name string) string {
 	return ""
 }
 
-// px 是 size 目录的像素边长，供排序参考（目前按写死顺序）。
-func px(size string) int {
-	n, _ := strconv.Atoi(strings.TrimSuffix(size, "x48"))
-	return n
-}
-
-// FetchFavicon 从 homePage 所属的源站取站点图标，缓存到 dir（按 URL
-// 哈希命名）。这是本地解析全部落空后的兜底：主页 favicon 与应用图标
-// 常常同一个东西（rayburst、foo 这类单页项目），不是的时候也好过
-// 通用立方体。拿不到或不是有效图片时返回 ""。
-func FetchFavicon(homePage, dir string) string {
-	if homePage == "" || dir == "" {
-		return ""
+// FetchFavicon reads or caches the origin's favicon. Empty files record failed
+// requests. The caller decodes the returned file in a supported image format.
+func FetchFavicon(homePage, dir string) Hit {
+	home := strings.TrimSpace(homePage)
+	if home == "" || dir == "" {
+		return Hit{}
 	}
-	sum := sha256.Sum256([]byte(homePage))
+	if !strings.Contains(home, "://") {
+		home = "https://" + home
+	}
+	u, err := url.Parse(home)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return Hit{}
+	}
+	origin := (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+	endpoint := origin + "/favicon.ico"
+	// Root homepages keep the existing disk key. Project paths now use the
+	// origin key because older files at those keys came from a different URL.
+	key := origin
+	if strings.TrimSuffix(home, "/") == origin {
+		key = homePage
+	}
+	sum := sha256.Sum256([]byte(key))
 	target := filepath.Join(dir, "favicon-"+hex.EncodeToString(sum[:16])+".img")
-	if data, err := os.ReadFile(target); err == nil {
-		if len(data) > 0 {
-			return target
+	hit := Hit{Path: target, Origin: "网络图标 " + endpoint}
+	if info, err := os.Stat(target); err == nil {
+		if info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxFaviconSize {
+			return hit
 		}
-		// 空文件是负缓存：这个站点没有可用图标。
-		return ""
+		return Hit{}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return ""
+		return Hit{}
 	}
-	url := faviconURL(homePage)
 	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := client.Get(endpoint)
 	if err != nil {
-		// 负缓存也落盘，免得每帧重试一个挂掉的站点。
-		_ = os.WriteFile(target, nil, 0o644)
-		return ""
+		_ = atomicfile.WriteFile(target, nil, 0o644)
+		return Hit{}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		_ = os.WriteFile(target, nil, 0o644)
-		return ""
+	var data []byte
+	if resp.StatusCode == http.StatusOK {
+		data, err = io.ReadAll(io.LimitReader(resp.Body, maxFaviconSize+1))
 	}
-	data := make([]byte, 0, 64*1024)
-	buf := make([]byte, 8192)
-	for {
-		n, err := resp.Body.Read(buf)
-		data = append(data, buf[:n]...)
-		if err != nil || len(data) > 256*1024 {
-			break
-		}
+	if err != nil || len(data) > maxFaviconSize {
+		data = nil
 	}
-	if len(data) < 64 {
-		_ = os.WriteFile(target, nil, 0o644)
-		return ""
+	if err := atomicfile.WriteFile(target, data, 0o644); err != nil || len(data) == 0 {
+		return Hit{}
 	}
-	if err := os.WriteFile(target, data, 0o644); err != nil {
-		return ""
-	}
-	return target
+	return hit
 }
 
-// faviconURL 拼源站的 favicon 地址。
-func faviconURL(homePage string) string {
-	base := strings.TrimSuffix(homePage, "/")
-	// 已是完整 URL 直接拼 /favicon.ico；没有协议头的补 https。
-	if !strings.HasPrefix(base, "http") {
-		base = "https://" + base
-	}
-	return base + "/favicon.ico"
-}
+const maxFaviconSize = 256 << 10

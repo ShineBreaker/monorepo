@@ -7,9 +7,11 @@ package config
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -25,15 +27,24 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-func readFile(path string) (*File, error) {
-	info, err := os.Stat(path)
+func readFile(root *os.Root, rel string) (*File, error) {
+	// A FIFO in a configuration path must not block opening the model.
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%s: %w", path, errs.ErrNotFound)
+			return nil, fmt.Errorf("%s: %w", rel, errs.ErrNotFound)
 		}
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s 不是普通文件: %w", rel, errs.ErrUnsupportedShape)
+	}
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +53,7 @@ func readFile(path string) (*File, error) {
 		return nil, err
 	}
 	return &File{
+		Path:    rel,
 		Data:    data,
 		SHA256:  sha256.Sum256(data),
 		ModTime: info.ModTime(),
@@ -71,18 +83,6 @@ func pathParts(rel string) []string {
 		return nil
 	}
 	return strings.Split(filepath.ToSlash(rel), "/")
-}
-
-// valueOf returns the value form of a top-level (define name value).
-func valueOf(define *sexp.Node) *sexp.Node {
-	if define == nil || define.Kind != sexp.List {
-		return nil
-	}
-	forms := define.Forms()
-	if len(forms) < 3 {
-		return nil
-	}
-	return forms[2]
 }
 
 // unwrapList returns the list behind a quote, or the node itself when it
@@ -140,7 +140,9 @@ func isServiceForm(n *sexp.Node) bool {
 	return false
 }
 
-func serviceTarget(n *sexp.Node) string {
+// ServiceInstanceName names an entry for display, sorting and toggle identity.
+// An ordinary service uses its type, an extension its instance name.
+func ServiceInstanceName(n *sexp.Node) string {
 	if n == nil {
 		return ""
 	}
@@ -170,11 +172,9 @@ func serviceTarget(n *sexp.Node) string {
 	return ""
 }
 
-// serviceTypeName is the service type a service entry extends. A
-// (simple-service NAME TYPE VALUE …) names the instance in NAME and the
-// type it extends in TYPE, so its target is the third element, not the
-// same as serviceTarget.
-func serviceTypeName(n *sexp.Node) string {
+// ServiceTypeName returns the declared or extended type, or the constructor
+// for udev-rules-service and extra-special-file.
+func ServiceTypeName(n *sexp.Node) string {
 	if n == nil || n.Kind != sexp.List {
 		return ""
 	}

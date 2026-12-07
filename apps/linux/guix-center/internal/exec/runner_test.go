@@ -5,6 +5,7 @@
 package exec
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"os"
@@ -153,6 +154,16 @@ func TestStartStreamsLines(t *testing.T) {
 	}
 }
 
+func TestTailBoundWhileRunning(t *testing.T) {
+	j := &job{lines: make(chan Line, queueSize)}
+	for i := range tailSize * 3 {
+		j.emit(Line{Text: strconv.Itoa(i)}, true)
+		if len(j.tail) > tailSize {
+			t.Fatalf("after %d lines the tail holds %d", i+1, len(j.tail))
+		}
+	}
+}
+
 func TestFastOutput(t *testing.T) {
 	const n = 1000
 	script := "i=0; while [ $i -lt " + strconv.Itoa(n) + " ]; do echo line$i; i=$((i+1)); done"
@@ -196,18 +207,16 @@ func TestFastOutput(t *testing.T) {
 		}
 	})
 
-	t.Run("a reader keeps everything", func(t *testing.T) {
-		r := runner(t)
-		h, j, err := r.start(context.Background(), sh(script), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines, res := collect(h)
-		if res.Err != nil || len(lines) != n || lines[n-1].Text != "line999" {
-			t.Errorf("got %d lines, result %+v", len(lines), res)
-		}
-		if d := j.dropped.Load(); d != 0 {
-			t.Errorf("dropped = %d", d)
+	t.Run("stream delivers every line in order", func(t *testing.T) {
+		count := 0
+		res, err := runner(t).Stream(context.Background(), sh(script), func(l Line) {
+			if l.Text != "line"+strconv.Itoa(count) {
+				t.Errorf("line %d = %q", count, l.Text)
+			}
+			count++
+		})
+		if err != nil || res.Err != nil || count != n {
+			t.Fatalf("got %d lines, result %+v, error %v", count, res, err)
 		}
 	})
 
@@ -217,8 +226,8 @@ func TestFastOutput(t *testing.T) {
 		if err != nil || res.ExitCode != 0 {
 			t.Fatalf("err = %v, result %+v", err, res)
 		}
-		if n := strings.Count(string(out), "line"); n != n {
-			t.Errorf("output has %d lines", n)
+		if got := strings.Count(string(out), "line"); got != n {
+			t.Errorf("output has %d lines, want %d", got, n)
 		}
 	})
 }
@@ -266,6 +275,57 @@ func TestCancelInterruptsTheGroup(t *testing.T) {
 				t.Error("Lines not closed")
 			}
 		})
+	}
+}
+
+// A shell can exit on INT before a background child that ignores INT.
+// The TERM acknowledgement is independent of orphan reaping by PID 1.
+func TestCancelOutlivesGroupLeader(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux process group lifetime")
+	}
+	dir := t.TempDir()
+	oldTerm, oldGrace := sigtermDelay, pipeGrace
+	sigtermDelay, pipeGrace = 200*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { sigtermDelay, pipeGrace = oldTerm, oldGrace })
+	fifo := func(name string) *os.File {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := syscall.Mkfifo(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { file.Close() })
+		return file
+	}
+	hold, ack := fifo("hold"), fifo("ack")
+	t.Cleanup(func() { hold.WriteString("release\n") })
+	spec := sh(`trap 'exit 1' INT
+sh -c 'trap "" INT; trap "echo stopped > ack; exit" TERM; echo ready; read line < hold' &
+wait`)
+	spec.Dir = dir
+	h, _, err := runner(t).start(context.Background(), spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-h.Lines:
+		if line.Text != "ready" {
+			t.Fatalf("child output %q", line.Text)
+		}
+	case <-time.After(deadline):
+		t.Fatal("child did not start")
+	}
+	h.Cancel()
+	waitDone(t, h)
+	if err := ack.SetReadDeadline(time.Now().Add(deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(ack).ReadString('\n'); err != nil || line != "stopped\n" {
+		t.Fatalf("child TERM acknowledgement %q: %v", line, err)
 	}
 }
 

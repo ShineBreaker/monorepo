@@ -6,11 +6,13 @@ package gui
 
 import (
 	"fmt"
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -30,7 +32,7 @@ func (s *Shell) pageSettings(c *ui.Context) {
 				ui.Form(c, func() {
 					ui.Field(c, locales.FieldRepoPath(), func() {
 						if ui.TextInput(c, &st.RepoPath).FillWidth().Changed() {
-							s.updateSettings(func(cur Settings) Settings { cur.RepoPath = st.RepoPath; return cur })
+							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = st.RepoPath; return cur })
 						}
 					})
 					if textButton(c, locales.ActionOpenRepo()).Clicked() {
@@ -45,10 +47,10 @@ func (s *Shell) pageSettings(c *ui.Context) {
 							s.setElevation(elev)
 						}
 					})
-					noAsk := st.LandingNoAsk
+					noAsk := st.LandingWithoutAsk
 					ui.Field(c, locales.FieldLandingNoAsk(), func() {
 						if ui.Switch(c, &noAsk).Changed() {
-							s.setLandingNoAsk(noAsk)
+							s.setLandingWithoutAsk(noAsk)
 						}
 					}).Description(locales.FieldLandingNoAskHint())
 				})
@@ -69,7 +71,7 @@ func (s *Shell) pageSettings(c *ui.Context) {
 					autoFmt := st.AutoFormat
 					ui.Field(c, locales.FieldAutoFormat(), func() {
 						if ui.Switch(c, &autoFmt).Changed() {
-							s.updateSettings(func(cur Settings) Settings { cur.AutoFormat = autoFmt; return cur })
+							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt; return cur })
 						}
 					}).Description(locales.FieldAutoFormatHint())
 				})
@@ -98,7 +100,9 @@ func (s *Shell) pageSettings(c *ui.Context) {
 			})
 			card(c, locales.SectionAbout(), "", func() {
 				kv(c, locales.ColName(), locales.AppName())
-				kv(c, locales.ColVersion(), "0.1.0")
+				if version := mygo.App.Version(); version != "" {
+					kv(c, locales.ColVersion(), version)
+				}
 				kv(c, locales.ColLicense(), "MIT")
 			})
 			ui.Column(c).Height(20)
@@ -108,10 +112,10 @@ func (s *Shell) pageSettings(c *ui.Context) {
 
 // SettingsWriter 是数据源可选的接口：把设置写回应用。
 type SettingsWriter interface {
-	UpdateSettings(mutate func(st Settings) Settings) error
+	UpdateSettings(mutate func(st app.Settings) app.Settings) error
 }
 
-func (s *Shell) updateSettings(mutate func(st Settings) Settings) {
+func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) {
 	if w, ok := s.src.(SettingsWriter); ok {
 		if err := w.UpdateSettings(mutate); err != nil {
 			s.lastErr = err
@@ -119,22 +123,24 @@ func (s *Shell) updateSettings(mutate func(st Settings) Settings) {
 	}
 }
 
-// browseRepoPath opens the native directory picker and writes the choice
-// into the settings; nothing opens until 打开 is clicked.
-func (s *Shell) browseRepoPath() {
+// browseDirectory publishes the dialog result on its originating window.
+func (s *Shell) browseDirectory(selected func(string)) {
+	win := mygo.FocusedWindow()
+	if win == nil {
+		return
+	}
+	opts := mygo.OpenDialogOptions{Parent: win, Title: locales.BrowseRepoTitle(), Directory: true}
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title:     locales.BrowseRepoTitle(),
-			Directory: true,
+		paths, err := mygo.Dialog.Open(opts)
+		win.Update(func() {
+			if err != nil {
+				s.lastErr = err
+				return
+			}
+			if len(paths) > 0 {
+				selected(paths[0])
+			}
 		})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		path := paths[0]
-		s.updateSettings(func(cur Settings) Settings { cur.RepoPath = path; return cur })
-		if s.themes != nil {
-			// 视图重绘由设置写回后的帧自然发生；无主题管理器也安全。
-		}
 	}()
 }
 
@@ -146,8 +152,11 @@ func (s *Shell) openRepo() {
 		return
 	}
 	if a := s.act(); a != nil {
+		old := s.src.Overview().RepoPath
 		if err := a.OpenRepo(path); err != nil {
 			s.lastErr = err
+		} else if old != s.src.Overview().RepoPath {
+			s.config = defaultConfigState()
 		}
 	}
 }
@@ -159,19 +168,19 @@ func (s *Shell) setElevation(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st Settings) Settings { st.Elevation = key; return st })
+	s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st })
 }
 
-func (s *Shell) setLandingNoAsk(b bool) {
-	s.updateSettings(func(st Settings) Settings { st.LandingNoAsk = b; return st })
+func (s *Shell) setLandingWithoutAsk(b bool) {
+	s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st })
 }
 
 func (s *Shell) setKeepGenerations(n int) {
-	s.updateSettings(func(st Settings) Settings { st.KeepGenerations = n; return st })
+	s.updateSettings(func(st app.Settings) app.Settings { st.KeepGenerations = n; return st })
 }
 
 func (s *Shell) setSystemFlags(flags string) {
-	s.updateSettings(func(st Settings) Settings { st.SystemFlags = flags; return st })
+	s.updateSettings(func(st app.Settings) app.Settings { st.SystemFlags = flags; return st })
 }
 
 func (s *Shell) setAppearance(name string) {
@@ -181,7 +190,7 @@ func (s *Shell) setAppearance(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st Settings) Settings { st.Appearance = key; return st })
+	s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st })
 	if s.themes != nil {
 		s.themes.SetMode(key)
 	}
@@ -192,7 +201,7 @@ func (s *Shell) setLanguage(name string) {
 	if name == "English" {
 		lang = "en"
 	}
-	s.updateSettings(func(st Settings) Settings { st.Language = lang; return st })
+	s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st })
 }
 
 // pageFirstRun is the onboarding page shown while no repository is open:
@@ -215,7 +224,9 @@ func (s *Shell) pageFirstRun(c *ui.Context) {
 							ui.Row(c).Grow(1)
 						}
 						if tonalButton(c, locales.ActionBrowse()).Clicked() {
-							s.browseRepoPath()
+							s.browseDirectory(func(path string) {
+								s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
+							})
 						}
 						if filledButton(c, locales.ActionOpenThis()).Disabled(st.RepoPath == "").Clicked() {
 							s.openRepo()
@@ -232,7 +243,7 @@ func (s *Shell) pageFirstRun(c *ui.Context) {
 						}
 						ui.Text(c, target).FontSize(12).TextColor(p.OnSurfaceVariant).Grow(1).MinWidth(0).SingleLine()
 						if tonalButton(c, locales.ActionBrowse()).Clicked() {
-							s.browseNewRepoPath()
+							s.browseDirectory(func(path string) { s.config.newRepoPath = path })
 						}
 						if filledButton(c, locales.ActionCreateAndOpen()).Clicked() {
 							s.createRepo()
@@ -258,20 +269,6 @@ func defaultNewRepoPath() string {
 	return filepath.Join(base, ".local", "share", "guix-center", "configs")
 }
 
-// browseNewRepoPath picks the directory the new repository is created in.
-func (s *Shell) browseNewRepoPath() {
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title:     locales.BrowseRepoTitle(),
-			Directory: true,
-		})
-		if err != nil || len(paths) == 0 {
-			return
-		}
-		s.config.newRepoPath = paths[0]
-	}()
-}
-
 // createRepo scaffolds the repository at the chosen path and opens it.
 func (s *Shell) createRepo() {
 	path := s.config.newRepoPath
@@ -284,7 +281,7 @@ func (s *Shell) createRepo() {
 				s.lastErr = err
 				return
 			}
-			s.updateSettings(func(cur Settings) Settings { cur.RepoPath = path; return cur })
+			s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
 			s.lastErr = nil
 			return
 		}

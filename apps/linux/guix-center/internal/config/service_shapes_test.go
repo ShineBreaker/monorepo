@@ -59,16 +59,16 @@ func TestConstructorServiceShapes(t *testing.T) {
 	if udev == nil || esf == nil {
 		t.Fatal("条目缺失")
 	}
-	if got := serviceTarget(udev); got != "android" {
+	if got := ServiceInstanceName(udev); got != "android" {
 		t.Errorf("udev serviceTarget = %q, want android", got)
 	}
-	if got := serviceTarget(esf); got != "/etc/demo.conf" {
+	if got := ServiceInstanceName(esf); got != "/etc/demo.conf" {
 		t.Errorf("extra-special-file serviceTarget = %q, want /etc/demo.conf", got)
 	}
-	if got := serviceTypeName(udev); got != "udev-rules-service" {
+	if got := ServiceTypeName(udev); got != "udev-rules-service" {
 		t.Errorf("udev serviceTypeName = %q", got)
 	}
-	if got := serviceTypeName(esf); got != "extra-special-file" {
+	if got := ServiceTypeName(esf); got != "extra-special-file" {
 		t.Errorf("extra-special-file serviceTypeName = %q", got)
 	}
 

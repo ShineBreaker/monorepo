@@ -349,3 +349,58 @@ func copyTree(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 }
+
+func TestBuildForUsesRequestedAliasForEveryEntry(t *testing.T) {
+	cache := t.TempDir()
+	checkout := miniCheckout(t)
+	first, err := BuildFor(t.Context(), checkout, "first", cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		commit string
+		alias  string
+	}{
+		{checkout.Commit, "second"},
+		{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "third"},
+	} {
+		checkout.Commit = tc.commit
+		idx, err := BuildFor(t.Context(), checkout, tc.alias, cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if idx.Commit == first.Commit && !idx.BuiltAt.Equal(first.BuiltAt) {
+			t.Error("changing the alias reparsed the same commit")
+		}
+		pkg, svc := findPackage(t, idx, "alpha"), findService(t, idx, "demo")
+		if idx.Channel != tc.alias || pkg.Channel != tc.alias || svc.Channel != tc.alias {
+			t.Errorf("alias %s: index %s, package %s, service %s", tc.alias, idx.Channel, pkg.Channel, svc.Channel)
+		}
+	}
+}
+
+func TestCleanupPreservesConcurrentBuild(t *testing.T) {
+	cache := t.TempDir()
+	checkout := miniCheckout(t)
+	seed, err := Build(t.Context(), checkout, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := *seed
+	slow.Commit = "slow"
+	target := filepath.Join(cache, cacheFileName(slow.URL, slow.Commit))
+	_, obsolete := previousIndex(cache, slow.URL, target)
+
+	checkout.Commit = "concurrent"
+	if _, err := Build(t.Context(), checkout, cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeIndex(target, &slow); err != nil {
+		t.Fatal(err)
+	}
+	obsolete.remove()
+	concurrent := filepath.Join(cache, cacheFileName(checkout.URL, checkout.Commit))
+	if _, err := os.Stat(concurrent); err != nil {
+		t.Fatalf("concurrent build lost its cache: %v", err)
+	}
+}

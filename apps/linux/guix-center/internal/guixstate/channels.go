@@ -6,9 +6,13 @@ package guixstate
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
 type describedChannel struct {
@@ -94,4 +98,69 @@ func parseChannelsText(data []byte) ([]ChannelCommit, error) {
 		}
 	}
 	return commits, nil
+}
+
+func parseChannelLock(data []byte) ([]ChannelCommit, error) {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errs.ErrValidation, err)
+	}
+	forms := src.Root.Forms()
+	if len(forms) == 0 {
+		return nil, fmt.Errorf("频道锁为空: %w", errs.ErrValidation)
+	}
+	last := forms[len(forms)-1]
+	switch last.Kind {
+	case sexp.String, sexp.Number, sexp.Bool, sexp.Char:
+		return nil, fmt.Errorf("频道锁末项须返回频道列表: %w", errs.ErrValidation)
+	case sexp.List:
+		if last.Prefix != "" || len(last.Forms()) == 0 {
+			return nil, fmt.Errorf("频道锁末项须返回频道列表: %w", errs.ErrValidation)
+		}
+	}
+	if len(forms) != 1 || !forms[0].IsList("list") {
+		return nil, errs.ErrUnsupportedShape
+	}
+	entries := forms[0].Forms()[1:]
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("频道锁没有频道: %w", errs.ErrValidation)
+	}
+	channels := make([]ChannelCommit, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsList("channel") || entry.Prefix != "" {
+			return nil, errs.ErrUnsupportedShape
+		}
+		pins := entry.WithHead("commit")
+		if len(pins) == 0 && entry.Find("inherit") != nil {
+			return nil, errs.ErrUnsupportedShape
+		}
+		if len(pins) != 1 {
+			return nil, fmt.Errorf("每个频道须指定一个提交: %w", errs.ErrValidation)
+		}
+		value := pins[0].SingleArgument("commit")
+		if value == nil {
+			return nil, fmt.Errorf("commit 字段须有一个值: %w", errs.ErrValidation)
+		}
+		rev, literal := value.Value()
+		if !literal {
+			return nil, errs.ErrUnsupportedShape
+		}
+		if _, err := hex.DecodeString(rev); len(rev) != 40 || err != nil {
+			return nil, fmt.Errorf("频道提交须是 40 位十六进制值: %w", errs.ErrValidation)
+		}
+		ch := ChannelCommit{Commit: strings.ToLower(rev)}
+		name := entry.Find("name").SingleArgument("name")
+		if name != nil && name.Kind == sexp.Quote && name.Prefix == "'" {
+			name = name.Children[0]
+		} else if target := name.SingleArgument("quote"); target != nil {
+			name = target
+		}
+		if name != nil && name.Kind == sexp.Symbol {
+			ch.Name = name.Text
+		}
+		ch.URL, _ = entry.Find("url").SingleArgument("url").Value()
+		ch.Branch, _ = entry.Find("branch").SingleArgument("branch").Value()
+		channels = append(channels, ch)
+	}
+	return channels, nil
 }

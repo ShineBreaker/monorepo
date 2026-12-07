@@ -6,11 +6,15 @@ package gui
 
 import (
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
+	"github.com/shinebreaker/guix-center/internal/testrepo"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -129,13 +133,7 @@ func TestCollectionSectionPrefersSectionDescriptor(t *testing.T) {
 
 func realRepoModel(t *testing.T) *config.Model {
 	t.Helper()
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	if _, err := os.Stat(root); err != nil {
-		t.Skip("仓库不存在")
-	}
+	root := testrepo.Path(t)
 	repo, err := config.Open(root)
 	if err != nil {
 		t.Fatal(err)
@@ -147,78 +145,27 @@ func realRepoModel(t *testing.T) *config.Model {
 	return m
 }
 
-// TestRealRepoVisibleServices is the W37 dedup regression on the real
-// config: every service entry appears exactly once across the visible
-// collections, the six mixed entries are the residual view, dnsmasq is in
-// its own collection, and the rendered total is still 80.
+// Every recognized node has one visible owner across direct and assembly
+// views, independent of how many services the external repository declares.
 func TestRealRepoVisibleServices(t *testing.T) {
 	m := realRepoModel(t)
-	rendered := map[*sexp.Node]int{}
-	residualNames := map[string]bool{}
-	count := 0
-	for i := range m.Collections {
-		c := &m.Collections[i]
-		if c.Kind != config.Services || !collectionVisible(*c) {
+	all, rendered := make(map[*sexp.Node]bool), make(map[*sexp.Node]int)
+	for _, c := range m.Collections {
+		if c.Kind != config.Services {
 			continue
 		}
-		if covered, ok := serviceCoverage(*c); ok {
-			for j, sv := range c.Services {
-				if covered[j] {
-					continue
-				}
-				rendered[sv]++
-				count++
-				residualNames[serviceEntryName(sv)] = true
-			}
-			continue
-		}
-		for _, sv := range c.Services {
-			rendered[sv]++
-			count++
-		}
-	}
-	t.Logf("rendered services=%d residual=%v", count, residualNames)
-	if count != 80 {
-		t.Errorf("rendered services = %d, want 80", count)
-	}
-	for node, n := range rendered {
-		if n != 1 {
-			t.Errorf("service node %q rendered %d times", serviceEntryName(node), n)
-		}
-	}
-	wantResidual := map[string]bool{
-		"backlight": true, "extend-kernel-module-loader": true, "modprobe-configs": true,
-		"waydroid-gbinder": true, "waydroid-service-type": true, "zswap-zstd": true,
-	}
-	if len(residualNames) != len(wantResidual) {
-		t.Errorf("residual = %v, want %v", residualNames, wantResidual)
-	}
-	for name := range wantResidual {
-		if !residualNames[name] {
-			t.Errorf("residual 缺 %q", name)
-		}
-	}
-	if residualNames["dnsmasq-service-type"] || residualNames["static-networking"] {
-		t.Errorf("dnsmasq/static-networking 被株连进残余: %v", residualNames)
-	}
-	dnsmasq, err := m.Collection("lib/system/networking.scm#%system-dnsmasq-service")
-	if err != nil {
-		t.Fatalf("dnsmasq collection: %v", err)
-	}
-	if !collectionVisible(*dnsmasq) {
-		t.Error("dnsmasq 集合不可见")
-	}
-	seen := false
-	for _, sv := range dnsmasq.Services {
-		if serviceEntryName(sv) == "dnsmasq-service-type" {
-			seen = true
-			if rendered[sv] != 1 {
-				t.Errorf("dnsmasq 节点渲染 %d 次", rendered[sv])
+		covered, ok := serviceCoverage(c)
+		for j, node := range c.Services {
+			all[node] = true
+			if collectionVisible(c) && (!ok || !covered[j]) {
+				rendered[node]++
 			}
 		}
 	}
-	if !seen {
-		t.Error("dnsmasq 服务不在自己的集合里")
+	for node := range all {
+		if rendered[node] != 1 {
+			t.Errorf("%s rendered %d times", config.ServiceInstanceName(node), rendered[node])
+		}
 	}
 }
 
@@ -260,96 +207,44 @@ func TestRealRepoKernelJump(t *testing.T) {
 	}
 }
 
-func serviceEntryName(n *sexp.Node) string {
-	forms := n.Forms()
-	if len(forms) < 2 {
-		return n.Head()
+// The mixed fixture feeds a service and a computed expression through two
+// levels of references. Only the service participates in indexed actions.
+func TestAssemblyResidualView(t *testing.T) {
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../config/testdata/assembly")); err != nil {
+		t.Fatal(err)
 	}
-	switch forms[0].Text {
-	case "service":
-		return forms[1].Text
-	case "simple-service":
-		if forms[1].Kind == sexp.Quote && len(forms[1].Children) == 1 {
-			return forms[1].Children[0].Text
-		}
-		return forms[1].Text
-	}
-	return forms[0].Text
-}
-
-// TestRealRepoResidualVM runs the actual AppSource/collectionVM path on the
-// real config: the residual card carries the localized title and doc, its
-// groups hold exactly the six entries without a collection define, and the
-// dnsmasq card carries its own entry.
-func TestRealRepoResidualVM(t *testing.T) {
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	if _, err := os.Stat(root); err != nil {
-		t.Skip("仓库不存在")
-	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	a := app.New()
+	defer a.WaitIdle()
 	if err := a.Open(root); err != nil {
 		t.Fatal(err)
 	}
-	defer a.WaitIdle()
 	src := NewAppSource(a)
-	var residual *Collection
-	var dnsmasq *Collection
+	var found bool
 	for _, col := range src.Collections() {
-		c := col
-		switch c.ID {
-		case "config.scm#%system/services":
-			residual = &c
-		case "lib/system/networking.scm#%system-dnsmasq-service":
-			dnsmasq = &c
+		if col.ID != "config.scm#%system/services" {
+			continue
 		}
-	}
-	if residual == nil {
-		t.Fatal("残余卡不在服务页集合里")
-	}
-	if residual.Title != locales.AssemblyResidualTitle() || residual.Doc != locales.AssemblyResidualDoc() {
-		t.Errorf("残余卡标题/说明 = %q / %q", residual.Title, residual.Doc)
-	}
-	names := map[string]bool{}
-	count := 0
-	for _, group := range residual.Groups {
-		for _, item := range group.Items {
-			names[item.Text] = true
-			count++
+		found = true
+		if col.Title != locales.AssemblyResidualTitle() || col.Doc != locales.AssemblyResidualDoc() || col.Count != 1 || len(col.Groups) != 1 || len(col.Groups[0].Items) != 1 || col.Groups[0].Items[0].Text != "mixed" || col.Groups[0].Items[0].Index != 2 {
+			t.Fatalf("residual card: %+v", col)
 		}
-	}
-	want := map[string]bool{
-		"backlight": true, "extend-kernel-module-loader": true, "modprobe-configs": true,
-		"waydroid-gbinder": true, "waydroid": true, "zswap-zstd": true,
-	}
-	if count != len(want) || len(names) != len(want) {
-		t.Errorf("残余卡条目 = %v (%d 条)，want %v", names, count, want)
-	}
-	for name := range want {
-		if !names[name] {
-			t.Errorf("残余卡缺 %q", name)
+		if len(col.Expressions) != 1 {
+			t.Fatalf("expressions: %+v", col.Expressions)
 		}
-	}
-	if names["dnsmasq"] {
-		t.Error("dnsmasq 被株连进残余卡")
-	}
-	if residual.Count != len(want) {
-		t.Errorf("Count = %d, want %d", residual.Count, len(want))
-	}
-	if dnsmasq == nil {
-		t.Fatal("dnsmasq 卡不可见")
-	}
-	found := false
-	for _, group := range dnsmasq.Groups {
-		for _, item := range group.Items {
-			if item.Text == "dnsmasq" {
-				found = true
-			}
+		expr := col.Expressions[0]
+		if expr.file != "modules/system/mixed.scm" || !strings.HasPrefix(expr.text, "(program-file ") || expr.collectionID != "" || expr.line <= 0 {
+			t.Fatalf("source: %+v", expr)
+		}
+		sh := New(src)
+		tt := ui.NewTester(func(c *ui.Context) { sh.collectionCard(c, col, "services") }, 900, 600)
+		if !slices.Contains(tt.Texts(), locales.ComputedServiceSource(expr.file, expr.line)) {
+			t.Fatalf("source missing from card: %v", tt.Texts())
 		}
 	}
 	if !found {
-		t.Errorf("dnsmasq 卡没有 dnsmasq: %+v", dnsmasq.Groups)
+		t.Fatal("missing residual card")
 	}
 }

@@ -25,7 +25,7 @@ const (
 
 // AskPassword shows the interface's password dialog and returns what the
 // user typed; an empty string means cancelled.
-type AskPassword func(prompt Prompt) (string, error)
+type AskPassword func(ctx context.Context, prompt Prompt) (string, error)
 
 // Prompt tells the dialog what will run, so the user sees the command
 // they are approving.
@@ -60,7 +60,3 @@ func Helper() string { return helperPath() }
 func (c *Client) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
 	return c.run(ctx, req, out)
 }
-
-// polkitUnusable tells whether pkexec's stderr means polkit cannot be
-// used at all, as against the user having cancelled the dialog.
-func polkitUnusable(stderr string) bool { return pkKindOf(stderr) == pkUnusable }

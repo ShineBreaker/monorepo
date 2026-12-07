@@ -332,6 +332,16 @@ func TestGitRename(t *testing.T) {
 	if !ok || !entry.Staged {
 		t.Fatalf("entries = %+v, want the new path staged and the old one left out", entries)
 	}
+	diff, err := g.ChangeDiff(t.Context(), entry, true)
+	if err != nil || !strings.Contains(diff, "rename from old.scm") || !strings.Contains(diff, "rename to new.scm") {
+		t.Fatalf("rename diff %q, err %v", diff, err)
+	}
+	if err := g.Unstage(t.Context(), entry.Paths(true)...); err != nil {
+		t.Fatal(err)
+	}
+	if after := statusOf(t, g); after["old.scm"].Staged || !after["new.scm"].Untracked {
+		t.Fatalf("partial unstage of rename: %+v", after)
+	}
 	if _, ok := entries["old.scm"]; ok {
 		t.Fatalf("entries = %+v, want the rename's old path left out", entries)
 	}
@@ -347,5 +357,52 @@ func TestGitCommandFails(t *testing.T) {
 	}
 	if _, err := g.Log(context.Background(), -1); err != nil {
 		t.Fatalf("Log on a repository without commits: %v", err)
+	}
+}
+
+func TestBranchStatus(t *testing.T) {
+	g, dir := testRepo(t)
+	git(t, dir, "switch", "-c", "fixture")
+	writeFile(t, filepath.Join(dir, "new-file"), "new")
+	branch, entries, err := g.BranchStatus(context.Background())
+	if err != nil || branch != "fixture" || len(entries) != 1 || entries[0].Path != "new-file" {
+		t.Fatalf("branch=%q entries=%v err=%v", branch, entries, err)
+	}
+}
+
+func TestGitStatusPathsAreLiteral(t *testing.T) {
+	g, dir := testRepo(t)
+	ctx := t.Context()
+	name := "*.scm"
+	for _, path := range []string{name, "other.scm"} {
+		writeFile(t, filepath.Join(dir, path), "original\n")
+	}
+	untracked := statusOf(t, g)[name]
+	if diff, err := g.ChangeDiff(ctx, untracked, false); err != nil || !strings.Contains(diff, "+original") {
+		t.Fatalf("untracked diff %q, err %v", diff, err)
+	}
+	if err := g.Stage(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	if other := statusOf(t, g)["other.scm"]; !other.Untracked {
+		t.Fatalf("stage selected another file: %+v", other)
+	}
+	if err := g.Stage(ctx, "other.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(ctx, "baseline"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{name, "other.scm"} {
+		writeFile(t, filepath.Join(dir, path), "changed\n")
+	}
+	if diff, err := g.Diff(ctx, name, false); err != nil || strings.Contains(diff, "other.scm") {
+		t.Fatalf("diff %q, err %v", diff, err)
+	}
+	if err := g.Discard(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	if !statusOf(t, g)["other.scm"].Unstaged {
+		t.Fatal("discard restored another path")
 	}
 }

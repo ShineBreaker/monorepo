@@ -12,9 +12,11 @@ package gui
 import (
 	"errors"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -39,13 +41,16 @@ type Shell struct {
 	diffOld, diffNew string
 	lastErr          error
 	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
-	gitInitDismissed bool  // 非 git 仓库的初始化提示，本会话不再问
+	repoPath         string
+	gitInitDismissed bool // 非 git 仓库的初始化提示，本会话不再问
+	passwordRequest  *app.PasswordRequest
 	passwordOpen     bool
 	passwordText     string
 	landing          landingState
 	rollbackOpen     bool
 	formatAllOpen    bool
 	rollbackTo       int
+	rollbackJob      app.PreparedJob
 }
 
 // New makes the shell of a window over a source, showing the deploy page
@@ -113,7 +118,7 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
-	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current", layer: "system"}, debug: debugOn()}
+	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current"}, debug: debugOn()}
 	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
 	// 动画只带来无意义的翻页感。
 	sh.router.Transition = ui.TransitionNone
@@ -201,7 +206,7 @@ func (s *Shell) View(c *ui.Context) {
 						s.pageSettings(c)
 					default:
 						r.Title(locales.AppName())
-						emptyState(c, iconAlert, locales.PageNotFound(), "")
+						emptyState(c, iconAlert(c), locales.PageNotFound(), "")
 					}
 				})
 			})
@@ -214,6 +219,7 @@ func (s *Shell) View(c *ui.Context) {
 			s.formatAllDialog(c)
 			s.renameDialog(c)
 			s.restoreDialog(c)
+			s.gitFileDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)
 			s.registerDialog(c)
@@ -251,13 +257,13 @@ func (s *Shell) sidebar(c *ui.Context) {
 			})
 			ui.Scroll(c).Grow(1).Children(func() {
 				if ui.Sidebar(c, &page, func() {
-					ui.SidebarItem(c, "/deploy", iconDeploy, locales.NavDeploy())
+					ui.SidebarItem(c, "/deploy", iconDeploy(c), locales.NavDeploy())
 					ui.SidebarSection(c, locales.NavConfig(), nil, func() {
-						ui.SidebarItem(c, "/config/software", iconBox, locales.NavSoftware())
-						ui.SidebarItem(c, "/config/services", iconServer, locales.NavServices())
-						ui.SidebarItem(c, "/config/system", iconCpu, locales.NavSystem())
-						ui.SidebarItem(c, "/config/network", iconRadio, locales.NavNetwork())
-						ui.SidebarItem(c, "/config/desktop", iconHome, locales.NavDesktop())
+						ui.SidebarItem(c, "/config/software", iconBox(c), locales.NavSoftware())
+						ui.SidebarItem(c, "/config/services", iconServer(c), locales.NavServices())
+						ui.SidebarItem(c, "/config/system", iconCpu(c), locales.NavSystem())
+						ui.SidebarItem(c, "/config/network", iconRadio(c), locales.NavNetwork())
+						ui.SidebarItem(c, "/config/desktop", iconHome(c), locales.NavDesktop())
 						if sec, ok := s.src.(Sectioned); ok {
 							sections := sec.Sections()
 							sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
@@ -268,7 +274,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 								case "software", "services", "system", "network", "desktop", "files":
 									continue
 								}
-								ui.SidebarItem(c, "/section/"+sect.ID, iconBox, sect.Title)
+								ui.SidebarItem(c, "/section/"+sect.ID, iconBox(c), sect.Title)
 							}
 						}
 						if ps, ok := s.src.(Plugins); ok {
@@ -284,10 +290,10 @@ func (s *Shell) sidebar(c *ui.Context) {
 								if !p.Page {
 									continue
 								}
-								ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
+								ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(c, p.Icon), p.Title.Text(p.ID))
 							}
 						}
-						ui.SidebarItem(c, "/config/files", iconFiles, locales.NavFiles())
+						ui.SidebarItem(c, "/config/files", iconFiles(c), locales.NavFiles())
 					})
 				}).FillWidth().Changed() {
 					s.router.Push(s.sidebarTarget(page))
@@ -297,9 +303,9 @@ func (s *Shell) sidebar(c *ui.Context) {
 				page := s.router.Path()
 				if ui.Sidebar(c, &page, func() {
 					if s.debug.Stats {
-						ui.SidebarItem(c, "/debug", iconTerminal, "调试")
+						ui.SidebarItem(c, "/debug", iconTerminal(c), "调试")
 					}
-					ui.SidebarItem(c, "/settings", iconGear, locales.NavSettings())
+					ui.SidebarItem(c, "/settings", iconGear(c), locales.NavSettings())
 				}).FillWidth().Changed() {
 					s.router.Push(page)
 				}
@@ -325,10 +331,10 @@ func (s *Shell) statusBar(c *ui.Context) {
 			chip(c, locales.StatusNoRepo(), "warn")
 		} else {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, iconFiles).FontSize(13).TextColor(t.TextMuted)
+				ui.Icon(c, iconFiles(c)).FontSize(13).TextColor(t.TextMuted)
 				ui.Text(c, ov.RepoPath).FontSize(12).SingleLine()
 				if ov.RepoBranch != "" {
-					ui.Icon(c, iconGit).FontSize(13).TextColor(t.TextMuted)
+					ui.Icon(c, iconGit(c)).FontSize(13).TextColor(t.TextMuted)
 					ui.Text(c, ov.RepoBranch).FontSize(12).TextColor(t.TextMuted)
 				}
 			})
@@ -343,8 +349,8 @@ func (s *Shell) statusBar(c *ui.Context) {
 		if ov.Uncommitted > 0 {
 			chip(c, locales.UncommittedCount(ov.Uncommitted), "danger")
 		}
-		if ov.ChannelBehind > 0 {
-			chip(c, locales.ChannelBehind(ov.ChannelBehind), "ok")
+		if ov.GuixRevisionDiffers {
+			chip(c, locales.GuixRevisionDiffers(), "ok")
 		}
 		if textButton(c, locales.ActionRefresh()).Clicked() {
 			s.refresh()
@@ -362,14 +368,6 @@ func (s *Shell) currentJob() *JobLine {
 	return s.job
 }
 
-func (s *Shell) cancelJob() {
-	if c, ok := s.src.(interface{ Cancel(title string) }); ok {
-		if j := s.currentJob(); j != nil {
-			c.Cancel(j.Title)
-		}
-	}
-}
-
 // OnEvent is called on the main thread for every event of the app layer;
 // the pages read the source again on their next frame, so most events
 // need nothing here. Errors are kept for the status bar.
@@ -377,6 +375,28 @@ func (s *Shell) OnEvent(e app.Event) {
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr = e.Err
+	}
+	if e.Kind == app.ModelLoaded {
+		root := s.src.Overview().RepoPath
+		if s.repoPath != "" && s.repoPath != root {
+			nextRevision := s.config.fileRevision + 1
+			s.config = defaultConfigState()
+			s.config.fileRevision = nextRevision
+			s.landing = landingState{}
+			s.deploy.gitFile = nil
+			s.deploy.restoreOpen = false
+			s.deploy.restoreHash, s.deploy.commitMsg = "", ""
+			s.rollbackOpen, s.formatAllOpen = false, false
+			s.gitInitDismissed = false
+		}
+		s.repoPath = root
+	}
+	if e.Kind == app.FilesReady && s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {
+		path := s.config.codePath
+		if !slices.Contains(s.src.Files(), path) {
+			path = ""
+		}
+		s.selectSourceFile(path)
 	}
 	// F2 裁决：任何写入后的重载都清空多选。多选键是位置索引，
 	// 增删会让它漂移到别的条目，批量移除因此可能删错；匿名服务条目
@@ -397,10 +417,20 @@ func (s *Shell) eventErrBanner(c *ui.Context) {
 	p := paletteOf(c)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 16, 8, 16).
 		Background(p.ErrorContainer).Children(func() {
-		ui.Icon(c, iconAlert).FontSize(16).TextColor(p.OnErrorContainer)
+		ui.Icon(c, iconAlert(c)).FontSize(16).TextColor(p.OnErrorContainer)
 		ui.Text(c, s.eventErr.Error()).FontSize(13).TextColor(p.OnErrorContainer).Wrap().Grow(1)
 		if textButton(c, "×").Clicked() {
 			s.eventErr = nil
 		}
 	})
+}
+
+// updateAfter performs I/O outside the native frame and publishes on the window thread.
+func updateAfter(load func() func()) {
+	if win := mygo.FocusedWindow(); win != nil {
+		go func() { win.Update(load()) }()
+	} else {
+		// Offscreen views have no native update loop.
+		load()()
+	}
 }

@@ -5,15 +5,14 @@
 package config
 
 import (
-	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -33,25 +32,48 @@ func load(repo *Repo) (*Model, error) {
 		Repo:  repo,
 		Files: make(map[string]*File),
 	}
-	if err := loadEntry(m); err != nil {
+	root, err := os.OpenRoot(repo.Root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s: %w", repo.Root, errs.ErrNotFound)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if repo.HomeEntry != "" {
-		loadExtraEntry(m, repo.HomeEntry)
+	defer root.Close()
+	if err := m.loadTree(root, repo.Entry); err != nil {
+		var syntax *sexp.ParseError
+		if !errors.As(err, &syntax) {
+			return nil, err
+		}
+		m.Issues = append(m.Issues, issueOf(repo.Entry, err))
 	}
-	if repo.Channels != "" {
-		if f, err := readFile(repo.Abs(repo.Channels)); err != nil {
+	if repo.HomeEntry != "" {
+		if err := m.loadTree(root, repo.HomeEntry); err != nil {
+			m.Issues = append(m.Issues, issueOf(repo.HomeEntry, err))
+		}
+	}
+	if repo.Channels != "" && m.Files[repo.Channels] == nil {
+		f, err := readFile(root, repo.Channels)
+		if err != nil {
 			m.Issues = append(m.Issues, issueOf(repo.Channels, err))
 		} else {
-			f.Path = repo.Channels
 			m.Files[repo.Channels] = f
+		}
+	}
+	if repo.Lock != "" {
+		data, err := root.ReadFile(repo.Lock)
+		if err == nil {
+			m.LockedChannels, err = guixstate.ParseChannelLock(data)
+		}
+		if err != nil {
+			m.Issues = append(m.Issues, issueOf(repo.Lock, err))
 		}
 	}
 	var descriptors []*descriptor
 	if repo.DescriptorDir != "" {
 		var issues []Issue
 		var err error
-		descriptors, issues, err = loadDescriptorFiles(repo.Abs(repo.DescriptorDir))
+		descriptors, issues, err = readDescriptors(root, repo.DescriptorDir)
 		if err != nil {
 			m.Issues = append(m.Issues, Issue{File: repo.DescriptorDir, Message: err.Error()})
 		} else {
@@ -61,7 +83,7 @@ func load(repo *Repo) (*Model, error) {
 			}
 		}
 	}
-	loadDescriptorReferencedFiles(m, descriptors)
+	loadDescriptorReferencedFiles(m, root, descriptors)
 	infer(m, descriptors)
 	resolveMachineRefs(m)
 	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
@@ -75,112 +97,77 @@ func load(repo *Repo) (*Model, error) {
 // fallback for a descriptor that names a file no (load …) form reaches.
 // A file that cannot be read stays out; applying the descriptor then reports
 // the missing collection or field as an issue.
-func loadDescriptorReferencedFiles(m *Model, descriptors []*descriptor) {
+func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor) {
+	load := func(file string) {
+		if file != "" {
+			rel := filepath.Clean(file)
+			if m.Files[rel] == nil {
+				_ = m.loadTree(root, rel)
+			}
+		}
+	}
 	for _, d := range descriptors {
 		for _, dc := range d.Collections {
-			loadDescriptorFile(m, dc.File)
+			load(dc.File)
 		}
 		for _, ds := range d.Settings {
-			loadDescriptorFile(m, ds.File)
+			load(ds.File)
 		}
 	}
 }
 
-func loadDescriptorFile(m *Model, rel string) {
-	if rel == "" {
-		return
-	}
-	rel = filepath.ToSlash(filepath.Clean(rel))
-	if _, ok := m.Files[rel]; ok {
-		return
-	}
-	f, err := readFile(m.Repo.Abs(rel))
-	if err != nil {
-		return
-	}
-	f.Path = rel
-	m.Files[rel] = f
-	m.LoadOrder = append(m.LoadOrder, rel)
-	if f.Src != nil {
-		loadChildren(m, rel, f.Src)
-	}
+// Each entry has its own Guile environment. Only literal string bindings
+// encountered on its load walk can contribute to a computed path.
+type loadWalk struct {
+	root     *os.Root
+	model    *Model
+	literals map[string]string
+	active   map[string]bool
+	revision int
+	stableAt map[string]int
 }
 
-func loadExtraEntry(m *Model, rel string) {
-	if _, ok := m.Files[rel]; ok {
-		return
+func (m *Model) loadTree(root *os.Root, rel string) error {
+	w := loadWalk{
+		root:     root,
+		model:    m,
+		literals: make(map[string]string),
+		active:   make(map[string]bool),
+		stableAt: make(map[string]int),
+		revision: 1,
 	}
-	path := m.Repo.Abs(rel)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
-		return
-	}
-	m.Files[rel] = &File{
-		Path:    rel,
-		Data:    data,
-		SHA256:  sha256.Sum256(data),
-		ModTime: info.ModTime(),
-		Src:     src,
-	}
-	m.LoadOrder = append(m.LoadOrder, rel)
-	loadChildren(m, rel, src)
+	return w.visit(rel)
 }
 
-func loadEntry(m *Model) error {
-	rel := m.Repo.Entry
-	path := m.Repo.Abs(rel)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("%s: %w", path, errs.ErrNotFound)
-		}
-		return err
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		m.Issues = append(m.Issues, issueOf(rel, err))
+func (w *loadWalk) visit(rel string) error {
+	if w.active[rel] || w.stableAt[rel] == w.revision {
 		return nil
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	m.Files[rel] = &File{
-		Path:    rel,
-		Data:    data,
-		SHA256:  sha256.Sum256(data),
-		ModTime: info.ModTime(),
-		Src:     src,
-	}
-	m.LoadOrder = append(m.LoadOrder, rel)
-	loadChildren(m, rel, src)
-	return nil
-}
-
-// loadChildren follows top-level (load …) forms and recurses: a string
-// literal names the file directly, and a (string-append …) of literals and
-// literal string defines is folded to a path. LoadOrder is a pre-order
-// walk. A file already loaded is not loaded twice; a missing file becomes
-// an Issue.
-func loadChildren(m *Model, rel string, src *sexp.Source) {
-	baseDir := filepath.Dir(m.Repo.Abs(rel))
-	for _, form := range src.Root.Forms() {
-		target, ok := loadTarget(form)
-		if !ok {
-			target, ok = m.loadFoldTarget(rel, form)
+	m := w.model
+	f := m.Files[rel]
+	if f == nil {
+		var err error
+		f, err = readFile(w.root, rel)
+		if err != nil {
+			return err
 		}
-		if !ok {
+		m.Files[rel] = f
+		m.LoadOrder = append(m.LoadOrder, rel)
+	}
+	w.active[rel] = true
+	defer delete(w.active, rel)
+	start := w.revision
+	src := f.Src
+	abs := m.Repo.Abs(rel)
+	baseDir := filepath.Dir(abs)
+	for _, form := range src.Root.Forms() {
+		arg := form.SingleArgument("load")
+		if arg == nil {
+			w.bind(form)
+			continue
+		}
+		target, ok := w.foldPathExpr(abs, arg)
+		if !ok || target == "" {
 			continue
 		}
 		path := target
@@ -194,75 +181,59 @@ func loadChildren(m *Model, rel string, src *sexp.Source) {
 			m.Issues = append(m.Issues, Issue{File: rel, Line: line, Col: col, Message: err.Error()})
 			continue
 		}
-		if _, ok := m.Files[childRel]; ok {
-			continue
-		}
-		f, err := readFile(path)
-		if err != nil {
+		if err := w.visit(childRel); err != nil {
 			m.Issues = append(m.Issues, issueOf(childRel, err))
-			continue
 		}
-		f.Path = childRel
-		m.Files[childRel] = f
-		m.LoadOrder = append(m.LoadOrder, childRel)
-		loadChildren(m, childRel, f.Src)
+	}
+	// Repeated imports with unchanged bindings have no further effect.
+	if w.revision == start {
+		w.stableAt[rel] = start
+	}
+	return nil
+}
+
+func (w *loadWalk) bind(form *sexp.Node) {
+	name, value := form.VariableDefinition()
+	var key string
+	switch {
+	case name != nil:
+		key = name.Text
+	case form.IsList("set!") && form.Prefix == "":
+		forms := form.Forms()
+		if len(forms) != 3 || forms[1].Kind != sexp.Symbol {
+			return
+		}
+		key, value = forms[1].Text, forms[2]
+	default:
+		// Redefining a known variable as a procedure or syntax shadows its literal.
+		key, _ = form.DefineName()
+		if key == "" {
+			return
+		}
+	}
+	old, had := w.literals[key]
+	if value, literal := value.Value(); literal {
+		if !had || old != value {
+			w.literals[key] = value
+			w.revision++
+		}
+	} else if had {
+		delete(w.literals, key)
+		w.revision++
 	}
 }
 
-func loadTarget(form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 || forms[1].Kind != sexp.String {
-		return "", false
-	}
-	value, ok := forms[1].Value()
-	if !ok || value == "" {
-		return "", false
-	}
-	return value, true
-}
-
-// loadFoldTarget resolves the computed path of a (load …) form the
-// repository builds from literals, as the machine selector does:
-//
-//	(load (string-append (dirname (current-filename))
-//	                     "/machines/" %machine-id ".scm"))
-//
-// Every part must fold: string literals, (string-append …),
-// (dirname (current-filename)), (current-filename) and a symbol naming a
-// top-level (define NAME "literal") in the file being loaded or in a file
-// already loaded. When any part does not fold the form is left alone: the
-// model does not guess a path.
-func (m *Model) loadFoldTarget(rel string, form *sexp.Node) (string, bool) {
-	if form == nil || form.Kind != sexp.List || form.Head() != "load" {
-		return "", false
-	}
-	forms := form.Forms()
-	if len(forms) != 2 {
-		return "", false
-	}
-	path, ok := m.foldPathExpr(rel, forms[1])
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(filepath.Dir(m.Repo.Abs(rel)), filepath.FromSlash(path))
-	}
-	return filepath.Clean(path), true
-}
-
-// foldPathExpr is the constant folding of loadFoldTarget: the path text an
-// expression stands for, false when it is not a literal path expression.
-func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
+// foldPathExpr resolves a load path composed of literal strings, literal
+// string definitions, current-filename, dirname and string-append.
+func (w *loadWalk) foldPathExpr(abs string, n *sexp.Node) (string, bool) {
 	switch n.Kind {
 	case sexp.String:
 		return n.Value()
 	case sexp.Symbol:
-		return m.literalDefine(rel, n.Text)
+		value, ok := w.literals[n.Text]
+		return value, ok
 	}
-	if n.Kind != sexp.List {
+	if n.Kind != sexp.List || n.Prefix != "" {
 		return "", false
 	}
 	forms := n.Forms()
@@ -273,7 +244,7 @@ func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 	case "string-append":
 		var b strings.Builder
 		for _, arg := range forms[1:] {
-			part, ok := m.foldPathExpr(rel, arg)
+			part, ok := w.foldPathExpr(abs, arg)
 			if !ok {
 				return "", false
 			}
@@ -284,53 +255,16 @@ func (m *Model) foldPathExpr(rel string, n *sexp.Node) (string, bool) {
 		if len(forms) != 1 {
 			return "", false
 		}
-		return filepath.Join(m.Repo.Root, filepath.FromSlash(rel)), true
+		return abs, true
 	case "dirname":
 		if len(forms) != 2 {
 			return "", false
 		}
-		part, ok := m.foldPathExpr(rel, forms[1])
+		part, ok := w.foldPathExpr(abs, forms[1])
 		if !ok {
 			return "", false
 		}
 		return filepath.Dir(part), true
-	}
-	return "", false
-}
-
-// literalDefine looks up (define NAME "literal") in the file being loaded
-// first, then in the files already loaded. Other define values do not fold.
-func (m *Model) literalDefine(rel, name string) (string, bool) {
-	if name == "" {
-		return "", false
-	}
-	lookup := func(f *File) (string, bool) {
-		if f == nil || f.Src == nil {
-			return "", false
-		}
-		for _, form := range f.Src.Root.Forms() {
-			got, ok := defineName(form)
-			if !ok || got != name {
-				continue
-			}
-			value := valueOf(form)
-			if value == nil || value.Kind != sexp.String {
-				continue
-			}
-			return value.Value()
-		}
-		return "", false
-	}
-	if v, ok := lookup(m.Files[rel]); ok {
-		return v, true
-	}
-	for _, other := range m.LoadOrder {
-		if other == rel {
-			continue
-		}
-		if v, ok := lookup(m.Files[other]); ok {
-			return v, true
-		}
 	}
 	return "", false
 }
@@ -364,29 +298,14 @@ func findEnvironments(m *Model) []*environment {
 			continue
 		}
 		for _, form := range f.Src.Root.Forms() {
-			if name, ok := defineName(form); ok {
-				value := valueOf(form)
-				switch value.Head() {
-				case "operating-system":
-					envs = append(envs, &environment{file: rel, define: name, defineNode: form, envNode: value, layer: System})
-				case "home-environment":
-					env := &environment{file: rel, define: name, defineNode: form, envNode: value, layer: Home}
-					if rel == m.Repo.HomeEntry && homeEntryEnv == nil {
-						homeEntryEnv = env
-					}
-					envs = append(envs, env)
-				}
+			env := environmentForm(rel, form)
+			if env == nil {
 				continue
 			}
-			if form.Head() == "operating-system" {
-				envs = append(envs, &environment{file: rel, envNode: form, layer: System})
-			} else if form.Head() == "home-environment" {
-				env := &environment{file: rel, envNode: form, layer: Home}
-				if rel == m.Repo.HomeEntry && homeEntryEnv == nil {
-					homeEntryEnv = env
-				}
-				envs = append(envs, env)
+			if env.layer == Home && rel == m.Repo.HomeEntry && homeEntryEnv == nil {
+				homeEntryEnv = env
 			}
+			envs = append(envs, env)
 		}
 	}
 	// Put the dedicated home entry first among the home environments.
@@ -403,30 +322,28 @@ func findEnvironments(m *Model) []*environment {
 	return envs
 }
 
-func defineName(n *sexp.Node) (string, bool) {
-	if n == nil || n.Kind != sexp.List {
-		return "", false
+// environmentForm recognizes direct records and top-level definitions.
+func environmentForm(file string, form *sexp.Node) *environment {
+	value := form
+	var name string
+	target, expr := form.VariableDefinition()
+	if target != nil {
+		name, value = target.Text, expr
 	}
-	switch n.Head() {
-	case "define", "define*", "define-public", "define-syntax":
+	var layer Layer
+	switch value.Head() {
+	case "operating-system":
+		layer = System
+	case "home-environment":
+		layer = Home
 	default:
-		return "", false
+		return nil
 	}
-	forms := n.Forms()
-	if len(forms) < 2 {
-		return "", false
+	env := &environment{file: file, envNode: value, layer: layer, define: name}
+	if target != nil {
+		env.defineNode = form
 	}
-	target := forms[1]
-	if target.Kind == sexp.Symbol {
-		return target.Text, true
-	}
-	if target.Kind == sexp.List {
-		head := target.Forms()
-		if len(head) > 0 && head[0].Kind == sexp.Symbol {
-			return head[0].Text, true
-		}
-	}
-	return "", false
+	return env
 }
 
 func environmentField(env *environment, head string) *sexp.Node {
@@ -517,17 +434,16 @@ func (m *Model) channelIndex(name string) int {
 	return -1
 }
 
-var posError = regexp.MustCompile(`^第 (\d+) 行第 (\d+) 列: (.*)$`)
-
 func issueOf(rel string, err error) Issue {
+	issue := Issue{File: rel}
 	if err == nil {
-		return Issue{File: rel}
+		return issue
 	}
-	m := posError.FindStringSubmatch(err.Error())
-	if m == nil {
-		return Issue{File: rel, Message: err.Error()}
+	var syntax *sexp.ParseError
+	if errors.As(err, &syntax) {
+		issue.Line, issue.Col, issue.Message = syntax.Line, syntax.Col, syntax.Message
+	} else {
+		issue.Message = err.Error()
 	}
-	line, _ := strconv.Atoi(m[1])
-	col, _ := strconv.Atoi(m[2])
-	return Issue{File: rel, Line: line, Col: col, Message: m[3]}
+	return issue
 }

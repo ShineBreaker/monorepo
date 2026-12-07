@@ -96,13 +96,7 @@ func (m *Model) addPackage(collID, spec string) ([]Change, error) {
 		return nil, fmt.Errorf("%s 不是包集合: %w", collID, errs.ErrUnsupportedShape)
 	}
 	data := m.Files[c.File].Data
-	item := spec
-	// A specifications anchor holds quoted strings; the variable list form
-	// of the collection decides elsewhere.
-	if packageItemsAreStrings(c) || hasSpecificationAnchor(c.Node) {
-		item = sexp.QuoteString(spec)
-	}
-	updated, err := insertCollectionItem(data, c.Node, item, Packages)
+	updated, err := insertCollectionItem(data, c.Node, spec, Packages)
 	if err != nil {
 		return nil, err
 	}
@@ -160,17 +154,33 @@ func validSymbolToken(token string) bool {
 	return true
 }
 
-func packageItemsAreStrings(c *Collection) bool {
-	if len(c.Items) > 0 {
-		return c.Items[0].Node.Kind == sexp.String
+// packageExpression uses the actual insertion list to choose its Scheme form.
+func packageExpression(a compoundAnchor, spec string) (string, error) {
+	if a.spec != nil {
+		return sexp.QuoteString(spec), nil
 	}
-	nodes := dataNodes(c.Node)
-	if len(nodes) == 0 {
-		// A literal (list) is the variable-list form; an empty quoted
-		// list is the specifications form and takes quoted strings.
-		return c.Node == nil || c.Node.Head() != "list"
+	for _, n := range a.items {
+		if n.IsList("specification->package") {
+			if singleSpecification(n) == nil {
+				return "", errs.ErrUnsupportedShape
+			}
+			if err := validateSingleSpecification(spec); err != nil {
+				return "", err
+			}
+			return "(specification->package " + sexp.QuoteString(spec) + ")", nil
+		}
 	}
-	return nodes[0].Kind == sexp.String
+	if (len(a.items) > 0 && a.items[0].Kind == sexp.String) || (len(a.items) == 0 && a.node.Head() != "list") {
+		return sexp.QuoteString(spec), nil
+	}
+	return spec, nil
+}
+
+func validateSingleSpecification(spec string) error {
+	if strings.Contains(spec, ":") {
+		return fmt.Errorf("specification->package 只接受包名和版本: %w", errs.ErrUnsupportedShape)
+	}
+	return validatePackageSpec(spec)
 }
 
 func (m *Model) addString(collID, value string) ([]Change, error) {
@@ -265,6 +275,24 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	return []Change{change}, nil
 }
 
+func serviceExpression(name string, needsConfig bool) (string, []string, error) {
+	if !validSymbolToken(name) {
+		return "", nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
+	}
+	serviceType := catalog.ServiceType(name)
+	bindings := []string{serviceType}
+	item := fmt.Sprintf("(service %s)", serviceType)
+	if needsConfig {
+		configType := catalog.ConfigurationType(name)
+		if configType == "" {
+			configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
+		}
+		bindings = append(bindings, configType)
+		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
+	}
+	return item, bindings, nil
+}
+
 func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
 	c, err := m.editCollection(collID)
 	if err != nil {
@@ -273,17 +301,9 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 	if c.Kind != Services {
 		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
 	}
-	if !validSymbolToken(name) {
-		return nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
-	}
-	serviceType := catalog.ServiceType(name)
-	item := fmt.Sprintf("(service %s)", serviceType)
-	if needsConfig {
-		configType := catalog.ConfigurationType(name)
-		if configType == "" {
-			configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
-		}
-		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
+	item, bindings, err := serviceExpression(name, needsConfig)
+	if err != nil {
+		return nil, err
 	}
 	data := m.Files[c.File].Data
 	updated, err := insertCollectionItem(data, c.Node, item, c.Kind)
@@ -297,7 +317,7 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 				return nil, fmt.Errorf("模块名 %q 无效: %w", module, errs.ErrValidation)
 			}
 		}
-		updated, err = ensureUseModules(updated, parts)
+		updated, err = ensureUseModules(updated, c.Node.Start, parts, bindings)
 		if err != nil {
 			return nil, err
 		}
@@ -913,75 +933,6 @@ func columnAt(src []byte, off int) int {
 	return off - lineStartAt(src, off)
 }
 
-func ensureUseModules(src []byte, module []string) ([]byte, error) {
-	parsed, err := sexp.Parse(src)
-	if err != nil {
-		return nil, err
-	}
-	moduleForm := "(" + strings.Join(module, " ") + ")"
-	var useModules []*sexp.Node
-	var firstDefine *sexp.Node
-	for _, form := range parsed.Root.Forms() {
-		if form.IsList("use-modules") {
-			useModules = append(useModules, form)
-		}
-		if _, ok := defineName(form); ok && firstDefine == nil {
-			firstDefine = form
-		}
-	}
-	if len(useModules) > 0 {
-		for _, form := range useModules {
-			if hasModule(form, module) {
-				return src, nil
-			}
-		}
-		return insertModule(src, useModules[0], moduleForm), nil
-	}
-	text := "(use-modules " + moduleForm + ")\n\n"
-	if firstDefine != nil {
-		return sexp.Insert(src, firstDefine.Start, []byte(text)), nil
-	}
-	if len(src) == 0 || src[len(src)-1] == '\n' {
-		return append(append([]byte(nil), src...), []byte(text)...), nil
-	}
-	return append(append([]byte(nil), src...), []byte("\n"+text)...), nil
-}
-
-func hasModule(useModules *sexp.Node, module []string) bool {
-	want := strings.Join(module, " ")
-	for _, item := range useModules.Forms()[1:] {
-		parts, ok := modulePath(item)
-		if ok && strings.Join(parts, " ") == want {
-			return true
-		}
-	}
-	return false
-}
-
-func insertModule(src []byte, useModules *sexp.Node, moduleForm string) []byte {
-	forms := useModules.Forms()
-	var anchor *sexp.Node
-	if len(forms) > 1 {
-		anchor = forms[1]
-	}
-	multiline := bytes.IndexByte(src[useModules.Open:useModules.Close], '\n') >= 0
-	if !multiline {
-		if len(forms) == 1 {
-			return sexp.Insert(src, forms[0].End, []byte(" "+moduleForm))
-		}
-		return sexp.Insert(src, useModules.Close, []byte(" "+moduleForm))
-	}
-	if anchor == nil {
-		return sexp.Insert(src, forms[0].End, []byte("\n  "+moduleForm))
-	}
-	indent := strings.Repeat(" ", columnAt(src, anchor.Start))
-	closeLine := bytes.LastIndexByte(src[:useModules.Close], '\n') + 1
-	if closeLine > 0 && allBlankBytes(src[closeLine:useModules.Close]) {
-		return sexp.Insert(src, closeLine, []byte(indent+moduleForm+"\n"))
-	}
-	return sexp.Insert(src, useModules.Close, []byte("\n"+indent+moduleForm))
-}
-
 // addFileSystem 向 file-systems 集合插入最小骨架记录：device 与
 // mount-point 是占位的空字符串，用户在行内编辑器里改成真值。ext4 是
 // 最常见的根文件系统类型，作为默认比空类型可读。
@@ -1037,7 +988,14 @@ func (m *Model) collectionSetItem(collID string, i int, text string) ([]Change, 
 		return nil, fmt.Errorf("条目不空: %w", errs.ErrUnsupportedShape)
 	}
 	var form string
-	if item.Node.Kind == sexp.String {
+	target := item.Node
+	if arg := singleSpecification(target); arg != nil {
+		if err := validateSingleSpecification(text); err != nil {
+			return nil, err
+		}
+		target = arg
+	}
+	if target.Kind == sexp.String {
 		form = sexp.QuoteString(text)
 	} else {
 		if err := validateSingleForm(text); err != nil {
@@ -1046,10 +1004,10 @@ func (m *Model) collectionSetItem(collID string, i int, text string) ([]Change, 
 		form = text
 	}
 	data := m.Files[c.File].Data
-	if nodeText, ok := itemText(data, item.Node); ok && nodeText == form {
+	if nodeText, ok := itemText(data, target); ok && nodeText == form {
 		return nil, nil
 	}
-	updated := sexp.Replace(data, item.Node.Start, item.Node.End, []byte(form))
+	updated := sexp.Replace(data, target.Start, target.End, []byte(form))
 	// 复核：重新解析后同一位置必须仍是这一项，且文本正是写入的内容。
 	if err := validateEdit(c.File, updated); err != nil {
 		return nil, err

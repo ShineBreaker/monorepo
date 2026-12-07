@@ -12,11 +12,11 @@
 | A-01 | 产品名 `Guix Center`，slug `guix-center`，identifier `io.github.shinebreaker.guixcenter` | 发布后 slug 不可改，先定 |
 | A-02 | UI 用 MyGo 原生 UI（`ui` 包），不用 Web 页面 | 本机原生可开窗；Web 形态缺 WebKitGTK 不能开窗，且启动慢、内存大；原生形态自带代码编辑器与 diff 视图 |
 | A-03 | 配置是纯 Scheme 模块文件，入口用 `load` 串联，不用 Org | 去掉 tangle 环节；Guile 的相对 `load` 以被加载文件目录为基准（已验证） |
-| A-04 | 部署时把入口展开为单文件再交给 guix | Guix 只保存传给它的那个文件为该代的 `configuration.scm`；打包后每代自包含，两代对比与待应用 diff 都是纯文本 diff |
+| A-04（由 A-24 取代） | 部署时把入口展开为单文件再交给 guix | Guix 只保存传给它的那个文件为该代的 `configuration.scm`；打包后每代自包含，两代对比与待应用 diff 都是纯文本 diff |
 | A-05 | 应用配置、世代、Git 合为一个「部署」页；包、服务、频道、存储、系统信息合为「配置」页 | 它们分别是系统的时间线与同一份 Scheme 的不同视图 |
 | A-06 | 不调用 `blue`，工具自带管线并用 `guix time-machine -C` 锁频道 | 工具面向所有用户，不能依赖个人仓库的脚本 |
 | A-07 | 提权以 polkit 为主（助手、策略、wheel 管理员身份），不可用时应用内密码框加 `sudo -S` 兜底，两条路同一助手同一白名单 | 桌面有认证代理；兜底覆盖无代理与非 Guix 桌面 |
-| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
+| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/switch-generation/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
 | A-09 | 「添加」的落点：四个基础集合永远存在（不存在则自动创建），有集合时弹选择框并预选建议；聚类按频道与分类两级 | 包集合与服务集合就是聚类；目录的 `module` 字段天然给出频道与分类 |
 | A-10 | 添加服务时自动在该集合所在文件头部补 `use-modules`（去重）；包不需要导入 | 模块文件头部的 `use-modules` 就是该文件的聚类声明 |
 | A-11 | 在线目录用 `toys.whereis.social`，只读，24 小时磁盘缓存 | 三类接口在线且字段齐全；Go 侧请求无 CORS 问题 |
@@ -38,7 +38,7 @@
 
 ## A-18 集合类型推断：包集合的锚点
 
-包集合的唯一锚点是 `specifications->packages` / `specifications->manifest`；define 只是分组，不是类型声明。`(append …)` 里的裸字符串与未解析符号，只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 头）且字符串是规格形态（无空格，无 `=`、`/`、`:`）时才算包，否则落字符串清单。
+包集合由规格调用或受限的命名约定识别。复数规格清单、单数 `specification->package` 与包变量的写入规则见 [SPEC §4](SPEC.md)。define 只负责分组。
 
 理由：内核参数与固件这类裸数据混进包集合后，界面会把它们渲染成包卡片，用户在软件页看到 `nowatchdog`。类型判断看锚点与命名约定，不看元素的字面形状。
 
@@ -46,19 +46,21 @@
 
 没有内存暂存层。编辑动作直接写工作树：原子写、写前 sha256 复核、括号检查的纪律不变，只是不再有内存里的中间层。理由：暂存层制造了编辑与整文件操作（重命名、移动服务）之间的双轨语义，连续编辑时的索引漂移是一类修不干净的 bug；用户要的是 git 式的版本管理，不是程序自造的第二种版本管理。
 
-快照历史挂在 `refs/guix-center/history`：每次写入后把受管文件集合经独立索引（`GIT_INDEX_FILE` 指向临时文件）写成 tree，再用 `commit-tree` 挂到链上，机器身份 `Guix Center <guix-center@localhost>`。整条链不进用户分支，`git log` 与 `git status` 零污染；`commit-tree` 不经过用户 hook。挂 ref 而不是挂分支，因为用户不该在 `git log` 里看到机器提交。不引入 jujutsu：外部工具依赖违反核心只依赖标准库的约束，且 jj 不会在文件写入时自动快照。
+快照历史挂在 `refs/guix-center/history`：每次写入后把受管文件集合经独立索引（`GIT_INDEX_FILE` 指向临时文件）写成 tree，用原始字节生成 blob，以 NUL 分隔路径记录，再用 `commit-tree` 挂到链上，机器身份 `Guix Center <guix-center@localhost>`。整条链不进用户分支，`git log` 与 `git status` 零污染；`commit-tree` 不经过用户 hook。快照命令关闭用户 Git hook，更新 ref 时核对读到的旧端点。挂 ref 而不是挂分支，因为用户不该在 `git log` 里看到机器提交。不引入 jujutsu：外部工具依赖违反核心只依赖标准库的约束，且 jj 不会在文件写入时自动快照。
 
 写入前基线保底：快照链末端与当前工作树不一致时（首个编辑之前，或用户在程序外改了文件），先把工作树现状拍成基线快照（首个叫「初始状态」，之后叫「外部改动」）再写入。理由：undo 必须能跨过外部改动回到任意点。
 
-恢复（`App.RestoreTo`）把某个快照的文件逐字节写回工作树：快照没有而当前有的文件删除（它们是该快照之后创建的），恢复本身也入链，因此恢复永远可逆。
+恢复（`App.RestoreTo`）从编辑历史按完整提交号或唯一缩写选择快照。当前模型、链端与目标涉及的文件共同进入写前基线。恢复把目标快照的文件逐字节写回工作树：快照没有而当前有的文件删除（它们是该快照之后创建的），恢复本身也入链，因此恢复永远可逆。
 
 外部修改冲突：写前 sha256 不一致即 `errs.ErrChangedExternally`，编辑不生效，重新加载模型并上报事件；用户在界面外改的字节永远在盘上。
 
-恢复路径与编辑路径的失败语义不同：编辑的基线快照失败降级为事件、编辑照常写入，因为编辑本身合法且原子；恢复的唯一合法性来自链可逆，基线补不进就整个中止（`strictBaseline`），盘上不动一个字节。
+恢复路径与编辑路径的失败语义不同：编辑的基线快照失败降级为事件、编辑照常写入，因为编辑本身合法且原子；恢复的唯一合法性来自链可逆，基线补不进就整个中止，盘上不动一个字节。
 
 多选的位置索引在每次写入后清空：批量勾选键是「集合#序号」，任何增删都会让它漂移到别的条目，匿名服务条目没有稳定身份可重映射。批量移除与批量分类在动手前收齐引用。
 
 配置目录不是 git 仓库时编辑照常可用，打开后弹一次对话框提供 `git init`（只 init 不提交，提交永远是用户的动作）；「暂不」本会话内不再问。
+
+同一 App 内，打开仓库、配置编辑、频道锁写入、Git 文件暂存或丢弃和历史恢复串行。Git 面板显示的每个改动属于生成这份状态的仓库。丢弃受管文件的工作树改动与普通编辑共用基线和写后快照。编辑从取得模型到写盘、快照和重新加载共用这段互斥区间。已有频道锁随每次编辑入链，创建或恢复锁后重新探测仓库路径。
 
 ## A-20 快照链的密钥防线是文档纪律
 
@@ -70,6 +72,18 @@
 
 `(modify-services BASE CLAUSE…)` define 建模为独立集合类型，编辑面是子句而不是条目：`(delete TYPE)` 子句的逆操作是恢复，一键恢复就是从源码删掉这行 delete（最小字节删除），类型回到隐式基准集合，与「在即启用，不在即没有」同一精神；`(TYPE config => VALUE)` 子句的普通记录构造器按服务条目的字段规则内联编辑，非记录形状只读走代码片段。子句形状不在词表内整个 define 拒收：半解析比不解析更危险，界面会漏掉它认不出的子句。
 
-隐式基准（`%base-services`、`%desktop-services`）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：`%base-services` 是静态 list，`desktop-services-for-system` 的 cons* 主体逐参数读取，架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
+隐式基准（`%base-services`、`%desktop-services`）的枚举是只读标注，内容来自 lock commit 匹配的频道 checkout 的静态解析，不跑 Guile：`%base-services` 是静态 list，`desktop-services-for-system` 的 list、cons、cons* 主体逐参数读取。只有 cons 或 cons* 的尾项是 `%base-services` 时才展开基础服务，其他尾项标为未解析。架构条件项标注「条件分支」不求值，simple-service 与模块级变量如实标注身份。理由：内容随频道版本变，求值需要 time-machine 级别的环境，而用户要的是「系统在跑什么」的图景，近似但标注清楚的静态解析比精确但昂贵的求值更适合只读呈现；枚举失败（无 lock、无匹配 checkout）降级为空折叠加如实说明，不阻断加载。
 
-checkout 定位不开 shell：`.git/HEAD` 与 loose/packed refs 手工 walk。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels` / `Repo.Lock`），本机的频道文件在 `source/`。
+频道索引与隐式基准共用 channeldb 的 checkout 根目录。在 Linux 上取当前用户缓存目录下的 `guix/checkouts`，遵循 `XDG_CACHE_HOME`。隐式基准按提交号读取 `.git/HEAD`、松散或打包引用。频道文件的检测认根目录与 `source/` 子目录两处（`Repo.Channels` / `Repo.Lock`），本机的频道文件在 `source/`。
+
+## A-22 文件替换
+
+`internal/atomicfile` 负责在目标目录创建独占临时文件、写完同步并关闭、重命名和失败清理。索引通过编码器流式写入，其余调用方直接提供字节。调用方负责创建目录、指定权限和决定如何处理失败。配置编辑以已打开的仓库目录为根解析目标路径，预检整批目标为普通文件或新路径，沿用既有权限位，新文件取 0600，均受 umask 限制。配置写入的形状、散列与基线检查属于配置和用例层。
+
+## A-23 作业状态归属
+
+App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要、取消函数与终态归属于该 ID。作业面板读取按启动顺序倒排的快照，取消操作携带所显示作业的 ID。插件及普通、特权部署步骤共用此约定。
+
+## A-24 部署在仓库中求值原始入口
+
+本条取代 A-04。System 与独立 Home 的部署计划分别传入仓库中的原始入口。移动或展开配置会改变 `current-filename`、`include` 和 `local-file` 所依赖的源码位置。展开文件供本地检查与待应用文本对比使用。世代对比读取每代实际保存的配置。具体路径见 [SPEC §3.2](SPEC.md#32-打包bundle)。

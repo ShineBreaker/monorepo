@@ -153,7 +153,7 @@ func TestEnsureBaseCollectionsLiteralHomeLayers(t *testing.T) {
 
 func TestCreateCollection(t *testing.T) {
 	m := mustLoad(t, "testdata/repo")
-	changes, id, err := m.createCollectionChanges(Home, Services, "guix", "games", "游戏", "gnu home services games")
+	changes, id, err := m.CreateCollection(Home, Services, "guix", "games", "游戏", "gnu home services games")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestSuggestLanding(t *testing.T) {
 	if landing.Suggested != -1 {
 		t.Errorf("没有集合时 Suggested = %d", landing.Suggested)
 	}
-	if landing.NewTitle != "游戏" || landing.NewCategory != "games" || landing.NewChannel != "guix" {
+	if landing.New == nil || landing.New.Title != "游戏" || landing.New.Category != "games" || landing.New.Channel != "guix" {
 		t.Errorf("新集合建议 = %+v", landing)
 	}
 
@@ -251,7 +251,7 @@ func TestSuggestLanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if landing.Suggested != -1 || landing.NewTitle != "Rust 应用" {
+	if landing.Suggested != -1 || landing.New == nil || landing.New.Title != "Rust 应用" {
 		t.Errorf("Rust 建议 = %+v", landing)
 	}
 
@@ -270,7 +270,7 @@ func TestSuggestLanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if landing.Suggested != -1 || landing.NewTitle != "基础" {
+	if landing.Suggested != -1 || landing.New == nil || landing.New.Title != "基础" {
 		t.Errorf("base 不应匹配 databases: %+v", landing)
 	}
 }
@@ -289,5 +289,49 @@ func TestCategoryTableCoversServiceModules(t *testing.T) {
 		if got := categoryTitle(category); got != want {
 			t.Errorf("categoryTitle(%q) = %q, want %q", category, got, want)
 		}
+	}
+}
+
+func TestFirstSystemPackageCollection(t *testing.T) {
+	for _, tc := range []struct {
+		field  string
+		refuse bool
+	}{
+		{"", false}, {"(inherit other-os)", true}, {"(packages x) (packages y)", true},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir+"/config.scm", "(use-modules (gnu))\n(operating-system (host-name \"keep\") "+tc.field+")\n")
+			m := mustLoad(t, dir)
+			changes, id, err := m.CreateCollection(System, Packages, "guix", "tools", "工具", "")
+			if tc.refuse {
+				if !errors.Is(err, errs.ErrUnsupportedShape) || len(changes) != 0 {
+					t.Fatalf("changes=%v, err=%v", changes, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(m.Repo, changes, nil); err != nil {
+				t.Fatal(err)
+			}
+			m = mustLoad(t, dir)
+			entry := string(m.Files["config.scm"].Data)
+			if strings.Index(entry, "(load ") > strings.Index(entry, "(operating-system") || !strings.Contains(entry, "(host-name \"keep\")") || !strings.Contains(entry, "(packages (append %tools-packages (@ (gnu system) %base-packages)))") {
+				t.Fatal(entry)
+			}
+			changes, err = m.AddPackage(id, "ripgrep")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(m.Repo, changes, nil); err != nil {
+				t.Fatal(err)
+			}
+			c, err := mustLoad(t, dir).Collection(id)
+			if err != nil || len(c.Items) != 1 || c.Items[0].Value != "ripgrep" {
+				t.Fatalf("collection=%v, err=%v", c, err)
+			}
+		})
 	}
 }

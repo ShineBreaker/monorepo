@@ -6,6 +6,7 @@ package config
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -102,5 +103,36 @@ func TestSetCollectionDocMissing(t *testing.T) {
 	_, err := m.SetCollectionDoc("modules/system/kernel.scm#%missing", "x", "")
 	if err == nil || !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("未知集合应报 ErrNotFound，得到: %v", err)
+	}
+}
+
+func TestDefinitionAndItemCommentOwnership(t *testing.T) {
+	const prefix = "(define other 1) ;; belongs to other\n;;; Heading\n\n"
+	const body = "(define-public %demo-packages (list a b))"
+	const id = "config.scm#%demo-packages"
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "config.scm"), prefix+"  ;; doc\n  "+body+"\n")
+	m := mustLoad(t, root)
+	snippet, err := m.SourceSnippet(id)
+	if err != nil || snippet != ";; doc\n  "+body+"\n" {
+		t.Fatalf("snippet: %q, %v", snippet, err)
+	}
+	changes, err := m.ReplaceSnippet(id, strings.Replace(snippet, "list a b", "list a b c", 1))
+	if err != nil || string(changes[0].New) != prefix+"  ;; doc\n  "+strings.Replace(body, "list a b", "list a b c", 1)+"\n" {
+		t.Fatalf("replace: %v, %v", changes, err)
+	}
+	changes, err = m.SetCollectionDoc(id, "new", "body")
+	if err != nil || string(changes[0].New) != prefix+"  ;; new\n  ;; body\n  "+body+"\n" {
+		t.Fatalf("doc indent: %v, %v", changes, err)
+	}
+	for _, lines := range [][]string{{"first", "", "last"}, {"replacement"}, nil} {
+		changes, err = m.SetItemDoc(id, 1, lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAndReload(t, m, changes)
+		if got := m.ItemDoc(id, 1); got != strings.Join(lines, "\n") {
+			t.Fatalf("read back %q", got)
+		}
 	}
 }

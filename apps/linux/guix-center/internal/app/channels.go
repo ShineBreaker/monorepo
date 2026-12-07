@@ -6,10 +6,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
+	"io"
+	"os"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -29,13 +32,9 @@ func (a *App) PullChannels() (string, error) {
 		return "", fmt.Errorf("仓库没有 channels.scm: %w", errs.ErrNotFound)
 	}
 	argv := []string{guixstate.GuixPath(), "pull", "-C", repo.Channels}
-	return a.start("更新频道", false, func(ctx context.Context) error {
-		out, err := a.deployRunner().Run(ctx, "更新频道", repo.Root, argv)
-		if err := firstErr(err, out.Err); err != nil {
+	return a.start("更新频道", false, func(ctx context.Context, out io.Writer) error {
+		if _, err := deploy.RunCommand(ctx, a.deployRunner(out, repo.Root), false, "更新频道", repo.Root, argv); err != nil {
 			return err
-		}
-		if out.ExitCode != 0 {
-			return fmt.Errorf("guix pull 退出码 %d", out.ExitCode)
 		}
 		a.GitStatus()
 		return nil
@@ -49,6 +48,8 @@ func (a *App) PullChannels() (string, error) {
 // lock against: the describe would capture the user's current guix, which
 // the lock is supposed to replace.
 func (a *App) LockChannels() error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	repo := a.Repo()
 	if repo == nil {
 		return errs.ErrNotFound
@@ -60,38 +61,30 @@ func (a *App) LockChannels() error {
 	if rel == "" {
 		rel = "channel.lock"
 	}
-	return a.startSync("锁定频道", func(ctx context.Context) error {
-		out, result, err := a.runner.Run(ctx, exec.Job{
+	old, err := os.ReadFile(repo.Abs(rel))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return a.beginJob("锁定频道", false).run(func(ctx context.Context, _ io.Writer) error {
+		out, _, err := a.runner.Run(ctx, exec.Job{
 			Title: "锁定频道",
 			Dir:   repo.Root,
 			Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
 		})
-		if err := firstErr(err, result.Err); err != nil {
+		if err != nil {
 			return err
 		}
-		if result.ExitCode != 0 {
-			return fmt.Errorf("guix describe 退出码 %d", result.ExitCode)
-		}
-		if len(out) == 0 {
-			return fmt.Errorf("guix describe 输出为空: %w", errs.ErrValidation)
+		if _, err := guixstate.ParseChannelLock(out); err != nil {
+			return fmt.Errorf("guix describe 的频道锁无效: %w", err)
 		}
 		m := a.Model()
 		if m == nil {
 			return errs.ErrNotFound
 		}
-		abs := repo.Abs(rel)
-		files := snapshotFilesOf(m, nil)
-		// 锁文件不在模型里：快照必须额外带上它，否则撤销锁更新恢复不了旧锁。
-		if !slices.Contains(files, rel) {
-			files = append(files, rel)
-			slices.Sort(files)
+		if err := a.writeChanges(m, []config.Change{{File: rel, Old: old, New: out, Summary: "锁定频道"}}); err != nil {
+			return err
 		}
-		a.ensureBaseline(m, files)
-		if err := writeFileAtomic(abs, out); err != nil {
-			return fmt.Errorf("写入 %s: %w", rel, err)
-		}
-		a.snapshotAfterWrite(m, files, []config.Change{{File: rel, Summary: "锁定频道"}})
-		a.GitStatus()
+		a.RefreshIndexes()
 		return nil
 	})
 }
@@ -99,29 +92,9 @@ func (a *App) LockChannels() error {
 // LocateUpdate runs guix locate --update: the locate database refreshes so
 // the file search finds freshly installed files. Per-user, unprivileged.
 func (a *App) LocateUpdate() (string, error) {
-	return a.start("更新 locate 数据库", false, func(ctx context.Context) error {
-		out, err := a.deployRunner().Run(ctx, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
-		if err := firstErr(err, out.Err); err != nil {
-			return err
-		}
-		if out.ExitCode != 0 {
-			return fmt.Errorf("guix locate 退出码 %d", out.ExitCode)
-		}
-		return nil
+	root := a.Plan().Dir
+	return a.start("更新 locate 数据库", false, func(ctx context.Context, out io.Writer) error {
+		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
+		return err
 	}), nil
-}
-
-// startSync runs fn on a goroutine like start but returns after it ends.
-// Short actions whose result is a file write use it: the caller gets the
-// real error instead of a fire-and-forget job id.
-func (a *App) startSync(title string, fn func(ctx context.Context) error) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	j := a.startJob(title, false, cancel)
-	err := fn(ctx)
-	state := "done"
-	if err != nil {
-		state = "failed"
-	}
-	a.finishJob(j, state, err, "")
-	return err
 }

@@ -464,11 +464,11 @@ func (msgs Messages) AddService() string {
 	return Catalog.Format(msgs.locale, "addService", nil)
 }
 
-// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
 // in the language the app shows.
 func AddServiceHint() string { return In(i18n.Locale()).AddServiceHint() }
 
-// AddServiceHint says "来自在线目录。需要新频道时会先询问是否添加；需要的模块导入会自动补上。"
+// AddServiceHint says "搜索本地频道里的服务，添加时同时导入服务模块。"
 // in the language of msgs.
 func (msgs Messages) AddServiceHint() string {
 	return Catalog.Format(msgs.locale, "addServiceHint", nil)
@@ -714,16 +714,6 @@ func (msgs Messages) CatalogInstalled() string {
 	return Catalog.Format(msgs.locale, "catalogInstalled", nil)
 }
 
-// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
-// in the language the app shows.
-func ChannelBehind(n int) string { return In(i18n.Locale()).ChannelBehind(n) }
-
-// ChannelBehind says "{n, plural, other {频道落后 # 个提交}}"
-// in the language of msgs.
-func (msgs Messages) ChannelBehind(n int) string {
-	return Catalog.Format(msgs.locale, "channelBehind", map[string]any{"n": n})
-}
-
 // ChannelLockedIn says "锁定于 {commit}"
 // in the language the app shows.
 func ChannelLockedIn(commit string) string { return In(i18n.Locale()).ChannelLockedIn(commit) }
@@ -732,6 +722,26 @@ func ChannelLockedIn(commit string) string { return In(i18n.Locale()).ChannelLoc
 // in the language of msgs.
 func (msgs Messages) ChannelLockedIn(commit string) string {
 	return Catalog.Format(msgs.locale, "channelLockedIn", map[string]any{"commit": commit})
+}
+
+// DiscoverChannels says "查找频道"
+// in the language the app shows.
+func DiscoverChannels() string { return In(i18n.Locale()).DiscoverChannels() }
+
+// DiscoverChannels says "查找频道"
+// in the language of msgs.
+func (msgs Messages) DiscoverChannels() string {
+	return Catalog.Format(msgs.locale, "discoverChannels", nil)
+}
+
+// ChannelSearchEmpty says "没有匹配的频道。"
+// in the language the app shows.
+func ChannelSearchEmpty() string { return In(i18n.Locale()).ChannelSearchEmpty() }
+
+// ChannelSearchEmpty says "没有匹配的频道。"
+// in the language of msgs.
+func (msgs Messages) ChannelSearchEmpty() string {
+	return Catalog.Format(msgs.locale, "channelSearchEmpty", nil)
 }
 
 // ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
@@ -902,6 +912,16 @@ func DocTitlePlaceholder() string { return In(i18n.Locale()).DocTitlePlaceholder
 // in the language of msgs.
 func (msgs Messages) DocTitlePlaceholder() string {
 	return Catalog.Format(msgs.locale, "docTitlePlaceholder", nil)
+}
+
+// GuixRevisionDiffers says "Guix 提交与频道锁不同"
+// in the language the app shows.
+func GuixRevisionDiffers() string { return In(i18n.Locale()).GuixRevisionDiffers() }
+
+// GuixRevisionDiffers says "Guix 提交与频道锁不同"
+// in the language of msgs.
+func (msgs Messages) GuixRevisionDiffers() string {
+	return Catalog.Format(msgs.locale, "guixRevisionDiffers", nil)
 }
 
 // ItemDocTitle says "条目注释"
@@ -1788,14 +1808,94 @@ func (msgs Messages) GetAppsEmpty() string {
 	return Catalog.Format(msgs.locale, "getAppsEmpty", nil)
 }
 
-// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
 // in the language the app shows.
 func GetAppsHint() string { return In(i18n.Locale()).GetAppsHint() }
 
-// GetAppsHint says "搜索在线目录里的软件包，点“添加”就进入配置；下一步在“部署”里应用。"
+// GetAppsHint says "搜索本地频道里的软件包，点击添加即可写入配置。"
 // in the language of msgs.
 func (msgs Messages) GetAppsHint() string {
 	return Catalog.Format(msgs.locale, "getAppsHint", nil)
+}
+
+// GitIndexDiff says "暂存区差异"
+// in the language the app shows.
+func GitIndexDiff() string { return In(i18n.Locale()).GitIndexDiff() }
+
+// GitIndexDiff says "暂存区差异"
+// in the language of msgs.
+func (msgs Messages) GitIndexDiff() string {
+	return Catalog.Format(msgs.locale, "gitIndexDiff", nil)
+}
+
+// GitWorktreeDiff says "工作树差异"
+// in the language the app shows.
+func GitWorktreeDiff() string { return In(i18n.Locale()).GitWorktreeDiff() }
+
+// GitWorktreeDiff says "工作树差异"
+// in the language of msgs.
+func (msgs Messages) GitWorktreeDiff() string {
+	return Catalog.Format(msgs.locale, "gitWorktreeDiff", nil)
+}
+
+// GitStage says "暂存"
+// in the language the app shows.
+func GitStage() string { return In(i18n.Locale()).GitStage() }
+
+// GitStage says "暂存"
+// in the language of msgs.
+func (msgs Messages) GitStage() string {
+	return Catalog.Format(msgs.locale, "gitStage", nil)
+}
+
+// GitUnstage says "取消暂存"
+// in the language the app shows.
+func GitUnstage() string { return In(i18n.Locale()).GitUnstage() }
+
+// GitUnstage says "取消暂存"
+// in the language of msgs.
+func (msgs Messages) GitUnstage() string {
+	return Catalog.Format(msgs.locale, "gitUnstage", nil)
+}
+
+// GitClose says "关闭"
+// in the language the app shows.
+func GitClose() string { return In(i18n.Locale()).GitClose() }
+
+// GitClose says "关闭"
+// in the language of msgs.
+func (msgs Messages) GitClose() string {
+	return Catalog.Format(msgs.locale, "gitClose", nil)
+}
+
+// GitDiffLoading says "正在读取改动…"
+// in the language the app shows.
+func GitDiffLoading() string { return In(i18n.Locale()).GitDiffLoading() }
+
+// GitDiffLoading says "正在读取改动…"
+// in the language of msgs.
+func (msgs Messages) GitDiffLoading() string {
+	return Catalog.Format(msgs.locale, "gitDiffLoading", nil)
+}
+
+// GitDiscardConfirm says "从暂存区恢复"
+// in the language the app shows.
+func GitDiscardConfirm() string { return In(i18n.Locale()).GitDiscardConfirm() }
+
+// GitDiscardConfirm says "从暂存区恢复"
+// in the language of msgs.
+func (msgs Messages) GitDiscardConfirm() string {
+	return Catalog.Format(msgs.locale, "gitDiscardConfirm", nil)
+}
+
+// GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
+// in the language the app shows.
+func GitDiscardMessage(path string) string { return In(i18n.Locale()).GitDiscardMessage(path) }
+
+// GitDiscardMessage says "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。"
+// in the language of msgs.
+func (msgs Messages) GitDiscardMessage(path string) string {
+	return Catalog.Format(msgs.locale, "gitDiscardMessage", map[string]any{"path": path})
 }
 
 // GitClean says "工作区是干净的。"
@@ -2062,6 +2162,26 @@ func KindName(id string) string { return In(i18n.Locale()).KindName(id) }
 // in the language of msgs.
 func (msgs Messages) KindName(id string) string {
 	return Catalog.Format(msgs.locale, "kindName", map[string]any{"id": id})
+}
+
+// LandingCreate says "新建集合 · {name}"
+// in the language the app shows.
+func LandingCreate(name string) string { return In(i18n.Locale()).LandingCreate(name) }
+
+// LandingCreate says "新建集合 · {name}"
+// in the language of msgs.
+func (msgs Messages) LandingCreate(name string) string {
+	return Catalog.Format(msgs.locale, "landingCreate", map[string]any{"name": name})
+}
+
+// NoLanding says "这项结果没有可用的目标集合。"
+// in the language the app shows.
+func NoLanding() string { return In(i18n.Locale()).NoLanding() }
+
+// NoLanding says "这项结果没有可用的目标集合。"
+// in the language of msgs.
+func (msgs Messages) NoLanding() string {
+	return Catalog.Format(msgs.locale, "noLanding", nil)
 }
 
 // LandingHint says "把 {name} 加到哪个集合？"
@@ -3044,6 +3164,18 @@ func SectionStore() string { return In(i18n.Locale()).SectionStore() }
 // in the language of msgs.
 func (msgs Messages) SectionStore() string {
 	return Catalog.Format(msgs.locale, "sectionStore", nil)
+}
+
+// ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
+// in the language the app shows.
+func ComputedServiceSource(file string, line int) string {
+	return In(i18n.Locale()).ComputedServiceSource(file, line)
+}
+
+// ComputedServiceSource says "计算得到的服务表达式 · {file} 第 {line} 行"
+// in the language of msgs.
+func (msgs Messages) ComputedServiceSource(file string, line int) string {
+	return Catalog.Format(msgs.locale, "computedServiceSource", map[string]any{"file": file, "line": line})
 }
 
 // ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"

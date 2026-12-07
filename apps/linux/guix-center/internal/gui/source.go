@@ -7,12 +7,9 @@ package gui
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -23,7 +20,6 @@ import (
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/gui/tzdata"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
-	"github.com/shinebreaker/guix-center/internal/icons"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -35,90 +31,48 @@ import (
 type AppSource struct {
 	App *app.App
 
-	iconLookup *icons.Lookup
-	iconCache  *iconCache
+	iconCache *packageIcons
 }
 
-// iconCache 是图标解析结果的共享缓存：本地解析在主线程，网络图标
-// 在后台 goroutine 写入，全部经一把锁。图标解码是计算不是平台调用，
-// 在后台做不违反 MyGo 的线程纪律。
-type iconCache struct {
-	mu       sync.Mutex
-	images   map[string]ui.ImageSource
-	origins  map[string]string
-	fetching map[string]bool
-}
-
-func newIconCache() *iconCache {
-	return &iconCache{images: map[string]ui.ImageSource{}, origins: map[string]string{}, fetching: map[string]bool{}}
-}
-
-// NewAppSource makes the adapter and opens the remembered repository.
+// NewAppSource adapts the app state and publishes completed icon loads.
 func NewAppSource(a *app.App) *AppSource {
-	// 仓库由 main.go 后台 Open；这里不重复触发。
-	return &AppSource{App: a, iconLookup: icons.New(), iconCache: newIconCache()}
+	return &AppSource{App: a, iconCache: newPackageIcons(a.EmitSnapshotReady)}
 }
 
 func (s AppSource) Overview() Overview {
 	var ov Overview
-	ov.RepoPath = s.App.Settings().RepoPath
+	var locked string
+	if m := s.App.Model(); m != nil {
+		ov.RepoPath = m.Repo.Root
+		locked = guixstate.ChannelRevision(m.LockedChannels, "guix")
+		ov.ChannelLocked = short(locked)
+	}
 	snap := s.App.Snapshot()
 	if snap != nil {
-		if len(snap.System) > 0 {
-			g := snap.System[0]
+		current := guixstate.ChannelRevision(snap.Channels, "guix")
+		ov.ChannelCurrent = short(current)
+		ov.GuixRevisionDiffers = current != "" && locked != "" && !strings.EqualFold(current, locked)
+		if g, ok := snap.CurrentGeneration(guixstate.System); ok {
 			ov.SystemNumber, ov.SystemTime, ov.SystemLabel = g.Number, g.Time, g.Label
-			ov.ChannelLocked = short(guixCommit(g.Channels))
 		}
-		if len(snap.Home) > 0 {
-			ov.HomeNumber, ov.HomeTime = snap.Home[0].Number, snap.Home[0].Time
+		if g, ok := snap.CurrentGeneration(guixstate.Home); ok {
+			ov.HomeNumber, ov.HomeTime = g.Number, g.Time
 		}
-		ov.ChannelCurrent = short(guixCommit(snap.Channels))
 		ov.FreeBytes = snap.FreeBytes
-		if c, l := commitOf(snap.Channels, "guix"), ""; len(snap.System) > 0 {
-			l = commitOf(snap.System[0].Channels, "guix")
-			if c != "" && l != "" && c != l {
-				ov.ChannelBehind = 1 // the exact count needs the git log; "behind" is enough for the badge
-			}
-		}
 	}
-	for _, e := range s.App.GitStatusEntries() {
-		if strings.HasPrefix(e.Path, "tmp/") {
-			continue
-		}
-		ov.Uncommitted++
-	}
+	git := s.GitState()
+	ov.Uncommitted, ov.RepoBranch = len(git.Entries), git.Branch
 	p := s.App.Pending()
-	if !p.SystemSame && p.SystemDiff != "" {
+	if p.System.Changed() {
 		ov.PendingCount++
 	}
-	if !p.HomeSame && p.HomeDiff != "" {
+	if p.Home.Changed() {
 		ov.PendingCount++
-	}
-	if ov.Uncommitted > 0 || s.App.GitBranch() != "" {
-		ov.RepoBranch = s.App.GitBranch()
 	}
 	for _, j := range s.App.Jobs() {
-		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: time.Now(), Detail: strings.Join(lastN(j.Lines, 1), "")})
+		ov.Jobs = append(ov.Jobs, RecentJob{Title: j.Title, State: j.State, When: j.StartedAt, Detail: lastLine(j.Lines)})
 	}
 	return ov
-}
-
-func guixCommit(channels []guixstate.ChannelCommit) string {
-	for _, ch := range channels {
-		if ch.Name == "guix" {
-			return short(ch.Commit)
-		}
-	}
-	return ""
-}
-
-func commitOf(channels []guixstate.ChannelCommit, name string) string {
-	for _, ch := range channels {
-		if ch.Name == name {
-			return ch.Commit
-		}
-	}
-	return ""
 }
 
 func short(commit string) string {
@@ -128,38 +82,23 @@ func short(commit string) string {
 	return commit
 }
 
-func lastN(lines []string, n int) []string {
-	if len(lines) <= n {
-		return lines
+func lastLine(lines []string) string {
+	if len(lines) == 0 {
+		return ""
 	}
-	return lines[len(lines)-n:]
+	return lines[len(lines)-1]
 }
 
 // Snapshots 投影编辑历史链。
-func (s AppSource) Snapshots() ([]SnapshotEntry, error) {
-	entries, err := s.App.Snapshots()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SnapshotEntry, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, SnapshotEntry{Hash: e.Hash, Subject: e.Subject, When: e.When})
-	}
-	return out, nil
+func (s AppSource) Snapshots() ([]deploy.Commit, error) {
+	return s.App.Snapshots()
 }
 
 // RestoreTo 恢复到编辑历史链的一个点。
 func (s AppSource) RestoreTo(hash string) error { return s.App.RestoreTo(hash) }
 
-func (s AppSource) History(layer string) []HistoryRow {
-	snap := s.App.Snapshot()
-	if snap == nil {
-		return nil
-	}
-	gens := snap.System
-	if layer == "home" {
-		gens = snap.Home
-	}
+func (s AppSource) History(layer guixstate.Layer) []HistoryRow {
+	gens := s.App.Snapshot().GenerationsOf(layer)
 	rows := make([]HistoryRow, 0, len(gens))
 	for _, g := range gens {
 		parts := make([]string, 0, len(g.Channels))
@@ -183,17 +122,14 @@ func (s AppSource) Channels() []ChannelRow {
 	return rows
 }
 
-func (s AppSource) Changes() []ChangeEntry {
-	entries := s.App.GitStatusEntries()
-	out := make([]ChangeEntry, 0, len(entries))
-	for _, e := range entries {
-		// tmp/ 是打包产物的家，不是用户的改动。
-		if strings.HasPrefix(e.Path, "tmp/") {
-			continue
-		}
-		out = append(out, ChangeEntry{Path: e.Path, Staged: e.Staged, Unstaged: e.Unstaged, Untracked: e.Untracked})
-	}
-	return out
+func (s AppSource) GitState() app.GitState {
+	state := s.App.GitState()
+	// Untracked bundle output is operational. Tracked changes are visible
+	// even under tmp/ because a commit includes every staged path.
+	state.Entries = slices.DeleteFunc(state.Entries, func(e deploy.GitStatusEntry) bool {
+		return e.Untracked && strings.HasPrefix(e.Path, "tmp/")
+	})
+	return state
 }
 
 func (s AppSource) Collections() []Collection {
@@ -234,7 +170,7 @@ func collectionVisible(col config.Collection) bool {
 		if _, ok := serviceCoverage(col); !ok {
 			return true // no per-entry data: the aggregate is the only view
 		}
-		return residualServiceCount(col) > 0
+		return residualServiceCount(col) > 0 || len(col.Expressions) > 0
 	}
 	if col.IsAssembly && col.AssemblyCovered {
 		return false
@@ -278,6 +214,17 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
 	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), File: col.File, Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	for _, expr := range col.Expressions {
+		if m == nil {
+			break
+		}
+		f := m.Files[expr.File]
+		if f == nil || f.Src == nil {
+			continue
+		}
+		line, _ := f.Src.LineCol(expr.Node.Start)
+		vm.Expressions = append(vm.Expressions, sourceExpression{file: expr.File, line: line, text: string(f.Data[expr.Node.Start:expr.Node.End]), collectionID: expr.CollectionID})
+	}
 	if col.Modify != nil {
 		spec := &ModifySpec{Base: col.Modify.Base}
 		for i, clause := range col.Modify.Clauses {
@@ -335,26 +282,22 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		}
 		vm.FileSystems = entries
 	case config.Services:
-		toggles := toggleIDsOf(m, col)
+		toggles := make(map[*sexp.Node]string)
+		if m != nil {
+			for _, tg := range m.Toggles {
+				toggles[tg.Node] = tg.ID
+			}
+		}
 		vm.Groups = groupsOf(col, func(i int) Item {
 			n := col.Services[i]
-			name := serviceHead(n)
-			display := strings.TrimSuffix(name, "-service-type")
-			on := !commented(n)
-			// toggle 的 target 是模型 serviceTarget 的口径：service 取类型名，
-			// simple-service 取实例名；serviceHead 为了展示拼了两者，不能当键。
-			key := name
-			note := ""
-			if idx := strings.Index(name, " ("); idx > 0 {
-				key = name[:idx]
-				display = key
-				// simple-service 的类型名放小字注记，主文本只留实例名。
-				note = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(name[idx+2:], "("), ")"), "-service-type")
-			}
-			if d := descriptorOf(m, key); d != "" {
-				note = d
-			}
+			key := config.ServiceInstanceName(n)
 			typeName := config.ServiceTypeName(n)
+			display, note := key, ""
+			if n.Head() == "service" {
+				display = strings.TrimSuffix(key, "-service-type")
+			} else {
+				note = strings.TrimSuffix(typeName, "-service-type")
+			}
 			if typeName == "" {
 				// 环境级集合里的条目可能只是 %networking-services 这类变量名。
 				typeName = n.Text
@@ -368,7 +311,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 			// A bare entry is expandable too: it runs on the schema defaults,
 			// or explains that the channel index has no schema for it.
 			hasFields := len(forms) >= 3 || bare
-			return Item{Text: display, Note: note, On: on, ToggleID: toggles[key], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
+			return Item{Text: display, Note: note, On: true, ToggleID: toggles[n], Domain: s.domainOf(col, typeName, origin), OriginFile: origin, HasFields: hasFields, Bare: bare}
 		}, len(col.Services), s.App.ItemDoc)
 	}
 	if covered, ok := serviceCoverage(col); ok {
@@ -518,90 +461,6 @@ func installedNames(snap *guixstate.Snapshot) map[string]string {
 	return out
 }
 
-// serviceHead 是服务条目的类型名：(service openssh-service-type …)
-// 取第二个元素；simple-service 之类取头加名字。
-func serviceHead(n *sexp.Node) string {
-	forms := n.Forms()
-	if len(forms) >= 2 && forms[0].Text == "service" {
-		return forms[1].Text
-	}
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return unquoteSymbol(forms[1]) + " (" + forms[2].Text + ")"
-	}
-	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
-		return unquoteSymbol(forms[1]) + " (udev-rules-service)"
-	}
-	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
-		if v, ok := forms[1].Value(); ok {
-			return v + " (extra-special-file)"
-		}
-	}
-	return n.Head()
-}
-
-// serviceKey 是条目在模型字段路径里的键：service 取类型名，
-// simple-service 取实例名（与 config.serviceTarget 同口径）。
-func serviceKey(n *sexp.Node) string {
-	forms := n.Forms()
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return unquoteSymbol(forms[1])
-	}
-	if len(forms) >= 3 && forms[0].Text == "udev-rules-service" {
-		return unquoteSymbol(forms[1])
-	}
-	if len(forms) >= 2 && forms[0].Text == "service" {
-		return forms[1].Text
-	}
-	if len(forms) >= 2 && forms[0].Text == "extra-special-file" {
-		if v, ok := forms[1].Value(); ok {
-			return v
-		}
-	}
-	return n.Head()
-}
-
-// schemaTypeOf 是查 schema 用的类型名：simple-service 的 schema 属于它
-// 扩展的目标类型（home-shepherd-service-type 无 schema，退回配置字段），
-// 普通 service 就是它自己的类型名。
-func schemaTypeOf(n *sexp.Node, key string) string {
-	forms := n.Forms()
-	if len(forms) >= 3 && forms[0].Text == "simple-service" {
-		return forms[2].Text
-	}
-	return key
-}
-
-// unquoteSymbol 取 'name 这类 quote 节点里的符号原文。
-func unquoteSymbol(n *sexp.Node) string {
-	if n.Kind == sexp.Quote && len(n.Children) == 1 {
-		return n.Children[0].Text
-	}
-	return n.Text
-}
-
-// commented reports whether a service entry is out; the model lists only
-// the entries that are in, so this is false until toggles are linked to
-// their collections.
-func commented(_ *sexp.Node) bool { return false }
-
-func descriptorOf(_ *config.Model, _ string) string { return "" }
-
-// toggleIDsOf maps service type names to the model's toggle ids of one
-// collection's file.
-func toggleIDsOf(m *config.Model, col config.Collection) map[string]string {
-	out := map[string]string{}
-	if m == nil {
-		return out
-	}
-	for _, tg := range m.Toggles {
-		if strings.HasPrefix(tg.ID, col.File+"#") || strings.HasPrefix(tg.ID, "config.scm#") {
-			if tg.Target != "" {
-				out[tg.Target] = tg.ID
-			}
-		}
-	}
-	return out
-}
 func orDefault(s, fallback string) string {
 	if s == "" {
 		return fallback
@@ -894,14 +753,8 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 	if query == "" {
 		return nil
 	}
-	inConfig := s.inConfigSet()
+	inConfig := s.inConfigSet(kind)
 	installed := installedNames(s.App.Snapshot())
-	if kind == "channels" {
-		for _, r := range s.App.LastChannels().Items {
-			out = append(out, CatalogResult{Name: r.Name, Version: short(r.Commit), Synopsis: r.URL, Channel: r.Name, Snippet: r.SubscriptionSnippet, Added: inConfig[r.Name]})
-		}
-		return out
-	}
 	for _, hit := range s.App.SearchLocal(kind, query) {
 		if hit.Package != nil {
 			p := hit.Package
@@ -916,36 +769,35 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 			name := sv.Name + "-service-type"
 			out = append(out, CatalogResult{
 				Name: name, Synopsis: "", Channel: sv.Channel, Module: sv.Module,
-				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[sv.Name] || inConfig[name],
+				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[name],
 			})
 		}
 	}
 	return out
 }
 
-func (s AppSource) inConfigSet() map[string]bool {
+func (s AppSource) inConfigSet(kind string) map[string]bool {
 	m := s.App.Model()
 	out := map[string]bool{}
 	if m == nil {
 		return out
 	}
 	for _, col := range m.Collections {
+		if string(col.Kind) != kind {
+			continue
+		}
 		for _, it := range col.Items {
 			out[it.Value] = true
 		}
 		for _, sv := range col.Services {
-			name := strings.TrimSuffix(serviceHead(sv), "-service-type")
-			out[name] = true
+			if sv.Head() == "service" {
+				out[config.ServiceTypeName(sv)] = true
+			}
 		}
-	}
-	for _, ch := range m.Channels {
-		out[ch.Name] = true
 	}
 	return out
 }
 
-// Jobs lists the session's jobs as the strip shows them, newest first.
-// PackageIcon 是这个包的应用图标（freedesktop 查找链），nil 时用通用图标。
 // ItemDoc 是这个条目上方的注释块文本。
 func (s AppSource) ItemDoc(collID string, index int) string {
 	return s.App.ItemDoc(collID, index)
@@ -956,81 +808,13 @@ func (s AppSource) PackageIcon(name string) ui.ImageSource {
 	return src
 }
 
-// PackageIconInfo 是 PackageIcon 加来源说明：本地解析命中时说明哪条链，
-// 落空时后台尝试从上游主页取 favicon，取到后下次刷新即是本地缓存文件。
+// PackageIconInfo returns the decoded icon and its source when the worker is ready.
 func (s AppSource) PackageIconInfo(name string) (ui.ImageSource, string) {
 	if s.iconCache == nil {
 		return nil, ""
 	}
-	s.iconCache.mu.Lock()
-	src, cached := s.iconCache.images[name]
-	origin := s.iconCache.origins[name]
-	s.iconCache.mu.Unlock()
-	if cached {
-		return src, origin
-	}
-	hit := s.iconLookup.Lookup(name)
-	if hit.Path != "" {
-		if data, err := os.ReadFile(hit.Path); err == nil {
-			if decoded, err := ui.DecodeImage(data); err == nil {
-				src = decoded
-			}
-		}
-		s.iconCache.mu.Lock()
-		s.iconCache.images[name] = src // nil 也缓存，避免每帧重查
-		s.iconCache.origins[name] = hit.Origin
-		s.iconCache.mu.Unlock()
-		return src, hit.Origin
-	}
-	s.tryFetchIcon(name)
-	return nil, ""
-}
-
-// tryFetchIcon 后台为包取网络图标，只在频道索引给了主页时进行。
-// 取不到时负缓存落盘，不重复打网络；取到后写入缓存，下一帧生效。
-func (s AppSource) tryFetchIcon(name string) {
-	s.iconCache.mu.Lock()
-	if s.iconCache.fetching[name] {
-		s.iconCache.mu.Unlock()
-		return
-	}
-	s.iconCache.mu.Unlock()
-	home := ""
-	if p, ok := channeldb.LookupPackage(s.App.Indexes(), name); ok {
-		home = p.HomePage
-	}
-	if home == "" {
-		return
-	}
-	s.iconCache.mu.Lock()
-	s.iconCache.fetching[name] = true
-	s.iconCache.mu.Unlock()
-	dir, err := channeldb.DefaultCacheDir()
-	if err != nil {
-		return
-	}
-	go func() {
-		path := icons.FetchFavicon(home, dir)
-		if path == "" {
-			return
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return
-		}
-		decoded, err := ui.DecodeImage(data)
-		if err != nil {
-			return
-		}
-		s.iconCache.mu.Lock()
-		s.iconCache.images[name] = decoded
-		s.iconCache.origins[name] = "网络图标 " + home + "/favicon.ico"
-		s.iconCache.mu.Unlock()
-		// 图标到位是界面状态变化：经应用层的事件通道让窗口重绘，
-		// 不等用户刷新。SnapshotReady 语义上是「界面依赖的快照变了」，
-		// 页面本来就会因它整页重建。
-		s.App.EmitSnapshotReady()
-	}()
+	dir, _ := channeldb.DefaultCacheDir()
+	return s.iconCache.get(name, s.App.Indexes(), dir)
 }
 
 // PackageSynopsis 是这个包在频道索引里的一句简述，没有时为空。
@@ -1043,16 +827,13 @@ func (s AppSource) PackageSynopsis(name string) string {
 
 // PackageDetails 是频道索引里这个包的元数据；索引未覆盖时退回本机已装信息。
 func (s AppSource) PackageDetails(name string) *PackageInfo {
-	for _, hit := range s.App.SearchLocal("packages", name) {
-		if hit.Package != nil && hit.Package.Name == name {
-			p := hit.Package
-			return &PackageInfo{
-				Name: p.Name, Version: p.Version, Channel: p.Channel, Module: p.Module,
-				Location: p.Location, HomePage: p.HomePage, License: p.License,
-				BuildSystem: p.BuildSystem, Inputs: p.Inputs,
-				Synopsis:    catalog.StripTexinfo(p.Synopsis),
-				Description: catalog.StripTexinfo(p.Description),
-			}
+	if p, ok := channeldb.LookupPackage(s.App.Indexes(), name); ok {
+		return &PackageInfo{
+			Name: p.Name, Version: p.Version, Channel: p.Channel, Module: p.Module,
+			Location: p.Location, HomePage: p.HomePage, License: p.License,
+			BuildSystem: p.BuildSystem, Inputs: p.Inputs,
+			Synopsis:    catalog.StripTexinfo(p.Synopsis),
+			Description: catalog.StripTexinfo(p.Description),
 		}
 	}
 	snap := s.App.Snapshot()
@@ -1069,24 +850,8 @@ func (s AppSource) PackageDetails(name string) *PackageInfo {
 	return nil
 }
 
-// SuggestLanding 实现 LandingQuerier：把模型的落点建议转成对话框选项。
-func (s AppSource) SuggestLanding(kind, module string) ([]LandingOption, int, error) {
-	k := config.Packages
-	if kind == "services" {
-		k = config.Services
-	}
-	landing, err := s.App.Landing(k, module)
-	if err != nil {
-		return nil, -1, err
-	}
-	options := make([]LandingOption, len(landing.Options))
-	for i, o := range landing.Options {
-		options[i] = LandingOption{
-			CollectionID: o.CollectionID, Title: o.Title, Layer: string(o.Layer),
-			Channel: o.Channel, Category: o.Category,
-		}
-	}
-	return options, landing.Suggested, nil
+func (s AppSource) Landing(kind config.Kind, module string) (config.Landing, error) {
+	return s.App.Landing(kind, module)
 }
 
 // SourceSnippet 取集合 define 的原文（含文档注释）。
@@ -1127,10 +892,8 @@ func (s AppSource) ReplicaFields(collID string) []Field {
 	return out
 }
 
-// ServiceFields 列出某集合里某条服务的配置字段：schema（channeldb
-// 的频道索引）给全部可配置项与默认值，配置里的覆写盖在上面；没有
-// schema 时退回配置里已有的字段。同类型服务在同一文件出现两次时会
-// 串，已知的模型限制。
+// ServiceFields combines this instance's configured fields with the channel
+// defaults for a service record. Extensions own their own data shape.
 func (s AppSource) ServiceFields(collID string, index int) []Field {
 	m := s.App.Model()
 	if m == nil {
@@ -1140,28 +903,13 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 	if err != nil || index < 0 || index >= len(col.Services) {
 		return nil
 	}
-	name := serviceKey(col.Services[index])
-	// 配置里已设的字段，按字段名索引
-	set := map[string]config.Field{}
-	for _, f := range m.Fields {
-		if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
-			continue
-		}
-		set[f.Path[len(f.Path)-1]] = f
+	entry := col.Services[index]
+	var schema *channeldb.Service
+	forms := entry.Forms()
+	if entry.Head() == "service" && (len(forms) == 2 || (len(forms) == 3 && strings.HasSuffix(forms[2].Head(), "-configuration"))) {
+		schema, _ = s.App.LookupServiceSchema(config.ServiceTypeName(entry))
 	}
-	configType := serviceConfigType(name)
-	schema, ok := s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
-	if !ok {
-		var out []Field
-		for _, f := range m.Fields {
-			if f.File != col.File || len(f.Path) < 4 || f.Path[0] != "service" || f.Path[1] != name {
-				continue
-			}
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
-		}
-		return out
-	}
-	return schemaFieldList(schema, set, collID, index, configType)
+	return schemaFieldList(schema, m.ServiceFields(entry), collID, index)
 }
 
 // fieldVM projects a configuration field onto the page, including the
@@ -1205,32 +953,48 @@ func machineOf(f config.Field) *MachineRef {
 	return &MachineRef{Key: ref.Key, Required: ref.Required, Default: ref.Default, File: ref.File, Found: ref.Found, Kind: ref.Kind, Count: ref.Count}
 }
 
-// serviceConfigType is the configuration record name of a service type,
-// "openssh-service-type" to "openssh-configuration".
-func serviceConfigType(name string) string {
-	if idx := strings.Index(name, "-service-type"); idx > 0 {
-		return name[:idx] + "-configuration"
-	}
-	return ""
-}
-
 // schemaFieldList projects a channel service schema onto the page: a field
 // written in the configuration wins; every other schema field is shown with
 // its default and stays editable, so a bare entry can create the record.
-func schemaFieldList(schema *channeldb.Service, set map[string]config.Field, collID string, index int, configType string) []Field {
-	out := make([]Field, 0, len(schema.Fields))
+func schemaFieldList(schema *channeldb.Service, configured []config.Field, collID string, index int) []Field {
+	var out []Field
+	configuredByName := make(map[string]Field, len(configured))
+	for _, f := range configured {
+		vm := fieldVM(f)
+		vm.ServiceColl, vm.ServiceIndex = collID, index
+		vm.ConfigType, vm.FieldName = f.Path[2], f.Path[3]
+		out = append(out, vm)
+		configuredByName[vm.FieldName] = vm
+	}
+	if schema == nil {
+		return out
+	}
+	configType := schema.ConfigType
+	if configType == "" {
+		configType = schema.Name + "-configuration"
+	}
+	if len(out) > 0 {
+		configType = out[0].ConfigType
+	}
+	var merged []Field
 	for _, sf := range schema.Fields {
 		if sf.Name == "" || sf.Name == "innert" {
 			continue
 		}
-		if f, isSet := set[sf.Name]; isSet {
-			out = append(out, Field{ID: f.ID, Title: orDefault(f.Title, sf.Name), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, ServiceColl: collID, ServiceIndex: index, ConfigType: configType, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)})
-			continue
+		if f, ok := configuredByName[sf.Name]; ok {
+			merged = append(merged, f)
+			delete(configuredByName, sf.Name)
+		} else {
+			kind := kindOfSchemaField(sf.Type, sf.Default)
+			merged = append(merged, Field{Title: sf.Name, FieldName: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 		}
-		kind := kindOfSchemaField(sf.Type, sf.Default)
-		out = append(out, Field{Title: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 	}
-	return out
+	for _, f := range out {
+		if _, ok := configuredByName[f.FieldName]; ok {
+			merged = append(merged, f)
+		}
+	}
+	return merged
 }
 
 // ServiceConfig 把模型里的列表形服务配置转成视图：键值对或字符串项
@@ -1240,17 +1004,16 @@ func (s AppSource) ServiceConfig(collID string, index int) *ServiceConfig {
 	if m == nil {
 		return nil
 	}
-	col, err := m.Collection(collID)
+	col, ownerIndex, err := m.ServiceOwner(collID, index)
 	if err != nil {
 		return nil
 	}
-	cfg := col.ServiceConfig(index)
+	cfg := col.ServiceConfig(ownerIndex)
 	if cfg == nil {
 		return nil
 	}
 	out := &ServiceConfig{}
-	name := serviceKey(col.Services[index])
-	_, out.SchemaKnown = s.App.LookupServiceSchema(schemaTypeOf(col.Services[index], name))
+	_, out.SchemaKnown = s.App.LookupServiceSchema(config.ServiceTypeName(col.Services[ownerIndex]))
 	switch cfg.Kind {
 	case config.ServicePairs:
 		out.Kind = "pairs"
@@ -1339,37 +1102,18 @@ func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))
 	for _, j := range jobs {
-		detail := ""
-		if n := len(j.Lines); n > 0 {
-			detail = j.Lines[n-1]
-		}
-		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: detail, Lines: j.Lines})
+		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines})
 	}
 	return out
 }
 
-func (s AppSource) Cancel(title string) {
-	for _, j := range s.App.Jobs() {
-		if j.Title == title {
-			s.App.Cancel(j.ID)
-			return
-		}
-	}
+func (s AppSource) Cancel(id string) { s.App.Cancel(id) }
+
+func (s AppSource) UpdateSettings(edit func(app.Settings) app.Settings) error {
+	return s.App.UpdateSettings(edit)
 }
 
-// UpdateSettings 改写并保存设置。
-func (s AppSource) UpdateSettings(mutate func(st Settings) Settings) error {
-	st := s.App.Settings()
-	guiSt := Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language}
-	guiSt = mutate(guiSt)
-	st.RepoPath, st.Elevation, st.LandingWithoutAsk, st.KeepGenerations, st.SystemFlags, st.Language, st.Appearance, st.AutoFormat = guiSt.RepoPath, guiSt.Elevation, guiSt.LandingNoAsk, guiSt.KeepGenerations, guiSt.SystemFlags, guiSt.Language, guiSt.Appearance, guiSt.AutoFormat
-	return s.App.SetSettings(st)
-}
-
-func (s AppSource) Settings() Settings {
-	st := s.App.Settings()
-	return Settings{RepoPath: st.RepoPath, Elevation: st.Elevation, LandingNoAsk: st.LandingWithoutAsk, KeepGenerations: st.KeepGenerations, SystemFlags: st.SystemFlags, Language: st.Language, Appearance: st.Appearance, AutoFormat: st.AutoFormat}
-}
+func (s AppSource) Settings() app.Settings { return s.App.Settings() }
 
 // Stats 是调试页的模型统计。实现调试接口。
 func (s AppSource) Stats() string {
@@ -1380,84 +1124,40 @@ func (s AppSource) Stats() string {
 	return fmt.Sprintf("文件 %d · 字段 %d · 开关 %d · 导入 %d", len(m.Files), len(m.Fields), len(m.Toggles), len(m.Imports))
 }
 
-// DiffText reads the bundle and the current generation's configuration
-// for the diff views; an empty text when a file is missing.
-func (s AppSource) DiffText() (string, string, string, string) {
-	plan := s.App.Plan()
-	snap := s.App.Snapshot()
-	newTitle, oldTitle := "tmp/config.scm", "configuration.scm"
-	if snap != nil && snap.SystemConfig != "" {
-		oldTitle = snap.SystemConfig
-	}
-	oldText, _ := os.ReadFile(orDefault(oldTitle, "/run/current-system/configuration.scm"))
-	newText, _ := os.ReadFile(plan.Entry)
-	return oldTitle, newTitle, string(oldText), string(newText)
-}
+func (s AppSource) Pending() deploy.Pending { return s.App.Pending() }
 
-func (s AppSource) Files(query string) []string {
-	repo := s.App.Repo()
-	if repo == nil {
-		return nil
-	}
-	var files []string
-	roots := []string{repo.Entry, repo.Channels, repo.ModulesDir, repo.DescriptorDir}
-	_ = roots
-	filepath.WalkDir(repo.Root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || strings.HasPrefix(name, ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, _ := filepath.Rel(repo.Root, path)
-		if strings.HasSuffix(rel, ".scm") || strings.HasSuffix(rel, ".lock") {
-			files = append(files, rel)
-		}
-		return nil
-	})
-	sort.Strings(files)
-	out := files[:0]
-	for _, f := range files {
-		if query == "" || strings.Contains(strings.ToLower(f), strings.ToLower(query)) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func (s AppSource) File(path string) (string, string) {
-	repo := s.App.Repo()
-	if repo == nil || path == "" {
-		return path, ";;; 尚未打开配置仓库\n"
-	}
-	data, err := os.ReadFile(filepath.Join(repo.Root, path))
-	if err != nil {
-		return path, ";;; 无法读取 " + path + "\n"
-	}
-	return path, string(data)
-}
+func (s AppSource) Files() []string                            { return s.App.SourceFiles() }
+func (s AppSource) File(path string) (string, []string, error) { return s.App.SourceFile(path) }
+func (s AppSource) RefreshFiles()                              { s.App.RefreshFiles() }
 
 // ---- actions ----
 
-// Apply, ApplyHome and the others are bound by the shell in Bind.
-type pageActions interface{}
+var _ Actions = AppSource{}
+var _ PrivilegedAsk = AppSource{}
 
-var _ pageActions = AppSource{}
-
-func (s AppSource) ctx() context.Context { return context.Background() }
+func (s AppSource) PasswordRequest() *app.PasswordRequest              { return s.App.PasswordRequest() }
+func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }
 
 // Apply runs the whole pipeline as one job.
-func (s AppSource) Apply() (string, error)                { return s.App.Apply() }
-func (s AppSource) ApplyHome() (string, error)            { return s.App.RunStep(deploy.Home) }
-func (s AppSource) Commit(message string) (string, error) { return s.App.GitCommit(message) }
-func (s AppSource) Discard(paths ...string) error         { return s.App.GitDiscard(paths...) }
-func (s AppSource) Compare(a, b string) (string, error)   { return s.App.GenerationDiff(a, b) }
-func (s AppSource) RollBack(layer string, to int) (string, error) {
-	return s.App.RollBack(guixstate.Layer(layer), to)
+func (s AppSource) Apply() (string, error)     { return s.App.Apply() }
+func (s AppSource) ApplyHome() (string, error) { return s.App.RunStep(deploy.Home) }
+func (s AppSource) Commit(root, message string) (string, error) {
+	return s.App.GitCommit(root, message)
+}
+func (s AppSource) GitDiff(root string, e deploy.GitStatusEntry, staged bool) (string, error) {
+	return s.App.GitDiff(root, e, staged)
+}
+func (s AppSource) GitSetStaged(root string, e deploy.GitStatusEntry, staged bool) error {
+	return s.App.GitSetStaged(root, e, staged)
+}
+func (s AppSource) Discard(root string, e deploy.GitStatusEntry, expected string) error {
+	return s.App.GitDiscard(root, e, expected)
+}
+func (s AppSource) CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error) {
+	return s.App.CompareGenerations(layer, from, to)
+}
+func (s AppSource) PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error) {
+	return s.App.PrepareRollBack(layer, to)
 }
 func (s AppSource) GC() (string, error) { return s.App.CollectGarbage("") }
 func (s AppSource) Prune() (string, error) {
@@ -1466,12 +1166,16 @@ func (s AppSource) Prune() (string, error) {
 func (s AppSource) LocateUpdate() (string, error) { return s.App.LocateUpdate() }
 func (s AppSource) PullChannels() (string, error) { return s.App.PullChannels() }
 func (s AppSource) LockChannels() error           { return s.App.LockChannels() }
-func (s AppSource) RunSearch(kind, query string) error {
-	return s.App.Search(s.ctx(), config.Kind(kind), query, 1)
+func (s AppSource) FindChannels(query string) ([]catalog.Channel, error) {
+	return s.App.FindChannels(context.Background(), query)
 }
-func (s AppSource) AddPackage(coll, spec string) error { return s.App.AddPackage(coll, spec) }
-func (s AppSource) AddService(coll, module, name string, needsConfig bool) error {
-	return s.App.AddService(coll, module, name, needsConfig)
+func (s AppSource) HasChannel(name string) bool {
+	m := s.App.Model()
+	return m != nil && m.HasChannel(name)
+
+}
+func (s AppSource) AddCatalogItem(kind config.Kind, to config.LandingOption, r CatalogResult) error {
+	return s.App.AddCatalogItem(kind, to, r.Module, r.Name, r.NeedsConfig)
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
@@ -1656,4 +1360,4 @@ func (s AppSource) ListRemove(fieldID string, anchor, item int) error {
 	return s.App.ListRemove(fieldID, anchor, item)
 }
 
-func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPending(); s.App.RefreshPlugins() }
+func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPlugins() }

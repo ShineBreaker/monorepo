@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -155,261 +157,78 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 	if base != "%desktop-services" && base != "%base-services" {
 		return nil
 	}
-	checkout := m.guixCheckout()
+	checkout := channeldb.CheckoutForRevision(guixstate.ChannelRevision(m.LockedChannels, "guix"))
 	if checkout == "" {
 		return nil
 	}
-	var types []ImplicitService
-	if base == "%base-services" {
-		types = scanBaseServicesFile(filepath.Join(checkout, "gnu", "services", "base.scm"))
-	} else {
-		types = scanDesktopServicesFile(filepath.Join(checkout, "gnu", "services", "desktop.scm"))
-		types = append(types, scanBaseServicesFile(filepath.Join(checkout, "gnu", "services", "base.scm"))...)
-	}
-	return types
-}
-
-// guixCheckout finds the channel checkout of the guix channel matching
-// the lock file's commit. It returns "" when the repository has no lock,
-// the lock names no guix commit, or no checkout of ~/.cache/guix/checkouts
-// is at that commit. The checkouts are full git clones, so the commit is
-// read from .git/HEAD and its refs without shelling out.
-func (m *Model) guixCheckout() string {
-	if m.Repo == nil || m.Repo.Lock == "" {
-		return ""
-	}
-	data, err := os.ReadFile(m.Repo.abs(m.Repo.Lock))
-	if err != nil {
-		return ""
-	}
-	commit := lockGuixCommit(data)
-	if commit == "" {
-		return ""
-	}
-	pattern := filepath.Join(os.Getenv("HOME"), ".cache", "guix", "checkouts", "*")
-	for _, dir := range globDirs(pattern) {
-		if checkoutHead(dir) == commit {
-			return dir
+	dir := filepath.Join(checkout, "gnu", "services")
+	var entries []ImplicitService
+	if base == "%desktop-services" {
+		src, def := implicitDefinition(filepath.Join(dir, "desktop.scm"), "desktop-services-for-system")
+		forms := def.Forms()
+		if len(forms) < 3 || (def.Head() != "define*" && def.Head() != "define" && def.Head() != "define-public") || forms[1].Kind != sexp.List {
+			return nil
 		}
-	}
-	return ""
-}
-
-func globDirs(pattern string) []string {
-	matches, err := filepath.Glob(pattern)
-	if err != nil {
-		return nil
-	}
-	var dirs []string
-	for _, match := range matches {
-		if info, err := os.Stat(match); err == nil && info.IsDir() {
-			dirs = append(dirs, match)
+		body := forms[len(forms)-1]
+		if body.Kind != sexp.List || body.Prefix != "" {
+			return nil
 		}
-	}
-	return dirs
-}
-
-// lockGuixCommit reads the commit of the guix channel from a lock file:
-// the (commit "…") pair inside the (channel (name 'guix) …) form. The
-// parse is structural; a file the reader cannot parse has no commit.
-func lockGuixCommit(data []byte) string {
-	src, err := sexp.Parse(data)
-	if err != nil {
-		return ""
-	}
-	for _, node := range src.Root.Forms() {
-		if node.Kind != sexp.List || node.Head() != "list" {
-			continue
-		}
-		for _, ch := range node.Forms()[1:] {
-			if ch.Kind != sexp.List || ch.Head() != "channel" {
-				continue
+		args := body.Forms()
+		switch body.Head() {
+		case "list":
+			return implicitEntries(src, args[1:])
+		case "cons", "cons*":
+			if len(args) < 2 || (body.Head() == "cons" && len(args) != 3) {
+				return nil
 			}
-			if channelFieldString(ch, "name") != "'guix" && channelName(ch) != "guix" {
-				continue
+			tail := args[len(args)-1]
+			entries = implicitEntries(src, args[1:len(args)-1])
+			if tail.Kind != sexp.Symbol || tail.Text != "%base-services" {
+				return append(entries, ImplicitService{TypeName: "?", Note: "未解析形状"})
 			}
-			if commit := channelFieldString(ch, "commit"); commit != "" {
-				return commit
-			}
+		default:
+			return nil
 		}
 	}
-	return ""
+
+	src, def := implicitDefinition(filepath.Join(dir, "base.scm"), "%base-services")
+	_, value := def.VariableDefinition()
+	if !value.IsList("list") || value.Prefix != "" {
+		return entries
+	}
+	return append(entries, implicitEntries(src, value.Forms()[1:])...)
 }
 
-// channelName reads the quoted symbol of the (name 'x) pair.
-func channelName(ch *sexp.Node) string {
-	name := channelFieldString(ch, "name")
-	return strings.TrimPrefix(name, "'")
-}
-
-// channelFieldString reads the raw text of one pair's value inside a
-// (channel …) form: (KEY VALUE) with KEY a bare symbol.
-func channelFieldString(ch *sexp.Node, key string) string {
-	for _, form := range ch.Forms()[1:] {
-		if form.Kind != sexp.List || form.Head() != key {
-			continue
-		}
-		forms := form.Forms()
-		if len(forms) != 2 {
-			return ""
-		}
-		v := forms[1]
-		if v.Kind == sexp.String {
-			if s, ok := v.Value(); ok {
-				return s
-			}
-			return ""
-		}
-		if v.Kind == sexp.Quote && len(v.Children) == 1 {
-			return "'" + v.Children[0].Text
-		}
-		return v.Text
-	}
-	return ""
-}
-
-// checkoutHead reads the commit a git checkout's HEAD points at, walking
-// refs manually: a loose ref file, then packed-refs. A detached HEAD is
-// the commit itself.
-func checkoutHead(dir string) string {
-	head, err := os.ReadFile(filepath.Join(dir, ".git", "HEAD"))
-	if err != nil {
-		return ""
-	}
-	text := strings.TrimSpace(string(head))
-	if !strings.HasPrefix(text, "ref: ") {
-		if len(text) >= 40 {
-			return text
-		}
-		return ""
-	}
-	ref := strings.TrimPrefix(text, "ref: ")
-	if data, err := os.ReadFile(filepath.Join(dir, ".git", filepath.FromSlash(ref))); err == nil {
-		return strings.TrimSpace(string(data))
-	}
-	packed, err := os.ReadFile(filepath.Join(dir, ".git", "packed-refs"))
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(packed), "\n") {
-		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) == 2 && parts[1] == ref {
-			return parts[0]
-		}
-	}
-	return ""
-}
-
-// scanBaseServicesFile lists the service types of the (list …) value of
-// %base-services. The list is plain data in every channel so far; a
-// different shape yields nothing rather than a guess.
-func scanBaseServicesFile(path string) []ImplicitService {
+// implicitDefinition reads one top-level definition in the locked checkout.
+func implicitDefinition(path, name string) (*sexp.Source, *sexp.Node) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	src, err := sexp.Parse(data)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	def := src.Root.Define("%base-services")
-	if def == nil {
-		return nil
-	}
-	value := defineValue(def)
-	list := unwrapList(value)
-	if list == nil {
-		return nil
-	}
-	return scanImplicitList(list)
+	return src, src.Root.Define(name)
 }
 
-// scanDesktopServicesFile lists the service types of the body of
-// desktop-services-for-system: a (cons* …) construction whose tail is
-// %base-services. Conditional entries carry their branch condition; a
-// form that is not a service entry keeps the enumeration incomplete but
-// honest, one Unparsed note per shape.
-func scanDesktopServicesFile(path string) []ImplicitService {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	src, err := sexp.Parse(data)
-	if err != nil {
-		return nil
-	}
-	var body *sexp.Node
-	for _, node := range src.Root.Forms() {
-		if node.Kind != sexp.List {
-			continue
-		}
-		head := node.Head()
-		if head != "define*" && head != "define" {
-			continue
-		}
-		forms := node.Forms()
-		if len(forms) < 3 {
-			continue
-		}
-		sig := forms[1]
-		if sig.Kind != sexp.List || len(sig.Forms()) == 0 || sig.Forms()[0].Text != "desktop-services-for-system" {
-			continue
-		}
-		body = forms[len(forms)-1]
-	}
-	if body == nil {
-		return nil
-	}
-	list := unwrapList(body)
-	if list == nil {
-		return nil
-	}
-	return scanImplicitCons(list)
-}
-
-// scanImplicitList reads the elements of a (list …) or quoted list of
-// service entries.
-func scanImplicitList(list *sexp.Node) []ImplicitService {
+func implicitEntries(src *sexp.Source, items []*sexp.Node) []ImplicitService {
 	var out []ImplicitService
-	for _, item := range dataNodes(list) {
-		out = append(out, implicitEntry(item))
-	}
-	return out
-}
-
-// scanImplicitCons reads a (cons* …) construction: every argument but
-// the last is an entry, the last is the tail list's variable.
-func scanImplicitCons(list *sexp.Node) []ImplicitService {
-	if list.Head() != "cons*" && list.Head() != "cons" {
-		return scanImplicitList(list)
-	}
-	args := dataNodes(list)
-	if len(args) == 0 {
-		return nil
-	}
-	entries := args
-	if list.Head() == "cons*" {
-		entries = args[:len(args)-1]
-	}
-	var out []ImplicitService
-	for _, item := range entries {
-		out = append(out, implicitEntry(item))
+	for _, item := range items {
+		out = append(out, implicitEntry(src, item))
 	}
 	return out
 }
 
 // implicitEntry reads one construction argument: a plain (service TYPE …)
 // entry, a simple-service, a module-level variable, or a conditional.
-func implicitEntry(item *sexp.Node) ImplicitService {
+func implicitEntry(src *sexp.Source, item *sexp.Node) ImplicitService {
 	if item.Kind == sexp.Symbol {
 		// 模块级变量（polkit-wheel-service 等）：内容在同文件别处，
 		// 不展开，名字照实列出。
 		return ImplicitService{TypeName: item.Text, Note: "变量"}
 	}
-	if item.Kind != sexp.List {
+	if item.Kind != sexp.List || item.Prefix != "" {
 		return ImplicitService{TypeName: "?", Note: "未解析形状"}
 	}
 	switch item.Head() {
@@ -428,39 +247,14 @@ func implicitEntry(item *sexp.Node) ImplicitService {
 		return ImplicitService{TypeName: "?", Note: "未解析形状"}
 	case "if":
 		forms := item.Forms()
-		if len(forms) >= 3 {
-			cond := implicitCondText(forms[1])
+		if len(forms) == 3 || len(forms) == 4 {
+			cond := string(src.Data[forms[1].Start:forms[1].End])
 			var names []string
 			for _, branch := range forms[2:] {
-				if s := implicitEntry(branch); s.TypeName != "?" {
-					names = append(names, s.TypeName)
-				}
+				names = append(names, implicitEntry(src, branch).TypeName)
 			}
 			return ImplicitService{TypeName: strings.Join(names, "/"), Note: "条件分支: " + cond}
 		}
 	}
 	return ImplicitService{TypeName: "?", Note: "未解析形状"}
-}
-
-// implicitCondText renders a condition form compactly, as
-// (target-64bit? system).
-func implicitCondText(n *sexp.Node) string {
-	if n.Kind == sexp.List {
-		parts := make([]string, 0, len(n.Forms()))
-		for _, f := range n.Forms() {
-			parts = append(parts, f.Text)
-		}
-		return "(" + strings.Join(parts, " ") + ")"
-	}
-	return n.Text
-}
-
-// defineValue returns the value form of a define node: the third form of
-// (define NAME VALUE), or the body tail of (define (NAME ARGS…) BODY).
-func defineValue(def *sexp.Node) *sexp.Node {
-	forms := def.Forms()
-	if len(forms) < 3 {
-		return nil
-	}
-	return forms[len(forms)-1]
 }

@@ -5,17 +5,19 @@
 package gui
 
 import (
-	"github.com/shinebreaker/guix-center/internal/plugin"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
+	"github.com/shinebreaker/guix-center/internal/plugin"
 )
 
-// 视图模型：页面只读这些结构，不直接碰 internal/app 的类型。
-// W6 用 fake 填充；W7 起由 app 适配器填充。
-
-// Overview is the "current" card of the deploy page.
+// Issue locates a configuration diagnostic for the overview.
 type Issue struct {
 	File    string
 	Line    int
@@ -23,21 +25,21 @@ type Issue struct {
 }
 
 type Overview struct {
-	SystemNumber   int
-	SystemTime     time.Time
-	SystemLabel    string
-	Kernel         string
-	HomeNumber     int
-	HomeTime       time.Time
-	PendingCount   int // files whose bundle differs from the current generation
-	Uncommitted    int // git entries
-	FreeBytes      uint64
-	ChannelBehind  int // commits the current system's guix lags the lock
-	ChannelCurrent string
-	ChannelLocked  string
-	RepoPath       string
-	RepoBranch     string
-	Jobs           []RecentJob
+	SystemNumber        int
+	SystemTime          time.Time
+	SystemLabel         string
+	Kernel              string
+	HomeNumber          int
+	HomeTime            time.Time
+	PendingCount        int // files whose bundle differs from the current generation
+	Uncommitted         int // git entries
+	FreeBytes           uint64
+	GuixRevisionDiffers bool // current and locked Guix commits are both known and differ
+	ChannelCurrent      string
+	ChannelLocked       string
+	RepoPath            string
+	RepoBranch          string
+	Jobs                []RecentJob
 }
 
 // RecentJob is one recent job in the overview.
@@ -49,13 +51,6 @@ type RecentJob struct {
 }
 
 // HistoryRow is one generation.
-// SnapshotEntry is one point of the edit history chain.
-type SnapshotEntry struct {
-	Hash    string
-	Subject string
-	When    time.Time
-}
-
 type HistoryRow struct {
 	Number   int
 	Time     time.Time
@@ -73,15 +68,6 @@ type ChannelRow struct {
 	Commit string
 	// Behind is how many commits the pinned commit lags the branch, -1 unknown.
 	Behind int
-}
-
-// ChangeEntry is one changed file of the repository.
-type ChangeEntry struct {
-	Path      string
-	Staged    bool
-	Unstaged  bool
-	Untracked bool
-	Summary   string // "+12 −3"
 }
 
 // Collection is a package or service collection card.
@@ -109,6 +95,7 @@ type Collection struct {
 	// MachineSlices are append arguments that read a machine archive key
 	// holding a list; the page shows them as read-only segments.
 	MachineSlices []MachineRef
+	Expressions   []sourceExpression
 	// FileSystems lists the mount records of a FileSystems collection.
 	FileSystems []FileSystemEntry
 	// Replica 是循环生成集合：实例名只读列出，模板字段可编辑，
@@ -148,6 +135,11 @@ type ImplicitService struct {
 type Replica struct {
 	Var       string   // the loop variable (tty)
 	Instances []string // instance names in list order
+}
+
+type sourceExpression struct {
+	file, text, collectionID string
+	line                     int
 }
 
 // ItemGroup is a ";; 分类" group inside a collection.
@@ -247,6 +239,7 @@ type Field struct {
 	ServiceColl  string
 	ServiceIndex int
 	ConfigType   string
+	FieldName    string // Scheme field name, independent of the translated title
 	// 复合值（append/cons/cons*）：按锚定列表编辑。
 	Append  bool
 	Anchors []ListAnchor
@@ -318,38 +311,28 @@ type CatalogResult struct {
 	NeedsConfig bool
 	Added       bool // already in the config
 	Installed   bool // installed in a local profile
-	Snippet     string
-}
-
-// Settings are the user's preferences as the page shows them.
-type Settings struct {
-	RepoPath        string
-	Elevation       string // auto, polkit, password
-	LandingNoAsk    bool
-	KeepGenerations int
-	SystemFlags     string
-	Language        string
-	Appearance      string // system, light, dark
-	AutoFormat      bool
 }
 
 // Source feeds the pages. app will implement it; fake does for now.
 type Source interface {
 	Overview() Overview
-	History(layer string) []HistoryRow
+	History(layer guixstate.Layer) []HistoryRow
+	CompareGenerations(layer guixstate.Layer, from, to int) (deploy.Comparison, error)
 	// Snapshots lists the edit history chain, newest first.
-	Snapshots() ([]SnapshotEntry, error)
+	Snapshots() ([]deploy.Commit, error)
 	Channels() []ChannelRow
-	Changes() []ChangeEntry
+	GitState() app.GitState
 	Collections() []Collection
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
-	Settings() Settings
-	DiffText() (oldTitle, newTitle, oldText, newText string)
-	// Files lists the repository's files matching query; File returns a
-	// file's path and text for the editor.
-	Files(query string) []string
-	File(path string) (string, string)
+	FindChannels(query string) ([]catalog.Channel, error)
+	HasChannel(name string) bool
+	Settings() app.Settings
+	Pending() deploy.Pending
+	// Files lists source files. File reads the preview and its editable definitions.
+	Files() []string
+	File(path string) (string, []string, error)
+	RefreshFiles()
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
 	// ModifyClauseFields lists the record fields of one replace clause of
@@ -448,9 +431,11 @@ type Actions interface {
 	OpenRepo(path string) error
 	Apply() (string, error)
 	ApplyHome() (string, error)
-	Commit(message string) (string, error)
-	Discard(paths ...string) error
-	RollBack(layer string, to int) (string, error)
+	Commit(root, message string) (string, error)
+	GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error)
+	GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool) error
+	Discard(root string, entry deploy.GitStatusEntry, expected string) error
+	PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error)
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.
 	RestoreTo(hash string) error
@@ -462,11 +447,10 @@ type Actions interface {
 	LocateUpdate() (string, error)
 	Prune() (string, error)
 	Refresh()
-	RunSearch(kind, query string) error
-	AddPackage(coll, spec string) error
+	Landing(kind config.Kind, module string) (config.Landing, error)
+	AddCatalogItem(kind config.Kind, to config.LandingOption, r CatalogResult) error
 	// AddString appends one item to a strings or replica instance list.
 	AddString(coll, item string) error
-	AddService(coll, module, name string, needsConfig bool) error
 	AddChannel(snippet string) error
 	RemoveItem(coll string, i int) error
 	// RemoveModifyDelete removes one delete clause of a modify-services

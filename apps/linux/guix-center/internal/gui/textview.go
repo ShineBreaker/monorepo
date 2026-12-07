@@ -9,18 +9,20 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/shinebreaker/guix-center/locales"
 )
 
 // 本文件是全部多行文本展示与编辑的唯一出处：代码编辑、git/配置对比、
 // 作业日志都走这里的构造器，禁止在别处手工拼等宽文本行（ui.Text 排
 // 版 + ui.Scroll 的旧日志面板就是这么长出 [K 残片与不齐换行的）。
 //
-// 四种用法对应四个构造入口：
+// 多行文本的构造入口：
 //
 //	newCodeEditor(text)      编辑一个 Scheme 文本：高亮、行号、单行横滚
+//	newPlainPreview(text)    只读纯文本与 Git 补丁
 //	newSourcePreview(text)   只读原文预览：高亮、无行号、单行横滚
 //	newLogView()             只读日志流：软换行、无行号、跟随末尾
-//	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚（diff.go）
+//	diffStateFor(old, new)   git/配置对比：高亮、行号、单行横滚
 //
 // 行号与否、换行、字体都是这里的预设，调用点不得自行调整；需要新形态
 // 时在这里加构造器，而不是在调用点拼新控件。除日志外一律单行显示加
@@ -40,15 +42,27 @@ func newCodeEditor(text string) *editor.State {
 	}
 }
 
+// editorSource reads the bytes for saving. Buffer.String presents every
+// line break as LF for display, while WriteTo retains individual endings.
+func editorSource(st *editor.State) string {
+	var text strings.Builder
+	_, _ = st.Buffer.WriteTo(&text)
+	return text.String()
+}
+
 // newSourcePreview 构造一段配置原文的只读预览：Scheme 高亮、无行号、
 // 单行显示加横向滚动、无折叠与缩进参考线，随外层给定的高度自滚动。
 // 用于形状无法解析时展示原文（serviceRawConfig）；不是编辑入口，编辑
 // 走片段对话框。
 func newSourcePreview(text string) *editor.State {
-	buf := editor.NewBuffer(text)
-	buf.SetLanguage(schemeLanguage())
+	state := newPlainPreview(text)
+	state.Buffer.SetLanguage(schemeLanguage())
+	return state
+}
+
+func newPlainPreview(text string) *editor.State {
 	return &editor.State{
-		Buffer:          buf,
+		Buffer:          editor.NewBuffer(text),
 		ReadOnly:        true,
 		LineNumbers:     editor.LineNumbersOff,
 		KeepScrollbars:  true,
@@ -57,6 +71,68 @@ func newSourcePreview(text string) *editor.State {
 		NoFolding:       true,
 		NoIndentGuides:  true,
 	}
+}
+
+// diffStateFor 为 Git 和配置对比构造相同的双栏编辑器。
+func diffStateFor(oldText, newText string) *editor.DiffState {
+	old, next := editor.NewBuffer(oldText), editor.NewBuffer(newText)
+	lang := schemeLanguage()
+	old.SetLanguage(lang)
+	next.SetLanguage(lang)
+	return &editor.DiffState{Old: old, New: next, KeepScrollbars: true}
+}
+
+// 字段草稿跟随模型原值。切换页面保留输入，重载到新值时重建缓冲。
+type schemeDraft struct {
+	source string
+	single string
+	multi  *editor.State
+}
+
+func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable bool, commit func(string)) {
+	if s.config.schemeDrafts == nil {
+		s.config.schemeDrafts = make(map[string]*schemeDraft)
+	}
+	draft := s.config.schemeDrafts[key]
+	if draft == nil || draft.source != value {
+		draft = &schemeDraft{source: value}
+		if strings.ContainsAny(value, "\r\n") {
+			draft.multi = newCodeEditor(value)
+		} else {
+			draft.single = value
+		}
+		s.config.schemeDrafts[key] = draft
+	}
+	if draft.multi == nil {
+		input := ui.TextInput(c.Key(key), &draft.single).FillWidth().Grow(1).MinWidth(0).Disabled(!editable)
+		if editable && input.Submitted() && draft.single != value {
+			commit(draft.single)
+		}
+		return
+	}
+	st := draft.multi
+	st.ReadOnly = !editable
+	st.OnInput = func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Ctrl || ev.Key != ui.KeyEnter {
+			return false
+		}
+		if text := editorSource(st); editable && value != text {
+			commit(text)
+		}
+		return true
+	}
+	ui.Column(c).Key(key).FillWidth().Grow(1).MinWidth(0).Gap(2).Children(func() {
+		height := float32(min(st.Buffer.LineCount(), 12)*20 + 12)
+		editor.View(c, st).FillWidth().Height(height).Disabled(!editable)
+		ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
+	})
+}
+
+// commentEditor 编辑纯文本条目说明。Ctrl+Enter 提交，普通 Enter 插入换行。
+func commentEditor(c *ui.Context, draft *string) bool {
+	area := ui.TextArea(c, draft).FillWidth().Lines(3, 12)
+	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
+	return area.Shortcut(ui.Ctrl, ui.KeyEnter)
 }
 
 // logView 是作业日志的展示状态：一个只读编辑器，内容由 syncLines 按
@@ -138,8 +214,7 @@ func (v *logView) syncJob(job *JobLine) {
 	v.syncLines(jobKey(job), job.Lines)
 }
 
-// jobKey 是行流的身份：app 作业有 ID，页面动作的假作业用标题加指针
-// 不够（JobLine 是值拷贝），用标题即可——同一时刻只有一个运行中作业。
+// jobKey 用 App 分配的作业 ID 区分并发日志流。页面本地动作以标题标识。
 func jobKey(job *JobLine) string {
 	if job.ID != "" {
 		return job.ID
@@ -185,4 +260,23 @@ func (v *logView) scrollToEnd() {
 		end = 0
 	}
 	st.SetScrollY(end)
+}
+
+// previewRowsHeight is about six lines of Scheme source.
+const previewRowsHeight = 120
+
+// sourcePreview retains editor state across frames until the underlying bytes change.
+func (s *Shell) sourcePreview(c *ui.Context, key, raw string) {
+	p := paletteOf(c)
+	if s.config.previews == nil {
+		s.config.previews = map[string]*editor.State{}
+		s.config.previewRaw = map[string]string{}
+	}
+	if s.config.previews[key] == nil || s.config.previewRaw[key] != raw {
+		s.config.previews[key] = newSourcePreview(raw)
+		s.config.previewRaw[key] = raw
+	}
+	ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
+		editor.View(c, s.config.previews[key]).FillWidth().Height(previewRowsHeight)
+	})
 }

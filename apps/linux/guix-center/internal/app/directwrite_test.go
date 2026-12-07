@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/deploy"
@@ -116,5 +117,48 @@ func TestRemoveItemConsecutive(t *testing.T) {
 				t.Fatalf("items = %d, want %d after two removals", len(c.Items), before-2)
 			}
 		}
+	}
+}
+
+func TestConcurrentEditsKeepEverySnapshot(t *testing.T) {
+	fakeGuix(t, "")
+	a := New()
+	if err := a.Open(writeFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	defer a.WaitIdle()
+	const coll = "modules/packages/base.scm#%packages-base"
+	start := make(chan struct{})
+	var group sync.WaitGroup
+	pkgs := []string{"ripgrep", "bat", "fd"}
+	for _, pkg := range pkgs {
+		group.Go(func() {
+			<-start
+			if err := a.AddPackage(coll, pkg); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(start)
+	group.Wait()
+	c, err := a.Model().Collection(coll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range pkgs {
+		found := false
+		for _, it := range c.Items {
+			if it.Value == pkg {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing %s", pkg)
+		}
+	}
+	h, err := a.Snapshots()
+	if err != nil || len(h) != 1+len(pkgs) {
+		t.Fatalf("history=%v,err=%v", h, err)
 	}
 }

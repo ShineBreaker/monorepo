@@ -107,56 +107,12 @@ func splitRecordType(configType string) (string, int, error) {
 	return head, index, nil
 }
 
-// simpleServiceEntryForms lists every (simple-service …) in the parse
-// tree in document order. A quoted form is a value, not an entry, so its
-// subtree is not searched.
-func simpleServiceEntryForms(root *sexp.Node) []*sexp.Node {
-	var entries []*sexp.Node
-	var walk func(*sexp.Node)
-	walk = func(n *sexp.Node) {
-		if n == nil {
-			return
-		}
-		switch n.Kind {
-		case sexp.File:
-			for _, child := range n.Children {
-				walk(child)
-			}
-		case sexp.List:
-			forms := n.Forms()
-			if len(forms) >= 2 && n.Head() == "simple-service" {
-				entries = append(entries, n)
-			}
-			for _, child := range n.Children {
-				walk(child)
-			}
-		}
-	}
-	walk(root)
-	return entries
-}
-
-// simpleServiceOrdinals numbers the simple-service entries of each
-// instance name in a file, from 0 in document order. The number is the
-// occurrence suffix of a shepherd field's path, the way
-// serviceEntryOrdinals numbers the entries of a service type.
-func simpleServiceOrdinals(root *sexp.Node) map[*sexp.Node]int {
-	ordinals := make(map[*sexp.Node]int)
-	seen := make(map[string]int)
-	for _, entry := range simpleServiceEntryForms(root) {
-		name := serviceTarget(entry)
-		ordinals[entry] = seen[name]
-		seen[name]++
-	}
-	return ordinals
-}
-
 // shepherdFields reads the fields of the shepherd-service records one
 // simple-service entry registers. Each record is a field group of its
 // own: the path is service/<instance>/<record type>/<field>, where the
 // record type carries the record's occurrence inside the entry.
 func shepherdFields(file string, data []byte, entry *sexp.Node, ordinal int) []Field {
-	instance := serviceTarget(entry)
+	instance := ServiceInstanceName(entry)
 	if instance == "" {
 		return nil
 	}
@@ -174,6 +130,8 @@ func shepherdFields(file string, data []byte, entry *sexp.Node, ordinal int) []F
 			}
 			path := []string{"service", target, configType, setting.Head()}
 			field := newField(file, path, value, data, nil)
+			field.serviceEntry = entry
+			field.ServiceType = ServiceTypeName(entry)
 			// (list name) and (list 'name) both name the daemons a
 			// provision or a requirement lists, so both read as a
 			// symbol list rather than as a computed form.

@@ -5,7 +5,7 @@
 package gui
 
 import (
-	"github.com/shinebreaker/guix-center/internal/plugin"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/plugin"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -28,6 +29,10 @@ type configState struct {
 	files           ui.ListState
 	code            *editor.State
 	codePath        string
+	fileRepo        string
+	fileRevision    uint64
+	fileDefines     []string
+	fileDefine      string
 	landingOpen     bool
 	landingChoices  []string
 	landingPick     string
@@ -35,6 +40,7 @@ type configState struct {
 	expandedService string
 	showAllInputs   bool
 	listInputs      map[string]string
+	schemeDrafts    map[string]*schemeDraft
 	docEditing      map[string]bool
 	snippetOpen     bool
 	snippetColl     string
@@ -69,6 +75,7 @@ type configState struct {
 	newDefineName   string
 	selectionErr    string
 	itemDocKey      string // 正在编辑注释的条目键（colID#i#index），"" 表示无
+	itemDocDraft    string
 	itemDocOpen     bool
 	itemDocErr      string
 }
@@ -83,6 +90,7 @@ func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetField = ""
 	s.config.snippetSvcColl = ""
 	s.config.snippetTitle = title
+	s.config.snippetEd = nil
 	s.config.snippetText = s.src.SourceSnippet(collID)
 	s.config.snippetErr = ""
 	s.config.snippetOpen = true
@@ -96,12 +104,7 @@ func (s *Shell) pageSoftware(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.GetApps(), locales.GetAppsHint(), func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.TextInput(c, &s.config.softwareQuery).FillWidth()
-					if tonalButton(c, locales.ActionSearch()).Clicked() {
-						s.searchNow("packages")
-					}
-				})
+				ui.TextInput(c, &s.config.softwareQuery).FillWidth()
 				if s.config.softwareQuery == "" {
 					desc(c, locales.GetAppsEmpty())
 				}
@@ -156,12 +159,7 @@ func (s *Shell) pageServices(c *ui.Context) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			card(c, locales.AddService(), locales.AddServiceHint(), func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.TextInput(c, &s.config.serviceQuery).FillWidth()
-					if tonalButton(c, locales.ActionSearch()).Clicked() {
-						s.searchNow("services")
-					}
-				})
+				ui.TextInput(c, &s.config.serviceQuery).FillWidth()
 				for _, r := range results {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0, 6, 0).Children(func() {
 						ui.Column(c).Grow(1).Gap(2).Children(func() {
@@ -977,7 +975,7 @@ func (s *Shell) packageCard(c *ui.Context, col Collection, it Item) {
 					}
 				} else {
 					box := ui.Box(c).Width(32).Height(32).Shrink(0).Radius(controlRadius).Background(p.SurfaceContainerHigh).Center().Children(func() {
-						ui.Icon(c, iconBox).FontSize(16).TextColor(t.TextMuted)
+						ui.Icon(c, iconBox(c)).FontSize(16).TextColor(t.TextMuted)
 					})
 					if s.debug.On {
 						box.Tooltip("没有图标：本地查找链落空，上游主页无可用图标")
@@ -1259,7 +1257,23 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 				break
 			}
 		}
-		if !hasItems && len(col.MachineSlices) == 0 {
+		for i, expr := range col.Expressions {
+			key := col.ID + "#expr" + itoa(i)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, locales.ComputedServiceSource(expr.file, expr.line)).FontSize(12).TextColor(t.TextMuted).Grow(1)
+				if expr.collectionID != "" {
+					if textButton(c, locales.ActionEditSnippet()).Clicked() {
+						s.openSnippet(expr.collectionID, expr.file)
+					}
+				} else if textButton(c, locales.ActionOpenFile()).Clicked() {
+					s.config.fileRepo = s.src.Overview().RepoPath
+					s.selectSourceFile(expr.file)
+					s.router.Push("/config/files")
+				}
+			})
+			s.sourcePreview(c, key, expr.text)
+		}
+		if !hasItems && len(col.MachineSlices) == 0 && len(col.Expressions) == 0 {
 			desc(c, locales.CollectionEmpty())
 		}
 	})
@@ -1490,23 +1504,9 @@ func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw str
 		}
 	})
 	if raw != "" {
-		p := paletteOf(c)
-		if s.config.previews == nil {
-			s.config.previews = map[string]*editor.State{}
-			s.config.previewRaw = map[string]string{}
-		}
-		if s.config.previews[col.ID] == nil || s.config.previewRaw[col.ID] != raw {
-			s.config.previews[col.ID] = newSourcePreview(raw)
-			s.config.previewRaw[col.ID] = raw
-		}
-		ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
-			editor.View(c, s.config.previews[col.ID]).FillWidth().Height(previewRowsHeight)
-		})
+		s.sourcePreview(c, col.ID, raw)
 	}
 }
-
-// previewRowsHeight 是原文预览的高度：编辑器默认行高约六行。
-const previewRowsHeight = 120
 
 // pageFields: scalar cards for a group. The network and desktop groups
 // also show their domain's service entries, filtered out of the service
@@ -1526,7 +1526,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
 			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
-				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 				return
 			}
 			for _, f := range fields {
@@ -1563,7 +1563,7 @@ func (s *Shell) pageFields(c *ui.Context, group string) {
 					s.collectionCard(c, *filtered, "services-domain")
 				}
 				if len(fields) == 0 && shown == 0 {
-					emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+					emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 				}
 			}
 			ui.Column(c).Height(20)
@@ -1605,6 +1605,7 @@ func filterCollectionDomain(col Collection, domain string) *Collection {
 	}
 	out := col
 	out.Groups = groups
+	out.Expressions = nil
 	out.Count = count
 	return &out
 }
@@ -1702,10 +1703,7 @@ func (s *Shell) fieldControl(c *ui.Context, f Field) {
 				}
 			})
 		default:
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			schemeValueEditor(c, s.config.listInputs, "pf#"+f.ID, f.Value, editable, func(v string) {
+			s.schemeValueEditor(c, "pf#"+f.ID, f.Value, editable, func(v string) {
 				commit(v)
 			})
 		}
@@ -1946,10 +1944,7 @@ func (s *Shell) machineRefEditor(c *ui.Context, f Field) {
 				ui.Text(c, ofBool(on)).FontSize(12).TextColor(t.TextMuted)
 			})
 		default:
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			schemeValueEditor(c, s.config.listInputs, "mr#"+f.ID, f.Value, true, func(v string) {
+			s.schemeValueEditor(c, "mr#"+f.ID, f.Value, true, func(v string) {
 				s.setFieldText(f.ID, v)
 			})
 		}
@@ -2099,7 +2094,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 	t := c.Theme()
 	ps, ok := s.src.(Plugins)
 	if !ok {
-		emptyState(c, iconAlert, locales.PluginEmpty(), locales.PluginEmptyHint())
+		emptyState(c, iconAlert(c), locales.PluginEmpty(), locales.PluginEmptyHint())
 		return
 	}
 	var st PluginState
@@ -2111,7 +2106,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 		}
 	}
 	if !found {
-		emptyState(c, iconAlert, locales.PageNotFound(), "")
+		emptyState(c, iconAlert(c), locales.PageNotFound(), "")
 		return
 	}
 	ui.Scroll(c).Fill().Children(func() {
@@ -2146,7 +2141,7 @@ func (s *Shell) pagePlugin(c *ui.Context, id string) {
 				})
 			}
 			if len(st.State.Report.Sections) == 0 {
-				emptyState(c, iconBox, locales.PluginEmpty(), locales.PluginEmptyHint())
+				emptyState(c, iconBox(c), locales.PluginEmpty(), locales.PluginEmptyHint())
 			}
 			ui.Column(c).Height(20)
 		})
@@ -2227,7 +2222,7 @@ func (s *Shell) pageSection(c *ui.Context, id string) {
 				s.collectionCard(c, col, "section")
 			}
 			if len(fields) == 0 && len(collections) == 0 {
-				emptyState(c, iconSliders(), locales.NoFields(), locales.NoFieldsHint())
+				emptyState(c, iconConfig(c), locales.NoFields(), locales.NoFieldsHint())
 			}
 			ui.Column(c).Height(20)
 		})
@@ -2388,10 +2383,7 @@ func (s *Shell) itemDocIndicator(c *ui.Context, col Collection, it Item, hovered
 		s.config.itemDocKey = key
 		s.config.itemDocOpen = true
 		s.config.itemDocErr = ""
-		if s.config.listInputs == nil {
-			s.config.listInputs = map[string]string{}
-		}
-		s.config.listInputs[key+"#doc"] = it.Doc
+		s.config.itemDocDraft = it.Doc
 	}
 }
 
@@ -2408,14 +2400,7 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 		backdrop.Background(p.Scrim)
 		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.ItemDocTitle()).Bold().FontSize(16)
-		if s.config.listInputs == nil {
-			s.config.listInputs = map[string]string{}
-		}
-		draft := s.config.listInputs[key+"#doc"]
-		area := ui.TextArea(c, &draft).FillWidth().Lines(3, 12)
-		if area.Changed() {
-			s.config.listInputs[key+"#doc"] = draft
-		}
+		submit := commentEditor(c, &s.config.itemDocDraft)
 		if s.config.itemDocErr != "" {
 			ui.Text(c, s.config.itemDocErr).FontSize(12).TextColor(p.Error).Wrap()
 		}
@@ -2435,7 +2420,7 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 					s.config.itemDocErr = "条目键无效"
 					return
 				}
-				text := strings.TrimRight(s.config.listInputs[key+"#doc"], "\n")
+				text := strings.TrimRight(s.config.itemDocDraft, "\n")
 				var lines []string
 				if text != "" {
 					lines = strings.Split(text, "\n")
@@ -2444,10 +2429,9 @@ func (s *Shell) itemDocDialog(c *ui.Context) {
 					s.config.itemDocErr = err.Error()
 				} else {
 					s.config.itemDocOpen = false
-					delete(s.config.listInputs, key+"#doc")
 				}
 			}
-			if filledButton(c, locales.ActionCommit()).Clicked() || area.Shortcut(ui.Ctrl, ui.KeyEnter) {
+			if filledButton(c, locales.ActionCommit()).Clicked() || submit {
 				commitDoc()
 			}
 		})
@@ -2494,67 +2478,110 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 		})
 		return
 	}
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
-	}
 	key := col.ID + "#pair" + itoa(it.Index)
-	if _, ok := s.config.listInputs[key]; !ok {
-		s.config.listInputs[key] = v
-	}
 	ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-		schemeValueEditor(c, s.config.listInputs, key, v, true, func(text string) {
+		s.schemeValueEditor(c, key, v, true, func(text string) {
 			s.setAlistValue(col.ID, it.Index, text)
 		})
 	})
 }
 
-// pageFiles: file tree on the left, the editor on the right.
+// pageFiles keeps selection by path across filtering and listing refreshes.
 func (s *Shell) pageFiles(c *ui.Context) {
-	ov := s.src.Overview()
-	oldTitle, newTitle, oldText, newText := s.src.DiffText()
+	root := s.src.Overview().RepoPath
+	if root != s.config.fileRepo {
+		s.config.fileRepo = root
+		s.selectSourceFile("")
+	}
+	pair := s.src.Pending().System
+	if !pair.Changed() {
+		pair = s.src.Pending().Home
+	}
+	files := s.src.Files()
+	query := strings.ToLower(s.config.fileQuery)
+	if query != "" {
+		var visible []string
+		for _, path := range files {
+			if strings.Contains(strings.ToLower(path), query) {
+				visible = append(visible, path)
+			}
+		}
+		files = visible
+	}
+	if s.config.codePath == "" && !pair.Changed() && len(files) > 0 {
+		s.selectSourceFile(files[0])
+	}
+	s.config.fileSelected = slices.Index(files, s.config.codePath)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).FillHeight().Width(280).Padding(12, 12, 12, 12).Gap(8).Children(func() {
-			ui.TextInput(c, &s.config.fileQuery).FillWidth()
-			if ov.RepoPath == "" {
+			ui.Row(c).Gap(6).Children(func() {
+				ui.TextInput(c, &s.config.fileQuery).Grow(1).MinWidth(0)
+				if textButton(c, locales.ActionRefresh()).Clicked() {
+					s.src.RefreshFiles()
+				}
+			})
+			if root == "" {
 				desc(c, locales.StatusNoRepo())
 			}
-			files := s.src.Files(s.config.fileQuery)
 			s.config.files.Selected = &s.config.fileSelected
 			ui.Table(c, &s.config.files, []ui.TableColumn{{Title: locales.ColFile()}}, len(files), func(row, col int) {
 				ui.Text(c, files[row]).SingleLine()
 			}).FillWidth().Grow(1).OnChange(func() {
-				if s.config.fileSelected < len(files) {
-					s.config.codePath = ""
-					s.config.code = nil
+				if i := s.config.fileSelected; i >= 0 && i < len(files) {
+					s.selectSourceFile(files[i])
 				}
 			})
 		})
 		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Children(func() {
-			if s.config.codePath == "" && oldText != "" {
-				cardFill(c, "", "", func() { s.diffView(c, oldTitle, newTitle, oldText, newText) })
-			} else {
-				cardFill(c, s.config.codePath, "", func() { editor.View(c, s.editor()).Grow(1).FillWidth() })
+			if s.config.codePath == "" && pair.Changed() {
+				cardFill(c, "", "", func() { s.diffView(c, pair) })
+				return
 			}
+			cardFill(c, s.config.codePath, "", func() {
+				if len(s.config.fileDefines) > 0 {
+					ui.Row(c).Gap(8).Children(func() {
+						ui.Select(c, &s.config.fileDefine, s.config.fileDefines).Grow(1)
+						if textButton(c, locales.ActionEditSnippet()).Clicked() {
+							s.openSnippet(s.config.codePath+"#"+s.config.fileDefine, s.config.fileDefine)
+						}
+					})
+				}
+				if s.config.code != nil {
+					editor.View(c, s.config.code).Grow(1).FillWidth()
+				}
+			})
 		})
 	})
 }
 
-// editor lazily makes the editor state for the selected file. The state
-// comes from newCodeEditor (textview.go), the one constructor of code
-// editors, so the file editor, the snippet dialog and any future source
-// editing share line numbers, wrapping and highlighting.
-func (s *Shell) editor() *editor.State {
-	if s.config.code == nil {
-		files := s.src.Files(s.config.fileQuery)
-		path := ""
-		if s.config.fileSelected < len(files) {
-			path = files[s.config.fileSelected]
-		}
-		path, text := s.src.File(path)
-		s.config.code = newCodeEditor(text)
-		s.config.codePath = path
+// selectSourceFile discards stale completions after another selection or refresh.
+func (s *Shell) selectSourceFile(path string) {
+	s.config.fileRevision++
+	revision := s.config.fileRevision
+	s.config.codePath, s.config.code = path, nil
+	s.config.fileDefines, s.config.fileDefine = nil, ""
+	if path == "" {
+		return
 	}
-	return s.config.code
+	src := s.src
+	load := func() func() {
+		text, defines, err := src.File(path)
+		return func() {
+			if s.config.fileRevision != revision || s.config.codePath != path {
+				return
+			}
+			if err != nil {
+				s.eventErr = err
+				return
+			}
+			s.config.code = newSourcePreview(text)
+			s.config.fileDefines = defines
+			if len(defines) > 0 {
+				s.config.fileDefine = defines[0]
+			}
+		}
+	}
+	updateAfter(load)
 }
 
 // oneLine flattens a multi-line source text into a single line for
@@ -2569,8 +2596,6 @@ func ofBool(b bool) string {
 	}
 	return "#f"
 }
-
-func iconSliders() *ui.SVG { return iconConfig }
 
 // trimList is a helper for fake data.
 func trimList(items []string) []string {

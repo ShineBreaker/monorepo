@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -11,19 +10,7 @@ import (
 // 真实配置仓库的加载探针：只在 GC_REAL_REPO 指向存在目录时运行。
 // 数字只记录不断言，供人工对照迁移进度；Open 失败才算失败。
 func TestMigrationRepoLoads(t *testing.T) {
-	root := os.Getenv("GC_REAL_REPO")
-	if root == "" {
-		t.Skip("GC_REAL_REPO 未设置")
-	}
-	if _, err := os.Stat(root); err != nil {
-		t.Skip("仓库不存在")
-	}
-	a := New()
-	a.settings.RepoPath = root
-	err := a.Open(root)
-	if err != nil {
-		t.Fatalf("Open real repo: %v", err)
-	}
+	a, _ := openRealRepoCopy(t)
 	defer a.WaitIdle()
 	m := a.Model()
 	if m == nil {

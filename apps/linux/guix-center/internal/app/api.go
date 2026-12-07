@@ -4,7 +4,7 @@
 
 // Package app is the use-case layer between the interface and the
 // packages below: it holds the state (the opened repository and its
-// model, the staged changes, the machine's snapshot, the jobs) and the
+// model, the edit history, the machine's snapshot, the jobs) and the
 // operations the pages trigger. The interface only calls this package.
 //
 // Blocking work runs on goroutines and is published to the interface
@@ -14,6 +14,7 @@ package app
 
 import (
 	"sync"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/channeldb"
@@ -41,39 +42,49 @@ const (
 	JobLines                        // a job produced output
 	JobDone                         // a job ended
 	ExternalChange                  // a watched file changed on disk
-	Conflict                        // a staged change meets an external change
-	CatalogReady                    // a search answered
+	Conflict                        // the working tree changed since the model was read
 	GitStatusEvent                  // the repository's git status refreshed
 	PasswordNeeded                  // the privilege fallback wants a password
 	PluginsReady                    // plugin discovery or a plugin scan finished
+	FilesReady                      // file browser listing refreshed
 )
+
+// GitState is the displayed Git status and the repository that owns its paths.
+type GitState struct {
+	Root, Branch string
+	Entries      []deploy.GitStatusEntry
+}
 
 // App is the application state. Its methods that only read state are
 // safe to call from the view; the others start goroutines and report
 // through Notify, which the window turns into Window.Update.
 type App struct {
+	repoMu           sync.Mutex // serializes repository selection, editing and snapshot history
 	mu               sync.Mutex
 	repo             *config.Repo
 	model            *config.Model
 	snapshot         *guixstate.Snapshot
 	pending          deploy.Pending
-	jobs             map[string]*Job
+	pendingRevision  uint64
+	snapshotRevision uint64
+	pendingMu        sync.Mutex
+	jobs             []*Job
 	cancels          map[string]func()
 	branch           string
 	gitStatus        []deploy.GitStatusEntry
-	gitLog           []deploy.Commit
+	gitRevision      uint64
+	filesRevision    uint64
+	filePaths        []string
+	indexRevision    uint64
+	pluginRevision   uint64
 	settings         Settings
 	priv             *priv.Client
 	runner           *exec.Runner
 	catalog          *catalog.Client
-	lastPackages     catalog.Page[catalog.Package]
-	lastServices     catalog.Page[catalog.Service]
-	lastChannels     catalog.Page[catalog.Channel]
-	tracker          jobTracker
 	indexes          []*channeldb.Index
 	kernels          []string
 	firmwares        []string
-	passwordReqState *PasswordRequest
+	passwordRequests []*PasswordRequest
 	plugins          []plugin.Plugin
 	pluginStates     map[string]plugin.State
 	pluginLocks      map[string]*sync.Mutex
@@ -84,6 +95,7 @@ type App struct {
 // Job is one running or finished command.
 type Job struct {
 	ID         string
+	StartedAt  time.Time
 	Title      string
 	Lines      []string // the last 400 lines
 	State      string   // "running", "done", "failed", "cancelled"

@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -53,8 +55,9 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 	}
 
 	target := filepath.Join(cacheDir, cacheFileName(checkout.URL, checkout.Commit))
-	if idx, ok := loadIndex(target, checkout.Commit); ok && idx.Channel == channel &&
+	if idx, ok := readIndex(target); ok && idx.Commit == checkout.Commit &&
 		normalizeURL(idx.URL) == normalizeURL(checkout.URL) {
+		idx.setChannel(channel)
 		return idx, nil
 	}
 
@@ -62,9 +65,15 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 	if err != nil {
 		return nil, err
 	}
-	previous := previousIndex(cacheDir, checkout.URL, target)
+	previous, obsolete := previousIndex(cacheDir, checkout.URL, target)
+	var stamps map[string]FileStamp
+	if previous != nil {
+		stamps = make(map[string]FileStamp, len(previous.Files))
+		for _, stamp := range previous.Files {
+			stamps[stamp.Path] = stamp
+		}
+	}
 	idx := &Index{
-		Channel: channel,
 		URL:     checkout.URL,
 		Commit:  checkout.Commit,
 		BuiltAt: time.Now().UTC(),
@@ -84,7 +93,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 			Size:    info.Size(),
 			ModTime: info.ModTime().UnixNano(),
 		}
-		if reuse(previous, idx, stamp) {
+		if old, ok := stamps[file.rel]; ok && reuse(previous, idx, old, stamp) {
 			continue
 		}
 
@@ -104,7 +113,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		}
 
 		module := moduleOf(file.rel)
-		packages, services, skipped := extractFile(src, file.rel, module, channel)
+		packages, services, skipped := extractFile(src, file.rel, module)
 		stamp.PackagesStart = len(idx.Packages)
 		stamp.PackagesCount = len(packages)
 		stamp.ServicesStart = len(idx.Services)
@@ -116,37 +125,30 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		idx.Files = append(idx.Files, stamp)
 	}
 
+	idx.setChannel(channel)
 	if err := writeIndex(target, idx); err != nil {
 		return nil, err
 	}
-	cleanupOld(cacheDir, checkout.URL, target)
+	obsolete.remove()
 	return idx, nil
 }
 
-func reuse(previous, idx *Index, stamp FileStamp) bool {
-	if previous == nil {
+func reuse(previous, idx *Index, old, stamp FileStamp) bool {
+	if old.Size != stamp.Size || old.ModTime != stamp.ModTime ||
+		!validRange(old.PackagesStart, old.PackagesCount, len(previous.Packages)) ||
+		!validRange(old.ServicesStart, old.ServicesCount, len(previous.Services)) {
 		return false
 	}
-	for _, old := range previous.Files {
-		if old.Path != stamp.Path || old.Size != stamp.Size || old.ModTime != stamp.ModTime {
-			continue
-		}
-		if !validRange(old.PackagesStart, old.PackagesCount, len(previous.Packages)) ||
-			!validRange(old.ServicesStart, old.ServicesCount, len(previous.Services)) {
-			return false
-		}
-		stamp.PackagesStart = len(idx.Packages)
-		stamp.PackagesCount = old.PackagesCount
-		stamp.ServicesStart = len(idx.Services)
-		stamp.ServicesCount = old.ServicesCount
-		stamp.Skipped = old.Skipped
-		idx.Packages = append(idx.Packages, previous.Packages[old.PackagesStart:old.PackagesStart+old.PackagesCount]...)
-		idx.Services = append(idx.Services, previous.Services[old.ServicesStart:old.ServicesStart+old.ServicesCount]...)
-		idx.Skipped += old.Skipped
-		idx.Files = append(idx.Files, stamp)
-		return true
-	}
-	return false
+	stamp.PackagesStart = len(idx.Packages)
+	stamp.PackagesCount = old.PackagesCount
+	stamp.ServicesStart = len(idx.Services)
+	stamp.ServicesCount = old.ServicesCount
+	stamp.Skipped = old.Skipped
+	idx.Packages = append(idx.Packages, previous.Packages[old.PackagesStart:old.PackagesStart+old.PackagesCount]...)
+	idx.Services = append(idx.Services, previous.Services[old.ServicesStart:old.ServicesStart+old.ServicesCount]...)
+	idx.Skipped += old.Skipped
+	idx.Files = append(idx.Files, stamp)
+	return true
 }
 
 func validRange(start, count, size int) bool {
@@ -270,35 +272,42 @@ func shortCommit(commit string) string {
 	return commit
 }
 
-func loadIndex(path, commit string) (*Index, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
+// The name belongs to the repository opening the index. Apply it equally
+// to fresh entries, reused entries and caches written under an older alias.
+func (idx *Index) setChannel(channel string) {
+	idx.Channel = channel
+	for i := range idx.Packages {
+		idx.Packages[i].Channel = channel
 	}
-	var idx Index
-	if err := json.Unmarshal(data, &idx); err != nil {
-		return nil, false
+	for i := range idx.Services {
+		idx.Services[i].Channel = channel
 	}
-	if idx.Commit != commit {
-		return nil, false
-	}
-	return &idx, true
 }
 
-func previousIndex(cacheDir, url, target string) *Index {
+// A build may retire cache files it observed before parsing. A concurrent
+// build can publish a different commit while this one is still parsing.
+type oldCacheFiles map[string]os.FileInfo
+
+func (files oldCacheFiles) remove() {
+	for path, old := range files {
+		if now, err := os.Lstat(path); err == nil && os.SameFile(old, now) {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+func previousIndex(cacheDir, url, target string) (*Index, oldCacheFiles) {
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	prefix := sanitizeURL(url) + "-"
-	type candidate struct {
-		path    string
-		modTime time.Time
-	}
-	var candidates []candidate
+	old := oldCacheFiles{}
+	var newest *Index
+	var newestTime time.Time
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || name == filepath.Base(target) ||
+		if !entry.Type().IsRegular() || name == filepath.Base(target) ||
 			!strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".json") {
 			continue
 		}
@@ -306,25 +315,20 @@ func previousIndex(cacheDir, url, target string) *Index {
 		if err != nil {
 			continue
 		}
-		candidates = append(candidates, candidate{
-			path:    filepath.Join(cacheDir, name),
-			modTime: info.ModTime(),
-		})
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].modTime.After(candidates[j].modTime)
-	})
-	for _, candidate := range candidates {
-		idx, ok := loadAnyIndex(candidate.path)
+		path := filepath.Join(cacheDir, name)
+		idx, ok := readIndex(path)
 		if !ok || normalizeURL(idx.URL) != normalizeURL(url) {
 			continue
 		}
-		return idx
+		old[path] = info
+		if newest == nil || info.ModTime().After(newestTime) {
+			newest, newestTime = idx, info.ModTime()
+		}
 	}
-	return nil
+	return newest, old
 }
 
-func loadAnyIndex(path string) (*Index, bool) {
+func readIndex(path string) (*Index, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
@@ -337,45 +341,7 @@ func loadAnyIndex(path string) (*Index, bool) {
 }
 
 func writeIndex(path string, idx *Index) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".index-*.tmp")
-	if err != nil {
-		return fmt.Errorf("创建索引临时文件: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	enc := json.NewEncoder(tmp)
-	if err := enc.Encode(idx); err != nil {
-		tmp.Close()
-		return fmt.Errorf("编码索引: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("写入索引: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("替换索引文件: %w", err)
-	}
-	return nil
-}
-
-func cleanupOld(cacheDir, url, target string) {
-	entries, err := os.ReadDir(cacheDir)
-	if err != nil {
-		return
-	}
-	targetName := filepath.Base(target)
-	prefix := sanitizeURL(url) + "-"
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || name == targetName || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		path := filepath.Join(cacheDir, name)
-		idx, ok := loadAnyIndex(path)
-		if !ok || normalizeURL(idx.URL) != normalizeURL(url) {
-			continue
-		}
-		_ = os.Remove(path)
-	}
+	return atomicfile.Write(path, 0o600, func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(idx)
+	})
 }

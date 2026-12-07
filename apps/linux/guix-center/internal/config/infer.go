@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/sexp"
@@ -22,16 +21,12 @@ func inferCollections(m *Model, envs []*environment) {
 		}
 		var fileCols []*Collection
 		for _, form := range f.Src.Root.Forms() {
-			name, ok := defineName(form)
-			if !ok {
-				continue
-			}
-			value := valueOf(form)
+			name, value := form.VariableDefinition()
 			if value == nil {
 				continue
 			}
 			doc := docAbove(f.Src, form)
-			c, ok := m.collectionFromValue(rel, name, value, doc)
+			c, ok := m.collectionFromValue(rel, name.Text, value, doc)
 			if !ok {
 				continue
 			}
@@ -113,6 +108,12 @@ func (m *Model) collectionFromField(rel, define, head string, value *sexp.Node) 
 			return c, true
 		}
 		c, ok := m.collectionFromValue(rel, "", value, "")
+		if !ok && value.IsList("list") {
+			scan := m.scanValue(rel, "", value, 0, nil)
+			if scan != nil && !scan.conflicts(Services) && scan.hasKind(scanUnknown) {
+				c, ok = scannedServices(rel, "", value, scan, ""), true
+			}
+		}
 		if ok && c.Kind != Services {
 			return nil, false
 		}
@@ -246,6 +247,8 @@ func (m *Model) collectionFromValue(rel, define string, value *sexp.Node, doc st
 		return nil, false
 	}
 	switch {
+	case value.Kind == sexp.List && head == "list" && allKind(items, func(n *sexp.Node) bool { return singleSpecification(n) != nil }):
+		return m.packageCollection(rel, define, list, items, doc)
 	case allStrings(items):
 		c := stringsCollection(rel, define, list, items, doc)
 		return c, true
@@ -294,6 +297,14 @@ func (m *Model) packageCollection(rel, define string, list *sexp.Node, items []*
 	var refs []bool
 	for _, item := range items {
 		switch item.Kind {
+		case sexp.List:
+			arg := singleSpecification(item)
+			v, ok := arg.Value()
+			if !ok {
+				return nil, false
+			}
+			c.Items = append(c.Items, sexp.Item{Value: v, Node: item})
+			refs = append(refs, false)
 		case sexp.String:
 			v, ok := item.Value()
 			// The specification list is the anchor, so its entries are
@@ -422,7 +433,7 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	var col *Collection
 	switch kind {
 	case Services:
-		col = servicesCollection(rel, define, list, scan.elements(Services), doc)
+		col = scannedServices(rel, define, list, scan, doc)
 	case Packages:
 		c, ok := m.packageCollection(rel, define, list, scan.elements(Packages), doc)
 		if !ok {
@@ -440,19 +451,6 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	col.foreign = scan.foreign
 	col.linked = scan.linked
 	col.IsAssembly = scan.isAssembly(col.Kind)
-	if col.Kind == Services {
-		col.ServiceFiles = nil
-		for i, kind := range scan.kinds {
-			if kind != scanService {
-				continue
-			}
-			origin := ""
-			if i < len(scan.origins) {
-				origin = scan.origins[i]
-			}
-			col.ServiceFiles = append(col.ServiceFiles, origin)
-		}
-	}
 	if len(scan.machineSlices) > 0 {
 		col.MachineSlices = make([]MachineSlice, len(scan.machineSlices))
 		for i, ref := range scan.machineSlices {
@@ -462,11 +460,26 @@ func (m *Model) collectionFromAppend(rel, define string, list *sexp.Node, kind K
 	return col, true
 }
 
+// scannedServices retains source expressions outside the editable index.
+func scannedServices(rel, define string, list *sexp.Node, scan *appendScan, doc string) *Collection {
+	c := servicesCollection(rel, define, list, scan.elements(Services), doc)
+	c.ServiceFiles = c.ServiceFiles[:0]
+	for i, k := range scan.kinds {
+		switch k {
+		case scanService:
+			c.ServiceFiles = append(c.ServiceFiles, scan.origins[i])
+		case scanUnknown:
+			c.Expressions = append(c.Expressions, SourceExpression{File: scan.origins[i], Node: scan.items[i]})
+		}
+	}
+	c.Groups = groupsForItems(list, c.Services)
+	return c
+}
+
 // collectionFromLet reads a (let/let* bindings body) whose body is a list
 // of service entries. Body symbols resolve to service forms bound in the
 // same let, so a helper simple-service and the daemon records around it
-// become one collection instead of disappearing. Other body elements are
-// ignored; the shape is not guessed beyond service forms.
+// become one collection instead of disappearing. Other body elements retain their source location for display.
 func (m *Model) collectionFromLet(rel, define string, list *sexp.Node, doc string) (*Collection, bool) {
 	forms := list.Forms()
 	if len(forms) < 3 {
@@ -486,24 +499,27 @@ func (m *Model) collectionFromLet(rel, define string, list *sexp.Node, doc strin
 		return nil, false
 	}
 	var services []*sexp.Node
+	var expressions []SourceExpression
 	seen := make(map[*sexp.Node]bool)
-	add := func(n *sexp.Node) {
-		if n == nil || seen[n] || !isServiceForm(n) {
-			return
-		}
-		seen[n] = true
-		services = append(services, n)
-	}
 	for _, item := range dataNodes(body) {
-		add(item)
-		if item.Kind == sexp.Symbol {
-			add(bindings[item.Text])
+		entry := item
+		if item.Kind == sexp.Symbol && bindings[item.Text] != nil {
+			entry = bindings[item.Text]
+		}
+		if !isServiceForm(entry) {
+			expressions = append(expressions, SourceExpression{File: rel, Node: item})
+		} else if !seen[entry] {
+			seen[entry] = true
+			services = append(services, entry)
 		}
 	}
 	if len(services) == 0 {
 		return nil, false
 	}
-	return servicesCollection(rel, define, body, services, doc), true
+	col := servicesCollection(rel, define, body, services, doc)
+	col.Expressions = expressions
+	col.Groups = groupsForItems(body, services)
+	return col, true
 }
 
 // appendAnchor is the name that decides whether a bare string reads as a
@@ -1031,7 +1047,6 @@ func inferFields(m *Model, envs []*environment) {
 		}
 	}
 	ordinals := make(map[string]map[*sexp.Node]int)
-	shepherdOrdinals := make(map[string]map[*sexp.Node]int)
 	for ci := range m.Collections {
 		c := &m.Collections[ci]
 		if c.Kind != Services {
@@ -1045,11 +1060,6 @@ func inferFields(m *Model, envs []*environment) {
 		if ordinal == nil {
 			ordinal = serviceEntryOrdinals(f.Src.Root)
 			ordinals[c.File] = ordinal
-		}
-		shepherdOrdinal := shepherdOrdinals[c.File]
-		if shepherdOrdinal == nil {
-			shepherdOrdinal = simpleServiceOrdinals(f.Src.Root)
-			shepherdOrdinals[c.File] = shepherdOrdinal
 		}
 		for si, service := range c.Services {
 			if c.foreignNode(service) {
@@ -1066,7 +1076,7 @@ func inferFields(m *Model, envs []*environment) {
 				continue
 			}
 			if service.Head() == "simple-service" {
-				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, shepherdOrdinal[service])...)
+				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, ordinal[service])...)
 				continue
 			}
 			forms := service.Forms()
@@ -1088,6 +1098,7 @@ func inferFields(m *Model, envs []*environment) {
 					path := []string{"service", targetPath, configHead, setting.Head()}
 					field := newField(c.File, path, value, f.Data, nil)
 					field.ServiceType = target
+					field.serviceEntry = service
 					m.Fields = append(m.Fields, field)
 				}
 				break
@@ -1115,45 +1126,38 @@ func inferFields(m *Model, envs []*environment) {
 	dedupeFieldIDs(m.Fields)
 }
 
-// serviceEntryForms lists every (service TYPE …) in the parse tree in
-// document order. A quoted form is a value, not an entry, so its subtree
-// is not searched.
+// serviceEntryForms visits record-bearing service constructors in document
+// order. Quoted data is outside the traversal.
 func serviceEntryForms(root *sexp.Node) []*sexp.Node {
 	var entries []*sexp.Node
 	var walk func(*sexp.Node)
 	walk = func(n *sexp.Node) {
-		if n == nil {
+		if n == nil || (n.Kind != sexp.File && n.Kind != sexp.List) {
 			return
 		}
-		switch n.Kind {
-		case sexp.File:
-			for _, child := range n.Children {
-				walk(child)
-			}
-		case sexp.List:
+		if n.Kind == sexp.List {
 			forms := n.Forms()
-			if len(forms) >= 2 && n.Head() == "service" && forms[1].Kind == sexp.Symbol {
+			if len(forms) >= 2 && (n.Head() == "simple-service" || (n.Head() == "service" && forms[1].Kind == sexp.Symbol)) {
 				entries = append(entries, n)
 			}
-			for _, child := range n.Children {
-				walk(child)
-			}
+		}
+		for _, child := range n.Children {
+			walk(child)
 		}
 	}
 	walk(root)
 	return entries
 }
 
-// serviceEntryOrdinals numbers the service entries of each type in a
-// file, from 0 in document order. The number is part of a service
-// field's path so that two entries of the same type stay distinct.
+// Each constructor numbers occurrences of its instance name independently.
 func serviceEntryOrdinals(root *sexp.Node) map[*sexp.Node]int {
+	type identity struct{ constructor, name string }
+	seen := make(map[identity]int)
 	ordinals := make(map[*sexp.Node]int)
-	seen := make(map[string]int)
 	for _, entry := range serviceEntryForms(root) {
-		target := entry.Forms()[1].Text
-		ordinals[entry] = seen[target]
-		seen[target]++
+		key := identity{entry.Head(), ServiceInstanceName(entry)}
+		ordinals[entry] = seen[key]
+		seen[key]++
 	}
 	return ordinals
 }
@@ -1540,7 +1544,7 @@ func inferToggles(m *Model, envs []*environment) {
 			if c.foreignNode(service) {
 				continue
 			}
-			target := serviceTarget(service)
+			target := ServiceInstanceName(service)
 			add(Toggle{
 				ID:          c.File + "#toggle/" + target,
 				File:        c.File,
@@ -1548,7 +1552,7 @@ func inferToggles(m *Model, envs []*environment) {
 				Target:      target,
 				Node:        service,
 				On:          true,
-				ServiceType: serviceTypeName(service),
+				ServiceType: ServiceTypeName(service),
 			})
 		}
 		for _, run := range commentRuns(c.Node) {
@@ -1556,7 +1560,7 @@ func inferToggles(m *Model, envs []*environment) {
 			if !ok || !isServiceForm(form) {
 				continue
 			}
-			target := serviceTarget(form)
+			target := ServiceInstanceName(form)
 			add(Toggle{
 				ID:          c.File + "#toggle/" + target,
 				File:        c.File,
@@ -1564,7 +1568,7 @@ func inferToggles(m *Model, envs []*environment) {
 				Target:      target,
 				Node:        &sexp.Node{Kind: sexp.Comment, Start: start, End: end},
 				On:          false,
-				ServiceType: serviceTypeName(form),
+				ServiceType: ServiceTypeName(form),
 			})
 		}
 	}
@@ -1710,96 +1714,13 @@ func allBlankBytes(b []byte) bool {
 	return true
 }
 
-func inferImports(m *Model) {
-	for _, rel := range importFiles(m) {
-		f := m.Files[rel]
-		if f == nil || f.Src == nil {
-			continue
-		}
-		for _, form := range f.Src.Root.Forms() {
-			if !form.IsList("use-modules") {
-				continue
-			}
-			for _, item := range form.Forms()[1:] {
-				module, ok := modulePath(item)
-				if !ok {
-					continue
-				}
-				m.Imports = append(m.Imports, Import{Module: module, File: rel, Start: item.Start, End: item.End})
-			}
-		}
-	}
-}
-
-func modulePath(item *sexp.Node) ([]string, bool) {
-	if item == nil || item.Kind != sexp.List {
-		return nil, false
-	}
-	var parts []string
-	for _, part := range item.Forms() {
-		if part.Kind != sexp.Symbol && part.Kind != sexp.Number {
-			return nil, false
-		}
-		if part.Kind == sexp.Symbol && strings.HasPrefix(part.Text, "#:") {
-			break
-		}
-		parts = append(parts, part.Text)
-	}
-	if len(parts) == 0 {
-		return nil, false
-	}
-	return parts, true
-}
-
-func importFiles(m *Model) []string {
-	files := append([]string(nil), m.LoadOrder...)
-	seen := make(map[string]bool, len(files))
-	for _, rel := range files {
-		seen[rel] = true
-	}
-	var rest []string
-	for rel := range m.Files {
-		if !seen[rel] {
-			rest = append(rest, rel)
-		}
-	}
-	sort.Strings(rest)
-	return append(files, rest...)
-}
-
 func docAbove(src *sexp.Source, form *sexp.Node) string {
 	if src == nil || form == nil {
 		return ""
 	}
-	children := src.Root.Children
-	idx := -1
-	for i, child := range children {
-		if child == form {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return ""
-	}
 	var lines []string
-	for i := idx - 1; i >= 0; i-- {
-		child := children[i]
-		switch child.Kind {
-		case sexp.Whitespace:
-			if strings.Count(child.Text, "\n") > 1 {
-				return strings.Join(lines, "\n")
-			}
-		case sexp.Comment:
-			// 实体文档位是 ;; 起步的注释块（Scheme 惯例：;; 随代码缩进、
-			// 顶格时是实体文档），单斜杠 ; 是行尾闲聊不算文档。
-			if !strings.HasPrefix(child.Text, ";;") {
-				return strings.Join(lines, "\n")
-			}
-			lines = append([]string{cleanDocComment(child.Text)}, lines...)
-		default:
-			return strings.Join(lines, "\n")
-		}
+	for _, comment := range src.Root.LeadingComments(form, nil) {
+		lines = append(lines, cleanDocComment(comment.Text))
 	}
 	return strings.Join(lines, "\n")
 }

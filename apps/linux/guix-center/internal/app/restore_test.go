@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,8 +59,15 @@ func TestBaselineAndRestore(t *testing.T) {
 		t.Errorf("oldest snapshot = %q, want 初始状态", snaps[2].Subject)
 	}
 
+	if err := a.RestoreTo("HEAD"); !errors.Is(err, errs.ErrNotFound) {
+		t.Fatalf("expected snapshot chain selection, got %v", err)
+	}
+	unchanged, err := a.Snapshots()
+	if err != nil || len(unchanged) != len(snaps) {
+		t.Fatalf("unexpected history after rejected selection: %v, %v", unchanged, err)
+	}
 	// 恢复到 ripgrep 快照：bat 消失，ripgrep 在。
-	if err := a.RestoreTo(snaps[1].Hash); err != nil {
+	if err := a.RestoreTo(snaps[1].Hash[:12]); err != nil {
 		t.Fatalf("RestoreTo ripgrep point: %v", err)
 	}
 	data, _ := os.ReadFile(pkgFile)
@@ -203,7 +212,7 @@ func TestRestoreProtectsExternalEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var protect *SnapshotEntry
+	var protect *deploy.Commit
 	for i := range snaps2 {
 		if snaps2[i].Subject == "外部改动" {
 			protect = &snaps2[i]

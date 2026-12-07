@@ -9,13 +9,14 @@
 // comes from the shapes of its Scheme and from the optional descriptors;
 // nothing is written for one repository in particular.
 //
-// Every edit returns whole-file Changes for the caller to stage, show as
-// diffs and write with Write; the model never touches disk itself.
+// Edit operations return byte-preserving Changes. The application writes
+// them with Write and records the managed files in its snapshot history.
 package config
 
 import (
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
@@ -42,12 +43,11 @@ func (r *Repo) Abs(rel string) string { return r.abs(rel) }
 type Kind string
 
 const (
-	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package variables
+	Packages Kind = "packages" // (specifications->packages '("a" "b")) or a list of package lookups or variables
 	Services Kind = "services" // (list (service …) (simple-service …) …), or (append …) of those
 	// FileSystems is a list of (file-system …) records, or references to
-	// such records, as (file-systems …) takes. v1 shows it read-only: it
-	// holds no Items and AddPackage, AddService, RemoveItem and SetPair
-	// refuse it with ErrUnsupportedShape.
+	// such records. Literal entries expose editable fields. Entries expanded
+	// from a map have no individual source node and are read-only.
 	FileSystems Kind = "file-systems"
 	// ModifyServices is a define whose value is one (modify-services …)
 	// form: its clauses, not its entries, are the editable surface.
@@ -134,6 +134,14 @@ type ReplicaSpec struct {
 	List     *sexp.Node // 实例清单节点（编辑落点）
 }
 
+// SourceExpression is one computed part of a service collection. Its bytes
+// have a source location but it has no editable service index.
+type SourceExpression struct {
+	File         string
+	Node         *sexp.Node
+	CollectionID string // writable defining collection, when available
+}
+
 // Collection is a list one adds items to and removes them from.
 type Collection struct {
 	ID       string // stable: "<file>#<define>" or "<file>#<path with slashes>"
@@ -152,6 +160,7 @@ type Collection struct {
 	// file-domain classification, so an entry keeps the domain of the
 	// file that defines it.
 	ServiceFiles []string
+	Expressions  []SourceExpression // unmodeled parts shown by this collection
 	// ServiceConfigs is parallel to Services: the alist or string-list
 	// configuration of an entry written without a configuration record, as
 	// the environment variables service is. A nil entry has a record, no
@@ -426,7 +435,8 @@ type Field struct {
 	// "openssh-service-type". The config pages use it to place the field
 	// on the network, desktop or system page. It is empty on an ordinary
 	// field.
-	ServiceType string
+	ServiceType  string
+	serviceEntry *sexp.Node
 
 	// Append reports that the value is a list composed by (append …),
 	// (cons …) or (cons* …). SetField refuses such a value, because
@@ -579,16 +589,17 @@ type Module struct {
 
 // Model is everything the interface knows about a repository.
 type Model struct {
-	Repo        *Repo
-	Files       map[string]*File
-	LoadOrder   []string // the entry and the files it loads, in load order
-	Collections []Collection
-	Fields      []Field
-	Toggles     []Toggle
-	Imports     []Import
-	Channels    []Channel
-	Modules     []Module
-	Issues      []Issue
+	Repo           *Repo
+	Files          map[string]*File
+	LoadOrder      []string // the entry and the files it loads, in load order
+	Collections    []Collection
+	Fields         []Field
+	Toggles        []Toggle
+	Imports        []Import
+	Channels       []Channel
+	LockedChannels []guixstate.ChannelCommit // revisions read from the repository lock
+	Modules        []Module
+	Issues         []Issue
 
 	// defines indexes the top-level (define NAME VALUE) forms of the
 	// loaded files in load order, for Resolve.
@@ -604,13 +615,12 @@ func Load(repo *Repo) (*Model, error) { return load(repo) }
 // 返回 nil 表示本仓库内无定义（外部符号或未定义）。
 //
 // A define in file wins over one in another file; among defines of the
-// same symbol the last in load order wins, the way Guile's load evaluates
-// every file into one environment. A symbol a use-modules form brings in
+// same symbol the last in the model's load order wins. A symbol a use-modules form brings in
 // is outside the repository and stays unresolved.
 func (m *Model) Resolve(file, symbol string) *sexp.Node { return m.resolve(file, symbol) }
 
-// Reread replaces one file after it changed on disk and rebuilds what
-// pointed into it.
+// Reread reloads the repository after path changes, rebuilding the load graph
+// and all source positions before replacing the model.
 func (m *Model) Reread(path string) error { return m.reread(path) }
 
 // Collection returns the collection of id, or ErrNotFound.
@@ -802,12 +812,19 @@ func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Cha
 	return m.addService(collID, module, name, needsConfig)
 }
 
-// ServiceTypeName is the service type a service entry extends:
-// "openssh-service-type" of (service openssh-service-type …), and the
-// target type of (simple-service NAME TYPE …). It is "" for other forms.
-// A simple-service's toggle Target is its instance name, so this is the
-// name to classify by.
-func ServiceTypeName(n *sexp.Node) string { return serviceTypeName(n) }
+// ServiceFields returns the inferred fields owned by this exact service
+// entry, including fields reached through references to its collection.
+func (m *Model) ServiceFields(entry *sexp.Node) []Field {
+	var fields []Field
+	if entry != nil {
+		for _, f := range m.Fields {
+			if f.serviceEntry == entry {
+				fields = append(fields, f)
+			}
+		}
+	}
+	return fields
+}
 
 // SetToggle comments a toggle out or back in.
 func (m *Model) SetToggle(id string, on bool) ([]Change, error) { return m.setToggle(id, on) }
@@ -977,20 +994,18 @@ func (m *Model) ReplaceFieldSnippet(fieldID, text string) ([]Change, error) {
 	return m.replaceFieldSnippet(fieldID, text)
 }
 
-// AddFileSystem inserts a minimal (file-system …) record skeleton into a
-// FileSystems collection; the user edits device and mount-point in place
-// afterwards. AddForkexecArg appends one string argument after the last
-// argument (or the program), RemoveForkexecArg removes the argument at
-// index — reference arguments can be removed even though they cannot be
-// edited in place, since removal is byte-range, not value, editing.
+// AddFileSystem inserts a minimal (file-system …) record at the collection's
+// editable anchor. The user can then edit its device and mount point.
 func (m *Model) AddFileSystem(collID string) ([]Change, error) {
 	return m.addFileSystem(collID)
 }
 
+// AddForkexecArg appends a string after the last argument or the program.
 func (m *Model) AddForkexecArg(fieldID, value string) ([]Change, error) {
 	return m.addForkexecArg(fieldID, value)
 }
 
+// RemoveForkexecArg removes the indexed argument, including a reference.
 func (m *Model) RemoveForkexecArg(fieldID string, index int) ([]Change, error) {
 	return m.removeForkexecArg(fieldID, index)
 }
@@ -1057,10 +1072,9 @@ type LandingOption struct {
 // collections of that kind, the one suggested first, and the name of a
 // new collection to offer when none fits.
 type Landing struct {
-	Options                 []LandingOption
-	Suggested               int    // index into Options, -1 when a new collection is suggested
-	NewTitle                string // title of the suggested new collection, "" when none
-	NewChannel, NewCategory string
+	Options   []LandingOption
+	Suggested int            // index into Options, -1 when a new collection is suggested
+	New       *LandingOption // proposed collection when no existing destination matches
 }
 
 // SuggestLanding ranks the collections of kind for something from the
@@ -1081,7 +1095,13 @@ func (m *Model) SuggestLanding(kind Kind, module string) (Landing, error) {
 // it. It returns every change and the collection's id: the first change
 // is the new file, the rest are the files that reference it.
 func (m *Model) CreateCollection(layer Layer, kind Kind, channel, category, title, module string) ([]Change, string, error) {
-	return m.createCollectionChanges(layer, kind, channel, category, title, module)
+	return m.createCollectionChanges(layer, kind, channel, category, title, module, "")
+}
+
+// AddCatalogItem plans one addition to a chosen landing. A proposal with
+// no collection ID creates and attaches the populated module in the same edit.
+func (m *Model) AddCatalogItem(kind Kind, to LandingOption, module, name string, needsConfig bool) ([]Change, error) {
+	return m.addCatalogItem(kind, to, module, name, needsConfig)
 }
 
 // Change is a whole file before and after an edit, with a sentence for

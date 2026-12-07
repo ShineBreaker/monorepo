@@ -36,20 +36,10 @@ func indexDefines(m *Model) {
 			continue
 		}
 		for _, form := range f.Src.Root.Forms() {
-			if form == nil || form.Kind != sexp.List {
-				continue
+			name, value := form.VariableDefinition()
+			if value != nil {
+				m.defines[name.Text] = append(m.defines[name.Text], defineSite{file: rel, name: name.Text, value: value})
 			}
-			switch form.Head() {
-			case "define", "define*", "define-public":
-			default:
-				continue
-			}
-			forms := form.Forms()
-			if len(forms) < 3 || forms[1].Kind != sexp.Symbol {
-				continue
-			}
-			name := forms[1].Text
-			m.defines[name] = append(m.defines[name], defineSite{file: rel, name: name, value: forms[2]})
 		}
 	}
 }

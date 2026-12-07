@@ -215,3 +215,65 @@ func TestNewCodeEditorDefaults(t *testing.T) {
 		t.Fatal("Scheme 语言应挂上")
 	}
 }
+
+func TestSchemeFieldCommitKeys(t *testing.T) {
+	var sh Shell
+	value := "one\ntwo"
+	editable := true
+	var writes []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			sh.schemeValueEditor(c, "field", value, editable, func(v string) { writes = append(writes, v) })
+		})
+	}, 500, 200)
+	tt.ClickAt(150, 10)
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("more")
+	draft := sh.config.schemeDrafts["field"].multi.Buffer.String()
+	if !strings.Contains(draft, "more") || strings.Count(draft, "\n") != 2 || len(writes) != 0 {
+		t.Fatalf("ordinary input = %q, writes %v", draft, writes)
+	}
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) != 1 || writes[0] != draft || sh.config.schemeDrafts["field"].multi.Buffer.String() != draft {
+		t.Fatalf("Ctrl+Enter changed the draft or saved the wrong text: %v", writes)
+	}
+	editable = false
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) != 1 {
+		t.Fatal("read-only field submitted")
+	}
+	value = "reloaded"
+	editable = true
+	tt.Frame()
+	tt.ClickAt(150, 12)
+	tt.Type("!")
+	tt.Key(0, ui.KeyEnter)
+	if len(writes) != 2 || !strings.Contains(writes[1], "reloaded") || !strings.Contains(writes[1], "!") {
+		t.Fatalf("single line after reload = %v", writes)
+	}
+}
+
+func TestSchemeEditorsPreserveSourceLineEndings(t *testing.T) {
+	const source = "(list\r\n  a\n  b\r\n  c)"
+	sh := &Shell{config: defaultConfigState()}
+	sh.config.snippetText = source
+	sh.snippetEditor()
+	if got := sh.snippetDraft(); got != source {
+		t.Errorf("untouched snippet = %q", got)
+	}
+	var writes []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		sh.schemeValueEditor(c, "field", source, true, func(v string) { writes = append(writes, v) })
+	}, 600, 240)
+	tt.ClickAt(70, 10)
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) != 0 {
+		t.Errorf("untouched field was written: %q", writes)
+	}
+	tt.Type("x")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(writes) == 0 || !strings.Contains(writes[len(writes)-1], "x") || strings.Count(writes[len(writes)-1], "\r\n") != 2 {
+		t.Errorf("edited field lost original endings: %q", writes)
+	}
+}

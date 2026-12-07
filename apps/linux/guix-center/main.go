@@ -24,13 +24,6 @@ func main() {
 	core := app.New()
 	shell := gui.New(gui.NewAppSource(core))
 	var themes *gui.ThemeManager
-	// Open 的耗时在索引与快照采集的 goroutine 上；仓库解析本身是
-	// 毫秒级，但失败不该挡住窗口出现，所以后台开。
-	go func() {
-		if err := core.Open(""); err != nil {
-			log.Printf("open repository: %v", err)
-		}
-	}()
 	mygo.App.WhenReady(func() {
 		title := "Guix Center"
 		if gui.DebugActive() {
@@ -66,6 +59,11 @@ func main() {
 		// Events from the goroutines of the app layer redraw the window;
 		// the shell reads the app's state again on the next frame.
 		core.Notify = func(e app.Event) { win.Update(func() { shell.OnEvent(e) }) }
+		go func() {
+			if err := core.Open(""); err != nil {
+				log.Printf("open repository: %v", err)
+			}
+		}()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

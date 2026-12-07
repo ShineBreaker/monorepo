@@ -50,6 +50,10 @@ func Discover() ([]Checkout, error) { return discover() }
 // callers with a non-default cache use.
 func DiscoverAt(root string) ([]Checkout, error) { return discoverAt(root) }
 
+// CheckoutForRevision finds a checkout at the locked revision without running
+// Git. It returns an empty path when the revision or checkout is unavailable.
+func CheckoutForRevision(commit string) string { return checkoutForRevision(commit) }
+
 // MatchCheckouts pairs checkouts with channels by URL. URLs are
 // compared after removing a trailing slash and a ".git" suffix; HTTP and
 // HTTPS remain different URLs. A checkout and a channel are used at most
@@ -140,6 +144,7 @@ func Build(ctx context.Context, checkout Checkout, cacheDir string) (*Index, err
 }
 
 // BuildFor is Build with the channel name that the configuration uses.
+// The index and every entry use this name, including on a cache hit.
 // An empty channel means the name inferred from the checkout URL.
 func BuildFor(ctx context.Context, checkout Checkout, channel, cacheDir string) (*Index, error) {
 	return build(ctx, checkout, channel, cacheDir)

@@ -222,6 +222,10 @@ func TestReplaceSnippetValidation(t *testing.T) {
 		{name: "two forms", text: source + source},
 		{name: "renamed", text: strings.Replace(source, "define %env-services", "define %other-services", 1)},
 		{name: "not a define", text: "(use-modules (gnu))"},
+		{name: "vector data", text: "#(define %env-services (list))"},
+		{name: "procedure", text: "(define (%env-services) (list))"},
+		{name: "no value", text: "(define %env-services)"},
+		{name: "multiple values", text: "(define %env-services (list) 3)"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

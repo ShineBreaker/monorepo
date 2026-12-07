@@ -6,8 +6,8 @@ package config
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,10 +176,11 @@ func TestModifyReplaceFieldEdit(t *testing.T) {
 // TestImplicitServicesFromCheckout 验收隐式枚举：假 checkout 的静态解析
 // 覆盖普通服务、变量与条件分支。
 func TestImplicitServicesFromCheckout(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	cache := filepath.Join(t.TempDir(), "cache[custom]")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", t.TempDir())
 	commit := "0123456789abcdef0123456789abcdef01234567"
-	checkout := filepath.Join(home, ".cache", "guix", "checkouts", "fakecheckout")
+	checkout := filepath.Join(cache, "guix", "checkouts", "fakecheckout")
 	writeTestFile(t, filepath.Join(checkout, ".git", "HEAD"), "ref: refs/heads/master\n")
 	writeTestFile(t, filepath.Join(checkout, ".git", "refs", "heads", "master"), commit+"\n")
 	writeTestFile(t, filepath.Join(checkout, "gnu", "services", "base.scm"), `(define %base-services
@@ -188,7 +189,7 @@ func TestImplicitServicesFromCheckout(t *testing.T) {
         (service mingetty-service-type (mingetty-configuration (tty "tty1")))))
 `)
 	writeTestFile(t, filepath.Join(checkout, "gnu", "services", "desktop.scm"), `(define* (desktop-services-for-system #:optional (system (%current-system)))
-  (cons* (if (target-64bit? system)
+  (cons* (if (target-64bit? (current-system))
              (service gdm-service-type)
              (service sddm-service-type))
          (service screen-locker-service-type)
@@ -241,11 +242,36 @@ func TestImplicitServicesFromCheckout(t *testing.T) {
 			t.Errorf("隐式枚举缺 %s: %v", want, names)
 		}
 	}
-	if !strings.Contains(notes["gdm-service-type/sddm-service-type"], "条件分支") {
+	if notes["gdm-service-type/sddm-service-type"] != "条件分支: (target-64bit? (current-system))" {
 		t.Errorf("条件分支标注缺失: %q", notes["gdm-service-type/sddm-service-type"])
 	}
 	if notes["polkit-wheel-service"] != "变量" {
 		t.Errorf("变量标注 = %q", notes["polkit-wheel-service"])
+	}
+	for _, tc := range []struct {
+		name, desktop, base string
+		want                []string
+	}{
+		{"cons", "(cons desk %base-services)", "(define %base-services (list base))", []string{"desk", "base"}},
+		{"list", "(list desk)", "(define %base-services (list base))", []string{"desk"}},
+		{"computed-tail", "(cons* desk other-list)", "(define %base-services (list base))", []string{"desk", "?"}},
+		{"computed-body", "(select-services desk)", "(define %base-services (list base))", nil},
+		{"bad-cons", "(cons desk extra %base-services)", "(define %base-services (list base))", nil},
+		{"base-procedure", "(cons desk %base-services)", "(define (%base-services x) (list phantom))", []string{"desk"}},
+		{"computed-base", "(cons desk %base-services)", "(define %base-services (select-services phantom))", []string{"desk"}},
+		{"quoted-body", "'(list phantom)", "(define %base-services (list base))", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, filepath.Join(checkout, "gnu", "services", "base.scm"), tc.base)
+			writeTestFile(t, filepath.Join(checkout, "gnu", "services", "desktop.scm"), "(define (desktop-services-for-system) "+tc.desktop+")")
+			var got []string
+			for _, entry := range m.implicitServicesOf("%desktop-services") {
+				got = append(got, entry.TypeName)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("服务 = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -285,5 +311,3 @@ func TestModifyUnknownClauseShapeRefused(t *testing.T) {
 		t.Errorf("未知子句形状不该有 Modify: %+v", c.Modify)
 	}
 }
-
-var _ = os.Getenv // 保持 os 引用（未来环境相关测试）

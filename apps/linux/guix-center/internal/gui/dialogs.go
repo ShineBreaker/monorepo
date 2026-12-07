@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
@@ -20,8 +21,8 @@ import (
 
 // PrivilegedAsk 是数据源可选的接口：查询与回答密码请求。
 type PrivilegedAsk interface {
-	PasswordRequest() (argv []string, reason string, pending bool)
-	AnswerPassword(password string)
+	PasswordRequest() *app.PasswordRequest
+	AnswerPassword(req *app.PasswordRequest, password string)
 }
 
 // passwordDialog draws the modal while a request is pending.
@@ -30,8 +31,12 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 	if !ok {
 		return
 	}
-	argv, reason, pending := ask.PasswordRequest()
-	if !pending {
+	req := ask.PasswordRequest()
+	if req != s.passwordRequest {
+		s.passwordText = ""
+		s.passwordRequest = req
+	}
+	if req == nil {
 		s.passwordOpen = false
 		return
 	}
@@ -42,42 +47,41 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 		backdrop.Background(paletteOf(c).Scrim)
 		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		ui.Text(c, locales.PasswordTitle()).Bold().FontSize(16)
-		if reason != "" {
+		if req.Reason != "" {
 			ui.Text(c, locales.PasswordReason()).FontSize(12).TextColor(t.TextMuted)
 		}
-		if len(argv) > 0 {
-			ui.Text(c, strings.Join(argv, " ")).FontSize(12).TextColor(t.Warning).SingleLine()
+		if len(req.Argv) > 0 {
+			ui.Text(c, strings.Join(req.Argv, " ")).FontSize(12).TextColor(t.Warning).Wrap()
 		}
 		ui.TextInput(c, &s.passwordText).Password().AutoFocus().FillWidth()
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
 			if textButton(c, locales.PasswordCancel()).Clicked() {
 				s.passwordText = ""
-				ask.AnswerPassword("")
+				ask.AnswerPassword(req, "")
 				s.passwordOpen = false
 			}
 			confirm := filledButton(c, locales.PasswordConfirm())
 			if confirm.Clicked() {
 				pw := s.passwordText
 				s.passwordText = ""
-				ask.AnswerPassword(pw)
+				ask.AnswerPassword(req, pw)
 				s.passwordOpen = false
 			}
 		})
 	})
 	if !s.passwordOpen {
 		// Escape 或点击外面：取消
-		if pending {
-			ask.AnswerPassword("")
-		}
+		s.passwordText = ""
+		ask.AnswerPassword(req, "")
 	}
 }
 
 // landingState 是一次添加的落点选择。
 type landingState struct {
 	open    bool
-	kind    string
+	kind    config.Kind
 	result  CatalogResult
-	options []LandingOption
+	options []config.LandingOption
 	pick    int
 }
 
@@ -105,8 +109,12 @@ func (s *Shell) landingDialog(c *ui.Context) {
 					}
 					row.Children(func() {
 						ui.Column(c).Grow(1).Gap(1).Children(func() {
-							ui.Text(c, opt.Title)
-							detail := locales.LayerName(opt.Layer)
+							title := opt.Title
+							if opt.CollectionID == "" {
+								title = locales.LandingCreate(opt.Title)
+							}
+							ui.Text(c, title)
+							detail := locales.LayerName(string(opt.Layer))
 							if opt.Channel != "" {
 								detail += " · " + opt.Channel
 								if opt.Category != "" {
@@ -116,7 +124,7 @@ func (s *Shell) landingDialog(c *ui.Context) {
 							ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
 						})
 						if pick {
-							ui.Icon(c, iconCheck).FontSize(14).TextColor(t.AccentText)
+							ui.Icon(c, iconCheck(c)).FontSize(14).TextColor(t.AccentText)
 						}
 					})
 					if row.Clicked() {
@@ -131,7 +139,9 @@ func (s *Shell) landingDialog(c *ui.Context) {
 			}
 			if filledButton(c, locales.ActionAdd()).Disabled(s.landing.pick < 0).Clicked() {
 				opt := s.landing.options[s.landing.pick]
-				s.addToCollection(s.landing.kind, opt.CollectionID, s.landing.result)
+				if a := s.act(); a != nil {
+					s.runOrReport(a.AddCatalogItem(s.landing.kind, opt, s.landing.result))
+				}
 				s.landing.open = false
 			}
 		})
@@ -145,7 +155,7 @@ func (s *Shell) rollbackDialog(c *ui.Context) {
 	}
 	switch ui.AlertDialog(c, &s.rollbackOpen,
 		locales.RollbackTitle(fmtInt(s.rollbackTo)),
-		locales.RollbackMessage(),
+		locales.RollbackMessage()+"\n"+strings.Join(s.rollbackJob.Argv, " "),
 		locales.PasswordCancel(), locales.RollbackConfirm()) {
 	case 1:
 		s.confirmRollback()
@@ -326,7 +336,7 @@ func (s *Shell) snippetEditor() *editor.State {
 // snippetDraft 读回编辑器里的当前文本。
 func (s *Shell) snippetDraft() string {
 	if ed := s.config.snippetEd; ed != nil && ed.Buffer != nil {
-		return ed.Buffer.String()
+		return editorSource(ed)
 	}
 	return s.config.snippetText
 }
@@ -410,7 +420,7 @@ func (s *Shell) applySnippet() {
 		// define 名变了不是错误，是改名意图：先弹确认窗说明
 		// 会同步重写所有引用，确认后再写入。
 		if name, nerr := config.SnippetDefineName(text); nerr == nil {
-			if cur := s.collectionDefine(s.config.snippetColl); cur != "" && name != cur {
+			if cur, err := config.SnippetDefineName(s.config.snippetText); err == nil && name != cur {
 				s.config.renameOld = cur
 				s.config.renameNew = name
 				s.config.renameOpen = true
@@ -429,15 +439,6 @@ func (s *Shell) applySnippet() {
 
 // collectionDefine 查集合当前的 define 名；查不到返回空串，
 // 改名检测退化为普通替换。
-func (s *Shell) collectionDefine(collID string) string {
-	for _, col := range s.src.Collections() {
-		if col.ID == collID {
-			return col.Define
-		}
-	}
-	return ""
-}
-
 // renameDialog 确认 define 改名：片段里的名字与原名不同时弹出，
 // 说明所有引用会被同步重写。
 func (s *Shell) renameDialog(c *ui.Context) {

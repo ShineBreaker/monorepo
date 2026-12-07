@@ -4,23 +4,14 @@
 
 package gui
 
-import "github.com/shinebreaker/guix-center/internal/sexp"
+import (
+	"errors"
+	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+	"github.com/shinebreaker/guix-center/locales"
+)
 
 // 配置页的动作：都转发给 Actions；没有 Actions（假数据源）时什么都不做。
-
-// LandingQuerier 是数据源可选的接口：为一次添加建议落点。
-type LandingQuerier interface {
-	SuggestLanding(kind, module string) (options []LandingOption, suggested int, err error)
-}
-
-// LandingOption 是落点对话框里的一行。
-type LandingOption struct {
-	CollectionID string
-	Title        string
-	Layer        string
-	Channel      string
-	Category     string
-}
 
 // runOrReport 执行配置动作并把错误放上界面；配置页的错误横幅读
 // config.actionErr。静默默认（_ =）在编辑路径上禁止：用户点了按钮
@@ -38,65 +29,40 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 	if a == nil {
 		return
 	}
-	if kind == "channels" {
-		s.runOrReport(a.AddChannel(r.Snippet))
-		return
-	}
 	// 有焦点集合时直接落入；否则问落点。
 	focus := s.config.softwareFocus
 	if kind == "services" {
 		focus = s.config.serviceFocus
 	}
+	k := config.Kind(kind)
 	if focus != "" {
-		s.addToCollection(kind, focus, r)
+		s.runOrReport(a.AddCatalogItem(k, config.LandingOption{CollectionID: focus}, r))
 		return
 	}
-	if lq, ok := s.src.(LandingQuerier); ok {
-		module := r.ChannelModule()
-		if kind == "packages" {
-			module = r.Module
-		}
-		options, suggested, err := lq.SuggestLanding(kind, module)
-		if err == nil && len(options) > 0 {
-			s.landing = landingState{open: true, kind: kind, result: r, options: options, pick: -1}
-			if suggested >= 0 && suggested < len(options) {
-				s.landing.pick = suggested
-			}
-			if len(options) == 1 {
-				s.addToCollection(kind, options[0].CollectionID, r)
-				s.landing.open = false
-			}
-			return
-		}
-	}
-	// 没有建议可选时落入第一个同类集合。
-	for _, c := range s.src.Collections() {
-		if c.Kind == kind || (kind == "services" && c.Kind == "services") {
-			s.addToCollection(kind, c.ID, r)
-			return
-		}
-	}
-}
-
-func (s *Shell) addToCollection(kind, collID string, r CatalogResult) {
-	a := s.act()
-	if a == nil {
+	landing, err := a.Landing(k, r.Module)
+	if err != nil {
+		s.runOrReport(err)
 		return
 	}
-	if kind == "services" {
-		s.runOrReport(a.AddService(collID, r.ChannelModule(), r.Name, r.NeedsConfig))
-	} else {
-		s.runOrReport(a.AddPackage(collID, r.Name))
+	options, pick := landing.Options, landing.Suggested
+	if landing.New != nil {
+		if pick < 0 {
+			pick = len(options)
+		}
+		options = append(options, *landing.New)
 	}
-}
-
-// ChannelModule is the catalog's module path of a result; the catalog
-// page fills it from the result's module.
-func (r CatalogResult) ChannelModule() string {
-	if r.Module != "" {
-		return r.Module
+	if len(options) == 0 {
+		s.runOrReport(errors.New(locales.NoLanding()))
+		return
 	}
-	return r.Channel
+	if pick < 0 && len(options) == 1 {
+		pick = 0
+	}
+	if s.src.Settings().LandingWithoutAsk && pick >= 0 {
+		s.runOrReport(a.AddCatalogItem(k, options[pick], r))
+		return
+	}
+	s.landing = landingState{open: true, kind: k, result: r, options: options, pick: pick}
 }
 
 func (s *Shell) removeItem(coll string, index int) {
@@ -124,7 +90,7 @@ func (s *Shell) editServiceField(f Field, value string) {
 	if a == nil {
 		return
 	}
-	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.Title, writeValueOf(value, f.Kind)))
+	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.FieldName, writeValueOf(value, f.Kind)))
 }
 
 // setForkexecArg 修改 forkexec start 的一个字符串参数。
