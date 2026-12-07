@@ -217,11 +217,13 @@ func (s *Shell) View(c *ui.Context) {
 			s.landingDialog(c)
 			s.rollbackDialog(c)
 			s.formatAllDialog(c)
-			s.renameDialog(c)
 			s.restoreDialog(c)
 			s.gitFileDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)
+			// 后画的弹窗盖住先画的。改名确认由片段对话框开出，必须
+			// 跟在它后面，否则确认按钮被片段面板挡住。
+			s.renameDialog(c)
 			s.registerDialog(c)
 			s.gitInitDialog(c)
 			s.itemDocDialog(c)
