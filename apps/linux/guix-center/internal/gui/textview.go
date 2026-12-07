@@ -161,13 +161,17 @@ func docBodyEditor(c *ui.Context, value *string, placeholder string, size float3
 // 且滚动位置在行被截断时不乱跳。
 type logView struct {
 	state   *editor.State
-	job     string // 行流所属的作业；空串表示还没接过任何作业
-	lines   int    // 缓冲里行流的行数（不含行尾空行）
-	atTail  bool   // 上一次渲染时滚动停在末尾
-	started bool   // state 已在框架里渲染过（滚动值可信）
+	job     string  // 行流所属的作业；空串表示还没接过任何作业
+	lines   int     // 缓冲里行流的行数（不含行尾空行）
+	atTail  bool    // 上一次渲染时滚动停在末尾
+	pinned  float64 // 上一次跟随钉到的滚动值，用来分辨用户的滚动
+	started bool    // state 已在框架里渲染过（滚动值可信）
 }
 
 // newLogView 构造日志视图：只读、软换行、无行号、不越底滚动。
+// CursorShape 是 None：日志面板是阅读场景，点击复制文本不需要光标；
+// 留在那里的闪烁竖线会被看成错别字（report：guix 输出的 ? 尾部总多
+// 一根线）。
 func newLogView() *logView {
 	return &logView{state: &editor.State{
 		Buffer:          editor.NewBuffer(""),
@@ -178,6 +182,7 @@ func newLogView() *logView {
 		NoScrollPastEnd: true,
 		NoFolding:       true,
 		NoIndentGuides:  true,
+		CursorShape:     editor.CursorNone,
 	}}
 }
 
@@ -216,13 +221,15 @@ func (v *logView) reset(id string, lines []string) {
 		v.state.Buffer.Set(text)
 	}
 	v.atTail = true
+	// 重建后回到首帧状态：下一帧钉到新内容的末尾。
+	v.pinned = 0
+	v.started = false
 }
 
-// view 渲染日志视图：渲染前把滚动钉到末尾（用户在末尾附近时），
-// 渲染后记住已渲染。编辑器自滚动，高度由外层容器给定。
+// view 渲染日志视图：渲染前按用户的位置决定是否跟随末尾，渲染后记
+// 住已渲染。编辑器自滚动，高度由外层容器给定。
 func (v *logView) view(c *ui.Context) ui.Element {
 	v.follow()
-	v.started = true
 	return editor.View(c, v.state)
 }
 
@@ -243,44 +250,62 @@ func jobKey(job *JobLine) string {
 	return "title:" + job.Title
 }
 
-// follow 把滚动钉在末尾：渲染前滚动值还不可信（未渲染过）或用户本就
-// 在末尾时才跟随；用户向上翻过后不打扰，翻回末尾（一行高的容差内）
-// 恢复跟随。
+// follow 把滚动钉在末尾：首帧（滚动值还不可信）或行流重建时钉一次，
+// 此后只在用户自己停在末尾时跟随。用户往上滚（滚动值被他自己调小）就
+// 停止跟随、不打扰他看的内容，直到他滚回末尾。
+//
+// 旧实现把「离末尾不到 24 DIP」当作仍在末尾，滚一格（约 15 DIP）当场被
+// 钉回，日志根本翻不上去，拖滚动条也会回弹。
 func (v *logView) follow() {
 	st := v.state
 	if st.Buffer == nil {
 		return
 	}
 	if !v.started {
-		v.scrollToEnd()
 		v.atTail = true
+		v.scrollToEnd()
+		v.pinned = st.ScrollY()
+		v.started = true
 		return
 	}
-	contentEnd := st.LineTop(st.Buffer.LineCount()) + 24
-	maxScroll := contentEnd - st.ViewportHeight()
-	if maxScroll < 0 {
-		maxScroll = 0
-	}
-	if v.atTail || maxScroll-st.ScrollY() <= 24 {
-		v.scrollToEnd()
+	cur := st.ScrollY()
+	switch {
+	case cur >= v.scrollEnd()-0.5:
+		// 停在末尾（包括内容变短后被夹到末尾）：跟随。
 		v.atTail = true
-		return
+	case !v.atTail:
+		// 已停止跟随，用户还没回到底部：继续不打扰。
+	case cur < v.pinned-0.5:
+		// 滚动值被用户调小了：停止跟随。首帧的夹位不算，因为
+		// 那一步 cur 也会小于 pinned，但会先落到末尾分支。
+		v.atTail = false
 	}
-	v.atTail = false
+	if v.atTail {
+		v.scrollToEnd()
+	}
+	v.pinned = st.ScrollY()
 }
 
-// scrollToEnd 用 SetScrollY 直接钉到内容末尾；ScrollTo 行滚动会把行
-// 放在视口中间而不是贴底。
-func (v *logView) scrollToEnd() {
+// scrollEnd 是内容末尾的滚动值：最后一行的底部减去视口高度。跟随与
+// 「是否停在末尾」的判定共用它，不各写一份公式。编辑器在 NoScrollPastEnd 下
+// 也只滚到这里。曾有多留 24 DIP 的版本，SetScrollY 被编辑器的上限夹掉，
+// 判定「停在末尾」永远够不到，跟随状态就这么死在假。
+func (v *logView) scrollEnd() float64 {
 	st := v.state
-	end := st.LineTop(st.Buffer.LineCount()) + 24
+	end := st.LineTop(st.Buffer.LineCount())
 	if h := st.ViewportHeight(); h > 0 {
 		end -= h
 	}
 	if end < 0 {
 		end = 0
 	}
-	st.SetScrollY(end)
+	return end
+}
+
+// scrollToEnd 用 SetScrollY 直接钉到内容末尾；ScrollTo 行滚动会把行
+// 放在视口中间而不是贴底。
+func (v *logView) scrollToEnd() {
+	v.state.SetScrollY(v.scrollEnd())
 }
 
 // previewRowsHeight is about six lines of Scheme source.

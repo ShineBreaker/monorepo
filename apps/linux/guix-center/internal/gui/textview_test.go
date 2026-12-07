@@ -98,6 +98,90 @@ func TestLogPanelRendersLines(t *testing.T) {
 	}
 }
 
+// logProbe 把日志视图渲染在一个 220 高的框里，返回测试器与行流：滚轮要
+// 落在日志区域内才能滚。
+func logProbe(t *testing.T, n int) (*ui.Tester, *logView, []string) {
+	t.Helper()
+	v := newLogView()
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = "line " + itoa(i)
+	}
+	v.syncJob(&JobLine{ID: "j", Title: "job", State: "running", Lines: lines})
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Children(func() {
+			ui.Box(c).FillWidth().Height(220).Padding(4, 12, 4, 20).Children(func() {
+				v.view(c).Fill()
+			})
+		})
+	}, 700, 400)
+	return tt, v, lines
+}
+
+// TestLogScrollUpStays 用户往上滚之后不被钉回末尾：一格滚轮约 15 DIP，
+// 旧实现把「离末尾不到 24 DIP」当作仍在末尾，当场回弹，日志翻不上去。
+func TestLogScrollUpStays(t *testing.T) {
+	tt, v, _ := logProbe(t, 60)
+	end := v.state.ScrollY()
+	if end <= 0 || !v.atTail {
+		t.Fatalf("首帧应钉在末尾：scroll=%v atTail=%v", end, v.atTail)
+	}
+	tt.Wheel(350, 110, 0, -15)
+	tt.Frame()
+	if v.state.ScrollY() >= end {
+		t.Fatalf("滚轮上滚被钉回末尾：scroll=%v end=%v", v.state.ScrollY(), end)
+	}
+	if v.atTail {
+		t.Fatal("上滚后仍在跟随末尾")
+	}
+	// 再滚一格继续往上，不会被拉回。
+	before := v.state.ScrollY()
+	tt.Wheel(350, 110, 0, -15)
+	tt.Frame()
+	if v.state.ScrollY() >= before {
+		t.Fatalf("第二次上滚没有前进：scroll=%v before=%v", v.state.ScrollY(), before)
+	}
+	// 拖滚动条（精确滚动）同样不被夹回。
+	before = v.state.ScrollY()
+	tt.Scroll(350, 110, 0, -100)
+	tt.Frame()
+	if v.state.ScrollY() != before-100 {
+		t.Fatalf("精确滚动被改动：scroll=%v before=%v", v.state.ScrollY(), before)
+	}
+}
+
+// TestLogScrollUpSurvivesAppend 作业继续输出时，上滚看热内容不被拖回
+// 末尾；滚回末尾后恢复跟随。
+func TestLogScrollUpSurvivesAppend(t *testing.T) {
+	tt, v, lines := logProbe(t, 60)
+	tt.Wheel(350, 110, 0, -15)
+	tt.Frame()
+	held := v.state.ScrollY()
+	if v.atTail {
+		t.Fatal("上滚后仍在跟随")
+	}
+	// 作业又输出三行：位置不动。
+	lines = append(lines, "more 1", "more 2", "more 3")
+	v.syncJob(&JobLine{ID: "j", Title: "job", State: "running", Lines: lines})
+	tt.Frame()
+	if v.state.ScrollY() != held {
+		t.Fatalf("追加行拖动了阅读位置：scroll=%v held=%v", v.state.ScrollY(), held)
+	}
+	// 滚回末尾：恢复跟随，下一行到来继续跟到底。
+	tt.Scroll(350, 110, 0, 1e6)
+	tt.Frame()
+	if !v.atTail {
+		t.Fatal("滚回末尾后没有恢复跟随")
+	}
+	lines = append(lines, "more 4")
+	v.syncJob(&JobLine{ID: "j", Title: "job", State: "running", Lines: lines})
+	tt.Frame()
+	end := v.scrollEnd()
+	if v.state.ScrollY() < end-0.5 {
+		t.Fatalf("跟随时没有落到新末尾：scroll=%v end=%v", v.state.ScrollY(), end)
+	}
+}
+
 // TestLogPanelCollapses 收起日志时编辑器不渲染，行流状态保留在视图
 // 里，展开后原样回来。
 func TestLogPanelCollapses(t *testing.T) {
