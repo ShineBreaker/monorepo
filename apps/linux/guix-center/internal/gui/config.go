@@ -1109,7 +1109,8 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 									s.config.listInputs[inputKey] = it.Text
 								}
 								v := s.config.listInputs[inputKey]
-								input := ui.TextInputBase(c, &v).FontSize(13)
+								base := ui.TextInputBase(c, &v).FontSize(13)
+								input := editFrame(c, base)
 								if input.Changed() {
 									s.config.listInputs[inputKey] = v
 								}
@@ -2279,7 +2280,8 @@ func (s *Shell) appendEditor(c *ui.Context, f Field) {
 							s.config.listInputs[key] = item
 						}
 						value := s.config.listInputs[key]
-						input := ui.TextInputBase(c, &value).Grow(1).MinWidth(0).FontSize(13)
+						base := ui.TextInputBase(c, &value).Grow(1).MinWidth(0).FontSize(13)
+						input := editFrame(c, base)
 						if input.Changed() {
 							s.config.listInputs[key] = value
 						}

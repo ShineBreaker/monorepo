@@ -24,6 +24,20 @@ const (
 	pillRadius    = 999
 )
 
+// editFrame 给行内编辑的输入控件画出形状：填充色与边框。行内编辑默认
+// 是无边框输入框（文档行与集合条目用 Base 变体），一进入编辑就与四周正文
+// 无法区分，用户看不出这里在改。填充取 SurfaceContainerLowest——亮暗两种
+// 模式下它都与卡片（SurfaceContainer）反差最大；主题的 Surface 就是卡片色，
+// 用 Surface 框就隐形。边框平时取 Outline（比 OutlineVariant 深一档，在浅色
+// 卡片上看得见），焦点时换成 Accent——与 ui.TextInput 的 inputBorder 同款。
+//
+// 用法：元素是调用点创建的 TextInputBase/TextAreaBase，editFrame 接管它
+// 的填充与边框；调用点不再设背景。
+func editFrame(c *ui.Context, e ui.Element) ui.Element {
+	p := paletteOf(c)
+	return e.Padding(4, 8).Radius(controlRadius).Background(p.SurfaceContainerLowest).Border(1, p.Outline)
+}
+
 // filledButton is the one primary action of a page: primary on
 // on_primary. The MD3 filled button, not the theme's accent button, because
 // Accent is the sidebar's primary_container pill.
