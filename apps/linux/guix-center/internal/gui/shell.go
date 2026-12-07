@@ -31,21 +31,21 @@ import (
 // 发布，读取处先 rev.Get() 建立依赖再读普通值。信号写在事件回调、
 // 处理器与 win.Update 里，绝不写在视图体或 binding 里。
 type Shell struct {
-	router   *ui.Router
-	src      Source
-	themes   *ThemeManager
-	debug    Debug
-	search   *ui.Signal[string]
-	navPath  *ui.Signal[string] // 侧栏选中项，与 router 双向同步
-	srcRev   *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
-	job      *ui.Signal[*JobLine]
-	jobOpen  *ui.Signal[bool]
-	logs     *logView // 作业面板的日志视图，见 textview.go
-	deploy   deployState
-	config   configState
-	git      gitState
-	semCache semCache
-	diff     *editor.DiffState
+	router           *ui.Router
+	src              Source
+	themes           *ThemeManager
+	debug            Debug
+	search           *ui.Signal[string]
+	navPath          *ui.Signal[string] // 侧栏选中项，与 router 双向同步
+	srcRev           *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
+	job              *ui.Signal[*JobLine]
+	jobOpen          *ui.Signal[bool]
+	logs             *logView // 作业面板的日志视图，见 textview.go
+	deploy           deployState
+	config           configState
+	git              gitState
+	semCache         semCache
+	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
 	eventErr         *ui.Signal[string] // app 事件流错误，全局横幅显示，× 关闭；空串即无
@@ -85,9 +85,6 @@ func (s *Shell) ExpandService(key string) {
 		s.config.domainFold[key] = true
 		return
 	}
-	if s.config.selected == nil {
-		s.config.selected = map[string]bool{}
-	}
 	s.config.expandedService = key
 }
 
@@ -96,12 +93,16 @@ func (s *Shell) ExpandService(key string) {
 // the batch registration dialog over them. Both are debug and screenshot
 // affordances (cmd/gcshot), not user interface.
 func (s *Shell) SelectRows(keys ...string) {
-	if s.config.selected == nil {
-		s.config.selected = map[string]bool{}
-	}
-	for _, key := range keys {
-		s.config.selected[key] = true
-	}
+	s.config.selected.Update(func(m map[string]bool) map[string]bool {
+		next := make(map[string]bool, len(m)+len(keys))
+		for k, v := range m {
+			next[k] = v
+		}
+		for _, key := range keys {
+			next[key] = true
+		}
+		return next
+	})
 }
 
 func (s *Shell) OpenRegisterDialog() {
@@ -114,7 +115,7 @@ func (s *Shell) PickClassifyNewDomain() {
 	targets := s.classifyTargets()
 	for _, t := range targets {
 		if strings.HasSuffix(t, locales.BatchClassifyNew()) {
-			s.config.classifyTarget = t
+			s.config.classifyTarget.Set(t)
 			return
 		}
 	}
@@ -190,6 +191,7 @@ func (s *Shell) View() {
 					case r.Match("/deploy"):
 						r.Title(locales.NavDeploy())
 						s.pageDeploy("current")
+					case r.Match("/deploy/history"):
 						r.Title(locales.TabHistory())
 						s.pageDeploy("history")
 					case r.Match("/deploy/channels"):
@@ -235,9 +237,7 @@ func (s *Shell) View() {
 				})
 			})
 			ui.Show(func() bool { return s.currentJob() != nil }, func() {
-				if job := s.currentJob(); job != nil {
-					s.jobPanel(job)
-				}
+				s.jobPanel()
 			})
 			s.passwordDialog()
 			s.landingDialog()

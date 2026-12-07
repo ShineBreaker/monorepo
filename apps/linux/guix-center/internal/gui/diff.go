@@ -13,6 +13,8 @@ import (
 
 // diffView shows two texts side by side with Scheme highlighting; the
 // state is kept on the shell and rebuilt when either text changes.
+// 1.0 里视图只跑一次：两侧文本变了就换一个 DiffState，查看器随调用方
+// 的重建换新；文本没变就沿用同一个状态，滚动位置不丢。
 func (s *Shell) diffView(pair deploy.Comparison) {
 	oldText, newText := pair.Old.Text, pair.New.Text
 	if s.diff == nil || s.diffOld != oldText || s.diffNew != newText {
@@ -25,6 +27,6 @@ func (s *Shell) diffView(pair deploy.Comparison) {
 			ui.Text(pair.Old.Path).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 			ui.Text(pair.New.Path).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
-		editor.DiffView(s.diff).Grow(1).FillWidth()
+		editor.DiffView(s.diff).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill))
 	})
 }

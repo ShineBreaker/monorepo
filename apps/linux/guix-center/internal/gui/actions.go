@@ -5,7 +5,6 @@
 package gui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -25,8 +24,8 @@ func (s *Shell) act() Actions {
 }
 
 func (s *Shell) startJob(title string) {
-	s.job = &JobLine{Title: title, State: "running", Detail: locales.JobPreparing()}
-	s.jobOpen = true
+	s.job.Set(&JobLine{Title: title, State: "running", Detail: locales.JobPreparing()})
+	s.jobOpen.Set(true)
 }
 
 func (s *Shell) fake() bool {
@@ -40,7 +39,7 @@ func (s *Shell) fake() bool {
 func (s *Shell) apply() {
 	if a := s.act(); a != nil {
 		if _, err := a.Apply(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -49,7 +48,7 @@ func (s *Shell) apply() {
 func (s *Shell) applyHome() {
 	if a := s.act(); a != nil {
 		if _, err := a.ApplyHome(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -57,8 +56,8 @@ func (s *Shell) applyHome() {
 }
 func (s *Shell) commit(root string) {
 	if a := s.act(); a != nil {
-		if _, err := a.Commit(root, s.git.commitMsg); err != nil {
-			s.eventErr = err
+		if _, err := a.Commit(root, s.git.commitMsg.Peek()); err != nil {
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -71,13 +70,13 @@ func (s *Shell) rollback(layer guixstate.Layer, to int) {
 	if a := s.act(); a != nil {
 		job, err := a.PrepareRollBack(layer, to)
 		if err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 			return
 		}
 		s.rollbackJob = job
 	}
 	s.rollbackTo = to
-	s.rollbackOpen = true
+	s.rollbackOpen.Set(true)
 }
 
 // confirmRestore 是恢复确认后的动作：同步写，几十毫秒量级，
@@ -88,6 +87,7 @@ func (s *Shell) confirmRestore() {
 		if err := a.RestoreTo(s.deploy.restoreHash); err != nil {
 			s.deploy.restoreErr = err
 		}
+		s.deploy.touch()
 	}
 }
 
@@ -105,7 +105,7 @@ func (s *Shell) confirmRollback() {
 func (s *Shell) pull() {
 	if a := s.act(); a != nil {
 		if _, err := a.PullChannels(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -114,7 +114,7 @@ func (s *Shell) pull() {
 func (s *Shell) lockChannels() {
 	if a := s.act(); a != nil {
 		if err := a.LockChannels(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -123,7 +123,7 @@ func (s *Shell) lockChannels() {
 func (s *Shell) gc() {
 	if a := s.act(); a != nil {
 		if _, err := a.GC(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -132,7 +132,7 @@ func (s *Shell) gc() {
 func (s *Shell) prune() {
 	if a := s.act(); a != nil {
 		if _, err := a.Prune(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}
@@ -154,18 +154,18 @@ func (s *Shell) formatAll() {
 	}
 	skipped, err := fa.FormatFiles()
 	if err != nil {
-		s.eventErr = err
+		s.eventErr.Set(err.Error())
 		return
 	}
 	if len(skipped) > 0 {
-		s.eventErr = fmt.Errorf("%s", locales.FormatSkipped(strings.Join(skipped, ", ")))
+		s.eventErr.Set(locales.FormatSkipped(strings.Join(skipped, ", ")))
 	}
 }
 
 func (s *Shell) locateUpdate() {
 	if a := s.act(); a != nil {
 		if _, err := a.LocateUpdate(); err != nil {
-			s.eventErr = err
+			s.eventErr.Set(err.Error())
 		}
 		return
 	}

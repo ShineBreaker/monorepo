@@ -5,7 +5,6 @@
 package gui
 
 import (
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,11 +19,10 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // configState 的字段分类见 PLAN-migration.md P1：输入草稿与对话框
 // 开关是 *ui.Signal；成簇数据是普通字段，改后 touch()；行级编辑态
-// 留在行外 map 里（key 稳定，ui.For 行重建不丢）。ui.ListState 与
-// ui.GridState 在 1.0 已删除：列表数据即切片，选择是 *ui.Set。
+// 留在行外 map 里（key 稳定，ui.For 行重建不丢）。行内草稿本身是
+// 信号，控件直接绑定它，重建行不丢未提交的文本。
 type configState struct {
 	rev             *ui.Signal[int]
 	softwareQuery   *ui.Signal[string]
@@ -38,52 +36,54 @@ type configState struct {
 	fileRepo        string
 	fileRevision    uint64
 	fileDefines     []string
-	fileDefine      string
+	fileDefine      *ui.Signal[string]
 	landingOpen     *ui.Signal[bool]
 	landingChoices  []string
 	landingPick     string
 	pendingDiscard  bool
 	expandedService string
-	showAllInputs   bool
-	listInputs      map[string]string
+	listInputs      map[string]*ui.Signal[string]
 	schemeDrafts    map[string]*schemeDraft
-	docEditing      map[string]bool
+	docEditing      map[string]*ui.Signal[bool]
 	docFresh        map[string]bool // 刚进入编辑的文档行：第一帧交焦点并把光标放末尾
 	snippetOpen     *ui.Signal[bool]
 	snippetColl     string
 	renameOpen      *ui.Signal[bool]
 	renameOld       string
-	renameNew       string
+	renameNew       *ui.Signal[string]
 	snippetField    string
 	snippetSvcColl  string
 	snippetSvcIndex int
 	snippetSvcPair  int
 	snippetTitle    string
 	snippetText     string
-	snippetErr      string
+	snippetErr      *ui.Signal[string]
 	snippetEd       *editor.State            // 片段对话框的编辑器，打开时懒构造，关闭即弃
 	previews        map[string]*editor.State // 集合原文预览，键是集合 ID
 	previewRaw      map[string]string        // 预览对应的原文，变了重建
-	serviceErr      string
+	serviceErr      *ui.Signal[string]
 	detailPackage   string
 	detailOpen      *ui.Signal[bool]
 	domainFold      map[string]bool
 	selected        *ui.Signal[map[string]bool]
 	classifyTarget  *ui.Signal[string]
 	registerOpen    *ui.Signal[bool]
-	registerModule  string
-	registerTitles  map[string]string
-	registerDomains map[string]string
+	registerModule  *ui.Signal[string]
+	registerTitles  map[string]*ui.Signal[string]
+	registerDomains map[string]*ui.Signal[string]
 	registerColls   []string
-	registerErr     string
+	registerErr     *ui.Signal[string]
 	actionErr       *ui.Signal[string]
 	newRepoPath     string
 	newDefineName   *ui.Signal[string]
-	selectionErr    string
+	selectionErr    *ui.Signal[string]
 	itemDocKey      string // 正在编辑注释的条目键（colID#i#index），"" 表示无
 	itemDocDraft    *ui.Signal[string]
 	itemDocOpen     *ui.Signal[bool]
-	itemDocErr      string
+	itemDocErr      *ui.Signal[string]
+	rowChecks       map[string]*ui.Signal[bool] // 行勾选框的镜像信号，selected 是唯一事实来源
+	hovers          map[string]*ui.Signal[bool] // 行悬停态：注释入口只在悬停时浮现
+	switches        map[string]*ui.Signal[bool] // 布尔字段与「启用」开关的草稿
 }
 
 func defaultConfigState() configState {
@@ -93,17 +93,25 @@ func defaultConfigState() configState {
 		serviceQuery:   ui.NewSignal(""),
 		fileQuery:      ui.NewSignal(""),
 		fileSelected:   ui.NewSet[string](),
+		fileDefine:     ui.NewSignal(""),
 		landingOpen:    ui.NewSignal(false),
 		snippetOpen:    ui.NewSignal(false),
 		renameOpen:     ui.NewSignal(false),
+		renameNew:      ui.NewSignal(""),
 		detailOpen:     ui.NewSignal(false),
 		selected:       ui.NewSignalFunc(map[string]bool{}, nil),
 		classifyTarget: ui.NewSignal(""),
 		registerOpen:   ui.NewSignal(false),
+		registerModule: ui.NewSignal(""),
+		registerErr:    ui.NewSignal(""),
+		selectionErr:   ui.NewSignal(""),
+		snippetErr:     ui.NewSignal(""),
 		actionErr:      ui.NewSignal(""),
 		newDefineName:  ui.NewSignal(""),
 		itemDocDraft:   ui.NewSignal(""),
+		itemDocErr:     ui.NewSignal(""),
 		itemDocOpen:    ui.NewSignal(false),
+		serviceErr:     ui.NewSignal(""),
 	}
 }
 
@@ -112,7 +120,100 @@ func (st *configState) touch() {
 	if st.rev != nil {
 		st.rev.Update(func(n int) int { return n + 1 })
 	}
-}}
+}
+
+// editFlag 取或建一行的编辑态开关：行编辑态按 key 存在行外，
+// 行重建不丢编辑状态。
+func (st *configState) editFlag(key string) *ui.Signal[bool] {
+	if st.docEditing == nil {
+		st.docEditing = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := st.docEditing[key]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	st.docEditing[key] = sig
+	return sig
+}
+
+// draftValue 取或建一行草稿信号，初值是模型原文。控件直接绑定它，
+// 不需要逐帧把草稿拄回字段。
+func (st *configState) draftValue(key, text string) *ui.Signal[string] {
+	if st.listInputs == nil {
+		st.listInputs = map[string]*ui.Signal[string]{}
+	}
+	if sig, ok := st.listInputs[key]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(text)
+	st.listInputs[key] = sig
+	return sig
+}
+
+// draftText 读一行草稿的当前值，没有草稿时为空串。
+func (st *configState) draftText(key string) string {
+	if sig, ok := st.listInputs[key]; ok && sig != nil {
+		return sig.Peek()
+	}
+	return ""
+}
+
+// switchFlag 取或建一个开关草稿信号：布尔控件绑定它，提交时读回。
+func (st *configState) switchFlag(key string, on bool) *ui.Signal[bool] {
+	if st.switches == nil {
+		st.switches = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := st.switches[key]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(on)
+	st.switches[key] = sig
+	return sig
+}
+
+// hoverFlag 取或建一行的悬停态信号。行悬停只影响注释入口是否浮现。
+func (st *configState) hoverFlag(key string) *ui.Signal[bool] {
+	if st.hovers == nil {
+		st.hovers = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := st.hovers[key]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	st.hovers[key] = sig
+	return sig
+}
+
+// rowCheck 取或建一行勾选框的镜像信号。真值在 selected 里，镜像只
+// 供 ui.Checkbox 绑定；selected 变化时由页面的 Watch 推回镜像。
+func (st *configState) rowCheck(key string) *ui.Signal[bool] {
+	if st.rowChecks == nil {
+		st.rowChecks = map[string]*ui.Signal[bool]{}
+	}
+	if sig, ok := st.rowChecks[key]; ok {
+		return sig
+	}
+	// 初值取当前选中集：预置选中的行（截图与测试）直接显示勾上。
+	sig := ui.NewSignal(st.selected.Peek()[key])
+	st.rowChecks[key] = sig
+	return sig
+}
+
+// setRowSelected 把一个行的勾选写进 selected。map 按值替换：selected
+// 用引用不等判定通知，原地改不触发。
+func (s *Shell) setRowSelected(key string, on bool) {
+	s.config.selected.Update(func(m map[string]bool) map[string]bool {
+		out := make(map[string]bool, len(m)+1)
+		for k, v := range m {
+			out[k] = v
+		}
+		if on {
+			out[key] = true
+		} else {
+			delete(out, key)
+		}
+		return out
+	})
 }
 
 // openSnippet opens the writable source dialog on a collection's define.
@@ -123,63 +224,85 @@ func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetTitle = title
 	s.config.snippetEd = nil
 	s.config.snippetText = s.src.SourceSnippet(collID)
-	s.config.snippetErr = ""
-	s.config.snippetOpen = true
+	s.config.snippetErr.Set("")
+	s.config.snippetOpen.Set(true)
+}
+
+// sourcePreview 挂一段配置原文的只读预览：同 key 原文变了才重建编辑器，
+// 其余复用 textview 的预览构造器与容器。
+func (s *Shell) sourcePreview(key, text string) {
+	if s.config.previews == nil {
+		s.config.previews = map[string]*editor.State{}
+	}
+	if s.config.previewRaw == nil {
+		s.config.previewRaw = map[string]string{}
+	}
+	if st := s.config.previews[key]; st == nil || s.config.previewRaw[key] != text {
+		s.config.previews[key] = newSourcePreview(text)
+		s.config.previewRaw[key] = text
+	}
+	sourcePreviewBox(s, key)
 }
 
 // pageSoftware: the catalog search on top, the package collections below.
 func (s *Shell) pageSoftware() {
-	results := s.src.Search("packages", s.config.softwareQuery)
-	collections := s.src.Collections()
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
 			card(locales.GetApps(), locales.GetAppsHint(), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.config.softwareQuery in a *ui.Signal and pass it
-				ui.TextInput(&s.config.softwareQuery).Style(style.Width(style.Fill))
-				if s.config.softwareQuery == "" {
+				ui.TextInput(s.config.softwareQuery).Style(style.Width(style.Fill))
+				ui.Show(func() bool { return s.config.softwareQuery.Get() == "" }, func() {
 					desc(locales.GetAppsEmpty())
-				}
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, r := range results {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(10, 0, 10, 0)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-								ui.Text(r.Name).Style(style.FontWeight(style.Bold))
-								ui.Text(r.Version).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-								chip(r.Channel, "")
-								if r.Category != "" {
-									ui.Text(r.Category).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+				// 搜索结果随查询词与数据源版本重算：Dynamic 里不挂输入控件，
+				// 重挂载只涉及结果行与行内按钮。
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					_ = s.config.rev.Get()
+					for _, r := range s.src.Search("packages", s.config.softwareQuery.Get()) {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(10, 0, 10, 0)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+								ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+									ui.Text(r.Name).Style(style.FontWeight(style.Bold))
+									ui.Text(r.Version).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+									chip(r.Channel, "")
+									if r.Category != "" {
+										ui.Text(r.Category).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+									}
+								})
+								ui.Text(r.Synopsis).Style(style.FontSize(13))
+							})
+							// 右侧状态区独立成列，避免与相邻行挤压重叠。
+							ui.Column().Style(style.Align(style.End), style.Gap(6)).Children(func() {
+								if r.Added {
+									chip(locales.CatalogAdded(), "ok")
+								} else {
+									if r.Installed {
+										chip(locales.CatalogInstalled(), "")
+									}
+									filledButton(locales.ActionAdd()).OnClick(func() {
+										s.addFromCatalog("packages", r)
+									})
 								}
 							})
-							ui.Text(r.Synopsis).Style(style.FontSize(13))
 						})
-						// 右侧状态区独立成列，避免与相邻行挤压重叠。
-						ui.Column().Style(style.Align(style.End), style.Gap(6)).Children(func() {
-							if r.Added {
-								chip(locales.CatalogAdded(), "ok")
-							} else {
-								if r.Installed {
-									chip(locales.CatalogInstalled(), "")
-								}
-								filledButton(locales.ActionAdd()).OnClick(func() {
-									s.addFromCatalog("packages", r)
-								})
-							}
-						})
-					})
-					ui.Divider()
-				}
+						ui.Divider()
+					}
+				})
 			})
 			sectionTitle(locales.SectionCollections())
-			if len(collections) == 0 {
-				card("", "", func() { desc(locales.NoCollections()) })
-			}
-			for _, col := range collections {
-				if col.Kind != "packages" {
-					continue
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				collections := s.src.Collections()
+				if len(collections) == 0 {
+					card("", "", func() { desc(locales.NoCollections()) })
 				}
-				s.collectionCard(col, "packages")
-			}
+				for _, col := range collections {
+					if col.Kind != "packages" {
+						continue
+					}
+					s.collectionCard(col, "packages")
+				}
+			})
 			ui.Column().Style(style.Height(20))
 		})
 	})
@@ -187,49 +310,63 @@ func (s *Shell) pageSoftware() {
 
 // pageServices: service collections as switchable rows, plus the catalog.
 func (s *Shell) pageServices() {
-	results := s.src.Search("services", s.config.serviceQuery)
+	// 选中集是唯一事实来源：行内勾选框是它的镜像。批量移除、批量聚类
+	// 与模型重载会按值替换这个 map，镜像在这里退回。
+	ui.WatchFunc(func() map[string]bool { return s.config.selected.Get() }, func(now, was map[string]bool) {
+		for key, sig := range s.config.rowChecks {
+			if sig.Peek() != now[key] {
+				sig.Set(now[key])
+			}
+		}
+	}, func(a, b map[string]bool) bool { return false })
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
 			card(locales.AddService(), locales.AddServiceHint(), func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.config.serviceQuery in a *ui.Signal and pass it
-				ui.TextInput(&s.config.serviceQuery).Style(style.Width(style.Fill))
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, r := range results {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(6, 0, 6, 0)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-								ui.Text(r.Name).Style(style.FontWeight(style.Bold))
-								chip(r.Channel, "")
-								if r.NeedsConfig {
-									chip(locales.ServiceNeedsConfig(), "warn")
-								}
+				ui.TextInput(s.config.serviceQuery).Style(style.Width(style.Fill))
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					_ = s.config.rev.Get()
+					for _, r := range s.src.Search("services", s.config.serviceQuery.Get()) {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(6, 0, 6, 0)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+								ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+									ui.Text(r.Name).Style(style.FontWeight(style.Bold))
+									chip(r.Channel, "")
+									if r.NeedsConfig {
+										chip(locales.ServiceNeedsConfig(), "warn")
+									}
+								})
+								ui.Text(r.Synopsis).Style(style.FontSize(13))
 							})
-							ui.Text(r.Synopsis).Style(style.FontSize(13))
+							if r.Added {
+								chip(locales.CatalogAdded(), "ok")
+							} else {
+								filledButton(locales.ActionAdd()).OnClick(func() {
+									s.addFromCatalog("services", r)
+								})
+							}
 						})
-						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-						if r.Added {
-							chip(locales.CatalogAdded(), "ok")
-						} else if filledButton(locales.ActionAdd()).Clicked() {
-							s.addFromCatalog("services", r)
-						}
-					})
-					ui.Divider()
+						ui.Divider()
+					}
+				})
+			})
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				for _, col := range s.src.Collections() {
+					if col.Kind != "services" && col.Modify == nil {
+						continue
+					}
+					s.collectionCard(col, "services")
 				}
 			})
-			for _, col := range s.src.Collections() {
-				if col.Kind != "services" && col.Modify == nil {
-					continue
-				}
-				s.collectionCard(col, "services")
-			}
 			ui.Column().Style(style.Height(20))
 		})
 	})
 	// 选中期间悬浮批量条盖在内容上方：不在文档流里占位，滚动时始终
 	// 钉在窗口底部中央。
-	if len(s.config.selected) > 0 {
+	ui.Show(func() bool { return len(s.config.selected.Get()) > 0 }, func() {
 		s.selectionOverlay()
-	}
+	})
 }
 
 // openRegisterDialog collects the distinct collections the selection
@@ -239,12 +376,13 @@ func (s *Shell) pageServices() {
 func (s *Shell) openRegisterDialog() {
 	seen := map[string]bool{}
 	var colls []string
+	selection := s.config.selected.Peek()
 	for _, col := range s.src.Collections() {
 		if col.Define == "" || col.Descriptor != "" {
 			continue
 		}
 		prefix := col.ID + "#"
-		for key := range s.config.selected {
+		for key := range selection {
 			if len(key) > len(prefix) && key[:len(prefix)] == prefix && !seen[col.ID] {
 				seen[col.ID] = true
 				colls = append(colls, col.ID)
@@ -252,23 +390,27 @@ func (s *Shell) openRegisterDialog() {
 		}
 	}
 	if len(colls) == 0 {
-		s.config.selectionErr = locales.BatchRegisterEmpty()
+		s.config.selectionErr.Set(locales.BatchRegisterEmpty())
 		return
 	}
 	s.config.registerColls = colls
-	s.config.registerTitles = map[string]string{}
-	s.config.registerDomains = map[string]string{}
+	s.config.registerTitles = map[string]*ui.Signal[string]{}
+	s.config.registerDomains = map[string]*ui.Signal[string]{}
 	for _, id := range colls {
+		s.config.registerTitles[id] = ui.NewSignal("")
+		s.config.registerDomains[id] = ui.NewSignal("")
+		// 领域下拉的选中草稿每次摆开重播种：上回的选择不跟进来。
+		delete(s.config.listInputs, "regdom#"+id)
 		for _, col := range s.src.Collections() {
 			if col.ID == id {
-				s.config.registerTitles[id] = col.Title
+				s.config.registerTitles[id].Set(col.Title)
 				break
 			}
 		}
 	}
-	s.config.registerModule = ""
-	s.config.registerErr = ""
-	s.config.registerOpen = true
+	s.config.registerModule.Set("")
+	s.config.registerErr.Set("")
+	s.config.registerOpen.Set(true)
 }
 
 // registerTargets lists the manuals a collection can register into.
@@ -286,81 +428,75 @@ func (s *Shell) registerTargets() []string {
 func (s *Shell) registerSelected() {
 	a := s.act()
 	if a == nil {
-		s.config.registerErr = locales.DomainSelectError()
+		s.config.registerErr.Set(locales.DomainSelectError())
 		return
 	}
-	if s.config.registerModule == "" {
-		s.config.registerErr = locales.BatchRegisterPickModule()
+	if s.config.registerModule.Get() == "" {
+		s.config.registerErr.Set(locales.BatchRegisterPickModule())
 		return
 	}
 	regs := make([]config.Registration, 0, len(s.config.registerColls))
 	for _, id := range s.config.registerColls {
 		regs = append(regs, config.Registration{
 			CollectionID: id,
-			ModuleID:     s.config.registerModule,
-			Title:        strings.TrimSpace(s.config.registerTitles[id]),
-			Domain:       s.config.registerDomains[id],
+			ModuleID:     s.config.registerModule.Get(),
+			Title:        strings.TrimSpace(s.config.registerTitles[id].Get()),
+			Domain:       s.config.registerDomains[id].Get(),
 		})
 	}
 	if err := a.RegisterCollections(regs); err != nil {
-		s.config.registerErr = err.Error()
+		s.config.registerErr.Set(err.Error())
 		return
 	}
-	s.config.registerErr = ""
-	s.config.registerOpen = false
-	s.config.selected = map[string]bool{}
+	s.config.registerErr.Set("")
+	s.config.registerOpen.Set(false)
+	s.config.selected.Set(map[string]bool{})
 }
 
 // selectionOverlay 是服务勾选期间的悬浮批量条：窗口底部居中、带阴影、
 // 盖在页面内容之上，滚动不随内容移动。底层容器 PassThrough，不拦截
 // 卡片区域的点击；条本身照常接收输入。
 func (s *Shell) selectionOverlay() {
-	p := paletteOf()
-	count := len(s.config.selected)
 	ui.Overlay(func() {
 		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 16, 0)).PassThrough(true).Children(func() {
-			// TODO(mygo 1.0): .Background(p.SurfaceContainerHigh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Padding(10), style.Radius(cardRadius), style.Background(p.SurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(p.OutlineVariant), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
-				ui.Column().Style(style.Gap(6)).Children(func() {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(locales.BatchSelectedHint(itoa(count))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						ui.Row().Style(style.Grow(1))
-						dangerTextButton(locales.BatchRemove(itoa(count))).OnClick(func() {
-							s.removeSelected()
+			ui.Box().Style(style.Padding(10), style.Radius(cardRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+				// 条内文字与按钮都随选择集重算：整条进 Dynamic，选择集变了
+				// 才重建条内子树；新 define 名输入在 Show 子树里，选择集
+				// 不动时它照常保有输入焦点。
+				ui.Dynamic(func() {
+					_ = s.config.rev.Get()
+					count := len(s.config.selected.Get())
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(locales.BatchSelectedHint(itoa(count))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							ui.Row().Style(style.Grow(1))
+							dangerTextButton(locales.BatchRemove(itoa(count))).OnClick(func() {
+								s.removeSelected()
+							})
+							textButton(locales.ActionCancel()).OnClick(func() {
+								s.config.selected.Set(map[string]bool{})
+								s.config.selectionErr.Set("")
+							})
 						})
-						// TODO(mygo 1.0): this handler changes s.config.selected, s.config.selectionErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						textButton(locales.ActionCancel()).OnClick(func() {
-							s.config.selected = map[string]bool{}
-							s.config.selectionErr = ""
+						ui.Show(func() bool { return s.config.selectionErr.Get() != "" }, func() {
+							ui.Text(func() string { return locales.DomainSelectError() + s.config.selectionErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 						})
-					})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if s.config.selectionErr != "" {
-						ui.Text(locales.DomainSelectError()+s.config.selectionErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-					}
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(locales.BatchRegisterHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						ui.Row().Style(style.Grow(1))
-						textButton(locales.BatchRegister()).OnClick(func() {
-							s.openRegisterDialog()
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(locales.BatchRegisterHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							ui.Row().Style(style.Grow(1))
+							textButton(locales.BatchRegister()).OnClick(func() {
+								s.openRegisterDialog()
+							})
 						})
-					})
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(locales.BatchClassifyLabel()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						targets := s.classifyTargets()
-						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep s.config.classifyTarget in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Select(&s.config.classifyTarget, targets).Changed() {
-						}
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if strings.HasSuffix(s.config.classifyTarget, locales.BatchClassifyNew()) {
-							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.config.newDefineName in a *ui.Signal and pass it
-							ui.TextInput(&s.config.newDefineName).Placeholder(locales.BatchClassifyPrompt()).Style(style.Width(220))
-						}
-						filledButton(locales.BatchClassifyGo()).Disabled(s.config.classifyTarget == "").OnClick(func() {
-							s.classifySelected()
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Text(locales.BatchClassifyLabel()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							ui.Select(s.config.classifyTarget, s.classifyTargets())
+							ui.Show(func() bool { return strings.HasSuffix(s.config.classifyTarget.Get(), locales.BatchClassifyNew()) }, func() {
+								ui.TextInput(s.config.newDefineName).Placeholder(locales.BatchClassifyPrompt()).Style(style.Width(220))
+							})
+							filledButton(locales.BatchClassifyGo()).Disabled(func() bool { return s.config.classifyTarget.Get() == "" }).OnClick(func() {
+								s.classifySelected()
+							})
 						})
 					})
 				})
@@ -374,7 +510,7 @@ func (s *Shell) selectionOverlay() {
 // entry per layer. The value is stored back in config.classifyTarget.
 func (s *Shell) classifyTargets() []string {
 	layers := map[string]bool{}
-	for key := range s.config.selected {
+	for key := range s.config.selected.Peek() {
 		for _, col := range s.src.Collections() {
 			if col.Kind != "services" {
 				continue
@@ -423,15 +559,16 @@ func (s *Shell) classifyTargets() []string {
 // bar's selector names: an existing collection's define, or a new define
 // created in the layer's services file.
 func (s *Shell) classifySelected() {
-	target := s.config.classifyTarget
+	target := s.config.classifyTarget.Get()
 	if target == "" {
 		return
 	}
 	refs := make(map[string][]config.ServiceRef)
+	selection := s.config.selected.Peek()
 	for _, col := range s.src.Collections() {
 		for _, group := range col.Groups {
 			for _, item := range group.Items {
-				if !s.config.selected[col.ID+"#"+itoa(item.Index)] {
+				if !selection[col.ID+"#"+itoa(item.Index)] {
 					continue
 				}
 				refs[col.Layer] = append(refs[col.Layer], config.ServiceRef{CollectionID: col.ID, Index: item.Index})
@@ -439,25 +576,25 @@ func (s *Shell) classifySelected() {
 		}
 	}
 	if len(refs) == 0 {
-		s.config.selectionErr = locales.DomainSelectEmpty()
+		s.config.selectionErr.Set(locales.DomainSelectEmpty())
 		return
 	}
 	a := s.act()
 	if a == nil {
-		s.config.selectionErr = locales.DomainSelectError()
+		s.config.selectionErr.Set(locales.DomainSelectError())
 		return
 	}
 	// 目标串形如「lib/system/networking.scm › %system-network-services」。
 	idx := strings.LastIndex(target, " › ")
 	if idx < 0 {
-		s.config.selectionErr = locales.DomainSelectError() + target
+		s.config.selectionErr.Set(locales.DomainSelectError() + target)
 		return
 	}
 	file, define := target[:idx], target[idx+3:]
 	if define == locales.BatchClassifyNew() {
-		define = strings.TrimSpace(s.config.newDefineName)
+		define = strings.TrimSpace(s.config.newDefineName.Get())
 		if define == "" {
-			s.config.selectionErr = locales.BatchClassifyPrompt()
+			s.config.selectionErr.Set(locales.BatchClassifyPrompt())
 			return
 		}
 	}
@@ -473,27 +610,24 @@ func (s *Shell) classifySelected() {
 			}
 		}
 		if err := a.MoveServices(items, f, df); err != nil {
-			s.config.selectionErr = locales.DomainSelectError() + err.Error()
+			s.config.selectionErr.Set(locales.DomainSelectError() + err.Error())
 			return
 		}
 	}
-	s.config.selected = map[string]bool{}
-	s.config.selectionErr = ""
-	s.config.classifyTarget = ""
+	s.config.selected.Set(map[string]bool{})
+	s.config.selectionErr.Set("")
+	s.config.classifyTarget.Set("")
 }
 
 // removeSelected deletes every checked service entry, highest index first
 // inside each collection so earlier removals do not shift later ones.
 func (s *Shell) removeSelected() {
-	type hit struct {
-		coll  string
-		index int
-	}
 	byColl := map[string][]int{}
+	selection := s.config.selected.Peek()
 	for _, col := range s.src.Collections() {
 		for _, group := range col.Groups {
 			for _, item := range group.Items {
-				if s.config.selected[col.ID+"#"+itoa(item.Index)] {
+				if selection[col.ID+"#"+itoa(item.Index)] {
 					byColl[col.ID] = append(byColl[col.ID], item.Index)
 				}
 			}
@@ -504,20 +638,20 @@ func (s *Shell) removeSelected() {
 	}
 	a := s.act()
 	if a == nil {
-		s.config.selectionErr = locales.DomainSelectError()
+		s.config.selectionErr.Set(locales.DomainSelectError())
 		return
 	}
 	for coll, indexes := range byColl {
 		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
 		for _, i := range indexes {
 			if err := a.RemoveItem(coll, i); err != nil {
-				s.config.selectionErr = locales.DomainSelectError() + err.Error()
+				s.config.selectionErr.Set(locales.DomainSelectError() + err.Error())
 				return
 			}
 		}
 	}
-	s.config.selected = map[string]bool{}
-	s.config.selectionErr = ""
+	s.config.selected.Set(map[string]bool{})
+	s.config.selectionErr.Set("")
 }
 
 // serviceDomainTarget is the file and define a domain classification moves
@@ -572,7 +706,6 @@ func domainLabel(domain string) string {
 // 第一行是标题，第二行是正文；标题与正文在卡片头部行内编辑
 // （EditableText），写回注释块本身。
 func (s *Shell) collectionCard(col Collection, kind string) {
-	p := paletteOf()
 	// 文档行拆分：首行标题、其余行全部算正文。两行契约由写路径保证；
 	// 尚未规范化的多行文档原样展示，不错误截断。
 	docTitle, docBody := col.Doc, ""
@@ -581,9 +714,7 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 		docBody = strings.TrimSpace(col.Doc[idx+1:])
 	}
 	editable := col.Define != ""
-	// TODO(mygo 1.0): .Background(p.SurfaceContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	box := ui.Column().Style(style.Width(style.Fill), style.Background(p.SurfaceContainer), style.BorderWidth(1), style.BorderColor(p.OutlineVariant), style.Radius(cardRadius))
+	box := ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius))
 	box.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Padding(16, 16, 4, 16), style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -634,10 +765,6 @@ func (s *Shell) docLine(collID string, titleKind, editable bool, fallback, text 
 	if !titleKind {
 		key = collID + "#docB"
 	}
-	editKey := key + "#editing"
-	if s.config.docEditing == nil {
-		s.config.docEditing = map[string]bool{}
-	}
 	if !editable {
 		if text == "" && !titleKind {
 			return
@@ -646,25 +773,19 @@ func (s *Shell) docLine(collID string, titleKind, editable bool, fallback, text 
 		if titleKind {
 			label = fallback
 		}
-		txt := ui.Text(label).Style(style.FontSize(size))
-		if bold {
-			// TODO(mygo 1.0): .Bold is an attribute now: put s.Bold(…) in the element's Style, given a signal or a function of the state
-			txt.Bold()
-		} else {
-			// TODO(mygo 1.0): .Wrap is an attribute now: put s.Wrap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			txt.TextColor(style.Palette.TextMuted).Wrap()
-		}
+		ui.Text(label).Style(docLineLook(size, bold))
 		return
 	}
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
+	editing := s.config.editFlag(key)
+	draft := s.config.draftValue(key, text)
+	placeholder := locales.DocTitlePlaceholder()
+	if !titleKind {
+		placeholder = locales.DocBodyPlaceholder()
 	}
-	if _, ok := s.config.listInputs[key]; !ok {
-		s.config.listInputs[key] = text
+	if titleKind && text == "" && fallback != "" {
+		placeholder = fallback
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !s.config.docEditing[editKey] {
+	ui.Show(func() bool { return !editing.Get() }, func() {
 		// 非编辑态：普通文本，双击进入编辑。空文档显示占位提示，
 		// 占位文字本身双击也进入编辑；单击不做任何事。
 		label := text
@@ -677,82 +798,60 @@ func (s *Shell) docLine(collID string, titleKind, editable bool, fallback, text 
 				label = fallback
 			}
 		}
-		row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(4))
-		row.Children(func() {
-			txt := ui.Text(label).Style(style.FontSize(size))
-			if bold {
-				// TODO(mygo 1.0): .Bold is an attribute now: put s.Bold(…) in the element's Style, given a signal or a function of the state
-				txt.Bold()
-			} else {
-				// TODO(mygo 1.0): .Wrap is an attribute now: put s.Wrap(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-				txt.TextColor(style.Palette.TextMuted).Wrap()
+		ui.Row().Style(style.Width(style.Fill), style.MinHeight(4)).OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerPress || ev.Clicks != 2 {
+				return
 			}
+			// 进入编辑时草稿归位到当前原文：上回放弃的残留不跟进来。
+			draft.Set(text)
+			s.config.docFresh[key] = true
+			editing.Set(true)
+		}).Children(func() {
+			ui.Text(label).Style(docLineLook(size, bold))
 		})
-		// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-		if row.DoubleClicked() {
-			s.config.docEditing[editKey] = true
-			if s.config.docFresh == nil {
-				s.config.docFresh = map[string]bool{}
-			}
-			s.config.docFresh[editKey] = true
-			// 占位进入编辑时输入框从空开始，不把占位文字写进去。
-			if text == "" {
-				s.config.listInputs[key] = ""
-			} else {
-				s.config.listInputs[key] = text
-			}
+	}, func() {
+		fresh := s.config.docFresh[key]
+		delete(s.config.docFresh, key)
+		if !titleKind {
+			// 编辑态：editFrame 画出填充与边框。正文是散文，用软换行的多行框
+			// 显示（单行框把整段压成一行），Enter 提交、Escape 放弃；粘贴进来的
+			// 换行在提交时折成一行（SetCollectionDoc 的两行契约）。
+			docBodyEditor(draft, placeholder, size, fresh, func(string) {
+				editing.Set(false)
+				s.commitDoc(collID)
+			}, func() {
+				draft.Set(text)
+				editing.Set(false)
+			})
+			return
 		}
-		return
-	}
-	// 编辑态：editFrame 画出填充与边框，Escape 放弃。标题与正文都由
-	// Enter 提交；正文是散文，用软换行的多行输入框显示（单行框把整段
-	// 压成一行、只剩一截可见），但不接受换行输入。粘贴进来的换行在
-	// 提交时折成一行（SetCollectionDoc 的两行契约）。
-	value := s.config.listInputs[key]
-	placeholder := locales.DocTitlePlaceholder()
-	if !titleKind {
-		placeholder = locales.DocBodyPlaceholder()
-	}
-	if titleKind && text == "" && fallback != "" {
-		placeholder = fallback
-	}
-	if !titleKind {
-		changed, cancelled := docBodyEditor(&value, placeholder, size, s.config.docFresh[editKey], func(text string) {
-			s.config.listInputs[key] = text
-			delete(s.config.docEditing, editKey)
+		// 标题是单行输入：Enter 提交，Escape 放弃。
+		base := ui.TextInput(draft)
+		base.Placeholder(placeholder)
+		input := base.Style(style.FontSize(size), style.FontWeight(style.Bold))
+		base.OnSubmit(func() {
+			editing.Set(false)
 			s.commitDoc(collID)
 		})
-		delete(s.config.docFresh, editKey)
-		if changed {
-			s.config.listInputs[key] = value
-		}
-		if cancelled {
-			delete(s.config.docEditing, editKey)
-			delete(s.config.listInputs, key)
-		}
-		return
-	}
-	// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-	base := ui.TextInputBase(&value).Placeholder(placeholder).Style(style.FontSize(size))
-	input := editFrame(base)
-	// TODO(mygo 1.0): .Bold is an attribute now: put s.Bold(…) in the element's Style, given a signal or a function of the state
-	input.Bold()
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if input.Changed() {
-		s.config.listInputs[key] = value
-	}
-	// TODO(mygo 1.0): this handler changes s.config.listInputs[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	input.OnSubmit(func() {
-		s.config.listInputs[key] = value
-		delete(s.config.docEditing, editKey)
-		s.commitDoc(collID)
+		base.OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key != ui.KeyEscape {
+				return false
+			}
+			draft.Set(text)
+			editing.Set(false)
+			return true
+		})
+		editFrame(input)
 	})
-	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-	if input.Shortcut(0, ui.KeyEscape) {
-		delete(s.config.docEditing, editKey)
-		delete(s.config.listInputs, key)
+}
+
+// docLineLook 是文档行的文字样式：标题粗体大字，正文灰字软换行。
+func docLineLook(size float32, bold bool) style.Attr {
+	look := style.Of(style.FontSize(size))
+	if bold {
+		return style.Of(look, style.FontWeight(style.Bold))
 	}
+	return style.Of(look, style.TextColor(style.Palette.TextMuted), style.Wrap(true))
 }
 
 // commitDoc 把该集合两行文档的当前输入写回注释块。
@@ -761,13 +860,13 @@ func (s *Shell) commitDoc(collID string) {
 	if a == nil {
 		return
 	}
-	title := strings.TrimSpace(s.config.listInputs[collID+"#docT"])
-	body := foldDocBody(s.config.listInputs[collID+"#docB"])
+	title := strings.TrimSpace(s.config.draftText(collID + "#docT"))
+	body := foldDocBody(s.config.draftText(collID + "#docB"))
 	if err := a.SetCollectionDoc(collID, title, body); err != nil {
-		s.config.actionErr = err.Error()
+		s.config.actionErr.Set(err.Error())
 		return
 	}
-	s.config.actionErr = ""
+	s.config.actionErr.Set("")
 	// 提交成功后丢弃本地草稿，下一帧从模型重新取最新值。
 	delete(s.config.listInputs, collID+"#docT")
 	delete(s.config.listInputs, collID+"#docB")
@@ -786,12 +885,12 @@ func (s *Shell) commitCollectionItem(collID string, index int, inputKey string) 
 	if a == nil {
 		return
 	}
-	text := strings.TrimSpace(s.config.listInputs[inputKey])
+	text := strings.TrimSpace(s.config.draftText(inputKey))
 	if err := a.CollectionSetItem(collID, index, text); err != nil {
-		s.config.actionErr = err.Error()
+		s.config.actionErr.Set(err.Error())
 		return
 	}
-	s.config.actionErr = ""
+	s.config.actionErr.Set("")
 	delete(s.config.listInputs, inputKey)
 }
 
@@ -802,10 +901,10 @@ func (s *Shell) moveCollectionItem(collID string, index, to int) {
 		return
 	}
 	if err := a.CollectionMoveItem(collID, index, to); err != nil {
-		s.config.actionErr = err.Error()
+		s.config.actionErr.Set(err.Error())
 		return
 	}
-	s.config.actionErr = ""
+	s.config.actionErr.Set("")
 }
 
 // modifyServicesCard 渲染 modify-services 集合：基准标注、删除子句
@@ -833,26 +932,31 @@ func (s *Shell) modifyServicesCard(col Collection) {
 				ui.Column().Style(style.Grow(1)).Children(func() {
 					ui.Text(clause.TypeName).Style(style.SingleLine(true))
 				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if clause.Record {
-					// TODO(mygo 1.0): this handler changes s.config.expandedService, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					tonalButton(locales.ActionConfigure()).OnClick(func() {
 						if s.config.expandedService == rowKey {
 							s.config.expandedService = ""
 						} else {
 							s.config.expandedService = rowKey
 						}
+						s.config.touch()
 					})
-				} else if textButton(locales.ActionViewSnippet()).Clicked() {
-					s.openSnippet(col.ID, col.Title)
+				} else {
+					textButton(locales.ActionViewSnippet()).OnClick(func() {
+						s.openSnippet(col.ID, col.Title)
+					})
 				}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if clause.Kind == "replace" && clause.Record && s.config.expandedService == rowKey {
-				fields := s.src.ModifyClauseFields(col.ID, clause.Index)
-				ui.Column().Style(style.Width(style.Fill), style.Padding(2, 16, 8, 16), style.Gap(6)).Children(func() {
-					s.prefFieldGroups(fields, func(f Field) {
-						s.fieldEditor(f)
+			if clause.Kind == "replace" && clause.Record {
+				ui.Show(func() bool {
+					_ = s.config.rev.Get()
+					return s.config.expandedService == rowKey
+				}, func() {
+					fields := s.src.ModifyClauseFields(col.ID, clause.Index)
+					ui.Column().Style(style.Width(style.Fill), style.Padding(2, 16, 8, 16), style.Gap(6)).Children(func() {
+						s.prefFieldGroups(fields, func(f Field) {
+							s.fieldEditor(f)
+						})
 					})
 				})
 			}
@@ -860,20 +964,21 @@ func (s *Shell) modifyServicesCard(col Collection) {
 		// 隐式基准的只读折叠：内容来自频道 checkout 的静态解析，
 		// 不是求值结果；空枚举说明 lock 或 checkout 缺失，如实写明。
 		foldKey := col.ID + "#implicitfold"
-		open := s.config.domainFold[foldKey]
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(10, 0, 2, 0)).Children(func() {
 			label := locales.ModifyImplicitTitle(len(mod.ImplicitServices))
-			// TODO(mygo 1.0): this handler changes s.config.domainFold, s.config.domainFold[foldKey], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			textButton(label).OnClick(func() {
 				if s.config.domainFold == nil {
 					s.config.domainFold = map[string]bool{}
 				}
-				s.config.domainFold[foldKey] = !open
+				s.config.domainFold[foldKey] = !s.config.domainFold[foldKey]
+				s.config.touch()
 			})
 			ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if open {
+		ui.Show(func() bool {
+			_ = s.config.rev.Get()
+			return s.config.domainFold[foldKey]
+		}, func() {
 			if len(mod.ImplicitServices) == 0 {
 				ui.Text(locales.ModifyImplicitEmpty()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
@@ -885,11 +990,11 @@ func (s *Shell) modifyServicesCard(col Collection) {
 			}
 			for _, imp := range mod.ImplicitServices {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(1, 0, 1, 24)).Children(func() {
-					text := ui.Text(imp.TypeName).Style(style.FontSize(12))
+					look := style.Of(style.FontSize(12))
 					if deleted[imp.TypeName] {
-						// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-						text.TextColor(style.Palette.TextMuted)
+						look = style.Of(look, style.TextColor(style.Palette.TextMuted))
 					}
+					ui.Text(imp.TypeName).Style(look)
 					if imp.Note != "" {
 						ui.Text(imp.Note).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					}
@@ -898,7 +1003,7 @@ func (s *Shell) modifyServicesCard(col Collection) {
 					}
 				})
 			}
-		}
+		})
 	})
 }
 
@@ -912,9 +1017,7 @@ func (s *Shell) fileSystemsCard(col Collection) {
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 		for ei, entry := range col.FileSystems {
-			p := paletteOf()
-			// TODO(mygo 1.0): .Background(p.SurfaceContainerLow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(style.Fill), style.Padding(10), style.Radius(cardRadius), style.Background(p.SurfaceContainerLow)).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(10), style.Radius(cardRadius), style.Background(palSurfaceContainerLow)).Children(func() {
 				ui.Column().Style(style.Gap(6)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						ui.Text(orDefault(entry.MountPoint, "?")).Style(style.FontWeight(style.Bold), style.FontSize(13), style.SingleLine(true))
@@ -925,9 +1028,10 @@ func (s *Shell) fileSystemsCard(col Collection) {
 							chip(locales.FileSystemMapped(), "")
 						}
 						ui.Row().Style(style.Grow(1))
-						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-						if !entry.ReadOnly && dangerTextButton(locales.ActionRemove()).Clicked() {
-							s.removeItem(col.ID, ei)
+						if !entry.ReadOnly {
+							dangerTextButton(locales.ActionRemove()).OnClick(func() {
+								s.removeItem(col.ID, ei)
+							})
 						}
 					})
 					// 摘要行只服务只读条目：字面条目的字段逐行列出同样的
@@ -980,27 +1084,18 @@ func (s *Shell) replicaEditor(col Collection) {
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(2, 0, 2, 14)).Children(func() {
 			key := col.ID + "#add"
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			text := s.config.listInputs[key]
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-			input := ui.TextInput(&text).Style(style.Width(style.Fill))
-			input.Placeholder(locales.ListAddPlaceholder())
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if input.Changed() {
-				s.config.listInputs[key] = text
-			}
-			// TODO(mygo 1.0): this handler changes s.config.listInputs[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			tonalButton(locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").OnClick(func() {
-				if a := s.act(); a != nil {
-					s.runOrReport(a.AddString(col.ID, strings.TrimSpace(text)))
+			draft := s.config.draftValue(key, "")
+			ui.TextInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
+			tonalButton(locales.ActionAdd()).Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" }).OnClick(func() {
+				a := s.act()
+				if a == nil {
+					return
 				}
-				s.config.listInputs[key] = ""
+				s.runOrReport(a.AddString(col.ID, strings.TrimSpace(draft.Peek())))
+				draft.Set("")
 			})
 		})
 		fields := s.src.ReplicaFields(col.ID)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(fields) > 0 {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
 				ui.Text(locales.ReplicaTemplate()).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
@@ -1024,9 +1119,6 @@ func (s *Shell) replicaEditor(col Collection) {
 // 简述，右下横排「详情」「移除」。GridView 按可用宽度自动分列并虚拟化；
 // 网格行高是死的，卡片内容必须控制在行高内，「详情」开对话框而不是内联展开。
 func (s *Shell) packageGrid(col Collection) {
-	c := ui.Current()
-	t := c.Theme()
-	_ = t
 	type entry struct {
 		it    Item
 		group string
@@ -1041,50 +1133,29 @@ func (s *Shell) packageGrid(col Collection) {
 		desc(locales.CollectionEmpty())
 		return
 	}
-	state := s.gridState(col.ID)
-	ui.GridView(state, len(flat), 330, 108, func(i int) {
-		s.packageCard(col, flat[i].it)
-	}).Style(style.Grow(1))
-}
-
-// TODO(mygo 1.0): ui.GridState is gone: GridView takes items, a key and a cell function; a grid of elements is a Box with s.Columns(…)
-// gridState 是每个集合一个的网格状态（行位置记忆）。
-func (s *Shell) gridState(collID string) *ui.GridState {
-	if s.config.grids == nil {
-		s.config.grids = map[string]*ui.GridState{}
-	}
-	if st, ok := s.config.grids[collID]; ok {
-		return st
-	}
-	st := &ui.GridState{}
-	st.Key = func(i int) any { return collID + "#" + itoa(i) }
-	s.config.grids[collID] = st
-	return st
+	ui.GridView(flat, func(e entry) int { return e.it.Index }, func(e entry, r ui.ListRow) {
+		s.packageCard(col, e.it)
+	}).CellSize(330, 108).Style(style.Grow(1))
 }
 
 // packageCard 是网格里的一张卡片。
 func (s *Shell) packageCard(col Collection, it Item) {
-	p := paletteOf()
-	// TODO(mygo 1.0): .Background(p.SurfaceContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	cardBox := ui.Box().Style(style.Grow(1), style.Margin(4), style.Radius(cardRadius), style.Background(p.SurfaceContainer), style.BorderWidth(1), style.BorderColor(p.OutlineVariant))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	cardHov := cardBox.Hovered()
+	hov := s.config.hoverFlag(col.ID + "#p" + itoa(it.Index))
+	cardBox := ui.Box().Style(style.Grow(1), style.Margin(4), style.Radius(cardRadius), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+	cardBox.OnHover(func(in bool) { hov.Set(in) })
 	cardBox.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 6, 12), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 				src, origin := s.src.PackageIconInfo(it.Text)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if src != nil {
-					img := ui.Image(src).Style(style.Width(32), style.Height(32), style.NoShrink(true))
+					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(32), style.Height(32), style.NoShrink(true))
 					// 调试模式下鼠标指向图标显示来源（本地解析链或网络地址），
 					// 排查「为什么这个包是通用图标」用。
 					if s.debug.On && origin != "" {
 						img.Tooltip(origin)
 					}
 				} else {
-					// TODO(mygo 1.0): .Background(p.SurfaceContainerHigh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(controlRadius), style.Background(p.SurfaceContainerHigh), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(controlRadius), style.Background(palSurfaceContainerHigh), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(iconBox()).Style(style.FontSize(16), style.TextColor(style.Palette.TextMuted))
 					})
 					if s.debug.On {
@@ -1094,7 +1165,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 						ui.Text(it.Text).Style(style.FontSize(13), style.FontWeight(style.Bold), style.SingleLine(true))
-						s.itemDocIndicator(col, it, cardHov)
+						s.itemDocIndicator(col, it, hov)
 						if it.VarRef {
 							chip(locales.PackageVarRef(), "")
 						}
@@ -1108,7 +1179,6 @@ func (s *Shell) packageCard(col Collection, it Item) {
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 				ui.Row().Style(style.Grow(1))
-				// TODO(mygo 1.0): this handler changes s.config.detailPackage, s.config.detailOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				textButton(locales.ActionDetails()).OnClick(func() {
 					if it.VarRef {
 						// A package variable has no catalog entry: show the
@@ -1116,7 +1186,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 						s.openSnippet(col.ID, col.Title)
 					} else {
 						s.config.detailPackage = it.Text
-						s.config.detailOpen = true
+						s.config.detailOpen.Set(true)
 					}
 				})
 				dangerTextButton(locales.ActionRemove()).OnClick(func() {
@@ -1135,9 +1205,6 @@ func isServiceKind(kind string) bool {
 
 // itemList 是服务与键值表集合的逐行渲染（原来所有集合共用的渲染）。
 func (s *Shell) itemList(col Collection, kind string) {
-	c := ui.Current()
-	t := c.Theme()
-	_ = t
 	// 服务总览里，已在系统、网络、桌面领域页安家的条目收进末尾的折叠组：
 	// 只读展示加跳转按钮，编辑只在领域页进行，一处数据一个编辑位。
 	groups := col.Groups
@@ -1168,29 +1235,19 @@ func (s *Shell) itemList(col Collection, kind string) {
 			}
 			for _, it := range g.Items {
 				rowKey := col.ID + "#" + itoa(it.Index)
+				hov := s.config.hoverFlag(rowKey)
 				itemRow := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(4, 0, 4, 14))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				rowHov := itemRow.Hovered()
+				itemRow.OnHover(func(in bool) { hov.Set(in) })
 				itemRow.Children(func() {
 					// 服务行首是常驻多选框：勾选后底部的批量条浮现，
 					// 支持批量移除与批量聚类。装配残余视图（无 define）
 					// 的条目不可移动，框禁用。
-					if kind == "services" || kind == "services-domain" {
+					if isServiceKind(kind) {
 						selectable := col.Define != ""
-						checked := s.config.selected[rowKey]
-						// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep checked in a *ui.Signal and pass it
-						box := ui.Checkbox(&checked, "").Disabled(!selectable)
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						if box.Changed() && selectable {
-							if s.config.selected == nil {
-								s.config.selected = map[string]bool{}
-							}
-							if checked {
-								s.config.selected[rowKey] = true
-							} else {
-								delete(s.config.selected, rowKey)
-							}
-						}
+						checked := s.config.rowCheck(rowKey)
+						ui.Checkbox(checked, "").Disabled(!selectable).OnChange(func() {
+							s.setRowSelected(rowKey, checked.Peek())
+						})
 						if !selectable {
 							chip(locales.DomainSelectUnmovable(), "warn")
 						}
@@ -1202,7 +1259,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 						ui.Column().Style(style.Width(220), style.NoShrink(true)).Children(func() {
 							ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 								ui.Text(it.Text).Style(style.SingleLine(true))
-								s.itemDocIndicator(col, it, rowHov)
+								s.itemDocIndicator(col, it, hov)
 							})
 						})
 					} else if col.Kind == "strings" {
@@ -1211,59 +1268,46 @@ func (s *Shell) itemList(col Collection, kind string) {
 						// （内核参数的顺序是有语义的）。平时是普通文本，
 						// 单击不进入编辑。
 						inputKey := col.ID + "#ci" + itoa(it.Index)
-						editKey := inputKey + "#editing"
-						if s.config.listInputs == nil {
-							s.config.listInputs = map[string]string{}
-						}
-						if s.config.docEditing == nil {
-							s.config.docEditing = map[string]bool{}
-						}
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if s.config.docEditing[editKey] {
+						editing := s.config.editFlag(inputKey + "#editing")
+						draft := s.config.draftValue(inputKey, it.Text)
+						ui.Show(func() bool { return !editing.Get() }, func() {
 							ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-								if _, ok := s.config.listInputs[inputKey]; !ok {
-									s.config.listInputs[inputKey] = it.Text
+								ui.Row().Style(style.Width(style.Fill), style.MinHeight(4), style.Align(style.Center), style.Gap(4)).OnPointer(func(ev ui.PointerEvent) {
+									if ev.Kind != ui.PointerPress || ev.Clicks != 2 {
+										return
+									}
+									draft.Set(it.Text)
+									editing.Set(true)
+								}).Children(func() {
+									ui.Text(it.Text)
+									s.itemDocIndicator(col, it, hov)
+								})
+								if it.Note != "" {
+									ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 								}
-								v := s.config.listInputs[inputKey]
-								// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-								base := ui.TextInputBase(&v).Style(style.FontSize(13))
-								input := editFrame(base)
-								// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-								if input.Changed() {
-									s.config.listInputs[inputKey] = v
-								}
-								// TODO(mygo 1.0): this handler changes s.config.listInputs[inputKey], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-								input.OnSubmit(func() {
-									s.config.listInputs[inputKey] = v
-									delete(s.config.docEditing, editKey)
+							})
+						}, func() {
+							ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+								base := ui.TextInput(draft)
+								input := base.Style(style.FontSize(13))
+								base.OnSubmit(func() {
+									editing.Set(false)
 									s.commitCollectionItem(col.ID, it.Index, inputKey)
 								})
-								// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
-								if input.Shortcut(0, ui.KeyEscape) {
-									delete(s.config.docEditing, editKey)
-									delete(s.config.listInputs, inputKey)
-								}
-								if it.Note != "" {
-									ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-								}
-							})
-						} else {
-							ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-								row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(4), style.Align(style.Center), style.Gap(4))
-								row.Children(func() {
-									ui.Text(it.Text)
-									s.itemDocIndicator(col, it, rowHov)
+								base.OnKey(func(ev ui.KeyEvent) bool {
+									if ev.Key != ui.KeyEscape {
+										return false
+									}
+									draft.Set(it.Text)
+									editing.Set(false)
+									return true
 								})
-								// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-								if row.DoubleClicked() {
-									s.config.docEditing[editKey] = true
-									s.config.listInputs[inputKey] = it.Text
-								}
+								editFrame(input)
 								if it.Note != "" {
 									ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 								}
 							})
-						}
+						})
 						textButton("↑").OnClick(func() {
 							s.moveCollectionItem(col.ID, it.Index, it.Index-1)
 						})
@@ -1274,7 +1318,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
 							ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 								ui.Text(it.Text)
-								s.itemDocIndicator(col, it, rowHov)
+								s.itemDocIndicator(col, it, hov)
 							})
 							if it.Note != "" {
 								ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
@@ -1288,14 +1332,14 @@ func (s *Shell) itemList(col Collection, kind string) {
 						chip(locales.ItemDisabled(), "warn")
 					}
 					if isServiceKind(kind) && it.HasFields {
-						// TODO(mygo 1.0): this handler changes s.config.expandedService, s.config.serviceErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						tonalButton(locales.ActionConfigure()).OnClick(func() {
 							if s.config.expandedService == rowKey {
 								s.config.expandedService = ""
 							} else {
 								s.config.expandedService = rowKey
-								s.config.serviceErr = ""
+								s.config.serviceErr.Set("")
 							}
+							s.config.touch()
 						})
 					}
 					if kind == "packages" {
@@ -1305,34 +1349,40 @@ func (s *Shell) itemList(col Collection, kind string) {
 							} else {
 								s.config.expandedService = rowKey
 							}
+							s.config.touch()
 						})
 					}
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-					if col.Kind != "alist" && dangerTextButton(locales.ActionRemove()).Disabled(isServiceKind(kind)).Clicked() {
-						s.removeItem(col.ID, it.Index)
+					if col.Kind != "alist" {
+						dangerTextButton(locales.ActionRemove()).Disabled(isServiceKind(kind)).OnClick(func() {
+							s.removeItem(col.ID, it.Index)
+						})
 					}
 				})
-				if isServiceKind(kind) && s.config.expandedService == rowKey {
+				ui.Show(func() bool {
+					_ = s.config.rev.Get()
+					return isServiceKind(kind) && s.config.expandedService == rowKey
+				}, func() {
 					s.serviceExpansion(col, it)
-				}
+				})
 			}
 		}
 		if len(domainItems) > 0 {
 			foldKey := col.ID + "#domainfold"
-			open := s.config.domainFold[foldKey]
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(10, 0, 2, 0)).Children(func() {
 				label := locales.DomainFoldTitle(itoa(len(domainItems)))
-				// TODO(mygo 1.0): this handler changes s.config.domainFold, s.config.domainFold[foldKey], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				textButton(label).OnClick(func() {
 					if s.config.domainFold == nil {
 						s.config.domainFold = map[string]bool{}
 					}
-					s.config.domainFold[foldKey] = !open
+					s.config.domainFold[foldKey] = !s.config.domainFold[foldKey]
+					s.config.touch()
 				})
 				ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if open {
+			ui.Show(func() bool {
+				_ = s.config.rev.Get()
+				return s.config.domainFold[foldKey]
+			}, func() {
 				for _, it := range domainItems {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(4, 0, 4, 14)).Children(func() {
 						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
@@ -1341,15 +1391,15 @@ func (s *Shell) itemList(col Collection, kind string) {
 								ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 							}
 						})
-
 						target, label, ok := serviceDomainPage(it.Domain)
-						// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-						if ok && textButton(locales.DomainFoldOpen(label)).Clicked() {
-							s.router.Push(target)
+						if ok {
+							textButton(locales.DomainFoldOpen(label)).OnClick(func() {
+								s.router.Push(target)
+							})
 						}
 					})
 				}
-			}
+			})
 		}
 		for _, ms := range col.MachineSlices {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(4, 0, 4, 14)).Children(func() {
@@ -1383,15 +1433,16 @@ func (s *Shell) itemList(col Collection, kind string) {
 			key := col.ID + "#expr" + itoa(i)
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 				ui.Text(locales.ComputedServiceSource(expr.file, expr.line)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if expr.collectionID != "" {
 					textButton(locales.ActionEditSnippet()).OnClick(func() {
 						s.openSnippet(expr.collectionID, expr.file)
 					})
-				} else if textButton(locales.ActionOpenFile()).Clicked() {
-					s.config.fileRepo = s.src.Overview().RepoPath
-					s.selectSourceFile(expr.file)
-					s.router.Push("/config/files")
+				} else {
+					textButton(locales.ActionOpenFile()).OnClick(func() {
+						s.config.fileRepo = s.src.Overview().RepoPath
+						s.selectSourceFile(expr.file)
+						s.router.Push("/config/files")
+					})
 				}
 			})
 			s.sourcePreview(key, expr.text)
@@ -1415,11 +1466,11 @@ func (s *Shell) serviceExpansion(col Collection, it Item) {
 		raw = s.src.ServiceConfigSource(col.ID, it.Index)
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Padding(2, 16, 8, 16), style.Gap(6)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.config.serviceErr != "" {
-			ui.Text(s.config.serviceErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Show(func() bool { return s.config.serviceErr.Get() != "" }, func() {
+			ui.Text(func() string { return s.config.serviceErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		})
+		// 展开区的内容按数据取：配置项、字段与原文都来自数据源，
+		// 形态在挂载时定下，不随界面状态变化。
 		switch serviceExpansionKindOf(cfg != nil, len(fields), raw) {
 		case serviceExpansionConfig:
 			if !cfg.SchemaKnown {
@@ -1471,15 +1522,11 @@ func serviceExpansionKindOf(hasConfig bool, fieldCount int, raw string) serviceE
 // pair (key and value) or per string. A computed value is read-only; a
 // scalar value commits in the type it already has.
 func (s *Shell) serviceConfigEditor(col Collection, it Item, cfg *ServiceConfig) {
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
-	}
 	if cfg.Kind == "filemap" {
 		s.fileMapEditor(col, it, cfg)
 		return
 	}
 	prefGroup("", func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for ei, entry := range cfg.Entries {
 			rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
 			readonly := entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
@@ -1495,20 +1542,16 @@ func (s *Shell) serviceConfigEditor(col Collection, it Item, cfg *ServiceConfig)
 					})
 					return
 				}
-				if _, ok := s.config.listInputs[rowKey]; !ok {
-					s.config.listInputs[rowKey] = entry.Value
-				}
-				text := s.config.listInputs[rowKey]
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-				input := ui.TextInput(&text).Style(style.Grow(1), style.MinWidth(0))
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				if input.Changed() {
-					s.config.listInputs[rowKey] = text
-				}
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				if input.Submitted() && text != entry.Value {
-					s.commitServiceConfig(col.ID, it.Index, cfg.Kind, entry.Index, text)
-				}
+				draft := s.config.draftValue(rowKey, entry.Value)
+				input := ui.TextInput(draft)
+				input.Style(style.Grow(1), style.MinWidth(0))
+				input.OnSubmit(func() {
+					v := draft.Peek()
+					if v == entry.Value {
+						return
+					}
+					s.commitServiceConfig(col.ID, it.Index, cfg.Kind, entry.Index, v)
+				})
 			})
 		}
 	})
@@ -1520,29 +1563,19 @@ func (s *Shell) serviceConfigEditor(col Collection, it Item, cfg *ServiceConfig)
 // whole value, and every row can be removed. A bottom row adds a minimal
 // entry the user edits in place.
 func (s *Shell) fileMapEditor(col Collection, it Item, cfg *ServiceConfig) {
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
-	}
 	prefGroup("", func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for ei, entry := range cfg.Entries {
 			rowKey := col.ID + "#svc" + itoa(it.Index) + "#fm" + itoa(entry.Index)
 			prefRow(false, itoa(ei+1), "", func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					if _, ok := s.config.listInputs[rowKey]; !ok {
-						s.config.listInputs[rowKey] = entry.Key
-					}
-					text := s.config.listInputs[rowKey]
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-					input := ui.TextInput(&text).Style(style.Width(200), style.NoShrink(true))
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-					if input.Changed() {
-						s.config.listInputs[rowKey] = text
-					}
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-					if input.Submitted() && text != entry.Key {
-						s.commitFileMapKey(col.ID, it.Index, entry.Index, text, entry.ValueRaw)
-					}
+					draft := s.config.draftValue(rowKey, entry.Key)
+					input := ui.TextInput(draft)
+					input.Style(style.Width(200), style.NoShrink(true))
+					input.OnSubmit(func() {
+						if v := draft.Peek(); v != entry.Key {
+							s.commitFileMapKey(col.ID, it.Index, entry.Index, v, entry.ValueRaw)
+						}
+					})
 					if entry.TargetBase != "" {
 						ui.Text(strings.Join(entry.TargetSubs, "")).Style(style.FontSize(12), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 						ui.Text(entry.TargetBase).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
@@ -1575,10 +1608,10 @@ func (s *Shell) commitFileMapKey(collID string, index, pair int, key, valueRaw s
 		return
 	}
 	if err := a.SetServiceConfigPair(collID, index, pair, key, valueRaw); err != nil {
-		s.config.serviceErr = err.Error()
+		s.config.serviceErr.Set(err.Error())
 		return
 	}
-	s.config.serviceErr = ""
+	s.config.serviceErr.Set("")
 }
 
 // openSvcValueSnippet opens the writable source dialog on one pair's value.
@@ -1590,8 +1623,8 @@ func (s *Shell) openSvcValueSnippet(collID string, index, pair int, key, valueRa
 	s.config.snippetSvcPair = pair
 	s.config.snippetTitle = key
 	s.config.snippetText = valueRaw
-	s.config.snippetErr = ""
-	s.config.snippetOpen = true
+	s.config.snippetErr.Set("")
+	s.config.snippetOpen.Set(true)
 }
 
 // a0 resolves the actions interface or nil, for inline row actions.
@@ -1613,10 +1646,10 @@ func (s *Shell) commitServiceConfig(collID string, index int, kind string, item 
 		err = a.SetServiceConfigString(collID, index, item, value)
 	}
 	if err != nil {
-		s.config.serviceErr = err.Error()
+		s.config.serviceErr.Set(err.Error())
 		return
 	}
-	s.config.serviceErr = ""
+	s.config.serviceErr.Set("")
 }
 
 // serviceRawConfig shows why the model cannot read the configuration and
@@ -1642,32 +1675,53 @@ func (s *Shell) serviceRawConfig(col Collection, message, raw string) {
 // service collections, so the pages are the domain's whole configuration
 // rather than the few operating-system fields it happens to have.
 func (s *Shell) pageFields(group string) {
-	fields := s.src.Fields(group)
-	_, _, domainPage := serviceDomainPage(group)
-	var fileSystems []Collection
-	if group == "system" {
-		for _, col := range s.src.Collections() {
-			if col.Kind == "file-systems" {
-				fileSystems = append(fileSystems, col)
-			}
-		}
-	}
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			if len(fields) == 0 && !domainPage && len(fileSystems) == 0 {
+			// 空状态与内容都随数据版本重算：数据未到时页面不画内容。
+			ui.Show(func() bool {
+				_ = s.srcRev.Get()
+				if len(s.src.Fields(group)) > 0 {
+					return false
+				}
+				if _, _, ok := serviceDomainPage(group); ok {
+					return false
+				}
+				if group != "system" {
+					return true
+				}
+				for _, col := range s.src.Collections() {
+					if col.Kind == "file-systems" {
+						return false
+					}
+				}
+				return true
+			}, func() {
 				emptyState(iconConfig(), locales.NoFields(), locales.NoFieldsHint())
-				return
-			}
-			for _, f := range fields {
-				title, doc := f.Title, f.Doc
-				card(title, doc, func() {
-					s.fieldEditor(f)
-				})
-			}
-			for _, col := range fileSystems {
-				s.collectionCard(col, "file-systems")
-			}
-			if domainPage {
+			})
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				for _, f := range s.src.Fields(group) {
+					card(f.Title, f.Doc, func() {
+						s.fieldEditor(f)
+					})
+				}
+			})
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				if group != "system" {
+					return
+				}
+				for _, col := range s.src.Collections() {
+					if col.Kind == "file-systems" {
+						s.collectionCard(col, "file-systems")
+					}
+				}
+			})
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				if _, _, ok := serviceDomainPage(group); !ok {
+					return
+				}
 				shown := 0
 				for _, col := range s.src.Collections() {
 					// modify-services 集合没有条目可过滤，归类沿用
@@ -1691,16 +1745,21 @@ func (s *Shell) pageFields(group string) {
 					shown++
 					s.collectionCard(*filtered, "services-domain")
 				}
-				if len(fields) == 0 && shown == 0 {
+				if len(s.src.Fields(group)) == 0 && shown == 0 {
 					emptyState(iconConfig(), locales.NoFields(), locales.NoFieldsHint())
 				}
-			}
+			})
 			ui.Column().Style(style.Height(20))
 		})
 	})
-	if domainPage && len(s.config.selected) > 0 {
+	ui.Show(func() bool {
+		if _, _, ok := serviceDomainPage(group); !ok {
+			return false
+		}
+		return len(s.config.selected.Get()) > 0
+	}, func() {
 		s.selectionOverlay()
-	}
+	})
 }
 
 // collectionFileDomain classifies an item-less collection (a
@@ -1781,38 +1840,35 @@ func (s *Shell) fieldControl(f Field) {
 	}
 	switch f.Kind {
 	case "bool":
-		on := f.Value == "#t" || f.Value == "#true"
+		on := s.config.switchFlag("pfbool#"+fieldKey(f), f.Value == "#t" || f.Value == "#true")
 		ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&on).Disabled(!editable).Changed() {
-				commit(ofBool(on))
-			}
-			ui.Text(ofBool(on)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Switch(on, "").Disabled(!editable).OnChange(func() {
+				commit(ofBool(on.Peek()))
+			})
+			ui.Text(func() string { return ofBool(on.Get()) }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 	case "enum":
-		v := f.Value
+		v := s.config.draftValue("pfenum#"+fieldKey(f), f.Value)
 		switch {
 		case len(f.Options) == 0:
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-			ui.TextInput(&v).Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable)
+			input := ui.TextInput(v)
+			input.Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable)
+			input.OnSubmit(func() {
+				if x := v.Peek(); x != f.Value {
+					commit(x)
+				}
+			})
 		case len(f.Options) > 20:
 			// 时区这类长清单用可搜索输入，Select 无法承载几百项。
-			// TODO(mygo 1.0): ui.Autocomplete takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Autocomplete(&v, f.Options).Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable).Changed() && v != f.Value {
-				commit(v)
-			}
+			ui.Autocomplete(v, f.Options).Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable).OnChange(func() {
+				if x := v.Peek(); x != f.Value {
+					commit(x)
+				}
+			})
 		default:
-			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Select(&v, f.Options).Disabled(!editable).Changed() {
-				commit(v)
-			}
+			ui.Select(v, f.Options).Disabled(!editable).OnChange(func() {
+				commit(v.Peek())
+			})
 		}
 	case "string-list", "symbol-list":
 		s.stringListEditor(f, commit)
@@ -1827,7 +1883,6 @@ func (s *Shell) fieldControl(f Field) {
 		} else if kind == "symbol" {
 			kind = "string"
 		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch kind {
 		case "symbol", "gexp":
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -1848,6 +1903,14 @@ func (s *Shell) fieldControl(f Field) {
 			})
 		}
 	}
+}
+
+// fieldKey 是字段草稿的稳定键：普通字段用 id，其余按归属与字段名拼。
+func fieldKey(f Field) string {
+	if f.ID != "" {
+		return f.ID
+	}
+	return f.ServiceColl + "#" + itoa(f.ServiceIndex) + "#" + f.ConfigType + "#" + f.FieldName + "#" + f.ReplicaColl + "#" + f.Title
 }
 
 // prefFieldGroups 把字段按名称族分组渲染为偏好行：身份/生命周期/进程/
@@ -1926,8 +1989,8 @@ func (s *Shell) openFieldSnippet(f Field) {
 	s.config.snippetField = f.ID
 	s.config.snippetTitle = f.Title
 	s.config.snippetText = f.Value
-	s.config.snippetErr = ""
-	s.config.snippetOpen = true
+	s.config.snippetErr.Set("")
+	s.config.snippetOpen.Set(true)
 }
 
 // fieldEditor 画字段控件，并在复合值嵌有机器档案键时补一行只读标注。
@@ -1973,9 +2036,6 @@ func (s *Shell) machineRefsNote(f Field) {
 // forkexecArgvEditor 画 forkexec start 的结构化 argv：程序只读标注，
 // 字符串参数逐条行内编辑，引用/插值参数只读。引用参数可删除但行内不可改值；结构性改动走代码片段。
 func (s *Shell) forkexecArgvEditor(f Field) {
-	if s.config.listInputs == nil {
-		s.config.listInputs = map[string]string{}
-	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text(locales.ForkexecProgram()).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.Width(90), style.NoShrink(true))
@@ -1992,20 +2052,14 @@ func (s *Shell) forkexecArgvEditor(f Field) {
 				ui.Text(itoa(i+1)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Width(22), style.NoShrink(true))
 				if arg.Editable {
 					key := f.ID + "#argv" + itoa(i)
-					if _, ok := s.config.listInputs[key]; !ok {
-						s.config.listInputs[key] = arg.Text
-					}
-					text := s.config.listInputs[key]
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-					input := ui.TextInput(&text).Style(style.Width(style.Fill))
-					// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-					if input.Changed() {
-						s.config.listInputs[key] = text
-					}
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-					if input.Submitted() && text != arg.Text {
-						s.setForkexecArg(f.ID, i, text)
-					}
+					draft := s.config.draftValue(key, arg.Text)
+					input := ui.TextInput(draft)
+					input.Style(style.Width(style.Fill))
+					input.OnSubmit(func() {
+						if v := draft.Peek(); v != arg.Text {
+							s.setForkexecArg(f.ID, i, v)
+						}
+					})
 					textButton("×").OnClick(func() {
 						s.removeForkexecArg(f.ID, i)
 					})
@@ -2023,22 +2077,16 @@ func (s *Shell) forkexecArgvEditor(f Field) {
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			key := f.ID + "#argvadd"
-			if _, ok := s.config.listInputs[key]; !ok {
-				s.config.listInputs[key] = ""
-			}
-			text := s.config.listInputs[key]
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-			input := ui.TextInput(&text).Style(style.Width(style.Fill))
+			draft := s.config.draftValue(key, "")
+			input := ui.TextInput(draft)
 			input.Placeholder(locales.ForkexecArgAdd())
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			if input.Changed() {
-				s.config.listInputs[key] = text
-			}
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			if input.Submitted() && strings.TrimSpace(text) != "" {
-				s.addForkexecArg(f.ID, strings.TrimSpace(text))
-				s.config.listInputs[key] = ""
-			}
+			input.Style(style.Width(style.Fill))
+			input.OnSubmit(func() {
+				if v := strings.TrimSpace(draft.Peek()); v != "" {
+					s.addForkexecArg(f.ID, v)
+					draft.Set("")
+				}
+			})
 		})
 		ui.Text(locales.ForkexecArgvHint()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	})
@@ -2073,24 +2121,19 @@ func (s *Shell) machineRefEditor(f Field) {
 			if value == "" {
 				value = ref.Default
 			}
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-			ui.TextInput(&value).Style(style.Width(style.Fill)).Disabled(true)
+			s.schemeValueEditor("mr#"+f.ID, value, false, nil)
 		case ref.Kind == "list" || ref.Kind == "quote":
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				ui.Text(locales.FieldMachineRefList(ref.Count)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				chip(locales.FieldMachineRefListSource(), "")
 			})
 		case f.Kind == "bool":
-			on := f.Value == "#t" || f.Value == "#true"
+			on := s.config.switchFlag("mrb#"+f.ID, f.Value == "#t" || f.Value == "#true")
 			ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Switch(&on).Changed() {
-					s.setFieldText(f.ID, ofBool(on))
-				}
-				ui.Text(ofBool(on)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				ui.Switch(on, "").OnChange(func() {
+					s.setFieldText(f.ID, ofBool(on.Peek()))
+				})
+				ui.Text(func() string { return ofBool(on.Get()) }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 		default:
 			s.schemeValueEditor("mr#"+f.ID, f.Value, true, func(v string) {
@@ -2098,60 +2141,6 @@ func (s *Shell) machineRefEditor(f Field) {
 			})
 		}
 		ui.Text(locales.FieldMachineRefHint(ref.File)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-	})
-}
-
-// packageDetails 是包条目的展开区：频道里这个包的元数据。
-func (s *Shell) packageDetails(name string) {
-	info := s.src.PackageDetails(name)
-	ui.Column().Style(style.Width(style.Fill), style.Padding(2, 24, 8, 40), style.Gap(5)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if info == nil {
-			ui.Text(locales.PackageNoInfo()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			return
-		}
-		row := func(label, value string) {
-			if value == "" {
-				return
-			}
-			ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-				ui.Column().Style(style.Width(110), style.NoShrink(true)).Children(func() {
-					ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-				})
-				ui.Column().Style(style.Grow(1)).Children(func() {
-					ui.Text(value).Style(style.FontSize(12))
-				})
-			})
-		}
-		row(locales.ColChannels(), info.Channel+"  "+info.Module)
-		row(locales.ColVersion(), info.Version)
-		row(locales.MetaLocation(), info.Location)
-		row(locales.MetaHomePage(), info.HomePage)
-		row(locales.MetaLicense(), info.License)
-		row(locales.MetaBuildSystem(), info.BuildSystem)
-		row(locales.MetaSynopsis(), info.Synopsis)
-		row(locales.MetaDescription(), info.Description)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(info.Inputs) > 0 {
-			ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-				ui.Column().Style(style.Width(110), style.NoShrink(true)).Children(func() {
-					ui.Text(locales.MetaInputs()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-				})
-				ui.Column().Style(style.Grow(1)).Children(func() {
-					shown := info.Inputs
-					if len(shown) > 12 && !s.config.showAllInputs {
-						shown = shown[:12]
-					}
-					ui.Text(strings.Join(shown, "  ")).Style(style.FontSize(12))
-					if len(info.Inputs) > 12 && !s.config.showAllInputs {
-						// TODO(mygo 1.0): this handler changes s.config.showAllInputs, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-						tonalButton(locales.MetaMoreInputs(fmtInt(len(info.Inputs) - 12))).OnClick(func() {
-							s.config.showAllInputs = true
-						})
-					}
-				})
-			})
-		}
 	})
 }
 
@@ -2168,20 +2157,16 @@ func (s *Shell) stringListEditor(f Field, commit func(string)) {
 		filtered = append(filtered, it)
 	}
 	items = filtered
-	p := paletteOf()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(items) > 0 {
 			// chip 流：已有项横向排列自动换行，每项可单独删除。控件的
 			// 增删对象与值本身的对应关系一目了然（DESIGN.md 偏好行）。
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 				for i, item := range items {
-					// TODO(mygo 1.0): .Background(p.SurfaceContainerHigh) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(999), style.Background(p.SurfaceContainerHigh), style.MaxWidth(220)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(999), style.Background(palSurfaceContainerHigh), style.MaxWidth(220)).Children(func() {
 						ui.Text(item).Style(style.FontSize(12), style.SingleLine(true))
 						ui.ButtonBase().Style(style.Padding(2, 6), style.Radius(999)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(p.OnSurfaceVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text("×").Style(style.FontSize(12), style.TextColor(p.OnSurfaceVariant))
+							ui.Text("×").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						}).OnClick(func() {
 							rest := append(append([]string{}, items[:i]...), items[i+1:]...)
 							commit(strings.Join(rest, "\n"))
@@ -2191,31 +2176,24 @@ func (s *Shell) stringListEditor(f Field, commit func(string)) {
 			})
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			key := f.ID
-			if s.config.listInputs == nil {
-				s.config.listInputs = map[string]string{}
-			}
-			text := s.config.listInputs[key]
-			var input ui.Element
+			draft := s.config.draftValue("slist#"+fieldKey(f), "")
 			if len(f.Options) > 0 {
-				// TODO(mygo 1.0): ui.Autocomplete takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-				input = ui.Autocomplete(&text, f.Options).Style(style.Grow(1), style.MinWidth(0))
+				ac := ui.Autocomplete(draft, f.Options)
+				ac.Placeholder(locales.ListAddPlaceholder())
+				ac.Style(style.Grow(1), style.MinWidth(0))
 			} else {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-				input = ui.TextInput(&text).Style(style.Grow(1), style.MinWidth(0))
-			}
-			input.Placeholder(locales.ListAddPlaceholder())
-			if input.Changed() {
-				s.config.listInputs[key] = text
+				ti := ui.TextInput(draft)
+				ti.Placeholder(locales.ListAddPlaceholder())
+				ti.Style(style.Grow(1), style.MinWidth(0))
 			}
 			add := tonalButton(locales.ActionAdd())
-			// TODO(mygo 1.0): this handler changes s.config.listInputs[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			add.Disabled(strings.TrimSpace(text) == "").OnClick(func() {
-				item := strings.TrimSpace(text)
-				if item != "" {
-					commit(strings.Join(append(append([]string{}, items...), item), "\n"))
-					s.config.listInputs[key] = ""
+			add.Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" }).OnClick(func() {
+				item := strings.TrimSpace(draft.Peek())
+				if item == "" {
+					return
 				}
+				commit(strings.Join(append(append([]string{}, items...), item), "\n"))
+				draft.Set("")
 			})
 		})
 	})
@@ -2426,27 +2404,18 @@ func (s *Shell) appendEditor(f Field) {
 						// 改写该项原文；specifications/字符串条目写回时
 						// 加引号，与 listInsert 同一约定。
 						key := f.ID + "#a" + itoa(ai) + "#i" + itoa(ii)
-						if s.config.listInputs == nil {
-							s.config.listInputs = map[string]string{}
-						}
-						if _, ok := s.config.listInputs[key]; !ok {
-							s.config.listInputs[key] = item
-						}
-						value := s.config.listInputs[key]
-						// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep value in a *ui.Signal and pass it
-						base := ui.TextInputBase(&value).Style(style.Grow(1), style.MinWidth(0), style.FontSize(13))
-						input := editFrame(base)
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						if input.Changed() {
-							s.config.listInputs[key] = value
-						}
-						// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-						if input.Submitted() && strings.TrimSpace(value) != item {
-							s.config.listInputs[key] = value
+						draft := s.config.draftValue(key, item)
+						base := ui.TextInput(draft)
+						input := base.Style(style.Grow(1), style.MinWidth(0), style.FontSize(13))
+						base.OnSubmit(func() {
+							v := strings.TrimSpace(draft.Peek())
+							if v == item {
+								return
+							}
 							quoted := ii < len(anchor.ItemQuoted) && anchor.ItemQuoted[ii]
-							s.listSet(f.ID, ai, ii, strings.TrimSpace(value), quoted)
-							delete(s.config.listInputs, key)
-						}
+							s.listSet(f.ID, ai, ii, v, quoted)
+						})
+						editFrame(input)
 						if ii > 0 {
 							textButton("↑").OnClick(func() {
 								s.listMove(f.ID, ai, ii, ii-1)
@@ -2467,21 +2436,15 @@ func (s *Shell) appendEditor(f Field) {
 					})
 				}
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					key := f.ID + "#a" + itoa(ai)
-					if s.config.listInputs == nil {
-						s.config.listInputs = map[string]string{}
-					}
-					text := s.config.listInputs[key]
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep text in a *ui.Signal and pass it
-					ui.TextInput(&text).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
-					s.config.listInputs[key] = text
-					// TODO(mygo 1.0): this handler changes s.config.listInputs[key], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					tonalButton(locales.ActionAdd()).Disabled(strings.TrimSpace(text) == "").OnClick(func() {
-						item := strings.TrimSpace(text)
-						if item != "" {
-							s.listInsert(f.ID, ai, item)
-							s.config.listInputs[key] = ""
+					draft := s.config.draftValue(f.ID+"#a"+itoa(ai), "")
+					ui.TextInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
+					tonalButton(locales.ActionAdd()).Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" }).OnClick(func() {
+						item := strings.TrimSpace(draft.Peek())
+						if item == "" {
+							return
 						}
+						s.listInsert(f.ID, ai, item)
+						draft.Set("")
 					})
 				})
 			})
@@ -2492,119 +2455,112 @@ func (s *Shell) appendEditor(f Field) {
 // sortMenuButton 是集合头部的排序入口：弹出菜单选排序方式与方向，
 // 选择立即写回。排序只在组内进行，横幅钉住边界不动。
 func (s *Shell) sortMenuButton(col Collection) {
-	ui.PopoverMenuButton(locales.ActionSort(), func(m *ui.Menu) {
+	ui.Button(locales.ActionSort()).PopoverMenuButton(func(m *ui.Menu) {
 		a := s.act()
 		if a == nil {
 			return
 		}
 		apply := func(kind string, desc bool) {
 			if err := a.SortCollection(col.ID, kind, desc); err != nil {
-				s.config.actionErr = err.Error()
+				s.config.actionErr.Set(err.Error())
 			}
 		}
-		if m.Item(locales.SortByNameAsc()).Chosen() {
-			apply("name", false)
-		}
-		if m.Item(locales.SortByNameDesc()).Chosen() {
-			apply("name", true)
-		}
+		m.Item(locales.SortByNameAsc()).OnClick(func() { apply("name", false) })
+		m.Item(locales.SortByNameDesc()).OnClick(func() { apply("name", true) })
 		m.Separator()
-		if m.Item(locales.SortByTimeAsc()).Chosen() {
-			apply("time", false)
-		}
-		if m.Item(locales.SortByTimeDesc()).Chosen() {
-			apply("time", true)
-		}
+		m.Item(locales.SortByTimeAsc()).OnClick(func() { apply("time", false) })
+		m.Item(locales.SortByTimeDesc()).OnClick(func() { apply("time", true) })
 	})
 }
 
 // itemDocIndicator 是条目名旁的注释指示器：条目上方有注释时常显
 // 亮色 ?，鼠标指上去 tooltip 显示全文，双击弹出编辑框修改。没有
 // 注释的条目平时不显示，行悬停时浮现淡色 ? 作为加注释的入口。
-func (s *Shell) itemDocIndicator(col Collection, it Item, hovered bool) {
+func (s *Shell) itemDocIndicator(col Collection, it Item, hovered *ui.Signal[bool]) {
 	// 无注释的条目平时不显示 ?：满屏灰问号是噪音。行悬停时浮现，
 	// 加注释的入口仍在；有注释的条目常显亮色。
-	if it.Doc == "" && !hovered {
+	if it.Doc == "" {
+		ui.Show(func() bool { return hovered.Get() }, func() {
+			s.itemDocMark(col, it, false)
+		})
 		return
 	}
+	s.itemDocMark(col, it, true)
+}
 
+// itemDocMark 画一个条目注释指示器：filled 时亮色，否则淡色。
+func (s *Shell) itemDocMark(col Collection, it Item, filled bool) {
 	key := col.ID + "#i" + itoa(it.Index)
-	mark := "?"
-	row := ui.Row().Style(style.Align(style.Center)).Children(func() {
-		tx := ui.Text(mark).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-		if it.Doc != "" {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			tx.TextColor(style.Palette.Accent)
+	look := style.Of(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+	if filled {
+		look = style.Of(style.FontSize(12), style.TextColor(style.Palette.Accent))
+	}
+	row := ui.Row().Style(style.Align(style.Center)).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerPress || ev.Clicks != 2 {
+			return
 		}
+		s.config.itemDocKey = key
+		s.config.itemDocErr.Set("")
+		s.config.itemDocDraft.Set(it.Doc)
+		s.config.itemDocOpen.Set(true)
+	}).Children(func() {
+		ui.Text("?").Style(look)
 	})
 	if it.Doc != "" {
 		row.Tooltip(it.Doc)
-	}
-	// TODO(mygo 1.0): DoubleClicked() is gone: use .OnPointer and the event's click count
-	if row.DoubleClicked() {
-		s.config.itemDocKey = key
-		s.config.itemDocOpen = true
-		s.config.itemDocErr = ""
-		s.config.itemDocDraft = it.Doc
 	}
 }
 
 // itemDocDialog 是条目注释的编辑框：多行文本域，保存经 SetItemDoc
 // 最小字节写回。空文本删除整块注释。
 func (s *Shell) itemDocDialog() {
-	c := ui.Current()
-	if !s.config.itemDocOpen {
-		return
-	}
-	t := c.Theme()
-	p := paletteOf()
-	key := s.config.itemDocKey
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.config.itemDocOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.config.itemDocOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(p.Scrim)
-		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+	ui.DialogBase(s.config.itemDocOpen, func(backdrop, panel ui.Element) {
+		// 对话框每次打开重建内容：正在编辑的条目键在打开时读。
+		key := s.config.itemDocKey
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(560), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.ItemDocTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
-		submit := commentEditor(&s.config.itemDocDraft)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.config.itemDocErr != "" {
-			// TODO(mygo 1.0): .TextColor(p.Error) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s.config.itemDocErr).Style(style.FontSize(12), style.TextColor(p.Error))
-		}
+		commentEditor(s.config.itemDocDraft, func() {
+			s.commitItemDoc(key)
+		})
+		ui.Show(func() bool { return s.config.itemDocErr.Get() != "" }, func() {
+			ui.Text(func() string { return s.config.itemDocErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		})
 		ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 			ui.Row().Style(style.Grow(1))
-			// TODO(mygo 1.0): this handler changes s.config.itemDocOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			tonalButton(locales.ActionCancel()).OnClick(func() {
-				s.config.itemDocOpen = false
+				s.config.itemDocOpen.Set(false)
 			})
-			commitDoc := func() {
-				a := s.act()
-				if a == nil {
-					return
-				}
-				// 键的格式是 colID#i<index>；colID 自身含 #，从最后一个 #i 切开。
-				coll, idx := splitItemDocKey(key)
-				if idx < 0 {
-					s.config.itemDocErr = "条目键无效"
-					return
-				}
-				text := strings.TrimRight(s.config.itemDocDraft, "\n")
-				var lines []string
-				if text != "" {
-					lines = strings.Split(text, "\n")
-				}
-				if err := a.SetItemDoc(coll, idx, lines); err != nil {
-					s.config.itemDocErr = err.Error()
-				} else {
-					s.config.itemDocOpen = false
-				}
-			}
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if filledButton(locales.ActionCommit()).Clicked() || submit {
-				commitDoc()
-			}
+			filledButton(locales.ActionCommit()).OnClick(func() {
+				s.commitItemDoc(key)
+			})
 		})
-		_ = t
 	})
+}
+
+// commitItemDoc 把注释草稿经 SetItemDoc 最小字节写回；空文本删整块注释。
+func (s *Shell) commitItemDoc(key string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	// 键的格式是 colID#i<index>；colID 自身含 #，从最后一个 #i 切开。
+	coll, idx := splitItemDocKey(key)
+	if idx < 0 {
+		s.config.itemDocErr.Set("条目键无效")
+		return
+	}
+	text := strings.TrimRight(s.config.itemDocDraft.Peek(), "\n")
+	var lines []string
+	if text != "" {
+		lines = strings.Split(text, "\n")
+	}
+	if err := a.SetItemDoc(coll, idx, lines); err != nil {
+		s.config.itemDocErr.Set(err.Error())
+		return
+	}
+	s.config.itemDocErr.Set("")
+	s.config.itemDocOpen.Set(false)
 }
 
 // splitItemDocKey 把 colID#i<index> 拆回集合与序号。
@@ -2636,16 +2592,12 @@ func (s *Shell) alistValueEditor(col Collection, it Item) {
 		return
 	case "bool":
 		// 布尔用开关不用文本框；SetPair 类型保持会写回 #t/#f。
-		on := v == "#t" || v == "#true"
+		on := s.config.switchFlag("alist#"+col.ID+"#"+itoa(it.Index), v == "#t" || v == "#true")
 		ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ui.Switch(&on).Changed() {
-				s.setAlistValue(col.ID, it.Index, ofBool(on))
-			}
-			ui.Text(ofBool(on)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Switch(on, "").OnChange(func() {
+				s.setAlistValue(col.ID, it.Index, ofBool(on.Peek()))
+			})
+			ui.Text(func() string { return ofBool(on.Get()) }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
 		return
 	}
@@ -2660,109 +2612,122 @@ func (s *Shell) alistValueEditor(col Collection, it Item) {
 // pageFiles 是文件页：左栏 Git 变更清单与全部文件浏览，右栏展示选中的
 // 内容——变更的差异与语义摘要，或未变文件的原文。选择按路径跨刷新保持。
 func (s *Shell) pageFiles() {
-	c := ui.Current()
-	root := s.src.Overview().RepoPath
-	if root != s.config.fileRepo {
-		s.config.fileRepo = root
-		s.selectSourceFile("")
-	}
-	s.syncGitWorkspace()
-	// 浏览清单排除已有改动的文件：它们的文本已经过时，内容以变更清单为准。
-	changed := map[string]bool{}
-	for _, e := range s.src.GitState().Entries {
-		changed[e.Path] = true
-	}
-	var files []string
-	for _, path := range s.src.Files() {
-		if !changed[path] {
-			files = append(files, path)
-		}
-	}
-	query := strings.ToLower(s.config.fileQuery)
-	if query != "" {
-		var visible []string
-		for _, path := range files {
-			if strings.Contains(strings.ToLower(path), query) {
-				visible = append(visible, path)
+	// 仓库切了重选文件；侧栏清单的签名在这里核对。两件事都写在 Untrack 里，
+	// 视图构建期间不发布信号。
+	ui.Effect(func() {
+		_ = s.srcRev.Get()
+		root := s.src.Overview().RepoPath
+		ui.Untrack(func() struct{} {
+			if root != s.config.fileRepo {
+				s.config.fileRepo = root
+				s.selectSourceFile("")
 			}
-		}
-		files = visible
-	}
-	if s.config.codePath != "" && !slices.Contains(files, s.config.codePath) {
-		// 浏览的文件出现了改动或离开清单：退回默认视图，避免与变更双份展示。
-		s.config.codePath = ""
-		s.config.code = nil
-	}
-	s.config.fileSelected = slices.Index(files, s.config.codePath)
+			s.syncGitWorkspace()
+			return struct{}{}
+		})
+	})
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		ui.Column().Style(style.Height(style.Fill), style.Width(300), style.Padding(12, 12, 12, 12), style.Gap(8)).Children(func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.config.fileQuery in a *ui.Signal and pass it
-				ui.TextInput(&s.config.fileQuery).Style(style.Grow(1), style.MinWidth(0))
+				ui.TextInput(s.config.fileQuery).Style(style.Grow(1), style.MinWidth(0))
 				textButton(locales.ActionRefresh()).OnClick(func() {
 					s.src.RefreshFiles()
 					s.refresh()
 				})
 			})
-			if root == "" {
+			ui.Show(func() bool {
+				_ = s.srcRev.Get()
+				return s.src.Overview().RepoPath == ""
+			}, func() {
 				desc(locales.StatusNoRepo())
-			}
+			})
 			ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if root != "" {
+					ui.Dynamic(func() {
+						_ = s.srcRev.Get()
+						root := s.src.Overview().RepoPath
+						if root == "" {
+							return
+						}
 						s.gitChangesList(root)
 						ui.Divider()
-					}
-					for _, path := range files {
-						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-						c.Key(path)
-						s.browseRow(path)
-					}
+					})
+					ui.Dynamic(func() {
+						_ = s.srcRev.Get()
+						_ = s.config.fileQuery.Get()
+						for _, path := range s.browsableFiles() {
+							s.browseRow(path)
+						}
+					})
 				})
 			})
 		})
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Padding(12, 12, 12, 0), style.Gap(12)).Children(func() {
-			if s.git.selectedPath != "" {
-				cardFill("", "", func() { s.gitDiffPane(s.git.root) })
-				return
-			}
-			if s.config.codePath == "" {
-				s.filesDefaultView()
-				return
-			}
-			cardFill(s.config.codePath, "", func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if len(s.config.fileDefines) > 0 {
-					ui.Row().Style(style.Gap(8)).Children(func() {
-						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep s.config.fileDefine in a *ui.Signal and pass it
-						ui.Select(&s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1))
-						textButton(locales.ActionEditSnippet()).OnClick(func() {
-							s.openSnippet(s.config.codePath+"#"+s.config.fileDefine, s.config.fileDefine)
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				_ = s.config.rev.Get()
+				if s.git.selectedPath != "" {
+					cardFill("", "", func() { s.gitDiffPane(s.git.root) })
+					return
+				}
+				if s.config.codePath == "" {
+					s.filesDefaultView()
+					return
+				}
+				cardFill(s.config.codePath, "", func() {
+					if len(s.config.fileDefines) > 0 {
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							ui.Select(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1))
+							textButton(locales.ActionEditSnippet()).OnClick(func() {
+								s.openSnippet(s.config.codePath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
+							})
 						})
-					})
-				}
-				if s.config.code != nil {
-					editor.View(s.config.code).Grow(1).FillWidth()
-				}
+					}
+					if s.config.code != nil {
+						editor.View(s.config.code).Style(style.Grow(1), style.Width(style.Fill))
+					}
+				})
 			})
 		})
 	})
 }
 
+// browsableFiles 是左栁的全部文件睉览：排除已有改动的文件（它们的文本已过时，
+// 内容以变更清单为准），再按查询词过滤。
+func (s *Shell) browsableFiles() []string {
+	changed := map[string]bool{}
+	for _, e := range s.src.GitState().Entries {
+		changed[e.Path] = true
+	}
+	query := strings.ToLower(s.config.fileQuery.Get())
+	var files []string
+	for _, path := range s.src.Files() {
+		if changed[path] {
+			continue
+		}
+		if query != "" && !strings.Contains(strings.ToLower(path), query) {
+			continue
+		}
+		files = append(files, path)
+	}
+	return files
+}
+
 // browseRow 是文件浏览清单的一行：只读文件的路径，点击选中。
 func (s *Shell) browseRow(path string) {
-	p := paletteOf()
-	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
+	row := ui.ButtonBase().Key(path).Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
 		s.git.selectedPath = ""
 		s.selectSourceFile(path)
 	})
-	if s.config.codePath == path {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.PrimaryContainer)
-	}
+	row.Style(style.Background(func() style.Color {
+		_ = s.config.rev.Get()
+		if s.config.codePath == path {
+			return palPrimaryContainer()
+		}
+		return style.Transparent
+	}))
 	row.Children(func() {
-		// FillWidth 的 Row 撑满按钮，文字才不会在按钮里居中。
+		// FillWidth 的 Row 撐满按钮，文字才不会在按钮里居中。
 		ui.Row().Style(style.Width(style.Fill)).Children(func() {
 			ui.Text(path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		})
@@ -2799,7 +2764,7 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 		return
 	}
 	entries := semCacheOf(&s.semCache, layer, pair.Old.Text, pair.New.Text)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	// 摘要是数据派生值：外层调用处在随数据版本重建的 Dynamic 里。
 	if len(entries) == 0 {
 		ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		return
@@ -2812,7 +2777,9 @@ func (s *Shell) selectSourceFile(path string) {
 	s.config.fileRevision++
 	revision := s.config.fileRevision
 	s.config.codePath, s.config.code = path, nil
-	s.config.fileDefines, s.config.fileDefine = nil, ""
+	s.config.fileDefines = nil
+	s.config.fileDefine.Set("")
+	s.config.touch()
 	if path == "" {
 		return
 	}
@@ -2824,14 +2791,15 @@ func (s *Shell) selectSourceFile(path string) {
 				return
 			}
 			if err != nil {
-				s.eventErr = err
+				s.eventErr.Set(err.Error())
 				return
 			}
 			s.config.code = newSourcePreview(text)
 			s.config.fileDefines = defines
 			if len(defines) > 0 {
-				s.config.fileDefine = defines[0]
+				s.config.fileDefine.Set(defines[0])
 			}
+			s.config.touch()
 		}
 	}
 	updateAfter(load)

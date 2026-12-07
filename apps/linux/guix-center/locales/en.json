@@ -492,6 +492,7 @@
   "gitUnstage": "Unstage",
   "gitClose": "Close",
   "gitDiffLoading": "Reading changes…",
+  "sourceLoading": "Reading source…",
   "gitDiscardConfirm": "Restore from index",
   "gitDiscardMessage": "Restore {path} from the Git index? Its unstaged changes will be discarded.",
   "gitClean": "The working tree is clean.",

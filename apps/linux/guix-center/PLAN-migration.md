@@ -137,7 +137,7 @@ cd /path/to/repo && CGO_ENABLED=0 go build ./internal/gui/ 2>&1 | head -30
 | 文件 | 负责 | 备注 |
 |---|---|---|
 | main.go, shell.go, theme.go, widgets.go, textview.go, actions.go | 主线（协调者） | 核心架构 |
-| dialogs.go | 主线 | 对话框语义微妙 |
+| dialogs.go（register/snippet/rename 三个） | worker D | 与 config 状态耦合，随 config.go 一起 |
 | deploy.go, vm.go | worker A | |
 | git.go, diff.go | worker B | |
 | settings.go, source.go, icons.go, debug.go, fake.go | worker C | |

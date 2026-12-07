@@ -53,6 +53,7 @@ func main() {
 	}
 	shell := gui.New(src)
 	themes := gui.NewThemeManager("/nonexistent-theme.json", func() bool { return *dark }, "system")
+	themes.SyncSignals()
 	shell.AttachThemes(themes)
 	shell.Navigate(*page)
 	if *expand != "" {
@@ -68,10 +69,10 @@ func main() {
 		shell.OpenRegisterDialog()
 	}
 	tt := ui.NewTester(func() {
-		ui.Themed(themes.Theme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Themed(gui.ThemeSignal()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			shell.View()
 		})
-	}, *w, *h)
+	}, float32(*w), float32(*h))
 	img := tt.Image()
 	f, err := os.Create(*out)
 	if err != nil {

@@ -23,6 +23,10 @@ import (
 
 // gitState 是文件页 Git 工作区的视图状态。选中一项用路径与侧边标识；
 // 两侧的文本加载进 texts，差异编辑器与语义摘要都从这里取。
+// 1.0 语义见 PLAN-migration.md P1：数据字段是普通字段，改后 touch()
+// 发布；绑定控件与对话框开关是信号。diff 是按两侧文本新建的查看器
+// 状态，加载落地时换新，查看器随之重挂载。commitDiffs 与 splitPct
+// 供 textview.go 的 commitDiffView 使用；没有调用方时删掉这两项。
 type gitState struct {
 	rev           *ui.Signal[int]
 	root          string
@@ -36,8 +40,10 @@ type gitState struct {
 	diff          *editor.DiffState
 	diffOld       string
 	diffNew       string
+	diffGen       uint64 // 换过几次 DiffState：查看器按它重挂载
 	semKey        string // 语义摘要的缓存键：old + "\x00" + new
 	semEntries    []config.SemEntry
+	discardEntry  deploy.GitStatusEntry // 丢弃对话框的目标：确认时丢弃它
 	discardOpen   *ui.Signal[bool]
 	busy          bool
 	commitOpen    *ui.Signal[bool]
@@ -45,6 +51,8 @@ type gitState struct {
 	commitTexts   []gitCommitFile // 提交对话框里的已暂存文件文本
 	commitSem     []config.SemEntry
 	commitLoading bool
+	commitDiffs   map[string]*struct{ OldText, NewText string }
+	splitPct      float32
 }
 
 func newGitState() gitState {
@@ -61,6 +69,36 @@ func (g *gitState) touch() {
 	if g.rev != nil {
 		g.rev.Update(func(n int) int { return n + 1 })
 	}
+}
+
+// selectedRow 报告某个清单行是否被选中，随 rev 跟踪：行元素跨 rev
+// 存活，选中底色由绑定按 rev 重算。
+func (g *gitState) selectedRow(path string, staged bool) bool {
+	_ = g.rev.Get()
+	return g.selectedPath == path && g.selectedStage == staged
+}
+
+// syncDiff 按当前两侧文本换一个差异查看器状态；文本没变就留着，
+// 已经挂载的查看器不重挂载、不丢滚动位置。换新时 diffGen 递增，
+// 查看器按那一代重挂载。
+func (g *gitState) syncDiff() {
+	if g.textsErr != nil {
+		return
+	}
+	oldText, newText := g.texts.Old.Text, g.texts.New.Text
+	if g.diff != nil && g.diffOld == oldText && g.diffNew == newText {
+		return
+	}
+	g.diff = diffStateFor(oldText, newText)
+	g.diffOld, g.diffNew = oldText, newText
+	g.diffGen++
+}
+
+// diffShown 报告差异查看器这一帧该不该显示：加载中、读失败、两侧同一
+// 份文本都不显示，只留状态行。
+func (g *gitState) diffShown() bool {
+	_ = g.rev.Get()
+	return g.diff != nil && g.textsErr == nil && !g.loading && g.texts.Old.Text != g.texts.New.Text
 }
 
 // gitCommitFile 是提交对话框逐文件列出的已暂存文本。
@@ -125,22 +163,42 @@ func entriesFingerprint(root string, entries []deploy.GitStatusEntry) string {
 	return b.String()
 }
 
-// gitGroups 把变更清单分成已暂存、未暂存、未跟踪三段；同时在暂存区
-// 与工作树的文件两段都出现。
-func gitGroups(entries []deploy.GitStatusEntry) (staged, unstaged, untracked []deploy.GitStatusEntry) {
+// gitSide 是变更清单的一段：已暂存、未暂存、未跟踪。
+type gitSide string
+
+const (
+	sideStaged    gitSide = "s"
+	sideUnstaged  gitSide = "w"
+	sideUntracked gitSide = "?"
+)
+
+// gitEntriesOn 取清单里属于某一段的条目；同时在暂存区与工作树有改动的
+// 文件出现在前两段。
+func gitEntriesOn(entries []deploy.GitStatusEntry, side gitSide) []deploy.GitStatusEntry {
+	var out []deploy.GitStatusEntry
 	for _, e := range entries {
-		if e.Untracked {
-			untracked = append(untracked, e)
-			continue
-		}
-		if e.Staged {
-			staged = append(staged, e)
-		}
-		if e.Unstaged {
-			unstaged = append(unstaged, e)
+		switch side {
+		case sideStaged:
+			if e.Staged {
+				out = append(out, e)
+			}
+		case sideUnstaged:
+			if !e.Untracked && e.Unstaged {
+				out = append(out, e)
+			}
+		default:
+			if e.Untracked {
+				out = append(out, e)
+			}
 		}
 	}
-	return staged, unstaged, untracked
+	return out
+}
+
+// sideEntries 是当前清单的一段，随数据版本信号跟踪。
+func (s *Shell) sideEntries(side gitSide) []deploy.GitStatusEntry {
+	_ = s.srcRev.Get()
+	return gitEntriesOn(s.src.GitState().Entries, side)
 }
 
 // syncGitWorkspace 每帧核对变更清单：清单签名变了（操作完成、外部修改、
@@ -149,7 +207,9 @@ func (s *Shell) syncGitWorkspace() {
 	git := s.src.GitState()
 	g := &s.git
 	if git.Root != g.root {
-		*g = gitState{root: git.Root}
+		// 信号跟着仓库一起换新，重挂载的控件绑的是新信号。
+		*g = newGitState()
+		g.root = git.Root
 	}
 	sig := entriesFingerprint(git.Root, git.Entries)
 	if sig == g.entriesSig {
@@ -177,6 +237,8 @@ func (s *Shell) syncGitWorkspace() {
 		}
 	}
 	if !keep {
+		// 选择没了：右栏回到默认视图。这里不 touch：本函数只在数据源
+		// 重载后的页面重建里跑，渲染体直接读到新值。
 		g.selectedPath = ""
 		g.texts = deploy.Comparison{}
 		g.textsErr = nil
@@ -193,9 +255,24 @@ func (s *Shell) selectGitChange(root string, entry deploy.GitStatusEntry, staged
 	// 选中浏览的文件与选中一个变更互斥：右栏同一时刻只展示一份内容。
 	s.config.codePath = ""
 	s.config.code = nil
+	s.config.touch()
 	s.loadGitTexts(root, entry, staged)
+	g.touch()
 }
 
+// gitSelectedEntry 是清单里与选中路径同一个文件的最新条目：暂存与未
+// 暂存两侧的标志以清单为准，不以点击当时为准。
+func (s *Shell) gitSelectedEntry() (deploy.GitStatusEntry, bool) {
+	for _, e := range s.src.GitState().Entries {
+		if e.Path == s.git.selectedPath {
+			return e, true
+		}
+	}
+	return deploy.GitStatusEntry{}, false
+}
+
+// loadGitTexts 加载两侧文本。发布 loading 的变化由调用方做：处理器里
+// 走 selectGitChange 的 touch，页面重建路径由渲染体直接读到新值。
 func (s *Shell) loadGitTexts(root string, entry deploy.GitStatusEntry, staged bool) {
 	g := &s.git
 	g.loadRevision++
@@ -211,6 +288,8 @@ func (s *Shell) loadGitTexts(root string, entry deploy.GitStatusEntry, staged bo
 			}
 			g.loading = false
 			g.texts, g.textsErr = pair, err
+			g.syncDiff()
+			g.touch()
 		}
 	})
 }
@@ -265,10 +344,10 @@ func changeCounts(adds, dels int) string {
 }
 
 // changeRow 是变更清单的一行：状态字母、路径、行数统计。选中的行
-// 用 primary_container 底色标出，与侧栏导航同一套语义。
+// 用 primary_container 底色标出，与侧栏导航同一套语义；底色是绑定，
+// 选中变化由 rev 重算，行不重建。
 func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
-	p := paletteOf()
-	selected := s.git.selectedPath == e.Path && s.git.selectedStage == staged
+	g := &s.git
 	adds, dels := e.WtAdds, e.WtDels
 	if staged {
 		adds, dels = e.StagedAdds, e.StagedDels
@@ -281,18 +360,23 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 	case "D":
 		letterColor = style.Palette.Danger
 	}
-	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
+	row := ui.ButtonBase().Style(
+		style.Width(style.Fill),
+		style.Padding(4, 8),
+		style.Radius(controlRadius),
+		style.Background(func() style.Color {
+			if g.selectedRow(e.Path, staged) {
+				return palPrimaryContainer()
+			}
+			return style.Transparent
+		}),
+	).OnClick(func() {
 		s.selectGitChange(root, e, staged)
 	})
-	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(p.PrimaryContainer)
-	}
 	row.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text(letter).Style(style.Width(14), style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(letterColor))
 			ui.Text(e.Path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if counts := changeCounts(adds, dels); counts != "" {
 				ui.Text(counts).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
 			}
@@ -300,66 +384,75 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 	})
 }
 
-// changeGroup 是一组变更的标题与行：已暂存、未暂存或未跟踪。
-func (s *Shell) changeGroup(root string, title string, entries []deploy.GitStatusEntry, staged bool) {
-	c := ui.Current()
-	if len(entries) == 0 {
-		return
-	}
-
-	ui.Text(title+" "+fmtInt(len(entries))).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(2, 8, 2, 8))
-	for _, e := range entries {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		c.Key(e.Path + "\x00" + map[bool]string{true: "s", false: "w"}[staged])
-		s.changeRow(root, e, staged)
-	}
+// changeGroup 是一组变更的标题与行：已暂存、未暂存或未跟踪。整段空了
+// 就连标题一起不显示；行以路径为 key，清单变化时只重排不重建的行留下。
+func (s *Shell) changeGroup(root, title string, side gitSide) {
+	ui.Show(func() bool { return len(s.sideEntries(side)) > 0 }, func() {
+		ui.Text(func() string {
+			return title + " " + fmtInt(len(s.sideEntries(side)))
+		}).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(2, 8, 2, 8))
+		ui.For(func() []deploy.GitStatusEntry {
+			return s.sideEntries(side)
+		}, func(e deploy.GitStatusEntry) string {
+			return e.Path + "\x00" + string(side)
+		}, func(e deploy.GitStatusEntry) {
+			s.changeRow(root, e, side == sideStaged)
+		})
+	})
 }
 
 // gitChangesList 是文件页左栏的变更区：三段分组的清单、批量操作菜单、
 // 提交按钮。没有变更时一行「干净」说明。
 func (s *Shell) gitChangesList(gitRoot string) {
-	git := s.src.GitState()
-	staged, unstaged, untracked := gitGroups(git.Entries)
-
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(locales.SectionGitChanges()).Style(style.FontSize(13), style.FontWeight(style.Bold))
 		ui.Row().Style(style.Grow(1))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if git.StashCount > 0 {
-			ui.Text(locales.GitStashCount(fmtInt(git.StashCount))).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-		}
+		ui.Show(func() bool {
+			_ = s.srcRev.Get()
+			return s.src.GitState().StashCount > 0
+		}, func() {
+			ui.Text(func() string {
+				_ = s.srcRev.Get()
+				return locales.GitStashCount(fmtInt(s.src.GitState().StashCount))
+			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		})
 		ui.PopoverMenuButton("⋯", func(m *ui.Menu) {
 			a := s.act()
-			hasStaged := len(staged) > 0
-			hasWork := len(unstaged)+len(untracked) > 0
 			if a == nil {
 				return
 			}
-			if m.Item(locales.GitStageAll()).Disabled(!hasWork).Chosen() {
+			git := s.src.GitState()
+			hasStaged := len(gitEntriesOn(git.Entries, sideStaged)) > 0
+			hasWork := len(gitEntriesOn(git.Entries, sideUnstaged))+len(gitEntriesOn(git.Entries, sideUntracked)) > 0
+			m.Item(locales.GitStageAll()).Disabled(!hasWork).OnClick(func() {
 				s.gitOp(func() error { return a.GitStageAll(gitRoot) })
-			}
-			if m.Item(locales.GitUnstageAll()).Disabled(!hasStaged).Chosen() {
+			})
+			m.Item(locales.GitUnstageAll()).Disabled(!hasStaged).OnClick(func() {
 				s.gitOp(func() error { return a.GitUnstageAll(gitRoot) })
-			}
+			})
 			m.Separator()
-			if m.Item(locales.GitStashPush()).Disabled(!hasWork && !hasStaged).Chosen() {
+			m.Item(locales.GitStashPush()).Disabled(!hasWork && !hasStaged).OnClick(func() {
 				s.gitOp(func() error { return a.GitStashPush(gitRoot) })
-			}
-			if m.Item(locales.GitStashPop()).Disabled(git.StashCount == 0).Chosen() {
+			})
+			m.Item(locales.GitStashPop()).Disabled(git.StashCount == 0).OnClick(func() {
 				s.gitOp(func() error { return a.GitStashPop(gitRoot) })
-			}
+			})
 		})
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(git.Entries) == 0 {
+	ui.Show(func() bool {
+		_ = s.srcRev.Get()
+		return len(s.src.GitState().Entries) == 0
+	}, func() {
 		ui.Text(locales.GitClean()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(2, 8, 2, 8))
-	} else {
-		s.changeGroup(gitRoot, locales.GitStaged(), staged, true)
-		s.changeGroup(gitRoot, locales.GitUnstaged(), unstaged, false)
-		s.changeGroup(gitRoot, locales.GitUntracked(), untracked, false)
-	}
-	filledButton(locales.ActionCommit()).Disabled(len(staged) == 0).OnClick(func() {
-		s.openGitCommit(gitRoot, staged)
+	}, func() {
+		s.changeGroup(gitRoot, locales.GitStaged(), sideStaged)
+		s.changeGroup(gitRoot, locales.GitUnstaged(), sideUnstaged)
+		s.changeGroup(gitRoot, locales.GitUntracked(), sideUntracked)
+	})
+	filledButton(locales.ActionCommit()).Disabled(func() bool {
+		return len(s.sideEntries(sideStaged)) == 0
+	}).OnClick(func() {
+		s.openGitCommit(gitRoot, gitEntriesOn(s.src.GitState().Entries, sideStaged))
 	})
 }
 
@@ -370,7 +463,7 @@ func (s *Shell) gitOp(op func() error) {
 		err := op()
 		return func() {
 			if err != nil {
-				s.eventErr = err
+				s.eventErr.Set(err.Error())
 			}
 		}
 	})
@@ -380,23 +473,72 @@ func (s *Shell) gitOp(op func() error) {
 // 逐文件操作。多行展示一律走 textview 的构造器。
 func (s *Shell) gitDiffPane(gitRoot string) {
 	g := &s.git
-	var entry deploy.GitStatusEntry
-	var found bool
-	for _, e := range s.src.GitState().Entries {
-		if e.Path == g.selectedPath {
-			entry, found = e, true
-			break
-		}
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(6)).Children(func() {
+		// 头部与状态行随清单和加载进度重建；栏内没有输入控件，重建无损。
+		ui.Dynamic(func() {
+			_ = s.srcRev.Get()
+			_ = g.rev.Get()
+			entry, found := s.gitSelectedEntry()
+			if !found {
+				desc(locales.GitDiffLoading())
+				return
+			}
+			s.gitDiffHeader(gitRoot, entry)
+			if g.textsErr != nil {
+				desc(g.textsErr.Error())
+				return
+			}
+			if g.loading {
+				desc(locales.GitDiffLoading())
+				return
+			}
+			pair := g.texts
+			if strings.HasSuffix(entry.Path, ".scm") {
+				if entries := g.semEntriesOf(pair.Old.Text, pair.New.Text); len(entries) > 0 {
+					semSummaryLines(entries, 8)
+				}
+			}
+			if pair.Old.Text == pair.New.Text && pair.New.Text != "" {
+				desc(locales.GitNoDiff())
+			}
+		})
+		// 每次加载落地都换一个 DiffState，diffGen 跟着变；查看器按那一代
+		// 重挂载，显示与否由 diffShown 绑定，加载中与读失败不画差异。
+		ui.DynamicOn(func() uint64 {
+			_ = g.rev.Get()
+			return g.diffGen
+		}, func(uint64) {
+			if g.diff == nil {
+				return
+			}
+			editor.DiffView(g.diff).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill)).Hidden(func() bool {
+				return !g.diffShown()
+			})
+		})
+		ui.AlertDialog(g.discardOpen, locales.ActionDiscard(), func() string {
+			_ = g.rev.Get()
+			return locales.GitDiscardMessage(g.discardEntry.Path)
+		}, ui.AlertButton{Label: locales.ActionCancel()}, ui.AlertButton{
+			Label:       locales.GitDiscardConfirm(),
+			Destructive: true,
+			OnClick: func() {
+				s.discardGitChange(gitRoot, g.discardEntry)
+			},
+		})
+	})
+}
+
+// gitDiffHeader 是变更内容的头部：路径、两侧切换（同一文件两边都有
+// 改动时）、逐文件操作。
+func (s *Shell) gitDiffHeader(gitRoot string, entry deploy.GitStatusEntry) {
+	g := &s.git
+	busy := func() bool {
+		_ = g.rev.Get()
+		return g.busy
 	}
-	if !found {
-		desc(locales.GitDiffLoading())
-		return
-	}
-	// 头部：路径、状态、两侧切换（同一文件两边都有改动时）、逐文件操作。
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 		ui.Text(entry.Path).Style(style.FontSize(14), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-		bothSides := entry.Staged && entry.Unstaged
-		if bothSides {
+		if entry.Staged && entry.Unstaged {
 			label := locales.GitIndexDiff()
 			if g.selectedStage {
 				label = locales.GitWorktreeDiff()
@@ -412,50 +554,17 @@ func (s *Shell) gitDiffPane(gitRoot string) {
 				label = locales.GitUnstage()
 				stage = false
 			}
-			tonalButton(label).Disabled(g.busy).OnClick(func() {
+			tonalButton(label).Disabled(busy).OnClick(func() {
 				s.gitOp(func() error { return a.GitSetStaged(gitRoot, entry, stage) })
 			})
 			if !g.selectedStage && !entry.Untracked {
-				// TODO(mygo 1.0): this handler changes g.discardOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				dangerTextButton(locales.ActionDiscard()).Disabled(g.busy).OnClick(func() {
-					g.discardOpen = true
+				dangerTextButton(locales.ActionDiscard()).Disabled(busy).OnClick(func() {
+					g.discardEntry = entry
+					g.discardOpen.Set(true)
 				})
 			}
 		}
 	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if g.discardOpen {
-		// TODO(mygo 1.0): ui.AlertDialogWith takes a signal in 1.0, not a pointer: keep g.discardOpen in a *ui.Signal and pass it
-		// TODO(mygo 1.0): ui.AlertDialogWith is gone: ui.AlertDialog(open, title, message, ui.AlertButton{Label: …, Destructive: true, OnClick: …})
-		if ui.AlertDialogWith(&g.discardOpen, locales.ActionDiscard(), locales.GitDiscardMessage(entry.Path),
-			ui.AlertButton{Label: locales.ActionCancel()}, ui.AlertButton{Label: locales.GitDiscardConfirm(), Destructive: true}) == 1 {
-			s.discardGitChange(gitRoot, entry)
-		}
-	}
-	if g.textsErr != nil {
-		desc(g.textsErr.Error())
-		return
-	}
-	if g.loading {
-		desc(locales.GitDiffLoading())
-		return
-	}
-	pair := g.texts
-	isScheme := strings.HasSuffix(entry.Path, ".scm")
-	if isScheme {
-		if entries := g.semEntriesOf(pair.Old.Text, pair.New.Text); len(entries) > 0 {
-			semSummaryLines(entries, 8)
-		}
-	}
-	if pair.Old.Text == pair.New.Text && !g.loading && pair.New.Text != "" {
-		desc(locales.GitNoDiff())
-		return
-	}
-	if g.diff == nil || g.diffOld != pair.Old.Text || g.diffNew != pair.New.Text {
-		g.diff = diffStateFor(pair.Old.Text, pair.New.Text)
-		g.diffOld, g.diffNew = pair.Old.Text, pair.New.Text
-	}
-	editor.DiffView(g.diff).Grow(1).FillWidth()
 }
 
 // discardGitChange 确认后的丢弃：校验对象就是用户在工作区看到的
@@ -467,13 +576,15 @@ func (s *Shell) discardGitChange(gitRoot string, entry deploy.GitStatusEntry) {
 	}
 	g := &s.git
 	g.busy = true
+	g.touch()
 	expected := g.texts.New.Text
 	updateAfter(func() func() {
 		err := a.Discard(gitRoot, entry, expected)
 		return func() {
 			g.busy = false
+			g.touch()
 			if err != nil {
-				s.eventErr = err
+				s.eventErr.Set(err.Error())
 			}
 		}
 	})
@@ -530,10 +641,11 @@ func semKindLabel(kind config.SemKind) string {
 // 完成填入。文本加载慢于用户敲下提交信息也不阻塞——摘要只是参考。
 func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 	g := &s.git
-	g.commitOpen = true
+	g.commitOpen.Set(true)
 	g.commitLoading = true
 	g.commitTexts = nil
 	g.commitSem = nil
+	g.touch()
 	src := s.src
 	updateAfter(func() func() {
 		files := make([]gitCommitFile, 0, len(staged))
@@ -548,6 +660,7 @@ func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 		return func() {
 			g.commitLoading = false
 			g.commitTexts, g.commitSem = files, sems
+			g.touch()
 		}
 	})
 }
@@ -556,53 +669,61 @@ func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 // 提交信息。确认才真正提交。
 func (s *Shell) gitCommitDialog() {
 	g := &s.git
-	if !g.commitOpen {
-		return
-	}
-
-	p := paletteOf()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep g.commitOpen in a *ui.Signal and pass it
-	ui.DialogBase(&g.commitOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(p.Scrim)
-		panel.Width(560).MaxHeight(560).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(560), style.MaxHeight(560), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(15))
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-				if g.commitLoading {
+				ui.Show(func() bool {
+					_ = g.rev.Get()
+					return g.commitLoading
+				}, func() {
 					desc(locales.GitDiffLoading())
-				}
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				for _, f := range g.commitTexts {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(changeLetter(f.entry, true)).Style(style.Width(14), style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
-						ui.Text(f.entry.Path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-						if counts := changeCounts(f.entry.StagedAdds, f.entry.StagedDels); counts != "" {
-							ui.Text(counts).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
-						}
-					})
-					if f.err != nil {
-						desc(f.err.Error())
-					}
-				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if len(g.commitSem) > 0 {
+				})
+				ui.For(func() []gitCommitFile {
+					_ = g.rev.Get()
+					return g.commitTexts
+				}, func(f gitCommitFile) string {
+					return f.entry.Path
+				}, func(f gitCommitFile) {
+					gitCommitFileRow(f)
+				})
+				ui.Show(func() bool {
+					_ = g.rev.Get()
+					return len(g.commitSem) > 0
+				}, func() {
 					ui.Divider()
 					semSummaryLines(g.commitSem, 10)
-				}
+				})
 			})
 		})
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep g.commitMsg in a *ui.Signal and pass it
-		ui.TextInput(&g.commitMsg).Placeholder(locales.GitCommitHint()).Style(style.Width(style.Fill))
+		ui.TextInput(g.commitMsg).Placeholder(locales.GitCommitHint()).Style(style.Width(style.Fill))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this handler changes g.commitOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			textButton(locales.ActionCancel()).OnClick(func() {
-				g.commitOpen = false
+				g.commitOpen.Set(false)
 			})
-			empty := strings.TrimSpace(g.commitMsg) == ""
-			filledButton(locales.ActionCommit()).Disabled(empty).OnClick(func() {
-				g.commitOpen = false
+			filledButton(locales.ActionCommit()).Disabled(func() bool {
+				return strings.TrimSpace(g.commitMsg.Get()) == ""
+			}).OnClick(func() {
+				g.commitOpen.Set(false)
 				s.commit(s.git.root)
 			})
 		})
 	})
+}
+
+// gitCommitFileRow 是提交对话框里的一个文件行：状态字母、路径、行数
+// 统计；文本读不到时补一行错误说明。
+func gitCommitFileRow(f gitCommitFile) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Text(changeLetter(f.entry, true)).Style(style.Width(14), style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
+		ui.Text(f.entry.Path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		if counts := changeCounts(f.entry.StagedAdds, f.entry.StagedDels); counts != "" {
+			ui.Text(counts).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+		}
+	})
+	if f.err != nil {
+		desc(f.err.Error())
+	}
 }

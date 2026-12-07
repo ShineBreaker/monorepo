@@ -502,6 +502,7 @@
   "gitUnstage": "取消暂存",
   "gitClose": "关闭",
   "gitDiffLoading": "正在读取改动…",
+  "sourceLoading": "正在读取原文…",
   "gitDiscardConfirm": "从暂存区恢复",
   "gitDiscardMessage": "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。",
   "gitClean": "工作区是干净的。",

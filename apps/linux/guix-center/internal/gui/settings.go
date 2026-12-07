@@ -19,25 +19,36 @@ import (
 
 // pageSettings: the repository path, elevation, landing, generations.
 func (s *Shell) pageSettings() {
+	// 控件值走信号：挂载时取数据源的当前设置，用户编辑经 OnChange 写回，
+	// 数据源于别处被改写时经 srcRev 版本信号同步回来。
 	st := s.src.Settings()
-	elev := locales.ElevationName(st.Elevation)
-	lang := st.Language
-	if lang == "zh-CN" {
-		lang = "简体中文"
-	} else if lang == "en" {
-		lang = "English"
-	}
+	repoPath := ui.NewSignal(st.RepoPath)
+	systemFlags := ui.NewSignal(st.SystemFlags)
+	keepGen := ui.NewSignal(float64(st.KeepGenerations))
+	elev := ui.NewSignal(locales.ElevationName(st.Elevation))
+	lang := ui.NewSignal(languageName(st.Language))
+	mode := ui.NewSignal(appearanceName(st.Appearance))
+	noAsk := ui.NewSignal(st.LandingWithoutAsk)
+	autoFmt := ui.NewSignal(st.AutoFormat)
+	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+		cur := s.src.Settings()
+		repoPath.Set(cur.RepoPath)
+		systemFlags.Set(cur.SystemFlags)
+		keepGen.Set(float64(cur.KeepGenerations))
+		elev.Set(locales.ElevationName(cur.Elevation))
+		lang.Set(languageName(cur.Language))
+		mode.Set(appearanceName(cur.Appearance))
+		noAsk.Set(cur.LandingWithoutAsk)
+		autoFmt.Set(cur.AutoFormat)
+	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
 			card(locales.SectionRepo(), locales.SectionRepoHint(), func() {
 				ui.Form(func() {
 					ui.Field(locales.FieldRepoPath(), func() {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep st.RepoPath in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.TextInput(&st.RepoPath).Style(style.Width(style.Fill)).Changed() {
-							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = st.RepoPath; return cur })
-						}
+						ui.TextInput(repoPath).Style(style.Width(style.Fill)).OnChange(func() {
+							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = repoPath.Peek(); return cur })
+						})
 					})
 					textButton(locales.ActionOpenRepo()).OnClick(func() {
 						s.openRepo()
@@ -47,81 +58,51 @@ func (s *Shell) pageSettings() {
 			card(locales.SectionElevation(), locales.SectionElevationHint(), func() {
 				ui.Form(func() {
 					ui.Field(locales.FieldElevation(), func() {
-						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep elev in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Select(&elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).Changed() {
-							s.setElevation(elev)
-						}
+						ui.Select(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
+							s.setElevation(elev.Peek())
+						})
 					})
-					noAsk := st.LandingWithoutAsk
 					ui.Field(locales.FieldLandingNoAsk(), func() {
-						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep noAsk in a *ui.Signal and pass it
-						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Switch(&noAsk).Changed() {
-							s.setLandingWithoutAsk(noAsk)
-						}
+						ui.Switch(noAsk, "").OnChange(func() {
+							s.setLandingWithoutAsk(noAsk.Peek())
+						})
 					}).Description(locales.FieldLandingNoAskHint())
 				})
 			})
 			card(locales.SectionPipeline(), locales.SectionPipelineHint(), func() {
 				ui.Form(func() {
 					ui.Field(locales.FieldKeepGenerations(), func() {
-						v := float64(st.KeepGenerations)
-						// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.NumberInput(&v, 0, 50, 1).Changed() {
-							s.setKeepGenerations(int(v))
-						}
+						ui.NumberInput(keepGen, 0, 50, 1).OnChange(func() {
+							s.setKeepGenerations(int(keepGen.Peek()))
+						})
 					}).Description(locales.FieldKeepGenerationsHint())
 					ui.Field(locales.FieldSystemFlags(), func() {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep st.SystemFlags in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.TextInput(&st.SystemFlags).Style(style.Width(style.Fill)).Changed() {
-							s.setSystemFlags(st.SystemFlags)
-						}
+						ui.TextInput(systemFlags).Style(style.Width(style.Fill)).OnChange(func() {
+							s.setSystemFlags(systemFlags.Peek())
+						})
 					}).Description(locales.FieldSystemFlagsHint())
-					autoFmt := st.AutoFormat
 					ui.Field(locales.FieldAutoFormat(), func() {
-						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep autoFmt in a *ui.Signal and pass it
-						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Switch(&autoFmt).Changed() {
-							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt; return cur })
-						}
+						ui.Switch(autoFmt, "").OnChange(func() {
+							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
+						})
 					}).Description(locales.FieldAutoFormatHint())
 				})
 			})
 			card(locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {
 				ui.Form(func() {
-					mode := locales.AppearanceName(st.Appearance)
-					if st.Appearance == "" {
-						mode = locales.AppearanceName("system")
-					}
 					ui.Field(locales.FieldAppearance(), func() {
-						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep mode in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Select(&mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).Changed() {
-							s.setAppearance(mode)
-						}
+						ui.Select(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
+							s.setAppearance(mode.Peek())
+						})
 					}).Description(locales.FieldAppearanceHint())
 				})
 			})
 			card(locales.SectionLanguage(), "", func() {
 				ui.Form(func() {
 					ui.Field(locales.FieldLanguage(), func() {
-						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep lang in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if ui.Select(&lang, []string{"简体中文", "English"}).Changed() {
-							s.setLanguage(lang)
-						}
+						ui.Select(lang, []string{"简体中文", "English"}).OnChange(func() {
+							s.setLanguage(lang.Peek())
+						})
 					})
 				})
 			})
@@ -137,6 +118,34 @@ func (s *Shell) pageSettings() {
 	})
 }
 
+// languageName is the display name of a stored language code.
+func languageName(code string) string {
+	switch code {
+	case "zh-CN":
+		return "简体中文"
+	case "en":
+		return "English"
+	}
+	return code
+}
+
+// appearanceName is the display name of a stored appearance key; empty
+// means the system default.
+func appearanceName(key string) string {
+	if key == "" {
+		key = "system"
+	}
+	return locales.AppearanceName(key)
+}
+
+// setPageErr records a page-level error and bumps the source revision, so
+// the pages showing s.lastErr rebuild: lastErr 是普通字段，版本信号是它
+// 唯一的通知通道。
+func (s *Shell) setPageErr(err error) {
+	s.lastErr = err
+	s.srcRev.Update(func(n int) int { return n + 1 })
+}
+
 // SettingsWriter 是数据源可选的接口：把设置写回应用。
 type SettingsWriter interface {
 	UpdateSettings(mutate func(st app.Settings) app.Settings) error
@@ -145,7 +154,7 @@ type SettingsWriter interface {
 func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) {
 	if w, ok := s.src.(SettingsWriter); ok {
 		if err := w.UpdateSettings(mutate); err != nil {
-			s.lastErr = err
+			s.setPageErr(err)
 		}
 	}
 }
@@ -161,7 +170,7 @@ func (s *Shell) browseDirectory(selected func(string)) {
 		paths, err := mygo.Dialog.Open(opts)
 		win.Update(func() {
 			if err != nil {
-				s.lastErr = err
+				s.setPageErr(err)
 				return
 			}
 			if len(paths) > 0 {
@@ -181,7 +190,7 @@ func (s *Shell) openRepo() {
 	if a := s.act(); a != nil {
 		old := s.src.Overview().RepoPath
 		if err := a.OpenRepo(path); err != nil {
-			s.lastErr = err
+			s.setPageErr(err)
 		} else if old != s.src.Overview().RepoPath {
 			s.config = defaultConfigState()
 		}
@@ -234,28 +243,34 @@ func (s *Shell) setLanguage(name string) {
 // pageFirstRun is the onboarding page shown while no repository is open:
 // create one at the default or a chosen path, or open an existing one.
 func (s *Shell) pageFirstRun() {
-	p := paletteOf()
+	// 已有仓库的路径来自设置；数据源写入后经 srcRev 同步显示。
+	repoPath := ui.NewSignal(s.src.Settings().RepoPath)
+	// 新仓库目录是页面草稿：选目录后立刻显示，createRepo 仍从 config 读。
+	target := ui.NewSignal(s.config.newRepoPath)
+	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+		repoPath.Set(s.src.Settings().RepoPath)
+	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
 			card(locales.FirstRunTitle(), locales.FirstRunHint(), func() {
-				st := s.src.Settings()
 				ui.Column().Style(style.Gap(12)).Children(func() {
 					// 打开已有仓库：路径用系统目录选择器挑，不手输。
 					ui.Text(locales.FirstRunOpen()).Style(style.FontWeight(style.Bold))
 					ui.Text(locales.FirstRunOpenHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if st.RepoPath != "" {
-							ui.Text(st.RepoPath).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-						} else {
+						ui.Show(func() bool { return repoPath.Get() != "" }, func() {
+							ui.Text(repoPath).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						}, func() {
 							ui.Row().Style(style.Grow(1))
-						}
+						})
 						tonalButton(locales.ActionBrowse()).OnClick(func() {
 							s.browseDirectory(func(path string) {
+								// 先改显示再落盘：写入失败时 setPageErr 的版本信号把路径拽回数据源的值。
+								repoPath.Set(path)
 								s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
 							})
 						})
-						filledButton(locales.ActionOpenThis()).Disabled(st.RepoPath == "").OnClick(func() {
+						filledButton(locales.ActionOpenThis()).Disabled(func() bool { return repoPath.Get() == "" }).OnClick(func() {
 							s.openRepo()
 						})
 					})
@@ -264,23 +279,28 @@ func (s *Shell) pageFirstRun() {
 					ui.Text(locales.FirstRunCreate()).Style(style.FontWeight(style.Bold))
 					ui.Text(locales.FirstRunCreateHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						target := s.config.newRepoPath
-						if target == "" {
-							target = defaultNewRepoPath()
-						}
-						// TODO(mygo 1.0): .TextColor(p.OnSurfaceVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(target).Style(style.FontSize(12), style.TextColor(p.OnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						ui.Text(func() string {
+							if chosen := target.Get(); chosen != "" {
+								return chosen
+							}
+							return defaultNewRepoPath()
+						}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 						tonalButton(locales.ActionBrowse()).OnClick(func() {
-							s.browseDirectory(func(path string) { s.config.newRepoPath = path })
+							s.browseDirectory(func(path string) {
+								s.config.newRepoPath = path
+								target.Set(path)
+							})
 						})
 						filledButton(locales.ActionCreateAndOpen()).OnClick(func() {
 							s.createRepo()
 						})
 					})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if s.lastErr != nil {
-						ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-					}
+					ui.Dynamic(func() {
+						_ = s.srcRev.Get()
+						if s.lastErr != nil {
+							ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+						}
+					})
 				})
 			})
 			ui.Column().Style(style.Height(20))
@@ -307,13 +327,13 @@ func (s *Shell) createRepo() {
 	if a := s.act(); a != nil {
 		if cr, ok := a.(interface{ CreateRepo(string) error }); ok {
 			if err := cr.CreateRepo(path); err != nil {
-				s.lastErr = err
+				s.setPageErr(err)
 				return
 			}
 			s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
-			s.lastErr = nil
+			s.setPageErr(nil)
 			return
 		}
 	}
-	s.lastErr = fmt.Errorf("数据源不支持创建仓库")
+	s.setPageErr(fmt.Errorf("数据源不支持创建仓库"))
 }

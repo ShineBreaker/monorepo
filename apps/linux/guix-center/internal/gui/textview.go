@@ -104,8 +104,8 @@ func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(
 		s.config.schemeDrafts[key] = draft
 	}
 	if draft.multi == nil {
-		input := ui.TextInput(draft.single).
-			Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).
+		input := ui.TextInput(draft.single)
+		input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).
 			Disabled(!editable).
 			Key(key)
 		if editable {
@@ -141,10 +141,11 @@ func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(
 // commentEditor 编辑纯文本条目说明。Ctrl+Enter 提交，普通 Enter 插入换行。
 // 返回值语义在 1.0 消失，改为 onSubmit 回调。
 func commentEditor(draft *ui.Signal[string], onSubmit func()) ui.Element {
-	area := ui.TextArea(draft).Style(style.Width(style.Fill)).Lines(3, 12)
+	area := ui.TextArea(draft)
+	area.Lines(3, 12).Style(style.Width(style.Fill))
 	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
 	area.OnShortcut(ui.Ctrl, ui.KeyEnter, onSubmit)
-	return area
+	return area.Element
 }
 
 // docBodyEditor 是集合文档正文的行内编辑控件：软换行显示、随内容长高。
@@ -152,8 +153,10 @@ func commentEditor(draft *ui.Signal[string], onSubmit func()) ui.Element {
 // 可以直接接着写。正文在文件里只有一行，Enter 提交而不是插入换行；
 // Escape 放弃。onSubmit/onEscape 在按键时触发，文本从 value 信号读取。
 func docBodyEditor(value *ui.Signal[string], placeholder string, size float32, fresh bool, onSubmit func(string), onEscape func()) ui.Element {
-	base := ui.TextArea(value).Lines(1, 12).Style(style.Width(style.Fill), style.FontSize(size))
-	base.Placeholder(placeholder).Style(style.TextColor(style.Palette.TextMuted))
+	base := ui.TextArea(value)
+	base.Lines(1, 12)
+	base.Style(style.Width(style.Fill), style.FontSize(size))
+	base.Placeholder(placeholder)
 	if fresh {
 		end := utf8.RuneCountInString(value.Peek())
 		base.AutoFocus()
@@ -170,9 +173,8 @@ func docBodyEditor(value *ui.Signal[string], placeholder string, size float32, f
 		}
 		return false
 	})
-	return editFrame(base)
+	return editFrame(base.Element)
 }
-
 
 // ---------- 日志查看器（作业流式输出） ----------
 
@@ -229,10 +231,11 @@ func (l *logView) scrollToEnd() {
 	}
 }
 
-// view 挂载日志编辑器，并用 Effect 把作业行的增长同步进缓冲。
+// viewLog 挂载日志编辑器，并用 Effect 把当前作业行的增长同步进缓冲。
 // Effect 跟踪 srcRev：事件循环 OnEvent 在窗口线程 bump 它，行追加、状态翻转
-// 都经这条链进编辑器，渲染体不做任何每帧工作。
-func (s *Shell) viewLogFor(job *JobLine) ui.Element {
+// 都经这条链进编辑器，渲染体不做任何每帧工作。作业身份在每次同步时重取，
+// 面板整棵不随作业重建，编辑器状态与滚动位置常驻。
+func (s *Shell) viewLog() ui.Element {
 	if s.logs == nil {
 		s.logs = newLogView()
 	}
@@ -240,48 +243,16 @@ func (s *Shell) viewLogFor(job *JobLine) ui.Element {
 	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Effect(func() {
 			_ = s.srcRev.Get()
+			_ = s.job.Get()
 			ui.Untrack(func() struct{} {
-				lv.syncJob(job)
+				if job := s.currentJob(); job != nil {
+					lv.syncJob(job)
+				}
 				return struct{}{}
 			})
 		})
 		editor.View(lv.st).Style(style.Width(style.Fill), style.Height(style.Fill))
 	})
-}
-
-// ---------- git diff 查看器 ----------
-
-// commitDiffKey 给文件页对比区一个稳定的 key：切提交时重挂载 diff 查看器。
-func commitDiffKey(commitID string) string {
-	return "diff/" + commitID
-}
-
-// commitDiffView 构建一次提交的并排 diff 查看器。布局随初始宽度定，
-// 窄于 760 时 unified；宽窄变化后的重建由行级 Dynamic 负责。用户拖动
-// 分隔条改变 SplitPercent，经 OnView 写回普通字段（非信号，不驱动界面）。
-func commitDiffView(s *Shell, commitID string, width float32) ui.Element {
-	st, ok := s.git.commitDiffs[commitID]
-	if !ok || st == nil {
-		return ui.Text(locales.DiffNotLoaded()).Style(style.TextColor(style.Palette.TextMuted))
-	}
-	d := diffStateFor(st.OldText, st.NewText)
-	d.Inline = editor.DiffInlineWord
-	d.Indicators = editor.DiffBars
-	d.ContextLines = 3
-	if width < 760 {
-		d.Layout = editor.DiffUnified
-	} else {
-		d.Layout = editor.DiffSplit
-		if s.git.splitPct > 0 && s.git.splitPct < 100 {
-			d.SplitPercent = s.git.splitPct
-		}
-	}
-	d.OnView = func() {
-		if d.SplitPercent != s.git.splitPct {
-			s.git.splitPct = d.SplitPercent
-		}
-	}
-	return editor.DiffView(d).Style(style.Width(style.Fill)).Key(commitDiffKey(commitID))
 }
 
 // ---------- 说明书注册对话框的原文预览 ----------

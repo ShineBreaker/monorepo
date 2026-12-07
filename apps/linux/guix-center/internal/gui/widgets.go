@@ -105,7 +105,7 @@ func desc(s string) {
 func statTile(icon *ui.SVG, label, value, note string) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(16), style.Gap(6), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius)).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						if icon != nil {
+			if icon != nil {
 				ui.Icon(icon).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
 			}
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
@@ -151,7 +151,7 @@ func chipPair(tone string) func() chipColors {
 // emptyState fills a page with an icon, a line and a hint.
 func emptyState(icon *ui.SVG, title, hint string) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-				if icon != nil {
+		if icon != nil {
 			ui.Icon(icon).Style(style.FontSize(40), style.TextColor(style.Palette.TextMuted))
 		}
 		ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold))
@@ -175,17 +175,20 @@ func kv(key, value string) {
 // editor: soft-wrapped, scrollable, following the tail. 行内容在
 // Dynamic 里随作业数据重建；日志编辑器实例在 Shell 常驻，重建的只是
 // 挂载点。
-func (s *Shell) jobPanel(job *JobLine) {
+func (s *Shell) jobPanel() {
 	cancel, canCancel := s.src.(interface{ Cancel(id string) })
-	if s.logs == nil {
-		s.logs = newLogView()
-	}
-	s.logs.syncJob(job)
 	ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.BorderColor(palOutlineVariant), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 20, 8, 20), style.Align(style.Center), style.Gap(12)).Children(func() {
+			// 头部整块在 Dynamic 里随 srcRev 与假作业信号重建：
+			// 状态图标、标题、详情、取消按钮都读当帧的最新作业。
+			// 重建的是文本与图标，不含任何有状态控件。
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				_ = s.job.Get()
+				job := s.currentJob()
+				if job == nil {
+					return
+				}
 				switch job.State {
 				case "running":
 					ui.Spinner()
@@ -196,17 +199,17 @@ func (s *Shell) jobPanel(job *JobLine) {
 				default:
 					ui.Icon(iconClock()).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
 				}
+				ui.Text(job.Title).Style(style.FontWeight(style.Bold))
+				if job.Detail != "" {
+					ui.Text(job.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				}
+				ui.Row().Style(style.Grow(1))
+				if job.State == "running" && canCancel {
+					textButton(locales.ActionCancel()).OnClick(func() {
+						cancel.Cancel(job.ID)
+					})
+				}
 			})
-			ui.Text(job.Title).Style(style.FontWeight(style.Bold))
-			if job.Detail != "" {
-				ui.Text(job.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-			}
-			ui.Row().Style(style.Grow(1))
-			if job.State == "running" && canCancel {
-				textButton(locales.ActionCancel()).OnClick(func() {
-					cancel.Cancel(job.ID)
-				})
-			}
 			textButton(func() string {
 				if s.jobOpen.Get() {
 					return locales.JobHide()
@@ -218,7 +221,7 @@ func (s *Shell) jobPanel(job *JobLine) {
 		})
 		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
 			ui.Box().Style(style.Width(style.Fill), style.Height(220), style.Padding(4, 12, 4, 20)).Children(func() {
-				s.logs.view().Style(style.Width(style.Fill), style.Height(style.Fill))
+				s.viewLog()
 			})
 		})
 	})

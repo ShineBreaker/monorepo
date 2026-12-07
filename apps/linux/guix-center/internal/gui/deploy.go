@@ -21,23 +21,23 @@ import (
 
 // deployState is what the deploy page keeps between frames.
 type channelSearch struct {
-	query     string
+	query     *ui.Signal[string]
 	submitted string
-	busy      bool
+	busy      *ui.Signal[bool]
 	matches   []catalog.Channel
 	err       error
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // deployState 的字段分两类，见 PLAN-migration.md P1：控件绑定的值
 // 与对话框开关是 *ui.Signal；成簇的数据字段（comparison、applySem 等）
 // 是普通字段，改动后必须 st.touch()，渲染处先 rev.Get() 建立依赖。
 type deployState struct {
 	rev             *ui.Signal[int]
 	channels        channelSearch
-	tab             string // current, history, channels, maintenance
-	historyLayer    *ui.Signal[int] // System (0) or Home (1)
-	selected        []int // generation numbers in selection order
+	tab             string                   // current, history, channels, maintenance
+	historyLayer    *ui.Signal[int]          // System (0) or Home (1)
+	selected        []int                    // generation numbers in selection order
+	checks          map[int]*ui.Signal[bool] // 每代的勾选信号，与 selected 同步
 	comparison      *deploy.Comparison
 	compareRevision uint64
 	splitPct        *ui.Signal[float64]
@@ -52,6 +52,7 @@ type deployState struct {
 func newDeployState() deployState {
 	return deployState{
 		tab:          "current",
+		channels:     channelSearch{query: ui.NewSignal(""), busy: ui.NewSignal(false)},
 		rev:          ui.NewSignal(0),
 		historyLayer: ui.NewSignal(0),
 		splitPct:     ui.NewSignal(0.5),
@@ -64,6 +65,29 @@ func newDeployState() deployState {
 func (st *deployState) touch() {
 	if st.rev != nil {
 		st.rev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+// checkSignal 是某一代的勾选信号：勾选框绑信号，靠它跨表格重建存活。
+// selected 仍然是唯一真相，syncChecks 从这里写信号。
+func (d *deployState) checkSignal(n int) *ui.Signal[bool] {
+	if d.checks == nil {
+		d.checks = make(map[int]*ui.Signal[bool])
+	}
+	if sig, ok := d.checks[n]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(slices.Contains(d.selected, n))
+	d.checks[n] = sig
+	return sig
+}
+
+// syncChecks 让勾选框信号跟上 selected。
+func (d *deployState) syncChecks() {
+	for n, sig := range d.checks {
+		if want := slices.Contains(d.selected, n); sig.Peek() != want {
+			sig.Set(want)
+		}
 	}
 }
 
@@ -83,12 +107,19 @@ func deployTabPath(tab string) string {
 	return "/deploy"
 }
 
+// historyLayer is the layer the history tab shows.
+func (s *Shell) historyLayer() guixstate.Layer {
+	if s.deploy.historyLayer.Get() == 1 {
+		return guixstate.Home
+	}
+	return guixstate.System
+}
+
 // pageDeploy draws the tab bar and the chosen tab.
 func (s *Shell) pageDeploy(tab string) {
 	s.deploy.tab = tab
 	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
-	overview := s.src.Overview()
-	if overview.RepoPath == "" {
+	if s.src.Overview().RepoPath == "" {
 		s.pageFirstRun()
 		return
 	}
@@ -100,83 +131,92 @@ func (s *Shell) pageDeploy(tab string) {
 			chosen = i
 		}
 	}
+	// 标签栏绑信号：点击记进信号，导航交给 router。本页按路由重挂，
+	// 信号初值就是路由给的标签。
+	tabIndex := ui.NewSignal(chosen)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
-		// TODO(mygo 1.0): ui.Tabs takes a signal in 1.0, not a pointer: keep chosen in a *ui.Signal and pass it
-		ui.Tabs(&chosen, labels...).OnChange(func() {
-			s.router.Push(deployTabPath(deployTabs[chosen].id))
+		ui.Tabs(tabIndex, labels...).OnChange(func() {
+			s.router.Push(deployTabPath(deployTabs[tabIndex.Peek()].id))
 		})
+		// tab 是路由参数，路由变化整页重挂，普通 switch 足够。
 		switch tab {
 		case "history":
 			s.tabHistory()
 		case "channels":
 			s.tabChannels()
 		case "maintenance":
-			s.tabMaintenance(overview)
+			s.tabMaintenance()
 		default:
-			s.tabCurrent(overview)
+			s.tabCurrent()
 		}
 	})
 }
 
 // tabCurrent: the hero card, four stat tiles, recent jobs.
-func (s *Shell) tabCurrent(ov Overview) {
-	now := time.Now()
-	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
-			s.issuesCard()
-			card("", "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(20)).Children(func() {
-					ui.Column().Style(style.Gap(4)).Children(func() {
-						ui.Text(locales.SystemGeneration(ov.SystemNumber)).Style(style.FontSize(26), style.FontWeight(style.Bold))
-						ui.Text(ov.SystemTime.Format("2006-01-02 15:04")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-						if ov.SystemLabel != "" {
-							ui.Text(ov.SystemLabel).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-						}
-						ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(style.FontSize(13))
-					})
-					ui.Column().Style(style.Gap(8), style.Align(style.End)).Children(func() {
-						filledButton(locales.ActionApply()).Style(style.FontSize(15), style.Padding(10, 22, 10, 22)).OnClick(func() {
-							s.openApply(false)
+func (s *Shell) tabCurrent() {
+	// 概览、作业与环境设置都来自数据源：整页随 srcRev 重建。页内只有
+	// 按钮与文字，重建无损，因此正文里的普通 if/for 是重建语义。
+	ui.Dynamic(func() {
+		_ = s.srcRev.Get()
+		ov := s.src.Overview()
+		now := time.Now()
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+				s.issuesCard()
+				card("", "", func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(20)).Children(func() {
+						ui.Column().Style(style.Gap(4)).Children(func() {
+							ui.Text(locales.SystemGeneration(ov.SystemNumber)).Style(style.FontSize(26), style.FontWeight(style.Bold))
+							ui.Text(ov.SystemTime.Format("2006-01-02 15:04")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+							if ov.SystemLabel != "" {
+								ui.Text(ov.SystemLabel).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+							}
+							ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(style.FontSize(13))
 						})
-						ui.Text(locales.ApplyHint(ov.PendingCount)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-						tonalButton(locales.ActionApplyHome()).OnClick(func() {
-							s.openApply(true)
+						ui.Column().Style(style.Gap(8), style.Align(style.End)).Children(func() {
+							filledButton(locales.ActionApply()).Style(style.FontSize(15), style.Padding(10, 22, 10, 22)).OnClick(func() {
+								s.openApply(false)
+							})
+							ui.Text(locales.ApplyHint(ov.PendingCount)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							tonalButton(locales.ActionApplyHome()).OnClick(func() {
+								s.openApply(true)
+							})
 						})
 					})
 				})
-			})
-			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Stretch)).Children(func() {
-				lockNote := ""
-				if ov.ChannelLocked != "" {
-					lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+					lockNote := ""
+					if ov.ChannelLocked != "" {
+						lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
+					}
+					statTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
+					statTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
+					statTile(iconFiles(), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
+					statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
+				})
+				sectionTitle(locales.SectionRecentJobs())
+				if len(ov.Jobs) == 0 {
+					card("", "", func() { desc(locales.NoJobs()) })
 				}
-				statTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
-				statTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
-				statTile(iconFiles(), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
-				statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
-			})
-			sectionTitle(locales.SectionRecentJobs())
-			if len(ov.Jobs) == 0 {
-				card("", "", func() { desc(locales.NoJobs()) })
-			}
-			for _, j := range ov.Jobs {
-				card(j.Title, relativeTime(j.When, now), func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						switch j.State {
-						case "done":
-							chip(locales.JobDone(), "ok")
-						case "failed":
-							chip(locales.JobFailed(), "danger")
-						case "running":
-							chip(locales.JobRunning(), "accent")
-						default:
-							chip(locales.JobCancelled(), "")
-						}
-						ui.Text(j.Detail).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				for _, j := range ov.Jobs {
+					card(j.Title, relativeTime(j.When, now), func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							switch j.State {
+							case "done":
+								chip(locales.JobDone(), "ok")
+							case "failed":
+								chip(locales.JobFailed(), "danger")
+							case "running":
+								chip(locales.JobRunning(), "accent")
+							default:
+								chip(locales.JobCancelled(), "")
+							}
+							ui.Text(j.Detail).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+						})
 					})
-				})
-			}
-			ui.Column().Style(style.Height(20))
+				}
+				ui.Column().Style(style.Height(20))
+			})
 		})
 	})
 }
@@ -190,7 +230,6 @@ func (s *Shell) issuesCard() {
 	}
 
 	card(locales.IssuesTitle(itoa(len(issues))), "", func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, iss := range issues {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(3, 0, 3, 0)).Children(func() {
 				ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Warning))
@@ -211,6 +250,8 @@ func (d *deployState) clearHistorySelection() {
 	d.selected = nil
 	d.comparison = nil
 	d.compareRevision++
+	d.syncChecks()
+	d.touch()
 }
 
 func (d *deployState) toggleGeneration(n int) {
@@ -221,6 +262,8 @@ func (d *deployState) toggleGeneration(n int) {
 	}
 	d.comparison = nil
 	d.compareRevision++
+	d.syncChecks()
+	d.touch()
 }
 
 func (s *Shell) compare(layer guixstate.Layer) {
@@ -234,76 +277,93 @@ func (s *Shell) compare(layer guixstate.Layer) {
 				return
 			}
 			if err != nil {
-				s.eventErr = err
+				s.eventErr.Set(err.Error())
 				return
 			}
 			s.deploy.comparison = &pair
+			s.deploy.touch()
 		}
 	})
 }
 
 // tabHistory: two layers, a table, compare and roll back.
 func (s *Shell) tabHistory() {
-	layer := guixstate.System
-	if s.deploy.historyLayer == 1 {
-		layer = guixstate.Home
-	}
-	rows := s.src.History(layer)
-	cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
-	for _, n := range s.deploy.selected {
-		if !slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == n }) {
-			s.deploy.clearHistorySelection()
-			break
+	// 旧代被 prune 后 selection 会留着不存在的代：数据源或层变化时由
+	// Watch 清空，清理写在 apply 里，视图体不写状态。
+	ui.Watch(func() bool {
+		_ = s.srcRev.Get()
+		rows := s.src.History(s.historyLayer())
+		for _, n := range s.deploy.selected {
+			if !slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == n }) {
+				return true
+			}
 		}
-	}
+		return false
+	}, func(stale, _ bool) {
+		if stale {
+			s.deploy.clearHistorySelection()
+		}
+	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(12)).Children(func() {
 			s.editHistoryCard()
 			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-				// TODO(mygo 1.0): ui.Tabs takes a signal in 1.0, not a pointer: keep s.deploy.historyLayer in a *ui.Signal and pass it
-				ui.Tabs(&s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() { s.deploy.clearHistorySelection() })
-				ui.Row().Style(style.Grow(1))
-				tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
-					s.compare(layer)
+				ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
+					s.deploy.clearHistorySelection()
 				})
-				canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
-				tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
-					s.rollback(layer, s.deploy.selected[0])
+				ui.Row().Style(style.Grow(1))
+				// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建。
+				ui.Dynamic(func() {
+					_ = s.deploy.rev.Get()
+					_ = s.srcRev.Get()
+					layer := s.historyLayer()
+					rows := s.src.History(layer)
+					tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
+						s.compare(layer)
+					})
+					canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
+					tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
+						s.rollback(layer, s.deploy.selected[0])
+					})
 				})
 			})
-			if len(rows) == 0 {
-				emptyState(iconClock(), locales.NoGenerations(), "")
-				return
-			}
-			// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
-			ui.Table(&s.deploy.history, cols, len(rows), func(row, col int) {
-				r := rows[row]
-				switch col {
-				case 0:
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						checked := slices.Contains(s.deploy.selected, r.Number)
-						// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep checked in a *ui.Signal and pass it
-						ui.Checkbox(&checked, itoa(r.Number)).Disabled(!checked && len(s.deploy.selected) >= 2).OnClick(func() {
-							s.deploy.toggleGeneration(r.Number)
-						})
-						if r.Current {
-							chip(locales.GenCurrent(), "accent")
-						}
-					})
-				case 1:
-					ui.Text(r.Time.Format("2006-01-02 15:04:05"))
-				case 2:
-					ui.Text(r.Label).Style(style.SingleLine(true))
-				case 3:
-					ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+			// 表格与对比区随数据源、选中项与层重建；行里的勾选框绑的是
+			// deployState 里的持久信号，重建不丢勾选。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				_ = s.deploy.rev.Get()
+				rows := s.src.History(s.historyLayer())
+				if len(rows) == 0 {
+					emptyState(iconClock(), locales.NoGenerations(), "")
+					return
 				}
-			}).Style(style.Width(style.Fill), style.MinHeight(160))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if pair := s.deploy.comparison; pair != nil {
-				ui.Box().Style(style.Width(style.Fill), style.Height(360)).Children(func() {
-					s.diffView(*pair)
-				})
-			}
+				cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
+				ui.Table(rows, func(r HistoryRow) int { return r.Number }, cols, func(r HistoryRow, col int) {
+					switch col {
+					case 0:
+						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							checked := slices.Contains(s.deploy.selected, r.Number)
+							ui.Checkbox(s.deploy.checkSignal(r.Number), itoa(r.Number)).
+								Disabled(!checked && len(s.deploy.selected) >= 2).
+								OnChange(func() { s.deploy.toggleGeneration(r.Number) })
+							if r.Current {
+								chip(locales.GenCurrent(), "accent")
+							}
+						})
+					case 1:
+						ui.Text(r.Time.Format("2006-01-02 15:04:05"))
+					case 2:
+						ui.Text(r.Label).Style(style.SingleLine(true))
+					case 3:
+						ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					}
+				}).Style(style.Width(style.Fill), style.MinHeight(160))
+				if pair := s.deploy.comparison; pair != nil {
+					ui.Box().Style(style.Width(style.Fill), style.Height(360)).Children(func() {
+						s.diffView(*pair)
+					})
+				}
+			})
 			desc(locales.HistoryHint())
 		})
 	})
@@ -312,65 +372,62 @@ func (s *Shell) tabHistory() {
 // editHistoryCard 是编辑历史区：快照链逐条列出，每条可恢复。
 // 恢复走确认框；恢复本身入链，误恢复可以再恢复回来。
 func (s *Shell) editHistoryCard() {
-	snaps, err := s.src.Snapshots()
-	sectionTitle(locales.SectionEditHistory())
-	desc(locales.EditHistoryHint())
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if err != nil {
-		card("", "", func() {
-			ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-		})
-		return
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if s.deploy.restoreErr != nil {
-		card("", "", func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.Danger))
-				})
-				// TODO(mygo 1.0): this handler changes s.deploy.restoreErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-				textButton("×").OnClick(func() {
-					s.deploy.restoreErr = nil
+	ui.Dynamic(func() {
+		_ = s.srcRev.Get()
+		_ = s.deploy.rev.Get()
+		snaps, err := s.src.Snapshots()
+		sectionTitle(locales.SectionEditHistory())
+		desc(locales.EditHistoryHint())
+		if err != nil {
+			card("", "", func() {
+				ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			})
+			return
+		}
+		if s.deploy.restoreErr != nil {
+			card("", "", func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+						ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.Danger))
+					})
+					textButton("×").OnClick(func() {
+						s.deploy.restoreErr = nil
+						s.deploy.touch()
+					})
 				})
 			})
-		})
-	}
-	if len(snaps) == 0 {
-		emptyState(iconClock(), locales.NoEditHistory(), locales.NoEditHistoryHint())
-		return
-	}
-	const shown = 50
-	count := len(snaps)
-	if count > shown {
-		count = shown
-	}
-	card("", "", func() {
-		ui.Column().Style(style.Width(style.Fill)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i := 0; i < count; i++ {
-				sn := snaps[i]
-				hash := sn.Hash
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(6, 4, 6, 4)).Children(func() {
-					ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(90))
-					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						ui.Text(sn.Subject).Style(style.FontSize(13), style.SingleLine(true))
+		}
+		if len(snaps) == 0 {
+			emptyState(iconClock(), locales.NoEditHistory(), locales.NoEditHistoryHint())
+			return
+		}
+		const shown = 50
+		count := min(len(snaps), shown)
+		card("", "", func() {
+			ui.Column().Style(style.Width(style.Fill)).Children(func() {
+				for i := 0; i < count; i++ {
+					sn := snaps[i]
+					hash := sn.Hash
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(6, 4, 6, 4)).Children(func() {
+						ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(90))
+						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+							ui.Text(sn.Subject).Style(style.FontSize(13), style.SingleLine(true))
+						})
+						tonalButton(locales.ActionRestore()).OnClick(func() {
+							s.deploy.restoreHash = hash
+							s.deploy.restoreOpen.Set(true)
+						})
 					})
-					// TODO(mygo 1.0): this handler changes s.deploy.restoreHash, s.deploy.restoreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					tonalButton(locales.ActionRestore()).OnClick(func() {
-						s.deploy.restoreHash = hash
-						s.deploy.restoreOpen = true
-					})
-				})
-				if i < count-1 {
-					ui.Divider()
+					if i < count-1 {
+						ui.Divider()
+					}
 				}
-			}
+			})
 		})
+		if len(snaps) > shown {
+			desc(itoa(len(snaps)-shown) + " 条更早的记录未显示")
+		}
 	})
-	if len(snaps) > shown {
-		desc(itoa(len(snaps)-shown) + " 条更早的记录未显示")
-	}
 }
 
 // tabChannels: the channels table and the two actions.
@@ -378,61 +435,78 @@ func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
 	card(locales.DiscoverChannels(), "", func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep state.query in a *ui.Signal and pass it
-			input := ui.TextInput(&state.query).Style(style.Grow(1))
-			query := strings.TrimSpace(state.query)
-			disabled := state.busy || query == ""
-			search := tonalButton(locales.ActionSearch()).Disabled(disabled)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.busy {
+			input := ui.TextInput(state.query)
+			input.OnSubmit(func() { s.searchChannels() })
+			input.Style(style.Grow(1))
+			search := tonalButton(locales.ActionSearch()).Disabled(func() bool {
+				return state.busy.Get() || strings.TrimSpace(state.query.Get()) == ""
+			})
+			search.OnClick(func() { s.searchChannels() })
+			ui.Show(func() bool { return state.busy.Get() }, func() {
 				ui.Spinner()
+			})
+		})
+		// 命中列表随 rev（搜索落地）与 srcRev（频道装配）重建；查询框在上面，
+		// 不参与重建，输入不丢。
+		ui.Dynamic(func() {
+			_ = s.deploy.rev.Get()
+			_ = s.srcRev.Get()
+			if state.busy.Get() || state.submitted == "" || state.submitted != strings.TrimSpace(state.query.Get()) {
+				return
 			}
-			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-			if (input.Submitted() || search.Clicked()) && !disabled {
-				state.submitted, state.busy, state.matches, state.err = query, true, nil, nil
-				src := s.src
-				updateAfter(func() func() {
-					hits, err := src.FindChannels(query)
-					return func() { state.matches, state.err, state.busy = hits, err, false }
+			if state.err != nil {
+				desc(state.err.Error())
+				return
+			}
+			if len(state.matches) == 0 {
+				desc(locales.ChannelSearchEmpty())
+				return
+			}
+			for _, hit := range state.matches {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Column().Style(style.Grow(1)).Children(func() {
+						ui.Text(hit.Name).Style(style.FontWeight(style.Bold))
+						desc(hit.URL + "  " + hit.Branch)
+						desc(locales.KindName("packages") + " " + fmtInt(hit.PackagesCount) + " · " + locales.KindName("services") + " " + fmtInt(hit.ServicesCount))
+					})
+					if s.src.HasChannel(hit.Name) {
+						chip(locales.CatalogAdded(), "ok")
+					} else {
+						filledButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").OnClick(func() {
+							if a := s.act(); a != nil {
+								s.runOrReport(a.AddChannel(hit.SubscriptionSnippet))
+							}
+						})
+					}
 				})
 			}
 		})
-		if state.busy || state.submitted == "" || state.submitted != strings.TrimSpace(state.query) {
-			return
-		}
-		if state.err != nil {
-			desc(state.err.Error())
-			return
-		}
-		if len(state.matches) == 0 {
-			desc(locales.ChannelSearchEmpty())
-			return
-		}
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, hit := range state.matches {
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				ui.Column().Style(style.Grow(1)).Children(func() {
-					ui.Text(hit.Name).Style(style.FontWeight(style.Bold))
-					desc(hit.URL + "  " + hit.Branch)
-					desc(locales.KindName("packages") + " " + fmtInt(hit.PackagesCount) + " · " + locales.KindName("services") + " " + fmtInt(hit.ServicesCount))
-				})
-				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-				if s.src.HasChannel(hit.Name) {
-					chip(locales.CatalogAdded(), "ok")
-				} else if filledButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").Clicked() {
-					if a := s.act(); a != nil {
-						s.runOrReport(a.AddChannel(hit.SubscriptionSnippet))
-					}
-				}
-			})
+	})
+}
+
+// searchChannels 跑输入框里的查询：busy 驱动旋转图标与按钮的禁用态，
+// 命中的落地先改普通字段再 touch。
+func (s *Shell) searchChannels() {
+	state := &s.deploy.channels
+	query := strings.TrimSpace(state.query.Peek())
+	if query == "" || state.busy.Peek() {
+		return
+	}
+	state.submitted, state.matches, state.err = query, nil, nil
+	state.busy.Set(true)
+	s.deploy.touch()
+	src := s.src
+	updateAfter(func() func() {
+		hits, err := src.FindChannels(query)
+		return func() {
+			state.matches, state.err = hits, err
+			state.busy.Set(false)
+			s.deploy.touch()
 		}
 	})
 }
 
 func (s *Shell) tabChannels() {
-	rows := s.src.Channels()
-	cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -446,41 +520,49 @@ func (s *Shell) tabChannels() {
 				desc(locales.ChannelsHint())
 			})
 			s.channelDirectory()
-			if len(rows) == 0 {
-				emptyState(iconRadio(), locales.NoChannels(), locales.NoChannelsHint())
-				return
-			}
-			card("", "", func() {
-				// TODO(mygo 1.0): .Height(float32(min(48+40*len(rows), 480))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-				ui.Table(&ui.ListState{}, cols, len(rows), func(row, col int) {
-					r := rows[row]
-					switch col {
-					case 0:
-						ui.Text(r.Name).Style(style.FontWeight(style.Bold))
-					case 1:
-						ui.Text(r.URL).Style(style.FontSize(12), style.SingleLine(true))
-					case 2:
-						ui.Text(r.Branch)
-					case 3:
-						ui.Text(r.Commit).Style(style.FontSize(12))
-					}
-				}).Style(style.Width(style.Fill), style.Height(float32(min(48+40*len(rows), 480))))
+			// 频道表随数据源版本重建；行高按行数算，重建时就地重算。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				rows := s.src.Channels()
+				if len(rows) == 0 {
+					emptyState(iconRadio(), locales.NoChannels(), locales.NoChannelsHint())
+					return
+				}
+				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
+				card("", "", func() {
+					ui.Table(rows, func(r ChannelRow) string { return r.Name }, cols, func(r ChannelRow, col int) {
+						switch col {
+						case 0:
+							ui.Text(r.Name).Style(style.FontWeight(style.Bold))
+						case 1:
+							ui.Text(r.URL).Style(style.FontSize(12), style.SingleLine(true))
+						case 2:
+							ui.Text(r.Branch)
+						case 3:
+							ui.Text(r.Commit).Style(style.FontSize(12))
+						}
+					}).Style(style.Width(style.Fill), style.Height(float32(min(48+40*len(rows), 480))))
+				})
 			})
 		})
 	})
 }
 
 // tabMaintenance: generations pruning and garbage collection.
-func (s *Shell) tabMaintenance(ov Overview) {
-	card(locales.SectionStore(), "", func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			ui.Column().Style(style.Gap(4)).Children(func() {
-				ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(24), style.FontWeight(style.Bold))
-				desc(locales.StoreFree())
-			})
-			filledButton(locales.ActionGC()).OnClick(func() {
-				s.gc()
+func (s *Shell) tabMaintenance() {
+	// 存储剩余空间来自数据源，随 srcRev 重建。
+	ui.Dynamic(func() {
+		_ = s.srcRev.Get()
+		ov := s.src.Overview()
+		card(locales.SectionStore(), "", func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(24), style.FontWeight(style.Bold))
+					desc(locales.StoreFree())
+				})
+				filledButton(locales.ActionGC()).OnClick(func() {
+					s.gc()
+				})
 			})
 		})
 	})
@@ -496,9 +578,8 @@ func (s *Shell) tabMaintenance(ov Overview) {
 	})
 	card(locales.SectionFormat(), locales.FormatHint(), func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this handler changes s.formatAllOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			tonalButton(locales.ActionFormatAll()).OnClick(func() {
-				s.formatAllOpen = true
+				s.formatAllOpen.Set(true)
 			})
 		})
 	})
@@ -516,22 +597,19 @@ func (s *Shell) openApply(home bool) {
 	if pair.New.Text != "" {
 		sems = config.SemDiff(pair.Old.Text, pair.New.Text)
 	}
-	s.deploy.applyOpen, s.deploy.applyHome, s.deploy.applySem = true, home, sems
+	s.deploy.applyHome, s.deploy.applySem = home, sems
+	s.deploy.applyOpen.Set(true)
 }
 
 // applyDialog 是「应用更改」的确认：结构化变更摘要与说明，确认才真正
 // 执行管线。原始差异不放逐字 diff；结构与文本都看不出变化时明说这个事实。
 func (s *Shell) applyDialog() {
 	d := &s.deploy
-	if !d.applyOpen {
-		return
-	}
-	p := paletteOf()
-
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep d.applyOpen in a *ui.Signal and pass it
-	ui.DialogBase(&d.applyOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(p.Scrim)
-		panel.Width(520).MaxHeight(520).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+	// 面板内容在每次打开时重建：applyHome 与 applySem 在 openApply 里定稿，
+	// 打开期间不变，正文按普通 if 读字段即可。
+	ui.DialogBase(d.applyOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(520), style.MaxHeight(520), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		title := locales.ActionApply()
 		if d.applyHome {
 			title = locales.ActionApplyHome()
@@ -540,7 +618,6 @@ func (s *Shell) applyDialog() {
 		desc(locales.ApplyConfirmMessage())
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(300)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(d.applySem) == 0 {
 					ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 				} else {
@@ -550,12 +627,11 @@ func (s *Shell) applyDialog() {
 		})
 		desc(locales.PendingExplain())
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this handler changes d.applyOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			textButton(locales.ActionCancel()).OnClick(func() {
-				d.applyOpen = false
+				d.applyOpen.Set(false)
 			})
 			filledButton(title).OnClick(func() {
-				d.applyOpen = false
+				d.applyOpen.Set(false)
 				if d.applyHome {
 					s.applyHome()
 				} else {

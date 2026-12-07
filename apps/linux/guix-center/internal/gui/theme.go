@@ -204,32 +204,32 @@ func paletteOf() Palette {
 // s.Background / s.TextColor / s.BorderColor / s.Border 等，随主题重算。
 // 用法：s.Background(palSurfaceContainer)。禁止在视图里 paletteOf().X
 // 捕获具体色——那样颜色冻在挂载一刻。
-func palPrimary() style.Color              { return paletteOf().Primary }
-func palOnPrimary() style.Color            { return paletteOf().OnPrimary }
-func palPrimaryContainer() style.Color     { return paletteOf().PrimaryContainer }
-func palOnPrimaryContainer() style.Color   { return paletteOf().OnPrimaryContainer }
-func palSecondary() style.Color            { return paletteOf().Secondary }
-func palOnSecondary() style.Color          { return paletteOf().OnSecondary }
-func palSecondaryContainer() style.Color   { return paletteOf().SecondaryContainer }
-func palOnSecondaryContainer() style.Color { return paletteOf().OnSecondaryContainer }
-func palTertiary() style.Color             { return paletteOf().Tertiary }
-func palTertiaryContainer() style.Color    { return paletteOf().TertiaryContainer }
-func palOnTertiaryContainer() style.Color  { return paletteOf().OnTertiaryContainer }
-func palError() style.Color                { return paletteOf().Error }
-func palOnError() style.Color              { return paletteOf().OnError }
-func palErrorContainer() style.Color       { return paletteOf().ErrorContainer }
-func palOnErrorContainer() style.Color     { return paletteOf().OnErrorContainer }
-func palSurface() style.Color              { return paletteOf().Surface }
-func palOnSurface() style.Color            { return paletteOf().OnSurface }
-func palOnSurfaceVariant() style.Color     { return paletteOf().OnSurfaceVariant }
-func palSurfaceContainerLowest() style.Color { return paletteOf().SurfaceContainerLowest }
-func palSurfaceContainerLow() style.Color  { return paletteOf().SurfaceContainerLow }
-func palSurfaceContainer() style.Color     { return paletteOf().SurfaceContainer }
-func palSurfaceContainerHigh() style.Color { return paletteOf().SurfaceContainerHigh }
+func palPrimary() style.Color                 { return paletteOf().Primary }
+func palOnPrimary() style.Color               { return paletteOf().OnPrimary }
+func palPrimaryContainer() style.Color        { return paletteOf().PrimaryContainer }
+func palOnPrimaryContainer() style.Color      { return paletteOf().OnPrimaryContainer }
+func palSecondary() style.Color               { return paletteOf().Secondary }
+func palOnSecondary() style.Color             { return paletteOf().OnSecondary }
+func palSecondaryContainer() style.Color      { return paletteOf().SecondaryContainer }
+func palOnSecondaryContainer() style.Color    { return paletteOf().OnSecondaryContainer }
+func palTertiary() style.Color                { return paletteOf().Tertiary }
+func palTertiaryContainer() style.Color       { return paletteOf().TertiaryContainer }
+func palOnTertiaryContainer() style.Color     { return paletteOf().OnTertiaryContainer }
+func palError() style.Color                   { return paletteOf().Error }
+func palOnError() style.Color                 { return paletteOf().OnError }
+func palErrorContainer() style.Color          { return paletteOf().ErrorContainer }
+func palOnErrorContainer() style.Color        { return paletteOf().OnErrorContainer }
+func palSurface() style.Color                 { return paletteOf().Surface }
+func palOnSurface() style.Color               { return paletteOf().OnSurface }
+func palOnSurfaceVariant() style.Color        { return paletteOf().OnSurfaceVariant }
+func palSurfaceContainerLowest() style.Color  { return paletteOf().SurfaceContainerLowest }
+func palSurfaceContainerLow() style.Color     { return paletteOf().SurfaceContainerLow }
+func palSurfaceContainer() style.Color        { return paletteOf().SurfaceContainer }
+func palSurfaceContainerHigh() style.Color    { return paletteOf().SurfaceContainerHigh }
 func palSurfaceContainerHighest() style.Color { return paletteOf().SurfaceContainerHighest }
-func palOutline() style.Color              { return paletteOf().Outline }
-func palOutlineVariant() style.Color       { return paletteOf().OutlineVariant }
-func palScrim() style.Color                { return paletteOf().Scrim }
+func palOutline() style.Color                 { return paletteOf().Outline }
+func palOutlineVariant() style.Color          { return paletteOf().OutlineVariant }
+func palScrim() style.Color                   { return paletteOf().Scrim }
 
 // themeFile is the on-disk schema: MD3 role names to hex strings, in a
 // light and a dark table.

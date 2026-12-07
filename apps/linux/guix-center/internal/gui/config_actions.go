@@ -18,9 +18,9 @@ import (
 // 就必须看到结果或原因。
 func (s *Shell) runOrReport(err error) {
 	if err != nil {
-		s.config.actionErr = err.Error()
+		s.config.actionErr.Set(err.Error())
 	} else {
-		s.config.actionErr = ""
+		s.config.actionErr.Set("")
 	}
 }
 
@@ -62,7 +62,10 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 		s.runOrReport(a.AddCatalogItem(k, options[pick], r))
 		return
 	}
-	s.landing = landingState{open: true, kind: k, result: r, options: options, pick: pick}
+	open, pickSig := s.landingSignals()
+	s.landing = landingState{open: open, kind: k, result: r, options: options, pick: pickSig}
+	pickSig.Set(pick)
+	open.Set(true)
 }
 
 func (s *Shell) removeItem(coll string, index int) {
