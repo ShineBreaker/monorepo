@@ -42,6 +42,7 @@ type configState struct {
 	listInputs      map[string]string
 	schemeDrafts    map[string]*schemeDraft
 	docEditing      map[string]bool
+	docFresh        map[string]bool // 刚进入编辑的文档行：第一帧交焦点并把光标放末尾
 	snippetOpen     bool
 	snippetColl     string
 	renameOpen      bool
@@ -629,6 +630,10 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 		})
 		if row.DoubleClicked() {
 			s.config.docEditing[editKey] = true
+			if s.config.docFresh == nil {
+				s.config.docFresh = map[string]bool{}
+			}
+			s.config.docFresh[editKey] = true
 			// 占位进入编辑时输入框从空开始，不把占位文字写进去。
 			if text == "" {
 				s.config.listInputs[key] = ""
@@ -638,7 +643,10 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 		}
 		return
 	}
-	// 编辑态：无边框输入框，Enter 提交写回注释块，Escape 放弃。
+	// 编辑态：editFrame 画出填充与边框，Escape 放弃；标题是单行 Enter 提交，
+	// 正文是散文，用软换行的多行输入框（单行框把整段压成一行、只剩一截
+	// 可见），Enter 换行、Ctrl+Enter 提交。正文内的换行在提交时折成
+	// 一行（SetCollectionDoc 的两行契约）。
 	value := s.config.listInputs[key]
 	placeholder := locales.DocTitlePlaceholder()
 	if !titleKind {
@@ -647,12 +655,27 @@ func (s *Shell) docLine(c *ui.Context, collID string, titleKind, editable bool, 
 	if titleKind && text == "" && fallback != "" {
 		placeholder = fallback
 	}
-	input := ui.TextInputBase(c, &value).FontSize(size).Placeholder(placeholder)
-	if bold {
-		input.Bold()
-	} else {
-		input.TextColor(t.TextMuted)
+	if !titleKind {
+		changed, submitted, cancelled := docBodyEditor(c, &value, placeholder, size, s.config.docFresh[editKey])
+		delete(s.config.docFresh, editKey)
+		if changed {
+			s.config.listInputs[key] = value
+		}
+		if submitted {
+			s.config.listInputs[key] = value
+			delete(s.config.docEditing, editKey)
+			s.commitDoc(collID)
+			return
+		}
+		if cancelled {
+			delete(s.config.docEditing, editKey)
+			delete(s.config.listInputs, key)
+		}
+		return
 	}
+	base := ui.TextInputBase(c, &value).FontSize(size).Placeholder(placeholder)
+	input := editFrame(c, base)
+	input.Bold()
 	if input.Changed() {
 		s.config.listInputs[key] = value
 	}
@@ -674,7 +697,7 @@ func (s *Shell) commitDoc(collID string) {
 		return
 	}
 	title := strings.TrimSpace(s.config.listInputs[collID+"#docT"])
-	body := strings.TrimSpace(s.config.listInputs[collID+"#docB"])
+	body := foldDocBody(s.config.listInputs[collID+"#docB"])
 	if err := a.SetCollectionDoc(collID, title, body); err != nil {
 		s.config.actionErr = err.Error()
 		return
@@ -683,6 +706,13 @@ func (s *Shell) commitDoc(collID string) {
 	// 提交成功后丢弃本地草稿，下一帧从模型重新取最新值。
 	delete(s.config.listInputs, collID+"#docT")
 	delete(s.config.listInputs, collID+"#docB")
+}
+
+// foldDocBody 把正文草稿折成一行：换行与连续空白合并为一个空格。
+// 文档位是「标题一行 + 正文一行」，多行正文（历史文档）在提交时
+// 规范化，展示仍靠软换行折行。
+func foldDocBody(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // commitCollectionItem 把字符串集合一项的输入写回配置文件。

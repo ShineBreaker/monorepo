@@ -6,6 +6,7 @@ package gui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -133,6 +134,26 @@ func commentEditor(c *ui.Context, draft *string) bool {
 	area := ui.TextArea(c, draft).FillWidth().Lines(3, 12)
 	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
 	return area.Shortcut(ui.Ctrl, ui.KeyEnter)
+}
+
+// docBodyEditor 是集合文档正文的行内编辑控件：软换行、随内容长高的
+// 多行文本。fresh 表示进入编辑的第一帧，这一帧交焦点并把光标移到末尾，
+// 用户双击后可以直接接着写。Ctrl+Enter 提交，Escape 放弃。
+func docBodyEditor(c *ui.Context, value *string, placeholder string, size float32, fresh bool) (changed, submitted, cancelled bool) {
+	base := ui.TextAreaBase(c, value).FillWidth().Lines(1, 12).FontSize(size)
+	area := editFrame(c, base)
+	area.TextColor(c.Theme().TextMuted).Placeholder(placeholder)
+	if fresh {
+		end := utf8.RuneCountInString(*value)
+		area.Focus()
+		area.SetTextSelection(end, end)
+	}
+	changed = area.Changed()
+	submitted = area.Shortcut(ui.Ctrl, ui.KeyEnter)
+	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
+	cancelled = area.Shortcut(0, ui.KeyEscape)
+	ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
+	return
 }
 
 // logView 是作业日志的展示状态：一个只读编辑器，内容由 syncLines 按
