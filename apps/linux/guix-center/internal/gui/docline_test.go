@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/locales"
@@ -20,9 +21,9 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	body := "网络栈围绕 nftables 接口信任模型与 age 机密动态注入。三份脚本" +
 		"（mihomo-run、nm-dispatcher-trusted-connection、nftables-reconcile）走同一条渲染流水线。"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(16).Children(func() {
-			sh.docLine(c, "net", false, true, "", body, 12, false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
+			sh.docLine("net", false, true, "", body, 12, false)
 		})
 	}, 700, 240)
 	r, ok := tt.Find(body)
@@ -73,9 +74,9 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 func TestDocBodyEnterCommits(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	body := "用来放置各种与系统安全相关的服务选项"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Padding(16).Children(func() {
-			sh.docLine(c, "net", false, true, "", body, 12, false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
+			sh.docLine("net", false, true, "", body, 12, false)
 		})
 	}, 700, 240)
 	r, ok := tt.Find(body)

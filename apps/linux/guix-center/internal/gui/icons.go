@@ -15,7 +15,8 @@ func lucide(body string) func(*ui.Context) *ui.SVG {
 		return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="` + stroke + `" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 	}
 	light, dark := svg("#45464F"), svg("#C5C6D0")
-	return func(c *ui.Context) *ui.SVG {
+	return func() *ui.SVG {
+		c := ui.Current()
 		if c.Theme().Dark {
 			return dark
 		}
@@ -68,26 +69,26 @@ var (
 
 // pluginIcon maps a plugin declaration's icon name to an icon; an unknown
 // name falls back to files, the plugin default.
-func pluginIcon(c *ui.Context, name string) *ui.SVG {
+func pluginIcon(name string) *ui.SVG {
 	switch name {
 	case "box":
-		return iconBox(c)
+		return iconBox()
 	case "server":
-		return iconServer(c)
+		return iconServer()
 	case "cpu":
-		return iconCpu(c)
+		return iconCpu()
 	case "radio":
-		return iconRadio(c)
+		return iconRadio()
 	case "disk":
-		return iconDisk(c)
+		return iconDisk()
 	case "terminal":
-		return iconTerminal(c)
+		return iconTerminal()
 	case "home":
-		return iconHome(c)
+		return iconHome()
 	case "settings":
-		return iconGear(c)
+		return iconGear()
 	case "lock":
-		return iconLock(c)
+		return iconLock()
 	}
-	return iconFiles(c)
+	return iconFiles()
 }

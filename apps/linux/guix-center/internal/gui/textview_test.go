@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,9 +70,9 @@ func TestLogPanelRendersLines(t *testing.T) {
 	sh.jobOpen = true
 	job := &JobLine{ID: "j1", Title: "check", State: "running",
 		Lines: []string{"Updating channel 'guix' from Git repository", "done"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			sh.jobPanel(c, job)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			sh.jobPanel(job)
 		})
 	}, 900, 400)
 	if !tt.HasText("check") {
@@ -108,10 +109,10 @@ func logProbe(t *testing.T, n int) (*ui.Tester, *logView, []string) {
 		lines[i] = "line " + itoa(i)
 	}
 	v.syncJob(&JobLine{ID: "j", Title: "job", State: "running", Lines: lines})
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Children(func() {
-			ui.Box(c).FillWidth().Height(220).Padding(4, 12, 4, 20).Children(func() {
-				v.view(c).Fill()
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(220), s.Padding(4, 12, 4, 20)).Children(func() {
+				v.view().Style(s.Width(s.Fill), s.Height(s.Fill))
 			})
 		})
 	}, 700, 400)
@@ -188,10 +189,10 @@ func TestLogPanelCollapses(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	job := &JobLine{ID: "j1", Title: "check", State: "done", Lines: []string{"some output"}}
 	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		sh.jobOpen = open
-		ui.Column(c).Fill().Children(func() {
-			sh.jobPanel(c, job)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			sh.jobPanel(job)
 		})
 	}, 900, 400)
 	if sh.logs == nil || sh.logs.lines != 1 {
@@ -217,8 +218,8 @@ func TestSnippetDialogEditsBuffer(t *testing.T) {
 	sh.config.snippetColl = "c#%x"
 	sh.config.snippetTitle = "x-service"
 	sh.config.snippetText = "(define-public %x 1)"
-	tt := ui.NewTester(func(c *ui.Context) {
-		sh.snippetDialog(c)
+	tt := ui.NewTester(func() {
+		sh.snippetDialog()
 	}, 900, 700)
 	if sh.config.snippetEd == nil {
 		t.Fatal("编辑器没有构造")
@@ -247,8 +248,8 @@ func TestFormatSnippetInEditor(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	sh.config.snippetOpen = true
 	sh.config.snippetText = "(define-public %x\n1)"
-	tt := ui.NewTester(func(c *ui.Context) {
-		sh.snippetDialog(c)
+	tt := ui.NewTester(func() {
+		sh.snippetDialog()
 	}, 900, 700)
 	_ = tt
 	sh.formatSnippetDraft()
@@ -268,9 +269,9 @@ func TestFormatSnippetInEditor(t *testing.T) {
 func TestPreviewViewRenders(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	col := Collection{ID: "c#%x", Title: "x"}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(700).Children(func() {
-			sh.serviceRawConfig(c, col, "无法解析", "(service x-service-type)")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(700)).Children(func() {
+			sh.serviceRawConfig(col, "无法解析", "(service x-service-type)")
 		})
 	}, 740, 300)
 	if !tt.HasText("无法解析") {
@@ -305,9 +306,9 @@ func TestSchemeFieldCommitKeys(t *testing.T) {
 	value := "one\ntwo"
 	editable := true
 	var writes []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			sh.schemeValueEditor(c, "field", value, editable, func(v string) { writes = append(writes, v) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			sh.schemeValueEditor("field", value, editable, func(v string) { writes = append(writes, v) })
 		})
 	}, 500, 200)
 	tt.ClickAt(150, 10)
@@ -347,8 +348,8 @@ func TestSchemeEditorsPreserveSourceLineEndings(t *testing.T) {
 		t.Errorf("untouched snippet = %q", got)
 	}
 	var writes []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		sh.schemeValueEditor(c, "field", source, true, func(v string) { writes = append(writes, v) })
+	tt := ui.NewTester(func() {
+		sh.schemeValueEditor("field", source, true, func(v string) { writes = append(writes, v) })
 	}, 600, 240)
 	tt.ClickAt(70, 10)
 	tt.Key(ui.Ctrl, ui.KeyEnter)

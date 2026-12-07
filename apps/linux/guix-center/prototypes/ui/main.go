@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -31,6 +32,7 @@ type gen struct {
 	Config string
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type proto struct {
 	page       string
 	typed      string
@@ -109,83 +111,104 @@ func (app *proto) load() error {
 	return nil
 }
 
-func (app *proto) view(c *ui.Context) {
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		app.side(c)
-		ui.Column(c).Fill().Padding(20).Gap(14).Children(func() {
-			ui.Text(c, fmt.Sprintf("打开耗时 %d ms · 共 %d 代 · 对比第 %d 代与第 %d 代",
-				app.openMs, len(app.gens), app.gens[app.pickA].Number, app.gens[app.pickB].Number)).
-				TextColor(c.Theme().TextMuted)
+func (app *proto) view() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		app.side()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
+			ui.Textf("打开耗时 %d ms · 共 %d 代 · 对比第 %d 代与第 %d 代",
+				app.openMs, len(app.gens), app.gens[app.pickA].Number, app.gens[app.pickB].Number).
+				Style(s.TextColor(s.Palette.TextMuted))
 			switch app.page {
 			case "ime":
-				app.ime(c)
+				app.ime()
 			case "diff":
-				app.diff(c)
+				app.diff()
 			case "code":
-				editor.View(c, app.code).Grow(1).FillWidth()
+				editor.View(app.code).Grow(1).FillWidth()
 			case "table":
-				app.table(c)
+				app.table()
 			}
 		})
 	})
 }
 
-func (app *proto) side(c *ui.Context) {
-	ui.Sidebar(c, &app.page, func() {
-		ui.SidebarItem(c, "ime", nil, "输入法测试")
-		ui.SidebarItem(c, "diff", nil, "两代对比")
-		ui.SidebarItem(c, "code", nil, "Scheme 编辑器")
-		ui.SidebarItem(c, "table", nil, "世代表格")
-	}).Width(200)
+func (app *proto) side() {
+	// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep app.page in a *ui.Signal and pass it
+	ui.Sidebar(&app.page, func() {
+		ui.SidebarItem("ime", nil, "输入法测试")
+		ui.SidebarItem("diff", nil, "两代对比")
+		ui.SidebarItem("code", nil, "Scheme 编辑器")
+		ui.SidebarItem("table", nil, "世代表格")
+	}).Style(s.Width(200))
 }
 
-func (app *proto) ime(c *ui.Context) {
-	ui.Column(c).Gap(14).Children(func() {
-		ui.Text(c, "中文输入法测试").FontSize(20).Bold()
-		ui.Text(c, "在下面两个输入框里用 fcitx5 打中文，看预编辑、候选窗位置、上屏是否正常。").TextColor(c.Theme().TextMuted)
-		ui.Form(c, func() {
-			ui.Field(c, "单行", func() { ui.TextInput(c, &app.typed) })
-			ui.Field(c, "多行", func() { ui.TextArea(c, &app.area) })
-			ui.Field(c, "开关", func() { ui.Switch(c, &app.switched) })
-		})
-		ui.Fieldset(c, "回显", func() {
-			ui.Column(c).Padding(12).Gap(6).Children(func() {
-				ui.Text(c, app.typed).FontSize(16)
-				ui.Text(c, app.area)
+func (app *proto) ime() {
+	ui.Column().Style(s.Gap(14)).Children(func() {
+		ui.Text("中文输入法测试").Style(s.FontSize(20), s.FontWeight(s.Bold))
+		ui.Text("在下面两个输入框里用 fcitx5 打中文，看预编辑、候选窗位置、上屏是否正常。").Style(s.TextColor(s.Palette.TextMuted))
+		ui.Form(func() {
+			ui.Field("单行", func() {
+				// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep app.typed in a *ui.Signal and pass it
+				ui.TextInput(&app.typed)
 			})
-		}).FillWidth()
-		ui.Text(c, "字体回退检查：简体中文 繁體字 日本語 한국어 ༼ つ ◕_◕ ༽つ — 「引号」· 省略号……").FontSize(16)
+			ui.Field("多行", func() {
+				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep app.area in a *ui.Signal and pass it
+				ui.TextArea(&app.area)
+			})
+			ui.Field("开关", func() {
+				// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep app.switched in a *ui.Signal and pass it
+				// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+				ui.Switch(&app.switched)
+			})
+		})
+		ui.Fieldset("回显", func() {
+			ui.Column().Style(s.Padding(12), s.Gap(6)).Children(func() {
+				ui.Text(app.typed).Style(s.FontSize(16))
+				ui.Text(app.area)
+			})
+		}).Style(s.Width(s.Fill))
+		ui.Text("字体回退检查：简体中文 繁體字 日本語 한국어 ༼ つ ◕_◕ ༽つ — 「引号」· 省略号……").Style(s.FontSize(16))
 	})
 }
 
-func (app *proto) diff(c *ui.Context) {
-	ui.Column(c).Gap(10).Children(func() {
+func (app *proto) diff() {
+	ui.Column().Style(s.Gap(10)).Children(func() {
 		labels := app.genLabels()
 		if app.selA == "" && len(labels) > 0 {
 			app.selA, app.selB = labels[app.pickA], labels[app.pickB]
 		}
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, "旧一代").TextColor(c.Theme().TextMuted)
-			if ui.Select(c, &app.selA, labels).Changed() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Text("旧一代").Style(s.TextColor(s.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep app.selA in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&app.selA, labels).Changed() {
 				app.pickA = indexOf(labels, app.selA)
 				app.reloadDiff()
 			}
-			ui.Text(c, "新一代").TextColor(c.Theme().TextMuted)
-			if ui.Select(c, &app.selB, labels).Changed() {
+			ui.Text("新一代").Style(s.TextColor(s.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep app.selB in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&app.selB, labels).Changed() {
 				app.pickB = indexOf(labels, app.selB)
 				app.reloadDiff()
 			}
 			split := app.diffs.Layout == editor.DiffSplit
-			if ui.Switch(c, &split).Changed() {
+			// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep split in a *ui.Signal and pass it
+			// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Switch(&split).Changed() {
 				if split {
 					app.diffs.Layout = editor.DiffSplit
 				} else {
 					app.diffs.Layout = editor.DiffUnified
 				}
 			}
-			ui.Text(c, "并排").TextColor(c.Theme().TextMuted)
+			ui.Text("并排").Style(s.TextColor(s.Palette.TextMuted))
 		})
-		editor.DiffView(c, app.diffs).Grow(1).FillWidth()
+		editor.DiffView(app.diffs).Grow(1).FillWidth()
 	})
 }
 
@@ -207,21 +230,22 @@ func (app *proto) genLabels() []string {
 	return labels
 }
 
-func (app *proto) table(c *ui.Context) {
-	ui.Text(c, "世代列表（ui.Table）").FontSize(20).Bold()
+func (app *proto) table() {
+	ui.Text("世代列表（ui.Table）").Style(s.FontSize(20), s.FontWeight(s.Bold))
 	cols := []ui.TableColumn{{Title: "代号", Width: 80}, {Title: "时间", Width: 320}, {Title: "配置文件"}}
 	app.genList.Selected = &app.pickB
-	ui.Table(c, &app.genList, cols, len(app.gens), func(row, col int) {
+	// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+	ui.Table(&app.genList, cols, len(app.gens), func(row, col int) {
 		g := app.gens[row]
 		switch col {
 		case 0:
-			ui.Text(c, fmt.Sprint(g.Number))
+			ui.Text(fmt.Sprint(g.Number))
 		case 1:
-			ui.Text(c, g.Time)
+			ui.Text(g.Time)
 		case 2:
-			ui.Text(c, g.Config)
+			ui.Text(g.Config)
 		}
-	}).Grow(1).FillWidth()
+	}).Style(s.Grow(1), s.Width(s.Fill))
 }
 
 // ---- Scheme 高亮 ----

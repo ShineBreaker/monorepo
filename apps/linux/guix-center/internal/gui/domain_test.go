@@ -116,7 +116,7 @@ func TestDomainServicesOnTheirPage(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.page, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) { sh.pageFields(c, test.page) }, 1200, 900)
+			tt := ui.NewTester(func() { sh.pageFields(test.page) }, 1200, 900)
 			if !tt.HasText(test.shown) {
 				t.Errorf("%s page lacks %q: %v", test.page, test.shown, tt.Texts())
 			}
@@ -145,7 +145,7 @@ func TestServiceOverviewFoldJumpsToOwningPage(t *testing.T) {
 		t.Run(test.domain, func(t *testing.T) {
 			sh := New(domainSource{})
 			sh.config.domainFold = map[string]bool{col.ID + "#domainfold": true}
-			tt := ui.NewTester(func(c *ui.Context) { sh.itemList(c, col, "services") }, 1200, 900)
+			tt := ui.NewTester(func() { sh.itemList(col, "services") }, 1200, 900)
 			if !tt.HasText(locales.DomainFoldTitle("3")) {
 				t.Fatalf("fold does not name all three classified entries: %v", tt.Texts())
 			}

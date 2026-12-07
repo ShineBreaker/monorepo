@@ -3,6 +3,7 @@ package gui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,9 +12,9 @@ import (
 func TestBatchSelectionFlow(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	sh.config.selected = map[string]bool{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(900).Children(func() {
-			sh.selectionOverlay(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(900)).Children(func() {
+			sh.selectionOverlay()
 		})
 	}, 940, 300)
 	// 无选中时 bar 不该被调用——这里直接渲染 bar 本身验证内容

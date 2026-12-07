@@ -7,6 +7,7 @@ package gui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -26,7 +27,7 @@ type PrivilegedAsk interface {
 }
 
 // passwordDialog draws the modal while a request is pending.
-func (s *Shell) passwordDialog(c *ui.Context) {
+func (s *Shell) passwordDialog() {
 	ask, ok := s.src.(PrivilegedAsk)
 	if !ok {
 		return
@@ -41,32 +42,37 @@ func (s *Shell) passwordDialog(c *ui.Context) {
 		return
 	}
 	s.passwordOpen = true
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.DialogBase(c, &s.passwordOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf(c).Scrim)
+
+	p := paletteOf()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.passwordOpen in a *ui.Signal and pass it
+	ui.DialogBase(&s.passwordOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf().Scrim)
 		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Text(c, locales.PasswordTitle()).Bold().FontSize(16)
+		ui.Text(locales.PasswordTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if req.Reason != "" {
-			ui.Text(c, locales.PasswordReason()).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(locales.PasswordReason()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(req.Argv) > 0 {
-			ui.Text(c, strings.Join(req.Argv, " ")).FontSize(12).TextColor(t.Warning).Wrap()
+			ui.Text(strings.Join(req.Argv, " ")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
 		}
-		ui.TextInput(c, &s.passwordText).Password().AutoFocus().FillWidth()
-		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
-			if textButton(c, locales.PasswordCancel()).Clicked() {
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.passwordText in a *ui.Signal and pass it
+		ui.TextInput(&s.passwordText).Password(true).AutoFocus().Style(style.Width(style.Fill))
+		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
+			// TODO(mygo 1.0): this handler changes s.passwordText, s.passwordOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(locales.PasswordCancel()).OnClick(func() {
 				s.passwordText = ""
 				ask.AnswerPassword(req, "")
 				s.passwordOpen = false
-			}
-			confirm := filledButton(c, locales.PasswordConfirm())
-			if confirm.Clicked() {
+			})
+			confirm := filledButton(locales.PasswordConfirm())
+			confirm.OnClick(func() {
 				pw := s.passwordText
 				s.passwordText = ""
 				ask.AnswerPassword(req, pw)
 				s.passwordOpen = false
-			}
+			})
 		})
 	})
 	if !s.passwordOpen {
@@ -86,34 +92,37 @@ type landingState struct {
 }
 
 // landingDialog 是"加到哪里"的选择对话框。
-func (s *Shell) landingDialog(c *ui.Context) {
+func (s *Shell) landingDialog() {
 	if !s.landing.open {
 		return
 	}
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.DialogBase(c, &s.landing.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf(c).Scrim)
+
+	p := paletteOf()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.landing.open in a *ui.Signal and pass it
+	ui.DialogBase(&s.landing.open, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf().Scrim)
 		panel.Width(480).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Text(c, locales.LandingTitle()).Bold().FontSize(16)
-		ui.Text(c, locales.LandingHint(s.landing.result.Name)).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		ui.Text(locales.LandingHint(s.landing.result.Name)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		// 落点清单可能很长（服务集合几十个）：限高加滚动，
 		// 不然超出的行画出面板外还点不到。
-		ui.Scroll(c).MaxHeight(420).Children(func() {
-			ui.Column(c).Gap(4).Padding(8, 0, 8, 0).Children(func() {
+		ui.ScrollView().Style(style.MaxHeight(420)).Children(func() {
+			ui.Column().Style(style.Gap(4), style.Padding(8, 0, 8, 0)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, opt := range s.landing.options {
 					pick := s.landing.pick == i
-					row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 10, 8, 10).Radius(8)
+					row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 10, 8, 10), style.Radius(8))
 					if pick {
-						row.Background(t.Accent)
+						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+						row.Background(style.Palette.Accent)
 					}
 					row.Children(func() {
-						ui.Column(c).Grow(1).Gap(1).Children(func() {
+						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
 							title := opt.Title
 							if opt.CollectionID == "" {
 								title = locales.LandingCreate(opt.Title)
 							}
-							ui.Text(c, title)
+							ui.Text(title)
 							detail := locales.LayerName(string(opt.Layer))
 							if opt.Channel != "" {
 								detail += " · " + opt.Channel
@@ -121,39 +130,44 @@ func (s *Shell) landingDialog(c *ui.Context) {
 									detail += "/" + opt.Category
 								}
 							}
-							ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
+							ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 						})
 						if pick {
-							ui.Icon(c, iconCheck(c)).FontSize(14).TextColor(t.AccentText)
+							ui.Icon(iconCheck()).Style(style.FontSize(14), style.TextColor(style.Palette.AccentText))
 						}
 					})
-					if row.Clicked() {
+					// TODO(mygo 1.0): this handler changes s.landing.pick, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					row.OnClick(func() {
 						s.landing.pick = i
-					}
+					})
 				}
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Padding(12, 0, 0, 0).Children(func() {
-			if textButton(c, locales.PasswordCancel()).Clicked() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
+			// TODO(mygo 1.0): this handler changes s.landing.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(locales.PasswordCancel()).OnClick(func() {
 				s.landing.open = false
-			}
-			if filledButton(c, locales.ActionAdd()).Disabled(s.landing.pick < 0).Clicked() {
+			})
+			filledButton(locales.ActionAdd()).Disabled(s.landing.pick < 0).OnClick(func() {
 				opt := s.landing.options[s.landing.pick]
 				if a := s.act(); a != nil {
 					s.runOrReport(a.AddCatalogItem(s.landing.kind, opt, s.landing.result))
 				}
 				s.landing.open = false
-			}
+			})
 		})
 	})
 }
 
 // rollbackDialog 在历史页确认回滚；回滚经 polkit，确认后才举手。
-func (s *Shell) rollbackDialog(c *ui.Context) {
+func (s *Shell) rollbackDialog() {
 	if !s.rollbackOpen {
 		return
 	}
-	switch ui.AlertDialog(c, &s.rollbackOpen,
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.rollbackOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&s.rollbackOpen,
 		locales.RollbackTitle(fmtInt(s.rollbackTo)),
 		locales.RollbackMessage()+"\n"+strings.Join(s.rollbackJob.Argv, " "),
 		locales.PasswordCancel(), locales.RollbackConfirm()) {
@@ -164,11 +178,14 @@ func (s *Shell) rollbackDialog(c *ui.Context) {
 
 // restoreDialog 确认恢复到编辑历史的一个点。恢复本身入链，
 // 确认框的文案就把这层可逆性说死。
-func (s *Shell) restoreDialog(c *ui.Context) {
+func (s *Shell) restoreDialog() {
 	if !s.deploy.restoreOpen {
 		return
 	}
-	switch ui.AlertDialog(c, &s.deploy.restoreOpen,
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.deploy.restoreOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&s.deploy.restoreOpen,
 		locales.RestoreTitle(),
 		locales.RestoreMessage(),
 		locales.PasswordCancel(), locales.RestoreConfirm()) {
@@ -179,11 +196,14 @@ func (s *Shell) restoreDialog(c *ui.Context) {
 
 // formatAllDialog 确认整文件格式化：这是唯一的文件级格式化入口，
 // 确认框说明重写范围与可恢复性。
-func (s *Shell) formatAllDialog(c *ui.Context) {
+func (s *Shell) formatAllDialog() {
 	if !s.formatAllOpen {
 		return
 	}
-	switch ui.AlertDialog(c, &s.formatAllOpen,
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.formatAllOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&s.formatAllOpen,
 		locales.FormatAllTitle(),
 		locales.FormatAllMessage(),
 		locales.PasswordCancel(), locales.FormatAllConfirm()) {
@@ -193,43 +213,47 @@ func (s *Shell) formatAllDialog(c *ui.Context) {
 }
 
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
-func (s *Shell) packageDialog(c *ui.Context) {
+func (s *Shell) packageDialog() {
 	if !s.config.detailOpen {
 		return
 	}
-	t := c.Theme()
-	p := paletteOf(c)
+
+	p := paletteOf()
 	name := s.config.detailPackage
 	info := s.src.PackageDetails(name)
-	ui.DialogBase(c, &s.config.detailOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf(c).Scrim)
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.config.detailOpen in a *ui.Signal and pass it
+	ui.DialogBase(&s.config.detailOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf().Scrim)
 		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if src := s.src.PackageIcon(name); src != nil {
-				ui.Image(c, src).Width(48).Height(48).Shrink(0)
+				ui.Image(src).Style(style.Width(48), style.Height(48), style.NoShrink(true))
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, name).Bold().FontSize(17).SingleLine()
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(17), style.SingleLine(true))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if info != nil && info.Synopsis != "" {
-					ui.Text(c, info.Synopsis).FontSize(12).TextColor(t.TextMuted).Wrap()
+					ui.Text(info.Synopsis).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if info == nil {
-			ui.Text(c, locales.PackageNoInfo()).FontSize(12).TextColor(t.TextMuted).Padding(12, 0, 0, 0)
+			ui.Text(locales.PackageNoInfo()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(12, 0, 0, 0))
 			return
 		}
-		ui.Column(c).Gap(6).Padding(14, 0, 0, 0).Children(func() {
+		ui.Column().Style(style.Gap(6), style.Padding(14, 0, 0, 0)).Children(func() {
 			row := func(label, value string) {
 				if value == "" {
 					return
 				}
-				ui.Row(c).FillWidth().Gap(12).Children(func() {
-					ui.Column(c).Width(96).Shrink(0).Children(func() {
-						ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+					ui.Column().Style(style.Width(96), style.NoShrink(true)).Children(func() {
+						ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					})
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, value).FontSize(12).Wrap()
+					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+						ui.Text(value).Style(style.FontSize(12))
 					})
 				})
 			}
@@ -238,8 +262,9 @@ func (s *Shell) packageDialog(c *ui.Context) {
 			row(locales.MetaLicense(), info.License)
 			row(locales.MetaHomePage(), info.HomePage)
 			row(locales.MetaLocation(), info.Location)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if info.Description != "" {
-				ui.Text(c, info.Description).FontSize(12).Wrap().Padding(6, 0, 0, 0)
+				ui.Text(info.Description).Style(style.FontSize(12), style.Padding(6, 0, 0, 0))
 			}
 			if len(info.Inputs) > 0 {
 				row(locales.MetaInputs(), itoa(len(info.Inputs)))
@@ -251,42 +276,52 @@ func (s *Shell) packageDialog(c *ui.Context) {
 // registerDialog 把选中条目所在的未注册集合写进一本说明书：顶部选
 // 模块，每行一个集合，标题行内编辑，服务集合可选领域。应用时走
 // config 层的最小字节插入；失败留在对话框里显示。
-func (s *Shell) registerDialog(c *ui.Context) {
+func (s *Shell) registerDialog() {
 	if !s.config.registerOpen {
 		return
 	}
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.DialogBase(c, &s.config.registerOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf(c).Scrim)
+
+	p := paletteOf()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.config.registerOpen in a *ui.Signal and pass it
+	ui.DialogBase(&s.config.registerOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf().Scrim)
 		panel.Width(680).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, locales.BatchRegister()).Bold().FontSize(15)
-			ui.Row(c).Grow(1)
-			if textButton(c, locales.ActionCancel()).Clicked() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+			ui.Text(locales.BatchRegister()).Style(style.FontWeight(style.Bold), style.FontSize(15))
+			ui.Row().Style(style.Grow(1))
+			// TODO(mygo 1.0): this handler changes s.config.registerOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.registerOpen = false
-			}
-			if filledButton(c, locales.ActionSnippetApply()).Clicked() {
+			})
+			filledButton(locales.ActionSnippetApply()).OnClick(func() {
 				s.registerSelected()
+			})
+		})
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(locales.BatchRegisterHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep s.config.registerModule in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if ui.Select(&s.config.registerModule, s.registerTargets()).Changed() {
 			}
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, locales.BatchRegisterHint()).FontSize(12).TextColor(t.TextMuted)
-			if ui.Select(c, &s.config.registerModule, s.registerTargets()).Changed() {
-			}
-		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.config.registerErr != "" {
-			ui.Text(c, s.config.registerErr).FontSize(12).TextColor(t.Danger).Wrap()
+			ui.Text(s.config.registerErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).Gap(8).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, id := range s.config.registerColls {
 					rowID := id
-					ui.Column(c).FillWidth().Padding(10).Radius(12).Border(1, p.OutlineVariant).Gap(6).Children(func() {
-						ui.Text(c, rowID).FontSize(11).Font("monospace").TextColor(t.TextMuted).Wrap()
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(12), style.BorderWidth(1), style.BorderColor(p.OutlineVariant), style.Gap(6)).Children(func() {
+						ui.Text(rowID).Style(style.FontSize(11), style.Font("monospace"), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 							title := s.config.registerTitles[rowID]
-							input := ui.TextInput(c, &title).Grow(1).MinWidth(0)
+							// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep title in a *ui.Signal and pass it
+							input := ui.TextInput(&title).Style(style.Grow(1), style.MinWidth(0))
+							// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 							if input.Changed() {
 								s.config.registerTitles[rowID] = title
 							}
@@ -307,7 +342,9 @@ func (s *Shell) registerDialog(c *ui.Context) {
 								if pick == "" {
 									pick = labels[0]
 								}
-								if ui.Select(c, &pick, labels).Changed() {
+								// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep pick in a *ui.Signal and pass it
+								// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+								if ui.Select(&pick, labels).Changed() {
 									if pick == labels[0] {
 										s.config.registerDomains[rowID] = ""
 									} else {
@@ -346,40 +383,43 @@ func (s *Shell) snippetDraft() string {
 // 自动缩进都是编辑器自带；工具栏的「格式化」用 read-print 派格式化器
 // 规整整段文本。应用时整段替换原 define，校验在 config 层；失败留在
 // 对话框里显示。
-func (s *Shell) snippetDialog(c *ui.Context) {
+func (s *Shell) snippetDialog() {
 	if !s.config.snippetOpen {
 		s.config.snippetEd = nil
 		return
 	}
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.DialogBase(c, &s.config.snippetOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf(c).Scrim)
+
+	p := paletteOf()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.config.snippetOpen in a *ui.Signal and pass it
+	ui.DialogBase(&s.config.snippetOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(paletteOf().Scrim)
 		panel.Width(760).Height(620).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, s.config.snippetTitle).Bold().FontSize(15)
-			ui.Row(c).Grow(1)
-			if textButton(c, locales.ActionFormat()).Clicked() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+			ui.Text(s.config.snippetTitle).Style(style.FontWeight(style.Bold), style.FontSize(15))
+			ui.Row().Style(style.Grow(1))
+			textButton(locales.ActionFormat()).OnClick(func() {
 				s.formatSnippetDraft()
-			}
-			if textButton(c, locales.ActionCancel()).Clicked() {
+			})
+			// TODO(mygo 1.0): this handler changes s.config.snippetOpen, s.config.snippetEd, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.snippetOpen = false
 				s.config.snippetEd = nil
-			}
-			if filledButton(c, locales.ActionSnippetApply()).Clicked() {
+			})
+			filledButton(locales.ActionSnippetApply()).OnClick(func() {
 				s.applySnippet()
-			}
+			})
 		})
 		hint := locales.SnippetHint()
 		if s.config.snippetField != "" {
 			hint = locales.SnippetFieldHint()
 		}
-		ui.Text(c, hint).FontSize(11).TextColor(t.TextMuted).Wrap()
+		ui.Text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.config.snippetErr != "" {
-			ui.Text(c, locales.SnippetInvalid()+"："+s.config.snippetErr).FontSize(12).TextColor(t.Danger).Wrap()
+			ui.Text(locales.SnippetInvalid()+"："+s.config.snippetErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
-		ui.Box(c).Fill().Padding(4, 0, 0, 0).Children(func() {
-			editor.View(c, s.snippetEditor()).Fill()
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(4, 0, 0, 0)).Children(func() {
+			editor.View(s.snippetEditor()).Fill()
 		})
 	})
 }
@@ -441,11 +481,14 @@ func (s *Shell) applySnippet() {
 // 改名检测退化为普通替换。
 // renameDialog 确认 define 改名：片段里的名字与原名不同时弹出，
 // 说明所有引用会被同步重写。
-func (s *Shell) renameDialog(c *ui.Context) {
+func (s *Shell) renameDialog() {
 	if !s.config.renameOpen {
 		return
 	}
-	switch ui.AlertDialog(c, &s.config.renameOpen,
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.config.renameOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&s.config.renameOpen,
 		locales.RenameTitle(s.config.renameOld, s.config.renameNew),
 		locales.RenameMessage(),
 		locales.PasswordCancel(), locales.RenameConfirm()) {
@@ -465,7 +508,7 @@ func (s *Shell) renameDialog(c *ui.Context) {
 
 // gitInitDialog 在非 git 仓库打开后提示一次：编辑历史依赖 git 快照链，
 // 初始化是用户点头的动作，程序不擅自执行。「暂不」本会话内不再问。
-func (s *Shell) gitInitDialog(c *ui.Context) {
+func (s *Shell) gitInitDialog() {
 	if s.gitInitDismissed {
 		return
 	}
@@ -474,7 +517,10 @@ func (s *Shell) gitInitDialog(c *ui.Context) {
 		return
 	}
 	open := true
-	switch ui.AlertDialog(c, &open,
+	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	switch ui.AlertDialog(&open,
 		locales.GitInitTitle(),
 		locales.GitInitMessage(),
 		locales.GitInitLater(), locales.GitInitConfirm()) {

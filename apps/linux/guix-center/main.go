@@ -13,6 +13,7 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
@@ -42,9 +43,9 @@ func main() {
 			MinWidth:  900,
 			MinHeight: 600,
 			StateKey:  "main",
-			Content: ui.View(func(c *ui.Context) {
-				ui.Themed(c, themes.Theme()).Fill().Children(func() {
-					shell.View(c)
+			Content: ui.View(func() {
+				ui.Themed(themes.Theme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					shell.View()
 				})
 			}),
 		})

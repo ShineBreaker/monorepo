@@ -7,6 +7,7 @@ package gui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,15 +16,16 @@ import (
 // box and stay clickable.
 func TestRowButtonsVisible(t *testing.T) {
 	clicked := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).FillWidth().Padding(10).Children(func() {
-			ui.Column(c).Grow(1).Children(func() { ui.Text(c, "row title") })
-			if tonalButton(c, "配置").Clicked() {
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(10)).Children(func() {
+			ui.Column().Style(s.Grow(1)).Children(func() { ui.Text("row title") })
+			// TODO(mygo 1.0): this handler changes clicked, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			tonalButton("配置").OnClick(func() {
 				clicked = "配置"
-			}
-			if dangerTextButton(c, "移除").Clicked() {
+			})
+			dangerTextButton("移除").OnClick(func() {
 				clicked = "移除"
-			}
+			})
 		})
 	}, 400, 120)
 	for _, label := range []string{"配置", "移除"} {
@@ -45,11 +47,11 @@ func TestRowButtonsVisible(t *testing.T) {
 // helpers use Button/PrimaryButton for their intrinsic size and faces, but
 // the base widget is not the cause of the missing row actions.
 func TestButtonBaseInRowLayout(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).FillWidth().Padding(10).Children(func() {
-			ui.Column(c).Grow(1).Children(func() { ui.Text(c, "row title") })
-			ui.ButtonBase(c).Padding(6, 12).Radius(8).Background(ui.Hex("#DAE2FF")).Children(func() {
-				ui.Text(c, "base action")
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(10)).Children(func() {
+			ui.Column().Style(s.Grow(1)).Children(func() { ui.Text("row title") })
+			ui.ButtonBase().Style(s.Padding(6, 12), s.Radius(8), s.Background(s.Hex("#DAE2FF"))).Children(func() {
+				ui.Text("base action")
 			})
 		})
 	}, 400, 120)

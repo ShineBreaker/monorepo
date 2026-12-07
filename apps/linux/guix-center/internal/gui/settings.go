@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
@@ -17,7 +18,7 @@ import (
 )
 
 // pageSettings: the repository path, elevation, landing, generations.
-func (s *Shell) pageSettings(c *ui.Context) {
+func (s *Shell) pageSettings() {
 	st := s.src.Settings()
 	elev := locales.ElevationName(st.Elevation)
 	lang := st.Language
@@ -26,86 +27,112 @@ func (s *Shell) pageSettings(c *ui.Context) {
 	} else if lang == "en" {
 		lang = "English"
 	}
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			card(c, locales.SectionRepo(), locales.SectionRepoHint(), func() {
-				ui.Form(c, func() {
-					ui.Field(c, locales.FieldRepoPath(), func() {
-						if ui.TextInput(c, &st.RepoPath).FillWidth().Changed() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
+			card(locales.SectionRepo(), locales.SectionRepoHint(), func() {
+				ui.Form(func() {
+					ui.Field(locales.FieldRepoPath(), func() {
+						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep st.RepoPath in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.TextInput(&st.RepoPath).Style(style.Width(style.Fill)).Changed() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = st.RepoPath; return cur })
 						}
 					})
-					if textButton(c, locales.ActionOpenRepo()).Clicked() {
+					textButton(locales.ActionOpenRepo()).OnClick(func() {
 						s.openRepo()
-					}
+					})
 				})
 			})
-			card(c, locales.SectionElevation(), locales.SectionElevationHint(), func() {
-				ui.Form(c, func() {
-					ui.Field(c, locales.FieldElevation(), func() {
-						if ui.Select(c, &elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).Changed() {
+			card(locales.SectionElevation(), locales.SectionElevationHint(), func() {
+				ui.Form(func() {
+					ui.Field(locales.FieldElevation(), func() {
+						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep elev in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.Select(&elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).Changed() {
 							s.setElevation(elev)
 						}
 					})
 					noAsk := st.LandingWithoutAsk
-					ui.Field(c, locales.FieldLandingNoAsk(), func() {
-						if ui.Switch(c, &noAsk).Changed() {
+					ui.Field(locales.FieldLandingNoAsk(), func() {
+						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep noAsk in a *ui.Signal and pass it
+						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.Switch(&noAsk).Changed() {
 							s.setLandingWithoutAsk(noAsk)
 						}
 					}).Description(locales.FieldLandingNoAskHint())
 				})
 			})
-			card(c, locales.SectionPipeline(), locales.SectionPipelineHint(), func() {
-				ui.Form(c, func() {
-					ui.Field(c, locales.FieldKeepGenerations(), func() {
+			card(locales.SectionPipeline(), locales.SectionPipelineHint(), func() {
+				ui.Form(func() {
+					ui.Field(locales.FieldKeepGenerations(), func() {
 						v := float64(st.KeepGenerations)
-						if ui.NumberInput(c, &v, 0, 50, 1).Changed() {
+						// TODO(mygo 1.0): ui.NumberInput takes a signal in 1.0, not a pointer: keep v in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.NumberInput(&v, 0, 50, 1).Changed() {
 							s.setKeepGenerations(int(v))
 						}
 					}).Description(locales.FieldKeepGenerationsHint())
-					ui.Field(c, locales.FieldSystemFlags(), func() {
-						if ui.TextInput(c, &st.SystemFlags).FillWidth().Changed() {
+					ui.Field(locales.FieldSystemFlags(), func() {
+						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep st.SystemFlags in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.TextInput(&st.SystemFlags).Style(style.Width(style.Fill)).Changed() {
 							s.setSystemFlags(st.SystemFlags)
 						}
 					}).Description(locales.FieldSystemFlagsHint())
 					autoFmt := st.AutoFormat
-					ui.Field(c, locales.FieldAutoFormat(), func() {
-						if ui.Switch(c, &autoFmt).Changed() {
+					ui.Field(locales.FieldAutoFormat(), func() {
+						// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep autoFmt in a *ui.Signal and pass it
+						// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.Switch(&autoFmt).Changed() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt; return cur })
 						}
 					}).Description(locales.FieldAutoFormatHint())
 				})
 			})
-			card(c, locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {
-				ui.Form(c, func() {
+			card(locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {
+				ui.Form(func() {
 					mode := locales.AppearanceName(st.Appearance)
 					if st.Appearance == "" {
 						mode = locales.AppearanceName("system")
 					}
-					ui.Field(c, locales.FieldAppearance(), func() {
-						if ui.Select(c, &mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).Changed() {
+					ui.Field(locales.FieldAppearance(), func() {
+						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep mode in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.Select(&mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).Changed() {
 							s.setAppearance(mode)
 						}
 					}).Description(locales.FieldAppearanceHint())
 				})
 			})
-			card(c, locales.SectionLanguage(), "", func() {
-				ui.Form(c, func() {
-					ui.Field(c, locales.FieldLanguage(), func() {
-						if ui.Select(c, &lang, []string{"简体中文", "English"}).Changed() {
+			card(locales.SectionLanguage(), "", func() {
+				ui.Form(func() {
+					ui.Field(locales.FieldLanguage(), func() {
+						// TODO(mygo 1.0): ui.Select takes a signal in 1.0, not a pointer: keep lang in a *ui.Signal and pass it
+						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						if ui.Select(&lang, []string{"简体中文", "English"}).Changed() {
 							s.setLanguage(lang)
 						}
 					})
 				})
 			})
-			card(c, locales.SectionAbout(), "", func() {
-				kv(c, locales.ColName(), locales.AppName())
+			card(locales.SectionAbout(), "", func() {
+				kv(locales.ColName(), locales.AppName())
 				if version := mygo.App.Version(); version != "" {
-					kv(c, locales.ColVersion(), version)
+					kv(locales.ColVersion(), version)
 				}
-				kv(c, locales.ColLicense(), "MIT")
+				kv(locales.ColLicense(), "MIT")
 			})
-			ui.Column(c).Height(20)
+			ui.Column().Style(style.Height(20))
 		})
 	})
 }
@@ -206,55 +233,57 @@ func (s *Shell) setLanguage(name string) {
 
 // pageFirstRun is the onboarding page shown while no repository is open:
 // create one at the default or a chosen path, or open an existing one.
-func (s *Shell) pageFirstRun(c *ui.Context) {
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Padding(pagePadding).Gap(cardGap).Children(func() {
-			card(c, locales.FirstRunTitle(), locales.FirstRunHint(), func() {
+func (s *Shell) pageFirstRun() {
+	p := paletteOf()
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
+			card(locales.FirstRunTitle(), locales.FirstRunHint(), func() {
 				st := s.src.Settings()
-				ui.Column(c).Gap(12).Children(func() {
+				ui.Column().Style(style.Gap(12)).Children(func() {
 					// 打开已有仓库：路径用系统目录选择器挑，不手输。
-					ui.Text(c, locales.FirstRunOpen()).Bold()
-					ui.Text(c, locales.FirstRunOpenHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(locales.FirstRunOpen()).Style(style.FontWeight(style.Bold))
+					ui.Text(locales.FirstRunOpenHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if st.RepoPath != "" {
-							ui.Text(c, st.RepoPath).FontSize(12).Grow(1).MinWidth(0).SingleLine()
+							ui.Text(st.RepoPath).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 						} else {
-							ui.Row(c).Grow(1)
+							ui.Row().Style(style.Grow(1))
 						}
-						if tonalButton(c, locales.ActionBrowse()).Clicked() {
+						tonalButton(locales.ActionBrowse()).OnClick(func() {
 							s.browseDirectory(func(path string) {
 								s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
 							})
-						}
-						if filledButton(c, locales.ActionOpenThis()).Disabled(st.RepoPath == "").Clicked() {
+						})
+						filledButton(locales.ActionOpenThis()).Disabled(st.RepoPath == "").OnClick(func() {
 							s.openRepo()
-						}
+						})
 					})
-					ui.Divider(c)
+					ui.Divider()
 					// 创建新仓库：默认 ~/.local/share/guix-center/configs。
-					ui.Text(c, locales.FirstRunCreate()).Bold()
-					ui.Text(c, locales.FirstRunCreateHint()).FontSize(12).TextColor(t.TextMuted).Wrap()
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(locales.FirstRunCreate()).Style(style.FontWeight(style.Bold))
+					ui.Text(locales.FirstRunCreateHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						target := s.config.newRepoPath
 						if target == "" {
 							target = defaultNewRepoPath()
 						}
-						ui.Text(c, target).FontSize(12).TextColor(p.OnSurfaceVariant).Grow(1).MinWidth(0).SingleLine()
-						if tonalButton(c, locales.ActionBrowse()).Clicked() {
+						// TODO(mygo 1.0): .TextColor(p.OnSurfaceVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(target).Style(style.FontSize(12), style.TextColor(p.OnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						tonalButton(locales.ActionBrowse()).OnClick(func() {
 							s.browseDirectory(func(path string) { s.config.newRepoPath = path })
-						}
-						if filledButton(c, locales.ActionCreateAndOpen()).Clicked() {
+						})
+						filledButton(locales.ActionCreateAndOpen()).OnClick(func() {
 							s.createRepo()
-						}
+						})
 					})
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if s.lastErr != nil {
-						ui.Text(c, s.lastErr.Error()).FontSize(12).TextColor(t.Danger).Wrap()
+						ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 					}
 				})
 			})
-			ui.Column(c).Height(20)
+			ui.Column().Style(style.Height(20))
 		})
 	})
 }

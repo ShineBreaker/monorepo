@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
@@ -27,6 +28,7 @@ type channelSearch struct {
 	err       error
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type deployState struct {
 	channels        channelSearch
 	tab             string // current, history, channels, maintenance
@@ -61,12 +63,12 @@ func deployTabPath(tab string) string {
 }
 
 // pageDeploy draws the tab bar and the chosen tab.
-func (s *Shell) pageDeploy(c *ui.Context, tab string) {
+func (s *Shell) pageDeploy(tab string) {
 	s.deploy.tab = tab
 	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
 	overview := s.src.Overview()
 	if overview.RepoPath == "" {
-		s.pageFirstRun(c)
+		s.pageFirstRun()
 		return
 	}
 	chosen := 0
@@ -77,106 +79,107 @@ func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 			chosen = i
 		}
 	}
-	ui.Column(c).Fill().Padding(pagePadding, pagePadding, 0, pagePadding).Gap(cardGap).Children(func() {
-		ui.Tabs(c, &chosen, labels...).OnChange(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
+		// TODO(mygo 1.0): ui.Tabs takes a signal in 1.0, not a pointer: keep chosen in a *ui.Signal and pass it
+		ui.Tabs(&chosen, labels...).OnChange(func() {
 			s.router.Push(deployTabPath(deployTabs[chosen].id))
 		})
 		switch tab {
 		case "history":
-			s.tabHistory(c)
+			s.tabHistory()
 		case "channels":
-			s.tabChannels(c)
+			s.tabChannels()
 		case "maintenance":
-			s.tabMaintenance(c, overview)
+			s.tabMaintenance(overview)
 		default:
-			s.tabCurrent(c, overview)
+			s.tabCurrent(overview)
 		}
 	})
 }
 
 // tabCurrent: the hero card, four stat tiles, recent jobs.
-func (s *Shell) tabCurrent(c *ui.Context, ov Overview) {
-	t := c.Theme()
+func (s *Shell) tabCurrent(ov Overview) {
 	now := time.Now()
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
-			s.issuesCard(c)
-			card(c, "", "", func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(20).Children(func() {
-					ui.Column(c).Gap(4).Children(func() {
-						ui.Text(c, locales.SystemGeneration(ov.SystemNumber)).FontSize(26).Bold()
-						ui.Text(c, ov.SystemTime.Format("2006-01-02 15:04")).FontSize(13).TextColor(t.TextMuted)
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			s.issuesCard()
+			card("", "", func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(20)).Children(func() {
+					ui.Column().Style(style.Gap(4)).Children(func() {
+						ui.Text(locales.SystemGeneration(ov.SystemNumber)).Style(style.FontSize(26), style.FontWeight(style.Bold))
+						ui.Text(ov.SystemTime.Format("2006-01-02 15:04")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 						if ov.SystemLabel != "" {
-							ui.Text(c, ov.SystemLabel).FontSize(13).TextColor(t.TextMuted).SingleLine()
+							ui.Text(ov.SystemLabel).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 						}
-						ui.Text(c, locales.HomeGeneration(ov.HomeNumber)).FontSize(13)
+						ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(style.FontSize(13))
 					})
-					ui.Column(c).Gap(8).AlignItems(ui.End).Children(func() {
-						if filledButton(c, locales.ActionApply()).FontSize(15).Padding(10, 22, 10, 22).Clicked() {
+					ui.Column().Style(style.Gap(8), style.Align(style.End)).Children(func() {
+						filledButton(locales.ActionApply()).Style(style.FontSize(15), style.Padding(10, 22, 10, 22)).OnClick(func() {
 							s.openApply(false)
-						}
-						ui.Text(c, locales.ApplyHint(ov.PendingCount)).FontSize(12).TextColor(t.TextMuted)
-						if tonalButton(c, locales.ActionApplyHome()).Clicked() {
+						})
+						ui.Text(locales.ApplyHint(ov.PendingCount)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						tonalButton(locales.ActionApplyHome()).OnClick(func() {
 							s.openApply(true)
-						}
+						})
 					})
 				})
 			})
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Stretch)).Children(func() {
 				lockNote := ""
 				if ov.ChannelLocked != "" {
 					lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
 				}
-				statTile(c, iconGit(c), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
-				statTile(c, iconDisk(c), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
-				statTile(c, iconFiles(c), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
-				statTile(c, iconLock(c), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
+				statTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
+				statTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
+				statTile(iconFiles(), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
+				statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
 			})
-			sectionTitle(c, locales.SectionRecentJobs())
+			sectionTitle(locales.SectionRecentJobs())
 			if len(ov.Jobs) == 0 {
-				card(c, "", "", func() { desc(c, locales.NoJobs()) })
+				card("", "", func() { desc(locales.NoJobs()) })
 			}
 			for _, j := range ov.Jobs {
-				card(c, j.Title, relativeTime(j.When, now), func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				card(j.Title, relativeTime(j.When, now), func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						switch j.State {
 						case "done":
-							chip(c, locales.JobDone(), "ok")
+							chip(locales.JobDone(), "ok")
 						case "failed":
-							chip(c, locales.JobFailed(), "danger")
+							chip(locales.JobFailed(), "danger")
 						case "running":
-							chip(c, locales.JobRunning(), "accent")
+							chip(locales.JobRunning(), "accent")
 						default:
-							chip(c, locales.JobCancelled(), "")
+							chip(locales.JobCancelled(), "")
 						}
-						ui.Text(c, j.Detail).FontSize(13).TextColor(t.TextMuted).SingleLine()
+						ui.Text(j.Detail).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 				})
 			}
-			ui.Column(c).Height(20)
+			ui.Column().Style(style.Height(20))
 		})
 	})
 }
 
 // issuesCard 列出模型加载时发现的问题（坏说明书、gitignore 建议等）。
 // 没有问题时不渲染。
-func (s *Shell) issuesCard(c *ui.Context) {
+func (s *Shell) issuesCard() {
 	issues := s.src.Issues()
 	if len(issues) == 0 {
 		return
 	}
-	t := c.Theme()
-	card(c, locales.IssuesTitle(itoa(len(issues))), "", func() {
+
+	card(locales.IssuesTitle(itoa(len(issues))), "", func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, iss := range issues {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(3, 0, 3, 0).Children(func() {
-				ui.Icon(c, iconAlert(c)).FontSize(14).TextColor(t.Warning)
-				ui.Column(c).Grow(1).Gap(1).Children(func() {
-					ui.Text(c, iss.Message).FontSize(13).Wrap()
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(3, 0, 3, 0)).Children(func() {
+				ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Warning))
+				ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+					ui.Text(iss.Message).Style(style.FontSize(13))
 					loc := iss.File
 					if iss.Line > 0 {
 						loc = locales.IssueLocation(iss.File, itoa(iss.Line))
 					}
-					ui.Text(c, loc).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					ui.Text(loc).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				})
 			})
 		}
@@ -219,7 +222,7 @@ func (s *Shell) compare(layer guixstate.Layer) {
 }
 
 // tabHistory: two layers, a table, compare and roll back.
-func (s *Shell) tabHistory(c *ui.Context) {
+func (s *Shell) tabHistory() {
 	layer := guixstate.System
 	if s.deploy.historyLayer == 1 {
 		layer = guixstate.Home
@@ -232,82 +235,88 @@ func (s *Shell) tabHistory(c *ui.Context) {
 			break
 		}
 	}
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Grow(1).FillWidth().Gap(12).Children(func() {
-			s.editHistoryCard(c)
-			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Tabs(c, &s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() { s.deploy.clearHistorySelection() })
-				ui.Row(c).Grow(1)
-				if tonalButton(c, locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).Clicked() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(12)).Children(func() {
+			s.editHistoryCard()
+			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+				// TODO(mygo 1.0): ui.Tabs takes a signal in 1.0, not a pointer: keep s.deploy.historyLayer in a *ui.Signal and pass it
+				ui.Tabs(&s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() { s.deploy.clearHistorySelection() })
+				ui.Row().Style(style.Grow(1))
+				tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
 					s.compare(layer)
-				}
+				})
 				canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
-				if tonalButton(c, locales.ActionRollback()).Disabled(!canSwitch).Clicked() {
+				tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
 					s.rollback(layer, s.deploy.selected[0])
-				}
+				})
 			})
 			if len(rows) == 0 {
-				emptyState(c, iconClock(c), locales.NoGenerations(), "")
+				emptyState(iconClock(), locales.NoGenerations(), "")
 				return
 			}
-			ui.Table(c, &s.deploy.history, cols, len(rows), func(row, col int) {
+			// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+			ui.Table(&s.deploy.history, cols, len(rows), func(row, col int) {
 				r := rows[row]
 				switch col {
 				case 0:
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						checked := slices.Contains(s.deploy.selected, r.Number)
-						ui.Checkbox(c, &checked, itoa(r.Number)).Disabled(!checked && len(s.deploy.selected) >= 2).OnClick(func() {
+						// TODO(mygo 1.0): ui.Checkbox takes a signal in 1.0, not a pointer: keep checked in a *ui.Signal and pass it
+						ui.Checkbox(&checked, itoa(r.Number)).Disabled(!checked && len(s.deploy.selected) >= 2).OnClick(func() {
 							s.deploy.toggleGeneration(r.Number)
 						})
 						if r.Current {
-							chip(c, locales.GenCurrent(), "accent")
+							chip(locales.GenCurrent(), "accent")
 						}
 					})
 				case 1:
-					ui.Text(c, r.Time.Format("2006-01-02 15:04:05"))
+					ui.Text(r.Time.Format("2006-01-02 15:04:05"))
 				case 2:
-					ui.Text(c, r.Label).SingleLine()
+					ui.Text(r.Label).Style(style.SingleLine(true))
 				case 3:
-					ui.Text(c, r.Channels).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
+					ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				}
-			}).FillWidth().MinHeight(160)
+			}).Style(style.Width(style.Fill), style.MinHeight(160))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pair := s.deploy.comparison; pair != nil {
-				ui.Box(c).FillWidth().Height(360).Children(func() {
-					s.diffView(c, *pair)
+				ui.Box().Style(style.Width(style.Fill), style.Height(360)).Children(func() {
+					s.diffView(*pair)
 				})
 			}
-			desc(c, locales.HistoryHint())
+			desc(locales.HistoryHint())
 		})
 	})
 }
 
 // editHistoryCard 是编辑历史区：快照链逐条列出，每条可恢复。
 // 恢复走确认框；恢复本身入链，误恢复可以再恢复回来。
-func (s *Shell) editHistoryCard(c *ui.Context) {
-	t := c.Theme()
+func (s *Shell) editHistoryCard() {
 	snaps, err := s.src.Snapshots()
-	sectionTitle(c, locales.SectionEditHistory())
-	desc(c, locales.EditHistoryHint())
+	sectionTitle(locales.SectionEditHistory())
+	desc(locales.EditHistoryHint())
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if err != nil {
-		card(c, "", "", func() {
-			ui.Text(c, locales.EditHistoryError()+": "+err.Error()).FontSize(13).TextColor(t.TextMuted)
+		card("", "", func() {
+			ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.deploy.restoreErr != nil {
-		card(c, "", "", func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, s.deploy.restoreErr.Error()).FontSize(13).TextColor(t.Danger).Wrap()
+		card("", "", func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.Danger))
 				})
-				if textButton(c, "×").Clicked() {
+				// TODO(mygo 1.0): this handler changes s.deploy.restoreErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				textButton("×").OnClick(func() {
 					s.deploy.restoreErr = nil
-				}
+				})
 			})
 		})
 	}
 	if len(snaps) == 0 {
-		emptyState(c, iconClock(c), locales.NoEditHistory(), locales.NoEditHistoryHint())
+		emptyState(iconClock(), locales.NoEditHistory(), locales.NoEditHistoryHint())
 		return
 	}
 	const shown = 50
@@ -315,44 +324,50 @@ func (s *Shell) editHistoryCard(c *ui.Context) {
 	if count > shown {
 		count = shown
 	}
-	card(c, "", "", func() {
-		ui.Column(c).FillWidth().Children(func() {
+	card("", "", func() {
+		ui.Column().Style(style.Width(style.Fill)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i := 0; i < count; i++ {
 				sn := snaps[i]
 				hash := sn.Hash
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(6, 4, 6, 4).Children(func() {
-					ui.Text(c, sn.When.Format("01-02 15:04")).FontSize(12).TextColor(t.TextMuted).Width(90)
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, sn.Subject).FontSize(13).SingleLine()
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(6, 4, 6, 4)).Children(func() {
+					ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(90))
+					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+						ui.Text(sn.Subject).Style(style.FontSize(13), style.SingleLine(true))
 					})
-					if tonalButton(c, locales.ActionRestore()).Clicked() {
+					// TODO(mygo 1.0): this handler changes s.deploy.restoreHash, s.deploy.restoreOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					tonalButton(locales.ActionRestore()).OnClick(func() {
 						s.deploy.restoreHash = hash
 						s.deploy.restoreOpen = true
-					}
+					})
 				})
 				if i < count-1 {
-					ui.Divider(c)
+					ui.Divider()
 				}
 			}
 		})
 	})
 	if len(snaps) > shown {
-		desc(c, itoa(len(snaps)-shown)+" 条更早的记录未显示")
+		desc(itoa(len(snaps)-shown) + " 条更早的记录未显示")
 	}
 }
 
 // tabChannels: the channels table and the two actions.
-func (s *Shell) channelDirectory(c *ui.Context) {
+func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
-	card(c, locales.DiscoverChannels(), "", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			input := ui.TextInput(c, &state.query).Grow(1)
+	card(locales.DiscoverChannels(), "", func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep state.query in a *ui.Signal and pass it
+			input := ui.TextInput(&state.query).Style(style.Grow(1))
 			query := strings.TrimSpace(state.query)
 			disabled := state.busy || query == ""
-			search := tonalButton(c, locales.ActionSearch()).Disabled(disabled)
+			search := tonalButton(locales.ActionSearch()).Disabled(disabled)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.busy {
-				ui.Spinner(c)
+				ui.Spinner()
 			}
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if (input.Submitted() || search.Clicked()) && !disabled {
 				state.submitted, state.busy, state.matches, state.err = query, true, nil, nil
 				src := s.src
@@ -366,23 +381,25 @@ func (s *Shell) channelDirectory(c *ui.Context) {
 			return
 		}
 		if state.err != nil {
-			desc(c, state.err.Error())
+			desc(state.err.Error())
 			return
 		}
 		if len(state.matches) == 0 {
-			desc(c, locales.ChannelSearchEmpty())
+			desc(locales.ChannelSearchEmpty())
 			return
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, hit := range state.matches {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Children(func() {
-					ui.Text(c, hit.Name).Bold()
-					desc(c, hit.URL+"  "+hit.Branch)
-					desc(c, locales.KindName("packages")+" "+fmtInt(hit.PackagesCount)+" · "+locales.KindName("services")+" "+fmtInt(hit.ServicesCount))
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1)).Children(func() {
+					ui.Text(hit.Name).Style(style.FontWeight(style.Bold))
+					desc(hit.URL + "  " + hit.Branch)
+					desc(locales.KindName("packages") + " " + fmtInt(hit.PackagesCount) + " · " + locales.KindName("services") + " " + fmtInt(hit.ServicesCount))
 				})
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 				if s.src.HasChannel(hit.Name) {
-					chip(c, locales.CatalogAdded(), "ok")
-				} else if filledButton(c, locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").Clicked() {
+					chip(locales.CatalogAdded(), "ok")
+				} else if filledButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").Clicked() {
 					if a := s.act(); a != nil {
 						s.runOrReport(a.AddChannel(hit.SubscriptionSnippet))
 					}
@@ -392,73 +409,76 @@ func (s *Shell) channelDirectory(c *ui.Context) {
 	})
 }
 
-func (s *Shell) tabChannels(c *ui.Context) {
+func (s *Shell) tabChannels() {
 	rows := s.src.Channels()
 	cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if filledButton(c, locales.ActionPull()).Clicked() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				filledButton(locales.ActionPull()).OnClick(func() {
 					s.pull()
-				}
-				if tonalButton(c, locales.ActionLockChannels()).Clicked() {
+				})
+				tonalButton(locales.ActionLockChannels()).OnClick(func() {
 					s.lockChannels()
-				}
-				ui.Row(c).Grow(1)
-				desc(c, locales.ChannelsHint())
+				})
+				ui.Row().Style(style.Grow(1))
+				desc(locales.ChannelsHint())
 			})
-			s.channelDirectory(c)
+			s.channelDirectory()
 			if len(rows) == 0 {
-				emptyState(c, iconRadio(c), locales.NoChannels(), locales.NoChannelsHint())
+				emptyState(iconRadio(), locales.NoChannels(), locales.NoChannelsHint())
 				return
 			}
-			card(c, "", "", func() {
-				ui.Table(c, &ui.ListState{}, cols, len(rows), func(row, col int) {
+			card("", "", func() {
+				// TODO(mygo 1.0): .Height(float32(min(48+40*len(rows), 480))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+				ui.Table(&ui.ListState{}, cols, len(rows), func(row, col int) {
 					r := rows[row]
 					switch col {
 					case 0:
-						ui.Text(c, r.Name).Bold()
+						ui.Text(r.Name).Style(style.FontWeight(style.Bold))
 					case 1:
-						ui.Text(c, r.URL).FontSize(12).SingleLine()
+						ui.Text(r.URL).Style(style.FontSize(12), style.SingleLine(true))
 					case 2:
-						ui.Text(c, r.Branch)
+						ui.Text(r.Branch)
 					case 3:
-						ui.Text(c, r.Commit).FontSize(12)
+						ui.Text(r.Commit).Style(style.FontSize(12))
 					}
-				}).FillWidth().Height(float32(min(48+40*len(rows), 480)))
+				}).Style(style.Width(style.Fill), style.Height(float32(min(48+40*len(rows), 480))))
 			})
 		})
 	})
 }
 
 // tabMaintenance: generations pruning and garbage collection.
-func (s *Shell) tabMaintenance(c *ui.Context, ov Overview) {
-	card(c, locales.SectionStore(), "", func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, bytesString(ov.FreeBytes)).FontSize(24).Bold()
-				desc(c, locales.StoreFree())
+func (s *Shell) tabMaintenance(ov Overview) {
+	card(locales.SectionStore(), "", func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Column().Style(style.Gap(4)).Children(func() {
+				ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(24), style.FontWeight(style.Bold))
+				desc(locales.StoreFree())
 			})
-			if filledButton(c, locales.ActionGC()).Clicked() {
+			filledButton(locales.ActionGC()).OnClick(func() {
 				s.gc()
-			}
+			})
 		})
 	})
-	card(c, locales.SectionGenerations(), locales.PruneHint(), func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if tonalButton(c, locales.ActionPrune()).Clicked() {
+	card(locales.SectionGenerations(), locales.PruneHint(), func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			tonalButton(locales.ActionPrune()).OnClick(func() {
 				s.prune()
-			}
-			if textButton(c, locales.ActionLocateUpdate()).Clicked() {
+			})
+			textButton(locales.ActionLocateUpdate()).OnClick(func() {
 				s.locateUpdate()
-			}
+			})
 		})
 	})
-	card(c, locales.SectionFormat(), locales.FormatHint(), func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			if tonalButton(c, locales.ActionFormatAll()).Clicked() {
+	card(locales.SectionFormat(), locales.FormatHint(), func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this handler changes s.formatAllOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			tonalButton(locales.ActionFormatAll()).OnClick(func() {
 				s.formatAllOpen = true
-			}
+			})
 		})
 	})
 }
@@ -480,44 +500,47 @@ func (s *Shell) openApply(home bool) {
 
 // applyDialog 是「应用更改」的确认：结构化变更摘要与说明，确认才真正
 // 执行管线。原始差异不放逐字 diff；结构与文本都看不出变化时明说这个事实。
-func (s *Shell) applyDialog(c *ui.Context) {
+func (s *Shell) applyDialog() {
 	d := &s.deploy
 	if !d.applyOpen {
 		return
 	}
-	p := paletteOf(c)
-	t := c.Theme()
-	ui.DialogBase(c, &d.applyOpen, func(backdrop, panel ui.Element) {
+	p := paletteOf()
+
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep d.applyOpen in a *ui.Signal and pass it
+	ui.DialogBase(&d.applyOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(p.Scrim)
 		panel.Width(520).MaxHeight(520).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
 		title := locales.ActionApply()
 		if d.applyHome {
 			title = locales.ActionApplyHome()
 		}
-		ui.Text(c, title).Bold().FontSize(15)
-		desc(c, locales.ApplyConfirmMessage())
-		ui.Scroll(c).FillWidth().MaxHeight(300).Children(func() {
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(15))
+		desc(locales.ApplyConfirmMessage())
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(300)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(d.applySem) == 0 {
-					ui.Text(c, locales.SemNoChanges()).FontSize(13).TextColor(t.TextMuted).Wrap()
+					ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 				} else {
-					semSummaryLines(c, d.applySem, 12)
+					semSummaryLines(d.applySem, 12)
 				}
 			})
 		})
-		desc(c, locales.PendingExplain())
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			if textButton(c, locales.ActionCancel()).Clicked() {
+		desc(locales.PendingExplain())
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this handler changes d.applyOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(locales.ActionCancel()).OnClick(func() {
 				d.applyOpen = false
-			}
-			if filledButton(c, title).Clicked() {
+			})
+			filledButton(title).OnClick(func() {
 				d.applyOpen = false
 				if d.applyHome {
 					s.applyHome()
 				} else {
 					s.apply()
 				}
-			}
+			})
 		})
 	})
 }

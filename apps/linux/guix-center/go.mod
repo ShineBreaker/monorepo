@@ -2,7 +2,7 @@ module github.com/shinebreaker/guix-center
 
 go 1.27.3
 
-require github.com/egoist/mygo v0.11.1
+require github.com/egoist/mygo v1.0.0-beta.4
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect

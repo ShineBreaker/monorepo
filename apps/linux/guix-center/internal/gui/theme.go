@@ -18,6 +18,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,36 +27,36 @@ import (
 type Palette struct {
 	Dark bool
 
-	Primary              ui.Color
-	OnPrimary            ui.Color
-	PrimaryContainer     ui.Color
-	OnPrimaryContainer   ui.Color
-	Secondary            ui.Color
-	OnSecondary          ui.Color
-	SecondaryContainer   ui.Color
-	OnSecondaryContainer ui.Color
-	Tertiary             ui.Color
-	OnTertiary           ui.Color
-	TertiaryContainer    ui.Color
-	OnTertiaryContainer  ui.Color
-	Error                ui.Color
-	OnError              ui.Color
-	ErrorContainer       ui.Color
-	OnErrorContainer     ui.Color
+	Primary              style.Color
+	OnPrimary            style.Color
+	PrimaryContainer     style.Color
+	OnPrimaryContainer   style.Color
+	Secondary            style.Color
+	OnSecondary          style.Color
+	SecondaryContainer   style.Color
+	OnSecondaryContainer style.Color
+	Tertiary             style.Color
+	OnTertiary           style.Color
+	TertiaryContainer    style.Color
+	OnTertiaryContainer  style.Color
+	Error                style.Color
+	OnError              style.Color
+	ErrorContainer       style.Color
+	OnErrorContainer     style.Color
 
-	Surface                 ui.Color
-	OnSurface               ui.Color
-	OnSurfaceVariant        ui.Color
-	SurfaceContainerLowest  ui.Color
-	SurfaceContainerLow     ui.Color
-	SurfaceContainer        ui.Color
-	SurfaceContainerHigh    ui.Color
-	SurfaceContainerHighest ui.Color
-	Outline                 ui.Color
-	OutlineVariant          ui.Color
+	Surface                 style.Color
+	OnSurface               style.Color
+	OnSurfaceVariant        style.Color
+	SurfaceContainerLowest  style.Color
+	SurfaceContainerLow     style.Color
+	SurfaceContainer        style.Color
+	SurfaceContainerHigh    style.Color
+	SurfaceContainerHighest style.Color
+	Outline                 style.Color
+	OutlineVariant          style.Color
 	// Scrim 是对话框背后的蒙层，MD3 规范角色，恒为黑色半透明，
 	// 不随配色方案变化；入 Palette 是为了界面无一处就地取色。
-	Scrim ui.Color
+	Scrim style.Color
 }
 
 // ThemeState is the active palette and the ui.Theme built from it.
@@ -103,65 +104,65 @@ func (p Palette) UITheme() *ui.Theme {
 
 // baselineLight is DESIGN.md's MD3 baseline light table.
 var baselineLight = Palette{
-	Primary:                 ui.Hex("#495D92"),
-	OnPrimary:               ui.Hex("#FFFFFF"),
-	PrimaryContainer:        ui.Hex("#DAE2FF"),
-	OnPrimaryContainer:      ui.Hex("#001849"),
-	Secondary:               ui.Hex("#585E71"),
-	OnSecondary:             ui.Hex("#FFFFFF"),
-	SecondaryContainer:      ui.Hex("#DCE2F9"),
-	OnSecondaryContainer:    ui.Hex("#151B2C"),
-	Tertiary:                ui.Hex("#715573"),
-	OnTertiary:              ui.Hex("#FFFFFF"),
-	TertiaryContainer:       ui.Hex("#FBD7FC"),
-	OnTertiaryContainer:     ui.Hex("#29132D"),
-	Error:                   ui.Hex("#BA1A1A"),
-	OnError:                 ui.Hex("#FFFFFF"),
-	ErrorContainer:          ui.Hex("#FFDAD6"),
-	OnErrorContainer:        ui.Hex("#410002"),
-	Surface:                 ui.Hex("#FAF8FF"),
-	OnSurface:               ui.Hex("#1A1B21"),
-	OnSurfaceVariant:        ui.Hex("#45464F"),
-	SurfaceContainerLowest:  ui.Hex("#FFFFFF"),
-	SurfaceContainerLow:     ui.Hex("#F4F3FA"),
-	SurfaceContainer:        ui.Hex("#EEEDF4"),
-	SurfaceContainerHigh:    ui.Hex("#E8E7EF"),
-	SurfaceContainerHighest: ui.Hex("#E3E2E9"),
-	Outline:                 ui.Hex("#757680"),
-	OutlineVariant:          ui.Hex("#C5C6D0"),
-	Scrim:                   ui.RGBA(0, 0, 0, 0.45),
+	Primary:                 style.Hex("#495D92"),
+	OnPrimary:               style.Hex("#FFFFFF"),
+	PrimaryContainer:        style.Hex("#DAE2FF"),
+	OnPrimaryContainer:      style.Hex("#001849"),
+	Secondary:               style.Hex("#585E71"),
+	OnSecondary:             style.Hex("#FFFFFF"),
+	SecondaryContainer:      style.Hex("#DCE2F9"),
+	OnSecondaryContainer:    style.Hex("#151B2C"),
+	Tertiary:                style.Hex("#715573"),
+	OnTertiary:              style.Hex("#FFFFFF"),
+	TertiaryContainer:       style.Hex("#FBD7FC"),
+	OnTertiaryContainer:     style.Hex("#29132D"),
+	Error:                   style.Hex("#BA1A1A"),
+	OnError:                 style.Hex("#FFFFFF"),
+	ErrorContainer:          style.Hex("#FFDAD6"),
+	OnErrorContainer:        style.Hex("#410002"),
+	Surface:                 style.Hex("#FAF8FF"),
+	OnSurface:               style.Hex("#1A1B21"),
+	OnSurfaceVariant:        style.Hex("#45464F"),
+	SurfaceContainerLowest:  style.Hex("#FFFFFF"),
+	SurfaceContainerLow:     style.Hex("#F4F3FA"),
+	SurfaceContainer:        style.Hex("#EEEDF4"),
+	SurfaceContainerHigh:    style.Hex("#E8E7EF"),
+	SurfaceContainerHighest: style.Hex("#E3E2E9"),
+	Outline:                 style.Hex("#757680"),
+	OutlineVariant:          style.Hex("#C5C6D0"),
+	Scrim:                   style.RGBA(0, 0, 0, 0.45),
 }
 
 // baselineDark is the MD3 baseline dark counterpart of the light table.
 var baselineDark = Palette{
 	Dark:                    true,
-	Primary:                 ui.Hex("#B4C5FF"),
-	OnPrimary:               ui.Hex("#1A2E5F"),
-	PrimaryContainer:        ui.Hex("#31456F"),
-	OnPrimaryContainer:      ui.Hex("#DAE2FF"),
-	Secondary:               ui.Hex("#C0C6DD"),
-	OnSecondary:             ui.Hex("#2A3042"),
-	SecondaryContainer:      ui.Hex("#414659"),
-	OnSecondaryContainer:    ui.Hex("#DCE2F9"),
-	Tertiary:                ui.Hex("#DEBCDF"),
-	OnTertiary:              ui.Hex("#402843"),
-	TertiaryContainer:       ui.Hex("#593F5B"),
-	OnTertiaryContainer:     ui.Hex("#FBD7FC"),
-	Error:                   ui.Hex("#FFB4AB"),
-	OnError:                 ui.Hex("#690005"),
-	ErrorContainer:          ui.Hex("#93000A"),
-	OnErrorContainer:        ui.Hex("#FFDAD6"),
-	Surface:                 ui.Hex("#121318"),
-	OnSurface:               ui.Hex("#E3E1E9"),
-	OnSurfaceVariant:        ui.Hex("#C5C6D0"),
-	SurfaceContainerLowest:  ui.Hex("#0D0E13"),
-	SurfaceContainerLow:     ui.Hex("#1A1B21"),
-	SurfaceContainer:        ui.Hex("#1E1F25"),
-	SurfaceContainerHigh:    ui.Hex("#292A2F"),
-	SurfaceContainerHighest: ui.Hex("#34343A"),
-	Outline:                 ui.Hex("#8F909A"),
-	OutlineVariant:          ui.Hex("#45464F"),
-	Scrim:                   ui.RGBA(0, 0, 0, 0.45),
+	Primary:                 style.Hex("#B4C5FF"),
+	OnPrimary:               style.Hex("#1A2E5F"),
+	PrimaryContainer:        style.Hex("#31456F"),
+	OnPrimaryContainer:      style.Hex("#DAE2FF"),
+	Secondary:               style.Hex("#C0C6DD"),
+	OnSecondary:             style.Hex("#2A3042"),
+	SecondaryContainer:      style.Hex("#414659"),
+	OnSecondaryContainer:    style.Hex("#DCE2F9"),
+	Tertiary:                style.Hex("#DEBCDF"),
+	OnTertiary:              style.Hex("#402843"),
+	TertiaryContainer:       style.Hex("#593F5B"),
+	OnTertiaryContainer:     style.Hex("#FBD7FC"),
+	Error:                   style.Hex("#FFB4AB"),
+	OnError:                 style.Hex("#690005"),
+	ErrorContainer:          style.Hex("#93000A"),
+	OnErrorContainer:        style.Hex("#FFDAD6"),
+	Surface:                 style.Hex("#121318"),
+	OnSurface:               style.Hex("#E3E1E9"),
+	OnSurfaceVariant:        style.Hex("#C5C6D0"),
+	SurfaceContainerLowest:  style.Hex("#0D0E13"),
+	SurfaceContainerLow:     style.Hex("#1A1B21"),
+	SurfaceContainer:        style.Hex("#1E1F25"),
+	SurfaceContainerHigh:    style.Hex("#292A2F"),
+	SurfaceContainerHighest: style.Hex("#34343A"),
+	Outline:                 style.Hex("#8F909A"),
+	OutlineVariant:          style.Hex("#45464F"),
+	Scrim:                   style.RGBA(0, 0, 0, 0.45),
 }
 
 // BaselinePalette returns the MD3 fallback for the requested appearance.
@@ -186,7 +187,8 @@ func registerTheme(p Palette) *ui.Theme {
 
 // paletteOf returns the palette behind the frame's current theme, falling
 // back to the baseline of the same appearance for a theme built elsewhere.
-func paletteOf(c *ui.Context) Palette {
+func paletteOf() Palette {
+	c := ui.Current()
 	if c != nil {
 		if p, ok := themePalettes.Load(weak.Make(c.Theme())); ok {
 			return p.(Palette)
@@ -264,19 +266,19 @@ func ensureReadablePairs(p *Palette) {
 	p.OnSurfaceVariant = readableOn(p.Surface, p.OnSurfaceVariant)
 }
 
-func readableOn(bg, fg ui.Color) ui.Color {
+func readableOn(bg, fg style.Color) style.Color {
 	if contrastRatio(bg, fg) >= 4.5 {
 		return fg
 	}
-	black := ui.Hex("#000000")
-	white := ui.Hex("#FFFFFF")
+	black := style.Hex("#000000")
+	white := style.Hex("#FFFFFF")
 	if contrastRatio(bg, black) >= contrastRatio(bg, white) {
 		return black
 	}
 	return white
 }
 
-func contrastRatio(a, b ui.Color) float64 {
+func contrastRatio(a, b style.Color) float64 {
 	la, lb := relativeLuminance(a), relativeLuminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -284,7 +286,7 @@ func contrastRatio(a, b ui.Color) float64 {
 	return (la + 0.05) / (lb + 0.05)
 }
 
-func relativeLuminance(c ui.Color) float64 {
+func relativeLuminance(c style.Color) float64 {
 	channel := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= 0.04045 {
@@ -300,7 +302,7 @@ func applyRole(p *Palette, name, value string) error {
 	if !hexRole.MatchString(value) {
 		return fmt.Errorf("角色 %s 的颜色 %q 不是 #RRGGBB", name, value)
 	}
-	color := ui.Hex(value)
+	color := style.Hex(value)
 	switch name {
 	case "primary":
 		p.Primary = color

@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestBaselinePaletteAndMapping(t *testing.T) {
 	light := BaselinePalette(false)
-	if light.Primary != ui.Hex("#495D92") || light.Surface != ui.Hex("#FAF8FF") {
+	if light.Primary != s.Hex("#495D92") || light.Surface != s.Hex("#FAF8FF") {
 		t.Fatalf("light baseline = %+v", light)
 	}
 	dark := BaselinePalette(true)
-	if !dark.Dark || dark.Surface != ui.Hex("#121318") {
+	if !dark.Dark || dark.Surface != s.Hex("#121318") {
 		t.Fatalf("dark baseline = %+v", dark)
 	}
 	th := light.UITheme()
@@ -44,7 +44,7 @@ func TestLoadThemePartialFallsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Primary != ui.Hex("#112233") || p.Surface != ui.Hex("#AABBCC") {
+	if p.Primary != s.Hex("#112233") || p.Surface != s.Hex("#AABBCC") {
 		t.Errorf("overrides not applied: %+v", p)
 	}
 	if p.Secondary != BaselinePalette(false).Secondary {
@@ -69,21 +69,21 @@ func TestThemeManagerKeepsLastGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theme.json")
 	writeTheme(t, path, `{"light":{"primary":"#112233"}}`)
 	m := NewThemeManager(path, func() bool { return false }, "system")
-	if got := m.Current().Palette.Primary; got != ui.Hex("#112233") {
+	if got := m.Current().Palette.Primary; got != s.Hex("#112233") {
 		t.Fatalf("initial primary = %v", got)
 	}
 	writeTheme(t, path, `{broken`)
 	if m.Reload() {
 		t.Fatal("bad reload reported a change")
 	}
-	if got := m.Current().Palette.Primary; got != ui.Hex("#112233") {
+	if got := m.Current().Palette.Primary; got != s.Hex("#112233") {
 		t.Fatalf("bad reload replaced the good palette: %v", got)
 	}
 	writeTheme(t, path, `{"light":{"primary":"#445566"}}`)
 	if !m.Reload() {
 		t.Fatal("good reload reported no change")
 	}
-	if got := m.Current().Palette.Primary; got != ui.Hex("#445566") {
+	if got := m.Current().Palette.Primary; got != s.Hex("#445566") {
 		t.Fatalf("reload primary = %v", got)
 	}
 }
@@ -100,7 +100,7 @@ func TestThemeManagerWatch(t *testing.T) {
 	writeTheme(t, path, `{"light":{"primary":"#778899"}}`)
 	select {
 	case <-changed:
-		if got := m.Current().Palette.Primary; got != ui.Hex("#778899") {
+		if got := m.Current().Palette.Primary; got != s.Hex("#778899") {
 			t.Fatalf("watch primary = %v", got)
 		}
 	case <-time.After(2 * time.Second):
@@ -144,7 +144,7 @@ func TestLoadThemeReadableContainerPairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, pair := range map[string][2]ui.Color{
+	for name, pair := range map[string][2]s.Color{
 		"tertiary": {p.TertiaryContainer, p.OnTertiaryContainer},
 		"error":    {p.ErrorContainer, p.OnErrorContainer},
 	} {

@@ -3,6 +3,7 @@ package gui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
@@ -11,9 +12,9 @@ import (
 // TestFirstRunRenders 首启引导页渲染出创建与打开两条路径。
 func TestFirstRunRenders(t *testing.T) {
 	sh := &Shell{src: firstRunFake{}, config: defaultConfigState()}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(900).Children(func() {
-			sh.pageDeploy(c, "current")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(900)).Children(func() {
+			sh.pageDeploy("current")
 		})
 	}, 940, 500)
 	texts := tt.Texts()

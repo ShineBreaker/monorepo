@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/shinebreaker/guix-center/locales"
@@ -90,7 +91,7 @@ type schemeDraft struct {
 	multi  *editor.State
 }
 
-func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable bool, commit func(string)) {
+func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(string)) {
 	if s.config.schemeDrafts == nil {
 		s.config.schemeDrafts = make(map[string]*schemeDraft)
 	}
@@ -104,8 +105,11 @@ func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable boo
 		}
 		s.config.schemeDrafts[key] = draft
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if draft.multi == nil {
-		input := ui.TextInput(c.Key(key), &draft.single).FillWidth().Grow(1).MinWidth(0).Disabled(!editable)
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep draft.single in a *ui.Signal and pass it
+		input := ui.TextInput(&draft.single).Key(key).Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable)
+		// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 		if editable && input.Submitted() && draft.single != value {
 			commit(draft.single)
 		}
@@ -122,17 +126,18 @@ func (s *Shell) schemeValueEditor(c *ui.Context, key, value string, editable boo
 		}
 		return true
 	}
-	ui.Column(c).Key(key).FillWidth().Grow(1).MinWidth(0).Gap(2).Children(func() {
+	ui.Column().Key(key).Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 		height := float32(min(st.Buffer.LineCount(), 12)*20 + 12)
-		editor.View(c, st).FillWidth().Height(height).Disabled(!editable)
-		ui.Text(c, locales.HintCtrlEnterCommit()).FontSize(11).TextColor(c.Theme().TextMuted)
+		editor.View(st).FillWidth().Height(height).Disabled(!editable)
+		ui.Text(locales.HintCtrlEnterCommit()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	})
 }
 
 // commentEditor 编辑纯文本条目说明。Ctrl+Enter 提交，普通 Enter 插入换行。
-func commentEditor(c *ui.Context, draft *string) bool {
-	area := ui.TextArea(c, draft).FillWidth().Lines(3, 12)
+func commentEditor(draft *string) bool {
+	area := ui.TextArea(draft).Lines(3, 12).Style(style.Width(style.Fill))
 	area.KeyShortcuts(ui.Ctrl, ui.KeyEnter)
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 	return area.Shortcut(ui.Ctrl, ui.KeyEnter)
 }
 
@@ -140,12 +145,14 @@ func commentEditor(c *ui.Context, draft *string) bool {
 // fresh 表示进入编辑的第一帧，这一帧交焦点并把光标移到末尾，用户双击后
 // 可以直接接着写。正文在文件里只有一行，Enter 提交而不是插入换行；
 // Escape 放弃。onSubmit 在按键时读到输入框的当前文本。
-func docBodyEditor(c *ui.Context, value *string, placeholder string, size float32, fresh bool, onSubmit func(string)) (changed, cancelled bool) {
-	base := ui.TextAreaBase(c, value).FillWidth().Lines(1, 12).FontSize(size)
-	area := editFrame(c, base)
-	area.TextColor(c.Theme().TextMuted).Placeholder(placeholder)
+func docBodyEditor(value *string, placeholder string, size float32, fresh bool, onSubmit func(string)) (changed, cancelled bool) {
+	base := ui.TextAreaBase(value).Lines(1, 12).Style(style.Width(style.Fill), style.FontSize(size))
+	area := editFrame(base)
+	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+	area.TextColor(style.Palette.TextMuted).Placeholder(placeholder)
 	if fresh {
 		end := utf8.RuneCountInString(*value)
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		area.Focus()
 		area.SetTextSelection(end, end)
 	}
@@ -156,7 +163,9 @@ func docBodyEditor(c *ui.Context, value *string, placeholder string, size float3
 		onSubmit(k.Text())
 		return true
 	})
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	changed = area.Changed()
+	// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 	cancelled = area.Shortcut(0, ui.KeyEscape)
 	return
 }
@@ -233,9 +242,9 @@ func (v *logView) reset(id string, lines []string) {
 
 // view 渲染日志视图：渲染前按用户的位置决定是否跟随末尾，渲染后记
 // 住已渲染。编辑器自滚动，高度由外层容器给定。
-func (v *logView) view(c *ui.Context) ui.Element {
+func (v *logView) view() ui.Element {
 	v.follow()
-	return editor.View(c, v.state)
+	return editor.View(v.state)
 }
 
 // syncJob 把作业面板展示的作业写进日志视图。无作业时清空。
@@ -317,8 +326,8 @@ func (v *logView) scrollToEnd() {
 const previewRowsHeight = 120
 
 // sourcePreview retains editor state across frames until the underlying bytes change.
-func (s *Shell) sourcePreview(c *ui.Context, key, raw string) {
-	p := paletteOf(c)
+func (s *Shell) sourcePreview(key, raw string) {
+	p := paletteOf()
 	if s.config.previews == nil {
 		s.config.previews = map[string]*editor.State{}
 		s.config.previewRaw = map[string]string{}
@@ -327,7 +336,8 @@ func (s *Shell) sourcePreview(c *ui.Context, key, raw string) {
 		s.config.previews[key] = newSourcePreview(raw)
 		s.config.previewRaw[key] = raw
 	}
-	ui.Box(c).FillWidth().Padding(8).Radius(controlRadius).Background(p.SurfaceContainerLow).Children(func() {
-		editor.View(c, s.config.previews[key]).FillWidth().Height(previewRowsHeight)
+	// TODO(mygo 1.0): .Background(p.SurfaceContainerLow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(style.Fill), style.Padding(8), style.Radius(controlRadius), style.Background(p.SurfaceContainerLow)).Children(func() {
+		editor.View(s.config.previews[key]).FillWidth().Height(previewRowsHeight)
 	})
 }

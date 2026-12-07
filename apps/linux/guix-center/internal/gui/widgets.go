@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -33,67 +34,75 @@ const (
 //
 // 用法：元素是调用点创建的 TextInputBase/TextAreaBase，editFrame 接管它
 // 的填充与边框；调用点不再设背景。
-func editFrame(c *ui.Context, e ui.Element) ui.Element {
-	p := paletteOf(c)
+func editFrame(e ui.Element) ui.Element {
+	p := paletteOf()
 	return e.Padding(4, 8).Radius(controlRadius).Background(p.SurfaceContainerLowest).Border(1, p.Outline)
 }
 
 // filledButton is the one primary action of a page: primary on
 // on_primary. The MD3 filled button, not the theme's accent button, because
 // Accent is the sidebar's primary_container pill.
-func filledButton(c *ui.Context, label string) ui.Element {
-	return ui.PrimaryButton(c, label)
+func filledButton(label string) ui.Element {
+	return ui.PrimaryButton(label)
 }
 
 // tonalButton is the row action: secondary_container on
 // on_secondary_container.
-func tonalButton(c *ui.Context, label string) ui.Element {
-	p := paletteOf(c)
-	return ui.Button(c, label).Padding(6, 12).Radius(controlRadius).Background(p.SecondaryContainer).TextColor(p.OnSecondaryContainer)
+func tonalButton(label string) ui.Element {
+	p := paletteOf()
+	// TODO(mygo 1.0): .Background(p.SecondaryContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.OnSecondaryContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Button(label).Style(style.Padding(6, 12), style.Radius(controlRadius), style.Background(p.SecondaryContainer), style.TextColor(p.OnSecondaryContainer))
 }
 
 // textButton is the weak action: no fill, primary text.
-func textButton(c *ui.Context, label string) ui.Element {
-	p := paletteOf(c)
-	return ui.Button(c, label).Padding(6, 10).Radius(controlRadius).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(p.Primary)
+func textButton(label string) ui.Element {
+	p := paletteOf()
+	// TODO(mygo 1.0): .TextColor(p.Primary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Button(label).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(p.Primary))
 }
 
 // dangerTextButton is a destructive weak action: no fill, error text.
-func dangerTextButton(c *ui.Context, label string) ui.Element {
-	p := paletteOf(c)
-	return ui.Button(c, label).Padding(6, 10).Radius(controlRadius).Background(ui.Transparent).Border(0, ui.Transparent).TextColor(p.Error)
+func dangerTextButton(label string) ui.Element {
+	p := paletteOf()
+	// TODO(mygo 1.0): .TextColor(p.Error) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Button(label).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(p.Error))
 }
 
 // card is a surface with a border and a title row; cardFill is one that
 // takes the height of its parent, for bodies that fill (a diff, an editor).
-func card(c *ui.Context, title string, subtitle string, body func()) {
-	cardSized(c, title, subtitle, false, body)
+func card(title string, subtitle string, body func()) {
+	cardSized(title, subtitle, false, body)
 }
 
-func cardFill(c *ui.Context, title string, subtitle string, body func()) {
-	cardSized(c, title, subtitle, true, body)
+func cardFill(title string, subtitle string, body func()) {
+	cardSized(title, subtitle, true, body)
 }
 
-func cardSized(c *ui.Context, title string, subtitle string, fill bool, body func()) {
-	t := c.Theme()
-	p := paletteOf(c)
-	box := ui.Column(c).FillWidth().Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Radius(cardRadius)
+func cardSized(title string, subtitle string, fill bool, body func()) {
+	p := paletteOf()
+	// TODO(mygo 1.0): .Background(p.SurfaceContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Column().Style(style.Width(style.Fill), style.Background(p.SurfaceContainer), style.BorderWidth(1), style.BorderColor(p.OutlineVariant), style.Radius(cardRadius))
 	if fill {
+		// TODO(mygo 1.0): .Fill is an attribute now: put s.Fill(…) in the element's Style, given a signal or a function of the state
 		box = box.Fill()
 	}
 	box.Children(func() {
 		if title != "" {
-			ui.Row(c).FillWidth().Padding(16, 16, 4, 16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Column(c).Children(func() {
-					ui.Text(c, title).FontSize(15).Bold()
+			ui.Row().Style(style.Width(style.Fill), style.Padding(16, 16, 4, 16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Column().Children(func() {
+					ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold))
 					if subtitle != "" {
-						ui.Text(c, subtitle).FontSize(12).TextColor(t.TextMuted).Wrap()
+						ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 					}
 				})
 			})
 		}
-		inner := ui.Column(c).FillWidth().Padding(cardPadding, cardPadding, cardPadding, cardPadding)
+		inner := ui.Column().Style(style.Width(style.Fill), style.Padding(cardPadding, cardPadding, cardPadding, cardPadding))
 		if fill {
+			// TODO(mygo 1.0): .FillHeight is an attribute now: put s.FillHeight(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
 			inner = inner.Grow(1).FillHeight()
 		}
 		inner.Children(body)
@@ -101,36 +110,38 @@ func cardSized(c *ui.Context, title string, subtitle string, fill bool, body fun
 }
 
 // sectionTitle is a heading inside a page.
-func sectionTitle(c *ui.Context, s string) {
-	ui.Text(c, s).FontSize(18).Bold()
+func sectionTitle(s string) {
+	ui.Text(s).Style(style.FontSize(18), style.FontWeight(style.Bold))
 }
 
 // desc is a muted paragraph.
-func desc(c *ui.Context, s string) {
-	ui.Text(c, s).FontSize(13).TextColor(c.Theme().TextMuted).Wrap()
+func desc(s string) {
+	ui.Text(s).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 }
 
 // statTile is a small metric: label over a big value.
-func statTile(c *ui.Context, icon *ui.SVG, label, value, note string) {
-	t := c.Theme()
-	p := paletteOf(c)
-	ui.Column(c).Grow(1).MinWidth(180).Padding(16).Gap(6).Background(p.SurfaceContainer).Border(1, p.OutlineVariant).Radius(cardRadius).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+func statTile(icon *ui.SVG, label, value, note string) {
+	p := paletteOf()
+	// TODO(mygo 1.0): .Background(p.SurfaceContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(16), style.Gap(6), style.Background(p.SurfaceContainer), style.BorderWidth(1), style.BorderColor(p.OutlineVariant), style.Radius(cardRadius)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if icon != nil {
-				ui.Icon(c, icon).FontSize(15).TextColor(t.TextMuted)
+				ui.Icon(icon).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
 			}
-			ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Text(c, value).FontSize(20).Bold().SingleLine()
+		ui.Text(value).Style(style.FontSize(20), style.FontWeight(style.Bold), style.SingleLine(true))
 		if note != "" {
-			ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			ui.Text(note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		}
 	})
 }
 
 // chip is a small status pill; tone is "accent", "warn", "danger", "ok" or "".
-func chip(c *ui.Context, text, tone string) {
-	p := paletteOf(c)
+func chip(text, tone string) {
+	p := paletteOf()
 	fg, bg := p.OnSurfaceVariant, p.SurfaceContainerLow
 	switch tone {
 	case "accent":
@@ -144,29 +155,30 @@ func chip(c *ui.Context, text, tone string) {
 	case "ok":
 		fg, bg = p.OnTertiaryContainer, p.TertiaryContainer
 	}
-	ui.Text(c, text).FontSize(12).NoWrap().TextColor(fg).Padding(2, 8, 2, 8).Background(bg).Radius(pillRadius)
+	// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(text).Style(style.FontSize(12), style.NoWrap(true), style.TextColor(fg), style.Padding(2, 8, 2, 8), style.Background(bg), style.Radius(pillRadius))
 }
 
 // emptyState fills a page with an icon, a line and a hint.
-func emptyState(c *ui.Context, icon *ui.SVG, title, hint string) {
-	t := c.Theme()
-	ui.Column(c).Fill().Center().Gap(10).Children(func() {
+func emptyState(icon *ui.SVG, title, hint string) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if icon != nil {
-			ui.Icon(c, icon).FontSize(40).TextColor(t.TextMuted)
+			ui.Icon(icon).Style(style.FontSize(40), style.TextColor(style.Palette.TextMuted))
 		}
-		ui.Text(c, title).FontSize(18).Bold()
+		ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold))
 		if hint != "" {
-			ui.Text(c, hint).FontSize(13).TextColor(t.TextMuted).Wrap()
+			ui.Text(hint).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		}
 	})
 }
 
 // kv is a two-column row: a muted key and a value.
-func kv(c *ui.Context, key, value string) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, key).Width(140).TextColor(t.TextMuted)
-		ui.Text(c, value).Grow(1).Wrap()
+func kv(key, value string) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Start)).Children(func() {
+		ui.Text(key).Style(style.Width(140), style.TextColor(style.Palette.TextMuted))
+		ui.Text(value).Style(style.Grow(1))
 	})
 }
 
@@ -174,44 +186,50 @@ func kv(c *ui.Context, key, value string) {
 // a log view, and a cancel button. The log area is the unified logView
 // (textview.go), which renders the job's line stream in a read-only
 // editor: soft-wrapped, scrollable, following the tail.
-func (s *Shell) jobPanel(c *ui.Context, job *JobLine) {
-	t := c.Theme()
-	p := paletteOf(c)
+func (s *Shell) jobPanel(job *JobLine) {
+	p := paletteOf()
 	open := &s.jobOpen
 	cancel, canCancel := s.src.(interface{ Cancel(id string) })
 	if s.logs == nil {
 		s.logs = newLogView()
 	}
 	s.logs.syncJob(job)
-	ui.Column(c).FillWidth().Background(p.SurfaceContainer).BorderWidth(1, 0, 0, 0).BorderColor(p.OutlineVariant).Children(func() {
-		ui.Row(c).FillWidth().Padding(8, 20, 8, 20).AlignItems(ui.Center).Gap(12).Children(func() {
+	// TODO(mygo 1.0): .Background(p.SurfaceContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .BorderColor(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Background(p.SurfaceContainer), style.BorderColor(p.OutlineVariant), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 20, 8, 20), style.Align(style.Center), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch job.State {
 			case "running":
-				ui.Spinner(c)
+				ui.Spinner()
 			case "done":
-				ui.Icon(c, iconCheck(c)).FontSize(14).TextColor(t.Success)
+				ui.Icon(iconCheck()).Style(style.FontSize(14), style.TextColor(style.Palette.Success))
 			case "failed":
-				ui.Icon(c, iconAlert(c)).FontSize(14).TextColor(t.Danger)
+				ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Danger))
 			default:
-				ui.Icon(c, iconClock(c)).FontSize(14).TextColor(t.TextMuted)
+				ui.Icon(iconClock()).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
 			}
-			ui.Text(c, job.Title).Bold()
+			ui.Text(job.Title).Style(style.FontWeight(style.Bold))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if job.Detail != "" {
-				ui.Text(c, job.Detail).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				ui.Text(job.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 			}
-			ui.Row(c).Grow(1)
+			ui.Row().Style(style.Grow(1))
 			if job.State == "running" {
-				if textButton(c, locales.ActionCancel()).Clicked() && canCancel {
+				// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if textButton(locales.ActionCancel()).Clicked() && canCancel {
 					cancel.Cancel(job.ID)
 				}
 			}
-			if textButton(c, map[bool]string{true: locales.JobHide(), false: locales.JobShow()}[*open]).Clicked() {
+			// TODO(mygo 1.0): this handler changes *open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton(map[bool]string{true: locales.JobHide(), false: locales.JobShow()}[*open]).OnClick(func() {
 				*open = !*open
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if *open {
-			ui.Box(c).FillWidth().Height(220).Padding(4, 12, 4, 20).Children(func() {
-				s.logs.view(c).Fill()
+			ui.Box().Style(style.Width(style.Fill), style.Height(220), style.Padding(4, 12, 4, 20)).Children(func() {
+				s.logs.view().Style(style.Width(style.Fill), style.Height(style.Fill))
 			})
 		}
 	})
@@ -259,38 +277,42 @@ type JobLine struct {
 // prefRow 是偏好行的实体容器：确定高度、左右内边距与底部分隔线，
 // 标签列固定宽，控件区在行内垂直居中。设计依据 DESIGN.md「偏好行」一节：
 // 标签与控件的对应关系由同一个行容器保证，不再依赖视觉漂移。
-func prefRow(c *ui.Context, last bool, label string, subtitle string, control func()) {
-	p := paletteOf(c)
-	ui.Column(c).FillWidth().Children(func() {
+func prefRow(last bool, label string, subtitle string, control func()) {
+	p := paletteOf()
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		// 内边距四边一致（上下 8 左右 16）。多行内容时标签钉在左上
 		// （AlignItems Start），单行时标签列在 40px 行高内自居中
 		// （AlignSelf Center）——单行与多行的标签基线因此一致。
-		ui.Row(c).FillWidth().MinHeight(40).Padding(8, 16, 8, 16).AlignItems(ui.Start).Gap(12).Children(func() {
-			ui.Column(c).Width(200).Shrink(0).MinHeight(24).AlignSelf(ui.Center).Gap(1).Children(func() {
-				ui.Text(c, label).FontSize(13).SingleLine()
+		ui.Row().Style(style.Width(style.Fill), style.MinHeight(40), style.Padding(8, 16, 8, 16), style.Align(style.Start), style.Gap(12)).Children(func() {
+			ui.Column().Style(style.Width(200), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(1)).Children(func() {
+				ui.Text(label).Style(style.FontSize(13), style.SingleLine(true))
 				if subtitle != "" {
-					ui.Text(c, subtitle).FontSize(12).TextColor(p.OnSurfaceVariant).MaxLines(2).Ellipsis("…")
+					// TODO(mygo 1.0): .TextColor(p.OnSurfaceVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(p.OnSurfaceVariant), style.MaxLines(2), style.Ellipsis("…"))
 				}
 			})
 			// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素
 			// 自然封顶；AlignItems(End) 让天然窄的控件（开关、按钮）右对齐。
 			// 用 Row+Justify(End) 时内部宽行不受约束会向右溢出卡片。
-			ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.End).Children(control)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.End)).Children(control)
 		})
 		if !last {
-			ui.Box(c).FillWidth().Height(1).Background(p.OutlineVariant)
+			// TODO(mygo 1.0): .Background(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(p.OutlineVariant))
 		}
 	})
 }
 
 // prefGroup 是一组偏好行的分组容器：细边框圆角，行间的分隔由 prefRow 自带。
-func prefGroup(c *ui.Context, title string, rows func()) {
-	p := paletteOf(c)
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+func prefGroup(title string, rows func()) {
+	p := paletteOf()
+	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		if title != "" {
-			ui.Text(c, title).FontSize(12).Bold().TextColor(p.OnSurfaceVariant).Padding(0, 0, 4, 4)
+			// TODO(mygo 1.0): .TextColor(p.OnSurfaceVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(p.OnSurfaceVariant), style.Padding(0, 0, 4, 4))
 		}
-		ui.Column(c).FillWidth().Radius(12).Border(1, p.OutlineVariant).Children(rows)
+		// TODO(mygo 1.0): .Border(p.OutlineVariant) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Border(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.BorderWidth(1), style.BorderColor(p.OutlineVariant)).Children(rows)
 	})
 }
 
@@ -324,18 +346,22 @@ func fieldValueKind(value string) string {
 
 // actionErrBanner renders the config action error as a dismissable banner;
 // nothing renders while the error is empty.
-func (s *Shell) actionErrBanner(c *ui.Context) {
+func (s *Shell) actionErrBanner() {
+	c := ui.Current()
 	if s.config.actionErr == "" {
 		return
 	}
 	t := c.Theme()
-	p := paletteOf(c)
-	ui.Box(c).FillWidth().Padding(8, 12).Radius(cardRadius).Background(p.ErrorContainer).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, s.config.actionErr).FontSize(12).TextColor(p.OnErrorContainer).Wrap().Grow(1)
-			if textButton(c, "×").Clicked() {
+	p := paletteOf()
+	// TODO(mygo 1.0): .Background(p.ErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(style.Fill), style.Padding(8, 12), style.Radius(cardRadius), style.Background(p.ErrorContainer)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.OnErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s.config.actionErr).Style(style.FontSize(12), style.TextColor(p.OnErrorContainer), style.Grow(1))
+			// TODO(mygo 1.0): this handler changes s.config.actionErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textButton("×").OnClick(func() {
 				s.config.actionErr = ""
-			}
+			})
 		})
 		_ = t
 	})

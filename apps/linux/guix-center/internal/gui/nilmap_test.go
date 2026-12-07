@@ -3,6 +3,7 @@ package gui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,9 +23,9 @@ func TestCheckboxNoNilPanic(t *testing.T) {
 	// 真正的回归保护是 itemList 里的 nil 检查；渲染不 panic 是底线。
 	col := Collection{ID: "c#%x", Kind: "services", Define: "%x",
 		Groups: []ItemGroup{{Items: []Item{{Text: "x-service", Index: 0}}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(800).Children(func() {
-			sh.itemList(c, col, "services")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(800)).Children(func() {
+			sh.itemList(col, "services")
 		})
 	}, 840, 300)
 	if len(tt.Texts()) == 0 {
@@ -36,9 +37,9 @@ func TestCheckboxNoNilPanic(t *testing.T) {
 func TestBatchBarOnSelection(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	sh.config.selected["a#0"] = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(900).Children(func() {
-			sh.selectionOverlay(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(900)).Children(func() {
+			sh.selectionOverlay()
 		})
 	}, 940, 300)
 	found := false

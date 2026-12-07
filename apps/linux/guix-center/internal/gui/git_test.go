@@ -62,9 +62,9 @@ func setupGitWorkspace(t *testing.T) (*app.App, *Shell, *ui.Tester, string, stri
 	core.WaitIdle()
 	src := NewAppSource(core)
 	s := &Shell{src: src, config: defaultConfigState()}
-	tt := ui.NewTester(func(c *ui.Context) {
-		s.pageFiles(c)
-		s.gitCommitDialog(c)
+	tt := ui.NewTester(func() {
+		s.pageFiles()
+		s.gitCommitDialog()
 	}, 1100, 700)
 	return core, s, tt, root, path
 }

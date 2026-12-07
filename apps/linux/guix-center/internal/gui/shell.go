@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -123,7 +124,7 @@ func New(src Source) *Shell {
 	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current"}, debug: debugOn()}
 	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
 	// 动画只带来无意义的翻页感。
-	sh.router.Transition = ui.TransitionNone
+	sh.router.Transition = ui.PageNone
 	// GUIX_CENTER_EXPAND 预展开一个服务条目（值是 rowKey），只用于截图
 	// 与测试，和 GUIX_CENTER_PAGE 同族。
 	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
@@ -151,95 +152,96 @@ func New(src Source) *Shell {
 func (s *Shell) SetSource(src Source) { s.src = src }
 
 // View builds the window for a frame.
-func (s *Shell) View(c *ui.Context) {
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		s.sidebar(c)
-		ui.Column(c).Fill().Children(func() {
-			s.statusBar(c)
-			s.eventErrBanner(c)
-			s.actionErrBanner(c)
-			ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
-				s.router.View(c, func(r *ui.Route) {
+func (s *Shell) View() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+		s.sidebar()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			s.statusBar()
+			s.eventErrBanner()
+			s.actionErrBanner()
+			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+				s.router.View(func(r *ui.Route) {
 					switch {
 					case r.Match("/deploy"):
 						r.Title(locales.NavDeploy())
-						s.pageDeploy(c, "current")
+						s.pageDeploy("current")
 						r.Title(locales.TabHistory())
-						s.pageDeploy(c, "history")
+						s.pageDeploy("history")
 					case r.Match("/deploy/channels"):
 						r.Title(locales.TabChannels())
-						s.pageDeploy(c, "channels")
+						s.pageDeploy("channels")
 					case r.Match("/deploy/maintenance"):
 						r.Title(locales.TabMaintenance())
-						s.pageDeploy(c, "maintenance")
+						s.pageDeploy("maintenance")
 					case r.Match("/config/software"):
 						r.Title(locales.NavSoftware())
-						s.pageSoftware(c)
+						s.pageSoftware()
 					case r.Match("/config/services"):
 						r.Title(locales.NavServices())
-						s.pageServices(c)
+						s.pageServices()
 					case r.Match("/config/system"):
 						r.Title(locales.NavSystem())
-						s.pageFields(c, "system")
+						s.pageFields("system")
 					case r.Match("/config/network"):
 						r.Title(locales.NavNetwork())
-						s.pageFields(c, "network")
+						s.pageFields("network")
 					case r.Match("/config/desktop"):
 						r.Title(locales.NavDesktop())
-						s.pageFields(c, "desktop")
+						s.pageFields("desktop")
 					case r.Match("/section/{id}"):
 						r.Title("板块")
-						s.pageSection(c, r.Param("id"))
+						s.pageSection(r.Param("id"))
 					case r.Match("/plugin/{id}"):
 						r.Title(s.pluginTitle(r.Param("id")))
-						s.pagePlugin(c, r.Param("id"))
+						s.pagePlugin(r.Param("id"))
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
-						s.pageFiles(c)
+						s.pageFiles()
 					case r.Match("/debug"):
 						r.Title("调试")
-						s.pageDebug(c)
+						s.pageDebug()
 					case r.Match("/settings"):
 						r.Title(locales.NavSettings())
-						s.pageSettings(c)
+						s.pageSettings()
 					default:
 						r.Title(locales.AppName())
-						emptyState(c, iconAlert(c), locales.PageNotFound(), "")
+						emptyState(iconAlert(), locales.PageNotFound(), "")
 					}
 				})
 			})
 			if job := s.currentJob(); job != nil {
-				s.jobPanel(c, job)
+				s.jobPanel(job)
 			}
-			s.passwordDialog(c)
-			s.landingDialog(c)
-			s.rollbackDialog(c)
-			s.formatAllDialog(c)
-			s.restoreDialog(c)
-			s.applyDialog(c)
-			s.gitCommitDialog(c)
-			s.packageDialog(c)
-			s.snippetDialog(c)
+			s.passwordDialog()
+			s.landingDialog()
+			s.rollbackDialog()
+			s.formatAllDialog()
+			s.restoreDialog()
+			s.applyDialog()
+			s.gitCommitDialog()
+			s.packageDialog()
+			s.snippetDialog()
 			// 后画的弹窗盖住先画的。改名确认由片段对话框开出，必须
 			// 跟在它后面，否则确认按钮被片段面板挡住。
-			s.renameDialog(c)
-			s.registerDialog(c)
-			s.gitInitDialog(c)
-			s.itemDocDialog(c)
+			s.renameDialog()
+			s.registerDialog()
+			s.gitInitDialog()
+			s.itemDocDialog()
 		})
 	})
 }
 
-func (s *Shell) sidebar(c *ui.Context) {
+func (s *Shell) sidebar() {
+	c := ui.Current()
 	page := s.router.Path()
 	// The sidebar's selected row is the MD3 navigation-drawer pill: give
 	// this subtree a copy of the theme with the full radius, leaving
 	// buttons and inputs elsewhere at radius-sm.
 	base := c.Theme()
-	p := paletteOf(c)
+	p := paletteOf()
 	side := *base
 	side.Radius = pillRadius
-	side.Background = base.Surface
+	side.Background = style.Palette.Surface
 	// mygo paints a chosen sidebar row with Accent only while the sidebar
 	// has the focus; the unfocused row uses SurfacePressed. In this drawer
 	// both are the primary_container pill DESIGN.md asks for.
@@ -248,23 +250,28 @@ func (s *Shell) sidebar(c *ui.Context) {
 	side.AccentPressed = p.PrimaryContainer
 	side.AccentText = p.OnPrimaryContainer
 	side.SurfacePressed = p.PrimaryContainer
-	ui.Themed(c, &side).FillHeight().Width(240).Children(func() {
-		ui.Column(c).FillHeight().Children(func() {
-			ui.Row(c).Padding(12, 12, 8, 12).Children(func() {
+	// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep side in a *ui.Signal and pass it
+	ui.Themed(&side).Style(style.Height(style.Fill), style.Width(240)).Children(func() {
+		ui.Column().Style(style.Height(style.Fill)).Children(func() {
+			ui.Row().Style(style.Padding(12, 12, 8, 12)).Children(func() {
 				// Search is an input, not a navigation pill: keep radius-sm.
-				ui.Themed(c, base).FillWidth().Children(func() {
-					ui.SearchField(c, &s.search).FillWidth()
+				ui.Themed(base).Style(style.Width(style.Fill)).Children(func() {
+					// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep s.search in a *ui.Signal and pass it
+					ui.SearchField(&s.search).Style(style.Width(style.Fill))
 				})
 			})
-			ui.Scroll(c).Grow(1).Children(func() {
-				if ui.Sidebar(c, &page, func() {
-					ui.SidebarItem(c, "/deploy", iconDeploy(c), locales.NavDeploy())
-					ui.SidebarSection(c, locales.NavConfig(), nil, func() {
-						ui.SidebarItem(c, "/config/software", iconBox(c), locales.NavSoftware())
-						ui.SidebarItem(c, "/config/services", iconServer(c), locales.NavServices())
-						ui.SidebarItem(c, "/config/system", iconCpu(c), locales.NavSystem())
-						ui.SidebarItem(c, "/config/network", iconRadio(c), locales.NavNetwork())
-						ui.SidebarItem(c, "/config/desktop", iconHome(c), locales.NavDesktop())
+			ui.ScrollView().Style(style.Grow(1)).Children(func() {
+				// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep page in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if ui.Sidebar(&page, func() {
+					ui.SidebarItem("/deploy", iconDeploy(), locales.NavDeploy())
+					ui.SidebarSection(locales.NavConfig(), nil, func() {
+						ui.SidebarItem("/config/software", iconBox(), locales.NavSoftware())
+						ui.SidebarItem("/config/services", iconServer(), locales.NavServices())
+						ui.SidebarItem("/config/system", iconCpu(), locales.NavSystem())
+						ui.SidebarItem("/config/network", iconRadio(), locales.NavNetwork())
+						ui.SidebarItem("/config/desktop", iconHome(), locales.NavDesktop())
 						if sec, ok := s.src.(Sectioned); ok {
 							sections := sec.Sections()
 							sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
@@ -275,7 +282,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 								case "software", "services", "system", "network", "desktop", "files":
 									continue
 								}
-								ui.SidebarItem(c, "/section/"+sect.ID, iconBox(c), sect.Title)
+								ui.SidebarItem("/section/"+sect.ID, iconBox(), sect.Title)
 							}
 						}
 						if ps, ok := s.src.(Plugins); ok {
@@ -291,23 +298,26 @@ func (s *Shell) sidebar(c *ui.Context) {
 								if !p.Page {
 									continue
 								}
-								ui.SidebarItem(c, "/plugin/"+p.ID, pluginIcon(c, p.Icon), p.Title.Text(p.ID))
+								ui.SidebarItem("/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
 							}
 						}
-						ui.SidebarItem(c, "/config/files", iconFiles(c), locales.NavFiles())
+						ui.SidebarItem("/config/files", iconFiles(), locales.NavFiles())
 					})
-				}).FillWidth().Changed() {
+				}).Style(style.Width(style.Fill)).Changed() {
 					s.router.Push(s.sidebarTarget(page))
 				}
 			})
-			ui.Column(c).Padding(8, 12, 12, 12).Children(func() {
+			ui.Column().Style(style.Padding(8, 12, 12, 12)).Children(func() {
 				page := s.router.Path()
-				if ui.Sidebar(c, &page, func() {
+				// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep page in a *ui.Signal and pass it
+				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if ui.Sidebar(&page, func() {
 					if s.debug.Stats {
-						ui.SidebarItem(c, "/debug", iconTerminal(c), "调试")
+						ui.SidebarItem("/debug", iconTerminal(), "调试")
 					}
-					ui.SidebarItem(c, "/settings", iconGear(c), locales.NavSettings())
-				}).FillWidth().Changed() {
+					ui.SidebarItem("/settings", iconGear(), locales.NavSettings())
+				}).Style(style.Width(style.Fill)).Changed() {
 					s.router.Push(page)
 				}
 			})
@@ -324,38 +334,38 @@ func (s *Shell) sidebarTarget(page string) string {
 }
 
 // statusBar is the top strip: repository, branch, drift, refresh.
-func (s *Shell) statusBar(c *ui.Context) {
-	t := c.Theme()
+func (s *Shell) statusBar() {
 	ov := s.src.Overview()
-	ui.Row(c).FillWidth().Padding(8, pagePadding, 8, 12).AlignItems(ui.Center).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, 12), style.Align(style.Center), style.Gap(10), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ov.RepoPath == "" {
-			chip(c, locales.StatusNoRepo(), "warn")
+			chip(locales.StatusNoRepo(), "warn")
 		} else {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, iconFiles(c)).FontSize(13).TextColor(t.TextMuted)
-				ui.Text(c, ov.RepoPath).FontSize(12).SingleLine()
+			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+				ui.Icon(iconFiles()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+				ui.Text(ov.RepoPath).Style(style.FontSize(12), style.SingleLine(true))
 				if ov.RepoBranch != "" {
-					ui.Icon(c, iconGit(c)).FontSize(13).TextColor(t.TextMuted)
-					ui.Text(c, ov.RepoBranch).FontSize(12).TextColor(t.TextMuted)
+					ui.Icon(iconGit()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+					ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
 			})
 		}
-		ui.Row(c).Grow(1)
+		ui.Row().Style(style.Grow(1))
 		switch {
 		case ov.PendingCount > 0:
-			chip(c, locales.PendingCount(ov.PendingCount), "ok")
+			chip(locales.PendingCount(ov.PendingCount), "ok")
 		default:
-			chip(c, locales.StatusUpToDate(), "ok")
+			chip(locales.StatusUpToDate(), "ok")
 		}
 		if ov.Uncommitted > 0 {
-			chip(c, locales.UncommittedCount(ov.Uncommitted), "danger")
+			chip(locales.UncommittedCount(ov.Uncommitted), "danger")
 		}
 		if ov.GuixRevisionDiffers {
-			chip(c, locales.GuixRevisionDiffers(), "ok")
+			chip(locales.GuixRevisionDiffers(), "ok")
 		}
-		if textButton(c, locales.ActionRefresh()).Clicked() {
+		textButton(locales.ActionRefresh()).OnClick(func() {
 			s.refresh()
-		}
+		})
 	})
 }
 
@@ -411,18 +421,21 @@ func (s *Shell) OnEvent(e app.Event) {
 // eventErrBanner 是 app 事件错误的全局呈现：快照失败、外部修改冲突
 // 这类后台错误不属于任何页面，挂在这里比塞进某个页面诚实。
 // 新错误替换旧错误；× 关闭，关闭后无新错误不再出现。
-func (s *Shell) eventErrBanner(c *ui.Context) {
+func (s *Shell) eventErrBanner() {
 	if s.eventErr == nil {
 		return
 	}
-	p := paletteOf(c)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 16, 8, 16).
-		Background(p.ErrorContainer).Children(func() {
-		ui.Icon(c, iconAlert(c)).FontSize(16).TextColor(p.OnErrorContainer)
-		ui.Text(c, s.eventErr.Error()).FontSize(13).TextColor(p.OnErrorContainer).Wrap().Grow(1)
-		if textButton(c, "×").Clicked() {
+	p := paletteOf()
+	// TODO(mygo 1.0): .Background(p.ErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 16, 8, 16), style.Background(p.ErrorContainer)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(p.OnErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(iconAlert()).Style(style.FontSize(16), style.TextColor(p.OnErrorContainer))
+		// TODO(mygo 1.0): .TextColor(p.OnErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(s.eventErr.Error()).Style(style.FontSize(13), style.TextColor(p.OnErrorContainer), style.Grow(1))
+		// TODO(mygo 1.0): this handler changes s.eventErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		textButton("×").OnClick(func() {
 			s.eventErr = nil
-		}
+		})
 	})
 }
 

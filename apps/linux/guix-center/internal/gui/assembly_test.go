@@ -239,7 +239,7 @@ func TestAssemblyResidualView(t *testing.T) {
 			t.Fatalf("source: %+v", expr)
 		}
 		sh := New(src)
-		tt := ui.NewTester(func(c *ui.Context) { sh.collectionCard(c, col, "services") }, 900, 600)
+		tt := ui.NewTester(func() { sh.collectionCard(col, "services") }, 900, 600)
 		if !slices.Contains(tt.Texts(), locales.ComputedServiceSource(expr.file, expr.line)) {
 			t.Fatalf("source missing from card: %v", tt.Texts())
 		}

@@ -3,6 +3,7 @@ package gui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,10 +13,10 @@ func TestControlShrinkAtRealWidth(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
 	f := Field{ID: "x#0", Title: "provision", Kind: "symbol-list", Value: "user-processes\nnftables", IsSet: true}
 	commitCount := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(500).Children(func() {
-			prefRow(c, true, "provision", "", func() {
-				sh.stringListEditor(c, f, func(string) { commitCount++ })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(500)).Children(func() {
+			prefRow(true, "provision", "", func() {
+				sh.stringListEditor(f, func(string) { commitCount++ })
 			})
 		})
 	}, 540, 300)
@@ -43,13 +44,13 @@ func TestControlShrinkAtRealWidth(t *testing.T) {
 func TestMultilineValueFillsControlColumn(t *testing.T) {
 	sh := &Shell{config: defaultConfigState()}
 	multiline := "(local-file\n  \"../../files/rules/nftables.conf\")"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Width(700).Children(func() {
-			prefRow(c, false, "ruleset", "", func() {
-				sh.schemeValueEditor(c, "ruleset", multiline, true, func(string) {})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(700)).Children(func() {
+			prefRow(false, "ruleset", "", func() {
+				sh.schemeValueEditor("ruleset", multiline, true, func(string) {})
 			})
-			prefRow(c, true, "debug-levels", "", func() {
-				sh.schemeValueEditor(c, "debug-levels", "user-processes", true, func(string) {})
+			prefRow(true, "debug-levels", "", func() {
+				sh.schemeValueEditor("debug-levels", "user-processes", true, func(string) {})
 			})
 		})
 	}, 720, 300)

@@ -17,6 +17,7 @@ import (
 	"os"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
@@ -66,9 +67,9 @@ func main() {
 	if *register {
 		shell.OpenRegisterDialog()
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Themed(c, themes.Theme()).Fill().Children(func() {
-			shell.View(c)
+	tt := ui.NewTester(func() {
+		ui.Themed(themes.Theme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			shell.View()
 		})
 	}, *w, *h)
 	img := tt.Image()
