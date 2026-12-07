@@ -195,12 +195,19 @@ func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error)
 	return Pending{System: system, Home: home}, nil
 }
 
-// GitStatus is one changed path of the repository.
+// GitStatus is one changed path of the repository. The counts are the
+// added and deleted lines of each side's diff; -1 means the diff is
+// binary or unknown. HeadMissing says the path is new in the index,
+// IndexMissing that it is new in the working tree, which decides what
+// the empty side of ChangeTexts means.
 type GitStatusEntry struct {
 	Path                                 string
 	IndexFrom                            string // original path of a staged rename
 	WorktreeFrom                         string // original path of an unstaged rename
 	Staged, Unstaged, Untracked, Deleted bool
+	HeadMissing, IndexMissing            bool
+	StagedAdds, StagedDels               int
+	WtAdds, WtDels                       int
 }
 
 // Paths returns the literal paths on one side of the index for this change.
@@ -232,15 +239,13 @@ func (g Git) BranchStatus(ctx context.Context) (string, []GitStatusEntry, error)
 	return status(g, ctx)
 }
 
-// Diff is the diff of a path: staged when staged, else unstaged; all
-// paths when path is "".
-func (g Git) Diff(ctx context.Context, path string, staged bool) (string, error) {
-	return g.ChangeDiff(ctx, GitStatusEntry{Path: path}, staged)
-}
-
-// ChangeDiff includes both paths of a rename and previews an untracked file.
-func (g Git) ChangeDiff(ctx context.Context, entry GitStatusEntry, staged bool) (string, error) {
-	return gitDiff(g, ctx, entry, staged)
+// ChangeTexts reads the two texts of one change as the diff viewer
+// compares them: HEAD against the index for a staged change, the index
+// against the working tree otherwise, an untracked file always the
+// latter. A missing side comes out empty, which the viewer shows as a
+// whole-file addition or deletion.
+func (g Git) ChangeTexts(ctx context.Context, entry GitStatusEntry, staged bool) (Comparison, error) {
+	return changeTexts(g, ctx, entry, staged)
 }
 
 // Stage and Unstage add or remove paths from the index.
@@ -248,6 +253,18 @@ func (g Git) Stage(ctx context.Context, paths ...string) error { return stage(g,
 
 // Unstage reverses Stage.
 func (g Git) Unstage(ctx context.Context, paths ...string) error { return unstage(g, ctx, paths...) }
+
+// StageAll stages every change, untracked files included; UnstageAll
+// moves the whole index back to HEAD.
+func (g Git) StageAll(ctx context.Context) error   { return stageAll(g, ctx) }
+func (g Git) UnstageAll(ctx context.Context) error { return unstageAll(g, ctx) }
+
+// StashPush shelves the working tree and index, untracked files
+// included; StashPop applies and drops the newest stash entry, as git
+// stash pop does. StashCount reports how many entries the stash holds.
+func (g Git) StashPush(ctx context.Context) error         { return stashPush(g, ctx) }
+func (g Git) StashPop(ctx context.Context) error          { return stashPop(g, ctx) }
+func (g Git) StashCount(ctx context.Context) (int, error) { return stashCount(g, ctx) }
 
 // Commit commits the index with message; signing follows the
 // repository's configuration. It returns the new commit's hash.

@@ -105,12 +105,12 @@ func TestGitStatusAndStage(t *testing.T) {
 	if !entry.Staged || entry.Untracked || entry.Unstaged {
 		t.Fatalf("entry = %+v, want staged only", entry)
 	}
-	staged, err := g.Diff(context.Background(), "config.scm", true)
+	pair, err := g.ChangeTexts(context.Background(), entry, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(staged, "+") || !strings.Contains(staged, "(define %system 1)") {
-		t.Fatalf("staged diff = %q, want the added line", staged)
+	if pair.Old.Text != "" || pair.New.Text != "(define %system 1)\n" {
+		t.Fatalf("staged texts = %+v, want the whole file new", pair)
 	}
 	if err := g.Unstage(context.Background(), "config.scm"); err != nil {
 		t.Fatal(err)
@@ -119,13 +119,17 @@ func TestGitStatusAndStage(t *testing.T) {
 	if !entry.Untracked || entry.Staged {
 		t.Fatalf("entry = %+v, want untracked again", entry)
 	}
-	// All paths, staged or not, when the path is empty.
-	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+	if err := g.StageAll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	all, err := g.Diff(context.Background(), "", true)
-	if err != nil || !strings.Contains(all, "config.scm") {
-		t.Fatalf("diff = %q, %v, want every staged path", all, err)
+	if entry := statusOf(t, g)["config.scm"]; !entry.Staged {
+		t.Fatalf("StageAll: %+v, want staged", entry)
+	}
+	if err := g.UnstageAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if entry := statusOf(t, g)["config.scm"]; !entry.Untracked {
+		t.Fatalf("UnstageAll on an unborn branch: %+v, want untracked", entry)
 	}
 }
 
@@ -226,28 +230,19 @@ func TestGitDiffStagedAndUnstaged(t *testing.T) {
 	if !entry.Staged || !entry.Unstaged || entry.Untracked || entry.Deleted {
 		t.Fatalf("entry = %+v, want staged and unstaged", entry)
 	}
-	staged, err := g.Diff(context.Background(), "config.scm", true)
+	staged, err := g.ChangeTexts(context.Background(), entry, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(staged, "+(define %system 2)") {
-		t.Fatalf("staged diff = %q, want the staged change", staged)
+	if staged.Old.Text != "(define %system 1)\n" || staged.New.Text != "(define %system 2)\n" {
+		t.Fatalf("staged texts = %+v, want HEAD against the index", staged)
 	}
-	unstaged, err := g.Diff(context.Background(), "config.scm", false)
+	unstaged, err := g.ChangeTexts(context.Background(), entry, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(unstaged, "+(define %system 3)") {
-		t.Fatalf("unstaged diff = %q, want the working tree change", unstaged)
-	}
-	if !strings.Contains(staged, "-(define %system 1)") {
-		t.Fatalf("staged diff = %q, want the change against HEAD", staged)
-	}
-	if strings.Contains(staged, "%system 3") {
-		t.Fatalf("staged diff = %q, want the working tree change left out", staged)
-	}
-	if !strings.Contains(unstaged, "-(define %system 2)") || strings.Contains(unstaged, "%system 1)") {
-		t.Fatalf("unstaged diff = %q, want only the change against the index", unstaged)
+	if unstaged.Old.Text != "(define %system 2)\n" || unstaged.New.Text != "(define %system 3)\n" {
+		t.Fatalf("unstaged texts = %+v, want the index against the working tree", unstaged)
 	}
 }
 
@@ -332,9 +327,9 @@ func TestGitRename(t *testing.T) {
 	if !ok || !entry.Staged {
 		t.Fatalf("entries = %+v, want the new path staged and the old one left out", entries)
 	}
-	diff, err := g.ChangeDiff(t.Context(), entry, true)
-	if err != nil || !strings.Contains(diff, "rename from old.scm") || !strings.Contains(diff, "rename to new.scm") {
-		t.Fatalf("rename diff %q, err %v", diff, err)
+	pair, err := g.ChangeTexts(t.Context(), entry, true)
+	if err != nil || pair.Old.Path != "old.scm" || pair.New.Path != "new.scm" || pair.Old.Text != "(define %system 1)\n" || pair.New.Text != pair.Old.Text {
+		t.Fatalf("rename texts %+v, err %v", pair, err)
 	}
 	if err := g.Unstage(t.Context(), entry.Paths(true)...); err != nil {
 		t.Fatal(err)
@@ -378,8 +373,8 @@ func TestGitStatusPathsAreLiteral(t *testing.T) {
 		writeFile(t, filepath.Join(dir, path), "original\n")
 	}
 	untracked := statusOf(t, g)[name]
-	if diff, err := g.ChangeDiff(ctx, untracked, false); err != nil || !strings.Contains(diff, "+original") {
-		t.Fatalf("untracked diff %q, err %v", diff, err)
+	if pair, err := g.ChangeTexts(ctx, untracked, false); err != nil || pair.Old.Text != "" || pair.New.Text != "original\n" {
+		t.Fatalf("untracked texts %+v, err %v", pair, err)
 	}
 	if err := g.Stage(ctx, name); err != nil {
 		t.Fatal(err)
@@ -396,13 +391,100 @@ func TestGitStatusPathsAreLiteral(t *testing.T) {
 	for _, path := range []string{name, "other.scm"} {
 		writeFile(t, filepath.Join(dir, path), "changed\n")
 	}
-	if diff, err := g.Diff(ctx, name, false); err != nil || strings.Contains(diff, "other.scm") {
-		t.Fatalf("diff %q, err %v", diff, err)
+	entry := statusOf(t, g)[name]
+	if pair, err := g.ChangeTexts(ctx, entry, false); err != nil || pair.Old.Text != "original\n" || pair.New.Text != "changed\n" {
+		t.Fatalf("unstaged texts %+v, err %v", pair, err)
 	}
 	if err := g.Discard(ctx, name); err != nil {
 		t.Fatal(err)
 	}
 	if !statusOf(t, g)["other.scm"].Unstaged {
 		t.Fatal("discard restored another path")
+	}
+}
+
+func TestGitLineCounts(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n(define %other 2)\n(define %third 3)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "(define %system 1)\n(define %third 3)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, "(define %system 1)\n(define %third 3)\n(define %new 4)\n")
+	entry := statusOf(t, g)["config.scm"]
+	if entry.StagedAdds != 0 || entry.StagedDels != 1 {
+		t.Fatalf("staged counts = %+v, want 0+1-", entry)
+	}
+	if entry.WtAdds != 1 || entry.WtDels != 0 {
+		t.Fatalf("worktree counts = %+v, want 1+0-", entry)
+	}
+}
+
+func TestGitChangeTextsDeletionAndAddition(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	entry := statusOf(t, g)["config.scm"]
+	if !entry.Unstaged || !entry.Deleted {
+		t.Fatalf("entry = %+v, want an unstaged deletion", entry)
+	}
+	pair, err := g.ChangeTexts(context.Background(), entry, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pair.Old.Text != "(define %system 1)\n" || pair.New.Text != "" {
+		t.Fatalf("deletion texts = %+v, want the whole file old", pair)
+	}
+}
+
+func TestGitStash(t *testing.T) {
+	g, dir := testRepo(t)
+	path := filepath.Join(dir, "config.scm")
+	writeFile(t, path, "(define %system 1)\n")
+	if err := g.Stage(context.Background(), "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(context.Background(), "feat: 初始提交"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := g.StashCount(context.Background()); err != nil || n != 0 {
+		t.Fatalf("StashCount = %d, %v, want 0", n, err)
+	}
+	writeFile(t, path, "(define %system 2)\n")
+	writeFile(t, filepath.Join(dir, "untracked.scm"), "(define %new 1)\n")
+	if err := g.StashPush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if entries := statusOf(t, g); len(entries) != 0 {
+		t.Fatalf("after StashPush: %+v, want a clean tree", entries)
+	}
+	if n, err := g.StashCount(context.Background()); err != nil || n != 1 {
+		t.Fatalf("StashCount = %d, %v, want 1", n, err)
+	}
+	if err := g.StashPop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	entries := statusOf(t, g)
+	if !entries["config.scm"].Unstaged || !entries["untracked.scm"].Untracked {
+		t.Fatalf("after StashPop: %+v, want both changes back", entries)
+	}
+	if n, err := g.StashCount(context.Background()); err != nil || n != 0 {
+		t.Fatalf("StashCount = %d, %v, want the entry dropped", n, err)
 	}
 }

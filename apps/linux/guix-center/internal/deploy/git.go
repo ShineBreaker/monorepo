@@ -23,7 +23,89 @@ func status(g Git, ctx context.Context) (string, []GitStatusEntry, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return parseStatus(out)
+	branch, entries, err := parseStatus(out)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := numstatInto(g, ctx, entries); err != nil {
+		return "", nil, err
+	}
+	return branch, entries, nil
+}
+
+// numstatInto fills the line counts of the entries from the two numstat
+// diffs of the index and the working tree. Renames count as a deletion
+// and an addition: --no-renames keeps the path a plain field, one side
+// of the rename unnamed, so no record needs two paths.
+func numstatInto(g Git, ctx context.Context, entries []GitStatusEntry) error {
+	byPath := make(map[string]*GitStatusEntry, len(entries))
+	for i := range entries {
+		byPath[entries[i].Path] = &entries[i]
+	}
+	read := func(cached bool, assign func(entry *GitStatusEntry, adds, dels int)) error {
+		args := []string{"diff", "--numstat", "--no-renames", "-z"}
+		if cached {
+			args = append(args, "--cached")
+		}
+		out, err := g.run(ctx, nil, args...)
+		if err != nil {
+			return err
+		}
+		return parseNumstat(out, func(path string, adds, dels int) {
+			if entry, ok := byPath[path]; ok {
+				assign(entry, adds, dels)
+			}
+		})
+	}
+	if err := read(true, func(entry *GitStatusEntry, adds, dels int) {
+		entry.StagedAdds, entry.StagedDels = adds, dels
+	}); err != nil {
+		return err
+	}
+	return read(false, func(entry *GitStatusEntry, adds, dels int) {
+		entry.WtAdds, entry.WtDels = adds, dels
+	})
+}
+
+// parseNumstat reads numstat records as -z writes them: a "+\t-\t" pair
+// of counts, a tab, then the path up to the NUL. Binary files count as
+// -1, as the diff writes "-" for them.
+func parseNumstat(out []byte, each func(path string, adds, dels int)) error {
+	for len(out) > 0 {
+		end := bytes.IndexByte(out, 0)
+		if end < 0 {
+			return fmt.Errorf("git diff --numstat 缺少路径结束: %q", out)
+		}
+		record := string(out[:end])
+		out = out[end+1:]
+		if record == "" {
+			continue
+		}
+		fields := strings.SplitN(record, "\t", 3)
+		if len(fields) != 3 {
+			return fmt.Errorf("无法解析 git diff --numstat 记录 %q", record)
+		}
+		count := func(s string) (int, error) {
+			if s == "-" {
+				return -1, nil
+			}
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				return 0, fmt.Errorf("git diff --numstat 计数 %q: %w", s, err)
+			}
+			return n, nil
+		}
+		adds, err := count(fields[0])
+		if err != nil {
+			return err
+		}
+		dels, err := count(fields[1])
+		if err != nil {
+			return err
+		}
+		each(fields[2], adds, dels)
+	}
+	return nil
 }
 
 // parseStatus reads porcelain v2 records, as -z writes them. A renamed
@@ -97,28 +179,149 @@ func statusEntry(xy, path string) GitStatusEntry {
 	entry.Staged = xy[0] != '.'
 	entry.Unstaged = xy[1] != '.'
 	entry.Deleted = xy[0] == 'D' || xy[1] == 'D'
+	entry.HeadMissing = xy[0] == 'A'
+	entry.IndexMissing = xy[1] == 'A'
+	entry.StagedAdds, entry.StagedDels = -1, -1
+	entry.WtAdds, entry.WtDels = -1, -1
 	return entry
 }
 
-func gitDiff(g Git, ctx context.Context, entry GitStatusEntry, staged bool) (string, error) {
-	args := []string{"--literal-pathspecs", "diff", "--no-color", "--no-ext-diff"}
-	untracked := entry.Untracked && !staged && entry.Path != ""
+// changeTexts reads the two sides of one change as the diff viewer
+// compares them: HEAD against the index for a staged change, the index
+// against the working tree otherwise. A staged untracked entry is the
+// index against the working tree too, as nothing of it is in HEAD. A
+// side missing on disk or in the object database comes out empty, so
+// the viewer shows it as a whole-file addition or deletion.
+func changeTexts(g Git, ctx context.Context, entry GitStatusEntry, staged bool) (Comparison, error) {
+	oldName, newName := entry.Path, entry.Path
+	if staged && entry.IndexFrom != "" {
+		oldName = entry.IndexFrom
+	}
+	var oldText, newText string
+	worktree := func(path string) (string, error) {
+		data, err := os.ReadFile(filepath.Join(g.Dir, filepath.FromSlash(path)))
+		if err != nil {
+			if os.IsNotExist(err) {
+				return "", nil
+			}
+			return "", err
+		}
+		return string(data), nil
+	}
+	blob := func(spec string) (string, error) {
+		data, err := showBlob(g, ctx, spec)
+		if errors.Is(err, errNoBlob) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
+	var err error
 	switch {
-	case untracked:
-		args = append(args, "--no-index", "--", os.DevNull, entry.Path)
+	case entry.Untracked:
+		if newText, err = worktree(entry.Path); err != nil {
+			return Comparison{}, err
+		}
 	case staged:
-		args = append(args, "--cached")
+		if !entry.HeadMissing {
+			if oldText, err = blob("HEAD:" + oldName); err != nil {
+				return Comparison{}, err
+			}
+		}
+		if newText, err = blob(":" + entry.Path); err != nil {
+			return Comparison{}, err
+		}
+	default:
+		if !entry.IndexMissing {
+			if oldText, err = blob(":" + entry.Path); err != nil {
+				return Comparison{}, err
+			}
+		}
+		if newText, err = worktree(entry.Path); err != nil {
+			return Comparison{}, err
+		}
 	}
-	if !untracked && entry.Path != "" {
-		args = append(args, "--")
-		args = append(args, entry.Paths(staged)...)
+	return Comparison{Old: FileText{Path: oldName, Text: oldText}, New: FileText{Path: newName, Text: newText}}, nil
+}
+
+// errNoBlob is the sentinel for a path missing from the object the
+// side logic read; the caller treats it as an empty side.
+var errNoBlob = errors.New("对象不存在")
+
+// showBlob reads one object, reporting errNoBlob for the paths a
+// change does not have on that side. The message shapes are git's
+// LC_ALL=C wording, with the path left out of the match.
+func showBlob(g Git, ctx context.Context, spec string) ([]byte, error) {
+	out, err := g.run(ctx, nil, "show", spec)
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(msg, "does not exist") || strings.Contains(msg, "exists on disk, but not in") || strings.Contains(msg, "unknown revision") {
+			return nil, errNoBlob
+		}
+		return nil, err
 	}
-	out, err := g.run(ctx, nil, args...)
+	return out, nil
+}
+
+// stageAll stages every tracked change and every untracked file.
+func stageAll(g Git, ctx context.Context) error {
+	_, err := g.run(ctx, nil, "add", "-A")
+	return err
+}
+
+// unstageAll moves the whole index back to HEAD. git reset without
+// paths does exactly that, and on an unborn branch it empties the
+// index, which is the same thing without a parent.
+func unstageAll(g Git, ctx context.Context) error {
+	_, err := g.run(ctx, nil, "reset", "-q")
+	return err
+}
+
+// stashPush shelves the working tree and index, as git stash push does;
+// untracked files are included, as the interface sells it as a full
+// shelf of the workspace.
+func stashPush(g Git, ctx context.Context) error {
+	_, err := g.run(ctx, nil, "stash", "push", "-q", "--include-untracked")
+	return err
+}
+
+// stashPop applies the newest entry of the stash and drops it on
+// success, as git stash pop does; a conflict leaves the entry in the
+// list, which is git's own behavior the interface surfaces as an error.
+func stashPop(g Git, ctx context.Context) error {
+	_, err := g.run(ctx, nil, "stash", "pop", "-q")
+	return err
+}
+
+// stashCount reports how many entries the stash list holds.
+func stashCount(g Git, ctx context.Context) (int, error) {
+	// rev-parse --quiet exits 1 without the ref; that is an empty stash,
+	// not a failure.
+	out, err := g.run(ctx, nil, "rev-parse", "--verify", "--quiet", "refs/stash")
 	var exit *exec.ExitError
-	if untracked && len(out) > 0 && errors.As(err, &exit) && exit.ExitCode() == 1 {
-		err = nil // git diff --no-index returns 1 for differences.
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return 0, nil
 	}
-	return string(out), err
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return 0, nil
+	}
+	// 入口数是 reflog 的行数；rev-list 会把 stash 的多个父提交算进来。
+	list, err := g.run(ctx, nil, "reflog", "show", "--format=%H", "refs/stash")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(list)), "\n") {
+		if line != "" {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func stage(g Git, ctx context.Context, paths ...string) error {
