@@ -333,6 +333,10 @@ type Source interface {
 	Files() []string
 	File(path string) (string, []string, error)
 	RefreshFiles()
+	// GitChangeTexts reads the two texts of one status entry's change:
+	// HEAD against the index for staged, the index against the worktree
+	// otherwise. The files page compares and summarizes them.
+	GitChangeTexts(root string, entry deploy.GitStatusEntry, staged bool) (deploy.Comparison, error)
 	// Jobs lists the session's jobs, newest first.
 	Jobs() []JobLine
 	// ModifyClauseFields lists the record fields of one replace clause of
@@ -432,8 +436,11 @@ type Actions interface {
 	Apply() (string, error)
 	ApplyHome() (string, error)
 	Commit(root, message string) (string, error)
-	GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error)
 	GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool) error
+	GitStageAll(root string) error
+	GitUnstageAll(root string) error
+	GitStashPush(root string) error
+	GitStashPop(root string) error
 	Discard(root string, entry deploy.GitStatusEntry, expected string) error
 	PrepareRollBack(layer guixstate.Layer, to int) (app.PreparedJob, error)
 	// RestoreTo returns the managed files to one snapshot of the edit

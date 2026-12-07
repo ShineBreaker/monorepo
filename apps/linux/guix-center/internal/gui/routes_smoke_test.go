@@ -59,7 +59,6 @@ func TestAllRoutesSmoke(t *testing.T) {
 		want string
 	}{
 		{"/deploy", "GNU with Linux-Cachyos"},
-		{"/deploy/pending", ""},
 		{"/deploy/history", ""},
 		{"/deploy/channels", "nonguix"},
 		{"/deploy/maintenance", ""},
@@ -95,7 +94,7 @@ func TestAllRoutesSmoke(t *testing.T) {
 // TestAllRoutesBare 首跑（无仓库）状态每条路由都不许 panic。
 func TestAllRoutesBare(t *testing.T) {
 	routes := []string{
-		"/deploy", "/deploy/pending", "/deploy/history", "/deploy/channels",
+		"/deploy", "/deploy/history", "/deploy/channels",
 		"/deploy/maintenance", "/config/software", "/config/services",
 		"/config/system", "/config/network", "/config/desktop",
 		"/section/nothing", "/plugin/nothing", "/config/files",

@@ -200,6 +200,41 @@ func (f fakeSource) File(path string) (string, []string, error) {
 }
 func (f fakeSource) RefreshFiles() {}
 
+// GitChangeTexts 喂给变更清单两个文件的两侧文本：ssh 服务追加了一个配置项，
+// desktop 集合新增 font-lxgw-neozhisong。截图与冒烟测试的语义摘要从这里来。
+func (f fakeSource) GitChangeTexts(root string, entry deploy.GitStatusEntry, staged bool) (deploy.Comparison, error) {
+	oldSSH := `(define %ssh-services
+  (list (service openssh-service-type
+                 (openssh-configuration
+                  (password-authentication? #f)
+                  (port-number 22)))))`
+	newSSH := `(define %ssh-services
+  (list (service openssh-service-type
+                 (openssh-configuration
+                  (password-authentication? #f)
+                  (permit-root-login 'prohibit-password)
+                  (port-number 22)))))`
+	oldDesktop := `(define %home-desktop-packages
+  (specifications->packages
+   '("font-awesome"
+     "font-google-noto-emoji"
+     "fcitx5")))`
+	newDesktop := `(define %home-desktop-packages
+  (specifications->packages
+   '("font-awesome"
+     "font-google-noto-emoji"
+     "font-lxgw-neozhisong"
+     "fcitx5")))`
+	old, next := oldSSH, newSSH
+	if entry.Path == "modules/packages/guix/desktop.scm" {
+		old, next = oldDesktop, newDesktop
+	}
+	return deploy.Comparison{
+		Old: deploy.FileText{Path: entry.Path + "（旧）", Text: old},
+		New: deploy.FileText{Path: entry.Path + "（新）", Text: next},
+	}, nil
+}
+
 // Issues feeds nothing in the fake.
 func (f fakeSource) Issues() []Issue { return nil }
 

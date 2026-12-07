@@ -1994,6 +1994,86 @@ func (msgs Messages) GitUnstaged() string {
 	return Catalog.Format(msgs.locale, "gitUnstaged", nil)
 }
 
+// GitStageAll says "暂存全部"
+// in the language the app shows.
+func GitStageAll() string { return In(i18n.Locale()).GitStageAll() }
+
+// GitStageAll says "暂存全部"
+// in the language of msgs.
+func (msgs Messages) GitStageAll() string {
+	return Catalog.Format(msgs.locale, "gitStageAll", nil)
+}
+
+// GitUnstageAll says "取消全部暂存"
+// in the language the app shows.
+func GitUnstageAll() string { return In(i18n.Locale()).GitUnstageAll() }
+
+// GitUnstageAll says "取消全部暂存"
+// in the language of msgs.
+func (msgs Messages) GitUnstageAll() string {
+	return Catalog.Format(msgs.locale, "gitUnstageAll", nil)
+}
+
+// GitStashPush says "储藏"
+// in the language the app shows.
+func GitStashPush() string { return In(i18n.Locale()).GitStashPush() }
+
+// GitStashPush says "储藏"
+// in the language of msgs.
+func (msgs Messages) GitStashPush() string {
+	return Catalog.Format(msgs.locale, "gitStashPush", nil)
+}
+
+// GitStashPop says "弹出储藏"
+// in the language the app shows.
+func GitStashPop() string { return In(i18n.Locale()).GitStashPop() }
+
+// GitStashPop says "弹出储藏"
+// in the language of msgs.
+func (msgs Messages) GitStashPop() string {
+	return Catalog.Format(msgs.locale, "gitStashPop", nil)
+}
+
+// GitStashCount says "储藏 {n} 条"
+// in the language the app shows.
+func GitStashCount(n string) string { return In(i18n.Locale()).GitStashCount(n) }
+
+// GitStashCount says "储藏 {n} 条"
+// in the language of msgs.
+func (msgs Messages) GitStashCount(n string) string {
+	return Catalog.Format(msgs.locale, "gitStashCount", map[string]any{"n": n})
+}
+
+// GitNoDiff says "两侧内容一致。"
+// in the language the app shows.
+func GitNoDiff() string { return In(i18n.Locale()).GitNoDiff() }
+
+// GitNoDiff says "两侧内容一致。"
+// in the language of msgs.
+func (msgs Messages) GitNoDiff() string {
+	return Catalog.Format(msgs.locale, "gitNoDiff", nil)
+}
+
+// GitCommitTitle says "提交到 Git"
+// in the language the app shows.
+func GitCommitTitle() string { return In(i18n.Locale()).GitCommitTitle() }
+
+// GitCommitTitle says "提交到 Git"
+// in the language of msgs.
+func (msgs Messages) GitCommitTitle() string {
+	return Catalog.Format(msgs.locale, "gitCommitTitle", nil)
+}
+
+// GitCommitHint says "提交信息（必填）"
+// in the language the app shows.
+func GitCommitHint() string { return In(i18n.Locale()).GitCommitHint() }
+
+// GitCommitHint says "提交信息（必填）"
+// in the language of msgs.
+func (msgs Messages) GitCommitHint() string {
+	return Catalog.Format(msgs.locale, "gitCommitHint", nil)
+}
+
 // GitUntracked says "未跟踪"
 // in the language the app shows.
 func GitUntracked() string { return In(i18n.Locale()).GitUntracked() }
@@ -3086,6 +3166,86 @@ func (msgs Messages) SectionGenerations() string {
 	return Catalog.Format(msgs.locale, "sectionGenerations", nil)
 }
 
+// SectionGitChanges says "改动"
+// in the language the app shows.
+func SectionGitChanges() string { return In(i18n.Locale()).SectionGitChanges() }
+
+// SectionGitChanges says "改动"
+// in the language of msgs.
+func (msgs Messages) SectionGitChanges() string {
+	return Catalog.Format(msgs.locale, "sectionGitChanges", nil)
+}
+
+// SemKindService says "服务"
+// in the language the app shows.
+func SemKindService() string { return In(i18n.Locale()).SemKindService() }
+
+// SemKindService says "服务"
+// in the language of msgs.
+func (msgs Messages) SemKindService() string {
+	return Catalog.Format(msgs.locale, "semKindService", nil)
+}
+
+// SemKindPackage says "软件包"
+// in the language the app shows.
+func SemKindPackage() string { return In(i18n.Locale()).SemKindPackage() }
+
+// SemKindPackage says "软件包"
+// in the language of msgs.
+func (msgs Messages) SemKindPackage() string {
+	return Catalog.Format(msgs.locale, "semKindPackage", nil)
+}
+
+// SemKindImport says "导入"
+// in the language the app shows.
+func SemKindImport() string { return In(i18n.Locale()).SemKindImport() }
+
+// SemKindImport says "导入"
+// in the language of msgs.
+func (msgs Messages) SemKindImport() string {
+	return Catalog.Format(msgs.locale, "semKindImport", nil)
+}
+
+// SemKindConfig says "配置"
+// in the language the app shows.
+func SemKindConfig() string { return In(i18n.Locale()).SemKindConfig() }
+
+// SemKindConfig says "配置"
+// in the language of msgs.
+func (msgs Messages) SemKindConfig() string {
+	return Catalog.Format(msgs.locale, "semKindConfig", nil)
+}
+
+// SemMore says "还有 {n} 项"
+// in the language the app shows.
+func SemMore(n string) string { return In(i18n.Locale()).SemMore(n) }
+
+// SemMore says "还有 {n} 项"
+// in the language of msgs.
+func (msgs Messages) SemMore(n string) string {
+	return Catalog.Format(msgs.locale, "semMore", map[string]any{"n": n})
+}
+
+// SemNoChanges says "配置结构没有变化：格式微调或文本相同。"
+// in the language the app shows.
+func SemNoChanges() string { return In(i18n.Locale()).SemNoChanges() }
+
+// SemNoChanges says "配置结构没有变化：格式微调或文本相同。"
+// in the language of msgs.
+func (msgs Messages) SemNoChanges() string {
+	return Catalog.Format(msgs.locale, "semNoChanges", nil)
+}
+
+// ApplyConfirmMessage says "将把以下变更写入系统。"
+// in the language the app shows.
+func ApplyConfirmMessage() string { return In(i18n.Locale()).ApplyConfirmMessage() }
+
+// ApplyConfirmMessage says "将把以下变更写入系统。"
+// in the language of msgs.
+func (msgs Messages) ApplyConfirmMessage() string {
+	return Catalog.Format(msgs.locale, "applyConfirmMessage", nil)
+}
+
 // SectionGit says "保存到 Git"
 // in the language the app shows.
 func SectionGit() string { return In(i18n.Locale()).SectionGit() }
@@ -3356,24 +3516,14 @@ func (msgs Messages) TabMaintenance() string {
 	return Catalog.Format(msgs.locale, "tabMaintenance", nil)
 }
 
-// TabName says "{id, select, current {当前} pending {待应用} history {历史} channels {频道} maintenance {维护} other {{id}}}"
+// TabName says "{id, select, current {当前} history {历史} channels {频道} maintenance {维护} other {{id}}}"
 // in the language the app shows.
 func TabName(id string) string { return In(i18n.Locale()).TabName(id) }
 
-// TabName says "{id, select, current {当前} pending {待应用} history {历史} channels {频道} maintenance {维护} other {{id}}}"
+// TabName says "{id, select, current {当前} history {历史} channels {频道} maintenance {维护} other {{id}}}"
 // in the language of msgs.
 func (msgs Messages) TabName(id string) string {
 	return Catalog.Format(msgs.locale, "tabName", map[string]any{"id": id})
-}
-
-// TabPending says "待应用"
-// in the language the app shows.
-func TabPending() string { return In(i18n.Locale()).TabPending() }
-
-// TabPending says "待应用"
-// in the language of msgs.
-func (msgs Messages) TabPending() string {
-	return Catalog.Format(msgs.locale, "tabPending", nil)
 }
 
 // TileChannels says "频道"

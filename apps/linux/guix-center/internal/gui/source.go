@@ -1144,12 +1144,16 @@ func (s AppSource) ApplyHome() (string, error) { return s.App.RunStep(deploy.Hom
 func (s AppSource) Commit(root, message string) (string, error) {
 	return s.App.GitCommit(root, message)
 }
-func (s AppSource) GitDiff(root string, e deploy.GitStatusEntry, staged bool) (string, error) {
-	return s.App.GitDiff(root, e, staged)
+func (s AppSource) GitChangeTexts(root string, e deploy.GitStatusEntry, staged bool) (deploy.Comparison, error) {
+	return s.App.GitChangeTexts(root, e, staged)
 }
 func (s AppSource) GitSetStaged(root string, e deploy.GitStatusEntry, staged bool) error {
 	return s.App.GitSetStaged(root, e, staged)
 }
+func (s AppSource) GitStageAll(root string) error   { return s.App.GitStageAll(root) }
+func (s AppSource) GitUnstageAll(root string) error { return s.App.GitUnstageAll(root) }
+func (s AppSource) GitStashPush(root string) error  { return s.App.GitStashPush(root) }
+func (s AppSource) GitStashPop(root string) error   { return s.App.GitStashPop(root) }
 func (s AppSource) Discard(root string, e deploy.GitStatusEntry, expected string) error {
 	return s.App.GitDiscard(root, e, expected)
 }
@@ -1360,4 +1364,8 @@ func (s AppSource) ListRemove(fieldID string, anchor, item int) error {
 	return s.App.ListRemove(fieldID, anchor, item)
 }
 
-func (s AppSource) Refresh() { s.App.RefreshSnapshot(); s.App.RefreshPlugins() }
+func (s AppSource) Refresh() {
+	s.App.RefreshSnapshot()
+	s.App.RefreshPlugins()
+	s.App.GitStatus()
+}

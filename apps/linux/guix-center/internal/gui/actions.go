@@ -57,7 +57,7 @@ func (s *Shell) applyHome() {
 }
 func (s *Shell) commit(root string) {
 	if a := s.act(); a != nil {
-		if _, err := a.Commit(root, s.deploy.commitMsg); err != nil {
+		if _, err := a.Commit(root, s.git.commitMsg); err != nil {
 			s.eventErr = err
 		}
 		return

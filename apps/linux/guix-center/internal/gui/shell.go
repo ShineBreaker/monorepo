@@ -37,6 +37,8 @@ type Shell struct {
 	logs             *logView // 作业面板的日志视图，见 textview.go
 	deploy           deployState
 	config           configState
+	git              gitState
+	semCache         semCache
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
@@ -162,10 +164,6 @@ func (s *Shell) View(c *ui.Context) {
 					case r.Match("/deploy"):
 						r.Title(locales.NavDeploy())
 						s.pageDeploy(c, "current")
-					case r.Match("/deploy/pending"):
-						r.Title(locales.TabPending())
-						s.pageDeploy(c, "pending")
-					case r.Match("/deploy/history"):
 						r.Title(locales.TabHistory())
 						s.pageDeploy(c, "history")
 					case r.Match("/deploy/channels"):
@@ -218,7 +216,8 @@ func (s *Shell) View(c *ui.Context) {
 			s.rollbackDialog(c)
 			s.formatAllDialog(c)
 			s.restoreDialog(c)
-			s.gitFileDialog(c)
+			s.applyDialog(c)
+			s.gitCommitDialog(c)
 			s.packageDialog(c)
 			s.snippetDialog(c)
 			// 后画的弹窗盖住先画的。改名确认由片段对话框开出，必须
@@ -385,9 +384,9 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.config = defaultConfigState()
 			s.config.fileRevision = nextRevision
 			s.landing = landingState{}
-			s.deploy.gitFile = nil
+			s.git = gitState{}
 			s.deploy.restoreOpen = false
-			s.deploy.restoreHash, s.deploy.commitMsg = "", ""
+			s.deploy.restoreHash = ""
 			s.rollbackOpen, s.formatAllOpen = false, false
 			s.gitInitDismissed = false
 		}

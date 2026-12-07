@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/plugin"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -2523,18 +2524,26 @@ func (s *Shell) alistValueEditor(c *ui.Context, col Collection, it Item) {
 	})
 }
 
-// pageFiles keeps selection by path across filtering and listing refreshes.
+// pageFiles 是文件页：左栏 Git 变更清单与全部文件浏览，右栏展示选中的
+// 内容——变更的差异与语义摘要，或未变文件的原文。选择按路径跨刷新保持。
 func (s *Shell) pageFiles(c *ui.Context) {
 	root := s.src.Overview().RepoPath
 	if root != s.config.fileRepo {
 		s.config.fileRepo = root
 		s.selectSourceFile("")
 	}
-	pair := s.src.Pending().System
-	if !pair.Changed() {
-		pair = s.src.Pending().Home
+	s.syncGitWorkspace()
+	// 浏览清单排除已有改动的文件：它们的文本已经过时，内容以变更清单为准。
+	changed := map[string]bool{}
+	for _, e := range s.src.GitState().Entries {
+		changed[e.Path] = true
 	}
-	files := s.src.Files()
+	var files []string
+	for _, path := range s.src.Files() {
+		if !changed[path] {
+			files = append(files, path)
+		}
+	}
 	query := strings.ToLower(s.config.fileQuery)
 	if query != "" {
 		var visible []string
@@ -2545,33 +2554,44 @@ func (s *Shell) pageFiles(c *ui.Context) {
 		}
 		files = visible
 	}
-	if s.config.codePath == "" && !pair.Changed() && len(files) > 0 {
-		s.selectSourceFile(files[0])
+	if s.config.codePath != "" && !slices.Contains(files, s.config.codePath) {
+		// 浏览的文件出现了改动或离开清单：退回默认视图，避免与变更双份展示。
+		s.config.codePath = ""
+		s.config.code = nil
 	}
 	s.config.fileSelected = slices.Index(files, s.config.codePath)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).FillHeight().Width(280).Padding(12, 12, 12, 12).Gap(8).Children(func() {
+		ui.Column(c).FillHeight().Width(300).Padding(12, 12, 12, 12).Gap(8).Children(func() {
 			ui.Row(c).Gap(6).Children(func() {
 				ui.TextInput(c, &s.config.fileQuery).Grow(1).MinWidth(0)
 				if textButton(c, locales.ActionRefresh()).Clicked() {
 					s.src.RefreshFiles()
+					s.refresh()
 				}
 			})
 			if root == "" {
 				desc(c, locales.StatusNoRepo())
 			}
-			s.config.files.Selected = &s.config.fileSelected
-			ui.Table(c, &s.config.files, []ui.TableColumn{{Title: locales.ColFile()}}, len(files), func(row, col int) {
-				ui.Text(c, files[row]).SingleLine()
-			}).FillWidth().Grow(1).OnChange(func() {
-				if i := s.config.fileSelected; i >= 0 && i < len(files) {
-					s.selectSourceFile(files[i])
-				}
+			ui.Scroll(c).FillWidth().Grow(1).Children(func() {
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					if root != "" {
+						s.gitChangesList(c, root)
+						ui.Divider(c)
+					}
+					for _, path := range files {
+						c.Key(path)
+						s.browseRow(c, path)
+					}
+				})
 			})
 		})
-		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Children(func() {
-			if s.config.codePath == "" && pair.Changed() {
-				cardFill(c, "", "", func() { s.diffView(c, pair) })
+		ui.Column(c).Grow(1).FillHeight().Padding(12, 12, 12, 0).Gap(12).Children(func() {
+			if s.git.selectedPath != "" {
+				cardFill(c, "", "", func() { s.gitDiffPane(c, s.git.root) })
+				return
+			}
+			if s.config.codePath == "" {
+				s.filesDefaultView(c)
 				return
 			}
 			cardFill(c, s.config.codePath, "", func() {
@@ -2589,6 +2609,62 @@ func (s *Shell) pageFiles(c *ui.Context) {
 			})
 		})
 	})
+}
+
+// browseRow 是文件浏览清单的一行：只读文件的路径，点击选中。
+func (s *Shell) browseRow(c *ui.Context, path string) {
+	p := paletteOf(c)
+	row := ui.ButtonBase(c).FillWidth().Padding(4, 8).Radius(controlRadius).OnClick(func() {
+		s.git.selectedPath = ""
+		s.selectSourceFile(path)
+	})
+	if s.config.codePath == path {
+		row.Background(p.PrimaryContainer)
+	}
+	row.Children(func() {
+		// FillWidth 的 Row 撑满按钮，文字才不会在按钮里居中。
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Text(c, path).FontSize(13).Grow(1).MinWidth(0).SingleLine()
+		})
+	})
+}
+
+// filesDefaultView 是右栏的默认视图：待应用配置的语义摘要。与变更清单
+// 的两两对比不同，这里对比的是打包结果与系统当前代的 configuration.scm。
+func (s *Shell) filesDefaultView(c *ui.Context) {
+	pending := s.src.Pending()
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).FillWidth().Gap(cardGap).Children(func() {
+			card(c, locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
+				s.pendingSemCard(c, pending.System, locales.LayerName("system"))
+			})
+			if pending.Home.New.Path != "" {
+				card(c, locales.SectionConfigDiff(), "", func() {
+					s.pendingSemCard(c, pending.Home, locales.LayerName("home"))
+				})
+			}
+		})
+	})
+}
+
+// pendingSemCard 是一层待应用配置的语义摘要卡：无变化明说，有变化逐条列出。
+func (s *Shell) pendingSemCard(c *ui.Context, pair deploy.Comparison, layer string) {
+	t := c.Theme()
+	ui.Text(c, pair.New.Path+"  ←  "+pair.Old.Path).FontSize(12).TextColor(t.TextMuted).SingleLine()
+	if pair.New.Text == "" {
+		desc(c, locales.GitDiffLoading())
+		return
+	}
+	if !pair.Changed() {
+		ui.Text(c, locales.SemNoChanges()).FontSize(13).TextColor(t.TextMuted).Wrap()
+		return
+	}
+	entries := semCacheOf(&s.semCache, layer, pair.Old.Text, pair.New.Text)
+	if len(entries) == 0 {
+		ui.Text(c, locales.SemNoChanges()).FontSize(13).TextColor(t.TextMuted).Wrap()
+		return
+	}
+	semSummaryLines(c, entries, 12)
 }
 
 // selectSourceFile discards stale completions after another selection or refresh.

@@ -13,7 +13,7 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-func TestFileBrowserOpensSelectedFileWithPendingChanges(t *testing.T) {
+func TestFileBrowserBrowsesAndEdits(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
@@ -39,7 +39,7 @@ func TestFileBrowserOpensSelectedFileWithPendingChanges(t *testing.T) {
 	sh := &Shell{src: pendingFiles{AppSource: src}, config: defaultConfigState()}
 	tt := ui.NewTester(sh.pageFiles, 1000, 600)
 	if sh.config.code != nil {
-		t.Fatal("expected initial comparison")
+		t.Fatal("default view should not open a file")
 	}
 	if err := tt.Click("unloaded.lock"); err != nil {
 		t.Fatal(err)

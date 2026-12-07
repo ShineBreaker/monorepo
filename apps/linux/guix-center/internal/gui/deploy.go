@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/locales"
@@ -28,24 +29,23 @@ type channelSearch struct {
 
 type deployState struct {
 	channels        channelSearch
-	tab             string // current, pending, history, channels, maintenance
-	pendingLayer    int
-	historyLayer    int // System (0) or Home (1)
+	tab             string // current, history, channels, maintenance
+	historyLayer    int    // System (0) or Home (1)
 	history         ui.ListState
 	selected        []int // generation numbers in selection order
 	comparison      *deploy.Comparison
 	compareRevision uint64
-	gitFile         *gitFileView
-	commitMsg       string
 	splitPct        float32
 	restoreOpen     bool
 	restoreHash     string
 	restoreErr      error
+	applyOpen       bool
+	applyHome       bool              // 确认后仅应用 Home
+	applySem        []config.SemEntry // 打开确认框时算好的语义摘要
 }
 
 var deployTabs = []struct{ id, path string }{
 	{"current", "/deploy"},
-	{"pending", "/deploy/pending"},
 	{"history", "/deploy/history"},
 	{"channels", "/deploy/channels"},
 	{"maintenance", "/deploy/maintenance"},
@@ -82,8 +82,6 @@ func (s *Shell) pageDeploy(c *ui.Context, tab string) {
 			s.router.Push(deployTabPath(deployTabs[chosen].id))
 		})
 		switch tab {
-		case "pending":
-			s.tabPending(c)
 		case "history":
 			s.tabHistory(c)
 		case "channels":
@@ -115,11 +113,11 @@ func (s *Shell) tabCurrent(c *ui.Context, ov Overview) {
 					})
 					ui.Column(c).Gap(8).AlignItems(ui.End).Children(func() {
 						if filledButton(c, locales.ActionApply()).FontSize(15).Padding(10, 22, 10, 22).Clicked() {
-							s.apply()
+							s.openApply(false)
 						}
 						ui.Text(c, locales.ApplyHint(ov.PendingCount)).FontSize(12).TextColor(t.TextMuted)
 						if tonalButton(c, locales.ActionApplyHome()).Clicked() {
-							s.applyHome()
+							s.openApply(true)
 						}
 					})
 				})
@@ -182,36 +180,6 @@ func (s *Shell) issuesCard(c *ui.Context) {
 				})
 			})
 		}
-	})
-}
-
-// tabPending: config diff on the left, Git on the right.
-func (s *Shell) tabPending(c *ui.Context) {
-	git := s.src.GitState()
-	pending := s.src.Pending()
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(cardGap).Children(func() {
-		ui.Column(c).Grow(3).FillHeight().Children(func() {
-			cardFill(c, locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
-				pair := pending.System
-				if pending.Home.New.Path != "" {
-					ui.Tabs(c, &s.deploy.pendingLayer, locales.LayerName("system"), locales.LayerName("home"))
-					if s.deploy.pendingLayer == 1 {
-						pair = pending.Home
-					}
-				} else {
-					s.deploy.pendingLayer = 0
-				}
-				s.diffView(c, pair)
-			})
-		})
-		ui.Column(c).Grow(2).FillHeight().Gap(12).Children(func() {
-			card(c, locales.SectionGit(), locales.GitHint(), func() {
-				s.gitPanel(c, git)
-			})
-			card(c, "", "", func() {
-				desc(c, locales.PendingExplain())
-			})
-		})
 	})
 }
 
@@ -490,6 +458,65 @@ func (s *Shell) tabMaintenance(c *ui.Context, ov Overview) {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			if tonalButton(c, locales.ActionFormatAll()).Clicked() {
 				s.formatAllOpen = true
+			}
+		})
+	})
+}
+
+// openApply 打开应用确认框。语义摘要在打开时从 Pending 的双层文本算出：
+// 结构化对比按名字匹配服务、软件包与配置字段，重排与格式化不算变化。
+func (s *Shell) openApply(home bool) {
+	pending := s.src.Pending()
+	pair := pending.System
+	if home {
+		pair = pending.Home
+	}
+	var sems []config.SemEntry
+	if pair.New.Text != "" {
+		sems = config.SemDiff(pair.Old.Text, pair.New.Text)
+	}
+	s.deploy.applyOpen, s.deploy.applyHome, s.deploy.applySem = true, home, sems
+}
+
+// applyDialog 是「应用更改」的确认：结构化变更摘要与说明，确认才真正
+// 执行管线。原始差异不放逐字 diff；结构与文本都看不出变化时明说这个事实。
+func (s *Shell) applyDialog(c *ui.Context) {
+	d := &s.deploy
+	if !d.applyOpen {
+		return
+	}
+	p := paletteOf(c)
+	t := c.Theme()
+	ui.DialogBase(c, &d.applyOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(p.Scrim)
+		panel.Width(520).MaxHeight(520).Padding(20).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+		title := locales.ActionApply()
+		if d.applyHome {
+			title = locales.ActionApplyHome()
+		}
+		ui.Text(c, title).Bold().FontSize(15)
+		desc(c, locales.ApplyConfirmMessage())
+		ui.Scroll(c).FillWidth().MaxHeight(300).Children(func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				if len(d.applySem) == 0 {
+					ui.Text(c, locales.SemNoChanges()).FontSize(13).TextColor(t.TextMuted).Wrap()
+				} else {
+					semSummaryLines(c, d.applySem, 12)
+				}
+			})
+		})
+		desc(c, locales.PendingExplain())
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
+			if textButton(c, locales.ActionCancel()).Clicked() {
+				d.applyOpen = false
+			}
+			if filledButton(c, title).Clicked() {
+				d.applyOpen = false
+				if d.applyHome {
+					s.applyHome()
+				} else {
+					s.apply()
+				}
 			}
 		})
 	})
