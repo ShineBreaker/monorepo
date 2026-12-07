@@ -19,7 +19,7 @@ func TestRowButtonsVisible(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(10)).Children(func() {
 			ui.Column().Style(s.Grow(1)).Children(func() { ui.Text("row title") })
-			// TODO(mygo 1.0): this handler changes clicked, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			// clicked 只在处理器里累积，视图不重读，普通变量即可
 			tonalButton("配置").OnClick(func() {
 				clicked = "配置"
 			})
