@@ -1,37 +1,51 @@
 ---
 name: mygo-maintenance
-description: Maintain Go applications using github.com/egoist/mygo, including UI changes, crash fixes, and dependency upgrades. Apply MyGo-specific lifetime, identity, threading, and testing practices.
+description: Maintain Go applications using github.com/egoist/mygo (1.x), including UI changes, crash fixes, and dependency upgrades. Apply MyGo-specific lifetime, identity, threading, and testing practices.
 ---
 
-# MyGo app maintenance
+# MyGo app maintenance (1.x)
 
-Check the app's pinned MyGo version and existing conventions before changing APIs. Locate its source with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`; read `ui/doc.go` and relevant implementation comments. Read `docs/ui/migration.md` only for major-version upgrades, including minor-version bumps while on `0.x` (for example, `0.2.x` to `0.3.x`, or `1.x` to `2.x`). Confirm API availability against the pinned source.
+Check the app's pinned MyGo version and existing conventions before changing APIs. Locate its source with `go list -m -f '{{.Dir}}' github.com/egoist/mygo`; read `ui/doc.go`, `docs/ui/migration.md` and relevant implementation comments. Confirm API availability against the pinned source.
 
-The native UI rules below apply where the app uses package `ui`; preserve a web app's frontend and typed Go/TypeScript bindings.
+The native UI rules below apply where the app uses package `ui`.
 
-## UI lifetime and identity
+## Rendering model
 
-- Views receive a stable `*ui.Context` for their window. `Children(func())` shares it and changes its parent scope during the callback. Keep Context out of app state and workers; capture `c.Services()` for persistent clipboard/URL callbacks and background redraws.
-- Constructors return checked `ui.Element` values. Elements and custom parts expire before the next build pass, including another pass in the same frame. Store app data, widget state and `ui.Handle`, never an element or parts. Zero elements are safe and `Valid()` is a quiet check; stale operations panic in development/Tester and become empty results or no-ops in production. Fix the ownership rather than relying on validity guards or recovery.
-- Bind persistent identity with `.Bind(&handle)`. `handle.Focused(c)` and `FocusWithin(c)` read committed focus independently of construction order. `handle.Focus(c)` requests focus and waits while hidden; `SelectAll(c)` also selects all of a text input's text; `CancelFocus(c)` cancels it. Handles support several windows; select one with its Context, and keep widget state separate per window.
-- Use `.FocusBind(&a.pane, files)` when app data should request focus. The field holds desired focus; `ui.FocusedValue(c, &a.pane)` reads actual focus while a hidden target waits. Use a comparable field, unique target values and its zero value for no focus.
-- Use `handle.Bounds(c)` for committed geometry in input callbacks. `c.Resolve(handle)` returns only the current build's element. Do not capture an element in a later input callback to query its bounds.
-- Give controls stable, unique identity before construction with `c.Key(key)`, including stateful widgets. Container `.Key(key)` must precede children and local state. Configure fluent lists before `.Rows`; use `.ItemKey` for stable item identity and `ui.ListRow.Selected()`/`ListFocused()`/`Hovered()`/`Pressed()`/`PointerPosition()` for row styling, rather than `Hovered()`/`Pressed()` on an element inside the row, which takes the row's click.
+- A view function runs once when its component mounts. Only reactive bindings recompute afterwards: properties given a function/signal/memo, `ui.Text(func() string)`, style attributes given reactive values, `ui.Themed(themeSignal)`.
+- `if`/`for`/`switch` on state in a view body is frozen at mount. Use `ui.Show` (branching), `ui.For` (keyed lists) or `ui.Dynamic` (anything else). `ui.Dynamic` rebuilds its whole subtree on any tracked change: focus, editor state and scroll positions inside it are lost. Never put stateful controls (editors, text inputs) inside a Dynamic that rebuilds often; mount them once and feed them through editor `State`/`DiffState` fields plus `Refresh()`, or use `ui.Show` for mount/unmount switching.
+- `ui.For(items, key, row)` retains rows by key, but a row rebuilds when its item value changes; keep per-row edit state outside row rendering (a map keyed by the item id).
 
-## Input and actions
+## Signals
 
-- Bound values update after construction and configuration. `Changed`/`Submitted` notices appear in the following build pass. Bind directly to persistent model fields when possible. A local value recomputed each pass loses the edit before its notice; write derived checkbox or segmented values back in `OnClick`, after that build's bound input updates them.
-- `OnClick`/`OnShortcut` run after construction and bound input; `OnChange`/`OnSubmit` observe the rebuilt view's notices. Prefer deferred actions when changing a collection being built. `Clicked()` and shortcut queries remain supported for local interactions.
-- Declare scoped commands with `handle.OnShortcut(c, mods, key, fn)`, before or after Bind. Only an enabled control present in the current build takes its command. Use `c.OnShortcut` for commands in the current parent scope.
+- `ui.NewSignal[T comparable](v)`; `Get` tracks, `Peek` doesn't, `Set`/`Update` publish. `NewSignalFunc(v, nil)` notifies on every write; use it for map/slice states whose equality is by reference.
+- Signal writes are legal only in handlers (`OnClick`/`OnChange`/`OnSubmit`), a `ui.Watch` apply callback, or `win.Update`/`c.Post` callbacks. `go tool mygo vet .` catches writes in view bodies, bindings, Effects and goroutines — run it before committing UI changes.
+- `ui.Watch(compute, apply)`: compute is tracked, apply is untracked and may write; it runs once initially. Use it instead of `ui.Effect`+`ui.Untrack` when the point is to write signals.
+- Derived values: `ui.NewMemo`. Dialog visibility: pass the `*ui.Signal[bool]` straight to `ui.DialogBase`/`ui.AlertDialog` with no outer `if`; closing gestures set it false. Cleanup on cancel needs a `ui.Watch` on the open signal.
+- Goroutines: capture `c := ui.Current()` before starting, publish with `c.Post(func(){ sig.Set(v) })`.
 
-## State, work, and rendering
+## Controls
 
-- Views may rebuild several times for one event. Trigger external side effects through handled actions or explicit guarded jobs, not unconditional rendering code.
-- Keep slow I/O and expensive computation off the UI thread. Publish results through `Window.Update`; it is asynchronous. `Invalidate` requests redraws without synchronizing model writes. Cancel obsolete jobs or reject stale results after source changes or window closure.
-- Keep drawing callbacks limited to painting; they can run repeatedly. Prefer MyGo widgets/base widgets to preserve keyboard, focus, disabled, and accessibility behavior. Follow the app's theme and sizing conventions.
+- `ui.TextInput`/`TextArea`/`Select`/`Switch`/`Checkbox` take signals: `ui.TextInput(sig)`, `ui.Switch(sig, "label")`. `.Changed()` is gone: use `.OnChange(fn)`, `.OnSubmit(fn)`.
+- These typed constructors return `*TextInputElement` etc. embedding `Element`. Type-specific methods (`Lines`, `OnSubmit`, `Placeholder`, `SetTextSelection`) must be called before any `.Style(...)`, because `Style` returns plain `ui.Element`; to pass one where `ui.Element` is expected, use `area.Element`.
+- `ui.Button`/`ui.Text` labels accept a `func() string` and follow it. Package-level helper constructors must be generic (`func textButton[V ui.StringValue](label V)`) or vet cannot track bindings through them; when in doubt inline `ui.Button`.
+- `ui.Icon` paints SVG shapes in the inherited text color whatever the SVG's own colors are: one copy of an icon is enough, no light/dark variants.
+- Keys/buttons: `Ctrl+Enter` inside `editor.State` is eaten by the editor keymap (`NewlineBelow`); ancestor `OnShortcut` never sees it. Intercept in `State.OnInput` (`ev.Kind == editor.InputKeyDown`, return true) which is offered events first.
+- `OnInput` scroll events are offered before the editor applies them: positions read inside are pre-scroll; judge by delta sign plus inferred landing position.
+
+## Editor and retained states
+
+- Editors are retained: `st := &editor.State{Buffer: ...}` lives in app state; `editor.View(st)` mounts it once. Mutate fields then `st.Refresh()`; `st.Buffer.Set` + `Refresh` syncs content.
+- Layout-sensitive reads (`LineTop`, `ViewportHeight`) are stale by one paint: `heights.n` syncs at paint time. Scrolling to content end right after appending lands one line short; either pad the target by one line height or pin again a frame later.
+- `editor.State` zero value shows line numbers and allows scrolling past the end; log viewers and previews need explicit `LineNumbers: editor.LineNumbersOff, NoScrollPastEnd: true`.
+- `editor.DiffState`: set `Old`/`New` buffers then `d.Refresh()`. Default theme comes free (`editor.DefaultTheme` derives from the window theme when Theme fields are zero).
+- `editor.Font` fields are exactly `Family, Size, Weight, Italic, Features` — nothing else exists.
+
+## Platform facts (Linux)
+
+- MyGo 1.0 dlopens GTK 4 (`libgtk-4.so.1`, 4.14+), plus glib/gobject/gio, cairo, pango/pangocairo/pangoft2, harfbuzz, fontconfig. Optional and lazy: webkitgtk-6.0 (web content), gtk4-layer-shell (Wayland panels), libsecret-1 (secrets). A missing optional only degrades its feature.
+- Offscreen/tester rendering of text needs the same dlopen chain; run `guix shell gtk pango cairo harfbuzz` with `LD_LIBRARY_PATH=$GUIX_ENVIRONMENT/lib` for gcshot and UI tests on Guix.
 
 ## Verification
 
-- Reproduce UI failures with `ui.NewTester`. Exercise extra frames while elements disappear and return, plus relevant focus, typing, and shortcut behavior.
-- Run targeted regression tests, `go tool mygo vet .` for stored build values and goroutine captures, and `CGO_ENABLED=0 go test ./...`. Use race checks when changing shared state, and inspect rendered output or the native app when changing layout/platform behavior, respecting the user's verification preferences.
-- For upgrades, preview with `go tool mygo migrate-ui .`, apply with `-write`, and review persistent identity/services, separately assigned keys and derived bound values manually. Verify affected API/lifecycle assumptions against the new pinned source and rerun relevant UI tests. Report remaining platform-specific verification limits.
+- Reproduce UI behavior with `ui.NewTester(view, w, h float32)`. Views mount once: to change a mount-time input (read-only, initial values) build a new Tester instead of mutating captured variables. Double-click is `tt.ClickCount(p, 2)`, wheel is `tt.Wheel(p, dx, dy, precise, mods)`.
+- Gates before committing UI work: `CGO_ENABLED=0 go build ./...`, `go vet ./...`, `go tool mygo vet .`, `CGO_ENABLED=0 go test ./...`, `gofmt -l .` empty, and a gcshot render when layout/theme behavior changed.

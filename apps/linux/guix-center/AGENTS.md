@@ -5,7 +5,7 @@ Guix Center 是 Guix System 的桌面控制中心：用 MyGo 原生 UI（纯 Go�
 ## 开工前
 
 1. 读 `CONTEXT.md`（术语，5 分钟），再读 `docs/SPEC.md` 中你要做的任务对应的章节；`docs/RESEARCH.md` 只在需要事实时查。
-2. `direnv allow` 让环境生效：`.envrc` 的 `use guix` 按 `manifest.scm` 提供 `go`、`git`、`gtk+3`。MyGo 原生 UI 在运行期 `dlopen` GTK 3，所以要在 Guix System 的桌面会话里跑。有了 `guix.scm` 之后环境自动改为包自身的输入。
+2. `direnv allow` 让环境生效：`.envrc` 的 `use guix` 按 `manifest.scm` 提供 `go`、`git`、`gtk`（GTK 4）、`pango` 等。MyGo 原生 UI 在运行期 `dlopen` GTK 4，所以要在 Guix System 的桌面会话里跑。有了 `guix.scm` 之后环境自动改为包自身的输入。
 3. 拿到任务卡再动手。任务卡写明范围、依赖、验收；范围外的改动先回报。
 
 ## 命令
@@ -67,7 +67,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 
 ## 原生 UI 的写法
 
-视图函数每帧重建，元素不跨帧存活；状态放应用结构体或 `ui.Handle`，慢 I/O 放 goroutine 并经 `Window.Update` 发布。细节与验证方法见 `.agents/skills/mygo-maintenance/SKILL.md`；MyGo 源码与文档在 `go list -m -f '{{.Dir}}' github.com/egoist/mygo`。
+视图函数只跑一次（挂载时），之后靠信号与绑定驱动；状态放 Shell 各 state 簇（`rev` 信号 + `touch()` 发布）、控件草稿用 `*ui.Signal`，编辑器/diff 状态常驻指针、改字段后 `Refresh()`。写信号只能在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里；`if/for/switch` 依赖状态必须进 `ui.Show`/`ui.For`/`ui.Dynamic`（Dynamic 重建整棵子树，别包有状态控件）。多行文本仍只经 `textview.go` 的构造器。细节与验证方法见 `.agents/skills/mygo-maintenance/SKILL.md`；MyGo 源码与文档在 `go list -m -f '{{.Dir}}' github.com/egoist/mygo`，迁移模式裁决在仓库历史里（`git log` 的迁移提交链）。
 
 ## 文风
 

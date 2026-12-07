@@ -364,7 +364,7 @@ flowchart LR
 
 ## 13. 打包与分发
 
-Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk+3` 与运行期 dlopen 所需库），wrapper 注入 `LD_LIBRARY_PATH`，`-ldflags -X` 注入 mygo 的包名、版本与 identifier；产物含 `bin/guix-center`、`bin/guix-center-helper`、`share/polkit-1/actions/*.policy`、desktop 文件与图标。包定义先进本仓库 `guix.scm` 验证，再进 `jeans` 频道并加入系统包清单。细节见 `docs/PACKAGING.md`。
+Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk`（GTK 4）与运行期 dlopen 所需库），wrapper 注入 `LD_LIBRARY_PATH`，`-ldflags -X` 注入 mygo 的包名、版本与 identifier；产物含 `bin/guix-center`、`bin/guix-center-helper`、`share/polkit-1/actions/*.policy`、desktop 文件与图标。包定义先进本仓库 `guix.scm` 验证，再进 `jeans` 频道并加入系统包清单。细节见 `docs/PACKAGING.md`。
 
 ## 14. 测试
 

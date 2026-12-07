@@ -138,13 +138,14 @@
                  (lib-dirs (search-path-as-list '("lib")
                                                 (map (lambda (label)
                                                        (assoc-ref inputs label))
-                                                     '("glib" "gtk+" "cairo"
+                                                     '("glib" "gtk" "pango"
+                                                       "cairo" "harfbuzz"
                                                        "gdk-pixbuf"))))
                  (share-dirs (search-path-as-list '("share")
                                                   (map (lambda (label)
                                                          (assoc-ref inputs
                                                                     label))
-                                                       '("glib" "gtk+"
+                                                       '("glib" "gtk"
                                                          "gsettings-desktop-schemas")))))
             (unless (and (file-exists? app)
                          (file-exists? helper))
@@ -188,9 +189,9 @@
                 #:sh #$(file-append bash-minimal "/bin/sh")
                 `("LD_LIBRARY_PATH" ":" prefix ,lib-dirs)
                 `("XDG_DATA_DIRS" ":" prefix ,share-dirs)
-                `("GUIX_GTK3_PATH" ":" prefix
-                  ,(search-path-as-list '("lib/gtk-3.0")
-                                        (list (assoc-ref inputs "gtk+")))))))))))
+                `("GUIX_GTK4_PATH" ":" prefix
+                  ,(search-path-as-list '("lib/gtk-4.0")
+                                        (list (assoc-ref inputs "gtk")))))))))))
 
 (define %arguments
   (list #:import-path "github.com/shinebreaker/guix-center"
@@ -214,8 +215,10 @@
     (native-inputs (list git-minimal unzip))
     (inputs (list bash-minimal
                   glib
-                  gtk+
+                  gtk
+                  pango
                   cairo
+                  harfbuzz
                   gdk-pixbuf
                   gsettings-desktop-schemas))
     (home-page "https://github.com/shinebreaker/guix-center")

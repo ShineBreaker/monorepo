@@ -7,14 +7,14 @@
 
 ## 1. MyGo 框架能力
 
-版本 `github.com/egoist/mygo` v0.11.1。来源：模块缓存的 `README.md`、`AGENTS.md` 与 `docs/*.md`。
+版本 `github.com/egoist/mygo` v1.0.0-beta.4。来源：模块缓存的 `README.md`、`docs/ui/migration.md` 与 `docs/*.md`。
 
 两种窗口形态，可在同一应用里混用：
 
 | 形态 | 渲染 | 依赖 | 适用 |
 | --- | --- | --- | --- |
-| Web 页面 | 系统 webview（Linux 为 WebKitGTK） | GTK 3 加 WebKitGTK 4.1/4.0 | 富文档、已有 Web 代码 |
-| Native UI（包 `ui`） | MyGo 自己用 GPU 绘制（Linux 走 OpenGL/Mesa） | 仅 GTK 3 | 工具、设置、检查器 |
+| Web 页面 | 系统 webview（Linux 为 WebKitGTK 6.0） | GTK 4 加 WebKitGTK 6.0 | 富文档、已有 Web 代码 |
+| Native UI（包 `ui`） | MyGo 自己用 GPU 绘制（Linux 走 OpenGL/Mesa） | 仅 GTK 4（4.14+） | 工具、设置、检查器 |
 
 本项目用到的能力：对话框、通知、剪贴板、`mygo.Shell`（打开外部链接与文件）、菜单栏与托盘、全局快捷键、深浅色跟随系统、`mygo.WatchFiles`（带去抖的文件监视）、单实例、`mygo.Secrets`（Linux 走 Secret Service）、i18n（ICU 目录）。
 
@@ -28,7 +28,7 @@ Native UI 的组件面覆盖侧栏、路由、表格、表单、对话框、进�
 | --- | --- | --- |
 | Go 1.27.3 | 可用 | `~/.guix-home/profile/bin/go` |
 | Web 形态窗口 | 失败 | `cannot load libwebkit2gtk-4.1.so.0`；purego 按裸 soname `dlopen`，webkitgtk 不在任何 profile 的 lib 目录 |
-| Native UI 窗口 | 成功 | `examples/counter-native` 窗口创建无报错；GTK 3 由 `~/.guix-home/profile/lib` 提供，Mesa 提供 OpenGL |
+| Native UI 窗口 | 成功 | `examples/counter-native` 窗口创建无报错；GTK 4 由 `~/.guix-home/profile/lib` 提供，Mesa 提供 OpenGL |
 | polkit / pkexec / sudo | 都在 | `/run/privileged/bin/{sudo,pkexec,polkit-agent-helper-1}`；root 密码锁定 |
 | `guix` 的 profile 入口 | 单个自包含 store 项 | `~/.config/guix/current/bin/guix` 与 `/run/current-system/profile/bin/guix` 都解析到 `/gnu/store/<hash>-guix-command` |
 | `herd` 用户级 | 可用 | `herd status` 列出用户 Shepherd 服务 |

@@ -69,9 +69,9 @@ guix hash <zip>                                           # 填第三列 sha256
 
 | 变量 | 值 | 原因 |
 | --- | --- | --- |
-| `LD_LIBRARY_PATH` | `glib`、`gtk+`、`cairo`、`gdk-pixbuf` 的 `lib` | mygo 的 Linux 后端用 `purego` 按裸 soname `dlopen`（`libgtk-3.so.0`、`libgdk-3.so.0`、`libcairo.so.2` 等），Guix 没有全局库路径 |
+| `LD_LIBRARY_PATH` | `glib`、`gtk`、`pango`、`cairo`、`harfbuzz`、`gdk-pixbuf` 的 `lib` | mygo 1.0 的 Linux 后端用 `purego` 按裸 soname `dlopen`（`libgtk-4.so.1`、`libpango-1.0.so.0`、`libcairo.so.2` 等），Guix 没有全局库路径 |
 | `XDG_DATA_DIRS` | 上面三个加 `gsettings-desktop-schemas` 的 `share` | GSettings schema、GTK 的 `share` 数据只从这里找 |
-| `GUIX_GTK3_PATH` | `gtk+` 的 `lib/gtk-3.0` | GTK 3 模块目录（输入法 immodule 等） |
+| `GUIX_GTK4_PATH` | `gtk` 的 `lib/gtk-4.0` | GTK 4 模块目录（输入法 immodule 等） |
 
 wrapper 的 shebang 指向 `bash-minimal` 的 `sh`，避免把完整 `bash` 拉进闭包。助手不包 wrapper：`pkexec` 只放行策略里写的真实路径。
 
@@ -79,9 +79,9 @@ GTK 从实际程序 `libexec/guix-center` 的 basename 取得 Wayland app id。`
 
 ## 运行期打开的库
 
-在最小环境（`env -i HOME=… XDG_RUNTIME_DIR=… WAYLAND_DISPLAY=… DISPLAY=… XDG_SESSION_TYPE=…`）下用 `strace -f -e trace=openat` 跑包装产物，成功的 `.so` 打开覆盖了 gtk+、glib、gdk-pixbuf、cairo、pango、fontconfig、harfbuzz、libepoxy、mesa、wayland 等，没有因裸 soname 找不到而失败的记录。三个输入加它们自己的 RUNPATH 已经够用。
+最小环境验证需在 GTK 4 依赖集上重跑（`strace -f -e trace=openat` 看裸 soname 命中）；gtk、glib、gdk-pixbuf、cairo、pango、harfbuzz 与它们自己的 RUNPATH 应覆盖运行面。
 
-`libsecret-1`、`libayatana-appindicator3`、`libdbusmenu-gtk3` 这类 mygo 可选 `dlopen` 目前缺席，缺失只让对应功能退化。需要时把提供它们的包加进 `inputs`，并在 `LD_LIBRARY_PATH` 里补对应 `lib`。
+`libsecret-1`、`libgtk4-layer-shell`、`libwebkitgtk-6.0` 这类 mygo 可选 `dlopen` 目前缺席，缺失只让对应功能退化（秘密存储、层壳面板、网页内容）。需要时把提供它们的包加进 `inputs`，并在 `LD_LIBRARY_PATH` 里补对应 `lib`。
 
 ## polkit 策略如何生效
 

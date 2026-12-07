@@ -87,3 +87,7 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 ## A-24 部署在仓库中求值原始入口
 
 本条取代 A-04。System 与独立 Home 的部署计划分别传入仓库中的原始入口。移动或展开配置会改变 `current-filename`、`include` 和 `local-file` 所依赖的源码位置。展开文件供本地检查与待应用文本对比使用。世代对比读取每代实际保存的配置。具体路径见 [SPEC §3.2](SPEC.md#32-打包bundle)。
+
+## A-25 MyGo 1.0 的渲染契约
+
+界面运行在 MyGo v1.0.0-beta.4。视图函数只跑一次（挂载时），之后只有信号与绑定驱动重算。Shell 各 state 簇用 `rev` 信号加 `touch()` 发布普通字段的变化；输入草稿、对话框开关、选中集都是 `*ui.Signal`。编辑器与 diff 查看器常驻，改字段后 `Refresh()`。写信号只在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里。`Dynamic` 重建整棵子树，不放有状态控件。依赖面从 GTK 3 换到 GTK 4 加 pango 文本栈，WebKitGTK 6.0 与 gtk4-layer-shell 是可选懒加载。0.11 时代的迁移过程与裁决细节在 git 历史的迁移提交链里，不进本文档。
