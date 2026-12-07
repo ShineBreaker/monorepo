@@ -851,5 +851,5 @@ func (a *App) GitState() GitState {
 	if a.repo == nil {
 		return GitState{}
 	}
-	return GitState{Root: a.repo.Root, Branch: a.branch, Entries: slices.Clone(a.gitStatus)}
+	return GitState{Root: a.repo.Root, Branch: a.branch, Entries: slices.Clone(a.gitStatus), StashCount: a.gitStash}
 }

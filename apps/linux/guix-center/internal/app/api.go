@@ -53,6 +53,7 @@ const (
 type GitState struct {
 	Root, Branch string
 	Entries      []deploy.GitStatusEntry
+	StashCount   int // entries shelved with git stash
 }
 
 // App is the application state. Its methods that only read state are
@@ -72,6 +73,7 @@ type App struct {
 	cancels          map[string]func()
 	branch           string
 	gitStatus        []deploy.GitStatusEntry
+	gitStash         int
 	gitRevision      uint64
 	filesRevision    uint64
 	filePaths        []string

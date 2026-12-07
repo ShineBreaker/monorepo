@@ -239,8 +239,14 @@ func (a *App) GitStatus() error {
 		defer cancel()
 		g := deploy.Git{Dir: repo.Root}
 		branch, entries, err := g.BranchStatus(ctx)
+		stash := 0
+		if err == nil {
+			if n, sterr := g.StashCount(ctx); sterr == nil {
+				stash = n
+			}
+		}
 		a.publishRefresh(&a.gitRevision, rev, Event{Kind: GitStatusEvent, Err: err}, func() {
-			a.gitStatus, a.branch = entries, branch
+			a.gitStatus, a.branch, a.gitStash = entries, branch, stash
 		})
 	})
 	return nil
@@ -255,14 +261,16 @@ func (a *App) gitAt(root string) (deploy.Git, error) {
 	return g, err
 }
 
-func (a *App) GitDiff(root string, entry deploy.GitStatusEntry, staged bool) (string, error) {
+// GitChangeTexts reads the two texts of one status entry's change, for
+// the diff viewer and the structural comparison of the files page.
+func (a *App) GitChangeTexts(root string, entry deploy.GitStatusEntry, staged bool) (deploy.Comparison, error) {
 	g, err := a.gitAt(root)
 	if err != nil {
-		return "", err
+		return deploy.Comparison{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return g.ChangeDiff(ctx, entry, staged)
+	return g.ChangeTexts(ctx, entry, staged)
 }
 
 // GitSetStaged moves the displayed change into or out of the index.
@@ -283,6 +291,83 @@ func (a *App) GitSetStaged(root string, entry deploy.GitStatusEntry, staged bool
 	if err != nil {
 		return err
 	}
+	return a.GitStatus()
+}
+
+// GitStageAll stages every change of the worktree, untracked included.
+func (a *App) GitStageAll(root string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := g.StageAll(ctx); err != nil {
+		return err
+	}
+	return a.GitStatus()
+}
+
+// GitUnstageAll moves every staged change back into the worktree.
+func (a *App) GitUnstageAll(root string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := g.UnstageAll(ctx); err != nil {
+		return err
+	}
+	return a.GitStatus()
+}
+
+// GitStashPush shelves every worktree change, untracked included. Like
+// GitDiscard it writes managed files back, so they enter the same edit
+// history a restore would use.
+func (a *App) GitStashPush(root string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
+	if err != nil {
+		return err
+	}
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	files := snapshotFilesOf(m, nil)
+	a.ensureBaseline(m, files)
+	if err := g.StashPush(ctx); err != nil {
+		return err
+	}
+	a.snapshotAfterWrite(m, files, "储藏工作树改动")
+	a.rereadAll()
+	a.RefreshPending()
+	return a.GitStatus()
+}
+
+// GitStashPop restores the newest stash entry back into the worktree.
+func (a *App) GitStashPop(root string) error {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	g, err := a.gitAt(root)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := g.StashPop(ctx); err != nil {
+		return err
+	}
+	a.rereadAll()
+	a.RefreshPending()
 	return a.GitStatus()
 }
 
@@ -340,11 +425,13 @@ func (a *App) GitDiscard(root string, entry deploy.GitStatusEntry, expected stri
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	patch, err := g.ChangeDiff(ctx, entry, false)
+	// 校验的对象是用户在工作区里看到并确认的那一侧：工作树文本。
+	// 差异文本随 git 版本与设置漂移，文本本身不会。
+	texts, err := g.ChangeTexts(ctx, entry, false)
 	if err != nil {
 		return err
 	}
-	if patch == "" || patch != expected {
+	if texts.New.Text == "" || texts.New.Text != expected {
 		return errs.ErrChangedExternally
 	}
 	files := snapshotFilesOf(m, nil)
