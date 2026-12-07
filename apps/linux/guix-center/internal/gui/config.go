@@ -21,23 +21,25 @@ import (
 )
 
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.GridState is gone: GridView takes items, a key and a cell function; a grid of elements is a Box with s.Columns(…)
-// configState is what the config pages keep between frames.
+// configState 的字段分类见 PLAN-migration.md P1：输入草稿与对话框
+// 开关是 *ui.Signal；成簇数据是普通字段，改后 touch()；行级编辑态
+// 留在行外 map 里（key 稳定，ui.For 行重建不丢）。ui.ListState 与
+// ui.GridState 在 1.0 已删除：列表数据即切片，选择是 *ui.Set。
 type configState struct {
-	softwareQuery   string
-	serviceQuery    string
+	rev             *ui.Signal[int]
+	softwareQuery   *ui.Signal[string]
+	serviceQuery    *ui.Signal[string]
 	softwareFocus   string // the collection a search result will be added to, "" for the suggestion
 	serviceFocus    string
-	fileQuery       string
-	fileSelected    int
-	files           ui.ListState
+	fileQuery       *ui.Signal[string]
+	fileSelected    *ui.Set[string] // 文件页清单的选中路径
 	code            *editor.State
 	codePath        string
 	fileRepo        string
 	fileRevision    uint64
 	fileDefines     []string
 	fileDefine      string
-	landingOpen     bool
+	landingOpen     *ui.Signal[bool]
 	landingChoices  []string
 	landingPick     string
 	pendingDiscard  bool
@@ -47,9 +49,9 @@ type configState struct {
 	schemeDrafts    map[string]*schemeDraft
 	docEditing      map[string]bool
 	docFresh        map[string]bool // 刚进入编辑的文档行：第一帧交焦点并把光标放末尾
-	snippetOpen     bool
+	snippetOpen     *ui.Signal[bool]
 	snippetColl     string
-	renameOpen      bool
+	renameOpen      *ui.Signal[bool]
 	renameOld       string
 	renameNew       string
 	snippetField    string
@@ -63,30 +65,54 @@ type configState struct {
 	previews        map[string]*editor.State // 集合原文预览，键是集合 ID
 	previewRaw      map[string]string        // 预览对应的原文，变了重建
 	serviceErr      string
-	grids           map[string]*ui.GridState
 	detailPackage   string
-	detailOpen      bool
+	detailOpen      *ui.Signal[bool]
 	domainFold      map[string]bool
-	selected        map[string]bool
-	classifyTarget  string
-	registerOpen    bool
+	selected        *ui.Signal[map[string]bool]
+	classifyTarget  *ui.Signal[string]
+	registerOpen    *ui.Signal[bool]
 	registerModule  string
 	registerTitles  map[string]string
 	registerDomains map[string]string
 	registerColls   []string
 	registerErr     string
-	actionErr       string
+	actionErr       *ui.Signal[string]
 	newRepoPath     string
-	newDefineName   string
+	newDefineName   *ui.Signal[string]
 	selectionErr    string
 	itemDocKey      string // 正在编辑注释的条目键（colID#i#index），"" 表示无
-	itemDocDraft    string
-	itemDocOpen     bool
+	itemDocDraft    *ui.Signal[string]
+	itemDocOpen     *ui.Signal[bool]
 	itemDocErr      string
 }
 
 func defaultConfigState() configState {
-	return configState{selected: map[string]bool{}}
+	return configState{
+		rev:            ui.NewSignal(0),
+		softwareQuery:  ui.NewSignal(""),
+		serviceQuery:   ui.NewSignal(""),
+		fileQuery:      ui.NewSignal(""),
+		fileSelected:   ui.NewSet[string](),
+		landingOpen:    ui.NewSignal(false),
+		snippetOpen:    ui.NewSignal(false),
+		renameOpen:     ui.NewSignal(false),
+		detailOpen:     ui.NewSignal(false),
+		selected:       ui.NewSignalFunc(map[string]bool{}, nil),
+		classifyTarget: ui.NewSignal(""),
+		registerOpen:   ui.NewSignal(false),
+		actionErr:      ui.NewSignal(""),
+		newDefineName:  ui.NewSignal(""),
+		itemDocDraft:   ui.NewSignal(""),
+		itemDocOpen:    ui.NewSignal(false),
+	}
+}
+
+// touch 发布数据字段的变化，见 PLAN-migration.md P1。
+func (st *configState) touch() {
+	if st.rev != nil {
+		st.rev.Update(func(n int) int { return n + 1 })
+	}
+}}
 }
 
 // openSnippet opens the writable source dialog on a collection's define.

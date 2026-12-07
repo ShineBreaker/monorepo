@@ -24,6 +24,7 @@ import (
 // gitState 是文件页 Git 工作区的视图状态。选中一项用路径与侧边标识；
 // 两侧的文本加载进 texts，差异编辑器与语义摘要都从这里取。
 type gitState struct {
+	rev           *ui.Signal[int]
 	root          string
 	entriesSig    string // 上次看到的变更清单指纹；变了重新校验选择并重载文本
 	selectedPath  string
@@ -37,13 +38,29 @@ type gitState struct {
 	diffNew       string
 	semKey        string // 语义摘要的缓存键：old + "\x00" + new
 	semEntries    []config.SemEntry
-	discardOpen   bool
+	discardOpen   *ui.Signal[bool]
 	busy          bool
-	commitOpen    bool
-	commitMsg     string
+	commitOpen    *ui.Signal[bool]
+	commitMsg     *ui.Signal[string]
 	commitTexts   []gitCommitFile // 提交对话框里的已暂存文件文本
 	commitSem     []config.SemEntry
 	commitLoading bool
+}
+
+func newGitState() gitState {
+	return gitState{
+		rev:         ui.NewSignal(0),
+		discardOpen: ui.NewSignal(false),
+		commitOpen:  ui.NewSignal(false),
+		commitMsg:   ui.NewSignal(""),
+	}
+}
+
+// touch 发布数据字段的变化，见 PLAN-migration.md P1。
+func (g *gitState) touch() {
+	if g.rev != nil {
+		g.rev.Update(func(n int) int { return n + 1 })
+	}
 }
 
 // gitCommitFile 是提交对话框逐文件列出的已暂存文本。

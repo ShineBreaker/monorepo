@@ -27,96 +27,122 @@ type PrivilegedAsk interface {
 }
 
 // passwordDialog draws the modal while a request is pending.
+// 请求的出现与消失由 Effect 驱动 open 信号：请求来了开框，请求没了
+// （已回答或撤消）关框。Escape 与点外面把 open 置假，由 Watch 补一个
+// 取消回答——确认按钮在回答前先标记 passwordAnswered，Watch 就不重复答。
 func (s *Shell) passwordDialog() {
 	ask, ok := s.src.(PrivilegedAsk)
 	if !ok {
 		return
 	}
-	req := ask.PasswordRequest()
-	if req != s.passwordRequest {
-		s.passwordText = ""
-		s.passwordRequest = req
-	}
-	if req == nil {
-		s.passwordOpen = false
-		return
-	}
-	s.passwordOpen = true
-
-	p := paletteOf()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.passwordOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.passwordOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf().Scrim)
-		panel.Width(440).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+	ui.Effect(func() {
+		_ = s.srcRev.Get()
+		req := ask.PasswordRequest()
+		ui.Untrack(func() struct{} {
+			if req != s.passwordRequest {
+				s.passwordText.Set("")
+				s.passwordRequest = req
+				s.passwordAnswered = false
+			}
+			open := req != nil && !s.passwordAnswered
+			if s.passwordOpen.Peek() != open {
+				s.passwordOpen.Set(open)
+			}
+			return struct{}{}
+		})
+	})
+	// 关闭善后：open 从真变假且本次未回答，补发取消。
+	ui.Watch(func() bool { return s.passwordOpen.Get() }, func(open, was bool) {
+		if was && !open && s.passwordRequest != nil && !s.passwordAnswered {
+			req := s.passwordRequest
+			s.passwordText.Set("")
+			ask.AnswerPassword(req, "")
+		}
+	})
+	ui.DialogBase(s.passwordOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(440), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.PasswordTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if req.Reason != "" {
-			ui.Text(locales.PasswordReason()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(req.Argv) > 0 {
-			ui.Text(strings.Join(req.Argv, " ")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
-		}
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.passwordText in a *ui.Signal and pass it
-		ui.TextInput(&s.passwordText).Password(true).AutoFocus().Style(style.Width(style.Fill))
+		ui.Dynamic(func() {
+			_ = s.passwordOpen.Get()
+			req := s.passwordRequest
+			if req == nil {
+				return
+			}
+			if req.Reason != "" {
+				ui.Text(locales.PasswordReason()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+			if len(req.Argv) > 0 {
+				ui.Text(strings.Join(req.Argv, " ")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+			}
+		})
+		ui.TextInput(s.passwordText).Password(true).AutoFocus().Style(style.Width(style.Fill))
 		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
-			// TODO(mygo 1.0): this handler changes s.passwordText, s.passwordOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			textButton(locales.PasswordCancel()).OnClick(func() {
-				s.passwordText = ""
-				ask.AnswerPassword(req, "")
-				s.passwordOpen = false
+				if req := s.passwordRequest; req != nil && !s.passwordAnswered {
+					s.passwordAnswered = true
+					s.passwordText.Set("")
+					ask.AnswerPassword(req, "")
+				}
+				s.passwordOpen.Set(false)
 			})
-			confirm := filledButton(locales.PasswordConfirm())
-			confirm.OnClick(func() {
-				pw := s.passwordText
-				s.passwordText = ""
+			filledButton(locales.PasswordConfirm()).OnClick(func() {
+				req := s.passwordRequest
+				if req == nil {
+					s.passwordOpen.Set(false)
+					return
+				}
+				pw := s.passwordText.Peek()
+				s.passwordAnswered = true
+				s.passwordText.Set("")
 				ask.AnswerPassword(req, pw)
-				s.passwordOpen = false
+				s.passwordOpen.Set(false)
 			})
 		})
 	})
-	if !s.passwordOpen {
-		// Escape 或点击外面：取消
-		s.passwordText = ""
-		ask.AnswerPassword(req, "")
-	}
 }
 
-// landingState 是一次添加的落点选择。
+// landingState 是一次添加的落点选择。open 与 pick 是信号：对话框
+// 显示与否直接由 open 决定，行选中高亮随 pick 重算。
 type landingState struct {
-	open    bool
+	open    *ui.Signal[bool]
 	kind    config.Kind
 	result  CatalogResult
 	options []config.LandingOption
-	pick    int
+	pick    *ui.Signal[int]
+}
+
+// landingSignals 懒初始化落点对话框的信号：landingState 在仓库切换时
+// 整体重置为零值，信号在首次使用时补建。
+func (s *Shell) landingSignals() (*ui.Signal[bool], *ui.Signal[int]) {
+	if s.landing.open == nil {
+		s.landing.open = ui.NewSignal(false)
+		s.landing.pick = ui.NewSignal(-1)
+	}
+	return s.landing.open, s.landing.pick
 }
 
 // landingDialog 是"加到哪里"的选择对话框。
 func (s *Shell) landingDialog() {
-	if !s.landing.open {
-		return
-	}
-
-	p := paletteOf()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.landing.open in a *ui.Signal and pass it
-	ui.DialogBase(&s.landing.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf().Scrim)
-		panel.Width(480).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
+	open, pick := s.landingSignals()
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(480), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
-		ui.Text(locales.LandingHint(s.landing.result.Name)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Text(func() string { return locales.LandingHint(s.landing.result.Name) }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		// 落点清单可能很长（服务集合几十个）：限高加滚动，
 		// 不然超出的行画出面板外还点不到。
 		ui.ScrollView().Style(style.MaxHeight(420)).Children(func() {
 			ui.Column().Style(style.Gap(4), style.Padding(8, 0, 8, 0)).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, opt := range s.landing.options {
-					pick := s.landing.pick == i
-					row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 10, 8, 10), style.Radius(8))
-					if pick {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						row.Background(style.Palette.Accent)
+					i, opt := i, opt
+					pickStyle := func() style.Attr {
+						if pick.Get() == i {
+							return style.Background(style.Palette.Accent)
+						}
+						return style.Attr{}
 					}
-					row.Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 10, 8, 10), style.Radius(8), pickStyle).Children(func() {
 						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
 							title := opt.Title
 							if opt.CollectionID == "" {
@@ -132,143 +158,123 @@ func (s *Shell) landingDialog() {
 							}
 							ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 						})
-						if pick {
+						ui.Show(func() bool { return pick.Get() == i }, func() {
 							ui.Icon(iconCheck()).Style(style.FontSize(14), style.TextColor(style.Palette.AccentText))
-						}
-					})
-					// TODO(mygo 1.0): this handler changes s.landing.pick, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					row.OnClick(func() {
-						s.landing.pick = i
+						})
+					}).OnClick(func() {
+						pick.Set(i)
 					})
 				}
 			})
 		})
 		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
-			// TODO(mygo 1.0): this handler changes s.landing.open, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			textButton(locales.PasswordCancel()).OnClick(func() {
-				s.landing.open = false
+				open.Set(false)
 			})
-			filledButton(locales.ActionAdd()).Disabled(s.landing.pick < 0).OnClick(func() {
-				opt := s.landing.options[s.landing.pick]
+			filledButton(locales.ActionAdd()).Disabled(func() bool { return pick.Get() < 0 }).OnClick(func() {
+				i := pick.Peek()
+				if i < 0 || i >= len(s.landing.options) {
+					return
+				}
+				opt := s.landing.options[i]
 				if a := s.act(); a != nil {
 					s.runOrReport(a.AddCatalogItem(s.landing.kind, opt, s.landing.result))
 				}
-				s.landing.open = false
+				open.Set(false)
 			})
 		})
 	})
 }
 
 // rollbackDialog 在历史页确认回滚；回滚经 polkit，确认后才举手。
+// 标题与正文用读 open 的闭包：rollbackTo 与 rollbackJob 是普通字段，
+// 在 open 置真前写好，闭包靠 open 的信号变化重取，不会冻在挂载一刻。
 func (s *Shell) rollbackDialog() {
-	if !s.rollbackOpen {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.rollbackOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialog(&s.rollbackOpen,
-		locales.RollbackTitle(fmtInt(s.rollbackTo)),
-		locales.RollbackMessage()+"\n"+strings.Join(s.rollbackJob.Argv, " "),
-		locales.PasswordCancel(), locales.RollbackConfirm()) {
-	case 1:
-		s.confirmRollback()
-	}
+	ui.AlertDialog(s.rollbackOpen,
+		func() string {
+			_ = s.rollbackOpen.Get()
+			return locales.RollbackTitle(fmtInt(s.rollbackTo))
+		},
+		func() string {
+			_ = s.rollbackOpen.Get()
+			return locales.RollbackMessage() + "\n" + strings.Join(s.rollbackJob.Argv, " ")
+		},
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.RollbackConfirm(), OnClick: func() { s.confirmRollback() }})
 }
 
 // restoreDialog 确认恢复到编辑历史的一个点。恢复本身入链，
 // 确认框的文案就把这层可逆性说死。
 func (s *Shell) restoreDialog() {
-	if !s.deploy.restoreOpen {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.deploy.restoreOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialog(&s.deploy.restoreOpen,
+	ui.AlertDialog(s.deploy.restoreOpen,
 		locales.RestoreTitle(),
 		locales.RestoreMessage(),
-		locales.PasswordCancel(), locales.RestoreConfirm()) {
-	case 1:
-		s.confirmRestore()
-	}
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.RestoreConfirm(), OnClick: func() { s.confirmRestore() }})
 }
 
 // formatAllDialog 确认整文件格式化：这是唯一的文件级格式化入口，
 // 确认框说明重写范围与可恢复性。
 func (s *Shell) formatAllDialog() {
-	if !s.formatAllOpen {
-		return
-	}
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep s.formatAllOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialog(&s.formatAllOpen,
+	ui.AlertDialog(s.formatAllOpen,
 		locales.FormatAllTitle(),
 		locales.FormatAllMessage(),
-		locales.PasswordCancel(), locales.FormatAllConfirm()) {
-	case 1:
-		s.formatAll()
-	}
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.FormatAllConfirm(), OnClick: func() { s.formatAll() }})
 }
 
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
+// 内容在 Dynamic 里随 open 重取：detailPackage 在 open 置真前写好。
 func (s *Shell) packageDialog() {
-	if !s.config.detailOpen {
-		return
-	}
-
-	p := paletteOf()
-	name := s.config.detailPackage
-	info := s.src.PackageDetails(name)
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.config.detailOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.config.detailOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(paletteOf().Scrim)
-		panel.Width(560).Padding(24).Radius(dialogRadius).Background(p.SurfaceContainerHigh).Border(1, p.OutlineVariant)
-		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if src := s.src.PackageIcon(name); src != nil {
-				ui.Image(src).Style(style.Width(48), style.Height(48), style.NoShrink(true))
+	open := s.config.detailOpen
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(palScrim))
+		panel.Style(style.Width(560), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		ui.Dynamic(func() {
+			_ = open.Get()
+			name := s.config.detailPackage
+			info := s.src.PackageDetails(name)
+			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+				if src := s.src.PackageIcon(name); src != nil {
+					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(48), style.Height(48), style.NoShrink(true))
+				}
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(17), style.SingleLine(true))
+					if info != nil && info.Synopsis != "" {
+						ui.Text(info.Synopsis).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					}
+				})
+			})
+			if info == nil {
+				ui.Text(locales.PackageNoInfo()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(12, 0, 0, 0))
+				return
 			}
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				ui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(17), style.SingleLine(true))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if info != nil && info.Synopsis != "" {
-					ui.Text(info.Synopsis).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			ui.Column().Style(style.Gap(6), style.Padding(14, 0, 0, 0)).Children(func() {
+				row := func(label, value string) {
+					if value == "" {
+						return
+					}
+					ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+						ui.Column().Style(style.Width(96), style.NoShrink(true)).Children(func() {
+							ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						})
+						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+							ui.Text(value).Style(style.FontSize(12))
+						})
+					})
+				}
+				row(locales.ColVersion(), info.Version)
+				row(locales.ColChannels(), info.Channel+"  "+info.Module)
+				row(locales.MetaLicense(), info.License)
+				row(locales.MetaHomePage(), info.HomePage)
+				row(locales.MetaLocation(), info.Location)
+				if info.Description != "" {
+					ui.Text(info.Description).Style(style.FontSize(12), style.Padding(6, 0, 0, 0))
+				}
+				if len(info.Inputs) > 0 {
+					row(locales.MetaInputs(), itoa(len(info.Inputs)))
 				}
 			})
-		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if info == nil {
-			ui.Text(locales.PackageNoInfo()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(12, 0, 0, 0))
-			return
-		}
-		ui.Column().Style(style.Gap(6), style.Padding(14, 0, 0, 0)).Children(func() {
-			row := func(label, value string) {
-				if value == "" {
-					return
-				}
-				ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-					ui.Column().Style(style.Width(96), style.NoShrink(true)).Children(func() {
-						ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					})
-					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						ui.Text(value).Style(style.FontSize(12))
-					})
-				})
-			}
-			row(locales.ColVersion(), info.Version)
-			row(locales.ColChannels(), info.Channel+"  "+info.Module)
-			row(locales.MetaLicense(), info.License)
-			row(locales.MetaHomePage(), info.HomePage)
-			row(locales.MetaLocation(), info.Location)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if info.Description != "" {
-				ui.Text(info.Description).Style(style.FontSize(12), style.Padding(6, 0, 0, 0))
-			}
-			if len(info.Inputs) > 0 {
-				row(locales.MetaInputs(), itoa(len(info.Inputs)))
-			}
 		})
 	})
 }
@@ -508,30 +514,32 @@ func (s *Shell) renameDialog() {
 
 // gitInitDialog 在非 git 仓库打开后提示一次：编辑历史依赖 git 快照链，
 // 初始化是用户点头的动作，程序不擅自执行。「暂不」本会话内不再问。
+// 出现条件由 Effect 驱动：数据源版本变化时重判，用户答过（无论哪种）
+// 或仓库已是 git 就不再开。
 func (s *Shell) gitInitDialog() {
-	if s.gitInitDismissed {
-		return
-	}
-	gb, ok := s.src.(GitBacked)
-	if !ok || gb.RepoIsGit() {
-		return
-	}
-	open := true
-	// TODO(mygo 1.0): ui.AlertDialog takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.AlertDialog returns nothing in 1.0: each button is a ui.AlertButton{Label, Destructive, OnClick} that runs what it does; Escape closes the alert, running none
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch ui.AlertDialog(&open,
+	ui.Effect(func() {
+		_ = s.srcRev.Get()
+		ui.Untrack(func() struct{} {
+			gb, ok := s.src.(GitBacked)
+			want := ok && !gb.RepoIsGit() && !s.gitInitDismissed.Peek()
+			if s.gitInitOpen.Peek() != want {
+				s.gitInitOpen.Set(want)
+			}
+			return struct{}{}
+		})
+	})
+	ui.AlertDialog(s.gitInitOpen,
 		locales.GitInitTitle(),
 		locales.GitInitMessage(),
-		locales.GitInitLater(), locales.GitInitConfirm()) {
-	case 1:
-		if a := s.act(); a != nil {
-			if err := a.InitGit(); err != nil {
-				s.eventErr = err
+		ui.AlertButton{Label: locales.GitInitLater(), OnClick: func() {
+			s.gitInitDismissed.Set(true)
+		}},
+		ui.AlertButton{Label: locales.GitInitConfirm(), OnClick: func() {
+			if a := s.act(); a != nil {
+				if err := a.InitGit(); err != nil {
+					s.eventErr.Set(err.Error())
+				}
 			}
-		}
-		s.gitInitDismissed = true
-	case 0:
-		s.gitInitDismissed = true
-	}
+			s.gitInitDismissed.Set(true)
+		}})
 }

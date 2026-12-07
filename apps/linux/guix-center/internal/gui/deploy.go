@@ -29,21 +29,42 @@ type channelSearch struct {
 }
 
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// deployState 的字段分两类，见 PLAN-migration.md P1：控件绑定的值
+// 与对话框开关是 *ui.Signal；成簇的数据字段（comparison、applySem 等）
+// 是普通字段，改动后必须 st.touch()，渲染处先 rev.Get() 建立依赖。
 type deployState struct {
+	rev             *ui.Signal[int]
 	channels        channelSearch
 	tab             string // current, history, channels, maintenance
-	historyLayer    int    // System (0) or Home (1)
-	history         ui.ListState
+	historyLayer    *ui.Signal[int] // System (0) or Home (1)
 	selected        []int // generation numbers in selection order
 	comparison      *deploy.Comparison
 	compareRevision uint64
-	splitPct        float32
-	restoreOpen     bool
+	splitPct        *ui.Signal[float64]
+	restoreOpen     *ui.Signal[bool]
 	restoreHash     string
 	restoreErr      error
-	applyOpen       bool
+	applyOpen       *ui.Signal[bool]
 	applyHome       bool              // 确认后仅应用 Home
 	applySem        []config.SemEntry // 打开确认框时算好的语义摘要
+}
+
+func newDeployState() deployState {
+	return deployState{
+		tab:          "current",
+		rev:          ui.NewSignal(0),
+		historyLayer: ui.NewSignal(0),
+		splitPct:     ui.NewSignal(0.5),
+		restoreOpen:  ui.NewSignal(false),
+		applyOpen:    ui.NewSignal(false),
+	}
+}
+
+// touch 发布数据字段的变化：渲染侧 rev.Get() 的 Dynamic 与 binding 重跑。
+func (st *deployState) touch() {
+	if st.rev != nil {
+		st.rev.Update(func(n int) int { return n + 1 })
+	}
 }
 
 var deployTabs = []struct{ id, path string }{

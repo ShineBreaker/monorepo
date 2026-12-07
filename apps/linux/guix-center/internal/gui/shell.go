@@ -10,7 +10,6 @@
 package gui
 
 import (
-	"errors"
 	"os"
 	"slices"
 	"sort"
@@ -27,31 +26,39 @@ import (
 
 // Shell is the window's state: the router, the data source, the pages'
 // own state and the job strip.
+// Shell 的视图状态按 1.0 的响应式语义组织：绑定控件的草稿与开关是
+// *ui.Signal，后台数据（src 的只读视图模型）变更经 srcRev 版本信号
+// 发布，读取处先 rev.Get() 建立依赖再读普通值。信号写在事件回调、
+// 处理器与 win.Update 里，绝不写在视图体或 binding 里。
 type Shell struct {
-	router           *ui.Router
-	src              Source
-	themes           *ThemeManager
-	debug            Debug
-	search           string
-	job              *JobLine
-	jobOpen          bool
-	logs             *logView // 作业面板的日志视图，见 textview.go
-	deploy           deployState
-	config           configState
-	git              gitState
-	semCache         semCache
-	diff             *editor.DiffState
+	router   *ui.Router
+	src      Source
+	themes   *ThemeManager
+	debug    Debug
+	search   *ui.Signal[string]
+	navPath  *ui.Signal[string] // 侧栏选中项，与 router 双向同步
+	srcRev   *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
+	job      *ui.Signal[*JobLine]
+	jobOpen  *ui.Signal[bool]
+	logs     *logView // 作业面板的日志视图，见 textview.go
+	deploy   deployState
+	config   configState
+	git      gitState
+	semCache semCache
+	diff     *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
-	eventErr         error // app 事件流错误，全局横幅显示，× 关闭
+	eventErr         *ui.Signal[string] // app 事件流错误，全局横幅显示，× 关闭；空串即无
 	repoPath         string
-	gitInitDismissed bool // 非 git 仓库的初始化提示，本会话不再问
+	gitInitDismissed *ui.Signal[bool] // 非 git 仓库的初始化提示，本会话不再问
+	gitInitOpen      *ui.Signal[bool]
 	passwordRequest  *app.PasswordRequest
-	passwordOpen     bool
-	passwordText     string
+	passwordOpen     *ui.Signal[bool]
+	passwordText     *ui.Signal[string]
+	passwordAnswered bool // 本次请求已回答：Escape 关闭不再重复取消
 	landing          landingState
-	rollbackOpen     bool
-	formatAllOpen    bool
+	rollbackOpen     *ui.Signal[bool]
+	formatAllOpen    *ui.Signal[bool]
 	rollbackTo       int
 	rollbackJob      app.PreparedJob
 }
@@ -121,7 +128,25 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
-	sh := &Shell{router: ui.NewRouter(page), src: src, config: defaultConfigState(), deploy: deployState{tab: "current"}, debug: debugOn()}
+	sh := &Shell{
+		router:           ui.NewRouter(page),
+		src:              src,
+		config:           defaultConfigState(),
+		deploy:           newDeployState(),
+		debug:            debugOn(),
+		search:           ui.NewSignal(""),
+		navPath:          ui.NewSignal(""),
+		srcRev:           ui.NewSignal(0),
+		job:              ui.NewSignal[*JobLine](nil),
+		jobOpen:          ui.NewSignal(true),
+		eventErr:         ui.NewSignal(""),
+		gitInitDismissed: ui.NewSignal(false),
+		gitInitOpen:      ui.NewSignal(false),
+		passwordOpen:     ui.NewSignal(false),
+		passwordText:     ui.NewSignal(""),
+		rollbackOpen:     ui.NewSignal(false),
+		formatAllOpen:    ui.NewSignal(false),
+	}
 	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
 	// 动画只带来无意义的翻页感。
 	sh.router.Transition = ui.PageNone
@@ -132,18 +157,18 @@ func New(src Source) *Shell {
 	}
 	// GUIX_CENTER_ERR 预置一条事件错误，只用于截图与测试横幅的呈现。
 	if msg := os.Getenv("GUIX_CENTER_ERR"); msg != "" {
-		sh.eventErr = errors.New(msg)
+		sh.eventErr.Set(msg)
 	}
 	// GUIX_CENTER_JOB 预置一个页面动作作业（值是标题），面板出现并展开，
 	// 行流是 guix 进度输出的典型形状（\r 覆写已由 exec 层整行），只用于
 	// 截图与测试日志面板。
 	if title := os.Getenv("GUIX_CENTER_JOB"); title != "" {
-		sh.job = &JobLine{Title: title, State: "running", Lines: []string{
+		sh.job.Set(&JobLine{Title: title, State: "running", Lines: []string{
 			"Updating channel 'guix' from Git repository at 'https://git.guix.gnu.org/guix.git'...",
 			"Updating channel 'bluebox' from Git repository at 'https://codeberg.org/lapislazuli/bluebox'...",
 			"done",
-		}}
-		sh.jobOpen = true
+		}})
+		sh.jobOpen.Set(true)
 	}
 	return sh
 }
@@ -209,9 +234,11 @@ func (s *Shell) View() {
 					}
 				})
 			})
-			if job := s.currentJob(); job != nil {
-				s.jobPanel(job)
-			}
+			ui.Show(func() bool { return s.currentJob() != nil }, func() {
+				if job := s.currentJob(); job != nil {
+					s.jobPanel(job)
+				}
+			})
 			s.passwordDialog()
 			s.landingDialog()
 			s.rollbackDialog()
@@ -232,39 +259,45 @@ func (s *Shell) View() {
 }
 
 func (s *Shell) sidebar() {
-	c := ui.Current()
-	page := s.router.Path()
 	// The sidebar's selected row is the MD3 navigation-drawer pill: give
 	// this subtree a copy of the theme with the full radius, leaving
-	// buttons and inputs elsewhere at radius-sm.
-	base := c.Theme()
-	p := paletteOf()
-	side := *base
-	side.Radius = pillRadius
-	side.Background = style.Palette.Surface
-	// mygo paints a chosen sidebar row with Accent only while the sidebar
-	// has the focus; the unfocused row uses SurfacePressed. In this drawer
-	// both are the primary_container pill DESIGN.md asks for.
-	side.Accent = p.PrimaryContainer
-	side.AccentHover = p.PrimaryContainer
-	side.AccentPressed = p.PrimaryContainer
-	side.AccentText = p.OnPrimaryContainer
-	side.SurfacePressed = p.PrimaryContainer
-	// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep side in a *ui.Signal and pass it
-	ui.Themed(&side).Style(style.Height(style.Fill), style.Width(240)).Children(func() {
+	// buttons and inputs elsewhere at radius-sm. 1.0 里子树主题经信号
+	// 进入：pill 色随主题切换重算，无需重建。
+	sideTheme := ui.NewMemo(func() *ui.Theme {
+		base := themeObjSig.Get()
+		p := paletteOf()
+		side := *base
+		side.Radius = pillRadius
+		side.Background = base.Surface
+		// mygo paints a chosen sidebar row with Accent only while the
+		// sidebar has the focus; the unfocused row uses SurfacePressed.
+		// In this drawer both are the primary_container pill DESIGN.md
+		// asks for.
+		side.Accent = p.PrimaryContainer
+		side.AccentHover = p.PrimaryContainer
+		side.AccentPressed = p.PrimaryContainer
+		side.AccentText = p.OnPrimaryContainer
+		side.SurfacePressed = p.PrimaryContainer
+		return &side
+	})
+	// 侧栏与 router 的双向同步：选中变化（用户点击）经 OnChange 进
+	// router；router 路径变化（程序导航、后退）经 Watch 回写选中。
+	// 两处都有同值短路，不会循环。
+	ui.Watch(func() string { return s.router.Path() }, func(path, _ string) {
+		if s.navPath.Peek() != path {
+			s.navPath.Set(path)
+		}
+	})
+	ui.Themed(sideTheme).Style(style.Height(style.Fill), style.Width(240)).Children(func() {
 		ui.Column().Style(style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Padding(12, 12, 8, 12)).Children(func() {
 				// Search is an input, not a navigation pill: keep radius-sm.
-				ui.Themed(base).Style(style.Width(style.Fill)).Children(func() {
-					// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep s.search in a *ui.Signal and pass it
-					ui.SearchField(&s.search).Style(style.Width(style.Fill))
+				ui.Themed(themeObjSig).Style(style.Width(style.Fill)).Children(func() {
+					ui.SearchField(s.search).Style(style.Width(style.Fill))
 				})
 			})
 			ui.ScrollView().Style(style.Grow(1)).Children(func() {
-				// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep page in a *ui.Signal and pass it
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Sidebar(&page, func() {
+				ui.Sidebar(s.navPath, func() {
 					ui.SidebarItem("/deploy", iconDeploy(), locales.NavDeploy())
 					ui.SidebarSection(locales.NavConfig(), nil, func() {
 						ui.SidebarItem("/config/software", iconBox(), locales.NavSoftware())
@@ -272,54 +305,61 @@ func (s *Shell) sidebar() {
 						ui.SidebarItem("/config/system", iconCpu(), locales.NavSystem())
 						ui.SidebarItem("/config/network", iconRadio(), locales.NavNetwork())
 						ui.SidebarItem("/config/desktop", iconHome(), locales.NavDesktop())
-						if sec, ok := s.src.(Sectioned); ok {
-							sections := sec.Sections()
-							sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
-							for _, sect := range sections {
-								// 内置板块同名的说明书只补充注解不重复出现：
-								// 它们的集合在内置页已有各自的展示位。
-								switch sect.ID {
-								case "software", "services", "system", "network", "desktop", "files":
-									continue
+						// 板块与插件清单来自数据源：版本信号变了重新枚举，
+						// 静态条目在 Dynamic 外不动。
+						ui.Dynamic(func() {
+							_ = s.srcRev.Get()
+							if sec, ok := s.src.(Sectioned); ok {
+								sections := sec.Sections()
+								sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
+								for _, sect := range sections {
+									// 内置板块同名的说明书只补充注解不重复出现：
+									// 它们的集合在内置页已有各自的展示位。
+									switch sect.ID {
+									case "software", "services", "system", "network", "desktop", "files":
+										continue
+									}
+									ui.SidebarItem("/section/"+sect.ID, iconBox(), sect.Title)
 								}
-								ui.SidebarItem("/section/"+sect.ID, iconBox(), sect.Title)
 							}
-						}
-						if ps, ok := s.src.(Plugins); ok {
-							plugins := ps.Plugins()
-							sort.SliceStable(plugins, func(i, j int) bool {
-								if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
-									return plugins[i].Plugin.Order < plugins[j].Plugin.Order
+							if ps, ok := s.src.(Plugins); ok {
+								plugins := ps.Plugins()
+								sort.SliceStable(plugins, func(i, j int) bool {
+									if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
+										return plugins[i].Plugin.Order < plugins[j].Plugin.Order
+									}
+									return plugins[i].Plugin.ID < plugins[j].Plugin.ID
+								})
+								for _, st := range plugins {
+									p := st.Plugin
+									if !p.Page {
+										continue
+									}
+									ui.SidebarItem("/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
 								}
-								return plugins[i].Plugin.ID < plugins[j].Plugin.ID
-							})
-							for _, st := range plugins {
-								p := st.Plugin
-								if !p.Page {
-									continue
-								}
-								ui.SidebarItem("/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
 							}
-						}
+						})
 						ui.SidebarItem("/config/files", iconFiles(), locales.NavFiles())
 					})
-				}).Style(style.Width(style.Fill)).Changed() {
-					s.router.Push(s.sidebarTarget(page))
-				}
+				}).Style(style.Width(style.Fill)).OnChange(func() {
+					target := s.sidebarTarget(s.navPath.Peek())
+					if target != s.router.Path() {
+						s.router.Push(target)
+					}
+				})
 			})
 			ui.Column().Style(style.Padding(8, 12, 12, 12)).Children(func() {
-				page := s.router.Path()
-				// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep page in a *ui.Signal and pass it
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if ui.Sidebar(&page, func() {
-					if s.debug.Stats {
+				ui.Sidebar(s.navPath, func() {
+					ui.Show(func() bool { return s.debug.Stats }, func() {
 						ui.SidebarItem("/debug", iconTerminal(), "调试")
-					}
+					})
 					ui.SidebarItem("/settings", iconGear(), locales.NavSettings())
-				}).Style(style.Width(style.Fill)).Changed() {
-					s.router.Push(page)
-				}
+				}).Style(style.Width(style.Fill)).OnChange(func() {
+					path := s.navPath.Peek()
+					if path != s.router.Path() {
+						s.router.Push(path)
+					}
+				})
 			})
 		})
 	})
@@ -334,37 +374,41 @@ func (s *Shell) sidebarTarget(page string) string {
 }
 
 // statusBar is the top strip: repository, branch, drift, refresh.
+// 概览全部来自数据源：包一层 Dynamic 随版本信号重建。栏内没有输入
+// 控件，重建无损。
 func (s *Shell) statusBar() {
-	ov := s.src.Overview()
-	ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, 12), style.Align(style.Center), style.Gap(10), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if ov.RepoPath == "" {
-			chip(locales.StatusNoRepo(), "warn")
-		} else {
-			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				ui.Icon(iconFiles()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-				ui.Text(ov.RepoPath).Style(style.FontSize(12), style.SingleLine(true))
-				if ov.RepoBranch != "" {
-					ui.Icon(iconGit()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-					ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-				}
+	ui.Dynamic(func() {
+		_ = s.srcRev.Get()
+		ov := s.src.Overview()
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, 12), style.Align(style.Center), style.Gap(10), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			if ov.RepoPath == "" {
+				chip(locales.StatusNoRepo(), "warn")
+			} else {
+				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Icon(iconFiles()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+					ui.Text(ov.RepoPath).Style(style.FontSize(12), style.SingleLine(true))
+					if ov.RepoBranch != "" {
+						ui.Icon(iconGit()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+						ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					}
+				})
+			}
+			ui.Row().Style(style.Grow(1))
+			switch {
+			case ov.PendingCount > 0:
+				chip(locales.PendingCount(ov.PendingCount), "ok")
+			default:
+				chip(locales.StatusUpToDate(), "ok")
+			}
+			if ov.Uncommitted > 0 {
+				chip(locales.UncommittedCount(ov.Uncommitted), "danger")
+			}
+			if ov.GuixRevisionDiffers {
+				chip(locales.GuixRevisionDiffers(), "ok")
+			}
+			textButton(locales.ActionRefresh()).OnClick(func() {
+				s.refresh()
 			})
-		}
-		ui.Row().Style(style.Grow(1))
-		switch {
-		case ov.PendingCount > 0:
-			chip(locales.PendingCount(ov.PendingCount), "ok")
-		default:
-			chip(locales.StatusUpToDate(), "ok")
-		}
-		if ov.Uncommitted > 0 {
-			chip(locales.UncommittedCount(ov.Uncommitted), "danger")
-		}
-		if ov.GuixRevisionDiffers {
-			chip(locales.GuixRevisionDiffers(), "ok")
-		}
-		textButton(locales.ActionRefresh()).OnClick(func() {
-			s.refresh()
 		})
 	})
 }
@@ -372,20 +416,21 @@ func (s *Shell) statusBar() {
 // currentJob is the job the strip shows: the source's newest job, else
 // the fake one a page action started.
 func (s *Shell) currentJob() *JobLine {
+	_ = s.srcRev.Get()
 	if jobs := s.src.Jobs(); len(jobs) > 0 {
 		j := jobs[0]
 		return &j
 	}
-	return s.job
+	return s.job.Get()
 }
 
 // OnEvent is called on the main thread for every event of the app layer;
-// the pages read the source again on their next frame, so most events
-// need nothing here. Errors are kept for the status bar.
+// the pages track srcRev, so most events only bump the version. Errors
+// are kept for the status bar.
 func (s *Shell) OnEvent(e app.Event) {
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
-		s.eventErr = e.Err
+		s.eventErr.Set(e.Err.Error())
 	}
 	if e.Kind == app.ModelLoaded {
 		root := s.src.Overview().RepoPath
@@ -394,11 +439,12 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.config = defaultConfigState()
 			s.config.fileRevision = nextRevision
 			s.landing = landingState{}
-			s.git = gitState{}
-			s.deploy.restoreOpen = false
+			s.git = newGitState()
+			s.deploy.restoreOpen.Set(false)
 			s.deploy.restoreHash = ""
-			s.rollbackOpen, s.formatAllOpen = false, false
-			s.gitInitDismissed = false
+			s.rollbackOpen.Set(false)
+			s.formatAllOpen.Set(false)
+			s.gitInitDismissed.Set(false)
 		}
 		s.repoPath = root
 	}
@@ -413,28 +459,23 @@ func (s *Shell) OnEvent(e app.Event) {
 	// 增删会让它漂移到别的条目，批量移除因此可能删错；匿名服务条目
 	// 没有稳定身份可重映射，清空是唯一诚实的语义。批量移除与批量
 	// 分类在动手前已收齐引用，循环内的清空不影响它们自身。
-	if e.Kind == app.ModelLoaded && len(s.config.selected) > 0 {
-		s.config.selected = map[string]bool{}
+	if e.Kind == app.ModelLoaded && len(s.config.selected.Peek()) > 0 {
+		s.config.selected.Set(map[string]bool{})
 	}
+	s.srcRev.Update(func(n int) int { return n + 1 })
 }
 
 // eventErrBanner 是 app 事件错误的全局呈现：快照失败、外部修改冲突
 // 这类后台错误不属于任何页面，挂在这里比塞进某个页面诚实。
 // 新错误替换旧错误；× 关闭，关闭后无新错误不再出现。
 func (s *Shell) eventErrBanner() {
-	if s.eventErr == nil {
-		return
-	}
-	p := paletteOf()
-	// TODO(mygo 1.0): .Background(p.ErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 16, 8, 16), style.Background(p.ErrorContainer)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(p.OnErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Icon(iconAlert()).Style(style.FontSize(16), style.TextColor(p.OnErrorContainer))
-		// TODO(mygo 1.0): .TextColor(p.OnErrorContainer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(s.eventErr.Error()).Style(style.FontSize(13), style.TextColor(p.OnErrorContainer), style.Grow(1))
-		// TODO(mygo 1.0): this handler changes s.eventErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-		textButton("×").OnClick(func() {
-			s.eventErr = nil
+	ui.Show(func() bool { return s.eventErr.Get() != "" }, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 16, 8, 16), style.Background(palErrorContainer)).Children(func() {
+			ui.Icon(iconAlert()).Style(style.FontSize(16), style.TextColor(palOnErrorContainer))
+			ui.Text(s.eventErr.Get()).Style(style.FontSize(13), style.TextColor(palOnErrorContainer), style.Grow(1))
+			textButton("×").OnClick(func() {
+				s.eventErr.Set("")
+			})
 		})
 	})
 }

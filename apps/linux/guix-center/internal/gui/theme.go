@@ -185,17 +185,51 @@ func registerTheme(p Palette) *ui.Theme {
 	return t
 }
 
-// paletteOf returns the palette behind the frame's current theme, falling
-// back to the baseline of the same appearance for a theme built elsewhere.
+// themePaletteSig 与 themeObjSig 是主题状态的响应式出口：1.0 的视图只
+// 挂载一次，自定义角色色必须经信号跟踪才能随主题切换重算。SyncSignals
+// 在窗口线程把 ThemeManager 的当前值推进来；初始值是亮色基线，保证
+// 测试器与截图路径（不挂 ThemeManager）也有合法主题。
+var themePaletteSig = ui.NewSignal(baselineLight)
+var themeObjSig = ui.NewSignal(baselineLight.UITheme())
+
+// paletteOf returns the active MD3 palette, tracked: a binding or attribute
+// function reading it runs again when SyncSignals publishes a new palette.
+// 直接读信号而不是反查 ui.Theme：Themed 子树的主题变化只标脏重绘，
+// 不会重跑属性绑定，信号是唯一可靠的跟踪源。
 func paletteOf() Palette {
-	c := ui.Current()
-	if c != nil {
-		if p, ok := themePalettes.Load(weak.Make(c.Theme())); ok {
-			return p.(Palette)
-		}
-	}
-	return BaselinePalette(c != nil && c.Theme().Dark)
+	return themePaletteSig.Get()
 }
+
+// 包级角色函数：属性签名接受 func() Color，下面这些直接传给
+// s.Background / s.TextColor / s.BorderColor / s.Border 等，随主题重算。
+// 用法：s.Background(palSurfaceContainer)。禁止在视图里 paletteOf().X
+// 捕获具体色——那样颜色冻在挂载一刻。
+func palPrimary() style.Color              { return paletteOf().Primary }
+func palOnPrimary() style.Color            { return paletteOf().OnPrimary }
+func palPrimaryContainer() style.Color     { return paletteOf().PrimaryContainer }
+func palOnPrimaryContainer() style.Color   { return paletteOf().OnPrimaryContainer }
+func palSecondary() style.Color            { return paletteOf().Secondary }
+func palOnSecondary() style.Color          { return paletteOf().OnSecondary }
+func palSecondaryContainer() style.Color   { return paletteOf().SecondaryContainer }
+func palOnSecondaryContainer() style.Color { return paletteOf().OnSecondaryContainer }
+func palTertiary() style.Color             { return paletteOf().Tertiary }
+func palTertiaryContainer() style.Color    { return paletteOf().TertiaryContainer }
+func palOnTertiaryContainer() style.Color  { return paletteOf().OnTertiaryContainer }
+func palError() style.Color                { return paletteOf().Error }
+func palOnError() style.Color              { return paletteOf().OnError }
+func palErrorContainer() style.Color       { return paletteOf().ErrorContainer }
+func palOnErrorContainer() style.Color     { return paletteOf().OnErrorContainer }
+func palSurface() style.Color              { return paletteOf().Surface }
+func palOnSurface() style.Color            { return paletteOf().OnSurface }
+func palOnSurfaceVariant() style.Color     { return paletteOf().OnSurfaceVariant }
+func palSurfaceContainerLowest() style.Color { return paletteOf().SurfaceContainerLowest }
+func palSurfaceContainerLow() style.Color  { return paletteOf().SurfaceContainerLow }
+func palSurfaceContainer() style.Color     { return paletteOf().SurfaceContainer }
+func palSurfaceContainerHigh() style.Color { return paletteOf().SurfaceContainerHigh }
+func palSurfaceContainerHighest() style.Color { return paletteOf().SurfaceContainerHighest }
+func palOutline() style.Color              { return paletteOf().Outline }
+func palOutlineVariant() style.Color       { return paletteOf().OutlineVariant }
+func palScrim() style.Color                { return paletteOf().Scrim }
 
 // themeFile is the on-disk schema: MD3 role names to hex strings, in a
 // light and a dark table.
@@ -405,6 +439,22 @@ func (m *ThemeManager) OnChange(fn func()) {
 	m.onChange = fn
 	m.mu.Unlock()
 }
+
+// SyncSignals publishes the manager's current palette and theme into the
+// package-level signals views track. It must run on the window thread:
+// signal writes elsewhere race the engine. Call it after reload reports a
+// change (the OnChange callback in main.go runs inside win.Update) and
+// once at startup before the view mounts.
+func (m *ThemeManager) SyncSignals() {
+	st := m.Current()
+	if st.UI != nil {
+		themeObjSig.Set(st.UI)
+	}
+	themePaletteSig.Set(st.Palette)
+}
+
+// ThemeSignal exposes the current ui.Theme as a signal for ui.Themed.
+func ThemeSignal() *ui.Signal[*ui.Theme] { return themeObjSig }
 
 // SetDark follows the system appearance; it reloads the matching table.
 func (m *ThemeManager) SetDark(dark bool) {

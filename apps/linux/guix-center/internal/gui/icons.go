@@ -9,15 +9,16 @@ import (
 )
 
 // 图标来自 Lucide（https://lucide.dev，ISC 许可），取 24×24、描边 2 的路径。
-// SidebarItem 的选中态会改变 currentColor。图标预先着色，按当前帧的明暗主题取用。
-func lucide(body string) func(*ui.Context) *ui.SVG {
+// SidebarItem 的选中态会改变 currentColor。图标预先着色明暗两套；
+// 返回的函数在 Icon 的绑定里求值，读调色板信号随主题切换重算，
+// 与 1.0 的 reactive Icon 契约一致（ui.Icon 接受 func() *SVG 并跟踪）。
+func lucide(body string) func() *ui.SVG {
 	svg := func(stroke string) *ui.SVG {
 		return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="` + stroke + `" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
 	}
 	light, dark := svg("#45464F"), svg("#C5C6D0")
 	return func() *ui.SVG {
-		c := ui.Current()
-		if c.Theme().Dark {
+		if paletteOf().Dark {
 			return dark
 		}
 		return light

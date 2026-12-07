@@ -36,6 +36,8 @@ func main() {
 		}
 		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() }, mode)
 		shell.AttachThemes(themes)
+		themes = gui.NewThemeManager(gui.DefaultThemePath(), func() bool { return mygo.Theme.IsDark() }, mode)
+		shell.AttachThemes(themes)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     title,
 			Width:     1180,
@@ -44,21 +46,22 @@ func main() {
 			MinHeight: 600,
 			StateKey:  "main",
 			Content: ui.View(func() {
-				ui.Themed(themes.Theme()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				// 主题经信号进入子树：文件热重载、深浅色切换都重算,
+				// 不需要重建视图。信号在挂载前已由 SyncSignals 初始化。
+				ui.Themed(gui.ThemeSignal()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					shell.View()
 				})
 			}),
 		})
-		// A theme reload or a system appearance change redraws the window;
-		// the next frame reads the new palette from the manager.
-		themes.OnChange(func() { win.Update(func() {}) })
+		// 主题的初始发布与后续变化都在窗口线程推进信号；reload 本身可能
+		// 在 Watch 的 goroutine 里跑，不能在那里写信号。
+		themes.SyncSignals()
+		themes.OnChange(themes.SyncSignals)
 		mygo.Theme.OnUpdated(func() {
-			themes.SetDark(mygo.Theme.IsDark())
-			win.Update(func() {})
+			win.Update(func() { themes.SetDark(mygo.Theme.IsDark()) })
 		})
 		go themes.Watch(context.Background())
-		// Events from the goroutines of the app layer redraw the window;
-		// the shell reads the app's state again on the next frame.
+		// 应用层的事件在窗口线程落地：壳的信号在这里写，绑定自然醒来。
 		core.Notify = func(e app.Event) { win.Update(func() { shell.OnEvent(e) }) }
 		go func() {
 			if err := core.Open(""); err != nil {
