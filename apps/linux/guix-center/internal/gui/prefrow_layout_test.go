@@ -36,3 +36,46 @@ func TestControlShrinkAtRealWidth(t *testing.T) {
 		t.Fatalf("overflows at narrow width: right=%.1f limit=468", r.X+r.W)
 	}
 }
+
+// TestMultilineValueFillsControlColumn 复现多行值框缩在右缘的问题：控件
+// 列是 End 对齐的列，多行值的包装列不占满时宽度由那一行提示字决定，
+// 输入框只剩一小块，与同行的单行输入框左缘对不上。
+func TestMultilineValueFillsControlColumn(t *testing.T) {
+	sh := &Shell{config: defaultConfigState()}
+	multiline := "(local-file\n  \"../../files/rules/nftables.conf\")"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(700).Children(func() {
+			prefRow(c, false, "ruleset", "", func() {
+				sh.schemeValueEditor(c, "ruleset", multiline, true, func(string) {})
+			})
+			prefRow(c, true, "debug-levels", "", func() {
+				sh.schemeValueEditor(c, "debug-levels", "user-processes", true, func(string) {})
+			})
+		})
+	}, 720, 300)
+	var area, input ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Role != ui.RoleTextField {
+			continue
+		}
+		switch {
+		case info.Multiline:
+			area = info
+		case info.Value == "user-processes":
+			input = info
+		}
+	}
+	if area.Bounds.W <= 0 || input.Bounds.W <= 0 {
+		t.Fatalf("no text boxes: multiline=%+v single=%+v", area.Bounds, input.Bounds)
+	}
+	// 控件列左缘 = 行 padding 16 + 标签列 200 + 间距 12，右缘 684。
+	if area.Bounds.X < 227 || area.Bounds.X > 229 {
+		t.Errorf("multiline left edge %.1f, want the control column at 228", area.Bounds.X)
+	}
+	if area.Bounds.X != input.Bounds.X {
+		t.Errorf("multiline starts at %.1f, the single-line value at %.1f", area.Bounds.X, input.Bounds.X)
+	}
+	if area.Bounds.W < 450 || area.Bounds.W != input.Bounds.W {
+		t.Errorf("multiline box %.1f wide, the single-line value %.1f, the column 456", area.Bounds.W, input.Bounds.W)
+	}
+}
