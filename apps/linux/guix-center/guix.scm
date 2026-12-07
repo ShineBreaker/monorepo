@@ -49,8 +49,8 @@
 ;;; $GOPATH/src 下；是真实文件而不是 union 的符号链接，mygo 的 go:embed 读得到。
 ;;; go.mod 里其余 indirect 模块只出现在模块图里，不参与编译，不必下载。
 (define %go-modules
-  '(("github.com/egoist/mygo" "v0.11.1"
-     "02hf69r0f2wz52dpcmpx6pdg39rajgwcn266zmsyxh9jhqyscrac")
+  '(("github.com/egoist/mygo" "v1.0.0-beta.4"
+     "06g6xxs3c30nvx15xn5wj9r3a9b5i73capg6yxvsfryc9ijhdakd")
     ("github.com/ebitengine/purego" "v0.11.1"
      "09hg2zq7fzwh1zdpc3jvv2r949dfvfp9d502a30x6zvmcwvh057k")
     ("github.com/go-text/typesetting" "v0.3.5"
