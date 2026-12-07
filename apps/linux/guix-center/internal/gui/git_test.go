@@ -54,14 +54,16 @@ func setupGitWorkspace(t *testing.T) (*app.App, *Shell, *ui.Tester, string, stri
 		t.Fatalf("commit gitignore: %s %v", out, err)
 	}
 	core := app.New()
-	core.Notify = func(app.Event) {}
-	defer func() {}()
 	if err := core.Open(root); err != nil {
 		t.Fatal(err)
 	}
 	core.WaitIdle()
 	src := NewAppSource(core)
-	s := &Shell{src: src, config: defaultConfigState()}
+	s := New(src)
+	// 事件落地到外壳：生产里经 win.Update 回窗口线程，脱屏测试直接在
+	// 测试线程调 OnEvent（帧与事件由 WaitIdle 串起来）。页面靠 srcRev
+	// 看数据变化，没有这条线点了按钮标签不会更新。
+	core.Notify = s.OnEvent
 	tt := ui.NewTester(func() {
 		s.pageFiles()
 		s.gitCommitDialog()
@@ -232,7 +234,9 @@ func TestGitWorkspaceCommitDialog(t *testing.T) {
 		tt.Frame()
 	}
 	committed := make(chan error, 1)
+	// 窗口照收事件（页面的 srcRev 由此推进），作业结束再回一条给测试。
 	core.Notify = func(e app.Event) {
+		s.OnEvent(e)
 		if e.Kind == app.JobDone {
 			committed <- e.Err
 		}

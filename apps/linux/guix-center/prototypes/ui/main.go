@@ -111,6 +111,10 @@ func (app *proto) load() error {
 	before.SetLanguage(lang)
 	after.SetLanguage(lang)
 	app.diffs = &editor.DiffState{Old: before, New: after}
+	if labels := app.genLabels(); len(labels) > 0 {
+		app.selA.Set(labels[app.pickA])
+		app.selB.Set(labels[app.pickB])
+	}
 
 	src, _ := os.ReadFile(filepath.Join("/run/current-system", "configuration.scm"))
 	buf := editor.NewBuffer(string(src))
@@ -181,10 +185,6 @@ func (app *proto) ime() {
 func (app *proto) diff() {
 	ui.Column().Style(s.Gap(10)).Children(func() {
 		labels := app.genLabels()
-		if app.selA.Peek() == "" && len(labels) > 0 {
-			app.selA.Set(labels[app.pickA])
-			app.selB.Set(labels[app.pickB])
-		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Text("旧一代").Style(s.TextColor(s.Palette.TextMuted))
 			ui.Select(app.selA, labels).OnChange(func() {

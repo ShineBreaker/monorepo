@@ -134,6 +134,7 @@ func New(src Source) *Shell {
 		src:              src,
 		config:           defaultConfigState(),
 		deploy:           newDeployState(),
+		git:              newGitState(),
 		debug:            debugOn(),
 		search:           ui.NewSignal(""),
 		navPath:          ui.NewSignal(""),
@@ -472,7 +473,7 @@ func (s *Shell) eventErrBanner() {
 	ui.Show(func() bool { return s.eventErr.Get() != "" }, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 16, 8, 16), style.Background(palErrorContainer)).Children(func() {
 			ui.Icon(iconAlert()).Style(style.FontSize(16), style.TextColor(palOnErrorContainer))
-			ui.Text(s.eventErr.Get()).Style(style.FontSize(13), style.TextColor(palOnErrorContainer), style.Grow(1))
+			ui.Text(func() string { return s.eventErr.Get() }).Style(style.FontSize(13), style.TextColor(palOnErrorContainer), style.Grow(1))
 			textButton("×").OnClick(func() {
 				s.eventErr.Set("")
 			})

@@ -35,21 +35,18 @@ func (s *Shell) passwordDialog() {
 	if !ok {
 		return
 	}
-	ui.Effect(func() {
-		_ = s.srcRev.Get()
+	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+		// Watch 的 apply 不在跟踪域，写信号合法。
 		req := ask.PasswordRequest()
-		ui.Untrack(func() struct{} {
-			if req != s.passwordRequest {
-				s.passwordText.Set("")
-				s.passwordRequest = req
-				s.passwordAnswered = false
-			}
-			open := req != nil && !s.passwordAnswered
-			if s.passwordOpen.Peek() != open {
-				s.passwordOpen.Set(open)
-			}
-			return struct{}{}
-		})
+		if req != s.passwordRequest {
+			s.passwordText.Set("")
+			s.passwordRequest = req
+			s.passwordAnswered = false
+		}
+		open := req != nil && !s.passwordAnswered
+		if s.passwordOpen.Peek() != open {
+			s.passwordOpen.Set(open)
+		}
 	})
 	// 关闭善后：open 从真变假且本次未回答，补发取消。
 	ui.Watch(func() bool { return s.passwordOpen.Get() }, func(open, was bool) {
@@ -471,7 +468,10 @@ func (s *Shell) applySnippet() {
 // 说明所有引用会被同步重写。
 func (s *Shell) renameDialog() {
 	ui.AlertDialog(s.config.renameOpen,
-		locales.RenameTitle(s.config.renameOld, s.config.renameNew.Get()),
+		func() string {
+			_ = s.config.renameOpen.Get()
+			return locales.RenameTitle(s.config.renameOld, s.config.renameNew.Peek())
+		},
 		locales.RenameMessage(),
 		ui.AlertButton{Label: locales.PasswordCancel()},
 		ui.AlertButton{Label: locales.RenameConfirm(), OnClick: func() {
@@ -494,16 +494,13 @@ func (s *Shell) renameDialog() {
 // 出现条件由 Effect 驱动：数据源版本变化时重判，用户答过（无论哪种）
 // 或仓库已是 git 就不再开。
 func (s *Shell) gitInitDialog() {
-	ui.Effect(func() {
-		_ = s.srcRev.Get()
-		ui.Untrack(func() struct{} {
-			gb, ok := s.src.(GitBacked)
-			want := ok && !gb.RepoIsGit() && !s.gitInitDismissed.Peek()
-			if s.gitInitOpen.Peek() != want {
-				s.gitInitOpen.Set(want)
-			}
-			return struct{}{}
-		})
+	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+		// Watch 的 apply 不在跟踪域，写信号合法。
+		gb, ok := s.src.(GitBacked)
+		want := ok && !gb.RepoIsGit() && !s.gitInitDismissed.Peek()
+		if s.gitInitOpen.Peek() != want {
+			s.gitInitOpen.Set(want)
+		}
 	})
 	ui.AlertDialog(s.gitInitOpen,
 		locales.GitInitTitle(),

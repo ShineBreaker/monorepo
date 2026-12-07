@@ -112,6 +112,7 @@ func defaultConfigState() configState {
 		itemDocErr:     ui.NewSignal(""),
 		itemDocOpen:    ui.NewSignal(false),
 		serviceErr:     ui.NewSignal(""),
+		docFresh:       map[string]bool{},
 	}
 }
 

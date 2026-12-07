@@ -128,13 +128,20 @@ func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(
 		ui.Text(locales.HintCtrlEnterCommit()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	})
 	if editable {
-		col.OnShortcut(ui.Ctrl, ui.KeyEnter, func() {
-			// OnKey 先于元素自身按键处理，返回 true 吃掉事件：
-			// Ctrl+Enter 不会落进编辑器变成换行。
-			if text := editorSource(st); text != value {
-				commit(text)
+		// 祖先列的 OnShortcut 收不到：编辑器的键位表先把 Ctrl+Enter
+		// 当 NewlineBelow 吃掉。State.OnInput 的 offer 先于键位表求值，
+		// 返回 true 事件不再下落，换行不会发生。
+		st.OnInput = func(ev editor.InputEvent) bool {
+			if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Ctrl {
+				if text := editorSource(st); text != value {
+					commit(text)
+				}
+				return true
 			}
-		})
+			return false
+		}
+	} else {
+		st.OnInput = nil
 	}
 }
 
@@ -183,22 +190,60 @@ func docBodyEditor(value *ui.Signal[string], placeholder string, size float32, f
 // 1.0 的编辑器内容在 Buffer，同步=buf.Set 加 Refresh，由 view() 里的 Effect 驱动。
 type logView struct {
 	st     *editor.State
-	atTail bool
+	atTail bool    // 上一次同步时滚动停在末尾
+	pinned float64 // 上一次跟随钉到的滚动值，用来分辨用户的滚动
 	jobID  string
 	len    int
 }
 
 func newLogView() *logView {
-	st := &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, ReadOnly: true}
+	st := &editor.State{Buffer: editor.NewBuffer(""), SoftWrap: true, ReadOnly: true,
+		LineNumbers: editor.LineNumbersOff, NoScrollPastEnd: true}
 	st.Font = monoFont
 	lv := &logView{st: st, atTail: true}
 	st.OnInput = func(ev editor.InputEvent) bool {
-		if ev.Kind == editor.InputScroll && ev.DY < 0 {
+		// offer 先于编辑器应用滚动求值，此刻读到的位置还是滚动前的。
+		// 判定因此用方向而不是位置差：向上滚（DY<0）一定是用户主动离开
+		// 末尾（程序钉底不产滚轮事件），向下滚滚进末尾位置带则恢复跟随。
+		if ev.Kind != editor.InputScroll {
+			return false
+		}
+		if ev.DY < 0 {
 			lv.atTail = false
+		} else if ev.DY > 0 && lv.st.ScrollY()+float64(ev.DY) >= lv.scrollEnd()-0.5 {
+			// 落点进入末尾：用户自己滚回来了，恢复跟随。offer 在编辑器
+			// 应用滚动前求值，此刻的位置要加上增量才是落点。
+			lv.atTail = true
 		}
 		return false
 	}
 	return lv
+}
+
+// scrollEnd 是内容末尾的滚动值：最后一行的底部减去视口高度。跟随与
+// 「是否停在末尾」的判定共用它，不各写一份公式；内容比视口短时是 0，
+// 与 0.11 的裁决一致（曾有多留 DIP 的版本被编辑器夹位坑死跟随）。
+func (l *logView) scrollEnd() float64 {
+	st := l.st
+	end := st.LineTop(st.Buffer.LineCount())
+	// heights.n 按编辑器自己的同步节奏更新，比缓冲晚一步：刚追加的行
+	// 在 LineTop 里被夹掉一行。NoScrollPastEnd 下钉值过了末尾会被夹回，
+	// 加一行做上限是真正的末尾；短内容下 clamps 到 0，无副作用。
+	end += st.LineTop(1) - st.LineTop(0)
+	if h := st.ViewportHeight(); h > 0 {
+		end -= h
+	}
+	if end < 0 {
+		end = 0
+	}
+	return end
+}
+
+// scrollToEnd 钉到内容末尾并记住钉下的位置：随后 OnInput 拿这个值
+// 分辨「程序钉的」和「用户滚的」。
+func (l *logView) scrollToEnd() {
+	l.st.SetScrollY(l.scrollEnd())
+	l.pinned = l.st.ScrollY()
 }
 
 // syncJob 把 job 的行序列写进缓冲。同一份内容只写一次（len 前缀判定）；
@@ -222,13 +267,6 @@ func (l *logView) syncJob(job *JobLine) {
 		l.scrollToEnd()
 	}
 	l.st.Refresh()
-}
-
-func (l *logView) scrollToEnd() {
-	lines := l.st.Buffer.LineCount()
-	if lines > 0 {
-		l.st.SetScrollY(l.st.LineTop(lines))
-	}
 }
 
 // viewLog 挂载日志编辑器，并用 Effect 把当前作业行的增长同步进缓冲。
@@ -258,7 +296,7 @@ func (s *Shell) viewLog() ui.Element {
 // ---------- 说明书注册对话框的原文预览 ----------
 
 // previewRowsHeight 预览块的固定高度。
-const previewRowsHeight = 180
+const previewRowsHeight = 120
 
 // sourcePreviewBox 给说明书注册对话框的原文预览一个统一的容器。
 func sourcePreviewBox(s *Shell, key string) ui.Element {

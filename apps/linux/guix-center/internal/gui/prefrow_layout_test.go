@@ -32,9 +32,10 @@ func TestControlShrinkAtRealWidth(t *testing.T) {
 	if !ok {
 		t.Fatalf("no add button; texts=%v", tt.Texts())
 	}
-	// 行宽 500，行 padding 32：右缘硬极限 468
-	if r.X+r.W > 468+15 {
-		t.Fatalf("overflows at narrow width: right=%.1f limit=468", r.X+r.W)
+	// 行宽 500，行左右各 padding 16：内容盒右缘 484，控件列右对齐到
+	// 这里才是正常布局，超出内容盒才是溢出。
+	if r.X+r.W > 484 {
+		t.Fatalf("overflows at narrow width: right=%.1f limit=484", r.X+r.W)
 	}
 }
 

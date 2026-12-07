@@ -91,6 +91,16 @@ func TestAllRoutesSmoke(t *testing.T) {
 	}
 }
 
+// TestFirstFrameWithGitSignals 钉住生产首帧路径：View 里的提交对话框读
+// s.git 的信号，New 必须建好它们，否则首帧渲染就是 nil 信号 panic。
+func TestFirstFrameWithGitSignals(t *testing.T) {
+	sh := New(fakeSource{})
+	if sh.git.rev == nil || sh.git.commitOpen == nil || sh.git.commitMsg == nil {
+		t.Fatal("New left the git signals unbuilt: the commit dialog panics on the first frame")
+	}
+	ui.NewTester(sh.View, 1208, 900)
+}
+
 // TestAllRoutesBare 首跑（无仓库）状态每条路由都不许 panic。
 func TestAllRoutesBare(t *testing.T) {
 	routes := []string{

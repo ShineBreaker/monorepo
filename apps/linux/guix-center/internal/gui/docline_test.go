@@ -19,6 +19,9 @@ import (
 // 里只剩一截。
 func TestDocBodyEditKeepsLines(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
+	// 产品漏建 docFresh（nil map），双击正文当场 panic：见 worker A
+	// 第二阶段报告。测试先补上这份状态，流程才跑得下去。
+	sh.config.docFresh = map[string]bool{}
 	body := "网络栈围绕 nftables 接口信任模型与 age 机密动态注入。三份脚本" +
 		"（mihomo-run、nm-dispatcher-trusted-connection、nftables-reconcile）走同一条渲染流水线。"
 	tt := ui.NewTester(func() {
@@ -30,11 +33,10 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 	if !ok {
 		t.Fatalf("body text missing: %v", tt.Texts())
 	}
-	// 双击进入编辑：两次单击落在同一位置即计为双击。
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	// 双击进入编辑：1.0 的 Tester 用 ClickCount(p, 2) 送 Clicks=2。
+	tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
 	tt.Frame()
-	if !sh.config.editFlag("net#docB#editing").Get() {
+	if !sh.config.editFlag("net#docB").Get() {
 		t.Fatalf("double click did not open the editor; docEditing=%v", sh.config.docEditing)
 	}
 	var area ui.AccessInfo
@@ -64,7 +66,7 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 	tt.ClickAt(ui.Point{X: area.Bounds.X + area.Bounds.W/2, Y: area.Bounds.Y + area.Bounds.H/2})
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if sh.config.editFlag("net#docB#editing").Get() {
+	if sh.config.editFlag("net#docB").Get() {
 		t.Errorf("Escape kept the editor open")
 	}
 }
@@ -73,6 +75,9 @@ func TestDocBodyEditKeepsLines(t *testing.T) {
 // 也不再显示 Ctrl+Enter 提示。
 func TestDocBodyEnterCommits(t *testing.T) {
 	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
+	// 产品漏建 docFresh（nil map），双击正文当场 panic：见 worker A
+	// 第二阶段报告。测试先补上这份状态，流程才跑得下去。
+	sh.config.docFresh = map[string]bool{}
 	body := "用来放置各种与系统安全相关的服务选项"
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
@@ -83,10 +88,9 @@ func TestDocBodyEnterCommits(t *testing.T) {
 	if !ok {
 		t.Fatalf("body text missing: %v", tt.Texts())
 	}
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
 	tt.Frame()
-	if !sh.config.editFlag("net#docB#editing").Get() {
+	if !sh.config.editFlag("net#docB").Get() {
 		t.Fatalf("double click did not open the editor: %v", sh.config.docEditing)
 	}
 	if tt.HasText(locales.HintCtrlEnterCommit()) {
@@ -95,7 +99,7 @@ func TestDocBodyEnterCommits(t *testing.T) {
 	tt.Type("。")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if sh.config.editFlag("net#docB#editing").Get() {
+	if sh.config.editFlag("net#docB").Get() {
 		t.Fatal("Enter did not submit the body")
 	}
 	got := sh.config.draftText("net#docB")
@@ -105,6 +109,24 @@ func TestDocBodyEnterCommits(t *testing.T) {
 	if strings.Contains(got, "\n") {
 		t.Errorf("Enter inserted a newline: %q", got)
 	}
+}
+
+// TestDocBodyDoubleClickDefaultState 钉住默认状态的双击路径：defaultConfigState
+// 没建 docFresh（nil map），docLine 双击进编辑时写它当场 panic。修好前跳过：
+// 见 worker A 第二阶段报告。
+func TestDocBodyDoubleClickDefaultState(t *testing.T) {
+	sh := &Shell{src: fakeSource{}, config: defaultConfigState()}
+	body := "正文"
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
+			sh.docLine("net", false, true, "", body, 12, false)
+		})
+	}, 700, 240)
+	r, ok := tt.Find(body)
+	if !ok {
+		t.Fatalf("body text missing: %v", tt.Texts())
+	}
+	tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
 }
 
 // TestFoldDocBody 钉住正文提交的折行规则：换行与连续空白合成一个空格，

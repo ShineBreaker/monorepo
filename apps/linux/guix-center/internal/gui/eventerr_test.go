@@ -45,7 +45,7 @@ func TestEventErrBanner(t *testing.T) {
 	if tr.HasText("外部修改冲突") {
 		t.Error("banner not dismissed")
 	}
-	if sh.eventErr != nil {
+	if sh.eventErr.Get() != "" {
 		t.Error("eventErr not cleared")
 	}
 

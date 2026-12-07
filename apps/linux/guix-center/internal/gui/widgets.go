@@ -41,23 +41,23 @@ func editFrame(e ui.Element) ui.Element {
 // filledButton is the one primary action of a page: primary on
 // on_primary. The MD3 filled button, not the theme's accent button, because
 // Accent is the sidebar's primary_container pill.
-func filledButton(label string) ui.Element {
+func filledButton[V ui.StringValue](label V) ui.Element {
 	return ui.PrimaryButton(label)
 }
 
 // tonalButton is the row action: secondary_container on
 // on_secondary_container.
-func tonalButton(label string) ui.Element {
+func tonalButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(style.Padding(6, 12), style.Radius(controlRadius), style.Background(palSecondaryContainer), style.TextColor(palOnSecondaryContainer))
 }
 
 // textButton is the weak action: no fill, primary text.
-func textButton(label string) ui.Element {
+func textButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(palPrimary))
 }
 
 // dangerTextButton is a destructive weak action: no fill, error text.
-func dangerTextButton(label string) ui.Element {
+func dangerTextButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(palError))
 }
 
@@ -210,12 +210,12 @@ func (s *Shell) jobPanel() {
 					})
 				}
 			})
-			textButton(func() string {
+			ui.Button(func() string {
 				if s.jobOpen.Get() {
 					return locales.JobHide()
 				}
 				return locales.JobShow()
-			}()).OnClick(func() {
+			}).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(palPrimary)).OnClick(func() {
 				s.jobOpen.Set(!s.jobOpen.Peek())
 			})
 		})
@@ -336,7 +336,7 @@ func (s *Shell) actionErrBanner() {
 	ui.Show(func() bool { return s.config.actionErr.Get() != "" }, func() {
 		ui.Box().Style(style.Width(style.Fill), style.Padding(8, 12), style.Radius(cardRadius), style.Background(palErrorContainer)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Text(s.config.actionErr.Get()).Style(style.FontSize(12), style.TextColor(palOnErrorContainer), style.Grow(1))
+				ui.Text(func() string { return s.config.actionErr.Get() }).Style(style.FontSize(12), style.TextColor(palOnErrorContainer), style.Grow(1))
 				textButton("×").OnClick(func() {
 					s.config.actionErr.Set("")
 				})

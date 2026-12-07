@@ -11,7 +11,7 @@ import (
 
 // TestFirstRunRenders 首启引导页渲染出创建与打开两条路径。
 func TestFirstRunRenders(t *testing.T) {
-	sh := &Shell{src: firstRunFake{}, config: defaultConfigState()}
+	sh := New(firstRunFake{})
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(900)).Children(func() {
 			sh.pageDeploy("current")

@@ -36,7 +36,7 @@ func TestFileBrowserBrowsesAndEdits(t *testing.T) {
 	if paths := src.Files(); !slices.Contains(paths, "unloaded.lock") || slices.Contains(paths, ".hidden/n.scm") {
 		t.Fatalf("files %v", paths)
 	}
-	sh := &Shell{src: pendingFiles{AppSource: src}, config: defaultConfigState()}
+	sh := New(pendingFiles{AppSource: src})
 	tt := ui.NewTester(sh.pageFiles, 1000, 600)
 	if sh.config.code != nil {
 		t.Fatal("default view should not open a file")
