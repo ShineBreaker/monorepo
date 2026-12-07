@@ -500,15 +500,27 @@ func serviceDomainTarget(layer, domain string) (string, string, bool) {
 	return "", "", false
 }
 
-// domainLabel names a domain for a chip.
-func domainLabel(domain string) string {
+// serviceDomainPage maps a service domain to the config page that owns
+// its entries: the sidebar route and label. ok is false for the
+// unclassified domain and for values outside the three supported
+// domains, so their entries stay in the service overview instead of
+// being folded behind a link that has no page to show them.
+func serviceDomainPage(domain string) (path, label string, ok bool) {
 	switch domain {
-	case "network":
-		return locales.NavNetwork()
-	case "desktop":
-		return locales.NavDesktop()
 	case "system":
-		return locales.NavSystem()
+		return "/config/system", locales.NavSystem(), true
+	case "network":
+		return "/config/network", locales.NavNetwork(), true
+	case "desktop":
+		return "/config/desktop", locales.NavDesktop(), true
+	}
+	return "", "", false
+}
+
+// domainLabel names a domain for a chip or a jump button.
+func domainLabel(domain string) string {
+	if _, label, ok := serviceDomainPage(domain); ok {
+		return label
 	}
 	return domain
 }
@@ -1054,7 +1066,7 @@ func isServiceKind(kind string) bool {
 func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 	t := c.Theme()
 	_ = t
-	// 服务总览里，已在网络/桌面领域页安家的条目收进末尾的折叠组：
+	// 服务总览里，已在系统、网络、桌面领域页安家的条目收进末尾的折叠组：
 	// 只读展示加跳转按钮，编辑只在领域页进行，一处数据一个编辑位。
 	groups := col.Groups
 	var domainItems []Item
@@ -1063,7 +1075,7 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 		for _, g := range col.Groups {
 			keep := ItemGroup{Label: g.Label}
 			for _, it := range g.Items {
-				if it.Domain != "" {
+				if _, _, ok := serviceDomainPage(it.Domain); ok {
 					domainItems = append(domainItems, it)
 				} else {
 					keep.Items = append(keep.Items, it)
@@ -1245,13 +1257,8 @@ func (s *Shell) itemList(c *ui.Context, col Collection, kind string) {
 							}
 						})
 
-						target := "/config/network"
-						groupName := locales.NavNetwork()
-						if it.Domain == "desktop" {
-							target = "/config/desktop"
-							groupName = locales.NavDesktop()
-						}
-						if textButton(c, locales.DomainFoldOpen(groupName)).Clicked() {
+						target, label, ok := serviceDomainPage(it.Domain)
+						if ok && textButton(c, locales.DomainFoldOpen(label)).Clicked() {
 							s.router.Push(target)
 						}
 					})
@@ -1537,13 +1544,13 @@ func (s *Shell) serviceRawConfig(c *ui.Context, col Collection, message, raw str
 	}
 }
 
-// pageFields: scalar cards for a group. The network and desktop groups
-// also show their domain's service entries, filtered out of the service
-// collections, so the pages are the domain's whole configuration rather
-// than the few operating-system fields it happens to have.
+// pageFields: scalar cards for a group. The system, network and desktop
+// groups also show their domain's service entries, filtered out of the
+// service collections, so the pages are the domain's whole configuration
+// rather than the few operating-system fields it happens to have.
 func (s *Shell) pageFields(c *ui.Context, group string) {
 	fields := s.src.Fields(group)
-	domainPage := group == "network" || group == "desktop"
+	_, _, domainPage := serviceDomainPage(group)
 	var fileSystems []Collection
 	if group == "system" {
 		for _, col := range s.src.Collections() {
