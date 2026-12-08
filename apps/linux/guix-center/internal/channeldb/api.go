@@ -86,13 +86,18 @@ type Package struct {
 // normalized. Opaque is true when the default is a bare symbol, which
 // refers to another variable and cannot be shown as a value. Type is
 // the type symbol of define-configuration fields and empty for
-// define-record-type* fields, where the syntax carries no type.
+// define-record-type* fields, where the syntax carries no type. Doc
+// keeps the raw Texinfo docstring of a define-configuration field;
+// the caller passes it to catalog.StripTexinfo before display. It is
+// empty for define-record-type* fields and for fields without a
+// docstring.
 type ServiceField struct {
 	Name       string `json:"name"`
 	Default    string `json:"default"`
 	Type       string `json:"type"`
 	HasDefault bool   `json:"has_default"`
 	Opaque     bool   `json:"opaque,omitempty"`
+	Doc        string `json:"doc,omitempty"`
 }
 
 // Service is one service configuration of a channel. Name is the

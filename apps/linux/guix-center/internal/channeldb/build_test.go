@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
 func miniCheckout(t *testing.T) Checkout {
@@ -96,10 +98,10 @@ func TestBuildMini(t *testing.T) {
 		t.Fatalf("demo-ng 字段数 = %d: %+v", len(ng.Fields), ng.Fields)
 	}
 	checks := []ServiceField{
-		{Name: "host", Default: "\"localhost\"", Type: "string", HasDefault: true},
-		{Name: "port", Default: "2222", Type: "integer", HasDefault: true},
-		{Name: "names", Default: "'(\"alpha\" \"beta\")", Type: "list-of-strings", HasDefault: true},
-		{Name: "service-name", Default: "'demo", Type: "symbol", HasDefault: true},
+		{Name: "host", Default: "\"localhost\"", Type: "string", HasDefault: true, Doc: "The host to listen on."},
+		{Name: "port", Default: "2222", Type: "integer", HasDefault: true, Doc: "The port to listen on."},
+		{Name: "names", Default: "'(\"alpha\" \"beta\")", Type: "list-of-strings", HasDefault: true, Doc: "Names to serve."},
+		{Name: "service-name", Default: "'demo", Type: "symbol", HasDefault: true, Doc: "The Shepherd service name."},
 	}
 	for _, want := range checks {
 		got := findField(t, ng.Fields, want.Name)
@@ -108,8 +110,9 @@ func TestBuildMini(t *testing.T) {
 		}
 	}
 	flag := findField(t, ng.Fields, "flag")
-	if flag.Type != "maybe-boolean" || flag.HasDefault {
-		t.Fatalf("flag = %+v", flag)
+	wantFlag := ServiceField{Name: "flag", Type: "maybe-boolean", Doc: "Whether the demo is enabled."}
+	if !reflect.DeepEqual(flag, wantFlag) {
+		t.Fatalf("flag = %+v, 想要 %+v", flag, wantFlag)
 	}
 }
 
@@ -274,6 +277,131 @@ func TestServiceFieldJSON(t *testing.T) {
 	want := `{"name":"port","default":"22","type":"integer","has_default":true}`
 	if string(data) != want {
 		t.Fatalf("JSON = %s, 想要 %s", data, want)
+	}
+}
+
+// parseServiceField parses one service definition and returns its first field.
+func parseServiceField(t *testing.T, src string) ServiceField {
+	t.Helper()
+	parsed, err := sexp.Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := parsed.Root.Forms()[0]
+	svc, ok, bad := serviceOf(parsed, form, "gnu services test")
+	if !ok || bad {
+		t.Fatalf("serviceOf: ok=%v bad=%v", ok, bad)
+	}
+	if len(svc.Fields) != 1 {
+		t.Fatalf("字段数 = %d, 想要 1: %+v", len(svc.Fields), svc.Fields)
+	}
+	return svc.Fields[0]
+}
+
+func TestConfigurationFieldDoc(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want ServiceField
+	}{
+		{
+			name: "defaulted type with Texinfo docstring",
+			src: `(define-configuration test-configuration
+  (host (string "localhost")
+        "The @code{host} to bind."))`,
+			want: ServiceField{Name: "host", Type: "string", Default: `"localhost"`, HasDefault: true, Doc: "The @code{host} to bind."},
+		},
+		{
+			name: "bare type with multiline docstring",
+			src: `(define-configuration test-configuration
+  (port integer
+        "The port to listen on.\n\nZero picks a free @code{port}."))`,
+			want: ServiceField{Name: "port", Type: "integer", Doc: "The port to listen on.\n\nZero picks a free @code{port}."},
+		},
+		{
+			name: "options around the docstring",
+			src: `(define-configuration test-configuration
+  (token (string "")
+         (sanitizer trim-token)
+         "The @code{token} to send."
+         (serializer serialize-token)))`,
+			want: ServiceField{Name: "token", Type: "string", Default: `""`, HasDefault: true, Doc: "The @code{token} to send."},
+		},
+		{
+			name: "no docstring",
+			src: `(define-configuration test-configuration
+  (flag maybe-boolean))`,
+			want: ServiceField{Name: "flag", Type: "maybe-boolean"},
+		},
+		{
+			name: "options but no docstring",
+			src: `(define-configuration test-configuration
+  (raw (string "x") (serializer identity)))`,
+			want: ServiceField{Name: "raw", Type: "string", Default: `"x"`, HasDefault: true},
+		},
+		{
+			name: "define-record-type* carries no docstring",
+			src: `(define-record-type* <test-configuration>
+  test-configuration make-test-configuration
+  test-configuration?
+  (package test-configuration-package (default openssh)))`,
+			want: ServiceField{Name: "package", Default: "openssh", HasDefault: true, Opaque: true},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseServiceField(t, tc.src); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("字段 = %+v, 想要 %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestServiceFieldDocJSONRoundTrip(t *testing.T) {
+	field := ServiceField{
+		Name:       "host",
+		Default:    `"localhost"`,
+		Type:       "string",
+		HasDefault: true,
+		Doc:        "The @code{host} to bind.",
+	}
+	data, err := json.Marshal(field)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"doc":"The @code{host} to bind."`) {
+		t.Fatalf("JSON 缺 doc: %s", data)
+	}
+	var back ServiceField
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back, field) {
+		t.Fatalf("JSON 往返 = %+v, 想要 %+v", back, field)
+	}
+
+	path := filepath.Join(t.TempDir(), "index.json")
+	want := &Index{
+		Channel:  "mini",
+		Services: []Service{{Name: "demo", Fields: []ServiceField{field}}},
+	}
+	if err := writeIndex(path, want); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := readIndex(path)
+	if !ok {
+		t.Fatal("readIndex 失败")
+	}
+	if !reflect.DeepEqual(got.Services, want.Services) {
+		t.Fatalf("索引往返 services = %+v, 想要 %+v", got.Services, want.Services)
+	}
+
+	empty, err := json.Marshal(ServiceField{Name: "extra"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(empty), `"doc"`) {
+		t.Fatalf("空 Doc 应被 omitempty 省略: %s", empty)
 	}
 }
 

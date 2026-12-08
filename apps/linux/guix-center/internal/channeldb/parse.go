@@ -342,6 +342,19 @@ func configurationField(src *sexp.Source, node *sexp.Node) (ServiceField, bool) 
 	default:
 		return ServiceField{}, false
 	}
+	// The field clause is (name type-expr docstring options...). Extra
+	// options such as (sanitizer ...) or (serializer ...) may sit before or
+	// after the docstring, so the first string form after the type cell is
+	// the docstring.
+	for _, option := range forms[2:] {
+		if option.Kind != sexp.String {
+			continue
+		}
+		if value, ok := option.Value(); ok {
+			field.Doc = strings.TrimSpace(value)
+		}
+		break
+	}
 	return field, true
 }
 
