@@ -981,12 +981,16 @@ func schemaFieldList(schema *channeldb.Service, configured []config.Field, collI
 		if sf.Name == "" || sf.Name == "innert" {
 			continue
 		}
+		doc := oneLine(catalog.StripTexinfo(sf.Doc))
 		if f, ok := configuredByName[sf.Name]; ok {
+			if f.Doc == "" && doc != "" {
+				f.Doc = doc
+			}
 			merged = append(merged, f)
 			delete(configuredByName, sf.Name)
 		} else {
 			kind := kindOfSchemaField(sf.Type, sf.Default)
-			merged = append(merged, Field{Title: sf.Name, FieldName: sf.Name, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
+			merged = append(merged, Field{Title: sf.Name, FieldName: sf.Name, Doc: doc, Value: displayDefault(sf.Default, kind), Kind: kind, Opaque: sf.Opaque, ServiceColl: collID, ServiceIndex: index, ConfigType: configType})
 		}
 	}
 	for _, f := range out {

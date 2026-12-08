@@ -24,8 +24,8 @@ func TestSchemaFieldList(t *testing.T) {
 		Name:       "openssh",
 		ConfigType: "openssh-configuration",
 		Fields: []channeldb.ServiceField{
-			{Name: "port-number", Type: "int", Default: "22", HasDefault: true},
-			{Name: "password-authentication?", Type: "bool", Default: "#t", HasDefault: true},
+			{Name: "port-number", Type: "int", Default: "22", HasDefault: true, Doc: "The TCP port number @code{sshd} listens on."},
+			{Name: "password-authentication?", Type: "bool", Default: "#t", HasDefault: true, Doc: "Allow password login."},
 			{Name: "", Type: "string"},
 			{Name: "innert", Type: "string"},
 		},
@@ -45,11 +45,17 @@ func TestSchemaFieldList(t *testing.T) {
 	if fields[0].Value != "22" || fields[1].Value != "#t" {
 		t.Errorf("默认值 = %q, %q", fields[0].Value, fields[1].Value)
 	}
+	if fields[0].Doc != "The TCP port number sshd listens on." || fields[1].Doc != "Allow password login." {
+		t.Errorf("字段文档未透出: %q, %q", fields[0].Doc, fields[1].Doc)
+	}
 
 	set := []config.Field{{Path: []string{"service", "openssh-service-type", "openssh-configuration", "port-number"}, ID: "file#service/openssh-service-type/openssh-configuration/port-number", Value: "2222", Title: "端口", Type: config.Int}}
 	fields = schemaFieldList(schema, set, "coll", 0)
 	if !fields[0].IsSet || fields[0].FieldName != "port-number" || fields[0].Title != "端口" || fields[0].Value != "2222" || fields[0].ID == "" {
 		t.Errorf("已写字段 = %+v", fields[0])
+	}
+	if fields[0].Doc != "The TCP port number sshd listens on." {
+		t.Errorf("已写字段应继承 schema 文档: %q", fields[0].Doc)
 	}
 }
 

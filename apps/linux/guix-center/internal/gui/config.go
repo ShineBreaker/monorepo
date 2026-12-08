@@ -2020,9 +2020,13 @@ func (s *Shell) prefFieldGroups(fields []Field, render func(f Field)) {
 			}
 			prefGroup(title, func() {
 				for ri, f := range g {
-					subtitle := ""
+					subtitle := f.Doc
 					if !f.IsSet {
-						subtitle = locales.FieldDefault()
+						if subtitle != "" {
+							subtitle = locales.FieldDefault() + " · " + subtitle
+						} else {
+							subtitle = locales.FieldDefault()
+						}
 					}
 					prefRow(ri == len(g)-1, f.Title, subtitle, func() {
 						render(f)
