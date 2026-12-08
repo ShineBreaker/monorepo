@@ -68,6 +68,44 @@ func newPlainPreview(text string) *editor.State {
 	}
 }
 
+// newFileViewer 构造文件页的全文件只读代码查看器：带行号、当前行高亮与
+// Scheme 语法着色，支持按 1-based 行号精准滚动定位。
+func newFileViewer(text string) *editor.State {
+	buf := editor.NewBuffer(text)
+	buf.SetLanguage(schemeLanguage())
+	return &editor.State{
+		Buffer:          buf,
+		Font:            monoFont,
+		ReadOnly:        true,
+		LineNumbers:     editor.LineNumbersOn,
+		KeepScrollbars:  true,
+		NoActiveLine:    false,
+		NoScrollPastEnd: true,
+	}
+}
+
+// scrollEditorToLine 把编辑器光标与视口滚动定位到 1-based 目标行，并选中
+// 该行首以便在只读查看器里清晰标出落点。
+func scrollEditorToLine(st *editor.State, line int) {
+	if st == nil || st.Buffer == nil {
+		return
+	}
+	total := st.Buffer.LineCount()
+	if total <= 0 {
+		return
+	}
+	if line < 1 {
+		line = 1
+	}
+	if line > total {
+		line = total
+	}
+	idx := line - 1
+	st.GoTo(editor.Pos{Line: idx, Col: 0})
+	st.ScrollTo(idx)
+	st.Refresh()
+}
+
 // diffStateFor 为 Git 和配置对比构造相同的双栏编辑器。
 func diffStateFor(oldText, newText string) *editor.DiffState {
 	old, next := editor.NewBuffer(oldText), editor.NewBuffer(newText)

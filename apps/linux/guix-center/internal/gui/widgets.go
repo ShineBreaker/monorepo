@@ -14,15 +14,19 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// 布局常量：Windows 11 设置的节奏，内容区 20 的边距、卡片 16 的内边距。
+// 布局常量：4px 基数网格，页面留白 24、区段间距 20、卡片内边距 16、卡片间距 12。
 const (
-	pagePadding   = 24
-	cardPadding   = 16
-	cardGap       = 12
-	cardRadius    = 12
-	controlRadius = 8
-	dialogRadius  = 16
-	pillRadius    = 999
+	pagePadding    = 24
+	sectionGap     = 20
+	cardPadding    = 16
+	cardGap        = 12
+	rowGap         = 8
+	cardRadius     = 12
+	controlRadius  = 8
+	dialogRadius   = 16
+	pillRadius     = 999
+	sidebarWidth   = 240
+	prefLabelWidth = 200
 )
 
 // editFrame 给行内编辑的输入控件画出形状：填充色与边框。行内编辑默认
@@ -61,6 +65,60 @@ func dangerTextButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(style.Padding(6, 10), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(palError))
 }
 
+// iconTextButton 是带前置图标的轻量文本按钮（DESIGN.md 规定无纯图标按钮）。
+func iconTextButton(icon func() *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		style.Padding(6, 10),
+		style.Radius(controlRadius),
+		style.Background(style.Transparent),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+	).OnClick(onClick)
+	btn.Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(palPrimary))
+			}
+			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palPrimary), style.NoWrap(true))
+		})
+	})
+	return btn
+}
+
+// tonalIconButton 是带前置图标的次级 tonal 按钮。
+func tonalIconButton(icon func() *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		style.Padding(6, 12),
+		style.Radius(controlRadius),
+		style.Background(palSecondaryContainer),
+		style.Hover(style.Background(style.Palette.SurfacePressed)),
+	).OnClick(onClick)
+	btn.Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(palOnSecondaryContainer))
+			}
+			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
+		})
+	})
+	return btn
+}
+
+// pageHeader 是全应用统一的页面标题栏：22px 粗体主标题、一句话说明与右侧动作区。
+func pageHeader(title, subtitle string, right func()) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(0, 0, 4, 0)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+			ui.Text(title).Style(style.FontSize(22), style.FontWeight(style.Bold))
+			if subtitle != "" {
+				ui.Text(subtitle).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+			}
+		})
+		if right != nil {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(right)
+		}
+	})
+}
+
 // card is a surface with a border and a title row; cardFill is one that
 // takes the height of its parent, for bodies that fill (a diff, an editor).
 func card(title string, subtitle string, body func()) {
@@ -77,17 +135,46 @@ func cardSized(title string, subtitle string, fill bool, body func()) {
 		grow = style.Of(style.Grow(1), style.Height(style.Fill))
 	}
 	ui.Column().Style(style.Width(style.Fill), grow, style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius)).Children(func() {
+		bodyPad := style.Padding(cardPadding)
 		if title != "" {
-			ui.Row().Style(style.Width(style.Fill), style.Padding(16, 16, 4, 16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				ui.Column().Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(16, 16, 8, 16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
 					ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold))
 					if subtitle != "" {
-						ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 					}
 				})
 			})
+			bodyPad = style.Padding(4, cardPadding, cardPadding, cardPadding)
 		}
-		ui.Column().Style(style.Width(style.Fill), grow, style.Padding(cardPadding, cardPadding, cardPadding, cardPadding)).Children(body)
+		ui.Column().Style(style.Width(style.Fill), grow, bodyPad, style.Gap(rowGap)).Children(body)
+	})
+}
+
+// listCard 是带统一外框的分组列表卡片，适用于行间带 1px 分隔线的紧凑列表
+// （如最近作业、编辑历史、设置分组），消除单条独立成卡的冗余边距。
+func listCard(title, subtitle string, rows func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius)).Children(func() {
+		if title != "" {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16, 12, 16), style.Gap(2)).Children(func() {
+				ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold))
+				if subtitle != "" {
+					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+				}
+			})
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
+		}
+		ui.Column().Style(style.Width(style.Fill)).Children(rows)
+	})
+}
+
+// listRow 是 listCard 中的单行容器，最小高 44px、左右内边距 16px，末行不画分隔线。
+func listRow(last bool, body func()) {
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(10, 16), style.Align(style.Center), style.Gap(12), style.Hover(style.Background(style.Palette.SurfaceHover))).Children(body)
+		if !last {
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
+		}
 	})
 }
 
@@ -120,9 +207,35 @@ func statTile(icon *ui.SVG, label, value, note string) {
 // chip is a small status pill; tone is "accent", "warn", "danger", "ok" or "".
 // chip 的角色对按 tone 选，取色在属性求值时走 paletteOf，主题切换重算。
 func chip(text, tone string) {
-	ui.Text(text).Style(style.FontSize(12), style.NoWrap(true), style.Padding(2, 8, 2, 8), style.Radius(pillRadius),
+	ui.Text(text).Style(style.FontSize(12), style.FontWeight(style.Medium), style.NoWrap(true), style.Padding(3, 10, 3, 10), style.Radius(pillRadius),
 		style.TextColor(func() style.Color { return chipPair(tone)().fg }),
 		style.Background(func() style.Color { return chipPair(tone)().bg }))
+}
+
+// clickableChip 是可点击的状态胶囊，用于顶部状态横条直达目标页面。
+func clickableChip(text, tone string, onClick func()) {
+	btn := ui.ButtonBase().Style(
+		style.Padding(3, 10, 3, 10),
+		style.Radius(pillRadius),
+		style.Background(func() style.Color { return chipPair(tone)().bg }),
+		style.Hover(style.Opacity(0.88)),
+	).OnClick(onClick)
+	btn.Children(func() {
+		ui.Text(text).Style(
+			style.FontSize(12),
+			style.FontWeight(style.Medium),
+			style.NoWrap(true),
+			style.TextColor(func() style.Color { return chipPair(tone)().fg }),
+		)
+	})
+}
+
+// boolStatusText 将布尔状态以通俗语言展示，替代面向新手不友好的 #t / #f。
+func boolStatusText(on bool) string {
+	if on {
+		return "已开启"
+	}
+	return "已关闭"
 }
 
 type chipColors struct{ fg, bg style.Color }
@@ -270,21 +383,39 @@ type JobLine struct {
 // 标签列固定宽，控件区在行内垂直居中。设计依据 DESIGN.md「偏好行」一节：
 // 标签与控件的对应关系由同一个行容器保证，不再依赖视觉漂移。
 func prefRow(last bool, label string, subtitle string, control func()) {
+	prefRowDoc(last, label, subtitle, nil, control)
+}
+
+// prefRowDoc 是带可选文档入口的偏好行：当 onDoc 非空时在标签旁显示轻量
+// 「说明」入口，点击即可在右侧文档抽屉打开对应章节。
+func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control func()) {
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
-		// 内边距四边一致（上下 8 左右 16）。多行内容时标签钉在左上
-		// （AlignItems Start），单行时标签列在 40px 行高内自居中
-		// （AlignSelf Center）——单行与多行的标签基线因此一致。
-		ui.Row().Style(style.Width(style.Fill), style.MinHeight(40), style.Padding(8, 16, 8, 16), style.Align(style.Start), style.Gap(12)).Children(func() {
-			ui.Column().Style(style.Width(200), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(1)).Children(func() {
-				ui.Text(label).Style(style.FontSize(13), style.SingleLine(true))
+		ui.Row().Style(style.Width(style.Fill), style.MinHeight(44), style.Padding(10, 16, 10, 16), style.Align(style.Start), style.Gap(12), style.Hover(style.Background(style.Palette.SurfaceHover))).Children(func() {
+			ui.Column().Style(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(2)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+					if onDoc != nil {
+						btn := ui.ButtonBase().Style(
+							style.Padding(1, 5),
+							style.Radius(pillRadius),
+							style.Background(palSurfaceContainerLow),
+							style.Hover(style.Background(style.Palette.Selection)),
+						).OnClick(onDoc)
+						btn.Children(func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
+								ui.Icon(iconHelp()).Style(style.Width(11), style.Height(11), style.TextColor(palPrimary))
+								ui.Text("文档").Style(style.FontSize(11), style.TextColor(palPrimary), style.NoWrap(true))
+							})
+						})
+					}
+				})
 				if subtitle != "" {
 					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(2), style.Ellipsis("…"))
 				}
 			})
 			// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素
 			// 自然封顶；AlignItems(End) 让天然窄的控件（开关、按钮）右对齐。
-			// 用 Row+Justify(End) 时内部宽行不受约束会向右溢出卡片。
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.End)).Children(control)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.End), style.AlignSelf(style.Center)).Children(control)
 		})
 		if !last {
 			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
@@ -292,13 +423,14 @@ func prefRow(last bool, label string, subtitle string, control func()) {
 	})
 }
 
-// prefGroup 是一组偏好行的分组容器：细边框圆角，行间的分隔由 prefRow 自带。
+// prefGroup 是一组偏好行的分组容器：细边框圆角与 SurfaceContainer 卡片底色，
+// 行间的分隔由 prefRow 自带。
 func prefGroup(title string, rows func()) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 		if title != "" {
-			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant), style.Padding(0, 0, 4, 4))
+			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant), style.Padding(0, 0, 2, 4))
 		}
-		ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.BorderWidth(1), style.BorderColor(palOutlineVariant)).Children(rows)
+		ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.Radius(cardRadius), style.BorderWidth(1), style.BorderColor(palOutlineVariant)).Children(rows)
 	})
 }
 

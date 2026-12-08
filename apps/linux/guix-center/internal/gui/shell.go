@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/app"
@@ -36,6 +37,7 @@ type Shell struct {
 	themes           *ThemeManager
 	debug            Debug
 	search           *ui.Signal[string]
+	palette          *command.State     // 全局搜索与命令面板（Ctrl+K 与侧栏搜索入口共用）
 	navPath          *ui.Signal[string] // 侧栏选中项，与 router 双向同步
 	srcRev           *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
 	job              *ui.Signal[*JobLine]
@@ -129,6 +131,12 @@ func New(src Source) *Shell {
 	if page == "" {
 		page = "/deploy"
 	}
+	pal := command.NewState()
+	pal.Label = "全局搜索"
+	pal.Placeholder = "搜索页面、软件包、服务、配置项或 Guix 手册…"
+	pal.EmptyText = "没有匹配的页面、配置项或文档"
+	pal.Width = 600
+	pal.Height = 360
 	sh := &Shell{
 		router:           ui.NewRouter(page),
 		src:              src,
@@ -137,6 +145,7 @@ func New(src Source) *Shell {
 		git:              newGitState(),
 		debug:            debugOn(),
 		search:           ui.NewSignal(""),
+		palette:          pal,
 		navPath:          ui.NewSignal(""),
 		srcRev:           ui.NewSignal(0),
 		job:              ui.NewSignal[*JobLine](nil),
@@ -188,9 +197,13 @@ func (s *Shell) SetSource(src Source) { s.src = src }
 
 // View builds the window for a frame.
 func (s *Shell) View() {
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
+	root.OnShortcut(ui.Ctrl, ui.KeyK, func() {
+		s.palette.Open.Set(!s.palette.Open.Peek())
+	})
+	root.Children(func() {
 		s.sidebar()
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			s.statusBar()
 			s.eventErrBanner()
 			s.actionErrBanner()
@@ -233,6 +246,9 @@ func (s *Shell) View() {
 					case r.Match("/config/files"):
 						r.Title(locales.NavFiles())
 						s.pageFiles()
+					case r.Match("/docs"):
+						r.Title("Guix 手册")
+						s.pageDocsStub()
 					case r.Match("/debug"):
 						r.Title("调试")
 						s.pageDebug()
@@ -248,6 +264,7 @@ func (s *Shell) View() {
 			ui.Show(func() bool { return s.currentJob() != nil }, func() {
 				s.jobPanel()
 			})
+			s.commandPalette()
 			s.passwordDialog()
 			s.landingDialog()
 			s.rollbackDialog()
@@ -268,109 +285,341 @@ func (s *Shell) View() {
 }
 
 func (s *Shell) sidebar() {
-	// The sidebar's selected row is the MD3 navigation-drawer pill: give
-	// this subtree a copy of the theme with the full radius, leaving
-	// buttons and inputs elsewhere at radius-sm. 1.0 里子树主题经信号
-	// 进入：pill 色随主题切换重算，无需重建。
-	sideTheme := ui.NewMemo(func() *ui.Theme {
-		base := themeObjSig.Get()
-		p := paletteOf()
-		side := *base
-		side.Radius = pillRadius
-		side.Background = base.Surface
-		// mygo paints a chosen sidebar row with Accent only while the
-		// sidebar has the focus; the unfocused row uses SurfacePressed.
-		// In this drawer both are the primary_container pill DESIGN.md
-		// asks for.
-		side.Accent = p.PrimaryContainer
-		side.AccentHover = p.PrimaryContainer
-		side.AccentPressed = p.PrimaryContainer
-		side.AccentText = p.OnPrimaryContainer
-		side.SurfacePressed = p.PrimaryContainer
-		return &side
-	})
-	// 侧栏与 router 的双向同步：选中变化（用户点击）经 OnChange 进
-	// router；router 路径变化（程序导航、后退）经 Watch 回写选中。
-	// 两处都有同值短路，不会循环。
 	ui.Watch(func() string { return s.router.Path() }, func(path, _ string) {
 		if s.navPath.Peek() != path {
 			s.navPath.Set(path)
 		}
 	})
-	ui.Themed(sideTheme).Style(style.Height(style.Fill), style.Width(240)).Children(func() {
-		ui.Column().Style(style.Height(style.Fill)).Children(func() {
-			ui.Row().Style(style.Padding(12, 12, 8, 12)).Children(func() {
-				// Search is an input, not a navigation pill: keep radius-sm.
-				ui.Themed(themeObjSig).Style(style.Width(style.Fill)).Children(func() {
-					ui.SearchField(s.search).Style(style.Width(style.Fill))
-				})
+	ui.Column().Style(
+		style.Width(sidebarWidth),
+		style.NoShrink(true),
+		style.Height(style.Fill),
+		style.Background(palSurfaceContainer),
+		style.BorderWidth(0, 1, 0, 0),
+		style.BorderColor(palOutlineVariant),
+	).Children(func() {
+		// 顶部搜索入口：点击或 Ctrl+K 打开全局命令面板。
+		ui.Box().Style(style.Width(style.Fill), style.Padding(12, 12, 8, 12)).Children(func() {
+			btn := ui.ButtonBase().Style(
+				style.Width(style.Fill),
+				style.Padding(7, 10),
+				style.Radius(controlRadius),
+				style.Background(palSurfaceContainerLowest),
+				style.BorderWidth(1),
+				style.BorderColor(palOutlineVariant),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+			).OnClick(func() {
+				s.palette.Open.Set(true)
 			})
-			ui.ScrollView().Style(style.Grow(1)).Children(func() {
-				ui.Sidebar(s.navPath, func() {
-					ui.SidebarItem("/deploy", iconDeploy(), locales.NavDeploy())
-					ui.SidebarSection(locales.NavConfig(), nil, func() {
-						ui.SidebarItem("/config/software", iconBox(), locales.NavSoftware())
-						ui.SidebarItem("/config/services", iconServer(), locales.NavServices())
-						ui.SidebarItem("/config/system", iconCpu(), locales.NavSystem())
-						ui.SidebarItem("/config/network", iconRadio(), locales.NavNetwork())
-						ui.SidebarItem("/config/desktop", iconHome(), locales.NavDesktop())
-						// 板块与插件清单来自数据源：版本信号变了重新枚举，
-						// 静态条目在 Dynamic 外不动。
-						ui.Dynamic(func() {
-							_ = s.srcRev.Get()
-							if sec, ok := s.src.(Sectioned); ok {
-								sections := sec.Sections()
-								sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
-								for _, sect := range sections {
-									// 内置板块同名的说明书只补充注解不重复出现：
-									// 它们的集合在内置页已有各自的展示位。
-									switch sect.ID {
-									case "software", "services", "system", "network", "desktop", "files":
-										continue
-									}
-									ui.SidebarItem("/section/"+sect.ID, iconBox(), sect.Title)
-								}
-							}
-							if ps, ok := s.src.(Plugins); ok {
-								plugins := ps.Plugins()
-								sort.SliceStable(plugins, func(i, j int) bool {
-									if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
-										return plugins[i].Plugin.Order < plugins[j].Plugin.Order
-									}
-									return plugins[i].Plugin.ID < plugins[j].Plugin.ID
-								})
-								for _, st := range plugins {
-									p := st.Plugin
-									if !p.Page {
-										continue
-									}
-									ui.SidebarItem("/plugin/"+p.ID, pluginIcon(p.Icon), p.Title.Text(p.ID))
-								}
-							}
-						})
-						ui.SidebarItem("/config/files", iconFiles(), locales.NavFiles())
-					})
-				}).Style(style.Width(style.Fill)).OnChange(func() {
-					target := s.sidebarTarget(s.navPath.Peek())
-					if target != s.router.Path() {
-						s.router.Push(target)
-					}
-				})
-			})
-			ui.Column().Style(style.Padding(8, 12, 12, 12)).Children(func() {
-				ui.Sidebar(s.navPath, func() {
-					ui.Show(func() bool { return s.debug.Stats }, func() {
-						ui.SidebarItem("/debug", iconTerminal(), "调试")
-					})
-					ui.SidebarItem("/settings", iconGear(), locales.NavSettings())
-				}).Style(style.Width(style.Fill)).OnChange(func() {
-					path := s.navPath.Peek()
-					if path != s.router.Path() {
-						s.router.Push(path)
-					}
+			btn.Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Icon(iconSearch()).Style(style.Width(14), style.Height(14), style.TextColor(palOnSurfaceVariant))
+					ui.Text("搜索…").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1))
+					ui.Text("Ctrl+K").Style(
+						style.FontSize(11),
+						style.TextColor(palOnSurfaceVariant),
+						style.Padding(1, 5),
+						style.Radius(4),
+						style.Background(palSurfaceContainer),
+					)
 				})
 			})
 		})
+		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10, 8, 10), style.Gap(2)).Children(func() {
+				s.navItem("/deploy", iconDeploy, locales.NavDeploy(), func() (string, string) {
+					_ = s.srcRev.Get()
+					if n := s.src.Overview().PendingCount; n > 0 {
+						return itoa(n), "warn"
+					}
+					return "", ""
+				})
+				s.navSectionHeader(locales.NavConfig())
+				s.navItem("/config/software", iconBox, locales.NavSoftware(), nil)
+				s.navItem("/config/services", iconServer, locales.NavServices(), nil)
+				s.navItem("/config/system", iconCpu, locales.NavSystem(), nil)
+				s.navItem("/config/network", iconRadio, locales.NavNetwork(), nil)
+				s.navItem("/config/desktop", iconHome, locales.NavDesktop(), nil)
+				// 板块与插件清单来自数据源：版本信号变了重新枚举，
+				// 静态条目在 Dynamic 外不动。
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					if sec, ok := s.src.(Sectioned); ok {
+						sections := sec.Sections()
+						sort.Slice(sections, func(i, j int) bool { return sections[i].Order < sections[j].Order })
+						for _, sect := range sections {
+							switch sect.ID {
+							case "software", "services", "system", "network", "desktop", "files":
+								continue
+							}
+							id, title := sect.ID, sect.Title
+							s.navItem("/section/"+id, iconBox, title, nil)
+						}
+					}
+					if ps, ok := s.src.(Plugins); ok {
+						plugins := ps.Plugins()
+						sort.SliceStable(plugins, func(i, j int) bool {
+							if plugins[i].Plugin.Order != plugins[j].Plugin.Order {
+								return plugins[i].Plugin.Order < plugins[j].Plugin.Order
+							}
+							return plugins[i].Plugin.ID < plugins[j].Plugin.ID
+						})
+						for _, st := range plugins {
+							p := st.Plugin
+							if !p.Page {
+								continue
+							}
+							id, iconName, title := p.ID, p.Icon, p.Title.Text(p.ID)
+							s.navItem("/plugin/"+id, func() *ui.SVG { return pluginIcon(iconName) }, title, nil)
+						}
+					}
+				})
+				s.navItem("/config/files", iconFiles, locales.NavFiles(), func() (string, string) {
+					_ = s.srcRev.Get()
+					if n := s.src.Overview().Uncommitted; n > 0 {
+						return itoa(n), "danger"
+					}
+					return "", ""
+				})
+				s.navSectionHeader("帮助与文档")
+				s.navItem("/docs", iconBook, "Guix 手册", nil)
+			})
+		})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
+		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 10, 12, 10), style.Gap(2)).Children(func() {
+			ui.Show(func() bool { return s.debug.Stats }, func() {
+				s.navItem("/debug", iconTerminal, "调试", nil)
+			})
+			s.navItem("/settings", iconGear, locales.NavSettings(), nil)
+		})
+	})
+}
+
+func (s *Shell) navSectionHeader(title string) {
+	ui.Text(title).Style(
+		style.FontSize(11),
+		style.FontWeight(style.Bold),
+		style.TextColor(palOnSurfaceVariant),
+		style.Padding(12, 12, 4, 12),
+	)
+}
+
+func (s *Shell) navItemActive(path string) bool {
+	cur := s.navPath.Get()
+	if cur == path {
+		return true
+	}
+	if path == "/deploy" && strings.HasPrefix(cur, "/deploy/") {
+		return true
+	}
+	return false
+}
+
+// navItem 是 MD3 导航抽屉条目：未选中态图标取 OnSurfaceVariant，选中态恒为
+// PrimaryContainer 胶囊与 OnPrimaryContainer 前景，解决系统 SidebarItem 把
+// 图标色绑定在 Accent 导致浅色模式下几乎隐形的问题。
+func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge func() (string, string)) {
+	active := func() bool { return s.navItemActive(path) }
+	btn := ui.ButtonBase().Style(
+		style.Width(style.Fill),
+		style.Padding(8, 12),
+		style.Radius(pillRadius),
+		style.Background(func() style.Color {
+			if active() {
+				return palPrimaryContainer()
+			}
+			return style.Transparent
+		}),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+	).OnClick(func() {
+		target := s.sidebarTarget(path)
+		if target != s.router.Path() {
+			s.router.Push(target)
+		}
+	})
+	btn.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).Style(
+					style.Width(17),
+					style.Height(17),
+					style.NoShrink(true),
+					style.TextColor(func() style.Color {
+						if active() {
+							return palOnPrimaryContainer()
+						}
+						return palOnSurfaceVariant()
+					}),
+				)
+			}
+			ui.Text(label).Style(
+				style.FontSize(13),
+				style.Grow(1),
+				style.MinWidth(0),
+				style.SingleLine(true),
+				style.FontWeight(func() style.Weight {
+					if active() {
+						return style.Semibold
+					}
+					return style.Regular
+				}),
+				style.TextColor(func() style.Color {
+					if active() {
+						return palOnPrimaryContainer()
+					}
+					return palOnSurface()
+				}),
+			)
+			if badge != nil {
+				ui.Dynamic(func() {
+					text, tone := badge()
+					if text == "" {
+						return
+					}
+					ui.Text(text).Style(
+						style.FontSize(11),
+						style.FontWeight(style.Bold),
+						style.NoWrap(true),
+						style.Padding(1, 7),
+						style.Radius(pillRadius),
+						style.TextColor(func() style.Color { return chipPair(tone)().fg }),
+						style.Background(func() style.Color { return chipPair(tone)().bg }),
+					)
+				})
+			}
+		})
+	})
+}
+
+// pageDocsStub 是文档阅读页的占位，接入 guixdoc 引擎后替换为完整阅读中心。
+func (s *Shell) pageDocsStub() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
+			pageHeader("Guix 手册", "离线查阅 GNU Guix 官方参考手册与实用食谱。", nil)
+			emptyState(iconBook(), "正在准备文档索引", "")
+		})
+	})
+}
+
+// commandPalette 挂载全局搜索命令面板（Ctrl+K 与侧栏搜索入口共享）。
+func (s *Shell) commandPalette() {
+	items := func() []command.Item {
+		_ = s.srcRev.Get()
+		out := []command.Item{
+			{ID: "nav:/deploy", Title: locales.NavDeploy(), Detail: "部署总览与最近作业", Keywords: "deploy overview apply rebuild 部署 当前 应用"},
+			{ID: "nav:/deploy/history", Title: locales.TabHistory(), Detail: "编辑快照与系统/Home 世代对比回滚", Keywords: "history generation rollback snapshot 历史 世代 回滚"},
+			{ID: "nav:/deploy/channels", Title: locales.TabChannels(), Detail: "查看、更新与锁定频道", Keywords: "channels pull lock 频道 锁"},
+			{ID: "nav:/deploy/maintenance", Title: locales.TabMaintenance(), Detail: "清理存储、删除旧世代与代码格式化", Keywords: "gc prune format 维护 清理 格式化"},
+			{ID: "nav:/config/software", Title: locales.NavSoftware(), Detail: "搜索并管理软件包集合", Keywords: "software packages apps 软件 软件包"},
+			{ID: "nav:/config/services", Title: locales.NavServices(), Detail: "管理与配置系统及 Home 服务", Keywords: "services shepherd daemon 服务"},
+			{ID: "nav:/config/system", Title: locales.NavSystem(), Detail: "主机名、时区、内核、引导与文件系统", Keywords: "system hostname timezone kernel bootloader 系统 主机名 时区"},
+			{ID: "nav:/config/network", Title: locales.NavNetwork(), Detail: "网络配置与网络服务", Keywords: "network wifi ssh vpn firewall 网络"},
+			{ID: "nav:/config/desktop", Title: locales.NavDesktop(), Detail: "桌面环境、显示与音频服务", Keywords: "desktop wayland xorg audio font 桌面"},
+			{ID: "nav:/config/files", Title: locales.NavFiles(), Detail: "查看配置源码、Git 改动与待应用差异", Keywords: "files git diff source 文件 源码 差异"},
+			{ID: "nav:/docs", Title: "Guix 手册", Detail: "离线阅读 GNU Guix 参考手册与 Cookbook", Keywords: "docs manual info help cookbook 手册 文档 帮助 新手"},
+			{ID: "nav:/settings", Title: locales.NavSettings(), Detail: "仓库路径、提权方式、外观与语言", Keywords: "settings appearance theme language 设置 外观 主题 语言"},
+		}
+		seen := make(map[string]bool, len(out))
+		for _, it := range out {
+			seen[it.ID] = true
+		}
+		add := func(it command.Item) {
+			if it.ID == "" || seen[it.ID] {
+				return
+			}
+			seen[it.ID] = true
+			out = append(out, it)
+		}
+		for _, col := range s.src.Collections() {
+			route := "/config/software"
+			if col.Kind == "services" || col.Modify != nil {
+				route = "/config/services"
+			} else if col.Kind == "file-systems" {
+				route = "/config/system"
+			}
+			add(command.Item{
+				ID:       "nav:" + route + "#" + col.ID,
+				Title:    col.Title,
+				Detail:   locales.LayerName(col.Layer) + " · " + col.File,
+				Keywords: col.Define + " " + col.Channel + " " + col.Category + " " + col.Doc,
+			})
+			for _, g := range col.Groups {
+				for _, item := range g.Items {
+					if col.Kind == "packages" {
+						add(command.Item{
+							ID:       "pkg:" + item.Text,
+							Title:    item.Text,
+							Detail:   "软件包 · " + col.Title,
+							Keywords: item.Note + " " + col.Title,
+						})
+					} else if col.Kind == "services" {
+						target := "/config/services"
+						if p, _, ok := serviceDomainPage(item.Domain); ok {
+							target = p
+						}
+						add(command.Item{
+							ID:       "svc:" + target + "|" + col.ID + "#" + itoa(item.Index),
+							Title:    item.Text,
+							Detail:   "服务 · " + col.Title,
+							Keywords: item.Note + " " + col.Title + " " + item.Domain,
+						})
+					}
+				}
+			}
+		}
+		for _, group := range []string{"system", "network", "desktop"} {
+			for _, f := range s.src.Fields(group) {
+				add(command.Item{
+					ID:       "field:/config/" + group + "|" + f.ID,
+					Title:    f.Title,
+					Detail:   "配置字段 · " + domainLabel(group),
+					Keywords: f.FieldName + " " + f.Doc + " " + f.Value,
+				})
+			}
+		}
+		for _, path := range s.src.Files() {
+			add(command.Item{
+				ID:       "file:" + path,
+				Title:    path,
+				Detail:   "仓库源码文件",
+				Keywords: "file scm 源码 " + path,
+			})
+		}
+		return out
+	}
+	command.Palette(s.palette, items, func(id string) {
+		switch {
+		case strings.HasPrefix(id, "nav:"):
+			target := strings.TrimPrefix(id, "nav:")
+			if idx := strings.IndexByte(target, '#'); idx > 0 {
+				target = target[:idx]
+			}
+			s.router.Push(target)
+		case strings.HasPrefix(id, "pkg:"):
+			name := strings.TrimPrefix(id, "pkg:")
+			s.router.Push("/config/software")
+			s.config.detailPackage = name
+			s.config.detailOpen.Set(true)
+		case strings.HasPrefix(id, "svc:"):
+			rest := strings.TrimPrefix(id, "svc:")
+			if target, rowKey, ok := strings.Cut(rest, "|"); ok {
+				s.config.expandedService = rowKey
+				s.config.touch()
+				s.router.Push(target)
+			}
+		case strings.HasPrefix(id, "field:"):
+			rest := strings.TrimPrefix(id, "field:")
+			if target, _, ok := strings.Cut(rest, "|"); ok {
+				s.router.Push(target)
+			}
+		case strings.HasPrefix(id, "file:"):
+			path := strings.TrimPrefix(id, "file:")
+			s.config.fileRepo = s.src.Overview().RepoPath
+			s.git.selectedPath = ""
+			s.selectSourceFile(path)
+			s.router.Push("/config/files")
+		}
 	})
 }
 
@@ -382,39 +631,56 @@ func (s *Shell) sidebarTarget(page string) string {
 	return page
 }
 
-// statusBar is the top strip: repository, branch, drift, refresh.
+// statusBar is the top strip: repository, branch, drift, docs, refresh.
 // 概览全部来自数据源：包一层 Dynamic 随版本信号重建。栏内没有输入
-// 控件，重建无损。
+// 控件，重建无损。左内边距与页面内容区对齐（pagePadding=24）。
 func (s *Shell) statusBar() {
 	ui.Dynamic(func() {
 		_ = s.srcRev.Get()
 		ov := s.src.Overview()
-		ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, 12), style.Align(style.Center), style.Gap(10), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Padding(8, pagePadding, 8, pagePadding),
+			style.Align(style.Center),
+			style.Gap(10),
+			style.Background(palSurface),
+			style.BorderColor(palOutlineVariant),
+			style.BorderWidth(0, 0, 1, 0),
+		).Children(func() {
 			if ov.RepoPath == "" {
 				chip(locales.StatusNoRepo(), "warn")
 			} else {
-				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					ui.Icon(iconFiles()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-					ui.Text(ov.RepoPath).Style(style.FontSize(12), style.SingleLine(true))
+				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
+					ui.Icon(iconFiles()).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
+					ui.Text(ov.RepoPath).Style(style.FontSize(12), style.TextColor(palOnSurface), style.SingleLine(true))
 					if ov.RepoBranch != "" {
-						ui.Icon(iconGit()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-						ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Icon(iconGit()).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
+						ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
 					}
 				})
 			}
 			ui.Row().Style(style.Grow(1))
 			switch {
 			case ov.PendingCount > 0:
-				chip(locales.PendingCount(ov.PendingCount), "ok")
+				clickableChip(locales.PendingCount(ov.PendingCount), "warn", func() {
+					s.router.Push("/config/files")
+				})
 			default:
 				chip(locales.StatusUpToDate(), "ok")
 			}
 			if ov.Uncommitted > 0 {
-				chip(locales.UncommittedCount(ov.Uncommitted), "danger")
+				clickableChip(locales.UncommittedCount(ov.Uncommitted), "danger", func() {
+					s.router.Push("/config/files")
+				})
 			}
 			if ov.GuixRevisionDiffers {
-				chip(locales.GuixRevisionDiffers(), "ok")
+				clickableChip(locales.GuixRevisionDiffers(), "warn", func() {
+					s.router.Push("/deploy/channels")
+				})
 			}
+			iconTextButton(iconBook, "手册", func() {
+				s.router.Push("/docs")
+			})
 			textButton(locales.ActionRefresh()).OnClick(func() {
 				s.refresh()
 			})

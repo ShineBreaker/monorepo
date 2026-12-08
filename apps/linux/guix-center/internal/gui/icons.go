@@ -38,6 +38,17 @@ const (
 	homeBody     = `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`
 	lockBody     = `<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
 	chevronBody  = `<polyline points="6 9 12 15 18 9"/>`
+
+	bookBody     = `<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>`
+	searchBody   = `<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`
+	helpBody     = `<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>`
+	closeBody    = `<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`
+	backBody     = `<path d="m15 18-6-6 6-6"/>`
+	forwardBody  = `<path d="m9 18 6-6-6-6"/>`
+	externalBody = `<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`
+	globeBody    = `<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>`
+	compassBody  = `<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>`
+	codeBody     = `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`
 )
 
 var (
@@ -60,6 +71,17 @@ var (
 	iconHome     = lucide(homeBody)
 	iconLock     = lucide(lockBody)
 	iconChevron  = lucide(chevronBody)
+
+	iconBook     = lucide(bookBody)
+	iconSearch   = lucide(searchBody)
+	iconHelp     = lucide(helpBody)
+	iconClose    = lucide(closeBody)
+	iconBack     = lucide(backBody)
+	iconForward  = lucide(forwardBody)
+	iconExternal = lucide(externalBody)
+	iconGlobe    = lucide(globeBody)
+	iconCompass  = lucide(compassBody)
+	iconCode     = lucide(codeBody)
 )
 
 // pluginIcon maps a plugin declaration's icon name to an icon; an unknown
