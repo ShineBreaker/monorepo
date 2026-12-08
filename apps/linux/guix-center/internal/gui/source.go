@@ -116,9 +116,28 @@ func (s AppSource) Channels() []ChannelRow {
 	if snap == nil {
 		return nil
 	}
+	declared := map[string]bool{}
+	pinned := map[string]bool{}
+	if m := s.App.Model(); m != nil {
+		for _, ch := range m.Channels {
+			if ch.Name == "" {
+				continue
+			}
+			declared[ch.Name] = true
+			if ch.Node != nil && ch.Node.Find("commit") != nil {
+				pinned[ch.Name] = true
+			}
+		}
+	}
+	locked := map[string]string{}
+	if m := s.App.Model(); m != nil {
+		for _, ch := range m.LockedChannels {
+			locked[ch.Name] = short(ch.Commit)
+		}
+	}
 	rows := make([]ChannelRow, 0, len(snap.Channels))
 	for _, ch := range snap.Channels {
-		rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Commit: short(ch.Commit), Behind: -1})
+		rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Commit: short(ch.Commit), Locked: locked[ch.Name], Behind: -1, Pinned: pinned[ch.Name], Declared: declared[ch.Name]})
 	}
 	return rows
 }
@@ -777,6 +796,8 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 	return out
 }
 
+func (s AppSource) InConfig(kind string) map[string]bool { return s.inConfigSet(kind) }
+
 func (s AppSource) inConfigSet(kind string) map[string]bool {
 	m := s.App.Model()
 	out := map[string]bool{}
@@ -1183,12 +1204,57 @@ func (s AppSource) GC() (string, error) { return s.App.CollectGarbage("") }
 func (s AppSource) Prune() (string, error) {
 	return s.App.DeleteGenerations(guixstate.System, 30*24*time.Hour)
 }
-func (s AppSource) LocateUpdate() (string, error) { return s.App.LocateUpdate() }
-func (s AppSource) PullChannels() (string, error) { return s.App.PullChannels() }
-func (s AppSource) LockChannels() error           { return s.App.LockChannels() }
+func (s AppSource) LocateUpdate() (string, error)                { return s.App.LocateUpdate() }
+func (s AppSource) PullChannels(names ...string) (string, error) { return s.App.PullChannels(names...) }
+func (s AppSource) LockChannels() error                          { return s.App.LockChannels() }
+func (s AppSource) RefreshIndexesJob() (string, error)           { return s.App.RefreshIndexesJob() }
+func (s AppSource) IndexesBuilding() bool                        { return s.App.IndexesBuilding() }
 func (s AppSource) FindChannels(query string) ([]catalog.Channel, error) {
 	return s.App.FindChannels(context.Background(), query)
 }
+
+// SearchOnline 查在线目录并摊平成 CatalogResult：命中不承诺本地有定义，
+// 调用方按 Online 与 HasChannel 决定添加前要不要先订阅频道。
+func (s AppSource) SearchOnline(kind, query string) ([]CatalogResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var out []CatalogResult
+	switch kind {
+	case "services":
+		page, err := s.App.SearchServicesOnline(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for _, sv := range page {
+			out = append(out, CatalogResult{
+				Name: sv.Name + "-service-type", Synopsis: catalog.StripTexinfo(sv.Description),
+				Channel: catalog.ChannelOf(sv.Module), Module: sv.Module,
+				Category: catalog.CategoryOf(sv.Module), Online: true,
+			})
+		}
+	default:
+		page, err := s.App.SearchPackagesOnline(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range page {
+			out = append(out, CatalogResult{
+				Name: p.Name, Version: p.Version, Synopsis: catalog.StripTexinfo(p.Synopsis),
+				Channel: p.Channel, Module: p.Module, Category: catalog.CategoryOf(p.Module),
+				Online: true,
+			})
+		}
+	}
+	return out, nil
+}
+
+// ChannelSnippet 经在线目录按名字找频道的订阅片段，找不到返回错误。
+func (s AppSource) ChannelSnippet(name string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return s.App.ChannelSnippet(ctx, name)
+}
+
 func (s AppSource) HasChannel(name string) bool {
 	m := s.App.Model()
 	return m != nil && m.HasChannel(name)

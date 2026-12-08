@@ -49,6 +49,47 @@
       }
     }
   },
+  "@notInConfig": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@onlineSearchError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@removeConfirmMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmMessage": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmTitle": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "@domainClassified": {
     "description": "marks an entry already shown on a domain page"
   },
@@ -350,6 +391,7 @@
   "actionPrune": "Delete old generations",
   "actionPull": "Update channels",
   "actionRefresh": "Refresh",
+  "actionRefreshCache": "Refresh cache",
   "actionRemove": "Remove",
   "actionRestore": "Restore",
   "actionRollback": "Roll back to this generation",
@@ -394,9 +436,20 @@
   "channelLockedIn": "locked at {commit}",
   "discoverChannels": "Find a channel",
   "channelSearchEmpty": "No matching channels.",
+  "channelUndeclaredHint": "not declared in channels.scm; cannot update alone",
   "channelsHint": "The channels file decides where guix takes package and service definitions from; once locked, every build uses the same revision.",
+  "actionOnlineSearch": "Search online",
+  "catalogOnline": "online",
+  "notInConfig": "{name} is not in the configuration",
+  "removeConfirmMessage": "{count} item(s) will be removed from the configuration: {items}",
+  "removeConfirmTitle": "Confirm removal",
+  "subscribeConfirmMessage": "The package {name} comes from the channel {channel}, which is not subscribed on this machine. Confirming writes the channel declaration first, then adds the package.",
+  "subscribeConfirmTitle": "Subscribe to channel {channel}",
+  "onlineSearchError": "Online search failed: {error}",
+  "colActions": "Actions",
   "colBranch": "Branch",
   "colChannels": "Channels",
+  "colLocked": "Locked",
   "colCommit": "Commit",
   "colFile": "File",
   "colLabel": "Label",

@@ -5,7 +5,6 @@
 package gui
 
 import (
-	"sort"
 	"strconv"
 	"strings"
 
@@ -88,6 +87,20 @@ type configState struct {
 	rowChecks       map[string]*ui.Signal[bool] // 行勾选框的镜像信号，selected 是唯一事实来源
 	hovers          map[string]*ui.Signal[bool] // 行悬停态：注释入口只在悬停时浮现
 	switches        map[string]*ui.Signal[bool] // 布尔字段与「启用」开关的草稿
+
+	// onlineBusy/onlineSubmitted/onlineResults/onlineErr 是软件与服务页联网
+	// 搜索的状态，键是 "packages" / "services"：本地索引搜索即输即出，
+	// 在线目录必须显式点按钮才查。removeOpen/removeItems 是删除确认框，
+	// 任何删除都先落在这里，确认后逆序执行。订阅确认是单独的信号对。
+	onlineBusy      map[string]*ui.Signal[bool]
+	onlineSubmitted map[string]string
+	onlineResults   map[string][]CatalogResult
+	onlineErr       map[string]error
+	removeOpen      *ui.Signal[bool]
+	removeItems     []pendingRemoval
+	subscribeOpen   *ui.Signal[bool]
+	subscribeResult CatalogResult
+	subscribeBusy   *ui.Signal[bool]
 }
 
 func defaultConfigState() configState {
@@ -109,6 +122,9 @@ func defaultConfigState() configState {
 		registerOpen:   ui.NewSignal(false),
 		registerModule: ui.NewSignal(""),
 		registerErr:    ui.NewSignal(""),
+		removeOpen:     ui.NewSignal(false),
+		subscribeOpen:  ui.NewSignal(false),
+		subscribeBusy:  ui.NewSignal(false),
 		selectionErr:   ui.NewSignal(""),
 		snippetErr:     ui.NewSignal(""),
 		actionErr:      ui.NewSignal(""),
@@ -159,6 +175,9 @@ func (st *configState) reset() {
 		itemDocDraft:   st.itemDocDraft,
 		itemDocErr:     st.itemDocErr,
 		itemDocOpen:    st.itemDocOpen,
+		removeOpen:     st.removeOpen,
+		subscribeOpen:  st.subscribeOpen,
+		subscribeBusy:  st.subscribeBusy,
 	}
 	st.softwareQuery.Set("")
 	st.serviceQuery.Set("")
@@ -321,21 +340,38 @@ func (s *Shell) pageSoftware() {
 				})
 			})
 			card(locales.GetApps(), locales.GetAppsHint(), func() {
-				ti := ui.TextInput(s.config.softwareQuery)
-				ti.Placeholder(locales.GetAppsEmpty())
-				ti.Style(style.Width(style.Fill))
-				// 搜索结果随查询词与数据源版本重算：Dynamic 里不挂输入控件，
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ti := ui.TextInput(s.config.softwareQuery)
+					ti.Placeholder(locales.GetAppsEmpty())
+					ti.Style(style.Grow(1))
+					// 本地索引即输即搜；在线目录走网络，必须显式点按钮，
+					// 查询词为空或已在路上时按钮禁用。
+					btn := tonalButton(locales.ActionOnlineSearch()).Disabled(func() bool {
+						return s.onlineBusyFor("packages").Get() || strings.TrimSpace(s.config.softwareQuery.Get()) == ""
+					})
+					btn.OnClick(func() { s.searchOnline("packages") })
+					ui.Show(func() bool { return s.onlineBusyFor("packages").Get() }, func() {
+						ui.Spinner()
+					})
+				})
+				// 搜索结果随查询词、联网落地与数据源版本重算：Dynamic 里不挂输入控件，
 				// 重挂载只涉及结果行与行内按钮。
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
 					_ = s.config.rev.Get()
-					for _, r := range s.src.Search("packages", s.config.softwareQuery.Get()) {
+					if err := s.config.onlineErr["packages"]; err != nil && s.config.onlineSubmitted["packages"] == strings.TrimSpace(s.config.softwareQuery.Get()) {
+						desc(locales.OnlineSearchError(err.Error()))
+					}
+					for _, r := range s.catalogMerged("packages") {
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(8, 0, 8, 0)).Children(func() {
 							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 									ui.Text(r.Name).Style(style.FontWeight(style.Bold))
 									ui.Text(r.Version).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 									chip(r.Channel, "")
+									if r.Online {
+										chip(locales.CatalogOnline(), "warn")
+									}
 									if r.Category != "" {
 										ui.Text(r.Category).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 									}
@@ -345,13 +381,15 @@ func (s *Shell) pageSoftware() {
 							// 右侧状态区独立成列，避免与相邻行挤压重叠。
 							ui.Column().Style(style.Align(style.End), style.Gap(6)).Children(func() {
 								if r.Added {
-									chip(locales.CatalogAdded(), "ok")
+									dangerTextButton(locales.ActionRemove()).OnClick(func() {
+										s.removeConfigured("packages", r)
+									})
 								} else {
 									if r.Installed {
 										chip(locales.CatalogInstalled(), "")
 									}
 									filledButton(locales.ActionAdd()).OnClick(func() {
-										s.addFromCatalog("packages", r)
+										s.addCatalogEntry("packages", r)
 									})
 								}
 							})
@@ -400,18 +438,33 @@ func (s *Shell) pageServices() {
 				})
 			})
 			card(locales.AddService(), locales.AddServiceHint(), func() {
-				ti := ui.TextInput(s.config.serviceQuery)
-				ti.Placeholder("搜索服务名称或关键词，例如 openssh、cups、syncthing…")
-				ti.Style(style.Width(style.Fill))
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ti := ui.TextInput(s.config.serviceQuery)
+					ti.Placeholder("搜索服务名称或关键词，例如 openssh、cups、syncthing…")
+					ti.Style(style.Grow(1))
+					btn := tonalButton(locales.ActionOnlineSearch()).Disabled(func() bool {
+						return s.onlineBusyFor("services").Get() || strings.TrimSpace(s.config.serviceQuery.Get()) == ""
+					})
+					btn.OnClick(func() { s.searchOnline("services") })
+					ui.Show(func() bool { return s.onlineBusyFor("services").Get() }, func() {
+						ui.Spinner()
+					})
+				})
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
 					_ = s.config.rev.Get()
-					for _, r := range s.src.Search("services", s.config.serviceQuery.Get()) {
+					if err := s.config.onlineErr["services"]; err != nil && s.config.onlineSubmitted["services"] == strings.TrimSpace(s.config.serviceQuery.Get()) {
+						desc(locales.OnlineSearchError(err.Error()))
+					}
+					for _, r := range s.catalogMerged("services") {
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(8, 0, 8, 0)).Children(func() {
 							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 									ui.Text(r.Name).Style(style.FontWeight(style.Bold))
 									chip(r.Channel, "")
+									if r.Online {
+										chip(locales.CatalogOnline(), "warn")
+									}
 									if r.NeedsConfig {
 										chip(locales.ServiceNeedsConfig(), "warn")
 									}
@@ -419,10 +472,12 @@ func (s *Shell) pageServices() {
 								ui.Text(r.Synopsis).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 							})
 							if r.Added {
-								chip(locales.CatalogAdded(), "ok")
+								dangerTextButton(locales.ActionRemove()).OnClick(func() {
+									s.removeConfigured("services", r)
+								})
 							} else {
 								filledButton(locales.ActionAdd()).OnClick(func() {
-									s.addFromCatalog("services", r)
+									s.addCatalogEntry("services", r)
 								})
 							}
 						})
@@ -703,37 +758,27 @@ func (s *Shell) classifySelected() {
 
 // removeSelected deletes every checked service entry, highest index first
 // inside each collection so earlier removals do not shift later ones.
+// removeSelected 把勾选集收集成待确认删除清单：所有删除都过确认框，
+// 执行在 confirmRemove。勾选键是位置索引，确认前即清空——删除落地
+// 后这些键本就全部失效。
 func (s *Shell) removeSelected() {
-	byColl := map[string][]int{}
 	selection := s.config.selected.Peek()
+	var items []pendingRemoval
 	for _, col := range s.src.Collections() {
 		for _, group := range col.Groups {
 			for _, item := range group.Items {
 				if selection[col.ID+"#"+itoa(item.Index)] {
-					byColl[col.ID] = append(byColl[col.ID], item.Index)
+					items = append(items, pendingRemoval{coll: col.ID, index: item.Index, label: item.Text})
 				}
 			}
 		}
 	}
-	if len(byColl) == 0 {
+	if len(items) == 0 {
 		return
-	}
-	a := s.act()
-	if a == nil {
-		s.config.selectionErr.Set(locales.DomainSelectError())
-		return
-	}
-	for coll, indexes := range byColl {
-		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
-		for _, i := range indexes {
-			if err := a.RemoveItem(coll, i); err != nil {
-				s.config.selectionErr.Set(locales.DomainSelectError() + err.Error())
-				return
-			}
-		}
 	}
 	s.config.selected.Set(map[string]bool{})
 	s.config.selectionErr.Set("")
+	s.removeItems(items)
 }
 
 // serviceDomainTarget is the file and define a domain classification moves

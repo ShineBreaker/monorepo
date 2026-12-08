@@ -7,6 +7,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"slices"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
@@ -34,13 +37,62 @@ func (a *App) RefreshIndexes() {
 		if model != nil && model.Repo.Lock != "" {
 			ev.Lock = model.Repo.Abs(model.Repo.Lock)
 		}
-		if err := a.refreshIndexes(ctx, rev, wantedChannels(model, snap), ev); err != nil {
+		if err := a.refreshIndexes(ctx, rev, model, wantedChannels(model, snap), ev); err != nil {
 			a.publishRefresh(&a.indexRevision, rev, Event{Kind: SnapshotReady, Err: err}, nil)
 		}
 	})
 }
 
-func (a *App) refreshIndexes(ctx context.Context, rev uint64, channels []channeldb.Channel, ev channeldb.KernelEvaluation) error {
+// RefreshIndexesJob 把索引重建放进作业流：用户在界面上按下「刷新缓存」
+// 时能看到进度的载体，而不是后台静默刷新。自动刷新不经过这里。
+func (a *App) RefreshIndexesJob() (string, error) {
+	if a.IndexesBuilding() {
+		return "", fmt.Errorf("频道索引正在重建: %w", errs.ErrValidation)
+	}
+	return a.start("重建频道索引", false, func(ctx context.Context, _ io.Writer) error {
+		a.mu.Lock()
+		a.indexRevision++
+		rev, model, snap := a.indexRevision, a.model, a.snapshot
+		a.mu.Unlock()
+		var ev channeldb.KernelEvaluation
+		if model != nil && model.Repo.Lock != "" {
+			ev.Lock = model.Repo.Abs(model.Repo.Lock)
+		}
+		return a.refreshIndexes(ctx, rev, model, wantedChannels(model, snap), ev)
+	}), nil
+}
+
+// IndexesBuilding 报告本地频道索引是否正在重建。
+func (a *App) IndexesBuilding() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.indexBuilds > 0
+}
+
+// lockPins 读 channel.lock 的钉子：频道名到提交。没有模型或没有锁时
+// 返回空表，所有频道按本体 HEAD 索引。
+func lockPins(m *config.Model) map[string]string {
+	out := map[string]string{}
+	if m == nil {
+		return out
+	}
+	for _, ch := range m.LockedChannels {
+		if ch.Name != "" {
+			out[ch.Name] = ch.Commit
+		}
+	}
+	return out
+}
+
+func (a *App) refreshIndexes(ctx context.Context, rev uint64, model *config.Model, channels []channeldb.Channel, ev channeldb.KernelEvaluation) error {
+	a.mu.Lock()
+	a.indexBuilds++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.indexBuilds--
+		a.mu.Unlock()
+	}()
 	checkouts, err := channeldb.Discover()
 	if err != nil {
 		return err
@@ -48,15 +100,31 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, channels []channel
 	matched, unmatched, _ := channeldb.MatchCheckouts(checkouts, channels)
 	// 无配置的频道只要有 checkout 也索引：搜索应该覆盖本地已有的全部内容。
 	type todo struct {
-		name string
-		co   channeldb.Checkout
+		name   string
+		co     channeldb.Checkout
+		locked channeldb.Checkout // 物化的锁定提交工作树，非空时索引它而不是本体
+		base   channeldb.Checkout // locked 所属的本体，cleanup 用
 	}
 	var jobs []todo
+	// 索引对齐 channel.lock：锁里有钉子的频道物化到钉住的提交再索引，
+	// 搜到的包就是能部署的包。物化失败（锁提交不在本地克隆）记为
+	// 该频道的失败并退回本体 HEAD，错误随事件上浮，不静默蒙混。
+	pins := lockPins(model)
+	var lockErrs []error
 	for _, m := range matched {
-		jobs = append(jobs, todo{m.Channel.Name, m.Checkout})
+		j := todo{name: m.Channel.Name, co: m.Checkout}
+		if pin, ok := pins[m.Channel.Name]; ok && pin != "" && pin != m.Checkout.Commit {
+			locked, err := channeldb.LockedCheckout(ctx, m.Checkout, pin)
+			if err != nil {
+				lockErrs = append(lockErrs, fmt.Errorf("%s: %w", m.Channel.Name, err))
+			} else {
+				j.locked, j.base = locked, m.Checkout
+			}
+		}
+		jobs = append(jobs, j)
 	}
 	for _, co := range unmatched {
-		jobs = append(jobs, todo{"", co})
+		jobs = append(jobs, todo{name: "", co: co})
 	}
 	cache, err := channeldb.DefaultCacheDir()
 	if err != nil {
@@ -70,10 +138,16 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, channels []channel
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			indexes[i], failures[i] = channeldb.BuildFor(ctx, j.co, j.name, cache)
+			co := j.co
+			if j.locked.Dir != "" {
+				co = j.locked
+				defer channeldb.CleanupLockedCheckout(ctx, j.base, j.locked)
+			}
+			indexes[i], failures[i] = channeldb.BuildFor(ctx, co, j.name, cache)
 		})
 	}
 	wg.Wait()
+	failures = append(failures, lockErrs...)
 	indexes = slices.DeleteFunc(indexes, func(idx *channeldb.Index) bool { return idx == nil })
 	kernels, firmwares := candidatesOf(indexes)
 	// 内核候选改用事实枚举：与部署同一把锁的频道求值，判据是包的

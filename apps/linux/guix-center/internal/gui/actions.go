@@ -101,16 +101,38 @@ func (s *Shell) confirmRollback() {
 }
 
 // pull / lockChannels / locateUpdate 的返回错误上事件横幅；作业错误
-// 在作业面板。
+// 在作业面板。勾选过的频道决定 pull 的范围：勾了几个就只更新这几个，
+// 其余钉在当前部署的提交；什么都不勾是全量更新。
 func (s *Shell) pull() {
 	if a := s.act(); a != nil {
-		if _, err := a.PullChannels(); err != nil {
+		if _, err := a.PullChannels(s.deploy.chanSel...); err != nil {
 			s.eventErr.Set(err.Error())
 		}
 		return
 	}
 	s.startJob(locales.ActionPull())
 }
+
+// refreshChannel 是行内刷新：只更新这一个频道，其余钉住。
+func (s *Shell) refreshChannel(name string) {
+	if a := s.act(); a != nil {
+		if _, err := a.PullChannels(name); err != nil {
+			s.eventErr.Set(err.Error())
+		}
+		return
+	}
+	s.startJob(locales.ActionPull())
+}
+
+// refreshIndexCache 手动重建频道索引缓存。
+func (s *Shell) refreshIndexCache() {
+	if a := s.act(); a != nil {
+		if _, err := a.RefreshIndexesJob(); err != nil {
+			s.eventErr.Set(err.Error())
+		}
+	}
+}
+
 func (s *Shell) lockChannels() {
 	if a := s.act(); a != nil {
 		if err := a.LockChannels(); err != nil {

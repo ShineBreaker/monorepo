@@ -66,8 +66,16 @@ type ChannelRow struct {
 	URL    string
 	Branch string
 	Commit string
+	// Locked 是 channel.lock 钉住的提交（短哈希），空表示没有锁文件。
+	// 索引与部署对齐的是它；与 Commit（已部署世代）不一致时界面标出。
+	Locked string
 	// Behind is how many commits the pinned commit lags the branch, -1 unknown.
 	Behind int
+	// Pinned 表示 channels.scm 的声明写死了 (commit …)：浮动更新动不了它。
+	Pinned bool
+	// Declared 表示频道在仓库的 channels.scm 有 (channel …) 声明；只在
+	// 机器部署里出现而没有声明的频道不能单独更新。
+	Declared bool
 }
 
 // Collection is a package or service collection card.
@@ -311,6 +319,7 @@ type CatalogResult struct {
 	NeedsConfig bool
 	Added       bool // already in the config
 	Installed   bool // installed in a local profile
+	Online      bool // 在线目录的命中：本地索引没有它，添加前可能要先订阅频道
 }
 
 // Source feeds the pages. app will implement it; fake does for now.
@@ -321,12 +330,23 @@ type Source interface {
 	// Snapshots lists the edit history chain, newest first.
 	Snapshots() ([]deploy.Commit, error)
 	Channels() []ChannelRow
+	// IndexesBuilding reports whether the channel index cache is rebuilding.
+	IndexesBuilding() bool
 	GitState() app.GitState
 	Collections() []Collection
 	Fields(group string) []Field
 	Search(kind, query string) []CatalogResult
+	// SearchOnline queries the online directory for the same kind; the
+	// shell merges these hits under the local ones, Online flagged.
+	SearchOnline(kind, query string) ([]CatalogResult, error)
 	FindChannels(query string) ([]catalog.Channel, error)
 	HasChannel(name string) bool
+	// ChannelSnippet looks up the exact channel's subscription snippet
+	// in the online directory, empty when the directory does not carry it.
+	ChannelSnippet(name string) (string, error)
+	// InConfig names the entries of kind already in the configuration;
+	// services carry the -service-type suffix, matching catalog results.
+	InConfig(kind string) map[string]bool
 	Settings() app.Settings
 	Pending() deploy.Pending
 	// Files lists source files. File reads the preview and its editable definitions.
@@ -456,10 +476,14 @@ type Actions interface {
 	// RestoreTo returns the managed files to one snapshot of the edit
 	// history chain.
 	RestoreTo(hash string) error
-	// PullChannels runs guix pull -C channels.scm as a job.
-	PullChannels() (string, error)
+	// PullChannels runs guix pull -C channels.scm as a job. With names set
+	// only those channels advance; the rest stay pinned at the deployed
+	// commits. A successful pull rebuilds the channel indexes.
+	PullChannels(names ...string) (string, error)
 	// LockChannels writes guix describe -f channels into channel.lock.
 	LockChannels() error
+	// RefreshIndexesJob rebuilds the channel index cache as a job.
+	RefreshIndexesJob() (string, error)
 	GC() (string, error)
 	LocateUpdate() (string, error)
 	Prune() (string, error)

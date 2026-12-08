@@ -247,6 +247,40 @@ func (s *Shell) formatAllDialog() {
 		ui.AlertButton{Label: locales.FormatAllConfirm(), OnClick: func() { s.formatAll() }})
 }
 
+// removeItemDialog 确认删除配置条目：集合行的删除、目录结果行的删除
+// 与批量删除共用这一个框，文案列出人话条目名，确认后逆序执行。
+func (s *Shell) removeItemDialog() {
+	ui.AlertDialog(s.config.removeOpen,
+		locales.RemoveConfirmTitle(),
+		func() string {
+			_ = s.config.removeOpen.Get()
+			var labels []string
+			for _, it := range s.config.removeItems {
+				labels = append(labels, it.label)
+			}
+			return locales.RemoveConfirmMessage(fmtInt(len(labels)), strings.Join(labels, "、"))
+		},
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.ActionRemove(), OnClick: func() { s.confirmRemove() }})
+}
+
+// subscribeDialog 询问要不要为在线命中的包订阅它所属的频道：同意后
+// 先写频道声明再走正常的落点流程。
+func (s *Shell) subscribeDialog() {
+	ui.AlertDialog(s.config.subscribeOpen,
+		func() string {
+			_ = s.config.subscribeOpen.Get()
+			return locales.SubscribeConfirmTitle(s.config.subscribeResult.Channel)
+		},
+		func() string {
+			_ = s.config.subscribeOpen.Get()
+			r := s.config.subscribeResult
+			return locales.SubscribeConfirmMessage(r.Channel, r.Name)
+		},
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.ActionAdd(), OnClick: func() { s.confirmSubscribe() }})
+}
+
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
 // 内容在 Dynamic 里随 open 重取：detailPackage 在 open 置真前写好。
 func (s *Shell) packageDialog() {

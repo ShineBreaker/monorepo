@@ -7,6 +7,7 @@ package channeldb
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -208,4 +209,41 @@ func normalizeURL(url string) string {
 	url = strings.TrimSuffix(url, ".git")
 	url = strings.TrimRight(url, "/")
 	return url
+}
+
+// LockedCheckout 物化一个频道在锁定提交上的工作树：本体克隆里检出
+// 锁定提交到临时 worktree，索引读它而不是本体 HEAD——搜索到的包与
+// channel.lock 钉住的构建版本一致。调用方用完调 Cleanup 移除。
+// blob 过滤的克隆在按需取对象时可能访问网络；锁定提交不在本地或
+// worktree 失败都直接报错，不静默退回 HEAD，因为那样索引出来的
+// 就不是锁定的内容。
+func lockedCheckout(ctx context.Context, checkout Checkout, commit string) (Checkout, error) {
+	if commit == "" {
+		return Checkout{}, errors.New("锁定提交为空")
+	}
+	tmp, err := os.MkdirTemp("", "guix-center-locked-*")
+	if err != nil {
+		return Checkout{}, err
+	}
+	if _, err := runGit(ctx, checkout.Dir, "cat-file", "-t", commit); err != nil {
+		os.RemoveAll(tmp)
+		return Checkout{}, fmt.Errorf("锁定提交 %s 不在本地克隆，先更新频道: %w", shortCommit(commit), err)
+	}
+	if _, err := runGit(ctx, checkout.Dir, "worktree", "add", "--detach", "--force", tmp, commit); err != nil {
+		os.RemoveAll(tmp)
+		return Checkout{}, fmt.Errorf("物化锁定提交 %s: %w", shortCommit(commit), err)
+	}
+	out := checkout
+	out.Dir = tmp
+	out.Commit = commit
+	return out, nil
+}
+
+// cleanupLockedCheckout 移除 lockedCheckout 创建的临时 worktree。
+func cleanupLockedCheckout(ctx context.Context, checkout, locked Checkout) {
+	if locked.Dir == "" || locked.Dir == checkout.Dir {
+		return
+	}
+	_, _ = runGit(ctx, checkout.Dir, "worktree", "remove", "--force", locked.Dir)
+	_ = os.RemoveAll(locked.Dir)
 }

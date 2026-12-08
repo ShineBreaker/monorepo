@@ -56,6 +56,20 @@ func DiscoverAt(root string) ([]Checkout, error) { return discoverAt(root) }
 // Git. It returns an empty path when the revision or checkout is unavailable.
 func CheckoutForRevision(commit string) string { return checkoutForRevision(commit) }
 
+// LockedCheckout materializes the channel's tree at the locked commit as a
+// temporary git worktree, so the index describes exactly what channel.lock
+// pins for builds instead of whatever the checkout's HEAD moved to. The
+// caller removes it with CleanupLockedCheckout. A commit missing from the
+// clone is an error, never a silent fallback to HEAD.
+func LockedCheckout(ctx context.Context, checkout Checkout, commit string) (Checkout, error) {
+	return lockedCheckout(ctx, checkout, commit)
+}
+
+// CleanupLockedCheckout removes the temporary worktree of LockedCheckout.
+func CleanupLockedCheckout(ctx context.Context, checkout, locked Checkout) {
+	cleanupLockedCheckout(ctx, checkout, locked)
+}
+
 // MatchCheckouts pairs checkouts with channels by URL. URLs are
 // compared after removing a trailing slash and a ".git" suffix; HTTP and
 // HTTPS remain different URLs. A checkout and a channel are used at most

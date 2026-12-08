@@ -664,6 +664,36 @@ func (a *App) FindChannels(ctx context.Context, query string) ([]catalog.Channel
 	return page.Items, err
 }
 
+// SearchPackagesOnline and SearchServicesOnline query the online
+// directory for packages and services the local channels do not carry.
+// The interface merges these answers under the local index hits; the
+// answers come from a cache-aware client, so a repeated query is cheap.
+func (a *App) SearchPackagesOnline(ctx context.Context, query string) ([]catalog.Package, error) {
+	page, err := a.catalog.SearchPackages(ctx, query, 1, 20)
+	return page.Items, err
+}
+
+func (a *App) SearchServicesOnline(ctx context.Context, query string) ([]catalog.Service, error) {
+	page, err := a.catalog.SearchServices(ctx, query, 1, 20)
+	return page.Items, err
+}
+
+// ChannelSnippet finds the subscription snippet of a channel in the
+// online directory by exact name. Adding a package of an unsubscribed
+// channel asks for this snippet to write the channel first.
+func (a *App) ChannelSnippet(ctx context.Context, name string) (string, error) {
+	page, err := a.catalog.SearchChannels(ctx, name, 1, 20)
+	if err != nil {
+		return "", err
+	}
+	for _, ch := range page.Items {
+		if ch.Name == name && ch.SubscriptionSnippet != "" {
+			return ch.SubscriptionSnippet, nil
+		}
+	}
+	return "", fmt.Errorf("在线目录没有 %s 的订阅片段: %w", name, errs.ErrNotFound)
+}
+
 // RefreshSnapshot collects the live state on a goroutine.
 func (a *App) RefreshSnapshot() {
 	a.mu.Lock()

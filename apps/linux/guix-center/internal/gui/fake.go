@@ -71,13 +71,15 @@ func (f fakeSource) CompareGenerations(layer guixstate.Layer, from, to int) (dep
 
 func (f fakeSource) Channels() []ChannelRow {
 	return []ChannelRow{
-		{"guix", "https://git.guix.gnu.org/guix.git", "master", "ee51a3f", -1},
-		{"bluebox", "https://codeberg.org/lapislazuli/bluebox", "main", "db72ed9", -1},
-		{"jeans", "https://github.com/ShineBreaker/jeans.git", "main", "31625cb", -1},
-		{"nonguix", "https://gitlab.com/nonguix/nonguix", "master", "897c1a4", -1},
-		{"rosenthal", "https://codeberg.org/hako/rosenthal.git", "trunk", "7677db7", -1},
+		{"guix", "https://git.guix.gnu.org/guix.git", "master", "ee51a3f", "ee51a3f", -1, false, true},
+		{"bluebox", "https://codeberg.org/lapislazuli/bluebox", "main", "db72ed9", "db72ed9", -1, false, true},
+		{"jeans", "https://github.com/ShineBreaker/jeans.git", "main", "31625cb", "31625cb", -1, true, true},
+		{"nonguix", "https://gitlab.com/nonguix/nonguix", "master", "897c1a4", "897c1a4", -1, false, true},
+		{"rosenthal", "https://codeberg.org/hako/rosenthal.git", "trunk", "7677db7", "", -1, false, false},
 	}
 }
+
+func (f fakeSource) IndexesBuilding() bool { return false }
 
 func (f fakeSource) GitState() app.GitState {
 	return app.GitState{Root: f.Overview().RepoPath, Entries: []deploy.GitStatusEntry{
@@ -124,8 +126,11 @@ func (f fakeSource) Fields(group string) []Field {
 	return nil
 }
 
-func (f fakeSource) FindChannels(string) ([]catalog.Channel, error) { return nil, nil }
-func (f fakeSource) HasChannel(string) bool                         { return false }
+func (f fakeSource) FindChannels(string) ([]catalog.Channel, error)       { return nil, nil }
+func (f fakeSource) SearchOnline(string, string) ([]CatalogResult, error) { return nil, nil }
+func (f fakeSource) ChannelSnippet(string) (string, error)                { return "", nil }
+func (f fakeSource) InConfig(string) map[string]bool                      { return nil }
+func (f fakeSource) HasChannel(string) bool                               { return false }
 
 func (f fakeSource) Search(kind, query string) []CatalogResult {
 	if query == "" {

@@ -52,6 +52,47 @@
       }
     }
   },
+  "@notInConfig": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@onlineSearchError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@removeConfirmMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmMessage": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmTitle": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "@domainClassified": {
     "description": "已归入领域页的条目标注"
   },
@@ -360,6 +401,7 @@
   "actionPrune": "删除旧世代",
   "actionPull": "更新频道",
   "actionRefresh": "刷新",
+  "actionRefreshCache": "刷新缓存",
   "actionRemove": "移除",
   "actionRestore": "恢复",
   "actionRollback": "回滚到此代",
@@ -404,9 +446,20 @@
   "channelLockedIn": "锁定于 {commit}",
   "discoverChannels": "查找频道",
   "channelSearchEmpty": "没有匹配的频道。",
+  "channelUndeclaredHint": "未在 channels.scm 声明，不能单独更新",
   "channelsHint": "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。",
+  "actionOnlineSearch": "联网搜索",
+  "catalogOnline": "在线",
+  "notInConfig": "{name} 不在配置中",
+  "removeConfirmMessage": "将从配置中删除 {count} 项：{items}",
+  "removeConfirmTitle": "确认删除",
+  "subscribeConfirmMessage": "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。",
+  "subscribeConfirmTitle": "订阅频道 {channel}",
+  "onlineSearchError": "联网搜索失败：{error}",
+  "colActions": "操作",
   "colBranch": "分支",
   "colChannels": "频道",
+  "colLocked": "锁定",
   "colCommit": "提交",
   "colFile": "文件",
   "colLabel": "标签",

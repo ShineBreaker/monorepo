@@ -298,6 +298,18 @@ func (msgs Messages) ActionRefresh() string {
 	return Catalog.Format(msgs.locale, "actionRefresh", nil)
 }
 
+// ActionRefreshCache says "刷新缓存"
+// in the language the app shows.
+func ActionRefreshCache() string {
+	return i18n.Say(func(l string) string { return In(l).ActionRefreshCache() })
+}
+
+// ActionRefreshCache says "刷新缓存"
+// in the language of msgs.
+func (msgs Messages) ActionRefreshCache() string {
+	return Catalog.Format(msgs.locale, "actionRefreshCache", nil)
+}
+
 // ActionRemove says "移除"
 // in the language the app shows.
 func ActionRemove() string {
@@ -874,6 +886,18 @@ func (msgs Messages) ChannelSearchEmpty() string {
 	return Catalog.Format(msgs.locale, "channelSearchEmpty", nil)
 }
 
+// ChannelUndeclaredHint says "未在 channels.scm 声明，不能单独更新"
+// in the language the app shows.
+func ChannelUndeclaredHint() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelUndeclaredHint() })
+}
+
+// ChannelUndeclaredHint says "未在 channels.scm 声明，不能单独更新"
+// in the language of msgs.
+func (msgs Messages) ChannelUndeclaredHint() string {
+	return Catalog.Format(msgs.locale, "channelUndeclaredHint", nil)
+}
+
 // ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
 // in the language the app shows.
 func ChannelsHint() string {
@@ -884,6 +908,114 @@ func ChannelsHint() string {
 // in the language of msgs.
 func (msgs Messages) ChannelsHint() string {
 	return Catalog.Format(msgs.locale, "channelsHint", nil)
+}
+
+// ActionOnlineSearch says "联网搜索"
+// in the language the app shows.
+func ActionOnlineSearch() string {
+	return i18n.Say(func(l string) string { return In(l).ActionOnlineSearch() })
+}
+
+// ActionOnlineSearch says "联网搜索"
+// in the language of msgs.
+func (msgs Messages) ActionOnlineSearch() string {
+	return Catalog.Format(msgs.locale, "actionOnlineSearch", nil)
+}
+
+// CatalogOnline says "在线"
+// in the language the app shows.
+func CatalogOnline() string {
+	return i18n.Say(func(l string) string { return In(l).CatalogOnline() })
+}
+
+// CatalogOnline says "在线"
+// in the language of msgs.
+func (msgs Messages) CatalogOnline() string {
+	return Catalog.Format(msgs.locale, "catalogOnline", nil)
+}
+
+// NotInConfig says "{name} 不在配置中"
+// in the language the app shows.
+func NotInConfig(name string) string {
+	return i18n.Say(func(l string) string { return In(l).NotInConfig(name) })
+}
+
+// NotInConfig says "{name} 不在配置中"
+// in the language of msgs.
+func (msgs Messages) NotInConfig(name string) string {
+	return Catalog.Format(msgs.locale, "notInConfig", map[string]any{"name": name})
+}
+
+// RemoveConfirmMessage says "将从配置中删除 {count} 项：{items}"
+// in the language the app shows.
+func RemoveConfirmMessage(count string, items string) string {
+	return i18n.Say(func(l string) string { return In(l).RemoveConfirmMessage(count, items) })
+}
+
+// RemoveConfirmMessage says "将从配置中删除 {count} 项：{items}"
+// in the language of msgs.
+func (msgs Messages) RemoveConfirmMessage(count string, items string) string {
+	return Catalog.Format(msgs.locale, "removeConfirmMessage", map[string]any{"count": count, "items": items})
+}
+
+// RemoveConfirmTitle says "确认删除"
+// in the language the app shows.
+func RemoveConfirmTitle() string {
+	return i18n.Say(func(l string) string { return In(l).RemoveConfirmTitle() })
+}
+
+// RemoveConfirmTitle says "确认删除"
+// in the language of msgs.
+func (msgs Messages) RemoveConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "removeConfirmTitle", nil)
+}
+
+// SubscribeConfirmMessage says "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。"
+// in the language the app shows.
+func SubscribeConfirmMessage(channel string, name string) string {
+	return i18n.Say(func(l string) string { return In(l).SubscribeConfirmMessage(channel, name) })
+}
+
+// SubscribeConfirmMessage says "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。"
+// in the language of msgs.
+func (msgs Messages) SubscribeConfirmMessage(channel string, name string) string {
+	return Catalog.Format(msgs.locale, "subscribeConfirmMessage", map[string]any{"channel": channel, "name": name})
+}
+
+// SubscribeConfirmTitle says "订阅频道 {channel}"
+// in the language the app shows.
+func SubscribeConfirmTitle(channel string) string {
+	return i18n.Say(func(l string) string { return In(l).SubscribeConfirmTitle(channel) })
+}
+
+// SubscribeConfirmTitle says "订阅频道 {channel}"
+// in the language of msgs.
+func (msgs Messages) SubscribeConfirmTitle(channel string) string {
+	return Catalog.Format(msgs.locale, "subscribeConfirmTitle", map[string]any{"channel": channel})
+}
+
+// OnlineSearchError says "联网搜索失败：{error}"
+// in the language the app shows.
+func OnlineSearchError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).OnlineSearchError(error) })
+}
+
+// OnlineSearchError says "联网搜索失败：{error}"
+// in the language of msgs.
+func (msgs Messages) OnlineSearchError(error string) string {
+	return Catalog.Format(msgs.locale, "onlineSearchError", map[string]any{"error": error})
+}
+
+// ColActions says "操作"
+// in the language the app shows.
+func ColActions() string {
+	return i18n.Say(func(l string) string { return In(l).ColActions() })
+}
+
+// ColActions says "操作"
+// in the language of msgs.
+func (msgs Messages) ColActions() string {
+	return Catalog.Format(msgs.locale, "colActions", nil)
 }
 
 // ColBranch says "分支"
@@ -908,6 +1040,18 @@ func ColChannels() string {
 // in the language of msgs.
 func (msgs Messages) ColChannels() string {
 	return Catalog.Format(msgs.locale, "colChannels", nil)
+}
+
+// ColLocked says "锁定"
+// in the language the app shows.
+func ColLocked() string {
+	return i18n.Say(func(l string) string { return In(l).ColLocked() })
+}
+
+// ColLocked says "锁定"
+// in the language of msgs.
+func (msgs Messages) ColLocked() string {
+	return Catalog.Format(msgs.locale, "colLocked", nil)
 }
 
 // ColCommit says "提交"

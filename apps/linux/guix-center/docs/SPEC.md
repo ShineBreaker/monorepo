@@ -173,7 +173,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ## 6. 在线目录：像应用商店一样添加
 
-搜索与读取来自本机频道索引：`internal/channeldb` 扫 `~/.cache/guix/checkouts/<hash>/` 的 git checkout，解析包、服务与配置字段，每个频道每提交一份索引存在 `~/.cache/guix-center/index/`。索引按来源和提交复用。包和服务显示当前仓库配置的频道名，未配置时从 checkout URL 取名。成功写入后只清理构建开始时发现的同源旧缓存。并发构建的不同提交可以暂时共存。在线目录 `https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）只用于发现新频道。描述保留 Texinfo 原文，展示前用 `catalog.StripTexinfo`。
+搜索与读取来自本机频道索引：`internal/channeldb` 扫 `~/.cache/guix/checkouts-v2/<hash>/`（Guix 的 blob 过滤检出缓存，存在时优先于不再更新的旧 `checkouts/`）的 git checkout，解析包、服务与配置字段，每个频道每提交一份索引存在 `~/.cache/guix-center/index/`。索引按来源和提交复用。包和服务显示当前仓库配置的频道名，未配置时从 checkout URL 取名。成功写入后只清理构建开始时发现的同源旧缓存。并发构建的不同提交可以暂时共存。在线目录 `https://toys.whereis.social/api/{packages|services|channels}?search=&page=&limit=`（包：`name` `version` `synopsis` `description` `channel` `module` `file` `url` `homepage` `licenses` `inputs`；服务：`name` `channel` `module` `file` `url` `description`；频道：`name` `url` `branch` `commit` `packagesCount` `servicesCount` `subscriptionSnippet`）有两个用途：发现新频道，以及软件与服务页的「联网搜索」。联网搜索必须显式点按钮，不随输入自动发请求；命中合并进本地索引结果之后，同名的本地命中优先，不重复的标「在线」。在线命中的添加如果所属频道未订阅，先弹确认框说明将先写入频道声明再加包。目录结果已在配置中时行内是删除按钮，与集合内删除一样先弹确认框；所有删除（含批量）共用这一个确认框，确认后索引逆序执行。描述保留 Texinfo 原文，展示前用 `catalog.StripTexinfo`。
 
 包图标优先读取本机 desktop 文件和图标主题。没有匹配项时按频道提供的主页源站取 `/favicon.ico`，响应上限 256 KiB。调试提示显示实际请求地址，空缓存文件记录获取失败。图标定位、获取与解码在后台执行。索引刷新后，软件行的图标、摘要与详情均取当前索引中首个精确匹配的包。
 
@@ -241,6 +241,14 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 ### 7.5 频道
 
 `guix describe` 的频道与提交；「更新频道」（`guix pull -C channels.scm`）；「锁定当前频道」（`guix describe -f channels` 写入 `channel.lock`）；频道文件编辑。
+
+已配置的频道每行有勾选框与独立的「刷新」按钮：行内刷新只更新这一个频道。勾选若干频道后「更新频道」只更新勾选的，未勾选任何频道时更新全部；工具栏在勾选存在时提示「已选 N 项」。声明里已写死 `(commit …)` 的频道不随 `guix pull` 前进，行内刷新与勾选对它禁用并注明原因；没有在 `channels.scm` 声明的已部署频道同样不能单独更新。
+
+部分更新通过合成临时频道文件实现：未选中的频道钉在 `guix describe -f channels` 给出的当前部署提交上，选中的保持浮动，`guix pull -C` 读这份临时文件而不是仓库的 `channels.scm`（决策 A-26）。`%default-channels` 引用展开为钉住的字面频道，文件里已有显式 `guix` 声明时展开为空列表避免重复定义。某个未选中频道没有部署基线可钉时整个更新拒绝执行，不静默前进它。
+
+更新成功后自动锁定：把 `guix describe -f channels` 写进 `channel.lock`，部署、索引与刚拉取的内容保持同一代（决策 A-27）。「锁定当前频道」保留为手动入口。锁定失败不掩盖已经成功的更新。
+
+频道表的「提交」列是 `guix describe` 的已部署世代，「锁定」列是 `channel.lock` 钉住的提交；索引与部署对齐的是锁定版本，两列不一致时锁定值标警示色。索引按锁构建：锁里钉住的频道用 `git worktree` 把本地克隆物化到钉住的提交再解析，没有钉子的频道按 checkout 的 HEAD。锁提交不在本地克隆时该频道报错上浮、退回 HEAD，不静默蒙混（决策 A-27）。
 
 ## 8. 配置页
 

@@ -38,6 +38,8 @@ type deployState struct {
 	historyLayer    *ui.Signal[int]          // System (0) or Home (1)
 	selected        []int                    // generation numbers in selection order
 	checks          map[int]*ui.Signal[bool] // 每代的勾选信号，与 selected 同步
+	chanSel         []string                 // 频道勾选，按勾选顺序
+	chanChecks      map[string]*ui.Signal[bool]
 	comparison      *deploy.Comparison
 	compareRevision uint64
 	splitPct        *ui.Signal[float64]
@@ -89,6 +91,40 @@ func (d *deployState) syncChecks() {
 			sig.Set(want)
 		}
 	}
+}
+
+// chanCheck 是某个频道的勾选信号：勾选框绑信号，靠它跨表格重建存活。
+// chanSel 仍然是唯一真相，syncChanChecks 从这里写信号。
+func (d *deployState) chanCheck(name string) *ui.Signal[bool] {
+	if d.chanChecks == nil {
+		d.chanChecks = make(map[string]*ui.Signal[bool])
+	}
+	if sig, ok := d.chanChecks[name]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(slices.Contains(d.chanSel, name))
+	d.chanChecks[name] = sig
+	return sig
+}
+
+// syncChanChecks 让勾选框信号跟上 chanSel。
+func (d *deployState) syncChanChecks() {
+	for name, sig := range d.chanChecks {
+		if want := slices.Contains(d.chanSel, name); sig.Peek() != want {
+			sig.Set(want)
+		}
+	}
+}
+
+// toggleChannel 翻转一个频道的勾选：勾选框已把信号翻到新值，这里同步真相。
+func (d *deployState) toggleChannel(name string) {
+	if i := slices.Index(d.chanSel, name); i >= 0 {
+		d.chanSel = slices.Delete(d.chanSel, i, i+1)
+	} else {
+		d.chanSel = append(d.chanSel, name)
+	}
+	d.syncChanChecks()
+	d.touch()
 }
 
 var deployTabs = []struct{ id, path string }{
@@ -534,8 +570,22 @@ func (s *Shell) tabChannels() {
 				tonalButton(locales.ActionLockChannels()).OnClick(func() {
 					s.lockChannels()
 				})
+				// 刷新缓存重建本地频道索引：拉频道后会自动触发，这里是手动入口。
+				tonalButton(locales.ActionRefreshCache()).Disabled(func() bool {
+					_ = s.srcRev.Get()
+					return s.src.IndexesBuilding()
+				}).OnClick(func() {
+					s.refreshIndexCache()
+				})
 				ui.Row().Style(style.Grow(1))
-				desc(locales.ChannelsHint())
+				// 勾选的频道决定「更新频道」的范围；没有勾选就是全量。
+				ui.Text(func() string {
+					_ = s.deploy.rev.Get()
+					if n := len(s.deploy.chanSel); n > 0 {
+						return locales.BatchSelectedHint(itoa(n))
+					}
+					return locales.ChannelsHint()
+				}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
 			})
 			s.channelDirectory()
 			// 频道表随数据源版本重建；行高按行数算，重建时就地重算。
@@ -546,18 +596,43 @@ func (s *Shell) tabChannels() {
 					emptyState(iconRadio(), locales.NoChannels(), locales.NoChannelsHint())
 					return
 				}
-				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
+				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 150}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 90}, {Title: locales.ColCommit(), Width: 90}, {Title: locales.ColLocked(), Width: 90}, {Title: locales.ColActions(), Width: 80}}
 				card("已配置的频道", "", func() {
 					ui.Table(rows, func(r ChannelRow) string { return r.Name }, cols, func(r ChannelRow, col int) {
+						// 行首多选框与行内更新决定批量或单个更新的范围；已用 commit
+						// 锁死或没有声明的频道浮动更新动不了，控件禁用并用提示说明。
+						updatable := r.Declared && !r.Pinned
 						switch col {
 						case 0:
-							ui.Text(r.Name).Style(style.FontWeight(style.Bold))
+							cb := ui.Checkbox(s.deploy.chanCheck(r.Name), r.Name).
+								Disabled(!updatable).
+								OnChange(func() { s.deploy.toggleChannel(r.Name) })
+							if !updatable {
+								cb.Tooltip(channelRowLockHint(r))
+							}
 						case 1:
 							ui.Text(r.URL).Style(style.FontSize(12), style.SingleLine(true))
 						case 2:
 							ui.Text(r.Branch)
 						case 3:
 							ui.Text(r.Commit).Style(style.FontSize(12))
+						case 4:
+							// 锁定列是索引与部署对齐的版本；与已部署不一致时
+							// 标出来——搜索能看到的包以锁定为准，提示用户脱节。
+							if r.Locked == "" {
+								ui.Text("—").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+							} else if r.Locked != r.Commit {
+								ui.Text(r.Locked).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+							} else {
+								ui.Text(r.Locked).Style(style.FontSize(12))
+							}
+						case 5:
+							btn := textButton(locales.ActionRefresh()).Disabled(!updatable).OnClick(func() {
+								s.refreshChannel(r.Name)
+							})
+							if !updatable {
+								btn.Tooltip(channelRowLockHint(r))
+							}
 						}
 					}).Style(style.Width(style.Fill), style.Height(float32(min(40+34*len(rows), 420))))
 				})
@@ -668,4 +743,12 @@ func (s *Shell) applyDialog() {
 
 func itoa(n int) string {
 	return fmtInt(n)
+}
+
+// channelRowLockHint 解释一个频道为什么不能单独更新。
+func channelRowLockHint(r ChannelRow) string {
+	if r.Pinned {
+		return locales.ChannelLockedIn(r.Commit)
+	}
+	return locales.ChannelUndeclaredHint()
 }

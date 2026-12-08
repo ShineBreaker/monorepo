@@ -78,6 +78,7 @@ type App struct {
 	filesRevision    uint64
 	filePaths        []string
 	indexRevision    uint64
+	indexBuilds      int // 进行中的索引重建数，界面据此置灰缓存刷新按钮
 	pluginRevision   uint64
 	settings         Settings
 	priv             *priv.Client
