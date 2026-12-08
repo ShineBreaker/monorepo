@@ -37,6 +37,7 @@ const (
 	terminalBody = `<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>`
 	homeBody     = `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`
 	lockBody     = `<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+	chevronBody  = `<polyline points="6 9 12 15 18 9"/>`
 )
 
 var (
@@ -58,6 +59,7 @@ var (
 	iconTerminal = lucide(terminalBody)
 	iconHome     = lucide(homeBody)
 	iconLock     = lucide(lockBody)
+	iconChevron  = lucide(chevronBody)
 )
 
 // pluginIcon maps a plugin declaration's icon name to an icon; an unknown

@@ -119,10 +119,19 @@ func (s *Shell) historyLayer() guixstate.Layer {
 func (s *Shell) pageDeploy(tab string) {
 	s.deploy.tab = tab
 	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
-	if s.src.Overview().RepoPath == "" {
+	// 仓库加载是异步的，分支必须随数据版本重算，不能挂载一次定终身。
+	ui.Show(func() bool {
+		_ = s.srcRev.Get()
+		return s.src.Overview().RepoPath == ""
+	}, func() {
 		s.pageFirstRun()
-		return
-	}
+	}, func() {
+		s.pageDeployTabs(tab)
+	})
+}
+
+// pageDeployTabs 是有仓库时的部署页：标签栏加当前 tab 的内容。
+func (s *Shell) pageDeployTabs(tab string) {
 	chosen := 0
 	labels := make([]string, len(deployTabs))
 	for i, t := range deployTabs {

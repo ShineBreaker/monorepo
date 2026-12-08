@@ -172,6 +172,14 @@ func New(src Source) *Shell {
 		}})
 		sh.jobOpen.Set(true)
 	}
+	// GUIX_CENTER_SNIPPET 预开代码片段对话框（值是集合 ID），与上面同族。
+	if coll := os.Getenv("GUIX_CENTER_SNIPPET"); coll != "" {
+		sh.openSnippet(coll, coll)
+	}
+	// GUIX_CENTER_CLASSIFY 预开批量登记对话框，与 OpenRegisterDialog 等价。
+	if os.Getenv("GUIX_CENTER_CLASSIFY") != "" {
+		sh.OpenRegisterDialog()
+	}
 	return sh
 }
 

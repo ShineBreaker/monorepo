@@ -1142,7 +1142,7 @@ func (s *Shell) packageGrid(col Collection) {
 // packageCard 是网格里的一张卡片。
 func (s *Shell) packageCard(col Collection, it Item) {
 	hov := s.config.hoverFlag(col.ID + "#p" + itoa(it.Index))
-	cardBox := ui.Box().Style(style.Grow(1), style.Margin(4), style.Radius(cardRadius), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+	cardBox := ui.Box().Style(style.Width(style.Fill), style.Margin(4), style.Radius(cardRadius), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 	cardBox.OnHover(func(in bool) { hov.Set(in) })
 	cardBox.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 12, 6, 12), style.Gap(4)).Children(func() {
@@ -2232,52 +2232,56 @@ func (s *Shell) pagePlugin(id string) {
 		emptyState(iconAlert(), locales.PluginEmpty(), locales.PluginEmptyHint())
 		return
 	}
-	var st PluginState
-	found := false
-	for _, cand := range ps.Plugins() {
-		if cand.Plugin.ID == id {
-			st, found = cand, true
-			break
-		}
-	}
-	if !found {
-		emptyState(iconAlert(), locales.PageNotFound(), "")
-		return
-	}
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			reason := st.Plugin.Err
-			if st.State.Err != "" {
-				reason = st.State.Err
-			}
-			if reason != "" {
-				card(locales.PluginScanFailed(), st.Plugin.Title.Text(id), func() {
-					for _, line := range strings.Split(reason, " | ") {
-						ui.Text(line).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			// 插件扫描是异步的，动作又会触发重扫：整页随数据版本重枚举，
+			// 不能挂载一次定终身。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				var st PluginState
+				found := false
+				for _, cand := range ps.Plugins() {
+					if cand.Plugin.ID == id {
+						st, found = cand, true
+						break
 					}
-					textButton(locales.PluginRescan()).OnClick(func() {
-						if a := s.act(); a != nil {
-							a.Refresh()
+				}
+				if !found {
+					emptyState(iconAlert(), locales.PageNotFound(), "")
+					return
+				}
+				reason := st.Plugin.Err
+				if st.State.Err != "" {
+					reason = st.State.Err
+				}
+				if reason != "" {
+					card(locales.PluginScanFailed(), st.Plugin.Title.Text(id), func() {
+						for _, line := range strings.Split(reason, " | ") {
+							ui.Text(line).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						}
+						textButton(locales.PluginRescan()).OnClick(func() {
+							if a := s.act(); a != nil {
+								a.Refresh()
+							}
+						})
+					})
+					return
+				}
+				for _, note := range st.State.Report.Notices {
+					chip(note.Level+": "+note.Text, pluginTone(note.Level))
+				}
+				for _, sec := range st.State.Report.Sections {
+					section := sec
+					card(orDefault(section.Title, section.ID), "", func() {
+						for _, row := range section.Rows {
+							s.pluginRow(st.Plugin.ID, row)
 						}
 					})
-				})
-				ui.Column().Style(style.Height(20))
-				return
-			}
-			for _, note := range st.State.Report.Notices {
-				chip(note.Level+": "+note.Text, pluginTone(note.Level))
-			}
-			for _, sec := range st.State.Report.Sections {
-				section := sec
-				card(orDefault(section.Title, section.ID), "", func() {
-					for _, row := range section.Rows {
-						s.pluginRow(st.Plugin.ID, row)
-					}
-				})
-			}
-			if len(st.State.Report.Sections) == 0 {
-				emptyState(iconBox(), locales.PluginEmpty(), locales.PluginEmptyHint())
-			}
+				}
+				if len(st.State.Report.Sections) == 0 {
+					emptyState(iconBox(), locales.PluginEmpty(), locales.PluginEmptyHint())
+				}
+			})
 			ui.Column().Style(style.Height(20))
 		})
 	})
@@ -2342,22 +2346,26 @@ func (s *Shell) pageSection(id string) {
 	if !ok {
 		return
 	}
-	fields := sec.SectionFields(id)
-	collections := sec.SectionCollections(id)
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			for _, f := range fields {
-				title, doc := f.Title, f.Doc
-				card(title, doc, func() {
-					s.fieldEditor(f)
-				})
-			}
-			for _, col := range collections {
-				s.collectionCard(col, "section")
-			}
-			if len(fields) == 0 && len(collections) == 0 {
-				emptyState(iconConfig(), locales.NoFields(), locales.NoFieldsHint())
-			}
+			// 板块内容随数据版本重枚举：模型重载或说明书变化后要重画。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				fields := sec.SectionFields(id)
+				collections := sec.SectionCollections(id)
+				for _, f := range fields {
+					title, doc := f.Title, f.Doc
+					card(title, doc, func() {
+						s.fieldEditor(f)
+					})
+				}
+				for _, col := range collections {
+					s.collectionCard(col, "section")
+				}
+				if len(fields) == 0 && len(collections) == 0 {
+					emptyState(iconConfig(), locales.NoFields(), locales.NoFieldsHint())
+				}
+			})
 			ui.Column().Style(style.Height(20))
 		})
 	})
@@ -2456,7 +2464,11 @@ func (s *Shell) appendEditor(f Field) {
 // sortMenuButton 是集合头部的排序入口：弹出菜单选排序方式与方向，
 // 选择立即写回。排序只在组内进行，横幅钉住边界不动。
 func (s *Shell) sortMenuButton(col Collection) {
-	ui.Button(locales.ActionSort()).PopoverMenuButton(func(m *ui.Menu) {
+	btn := ui.Button(locales.ActionSort())
+	btn.Children(func() {
+		ui.Icon(iconChevron()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+	})
+	btn.PopoverMenuButton(func(m *ui.Menu) {
 		a := s.act()
 		if a == nil {
 			return
