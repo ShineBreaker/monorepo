@@ -5,6 +5,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,14 +21,34 @@ type defineSnippet struct {
 	start  int
 }
 
+// text is the snippet: the define verbatim from its doc comment block to its
+// closing parenthesis, the blank lines after it cut to one newline.
+func (s defineSnippet) text() string {
+	return strings.TrimRight(string(s.file.Data[s.start:s.target.End]), "\n") + "\n"
+}
+
 // SourceSnippet 返回一个集合的「相关代码片段」：生成它的顶层 define 原文，
 // 连同 define 上方紧邻的文档注释块（连续的独立 ;; 行）。
 // 集合没有 define（环境级视图）时退化为值节点本身。
+// collID 不是集合而是「文件#define」时，取该文件里这个顶层 define（包变量、
+// 辅助函数、%system 这类非集合），要求它在文件内唯一。
 func (m *Model) SourceSnippet(collID string) (string, error) {
 	col, err := m.collection(collID)
+	if err == nil {
+		return m.collectionSnippet(col)
+	}
+	if !errors.Is(err, errs.ErrNotFound) {
+		return "", err
+	}
+	_, _, loc, err := m.fileDefineSnippet(collID)
 	if err != nil {
 		return "", err
 	}
+	return loc.text(), nil
+}
+
+// collectionSnippet is SourceSnippet for a collection the model knows.
+func (m *Model) collectionSnippet(col *Collection) (string, error) {
 	f := m.Files[col.File]
 	if f == nil || f.Src == nil {
 		return "", errs.ErrNotFound
@@ -42,35 +63,74 @@ func (m *Model) SourceSnippet(collID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(string(loc.file.Data[loc.start:loc.target.End]), "\n") + "\n", nil
+	return loc.text(), nil
 }
 
 // replaceSnippet replaces the whole source of the collection's define, the
 // absorbed doc comment block included, with text. The text must be exactly
 // one top-level define with the same name: a rename or a broken shape never
-// reaches the file.
+// reaches the file. A "file#define" that is not a collection is edited the
+// same way.
 func (m *Model) replaceSnippet(collID, text string) ([]Change, error) {
-	col, err := m.collection(collID)
+	file, define, loc, err := m.editableDefine(collID)
 	if err != nil {
 		return nil, err
-	}
-	if col.Define == "" {
-		return nil, fmt.Errorf("%s 没有顶层 define，不能整段替换: %w", collID, errs.ErrUnsupportedShape)
 	}
 	body := strings.Trim(text, "\n")
-	if err := validateSnapshot(body, col.Define); err != nil {
-		return nil, err
-	}
-	loc, err := m.locateDefineSnippet(col)
-	if err != nil {
+	if err := validateSnapshot(body, define); err != nil {
 		return nil, err
 	}
 	updated := sexp.Replace(loc.file.Data, loc.start, loc.target.End, []byte(body))
-	change, err := m.change(col.File, updated, "替换代码片段 "+col.Define, col.ID)
+	change, err := m.change(file, updated, "替换代码片段 "+define, collID)
 	if err != nil {
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// editableDefine resolves the define a whole-define edit addresses: a
+// collection's own define, or "file#define" naming any other top-level define
+// of a managed file. A collection without a define is ErrUnsupportedShape.
+// The returned file is where the change goes.
+func (m *Model) editableDefine(id string) (file, define string, loc defineSnippet, err error) {
+	col, cerr := m.collection(id)
+	if cerr == nil {
+		if col.Define == "" {
+			return "", "", defineSnippet{}, fmt.Errorf("%s 没有顶层 define，不能整段替换: %w", id, errs.ErrUnsupportedShape)
+		}
+		loc, err := m.locateDefineSnippet(col)
+		return col.File, col.Define, loc, err
+	}
+	if !errors.Is(cerr, errs.ErrNotFound) {
+		return "", "", defineSnippet{}, cerr
+	}
+	file, define, loc, err = m.fileDefineSnippet(id)
+	return file, define, loc, err
+}
+
+// fileDefineSnippet finds the top-level define that "file#define" names in a
+// managed file: a package variable, a helper or %system, none of them a
+// collection. The define must be unique in its file.
+func (m *Model) fileDefineSnippet(id string) (file, define string, loc defineSnippet, err error) {
+	file, define, ok := splitFileDefine(id)
+	if !ok {
+		return "", "", defineSnippet{}, fmt.Errorf("%s: %w", id, errs.ErrNotFound)
+	}
+	loc, err = locateDefineInFile(m.Files[file], define)
+	if err != nil {
+		return "", "", defineSnippet{}, err
+	}
+	return file, define, loc, nil
+}
+
+// splitFileDefine splits "file#define" on the last '#'. An id with no
+// file or no define before and after it is not a target.
+func splitFileDefine(id string) (file, define string, ok bool) {
+	i := strings.LastIndexByte(id, '#')
+	if i <= 0 || i == len(id)-1 {
+		return "", "", false
+	}
+	return id[:i], id[i+1:], true
 }
 
 // SnippetDefineName parses an edited snippet and returns the name of its
@@ -113,18 +173,25 @@ func validateSnapshot(text, define string) error {
 // locateDefineSnippet finds the collection's define and the start of the
 // doc comment block absorbed above it.
 func (m *Model) locateDefineSnippet(col *Collection) (defineSnippet, error) {
-	f := m.Files[col.File]
+	return locateDefineInFile(m.Files[col.File], col.Define)
+}
+
+// locateDefineInFile finds the one top-level define named defineName in f and
+// the start of the doc comment block absorbed above it: the contiguous
+// standalone ;; lines. No such define is ErrNotFound, several are
+// ErrUnsupportedShape.
+func locateDefineInFile(f *File, defineName string) (defineSnippet, error) {
 	if f == nil || f.Src == nil {
 		return defineSnippet{}, errs.ErrNotFound
 	}
 	root := f.Src.Root
 	var target *sexp.Node
 	for _, form := range root.Forms() {
-		if name, ok := form.DefineName(); !ok || name != col.Define {
+		if name, ok := form.DefineName(); !ok || name != defineName {
 			continue
 		}
 		if target != nil {
-			return defineSnippet{}, fmt.Errorf("定义 %s 不唯一: %w", col.Define, errs.ErrUnsupportedShape)
+			return defineSnippet{}, fmt.Errorf("定义 %s 不唯一: %w", defineName, errs.ErrUnsupportedShape)
 		}
 		target = form
 	}
@@ -183,4 +250,126 @@ func (m *Model) replaceFieldSnippet(fieldID, text string) ([]Change, error) {
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// ScanDefines lists every top-level define of a Scheme file in source order
+// with 1-based lines, whatever file it is: the browser scrolls to one. A
+// file that does not parse has no defines.
+func ScanDefines(relPath string, data []byte) []DefineLocation {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return nil
+	}
+	return definesOfSource(relPath, src)
+}
+
+// definesOfSource is ScanDefines on a parsed file.
+func definesOfSource(relPath string, src *sexp.Source) []DefineLocation {
+	if src == nil {
+		return nil
+	}
+	var locs []DefineLocation
+	for _, form := range src.Root.Forms() {
+		if name, ok := form.DefineName(); ok {
+			locs = append(locs, locationOf(relPath, name, form, src))
+		}
+	}
+	return locs
+}
+
+func (m *Model) fileDefines(relPath string) []DefineLocation {
+	if m == nil {
+		return nil
+	}
+	return definesOfSource(relPath, m.source(relPath))
+}
+
+func (m *Model) locateDefine(name string) (DefineLocation, bool) {
+	if m == nil || name == "" {
+		return DefineLocation{}, false
+	}
+	var loc DefineLocation
+	found := false
+	for _, rel := range m.LoadOrder {
+		src := m.source(rel)
+		if src == nil {
+			continue
+		}
+		for _, form := range src.Root.Forms() {
+			if got, ok := form.DefineName(); ok && got == name {
+				loc = locationOf(rel, name, form, src)
+				found = true
+			}
+		}
+	}
+	return loc, found
+}
+
+func (m *Model) locateCollection(collID string) (DefineLocation, bool) {
+	if m == nil {
+		return DefineLocation{}, false
+	}
+	col, err := m.collection(collID)
+	if err == nil {
+		src := m.source(col.File)
+		if src == nil {
+			return DefineLocation{}, false
+		}
+		if col.Define == "" {
+			if col.Node == nil {
+				return DefineLocation{}, false
+			}
+			return locationOf(col.File, "", col.Node, src), true
+		}
+		loc, err := locateDefineInFile(m.Files[col.File], col.Define)
+		if err != nil {
+			return DefineLocation{}, false
+		}
+		return locationOf(col.File, col.Define, loc.target, src), true
+	}
+	if !errors.Is(err, errs.ErrNotFound) {
+		return DefineLocation{}, false
+	}
+	file, define, loc, err := m.fileDefineSnippet(collID)
+	if err != nil {
+		return DefineLocation{}, false
+	}
+	return locationOf(file, define, loc.target, loc.file.Src), true
+}
+
+func (m *Model) locateField(fieldID string) (DefineLocation, bool) {
+	if m == nil {
+		return DefineLocation{}, false
+	}
+	f, err := m.field(fieldID)
+	if err != nil || f.Node == nil {
+		return DefineLocation{}, false
+	}
+	src := m.source(f.File)
+	if src == nil {
+		return DefineLocation{}, false
+	}
+	return locationOf(f.File, "", f.Node, src), true
+}
+
+// source is the parsed form of a managed file, nil when it was not loaded or
+// did not parse.
+func (m *Model) source(relPath string) *sexp.Source {
+	if f := m.Files[relPath]; f != nil {
+		return f.Src
+	}
+	return nil
+}
+
+// locationOf is the 1-based line span of node in src. EndLine is the line of
+// the node's last byte, so a closing parenthesis on its own line counts
+// and nothing past it does.
+func locationOf(relPath, name string, node *sexp.Node, src *sexp.Source) DefineLocation {
+	last := node.End
+	if last > node.Start {
+		last--
+	}
+	line, _ := src.LineCol(node.Start)
+	endLine, _ := src.LineCol(last)
+	return DefineLocation{File: relPath, Define: name, Line: line, EndLine: endLine, Start: node.Start, End: node.End}
 }

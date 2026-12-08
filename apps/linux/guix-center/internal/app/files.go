@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
@@ -60,8 +61,24 @@ func (a *App) SourceFiles() []string {
 }
 
 // SourceFile reads one regular file of the open repository and names the
-// collection definitions the snippet editor can write there.
+// top-level defines the snippet editor can write there, in source order:
+// collections and any other define alike.
 func (a *App) SourceFile(path string) (string, []string, error) {
+	text, locs, err := a.SourceFileLocations(path)
+	if err != nil {
+		return "", nil, err
+	}
+	var defines []string
+	for _, loc := range locs {
+		defines = append(defines, loc.Define)
+	}
+	return text, defines, nil
+}
+
+// SourceFileLocations is SourceFile with every top-level define's exact
+// 1-based line span, so the browser can scroll to the one the user picked.
+// It works on any .scm file of the repository, loaded by the model or not.
+func (a *App) SourceFileLocations(path string) (string, []config.DefineLocation, error) {
 	m := a.Model()
 	if m == nil || !fs.ValidPath(path) {
 		return "", nil, errs.ErrNotFound
@@ -82,12 +99,22 @@ func (a *App) SourceFile(path string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	var defines []string
-	for _, col := range m.Collections {
-		if col.File == path && col.Define != "" {
-			defines = append(defines, col.Define)
-		}
-	}
-	slices.Sort(defines)
-	return string(data), slices.Compact(defines), nil
+	return string(data), config.ScanDefines(path, data), nil
+}
+
+// LocateDefine finds where a symbol is defined at top level across the
+// managed files; it is config.Model.LocateDefine on the open model.
+func (a *App) LocateDefine(name string) (config.DefineLocation, bool) {
+	return a.Model().LocateDefine(name)
+}
+
+// LocateCollection finds a collection's, or a "file#define" target's, source
+// span on the open model.
+func (a *App) LocateCollection(collID string) (config.DefineLocation, bool) {
+	return a.Model().LocateCollection(collID)
+}
+
+// LocateField finds a field's value node in the source on the open model.
+func (a *App) LocateField(fieldID string) (config.DefineLocation, bool) {
+	return a.Model().LocateField(fieldID)
 }

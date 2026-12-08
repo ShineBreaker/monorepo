@@ -559,9 +559,10 @@ func (a *App) FormatFiles() ([]string, error) {
 
 // ReplaceSnippetRenaming 用编辑后的 define 替换集合源码；片段里的 define
 // 名与原名不同时先经 RenameDefine 改名并同步重写所有引用，再替换 define
-// 本体，两步各入历史。调用方负责在改名前向用户确认——改名会跨文件重写
-// 引用，不是单点编辑。新名冲突或非法时 rename 的校验在 config 层失败关闭，
-// 写入不发生。
+// 本体，两步各入历史。collID 是集合 id 或「文件#define」（包变量、辅助
+// 函数、%system 这类非集合），两者走同一套流程。调用方负责在改名前向用户
+// 确认：改名会跨文件重写引用，不是单点编辑。新名冲突或非法时 rename 的
+// 校验在 config 层失败关闭，写入不发生。
 func (a *App) ReplaceSnippetRenaming(collID, text string) error {
 	a.repoMu.Lock()
 	defer a.repoMu.Unlock()
@@ -569,16 +570,16 @@ func (a *App) ReplaceSnippetRenaming(collID, text string) error {
 	if m == nil {
 		return errs.ErrNotFound
 	}
-	col, err := m.Collection(collID)
-	if err != nil {
-		return err
+	loc, ok := m.LocateCollection(collID)
+	if !ok {
+		return fmt.Errorf("%s: %w", collID, errs.ErrNotFound)
 	}
 	newName, err := config.SnippetDefineName(text)
 	if err != nil {
 		return err
 	}
-	if newName != col.Define {
-		changes, err := m.RenameDefine(col.File, col.Define, newName)
+	if newName != loc.Define {
+		changes, err := m.RenameDefine(loc.File, loc.Define, newName)
 		if err != nil {
 			return err
 		}
@@ -589,7 +590,7 @@ func (a *App) ReplaceSnippetRenaming(collID, text string) error {
 		if m == nil {
 			return errs.ErrNotFound
 		}
-		collID = col.File + "#" + newName
+		collID = loc.File + "#" + newName
 	}
 	changes, err := m.ReplaceSnippet(collID, text)
 	if err != nil {

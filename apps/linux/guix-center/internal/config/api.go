@@ -979,6 +979,10 @@ func (m *Model) SetServiceConfigString(collID string, index, item int, value str
 // The change goes through the same whole-file Change pipeline as every other
 // edit; the file's balance and sha256 are checked when it is written. A
 // collection without a define is ErrUnsupportedShape.
+//
+// collID is a collection id or "file#define" naming any other top-level
+// define of a managed file (a package variable, a helper, %system); the
+// define must be unique in its file.
 func (m *Model) ReplaceSnippet(collID, text string) ([]Change, error) {
 	return m.replaceSnippet(collID, text)
 }
@@ -992,6 +996,46 @@ func (m *Model) ReplaceSnippet(collID, text string) ([]Change, error) {
 // pipeline like every other edit.
 func (m *Model) ReplaceFieldSnippet(fieldID, text string) ([]Change, error) {
 	return m.replaceFieldSnippet(fieldID, text)
+}
+
+// DefineLocation locates a top-level define, collection, or field in a
+// repository file.
+// Line and EndLine are 1-based inclusive line numbers; Start and End are byte
+// offsets of the form itself, End exclusive: a define's doc comment block
+// sits above Line, a field's node is its value.
+type DefineLocation struct {
+	File    string
+	Define  string // the define's name, "" for a field or a collection without a define
+	Line    int
+	EndLine int
+	Start   int
+	End     int
+}
+
+// FileDefines lists every top-level define in relPath in source order with
+// 1-based lines. A file the model did not load, or could not parse, has none.
+func (m *Model) FileDefines(relPath string) []DefineLocation {
+	return m.fileDefines(relPath)
+}
+
+// LocateDefine searches managed files for a top-level (define name ...) or
+// (define-public name ...). Later files of the load order and later forms
+// win, as they do in Resolve, so the location is the define in effect.
+func (m *Model) LocateDefine(name string) (DefineLocation, bool) {
+	return m.locateDefine(name)
+}
+
+// LocateCollection returns the source file and 1-based line span of a
+// collection's define, of the node a collection without a define shows, or
+// of the "file#define" target a snippet edit addresses.
+func (m *Model) LocateCollection(collID string) (DefineLocation, bool) {
+	return m.locateCollection(collID)
+}
+
+// LocateField returns the source file and 1-based line span of a field's
+// value node.
+func (m *Model) LocateField(fieldID string) (DefineLocation, bool) {
+	return m.locateField(fieldID)
 }
 
 // AddFileSystem inserts a minimal (file-system …) record at the collection's
