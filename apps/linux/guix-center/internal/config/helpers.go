@@ -344,3 +344,29 @@ func numberField(n *sexp.Node, field string) int {
 	}
 	return v
 }
+
+// isChannelTailList 识别 (cons* (channel …) … %default-channels) 这类
+// 频道表：(channel …) 之外只剩 % 前缀的频道引用符号。cons* 是 Guix
+// 频道文件的标准写法，尾巴是引用不是数据条目。
+func isChannelTailList(list *sexp.Node, items []*sexp.Node) bool {
+	if len(items) == 0 {
+		return false
+	}
+	switch list.Head() {
+	case "cons*", "append", "list", "list*", "cons":
+	default:
+		return false
+	}
+	channels, refs := 0, 0
+	for _, item := range items {
+		switch {
+		case isChannelForm(item):
+			channels++
+		case item.Kind == sexp.Symbol && strings.HasPrefix(item.Text, "%"):
+			refs++
+		default:
+			return false
+		}
+	}
+	return channels > 0 && refs > 0
+}

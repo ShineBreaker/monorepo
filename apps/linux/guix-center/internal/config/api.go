@@ -552,6 +552,12 @@ type Channel struct {
 	Node         *sexp.Node
 }
 
+// ChannelName reads the name of one (channel …) form: an explicit
+// (name 'x) first, and a nameless declaration inheriting the default
+// channels counts as guix. Model inference and the partial-update
+// synthesis share this one recognition, so the two never drift apart.
+func ChannelName(n *sexp.Node) string { return channelName(n) }
+
 // File is a loaded file.
 type File struct {
 	Path    string

@@ -715,7 +715,7 @@ func findChannelList(n *sexp.Node) *sexp.Node {
 		return nil
 	}
 	items := dataNodes(list)
-	if allKind(items, isChannelForm) {
+	if allKind(items, isChannelForm) || isChannelTailList(list, items) {
 		return list
 	}
 	for _, item := range items {
@@ -726,15 +726,53 @@ func findChannelList(n *sexp.Node) *sexp.Node {
 	return nil
 }
 
+// channelName 是 (channel …) 的名字：显式 (name 'x) 直读，没有名字
+// 但 (inherit (car %default-channels)) 的继承声明按 Guix 惯例是 guix。
+// 模型推理与部分更新合成共用这一处识别，两处口径不会漂移。
+func channelName(n *sexp.Node) string {
+	if name := stringField(n, "name"); name != "" {
+		return name
+	}
+	if inheritsDefaultChannels(n) {
+		return "guix"
+	}
+	return ""
+}
+
 func channelOf(n *sexp.Node) Channel {
 	ch := Channel{
-		Name:         stringField(n, "name"),
+		Name:         channelName(n),
 		URL:          stringField(n, "url"),
 		Branch:       stringField(n, "branch"),
 		Introduction: channelIntroduction(n),
 		Node:         n,
 	}
 	return ch
+}
+
+// inheritsDefaultChannels 识别 (channel (inherit (car %default-channels)) …)
+// 这类继承默认 guix 频道、不给显式名字的声明。
+func inheritsDefaultChannels(n *sexp.Node) bool {
+	inherit := n.Find("inherit")
+	if inherit == nil {
+		return false
+	}
+	found := false
+	var walk func(node *sexp.Node)
+	walk = func(node *sexp.Node) {
+		if node == nil || found {
+			return
+		}
+		if node.Kind == sexp.Symbol && node.Text == "%default-channels" {
+			found = true
+			return
+		}
+		for _, child := range node.Children {
+			walk(child)
+		}
+	}
+	walk(inherit)
+	return found
 }
 
 func channelIntroduction(n *sexp.Node) string {

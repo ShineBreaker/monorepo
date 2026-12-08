@@ -100,7 +100,7 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 | 系统字段里 `(list a b …)` / `'(a b …)` 且元素全是符号，如 `(firmware (list linux-firmware))` | **符号清单** | 字段名 | 按行编辑每个符号，渲染回 `(list a b …)` |
 | 字段值是 `(append …)`、`(cons …)` 或 `(cons* …)` | **复合值** | 字段名 | 拒绝整体替换（`ErrUnsupportedShape`）；每个 `(list …)` 参数是一个锚定列表，可插入、删除条目；`%default-x` 这类引用只读 |
 | `(users (cons* (user-account …) …))` | **用户账户** | 用户名 | 补充组多选、shell |
-| `(channel (name …) (url …) …)` 列表（频道文件） | **频道** | 频道名 | 增（用目录给的片段）删 |
+| `(channel (name …) (url …) …)` 列表（频道文件；`(cons* (channel …) … %default-channels)` 这类 `%` 符号尾巴的形状同样认） | **频道** | 频道名 | 增（用目录给的片段）删 |
 | `(use-modules …)` | **导入** | 无 | 添加服务时自动补齐、去重 |
 | `(service <type>-service-type (<type>-configuration (field …) …))` | **服务的字段** | 字段名 | 替换已有值；缺失字段插入记录；记录缺失时创建 |
 | 服务条目的配置值是引号 alist `'(("K" . "V") …)`，或 `(append '(alist1) '(alist2) …)` | **服务配置键值对** | 服务条目 | 逐对编辑，值按原类型写回；跨所有分片查重复键；计算值只读 |

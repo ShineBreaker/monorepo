@@ -645,3 +645,59 @@ func TestLoadIgnoresDataAndMalformedCalls(t *testing.T) {
 		t.Fatalf("inserted load: %s (%v)", withLoad, err)
 	}
 }
+
+// TestLoadChannelShapes 真实频道文件的两种惯用形状：
+// (cons* (channel …) %default-channels) 与继承默认频道的 guix 声明。
+func TestLoadChannelShapes(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		want []string // 期望识别出的频道名
+	}{
+		{
+			name: "cons* with default tail",
+			file: `(cons* (channel (name 'nonguix) (url "https://gitlab.com/nonguix/nonguix")) %default-channels)
+`,
+			want: []string{"nonguix"},
+		},
+		{
+			name: "inherited guix declaration",
+			file: `(append (list (channel
+                          (inherit (car %default-channels))
+                          (branch "master"))
+                        (channel
+                          (name 'bluebox)
+                          (url "https://codeberg.org/lapislazuli/bluebox")))
+                  %default-channels)
+`,
+			want: []string{"guix", "bluebox"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, "config.scm"), "(use-modules (gnu))\n")
+			writeTestFile(t, filepath.Join(dir, "channels.scm"), test.file)
+			repo, err := Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := Load(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, ch := range m.Channels {
+				got = append(got, ch.Name)
+			}
+			if len(got) != len(test.want) {
+				t.Fatalf("channels = %v, want %v", got, test.want)
+			}
+			for i, name := range test.want {
+				if got[i] != name {
+					t.Errorf("channels[%d] = %q, want %q", i, got[i], name)
+				}
+			}
+		})
+	}
+}
