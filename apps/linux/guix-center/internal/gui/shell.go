@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/guixdoc"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -46,6 +47,7 @@ type Shell struct {
 	deploy           deployState
 	config           configState
 	git              gitState
+	docs             docsState
 	semCache         semCache
 	diff             *editor.DiffState
 	diffOld, diffNew string
@@ -143,6 +145,7 @@ func New(src Source) *Shell {
 		config:           defaultConfigState(),
 		deploy:           newDeployState(),
 		git:              newGitState(),
+		docs:             newDocsState(),
 		debug:            debugOn(),
 		search:           ui.NewSignal(""),
 		palette:          pal,
@@ -201,64 +204,74 @@ func (s *Shell) View() {
 	root.OnShortcut(ui.Ctrl, ui.KeyK, func() {
 		s.palette.Open.Set(!s.palette.Open.Peek())
 	})
+	root.OnShortcut(0, ui.KeyF1, func() {
+		s.toggleDocDrawer()
+	})
 	root.Children(func() {
 		s.sidebar()
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
 			s.statusBar()
 			s.eventErrBanner()
 			s.actionErrBanner()
-			ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-				s.router.View(func(r *ui.Route) {
-					switch {
-					case r.Match("/deploy"):
-						r.Title(locales.NavDeploy())
-						s.pageDeploy("current")
-					case r.Match("/deploy/history"):
-						r.Title(locales.TabHistory())
-						s.pageDeploy("history")
-					case r.Match("/deploy/channels"):
-						r.Title(locales.TabChannels())
-						s.pageDeploy("channels")
-					case r.Match("/deploy/maintenance"):
-						r.Title(locales.TabMaintenance())
-						s.pageDeploy("maintenance")
-					case r.Match("/config/software"):
-						r.Title(locales.NavSoftware())
-						s.pageSoftware()
-					case r.Match("/config/services"):
-						r.Title(locales.NavServices())
-						s.pageServices()
-					case r.Match("/config/system"):
-						r.Title(locales.NavSystem())
-						s.pageFields("system")
-					case r.Match("/config/network"):
-						r.Title(locales.NavNetwork())
-						s.pageFields("network")
-					case r.Match("/config/desktop"):
-						r.Title(locales.NavDesktop())
-						s.pageFields("desktop")
-					case r.Match("/section/{id}"):
-						r.Title("板块")
-						s.pageSection(r.Param("id"))
-					case r.Match("/plugin/{id}"):
-						r.Title(s.pluginTitle(r.Param("id")))
-						s.pagePlugin(r.Param("id"))
-					case r.Match("/config/files"):
-						r.Title(locales.NavFiles())
-						s.pageFiles()
-					case r.Match("/docs"):
-						r.Title("Guix 手册")
-						s.pageDocsStub()
-					case r.Match("/debug"):
-						r.Title("调试")
-						s.pageDebug()
-					case r.Match("/settings"):
-						r.Title(locales.NavSettings())
-						s.pageSettings()
-					default:
-						r.Title(locales.AppName())
-						emptyState(iconAlert(), locales.PageNotFound(), "")
-					}
+			ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+					s.router.View(func(r *ui.Route) {
+						switch {
+						case r.Match("/deploy"):
+							r.Title(locales.NavDeploy())
+							s.pageDeploy("current")
+						case r.Match("/deploy/history"):
+							r.Title(locales.TabHistory())
+							s.pageDeploy("history")
+						case r.Match("/deploy/channels"):
+							r.Title(locales.TabChannels())
+							s.pageDeploy("channels")
+						case r.Match("/deploy/maintenance"):
+							r.Title(locales.TabMaintenance())
+							s.pageDeploy("maintenance")
+						case r.Match("/config/software"):
+							r.Title(locales.NavSoftware())
+							s.pageSoftware()
+						case r.Match("/config/services"):
+							r.Title(locales.NavServices())
+							s.pageServices()
+						case r.Match("/config/system"):
+							r.Title(locales.NavSystem())
+							s.pageFields("system")
+						case r.Match("/config/network"):
+							r.Title(locales.NavNetwork())
+							s.pageFields("network")
+						case r.Match("/config/desktop"):
+							r.Title(locales.NavDesktop())
+							s.pageFields("desktop")
+						case r.Match("/section/{id}"):
+							r.Title("板块")
+							s.pageSection(r.Param("id"))
+						case r.Match("/plugin/{id}"):
+							r.Title(s.pluginTitle(r.Param("id")))
+							s.pagePlugin(r.Param("id"))
+						case r.Match("/config/files"):
+							r.Title(locales.NavFiles())
+							s.pageFiles()
+						case r.Match("/docs"):
+							r.Title("Guix 手册")
+							s.pageDocs()
+						case r.Match("/debug"):
+							r.Title("调试")
+							s.pageDebug()
+						case r.Match("/settings"):
+							r.Title(locales.NavSettings())
+							s.pageSettings()
+						default:
+							r.Title(locales.AppName())
+							emptyState(iconAlert(), locales.PageNotFound(), "")
+						}
+					})
+				})
+				ui.Show(func() bool {
+					return s.docs.drawerOpen.Get() && s.router.Path() != "/docs"
+				}, func() {
+					s.docDrawer()
 				})
 			})
 			ui.Show(func() bool { return s.currentJob() != nil }, func() {
@@ -492,20 +505,11 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 	})
 }
 
-// pageDocsStub 是文档阅读页的占位，接入 guixdoc 引擎后替换为完整阅读中心。
-func (s *Shell) pageDocsStub() {
-	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			pageHeader("Guix 手册", "离线查阅 GNU Guix 官方参考手册与实用食谱。", nil)
-			emptyState(iconBook(), "正在准备文档索引", "")
-		})
-	})
-}
-
 // commandPalette 挂载全局搜索命令面板（Ctrl+K 与侧栏搜索入口共享）。
 func (s *Shell) commandPalette() {
 	items := func() []command.Item {
 		_ = s.srcRev.Get()
+		q := strings.TrimSpace(s.palette.Query.Get())
 		out := []command.Item{
 			{ID: "nav:/deploy", Title: locales.NavDeploy(), Detail: "部署总览与最近作业", Keywords: "deploy overview apply rebuild 部署 当前 应用"},
 			{ID: "nav:/deploy/history", Title: locales.TabHistory(), Detail: "编辑快照与系统/Home 世代对比回滚", Keywords: "history generation rollback snapshot 历史 世代 回滚"},
@@ -586,6 +590,27 @@ func (s *Shell) commandPalette() {
 				Keywords: "file scm 源码 " + path,
 			})
 		}
+		if s.docs.lib != nil && s.docs.lib.Available() {
+			lang := s.preferredDocLang()
+			for _, g := range s.docs.lib.QuickGuides(lang) {
+				add(command.Item{
+					ID:       "doc:" + g.Manual + "|" + g.NodeName + "|",
+					Title:    "手册 · " + g.Title,
+					Detail:   g.Summary,
+					Keywords: "guix docs guide 手册 新手 " + g.NodeName + " " + g.FallbackEn,
+				})
+			}
+			if len([]rune(q)) >= 2 {
+				for _, hit := range s.docs.lib.Search(lang, q, 8) {
+					add(command.Item{
+						ID:       "doc:" + hit.Manual + "|" + hit.NodeName + "|" + hit.Anchor,
+						Title:    orDefault(hit.Title, hit.NodeName),
+						Detail:   manualDisplayName(hit.Manual) + " · " + matchKindLabel(hit.MatchKind) + " · " + hit.Snippet,
+						Keywords: q + " " + hit.NodeName + " " + hit.Title,
+					})
+				}
+			}
+		}
 		return out
 	}
 	command.Palette(s.palette, items, func(id string) {
@@ -615,10 +640,15 @@ func (s *Shell) commandPalette() {
 			}
 		case strings.HasPrefix(id, "file:"):
 			path := strings.TrimPrefix(id, "file:")
-			s.config.fileRepo = s.src.Overview().RepoPath
-			s.git.selectedPath = ""
-			s.selectSourceFile(path)
-			s.router.Push("/config/files")
+			s.openFileAtLine(path, 0)
+		case strings.HasPrefix(id, "doc:"):
+			rest := strings.TrimPrefix(id, "doc:")
+			parts := strings.SplitN(rest, "|", 3)
+			if len(parts) == 3 {
+				s.openDocNode(parts[0], parts[1], parts[2], true)
+			} else {
+				s.openDocNode(guixdoc.ManualGuix, "Top", "", false)
+			}
 		}
 	})
 }
@@ -679,7 +709,7 @@ func (s *Shell) statusBar() {
 				})
 			}
 			iconTextButton(iconBook, "手册", func() {
-				s.router.Push("/docs")
+				s.toggleDocDrawer()
 			})
 			textButton(locales.ActionRefresh()).OnClick(func() {
 				s.refresh()

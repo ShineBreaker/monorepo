@@ -32,6 +32,7 @@ func main() {
 	selectRows := flag.String("select", "", "comma-separated service row keys to pre-check")
 	register := flag.Bool("register", false, "open the batch registration dialog")
 	classifyNew := flag.Bool("classify-new", false, "pre-select the new-domain classification target")
+	doc := flag.String("doc", "", "open the contextual doc drawer on this symbol or topic")
 	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
 	w := flag.Int("width", 1280, "window width in DIPs")
 	h := flag.Int("height", 860, "window height in DIPs")
@@ -67,6 +68,9 @@ func main() {
 	}
 	if *register {
 		shell.OpenRegisterDialog()
+	}
+	if *doc != "" {
+		shell.OpenDocDrawer(*doc)
 	}
 	tt := ui.NewTester(func() {
 		ui.Themed(gui.ThemeSignal()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {

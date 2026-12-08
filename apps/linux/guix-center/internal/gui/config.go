@@ -15,6 +15,7 @@ import (
 
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
+	"github.com/shinebreaker/guix-center/internal/guixdoc"
 	"github.com/shinebreaker/guix-center/internal/plugin"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -255,7 +256,7 @@ func (s *Shell) pageSoftware() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
 			pageHeader(locales.NavSoftware(), "搜索本地频道中的软件包，一键写入配置集合（仅修改配置，部署后生效）。", func() {
 				iconTextButton(iconBook, "软件包手册", func() {
-					s.router.Push("/docs")
+					s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
 				})
 			})
 			card(locales.GetApps(), locales.GetAppsHint(), func() {
@@ -334,7 +335,7 @@ func (s *Shell) pageServices() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
 			pageHeader(locales.NavServices(), "管理系统与 Home 后台服务，展开可编辑参数或勾选后批量归类。", func() {
 				iconTextButton(iconBook, "服务手册", func() {
-					s.router.Push("/docs")
+					s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
 				})
 			})
 			card(locales.AddService(), locales.AddServiceHint(), func() {
@@ -1367,6 +1368,12 @@ func (s *Shell) itemList(col Collection, kind string) {
 					if !it.On && isServiceKind(kind) {
 						chip(locales.ItemDisabled(), "warn")
 					}
+					if isServiceKind(kind) {
+						svcName := it.Text
+						iconTextButton(iconBook, "文档", func() {
+							s.openDocSymbol(svcName, true)
+						})
+					}
 					if isServiceKind(kind) && it.HasFields {
 						tonalButton(locales.ActionConfigure()).OnClick(func() {
 							if s.config.expandedService == rowKey {
@@ -1726,7 +1733,7 @@ func (s *Shell) pageFields(group string) {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
 			pageHeader(domainLabel(group), domainSubtitle(group), func() {
 				iconTextButton(iconBook, "配置手册", func() {
-					s.router.Push("/docs")
+					s.openDocForCurrentRoute(true)
 				})
 			})
 			// 空状态与内容都随数据版本重算：数据未到时页面不画内容。
@@ -1759,7 +1766,11 @@ func (s *Shell) pageFields(group string) {
 				prefGroup(domainLabel(group)+"设置", func() {
 					for i, f := range fields {
 						field := f
-						prefRow(i == len(fields)-1, field.Title, field.Doc, func() {
+						var onDoc func()
+						if sym := fieldDocSymbol(field); sym != "" {
+							onDoc = func() { s.openDocSymbol(sym, true) }
+						}
+						prefRowDoc(i == len(fields)-1, field.Title, field.Doc, onDoc, func() {
 							s.fieldEditor(field)
 						})
 					}

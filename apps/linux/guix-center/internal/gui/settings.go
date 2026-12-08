@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/guixdoc"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -328,9 +329,9 @@ func (s *Shell) pageFirstRun() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 				sectionTitle("3 分钟了解 Guix 核心概念")
 				ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
-					s.noviceConceptCard(iconFiles, "声明式配置", "系统与 Home 的软件、服务都写在 Scheme 文件里，在这里修改会精准写回源码。", "/docs")
-					s.noviceConceptCard(iconRadio, "频道与版本锁", "channels.scm 决定软件包来源，channel.lock 固定精确提交，保证每次构建可复现。", "/docs")
-					s.noviceConceptCard(iconClock, "世代与安全回滚", "每次部署都会生成新世代，同时保留旧世代与本地编辑快照，出错随时回退。", "/docs")
+					s.noviceConceptCard(iconFiles, "声明式配置", "系统与 Home 的软件、服务都写在 Scheme 文件里，在这里修改会精准写回源码。", "Using the Configuration System")
+					s.noviceConceptCard(iconRadio, "频道与版本锁", "channels.scm 决定软件包来源，channel.lock 固定精确提交，保证每次构建可复现。", "Channels")
+					s.noviceConceptCard(iconClock, "世代与安全回滚", "每次部署都会生成新世代，同时保留旧世代与本地编辑快照，出错随时回退。", "Invoking guix system")
 				})
 			})
 			ui.Column().Style(style.Height(pagePadding))
@@ -348,8 +349,8 @@ func defaultNewRepoPath() string {
 	return filepath.Join(base, ".local", "share", "guix-center", "configs")
 }
 
-// noviceConceptCard 是首启页的新手概念速览卡片，点击跳转手册进一步了解。
-func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, target string) {
+// noviceConceptCard 是首启页的新手概念速览卡片，点击跳转手册对应章节。
+func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, docNode string) {
 	btn := ui.ButtonBase().Style(
 		style.Grow(1),
 		style.MinWidth(0),
@@ -360,7 +361,7 @@ func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, target st
 		style.BorderColor(palOutlineVariant),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 	).OnClick(func() {
-		s.router.Push(target)
+		s.openDocNode(guixdoc.ManualGuix, docNode, "", false)
 	})
 	btn.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {

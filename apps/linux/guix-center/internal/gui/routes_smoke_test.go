@@ -70,6 +70,7 @@ func TestAllRoutesSmoke(t *testing.T) {
 		{"/section/machine", "eDP-1 缩放"},
 		{"/plugin/waydroid", "Waydroid"},
 		{"/config/files", ""},
+		{"/docs", "Guix 手册"},
 		{"/debug", ""},
 		{"/settings", ""},
 		{"/no-such-route", ""}, // 未知路由：404 空态，不许 panic
@@ -108,7 +109,7 @@ func TestAllRoutesBare(t *testing.T) {
 		"/deploy/maintenance", "/config/software", "/config/services",
 		"/config/system", "/config/network", "/config/desktop",
 		"/section/nothing", "/plugin/nothing", "/config/files",
-		"/debug", "/settings",
+		"/docs", "/debug", "/settings",
 	}
 	for _, path := range routes {
 		t.Run(path, func(t *testing.T) {

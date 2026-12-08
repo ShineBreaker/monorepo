@@ -146,7 +146,7 @@ func (s *Shell) pageDeployTabs(tab string) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
 		pageHeader(locales.NavDeploy(), "查看系统与 Home 世代状态、应用更改、管理频道与历史回滚。", func() {
 			iconTextButton(iconBook, "部署手册", func() {
-				s.router.Push("/docs")
+				s.openDocForCurrentRoute(true)
 			})
 		})
 		ui.Tabs(tabIndex, labels...).OnChange(func() {
