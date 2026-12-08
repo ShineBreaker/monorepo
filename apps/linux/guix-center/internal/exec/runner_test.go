@@ -600,3 +600,19 @@ func TestLogContent(t *testing.T) {
 		t.Errorf("log = %q", lines)
 	}
 }
+
+// TestJobEnvKeepsGnuPGHome 签名提交需要 GNUPGHOME 才能找到私钥：
+// 用户的密钥家目录不在默认的 ~/.gnupg 时，丢掉它就是 No secret key。
+func TestJobEnvKeepsGnuPGHome(t *testing.T) {
+	t.Setenv("GNUPGHOME", "/home/test/.local/share/gnupg")
+	env := jobEnv(nil)
+	found := false
+	for _, kv := range env {
+		if kv == "GNUPGHOME=/home/test/.local/share/gnupg" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("jobEnv 丢了 GNUPGHOME: %v", env)
+	}
+}

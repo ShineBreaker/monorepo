@@ -483,9 +483,14 @@ func (g Git) runEnv(ctx context.Context, stdin io.Reader, env []string, args ...
 
 // gitEnv is what git inherits: enough to find the user's configuration
 // and the ssh agent, nothing more.
+// gitEnv 是每条 git 命令的启动环境。白名单与 exec 包的 jobEnv 同一
+// 口径：GNUPGHOME 让签名提交找得到私钥（默认 ~/.gnupg 在迁移过的系统
+// 上是空的），DISPLAY/WAYLAND_DISPLAY 让 gpg-agent 的 pinentry 能在
+// 用户会话里弹密码框；GPG_TTY 不在列，作业没有终端，curses 兜底会
+// 死在 /dev/null 上。
 func gitEnv() []string {
-	env := make([]string, 0, 8)
-	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "SSH_AUTH_SOCK", "PATH"} {
+	env := make([]string, 0, 12)
+	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "PATH", "GNUPGHOME", "WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
 		}

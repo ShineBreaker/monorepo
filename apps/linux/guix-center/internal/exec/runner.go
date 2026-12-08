@@ -565,11 +565,20 @@ func newID() string {
 // keeps; everything else is dropped so a job does not depend on the
 // session that started it. PATH and HOME locate guix and git, SHELL is
 // checked by pkexec against /etc/shells, the certificate variables let
-// guix pull, SSH_AUTH_SOCK lets git reach a remote.
+// guix pull, SSH_AUTH_SOCK lets git reach a remote. GNUPGHOME is what
+// lets a signed commit find its secret key: it defaults to ~/.gnupg,
+// which carries no key material on systems that moved the home. The
+// display variables let gpg-agent's pinentry pop its passphrase dialog
+// on the user's session, QT_QPA_PLATFORM=wayland makes that dialog a
+// native Wayland window, which the compositor raises focused on the
+// current workspace instead of an XWayland one landing anywhere;
+// GPG_TTY is deliberately absent, because the job has no terminal and
+// a curses fallback would die on /dev/null.
 var keptEnv = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR",
 	"XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
 	"GUIX_LOCPATH", "SSL_CERT_FILE", "SSL_CERT_DIR", "SSH_AUTH_SOCK",
+	"GNUPGHOME", "WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM",
 }
 
 // jobEnv is the minimal environment, the job's additions and LC_ALL=C,
