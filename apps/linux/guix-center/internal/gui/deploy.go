@@ -144,6 +144,11 @@ func (s *Shell) pageDeployTabs(tab string) {
 	// 信号初值就是路由给的标签。
 	tabIndex := ui.NewSignal(chosen)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
+		pageHeader(locales.NavDeploy(), "查看系统与 Home 世代状态、应用更改、管理频道与历史回滚。", func() {
+			iconTextButton(iconBook, "部署手册", func() {
+				s.router.Push("/docs")
+			})
+		})
 		ui.Tabs(tabIndex, labels...).OnChange(func() {
 			s.router.Push(deployTabPath(deployTabs[tabIndex.Peek()].id))
 		})
@@ -193,38 +198,44 @@ func (s *Shell) tabCurrent() {
 						})
 					})
 				})
-				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Stretch)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
 					lockNote := ""
 					if ov.ChannelLocked != "" {
 						lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
 					}
 					statTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
 					statTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
-					statTile(iconFiles(), locales.TileRepo(), ov.RepoBranch, locales.RepoState(ov.Uncommitted))
-					statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), locales.TileElevationNote())
+					statTile(iconFiles(), locales.TileRepo(), orDefault(ov.RepoBranch, "—"), locales.RepoState(ov.Uncommitted))
+					statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), "polkit 优先，失败时密码框")
 				})
-				sectionTitle(locales.SectionRecentJobs())
 				if len(ov.Jobs) == 0 {
-					card("", "", func() { desc(locales.NoJobs()) })
-				}
-				for _, j := range ov.Jobs {
-					card(j.Title, relativeTime(j.When, now), func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							switch j.State {
-							case "done":
-								chip(locales.JobDone(), "ok")
-							case "failed":
-								chip(locales.JobFailed(), "danger")
-							case "running":
-								chip(locales.JobRunning(), "accent")
-							default:
-								chip(locales.JobCancelled(), "")
-							}
-							ui.Text(j.Detail).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-						})
+					card(locales.SectionRecentJobs(), "", func() { desc(locales.NoJobs()) })
+				} else {
+					listCard(locales.SectionRecentJobs(), "", func() {
+						for i, j := range ov.Jobs {
+							listRow(i == len(ov.Jobs)-1, func() {
+								switch j.State {
+								case "done":
+									chip(locales.JobDone(), "ok")
+								case "failed":
+									chip(locales.JobFailed(), "danger")
+								case "running":
+									chip(locales.JobRunning(), "accent")
+								default:
+									chip(locales.JobCancelled(), "")
+								}
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+									ui.Text(j.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+									if j.Detail != "" {
+										ui.Text(j.Detail).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+									}
+								})
+								ui.Text(relativeTime(j.When, now)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+							})
+						}
 					})
 				}
-				ui.Column().Style(style.Height(20))
+				ui.Column().Style(style.Height(pagePadding))
 			})
 		})
 	})
@@ -314,66 +325,68 @@ func (s *Shell) tabHistory() {
 		}
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(sectionGap)).Children(func() {
 			s.editHistoryCard()
-			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-				ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
-					s.deploy.clearHistorySelection()
-				})
-				ui.Row().Style(style.Grow(1))
-				// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建。
-				ui.Dynamic(func() {
-					_ = s.deploy.rev.Get()
-					_ = s.srcRev.Get()
-					layer := s.historyLayer()
-					rows := s.src.History(layer)
-					tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
-						s.compare(layer)
+			card("已部署世代", locales.HistoryHint(), func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+					ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
+						s.deploy.clearHistorySelection()
 					})
-					canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
-					tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
-						s.rollback(layer, s.deploy.selected[0])
-					})
-				})
-			})
-			// 表格与对比区随数据源、选中项与层重建；行里的勾选框绑的是
-			// deployState 里的持久信号，重建不丢勾选。
-			ui.Dynamic(func() {
-				_ = s.srcRev.Get()
-				_ = s.deploy.rev.Get()
-				rows := s.src.History(s.historyLayer())
-				if len(rows) == 0 {
-					emptyState(iconClock(), locales.NoGenerations(), "")
-					return
-				}
-				cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
-				ui.Table(rows, func(r HistoryRow) int { return r.Number }, cols, func(r HistoryRow, col int) {
-					switch col {
-					case 0:
-						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							checked := slices.Contains(s.deploy.selected, r.Number)
-							ui.Checkbox(s.deploy.checkSignal(r.Number), itoa(r.Number)).
-								Disabled(!checked && len(s.deploy.selected) >= 2).
-								OnChange(func() { s.deploy.toggleGeneration(r.Number) })
-							if r.Current {
-								chip(locales.GenCurrent(), "accent")
-							}
+					ui.Row().Style(style.Grow(1))
+					// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建。
+					ui.Dynamic(func() {
+						_ = s.deploy.rev.Get()
+						_ = s.srcRev.Get()
+						layer := s.historyLayer()
+						rows := s.src.History(layer)
+						tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
+							s.compare(layer)
 						})
-					case 1:
-						ui.Text(r.Time.Format("2006-01-02 15:04:05"))
-					case 2:
-						ui.Text(r.Label).Style(style.SingleLine(true))
-					case 3:
-						ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-					}
-				}).Style(style.Width(style.Fill), style.MinHeight(160))
-				if pair := s.deploy.comparison; pair != nil {
-					ui.Box().Style(style.Width(style.Fill), style.Height(360)).Children(func() {
-						s.diffView(*pair)
+						canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
+						tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
+							s.rollback(layer, s.deploy.selected[0])
+						})
 					})
-				}
+				})
+				// 表格与对比区随数据源、选中项与层重建；行里的勾选框绑的是
+				// deployState 里的持久信号，重建不丢勾选。
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					_ = s.deploy.rev.Get()
+					rows := s.src.History(s.historyLayer())
+					if len(rows) == 0 {
+						emptyState(iconClock(), locales.NoGenerations(), "")
+						return
+					}
+					cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
+					ui.Table(rows, func(r HistoryRow) int { return r.Number }, cols, func(r HistoryRow, col int) {
+						switch col {
+						case 0:
+							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+								checked := slices.Contains(s.deploy.selected, r.Number)
+								ui.Checkbox(s.deploy.checkSignal(r.Number), itoa(r.Number)).
+									Disabled(!checked && len(s.deploy.selected) >= 2).
+									OnChange(func() { s.deploy.toggleGeneration(r.Number) })
+								if r.Current {
+									chip(locales.GenCurrent(), "accent")
+								}
+							})
+						case 1:
+							ui.Text(r.Time.Format("2006-01-02 15:04:05"))
+						case 2:
+							ui.Text(r.Label).Style(style.SingleLine(true))
+						case 3:
+							ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+						}
+					}).Style(style.Width(style.Fill), style.Height(float32(min(44+36*len(rows), 420))))
+					if pair := s.deploy.comparison; pair != nil {
+						ui.Box().Style(style.Width(style.Fill), style.Height(360)).Children(func() {
+							s.diffView(*pair)
+						})
+					}
+				})
 			})
-			desc(locales.HistoryHint())
+			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }
@@ -385,53 +398,42 @@ func (s *Shell) editHistoryCard() {
 		_ = s.srcRev.Get()
 		_ = s.deploy.rev.Get()
 		snaps, err := s.src.Snapshots()
-		sectionTitle(locales.SectionEditHistory())
-		desc(locales.EditHistoryHint())
 		if err != nil {
-			card("", "", func() {
-				ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			card(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
+				ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
 			})
 			return
 		}
 		if s.deploy.restoreErr != nil {
-			card("", "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(style.Palette.Danger))
-					})
-					textButton("×").OnClick(func() {
-						s.deploy.restoreErr = nil
-						s.deploy.touch()
-					})
+			ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palErrorContainer), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(palOnErrorContainer), style.Grow(1))
+				textButton("×").OnClick(func() {
+					s.deploy.restoreErr = nil
+					s.deploy.touch()
 				})
 			})
 		}
 		if len(snaps) == 0 {
-			emptyState(iconClock(), locales.NoEditHistory(), locales.NoEditHistoryHint())
+			card(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
+				desc(locales.NoEditHistoryHint())
+			})
 			return
 		}
 		const shown = 50
 		count := min(len(snaps), shown)
-		card("", "", func() {
-			ui.Column().Style(style.Width(style.Fill)).Children(func() {
-				for i := 0; i < count; i++ {
-					sn := snaps[i]
-					hash := sn.Hash
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(6, 4, 6, 4)).Children(func() {
-						ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(90))
-						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-							ui.Text(sn.Subject).Style(style.FontSize(13), style.SingleLine(true))
-						})
-						tonalButton(locales.ActionRestore()).OnClick(func() {
-							s.deploy.restoreHash = hash
-							s.deploy.restoreOpen.Set(true)
-						})
+		listCard(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
+			for i := 0; i < count; i++ {
+				sn := snaps[i]
+				hash := sn.Hash
+				listRow(i == count-1, func() {
+					ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Width(90), style.NoShrink(true))
+					ui.Text(sn.Subject).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					tonalButton(locales.ActionRestore()).OnClick(func() {
+						s.deploy.restoreHash = hash
+						s.deploy.restoreOpen.Set(true)
 					})
-					if i < count-1 {
-						ui.Divider()
-					}
-				}
-			})
+				})
+			}
 		})
 		if len(snaps) > shown {
 			desc(itoa(len(snaps)-shown) + " 条更早的记录未显示")
@@ -442,9 +444,10 @@ func (s *Shell) editHistoryCard() {
 // tabChannels: the channels table and the two actions.
 func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
-	card(locales.DiscoverChannels(), "", func() {
+	card(locales.DiscoverChannels(), "在线检索社区 Guix 频道，一键写入 channels.scm。", func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			input := ui.TextInput(state.query)
+			input.Placeholder("输入频道名或关键词，例如 nonguix、rosenthal…")
 			input.OnSubmit(func() { s.searchChannels() })
 			input.Style(style.Grow(1))
 			search := tonalButton(locales.ActionSearch()).Disabled(func() bool {
@@ -538,7 +541,7 @@ func (s *Shell) tabChannels() {
 					return
 				}
 				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 140}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 110}, {Title: locales.ColCommit(), Width: 110}}
-				card("", "", func() {
+				card("已配置的频道", "", func() {
 					ui.Table(rows, func(r ChannelRow) string { return r.Name }, cols, func(r ChannelRow, col int) {
 						switch col {
 						case 0:
@@ -550,46 +553,52 @@ func (s *Shell) tabChannels() {
 						case 3:
 							ui.Text(r.Commit).Style(style.FontSize(12))
 						}
-					}).Style(style.Width(style.Fill), style.Height(float32(min(48+40*len(rows), 480))))
+					}).Style(style.Width(style.Fill), style.Height(float32(min(40+34*len(rows), 420))))
 				})
 			})
+			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }
 
 // tabMaintenance: generations pruning and garbage collection.
 func (s *Shell) tabMaintenance() {
-	// 存储剩余空间来自数据源，随 srcRev 重建。
-	ui.Dynamic(func() {
-		_ = s.srcRev.Get()
-		ov := s.src.Overview()
-		card(locales.SectionStore(), "", func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				ui.Column().Style(style.Gap(4)).Children(func() {
-					ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(24), style.FontWeight(style.Bold))
-					desc(locales.StoreFree())
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			// 存储剩余空间来自数据源，随 srcRev 重建。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				ov := s.src.Overview()
+				card(locales.SectionStore(), "回收 /gnu/store 中不再被任何世代引用的构建产物。", func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						ui.Column().Style(style.Gap(2)).Children(func() {
+							ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(22), style.FontWeight(style.Bold))
+							desc(locales.StoreFree())
+						})
+						filledButton(locales.ActionGC()).OnClick(func() {
+							s.gc()
+						})
+					})
 				})
-				filledButton(locales.ActionGC()).OnClick(func() {
-					s.gc()
+			})
+			card(locales.SectionGenerations(), locales.PruneHint(), func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					tonalButton(locales.ActionPrune()).OnClick(func() {
+						s.prune()
+					})
+					textButton(locales.ActionLocateUpdate()).OnClick(func() {
+						s.locateUpdate()
+					})
 				})
 			})
-		})
-	})
-	card(locales.SectionGenerations(), locales.PruneHint(), func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			tonalButton(locales.ActionPrune()).OnClick(func() {
-				s.prune()
+			card(locales.SectionFormat(), locales.FormatHint(), func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					tonalButton(locales.ActionFormatAll()).OnClick(func() {
+						s.formatAllOpen.Set(true)
+					})
+				})
 			})
-			textButton(locales.ActionLocateUpdate()).OnClick(func() {
-				s.locateUpdate()
-			})
-		})
-	})
-	card(locales.SectionFormat(), locales.FormatHint(), func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			tonalButton(locales.ActionFormatAll()).OnClick(func() {
-				s.formatAllOpen.Set(true)
-			})
+			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }

@@ -42,78 +42,92 @@ func (s *Shell) pageSettings() {
 		autoFmt.Set(cur.AutoFormat)
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			card(locales.SectionRepo(), locales.SectionRepoHint(), func() {
-				ui.Form(func() {
-					ui.Field(locales.FieldRepoPath(), func() {
-						ui.TextInput(repoPath).Style(style.Width(style.Fill)).OnChange(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
+			pageHeader(locales.NavSettings(), "管理配置仓库路径、特权认证、部署管线与界面外观。", nil)
+			prefGroup(locales.SectionRepo(), func() {
+				prefRow(true, locales.FieldRepoPath(), locales.SectionRepoHint(), func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ti := ui.TextInput(repoPath)
+						ti.Placeholder("包含 config.scm 的配置目录路径…")
+						ti.Style(style.Grow(1), style.MinWidth(0)).OnChange(func() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = repoPath.Peek(); return cur })
 						})
-					})
-					textButton(locales.ActionOpenRepo()).OnClick(func() {
-						s.openRepo()
+						tonalButton(locales.ActionBrowse()).OnClick(func() {
+							s.browseDirectory(func(path string) {
+								repoPath.Set(path)
+								s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
+							})
+						})
+						filledButton(locales.ActionOpenRepo()).OnClick(func() {
+							s.openRepo()
+						})
 					})
 				})
 			})
-			card(locales.SectionElevation(), locales.SectionElevationHint(), func() {
-				ui.Form(func() {
-					ui.Field(locales.FieldElevation(), func() {
-						ui.Select(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
-							s.setElevation(elev.Peek())
-						})
+			prefGroup(locales.SectionElevation(), func() {
+				prefRow(false, locales.FieldElevation(), locales.SectionElevationHint(), func() {
+					ui.Select(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
+						s.setElevation(elev.Peek())
 					})
-					ui.Field(locales.FieldLandingNoAsk(), func() {
+				})
+				prefRow(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+						ui.Text(func() string { return boolStatusText(noAsk.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						ui.Switch(noAsk, "").OnChange(func() {
 							s.setLandingWithoutAsk(noAsk.Peek())
 						})
-					}).Description(locales.FieldLandingNoAskHint())
+					})
 				})
 			})
-			card(locales.SectionPipeline(), locales.SectionPipelineHint(), func() {
-				ui.Form(func() {
-					ui.Field(locales.FieldKeepGenerations(), func() {
-						ui.NumberInput(keepGen, 0, 50, 1).OnChange(func() {
-							s.setKeepGenerations(int(keepGen.Peek()))
-						})
-					}).Description(locales.FieldKeepGenerationsHint())
-					ui.Field(locales.FieldSystemFlags(), func() {
-						ui.TextInput(systemFlags).Style(style.Width(style.Fill)).OnChange(func() {
-							s.setSystemFlags(systemFlags.Peek())
-						})
-					}).Description(locales.FieldSystemFlagsHint())
-					ui.Field(locales.FieldAutoFormat(), func() {
+			prefGroup(locales.SectionPipeline(), func() {
+				prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
+					ui.NumberInput(keepGen, 0, 50, 1).OnChange(func() {
+						s.setKeepGenerations(int(keepGen.Peek()))
+					})
+				})
+				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {
+					ti := ui.TextInput(systemFlags)
+					ti.Placeholder("--allow-downgrades --fallback --no-kexec")
+					ti.Style(style.Width(style.Fill)).OnChange(func() {
+						s.setSystemFlags(systemFlags.Peek())
+					})
+				})
+				prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						ui.Switch(autoFmt, "").OnChange(func() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
-						})
-					}).Description(locales.FieldAutoFormatHint())
-				})
-			})
-			card(locales.SectionAppearance(), locales.SectionAppearanceHint(), func() {
-				ui.Form(func() {
-					ui.Field(locales.FieldAppearance(), func() {
-						ui.Select(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
-							s.setAppearance(mode.Peek())
-						})
-					}).Description(locales.FieldAppearanceHint())
-				})
-			})
-			card(locales.SectionLanguage(), "", func() {
-				ui.Form(func() {
-					ui.Field(locales.FieldLanguage(), func() {
-						ui.Select(lang, []string{"简体中文", "English"}).OnChange(func() {
-							s.setLanguage(lang.Peek())
 						})
 					})
 				})
 			})
-			card(locales.SectionAbout(), "", func() {
-				kv(locales.ColName(), locales.AppName())
-				if version := mygo.App.Version(); version != "" {
-					kv(locales.ColVersion(), version)
-				}
-				kv(locales.ColLicense(), "MIT")
+			prefGroup(locales.SectionAppearance(), func() {
+				prefRow(false, locales.FieldAppearance(), locales.FieldAppearanceHint(), func() {
+					ui.Select(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
+						s.setAppearance(mode.Peek())
+					})
+				})
+				prefRow(true, locales.FieldLanguage(), "切换控制中心界面与默认 Guix 手册语言。", func() {
+					ui.Select(lang, []string{"简体中文", "English"}).OnChange(func() {
+						s.setLanguage(lang.Peek())
+					})
+				})
 			})
-			ui.Column().Style(style.Height(20))
+			prefGroup(locales.SectionAbout(), func() {
+				version := mygo.App.Version()
+				prefRow(false, locales.ColName(), "", func() {
+					ui.Text(locales.AppName()).Style(style.FontSize(13), style.FontWeight(style.Medium))
+				})
+				if version != "" {
+					prefRow(false, locales.ColVersion(), "", func() {
+						ui.Text(version).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+					})
+				}
+				prefRow(true, locales.ColLicense(), "", func() {
+					ui.Text("MIT").Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+				})
+			})
+			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }
@@ -251,59 +265,75 @@ func (s *Shell) pageFirstRun() {
 		repoPath.Set(s.src.Settings().RepoPath)
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
-			card(locales.FirstRunTitle(), locales.FirstRunHint(), func() {
-				ui.Column().Style(style.Gap(12)).Children(func() {
-					// 打开已有仓库：路径用系统目录选择器挑，不手输。
-					ui.Text(locales.FirstRunOpen()).Style(style.FontWeight(style.Bold))
-					ui.Text(locales.FirstRunOpenHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Show(func() bool { return repoPath.Get() != "" }, func() {
-							ui.Text(repoPath).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-						}, func() {
-							ui.Row().Style(style.Grow(1))
-						})
-						tonalButton(locales.ActionBrowse()).OnClick(func() {
-							s.browseDirectory(func(path string) {
-								// 先改显示再落盘：写入失败时 setPageErr 的版本信号把路径拽回数据源的值。
-								repoPath.Set(path)
-								s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
+			pageHeader(locales.FirstRunTitle(), locales.FirstRunHint(), func() {
+				iconTextButton(iconBook, "浏览 Guix 手册", func() {
+					s.router.Push("/docs")
+				})
+			})
+			ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					card(locales.FirstRunOpen(), locales.FirstRunOpenHint(), func() {
+						desc("推荐给已有 Guix System 的用户：先复制 /etc/config.scm 到个人目录，再打开该目录进行可视化管理。")
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+							ui.Show(func() bool { return repoPath.Get() != "" }, func() {
+								ui.Text(repoPath).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							}, func() {
+								ui.Text("尚未选择目录").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1))
+							})
+							tonalButton(locales.ActionBrowse()).OnClick(func() {
+								s.browseDirectory(func(path string) {
+									repoPath.Set(path)
+									s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
+								})
+							})
+							filledButton(locales.ActionOpenThis()).Disabled(func() bool { return repoPath.Get() == "" }).OnClick(func() {
+								s.openRepo()
 							})
 						})
-						filledButton(locales.ActionOpenThis()).Disabled(func() bool { return repoPath.Get() == "" }).OnClick(func() {
-							s.openRepo()
-						})
 					})
-					ui.Divider()
-					// 创建新仓库：默认 ~/.local/share/guix-center/configs。
-					ui.Text(locales.FirstRunCreate()).Style(style.FontWeight(style.Bold))
-					ui.Text(locales.FirstRunCreateHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(func() string {
-							if chosen := target.Get(); chosen != "" {
-								return chosen
-							}
-							return defaultNewRepoPath()
-						}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-						tonalButton(locales.ActionBrowse()).OnClick(func() {
-							s.browseDirectory(func(path string) {
-								s.config.newRepoPath = path
-								target.Set(path)
+				})
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					card(locales.FirstRunCreate(), locales.FirstRunCreateHint(), func() {
+						desc("适合初次了解目录结构：生成示例 config.scm 与 apply.scm。示例仅作参考，请核对本机磁盘与引导后再部署。")
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+							ui.Text(func() string {
+								if chosen := target.Get(); chosen != "" {
+									return chosen
+								}
+								return defaultNewRepoPath()
+							}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							tonalButton(locales.ActionBrowse()).OnClick(func() {
+								s.browseDirectory(func(path string) {
+									s.config.newRepoPath = path
+									target.Set(path)
+								})
+							})
+							filledButton(locales.ActionCreateAndOpen()).OnClick(func() {
+								s.createRepo()
 							})
 						})
-						filledButton(locales.ActionCreateAndOpen()).OnClick(func() {
-							s.createRepo()
-						})
-					})
-					ui.Dynamic(func() {
-						_ = s.srcRev.Get()
-						if s.lastErr != nil {
-							ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-						}
 					})
 				})
 			})
-			ui.Column().Style(style.Height(20))
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				if s.lastErr != nil {
+					ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palErrorContainer), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Icon(iconAlert()).Style(style.Width(15), style.Height(15), style.TextColor(palOnErrorContainer))
+						ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(palOnErrorContainer), style.Grow(1))
+					})
+				}
+			})
+			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+				sectionTitle("3 分钟了解 Guix 核心概念")
+				ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
+					s.noviceConceptCard(iconFiles, "声明式配置", "系统与 Home 的软件、服务都写在 Scheme 文件里，在这里修改会精准写回源码。", "/docs")
+					s.noviceConceptCard(iconRadio, "频道与版本锁", "channels.scm 决定软件包来源，channel.lock 固定精确提交，保证每次构建可复现。", "/docs")
+					s.noviceConceptCard(iconClock, "世代与安全回滚", "每次部署都会生成新世代，同时保留旧世代与本地编辑快照，出错随时回退。", "/docs")
+				})
+			})
+			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }
@@ -316,6 +346,33 @@ func defaultNewRepoPath() string {
 		return "~/.local/share/guix-center/configs"
 	}
 	return filepath.Join(base, ".local", "share", "guix-center", "configs")
+}
+
+// noviceConceptCard 是首启页的新手概念速览卡片，点击跳转手册进一步了解。
+func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, target string) {
+	btn := ui.ButtonBase().Style(
+		style.Grow(1),
+		style.MinWidth(0),
+		style.Padding(cardPadding),
+		style.Radius(cardRadius),
+		style.Background(palSurfaceContainer),
+		style.BorderWidth(1),
+		style.BorderColor(palOutlineVariant),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	).OnClick(func() {
+		s.router.Push(target)
+	})
+	btn.Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				if icon != nil {
+					ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(palPrimary))
+				}
+				ui.Text(title).Style(style.FontSize(14), style.FontWeight(style.Bold))
+			})
+			ui.Text(summary).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+		})
+	})
 }
 
 // createRepo scaffolds the repository at the chosen path and opens it.
