@@ -740,11 +740,11 @@ func (s *Shell) OnEvent(e app.Event) {
 	if e.Kind == app.ModelLoaded {
 		root := s.src.Overview().RepoPath
 		if s.repoPath != "" && s.repoPath != root {
-			nextRevision := s.config.fileRevision + 1
-			s.config = defaultConfigState()
-			s.config.fileRevision = nextRevision
+			// 原地重置：页面控件与对话框在挂载时捕获信号实例，整批替换
+			// 会让它们永久失去绑定（点了没反应）。
+			s.config.reset()
 			s.landing = landingState{}
-			s.git = newGitState()
+			s.git.reset()
 			s.deploy.restoreOpen.Set(false)
 			s.deploy.restoreHash = ""
 			s.rollbackOpen.Set(false)

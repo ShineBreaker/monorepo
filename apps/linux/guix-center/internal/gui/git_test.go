@@ -283,6 +283,38 @@ func TestGitWorkspaceCommitDialog(t *testing.T) {
 	}
 }
 
+// TestGitWorkspaceCommitSignalsSurviveFirstSync 钉死提交对话框的信号身份：
+// 生产的真实时序是外壳挂载时 Git 状态还没回来，第一次 GitStatusEvent
+// 落地才出现仓库根。旧实现在这一刻整批替换 gitState 的信号，挂载时
+// 捕获了旧信号的提交对话框从此点了没反应。这个测试模拟该时序：先
+// 把外壳的 git 根清零（等价于挂载发生在状态回来之前），再过帧，对话框
+// 绑定与外壳的必须仍是同一批实例，按钮按下必须真的打开。
+func TestGitWorkspaceCommitSignalsSurviveFirstSync(t *testing.T) {
+	core, s, tt, root, path := setupGitWorkspace(t)
+	defer core.WaitIdle()
+	if err := os.WriteFile(path, []byte("(operating-system (host-name \"changed\"))\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_ = root
+
+	openSig := s.git.commitOpen
+	msgSig := s.git.commitMsg
+	discardSig := s.git.discardOpen
+	// 模拟生产时序：对话框挂载时的 git 根还没有回来。
+	s.git.root = ""
+	tt.Frame()
+	if s.git.commitOpen != openSig || s.git.commitMsg != msgSig || s.git.discardOpen != discardSig {
+		t.Fatal("第一次同步替换了对话框绑定的信号实例")
+	}
+	// 提交信息是同一个信号：按钮路径上的开关必须真的带动对话框状态。
+	openSig.Set(false)
+	tt.Frame()
+	s.openGitCommit(s.git.root, nil)
+	if !openSig.Get() {
+		t.Fatal("挂载前那一批信号已经死了：commitOpen 没起来")
+	}
+}
+
 // TestGitWorkspaceBatchOps 批量操作与储藏：暂存全部、取消全部暂存、
 // 储藏清空工作区、弹出储藏恢复。
 func TestGitWorkspaceBatchOps(t *testing.T) {

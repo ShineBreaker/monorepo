@@ -259,9 +259,11 @@ func (s *Shell) packageDialog() {
 			name := s.config.detailPackage
 			info := s.src.PackageDetails(name)
 			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-				if src := s.src.PackageIcon(name); src != nil {
-					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(48), style.Height(48), style.NoShrink(true))
-				}
+				ui.Dynamic(func() {
+					if src := s.src.PackageIcon(name); src != nil {
+						ui.Image(func() ui.ImageSource { return src }).Style(style.Width(48), style.Height(48), style.NoShrink(true))
+					}
+				})
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(17), style.SingleLine(true))
 					if info != nil && info.Synopsis != "" {

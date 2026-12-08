@@ -34,9 +34,10 @@ type AppSource struct {
 	iconCache *packageIcons
 }
 
-// NewAppSource adapts the app state and publishes completed icon loads.
+// NewAppSource adapts the app state. Icon loads publish through the cache's
+// own generation signal, repainting only the icon elements.
 func NewAppSource(a *app.App) *AppSource {
-	return &AppSource{App: a, iconCache: newPackageIcons(a.EmitSnapshotReady)}
+	return &AppSource{App: a, iconCache: newPackageIcons(ui.NewSignal(0))}
 }
 
 func (s AppSource) Overview() Overview {
@@ -803,18 +804,16 @@ func (s AppSource) ItemDoc(collID string, index int) string {
 	return s.App.ItemDoc(collID, index)
 }
 
+// PackageIcon 是这个包的图标，读取时经缓存代际信号跟踪：加载落地只重绘
+// 图标元素本身。没取到（在途或确认没有）为 nil，调用方画通用字形。
 func (s AppSource) PackageIcon(name string) ui.ImageSource {
-	src, _ := s.PackageIconInfo(name)
-	return src
+	return s.iconImage(name)
 }
 
-// PackageIconInfo returns the decoded icon and its source when the worker is ready.
-func (s AppSource) PackageIconInfo(name string) (ui.ImageSource, string) {
-	if s.iconCache == nil {
-		return nil, ""
-	}
-	dir, _ := channeldb.DefaultCacheDir()
-	return s.iconCache.get(name, s.App.Indexes(), dir)
+// PackageIconOrigin 是图标的来源说明，调试模式的 tooltip 显示它；
+// 没有图标或取数在途时为空。读取同样经缓存代际信号跟踪。
+func (s AppSource) PackageIconOrigin(name string) string {
+	return s.iconOrigin(name)
 }
 
 // PackageSynopsis 是这个包在频道索引里的一句简述，没有时为空。

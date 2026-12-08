@@ -244,10 +244,8 @@ func (f fakeSource) SortCollection(collID, kind string, descending bool) error {
 func (f fakeSource) ReplaceSnippetRenaming(collID, text string) error          { return nil }
 func (f fakeSource) FormatDefine(collID string) error                          { return nil }
 func (f fakeSource) FormatFiles() ([]string, error)                            { return nil, nil }
-func (f fakeSource) PackageIconInfo(name string) (ui.ImageSource, string) {
-	return nil, ""
-}
-func (f fakeSource) PackageSynopsis(name string) string { return "" }
+func (f fakeSource) PackageIconOrigin(name string) string                      { return "" }
+func (f fakeSource) PackageSynopsis(name string) string                        { return "" }
 
 func (f fakeSource) ReplicaFields(collID string) []Field { return nil }
 

@@ -128,6 +128,67 @@ func (st *configState) touch() {
 	}
 }
 
+// reset 在换仓库时清空仓库态：数据字段归零，行草稿与预览丢弃，打开的
+// 对话框关闭。信号实例一个不换——页面控件与对话框在挂载时捕获这批
+// 实例，整批替换会让它们永久失去绑定。fileSplit 是窗口级的用户偏好，
+// 不换仓库地保留。
+func (st *configState) reset() {
+	*st = configState{
+		rev:            st.rev,
+		softwareQuery:  st.softwareQuery,
+		serviceQuery:   st.serviceQuery,
+		fileQuery:      st.fileQuery,
+		fileSplit:      st.fileSplit,
+		fileSelected:   st.fileSelected,
+		fileDefine:     st.fileDefine,
+		landingOpen:    st.landingOpen,
+		snippetOpen:    st.snippetOpen,
+		renameOpen:     st.renameOpen,
+		renameNew:      st.renameNew,
+		snippetErr:     st.snippetErr,
+		serviceErr:     st.serviceErr,
+		detailOpen:     st.detailOpen,
+		selected:       st.selected,
+		classifyTarget: st.classifyTarget,
+		registerOpen:   st.registerOpen,
+		registerModule: st.registerModule,
+		registerErr:    st.registerErr,
+		selectionErr:   st.selectionErr,
+		actionErr:      st.actionErr,
+		newDefineName:  st.newDefineName,
+		itemDocDraft:   st.itemDocDraft,
+		itemDocErr:     st.itemDocErr,
+		itemDocOpen:    st.itemDocOpen,
+	}
+	st.softwareQuery.Set("")
+	st.serviceQuery.Set("")
+	st.fileQuery.Set("")
+	st.fileDefine.Set("")
+	st.landingOpen.Set(false)
+	st.snippetOpen.Set(false)
+	st.renameOpen.Set(false)
+	st.renameNew.Set("")
+	st.snippetErr.Set("")
+	st.serviceErr.Set("")
+	st.detailOpen.Set(false)
+	st.selected.Set(map[string]bool{})
+	st.classifyTarget.Set("")
+	st.registerOpen.Set(false)
+	st.registerModule.Set("")
+	st.registerErr.Set("")
+	st.selectionErr.Set("")
+	st.actionErr.Set("")
+	st.newDefineName.Set("")
+	st.itemDocDraft.Set("")
+	st.itemDocErr.Set("")
+	st.itemDocOpen.Set(false)
+	for _, k := range st.fileSelected.PeekKeys() {
+		st.fileSelected.Delete(k)
+	}
+	st.fileRevision++
+	st.touch()
+}
+
 // editFlag 取或建一行的编辑态开关：行编辑态按 key 存在行外，
 // 行重建不丢编辑状态。
 func (st *configState) editFlag(key string) *ui.Signal[bool] {
@@ -949,7 +1010,7 @@ func (s *Shell) modifyServicesCard(col Collection) {
 					ui.Column().Style(style.Grow(1)).Children(func() {
 						ui.Text(clause.TypeName).Style(style.SingleLine(true))
 					})
-					dangerTextButton(locales.ModifyRestore()).OnClick(func() {
+					textButton(locales.ModifyRestore()).OnClick(func() {
 						s.runOrReport(a0(s).RemoveModifyDelete(col.ID, clause.Index))
 					})
 					return
@@ -959,7 +1020,7 @@ func (s *Shell) modifyServicesCard(col Collection) {
 					ui.Text(clause.TypeName).Style(style.SingleLine(true))
 				})
 				if clause.Record {
-					tonalButton(locales.ActionConfigure()).OnClick(func() {
+					textButton(locales.ActionConfigure()).OnClick(func() {
 						if s.config.expandedService == rowKey {
 							s.config.expandedService = ""
 						} else {
@@ -1184,20 +1245,23 @@ func (s *Shell) packageCard(col Collection, it Item) {
 	cardBox.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10, 12, 8, 12), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-				src, origin := s.src.PackageIconInfo(it.Text)
-				if src != nil {
-					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(32), style.Height(32), style.NoShrink(true))
-					if s.debug.On && origin != "" {
-						img.Tooltip(origin)
+				ui.Dynamic(func() {
+					if src := s.src.PackageIcon(it.Text); src != nil {
+						img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(32), style.Height(32), style.NoShrink(true))
+						if s.debug.On {
+							if origin := s.src.PackageIconOrigin(it.Text); origin != "" {
+								img.Tooltip(origin)
+							}
+						}
+						return
 					}
-				} else {
 					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(controlRadius), style.Background(palSurfaceContainer), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(iconBox()).Style(style.Width(16), style.Height(16), style.TextColor(palOnSurfaceVariant))
 					})
 					if s.debug.On {
 						box.Tooltip("没有图标：本地查找链落空，上游主页无可用图标")
 					}
-				}
+				})
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 						ui.Text(it.Text).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.SingleLine(true))
@@ -1405,7 +1469,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 						})
 					}
 					if col.Kind != "alist" {
-						dangerTextButton(locales.ActionRemove()).Disabled(isServiceKind(kind)).OnClick(func() {
+						dangerTextButton(locales.ActionRemove()).OnClick(func() {
 							s.removeItem(col.ID, it.Index)
 						})
 					}
@@ -1597,7 +1661,7 @@ func (s *Shell) serviceConfigEditor(col Collection, it Item, cfg *ServiceConfig)
 				}
 				draft := s.config.draftValue(rowKey, entry.Value)
 				input := ui.TextInput(draft)
-				input.Style(style.Grow(1), style.MinWidth(0))
+				input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
 				input.OnSubmit(func() {
 					v := draft.Peek()
 					if v == entry.Value {
@@ -1931,7 +1995,7 @@ func (s *Shell) fieldControl(f Field) {
 		switch {
 		case len(f.Options) == 0:
 			input := ui.TextInput(v)
-			input.Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable)
+			input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable)
 			input.OnSubmit(func() {
 				if x := v.Peek(); x != f.Value {
 					commit(x)
@@ -1939,7 +2003,7 @@ func (s *Shell) fieldControl(f Field) {
 			})
 		case len(f.Options) > 20:
 			// 时区这类长清单用可搜索输入，Select 无法承载几百项。
-			ui.Autocomplete(v, f.Options).Style(style.Grow(1), style.MinWidth(0)).Disabled(!editable).OnChange(func() {
+			ui.Autocomplete(v, f.Options).Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable).OnChange(func() {
 				if x := v.Peek(); x != f.Value {
 					commit(x)
 				}
@@ -2705,19 +2769,21 @@ func (s *Shell) alistValueEditor(col Collection, it Item) {
 // pageFiles 是文件页：左栏 Git 变更清单与全部文件浏览，右栏展示选中的
 // 内容——变更的差异与语义摘要，或未变文件的原文。选择按路径跨刷新保持。
 func (s *Shell) pageFiles() {
-	// 仓库切了重选文件；侧栏清单的签名在这里核对。两件事都写在 Untrack 里，
-	// 视图构建期间不发布信号。
-	ui.Effect(func() {
+	// 仓库切了重选文件；侧栏清单的签名在这里核对。核对在工作区的 apply
+	// 里：内部要写信号（文件选择与 Git 工作区的数据发布），Effect 里写
+	// 信号会弄脏响应图。键是仓库根加变更清单的指纹：任一个变了 apply
+	// 才跑。
+	ui.Watch(func() string {
 		_ = s.srcRev.Get()
+		git := s.src.GitState()
+		return entriesFingerprint(git.Root, git.Entries)
+	}, func(_, _ string) {
 		root := s.src.Overview().RepoPath
-		ui.Untrack(func() struct{} {
-			if root != s.config.fileRepo {
-				s.config.fileRepo = root
-				s.selectSourceFile("")
-			}
-			s.syncGitWorkspace()
-			return struct{}{}
-		})
+		if root != s.config.fileRepo {
+			s.config.fileRepo = root
+			s.selectSourceFile("")
+		}
+		s.syncGitWorkspace()
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, pagePadding, pagePadding), style.Gap(cardGap)).Children(func() {
 		pageHeader(locales.NavFiles(), "查看仓库源码、管理 Git 变更与检查待应用配置差异。", func() {

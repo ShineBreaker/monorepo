@@ -812,14 +812,6 @@ func (a *App) emit(e Event) {
 	}
 }
 
-// EmitSnapshotReady posts a SnapshotReady event for a UI-level state
-// change outside the app layer itself: the icon cache filling in is the
-// one current use. It exists so the GUI does not reach into emit, which
-// is otherwise the app layer's own plumbing.
-func (a *App) EmitSnapshotReady() {
-	a.emit(Event{Kind: SnapshotReady})
-}
-
 // ItemDoc is the documentation block above one entry of a collection.
 func (a *App) ItemDoc(collID string, index int) string {
 	m := a.Model()

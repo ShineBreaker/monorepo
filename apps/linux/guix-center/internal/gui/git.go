@@ -25,8 +25,7 @@ import (
 // 两侧的文本加载进 texts，差异编辑器与语义摘要都从这里取。
 // 1.0 语义见 PLAN-migration.md P1：数据字段是普通字段，改后 touch()
 // 发布；绑定控件与对话框开关是信号。diff 是按两侧文本新建的查看器
-// 状态，加载落地时换新，查看器随之重挂载。commitDiffs 与 splitPct
-// 供 textview.go 的 commitDiffView 使用；没有调用方时删掉这两项。
+// 状态，加载落地时换新，查看器随之重挂载。
 type gitState struct {
 	rev           *ui.Signal[int]
 	root          string
@@ -51,8 +50,6 @@ type gitState struct {
 	commitTexts   []gitCommitFile // 提交对话框里的已暂存文件文本
 	commitSem     []config.SemEntry
 	commitLoading bool
-	commitDiffs   map[string]*struct{ OldText, NewText string }
-	splitPct      float32
 }
 
 func newGitState() gitState {
@@ -62,6 +59,29 @@ func newGitState() gitState {
 		commitOpen:  ui.NewSignal(false),
 		commitMsg:   ui.NewSignal(""),
 	}
+}
+
+// reset 在换仓库或工作区根变化时清空工作区数据，但保留信号实例：
+// 提交对话框、丢弃对话框与输入框都在挂载时捕获这一批信号，整批替换
+// 会让它们永久失去绑定（点了没反应）。数据字段清零后 rev 递增一次，
+// 已挂载的绑定读到空状态。
+func (g *gitState) reset() {
+	g.entriesSig = ""
+	g.selectedPath, g.selectedStage = "", false
+	g.loading = false
+	g.texts = deploy.Comparison{}
+	g.textsErr = nil
+	g.diff, g.diffOld, g.diffNew = nil, "", ""
+	g.diffGen++
+	g.semKey, g.semEntries = "", nil
+	g.discardEntry = deploy.GitStatusEntry{}
+	g.busy = false
+	g.commitTexts, g.commitSem = nil, nil
+	g.commitLoading = false
+	g.commitOpen.Set(false)
+	g.discardOpen.Set(false)
+	g.commitMsg.Set("")
+	g.touch()
 }
 
 // touch 发布数据字段的变化，见 PLAN-migration.md P1。
@@ -207,8 +227,8 @@ func (s *Shell) syncGitWorkspace() {
 	git := s.src.GitState()
 	g := &s.git
 	if git.Root != g.root {
-		// 信号跟着仓库一起换新，重挂载的控件绑的是新信号。
-		*g = newGitState()
+		// 数据清零、信号保留：对话框与控件绑定的实例全程不换。
+		g.reset()
 		g.root = git.Root
 	}
 	sig := entriesFingerprint(git.Root, git.Entries)
