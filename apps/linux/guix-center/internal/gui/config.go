@@ -2587,7 +2587,7 @@ func (s *Shell) itemDocDialog() {
 		// 对话框每次打开重建内容：正在编辑的条目键在打开时读。
 		key := s.config.itemDocKey
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.ItemDocTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		commentEditor(s.config.itemDocDraft, func() {
 			s.commitItemDoc(key)
@@ -2595,9 +2595,9 @@ func (s *Shell) itemDocDialog() {
 		ui.Show(func() bool { return s.config.itemDocErr.Get() != "" }, func() {
 			ui.Text(func() string { return s.config.itemDocErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		})
-		ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Row().Style(style.Grow(1))
-			tonalButton(locales.ActionCancel()).OnClick(func() {
+			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.itemDocOpen.Set(false)
 			})
 			filledButton(locales.ActionCommit()).OnClick(func() {

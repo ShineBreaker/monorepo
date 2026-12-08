@@ -627,12 +627,12 @@ func (s *Shell) applyDialog() {
 	// 打开期间不变，正文按普通 if 读字段即可。
 	ui.DialogBase(d.applyOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(520), style.MaxHeight(520), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(520), style.MaxHeight(520), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		title := locales.ActionApply()
 		if d.applyHome {
 			title = locales.ActionApplyHome()
 		}
-		ui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(15))
+		ui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		desc(locales.ApplyConfirmMessage())
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(300)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {

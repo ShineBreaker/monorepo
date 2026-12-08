@@ -58,7 +58,7 @@ func (s *Shell) passwordDialog() {
 	})
 	ui.DialogBase(s.passwordOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(440), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(440), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.PasswordTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.Dynamic(func() {
 			_ = s.passwordOpen.Get()
@@ -124,28 +124,50 @@ func (s *Shell) landingDialog() {
 	open, pick := s.landingSignals()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(480), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(480), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
-		ui.Text(func() string { return locales.LandingHint(s.landing.result.Name) }).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Text(func() string { return locales.LandingHint(s.landing.result.Name) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 		// 落点清单可能很长（服务集合几十个）：限高加滚动，
 		// 不然超出的行画出面板外还点不到。
 		ui.ScrollView().Style(style.MaxHeight(420)).Children(func() {
-			ui.Column().Style(style.Gap(4), style.Padding(8, 0, 8, 0)).Children(func() {
+			ui.Column().Style(style.Gap(4), style.Padding(4, 0, 4, 0)).Children(func() {
 				for i, opt := range s.landing.options {
 					i, opt := i, opt
-					pickStyle := func() style.Attr {
-						if pick.Get() == i {
-							return style.Background(style.Palette.Accent)
-						}
-						return style.Attr{}
-					}
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 10, 8, 10), style.Radius(8), style.Dynamic(pickStyle)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+					selected := func() bool { return pick.Get() == i }
+					ui.Row().Style(
+						style.Width(style.Fill),
+						style.Align(style.Center),
+						style.Gap(8),
+						style.Padding(8, 12),
+						style.Radius(controlRadius),
+						style.Background(func() style.Color {
+							if selected() {
+								return palPrimaryContainer()
+							}
+							return style.Transparent
+						}),
+						style.Hover(style.Background(style.Palette.SurfaceHover)),
+					).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							title := opt.Title
 							if opt.CollectionID == "" {
 								title = locales.LandingCreate(opt.Title)
 							}
-							ui.Text(title)
+							ui.Text(title).Style(
+								style.FontSize(13),
+								style.FontWeight(func() style.Weight {
+									if selected() {
+										return style.Semibold
+									}
+									return style.Regular
+								}),
+								style.TextColor(func() style.Color {
+									if selected() {
+										return palOnPrimaryContainer()
+									}
+									return palOnSurface()
+								}),
+							)
 							detail := locales.LayerName(string(opt.Layer))
 							if opt.Channel != "" {
 								detail += " · " + opt.Channel
@@ -153,10 +175,15 @@ func (s *Shell) landingDialog() {
 									detail += "/" + opt.Category
 								}
 							}
-							ui.Text(detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							ui.Text(detail).Style(style.FontSize(12), style.TextColor(func() style.Color {
+								if selected() {
+									return palOnPrimaryContainer()
+								}
+								return palOnSurfaceVariant()
+							}))
 						})
-						ui.Show(func() bool { return pick.Get() == i }, func() {
-							ui.Icon(iconCheck()).Style(style.FontSize(14), style.TextColor(style.Palette.AccentText))
+						ui.Show(selected, func() {
+							ui.Icon(iconCheck()).Style(style.Width(14), style.Height(14), style.TextColor(palOnPrimaryContainer))
 						})
 					}).OnClick(func() {
 						pick.Set(i)
@@ -164,7 +191,7 @@ func (s *Shell) landingDialog() {
 				}
 			})
 		})
-		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
 			textButton(locales.PasswordCancel()).OnClick(func() {
 				open.Set(false)
 			})
@@ -226,7 +253,7 @@ func (s *Shell) packageDialog() {
 	open := s.config.detailOpen
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.Padding(24), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Dynamic(func() {
 			_ = open.Get()
 			name := s.config.detailPackage
@@ -282,9 +309,9 @@ func (s *Shell) packageDialog() {
 func (s *Shell) registerDialog() {
 	ui.DialogBase(s.config.registerOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(680), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(680), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-			ui.Text(locales.BatchRegister()).Style(style.FontWeight(style.Bold), style.FontSize(15))
+			ui.Text(locales.BatchRegister()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 			ui.Row().Style(style.Grow(1))
 			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.registerOpen.Set(false)
@@ -381,9 +408,9 @@ func (s *Shell) snippetDialog() {
 	})
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(760), style.Height(620), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		panel.Style(style.Width(760), style.Height(620), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
 		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
-			ui.Text(s.config.snippetTitle).Style(style.FontWeight(style.Bold), style.FontSize(15))
+			ui.Text(s.config.snippetTitle).Style(style.FontWeight(style.Bold), style.FontSize(16))
 			ui.Row().Style(style.Grow(1))
 			textButton(locales.ActionFormat()).OnClick(func() {
 				s.formatSnippetDraft()

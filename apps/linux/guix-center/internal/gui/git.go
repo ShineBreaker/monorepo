@@ -671,8 +671,8 @@ func (s *Shell) gitCommitDialog() {
 	g := &s.git
 	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.MaxHeight(560), style.Padding(20), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
-		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(15))
+		panel.Style(style.Width(560), style.MaxHeight(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 				ui.Show(func() bool {
