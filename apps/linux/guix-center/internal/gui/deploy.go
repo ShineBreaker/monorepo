@@ -251,16 +251,22 @@ func (s *Shell) issuesCard() {
 
 	card(locales.IssuesTitle(itoa(len(issues))), "", func() {
 		for _, iss := range issues {
+			issue := iss
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(3, 0, 3, 0)).Children(func() {
 				ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Warning))
-				ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-					ui.Text(iss.Message).Style(style.FontSize(13))
-					loc := iss.File
-					if iss.Line > 0 {
-						loc = locales.IssueLocation(iss.File, itoa(iss.Line))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+					ui.Text(issue.Message).Style(style.FontSize(13))
+					loc := issue.File
+					if issue.Line > 0 {
+						loc = locales.IssueLocation(issue.File, itoa(issue.Line))
 					}
-					ui.Text(loc).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					ui.Text(loc).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
 				})
+				if issue.File != "" {
+					iconTextButton(iconCode, "定位源码", func() {
+						s.openFileAtLine(issue.File, issue.Line)
+					})
+				}
 			})
 		}
 	})

@@ -37,7 +37,9 @@ type configState struct {
 	fileRepo        string
 	fileRevision    uint64
 	fileDefines     []string
+	fileLocations   []config.DefineLocation
 	fileDefine      *ui.Signal[string]
+	pendingLine     int // 文件异步加载完成后要滚动定位到的 1-based 行号
 	landingOpen     *ui.Signal[bool]
 	landingChoices  []string
 	landingPick     string
@@ -1213,6 +1215,10 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				ui.Row().Style(style.Grow(1))
 				textButton(locales.ActionDetails()).OnClick(func() {
 					if it.VarRef {
+						if loc, ok := s.locateDefine(it.Text); ok {
+							s.openFileAtLine(loc.File, loc.Line)
+							return
+						}
 						s.openSnippet(col.ID, col.Title)
 					} else {
 						s.config.detailPackage = it.Text
@@ -1472,9 +1478,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 					})
 				} else {
 					textButton(locales.ActionOpenFile()).OnClick(func() {
-						s.config.fileRepo = s.src.Overview().RepoPath
-						s.selectSourceFile(expr.file)
-						s.router.Push("/config/files")
+						s.openFileAtLine(expr.file, expr.line)
 					})
 				}
 			})
@@ -2759,7 +2763,18 @@ func (s *Shell) pageFiles() {
 					cardFill(s.config.codePath, "", func() {
 						if len(s.config.fileDefines) > 0 {
 							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-								ui.Select(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1))
+								ui.Select(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1)).OnChange(func() {
+									s.scrollToSelectedDefine(s.config.fileDefine.Peek())
+								})
+								ui.Dynamic(func() {
+									if loc, ok := s.selectedDefineLocation(s.config.fileDefine.Get()); ok && loc.Line > 0 {
+										lineText := "L" + itoa(loc.Line)
+										if loc.EndLine > loc.Line {
+											lineText += "–" + itoa(loc.EndLine)
+										}
+										chip(lineText, "")
+									}
+								})
 								iconTextButton(iconCode, locales.ActionEditSnippet(), func() {
 									s.openSnippet(s.config.codePath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
 								})
@@ -2855,12 +2870,72 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 	semSummaryLines(entries, 12)
 }
 
+// locateDefine 通过 CodeLocator 查找仓库里指定顶层 define 的源码位置。
+func (s *Shell) locateDefine(name string) (config.DefineLocation, bool) {
+	if cl, ok := s.src.(CodeLocator); ok {
+		return cl.LocateDefine(name)
+	}
+	return config.DefineLocation{}, false
+}
+
+// openFileAtLine 跳转到文件页、打开指定源码文件并精准滚动到 1-based 目标行。
+func (s *Shell) openFileAtLine(path string, line int) {
+	if path == "" {
+		return
+	}
+	s.config.fileRepo = s.src.Overview().RepoPath
+	s.git.selectedPath = ""
+	if s.config.codePath == path && s.config.code != nil {
+		if line > 0 {
+			scrollEditorToLine(s.config.code, line)
+			s.syncDefineAtLine(line)
+		}
+		s.router.Push("/config/files")
+		return
+	}
+	s.selectSourceFileAt(path, line)
+	s.router.Push("/config/files")
+}
+
+// selectedDefineLocation 查找当前文件已解析位置表里名为 name 的 define。
+func (s *Shell) selectedDefineLocation(name string) (config.DefineLocation, bool) {
+	for _, loc := range s.config.fileLocations {
+		if loc.Define == name {
+			return loc, true
+		}
+	}
+	return config.DefineLocation{}, false
+}
+
+// scrollToSelectedDefine 把文件查看器滚动到下拉框选中的 define 所在行。
+func (s *Shell) scrollToSelectedDefine(name string) {
+	if loc, ok := s.selectedDefineLocation(name); ok && loc.Line > 0 {
+		scrollEditorToLine(s.config.code, loc.Line)
+	}
+}
+
+// syncDefineAtLine 根据目标行号同步下拉框选中的 define。
+func (s *Shell) syncDefineAtLine(line int) {
+	for _, loc := range s.config.fileLocations {
+		if line >= loc.Line && (loc.EndLine == 0 || line <= loc.EndLine) {
+			s.config.fileDefine.Set(loc.Define)
+			return
+		}
+	}
+}
+
 // selectSourceFile discards stale completions after another selection or refresh.
 func (s *Shell) selectSourceFile(path string) {
+	s.selectSourceFileAt(path, 0)
+}
+
+func (s *Shell) selectSourceFileAt(path string, line int) {
 	s.config.fileRevision++
 	revision := s.config.fileRevision
 	s.config.codePath, s.config.code = path, nil
 	s.config.fileDefines = nil
+	s.config.fileLocations = nil
+	s.config.pendingLine = line
 	s.config.fileDefine.Set("")
 	s.config.touch()
 	if path == "" {
@@ -2868,7 +2943,32 @@ func (s *Shell) selectSourceFile(path string) {
 	}
 	src := s.src
 	load := func() func() {
-		text, defines, err := src.File(path)
+		var (
+			text    string
+			defines []string
+			locs    []config.DefineLocation
+			err     error
+		)
+		if cl, ok := src.(CodeLocator); ok {
+			text, locs, err = cl.FileLocations(path)
+			if err == nil {
+				defines = make([]string, 0, len(locs))
+				for _, loc := range locs {
+					defines = append(defines, loc.Define)
+				}
+			}
+		} else {
+			text, defines, err = src.File(path)
+			if err == nil {
+				locs = config.ScanDefines(path, []byte(text))
+				if len(defines) == 0 && len(locs) > 0 {
+					defines = make([]string, 0, len(locs))
+					for _, loc := range locs {
+						defines = append(defines, loc.Define)
+					}
+				}
+			}
+		}
 		return func() {
 			if s.config.fileRevision != revision || s.config.codePath != path {
 				return
@@ -2879,8 +2979,14 @@ func (s *Shell) selectSourceFile(path string) {
 			}
 			s.config.code = newFileViewer(text)
 			s.config.fileDefines = defines
+			s.config.fileLocations = locs
 			if len(defines) > 0 {
 				s.config.fileDefine.Set(defines[0])
+			}
+			if s.config.pendingLine > 0 {
+				scrollEditorToLine(s.config.code, s.config.pendingLine)
+				s.syncDefineAtLine(s.config.pendingLine)
+				s.config.pendingLine = 0
 			}
 			s.config.touch()
 		}

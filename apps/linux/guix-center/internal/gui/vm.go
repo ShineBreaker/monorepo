@@ -427,6 +427,14 @@ type Plugins interface {
 	Plugins() []PluginState
 }
 
+// CodeLocator 提供顶层 define、集合与字段在源码文件中的精确 1-based 行号定位。
+type CodeLocator interface {
+	FileLocations(path string) (string, []config.DefineLocation, error)
+	LocateDefine(name string) (config.DefineLocation, bool)
+	LocateCollection(collID string) (config.DefineLocation, bool)
+	LocateField(fieldID string) (config.DefineLocation, bool)
+}
+
 // Actions are what the pages trigger; a Source may implement it, and the
 // shell falls back to its fake jobs when it does not.
 type Actions interface {

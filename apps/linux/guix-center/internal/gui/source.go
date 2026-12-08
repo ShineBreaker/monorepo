@@ -1132,12 +1132,25 @@ func (s AppSource) Pending() deploy.Pending { return s.App.Pending() }
 
 func (s AppSource) Files() []string                            { return s.App.SourceFiles() }
 func (s AppSource) File(path string) (string, []string, error) { return s.App.SourceFile(path) }
-func (s AppSource) RefreshFiles()                              { s.App.RefreshFiles() }
+func (s AppSource) FileLocations(path string) (string, []config.DefineLocation, error) {
+	return s.App.SourceFileLocations(path)
+}
+func (s AppSource) LocateDefine(name string) (config.DefineLocation, bool) {
+	return s.App.LocateDefine(name)
+}
+func (s AppSource) LocateCollection(collID string) (config.DefineLocation, bool) {
+	return s.App.LocateCollection(collID)
+}
+func (s AppSource) LocateField(fieldID string) (config.DefineLocation, bool) {
+	return s.App.LocateField(fieldID)
+}
+func (s AppSource) RefreshFiles() { s.App.RefreshFiles() }
 
 // ---- actions ----
 
 var _ Actions = AppSource{}
 var _ PrivilegedAsk = AppSource{}
+var _ CodeLocator = AppSource{}
 
 func (s AppSource) PasswordRequest() *app.PasswordRequest              { return s.App.PasswordRequest() }
 func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }

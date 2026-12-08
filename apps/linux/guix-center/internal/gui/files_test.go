@@ -64,6 +64,63 @@ func TestFileBrowserBrowsesAndEdits(t *testing.T) {
 	}
 }
 
+// TestFileCodeBlockPositioning 验证文件页切换 define 与 openFileAtLine 均精准
+// 滚动到目标行号，且非集合顶层 define 也能完整打开片段编辑器。
+func TestFileCodeBlockPositioning(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	srcText := strings.Join([]string{
+		";;; 模块头",
+		"(define %first-val",
+		"  \"alpha\")",
+		"",
+		";; 自定义包",
+		"(define my-custom-pkg",
+		"  (list \"a\" \"b\"))",
+		"",
+		"(define %system",
+		"  (operating-system",
+		"    (host-name \"demo\")))",
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(root, "config.scm"), []byte(srcText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	core := app.New()
+	defer core.WaitIdle()
+	if err := core.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	core.WaitIdle()
+	src := NewAppSource(core)
+	sh := New(pendingFiles{AppSource: src})
+
+	// 1. 通过 openFileAtLine 跳转到第 6 行（my-custom-pkg）
+	sh.openFileAtLine("config.scm", 6)
+	if sh.config.code == nil {
+		t.Fatal("openFileAtLine did not load file viewer")
+	}
+	if got := sh.config.code.CursorPos().Line; got != 5 {
+		t.Fatalf("cursor line = %d, want 5 (1-based line 6)", got)
+	}
+	if got := sh.config.fileDefine.Peek(); got != "my-custom-pkg" {
+		t.Fatalf("synced define = %q, want my-custom-pkg", got)
+	}
+
+	// 2. 切换 define 下拉框到 %system（第 9 行），编辑器光标立即定位到第 9 行
+	sh.scrollToSelectedDefine("%system")
+	if got := sh.config.code.CursorPos().Line; got != 8 {
+		t.Fatalf("scrollToSelectedDefine cursor line = %d, want 8 (1-based line 9)", got)
+	}
+
+	// 3. 非集合顶层 define（%system）也能通过 openSnippet 打开完整片段源码
+	sh.openSnippet("config.scm#%system", "%system")
+	if !strings.Contains(sh.config.snippetText, "(operating-system") {
+		t.Fatalf("non-collection define snippet empty or wrong: %q", sh.config.snippetText)
+	}
+}
+
 type pendingFiles struct{ *AppSource }
 
 func (s pendingFiles) Pending() deploy.Pending { return fakeSource{}.Pending() }

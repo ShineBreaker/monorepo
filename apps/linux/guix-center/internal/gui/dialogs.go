@@ -412,6 +412,12 @@ func (s *Shell) snippetDialog() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
 			ui.Text(s.config.snippetTitle).Style(style.FontWeight(style.Bold), style.FontSize(16))
 			ui.Row().Style(style.Grow(1))
+			if loc, ok := s.currentSnippetLocation(); ok {
+				iconTextButton(iconFiles, "定位文件", func() {
+					s.config.snippetOpen.Set(false)
+					s.openFileAtLine(loc.File, loc.Line)
+				})
+			}
 			textButton(locales.ActionFormat()).OnClick(func() {
 				s.formatSnippetDraft()
 			})
@@ -438,6 +444,23 @@ func (s *Shell) snippetDialog() {
 
 // formatSnippetDraft 用格式化器规整对话框里的文本，失败把错误留在
 // 对话框而不是动文本。
+func (s *Shell) currentSnippetLocation() (config.DefineLocation, bool) {
+	cl, ok := s.src.(CodeLocator)
+	if !ok {
+		return config.DefineLocation{}, false
+	}
+	switch {
+	case s.config.snippetField != "":
+		return cl.LocateField(s.config.snippetField)
+	case s.config.snippetSvcColl != "":
+		return cl.LocateCollection(s.config.snippetSvcColl)
+	case s.config.snippetColl != "":
+		return cl.LocateCollection(s.config.snippetColl)
+	default:
+		return config.DefineLocation{}, false
+	}
+}
+
 func (s *Shell) formatSnippetDraft() {
 	text := s.snippetDraft()
 	formatted, err := sexp.FormatRange([]byte(text), 0, len(text), 0)
