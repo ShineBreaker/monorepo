@@ -40,7 +40,9 @@ type Match struct {
 }
 
 // Discover scans the default checkout directory,
-// ~/.cache/guix/checkouts, and returns the git checkout of every child
+// ~/.cache/guix/checkouts-v2, falling back to ~/.cache/guix/checkouts on
+// systems whose Guix predates blob-filtered checkouts, and returns the
+// git checkout of every child
 // directory whose URL, HEAD and commit time can be read. Directories
 // that are not git checkouts are skipped; the checkout root itself must
 // be readable.

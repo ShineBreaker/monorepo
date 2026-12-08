@@ -35,8 +35,8 @@ func TestBuildMini(t *testing.T) {
 	if idx.Channel != "mini" || idx.Commit != miniCheckout(t).Commit {
 		t.Fatalf("索引头 = %+v", idx)
 	}
-	if len(idx.Packages) != 4 {
-		t.Fatalf("包数 = %d, 想要 4: %+v", len(idx.Packages), idx.Packages)
+	if len(idx.Packages) != 5 {
+		t.Fatalf("包数 = %d, 想要 5: %+v", len(idx.Packages), idx.Packages)
 	}
 	if len(idx.Services) != 2 {
 		t.Fatalf("服务数 = %d, 想要 2: %+v", len(idx.Services), idx.Services)
@@ -69,6 +69,11 @@ func TestBuildMini(t *testing.T) {
 	beta := findPackage(t, idx, "beta")
 	if beta.Version != "2.0" || beta.BuildSystem != "" || len(beta.Inputs) != 0 {
 		t.Fatalf("继承包 beta = %+v", beta)
+	}
+
+	epsilon := findPackage(t, idx, "epsilon")
+	if epsilon.Version != "5.0" || epsilon.BuildSystem != "trivial-build-system" {
+		t.Fatalf("let 包裹的 epsilon = %+v", epsilon)
 	}
 
 	gamma := findPackage(t, idx, "gamma")
@@ -212,8 +217,8 @@ func TestBuildReusesUnchangedFilesByMtime(t *testing.T) {
 	if idx.Skipped != 0 {
 		t.Fatalf("mtime 未变的文件被重新解析，skipped = %d", idx.Skipped)
 	}
-	if len(idx.Packages) != 4 {
-		t.Fatalf("包数 = %d, 想要复用 4", len(idx.Packages))
+	if len(idx.Packages) != 5 {
+		t.Fatalf("包数 = %d, 想要复用 5", len(idx.Packages))
 	}
 }
 
@@ -230,7 +235,7 @@ func TestBuildBrokenFileCounted(t *testing.T) {
 	if idx.Skipped != 1 {
 		t.Fatalf("skipped = %d, 想要 1", idx.Skipped)
 	}
-	if len(idx.Packages) != 4 {
+	if len(idx.Packages) != 5 {
 		t.Fatalf("损坏文件不应影响其它包: %d", len(idx.Packages))
 	}
 }

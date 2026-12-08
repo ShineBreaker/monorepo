@@ -263,10 +263,18 @@ func serviceOf(src *sexp.Source, form *sexp.Node, module string) (Service, bool,
 	return svc, true, false
 }
 
+// packageForm 找值位置上的 (package …)；包定义常用 let 包裹计算局部
+// 变量（图标路径、补丁列表），体末尾才是包表格，let*、letrec 同理会
+// 出现。剥壳递归走下去，找不到就是形状不认识。
 func packageForm(forms []*sexp.Node) *sexp.Node {
 	for _, form := range forms {
-		if form.Head() == "package" || form.Head() == "package/inherit" {
+		switch form.Head() {
+		case "package", "package/inherit":
 			return form
+		case "let", "let*", "letrec", "letrec*":
+			if inner := packageForm(form.Forms()[1:]); inner != nil {
+				return inner
+			}
 		}
 	}
 	return nil

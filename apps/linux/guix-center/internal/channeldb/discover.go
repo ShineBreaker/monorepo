@@ -73,10 +73,18 @@ func discoverAtWith(root string, run gitRunner) ([]Checkout, error) {
 	return checkouts, nil
 }
 
+// checkoutsDir 定位 Guix 的检出缓存。Guix 换成 blob 过滤的检出后
+// 缓存目录从 checkouts 迁到 checkouts-v2（见 guix/git.scm 的
+// %repository-cache-directory），旧的 checkouts 目录从此不再更新；
+// v2 在就只扫 v2，没有 v2 才退回 v1 兼容老 Guix。
 func checkoutsDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("定位缓存目录: %w", err)
+	}
+	v2 := filepath.Join(base, "guix", "checkouts-v2")
+	if info, err := os.Stat(v2); err == nil && info.IsDir() {
+		return v2, nil
 	}
 	return filepath.Join(base, "guix", "checkouts"), nil
 }

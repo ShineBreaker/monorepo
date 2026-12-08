@@ -111,3 +111,34 @@ func TestNormalizeURL(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckoutsDirPrefersV2 Guix 换 blob 过滤检出后写到 checkouts-v2，
+// 旧 checkouts 不再更新；两个目录都在时必须选 v2。
+func TestCheckoutsDirPrefersV2(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", base)
+	legacy := filepath.Join(base, "guix", "checkouts")
+	v2 := filepath.Join(base, "guix", "checkouts-v2")
+
+	got, err := checkoutsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != legacy {
+		t.Fatalf("两个目录都不在时应退回 v1，got %q", got)
+	}
+
+	if err := mkdir(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := mkdir(v2); err != nil {
+		t.Fatal(err)
+	}
+	got, err = checkoutsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != v2 {
+		t.Fatalf("v2 存在时应选 v2，got %q", got)
+	}
+}

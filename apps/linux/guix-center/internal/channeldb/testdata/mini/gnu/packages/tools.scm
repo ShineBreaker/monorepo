@@ -20,3 +20,14 @@
     (synopsis "Ripgrep companion for diffs")
     (description "Delta compares files.")
     (license license:expat)))
+
+(define-public epsilon
+  (let ((extra "readme.txt"))
+    (package
+      (name "epsilon")
+      (version "5.0")
+      (build-system trivial-build-system)
+      (home-page "https://example.org/epsilon")
+      (synopsis "Epsilon packaged inside a let")
+      (description "Epsilon computes its inputs in a let body.")
+      (license license:expat))))
