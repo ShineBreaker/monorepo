@@ -496,14 +496,14 @@ func (s *Shell) docDrawer() {
 			}
 			s.docBreadcrumbs(node, true)
 		})
-		// 正文区
-		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-			ui.Dynamic(func() {
-				_ = s.docs.rev.Get()
-				node := s.docs.node
-				if node == nil {
-					return
-				}
+		// 正文区：ScrollView 按当前节点键挂载，切换章节时自然回到顶部（有锚点则滚至锚点）。
+		ui.Dynamic(func() {
+			_ = s.docs.rev.Get()
+			node := s.docs.node
+			if node == nil {
+				return
+			}
+			ui.ScrollView().Key("drawer#"+node.Manual+"#"+node.Lang+"#"+node.Name).Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(16, 18, 20, 18), style.Gap(14)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						chip(manualDisplayName(node.Manual), "accent")
@@ -809,15 +809,15 @@ func (s *Shell) docReaderPane() {
 				}
 			})
 		})
-		// 主滚动正文
-		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-			ui.Dynamic(func() {
-				_ = s.docs.rev.Get()
-				node := s.docs.node
-				if node == nil {
-					emptyState(iconBook(), "请选择左侧章节开始阅读", "")
-					return
-				}
+		// 主滚动正文：ScrollView 按当前节点键挂载，切换章节时自动回到顶部，避免沿用上一章的滚动位置。
+		ui.Dynamic(func() {
+			_ = s.docs.rev.Get()
+			node := s.docs.node
+			if node == nil {
+				emptyState(iconBook(), "请选择左侧章节开始阅读", "")
+				return
+			}
+			ui.ScrollView().Key("reader#"+node.Manual+"#"+node.Lang+"#"+node.Name).Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(20, 28, 28, 28), style.Gap(18)).Children(func() {
 					if node.Name == "Top" && node.Manual == guixdoc.ManualGuix {
 						s.docQuickGuidesGrid(node.Lang)
@@ -853,6 +853,7 @@ func (s *Shell) docQuickGuidesGrid(lang string) {
 					g := guides[idx]
 					ic := icons[idx%len(icons)]
 					btn := ui.ButtonBase().Style(
+						style.Width(0),
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Padding(14),

@@ -479,15 +479,15 @@ func (s *Shell) registerSelected() {
 // 卡片区域的点击；条本身照常接收输入。
 func (s *Shell) selectionOverlay() {
 	ui.Overlay(func() {
-		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 16, 0)).PassThrough(true).Children(func() {
-			ui.Box().Style(style.Padding(10), style.Radius(cardRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 20, 0)).PassThrough(true).Children(func() {
+			ui.Box().Style(style.MinWidth(480), style.Padding(14, 18), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
 				// 条内文字与按钮都随选择集重算：整条进 Dynamic，选择集变了
 				// 才重建条内子树；新 define 名输入在 Show 子树里，选择集
 				// 不动时它照常保有输入焦点。
 				ui.Dynamic(func() {
 					_ = s.config.rev.Get()
 					count := len(s.config.selected.Get())
-					ui.Column().Style(style.Gap(6)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 							ui.Text(locales.BatchSelectedHint(itoa(count))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 							ui.Row().Style(style.Grow(1))
@@ -761,7 +761,12 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 			})
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-		ui.Column().Style(style.Width(style.Fill), style.Padding(12, cardPadding, cardPadding, cardPadding), style.Gap(rowGap)).Children(func() {
+		bodyPad := style.Padding(12, cardPadding, cardPadding, cardPadding)
+		if col.Kind == "packages" {
+			// GridView 内置单元格带 6px 内边距，扣掉 6px 让软件卡片四边与卡片头部（16px）及分隔线（12px）严丝合缝对齐。
+			bodyPad = style.Padding(6, cardPadding-6, cardPadding-6, cardPadding-6)
+		}
+		ui.Column().Style(style.Width(style.Fill), bodyPad, style.Gap(rowGap)).Children(func() {
 			switch {
 			case col.Kind == "packages":
 				s.packageGrid(col)
@@ -1141,30 +1146,34 @@ func (s *Shell) replicaEditor(col Collection) {
 // 网格行高是死的，卡片内容必须控制在行高内，「详情」开对话框而不是内联展开。
 func (s *Shell) packageGrid(col Collection) {
 	type entry struct {
+		pos   int
 		it    Item
 		group string
 	}
 	var flat []entry
 	for _, g := range col.Groups {
 		for _, it := range g.Items {
-			flat = append(flat, entry{it, g.Label})
+			flat = append(flat, entry{len(flat), it, g.Label})
 		}
 	}
 	if col.Count == 0 || len(flat) == 0 {
 		desc(locales.CollectionEmpty())
 		return
 	}
-	ui.GridView(flat, func(e entry) int { return e.it.Index }, func(e entry, r ui.ListRow) {
+	// GridView 内置单元格有 Padding(6) 与 Overflow(Clip)：外层去 Padding 与 Gap
+	//（相邻单元格 6+6=12px 恰好等于 cardGap），卡片去 Margin 并给足 100px 单元高度，
+	// 保证卡片四边 1px 圆角边框完整无裁切、与上方集合标题 16px 左对齐。
+	ui.GridView(flat, func(e entry) int { return e.pos }, func(e entry, r ui.ListRow) {
 		s.packageCard(col, e.it)
-	}).CellSize(310, 88).Style(style.Grow(1))
+	}).CellSize(296, 100).Style(style.Width(style.Fill), style.Grow(1), style.Padding(0), style.Gap(0))
 }
 
-// packageCard 是网格里的一张紧凑卡片。
+// packageCard 是网格里的一张紧凑卡片：填满单元格内容盒，四边圆角边框完整清晰。
 func (s *Shell) packageCard(col Collection, it Item) {
 	hov := s.config.hoverFlag(col.ID + "#p" + itoa(it.Index))
 	cardBox := ui.Box().Style(
 		style.Width(style.Fill),
-		style.Margin(4),
+		style.Height(style.Fill),
 		style.Radius(cardRadius),
 		style.Background(palSurfaceContainerLowest),
 		style.BorderWidth(1),
@@ -1173,7 +1182,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 	)
 	cardBox.OnHover(func(in bool) { hov.Set(in) })
 	cardBox.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(10, 12, 8, 12), style.Gap(4)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10, 12, 8, 12), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 				src, origin := s.src.PackageIconInfo(it.Text)
 				if src != nil {
@@ -2235,8 +2244,8 @@ func (s *Shell) stringListEditor(f Field, commit func(string)) {
 			// 增删对象与值本身的对应关系一目了然（DESIGN.md 偏好行）。
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 				for i, item := range items {
-					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(999), style.Background(palSurfaceContainerHigh), style.MaxWidth(220)).Children(func() {
-						ui.Text(item).Style(style.FontSize(12), style.SingleLine(true))
+					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(999), style.Background(palSurfaceContainerHigh), style.MaxWidth(420)).Children(func() {
+						ui.Text(item).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"))
 						ui.ButtonBase().Style(style.Padding(2, 6), style.Radius(999)).Children(func() {
 							ui.Text("×").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						}).OnClick(func() {

@@ -88,15 +88,15 @@ func (f fakeSource) GitState() app.GitState {
 
 func (f fakeSource) Collections() []Collection {
 	return []Collection{
-		{ID: "desktop", Title: "桌面应用", Kind: "packages", Layer: "home", Channel: "guix", Category: "desktop", Doc: "图形界面配套组件：字体、输入法、剪切板、主题。", Count: 6,
-			Groups: []ItemGroup{{Label: "字体", Items: []Item{{Text: "font-awesome", Note: "6.7.2 · 已安装"}, {Text: "font-google-noto-emoji", Note: "已安装"}, {Text: "font-lxgw-neozhisong"}}}, {Label: "输入法", Items: []Item{{Text: "fcitx5", Note: "已安装"}, {Text: "fcitx5-configtool", Note: "已安装"}}}}},
+		{ID: "desktop", Title: "桌面应用", Kind: "packages", Layer: "home", Channel: "guix", Category: "desktop", Doc: "图形界面配套组件：字体、输入法、剪切板、主题。", Count: 5,
+			Groups: []ItemGroup{{Label: "字体", Items: []Item{{Index: 0, Text: "font-awesome", Note: "6.7.2 · 已安装"}, {Index: 1, Text: "font-google-noto-emoji", Note: "已安装"}, {Index: 2, Text: "font-lxgw-neozhisong"}}}, {Label: "输入法", Items: []Item{{Index: 3, Text: "fcitx5", Note: "已安装"}, {Index: 4, Text: "fcitx5-configtool", Note: "已安装"}}}}},
 		{ID: "terminal", Title: "终端工具", Kind: "packages", Layer: "home", Channel: "guix", Category: "terminal", Count: 4,
-			Groups: []ItemGroup{{Items: []Item{{Text: "kitty"}, {Text: "ripgrep", Note: "15.1.0 · 已安装"}, {Text: "fd"}, {Text: "btop"}}}}},
+			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "kitty"}, {Index: 1, Text: "ripgrep", Note: "15.1.0 · 已安装"}, {Index: 2, Text: "fd"}, {Index: 3, Text: "btop"}}}}},
 		{ID: "system", Title: "系统软件包", Kind: "packages", Layer: "system", Channel: "guix", Category: "system", Count: 0},
 		{ID: "ssh", Title: "SSH 服务", Kind: "services", Layer: "system", Channel: "guix", Category: "ssh", Doc: "openssh 守护进程，密码登录关闭。",
-			Groups: []ItemGroup{{Items: []Item{{Text: "openssh-service-type", Note: "guix · gnu services ssh", On: true}}}}},
+			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "openssh-service-type", Note: "guix · gnu services ssh", On: true, HasFields: true}}}}},
 		{ID: "user-desktop", Title: "桌面常驻服务", Kind: "services", Layer: "home", Channel: "guix", Category: "desktop",
-			Groups: []ItemGroup{{Items: []Item{{Text: "home-fcitx5-service-type", Note: "guix · gnu home services fcitx5", On: true}, {Text: "home-kdeconnect-service-type", Note: "guix · gnu home services kde", On: true}, {Text: "home-clipsync-service-type", Note: "jeans · jeans home services clipsync", On: true}}}}},
+			Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "home-fcitx5-service-type", Note: "guix · gnu home services fcitx5", On: true}, {Index: 1, Text: "home-kdeconnect-service-type", Note: "guix · gnu home services kde", On: true}, {Index: 2, Text: "home-clipsync-service-type", Note: "jeans · jeans home services clipsync", On: true}}}}},
 	}
 }
 
@@ -251,7 +251,39 @@ func (f fakeSource) PackageSynopsis(name string) string { return "" }
 
 func (f fakeSource) ReplicaFields(collID string) []Field { return nil }
 
-func (f fakeSource) SourceSnippet(collID string) string { return "" }
+func (f fakeSource) SourceSnippet(collID string) string {
+	switch collID {
+	case "desktop":
+		return `(define %home-desktop-packages
+  (specifications->packages
+   '("font-awesome"
+     "font-google-noto-emoji"
+     "font-lxgw-neozhisong"
+     "fcitx5"
+     "fcitx5-configtool")))`
+	case "terminal":
+		return `(define %home-terminal-packages
+  (specifications->packages
+   '("kitty"
+     "ripgrep"
+     "fd"
+     "btop")))`
+	case "ssh":
+		return `(define %ssh-services
+  (list (service openssh-service-type
+                 (openssh-configuration
+                  (password-authentication? #f)
+                  (permit-root-login 'prohibit-password)
+                  (port-number 22)))))`
+	case "home-desktop":
+		return `(define %home-desktop-services
+  (list (service home-fcitx5-service-type)
+        (service home-kdeconnect-service-type)
+        (service home-clipsync-service-type)))`
+	default:
+		return ""
+	}
+}
 
 type bareSource struct{ fakeSource }
 

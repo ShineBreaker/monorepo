@@ -291,7 +291,7 @@ func kv(key, value string) {
 func (s *Shell) jobPanel() {
 	cancel, canCancel := s.src.(interface{ Cancel(id string) })
 	ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.BorderColor(palOutlineVariant), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 20, 8, 20), style.Align(style.Center), style.Gap(12)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, pagePadding), style.Align(style.Center), style.Gap(12)).Children(func() {
 			// 头部整块在 Dynamic 里随 srcRev 与假作业信号重建：
 			// 状态图标、标题、详情、取消按钮都读当帧的最新作业。
 			// 重建的是文本与图标，不含任何有状态控件。
@@ -333,8 +333,10 @@ func (s *Shell) jobPanel() {
 			})
 		})
 		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
-			ui.Box().Style(style.Width(style.Fill), style.Height(220), style.Padding(4, 12, 4, 20)).Children(func() {
-				s.viewLog()
+			ui.Box().Style(style.Width(style.Fill), style.Height(220), style.Padding(0, pagePadding, 12, pagePadding)).Children(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(controlRadius), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Background(palSurfaceContainerLowest), style.Padding(6, 10)).Children(func() {
+					s.viewLog()
+				})
 			})
 		})
 	})
@@ -410,7 +412,7 @@ func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control 
 					}
 				})
 				if subtitle != "" {
-					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(2), style.Ellipsis("…"))
+					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(4), style.Ellipsis("…"))
 				}
 			})
 			// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素

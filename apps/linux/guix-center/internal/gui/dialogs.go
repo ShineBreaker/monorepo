@@ -436,7 +436,15 @@ func (s *Shell) snippetDialog() {
 		ui.Show(func() bool { return s.config.snippetErr.Get() != "" }, func() {
 			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		})
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(4, 0, 0, 0)).Children(func() {
+		ui.Box().Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.Radius(controlRadius),
+			style.BorderWidth(1),
+			style.BorderColor(palOutlineVariant),
+			style.Background(palSurfaceContainerLowest),
+			style.Overflow(style.Clip),
+		).Children(func() {
 			editor.View(s.snippetEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 	})
