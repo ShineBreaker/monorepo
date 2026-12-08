@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/shinebreaker/guix-center/internal/guixdoc"
 )
@@ -160,12 +161,41 @@ func (s *Shell) openDocNode(manual, nodeName, anchor string, drawer bool) {
 	}
 }
 
+// osFieldDocs 将 operating-system 常见顶层字段精准映射到 operating-system 参考章节，
+// 避免像 host-name 这样的字段在概念索引里误落到其他节。
+var osFieldDocs = map[string]bool{
+	"host-name":               true,
+	"timezone":                true,
+	"locale":                  true,
+	"locale-libcs":            true,
+	"keyboard-layout":         true,
+	"bootloader":              true,
+	"kernel":                  true,
+	"kernel-arguments":        true,
+	"kernel-loadable-modules": true,
+	"initrd":                  true,
+	"initrd-modules":          true,
+	"firmware":                true,
+	"file-systems":            true,
+	"mapped-devices":          true,
+	"swap-devices":            true,
+	"users":                   true,
+	"groups":                  true,
+	"packages":                true,
+	"services":                true,
+	"sudoers-file":            true,
+}
+
 // openDocSymbol 通过编程索引或概念索引精确定位 Scheme 符号（服务类型、配置记录、
 // 字段、全局变量），并滚动到定义小节。
 func (s *Shell) openDocSymbol(symbol string, drawer bool) {
 	symbol = strings.TrimSpace(symbol)
 	if symbol == "" {
 		s.openDocForCurrentRoute(drawer)
+		return
+	}
+	if osFieldDocs[strings.ToLower(symbol)] {
+		s.openDocNode(guixdoc.ManualGuix, "operating-system Reference", strings.ToLower(symbol), drawer)
 		return
 	}
 	lang := s.preferredDocLang()
@@ -308,6 +338,7 @@ func (s *Shell) docMarkdownOptions(inDrawer bool) *markdown.Options {
 			_ = s.docs.rev.Get()
 			return s.docs.current.Anchor
 		},
+		AnchorBlock: findDocAnchorBlock,
 		OnLink: func(raw string) {
 			if strings.HasPrefix(raw, "info://") {
 				s.handleInfoURL(raw, inDrawer)
@@ -1006,4 +1037,37 @@ func matchKindTone(kind string) string {
 	default:
 		return ""
 	}
+}
+
+// findDocAnchorBlock 在 Markdown 文档块里按符号名精确定位定义标题（#### `sym` …）
+// 或字段列表项（- `field`），用于点击服务/字段文档后自动滚到目标定义处。
+func findDocAnchorBlock(d *parser.Document, name string) int {
+	target := strings.ToLower(strings.TrimSpace(name))
+	if d == nil || target == "" {
+		return -1
+	}
+	src := d.Source()
+	codePrefix := "`" + target
+	fallback := -1
+	for i := 1; i < d.Len(); i++ {
+		b := d.Block(i)
+		if b.Start < 0 || b.End > len(src) || b.Start >= b.End {
+			continue
+		}
+		raw := strings.ToLower(strings.TrimSpace(src[b.Start:b.End]))
+		switch b.Kind {
+		case parser.Heading:
+			if strings.Contains(raw, codePrefix+"`") || strings.Contains(raw, codePrefix+" ") {
+				return i
+			}
+		case parser.Item, parser.Paragraph:
+			if fallback < 0 && (strings.HasPrefix(raw, "- "+codePrefix+"`") ||
+				strings.HasPrefix(raw, "- "+codePrefix+" ") ||
+				strings.HasPrefix(raw, "**"+codePrefix+"`") ||
+				strings.HasPrefix(raw, codePrefix+"`")) {
+				fallback = i
+			}
+		}
+	}
+	return fallback
 }

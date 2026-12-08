@@ -275,8 +275,8 @@ func TestMarkdownConversion(t *testing.T) {
 	}{
 		{"heading level of a subsection", "### 11.10.4 Networking Services"},
 		{"definition heading", "#### `openssh-service-type` — Variable"},
-		{"definition anchor", `<a id="openssh-service-type"></a>`},
-		{"procedure anchor uses the bare name", `<a id="extra-special-file"></a>`},
+		{"definition anchor", "#### `openssh-service-type` — Variable"},
+		{"procedure anchor uses the bare name", "#### `extra-special-file file target` — Scheme Procedure"},
 		{"data type", "#### `openssh-configuration` — Data Type"},
 		{"field entry", "- `port-number` (default: `22`)"},
 		{"scheme code fence", "```scheme\n(service openssh-service-type"},
@@ -489,8 +489,8 @@ func TestLiveSystem(t *testing.T) {
 	if !ok {
 		t.Fatal("live node missing")
 	}
-	if !strings.Contains(n.Markdown, `<a id="openssh-service-type"></a>`) {
-		t.Error("live Markdown lacks the openssh-service-type anchor")
+	if !strings.Contains(n.Markdown, "#### `openssh-service-type`") {
+		t.Error("live Markdown lacks the openssh-service-type heading")
 	}
 	if len(lib.QuickGuides(LangZhCN)) != 6 {
 		t.Errorf("live quick guides: got %d, want 6", len(lib.QuickGuides(LangZhCN)))

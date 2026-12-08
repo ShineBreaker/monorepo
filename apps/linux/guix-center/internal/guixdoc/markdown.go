@@ -278,11 +278,8 @@ func infoToMarkdown(manual, body string, menuStart int) string {
 			flush()
 			defMode = true
 			kind, symbol := match[2], strings.TrimSpace(match[3])
-			// The anchor must match slugify() of the index term, so
-			// the heading carries an explicit HTML anchor: Markdown
-			// renderers disagree on how to slug punctuation.
-			anchor := slugify(firstWord(symbol))
-			out.WriteString("<a id=\"" + anchor + "\"></a>\n\n")
+			// 标题直接以反引号包裹符号名，渲染器经 AnchorBlock 按符号前缀精确定位，
+			// 不输出原始 HTML <a id> 标签以免在纯 Markdown 控件中裸露为字面文本。
 			out.WriteString("#### `" + symbol + "` — " + kind + "\n\n")
 			afterColon, paraOpen = false, false
 			continue
@@ -713,16 +710,19 @@ func extractRefs(manual, text string) (string, []string) {
 }
 
 // refStart finds the next "*note" or "*Note" reference marker at or
-// after pos. The marker must be followed by whitespace.
+// after pos. The marker must be followed by whitespace or a non-ASCII
+// character (Chinese translations occasionally omit the space before CJK).
 func refStart(text string, pos int) int {
 	for i := pos; i+6 <= len(text); i++ {
 		if text[i] != '*' {
 			continue
 		}
 		rest := text[i:]
-		if strings.HasPrefix(rest, "*note ") || strings.HasPrefix(rest, "*note\t") ||
-			strings.HasPrefix(rest, "*note\n") || strings.HasPrefix(rest, "*Note ") ||
-			strings.HasPrefix(rest, "*Note\t") || strings.HasPrefix(rest, "*Note\n") {
+		if !(strings.HasPrefix(rest, "*note") || strings.HasPrefix(rest, "*Note")) {
+			continue
+		}
+		next := rest[5]
+		if next == ' ' || next == '\t' || next == '\n' || next >= 0x80 {
 			return i
 		}
 	}
