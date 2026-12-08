@@ -47,6 +47,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `internal/catalog/` | 在线目录客户端（`toys.whereis.social`）、缓存、Texinfo 去标记 |
 | `internal/channeldb/` | 本地频道 checkout 索引：发现、URL 匹配、包/服务/字段解析、JSON 缓存与搜索 |
 | `internal/guixstate/` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
+| `internal/guixdoc/` | 离线 GNU Info 手册引擎：发现与解析、Markdown 渲染、索引与符号查询、中英节点等价映射、全文搜索 |
 | `internal/plugin/` | 插件发现、声明解析、scan 与动作调用 |
 | `internal/deploy/` | 管线、两代 diff、Git 操作、git 对象库快照历史（`refs/guix-center/history`） |
 | `internal/exec/` | 作业运行器：流式输出、取消、日志落盘 |

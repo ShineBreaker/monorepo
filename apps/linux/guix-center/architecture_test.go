@@ -50,6 +50,7 @@ func TestCorePackageBoundaries(t *testing.T) {
 		"deploy":    {"errs", "exec", "guixstate", "priv"},
 		"exec":      {"errs"},
 		"guixstate": {"errs", "sexp"},
+		"guixdoc":   {},
 		"icons":     {"atomicfile"},
 		"plugin":    {"sexp"},
 		"priv":      {"errs", "exec"},
