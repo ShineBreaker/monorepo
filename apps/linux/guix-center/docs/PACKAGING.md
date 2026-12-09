@@ -117,6 +117,8 @@ git commit -am "chore: 升版本号到 1.1.0" && git push
 git tag v1.1.0 && git push origin v1.1.0
 ```
 
+Tag 一经发布就不要再重建：删掉同名 tag 再推，GitHub 会把已发布的 Release 变成未关联的 draft，得再手动发布一次。要补提交就发新版本号。
+
 产物（`mygo build -platform linux/amd64,linux/arm64 -version <tag>`）：
 
 | 文件 | 说明 |
