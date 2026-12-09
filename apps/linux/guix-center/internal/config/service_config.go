@@ -592,14 +592,22 @@ func (m *Model) serviceStringConfig(collID string, index int) (*Collection, *Ser
 }
 
 // serviceConfigStringItem renders one new element of a string-list
-// configuration: a Scheme string literal for ServiceStrings, and the
-// package reference as written for ServiceProfilePkgs.
-func serviceConfigStringItem(kind ServiceConfigKind, value string) (string, error) {
+// configuration: a Scheme string literal for ServiceStrings (or a
+// ServiceProfilePkgs fragment whose existing entries are strings, such as
+// inside specifications->packages), and the package reference as written
+// for symbol-based ServiceProfilePkgs fragments.
+func serviceConfigStringItem(cfg *ServiceConfig, value string) (string, error) {
 	text := strings.TrimSpace(value)
 	if text == "" {
 		return "", fmt.Errorf("值为空: %w", errs.ErrValidation)
 	}
-	if kind != ServiceProfilePkgs {
+	if cfg.Kind != ServiceProfilePkgs {
+		return sexp.QuoteString(text), nil
+	}
+	if fragmentHoldsStrings(cfg) {
+		if strings.ContainsAny(text, " \t\r\n\"()'") {
+			return "", fmt.Errorf("%q 不是合法的包规格: %w", value, errs.ErrValidation)
+		}
 		return sexp.QuoteString(text), nil
 	}
 	if validSymbolToken(text) {
@@ -623,6 +631,25 @@ func serviceConfigStringItem(kind ServiceConfigKind, value string) (string, erro
 	return text, nil
 }
 
+// fragmentHoldsStrings reports whether the last fragment of cfg stores string
+// literals (for example the quoted spec list inside specifications->packages).
+func fragmentHoldsStrings(cfg *ServiceConfig) bool {
+	if cfg == nil || len(cfg.Fragments) == 0 {
+		return false
+	}
+	last := cfg.Fragments[len(cfg.Fragments)-1]
+	elems := dataNodes(last)
+	if len(elems) == 0 {
+		return false
+	}
+	for _, el := range elems {
+		if el.Kind != sexp.String {
+			return false
+		}
+	}
+	return true
+}
+
 // addServiceConfigString appends one item to a ServiceStrings or a
 // ServiceProfilePkgs configuration, into the last fragment in document
 // order.
@@ -631,7 +658,7 @@ func (m *Model) addServiceConfigString(collID string, index int, value string) (
 	if err != nil {
 		return nil, err
 	}
-	item, err := serviceConfigStringItem(cfg.Kind, value)
+	item, err := serviceConfigStringItem(cfg, value)
 	if err != nil {
 		return nil, err
 	}

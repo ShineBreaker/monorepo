@@ -441,3 +441,43 @@ func TestSimpleServicePayloadEditErrors(t *testing.T) {
 		t.Errorf("计算形式移除 err = %v", err)
 	}
 }
+
+func TestProfilePackagesStandaloneAndAddString(t *testing.T) {
+	src := payloadRepo(`
+        (simple-service 'tools home-profile-service-type
+                        (specifications->packages '("ripgrep")))
+        (simple-service 'backlight udev-service-type
+                        (list ddcutil light))`)
+	m := payloadModel(t, src)
+	cfg0 := payloadConfig(t, m, 0)
+	if cfg0 == nil || cfg0.Kind != ServiceProfilePkgs {
+		t.Fatalf("entry 0 kind = %+v, want ServiceProfilePkgs", cfg0)
+	}
+	changes, err := m.AddServiceConfigString(payloadCollectionID, 0, "fd")
+	if err != nil {
+		t.Fatalf("AddServiceConfigString specs: %v", err)
+	}
+	if !strings.Contains(string(changes[0].New), `"fd"`) {
+		t.Errorf("expected quoted string in specifications->packages:\n%s", string(changes[0].New))
+	}
+	after := loadEdited(t, changes[0].New)
+	if cfg := payloadConfig(t, after, 0); cfg == nil || len(cfg.Items) != 2 || cfg.Items[1].Value != "fd" {
+		t.Errorf("round-trip specs profile pkgs = %+v", cfg)
+	}
+
+	cfg1 := payloadConfig(t, m, 1)
+	if cfg1 == nil || cfg1.Kind != ServiceProfilePkgs {
+		t.Fatalf("entry 1 kind = %+v, want ServiceProfilePkgs", cfg1)
+	}
+	changes, err = m.AddServiceConfigString(payloadCollectionID, 1, "brightnessctl")
+	if err != nil {
+		t.Fatalf("AddServiceConfigString symbols: %v", err)
+	}
+	if !strings.Contains(string(changes[0].New), `(list ddcutil light brightnessctl)`) {
+		t.Errorf("expected bare symbol in symbol list:\n%s", string(changes[0].New))
+	}
+	after = loadEdited(t, changes[0].New)
+	if cfg := payloadConfig(t, after, 1); cfg == nil || len(cfg.Items) != 3 || cfg.Items[2].Value != "brightnessctl" {
+		t.Errorf("round-trip symbol profile pkgs = %+v", cfg)
+	}
+}

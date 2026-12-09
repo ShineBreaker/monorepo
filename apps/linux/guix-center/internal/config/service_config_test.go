@@ -409,31 +409,24 @@ func TestServiceStringsAddRejects(t *testing.T) {
 }
 
 // TestServiceProfilePkgsAddRemove covers the package-list kind of a
-// string-shaped configuration. simpleServicePayloadOf does not produce that
-// kind yet, so the scan result of the string-list entry is retyped here: the
-// add and remove path stays the same.
+// simple-service payload: symbol lists accept package symbols or
+// (specification->package "…") forms, while quoted string spec lists
+// (specifications->packages) accept package spec strings.
 func TestServiceProfilePkgsAddRemove(t *testing.T) {
-	dir := copyConfigRepo(t, listConfigRepo)
-	// 每个用例重新加载：包符号追加后就不能再按字符串清单扫描了。
+	src := payloadRepo(`(simple-service 'tools profile-service-type (list ddcutil light))`)
 	asProfile := func() *Model {
 		t.Helper()
-		m := mustLoad(t, dir)
-		c, err := m.Collection(listConfigID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.ServiceConfigs[1].Kind = ServiceProfilePkgs
-		return m
+		return payloadModel(t, src)
 	}
 
 	for _, test := range []struct {
 		name, value, want string
 	}{
-		{"symbol", "coreutils", `"export B=2" coreutils)`},
+		{"symbol", "coreutils", `(list ddcutil light coreutils)`},
 		{"specification", `(specification->package "hello")`, `(specification->package "hello")`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			changes, err := asProfile().AddServiceConfigString(listConfigID, 1, test.value)
+			changes, err := asProfile().AddServiceConfigString(payloadCollectionID, 0, test.value)
 			if err != nil {
 				t.Fatalf("add: %v", err)
 			}
@@ -445,17 +438,17 @@ func TestServiceProfilePkgsAddRemove(t *testing.T) {
 
 	for _, bad := range []string{"", "(list \"a\")", "\"plain\"", `(specification->package "x") (list)`} {
 		t.Run("reject "+bad, func(t *testing.T) {
-			if _, err := asProfile().AddServiceConfigString(listConfigID, 1, bad); !errors.Is(err, errs.ErrValidation) {
+			if _, err := asProfile().AddServiceConfigString(payloadCollectionID, 0, bad); !errors.Is(err, errs.ErrValidation) {
 				t.Errorf("err = %v, want ErrValidation", err)
 			}
 		})
 	}
 
-	changes, err := asProfile().RemoveServiceConfigString(listConfigID, 1, 1)
+	changes, err := asProfile().RemoveServiceConfigString(payloadCollectionID, 0, 1)
 	if err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	if got := string(changes[0].New); strings.Contains(got, `"export B=2"`) {
+	if got := string(changes[0].New); strings.Contains(got, `light`) {
 		t.Errorf("移除的项不对:\n%s", got)
 	}
 }

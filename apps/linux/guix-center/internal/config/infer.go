@@ -1103,17 +1103,20 @@ func inferFields(m *Model, envs []*environment) {
 			if c.foreignNode(service) {
 				continue
 			}
-			// A configuration written as an alist or a string list (the
-			// environment variables service) has no record to scan: keep
-			// its pairs and items on the collection for the page.
-			if cfg := serviceConfigOf(f.Src, serviceConfigNode(service)); cfg != nil {
+			// Check specialized simple-service payloads first so profile/udev
+			// specifications->packages lists classify as ServiceProfilePkgs
+			// instead of falling through to generic ServiceStrings.
+			if cfg := simpleServicePayloadOf(f.Src, service); cfg != nil {
 				if len(c.ServiceConfigs) != len(c.Services) {
 					c.ServiceConfigs = make([]*ServiceConfig, len(c.Services))
 				}
 				c.ServiceConfigs[si] = cfg
 				continue
 			}
-			if cfg := simpleServicePayloadOf(f.Src, service); cfg != nil {
+			// A configuration written as an alist or a string list (the
+			// environment variables service) has no record to scan: keep
+			// its pairs and items on the collection for the page.
+			if cfg := serviceConfigOf(f.Src, serviceConfigNode(service)); cfg != nil {
 				if len(c.ServiceConfigs) != len(c.Services) {
 					c.ServiceConfigs = make([]*ServiceConfig, len(c.Services))
 				}
