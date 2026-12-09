@@ -40,7 +40,14 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 	}
 	k := config.Kind(kind)
 	if focus != "" {
-		s.runOrReport(a.AddCatalogItem(k, config.LandingOption{CollectionID: focus}, r))
+		s.optimistic.markAdded(kind, r.Name)
+		err := s.recordUndoable("已添加 "+r.Name, func() error {
+			return a.AddCatalogItem(k, config.LandingOption{CollectionID: focus}, r)
+		})
+		if err != nil {
+			s.optimistic.unmarkAdded(kind, r.Name)
+		}
+		s.runOrReport(err)
 		return
 	}
 	landing, err := a.Landing(k, r.Module)
@@ -63,7 +70,14 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 		pick = 0
 	}
 	if s.src.Settings().LandingWithoutAsk && pick >= 0 {
-		s.runOrReport(a.AddCatalogItem(k, options[pick], r))
+		s.optimistic.markAdded(kind, r.Name)
+		err := s.recordUndoable("已添加 "+r.Name, func() error {
+			return a.AddCatalogItem(k, options[pick], r)
+		})
+		if err != nil {
+			s.optimistic.unmarkAdded(kind, r.Name)
+		}
+		s.runOrReport(err)
 		return
 	}
 	open, pickSig := s.landingSignals()
@@ -102,9 +116,16 @@ func (s *Shell) itemLabel(coll string, index int) string {
 	return coll + " #" + fmtInt(index)
 }
 
-// removeItems 是 removeItem 的复数形：批量删除共用同一个确认框。
+// removeItems 是 removeItem 的复数形：
+// 当仓库具备 Git 快照链保护（canSnapshotUndo）时，遵循「撤销优于确认」与「乐观更新」，
+// 立刻隐藏条目并写入配置，弹出带「撤销 (Ctrl+Z)」按钮的 Toast；
+// 若仓库尚未启用 Git 快照链（或离线测试源），安全回退至删除确认框。
 func (s *Shell) removeItems(items []pendingRemoval) {
 	if len(items) == 0 {
+		return
+	}
+	if s.canSnapshotUndo() {
+		s.executeRemovals(items)
 		return
 	}
 	s.config.removeItems = items
@@ -119,22 +140,43 @@ func (s *Shell) confirmRemove() {
 	if len(items) == 0 {
 		return
 	}
+	s.executeRemovals(items)
+}
+
+// executeRemovals 按集合逆序执行移除：先做乐观标记，出错立刻回滚，成功弹出可撤销 Toast。
+func (s *Shell) executeRemovals(items []pendingRemoval) {
 	a := s.act()
 	if a == nil {
 		return
 	}
+	keys := make([]string, 0, len(items))
+	labels := make([]string, 0, len(items))
 	byColl := map[string][]int{}
 	for _, it := range items {
+		keys = append(keys, it.coll+"#"+itoa(it.index))
+		labels = append(labels, it.label)
 		byColl[it.coll] = append(byColl[it.coll], it.index)
 	}
-	for coll, indexes := range byColl {
-		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
-		for _, i := range indexes {
-			if err := a.RemoveItem(coll, i); err != nil {
-				s.runOrReport(err)
-				return
+	summary := "已移除 " + strings.Join(labels, "、")
+	if len(labels) > 2 {
+		summary = "已移除 " + labels[0] + " 等 " + itoa(len(labels)) + " 项"
+	}
+	s.optimistic.markRemoved(keys...)
+	err := s.recordUndoable(summary, func() error {
+		for coll, indexes := range byColl {
+			sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
+			for _, i := range indexes {
+				if err := a.RemoveItem(coll, i); err != nil {
+					return err
+				}
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		s.optimistic.unmarkRemoved(keys...)
+		s.runOrReport(err)
+		return
 	}
 	s.runOrReport(nil)
 }
@@ -294,13 +336,17 @@ func (s *Shell) confirmSubscribe() {
 
 func (s *Shell) setField(id string, on bool) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.SetField(id, ofBool(on)))
+		s.runOrReport(s.recordUndoable("已更新开关设置", func() error {
+			return a.SetField(id, ofBool(on))
+		}))
 	}
 }
 
 func (s *Shell) setFieldText(id, value string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.SetField(id, value))
+		s.runOrReport(s.recordUndoable("已更新配置字段", func() error {
+			return a.SetField(id, value)
+		}))
 	}
 }
 
@@ -311,7 +357,13 @@ func (s *Shell) editServiceField(f Field, value string) {
 	if a == nil {
 		return
 	}
-	s.runOrReport(a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.FieldName, writeValueOf(value, f.Kind)))
+	label := "已更新服务字段"
+	if f.FieldName != "" {
+		label = "已更新 " + f.FieldName
+	}
+	s.runOrReport(s.recordUndoable(label, func() error {
+		return a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.FieldName, writeValueOf(value, f.Kind))
+	}))
 }
 
 // setForkexecArg 修改 forkexec start 的一个字符串参数。

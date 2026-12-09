@@ -190,16 +190,106 @@ func desc(s string) {
 
 // statTile is a small metric: label over a big value.
 func statTile(icon *ui.SVG, label, value, note string) {
-	ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(16), style.Gap(6), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius)).Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			if icon != nil {
-				ui.Icon(icon).Style(style.FontSize(15), style.TextColor(style.Palette.TextMuted))
+	statTileClickable(icon, label, value, note, nil)
+}
+
+// statTileClickable 是可点击跳转的指标卡片：有 onClick 时整卡可交互并带悬停反馈与右箭头提示。
+func statTileClickable(icon *ui.SVG, label, value, note string, onClick func()) {
+	body := func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				if icon != nil {
+					ui.Icon(icon).Style(style.FontSize(15), style.TextColor(palOnSurfaceVariant))
+				}
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.SingleLine(true))
+				if onClick != nil {
+					ui.Icon(iconChevronRight()).Style(style.Width(13), style.Height(13), style.TextColor(palOnSurfaceVariant))
+				}
+			})
+			ui.Text(value).Style(style.FontSize(20), style.FontWeight(style.Bold), style.SingleLine(true))
+			if note != "" {
+				ui.Text(note).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
 			}
-			ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		})
-		ui.Text(value).Style(style.FontSize(20), style.FontWeight(style.Bold), style.SingleLine(true))
-		if note != "" {
-			ui.Text(note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+	}
+	if onClick == nil {
+		ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(16), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius)).Children(body)
+		return
+	}
+	btn := ui.ButtonBase().Style(
+		style.Grow(1),
+		style.MinWidth(180),
+		style.Padding(16),
+		style.Background(palSurfaceContainer),
+		style.BorderWidth(1),
+		style.BorderColor(palOutlineVariant),
+		style.Radius(cardRadius),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+	).OnClick(onClick)
+	btn.Children(body)
+}
+
+// kbdBadge 是键盘快捷键的小型键帽徽标，用于侧栏、弹窗与快捷键一览。
+func kbdBadge(keys string) {
+	ui.Text(keys).Style(
+		style.FontSize(11),
+		style.FontWeight(style.Medium),
+		style.NoWrap(true),
+		style.TextColor(palOnSurfaceVariant),
+		style.Padding(2, 6),
+		style.Radius(4),
+		style.Background(palSurfaceContainerLow),
+		style.BorderWidth(1),
+		style.BorderColor(palOutlineVariant),
+	)
+}
+
+// middleEllipsis 按字符数对长路径做中间省略（DESIGN.md 状态横条规范），
+// 保留开头与末尾有辨识度的目录名，避免挤压右侧状态胶囊。
+func middleEllipsis(s string, maxRunes int) string {
+	runes := []rune(s)
+	if maxRunes < 8 || len(runes) <= maxRunes {
+		return s
+	}
+	head := (maxRunes - 1) / 2
+	tail := maxRunes - 1 - head
+	return string(runes[:head]) + "…" + string(runes[len(runes)-tail:])
+}
+
+// inlineBanner 是全应用统一的语义横幅（警告、错误、上下文解释、意图引导），
+// 支持可选的右侧主动作按钮与关闭按钮。
+func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDismiss func()) {
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(12),
+		style.Padding(10, 14),
+		style.Radius(cardRadius),
+		style.Background(func() style.Color { return chipPair(tone)().bg }),
+		style.BorderWidth(1),
+		style.BorderColor(palOutlineVariant),
+	).Children(func() {
+		ic := iconAlert
+		if tone == "ok" {
+			ic = iconCheck
+		} else if tone == "accent" {
+			ic = iconZap
+		}
+		ui.Icon(ic).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			if title != "" {
+				ui.Text(title).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
+			}
+			if body != "" {
+				ui.Text(body).Style(style.FontSize(12), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
+			}
+		})
+		if actionLabel != "" && onAction != nil {
+			tonalButton(actionLabel).OnClick(onAction)
+		}
+		if onDismiss != nil {
+			textButton("×").OnClick(onDismiss)
 		}
 	})
 }
@@ -214,12 +304,20 @@ func chip(text, tone string) {
 
 // clickableChip 是可点击的状态胶囊，用于顶部状态横条直达目标页面。
 func clickableChip(text, tone string, onClick func()) {
+	clickableChipTip(text, tone, "", onClick)
+}
+
+// clickableChipTip 是带自解释 Tooltip 的可点击状态胶囊。
+func clickableChipTip(text, tone, tip string, onClick func()) {
 	btn := ui.ButtonBase().Style(
 		style.Padding(3, 10, 3, 10),
 		style.Radius(pillRadius),
 		style.Background(func() style.Color { return chipPair(tone)().bg }),
 		style.Hover(style.Opacity(0.88)),
 	).OnClick(onClick)
+	if tip != "" {
+		btn.Tooltip(tip)
+	}
 	btn.Children(func() {
 		ui.Text(text).Style(
 			style.FontSize(12),
@@ -263,13 +361,40 @@ func chipPair(tone string) func() chipColors {
 
 // emptyState fills a page with an icon, a line and a hint.
 func emptyState(icon *ui.SVG, title, hint string) {
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+	emptyStateAction(icon, title, hint, "", nil, "", nil)
+}
+
+// emptyStateAction 是可行动的空状态：除图标、主标题与解释文案外，提供 1–2 个直达下一步意图的按钮，
+// 避免用户在空页面或空搜索结果前陷入死胡同。
+func emptyStateAction(icon *ui.SVG, title, hint, primaryLabel string, onPrimary func(), secondaryLabel string, onSecondary func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(28, 24), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
 		if icon != nil {
-			ui.Icon(icon).Style(style.FontSize(40), style.TextColor(style.Palette.TextMuted))
+			ui.Box().Style(
+				style.Width(52),
+				style.Height(52),
+				style.Radius(dialogRadius),
+				style.Background(palSurfaceContainerLow),
+				style.BorderWidth(1),
+				style.BorderColor(palOutlineVariant),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+			).Children(func() {
+				ui.Icon(icon).Style(style.Width(24), style.Height(24), style.TextColor(palOnSurfaceVariant))
+			})
 		}
-		ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold))
+		ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold))
 		if hint != "" {
-			ui.Text(hint).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			ui.Text(hint).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+		}
+		if (primaryLabel != "" && onPrimary != nil) || (secondaryLabel != "" && onSecondary != nil) {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
+				if primaryLabel != "" && onPrimary != nil {
+					tonalButton(primaryLabel).OnClick(onPrimary)
+				}
+				if secondaryLabel != "" && onSecondary != nil {
+					textButton(secondaryLabel).OnClick(onSecondary)
+				}
+			})
 		}
 	})
 }
@@ -321,6 +446,16 @@ func (s *Shell) jobPanel() {
 					textButton(locales.ActionCancel()).OnClick(func() {
 						cancel.Cancel(job.ID)
 					})
+				}
+				if job.State != "running" {
+					btn := textButton("关闭").OnClick(func() {
+						if job.ID != "" {
+							s.jobDismissedID.Set(job.ID)
+						} else {
+							s.job.Set(nil)
+						}
+					})
+					btn.Tooltip("隐藏已结束的作业面板（Ctrl+J 可重新打开）")
 				}
 			})
 			ui.Button(func() string {
@@ -468,10 +603,13 @@ func fieldValueKind(value string) string {
 // nothing renders while the error is empty.
 func (s *Shell) actionErrBanner() {
 	ui.Show(func() bool { return s.config.actionErr.Get() != "" }, func() {
-		ui.Box().Style(style.Width(style.Fill), style.Padding(8, 12), style.Radius(cardRadius), style.Background(palErrorContainer)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Text(func() string { return s.config.actionErr.Get() }).Style(style.FontSize(12), style.TextColor(palOnErrorContainer), style.Grow(1))
-				textButton("×").OnClick(func() {
+		ui.Dynamic(func() {
+			msg := s.config.actionErr.Get()
+			if msg == "" {
+				return
+			}
+			ui.Box().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 0, pagePadding)).Children(func() {
+				inlineBanner("danger", "操作未能完成", msg, "", nil, func() {
 					s.config.actionErr.Set("")
 				})
 			})

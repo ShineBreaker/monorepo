@@ -135,7 +135,9 @@ func (s *Shell) refreshIndexCache() {
 
 func (s *Shell) lockChannels() {
 	if a := s.act(); a != nil {
-		if err := a.LockChannels(); err != nil {
+		if err := s.recordUndoable("已锁定当前频道版本（channel.lock）", func() error {
+			return a.LockChannels()
+		}); err != nil {
 			s.eventErr.Set(err.Error())
 		}
 		return
@@ -197,6 +199,12 @@ func (s *Shell) refresh() {
 	if a := s.act(); a != nil {
 		a.Refresh()
 	}
+}
+
+// refreshWithFeedback 触发仓库与实时状态刷新，并弹出轻量状态反馈。
+func (s *Shell) refreshWithFeedback() {
+	s.refresh()
+	s.toastInfo("正在刷新仓库与系统状态…", "")
 }
 
 func fmtInt(n int) string { return strconv.Itoa(n) }

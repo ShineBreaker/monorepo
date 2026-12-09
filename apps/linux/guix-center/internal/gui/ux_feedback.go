@@ -1,0 +1,292 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// undoEntry 记录最近一次可通过快照链撤销的配置编辑。
+// PrevHash 是本次编辑前的快照链顶端提交；执行撤销时调用 RestoreTo(PrevHash)，
+// 恢复动作本身也会入快照链，保证任何撤销都无损可逆。
+type undoEntry struct {
+	Summary  string
+	PrevHash string
+	At       time.Time
+}
+
+// optimisticState 保存写入落盘并重新解析前的短暂乐观叠加状态：
+// 点击移除或添加后当帧立即反映在界面上，ModelLoaded 重载完成即清空，
+// 若写入失败则立刻回滚，消除「点了没反应」的滞涩感。
+type optimisticState struct {
+	rev         *ui.Signal[int]
+	removedKeys map[string]bool // key: collID + "#" + itoa(index)
+	addedKeys   map[string]bool // key: kind + ":" + name
+}
+
+func newOptimisticState() optimisticState {
+	return optimisticState{
+		rev:         ui.NewSignal(0),
+		removedKeys: map[string]bool{},
+		addedKeys:   map[string]bool{},
+	}
+}
+
+func (o *optimisticState) touch() {
+	if o.rev != nil {
+		o.rev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+func (o *optimisticState) markRemoved(keys ...string) {
+	if len(keys) == 0 {
+		return
+	}
+	if o.removedKeys == nil {
+		o.removedKeys = map[string]bool{}
+	}
+	for _, k := range keys {
+		o.removedKeys[k] = true
+	}
+	o.touch()
+}
+
+func (o *optimisticState) unmarkRemoved(keys ...string) {
+	if len(keys) == 0 || len(o.removedKeys) == 0 {
+		return
+	}
+	for _, k := range keys {
+		delete(o.removedKeys, k)
+	}
+	o.touch()
+}
+
+func (o *optimisticState) markAdded(kind, name string) {
+	if name == "" {
+		return
+	}
+	if o.addedKeys == nil {
+		o.addedKeys = map[string]bool{}
+	}
+	o.addedKeys[kind+":"+name] = true
+	o.touch()
+}
+
+func (o *optimisticState) unmarkAdded(kind, name string) {
+	if name == "" || len(o.addedKeys) == 0 {
+		return
+	}
+	delete(o.addedKeys, kind+":"+name)
+	o.touch()
+}
+
+func (o *optimisticState) clear() {
+	if len(o.removedKeys) == 0 && len(o.addedKeys) == 0 {
+		return
+	}
+	o.removedKeys = map[string]bool{}
+	o.addedKeys = map[string]bool{}
+	o.touch()
+}
+
+// isOptimisticallyRemoved 报告某个集合条目是否已在当前帧被乐观标记为移除。
+// 视图调用它会订阅 optimistic.rev，点击移除后无需等待后台重载即可隐藏该条目。
+func (s *Shell) isOptimisticallyRemoved(collID string, index int) bool {
+	if s.optimistic.rev != nil {
+		_ = s.optimistic.rev.Get()
+	}
+	return s.optimistic.removedKeys[collID+"#"+itoa(index)]
+}
+
+// isOptimisticallyAdded 报告目录搜索中的某项是否已在当前帧被乐观标记为已添加。
+func (s *Shell) isOptimisticallyAdded(kind, name string) bool {
+	if s.optimistic.rev != nil {
+		_ = s.optimistic.rev.Get()
+	}
+	return s.optimistic.addedKeys[kind+":"+name]
+}
+
+// canSnapshotUndo 报告当前数据源是否支持基于 Git 快照链的即时撤销。
+// 仅在存在可执行 Actions 且仓库已启用 Git 快照链时返回 true；
+// 非 Git 仓库或离线假数据源返回 false，删除等动作自动回退到确认对话框，保证安全。
+func (s *Shell) canSnapshotUndo() bool {
+	if s.act() == nil {
+		return false
+	}
+	gb, ok := s.src.(GitBacked)
+	return ok && gb.RepoIsGit()
+}
+
+// currentSnapshotTip 读取当前编辑快照链的顶端提交哈希；无快照或读取失败返回空串。
+func (s *Shell) currentSnapshotTip() string {
+	snaps, err := s.src.Snapshots()
+	if err != nil || len(snaps) == 0 {
+		return ""
+	}
+	return snaps[0].Hash
+}
+
+// canUndo 报告是否存在可一键撤销的最近一次配置编辑（带信号依赖，供顶栏与命令面板跟踪）。
+func (s *Shell) canUndo() bool {
+	if s.undoRev != nil {
+		_ = s.undoRev.Get()
+	}
+	return s.lastUndo.PrevHash != ""
+}
+
+// undoSummary 返回最近一次可撤销编辑的人话摘要。
+func (s *Shell) undoSummary() string {
+	if s.undoRev != nil {
+		_ = s.undoRev.Get()
+	}
+	return s.lastUndo.Summary
+}
+
+func (s *Shell) setLastUndo(entry undoEntry) {
+	s.lastUndo = entry
+	if s.undoRev != nil {
+		s.undoRev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+// toastInfo 弹出轻量操作反馈提示，无窗口上下文（如纯逻辑单元测试）时静默跳过。
+func (s *Shell) toastInfo(title, description string) {
+	if s.ctx == nil || title == "" {
+		return
+	}
+	s.ctx.AddToast(ui.Toast{
+		Title:       title,
+		Description: description,
+		Timeout:     4 * time.Second,
+	})
+}
+
+// toastError 弹出错误提示；重要操作失败仍应配合横幅展示完整原因。
+func (s *Shell) toastError(title, description string) {
+	if s.ctx == nil || title == "" {
+		return
+	}
+	s.ctx.AddToast(ui.Toast{
+		Title:       title,
+		Description: description,
+		Type:        "error",
+		Timeout:     6 * time.Second,
+	})
+}
+
+// toastUndo 记录可撤销快照并弹出带「撤销」动作的 8 秒 Toast（悬停自动暂停倒计时）。
+func (s *Shell) toastUndo(summary, prevHash string) {
+	if prevHash == "" {
+		s.toastInfo(summary, "")
+		return
+	}
+	s.setLastUndo(undoEntry{
+		Summary:  summary,
+		PrevHash: prevHash,
+		At:       time.Now(),
+	})
+	if s.ctx == nil {
+		return
+	}
+	s.ctx.AddToast(ui.Toast{
+		ID:          "undo-" + prevHash,
+		Title:       summary,
+		Description: "可按 Ctrl+Z 随时撤销",
+		Action:      "撤销",
+		Timeout:     8 * time.Second,
+		OnAction: func() {
+			s.restoreSnapshotUndo(prevHash, summary)
+		},
+	})
+}
+
+// recordUndoable 在执行可逆配置编辑前捕获当前快照顶端，编辑成功后
+// 自动挂载撤销入口与 Toast 反馈；如果该仓库尚无首条快照，编辑后补读次新快照
+// （基线快照）作为撤销点，确保第一次编辑同样可一键撤销。
+func (s *Shell) recordUndoable(summary string, fn func() error) error {
+	var prevHash string
+	undoCapable := s.canSnapshotUndo()
+	if undoCapable {
+		prevHash = s.currentSnapshotTip()
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	if undoCapable && prevHash == "" {
+		// 仓库首次编辑时会先拍基线快照再拍本次编辑快照，
+		// 因而编辑后的 snaps[1] 正是编辑前的完整工作树状态。
+		if snaps, err := s.src.Snapshots(); err == nil && len(snaps) >= 2 {
+			prevHash = snaps[1].Hash
+		}
+	}
+	if undoCapable && prevHash != "" {
+		s.toastUndo(summary, prevHash)
+	} else {
+		s.toastInfo(summary, "")
+	}
+	return nil
+}
+
+// restoreSnapshotUndo 执行回退到指定历史快照，并给出反馈 Toast。
+func (s *Shell) restoreSnapshotUndo(hash, summary string) bool {
+	a := s.act()
+	if a == nil || hash == "" {
+		return false
+	}
+	if err := a.RestoreTo(hash); err != nil {
+		s.eventErr.Set("撤销失败：" + err.Error())
+		s.toastError("撤销失败", err.Error())
+		return false
+	}
+	if s.lastUndo.PrevHash == hash {
+		s.setLastUndo(undoEntry{})
+	}
+	if summary != "" {
+		s.toastInfo("已撤销："+summary, "")
+	} else {
+		s.toastInfo("已撤销上次更改", "")
+	}
+	return true
+}
+
+// undoLast 撤销最近一次通过 GUI 触发的配置编辑（绑定 Ctrl+Z 与顶栏/命令面板撤销入口）。
+func (s *Shell) undoLast() bool {
+	if s.lastUndo.PrevHash == "" {
+		return false
+	}
+	return s.restoreSnapshotUndo(s.lastUndo.PrevHash, s.lastUndo.Summary)
+}
+
+// restoreDirectOrConfirm 恢复到编辑历史中的某个快照：
+// 当仓库具备快照链时，恢复动作自身也会入链（完全可逆），直接执行并弹出「撤销」Toast，
+// 遵循「撤销优于确认」；无快照链保护时回退到确认对话框。
+func (s *Shell) restoreDirectOrConfirm(hash, subject string) {
+	if hash == "" {
+		return
+	}
+	if !s.canSnapshotUndo() {
+		s.deploy.restoreHash = hash
+		s.deploy.restoreOpen.Set(true)
+		return
+	}
+	a := s.act()
+	if a == nil {
+		return
+	}
+	label := "已恢复到快照"
+	if subject != "" {
+		label = "已恢复：" + subject
+	}
+	s.deploy.restoreErr = nil
+	if err := s.recordUndoable(label, func() error {
+		return a.RestoreTo(hash)
+	}); err != nil {
+		s.deploy.restoreErr = err
+		s.toastError("恢复快照失败", err.Error())
+	}
+	s.deploy.touch()
+}
