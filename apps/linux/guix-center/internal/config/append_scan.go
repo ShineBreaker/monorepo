@@ -283,6 +283,17 @@ func (m *Model) scanAppendValue(rel, anchor string, list *sexp.Node, depth int, 
 				s.machineSlices = append(s.machineSlices, machineSliceRef{key: key, required: required})
 				continue
 			}
+			// A let/begin wrapper around a service list is still that list:
+			// unwrap it when the tail reads as services only.
+			if inner := unwrapScopedBody(a.node); inner != nil {
+				if sub := m.scanValue(rel, anchor, inner, depth+1, seen); sub != nil && sub.singleKind() == scanService {
+					s.readable = true
+					for _, item := range sub.elements(Services) {
+						s.add(item, scanService, false, rel, defineRef{})
+					}
+					continue
+				}
+			}
 			s.readable = true
 			s.add(a.node, scanUnknown, false, rel, defineRef{})
 		case a.node != nil && a.node.Kind == sexp.Symbol:
@@ -371,7 +382,10 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 		}
 		return s
 	default:
-		// (map …), (let …), (filter …): a computed list, not data.
+		// (map …), (filter …): a computed list, not data.
+		if inner := unwrapScopedBody(list); inner != nil {
+			return m.scanValue(rel, anchor, inner, depth+1, seen)
+		}
 		return nil
 	}
 	s := &appendScan{readable: true}
@@ -379,6 +393,45 @@ func (m *Model) scanValue(rel, anchor string, value *sexp.Node, depth int, seen 
 		s.add(item, m.scanElement(rel, anchor, item, depth, seen), false, rel, defineRef{})
 	}
 	return s
+}
+
+// unwrapScopedBody returns the last body expression of a begin, let,
+// let*, letrec or letrec* wrapper, peeling nested wrappers. A named let
+// (let loop …), a wrapper without a body and any other form return nil:
+// they are not a pure wrapper the scan can safely step through.
+func unwrapScopedBody(n *sexp.Node) *sexp.Node {
+	peeled := false
+	body := n
+	for body != nil && body.Kind == sexp.List {
+		forms := body.Forms()
+		if len(forms) < 2 {
+			return nil
+		}
+		var next *sexp.Node
+		switch body.Head() {
+		case "begin":
+			next = forms[len(forms)-1]
+		case "let", "let*", "letrec", "letrec*":
+			if len(forms) < 3 || forms[1].Kind != sexp.List {
+				return nil
+			}
+			next = forms[len(forms)-1]
+		default:
+			if !peeled {
+				return nil
+			}
+			return body
+		}
+		if next == nil || next == body {
+			return nil
+		}
+		peeled = true
+		body = next
+	}
+	if !peeled {
+		return nil
+	}
+	return body
 }
 
 // singleSpecification returns the string argument of a literal package lookup.

@@ -636,3 +636,87 @@ func TestListMoveMultiline(t *testing.T) {
 		t.Fatalf("多行清单移动后顺序不对:\n%s", text)
 	}
 }
+
+// appendScopedSource wraps real service lists in let and begin forms, as
+// the home configuration does.
+const appendScopedSource = `(use-modules (gnu))
+(define %composed-services
+  (append
+   (list (simple-service 'plain shepherd-root-service-type
+                         (list (shepherd-service (provision '(plain)) (start #t)))))
+   (let ()
+     (list (simple-service 'flatpak-profile-install profile-service-type
+                           (list flatpak))))
+   (let ((file (local-file "x")))
+     (list (simple-service 'hosts hosts-service-type
+                           (list (host "127.0.0.1" "local")))))
+   (begin
+     (list (simple-service 'auto-update shepherd-root-service-type
+                           (list (shepherd-service (provision '(auto-update)) (start #t))))))))
+`
+
+// appendScopedNegativeSource holds scoped forms that are not service
+// lists: they must stay read-only expressions.
+const appendScopedNegativeSource = `(use-modules (gnu))
+(define %computed-services
+  (append
+   (list (service syslog-service-type))
+   (let ((x 1)) x)
+   (let loop ((i 0)) (list (service openssh-service-type)))
+   (let ((n 2)) (map (lambda (i) (service nginx-service-type)) (list n)))))
+`
+
+// appendBeginDefineSource wraps a service list in a begin inside another
+// define, reached through a symbol reference.
+const appendBeginDefineSource = `(use-modules (gnu))
+(define %auto-services
+  (begin
+    (list (simple-service 'auto-update shepherd-root-service-type
+                          (list (shepherd-service (provision '(auto-update)) (start #t)))))))
+(define %composed-services
+  (append %auto-services))
+`
+
+func TestAppendScopedServiceLists(t *testing.T) {
+	m := loadConfigSource(t, appendScopedSource)
+	c := collectionByKind(t, m, Services)
+	if len(c.Services) != 4 {
+		t.Fatalf("services = %d, want 4", len(c.Services))
+	}
+	for i, service := range c.Services {
+		if c.foreignNode(service) {
+			t.Errorf("第 %d 个服务不该是外来的", i)
+		}
+	}
+	if cfg := c.ServiceConfig(1); cfg == nil || cfg.Kind != ServiceProfilePkgs {
+		t.Errorf("let 里的 profile 包列表 = %+v", cfg)
+	}
+	if cfg := c.ServiceConfig(2); cfg == nil || cfg.Kind != ServiceHosts {
+		t.Errorf("let 里的 hosts = %+v", cfg)
+	}
+	if len(c.Expressions) != 0 {
+		t.Errorf("expressions = %d, want 0", len(c.Expressions))
+	}
+}
+
+func TestAppendScopedNegative(t *testing.T) {
+	m := loadConfigSource(t, appendScopedNegativeSource)
+	c := collectionByKind(t, m, Services)
+	if len(c.Services) != 1 {
+		t.Fatalf("services = %d, want 1", len(c.Services))
+	}
+	if len(c.Expressions) != 3 {
+		t.Errorf("expressions = %d, want 3", len(c.Expressions))
+	}
+}
+
+func TestAppendBeginThroughDefine(t *testing.T) {
+	m := loadConfigSource(t, appendBeginDefineSource)
+	c := collectionByKind(t, m, Services)
+	if len(c.Services) != 1 {
+		t.Fatalf("services = %d, want 1", len(c.Services))
+	}
+	if !c.foreignNode(c.Services[0]) {
+		t.Error("符号引用来的服务应该是外来的")
+	}
+}
