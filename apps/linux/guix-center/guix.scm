@@ -208,10 +208,7 @@
               (wrap-program app
                 #:sh #$(file-append bash-minimal "/bin/sh")
                 `("LD_LIBRARY_PATH" ":" prefix ,lib-dirs)
-                `("XDG_DATA_DIRS" ":" prefix ,share-dirs)
-                `("GUIX_GTK4_PATH" ":" prefix
-                  ,(search-path-as-list '("lib/gtk-4.0")
-                                        (list (assoc-ref inputs "gtk")))))))))))
+                `("XDG_DATA_DIRS" ":" prefix ,share-dirs))))))))
 
 (define %arguments
   (list #:import-path "github.com/shinebreaker/guix-center"

@@ -66,13 +66,12 @@ guix hash <zip>                                           # 填第三列 sha256
 
 ## wrapper 注入什么
 
-`wrap-program` 生成的 `bin/guix-center` 设三个变量后 `exec -a "$0"` 启动 `.guix-center-real`：
+`wrap-program` 生成的 `bin/guix-center` 设两个变量后 `exec -a "$0"` 启动 `.guix-center-real`：
 
 | 变量 | 值 | 原因 |
 | --- | --- | --- |
 | `LD_LIBRARY_PATH` | `glib`、`gtk`、`pango`、`cairo`、`harfbuzz`、`gdk-pixbuf` 的 `lib` | mygo 1.0 的 Linux 后端用 `purego` 按裸 soname `dlopen`（`libgtk-4.so.1`、`libpango-1.0.so.0`、`libcairo.so.2` 等），Guix 没有全局库路径 |
-| `XDG_DATA_DIRS` | 上面三个加 `gsettings-desktop-schemas` 的 `share` | GSettings schema、GTK 的 `share` 数据只从这里找 |
-| `GUIX_GTK4_PATH` | `gtk` 的 `lib/gtk-4.0` | GTK 4 模块目录（输入法 immodule 等） |
+| `XDG_DATA_DIRS` | `glib`、`gtk`、`gsettings-desktop-schemas` 的 `share` | GSettings schema、GTK 的 `share` 数据只从这里找 |
 
 wrapper 的 shebang 指向 `bash-minimal` 的 `sh`，避免把完整 `bash` 拉进闭包。助手不包 wrapper：`pkexec` 只放行策略里写的真实路径。
 
