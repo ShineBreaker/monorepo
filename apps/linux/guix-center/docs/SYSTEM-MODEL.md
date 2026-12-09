@@ -59,15 +59,15 @@ blue 是配置仓库的 Guile 任务运行器，命令分组如下，末列是 g
 
 ## 6. 对 guix-center 的设计推论
 
-1. **说明书机制天然吻合四层模型**：`collections` / `settings` 是 provision 层，`actions` 是 tooling 层的按钮化，`status` 是 runtime 层的探针。缺的是脚本本身的呈现：说明书应能声明本功能的脚本文件，界面能查看、编辑、解释它。
-2. **功能（feature）比板块更贴用户心智**：「可信 WiFi」不是「一个服务」，而是 nftables 服务、dispatcher 脚本、密钥材料与运行态探针的联合体。说明书应按功能组织，把四层的零件收拢到一个页面。
+1. **说明书机制契合四层模型**：`collections` / `settings` 是 provision 层，`actions` 是 tooling 层的按钮化，`status` 是 runtime 层的探针，`scripts` 与 `secrets` 声明位分别对应工具脚本编辑跳转与密钥/密文在位状态探测（见 `internal/config/descriptors.go`）。
+2. **功能（feature）比板块更贴用户心智**：「可信 WiFi」不是「一个服务」，而是 nftables 服务、dispatcher 脚本、密钥材料与运行态探针的联合体。说明书可按功能组织，把四层的零件收拢到一个页面（`sectionAssetsPanel`）。
 3. **mutable 的正确抽象是工具发行而不是 dotfiles**：immutable 部分由 `home-dotfiles-service-type` 这类声明式服务管理，在服务页编辑；`tools/*` 需要「工具」视角，脚本、文档、它操纵的运行态与依赖的材料一起呈现。
-4. **密钥材料要进模型**：age 密钥与密文是功能的合法部件，界面至少要知道「此功能依赖某密钥，密钥在不在位」。
+4. **密钥材料仅在位探测**：`secrets` 声明位只检查磁盘文件是否存在并在功能板块汇报就绪状态，不读取私钥或密文内容；真实密文加解密与密钥轮转仍交由外部工具处理。
 
 ## 7. 已裁决的边界
 
 1. **immutable 与 mutable 是两套范式而不是内容属性**：immutable 由系统自带的声明式服务管理（服务加配置体系，服务本身可替换）；mutable 是外部 stow 加自写脚本组成的脚本配置体系。
-2. **工具脚本在 guix-center 里完整编辑**，与配置文本同等地位，由文件页承载。
-3. **密钥材料接管操作**：加解密、轮转、在位检查都进 guix-center。
+2. **工具脚本在 guix-center 里完整编辑**：外部脚本、`files/rules/*` 与 dotfiles 通过 `App.WriteRepoFile` 原子写盘，保留 `+x` 权限位并进入 `refs/guix-center/history` 快照链，由文件工作区承载。
+3. **密文操作范围**：说明书目前只声明 `secrets` 做在位检查，不读写密钥内容，不执行加解密或密钥轮转。
 4. **blue 的子模块命令群进频道页**（频道子模块的版本与更新推送）。
 5. **新建仓库的默认位置是 `~/.local/share/guix-center/configs`**，用户可改；安装向导的深化设计另议。

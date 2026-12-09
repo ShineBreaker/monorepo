@@ -1,3 +1,4 @@
+<!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
 <!-- SPDX-License-Identifier: MIT -->
 
 # 写入模型：define 原子化
@@ -26,14 +27,14 @@
 
 ## 四类之外的写入
 
-四原语覆盖集合成员级别的全部修改。字段级修改（服务配置的端口号、机器档案的事实、sysctl 键值）是 define 内部的编辑，沿用字节级字段写入体系，不走四原语。边界：四原语管「什么东西在配置里」，字段写入管「这些东西的参数是什么」。
+四原语覆盖集合成员级别的全部修改。字段级修改（服务配置的端口号、机器档案的事实、sysctl 键值、本地 `let` 绑定对）和过程 `define`/服务条目级代码片段替换沿用字节级写入体系，不走四原语。边界：四原语管「什么东西在配置里」，字段与片段写入管「这些东西的参数与局部表达」。
 
 ## 判定后果
 
-- 在线目录加包 → `add-item`(包集合)；没有合适的包集合 → `add-define` 加 `add-item` 加自动布线，用户无感。
+- 在线目录加包 → `add-item`（包集合）；没有合适的包集合 → `add-define` 加 `add-item` 加自动布线，用户无感；7 类 `simple-service` 模板向导走同类落点选择与自动模块导入，并可随 `App.WriteRepoFile` 写入伴生脚本。
 - 分类移动（`MoveServices`）→ `remove-item` 加 `add-item`，目标集合不存在时前置 `add-define`。
 - 删除 define 里最后一项 → define 还在但空了，不自动删 define（空集合是合法的占位）；用户显式「删除这个集合」才走 `remove-define`。
-- 程序拒绝的形态：任何跨越 define 边界的自由编辑。集合片段连同紧邻的独立文档注释读写一个具名变量定义（`define`、`define-public` 或 `define*`，恰有一个值表达式），空行和上一个表达式的行尾注释划开边界（`ReplaceSnippet` 已是此约束），超界即 fail-closed。
+- 程序拒绝的形态：任何跨越 define 边界的自由编辑。顶层片段编辑允许变量定义与过程定义（`define`、`define-public`、`define*`，且不允许将原本的变量定义覆盖为过程或语法定义），条目级片段编辑（`ReplaceServiceEntrySnippet`）仅限单个服务条目区间，局部绑定编辑（`ReplaceLocalBinding`）仅限单对 `(NAME EXPR)`，空行和上一个表达式的行尾注释划开边界，超界即 fail-closed。
 
 ## 与 SPEC 的关系
 

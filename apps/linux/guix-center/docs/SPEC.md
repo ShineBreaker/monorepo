@@ -69,8 +69,9 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 
 规则：
 
-- 每个模块文件以 `;;;` 说明注释开头，后接若干顶层 `(define …)`。紧跟在 define 上方的 `;;;` 段落是它的帮助文案，界面直接展示。
+- 每个模块文件以 `;;;` 说明注释开头，后接若干顶层 `(define …)`；集合内条目注释遵循 [STRUCTURE §4](design/STRUCTURE.md#4-注释契约)。
 - 入口用 `(load "modules/….scm")` 串起模块；Guile 的相对 `load` 以被加载文件所在目录为基准（已验证），所以从任何目录都能 `guix system build config.scm`。
+- 社区标准的 `(define-module …)` + `-L` 多模块布局、自定义与多主机入口清单 `guix-center/repo.scm`、`system.scm` 入口回退、`(operating-system (inherit …))` 三层穿透及内嵌 `guix-home-service-type` 同样受原生支持，规范细节见 [STRUCTURE](design/STRUCTURE.md)。
 - 跨模块组合只用 Scheme（变量、`append`、函数）。
 - 模块开关绑定到入口 `(append …)` 里独占一行的变量，注释该行即停用。
 - 不采用这个布局的配置同样可用：工具靠 §4 的形状推断工作。
@@ -103,11 +104,13 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 | `(channel (name …) (url …) …)` 列表（频道文件；`(cons* (channel …) … %default-channels)` 这类 `%` 符号尾巴的形状同样认） | **频道** | 频道名 | 增（用目录给的片段）删 |
 | `(use-modules …)` | **导入** | 无 | 添加服务时自动补齐、去重 |
 | `(service <type>-service-type (<type>-configuration (field …) …))` | **服务的字段** | 字段名 | 替换已有值；缺失字段插入记录；记录缺失时创建 |
-| 服务条目的配置值是引号 alist `'(("K" . "V") …)`，或 `(append '(alist1) '(alist2) …)` | **服务配置键值对** | 服务条目 | 逐对编辑，值按原类型写回；跨所有分片查重复键；计算值只读 |
-| 服务条目的配置值是引号字符串列表 `'("a" "b")`，或 `(append '("a") '("b"))` | **服务配置字符串清单** | 服务条目 | 逐项编辑，字符串保持带引号；计算值只读 |
-| 其他 | 原始代码 | 文件名 | 源码编辑 |
+| 服务条目的配置值是引号 alist `'(("K" . "V") …)`，或 `(append '(alist1) '(alist2) …)` | **服务配置键值对** | 服务条目 | 逐对编辑、行内增删，值按原类型写回；跨所有分片查重复键；计算值只读 |
+| 服务条目的配置值是引号字符串列表 `'("a" "b")`，或 `(append '("a") '("b"))` | **服务配置字符串清单** | 服务条目 | 逐项编辑与增删，字符串保持带引号；计算值只读 |
+| 文件映射扩展（`etc`/`special-files`/`home-files`/`home-xdg-configuration-files`），写法为 `(list (list "p" t))` 或准引用 `` `("p" ,t) `` | **文件映射配置** | 服务条目 | 编辑路径键、查看或编辑 `local-file`/`plain-file` 目标、按原风格增删 |
+| 高频 `simple-service` 载荷（`guix-extension`、`shepherd-timer`、`hosts`、`profile`/`udev` 包清单、`udev-rules-service`、`extra-special-file`）与 `(let …)`/`(begin …)` 包裹条目 | **特化服务载荷** | 服务条目 | 镜像源与密钥、定时任务、hosts、规则/软链结构化编辑；拆包 `let`/`begin` 恢复条目身份 |
+| 其他 | 原始代码 | 文件名 | 条目级或顶层源码编辑 |
 
-所有编辑都是对字节区间的最小替换，不重新序列化；写后括号平衡与 round-trip 校验；形状不符就拒绝并引导到源码编辑。
+所有编辑都是对字节区间的最小替换，不重新序列化；写后括号平衡与 round-trip 校验；形状不符就拒绝并引导到源码编辑。常驻符号与局部绑定图（`internal/config/symbols.go`）索引全部顶层变量、过程、语法定义及局部 `let` 绑定，界面在字段 `Ref`/`Opaque`、载荷符号、`forkexec` `#$sym` 与 `modify-services` 处提供 Define Peek（源码速览、被引用点跳转与原地修改）；统一资产解析器（`internal/config/assets.go`）解析 `local-file`、`assume-source-relative-file-name`、`%repo-file`、`plain-file`、`program-file` 与 `computed-file` 并预警缺失目标。`(operating-system (inherit …))` 支持至多 3 层字段与集合穿透，编辑继承字段时提供「修改基类」或「仅在当前主机覆写」（`OverrideInheritedField`）。
 
 包集合的规格锚点是 `specifications->packages` / `specifications->manifest` 的引号数据列表；收敛后的写法把替换包变量并列在同一 `(append …)` 里，如 `(append (specifications->packages '("a")) (list my-fix))`。`AddPackage` 优先插入复数规格清单的引号列表。没有复数锚点时按实际落点的表示追加，单数查找列表保留 `specification->package` 调用，包变量列表追加变量；替换包变量在界面里带「定制包变量」徽标，详情跳到集合的源码片段。`(append …)` 里的裸字符串与未解析符号只在集合的 define 名以 `-packages` 结尾（字段级集合看 `packages` 这个头）且字符串是规格形态时才算包；其余落字符串清单，不进包集合，也不渲染成包卡片。变量引用的判定不依赖频道索引：符号不以 `%` 开头、符合规格形态且本仓库没有同名 define 时按频道包名处理，否则是包变量。
 
@@ -119,9 +122,9 @@ shepherd start 是 `#~(make-forkexec-constructor (list 程序 参数…) #:关�
 
 服务集合中的计算表达式保留来源文件、行号和原文。装配视图只补充所属集合未展示的表达式。它们没有服务索引，排序遇到跨过计算表达式的区间会拒绝写入。
 
-服务条目展开只有四种状态，每态都说清来源：裸条目（`(service <type>-service-type)`）把频道 schema 的全部字段按默认值列出，标「默认」，顶部写明「未配置，正在用默认值运行；改任意字段会生成配置记录」；配置是引号 alist 或字符串清单时按对或按项编辑，跨 `(append …)` 分片定位到实际节点，重复键在所有分片间检查，频道索引没有该类型 schema 时在编辑器上方说明；配置形状读不懂（gexp、计算式、异形记录）时显示「配置形状无法解析」加配置原文与「编辑片段」；既无 schema 也无配置时显示「这个服务类型的字段 schema 不在频道索引里」。
+服务条目展开只有四种状态，每态都说清来源：裸条目（`(service <type>-service-type)`）把频道 schema 的全部字段按默认值列出，标「默认」，顶部写明「未配置，正在用默认值运行；改任意字段会生成配置记录」；结构化扩展配置（键值对、字符串清单、文件映射与六类特化载荷）按对应编辑器展示并可增删（仅缺少字段 schema 且无结构化配置时在编辑器上方说明，Config 态不误报缺少 schema）；配置形状读不懂（gexp、计算式、异形记录）时显示「配置形状无法解析」加配置原文与「编辑片段」（支持仅编辑该条目自身区间，并检验自由符号缺失的 `use-modules` 提供一键补齐）；既无 schema 也无配置时显示「这个服务类型的字段 schema 不在频道索引里」。`SetServiceField` 写前校验目标服务确有记录 schema（或属于 `shepherd-service`），拒绝为无配置记录的扩展服务生成非法的 `*-configuration`。
 
-代码片段对话框读写集合 define 的完整源码（含紧邻的 `;;;` 注释块）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变，失败留在对话框里显示；写入走与其他编辑相同的直写与快照链路。字段级片段编辑（`ReplaceFieldSnippet`）替换字段的值区间，文本必须恰好一个 form，标量类型不变，Opaque 接受任意单 form，append/cons/cons* 复合值与机器引用拒绝。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
+代码片段对话框读写集合与过程 define 的源码（含紧邻文档注释）。应用时整段替换原 define 的字节区间，校验恰好一个顶层 define 且名字不变（变量 define 不允许被过程或语法 define 覆盖），失败留在对话框里显示；写入走与其他编辑相同的直写与快照链路。条目级片段编辑（`ReplaceServiceEntrySnippet`）仅替换单个服务条目自身字节区间，局部绑定编辑（`ReplaceLocalBinding`）仅替换 `let` 绑定对，字段级片段编辑（`ReplaceFieldSnippet`）替换字段的值区间，文本必须恰好一个 form，标量类型不变，Opaque 接受任意单 form，append/cons/cons* 复合值与机器引用拒绝。频道索引里的服务 schema 只有字段名、类型与默认值，没有文档字符串，这是索引的固有上限，界面不显示空的文档位。
 
 循环生成集合：`Collection.Replica` 非 nil，`Var` 是 lambda 的形参名，`Template` 是 lambda 体，`List` 是实例清单；集合的 `Node` 就是实例清单，`Items` 给出实例名（`tty2` 等），`RemoveItem` 与 `AddString` 直接按普通列表语义增删实例。模板字段的 id 是 `<文件>#replica/<define>/<配置类型>/<字段>`，`SetReplicaField(collID, configType, field, value)` 只改模板一处，全部实例随之改变。值里引用形参的字段是循环变量位（`Field.LoopVar`，同时 `Opaque`）：它每个实例不同，`SetField` 与 `SetReplicaField` 都拒绝。清单不是字面列表（`(map … %变量)`）或 lambda 体不是 service/file-system 记录（`match-lambda`、`string-append` 等）时不识别。
 
@@ -131,7 +134,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ## 5. 说明书（配置作者用，可选）
 
-`guix-center/modules/<id>/module.scm` 只描述不写代码：把 §4 识别出的东西分组、起名、写帮助、指定「添加」的默认落点，并声明动作按钮与状态卡片。
+`guix-center/modules/<id>/module.scm` 只描述不写代码：把 §4 识别出的东西分组、起名、写帮助、指定「添加」的默认落点，并声明动作按钮、状态卡片、关联脚本（`scripts`）与密钥/密文在位探测项（`secrets`，只探测存在性，不读取密文正文，见 `docs/SYSTEM-MODEL.md`）。
 
 ```scheme
 (guix-center-module
@@ -188,8 +191,9 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 1. 落点选择框（Home 服务还是系统服务按目录的 `module` 判断：`gnu home services …` 为 Home，`gnu services …` 为系统；再在此范围内选具体集合，见 6.4）；
 2. 频道不在 → 弹框确认，加入频道；
 3. 在入口或该服务所属集合所在文件补 `(use-modules (<module>))`，去重；
-4. 在选中的服务集合末尾追加 `(service <name>-service-type)`；目录标为「需要配置」的，追加带 `(<name>-configuration)` 空壳的骨架并自动打开源码编辑定位到那一行，提示「请填写必要字段」；
-5. 「1 项待应用」。
+4. 在选中的服务集合末尾追加 `(service <name>-service-type)`；优先使用 `channeldb` 给出的精确 `ConfigType`（对扩展型服务拒绝盲拼不存在的 `*-configuration`），目录标为「需要配置」的追加带配置记录空壳的骨架并自动打开源码编辑定位到那一行，提示「请填写必要字段」；
+5. 对 `simple-service` 与自定义扩展服务，服务页「添加自定义 / 扩展服务」向导与 `Ctrl+K` 提供 7 类确定性模板（文件映射、环境变量、Shepherd 守护/定时任务、udev 规则、激活钩子、镜像源、Hosts/软链），自动补齐 `use-modules` 并按需落盘伴生脚本/规则文件（经 `App.WriteRepoFile` 保留 `+x` 且入快照链）；
+6. 「1 项待应用」。
 
 ### 6.3 添加频道
 
@@ -224,11 +228,11 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ### 7.2 应用确认
 
-「应用更改」与「仅应用 Home」先弹确认框：逐条列出打包产物与当前代配置之间的**语义化变更**（哪些服务、软件包、配置项、导入被添加、移除或修改），确认后进入应用管线。没有逐行文本 diff——结构化对比按名字匹配两侧 Scheme 文本的事实（`internal/config/semdiff.go`），重新排版与在 define 之间移动不算变更。工作树层面的 Git 管理不在部署页，在文件页（§8）。
+「应用更改」与「仅应用 Home」先弹确认框：逐条列出打包产物与当前代配置之间的**语义化变更**（哪些服务、软件包、配置项、导入被添加、移除或修改），确认后进入应用管线。这里不做逐行文本 diff，结构化对比按名字匹配两侧 Scheme 文本的事实（`internal/config/semdiff.go`），重新排版与在 define 之间移动不算变更。工作树层面的 Git 管理不在部署页，在文件页（§8）。
 
 ### 7.3 应用
 
-「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
+「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。当仓库配置通过 `guix-home-service-type` 内嵌 Home 且未声明独立 `HomeEntry` 时，模型标记 `EmbeddedHome` 为真，部署管线自动跳过独立 `Home` 步骤以免重复激活；`deploy.Plan` 同时透传清单或自动发现的仓库内 `-L` 模块根目录。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
 
 频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，构建、预演与应用均通过 `guix time-machine -C channel.lock --` 执行。后置动作使用计划给出的完整命令。额外参数（如 `--allow-downgrades --fallback --no-kexec`）、保留世代数（默认 20）、后置动作（如 `guix locate --update`）是说明书里的管线设置；没有说明书用安全默认值。
 
@@ -256,7 +260,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 分组来自说明书或文件名推断。每个分组下是卡片，每张卡片对应一个包集合、服务集合、键值表、系统字段、开关或原始代码。编辑即写入：没有内存暂存层，每次编辑直接原子写工作树，写前复核 sha256 与括号平衡，写入后快照进编辑历史链（决策 A-19）。写前 sha256 不一致即外部修改冲突，编辑不生效，重新加载模型并上报事件，程序从不覆盖界面外写入的字节。服务行的批量勾选在每次写入后清空：勾选键是位置索引，增删会让它漂移，匿名条目没有稳定身份可重映射。配置目录不是 git 仓库时编辑照常可用，打开后弹一次对话框提供 git init（只 init 不提交），「暂不」本会话内不再问。
 
-「文件」分组是配置仓库的 Git 工作区与文件浏览器。左栏上段是变更清单：已暂存、未暂存、未跟踪三段分组，每行显示路径与增删行数；右上菜单提供暂存全部、取消全部暂存、储藏、弹出储藏（含储藏计数）。左栏下段是文件树，随仓库加载和手动刷新在后台枚举 Scheme 与频道锁文件，已有改动的文件不出现在浏览清单（文本已过时，看变更清单）。右栏随选择互斥切换：选中变更显示差异与语义摘要，选中文件显示原文。
+「文件」分组是配置仓库的 Git 工作区与仓库资产编辑器。左栏上段是变更清单：已暂存、未暂存、未跟踪三段分组，每行显示路径与增删行数；右上菜单提供暂存全部、取消全部暂存、储藏、弹出储藏（含储藏计数）。左栏下段是文件树，随仓库加载和手动刷新在后台枚举工作树中的常规文本资产（`.scm`、频道锁、外置脚本、`files/rules/*` 与 dotfiles 等，排除 `.git/`、`tmp/` 与二进制文件，并提供隐藏目录过滤开关）；存在未提交改动的文件保留在浏览清单中并标示 `M` 徽标，可一键查看源码或切到 Git Diff。右栏选中变更时显示双栏差异与语义摘要，选中文件时支持在只读预览与源码编辑模式间切换（`Ctrl+S` 经 `App.WriteRepoFile` 原子写入、校验 sha256 外部修改冲突、保留脚本执行权限位 `+x` 并记入快照历史链）。
 
 变更视图：文件头显示路径、两侧同时有改动时的侧边切换（暂存区差异/工作树差异）、暂存或取消暂存按钮、丢弃按钮（确认后从暂存区或 HEAD 恢复该文件，校验以工作树字节为准，不匹配拒绝；受管文件的丢弃进入编辑历史）。`.scm` 文件的变更同时给出语义化摘要（与服务、包、配置项、导入的增删改逐条列出），其下是语法高亮的双栏差异。未跟踪文件与删除文件的差异只有一侧。
 
@@ -280,7 +284,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ### 9.1.1 常驻提权会话
 
-特权作业在开头一次性拉起常驻助手（`pkexec/sudo <助手> serve`）：密码在用户在屏幕前时问，之后整个作业的所有特权命令——包括网络重试的每一趟与比任何凭证缓存都长的构建之后的步骤——经 stdin/stdout 的 JSON 帧协议复用同一进程，不再询问。作业收尾统一关闭会话，不留后台特权进程。会话进程死亡或帧流错位（取消）即废弃，特权命令退回一次性提权兜住当趟，下一条命令重开会话。单次动作（回滚、修剪、GC）同样走会话，成本与一次性提权相同。`sudo` 路径先用 `sudo -v` 验票（密码错误重问，三次机会与一次性提权一致），凭证缓存后正式会话的 sudo 不再读 stdin，协议帧从第一行起就是干净的 JSON——直接把密码写在会话 stdin 第一行会在凭证恰好还在缓存期时被 helper 当成协议帧。
+特权作业在开头一次性拉起常驻助手（`pkexec/sudo <助手> serve`）：密码在用户在屏幕前时问，之后整个作业的所有特权命令（包括网络重试的每一趟与跨过凭证缓存的长构建后续步骤）经 stdin/stdout 的 JSON 帧协议复用同一进程，不再询问。作业收尾统一关闭会话，不留后台特权进程。会话进程死亡或帧流错位（取消）即废弃，特权命令退回一次性提权兜住当趟，下一条命令重开会话。单次动作（回滚、修剪、GC）同样走会话，成本与一次性提权相同。`sudo` 路径先用 `sudo -v` 验票（密码错误重问，三次机会与一次性提权一致），凭证缓存后正式会话的 sudo 不再读 stdin，协议帧从第一行起就是干净的 JSON（直接把密码写在会话 stdin 第一行会在凭证恰好还在缓存期时被 helper 当成协议帧）。
 
 ### 9.2 兜底：应用内密码框 + sudo
 
@@ -333,6 +337,7 @@ flowchart LR
     APP --> EXEC[exec]
     APP --> PLUGIN[plugin]
     APP --> GUIXSTATE[guixstate]
+    UI --> GUIXDOC[guixdoc]
     CONFIG --> SEXP[sexp]
     CONFIG --> GUIXSTATE
     CONFIG --> CATALOG
@@ -363,10 +368,12 @@ flowchart LR
 | `internal/priv` | polkit 客户端、密码框兜底、白名单 |
 | `internal/plugin` | 插件发现、声明解析、scan 与动作调用 |
 | `internal/guixstate` | 世代、频道、已装包、服务、空间、系统参数的采集与解析 |
+| `internal/guixdoc` | 离线 GNU Info 手册引擎：发现与解析、Markdown 渲染、索引与符号查询、中英节点等价映射、全文搜索 |
 | `internal/atomicfile` | 同目录临时文件与原子替换，见 [A-22](DECISIONS.md#a-22-文件替换) |
 | `internal/errs` | 跨包的哨兵错误 |
 | `internal/icons` | 包与界面图标的解析与取用 |
 | `cmd/guix-center-helper` | 特权助手：校验请求、执行、回流 |
+| `cmd/gcmigrate` | 机械化迁移命令行工具：`audit`、`verify`、`flatten-modules`、`gen-imports`、`expand-transforms`、`merge-defines` |
 
 窗口的 `gui.Shell` 持有路由、选择、草稿、编辑缓冲和对话框。生产 UI 经 `AppSource` 调用用例，领域模型提供只读数据。MyGo 入口、页面、截图工具与翻译目录使用框架；原型单独位于 `prototypes/ui`。
 

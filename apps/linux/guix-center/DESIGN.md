@@ -4,6 +4,9 @@ name: Guix Center
 description: Guix System 桌面控制中心的设计系统。信息结构学 Windows 设置，成分学 Adwaita，配色与组件形态以 Material Design 3 Expressive 为主。
 ---
 
+<!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
+<!-- SPDX-License-Identifier: MIT -->
+
 # Guix Center 设计系统
 
 ## 设计意图

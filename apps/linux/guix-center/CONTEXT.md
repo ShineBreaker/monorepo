@@ -12,10 +12,10 @@ SPEC、代码、界面文案与并行开发的 agent 共用这套词汇。每条
 _避免_：项目、工作区。
 
 **Entry File（入口文件）**
-`config.scm`（可选 `home.scm`）：按依赖顺序 `load` 模块，定义 `%home` 与 `%system`。它被 `guix system reconfigure` 求值。
+默认 `config.scm`（回退 `system.scm`，可选 `home.scm`），也可由 `guix-center/repo.scm` 为默认或特定主机显式指定：`load` 或 `use-modules` 接入模块，定义 `%home` 与 `%system`。它被 `guix system reconfigure` 求值。
 
 **Module File（模块文件）**
-`modules/**.scm`：顶部 `;;;` 说明注释加若干顶层 `(define …)`。入口用 `(load "…")` 引用它；Guile 的相对 `load` 以被加载文件所在目录为基准。
+`modules/**.scm` 或自定义 `-L` 模块根目录下的 `.scm`：支持 `(load "…")`（Guile 的相对 `load` 以被加载文件所在目录为基准）与社区标准 `(define-module …)` / `#:use-module` / `#:export` / `define-public`。
 _避免_：块、代码段。
 
 **Define（定义）**
@@ -93,7 +93,7 @@ _避免_：命令行（那是整条 argv 的字符串拼法）。
 _避免_：分类猜测、关键词命中。
 
 **Service Entry（服务条目）**
-服务集合里的一个元素：`(service TYPE …)` 或 `(simple-service 'name …)`。整条可启停。
+服务集合里的一个元素：`(service TYPE …)`、`(simple-service 'name …)`、`(udev-rules-service …)` 或 `(extra-special-file …)`（含被 `(let …)`/`(begin …)` 包裹展开出的条目）。整条可编辑或移除。
 _避免_：守护进程（那是运行期的事）。
 
 **Field（字段）**
@@ -141,7 +141,7 @@ _避免_：监控、指标。
 _避免_：应用配置（那是其中一步）、reconfigure（那是 guix 的命令）。
 
 **Pipeline（管线）**
-「应用更改」背后的步骤：检查 → 预演 → 构建 → 应用 Home → 重建系统。缺少 `channel.lock` 时拒绝运行。
+「应用更改」背后的步骤：检查 → 预演 → 构建 → 应用 Home（无独立 `HomeEntry` 或内嵌在系统服务时跳过）→ 重建系统。缺少 `channel.lock` 时拒绝运行；仓库声明了 `-L` 模块根目录时一并透传。
 _避免_：构建链。
 
 **Job（作业）**

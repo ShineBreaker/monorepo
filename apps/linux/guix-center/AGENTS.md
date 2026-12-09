@@ -1,4 +1,7 @@
-# AGENTS.md — Guix Center
+<!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
+<!-- SPDX-License-Identifier: MIT -->
+
+# AGENTS.md : Guix Center
 
 Guix Center 是 Guix System 的桌面控制中心：用 MyGo 原生 UI（纯 Go）看配置、改配置、像应用商店一样从在线目录添加软件包与服务、一键部署、对比任意两代、回滚。本文件是 agent 在本仓库工作的入口；设计意图与全部已裁决的问题在 `docs/SPEC.md`，术语在 `CONTEXT.md`，事实依据在 `docs/RESEARCH.md`，决策记录在 `docs/DECISIONS.md`。
 
@@ -53,9 +56,10 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `internal/exec/` | 作业运行器：流式输出、取消、日志落盘 |
 | `internal/priv/` | polkit 客户端、密码框兜底、白名单（与助手共用） |
 | `cmd/guix-center-helper/` | 特权助手：校验请求、执行、回流 |
+| `cmd/gcmigrate/` | 机械化迁移 CLI：`audit`、`verify`、`flatten-modules`、`gen-imports`、`expand-transforms`、`merge-defines` |
 | `internal/errs/` | 跨包的哨兵错误 |
 | `locales/` | ICU 目录；`catalog_gen.go` 是生成物，提交它 |
-| `docs/` | SPEC、RESEARCH、DECISIONS、PLUGINS、PACKAGING、SYSTEM-MODEL、WRITE-MODEL、RUNTIME-PATHS、design/NOVICE-PATH |
+| `docs/` | SPEC、RESEARCH、DECISIONS、PLUGINS、PACKAGING、SYSTEM-MODEL、WRITE-MODEL、RUNTIME-PATHS、design/STRUCTURE、design/NOVICE-PATH、design/COMPLEX-CONFIG-REPORT |
 
 每个包的 `api.go` 是它的公开契约，带完整注释。**并行开发期间只有协调者改 `api.go`**：发现签名不够用，在回报里提出，不要私自改。
 

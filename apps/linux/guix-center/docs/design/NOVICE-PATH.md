@@ -1,3 +1,4 @@
+<!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
 <!-- SPDX-License-Identifier: MIT -->
 
 # 新手路径：从安装器的一个文件，或现有 Home，开始管理配置
@@ -41,7 +42,7 @@
 ## 从单文件逐步走到模块化
 
 1. **先保留一份能按锁构建的基线。** 独立于 Git 提交，启用 Git 后界面可用本地快照恢复受管源码；非 Git 目录不具备这条历史。既有 `/etc/config.scm` 与仓库外资产另留副本。不要把密码、密钥或整个家目录放入 Git 或共享 store。
-2. **只拆一个能说清来源的集合。** 当前可新建包或服务集合：程序写模块、补 `load`、把 define 接回正确环境。内联系统字段不必马上拆。移动服务目前要求来源是有名 define 中的本地条目，并明确目标文件和 define；不能从安装器的匿名 `services` 一键提取，包也没有批量搬家动作。手工拆时保留原顺序、`%base-services`/`%desktop-services`、依赖和相对的 `local-file`。不要把引用复制成第二份服务。
+2. **只拆一个能说清来源的集合。** 当前支持通过界面新建包或服务集合、使用 7 类 `simple-service` 场景向导，并在服务页通过多选移动具名集合的本地服务条目；如从社区模块树批量收敛为推荐结构，可使用 `gcmigrate` 工具链（`audit` / `flatten-modules` / `gen-imports` / `expand-transforms` / `merge-defines` / `verify`）按阶段验证后写入。仍不支持从匿名内联 `services` 一键抽取独立模块或批量迁移包集合；手工拆分时保留原顺序、`%base-services`/`%desktop-services`、依赖和相对 `local-file`，不要复制出第二份服务。
 3. **两边都验，而不是比目录名。** 重新打开，原处没有重复条目，目标可继续添加，注释、用户和其他域未动；在相同锁、相同机器输入下分别求值及构建。对声称「只搬位置」的改动，比有效包/服务和推导变化，说明因来源路径产生的差异。未验证的 boot 或 activation 不能由源码相似推得。
 
 参考配置把装配留在 `config.scm` / `home.scm`，各域在 `lib/system/`、`lib/home/`，重复使用的数据在 `lib/shared/`，包组在 `packages/`，机器数据与文件资产各有出处。界面已经能在这样的仓库做字段、集合、服务片段和跨文件分类。**缺的是从安装器写法到这个状态的第一两步**，不是再让新手按维护者的迁移清单建目录。可对照 [`docs/WRITE-MODEL.md`](../WRITE-MODEL.md) 与[含模块的小样本](../examples/minimal-repo/)；它们不是本机安装模板。
@@ -81,7 +82,7 @@
 
 **一、Home 是谁部署的？** [Home 手册][declare-home]的 `guix home import ~/src/guix-config` 从 `~/.guix-profile` 和若干受支持的 dotfile 生成近似配置。不要在现有仓库上盲目再 import。先审查原文件、相对引用、敏感内容和冲突，再在同目录使用原名，或以 `home.scm` 命名供脚本使用。首次 `guix home reconfigure` 会更改家目录，冲突旧文件可能移入 `~/<时间戳>-guix-home-legacy-configs-backup`。可先用 `guix home container` 试环境，仍须在目标会话验证。[登录 shell][shell] 需读 Home 的 `~/.profile` 或对应入口，使 `setup-environment`、`on-first-login` 运行；非 Guix 发行版还要有可用的 daemon 与用户的 `XDG_RUNTIME_DIR`。构建成功或当前终端 PATH 改了都不等于重新登录后生效。
 
-[内嵌 Home][embedded] 的配对来自 System 服务，而不是文件名。当前应用整条管线是检查、System 预估、System 构建、Home、System。没有 `home.scm` 会略过 Home；有它就可能在 System 前**先独立激活 Home**，即使 System 本身已内嵌同一份。这既可能重复激活，又可能在后面的 System 失败时留下已改的 Home。参考仓库同时有两个入口，其系统服务实际引用 `%home`；那里用脚本 `reconfigure` 即可。外部发行版、不同用户和无法静态判定的自定义 Scheme 更不应由文件名猜模式。
+[内嵌 Home][embedded] 的配对来自 System 服务，而不是文件名。模型会向下扫描 `guix-home-service-type` 识别内嵌 `home-environment` 并在界面提示（`Model.EmbeddedHome`）同时不设置 `Repo.HomeEntry`；只要没有额外声明 `home.scm` 或在 `guix-center/repo.scm` 为主机单独配置 `home-entry`，应用整条管线就会自动跳过独立的 `guix home reconfigure` 步骤。如果仓库同时存在指向同一份 `%home` 的 `home.scm`，建议通过 `guix-center/repo.scm` 将该主机 `home-entry` 显式置空以避免重复激活。外部发行版、不同用户和无法静态判定的自定义 Scheme 不应由文件名猜模式。
 
 **二、待应用按层比较配置文本。** 界面展示当前代保存的配置与本地展开的入口，System 与 Home 各自比较。单独修改被 `load` 的文件也会进入右侧预览。部署仍在仓库原位置求值原始入口，以保留相对路径的语义。当前代若只保存了原始入口，文本差异也包含展开方式的差异。
 
@@ -106,7 +107,7 @@
 | P0 | C. 从无频道文件开始，分别提供空锁、仅 branch 的锁、已核实的锁 | 前两者拒绝，解释下一步，不启动构建或提权；最后一种预演给出实际入口与固定提交来源。无需猜本机的频道或伪造锁。 | 脚本与界面管线均已验证空锁和仅分支的字面锁会被拒绝；首份声明与信任流程待裁决。 |
 | P0 | D. System 与 Home 都有第 3 代，选择 Home 第 3 代，再选择 System 上一代 | 用替身记录到 `home switch-generation 3`、`system roll-back`，Home 不提权；差异来自所选层的文件。取消认证后作业结束。 | 选代命令、同号历史与密码请求的取消由夹具验证。 |
 | P1 | E. 在外部发行版导入 Home，只改一个用户包 | 无 `config.scm` 仍能打开；能确认导入哪些文件，看到 Home 差异、构建 Home，全程没有 System 命令。由本人在测试账户验证冲突备份和重新登录。 | 官方 CLI 与准备好的脚本可接续；GUI 打开仓库要求 System 入口。 |
-| P1 | F. 对同一用户分别准备独立 Home 和内嵌 Home | 明示哪个声明、哪个账户拥有 Home。内嵌只出现一个 System 部署，没有额外 `home reconfigure`；只改加载的模块也能看对差异。 | 根入口部署正确；整条 GUI 管线仍需区分两种所有权。 |
+| P1 | F. 对同一用户分别准备独立 Home 和内嵌 Home | 明示哪个声明、哪个账户拥有 Home。内嵌只出现一个 System 部署，没有额外 `home reconfigure`；只改加载的模块也能看对差异。 | 已识别 `guix-home-service-type` 内嵌 Home 并通过 `EmbeddedHome` 与 `HomeEntry` 区分部署所有权；同时提供 `repo.scm` 多主机显式入口配置。 |
 | P1 | G. 从单文件抽取一组包和服务，再改它们 | 目标文件和 define 明确；源码无重复、原顺序与本地资产仍有效；按同一锁构建前后对照。未知表达式保留原文而非隐式改写。 | 新建集合和具名服务移动部分可用；从匿名字段首次拆出、批量移包缺失。 |
 | P2 | H. 取 EFI + LUKS 及 BIOS 两份样本，只改时区 | 未支持的磁盘、引导、账户字段仍可定位且原文不变；不会把「未知」画成「没有」。虚拟机验证启动/解锁/登录留给操作者。 | 以保真显示和不误写为先；不是启动验收，不要求实现分区器。 |
 

@@ -3,26 +3,103 @@
 
 # Guix Center
 
-Guix System 的桌面控制中心：查看和编辑 Scheme 配置，从目录添加软件包与服务，按频道锁构建和部署，查看配置历史与世代。原生 UI（[MyGo](https://github.com/egoist/mygo)），纯 Go，无 cgo。
+**Guix System 的桌面控制中心：应用商店 × 系统设置 × 时光机。**
 
-- 从安装器配置或现有 Home 开始：[新手路径与当前限制](docs/design/NOVICE-PATH.md)
-- 设计与范围：[`docs/SPEC.md`](docs/SPEC.md)
-- 术语：[`CONTEXT.md`](CONTEXT.md)
-- 决策：[`docs/DECISIONS.md`](docs/DECISIONS.md)
-- 设计系统：[`DESIGN.md`](DESIGN.md)
-- 调研事实：[`docs/RESEARCH.md`](docs/RESEARCH.md)
-- 插件：[`docs/PLUGINS.md`](docs/PLUGINS.md)
-- 系统模型：[`docs/SYSTEM-MODEL.md`](docs/SYSTEM-MODEL.md)
-- 写入模型与运行时路径：[`docs/WRITE-MODEL.md`](docs/WRITE-MODEL.md)、[`docs/RUNTIME-PATHS.md`](docs/RUNTIME-PATHS.md)
-- 配置布局示例：[`docs/examples/minimal-repo/`](docs/examples/minimal-repo/)
-- 打包与发布：[`docs/PACKAGING.md`](docs/PACKAGING.md)
-- agent 工作约定：[`AGENTS.md`](AGENTS.md)
+不用在数十个 Scheme 文件之间来回翻找，也不必为了装一个软件、配一条服务而冒着写坏配置的风险手动重排括号。Guix Center 让你的 Guix 配置拥有现代桌面控制中心的直观体验，同时**把完整的 Scheme 源码与仓库主导权百分百留在你手里**。
 
-## 开发
+---
+
+## 为什么选择 Guix Center？
+
+### 原生桌面速度，与你的系统浑然一体
+- **纯 Go + MyGo 原生界面**：无 cgo、无 Electron、无内嵌浏览器内存负担，GTK 4 与 OpenGL/Mesa 原生绘制，毫秒级响应。
+- **桌面同调视觉**：以 Windows 设置的信息清晰度、Adwaita 的桌面克制与 Material Design 3 Expressive 配色体系构建，可自动跟随桌面壁纸切换动态配色与明暗主题。
+
+### 真正懂复杂 Guix 配置，不逼你“交出源码”
+- **最小字节外科手术式编辑**：基于自研位置保留 Scheme 解析器，只修改必需的字节区间，原样保留你手写的注释、缩进与代码风格，绝不暴力重写整文件。
+- **装机即可用，复杂仓也原生兼容**：既能直接打开官方安装器生成的单文件配置，也原生读懂社区主流的 `(define-module …)` + `-L` 模块树、多主机入口清单、`operating-system` 三层 `(inherit …)` 穿透与内嵌 `guix-home-service-type`。
+- **边界清晰，Fail-Closed**：遇到超越静态建模边界的高阶元程序，忠实退回源码视图而不乱改一个字节。
+
+### 像应用商店一样装包，也像向导一样配服务
+- **本地索引 + 在线目录双引擎**：直接检索本地 Guix 频道检出缓存与 `toys.whereis.social` 在线目录，自动识别缺席频道并引导订阅，按模块分类自动建议最合适的落点集合。
+- **7 类复杂 `simple-service` 场景向导**：无需背诵 Guix 扩展记录写法，填好参数即可生成配置文件映射（`etc` / `home-xdg` / `home-files`）、环境变量、Shepherd 守护/定时任务（自动生成可执行脚本）、udev 硬件规则、激活钩子、镜像源与 Hosts/软链，并自动在文件顶部补齐 `use-modules`。
+
+### 点开即改的符号视图，随手可编的配套脚本
+- **Define Peek（定义速览与就地编辑）**：任何引用顶层 `define`、过程或 `let` 局部绑定的位置一键展开源码预览、查看全仓引用位置并原地保存。
+- **外部脚本与内嵌配置一等支持**：直接在文件工作区或服务展开区跳转到外部脚本、udev 规则、`plain-file` 正文并按 `Ctrl+S` 原地保存，自动保留脚本执行权限位（`+x`）。
+
+### 双环安全网：编辑快照 + 世代时光机
+- **即改即存，无内存脏状态**：每次修改原子落盘并在独立引用链留存快照，随时一键恢复；从不污染你自己的 Git 分支与提交记录。
+- **可验证部署与一键回滚**：强制依托 `channel.lock` 固定频道求值；部署前预览按语义归纳的待应用变更（增删了哪些包、服务与配置项），部署失败或升级后悔可随时对比任意两代并一键回滚。
+
+### 配套机械化迁移工具链 `gcmigrate`
+- 想把历史遗留或社区风格的多模块配置规整为可长期结构化维护的形态？内置 `gcmigrate` CLI 提供全形无盲区盘点（`audit`）、模块展平与 `local-file` 相对路径重算（`flatten-modules`）、引号深度感知最小导入生成（`gen-imports`）、Nonguix 变换管道展开（`expand-transforms`）、集合收敛合并（`merge-defines`）与逐字 derivation 一致性门禁（`verify`）。
+
+---
+
+## 快速上手
+
+详细开发环境与 Guix 打包安装步骤请查阅 [打包与系统集成指南](docs/PACKAGING.md)。
 
 ```sh
-direnv allow               # use guix：按 manifest.scm 提供 go、git、gtk+3
-go tool mygo dev           # 运行并热重载
-go test ./...              # CGO_ENABLED=0
-guix build -f guix.scm     # 打成 Guix 包，见 docs/PACKAGING.md
+direnv allow               # 按 manifest.scm 提供 go、git、gtk (GTK 4)、pango、cairo、harfbuzz
+go tool mygo dev           # 启动原生桌面控制中心并开启热重载
+CGO_ENABLED=0 go test ./... # 运行全仓测试（纯 Go 无 cgo）
+guix build -f guix.scm     # 构建 Guix 软件包与 polkit 策略产物
 ```
+
+---
+
+## 技术文档导航
+
+Guix Center 的内部设计、术语契约、安全不变量与工具链细节均沉淀在以下专篇文档中：
+
+| 主题 | 文档 | 说明 |
+|---|---|---|
+| **从零接管指南** | [新手路径与当前边界](docs/design/NOVICE-PATH.md) | 从安装器单文件、纯 Guix Home 或既有系统开始接管的步骤与安全边界 |
+| **仓库结构契约** | [配置仓库结构契约（STRUCTURE）](docs/design/STRUCTURE.md) | 目录布局、`guix-center/repo.scm` 多主机清单、集合写法与注释契约 |
+| **需求与架构规格** | [需求规格（SPEC）](docs/SPEC.md) | 核心功能模型、形状推断规则、部署管线、特权助手白名单、安全不变量与包依赖图 |
+| **领域术语表** | [领域术语（CONTEXT）](CONTEXT.md) | Config / Collection / Assembly / Replica / Machine Ref / Deploy 等统一词汇 |
+| **视觉与交互规范** | [设计系统（DESIGN）](DESIGN.md) | 信息架构、MD3 Expressive 色彩角色、字体排印、桌面适配与主题注入管道 |
+| **兼容评估与边界** | [复杂配置兼容能力与边界](docs/design/COMPLEX-CONFIG-REPORT.md) | 真实复杂仓与社区 Level 1–4 仓库的实测接管能力与 fail-closed 硬边界 |
+| **写入与路径机制** | [写入模型](docs/WRITE-MODEL.md) · [运行时路径](docs/RUNTIME-PATHS.md) | 最小字节替换四原语、仓库可移动 `%repo-root` 与 derivation 一致性 |
+| **功能与扩展体系** | [系统四层模型](docs/SYSTEM-MODEL.md) · [插件协议](docs/PLUGINS.md) | 声明/脚本/材料/运行四层模型，以及 JSON 进程插件发现与执行契约 |
+| **布局范本** | [最小配置布局示例](docs/examples/minimal-repo/) | 可对照的模块化配置仓库最小骨架 |
+| **打包与部署** | [打包指南（PACKAGING）](docs/PACKAGING.md) | `guix.scm` 构建阶段、GTK 4 runtime wrapper、`polkit` 策略与入频道步骤 |
+| **架构决策与调研** | [决策记录（ADR）](docs/DECISIONS.md) · [调研事实（RESEARCH）](docs/RESEARCH.md) | A-01 至 A-29 关键架构裁决与本机环境/框架实测依据 |
+| **贡献与开发约定** | [Agent 开发约定](AGENTS.md) | 构建测试命令、核心硬约束、MyGo 原生 UI 写法与文档规范 |
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源授权（`Copyright (c) 2026 BrokenShine <xchai404@gmail.com>`）。
+
+<details>
+<summary>点击展开 MIT License 协议全文</summary>
+
+```text
+MIT License
+
+Copyright (c) 2026 BrokenShine <xchai404@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
