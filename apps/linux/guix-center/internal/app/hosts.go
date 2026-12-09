@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
@@ -32,9 +33,35 @@ func (a *App) ActiveHost() string {
 }
 
 // SelectHost switches the opened repository to host (declared in
-// guix-center/repo.scm) and reloads the model.
+// guix-center/repo.scm) and reloads the model. A failed switch keeps the
+// repository and its model as they were.
 func (a *App) SelectHost(name string) error {
-	return errs.ErrNotImplemented
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	a.mu.Lock()
+	repo := a.repo
+	a.mu.Unlock()
+	if repo == nil {
+		return errs.ErrNotFound
+	}
+	next, err := config.OpenWithHost(repo.Root, name)
+	if err != nil {
+		return err
+	}
+	model, err := config.Load(next)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.repo, a.model = next, model
+	a.filesRevision++
+	a.filePaths = nil
+	a.pending = deploy.Pending{}
+	a.mu.Unlock()
+	a.emit(Event{Kind: ModelLoaded})
+	a.RefreshFiles()
+	a.RefreshPending()
+	return nil
 }
 
 // OverrideInheritedField writes a child-local override for an inherited field

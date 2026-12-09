@@ -245,6 +245,10 @@ func TestPlanCommandsWhitelisted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	modules := filepath.Join(dir, "modules")
+	if err := os.MkdirAll(modules, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	plan := Plan{
 		Guix:            guix,
 		Lock:            lock,
@@ -252,8 +256,10 @@ func TestPlanCommandsWhitelisted(t *testing.T) {
 		HomeEntry:       home,
 		KeepGenerations: 2,
 		SystemFlags:     []string{"--allow-downgrades", "--fallback", "--no-kexec"},
+		LoadPaths:       []string{modules, "", modules},
 		Dir:             dir,
 	}
+	env := []string{"GUIX_CONFIG_ROOT=" + dir}
 	// Home runs unprivileged, as blue's home does, and the whitelist does
 	// not know guix home at all; only the privileged steps are checked.
 	for _, step := range []Step{DryRun, Build, System} {
@@ -261,7 +267,7 @@ func TestPlanCommandsWhitelisted(t *testing.T) {
 		if len(argv) == 0 {
 			t.Fatalf("Command(%s) is empty", step)
 		}
-		if err := (priv.Request{Argv: argv, Dir: plan.Dir}).Validate(); err != nil {
+		if err := (priv.Request{Argv: argv, Dir: plan.Dir, Env: env}).Validate(); err != nil {
 			t.Errorf("%s: 白名单拒绝 %q: %v", step, join(argv...), err)
 		}
 	}
@@ -269,18 +275,77 @@ func TestPlanCommandsWhitelisted(t *testing.T) {
 	if prune == nil {
 		t.Fatal("PruneCommand is empty with generations over the limit")
 	}
-	if err := (priv.Request{Argv: prune, Dir: plan.Dir}).Validate(); err != nil {
+	if err := (priv.Request{Argv: prune, Dir: plan.Dir, Env: env}).Validate(); err != nil {
 		t.Errorf("修剪: 白名单拒绝 %q: %v", join(prune...), err)
 	}
 	// The lock is what makes a channel-locked command reproducible; the
 	// whitelist must refuse it when it is not a real file.
 	missing := plan
 	missing.Lock = filepath.Join(dir, "missing.lock")
-	if err := (priv.Request{Argv: missing.Command(System), Dir: dir}).Validate(); err == nil {
+	if err := (priv.Request{Argv: missing.Command(System), Dir: dir, Env: env}).Validate(); err == nil {
 		t.Fatal("白名单接受了不存在的锁文件")
+	}
+	// -L stays inside the repository: a directory next to it is refused.
+	outside := t.TempDir()
+	stray := plan
+	stray.LoadPaths = []string{outside}
+	for _, step := range []Step{Build, System} {
+		if err := (priv.Request{Argv: stray.Command(step), Dir: dir, Env: env}).Validate(); err == nil {
+			t.Errorf("%s: 白名单接受了仓库外的 -L 目录", step)
+		}
 	}
 	// And it must keep refusing what no step of the plan asks for.
 	if err := (priv.Request{Argv: []string{guix, "shell", "python"}, Dir: dir}).Validate(); err == nil {
 		t.Fatal("白名单接受了 guix shell")
+	}
+}
+
+// TestCommandLoadPaths checks that a plan's -L directories reach every step
+// that evaluates a config, in declaration order and without repeats, and that
+// a plan with none builds the argv it built before.
+func TestCommandLoadPaths(t *testing.T) {
+	plan := testPlan()
+	plan.LoadPaths = []string{"/home/user/config", "/home/user/config/modules", "", "/home/user/config"}
+	const paths = " -L /home/user/config -L /home/user/config/modules"
+	cases := []struct {
+		name string
+		plan Plan
+		step Step
+		want string
+	}{
+		{"dry run", plan, DryRun,
+			plan.Guix + " time-machine -C " + plan.Lock + " -- system build " + plan.Entry + " --dry-run" + paths},
+		{"build", plan, Build,
+			plan.Guix + " time-machine -C " + plan.Lock + " -- system build " + plan.Entry + paths},
+		{"home", plan, Home,
+			plan.Guix + " time-machine -C " + plan.Lock + " -- home reconfigure " + plan.HomeEntry + paths},
+		{"system", plan, System,
+			plan.Guix + " time-machine -C " + plan.Lock + " -- system reconfigure " + plan.Entry +
+				" --allow-downgrades --fallback --no-kexec" + paths},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := join(tc.plan.Command(tc.step)...); got != tc.want {
+				t.Fatalf("Command(%s) = %q, want %q", tc.step, got, tc.want)
+			}
+		})
+	}
+
+	// A repository that declares no load paths plans exactly as before: nil
+	// and empty lists both add nothing to the argv.
+	plain := testPlan()
+	empty := testPlan()
+	empty.LoadPaths = []string{}
+	for _, step := range []Step{DryRun, Build, Home, System} {
+		if got, want := join(empty.Command(step)...), join(plain.Command(step)...); got != want {
+			t.Errorf("Command(%s) = %q, want %q", step, got, want)
+		}
+	}
+
+	// An embedded Home runs no separate home reconfigure, load paths or not.
+	embedded := plan
+	embedded.HomeEntry = ""
+	if argv := embedded.Command(Home); argv != nil {
+		t.Fatalf("内嵌 Home 生成了 %q, want nil", join(argv...))
 	}
 }
