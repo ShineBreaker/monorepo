@@ -154,8 +154,7 @@ func TestGitCommitDialogExplainsSaveAndAppliesEnter(t *testing.T) {
 	core, s, tt, root, _ := setupGitWorkspace(t)
 	defer core.WaitIdle()
 	committed := make(chan error, 1)
-	core.Notify = func(e app.Event) {
-		s.OnEvent(e)
+	tt.observe = func(e app.Event) {
 		if e.Kind == app.JobDone {
 			committed <- e.Err
 		}

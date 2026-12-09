@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -21,7 +20,7 @@ import (
 
 // setupGitWorkspace 建一个带 git 仓库的测试现场：一个已纳入管理的文件，
 // 界面是完整的文件页，点击帮助函数等待作业与状态刷新。
-func setupGitWorkspace(t *testing.T) (*app.App, *Shell, *ui.Tester, string, string) {
+func setupGitWorkspace(t *testing.T) (*app.App, *Shell, *testWindow, string, string) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -60,14 +59,12 @@ func setupGitWorkspace(t *testing.T) (*app.App, *Shell, *ui.Tester, string, stri
 	core.WaitIdle()
 	src := NewAppSource(core)
 	s := New(src)
-	// 事件落地到外壳：生产里经 win.Update 回窗口线程，脱屏测试直接在
-	// 测试线程调 OnEvent（帧与事件由 WaitIdle 串起来）。页面靠 srcRev
-	// 看数据变化，没有这条线点了按钮标签不会更新。
-	core.Notify = s.OnEvent
-	tt := ui.NewTester(func() {
+	// 事件落地到外壳：经 testWindow 排队，测试线程每帧前排空（见 window_test.go）。
+	// 页面靠 srcRev 看数据变化，没有这条线点了按钮标签不会更新。
+	tt := newTestWindow(core, s, func() {
 		s.pageFiles()
 		s.gitCommitDialog()
-	}, 1100, 700)
+	})
 	return core, s, tt, root, path
 }
 
@@ -235,8 +232,7 @@ func TestGitWorkspaceCommitDialog(t *testing.T) {
 	}
 	committed := make(chan error, 1)
 	// 窗口照收事件（页面的 srcRev 由此推进），作业结束再回一条给测试。
-	core.Notify = func(e app.Event) {
-		s.OnEvent(e)
+	tt.observe = func(e app.Event) {
 		if e.Kind == app.JobDone {
 			committed <- e.Err
 		}
