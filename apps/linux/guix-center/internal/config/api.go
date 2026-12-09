@@ -637,6 +637,28 @@ type Issue struct {
 	Message string
 }
 
+// DescriptorScript is a tooling script declared by a module.scm descriptor
+// (docs/SYSTEM-MODEL.md), tying a feature's scripts to its config board.
+type DescriptorScript struct {
+	ID         string
+	Title      map[string]string
+	Path       string // repo-relative path
+	Doc        map[string]string
+	Exists     bool
+	Executable bool
+}
+
+// DescriptorSecret is a key or ciphertext material declared by a module.scm
+// descriptor, letting a feature board show whether the secret is in place.
+type DescriptorSecret struct {
+	ID      string
+	Title   map[string]string
+	Path    string // repo-relative path, ~/... path, or absolute path
+	Kind    string // "key", "ciphertext", "sops", or ""
+	Doc     map[string]string
+	Present bool
+}
+
 // Module is a loaded descriptor: a private module of the interface.
 type Module struct {
 	ID    string
@@ -652,6 +674,8 @@ type Module struct {
 	// section descriptor names, and to the config page a built-in one
 	// names.
 	AttachTo string
+	Scripts  []DescriptorScript
+	Secrets  []DescriptorSecret
 }
 
 // Model is everything the interface knows about a repository.
@@ -1356,6 +1380,103 @@ func (m *Model) SetPlainFileContent(file string, nodeStart, nodeEnd int, content
 // asset reference across loaded files whose target file does not exist on disk.
 func (m *Model) MissingAssets() []AssetRef {
 	return m.missingAssets()
+}
+
+// SimpleServiceKind selects one of the 7 scenario-based simple-service
+// templates supported by PlanSimpleService.
+type SimpleServiceKind string
+
+const (
+	SimpleFileMap      SimpleServiceKind = "file-map"
+	SimpleEnvVars      SimpleServiceKind = "env-vars"
+	SimpleShepherd     SimpleServiceKind = "shepherd"
+	SimpleUdev         SimpleServiceKind = "udev"
+	SimpleActivation   SimpleServiceKind = "activation"
+	SimpleGuixMirror   SimpleServiceKind = "guix-mirror"
+	SimpleHostsSpecial SimpleServiceKind = "hosts-special"
+)
+
+// SimpleServiceSpec carries user inputs for one scenario-based complex service
+// creation wizard entry.
+type SimpleServiceSpec struct {
+	Kind        SimpleServiceKind
+	Layer       Layer  // System or Home
+	Name        string // simple-service instance name or udev/provision name
+	Description string // optional ;; comment placed above the inserted entry
+
+	// SimpleFileMap
+	FileTarget  string // destination path ("etc/foo.conf" or "foo/config.ini")
+	FileScope   string // "etc" | "home-xdg" | "home-files"
+	FileInline  bool   // true => (plain-file ...), false => (local-file ...)
+	FileSource  string // repo-relative path for local-file
+	FileContent string // initial text for plain-file or created repo asset
+	CreateAsset bool   // request creating FileSource in repo
+
+	// SimpleEnvVars
+	EnvKey   string
+	EnvValue string
+
+	// SimpleShepherd
+	ShepherdTimer bool     // false => shepherd-service, true => shepherd-timer
+	Provision     string   // daemon/timer provision symbol (defaults to Name)
+	Requirement   []string // e.g. ["networking"] or ["dbus"]
+	Command       string   // executable / command line when CreateScript is false
+	Schedule      string   // calendar-event or cron schedule when ShepherdTimer
+	CreateScript  bool     // generate an executable script under ScriptPath
+	ScriptPath    string   // repo-relative script path (defaults to files/scripts/<Name>)
+	ScriptContent string   // optional custom script body
+
+	// SimpleUdev
+	UdevUsePackage bool     // true => (simple-service NAME udev-service-type (list PKG))
+	UdevRuleExpr   string   // package symbol (UdevUsePackage) or rule text / expression
+	UdevRuleFile   string   // rule filename (e.g. "99-device.rules") for inline (udev-rule ...)
+	UdevGroups     []string // optional #:groups
+
+	// SimpleActivation
+	ActivationBody string // Scheme body placed inside (with-imported-modules '((guix build utils)) #~(begin ...))
+
+	// SimpleGuixMirror
+	MirrorURLs []string
+	PublicKey  string // optional Ed25519 public key s-exp text
+
+	// SimpleHostsSpecial
+	SpecialFile   bool // false => hosts-service-type, true => extra-special-file
+	HostIP        string
+	HostCanonical string
+	HostAliases   []string
+	SpecialPath   string // destination path for extra-special-file
+	SpecialTarget string // target expression or repo-relative path when CreateAsset
+}
+
+// ScaffoldFile is a non-Scheme companion file (script or config file) that a
+// template requests alongside a Scheme edit.
+type ScaffoldFile struct {
+	Path       string
+	Data       []byte
+	Executable bool
+}
+
+// SimpleServicePlan is the deterministic preview and change set produced by
+// PlanSimpleService.
+type SimpleServicePlan struct {
+	Changes []Change
+	Files   []ScaffoldFile
+	Entry   string   // rendered S-exp for UI preview
+	Modules []string // space-separated Guile modules ensured
+}
+
+// PlanSimpleService deterministically builds a scenario-based simple-service
+// (or udev-rules-service / extra-special-file) edit, including required
+// use-modules imports and optional companion script/config scaffold files.
+func (m *Model) PlanSimpleService(collID string, spec SimpleServiceSpec) (SimpleServicePlan, error) {
+	return m.planSimpleService(collID, spec)
+}
+
+// FindEnvVarsService locates an existing environment-variables simple-service
+// entry on layer so the wizard can append new key/value pairs into it instead
+// of creating a duplicate service.
+func (m *Model) FindEnvVarsService(layer Layer) (collID string, index int, ok bool) {
+	return m.findEnvVarsService(layer)
 }
 
 // FileAppendParts reads the shape of a (file-append BASE SUB …) form:

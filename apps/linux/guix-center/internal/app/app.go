@@ -570,6 +570,53 @@ func (a *App) EnsureFileModules(file string, modules []string) error {
 	})
 }
 
+// PlanSimpleService previews a scenario-based complex service template without
+// modifying disk.
+func (a *App) PlanSimpleService(collID string, spec config.SimpleServiceSpec) (config.SimpleServicePlan, error) {
+	m := a.Model()
+	if m == nil {
+		return config.SimpleServicePlan{}, errs.ErrNotFound
+	}
+	return m.PlanSimpleService(collID, spec)
+}
+
+// ApplySimpleService writes any companion scaffold files (preserving +x and
+// snapshotting) and applies the generated Scheme changes, returning the first
+// created scaffold file path (empty when none was created).
+func (a *App) ApplySimpleService(collID string, spec config.SimpleServiceSpec) (string, error) {
+	m := a.Model()
+	if m == nil {
+		return "", errs.ErrNotFound
+	}
+	plan, err := m.PlanSimpleService(collID, spec)
+	if err != nil {
+		return "", err
+	}
+	created := ""
+	for _, f := range plan.Files {
+		if err := a.WriteRepoFile(f.Path, f.Data, [32]byte{}, WriteFileOptions{
+			Create:     true,
+			Executable: f.Executable,
+			Summary:    "新建配套文件 " + f.Path,
+		}); err != nil {
+			return "", err
+		}
+		if created == "" {
+			created = f.Path
+		}
+	}
+	if err := a.edit(func(cur *config.Model) ([]config.Change, error) {
+		fresh, err := cur.PlanSimpleService(collID, spec)
+		if err != nil {
+			return nil, err
+		}
+		return fresh.Changes, nil
+	}); err != nil {
+		return created, err
+	}
+	return created, nil
+}
+
 // SetForkexecArg 修改 forkexec start 的一个字符串启动参数。
 func (a *App) SetForkexecArg(fieldID string, index int, value string) error {
 	return a.edit(func(m *config.Model) ([]config.Change, error) {
