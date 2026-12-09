@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
@@ -333,11 +334,15 @@ func (s *Shell) deployIntentBanner(ov Overview) {
 func (s *Shell) pendingPreview() {
 	pending := s.src.Pending()
 	var entries []config.SemEntry
+	modular := false
 	for _, layer := range []struct {
 		scope string
 		pair  deploy.Comparison
 	}{{"system", pending.System}, {"home", pending.Home}} {
 		if layer.pair.New.Text != "" {
+			if bundle.HasLoads([]byte(layer.pair.Old.Text)) {
+				modular = true
+			}
 			entries = append(entries, semCacheOf(&s.semCache, layer.scope, layer.pair.Old.Text, layer.pair.New.Text)...)
 		}
 	}
@@ -350,6 +355,9 @@ func (s *Shell) pendingPreview() {
 			textButton("查看完整差异").OnClick(func() { s.navigateTo("/config/files") })
 		})
 		semSummaryLines(entries, 4)
+		if modular {
+			ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请在「文件」页查看 Git 差异。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+		}
 	})
 }
 

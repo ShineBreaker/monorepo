@@ -142,3 +142,17 @@ func TestSemDiffGarbage(t *testing.T) {
 		t.Fatalf("one-sided parse = %+v, want the new side's facts", e)
 	}
 }
+
+func TestSemDiffOperatingSystemAndHomeEnvironmentNoCollision(t *testing.T) {
+	old := `(operating-system (host-name "box") (packages %system-packages))`
+	next := `(define %home (home-environment (packages %home-packages)))
+(operating-system (host-name "box") (packages %system-packages))`
+	entries := SemDiff(old, next)
+	// operating-system 的 packages 未改，绝不能和 home-environment 的 packages 错配成变更。
+	if e := semFind(entries, SemConfig, "packages"); e != nil {
+		t.Fatalf("operating-system packages must not collide with home-environment: %+v", e)
+	}
+	if e := semFind(entries, SemConfig, "home packages"); e == nil || e.Change != SemAdded {
+		t.Fatalf("home packages = %+v, want added", e)
+	}
+}

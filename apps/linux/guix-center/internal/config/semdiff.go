@@ -211,6 +211,10 @@ func semWalk(n *sexp.Node, carrier string) []semFact {
 		}
 		return facts
 	case "operating-system", "home-environment":
+		prefix := ""
+		if head == "home-environment" {
+			prefix = "home "
+		}
 		var facts []semFact
 		for _, field := range forms[1:] {
 			if field.Kind != sexp.List {
@@ -218,7 +222,7 @@ func semWalk(n *sexp.Node, carrier string) []semFact {
 			}
 			ff := field.Forms()
 			if len(ff) >= 2 && ff[0].Kind == sexp.Symbol {
-				key := ff[0].Text
+				key := prefix + ff[0].Text
 				fact := semFact{kind: SemConfig, key: key, norm: semNorm(field)}
 				facts = append(facts, fact)
 				// services 与 packages 字段里的服务与包实例按名字独立报告；

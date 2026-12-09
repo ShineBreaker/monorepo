@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixdoc"
@@ -3181,6 +3182,9 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 	}
 	if !pair.Changed() {
 		ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+		if bundle.HasLoads([]byte(pair.Old.Text)) {
+			ui.Text("当前世代仅保存入口文件；已修改的模块文件请以左侧「改动」清单为准。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+		}
 		return
 	}
 	entries := semCacheOf(&s.semCache, layer, pair.Old.Text, pair.New.Text)
@@ -3190,6 +3194,9 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 		return
 	}
 	semSummaryLines(entries, 12)
+	if bundle.HasLoads([]byte(pair.Old.Text)) {
+		ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请以左侧「改动」清单为准。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+	}
 }
 
 // locateDefine 通过 CodeLocator 查找仓库里指定顶层 define 的源码位置。

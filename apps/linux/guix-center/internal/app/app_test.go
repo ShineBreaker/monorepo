@@ -233,6 +233,40 @@ func TestPendingHomeModuleOnly(t *testing.T) {
 	}
 }
 
+func TestPendingModularEntryDoesNotDiffExpandedBundleAgainstUnexpandedCurrent(t *testing.T) {
+	root := writeFixture(t)
+	repo, err := config.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawEntry, err := os.ReadFile(m.Repo.Abs(m.Repo.Entry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawEntry), `(load "`) {
+		t.Fatalf("fixture entry expected top-level load, got:\n%s", rawEntry)
+	}
+	// A-24 场景：当前世代的 configuration.scm 是未展开的原始入口文件（含 load），
+	// 且工作树入口文件与之完全一致。旧侧含 load 时不应把展开后的所有模块误报为新增。
+	dir := t.TempDir()
+	snap := &guixstate.Snapshot{SystemConfig: filepath.Join(dir, "configuration.scm")}
+	writeFile(t, snap.SystemConfig, string(rawEntry))
+	pending, err := pendingNow(m, snap)
+	if err != nil {
+		t.Fatalf("pendingNow: %v", err)
+	}
+	if pending.System.Changed() {
+		t.Fatalf("unexpanded identical entry must not report pending changes; diff:\n%s", pending.System.Unified(2))
+	}
+	if pending.System.New.Path != m.Repo.Abs(m.Repo.Entry) {
+		t.Fatalf("modular pending new path = %q, want raw entry %q", pending.System.New.Path, m.Repo.Abs(m.Repo.Entry))
+	}
+}
+
 func TestPasswordRoundtrip(t *testing.T) {
 	for _, tc := range []struct {
 		name, answer string

@@ -768,22 +768,39 @@ func (a *App) WaitIdle() {
 }
 
 func pendingNow(m *config.Model, snap *guixstate.Snapshot) (deploy.Pending, error) {
-	system, err := expandEntry(m.Repo.Abs(m.Repo.Entry))
+	var sysCurrent, homeCurrent string
+	if snap != nil {
+		sysCurrent, homeCurrent = snap.SystemConfig, snap.HomeConfig
+	}
+	system, err := pendingTarget(m.Repo.Abs(m.Repo.Entry), sysCurrent)
 	if err != nil {
 		return deploy.Pending{}, err
 	}
 	var home string
 	if m.Repo.HomeEntry != "" {
-		home, err = expandEntry(m.Repo.Abs(m.Repo.HomeEntry))
+		home, err = pendingTarget(m.Repo.Abs(m.Repo.HomeEntry), homeCurrent)
 		if err != nil {
 			return deploy.Pending{}, err
 		}
 	}
-	var sysCurrent, homeCurrent string
-	if snap != nil {
-		sysCurrent, homeCurrent = snap.SystemConfig, snap.HomeConfig
-	}
 	return deploy.PendingOf(system, sysCurrent, home, homeCurrent)
+}
+
+// pendingTarget 选择与当前世代 configuration.scm 同类可比的新侧文件：
+// A-24 裁决后 Guix 直接部署原始入口文件，世代内保存的 configuration.scm
+// 含顶层 (load "…")；此时若拿递归展开后的 bundle 对比，所有被 load 的模块
+// 都会被误报成数百项新增。旧侧含顶层 load 时直接对比原始入口文件，旧侧
+// 已是单文件或尚无世代时继续对比展开产物。
+func pendingTarget(entry, current string) (string, error) {
+	if entry == "" {
+		return "", nil
+	}
+	if current != "" {
+		if data, err := os.ReadFile(current); err == nil && bundle.HasLoads(data) {
+			return entry, nil
+		}
+	}
+	return expandEntry(entry)
 }
 
 // Pending is the last computed pending diff.

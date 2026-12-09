@@ -109,6 +109,19 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	return out, nil
 }
 
+func hasLoads(data []byte) bool {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return false
+	}
+	for _, form := range src.Root.Forms() {
+		if target, ok := form.SingleArgument("load").Value(); ok && target != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func defaultDestination(entry string) Destination {
 	abs, err := filepath.Abs(entry)
 	if err != nil {

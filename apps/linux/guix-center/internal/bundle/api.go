@@ -46,3 +46,7 @@ func DefaultDestination(entry string) Destination { return defaultDestination(en
 func Write(dir, name string, content []byte) (string, error) {
 	return writeBundle(dir, name, content)
 }
+
+// HasLoads reports whether data contains at least one top-level literal
+// (load "...") form that Expand would inline.
+func HasLoads(data []byte) bool { return hasLoads(data) }
