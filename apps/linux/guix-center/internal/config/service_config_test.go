@@ -238,3 +238,293 @@ func TestReplaceSnippetValidation(t *testing.T) {
 		t.Errorf("未知集合错误 = %v, want ErrNotFound", err)
 	}
 }
+
+// TestServicePairsAddRenameRemove pins the alist byte path: the new entry
+// lands in the last fragment with the syntax of the entries already there,
+// a key edit works on it, and removal drops only it.
+func TestServicePairsAddRenameRemove(t *testing.T) {
+	dir := copyConfigRepo(t, listConfigRepo)
+	m := mustLoad(t, dir)
+
+	changes, err := m.AddServiceConfigPair(listConfigID, 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if got := string(changes[0].New); !strings.Contains(got, `("" . "")`) {
+		t.Errorf("骨架不是点对:\n%s", got)
+	}
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+
+	m = mustLoad(t, dir)
+	c, err := m.Collection(listConfigID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := c.ServiceConfig(0)
+	if cfg == nil || len(cfg.Pairs) != 6 || cfg.Pairs[5].Key.Value != "" {
+		t.Fatalf("回读 pairs = %+v", cfg)
+	}
+	if len(cfg.Elems) != len(cfg.Pairs) {
+		t.Errorf("elems=%d, want %d", len(cfg.Elems), len(cfg.Pairs))
+	}
+
+	changes, err = m.SetServiceConfigPair(listConfigID, 0, 5, "TIMEOUT", "30")
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if got := string(changes[0].New); !strings.Contains(got, `("TIMEOUT" . "30")`) {
+		t.Errorf("键值没有写回:\n%s", got)
+	}
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+
+	m = mustLoad(t, dir)
+	c, _ = m.Collection(listConfigID)
+	if cfg := c.ServiceConfig(0); cfg == nil || len(cfg.Pairs) != 6 || cfg.Pairs[5].Value.Value != "30" {
+		t.Fatalf("回读 TIMEOUT = %+v", cfg)
+	}
+	changes, err = m.RemoveServiceConfigPair(listConfigID, 0, 5)
+	if err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if got := string(changes[0].New); strings.Contains(got, "TIMEOUT") {
+		t.Errorf("移除后仍有残留:\n%s", got)
+	}
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+	m = mustLoad(t, dir)
+	c, _ = m.Collection(listConfigID)
+	if cfg := c.ServiceConfig(0); cfg == nil || len(cfg.Pairs) != 5 {
+		t.Errorf("回读 pairs after remove = %+v", cfg)
+	}
+}
+
+// TestServiceConfigPairRejects keeps add and remove inside the shape they
+// belong to.
+func TestServiceConfigPairRejects(t *testing.T) {
+	m := mustLoad(t, listConfigRepo)
+	tests := []struct {
+		name string
+		run  func() ([]Change, error)
+		want error
+	}{
+		{"add-to-strings", func() ([]Change, error) { return m.AddServiceConfigPair(listConfigID, 1) }, errs.ErrUnsupportedShape},
+		{"add-to-unreadable", func() ([]Change, error) { return m.AddServiceConfigPair(listConfigID, 2) }, errs.ErrUnsupportedShape},
+		{"remove-out-of-range", func() ([]Change, error) {
+			return m.RemoveServiceConfigPair(listConfigID, 0, 9)
+		}, errs.ErrNotFound},
+		{"remove-from-strings", func() ([]Change, error) {
+			return m.RemoveServiceConfigPair(listConfigID, 1, 0)
+		}, errs.ErrUnsupportedShape},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := test.run(); !errors.Is(err, test.want) {
+				t.Errorf("err = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+// TestServiceStringsAddRemove pins the string-list byte path: the item is
+// written as a Scheme string literal into the last fragment and removal
+// drops exactly that item.
+func TestServiceStringsAddRemove(t *testing.T) {
+	dir := copyConfigRepo(t, listConfigRepo)
+	m := mustLoad(t, dir)
+
+	changes, err := m.AddServiceConfigString(listConfigID, 1, "export C=3")
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if got := string(changes[0].New); !strings.Contains(got, `(append '("export A=1" "export B=2" "export C=3"))`) {
+		t.Errorf("新项没有落进最后一个分片:\n%s", got)
+	}
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+
+	m = mustLoad(t, dir)
+	c, err := m.Collection(listConfigID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := c.ServiceConfig(1)
+	if cfg == nil || len(cfg.Items) != 3 || cfg.Items[2].Value != "export C=3" {
+		t.Fatalf("回读 items = %+v", cfg)
+	}
+	if len(cfg.Elems) != len(cfg.Items) || len(cfg.Fragments) != 1 {
+		t.Errorf("elems=%d fragments=%d, want 3/1", len(cfg.Elems), len(cfg.Fragments))
+	}
+
+	changes, err = m.RemoveServiceConfigString(listConfigID, 1, 2)
+	if err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if got := string(changes[0].New); strings.Contains(got, "export C=3") {
+		t.Errorf("移除后仍有残留:\n%s", got)
+	}
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+	m = mustLoad(t, dir)
+	c, _ = m.Collection(listConfigID)
+	if cfg := c.ServiceConfig(1); cfg == nil || len(cfg.Items) != 2 {
+		t.Errorf("回读 items after remove = %+v", cfg)
+	}
+}
+
+// TestServiceStringsAddRejects keeps empty values and foreign shapes out.
+func TestServiceStringsAddRejects(t *testing.T) {
+	m := mustLoad(t, listConfigRepo)
+	tests := []struct {
+		name string
+		run  func() ([]Change, error)
+		want error
+	}{
+		{"empty", func() ([]Change, error) { return m.AddServiceConfigString(listConfigID, 1, "   ") }, errs.ErrValidation},
+		{"pairs", func() ([]Change, error) { return m.AddServiceConfigString(listConfigID, 0, "x") }, errs.ErrUnsupportedShape},
+		{"unreadable", func() ([]Change, error) { return m.AddServiceConfigString(listConfigID, 2, "x") }, errs.ErrUnsupportedShape},
+		{"remove-out-of-range", func() ([]Change, error) {
+			return m.RemoveServiceConfigString(listConfigID, 1, 9)
+		}, errs.ErrNotFound},
+		{"remove-from-pairs", func() ([]Change, error) {
+			return m.RemoveServiceConfigString(listConfigID, 0, 0)
+		}, errs.ErrUnsupportedShape},
+		{"unknown-service", func() ([]Change, error) {
+			return m.RemoveServiceConfigString(listConfigID, 9, 0)
+		}, errs.ErrNotFound},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := test.run(); !errors.Is(err, test.want) {
+				t.Errorf("err = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+// TestServiceProfilePkgsAddRemove covers the package-list kind of a
+// string-shaped configuration. simpleServicePayloadOf does not produce that
+// kind yet, so the scan result of the string-list entry is retyped here: the
+// add and remove path stays the same.
+func TestServiceProfilePkgsAddRemove(t *testing.T) {
+	dir := copyConfigRepo(t, listConfigRepo)
+	// 每个用例重新加载：包符号追加后就不能再按字符串清单扫描了。
+	asProfile := func() *Model {
+		t.Helper()
+		m := mustLoad(t, dir)
+		c, err := m.Collection(listConfigID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ServiceConfigs[1].Kind = ServiceProfilePkgs
+		return m
+	}
+
+	for _, test := range []struct {
+		name, value, want string
+	}{
+		{"symbol", "coreutils", `"export B=2" coreutils)`},
+		{"specification", `(specification->package "hello")`, `(specification->package "hello")`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			changes, err := asProfile().AddServiceConfigString(listConfigID, 1, test.value)
+			if err != nil {
+				t.Fatalf("add: %v", err)
+			}
+			if got := string(changes[0].New); !strings.Contains(got, test.want) {
+				t.Errorf("没有原样追加:\n%s", got)
+			}
+		})
+	}
+
+	for _, bad := range []string{"", "(list \"a\")", "\"plain\"", `(specification->package "x") (list)`} {
+		t.Run("reject "+bad, func(t *testing.T) {
+			if _, err := asProfile().AddServiceConfigString(listConfigID, 1, bad); !errors.Is(err, errs.ErrValidation) {
+				t.Errorf("err = %v, want ErrValidation", err)
+			}
+		})
+	}
+
+	changes, err := asProfile().RemoveServiceConfigString(listConfigID, 1, 1)
+	if err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if got := string(changes[0].New); strings.Contains(got, `"export B=2"`) {
+		t.Errorf("移除的项不对:\n%s", got)
+	}
+}
+
+// TestServiceEntrySourceAndReplace covers the entry-level snippet: the
+// source is the entry's own bytes and the replacement touches nothing else.
+func TestServiceEntrySourceAndReplace(t *testing.T) {
+	dir := copyConfigRepo(t, listConfigRepo)
+	m := mustLoad(t, dir)
+
+	source, err := m.ServiceEntrySource(listConfigID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(source, "(service home-bash-service-type") || !strings.HasSuffix(source, ")") {
+		t.Fatalf("条目原文 = %q", source)
+	}
+	if strings.Contains(source, "simple-service") || strings.Contains(source, "gexp-service-type") {
+		t.Errorf("条目原文越界: %q", source)
+	}
+
+	changes, err := m.ReplaceServiceEntrySnippet(listConfigID, 0,
+		"(simple-service 'environment-variables home-environment-variables-service-type '((\"EDITOR\" . \"vi\")))")
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	got := string(changes[0].New)
+	if !strings.Contains(got, `(("EDITOR" . "vi"))`) {
+		t.Errorf("新条目没有写回:\n%s", got)
+	}
+	if !strings.Contains(got, `(service home-bash-service-type`) || !strings.Contains(got, "gexp-service-type") {
+		t.Errorf("邻近条目被误伤:\n%s", got)
+	}
+	checkValidChange(t, changes[0])
+	if err := Write(m.Repo, changes, expectedHashes(m)); err != nil {
+		t.Fatal(err)
+	}
+
+	m = mustLoad(t, dir)
+	if source, err = m.ServiceEntrySource(listConfigID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(source, `("EDITOR" . "vi")`) {
+		t.Errorf("回读条目 = %q", source)
+	}
+}
+
+// TestServiceEntrySnippetValidation refuses empty, unbalanced and multi-form
+// text before any byte moves.
+func TestServiceEntrySnippetValidation(t *testing.T) {
+	m := mustLoad(t, listConfigRepo)
+	tests := []struct{ name, text string }{
+		{name: "empty", text: "   "},
+		{name: "unbalanced", text: "(service home-bash-service-type"},
+		{name: "two forms", text: "(service a-service-type) (service b-service-type)"},
+		{name: "trailing comment", text: "(service a-service-type) ; note"},
+		{name: "dotted tail", text: "(service a-service-type) ."},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := m.ReplaceServiceEntrySnippet(listConfigID, 0, test.text); !errors.Is(err, errs.ErrValidation) {
+				t.Errorf("err = %v, want ErrValidation", err)
+			}
+		})
+	}
+	if _, err := m.ReplaceServiceEntrySnippet(listConfigID, 9, "(service a-service-type)"); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("越界条目错误 = %v, want ErrNotFound", err)
+	}
+	if _, err := m.ServiceEntrySource(listConfigID, 9); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("越界条目原文错误 = %v, want ErrNotFound", err)
+	}
+}

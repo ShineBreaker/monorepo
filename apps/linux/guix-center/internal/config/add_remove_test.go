@@ -144,3 +144,43 @@ func TestForkexecArgRemoveSpliceContainer(t *testing.T) {
 	m2 := mustLoad(t, "testdata/forkexec")
 	_ = m2
 }
+
+// TestAddServiceWithConfigType pins the explicit record constructor: it is
+// used verbatim, a -service-type name is not double-suffixed, and a helper
+// constructor is refused instead of blind-appending -service-type.
+func TestAddServiceWithConfigType(t *testing.T) {
+	tests := []struct {
+		name        string
+		module      string
+		service     string
+		configType  string
+		needsConfig bool
+		contains    string
+		want        error
+	}{
+		{name: "explicit-record", service: "nginx", configType: "nginx-configuration", needsConfig: true, contains: "(service nginx-service-type (nginx-configuration))"},
+		{name: "type-verbatim", service: "nginx-service-type", contains: "(service nginx-service-type)"},
+		{name: "helper-service", service: "udev-rules-service", want: errs.ErrValidation},
+		{name: "helper-extra-special-file", service: "extra-special-file", want: errs.ErrValidation},
+		{name: "bad-config-type", service: "nginx", configType: "bad type", needsConfig: true, want: errs.ErrValidation},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m := mustLoad(t, "testdata/repo")
+			changes, err := m.AddServiceWithConfigType(webID, test.module, test.service, test.configType, test.needsConfig)
+			if test.want != nil {
+				if !errors.Is(err, test.want) {
+					t.Errorf("err = %v, want %v", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkValidChange(t, changes[0])
+			if got := string(changes[0].New); !strings.Contains(got, test.contains) {
+				t.Errorf("缺少 %q:\n%s", test.contains, got)
+			}
+		})
+	}
+}

@@ -275,17 +275,37 @@ func (m *Model) removeItem(collID string, i int) ([]Change, error) {
 	return []Change{change}, nil
 }
 
+// serviceExpression renders the (service …) form AddService appends and
+// the bindings it names.
 func serviceExpression(name string, needsConfig bool) (string, []string, error) {
+	return serviceEntryExpression(name, "", needsConfig)
+}
+
+// serviceEntryExpression renders one service entry. name is a service type
+// (…-service-type) or the catalog's service name; configType is the
+// configuration record to write, guessed when "". A helper constructor
+// that returns a service (udev-rules-service, extra-special-file) is not a
+// service type, so a bare entry for it is refused instead of writing
+// "extra-special-file-service-type".
+func serviceEntryExpression(name, configType string, needsConfig bool) (string, []string, error) {
 	if !validSymbolToken(name) {
 		return "", nil, fmt.Errorf("服务名 %q 无效: %w", name, errs.ErrValidation)
+	}
+	if configType == "" && serviceHelperConstructor(name) {
+		return "", nil, fmt.Errorf("%q 不是服务类型，写裸条目得先给出配置记录: %w", name, errs.ErrValidation)
 	}
 	serviceType := catalog.ServiceType(name)
 	bindings := []string{serviceType}
 	item := fmt.Sprintf("(service %s)", serviceType)
 	if needsConfig {
-		configType := catalog.ConfigurationType(name)
 		if configType == "" {
-			configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
+			configType = catalog.ConfigurationType(name)
+			if configType == "" {
+				configType = strings.TrimSuffix(serviceType, "-service-type") + "-configuration"
+			}
+		}
+		if !validSymbolToken(configType) {
+			return "", nil, fmt.Errorf("配置记录 %q 无效: %w", configType, errs.ErrValidation)
 		}
 		bindings = append(bindings, configType)
 		item = fmt.Sprintf("(service %s (%s))", serviceType, configType)
@@ -293,14 +313,39 @@ func serviceExpression(name string, needsConfig bool) (string, []string, error) 
 	return item, bindings, nil
 }
 
-func (m *Model) addServiceWithConfigType(collID, module, name, configType string, needsConfig bool) ([]Change, error) {
-	if configType == "" {
-		return m.addService(collID, module, name, needsConfig)
+// serviceHelperConstructor reports whether name names a procedure that
+// returns a service rather than a service type; only a (service …) entry
+// cannot express it alone.
+func serviceHelperConstructor(name string) bool {
+	if strings.HasSuffix(name, "-service-type") {
+		return false
 	}
-	return m.addService(collID, module, name, needsConfig)
+	if strings.HasSuffix(name, "-service") {
+		return true
+	}
+	switch name {
+	case "extra-special-file", "extra-special-files":
+		return true
+	}
+	return false
 }
 
+// addService is AddService: the record type, when one is needed, comes from
+// the catalog's naming.
 func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
+	return m.insertService(collID, module, name, "", needsConfig)
+}
+
+// addServiceWithConfigType is addService with the configuration record the
+// catalog names, used verbatim instead of a guessed <name>-configuration.
+func (m *Model) addServiceWithConfigType(collID, module, name, configType string, needsConfig bool) ([]Change, error) {
+	if configType != "" && !validSymbolToken(configType) {
+		return nil, fmt.Errorf("配置记录 %q 无效: %w", configType, errs.ErrValidation)
+	}
+	return m.insertService(collID, module, name, configType, needsConfig)
+}
+
+func (m *Model) insertService(collID, module, name, configType string, needsConfig bool) ([]Change, error) {
 	c, err := m.editCollection(collID)
 	if err != nil {
 		return nil, err
@@ -308,7 +353,7 @@ func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Cha
 	if c.Kind != Services {
 		return nil, fmt.Errorf("%s 不是服务集合: %w", collID, errs.ErrUnsupportedShape)
 	}
-	item, bindings, err := serviceExpression(name, needsConfig)
+	item, bindings, err := serviceEntryExpression(name, configType, needsConfig)
 	if err != nil {
 		return nil, err
 	}

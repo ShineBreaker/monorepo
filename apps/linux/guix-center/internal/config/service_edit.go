@@ -26,6 +26,12 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	if !validSchemeName(field) {
 		return nil, fmt.Errorf("字段名 %q 不是合法的符号: %w", field, errs.ErrValidation)
 	}
+	// An entry whose configuration is an alist, a string list or a file map
+	// has no *-configuration record: appending one would add an argument the
+	// service type never reads.
+	if c.ServiceConfig(index) != nil {
+		return nil, fmt.Errorf("第 %d 个服务条目的配置不是配置记录: %w", index, errs.ErrUnsupportedShape)
+	}
 
 	entry := c.Services[index]
 	if entry.Head() == "simple-service" {
@@ -75,6 +81,12 @@ func (m *Model) setServiceField(collID string, index int, configType, field, val
 	summary := "设置 " + fieldID
 	var updated []byte
 	if record == nil {
+		if configurationlessServiceTypes[target] {
+			return nil, fmt.Errorf("%s 没有 *-configuration 记录: %w", target, errs.ErrUnsupportedShape)
+		}
+		if !recordConstructorName(configType) {
+			return nil, fmt.Errorf("配置类型 %q 不是配置记录构造器: %w", configType, errs.ErrValidation)
+		}
 		updated, err = appendServiceRecord(data, entry, configType, field, valueText)
 		summary = "添加配置 " + configType
 	} else {
@@ -125,9 +137,6 @@ func (m *Model) setShepherdServiceField(c *Collection, entry *sexp.Node, configH
 	instance := ServiceInstanceName(entry)
 	if configHead != ShepherdServiceRecordType {
 		return nil, fmt.Errorf("simple-service %s 的记录不是 %s: %w", instance, configHead, errs.ErrUnsupportedShape)
-	}
-	if !shepherdServiceFields[field] {
-		return nil, fmt.Errorf("%s 不是 shepherd-service 的字段: %w", field, errs.ErrUnsupportedShape)
 	}
 	records := shepherdServiceRecords(entry)
 	if len(records) == 0 {
@@ -352,6 +361,50 @@ func validSchemeName(name string) bool {
 	}
 	node := forms[0]
 	return node.Kind == sexp.Symbol && node.Start == 0 && node.End == len(name)
+}
+
+// configurationlessServiceTypes are service types whose channel spelling
+// has no *-configuration record: the extension is a procedure call, a file
+// map, a list of records or nothing at all. Ginning up an
+// <type>-configuration for them would write an argument the service type
+// never reads.
+var configurationlessServiceTypes = map[string]bool{
+	"etc-service-type":                          true,
+	"activation-service-type":                   true,
+	"special-files-service-type":                true,
+	"home-files-service-type":                   true,
+	"home-xdg-configuration-files-service-type": true,
+	"home-environment-variables-service-type":   true,
+	"home-activation-service-type":              true,
+	"profile-service-type":                      true,
+	"home-profile-service-type":                 true,
+	"shepherd-root-service-type":                true,
+	"home-shepherd-service-type":                true,
+	"hosts-service-type":                        true,
+	"sysctl-service-type":                       true,
+	"kernel-module-loader-service-type":         true,
+	"udev-service-type":                         true,
+	"mcron-service-type":                        true,
+	"home-mcron-service-type":                   true,
+	"pam-root-service-type":                     true,
+	"polkit-service-type":                       true,
+	"dbus-root-service-type":                    true,
+	"account-service-type":                      true,
+	"firmware-service-type":                     true,
+	"setuid-program-service-type":               true,
+	"privileged-program-service-type":           true,
+}
+
+// knownServiceRecordTypes are the record constructors a service entry can
+// carry under a name that does not end in -configuration.
+var knownServiceRecordTypes = map[string]bool{
+	ShepherdServiceRecordType: true,
+}
+
+// recordConstructorName reports whether name can head one configuration
+// record of a service entry.
+func recordConstructorName(name string) bool {
+	return validSchemeName(name) && (strings.HasSuffix(name, "-configuration") || knownServiceRecordTypes[name])
 }
 
 // parseServiceFieldValue reads value as one Scheme form. The whole input

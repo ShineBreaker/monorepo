@@ -7,6 +7,7 @@ package config
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -331,4 +332,79 @@ func copyConfigRepo(t *testing.T, src string) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// guardRepo builds services whose configuration is not a *-configuration
+// record: a bare extension entry, a file map, and a string list.
+func guardRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(use-modules (gnu))
+
+(define %guard-services
+  (list (service etc-service-type)
+        (service activation-service-type)
+        (service special-files-service-type)
+        (service my-files-service-type
+                (list (list "/a" "/b")))
+        (service my-strings-service-type
+                (append '("a" "b")))
+        (service plain-service-type)))
+`)
+	return dir
+}
+
+const guardID = "config.scm#%guard-services"
+
+// TestSetServiceFieldShapeGuards refuses to invent a configuration record for
+// a service type the channel spells without one, and for an entry whose
+// configuration is already a file map or a string list.
+func TestSetServiceFieldShapeGuards(t *testing.T) {
+	tests := []struct {
+		name       string
+		index      int
+		configType string
+		field      string
+		value      string
+		want       error
+	}{
+		{"etc", 0, "etc-configuration", "files", `"x"`, errs.ErrUnsupportedShape},
+		{"activation", 1, "activation-configuration", "actions", `"x"`, errs.ErrUnsupportedShape},
+		{"special-files", 2, "special-files-configuration", "files", `"x"`, errs.ErrUnsupportedShape},
+		{"file-map-config", 3, "my-files-configuration", "files", `"x"`, errs.ErrUnsupportedShape},
+		{"strings-config", 4, "my-strings-configuration", "items", `"x"`, errs.ErrUnsupportedShape},
+		{"not-a-record", 5, "plain-type", "flag", `"x"`, errs.ErrValidation},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m := mustLoad(t, guardRepo(t))
+			if _, err := m.SetServiceField(guardID, test.index, test.configType, test.field, test.value); !errors.Is(err, test.want) {
+				t.Errorf("err = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+// TestSetServiceFieldCreatesRecord keeps the supported path: a bare
+// (service TYPE) entry takes the record the caller names.
+func TestSetServiceFieldCreatesRecord(t *testing.T) {
+	m := mustLoad(t, guardRepo(t))
+	changes, err := m.SetServiceField(guardID, 5, "plain-configuration", "flag", "#t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(changes[0].New)
+	if !strings.Contains(got, "(service plain-service-type\n          (plain-configuration\n            (flag #t)))") {
+		t.Errorf("配置记录没有按条目缩进追加:\n%s", got)
+	}
+	checkValidChange(t, changes[0])
+
+	after := loadAfterChanges(t, guardRepo(t), changes)
+	i := after.fieldIndex("config.scm#service/plain-service-type/plain-configuration/flag")
+	if i < 0 {
+		t.Fatal("重新加载后缺少新字段")
+	}
+	if field := after.Fields[i]; field.Value != "#t" || field.Type != Bool {
+		t.Errorf("回读字段 = %q/%s", field.Value, field.Type)
+	}
 }
