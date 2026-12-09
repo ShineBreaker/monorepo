@@ -938,7 +938,7 @@ func (a *App) Pending() deploy.Pending {
 // Plan is the pipeline plan for the repository and the settings.
 func (a *App) Plan() deploy.Plan {
 	a.mu.Lock()
-	repo, s := a.repo, a.settings.clone()
+	repo, model, s := a.repo, a.model, a.settings.clone()
 	a.mu.Unlock()
 	plan := deploy.Plan{
 		Guix:            guixstate.GuixPath(),
@@ -958,8 +958,58 @@ func (a *App) Plan() deploy.Plan {
 		if repo.HomeEntry != "" {
 			plan.HomeEntry = repo.Abs(repo.HomeEntry)
 		}
+		plan.LoadPaths = planLoadPaths(repo, model)
 	}
 	return plan
+}
+
+// planLoadPaths turns the repository's -L directories and the ones Load
+// detected into absolute paths, dropping any that resolve outside the
+// repository root. No directories means nil, so a repository that declares
+// none plans exactly as it did before.
+func planLoadPaths(repo *config.Repo, model *config.Model) []string {
+	rels := repo.LoadPaths
+	if model != nil && len(model.DetectedLoadPaths) > 0 {
+		rels = append(slices.Clone(rels), model.DetectedLoadPaths...)
+	}
+	if len(rels) == 0 {
+		return nil
+	}
+	realRoot, err := filepath.EvalSymlinks(repo.Root)
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	seen := make(map[string]bool, len(rels))
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		abs := repo.Abs(rel)
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			continue
+		}
+		if !pathInside(realRoot, real) {
+			continue
+		}
+		if seen[real] {
+			continue
+		}
+		seen[real] = true
+		paths = append(paths, abs)
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	return paths
+}
+
+// pathInside reports whether real is root itself or a descendant of it.
+// Both sides are already resolved, so a sibling with the same prefix is not
+// inside.
+func pathInside(root, real string) bool {
+	return real == root || strings.HasPrefix(real, root+string(filepath.Separator))
 }
 
 // publishRefresh applies one result if it still owns the latest request.

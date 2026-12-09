@@ -24,25 +24,46 @@ func timemachine(p Plan, args ...string) []string {
 // command builds the argv of a step; see Plan.Command. The pruning and
 // the post actions of the system step are not part of its argv, they are
 // separate commands of that step. Flags follow the file, as blue writes
-// them.
+// them; the -L directories of the plan follow the flags, the position the
+// helper's whitelist and the guix CLI both take.
 func command(p Plan, s Step) []string {
 	switch s {
 	case DryRun:
-		return timemachine(p, "system", "build", p.Entry, "--dry-run")
+		return timemachine(p, append([]string{"system", "build", p.Entry, "--dry-run"}, loadPathArgs(p.LoadPaths)...)...)
 	case Build:
-		return timemachine(p, "system", "build", p.Entry)
+		return timemachine(p, append([]string{"system", "build", p.Entry}, loadPathArgs(p.LoadPaths)...)...)
 	case Home:
 		if p.HomeEntry == "" {
 			return nil
 		}
-		return timemachine(p, "home", "reconfigure", p.HomeEntry)
+		return timemachine(p, append([]string{"home", "reconfigure", p.HomeEntry}, loadPathArgs(p.LoadPaths)...)...)
 	case System:
-		rest := make([]string, 0, len(p.SystemFlags)+3)
+		rest := make([]string, 0, len(p.SystemFlags)+3+2*len(p.LoadPaths))
 		rest = append(rest, "system", "reconfigure", p.Entry)
 		rest = append(rest, p.SystemFlags...)
+		rest = append(rest, loadPathArgs(p.LoadPaths)...)
 		return timemachine(p, rest...)
 	}
 	return nil
+}
+
+// loadPathArgs turns the plan's -L directories into guix arguments, skipping
+// empty items and repeats in declared order. No directories means no
+// arguments, so a plan without them builds the argv it built before.
+func loadPathArgs(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	args := make([]string, 0, 2*len(paths))
+	seen := make(map[string]bool, len(paths))
+	for _, dir := range paths {
+		if dir == "" || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		args = append(args, "-L", dir)
+	}
+	return args
 }
 
 // pruneCommand is the privileged command that deletes the system
