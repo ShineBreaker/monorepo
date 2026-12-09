@@ -319,3 +319,92 @@ func TestRequestPath(t *testing.T) {
 		}
 	}
 }
+
+// serveFrames 把 serve 的输出帧收集成切片：in 写请求，out 读帧。
+// 帧与请求一一对应，按行分隔，测试顺序断言即可。
+func serveFrames(t *testing.T, input string) []serveFrame {
+	t.Helper()
+	var out bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		serve(strings.NewReader(input), &out)
+		close(done)
+	}()
+	<-done
+	var frames []serveFrame
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var frame serveFrame
+		if err := json.Unmarshal([]byte(line), &frame); err != nil {
+			t.Fatalf("帧损坏 %q: %v", line, err)
+		}
+		frames = append(frames, frame)
+	}
+	return frames
+}
+
+func TestServeRejectsOutsideWhitelist(t *testing.T) {
+	frames := serveFrames(t, `{"argv":["/bin/false"],"dir":"/tmp"}
+{"quit":true}
+`)
+	if len(frames) != 1 {
+		t.Fatalf("frames = %d, want 1", len(frames))
+	}
+	if frames[0].Error == "" {
+		t.Errorf("白名单外命令应当 error 帧: %+v", frames[0])
+	}
+}
+
+func TestServeQuitEndsWithoutFrames(t *testing.T) {
+	frames := serveFrames(t, `{"quit":true}
+`)
+	if len(frames) != 0 {
+		t.Errorf("quit 后还有帧: %+v", frames)
+	}
+}
+
+func TestServeBadJSON(t *testing.T) {
+	frames := serveFrames(t, `not json
+{"quit":true}
+`)
+	if len(frames) != 1 || frames[0].Error == "" {
+		t.Fatalf("坏 JSON 应当 error 帧: %+v", frames)
+	}
+}
+
+// 白名单内命令真实执行：坏 lock 的 time-machine 秒败且非零退出，
+//
+//	stderr 帧承载 guix 的报错。白名单里没有既快又无副作用又成功的
+//
+// 形态，成功路径由错误帧与退出帧的真实性共同旁证。命令不在时跳过。
+func TestServeRunsWhitelistedCommand(t *testing.T) {
+	guix := guixProgram(t)
+	if guix == "" {
+		t.Skip("没有白名单认可的 guix")
+	}
+	input := `{"argv":["` + guix + `","time-machine","-C","/etc/hostname","--","gc","--list-dead"],"dir":"/tmp"}
+{"quit":true}
+`
+	frames := serveFrames(t, input)
+	var exitCodes []int
+	var sawErrorOutput bool
+	for _, f := range frames {
+		if f.Exit != nil {
+			exitCodes = append(exitCodes, *f.Exit)
+		}
+		if f.Err != "" {
+			sawErrorOutput = true
+		}
+	}
+	if len(exitCodes) != 1 {
+		t.Fatalf("exit 帧 = %v, want 1 个", exitCodes)
+	}
+	if exitCodes[0] == 0 {
+		t.Error("坏 lock 应当非零退出")
+	}
+	if !sawErrorOutput {
+		t.Error("没有 stderr 帧：guix 的报错没有回流")
+	}
+}
