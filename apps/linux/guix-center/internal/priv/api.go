@@ -60,3 +60,26 @@ func Helper() string { return helperPath() }
 func (c *Client) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
 	return c.run(ctx, req, out)
 }
+
+// Session is one elevation spent on a long-lived root helper: pkexec or
+// the password prompt happens once at OpenSession, and every command of
+// the batch—across retries, across builds longer than any credential
+// cache—runs through the same process without asking again. Close ends
+// the session and kills the helper. A session serves one command at a
+// time; concurrent users need one session each.
+type Session struct {
+	s *session
+}
+
+// Run executes req through the session, streaming output to out.
+func (s *Session) Run(ctx context.Context, req Request, out io.Writer) (Result, error) {
+	return s.s.run(ctx, req, out)
+}
+
+// Close asks the helper to quit and kills it when it does not. It is
+// safe to call more than once.
+func (s *Session) Close() {
+	if s != nil && s.s != nil {
+		s.s.close()
+	}
+}
