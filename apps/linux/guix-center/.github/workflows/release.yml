@@ -57,15 +57,16 @@ jobs:
 
       - name: 收拢产物与校验和
         run: |
-          mkdir -p assets
-          cp build/linux-amd64/*.tar.gz build/linux-amd64/*.deb build/linux-amd64/*.rpm assets/
-          cp build/linux-arm64/*.tar.gz build/linux-arm64/*.deb build/linux-arm64/*.rpm assets/
+          # 不要用仓库里的 assets/：那里是界面主题资源。
+          mkdir -p release
+          cp build/linux-amd64/*.tar.gz build/linux-amd64/*.deb build/linux-amd64/*.rpm release/
+          cp build/linux-arm64/*.tar.gz build/linux-arm64/*.deb build/linux-arm64/*.rpm release/
           # 两个架构的 PKGBUILD 与 install.sh 同名，install.sh 内容一致只留一份，
           # PKGBUILD 按 RPM 架构名区分。
-          cp build/linux-amd64/install.sh assets/install.sh
-          cp build/linux-amd64/PKGBUILD assets/PKGBUILD-x86_64
-          cp build/linux-arm64/PKGBUILD assets/PKGBUILD-aarch64
-          cd assets
+          cp build/linux-amd64/install.sh release/install.sh
+          cp build/linux-amd64/PKGBUILD release/PKGBUILD-x86_64
+          cp build/linux-arm64/PKGBUILD release/PKGBUILD-aarch64
+          cd release
           sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
           cat SHA256SUMS
 
@@ -103,4 +104,8 @@ jobs:
           fi
 
       - name: 上传产物
-        run: gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            release/*.tar.gz release/*.deb release/*.rpm \
+            release/install.sh release/PKGBUILD-* release/SHA256SUMS \
+            --clobber

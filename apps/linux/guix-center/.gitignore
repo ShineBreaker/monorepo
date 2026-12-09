@@ -1,5 +1,7 @@
 # build outputs
 /build/
+# release CI 收拢的安装包
+/release/
 /.mygo/
 /guix-center
 /guix-center-helper
