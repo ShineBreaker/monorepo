@@ -220,7 +220,7 @@ var commandTable = []*command{
 	},
 	{
 		name:    "flatten-modules",
-		usage:   "<repo> [--entry config.scm] [--load-path DIR...] [--out-dir modules] [--apply]",
+		usage:   "<repo> [--entry config.scm] [--load-path DIR...] [--out-dir lib] [--apply]",
 		summary: "G1/G7 模块展平与 local-file 相对路径重算",
 		flags: []flagSpec{
 			{name: "entry", kind: flagValue, value: "config.scm", help: "入口文件，默认 config.scm"},
