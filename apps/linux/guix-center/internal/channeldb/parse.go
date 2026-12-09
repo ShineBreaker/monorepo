@@ -66,28 +66,40 @@ var controlForms = map[string]bool{
 }
 
 func extractFile(src *sexp.Source, rel, module string) (packages []Package, services []Service, skipped int) {
-	for _, form := range src.Root.Forms() {
+	forms := src.Root.Forms()
+	exported := exportedSymbols(forms)
+	var extensions []extensionService
+	for _, form := range forms {
 		switch form.Head() {
+		case "define-module":
+			continue
 		case "define-public":
 			pkg, isPackage, bad := packageOf(src, form, rel, module)
 			if !isPackage {
 				if svc, isService, serviceBad := serviceOf(src, form, module); isService {
 					if serviceBad {
 						skipped++
-						continue
+					} else {
+						services = append(services, svc)
 					}
-					services = append(services, svc)
 				}
-				continue
+			} else {
+				if pkg.Name == "" {
+					skipped++
+				} else {
+					if bad {
+						skipped++
+					}
+					packages = append(packages, pkg)
+				}
 			}
-			if pkg.Name == "" {
-				skipped++
-				continue
+			if name, desc, ok := serviceTypeOf(form, exported, true); ok {
+				extensions = append(extensions, extensionService{name: name, description: desc})
 			}
-			if bad {
-				skipped++
+		case "define":
+			if name, desc, ok := serviceTypeOf(form, exported, false); ok {
+				extensions = append(extensions, extensionService{name: name, description: desc})
 			}
-			packages = append(packages, pkg)
 		case "define-record-type*", "define-configuration", "define-configuration/no-serialization":
 			svc, ok, bad := serviceOf(src, form, module)
 			if !ok {
@@ -100,7 +112,147 @@ func extractFile(src *sexp.Source, rel, module string) (packages []Package, serv
 			services = append(services, svc)
 		}
 	}
-	return packages, services, skipped
+	return packages, mergeExtensionServices(services, extensions, module), skipped
+}
+
+// extensionService is one *-service-type definition collected before it is
+// merged with the record-backed services of the same file.
+type extensionService struct {
+	name        string
+	description string
+}
+
+// exportedSymbols collects the #:export and #:re-export names of the file's
+// define-module. Plain symbols and (rename old new) specs are understood;
+// anything else contributes its symbol forms.
+func exportedSymbols(forms []*sexp.Node) map[string]bool {
+	out := map[string]bool{}
+	for _, form := range forms {
+		if form.Head() != "define-module" {
+			continue
+		}
+		options := form.Forms()
+		for i, option := range options {
+			if option.Kind != sexp.Symbol {
+				continue
+			}
+			switch option.Text {
+			case "#:export", "#:re-export":
+				if i+1 < len(options) {
+					for _, item := range options[i+1].Forms() {
+						addExported(out, item)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func addExported(out map[string]bool, item *sexp.Node) {
+	switch item.Kind {
+	case sexp.Symbol:
+		out[item.Text] = true
+	case sexp.List:
+		forms := item.Forms()
+		if len(forms) >= 3 && forms[0].Kind == sexp.Symbol && forms[0].Text == "rename" && forms[2].Kind == sexp.Symbol {
+			out[forms[2].Text] = true
+			return
+		}
+		for _, form := range forms {
+			if form.Kind == sexp.Symbol {
+				out[form.Text] = true
+			}
+		}
+	}
+}
+
+// serviceTypeOf reads (define-public NAME VAL) or (define NAME VAL) when VAL is
+// a (service-type ...) form. A private define is only read when NAME is
+// exported. Shapes that are not service types are ignored without counting
+// as skipped.
+func serviceTypeOf(form *sexp.Node, exported map[string]bool, public bool) (name, description string, ok bool) {
+	forms := form.Forms()
+	if len(forms) != 3 || forms[1].Kind != sexp.Symbol {
+		return "", "", false
+	}
+	name = forms[1].Text
+	if !strings.HasSuffix(name, "-service-type") {
+		return "", "", false
+	}
+	if !public && !exported[name] {
+		return "", "", false
+	}
+	node := serviceTypeForm(forms[2])
+	if node == nil {
+		return "", "", false
+	}
+	return name, serviceTypeDescription(node), true
+}
+
+// serviceTypeForm strips the outer let/let* bindings that some service types
+// use to precompute their extensions.
+func serviceTypeForm(node *sexp.Node) *sexp.Node {
+	switch node.Head() {
+	case "service-type":
+		return node
+	case "let", "let*", "letrec", "letrec*":
+		forms := node.Forms()
+		if len(forms) < 3 {
+			return nil
+		}
+		for _, body := range forms[2:] {
+			if found := serviceTypeForm(body); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+func serviceTypeDescription(node *sexp.Node) string {
+	desc := field(node, "description")
+	if desc == nil {
+		return ""
+	}
+	forms := desc.Forms()
+	if len(forms) < 2 || forms[1].Kind != sexp.String {
+		return ""
+	}
+	value, ok := forms[1].Value()
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+// mergeExtensionServices adds extension-only service types and fills the
+// description of a record-backed service of the same name, so one service
+// keeps one entry.
+func mergeExtensionServices(services []Service, extensions []extensionService, module string) []Service {
+	for _, ext := range extensions {
+		base := strings.TrimSuffix(ext.name, "-service-type")
+		merged := false
+		for i := range services {
+			if services[i].Name != base {
+				continue
+			}
+			merged = true
+			if services[i].Description == "" {
+				services[i].Description = ext.description
+			}
+			break
+		}
+		if !merged {
+			services = append(services, Service{
+				Name:        base,
+				Module:      module,
+				Description: ext.description,
+				Extension:   true,
+			})
+		}
+	}
+	return services
 }
 
 func packageOf(src *sexp.Source, form *sexp.Node, rel, module string) (Package, bool, bool) {

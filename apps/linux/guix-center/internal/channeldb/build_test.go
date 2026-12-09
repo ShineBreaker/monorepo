@@ -537,3 +537,165 @@ func TestCleanupPreservesConcurrentBuild(t *testing.T) {
 		t.Fatalf("concurrent build lost its cache: %v", err)
 	}
 }
+
+func TestExtractExtensionServiceTypes(t *testing.T) {
+	tests := []struct {
+		name   string
+		module string
+		src    string
+		want   []Service
+	}{
+		{
+			name:   "define-public service type",
+			module: "gnu services",
+			src: `(define-module (gnu services)
+  #:export (etc-service-type))
+(define-public etc-service-type
+  (service-type
+   (name 'etc)
+   (description "Populate /etc.")))`,
+			want: []Service{{Name: "etc", Module: "gnu services", Description: "Populate /etc.", Extension: true}},
+		},
+		{
+			name:   "exported define service type",
+			module: "gnu home services",
+			src: `(define-module (gnu home services)
+  #:export (home-files-service-type))
+(define home-files-service-type
+  (service-type
+   (name 'home-files)
+   (description "Populate the home directory.")))`,
+			want: []Service{{Name: "home-files", Module: "gnu home services", Description: "Populate the home directory.", Extension: true}},
+		},
+		{
+			name:   "unexported private define is ignored",
+			module: "gnu services",
+			src: `(define-module (gnu services))
+(define internal-service-type
+  (service-type (name 'internal)))`,
+		},
+		{
+			name:   "let wrapped service type",
+			module: "gnu services activation",
+			src: `(define-module (gnu services activation))
+(define-public activation-service-type
+  (let ((build (lambda (x) x)))
+    (service-type
+     (name 'activation)
+     (description "Activate installed packages."))))`,
+			want: []Service{{Name: "activation", Module: "gnu services activation", Description: "Activate installed packages.", Extension: true}},
+		},
+		{
+			name:   "inherit keeps the description",
+			module: "gnu services shepherd",
+			src: `(define-module (gnu services shepherd))
+(define-public shepherd-root-service-type
+  (service-type
+   (inherit shepherd-service-type)
+   (description "The root Shepherd service.")))`,
+			want: []Service{{Name: "shepherd-root", Module: "gnu services shepherd", Description: "The root Shepherd service.", Extension: true}},
+		},
+		{
+			name:   "non service type value is ignored",
+			module: "gnu services",
+			src: `(define-module (gnu services))
+(define-public bogus-service-type
+  (make-service-type 'bogus))`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := sexp.Parse([]byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, services, skipped := extractFile(parsed, "gnu/services/test.scm", tc.module)
+			if skipped != 0 {
+				t.Fatalf("skipped = %d, 想要 0", skipped)
+			}
+			if !reflect.DeepEqual(services, tc.want) {
+				t.Fatalf("services = %+v, 想要 %+v", services, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtractExtensionMergesRecord(t *testing.T) {
+	src := `(define-module (gnu services ssh))
+(define-record-type* <openssh-configuration>
+  openssh-configuration make-openssh-configuration
+  openssh-configuration?
+  (port openssh-configuration-port (default 22)))
+(define-public openssh-service-type
+  (service-type
+   (name 'openssh)
+   (description "OpenSSH daemon.")))`
+	parsed, err := sexp.Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, services, skipped := extractFile(parsed, "gnu/services/ssh.scm", "gnu services ssh")
+	if skipped != 0 {
+		t.Fatalf("skipped = %d, 想要 0", skipped)
+	}
+	if len(services) != 1 {
+		t.Fatalf("服务数 = %d, 想要 1: %+v", len(services), services)
+	}
+	want := Service{
+		Name:        "openssh",
+		ConfigType:  "openssh-configuration",
+		Module:      "gnu services ssh",
+		Description: "OpenSSH daemon.",
+		Fields:      []ServiceField{{Name: "port", Default: "22", HasDefault: true}},
+	}
+	if !reflect.DeepEqual(services[0], want) {
+		t.Fatalf("服务 = %+v\n想要 %+v", services[0], want)
+	}
+}
+
+func TestBuildInvalidatesOldSchemaCache(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version int
+	}{
+		{"version 0", 0},
+		{"version 1", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := t.TempDir()
+			checkout := miniCheckout(t)
+			first, err := Build(t.Context(), checkout, cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first.Version != indexSchemaVersion {
+				t.Fatalf("新索引 version = %d, 想要 %d", first.Version, indexSchemaVersion)
+			}
+			path := filepath.Join(cache, cacheFileName(checkout.URL, checkout.Commit))
+			stale := *first
+			stale.Version = tc.version
+			stale.Services = append([]Service(nil), first.Services...)
+			for i := range stale.Services {
+				stale.Services[i].Name = "stale"
+				stale.Services[i].ConfigType = ""
+			}
+			if err := writeIndex(path, &stale); err != nil {
+				t.Fatal(err)
+			}
+
+			checkout.Commit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+			second, err := Build(t.Context(), checkout, cache)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if second.Version != indexSchemaVersion {
+				t.Fatalf("重建索引 version = %d", second.Version)
+			}
+			for _, svc := range second.Services {
+				if svc.Name == "stale" {
+					t.Fatal("旧版本缓存的文件戳被复用")
+				}
+			}
+		})
+	}
+}
