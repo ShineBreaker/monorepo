@@ -4,6 +4,9 @@
 /guix-center
 /guix-center-helper
 *.syso
+# 发布包里随架构现编的特权助手（release.yml 的构建步）
+/resources/linux-amd64/
+/resources/linux-arm64/
 # direnv
 /.direnv/
 /.envrc.cache

@@ -17,7 +17,7 @@
 | `share/icons/hicolor/256x256/apps/guix-center.png` | 由 `resources/icon-256.png` 装出 |
 | `share/icons/hicolor/512x512/apps/guix-center.png` | 由 `resources/icon-512.png` 装出 |
 
-`resources/guix-center.desktop` 与 `resources/io.github.shinebreaker.guixcenter.privileged.policy` 是构建期模板，用 `@HELPER@` 占位助手路径。
+`packaging/guix-center.desktop` 与 `packaging/io.github.shinebreaker.guixcenter.privileged.policy` 是构建期模板，用 `@HELPER@` 占位助手路径。它们在 `resources/` 之外：`mygo build` 会把 `resources/` 原样复制进安装包，而这两个模板只属于 Guix 打包。
 
 ## 构建
 
@@ -28,7 +28,7 @@ guix lint -f guix.scm             # 静态检查
 guix style -f guix.scm            # 代码格式（会直接改写文件）
 ```
 
-源码是 `(local-file "." "guix-center-checkout" #:recursive? #t #:select? (git-predicate …))`：只收 git 已跟踪的文件。新加的资源或改名的文件先 `git add` 再构建，否则不在 store 里。
+源码是 `(local-file "." "guix-center-checkout" #:recursive? #t #:select? (git-predicate …))`：`git-predicate` 读 HEAD 的树，只收已提交的文件。新加的资源或改名的文件要 `git commit` 再构建，只 `git add` 不够；已提交但工作树里删掉的文件会自动略过。
 
 包版本和 MyGo 链接元数据取自 `mygo.json`。
 
@@ -50,10 +50,11 @@ guix hash <zip>                                           # 填第三列 sha256
 
 ## 构建期动作
 
-`#:phases` 在 `go-build-system` 的标准阶段上做四处改动：
+`#:phases` 在 `go-build-system` 的标准阶段上做六处改动：
 
 | 阶段 | 动作 |
 | --- | --- |
+| `writable-home`、`shebang-for-sandbox`（`add-before 'check`） | 测试在可写 `HOME` 下建作业日志与临时仓库；`internal/deploy` 与 `internal/priv` 的夹具脚本 shebang 改成包输入的 `sh`，因为沙箱里没有 `/bin/sh` |
 | `unpack-go-modules`（`add-before 'build`） | 把 `%go-modules` 的 zip 解到 `$GOPATH/src` |
 | `build`（replace） | `CGO_ENABLED=0 go install -trimpath "-ldflags=<注入>" <import-path> <import-path>/cmd/guix-center-helper` |
 | `validate-runpath` | 删除：Go 自决 linkage，产物没有 RUNPATH |
@@ -61,7 +62,7 @@ guix hash <zip>                                           # 填第三列 sha256
 
 `-ldflags` 注入 mygo 的三个元数据（`packageName=Guix Center`、`packageVersion=<版本>`、`packageIdentifier=io.github.shinebreaker.guixcenter`）。Linux 可执行文件自身不带元数据，缺这三项时 `App.Name()` 回退到可执行文件 basename，配置目录取决于启动入口。名字带空格，`go` 按 shell 规则切分 `-ldflags`，所以这个值加单引号。
 
-标准 `check` 阶段以 `CGO_ENABLED=0` 测试整个仓库，`git-minimal` 提供临时仓库测试所需命令。
+标准 `check` 阶段以 `CGO_ENABLED=0` 测试整个仓库，`git-minimal` 提供临时仓库测试所需命令。夹具 shebang 只改那两份测试源码：其它测试写的脚本不执行，全量替换会连产物里的 shebang 预期值一起改掉。
 
 ## wrapper 注入什么
 
@@ -106,6 +107,34 @@ pkexec /run/current-system/profile/bin/guix-center-helper --help
 3. `blue gen-docs` 重生 `docs/packages.md`，与包定义同一次提交。
 4. 在配置仓库把 `guix-center` 加进 `%system` 的包集合，再 `blue rebuild`。Home 包清单不行：策略只从系统 profile 收集。
 5. 升版本：改 `mygo.json` 的 `version`（频道包同步版本），必要时重算 `%go-modules` 的 sha256。
+
+## GitHub Release
+
+`.github/workflows/release.yml` 在推送 `v*` tag 时先跑与 CI 相同的检查，再构建 Linux 安装包，写进 draft Release；正式发布由人在 GitHub 上点。版本号与 tag 必须一致，工作流第一步就核对。
+
+```sh
+vim mygo.json                     # "version" 改成要发的版本
+git commit -am "chore: 升版本号到 1.1.0" && git push
+git tag v1.1.0 && git push origin v1.1.0
+```
+
+产物（`mygo build -platform linux/amd64,linux/arm64 -version <tag>`）：
+
+| 文件 | 说明 |
+| --- | --- |
+| `guix-center-<版本>-linux-<arch>.tar.gz` | 主程序、特权助手、图标与 desktop 入口 |
+| `install.sh` | 用户级安装，装进 `~/.local/guix-center.app` 并登记菜单入口；`--uninstall` 卸载。两个架构共用同一份 |
+| `guix-center_<版本>_<arch>.deb`、`guix-center-<版本>-1.<rpm 架构>.rpm` | 系统包，装到 `/opt/guix-center`，desktop 的 `Exec` 指向绝对路径 |
+| `PKGBUILD-x86_64`、`PKGBUILD-aarch64` | Arch 的 `makepkg -si` 输入 |
+| `SHA256SUMS` | `sha256sum -c` 校验 |
+
+`install.sh` 与 `PKGBUILD` 在两个架构下同名：前者只留一份，后者按 RPM 架构名加后缀。
+
+助手由工作流的「现编两个架构的特权助手」一步编进 `resources/linux-<arch>/`（不入库，`.gitignore` 挡住），`mygo build` 按平台目录只把它放进对应架构的包，位置与主程序同级，正是 `internal/priv.helperPath()` 找的位置。
+
+这些包不装 polkit 策略：`pkexec` 因策略缺失被拒，应用退回密码框加 `sudo` 运行同一个助手。要 polkit 授权，把 `packaging/io.github.shinebreaker.guixcenter.privileged.policy` 的 `@HELPER@` 换成助手绝对路径，装进 `/usr/share/polkit-1/actions/`。Guix 包做的是同一件事，只是全自动。
+
+运行期仍需要系统里有 GTK 4 与 glib、pango、cairo、harfbuzz、gdk-pixbuf；这些库不随包提供。
 
 ## 与 `manifest.scm` 的关系
 

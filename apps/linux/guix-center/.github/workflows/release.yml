@@ -1,0 +1,106 @@
+name: Release
+
+# 推送 v* tag 时构建 Linux 安装包并写进 draft Release。
+# Guix 包（guix.scm）仍是主分发渠道，见 docs/PACKAGING.md。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux packages
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: tag 与 mygo.json 的 version 一致
+        run: |
+          version=$(jq -r .version mygo.json)
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "mygo.json 的 version 是 $version，tag 是 $GITHUB_REF_NAME。" \
+                 "以 tag 为准改 mygo.json 再重新打 tag。" >&2
+            exit 1
+          }
+
+      - name: 校验（与 CI 同一套检查）
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          go tool mygo vet .
+
+      - name: 现编两个架构的特权助手
+        run: |
+          # mygo 只构建主程序；助手按 resources/<平台>/ 的约定随对应架构的包发布，
+          # 安装后与主程序同目录，internal/priv 就在那里找它。
+          for arch in amd64 arm64; do
+            go build -trimpath -ldflags '-s -w' \
+              -o resources/linux-$arch/guix-center-helper ./cmd/guix-center-helper
+          done
+
+      - name: 构建 linux/amd64 与 linux/arm64
+        run: go tool mygo build -platform linux/amd64,linux/arm64 -version "$GITHUB_REF_NAME" -o build
+
+      - name: 收拢产物与校验和
+        run: |
+          mkdir -p assets
+          cp build/linux-amd64/*.tar.gz build/linux-amd64/*.deb build/linux-amd64/*.rpm assets/
+          cp build/linux-arm64/*.tar.gz build/linux-arm64/*.deb build/linux-arm64/*.rpm assets/
+          # 两个架构的 PKGBUILD 与 install.sh 同名，install.sh 内容一致只留一份，
+          # PKGBUILD 按 RPM 架构名区分。
+          cp build/linux-amd64/install.sh assets/install.sh
+          cp build/linux-amd64/PKGBUILD assets/PKGBUILD-x86_64
+          cp build/linux-arm64/PKGBUILD assets/PKGBUILD-aarch64
+          cd assets
+          sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: 创建 draft Release
+        env:
+          NOTES: |
+            Guix System 上的推荐安装方式是 Guix 包，见 `docs/PACKAGING.md`：
+
+                guix build -f guix.scm
+
+            下面的安装包供非 Guix 的 Linux 使用。运行期需要系统里有 GTK 4 与
+            glib、pango、cairo、harfbuzz、gdk-pixbuf；它们不随包提供。
+
+            - `guix-center-*-linux-amd64.tar.gz` / `*-linux-arm64.tar.gz`：解包后
+              `sh install.sh <archive>` 装进 `~/.local/guix-center.app`，带菜单入口；
+              `sh install.sh --uninstall` 卸载。
+            - `*_amd64.deb`、`*-1.x86_64.rpm`、`PKGBUILD-x86_64`（`arm64` / `aarch64`
+              同理）：Debian/Ubuntu、Fedora/RHEL、Arch 的系统包。
+            - `install.sh`：上面那个用户级安装脚本，两个架构共用。
+            - `SHA256SUMS`：`sha256sum -c SHA256SUMS` 校验。
+
+            包内已带特权助手 `guix-center-helper`，但没有 polkit 策略：没把
+            `packaging/io.github.shinebreaker.guixcenter.privileged.policy` 的
+            `@HELPER@` 换成助手绝对路径并装进 `/usr/share/polkit-1/actions/` 时，
+            `pkexec` 会拒绝，应用改用密码框加 `sudo` 运行同一个助手。Guix 包会在
+            构建期把策略改写为助手路径并随系统 profile 安装。
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "release $GITHUB_REF_NAME 已存在，只补传产物"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --draft \
+              --title "Guix Center $GITHUB_REF_NAME" \
+              --notes "$NOTES"
+          fi
+
+      - name: 上传产物
+        run: gh release upload "$GITHUB_REF_NAME" assets/* --clobber
