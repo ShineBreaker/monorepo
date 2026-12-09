@@ -16,7 +16,7 @@
 | A-05 | 应用配置、世代、Git 合为一个「部署」页；包、服务、频道、存储、系统信息合为「配置」页 | 它们分别是系统的时间线与同一份 Scheme 的不同视图 |
 | A-06 | 不调用 `blue`，工具自带管线并用 `guix time-machine -C` 锁频道 | 工具面向所有用户，不能依赖个人仓库的脚本 |
 | A-07 | 提权以 polkit 为主（助手、策略、wheel 管理员身份），不可用时应用内密码框加 `sudo -S` 兜底，两条路同一助手同一白名单 | 桌面有认证代理；兜底覆盖无代理与非 Guix 桌面 |
-| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/switch-generation/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list` | 面最小；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
+| A-08 | 特权白名单只含 `guix system` 的 reconfigure/build/init/roll-back/switch-generation/delete-generations、`guix gc`、`guix locate --update`、系统 socket 的 `herd`、`nft list`；`reconfigure/build/init` 放行经 `EvalSymlinks` 严格限定在仓库根内的 `-L`/`--load-path` | 面最小；支持多模块 `-L` 仓库且不扩大特权面；拒绝一切能执行代码的选项（`-e`、`--file` 等） |
 | A-09 | 「添加」的落点：四个基础集合永远存在（不存在则自动创建），有集合时弹选择框并预选建议；聚类按频道与分类两级 | 包集合与服务集合就是聚类；目录的 `module` 字段天然给出频道与分类 |
 | A-10 | 添加服务时自动在该集合所在文件头部补 `use-modules`（去重）；包不需要导入 | 模块文件头部的 `use-modules` 就是该文件的聚类声明 |
 | A-11 | 在线目录用 `toys.whereis.social`，只读，24 小时磁盘缓存 | 三类接口在线且字段齐全；Go 侧请求无 CORS 问题 |
@@ -109,3 +109,9 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 构建期下载失败与编译错误的失败模式完全不同：前者重试有意义，后者重复多少次都是同一个回答。重试判定读命令输出尾部的网络印记（`guixstate.IsNetworkFailure`），不看退出码；预算统一为设置项 NetworkRetries（默认 5，0 关闭），外部命令与在线目录共用，在线目录另按 5xx/429 判定。这来自一次真实的部署失败：GitHub 大文件并发下载偶发中断，整套派生链因此白跑。
 
 常驻提权会话解决的是问密码的时机：`auth_admin_keep` 与 sudo 凭证都只有分钟级缓存，构建超过缓存窗口后 reconfigure 会再次询问，人不在场即超时失败。会话在作业开头一次性拉起 serve 模式的常驻助手，其后所有特权命令复用同一进程，重试多少趟、构建多长都与凭证缓存无关。帧协议（stdin 请求 / stdout 行帧）与单次 run 共用同一份白名单与命令构造。sudo 路径经 `sudo -v` 先验票再开会话：密码错误当场败露可以重问，且避免凭证恰在缓存期时密码行被 helper 误读为协议帧。会话死亡即废弃并退回一次性提权，因为半死的会话比没有会话危险；取消亦然——帧流错位后请求响应的对应关系不可恢复。
+
+## A-29 复杂配置原生兼容边界与任意资产编辑
+
+`simple-service` 载荷、本地 `define-module`、至多 3 层 `(operating-system (inherit …))` 穿透与内嵌 `guix-home-service-type` 纳入核心模型直接支持；动态元编译器（rde、mods DSL、多机 `guix deploy` 集群、Org-babel 活体双源）继续坚持 fail-closed，不强行拍平。内嵌 `guix-home-service-type` 只补全 Home 视图，不伪造 `Repo.HomeEntry`，避免部署管线重复运行独立 `guix home reconfigure`。
+
+外部脚本、规则文件与 dotfiles 经 `App.WriteRepoFile` 原地原子写入，保持既有执行权限位（`mode & 0o111`）并随受管文件一起入 `refs/guix-center/history` 快照链，`RestoreTo` 按快照树模式同步还原执行位。模板生成的伴生脚手架文件走同一写路径，不绕过快照历史。

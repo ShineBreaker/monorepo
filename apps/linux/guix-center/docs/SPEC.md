@@ -290,7 +290,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ### 9.3 助手白名单
 
-`guix [time-machine -C LOCK --] system reconfigure|build|init|roll-back|switch-generation|delete-generations`、`guix gc`、`guix locate --update`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`。程序路径必须是解析后位于 `/gnu/store/` 的绝对路径；文件参数限 `/gnu/store/`、`/home/`、`/data/`、`/root/`、`/tmp/`、`/var/`、`/mnt/`、`/etc/` 下的现存普通文件；不接受任何执行代码的选项（`-e`、`--expression`、`--file`、`-l`、`-m` 等）。`guix home` 不在白名单：Home 步骤走非特权运行器。
+`guix [time-machine -C LOCK --] system reconfigure|build|init|roll-back|switch-generation|delete-generations`、`guix gc`、`guix locate --update`、`herd -s /var/run/shepherd/socket status|start|stop|restart`、`nft list …`。程序路径必须是解析后位于 `/gnu/store/` 的绝对路径；文件参数限 `/gnu/store/`、`/home/`、`/data/`、`/root/`、`/tmp/`、`/var/`、`/mnt/`、`/etc/` 下的现存普通文件；不接受任何执行代码的选项（`-e`、`--expression`、`--file`、`-l`、`-m` 等，含 `=` 前缀形式）。`reconfigure`、`build`、`init` 额外放行 `-L DIR` 与 `--load-path=DIR`，每个目录在 `EvalSymlinks` 解析后必须严格落在已打开配置仓库根（`GUIX_CONFIG_ROOT` 或工作目录）之内，拒绝仓库外路径与越界符号链接。`guix home` 不在白名单：Home 步骤走非特权运行器。
 
 ## 10. 安全不变量
 
