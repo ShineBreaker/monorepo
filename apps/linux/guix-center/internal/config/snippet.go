@@ -77,7 +77,7 @@ func (m *Model) replaceSnippet(collID, text string) ([]Change, error) {
 		return nil, err
 	}
 	body := strings.Trim(text, "\n")
-	if err := validateSnapshot(body, define); err != nil {
+	if err := validateSnapshot(body, define, loc.target); err != nil {
 		return nil, err
 	}
 	updated := sexp.Replace(loc.file.Data, loc.start, loc.target.End, []byte(body))
@@ -149,23 +149,64 @@ func SnippetDefineName(text string) (string, error) {
 	if len(forms) != 1 {
 		return "", fmt.Errorf("片段必须恰好一个顶层 define（当前 %d 个 form）: %w", len(forms), errs.ErrValidation)
 	}
-	name, _ := forms[0].VariableDefinition()
-	if name == nil {
-		return "", fmt.Errorf("集合片段需要形如 (define 名称 值) 的变量定义: %w", errs.ErrValidation)
+	name, ok := forms[0].DefineName()
+	if !ok {
+		return "", fmt.Errorf("片段需要形如 (define 名称 …) 的顶层定义: %w", errs.ErrValidation)
 	}
-	return name.Text, nil
+	if err := validDefineShape(forms[0]); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+// validDefineShape rejects the define forms that are not legal Scheme:
+// a symbol target defines exactly one value, a procedure target at least
+// one body form. define-syntax-rule is the (pattern template) pair.
+func validDefineShape(form *sexp.Node) error {
+	parts := form.Forms()
+	if len(parts) < 2 {
+		return fmt.Errorf("define 缺少目标: %w", errs.ErrValidation)
+	}
+	target := parts[1]
+	if target.Kind == sexp.Symbol {
+		if len(parts) != 3 {
+			return fmt.Errorf("变量 define 需要恰好一个值（当前 %d 个 form）: %w", len(parts)-2, errs.ErrValidation)
+		}
+		return nil
+	}
+	if len(parts) < 3 {
+		return fmt.Errorf("过程 define 需要至少一个函数体 form: %w", errs.ErrValidation)
+	}
+	return nil
 }
 
 // validateSnapshot checks the edited source of one define: it must parse,
 // hold exactly one top-level form, and that form must be a define with the
-// same name, so references into the define stay valid.
-func validateSnapshot(text, define string) error {
+// same name, so references into the define stay valid. A variable define
+// may not become a procedure or syntax define: the references behind it
+// expect a value, not a callable.
+func validateSnapshot(text, define string, target *sexp.Node) error {
 	name, err := SnippetDefineName(text)
 	if err != nil {
 		return err
 	}
 	if name != define {
 		return fmt.Errorf("片段的 define 名 %q 与原 define %q 不同，改名走源码: %w", name, define, errs.ErrValidation)
+	}
+	if target == nil {
+		return nil
+	}
+	if _, value := target.VariableDefinition(); value != nil {
+		src, perr := sexp.Parse([]byte(text))
+		if perr != nil {
+			return fmt.Errorf("片段无法解析: %v: %w", perr, errs.ErrValidation)
+		}
+		forms := src.Root.Forms()
+		if len(forms) == 1 {
+			if _, newValue := forms[0].VariableDefinition(); newValue == nil {
+				return fmt.Errorf("原 define %s 是变量定义，不能用过程或语法定义覆盖: %w", define, errs.ErrValidation)
+			}
+		}
 	}
 	return nil
 }

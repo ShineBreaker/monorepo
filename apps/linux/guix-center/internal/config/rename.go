@@ -32,15 +32,6 @@ type renameFile struct {
 	captured *sexp.Node
 }
 
-// A scope is copied when entering a binding form. Each copy records
-// references in the same file. A local binding of the destination name
-// makes a rename unsafe only if an actual reference would be captured.
-type renameScope struct {
-	oldName, newName   string
-	oldBound, newBound bool
-	file               *renameFile
-}
-
 // renameDefine rewrites one top-level define name and every reference to
 // it in the repository. References are found by walking symbol nodes and
 // asking the model's own resolver, never by a textual replace; a symbol
@@ -188,12 +179,12 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		}
 		loaded := m.Files[rel] != nil
 		if !ownOld && renameRefersToTarget(rel, targetRel, oldName, loaded, m) {
-			scope := renameScope{oldName: oldName, newName: newName, file: f}
+			walker := &symWalker{visit: renameVisit(f, oldName, newName)}
 			for _, form := range src.Root.Forms() {
 				if name, value := form.VariableDefinition(); name != nil && rel == targetRel && name.Text == oldName {
-					scope.walk(value, 0)
+					walker.walkScope(value, nil)
 				} else {
-					scope.walk(form, 0)
+					walker.walkScope(form, nil)
 				}
 			}
 			if f.captured != nil {
@@ -236,171 +227,24 @@ func walkDescriptorRename(n *sexp.Node, oldName string, f *renameFile) {
 	}
 }
 
-func (s renameScope) withBinding(n *sexp.Node) renameScope {
-	s.oldBound = s.oldBound || bindingHasName(n, s.oldName)
-	s.newBound = s.newBound || bindingHasName(n, s.newName)
-	return s
-}
-
-func (s renameScope) walkAll(nodes []*sexp.Node, depth int) {
-	for _, node := range nodes {
-		s.walk(node, depth)
-	}
-}
-
-// depth is zero in host code, positive in nested quasiquotes and negative
-// in gexp templates. Only an unquote at the matching depth re-enters code.
-func (s renameScope) walk(n *sexp.Node, depth int) {
-	if n == nil || s.oldBound || s.file.captured != nil {
-		return
-	}
-	switch n.Kind {
-	case sexp.Symbol:
-		if depth == 0 && n.Text == s.oldName {
-			if s.newBound {
-				s.file.captured = n
-			} else {
-				s.file.spans = append(s.file.spans, renameSpan{start: n.Start, end: n.End})
-			}
-		}
-		return
-	case sexp.Quote:
-		if len(n.Children) == 1 {
-			s.walkQuoted(n.Prefix, n.Children[0], depth)
-		}
-		return
-	case sexp.List:
-	default:
-		return
-	}
-	forms := n.Forms()
-	if n.Prefix != "" {
-		if depth != 0 {
-			s.walkAll(forms, depth)
-		}
-		return
-	}
-	head := n.Head()
-	if len(forms) == 2 {
-		switch head {
-		case "quote", "quasiquote", "unquote", "unquote-splicing":
-			s.walkQuoted(head, forms[1], depth)
+// renameVisit collects the spans of oldName references the unified
+// lexical walker of symbols.go reports. A reference inside the scope of a
+// local binding of oldName never arrives; one inside the scope of
+// newName would be captured by the rename and stops it.
+func renameVisit(f *renameFile, oldName, newName string) func(*symVisit) {
+	return func(v *symVisit) {
+		if f.captured != nil {
 			return
 		}
-	}
-	if depth != 0 || len(forms) < 2 {
-		s.walkAll(forms, depth)
-		return
-	}
-	switch head {
-	case "let", "let*", "letrec", "letrec*", "do":
-		s.walkBindings(head, forms[1:])
-	case "lambda", "define", "define*", "define-public":
-		s.withBinding(forms[1]).walkBody(forms[2:])
-	case "guard":
-		clause := forms[1].Forms()
-		if len(clause) > 0 {
-			s.withBinding(clause[0]).walkAll(clause[1:], 0)
-		}
-		s.walkBody(forms[2:])
-	default:
-		s.walkAll(forms, 0)
-	}
-}
-
-// Internal definitions bind throughout their enclosing body.
-func (s renameScope) walkBody(body []*sexp.Node) {
-	for _, form := range body {
-		if name, ok := form.DefineName(); ok {
-			s.oldBound = s.oldBound || name == s.oldName
-			s.newBound = s.newBound || name == s.newName
-		}
-	}
-	s.walkAll(body, 0)
-}
-
-func (s renameScope) walkBindings(head string, args []*sexp.Node) {
-	body := s
-	if head == "let" && args[0].Kind == sexp.Symbol {
-		body = body.withBinding(args[0])
-		args = args[1:]
-	}
-	if len(args) == 0 || args[0].Kind != sexp.List {
-		return
-	}
-	bindings := args[0].Forms()
-	for _, binding := range bindings {
-		if parts := binding.Forms(); len(parts) >= 2 {
-			body = body.withBinding(parts[0])
-		}
-	}
-	init := s
-	if head == "letrec" || head == "letrec*" {
-		init = body
-	}
-	for _, binding := range bindings {
-		parts := binding.Forms()
-		if len(parts) < 2 {
-			continue
-		}
-		init.walk(parts[1], 0)
-		if head == "do" {
-			body.walkAll(parts[2:], 0)
-		}
-		if head == "let*" {
-			init = init.withBinding(parts[0])
-		}
-	}
-	body.walkBody(args[1:])
-}
-
-func (s renameScope) walkQuoted(prefix string, child *sexp.Node, depth int) {
-	switch prefix {
-	case "'", "quote":
-		if depth == 0 {
+		if v.Node.Text != oldName || scopeBound(v.Scope, oldName) {
 			return
 		}
-	case "`", "quasiquote":
-		if depth >= 0 {
-			depth++
+		if scopeBound(v.Scope, newName) {
+			f.captured = v.Node
+			return
 		}
-	case ",", ",@", "unquote", "unquote-splicing":
-		if depth > 0 {
-			depth--
-		}
-	case "#~":
-		if depth <= 0 {
-			depth--
-		}
-	case "#$", "#$@":
-		if depth < 0 {
-			depth++
-		}
-	default:
-		return
+		f.spans = append(f.spans, renameSpan{start: v.Node.Start, end: v.Node.End})
 	}
-	s.walk(child, depth)
-}
-
-// bindingHasName reports whether a binding form (a symbol, a list of
-// parameters, or a define target) names oldName.
-func bindingHasName(n *sexp.Node, oldName string) bool {
-	if n == nil {
-		return false
-	}
-	if n.Kind == sexp.Symbol {
-		return n.Text == oldName
-	}
-	if n.Kind != sexp.List {
-		return false
-	}
-	forms := n.Forms()
-	for _, form := range forms {
-		if bindingHasName(form, oldName) {
-			return true
-		}
-	}
-	return false
 }
 
 // renameRefersToTarget asks the model resolver (or, for an unloaded file,
