@@ -39,8 +39,8 @@ var allowedEnv = map[string]bool{"GUIX_CONFIG_ROOT": true}
 //
 // Allowed:
 //
-//	guix [time-machine -C LOCK --] system reconfigure|build CONFIG [FLAGS]
-//	guix [time-machine -C LOCK --] system init CONFIG MOUNTPOINT
+//	guix [time-machine -C LOCK --] system reconfigure|build CONFIG [FLAGS] [-L DIR | --load-path=DIR]...
+//	guix [time-machine -C LOCK --] system init CONFIG MOUNTPOINT [FLAGS] [-L DIR | --load-path=DIR]...
 //	guix [time-machine -C LOCK --] system switch-generation N | roll-back | delete-generations [ARG]
 //	guix gc [FLAGS]
 //	guix locate --update|-u [--stats]
@@ -53,7 +53,11 @@ var allowedEnv = map[string]bool{"GUIX_CONFIG_ROOT": true}
 // /gnu/store/<hash>-guix-command, and that name stands for guix; every
 // other program keeps its file name. File arguments must be existing
 // regular files given by absolute path. Options that take Scheme code
-// (-e, --expression, --file and the like) are refused.
+// (-e, --expression, --file and the like) are refused. -L DIR and
+// --load-path=DIR are accepted by reconfigure, build and init only: each
+// DIR must resolve, symlinks followed, inside the configuration
+// repository, which is GUIX_CONFIG_ROOT when the request carries it and
+// the working directory otherwise (docs/RUNTIME-PATHS.md).
 func (r Request) Validate() error {
 	for _, kv := range r.Env {
 		name, _, _ := strings.Cut(kv, "=")
@@ -110,7 +114,7 @@ func validate(r Request) error {
 	}
 	switch programName(program) {
 	case "guix":
-		return validateGuix(r.Argv[1:])
+		return validateGuix(r, r.Argv[1:])
 	case "herd":
 		return validateHerd(r.Argv[1:])
 	case "nft":
@@ -171,18 +175,107 @@ func fileArg(p string) error {
 	return nil
 }
 
-func dirArg(p string) error {
+// dirArg 校验 what 指出的目录参数：绝对路径、已存在、是目录，返回解析符号
+// 链接后的真实路径。
+func dirArg(p, what string) (string, error) {
 	if !filepath.IsAbs(p) {
-		return errors.New("目录参数必须是绝对路径: " + p)
+		return "", fmt.Errorf("%s 必须是绝对路径: %s: %w", what, p, errs.ErrNotWhitelisted)
 	}
 	st, err := os.Stat(p)
 	if err != nil || !st.IsDir() {
-		return errors.New("目录参数不存在: " + p)
+		return "", fmt.Errorf("%s 不存在或不是目录: %s: %w", what, p, errs.ErrNotWhitelisted)
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", fmt.Errorf("%s 无法解析: %s: %w", what, p, errs.ErrNotWhitelisted)
+	}
+	return real, nil
+}
+
+// splitLoadPaths 把 -L DIR 与 --load-path=DIR 从参数里取出，返回其余参数与
+// 目录列表。只有求值配置文件的子命令接受它们。
+func splitLoadPaths(args []string) (rest, dirs []string, err error) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-L" || a == "--load-path":
+			if i+1 == len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
+				return nil, nil, fmt.Errorf("%s 缺少目录参数: %w", a, errs.ErrNotWhitelisted)
+			}
+			dirs = append(dirs, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--load-path="):
+			dir := strings.TrimPrefix(a, "--load-path=")
+			if dir == "" {
+				return nil, nil, fmt.Errorf("--load-path= 缺少目录: %w", errs.ErrNotWhitelisted)
+			}
+			dirs = append(dirs, dir)
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, dirs, nil
+}
+
+// configRoot 是 -L 目录必须落在其中的配置仓库根：请求带 GUIX_CONFIG_ROOT
+// 时用它，否则用工作目录。同名变量出现多次含义不明，拒绝。
+func configRoot(r Request) (string, error) {
+	root, found := "", false
+	for _, kv := range r.Env {
+		name, value, _ := strings.Cut(kv, "=")
+		if name != "GUIX_CONFIG_ROOT" {
+			continue
+		}
+		if found {
+			return "", fmt.Errorf("GUIX_CONFIG_ROOT 重复: %w", errs.ErrNotWhitelisted)
+		}
+		root, found = value, true
+	}
+	if !found {
+		return r.Dir, nil
+	}
+	if root == "" {
+		return "", fmt.Errorf("GUIX_CONFIG_ROOT 为空: %w", errs.ErrNotWhitelisted)
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("GUIX_CONFIG_ROOT 必须是绝对路径: %s: %w", root, errs.ErrNotWhitelisted)
+	}
+	return root, nil
+}
+
+// checkLoadPaths 保证每个 -L 目录都落在配置仓库内：两侧都解析符号链接后按
+// 整段路径比较，前缀相同的兄弟目录与指向仓库外的符号链接都拒绝。
+func checkLoadPaths(r Request, dirs []string) error {
+	if len(dirs) == 0 {
+		return nil
+	}
+	root, err := configRoot(r)
+	if err != nil {
+		return err
+	}
+	if root == "" {
+		return fmt.Errorf("-L 需要仓库根：GUIX_CONFIG_ROOT 与工作目录都未设置: %w", errs.ErrNotWhitelisted)
+	}
+	realRoot, err := dirArg(root, "仓库根")
+	if err != nil {
+		return err
+	}
+	if !underRoot(realRoot) {
+		return fmt.Errorf("仓库根位置异常: %s: %w", realRoot, errs.ErrNotWhitelisted)
+	}
+	for _, dir := range dirs {
+		real, err := dirArg(dir, "-L 目录")
+		if err != nil {
+			return err
+		}
+		if real != realRoot && !strings.HasPrefix(real, realRoot+string(filepath.Separator)) {
+			return fmt.Errorf("-L 目录 %s 不在仓库根 %s 内: %w", dir, realRoot, errs.ErrNotWhitelisted)
+		}
 	}
 	return nil
 }
 
-func validateGuix(args []string) error {
+func validateGuix(r Request, args []string) error {
 	// Look through time-machine -C LOCK -- to the command it wraps.
 	if len(args) > 0 && args[0] == "time-machine" {
 		lock := ""
@@ -206,7 +299,7 @@ func validateGuix(args []string) error {
 	}
 	for _, a := range args {
 		for _, bad := range guixRefused {
-			if a == bad {
+			if a == bad || strings.HasPrefix(a, bad+"=") {
 				return errors.New("不允许执行代码的选项: " + a)
 			}
 		}
@@ -219,8 +312,15 @@ func validateGuix(args []string) error {
 		sub, rest := args[1], args[2:]
 		switch sub {
 		case "reconfigure", "build":
+			plain, dirs, err := splitLoadPaths(rest)
+			if err != nil {
+				return err
+			}
+			if err := checkLoadPaths(r, dirs); err != nil {
+				return err
+			}
 			files := 0
-			for _, a := range rest {
+			for _, a := range plain {
 				if guixAllowedFlags[a] {
 					continue
 				}
@@ -236,13 +336,20 @@ func validateGuix(args []string) error {
 				return errors.New("需要且只能有一个配置文件参数")
 			}
 		case "init":
-			if len(rest) != 2 {
-				return errors.New("init 需要配置文件与挂载点两个参数")
-			}
-			if err := fileArg(rest[0]); err != nil {
+			plain, dirs, err := splitLoadPaths(rest)
+			if err != nil {
 				return err
 			}
-			if err := dirArg(rest[1]); err != nil {
+			if err := checkLoadPaths(r, dirs); err != nil {
+				return err
+			}
+			if len(plain) != 2 {
+				return errors.New("init 需要配置文件与挂载点两个参数")
+			}
+			if err := fileArg(plain[0]); err != nil {
+				return err
+			}
+			if _, err := dirArg(plain[1], "挂载点"); err != nil {
 				return err
 			}
 		case "switch-generation":
