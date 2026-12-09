@@ -32,6 +32,28 @@
 
 采用标准 `(define-module …)` + `-L` 布局的社区仓库（Level 2–3）无需强制展平：在 `guix-center/repo.scm` 声明自定义入口与仓库内 `-L` 目录后，Guix Center 与特权助手的白名单（`internal/priv/whitelist.go`）直接兼容；需要收敛为单入口 `load` 布局时使用 `gcmigrate flatten-modules`。
 
+### 1.1 可选仓库清单 `guix-center/repo.scm`
+
+顶层必须是单个 `(键 . 值)` 或 `(键 值 …)` 关联表；未知键、重复键、越界路径与指向仓库外的符号链接均返回 `errs.ErrValidation`：
+
+```scheme
+((entry . "systems/thinkpad.scm")            ; 可选默认 System 入口
+ (home-entry . "home/thinkpad.scm")          ; 可选默认 Home 入口；空串表示无独立 Home
+ (load-paths "." "modules")                  ; 可选仓库内 -L 模块根目录（必须存在）
+ (channels . "channels.scm")                 ; 可选频道文件覆写
+ (lock . "channel.lock")                     ; 可选频道锁覆写
+ (hosts                                      ; 可选多主机入口清单
+   ((name . "thinkpad")
+    (title . "ThinkPad X1")
+    (entry . "systems/thinkpad.scm")
+    (home-entry . "home/thinkpad.scm")
+    (load-paths "." "modules"))
+   ((name . "desktop")
+    (entry . "systems/desktop.scm"))))
+```
+
+未提供 `guix-center/repo.scm` 时，依次探测 `config.scm` 与 `system.scm` 作为 System 入口、`home.scm` 作为 Home 入口。选中 `hosts` 中的某台主机且该主机未声明 `home-entry` 时，不会回退到根目录 `home.scm` 或清单级 `home-entry`，防止将其他主机的 Home 错配部署。
+
 ## 2. 集合与条目形状契约
 
 ### 2.1 包集合（Packages）

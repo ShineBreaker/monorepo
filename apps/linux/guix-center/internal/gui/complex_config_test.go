@@ -873,6 +873,40 @@ func TestServiceWizardScenariosAndPalette(t *testing.T) {
 			t.Fatalf("cmd:service-wizard 未打开向导: open=%v kind=%q", fake.wizard.open.Get(), fake.wizard.kind.Get())
 		}
 	})
+
+	t.Run("真实模板引擎规划与落盘配套脚本", func(t *testing.T) {
+		root := writeDemoRepo(t)
+		core := newIsolatedApp(t)
+		if err := core.Open(root); err != nil {
+			t.Fatal(err)
+		}
+		core.WaitIdle()
+		realSh := New(NewAppSource(core))
+		realSh.openServiceWizard(config.SimpleFileMap, "home")
+		realSh.wizard.name.Set("gui-real-mpv")
+		realSh.wizard.fileTarget.Set("mpv/gui-real.conf")
+		realSh.wizard.fileSource.Set("files/rules/gui-real.conf")
+		realSh.wizard.fileContent.Set("vo=gpu\n")
+		realSh.wizard.fileInline.Set(false)
+		realSh.wizard.desc.Set("GUI 端到端测试")
+		wt := ui.NewTester(realSh.serviceWizardDialog, 1000, 760)
+		wt.Frame()
+		if !wt.HasText("files/rules/gui-real.conf") {
+			t.Fatalf("真实模板预览未包含脚手架文件: %v", wt.Texts())
+		}
+		if err := wt.Click("创建并写入"); err != nil {
+			t.Fatalf("点击创建并写入失败: %v", err)
+		}
+		core.WaitIdle()
+		wt.Frame()
+		if realSh.wizard.open.Get() {
+			t.Fatalf("真实模板写入失败，向导未关闭: err=%q", realSh.wizard.err.Get())
+		}
+		got, err := os.ReadFile(filepath.Join(root, "files/rules/gui-real.conf"))
+		if err != nil || string(got) != "vo=gpu\n" {
+			t.Fatalf("配套文件未正确落盘: err=%v data=%q", err, string(got))
+		}
+	})
 }
 
 // ---- 5. M4 继承决策、多主机切换与内嵌 Home ----
