@@ -41,6 +41,9 @@ func TestMoveServicesWritesAndReloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New()
+	// Open 会异步跑内核枚举等工作，它们往仓库里写索引；不等到空闲，
+	// t.TempDir 的清理会碰上还在写的文件（CI 上表现为 directory not empty）。
+	defer a.WaitIdle()
 	if err := a.Open(dir); err != nil {
 		t.Fatal(err)
 	}
