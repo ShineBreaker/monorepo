@@ -1,6 +1,6 @@
 name: Release
 
-# 推送 v* tag 时构建 Linux 安装包并写进 draft Release。
+# 推送 v* tag 时构建 Linux 安装包并直接发布 Release。
 # Guix 包（guix.scm）仍是主分发渠道，见 docs/PACKAGING.md。
 on:
   push:
@@ -70,7 +70,7 @@ jobs:
           sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
           cat SHA256SUMS
 
-      - name: 创建 draft Release
+      - name: 创建 Release 并上传产物
         env:
           NOTES: |
             Guix System 上的推荐安装方式是 Guix 包，见 `docs/PACKAGING.md`：
@@ -94,18 +94,17 @@ jobs:
             `pkexec` 会拒绝，应用改用密码框加 `sudo` 运行同一个助手。Guix 包会在
             构建期把策略改写为助手路径并随系统 profile 安装。
         run: |
+          # 产物随创建一次带上：正式 Release 出现时资产已经齐，不会先挂个空壳。
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "release $GITHUB_REF_NAME 已存在，只补传产物"
+            echo "release $GITHUB_REF_NAME 已存在，补传产物"
+            gh release upload "$GITHUB_REF_NAME" \
+              release/*.tar.gz release/*.deb release/*.rpm \
+              release/install.sh release/PKGBUILD-* release/SHA256SUMS \
+              --clobber
           else
             gh release create "$GITHUB_REF_NAME" \
-              --draft \
               --title "Guix Center $GITHUB_REF_NAME" \
-              --notes "$NOTES"
+              --notes "$NOTES" \
+              release/*.tar.gz release/*.deb release/*.rpm \
+              release/install.sh release/PKGBUILD-* release/SHA256SUMS
           fi
-
-      - name: 上传产物
-        run: |
-          gh release upload "$GITHUB_REF_NAME" \
-            release/*.tar.gz release/*.deb release/*.rpm \
-            release/install.sh release/PKGBUILD-* release/SHA256SUMS \
-            --clobber
