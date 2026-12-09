@@ -5,6 +5,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -19,28 +20,6 @@ import (
 // shepherd-service/<field>", or "shepherd-service[<n>]" for the n-th
 // record when one entry registers several.
 const ShepherdServiceRecordType = "shepherd-service"
-
-// shepherdServiceFields is the fixed shape of Guix's shepherd-service
-// record. It comes from define-record-type*, not define-configuration,
-// so the channel index has no schema for it and the model carries the
-// field list itself (Guix 1.4 and 1.5). A field outside the list is not
-// read, and SetServiceField refuses it.
-var shepherdServiceFields = map[string]bool{
-	"provision":                     true,
-	"requirement":                   true,
-	"documentation":                 true,
-	"start":                         true,
-	"stop":                          true,
-	"auto-start?":                   true,
-	"one-shot?":                     true,
-	"respawn?":                      true,
-	"respawn-limit":                 true,
-	"respawn-delay":                 true,
-	"termination-actions":           true,
-	"modules":                       true,
-	"environment-variables":         true,
-	"default-environment-variables": true,
-}
 
 // shepherdListFields are the shepherd-service fields whose value is a
 // list of symbols. Their value may be written as bare names the way a
@@ -110,7 +89,10 @@ func splitRecordType(configType string) (string, int, error) {
 // shepherdFields reads the fields of the shepherd-service records one
 // simple-service entry registers. Each record is a field group of its
 // own: the path is service/<instance>/<record type>/<field>, where the
-// record type carries the record's occurrence inside the entry.
+// record type carries the record's occurrence inside the entry. The
+// record comes from define-record-type*, not define-configuration, so the
+// channel index has no schema for it: every direct (field value) form is a
+// field, and the head only decides how the value reads.
 func shepherdFields(file string, data []byte, entry *sexp.Node, ordinal int) []Field {
 	instance := ServiceInstanceName(entry)
 	if instance == "" {
@@ -121,7 +103,7 @@ func shepherdFields(file string, data []byte, entry *sexp.Node, ordinal int) []F
 	for index, record := range shepherdServiceRecords(entry) {
 		configType := shepherdRecordType(index)
 		for _, setting := range record.Forms()[1:] {
-			if setting.Kind != sexp.List || !shepherdServiceFields[setting.Head()] {
+			if setting.Kind != sexp.List || setting.Head() == "" {
 				continue
 			}
 			value := fieldValue(setting)
@@ -285,6 +267,82 @@ func normalizeShepherdValue(field, value string) string {
 	return "(list " + strings.Join(items, " ") + ")"
 }
 
+// addShepherdServiceRecord appends a minimal (shepherd-service …) record to
+// the (list …) value of an existing simple-service entry. The value must be
+// a list the model can grow; a computed value is refused rather than
+// rewritten. The record carries a provision, a start and a stop, the three
+// fields shepherd needs to load it.
 func (m *Model) addShepherdServiceRecord(collID string, index int, provision string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	if !validSchemeName(provision) {
+		return nil, fmt.Errorf("服务名 %q 不是合法的符号: %w", provision, errs.ErrValidation)
+	}
+	c, index, err := m.ServiceOwner(collID, index)
+	if err != nil {
+		return nil, err
+	}
+	f := m.Files[c.File]
+	if f == nil || f.Src == nil {
+		return nil, fmt.Errorf("%s: %w", c.File, errs.ErrNotFound)
+	}
+	entry := c.Services[index]
+	forms := entry.Forms()
+	if entry.Head() != "simple-service" || len(forms) < 4 {
+		return nil, fmt.Errorf("第 %d 个服务条目没有 shepherd-service 记录列表: %w", index, errs.ErrUnsupportedShape)
+	}
+	list := forms[3]
+	if list.Kind != sexp.List || list.Prefix != "" || list.Head() != "list" {
+		return nil, fmt.Errorf("simple-service 的值不是可追加的 (list …): %w", errs.ErrUnsupportedShape)
+	}
+	item := shepherdRecordSkeleton(f, list, provision)
+	data, err := appendElement(f.Data, list, item)
+	if err != nil {
+		return nil, err
+	}
+	want := len(shepherdServiceRecords(entry)) + 1
+	ordinal := serviceEntryOrdinals(f.Src.Root)[entry]
+	if err := verifyShepherdRecordCount(data, entry, ordinal, want); err != nil {
+		return nil, err
+	}
+	change, err := m.change(c.File, data, "添加 shepherd-service 记录", c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
+// shepherdRecordSkeleton renders the minimal record appendElement inserts.
+// A list that spans several lines gets one field per line, indented two
+// spaces past its existing elements; a one-line list keeps one line.
+func shepherdRecordSkeleton(f *File, list *sexp.Node, provision string) string {
+	fields := []string{
+		"(provision '(" + provision + "))",
+		"(start #~(const #t))",
+		"(stop #~(const #f))",
+	}
+	if !bytes.Contains(f.Data[list.Open:list.Close], []byte("\n")) {
+		return "(shepherd-service " + strings.Join(fields, " ") + ")"
+	}
+	elems := dataNodes(list)
+	indent := "  "
+	if len(elems) > 0 {
+		indent = lineIndentAt(f.Data, elems[len(elems)-1].Start) + "  "
+	}
+	return "(shepherd-service\n" + indent + strings.Join(fields, "\n"+indent) + ")"
+}
+
+// verifyShepherdRecordCount re-reads the edited bytes and checks that the
+// same simple-service entry now holds want records.
+func verifyShepherdRecordCount(data []byte, entry *sexp.Node, ordinal, want int) error {
+	src, err := sexp.Parse(data)
+	if err != nil {
+		return err
+	}
+	after := serviceOccurrence(src.Root, "simple-service", ServiceInstanceName(entry), ordinal)
+	if after == nil {
+		return fmt.Errorf("写入后找不到 simple-service %s: %w", ServiceInstanceName(entry), errs.ErrValidation)
+	}
+	if got := len(shepherdServiceRecords(after)); got != want {
+		return fmt.Errorf("写入后 shepherd-service 记录为 %d 个，期望 %d 个: %w", got, want, errs.ErrValidation)
+	}
+	return nil
 }

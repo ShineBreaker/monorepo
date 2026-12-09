@@ -20,7 +20,7 @@ type serviceConfigScan struct {
 	pairs     []sexp.Pair
 	items     []sexp.Item
 	fragments []*sexp.Node // 每个分片的数据列表节点（去掉引号后）
-	elems     []*sexp.Node // 与 pairs 平行的元素节点（ServiceFileMap）
+	elems     []*sexp.Node // 与 pairs（键值表、文件映射）或 items（字符串清单）平行的元素节点
 }
 
 // serviceConfigOf reads the configuration value of a service entry as an
@@ -46,7 +46,7 @@ func serviceConfigOf(src *sexp.Source, node *sexp.Node) *ServiceConfig {
 		if len(scan.items) == 0 {
 			return nil
 		}
-		return &ServiceConfig{Kind: ServiceStrings, Items: scan.items}
+		return &ServiceConfig{Kind: ServiceStrings, Items: scan.items, Fragments: scan.fragments, Elems: scan.elems}
 	}
 	return nil
 }
@@ -106,6 +106,7 @@ func (s *serviceConfigScan) fragment(src *sexp.Source, node *sexp.Node) bool {
 			return false
 		}
 		s.pairs = append(s.pairs, pairs...)
+		s.elems = append(s.elems, forms...)
 	case ServiceFileMap:
 		for _, form := range forms {
 			pair, ok := fileMapPairOf(src, form)
@@ -130,19 +131,30 @@ func (s *serviceConfigScan) fragment(src *sexp.Source, node *sexp.Node) bool {
 				text = item.Text
 			}
 			s.items = append(s.items, sexp.Item{Value: text, Node: item})
+			s.elems = append(s.elems, item)
 		}
 	}
 	return true
 }
 
-// fileMapPairOf reads one (PATH TARGET) two-element list or its
-// (list PATH TARGET) constructor as a pair. The key must be a string;
-// the value can be any form. The value item keeps the node's source text
-// (read from src, falling back to the atom text), not an unquoted value,
-// so a structured value round-trips unchanged when only the key is
-// edited.
+// fileMapPairOf reads one (PATH TARGET) two-element list, its
+// (list PATH TARGET) constructor, or its quasiquoted `(PATH ,TARGET)
+// entry as a pair. The key must be a string; the value can be any form.
+// A quasiquoted entry that unquotes its target pairs the inner
+// expression, so the pair value is the target itself and a value edit
+// rewrites only the bytes after the comma, leaving the comma in place.
+// The value item keeps the node's source text (read from src, falling
+// back to the atom text), not an unquoted value, so a structured value
+// round-trips unchanged when only the key is edited.
 func fileMapPairOf(src *sexp.Source, n *sexp.Node) (sexp.Pair, bool) {
-	if n == nil || n.Kind != sexp.List {
+	if n == nil {
+		return sexp.Pair{}, false
+	}
+	quasi := n.Kind == sexp.Quote && n.Prefix == "`" && len(n.Children) == 1
+	if quasi {
+		n = n.Children[0]
+	}
+	if n.Kind != sexp.List || n.Prefix != "" {
 		return sexp.Pair{}, false
 	}
 	forms := n.Forms()
@@ -162,6 +174,9 @@ func fileMapPairOf(src *sexp.Source, n *sexp.Node) (sexp.Pair, bool) {
 	if !ok {
 		return sexp.Pair{}, false
 	}
+	if quasi && value.Kind == sexp.Quote && value.Prefix == "," && len(value.Children) == 1 {
+		value = value.Children[0]
+	}
 	text := value.Text
 	if text == "" && src != nil && value.Start >= 0 && value.End <= len(src.Data) && value.Start < value.End {
 		text = string(src.Data[value.Start:value.End])
@@ -173,10 +188,12 @@ func fileMapPairOf(src *sexp.Source, n *sexp.Node) (sexp.Pair, bool) {
 }
 
 // serviceFragmentKind classifies one quoted list. A list of dotted pairs is
-// an alist; a list of two-element (PATH TARGET) entries or their list
-// constructors is a file map; a list of strings or computed values
-// (unquotes) is a string list. Anything else, a configuration record
-// included, is not a shape the model reads.
+// an alist; a list of two-element (PATH TARGET) entries, their list
+// constructors or their quasiquoted `(PATH ,TARGET) form is a file map;
+// a list of strings or computed values (unquotes) is a string list. The
+// file-map pass runs before the string fallback, so a quasiquoted entry
+// reads as a file map instead of as a bare quoted value. Anything else, a
+// configuration record included, is not a shape the model reads.
 func serviceFragmentKind(forms []*sexp.Node) ServiceConfigKind {
 	allPairs := true
 	for _, form := range forms {
@@ -320,13 +337,9 @@ func (m *Model) setServiceConfigPair(collID string, index, pair int, key, value 
 }
 
 func (m *Model) setServiceConfigString(collID string, index, item int, value string) ([]Change, error) {
-	c, index, err := m.ServiceOwner(collID, index)
+	c, cfg, err := m.serviceStringConfig(collID, index)
 	if err != nil {
 		return nil, err
-	}
-	cfg := c.ServiceConfig(index)
-	if cfg == nil || cfg.Kind != ServiceStrings {
-		return nil, fmt.Errorf("服务条目 %d 的配置不是字符串清单: %w", index, errs.ErrUnsupportedShape)
 	}
 	if item < 0 || item >= len(cfg.Items) {
 		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", item, len(cfg.Items), errs.ErrNotFound)
@@ -396,56 +409,74 @@ func servicePair(cfg *ServiceConfig, pair int) (sexp.Pair, error) {
 	return cfg.Pairs[pair], nil
 }
 
-// addServiceConfigPair appends a minimal two-element entry to a file-map
-// configuration: (list "" "") in constructor style, ("" "") in literal
-// style, mimicking the last existing entry. The user edits both cells in
-// place afterwards. Insertion goes into the last fragment in document
+// addServiceConfigPair appends a minimal two-element entry to a key-value or
+// file-map configuration, mimicking the syntax of the last existing element:
+// a (list "" "") constructor, a literal ("" "") entry, a quasiquoted
+// `("" ,"") entry, or a ("" . "") dotted pair. The user edits both cells
+// in place afterwards. Insertion goes into the last fragment in document
 // order.
 func (m *Model) addServiceConfigPair(collID string, index int) ([]Change, error) {
 	c, cfg, err := m.servicePairConfig(collID, index)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Kind != ServiceFileMap {
-		return nil, fmt.Errorf("服务条目的配置不是文件映射表: %w", errs.ErrUnsupportedShape)
+	if len(cfg.Elems) == 0 {
+		return nil, fmt.Errorf("配置没有可参照的项: %w", errs.ErrUnsupportedShape)
 	}
-	if len(cfg.Fragments) == 0 || len(cfg.Elems) == 0 {
-		return nil, fmt.Errorf("文件映射表没有可插入的分片: %w", errs.ErrUnsupportedShape)
+	last := cfg.Elems[len(cfg.Elems)-1]
+	item, summary := pairSkeleton(last), "添加键值对"
+	if cfg.Kind == ServiceFileMap {
+		item, summary = fileMapSkeleton(last), "添加映射对"
 	}
-	skeleton := `("" "")`
-	if last := cfg.Elems[len(cfg.Elems)-1]; len(last.Forms()) == 3 {
-		skeleton = `(list "" "")`
+	return m.appendServiceConfigElement(c, cfg, item, summary)
+}
+
+// fileMapSkeleton is the minimal file-map entry that matches the syntax of
+// the last existing element.
+func fileMapSkeleton(elem *sexp.Node) string {
+	if elem == nil {
+		return `("" "")`
 	}
-	fragment := cfg.Fragments[len(cfg.Fragments)-1]
-	data := m.Files[c.File].Data
-	data, err = appendElement(data, fragment, skeleton)
+	if elem.Kind == sexp.Quote && elem.Prefix == "`" {
+		return "`(\"\" ,\"\")"
+	}
+	if len(elem.Forms()) == 3 {
+		return `(list "" "")`
+	}
+	return `("" "")`
+}
+
+// pairSkeleton is the minimal dotted pair that matches the syntax of the
+// last existing key-value element.
+func pairSkeleton(elem *sexp.Node) string {
+	if elem != nil && elem.Kind == sexp.List {
+		if forms := elem.Forms(); len(forms) == 3 && forms[0].Kind == sexp.Symbol && forms[0].Text == "cons" {
+			return `(cons "" "")`
+		}
+	}
+	return `("" . "")`
+}
+
+// appendServiceConfigElement inserts item into the last fragment of a
+// list-shaped service configuration, in document order.
+func (m *Model) appendServiceConfigElement(c *Collection, cfg *ServiceConfig, item, summary string) ([]Change, error) {
+	if len(cfg.Fragments) == 0 {
+		return nil, fmt.Errorf("配置没有可插入的分片: %w", errs.ErrUnsupportedShape)
+	}
+	data, err := appendElement(m.Files[c.File].Data, cfg.Fragments[len(cfg.Fragments)-1], item)
 	if err != nil {
 		return nil, err
 	}
-	change, err := m.change(c.File, data, "添加映射对", c.ID)
+	change, err := m.change(c.File, data, summary, c.ID)
 	if err != nil {
 		return nil, err
 	}
 	return []Change{change}, nil
 }
 
-// removeServiceConfigPair removes the element node of one entry of a
-// file-map configuration from its containing fragment.
-func (m *Model) removeServiceConfigPair(collID string, index, pair int) ([]Change, error) {
-	c, cfg, err := m.servicePairConfig(collID, index)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.Kind != ServiceFileMap {
-		return nil, fmt.Errorf("服务条目的配置不是文件映射表: %w", errs.ErrUnsupportedShape)
-	}
-	if _, err := servicePair(cfg, pair); err != nil {
-		return nil, err
-	}
-	if pair >= len(cfg.Elems) {
-		return nil, fmt.Errorf("第 %d 对没有元素节点: %w", pair, errs.ErrNotFound)
-	}
-	elem := cfg.Elems[pair]
+// removeServiceConfigElement removes one element node of a list-shaped
+// service configuration from the fragment that holds it.
+func (m *Model) removeServiceConfigElement(c *Collection, cfg *ServiceConfig, elem *sexp.Node, summary string) ([]Change, error) {
 	var container *sexp.Node
 	for _, fragment := range cfg.Fragments {
 		if elem.Start >= fragment.Start && elem.End <= fragment.End {
@@ -454,18 +485,37 @@ func (m *Model) removeServiceConfigPair(collID string, index, pair int) ([]Chang
 		}
 	}
 	if container == nil {
-		return nil, fmt.Errorf("第 %d 对不在任何分片里: %w", pair, errs.ErrUnsupportedShape)
+		return nil, fmt.Errorf("元素不在任何分片里: %w", errs.ErrUnsupportedShape)
 	}
-	data := m.Files[c.File].Data
-	data, err = removeNode(data, container, elem)
+	data, err := removeNode(m.Files[c.File].Data, container, elem)
 	if err != nil {
 		return nil, err
 	}
-	change, err := m.change(c.File, data, "移除映射对", c.ID)
+	change, err := m.change(c.File, data, summary, c.ID)
 	if err != nil {
 		return nil, err
 	}
 	return []Change{change}, nil
+}
+
+// removeServiceConfigPair removes one entry of a key-value or file-map
+// configuration from its containing fragment.
+func (m *Model) removeServiceConfigPair(collID string, index, pair int) ([]Change, error) {
+	c, cfg, err := m.servicePairConfig(collID, index)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := servicePair(cfg, pair); err != nil {
+		return nil, err
+	}
+	if pair >= len(cfg.Elems) {
+		return nil, fmt.Errorf("第 %d 对没有元素节点: %w", pair, errs.ErrNotFound)
+	}
+	summary := "移除键值对"
+	if cfg.Kind == ServiceFileMap {
+		summary = "移除映射对"
+	}
+	return m.removeServiceConfigElement(c, cfg, cfg.Elems[pair], summary)
 }
 
 // replaceServiceConfigPairValue replaces the value of one pair with text:
@@ -526,18 +576,133 @@ func fileAppendParts(n *sexp.Node) (string, []string, bool) {
 	return base, subs, true
 }
 
+// serviceStringConfig resolves the collection (foreign redirection applied)
+// and the string-list configuration of entry index: ServiceStrings or
+// ServiceProfilePkgs.
+func (m *Model) serviceStringConfig(collID string, index int) (*Collection, *ServiceConfig, error) {
+	c, index, err := m.ServiceOwner(collID, index)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := c.ServiceConfig(index)
+	if cfg == nil || (cfg.Kind != ServiceStrings && cfg.Kind != ServiceProfilePkgs) {
+		return nil, nil, fmt.Errorf("服务条目 %d 的配置不是字符串清单: %w", index, errs.ErrUnsupportedShape)
+	}
+	return c, cfg, nil
+}
+
+// serviceConfigStringItem renders one new element of a string-list
+// configuration: a Scheme string literal for ServiceStrings, and the
+// package reference as written for ServiceProfilePkgs.
+func serviceConfigStringItem(kind ServiceConfigKind, value string) (string, error) {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return "", fmt.Errorf("值为空: %w", errs.ErrValidation)
+	}
+	if kind != ServiceProfilePkgs {
+		return sexp.QuoteString(text), nil
+	}
+	if validSymbolToken(text) {
+		return text, nil
+	}
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("%q 不是合法的 Scheme 值: %w", value, errs.ErrValidation)
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 || forms[0].Start != 0 || forms[0].End != len(text) {
+		return "", fmt.Errorf("%q 不是一个 Scheme 值: %w", value, errs.ErrValidation)
+	}
+	node := forms[0]
+	if node.Kind != sexp.List || node.Prefix != "" || node.Head() != "specification->package" {
+		return "", fmt.Errorf("%q 不是包符号或 (specification->package \"…\"): %w", value, errs.ErrValidation)
+	}
+	if spec := node.Forms(); len(spec) != 2 || spec[1].Kind != sexp.String {
+		return "", fmt.Errorf("%q 不是包符号或 (specification->package \"…\"): %w", value, errs.ErrValidation)
+	}
+	return text, nil
+}
+
+// addServiceConfigString appends one item to a ServiceStrings or a
+// ServiceProfilePkgs configuration, into the last fragment in document
+// order.
 func (m *Model) addServiceConfigString(collID string, index int, value string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	c, cfg, err := m.serviceStringConfig(collID, index)
+	if err != nil {
+		return nil, err
+	}
+	item, err := serviceConfigStringItem(cfg.Kind, value)
+	if err != nil {
+		return nil, err
+	}
+	return m.appendServiceConfigElement(c, cfg, item, "添加项")
 }
 
+// removeServiceConfigString removes one item of a ServiceStrings or a
+// ServiceProfilePkgs configuration from its containing fragment.
 func (m *Model) removeServiceConfigString(collID string, index, item int) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	c, cfg, err := m.serviceStringConfig(collID, index)
+	if err != nil {
+		return nil, err
+	}
+	if item < 0 || item >= len(cfg.Items) {
+		return nil, fmt.Errorf("第 %d 项不存在（共 %d 项）: %w", item, len(cfg.Items), errs.ErrNotFound)
+	}
+	if item >= len(cfg.Elems) {
+		return nil, fmt.Errorf("第 %d 项没有元素节点: %w", item, errs.ErrNotFound)
+	}
+	return m.removeServiceConfigElement(c, cfg, cfg.Elems[item], "移除第 "+fmt.Sprint(item+1)+" 项")
 }
 
+// serviceEntrySource is the verbatim source of one service entry, the
+// bytes the snippet editor shows and rewrites.
 func (m *Model) serviceEntrySource(collID string, index int) (string, error) {
-	return "", errs.ErrNotImplemented
+	c, index, err := m.ServiceOwner(collID, index)
+	if err != nil {
+		return "", err
+	}
+	f := m.Files[c.File]
+	if f == nil {
+		return "", errs.ErrNotFound
+	}
+	entry := c.Services[index]
+	if entry.Start < 0 || entry.Start >= entry.End || entry.End > len(f.Data) {
+		return "", fmt.Errorf("第 %d 个服务条目没有源码区间: %w", index, errs.ErrNotFound)
+	}
+	return string(f.Data[entry.Start:entry.End]), nil
 }
 
+// replaceServiceEntrySnippet replaces only the bytes of one service entry.
+// text must parse as exactly one form, so an unbalanced or multi-form
+// snippet never reaches the file.
 func (m *Model) replaceServiceEntrySnippet(collID string, index int, text string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	c, index, err := m.ServiceOwner(collID, index)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return nil, fmt.Errorf("片段为空: %w", errs.ErrValidation)
+	}
+	parsed, err := sexp.Parse([]byte(trimmed))
+	if err != nil {
+		return nil, fmt.Errorf("片段解析失败: %w", errs.ErrValidation)
+	}
+	if forms := parsed.Root.Forms(); len(forms) != 1 || forms[0].Start != 0 || forms[0].End != len(trimmed) {
+		return nil, fmt.Errorf("片段必须是恰好一个 form: %w", errs.ErrValidation)
+	}
+	f := m.Files[c.File]
+	if f == nil {
+		return nil, errs.ErrNotFound
+	}
+	entry := c.Services[index]
+	if entry.Start < 0 || entry.Start >= entry.End || entry.End > len(f.Data) {
+		return nil, fmt.Errorf("第 %d 个服务条目没有源码区间: %w", index, errs.ErrNotFound)
+	}
+	data := sexp.Replace(f.Data, entry.Start, entry.End, []byte(trimmed))
+	change, err := m.change(c.File, data, "替换服务条目 "+ServiceInstanceName(entry), c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
 }
