@@ -104,3 +104,26 @@ func TestDomainTablesAreExtendable(t *testing.T) {
 		t.Fatalf("追加模块规则后 DomainOf = %q, want network", got)
 	}
 }
+
+func TestDomainOfExtensionServiceTypes(t *testing.T) {
+	indexes := []*Index{{
+		Services: []Service{
+			{Name: "etc", Module: "gnu services", Extension: true},
+			{Name: "home-files", Module: "gnu home services", Extension: true},
+			{Name: "hosts", Module: "gnu services networking", Extension: true},
+		},
+	}}
+	tests := []struct {
+		typeName string
+		want     string
+	}{
+		{"etc-service-type", "system"},
+		{"home-files-service-type", "system"},
+		{"hosts-service-type", "network"},
+	}
+	for _, tc := range tests {
+		if got := DomainOfServiceType(indexes, tc.typeName); got != tc.want {
+			t.Fatalf("DomainOfServiceType(%q) = %q, want %q", tc.typeName, got, tc.want)
+		}
+	}
+}

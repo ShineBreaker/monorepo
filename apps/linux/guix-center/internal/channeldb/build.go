@@ -20,6 +20,8 @@ import (
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
+const indexSchemaVersion = 2
+
 type sourceFile struct {
 	abs string
 	rel string
@@ -55,7 +57,8 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 	}
 
 	target := filepath.Join(cacheDir, cacheFileName(checkout.URL, checkout.Commit))
-	if idx, ok := readIndex(target); ok && idx.Commit == checkout.Commit &&
+	if idx, ok := readIndex(target); ok && idx.Version == indexSchemaVersion &&
+		idx.Commit == checkout.Commit &&
 		normalizeURL(idx.URL) == normalizeURL(checkout.URL) {
 		idx.setChannel(channel)
 		return idx, nil
@@ -74,6 +77,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		}
 	}
 	idx := &Index{
+		Version: indexSchemaVersion,
 		URL:     checkout.URL,
 		Commit:  checkout.Commit,
 		BuiltAt: time.Now().UTC(),
@@ -321,6 +325,10 @@ func previousIndex(cacheDir, url, target string) (*Index, oldCacheFiles) {
 			continue
 		}
 		old[path] = info
+		// 旧 schema 的缓存缺少当前解析器写入的字段，不能复用它的文件戳。
+		if idx.Version != indexSchemaVersion {
+			continue
+		}
 		if newest == nil || info.ModTime().After(newestTime) {
 			newest, newestTime = idx, info.ModTime()
 		}

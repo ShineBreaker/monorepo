@@ -81,3 +81,49 @@ func TestSearchMixed(t *testing.T) {
 		t.Fatalf("第二条应是前缀匹配的包: %+v", hits[1])
 	}
 }
+
+func TestSearchExtensionServiceTypes(t *testing.T) {
+	idx := []*Index{{
+		Channel: "ext",
+		Services: []Service{
+			{Name: "etc", Module: "gnu services", Description: "Populate /etc.", Extension: true},
+			{Name: "home-files", Module: "gnu home services", Description: "Populate the home directory.", Extension: true},
+			{Name: "activation", Module: "gnu services activation", Description: "Activate installed packages.", Extension: true},
+			{Name: "shepherd-root", Module: "gnu services shepherd", Description: "The root Shepherd service.", Extension: true},
+			{Name: "home-environment-variables", Module: "gnu home services", Description: "Environment variables for the home session.", Extension: true},
+		},
+	}}
+	for _, query := range []string{"etc", "home-files", "activation", "shepherd-root", "home-environment-variables"} {
+		t.Run(query, func(t *testing.T) {
+			got := SearchServices(idx, query, 10)
+			if len(got) != 1 {
+				t.Fatalf("搜索 %q = %+v", query, got)
+			}
+			if !got[0].Extension || got[0].ConfigType != "" {
+				t.Fatalf("搜索 %q = %+v，想要扩展服务条目", query, got[0])
+			}
+		})
+	}
+	if got := SearchServices(idx, "populate", 10); len(got) != 2 {
+		t.Fatalf("描述搜索 = %+v", got)
+	}
+	if svc, ok := LookupService(idx, "etc-service-type"); !ok || svc.Name != "etc" || !svc.Extension {
+		t.Fatalf("LookupService(etc-service-type) = %+v, %v", svc, ok)
+	}
+}
+
+func TestLookupPrefersRecordOverExtension(t *testing.T) {
+	idx := []*Index{{
+		Services: []Service{
+			{Name: "openssh", Module: "gnu services ssh", Description: "extension", Extension: true},
+			{Name: "openssh", ConfigType: "openssh-configuration", Module: "gnu services ssh", Fields: []ServiceField{{Name: "port"}}},
+		},
+	}}
+	svc, ok := LookupService(idx, "openssh-service-type")
+	if !ok || svc.ConfigType != "openssh-configuration" || len(svc.Fields) != 1 {
+		t.Fatalf("LookupService = %+v, %v", svc, ok)
+	}
+	if _, ok := LookupService([]*Index{{Services: []Service{{Name: "etc", Extension: true}}}}, "-configuration"); ok {
+		t.Fatal("空 ConfigType 匹配了空名称")
+	}
+}

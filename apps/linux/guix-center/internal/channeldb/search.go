@@ -118,16 +118,20 @@ func packageRank(pkg *Package, q string) (int, bool) {
 
 func serviceRank(svc *Service, q string) (int, bool) {
 	name := strings.ToLower(svc.Name)
+	typeName := name + "-service-type"
 	config := strings.ToLower(svc.ConfigType)
+	desc := strings.ToLower(svc.Description)
 	switch {
-	case name == q || config == q:
+	case name == q || typeName == q || config == q:
 		return 0, true
-	case strings.HasPrefix(name, q) || strings.HasPrefix(config, q):
+	case strings.HasPrefix(name, q) || strings.HasPrefix(typeName, q) || strings.HasPrefix(config, q):
 		return 1, true
 	case strings.Contains(name, q):
 		return 2, true
 	case strings.Contains(config, q):
 		return 3, true
+	case desc != "" && strings.Contains(desc, q):
+		return 4, true
 	default:
 		return 0, false
 	}
@@ -162,19 +166,37 @@ func lookupService(idx []*Index, name string) (*Service, bool) {
 	}
 	base := strings.TrimSuffix(name, "-service-type")
 	base = strings.TrimSuffix(base, "-configuration")
+	var extension *Service
 	for _, index := range idx {
 		if index == nil {
 			continue
 		}
 		for i := range index.Services {
 			svc := &index.Services[i]
-			if strings.EqualFold(svc.ConfigType, name) ||
-				strings.EqualFold(svc.Name+"-service-type", name) ||
-				strings.EqualFold(svc.Name, base) ||
-				strings.EqualFold(svc.ConfigType, base+"-configuration") {
+			if !serviceMatches(svc, name, base) {
+				continue
+			}
+			// 同名既有记录 schema 又有扩展条目时，带 schema 的条目优先。
+			if svc.ConfigType != "" {
 				return svc, true
+			}
+			if extension == nil {
+				extension = svc
 			}
 		}
 	}
+	if extension != nil {
+		return extension, true
+	}
 	return nil, false
+}
+
+// serviceMatches compares a service with a requested name. An extension
+// entry has an empty ConfigType, which must not match an empty name.
+func serviceMatches(svc *Service, name, base string) bool {
+	if svc.ConfigType != "" &&
+		(strings.EqualFold(svc.ConfigType, name) || strings.EqualFold(svc.ConfigType, base+"-configuration")) {
+		return true
+	}
+	return strings.EqualFold(svc.Name+"-service-type", name) || strings.EqualFold(svc.Name, base)
 }
