@@ -38,8 +38,9 @@ func TestTermCROverwritesLine(t *testing.T) {
 }
 
 func TestTermCSIKErasesTail(t *testing.T) {
-	// guix 的进度更新：同一行先写满，再 \r 重写并 \x1b[K 擦尾巴。
-	lines := linesOf(t, `printf 'updating channel xx\rupdating\x1b[K\n'`)
+	// guix 的进度更新：同一行先写满，再 \r 重写并 \033[K 擦尾巴。
+	// 用 \033 而不是 \x1b：POSIX printf 只有八进制转义，/bin/sh 是 dash 时 \x1b 原样打出。
+	lines := linesOf(t, `printf 'updating channel xx\rupdating\033[K\n'`)
 	if got := textOf(lines); got != "updating" {
 		t.Fatalf("CSI K 应擦掉行尾，得 %q", got)
 	}
@@ -47,7 +48,7 @@ func TestTermCSIKErasesTail(t *testing.T) {
 
 func TestTermNoEscapeFragments(t *testing.T) {
 	// 截图里的症状：\x1b[K 碎成 [K 显示出来。任何行都不该再含 ESC 或 [K。
-	lines := linesOf(t, `printf 'a\x1b[Kb\x1b[2Kc\x1b[0Jd\nplain\n'`)
+	lines := linesOf(t, `printf 'a\033[Kb\033[2Kc\033[0Jd\nplain\n'`)
 	for _, l := range lines {
 		if strings.Contains(l.Text, "\x1b") || strings.Contains(l.Text, "[K") {
 			t.Fatalf("行里还有转义残片: %q", l.Text)
@@ -104,7 +105,7 @@ func TestTermTrailingPadTrimmed(t *testing.T) {
 
 func TestTermRealisticGuixProgress(t *testing.T) {
 	// guix pull 的典型输出形状：行首 \r、行内 \x1b[K 覆写，最后一条留下。
-	lines := linesOf(t, `printf '\x1b[KUpdating channel %s from Git repository...\r\x1b[Kdone\n' guix`)
+	lines := linesOf(t, `printf '\033[KUpdating channel %s from Git repository...\r\033[Kdone\n' guix`)
 	for _, l := range lines {
 		if strings.Contains(l.Text, "\x1b") {
 			t.Fatalf("还有 ESC: %q", l.Text)
