@@ -265,3 +265,62 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return data
 }
+
+// TestRestoreToKeepsExecutable：快照里的脚本是 100755，恢复后仍是可执行的，
+// 包括脚本被删掉之后按快照重建的情形。
+func TestRestoreToKeepsExecutable(t *testing.T) {
+	a, root := openFixture(t)
+	script := "files/scripts/demo.sh"
+	path := filepath.Join(root, script)
+	v1 := []byte("#!/bin/sh\necho v1\n")
+	if err := a.WriteRepoFile(script, v1, [32]byte{}, WriteFileOptions{Create: true, Executable: true, Summary: "新建脚本"}); err != nil {
+		t.Fatalf("新建脚本: %v", err)
+	}
+	snaps, err := a.Snapshots()
+	if err != nil || len(snaps) != 2 {
+		t.Fatalf("快照链 = %+v, %v", snaps, err)
+	}
+	created, baseline := snaps[0].Hash, snaps[1].Hash
+	content, err := a.ReadRepoFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.WriteRepoFile(script, []byte("#!/bin/sh\necho v2\n"), content.SHA256, WriteFileOptions{Summary: "改脚本"}); err != nil {
+		t.Fatalf("改脚本: %v", err)
+	}
+
+	checkDisk := func(want []byte, wantPerm os.FileMode) {
+		t.Helper()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat %s: %v", script, err)
+		}
+		if perm := info.Mode().Perm(); perm != wantPerm {
+			t.Errorf("权限 = %o, want %o", perm, wantPerm)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != string(want) {
+			t.Errorf("内容 = %q, %v", data, err)
+		}
+	}
+
+	// 文件还在盘上：恢复到 v1，权限位沿用工作树现状。
+	if err := a.RestoreTo(created); err != nil {
+		t.Fatalf("RestoreTo 新建点: %v", err)
+	}
+	checkDisk(v1, 0o755)
+
+	// 恢复脚本还不存在的基线：文件被删。
+	if err := a.RestoreTo(baseline); err != nil {
+		t.Fatalf("RestoreTo 基线: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("基线恢复应删掉脚本: %v", err)
+	}
+
+	// 再恢复回新建点：按快照记录的 100755 重建，执行位不丢。
+	if err := a.RestoreTo(created); err != nil {
+		t.Fatalf("RestoreTo 重建: %v", err)
+	}
+	checkDisk(v1, 0o755)
+}
