@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
@@ -100,10 +101,21 @@ func (a *App) RestoreTo(hash string) error {
 			}
 			continue
 		}
-		if err := root.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
+		if dir := filepath.Dir(path); dir != "." {
+			if err := root.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
 		}
-		if err := atomicfile.WriteFileIn(root, path, data, 0o600); err != nil {
+		// 快照只存字节与执行位：文件还在时保留工作树的权限，文件已不在时
+		// 按快照里的 100755/100644 重建，脚本恢复后仍是可执行的。
+		mode := fs.FileMode(0)
+		if info, err := root.Stat(path); err == nil && info.Mode().IsRegular() {
+			mode = info.Mode().Perm()
+		}
+		if mode == 0 {
+			mode = snapshotMode(ctx, m.Repo.Root, point.Hash, path)
+		}
+		if err := writeFileInMode(root, path, data, mode); err != nil {
 			return fmt.Errorf("写入 %s: %w", path, err)
 		}
 	}
@@ -117,4 +129,20 @@ func (a *App) RestoreTo(hash string) error {
 	a.GitStatus()
 	a.RefreshIndexes()
 	return nil
+}
+
+// snapshotMode 读快照里 path 的权限位：快照的 git 树只区分 100755 与
+// 100644，与快照记录的执行位一致。
+func snapshotMode(ctx context.Context, dir, hash, path string) fs.FileMode {
+	cmd := exec.CommandContext(ctx, "git", "ls-tree", hash, "--", path)
+	cmd.Dir = dir
+	cmd.Env = []string{"LC_ALL=C", "PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+	out, err := cmd.Output()
+	if err != nil {
+		return 0o644
+	}
+	if fields := strings.Fields(string(out)); len(fields) > 0 && fields[0] == "100755" {
+		return 0o755
+	}
+	return 0o644
 }
