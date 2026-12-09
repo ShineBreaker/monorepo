@@ -73,28 +73,39 @@ func (s *Shell) passwordDialog() {
 				ui.Text(strings.Join(req.Argv, " ")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
 			}
 		})
-		ui.TextInput(s.passwordText).Password(true).AutoFocus().Style(style.Width(style.Fill))
-		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(12, 0, 0, 0)).Children(func() {
-			textButton(locales.PasswordCancel()).OnClick(func() {
-				if req := s.passwordRequest; req != nil && !s.passwordAnswered {
-					s.passwordAnswered = true
-					s.passwordText.Set("")
-					ask.AnswerPassword(req, "")
-				}
+		// 提交闭包同时挂在输入框的 Enter 与确认按钮上：输完密码不必抬手
+		// 去找鼠标。
+		submitPassword := func() {
+			req := s.passwordRequest
+			if req == nil {
 				s.passwordOpen.Set(false)
-			})
-			filledButton(locales.PasswordConfirm()).OnClick(func() {
-				req := s.passwordRequest
-				if req == nil {
-					s.passwordOpen.Set(false)
-					return
-				}
-				pw := s.passwordText.Peek()
+				return
+			}
+			pw := s.passwordText.Peek()
+			s.passwordAnswered = true
+			s.passwordText.Set("")
+			ask.AnswerPassword(req, pw)
+			s.passwordOpen.Set(false)
+		}
+		cancelPassword := func() {
+			if req := s.passwordRequest; req != nil && !s.passwordAnswered {
 				s.passwordAnswered = true
 				s.passwordText.Set("")
-				ask.AnswerPassword(req, pw)
-				s.passwordOpen.Set(false)
+				ask.AnswerPassword(req, "")
+			}
+			s.passwordOpen.Set(false)
+		}
+		ui.TextInput(s.passwordText).Password(true).OnSubmit(submitPassword).AutoFocus().Style(style.Width(style.Fill))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(12, 0, 0, 0)).Children(func() {
+			// 键位提示在按钮行左侧：这个框的两个动作都有键盘走法。
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(6)).Children(func() {
+				kbdBadge("Enter")
+				ui.Text("确认").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				kbdBadge("Esc")
+				ui.Text("取消").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			})
+			textButton(locales.PasswordCancel()).OnClick(cancelPassword)
+			filledButton(locales.PasswordConfirm()).OnClick(submitPassword)
 		})
 	})
 }
@@ -125,8 +136,13 @@ func (s *Shell) landingDialog() {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
 		panel.Style(style.Width(480), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		// Enter 就是底部的「添加」：键盘选好落点后不必再去点按钮。
+		ui.Shortcut(0, ui.KeyEnter, s.confirmLanding)
 		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.Text(func() string { return locales.LandingHint(s.landing.result.Name) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+		// 打开这一刻的选中项就是 app 层给的建议落点（addFromCatalog 先写
+		// pick 再置真 open）：徽标只标它，不跟着用户改选移动。
+		defaultPick := pick.Peek()
 		// 落点清单可能很长（服务集合几十个）：限高加滚动，
 		// 不然超出的行画出面板外还点不到。
 		ui.ScrollView().Style(style.MaxHeight(420)).Children(func() {
@@ -185,29 +201,51 @@ func (s *Shell) landingDialog() {
 						ui.Show(selected, func() {
 							ui.Icon(iconCheck()).Style(style.Width(14), style.Height(14), style.TextColor(palOnPrimaryContainer))
 						})
+						ui.Show(func() bool { return i == defaultPick }, func() {
+							chip("推荐", "ok")
+						})
 					}).OnClick(func() {
 						pick.Set(i)
 					})
 				}
 			})
 		})
-		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(6)).Children(func() {
+				kbdBadge("Enter")
+				ui.Text("添加").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			})
 			textButton(locales.PasswordCancel()).OnClick(func() {
 				open.Set(false)
 			})
-			filledButton(locales.ActionAdd()).Disabled(func() bool { return pick.Get() < 0 }).OnClick(func() {
-				i := pick.Peek()
-				if i < 0 || i >= len(s.landing.options) {
-					return
-				}
-				opt := s.landing.options[i]
-				if a := s.act(); a != nil {
-					s.runOrReport(a.AddCatalogItem(s.landing.kind, opt, s.landing.result))
-				}
-				open.Set(false)
-			})
+			filledButton(locales.ActionAdd()).Disabled(func() bool { return pick.Get() < 0 }).OnClick(s.confirmLanding)
 		})
 	})
+}
+
+// confirmLanding 确认落点：把目录条目加进选中的集合，写入经 recordUndoable
+// 挂撤销入口，然后关框。落点越界（清单变短或还没选）时什么都不做，
+// 框留开着让用户重选。
+func (s *Shell) confirmLanding() {
+	open, pick := s.landingSignals()
+	i := pick.Peek()
+	if i < 0 || i >= len(s.landing.options) {
+		return
+	}
+	opt := s.landing.options[i]
+	r := s.landing.result
+	kind := string(s.landing.kind)
+	if a := s.act(); a != nil {
+		s.optimistic.markAdded(kind, r.Name)
+		err := s.recordUndoable("已添加 "+r.Name, func() error {
+			return a.AddCatalogItem(s.landing.kind, opt, r)
+		})
+		if err != nil {
+			s.optimistic.unmarkAdded(kind, r.Name)
+		}
+		s.runOrReport(err)
+	}
+	open.Set(false)
 }
 
 // rollbackDialog 在历史页确认回滚；回滚经 polkit，确认后才举手。
@@ -281,8 +319,9 @@ func (s *Shell) subscribeDialog() {
 		ui.AlertButton{Label: locales.ActionAdd(), OnClick: func() { s.confirmSubscribe() }})
 }
 
-// packageDialog 是包「详细」的对话框：频道索引里的元数据全文。
-// 内容在 Dynamic 里随 open 重取：detailPackage 在 open 置真前写好。
+// packageDialog 是包「详细」的对话框：频道索引里的元数据全文、按需展开的
+// 构建依赖，以及一排按意图分流的动作。内容在 Dynamic 里随 open 重取：
+// detailPackage 在 open 置真前写好。
 func (s *Shell) packageDialog() {
 	open := s.config.detailOpen
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
@@ -292,6 +331,8 @@ func (s *Shell) packageDialog() {
 			_ = open.Get()
 			name := s.config.detailPackage
 			info := s.src.PackageDetails(name)
+			// 依赖展开是打开一次就归零的草稿：面板每次打开重建，信号随它新建。
+			inputsOpen := ui.NewSignal(false)
 			ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
 				ui.Dynamic(func() {
 					if src := s.src.PackageIcon(name); src != nil {
@@ -307,35 +348,88 @@ func (s *Shell) packageDialog() {
 			})
 			if info == nil {
 				ui.Text(locales.PackageNoInfo()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(12, 0, 0, 0))
-				return
-			}
-			ui.Column().Style(style.Gap(6), style.Padding(14, 0, 0, 0)).Children(func() {
-				row := func(label, value string) {
-					if value == "" {
-						return
-					}
-					ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-						ui.Column().Style(style.Width(96), style.NoShrink(true)).Children(func() {
-							ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			} else {
+				ui.Column().Style(style.Gap(6), style.Padding(14, 0, 0, 0)).Children(func() {
+					row := func(label, value string) {
+						if value == "" {
+							return
+						}
+						ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+							ui.Column().Style(style.Width(96), style.NoShrink(true)).Children(func() {
+								ui.Text(label).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							})
+							ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								ui.Text(value).Style(style.FontSize(12))
+							})
 						})
-						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-							ui.Text(value).Style(style.FontSize(12))
+					}
+					row(locales.ColVersion(), info.Version)
+					row(locales.ColChannels(), info.Channel+"  "+info.Module)
+					row(locales.MetaLicense(), info.License)
+					row(locales.MetaHomePage(), info.HomePage)
+					row(locales.MetaLocation(), info.Location)
+					if info.Description != "" {
+						ui.Text(info.Description).Style(style.FontSize(12), style.Padding(6, 0, 0, 0))
+					}
+					if len(info.Inputs) > 0 {
+						packageInputsDisclosure(info.Inputs, inputsOpen)
+					}
+				})
+			}
+			// 动作栏按「这个包现在能不能装」分流：已在配置里给移除，不在给
+			// 添加，手册与关闭常驻。
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(12, 0, 0, 0)).Children(func() {
+				iconTextButton(iconBook, "查看手册", func() {
+					open.Set(false)
+					s.openDocSymbol(name, true)
+				})
+				ui.Row().Style(style.Grow(1))
+				if s.src.InConfig("packages")[name] {
+					chip("已在配置中", "ok")
+					dangerTextButton(locales.ActionRemove()).OnClick(func() {
+						open.Set(false)
+						s.removeConfigured("packages", CatalogResult{Name: name})
+					})
+				} else if info != nil {
+					filledButton(locales.ActionAdd()).OnClick(func() {
+						open.Set(false)
+						s.addCatalogEntry("packages", CatalogResult{
+							Name:     name,
+							Version:  info.Version,
+							Synopsis: info.Synopsis,
+							Channel:  info.Channel,
+							Module:   info.Module,
 						})
 					})
 				}
-				row(locales.ColVersion(), info.Version)
-				row(locales.ColChannels(), info.Channel+"  "+info.Module)
-				row(locales.MetaLicense(), info.License)
-				row(locales.MetaHomePage(), info.HomePage)
-				row(locales.MetaLocation(), info.Location)
-				if info.Description != "" {
-					ui.Text(info.Description).Style(style.FontSize(12), style.Padding(6, 0, 0, 0))
-				}
-				if len(info.Inputs) > 0 {
-					row(locales.MetaInputs(), itoa(len(info.Inputs)))
-				}
+				textButton("关闭").OnClick(func() { open.Set(false) })
 			})
 		})
+	})
+}
+
+// packageInputsDisclosure 是构建依赖的渐进式披露：默认一行带数量的展开
+// 按钮，展开后最多列 40 个包名，超出只报总数。
+func packageInputsDisclosure(inputs []string, open *ui.Signal[bool]) {
+	label := func() string {
+		if open.Get() {
+			return "构建依赖 (" + itoa(len(inputs)) + ") ▴"
+		}
+		return "构建依赖 (" + itoa(len(inputs)) + ") ▾"
+	}
+	textButton(label).OnClick(func() {
+		open.Set(!open.Peek())
+	})
+	ui.Show(func() bool { return open.Get() }, func() {
+		const limit = 40
+		shown := inputs
+		if len(shown) > limit {
+			shown = shown[:limit]
+		}
+		ui.Text(strings.Join(shown, "  ")).Style(style.FontSize(11), style.Font("monospace"), style.TextColor(style.Palette.TextMuted), style.Wrap(true))
+		if rest := len(inputs) - len(shown); rest > 0 {
+			ui.Text("等共 "+itoa(len(inputs))+" 项").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		}
 	})
 }
 
@@ -417,7 +511,24 @@ func (s *Shell) registerDomainSelect(rowID string) {
 // 格式化时从缓冲读回（snippetDraft）。关闭对话框时丢弃。
 func (s *Shell) snippetEditor() *editor.State {
 	if s.config.snippetEd == nil {
-		s.config.snippetEd = newCodeEditor(s.config.snippetText)
+		st := newCodeEditor(s.config.snippetText)
+		// 编辑器键位表不认 Ctrl+S 与 Ctrl+Shift+F：在 OnInput 里先吃掉，
+		// 返回 true 后事件不再下落，焦点在编辑器里时快捷键同样生效。
+		st.OnInput = func(ev editor.InputEvent) bool {
+			if ev.Kind != editor.InputKeyDown {
+				return false
+			}
+			switch {
+			case ev.Mods == ui.Ctrl && ev.Key == ui.KeyS:
+				s.applySnippet()
+				return true
+			case ev.Mods == ui.Ctrl|ui.Shift && ev.Key == ui.KeyF:
+				s.formatSnippetDraft()
+				return true
+			}
+			return false
+		}
+		s.config.snippetEd = st
 	}
 	return s.config.snippetEd
 }
@@ -445,6 +556,9 @@ func (s *Shell) snippetDialog() {
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
 		panel.Style(style.Width(760), style.Height(620), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		// 焦点在编辑器里时由 OnInput 先吃键，在标题或按钮上时落到这两条。
+		ui.Shortcut(ui.Ctrl, ui.KeyS, s.applySnippet)
+		ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyF, s.formatSnippetDraft)
 		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
 			ui.Text(s.config.snippetTitle).Style(style.FontWeight(style.Bold), style.FontSize(16))
 			ui.Row().Style(style.Grow(1))
@@ -469,6 +583,16 @@ func (s *Shell) snippetDialog() {
 			hint = locales.SnippetFieldHint()
 		}
 		ui.Text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			kbdBadge("Ctrl+S")
+			ui.Text("应用").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text("·").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			kbdBadge("Ctrl+Shift+F")
+			ui.Text("格式化").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text("·").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			kbdBadge("Esc")
+			ui.Text("取消").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		})
 		ui.Show(func() bool { return s.config.snippetErr.Get() != "" }, func() {
 			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		})
@@ -554,6 +678,7 @@ func (s *Shell) applySnippet() {
 	}
 	s.config.snippetErr.Set("")
 	s.config.snippetOpen.Set(false)
+	s.toastInfo("已保存代码片段修改", s.config.snippetTitle)
 }
 
 // collectionDefine 查集合当前的 define 名；查不到返回空串，

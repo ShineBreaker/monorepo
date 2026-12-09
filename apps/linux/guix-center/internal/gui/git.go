@@ -421,9 +421,10 @@ func (s *Shell) changeGroup(root, title string, side gitSide) {
 	})
 }
 
-// gitChangesList 是文件页左栏的变更区：三段分组的清单、批量操作菜单、
-// 提交按钮。没有变更时一行「干净」说明。
+// gitChangesList 是文件页左栏的变更区：回摘要的固定入口、三段分组的清单、
+// 批量操作菜单、提交按钮。没有变更时给一张干净的卡片。
 func (s *Shell) gitChangesList(gitRoot string) {
+	s.gitSummaryEntry()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(locales.SectionGitChanges()).Style(style.FontSize(13), style.FontWeight(style.Bold))
 		ui.Row().Style(style.Grow(1))
@@ -445,17 +446,17 @@ func (s *Shell) gitChangesList(gitRoot string) {
 			hasStaged := len(gitEntriesOn(git.Entries, sideStaged)) > 0
 			hasWork := len(gitEntriesOn(git.Entries, sideUnstaged))+len(gitEntriesOn(git.Entries, sideUntracked)) > 0
 			m.Item(locales.GitStageAll()).Disabled(!hasWork).OnClick(func() {
-				s.gitOp(func() error { return a.GitStageAll(gitRoot) })
+				s.gitOpToast("已暂存全部改动", func() error { return a.GitStageAll(gitRoot) })
 			})
 			m.Item(locales.GitUnstageAll()).Disabled(!hasStaged).OnClick(func() {
-				s.gitOp(func() error { return a.GitUnstageAll(gitRoot) })
+				s.gitOpToast("已取消暂存全部改动", func() error { return a.GitUnstageAll(gitRoot) })
 			})
 			m.Separator()
 			m.Item(locales.GitStashPush()).Disabled(!hasWork && !hasStaged).OnClick(func() {
-				s.gitOp(func() error { return a.GitStashPush(gitRoot) })
+				s.gitOpToast("已储藏当前工作区", func() error { return a.GitStashPush(gitRoot) })
 			})
 			m.Item(locales.GitStashPop()).Disabled(git.StashCount == 0).OnClick(func() {
-				s.gitOp(func() error { return a.GitStashPop(gitRoot) })
+				s.gitOpToast("已恢复储藏", func() error { return a.GitStashPop(gitRoot) })
 			})
 		})
 	})
@@ -463,7 +464,7 @@ func (s *Shell) gitChangesList(gitRoot string) {
 		_ = s.srcRev.Get()
 		return len(s.src.GitState().Entries) == 0
 	}, func() {
-		ui.Text(locales.GitClean()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(2, 8, 2, 8))
+		s.gitCleanRow()
 	}, func() {
 		s.changeGroup(gitRoot, locales.GitStaged(), sideStaged)
 		s.changeGroup(gitRoot, locales.GitUnstaged(), sideUnstaged)
@@ -479,11 +480,26 @@ func (s *Shell) gitChangesList(gitRoot string) {
 // gitOp 运行一个批量 Git 动作：清单刷新经 GitStatusEvent 回来，
 // 错误上事件横幅。
 func (s *Shell) gitOp(op func() error) {
+	s.gitOpToast("", op)
+}
+
+// gitOpToast 是带反馈的 Git 动作：动作期间置 busy 让逐文件按钮显示忙态，
+// 完成后恢复并给一条结果 Toast（success 为空则只报错）。
+func (s *Shell) gitOpToast(success string, op func() error) {
+	g := &s.git
+	g.busy = true
+	g.touch()
 	updateAfter(func() func() {
 		err := op()
 		return func() {
+			g.busy = false
+			g.touch()
 			if err != nil {
 				s.eventErr.Set(err.Error())
+				return
+			}
+			if success != "" {
+				s.toastInfo(success, "")
 			}
 		}
 	})
@@ -505,7 +521,12 @@ func (s *Shell) gitDiffPane(gitRoot string) {
 			}
 			s.gitDiffHeader(gitRoot, entry)
 			if g.textsErr != nil {
-				desc(g.textsErr.Error())
+				// 读失败是可重试的边缘态：给重试入口，不把错误当成说明文字。
+				textsErr := g.textsErr
+				inlineBanner("danger", "读取文件差异失败", textsErr.Error(), "重试", func() {
+					s.loadGitTexts(gitRoot, entry, g.selectedStage)
+					g.touch()
+				}, nil)
 				return
 			}
 			if g.loading {
@@ -558,6 +579,9 @@ func (s *Shell) gitDiffHeader(gitRoot string, entry deploy.GitStatusEntry) {
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 		ui.Text(entry.Path).Style(style.FontSize(14), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		ui.Show(busy, func() {
+			ui.Text("处理中…").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		})
 		if entry.Staged && entry.Unstaged {
 			label := locales.GitIndexDiff()
 			if g.selectedStage {
@@ -574,8 +598,13 @@ func (s *Shell) gitDiffHeader(gitRoot string, entry deploy.GitStatusEntry) {
 				label = locales.GitUnstage()
 				stage = false
 			}
+			// 动作的反馈带上文件名与方向：暂存与取消暂存是一条 Toast 之隔。
+			message := "已暂存 " + entry.Path
+			if !stage {
+				message = "已取消暂存 " + entry.Path
+			}
 			tonalButton(label).Disabled(busy).OnClick(func() {
-				s.gitOp(func() error { return a.GitSetStaged(gitRoot, entry, stage) })
+				s.gitOpToast(message, func() error { return a.GitSetStaged(gitRoot, entry, stage) })
 			})
 			if !g.selectedStage && !entry.Untracked {
 				dangerTextButton(locales.ActionDiscard()).Disabled(busy).OnClick(func() {
@@ -587,6 +616,72 @@ func (s *Shell) gitDiffHeader(gitRoot string, entry deploy.GitStatusEntry) {
 	})
 }
 
+// gitSummaryEntry 是变更清单顶部的固定入口：看过了某个变更或某个文件
+// 之后，一键回到「待应用配置摘要」，不必再找路回来。
+func (s *Shell) gitSummaryEntry() {
+	active := func() bool {
+		_ = s.srcRev.Get()
+		_ = s.git.rev.Get()
+		_ = s.config.rev.Get()
+		return s.git.selectedPath == "" && s.config.codePath == ""
+	}
+	row := ui.ButtonBase().Style(
+		style.Width(style.Fill),
+		style.Padding(5, 8),
+		style.Radius(controlRadius),
+		style.Background(func() style.Color {
+			if active() {
+				return palPrimaryContainer()
+			}
+			return style.Transparent
+		}),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+	).OnClick(func() {
+		s.git.selectedPath, s.git.selectedStage = "", false
+		s.config.codePath, s.config.code = "", nil
+		s.git.touch()
+		s.config.touch()
+	})
+	row.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Icon(iconFiles).Style(style.Width(14), style.Height(14), style.TextColor(func() style.Color {
+				if active() {
+					return palOnPrimaryContainer()
+				}
+				return style.Palette.TextMuted
+			}))
+			ui.Text("待应用配置摘要").Style(
+				style.FontSize(13),
+				style.SingleLine(true),
+				style.TextColor(func() style.Color {
+					if active() {
+						return palOnPrimaryContainer()
+					}
+					return palOnSurface()
+				}),
+			)
+		})
+	})
+}
+
+// gitCleanRow 是「没有变更」的清爽状态：绿色对勾加一行说明，
+// 而不是干瘪的灰色单行。
+func (s *Shell) gitCleanRow() {
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Gap(8),
+		style.Padding(8, 12),
+		style.Radius(controlRadius),
+		style.Background(palSurfaceContainerLow),
+		style.BorderWidth(1),
+		style.BorderColor(palOutlineVariant),
+	).Children(func() {
+		ui.Icon(iconCheck()).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Success))
+		ui.Text(locales.GitClean()).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+	})
+}
+
 // discardGitChange 确认后的丢弃：校验对象就是用户在工作区看到的
 // 工作树文本。
 func (s *Shell) discardGitChange(gitRoot string, entry deploy.GitStatusEntry) {
@@ -594,19 +689,9 @@ func (s *Shell) discardGitChange(gitRoot string, entry deploy.GitStatusEntry) {
 	if a == nil {
 		return
 	}
-	g := &s.git
-	g.busy = true
-	g.touch()
-	expected := g.texts.New.Text
-	updateAfter(func() func() {
-		err := a.Discard(gitRoot, entry, expected)
-		return func() {
-			g.busy = false
-			g.touch()
-			if err != nil {
-				s.eventErr.Set(err.Error())
-			}
-		}
+	expected := s.git.texts.New.Text
+	s.gitOpToast("已丢弃 "+entry.Path+" 的改动", func() error {
+		return a.Discard(gitRoot, entry, expected)
 	})
 }
 
@@ -689,9 +774,19 @@ func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 // 提交信息。确认才真正提交。
 func (s *Shell) gitCommitDialog() {
 	g := &s.git
+	// 提交的唯一路径：按钮、输入框的 Enter 与 Ctrl+Enter 都经它，
+	// 空信息一律不提交。
+	submit := func() {
+		if strings.TrimSpace(g.commitMsg.Peek()) == "" {
+			return
+		}
+		g.commitOpen.Set(false)
+		s.commit(s.git.root)
+	}
 	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim))
 		panel.Style(style.Width(560), style.MaxHeight(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		ui.Shortcut(ui.Ctrl, ui.KeyEnter, submit)
 		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
@@ -718,17 +813,22 @@ func (s *Shell) gitCommitDialog() {
 				})
 			})
 		})
-		ui.TextInput(g.commitMsg).Placeholder(locales.GitCommitHint()).Style(style.Width(style.Fill))
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+		ui.TextInput(g.commitMsg).Placeholder(locales.GitCommitHint()).OnSubmit(submit).AutoFocus().Style(style.Width(style.Fill))
+		// 保存与生效的分界说在前面：提交只是版本库动作，不重建系统。
+		ui.Text("提交仅记录到 Git 版本库，不会立刻重建系统（需要生效请前往「部署」应用更改）。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(6)).Children(func() {
+				kbdBadge("Ctrl+Enter")
+				ui.Text("提交").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				kbdBadge("Esc")
+				ui.Text("取消").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			})
 			textButton(locales.ActionCancel()).OnClick(func() {
 				g.commitOpen.Set(false)
 			})
 			filledButton(locales.ActionCommit()).Disabled(func() bool {
 				return strings.TrimSpace(g.commitMsg.Get()) == ""
-			}).OnClick(func() {
-				g.commitOpen.Set(false)
-				s.commit(s.git.root)
-			})
+			}).OnClick(submit)
 		})
 	})
 }
