@@ -20,21 +20,42 @@ import (
 	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
-// Repo is an opened config repository and its detected layout.
-type Repo struct {
-	Root          string // absolute
-	Entry         string // relative path of config.scm; the file guix evaluates
-	HomeEntry     string // relative path of home.scm, "" when the Home layer is embedded in Entry or absent
-	Channels      string // relative path of the channels file, "" when none
-	Lock          string // relative path of the lock file, "" when none
-	ModulesDir    string // "modules" when the directory exists, "" otherwise
-	DescriptorDir string // "guix-center/modules" when it exists, "" otherwise
+// RepoHost names one selectable host configuration declared by
+// guix-center/repo.scm (or discovered from defaults).
+type RepoHost struct {
+	Name      string   // host identifier (e.g., "thinkpad", "desktop")
+	Title     string   // optional human-readable display title
+	Entry     string   // repo-relative system entry .scm
+	HomeEntry string   // repo-relative home entry .scm, "" when embedded or absent
+	LoadPaths []string // optional host-specific repo-relative -L directories
 }
 
-// Open detects the layout of root: config.scm, home.scm, channels.scm or
-// channel.scm, channel.lock, modules/ and guix-center/modules/. A root
-// without config.scm is ErrNotFound.
-func Open(root string) (*Repo, error) { return open(root) }
+// Repo is an opened config repository and its detected layout.
+type Repo struct {
+	Root          string     // absolute
+	Entry         string     // relative path of the active system entry; the file guix evaluates
+	HomeEntry     string     // relative path of the active home entry, "" when embedded in Entry or absent
+	Channels      string     // relative path of the channels file, "" when none
+	Lock          string     // relative path of the lock file, "" when none
+	ModulesDir    string     // "modules" when the directory exists, "" otherwise
+	DescriptorDir string     // "guix-center/modules" when it exists, "" otherwise
+	LoadPaths     []string   // repo-relative -L module directories (verified inside Root)
+	Hosts         []RepoHost // selectable host entrypoints from guix-center/repo.scm
+	ActiveHost    string     // selected host name from Hosts, "" when default
+	ManifestFile  string     // "guix-center/repo.scm" when present, "" otherwise
+}
+
+// Open detects the layout of root: guix-center/repo.scm (optional), then
+// config.scm or system.scm, home.scm, channels.scm or channel.scm,
+// channel.lock, modules/ and guix-center/modules/. A root with no system
+// entry is ErrNotFound.
+func Open(root string) (*Repo, error) { return openWithHost(root, "") }
+
+// OpenWithHost opens root with a specific host selected from
+// guix-center/repo.scm. An empty host chooses the manifest's default
+// entry (or first host if no default entry is set). An unknown host
+// returns ErrNotFound.
+func OpenWithHost(root, host string) (*Repo, error) { return openWithHost(root, host) }
 
 // Abs joins a path relative to the repository root.
 func (r *Repo) Abs(rel string) string { return r.abs(rel) }
@@ -263,6 +284,11 @@ type Collection struct {
 	// these entries differently and sends them to the define's source
 	// instead of the online catalog.
 	VarRefs []bool
+
+	// InheritedFrom names the parent record define (e.g. "%base-os") when
+	// this collection is projected from an (inherit <sym>) chain rather
+	// than written directly on the child environment.
+	InheritedFrom string
 
 	// foreign marks items this collection shows through a symbol
 	// reference: their nodes belong to another define, so field and
@@ -564,6 +590,15 @@ type Field struct {
 	// rewrites its bytes inside the gexp and never adds or removes argv
 	// elements.
 	Argv *ForkexecArgv
+
+	// InheritedFrom names the parent record define (e.g. "%base-os") when
+	// this field is inherited through (operating-system (inherit …) …)
+	// rather than written directly on the child environment. SetField
+	// edits the base record; OverrideInheritedField inserts a child-local
+	// override into InheritChildFile without modifying the base record.
+	InheritedFrom    string
+	InheritChildFile string
+	InheritChildNode *sexp.Node
 }
 
 // ListAnchor is one part of an append-style field value.
@@ -691,6 +726,15 @@ type Model struct {
 	LockedChannels []guixstate.ChannelCommit // revisions read from the repository lock
 	Modules        []Module
 	Issues         []Issue
+	// EmbeddedHome reports that a Home environment was discovered inside
+	// a system's (service guix-home-service-type …) rather than a
+	// standalone home.scm entry. Deployment skips standalone guix home
+	// reconfigure when Repo.HomeEntry is empty.
+	EmbeddedHome bool
+	// DetectedLoadPaths lists repo-relative directories that resolved
+	// local (define-module …) files during Load, merged with
+	// Repo.LoadPaths when building guix -L flags.
+	DetectedLoadPaths []string
 
 	// defines indexes the top-level (define NAME VALUE) forms of the
 	// loaded files in load order, for Resolve.
@@ -1568,3 +1612,11 @@ func LoadDescriptors(dir string) ([]Module, error) { return loadDescriptorModule
 // a second run returns no changes. The returned changes are new files;
 // Write writes them.
 func ScaffoldDescriptors(repo *Repo) ([]Change, error) { return scaffoldDescriptors(repo) }
+
+// OverrideInheritedField writes a child-local (fieldName value) entry into
+// the child (operating-system (inherit …) …) record that inherits fieldID,
+// leaving the base record untouched. Returns ErrUnsupportedShape if fieldID
+// is not inherited or cannot be formatted safely.
+func (m *Model) OverrideInheritedField(fieldID, value string) ([]Change, error) {
+	return m.overrideInheritedField(fieldID, value)
+}

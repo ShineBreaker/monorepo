@@ -22,6 +22,8 @@ type environment struct {
 	defineNode *sexp.Node
 	envNode    *sexp.Node
 	layer      Layer
+	embedded   bool
+	parentSym  string
 }
 
 func load(repo *Repo) (*Model, error) {
@@ -271,9 +273,10 @@ func (w *loadWalk) foldPathExpr(abs string, n *sexp.Node) (string, bool) {
 }
 
 func infer(m *Model, descriptors []*descriptor) {
-	envs := findEnvironments(m)
 	indexDefines(m)
+	envs := findEnvironments(m)
 	inferCollections(m, envs)
+	inferInheritedCollections(m, envs)
 	inferChannels(m)
 	applyDescriptorCollections(m, descriptors)
 	attachMachineArchives(m, descriptors)
@@ -284,6 +287,7 @@ func infer(m *Model, descriptors []*descriptor) {
 	markInline(m, envs)
 	markBase(m, envs)
 	inferFields(m, envs)
+	inferInheritedFields(m, envs)
 	applyDescriptorSettings(m, descriptors)
 	inferToggles(m, envs)
 	applyDescriptorToggles(m, descriptors)
@@ -309,6 +313,7 @@ func findEnvironments(m *Model) []*environment {
 			envs = append(envs, env)
 		}
 	}
+	envs = append(envs, findEmbeddedHomeEnvironments(m, envs)...)
 	// Put the dedicated home entry first among the home environments.
 	if homeEntryEnv != nil {
 		out := make([]*environment, 0, len(envs))

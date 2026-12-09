@@ -43,6 +43,7 @@ type Plan struct {
 	HomeEntry       string   // absolute path of the repository home entry, "" when none
 	KeepGenerations int      // prune older generations beyond this before reconfiguring; 0 keeps all
 	SystemFlags     []string // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
+	LoadPaths       []string // absolute repository-contained -L module load paths for guix system/home
 	// Post holds commands run after a successful system step, each an
 	// argv. They run as the user, not through the helper, and are run
 	// verbatim: a post action that must be reproducible against the

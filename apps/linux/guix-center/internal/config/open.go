@@ -12,6 +12,13 @@ import (
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
+func openWithHost(root, host string) (*Repo, error) {
+	if host != "" {
+		return nil, fmt.Errorf("未找到主机 %q: %w", host, errs.ErrNotFound)
+	}
+	return open(root)
+}
+
 func open(root string) (*Repo, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
