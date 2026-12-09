@@ -203,6 +203,25 @@ func (s *Shell) commandPalette() {
 		}
 
 		// 3. 常驻可执行指令
+		if adv := s.adv(); adv != nil {
+			hosts := adv.Hosts()
+			active := adv.ActiveHost()
+			if len(hosts) > 1 {
+				for _, h := range hosts {
+					label := orDefault(h.Title, h.Name)
+					detail := "切换多主机配置 · " + h.Entry
+					if h.Name == active {
+						detail += "（当前激活）"
+					}
+					add(command.Item{
+						ID:       "host:" + h.Name,
+						Title:    "切换主机配置: " + label,
+						Detail:   detail,
+						Keywords: "host switch machine entry 主机 切换 入口 " + h.Name + " " + label,
+					})
+				}
+			}
+		}
 		add(command.Item{
 			ID:       "cmd:service-wizard",
 			Title:    "添加自定义 / 扩展服务（simple-service 向导）",
@@ -383,6 +402,15 @@ func (s *Shell) executeCommand(id string) {
 			s.toggleDocDrawer()
 		case "shortcuts":
 			s.shortcutsOpen.Set(true)
+		}
+	case strings.HasPrefix(id, "host:"):
+		name := strings.TrimPrefix(id, "host:")
+		if adv := s.adv(); adv != nil {
+			if err := adv.SelectHost(name); err != nil {
+				s.toastError("切换主机失败", err.Error())
+			} else {
+				s.toastInfo("已切换主机配置: "+name, "")
+			}
 		}
 	case strings.HasPrefix(id, "nav:"):
 		target := strings.TrimPrefix(id, "nav:")

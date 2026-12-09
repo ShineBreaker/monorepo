@@ -114,6 +114,8 @@ type Collection struct {
 	// SourceText 是这个集合生成它的 define 原文（含文档注释），
 	// 供「查看代码片段」对话框渲染。
 	SourceText string
+	// InheritedFrom 非空时表示该集合继承自父记录 define（如 %base-os）。
+	InheritedFrom string
 }
 
 // Replica is the view of a loop-generated collection.
@@ -275,6 +277,8 @@ type Field struct {
 	Symbols []config.SymbolInfo
 	// Assets 是字段值中引用的外部脚本/配置文件或内嵌 plain-file。
 	Assets []config.AssetRef
+	// InheritedFrom 非空时表示该字段通过 (inherit <sym>) 继承自父记录。
+	InheritedFrom string
 }
 
 // ForkexecArgv is a #~(make-forkexec-constructor …) start split into its
@@ -500,6 +504,11 @@ type AdvancedSource interface {
 	ApplySimpleService(collID string, spec config.SimpleServiceSpec) (string, error)
 	SectionScripts(id string) []config.DescriptorScript
 	SectionSecrets(id string) []config.DescriptorSecret
+	Hosts() []config.RepoHost
+	ActiveHost() string
+	SelectHost(name string) error
+	EmbeddedHome() bool
+	OverrideInheritedField(fieldID, value string) error
 }
 
 // Actions are what the pages trigger; a Source may implement it, and the

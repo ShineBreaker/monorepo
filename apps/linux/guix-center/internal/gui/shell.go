@@ -53,6 +53,7 @@ type Shell struct {
 	config           configState
 	peek             peekState
 	wizard           wizardState
+	inherit          inheritState
 	deploy           deployState
 	git              gitState
 	docs             docsState
@@ -153,6 +154,7 @@ func New(src Source) *Shell {
 		config:           defaultConfigState(),
 		peek:             defaultPeekState(),
 		wizard:           defaultWizardState(),
+		inherit:          defaultInheritState(),
 		deploy:           newDeployState(),
 		git:              newGitState(),
 		docs:             newDocsState(),
@@ -310,6 +312,7 @@ func (s *Shell) View() {
 			s.definePeekDialog()
 			s.plainFileDialog()
 			s.serviceWizardDialog()
+			s.inheritDecisionDialog()
 		})
 	})
 }
@@ -355,6 +358,7 @@ func (s *Shell) sidebar() {
 				})
 			})
 		})
+		s.hostSwitcherBar()
 		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10, 8, 10), style.Gap(2)).Children(func() {
 				s.navItem("/deploy", iconDeploy, locales.NavDeploy(), func() (string, string) {
@@ -710,6 +714,7 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.config.reset()
 			s.peek.reset()
 			s.wizard.reset()
+			s.inherit.reset()
 			s.landing = landingState{}
 			s.git.reset()
 			s.setLastUndo(undoEntry{})

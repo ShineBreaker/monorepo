@@ -959,6 +959,9 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 					s.docLine(col.ID, false, editable, "", docBody, 12, false)
 				})
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+					if col.InheritedFrom != "" {
+						s.inheritBadge(col.InheritedFrom)
+					}
 					if col.Layer != "" {
 						chip(locales.LayerName(col.Layer), "")
 					}
@@ -2205,6 +2208,10 @@ func (s *Shell) fieldControl(f Field) {
 				s.runOrReport(a.SetReplicaField(f.ReplicaColl, f.ConfigType, f.Title, value))
 			}
 		default:
+			if f.InheritedFrom != "" && s.adv() != nil {
+				s.openInheritDecision(f, value)
+				return
+			}
 			s.setFieldText(f.ID, value)
 		}
 	}
@@ -2405,6 +2412,12 @@ func (s *Shell) fieldEditor(f Field) {
 		return
 	}
 	s.fieldControl(f)
+	if f.InheritedFrom != "" {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+			s.inheritBadge(f.InheritedFrom)
+			ui.Text("编辑时可选择仅覆写当前主机或修改基类").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+		})
+	}
 	if f.Machine == nil {
 		s.machineRefsNote(f)
 	}

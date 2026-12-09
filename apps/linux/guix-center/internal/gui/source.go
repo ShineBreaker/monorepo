@@ -233,7 +233,7 @@ func (s AppSource) collectionVM(col config.Collection, installed map[string]stri
 		// 环境级视图没有 define 名，用层加种类兜底。
 		title = locales.LayerName(string(col.Layer)) + locales.KindName(string(col.Kind))
 	}
-	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), File: col.File, Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
+	vm := Collection{ID: col.ID, Title: title, Kind: string(col.Kind), File: col.File, Layer: string(col.Layer), Channel: col.Channel, Category: col.Category, Doc: col.Doc, Domain: col.Domain, Define: col.Define, Descriptor: col.Descriptor, InheritedFrom: col.InheritedFrom, Count: len(col.Items) + len(col.Services) + len(col.Pairs) + len(col.FileSystems)}
 	for _, expr := range col.Expressions {
 		if m == nil {
 			break
@@ -960,7 +960,7 @@ func fieldVM(f config.Field) Field {
 		Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true,
 		Opaque: f.Opaque, Ref: f.Ref, Append: f.Append, Anchors: anchorsOf(f),
 		Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite,
-		Argv: argvOf(f),
+		Argv: argvOf(f), InheritedFrom: f.InheritedFrom,
 	}
 }
 
@@ -1723,4 +1723,17 @@ func (s AppSource) SectionSecrets(id string) []config.DescriptorSecret {
 		}
 	}
 	return nil
+}
+
+func (s AppSource) Hosts() []config.RepoHost { return s.App.Hosts() }
+func (s AppSource) ActiveHost() string       { return s.App.ActiveHost() }
+func (s AppSource) SelectHost(name string) error {
+	return s.App.SelectHost(name)
+}
+func (s AppSource) EmbeddedHome() bool {
+	m := s.App.Model()
+	return m != nil && m.EmbeddedHome
+}
+func (s AppSource) OverrideInheritedField(fieldID, value string) error {
+	return s.App.OverrideInheritedField(fieldID, value)
 }
