@@ -513,6 +513,8 @@
   "fieldElevation": "方式",
   "fieldKeepGenerations": "保留世代数",
   "fieldKeepGenerationsHint": "超出数量的旧世代在重建前删除；0 表示不删。",
+  "fieldNetworkRetries": "网络重试次数",
+  "fieldNetworkRetriesHint": "联网操作失败后的重试次数，0 不重试；部署、频道更新与在线目录共用",
   "fieldLandingNoAsk": "添加时不询问",
   "fieldLandingNoAskHint": "直接使用建议的落点，不弹出选择框。",
   "fieldLanguage": "界面语言",

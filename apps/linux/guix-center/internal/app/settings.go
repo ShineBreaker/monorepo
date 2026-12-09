@@ -24,7 +24,7 @@ func settingsPath() string {
 }
 
 func defaultSettings() Settings {
-	return Settings{Elevation: string(priv.Auto), KeepGenerations: 20, Language: "zh-CN"}
+	return Settings{Elevation: string(priv.Auto), KeepGenerations: 20, Language: "zh-CN", NetworkRetries: 5}
 }
 
 func (a *App) loadSettings() {

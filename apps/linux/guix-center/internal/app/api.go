@@ -78,7 +78,8 @@ type App struct {
 	filesRevision    uint64
 	filePaths        []string
 	indexRevision    uint64
-	indexBuilds      int // 进行中的索引重建数，界面据此置灰缓存刷新按钮
+	indexBuilds      int                        // 进行中的索引重建数，界面据此置灰缓存刷新按钮
+	jobAdapters      map[string][]sessionCloser // 作业的特权适配器，收尾统一关会话
 	pluginRevision   uint64
 	settings         Settings
 	priv             *priv.Client
@@ -122,6 +123,12 @@ type Settings struct {
 	// user edited. Whole-file formatting stays manual on the maintenance
 	// page.
 	AutoFormat bool
+	// NetworkRetries is how many times a networked operation retries
+	// after its first failure: 0 disables retrying. Only failures whose
+	// output carries a network mark retry; deterministic failures like
+	// compile errors end at once. Deploys, channel pulls and the online
+	// catalog all follow this one budget.
+	NetworkRetries int
 }
 
 // PrivMode selects how privilege is obtained.

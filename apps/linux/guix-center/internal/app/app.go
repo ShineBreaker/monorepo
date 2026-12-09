@@ -41,6 +41,9 @@ func New() *App {
 		a.priv.Mode = priv.Mode(a.settings.Elevation)
 	}
 	a.priv.Ask = a.askPassword
+	// 在线目录的重试预算与部署同源，读取时拿最新的设置值，
+	// 设置一改即生效，不用重建客户端。
+	a.catalog.SetRetries(func() int { return a.Settings().NetworkRetries }, nil)
 	return a
 }
 

@@ -32,8 +32,15 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	}
 	a.mu.Unlock()
 	adapter := deploy.NewRunner(runner, client).Output(out)
+	a.mu.Lock()
+	adapter.Retries = a.settings.NetworkRetries
+	a.mu.Unlock()
 	if root != "" {
 		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + root}
+	}
+	// 登记到作业的适配器清单：收尾统一关特权会话，root 助手不留后台。
+	if job, ok := out.(runningJob); ok {
+		job.trackAdapter(adapter)
 	}
 	return adapter
 }
@@ -61,6 +68,13 @@ func (a *App) Apply() (string, error) {
 	go func() {
 		job.run(func(ctx context.Context, out io.Writer) error {
 			runner := a.deployRunner(out, plan.Dir)
+			// 预提权：密码在作业开头、用户在屏幕前时问，半小时的构建
+			// 之后不会再问第二次。用户在这里取消就是取消整个部署，
+			// 恰是正确的语义。
+			if err := runner.EnsureSession(ctx); err != nil {
+				fmt.Fprintf(out, "! 提权失败: %v\n", err)
+				return err
+			}
 			_, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
 				func(context.Context) deploy.Outcome { return checkStep(plan) },
 				func(o deploy.Outcome) {
@@ -88,7 +102,14 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 		deploy.System: "重建系统",
 	}[step]
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
-		_, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, a.deployRunner(out, plan.Dir),
+		runner := a.deployRunner(out, plan.Dir)
+		if privileged {
+			if err := runner.EnsureSession(ctx); err != nil {
+				fmt.Fprintf(out, "! 提权失败: %v\n", err)
+				return err
+			}
+		}
+		_, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, runner,
 			func(context.Context) deploy.Outcome { return checkStep(plan) }, nil)
 		return err
 	})
@@ -100,7 +121,12 @@ func (a *App) runGuixPrivileged(title string, args ...string) (string, error) {
 	plan := a.Plan()
 	argv := plan.Timemachine(args...)
 	id := a.start(title, true, func(ctx context.Context, out io.Writer) error {
-		_, err := deploy.RunCommand(ctx, a.deployRunner(out, plan.Dir), true, title, plan.Dir, argv)
+		runner := a.deployRunner(out, plan.Dir)
+		if err := runner.EnsureSession(ctx); err != nil {
+			fmt.Fprintf(out, "! 提权失败: %v\n", err)
+			return err
+		}
+		_, err := deploy.RunCommand(ctx, runner, true, title, plan.Dir, argv)
 		return err
 	})
 	return id, nil
@@ -124,6 +150,12 @@ func (a *App) PrepareRollBack(layer guixstate.Layer, to int) (PreparedJob, error
 	return PreparedJob{Argv: slices.Clone(argv), Start: func() string {
 		return a.start(title, privileged, func(ctx context.Context, w io.Writer) error {
 			runner := a.deployRunner(w, plan.Dir)
+			if privileged {
+				if err := runner.EnsureSession(ctx); err != nil {
+					fmt.Fprintf(w, "! 提权失败: %v\n", err)
+					return err
+				}
+			}
 			if _, err := deploy.RunCommand(ctx, runner, privileged, title, plan.Dir, argv); err != nil {
 				return err
 			}
@@ -199,7 +231,14 @@ func (a *App) ServiceAction(layer guixstate.Layer, action, name string) (string,
 	title := "herd " + action + " " + name
 	privileged := layer == guixstate.System
 	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
-		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), privileged, title, "", argv)
+		runner := a.deployRunner(out, root)
+		if privileged {
+			if err := runner.EnsureSession(ctx); err != nil {
+				fmt.Fprintf(out, "! 提权失败: %v\n", err)
+				return err
+			}
+		}
+		_, err := deploy.RunCommand(ctx, runner, privileged, title, "", argv)
 		return err
 	})
 	return id, nil

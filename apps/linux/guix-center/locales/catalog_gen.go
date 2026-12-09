@@ -1766,6 +1766,30 @@ func (msgs Messages) FieldKeepGenerationsHint() string {
 	return Catalog.Format(msgs.locale, "fieldKeepGenerationsHint", nil)
 }
 
+// FieldNetworkRetries says "网络重试次数"
+// in the language the app shows.
+func FieldNetworkRetries() string {
+	return i18n.Say(func(l string) string { return In(l).FieldNetworkRetries() })
+}
+
+// FieldNetworkRetries says "网络重试次数"
+// in the language of msgs.
+func (msgs Messages) FieldNetworkRetries() string {
+	return Catalog.Format(msgs.locale, "fieldNetworkRetries", nil)
+}
+
+// FieldNetworkRetriesHint says "联网操作失败后的重试次数，0 不重试；部署、频道更新与在线目录共用"
+// in the language the app shows.
+func FieldNetworkRetriesHint() string {
+	return i18n.Say(func(l string) string { return In(l).FieldNetworkRetriesHint() })
+}
+
+// FieldNetworkRetriesHint says "联网操作失败后的重试次数，0 不重试；部署、频道更新与在线目录共用"
+// in the language of msgs.
+func (msgs Messages) FieldNetworkRetriesHint() string {
+	return Catalog.Format(msgs.locale, "fieldNetworkRetriesHint", nil)
+}
+
 // FieldLandingNoAsk says "添加时不询问"
 // in the language the app shows.
 func FieldLandingNoAsk() string {

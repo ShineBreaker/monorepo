@@ -26,6 +26,7 @@ func (s *Shell) pageSettings() {
 	repoPath := ui.NewSignal(st.RepoPath)
 	systemFlags := ui.NewSignal(st.SystemFlags)
 	keepGen := ui.NewSignal(float64(st.KeepGenerations))
+	netRetry := ui.NewSignal(float64(st.NetworkRetries))
 	elev := ui.NewSignal(locales.ElevationName(st.Elevation))
 	lang := ui.NewSignal(languageName(st.Language))
 	mode := ui.NewSignal(appearanceName(st.Appearance))
@@ -36,6 +37,7 @@ func (s *Shell) pageSettings() {
 		repoPath.Set(cur.RepoPath)
 		systemFlags.Set(cur.SystemFlags)
 		keepGen.Set(float64(cur.KeepGenerations))
+		netRetry.Set(float64(cur.NetworkRetries))
 		elev.Set(locales.ElevationName(cur.Elevation))
 		lang.Set(languageName(cur.Language))
 		mode.Set(appearanceName(cur.Appearance))
@@ -84,6 +86,11 @@ func (s *Shell) pageSettings() {
 				prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
 					ui.NumberInput(keepGen, 0, 50, 1).OnChange(func() {
 						s.setKeepGenerations(int(keepGen.Peek()))
+					})
+				})
+				prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
+					ui.NumberInput(netRetry, 0, 20, 1).OnChange(func() {
+						s.updateSettings(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(netRetry.Peek()); return cur })
 					})
 				})
 				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {

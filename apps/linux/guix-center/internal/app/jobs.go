@@ -57,6 +57,7 @@ func (j *Job) appendLine(line string) {
 
 func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 	defer j.cancel()
+	defer j.closeSessions()
 	err := fn(j.ctx, j)
 	j.app.mu.Lock()
 	switch {
@@ -80,6 +81,32 @@ func (a *App) start(title string, privileged bool, fn func(context.Context, io.W
 	j := a.beginJob(title, privileged)
 	go j.run(fn)
 	return j.job.ID
+}
+
+// trackAdapter 登记作业的特权适配器：收尾统一关会话，调用点不用记。
+func (j runningJob) trackAdapter(adapter sessionCloser) {
+	j.app.mu.Lock()
+	if j.app.jobAdapters == nil {
+		j.app.jobAdapters = map[string][]sessionCloser{}
+	}
+	j.app.jobAdapters[j.job.ID] = append(j.app.jobAdapters[j.job.ID], adapter)
+	j.app.mu.Unlock()
+}
+
+// closeSessions 作业收尾：常驻 root 助手随作业退出，不留后台特权进程。
+func (j runningJob) closeSessions() {
+	j.app.mu.Lock()
+	adapters := j.app.jobAdapters[j.job.ID]
+	delete(j.app.jobAdapters, j.job.ID)
+	j.app.mu.Unlock()
+	for _, adapter := range adapters {
+		adapter.CloseSession()
+	}
+}
+
+// sessionCloser 是 deploy.Adapter 的会话侧脸，avoid 循环 import 用它。
+type sessionCloser interface {
+	CloseSession()
 }
 
 // Jobs returns independent snapshots, newest first.

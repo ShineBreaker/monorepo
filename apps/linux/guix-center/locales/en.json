@@ -503,6 +503,8 @@
   "fieldElevation": "Method",
   "fieldKeepGenerations": "Generations to keep",
   "fieldKeepGenerationsHint": "Older generations beyond this count are deleted before a rebuild; 0 keeps all.",
+  "fieldNetworkRetries": "Network retries",
+  "fieldNetworkRetriesHint": "Retries of networked operations after failure, 0 disables; shared by deploys, channel updates and the online catalog",
   "fieldLandingNoAsk": "Add without asking",
   "fieldLandingNoAskHint": "Use the suggested landing directly instead of showing the chooser.",
   "fieldLanguage": "Interface language",
