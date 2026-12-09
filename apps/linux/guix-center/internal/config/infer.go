@@ -1113,6 +1113,13 @@ func inferFields(m *Model, envs []*environment) {
 				c.ServiceConfigs[si] = cfg
 				continue
 			}
+			if cfg := simpleServicePayloadOf(f.Src, service); cfg != nil {
+				if len(c.ServiceConfigs) != len(c.Services) {
+					c.ServiceConfigs = make([]*ServiceConfig, len(c.Services))
+				}
+				c.ServiceConfigs[si] = cfg
+				continue
+			}
 			if service.Head() == "simple-service" {
 				m.Fields = append(m.Fields, shepherdFields(c.File, f.Data, service, ordinal[service])...)
 				continue

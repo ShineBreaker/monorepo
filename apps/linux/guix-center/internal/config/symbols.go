@@ -4,7 +4,13 @@
 
 package config
 
-import "github.com/shinebreaker/guix-center/internal/sexp"
+import (
+	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/sexp"
+)
+
+// symbolIndex holds all top-level definitions and reverse references.
+type symbolIndex struct{}
 
 // defineSite is one top-level (define NAME VALUE) form of a loaded file.
 type defineSite struct {
@@ -74,4 +80,28 @@ func (m *Model) resolve(file, symbol string) *sexp.Node {
 		return nil
 	}
 	return site.value
+}
+
+func (m *Model) lookupSymbol(file, name string) (SymbolInfo, bool) {
+	return SymbolInfo{}, false
+}
+
+func (m *Model) symbolReferences(name string) []SymbolRef {
+	return nil
+}
+
+func (m *Model) localBindingsAt(file string, offset int) []SymbolInfo {
+	return nil
+}
+
+func (m *Model) symbolsInNode(file string, n *sexp.Node) []SymbolInfo {
+	return nil
+}
+
+func (m *Model) replaceLocalBinding(file string, start, end int, text string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+func freeSymbols(text string) []string {
+	return nil
 }

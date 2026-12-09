@@ -284,3 +284,7 @@ func normalizeShepherdValue(field, value string) string {
 	}
 	return "(list " + strings.Join(items, " ") + ")"
 }
+
+func (m *Model) addShepherdServiceRecord(collID string, index int, provision string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}

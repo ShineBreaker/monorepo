@@ -342,6 +342,12 @@ func (a *App) AddService(collID, module, name string, needsConfig bool) error {
 	})
 }
 
+func (a *App) AddServiceWithConfigType(collID, module, name, configType string, needsConfig bool) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddServiceWithConfigType(collID, module, name, configType, needsConfig)
+	})
+}
+
 func (a *App) AddChannel(snippet string) error {
 	return a.edit(func(m *config.Model) ([]config.Change, error) {
 		return m.AddChannel(snippet)
@@ -489,6 +495,78 @@ func (a *App) ReplaceServiceConfigPairValue(collID string, index, pair int, text
 func (a *App) SetServiceConfigString(collID string, index, item int, value string) error {
 	return a.edit(func(m *config.Model) ([]config.Change, error) {
 		return m.SetServiceConfigString(collID, index, item, value)
+	})
+}
+
+func (a *App) AddServiceConfigString(collID string, index int, value string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddServiceConfigString(collID, index, value)
+	})
+}
+
+func (a *App) RemoveServiceConfigString(collID string, index, item int) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.RemoveServiceConfigString(collID, index, item)
+	})
+}
+
+func (a *App) ReplaceServiceEntrySnippet(collID string, index int, text string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.ReplaceServiceEntrySnippet(collID, index, text)
+	})
+}
+
+func (a *App) AddServiceHost(collID string, index int, ip, canonical string, aliases []string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddServiceHost(collID, index, ip, canonical, aliases)
+	})
+}
+
+func (a *App) RemoveServiceHost(collID string, index, hostIndex int) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.RemoveServiceHost(collID, index, hostIndex)
+	})
+}
+
+func (a *App) AddGuixSubstituteURL(collID string, index int, url string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddGuixSubstituteURL(collID, index, url)
+	})
+}
+
+func (a *App) RemoveGuixSubstituteURL(collID string, index, urlIndex int) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.RemoveGuixSubstituteURL(collID, index, urlIndex)
+	})
+}
+
+func (a *App) SetSpecialFilePath(collID string, index int, path string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.SetSpecialFilePath(collID, index, path)
+	})
+}
+
+func (a *App) ReplaceLocalBinding(file string, start, end int, text string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.ReplaceLocalBinding(file, start, end, text)
+	})
+}
+
+func (a *App) SetPlainFileContent(file string, nodeStart, nodeEnd int, content string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.SetPlainFileContent(file, nodeStart, nodeEnd, content)
+	})
+}
+
+func (a *App) AddShepherdServiceRecord(collID string, index int, provision string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.AddShepherdServiceRecord(collID, index, provision)
+	})
+}
+
+func (a *App) EnsureFileModules(file string, modules []string) error {
+	return a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.EnsureFileModules(file, modules)
 	})
 }
 

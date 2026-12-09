@@ -525,3 +525,19 @@ func fileAppendParts(n *sexp.Node) (string, []string, bool) {
 	}
 	return base, subs, true
 }
+
+func (m *Model) addServiceConfigString(collID string, index int, value string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+func (m *Model) removeServiceConfigString(collID string, index, item int) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}
+
+func (m *Model) serviceEntrySource(collID string, index int) (string, error) {
+	return "", errs.ErrNotImplemented
+}
+
+func (m *Model) replaceServiceEntrySnippet(collID string, index int, text string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}

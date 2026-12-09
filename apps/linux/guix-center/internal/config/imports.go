@@ -223,3 +223,7 @@ func importFiles(m *Model) []string {
 	sort.Strings(rest)
 	return append(files, rest...)
 }
+
+func (m *Model) ensureFileModules(file string, modules []string) ([]Change, error) {
+	return nil, errs.ErrNotImplemented
+}

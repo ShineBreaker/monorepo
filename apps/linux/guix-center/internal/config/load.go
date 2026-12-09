@@ -86,6 +86,7 @@ func load(repo *Repo) (*Model, error) {
 	loadDescriptorReferencedFiles(m, root, descriptors)
 	infer(m, descriptors)
 	resolveMachineRefs(m)
+	m.Issues = append(m.Issues, m.assetIssues()...)
 	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
 	return m, nil
 }

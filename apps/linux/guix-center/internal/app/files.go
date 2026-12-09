@@ -53,11 +53,19 @@ func (a *App) RefreshFiles() {
 	})
 }
 
-// SourceFiles is the last file browser listing.
+// SourceFiles is the last file browser listing (.scm and .lock files).
 func (a *App) SourceFiles() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.filePaths)
+}
+
+// RepoFiles is the last listing of all editable text files in the open
+// repository (including scripts, rules, dotfiles, .scm and .lock files).
+func (a *App) RepoFiles() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.repoFilePaths)
 }
 
 // SourceFile reads one regular file of the open repository and names the

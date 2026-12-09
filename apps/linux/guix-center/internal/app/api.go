@@ -77,6 +77,7 @@ type App struct {
 	gitRevision      uint64
 	filesRevision    uint64
 	filePaths        []string
+	repoFilePaths    []string
 	indexRevision    uint64
 	indexBuilds      int                        // 进行中的索引重建数，界面据此置灰缓存刷新按钮
 	jobAdapters      map[string][]sessionCloser // 作业的特权适配器，收尾统一关会话
@@ -133,3 +134,19 @@ type Settings struct {
 
 // PrivMode selects how privilege is obtained.
 type PrivMode string
+
+// RepoFileContent is a regular text file read from the open repository,
+// carrying its sha256 digest and execute permission for conflict-checked edits.
+type RepoFileContent struct {
+	Path       string
+	Data       []byte
+	SHA256     [32]byte
+	Executable bool
+}
+
+// WriteFileOptions controls arbitrary repository file writes.
+type WriteFileOptions struct {
+	Create     bool   // allow creating a new file (and parent dirs inside repo)
+	Executable bool   // apply 0o755 on create; existing files preserve their mode
+	Summary    string // snapshot summary override
+}

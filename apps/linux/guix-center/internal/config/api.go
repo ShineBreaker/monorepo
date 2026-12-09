@@ -304,30 +304,91 @@ const (
 	ServicePairs ServiceConfigKind = "pairs"
 	// ServiceStrings is a quoted string list or an (append …) of them.
 	ServiceStrings ServiceConfigKind = "strings"
-	// ServiceFileMap is a list of (PATH TARGET) two-element entries or
-	// their (list PATH TARGET) constructors, the shape of
-	// special-files-service-type: the key is a string path, the target
-	// any form, a file-append most of the time.
+	// ServiceFileMap is a list of (PATH TARGET) two-element entries,
+	// (list PATH TARGET) constructors, or quasiquoted `(PATH ,TARGET)
+	// entries, the shape of special-files-service-type, etc-service-type
+	// and home-files-service-type.
 	ServiceFileMap ServiceConfigKind = "filemap"
+	// ServiceGuixExt is a (guix-extension …) record extending guix-service-type.
+	ServiceGuixExt ServiceConfigKind = "guix-extension"
+	// ServiceShepherdTimer is a list of (shepherd-timer …) entries.
+	ServiceShepherdTimer ServiceConfigKind = "shepherd-timer"
+	// ServiceHosts is a list of (host IP CANONICAL [ALIASES]) entries
+	// extending hosts-service-type.
+	ServiceHosts ServiceConfigKind = "hosts"
+	// ServiceProfilePkgs is a list of packages extending profile-service-type
+	// or home-profile-service-type.
+	ServiceProfilePkgs ServiceConfigKind = "profile-packages"
+	// ServiceUdevRules is an (udev-rules-service NAME RULES …) entry.
+	ServiceUdevRules ServiceConfigKind = "udev-rules"
+	// ServiceSpecialFile is an (extra-special-file PATH TARGET) entry.
+	ServiceSpecialFile ServiceConfigKind = "special-file"
 )
 
-// ServiceConfig is the configuration of a service entry written as an
-// alist or a string list rather than as a configuration record; the
-// environment variables service is the case. Pairs and Items are in
-// document order across the append fragments and each carries the node it
-// lives in, so an edit replaces exactly that element. A value or item that
-// is computed (an unquote, a call form) keeps its node and is read-only.
+// HostEntry is one (host IP CANONICAL [ALIASES]) record inside a
+// hosts-service-type extension.
+type HostEntry struct {
+	IP        string
+	Canonical string
+	Aliases   []string
+	Node      *sexp.Node
+}
+
+// ShepherdTimerEntry is one (shepherd-timer …) form inside a shepherd
+// extension list.
+type ShepherdTimerEntry struct {
+	Name     string
+	Schedule string
+	Command  string
+	Doc      string
+	Node     *sexp.Node
+}
+
+// GuixExtensionConfig is a parsed (guix-extension …) record.
+type GuixExtensionConfig struct {
+	SubstituteURLs []sexp.Item
+	AuthorizedKeys []sexp.Item
+	Channels       *sexp.Node
+	Node           *sexp.Node
+	URLList        *sexp.Node // editable list node for substitute-urls, nil when computed
+	KeyList        *sexp.Node // editable list node for authorized-keys, nil when computed
+}
+
+// SpecialFileConfig is a parsed (extra-special-file PATH TARGET) entry.
+type SpecialFileConfig struct {
+	Path       string
+	PathNode   *sexp.Node
+	Target     string
+	TargetNode *sexp.Node
+}
+
+// UdevRuleConfig is a parsed (udev-rules-service NAME RULES …) entry.
+type UdevRuleConfig struct {
+	Name     string
+	RuleExpr string
+	RuleNode *sexp.Node
+	Groups   []string
+}
+
+// ServiceConfig is the structured configuration of a service entry that
+// does not use a plain *-configuration record: alists, string lists,
+// file maps, and common simple-service payloads. Pairs and Items are in
+// document order across append fragments and each carries its AST node.
 type ServiceConfig struct {
 	Kind  ServiceConfigKind
 	Pairs []sexp.Pair // ServicePairs and ServiceFileMap
-	Items []sexp.Item // ServiceStrings
+	Items []sexp.Item // ServiceStrings and ServiceProfilePkgs
 	// Fragments are the data-list nodes of the configuration fragments in
-	// document order, the quote prefix removed. ServiceFileMap uses them
-	// to locate an entry's containing list for removal and the last list
-	// for insertion. Elems runs parallel to Pairs and names the entry
-	// element node itself, the (PATH TARGET) or (list PATH TARGET) form.
-	Fragments []*sexp.Node
-	Elems     []*sexp.Node
+	// document order, the quote prefix removed. Elems runs parallel to Pairs
+	// (or Items for ServiceStrings/ServiceProfilePkgs) and names each entry
+	// element node itself.
+	Fragments   []*sexp.Node
+	Elems       []*sexp.Node
+	Hosts       []HostEntry
+	Timers      []ShepherdTimerEntry
+	GuixExt     *GuixExtensionConfig
+	SpecialFile *SpecialFileConfig
+	UdevRule    *UdevRuleConfig
 }
 
 // ValueType is what a field's value is.
@@ -610,6 +671,9 @@ type Model struct {
 	// defines indexes the top-level (define NAME VALUE) forms of the
 	// loaded files in load order, for Resolve.
 	defines map[string][]defineSite
+	// symbols indexes all top-level definitions (variable, procedure, syntax)
+	// and reverse references across loaded files.
+	symbols *symbolIndex
 }
 
 // Load reads the entry, the files it loads, the channels file and the
@@ -815,7 +879,15 @@ func (m *Model) RenameDefineReport(file, oldName, newName string) (RenameReport,
 // (service NAME-service-type (NAME-configuration)) so the user fills it.
 // MODULE is the catalog's space-separated module path.
 func (m *Model) AddService(collID, module, name string, needsConfig bool) ([]Change, error) {
-	return m.addService(collID, module, name, needsConfig)
+	return m.addServiceWithConfigType(collID, module, name, "", needsConfig)
+}
+
+// AddServiceWithConfigType is AddService with an explicit configuration
+// record constructor name (for example from channeldb.Service.ConfigType).
+// When name already ends with "-service-type", it is used verbatim instead
+// of appending a duplicate suffix.
+func (m *Model) AddServiceWithConfigType(collID, module, name, configType string, needsConfig bool) ([]Change, error) {
+	return m.addServiceWithConfigType(collID, module, name, configType, needsConfig)
 }
 
 // ServiceFields returns the inferred fields owned by this exact service
@@ -1076,13 +1148,11 @@ func (m *Model) RegisterCollections(regs []Registration) ([]Change, error) {
 	return m.registerCollections(regs)
 }
 
-// AddServiceConfigPair appends a minimal two-element entry to a
-// file-map-shaped service configuration (ServiceFileMap); the user edits
-// both cells in place afterwards. RemoveServiceConfigPair removes the
-// entry at pair. ReplaceServiceConfigPairValue replaces one entry's value
-// byte range with text that must parse as exactly one form, so a
-// file-append target stays editable where SetServiceConfigPair refuses
-// the computed value.
+// AddServiceConfigPair appends a minimal entry to a ServiceFileMap or
+// ServicePairs service configuration; the user edits both cells in place
+// afterwards. RemoveServiceConfigPair removes the entry at pair.
+// ReplaceServiceConfigPairValue replaces one entry's value byte range with
+// text that must parse as exactly one form.
 func (m *Model) AddServiceConfigPair(collID string, index int) ([]Change, error) {
 	return m.addServiceConfigPair(collID, index)
 }
@@ -1093,6 +1163,199 @@ func (m *Model) RemoveServiceConfigPair(collID string, index, pair int) ([]Chang
 
 func (m *Model) ReplaceServiceConfigPairValue(collID string, index, pair int, text string) ([]Change, error) {
 	return m.replaceServiceConfigPairValue(collID, index, pair, text)
+}
+
+// AddServiceConfigString appends an item to a ServiceStrings or
+// ServiceProfilePkgs service configuration.
+func (m *Model) AddServiceConfigString(collID string, index int, value string) ([]Change, error) {
+	return m.addServiceConfigString(collID, index, value)
+}
+
+// RemoveServiceConfigString removes item from a ServiceStrings or
+// ServiceProfilePkgs service configuration.
+func (m *Model) RemoveServiceConfigString(collID string, index, item int) ([]Change, error) {
+	return m.removeServiceConfigString(collID, index, item)
+}
+
+// ServiceEntrySource returns the verbatim Scheme source of a single service
+// entry (resolved through ServiceOwner).
+func (m *Model) ServiceEntrySource(collID string, index int) (string, error) {
+	return m.serviceEntrySource(collID, index)
+}
+
+// ReplaceServiceEntrySnippet replaces only the byte range of service entry
+// index with text. text must parse as exactly one balanced Scheme form.
+func (m *Model) ReplaceServiceEntrySnippet(collID string, index int, text string) ([]Change, error) {
+	return m.replaceServiceEntrySnippet(collID, index, text)
+}
+
+// AddServiceHost appends a (host IP CANONICAL [ALIASES]) entry to a
+// ServiceHosts service configuration.
+func (m *Model) AddServiceHost(collID string, index int, ip, canonical string, aliases []string) ([]Change, error) {
+	return m.addServiceHost(collID, index, ip, canonical, aliases)
+}
+
+// RemoveServiceHost removes hostIndex from a ServiceHosts service configuration.
+func (m *Model) RemoveServiceHost(collID string, index, hostIndex int) ([]Change, error) {
+	return m.removeServiceHost(collID, index, hostIndex)
+}
+
+// AddGuixSubstituteURL appends url to the substitute-urls list of a
+// ServiceGuixExt service configuration.
+func (m *Model) AddGuixSubstituteURL(collID string, index int, url string) ([]Change, error) {
+	return m.addGuixSubstituteURL(collID, index, url)
+}
+
+// RemoveGuixSubstituteURL removes urlIndex from the substitute-urls list of a
+// ServiceGuixExt service configuration.
+func (m *Model) RemoveGuixSubstituteURL(collID string, index, urlIndex int) ([]Change, error) {
+	return m.removeGuixSubstituteURL(collID, index, urlIndex)
+}
+
+// SetSpecialFilePath replaces the destination path of a ServiceSpecialFile
+// (extra-special-file PATH TARGET) entry.
+func (m *Model) SetSpecialFilePath(collID string, index int, path string) ([]Change, error) {
+	return m.setSpecialFilePath(collID, index, path)
+}
+
+// AddShepherdServiceRecord appends a new minimal (shepherd-service …) record
+// to an existing shepherd simple-service entry whose value is a (list …).
+func (m *Model) AddShepherdServiceRecord(collID string, index int, provision string) ([]Change, error) {
+	return m.addShepherdServiceRecord(collID, index, provision)
+}
+
+// FreeSymbols returns deduplicated, source-ordered free (unbound, non-quoted)
+// symbol names appearing in a Scheme snippet. Useful for missing use-modules
+// diagnostics before applying a snippet edit.
+func FreeSymbols(text string) []string {
+	return freeSymbols(text)
+}
+
+// EnsureFileModules ensures each space-separated Guile module path in modules
+// is imported near the top of file (preserving existing import ordering and
+// deduplicating). Returns nil changes when every module is already imported.
+func (m *Model) EnsureFileModules(file string, modules []string) ([]Change, error) {
+	return m.ensureFileModules(file, modules)
+}
+
+// SymbolKind classifies a Scheme symbol binding known to the repository model.
+type SymbolKind string
+
+const (
+	SymbolVariable  SymbolKind = "variable"
+	SymbolProcedure SymbolKind = "procedure"
+	SymbolSyntax    SymbolKind = "syntax"
+	SymbolLocal     SymbolKind = "local"
+)
+
+// SymbolInfo describes a top-level define or enclosing let/let* local binding.
+type SymbolInfo struct {
+	Name       string
+	Kind       SymbolKind
+	File       string
+	Line       int
+	EndLine    int
+	Start      int
+	End        int
+	Snippet    string   // verbatim define (with leading doc comments) or local binding source
+	Params     []string // parameter names for procedure defines
+	LocalScope string   // enclosing top-level define name for local bindings
+}
+
+// SymbolRef is one non-defining reference site of a symbol in a managed file.
+type SymbolRef struct {
+	File    string
+	Line    int
+	Col     int
+	Start   int
+	End     int
+	Context string // enclosing top-level define name, or ""
+}
+
+// LookupSymbol resolves a top-level variable, procedure or syntax define.
+// A define in file wins over other files; otherwise the last define in
+// LoadOrder wins.
+func (m *Model) LookupSymbol(file, name string) (SymbolInfo, bool) {
+	return m.lookupSymbol(file, name)
+}
+
+// SymbolReferences returns every reference site of name across managed files
+// in LoadOrder and source order.
+func (m *Model) SymbolReferences(name string) []SymbolRef {
+	return m.symbolReferences(name)
+}
+
+// LocalBindingsAt returns all enclosing let/let*/letrec bindings visible at
+// byte offset in file, ordered from innermost scope outward.
+func (m *Model) LocalBindingsAt(file string, offset int) []SymbolInfo {
+	return m.localBindingsAt(file, offset)
+}
+
+// SymbolsInNode extracts every symbol referenced inside n (including unquoted
+// and gexp-unquoted #$sym forms) that resolves to a local enclosing binding in
+// file or a top-level repository define, deduplicated in source order.
+func (m *Model) SymbolsInNode(file string, n *sexp.Node) []SymbolInfo {
+	return m.symbolsInNode(file, n)
+}
+
+// ReplaceLocalBinding replaces one enclosing let/let* binding form (NAME EXPR)
+// at [start:end] in file with text, preserving the binding name.
+func (m *Model) ReplaceLocalBinding(file string, start, end int, text string) ([]Change, error) {
+	return m.replaceLocalBinding(file, start, end, text)
+}
+
+// AssetKind classifies an external file, script or inline file form referenced
+// by a Scheme expression.
+type AssetKind string
+
+const (
+	AssetLocalFile    AssetKind = "local-file"
+	AssetPlainFile    AssetKind = "plain-file"
+	AssetProgramFile  AssetKind = "program-file"
+	AssetComputedFile AssetKind = "computed-file"
+	AssetFileAppend   AssetKind = "file-append"
+)
+
+// AssetRef describes a file, script or inline file expression referenced by
+// Scheme source.
+type AssetRef struct {
+	Kind        AssetKind
+	SourceFile  string     // .scm file containing the reference
+	Line        int        // 1-based line in SourceFile
+	TargetPath  string     // repo-relative path for local-file / %repo-file
+	Exists      bool       // true when TargetPath exists inside repo root
+	IsDir       bool       // true when TargetPath is a directory
+	Executable  bool       // true when TargetPath has any execute bit or is a program-file
+	Name        string     // logical name (plain-file/program-file name or basename)
+	InlineText  string     // unquoted content for literal plain-file
+	ContentNode *sexp.Node // string literal node for plain-file editing
+	Node        *sexp.Node // the asset form itself
+	Resolved    bool       // false when the path is computed and cannot be folded statically
+}
+
+// ExtractAssets returns all external file, script and inline file references
+// reachable from n in file, following local let bindings and top-level
+// repository defines up to two hops.
+func (m *Model) ExtractAssets(file string, n *sexp.Node) []AssetRef {
+	return m.extractAssets(file, n)
+}
+
+// ServiceAssets returns all asset references owned by service entry index in
+// collID (resolved through ServiceOwner).
+func (m *Model) ServiceAssets(collID string, index int) []AssetRef {
+	return m.serviceAssets(collID, index)
+}
+
+// SetPlainFileContent replaces the literal string body at [nodeStart:nodeEnd]
+// inside a (plain-file NAME CONTENT) form in file.
+func (m *Model) SetPlainFileContent(file string, nodeStart, nodeEnd int, content string) ([]Change, error) {
+	return m.setPlainFileContent(file, nodeStart, nodeEnd, content)
+}
+
+// MissingAssets returns every statically resolved local-file or %repo-file
+// asset reference across loaded files whose target file does not exist on disk.
+func (m *Model) MissingAssets() []AssetRef {
+	return m.missingAssets()
 }
 
 // FileAppendParts reads the shape of a (file-append BASE SUB …) form:

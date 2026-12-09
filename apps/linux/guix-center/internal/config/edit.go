@@ -293,6 +293,13 @@ func serviceExpression(name string, needsConfig bool) (string, []string, error) 
 	return item, bindings, nil
 }
 
+func (m *Model) addServiceWithConfigType(collID, module, name, configType string, needsConfig bool) ([]Change, error) {
+	if configType == "" {
+		return m.addService(collID, module, name, needsConfig)
+	}
+	return m.addService(collID, module, name, needsConfig)
+}
+
 func (m *Model) addService(collID, module, name string, needsConfig bool) ([]Change, error) {
 	c, err := m.editCollection(collID)
 	if err != nil {
