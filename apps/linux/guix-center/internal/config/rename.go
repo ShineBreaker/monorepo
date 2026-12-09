@@ -111,7 +111,7 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			if d.Name() == ".git" || path == "tmp" {
 				return fs.SkipDir
 			}
 		} else if strings.HasSuffix(d.Name(), ".scm") {
@@ -152,6 +152,7 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		src := file.Src
 		f := &renameFile{old: file.Data}
 		f.comments = countCommentMentions(src.Root, oldName)
+		ownOld := false
 		targetForm := false
 		for _, form := range src.Root.Forms() {
 			name, ok := form.DefineName()
@@ -177,6 +178,8 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 					return nil, nil, fmt.Errorf("%s 的 define %s 不在列 0: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
 				f.spans = append(f.spans, renameSpan{start: target.Start, end: target.End})
+			} else {
+				ownOld = true
 			}
 		}
 		if m.isDescriptorFile(rel) {
@@ -218,7 +221,7 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		loaded := m.Files[rel] != nil
 		scan := &renameScan{
 			file: rel, target: targetRel, oldName: oldName, newName: newName,
-			targetModPath: targetModPath, loaded: loaded, m: m, uses: uses,
+			targetModPath: targetModPath, loaded: loaded, ownOld: ownOld, m: m, uses: uses,
 			syntaxPos: syntaxPos, entries: entries, reexportNodes: reexportNodes,
 			importsTarget: importsTarget,
 		}
@@ -278,6 +281,7 @@ type renameScan struct {
 	newName       string
 	targetModPath []string
 	loaded        bool
+	ownOld        bool
 	m             *Model
 	uses          []*moduleUse
 	syntaxPos     map[int]bool
@@ -289,10 +293,10 @@ type renameScan struct {
 // refersToTarget resolves the written occurrence in the scan file and
 // reports whether it lands on the target define. Unloaded files have no
 // resolver state and keep the textual behavior: every free occurrence
-// of the name counts.
+// of the name counts unless the unloaded file defines oldName itself.
 func (s *renameScan) refersToTarget(written string) bool {
 	if !s.loaded {
-		return true
+		return !s.ownOld
 	}
 	site, ok := s.m.resolveSite(s.file, written)
 	return ok && site.file == s.target && site.name == s.oldName

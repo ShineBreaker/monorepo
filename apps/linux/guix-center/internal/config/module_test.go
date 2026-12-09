@@ -653,3 +653,26 @@ func TestModuleAutoloadEntriesRename(t *testing.T) {
 		t.Errorf("模块名不改:\n%s", config)
 	}
 }
+
+// TestRenameSkipsTmpAndUnloadedOwnDefine ensures RenameDefine never rewrites
+// runtime bundle outputs under tmp/ or an unloaded file that defines its own
+// top-level symbol of the same name.
+func TestRenameSkipsTmpAndUnloadedOwnDefine(t *testing.T) {
+	dir := t.TempDir()
+	writeModuleTree(t, dir, map[string]string{
+		"config.scm":            "(load \"lib.scm\")\n(define %os (list %svc))\n",
+		"lib.scm":               "(define %svc (list 'a))\n",
+		"tmp/config.scm":        "(define %svc (list 'a))\n(define %os (list %svc))\n",
+		"other/independent.scm": "(define %svc (list 'b))\n(define %use %svc)\n",
+	})
+	m := mustLoad(t, dir)
+	changes, err := m.RenameDefine("lib.scm", "%svc", "%svc-renamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range changes {
+		if ch.File == "tmp/config.scm" || ch.File == "other/independent.scm" {
+			t.Errorf("不应改写 %s", ch.File)
+		}
+	}
+}
