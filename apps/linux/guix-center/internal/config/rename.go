@@ -124,6 +124,19 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 	}
 	out := make(map[string]*renameFile, len(paths))
 	var skipped []RenameSkipped
+	// The target file's own module name decides which import clauses of
+	// other files rewrite their binding lists; a plain load file has no
+	// module and only its references rewrite.
+	var targetModPath []string
+	targetFile := m.Files[targetRel]
+	if targetFile == nil {
+		targetFile, _ = readFile(root, targetRel)
+	}
+	if targetFile != nil && targetFile.Src != nil {
+		if info := parseModuleInfo(targetFile); info != nil {
+			targetModPath = info.name
+		}
+	}
 	for rel := range paths {
 		file := m.Files[rel]
 		if file == nil {
@@ -139,7 +152,6 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		src := file.Src
 		f := &renameFile{old: file.Data}
 		f.comments = countCommentMentions(src.Root, oldName)
-		ownOld := false
 		targetForm := false
 		for _, form := range src.Root.Forms() {
 			name, ok := form.DefineName()
@@ -165,8 +177,6 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 					return nil, nil, fmt.Errorf("%s 的 define %s 不在列 0: %w", rel, oldName, errs.ErrUnsupportedShape)
 				}
 				f.spans = append(f.spans, renameSpan{start: target.Start, end: target.End})
-			} else {
-				ownOld = true
 			}
 		}
 		if m.isDescriptorFile(rel) {
@@ -177,20 +187,52 @@ func (m *Model) renameFiles(targetRel, oldName, newName string) (map[string]*ren
 		if rel == targetRel && !targetForm {
 			return nil, nil, fmt.Errorf("%s 没有 define %s: %w", rel, oldName, errs.ErrNotFound)
 		}
-		loaded := m.Files[rel] != nil
-		if !ownOld && renameRefersToTarget(rel, targetRel, oldName, loaded, m) {
-			walker := &symWalker{visit: renameVisit(f, oldName, newName)}
-			for _, form := range src.Root.Forms() {
-				if name, value := form.VariableDefinition(); name != nil && rel == targetRel && name.Text == oldName {
-					walker.walkScope(value, nil)
-				} else {
-					walker.walkScope(form, nil)
+		// References are decided per occurrence. Module syntax positions
+		// (name segments, prefixes) never rewrite; the binding lists of
+		// the target module's import clauses and of re-export clauses
+		// rewrite by position because they name the binding being
+		// renamed, not the reference the file resolves.
+		uses := moduleUsesOf(m.symbols, file)
+		syntaxPos := make(map[int]bool)
+		entries := make(map[int]bool)
+		importsTarget := false
+		var reexportNodes []*sexp.Node
+		if info := parseModuleInfo(file); info != nil {
+			for pos := range info.syntaxPos {
+				syntaxPos[pos] = true
+			}
+			for _, nodes := range info.reexport {
+				reexportNodes = append(reexportNodes, nodes...)
+			}
+		} else {
+			moduleNamePositions(syntaxPos, uses)
+		}
+		for _, use := range uses {
+			if len(targetModPath) > 0 && equalModulePath(use.path, targetModPath) {
+				importsTarget = true
+				for _, entry := range append(append(append([]*sexp.Node(nil), use.sel...), use.hide...), use.auto...) {
+					entries[entry.Start] = true
 				}
 			}
-			if f.captured != nil {
-				line, col := src.LineCol(f.captured.Start)
-				return nil, nil, fmt.Errorf("%s:%d:%d 的引用会落到局部变量 %s: %w", rel, line, col, newName, errs.ErrValidation)
+		}
+		loaded := m.Files[rel] != nil
+		scan := &renameScan{
+			file: rel, target: targetRel, oldName: oldName, newName: newName,
+			targetModPath: targetModPath, loaded: loaded, m: m, uses: uses,
+			syntaxPos: syntaxPos, entries: entries, reexportNodes: reexportNodes,
+			importsTarget: importsTarget,
+		}
+		walker := &symWalker{visit: scan.visit(f)}
+		for _, form := range src.Root.Forms() {
+			if name, value := form.VariableDefinition(); name != nil && rel == targetRel && name.Text == oldName {
+				walker.walkScope(value, nil)
+			} else {
+				walker.walkScope(form, nil)
 			}
+		}
+		if f.captured != nil {
+			line, col := src.LineCol(f.captured.Start)
+			return nil, nil, fmt.Errorf("%s:%d:%d 的引用会落到局部变量 %s: %w", rel, line, col, newName, errs.ErrValidation)
 		}
 		out[rel] = f
 	}
@@ -227,38 +269,104 @@ func walkDescriptorRename(n *sexp.Node, oldName string, f *renameFile) {
 	}
 }
 
-// renameVisit collects the spans of oldName references the unified
-// lexical walker of symbols.go reports. A reference inside the scope of a
-// local binding of oldName never arrives; one inside the scope of
-// newName would be captured by the rename and stops it.
-func renameVisit(f *renameFile, oldName, newName string) func(*symVisit) {
+// renameScan carries the per-file facts a reference decision needs: the
+// file's module syntax positions, the binding list entries of imports
+// of the target module, and whether the file is part of the load graph.
+type renameScan struct {
+	file, target  string
+	oldName       string
+	newName       string
+	targetModPath []string
+	loaded        bool
+	m             *Model
+	uses          []*moduleUse
+	syntaxPos     map[int]bool
+	entries       map[int]bool
+	reexportNodes []*sexp.Node
+	importsTarget bool
+}
+
+// refersToTarget resolves the written occurrence in the scan file and
+// reports whether it lands on the target define. Unloaded files have no
+// resolver state and keep the textual behavior: every free occurrence
+// of the name counts.
+func (s *renameScan) refersToTarget(written string) bool {
+	if !s.loaded {
+		return true
+	}
+	site, ok := s.m.resolveSite(s.file, written)
+	return ok && site.file == s.target && site.name == s.oldName
+}
+
+// prefixedBase strips the import prefix of the target module off a
+// written occurrence, or reports no match.
+func (s *renameScan) prefixedBase(written string) (string, bool) {
+	if len(s.targetModPath) == 0 {
+		return "", false
+	}
+	for _, use := range s.uses {
+		if use.prefix == "" || !equalModulePath(use.path, s.targetModPath) {
+			continue
+		}
+		if strings.HasPrefix(written, use.prefix) && written[len(use.prefix):] == s.oldName {
+			return use.prefix, true
+		}
+	}
+	return "", false
+}
+
+// renameVisit collects the spans the unified lexical walker reports. A
+// reference inside the scope of a local binding of the written name
+// never arrives; one inside the scope of newName would be captured by
+// the rename and stops it. Module name segments never rewrite. Binding
+// list entries of imports of the target module and of re-export clauses
+// rewrite by position; everything else resolves through the model, and
+// a reference written through the import's prefix rewrites only the
+// unprefixed tail.
+func (s *renameScan) visit(f *renameFile) func(*symVisit) {
 	return func(v *symVisit) {
 		if f.captured != nil {
 			return
 		}
-		if v.Node.Text != oldName || scopeBound(v.Scope, oldName) {
+		written := v.Node.Text
+		if strings.HasPrefix(written, "#:") || s.syntaxPos[v.Node.Start] {
 			return
 		}
-		if scopeBound(v.Scope, newName) {
+		if scopeBound(v.Scope, written) {
+			return
+		}
+		span := renameSpan{start: v.Node.Start, end: v.Node.End}
+		switch {
+		case written == s.oldName && s.entries[v.Node.Start]:
+			// A binding list entry of an import of the target module.
+		case written == s.oldName && s.importsTarget && s.file != s.target && s.isReexport(v.Node):
+			// A re-export clause entry of a file importing the target.
+		case written == s.oldName && s.refersToTarget(written):
+			// An ordinary reference the resolver lands on the target.
+		default:
+			prefix, ok := s.prefixedBase(written)
+			if !ok || !s.refersToTarget(written) {
+				return
+			}
+			span.start += len(prefix)
+		}
+		if scopeBound(v.Scope, s.newName) {
 			f.captured = v.Node
 			return
 		}
-		f.spans = append(f.spans, renameSpan{start: v.Node.Start, end: v.Node.End})
+		f.spans = append(f.spans, span)
 	}
 }
 
-// renameRefersToTarget asks the model resolver (or, for an unloaded file,
-// the fact that it has no local define of the name) whether this symbol
-// names the target define.
-func renameRefersToTarget(file, targetFile, oldName string, loaded bool, m *Model) bool {
-	if file == targetFile {
-		return true
+// isReexport reports whether the node is one of the re-export clause
+// entries the file's module declaration carries.
+func (s *renameScan) isReexport(n *sexp.Node) bool {
+	for _, entry := range s.reexportNodes {
+		if entry == n {
+			return true
+		}
 	}
-	if loaded {
-		site, ok := m.resolveSite(file, oldName)
-		return ok && site.file == targetFile && site.name == oldName
-	}
-	return true
+	return false
 }
 
 // applyRename applies non-overlapping spans from the end so offsets stay
