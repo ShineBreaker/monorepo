@@ -489,8 +489,17 @@ func letPairName(pair *sexp.Node) string {
 type symbolIndex struct {
 	// defs[name] is the define sites in file-walk and document order.
 	defs map[string][]SymbolInfo
-	// refs[name] is the reference sites in file-walk and document order.
+	// refs[name] is the reference sites in file-walk and document order;
+	// the key is the define's own name, so a reference written through a
+	// #:prefix lands under the unprefixed name.
 	refs map[string][]SymbolRef
+	// mods[file] is the file's module declaration: its own module name,
+	// export clauses and imports. Files without a define-module form have
+	// no entry and share the legacy global load environment.
+	mods map[string]*moduleInfo
+	// loadLinked marks the files a (load …) edge reaches: they join the
+	// shared legacy environment even when they declare their own module.
+	loadLinked map[string]bool
 	// fileOrder maps a file to its LoadOrder position for sorting.
 	fileOrder map[string]int
 }
@@ -498,16 +507,18 @@ type symbolIndex struct {
 // indexDefines builds m.defines (variable sites, the collection
 // resolution input) and m.symbols (the full definition and reference
 // index) in the same pass.
-func indexDefines(m *Model) {
+func indexDefines(m *Model, loadLinked map[string]bool) {
 	m.defines = make(map[string][]defineSite)
-	m.symbols = buildSymbolIndex(m)
+	m.symbols = buildSymbolIndex(m, loadLinked)
 }
 
-func buildSymbolIndex(m *Model) *symbolIndex {
+func buildSymbolIndex(m *Model, loadLinked map[string]bool) *symbolIndex {
 	index := &symbolIndex{
-		defs:      make(map[string][]SymbolInfo),
-		refs:      make(map[string][]SymbolRef),
-		fileOrder: make(map[string]int),
+		defs:       make(map[string][]SymbolInfo),
+		refs:       make(map[string][]SymbolRef),
+		mods:       make(map[string]*moduleInfo),
+		fileOrder:  make(map[string]int),
+		loadLinked: loadLinked,
 	}
 	for i, rel := range m.LoadOrder {
 		index.fileOrder[rel] = i
@@ -522,6 +533,15 @@ func buildSymbolIndex(m *Model) *symbolIndex {
 	sort.Strings(extra)
 	files = append(files, extra...)
 
+	// Module declarations come first: the reference pass resolves through
+	// the imports every file declares.
+	for _, rel := range files {
+		if f := m.Files[rel]; f != nil && f.Src != nil {
+			if info := parseModuleInfo(f); info != nil {
+				index.mods[rel] = info
+			}
+		}
+	}
 	for _, rel := range files {
 		f := m.Files[rel]
 		if f == nil || f.Src == nil {
@@ -539,9 +559,233 @@ func buildSymbolIndex(m *Model) *symbolIndex {
 		if f == nil || f.Src == nil {
 			continue
 		}
-		index.indexFileRefs(f)
+		index.indexFileRefs(m, f)
 	}
 	return index
+}
+
+// --- module visibility
+
+// moduleInfo is what a file's define-module form declares: the module
+// name, the symbols the export clauses publish and the file's imports.
+// export, reexport and public keep their nodes because renaming a
+// binding rewrites the clauses it appears in.
+type moduleInfo struct {
+	name     []string
+	nameNode *sexp.Node
+	export   map[string][]*sexp.Node
+	reexport map[string][]*sexp.Node
+	public   map[string]bool
+	uses     []*moduleUse
+	// syntaxPos marks the start offsets of module syntax symbols (module
+	// name segments, prefixes, renamer arguments) that are never symbol
+	// references even when they coincide with a define's name.
+	syntaxPos map[int]bool
+}
+
+// moduleSyntaxPositions collects the positions inside one module use
+// spec that name the module or transform its bindings rather than
+// referencing one.
+func moduleSyntaxPositions(use *moduleUse, pos map[int]bool) {
+	for _, seg := range use.segs {
+		pos[seg.Start] = true
+	}
+	if use.prefixNode != nil {
+		pos[use.prefixNode.Start] = true
+	}
+}
+
+// parseModuleInfo reads the first define-module form of a file, or nil
+// for files without one. Module files import through the clauses of the
+// declaration and any use-modules forms around it; plain files have no
+// info and moduleUsesOf scans their forms directly.
+func parseModuleInfo(f *File) *moduleInfo {
+	var decl *sexp.Node
+	for _, form := range f.Src.Root.Forms() {
+		if form.IsList("define-module") && form.Prefix == "" {
+			decl = form
+			break
+		}
+	}
+	if decl == nil {
+		return nil
+	}
+	info := &moduleInfo{
+		export:    make(map[string][]*sexp.Node),
+		reexport:  make(map[string][]*sexp.Node),
+		public:    make(map[string]bool),
+		syntaxPos: make(map[int]bool),
+	}
+	for _, form := range f.Src.Root.Forms() {
+		for _, use := range moduleRefsOf(form) {
+			info.uses = append(info.uses, use)
+			moduleSyntaxPositions(use, info.syntaxPos)
+		}
+		forms := form.Forms()
+		if len(forms) > 1 && forms[0].Text == "define-public" {
+			if name, ok := defineTargetSymbol(forms[1]); ok {
+				info.public[name] = true
+			}
+		}
+	}
+	forms := decl.Forms()
+	if len(forms) > 1 {
+		info.name = moduleNameOf(forms[1])
+		info.nameNode = forms[1]
+		for _, seg := range forms[1].Forms() {
+			info.syntaxPos[seg.Start] = true
+		}
+	}
+	for i := 2; i+1 < len(forms); i++ {
+		if forms[i].Kind != sexp.Symbol {
+			continue
+		}
+		switch forms[i].Text {
+		case "#:export", "#:export-syntax":
+			for _, sym := range symbolNodesOf(forms[i+1]) {
+				info.export[sym.Text] = append(info.export[sym.Text], sym)
+			}
+		case "#:re-export":
+			for _, sym := range symbolNodesOf(forms[i+1]) {
+				info.reexport[sym.Text] = append(info.reexport[sym.Text], sym)
+			}
+		}
+	}
+	return info
+}
+
+// moduleUsesOf returns the import clauses of a file regardless of
+// whether it declares its own module: module files through their
+// moduleInfo, plain files by scanning their top-level forms.
+func moduleUsesOf(ix *symbolIndex, f *File) []*moduleUse {
+	if ix != nil {
+		if info := ix.mods[f.Path]; info != nil {
+			return info.uses
+		}
+	}
+	var uses []*moduleUse
+	for _, form := range f.Src.Root.Forms() {
+		uses = append(uses, moduleRefsOf(form)...)
+	}
+	return uses
+}
+
+// exportsName reports whether the module of file publishes the binding
+// under its written name.
+func (ix *symbolIndex) exportsName(file, name string) bool {
+	info := ix.mods[file]
+	if info == nil {
+		return false
+	}
+	if info.public[name] || len(info.export[name]) > 0 || len(info.reexport[name]) > 0 {
+		return true
+	}
+	return false
+}
+
+// useProvides reports whether one import clause exposes the base define
+// name under the written name the caller uses.
+func useProvides(use *moduleUse, written, base string) bool {
+	if use.renamer {
+		return false
+	}
+	if use.prefix == "" {
+		if written != base {
+			return false
+		}
+	} else if !strings.HasPrefix(written, use.prefix) || written[len(use.prefix):] != base {
+		return false
+	}
+	if len(use.sel)+len(use.auto) > 0 {
+		listed := false
+		for _, entry := range append(append([]*sexp.Node(nil), use.sel...), use.auto...) {
+			if entry.Text == base {
+				listed = true
+				break
+			}
+		}
+		if !listed {
+			return false
+		}
+	}
+	for _, hidden := range use.hide {
+		if hidden.Text == base {
+			return false
+		}
+	}
+	return true
+}
+
+// defineBases are the define names a written occurrence can resolve to:
+// the name itself plus every unprefixed form reachable through an
+// import prefix the file declares.
+func defineBases(uses []*moduleUse, written string) []string {
+	bases := []string{written}
+	for _, use := range uses {
+		if use.prefix != "" && strings.HasPrefix(written, use.prefix) {
+			base := written[len(use.prefix):]
+			if base != "" && base != written {
+				bases = append(bases, base)
+			}
+		}
+	}
+	return bases
+}
+
+// visibleFrom reports whether the define of baseName in defFile is
+// visible in refFile under the written name. A define of the same file
+// is always visible. Files the load graph links with (load …) edges and
+// files without a module declaration share the legacy global
+// environment; a define of any other module file crosses the file
+// boundary only through an import that covers it, and only when the
+// module exports it.
+func (ix *symbolIndex) visibleFrom(m *Model, refFile, defFile, written, baseName string) bool {
+	if refFile == defFile && written == baseName {
+		return true
+	}
+	if ix.loadLinked[defFile] {
+		return true
+	}
+	defInfo := ix.mods[defFile]
+	if defInfo == nil {
+		return true
+	}
+	if len(defInfo.name) == 0 || !ix.exportsName(defFile, baseName) {
+		return false
+	}
+	source := m.Files[refFile]
+	if source == nil || source.Src == nil {
+		return false
+	}
+	for _, use := range moduleUsesOf(ix, source) {
+		if !equalModulePath(use.path, defInfo.name) {
+			continue
+		}
+		if useProvides(use, written, baseName) {
+			return true
+		}
+	}
+	return false
+}
+
+func equalModulePath(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// moduleNamePositions merges the syntax positions of the file's imports
+// into pos, for files without a moduleInfo of their own.
+func moduleNamePositions(pos map[int]bool, uses []*moduleUse) {
+	for _, use := range uses {
+		moduleSyntaxPositions(use, pos)
+	}
 }
 
 // indexTopDefine classifies one top-level form: variable, procedure or
@@ -614,9 +858,29 @@ func procedureParams(target *sexp.Node) []string {
 
 // indexFileRefs walks one file with the unified walker and records every
 // depth-0 symbol occurrence that is free (not bound by any enclosing
-// local scope) and resolves to a top-level define of the repository. The
-// enclosing top-level define becomes the reference context.
-func (ix *symbolIndex) indexFileRefs(f *File) {
+// local scope) and resolves to a top-level define visible in the file.
+// The enclosing top-level define becomes the reference context.
+func (ix *symbolIndex) indexFileRefs(m *Model, f *File) {
+	uses := moduleUsesOf(ix, f)
+	syntaxPos := make(map[int]bool)
+	if info := ix.mods[f.Path]; info != nil {
+		syntaxPos = info.syntaxPos
+	} else {
+		moduleNamePositions(syntaxPos, uses)
+	}
+	resolveBase := func(written string) string {
+		for _, base := range defineBases(uses, written) {
+			if len(ix.defs[base]) == 0 {
+				continue
+			}
+			for _, def := range ix.defs[base] {
+				if ix.visibleFrom(m, f.Path, def.File, written, base) {
+					return base
+				}
+			}
+		}
+		return ""
+	}
 	for _, form := range f.Src.Root.Forms() {
 		context := ""
 		if name, ok := form.DefineName(); ok {
@@ -627,15 +891,23 @@ func (ix *symbolIndex) indexFileRefs(f *File) {
 			}
 		}
 		walker := &symWalker{visit: func(v *symVisit) {
-			name := v.Node.Text
-			if strings.HasPrefix(name, "#:") || scopeBound(v.Scope, name) {
+			written := v.Node.Text
+			if strings.HasPrefix(written, "#:") || scopeBound(v.Scope, written) {
 				return
 			}
-			if len(ix.defs[name]) == 0 {
+			if syntaxPos[v.Node.Start] {
+				return
+			}
+			// The reference resolves through the file's imports: a define
+			// of a module file that the import clauses do not cover does
+			// not count, and the index keys the reference under the
+			// resolved define's own name.
+			best := resolveBase(written)
+			if best == "" {
 				return
 			}
 			line, col := f.Src.LineCol(v.Node.Start)
-			ix.refs[name] = append(ix.refs[name], SymbolRef{
+			ix.refs[best] = append(ix.refs[best], SymbolRef{
 				File:    f.Path,
 				Line:    line,
 				Col:     col,
@@ -665,27 +937,44 @@ func secondForm(n *sexp.Node) *sexp.Node {
 }
 
 // resolveSite is Resolve with the defining file: a define in file wins,
-// otherwise the last define of the load order does.
+// otherwise the last visible define of the load order does. Module file
+// defines cross their file boundary only through imports that cover
+// them, honoring #:select, #:hide and #:prefix.
 func (m *Model) resolveSite(file, symbol string) (defineSite, bool) {
-	if m == nil || symbol == "" {
+	if m == nil || m.symbols == nil || symbol == "" {
 		return defineSite{}, false
 	}
-	sites := m.defines[symbol]
-	var local defineSite
-	ok := false
-	for _, site := range sites {
-		if site.file == file {
-			local = site
-			ok = true
+	ix := m.symbols
+	var uses []*moduleUse
+	if f := m.Files[file]; f != nil && f.Src != nil {
+		uses = moduleUsesOf(ix, f)
+	}
+	// Bases are tried in order: the written name itself first, then the
+	// unprefixed forms behind the file's import prefixes. The first base
+	// with a visible candidate decides; the candidates iterate in file
+	// and document order, so the last visible one wins.
+	for _, base := range defineBases(uses, symbol) {
+		var local, last defineSite
+		found, lastFound := false, false
+		for _, site := range m.defines[base] {
+			if !ix.visibleFrom(m, file, site.file, symbol, base) {
+				continue
+			}
+			if site.file == file && symbol == base {
+				local = site
+				found = true
+			}
+			last = site
+			lastFound = true
+		}
+		if found {
+			return local, true
+		}
+		if lastFound {
+			return last, true
 		}
 	}
-	if ok {
-		return local, true
-	}
-	if len(sites) == 0 {
-		return defineSite{}, false
-	}
-	return sites[len(sites)-1], true
+	return defineSite{}, false
 }
 
 func (m *Model) resolve(file, symbol string) *sexp.Node {
@@ -699,21 +988,38 @@ func (m *Model) resolve(file, symbol string) *sexp.Node {
 // --- query and local-edit methods
 
 // lookupSymbol prefers a define in the querying file, then the last
-// define of the load order.
+// visible define of the load order.
 func (m *Model) lookupSymbol(file, name string) (SymbolInfo, bool) {
 	if m == nil || m.symbols == nil || name == "" {
 		return SymbolInfo{}, false
 	}
-	sites := m.symbols.defs[name]
-	for _, site := range sites {
-		if site.File == file {
-			return site, true
+	ix := m.symbols
+	var uses []*moduleUse
+	if f := m.Files[file]; f != nil && f.Src != nil {
+		uses = moduleUsesOf(ix, f)
+	}
+	for _, base := range defineBases(uses, name) {
+		var local, last SymbolInfo
+		found, lastFound := false, false
+		for _, site := range ix.defs[base] {
+			if !ix.visibleFrom(m, file, site.File, name, base) {
+				continue
+			}
+			if site.File == file && name == base {
+				local = site
+				found = true
+			}
+			last = site
+			lastFound = true
+		}
+		if found {
+			return local, true
+		}
+		if lastFound {
+			return last, true
 		}
 	}
-	if len(sites) == 0 {
-		return SymbolInfo{}, false
-	}
-	return sites[len(sites)-1], true
+	return SymbolInfo{}, false
 }
 
 func (m *Model) symbolReferences(name string) []SymbolRef {

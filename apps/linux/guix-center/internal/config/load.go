@@ -42,7 +42,11 @@ func load(repo *Repo) (*Model, error) {
 		return nil, err
 	}
 	defer root.Close()
-	if err := m.loadTree(root, repo.Entry); err != nil {
+	// loadLinked collects the files a literal or folded (load …) edge
+	// reaches: they keep the shared legacy environment, while files the
+	// module system alone reaches answer to their export clauses.
+	loadLinked := make(map[string]bool)
+	if err := m.loadTree(root, repo.Entry, loadLinked); err != nil {
 		var syntax *sexp.ParseError
 		if !errors.As(err, &syntax) {
 			return nil, err
@@ -50,7 +54,7 @@ func load(repo *Repo) (*Model, error) {
 		m.Issues = append(m.Issues, issueOf(repo.Entry, err))
 	}
 	if repo.HomeEntry != "" {
-		if err := m.loadTree(root, repo.HomeEntry); err != nil {
+		if err := m.loadTree(root, repo.HomeEntry, loadLinked); err != nil {
 			m.Issues = append(m.Issues, issueOf(repo.HomeEntry, err))
 		}
 	}
@@ -85,8 +89,8 @@ func load(repo *Repo) (*Model, error) {
 			}
 		}
 	}
-	loadDescriptorReferencedFiles(m, root, descriptors)
-	infer(m, descriptors)
+	loadDescriptorReferencedFiles(m, root, descriptors, loadLinked)
+	infer(m, descriptors, loadLinked)
 	resolveMachineRefs(m)
 	m.Issues = append(m.Issues, m.assetIssues()...)
 	m.Issues = append(m.Issues, gitignoreIssue(repo)...)
@@ -100,12 +104,16 @@ func load(repo *Repo) (*Model, error) {
 // fallback for a descriptor that names a file no (load …) form reaches.
 // A file that cannot be read stays out; applying the descriptor then reports
 // the missing collection or field as an issue.
-func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor) {
+func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor, loadLinked map[string]bool) {
 	load := func(file string) {
 		if file != "" {
 			rel := filepath.Clean(file)
+			// A descriptor-named file is a machine or collection file the
+			// config loads at runtime; it joins the shared environment
+			// like any (load …) edge target.
+			loadLinked[rel] = true
 			if m.Files[rel] == nil {
-				_ = m.loadTree(root, rel)
+				_ = m.loadTree(root, rel, loadLinked)
 			}
 		}
 	}
@@ -122,22 +130,24 @@ func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descr
 // Each entry has its own Guile environment. Only literal string bindings
 // encountered on its load walk can contribute to a computed path.
 type loadWalk struct {
-	root     *os.Root
-	model    *Model
-	literals map[string]string
-	active   map[string]bool
-	revision int
-	stableAt map[string]int
+	root       *os.Root
+	model      *Model
+	literals   map[string]string
+	active     map[string]bool
+	revision   int
+	stableAt   map[string]int
+	loadLinked map[string]bool
 }
 
-func (m *Model) loadTree(root *os.Root, rel string) error {
+func (m *Model) loadTree(root *os.Root, rel string, loadLinked map[string]bool) error {
 	w := loadWalk{
-		root:     root,
-		model:    m,
-		literals: make(map[string]string),
-		active:   make(map[string]bool),
-		stableAt: make(map[string]int),
-		revision: 1,
+		root:       root,
+		model:      m,
+		literals:   make(map[string]string),
+		active:     make(map[string]bool),
+		stableAt:   make(map[string]int),
+		loadLinked: loadLinked,
+		revision:   1,
 	}
 	return w.visit(rel)
 }
@@ -164,6 +174,18 @@ func (w *loadWalk) visit(rel string) error {
 	abs := m.Repo.Abs(rel)
 	baseDir := filepath.Dir(abs)
 	for _, form := range src.Root.Forms() {
+		for _, ref := range moduleRefsOf(form) {
+			childRel, rootDir, ok := w.resolveModuleFile(ref.path)
+			if !ok {
+				// Modules the search roots do not provide live in Guix
+				// or the channels; importing them is not an issue.
+				continue
+			}
+			w.recordLoadPath(rootDir)
+			if err := w.visit(childRel); err != nil {
+				m.Issues = append(m.Issues, issueOf(childRel, err))
+			}
+		}
 		arg := form.SingleArgument("load")
 		if arg == nil {
 			w.bind(form)
@@ -184,6 +206,7 @@ func (w *loadWalk) visit(rel string) error {
 			m.Issues = append(m.Issues, Issue{File: rel, Line: line, Col: col, Message: err.Error()})
 			continue
 		}
+		w.loadLinked[childRel] = true
 		if err := w.visit(childRel); err != nil {
 			m.Issues = append(m.Issues, issueOf(childRel, err))
 		}
@@ -272,8 +295,242 @@ func (w *loadWalk) foldPathExpr(abs string, n *sexp.Node) (string, bool) {
 	return "", false
 }
 
-func infer(m *Model, descriptors []*descriptor) {
-	indexDefines(m)
+// --- local module discovery
+//
+// A repository can expose modules through the module system instead of
+// (load …) edges: top-level (use-modules …) forms and the #:use-module
+// and #:autoload clauses of a define-module form reference modules by
+// name, and the name maps to a file under one of the search roots.
+
+// validModulePath rejects module names whose segments could escape or
+// confuse the file mapping.
+func validModulePath(path []string) bool {
+	if len(path) == 0 {
+		return false
+	}
+	for _, seg := range path {
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, `/\`) {
+			return false
+		}
+	}
+	return true
+}
+
+// moduleNameOf reads a bare module name list like (gnu services).
+func moduleNameOf(n *sexp.Node) []string {
+	if n == nil || n.Kind != sexp.List || n.Prefix != "" {
+		return nil
+	}
+	var out []string
+	for _, part := range n.Forms() {
+		if part.Kind != sexp.Symbol && part.Kind != sexp.Number {
+			return nil
+		}
+		out = append(out, part.Text)
+	}
+	return out
+}
+
+// symbolNodesOf returns the symbol elements of a list node, unwrapping a
+// quote the way Guile readers write literal binding lists.
+func symbolNodesOf(n *sexp.Node) []*sexp.Node {
+	n = unwrapList(n)
+	if n == nil || n.Kind != sexp.List {
+		return nil
+	}
+	var out []*sexp.Node
+	for _, item := range n.Forms() {
+		if item.Kind == sexp.Symbol {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// moduleUse is one import clause: the module path plus the constraint
+// keywords of its spec. sel, hide and auto keep the entry nodes because
+// renaming a binding rewrites them; with renamer set the import renames
+// every binding through a procedure the model cannot evaluate, so no
+// resolution happens through it.
+type moduleUse struct {
+	path []string
+	sel  []*sexp.Node
+	hide []*sexp.Node
+	auto []*sexp.Node
+	// segs are the module name segment nodes; they name the module and
+	// never count as symbol references or rename targets.
+	segs       []*sexp.Node
+	prefix     string
+	prefixNode *sexp.Node
+	renamer    bool
+	node       *sexp.Node
+}
+
+// parseModuleSpec reads one module spec: either a bare name list
+// (gnu services) or a spec whose first element is the name list,
+// ((gnu services) #:select (x)). Options trailing a bare name list are
+// tolerated the same way importsOf reads them.
+func parseModuleSpec(n *sexp.Node) *moduleUse {
+	if n == nil || n.Kind != sexp.List || n.Prefix != "" {
+		return nil
+	}
+	parts := n.Forms()
+	if len(parts) == 0 {
+		return nil
+	}
+	use := &moduleUse{node: n}
+	var scan []*sexp.Node
+	if parts[0].Kind == sexp.List {
+		use.path = moduleNameOf(parts[0])
+		use.segs = parts[0].Forms()
+		scan = parts[1:]
+	} else {
+		var rest int
+		for i, part := range parts {
+			if strings.HasPrefix(part.Text, "#:") {
+				rest = i
+				break
+			}
+			if part.Kind != sexp.Symbol && part.Kind != sexp.Number {
+				return nil
+			}
+			use.path = append(use.path, part.Text)
+			use.segs = append(use.segs, part)
+			rest = i + 1
+		}
+		scan = parts[rest:]
+	}
+	if !validModulePath(use.path) {
+		return nil
+	}
+	for i := 0; i+1 < len(scan); i += 2 {
+		if scan[i].Kind != sexp.Symbol || !strings.HasPrefix(scan[i].Text, "#:") {
+			continue
+		}
+		switch scan[i].Text {
+		case "#:select":
+			use.sel = append(use.sel, symbolNodesOf(scan[i+1])...)
+		case "#:hide":
+			use.hide = append(use.hide, symbolNodesOf(scan[i+1])...)
+		case "#:prefix":
+			if scan[i+1].Kind == sexp.Symbol {
+				use.prefix = scan[i+1].Text
+				use.prefixNode = scan[i+1]
+			}
+		case "#:renamer":
+			use.renamer = true
+		}
+	}
+	return use
+}
+
+// moduleRefsOf collects the module references of one top-level form: the
+// specs of a use-modules form (including the use-service-modules family
+// shorthands) and the #:use-module and #:autoload clauses of a
+// define-module form. Nested use-modules forms are expressions the file
+// walk does not interpret.
+func moduleRefsOf(form *sexp.Node) []*moduleUse {
+	forms := form.Forms()
+	if len(forms) == 0 {
+		return nil
+	}
+	var uses []*moduleUse
+	switch head := forms[0].Text; {
+	case head == "use-modules":
+		for _, item := range forms[1:] {
+			if use := parseModuleSpec(item); use != nil {
+				uses = append(uses, use)
+			}
+		}
+	case moduleFamily(head) != "":
+		for _, item := range forms[1:] {
+			if item.Kind != sexp.Symbol || strings.HasPrefix(item.Text, "#:") {
+				continue
+			}
+			uses = append(uses, &moduleUse{path: []string{"gnu", moduleFamily(head), item.Text}, segs: []*sexp.Node{item}, node: item})
+		}
+	case head == "define-module":
+		for i := 1; i+1 < len(forms); i++ {
+			if forms[i].Kind != sexp.Symbol || !strings.HasPrefix(forms[i].Text, "#:") {
+				continue
+			}
+			switch forms[i].Text {
+			case "#:use-module":
+				if use := parseModuleSpec(forms[i+1]); use != nil {
+					uses = append(uses, use)
+				}
+			case "#:autoload":
+				path := moduleNameOf(forms[i+1])
+				if !validModulePath(path) {
+					continue
+				}
+				use := &moduleUse{path: path, node: forms[i+1], segs: forms[i+1].Forms()}
+				if i+2 < len(forms) {
+					use.auto = symbolNodesOf(forms[i+2])
+				}
+				uses = append(uses, use)
+			}
+		}
+	}
+	return uses
+}
+
+// moduleSearchRoots are the POSIX-relative directories module names
+// resolve against: the declared load paths when the manifest or host
+// declares any, otherwise the repository root and the conventional
+// modules directory.
+func moduleSearchRoots(m *Model) []string {
+	if len(m.Repo.LoadPaths) > 0 {
+		return m.Repo.LoadPaths
+	}
+	return []string{".", "modules"}
+}
+
+// recordLoadPath remembers a search root that provided a module file,
+// in first-hit order without duplicates.
+func (w *loadWalk) recordLoadPath(rootDir string) {
+	m := w.model
+	for _, existing := range m.DetectedLoadPaths {
+		if existing == rootDir {
+			return
+		}
+	}
+	m.DetectedLoadPaths = append(m.DetectedLoadPaths, rootDir)
+}
+
+// resolveModuleFile maps a module name to a repository file under the
+// first search root that has it. The cleaned path cannot escape the
+// repository because every segment is validated and os.Root rejects
+// what slips through.
+func (w *loadWalk) resolveModuleFile(path []string) (rel, rootDir string, ok bool) {
+	if !validModulePath(path) {
+		return "", "", false
+	}
+	name := strings.Join(append([]string(nil), path...), "/") + ".scm"
+	for _, root := range moduleSearchRoots(w.model) {
+		root = filepath.ToSlash(filepath.Clean(root))
+		if root == ".." || strings.HasPrefix(root, "../") {
+			continue
+		}
+		candidate := name
+		if root != "." {
+			candidate = root + "/" + name
+		}
+		candidate = filepath.ToSlash(filepath.Clean(candidate))
+		if candidate == ".." || strings.HasPrefix(candidate, "../") {
+			continue
+		}
+		info, err := w.root.Stat(candidate)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		return candidate, root, true
+	}
+	return "", "", false
+}
+
+func infer(m *Model, descriptors []*descriptor, loadLinked map[string]bool) {
+	indexDefines(m, loadLinked)
 	envs := findEnvironments(m)
 	inferCollections(m, envs)
 	inferInheritedCollections(m, envs)
