@@ -49,6 +49,9 @@ type deployState struct {
 	applyOpen       *ui.Signal[bool]
 	applyHome       bool              // 确认后仅应用 Home
 	applySem        []config.SemEntry // 打开确认框时算好的语义摘要
+	// editHistoryExpanded 控制编辑历史卡片是否展开全部快照：默认折叠只显示
+	// 最近 5 条，让下方「已部署世代」首屏可见。
+	editHistoryExpanded *ui.Signal[bool]
 }
 
 func newDeployState() deployState {
@@ -60,6 +63,8 @@ func newDeployState() deployState {
 		splitPct:     ui.NewSignal(0.5),
 		restoreOpen:  ui.NewSignal(false),
 		applyOpen:    ui.NewSignal(false),
+
+		editHistoryExpanded: ui.NewSignal(false),
 	}
 }
 
@@ -213,11 +218,21 @@ func (s *Shell) tabCurrent() {
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 				s.issuesCard()
+				s.deployIntentBanner(ov)
 				card("", "", func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(20)).Children(func() {
 						ui.Column().Style(style.Gap(4)).Children(func() {
-							ui.Text(locales.SystemGeneration(ov.SystemNumber)).Style(style.FontSize(26), style.FontWeight(style.Bold))
-							ui.Text(ov.SystemTime.Format("2006-01-02 15:04")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+							// 没读到世代时标题与时间都说清状态，不让用户看到「第 0 代」与 0001 年。
+							title := locales.SystemGeneration(ov.SystemNumber)
+							if ov.SystemNumber == 0 {
+								title = "尚未部署系统世代"
+							}
+							ui.Text(title).Style(style.FontSize(26), style.FontWeight(style.Bold))
+							timeText := ov.SystemTime.Format("2006-01-02 15:04")
+							if ov.SystemTime.IsZero() {
+								timeText = "尚未检测到已部署世代时间"
+							}
+							ui.Text(timeText).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 							if ov.SystemLabel != "" {
 								ui.Text(ov.SystemLabel).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 							}
@@ -233,16 +248,28 @@ func (s *Shell) tabCurrent() {
 							})
 						})
 					})
+					if ov.PendingCount > 0 {
+						s.pendingPreview()
+					}
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
 					lockNote := ""
 					if ov.ChannelLocked != "" {
 						lockNote = locales.ChannelLockedIn(ov.ChannelLocked)
 					}
-					statTile(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote)
-					statTile(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote())
-					statTile(iconFiles(), locales.TileRepo(), orDefault(ov.RepoBranch, "—"), locales.RepoState(ov.Uncommitted))
-					statTile(iconLock(), locales.TileElevation(), locales.ElevationName(s.src.Settings().Elevation), "polkit 优先，失败时密码框")
+					statTileClickable(iconGit(), locales.TileChannels(), orDefault(ov.ChannelCurrent, "…"), lockNote, func() {
+						s.navigateTo("/deploy/channels")
+					})
+					statTileClickable(iconDisk(), locales.TileStore(), bytesString(ov.FreeBytes), locales.TileStoreNote(), func() {
+						s.navigateTo("/deploy/maintenance")
+					})
+					statTileClickable(iconFiles(), locales.TileRepo(), orDefault(ov.RepoBranch, "—"), locales.RepoState(ov.Uncommitted), func() {
+						s.navigateTo("/config/files")
+					})
+					elevation := s.src.Settings().Elevation
+					statTileClickable(iconLock(), locales.TileElevation(), locales.ElevationName(elevation), elevationNote(elevation), func() {
+						s.navigateTo("/settings")
+					})
 				})
 				if len(ov.Jobs) == 0 {
 					card(locales.SectionRecentJobs(), "", func() { desc(locales.NoJobs()) })
@@ -275,6 +302,67 @@ func (s *Shell) tabCurrent() {
 			})
 		})
 	})
+}
+
+// deployIntentBanner 按仓库健康度挑出最重要的一条下一步引导，放在 Hero 卡
+// 上方：频道锁漂移最急，其次是已生效但未提交的改动；一切就绪时只给一行
+// 克制的快捷意图（添加软件、管理服务、检查频道）。
+func (s *Shell) deployIntentBanner(ov Overview) {
+	switch {
+	case ov.GuixRevisionDiffers:
+		inlineBanner("warn", "频道锁与运行世代不一致", "当前运行世代与 channel.lock 提交不一致，搜索目录以锁定版本为准。", "前往频道页", func() {
+			s.navigateTo("/deploy/channels")
+		}, nil)
+	case ov.Uncommitted > 0 && ov.PendingCount == 0:
+		inlineBanner("accent", "有未提交的配置改动", "配置已生效到系统，但有 "+itoa(ov.Uncommitted)+" 个文件尚未保存到 Git 历史。", "去暂存并提交", func() {
+			s.navigateTo("/config/files")
+		}, nil)
+	case ov.PendingCount == 0 && ov.Uncommitted == 0:
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(2), style.Padding(0, 4)).Children(func() {
+			ui.Text("配置已全部应用并保存").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Padding(0, 8, 0, 4))
+			iconTextButton(iconBox, "添加软件", func() { s.navigateTo("/config/software") })
+			iconTextButton(iconServer, "管理服务", func() { s.navigateTo("/config/services") })
+			iconTextButton(iconRadio, "检查频道", func() { s.navigateTo("/deploy/channels") })
+		})
+	}
+}
+
+// pendingPreview 在 Hero 卡内嵌入本次应用的语义变更摘要：System 与 Home
+// 两层的条目合并后最多 4 条，经 semCache 只在文本变化时重算；用户不跳转
+// 就能判断这次部署改了什么，完整差异在文件页。
+func (s *Shell) pendingPreview() {
+	pending := s.src.Pending()
+	var entries []config.SemEntry
+	for _, layer := range []struct {
+		scope string
+		pair  deploy.Comparison
+	}{{"system", pending.System}, {"home", pending.Home}} {
+		if layer.pair.New.Text != "" {
+			entries = append(entries, semCacheOf(&s.semCache, layer.scope, layer.pair.Old.Text, layer.pair.New.Text)...)
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palSurfaceContainerLow), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Text("本次应用将更改").Style(style.FontSize(13), style.FontWeight(style.Semibold))
+			textButton("查看完整差异").OnClick(func() { s.navigateTo("/config/files") })
+		})
+		semSummaryLines(entries, 4)
+	})
+}
+
+// elevationNote 用一句话解释当前提权方式的工作方式。
+func elevationNote(mode string) string {
+	switch mode {
+	case "polkit":
+		return "仅使用桌面 polkit 认证"
+	case "password":
+		return "始终使用密码对话框"
+	default:
+		return "polkit 优先，不可用时切换密码框"
+	}
 }
 
 // issuesCard 列出模型加载时发现的问题（坏说明书、gitignore 建议等）。
@@ -370,24 +458,33 @@ func (s *Shell) tabHistory() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(sectionGap)).Children(func() {
 			s.editHistoryCard()
 			card("已部署世代", locales.HistoryHint(), func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
-					ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
-						s.deploy.clearHistorySelection()
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+						ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
+							s.deploy.clearHistorySelection()
+						})
+						ui.Row().Style(style.Grow(1))
+						// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建；
+						// 禁用时 Tooltip 说明激活条件。
+						ui.Dynamic(func() {
+							_ = s.deploy.rev.Get()
+							_ = s.srcRev.Get()
+							layer := s.historyLayer()
+							rows := s.src.History(layer)
+							tonalButton(locales.ActionCompare()).Tooltip("勾选 2 个世代后可对比配置与频道差异").Disabled(len(s.deploy.selected) != 2).OnClick(func() {
+								s.compare(layer)
+							})
+							canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
+							tonalButton(locales.ActionRollback()).Tooltip("勾选 1 个非当前运行的世代后可回滚").Disabled(!canSwitch).OnClick(func() {
+								s.rollback(layer, s.deploy.selected[0])
+							})
+						})
 					})
-					ui.Row().Style(style.Grow(1))
-					// 两个按钮的可用性只看选中项与当前层：随 rev 与 srcRev 重建。
+					// 勾选提示随选中项重建，说明此刻能做什么。
 					ui.Dynamic(func() {
 						_ = s.deploy.rev.Get()
 						_ = s.srcRev.Get()
-						layer := s.historyLayer()
-						rows := s.src.History(layer)
-						tonalButton(locales.ActionCompare()).Disabled(len(s.deploy.selected) != 2).OnClick(func() {
-							s.compare(layer)
-						})
-						canSwitch := len(s.deploy.selected) == 1 && slices.ContainsFunc(rows, func(row HistoryRow) bool { return row.Number == s.deploy.selected[0] && !row.Current })
-						tonalButton(locales.ActionRollback()).Disabled(!canSwitch).OnClick(func() {
-							s.rollback(layer, s.deploy.selected[0])
-						})
+						ui.Text(generationSelectionHint(s.deploy.selected, s.src.History(s.historyLayer()))).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
 					})
 				})
 				// 表格与对比区随数据源、选中项与层重建；行里的勾选框绑的是
@@ -397,7 +494,7 @@ func (s *Shell) tabHistory() {
 					_ = s.deploy.rev.Get()
 					rows := s.src.History(s.historyLayer())
 					if len(rows) == 0 {
-						emptyState(iconClock(), locales.NoGenerations(), "")
+						emptyStateAction(iconClock(), locales.NoGenerations(), "部署后这里会列出每个世代，可回滚或对比。", "前往应用部署", func() { s.navigateTo("/deploy") }, "", nil)
 						return
 					}
 					cols := []ui.TableColumn{{Title: locales.ColNumber(), Width: 140}, {Title: locales.ColTime(), Width: 190}, {Title: locales.ColLabel(), Width: 260}, {Title: locales.ColChannels()}}
@@ -433,12 +530,34 @@ func (s *Shell) tabHistory() {
 	})
 }
 
-// editHistoryCard 是编辑历史区：快照链逐条列出，每条可恢复。
-// 恢复走确认框；恢复本身入链，误恢复可以再恢复回来。
+// generationSelectionHint 按当前勾选的世代说明此刻能做什么：回滚要恰好
+// 一个非当前代，对比要两个；当前运行代不可回滚。
+func generationSelectionHint(selected []int, rows []HistoryRow) string {
+	switch len(selected) {
+	case 0:
+		return "勾选 1 个历史世代可回滚，勾选 2 个世代可对比配置差异"
+	case 1:
+		if slices.ContainsFunc(rows, func(r HistoryRow) bool { return r.Number == selected[0] && r.Current }) {
+			return "当前运行世代不可回滚，再勾选 1 个世代即可对比"
+		}
+		return "已选世代 #" + itoa(selected[0]) + "：可点击回滚，或再勾选 1 个世代对比"
+	default:
+		return "已选世代 #" + itoa(selected[0]) + " 与 #" + itoa(selected[1]) + "：点击「对比」查看配置与频道差异"
+	}
+}
+
+// editHistoryCollapsed 是编辑历史卡片默认展开的快照条数：再多就把
+// 下方的「已部署世代」挤出首屏，其余收进「展开全部」。
+const editHistoryCollapsed = 5
+
+// editHistoryCard 是编辑历史区：快照链逐条列出，默认只显示最近几条，
+// 卡片底部可展开全部。恢复走 restoreDirectOrConfirm：有快照链时直接
+// 恢复并给撤销 Toast（恢复自身入链，误恢复可再恢复），否则确认框。
 func (s *Shell) editHistoryCard() {
 	ui.Dynamic(func() {
 		_ = s.srcRev.Get()
 		_ = s.deploy.rev.Get()
+		expanded := s.deploy.editHistoryExpanded.Get()
 		snaps, err := s.src.Snapshots()
 		if err != nil {
 			card(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
@@ -457,29 +576,38 @@ func (s *Shell) editHistoryCard() {
 		}
 		if len(snaps) == 0 {
 			card(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
-				desc(locales.NoEditHistoryHint())
+				emptyStateAction(iconUndo(), locales.NoEditHistoryHint(), "每次在界面上的可视化编辑都会自动记录一条可回溯快照，可随时恢复到任意一版。", "", nil, "", nil)
 			})
 			return
 		}
-		const shown = 50
-		count := min(len(snaps), shown)
+		foldable := len(snaps) > editHistoryCollapsed
+		count := len(snaps)
+		if !expanded {
+			count = min(count, editHistoryCollapsed)
+		}
 		listCard(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
 			for i := 0; i < count; i++ {
 				sn := snaps[i]
-				hash := sn.Hash
-				listRow(i == count-1, func() {
+				// 有折叠按钮时每行都画分隔线，按钮自成一行。
+				listRow(i == count-1 && !foldable, func() {
 					ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Width(90), style.NoShrink(true))
 					ui.Text(sn.Subject).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					tonalButton(locales.ActionRestore()).OnClick(func() {
-						s.deploy.restoreHash = hash
-						s.deploy.restoreOpen.Set(true)
+						s.restoreDirectOrConfirm(sn.Hash, sn.Subject)
 					})
 				})
 			}
+			if foldable {
+				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
+				ui.Row().Style(style.Width(style.Fill), style.Padding(6, 8), style.Align(style.Center)).Children(func() {
+					if expanded {
+						textButton("收起快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(false) })
+					} else {
+						textButton("展开全部 " + itoa(len(snaps)) + " 条快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(true) })
+					}
+				})
+			}
 		})
-		if len(snaps) > shown {
-			desc(itoa(len(snaps)-shown) + " 条更早的记录未显示")
-		}
 	})
 }
 
@@ -501,19 +629,27 @@ func (s *Shell) channelDirectory() {
 			})
 		})
 		// 命中列表随 rev（搜索落地）与 srcRev（频道装配）重建；查询框在上面，
-		// 不参与重建，输入不丢。
+		// 不参与重建，输入不丢。加载、失败与空命中各有确定性的文案与动作。
 		ui.Dynamic(func() {
 			_ = s.deploy.rev.Get()
 			_ = s.srcRev.Get()
-			if state.busy.Get() || state.submitted == "" || state.submitted != strings.TrimSpace(state.query.Get()) {
+			if state.busy.Get() {
+				desc("正在检索在线频道「" + state.submitted + "」…")
+				return
+			}
+			if state.submitted == "" || state.submitted != strings.TrimSpace(state.query.Get()) {
 				return
 			}
 			if state.err != nil {
-				desc(state.err.Error())
+				inlineBanner("danger", "在线频道检索失败", state.err.Error(), "重试", func() { s.searchChannels() }, nil)
 				return
 			}
 			if len(state.matches) == 0 {
-				desc(locales.ChannelSearchEmpty())
+				emptyStateAction(iconRadio(), "未找到匹配的社区频道", "尝试更短的关键词，或清空搜索重新输入。", "清空搜索", func() {
+					state.query.Set("")
+					state.submitted = ""
+					s.deploy.touch()
+				}, "", nil)
 				return
 			}
 			for _, hit := range state.matches {
@@ -563,6 +699,17 @@ func (s *Shell) searchChannels() {
 func (s *Shell) tabChannels() {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			// 锁定提交与已部署提交脱节的频道让目录搜索与部署看到不同版本：
+			// 横条随数据源版本重建，只在此刻给出现成的「锁定」动作。
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				for _, r := range s.src.Channels() {
+					if r.Locked != "" && r.Locked != r.Commit {
+						inlineBanner("warn", "频道锁与当前部署不一致", "部分频道锁定提交与当前部署不一致，目录搜索以锁定版本为准。", "锁定当前频道", func() { s.lockChannels() }, nil)
+						return
+					}
+				}
+			})
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				filledButton(locales.ActionPull()).OnClick(func() {
 					s.pull()
@@ -660,6 +807,7 @@ func (s *Shell) tabMaintenance() {
 							s.gc()
 						})
 					})
+					desc("需要管理员认证；只回收不再被任何世代引用的构建产物，不改配置文件，不进快照链。")
 				})
 			})
 			card(locales.SectionGenerations(), locales.PruneHint(), func() {
@@ -671,6 +819,7 @@ func (s *Shell) tabMaintenance() {
 						s.locateUpdate()
 					})
 				})
+				desc("修剪需要管理员认证，删除早于 30 天的系统世代；被删世代不能再回滚，但配置仓库与编辑历史不受影响。")
 			})
 			card(locales.SectionFormat(), locales.FormatHint(), func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
@@ -678,6 +827,7 @@ func (s *Shell) tabMaintenance() {
 						s.formatAllOpen.Set(true)
 					})
 				})
+				desc("不需要管理员权限；每个重写的文件都进快照链，可在编辑历史里逐个恢复。")
 			})
 			ui.Column().Style(style.Height(pagePadding))
 		})
