@@ -80,6 +80,23 @@
 ;;; 解包 Go 模块、编译主程序与助手、安装 policy/desktop/图标、包 wrapper。
 (define %phases
   #~(modify-phases %standard-phases
+      ;; 标准 check 阶段在只读的 /homeless-shelter 下跑，而 deploy 的作业日志与
+      ;; priv 的会话测试都要在 HOME 下建目录。测试跑在构建目录里。
+      (add-before 'check 'writable-home
+        (lambda _
+          (setenv "HOME" (getcwd))))
+      ;; 沙箱里没有 /bin/sh：两类测试在运行时写夹具脚本并 fork/exec，shebang 改成
+      ;; 包输入的 sh，否则报 ENOENT。只改这两份源码：其它测试只是写文件不执行，
+      ;; 改到它们会连产物里的 shebang 预期值一起改掉。
+      (add-before 'check 'shebang-for-sandbox
+        (lambda* (#:key inputs import-path #:allow-other-keys)
+          (let ((sh (search-input-file inputs "/bin/sh"))
+                (src (string-append "src/" import-path "/")))
+            (for-each (lambda (file)
+                        (substitute* file
+                          (("#!/bin/sh") (string-append "#!" sh))))
+                      (list (string-append src "internal/deploy/runner_test.go")
+                            (string-append src "internal/priv/session_test.go"))))))
       (add-before 'build 'unpack-go-modules
         (lambda _
           ;; 真实文件解包到 $GOPATH/src/<模块路径>，供 GOPATH 模式编译。
@@ -132,6 +149,9 @@
                  (helper (string-append bin "/guix-center-helper"))
                  (resources (string-append (getenv "GOPATH") "/src/"
                                            import-path "/resources"))
+                 ;; desktop 与 polkit 模板是打包输入，不随应用发布，所以不在 resources。
+                 (packaging (string-append (getenv "GOPATH") "/src/"
+                                           import-path "/packaging"))
                  (policy
                   "/io.github.shinebreaker.guixcenter.privileged.policy")
                  (desktop "/guix-center.desktop")
@@ -154,7 +174,7 @@
             ;; polkit 动作：pkexec 只放行 exec.path 指向的程序，所以写助手的真实路径。
             (let ((actions (string-append share "/polkit-1/actions")))
               (mkdir-p actions)
-              (copy-file (string-append resources policy)
+              (copy-file (string-append packaging policy)
                          (string-append actions policy))
               (substitute* (string-append actions policy)
                 (("@HELPER@" _)
@@ -163,7 +183,7 @@
               (let ((entry (string-append share
                                           "/applications/guix-center.desktop")))
                 (mkdir-p (dirname entry))
-                (copy-file (string-append resources desktop) entry)
+                (copy-file (string-append packaging desktop) entry)
                 (substitute* entry
                   (("^Exec=guix-center$" _)
                    (string-append "Exec=" app))))
