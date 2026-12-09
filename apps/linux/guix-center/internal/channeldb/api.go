@@ -116,16 +116,20 @@ type ServiceField struct {
 	Doc        string `json:"doc,omitempty"`
 }
 
-// Service is one service configuration of a channel. Name is the
-// configuration name without "-configuration" and ConfigType keeps the
-// full name; the matching service type is Name + "-service-type", the
-// same convention as catalog.ConfigurationType.
+// Service is one service configuration or extension service type of a channel.
+// For record-backed services, Name is the configuration name without
+// "-configuration" and ConfigType keeps the full record constructor name.
+// For extension-only service types (such as etc-service-type or
+// home-files-service-type) that have no *-configuration record, Extension is
+// true and ConfigType is empty.
 type Service struct {
-	Name       string         `json:"name"`
-	ConfigType string         `json:"config_type"`
-	Module     string         `json:"module"`
-	Channel    string         `json:"channel"`
-	Fields     []ServiceField `json:"fields,omitempty"`
+	Name        string         `json:"name"`
+	ConfigType  string         `json:"config_type,omitempty"`
+	Module      string         `json:"module"`
+	Channel     string         `json:"channel"`
+	Description string         `json:"description,omitempty"`
+	Extension   bool           `json:"extension,omitempty"`
+	Fields      []ServiceField `json:"fields,omitempty"`
 }
 
 // FileStamp records how a source file contributed to an index. It lets
@@ -145,6 +149,7 @@ type FileStamp struct {
 
 // Index is the index of one channel at one commit.
 type Index struct {
+	Version  int         `json:"version,omitempty"`
 	Channel  string      `json:"channel"`
 	URL      string      `json:"url"`
 	Commit   string      `json:"commit"`
