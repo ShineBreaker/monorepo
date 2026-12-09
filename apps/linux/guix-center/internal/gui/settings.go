@@ -46,12 +46,24 @@ func (s *Shell) pageSettings() {
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavSettings(), "管理配置仓库路径、特权认证、部署管线与界面外观。", nil)
+			pageHeader(locales.NavSettings(), "管理配置仓库路径、特权认证、部署管线与界面外观。", func() {
+				chip("修改即时生效", "")
+				if s.src.Overview().RepoPath != "" {
+					iconTextButton(iconFiles, "浏览仓库文件", func() { s.navigateTo("/config/files") })
+				}
+			})
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				if s.lastErr != nil {
+					inlineBanner("danger", "设置或仓库操作失败", s.lastErr.Error(), "", nil, func() { s.setPageErr(nil) })
+				}
+			})
 			prefGroup(locales.SectionRepo(), func() {
 				prefRow(true, locales.FieldRepoPath(), locales.SectionRepoHint(), func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 						ti := ui.TextInput(repoPath)
 						ti.Placeholder("包含 config.scm 的配置目录路径…")
+						ti.OnSubmit(func() { s.openRepo() })
 						ti.Style(style.Grow(1), style.MinWidth(0)).OnChange(func() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = repoPath.Peek(); return cur })
 						})
@@ -104,7 +116,9 @@ func (s *Shell) pageSettings() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						ui.Switch(autoFmt, "").OnChange(func() {
-							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
+							if s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur }) {
+								s.toastInfo("已保存设置", "自动格式化："+boolStatusText(autoFmt.Peek()))
+							}
 						})
 					})
 				})
@@ -173,12 +187,15 @@ type SettingsWriter interface {
 	UpdateSettings(mutate func(st app.Settings) app.Settings) error
 }
 
-func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) {
+func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) bool {
 	if w, ok := s.src.(SettingsWriter); ok {
 		if err := w.UpdateSettings(mutate); err != nil {
 			s.setPageErr(err)
+			return false
 		}
+		return true
 	}
+	return false
 }
 
 // browseDirectory publishes the dialog result on its originating window.
@@ -226,11 +243,15 @@ func (s *Shell) setElevation(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st })
+	if s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st }) {
+		s.toastInfo("已保存设置", "特权认证："+locales.ElevationName(key))
+	}
 }
 
 func (s *Shell) setLandingWithoutAsk(b bool) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st })
+	if s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st }) {
+		s.toastInfo("已保存设置", "启动直达上次页面："+boolStatusText(b))
+	}
 }
 
 func (s *Shell) setKeepGenerations(n int) {
@@ -248,7 +269,9 @@ func (s *Shell) setAppearance(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st })
+	if s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st }) {
+		s.toastInfo("已保存设置", "界面外观："+locales.AppearanceName(key))
+	}
 	if s.themes != nil {
 		s.themes.SetMode(key)
 	}
@@ -259,7 +282,9 @@ func (s *Shell) setLanguage(name string) {
 	if name == "English" {
 		lang = "en"
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st })
+	if s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st }) {
+		s.toastInfo("已保存设置", "界面语言："+name)
+	}
 }
 
 // pageFirstRun is the onboarding page shown while no repository is open:
@@ -282,6 +307,7 @@ func (s *Shell) pageFirstRun() {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Stretch)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					card(locales.FirstRunOpen(), locales.FirstRunOpenHint(), func() {
+						chip("推荐 · 已有配置", "accent")
 						desc("推荐给已有 Guix System 的用户：先复制 /etc/config.scm 到个人目录，再打开该目录进行可视化管理。")
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
 							ui.Show(func() bool { return repoPath.Get() != "" }, func() {
@@ -303,6 +329,7 @@ func (s *Shell) pageFirstRun() {
 				})
 				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					card(locales.FirstRunCreate(), locales.FirstRunCreateHint(), func() {
+						chip("快速体验 · 示例模板", "")
 						desc("适合初次了解目录结构：生成示例 config.scm 与 apply.scm。示例仅作参考，请核对本机磁盘与引导后再部署。")
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
 							ui.Text(func() string {
@@ -327,10 +354,7 @@ func (s *Shell) pageFirstRun() {
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				if s.lastErr != nil {
-					ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palErrorContainer), style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Icon(iconAlert()).Style(style.Width(15), style.Height(15), style.TextColor(palOnErrorContainer))
-						ui.Text(s.lastErr.Error()).Style(style.FontSize(12), style.TextColor(palOnErrorContainer), style.Grow(1))
-					})
+					inlineBanner("danger", "未能打开或创建仓库", s.lastErr.Error(), "", nil, func() { s.setPageErr(nil) })
 				}
 			})
 			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {

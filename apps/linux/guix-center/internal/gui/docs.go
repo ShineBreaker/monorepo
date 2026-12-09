@@ -482,14 +482,18 @@ func (s *Shell) docDrawer() {
 						iconTextButton(iconGlobe, langLabel, func() { s.toggleDocLang() })
 					}
 				}
-				iconTextButton(iconExternal, "展开", func() {
-					s.docs.drawerOpen.Set(false)
-					s.router.Push("/docs")
-				})
+				kbdBadge("F1")
 				iconTextButton(iconClose, "关闭", func() {
 					s.docs.drawerOpen.Set(false)
 				})
 			})
+			if s.docs.lib == nil || !s.docs.lib.Available() {
+				emptyStateAction(iconBook(), "未检测到本地 GNU Info 手册文件",
+					"离线手册通常随 guix 包一同安装在 /run/current-system/profile/share/info。",
+					"前往设置", func() { s.docs.drawerOpen.Set(false); s.navigateTo("/settings") },
+					"", nil)
+				return
+			}
 			if node == nil {
 				emptyState(iconBook(), "未找到本地 Guix 手册", "请确认已安装 GNU Guix 或配置 INFOPATH。")
 				return
@@ -513,6 +517,19 @@ func (s *Shell) docDrawer() {
 					s.docSubMenuCards(node, true)
 					s.docPrevNextBar(node, true)
 				})
+			})
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 14), style.Align(style.Center), style.Gap(8), style.BorderWidth(1, 0, 0, 0), style.BorderColor(palOutlineVariant)).Children(func() {
+			ui.Text(func() string {
+				_ = s.docs.rev.Get()
+				if s.docs.node == nil {
+					return ""
+				}
+				return s.docs.node.Title
+			}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			iconTextButton(iconExternal, "在完整手册中阅读", func() {
+				s.docs.drawerOpen.Set(false)
+				s.navigateTo("/docs")
 			})
 		})
 	})
@@ -546,7 +563,10 @@ func (s *Shell) pageDocs() {
 		})
 
 		if s.docs.lib == nil || !s.docs.lib.Available() {
-			emptyState(iconBook(), "未检测到本地 Guix Info 手册", "Guix System 默认会在 ~/.config/guix/current/share/info 与 /run/current-system/profile/share/info 提供完整离线手册。")
+			emptyStateAction(iconBook(), "未检测到本地 GNU Info 手册文件",
+				"离线手册通常随 guix 包一同安装在 /run/current-system/profile/share/info，也可通过 INFOPATH 指定其他目录。",
+				"前往设置", func() { s.navigateTo("/settings") },
+				"", nil)
 			return
 		}
 
@@ -556,7 +576,7 @@ func (s *Shell) pageDocs() {
 			ti.Placeholder("搜索 Guix 概念、Scheme 符号、服务或命令（例如 openssh-service-type、file-system、频道、回滚）…")
 			ti.Style(style.Grow(1), style.MinWidth(0))
 			ui.Show(func() bool { return strings.TrimSpace(s.docs.query.Get()) != "" }, func() {
-				textButton("清除").OnClick(func() {
+				textButton("清空").OnClick(func() {
 					s.docs.query.Set("")
 				})
 			})
@@ -625,9 +645,24 @@ func (s *Shell) docSearchResultsPanel() {
 		}
 		hits := s.docs.lib.Search(lang, q, 12)
 		if len(hits) == 0 {
-			card("搜索结果", "", func() {
-				desc("没有找到与 “" + q + "” 相关的章节或符号，可尝试英文术语或更短的关键词。")
-			})
+			manual := s.docs.manual.Get()
+			if manual == "" {
+				manual = s.docs.current.Manual
+			}
+			if manual == "" {
+				manual = guixdoc.ManualGuix
+			}
+			if lang == guixdoc.LangZhCN && s.docs.lib.HasManual(manual, guixdoc.LangEn) {
+				emptyStateAction(iconSearch(), "没有找到匹配的章节或符号",
+					"“"+q+"” 在当前中文手册中没有命中。许多 Guix Scheme 符号与术语只在英文原版中完整收录。",
+					"切换英文手册重试", func() { s.toggleDocLang() },
+					"清空搜索", func() { s.docs.query.Set("") })
+			} else {
+				emptyStateAction(iconSearch(), "没有找到匹配的章节或符号",
+					"“"+q+"” 没有命中章节标题、索引或正文，可换更短的关键词。",
+					"清空搜索", func() { s.docs.query.Set("") },
+					"返回目录总览", func() { s.loadDocTarget(docTarget{Manual: manual, Lang: lang, Node: "Top"}, true) })
+			}
 			return
 		}
 		listCard("搜索结果（"+itoa(len(hits))+" 条）", "", func() {
