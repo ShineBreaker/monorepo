@@ -947,3 +947,34 @@ func TestSimpleLocalFilePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanSimpleServiceRejectsReplica(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir+"/config.scm", `(use-modules (gnu))
+(define %console-services
+  (map (lambda (tty)
+         (service kmscon-service-type
+                  (kmscon-configuration (virtual-terminal tty))))
+       '("tty2" "tty3")))
+(operating-system
+  (host-name "box")
+  (services %console-services))
+`)
+	repo, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.PlanSimpleService("config.scm#%console-services", SimpleServiceSpec{
+		Kind:           SimpleActivation,
+		Layer:          System,
+		Name:           "probe",
+		ActivationBody: "(mkdir-p \"/tmp/x\")",
+	})
+	if !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Fatalf("replica target err = %v, want ErrUnsupportedShape", err)
+	}
+}

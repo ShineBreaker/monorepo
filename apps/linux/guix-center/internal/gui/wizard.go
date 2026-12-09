@@ -198,7 +198,7 @@ func (s *Shell) openServiceWizard(kind config.SimpleServiceKind, layer string) {
 func (s *Shell) wizardCollections(layer string) []Collection {
 	var all, matched []Collection
 	for _, col := range s.src.Collections() {
-		if col.Kind != "services" || col.Modify != nil {
+		if col.Kind != "services" || col.Modify != nil || col.Replica != nil {
 			continue
 		}
 		all = append(all, col)

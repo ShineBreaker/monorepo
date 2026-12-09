@@ -797,6 +797,9 @@ func (m *Model) simpleTarget(collID string) (*Collection, error) {
 	if c.Kind != Services {
 		return nil, fmt.Errorf("%s 不是服务集合: %w", id, errs.ErrUnsupportedShape)
 	}
+	if c.Replica != nil || c.Modify != nil {
+		return nil, fmt.Errorf("%s 是循环模板或 modify-services 集合，不能直接插入服务条目: %w", id, errs.ErrUnsupportedShape)
+	}
 	if c.Node == nil {
 		return nil, fmt.Errorf("%s 没有可编辑的列表: %w", id, errs.ErrUnsupportedShape)
 	}
