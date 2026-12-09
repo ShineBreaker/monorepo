@@ -72,6 +72,11 @@ type Client struct {
 	http    *http.Client
 	cache   Cache
 	timeout time.Duration
+
+	// retries 是网络重试预算的读取器，nil 时不重试。应用把它接到设置的
+	// NetworkRetries，与部署共享同一条预算。backoff 供测试注入。
+	retries func() int
+	backoff func(attempt int) time.Duration
 }
 
 // Cache keeps answers for a day. The zero value is a disk cache under
@@ -101,6 +106,14 @@ func (c *Client) SearchServices(ctx context.Context, query string, page, limit i
 // SearchChannels is SearchPackages for channels.
 func (c *Client) SearchChannels(ctx context.Context, query string, page, limit int) (Page[Channel], error) {
 	return searchChannels(c, ctx, query, page, limit)
+}
+
+// SetRetries connects the network retry budget: retries is read fresh on
+// every request, so a settings change applies without rebuilding the
+// client. nil disables retrying. backoff overrides the wait between
+// attempts, for tests; nil uses the built-in short backoff.
+func (c *Client) SetRetries(retries func() int, backoff func(attempt int) time.Duration) {
+	setRetries(c, retries, backoff)
 }
 
 // StripTexinfo removes the Texinfo marks of a description: @code{…},

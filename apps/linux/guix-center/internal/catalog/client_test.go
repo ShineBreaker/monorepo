@@ -260,3 +260,83 @@ func TestNewDefaults(t *testing.T) {
 		t.Errorf("http timeout = %v", c.http.Timeout)
 	}
 }
+
+// 传输错误重试：前两次连接失败，第三次成功；Retries=2 预算内拿下。
+func TestGetRetriesTransportError(t *testing.T) {
+	data := readTestdata(t, "packages.json")
+	var calls atomic.Int32
+	c := New("https://example.test/api", nil, time.Second)
+	c.SetRetries(func() int { return 2 }, func(int) time.Duration { return 0 })
+	c.http.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if calls.Add(1) < 3 {
+			return nil, errors.New("connection refused")
+		}
+		return okResponse(data), nil
+	})
+	page, err := c.SearchPackages(context.Background(), "ripgrep", 1, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 3 {
+		t.Errorf("calls = %d, want 3", calls.Load())
+	}
+	if len(page.Items) != 2 {
+		t.Errorf("items = %d, want 2", len(page.Items))
+	}
+}
+
+// 5xx 重试，4xx 一次即终，预算耗尽报错。
+func TestGetRetryClassification(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    int
+		transport error
+		wantCalls int32
+	}{
+		{"500 重试耗尽", 500, nil, 3},
+		{"429 重试耗尽", 429, nil, 3},
+		{"404 不重试", 404, nil, 1},
+		{"传输错误耗尽", 0, errors.New("reset"), 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var calls atomic.Int32
+			client := New("https://example.test/api", nil, time.Second)
+			client.SetRetries(func() int { return 2 }, func(int) time.Duration { return 0 })
+			client.http.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				if c.transport != nil {
+					return nil, c.transport
+				}
+				return &http.Response{StatusCode: c.status, Status: "x", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: r}, nil
+			})
+			if _, err := client.SearchPackages(context.Background(), "ripgrep", 1, 2); err == nil {
+				t.Fatal("失败场景应当报错")
+			}
+			if calls.Load() != c.wantCalls {
+				t.Errorf("calls = %d, want %d", calls.Load(), c.wantCalls)
+			}
+		})
+	}
+}
+
+// Retries=0 不重试；未接线（nil）也不重试。
+func TestGetZeroRetries(t *testing.T) {
+	for _, name := range []string{"显式零", "未接线"} {
+		var calls atomic.Int32
+		c := New("https://example.test/api", nil, time.Second)
+		if name == "显式零" {
+			c.SetRetries(func() int { return 0 }, func(int) time.Duration { return 0 })
+		}
+		c.http.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			calls.Add(1)
+			return nil, errors.New("connection refused")
+		})
+		if _, err := c.SearchPackages(context.Background(), "ripgrep", 1, 2); err == nil {
+			t.Fatalf("%s: 失败场景应当报错", name)
+		}
+		if calls.Load() != 1 {
+			t.Errorf("%s: calls = %d, want 1", name, calls.Load())
+		}
+	}
+}
