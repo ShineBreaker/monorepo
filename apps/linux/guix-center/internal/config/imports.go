@@ -107,30 +107,70 @@ func inferImports(m *Model) {
 	}
 }
 
+// ensureUseModules makes module's bindings importable in src. target is
+// the byte offset of the form the import is for; a negative target means
+// no anchoring form (the EnsureFileModules path), the import lands at
+// the file head and the scan covers the whole file. An empty bindings
+// list means the whole module is needed, so a filtered import of it
+// cannot satisfy the request. Only the forms before the anchoring form
+// count as existing imports when there is one, replicating the
+// service-collection behavior.
 func ensureUseModules(src []byte, target int, module, bindings []string) ([]byte, error) {
 	parsed, err := sexp.Parse(src)
 	if err != nil {
 		return nil, err
 	}
-	var full, short *sexp.Node
-	missing := slices.Clone(bindings)
-	restricted := false
+	children := parsed.Root.Children
+	limit := len(children)
 	pos := -1
-	for _, form := range parsed.Root.Children {
-		if form.Start > target {
-			break
+	if target >= 0 {
+		limit = 0
+		for limit < len(children) && children[limit].End <= target {
+			limit++
 		}
-		if form.End > target {
+		for _, form := range children {
+			if form.Start > target {
+				break
+			}
+			if form.End > target {
+				if form.Kind == sexp.List {
+					pos = form.Start
+					docs := parsed.Root.LeadingComments(form, func(text string) bool { return !strings.HasPrefix(text, ";;;") })
+					if len(docs) > 0 {
+						pos = docs[0].Start
+					}
+				}
+				break
+			}
+		}
+		if pos < 0 {
+			return nil, fmt.Errorf("无法定位服务集合的导入位置: %w", errs.ErrUnsupportedShape)
+		}
+	} else {
+		// The file head: before the first form, above its doc comments,
+		// or offset 0 of an empty file.
+		for _, form := range children {
+			if form.Kind == sexp.Comment || form.Kind == sexp.Whitespace {
+				continue
+			}
+			pos = form.Start
 			if form.Kind == sexp.List {
-				pos = form.Start
 				docs := parsed.Root.LeadingComments(form, func(text string) bool { return !strings.HasPrefix(text, ";;;") })
 				if len(docs) > 0 {
 					pos = docs[0].Start
 				}
-
 			}
 			break
 		}
+		if pos < 0 {
+			pos = 0
+		}
+	}
+	var full, short *sexp.Node
+	missing := slices.Clone(bindings)
+	unrestricted := false
+	restricted := false
+	for _, form := range children[:limit] {
 		if full == nil && form.IsList("use-modules") {
 			full = form
 		}
@@ -138,23 +178,30 @@ func ensureUseModules(src []byte, target int, module, bindings []string) ([]byte
 			short = form
 		}
 		for _, ref := range importsOf(form) {
-			if slices.Equal(ref.path, module) {
-				restricted = true
-				missing = slices.DeleteFunc(missing, ref.provides)
+			if !slices.Equal(ref.path, module) {
+				continue
 			}
+			if len(ref.options) == 0 {
+				unrestricted = true
+				missing = nil
+				continue
+			}
+			restricted = true
+			missing = slices.DeleteFunc(missing, ref.provides)
 		}
 	}
-	if pos < 0 {
-		return nil, fmt.Errorf("无法定位服务集合的导入位置: %w", errs.ErrUnsupportedShape)
-	}
-	if len(missing) == 0 {
+	if len(bindings) == 0 {
+		if unrestricted {
+			return src, nil
+		}
+	} else if len(missing) == 0 {
 		return src, nil
 	}
-	if short != nil && !restricted {
+	if len(bindings) > 0 && short != nil && !restricted {
 		return insertModule(src, short, module[2], module), nil
 	}
 	arg := "(" + strings.Join(module, " ") + ")"
-	if restricted {
+	if len(bindings) > 0 && restricted {
 		arg = "(" + arg + " #:select (" + strings.Join(missing, " ") + "))"
 	}
 	if full != nil {
@@ -224,6 +271,54 @@ func importFiles(m *Model) []string {
 	return append(files, rest...)
 }
 
+// ensureFileModules imports every space-separated module path into file
+// through the same ensureUseModules pass the service collections use,
+// anchored at the file head. A module already imported (unrestricted)
+// and duplicate entries in the input collapse; a file needing no edit
+// yields nil changes.
 func (m *Model) ensureFileModules(file string, modules []string) ([]Change, error) {
-	return nil, errs.ErrNotImplemented
+	rel, err := cleanChangePath(file)
+	if err != nil {
+		return nil, err
+	}
+	f := m.Files[rel]
+	if f == nil || f.Src == nil {
+		return nil, fmt.Errorf("%s 未加载: %w", rel, errs.ErrNotFound)
+	}
+	data := f.Data
+	changed := false
+	seen := make(map[string]bool)
+	for _, module := range modules {
+		parts := strings.Fields(module)
+		if len(parts) == 0 {
+			return nil, fmt.Errorf("模块名 %q 无效: %w", module, errs.ErrValidation)
+		}
+		for _, part := range parts {
+			if !validSymbolToken(part) {
+				return nil, fmt.Errorf("模块名 %q 无效: %w", module, errs.ErrValidation)
+			}
+		}
+		key := strings.Join(parts, " ")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		updated, err := ensureUseModules(data, -1, parts, nil)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.Equal(updated, data) {
+			changed = true
+			data = updated
+		}
+	}
+	if !changed {
+		return nil, nil
+	}
+	summary := fmt.Sprintf("导入模块 %s", strings.Join(modules, "、"))
+	change, err := m.change(rel, data, summary, "imports")
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
 }

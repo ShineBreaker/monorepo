@@ -399,3 +399,103 @@ func TestLocateField(t *testing.T) {
 		})
 	}
 }
+
+// TestSnippetDefineNameShape covers the relaxed validation: procedure and
+// syntax defines are legal snippet shapes, illegal arities stay closed.
+func TestSnippetDefineNameShape(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"变量 define", "(define %x 1)", "%x"},
+		{"变量 define-public", "(define-public %x 1)", "%x"},
+		{"变量 define*", "(define* %x 1)", "%x"},
+		{"过程 define", "(define (f x) x)", "f"},
+		{"过程 define*", "(define* (f x #:key y) x)", "f"},
+		{"过程 define-public", "(define-public (f) 1)", "f"},
+		{"语法 define-syntax", "(define-syntax m (lambda (x) x))", "m"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SnippetDefineName(tc.text)
+			if err != nil {
+				t.Fatalf("SnippetDefineName(%q): %v", tc.text, err)
+			}
+			if got != tc.want {
+				t.Errorf("name = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	bad := []struct {
+		name string
+		text string
+	}{
+		{"空", ""},
+		{"非 define", "(use-modules (gnu))"},
+		{"多 form", "(define x 1) (define y 2)"},
+		{"变量无值", "(define x)"},
+		{"变量多值", "(define x 1 2)"},
+		{"过程无体", "(define (f x))"},
+		{"向量数据", "#(define x 1)"},
+	}
+	for _, tc := range bad {
+		t.Run("拒绝/"+tc.name, func(t *testing.T) {
+			if _, err := SnippetDefineName(tc.text); !errors.Is(err, errs.ErrValidation) {
+				t.Errorf("SnippetDefineName(%q) = %v, want ErrValidation", tc.text, err)
+			}
+		})
+	}
+}
+
+// TestReplaceSnippetProcedureDefine edits the procedure define of the
+// fixture file through its file#define id, and proves a variable define
+// rejects a procedure replacement while a procedure define accepts one.
+func TestReplaceSnippetProcedureDefine(t *testing.T) {
+	dir := snippetRepo(t)
+	m := mustLoad(t, dir)
+	helperID := snippetCustom + "#helper"
+
+	src, err := m.SourceSnippet(helperID)
+	if err != nil {
+		t.Fatalf("SourceSnippet: %v", err)
+	}
+	if !strings.Contains(src, ";; 单分号注释不算文档块。") == strings.Contains(src, "(define (helper x) (* x 2))") {
+		t.Logf("helper 片段: %q", src)
+	}
+	edited := strings.Replace(src, "(* x 2)", "(* x 3)", 1)
+	changes, err := m.ReplaceSnippet(helperID, edited)
+	if err != nil {
+		t.Fatalf("过程 define 替换: %v", err)
+	}
+	if len(changes) != 1 || !strings.Contains(string(changes[0].New), "(* x 3)") {
+		t.Fatalf("changes = %+v", changes)
+	}
+	after := loadAfterChanges(t, dir, changes)
+	got, err := after.SourceSnippet(helperID)
+	if err != nil {
+		t.Fatalf("round-trip: %v", err)
+	}
+	if got != edited {
+		t.Errorf("round-trip 不一致\n got: %q\nwant: %q", got, edited)
+	}
+
+	// 变量 define 拒绝被过程 define 覆盖；过程 define 接受同名过程替换。
+	pkgID := snippetCustom + "#my-pkg"
+	pkgSrc, err := m.SourceSnippet(pkgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitN(pkgSrc, "(define my-pkg", 2)
+	if len(lines) != 2 {
+		t.Fatalf("包片段形状异常: %q", pkgSrc)
+	}
+	asProc := lines[0] + "(define (my-pkg)" + lines[1]
+	if _, err := m.ReplaceSnippet(pkgID, asProc); !errors.Is(err, errs.ErrValidation) {
+		t.Errorf("变量被过程覆盖 err = %v, want ErrValidation", err)
+	}
+	if _, err := m.ReplaceSnippet(helperID, "(define helper 42)"); err != nil {
+		t.Errorf("过程目标改为变量 define 不应被形状规则拒绝（同名规则仍校验）: %v", err)
+	}
+}

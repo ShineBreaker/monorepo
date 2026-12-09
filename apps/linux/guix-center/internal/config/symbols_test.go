@@ -512,3 +512,458 @@ func TestOnlyVariableDefinitionsOwnConfigurationValues(t *testing.T) {
 		t.Fatalf("public package collection: %v, %v", c, err)
 	}
 }
+
+// --- M2.1 符号图与局部绑定 ---
+
+func TestLookupSymbolKindsAndPriority(t *testing.T) {
+	m := mustLoad(t, symbolRepo)
+
+	// 变量 define：本文件的优先，缺省回退 load 序最后一个。
+	pick, ok := m.LookupSymbol("modules/system/dup-a.scm", "%pick-services")
+	if !ok {
+		t.Fatal("pick-services 未解析")
+	}
+	if pick.Kind != SymbolVariable || pick.File != "modules/system/dup-a.scm" {
+		t.Errorf("本文件优先: %+v", pick)
+	}
+	dup, ok := m.LookupSymbol("config.scm", "%dup-services")
+	if !ok || dup.File != "modules/system/dup-b.scm" {
+		t.Errorf("load 序最后一个优先: %+v", dup)
+	}
+	if dup.Line == 0 || dup.EndLine < dup.Line || dup.Start >= dup.End {
+		t.Errorf("位置字段无效: %+v", dup)
+	}
+	if !strings.Contains(dup.Snippet, "dup-b-service-type") {
+		t.Errorf("Snippet 缺 define 源: %q", dup.Snippet)
+	}
+
+	if _, ok := m.LookupSymbol("config.scm", "%missing-symbol"); ok {
+		t.Error("未定义符号不应解析")
+	}
+}
+
+func TestLookupProcedureAndSyntaxDefine(t *testing.T) {
+	src := `;; 过程文档。
+(define (helper x y) (+ x y))
+
+(define* (star-host a #:key (b 1) #:rest r) (list a b r))
+
+(define-public (public-fn z) z)
+
+(define-syntax-rule (my-when c body ...)
+  (if c (begin body ...)))
+`
+	m := loadConfigSource(t, src)
+
+	helper, ok := m.LookupSymbol("config.scm", "helper")
+	if !ok || helper.Kind != SymbolProcedure {
+		t.Fatalf("helper: %+v ok=%v", helper, ok)
+	}
+	if len(helper.Params) != 2 || helper.Params[0] != "x" || helper.Params[1] != "y" {
+		t.Errorf("helper params = %v", helper.Params)
+	}
+	if !strings.HasPrefix(helper.Snippet, ";; 过程文档。") {
+		t.Errorf("Snippet 应含紧邻的文档注释: %q", helper.Snippet)
+	}
+
+	star, ok := m.LookupSymbol("config.scm", "star-host")
+	if !ok || star.Kind != SymbolProcedure {
+		t.Fatalf("star-host: %+v ok=%v", star, ok)
+	}
+	joined := strings.Join(star.Params, ",")
+	if !strings.Contains(joined, "a") || !strings.Contains(joined, "b") || strings.Contains(joined, "#:key") {
+		t.Errorf("star-host params = %v 应跳过 #:key 包装", star.Params)
+	}
+
+	pub, ok := m.LookupSymbol("config.scm", "public-fn")
+	if !ok || pub.Kind != SymbolProcedure {
+		t.Errorf("define-public 过程未索引: %+v", pub)
+	}
+
+	rule, ok := m.LookupSymbol("config.scm", "my-when")
+	if !ok || rule.Kind != SymbolSyntax {
+		t.Errorf("define-syntax-rule 未索引为 syntax: %+v", rule)
+	}
+}
+
+func TestSymbolReferences(t *testing.T) {
+	m := mustLoad(t, symbolRepo)
+
+	refs := m.SymbolReferences("%dup-services")
+	if len(refs) == 0 {
+		t.Fatal("dup-services 无引用")
+	}
+	entryRef := false
+	for _, ref := range refs {
+		if ref.File != "config.scm" {
+			t.Errorf("意外引用文件: %+v", ref)
+		}
+		if ref.Context != "%system" {
+			t.Errorf("Context = %q, want %%system", ref.Context)
+		}
+		if ref.Line == 0 || ref.Col == 0 || ref.Start >= ref.End {
+			t.Errorf("引用位置无效: %+v", ref)
+		}
+		entryRef = true
+	}
+	if !entryRef {
+		t.Error("入口 append 里的引用缺失")
+	}
+
+	// 引用排序：按 LoadOrder 与源偏移。
+	for i := 1; i < len(refs); i++ {
+		if refs[i-1].Start >= refs[i].Start {
+			t.Errorf("引用未按偏移排序: %+v", refs)
+		}
+	}
+
+	// 未定义/外部符号无引用记录。
+	if got := m.SymbolReferences("nginx-service-type"); len(got) != 0 {
+		t.Errorf("外部符号不应有引用: %+v", got)
+	}
+
+	// gexp #$ungexp 与 quasiquote unquote 里的宿主代码引用必须出现；
+	// quote 数据里的符号不算引用。
+	gexp := `(define %target 1)
+(define %user
+  #~(list '#%target #$%target))
+(define %qq
+  ` + "`" + `(list %target ,%target))
+`
+	m2 := loadConfigSource(t, gexp)
+	grefs := m2.SymbolReferences("%target")
+	var positions []int
+	for _, ref := range grefs {
+		positions = append(positions, ref.Start)
+	}
+	// #$%target 与 ,%target 两个宿主引用，quote 与 quasiquote 数据里的不算。
+	if len(grefs) != 2 {
+		t.Errorf("gexp/quasiquote 引用数 = %d, want 2: %+v", len(grefs), grefs)
+	}
+	for _, ref := range grefs {
+		if ref.Context != "%user" && ref.Context != "%qq" {
+			t.Errorf("引用 Context = %q", ref.Context)
+		}
+	}
+}
+
+func TestLocalBindingsAtVisibility(t *testing.T) {
+	src := `(define %top
+  (let ((a 1)
+        [b a])
+    (let* ((c a)
+           (d c))
+      (list a b c d))))
+`
+	m := loadConfigSource(t, src)
+
+	offsetOf := func(needle string, occurrence int) int {
+		pos := -1
+		from := 0
+		for i := 0; i < occurrence; i++ {
+			pos = strings.Index(src[from:], needle)
+			if pos < 0 {
+				t.Fatalf("找不到 %q 第 %d 次", needle, occurrence)
+			}
+			pos += from
+			from = pos + len(needle)
+		}
+		return pos
+	}
+	names := func(bindings []SymbolInfo) []string {
+		var out []string
+		for _, b := range bindings {
+			out = append(out, b.Name)
+		}
+		return out
+	}
+
+	// 内层 let* 体内：d、c 在内（逆序：d 先于 c），a、b 在外层。
+	body := offsetOf("(list a b c d)", 1) + 8
+	got := names(m.LocalBindingsAt("config.scm", body))
+	want := []string{"d", "c", "b", "a"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("体内可见绑定 = %v, want %v", got, want)
+	}
+
+	// c 的初始化式在内层 let* 里，内层整体位于外层 let 体内，所以外层
+	// 的 a、b 可见；c 在自己的初始化式里不可见，d 在其后也不可见。
+	cInit := offsetOf("(c a)", 1) + 3
+	got = names(m.LocalBindingsAt("config.scm", cInit))
+	if strings.Join(got, ",") != "b,a" {
+		t.Errorf("c init 内可见 = %v, want [b a]", got)
+	}
+
+	// d 的初始化式里看得到 c（let* 顺序），看不到 d 自己；外层 a、b 也在。
+	dInit := offsetOf("(d c)", 1) + 3
+	got = names(m.LocalBindingsAt("config.scm", dInit))
+	if strings.Join(got, ",") != "c,b,a" {
+		t.Errorf("d init 内可见 = %v, want [c b a]", got)
+	}
+
+	// a 的初始化式里什么都看不到（let 绑定不在初始化式可见）。
+	aInit := offsetOf("(a 1)", 1) + 2
+	got = names(m.LocalBindingsAt("config.scm", aInit))
+	if len(got) != 0 {
+		t.Errorf("a init 内可见 = %v, want 空", got)
+	}
+
+	// letrec：初始化式里看得到自己。
+	rec := `(define %r
+  (letrec ((x (lambda () x))) x))
+`
+	mr := loadConfigSource(t, rec)
+	xInit := strings.Index(rec, "(lambda () x)") + 11
+	got = names(mr.LocalBindingsAt("config.scm", xInit))
+	if len(got) != 1 || got[0] != "x" {
+		t.Errorf("letrec init 内可见 = %v, want [x]", got)
+	}
+
+	// LocalScope 指向外层顶层 define；绑定位置指向 (NAME EXPR) 对。
+	body2 := strings.Index(rec, "(lambda () x)") + 11
+	bindings := mr.LocalBindingsAt("config.scm", body2)
+	if len(bindings) != 1 {
+		t.Fatalf("bindings = %+v", bindings)
+	}
+	b := bindings[0]
+	if b.Kind != SymbolLocal || b.LocalScope != "%r" {
+		t.Errorf("绑定元数据: %+v", b)
+	}
+	pairText := rec[b.Start:b.End]
+	if pairText != "(x (lambda () x))" {
+		t.Errorf("绑定区间 = %q, want (x (lambda () x))", pairText)
+	}
+	if b.Snippet != "(x (lambda () x))" {
+		t.Errorf("Snippet = %q", b.Snippet)
+	}
+}
+
+func TestReplaceLocalBinding(t *testing.T) {
+	src := `(define %top
+  (let ((a 1)
+        (b 2))
+    (+ a b)))
+`
+	m := loadConfigSource(t, src)
+	start := strings.Index(src, "(b 2)")
+	end := start + len("(b 2)")
+
+	changes, err := m.ReplaceLocalBinding("config.scm", start, end, "(b (+ a 1))")
+	if err != nil {
+		t.Fatalf("ReplaceLocalBinding: %v", err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("changes = %d", len(changes))
+	}
+	if !strings.Contains(string(changes[0].New), "(b (+ a 1))") {
+		t.Errorf("替换未生效:\n%s", changes[0].New)
+	}
+	after := loadAfterChanges(t, writeTempConfig(t, src), changes)
+	if len(after.Issues) != 0 {
+		t.Errorf("回读 issues: %+v", after.Issues)
+	}
+
+	// 拒绝改名、非绑定对、多 form、非 let 区间。
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{"改名", "(c 3)"},
+		{"非绑定对", "42"},
+		{"多个 form", "(b 2) (b 3)"},
+		{"不平衡", "(b (+ a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := m.ReplaceLocalBinding("config.scm", start, end, tc.text); !errors.Is(err, errs.ErrValidation) {
+				t.Errorf("err = %v, want ErrValidation", err)
+			}
+		})
+	}
+	// 区间不是绑定对（整个 let）。
+	letStart := strings.Index(src, "(let")
+	if _, err := m.ReplaceLocalBinding("config.scm", letStart, letStart+5, "(b 2)"); !errors.Is(err, errs.ErrUnsupportedShape) {
+		t.Errorf("非绑定对区间 err = %v, want ErrUnsupportedShape", err)
+	}
+	if _, err := m.ReplaceLocalBinding("missing.scm", start, end, "(b 2)"); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("未加载文件 err = %v, want ErrNotFound", err)
+	}
+}
+
+func writeTempConfig(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), src)
+	return dir
+}
+
+func TestSymbolsInNode(t *testing.T) {
+	src := `(define %dep 1)
+(define %top
+  (let ((local-x 2))
+    (list %dep local-x (lambda (shadow) shadow))))
+(define %machine
+  (operating-system
+   (services (append %dep))))
+`
+	m := loadConfigSource(t, src)
+
+	// %system 风格的节点：解析到仓库 define。
+	var machineDefine *sexp.Node
+	for _, form := range m.Files["config.scm"].Src.Root.Forms() {
+		if name, ok := form.DefineName(); ok && name == "%machine" {
+			machineDefine = form
+		}
+	}
+	if machineDefine == nil {
+		t.Fatal("缺少 machine define")
+	}
+	got := m.SymbolsInNode("config.scm", machineDefine)
+	if len(got) != 1 || got[0].Name != "%dep" || got[0].Kind != SymbolVariable {
+		t.Errorf("SymbolsInNode(machine) = %+v", got)
+	}
+
+	// %top 的值节点整体：local-x 与 shadow 的绑定都在节点内部，不算
+	// enclosing 引用；只有仓库符号 %dep 出现。
+	var topDefine *sexp.Node
+	for _, form := range m.Files["config.scm"].Src.Root.Forms() {
+		if name, ok := form.DefineName(); ok && name == "%top" {
+			_, value := form.VariableDefinition()
+			topDefine = value
+		}
+	}
+	if topDefine == nil {
+		t.Fatal("缺少 top 值节点")
+	}
+	got = m.SymbolsInNode("config.scm", topDefine)
+	if len(got) != 1 || got[0].Name != "%dep" || got[0].Kind != SymbolVariable {
+		t.Errorf("SymbolsInNode 整个 let = %+v, want 仅 %%dep:variable", got)
+	}
+
+	// 取体内的 (list …) 节点：local-x 的绑定在节点之外，解析为外层
+	// 局部绑定；shadow 被更内层 lambda 遮蔽不出现。
+	var listNode *sexp.Node
+	var findList func(n *sexp.Node)
+	findList = func(n *sexp.Node) {
+		if n == nil || listNode != nil {
+			return
+		}
+		if n.Kind == sexp.List && n.Head() == "list" {
+			listNode = n
+			return
+		}
+		for _, child := range n.Forms() {
+			findList(child)
+		}
+	}
+	findList(topDefine)
+	if listNode == nil {
+		t.Fatal("缺少 list 节点")
+	}
+	got = m.SymbolsInNode("config.scm", listNode)
+	if len(got) != 2 {
+		t.Fatalf("SymbolsInNode list = %+v, want 2 个符号", got)
+	}
+	if got[0].Name != "%dep" || got[0].Kind != SymbolVariable {
+		t.Errorf("第一个符号 = %+v", got[0])
+	}
+	if got[1].Name != "local-x" || got[1].Kind != SymbolLocal || got[1].LocalScope != "%top" {
+		t.Errorf("局部绑定解析 = %+v", got[1])
+	}
+}
+
+func TestFreeSymbols(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"空文本", "", nil},
+		{"解析失败", "(define (", nil},
+		{"核心形式排除", "(list 1 2)", nil},
+		{"自由符号", "(service openssh-service-type)", []string{"service", "openssh-service-type"}},
+		{"局部绑定排除", "(let ((x 1)) x)", nil},
+		{"lambda 参数排除", "(lambda (a) (+ a b))", []string{"b"}},
+		{"quote 数据排除", "'(foo bar)", nil},
+		{"quasiquote unquote", "`(a ,b)", []string{"b"}},
+		{"gexp ungexp", "#~(list #$target)", []string{"target"}},
+		{"define 目标非引用", "(define x y)", []string{"y"}},
+		{"去重", "(f f f)", []string{"f"}},
+		{"关键字排除", "(foo #:key bar)", []string{"foo", "bar"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := freeSymbols(tc.text)
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("freeSymbols(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnsureFileModules(t *testing.T) {
+	// 文件无 define：模块插入文件头。
+	bare := `;;; 头注释。
+(define %x 1)
+`
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), bare)
+	m := mustLoad(t, dir)
+
+	changes, err := m.EnsureFileModules("config.scm", []string{"gnu services shepherd", "guix gexp"})
+	if err != nil {
+		t.Fatalf("EnsureFileModules: %v", err)
+	}
+	if len(changes) != 1 {
+		t.Fatalf("changes = %d, want 1", len(changes))
+	}
+	out := string(changes[0].New)
+	if !strings.Contains(out, "(gnu services shepherd)") || !strings.Contains(out, "(guix gexp)") {
+		t.Errorf("模块未插入:\n%s", out)
+	}
+	checkValidChange(t, changes[0])
+
+	// 幂等：再次插入无变化。
+	m2 := loadAfterChanges(t, dir, changes)
+	again, err := m2.EnsureFileModules("config.scm", []string{"gnu services shepherd", "guix gexp"})
+	if err != nil {
+		t.Fatalf("幂等调用: %v", err)
+	}
+	if len(again) != 0 {
+		t.Errorf("重复导入应有 0 changes, got %d", len(again))
+	}
+
+	// 已有 use-modules 的文件：并入现有 form。
+	withImports := `(use-modules (gnu)
+             (gnu services))
+(define %y 1)
+`
+	dir2 := t.TempDir()
+	writeTestFile(t, filepath.Join(dir2, "config.scm"), withImports)
+	m3 := mustLoad(t, dir2)
+	changes3, err := m3.EnsureFileModules("config.scm", []string{"gnu services ssh"})
+	if err != nil || len(changes3) != 1 {
+		t.Fatalf("changes = %v err = %v", changes3, err)
+	}
+	out3 := string(changes3[0].New)
+	if strings.Count(out3, "use-modules") != 1 {
+		t.Errorf("应并入现有 use-modules:\n%s", out3)
+	}
+	if !strings.Contains(out3, "(gnu services ssh)") {
+		t.Errorf("缺少新模块:\n%s", out3)
+	}
+	checkValidChange(t, changes3[0])
+
+	// 输入去重。
+	changes4, err := m3.EnsureFileModules("config.scm", []string{"gnu services ssh", "gnu services ssh"})
+	if err != nil || len(changes4) != 1 {
+		t.Errorf("去重 changes = %v err = %v", changes4, err)
+	}
+
+	// 非法模块名与未加载文件。
+	if _, err := m3.EnsureFileModules("config.scm", []string{"bad;token"}); !errors.Is(err, errs.ErrValidation) {
+		t.Errorf("非法模块 err = %v, want ErrValidation", err)
+	}
+	if _, err := m3.EnsureFileModules("missing.scm", []string{"gnu"}); !errors.Is(err, errs.ErrNotFound) {
+		t.Errorf("未加载 err = %v, want ErrNotFound", err)
+	}
+}
