@@ -523,6 +523,7 @@ func (r *Runner) history() ([]string, error) {
 	}
 	type logFile struct {
 		path     string
+		name     string
 		modified time.Time
 	}
 	var logs []logFile
@@ -534,9 +535,16 @@ func (r *Runner) history() ([]string, error) {
 		if err != nil {
 			continue // removed between ReadDir and Info
 		}
-		logs = append(logs, logFile{filepath.Join(dir, e.Name()), info.ModTime()})
+		logs = append(logs, logFile{filepath.Join(dir, e.Name()), e.Name(), info.ModTime()})
 	}
-	sort.Slice(logs, func(a, b int) bool { return logs[a].modified.After(logs[b].modified) })
+	// 同一毫秒内跑完的几个作业 mtime 可能一样，用文件名里的时间戳打平：
+	// 名字是 <日期>-<时刻>.<毫秒>-<哈希>.log，字典序就是先后。
+	sort.Slice(logs, func(a, b int) bool {
+		if !logs[a].modified.Equal(logs[b].modified) {
+			return logs[a].modified.After(logs[b].modified)
+		}
+		return logs[a].name > logs[b].name
+	})
 	paths := make([]string, len(logs))
 	for i, l := range logs {
 		paths[i] = l.path
