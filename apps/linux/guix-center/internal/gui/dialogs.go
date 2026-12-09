@@ -113,11 +113,13 @@ func (s *Shell) passwordDialog() {
 // landingState 是一次添加的落点选择。open 与 pick 是信号：对话框
 // 显示与否直接由 open 决定，行选中高亮随 pick 重算。
 type landingState struct {
-	open    *ui.Signal[bool]
-	kind    config.Kind
-	result  CatalogResult
-	options []config.LandingOption
-	pick    *ui.Signal[int]
+	open         *ui.Signal[bool]
+	kind         config.Kind
+	result       CatalogResult
+	options      []config.LandingOption
+	pick         *ui.Signal[int]
+	suggested    int
+	hasSuggested bool
 }
 
 // landingSignals 懒初始化落点对话框的信号：landingState 在仓库切换时
@@ -140,9 +142,10 @@ func (s *Shell) landingDialog() {
 		ui.Shortcut(0, ui.KeyEnter, s.confirmLanding)
 		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.Text(func() string { return locales.LandingHint(s.landing.result.Name) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
-		// 打开这一刻的选中项就是 app 层给的建议落点（addFromCatalog 先写
-		// pick 再置真 open）：徽标只标它，不跟着用户改选移动。
 		defaultPick := pick.Peek()
+		if s.landing.hasSuggested {
+			defaultPick = s.landing.suggested
+		}
 		// 落点清单可能很长（服务集合几十个）：限高加滚动，
 		// 不然超出的行画出面板外还点不到。
 		ui.ScrollView().Style(style.MaxHeight(420)).Children(func() {

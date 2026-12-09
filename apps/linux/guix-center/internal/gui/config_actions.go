@@ -81,7 +81,7 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 		return
 	}
 	open, pickSig := s.landingSignals()
-	s.landing = landingState{open: open, kind: k, result: r, options: options, pick: pickSig}
+	s.landing = landingState{open: open, kind: k, result: r, options: options, pick: pickSig, suggested: pick, hasSuggested: true}
 	pickSig.Set(pick)
 	open.Set(true)
 }

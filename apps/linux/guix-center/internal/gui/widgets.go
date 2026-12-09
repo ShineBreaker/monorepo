@@ -286,7 +286,14 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 			}
 		})
 		if actionLabel != "" && onAction != nil {
-			tonalButton(actionLabel).OnClick(onAction)
+			ui.Button(actionLabel).Style(
+				style.Padding(6, 12),
+				style.Radius(controlRadius),
+				style.Background(palSurfaceContainerLowest),
+				style.TextColor(palOnSurface),
+				style.BorderWidth(1),
+				style.BorderColor(palOutlineVariant),
+			).OnClick(onAction)
 		}
 		if onDismiss != nil {
 			textButton("×").OnClick(onDismiss)
