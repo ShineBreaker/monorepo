@@ -635,9 +635,9 @@ func TestCLIHelpAndPlannedCommands(t *testing.T) {
 		t.Fatalf("verify 帮助不完整：%d\n%s", code, stdout)
 	}
 	for _, name := range []string{"flatten-modules", "gen-imports", "expand-transforms", "merge-defines"} {
-		_, stderr, code = runSubcommand(t, nil, name, ".")
-		if code != 2 || !strings.Contains(stderr, "待后续波次") {
-			t.Fatalf("%s exit = %d, stderr = %s", name, code, stderr)
+		out, _, code := runSubcommand(t, nil, name, "--help")
+		if code != 0 || !strings.Contains(out, name) {
+			t.Fatalf("%s --help exit = %d, out = %s", name, code, out)
 		}
 	}
 	if _, stderr, code = runSubcommand(t, nil, "nope"); code != 2 || !strings.Contains(stderr, "未知子命令") {
