@@ -120,6 +120,7 @@ func readDescriptors(root *os.Root, dir string) ([]*descriptor, []Issue, error) 
 			continue
 		}
 		issues = append(issues, di...)
+		probeDescriptorAssets(root, d)
 		descriptors = append(descriptors, d)
 	}
 	return descriptors, issues, nil
@@ -194,6 +195,14 @@ func parseDescriptor(path string, src *sexp.Source) (*descriptor, []Issue, error
 			statuses, statusIssues := parseDescriptorStatuses(path, value, src)
 			d.Statuses = append(d.Statuses, statuses...)
 			issues = append(issues, statusIssues...)
+		case "scripts":
+			scripts, scriptIssues := parseDescriptorScripts(path, value, src)
+			d.Module.Scripts = append(d.Module.Scripts, scripts...)
+			issues = append(issues, scriptIssues...)
+		case "secrets":
+			secrets, secretIssues := parseDescriptorSecrets(path, value, src)
+			d.Module.Secrets = append(d.Module.Secrets, secrets...)
+			issues = append(issues, secretIssues...)
 		default:
 			addIssue(item, "无法识别的说明书键 %q", key)
 		}
@@ -541,6 +550,190 @@ func parseDescriptorStatuses(path string, value *sexp.Node, src *sexp.Source) ([
 	return statuses, issues
 }
 
+// userHomeDir resolves the ~ prefix of descriptor secret paths. It is a
+// variable so tests can point it at a temporary directory.
+var userHomeDir = os.UserHomeDir
+
+// probeDescriptorAssets fills the in-place state of the scripts and secrets
+// a descriptor declares. It only stats paths: a secret's content is never
+// read.
+func probeDescriptorAssets(root *os.Root, d *descriptor) {
+	for i := range d.Module.Scripts {
+		script := &d.Module.Scripts[i]
+		info, err := root.Stat(script.Path)
+		if err != nil {
+			continue
+		}
+		script.Exists = info.Mode().IsRegular()
+		script.Executable = script.Exists && info.Mode()&0o111 != 0
+	}
+	for i := range d.Module.Secrets {
+		secret := &d.Module.Secrets[i]
+		switch {
+		case strings.HasPrefix(secret.Path, "~/"):
+			home, err := userHomeDir()
+			if err != nil {
+				continue
+			}
+			_, err = os.Stat(filepath.Join(home, secret.Path[2:]))
+			secret.Present = err == nil
+		case filepath.IsAbs(secret.Path):
+			_, err := os.Stat(secret.Path)
+			secret.Present = err == nil
+		default:
+			_, err := root.Stat(secret.Path)
+			secret.Present = err == nil
+		}
+	}
+}
+
+// repoRelativePath validates a descriptor path that must stay inside the
+// repository and returns it cleaned and slash-separated.
+func repoRelativePath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return "", fmt.Errorf("%s 是绝对路径: %w", path, errs.ErrValidation)
+	}
+	clean := filepath.Clean(path)
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("%s 在仓库之外: %w", path, errs.ErrValidation)
+	}
+	return filepath.ToSlash(clean), nil
+}
+
+// externalSecretPath reports whether a secret path names a location outside
+// the repository: an absolute path or one under the user's home directory.
+func externalSecretPath(path string) bool {
+	return filepath.IsAbs(path) || strings.HasPrefix(path, "~/")
+}
+
+func parseDescriptorScripts(path string, value *sexp.Node, src *sexp.Source) ([]DescriptorScript, []Issue) {
+	var scripts []DescriptorScript
+	var issues []Issue
+	addIssue := func(n *sexp.Node, format string, args ...any) {
+		line, col := src.LineCol(n.Start)
+		issues = append(issues, Issue{File: path, Line: line, Col: col, Message: fmt.Sprintf(format, args...)})
+	}
+	list := unwrapList(value)
+	if list == nil {
+		if value != nil {
+			addIssue(value, "scripts 必须是列表")
+		}
+		return nil, issues
+	}
+	for _, item := range dataNodes(list) {
+		if item.Kind != sexp.List || item.Head() != "script" {
+			addIssue(item, "脚本必须是 (script …)")
+			continue
+		}
+		script := DescriptorScript{Title: map[string]string{}, Doc: map[string]string{}}
+		var pathNode *sexp.Node
+		for _, field := range item.Forms()[1:] {
+			if field.Kind != sexp.List {
+				addIssue(field, "脚本字段必须是列表")
+				continue
+			}
+			switch field.Head() {
+			case "id":
+				script.ID = unquoteSymbol(fieldValue(field))
+			case "title":
+				script.Title = parseLanguageMap(field)
+			case "path":
+				pathNode = field
+				script.Path = descriptorString(fieldValue(field))
+			case "doc":
+				script.Doc = parseLanguageMap(field)
+			default:
+				addIssue(field, "无法识别的脚本字段 %q", field.Head())
+			}
+		}
+		if script.Path == "" {
+			addIssue(item, "脚本缺少 path")
+			continue
+		}
+		clean, err := repoRelativePath(script.Path)
+		if err != nil {
+			addIssue(pathNode, "脚本路径 %q 无效: %v", script.Path, err)
+			continue
+		}
+		script.Path = clean
+		if script.ID == "" {
+			script.ID = filepath.Base(script.Path)
+		}
+		scripts = append(scripts, script)
+	}
+	return scripts, issues
+}
+
+func parseDescriptorSecrets(path string, value *sexp.Node, src *sexp.Source) ([]DescriptorSecret, []Issue) {
+	var secrets []DescriptorSecret
+	var issues []Issue
+	addIssue := func(n *sexp.Node, format string, args ...any) {
+		line, col := src.LineCol(n.Start)
+		issues = append(issues, Issue{File: path, Line: line, Col: col, Message: fmt.Sprintf(format, args...)})
+	}
+	list := unwrapList(value)
+	if list == nil {
+		if value != nil {
+			addIssue(value, "secrets 必须是列表")
+		}
+		return nil, issues
+	}
+	for _, item := range dataNodes(list) {
+		if item.Kind != sexp.List || item.Head() != "secret" {
+			addIssue(item, "密钥材料必须是 (secret …)")
+			continue
+		}
+		secret := DescriptorSecret{Title: map[string]string{}, Doc: map[string]string{}}
+		var pathNode, kindNode *sexp.Node
+		for _, field := range item.Forms()[1:] {
+			if field.Kind != sexp.List {
+				addIssue(field, "密钥材料字段必须是列表")
+				continue
+			}
+			switch field.Head() {
+			case "id":
+				secret.ID = unquoteSymbol(fieldValue(field))
+			case "title":
+				secret.Title = parseLanguageMap(field)
+			case "path":
+				pathNode = field
+				secret.Path = descriptorString(fieldValue(field))
+			case "kind":
+				kindNode = field
+				secret.Kind = unquoteSymbol(fieldValue(field))
+			case "doc":
+				secret.Doc = parseLanguageMap(field)
+			default:
+				addIssue(field, "无法识别的密钥材料字段 %q", field.Head())
+			}
+		}
+		if secret.Path == "" {
+			addIssue(item, "密钥材料缺少 path")
+			continue
+		}
+		if externalSecretPath(secret.Path) {
+			if filepath.IsAbs(secret.Path) {
+				secret.Path = filepath.Clean(secret.Path)
+			}
+		} else {
+			clean, err := repoRelativePath(secret.Path)
+			if err != nil {
+				addIssue(pathNode, "密钥材料路径 %q 无效: %v", secret.Path, err)
+				continue
+			}
+			secret.Path = clean
+		}
+		if secret.Kind != "" && secret.Kind != "key" && secret.Kind != "ciphertext" && secret.Kind != "sops" {
+			addIssue(kindNode, "无法识别的密钥类型 %q", secret.Kind)
+			secret.Kind = ""
+		}
+		if secret.ID == "" {
+			secret.ID = filepath.Base(secret.Path)
+		}
+		secrets = append(secrets, secret)
+	}
+	return secrets, issues
+}
 func parseCommand(field *sexp.Node) []string {
 	if field == nil {
 		return nil

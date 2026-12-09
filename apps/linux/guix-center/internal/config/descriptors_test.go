@@ -5,8 +5,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -220,5 +222,153 @@ func TestDescriptorSourcesStayInRepository(t *testing.T) {
 	m := mustLoad(t, dir)
 	if len(m.Modules) != 1 || m.Modules[0].ID != "inside" || len(m.Issues) != 1 || m.Issues[0].File != filepath.Join(module, "outside/module.scm") {
 		t.Fatalf("modules %+v, issues %+v", m.Modules, m.Issues)
+	}
+}
+
+// TestDescriptorScriptsAndSecrets covers the scripts and secrets
+// declaration slots: field parsing, path validation and the in-place probe
+// that fills Exists, Executable and Present. It never reads a secret.
+func TestDescriptorScriptsAndSecrets(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	oldHome := userHomeDir
+	t.Cleanup(func() { userHomeDir = oldHome })
+	userHomeDir = func() (string, error) { return home, nil }
+
+	writeTestFile(t, filepath.Join(dir, "files/scripts/run.sh"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(dir, "files/scripts/run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "files/scripts/plain.sh"), "#!/bin/sh\n")
+	writeTestFile(t, filepath.Join(dir, "files/secrets/wifi-trust.age"), "ciphertext")
+	writeTestFile(t, filepath.Join(home, ".local/share/keys/age"), "AGE-SECRET-KEY")
+	absKey := filepath.Join(t.TempDir(), "abs.key")
+	writeTestFile(t, absKey, "secret")
+	absMissing := filepath.Join(t.TempDir(), "missing.key")
+
+	content := fmt.Sprintf(`(guix-center-module
+	 (id 'wifi)
+	 (scripts
+	  (list
+	   (script (id 'nm-dispatcher)
+	           (title (zh-CN "可信 WiFi 分发脚本") (en "Trusted WiFi Dispatcher"))
+	           (path "files/scripts/run.sh")
+	           (doc (zh-CN "派发器")))
+	   (script (path "./files/scripts/plain.sh"))
+	   (script (id 'missing) (path "files/scripts/missing.sh"))
+	   (script (id 'escape) (path "../outside.sh"))
+	   (script (id 'absolute) (path "/etc/passwd"))))
+	 (secrets
+	  (list
+	   (secret (id 'wifi-trust) (path "files/secrets/wifi-trust.age") (kind 'ciphertext))
+	   (secret (id 'missing-cipher) (path "files/secrets/missing.age") (kind 'ciphertext))
+	   (secret (id 'age-key) (path "~/.local/share/keys/age") (kind 'key))
+	   (secret (id 'missing-key) (path "~/.local/share/keys/nope") (kind 'key))
+	   (secret (id 'abs) (path %q) (kind 'sops))
+	   (secret (id 'abs-missing) (path %q))
+	   (secret (id 'no-path) (title (zh-CN "无路径")))
+	   (secret (id 'bad-kind) (path "files/secrets/wifi-trust.age") (kind 'magic))
+	   (secret (id 'unknown-field) (path "files/secrets/wifi-trust.age") (bogus "x")))))
+	`, absKey, absMissing)
+	writeTestFile(t, filepath.Join(dir, "guix-center/modules/wifi/module.scm"), content)
+
+	descriptors, issues, err := loadDescriptorFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(descriptors) != 1 {
+		t.Fatalf("descriptors = %d", len(descriptors))
+	}
+	d := descriptors[0]
+
+	scripts := []struct {
+		id         string
+		exists     bool
+		executable bool
+	}{
+		{"nm-dispatcher", true, true},
+		{"plain.sh", true, false},
+		{"missing", false, false},
+	}
+	if len(d.Module.Scripts) != len(scripts) {
+		t.Fatalf("scripts = %+v", d.Module.Scripts)
+	}
+	for i, want := range scripts {
+		got := d.Module.Scripts[i]
+		if got.ID != want.id || got.Exists != want.exists || got.Executable != want.executable {
+			t.Errorf("script %d = %+v, want %+v", i, got, want)
+		}
+	}
+	if d.Module.Scripts[0].Title["zh-CN"] != "可信 WiFi 分发脚本" || d.Module.Scripts[0].Doc["zh-CN"] != "派发器" {
+		t.Errorf("script text = %+v", d.Module.Scripts[0])
+	}
+
+	secrets := []struct {
+		id      string
+		kind    string
+		present bool
+	}{
+		{"wifi-trust", "ciphertext", true},
+		{"missing-cipher", "ciphertext", false},
+		{"age-key", "key", true},
+		{"missing-key", "key", false},
+		{"abs", "sops", true},
+		{"abs-missing", "", false},
+		{"bad-kind", "", true},
+		{"unknown-field", "", true},
+	}
+	if len(d.Module.Secrets) != len(secrets) {
+		t.Fatalf("secrets = %+v", d.Module.Secrets)
+	}
+	for i, want := range secrets {
+		got := d.Module.Secrets[i]
+		if got.ID != want.id || got.Kind != want.kind || got.Present != want.present {
+			t.Errorf("secret %d = %+v, want %+v", i, got, want)
+		}
+	}
+
+	wantIssues := []string{"在仓库之外", "绝对路径", "缺少 path", "无法识别的密钥类型", "无法识别的密钥材料字段"}
+	if len(issues) != len(wantIssues) {
+		t.Fatalf("issues = %+v", issues)
+	}
+	for _, want := range wantIssues {
+		found := false
+		for _, issue := range issues {
+			if strings.Contains(issue.Message, want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("缺少告警 %q: %+v", want, issues)
+		}
+	}
+}
+
+// TestDescriptorScriptsQuotedList keeps the quoted data list form working
+// alongside (list …).
+func TestDescriptorScriptsQuotedList(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "run.sh"), "#!/bin/sh\n")
+	writeTestFile(t, filepath.Join(dir, "m/module.scm"), `(guix-center-module
+	 (id 'x)
+	 (scripts '((script (id 'run) (path "run.sh"))))
+	 (secrets '((secret (id 'cipher) (path "c.age")))))`)
+
+	descriptors, issues, err := loadDescriptorFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(issues) != 0 {
+		t.Fatalf("issues = %+v", issues)
+	}
+	if len(descriptors) != 1 {
+		t.Fatalf("descriptors = %d", len(descriptors))
+	}
+	d := descriptors[0]
+	if len(d.Module.Scripts) != 1 || d.Module.Scripts[0].ID != "run" || !d.Module.Scripts[0].Exists || d.Module.Scripts[0].Executable {
+		t.Errorf("scripts = %+v", d.Module.Scripts)
+	}
+	if len(d.Module.Secrets) != 1 || d.Module.Secrets[0].ID != "cipher" || d.Module.Secrets[0].Present {
+		t.Errorf("secrets = %+v", d.Module.Secrets)
 	}
 }
