@@ -647,7 +647,7 @@ func (s AppSource) Fields(group string) []Field {
 		if len(f.Path) > 0 && (f.Path[0] == "service" || f.Path[0] == "file-system") {
 			continue
 		}
-		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f)}
+		vm := Field{ID: f.ID, Title: orDefault(f.Title, f.Path[len(f.Path)-1]), Doc: f.Doc, Value: f.Value, Options: f.Options, Kind: string(f.Type), IsSet: true, Append: f.Append, Anchors: anchorsOf(f), Opaque: f.Opaque, Ref: f.Ref, Machine: machineOf(f), MachineRefsInComposite: f.MachineRefsInComposite, Argv: argvOf(f), Symbols: fieldSymbols(m, f), Assets: fieldAssets(m, f)}
 		if f.CollectionRef != "" {
 			vm.CollectionRef = f.CollectionRef
 			for _, col := range m.Collections {
@@ -788,8 +788,9 @@ func (s AppSource) Search(kind, query string) []CatalogResult {
 			sv := hit.Service
 			name := sv.Name + "-service-type"
 			out = append(out, CatalogResult{
-				Name: name, Synopsis: "", Channel: sv.Channel, Module: sv.Module,
-				Category: catalog.CategoryOf(sv.Module), NeedsConfig: len(sv.Fields) > 0, Added: inConfig[name],
+				Name: name, Synopsis: catalog.StripTexinfo(sv.Description), Channel: sv.Channel, Module: sv.Module,
+				Category: catalog.CategoryOf(sv.Module), ConfigType: sv.ConfigType, Extension: sv.Extension,
+				NeedsConfig: sv.ConfigType != "" && len(sv.Fields) > 0, Added: inConfig[name],
 			})
 		}
 	}
@@ -929,7 +930,21 @@ func (s AppSource) ServiceFields(collID string, index int) []Field {
 	if entry.Head() == "service" && (len(forms) == 2 || (len(forms) == 3 && strings.HasSuffix(forms[2].Head(), "-configuration"))) {
 		schema, _ = s.App.LookupServiceSchema(config.ServiceTypeName(entry))
 	}
-	return schemaFieldList(schema, m.ServiceFields(entry), collID, index)
+	return schemaFieldList(m, schema, m.ServiceFields(entry), collID, index)
+}
+
+func fieldSymbols(m *config.Model, f config.Field) []config.SymbolInfo {
+	if m == nil || f.Node == nil || f.File == "" {
+		return nil
+	}
+	return m.SymbolsInNode(f.File, f.Node)
+}
+
+func fieldAssets(m *config.Model, f config.Field) []config.AssetRef {
+	if m == nil || f.Node == nil || f.File == "" {
+		return nil
+	}
+	return m.ExtractAssets(f.File, f.Node)
 }
 
 // fieldVM projects a configuration field onto the page, including the
@@ -976,11 +991,13 @@ func machineOf(f config.Field) *MachineRef {
 // schemaFieldList projects a channel service schema onto the page: a field
 // written in the configuration wins; every other schema field is shown with
 // its default and stays editable, so a bare entry can create the record.
-func schemaFieldList(schema *channeldb.Service, configured []config.Field, collID string, index int) []Field {
+func schemaFieldList(m *config.Model, schema *channeldb.Service, configured []config.Field, collID string, index int) []Field {
 	var out []Field
 	configuredByName := make(map[string]Field, len(configured))
 	for _, f := range configured {
 		vm := fieldVM(f)
+		vm.Symbols = fieldSymbols(m, f)
+		vm.Assets = fieldAssets(m, f)
 		vm.ServiceColl, vm.ServiceIndex = collID, index
 		vm.ConfigType, vm.FieldName = f.Path[2], f.Path[3]
 		out = append(out, vm)
@@ -1059,6 +1076,26 @@ func (s AppSource) ServiceConfig(collID string, index int) *ServiceConfig {
 			}
 			out.Entries = append(out.Entries, entry)
 		}
+	case config.ServiceGuixExt:
+		out.Kind = string(config.ServiceGuixExt)
+		out.GuixExt = cfg.GuixExt
+	case config.ServiceShepherdTimer:
+		out.Kind = string(config.ServiceShepherdTimer)
+		out.Timers = cfg.Timers
+	case config.ServiceHosts:
+		out.Kind = string(config.ServiceHosts)
+		out.Hosts = cfg.Hosts
+	case config.ServiceProfilePkgs:
+		out.Kind = string(config.ServiceProfilePkgs)
+		for i, item := range cfg.Items {
+			out.Entries = append(out.Entries, ServiceConfigEntry{Value: item.Value, Kind: alistValueKind(item.Node), Index: i})
+		}
+	case config.ServiceUdevRules:
+		out.Kind = string(config.ServiceUdevRules)
+		out.UdevRule = cfg.UdevRule
+	case config.ServiceSpecialFile:
+		out.Kind = string(config.ServiceSpecialFile)
+		out.SpecialFile = cfg.SpecialFile
 	}
 	return out
 }
@@ -1171,6 +1208,7 @@ func (s AppSource) RefreshFiles() { s.App.RefreshFiles() }
 var _ Actions = AppSource{}
 var _ PrivilegedAsk = AppSource{}
 var _ CodeLocator = AppSource{}
+var _ AdvancedSource = AppSource{}
 
 func (s AppSource) PasswordRequest() *app.PasswordRequest              { return s.App.PasswordRequest() }
 func (s AppSource) AnswerPassword(req *app.PasswordRequest, pw string) { s.App.AnswerPassword(req, pw) }
@@ -1261,6 +1299,9 @@ func (s AppSource) HasChannel(name string) bool {
 
 }
 func (s AppSource) AddCatalogItem(kind config.Kind, to config.LandingOption, r CatalogResult) error {
+	if kind == config.Services && r.ConfigType != "" && to.CollectionID != "" {
+		return s.App.AddServiceWithConfigType(to.CollectionID, r.Module, r.Name, r.ConfigType, r.NeedsConfig)
+	}
 	return s.App.AddCatalogItem(kind, to, r.Module, r.Name, r.NeedsConfig)
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
@@ -1450,4 +1491,236 @@ func (s AppSource) Refresh() {
 	s.App.RefreshSnapshot()
 	s.App.RefreshPlugins()
 	s.App.GitStatus()
+}
+
+// ---- AdvancedSource (M1-M4) ----
+
+func (s AppSource) RepoFiles() []string { return s.App.RepoFiles() }
+
+func (s AppSource) ReadRepoFile(relPath string) (app.RepoFileContent, error) {
+	return s.App.ReadRepoFile(relPath)
+}
+
+func (s AppSource) WriteRepoFile(relPath string, data []byte, expectedSHA [32]byte, opts app.WriteFileOptions) error {
+	return s.App.WriteRepoFile(relPath, data, expectedSHA, opts)
+}
+
+func (s AppSource) LookupSymbol(file, name string) (config.SymbolInfo, bool) {
+	m := s.App.Model()
+	if m == nil {
+		return config.SymbolInfo{}, false
+	}
+	return m.LookupSymbol(file, name)
+}
+
+func (s AppSource) SymbolReferences(name string) []config.SymbolRef {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	return m.SymbolReferences(name)
+}
+
+func (s AppSource) ReplaceLocalBinding(file string, start, end int, text string) error {
+	return s.App.ReplaceLocalBinding(file, start, end, text)
+}
+
+func (s AppSource) ServiceEntrySource(collID string, index int) string {
+	m := s.App.Model()
+	if m == nil {
+		return ""
+	}
+	src, err := m.ServiceEntrySource(collID, index)
+	if err != nil {
+		return ""
+	}
+	return src
+}
+
+func (s AppSource) ReplaceServiceEntrySnippet(collID string, index int, text string) error {
+	return s.App.ReplaceServiceEntrySnippet(collID, index, text)
+}
+
+func (s AppSource) ServiceAssets(collID string, index int) []config.AssetRef {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	return m.ServiceAssets(collID, index)
+}
+
+func (s AppSource) ServiceSymbols(collID string, index int) []config.SymbolInfo {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	col, ownerIdx, err := m.ServiceOwner(collID, index)
+	if err != nil || ownerIdx < 0 || ownerIdx >= len(col.Services) {
+		return nil
+	}
+	file := col.File
+	if ownerIdx < len(col.ServiceFiles) && col.ServiceFiles[ownerIdx] != "" {
+		file = col.ServiceFiles[ownerIdx]
+	}
+	return m.SymbolsInNode(file, col.Services[ownerIdx])
+}
+
+func (s AppSource) ModifyClauseSymbols(collID string, clause int) []config.SymbolInfo {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	col, err := m.Collection(collID)
+	if err != nil || col.Modify == nil || clause < 0 || clause >= len(col.Modify.Clauses) {
+		return nil
+	}
+	return m.SymbolsInNode(col.File, col.Modify.Clauses[clause].Node)
+}
+
+func (s AppSource) SetPlainFileContent(file string, nodeStart, nodeEnd int, content string) error {
+	return s.App.SetPlainFileContent(file, nodeStart, nodeEnd, content)
+}
+
+func (s AppSource) AddServiceConfigString(collID string, index int, value string) error {
+	return s.App.AddServiceConfigString(collID, index, value)
+}
+
+func (s AppSource) RemoveServiceConfigString(collID string, index, item int) error {
+	return s.App.RemoveServiceConfigString(collID, index, item)
+}
+
+func (s AppSource) AddServiceHost(collID string, index int, ip, canonical string, aliases []string) error {
+	return s.App.AddServiceHost(collID, index, ip, canonical, aliases)
+}
+
+func (s AppSource) RemoveServiceHost(collID string, index, hostIndex int) error {
+	return s.App.RemoveServiceHost(collID, index, hostIndex)
+}
+
+func (s AppSource) AddGuixSubstituteURL(collID string, index int, url string) error {
+	return s.App.AddGuixSubstituteURL(collID, index, url)
+}
+
+func (s AppSource) RemoveGuixSubstituteURL(collID string, index, urlIndex int) error {
+	return s.App.RemoveGuixSubstituteURL(collID, index, urlIndex)
+}
+
+func (s AppSource) SetSpecialFilePath(collID string, index int, path string) error {
+	return s.App.SetSpecialFilePath(collID, index, path)
+}
+
+func (s AppSource) AddShepherdServiceRecord(collID string, index int, provision string) error {
+	return s.App.AddShepherdServiceRecord(collID, index, provision)
+}
+
+var coreGuixSymbolModules = map[string]string{
+	"service":                                   "gnu services",
+	"simple-service":                            "gnu services",
+	"modify-services":                           "gnu services",
+	"etc-service-type":                          "gnu services",
+	"activation-service-type":                   "gnu services",
+	"special-files-service-type":                "gnu services",
+	"profile-service-type":                      "gnu services",
+	"shepherd-service":                          "gnu services shepherd",
+	"shepherd-timer":                            "gnu services shepherd",
+	"shepherd-root-service-type":                "gnu services shepherd",
+	"guix-service-type":                         "gnu services base",
+	"guix-extension":                            "gnu services base",
+	"hosts-service-type":                        "gnu services base",
+	"host":                                      "gnu services base",
+	"udev-service-type":                         "gnu services base",
+	"udev-rules-service":                        "gnu services base",
+	"udev-rule":                                 "gnu services base",
+	"extra-special-file":                        "gnu services",
+	"sysctl-service-type":                       "gnu services sysctl",
+	"kernel-module-loader-service-type":         "gnu services linux",
+	"home-files-service-type":                   "gnu home services",
+	"home-xdg-configuration-files-service-type": "gnu home services",
+	"home-environment-variables-service-type":   "gnu home services",
+	"home-activation-service-type":              "gnu home services",
+	"home-profile-service-type":                 "gnu home services",
+	"home-shepherd-service-type":                "gnu home services shepherd",
+	"local-file":                                "guix gexp",
+	"plain-file":                                "guix gexp",
+	"program-file":                              "guix gexp",
+	"computed-file":                             "guix gexp",
+	"mixed-text-file":                           "guix gexp",
+	"file-append":                               "guix gexp",
+	"with-imported-modules":                     "guix gexp",
+	"specifications->packages":                  "gnu packages",
+	"specification->package":                    "gnu packages",
+}
+
+func (s AppSource) SuggestMissingImports(file, snippet string) []string {
+	m := s.App.Model()
+	if m == nil || file == "" {
+		return nil
+	}
+	imported := map[string]bool{}
+	for _, imp := range m.Imports {
+		if imp.File == file {
+			imported[strings.Join(imp.Module, " ")] = true
+		}
+	}
+	seen := map[string]bool{}
+	var missing []string
+	addMod := func(mod string) {
+		if mod == "" || imported[mod] || seen[mod] {
+			return
+		}
+		seen[mod] = true
+		missing = append(missing, mod)
+	}
+	indexes := s.App.Indexes()
+	for _, sym := range config.FreeSymbols(snippet) {
+		if _, ok := m.LookupSymbol(file, sym); ok {
+			continue
+		}
+		if mod, ok := coreGuixSymbolModules[sym]; ok {
+			addMod(mod)
+			continue
+		}
+		if svc, ok := channeldb.LookupService(indexes, sym); ok && svc.Module != "" {
+			addMod(svc.Module)
+		}
+	}
+	return missing
+}
+
+func (s AppSource) EnsureFileModules(file string, modules []string) error {
+	return s.App.EnsureFileModules(file, modules)
+}
+
+func (s AppSource) PlanSimpleService(collID string, spec config.SimpleServiceSpec) (config.SimpleServicePlan, error) {
+	return s.App.PlanSimpleService(collID, spec)
+}
+
+func (s AppSource) ApplySimpleService(collID string, spec config.SimpleServiceSpec) (string, error) {
+	return s.App.ApplySimpleService(collID, spec)
+}
+
+func (s AppSource) SectionScripts(id string) []config.DescriptorScript {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	for _, mod := range m.Modules {
+		if mod.ID == id {
+			return slices.Clone(mod.Scripts)
+		}
+	}
+	return nil
+}
+
+func (s AppSource) SectionSecrets(id string) []config.DescriptorSecret {
+	m := s.App.Model()
+	if m == nil {
+		return nil
+	}
+	for _, mod := range m.Modules {
+		if mod.ID == id {
+			return slices.Clone(mod.Secrets)
+		}
+	}
+	return nil
 }

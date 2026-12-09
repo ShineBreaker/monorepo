@@ -50,8 +50,10 @@ type Shell struct {
 	jobOpen          *ui.Signal[bool]
 	jobDismissedID   *ui.Signal[string] // 用户手动隐藏的已完成作业 ID
 	logs             *logView           // 作业面板的日志视图，见 textview.go
-	deploy           deployState
 	config           configState
+	peek             peekState
+	wizard           wizardState
+	deploy           deployState
 	git              gitState
 	docs             docsState
 	semCache         semCache
@@ -149,6 +151,8 @@ func New(src Source) *Shell {
 		router:           ui.NewRouter(page),
 		src:              src,
 		config:           defaultConfigState(),
+		peek:             defaultPeekState(),
+		wizard:           defaultWizardState(),
 		deploy:           newDeployState(),
 		git:              newGitState(),
 		docs:             newDocsState(),
@@ -303,6 +307,9 @@ func (s *Shell) View() {
 			s.registerDialog()
 			s.gitInitDialog()
 			s.itemDocDialog()
+			s.definePeekDialog()
+			s.plainFileDialog()
+			s.serviceWizardDialog()
 		})
 	})
 }
@@ -701,6 +708,8 @@ func (s *Shell) OnEvent(e app.Event) {
 			// 原地重置：页面控件与对话框在挂载时捕获信号实例，整批替换
 			// 会让它们永久失去绑定（点了没反应）。
 			s.config.reset()
+			s.peek.reset()
+			s.wizard.reset()
 			s.landing = landingState{}
 			s.git.reset()
 			s.setLastUndo(undoEntry{})

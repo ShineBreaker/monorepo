@@ -5,6 +5,7 @@
 package gui
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -584,6 +585,8 @@ func (s *Shell) snippetDialog() {
 		hint := locales.SnippetHint()
 		if s.config.snippetField != "" {
 			hint = locales.SnippetFieldHint()
+		} else if s.config.snippetEntryColl != "" {
+			hint = "仅替换当前服务条目自身字节区间，不触碰集合内其余条目。"
 		}
 		ui.Text(hint).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -595,6 +598,33 @@ func (s *Shell) snippetDialog() {
 			ui.Text("·").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			kbdBadge("Esc")
 			ui.Text("取消").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Grow(1))
+			if s.adv() != nil && s.currentSnippetFile() != "" {
+				textButton("检查缺失导入").OnClick(func() {
+					s.checkSnippetMissingImports()
+				})
+			}
+		})
+		ui.Dynamic(func() {
+			_ = s.config.rev.Get()
+			mods := s.config.snippetMissingMods
+			if len(mods) == 0 {
+				return
+			}
+			file := s.currentSnippetFile()
+			inlineBanner("warn", "检测到可能缺失的模块导入", "("+strings.Join(mods, ") (")+")", "一键补齐 use-modules", func() {
+				if adv := s.adv(); adv != nil && file != "" {
+					if err := s.recordUndoable("补齐模块导入 "+file, func() error {
+						return adv.EnsureFileModules(file, mods)
+					}); err != nil {
+						s.config.snippetErr.Set(err.Error())
+						return
+					}
+					s.config.snippetMissingMods = nil
+					s.config.touch()
+					s.toastInfo("已补齐 use-modules", file)
+				}
+			}, nil)
 		})
 		ui.Show(func() bool { return s.config.snippetErr.Get() != "" }, func() {
 			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
@@ -623,12 +653,37 @@ func (s *Shell) currentSnippetLocation() (config.DefineLocation, bool) {
 	switch {
 	case s.config.snippetField != "":
 		return cl.LocateField(s.config.snippetField)
+	case s.config.snippetEntryColl != "":
+		return cl.LocateCollection(s.config.snippetEntryColl)
 	case s.config.snippetSvcColl != "":
 		return cl.LocateCollection(s.config.snippetSvcColl)
 	case s.config.snippetColl != "":
 		return cl.LocateCollection(s.config.snippetColl)
 	default:
 		return config.DefineLocation{}, false
+	}
+}
+
+func (s *Shell) currentSnippetFile() string {
+	if s.config.snippetEntryFile != "" {
+		return s.config.snippetEntryFile
+	}
+	if loc, ok := s.currentSnippetLocation(); ok && loc.File != "" {
+		return loc.File
+	}
+	return ""
+}
+
+func (s *Shell) checkSnippetMissingImports() {
+	adv := s.adv()
+	file := s.currentSnippetFile()
+	if adv == nil || file == "" {
+		return
+	}
+	s.config.snippetMissingMods = adv.SuggestMissingImports(file, s.snippetDraft())
+	s.config.touch()
+	if len(s.config.snippetMissingMods) == 0 {
+		s.toastInfo("导入检查通过", "未发现缺失的已知模块导入")
 	}
 }
 
@@ -658,6 +713,15 @@ func (s *Shell) applySnippet() {
 	text := s.snippetDraft()
 	var err error
 	switch {
+	case s.config.snippetEntryColl != "":
+		adv := s.adv()
+		if adv == nil {
+			err = errors.New(locales.SnippetNoSource())
+		} else {
+			err = s.recordUndoable("编辑服务条目 "+s.config.snippetTitle, func() error {
+				return adv.ReplaceServiceEntrySnippet(s.config.snippetEntryColl, s.config.snippetEntryIndex, text)
+			})
+		}
 	case s.config.snippetField != "":
 		err = a.ReplaceFieldSnippet(s.config.snippetField, text)
 	case s.config.snippetSvcColl != "":

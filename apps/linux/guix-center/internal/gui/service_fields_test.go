@@ -30,7 +30,7 @@ func TestSchemaFieldList(t *testing.T) {
 			{Name: "innert", Type: "string"},
 		},
 	}
-	fields := schemaFieldList(schema, nil, "coll", 2)
+	fields := schemaFieldList(nil, schema, nil, "coll", 2)
 	if len(fields) != 2 {
 		t.Fatalf("fields = %d, want 2: %+v", len(fields), fields)
 	}
@@ -50,7 +50,7 @@ func TestSchemaFieldList(t *testing.T) {
 	}
 
 	set := []config.Field{{Path: []string{"service", "openssh-service-type", "openssh-configuration", "port-number"}, ID: "file#service/openssh-service-type/openssh-configuration/port-number", Value: "2222", Title: "端口", Type: config.Int}}
-	fields = schemaFieldList(schema, set, "coll", 0)
+	fields = schemaFieldList(nil, schema, set, "coll", 0)
 	if !fields[0].IsSet || fields[0].FieldName != "port-number" || fields[0].Title != "端口" || fields[0].Value != "2222" || fields[0].ID == "" {
 		t.Errorf("已写字段 = %+v", fields[0])
 	}

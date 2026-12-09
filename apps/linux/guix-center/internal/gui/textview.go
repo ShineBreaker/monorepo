@@ -71,16 +71,34 @@ func newPlainPreview(text string) *editor.State {
 // newFileViewer 构造文件页的全文件只读代码查看器：带行号、当前行高亮与
 // Scheme 语法着色，支持按 1-based 行号精准滚动定位。
 func newFileViewer(text string) *editor.State {
+	return newRepoFileEditor("file.scm", text, true)
+}
+
+// newRepoFileEditor 构造仓库任意文本/脚本文件的查看器或编辑器：.scm 与 .lock
+// 启用 Scheme 语法高亮，其余脚本/规则/配置文件走等宽纯文本；带行号与当前行高亮。
+func newRepoFileEditor(path, text string, readOnly bool) *editor.State {
 	buf := editor.NewBuffer(text)
-	buf.SetLanguage(schemeLanguage())
+	if strings.HasSuffix(path, ".scm") || strings.HasSuffix(path, ".lock") {
+		buf.SetLanguage(schemeLanguage())
+	}
 	return &editor.State{
 		Buffer:          buf,
 		Font:            monoFont,
-		ReadOnly:        true,
+		ReadOnly:        readOnly,
 		LineNumbers:     editor.LineNumbersOn,
 		KeepScrollbars:  true,
 		NoActiveLine:    false,
 		NoScrollPastEnd: true,
+	}
+}
+
+// newPlainTextEditor 构造无语法着色的可编辑等宽文本编辑器，供 plain-file 内嵌正文弹窗使用。
+func newPlainTextEditor(text string) *editor.State {
+	return &editor.State{
+		Buffer:         editor.NewBuffer(text),
+		Font:           monoFont,
+		LineNumbers:    editor.LineNumbersOn,
+		KeepScrollbars: true,
 	}
 }
 

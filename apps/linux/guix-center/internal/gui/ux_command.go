@@ -204,6 +204,12 @@ func (s *Shell) commandPalette() {
 
 		// 3. 常驻可执行指令
 		add(command.Item{
+			ID:       "cmd:service-wizard",
+			Title:    "添加自定义 / 扩展服务（simple-service 向导）",
+			Detail:   "快捷指令 · 文件映射、环境变量、Shepherd 守护/定时任务、udev、激活钩子、镜像源、Hosts",
+			Keywords: "simple-service wizard custom service etc shepherd udev activation 向导 自定义 扩展服务",
+		})
+		add(command.Item{
 			ID:       "cmd:refresh",
 			Title:    "刷新仓库与系统状态",
 			Detail:   "快捷指令 · 重新扫描配置仓库、Git 状态与世代信息",
@@ -298,12 +304,18 @@ func (s *Shell) commandPalette() {
 				})
 			}
 		}
-		for _, path := range s.src.Files() {
+		filePaths := s.src.Files()
+		if adv := s.adv(); adv != nil {
+			if repoFiles := adv.RepoFiles(); len(repoFiles) > 0 {
+				filePaths = repoFiles
+			}
+		}
+		for _, path := range filePaths {
 			add(command.Item{
 				ID:       "file:" + path,
 				Title:    path,
-				Detail:   "仓库源码文件",
-				Keywords: "file scm 源码 " + path,
+				Detail:   "仓库文件与脚本",
+				Keywords: "file scm script rules 源码 脚本 文件 " + path,
 			})
 		}
 		if s.docs.lib != nil && s.docs.lib.Available() {
@@ -355,6 +367,8 @@ func (s *Shell) executeCommand(id string) {
 			}
 		case "lock-channels":
 			s.lockChannels()
+		case "service-wizard":
+			s.openServiceWizard("file-map", "home")
 		case "refresh":
 			s.refreshWithFeedback()
 		case "pull":

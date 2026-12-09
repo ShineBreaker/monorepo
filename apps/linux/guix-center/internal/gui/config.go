@@ -25,71 +25,75 @@ import (
 // 留在行外 map 里（key 稳定，ui.For 行重建不丢）。行内草稿本身是
 // 信号，控件直接绑定它，重建行不丢未提交的文本。
 type configState struct {
-	rev              *ui.Signal[int]
-	softwareQuery    *ui.Signal[string]
-	serviceQuery     *ui.Signal[string]
-	softwareFocus    string // the collection a search result will be added to, "" for the suggestion
-	serviceFocus     string
-	fileQuery        *ui.Signal[string]
-	fileSplit        *ui.Signal[float32] // 文件页左右分栏宽度
-	fileSelected     *ui.Set[string]     // 文件页清单的选中路径
-	code             *editor.State
-	codePath         string
-	fileRepo         string
-	fileRevision     uint64
-	fileDefines      []string
-	fileLocations    []config.DefineLocation
-	fileDefine       *ui.Signal[string]
-	pendingLine      int // 文件异步加载完成后要滚动定位到的 1-based 行号
-	landingOpen      *ui.Signal[bool]
-	landingChoices   []string
-	landingPick      string
-	pendingDiscard   bool
-	expandedService  string
-	listInputs       map[string]*ui.Signal[string]
-	schemeDrafts     map[string]*schemeDraft
-	docEditing       map[string]*ui.Signal[bool]
-	docFresh         map[string]bool // 刚进入编辑的文档行：第一帧交焦点并把光标放末尾
-	snippetOpen      *ui.Signal[bool]
-	snippetColl      string
-	renameOpen       *ui.Signal[bool]
-	renameOld        string
-	renameNew        *ui.Signal[string]
-	snippetField     string
-	snippetSvcColl   string
-	snippetSvcIndex  int
-	snippetSvcPair   int
-	snippetTitle     string
-	snippetText      string
-	snippetErr       *ui.Signal[string]
-	snippetEd        *editor.State            // 片段对话框的编辑器，打开时懒构造，关闭即弃
-	previews         map[string]*editor.State // 集合原文预览，键是集合 ID
-	previewRaw       map[string]string        // 预览对应的原文，变了重建
-	serviceErr       *ui.Signal[string]
-	detailPackage    string
-	detailOpen       *ui.Signal[bool]
-	domainFold       map[string]bool
-	selected         *ui.Signal[map[string]bool]
-	classifyTarget   *ui.Signal[string]
-	registerOpen     *ui.Signal[bool]
-	registerModule   *ui.Signal[string]
-	registerTitles   map[string]*ui.Signal[string]
-	registerDomains  map[string]*ui.Signal[string]
-	registerColls    []string
-	registerErr      *ui.Signal[string]
-	actionErr        *ui.Signal[string]
-	newRepoPath      string
-	newDefineName    *ui.Signal[string]
-	classifyExpanded *ui.Signal[bool]            // 批量条归类披露区展开态：紧凑主栏常驻，目标选择按需展开
-	serviceShowAll   map[string]*ui.Signal[bool] // 服务展开区「全部参数」开关，键是 rowKey
-	selectionErr     *ui.Signal[string]
-	itemDocKey       string // 正在编辑注释的条目键（colID#i#index），"" 表示无
-	itemDocDraft     *ui.Signal[string]
-	itemDocOpen      *ui.Signal[bool]
-	itemDocErr       *ui.Signal[string]
-	rowChecks        map[string]*ui.Signal[bool] // 行勾选框的镜像信号，selected 是唯一事实来源
-	hovers           map[string]*ui.Signal[bool] // 行悬停态：注释入口只在悬停时浮现
-	switches         map[string]*ui.Signal[bool] // 布尔字段与「启用」开关的草稿
+	rev                *ui.Signal[int]
+	softwareQuery      *ui.Signal[string]
+	serviceQuery       *ui.Signal[string]
+	softwareFocus      string // the collection a search result will be added to, "" for the suggestion
+	serviceFocus       string
+	fileQuery          *ui.Signal[string]
+	fileSplit          *ui.Signal[float32] // 文件页左右分栏宽度
+	fileSelected       *ui.Set[string]     // 文件页清单的选中路径
+	code               *editor.State
+	codePath           string
+	fileRepo           string
+	fileRevision       uint64
+	fileDefines        []string
+	fileLocations      []config.DefineLocation
+	fileDefine         *ui.Signal[string]
+	pendingLine        int // 文件异步加载完成后要滚动定位到的 1-based 行号
+	landingOpen        *ui.Signal[bool]
+	landingChoices     []string
+	landingPick        string
+	pendingDiscard     bool
+	expandedService    string
+	listInputs         map[string]*ui.Signal[string]
+	schemeDrafts       map[string]*schemeDraft
+	docEditing         map[string]*ui.Signal[bool]
+	docFresh           map[string]bool // 刚进入编辑的文档行：第一帧交焦点并把光标放末尾
+	snippetOpen        *ui.Signal[bool]
+	snippetColl        string
+	renameOpen         *ui.Signal[bool]
+	renameOld          string
+	renameNew          *ui.Signal[string]
+	snippetField       string
+	snippetSvcColl     string
+	snippetSvcIndex    int
+	snippetSvcPair     int
+	snippetEntryColl   string
+	snippetEntryIndex  int
+	snippetEntryFile   string
+	snippetMissingMods []string
+	snippetTitle       string
+	snippetText        string
+	snippetErr         *ui.Signal[string]
+	snippetEd          *editor.State            // 片段对话框的编辑器，打开时懒构造，关闭即弃
+	previews           map[string]*editor.State // 集合原文预览，键是集合 ID
+	previewRaw         map[string]string        // 预览对应的原文，变了重建
+	serviceErr         *ui.Signal[string]
+	detailPackage      string
+	detailOpen         *ui.Signal[bool]
+	domainFold         map[string]bool
+	selected           *ui.Signal[map[string]bool]
+	classifyTarget     *ui.Signal[string]
+	registerOpen       *ui.Signal[bool]
+	registerModule     *ui.Signal[string]
+	registerTitles     map[string]*ui.Signal[string]
+	registerDomains    map[string]*ui.Signal[string]
+	registerColls      []string
+	registerErr        *ui.Signal[string]
+	actionErr          *ui.Signal[string]
+	newRepoPath        string
+	newDefineName      *ui.Signal[string]
+	classifyExpanded   *ui.Signal[bool]            // 批量条归类披露区展开态：紧凑主栏常驻，目标选择按需展开
+	serviceShowAll     map[string]*ui.Signal[bool] // 服务展开区「全部参数」开关，键是 rowKey
+	selectionErr       *ui.Signal[string]
+	itemDocKey         string // 正在编辑注释的条目键（colID#i#index），"" 表示无
+	itemDocDraft       *ui.Signal[string]
+	itemDocOpen        *ui.Signal[bool]
+	itemDocErr         *ui.Signal[string]
+	rowChecks          map[string]*ui.Signal[bool] // 行勾选框的镜像信号，selected 是唯一事实来源
+	hovers             map[string]*ui.Signal[bool] // 行悬停态：注释入口只在悬停时浮现
+	switches           map[string]*ui.Signal[bool] // 布尔字段与「启用」开关的草稿
 
 	// onlineBusy/onlineSubmitted/onlineResults/onlineErr 是软件与服务页联网
 	// 搜索的状态，键是 "packages" / "services"：本地索引搜索即输即出，
@@ -329,6 +333,9 @@ func (s *Shell) openSnippet(collID, title string) {
 	s.config.snippetColl = collID
 	s.config.snippetField = ""
 	s.config.snippetSvcColl = ""
+	s.config.snippetEntryColl = ""
+	s.config.snippetEntryFile = ""
+	s.config.snippetMissingMods = nil
 	s.config.snippetTitle = title
 	s.config.snippetEd = nil
 	s.config.snippetText = s.src.SourceSnippet(collID)
@@ -431,6 +438,9 @@ func (s *Shell) pageServices() {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
 			pageHeader(locales.NavServices(), "管理系统与 Home 后台服务，展开可编辑参数或勾选后批量归类。", func() {
+				tonalIconButton(iconCode, "添加自定义 / 扩展服务", func() {
+					s.openServiceWizard(config.SimpleFileMap, "home")
+				})
 				iconTextButton(iconBook, "服务手册", func() {
 					s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
 				})
@@ -547,7 +557,9 @@ func (s *Shell) catalogResults(kind string) {
 					if kind == "packages" && r.Category != "" {
 						ui.Text(r.Category).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 					}
-					if kind == "services" && r.NeedsConfig {
+					if kind == "services" && r.Extension {
+						chip("扩展服务", "accent")
+					} else if kind == "services" && r.NeedsConfig {
 						chip(locales.ServiceNeedsConfig(), "warn")
 					}
 				})
@@ -557,6 +569,15 @@ func (s *Shell) catalogResults(kind string) {
 			// 条目在写入落地前以「已添加」胶囊占位，不重复接受点击。
 			ui.Column().Style(style.Align(style.End), style.Gap(6)).Children(func() {
 				switch {
+				case kind == "services" && r.Extension:
+					resName := r.Name
+					tonalButton("配置向导").OnClick(func() {
+						sc, layer, ok := wizardScenarioForServiceType(resName)
+						if !ok {
+							sc, layer = config.SimpleFileMap, "system"
+						}
+						s.openServiceWizard(sc, layer)
+					})
 				case r.Added:
 					dangerTextButton(locales.ActionRemove()).OnClick(func() {
 						s.removeConfigured(kind, r)
@@ -1166,6 +1187,14 @@ func (s *Shell) modifyServicesCard(col Collection) {
 						s.config.touch()
 					})
 				} else {
+					if adv := s.adv(); adv != nil {
+						for _, sym := range adv.ModifyClauseSymbols(col.ID, clause.Index) {
+							target := sym
+							clickableChipTip(target.Name, "accent", symbolKindLabel(target.Kind)+" · 点击速览编辑", func() {
+								s.openDefinePeek(target)
+							})
+						}
+					}
 					textButton(locales.ActionViewSnippet()).OnClick(func() {
 						s.openSnippet(col.ID, col.Title)
 					})
@@ -1746,12 +1775,11 @@ func (s *Shell) serviceExpansion(col Collection, it Item) {
 		})
 		// 展开区的内容按数据取：配置项、字段与原文都来自数据源，
 		// 形态在挂载时定下，不随界面状态变化。
+		isShepherd := strings.Contains(it.Note, "shepherd")
 		switch serviceExpansionKindOf(cfg != nil, len(fields), raw) {
 		case serviceExpansionConfig:
-			if !cfg.SchemaKnown {
-				ui.Text(locales.ServiceSchemaMissing()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-			}
-			s.serviceConfigEditor(col, it, cfg)
+			s.serviceConfigExtendedEditor(col, it, cfg)
+			s.serviceContextStrip(col, it, false)
 		case serviceExpansionFields:
 			if it.Bare {
 				ui.Text(locales.ServiceDefaultsHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
@@ -1804,10 +1832,13 @@ func (s *Shell) serviceExpansion(col Collection, it Item) {
 					s.fieldEditor(f)
 				})
 			})
+			s.serviceContextStrip(col, it, isShepherd)
 		case serviceExpansionUnparsed:
-			s.serviceRawConfig(col, locales.ServiceConfigUnparsed(), raw)
+			s.serviceRawConfigEntry(col, it, locales.ServiceConfigUnparsed(), raw)
+			s.serviceContextStrip(col, it, false)
 		default:
-			s.serviceRawConfig(col, locales.ServiceSchemaMissing(), "")
+			s.serviceRawConfigEntry(col, it, locales.ServiceSchemaMissing(), "")
+			s.serviceContextStrip(col, it, false)
 		}
 	})
 }
@@ -1836,45 +1867,6 @@ func serviceExpansionKindOf(hasConfig bool, fieldCount int, raw string) serviceE
 		return serviceExpansionUnparsed
 	}
 	return serviceExpansionMissing
-}
-
-// serviceConfigEditor renders a list-shaped configuration: one row per
-// pair (key and value) or per string. A computed value is read-only; a
-// scalar value commits in the type it already has.
-func (s *Shell) serviceConfigEditor(col Collection, it Item, cfg *ServiceConfig) {
-	if cfg.Kind == "filemap" {
-		s.fileMapEditor(col, it, cfg)
-		return
-	}
-	prefGroup("", func() {
-		for ei, entry := range cfg.Entries {
-			rowKey := col.ID + "#svc" + itoa(it.Index) + "#" + itoa(entry.Index)
-			readonly := entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
-			label := entry.Key
-			if label == "" {
-				label = itoa(entry.Index + 1)
-			}
-			prefRow(ei == len(cfg.Entries)-1, label, "", func() {
-				if readonly {
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(oneLine(entry.Value)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-						chip(locales.AlistValueNested(), "")
-					})
-					return
-				}
-				draft := s.config.draftValue(rowKey, entry.Value)
-				input := ui.TextInput(draft)
-				input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
-				input.OnSubmit(func() {
-					v := draft.Peek()
-					if v == entry.Value {
-						return
-					}
-					s.commitServiceConfig(col.ID, it.Index, cfg.Kind, entry.Index, v)
-				})
-			})
-		}
-	})
 }
 
 // fileMapEditor renders a file-map-shaped configuration: the path column
@@ -1938,6 +1930,9 @@ func (s *Shell) commitFileMapKey(collID string, index, pair int, key, valueRaw s
 func (s *Shell) openSvcValueSnippet(collID string, index, pair int, key, valueRaw string) {
 	s.config.snippetColl = ""
 	s.config.snippetField = ""
+	s.config.snippetEntryColl = ""
+	s.config.snippetEntryFile = ""
+	s.config.snippetMissingMods = nil
 	s.config.snippetSvcColl = collID
 	s.config.snippetSvcIndex = index
 	s.config.snippetSvcPair = pair
@@ -1987,6 +1982,19 @@ func (s *Shell) serviceRawConfig(col Collection, message, raw string) {
 	})
 	if raw != "" {
 		s.sourcePreview(col.ID, raw)
+	}
+}
+
+func (s *Shell) serviceRawConfigEntry(col Collection, it Item, message, raw string) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.Text(message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Grow(1))
+		textButton("编辑条目片段").OnClick(func() {
+			s.openServiceEntrySnippet(col, it)
+		})
+	})
+	if raw != "" {
+		s.sourcePreview(col.ID+"#e"+itoa(it.Index), raw)
 	}
 }
 
@@ -2165,11 +2173,19 @@ func (s *Shell) fieldControl(f Field) {
 		return
 	}
 	if f.Opaque {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Text(f.Value).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-			textButton(locales.ActionViewSnippet()).OnClick(func() {
-				s.openFieldSnippet(f)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Text(f.Value).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				textButton(locales.ActionViewSnippet()).OnClick(func() {
+					s.openFieldSnippet(f)
+				})
 			})
+			if len(f.Symbols) > 0 {
+				s.symbolPillsRow(f.Symbols)
+			}
+			if len(f.Assets) > 0 {
+				s.assetPillsRow(f.Assets)
+			}
 		})
 		return
 	}
@@ -2239,15 +2255,23 @@ func (s *Shell) fieldControl(f Field) {
 		}
 		switch kind {
 		case "symbol", "gexp":
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Text(f.Value).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-				textButton(locales.ActionViewSnippet()).OnClick(func() {
-					if f.ServiceColl != "" {
-						s.openSnippet(f.ServiceColl, f.Title)
-					} else if f.ID != "" {
-						s.openFieldSnippet(f)
-					}
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Text(f.Value).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					textButton(locales.ActionViewSnippet()).OnClick(func() {
+						if f.ID != "" {
+							s.openFieldSnippet(f)
+						} else if f.ServiceColl != "" {
+							s.openSnippet(f.ServiceColl, f.Title)
+						}
+					})
 				})
+				if len(f.Symbols) > 0 {
+					s.symbolPillsRow(f.Symbols)
+				}
+				if len(f.Assets) > 0 {
+					s.assetPillsRow(f.Assets)
+				}
 			})
 		default:
 			s.schemeValueEditor("pf#"+f.ID, f.Value, editable, func(v string) {
@@ -2352,6 +2376,9 @@ func (s *Shell) prefFieldGroups(fields []Field, render func(f Field)) {
 func (s *Shell) openFieldSnippet(f Field) {
 	s.config.snippetColl = ""
 	s.config.snippetSvcColl = ""
+	s.config.snippetEntryColl = ""
+	s.config.snippetEntryFile = ""
+	s.config.snippetMissingMods = nil
 	s.config.snippetField = f.ID
 	s.config.snippetTitle = f.Title
 	s.config.snippetText = f.Value
@@ -2455,6 +2482,12 @@ func (s *Shell) forkexecArgvEditor(f Field) {
 			})
 		})
 		ui.Text(locales.ForkexecArgvHint()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		if len(f.Assets) > 0 {
+			s.assetPillsRow(f.Assets)
+		}
+		if len(f.Symbols) > 0 {
+			s.symbolPillsRow(f.Symbols)
+		}
 	})
 }
 
@@ -2739,6 +2772,7 @@ func (s *Shell) pageSection(id string) {
 				for _, col := range collections {
 					s.collectionCard(col, "section")
 				}
+				s.sectionAssetsPanel(id)
 				if len(fields) == 0 && len(collections) == 0 {
 					emptyStateAction(iconConfig(), locales.NoFields(), locales.NoFieldsHint(), "前往服务页添加", func() {
 						s.navigateTo("/config/services")
@@ -3041,8 +3075,11 @@ func (s *Shell) pageFiles() {
 				style.Radius(cardRadius),
 			).Children(func() {
 				ti := ui.TextInput(s.config.fileQuery)
-				ti.Placeholder("筛选仓库文件…")
+				ti.Placeholder("筛选仓库文件与脚本…")
 				ti.Style(style.Width(style.Fill))
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Switch(s.peek.showHidden, "显示隐藏目录")
+				})
 				ui.Show(func() bool {
 					_ = s.srcRev.Get()
 					return s.src.Overview().RepoPath == ""
@@ -3063,6 +3100,7 @@ func (s *Shell) pageFiles() {
 						ui.Dynamic(func() {
 							_ = s.srcRev.Get()
 							_ = s.config.fileQuery.Get()
+							_ = s.peek.showHidden.Get()
 							for _, path := range s.browsableFiles() {
 								s.browseRow(path)
 							}
@@ -3075,6 +3113,7 @@ func (s *Shell) pageFiles() {
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
 					_ = s.config.rev.Get()
+					editing := s.peek.fileEditing.Get()
 					if s.git.selectedPath != "" {
 						cardFill("", "", func() { s.gitDiffPane(s.git.root) })
 						return
@@ -3083,9 +3122,13 @@ func (s *Shell) pageFiles() {
 						s.filesDefaultView()
 						return
 					}
-					cardFill(s.config.codePath, "", func() {
-						if len(s.config.fileDefines) > 0 {
-							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					curPath := s.config.codePath
+					cardFill(curPath, "", func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+							if s.peek.fileExec {
+								chip("+x 可执行", "ok")
+							}
+							if len(s.config.fileDefines) > 0 {
 								ui.Select(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1)).OnChange(func() {
 									s.scrollToSelectedDefine(s.config.fileDefine.Peek())
 								})
@@ -3099,10 +3142,38 @@ func (s *Shell) pageFiles() {
 									}
 								})
 								iconTextButton(iconCode, locales.ActionEditSnippet(), func() {
-									s.openSnippet(s.config.codePath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
+									s.openSnippet(curPath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
 								})
-							})
-						}
+							} else {
+								ui.Row().Style(style.Grow(1))
+							}
+							if s.gitEntryForPath(curPath) != nil {
+								textButton("查看 Diff").OnClick(func() {
+									if e := s.gitEntryForPath(curPath); e != nil {
+										s.peek.fileEditing.Set(false)
+										s.peek.fileErr.Set("")
+										s.selectGitChange(s.src.GitState().Root, *e, false)
+									}
+								})
+							}
+							if s.adv() != nil {
+								if editing {
+									textButton("退出编辑").OnClick(func() {
+										s.toggleFileEditMode()
+									})
+									filledButton("保存 (Ctrl+S)").OnClick(func() {
+										s.saveCurrentRepoFile()
+									})
+								} else {
+									tonalButton("编辑文件").OnClick(func() {
+										s.toggleFileEditMode()
+									})
+								}
+							}
+						})
+						ui.Show(func() bool { return s.peek.fileErr.Get() != "" }, func() {
+							ui.Text(func() string { return s.peek.fileErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+						})
 						if s.config.code != nil {
 							editor.View(s.config.code).Style(style.Grow(1), style.Width(style.Fill))
 						}
@@ -3113,17 +3184,31 @@ func (s *Shell) pageFiles() {
 	})
 }
 
-// browsableFiles 是左栁的全部文件睉览：排除已有改动的文件（它们的文本已过时，
-// 内容以变更清单为准），再按查询词过滤。
-func (s *Shell) browsableFiles() []string {
-	changed := map[string]bool{}
+func (s *Shell) gitEntryForPath(path string) *deploy.GitStatusEntry {
 	for _, e := range s.src.GitState().Entries {
-		changed[e.Path] = true
+		if e.Path == path {
+			cp := e
+			return &cp
+		}
 	}
+	return nil
+}
+
+// browsableFiles 是左栏的全部文件浏览：包含仓库全部可编辑文本文件与脚本，
+// 不再隐藏有未提交修改的文件（改为行内显示 M 徽标），并按隐藏目录开关与查询词过滤。
+func (s *Shell) browsableFiles() []string {
+	var all []string
+	if adv := s.adv(); adv != nil {
+		all = adv.RepoFiles()
+	}
+	if len(all) == 0 {
+		all = s.src.Files()
+	}
+	showHidden := s.peek.showHidden.Get()
 	query := strings.ToLower(s.config.fileQuery.Get())
 	var files []string
-	for _, path := range s.src.Files() {
-		if changed[path] {
+	for _, path := range all {
+		if !showHidden && isHiddenRepoPath(path) {
 			continue
 		}
 		if query != "" && !strings.Contains(strings.ToLower(path), query) {
@@ -3134,8 +3219,9 @@ func (s *Shell) browsableFiles() []string {
 	return files
 }
 
-// browseRow 是文件浏览清单的一行：只读文件的路径，点击选中。
+// browseRow 是文件浏览清单的一行：显示路径与可选 M（已修改）徽标，点击打开源码。
 func (s *Shell) browseRow(path string) {
+	modified := s.gitEntryForPath(path) != nil
 	row := ui.ButtonBase().Key(path).Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
 		s.git.selectedPath = ""
 		s.selectSourceFile(path)
@@ -3148,9 +3234,12 @@ func (s *Shell) browseRow(path string) {
 		return style.Transparent
 	}))
 	row.Children(func() {
-		// FillWidth 的 Row 撐满按钮，文字才不会在按钮里居中。
-		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+		// FillWidth 的 Row 撑满按钮，文字才不会在按钮里居中。
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.Text(path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			if modified {
+				chip("M", "warn")
+			}
 		})
 	})
 }
@@ -3271,14 +3360,33 @@ func (s *Shell) selectSourceFileAt(path string, line int) {
 		return
 	}
 	src := s.src
+	adv := s.adv()
 	load := func() func() {
 		var (
 			text    string
 			defines []string
 			locs    []config.DefineLocation
+			sha     [32]byte
+			execBit bool
 			err     error
 		)
-		if cl, ok := src.(CodeLocator); ok {
+		if adv != nil {
+			rf, rerr := adv.ReadRepoFile(path)
+			if rerr == nil {
+				text = string(rf.Data)
+				sha = rf.SHA256
+				execBit = rf.Executable
+				if strings.HasSuffix(path, ".scm") {
+					locs = config.ScanDefines(path, rf.Data)
+					defines = make([]string, 0, len(locs))
+					for _, loc := range locs {
+						defines = append(defines, loc.Define)
+					}
+				}
+			} else {
+				err = rerr
+			}
+		} else if cl, ok := src.(CodeLocator); ok {
 			text, locs, err = cl.FileLocations(path)
 			if err == nil {
 				defines = make([]string, 0, len(locs))
@@ -3306,7 +3414,18 @@ func (s *Shell) selectSourceFileAt(path string, line int) {
 				s.eventErr.Set(err.Error())
 				return
 			}
-			s.config.code = newFileViewer(text)
+			s.peek.fileSHA = sha
+			s.peek.fileExec = execBit
+			s.peek.fileErr.Set("")
+			st := newRepoFileEditor(path, text, !s.peek.fileEditing.Peek())
+			st.OnInput = func(ev editor.InputEvent) bool {
+				if ev.Kind == editor.InputKeyDown && ev.Mods == ui.Ctrl && ev.Key == ui.KeyS && s.peek.fileEditing.Peek() {
+					s.saveCurrentRepoFile()
+					return true
+				}
+				return false
+			}
+			s.config.code = st
 			s.config.fileDefines = defines
 			s.config.fileLocations = locs
 			if len(defines) > 0 {

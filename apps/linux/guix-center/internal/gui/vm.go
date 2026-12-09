@@ -187,14 +187,19 @@ type Item struct {
 	Doc string
 }
 
-// ServiceConfig is the list-shaped configuration of one service entry: an
-// alist or a string list, possibly spanning several append fragments.
+// ServiceConfig is the structured non-record configuration of one service
+// entry: alists, string lists, file maps, and common simple-service payloads.
 // Entries are in document order and each Index addresses the model's pair or
 // item list.
 type ServiceConfig struct {
-	Kind        string // "pairs" or "strings"
+	Kind        string // "pairs", "strings", "filemap", "guix-extension", "shepherd-timer", "hosts", "profile-packages", "udev-rules", "special-file"
 	Entries     []ServiceConfigEntry
 	SchemaKnown bool // the channel index has a field schema for the type
+	Hosts       []config.HostEntry
+	Timers      []config.ShepherdTimerEntry
+	GuixExt     *config.GuixExtensionConfig
+	SpecialFile *config.SpecialFileConfig
+	UdevRule    *config.UdevRuleConfig
 }
 
 // ServiceConfigEntry is one pair (Key and Value) or one string (Value).
@@ -266,6 +271,10 @@ type Field struct {
 	// CollectionSection 是 CollectionRef 所在板块的 id（说明书 descriptor），
 	// 空表示没有专属板块。
 	CollectionSection string
+	// Symbols 是字段值中引用的仓库顶层 define 或局部 let 绑定，供 Define Peek 速览编辑。
+	Symbols []config.SymbolInfo
+	// Assets 是字段值中引用的外部脚本/配置文件或内嵌 plain-file。
+	Assets []config.AssetRef
 }
 
 // ForkexecArgv is a #~(make-forkexec-constructor …) start split into its
@@ -316,6 +325,8 @@ type CatalogResult struct {
 	Channel     string
 	Module      string
 	Category    string
+	ConfigType  string // exact configuration record constructor from channeldb, "" for extension types
+	Extension   bool   // true when this service type has no *-configuration record (simple-service target)
 	NeedsConfig bool
 	Added       bool // already in the config
 	Installed   bool // installed in a local profile
@@ -455,6 +466,40 @@ type CodeLocator interface {
 	LocateDefine(name string) (config.DefineLocation, bool)
 	LocateCollection(collID string) (config.DefineLocation, bool)
 	LocateField(fieldID string) (config.DefineLocation, bool)
+}
+
+// AdvancedSource exposes M1-M4 capabilities: symbol graph lookup/peek,
+// asset resolution and arbitrary repo file editing, entry-level snippets,
+// extended simple-service payload mutations, scenario templates, and
+// descriptor scripts/secrets. AppSource implements it; minimal test fakes
+// do not have to.
+type AdvancedSource interface {
+	RepoFiles() []string
+	ReadRepoFile(relPath string) (app.RepoFileContent, error)
+	WriteRepoFile(relPath string, data []byte, expectedSHA [32]byte, opts app.WriteFileOptions) error
+	LookupSymbol(file, name string) (config.SymbolInfo, bool)
+	SymbolReferences(name string) []config.SymbolRef
+	ReplaceLocalBinding(file string, start, end int, text string) error
+	ServiceEntrySource(collID string, index int) string
+	ReplaceServiceEntrySnippet(collID string, index int, text string) error
+	ServiceAssets(collID string, index int) []config.AssetRef
+	ServiceSymbols(collID string, index int) []config.SymbolInfo
+	ModifyClauseSymbols(collID string, clause int) []config.SymbolInfo
+	SetPlainFileContent(file string, nodeStart, nodeEnd int, content string) error
+	AddServiceConfigString(collID string, index int, value string) error
+	RemoveServiceConfigString(collID string, index, item int) error
+	AddServiceHost(collID string, index int, ip, canonical string, aliases []string) error
+	RemoveServiceHost(collID string, index, hostIndex int) error
+	AddGuixSubstituteURL(collID string, index int, url string) error
+	RemoveGuixSubstituteURL(collID string, index, urlIndex int) error
+	SetSpecialFilePath(collID string, index int, path string) error
+	AddShepherdServiceRecord(collID string, index int, provision string) error
+	SuggestMissingImports(file, snippet string) []string
+	EnsureFileModules(file string, modules []string) error
+	PlanSimpleService(collID string, spec config.SimpleServiceSpec) (config.SimpleServicePlan, error)
+	ApplySimpleService(collID string, spec config.SimpleServiceSpec) (string, error)
+	SectionScripts(id string) []config.DescriptorScript
+	SectionSecrets(id string) []config.DescriptorSecret
 }
 
 // Actions are what the pages trigger; a Source may implement it, and the
