@@ -421,6 +421,7 @@ Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk`（GTK 4）与运�
 | `deploy` | 临时 git 仓库测全部 Git 操作；两代 diff 样本；管线拒绝缺锁的 plan |
 | `exec` / `priv` | 假命令测流式与取消；助手白名单拒绝用例；`pkexec` 集成人工 |
 | `plugin` | 测试插件目录测发现、遮蔽、坏声明、scan 与动作协议 |
+| `cli` | `internal/testenv` 的受控假机器端到端：假 guix 按文件应答与注入失败，假 sudo/pkexec/helper 完成提权链（密码模式，不碰真机 polkit 与 sudo）；断言落在调用日志、git 提交与退出码上。假机器的导向文件全部在假 HOME 下，因为 HOME 在 exec 环境白名单里而测试专用变量被有意拒绝穿透（exec 有对应测试） |
 | UI | `ui.NewTester` 测导航、添加流程、直写与快照、对比页；`gcshot` 离屏渲染做视觉检查；人工检查中文与输入法 |
 
 真实配置探针由 `GC_REAL_REPO` 指定仓库。纯模型检查直接读取，涉及打开应用或编辑的探针在临时副本运行。副本保留工作树字节与快照引用。真实内核枚举可通过 `GC_REAL_KERNEL_LOCK` 指向含 GNU 与 Nonguix 的频道锁运行。

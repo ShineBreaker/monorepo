@@ -73,9 +73,10 @@ var (
 	safeWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/,+@%-]*$`)
 )
 
-// storeRoot is where a program must resolve; tests point it at a
-// temporary directory.
-var storeRoot = "/gnu/store/"
+// StoreRoot is where a program must resolve before the whitelist accepts
+// it. It is a variable because tests run the whole elevation chain against
+// a fabricated store; production never writes it.
+var StoreRoot = "/gnu/store/"
 
 // fileRoots are where a file argument may live after symlinks resolve.
 var fileRoots = []string{"/gnu/store/", "/home/", "/data/", "/root/", "/tmp/", "/var/", "/mnt/", "/etc/"}
@@ -130,7 +131,7 @@ func validate(r Request) error {
 func programName(real string) string {
 	base := filepath.Base(real)
 	const command = "guix-command"
-	if filepath.Dir(real) == filepath.Clean(storeRoot) && len(base) == 32+1+len(command) && base[32:] == "-"+command {
+	if filepath.Dir(real) == filepath.Clean(StoreRoot) && len(base) == 32+1+len(command) && base[32:] == "-"+command {
 		return "guix"
 	}
 	return base
@@ -145,8 +146,8 @@ func resolveProgram(p string) (string, error) {
 	if err != nil {
 		return "", errors.New("程序不存在: " + p)
 	}
-	if !strings.HasPrefix(real, storeRoot) {
-		return "", errors.New("程序不在 " + storeRoot + " 下: " + p)
+	if !strings.HasPrefix(real, StoreRoot) {
+		return "", errors.New("程序不在 " + StoreRoot + " 下: " + p)
 	}
 	return real, nil
 }

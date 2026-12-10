@@ -40,6 +40,10 @@ func (e *env) openApp(p cmdline.Parsed) (*app.App, error) {
 	a := app.New()
 	a.Output = e.out
 	a.JobEnv = jobEnv(os.Environ())
+	// 助手与 sudo 的路径覆盖是发行与测试的接缝：打包把助手放在
+	// 二进制旁边时它们为空，测试指向伪造程序。
+	a.PrivHelper = os.Getenv("GUIX_CENTER_HELPER")
+	a.PrivSudo = os.Getenv("GUIX_CENTER_SUDO")
 	a.Notify = func(ev app.Event) {
 		if ev.Kind == app.PasswordNeeded {
 			// emit 从作业 goroutine 同步调用；密码问答必须异步，

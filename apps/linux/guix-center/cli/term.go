@@ -13,9 +13,12 @@ import (
 	"unsafe"
 )
 
-// readPassword 从 /dev/tty 读一行密码，读的时候关回显。直接开 tty
+// readPassword 是变量以便测试替换；生产值是 readPasswordTTY。
+var readPassword = readPasswordTTY
+
+// readPasswordTTY 从 /dev/tty 读一行密码，读的时候关回显。直接开 tty
 // 而不是用 stdin：命令行的标准输入常被管道占用，密码提示照旧能问。
-func readPassword(prompt io.Writer) (string, error) {
+func readPasswordTTY(prompt io.Writer) (string, error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", fmt.Errorf("打不开 /dev/tty: %w", err)

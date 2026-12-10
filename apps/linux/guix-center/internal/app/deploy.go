@@ -29,6 +29,12 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	var client *priv.Client
 	if a.priv != nil {
 		snapshot := *a.priv
+		if a.PrivHelper != "" {
+			snapshot.HelperPath = a.PrivHelper
+		}
+		if a.PrivSudo != "" {
+			snapshot.SudoPath = a.PrivSudo
+		}
 		client = &snapshot
 	}
 	a.mu.Unlock()

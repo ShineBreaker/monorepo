@@ -19,9 +19,9 @@ import (
 func store(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	old := storeRoot
-	storeRoot = dir + "/"
-	t.Cleanup(func() { storeRoot = old })
+	old := StoreRoot
+	StoreRoot = dir + "/"
+	t.Cleanup(func() { StoreRoot = old })
 	guix := filepath.Join(dir, "guix")
 	if err := os.WriteFile(guix, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -87,9 +87,9 @@ func TestWhitelist(t *testing.T) {
 // store hash, so the whitelist has to read it as guix and nothing else.
 func TestWhitelistGuixCommand(t *testing.T) {
 	dir := t.TempDir()
-	old := storeRoot
-	storeRoot = dir + "/"
-	t.Cleanup(func() { storeRoot = old })
+	old := StoreRoot
+	StoreRoot = dir + "/"
+	t.Cleanup(func() { StoreRoot = old })
 	const hash = "qylpgx874vmzzaqwcprdaakdk8sczzd5"
 	command := filepath.Join(dir, hash+"-guix-command")
 	if err := os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -133,9 +133,9 @@ func TestWhitelistGuixCommand(t *testing.T) {
 
 func TestWhitelistHerdAndNft(t *testing.T) {
 	dir := t.TempDir()
-	old := storeRoot
-	storeRoot = dir + "/"
-	t.Cleanup(func() { storeRoot = old })
+	old := StoreRoot
+	StoreRoot = dir + "/"
+	t.Cleanup(func() { StoreRoot = old })
 	for _, name := range []string{"herd", "nft"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)

@@ -57,6 +57,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 | `internal/priv/` | polkit 客户端、密码框兜底、白名单（与助手共用） |
 | `cli/` | 命令行前端：分流、命令表、终端交互、update 编排（SPEC §11.6） |
 | `internal/cmdline/` | 共享子命令参数解析器 |
+| `internal/testenv/` | 端到端测试的受控假机器：假 guix/sudo/pkexec/helper 与夹具仓库，见 SPEC §14 |
 | `cmd/guix-center-helper/` | 特权助手：校验请求、执行、回流 |
 | `cmd/gcmigrate/` | 机械化迁移 CLI：`audit`、`verify`、`flatten-modules`、`gen-imports`、`expand-transforms`、`merge-defines` |
 | `internal/errs/` | 跨包的哨兵错误 |

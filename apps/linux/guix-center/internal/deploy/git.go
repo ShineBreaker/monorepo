@@ -363,6 +363,12 @@ func commitPaths(g Git, ctx context.Context, paths []string, message string, sig
 	if len(paths) == 0 {
 		return "", errors.New("未选择 Git 路径")
 	}
+	// 未被跟踪的路径（首次写入的 channel.lock）先进索引：commit
+	// --only 只认索引里有的路径，不先 add 就直接报 pathspec 不匹配。
+	add := append([]string{"--literal-pathspecs", "add", "--"}, paths...)
+	if _, err := g.run(ctx, nil, add...); err != nil {
+		return "", err
+	}
 	args := []string{"--literal-pathspecs", "commit", "-q", "--cleanup=verbatim", "-F", "-", "--only"}
 	if sign {
 		args = append(args, "-S")

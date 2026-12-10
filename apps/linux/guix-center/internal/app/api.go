@@ -103,9 +103,14 @@ type App struct {
 	// JobEnv holds extra KEY=VALUE variables for the environment of
 	// unprivileged jobs, such as proxy settings a caller inherited;
 	// privileged commands keep only what the whitelist allows.
-	JobEnv   []string
-	wg       sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
-	headless bool           // opened without a window: no background refresh
+	JobEnv []string
+	// PrivHelper and PrivSudo override the helper path and sudo path of
+	// the privilege client. They exist for tests that run the elevation
+	// chain against fabricated programs; production leaves them empty.
+	PrivHelper string
+	PrivSudo   string
+	wg         sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
+	headless   bool           // opened without a window: no background refresh
 }
 
 // Job is one running or finished command.

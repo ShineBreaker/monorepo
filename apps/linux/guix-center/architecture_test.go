@@ -55,6 +55,7 @@ func TestCorePackageBoundaries(t *testing.T) {
 		"plugin":    {"sexp"},
 		"priv":      {"errs", "exec"},
 		"sexp":      {"errs"},
+		"testenv":   {"priv"},
 	}
 	for name, p := range graph {
 		if name != strings.TrimSuffix(repo, "/") && !strings.HasPrefix(name, repo) {
