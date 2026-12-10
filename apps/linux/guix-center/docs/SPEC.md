@@ -301,7 +301,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 1. 只写配置仓库内说明书或形状推断识别出的文件；原子写；写前复核 sha256；写前括号平衡。
 2. 结构化编辑 fail-closed；绝不整体重新序列化。
 3. 特权命令只经助手白名单；执行前界面显示完整命令行。
-4. 不自动应用、不自动提交、不自动 GC；被注释的开关行不得被任何自动化清理。
+4. 不自动应用、不自动提交、不自动 GC；被注释的开关行不得被任何自动化清理。唯一的例外是命令行 `update`（§11.6）：它是 blueprint 工作流的搬运，锁刷新后的提交与 profile 对齐是命令语义的一部分，不是后台自发动作。
 5. 在线目录只读；添加进配置的片段先进入「待应用」，由人决定是否部署。
 
 ## 11. 信息架构
@@ -318,6 +318,23 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 - 动作：stdin 收 JSON，输出进作业面板，退出码判成败，完成后自动重新 scan；同插件动作串行。
 - 内置的 dotfiles 页已退役：immutable 的部署是 `home-dotfiles-service-type` 的服务配置，在服务页编辑；mutable 的 stow 部署是 `mutable-stow` 插件。
 
+## 11.6 命令行
+
+同一个 `guix-center` 二进制按第一个参数分流：不带参数打开窗口，带参数走命令行（`cli/` 包，直接调 `internal/app`，输出中文不经过 ICU 目录）。命令行是 blueprint.scm 的替代：8 条原生命令覆盖部署与维护，其余机制留在插件里，以 `guix-center <插件> <动作> [key=value…]` 统一调用。
+
+| 命令 | 语义 |
+| --- | --- |
+| `rebuild` | 检查加重建系统管线；成功后更新 locate 数据库 |
+| `prebuild` | 检查加构建，不激活 |
+| `home` | 检查加应用 Home；仓库没有独立 Home 入口时报错（内嵌场景用 rebuild） |
+| `init` | 安装到挂载点（默认 `/mnt`），制作作业前必须已是挂载点 |
+| `pull` | 以 channel.lock 为频道清单 `guix pull`，对齐用户 profile |
+| `update` | 子模块更新（经 submodules 插件，缺席跳过）→ 刷新频道锁 → 提交锁 → 对齐 profile；`--guix`/`-c 频道 [-C 提交]`/`--sub` 选侧，不带参数两侧全刷新 |
+| `gc` | 删除超出设置保留数的世代后 `guix gc` |
+| `list` | 列出原生命令与发现的插件动作 |
+
+命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags），命令行不加覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
+
 ## 12. 架构
 
 下图标出主要生产依赖。实线表示 Go 导入，虚线表示进程间请求。运行 `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` 可取得当前平台全部直接依赖。
@@ -325,7 +342,10 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 ```mermaid
 flowchart LR
     MAIN[main] --> UI[gui]
+    MAIN --> CLI[cli]
     MAIN --> APP[app]
+    CLI --> APP
+    CLI --> CMDLINE[cmdline]
     UI --> APP
     UI --> CONFIG[config]
     APP --> CONFIG
@@ -374,8 +394,10 @@ flowchart LR
 | `internal/icons` | 包与界面图标的解析与取用 |
 | `cmd/guix-center-helper` | 特权助手：校验请求、执行、回流 |
 | `cmd/gcmigrate` | 机械化迁移命令行工具：`audit`、`verify`、`flatten-modules`、`gen-imports`、`expand-transforms`、`merge-defines` |
+| `cli` | 命令行前端：分流、命令表、终端交互、update 编排；直接调 `internal/app`，见 §11.6 |
+| `internal/cmdline` | 共享的子命令参数解析器（选项可混在位置参数之间，`--` 后全是位置参数），guix-center 与 gcmigrate 的命令表都建在它的声明上 |
 
-窗口的 `gui.Shell` 持有路由、选择、草稿、编辑缓冲和对话框。生产 UI 经 `AppSource` 调用用例，领域模型提供只读数据。MyGo 入口、页面、截图工具与翻译目录使用框架；原型单独位于 `prototypes/ui`。
+窗口的 `gui.Shell` 与命令行 `cli` 是 `internal/app` 的两个前端：窗口经 `App.Open` 开全套后台刷新，命令行经 `App.OpenHeadless` 只加载模型与发现插件，作业输出经 `App.Output` 直流终端，密码请求经 `PasswordNeeded` 事件接力到终端问答。窗口的 `gui.Shell` 持有路由、选择、草稿、编辑缓冲和对话框。生产 UI 经 `AppSource` 调用用例，领域模型提供只读数据。MyGo 入口、页面、截图工具与翻译目录使用框架；原型单独位于 `prototypes/ui`。
 
 `app.App` 持有当前仓库、已加载模型、部署计划与异步采集结果。打开、编辑、历史恢复和重载在同一仓库操作锁内完成。刷新插件、频道索引与 Git 状态按请求版本发布。作业状态的归属见 [A-23](DECISIONS.md#a-23-作业状态归属)。
 

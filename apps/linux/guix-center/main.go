@@ -11,17 +11,24 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/cli"
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/gui"
 	_ "github.com/shinebreaker/guix-center/locales"
 )
 
 func main() {
+	// 命令行分流在一切图形初始化之前：GTK 是运行期 dlopen 的，
+	// 不带参数才进窗口路径，命令行在纯终端与 SSH 会话里可用。
+	if len(os.Args) > 1 {
+		os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	core := app.New()
 	shell := gui.New(gui.NewAppSource(core))
 	var themes *gui.ThemeManager

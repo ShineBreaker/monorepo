@@ -221,3 +221,12 @@ _避免_：自定义页面。
 **Plugin Action（插件动作）**
 插件声明的可触发操作（部署、撤出、同步等），stdin 收 JSON、输出进作业面板、退出码判成败；guix-center 不理解语义。
 _避免_：命令、脚本。
+
+## 命令行
+
+**命令行前端（cli/）**
+同一个 `guix-center` 二进制的不带窗口形态：`rebuild`/`prebuild`/`home`/`init`/`pull`/`update`/`gc`/`list` 八条原生命令加 `guix-center <插件> <动作>` 的统一插件入口。语义与退出码在 SPEC §11.6。
+_避免_：CLI 工具、gcmigrate（那是迁移工具链，不是部署命令行）。
+
+**headless 打开**
+`App.OpenHeadless`：只加载模型与发现插件，不跑界面的后台刷新。命令行前端的打开方式。

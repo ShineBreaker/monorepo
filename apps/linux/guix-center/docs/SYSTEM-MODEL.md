@@ -49,13 +49,15 @@ blue 是配置仓库的 Guile 任务运行器，命令分组如下，末列是 g
 
 | 类别 | 命令 | 对应 |
 | --- | --- | --- |
-| 部署 | `rebuild` `home` `init` `build-iso` `prebuild` | 部署管线；安装向导（未做） |
+| 部署 | `rebuild` `home` `init` `build-iso` `prebuild` | 命令行原生命令（`build-iso` 未接管）；安装向导（未做） |
 | 编辑 | `block-show` `block-replace` | 纯 Scheme 布局下不再需要 |
-| 频道 | `pull` `update` | 部署页的频道维护 |
-| 子模块 | `sub-update` `sub-push` `push` | 未接管 |
-| 维护 | `gc` `format` `reuse` `structor` `resign` `clean-artifacts` | gc 已接管；其余是仓库文本工具，与 guix-center 无关 |
-| Stow | `stow` `stow-all` | `mutable-stow` 插件 |
+| 频道 | `pull` `update` | 命令行原生命令；部署页的频道维护 |
+| 子模块 | `sub-update` `sub-push` `push` | 插件动作（`guix-center submodules update`）；其余未接管 |
+| 维护 | `gc` `format` `reuse` `structor` `resign` `clean-artifacts` | `gc` 是命令行原生命令；其余是仓库文本工具，走插件动作 |
+| Stow | `stow` `stow-all` | `mutable-stow` 插件（`guix-center mutable-stow deploy`） |
 | 验证 | `secret-scan` | 未接管 |
+
+命令行的完整语义与退出码约定见 SPEC §11.6。
 
 ## 6. 对 guix-center 的设计推论
 
