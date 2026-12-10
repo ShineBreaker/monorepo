@@ -180,7 +180,7 @@ func TestPending(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	defer a.WaitIdle()
-	pending, err := pendingNow(a.Model(), nil)
+	pending, err := pendingNow(a.Model(), nil, &baselineCache{})
 	if err != nil {
 		t.Fatalf("pendingNow: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestPendingHomeModuleOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := pendingNow(m, nil)
+	initial, err := pendingNow(m, nil, &baselineCache{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,14 +218,14 @@ func TestPendingHomeModuleOnly(t *testing.T) {
 	writeFile(t, snap.SystemConfig, initial.System.New.Text)
 	writeFile(t, snap.HomeConfig, initial.Home.New.Text)
 	writeFile(t, homeModule, "(define value 2)\n")
-	pending, err := pendingNow(m, snap)
+	pending, err := pendingNow(m, snap, &baselineCache{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pending.System.Changed() || !pending.Home.Changed() {
 		t.Fatal("incorrect changed layer")
 	}
-	if pending.Home.Old.Path != snap.HomeConfig || pending.Home.New.Path != filepath.Join(root, "tmp", "home.scm") {
+	if pending.Home.Old.Path != snap.HomeConfig || pending.Home.New.Path != filepath.Join(root, "home.scm") {
 		t.Fatalf("home paths: %+v", pending.Home)
 	}
 	if !strings.Contains(pending.Home.New.Text, "value 2") || !strings.Contains(pending.Home.Old.Text, "value 1") {
@@ -255,7 +255,7 @@ func TestPendingModularEntryDoesNotDiffExpandedBundleAgainstUnexpandedCurrent(t 
 	dir := t.TempDir()
 	snap := &guixstate.Snapshot{SystemConfig: filepath.Join(dir, "configuration.scm")}
 	writeFile(t, snap.SystemConfig, string(rawEntry))
-	pending, err := pendingNow(m, snap)
+	pending, err := pendingNow(m, snap, &baselineCache{})
 	if err != nil {
 		t.Fatalf("pendingNow: %v", err)
 	}

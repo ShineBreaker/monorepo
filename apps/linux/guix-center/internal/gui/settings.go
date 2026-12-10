@@ -25,6 +25,8 @@ func (s *Shell) pageSettings() {
 	st := s.src.Settings()
 	repoPath := ui.NewSignal(st.RepoPath)
 	systemFlags := ui.NewSignal(st.SystemFlags)
+	buildFlags := ui.NewSignal(st.BuildFlags)
+	homeFlags := ui.NewSignal(st.HomeFlags)
 	keepGen := ui.NewSignal(float64(st.KeepGenerations))
 	netRetry := ui.NewSignal(float64(st.NetworkRetries))
 	elev := ui.NewSignal(locales.ElevationName(st.Elevation))
@@ -36,6 +38,8 @@ func (s *Shell) pageSettings() {
 		cur := s.src.Settings()
 		repoPath.Set(cur.RepoPath)
 		systemFlags.Set(cur.SystemFlags)
+		buildFlags.Set(cur.BuildFlags)
+		homeFlags.Set(cur.HomeFlags)
 		keepGen.Set(float64(cur.KeepGenerations))
 		netRetry.Set(float64(cur.NetworkRetries))
 		elev.Set(locales.ElevationName(cur.Elevation))
@@ -110,6 +114,20 @@ func (s *Shell) pageSettings() {
 					ti.Placeholder("--allow-downgrades --fallback --no-kexec")
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setSystemFlags(systemFlags.Peek())
+					})
+				})
+				prefRow(false, locales.FieldBuildFlags(), locales.FieldBuildFlagsHint(), func() {
+					ti := ui.TextInput(buildFlags)
+					ti.Placeholder("--fallback")
+					ti.Style(style.Width(style.Fill)).OnChange(func() {
+						s.setBuildFlags(buildFlags.Peek())
+					})
+				})
+				prefRow(false, locales.FieldHomeFlags(), locales.FieldHomeFlagsHint(), func() {
+					ti := ui.TextInput(homeFlags)
+					ti.Placeholder("--allow-downgrades --fallback")
+					ti.Style(style.Width(style.Fill)).OnChange(func() {
+						s.setHomeFlags(homeFlags.Peek())
 					})
 				})
 				prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
@@ -260,6 +278,14 @@ func (s *Shell) setKeepGenerations(n int) {
 
 func (s *Shell) setSystemFlags(flags string) {
 	s.updateSettings(func(st app.Settings) app.Settings { st.SystemFlags = flags; return st })
+}
+
+func (s *Shell) setBuildFlags(flags string) {
+	s.updateSettings(func(st app.Settings) app.Settings { st.BuildFlags = flags; return st })
+}
+
+func (s *Shell) setHomeFlags(flags string) {
+	s.updateSettings(func(st app.Settings) app.Settings { st.HomeFlags = flags; return st })
 }
 
 func (s *Shell) setAppearance(name string) {

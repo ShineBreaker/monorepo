@@ -67,20 +67,22 @@ func Scan(p Plugin, repoRoot string) (Report, error) {
 
 // Run calls one declared action. The arguments travel as JSON on stdin;
 // stdout and stderr are merged into out so the interface shows one job log.
-// The plugin's exit code decides success; the output tail goes into the
-// error so a failed action explains itself.
-func Run(ctx context.Context, p Plugin, action string, args map[string]any, repoRoot string, out io.Writer) error {
+// The plugin's exit code decides success and is the first result: 0 on
+// success, -1 when the process ended without giving one (it could not
+// start, or was killed); the output tail goes into the error so a
+// failed action explains itself.
+func Run(ctx context.Context, p Plugin, action string, args map[string]any, repoRoot string, out io.Writer) (int, error) {
 	if p.Err != "" {
-		return errors.New(p.Err)
+		return -1, errors.New(p.Err)
 	}
 	act, ok := p.Action(action)
 	if !ok {
-		return fmt.Errorf("插件 %s 没有声明动作 %s", p.ID, action)
+		return -1, fmt.Errorf("插件 %s 没有声明动作 %s", p.ID, action)
 	}
 	req := map[string]any{"action": action, "args": args, "repo": repoRoot}
 	body, err := json.Marshal(req)
 	if err != nil {
-		return err
+		return -1, err
 	}
 	cmd := exec.CommandContext(ctx, "./"+act.Exec)
 	cmd.Dir = p.Dir
@@ -95,10 +97,15 @@ func Run(ctx context.Context, p Plugin, action string, args map[string]any, repo
 	cmd.Stderr = merged
 	cmd.WaitDelay = WaitDelay
 	err = cmd.Run()
-	if err != nil {
-		return fmt.Errorf("动作 %s 失败: %v: %s", action, err, tail(buf.String()))
+	code := -1
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
 	}
-	return nil
+	if err != nil {
+		return code, fmt.Errorf("动作 %s 失败: %v: %s", action, err, tail(buf.String()))
+	}
+	return 0, nil
 }
 
 // lockedWriter serializes writes from the stdout and stderr copier

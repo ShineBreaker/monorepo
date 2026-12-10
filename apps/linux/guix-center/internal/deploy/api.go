@@ -43,6 +43,8 @@ type Plan struct {
 	HomeEntry       string   // absolute path of the repository home entry, "" when none
 	KeepGenerations int      // prune older generations beyond this before reconfiguring; 0 keeps all
 	SystemFlags     []string // extra arguments of system reconfigure, e.g. --allow-downgrades --fallback --no-kexec
+	BuildFlags      []string // extra arguments of system build, e.g. --fallback
+	HomeFlags       []string // extra arguments of home reconfigure, e.g. --allow-downgrades --fallback
 	LoadPaths       []string // absolute repository-contained -L module load paths for guix system/home
 	// Post holds commands run after a successful system step, each an
 	// argv. They run as the user, not through the helper, and are run
@@ -79,11 +81,35 @@ func (p Plan) SwitchGeneration(layer guixstate.Layer, to int) ([]string, error) 
 // generation 0. gens is the system generation list as
 // guixstate.Generations returns it, newest first. The command runs
 // through Runner.RunPrivileged, like the pruning inside the system step.
-func (p Plan) PruneCommand(gens []guixstate.Generation) []string { return pruneCommand(p, gens) }
+func (p Plan) PruneCommand(gens []guixstate.Generation) []string {
+	if numbers := staleGenerations(p, gens); numbers != "" {
+		return p.Timemachine("system", "delete-generations", numbers)
+	}
+	return nil
+}
+
+// PruneHomeCommand is PruneCommand for the home generations, newest
+// first. The command runs as the user through Runner.Run: deleting
+// home generations needs no privilege.
+func (p Plan) PruneHomeCommand(gens []guixstate.Generation) []string {
+	if numbers := staleGenerations(p, gens); numbers != "" {
+		return []string{p.Guix, "home", "delete-generations", numbers}
+	}
+	return nil
+}
 
 // Command returns the argv of a step. Step Check runs no command and
 // returns nil.
 func (p Plan) Command(s Step) []string { return command(p, s) }
+
+// SystemCommands lists what the system step runs, in order: the
+// pruning of the generations beyond KeepGenerations when there is
+// something to prune, the reconfigure, then the post actions. Listing
+// the generations is what can fail. It shows a command line what
+// rebuild would run without running it.
+func (p Plan) SystemCommands(ctx context.Context) ([]SystemCommand, error) {
+	return systemCommands(ctx, p, defaultDeps)
+}
 
 // Outcome is one finished step.
 type Outcome struct {
@@ -105,8 +131,29 @@ type Runner interface {
 	RunPrivileged(ctx context.Context, title, dir string, argv []string) (Outcome, error)
 }
 
+// ExitError is the failure of a command that was run: Code is the exit
+// code it ended with, 130 when it was cancelled, 1 when it failed
+// without an exit code of its own (it could not start). A pipeline or
+// RunCommand error that is not an ExitError comes from before any
+// command ran, such as the lock check.
+type ExitError struct {
+	Title string
+	Code  int
+	Err   error
+}
+
+func (e *ExitError) Error() string {
+	if e.Err != nil {
+		return e.Title + "失败: " + e.Err.Error()
+	}
+	return fmt.Sprintf("%s失败: 退出码 %d", e.Title, e.Code)
+}
+
+func (e *ExitError) Unwrap() error { return e.Err }
+
 // RunCommand executes one command and returns its outcome. Launch errors,
-// cancellation and nonzero exit codes all produce an error for the caller.
+// cancellation and nonzero exit codes all produce an error for the caller,
+// an *ExitError naming the exit code.
 func RunCommand(ctx context.Context, r Runner, privileged bool, title, dir string, argv []string) (Outcome, error) {
 	start := time.Now()
 	run := r.Run
@@ -272,6 +319,21 @@ func (g Git) StashCount(ctx context.Context) (int, error) { return stashCount(g,
 func (g Git) Commit(ctx context.Context, message string) (string, error) {
 	return commit(g, ctx, message)
 }
+
+// CommitPaths commits only paths with message, taking their working
+// tree contents and leaving every other staged change in the index, as
+// `git commit -- paths` does; nothing is staged first. sign asks for a
+// signature; without it the commit is made unsigned even where the
+// repository's configuration signs commits, which is what an
+// unattended run needs. It returns the new commit's hash.
+func (g Git) CommitPaths(ctx context.Context, paths []string, message string, sign bool) (string, error) {
+	return commitPaths(g, ctx, paths, message, sign)
+}
+
+// CommitState reports what keeps CommitPaths from committing on the
+// current branch: a detached HEAD, or a rebase, merge, cherry-pick or
+// revert in progress. nil means a commit can be made.
+func (g Git) CommitState(ctx context.Context) error { return commitState(g, ctx) }
 
 // Snapshot writes the working-tree bytes of files as one commit onto the
 // snapshot chain refs/guix-center/history, a ref the user's branches, log

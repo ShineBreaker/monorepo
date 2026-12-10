@@ -125,34 +125,34 @@ func runStep(ctx context.Context, plan Plan, s Step, r Runner, check func(contex
 	return Outcome{}, false, fmt.Errorf("未知步骤 %q", s)
 }
 
-// systemCommand is one of the commands of the system step.
-type systemCommand struct {
-	title      string
-	argv       []string
-	privileged bool
+// SystemCommand is one of the commands of the system step.
+type SystemCommand struct {
+	Title      string
+	Argv       []string
+	Privileged bool
 }
 
 // systemCommands lists what the system step runs, in order: the pruning
 // of the generations beyond KeepGenerations, the reconfigure, then the
 // post actions. The pruning needs the generations, so it is listed only
 // when there is something to prune; a listing that fails is an error.
-func systemCommands(ctx context.Context, plan Plan, d deps) ([]systemCommand, error) {
-	var cmds []systemCommand
+func systemCommands(ctx context.Context, plan Plan, d deps) ([]SystemCommand, error) {
+	var cmds []SystemCommand
 	if plan.KeepGenerations > 0 {
 		gens, err := d.generations(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("列出系统世代: %w", err)
 		}
 		if argv := plan.PruneCommand(gens); argv != nil {
-			cmds = append(cmds, systemCommand{title: "修剪系统世代", argv: argv, privileged: true})
+			cmds = append(cmds, SystemCommand{Title: "修剪系统世代", Argv: argv, Privileged: true})
 		}
 	}
-	cmds = append(cmds, systemCommand{title: stepTitle(System), argv: command(plan, System), privileged: true})
+	cmds = append(cmds, SystemCommand{Title: stepTitle(System), Argv: command(plan, System), Privileged: true})
 	for _, argv := range plan.Post {
 		if len(argv) == 0 {
 			continue
 		}
-		cmds = append(cmds, systemCommand{title: postTitle(argv), argv: argv})
+		cmds = append(cmds, SystemCommand{Title: postTitle(argv), Argv: argv})
 	}
 	return cmds, nil
 }
@@ -181,7 +181,7 @@ func runSystem(ctx context.Context, plan Plan, r Runner, d deps) (Outcome, bool,
 		return total, true, failure(stepTitle(System), total)
 	}
 	for _, c := range cmds {
-		out, err := RunCommand(ctx, r, c.privileged, c.title, plan.Dir, c.argv)
+		out, err := RunCommand(ctx, r, c.Privileged, c.Title, plan.Dir, c.Argv)
 		if err != nil {
 			total.ExitCode, total.Err, total.LogPath = out.ExitCode, out.Err, out.LogPath
 			total.Seconds = time.Since(start)
@@ -218,14 +218,18 @@ func failed(out Outcome) bool {
 	return out.Err != nil || out.ExitCode != 0
 }
 
-// failure is the error of a failed outcome, naming its command; nil on
-// success.
+// failure is the error of a failed outcome, an *ExitError naming its
+// command and exit code; nil on success.
 func failure(title string, out Outcome) error {
 	if !failed(out) {
 		return nil
 	}
-	if out.Err != nil {
-		return fmt.Errorf("%s失败: %w", title, out.Err)
+	e := &ExitError{Title: title, Code: out.ExitCode, Err: out.Err}
+	switch {
+	case errors.Is(out.Err, errs.ErrCancelled):
+		e.Code = 130
+	case e.Code <= 0:
+		e.Code = 1
 	}
-	return fmt.Errorf("%s失败: 退出码 %d", title, out.ExitCode)
+	return e
 }

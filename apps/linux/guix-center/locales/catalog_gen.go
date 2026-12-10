@@ -1690,6 +1690,30 @@ func (msgs Messages) FieldAppearanceHint() string {
 	return Catalog.Format(msgs.locale, "fieldAppearanceHint", nil)
 }
 
+// FieldBuildFlags says "预构建的附加参数"
+// in the language the app shows.
+func FieldBuildFlags() string {
+	return i18n.Say(func(l string) string { return In(l).FieldBuildFlags() })
+}
+
+// FieldBuildFlags says "预构建的附加参数"
+// in the language of msgs.
+func (msgs Messages) FieldBuildFlags() string {
+	return Catalog.Format(msgs.locale, "fieldBuildFlags", nil)
+}
+
+// FieldBuildFlagsHint says "传给 guix system build 的额外参数；留空用默认。"
+// in the language the app shows.
+func FieldBuildFlagsHint() string {
+	return i18n.Say(func(l string) string { return In(l).FieldBuildFlagsHint() })
+}
+
+// FieldBuildFlagsHint says "传给 guix system build 的额外参数；留空用默认。"
+// in the language of msgs.
+func (msgs Messages) FieldBuildFlagsHint() string {
+	return Catalog.Format(msgs.locale, "fieldBuildFlagsHint", nil)
+}
+
 // FieldCollectionRefHint says "这一字段的值引用一份集合，编辑在集合自己的板块进行。"
 // in the language the app shows.
 func FieldCollectionRefHint() string {
@@ -1740,6 +1764,30 @@ func FieldElevation() string {
 // in the language of msgs.
 func (msgs Messages) FieldElevation() string {
 	return Catalog.Format(msgs.locale, "fieldElevation", nil)
+}
+
+// FieldHomeFlags says "重建 Home 的附加参数"
+// in the language the app shows.
+func FieldHomeFlags() string {
+	return i18n.Say(func(l string) string { return In(l).FieldHomeFlags() })
+}
+
+// FieldHomeFlags says "重建 Home 的附加参数"
+// in the language of msgs.
+func (msgs Messages) FieldHomeFlags() string {
+	return Catalog.Format(msgs.locale, "fieldHomeFlags", nil)
+}
+
+// FieldHomeFlagsHint says "传给 guix home reconfigure 的额外参数；留空用默认。"
+// in the language the app shows.
+func FieldHomeFlagsHint() string {
+	return i18n.Say(func(l string) string { return In(l).FieldHomeFlagsHint() })
+}
+
+// FieldHomeFlagsHint says "传给 guix home reconfigure 的额外参数；留空用默认。"
+// in the language of msgs.
+func (msgs Messages) FieldHomeFlagsHint() string {
+	return Catalog.Format(msgs.locale, "fieldHomeFlagsHint", nil)
 }
 
 // FieldKeepGenerations says "保留世代数"
@@ -3900,6 +3948,30 @@ func SectionGitChanges() string {
 // in the language of msgs.
 func (msgs Messages) SectionGitChanges() string {
 	return Catalog.Format(msgs.locale, "sectionGitChanges", nil)
+}
+
+// SemCollapse says "收起细节"
+// in the language the app shows.
+func SemCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).SemCollapse() })
+}
+
+// SemCollapse says "收起细节"
+// in the language of msgs.
+func (msgs Messages) SemCollapse() string {
+	return Catalog.Format(msgs.locale, "semCollapse", nil)
+}
+
+// SemExpand says "展开细节"
+// in the language the app shows.
+func SemExpand() string {
+	return i18n.Say(func(l string) string { return In(l).SemExpand() })
+}
+
+// SemExpand says "展开细节"
+// in the language of msgs.
+func (msgs Messages) SemExpand() string {
+	return Catalog.Format(msgs.locale, "semExpand", nil)
 }
 
 // SemKindService says "服务"

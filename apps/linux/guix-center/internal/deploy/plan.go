@@ -5,6 +5,7 @@
 package deploy
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,12 +32,12 @@ func command(p Plan, s Step) []string {
 	case DryRun:
 		return timemachine(p, append([]string{"system", "build", p.Entry, "--dry-run"}, loadPathArgs(p.LoadPaths)...)...)
 	case Build:
-		return timemachine(p, append([]string{"system", "build", p.Entry}, loadPathArgs(p.LoadPaths)...)...)
+		return timemachine(p, stepArgs([]string{"system", "build", p.Entry}, p.BuildFlags, p.LoadPaths)...)
 	case Home:
 		if p.HomeEntry == "" {
 			return nil
 		}
-		return timemachine(p, append([]string{"home", "reconfigure", p.HomeEntry}, loadPathArgs(p.LoadPaths)...)...)
+		return timemachine(p, stepArgs([]string{"home", "reconfigure", p.HomeEntry}, p.HomeFlags, p.LoadPaths)...)
 	case System:
 		rest := make([]string, 0, len(p.SystemFlags)+3+2*len(p.LoadPaths))
 		rest = append(rest, "system", "reconfigure", p.Entry)
@@ -45,6 +46,13 @@ func command(p Plan, s Step) []string {
 		return timemachine(p, rest...)
 	}
 	return nil
+}
+
+// stepArgs is what follows the guix prefix of a build or home step: the
+// command with its file, then the step's flags, then the -L directories.
+func stepArgs(command []string, flags, paths []string) []string {
+	args := append(slices.Clone(command), flags...)
+	return append(args, loadPathArgs(paths)...)
 }
 
 // loadPathArgs turns the plan's -L directories into guix arguments, skipping
@@ -66,16 +74,16 @@ func loadPathArgs(paths []string) []string {
 	return args
 }
 
-// pruneCommand is the privileged command that deletes the system
-// generations beyond KeepGenerations, or nil when there is nothing to
-// prune: KeepGenerations is 0, the generations do not exceed it, or the
-// only ones over the limit are the current generation and generation 0.
-// The ones that go are named explicitly and in ascending order, as blue
-// does; the current generation and generation 0 are never named, because
-// guix itself never deletes them.
-func pruneCommand(p Plan, gens []guixstate.Generation) []string {
+// staleGenerations lists the generations beyond KeepGenerations as the
+// comma-separated argument of a delete-generations command, "" when
+// there is nothing to prune: KeepGenerations is 0, gens has no more
+// than KeepGenerations entries, or the ones over the limit are only the
+// current generation and generation 0. The ones that go are named
+// explicitly and in ascending order; the current generation and
+// generation 0 are never named, because guix itself never deletes them.
+func staleGenerations(p Plan, gens []guixstate.Generation) string {
 	if p.KeepGenerations <= 0 || len(gens) <= p.KeepGenerations {
-		return nil
+		return ""
 	}
 	numbers := make([]int, 0, len(gens))
 	current := -1
@@ -93,8 +101,5 @@ func pruneCommand(p Plan, gens []guixstate.Generation) []string {
 			list = append(list, strconv.Itoa(n))
 		}
 	}
-	if len(list) == 0 {
-		return nil
-	}
-	return timemachine(p, "system", "delete-generations", strings.Join(list, ","))
+	return strings.Join(list, ",")
 }

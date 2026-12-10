@@ -233,7 +233,7 @@ func TestSynthesizePinnedChannels(t *testing.T) {
                 (branch "main"))
        %default-channels)
 `
-	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"bluebox"})
+	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"bluebox"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +262,53 @@ func TestSynthesizePinnedChannels(t *testing.T) {
 	}
 }
 
+func TestSynthesizePinnedChannelsExplicitCommit(t *testing.T) {
+	src := `(cons* (channel
+         (name 'guix)
+         (url "https://git.savannah.gnu.org/git/guix.git"))
+       (channel (name 'bluebox)
+                (url "https://codeberg.org/lapislazuli/bluebox")
+                (commit "cccccccccccccccccccccccccccccccccccccccc"))
+       %default-channels)
+`
+	// -c guix -C <提交>：目标钉到显式提交，bluebox 已有 commit 不动。
+	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"guix"}, map[string]string{
+		"guix": "dddddddddddddddddddddddddddddddddddddddd",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !needed {
+		t.Fatal("explicit pin should edit the file")
+	}
+	text := string(out)
+	if !strings.Contains(text, `(url "https://git.savannah.gnu.org/git/guix.git") (commit "dddddddddddddddddddddddddddddddddddddddd")`) {
+		t.Errorf("explicit pin missing:\n%s", text)
+	}
+	// 声明里已有的 commit（bluebox）在选中集外且已锁定，原样保留。
+	if !strings.Contains(text, `(commit "cccccccccccccccccccccccccccccccccccccccc")`) {
+		t.Errorf("pre-existing commit must survive:\n%s", text)
+	}
+	if _, err := sexp.Parse(out); err != nil {
+		t.Fatalf("synthesized text does not parse: %v", err)
+	}
+
+	// 已有 commit 的频道被选为目标时替换其值而不是追加第二个钉子。
+	out2, _, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"bluebox"}, map[string]string{
+		"bluebox": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text2 := string(out2)
+	if strings.Contains(text2, "cccccccccccccccccccccccccccccccccccccccc") {
+		t.Errorf("old commit must be replaced:\n%s", text2)
+	}
+	if strings.Count(text2, `(commit "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")`) != 1 {
+		t.Errorf("exactly one new pin expected:\n%s", text2)
+	}
+}
+
 func TestSynthesizePinnedChannelsDefaultsExpansion(t *testing.T) {
 	// guix 只出现在 %default-channels 里：替换成钉住的完整定义。
 	src := `(cons* (channel
@@ -269,7 +316,7 @@ func TestSynthesizePinnedChannelsDefaultsExpansion(t *testing.T) {
          (url "https://gitlab.com/nonguix/nonguix"))
        %default-channels)
 `
-	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"nonguix"})
+	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"nonguix"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +349,7 @@ func TestSynthesizePinnedChannelsSkipsLocked(t *testing.T) {
         (name 'bluebox)
         (url "https://codeberg.org/lapislazuli/bluebox")))
 `
-	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"guix", "bluebox"})
+	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"guix", "bluebox"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +370,7 @@ func TestSynthesizePinnedChannelsMissingBaseline(t *testing.T) {
         (name 'nonguix)
         (url "https://gitlab.com/nonguix/nonguix")))
 `
-	_, _, err := synthesizePinnedChannels([]byte(src), testBaseline()[:2], []string{"bluebox"})
+	_, _, err := synthesizePinnedChannels([]byte(src), testBaseline()[:2], []string{"bluebox"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "nonguix") {
 		t.Fatalf("err = %v", err)
 	}

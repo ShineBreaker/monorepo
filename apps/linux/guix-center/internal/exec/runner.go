@@ -476,12 +476,20 @@ func termEscapeComplete(esc []byte) bool {
 	}
 }
 
-// run is Run. The output is the standard output only; the standard
+// run is Run.
+func (r *Runner) run(ctx context.Context, spec Job) ([]byte, Result, error) {
+	return r.runTap(ctx, spec, nil)
+}
+
+// runTap is RunTap. The output is the standard output only; the standard
 // error is in the log and the tail. The error returned is the setup
 // failure, Result.Err, or the *exec.ExitError of a non-zero exit.
-func (r *Runner) run(ctx context.Context, spec Job) ([]byte, Result, error) {
+func (r *Runner) runTap(ctx context.Context, spec Job, consume func(Line)) ([]byte, Result, error) {
 	var out bytes.Buffer
 	h, j, err := r.start(ctx, spec, func(l Line, nl bool) {
+		if consume != nil {
+			consume(l)
+		}
 		if l.Stream != "out" {
 			return
 		}

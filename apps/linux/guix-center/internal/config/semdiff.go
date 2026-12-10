@@ -481,6 +481,24 @@ func (d *semDetailer) renderChange(o, n *sexp.Node, indent int) {
 // and the change inside, e.g. (openssh-configuration (port 22 → 2222)).
 // It fails when the pairing is not element-for-element or the result
 // outgrows the inline budget.
+// SemInline 是一行内的紧凑变更表示，给折叠态的摘要行用。只取变更
+// 行（符号非空格的）：整表扁平行即使单行也带全部未变更元素，折叠
+// 行不能泄露它们。单行叶子内联 "(key old → new)"；多行与整体增删
+// 返回空串，调用方只显示头行。
+func SemInline(e SemEntry) string {
+	lines, _ := SemDetailLines(e)
+	var changed []SemDetailLine
+	for _, l := range lines {
+		if l.Sign != ' ' {
+			changed = append(changed, l)
+		}
+	}
+	if len(changed) == 1 {
+		return changed[0].Text
+	}
+	return ""
+}
+
 func semFlatPair(o, n *sexp.Node) (string, bool) {
 	var b strings.Builder
 	if !writeSemFlat(&b, o, n) {

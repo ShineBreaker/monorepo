@@ -47,6 +47,15 @@ func Write(dir, name string, content []byte) (string, error) {
 	return writeBundle(dir, name, content)
 }
 
+// ExpandTree expands in memory over a tree-shaped file set: readFile
+// resolves slash paths relative to the entry's directory, with the same
+// semantics as the disk expansion. Snapshot trees in a git object store
+// expand without touching the filesystem. The entry is its path at the
+// tree's root; a missing file from readFile is ErrNotFound.
+func ExpandTree(entry string, readFile func(string) ([]byte, error)) (*Result, error) {
+	return expandTree(entry, readFile)
+}
+
 // HasLoads reports whether data contains at least one top-level literal
 // (load "...") form that Expand would inline.
 func HasLoads(data []byte) bool { return hasLoads(data) }

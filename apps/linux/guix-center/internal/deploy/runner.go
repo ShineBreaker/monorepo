@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,10 @@ type Adapter struct {
 	// Env 是每条命令都要带上的环境变量（特权命令经白名单过滤）。
 	// GUIX_CONFIG_ROOT 让配置求值找到仓库根，见 docs/RUNTIME-PATHS.md。
 	Env []string
+
+	// UnprivilegedEnv 只进非特权命令：代理设置一类的变量对特权的
+	// 请求不在白名单内，带上去会让整个请求被拒绝。
+	UnprivilegedEnv []string
 
 	// Retries 是网络故障时的重试次数：0 不重试，N 是最初一次失败后再
 	// 尝试 N 次。只有输出带网络故障印记的失败才消耗重试预算
@@ -103,16 +108,40 @@ func (a *Adapter) write(line exec.Line) {
 // returns the exit code. A job the context stopped reports
 // errs.ErrCancelled through exec.Result's error.
 func (a *Adapter) Run(ctx context.Context, title, dir string, argv []string) (Outcome, error) {
+	out, err := a.runRetrying(ctx, nil, title, dir, argv)
+	return out, err
+}
+
+// Capture is Run that also returns what the command wrote to its
+// standard output, of the attempt that ended the retries.
+func (a *Adapter) Capture(ctx context.Context, title, dir string, argv []string) ([]byte, Outcome, error) {
+	var stdout []byte
+	out, err := a.runRetrying(ctx, &stdout, title, dir, argv)
+	return stdout, out, err
+}
+
+// runRetrying 跑一条命令并按网络印记重试。stdout 非空时收下每次尝试
+// 的标准输出，留下的是最后一次。
+func (a *Adapter) runRetrying(ctx context.Context, stdout *[]byte, title, dir string, argv []string) (Outcome, error) {
 	start := time.Now()
 	if a == nil || a.exec == nil {
-		return Outcome{Err: errors.New("没有作业运行器")}, errors.New("没有作业运行器")
+		err := errors.New("没有作业运行器")
+		return Outcome{Err: err}, err
 	}
 	if len(argv) == 0 {
 		err := errors.New("空命令")
 		return Outcome{Err: err}, err
 	}
 	run := func(ctx context.Context) (Outcome, string, error) {
-		result, err := a.exec.Stream(ctx, exec.Job{Title: title, Dir: dir, Argv: argv, Env: a.Env}, a.write)
+		env := append(slices.Clone(a.Env), a.UnprivilegedEnv...)
+		job := exec.Job{Title: title, Dir: dir, Argv: argv, Env: env}
+		var result exec.Result
+		var err error
+		if stdout != nil {
+			*stdout, result, err = a.exec.RunTap(ctx, job, a.write)
+		} else {
+			result, err = a.exec.Stream(ctx, job, a.write)
+		}
 		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err, LogPath: result.LogPath}
 		if err != nil {
 			outcome.Err = err

@@ -18,6 +18,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/shinebreaker/guix-center/internal/cmdline"
 )
 
 func main() {
@@ -76,109 +78,24 @@ func commandLine(name string, args []string) string {
 	return strings.Join(append([]string{name}, args...), " ")
 }
 
-// usageError marks a command line the tool refuses to interpret: exit 2, as
-// opposed to a real failure (drift, datum difference) at exit 1.
-type usageError struct{ msg string }
+// 参数解析的定义在 internal/cmdline，本文件用别名沿用短名字，命令表
+// 与各 run 函数照旧书写；解析行为与 guix-center 的命令行一致。
+type usageError = cmdline.UsageError
 
-func (e *usageError) Error() string { return e.msg }
+func usagef(format string, args ...any) error { return cmdline.Usagef(format, args...) }
 
-func usagef(format string, args ...any) error {
-	return &usageError{msg: fmt.Sprintf(format, args...)}
-}
+type flagSpec = cmdline.Spec
 
-// flagKind says whether an option takes a value; the parser and --help read
-// the same declaration.
-type flagKind uint8
+type parsed = cmdline.Parsed
 
 const (
-	flagBool flagKind = iota
-	flagValue
-	flagRepeat
+	flagBool   = cmdline.Bool
+	flagValue  = cmdline.Value
+	flagRepeat = cmdline.Repeat
 )
 
-// flagSpec declares one option. alias is the short name without its dash,
-// value the value placeholder for --help.
-type flagSpec struct {
-	name  string
-	alias string
-	kind  flagKind
-	value string
-	help  string
-}
-
-// parsed is the result of parsing one subcommand's arguments.
-type parsed struct {
-	flagSet    map[string]bool
-	valueSet   map[string]string
-	listSet    map[string][]string
-	positional []string
-	help       bool
-}
-
-// given reports whether the option appeared on the command line, whether it
-// takes a value or not.
-func (p parsed) given(name string) bool {
-	if p.flagSet[name] {
-		return true
-	}
-	_, ok := p.valueSet[name]
-	return ok
-}
-
-func (p parsed) str(name string) string { return p.valueSet[name] }
-
-func (p parsed) list(name string) []string { return p.listSet[name] }
-
-// parseArgs reads a subcommand's command line: options may appear before,
-// between or after positional arguments, values arrive as --name=value,
-// --name value or -L value, and everything after -- is positional.
 func parseArgs(specs []flagSpec, args []string) (parsed, error) {
-	p := parsed{flagSet: map[string]bool{}, valueSet: map[string]string{}, listSet: map[string][]string{}}
-	byName := make(map[string]flagSpec, 2*len(specs))
-	for _, spec := range specs {
-		byName["--"+spec.name] = spec
-		if spec.alias != "" {
-			byName["-"+spec.alias] = spec
-		}
-	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--":
-			p.positional = append(p.positional, args[i+1:]...)
-			return p, nil
-		case arg == "-h" || arg == "--help":
-			p.help = true
-		case strings.HasPrefix(arg, "-") && arg != "-":
-			key, text, inline := strings.Cut(arg, "=")
-			spec, ok := byName[key]
-			if !ok {
-				return p, usagef("未知选项 %s（--help 看用法）", key)
-			}
-			if spec.kind == flagBool {
-				if inline {
-					return p, usagef("选项 %s 不接值", key)
-				}
-				p.flagSet[spec.name] = true
-				continue
-			}
-			if !inline {
-				if i+1 >= len(args) {
-					return p, usagef("选项 %s 缺少值", key)
-				}
-				i++
-				text = args[i]
-			}
-			if spec.kind == flagRepeat {
-				p.listSet[spec.name] = append(p.listSet[spec.name], text)
-			} else {
-				p.valueSet[spec.name] = text
-			}
-		default:
-			p.positional = append(p.positional, arg)
-		}
-	}
-	return p, nil
+	return cmdline.ParseArgs(specs, args)
 }
 
 // command is one subcommand: help text, option declarations and the function
@@ -198,7 +115,7 @@ var commandTable = []*command{
 		usage:   "<repo> [--format json|markdown]",
 		summary: "G0 零写入全形盘点：入口、模块拓扑、全部盲区与复杂度分级",
 		flags: []flagSpec{
-			{name: "format", kind: flagValue, value: "json|markdown", help: "输出格式，默认 markdown"},
+			{Name: "format", Kind: flagValue, Value: "json|markdown", Help: "输出格式，默认 markdown"},
 		},
 		run: runAudit,
 	},
@@ -207,14 +124,14 @@ var commandTable = []*command{
 		usage:   "--record <baseline.json>|--check <baseline.json>|--datum <旧.scm> <新.scm> [选项]",
 		summary: "全阶段 derivation 门禁：记录基线、比对漂移、沿 .drv 下钻与 datum 等价检查",
 		flags: []flagSpec{
-			{name: "record", kind: flagValue, value: "baseline.json", help: "记录 system/home 的 .drv 路径与内容摘要"},
-			{name: "check", kind: flagValue, value: "baseline.json", help: "重新求值并与基线逐字比对，漂移时沿 .drv 输入集下钻"},
-			{name: "datum", kind: flagBool, help: "纯 Go 比较两个 .scm 的 datum 结构：--datum 旧.scm 新.scm"},
-			{name: "repo", kind: flagValue, value: "DIR", help: "配置仓库根目录；--check 省略时用基线记录的路径"},
-			{name: "lock", kind: flagValue, value: "channel.lock", help: "time-machine 频道锁文件，省略则不用 time-machine"},
-			{name: "entry", kind: flagValue, value: "config.scm", help: "system 入口，默认 config.scm"},
-			{name: "home", kind: flagValue, value: "home.scm", help: "home 入口，默认 home.scm"},
-			{name: "load-path", alias: "L", kind: flagRepeat, value: "DIR", help: "附加模块搜索路径，可重复"},
+			{Name: "record", Kind: flagValue, Value: "baseline.json", Help: "记录 system/home 的 .drv 路径与内容摘要"},
+			{Name: "check", Kind: flagValue, Value: "baseline.json", Help: "重新求值并与基线逐字比对，漂移时沿 .drv 输入集下钻"},
+			{Name: "datum", Kind: flagBool, Help: "纯 Go 比较两个 .scm 的 datum 结构：--datum 旧.scm 新.scm"},
+			{Name: "repo", Kind: flagValue, Value: "DIR", Help: "配置仓库根目录；--check 省略时用基线记录的路径"},
+			{Name: "lock", Kind: flagValue, Value: "channel.lock", Help: "time-machine 频道锁文件，省略则不用 time-machine"},
+			{Name: "entry", Kind: flagValue, Value: "config.scm", Help: "system 入口，默认 config.scm"},
+			{Name: "home", Kind: flagValue, Value: "home.scm", Help: "home 入口，默认 home.scm"},
+			{Name: "load-path", Alias: "L", Kind: flagRepeat, Value: "DIR", Help: "附加模块搜索路径，可重复"},
 		},
 		run: runVerify,
 	},
@@ -223,12 +140,12 @@ var commandTable = []*command{
 		usage:   "<repo> [--entry config.scm] [--load-path DIR...] [--out-dir lib] [--apply]",
 		summary: "G1/G7 模块展平与 local-file 相对路径重算",
 		flags: []flagSpec{
-			{name: "entry", kind: flagValue, value: "config.scm", help: "入口文件，默认 config.scm"},
-			{name: "home", kind: flagValue, value: "home.scm", help: "可选 Home 入口"},
-			{name: "load-path", alias: "L", kind: flagRepeat, value: "DIR", help: "模块搜索路径，可重复"},
-			{name: "out-dir", kind: flagValue, value: "DIR", help: "目标模块目录，默认 lib"},
-			{name: "keep-modules", kind: flagBool, help: "保留 define-module 声明，仅规整目录与路径"},
-			{name: "apply", kind: flagBool, help: "写入磁盘（默认仅预演打印计划）"},
+			{Name: "entry", Kind: flagValue, Value: "config.scm", Help: "入口文件，默认 config.scm"},
+			{Name: "home", Kind: flagValue, Value: "home.scm", Help: "可选 Home 入口"},
+			{Name: "load-path", Alias: "L", Kind: flagRepeat, Value: "DIR", Help: "模块搜索路径，可重复"},
+			{Name: "out-dir", Kind: flagValue, Value: "DIR", Help: "目标模块目录，默认 lib"},
+			{Name: "keep-modules", Kind: flagBool, Help: "保留 define-module 声明，仅规整目录与路径"},
+			{Name: "apply", Kind: flagBool, Help: "写入磁盘（默认仅预演打印计划）"},
 		},
 		run: runFlattenModules,
 	},
@@ -237,9 +154,9 @@ var commandTable = []*command{
 		usage:   "<repo> [--exports exports.json] [--files FILE...] [--apply]",
 		summary: "G2 导出表归因与词法自足的 use-modules 生成",
 		flags: []flagSpec{
-			{name: "exports", kind: flagValue, value: "exports.json", help: "模块导出表 JSON（可选；省略时按仓库频道目录或本地扫描推断）"},
-			{name: "files", kind: flagRepeat, value: "FILE", help: "仅处理指定仓库相对文件，可重复"},
-			{name: "apply", kind: flagBool, help: "写回第 0 列顶层 use-modules（默认仅预演 diff）"},
+			{Name: "exports", Kind: flagValue, Value: "exports.json", Help: "模块导出表 JSON（可选；省略时按仓库频道目录或本地扫描推断）"},
+			{Name: "files", Kind: flagRepeat, Value: "FILE", Help: "仅处理指定仓库相对文件，可重复"},
+			{Name: "apply", Kind: flagBool, Help: "写回第 0 列顶层 use-modules（默认仅预演 diff）"},
 		},
 		run: runGenImports,
 	},
@@ -248,9 +165,9 @@ var commandTable = []*command{
 		usage:   "<repo> [--entry config.scm] [--flatten-inherit] [--apply]",
 		summary: "展开 nonguix-transformation-* compose 管道与单层 inherit",
 		flags: []flagSpec{
-			{name: "entry", kind: flagValue, value: "config.scm", help: "目标入口文件，默认 config.scm"},
-			{name: "flatten-inherit", kind: flagBool, help: "同步展平单层 (operating-system (inherit …))"},
-			{name: "apply", kind: flagBool, help: "写入磁盘（默认仅预演打印 diff）"},
+			{Name: "entry", Kind: flagValue, Value: "config.scm", Help: "目标入口文件，默认 config.scm"},
+			{Name: "flatten-inherit", Kind: flagBool, Help: "同步展平单层 (operating-system (inherit …))"},
+			{Name: "apply", Kind: flagBool, Help: "写入磁盘（默认仅预演打印 diff）"},
 		},
 		run: runExpandTransforms,
 	},
@@ -259,10 +176,10 @@ var commandTable = []*command{
 		usage:   "<repo> [--propose | --spec FILE] [--normalize-docs] [--apply]",
 		summary: "G8 单文件单集合收敛 define，并自动提出合并 spec",
 		flags: []flagSpec{
-			{name: "propose", kind: flagBool, help: "按单文件单集合与装配顺序自动生成候选合并 spec JSON"},
-			{name: "spec", kind: flagValue, value: "spec.json", help: "合并规格 JSON 文件"},
-			{name: "normalize-docs", kind: flagBool, help: "按 ;; / ;;; 注释契约收敛文档注释"},
-			{name: "apply", kind: flagBool, help: "写入磁盘（默认仅预演）"},
+			{Name: "propose", Kind: flagBool, Help: "按单文件单集合与装配顺序自动生成候选合并 spec JSON"},
+			{Name: "spec", Kind: flagValue, Value: "spec.json", Help: "合并规格 JSON 文件"},
+			{Name: "normalize-docs", Kind: flagBool, Help: "按 ;; / ;;; 注释契约收敛文档注释"},
+			{Name: "apply", Kind: flagBool, Help: "写入磁盘（默认仅预演）"},
 		},
 		run: runMergeDefines,
 	},
@@ -299,7 +216,7 @@ func runCLI(args []string, stdout, stderr io.Writer, runner cmdRunner) int {
 		fmt.Fprintf(stderr, "gcmigrate %s: %v\n", cmd.name, err)
 		return 2
 	}
-	if p.help {
+	if p.Help {
 		printCommandHelp(stdout, cmd)
 		return 0
 	}
@@ -354,14 +271,7 @@ func printCommandHelp(w io.Writer, cmd *command) {
 		return
 	}
 	fmt.Fprintln(w, "\n选项:")
-	for _, spec := range cmd.flags {
-		name := "--" + spec.name
-		if spec.alias != "" {
-			name = "-" + spec.alias + ", --" + spec.name
-		}
-		if spec.kind != flagBool {
-			name += " <" + spec.value + ">"
-		}
-		fmt.Fprintf(w, "  %-32s %s\n", name, spec.help)
+	for _, line := range cmdline.FormatFlags(cmd.flags) {
+		fmt.Fprintln(w, line)
 	}
 }

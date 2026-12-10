@@ -77,5 +77,12 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]byte, Result, error) {
 	return r.run(ctx, job)
 }
 
+// RunTap is Run that also hands every output line to consume as it
+// happens: a caller shows the command's progress while it waits for the
+// output. A nil consume is Run.
+func (r *Runner) RunTap(ctx context.Context, job Job, consume func(Line)) ([]byte, Result, error) {
+	return r.runTap(ctx, job, consume)
+}
+
 // History lists the logs kept, newest first.
 func (r *Runner) History() ([]string, error) { return r.history() }

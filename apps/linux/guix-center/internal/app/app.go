@@ -169,6 +169,18 @@ func (a *App) Open(path string) error {
 		a.emit(Event{Kind: Conflict, Err: err})
 		return err
 	}
+	a.publish(model)
+	a.RefreshFiles()
+	a.RefreshPending()
+	a.GitStatus()
+	a.RefreshIndexes()
+	a.RefreshPlugins()
+	return nil
+}
+
+// publish 把加载好的模型换进 App：各刷新的版本号一起前进，此前
+// 启动的后台刷新拿到旧版本号，结果不再发布。
+func (a *App) publish(model *config.Model) {
 	repo := model.Repo
 	a.mu.Lock()
 	a.repo, a.model = repo, model
@@ -184,12 +196,14 @@ func (a *App) Open(path string) error {
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
 	a.emit(Event{Kind: ModelLoaded})
-	a.RefreshFiles()
-	a.RefreshPending()
-	a.GitStatus()
-	a.RefreshIndexes()
-	a.RefreshPlugins()
-	return nil
+}
+
+// withoutWindow 报告仓库是否以没有窗口的方式打开：写入之后的后台
+// 刷新（文件清单、待应用差异、Git 状态）没有界面可通知，全部跳过。
+func (a *App) withoutWindow() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.headless
 }
 
 func loadRepository(path string) (*config.Model, error) {
@@ -857,6 +871,9 @@ func (a *App) Snapshot() *guixstate.Snapshot {
 // RefreshPending bundles the entry and diffs it against the current
 // generation on a goroutine.
 func (a *App) RefreshPending() {
+	if a.withoutWindow() {
+		return
+	}
 	a.mu.Lock()
 	a.pendingRevision++
 	rev, model, snap := a.pendingRevision, a.model, a.snapshot
@@ -873,7 +890,7 @@ func (a *App) RefreshPending() {
 			a.pendingMu.Unlock()
 			return
 		}
-		pending, err := pendingNow(model, snap)
+		pending, err := pendingNow(model, snap, &a.baselineCache)
 		a.pendingMu.Unlock()
 		a.mu.Lock()
 		if rev != a.pendingRevision || model != a.model || snap != a.snapshot {
@@ -892,40 +909,130 @@ func (a *App) WaitIdle() {
 	a.wg.Wait()
 }
 
-func pendingNow(m *config.Model, snap *guixstate.Snapshot) (deploy.Pending, error) {
+func pendingNow(m *config.Model, snap *guixstate.Snapshot, cache *baselineCache) (deploy.Pending, error) {
 	var sysCurrent, homeCurrent string
 	if snap != nil {
 		sysCurrent, homeCurrent = snap.SystemConfig, snap.HomeConfig
 	}
-	system, err := pendingTarget(m.Repo.Abs(m.Repo.Entry), sysCurrent)
+	system, err := pendingLayerComparison(m, m.Repo.Entry, "system", sysCurrent, generationTime(snap, guixstate.System), cache)
 	if err != nil {
 		return deploy.Pending{}, err
 	}
-	var home string
+	home := deploy.Comparison{}
 	if m.Repo.HomeEntry != "" {
-		home, err = pendingTarget(m.Repo.Abs(m.Repo.HomeEntry), homeCurrent)
+		home, err = pendingLayerComparison(m, m.Repo.HomeEntry, "home", homeCurrent, generationTime(snap, guixstate.Home), cache)
 		if err != nil {
 			return deploy.Pending{}, err
 		}
 	}
-	return deploy.PendingOf(system, sysCurrent, home, homeCurrent)
+	return deploy.Pending{System: system, Home: home}, nil
 }
 
-// pendingTarget 选择与当前世代 configuration.scm 同类可比的新侧文件：
-// A-24 裁决后 Guix 直接部署原始入口文件，世代内保存的 configuration.scm
-// 含顶层 (load "…")；此时若拿递归展开后的 bundle 对比，所有被 load 的模块
-// 都会被误报成数百项新增。旧侧含顶层 load 时直接对比原始入口文件，旧侧
-// 已是单文件或尚无世代时继续对比展开产物。
-func pendingTarget(entry, current string) (string, error) {
+// generationTime 取当前世代的创建时间：基线扫描的时间上限。取不到
+// （快照未收集）时为零值，扫描不按时间过滤。
+func generationTime(snap *guixstate.Snapshot, layer guixstate.Layer) time.Time {
+	if snap == nil {
+		return time.Time{}
+	}
+	if gen, ok := snap.CurrentGeneration(layer); ok {
+		return gen.Time
+	}
+	return time.Time{}
+}
+
+// baselineCache 缓存基线解析与展开：key 是世代字节加历史链尖端，任一
+// 变化都可能换基线。解析失败的负结果同样缓存，重算不反复跑 git。
+type baselineCache struct {
+	key      string
+	expanded []byte // 基线树的展开产物；nil 表示没有可用基线
+	valid    bool
+}
+
+// pendingLayerComparison 装配一层的两侧文本。能展开时比展开产物：
+// 新侧是工作树入口的内存展开，旧侧按世代形态三选一——世代本身是
+// 单文件（早期扁平部署）它就是旧侧；世代是模块化入口时从 git 对象
+// 库解析部署基线树并展开；基线不可解析退回入口级对比，保住导入等
+// 入口事实但不假装看得到模块改动。两侧必须同一形态，混比会产生
+// 数百条假新增，正是本函数要消除的统计错误。
+func pendingLayerComparison(m *config.Model, entry, layer, current string, deployedAt time.Time, cache *baselineCache) (deploy.Comparison, error) {
 	if entry == "" {
-		return "", nil
+		return deploy.Comparison{}, nil
 	}
-	if current != "" {
-		if data, err := os.ReadFile(current); err == nil && bundle.HasLoads(data) {
-			return entry, nil
+	abs := m.Repo.Abs(entry)
+	newText, err := expandText(abs)
+	if err != nil {
+		return deploy.Comparison{}, err
+	}
+	if current == "" {
+		// 尚无世代：对空的新系统，一切都是新增。
+		return deploy.Comparison{New: deploy.FileText{Path: abs, Text: newText}}, nil
+	}
+	genBytes, err := os.ReadFile(current)
+	if err != nil {
+		return deploy.Comparison{}, err
+	}
+	if !bundle.HasLoads(genBytes) {
+		// 世代保存的已是展开产物（扁平部署）：两侧天然同形态。
+		return deploy.Comparison{
+			Old: deploy.FileText{Path: current, Text: string(genBytes)},
+			New: deploy.FileText{Path: abs, Text: newText},
+		}, nil
+	}
+	expanded := cache.baselineText(m, entry, layer, genBytes, deployedAt)
+	if expanded == nil {
+		// 基线不可解析的模块化世代：只能入口级对比。两侧的原始
+		// 入口字节通常逐字节相同，Changed 为假，界面配说明文字。
+		entryBytes, err := os.ReadFile(abs)
+		if err != nil {
+			return deploy.Comparison{}, err
 		}
+		return deploy.Comparison{
+			Old: deploy.FileText{Path: current, Text: string(genBytes)},
+			New: deploy.FileText{Path: abs, Text: string(entryBytes)},
+		}, nil
 	}
-	return expandEntry(entry)
+	return deploy.Comparison{
+		Old: deploy.FileText{Path: current, Text: string(expanded)},
+		New: deploy.FileText{Path: abs, Text: newText},
+	}, nil
+}
+
+// baselineText 解析并展开部署基线，按世代字节与历史链尖端缓存。
+// 解析不到或展开失败都返回 nil，调用方退回入口级对比。
+func (c *baselineCache) baselineText(m *config.Model, entry, layer string, genBytes []byte, deployedAt time.Time) []byte {
+	if c == nil {
+		return nil
+	}
+	g := deploy.Git{Dir: m.Repo.Root}
+	tip := g.HistoryTip(context.Background())
+	key := layer + "\x00" + string(genBytes) + "\x00" + tip
+	if c.valid && c.key == key {
+		return c.expanded
+	}
+	c.key, c.valid = key, true
+	c.expanded = nil
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tree, _, err := deploy.ResolveBaseline(g, ctx, entry, layer, genBytes, deployedAt)
+	if err != nil || tree == nil {
+		return nil
+	}
+	expanded, err := deploy.ExpandBaseline(tree, entry)
+	if err != nil {
+		return nil
+	}
+	c.expanded = expanded
+	return expanded
+}
+
+// expandText 在内存里展开入口，不写 tmp/。展开失败（load 缺失、
+// 循环）时错误上浮，比静默退回入口级诚实。
+func expandText(entryAbs string) (string, error) {
+	res, err := bundle.Expand(bundle.Options{Entry: entryAbs})
+	if err != nil {
+		return "", err
+	}
+	return string(res.Bytes), nil
 }
 
 // Pending is the last computed pending diff.
@@ -944,6 +1051,8 @@ func (a *App) Plan() deploy.Plan {
 		Guix:            guixstate.GuixPath(),
 		KeepGenerations: s.KeepGenerations,
 		SystemFlags:     strings.Fields(s.SystemFlags),
+		BuildFlags:      strings.Fields(s.BuildFlags),
+		HomeFlags:       strings.Fields(s.HomeFlags),
 		Post:            s.PostActions,
 	}
 	if repo != nil {

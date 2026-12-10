@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
@@ -38,14 +39,86 @@ func (a *App) beginJob(title string, privileged bool) runningJob {
 
 func (j runningJob) Write(p []byte) (int, error) {
 	j.app.mu.Lock()
+	lines := make([]string, 0, 8)
 	for line := range strings.SplitSeq(string(p), "\n") {
 		if line != "" {
 			j.job.appendLine(line)
+			lines = append(lines, line)
 		}
 	}
+	// 没有窗口的调用方（命令行）把作业输出直接写到终端，边跑边看。
+	out := j.app.Output
 	j.app.mu.Unlock()
+	if out != nil {
+		for _, line := range lines {
+			fmt.Fprintln(out, line)
+		}
+	}
 	j.app.emit(Event{Kind: JobLines})
 	return len(p), nil
+}
+
+// note 记录作业里一条命令的结局：退出码保留最后一条失败命令的，日志
+// 路径取最后一条写了日志的。
+func (j runningJob) note(o deploy.Outcome) {
+	j.app.mu.Lock()
+	if o.ExitCode != 0 {
+		j.job.Code = o.ExitCode
+	}
+	if o.LogPath != "" {
+		j.job.LogPath = o.LogPath
+	}
+	j.app.mu.Unlock()
+}
+
+// noteOutcome 把结局记到 out 所属的作业上；out 不是作业时什么都不做。
+func noteOutcome(out io.Writer, o deploy.Outcome) {
+	if job, ok := out.(runningJob); ok {
+		job.note(o)
+	}
+}
+
+// exitCode 是作业结束后的退出码：命令自己报告的优先；没有被命令
+// 报告过的失败里，中断是 130，其余是 1。
+func exitCode(recorded int, err error) int {
+	var exit *deploy.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit):
+		return exit.Code
+	case errors.Is(err, context.Canceled), errors.Is(err, errs.ErrCancelled):
+		return 130
+	case recorded != 0:
+		return recorded
+	}
+	return 1
+}
+
+// runSync 在调用方 goroutine 上把一个作业体跑到结束。ctx 结束时
+// 取消作业并等它收尾（子进程组收到信号、特权会话关闭）再返回。
+func (a *App) runSync(ctx context.Context, title string, privileged bool, fn func(context.Context, io.Writer) error) Result {
+	j := a.beginJob(title, privileged)
+	ended := make(chan Result, 1)
+	go func() { ended <- j.wait(fn) }()
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-ctx.Done():
+			j.cancel()
+		case <-stop:
+		}
+	}()
+	return <-ended
+}
+
+// wait 跑完作业体并取出它的结局。
+func (j runningJob) wait(fn func(context.Context, io.Writer) error) Result {
+	err := j.run(fn)
+	j.app.mu.Lock()
+	defer j.app.mu.Unlock()
+	return Result{Code: exitCode(j.job.Code, err), Err: err, LogPath: j.job.LogPath}
 }
 
 func (j *Job) appendLine(line string) {

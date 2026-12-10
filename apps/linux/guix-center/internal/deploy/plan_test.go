@@ -349,3 +349,58 @@ func TestCommandLoadPaths(t *testing.T) {
 		t.Fatalf("内嵌 Home 生成了 %q, want nil", join(argv...))
 	}
 }
+
+func TestCommandStepFlags(t *testing.T) {
+	plan := testPlan()
+	plan.BuildFlags = []string{"--fallback"}
+	plan.HomeFlags = []string{"--allow-downgrades", "--fallback"}
+	plan.LoadPaths = []string{"/home/user/config/modules"}
+	prefix := plan.Guix + " time-machine -C " + plan.Lock + " -- "
+	cases := []struct {
+		name string
+		plan Plan
+		step Step
+		want string
+	}{
+		{"build with flags and load paths", plan, Build,
+			prefix + "system build " + plan.Entry + " --fallback -L /home/user/config/modules"},
+		{"home with flags and load paths", plan, Home,
+			prefix + "home reconfigure " + plan.HomeEntry + " --allow-downgrades --fallback -L /home/user/config/modules"},
+		{"dry run takes no flags", plan, DryRun,
+			prefix + "system build " + plan.Entry + " --dry-run -L /home/user/config/modules"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := join(tc.plan.Command(tc.step)...); got != tc.want {
+				t.Fatalf("Command(%s) = %q, want %q", tc.step, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPruneHomeCommand(t *testing.T) {
+	plan := testPlan()
+	cases := []struct {
+		name string
+		keep int
+		gens []guixstate.Generation
+		want string // the command, "" for none
+	}{
+		{"keep zero keeps all", 0, gens(9, 8, 7), ""},
+		{"within the limit", 3, gens(9, 8, 7), ""},
+		{"over the limit", 2, gens(5, 4, 3, 2), plan.Guix + " home delete-generations 2,3"},
+		{"current and generation zero are never named", 1, gens(3, 1, 0), plan.Guix + " home delete-generations 1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan.KeepGenerations = tc.keep
+			got := plan.PruneHomeCommand(tc.gens)
+			if tc.want == "" && got != nil {
+				t.Fatalf("PruneHomeCommand = %q, want none", join(got...))
+			}
+			if tc.want != "" && join(got...) != tc.want {
+				t.Fatalf("PruneHomeCommand = %q, want %q", join(got...), tc.want)
+			}
+		})
+	}
+}

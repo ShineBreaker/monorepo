@@ -34,6 +34,7 @@ func main() {
 	classifyNew := flag.Bool("classify-new", false, "pre-select the new-domain classification target")
 	doc := flag.String("doc", "", "open the contextual doc drawer on this symbol or topic")
 	change := flag.String("change", "", "pre-select the git change of this path")
+	expandSem := flag.Bool("expand-sem", false, "pre-expand semantic diff summaries")
 	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
 	w := flag.Int("width", 1280, "window width in DIPs")
 	h := flag.Int("height", 860, "window height in DIPs")
@@ -72,6 +73,9 @@ func main() {
 	}
 	if *doc != "" {
 		shell.OpenDocDrawer(*doc)
+	}
+	if *expandSem {
+		shell.PreExpandSem()
 	}
 	if *change != "" {
 		shell.SelectGitChange(*change)

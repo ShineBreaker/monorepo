@@ -758,15 +758,77 @@ func (s *Shell) semDetailState(text string) *editor.State {
 // semSummaryLines 把语义变更画成有界的只读查看器：高度按内容封顶六行，
 // 更多行在块内滚动。摘要对布局是有界的，不会把差异编辑器挤出栏外。
 // hidden 非空时按它显示与否（文件页与差异编辑器同进退）。
+// semSummaryLines 挂语义变更摘要。默认折叠：每条一行紧凑文本（符号 +
+// 种类 + 键，单行变更内联 "(key old → new)"），没有编辑器块；点击
+// 「展开细节」换成带 Scheme 高亮的有界查看器，再点收回去。展开状态
+// 按摘要文本缓存，内容没变不重置；hidden 为 nil 时始终可见。
 func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden func() bool) {
+	if len(entries) == 0 {
+		return
+	}
 	text, lines := semDetailText(entries, limit)
 	if text == "" {
 		return
 	}
-	view := editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+	expanded := s.semExpandedState(text)
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.For(func() []config.SemEntry { return entries }, func(e config.SemEntry) string {
+			return string(e.Kind) + e.Key
+		}, func(e config.SemEntry) {
+			sign := '~'
+			switch e.Change {
+			case config.SemAdded:
+				sign = '+'
+			case config.SemRemoved:
+				sign = '-'
+			}
+			line := string(sign) + " " + semKindLabel(e.Kind) + " " + e.Key
+			if inline := config.SemInline(e); inline != "" {
+				line += " " + inline
+			}
+			ui.Text(line).Style(
+				style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"),
+				style.TextColor(palOnSurfaceVariant),
+			).Hidden(func() bool { return expanded.Get() })
+		})
+		if rest := len(entries) - limit; rest > 0 {
+			ui.Text("  "+locales.SemMore(fmtInt(rest))).Style(
+				style.FontSize(12), style.TextColor(palOnSurfaceVariant),
+			).Hidden(func() bool { return expanded.Get() })
+		}
+		textButton(func() string {
+			if expanded.Get() {
+				return locales.SemCollapse()
+			}
+			return locales.SemExpand()
+		}).OnClick(func() { expanded.Set(!expanded.Get()) })
+	})
 	if hidden != nil {
-		view.Hidden(hidden)
+		row.Hidden(hidden)
 	}
+	ui.Show(func() bool { return expanded.Get() }, func() {
+		view := editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+		if hidden != nil {
+			view.Hidden(hidden)
+		}
+	})
+}
+
+// semExpandedState 取一份摘要文本的展开信号，按文本缓存：内容与折叠
+// 状态同身份，新摘要回到默认折叠。map 有界，超量整体清空。
+func (s *Shell) semExpandedState(text string) *ui.Signal[bool] {
+	if s.semExpanded == nil {
+		s.semExpanded = map[string]*ui.Signal[bool]{}
+	}
+	if len(s.semExpanded) > 8 {
+		s.semExpanded = map[string]*ui.Signal[bool]{}
+	}
+	sig := s.semExpanded[text]
+	if sig == nil {
+		sig = ui.NewSignal(s.semExpandAll)
+		s.semExpanded[text] = sig
+	}
+	return sig
 }
 
 // semKindLabel 是语义变更种类的界面名字。

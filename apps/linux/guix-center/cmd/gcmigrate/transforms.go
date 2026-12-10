@@ -67,21 +67,21 @@ type transformPlan struct {
 }
 
 func runExpandTransforms(e *env, p parsed) error {
-	if len(p.positional) != 1 {
+	if len(p.Positional) != 1 {
 		return usagef("expand-transforms 需要一个仓库路径：gcmigrate expand-transforms <repo> [--entry config.scm] [--flatten-inherit] [--apply]")
 	}
-	entry := p.str("entry")
+	entry := p.Str("entry")
 	if entry == "" {
 		entry = "config.scm"
 	}
-	docs, err := loadRepoDocs(p.positional[0], []entryRequest{{rel: entry, required: true}})
+	docs, err := loadRepoDocs(p.Positional[0], []entryRequest{{rel: entry, required: true}})
 	if err != nil {
 		return err
 	}
 	for _, note := range docs.notes {
 		fmt.Fprintln(e.errOut, "gcmigrate expand-transforms:", note)
 	}
-	plan, err := planTransforms(docs, p.given("flatten-inherit"))
+	plan, err := planTransforms(docs, p.Given("flatten-inherit"))
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func runExpandTransforms(e *env, p parsed) error {
 			fmt.Fprintln(e.out, "  "+line)
 		}
 	}
-	return reportChanges(e, docs.root, changes, p.given("apply"))
+	return reportChanges(e, docs.root, changes, p.Given("apply"))
 }
 
 func planTransforms(docs *repoDocs, flatten bool) (*transformPlan, error) {

@@ -22,13 +22,31 @@ func expand(opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	maxDepth := opts.MaxDepth
+	return expandVirtual(entry, filepath.Dir(entry), os.ReadFile, opts.MaxDepth, false)
+}
+
+func expandTree(entry string, readFile func(string) ([]byte, error)) (*Result, error) {
+	if entry == "" {
+		return nil, fmt.Errorf("入口为空: %w", errs.ErrValidation)
+	}
+	if readFile == nil {
+		return nil, fmt.Errorf("文件读取为空: %w", errs.ErrValidation)
+	}
+	return expandVirtual(filepath.ToSlash(filepath.Clean(entry)), ".", readFile, 0, true)
+}
+
+// expandVirtual 是展开的共享实现。virtual 为真时路径是相对入口目录的
+// 斜杠路径（readFile 直接收到），否则是绝对路径（readFile 是
+// os.ReadFile）。两种模式里 filepath 的 Clean/Join/Dir 语义一致。
+func expandVirtual(entry, entryDir string, readFile func(string) ([]byte, error), maxDepth int, virtual bool) (*Result, error) {
 	if maxDepth <= 0 {
 		maxDepth = 64
 	}
 	e := &expander{
-		entryDir: filepath.Dir(entry),
+		entryDir: entryDir,
 		maxDepth: maxDepth,
+		virtual:  virtual,
+		readFile: readFile,
 		seen:     make(map[string]bool),
 		stack:    make(map[string]bool),
 	}
@@ -42,6 +60,8 @@ func expand(opts Options) (*Result, error) {
 type expander struct {
 	entryDir string
 	maxDepth int
+	virtual  bool
+	readFile func(string) ([]byte, error)
 	files    []string
 	loads    int
 	seen     map[string]bool
@@ -52,14 +72,18 @@ func (e *expander) expandFile(path string, depth int) ([]byte, error) {
 	if depth > e.maxDepth {
 		return nil, fmt.Errorf("load 链超过 %d 层: %s", e.maxDepth, path)
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
+	abs := filepath.Clean(path)
+	if !e.virtual {
+		var err error
+		abs, err = filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if e.stack[abs] {
 		return nil, fmt.Errorf("%w: %s", ErrLoadCycle, abs)
 	}
-	data, err := os.ReadFile(abs)
+	data, err := e.readFile(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("%s: %w", abs, errs.ErrNotFound)

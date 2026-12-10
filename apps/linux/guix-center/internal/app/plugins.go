@@ -72,46 +72,63 @@ func (a *App) RefreshPlugins() {
 	})
 }
 
-// RunPluginAction calls one declared action as a job, streaming its output
-// into the job log and rescanning the plugin afterwards. Actions of the
-// same plugin run one at a time: a plugin's state machine is single, so
-// two of its actions overlapping would race in its own bookkeeping.
-func (a *App) RunPluginAction(id, action string, args map[string]any) error {
+// pluginFor finds the plugin id among the discovered ones, the root of
+// the open repository and the lock its actions take one at a time: a
+// plugin's state machine is single, so two of its actions overlapping
+// would race in its own bookkeeping.
+func (a *App) pluginFor(id string) (p plugin.Plugin, root string, lock *sync.Mutex, found bool) {
 	a.mu.Lock()
-	var p plugin.Plugin
-	found := false
+	defer a.mu.Unlock()
 	for _, cand := range a.plugins {
 		if cand.ID == id {
 			p, found = cand, true
 			break
 		}
 	}
-	repo := a.repo
 	if a.pluginLocks == nil {
 		a.pluginLocks = map[string]*sync.Mutex{}
 	}
-	lock := a.pluginLocks[id]
-	if lock == nil {
+	if lock = a.pluginLocks[id]; lock == nil {
 		lock = &sync.Mutex{}
 		a.pluginLocks[id] = lock
 	}
-	a.mu.Unlock()
-	if !found {
-		return errs.ErrNotFound
+	if a.repo != nil {
+		root = a.repo.Root
 	}
-	if _, ok := p.Action(action); !ok {
+	return p, root, lock, found
+}
+
+// RunPluginAction calls one declared action as a job, streaming its output
+// into the job log and rescanning the plugin afterwards.
+func (a *App) RunPluginAction(id, action string, args map[string]any) error {
+	p, root, lock, found := a.pluginFor(id)
+	if _, declared := p.Action(action); !found || !declared {
 		return errs.ErrNotFound
-	}
-	root := ""
-	if repo != nil {
-		root = repo.Root
 	}
 	a.start("插件 "+p.Title.Text(p.ID)+": "+action, false, func(ctx context.Context, out io.Writer) error {
 		lock.Lock()
 		defer lock.Unlock()
-		err := plugin.Run(ctx, p, action, args, root, out)
+		_, err := plugin.Run(ctx, p, action, args, root, out)
 		a.RefreshPlugins()
 		return err
 	})
 	return nil
+}
+
+// RunPlugin runs one declared action to the end on the calling
+// goroutine and returns the plugin's exit code, 130 when ctx ended
+// first. Its output goes to out. errs.ErrNotFound when no plugin of
+// that id declares the action.
+func (a *App) RunPlugin(ctx context.Context, id, action string, args map[string]any, out io.Writer) (int, error) {
+	p, root, lock, found := a.pluginFor(id)
+	if _, declared := p.Action(action); !found || !declared {
+		return -1, errs.ErrNotFound
+	}
+	lock.Lock()
+	defer lock.Unlock()
+	code, err := plugin.Run(ctx, p, action, args, root, out)
+	if ctx.Err() != nil && err != nil {
+		return 130, err
+	}
+	return code, err
 }

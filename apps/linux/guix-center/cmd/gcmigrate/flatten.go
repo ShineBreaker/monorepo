@@ -76,15 +76,15 @@ type flattenPlanner struct {
 }
 
 func runFlattenModules(e *env, p parsed) error {
-	if len(p.positional) != 1 {
+	if len(p.Positional) != 1 {
 		return usagef("flatten-modules 需要一个仓库路径：gcmigrate flatten-modules <repo> [--entry config.scm] [--home home.scm] [-L DIR] [--out-dir lib] [--keep-modules] [--apply]")
 	}
 	opts := flattenOptions{
-		entry:       p.str("entry"),
-		home:        p.str("home"),
-		outDir:      p.str("out-dir"),
-		loadPaths:   p.list("load-path"),
-		keepModules: p.given("keep-modules"),
+		entry:       p.Str("entry"),
+		home:        p.Str("home"),
+		outDir:      p.Str("out-dir"),
+		loadPaths:   p.List("load-path"),
+		keepModules: p.Given("keep-modules"),
 	}
 	if opts.entry == "" {
 		opts.entry = "config.scm"
@@ -95,11 +95,11 @@ func runFlattenModules(e *env, p parsed) error {
 	if len(opts.loadPaths) == 0 {
 		opts.loadPaths = []string{".", "modules"}
 	}
-	plan, err := planFlatten(p.positional[0], opts)
+	plan, err := planFlatten(p.Positional[0], opts)
 	if err != nil {
 		return err
 	}
-	if !p.given("apply") {
+	if !p.Given("apply") {
 		plan.printPreview(e.out)
 		return nil
 	}

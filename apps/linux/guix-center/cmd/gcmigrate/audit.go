@@ -184,17 +184,17 @@ type auditor struct {
 
 // runAudit is the audit subcommand body: read-only, one report to stdout.
 func runAudit(e *env, p parsed) error {
-	format := p.str("format")
+	format := p.Str("format")
 	if format == "" {
 		format = "markdown"
 	}
 	if format != "json" && format != "markdown" {
 		return usagef("--format 只接受 json 或 markdown，收到 %q", format)
 	}
-	if len(p.positional) != 1 {
+	if len(p.Positional) != 1 {
 		return usagef("audit 需要一个仓库路径：gcmigrate audit <repo> [--format json|markdown]")
 	}
-	report, err := auditRepo(p.positional[0])
+	report, err := auditRepo(p.Positional[0])
 	if err != nil {
 		return err
 	}

@@ -462,28 +462,34 @@ func TestGitWorkspaceSemSummaryIsLeafLevel(t *testing.T) {
 	}
 	tt.Frame()
 
-	// 摘要块是装配文本的查看器状态：缓存按文本键累积本次会话的变体，
-	// 找到当前这份（含 KEY3 叶子变化的），钉住行级内容与有界性。
-	var found bool
-	for text, st := range s.semDetailStates {
-		if !strings.Contains(text, "KEY3") {
-			continue
-		}
-		found = true
-		if st == nil {
-			t.Fatal("nil state cached")
-		}
-		if !strings.Contains(text, `("KEY3" . "before" → "after")`) {
-			t.Fatalf("leaf change missing:\n%s", text)
-		}
-		if strings.Contains(text, `("KEY7" . "value")`) {
-			t.Fatalf("unchanged pairs leaked:\n%s", text)
-		}
-		if lines := st.Buffer.LineCount(); lines > 12 {
-			t.Fatalf("summary wall: %d lines", lines)
-		}
+	// 摘要默认折叠成紧凑行，编辑器块是展开后的惰性分支：先按装配
+	// 文本展开，让查看器挂载产生状态。
+	entries := s.git.semEntriesOf(s.git.texts.Old.Text, s.git.texts.New.Text)
+	text, _ := semDetailText(entries, 8)
+	if !strings.Contains(text, "KEY3") {
+		t.Fatalf("summary text lacks the leaf change:\n%s", text)
 	}
-	if !found {
-		t.Fatalf("no sem detail state for the current change; cache has %d", len(s.semDetailStates))
+	s.semExpandedState(text).Set(true)
+	for i := 0; i < 10 && len(s.semDetailStates) == 0; i++ {
+		tt.Frame()
+	}
+	tt.Frame()
+	st := s.semDetailStates[text]
+	if st == nil {
+		t.Fatalf("no sem detail state after expand; cache has %d", len(s.semDetailStates))
+	}
+	if !strings.Contains(text, `("KEY3" . "before" → "after")`) {
+		t.Fatalf("leaf change missing:\n%s", text)
+	}
+	if strings.Contains(text, `("KEY7" . "value")`) {
+		t.Fatalf("unchanged pairs leaked:\n%s", text)
+	}
+	if lines := st.Buffer.LineCount(); lines > 12 {
+		t.Fatalf("summary wall: %d lines", lines)
+	}
+	// 折叠态的紧凑行内联同一叶子变化，不含未变更对。
+	inline := config.SemInline(entries[0])
+	if !strings.Contains(inline, `"before" → "after"`) {
+		t.Fatalf("collapsed inline missing the leaf: %q", inline)
 	}
 }

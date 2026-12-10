@@ -115,3 +115,8 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 `simple-service` 载荷、本地 `define-module`、至多 3 层 `(operating-system (inherit …))` 穿透与内嵌 `guix-home-service-type` 纳入核心模型直接支持；动态元编译器（rde、mods DSL、多机 `guix deploy` 集群、Org-babel 活体双源）继续坚持 fail-closed，不强行拍平。内嵌 `guix-home-service-type` 只补全 Home 视图，不伪造 `Repo.HomeEntry`，避免部署管线重复运行独立 `guix home reconfigure`。
 
 外部脚本、规则文件与 dotfiles 经 `App.WriteRepoFile` 原地原子写入，保持既有执行权限位（`mode & 0o111`）并随受管文件一起入 `refs/guix-center/history` 快照链，`RestoreTo` 按快照树模式同步还原执行位。模板生成的伴生脚手架文件走同一写路径，不绕过快照历史。
+
+## A-30 待应用对比以部署时的展开配置为旧侧
+
+世代的 `configuration.scm` 只保存部署时的入口文件；模块化仓库的模块改动在入口级对比里不可见，展开对入口的混比又把每个模块都报成假新增（差异统计噪音的根因）。裁决：两侧都展开后对比。部署时的树从 git 对象库还原，候选按时间序取早于世代创建时间且入口字节匹配的最近快照链 commit 或用户提交；入口字节相同而模块不同的候选无法区分，这是固有的歧义，只有部署成功后写入快照链的 `部署基线: <层>` 标记是精确记录。解析不到基线时退回入口级对比，fail-closed 不假装看得到模块改动。回滚到老世代时，字节不符的部署标记按创建时间回溯到世代之前最近的一条。
+

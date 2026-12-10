@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/bundle"
@@ -34,6 +35,9 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	adapter := deploy.NewRunner(runner, client).Output(out)
 	a.mu.Lock()
 	adapter.Retries = a.settings.NetworkRetries
+	// 代理一类的变量只进非特权命令：特权请求带着白名单之外的环境
+	// 变量会被整个拒绝。
+	adapter.UnprivilegedEnv = slices.Clone(a.JobEnv)
 	a.mu.Unlock()
 	if root != "" {
 		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + root}
@@ -80,6 +84,9 @@ func (a *App) Apply() (string, error) {
 				func(o deploy.Outcome) {
 					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())
 				})
+			if err == nil {
+				a.recordDeployBaseline("system", "home")
+			}
 			return err
 		})
 		a.RefreshSnapshot()
@@ -92,16 +99,17 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 	if a.Model() == nil {
 		return "", errs.ErrNotFound
 	}
-	plan := a.Plan()
-	privileged := step == deploy.System
-	title := map[deploy.Step]string{
-		deploy.Check:  "检查",
-		deploy.DryRun: "试运行",
-		deploy.Build:  "预构建",
-		deploy.Home:   "重建 Home",
-		deploy.System: "重建系统",
-	}[step]
-	id := a.start(title, privileged, func(ctx context.Context, out io.Writer) error {
+	spec := a.PipelineJob(a.Plan(), []deploy.Step{step})
+	return a.start(spec.Title, spec.Privileged, spec.Run), nil
+}
+
+// PipelineJob runs steps in order as one job. It needs privilege when
+// the steps include the system step; the password is then asked at the
+// start of the job. Every step's outcome is recorded on the job, so a
+// caller that waits for it (RunSync) gets the exit code and the log.
+func (a *App) PipelineJob(plan deploy.Plan, steps []deploy.Step) JobSpec {
+	privileged := slices.Contains(steps, deploy.System)
+	run := func(ctx context.Context, out io.Writer) error {
 		runner := a.deployRunner(out, plan.Dir)
 		if privileged {
 			if err := runner.EnsureSession(ctx); err != nil {
@@ -109,27 +117,92 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 				return err
 			}
 		}
-		_, err := deploy.Pipeline(ctx, plan, []deploy.Step{step}, runner,
-			func(context.Context) deploy.Outcome { return checkStep(plan) }, nil)
+		_, err := deploy.Pipeline(ctx, plan, steps, runner,
+			func(context.Context) deploy.Outcome { return checkStep(plan) },
+			func(o deploy.Outcome) { noteOutcome(out, o) })
+		if err == nil {
+			// 成功的部署把基线记入快照链：待应用对比由此能以
+			// 部署时的展开配置为旧侧。记录失败不否定已完成的部署。
+			if slices.Contains(steps, deploy.System) {
+				a.recordDeployBaseline("system")
+			} else if slices.Contains(steps, deploy.Home) && len(steps) == 1 {
+				a.recordDeployBaseline("home")
+			}
+		}
 		return err
-	})
-	return id, nil
+	}
+	return JobSpec{Title: jobTitle(steps[len(steps)-1]), Privileged: privileged, Run: run}
+}
+
+// recordDeployBaseline 在快照链上记录刚部署的树：文件集与编辑
+// 快照同一口径（模型管理的全部文件加锁文件），每层一行部署标记。
+// 快照失败降级为事件，部署本身已经成功。
+func (a *App) recordDeployBaseline(layers ...string) {
+	m := a.Model()
+	if m == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	g := deploy.Git{Dir: m.Repo.Root}
+	files := snapshotFilesOf(m, nil)
+	lines := make([]string, 0, len(layers))
+	for _, layer := range layers {
+		lines = append(lines, deploy.MarkDeployed(layer))
+	}
+	if _, err := g.Snapshot(ctx, files, strings.Join(lines, "\n")); err != nil {
+		a.emit(Event{Kind: JobDone, Err: fmt.Errorf("部署基线快照失败（部署已完成）: %w", err)})
+	}
+	a.RefreshPending()
+}
+
+// jobTitle names a job that ends with the given step.
+func jobTitle(step deploy.Step) string {
+	return map[deploy.Step]string{
+		deploy.Check:  "检查",
+		deploy.DryRun: "试运行",
+		deploy.Build:  "预构建",
+		deploy.Home:   "重建 Home",
+		deploy.System: "重建系统",
+	}[step]
+}
+
+// CommandJob runs one command as a job. A privileged command is
+// checked against the helper's whitelist when the job is made, so a
+// refused command fails before anything is asked for.
+func (a *App) CommandJob(title string, privileged bool, dir string, argv []string) (JobSpec, error) {
+	if privileged {
+		env := []string{"GUIX_CONFIG_ROOT=" + dir}
+		if dir == "" {
+			env = nil
+		}
+		if err := (priv.Request{Argv: argv, Dir: dir, Env: env}).Validate(); err != nil {
+			return JobSpec{}, err
+		}
+	}
+	run := func(ctx context.Context, out io.Writer) error {
+		runner := a.deployRunner(out, dir)
+		if privileged {
+			if err := runner.EnsureSession(ctx); err != nil {
+				fmt.Fprintf(out, "! 提权失败: %v\n", err)
+				return err
+			}
+		}
+		o, err := deploy.RunCommand(ctx, runner, privileged, title, dir, argv)
+		noteOutcome(out, o)
+		return err
+	}
+	return JobSpec{Title: title, Privileged: privileged, Run: run}, nil
 }
 
 // runGuixPrivileged runs a whitelisted guix command as root.
 func (a *App) runGuixPrivileged(title string, args ...string) (string, error) {
 	plan := a.Plan()
-	argv := plan.Timemachine(args...)
-	id := a.start(title, true, func(ctx context.Context, out io.Writer) error {
-		runner := a.deployRunner(out, plan.Dir)
-		if err := runner.EnsureSession(ctx); err != nil {
-			fmt.Fprintf(out, "! 提权失败: %v\n", err)
-			return err
-		}
-		_, err := deploy.RunCommand(ctx, runner, true, title, plan.Dir, argv)
-		return err
-	})
-	return id, nil
+	spec, err := a.CommandJob(title, true, plan.Dir, plan.Timemachine(args...))
+	if err != nil {
+		return "", err
+	}
+	return a.start(spec.Title, spec.Privileged, spec.Run), nil
 }
 
 // PreparedJob pairs the command shown in a confirmation with its start action.
@@ -184,13 +257,11 @@ func (a *App) DeleteGenerations(layer guixstate.Layer, olderThan time.Duration) 
 
 // CollectGarbage runs guix gc; freeSpace like "20G" or "" for -C.
 func (a *App) CollectGarbage(freeSpace string) (string, error) {
-	args := []string{"gc"}
-	if freeSpace != "" {
-		args = append(args, "--free-space", freeSpace)
-	} else {
-		args = append(args, "-C")
+	spec, err := a.GarbageJob(freeSpace)
+	if err != nil {
+		return "", err
 	}
-	return a.runGuixPrivileged("垃圾回收", args...)
+	return a.start(spec.Title, spec.Privileged, spec.Run), nil
 }
 
 // CompareGenerations reads the selected layer's two stored configurations.
@@ -263,6 +334,9 @@ func isGitRepo(dir string) bool {
 
 // GitStatus collects one status for the repository selected at request time.
 func (a *App) GitStatus() error {
+	if a.withoutWindow() {
+		return nil
+	}
 	a.mu.Lock()
 	a.gitRevision++
 	rev, repo := a.gitRevision, a.repo

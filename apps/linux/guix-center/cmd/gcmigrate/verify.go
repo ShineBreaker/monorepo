@@ -77,9 +77,9 @@ func (p verifyPlan) guixArgs(t buildTarget) []string {
 
 // runVerify dispatches the three verify modes; exactly one must be selected.
 func runVerify(e *env, p parsed) error {
-	recordPath, checkPath := p.str("record"), p.str("check")
+	recordPath, checkPath := p.Str("record"), p.Str("check")
 	modes := 0
-	for _, on := range []bool{p.flagSet["datum"], recordPath != "", checkPath != ""} {
+	for _, on := range []bool{p.FlagSet["datum"], recordPath != "", checkPath != ""} {
 		if on {
 			modes++
 		}
@@ -87,14 +87,14 @@ func runVerify(e *env, p parsed) error {
 	if modes != 1 {
 		return usagef("verify 需要 --record、--check、--datum 三选一（--help 看用法）")
 	}
-	if p.flagSet["datum"] {
-		if len(p.positional) != 2 {
+	if p.FlagSet["datum"] {
+		if len(p.Positional) != 2 {
 			return usagef("--datum 需要两个 .scm 路径：gcmigrate verify --datum 旧.scm 新.scm")
 		}
-		return compareDatumFiles(e.out, p.positional[0], p.positional[1])
+		return compareDatumFiles(e.out, p.Positional[0], p.Positional[1])
 	}
-	if len(p.positional) != 0 {
-		return usagef("多余的位置参数：%s", strings.Join(p.positional, " "))
+	if len(p.Positional) != 0 {
+		return usagef("多余的位置参数：%s", strings.Join(p.Positional, " "))
 	}
 	if recordPath != "" {
 		return recordBaseline(e, p, recordPath)
@@ -158,11 +158,11 @@ func checkBaseline(e *env, p parsed, path string) error {
 		target := buildTarget{kind: recorded.Kind, file: recorded.File}
 		switch recorded.Kind {
 		case "system":
-			if file := p.str("entry"); file != "" {
+			if file := p.Str("entry"); file != "" {
 				target.file = file
 			}
 		case "home":
-			if file := p.str("home"); file != "" {
+			if file := p.Str("home"); file != "" {
 				target.file = file
 			}
 		}
@@ -204,7 +204,7 @@ func checkBaseline(e *env, p parsed, path string) error {
 // planFor resolves the repository and the evaluation inputs, falling back to
 // the baseline for anything the command line omits.
 func planFor(p parsed, base *baseline) (verifyPlan, error) {
-	repo := p.str("repo")
+	repo := p.Str("repo")
 	if repo == "" && base != nil {
 		repo = base.Repo
 	}
@@ -222,7 +222,7 @@ func planFor(p parsed, base *baseline) (verifyPlan, error) {
 	if !info.IsDir() {
 		return verifyPlan{}, fmt.Errorf("%s 不是目录", repo)
 	}
-	plan := verifyPlan{repo: abs, lock: p.str("lock"), loadPaths: p.list("load-path")}
+	plan := verifyPlan{repo: abs, lock: p.Str("lock"), loadPaths: p.List("load-path")}
 	if base != nil {
 		if plan.lock == "" {
 			plan.lock = base.Lock
@@ -243,8 +243,8 @@ func recordTargets(plan verifyPlan, p parsed) ([]buildTarget, error) {
 		{"home", "home", "home.scm"},
 	}
 	for _, side := range sides {
-		file := p.str(side.flag)
-		explicit := p.given(side.flag)
+		file := p.Str(side.flag)
+		explicit := p.Given(side.flag)
 		if file == "" {
 			file = side.fallback
 		}

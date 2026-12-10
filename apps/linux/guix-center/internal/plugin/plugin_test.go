@@ -149,8 +149,8 @@ func TestRunAction(t *testing.T) {
 	p := byID(Discover(filepath.Join("testdata", "repo")))["good"]
 	var out bytes.Buffer
 	args := map[string]any{"package": "a"}
-	if err := Run(context.Background(), p, "deploy", args, "/repo", &out); err != nil {
-		t.Fatal(err)
+	if code, err := Run(context.Background(), p, "deploy", args, "/repo", &out); err != nil || code != 0 {
+		t.Fatalf("Run = %d, %v, want 0 and no error", code, err)
 	}
 	var req struct {
 		Action string         `json:"action"`
@@ -171,17 +171,20 @@ func TestRunActionFailures(t *testing.T) {
 	withUserLayer(t)
 	got := byID(Discover(filepath.Join("testdata", "repo")))
 	var out bytes.Buffer
-	err := Run(context.Background(), got["aktion"], "explode", nil, "/repo", &out)
+	code, err := Run(context.Background(), got["aktion"], "explode", nil, "/repo", &out)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("Run = %v, want the stderr tail in the error", err)
+	}
+	if code != 3 {
+		t.Errorf("exit code = %d, want the plugin's own 3", code)
 	}
 	if !strings.Contains(out.String(), "more detail") {
 		t.Errorf("output = %q, want stdout and stderr merged", out.String())
 	}
-	if err := Run(context.Background(), got["good"], "nope", nil, "/repo", &out); err == nil {
+	if _, err := Run(context.Background(), got["good"], "nope", nil, "/repo", &out); err == nil {
 		t.Error("undeclared action ran, want an error")
 	}
-	if err := Run(context.Background(), got["missing"], "deploy", nil, "/repo", &out); err == nil {
+	if _, err := Run(context.Background(), got["missing"], "deploy", nil, "/repo", &out); err == nil {
 		t.Error("broken declaration ran, want an error")
 	}
 }

@@ -482,3 +482,32 @@ func TestPipelineChecksLockBeforeStartingCommands(t *testing.T) {
 		}
 	}
 }
+
+// A command that ran reports its exit code through an *ExitError; the
+// command line gives that code to the shell.
+func TestFailureIsAnExitError(t *testing.T) {
+	cases := []struct {
+		name string
+		out  Outcome
+		want int
+	}{
+		{"exit code", Outcome{ExitCode: 3}, 3},
+		{"launch failure", Outcome{Err: errors.New("没有那个文件或目录")}, 1},
+		{"cancelled", Outcome{ExitCode: -1, Err: fmt.Errorf("%w: 结束", errs.ErrCancelled)}, 130},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := failure("构建", tc.out)
+			var exit *ExitError
+			if !errors.As(err, &exit) {
+				t.Fatalf("failure = %v, want an *ExitError", err)
+			}
+			if exit.Code != tc.want {
+				t.Fatalf("Code = %d, want %d", exit.Code, tc.want)
+			}
+		})
+	}
+	if err := failure("构建", Outcome{}); err != nil {
+		t.Fatalf("a successful outcome: %v, want nil", err)
+	}
+}

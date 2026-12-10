@@ -353,7 +353,27 @@ func unstage(g Git, ctx context.Context, paths ...string) error {
 // commit writes the message in on stdin, so nothing in it is quoted or
 // escaped, and keeps it verbatim, as the interface wrote it.
 func commit(g Git, ctx context.Context, message string) (string, error) {
-	out, err := g.run(ctx, strings.NewReader(message), "commit", "-q", "--cleanup=verbatim", "-F", "-")
+	return commitWith(g, ctx, message, []string{"commit", "-q", "--cleanup=verbatim", "-F", "-"})
+}
+
+// commitPaths commits the working tree contents of paths alone. --only
+// is what makes git disregard the rest of the index; the paths follow a
+// "--" so that none of them is read as an option.
+func commitPaths(g Git, ctx context.Context, paths []string, message string, sign bool) (string, error) {
+	if len(paths) == 0 {
+		return "", errors.New("未选择 Git 路径")
+	}
+	args := []string{"--literal-pathspecs", "commit", "-q", "--cleanup=verbatim", "-F", "-", "--only"}
+	if sign {
+		args = append(args, "-S")
+	} else {
+		args = append(args, "--no-gpg-sign")
+	}
+	return commitWith(g, ctx, message, append(append(args, "--"), paths...))
+}
+
+func commitWith(g Git, ctx context.Context, message string, args []string) (string, error) {
+	out, err := g.run(ctx, strings.NewReader(message), args...)
 	if err != nil {
 		return "", err
 	}
@@ -365,6 +385,31 @@ func commit(g Git, ctx context.Context, message string) (string, error) {
 		return "", fmt.Errorf("提交后读不到 HEAD: %s", strings.TrimSpace(string(out)))
 	}
 	return hash, nil
+}
+
+// commitState refuses a commit that would land nowhere or in the middle
+// of another operation: a commit during a rebase, merge, cherry-pick or
+// revert belongs to that operation, not to a command of this program
+// (a rebase detaches HEAD, so the operation is named first); a detached
+// HEAD otherwise has no branch to commit onto.
+func commitState(g Git, ctx context.Context) error {
+	for _, state := range []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
+		out, err := g.run(ctx, nil, "rev-parse", "--git-path", state)
+		if err != nil {
+			return err
+		}
+		path := strings.TrimSpace(string(out))
+		if path != "" && !filepath.IsAbs(path) {
+			path = filepath.Join(g.Dir, path)
+		}
+		if _, err := os.Stat(path); err == nil {
+			return fmt.Errorf("Git 操作进行中（%s），不提交", state)
+		}
+	}
+	if _, err := g.run(ctx, nil, "symbolic-ref", "-q", "--short", "HEAD"); err != nil {
+		return errors.New("HEAD 没有指向分支（detached HEAD），不提交")
+	}
+	return nil
 }
 
 // logField separates the fields of a log line, and logFormat is the

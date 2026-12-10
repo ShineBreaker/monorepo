@@ -22,6 +22,9 @@ import (
 // from that walk: the Scheme and lock files the model edits, and every regular
 // text file the user may open and edit (scripts, rules, dotfiles, .scm, .lock).
 func (a *App) RefreshFiles() {
+	if a.withoutWindow() {
+		return
+	}
 	a.mu.Lock()
 	repo := a.repo
 	a.filesRevision++

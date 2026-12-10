@@ -488,3 +488,92 @@ func TestGitStash(t *testing.T) {
 		t.Fatalf("StashCount = %d, %v, want the entry dropped", n, err)
 	}
 }
+
+// CommitPaths takes the named paths alone: what the user had staged for
+// other paths stays in the index, and the commit holds nothing of it.
+func TestGitCommitPathsLeavesOtherStagedChanges(t *testing.T) {
+	g, dir := testRepo(t)
+	ctx := context.Background()
+	writeFile(t, filepath.Join(dir, "channel.lock"), "lock 1\n")
+	writeFile(t, filepath.Join(dir, "config.scm"), "config 1\n")
+	if err := g.Stage(ctx, "channel.lock", "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Commit(ctx, "init\n"); err != nil {
+		t.Fatal(err)
+	}
+	// The user staged config.scm and is not done with it.
+	writeFile(t, filepath.Join(dir, "config.scm"), "config 2\n")
+	if err := g.Stage(ctx, "config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "channel.lock"), "lock 2\n")
+
+	if _, err := g.CommitPaths(ctx, []string{"channel.lock"}, "build(channel.lock): bump\n", false); err != nil {
+		t.Fatal(err)
+	}
+	if held := git(t, dir, "show", "--name-only", "--format=", "HEAD"); strings.TrimSpace(held) != "channel.lock" {
+		t.Fatalf("the commit holds %q, want channel.lock alone", held)
+	}
+	if staged := git(t, dir, "diff", "--cached", "--name-only"); strings.TrimSpace(staged) != "config.scm" {
+		t.Fatalf("still staged: %q, want config.scm", staged)
+	}
+}
+
+// sign asks for a signature and fails without a usable key; without it
+// the commit is made unsigned even where the repository signs every
+// commit, which is what an unattended run needs.
+func TestGitCommitPathsSign(t *testing.T) {
+	g, dir := testRepo(t)
+	ctx := context.Background()
+	writeFile(t, filepath.Join(dir, "channel.lock"), "lock 1\n")
+	git(t, dir, "add", "channel.lock")
+	git(t, dir, "commit", "-q", "-m", "init")
+	git(t, dir, "config", "user.signingkey", "0000000000000000000000000000000000000000")
+	git(t, dir, "config", "commit.gpgsign", "true")
+	git(t, dir, "config", "gpg.program", filepath.Join(dir, "no-such-gpg"))
+	writeFile(t, filepath.Join(dir, "channel.lock"), "lock 2\n")
+
+	if _, err := g.CommitPaths(ctx, []string{"channel.lock"}, "signed\n", true); err == nil {
+		t.Fatal("sign = true without a usable key: want the signing failure")
+	}
+	if _, err := g.CommitPaths(ctx, []string{"channel.lock"}, "unsigned\n", false); err != nil {
+		t.Fatalf("sign = false where the repository signs: %v", err)
+	}
+	if latest := git(t, dir, "log", "-1", "--format=%G? %s"); !strings.HasPrefix(latest, "N ") {
+		t.Fatalf("latest commit = %q, want an unsigned one", strings.TrimSpace(latest))
+	}
+}
+
+func TestGitCommitState(t *testing.T) {
+	g, dir := testRepo(t)
+	ctx := context.Background()
+	writeFile(t, filepath.Join(dir, "config.scm"), "base\n")
+	git(t, dir, "add", "config.scm")
+	git(t, dir, "commit", "-q", "-m", "init")
+	if err := g.CommitState(ctx); err != nil {
+		t.Fatalf("on a branch: %v", err)
+	}
+
+	git(t, dir, "checkout", "-q", "--detach")
+	if err := g.CommitState(ctx); err == nil || !strings.Contains(err.Error(), "detached") {
+		t.Fatalf("detached HEAD: %v, want a refusal naming it", err)
+	}
+
+	// Two branches changing the same line cannot be rebased: git stops
+	// with a conflict and leaves the operation in progress.
+	git(t, dir, "checkout", "-q", "-b", "topic", "main")
+	writeFile(t, filepath.Join(dir, "config.scm"), "topic\n")
+	git(t, dir, "commit", "-q", "-am", "topic")
+	git(t, dir, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(dir, "config.scm"), "main\n")
+	git(t, dir, "commit", "-q", "-am", "main")
+	rebase := exec.Command("git", "rebase", "topic")
+	rebase.Dir = dir
+	if err := rebase.Run(); err == nil {
+		t.Fatal("the rebase applied: the conflict is what leaves it in progress")
+	}
+	if err := g.CommitState(ctx); err == nil || !strings.Contains(err.Error(), "rebase") {
+		t.Fatalf("rebase in progress: %v, want a refusal naming it", err)
+	}
+}

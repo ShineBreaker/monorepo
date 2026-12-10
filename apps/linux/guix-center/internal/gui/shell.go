@@ -58,7 +58,9 @@ type Shell struct {
 	git              gitState
 	docs             docsState
 	semCache         semCache
-	semDetailStates  map[string]*editor.State // 语义摘要查看器状态按文本缓存
+	semDetailStates  map[string]*editor.State    // 语义摘要查看器状态按文本缓存
+	semExpanded      map[string]*ui.Signal[bool] // 语义摘要的展开信号按文本缓存
+	semExpandAll     bool                        // 测试钩子：摘要默认展开
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
@@ -86,6 +88,9 @@ func (s *Shell) AttachThemes(m *ThemeManager) { s.themes = m }
 
 // Navigate moves the router to path, for deep links and offscreen shots.
 func (s *Shell) Navigate(path string) { s.router.Replace(path) }
+
+// PreExpandSem 是测试与截图的钩子：之后创建的摘要展开信号默认展开。
+func (s *Shell) PreExpandSem() { s.semExpandAll = true }
 
 // SelectGitChange pre-selects the git change of path before the first
 // frame, for offscreen shots of the diff pane.

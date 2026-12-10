@@ -65,7 +65,7 @@ func (a *App) PullChannels(names ...string) (string, error) {
 	return a.start(title, false, func(ctx context.Context, out io.Writer) error {
 		channelsFile := repo.Abs(repo.Channels)
 		if len(selected) > 0 {
-			pinned, err := synthesizePartialChannels(ctx, a, repo, selected)
+			pinned, err := synthesizePartialChannels(ctx, a, repo, selected, nil)
 			if err != nil {
 				return err
 			}
@@ -186,12 +186,25 @@ type channelPin struct {
 	Name, URL, Branch, Commit string
 }
 
+// PartialChannelsFile 把仓库的 channels.scm 改写成部分更新的临时副
+// 本，落在仓库 tmp/ 下：selected 里的频道保持浮动（pinCommits 里在列
+// 的钉到给定提交），其余浮动的频道钉在 guix describe 报告的当前提交。
+// 不需要任何编辑时返回空串，调用方直接用原文件。调用方负责删除返回
+// 的临时文件。
+func (a *App) PartialChannelsFile(ctx context.Context, selected []string, pinCommits map[string]string) (string, error) {
+	repo := a.Repo()
+	if repo == nil {
+		return "", errs.ErrNotFound
+	}
+	return synthesizePartialChannels(ctx, a, repo, selected, pinCommits)
+}
+
 // synthesizePartialChannels 把仓库的 channels.scm 改写成部分更新的临时
 // 副本：选中的频道保持浮动，其余浮动的频道钉在 guix describe 报告的当
 // 前提交。钉子插进原文件的副本，位置与字段文本分毫不动。引用
 // %default-channels 且 guix 不在选中集时，符号替换成钉住的 (list …)。
 // 不需要任何编辑时返回空串，调用方直接用原文件。
-func synthesizePartialChannels(ctx context.Context, a *App, repo *config.Repo, selected []string) (string, error) {
+func synthesizePartialChannels(ctx context.Context, a *App, repo *config.Repo, selected []string, pinCommits map[string]string) (string, error) {
 	data, err := os.ReadFile(repo.Abs(repo.Channels))
 	if err != nil {
 		return "", err
@@ -216,7 +229,7 @@ func synthesizePartialChannels(ctx context.Context, a *App, repo *config.Repo, s
 	for _, c := range commits {
 		baseline = append(baseline, channelPin{Name: c.Name, URL: c.URL, Branch: c.Branch, Commit: c.Commit})
 	}
-	edited, needed, err := synthesizePinnedChannels(src.Data, baseline, selected)
+	edited, needed, err := synthesizePinnedChannels(src.Data, baseline, selected, pinCommits)
 	if err != nil {
 		return "", err
 	}
@@ -242,9 +255,10 @@ type channelEdit struct{ start, end int }
 
 // synthesizePinnedChannels 是合成逻辑本身，纯函数便于测试：walk 一遍
 // channels.scm，收集钉住未选中频道的插入与 %default-channels 的替换。
-// 位置倒序应用，字节偏移保持指向原文。返回是否需要编辑：全部频道都
-// 在选中集或已锁定时原文件就够。
-func synthesizePinnedChannels(data []byte, baseline []channelPin, selected []string) ([]byte, bool, error) {
+// pinCommits 给选中频道里的显式钉子：在列的频道不保持浮动，钉到给定
+// 提交（命令行 -C）。位置倒序应用，字节偏移保持指向原文。返回是否
+// 需要编辑：全部频道都在选中集或已锁定时原文件就够。
+func synthesizePinnedChannels(data []byte, baseline []channelPin, selected []string, pinCommits map[string]string) ([]byte, bool, error) {
 	src, err := sexp.Parse(data)
 	if err != nil {
 		return nil, false, err
@@ -264,6 +278,20 @@ func synthesizePinnedChannels(data []byte, baseline []channelPin, selected []str
 			name := config.ChannelName(n)
 			if name == "guix" {
 				guixDeclared = true
+			}
+			if commit, pinned := pinCommits[name]; pinned && commit != "" {
+				// 显式钉：已有 commit 字段替换其值，没有在闭括号前插。
+				if c := n.Find("commit"); c != nil && len(c.Forms()) > 1 {
+					val := c.Forms()[1]
+					ed := channelEdit{val.Start, val.End}
+					inserts = append(inserts, ed)
+					texts[ed] = []byte(sexp.QuoteString(commit))
+				} else {
+					ed := channelEdit{n.Close, n.Close}
+					inserts = append(inserts, ed)
+					texts[ed] = []byte(" (commit " + sexp.QuoteString(commit) + ")")
+				}
+				return
 			}
 			if name == "" || set[name] || n.Find("commit") != nil {
 				return
@@ -406,9 +434,6 @@ func (a *App) LockChannels() error {
 // LocateUpdate runs guix locate --update: the locate database refreshes so
 // the file search finds freshly installed files. Per-user, unprivileged.
 func (a *App) LocateUpdate() (string, error) {
-	root := a.Plan().Dir
-	return a.start("更新 locate 数据库", false, func(ctx context.Context, out io.Writer) error {
-		_, err := deploy.RunCommand(ctx, a.deployRunner(out, root), false, "更新 locate 数据库", "", []string{guixstate.GuixPath(), "locate", "--update"})
-		return err
-	}), nil
+	spec := a.LocateJob()
+	return a.start(spec.Title, spec.Privileged, spec.Run), nil
 }

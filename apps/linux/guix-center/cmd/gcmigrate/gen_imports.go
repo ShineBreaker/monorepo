@@ -26,12 +26,12 @@ import (
 // --- 选项与主流程
 
 func runGenImports(e *env, p parsed) error {
-	if len(p.positional) != 1 {
+	if len(p.Positional) != 1 {
 		return usagef("gen-imports 需要一个仓库路径：gcmigrate gen-imports <repo> [--exports FILE] [--files FILE...] [--apply]")
 	}
-	root := p.positional[0]
-	apply := p.given("apply")
-	targets, err := giTargetFiles(root, p.list("files"))
+	root := p.Positional[0]
+	apply := p.Given("apply")
+	targets, err := giTargetFiles(root, p.List("files"))
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func runGenImports(e *env, p parsed) error {
 	for _, note := range docs.notes {
 		fmt.Fprintln(e.errOut, "gcmigrate gen-imports:", note)
 	}
-	exports, err := giLoadExports(p.str("exports"), docs)
+	exports, err := giLoadExports(p.Str("exports"), docs)
 	if err != nil {
 		return err
 	}

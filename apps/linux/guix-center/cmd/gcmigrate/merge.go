@@ -211,13 +211,13 @@ func (d *repoDocs) ensure(rel string) error {
 }
 
 func runMergeDefines(e *env, p parsed) error {
-	if len(p.positional) != 1 {
+	if len(p.Positional) != 1 {
 		return usagef("merge-defines 需要一个仓库路径：gcmigrate merge-defines <repo> [--propose | --spec FILE] [--normalize-docs] [--apply]")
 	}
-	propose := p.given("propose")
-	specPath := p.str("spec")
-	normalize := p.given("normalize-docs")
-	apply := p.given("apply")
+	propose := p.Given("propose")
+	specPath := p.Str("spec")
+	normalize := p.Given("normalize-docs")
+	apply := p.Given("apply")
 	if propose && specPath != "" {
 		return usagef("--propose 与 --spec 只能选一个")
 	}
@@ -230,7 +230,7 @@ func runMergeDefines(e *env, p parsed) error {
 	if propose && apply {
 		return usagef("--propose 零写入，不接受 --apply")
 	}
-	docs, err := loadRepoDocs(p.positional[0], []entryRequest{
+	docs, err := loadRepoDocs(p.Positional[0], []entryRequest{
 		{rel: "config.scm"}, {rel: "home.scm"},
 	})
 	if err != nil {

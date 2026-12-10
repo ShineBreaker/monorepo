@@ -13,6 +13,7 @@
 package app
 
 import (
+	"io"
 	"sync"
 	"time"
 
@@ -83,6 +84,7 @@ type App struct {
 	jobAdapters      map[string][]sessionCloser // 作业的特权适配器，收尾统一关会话
 	pluginRevision   uint64
 	settings         Settings
+	baselineCache    baselineCache
 	priv             *priv.Client
 	runner           *exec.Runner
 	catalog          *catalog.Client
@@ -93,8 +95,17 @@ type App struct {
 	plugins          []plugin.Plugin
 	pluginStates     map[string]plugin.State
 	pluginLocks      map[string]*sync.Mutex
-	Notify           func(Event)    // set by the window; called from goroutines
-	wg               sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
+	Notify           func(Event) // set by the window; called from goroutines
+	// Output, when set, receives every line of every job as it happens.
+	// A caller without a window (the command line) points it at the
+	// terminal; set it before the first job starts.
+	Output io.Writer
+	// JobEnv holds extra KEY=VALUE variables for the environment of
+	// unprivileged jobs, such as proxy settings a caller inherited;
+	// privileged commands keep only what the whitelist allows.
+	JobEnv   []string
+	wg       sync.WaitGroup // pendingNow 一类写仓库 tmp/ 的后台任务
+	headless bool           // opened without a window: no background refresh
 }
 
 // Job is one running or finished command.
@@ -104,9 +115,21 @@ type Job struct {
 	Title      string
 	Lines      []string // the last 400 lines
 	State      string   // "running", "done", "failed", "cancelled"
-	Code       int
-	LogPath    string
+	Code       int      // as Result.Code gives it; 0 until the job ended well
+	LogPath    string   // the complete log of the unprivileged commands, "" when none wrote one
 	Privileged bool
+}
+
+// Result is how a job ended when the caller waited for it (RunSync).
+type Result struct {
+	// Code is for the shell: the command's own exit code, 130 when the
+	// job was interrupted, 1 for a failure that ran no command.
+	Code int
+	// Err is nil on success.
+	Err error
+	// LogPath is the complete log of the job's unprivileged commands,
+	// "" when none wrote one (a privileged command, a plugin action).
+	LogPath string
 }
 
 // Settings are the user's preferences, kept in ~/.config/guix-center.
@@ -116,6 +139,8 @@ type Settings struct {
 	LandingWithoutAsk bool
 	KeepGenerations   int
 	SystemFlags       string
+	BuildFlags        string // of the system build step, e.g. --fallback
+	HomeFlags         string // of the home reconfigure step, e.g. --allow-downgrades --fallback
 	PostActions       [][]string
 	Language          string
 	Appearance        string // "system", "light", "dark"
