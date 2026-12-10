@@ -68,6 +68,24 @@ func newPlainPreview(text string) *editor.State {
 	}
 }
 
+// newSemDetailPreview 构造语义变更摘要的只读查看器：结构化细节行的
+// 首列是符号（+ 新增、- 删除、~ 变更、空格上下文），符号入文本保证
+// 等宽对齐与选择复制；无行号、横向滚动、高度由调用方按行数封顶，
+// 超出在块内自滚动，绝不像排版的 ui.Text 那样无界生长把差异编辑器
+// 挤出栏外。符号用 ASCII：等宽字体的 dash 宽度不可靠。
+func newSemDetailPreview(text string) *editor.State {
+	return newPlainPreview(text)
+}
+
+// semDetailViewHeight 是语义摘要块的高度：内容少则贴内容，封顶六行，
+// 更多行进块内滚动。
+func semDetailViewHeight(lines int) float32 {
+	if lines > 6 {
+		lines = 6
+	}
+	return float32(lines)*20 + 12
+}
+
 // newFileViewer 构造文件页的全文件只读代码查看器：带行号、当前行高亮与
 // Scheme 语法着色，支持按 1-based 行号精准滚动定位。
 func newFileViewer(text string) *editor.State {

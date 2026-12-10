@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/locales"
@@ -385,4 +386,104 @@ func TestGitWorkspaceBatchOps(t *testing.T) {
 		t.Fatalf("stash count after pop %d", src.GitState().StashCount)
 	}
 	_ = s
+}
+
+// TestSemDetailTextAssembly 钉住语义摘要的装配形状：每条一行带头，
+// 叶子级变化行带 ~ 符号与缩进，整表单的墙不得再现。
+func TestSemDetailTextAssembly(t *testing.T) {
+	pairs := make([]string, 0, 30)
+	for i := 0; i < 30; i++ {
+		pairs = append(pairs, `("KEY`+fmtInt(i)+`" . "value")`)
+	}
+	oldPairs := strings.Join(pairs, " ")
+	newPairs := strings.Replace(oldPairs, `("KEY5" . "value")`, `("KEY5" . "changed")`, 1)
+	old := `(simple-service 'env home-environment-variables-service-type (append '(` + oldPairs + `)))`
+	next := `(simple-service 'env home-environment-variables-service-type (append '(` + newPairs + `)))`
+	entries := config.SemDiff(old, next)
+	if len(entries) != 1 {
+		t.Fatalf("entries %+v", entries)
+	}
+	text, lines := semDetailText(entries, 8)
+	if !strings.Contains(text, `("KEY5" . "value" → "changed")`) {
+		t.Fatalf("leaf change missing:\n%s", text)
+	}
+	// 契约核心：未变化的 29 对绝不能以原文出现；整表单的墙就是靠
+	// 它们撑起来的。
+	if strings.Contains(text, `("KEY7" . "value")`) {
+		t.Fatalf("unchanged pairs leaked into the summary:\n%s", text)
+	}
+	if lines > 12 {
+		t.Fatalf("one leaf change must fit in a handful of lines, got %d:\n%s", lines, text)
+	}
+	if !strings.HasPrefix(text, "~ ") {
+		t.Fatalf("entry header must start with the change sign: %q", text)
+	}
+}
+
+// TestGitWorkspaceSemSummaryIsLeafLevel 钉住文件页语义摘要的形态回归：
+// 大表单的小改动只显示变化点，查看器文本里不得出现整表单的墙。
+// 截图层面的回归由 gcshot 场景覆盖，这里钉文本与有界性。
+func TestGitWorkspaceSemSummaryIsLeafLevel(t *testing.T) {
+	core, s, tt, root, path := setupGitWorkspace(t)
+	defer core.WaitIdle()
+	pairs := make([]string, 0, 40)
+	for i := 0; i < 40; i++ {
+		pairs = append(pairs, `("KEY`+fmtInt(i)+`" . "value")`)
+	}
+	write := func(editor string) {
+		t.Helper()
+		body := strings.Replace(strings.Join(pairs, " "), `("KEY3" . "value")`, `("KEY3" . "`+editor+`")`, 1)
+		text := `(simple-service 'env home-environment-variables-service-type (append '(` + body + ")))\r\n"
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before")
+	// 基线入库，再改一个值：变更只剩一片叶子。
+	if out, err := exec.Command("git", "-C", root, "add", "config.scm").CombinedOutput(); err != nil {
+		t.Fatalf("add: %s %v", out, err)
+	}
+	if out, err := exec.Command("git", "-C", root, "commit", "-q", "-m", "base").CombinedOutput(); err != nil {
+		t.Fatalf("commit: %s %v", out, err)
+	}
+	write("after")
+	if err := core.GitStatus(); err != nil {
+		t.Fatal(err)
+	}
+	core.WaitIdle()
+
+	tt.Frame()
+	if err := tt.Click("config.scm"); err != nil {
+		t.Fatal(err)
+	}
+	core.WaitIdle()
+	for i := 0; i < 20 && (s.git.loading || s.git.texts.New.Text == ""); i++ {
+		tt.Frame()
+	}
+	tt.Frame()
+
+	// 摘要块是装配文本的查看器状态：缓存按文本键累积本次会话的变体，
+	// 找到当前这份（含 KEY3 叶子变化的），钉住行级内容与有界性。
+	var found bool
+	for text, st := range s.semDetailStates {
+		if !strings.Contains(text, "KEY3") {
+			continue
+		}
+		found = true
+		if st == nil {
+			t.Fatal("nil state cached")
+		}
+		if !strings.Contains(text, `("KEY3" . "before" → "after")`) {
+			t.Fatalf("leaf change missing:\n%s", text)
+		}
+		if strings.Contains(text, `("KEY7" . "value")`) {
+			t.Fatalf("unchanged pairs leaked:\n%s", text)
+		}
+		if lines := st.Buffer.LineCount(); lines > 12 {
+			t.Fatalf("summary wall: %d lines", lines)
+		}
+	}
+	if !found {
+		t.Fatalf("no sem detail state for the current change; cache has %d", len(s.semDetailStates))
+	}
 }

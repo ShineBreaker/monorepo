@@ -58,6 +58,7 @@ type Shell struct {
 	git              gitState
 	docs             docsState
 	semCache         semCache
+	semDetailStates  map[string]*editor.State // 语义摘要查看器状态按文本缓存
 	diff             *editor.DiffState
 	diffOld, diffNew string
 	lastErr          error
@@ -85,6 +86,27 @@ func (s *Shell) AttachThemes(m *ThemeManager) { s.themes = m }
 
 // Navigate moves the router to path, for deep links and offscreen shots.
 func (s *Shell) Navigate(path string) { s.router.Replace(path) }
+
+// SelectGitChange pre-selects the git change of path before the first
+// frame, for offscreen shots of the diff pane.
+func (s *Shell) SelectGitChange(path string) {
+	git := s.src.GitState()
+	for _, e := range git.Entries {
+		if e.Path != path {
+			continue
+		}
+		// 脱屏没有事件回路，两侧文本同步读好，不等后台加载。
+		pair, err := s.src.GitChangeTexts(git.Root, e, false)
+		g := &s.git
+		g.root = git.Root
+		g.entriesSig = entriesFingerprint(git.Root, git.Entries)
+		g.selectedPath, g.selectedStage = e.Path, false
+		g.texts, g.textsErr = pair, err
+		g.loading = false
+		g.syncDiff()
+		return
+	}
+}
 
 // ExpandService pre-expands the service row key, for offscreen shots.
 // A key ending in "#implicitfold" or "#domainfold" opens the fold of

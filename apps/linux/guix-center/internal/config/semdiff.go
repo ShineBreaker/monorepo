@@ -353,3 +353,432 @@ func writeSemNorm(b *strings.Builder, n *sexp.Node) {
 		}
 	}
 }
+
+// SemDetailLine is one rendered line of the leaf-level structural diff.
+// Sign tells the GUI how the line may be colored: '+' is an addition,
+// '-' a removal, anything else shared context or an in-place change.
+type SemDetailLine struct {
+	Text string
+	Sign rune
+}
+
+// semDetailBudget caps one entry's detail: beyond it the structure
+// would turn back into the wall of text this display exists to avoid.
+const semDetailBudget = 64
+
+// semDetailFlat is the widest one-line rendering of a changed form.
+const semDetailFlat = 100
+
+// SemDetailLines renders e at the leaf level instead of whole-form:
+// the two trees are aligned element by element, unchanged parts are
+// elided with … and only the changed atoms appear, in place. Small
+// forms render as one inline line with the change inside, large forms
+// show just the spine down to every change. Added and removed entries
+// print their form signed, so the shape stays visible. The bool
+// reports truncation by the line budget.
+func SemDetailLines(e SemEntry) ([]SemDetailLine, bool) {
+	d := semDetailer{budget: semDetailBudget}
+	switch e.Change {
+	case SemAdded:
+		if n := semParseOne(e.New); n != nil {
+			d.renderSigned(n, 0, '+')
+			return d.lines, d.overflow > 0
+		}
+	case SemRemoved:
+		if o := semParseOne(e.Old); o != nil {
+			d.renderSigned(o, 0, '-')
+			return d.lines, d.overflow > 0
+		}
+	case SemChanged:
+		o, n := semParseOne(e.Old), semParseOne(e.New)
+		if o != nil && n != nil {
+			d.renderChange(o, n, 0)
+			if len(d.lines) > 0 {
+				return d.lines, d.overflow > 0
+			}
+		}
+	}
+	// 解析失败或形状意外时退化为整行箭头，与旧的展示等价。
+	lines := []SemDetailLine{}
+	if e.Old != "" {
+		lines = append(lines, SemDetailLine{Text: semClipRunes(e.Old, semDetailFlat), Sign: '-'})
+	}
+	if e.New != "" {
+		lines = append(lines, SemDetailLine{Text: semClipRunes(e.New, semDetailFlat), Sign: '+'})
+	}
+	return lines, false
+}
+
+// semParseOne parses one normalized form; whitespace around it is
+// trivia, anything beyond the first form is ignored.
+func semParseOne(text string) *sexp.Node {
+	src, err := sexp.Parse([]byte(text))
+	if err != nil {
+		return nil
+	}
+	forms := src.Root.Forms()
+	if len(forms) != 1 {
+		return nil
+	}
+	return forms[0]
+}
+
+// semDetailer carries the emission state of one entry's rendering:
+// the lines so far, the remaining budget and the count of element
+// positions the budget cut off.
+type semDetailer struct {
+	lines    []SemDetailLine
+	budget   int
+	overflow int
+}
+
+// emit appends one line; the budget spent turns content into the
+// overflow count instead.
+func (d *semDetailer) emit(indent int, sign rune, text string) {
+	if len(d.lines) >= d.budget {
+		d.overflow++
+		return
+	}
+	d.lines = append(d.lines, SemDetailLine{Text: strings.Repeat(" ", indent) + text, Sign: sign})
+}
+
+// closeLast appends closing parens to the last line the list itself
+// opened; an empty list body leaves the parens on the opening line.
+func (d *semDetailer) closeLast(parens int) {
+	if len(d.lines) == 0 {
+		return
+	}
+	last := &d.lines[len(d.lines)-1]
+	last.Text += strings.Repeat(")", parens)
+}
+
+// renderChange renders the difference of two nodes in place: equal
+// atoms are the caller's context, differing atoms one arrow line,
+// lists a recursive spine down to the changed leaves. Nodes of
+// incompatible shape print as removal plus addition.
+func (d *semDetailer) renderChange(o, n *sexp.Node, indent int) {
+	if semNorm(o) == semNorm(n) {
+		return
+	}
+	oElems, oPrefix, oList := semListish(o)
+	nElems, nPrefix, nList := semListish(n)
+	switch {
+	case oList && nList && oPrefix == nPrefix && semHeadNorm(oElems) == semHeadNorm(nElems):
+		if flat, ok := semFlatPair(o, n); ok {
+			d.emit(indent, '~', flat)
+			return
+		}
+		d.renderListChange(oElems, nElems, oPrefix, indent)
+	case !oList && !nList:
+		d.emit(indent, '~', semClipRunes(semNorm(o), semDetailFlat)+" → "+semClipRunes(semNorm(n), semDetailFlat))
+	default:
+		d.renderSigned(o, indent, '-')
+		d.renderSigned(n, indent, '+')
+	}
+}
+
+// semFlatPair renders a changed pair inline, unchanged elements verbatim
+// and the change inside, e.g. (openssh-configuration (port 22 → 2222)).
+// It fails when the pairing is not element-for-element or the result
+// outgrows the inline budget.
+func semFlatPair(o, n *sexp.Node) (string, bool) {
+	var b strings.Builder
+	if !writeSemFlat(&b, o, n) {
+		return "", false
+	}
+	return b.String(), true
+}
+
+// writeSemFlat writes the flat rendering; over-budget output aborts
+// early by the false result. The byte length is the budget's measure:
+// it errs on the safe side for CJK values.
+func writeSemFlat(b *strings.Builder, o, n *sexp.Node) bool {
+	if semNorm(o) == semNorm(n) {
+		writeSemNorm(b, o)
+		return b.Len() <= semDetailFlat*2
+	}
+	oElems, oPrefix, oList := semListish(o)
+	nElems, _, nList := semListish(n)
+	if !oList || !nList || len(oElems) != len(nElems) || semHeadNorm(oElems) != semHeadNorm(nElems) {
+		// 形状不同的改动一律写成原子级箭头；嵌套形状变化交给多行模式。
+		if !oList && !nList {
+			writeSemNorm(b, o)
+			b.WriteString(" → ")
+			writeSemNorm(b, n)
+			return b.Len() <= semDetailFlat*2
+		}
+		return false
+	}
+	b.WriteString(oPrefix)
+	b.WriteByte('(')
+	for i := range oElems {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		if !writeSemFlat(b, oElems[i], nElems[i]) {
+			return false
+		}
+	}
+	b.WriteByte(')')
+	return b.Len() <= semDetailFlat*2
+}
+
+// renderListChange renders the spine of a changed list: leading
+// unchanged atoms stay on the opening line, runs of unchanged elements
+// collapse into one … and every change, addition and removal is one
+// line of its own.
+func (d *semDetailer) renderListChange(oElems, nElems []*sexp.Node, prefix string, indent int) {
+	pairs := alignElements(oElems, nElems)
+	opener := prefix + "("
+	start := 0
+	for start < len(pairs) {
+		p := pairs[start]
+		if p.o == nil || p.n == nil || semListishNode(p.o) || semListishNode(p.n) || semNorm(p.o) != semNorm(p.n) {
+			break
+		}
+		if len(opener)+len(semNorm(p.o)) > semDetailFlat {
+			break
+		}
+		if start > 0 {
+			opener += " "
+		}
+		opener += semNorm(p.o)
+		start++
+	}
+	before := len(d.lines)
+	d.emit(indent, ' ', opener)
+	pending := 0
+	// 首个省略号并到开括号行；之后省略号各占一行。判断在 flush 时做：
+	// 只有开括号行存在时才并，否则省略号会粘到中间的内容行上。
+	flush := func() {
+		if pending == 0 {
+			return
+		}
+		if len(d.lines) == before+1 && len(d.lines) > 0 {
+			last := &d.lines[len(d.lines)-1]
+			last.Text += " …"
+		} else {
+			d.emit(indent+2, ' ', "…")
+		}
+		pending = 0
+	}
+	for _, p := range pairs[start:] {
+		switch {
+		case p.o != nil && p.n != nil && semNorm(p.o) == semNorm(p.n):
+			pending++
+		case p.o == nil:
+			flush()
+			d.renderSigned(p.n, indent+2, '+')
+		case p.n == nil:
+			flush()
+			d.renderSigned(p.o, indent+2, '-')
+		default:
+			flush()
+			d.renderChange(p.o, p.n, indent+2)
+		}
+	}
+	flush()
+	// 闭合括号并到本列表自己发出的最后一行；列表一行未发（预算耗尽）
+	// 时不动别人的行。
+	if len(d.lines) > before {
+		d.closeLast(1)
+	}
+}
+
+// renderSigned prints one added or removed subtree, every line signed.
+// Small forms are one inline line; larger ones open up the same spine
+// a changed list would, with the sign on every line.
+func (d *semDetailer) renderSigned(n *sexp.Node, indent int, sign rune) {
+	if elems, prefix, ok := semListish(n); ok {
+		if flat, small := semFlatOne(n); small {
+			d.emit(indent, sign, flat)
+			return
+		}
+		d.renderListSigned(elems, prefix, indent, sign)
+		return
+	}
+	d.emit(indent, sign, semClipRunes(semNorm(n), semDetailFlat))
+}
+
+// semFlatOne is the verbatim inline rendering of one form, bounded by
+// the inline budget; vectors and quotes keep their prefixes.
+func semFlatOne(n *sexp.Node) (string, bool) {
+	s := semNorm(n)
+	if len([]rune(s)) > semDetailFlat {
+		return "", false
+	}
+	return s, true
+}
+
+func (d *semDetailer) renderListSigned(elems []*sexp.Node, prefix string, indent int, sign rune) {
+	opener := prefix + "("
+	start := 0
+	for start < len(elems) && !semListishNode(elems[start]) {
+		if len(opener)+len(semNorm(elems[start])) > semDetailFlat {
+			break
+		}
+		if start > 0 {
+			opener += " "
+		}
+		opener += semNorm(elems[start])
+		start++
+	}
+	before := len(d.lines)
+	d.emit(indent, sign, opener)
+	// 原子连续段打包进共享行：新增与删除的表单里每个值都是信息，
+	// 不能像变更对比那样省略；列表元素仍递归逐行。
+	var pack strings.Builder
+	flush := func() {
+		if pack.Len() == 0 {
+			return
+		}
+		d.emit(indent+2, sign, pack.String())
+		pack.Reset()
+	}
+	for _, el := range elems[start:] {
+		if semListishNode(el) {
+			flush()
+			d.renderSigned(el, indent+2, sign)
+			continue
+		}
+		text := semClipRunes(semNorm(el), semDetailFlat)
+		if pack.Len() > 0 && pack.Len()+len(text) > semDetailFlat {
+			flush()
+		}
+		if pack.Len() > 0 {
+			pack.WriteByte(' ')
+		}
+		pack.WriteString(text)
+	}
+	flush()
+	if len(d.lines) > before {
+		d.closeLast(1)
+	}
+}
+
+// semElemPair matches one old element to one new element; a nil side is
+// an addition or a removal.
+type semElemPair struct {
+	o, n *sexp.Node
+}
+
+// alignElements pairs the elements of two lists: structurally equal
+// elements anchor the longest common subsequence, and the gaps between
+// anchors pair positionally. A move reads as removal plus addition,
+// which is what the edit literally is.
+func alignElements(oElems, nElems []*sexp.Node) []semElemPair {
+	oNorms := make([]string, len(oElems))
+	for i, el := range oElems {
+		oNorms[i] = semNorm(el)
+	}
+	nNorms := make([]string, len(nElems))
+	for j, el := range nElems {
+		nNorms[j] = semNorm(el)
+	}
+	// LCS 动态规划，两端一般不足百，O(n²) 足够。
+	rows, cols := len(oElems)+1, len(nElems)+1
+	dp := make([]int, rows*cols)
+	at := func(i, j int) *int { return &dp[i*cols+j] }
+	for i := len(oElems) - 1; i >= 0; i-- {
+		for j := len(nElems) - 1; j >= 0; j-- {
+			switch {
+			case oNorms[i] == nNorms[j]:
+				*at(i, j) = *at(i+1, j+1) + 1
+			case *at(i+1, j) >= *at(i, j+1):
+				*at(i, j) = *at(i+1, j)
+			default:
+				*at(i, j) = *at(i, j+1)
+			}
+		}
+	}
+	type anchor struct{ i, j int }
+	var anchors []anchor
+	for i, j := 0, 0; i < len(oElems) && j < len(nElems); {
+		switch {
+		case oNorms[i] == nNorms[j]:
+			anchors = append(anchors, anchor{i, j})
+			i, j = i+1, j+1
+		case *at(i+1, j) >= *at(i, j+1):
+			i++
+		default:
+			j++
+		}
+	}
+	// 缺口是相邻锚点之间的区间，里面不会有锚点，未匹配的元素按
+	// 下标顺序配对，多余的留在单侧。
+	pairInGap := func(oi, oj, ni, nj int) []semElemPair {
+		var out []semElemPair
+		var freeO, freeN []int
+		for i := oi; i < oj; i++ {
+			freeO = append(freeO, i)
+		}
+		for j := ni; j < nj; j++ {
+			freeN = append(freeN, j)
+		}
+		for k := 0; k < len(freeO) || k < len(freeN); k++ {
+			var p semElemPair
+			if k < len(freeO) {
+				p.o = oElems[freeO[k]]
+			}
+			if k < len(freeN) {
+				p.n = nElems[freeN[k]]
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	var pairs []semElemPair
+	prevO, prevN := 0, 0
+	for _, a := range anchors {
+		pairs = append(pairs, pairInGap(prevO, a.i, prevN, a.j)...)
+		pairs = append(pairs, semElemPair{o: oElems[a.i], n: nElems[a.j]})
+		prevO, prevN = a.i+1, a.j+1
+	}
+	pairs = append(pairs, pairInGap(prevO, len(oElems), prevN, len(nElems))...)
+	return pairs
+}
+
+// semListish unwraps one node to the elements of its list: a plain list
+// or a quote of one, the prefix included. Quoted atoms are atoms.
+func semListish(n *sexp.Node) (elems []*sexp.Node, prefix string, ok bool) {
+	switch n.Kind {
+	case sexp.List:
+		return n.Forms(), n.Prefix, true
+	case sexp.Quote:
+		forms := n.Forms()
+		if len(forms) == 1 && forms[0].Kind == sexp.List {
+			return forms[0].Forms(), n.Prefix + forms[0].Prefix, true
+		}
+	}
+	return nil, "", false
+}
+
+// semListishNode reports whether the node opens as a list for the
+// structural walk, the same condition semListish uses.
+func semListishNode(n *sexp.Node) bool {
+	_, _, ok := semListish(n)
+	return ok
+}
+
+// semHeadNorm is the normalized head symbol of a list's elements, "" when
+// there is none or the form does not start with one. Only symbol heads
+// mark a constructor: two listish nodes of different constructors render
+// as a replacement rather than a fake in-place edit. Data structures
+// (pairs, alists) start with their content, which may itself be the
+// change, so they always compare element by element.
+func semHeadNorm(elems []*sexp.Node) string {
+	if len(elems) == 0 || elems[0].Kind != sexp.Symbol {
+		return ""
+	}
+	return semNorm(elems[0])
+}
+
+// semClipRunes shortens s to limit runes with an ellipsis, rune-aware
+// because configuration values carry CJK text.
+func semClipRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit-1]) + "…"
+}

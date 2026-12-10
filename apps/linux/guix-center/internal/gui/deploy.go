@@ -355,7 +355,7 @@ func (s *Shell) pendingPreview() {
 			ui.Text("本次应用将更改").Style(style.FontSize(13), style.FontWeight(style.Semibold))
 			textButton("查看完整差异").OnClick(func() { s.navigateTo("/config/files") })
 		})
-		semSummaryLines(entries, 4)
+		s.semSummaryLines(entries, 4, nil)
 		if modular {
 			ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请在「文件」页查看 Git 差异。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
 		}
@@ -874,15 +874,11 @@ func (s *Shell) applyDialog() {
 		}
 		ui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		desc(locales.ApplyConfirmMessage())
-		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(300)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-				if len(d.applySem) == 0 {
-					ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-				} else {
-					semSummaryLines(d.applySem, 12)
-				}
-			})
-		})
+		if len(d.applySem) == 0 {
+			ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+		} else {
+			s.semSummaryLines(d.applySem, 12, nil)
+		}
 		desc(locales.PendingExplain())
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
 			textButton(locales.ActionCancel()).OnClick(func() {

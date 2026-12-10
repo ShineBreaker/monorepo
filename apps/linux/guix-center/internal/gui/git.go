@@ -533,24 +533,26 @@ func (s *Shell) gitDiffPane(gitRoot string) {
 				desc(locales.GitDiffLoading())
 				return
 			}
-			pair := g.texts
-			if strings.HasSuffix(entry.Path, ".scm") {
-				if entries := g.semEntriesOf(pair.Old.Text, pair.New.Text); len(entries) > 0 {
-					semSummaryLines(entries, 8)
-				}
-			}
-			if pair.Old.Text == pair.New.Text && pair.New.Text != "" {
+			if g.texts.Old.Text == g.texts.New.Text && g.texts.New.Text != "" {
 				desc(locales.GitNoDiff())
 			}
 		})
 		// 每次加载落地都换一个 DiffState，diffGen 跟着变；查看器按那一代
 		// 重挂载，显示与否由 diffShown 绑定，加载中与读失败不画差异。
+		// 语义摘要在同一代里：查看器状态按文本缓存，天然跨重建存活。
 		ui.DynamicOn(func() uint64 {
 			_ = g.rev.Get()
 			return g.diffGen
 		}, func(uint64) {
 			if g.diff == nil {
 				return
+			}
+			entry, found := s.gitSelectedEntry()
+			if found && strings.HasSuffix(entry.Path, ".scm") {
+				// 显示与否与差异编辑器同一绑定：加载中两侧都退下，不留过期摘要。
+				s.semSummaryLines(g.semEntriesOf(g.texts.Old.Text, g.texts.New.Text), 8, func() bool {
+					return !g.diffShown()
+				})
 			}
 			editor.DiffView(g.diff).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill)).Hidden(func() bool {
 				return !g.diffShown()
@@ -695,37 +697,76 @@ func (s *Shell) discardGitChange(gitRoot string, entry deploy.GitStatusEntry) {
 	})
 }
 
-// semSummaryLines 把语义变更逐条画出：符号 + − ~、种类、名字。changed
-// 条目补一行新旧形状的预览。limit 之后折叠为一条「还有 N 项」。
-func semSummaryLines(entries []config.SemEntry, limit int) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
-		shown := len(entries)
-		if shown > limit {
-			shown = limit
+// semDetailText 把语义变更装配成查看器文本：每条一行带符号的头（+ 新增、
+// - 删除、~ 变更），下接叶子级结构细节，条目间空行。符号是 ASCII 并占
+// 第 0 列：等宽字体里对齐扫描，复制出去也是可读的纯文本。limit 之后
+// 的条目折叠为一行「还有 N 项」。返回文本与行数。
+func semDetailText(entries []config.SemEntry, limit int) (string, int) {
+	shown := len(entries)
+	if shown > limit {
+		shown = limit
+	}
+	var lines []string
+	for i := 0; i < shown; i++ {
+		e := entries[i]
+		if len(lines) > 0 {
+			lines = append(lines, "")
 		}
-		for i := 0; i < shown; i++ {
-			e := entries[i]
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(8), style.Padding(1, 0, 1, 0)).Children(func() {
-				symbol, color := "~", style.Palette.Warning
-				switch e.Change {
-				case config.SemAdded:
-					symbol, color = "+", style.Palette.Success
-				case config.SemRemoved:
-					symbol, color = "−", style.Palette.Danger
-				}
-				ui.Text(symbol).Style(style.Width(12), style.FontWeight(style.Bold), style.TextColor(color))
-				ui.Text(semKindLabel(e.Kind)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(44))
-				ui.Text(e.Key).Style(style.FontSize(12), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			})
-			if e.Change == config.SemChanged {
-				// 变更对比行允许换行：截断的对比看不到改了什么，等于没摘要。
-				ui.Text(oneLine(e.Old)+" → "+oneLine(e.New)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(0, 20, 0, 20))
-			}
+		sign := '~'
+		switch e.Change {
+		case config.SemAdded:
+			sign = '+'
+		case config.SemRemoved:
+			sign = '-'
 		}
-		if rest := len(entries) - shown; rest > 0 {
-			ui.Text(locales.SemMore(fmtInt(rest))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Padding(2, 20, 0, 20))
+		lines = append(lines, string(sign)+" "+semKindLabel(e.Kind)+" "+e.Key)
+		details, truncated := config.SemDetailLines(e)
+		for _, d := range details {
+			lines = append(lines, string(d.Sign)+" "+d.Text)
 		}
-	})
+		if truncated {
+			lines = append(lines, "  …")
+		}
+	}
+	if rest := len(entries) - shown; rest > 0 {
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, "  "+locales.SemMore(fmtInt(rest)))
+	}
+	return strings.Join(lines, "\n"), len(lines)
+}
+
+// semDetailState 取一份摘要文本的查看器状态，按文本缓存：内容没变状态
+// 跨重建存活，滚动位置不丢；内容变了本来就是另一份摘要，新状态是对的。
+// map 有界：超量整体清空，预览状态重建无害。
+func (s *Shell) semDetailState(text string) *editor.State {
+	if s.semDetailStates == nil {
+		s.semDetailStates = map[string]*editor.State{}
+	}
+	if len(s.semDetailStates) > 8 {
+		s.semDetailStates = map[string]*editor.State{}
+	}
+	st := s.semDetailStates[text]
+	if st == nil {
+		st = newSemDetailPreview(text)
+		s.semDetailStates[text] = st
+	}
+	return st
+}
+
+// semSummaryLines 把语义变更画成有界的只读查看器：高度按内容封顶六行，
+// 更多行在块内滚动。摘要对布局是有界的，不会把差异编辑器挤出栏外。
+// hidden 非空时按它显示与否（文件页与差异编辑器同进退）。
+func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden func() bool) {
+	text, lines := semDetailText(entries, limit)
+	if text == "" {
+		return
+	}
+	view := editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+	if hidden != nil {
+		view.Hidden(hidden)
+	}
 }
 
 // semKindLabel 是语义变更种类的界面名字。
@@ -809,7 +850,7 @@ func (s *Shell) gitCommitDialog() {
 					return len(g.commitSem) > 0
 				}, func() {
 					ui.Divider()
-					semSummaryLines(g.commitSem, 10)
+					s.semSummaryLines(g.commitSem, 10, nil)
 				})
 			})
 		})

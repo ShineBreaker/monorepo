@@ -3295,7 +3295,7 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 		ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 		return
 	}
-	semSummaryLines(entries, 12)
+	s.semSummaryLines(entries, 12, nil)
 	if bundle.HasLoads([]byte(pair.Old.Text)) {
 		ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请以左侧「改动」清单为准。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
 	}
