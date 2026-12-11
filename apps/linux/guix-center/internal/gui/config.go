@@ -31,7 +31,8 @@ type configState struct {
 	softwareFocus      string // the collection a search result will be added to, "" for the suggestion
 	serviceFocus       string
 	fileQuery          *ui.Signal[string]
-	fileSplit          *ui.Signal[float32] // 文件页左右分栏宽度
+	fileSplit          *ui.Signal[float32]  // 文件页左右分栏宽度
+	treeExpanded       map[string]bool      // 文件树里展开的目录（键是仓库相对目录路径）
 	fileSelected       *ui.Set[string]     // 文件页清单的选中路径
 	code               *editor.State
 	codePath           string
@@ -117,6 +118,7 @@ func defaultConfigState() configState {
 		serviceQuery:     ui.NewSignal(""),
 		fileQuery:        ui.NewSignal(""),
 		fileSplit:        ui.NewSignal[float32](310),
+		treeExpanded:     map[string]bool{},
 		fileSelected:     ui.NewSet[string](),
 		fileDefine:       ui.NewSignal(""),
 		landingOpen:      ui.NewSignal(false),
@@ -3117,12 +3119,28 @@ func (s *Shell) pageFiles() {
 					})
 					ui.Divider()
 				})
-				ui.List(func() []string {
+				ui.List(func() []fileTreeRow {
 					_ = s.srcRev.Get()
-					return s.browsableFiles()
-				}, func(path string) string { return path }, func(path string, r ui.ListRow) {
-					s.browseRowContent(path)
-				}).RowLabel(func(path string) string { return path }).
+					_ = s.config.rev.Get()
+					files := s.browsableFiles()
+					// 搜索时平铺：命中的文件不能藏在折叠的目录里，
+					// 行显示完整路径（层级信息就是路径本身）。
+					if strings.TrimSpace(s.config.fileQuery.Get()) != "" {
+						flat := make([]fileTreeRow, 0, len(files))
+						for _, f := range files {
+							flat = append(flat, fileTreeRow{path: f, name: f})
+						}
+						return flat
+					}
+					return fileTreeRows(files, s.config.treeExpanded)
+				}, func(row fileTreeRow) string {
+					if row.dir {
+						return "dir:" + row.path
+					}
+					return "file:" + row.path
+				}, func(row fileTreeRow, r ui.ListRow) {
+					s.fileTreeRowContent(row)
+				}).RowLabel(func(row fileTreeRow) string { return row.path }).
 					Style(style.Width(style.Fill), style.Grow(1))
 			})
 		}, func() {
@@ -3234,6 +3252,107 @@ func (s *Shell) browsableFiles() []string {
 		files = append(files, path)
 	}
 	return files
+}
+
+// fileTreeRow 是文件树的一行：目录可折叠，文件按层级缩进排在目录下。
+type fileTreeRow struct {
+	path  string // 仓库相对路径（目录无尾斜杠）
+	name  string // 末段名
+	depth int    // 0 是仓库根下第一层
+	dir   bool
+}
+
+// fileTreeRows 把排序过的仓库文件清单折叠成可见树行：目录行在首次出现
+// 的位置插入，只有祖先链全部展开的子树才出现。输入有序（RepoFiles 排
+// 序），同一棵子树的行因此连续；搜索过滤后目录树自然稀疏，与 IDE 一致。
+func fileTreeRows(files []string, expanded map[string]bool) []fileTreeRow {
+	var rows []fileTreeRow
+	emitted := map[string]bool{}
+	for _, f := range files {
+		parts := strings.Split(f, "/")
+		collapsed := false
+		for d := 1; d < len(parts); d++ {
+			ancestor := strings.Join(parts[:d], "/")
+			if emitted[ancestor] {
+				if !expanded[ancestor] {
+					collapsed = true
+				}
+				continue
+			}
+			emitted[ancestor] = true
+			// 目录行只在它自己可见时才插入：父链收起时只登记
+			// emitted，不产出行，否则收起的目录下会漏出新目录行。
+			if !collapsed {
+				rows = append(rows, fileTreeRow{
+					path: ancestor, name: parts[d-1], depth: d - 1, dir: true,
+				})
+			}
+			if !expanded[ancestor] {
+				collapsed = true
+			}
+		}
+		if collapsed {
+			continue
+		}
+		rows = append(rows, fileTreeRow{
+			path: f, name: parts[len(parts)-1], depth: len(parts) - 1,
+		})
+	}
+	return rows
+}
+
+// fileTreeRowContent 画文件树的一行：目录行带展开箭头、点击折叠或展开
+// 子树；文件行点击打开源码，已修改的带 M 徽标，当前打开的高亮。缩进
+// 按层级加在行的内边距上。
+func (s *Shell) fileTreeRowContent(row fileTreeRow) {
+	indent := float32(8 + row.depth*14)
+	if row.dir {
+		btn := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.PaddingLeft(indent), style.Radius(controlRadius)).OnClick(func() {
+			if s.config.treeExpanded[row.path] {
+				delete(s.config.treeExpanded, row.path)
+			} else {
+				s.config.treeExpanded[row.path] = true
+			}
+			s.config.touch()
+		})
+		btn.Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(4)).Children(func() {
+				if s.config.treeExpanded[row.path] {
+					ui.Icon(iconChevron()).Style(style.Width(12), style.Height(12), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
+				} else {
+					ui.Icon(iconChevronRight()).Style(style.Width(12), style.Height(12), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
+				}
+				ui.Text(row.name).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+			})
+		})
+		return
+	}
+	s.browseRowIndented(row, indent)
+}
+
+// browseRowIndented 是树里的文件行：browseRowContent 的缩进版本。
+func (s *Shell) browseRowIndented(row fileTreeRow, indent float32) {
+	path := row.path
+	modified := s.gitEntryForPath(path) != nil
+	btn := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.PaddingLeft(indent), style.Radius(controlRadius)).OnClick(func() {
+		s.git.selectedPath = ""
+		s.selectSourceFile(path)
+	})
+	btn.Style(style.Background(func() style.Color {
+		_ = s.config.rev.Get()
+		if s.config.codePath == path {
+			return palPrimaryContainer()
+		}
+		return style.Transparent
+	}))
+	btn.Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+			ui.Text(row.name).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			if modified {
+				chip("M", "warn")
+			}
+		})
+	})
 }
 
 // browseRowContent 画文件浏览行：显示路径与可选 M（已修改）徽标，点击打开源码；
