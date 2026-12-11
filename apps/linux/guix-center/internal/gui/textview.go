@@ -5,6 +5,7 @@
 package gui
 
 import (
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -153,7 +154,83 @@ func diffStateFor(oldText, newText string) *editor.DiffState {
 	lang := schemeLanguage()
 	old.SetLanguage(lang)
 	next.SetLanguage(lang)
-	return &editor.DiffState{Old: old, New: next, KeepScrollbars: true}
+	return &editor.DiffState{
+		Old:             old,
+		New:             next,
+		KeepScrollbars:  true,
+		RenderSeparator: renderDiffSeparator,
+	}
+}
+
+// renderDiffSeparator 用 MD3E 胶囊条渲染 DiffView 折叠分隔栏，给展开/收起动作加弹簧按压与悬停反馈。
+func renderDiffSeparator(sep ui.Element, ds *editor.DiffSeparator) {
+	c := ui.Current()
+	sep.Style(style.Padding(3, 6), fadeMotion())
+	bar := ui.Row().Style(
+		style.Grow(1),
+		style.Height(style.Fill),
+		style.Align(style.Center),
+		style.Gap(4),
+		style.Padding(0, 10),
+		style.Radius(controlRadius),
+		style.Background(fillTint),
+	)
+	bar.Children(func() {
+		if ds.Lines == 0 {
+			ui.Text(ds.Header).Style(
+				style.Font(ds.Font().Family),
+				style.FontSize(ds.Font().Size-1),
+				style.TextColor(palOnSurfaceVariant),
+				style.SingleLine(true),
+			)
+			return
+		}
+		expand := func(fn func()) func() {
+			return func() {
+				if c.Modifiers()&ui.Shift != 0 {
+					fn = ds.ExpandAll
+				}
+				fn()
+			}
+		}
+		chevron := func(iconFn func() *ui.SVG, tip string, fn func()) {
+			btn := ui.ButtonBase().Label(tip).Tooltip(tip).Style(
+				style.Width(22),
+				style.Height(20),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Radius(buttonPillRadius),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Radius(pressRadius), style.Scale(0.92)),
+				ui.Animate(trButton),
+			).OnClick(expand(fn))
+			btn.Children(func() {
+				ui.Icon(iconFn).Style(style.Width(13), style.Height(13), style.TextColor(palOnSurfaceVariant))
+			})
+		}
+		switch {
+		case ds.First:
+			chevron(iconChevronUp, "向上展开", ds.ExpandUp)
+		case ds.Last:
+			chevron(iconChevron, "向下展开", ds.ExpandDown)
+		case ds.Lines <= ds.Step:
+			chevron(iconChevron, "全部展开", ds.ExpandAll)
+		default:
+			chevron(iconChevron, "向下展开", ds.ExpandDown)
+			chevron(iconChevronUp, "向上展开", ds.ExpandUp)
+		}
+		label := fmt.Sprintf("%d 行未修改", ds.Lines)
+		btn := ui.ButtonBase().Label(label).Style(
+			style.Padding(2, 8),
+			style.Radius(buttonPillRadius),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
+			ui.Animate(trButton),
+		).OnClick(ds.ExpandAll)
+		btn.Children(func() {
+			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant))
+		})
+	})
 }
 
 // schemeDraft 字段草稿跟随模型原值。切换页面保留输入，重载到新值时重建缓冲。
@@ -183,7 +260,7 @@ func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(
 		s.config.schemeDrafts[key] = draft
 	}
 	if draft.multi == nil {
-		input := ui.TextInput(draft.single)
+		input := valueInput(draft.single)
 		input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).
 			Disabled(!editable).
 			Key(key)
@@ -382,8 +459,9 @@ func sourcePreviewBox(s *Shell, key string) ui.Element {
 	return ui.Box().Style(
 		style.Width(style.Fill),
 		style.Padding(8),
-		style.Radius(controlRadius),
-		style.Background(palSurfaceContainerLow),
+		style.Radius(wellRadius),
+		style.Background(fillWell),
+		style.Overflow(style.Clip),
 	).Children(func() {
 		if st, ok := s.config.previews[key]; ok && st != nil {
 			editor.View(st).Style(
