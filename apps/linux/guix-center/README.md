@@ -7,6 +7,19 @@
 
 不用在数十个 Scheme 文件之间来回翻找，也不必为了装一个软件、配一条服务而冒着写坏配置的风险手动重排括号。Guix Center 让你的 Guix 配置拥有现代桌面控制中心的直观体验，同时**把完整的 Scheme 源码与仓库主导权百分百留在你手里**。
 
+<p align="center">
+  <img src="assets/screenshots/software.png" width="49%" alt="软件页：包集合卡片网格">
+  <img src="assets/screenshots/services.png" width="49%" alt="服务页：服务集合分段列表">
+  <img src="assets/screenshots/files.png" width="49%" alt="文件页：仓库文件树与配置差异">
+  <img src="assets/screenshots/deploy.png" width="49%" alt="部署页：语义差异摘要与世代指标">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/deploy-dark.png" width="72%" alt="深色主题下的部署页">
+  <br>
+  <sub>浅色主题：软件 / 服务 / 文件 / 部署；深色主题与动态配色跟随桌面壁纸。</sub>
+</p>
+
 ---
 
 ## 为什么选择 Guix Center？
