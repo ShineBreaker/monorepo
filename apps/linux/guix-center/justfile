@@ -1,8 +1,11 @@
 # Guix Center 开发入口。`just` 列出全部配方。
 
-# 打开调试版本体：真实仓库、调试开关全开、窗口标题带 [dev]
+# 打开调试版本体：真实仓库、调试开关全开、窗口标题带 [dev]。
+# 助手必须与主程序同目录（提权链按 os.Executable 的目录解析），
+# 两个二进制一起构建，缺一不可。
 dev:
     go build -o /tmp/guix-center-dev . && \
+    go build -o /tmp/guix-center-helper ./cmd/guix-center-helper && \
     GUIX_CENTER_DEBUG=1 GUIX_CENTER_FAKE= /tmp/guix-center-dev
 
 # 离屏渲染一个页面成 PNG（不碰屏幕）。例：just shot /settings dark
@@ -32,8 +35,12 @@ race:
 gen:
     go tool mygo generate
 
-# 热重载开发（原生 UI，inspector 用 F12 开启）
+# 热重载开发（原生 UI，inspector 用 F12 开启）。mygo dev 把二进制
+# 放在 .mygo/dev/linux-amd64/ 自己管理，助手先编译到同一目录；
+# 该目录在 gitignore 内，重复构建只是覆盖。
 dev-hot:
+    mkdir -p .mygo/dev/linux-amd64 && \
+    go build -o .mygo/dev/linux-amd64/guix-center-helper ./cmd/guix-center-helper && \
     go tool mygo dev
 
 # mygo 原生 UI 静态检查
