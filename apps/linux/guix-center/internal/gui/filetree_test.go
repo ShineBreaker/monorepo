@@ -133,7 +133,6 @@ func TestFileTreeRowsDirNameCollision(t *testing.T) {
 	}
 }
 
-
 func TestFileTreeRowsDirsFirstRegardlessOfInputOrder(t *testing.T) {
 	// 输入乱序：文件在前目录在后，输出仍目录优先且各自按名称排序。
 	files := []string{"zebra.scm", "alpha/x.scm", "beta/y.scm", "apple.scm"}
