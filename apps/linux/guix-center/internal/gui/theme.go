@@ -81,8 +81,8 @@ func (p Palette) UITheme() *ui.Theme {
 		Text:            p.OnSurface,
 		TextMuted:       p.OnSurfaceVariant,
 		Accent:          p.Primary,
-		AccentHover:     p.Primary,
-		AccentPressed:   p.Primary,
+		AccentHover:     p.Primary.Mix(p.OnPrimary, 0.08),
+		AccentPressed:   p.Primary.Mix(p.OnPrimary, 0.12),
 		AccentText:      p.OnPrimary,
 		InactiveAccent:  p.Primary,
 		Danger:          p.Error,
@@ -230,6 +230,58 @@ func palSurfaceContainerHighest() style.Color { return paletteOf().SurfaceContai
 func palOutline() style.Color                 { return paletteOf().Outline }
 func palOutlineVariant() style.Color          { return paletteOf().OutlineVariant }
 func palScrim() style.Color                   { return paletteOf().Scrim }
+
+// 表面层差：MD3E 用同一色阶的明暗差划分区域，不用描边与横线。下面五个按当前
+// 明暗极性各取对应层级，调用点不再自己挑 container 角色：
+//
+//	fillCanvas 内容画布：页面底板，与内容卡片保持层差
+//	fillRail   侧栏、状态栏、作业面板：框架面，退到画布之外
+//	fillCard   卡片、分段列表项、包瓦片、对话框：内容面，浮在画布之上
+//	fillWell   输入框、代码块、日志、行内编辑：内陷面，沉在内容面里
+//	fillTint   卡片内的概念格、目录导航、子主题列表：轻度色块，不抢正文
+//
+// 亮色页面画布是 SurfaceContainerLow（#F4F3FA），暗色页面画布是 Surface（#121318）。
+func fillCanvas() style.Color {
+	if paletteOf().Dark {
+		return palSurface()
+	}
+	return palSurfaceContainerLow()
+}
+
+func fillRail() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainerLowest()
+	}
+	return palSurfaceContainer()
+}
+
+func fillCard() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainer()
+	}
+	return palSurfaceContainerLowest()
+}
+
+func fillWell() style.Color {
+	if paletteOf().Dark {
+		return palSurface()
+	}
+	return palSurfaceContainerHigh()
+}
+
+// wash 是透明底上的状态层：c 的半透明覆盖，叠在所在表面之上。
+func wash(c func() style.Color, a float32) func() style.Color {
+	return func() style.Color { return c().Alpha(a) }
+}
+
+// fillTint 是内容面里的轻度色块：首页卡片上的概念格、目录导航与子主题
+// 列表。靠近卡片而不抢内容。
+func fillTint() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainerHigh()
+	}
+	return palSurfaceContainerLow()
+}
 
 // themeFile is the on-disk schema: MD3 role names to hex strings, in a
 // light and a dark table.
