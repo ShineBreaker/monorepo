@@ -65,19 +65,19 @@ func TestTermBackspace(t *testing.T) {
 
 func TestTermSplitEscape(t *testing.T) {
 	// ESC [ 与 K 分两次 write 到达：序列补全后整体生效，不留残片。
-	var c termCleaner
-	c.write([]byte("abc\x1b"))
-	c.write([]byte("[K"))
-	if got := c.finish(); got != "abc" {
+	var c TermCleaner
+	c.Write([]byte("abc\x1b"))
+	c.Write([]byte("[K"))
+	if got := c.Finish(); got != "abc" {
 		t.Fatalf("跨 write 的 CSI 应完整生效，得 %q", got)
 	}
 }
 
 func TestTermSplitEscapeAcrossNewlineIsDropped(t *testing.T) {
 	// 进程死在转义序列中间：半截序列随行结束丢弃，不进显示。
-	var c termCleaner
-	c.write([]byte("abc\x1b["))
-	if got := c.finish(); got != "abc" {
+	var c TermCleaner
+	c.Write([]byte("abc\x1b["))
+	if got := c.Finish(); got != "abc" {
 		t.Fatalf("半截转义应丢弃，得 %q", got)
 	}
 }

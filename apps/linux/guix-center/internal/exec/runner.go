@@ -328,7 +328,7 @@ func (j *job) pushLocked(l Line) {
 type streamWriter struct {
 	stream  string
 	job     *job
-	cleaner termCleaner
+	cleaner TermCleaner
 }
 
 func (w *streamWriter) Write(p []byte) (int, error) {
@@ -336,13 +336,13 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 	for len(p) > 0 {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
-			w.cleaner.write(p)
+			w.cleaner.Write(p)
 			if len(w.cleaner.line) >= maxPartial {
 				w.emit(false)
 			}
 			break
 		}
-		w.cleaner.write(p[:i])
+		w.cleaner.Write(p[:i])
 		p = p[i+1:]
 		w.emit(true)
 	}
@@ -350,7 +350,7 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 }
 
 func (w *streamWriter) emit(nl bool) {
-	w.job.emit(Line{Stream: w.stream, Text: w.cleaner.finish(), Time: time.Now()}, nl)
+	w.job.emit(Line{Stream: w.stream, Text: w.cleaner.Finish(), Time: time.Now()}, nl)
 }
 
 func (w *streamWriter) flush() {
@@ -359,7 +359,7 @@ func (w *streamWriter) flush() {
 	}
 }
 
-// termCleaner plays a terminal's line editing over one output line:
+// TermCleaner plays a terminal's line editing over one output line:
 // \r returns to the line start, \b steps one byte back, and bytes
 // written over the line replace what was there. ANSI escape sequences
 // are read whole: erasing ones (CSI K, J, H) truncate the line, cursor
@@ -367,7 +367,7 @@ func (w *streamWriter) flush() {
 // sequence cut across writes is completed before it acts, never half
 // interpreted. UTF-8 text passes byte for byte: cursor moves are byte
 // granular, which is exact for ASCII and harmless elsewhere.
-type termCleaner struct {
+type TermCleaner struct {
 	line []byte // the line as a terminal would show it
 	cur  int    // the cursor, a byte offset into line
 	esc  []byte // an escape sequence still incomplete
@@ -375,7 +375,7 @@ type termCleaner struct {
 
 // write feeds a chunk of output and returns nothing; the visible line
 // is finished by finish when the line ends.
-func (t *termCleaner) write(p []byte) {
+func (t *TermCleaner) Write(p []byte) {
 	for len(p) > 0 {
 		if len(t.esc) > 0 {
 			t.esc = append(t.esc, p[0])
@@ -409,7 +409,7 @@ func (t *termCleaner) write(p []byte) {
 }
 
 // put writes one byte at the cursor, overwriting what is there.
-func (t *termCleaner) put(b byte) {
+func (t *TermCleaner) put(b byte) {
 	if t.cur == len(t.line) {
 		t.line = append(t.line, b)
 	} else {
@@ -420,7 +420,7 @@ func (t *termCleaner) put(b byte) {
 
 // act applies the escape sequence of esc, CSI for cursor movement and
 // erasing; everything else only stops being output.
-func (t *termCleaner) act(esc []byte) {
+func (t *TermCleaner) act(esc []byte) {
 	if len(esc) < 3 || esc[1] != '[' {
 		return
 	}
@@ -449,7 +449,13 @@ func (t *termCleaner) act(esc []byte) {
 // finish ends the line: the partial escape of a stream that stops in
 // the middle of one is dropped with it, and the trailing space runs an
 // overwritten line leaves behind are cut.
-func (t *termCleaner) finish() string {
+// Text returns the line as a terminal shows it now, without committing
+// it: live output that overwrites itself is mirrored from this.
+func (t *TermCleaner) Text() string {
+	return strings.TrimRight(string(t.line), " \t")
+}
+
+func (t *TermCleaner) Finish() string {
 	t.esc = t.esc[:0]
 	s := strings.TrimRight(string(t.line), " \t")
 	t.line, t.cur = t.line[:0], 0

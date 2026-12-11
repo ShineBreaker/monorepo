@@ -5,24 +5,39 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
+	"github.com/shinebreaker/guix-center/internal/exec"
 )
 
 // runningJob binds the output stream and cancellation to one command.
+// term 按值共享给全部写入方：作业的输出清洗器只有一个，谁写都接
+// 在同一个行模型上。
 type runningJob struct {
 	app    *App
 	job    *Job
 	ctx    context.Context
 	cancel context.CancelFunc
+	term   *jobTerm
+}
+
+// jobTerm 是作业输出的终端行模型：与 exec 的流式清洗同一份
+// TermCleaner，外加「最后一行是否在写」的账本。guix 的进度行用
+// \r 覆盖重写、用 \x1b[K 擦除，过了这层模型后面板看到的与终端
+// 一致：同一行原位更新，没有控制序列残渣。
+type jobTerm struct {
+	mu      sync.Mutex
+	cleaner exec.TermCleaner
+	pending bool // job.Lines 的最后一行是未完成行，下一次写入原位更新它
 }
 
 func (a *App) beginJob(title string, privileged bool) runningJob {
@@ -34,28 +49,79 @@ func (a *App) beginJob(title string, privileged bool) runningJob {
 	a.cancels[id] = cancel
 	a.mu.Unlock()
 	a.emit(Event{Kind: JobLines})
-	return runningJob{a, j, ctx, cancel}
+	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{}}
 }
 
+// Write 按终端的行模型接输出：清洗器吃掉 \x1b[K 一类擦除序列与
+// \r 覆盖语义，未完成行原位更新作业的最后一行（终端上「同一行被
+// 反复覆盖」的进度，面板里也是一行），\n 提交该行。行模型跨 Write
+// 持续，半行不再被切碎。
 func (j runningJob) Write(p []byte) (int, error) {
-	j.app.mu.Lock()
-	lines := make([]string, 0, 8)
-	for line := range strings.SplitSeq(string(p), "\n") {
-		if line != "" {
-			j.job.appendLine(line)
-			lines = append(lines, line)
-		}
+	if len(p) == 0 {
+		return 0, nil
 	}
-	// 没有窗口的调用方（命令行）把作业输出直接写到终端，边跑边看。
+	term := j.term
+	var commits []string
+	term.mu.Lock()
+	rest := p
+	for len(rest) > 0 {
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			term.cleaner.Write(rest)
+			rest = nil
+			break
+		}
+		term.cleaner.Write(rest[:i])
+		rest = rest[i+1:]
+		commits = append(commits, term.cleaner.Finish())
+	}
+	live := term.cleaner.Text()
+	open := len(rest) == 0 && len(p) > 0 && p[len(p)-1] != '\n'
+	term.mu.Unlock()
+
+	j.app.mu.Lock()
+	// 账本：上一笔以未完成行结尾时，Lines 末位属于清洗器，原位更新；
+	// 否则每条提交追加一行，live 非空再开一条新的未完成行。
+	// 提交为空行也落地（终端上空行也是行），否则进度结束时的覆盖
+	// 语义会吃掉用户写的分隔空行。
+	pos := 0
+	if term.pending && len(j.job.Lines) > 0 {
+		pos = len(j.job.Lines) - 1
+		j.job.Lines = j.job.Lines[:pos]
+		term.pending = false
+	}
+	for _, line := range commits {
+		j.job.appendLine(line)
+	}
+	if open {
+		j.job.appendLine(live)
+		term.pending = true
+	}
 	out := j.app.Output
 	j.app.mu.Unlock()
+
+	// 命令行前端边跑边看：提交行换行落地，未完成行 \r 原位刷新并
+	// 擦除残尾，真实终端的进度条由同样的字节驱动。
 	if out != nil {
-		for _, line := range lines {
+		for _, line := range commits {
 			fmt.Fprintln(out, line)
+		}
+		if open {
+			fmt.Fprintf(out, "\r\x1b[K%s", live)
 		}
 	}
 	j.app.emit(Event{Kind: JobLines})
 	return len(p), nil
+}
+
+// flushTerm 收尾时提交未完成的最后一行：没有尾换行的输出不能留在
+// 「在写」状态，行内容已经在原位，只需要把账本合上。
+func (j runningJob) flushTerm() {
+	j.term.mu.Lock()
+	pending := j.term.pending
+	j.term.pending = false
+	j.term.mu.Unlock()
+	_ = pending // 行已在 Lines 末位，账本合上即可，内容不变
 }
 
 // note 记录作业里一条命令的结局：退出码保留最后一条失败命令的，日志
@@ -131,6 +197,7 @@ func (j *Job) appendLine(line string) {
 func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 	defer j.cancel()
 	defer j.closeSessions()
+	defer j.flushTerm()
 	err := fn(j.ctx, j)
 	j.app.mu.Lock()
 	switch {
