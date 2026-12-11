@@ -509,34 +509,22 @@ func (s *Shell) shortcutsDialog() {
 			ui.Text(g.title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant))
 			ui.Column().Style(
 				style.Width(style.Fill),
-				style.Background(palSurfaceContainer),
-				style.BorderWidth(1),
-				style.BorderColor(palOutlineVariant),
+				style.Background(fillTint),
 				style.Radius(cardRadius),
+				style.Padding(4, 0),
+				style.Overflow(style.Clip),
 			).Children(func() {
-				for i, b := range g.items {
-					ui.Row().Style(style.Width(style.Fill), style.Padding(8, 12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
+				for _, b := range g.items {
+					ui.Row().Style(style.Width(style.Fill), style.Padding(7, 14), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
 						ui.Text(b.label).Style(style.FontSize(12), style.TextColor(palOnSurface), style.Grow(1), style.MinWidth(0))
 						kbdBadge(b.keys)
 					})
-					if i < len(g.items)-1 {
-						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-					}
 				}
 			})
 		})
 	}
 	ui.DialogBase(s.shortcutsOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(
-			style.Width(680),
-			style.Padding(pagePadding),
-			style.Gap(16),
-			style.Radius(dialogRadius),
-			style.Background(palSurfaceContainerHigh),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-		)
+		styleDialog(backdrop, panel, 680, style.Gap(16))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 			ui.Icon(iconKeyboard()).Style(style.Width(18), style.Height(18), style.TextColor(palPrimary))
 			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {

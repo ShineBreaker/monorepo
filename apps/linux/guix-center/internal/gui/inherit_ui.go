@@ -64,11 +64,9 @@ func (s *Shell) inheritBadge(parentSym string) {
 			s.toastInfo("未在已加载文件中找到基类定义 "+parentSym, "")
 		}
 	}).Style(
-		style.Padding(2, 8),
-		style.Radius(controlRadius),
+		style.Padding(3, 10),
+		style.Radius(pillRadius),
 		style.Background(palSecondaryContainer),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 	)
 	btn.Children(func() {
@@ -92,9 +90,7 @@ func (s *Shell) embeddedHomeBadge() {
 		style.Gap(8),
 		style.Padding(6, 10),
 		style.Radius(controlRadius),
-		style.Background(palSurfaceContainerHigh),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillWell),
 	).Children(func() {
 		chip("内嵌 Home", "")
 		ui.Text("通过 guix-home-service-type 嵌入系统服务，随系统重建自动生效，不单独执行 guix home reconfigure。").Style(
@@ -131,7 +127,7 @@ func (s *Shell) hostSwitcherBar() {
 					host := h
 					label := orDefault(host.Title, host.Name)
 					isActive := host.Name == active
-					bg := palSurfaceContainerLowest
+					bg := func() style.Color { return fillWell() }
 					fg := palOnSurfaceVariant
 					if isActive {
 						bg = palPrimaryContainer
@@ -147,11 +143,9 @@ func (s *Shell) hostSwitcherBar() {
 						}
 						s.toastInfo("已切换主机配置: "+label, host.Entry)
 					}).Style(
-						style.Padding(4, 8),
-						style.Radius(controlRadius),
+						style.Padding(5, 12),
+						style.Radius(pillRadius),
 						style.Background(bg),
-						style.BorderWidth(1),
-						style.BorderColor(palOutlineVariant),
 						style.Hover(style.Background(style.Palette.SurfaceHover)),
 					)
 					btn.Children(func() {
@@ -167,16 +161,7 @@ func (s *Shell) hostSwitcherBar() {
 // override only the child host record or modify the shared base record.
 func (s *Shell) inheritDecisionDialog() {
 	ui.DialogBase(s.inherit.open, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(
-			style.Width(540),
-			style.Padding(pagePadding),
-			style.Gap(14),
-			style.Radius(dialogRadius),
-			style.Background(palSurfaceContainerHigh),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-		)
+		styleDialog(backdrop, panel, 540, style.Gap(14))
 		ui.Dynamic(func() {
 			_ = s.inherit.rev.Get()
 			f := s.inherit.field
@@ -193,8 +178,8 @@ func (s *Shell) inheritDecisionDialog() {
 				style.Align(style.Center),
 				style.Gap(8),
 				style.Padding(10, 12),
-				style.Radius(controlRadius),
-				style.Background(palSurfaceContainer),
+				style.Radius(wellRadius),
+				style.Background(fillWell),
 			).Children(func() {
 				ui.Text(orDefault(f.Value, "(空)")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 				ui.Text("→").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))

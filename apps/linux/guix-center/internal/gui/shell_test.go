@@ -10,10 +10,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestNoRouterTransition 窗口内导航不带动画：侧栏与标签是切换内容，不是导航
-// 栈加深，Router 默认的滑入/淡入只会带来翻页感。
-func TestNoRouterTransition(t *testing.T) {
-	if got := New(fakeSource{}).router.Transition; got != ui.PageNone {
-		t.Fatalf("router.Transition = %v, want TransitionNone", got)
+// TestRouterUsesFadeTransition 窗口内导航采用 MD3E 轻量淡入（Fade Through），
+// 既保证页签/侧栏切换的视觉衔接，又避免深浅栈左右滑入造成页面重叠。
+func TestRouterUsesFadeTransition(t *testing.T) {
+	sh := New(fakeSource{})
+	if sh.router.Transition != ui.PageFade {
+		t.Fatalf("router.Transition = %v, want PageFade", sh.router.Transition)
+	}
+	if sh.router.Animation == nil {
+		t.Fatal("router.Animation = nil, want motionPage")
 	}
 }

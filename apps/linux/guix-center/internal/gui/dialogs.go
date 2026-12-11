@@ -58,8 +58,7 @@ func (s *Shell) passwordDialog() {
 		}
 	})
 	ui.DialogBase(s.passwordOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(440), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 440)
 		ui.Text(locales.PasswordTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.Dynamic(func() {
 			_ = s.passwordOpen.Get()
@@ -96,7 +95,7 @@ func (s *Shell) passwordDialog() {
 			}
 			s.passwordOpen.Set(false)
 		}
-		ui.TextInput(s.passwordText).Password(true).OnSubmit(submitPassword).AutoFocus().Style(style.Width(style.Fill))
+		valueInput(s.passwordText).Password(true).OnSubmit(submitPassword).AutoFocus().Style(style.Width(style.Fill))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(12, 0, 0, 0)).Children(func() {
 			// 键位提示在按钮行左侧：这个框的两个动作都有键盘走法。
 			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -137,8 +136,7 @@ func (s *Shell) landingSignals() (*ui.Signal[bool], *ui.Signal[int]) {
 func (s *Shell) landingDialog() {
 	open, pick := s.landingSignals()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(480), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 480)
 		// Enter 就是底部的「添加」：键盘选好落点后不必再去点按钮。
 		ui.Shortcut(0, ui.KeyEnter, s.confirmLanding)
 		ui.Text(locales.LandingTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
@@ -329,8 +327,7 @@ func (s *Shell) subscribeDialog() {
 func (s *Shell) packageDialog() {
 	open := s.config.detailOpen
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 560)
 		ui.Dynamic(func() {
 			_ = open.Get()
 			name := s.config.detailPackage
@@ -442,8 +439,7 @@ func packageInputsDisclosure(inputs []string, open *ui.Signal[bool]) {
 // config 层的最小字节插入；失败留在对话框里显示。
 func (s *Shell) registerDialog() {
 	ui.DialogBase(s.config.registerOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(680), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 680)
 		ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
 			ui.Text(locales.BatchRegister()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 			ui.Row().Style(style.Grow(1))
@@ -456,7 +452,7 @@ func (s *Shell) registerDialog() {
 		})
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Text(locales.BatchRegisterHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			ui.Select(s.config.registerModule, s.registerTargets())
+			valueSelect(s.config.registerModule, s.registerTargets())
 		})
 		ui.Show(func() bool { return s.config.registerErr.Get() != "" }, func() {
 			ui.Text(func() string { return s.config.registerErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
@@ -466,10 +462,10 @@ func (s *Shell) registerDialog() {
 				for _, id := range s.config.registerColls {
 					rowID := id
 					title := s.config.registerTitles[rowID]
-					ui.Column().Style(style.Width(style.Fill), style.Padding(10), style.Radius(12), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Gap(6)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(wellRadius), style.Background(fillWell), style.Gap(6)).Children(func() {
 						ui.Text(rowID).Style(style.FontSize(11), style.Font("monospace"), style.TextColor(style.Palette.TextMuted))
 						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-							ui.TextInput(title).Style(style.Grow(1), style.MinWidth(0))
+							valueInput(title).Style(style.Grow(1), style.MinWidth(0))
 							kind := ""
 							for _, col := range s.src.Collections() {
 								if col.ID == rowID {
@@ -501,7 +497,7 @@ func (s *Shell) registerDomainSelect(rowID string) {
 		seed = d
 	}
 	pick := s.config.draftValue("regdom#"+rowID, seed)
-	ui.Select(pick, labels).OnChange(func() {
+	valueSelect(pick, labels).OnChange(func() {
 		if v := pick.Peek(); v == labels[0] {
 			domain.Set("")
 		} else {
@@ -558,8 +554,7 @@ func (s *Shell) snippetDialog() {
 		}
 	})
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(760), style.Height(620), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 760, style.Height(620))
 		// 焦点在编辑器里时由 OnInput 先吃键，在标题或按钮上时落到这两条。
 		ui.Shortcut(ui.Ctrl, ui.KeyS, s.applySnippet)
 		ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyF, s.formatSnippetDraft)
@@ -632,10 +627,8 @@ func (s *Shell) snippetDialog() {
 		ui.Box().Style(
 			style.Width(style.Fill),
 			style.Height(style.Fill),
-			style.Radius(controlRadius),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-			style.Background(palSurfaceContainerLowest),
+			style.Radius(wellRadius),
+			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
 			editor.View(s.snippetEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))

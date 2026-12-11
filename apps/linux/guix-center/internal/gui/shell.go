@@ -205,9 +205,9 @@ func New(src Source) *Shell {
 		rollbackOpen:     ui.NewSignal(false),
 		formatAllOpen:    ui.NewSignal(false),
 	}
-	// 关闭页面间滑入/淡入动画：窗口内导航（侧栏、标签）是切换内容，不是导航栈加深，
-	// 动画只带来无意义的翻页感。
-	sh.router.Transition = ui.PageNone
+	// 路由切换使用 MD3E 轻量淡入过渡（Fade Through），兼顾同级视图切换不互相遮挡与平滑衔接。
+	sh.router.Transition = ui.PageFade
+	sh.router.Animation = &motionPage
 	// GUIX_CENTER_EXPAND 预展开一个服务条目（值是 rowKey），只用于截图
 	// 与测试，和 GUIX_CENTER_PAGE 同族。
 	if expand := os.Getenv("GUIX_CENTER_EXPAND"); expand != "" {
@@ -245,73 +245,91 @@ func (s *Shell) SetSource(src Source) { s.src = src }
 // View builds the window for a frame.
 func (s *Shell) View() {
 	s.ctx = ui.Current()
-	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch))
+	s.setupToastViewport()
+	s.ctx.SetTooltipStyle(style.Of(
+		style.Padding(6, 10),
+		style.Radius(controlRadius),
+		style.Background(style.Palette.Surface),
+		style.TextColor(style.Palette.Text),
+		style.BorderWidth(1),
+		style.BorderColor(style.Palette.Border),
+		style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: style.RGBA(0, 0, 0, 0.14)}),
+		fadeMotion(),
+		style.Exit(style.Opacity(0)),
+	))
+	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(fillRail))
 	root.Children(func() {
 		s.bindGlobalShortcuts()
 		s.sidebar()
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(fillRail)).Children(func() {
 			s.statusBar()
-			s.eventErrBanner()
-			s.actionErrBanner()
-			ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-					s.router.View(func(r *ui.Route) {
-						switch {
-						case r.Match("/deploy"):
-							r.Title(locales.NavDeploy())
-							s.pageDeploy("current")
-						case r.Match("/deploy/history"):
-							r.Title(locales.TabHistory())
-							s.pageDeploy("history")
-						case r.Match("/deploy/channels"):
-							r.Title(locales.TabChannels())
-							s.pageDeploy("channels")
-						case r.Match("/deploy/maintenance"):
-							r.Title(locales.TabMaintenance())
-							s.pageDeploy("maintenance")
-						case r.Match("/config/software"):
-							r.Title(locales.NavSoftware())
-							s.pageSoftware()
-						case r.Match("/config/services"):
-							r.Title(locales.NavServices())
-							s.pageServices()
-						case r.Match("/config/system"):
-							r.Title(locales.NavSystem())
-							s.pageFields("system")
-						case r.Match("/config/network"):
-							r.Title(locales.NavNetwork())
-							s.pageFields("network")
-						case r.Match("/config/desktop"):
-							r.Title(locales.NavDesktop())
-							s.pageFields("desktop")
-						case r.Match("/section/{id}"):
-							r.Title("板块")
-							s.pageSection(r.Param("id"))
-						case r.Match("/plugin/{id}"):
-							r.Title(s.pluginTitle(r.Param("id")))
-							s.pagePlugin(r.Param("id"))
-						case r.Match("/config/files"):
-							r.Title(locales.NavFiles())
-							s.pageFiles()
-						case r.Match("/docs"):
-							r.Title("Guix 手册")
-							s.pageDocs()
-						case r.Match("/debug"):
-							r.Title("调试")
-							s.pageDebug()
-						case r.Match("/settings"):
-							r.Title(locales.NavSettings())
-							s.pageSettings()
-						default:
-							r.Title(locales.AppName())
-							emptyState(iconAlert(), locales.PageNotFound(), "")
-						}
+			ui.Column().Style(style.Dynamic(func() style.Attr {
+				bl := float32(0)
+				if s.visibleJob() != nil {
+					bl = cardRadius
+				}
+				return style.Of(
+					style.Grow(1),
+					style.Width(style.Fill),
+					style.MinWidth(0),
+					style.Background(fillCanvas),
+					style.Radius(cardRadius, 0, 0, bl),
+					style.Overflow(style.Clip),
+				)
+			})).Children(func() {
+				s.eventErrBanner()
+				s.actionErrBanner()
+				ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+						s.router.View(func(r *ui.Route) {
+							switch {
+							case r.Match("/deploy/{tab...}"):
+								r.Title(locales.NavDeploy())
+								s.pageDeployRoute(r)
+							case r.Match("/config/software"):
+								r.Title(locales.NavSoftware())
+								s.pageSoftware()
+							case r.Match("/config/services"):
+								r.Title(locales.NavServices())
+								s.pageServices()
+							case r.Match("/config/system"):
+								r.Title(locales.NavSystem())
+								s.pageFields("system")
+							case r.Match("/config/network"):
+								r.Title(locales.NavNetwork())
+								s.pageFields("network")
+							case r.Match("/config/desktop"):
+								r.Title(locales.NavDesktop())
+								s.pageFields("desktop")
+							case r.Match("/section/{id}"):
+								r.Title("板块")
+								s.pageSection(r.Param("id"))
+							case r.Match("/plugin/{id}"):
+								r.Title(s.pluginTitle(r.Param("id")))
+								s.pagePlugin(r.Param("id"))
+							case r.Match("/config/files"):
+								r.Title(locales.NavFiles())
+								s.pageFiles()
+							case r.Match("/docs"):
+								r.Title("Guix 手册")
+								s.pageDocs()
+							case r.Match("/debug"):
+								r.Title("调试")
+								s.pageDebug()
+							case r.Match("/settings"):
+								r.Title(locales.NavSettings())
+								s.pageSettings()
+							default:
+								r.Title(locales.AppName())
+								emptyState(iconAlert(), locales.PageNotFound(), "")
+							}
+						})
 					})
-				})
-				ui.Show(func() bool {
-					return s.docs.drawerOpen.Get() && s.router.Path() != "/docs"
-				}, func() {
-					s.docDrawer()
+					ui.Show(func() bool {
+						return s.docs.drawerOpen.Get() && s.router.Path() != "/docs"
+					}, func() {
+						s.docDrawer()
+					})
 				})
 			})
 			ui.Show(func() bool { return s.visibleJob() != nil }, func() {
@@ -354,20 +372,18 @@ func (s *Shell) sidebar() {
 		style.Width(sidebarWidth),
 		style.NoShrink(true),
 		style.Height(style.Fill),
-		style.Background(palSurfaceContainer),
-		style.BorderWidth(0, 1, 0, 0),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillRail),
 	).Children(func() {
 		// 顶部搜索入口：点击或 Ctrl+K 打开全局命令面板。
 		ui.Box().Style(style.Width(style.Fill), style.Padding(12, 12, 8, 12)).Children(func() {
 			btn := ui.ButtonBase().Style(
 				style.Width(style.Fill),
-				style.Padding(7, 10),
-				style.Radius(controlRadius),
-				style.Background(palSurfaceContainerLowest),
-				style.BorderWidth(1),
-				style.BorderColor(palOutlineVariant),
+				style.Padding(7, 12),
+				style.Radius(buttonPillRadius),
+				style.Background(fillWell),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+				ui.Animate(trButton),
 			).OnClick(func() {
 				s.palette.Open.Set(true)
 			})
@@ -378,9 +394,6 @@ func (s *Shell) sidebar() {
 					ui.Text("Ctrl+K").Style(
 						style.FontSize(11),
 						style.TextColor(palOnSurfaceVariant),
-						style.Padding(1, 5),
-						style.Radius(4),
-						style.Background(palSurfaceContainer),
 					)
 				})
 			})
@@ -446,8 +459,7 @@ func (s *Shell) sidebar() {
 				s.navItem("/docs", iconBook, "Guix 手册", nil)
 			})
 		})
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-		ui.Column().Style(style.Width(style.Fill), style.Padding(8, 10, 12, 10), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12, 10, 12, 10), style.Gap(2)).Children(func() {
 			ui.Show(func() bool { return s.debug.Stats }, func() {
 				s.navItem("/debug", iconTerminal, "调试", nil)
 			})
@@ -455,8 +467,10 @@ func (s *Shell) sidebar() {
 			btn := ui.ButtonBase().Style(
 				style.Width(style.Fill),
 				style.Padding(6, 12),
-				style.Radius(pillRadius),
+				style.Radius(buttonPillRadius),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+				ui.Animate(trButton),
 			).OnClick(func() {
 				s.shortcutsOpen.Set(true)
 			})
@@ -499,7 +513,7 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 	btn := ui.ButtonBase().Style(
 		style.Width(style.Fill),
 		style.Padding(8, 12),
-		style.Radius(pillRadius),
+		style.Radius(buttonPillRadius),
 		style.Background(func() style.Color {
 			if active() {
 				return palPrimaryContainer()
@@ -507,7 +521,8 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 			return style.Transparent
 		}),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+		ui.Animate(trNav),
 	).OnClick(func() {
 		target := s.sidebarTarget(path)
 		if target != s.router.Path() {
@@ -594,15 +609,15 @@ func (s *Shell) statusBar() {
 			style.Padding(8, pagePadding, 8, pagePadding),
 			style.Align(style.Center),
 			style.Gap(8),
-			style.Background(palSurface),
-			style.BorderColor(palOutlineVariant),
-			style.BorderWidth(0, 0, 1, 0),
+			style.Background(fillRail),
 		).Children(func() {
 			// 1. 空间连续性：后退 / 前进与当前页面面包屑
 			backBtn := ui.ButtonBase().Style(
-				style.Padding(4, 6),
-				style.Radius(controlRadius),
+				style.Padding(5, 5),
+				style.Radius(buttonPillRadius),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.95)),
+				ui.Animate(trButton),
 			).Disabled(!canBack).OnClick(func() {
 				s.router.Back()
 			})
@@ -616,9 +631,11 @@ func (s *Shell) statusBar() {
 				}))
 			})
 			fwdBtn := ui.ButtonBase().Style(
-				style.Padding(4, 6),
-				style.Radius(controlRadius),
+				style.Padding(5, 5),
+				style.Radius(buttonPillRadius),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.95)),
+				ui.Animate(trButton),
 			).Disabled(!canFwd).OnClick(func() {
 				s.router.Forward()
 			})
@@ -638,7 +655,7 @@ func (s *Shell) statusBar() {
 					ui.Text(leafName).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(palOnSurface), style.NoWrap(true))
 				}
 			})
-			ui.Box().Style(style.Width(1), style.Height(14), style.Background(palOutlineVariant), style.NoShrink(true))
+			ui.Box().Style(style.Width(1), style.Height(14), style.Background(wash(palOutlineVariant, 0.45)), style.NoShrink(true))
 
 			// 2. 仓库健康度位置：长路径按 DESIGN.md 优先中间省略并保留完整路径 Tooltip
 			if ov.RepoPath == "" {

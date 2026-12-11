@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixdoc"
@@ -366,14 +365,14 @@ func (s *Shell) sourcePreview(key, text string) {
 func (s *Shell) pageSoftware() {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavSoftware(), "搜索本地频道中的软件包，一键写入配置集合（仅修改配置，部署后生效）。", func() {
+			pageHeader(locales.NavSoftware(), "", func() {
 				iconTextButton(iconBook, "软件包手册", func() {
 					s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
 				})
 			})
-			card(locales.GetApps(), locales.GetAppsHint(), func() {
+			card(locales.GetApps(), "", func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ti := ui.TextInput(s.config.softwareQuery)
+					ti := valueInput(s.config.softwareQuery)
 					ti.Placeholder(locales.GetAppsEmpty())
 					ti.OnSubmit(func() {
 						q := strings.TrimSpace(s.config.softwareQuery.Peek())
@@ -440,7 +439,7 @@ func (s *Shell) pageServices() {
 	}, func(a, b map[string]bool) bool { return false })
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavServices(), "管理系统与 Home 后台服务，展开可编辑参数或勾选后批量归类。", func() {
+			pageHeader(locales.NavServices(), "", func() {
 				tonalIconButton(iconCode, "添加自定义 / 扩展服务", func() {
 					s.openServiceWizard(config.SimpleFileMap, "home")
 				})
@@ -448,9 +447,9 @@ func (s *Shell) pageServices() {
 					s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
 				})
 			})
-			card(locales.AddService(), locales.AddServiceHint(), func() {
+			card(locales.AddService(), "", func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ti := ui.TextInput(s.config.serviceQuery)
+					ti := valueInput(s.config.serviceQuery)
 					ti.Placeholder("搜索服务名称或关键词，例如 openssh、cups、syncthing…")
 					ti.OnSubmit(func() {
 						q := strings.TrimSpace(s.config.serviceQuery.Peek())
@@ -546,7 +545,16 @@ func (s *Shell) catalogResults(kind string) {
 		// 乐观添加的读取必须直接在 Dynamic 体内：嵌进 Children 闭包
 		// 等于在只跑一次的视图体里读信号，mygo vet 会报，运行期也不跟踪。
 		optimisticAdded := s.isOptimisticallyAdded(kind, r.Name)
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(8, 0, 8, 0)).Children(func() {
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Gap(10),
+			style.Padding(10, 14),
+			style.Radius(tileRadius),
+			style.Background(fillTint),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			ui.Animate(trEffect),
+		).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Text(r.Name).Style(style.FontWeight(style.Bold))
@@ -597,7 +605,6 @@ func (s *Shell) catalogResults(kind string) {
 				}
 			})
 		})
-		ui.Divider()
 	}
 }
 
@@ -690,8 +697,8 @@ func (s *Shell) registerSelected() {
 // 卡片区域的点击；条本身照常接收输入。
 func (s *Shell) selectionOverlay() {
 	ui.Overlay(func() {
-		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 20, 0)).PassThrough(true).Children(func() {
-			ui.Box().Style(style.MinWidth(480), style.Padding(14, 18), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: style.RGBA(0, 0, 0, 0.25)})).Children(func() {
+		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 20, 0), sheetMotion()).PassThrough(true).Children(func() {
+			ui.Box().Style(style.MinWidth(480), style.Padding(14, 18), style.Radius(dialogRadius), style.Background(fillCard), style.Shadow(dialogShadow())).Children(func() {
 				// 条内文字与按钮都随选择集重算：整条进 Dynamic，选择集变了
 				// 才重建条内子树；新 define 名输入在 Show 子树里，选择集
 				// 不动时它照常保有输入焦点。
@@ -738,9 +745,9 @@ func (s *Shell) selectionOverlay() {
 						if expanded || targetSet || count == 0 {
 							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 								ui.Text(locales.BatchClassifyLabel()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-								ui.Select(s.config.classifyTarget, s.classifyTargets())
+								valueSelect(s.config.classifyTarget, s.classifyTargets())
 								ui.Show(func() bool { return strings.HasSuffix(s.config.classifyTarget.Get(), locales.BatchClassifyNew()) }, func() {
-									ui.TextInput(s.config.newDefineName).Placeholder(locales.BatchClassifyPrompt()).Style(style.Width(220))
+									valueInput(s.config.newDefineName).Placeholder(locales.BatchClassifyPrompt()).Style(style.Width(220))
 								})
 								filledButton(locales.BatchClassifyGo()).Disabled(func() bool { return s.config.classifyTarget.Get() == "" }).OnClick(func() {
 									s.classifySelected()
@@ -953,28 +960,17 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 		docBody = strings.TrimSpace(col.Doc[idx+1:])
 	}
 	editable := col.Define != ""
-	box := ui.Column().Style(style.Width(style.Fill), style.Background(palSurfaceContainer), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Radius(cardRadius))
+	box := ui.Column().Style(style.Width(style.Fill), style.Gap(10))
 	box.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(14, 16, 12, 16), style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(4, 4, 0, 4), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					s.docLine(col.ID, true, editable, col.Title, docTitle, 15, true)
+					s.docLine(col.ID, true, editable, col.Title, docTitle, 16, true)
 					s.docLine(col.ID, false, editable, "", docBody, 12, false)
 				})
 				ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 					if col.InheritedFrom != "" {
 						s.inheritBadge(col.InheritedFrom)
-					}
-					if col.Layer != "" {
-						chip(locales.LayerName(col.Layer), "")
-					}
-					chip(locales.KindName(strings.ReplaceAll(col.Kind, "-", "")), "")
-					// 计数胶囊让集合规模一眼可读，不点开也能对比信息密度。
-					if col.Count > 0 {
-						chip(itoa(col.Count)+" 项", "")
-					}
-					if col.Channel != "" {
-						ui.Text(col.Channel+"/"+col.Category).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
 					}
 					if col.Kind == "services" || col.Kind == "packages" {
 						s.sortMenuButton(col)
@@ -984,27 +980,36 @@ func (s *Shell) collectionCard(col Collection, kind string) {
 					})
 				})
 			})
-		})
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-		bodyPad := style.Padding(12, cardPadding, cardPadding, cardPadding)
-		if col.Kind == "packages" {
-			// GridView 内置单元格带 6px 内边距，扣掉 6px 让软件卡片四边与卡片头部（16px）及分隔线（12px）严丝合缝对齐。
-			bodyPad = style.Padding(6, cardPadding-6, cardPadding-6, cardPadding-6)
-		}
-		ui.Column().Style(style.Width(style.Fill), bodyPad, style.Gap(rowGap)).Children(func() {
-			switch {
-			case col.Kind == "packages":
-				s.packageGrid(col)
-			case col.Kind == "file-systems":
-				s.fileSystemsCard(col)
-			case col.Modify != nil:
-				s.modifyServicesCard(col)
-			case col.Replica != nil:
-				s.replicaEditor(col)
-			default:
-				s.itemList(col, kind)
+			// 集合的元信息收成一行灰字：层级、种类、条目数、频道/分类，直接落在画布上。
+			meta := make([]string, 0, 4)
+			if col.Layer != "" {
+				meta = append(meta, locales.LayerName(col.Layer))
 			}
+			meta = append(meta, locales.KindName(strings.ReplaceAll(col.Kind, "-", "")))
+			if col.Count > 0 {
+				meta = append(meta, itoa(col.Count)+" 项")
+			}
+			if col.Channel != "" {
+				meta = append(meta, col.Channel+"/"+col.Category)
+			}
+			ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
 		})
+		switch {
+		case col.Kind == "packages":
+			s.packageGrid(col)
+		case col.Kind == "file-systems":
+			s.fileSystemsCard(col)
+		case col.Modify != nil:
+			ui.Column().Style(style.Width(style.Fill), style.Background(fillCard), style.Radius(cardRadius), style.Padding(cardPadding), style.Overflow(style.Clip)).Children(func() {
+				s.modifyServicesCard(col)
+			})
+		case col.Replica != nil:
+			ui.Column().Style(style.Width(style.Fill), style.Background(fillCard), style.Radius(cardRadius), style.Padding(cardPadding), style.Overflow(style.Clip)).Children(func() {
+				s.replicaEditor(col)
+			})
+		default:
+			s.itemList(col, kind)
+		}
 	})
 }
 
@@ -1077,7 +1082,7 @@ func (s *Shell) docLine(collID string, titleKind, editable bool, fallback, text 
 			return
 		}
 		// 标题是单行输入：Enter 提交，Escape 放弃。
-		base := ui.TextInput(draft)
+		base := valueInput(draft)
 		base.Placeholder(placeholder)
 		input := base.Style(style.FontSize(size), style.FontWeight(style.Bold))
 		base.OnSubmit(func() {
@@ -1212,9 +1217,11 @@ func (s *Shell) modifyServicesCard(col Collection) {
 					return s.config.expandedService == rowKey
 				}, func() {
 					fields := s.src.ModifyClauseFields(col.ID, clause.Index)
-					ui.Column().Style(style.Width(style.Fill), style.Padding(2, 16, 8, 16), style.Gap(6)).Children(func() {
-						s.prefFieldGroups(fields, func(f Field) {
-							s.fieldEditor(f)
+					ui.Column().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, 12, 12, 12), expandMotion()).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(wellRadius), style.Background(fillCanvas), style.Gap(6)).Children(func() {
+							s.prefFieldGroups(fields, func(f Field) {
+								s.fieldEditor(f)
+							})
 						})
 					})
 				})
@@ -1232,36 +1239,37 @@ func (s *Shell) modifyServicesCard(col Collection) {
 				s.config.domainFold[foldKey] = !s.config.domainFold[foldKey]
 				s.config.touch()
 			})
-			ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
 		})
 		ui.Show(func() bool {
 			_ = s.config.rev.Get()
 			return s.config.domainFold[foldKey]
 		}, func() {
-			if len(mod.ImplicitServices) == 0 {
-				ui.Text(locales.ModifyImplicitEmpty()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			}
-			deleted := map[string]bool{}
-			for _, clause := range mod.Clauses {
-				if clause.Kind == "delete" {
-					deleted[clause.TypeName] = true
+			ui.Column().Style(style.Width(style.Fill), style.Gap(2), expandMotion()).Children(func() {
+				if len(mod.ImplicitServices) == 0 {
+					ui.Text(locales.ModifyImplicitEmpty()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
-			}
-			for _, imp := range mod.ImplicitServices {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(1, 0, 1, 24)).Children(func() {
-					look := style.Of(style.FontSize(12))
-					if deleted[imp.TypeName] {
-						look = style.Of(look, style.TextColor(style.Palette.TextMuted))
+				deleted := map[string]bool{}
+				for _, clause := range mod.Clauses {
+					if clause.Kind == "delete" {
+						deleted[clause.TypeName] = true
 					}
-					ui.Text(imp.TypeName).Style(look)
-					if imp.Note != "" {
-						ui.Text(imp.Note).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-					}
-					if deleted[imp.TypeName] {
-						chip(locales.ModifyDeleted(), "warn")
-					}
-				})
-			}
+				}
+				for _, imp := range mod.ImplicitServices {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(1, 0, 1, 24)).Children(func() {
+						look := style.Of(style.FontSize(12))
+						if deleted[imp.TypeName] {
+							look = style.Of(look, style.TextColor(style.Palette.TextMuted))
+						}
+						ui.Text(imp.TypeName).Style(look)
+						if imp.Note != "" {
+							ui.Text(imp.Note).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+						}
+						if deleted[imp.TypeName] {
+							chip(locales.ModifyDeleted(), "warn")
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -1276,7 +1284,7 @@ func (s *Shell) fileSystemsCard(col Collection) {
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 		for ei, entry := range col.FileSystems {
-			ui.Box().Style(style.Width(style.Fill), style.Padding(10), style.Radius(cardRadius), style.Background(palSurfaceContainerLow)).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(cardPadding), style.Radius(cardRadius), style.Background(fillCard)).Children(func() {
 				ui.Column().Style(style.Gap(6)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						ui.Text(orDefault(entry.MountPoint, "?")).Style(style.FontWeight(style.Bold), style.FontSize(13), style.SingleLine(true))
@@ -1329,8 +1337,7 @@ func (s *Shell) fileSystemsCard(col Collection) {
 func (s *Shell) replicaEditor(col Collection) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Text(locales.ReplicaTitle(col.Replica.Var)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
-			ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
+			ui.Text(locales.ReplicaTitle(col.Replica.Var)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palPrimary))
 		})
 		for i, name := range col.Replica.Instances {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(3, 0, 3, 14)).Children(func() {
@@ -1344,7 +1351,7 @@ func (s *Shell) replicaEditor(col Collection) {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(2, 0, 2, 14)).Children(func() {
 			key := col.ID + "#add"
 			draft := s.config.draftValue(key, "")
-			ui.TextInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
+			valueInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
 			tonalButton(locales.ActionAdd()).Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" }).OnClick(func() {
 				a := s.act()
 				if a == nil {
@@ -1357,8 +1364,7 @@ func (s *Shell) replicaEditor(col Collection) {
 		fields := s.src.ReplicaFields(col.ID)
 		if len(fields) > 0 {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
-				ui.Text(locales.ReplicaTemplate()).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
-				ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
+				ui.Text(locales.ReplicaTemplate()).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palPrimary))
 			})
 			for _, f := range fields {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(2, 0, 2, 14)).Children(func() {
@@ -1374,14 +1380,13 @@ func (s *Shell) replicaEditor(col Collection) {
 	})
 }
 
-// packageGrid 把包集合渲染成应用商店式卡片网格：上行图标、名字与一句
-// 简述，右下横排「详情」「移除」。GridView 按可用宽度自动分列并虚拟化；
-// 网格行高是死的，卡片内容必须控制在行高内，「详情」开对话框而不是内联展开。
+// packageGrid 把包集合渲染成应用商店式响应式卡片网格：每张无描边 fillCard
+// 瓦片含图标、包名与一句简述，右下横排「详情」「移除」。GridView 按可用宽度
+// 自动分列并虚拟化，彻底告别大卡套横线的表格感。
 func (s *Shell) packageGrid(col Collection) {
 	type entry struct {
-		pos   int
-		it    Item
-		group string
+		pos int
+		it  Item
 	}
 	if col.Count == 0 {
 		desc(locales.CollectionEmpty())
@@ -1396,36 +1401,36 @@ func (s *Shell) packageGrid(col Collection) {
 				if s.isOptimisticallyRemoved(col.ID, it.Index) {
 					continue
 				}
-				flat = append(flat, entry{len(flat), it, g.Label})
+				flat = append(flat, entry{len(flat), it})
 			}
 		}
 		if len(flat) == 0 {
 			return
 		}
-		// GridView 内置单元格有 Padding(6) 与 Overflow(Clip)：外层去 Padding 与 Gap
-		//（相邻单元格 6+6=12px 恰好等于 cardGap），卡片去 Margin 并给足 100px 单元高度，
-		// 保证卡片四边 1px 圆角边框完整无裁切、与上方集合标题 16px 左对齐。
-		ui.GridView(flat, func(e entry) int { return e.pos }, func(e entry, r ui.ListRow) {
-			s.packageCard(col, e.it)
-		}).CellSize(296, 100).Style(style.Width(style.Fill), style.Grow(1), style.Padding(0), style.Gap(0))
+		// GridView 单元格自带 Padding(6)，外层抵消左右 6px 让首列卡片左缘与标题齐平。
+		ui.Box().Style(style.Width(style.Fill), style.Margin(0, -6, 0, -6)).Children(func() {
+			ui.GridView(flat, func(e entry) int { return e.pos }, func(e entry, r ui.ListRow) {
+				s.packageCard(col, e.it)
+			}).CellSize(300, 108).Style(style.Width(style.Fill), style.Grow(1), style.Padding(0), style.Gap(0))
+		})
 	})
 }
 
-// packageCard 是网格里的一张紧凑卡片：填满单元格内容盒，四边圆角边框完整清晰。
+// packageCard 是包卡片网格里的一张 MD3E 瓦片卡片：无描边、tileRadius、悬停微抬。
 func (s *Shell) packageCard(col Collection, it Item) {
 	hov := s.config.hoverFlag(col.ID + "#p" + itoa(it.Index))
 	cardBox := ui.Box().Style(
 		style.Width(style.Fill),
 		style.Height(style.Fill),
-		style.Radius(cardRadius),
-		style.Background(palSurfaceContainerLowest),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Radius(tileRadius),
+		style.Background(fillCard),
+		style.Overflow(style.Clip),
+		style.Hover(style.Background(style.Palette.SurfaceHover), style.Translate(0, -1)),
+		ui.Animate(trCard),
 	)
 	cardBox.OnHover(func(in bool) { hov.Set(in) })
 	cardBox.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10, 12, 8, 12), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12, 14, 10, 14), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 				ui.Dynamic(func() {
 					if src := s.src.PackageIcon(it.Text); src != nil {
@@ -1437,7 +1442,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 						}
 						return
 					}
-					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(controlRadius), style.Background(palSurfaceContainer), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(10), style.Background(fillTint), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(iconBox()).Style(style.Width(16), style.Height(16), style.TextColor(palOnSurfaceVariant))
 					})
 					if s.debug.On {
@@ -1517,170 +1522,219 @@ func (s *Shell) itemList(col Collection, kind string) {
 			}
 		}
 	}
-	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		for _, g := range groups {
-			if g.Label != "" {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(10, 0, 2, 0)).Children(func() {
-					ui.Text(g.Label).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent))
-					ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
+			grp := g
+			if grp.Label != "" {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(8, 4, 2, 4)).Children(func() {
+					ui.Text(grp.Label).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(palPrimary))
 				})
 			}
-			for ii, it := range g.Items {
-				ui.Dynamic(func() {
-					rowKey := col.ID + "#" + itoa(it.Index)
-					// 乐观移除：移除写盘但重载未完的行当帧隐藏；写入失败由回滚标记立刻恢复。
-					if s.isOptimisticallyRemoved(col.ID, it.Index) {
-						return
+			// 仅订阅 optimistic.rev 过滤乐观移除项；展开与选中通过外层样式
+			// 绑定就地驱动圆角弹簧形变，绝不因重建整组而打断动画。
+			ui.Dynamic(func() {
+				var visible []Item
+				for _, it := range grp.Items {
+					if !s.isOptimisticallyRemoved(col.ID, it.Index) {
+						visible = append(visible, it)
 					}
-					hov := s.config.hoverFlag(rowKey)
-					rowAttrs := []style.Attr{style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(8, 12), style.Radius(controlRadius), style.Hover(style.Background(style.Palette.SurfaceHover))}
-					// 跨页跳转的目标行叠主题色块：视线在页面切换后有明确落点。
-					if s.isHighlighted(rowKey) {
-						rowAttrs = append(rowAttrs, style.Background(palPrimaryContainer))
-					}
-					itemRow := ui.Row().Style(rowAttrs...)
-					itemRow.OnHover(func(in bool) { hov.Set(in) })
-					itemRow.Children(func() {
-						// 服务行首是常驻多选框：勾选后底部的批量条浮现，
-						// 支持批量移除与批量聚类。装配残余视图（无 define）
-						// 的条目不可移动，框禁用。
-						if isServiceKind(kind) {
-							selectable := col.Define != ""
-							checked := s.config.rowCheck(rowKey)
-							cb := ui.Checkbox(checked, "").Disabled(!selectable).OnChange(func() {
-								s.setRowSelected(rowKey, checked.Peek())
-							})
-							if !selectable {
-								cb.Tooltip(locales.DomainSelectUnmovable())
+				}
+				if len(visible) == 0 {
+					return
+				}
+				ui.Column().Style(style.Width(style.Fill), style.Gap(segGap)).Children(func() {
+					for ii, item := range visible {
+						it := item
+						first := ii == 0
+						last := ii == len(visible)-1
+						rowKey := col.ID + "#" + itoa(it.Index)
+						hov := s.config.hoverFlag(rowKey)
+						ui.Column().Style(style.Dynamic(func() style.Attr {
+							_ = s.config.rev.Get()
+							expanded := isServiceKind(kind) && s.config.expandedService == rowKey
+							selected := s.config.selected.Get()[rowKey]
+							bg := fillCard()
+							if s.isHighlighted(rowKey) {
+								bg = palPrimaryContainer()
 							}
-						}
-						// 注释切换开关已退役：配置文件是程序的序列化格式，
-						// 注释残骸是数据垃圾；停用服务的语义就是移除。
-						// 存量被注释的条目仍以「已停用」徽章展示。
-						if col.Kind == "alist" {
-							ui.Column().Style(style.Width(220), style.NoShrink(true)).Children(func() {
-								ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-									ui.Text(it.Text).Style(style.SingleLine(true))
-									s.itemDocIndicator(col, it, hov)
-								})
-							})
-						} else if col.Kind == "strings" {
-							// 字符串清单条目双击进入行内编辑，Enter 提交写回、
-							// Escape 放弃；上下箭头在同一清单内搬移顺序
-							// （内核参数的顺序是有语义的）。平时是普通文本，
-							// 单击不进入编辑。
-							inputKey := col.ID + "#ci" + itoa(it.Index)
-							editing := s.config.editFlag(inputKey + "#editing")
-							draft := s.config.draftValue(inputKey, it.Text)
-							ui.Show(func() bool { return !editing.Get() }, func() {
-								ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-									ui.Row().Style(style.Width(style.Fill), style.MinHeight(4), style.Align(style.Center), style.Gap(4)).OnPointer(func(ev ui.PointerEvent) {
-										if ev.Kind != ui.PointerPress || ev.Clicks != 2 {
-											return
-										}
-										draft.Set(it.Text)
-										editing.Set(true)
-									}).Children(func() {
-										ui.Text(it.Text)
-										s.itemDocIndicator(col, it, hov)
+							rad := segRadius(first, last)
+							if expanded || selected {
+								rad = style.Radius(tileRadius)
+							}
+							return style.Of(
+								style.Width(style.Fill),
+								style.Background(bg),
+								rad,
+								style.Overflow(style.Clip),
+								ui.Animate(trSegment),
+							)
+						})).Children(func() {
+							itemRow := ui.Row().Style(
+								style.Width(style.Fill),
+								style.MinHeight(48),
+								style.Align(style.Center),
+								style.Gap(10),
+								style.Padding(10, 16),
+								style.Hover(style.Background(style.Palette.SurfaceHover)),
+								ui.Animate(trEffect),
+							)
+							itemRow.OnHover(func(in bool) { hov.Set(in) })
+							itemRow.Children(func() {
+								// 服务行首是常驻多选框：勾选后底部的批量条浮现，
+								// 支持批量移除与批量聚类。装配残余视图（无 define）
+								// 的条目不可移动，框禁用。
+								if isServiceKind(kind) {
+									selectable := col.Define != ""
+									checked := s.config.rowCheck(rowKey)
+									cb := ui.Checkbox(checked, "").Disabled(!selectable).OnChange(func() {
+										s.setRowSelected(rowKey, checked.Peek())
 									})
-									if it.Note != "" {
-										ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+									if !selectable {
+										cb.Tooltip(locales.DomainSelectUnmovable())
 									}
-								})
+								}
+								if col.Kind == "alist" {
+									ui.Column().Style(style.Width(220), style.NoShrink(true)).Children(func() {
+										ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+											ui.Text(it.Text).Style(style.SingleLine(true))
+											s.itemDocIndicator(col, it, hov)
+										})
+									})
+								} else if col.Kind == "strings" {
+									inputKey := col.ID + "#ci" + itoa(it.Index)
+									editing := s.config.editFlag(inputKey + "#editing")
+									draft := s.config.draftValue(inputKey, it.Text)
+									ui.Show(func() bool { return !editing.Get() }, func() {
+										ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+											ui.Row().Style(style.Width(style.Fill), style.MinHeight(4), style.Align(style.Center), style.Gap(4)).OnPointer(func(ev ui.PointerEvent) {
+												if ev.Kind != ui.PointerPress || ev.Clicks != 2 {
+													return
+												}
+												draft.Set(it.Text)
+												editing.Set(true)
+											}).Children(func() {
+												ui.Text(it.Text)
+												s.itemDocIndicator(col, it, hov)
+											})
+											if it.Note != "" {
+												ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+											}
+										})
+									}, func() {
+										ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+											base := valueInput(draft)
+											input := base.Style(style.FontSize(13))
+											base.OnSubmit(func() {
+												editing.Set(false)
+												s.commitCollectionItem(col.ID, it.Index, inputKey)
+											})
+											base.OnKey(func(ev ui.KeyEvent) bool {
+												if ev.Key != ui.KeyEscape {
+													return false
+												}
+												draft.Set(it.Text)
+												editing.Set(false)
+												return true
+											})
+											editFrame(input)
+											if it.Note != "" {
+												ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+											}
+										})
+									})
+									textButton("↑").OnClick(func() {
+										s.moveCollectionItem(col.ID, it.Index, it.Index-1)
+									})
+									textButton("↓").OnClick(func() {
+										s.moveCollectionItem(col.ID, it.Index, it.Index+1)
+									})
+								} else {
+									ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+										ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+											ui.Text(it.Text)
+											s.itemDocIndicator(col, it, hov)
+										})
+										if it.Note != "" {
+											ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+										}
+									})
+								}
+								if col.Kind == "alist" {
+									s.alistValueEditor(col, it)
+								}
+								if !it.On && isServiceKind(kind) {
+									chip(locales.ItemDisabled(), "warn")
+								}
+								if isServiceKind(kind) {
+									svcName := it.Text
+									iconTextButton(iconBook, "文档", func() {
+										s.openDocSymbol(svcName, true)
+									})
+								}
+								if isServiceKind(kind) && it.HasFields {
+									ui.Button(locales.ActionConfigure()).Style(
+										style.Padding(6, 14),
+										style.MinHeight(32),
+										style.Radius(buttonPillRadius),
+										style.Background(func() style.Color {
+											_ = s.config.rev.Get()
+											if s.config.expandedService == rowKey {
+												return palPrimaryContainer()
+											}
+											return palSecondaryContainer()
+										}),
+										style.TextColor(func() style.Color {
+											_ = s.config.rev.Get()
+											if s.config.expandedService == rowKey {
+												return palOnPrimaryContainer()
+											}
+											return palOnSecondaryContainer()
+										}),
+										style.BorderWidth(0),
+										style.BorderColor(style.Transparent),
+										style.Hover(style.Background(style.Palette.SurfaceHover)),
+										style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+										ui.Animate(trButton),
+									).OnClick(func() {
+										if s.config.expandedService == rowKey {
+											s.config.expandedService = ""
+										} else {
+											s.config.expandedService = rowKey
+											s.config.serviceErr.Set("")
+										}
+										s.config.touch()
+									})
+								}
+								if kind == "packages" {
+									textButton(locales.ActionDetails()).OnClick(func() {
+										if s.config.expandedService == rowKey {
+											s.config.expandedService = ""
+										} else {
+											s.config.expandedService = rowKey
+										}
+										s.config.touch()
+									})
+								}
+								if col.Kind != "alist" {
+									dangerTextButton(locales.ActionRemove()).OnClick(func() {
+										s.removeItem(col.ID, it.Index)
+									})
+								}
+							})
+							ui.Show(func() bool {
+								_ = s.config.rev.Get()
+								return isServiceKind(kind) && s.config.expandedService == rowKey
 							}, func() {
-								ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-									base := ui.TextInput(draft)
-									input := base.Style(style.FontSize(13))
-									base.OnSubmit(func() {
-										editing.Set(false)
-										s.commitCollectionItem(col.ID, it.Index, inputKey)
-									})
-									base.OnKey(func(ev ui.KeyEvent) bool {
-										if ev.Key != ui.KeyEscape {
-											return false
-										}
-										draft.Set(it.Text)
-										editing.Set(false)
-										return true
-									})
-									editFrame(input)
-									if it.Note != "" {
-										ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-									}
-								})
+								s.serviceExpansion(col, it)
 							})
-							textButton("↑").OnClick(func() {
-								s.moveCollectionItem(col.ID, it.Index, it.Index-1)
-							})
-							textButton("↓").OnClick(func() {
-								s.moveCollectionItem(col.ID, it.Index, it.Index+1)
-							})
-						} else {
-							ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-								ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-									ui.Text(it.Text)
-									s.itemDocIndicator(col, it, hov)
-								})
-								if it.Note != "" {
-									ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-								}
-							})
-						}
-						if col.Kind == "alist" {
-							s.alistValueEditor(col, it)
-						}
-						if !it.On && isServiceKind(kind) {
-							chip(locales.ItemDisabled(), "warn")
-						}
-						if isServiceKind(kind) {
-							svcName := it.Text
-							iconTextButton(iconBook, "文档", func() {
-								s.openDocSymbol(svcName, true)
-							})
-						}
-						if isServiceKind(kind) && it.HasFields {
-							tonalButton(locales.ActionConfigure()).OnClick(func() {
-								if s.config.expandedService == rowKey {
-									s.config.expandedService = ""
-								} else {
-									s.config.expandedService = rowKey
-									s.config.serviceErr.Set("")
-								}
-								s.config.touch()
-							})
-						}
-						if kind == "packages" {
-							textButton(locales.ActionDetails()).OnClick(func() {
-								if s.config.expandedService == rowKey {
-									s.config.expandedService = ""
-								} else {
-									s.config.expandedService = rowKey
-								}
-								s.config.touch()
-							})
-						}
-						if col.Kind != "alist" {
-							dangerTextButton(locales.ActionRemove()).OnClick(func() {
-								s.removeItem(col.ID, it.Index)
-							})
-						}
-					})
-					ui.Show(func() bool {
-						_ = s.config.rev.Get()
-						return isServiceKind(kind) && s.config.expandedService == rowKey
-					}, func() {
-						s.serviceExpansion(col, it)
-					})
-					if ii < len(g.Items)-1 {
-						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
+						})
 					}
 				})
-			}
+			})
 		}
 		if len(domainItems) > 0 {
 			foldKey := col.ID + "#domainfold"
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(10, 0, 2, 0)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 4, 2, 4)).Children(func() {
 				label := locales.DomainFoldTitle(itoa(len(domainItems)))
 				textButton(label).OnClick(func() {
 					if s.config.domainFold == nil {
@@ -1689,28 +1743,30 @@ func (s *Shell) itemList(col Collection, kind string) {
 					s.config.domainFold[foldKey] = !s.config.domainFold[foldKey]
 					s.config.touch()
 				})
-				ui.Box().Style(style.Grow(1), style.Height(1), style.Background(style.Palette.Border))
 			})
 			ui.Show(func() bool {
 				_ = s.config.rev.Get()
 				return s.config.domainFold[foldKey]
 			}, func() {
-				for _, it := range domainItems {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(4, 0, 4, 14)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-							ui.Text(it.Text).Style(style.TextColor(style.Palette.TextMuted))
-							if it.Note != "" {
-								ui.Text(it.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				ui.Column().Style(style.Width(style.Fill), style.Gap(segGap), style.Radius(cardRadius), style.Overflow(style.Clip), expandMotion()).Children(func() {
+					for i, it := range domainItems {
+						item := it
+						listRow(i == len(domainItems)-1, func() {
+							ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+								ui.Text(item.Text).Style(style.TextColor(style.Palette.TextMuted))
+								if item.Note != "" {
+									ui.Text(item.Note).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+								}
+							})
+							target, label, ok := serviceDomainPage(item.Domain)
+							if ok {
+								textButton(locales.DomainFoldOpen(label)).OnClick(func() {
+									s.router.Push(target)
+								})
 							}
 						})
-						target, label, ok := serviceDomainPage(it.Domain)
-						if ok {
-							textButton(locales.DomainFoldOpen(label)).OnClick(func() {
-								s.router.Push(target)
-							})
-						}
-					})
-				}
+					}
+				})
 			})
 		}
 		for _, ms := range col.MachineSlices {
@@ -1775,77 +1831,79 @@ func (s *Shell) serviceExpansion(col Collection, it Item) {
 		fields = s.src.ServiceFields(col.ID, it.Index)
 		raw = s.src.ServiceConfigSource(col.ID, it.Index)
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Padding(2, 16, 8, 16), style.Gap(6)).Children(func() {
-		ui.Show(func() bool { return s.config.serviceErr.Get() != "" }, func() {
-			ui.Text(func() string { return s.config.serviceErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-		})
-		// 展开区的内容按数据取：配置项、字段与原文都来自数据源，
-		// 形态在挂载时定下，不随界面状态变化。
-		isShepherd := strings.Contains(it.Note, "shepherd")
-		switch serviceExpansionKindOf(cfg != nil, len(fields), raw) {
-		case serviceExpansionConfig:
-			s.serviceConfigExtendedEditor(col, it, cfg)
-			s.serviceContextStrip(col, it, false)
-		case serviceExpansionFields:
-			if it.Bare {
-				ui.Text(locales.ServiceDefaultsHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
-			}
-			// 渐进式披露：非裸条目且已自定义与默认值并存、总数超过 6 个时，
-			// 默认只列已自定义的参数，一条紧凑切换条随时放出全部默认项；
-			// 参数少或全默认全自定义时直接全量显示，不多加一层操作。
-			setCount := 0
-			for _, f := range fields {
-				if f.IsSet {
-					setCount++
+	ui.Column().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, 12, 12, 12), expandMotion()).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Radius(wellRadius), style.Background(fillCanvas), style.Gap(6)).Children(func() {
+			ui.Show(func() bool { return s.config.serviceErr.Get() != "" }, func() {
+				ui.Text(func() string { return s.config.serviceErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			})
+			// 展开区的内容按数据取：配置项、字段与原文都来自数据源，
+			// 形态在挂载时定下，不随界面状态变化。
+			isShepherd := strings.Contains(it.Note, "shepherd")
+			switch serviceExpansionKindOf(cfg != nil, len(fields), raw) {
+			case serviceExpansionConfig:
+				s.serviceConfigExtendedEditor(col, it, cfg)
+				s.serviceContextStrip(col, it, false)
+			case serviceExpansionFields:
+				if it.Bare {
+					ui.Text(locales.ServiceDefaultsHint()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				}
-			}
-			filterable := !it.Bare && len(fields) > 6 && setCount > 0 && setCount < len(fields)
-			ui.Dynamic(func() {
-				show := fields
-				if filterable {
-					showAll := s.config.showAllFields(col.ID + "#" + itoa(it.Index))
-					all := showAll.Get()
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(0, 0, 6, 0)).Children(func() {
-						// 两枚状态胶囊互为开关：点亮的表示当前视图，另一枚可点切过去。
-						ui.Show(func() bool { return !showAll.Get() }, func() {
-							clickableChip("已自定义 ("+itoa(setCount)+")", "accent", func() {})
-						}, func() {
-							clickableChip("已自定义 ("+itoa(setCount)+")", "", func() {
-								showAll.Set(false)
-							})
-						})
-						ui.Show(func() bool { return showAll.Get() }, func() {
-							clickableChip("全部参数 ("+itoa(len(fields))+")", "accent", func() {})
-						}, func() {
-							clickableChip("全部参数 ("+itoa(len(fields))+")", "", func() {
-								showAll.Set(true)
-							})
-						})
-						ui.Row().Style(style.Grow(1))
-						ui.Text("未修改的参数沿用 Guix 默认值").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-					})
-					if !all {
-						shown := make([]Field, 0, setCount)
-						for _, f := range fields {
-							if f.IsSet {
-								shown = append(shown, f)
-							}
-						}
-						show = shown
+				// 渐进式披露：非裸条目且已自定义与默认值并存、总数超过 6 个时，
+				// 默认只列已自定义的参数，一条紧凑切换条随时放出全部默认项；
+				// 参数少或全默认全自定义时直接全量显示，不多加一层操作。
+				setCount := 0
+				for _, f := range fields {
+					if f.IsSet {
+						setCount++
 					}
 				}
-				s.prefFieldGroups(show, func(f Field) {
-					s.fieldEditor(f)
+				filterable := !it.Bare && len(fields) > 6 && setCount > 0 && setCount < len(fields)
+				ui.Dynamic(func() {
+					show := fields
+					if filterable {
+						showAll := s.config.showAllFields(col.ID + "#" + itoa(it.Index))
+						all := showAll.Get()
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(0, 0, 6, 0)).Children(func() {
+							// 两枚状态胶囊互为开关：点亮的表示当前视图，另一枚可点切过去。
+							ui.Show(func() bool { return !showAll.Get() }, func() {
+								clickableChip("已自定义 ("+itoa(setCount)+")", "accent", func() {})
+							}, func() {
+								clickableChip("已自定义 ("+itoa(setCount)+")", "", func() {
+									showAll.Set(false)
+								})
+							})
+							ui.Show(func() bool { return showAll.Get() }, func() {
+								clickableChip("全部参数 ("+itoa(len(fields))+")", "accent", func() {})
+							}, func() {
+								clickableChip("全部参数 ("+itoa(len(fields))+")", "", func() {
+									showAll.Set(true)
+								})
+							})
+							ui.Row().Style(style.Grow(1))
+							ui.Text("未修改的参数沿用 Guix 默认值").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+						})
+						if !all {
+							shown := make([]Field, 0, setCount)
+							for _, f := range fields {
+								if f.IsSet {
+									shown = append(shown, f)
+								}
+							}
+							show = shown
+						}
+					}
+					s.prefFieldGroups(show, func(f Field) {
+						s.fieldEditor(f)
+					})
 				})
-			})
-			s.serviceContextStrip(col, it, isShepherd)
-		case serviceExpansionUnparsed:
-			s.serviceRawConfigEntry(col, it, locales.ServiceConfigUnparsed(), raw)
-			s.serviceContextStrip(col, it, false)
-		default:
-			s.serviceRawConfigEntry(col, it, locales.ServiceSchemaMissing(), "")
-			s.serviceContextStrip(col, it, false)
-		}
+				s.serviceContextStrip(col, it, isShepherd)
+			case serviceExpansionUnparsed:
+				s.serviceRawConfigEntry(col, it, locales.ServiceConfigUnparsed(), raw)
+				s.serviceContextStrip(col, it, false)
+			default:
+				s.serviceRawConfigEntry(col, it, locales.ServiceSchemaMissing(), "")
+				s.serviceContextStrip(col, it, false)
+			}
+		})
 	})
 }
 
@@ -1887,7 +1945,7 @@ func (s *Shell) fileMapEditor(col Collection, it Item, cfg *ServiceConfig) {
 			prefRow(false, itoa(ei+1), "", func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					draft := s.config.draftValue(rowKey, entry.Key)
-					input := ui.TextInput(draft)
+					input := valueInput(draft)
 					input.Style(style.Width(200), style.NoShrink(true))
 					input.OnSubmit(func() {
 						if v := draft.Peek(); v != entry.Key {
@@ -2004,24 +2062,11 @@ func (s *Shell) serviceRawConfigEntry(col Collection, it Item, message, raw stri
 	}
 }
 
-func domainSubtitle(group string) string {
-	switch group {
-	case "system":
-		return "配置主机名、时区、语言、内核参数、文件系统与核心系统服务。"
-	case "network":
-		return "管理网络连接、SSH、DNS、防火墙与其他网络服务。"
-	case "desktop":
-		return "管理桌面会话、显示管理器、音频与字体等桌面服务。"
-	default:
-		return ""
-	}
-}
-
 // pageFields: scalar preference rows and domain services for a group.
 func (s *Shell) pageFields(group string) {
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(domainLabel(group), domainSubtitle(group), func() {
+			pageHeader(domainLabel(group), "", func() {
 				iconTextButton(iconBook, "配置手册", func() {
 					s.openDocForCurrentRoute(true)
 				})
@@ -2045,7 +2090,7 @@ func (s *Shell) pageFields(group string) {
 				}
 				return true
 			}, func() {
-				emptyStateAction(iconConfig(), locales.NoFields(), locales.NoFieldsHint(), "前往服务页添加", func() {
+				emptyStateAction(iconConfig(), locales.NoFields(), "", "前往服务页添加", func() {
 					s.navigateTo("/config/services")
 				}, "查看官方手册", func() {
 					s.openDocForCurrentRoute(true)
@@ -2110,7 +2155,7 @@ func (s *Shell) pageFields(group string) {
 					s.collectionCard(*filtered, "services-domain")
 				}
 				if len(s.src.Fields(group)) == 0 && shown == 0 {
-					emptyStateAction(iconConfig(), locales.NoFields(), locales.NoFieldsHint(), "前往服务页添加", func() {
+					emptyStateAction(iconConfig(), locales.NoFields(), "", "前往服务页添加", func() {
 						s.navigateTo("/config/services")
 					}, "查看官方手册", func() {
 						s.openDocForCurrentRoute(true)
@@ -2231,7 +2276,7 @@ func (s *Shell) fieldControl(f Field) {
 		v := s.config.draftValue("pfenum#"+fieldKey(f), f.Value)
 		switch {
 		case len(f.Options) == 0:
-			input := ui.TextInput(v)
+			input := valueInput(v)
 			input.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable)
 			input.OnSubmit(func() {
 				if x := v.Peek(); x != f.Value {
@@ -2240,13 +2285,13 @@ func (s *Shell) fieldControl(f Field) {
 			})
 		case len(f.Options) > 20:
 			// 时区这类长清单用可搜索输入，Select 无法承载几百项。
-			ui.Autocomplete(v, f.Options).Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable).OnChange(func() {
+			ui.Autocomplete(v, f.Options).Style(inputLook(), style.Width(style.Fill), style.Grow(1), style.MinWidth(0)).Disabled(!editable).OnChange(func() {
 				if x := v.Peek(); x != f.Value {
 					commit(x)
 				}
 			})
 		default:
-			ui.Select(v, f.Options).Disabled(!editable).OnChange(func() {
+			valueSelect(v, f.Options).Disabled(!editable).OnChange(func() {
 				commit(v.Peek())
 			})
 		}
@@ -2462,7 +2507,7 @@ func (s *Shell) forkexecArgvEditor(f Field) {
 				if arg.Editable {
 					key := f.ID + "#argv" + itoa(i)
 					draft := s.config.draftValue(key, arg.Text)
-					input := ui.TextInput(draft)
+					input := valueInput(draft)
 					input.Style(style.Width(style.Fill))
 					input.OnSubmit(func() {
 						if v := draft.Peek(); v != arg.Text {
@@ -2487,7 +2532,7 @@ func (s *Shell) forkexecArgvEditor(f Field) {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			key := f.ID + "#argvadd"
 			draft := s.config.draftValue(key, "")
-			input := ui.TextInput(draft)
+			input := valueInput(draft)
 			input.Placeholder(locales.ForkexecArgAdd())
 			input.Style(style.Width(style.Fill))
 			input.OnSubmit(func() {
@@ -2578,9 +2623,9 @@ func (s *Shell) stringListEditor(f Field, commit func(string)) {
 			// 增删对象与值本身的对应关系一目了然（DESIGN.md 偏好行）。
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 				for i, item := range items {
-					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(999), style.Background(palSurfaceContainerHigh), style.MaxWidth(420)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.Padding(3, 4, 4, 10), style.Radius(pillRadius), style.Background(fillWell), style.MaxWidth(420)).Children(func() {
 						ui.Text(item).Style(style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"))
-						ui.ButtonBase().Style(style.Padding(2, 6), style.Radius(999)).Children(func() {
+						ui.ButtonBase().Style(style.Padding(2, 6), style.Radius(pillRadius)).Children(func() {
 							ui.Text("×").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						}).OnClick(func() {
 							rest := append(append([]string{}, items[:i]...), items[i+1:]...)
@@ -2595,9 +2640,9 @@ func (s *Shell) stringListEditor(f Field, commit func(string)) {
 			if len(f.Options) > 0 {
 				ac := ui.Autocomplete(draft, f.Options)
 				ac.Placeholder(locales.ListAddPlaceholder())
-				ac.Style(style.Grow(1), style.MinWidth(0))
+				ac.Style(inputLook(), style.Grow(1), style.MinWidth(0))
 			} else {
-				ti := ui.TextInput(draft)
+				ti := valueInput(draft)
 				ti.Placeholder(locales.ListAddPlaceholder())
 				ti.Style(style.Grow(1), style.MinWidth(0))
 			}
@@ -2790,7 +2835,7 @@ func (s *Shell) pageSection(id string) {
 				}
 				s.sectionAssetsPanel(id)
 				if len(fields) == 0 && len(collections) == 0 {
-					emptyStateAction(iconConfig(), locales.NoFields(), locales.NoFieldsHint(), "前往服务页添加", func() {
+					emptyStateAction(iconConfig(), locales.NoFields(), "", "前往服务页添加", func() {
 						s.navigateTo("/config/services")
 					}, "查看官方手册", func() {
 						s.openDocForCurrentRoute(true)
@@ -2845,7 +2890,7 @@ func (s *Shell) appendEditor(f Field) {
 						// 加引号，与 listInsert 同一约定。
 						key := f.ID + "#a" + itoa(ai) + "#i" + itoa(ii)
 						draft := s.config.draftValue(key, item)
-						base := ui.TextInput(draft)
+						base := valueInput(draft)
 						input := base.Style(style.Grow(1), style.MinWidth(0), style.FontSize(13))
 						base.OnSubmit(func() {
 							v := strings.TrimSpace(draft.Peek())
@@ -2877,7 +2922,7 @@ func (s *Shell) appendEditor(f Field) {
 				}
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					draft := s.config.draftValue(f.ID+"#a"+itoa(ai), "")
-					ui.TextInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
+					valueInput(draft).Placeholder(locales.ListAddPlaceholder()).Style(style.Width(style.Fill))
 					tonalButton(locales.ActionAdd()).Disabled(func() bool { return strings.TrimSpace(draft.Get()) == "" }).OnClick(func() {
 						item := strings.TrimSpace(draft.Peek())
 						if item == "" {
@@ -2895,11 +2940,22 @@ func (s *Shell) appendEditor(f Field) {
 // sortMenuButton 是集合头部的排序入口：弹出菜单选排序方式与方向，
 // 选择立即写回。排序只在组内进行，横幅钉住边界不动。
 func (s *Shell) sortMenuButton(col Collection) {
-	btn := ui.Button(locales.ActionSort())
+	btn := ui.Button(locales.ActionSort()).Style(
+		style.Padding(6, 14),
+		style.Radius(buttonPillRadius),
+		style.Background(palSecondaryContainer),
+		style.TextColor(palOnSecondaryContainer),
+		style.BorderWidth(0),
+		style.BorderColor(style.Transparent),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+		ui.Animate(trButton),
+	)
 	btn.Children(func() {
 		ui.Icon(iconChevron()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	})
 	btn.PopoverMenuButton(func(m *ui.Menu) {
+		styleMenu(m)
 		a := s.act()
 		if a == nil {
 			return
@@ -2961,8 +3017,7 @@ func (s *Shell) itemDocDialog() {
 	ui.DialogBase(s.config.itemDocOpen, func(backdrop, panel ui.Element) {
 		// 对话框每次打开重建内容：正在编辑的条目键在打开时读。
 		key := s.config.itemDocKey
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 560)
 		ui.Text(locales.ItemDocTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		commentEditor(s.config.itemDocDraft, func() {
 			s.commitItemDoc(key)
@@ -3073,7 +3128,7 @@ func (s *Shell) pageFiles() {
 		s.syncGitWorkspace()
 	})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, pagePadding, pagePadding), style.Gap(cardGap)).Children(func() {
-		pageHeader(locales.NavFiles(), "查看仓库源码、管理 Git 变更与检查待应用配置差异。", func() {
+		pageHeader(locales.NavFiles(), "", func() {
 			textButton(locales.ActionRefresh()).OnClick(func() {
 				s.src.RefreshFiles()
 				s.refresh()
@@ -3083,14 +3138,13 @@ func (s *Shell) pageFiles() {
 			ui.Column().Style(
 				style.Width(style.Fill),
 				style.Height(style.Fill),
-				style.Padding(12),
+				style.Padding(14, 12, 18, 12),
 				style.Gap(8),
-				style.Background(palSurfaceContainer),
-				style.BorderWidth(1),
-				style.BorderColor(palOutlineVariant),
+				style.Background(fillCard),
 				style.Radius(cardRadius),
+				style.Overflow(style.Clip),
 			).Children(func() {
-				ti := ui.TextInput(s.config.fileQuery)
+				ti := valueInput(s.config.fileQuery)
 				ti.Placeholder("筛选仓库文件与脚本…")
 				ti.Style(style.Width(style.Fill))
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -3102,13 +3156,7 @@ func (s *Shell) pageFiles() {
 				}, func() {
 					desc(locales.StatusNoRepo())
 				})
-				// 变更清单在上，文件列表在下。文件列表是虚拟化的：
-				// 仓库文件数以千计，急切渲染（ScrollView 里逐行
-				// ButtonBase）会把整页卡死——每个控件都要布局、绘制
-				// 并进无障碍树；ui.List 只构建可视行。变更清单是
-				// 用户的工作集，量小，封顶高度内急切渲染即可。
-				// 提交按钮钉在清单区底部不随清单滚动：变更一多按钮
-				// 就被顶出视野，最常用的动作必须恒定可达。
+				// 变更清单在上，文件树在下；各自有独立圆角底与留白，无需水平分割线。
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
 					root := s.src.Overview().RepoPath
@@ -3116,13 +3164,19 @@ func (s *Shell) pageFiles() {
 						return
 					}
 					ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(200)).Children(func() {
-						ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
 							s.gitChangesList(root)
 						})
 					})
-					ui.Divider()
 					s.gitCommitBar(root)
-					ui.Divider()
+				})
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(6, 6, 0, 6)).Children(func() {
+					ui.Text("仓库文件").Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(palOnSurfaceVariant))
+					ui.Text(func() string {
+						_ = s.srcRev.Get()
+						_ = s.config.rev.Get()
+						return fmtInt(len(s.browsableFiles()))
+					}).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
 				})
 				ui.List(func() []fileTreeRow {
 					_ = s.srcRev.Get()
@@ -3146,77 +3200,92 @@ func (s *Shell) pageFiles() {
 				}, func(row fileTreeRow, r ui.ListRow) {
 					s.fileTreeRowContent(row)
 				}).RowLabel(func(row fileTreeRow) string { return row.path }).
-					Style(style.Width(style.Fill), style.Grow(1))
+					Style(style.Width(style.Fill), style.Grow(1), style.Padding(0, 2, 8, 0))
 			})
 		}, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(cardGap)).Children(func() {
-				ui.Dynamic(func() {
+				ui.For(func() []string {
 					_ = s.srcRev.Get()
+					_ = s.git.rev.Get()
 					_ = s.config.rev.Get()
-					editing := s.peek.fileEditing.Get()
 					if s.git.selectedPath != "" {
-						cardFill("", "", func() { s.gitDiffPane(s.git.root) })
-						return
+						return []string{"diff:" + s.git.selectedPath}
 					}
-					if s.config.codePath == "" {
-						s.filesDefaultView()
-						return
+					if s.config.codePath != "" {
+						return []string{"file:" + s.config.codePath}
 					}
-					curPath := s.config.codePath
-					cardFill(curPath, "", func() {
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-							if s.peek.fileExec {
-								chip("+x 可执行", "ok")
+					return []string{"summary"}
+				}, func(k string) string { return k }, func(_ string) {
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Gap(cardGap), fadeMotion()).Children(func() {
+						ui.Dynamic(func() {
+							_ = s.srcRev.Get()
+							_ = s.config.rev.Get()
+							editing := s.peek.fileEditing.Get()
+							if s.git.selectedPath != "" {
+								cardFill("", "", func() { s.gitDiffPane(s.git.root) })
+								return
 							}
-							if len(s.config.fileDefines) > 0 {
-								ui.Select(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1)).OnChange(func() {
-									s.scrollToSelectedDefine(s.config.fileDefine.Peek())
-								})
-								ui.Dynamic(func() {
-									if loc, ok := s.selectedDefineLocation(s.config.fileDefine.Get()); ok && loc.Line > 0 {
-										lineText := "L" + itoa(loc.Line)
-										if loc.EndLine > loc.Line {
-											lineText += "–" + itoa(loc.EndLine)
+							if s.config.codePath == "" {
+								s.filesDefaultView()
+								return
+							}
+							curPath := s.config.codePath
+							cardFill(curPath, "", func() {
+								ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+									if s.peek.fileExec {
+										chip("+x 可执行", "ok")
+									}
+									if len(s.config.fileDefines) > 0 {
+										valueSelect(s.config.fileDefine, s.config.fileDefines).Style(style.Grow(1)).OnChange(func() {
+											s.scrollToSelectedDefine(s.config.fileDefine.Peek())
+										})
+										ui.Dynamic(func() {
+											if loc, ok := s.selectedDefineLocation(s.config.fileDefine.Get()); ok && loc.Line > 0 {
+												lineText := "L" + itoa(loc.Line)
+												if loc.EndLine > loc.Line {
+													lineText += "–" + itoa(loc.EndLine)
+												}
+												chip(lineText, "")
+											}
+										})
+										iconTextButton(iconCode, locales.ActionEditSnippet(), func() {
+											s.openSnippet(curPath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
+										})
+									} else {
+										ui.Row().Style(style.Grow(1))
+									}
+									if s.gitEntryForPath(curPath) != nil {
+										textButton("查看 Diff").OnClick(func() {
+											if e := s.gitEntryForPath(curPath); e != nil {
+												s.peek.fileEditing.Set(false)
+												s.peek.fileErr.Set("")
+												s.selectGitChange(s.src.GitState().Root, *e, false)
+											}
+										})
+									}
+									if s.adv() != nil {
+										if editing {
+											textButton("退出编辑").OnClick(func() {
+												s.toggleFileEditMode()
+											})
+											filledButton("保存 (Ctrl+S)").OnClick(func() {
+												s.saveCurrentRepoFile()
+											})
+										} else {
+											tonalButton("编辑文件").OnClick(func() {
+												s.toggleFileEditMode()
+											})
 										}
-										chip(lineText, "")
 									}
 								})
-								iconTextButton(iconCode, locales.ActionEditSnippet(), func() {
-									s.openSnippet(curPath+"#"+s.config.fileDefine.Get(), s.config.fileDefine.Get())
+								ui.Show(func() bool { return s.peek.fileErr.Get() != "" }, func() {
+									ui.Text(func() string { return s.peek.fileErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 								})
-							} else {
-								ui.Row().Style(style.Grow(1))
-							}
-							if s.gitEntryForPath(curPath) != nil {
-								textButton("查看 Diff").OnClick(func() {
-									if e := s.gitEntryForPath(curPath); e != nil {
-										s.peek.fileEditing.Set(false)
-										s.peek.fileErr.Set("")
-										s.selectGitChange(s.src.GitState().Root, *e, false)
-									}
-								})
-							}
-							if s.adv() != nil {
-								if editing {
-									textButton("退出编辑").OnClick(func() {
-										s.toggleFileEditMode()
-									})
-									filledButton("保存 (Ctrl+S)").OnClick(func() {
-										s.saveCurrentRepoFile()
-									})
-								} else {
-									tonalButton("编辑文件").OnClick(func() {
-										s.toggleFileEditMode()
-									})
+								if s.config.code != nil {
+									editor.View(s.config.code).Style(style.Grow(1), style.Width(style.Fill))
 								}
-							}
+							})
 						})
-						ui.Show(func() bool { return s.peek.fileErr.Get() != "" }, func() {
-							ui.Text(func() string { return s.peek.fileErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
-						})
-						if s.config.code != nil {
-							editor.View(s.config.code).Style(style.Grow(1), style.Width(style.Fill))
-						}
 					})
 				})
 			})
@@ -3318,13 +3387,25 @@ func fileTreeRows(files []string, expanded map[string]bool) []fileTreeRow {
 	return rows
 }
 
-// fileTreeRowContent 画文件树的一行：目录行带展开箭头、点击折叠或展开
-// 子树；文件行点击打开源码，已修改的带 M 徽标，当前打开的高亮。缩进
-// 按层级加在行的内边距上。
+// fileTreeRowContent 画文件树的一行：统一 14px 折叠指示槽 + 15px 类型图标列，
+// 让根目录文件与目录严格对齐；胶囊选中态与悬停动画与侧栏一致。
 func (s *Shell) fileTreeRowContent(row fileTreeRow) {
 	indent := float32(8 + row.depth*14)
 	if row.dir {
-		btn := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.PaddingLeft(indent), style.Radius(controlRadius)).OnClick(func() {
+		isOpen := func() bool {
+			_ = s.config.rev.Get()
+			return s.config.treeExpanded[row.path]
+		}
+		btn := ui.ButtonBase().Style(
+			style.Width(style.Fill),
+			style.MinHeight(30),
+			style.Padding(4, 8),
+			style.PaddingLeft(indent),
+			style.Radius(buttonPillRadius),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
+			ui.Animate(trNav),
+		).OnClick(func() {
 			if s.config.treeExpanded[row.path] {
 				delete(s.config.treeExpanded, row.path)
 			} else {
@@ -3333,13 +3414,37 @@ func (s *Shell) fileTreeRowContent(row fileTreeRow) {
 			s.config.touch()
 		})
 		btn.Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(4)).Children(func() {
-				if s.config.treeExpanded[row.path] {
-					ui.Icon(iconChevron()).Style(style.Width(12), style.Height(12), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
-				} else {
-					ui.Icon(iconChevronRight()).Style(style.Width(12), style.Height(12), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
-				}
-				ui.Text(row.name).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+				ui.Icon(iconChevronRight).Style(
+					style.Width(13),
+					style.Height(13),
+					style.NoShrink(true),
+					style.TextColor(palOnSurfaceVariant),
+					style.Dynamic(func() style.Attr {
+						if isOpen() {
+							return style.Rotate(90)
+						}
+						return style.Rotate(0)
+					}),
+					ui.Animate(trButton),
+				)
+				ui.Icon(func() *ui.SVG {
+					if isOpen() {
+						return iconFolderOpen()
+					}
+					return iconFolder()
+				}).Style(
+					style.Width(15),
+					style.Height(15),
+					style.NoShrink(true),
+					style.TextColor(func() style.Color {
+						if isOpen() {
+							return palPrimary()
+						}
+						return palOnSurfaceVariant()
+					}),
+				)
+				ui.Text(row.name).Style(style.FontSize(13), style.FontWeight(style.Medium), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			})
 		})
 		return
@@ -3347,50 +3452,68 @@ func (s *Shell) fileTreeRowContent(row fileTreeRow) {
 	s.browseRowIndented(row, indent)
 }
 
-// browseRowIndented 是树里的文件行：browseRowContent 的缩进版本。
+func fileTypeIcon(path string) (func() *ui.SVG, func() style.Color) {
+	if strings.HasSuffix(path, ".scm") || strings.HasSuffix(path, ".lock") {
+		return iconCode, palPrimary
+	}
+	return iconFileText, palOnSurfaceVariant
+}
+
+// browseRowIndented 是树里的文件行：带占位 14px 折叠槽与类型图标，与目录图标列齐。
 func (s *Shell) browseRowIndented(row fileTreeRow, indent float32) {
 	path := row.path
 	modified := s.gitEntryForPath(path) != nil
-	btn := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.PaddingLeft(indent), style.Radius(controlRadius)).OnClick(func() {
+	selected := func() bool {
+		_ = s.config.rev.Get()
+		return s.config.codePath == path
+	}
+	fileIcon, iconColor := fileTypeIcon(path)
+	btn := ui.ButtonBase().Style(
+		style.Width(style.Fill),
+		style.MinHeight(30),
+		style.Padding(4, 8),
+		style.PaddingLeft(indent),
+		style.Radius(buttonPillRadius),
+		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
+		style.Dynamic(func() style.Attr {
+			if selected() {
+				return style.Of(
+					style.Background(palSecondaryContainer),
+					style.Hover(style.Background(style.Palette.Selection)),
+				)
+			}
+			return style.Of(
+				style.Background(style.Transparent),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+			)
+		}),
+		ui.Animate(trNav),
+	).OnClick(func() {
 		s.git.selectedPath = ""
 		s.selectSourceFile(path)
 	})
-	btn.Style(style.Background(func() style.Color {
-		_ = s.config.rev.Get()
-		if s.config.codePath == path {
-			return palPrimaryContainer()
-		}
-		return style.Transparent
-	}))
 	btn.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
-			ui.Text(row.name).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-			if modified {
-				chip("M", "warn")
-			}
-		})
-	})
-}
-
-// browseRowContent 画文件浏览行：显示路径与可选 M（已修改）徽标，点击打开源码；
-// 当前打开的文件高亮。虚拟化 List 的行直接用它。
-func (s *Shell) browseRowContent(path string) {
-	modified := s.gitEntryForPath(path) != nil
-	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
-		s.git.selectedPath = ""
-		s.selectSourceFile(path)
-	})
-	row.Style(style.Background(func() style.Color {
-		_ = s.config.rev.Get()
-		if s.config.codePath == path {
-			return palPrimaryContainer()
-		}
-		return style.Transparent
-	}))
-	row.Children(func() {
-		// FillWidth 的 Row 撑满按钮，文字才不会在按钮里居中。
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
-			ui.Text(path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Box().Style(style.Width(13), style.NoShrink(true))
+			ui.Icon(fileIcon).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(func() style.Color {
+				if selected() {
+					return palOnSecondaryContainer()
+				}
+				return iconColor()
+			}))
+			ui.Text(row.name).Style(
+				style.FontSize(13),
+				style.Grow(1),
+				style.MinWidth(0),
+				style.SingleLine(true),
+				style.Ellipsis("…"),
+				style.Dynamic(func() style.Attr {
+					if selected() {
+						return style.Of(style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer))
+					}
+					return style.Of(style.FontWeight(style.Regular), style.TextColor(palOnSurface))
+				}),
+			)
 			if modified {
 				chip("M", "warn")
 			}
@@ -3404,7 +3527,7 @@ func (s *Shell) filesDefaultView() {
 	pending := s.src.Pending()
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
-			card(locales.SectionConfigDiff(), locales.ConfigDiffHint(), func() {
+			card(locales.SectionConfigDiff(), "", func() {
 				s.pendingSemCard(pending.System, locales.LayerName("system"))
 			})
 			if pending.Home.New.Path != "" {
@@ -3425,9 +3548,6 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 	}
 	if !pair.Changed() {
 		ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
-		if bundle.HasLoads([]byte(pair.Old.Text)) {
-			ui.Text("当前世代仅保存入口文件；已修改的模块文件请以左侧「改动」清单为准。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
-		}
 		return
 	}
 	entries := semCacheOf(&s.semCache, layer, pair.Old.Text, pair.New.Text)
@@ -3437,9 +3557,6 @@ func (s *Shell) pendingSemCard(pair deploy.Comparison, layer string) {
 		return
 	}
 	s.semSummaryLines(entries, 12, nil)
-	if bundle.HasLoads([]byte(pair.Old.Text)) {
-		ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请以左侧「改动」清单为准。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
-	}
 }
 
 // locateDefine 通过 CodeLocator 查找仓库里指定顶层 define 的源码位置。

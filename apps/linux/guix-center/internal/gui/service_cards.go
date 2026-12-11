@@ -54,7 +54,7 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 			origKey, origVal := entry.Key, entry.Value
 			prefRow(ei == len(cfg.Entries)-1, itoa(ei+1), "", func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ki := ui.TextInput(keyDraft)
+					ki := valueInput(keyDraft)
 					ki.Placeholder("键名")
 					ki.Style(style.Width(190), style.NoShrink(true))
 					ki.OnSubmit(func() {
@@ -77,7 +77,7 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 							s.openSvcValueSnippet(col.ID, it.Index, pairIdx, origKey, origVal)
 						})
 					} else {
-						vi := ui.TextInput(valDraft)
+						vi := valueInput(valDraft)
 						vi.Placeholder("值")
 						vi.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
 						vi.OnSubmit(func() {
@@ -129,7 +129,7 @@ func (s *Shell) serviceStringsEditor(col Collection, it Item, cfg *ServiceConfig
 						}
 					} else {
 						draft := s.config.draftValue(rowKey, origVal)
-						ti := ui.TextInput(draft)
+						ti := valueInput(draft)
 						ti.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
 						ti.OnSubmit(func() {
 							if v := draft.Peek(); v != origVal {
@@ -173,7 +173,7 @@ func (s *Shell) serviceStringsEditor(col Collection, it Item, cfg *ServiceConfig
 			addDraft.Set("")
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
-			ti := ui.TextInput(addDraft)
+			ti := valueInput(addDraft)
 			ti.Placeholder(placeholder)
 			ti.Style(style.Grow(1), style.MinWidth(0))
 			ti.OnSubmit(submit)
@@ -224,7 +224,7 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 			addDraft.Set("")
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
-			ti := ui.TextInput(addDraft)
+			ti := valueInput(addDraft)
 			ti.Placeholder("输入新的镜像源 URL（https://…）")
 			ti.Style(style.Grow(1), style.MinWidth(0))
 			ti.OnSubmit(submit)
@@ -308,10 +308,10 @@ func (s *Shell) serviceHostsEditor(col Collection, it Item, cfg *ServiceConfig) 
 			nameDraft.Set("")
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
-			ipIn := ui.TextInput(ipDraft)
+			ipIn := valueInput(ipDraft)
 			ipIn.Placeholder("IP（如 127.0.0.1）")
 			ipIn.Style(style.Width(160), style.NoShrink(true))
-			nameIn := ui.TextInput(nameDraft)
+			nameIn := valueInput(nameDraft)
 			nameIn.Placeholder("域名（如 example.local）")
 			nameIn.Style(style.Grow(1), style.MinWidth(0))
 			nameIn.OnSubmit(submit)
@@ -350,7 +350,7 @@ func (s *Shell) serviceSpecialFileEditor(col Collection, it Item, cfg *ServiceCo
 	pathDraft := s.config.draftValue(col.ID+"#svc"+itoa(it.Index)+"#sfpath", sf.Path)
 	prefGroup("特殊文件路径映射", func() {
 		prefRow(false, "目标路径", "按 Enter 写回路径", func() {
-			ti := ui.TextInput(pathDraft)
+			ti := valueInput(pathDraft)
 			ti.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
 			ti.OnSubmit(func() {
 				next := strings.TrimSpace(pathDraft.Peek())
@@ -395,7 +395,7 @@ func (s *Shell) serviceContextStrip(col Collection, it Item, isShepherd bool) {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			if isShepherd {
 				provDraft := s.config.draftValue(col.ID+"#svc"+itoa(it.Index)+"#addshep", "")
-				pi := ui.TextInput(provDraft)
+				pi := valueInput(provDraft)
 				pi.Placeholder("新 shepherd-service 名…")
 				pi.Style(style.Width(180))
 				addRec := func() {
@@ -460,58 +460,54 @@ func (s *Shell) sectionAssetsPanel(id string) {
 	scripts := adv.SectionScripts(id)
 	secrets := adv.SectionSecrets(id)
 	if len(scripts) > 0 {
-		card("关联脚本（Tooling）", "本功能依赖的仓库脚本，点击即可在文件页打开编辑。", func() {
-			prefGroup("", func() {
-				for i, sc := range scripts {
-					script := sc
-					title := pickLangMap(script.Title, script.ID)
-					sub := pickLangMap(script.Doc, script.Path)
-					prefRow(i == len(scripts)-1, title, sub, func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							ui.Text(script.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
-							switch {
-							case !script.Exists:
-								clickableChip("缺失 · 创建", "warn", func() {
-									s.createAndOpenRepoFile(script.Path, true)
-								})
-							case script.Executable:
-								chip("+x", "ok")
-								textButton("打开编辑").OnClick(func() {
-									s.openRepoFileForEdit(script.Path, true)
-								})
-							default:
-								textButton("打开编辑").OnClick(func() {
-									s.openRepoFileForEdit(script.Path, true)
-								})
-							}
-						})
+		listCard("关联脚本（Tooling）", "点击可在文件页编辑", func() {
+			for i, sc := range scripts {
+				script := sc
+				title := pickLangMap(script.Title, script.ID)
+				sub := pickLangMap(script.Doc, script.Path)
+				prefRow(i == len(scripts)-1, title, sub, func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Text(script.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+						switch {
+						case !script.Exists:
+							clickableChip("缺失 · 创建", "warn", func() {
+								s.createAndOpenRepoFile(script.Path, true)
+							})
+						case script.Executable:
+							chip("+x", "ok")
+							textButton("打开编辑").OnClick(func() {
+								s.openRepoFileForEdit(script.Path, true)
+							})
+						default:
+							textButton("打开编辑").OnClick(func() {
+								s.openRepoFileForEdit(script.Path, true)
+							})
+						}
 					})
-				}
-			})
+				})
+			}
 		})
 	}
 	if len(secrets) > 0 {
-		card("密钥与密文材料（Material）", "仅探测文件在位状态，绝不读取私钥明文。", func() {
-			prefGroup("", func() {
-				for i, sec := range secrets {
-					secret := sec
-					title := pickLangMap(secret.Title, secret.ID)
-					sub := pickLangMap(secret.Doc, secret.Path)
-					prefRow(i == len(secrets)-1, title, sub, func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							if secret.Kind != "" {
-								chip(secret.Kind, "")
-							}
-							ui.Text(secret.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
-							if secret.Present {
-								chip("在位", "ok")
-							} else {
-								chip("缺失", "warn")
-							}
-						})
+		listCard("密钥与密文材料（Material）", "仅探测文件是否在位", func() {
+			for i, sec := range secrets {
+				secret := sec
+				title := pickLangMap(secret.Title, secret.ID)
+				sub := pickLangMap(secret.Doc, secret.Path)
+				prefRow(i == len(secrets)-1, title, sub, func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						if secret.Kind != "" {
+							chip(secret.Kind, "")
+						}
+						ui.Text(secret.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+						if secret.Present {
+							chip("在位", "ok")
+						} else {
+							chip("缺失", "warn")
+						}
 					})
-				}
-			})
+				})
+			}
 		})
 	}
 }

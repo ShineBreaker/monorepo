@@ -50,8 +50,7 @@ func (s *Shell) pageSettings() {
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavSettings(), "管理配置仓库路径、特权认证、部署管线与界面外观。", func() {
-				chip("修改即时生效", "")
+			pageHeader(locales.NavSettings(), "", func() {
 				if s.src.Overview().RepoPath != "" {
 					iconTextButton(iconFiles, "浏览仓库文件", func() { s.navigateTo("/config/files") })
 				}
@@ -63,9 +62,9 @@ func (s *Shell) pageSettings() {
 				}
 			})
 			prefGroup(locales.SectionRepo(), func() {
-				prefRow(true, locales.FieldRepoPath(), locales.SectionRepoHint(), func() {
+				prefRow(true, locales.FieldRepoPath(), "", func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-						ti := ui.TextInput(repoPath)
+						ti := valueInput(repoPath)
 						ti.Placeholder("包含 config.scm 的配置目录路径…")
 						ti.OnSubmit(func() { s.openRepo() })
 						ti.Style(style.Grow(1), style.MinWidth(0)).OnChange(func() {
@@ -84,8 +83,8 @@ func (s *Shell) pageSettings() {
 				})
 			})
 			prefGroup(locales.SectionElevation(), func() {
-				prefRow(false, locales.FieldElevation(), locales.SectionElevationHint(), func() {
-					ui.Select(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
+				prefRow(false, locales.FieldElevation(), "", func() {
+					valueSelect(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
 						s.setElevation(elev.Peek())
 					})
 				})
@@ -100,31 +99,31 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionPipeline(), func() {
 				prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
-					ui.NumberInput(keepGen, 0, 50, 1).OnChange(func() {
-						s.setKeepGenerations(int(keepGen.Peek()))
+					numberStepper(keepGen, 0, 50, 1, func(v float64) {
+						s.setKeepGenerations(int(v))
 					})
 				})
 				prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
-					ui.NumberInput(netRetry, 0, 20, 1).OnChange(func() {
-						s.updateSettings(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(netRetry.Peek()); return cur })
+					numberStepper(netRetry, 0, 20, 1, func(v float64) {
+						s.updateSettings(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(v); return cur })
 					})
 				})
 				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {
-					ti := ui.TextInput(systemFlags)
+					ti := valueInput(systemFlags)
 					ti.Placeholder("--allow-downgrades --fallback --no-kexec")
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setSystemFlags(systemFlags.Peek())
 					})
 				})
 				prefRow(false, locales.FieldBuildFlags(), locales.FieldBuildFlagsHint(), func() {
-					ti := ui.TextInput(buildFlags)
+					ti := valueInput(buildFlags)
 					ti.Placeholder("--fallback")
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setBuildFlags(buildFlags.Peek())
 					})
 				})
 				prefRow(false, locales.FieldHomeFlags(), locales.FieldHomeFlagsHint(), func() {
-					ti := ui.TextInput(homeFlags)
+					ti := valueInput(homeFlags)
 					ti.Placeholder("--allow-downgrades --fallback")
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setHomeFlags(homeFlags.Peek())
@@ -134,21 +133,19 @@ func (s *Shell) pageSettings() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
 						ui.Switch(autoFmt, "").OnChange(func() {
-							if s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur }) {
-								s.toastInfo("已保存设置", "自动格式化："+boolStatusText(autoFmt.Peek()))
-							}
+							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
 						})
 					})
 				})
 			})
 			prefGroup(locales.SectionAppearance(), func() {
-				prefRow(false, locales.FieldAppearance(), locales.FieldAppearanceHint(), func() {
-					ui.Select(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
+				prefRow(false, locales.FieldAppearance(), "", func() {
+					valueSelect(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
 						s.setAppearance(mode.Peek())
 					})
 				})
-				prefRow(true, locales.FieldLanguage(), "切换控制中心界面与默认 Guix 手册语言。", func() {
-					ui.Select(lang, []string{"简体中文", "English"}).OnChange(func() {
+				prefRow(true, locales.FieldLanguage(), "", func() {
+					valueSelect(lang, []string{"简体中文", "English"}).OnChange(func() {
 						s.setLanguage(lang.Peek())
 					})
 				})
@@ -261,15 +258,11 @@ func (s *Shell) setElevation(name string) {
 			key = k
 		}
 	}
-	if s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st }) {
-		s.toastInfo("已保存设置", "特权认证："+locales.ElevationName(key))
-	}
+	s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st })
 }
 
 func (s *Shell) setLandingWithoutAsk(b bool) {
-	if s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st }) {
-		s.toastInfo("已保存设置", "启动直达上次页面："+boolStatusText(b))
-	}
+	s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st })
 }
 
 func (s *Shell) setKeepGenerations(n int) {
@@ -295,9 +288,7 @@ func (s *Shell) setAppearance(name string) {
 			key = k
 		}
 	}
-	if s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st }) {
-		s.toastInfo("已保存设置", "界面外观："+locales.AppearanceName(key))
-	}
+	s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st })
 	if s.themes != nil {
 		s.themes.SetMode(key)
 	}
@@ -308,9 +299,7 @@ func (s *Shell) setLanguage(name string) {
 	if name == "English" {
 		lang = "en"
 	}
-	if s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st }) {
-		s.toastInfo("已保存设置", "界面语言："+name)
-	}
+	s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st })
 }
 
 // pageFirstRun is the onboarding page shown while no repository is open:
@@ -413,10 +402,11 @@ func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, docNode s
 		style.MinWidth(0),
 		style.Padding(cardPadding),
 		style.Radius(cardRadius),
-		style.Background(palSurfaceContainer),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Background(fillCard),
+		style.Overflow(style.Clip),
+		style.Hover(style.Background(style.Palette.SurfaceHover), style.Translate(0, -1)),
+		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Scale(0.985)),
+		ui.Animate(trCard),
 	).OnClick(func() {
 		s.openDocNode(guixdoc.ManualGuix, docNode, "", false)
 	})

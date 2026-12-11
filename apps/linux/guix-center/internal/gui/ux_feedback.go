@@ -7,6 +7,7 @@ package gui
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -153,12 +154,88 @@ func (s *Shell) setLastUndo(entry undoEntry) {
 	}
 }
 
+// setupToastViewport 接管窗口底部 Toast 浮层，使用与画布协调的 MD3E 卡片面与弹簧动效。
+func (s *Shell) setupToastViewport() {
+	ui.ToastViewportBase(func(v ui.Element) {
+		v.Style(
+			style.Position(style.Absolute),
+			style.Bottom(20),
+			style.Left(style.Percent(50)),
+			style.TranslatePercent(-50, 0),
+			style.Align(style.Center),
+			style.Gap(8),
+		)
+	}, func(t ui.ToastParts) {
+		isErr := t.Type == "error"
+		bg := fillCard
+		fg := palOnSurface
+		subFg := palOnSurfaceVariant
+		border := palOutlineVariant
+		ic := iconCheck
+		icColor := palPrimary
+		if isErr {
+			bg = palErrorContainer
+			fg = palOnErrorContainer
+			subFg = palOnErrorContainer
+			border = palError
+			ic = iconAlert
+			icColor = palError
+		}
+		t.Root.Style(
+			style.Direction(style.Horizontal),
+			style.Align(style.Center),
+			style.Gap(10),
+			style.Padding(10, 14),
+			style.MaxWidth(440),
+			style.Radius(tileRadius),
+			style.Background(bg),
+			style.TextColor(fg),
+			style.BorderWidth(1),
+			style.BorderColor(border),
+			style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.14)}),
+			toastMotion(),
+		).Children(func() {
+			ui.Icon(ic).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(icColor))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Text(t.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(fg))
+				if t.Description != "" {
+					ui.Text(t.Description).Style(style.FontSize(12), style.TextColor(subFg), style.Wrap(true))
+				}
+			})
+			if t.Action != "" {
+				t.ActionButton().Style(
+					style.Padding(5, 12),
+					style.Radius(buttonPillRadius),
+					style.Background(palPrimaryContainer),
+					style.TextColor(palOnPrimaryContainer),
+					style.Hover(style.Opacity(0.9)),
+					style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
+					ui.Animate(trButton),
+				).Children(func() {
+					ui.Text(t.Action).Style(style.FontSize(12), style.FontWeight(style.Medium), style.NoWrap(true))
+				})
+			}
+			t.CloseButton().Label("关闭").Style(
+				style.Padding(4),
+				style.Radius(buttonPillRadius),
+				style.Background(style.Transparent),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Radius(pressRadius), style.Scale(0.92)),
+				ui.Animate(trButton),
+			).Children(func() {
+				ui.Icon(iconClose).Style(style.Width(13), style.Height(13), style.TextColor(subFg))
+			})
+		})
+	})
+}
+
 // toastInfo 弹出轻量操作反馈提示，无窗口上下文（如纯逻辑单元测试）时静默跳过。
 func (s *Shell) toastInfo(title, description string) {
 	if s.ctx == nil || title == "" {
 		return
 	}
 	s.ctx.AddToast(ui.Toast{
+		ID:          title,
 		Title:       title,
 		Description: description,
 		Timeout:     4 * time.Second,
@@ -171,6 +248,7 @@ func (s *Shell) toastError(title, description string) {
 		return
 	}
 	s.ctx.AddToast(ui.Toast{
+		ID:          title,
 		Title:       title,
 		Description: description,
 		Type:        "error",
@@ -193,11 +271,10 @@ func (s *Shell) toastUndo(summary, prevHash string) {
 		return
 	}
 	s.ctx.AddToast(ui.Toast{
-		ID:          "undo-" + prevHash,
-		Title:       summary,
-		Description: "可按 Ctrl+Z 随时撤销",
-		Action:      "撤销",
-		Timeout:     8 * time.Second,
+		ID:      "undo-" + prevHash,
+		Title:   summary,
+		Action:  "撤销",
+		Timeout: 8 * time.Second,
 		OnAction: func() {
 			s.restoreSnapshotUndo(prevHash, summary)
 		},

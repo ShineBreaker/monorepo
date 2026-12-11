@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/shinebreaker/guix-center/internal/bundle"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
@@ -157,7 +156,7 @@ func (s *Shell) historyLayer() guixstate.Layer {
 	return guixstate.System
 }
 
-// pageDeploy draws the tab bar and the chosen tab.
+// pageDeploy draws the tab bar and the chosen tab (used directly in unit tests).
 func (s *Shell) pageDeploy(tab string) {
 	s.deploy.tab = tab
 	// 无仓库时部署页就是首启引导：创建新仓库或打开已有的。
@@ -172,29 +171,122 @@ func (s *Shell) pageDeploy(tab string) {
 	})
 }
 
-// pageDeployTabs 是有仓库时的部署页：标签栏加当前 tab 的内容。
-func (s *Shell) pageDeployTabs(tab string) {
-	chosen := 0
-	labels := make([]string, len(deployTabs))
-	for i, t := range deployTabs {
-		labels[i] = locales.TabName(t.id)
-		if t.id == tab {
-			chosen = i
+// pageDeployRoute 是带嵌套路由的部署页布局：页眉与胶囊标签栏常驻不重挂，
+// 切换子标签时只有内层内容区淡入过渡，彻底消除整页闪烁。
+func (s *Shell) pageDeployRoute(r *ui.Route) {
+	ui.Show(func() bool {
+		_ = s.srcRev.Get()
+		return s.src.Overview().RepoPath == ""
+	}, func() {
+		s.pageFirstRun()
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
+			pageHeader(locales.NavDeploy(), "", func() {
+				iconTextButton(iconBook, "部署手册", func() {
+					s.openDocForCurrentRoute(true)
+				})
+			})
+			s.deployTabBar(nil)
+			r.View(func(sub *ui.Route) {
+				switch {
+				case sub.Match("/history"):
+					sub.Title(locales.TabHistory())
+					s.deploy.tab = "history"
+					s.tabHistory()
+				case sub.Match("/channels"):
+					sub.Title(locales.TabChannels())
+					s.deploy.tab = "channels"
+					s.tabChannels()
+				case sub.Match("/maintenance"):
+					sub.Title(locales.TabMaintenance())
+					s.deploy.tab = "maintenance"
+					s.tabMaintenance()
+				default:
+					sub.Title(locales.NavDeploy())
+					s.deploy.tab = "current"
+					s.tabCurrent()
+				}
+			})
+		})
+	})
+}
+
+// deployTabBar 渲染 MD3E 分段胶囊标签栏；activeTab 为 nil 时直接跟随 router.Path()。
+func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
+	ui.Row().Role(ui.RoleTabList).Style(
+		style.Align(style.Center),
+		style.AlignSelf(style.Start),
+		style.Gap(4),
+		style.Padding(4),
+		style.Radius(buttonPillRadius),
+		style.Background(fillWell),
+	).Children(func() {
+		for _, item := range deployTabs {
+			t := item
+			label := locales.TabName(t.id)
+			isActive := func() bool {
+				if activeTab != nil {
+					return activeTab.Get() == t.id
+				}
+				p := s.router.Path()
+				if t.id == "current" {
+					return p == "/deploy" || p == "/"
+				}
+				return p == t.path
+			}
+			btn := ui.ButtonBase().Role(ui.RoleTab).Label(label).AccessSelected(isActive).Style(
+				style.Padding(6, 16),
+				style.Radius(buttonPillRadius),
+				style.BorderWidth(0),
+				style.BorderColor(style.Transparent),
+				style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
+				style.Dynamic(func() style.Attr {
+					if isActive() {
+						return style.Of(
+							style.Background(palSecondaryContainer),
+							style.Hover(style.Background(style.Palette.Selection)),
+						)
+					}
+					return style.Of(
+						style.Background(style.Transparent),
+						style.Hover(style.Background(style.Palette.SurfaceHover)),
+					)
+				}),
+				ui.Animate(trNav),
+			).OnClick(func() {
+				if activeTab != nil {
+					activeTab.Set(t.id)
+				}
+				if s.router.Path() != t.path {
+					s.router.Push(t.path)
+				}
+			})
+			btn.Children(func() {
+				ui.Text(label).Style(
+					style.FontSize(13),
+					style.NoWrap(true),
+					style.Dynamic(func() style.Attr {
+						if isActive() {
+							return style.Of(style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer))
+						}
+						return style.Of(style.FontWeight(style.Regular), style.TextColor(palOnSurfaceVariant))
+					}),
+				)
+			})
 		}
-	}
-	// 标签栏绑信号：点击记进信号，导航交给 router。本页按路由重挂，
-	// 信号初值就是路由给的标签。
-	tabIndex := ui.NewSignal(chosen)
+	})
+}
+
+// pageDeployTabs 是有仓库时的部署页（供非路由测试直接挂载）。
+func (s *Shell) pageDeployTabs(tab string) {
+	activeTab := ui.NewSignal(tab)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
-		pageHeader(locales.NavDeploy(), "查看系统与 Home 世代状态、应用更改、管理频道与历史回滚。", func() {
+		pageHeader(locales.NavDeploy(), "", func() {
 			iconTextButton(iconBook, "部署手册", func() {
 				s.openDocForCurrentRoute(true)
 			})
 		})
-		ui.Tabs(tabIndex, labels...).OnChange(func() {
-			s.router.Push(deployTabPath(deployTabs[tabIndex.Peek()].id))
-		})
-		// tab 是路由参数，路由变化整页重挂，普通 switch 足够。
+		s.deployTabBar(activeTab)
 		switch tab {
 		case "history":
 			s.tabHistory()
@@ -335,42 +427,35 @@ func (s *Shell) deployIntentBanner(ov Overview) {
 func (s *Shell) pendingPreview() {
 	pending := s.src.Pending()
 	var entries []config.SemEntry
-	modular := false
 	for _, layer := range []struct {
 		scope string
 		pair  deploy.Comparison
 	}{{"system", pending.System}, {"home", pending.Home}} {
 		if layer.pair.New.Text != "" {
-			if bundle.HasLoads([]byte(layer.pair.Old.Text)) {
-				modular = true
-			}
 			entries = append(entries, semCacheOf(&s.semCache, layer.scope, layer.pair.Old.Text, layer.pair.New.Text)...)
 		}
 	}
 	if len(entries) == 0 {
 		return
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palSurfaceContainerLow), style.BorderWidth(1), style.BorderColor(palOutlineVariant), style.Gap(6)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12, 14), style.Radius(wellRadius), style.Background(fillWell), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			ui.Text("本次应用将更改").Style(style.FontSize(13), style.FontWeight(style.Semibold))
 			textButton("查看完整差异").OnClick(func() { s.navigateTo("/config/files") })
 		})
 		s.semSummaryLines(entries, 4, nil)
-		if modular {
-			ui.Text("当前世代仅保存入口文件，此处对比入口级变化；模块文件改动请在「文件」页查看 Git 差异。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
-		}
 	})
 }
 
-// elevationNote 用一句话解释当前提权方式的工作方式。
+// elevationNote 用最短语说明当前提权方式。
 func elevationNote(mode string) string {
 	switch mode {
 	case "polkit":
-		return "仅使用桌面 polkit 认证"
+		return "仅 polkit"
 	case "password":
-		return "始终使用密码对话框"
+		return "始终密码框"
 	default:
-		return "polkit 优先，不可用时切换密码框"
+		return "polkit / 密码"
 	}
 }
 
@@ -607,13 +692,14 @@ func (s *Shell) editHistoryCard() {
 				})
 			}
 			if foldable {
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-				ui.Row().Style(style.Width(style.Fill), style.Padding(6, 8), style.Align(style.Center)).Children(func() {
-					if expanded {
-						textButton("收起快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(false) })
-					} else {
-						textButton("展开全部 " + itoa(len(snaps)) + " 条快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(true) })
-					}
+				listRow(true, func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+						if expanded {
+							textButton("收起快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(false) })
+						} else {
+							textButton("展开全部 " + itoa(len(snaps)) + " 条快照").OnClick(func() { s.deploy.editHistoryExpanded.Set(true) })
+						}
+					})
 				})
 			}
 		})
@@ -623,9 +709,9 @@ func (s *Shell) editHistoryCard() {
 // tabChannels: the channels table and the two actions.
 func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
-	card(locales.DiscoverChannels(), "在线检索社区 Guix 频道，一键写入 channels.scm。", func() {
+	card(locales.DiscoverChannels(), "", func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			input := ui.TextInput(state.query)
+			input := valueInput(state.query)
 			input.Placeholder("输入频道名或关键词，例如 nonguix、rosenthal…")
 			input.OnSubmit(func() { s.searchChannels() })
 			input.Style(style.Grow(1))
@@ -806,7 +892,7 @@ func (s *Shell) tabMaintenance() {
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				ov := s.src.Overview()
-				card(locales.SectionStore(), "回收 /gnu/store 中不再被任何世代引用的构建产物。", func() {
+				card(locales.SectionStore(), "", func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						ui.Column().Style(style.Gap(2)).Children(func() {
 							ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(22), style.FontWeight(style.Bold))
@@ -816,10 +902,10 @@ func (s *Shell) tabMaintenance() {
 							s.gc()
 						})
 					})
-					desc("需要管理员认证；只回收不再被任何世代引用的构建产物，不改配置文件，不进快照链。")
+					desc("需要管理员认证；只回收不再被任何世代引用的构建产物。")
 				})
 			})
-			card(locales.SectionGenerations(), locales.PruneHint(), func() {
+			card(locales.SectionGenerations(), "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					tonalButton(locales.ActionPrune()).OnClick(func() {
 						s.prune()
@@ -828,15 +914,15 @@ func (s *Shell) tabMaintenance() {
 						s.locateUpdate()
 					})
 				})
-				desc("修剪需要管理员认证，删除早于 30 天的系统世代；被删世代不能再回滚，但配置仓库与编辑历史不受影响。")
+				desc("修剪需要管理员认证，删除早于 30 天的旧世代（不可回滚）。")
 			})
-			card(locales.SectionFormat(), locales.FormatHint(), func() {
+			card(locales.SectionFormat(), "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					tonalButton(locales.ActionFormatAll()).OnClick(func() {
 						s.formatAllOpen.Set(true)
 					})
 				})
-				desc("不需要管理员权限；每个重写的文件都进快照链，可在编辑历史里逐个恢复。")
+				desc("不需要管理员权限；每个重写的文件都进快照链，可随时恢复。")
 			})
 			ui.Column().Style(style.Height(pagePadding))
 		})
@@ -866,8 +952,7 @@ func (s *Shell) applyDialog() {
 	// 面板内容在每次打开时重建：applyHome 与 applySem 在 openApply 里定稿，
 	// 打开期间不变，正文按普通 if 读字段即可。
 	ui.DialogBase(d.applyOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(520), style.MaxHeight(520), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 520, style.MaxHeight(520))
 		title := locales.ActionApply()
 		if d.applyHome {
 			title = locales.ActionApplyHome()

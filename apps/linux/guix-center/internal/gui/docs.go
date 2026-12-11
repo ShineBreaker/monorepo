@@ -446,9 +446,8 @@ func (s *Shell) docDrawer() {
 		style.Width(440),
 		style.NoShrink(true),
 		style.Height(style.Fill),
-		style.Background(palSurfaceContainerLow),
-		style.BorderWidth(0, 0, 0, 1),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillRail),
+		drawerMotion(),
 	).Children(func() {
 		// 顶部控制栏
 		ui.Dynamic(func() {
@@ -460,9 +459,7 @@ func (s *Shell) docDrawer() {
 				style.Padding(10, 14),
 				style.Align(style.Center),
 				style.Gap(6),
-				style.Background(palSurfaceContainer),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(palOutlineVariant),
+				style.Background(fillCard),
 			).Children(func() {
 				backBtn := iconTextButton(iconBack, "后退", func() { s.docBack() })
 				backBtn.Disabled(!s.docCanBack())
@@ -519,7 +516,7 @@ func (s *Shell) docDrawer() {
 				})
 			})
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 14), style.Align(style.Center), style.Gap(8), style.BorderWidth(1, 0, 0, 0), style.BorderColor(palOutlineVariant)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 14), style.Align(style.Center), style.Gap(8), style.Background(fillCard)).Children(func() {
 			ui.Text(func() string {
 				_ = s.docs.rev.Get()
 				if s.docs.node == nil {
@@ -541,7 +538,7 @@ func (s *Shell) pageDocs() {
 	s.ensureDocLoaded()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding), style.Gap(cardGap)).Children(func() {
 		// 统一页头 + 手册切换 + 中/英一键切换
-		pageHeader("Guix 手册", "离线查阅与当前系统版本一致的 GNU Guix 官方参考手册与实用食谱（Cookbook）。", func() {
+		pageHeader("Guix 手册", "", func() {
 			ui.Dynamic(func() {
 				_ = s.docs.rev.Get()
 				curManual := s.docs.manual.Get()
@@ -572,7 +569,7 @@ func (s *Shell) pageDocs() {
 
 		// 顶部实时搜索栏
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ti := ui.TextInput(s.docs.query)
+			ti := valueInput(s.docs.query)
 			ti.Placeholder("搜索 Guix 概念、Scheme 符号、服务或命令（例如 openssh-service-type、file-system、频道、回滚）…")
 			ti.Style(style.Grow(1), style.MinWidth(0))
 			ui.Show(func() bool { return strings.TrimSpace(s.docs.query.Get()) != "" }, func() {
@@ -608,10 +605,8 @@ func (s *Shell) docManualPill(id, label string, active bool) {
 			if active {
 				return palPrimaryContainer()
 			}
-			return palSurfaceContainer()
+			return style.Transparent
 		}),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 	).OnClick(func() {
 		s.switchDocManual(id)
@@ -667,33 +662,31 @@ func (s *Shell) docSearchResultsPanel() {
 		}
 		listCard("搜索结果（"+itoa(len(hits))+" 条）", "", func() {
 			ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(260)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill)).Children(func() {
-					for i, h := range hits {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(segGap)).Children(func() {
+					for _, h := range hits {
 						hit := h
 						btn := ui.ButtonBase().Style(
 							style.Width(style.Fill),
+							style.Background(fillCard),
+							style.Radius(segInnerRadius),
 							style.Hover(style.Background(style.Palette.SurfaceHover)),
+							ui.Animate(trEffect),
 						).OnClick(func() {
 							s.docs.query.Set("")
 							s.openDocNode(hit.Manual, hit.NodeName, hit.Anchor, false)
 						})
 						btn.Children(func() {
-							ui.Column().Style(style.Width(style.Fill)).Children(func() {
-								ui.Row().Style(style.Width(style.Fill), style.Padding(8, 16), style.Align(style.Center), style.Gap(10)).Children(func() {
-									chip(matchKindLabel(hit.MatchKind), matchKindTone(hit.MatchKind))
-									ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-										ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-											ui.Text(orDefault(hit.Title, hit.NodeName)).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
-											ui.Text(manualDisplayName(hit.Manual)).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
-										})
-										if hit.Snippet != "" {
-											ui.Text(hit.Snippet).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
-										}
+							ui.Row().Style(style.Width(style.Fill), style.Padding(8, 16), style.Align(style.Center), style.Gap(10)).Children(func() {
+								chip(matchKindLabel(hit.MatchKind), matchKindTone(hit.MatchKind))
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+									ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+										ui.Text(orDefault(hit.Title, hit.NodeName)).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+										ui.Text(manualDisplayName(hit.Manual)).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
 									})
+									if hit.Snippet != "" {
+										ui.Text(hit.Snippet).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+									}
 								})
-								if i < len(hits)-1 {
-									ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-								}
 							})
 						})
 					}
@@ -707,17 +700,14 @@ func (s *Shell) docTOCPane() {
 	ui.Column().Style(
 		style.Width(style.Fill),
 		style.Height(style.Fill),
-		style.Background(palSurfaceContainer),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillTint),
 		style.Radius(cardRadius),
+		style.Overflow(style.Clip),
 	).Children(func() {
 		ui.Row().Style(
 			style.Width(style.Fill),
-			style.Padding(12, 14),
+			style.Padding(12, 14, 8, 14),
 			style.Align(style.Center),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(palOutlineVariant),
 		).Children(func() {
 			ui.Text("章节目录").Style(style.FontSize(13), style.FontWeight(style.Bold))
 		})
@@ -762,7 +752,7 @@ func (s *Shell) docTOCNode(manual, lang string, item *guixdoc.TOCItem, depth int
 		style.Hover(style.Background(style.Palette.SurfaceHover)),
 	).Children(func() {
 		if hasChildren {
-			toggle := ui.ButtonBase().Style(style.Padding(4, 4), style.Radius(4)).OnClick(func() {
+			toggle := ui.ButtonBase().Style(style.Padding(4, 4), style.Radius(controlRadius), style.Hover(style.Background(style.Palette.SurfaceHover))).OnClick(func() {
 				s.docs.tocExpanded[expKey] = !s.docs.tocExpanded[expKey]
 				s.docs.touch()
 			})
@@ -817,10 +807,9 @@ func (s *Shell) docReaderPane() {
 	ui.Column().Style(
 		style.Width(style.Fill),
 		style.Height(style.Fill),
-		style.Background(palSurfaceContainer),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillCard),
 		style.Radius(cardRadius),
+		style.Overflow(style.Clip),
 	).Children(func() {
 		// 顶部导航条（前进/后退 + 面包屑）
 		ui.Dynamic(func() {
@@ -831,14 +820,13 @@ func (s *Shell) docReaderPane() {
 				style.Padding(8, 16),
 				style.Align(style.Center),
 				style.Gap(8),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(palOutlineVariant),
+				style.Background(fillTint),
 			).Children(func() {
 				backBtn := iconTextButton(iconBack, "后退", func() { s.docBack() })
 				backBtn.Disabled(!s.docCanBack())
 				fwdBtn := iconTextButton(iconForward, "前进", func() { s.docForward() })
 				fwdBtn.Disabled(!s.docCanForward())
-				ui.Box().Style(style.Width(1), style.Height(16), style.Background(palOutlineVariant))
+				ui.Box().Style(style.Width(1), style.Height(16), style.Background(wash(palOutlineVariant, 0.45)))
 				if node != nil {
 					s.docBreadcrumbInline(node, false)
 				}
@@ -892,11 +880,11 @@ func (s *Shell) docQuickGuidesGrid(lang string) {
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Padding(14),
-						style.Radius(cardRadius),
-						style.Background(palSurfaceContainerLowest),
-						style.BorderWidth(1),
-						style.BorderColor(palOutlineVariant),
-						style.Hover(style.Background(style.Palette.SurfaceHover)),
+						style.Radius(wellRadius),
+						style.Background(fillTint),
+						style.Hover(style.Background(style.Palette.SurfaceHover), style.Translate(0, -1)),
+						style.Pressed(style.Background(style.Palette.SurfacePressed), style.Scale(0.985)),
+						ui.Animate(trCard),
 					).OnClick(func() {
 						s.openDocNode(g.Manual, g.NodeName, "", false)
 					})
@@ -912,7 +900,6 @@ func (s *Shell) docQuickGuidesGrid(lang string) {
 				}
 			})
 		}
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
 	})
 }
 
@@ -926,9 +913,7 @@ func (s *Shell) docBreadcrumbs(node *guixdoc.Node, inDrawer bool) {
 		style.Align(style.Center),
 		style.Gap(4),
 		style.Wrap(true),
-		style.Background(palSurfaceContainerLow),
-		style.BorderWidth(0, 0, 1, 0),
-		style.BorderColor(palOutlineVariant),
+		style.Background(fillTint),
 	).Children(func() {
 		s.docBreadcrumbInline(node, inDrawer)
 	})
@@ -944,7 +929,7 @@ func (s *Shell) docBreadcrumbInline(node *guixdoc.Node, inDrawer bool) {
 			if i == len(node.Breadcrumbs)-1 {
 				ui.Text(c).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSurface), style.SingleLine(true))
 			} else {
-				btn := ui.ButtonBase().Style(style.Padding(2, 4), style.Radius(4), style.Hover(style.Background(style.Palette.SurfaceHover))).OnClick(func() {
+				btn := ui.ButtonBase().Style(style.Padding(2, 6), style.Radius(controlRadius), style.Hover(style.Background(style.Palette.SurfaceHover))).OnClick(func() {
 					s.openDocNode(node.Manual, c, "", inDrawer)
 				})
 				btn.Children(func() {
@@ -969,12 +954,11 @@ func (s *Shell) docSubMenuCards(node *guixdoc.Node, inDrawer bool) {
 		ui.Text("本节子主题").Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant))
 		ui.Column().Style(
 			style.Width(style.Fill),
-			style.Background(palSurfaceContainerLowest),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
+			style.Gap(segGap),
 			style.Radius(cardRadius),
+			style.Overflow(style.Clip),
 		).Children(func() {
-			for i, m := range items {
+			for _, m := range items {
 				item := m
 				targetManual := node.Manual
 				if item.Manual != "" {
@@ -982,24 +966,22 @@ func (s *Shell) docSubMenuCards(node *guixdoc.Node, inDrawer bool) {
 				}
 				btn := ui.ButtonBase().Style(
 					style.Width(style.Fill),
+					style.Background(fillTint),
+					style.Radius(segInnerRadius),
 					style.Hover(style.Background(style.Palette.SurfaceHover)),
+					ui.Animate(trEffect),
 				).OnClick(func() {
 					s.openDocNode(targetManual, item.NodeName, "", inDrawer)
 				})
 				btn.Children(func() {
-					ui.Column().Style(style.Width(style.Fill)).Children(func() {
-						ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Align(style.Center), style.Gap(10)).Children(func() {
-							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-								ui.Text(orDefault(item.Label, item.NodeName)).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(palPrimary), style.SingleLine(true))
-								if item.Description != "" {
-									ui.Text(item.Description).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(2), style.Ellipsis("…"))
-								}
-							})
-							ui.Icon(iconForward()).Style(style.Width(14), style.Height(14), style.TextColor(palOnSurfaceVariant))
+					ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Align(style.Center), style.Gap(10)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+							ui.Text(orDefault(item.Label, item.NodeName)).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(palPrimary), style.SingleLine(true))
+							if item.Description != "" {
+								ui.Text(item.Description).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(2), style.Ellipsis("…"))
+							}
 						})
-						if i < len(items)-1 {
-							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(palOutlineVariant))
-						}
+						ui.Icon(iconForward()).Style(style.Width(14), style.Height(14), style.TextColor(palOnSurfaceVariant))
 					})
 				})
 			}
@@ -1016,8 +998,6 @@ func (s *Shell) docPrevNextBar(node *guixdoc.Node, inDrawer bool) {
 		style.Padding(12, 0, 0, 0),
 		style.Align(style.Center),
 		style.Gap(8),
-		style.BorderWidth(1, 0, 0, 0),
-		style.BorderColor(palOutlineVariant),
 	).Children(func() {
 		if node.Prev != "" && node.Prev != "(dir)" {
 			prev := node.Prev

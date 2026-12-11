@@ -382,14 +382,23 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 	}
 	row := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.Padding(4, 8),
-		style.Radius(controlRadius),
-		style.Background(func() style.Color {
+		style.MinHeight(30),
+		style.Padding(4, 10),
+		style.Radius(buttonPillRadius),
+		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
+		style.Dynamic(func() style.Attr {
 			if g.selectedRow(e.Path, staged) {
-				return palPrimaryContainer()
+				return style.Of(
+					style.Background(palSecondaryContainer),
+					style.Hover(style.Background(style.Palette.Selection)),
+				)
 			}
-			return style.Transparent
+			return style.Of(
+				style.Background(style.Transparent),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+			)
 		}),
+		ui.Animate(trNav),
 	).OnClick(func() {
 		s.selectGitChange(root, e, staged)
 	})
@@ -439,6 +448,7 @@ func (s *Shell) gitChangesList(gitRoot string) {
 			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 		ui.PopoverMenuButton("⋯", func(m *ui.Menu) {
+			styleMenu(m)
 			a := s.act()
 			if a == nil {
 				return
@@ -459,7 +469,16 @@ func (s *Shell) gitChangesList(gitRoot string) {
 			m.Item(locales.GitStashPop()).Disabled(git.StashCount == 0).OnClick(func() {
 				s.gitOpToast("已恢复储藏", func() error { return a.GitStashPop(gitRoot) })
 			})
-		})
+		}).Style(
+			style.Padding(4, 10),
+			style.Radius(buttonPillRadius),
+			style.Background(fillWell),
+			style.BorderWidth(0),
+			style.BorderColor(style.Transparent),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Pressed(style.Radius(pressRadius), style.Scale(0.95)),
+			ui.Animate(trButton),
+		)
 	})
 	ui.Show(func() bool {
 		_ = s.srcRev.Get()
@@ -636,15 +655,23 @@ func (s *Shell) gitSummaryEntry() {
 	}
 	row := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.Padding(5, 8),
-		style.Radius(controlRadius),
-		style.Background(func() style.Color {
+		style.MinHeight(32),
+		style.Padding(5, 10),
+		style.Radius(buttonPillRadius),
+		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
+		style.Dynamic(func() style.Attr {
 			if active() {
-				return palPrimaryContainer()
+				return style.Of(
+					style.Background(palSecondaryContainer),
+					style.Hover(style.Background(style.Palette.Selection)),
+				)
 			}
-			return style.Transparent
+			return style.Of(
+				style.Background(style.Transparent),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+			)
 		}),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		ui.Animate(trNav),
 	).OnClick(func() {
 		s.git.selectedPath, s.git.selectedStage = "", false
 		s.config.codePath, s.config.code = "", nil
@@ -655,16 +682,17 @@ func (s *Shell) gitSummaryEntry() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Icon(iconFiles).Style(style.Width(14), style.Height(14), style.TextColor(func() style.Color {
 				if active() {
-					return palOnPrimaryContainer()
+					return palOnSecondaryContainer()
 				}
 				return style.Palette.TextMuted
 			}))
 			ui.Text("待应用配置摘要").Style(
 				style.FontSize(13),
+				style.FontWeight(style.Medium),
 				style.SingleLine(true),
 				style.TextColor(func() style.Color {
 					if active() {
-						return palOnPrimaryContainer()
+						return palOnSecondaryContainer()
 					}
 					return palOnSurface()
 				}),
@@ -681,10 +709,8 @@ func (s *Shell) gitCleanRow() {
 		style.Align(style.Center),
 		style.Gap(8),
 		style.Padding(8, 12),
-		style.Radius(controlRadius),
-		style.Background(palSurfaceContainerLow),
-		style.BorderWidth(1),
-		style.BorderColor(palOutlineVariant),
+		style.Radius(wellRadius),
+		style.Background(fillWell),
 	).Children(func() {
 		ui.Icon(iconCheck()).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Success))
 		ui.Text(locales.GitClean()).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
@@ -810,7 +836,7 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 				style.Width(style.Fill), style.FontSize(12), style.TextColor(palOnSurfaceVariant),
 			).Hidden(func() bool { return expanded.Get() })
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(2, 0, 0, 0)).Children(func() {
 			textButton(func() string {
 				if expanded.Get() {
 					return locales.SemCollapse()
@@ -819,7 +845,9 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 			}).OnClick(func() { expanded.Set(!expanded.Get()) })
 		})
 		ui.Show(func() bool { return expanded.Get() }, func() {
-			editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(4, 0, 0, 0), expandMotion()).Children(func() {
+				editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+			})
 		})
 	})
 	if hidden != nil {
@@ -900,8 +928,7 @@ func (s *Shell) gitCommitDialog() {
 		s.commit(s.git.root)
 	}
 	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(style.Width(560), style.MaxHeight(560), style.Padding(pagePadding), style.Gap(cardGap), style.Radius(dialogRadius), style.Background(palSurfaceContainerHigh), style.BorderWidth(1), style.BorderColor(palOutlineVariant))
+		styleDialog(backdrop, panel, 560, style.MaxHeight(560))
 		ui.Shortcut(ui.Ctrl, ui.KeyEnter, submit)
 		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {
@@ -924,12 +951,13 @@ func (s *Shell) gitCommitDialog() {
 					_ = g.rev.Get()
 					return len(g.commitSem) > 0
 				}, func() {
-					ui.Divider()
-					s.semSummaryLines(g.commitSem, 10, nil)
+					ui.Column().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(controlRadius), style.Background(fillWell)).Children(func() {
+						s.semSummaryLines(g.commitSem, 10, nil)
+					})
 				})
 			})
 		})
-		ui.TextInput(g.commitMsg).Placeholder(locales.GitCommitHint()).OnSubmit(submit).AutoFocus().Style(style.Width(style.Fill))
+		valueInput(g.commitMsg).Placeholder(locales.GitCommitHint()).OnSubmit(submit).AutoFocus().Style(style.Width(style.Fill))
 		// 保存与生效的分界说在前面：提交只是版本库动作，不重建系统。
 		ui.Text("提交仅记录到 Git 版本库，不会立刻重建系统（需要生效请前往「部署」应用更改）。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {

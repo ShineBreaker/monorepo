@@ -139,9 +139,7 @@ func (s *Shell) symbolPillsRow(syms []config.SymbolInfo) {
 			btn := ui.ButtonBase().Style(
 				style.Padding(3, 8),
 				style.Radius(pillRadius),
-				style.Background(palSurfaceContainerHigh),
-				style.BorderWidth(1),
-				style.BorderColor(palOutlineVariant),
+				style.Background(fillWell),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
 			).OnClick(func() {
 				s.openDefinePeek(target)
@@ -273,17 +271,7 @@ func (s *Shell) definePeekDialog() {
 		}
 	})
 	ui.DialogBase(s.peek.open, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(
-			style.Width(800),
-			style.Height(640),
-			style.Padding(pagePadding),
-			style.Gap(cardGap),
-			style.Radius(dialogRadius),
-			style.Background(palSurfaceContainerHigh),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-		)
+		styleDialog(backdrop, panel, 800, style.Height(640))
 		ui.Shortcut(ui.Ctrl, ui.KeyS, s.saveDefinePeek)
 		sym := s.peek.symbol
 		refs := s.peek.refs
@@ -329,10 +317,8 @@ func (s *Shell) definePeekDialog() {
 			style.Width(style.Fill),
 			style.Grow(1),
 			style.MinHeight(240),
-			style.Radius(controlRadius),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-			style.Background(palSurfaceContainerLowest),
+			style.Radius(wellRadius),
+			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
 			editor.View(s.peekEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
@@ -421,17 +407,7 @@ func (s *Shell) plainFileDialog() {
 		}
 	})
 	ui.DialogBase(s.peek.plainOpen, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(
-			style.Width(740),
-			style.Height(560),
-			style.Padding(pagePadding),
-			style.Gap(cardGap),
-			style.Radius(dialogRadius),
-			style.Background(palSurfaceContainerHigh),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-		)
+		styleDialog(backdrop, panel, 740, style.Height(560))
 		ui.Shortcut(ui.Ctrl, ui.KeyS, s.savePlainFile)
 		ref := s.peek.plainRef
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
@@ -454,10 +430,8 @@ func (s *Shell) plainFileDialog() {
 		ui.Box().Style(
 			style.Width(style.Fill),
 			style.Grow(1),
-			style.Radius(controlRadius),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-			style.Background(palSurfaceContainerLowest),
+			style.Radius(wellRadius),
+			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
 			editor.View(s.plainTextEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))

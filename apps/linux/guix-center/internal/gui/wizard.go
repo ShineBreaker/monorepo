@@ -303,17 +303,7 @@ func (s *Shell) serviceWizardDialog() {
 		}
 	})
 	ui.DialogBase(s.wizard.open, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(palScrim))
-		panel.Style(
-			style.Width(860),
-			style.Height(680),
-			style.Padding(pagePadding),
-			style.Gap(cardGap),
-			style.Radius(dialogRadius),
-			style.Background(palSurfaceContainerHigh),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-		)
+		styleDialog(backdrop, panel, 860, style.Height(680))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 				ui.Text("添加自定义 / 扩展服务向导").Style(style.FontWeight(style.Bold), style.FontSize(16))
@@ -358,8 +348,8 @@ func (s *Shell) serviceWizardDialog() {
 			ui.Text(func() string { return s.wizard.err.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		})
 
-		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.Background(fillCanvas), style.Radius(wellRadius)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(12)).Children(func() {
 				// Common target & metadata row
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
@@ -390,16 +380,16 @@ func (s *Shell) serviceWizardDialog() {
 						})
 						if len(ids) > 0 {
 							prefRow(false, "目标服务集合", "生成条目将插入此集合并自动补齐该文件 use-modules", func() {
-								ui.Select(s.wizard.collID, ids).Style(style.Width(style.Fill), style.Grow(1))
+								valueSelect(s.wizard.collID, ids).Style(style.Width(style.Fill), style.Grow(1))
 							})
 						}
 						prefRow(false, "条目名称", "Scheme 符号（如 my-sync-timer、custom-etc）", func() {
-							ti := ui.TextInput(s.wizard.name)
+							ti := valueInput(s.wizard.name)
 							ti.Placeholder("例如 my-service")
 							ti.Style(style.Width(style.Fill), style.Grow(1))
 						})
 						prefRow(true, "说明注释", "可选，生成为条目上方 ;; 注释", func() {
-							ti := ui.TextInput(s.wizard.desc)
+							ti := valueInput(s.wizard.desc)
 							ti.Placeholder("一句话说明用途")
 							ti.Style(style.Width(style.Fill), style.Grow(1))
 						})
@@ -481,10 +471,8 @@ func (s *Shell) serviceWizardDialog() {
 								style.Width(style.Fill),
 								style.Height(h),
 								style.Padding(6),
-								style.Radius(controlRadius),
-								style.Background(palSurfaceContainerLowest),
-								style.BorderWidth(1),
-								style.BorderColor(palOutlineVariant),
+								style.Radius(wellRadius),
+								style.Background(fillWell),
 							).Children(func() {
 								editor.View(s.wizard.previewEd).Style(style.Width(style.Fill), style.Height(style.Fill))
 							})
@@ -502,10 +490,10 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 	case config.SimpleFileMap:
 		prefGroup("映射配置文件参数", func() {
 			prefRow(false, "作用域", "", func() {
-				ui.Select(w.fileScope, []string{"home-xdg", "home-files", "etc"})
+				valueSelect(w.fileScope, []string{"home-xdg", "home-files", "etc"})
 			})
 			prefRow(false, "目标路径", "相对 /etc、~/.config 或 ~ 的路径（如 foo/config.toml）", func() {
-				ti := ui.TextInput(w.fileTarget)
+				ti := valueInput(w.fileTarget)
 				ti.Placeholder("例如 app/config.conf")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
@@ -517,13 +505,13 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 			ui.Show(func() bool { return !w.fileInline.Get() }, func() {
 				prefRow(true, "仓库源文件路径", "留空默认 files/rules/<文件名>", func() {
-					ti := ui.TextInput(w.fileSource)
+					ti := valueInput(w.fileSource)
 					ti.Placeholder("files/rules/config.conf")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 			}, func() {
 				prefRow(true, "内联正文", "", func() {
-					ti := ui.TextInput(w.fileContent)
+					ti := valueInput(w.fileContent)
 					ti.Placeholder("配置内容")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
@@ -532,12 +520,12 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 	case config.SimpleEnvVars:
 		prefGroup("环境变量参数", func() {
 			prefRow(false, "变量名", "若仓库已有环境变量服务则自动追加，否则新建 simple-service", func() {
-				ti := ui.TextInput(w.envKey)
+				ti := valueInput(w.envKey)
 				ti.Placeholder("例如 EDITOR")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 			prefRow(true, "变量值", "", func() {
-				ti := ui.TextInput(w.envValue)
+				ti := valueInput(w.envValue)
 				ti.Placeholder("例如 nvim")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
@@ -551,30 +539,30 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 				})
 			})
 			prefRow(false, "Provision 符号", "留空默认与条目名一致", func() {
-				ti := ui.TextInput(w.provision)
+				ti := valueInput(w.provision)
 				ti.Placeholder("my-daemon")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 			prefRow(false, "依赖服务", "逗号或空格分隔（如 networking, dbus）", func() {
-				ti := ui.TextInput(w.requirement)
+				ti := valueInput(w.requirement)
 				ti.Placeholder("dbus")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 			ui.Show(func() bool { return w.shepherdTimer.Get() }, func() {
 				prefRow(false, "定时排期", "calendar-event gexp 表达式", func() {
-					ti := ui.TextInput(w.schedule)
+					ti := valueInput(w.schedule)
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 			})
 			ui.Show(func() bool { return w.createScript.Get() }, func() {
 				prefRow(true, "脚本路径", "留空默认 files/scripts/<名称>，创建后保留 +x", func() {
-					ti := ui.TextInput(w.scriptPath)
+					ti := valueInput(w.scriptPath)
 					ti.Placeholder("files/scripts/my-daemon")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 			}, func() {
 				prefRow(true, "启动命令", "可执行路径或命令", func() {
-					ti := ui.TextInput(w.command)
+					ti := valueInput(w.command)
 					ti.Placeholder("/run/current-system/profile/bin/my-tool")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
@@ -587,18 +575,18 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 			ui.Show(func() bool { return !w.udevUsePkg.Get() }, func() {
 				prefRow(false, "规则文件名", "留空时下方按包符号直接传入 udev-rules-service", func() {
-					ti := ui.TextInput(w.udevFile)
+					ti := valueInput(w.udevFile)
 					ti.Placeholder("99-device.rules")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 				prefRow(false, "附加用户组", "可选，逗号分隔（如 plugdev, adbusers）", func() {
-					ti := ui.TextInput(w.udevGroups)
+					ti := valueInput(w.udevGroups)
 					ti.Placeholder("plugdev")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 			})
 			prefRow(true, "规则包符号 / 规则内容", "", func() {
-				ti := ui.TextInput(w.udevRuleExp)
+				ti := valueInput(w.udevRuleExp)
 				ti.Placeholder("例如 android-udev-rules 或 SUBSYSTEM==\"usb\", MODE=\"0660\"")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
@@ -606,19 +594,19 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 	case config.SimpleActivation:
 		prefGroup("激活钩子参数", func() {
 			prefRow(true, "Guile 激活体", "写入 (with-imported-modules '((guix build utils)) #~(begin …))", func() {
-				ti := ui.TextInput(w.actBody)
+				ti := valueInput(w.actBody)
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 		})
 	case config.SimpleGuixMirror:
 		prefGroup("Substitute 镜像源参数", func() {
 			prefRow(false, "镜像源 URL", "每行一个地址", func() {
-				ti := ui.TextInput(w.mirrorURLs)
+				ti := valueInput(w.mirrorURLs)
 				ti.Placeholder("https://mirror.sjtu.edu.cn/guix")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 			prefRow(true, "Ed25519 公钥", "可选；留空则 authorized-keys 写 '()", func() {
-				ti := ui.TextInput(w.mirrorKey)
+				ti := valueInput(w.mirrorKey)
 				ti.Placeholder("(public-key (ecc ...))")
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
@@ -630,27 +618,27 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 			ui.Show(func() bool { return w.specialMode.Get() }, func() {
 				prefRow(false, "系统目标路径", "", func() {
-					ti := ui.TextInput(w.specialPath)
+					ti := valueInput(w.specialPath)
 					ti.Placeholder("/usr/bin/env")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 				prefRow(true, "目标表达式", "Scheme 表达式（如 (file-append coreutils \"/bin/env\")）", func() {
-					ti := ui.TextInput(w.specialTarget)
+					ti := valueInput(w.specialTarget)
 					ti.Placeholder("(file-append coreutils \"/bin/env\")")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 			}, func() {
 				prefRow(false, "IP 地址", "", func() {
-					ti := ui.TextInput(w.hostIP)
+					ti := valueInput(w.hostIP)
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 				prefRow(false, "主域名", "", func() {
-					ti := ui.TextInput(w.hostCanonical)
+					ti := valueInput(w.hostCanonical)
 					ti.Placeholder("my-server.local")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
 				prefRow(true, "别名", "可选，逗号或空格分隔", func() {
-					ti := ui.TextInput(w.hostAliases)
+					ti := valueInput(w.hostAliases)
 					ti.Placeholder("srv1, srv")
 					ti.Style(style.Width(style.Fill), style.Grow(1))
 				})
