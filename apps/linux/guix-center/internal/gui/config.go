@@ -3099,27 +3099,31 @@ func (s *Shell) pageFiles() {
 				}, func() {
 					desc(locales.StatusNoRepo())
 				})
-				ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-						ui.Dynamic(func() {
-							_ = s.srcRev.Get()
-							root := s.src.Overview().RepoPath
-							if root == "" {
-								return
-							}
+				// 变更清单在上，文件列表在下。文件列表是虚拟化的：
+				// 仓库文件数以千计，急切渲染（ScrollView 里逐行
+				// ButtonBase）会把整页卡死——每个控件都要布局、绘制
+				// 并进无障碍树；ui.List 只构建可视行。变更清单是
+				// 用户的工作集，量小，封顶高度内急切渲染即可。
+				ui.Dynamic(func() {
+					_ = s.srcRev.Get()
+					root := s.src.Overview().RepoPath
+					if root == "" {
+						return
+					}
+					ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(200)).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 							s.gitChangesList(root)
-							ui.Divider()
-						})
-						ui.Dynamic(func() {
-							_ = s.srcRev.Get()
-							_ = s.config.fileQuery.Get()
-							_ = s.peek.showHidden.Get()
-							for _, path := range s.browsableFiles() {
-								s.browseRow(path)
-							}
 						})
 					})
+					ui.Divider()
 				})
+				ui.List(func() []string {
+					_ = s.srcRev.Get()
+					return s.browsableFiles()
+				}, func(path string) string { return path }, func(path string, r ui.ListRow) {
+					s.browseRowContent(path)
+				}).RowLabel(func(path string) string { return path }).
+					Style(style.Width(style.Fill), style.Grow(1))
 			})
 		}, func() {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(cardGap)).Children(func() {
@@ -3232,10 +3236,11 @@ func (s *Shell) browsableFiles() []string {
 	return files
 }
 
-// browseRow 是文件浏览清单的一行：显示路径与可选 M（已修改）徽标，点击打开源码。
-func (s *Shell) browseRow(path string) {
+// browseRowContent 画文件浏览行：显示路径与可选 M（已修改）徽标，点击打开源码；
+// 当前打开的文件高亮。虚拟化 List 的行直接用它。
+func (s *Shell) browseRowContent(path string) {
 	modified := s.gitEntryForPath(path) != nil
-	row := ui.ButtonBase().Key(path).Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
+	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(4, 8), style.Radius(controlRadius)).OnClick(func() {
 		s.git.selectedPath = ""
 		s.selectSourceFile(path)
 	})
