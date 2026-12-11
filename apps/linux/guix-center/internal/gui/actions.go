@@ -58,7 +58,12 @@ func (s *Shell) commit(root string) {
 	if a := s.act(); a != nil {
 		if _, err := a.Commit(root, s.git.commitMsg.Peek()); err != nil {
 			s.eventErr.Set(err.Error())
+			return
 		}
+		// 提交成功的信息是一次性的：清空输入框，下一次打开对话框
+		// 看到的是空白而不是上次的草稿。失败的提交保留草稿，
+		// 用户改完再交不用重敲。
+		s.git.commitMsg.Set("")
 		return
 	}
 	s.startJob(locales.ActionCommit())
