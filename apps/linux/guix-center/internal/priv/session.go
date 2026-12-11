@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	osexec "os/exec"
 	"strings"
 	"sync"
@@ -96,6 +97,11 @@ func (c *Client) openSession(ctx context.Context) (*session, error) {
 	helper := c.HelperPath
 	if helper == "" {
 		helper = helperPath()
+	}
+	// 与 run 同一道预检：助手不在时 pkexec/sudo 的原始报错
+	// （"Error accessing …"）不说明原因，这里先给出可读诊断。
+	if st, err := os.Stat(helper); err != nil || !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("找不到特权助手 %s：它应该与主程序在同一目录（开发构建需同时编译 cmd/guix-center-helper）", helper)
 	}
 	argv, secret, err := c.elevationCommand(ctx, helper)
 	if err != nil {
