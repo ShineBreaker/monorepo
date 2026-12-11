@@ -5,8 +5,8 @@
 package gui
 
 import (
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
