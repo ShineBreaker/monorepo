@@ -410,13 +410,13 @@ func (msgs Messages) SectionFormat() string {
 	return Catalog.Format(msgs.locale, "sectionFormat", nil)
 }
 
-// FormatHint says "按 guix read-print …"
+// FormatHint says "按 Guix 语法重排缩进，内容不变。"
 // in the language the app shows.
 func FormatHint() string {
 	return i18n.Say(func(l string) string { return In(l).FormatHint() })
 }
 
-// FormatHint says "按 guix read-print …"
+// FormatHint says "按 Guix 语法重排缩进，内容不变。"
 // in the language of msgs.
 func (msgs Messages) FormatHint() string {
 	return Catalog.Format(msgs.locale, "formatHint", nil)
@@ -446,13 +446,13 @@ func (msgs Messages) FieldAutoFormat() string {
 	return Catalog.Format(msgs.locale, "fieldAutoFormat", nil)
 }
 
-// FieldAutoFormatHint says "在代码片段编辑器点「应用」时先用格式化器规整文本；只重排缩进与换行，不改内容。"
+// FieldAutoFormatHint says "代码片段应用前自动排版"
 // in the language the app shows.
 func FieldAutoFormatHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldAutoFormatHint() })
 }
 
-// FieldAutoFormatHint says "在代码片段编辑器点「应用」时先用格式化器规整文本；只重排缩进与换行，不改内容。"
+// FieldAutoFormatHint says "代码片段应用前自动排版"
 // in the language of msgs.
 func (msgs Messages) FieldAutoFormatHint() string {
 	return Catalog.Format(msgs.locale, "fieldAutoFormatHint", nil)
@@ -898,13 +898,13 @@ func (msgs Messages) ChannelUndeclaredHint() string {
 	return Catalog.Format(msgs.locale, "channelUndeclaredHint", nil)
 }
 
-// ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
+// ChannelsHint says "锁定后每次构建使用同一版本。"
 // in the language the app shows.
 func ChannelsHint() string {
 	return i18n.Say(func(l string) string { return In(l).ChannelsHint() })
 }
 
-// ChannelsHint says "频道文件决定 guix 从哪里取软件包与服务定义；锁定后每次构建都用同一版本。"
+// ChannelsHint says "锁定后每次构建使用同一版本。"
 // in the language of msgs.
 func (msgs Messages) ChannelsHint() string {
 	return Catalog.Format(msgs.locale, "channelsHint", nil)
@@ -1642,13 +1642,13 @@ func (msgs Messages) EditHistoryError() string {
 	return Catalog.Format(msgs.locale, "editHistoryError", nil)
 }
 
-// EditHistoryHint says "每次编辑自动留档。恢复到任意一版，误操作随时可回。"
+// EditHistoryHint says "每次修改自动留档"
 // in the language the app shows.
 func EditHistoryHint() string {
 	return i18n.Say(func(l string) string { return In(l).EditHistoryHint() })
 }
 
-// EditHistoryHint says "每次编辑自动留档。恢复到任意一版，误操作随时可回。"
+// EditHistoryHint says "每次修改自动留档"
 // in the language of msgs.
 func (msgs Messages) EditHistoryHint() string {
 	return Catalog.Format(msgs.locale, "editHistoryHint", nil)
@@ -1678,13 +1678,13 @@ func (msgs Messages) FieldAppearance() string {
 	return Catalog.Format(msgs.locale, "fieldAppearance", nil)
 }
 
-// FieldAppearanceHint says "跟随系统在桌面切换明暗时自动跟随"
+// FieldAppearanceHint says ""
 // in the language the app shows.
 func FieldAppearanceHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldAppearanceHint() })
 }
 
-// FieldAppearanceHint says "跟随系统在桌面切换明暗时自动跟随"
+// FieldAppearanceHint says ""
 // in the language of msgs.
 func (msgs Messages) FieldAppearanceHint() string {
 	return Catalog.Format(msgs.locale, "fieldAppearanceHint", nil)
@@ -1702,13 +1702,13 @@ func (msgs Messages) FieldBuildFlags() string {
 	return Catalog.Format(msgs.locale, "fieldBuildFlags", nil)
 }
 
-// FieldBuildFlagsHint says "传给 guix system build 的额外参数；留空用默认。"
+// FieldBuildFlagsHint says "guix system build"
 // in the language the app shows.
 func FieldBuildFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldBuildFlagsHint() })
 }
 
-// FieldBuildFlagsHint says "传给 guix system build 的额外参数；留空用默认。"
+// FieldBuildFlagsHint says "guix system build"
 // in the language of msgs.
 func (msgs Messages) FieldBuildFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldBuildFlagsHint", nil)
@@ -1778,13 +1778,13 @@ func (msgs Messages) FieldHomeFlags() string {
 	return Catalog.Format(msgs.locale, "fieldHomeFlags", nil)
 }
 
-// FieldHomeFlagsHint says "传给 guix home reconfigure 的额外参数；留空用默认。"
+// FieldHomeFlagsHint says "guix home reconfigure"
 // in the language the app shows.
 func FieldHomeFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldHomeFlagsHint() })
 }
 
-// FieldHomeFlagsHint says "传给 guix home reconfigure 的额外参数；留空用默认。"
+// FieldHomeFlagsHint says "guix home reconfigure"
 // in the language of msgs.
 func (msgs Messages) FieldHomeFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldHomeFlagsHint", nil)
@@ -1802,13 +1802,13 @@ func (msgs Messages) FieldKeepGenerations() string {
 	return Catalog.Format(msgs.locale, "fieldKeepGenerations", nil)
 }
 
-// FieldKeepGenerationsHint says "超出数量的旧世代在重建前删除；0 表示不删。"
+// FieldKeepGenerationsHint says "0 为不自动清理"
 // in the language the app shows.
 func FieldKeepGenerationsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldKeepGenerationsHint() })
 }
 
-// FieldKeepGenerationsHint says "超出数量的旧世代在重建前删除；0 表示不删。"
+// FieldKeepGenerationsHint says "0 为不自动清理"
 // in the language of msgs.
 func (msgs Messages) FieldKeepGenerationsHint() string {
 	return Catalog.Format(msgs.locale, "fieldKeepGenerationsHint", nil)
@@ -1826,13 +1826,13 @@ func (msgs Messages) FieldNetworkRetries() string {
 	return Catalog.Format(msgs.locale, "fieldNetworkRetries", nil)
 }
 
-// FieldNetworkRetriesHint says "联网操作失败后的重试次数，0 不重试；部署、频道更新与在线目录共用"
+// FieldNetworkRetriesHint says "0 为不重试"
 // in the language the app shows.
 func FieldNetworkRetriesHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldNetworkRetriesHint() })
 }
 
-// FieldNetworkRetriesHint says "联网操作失败后的重试次数，0 不重试；部署、频道更新与在线目录共用"
+// FieldNetworkRetriesHint says "0 为不重试"
 // in the language of msgs.
 func (msgs Messages) FieldNetworkRetriesHint() string {
 	return Catalog.Format(msgs.locale, "fieldNetworkRetriesHint", nil)
@@ -1850,13 +1850,13 @@ func (msgs Messages) FieldLandingNoAsk() string {
 	return Catalog.Format(msgs.locale, "fieldLandingNoAsk", nil)
 }
 
-// FieldLandingNoAskHint says "直接使用建议的落点，不弹出选择框。"
+// FieldLandingNoAskHint says "直接使用建议集合"
 // in the language the app shows.
 func FieldLandingNoAskHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldLandingNoAskHint() })
 }
 
-// FieldLandingNoAskHint says "直接使用建议的落点，不弹出选择框。"
+// FieldLandingNoAskHint says "直接使用建议集合"
 // in the language of msgs.
 func (msgs Messages) FieldLandingNoAskHint() string {
 	return Catalog.Format(msgs.locale, "fieldLandingNoAskHint", nil)
@@ -2070,13 +2070,13 @@ func (msgs Messages) FieldSystemFlags() string {
 	return Catalog.Format(msgs.locale, "fieldSystemFlags", nil)
 }
 
-// FieldSystemFlagsHint says "例如 --allow-downgrades --fallback --no-kexec，用空格分开。"
+// FieldSystemFlagsHint says ""
 // in the language the app shows.
 func FieldSystemFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldSystemFlagsHint() })
 }
 
-// FieldSystemFlagsHint says "例如 --allow-downgrades --fallback --no-kexec，用空格分开。"
+// FieldSystemFlagsHint says ""
 // in the language of msgs.
 func (msgs Messages) FieldSystemFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldSystemFlagsHint", nil)
@@ -2186,25 +2186,25 @@ func (msgs Messages) FirstRunCreate() string {
 	return Catalog.Format(msgs.locale, "firstRunCreate", nil)
 }
 
-// FirstRunCreateHint says "在选定的目录生成最小的 config.scm 并 git init"
+// FirstRunCreateHint says "生成最小 config.scm 并初始化 Git"
 // in the language the app shows.
 func FirstRunCreateHint() string {
 	return i18n.Say(func(l string) string { return In(l).FirstRunCreateHint() })
 }
 
-// FirstRunCreateHint says "在选定的目录生成最小的 config.scm 并 git init"
+// FirstRunCreateHint says "生成最小 config.scm 并初始化 Git"
 // in the language of msgs.
 func (msgs Messages) FirstRunCreateHint() string {
 	return Catalog.Format(msgs.locale, "firstRunCreateHint", nil)
 }
 
-// FirstRunHint says "Guix Center 的配置仓库是一个 git 仓库，装着系统的 config.scm。创建一个，或者打开已有的。"
+// FirstRunHint says "打开已有配置仓库，或创建新仓库。"
 // in the language the app shows.
 func FirstRunHint() string {
 	return i18n.Say(func(l string) string { return In(l).FirstRunHint() })
 }
 
-// FirstRunHint says "Guix Center 的配置仓库是一个 git 仓库，装着系统的 config.scm。创建一个，或者打开已有的。"
+// FirstRunHint says "打开已有配置仓库，或创建新仓库。"
 // in the language of msgs.
 func (msgs Messages) FirstRunHint() string {
 	return Catalog.Format(msgs.locale, "firstRunHint", nil)
@@ -2670,13 +2670,13 @@ func (msgs Messages) GitUntracked() string {
 	return Catalog.Format(msgs.locale, "gitUntracked", nil)
 }
 
-// HistoryHint says "选中一代后可回滚；选两代可对比它们的配置。"
+// HistoryHint says "选 1 代回滚，选 2 代对比"
 // in the language the app shows.
 func HistoryHint() string {
 	return i18n.Say(func(l string) string { return In(l).HistoryHint() })
 }
 
-// HistoryHint says "选中一代后可回滚；选两代可对比它们的配置。"
+// HistoryHint says "选 1 代回滚，选 2 代对比"
 // in the language of msgs.
 func (msgs Messages) HistoryHint() string {
 	return Catalog.Format(msgs.locale, "historyHint", nil)
@@ -4166,7 +4166,7 @@ func (msgs Messages) ComputedServiceSource(file string, line int) string {
 	return Catalog.Format(msgs.locale, "computedServiceSource", map[string]any{"file": file, "line": line})
 }
 
-// ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"
+// ServiceConfigUnparsed says "无法解析配置结构，可直接编辑片段。"
 // in the language the app shows.
 //
 // 服务配置无法解析时的说明
@@ -4174,7 +4174,7 @@ func ServiceConfigUnparsed() string {
 	return i18n.Say(func(l string) string { return In(l).ServiceConfigUnparsed() })
 }
 
-// ServiceConfigUnparsed says "配置形状无法解析。下面是配置原文，可打开片段编辑。"
+// ServiceConfigUnparsed says "无法解析配置结构，可直接编辑片段。"
 // in the language of msgs.
 //
 // 服务配置无法解析时的说明
@@ -4182,7 +4182,7 @@ func (msgs Messages) ServiceConfigUnparsed() string {
 	return Catalog.Format(msgs.locale, "serviceConfigUnparsed", nil)
 }
 
-// ServiceDefaultsHint says "未配置，正在用默认值运行；改任意字段会生成配置记录。"
+// ServiceDefaultsHint says "使用默认值运行"
 // in the language the app shows.
 //
 // 裸服务条目的说明
@@ -4190,7 +4190,7 @@ func ServiceDefaultsHint() string {
 	return i18n.Say(func(l string) string { return In(l).ServiceDefaultsHint() })
 }
 
-// ServiceDefaultsHint says "未配置，正在用默认值运行；改任意字段会生成配置记录。"
+// ServiceDefaultsHint says "使用默认值运行"
 // in the language of msgs.
 //
 // 裸服务条目的说明
@@ -4210,7 +4210,7 @@ func (msgs Messages) ServiceNeedsConfig() string {
 	return Catalog.Format(msgs.locale, "serviceNeedsConfig", nil)
 }
 
-// ServiceSchemaMissing says "这个服务类型的字段 schema 不在频道索引里。"
+// ServiceSchemaMissing says "频道索引缺少该服务的字段 schema"
 // in the language the app shows.
 //
 // 服务 schema 缺失时的说明
@@ -4218,7 +4218,7 @@ func ServiceSchemaMissing() string {
 	return i18n.Say(func(l string) string { return In(l).ServiceSchemaMissing() })
 }
 
-// ServiceSchemaMissing says "这个服务类型的字段 schema 不在频道索引里。"
+// ServiceSchemaMissing says "频道索引缺少该服务的字段 schema"
 // in the language of msgs.
 //
 // 服务 schema 缺失时的说明
@@ -4226,7 +4226,7 @@ func (msgs Messages) ServiceSchemaMissing() string {
 	return Catalog.Format(msgs.locale, "serviceSchemaMissing", nil)
 }
 
-// SnippetFieldHint says "编辑这个字段的值后应用。文本必须是恰好一个 form，类型不变的标量才能写入。"
+// SnippetFieldHint says "仅限单个同类型标量表达式"
 // in the language the app shows.
 //
 // 字段级片段对话框的说明
@@ -4234,7 +4234,7 @@ func SnippetFieldHint() string {
 	return i18n.Say(func(l string) string { return In(l).SnippetFieldHint() })
 }
 
-// SnippetFieldHint says "编辑这个字段的值后应用。文本必须是恰好一个 form，类型不变的标量才能写入。"
+// SnippetFieldHint says "仅限单个同类型标量表达式"
 // in the language of msgs.
 //
 // 字段级片段对话框的说明
@@ -4242,7 +4242,7 @@ func (msgs Messages) SnippetFieldHint() string {
 	return Catalog.Format(msgs.locale, "snippetFieldHint", nil)
 }
 
-// SnippetHint says "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。"
+// SnippetHint says "编辑完整 define，名称不可更改"
 // in the language the app shows.
 //
 // 代码片段对话框的说明
@@ -4250,7 +4250,7 @@ func SnippetHint() string {
 	return i18n.Say(func(l string) string { return In(l).SnippetHint() })
 }
 
-// SnippetHint says "编辑完整的 define 后应用。片段必须是一个 define，名字不能改。"
+// SnippetHint says "编辑完整 define，名称不可更改"
 // in the language of msgs.
 //
 // 代码片段对话框的说明
@@ -4410,13 +4410,13 @@ func (msgs Messages) TileElevation() string {
 	return Catalog.Format(msgs.locale, "tileElevation", nil)
 }
 
-// TileElevationNote says "polkit 为主，失败时密码框；用于重建、回滚、GC"
+// TileElevationNote says "polkit / 密码"
 // in the language the app shows.
 func TileElevationNote() string {
 	return i18n.Say(func(l string) string { return In(l).TileElevationNote() })
 }
 
-// TileElevationNote says "polkit 为主，失败时密码框；用于重建、回滚、GC"
+// TileElevationNote says "polkit / 密码"
 // in the language of msgs.
 func (msgs Messages) TileElevationNote() string {
 	return Catalog.Format(msgs.locale, "tileElevationNote", nil)
@@ -4446,13 +4446,13 @@ func (msgs Messages) TileStore() string {
 	return Catalog.Format(msgs.locale, "tileStore", nil)
 }
 
-// TileStoreNote says "/gnu/store 所在文件系统剩余"
+// TileStoreNote says "/gnu/store 剩余"
 // in the language the app shows.
 func TileStoreNote() string {
 	return i18n.Say(func(l string) string { return In(l).TileStoreNote() })
 }
 
-// TileStoreNote says "/gnu/store 所在文件系统剩余"
+// TileStoreNote says "/gnu/store 剩余"
 // in the language of msgs.
 func (msgs Messages) TileStoreNote() string {
 	return Catalog.Format(msgs.locale, "tileStoreNote", nil)
