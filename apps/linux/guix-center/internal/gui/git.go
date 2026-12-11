@@ -422,7 +422,8 @@ func (s *Shell) changeGroup(root, title string, side gitSide) {
 }
 
 // gitChangesList 是文件页左栏的变更区：回摘要的固定入口、三段分组的清单、
-// 批量操作菜单、提交按钮。没有变更时给一张干净的卡片。
+// 批量操作菜单。没有变更时给一张干净的卡片；提交按钮在清单区外
+// 的 gitCommitBar，不随清单滚动。
 func (s *Shell) gitChangesList(gitRoot string) {
 	s.gitSummaryEntry()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
@@ -470,7 +471,13 @@ func (s *Shell) gitChangesList(gitRoot string) {
 		s.changeGroup(gitRoot, locales.GitUnstaged(), sideUnstaged)
 		s.changeGroup(gitRoot, locales.GitUntracked(), sideUntracked)
 	})
-	filledButton(locales.ActionCommit()).Disabled(func() bool {
+}
+
+// gitCommitBar 是钉在变更清单区底部的提交按钮：清单滚动它不滚动，
+// 有暂存才可用。位置恒定是因为「保存到 Git」是文件页最常用的动作，
+// 变更一多就不该让用户先滚到底。
+func (s *Shell) gitCommitBar(gitRoot string) {
+	filledButton(locales.ActionCommit()).Style(style.Width(style.Fill)).Disabled(func() bool {
 		return len(s.sideEntries(sideStaged)) == 0
 	}).OnClick(func() {
 		s.openGitCommit(gitRoot, gitEntriesOn(s.src.GitState().Entries, sideStaged))

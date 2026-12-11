@@ -3107,6 +3107,8 @@ func (s *Shell) pageFiles() {
 				// ButtonBase）会把整页卡死——每个控件都要布局、绘制
 				// 并进无障碍树；ui.List 只构建可视行。变更清单是
 				// 用户的工作集，量小，封顶高度内急切渲染即可。
+				// 提交按钮钉在清单区底部不随清单滚动：变更一多按钮
+				// 就被顶出视野，最常用的动作必须恒定可达。
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
 					root := s.src.Overview().RepoPath
@@ -3118,6 +3120,8 @@ func (s *Shell) pageFiles() {
 							s.gitChangesList(root)
 						})
 					})
+					ui.Divider()
+					s.gitCommitBar(root)
 					ui.Divider()
 				})
 				ui.List(func() []fileTreeRow {
