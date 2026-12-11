@@ -41,54 +41,54 @@ func TestFileTreeRows(t *testing.T) {
 			name:     "collapsed shows only top level",
 			expanded: nil,
 			want: []row{
-				{"AGENTS.md", 0, false},
-				{"apply.scm", 0, false},
 				{"docs", 0, true},
 				{"lib", 0, true},
 				{"packages", 0, true},
+				{"AGENTS.md", 0, false},
+				{"apply.scm", 0, false},
 			},
 		},
 		{
 			name:     "expanded dir shows children, nested stay collapsed",
 			expanded: map[string]bool{"docs": true},
 			want: []row{
-				{"AGENTS.md", 0, false},
-				{"apply.scm", 0, false},
 				{"docs", 0, true},
-				{"docs/README.md", 1, false},
 				{"docs/agents", 1, true},
 				{"docs/archive", 1, true},
+				{"docs/README.md", 1, false},
 				{"lib", 0, true},
 				{"packages", 0, true},
+				{"AGENTS.md", 0, false},
+				{"apply.scm", 0, false},
 			},
 		},
 		{
 			name:     "fully expanded chain",
 			expanded: map[string]bool{"docs": true, "docs/agents": true},
 			want: []row{
-				{"AGENTS.md", 0, false},
-				{"apply.scm", 0, false},
 				{"docs", 0, true},
-				{"docs/README.md", 1, false},
 				{"docs/agents", 1, true},
 				{"docs/agents/a.md", 2, false},
 				{"docs/agents/b.md", 2, false},
 				{"docs/archive", 1, true},
+				{"docs/README.md", 1, false},
 				{"lib", 0, true},
 				{"packages", 0, true},
+				{"AGENTS.md", 0, false},
+				{"apply.scm", 0, false},
 			},
 		},
 		{
 			name:     "sibling dir independent",
 			expanded: map[string]bool{"lib": true},
 			want: []row{
-				{"AGENTS.md", 0, false},
-				{"apply.scm", 0, false},
 				{"docs", 0, true},
 				{"lib", 0, true},
 				{"lib/home", 1, true},
 				{"lib/system.scm", 1, false},
 				{"packages", 0, true},
+				{"AGENTS.md", 0, false},
+				{"apply.scm", 0, false},
 			},
 		},
 	} {
@@ -127,8 +127,23 @@ func TestFileTreeRowsDirNameCollision(t *testing.T) {
 	for _, r := range rows {
 		paths = append(paths, r.path)
 	}
-	want := []string{"docs.md", "docs", "docs/x.md"}
+	want := []string{"docs", "docs/x.md", "docs.md"}
 	if len(paths) != 3 || paths[0] != want[0] || paths[1] != want[1] || paths[2] != want[2] {
 		t.Errorf("paths = %v, want %v", paths, want)
+	}
+}
+
+
+func TestFileTreeRowsDirsFirstRegardlessOfInputOrder(t *testing.T) {
+	// 输入乱序：文件在前目录在后，输出仍目录优先且各自按名称排序。
+	files := []string{"zebra.scm", "alpha/x.scm", "beta/y.scm", "apple.scm"}
+	rows := fileTreeRows(files, map[string]bool{"alpha": true, "beta": true})
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.path)
+	}
+	want := []string{"alpha", "alpha/x.scm", "beta", "beta/y.scm", "apple.scm", "zebra.scm"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

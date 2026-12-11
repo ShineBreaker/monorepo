@@ -6,6 +6,7 @@ package gui
 
 import (
 	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -3262,42 +3263,54 @@ type fileTreeRow struct {
 	dir   bool
 }
 
-// fileTreeRows 把排序过的仓库文件清单折叠成可见树行：目录行在首次出现
-// 的位置插入，只有祖先链全部展开的子树才出现。输入有序（RepoFiles 排
-// 序），同一棵子树的行因此连续；搜索过滤后目录树自然稀疏，与 IDE 一致。
+// fileTreeRows 把仓库文件清单折叠成可见树行：每层目录优先于文件、
+// 同类按名称排序（与文件管理器一致，不依赖输入顺序）；只有祖先链
+// 全部展开的子树才出现。搜索过滤后目录树自然稀疏，与 IDE 一致。
 func fileTreeRows(files []string, expanded map[string]bool) []fileTreeRow {
-	var rows []fileTreeRow
-	emitted := map[string]bool{}
+	// 先建树：目录是节点，文件挂在直属目录下。
+	type node struct {
+		dirs  map[string]*node
+		files []string
+	}
+	root := &node{dirs: map[string]*node{}}
 	for _, f := range files {
 		parts := strings.Split(f, "/")
-		collapsed := false
-		for d := 1; d < len(parts); d++ {
-			ancestor := strings.Join(parts[:d], "/")
-			if emitted[ancestor] {
-				if !expanded[ancestor] {
-					collapsed = true
-				}
-				continue
+		n := root
+		for _, seg := range parts[:len(parts)-1] {
+			child := n.dirs[seg]
+			if child == nil {
+				child = &node{dirs: map[string]*node{}}
+				n.dirs[seg] = child
 			}
-			emitted[ancestor] = true
-			// 目录行只在它自己可见时才插入：父链收起时只登记
-			// emitted，不产出行，否则收起的目录下会漏出新目录行。
-			if !collapsed {
-				rows = append(rows, fileTreeRow{
-					path: ancestor, name: parts[d-1], depth: d - 1, dir: true,
-				})
-			}
-			if !expanded[ancestor] {
-				collapsed = true
-			}
+			n = child
 		}
-		if collapsed {
-			continue
-		}
-		rows = append(rows, fileTreeRow{
-			path: f, name: parts[len(parts)-1], depth: len(parts) - 1,
-		})
+		n.files = append(n.files, f)
 	}
+	var rows []fileTreeRow
+	var emit func(n *node, prefix string, depth int)
+	emit = func(n *node, prefix string, depth int) {
+		names := make([]string, 0, len(n.dirs))
+		for name := range n.dirs {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			path := name
+			if prefix != "" {
+				path = prefix + "/" + name
+			}
+			rows = append(rows, fileTreeRow{path: path, name: name, depth: depth, dir: true})
+			if expanded[path] {
+				emit(n.dirs[name], path, depth+1)
+			}
+		}
+		slices.Sort(n.files)
+		for _, f := range n.files {
+			base := f[strings.LastIndex(f, "/")+1:]
+			rows = append(rows, fileTreeRow{path: f, name: base, depth: depth})
+		}
+	}
+	emit(root, "", 0)
 	return rows
 }
 
