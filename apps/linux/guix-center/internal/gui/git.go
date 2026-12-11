@@ -771,8 +771,15 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 		return
 	}
 	expanded := s.semExpandedState(text)
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-		ui.For(func() []config.SemEntry { return entries }, func(e config.SemEntry) string {
+	col := ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+		// 折叠态竖向逐行：每条一行紧凑文本，封顶 limit 条，余下
+		// 一条计数行。行在列里才竖排——放进 Row 会挤成一条横线
+		// 互相截断。
+		shown := entries
+		if len(shown) > limit {
+			shown = shown[:limit]
+		}
+		ui.For(func() []config.SemEntry { return shown }, func(e config.SemEntry) string {
 			return string(e.Kind) + e.Key
 		}, func(e config.SemEntry) {
 			sign := '~'
@@ -787,31 +794,30 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 				line += " " + inline
 			}
 			ui.Text(line).Style(
-				style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"),
+				style.Width(style.Fill), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"),
 				style.TextColor(palOnSurfaceVariant),
 			).Hidden(func() bool { return expanded.Get() })
 		})
 		if rest := len(entries) - limit; rest > 0 {
-			ui.Text("  "+locales.SemMore(fmtInt(rest))).Style(
-				style.FontSize(12), style.TextColor(palOnSurfaceVariant),
+			ui.Text(locales.SemMore(fmtInt(rest))).Style(
+				style.Width(style.Fill), style.FontSize(12), style.TextColor(palOnSurfaceVariant),
 			).Hidden(func() bool { return expanded.Get() })
 		}
-		textButton(func() string {
-			if expanded.Get() {
-				return locales.SemCollapse()
-			}
-			return locales.SemExpand()
-		}).OnClick(func() { expanded.Set(!expanded.Get()) })
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+			textButton(func() string {
+				if expanded.Get() {
+					return locales.SemCollapse()
+				}
+				return locales.SemExpand()
+			}).OnClick(func() { expanded.Set(!expanded.Get()) })
+		})
+		ui.Show(func() bool { return expanded.Get() }, func() {
+			editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
+		})
 	})
 	if hidden != nil {
-		row.Hidden(hidden)
+		col.Hidden(hidden)
 	}
-	ui.Show(func() bool { return expanded.Get() }, func() {
-		view := editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
-		if hidden != nil {
-			view.Hidden(hidden)
-		}
-	})
 }
 
 // semExpandedState 取一份摘要文本的展开信号，按文本缓存：内容与折叠
