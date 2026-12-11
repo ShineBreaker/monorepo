@@ -49,8 +49,8 @@
 ;;; $GOPATH/src 下；是真实文件而不是 union 的符号链接，mygo 的 go:embed 读得到。
 ;;; go.mod 里其余 indirect 模块只出现在模块图里，不参与编译，不必下载。
 (define %go-modules
-  '(("github.com/egoist/mygo" "v1.0.0-beta.4"
-     "06g6xxs3c30nvx15xn5wj9r3a9b5i73capg6yxvsfryc9ijhdakd")
+  '(("github.com/egoist/mygo" "v1.0.0-beta.11"
+     "1b6w01pcqk2g8y88mz18p0yqyg7vgx3pbjdwyh6nr75dim7nsbqy")
     ("github.com/ebitengine/purego" "v0.11.1"
      "09hg2zq7fzwh1zdpc3jvv2r949dfvfp9d502a30x6zvmcwvh057k")
     ("github.com/go-text/typesetting" "v0.3.5"
@@ -85,9 +85,9 @@
       (add-before 'check 'writable-home
         (lambda _
           (setenv "HOME" (getcwd))))
-      ;; 沙箱里没有 /bin/sh：两类测试在运行时写夹具脚本并 fork/exec，shebang 改成
-      ;; 包输入的 sh，否则报 ENOENT。只改这两份源码：其它测试只是写文件不执行，
-      ;; 改到它们会连产物里的 shebang 预期值一起改掉。
+      ;; 沙箱里没有 /bin/sh：这几份测试在运行时写夹具脚本并 fork/exec，shebang 改成
+      ;; 包输入的 sh，否则报 ENOENT。其余测试只写文件不执行，改到它们会连产物里的
+      ;; shebang 预期值一起改掉。
       (add-before 'check 'shebang-for-sandbox
         (lambda* (#:key inputs import-path #:allow-other-keys)
           (let ((sh (search-input-file inputs "/bin/sh"))
@@ -95,8 +95,10 @@
             (for-each (lambda (file)
                         (substitute* file
                           (("#!/bin/sh") (string-append "#!" sh))))
-                      (list (string-append src "internal/deploy/runner_test.go")
-                            (string-append src "internal/priv/session_test.go"))))))
+                      (list (string-append src "cli/e2e_test.go")
+                            (string-append src "internal/deploy/runner_test.go")
+                            (string-append src "internal/priv/session_test.go")
+                            (string-append src "internal/testenv/testenv.go"))))))
       (add-before 'build 'unpack-go-modules
         (lambda _
           ;; 真实文件解包到 $GOPATH/src/<模块路径>，供 GOPATH 模式编译。

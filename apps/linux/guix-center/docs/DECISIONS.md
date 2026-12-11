@@ -90,7 +90,7 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 
 ## A-25 MyGo 1.0 的渲染契约
 
-界面运行在 MyGo v1.0.0-beta.4。视图函数只跑一次（挂载时），之后只有信号与绑定驱动重算。Shell 各 state 簇用 `rev` 信号加 `touch()` 发布普通字段的变化；输入草稿、对话框开关、选中集都是 `*ui.Signal`。编辑器与 diff 查看器常驻，改字段后 `Refresh()`。写信号只在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里。`Dynamic` 重建整棵子树，不放有状态控件。依赖面从 GTK 3 换到 GTK 4 加 pango 文本栈，WebKitGTK 6.0 与 gtk4-layer-shell 是可选懒加载。0.11 时代的迁移过程与裁决细节在 git 历史的迁移提交链里，不进本文档。
+界面运行在 MyGo v1.0.0-beta.11。视图函数只跑一次（挂载时），之后只有信号与绑定驱动重算。Shell 各 state 簇用 `rev` 信号加 `touch()` 发布普通字段的变化；输入草稿、对话框开关、选中集都是 `*ui.Signal`。编辑器与 diff 查看器常驻，改字段后 `Refresh()`。写信号只在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里。`Dynamic` 重建整棵子树，不放有状态控件。依赖面从 GTK 3 换到 GTK 4 加 pango 文本栈，WebKitGTK 6.0 与 gtk4-layer-shell 是可选懒加载。0.11 时代的迁移过程与裁决细节在 git 历史的迁移提交链里，不进本文档。
 
 ## A-26 部分频道更新合成临时文件，索引重建进作业流
 

@@ -25,7 +25,7 @@
 ## 为什么选择 Guix Center？
 
 ### 原生桌面速度，与你的系统浑然一体
-- **纯 Go + MyGo 原生界面**：无 cgo、无 Electron、无内嵌浏览器内存负担，GTK 4 与 OpenGL/Mesa 原生绘制，毫秒级响应。
+- **纯 Go + MyGo 原生界面**：无 cgo、无 Electron、无内嵌浏览器内存负担，GTK 4 加 Vulkan 原生绘制（无 Vulkan 设备时回退 CPU 光栅），毫秒级响应。
 - **桌面同调视觉**：以 Windows 设置的信息清晰度、Adwaita 的桌面克制与 Material Design 3 Expressive 配色体系构建，可自动跟随桌面壁纸切换动态配色与明暗主题。
 
 ### 真正懂复杂 Guix 配置，不逼你“交出源码”
