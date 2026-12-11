@@ -487,15 +487,25 @@ func TestRepoFileBrowseHiddenAndEdit(t *testing.T) {
 	if !tt.HasText(scriptRel) {
 		t.Fatalf("未提交修改的脚本被文件页藏掉了: %v", tt.Texts())
 	}
-	if tt.HasText(".hidden/x.txt") {
+	// 文件树里默认全部目录折叠，隐藏目录本身不列出（连它的目录行
+	// 都没有）。
+	if tt.HasText(".hidden") {
 		t.Fatalf("隐藏目录默认不该列出: %v", tt.Texts())
 	}
 	if err := tt.Click("显示隐藏目录"); err != nil {
 		t.Fatalf("切换隐藏目录开关: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText(".hidden/x.txt") {
-		t.Fatalf("开关后隐藏目录仍不可见: %v", tt.Texts())
+	if !tt.HasText(".hidden") {
+		t.Fatalf("开关后隐藏目录行不可见: %v", tt.Texts())
+	}
+	// 树默认折叠：点开目录行才看到里面的文件。
+	if err := tt.Click(".hidden"); err != nil {
+		t.Fatalf("点开隐藏目录: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("x.txt") {
+		t.Fatalf("展开隐藏目录后文件不可见: %v", tt.Texts())
 	}
 
 	sh.openRepoFileForEdit(scriptRel, true)

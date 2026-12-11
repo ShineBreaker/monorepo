@@ -31,8 +31,8 @@ type configState struct {
 	softwareFocus      string // the collection a search result will be added to, "" for the suggestion
 	serviceFocus       string
 	fileQuery          *ui.Signal[string]
-	fileSplit          *ui.Signal[float32]  // 文件页左右分栏宽度
-	treeExpanded       map[string]bool      // 文件树里展开的目录（键是仓库相对目录路径）
+	fileSplit          *ui.Signal[float32] // 文件页左右分栏宽度
+	treeExpanded       map[string]bool     // 文件树里展开的目录（键是仓库相对目录路径）
 	fileSelected       *ui.Set[string]     // 文件页清单的选中路径
 	code               *editor.State
 	codePath           string
