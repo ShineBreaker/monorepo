@@ -134,6 +134,10 @@ func (a *App) PipelineJob(plan deploy.Plan, steps []deploy.Step) JobSpec {
 			} else if slices.Contains(steps, deploy.Home) && len(steps) == 1 {
 				a.recordDeployBaseline("home")
 			}
+			// 基线入链后重扫机器状态：世代的展开配置路径是部署
+			// 时写死的，不扫就用旧世代的配置对比新部署，已应用的
+			// 更改会原样躺在待应用里（回滚路径早已同样刷新）。
+			a.RefreshSnapshot()
 		}
 		return err
 	}
