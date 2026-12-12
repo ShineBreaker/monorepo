@@ -105,15 +105,21 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     }
   };
 
-  const syncContextUsage = (ctx: ExtensionContext): boolean => {
+  const syncContextUsage = (
+    ctx: ExtensionContext,
+    modelOverride?: { contextWindow?: number },
+  ): boolean => {
     if (!state) return false;
     const usage = ctx.getContextUsage?.();
-    const res = onContextUsage(
-      state,
-      usage?.percent ?? null,
-      usage?.tokens ?? null,
-      usage?.contextWindow ?? 0,
-    );
+    const model = modelOverride ?? ctx.model;
+    const contextWindow = usage?.contextWindow ?? model?.contextWindow ?? 0;
+    const tokens = usage?.tokens ?? null;
+    const percent =
+      usage?.percent ??
+      (tokens !== null && contextWindow > 0
+        ? (tokens / contextWindow) * 100
+        : null);
+    const res = onContextUsage(state, percent, tokens, contextWindow);
     if (res.crossed90) {
       try {
         ctx.ui.notify(
@@ -441,13 +447,22 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     requestRender();
   });
 
-  pi.on("model_select", async (_event, ctx) => {
+  pi.on("model_select", async (event, ctx) => {
     if (disposed || !state) return;
+    const nextModel = event.model ?? ctx.model;
     onModelSelect(
       state,
-      ctx.model?.name ?? ctx.model?.id ?? "no model",
-      ctx.model?.provider ?? "unknown",
+      nextModel?.name ?? nextModel?.id ?? "no model",
+      nextModel?.provider ?? "unknown",
     );
+    try {
+      const level = pi.getThinkingLevel();
+      if (level && level !== state.thinkingLevel) {
+        state.thinkingLevel = level;
+        bumpState(state);
+      }
+    } catch {}
+    syncContextUsage(ctx, nextModel);
     scheduler?.triggerModelFlash(450, () => {
       if (!state) return;
       state.modelFlashActive = false;
@@ -456,13 +471,14 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     requestRender();
   });
 
-  pi.on("thinking_level_select", async (_event, _ctx) => {
+  pi.on("thinking_level_select", async (event, ctx) => {
     if (disposed || !state) return;
     try {
-      onThinkingSelect(state, pi.getThinkingLevel());
+      onThinkingSelect(state, event.level ?? pi.getThinkingLevel());
     } catch {
       onThinkingSelect(state, "off");
     }
+    syncContextUsage(ctx);
     requestRender();
   });
 
