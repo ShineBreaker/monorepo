@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * launch-header.ts — Instant t=0 NERV launch briefing header.
+ * launch-header.ts — Instant t=0 NERV launch briefing header with living phosphor craft.
  *
  * Cleared on agent_start to yield full screen space to the conversation.
- * Strictly caches render output by (width, state.version, welcome.version, appearance).
+ * All text information is readable at t=0; motion enhances the emblem, dual-wave
+ * harmonic oscilloscope, MAGI ignition LEDs, and traveling frame sheen.
  */
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
@@ -18,13 +19,18 @@ import type {
   RecentSessionInfo,
 } from "../data/plugin-bridge.ts";
 import {
-  fitAngularBorder,
   fitExactWidth,
   formatBytes,
   makeSignalBar,
   shortModel,
 } from "../shared/format.ts";
 import { EVA_ICONS as IC } from "../shared/icons.ts";
+import {
+  renderDualRowOscilloscope,
+  renderLivingBorder,
+  renderMagiTriadLeds,
+  type RailStyle,
+} from "../shared/motion.ts";
 import { getSortieGreeting } from "../shared/telemetry.ts";
 import {
   BOLD,
@@ -84,31 +90,99 @@ function centerLine(text: string, width: number): string {
   return " ".repeat(left) + text + " ".repeat(right);
 }
 
-function buildLeftColumn(
+/** Paint EVA_PI_MARK with a smooth diagonal phosphor sheen wave when animated. */
+function renderSheenMark(
   state: CockpitState,
   pal: EvaPalette,
   width: number,
 ): string[] {
-  const greeting = getSortieGreeting(new Date().getHours());
-  const markLines = EVA_PI_MARK.map((row, idx) => {
-    const color = idx < 2 ? pal.accent : idx < 4 ? pal.secondary : pal.primary;
-    return centerLine(paintBold(color, row), width);
+  const staticMode = state.motionMode === "off";
+  const sweep = staticMode ? -999 : (state.animPhase * 2) % 28;
+  const ramp = pal.waveGradient;
+
+  return EVA_PI_MARK.map((row, rIdx) => {
+    if (staticMode) {
+      const baseColor = rIdx < 2 ? pal.accent : rIdx < 4 ? pal.secondary : pal.primary;
+      return centerLine(paintBold(baseColor, row), width);
+    }
+
+    let styled = "";
+    let curColor = "";
+    let buf = "";
+
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c]!;
+      let color = "";
+      if (ch !== " ") {
+        const diag = c + rIdx * 2;
+        const dist = Math.abs(diag - sweep);
+        if (dist <= 1) {
+          color = pal.frameFlash;
+        } else if (dist <= 3) {
+          color = pal.accent;
+        } else {
+          const gIdx = Math.min(ramp.length - 1, Math.floor((rIdx / 6) * ramp.length));
+          color = ramp[gIdx]!;
+        }
+      }
+      if (color !== curColor) {
+        if (buf) styled += curColor ? `${BOLD}${curColor}${buf}${RESET}` : buf;
+        curColor = color;
+        buf = ch;
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf) styled += curColor ? `${BOLD}${curColor}${buf}${RESET}` : buf;
+    return centerLine(styled, width);
   });
+}
+
+function buildLeftColumn(
+  state: CockpitState,
+  pal: EvaPalette,
+  width: number,
+  nowMs: number,
+): string[] {
+  const staticMode = state.motionMode === "off";
+  const greeting = getSortieGreeting(new Date(nowMs).getHours());
+  const markLines = renderSheenMark(state, pal, width);
+  const [waveTop, waveBot] = renderDualRowOscilloscope(
+    Math.min(20, Math.max(8, width - 4)),
+    state.animPhase,
+    state.displayedSync,
+    pal,
+    staticMode,
+  );
 
   const modelBadge = state.modelFlashActive
     ? paintBold(pal.frameFlash, shortModel(state.modelName))
     : paintBold(pal.accent, shortModel(state.modelName));
 
+  const bootElapsed = nowMs - state.bootStartMs;
+  const magiLeds = renderMagiTriadLeds(
+    state.animPhase,
+    state.workState,
+    bootElapsed,
+    pal,
+    staticMode,
+  );
+  const magiStatus =
+    !staticMode && bootElapsed < 700
+      ? paint(pal.accent, "MAGI :: IGNITION")
+      : paint(pal.ok, "MAGI :: ONLINE");
+
   return [
-    "",
     centerLine(paintBold(pal.accent, `[ ${pal.unitTag} ]`), width),
     centerLine(paint(pal.muted, greeting), width),
     "",
     ...markLines,
     "",
+    centerLine(waveTop, width),
+    centerLine(waveBot, width),
     centerLine(modelBadge, width),
     centerLine(paint(pal.dim, state.providerName), width),
-    centerLine(paint(pal.ok, "MAGI :: ONLINE"), width),
+    centerLine(`${magiLeds} ${paint(pal.dim, "·")} ${magiStatus}`, width),
   ];
 }
 
@@ -193,28 +267,57 @@ export function renderLaunchBriefing(
   state: CockpitState,
   welcome: LaunchWelcomeData,
   width: number,
+  nowMs = Date.now(),
 ): readonly string[] {
   if (width < 44) return EMPTY_LINES;
 
   const pal = getPalette(state.unit, state.appearance);
-  const borderC = (s: string) => paint(pal.frameIdle, s);
-  const v = borderC("┃");
+  const staticMode = state.motionMode === "off";
+  const bootElapsed = nowMs - state.bootStartMs;
+  const railStyle: RailStyle = staticMode
+    ? "static"
+    : bootElapsed < 1800
+      ? "energy"
+      : "breath";
+  const v = paint(
+    railStyle === "energy" ? pal.frameActive : pal.railBreath[1]!,
+    "┃",
+  );
 
   // Compact single-column tactical card for 44..75 columns
   if (width < 76) {
     const boxW = Math.max(44, width);
     const innerW = boxW - 2;
-    const top = fitAngularBorder(
+    const top = renderLivingBorder(
       ` ${BOLD}${pal.accent}${pal.unitTag}${RESET} ${paint(pal.muted, "// LAUNCH")} `,
       ` ${paint(pal.ok, "MAGI:ON")} `,
       boxW,
-      borderC,
       "┏",
       "┓",
+      pal,
+      railStyle,
+      state.animPhase,
     );
-    const bottom = fitAngularBorder("", ` ${paint(pal.dim, "/eva")} `, boxW, borderC, "┗", "┛");
+    const bottom = renderLivingBorder(
+      "",
+      ` ${paint(pal.dim, "/eva")} `,
+      boxW,
+      "┗",
+      "┛",
+      pal,
+      railStyle,
+      state.animPhase + 4,
+    );
+    const [waveRow] = renderDualRowOscilloscope(
+      Math.min(20, Math.max(8, innerW - 4)),
+      state.animPhase,
+      state.displayedSync,
+      pal,
+      staticMode,
+    );
     const rows = [
       ` ${paintBold(pal.accent, shortModel(state.modelName))} ${paint(pal.dim, `(${state.providerName})`)}`,
+      ` ${waveRow}`,
       ` ${paint(pal.muted, `${welcome.loaded.tools} tools · ${welcome.loaded.skills} skills · ${welcome.loaded.contextFiles.length} ctx`)}`,
       ...welcome.tips.slice(0, 2).map((t) => ` ${paint(pal.dim, "▸")} ${paint(pal.muted, t)}`),
     ];
@@ -230,24 +333,28 @@ export function renderLaunchBriefing(
   const leftCol = 25;
   const rightCol = Math.max(20, boxW - leftCol - 3);
 
-  const leftLines = buildLeftColumn(state, pal, leftCol);
+  const leftLines = buildLeftColumn(state, pal, leftCol, nowMs);
   const rightLines = buildRightColumn(welcome, pal, rightCol);
 
-  const top = fitAngularBorder(
+  const top = renderLivingBorder(
     ` ${BOLD}${pal.accent}NERV${RESET} ${paint(pal.muted, "// PI-COCKPIT")} `,
     ` ${paint(pal.dim, pal.unitTag)} `,
     boxW,
-    borderC,
     "┏",
     "┓",
+    pal,
+    railStyle,
+    state.animPhase,
   );
-  const bottom = fitAngularBorder(
+  const bottom = renderLivingBorder(
     ` ${paint(pal.dim, "SYNC READY")} `,
     ` ${paint(pal.dim, "/eva · /resume")} `,
     boxW,
-    borderC,
     "┗",
     "┛",
+    pal,
+    railStyle,
+    state.animPhase + 6,
   );
 
   const maxRows = Math.max(leftLines.length, rightLines.length);
@@ -282,7 +389,8 @@ export function createLaunchHeader(
         if (state.appearance !== appearance) {
           state.appearance = appearance;
         }
-        const key = `${state.version}:${welcome.version}:${appearance}`;
+        const phaseKey = state.motionMode === "off" ? 0 : state.animPhase;
+        const key = `${state.version}:${welcome.version}:${appearance}:${state.motionMode}:${phaseKey}`;
         if (cachedWidth === width && cachedKey === key) {
           return cachedLines;
         }

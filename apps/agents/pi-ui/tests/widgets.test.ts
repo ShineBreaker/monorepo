@@ -6,15 +6,20 @@ import {
   type EditorTheme,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { createInitialCockpitState, onAgentStart, onToolStart } from "../shared/telemetry.ts";
+import {
+  createInitialCockpitState,
+  onAgentStart,
+  onPilotInput,
+  onToolStart,
+  setMotionMode,
+} from "../shared/telemetry.ts";
 import { CockpitEditor } from "../widgets/cockpit-editor.ts";
 import { createLaunchHeader, type LaunchWelcomeData } from "../widgets/launch-header.ts";
 import { createMagiOverlayComponent } from "../widgets/magi-overlay.ts";
 import {
   renderMechaHudLines,
   VISOR_BLINK_FRAME,
-  VISOR_ENGAGING_ALT,
-  VISOR_FRAMES,
+  VISOR_SEQUENCES,
   VISOR_WIDTH,
 } from "../widgets/mecha-hud.ts";
 
@@ -40,12 +45,12 @@ const MOCK_EDITOR_THEME: EditorTheme = {
 };
 
 describe("widgets/eva-cockpit", () => {
-  test("every visor frame line is strictly 10 ASCII 1-column chars", () => {
+  test("every visor sequence frame line is strictly 10 ASCII 1-column chars", () => {
     const allFrames = [
-      ...Object.values(VISOR_FRAMES),
+      ...Object.values(VISOR_SEQUENCES).flat(),
       VISOR_BLINK_FRAME,
-      VISOR_ENGAGING_ALT,
     ];
+    expect(allFrames.length).toBeGreaterThan(20);
     for (const frame of allFrames) {
       expect(frame.length).toBe(4);
       for (const row of frame) {
@@ -56,7 +61,7 @@ describe("widgets/eva-cockpit", () => {
     }
   });
 
-  test("MechaHud satisfies visibleWidth <= width across widths and layouts", () => {
+  test("MechaHud satisfies visibleWidth <= width across widths, layouts, and phases", () => {
     const state = createInitialCockpitState("/home/user/pi-ui", { hour: 12 });
     state.modelName = "Claude Sonnet 5 Ultra Long Name";
     state.providerName = "anthropic";
@@ -65,16 +70,19 @@ describe("widgets/eva-cockpit", () => {
 
     for (const layout of ["full", "compact", "minimal"] as const) {
       state.layout = layout;
-      for (const width of [10, 14, 24, 34, 48, 80, 120]) {
-        const lines = renderMechaHudLines(state, width, false, state.sessionStartMs + 5000);
-        for (const line of lines) {
-          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+      for (const phase of [0, 7, 15, 31]) {
+        state.animPhase = phase;
+        for (const width of [10, 14, 24, 34, 48, 80, 120]) {
+          const lines = renderMechaHudLines(state, width, false, state.sessionStartMs + 5000);
+          for (const line of lines) {
+            expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+          }
         }
       }
     }
   });
 
-  test("LaunchHeader caches output and keeps visibleWidth <= width", () => {
+  test("LaunchHeader caches output and keeps visibleWidth <= width across phases", () => {
     const state = createInitialCockpitState("/home/user/pi-ui", { hour: 9 });
     state.modelName = "deepseek-v4.1-flash";
     state.providerName = "magpie";
@@ -96,10 +104,13 @@ describe("widgets/eva-cockpit", () => {
     const factory = createLaunchHeader(() => state, () => welcome);
     const comp = factory(MOCK_TUI, MOCK_THEME as never);
 
-    for (const width of [30, 44, 60, 76, 100, 140]) {
-      const lines = comp.render(width);
-      for (const line of lines) {
-        expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    for (const phase of [0, 9, 23]) {
+      state.animPhase = phase;
+      for (const width of [30, 44, 60, 76, 100, 140]) {
+        const lines = comp.render(width);
+        for (const line of lines) {
+          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+        }
       }
     }
 
@@ -112,7 +123,7 @@ describe("widgets/eva-cockpit", () => {
     expect(afterInvalidate).not.toBe(first);
   });
 
-  test("CockpitEditor never mutates super.render output and fits all widths", () => {
+  test("CockpitEditor never mutates super.render output and renders living rails within width", () => {
     const state = createInitialCockpitState("/home/user/pi-ui", { hour: 21 });
     state.git = { branch: "main", dirty: 2, staged: 1, ahead: 1, behind: 0 };
     const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);
@@ -129,11 +140,18 @@ describe("widgets/eva-cockpit", () => {
       w: number,
     ) => string[];
 
+    // Idle breath + submit shockwave + active energy rail
     for (const width of [20, 44, 70, 100]) {
       const lines = editor.render(width);
       for (const line of lines) {
         expect(visibleWidth(line)).toBeLessThanOrEqual(width);
       }
+    }
+
+    onPilotInput(state, Date.now());
+    const shockLines = editor.render(80);
+    for (const line of shockLines) {
+      expect(visibleWidth(line)).toBeLessThanOrEqual(80);
     }
 
     // Verify immutability when empty (placeholder injection)
@@ -153,11 +171,11 @@ describe("widgets/eva-cockpit", () => {
     }
   });
 
-  test("MagiOverlay handles hotkeys and closes on escape/q", () => {
+  test("MagiOverlay handles hotkeys including motion mode cycle and closes on q", () => {
     const state = createInitialCockpitState("/repo", { hour: 10 });
     let closed = 0;
     let headerToggled = 0;
-    let animToggled = 0;
+    let motionCycled = 0;
     let layoutCycled = 0;
 
     const comp = createMagiOverlayComponent(
@@ -173,11 +191,10 @@ describe("widgets/eva-cockpit", () => {
           state.version++;
           return state.layout;
         },
-        toggleAnimations: () => {
-          animToggled++;
-          state.animationsEnabled = !state.animationsEnabled;
-          state.version++;
-          return state.animationsEnabled;
+        cycleMotion: () => {
+          motionCycled++;
+          setMotionMode(state, "eco");
+          return state.motionMode;
         },
         toggleHeader: () => {
           headerToggled++;
@@ -194,7 +211,7 @@ describe("widgets/eva-cockpit", () => {
     );
 
     const initial = comp.render(80);
-    expect(initial.length).toBeGreaterThan(8);
+    expect(initial.length).toBeGreaterThan(10);
     for (const line of initial) {
       expect(visibleWidth(line)).toBeLessThanOrEqual(80);
     }
@@ -203,8 +220,9 @@ describe("widgets/eva-cockpit", () => {
     expect(state.unit).toBe("01");
     comp.handleInput?.("c");
     expect(layoutCycled).toBe(1);
-    comp.handleInput?.("a");
-    expect(animToggled).toBe(1);
+    comp.handleInput?.("m");
+    expect(motionCycled).toBe(1);
+    expect(state.motionMode).toBe("eco");
     comp.handleInput?.("h");
     expect(headerToggled).toBe(1);
     comp.handleInput?.("q");

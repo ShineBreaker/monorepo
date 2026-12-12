@@ -3,14 +3,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * cockpit-editor.ts — EVA angular command frame editor (CustomEditor subclass).
+ * cockpit-editor.ts — EVA angular command frame editor with living phosphor rails.
  *
  * Key invariants:
  *   - Overrides renderTopBorder / renderBottomBorder so autocomplete lists below
  *     the bottom border are never overwritten.
  *   - Never mutates the array returned by super.render(width); copies only when
  *     injecting the empty-state tactical placeholder.
- *   - Memoizes top & bottom borders by (width, railKey) with O(1) fitAngularBorder.
+ *   - Memoizes top & bottom borders by (width, railKey) with O(1) renderLivingBorder.
  */
 
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
@@ -22,17 +22,15 @@ import {
   type EditorTheme,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { fitAngularBorder, fmtDuration, shortPath } from "../shared/format.ts";
+import { fmtDuration, shortPath } from "../shared/format.ts";
 import { EVA_ICONS as IC } from "../shared/icons.ts";
-import { formatSyncDisplay, getDriveLabel, isBerserkMode } from "../shared/telemetry.ts";
+import { renderLivingBorder, type RailStyle } from "../shared/motion.ts";
 import {
-  BOLD,
-  getPalette,
-  paint,
-  paintBold,
-  RESET,
-  type EvaPalette,
-} from "../shared/theme.ts";
+  formatSyncDisplay,
+  getDriveLabel,
+  isBerserkMode,
+} from "../shared/telemetry.ts";
+import { getPalette, paint, paintBold } from "../shared/theme.ts";
 import type { CockpitState } from "../shared/types.ts";
 
 interface PiThemeLike {
@@ -40,7 +38,9 @@ interface PiThemeLike {
   fg: (key: string, text: string) => string;
 }
 
-const ENGAGING_SCANNER = ["▸", "▹", "▪", "▸"] as const;
+const ENGAGING_SCANNER = ["▸", "▹", "▪", "▫"] as const;
+const SHOCKWAVE_DURATION_MS = 360;
+const BOOT_DURATION_MS = 1800;
 
 export function createCockpitEditorFactory(
   getState: () => CockpitState,
@@ -83,29 +83,39 @@ export class CockpitEditor extends CustomEditor {
     return this.getTheme().appearance === "light" ? "light" : "dark";
   }
 
-  private resolveBorderPainter(
+  private resolveRailStyle(
     state: CockpitState,
-    pal: EvaPalette,
-  ): { key: string; fn: (s: string) => string } {
-    if (this.isFlashActive()) {
-      return { key: "flash", fn: (s) => `${BOLD}${pal.frameFlash}${s}${RESET}` };
+    nowMs: number,
+  ): { style: RailStyle; shockProgress: number } {
+    if (state.motionMode === "off") {
+      return { style: "static", shockProgress: 0 };
+    }
+    const shockElapsed = nowMs - state.shockwaveStartMs;
+    if (
+      this.isFlashActive() ||
+      (state.shockwaveStartMs > 0 &&
+        shockElapsed >= 0 &&
+        shockElapsed < SHOCKWAVE_DURATION_MS)
+    ) {
+      const progress = Math.max(
+        0,
+        Math.min(1, shockElapsed / SHOCKWAVE_DURATION_MS),
+      );
+      return { style: "shockwave", shockProgress: progress };
     }
     if (state.workState === "awaiting") {
-      return { key: "await", fn: (s) => `${pal.frameAwaiting}${s}${RESET}` };
+      return { style: "beacon", shockProgress: 0 };
     }
     if (state.contextPercent !== null && state.contextPercent >= 90) {
-      return { key: "danger", fn: (s) => `${pal.frameDanger}${s}${RESET}` };
+      return { style: "hazard", shockProgress: 0 };
     }
-    if (state.workState === "engaging") {
-      return { key: "active", fn: (s) => `${pal.frameActive}${s}${RESET}` };
+    if (
+      state.workState === "engaging" ||
+      nowMs - state.bootStartMs < BOOT_DURATION_MS
+    ) {
+      return { style: "energy", shockProgress: 0 };
     }
-    if (state.contextPercent !== null && state.contextPercent >= 70) {
-      return { key: "warn", fn: (s) => `${pal.frameWarn}${s}${RESET}` };
-    }
-    if (this.getText().length > 0 || this.focused) {
-      return { key: "focused", fn: (s) => `${pal.frameActive}${s}${RESET}` };
-    }
-    return { key: "idle", fn: (s) => `${pal.frameIdle}${s}${RESET}` };
+    return { style: "breath", shockProgress: 0 };
   }
 
   protected override renderTopBorder(
@@ -116,25 +126,21 @@ export class CockpitEditor extends CustomEditor {
     const appearance = this.resolveAppearance();
     if (state.appearance !== appearance) state.appearance = appearance;
     const pal = getPalette(state.unit, appearance);
-    const border = this.resolveBorderPainter(state, pal);
+    const nowMs = Date.now();
+    const { style, shockProgress } = this.resolveRailStyle(state, nowMs);
 
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const clockStr = `${hh}:${mm}`;
+    const now = new Date(nowMs);
+    const clockStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
-    let modeBucket = "";
-    if (state.workState === "engaging") {
-      const elapsedSec = Math.floor(
-        Math.max(0, Date.now() - state.workStartMs) / 1000,
-      );
-      const scanIdx = state.animationsEnabled
-        ? state.spinnerIndex % ENGAGING_SCANNER.length
+    const phaseKey = style === "static" ? 0 : state.animPhase;
+    const shockBucket =
+      style === "shockwave" ? Math.round(shockProgress * 12) : 0;
+    const elapsedBucket =
+      state.workState === "engaging"
+        ? Math.floor(Math.max(0, nowMs - state.workStartMs) / 1000)
         : 0;
-      modeBucket = `eng:${elapsedSec}:${scanIdx}:${state.activeTools.length}`;
-    }
 
-    const topKey = `${state.version}:${border.key}:${hiddenLineCount}:${clockStr}:${modeBucket}`;
+    const topKey = `${state.version}:${appearance}:${style}:${phaseKey}:${shockBucket}:${hiddenLineCount}:${clockStr}:${elapsedBucket}`;
     if (this.cachedTopWidth === width && this.cachedTopKey === topKey) {
       return this.cachedTopLine;
     }
@@ -149,17 +155,19 @@ export class CockpitEditor extends CustomEditor {
       left = ` ${overflowPrefix}${paintBold(pal.frameAwaiting, "! AWAITING PILOT")} `;
       right = ` ${paint(pal.muted, "AUTH REQ")} `;
     } else if (state.workState === "engaging") {
-      const elapsed = fmtDuration(Math.max(0, Date.now() - state.workStartMs));
-      const scanGlyph = state.animationsEnabled
-        ? ENGAGING_SCANNER[state.spinnerIndex % ENGAGING_SCANNER.length]!
-        : "▸";
+      const elapsed = fmtDuration(Math.max(0, nowMs - state.workStartMs));
+      const scanGlyph =
+        state.motionMode !== "off"
+          ? ENGAGING_SCANNER[state.spinnerIndex % ENGAGING_SCANNER.length]!
+          : "▸";
       const toolCount = state.activeTools.length;
-      const activeTool = toolCount > 0 ? state.activeTools[toolCount - 1]!.name : "";
+      const activeTool =
+        toolCount > 0 ? state.activeTools[toolCount - 1]!.name : "";
       const toolBadge = activeTool
         ? ` ${paint(pal.secondary, `${IC.tool}${activeTool}${toolCount > 1 ? `(+${toolCount - 1})` : ""}`)}`
         : "";
       left = ` ${overflowPrefix}${paintBold(pal.accent, `${scanGlyph} ENGAGING`)} ${paint(pal.muted, elapsed)}${toolBadge} `;
-      const syncText = formatSyncDisplay(state);
+      const syncText = formatSyncDisplay(state, state.displayedSync);
       const syncColor = isBerserkMode(state) ? pal.berserk : pal.sync;
       right = ` ${paintBold(syncColor, `SYNC ${syncText}`)} `;
     } else if (state.contextPercent !== null && state.contextPercent >= 90) {
@@ -185,13 +193,16 @@ export class CockpitEditor extends CustomEditor {
       right = ` ${paint(pal.dim, `${IC.clock}${clockStr}`)} `;
     }
 
-    const rendered = fitAngularBorder(
+    const rendered = renderLivingBorder(
       left,
       right,
       width,
-      border.fn,
       "┏",
       "┓",
+      pal,
+      style,
+      state.animPhase,
+      shockProgress,
       "━",
     );
     this.cachedTopWidth = width;
@@ -207,9 +218,14 @@ export class CockpitEditor extends CustomEditor {
     const state = this.getState();
     const appearance = this.resolveAppearance();
     const pal = getPalette(state.unit, appearance);
-    const border = this.resolveBorderPainter(state, pal);
+    const nowMs = Date.now();
+    const { style, shockProgress } = this.resolveRailStyle(state, nowMs);
 
-    const bottomKey = `${state.version}:${border.key}:${hiddenLineCount}`;
+    const phaseKey = style === "static" ? 0 : state.animPhase;
+    const shockBucket =
+      style === "shockwave" ? Math.round(shockProgress * 12) : 0;
+
+    const bottomKey = `${state.version}:${appearance}:${style}:${phaseKey}:${shockBucket}:${hiddenLineCount}`;
     if (
       this.cachedBottomWidth === width &&
       this.cachedBottomKey === bottomKey
@@ -233,13 +249,17 @@ export class CockpitEditor extends CustomEditor {
     const left = ` ${paint(pal.dim, "DRIVE:")} ${paintBold(driveColor, drive)}${overflowSuffix} `;
     const right = width >= 54 ? ` ${paint(pal.dim, "/eva · Tab")} ` : "";
 
-    const rendered = fitAngularBorder(
+    // Reverse phase slightly on bottom rail so top & bottom energy comets flow asymmetrically
+    const rendered = renderLivingBorder(
       left,
       right,
       width,
-      border.fn,
       "┗",
       "┛",
+      pal,
+      style,
+      state.animPhase + 5,
+      shockProgress,
       "━",
     );
     this.cachedBottomWidth = width;
@@ -252,7 +272,6 @@ export class CockpitEditor extends CustomEditor {
     const base = super.render(width);
     if (base.length < 2) return base;
 
-    // Only copy when injecting placeholder on empty editor without autocomplete
     if (this.getText().length === 0 && !this.isShowingAutocomplete()) {
       const lines = base.slice();
       const rawPh =
