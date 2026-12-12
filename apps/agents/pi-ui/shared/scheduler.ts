@@ -26,8 +26,6 @@ export type TickReason =
 export interface SchedulerOptions {
   motionMode?: MotionMode;
   animate?: boolean;
-  /** Deprecated alias for ecoBurstMs; removed once index.ts switches to motionMode. */
-  activeIntervalMs?: number;
   richBurstMs?: number;
   richAmbientMs?: number;
   ecoBurstMs?: number;
@@ -76,7 +74,7 @@ export class UiScheduler {
       options.motionMode ?? (options.animate === false ? "off" : "rich");
     this.richBurstMs = options.richBurstMs ?? 60;
     this.richAmbientMs = options.richAmbientMs ?? 250;
-    this.ecoBurstMs = options.ecoBurstMs ?? options.activeIntervalMs ?? 100;
+    this.ecoBurstMs = options.ecoBurstMs ?? 100;
     this.blinkMinMs = options.blinkIntervalMinMs ?? 6000;
     this.blinkMaxMs = options.blinkIntervalMaxMs ?? 10500;
     this.blinkDurationMs = options.blinkDurationMs ?? 180;

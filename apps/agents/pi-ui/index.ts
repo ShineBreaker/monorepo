@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * pi-ui v3 — EVA Tactical Cockpit TUI Extension.
+ * pi-ui v3.5 — EVA Tactical Cockpit TUI Extension ("Living Cockpit").
  *
  * Design specification: DESIGN.md
  * Engineering contract: AGENTS.md
@@ -26,6 +26,7 @@ import {
   runAgenoteHealthAsync,
 } from "./data/plugin-bridge.ts";
 import { readSettings } from "./data/settings.ts";
+import { stepTweens } from "./shared/motion.ts";
 import { UiScheduler } from "./shared/scheduler.ts";
 import {
   addMessageUsage,
@@ -45,10 +46,16 @@ import {
   onUiPromptEnd,
   onUiPromptStart,
   setHudLayout,
+  setMotionMode,
   setUnitPreset,
 } from "./shared/telemetry.ts";
-import { shouldAnimate } from "./shared/theme.ts";
-import type { CockpitState, HudLayout, UnitPreset } from "./shared/types.ts";
+import { resolveMotionMode } from "./shared/theme.ts";
+import type {
+  CockpitState,
+  HudLayout,
+  MotionMode,
+  UnitPreset,
+} from "./shared/types.ts";
 import { createCockpitEditorFactory } from "./widgets/cockpit-editor.ts";
 import { createEmptyFooter } from "./widgets/empty-footer.ts";
 import {
@@ -61,6 +68,7 @@ import { createMechaHudWidget } from "./widgets/mecha-hud.ts";
 
 const UNIT_IDS: readonly UnitPreset[] = ["nerv", "01", "02", "00"];
 const LAYOUT_IDS: readonly HudLayout[] = ["full", "compact", "minimal"];
+const MOTION_IDS: readonly MotionMode[] = ["rich", "eco", "off"];
 
 export function createCockpitExtension(pi: ExtensionAPI): void {
   let state: CockpitState | null = null;
@@ -76,6 +84,11 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (!disposed) {
       tuiRef?.requestRender();
     }
+  };
+
+  const syncTweenLoop = (): void => {
+    if (!state || !scheduler) return;
+    scheduler.setTweening(state.displayedSync !== state.syncRatio);
   };
 
   const updateTitle = (ctx: ExtensionContext, cwd: string): void => {
@@ -156,12 +169,11 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   pi.on("session_start", async (event, ctx) => {
     if (ctx.mode !== "tui" || !ctx.hasUI) return;
 
-    // Reset state cleanly on session replacement / startup
     disposed = false;
     const settings = readSettings();
     const uiCfg = settings.piUi ?? {};
     celebrationThresholdMs = uiCfg.celebrationThresholdMs ?? 15_000;
-    const animate = shouldAnimate(uiCfg.animations);
+    const motionMode = resolveMotionMode(uiCfg.motion, uiCfg.animations);
     const unit: UnitPreset = UNIT_IDS.includes(uiCfg.unit as UnitPreset)
       ? (uiCfg.unit as UnitPreset)
       : "nerv";
@@ -176,7 +188,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     state = createInitialCockpitState(cwd, {
       unit,
       layout,
-      animationsEnabled: animate,
+      motionMode,
       appearance,
       welcomeVisible: isStartup,
     });
@@ -214,21 +226,32 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     scheduler = new UiScheduler(
       (reason) => {
         if (disposed || !state) return;
-        if (reason === "active") {
-          state.spinnerIndex = (state.spinnerIndex + 1) & 0xffff;
+        if (reason === "active" || reason === "ambient") {
+          state.animPhase = (state.animPhase + 1) & 0x7fffffff;
+          if (reason === "active") {
+            state.spinnerIndex = (state.spinnerIndex + 1) & 0xffff;
+          }
+          const stillTweening = stepTweens(state);
+          scheduler?.setTweening(stillTweening);
         }
         requestRender();
       },
-      { animate, activeIntervalMs: 125 },
+      {
+        motionMode,
+        richBurstMs: 60,
+        richAmbientMs: 250,
+        ecoBurstMs: 100,
+      },
     );
     scheduler.startIdleServices();
+    if (isStartup && motionMode !== "off") {
+      scheduler.triggerBoot(1800);
+    }
 
-    // Register process exit guard cleanly (and remove it in session_shutdown)
     if (exitListener) process.off("exit", exitListener);
     exitListener = cleanup;
     process.on("exit", exitListener);
 
-    // Pi 1.9+ native UI hooks
     try {
       ctx.ui.setWorkingVisible?.(false);
     } catch {}
@@ -255,7 +278,11 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     ctx.ui.setEditorComponent(
       createCockpitEditorFactory(
         () => state!,
-        () => ctx.ui.theme as unknown as { appearance?: "dark" | "light"; fg: (k: string, s: string) => string },
+        () =>
+          ctx.ui.theme as unknown as {
+            appearance?: "dark" | "light";
+            fg: (k: string, s: string) => string;
+          },
         () => scheduler?.isFlashActive() ?? false,
       ),
     );
@@ -273,8 +300,6 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     }
 
     updateTitle(ctx, cwd);
-
-    // Launch all non-blocking background discovery tasks
     gitPoller.start();
 
     void discoverContextFilesAsync(settings).then((files) => {
@@ -317,6 +342,8 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (disposed || !state) return;
     onPilotInput(state);
     scheduler?.triggerFlash(260);
+    scheduler?.triggerShockwave(360);
+    syncTweenLoop();
     requestRender();
   });
 
@@ -337,6 +364,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   pi.on("turn_start", async (_event, _ctx) => {
     if (disposed || !state) return;
     onTurnStart(state);
+    syncTweenLoop();
     requestRender();
   });
 
@@ -349,6 +377,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   pi.on("tool_execution_end", async (event, ctx) => {
     if (disposed || !state) return;
     onToolEnd(state, event.toolCallId, event.toolName, event.isError);
+    syncTweenLoop();
     syncContextUsage(ctx);
     gitPoller?.triggerSoon(650);
     requestRender();
@@ -391,11 +420,13 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     gitPoller?.triggerSoon(250);
     syncContextUsage(ctx);
 
-    const debrief = onAgentSettled(
-      state,
-      Boolean(event.aborted),
-      celebrationThresholdMs,
-    );
+    const aborted = Boolean(event.aborted);
+    const debrief = onAgentSettled(state, aborted, celebrationThresholdMs);
+    if (!aborted) {
+      scheduler?.triggerVictoryBurst(2500);
+    }
+    syncTweenLoop();
+
     try {
       ctx.ui.notify?.(debrief.notifyMessage, debrief.notifyLevel);
     } catch {}
@@ -447,6 +478,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (disposed || !state) return;
     syncContextUsage(ctx);
     state.commsLine = "LCL filtered — compaction complete.";
+    state.commsChangedAtMs = Date.now();
     bumpState(state);
     requestRender();
   });
@@ -455,6 +487,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (disposed || !state) return;
     syncContextUsage(ctx);
     state.commsLine = "Timeline branch shifted.";
+    state.commsChangedAtMs = Date.now();
     bumpState(state);
     requestRender();
   });
@@ -473,9 +506,12 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     { value: "full", label: "full", description: "Full 4-line mecha HUD" },
     { value: "compact", label: "compact", description: "Single-line tactical strip" },
     { value: "minimal", label: "minimal", description: "Hide below-editor HUD" },
-    { value: "anim", label: "anim", description: "Toggle cockpit animations" },
+    { value: "rich", label: "rich", description: "Rich living motion (16.6 FPS burst / 4 FPS idle)" },
+    { value: "eco", label: "eco", description: "Eco motion (10 FPS active / 0 idle intervals)" },
+    { value: "off", label: "off", description: "Disable animations (static gradient)" },
+    { value: "anim", label: "anim", description: "Toggle rich/off animations" },
     { value: "header", label: "header", description: "Toggle launch briefing header" },
-    { value: "reset", label: "reset", description: "Restore default NERV / full HUD" },
+    { value: "reset", label: "reset", description: "Restore default NERV / full / rich" },
   ];
 
   const handleEvaCommand = async (
@@ -487,6 +523,13 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       return;
     }
 
+    const applyMotion = (mode: MotionMode): MotionMode => {
+      setMotionMode(state!, mode);
+      scheduler?.setMotionMode(mode);
+      requestRender();
+      return mode;
+    };
+
     const cycleLayout = (): HudLayout => {
       const idx = LAYOUT_IDS.indexOf(state!.layout);
       const next = LAYOUT_IDS[(idx + 1) % LAYOUT_IDS.length]!;
@@ -495,14 +538,10 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       return next;
     };
 
-    const toggleAnimations = (): boolean => {
-      const next = !state!.animationsEnabled;
-      state!.animationsEnabled = next;
-      scheduler?.setAnimate(next);
-      state!.commsLine = `Cockpit animations -> ${next ? "ON" : "OFF"}.`;
-      bumpState(state!);
-      requestRender();
-      return next;
+    const cycleMotion = (): MotionMode => {
+      const idx = MOTION_IDS.indexOf(state!.motionMode);
+      const next = MOTION_IDS[(idx + 1) % MOTION_IDS.length]!;
+      return applyMotion(next);
     };
 
     const toggleHeader = (): boolean => {
@@ -514,15 +553,20 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
 
     const trimmed = args.trim().toLowerCase();
     if (!trimmed) {
-      await openMagiOverlay(ctx, () => state!, {
-        setUnit: (u) => {
-          setUnitPreset(state!, u);
-          requestRender();
-        },
-        cycleLayout,
-        toggleAnimations,
-        toggleHeader,
-      });
+      try {
+        scheduler?.setOverlayOpen(true);
+        await openMagiOverlay(ctx, () => state!, {
+          setUnit: (u) => {
+            setUnitPreset(state!, u);
+            requestRender();
+          },
+          cycleLayout,
+          cycleMotion,
+          toggleHeader,
+        });
+      } finally {
+        scheduler?.setOverlayOpen(false);
+      }
       return;
     }
 
@@ -545,19 +589,22 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       requestRender();
       return;
     }
+    if (MOTION_IDS.includes(cmd as MotionMode)) {
+      applyMotion(cmd as MotionMode);
+      return;
+    }
+    if (cmd === "motion" && sub && MOTION_IDS.includes(sub as MotionMode)) {
+      applyMotion(sub as MotionMode);
+      return;
+    }
     if (cmd === "anim") {
       if (sub === "on" || sub === "1") {
-        state.animationsEnabled = true;
-        scheduler?.setAnimate(true);
+        applyMotion("rich");
       } else if (sub === "off" || sub === "0") {
-        state.animationsEnabled = false;
-        scheduler?.setAnimate(false);
+        applyMotion("off");
       } else {
-        toggleAnimations();
-        return;
+        applyMotion(state.motionMode === "off" ? "rich" : "off");
       }
-      bumpState(state);
-      requestRender();
       return;
     }
     if (cmd === "header") {
@@ -567,22 +614,18 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (cmd === "reset") {
       setUnitPreset(state, "nerv");
       setHudLayout(state, "full");
-      const animDefault = shouldAnimate(undefined);
-      state.animationsEnabled = animDefault;
-      scheduler?.setAnimate(animDefault);
-      bumpState(state);
-      requestRender();
+      applyMotion(resolveMotionMode(undefined, undefined));
       return;
     }
 
     ctx.ui.notify(
-      "Usage: /eva [nerv|01|02|00|full|compact|minimal|anim|header|reset]",
+      "Usage: /eva [nerv|01|02|00|full|compact|minimal|rich|eco|off|header|reset]",
       "info",
     );
   };
 
   pi.registerCommand("eva", {
-    description: "Open EVA MAGI Cockpit HUD or switch unit/layout",
+    description: "Open EVA MAGI Cockpit HUD or switch unit/layout/motion",
     getArgumentCompletions: (prefix: string) => {
       const p = prefix.trim().toLowerCase();
       const matched = evaSubcommands.filter((item) => item.value.startsWith(p));

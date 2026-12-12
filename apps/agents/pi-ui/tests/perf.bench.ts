@@ -3,33 +3,54 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * perf.bench.ts — Microbenchmark & latency budget verification for pi-ui v3.
+ * perf.bench.ts — Microbenchmark & latency budget verification for pi-ui v3.5.
  *
  * Run via: bun run bench
  */
 
 import assert from "node:assert/strict";
-import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { KeybindingsManager, TUI_KEYBINDINGS, type Component, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ExtensionUIContext,
+} from "@earendil-works/pi-coding-agent";
+import {
+  KeybindingsManager,
+  TUI_KEYBINDINGS,
+  type Component,
+  type EditorTheme,
+  type TUI,
+} from "@earendil-works/pi-tui";
 import piUiExtension from "../index.ts";
 import { fitAngularBorder } from "../shared/format.ts";
-import { createInitialCockpitState, onAgentStart, onToolStart } from "../shared/telemetry.ts";
+import {
+  renderBrailleWave,
+  renderDualRowOscilloscope,
+  renderLivingBorder,
+} from "../shared/motion.ts";
+import {
+  createInitialCockpitState,
+  onAgentStart,
+  onToolStart,
+} from "../shared/telemetry.ts";
 import { getPalette, paint } from "../shared/theme.ts";
 import { CockpitEditor } from "../widgets/cockpit-editor.ts";
-import { createLaunchHeader, type LaunchWelcomeData } from "../widgets/launch-header.ts";
+import {
+  createLaunchHeader,
+  type LaunchWelcomeData,
+} from "../widgets/launch-header.ts";
 import { createMechaHudWidget } from "../widgets/mecha-hud.ts";
 
 const ITERS = 5000;
 
 function bench(name: string, fn: () => void, iters = ITERS): number {
-  // Warmup JIT
   for (let i = 0; i < 200; i++) fn();
   const start = performance.now();
   for (let i = 0; i < iters; i++) fn();
   const elapsedMs = performance.now() - start;
   const avgMs = elapsedMs / iters;
   console.log(
-    `${name.padEnd(38)} total=${elapsedMs.toFixed(2)}ms  avg=${avgMs.toFixed(5)}ms`,
+    `${name.padEnd(40)} total=${elapsedMs.toFixed(2)}ms  avg=${avgMs.toFixed(5)}ms`,
   );
   return avgMs;
 }
@@ -60,6 +81,7 @@ state.modelName = "deepseek-v4.1-flash";
 state.providerName = "magpie";
 state.thinkingLevel = "max";
 state.syncRatio = 92.4;
+state.displayedSync = 92.4;
 state.contextPercent = 48;
 state.contextWindow = 128_000;
 state.git = { branch: "main", dirty: 3, staged: 1, ahead: 2, behind: 0 };
@@ -71,7 +93,31 @@ const borderAvg = bench("fitAngularBorder(width=100)", () => {
   fitAngularBorder(" UNIT-01 // pi-ui ", " main ●3 ↑2 · 02:22 ", 100, borderFn, "┏", "┓");
 });
 
-// MechaHud cached & uncached
+let phase = 0;
+const waveAvg = bench("renderBrailleWave(14)", () => {
+  phase = (phase + 1) & 255;
+  renderBrailleWave(14, phase, "harmonic", 92.4, pal, false);
+});
+
+const dualWaveAvg = bench("renderDualRowOscilloscope(24)", () => {
+  phase = (phase + 1) & 255;
+  renderDualRowOscilloscope(24, phase, 92.4, pal, false);
+});
+
+const livingBorderAvg = bench("renderLivingBorder(energy, width=100)", () => {
+  phase = (phase + 1) & 255;
+  renderLivingBorder(
+    " ▸ ENGAGING 12s ",
+    " SYNC 92.4% ",
+    100,
+    "┏",
+    "┓",
+    pal,
+    "energy",
+    phase,
+  );
+});
+
 let hudComp: Component | null = null;
 const mockUi = {
   setWidget(_k: string, factory: (tui: TUI, theme: unknown) => Component) {
@@ -84,12 +130,11 @@ const hudCachedAvg = bench("MechaHud.render(100) [cached]", () => {
   hudComp!.render(100);
 });
 
-const hudColdAvg = bench("MechaHud.render(100) [cold]", () => {
-  state.version++;
+const hudColdAvg = bench("MechaHud.render(100) [animated cold]", () => {
+  state.animPhase = (state.animPhase + 1) & 0x7fffffff;
   hudComp!.render(100);
 });
 
-// LaunchHeader cached & cold
 const welcome: LaunchWelcomeData = {
   version: 1,
   tips: ["/eva opens HUD", "Tab cycles drive", "Esc aborts"],
@@ -110,12 +155,11 @@ const headerCachedAvg = bench("LaunchHeader.render(100) [cached]", () => {
   headerComp.render(100);
 });
 
-const headerColdAvg = bench("LaunchHeader.render(100) [cold]", () => {
-  state.version++;
+const headerColdAvg = bench("LaunchHeader.render(100) [animated cold]", () => {
+  state.animPhase = (state.animPhase + 1) & 0x7fffffff;
   headerComp.render(100);
 });
 
-// CockpitEditor active keystroke simulation
 onAgentStart(state, Date.now());
 onToolStart(state, "t-1", "edit");
 const editor = new CockpitEditor(
@@ -139,7 +183,6 @@ const editorKeystrokeAvg = bench("CockpitEditor.render(100) [keystroke]", () => 
   editor.render(100);
 });
 
-// session_start synchronous overhead check
 const handlers = new Map<string, (e: unknown, ctx: ExtensionContext) => unknown>();
 const mockPi = {
   on(name: string, fn: (e: unknown, ctx: ExtensionContext) => unknown) {
@@ -185,16 +228,18 @@ const sessionStartWarmMs = performance.now() - t1;
 await shutdownHandler({ reason: "quit" }, mockCtx);
 
 console.log(
-  `session_start(startup) cold=${sessionStartColdMs.toFixed(2)}ms  warm=${sessionStartWarmMs.toFixed(2)}ms`,
+  `session_start(startup)                   cold=${sessionStartColdMs.toFixed(2)}ms  warm=${sessionStartWarmMs.toFixed(2)}ms`,
 );
 
-// Assert performance budgets from DESIGN.md
 assert(borderAvg < 0.05, `fitAngularBorder exceeded budget: ${borderAvg}ms`);
+assert(waveAvg < 0.03, `renderBrailleWave exceeded budget: ${waveAvg}ms`);
+assert(dualWaveAvg < 0.05, `renderDualRowOscilloscope exceeded budget: ${dualWaveAvg}ms`);
+assert(livingBorderAvg < 0.05, `renderLivingBorder exceeded budget: ${livingBorderAvg}ms`);
 assert(hudCachedAvg < 0.01, `MechaHud cached exceeded budget: ${hudCachedAvg}ms`);
+assert(hudColdAvg < 0.12, `MechaHud animated cold exceeded budget: ${hudColdAvg}ms`);
 assert(headerCachedAvg < 0.01, `LaunchHeader cached exceeded budget: ${headerCachedAvg}ms`);
-assert(editorKeystrokeAvg < 0.25, `CockpitEditor keystroke exceeded budget: ${editorKeystrokeAvg}ms`);
-assert(hudColdAvg < 0.25, `MechaHud cold exceeded budget: ${hudColdAvg}ms`);
-assert(headerColdAvg < 0.5, `LaunchHeader cold exceeded budget: ${headerColdAvg}ms`);
+assert(headerColdAvg < 0.25, `LaunchHeader animated cold exceeded budget: ${headerColdAvg}ms`);
+assert(editorKeystrokeAvg < 0.15, `CockpitEditor keystroke exceeded budget: ${editorKeystrokeAvg}ms`);
 assert(sessionStartWarmMs < 5.0, `session_start(warm) exceeded 5ms budget: ${sessionStartWarmMs}ms`);
 assert(sessionStartColdMs < 20.0, `session_start(cold) exceeded 20ms budget: ${sessionStartColdMs}ms`);
 

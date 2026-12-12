@@ -169,8 +169,8 @@ function buildLeftColumn(
   );
   const magiStatus =
     !staticMode && bootElapsed < 700
-      ? paint(pal.accent, "MAGI :: IGNITION")
-      : paint(pal.ok, "MAGI :: ONLINE");
+      ? paint(pal.accent, "MAGI:BOOT")
+      : paint(pal.ok, "MAGI:ON");
 
   return [
     centerLine(paintBold(pal.accent, `[ ${pal.unitTag} ]`), width),
@@ -330,7 +330,7 @@ export function renderLaunchBriefing(
 
   // Dual-column NERV briefing panel for >= 76 columns
   const boxW = Math.min(width, 96);
-  const leftCol = 25;
+  const leftCol = 26;
   const rightCol = Math.max(20, boxW - leftCol - 3);
 
   const leftLines = buildLeftColumn(state, pal, leftCol, nowMs);

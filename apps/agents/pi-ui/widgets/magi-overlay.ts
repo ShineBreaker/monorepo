@@ -51,8 +51,7 @@ import { renderAnimatedVisor } from "./mecha-hud.ts";
 export interface MagiOverlayActions {
   setUnit: (unit: UnitPreset) => void;
   cycleLayout: () => HudLayout;
-  cycleMotion?: () => MotionMode;
-  toggleAnimations?: () => boolean;
+  cycleMotion: () => MotionMode;
   toggleHeader: () => boolean;
 }
 
@@ -215,10 +214,7 @@ export function createMagiOverlayComponent(
       else if (key === "3") actions.setUnit("02");
       else if (key === "4") actions.setUnit("00");
       else if (key === "c") actions.cycleLayout();
-      else if (key === "m" || key === "a") {
-        if (actions.cycleMotion) actions.cycleMotion();
-        else actions.toggleAnimations?.();
-      }
+      else if (key === "m" || key === "a") actions.cycleMotion();
       else if (key === "h") actions.toggleHeader();
       else return;
 

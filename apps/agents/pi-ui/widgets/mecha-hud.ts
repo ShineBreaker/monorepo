@@ -301,7 +301,7 @@ export function renderMechaHudLines(
     );
     const corePart = `${paint(pal.primary, model)} ${paint(pal.dim, "·")} ${paint(berserk ? pal.berserk : pal.muted, drive)}`;
     const syncPart = `${paintBold(syncColor, `SYNC ${syncText}`)} ${wave}`;
-    const timePart = paint(pal.dim, `${IC.clock}${elapsed}`);
+    const timePart = paint(pal.dim, `${IC.clock} ${elapsed}`);
     const sep = paint(pal.dim, " │ ");
 
     let line = `${barPrefix} ${unitPart} ${magiLeds}${sep}${corePart}${sep}${lcl}${sep}${syncPart}${sep}${timePart}`;

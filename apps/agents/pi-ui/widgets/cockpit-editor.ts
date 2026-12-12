@@ -164,7 +164,7 @@ export class CockpitEditor extends CustomEditor {
       const activeTool =
         toolCount > 0 ? state.activeTools[toolCount - 1]!.name : "";
       const toolBadge = activeTool
-        ? ` ${paint(pal.secondary, `${IC.tool}${activeTool}${toolCount > 1 ? `(+${toolCount - 1})` : ""}`)}`
+        ? ` ${paint(pal.secondary, `${IC.tool} ${activeTool}${toolCount > 1 ? `(+${toolCount - 1})` : ""}`)}`
         : "";
       left = ` ${overflowPrefix}${paintBold(pal.accent, `${scanGlyph} ENGAGING`)} ${paint(pal.muted, elapsed)}${toolBadge} `;
       const syncText = formatSyncDisplay(state, state.displayedSync);
@@ -178,7 +178,7 @@ export class CockpitEditor extends CustomEditor {
       const pathPart = paint(pal.primary, `${IC.folder} ${shortPath(state.cwd)}`);
       let gitPart = "";
       if (state.git.branch) {
-        gitPart = `${paint(pal.dim, IC.sep)}${paint(pal.secondary, `${IC.branch}${state.git.branch}`)}`;
+        gitPart = `${paint(pal.dim, IC.sep)}${paint(pal.secondary, `${IC.branch} ${state.git.branch}`)}`;
         if (state.git.dirty > 0) {
           gitPart += ` ${paint(pal.warn, `●${state.git.dirty}`)}`;
         }
@@ -190,7 +190,7 @@ export class CockpitEditor extends CustomEditor {
         }
       }
       left = ` ${overflowPrefix}${tag} ${paint(pal.dim, "::")} ${pathPart}${gitPart} `;
-      right = ` ${paint(pal.dim, `${IC.clock}${clockStr}`)} `;
+      right = ` ${paint(pal.dim, `${IC.clock} ${clockStr}`)} `;
     }
 
     const rendered = renderLivingBorder(
