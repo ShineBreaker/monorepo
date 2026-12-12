@@ -5,7 +5,7 @@ Read [DESIGN.md](DESIGN.md) before changing visual layout, unit palettes, HUD mo
 ## Architecture
 
 - `index.ts` — Extension entry: lifecycle wiring, `/eva` command, resource cleanup on `session_shutdown`.
-- `shared/` — Pure state, precomputed palettes (`theme.ts`), demand-driven timer engine (`scheduler.ts`), telemetry state machine (`telemetry.ts`), O(1) formatting (`format.ts`), icons (`icons.ts`), and types (`types.ts`).
+- `shared/` — Pure state, precomputed palettes & color ramps (`theme.ts`), zero-alloc motion primitives & Braille oscilloscope (`motion.ts`), multi-tier timer engine (`scheduler.ts`), telemetry state machine (`telemetry.ts`), O(1) formatting (`format.ts`), icons (`icons.ts`), and types (`types.ts`).
 - `data/` — Async git porcelain-v2 poller (`git-poller.ts`), async discovery/agenote bridge (`plugin-bridge.ts`), settings reader (`settings.ts`).
 - `widgets/` — `launch-header.ts`, `cockpit-editor.ts`, `mecha-hud.ts`, `magi-overlay.ts`, `empty-footer.ts`.
 - `themes/` — `nerv-eva.json` conforming strictly to pi's theme schema.
@@ -24,9 +24,9 @@ Read [DESIGN.md](DESIGN.md) before changing visual layout, unit palettes, HUD mo
 ## Performance Invariants
 
 - Run zero synchronous subprocesses (`execSync`) or recursive directory walks inside `session_start`, event hooks, or `render()`.
-- Keep `UiScheduler` idle when the agent is idle (use one-shot minute-boundary clock and blink timers; run the periodic tick only while `workState === "engaging"`).
+- Bound `UiScheduler` cadence by `MotionMode`: `rich` uses 60ms active/burst and 250ms ambient breath; `eco` uses 100ms active and zero idle intervals; `off` uses zero animation timers (minute clock only).
 - Never call `tui.requestRender()` from `message_update` streaming token events.
-- Use precomputed ANSI palettes from `shared/theme.ts` and O(1) width calculation in `fitAngularBorder`; avoid iterative per-column truncation loops.
+- Use precomputed ANSI palettes/ramps from `shared/theme.ts`, `SIN_LUT` from `shared/motion.ts` (zero `hslToRgb`/`Math.sin` in render loops), and O(1) width calculation in `fitAngularBorder` / `renderLivingBorder`.
 
 ## Verification & Commits
 

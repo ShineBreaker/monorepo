@@ -137,13 +137,46 @@ Launched via `/eva`:
 
 ---
 
-## 6. Performance Architecture & Budgets
+## 6. Living Motion System (`shared/motion.ts` & `shared/scheduler.ts`)
+
+Every animated surface draws from precomputed 256-entry sine tables (`SIN_LUT`) and precomputed `EvaPalette` color ramps—zero `Math.sin` or RGB parsing inside `render()`.
+
+### 6.1 Motion Fidelity Tiers (`MotionMode`)
+- **`rich` (default on local interactive TTY)**:
+  - *Active / Burst* (`engaging`, 1.8s `launchBoot`, 360ms `shockwave`, 2.5s `victory`, open `/eva` overlay, active gauge tween): **60ms (~16.6 FPS)** single interval.
+  - *Idle Ambient Breath*: **250ms (4 FPS)** single interval driving subtle phosphor breathing, slow Braille sine wave drift, gliding rail specular glint, and organic visor blinks/glances.
+- **`eco`**:
+  - Active/Burst at **100ms (10 FPS)**; idle uses **0 periodic intervals** (minute-boundary clock + rare one-shot blink only).
+- **`off`** (`PI_UI_ANIMATIONS=0`, SSH, CI, non-TTY, or `/eva off`):
+  - Zero animation timers; crisp static gradient art.
+
+### 6.2 Motion Primitives
+1. **Sub-Pixel Braille Harmonic Oscilloscope (`renderBrailleWave` / `renderDualRowOscilloscope`)**:
+   - Uses `2×4` Unicode Braille dot matrices (`0x2800`) to render smooth sub-character waveforms in `MechaHud` (14-col single row; 6-col pulse in `compact`), `LaunchHeader` (22-col dual-row twin waves), and `MagiOverlay` (32-col dual-row twin waves).
+   - Waveform shape reacts directly to cockpit state: `calm` sine (idle), `harmonic` dual-resonance (engaging), `pulse` surge (500ms on tool start), `erratic` jagged glitch (caution/error), `berserk` high-frequency overdrive, `victory` harmonic shimmer.
+2. **Living Phosphor Rails (`renderLivingBorder`)**:
+   - `breath`: calm ambient luminance + slow specular glint across idle borders.
+   - `energy`: 5-cell traveling phosphor comet gliding along active `engaging` and `launchBoot` borders.
+   - `shockwave`: 360ms dual-front symmetric ignition ripple expanding outward from center on pilot submit (`input`).
+   - `hazard`: scrolling `▞━` Pattern Red chevrons when context saturation hits `>= 90%`.
+   - `beacon`: steady cyan pulse during `awaiting` pilot authorization.
+3. **Two-Tone Multi-Frame Animated Visor (`widgets/mecha-hud.ts`)**:
+   - Multi-frame 10×4 pure-ASCII sequences (`standby` 6f, `locked` 3f, `engaging` 8f optical scanner, `victory` 6f, `caution` 4f, `critical` 4f, `awaiting` 4f) painted in two tones: metallic armor shell (`visorShell`) + breathing luminous optics (`visorGlow` / semantic highlight).
+4. **Live MAGI Triad LEDs & Thermal LCL Gauge**:
+   - `M▪ B▪ C▪` sequential boot ignition (`0 / 220 / 440ms`) and independent consensus voting flickers during `engaging`.
+   - `renderThermalLclBar`: 1/8 sub-block precision bar mapped across `lclGradient` with leading meniscus shimmer.
+5. **Smooth Gauge Tweening & Snappy Comms Reveal**:
+   - `displayedSync` eases smoothly toward `syncRatio` on each tick; `formatCommsReveal` decodes new bridge lines over 180ms with a crisp `▓░` cursor lock-in.
+
+---
+
+## 7. Performance Architecture & Budgets
 
 | Metric | Target Budget | Mechanism |
 | --- | --- | --- |
-| Sync `session_start` setup | `< 5.0 ms` | Zero `execSync`, zero sync directory scans; all external probes async |
+| Sync `session_start` setup | `< 5.0 ms` (warm) | Zero `execSync`, zero sync directory scans; all external probes async |
 | Cached widget `render()` | `< 0.01 ms` | `(state.version, width, ...)` memoization returning same `readonly string[]` |
-| Active keystroke `CockpitEditor.render()` | `< 0.20 ms` | O(1) `fitAngularBorder` + separate `(width, railKey)` border memoization |
-| Idle background wakeups | `≤ 1/min + blink` | Demand-driven `UiScheduler`: 0 idle intervals; active 125ms tick only during `engaging` |
+| Animated cold `MechaHud.render()` | `< 0.08 ms` | `SIN_LUT` + color-run grouping (`< 0.15%` CPU at 16.6 FPS) |
+| Active keystroke `CockpitEditor.render()` | `< 0.15 ms` | O(1) `renderLivingBorder` + `(width, railKey)` border memoization |
 | Git polling overhead | 1 async `execFile` / 4–8s | `git status --porcelain=v2 --branch` with in-flight guard & non-repo pause |
-| Color ANSI generation | `0 allocations / frame` | 8 precomputed `EvaPalette` LUTs (`4 presets × 2 appearances`) |
+| Color ANSI generation | `0 allocations / frame` | 8 precomputed `EvaPalette` LUTs with pre-built ramps (`4 presets × 2 appearances`) |
