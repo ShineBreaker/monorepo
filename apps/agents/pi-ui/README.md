@@ -4,6 +4,18 @@ EVA-inspired **Living Tactical Cockpit** TUI extension for [`pi`](https://github
 
 Turns your coding agent session into a responsive, breathing NERV / MAGI command cockpit with sub-pixel Braille oscilloscopes, traveling phosphor borders, a two-tone multi-frame animated mecha visor, live MAGI triad voting LEDs, and sub-millisecond rendering latency.
 
+## Install
+
+```sh
+# from GitHub (tracks main; `pi update --extensions` pulls new commits)
+pi install git:github.com/ShineBreaker/pi-ui
+
+# or load a local clone without copying it
+pi install /path/to/pi-ui
+```
+
+Then optionally set `"theme": "nerv-eva"` in `settings.json` to use the bundled theme.
+
 ## Features
 
 - **Living Phosphor Cockpit Editor (`widgets/cockpit-editor.ts`)** — Angular `┏━┓` / `┗━┛` command frame with ambient breathing borders (`breath`), traveling phosphor comets (`energy`), 360ms ignition shockwaves on submit (`shockwave`), Pattern Red scrolling hazard chevrons (`hazard`), live unit callsign, path, git porcelain-v2 status, active weapon/tool badge, smooth-tweened Sync Ratio, and Drive (thinking level).
