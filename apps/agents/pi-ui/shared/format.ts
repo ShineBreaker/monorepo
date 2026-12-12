@@ -165,36 +165,3 @@ export function fitExactWidth(text: string, width: number): string {
   if (vis < width) return text + " ".repeat(width - vis);
   return text;
 }
-
-// Temporary v2 compatibility caches removed in Step 6 with status-bar.ts.
-export function createTtlCache<T>(ttlMs: number): { get: (fetch: () => T) => T } {
-  let value: T | undefined;
-  let fetchedAt = 0;
-  let hasValue = false;
-  return {
-    get(fetch: () => T): T {
-      const now = Date.now();
-      if (hasValue && now - fetchedAt < ttlMs) return value as T;
-      value = fetch();
-      fetchedAt = now;
-      hasValue = true;
-      return value;
-    },
-  };
-}
-
-export function createKeyedTtlCache<T>(ttlMs: number): {
-  get: (key: string, fetch: () => T) => T;
-} {
-  const map = new Map<string, { value: T; fetchedAt: number }>();
-  return {
-    get(key: string, fetch: () => T): T {
-      const now = Date.now();
-      const hit = map.get(key);
-      if (hit && now - hit.fetchedAt < ttlMs) return hit.value;
-      const value = fetch();
-      map.set(key, { value, fetchedAt: now });
-      return value;
-    },
-  };
-}

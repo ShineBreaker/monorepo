@@ -3,497 +3,595 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * pi-ui — 自写 UI 扩展（替换 pi-powerline-footer 的部分功能）
+ * pi-ui v3 — EVA Tactical Cockpit TUI Extension.
  *
- * v2 架构（全屏布局 + editor 定制）：
- *   1. 启动欢迎 header（WelcomeHeader，垂直居中全屏，agent_start 后收起）
- *   2. 自定义 editor（圆角边框 + 状态色 + 占位符 + status bar 融入上边框 + 工作态 spinner）
- *   3. pet widget（belowEditor，猫猫 + 会话信息侧栏，带眨眼/庆祝）
- *
- * 与其他扩展的互动：
- *   - global-context: 读其 settings 配置展示"实际注入的 context 文件数"
- *   - pi-powerline-footer: 监听 model_select 防止其 setHeader(undefined) 清空白己的 header
- *
- * 关键修复（v2）：
- *   - mood 回落：context 降回 <70% 时恢复 idle（原 bug 永远卡 worried/error）
- *   - inputFlash 接线：提交瞬间 editor 边框高亮（原死代码）
- *   - triggerModelFlash 单例化：快速切换模型不再叠加泄漏
- *   - 异步 agenote health：不阻塞 session_start 主路径
- *   - 终端标题：OSC 序列设置标签页标题为 "pi · 项目名"
+ * Design specification: DESIGN.md
+ * Engineering contract: AGENTS.md
  */
 
+import { basename } from "node:path";
 import type {
   ExtensionAPI,
+  ExtensionCommandContext,
   ExtensionContext,
-  ReadonlyFooterDataProvider,
 } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
-import { basename } from "node:path";
-import { readSettings } from "./data/settings.ts";
+import type { AutocompleteItem, TUI } from "@earendil-works/pi-tui";
+import { GitStatusPoller } from "./data/git-poller.ts";
 import {
   collectLoaded,
   collectRecentSessions,
-  discoverContextFiles,
-  discoverLocalExtensions,
-  discoverLocalTemplates,
-  runAgenoteHealth,
+  discoverContextFilesAsync,
+  discoverLocalExtensionsAsync,
+  discoverLocalTemplatesAsync,
   runAgenoteHealthAsync,
-  type LoadedCounts,
 } from "./data/plugin-bridge.ts";
+import { readSettings } from "./data/settings.ts";
+import { UiScheduler } from "./shared/scheduler.ts";
 import {
-  createWelcomeHeader,
+  addMessageUsage,
+  bumpState,
+  createInitialCockpitState,
+  deriveRestingMood,
+  onAgentSettled,
+  onAgentStart,
+  onContextUsage,
+  onGitUpdate,
+  onModelSelect,
+  onPilotInput,
+  onThinkingSelect,
+  onToolEnd,
+  onToolStart,
+  onTurnStart,
+  onUiPromptEnd,
+  onUiPromptStart,
+  setHudLayout,
+  setUnitPreset,
+} from "./shared/telemetry.ts";
+import { shouldAnimate } from "./shared/theme.ts";
+import type { CockpitState, HudLayout, UnitPreset } from "./shared/types.ts";
+import { createCockpitEditorFactory } from "./widgets/cockpit-editor.ts";
+import { createEmptyFooter } from "./widgets/empty-footer.ts";
+import {
+  createLaunchHeader,
   pickWelcomeTips,
-  type WelcomeData,
-} from "./widgets/welcome-box.ts";
-import { GitStatusPoller, createEmptyFooter } from "./widgets/status-bar.ts";
-import {
-  makeAnimState,
-  startAnimation,
-  triggerModelFlash,
-  triggerSubmitFlash,
-  type AnimationState,
-} from "./shared/animations.ts";
-import type { FooterState, WorkState } from "./shared/types.ts";
-import { createPetWidget, setPetMood } from "./widgets/pet.ts";
-import {
-  createPiEditorFactory,
-  type EditorStatusInfo,
-} from "./widgets/editor.ts";
+  type LaunchWelcomeData,
+} from "./widgets/launch-header.ts";
+import { openMagiOverlay } from "./widgets/magi-overlay.ts";
+import { createMechaHudWidget } from "./widgets/mecha-hud.ts";
 
-interface UiCache {
-  welcome: WelcomeData | null;
-  footer: FooterState;
-  anim: AnimationState;
-  tuiRef: TUI | null;
-  sessionStartMs: number;
-  /** 启动动画 + 长驻 tick 的句柄（用于 agent_start 收起 welcome 时停启动动画部分） */
-  tickHandle: {
-    stop: () => void;
-    scheduleBlink: () => void;
-  } | null;
-  warnedAt90: boolean;
-  welcomeActive: boolean;
-  /** 工作状态机（驱动 editor spinner / 边框脉冲 / 庆祝） */
-  workState: WorkState;
-  /** agent_start 的 epoch ms（用于 editor 显示用时） */
-  workStartMs: number;
-  /** spinner 帧索引（由 200ms tick 递增） */
-  spinnerIndex: number;
-  /** spinner tick 定时器（agent 思考期间跑，agent_settled 停） */
-  spinnerTimer: ReturnType<typeof setInterval> | null;
-  /** 长任务阈值（≥此值触发完成庆祝）ms */
-  celebrationThresholdMs: number;
-  /** git 状态后台轮询器 */
-  gitPoller: GitStatusPoller | null;
-}
+const UNIT_IDS: readonly UnitPreset[] = ["nerv", "01", "02", "00"];
+const LAYOUT_IDS: readonly HudLayout[] = ["full", "compact", "minimal"];
 
-export default function piUiExtension(pi: ExtensionAPI): void {
-  const sessionStartMs = Date.now();
+export function createCockpitExtension(pi: ExtensionAPI): void {
+  let state: CockpitState | null = null;
+  let welcome: LaunchWelcomeData | null = null;
+  let scheduler: UiScheduler | null = null;
+  let gitPoller: GitStatusPoller | null = null;
+  let tuiRef: TUI | null = null;
+  let celebrationThresholdMs = 15_000;
+  let disposed = false;
+  let exitListener: (() => void) | null = null;
 
-  const cache: UiCache = {
-    welcome: null,
-    footer: {
-      modelName: "...",
-      providerName: "...",
-      cwd: process.cwd(),
-      gitBranch: null,
-      contextPercent: null,
-      contextTokens: null,
-      contextWindow: 0,
-      sessionStartMs,
-    },
-    anim: makeAnimState(),
-    tuiRef: null,
-    sessionStartMs,
-    tickHandle: null,
-    warnedAt90: false,
-    welcomeActive: false,
-    workState: "idle",
-    workStartMs: 0,
-    spinnerIndex: 0,
-    spinnerTimer: null,
-    celebrationThresholdMs: 15_000,
-    gitPoller: null,
+  const requestRender = (): void => {
+    if (!disposed) {
+      tuiRef?.requestRender();
+    }
   };
 
-  function refreshCacheFromCtx(ctx: ExtensionContext): void {
-    const settings = readSettings();
-    const loaded: LoadedCounts = {
-      contextFiles: discoverContextFiles(settings),
-      ...collectLoaded(pi),
-      extensions: discoverLocalExtensions(),
-      templates: discoverLocalTemplates(),
-    };
-    const modelName = ctx.model?.name ?? ctx.model?.id ?? "no model";
-    const providerName = ctx.model?.provider ?? "unknown";
-    cache.footer.modelName = modelName;
-    cache.footer.providerName = providerName;
-    cache.footer.cwd = ctx.cwd ?? process.cwd();
-
+  const updateTitle = (ctx: ExtensionContext, cwd: string): void => {
+    // Respect Orca titlebar ownership when running inside an Orca pane
+    if (process.env.ORCA_PANE_KEY) return;
+    if (!state) return;
+    const proj = basename(cwd || process.cwd()) || "pi";
+    const session = state.sessionName ? ` · ${state.sessionName}` : "";
+    const tag = state.workState === "engaging" ? "▸" : "pi";
     try {
-      cache.footer.thinkingLevel = pi.getThinkingLevel();
+      ctx.ui.setTitle(`${tag} · ${proj}${session}`);
     } catch {
-      cache.footer.thinkingLevel = "off";
+      // ignore if terminal does not support title updates
     }
+  };
 
+  const syncContextUsage = (ctx: ExtensionContext): boolean => {
+    if (!state) return false;
     const usage = ctx.getContextUsage?.();
-    cache.footer.contextPercent = usage?.percent ?? null;
-    cache.footer.contextTokens = usage?.tokens ?? null;
-    cache.footer.contextWindow = usage?.contextWindow ?? 0;
-
-    const tips = pickWelcomeTips(3);
-    // 异步加载 agenote：首屏 available=false（不显示该区），数据到达后刷新
-    const agenote = runAgenoteHealth();
-
-    cache.welcome = {
-      modelName,
-      providerName,
-      tips,
-      loaded,
-      recent: [],
-      agenote,
-    };
-  }
-
-  function requestRender(): void {
-    cache.tuiRef?.requestRender();
-  }
-
-  /** 读 editor 实时状态（供 PiEditor.render 调用） */
-  function getEditorStatus(): EditorStatusInfo {
-    const git = cache.gitPoller?.read() ?? { dirty: 0, aheadBehind: "" };
-    return {
-      workState: cache.workState,
-      workStartMs: cache.workStartMs,
-      spinnerIndex: cache.spinnerIndex,
-      gitBranch: cache.footer.gitBranch,
-      gitDirty: git.dirty,
-      gitAheadBehind: git.aheadBehind,
-    };
-  }
-
-  /** 设置终端标签页标题（OSC 0 序列） */
-  function setTerminalTitle(title: string): void {
-    try {
-      process.stdout.write(`\x1b]0;${title}\x07`);
-    } catch {
-      // 静默：终端可能不支持 OSC
+    const res = onContextUsage(
+      state,
+      usage?.percent ?? null,
+      usage?.tokens ?? null,
+      usage?.contextWindow ?? 0,
+    );
+    if (res.crossed90) {
+      try {
+        ctx.ui.notify(
+          `! PATTERN RED: Context ${Math.round(state.contextPercent ?? 90)}% saturated`,
+          "warning",
+        );
+      } catch {}
     }
-  }
+    return res.crossed90;
+  };
 
-  // ── spinner tick：仅在 agent 思考期间跑 ─────────────────────────────
-  function startSpinner(): void {
-    if (cache.spinnerTimer) return;
-    cache.spinnerTimer = setInterval(() => {
-      cache.spinnerIndex = (cache.spinnerIndex + 1) % 10;
-      requestRender();
-    }, 100);
-  }
-  function stopSpinner(): void {
-    if (cache.spinnerTimer) {
-      clearInterval(cache.spinnerTimer);
-      cache.spinnerTimer = null;
-    }
-  }
-
-  // ── session_start：注册 header + editor + footer + pet ─────────────
-
-  pi.on("session_start", async (event, ctx) => {
-    const isTui = (ctx as { mode?: string }).mode === "tui";
-    if (!isTui) return;
-    if (!ctx.hasUI) return;
-
-    refreshCacheFromCtx(ctx);
-
-    // 终端标题：pi · 项目名
-    const projName = basename(ctx.cwd ?? process.cwd());
-    setTerminalTitle(`pi · ${projName}`);
-
-    // 隐藏内置 footer。footerData 的 getGitBranch() 用于首次同步分支名，
-    // 之后由 GitStatusPoller 后台轮询维护。
-    ctx.ui.setFooter(
-      createEmptyFooter((fd: unknown) => {
-        if (cache.footer.gitBranch === null) {
-          cache.footer.gitBranch = (
-            fd as ReadonlyFooterDataProvider
-          ).getGitBranch();
-        }
-      }) as never,
-    );
-
-    // git 状态后台轮询（editor 上边框消费）
-    cache.gitPoller = new GitStatusPoller(() => requestRender());
-    cache.gitPoller.setHasBranch(cache.footer.gitBranch !== null);
-    cache.gitPoller.start(5000);
-
-    // 注册自定义 editor（圆角边框 + 状态色 + 占位符 + status bar 融入上边框）
-    // theme 回调：从 ctx.ui.theme 读 pi 的 Theme（fg/bold），editor 内部着色需要
-    ctx.ui.setEditorComponent?.(
-      createPiEditorFactory(
-        () => cache.footer,
-        () => cache.anim,
-        getEditorStatus,
-        () => ctx.ui.theme as unknown as { fg: (k: string, s: string) => string; bold?: (s: string) => string },
-      ),
-    );
-
-    // working indicator（保持原有 braille frames）
-    try {
-      ctx.ui.setWorkingIndicator?.({
-        frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
-        intervalMs: 80,
-      });
-    } catch {}
-
-    // Pet widget（每次 session_start 注册，含 /new）
-    createPetWidget(
-      ctx.ui,
-      () => cache.footer,
-      () => cache.anim,
-    );
-    setPetMood(cache.anim, "idle");
-    // nextBlinkMs 已在 makeAnimState() 内初始化（startup 分支会重新 makeAnimState）
-
-    // 异步刷新 agenote health（不阻塞首屏）
-    void runAgenoteHealthAsync().then((agenote) => {
-      if (cache.welcome) {
-        cache.welcome.agenote = agenote;
-        requestRender();
-      }
-    });
-
-    // ── Header：仅 startup reason 注册 welcome（垂直居中全屏） ──
-    if (event.reason === "startup") {
-      cache.welcomeActive = true;
-      cache.anim = makeAnimState();
-      if (cache.tickHandle) cache.tickHandle.stop();
-      cache.tickHandle = startAnimation(
-        cache.anim,
-        () => requestRender(),
-        5000,
+  const applyHeaderVisibility = (
+    ctx: ExtensionContext,
+    visible: boolean,
+  ): void => {
+    if (!state) return;
+    state.welcomeVisible = visible;
+    bumpState(state);
+    if (visible && welcome) {
+      const factory = createLaunchHeader(
+        () => state!,
+        () => welcome!,
       );
-
-      const welcomeFactory = createWelcomeHeader(
-        () =>
-          cache.welcome ?? {
-            modelName: "loading...",
-            providerName: "",
-            tips: [],
-            loaded: {
-              contextFiles: [],
-              tools: 0,
-              commands: 0,
-              skills: 0,
-              extensions: 0,
-              templates: 0,
-            },
-            recent: [],
-            agenote: null,
-          },
-        () => cache.anim,
-        () => ({
-          width:
-            (cache.tuiRef as unknown as { terminal?: { columns: number } })
-              ?.terminal?.columns ??
-            process.stdout.columns ??
-            80,
-        }),
-      );
-
-      ctx.ui.setHeader((tui, _theme) => {
-        cache.tuiRef = tui as TUI;
-        return welcomeFactory(tui, _theme);
-      });
-
-      // Recent sessions 异步加载
-      void collectRecentSessions(ctx.cwd).then((recent) => {
-        if (cache.welcome) {
-          cache.welcome.recent = recent;
-          requestRender();
-        }
+      ctx.ui.setHeader((tui, theme) => {
+        tuiRef = tui;
+        return factory(tui, theme);
       });
     } else {
-      // /new、resume、fork：无 welcome，回到 pi 原生布局
-      cache.welcomeActive = false;
-      // 重置眨眼计时（上次会话可能持续很久，nextBlinkMs 已过期）
-      cache.anim.nextBlinkMs =
-        Date.now() + 5500 + Math.floor(Math.random() * 3300);
-      cache.anim.blinkClosing = 0;
-      // /new 后重新启动 tick（agent_start 收起 welcome 时只 stop 了启动动画部分）
-      if (!cache.tickHandle) {
-        cache.anim.active = 0;
-        cache.tickHandle = startAnimation(
-          cache.anim,
-          () => requestRender(),
-          0, // activeMs=0：直接进慢速长驻 tick
-        );
-      }
-    }
-  });
-
-  // ── agent_start：收起 welcome + 切工作态 + spinner ─────────────────
-
-  pi.on("agent_start", async (_event, ctx) => {
-    cache.anim.petMood = "thinking";
-    cache.anim.petMoodStartMs = Date.now();
-    cache.workState = "thinking";
-    cache.workStartMs = Date.now();
-    startSpinner();
-
-    // 收起 welcome header：恢复 pi 原生 header，editor 跟随 chat（原生布局）
-    if (cache.welcomeActive) {
-      cache.welcomeActive = false;
       ctx.ui.setHeader(() => ({
         invalidate() {},
-        render(): string[] {
+        render(): readonly string[] {
           return [];
         },
       }));
     }
-    requestRender();
-  });
+  };
 
-  // ── agent_end / agent_settled：完成态 + 庆祝 ───────────────────────
-
-  pi.on("agent_end", async (_event, _ctx) => {
-    cache.anim.petMood = "happy";
-    cache.anim.petMoodStartMs = Date.now();
-    setTimeout(() => {
-      if (cache.anim.petMood === "happy") {
-        cache.anim.petMood = "idle";
-        cache.anim.petMoodStartMs = Date.now();
-      }
-    }, 3000);
-  });
-
-  pi.on("agent_settled", async (_event, ctx) => {
-    const elapsedMs = Date.now() - cache.workStartMs;
-    cache.workState = "idle";
-    stopSpinner();
-
-    // 完成庆祝：长任务（≥15s）结束时给个用时通知
-    if (elapsedMs >= cache.celebrationThresholdMs) {
-      const sec = Math.round(elapsedMs / 1000);
-      try {
-        ctx.ui.notify?.(`✓ Done in ${sec}s`, "info");
-      } catch {}
-    } else {
-      try {
-        ctx.ui.notify?.("✓ Agent finished", "info");
-      } catch {}
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    scheduler?.dispose();
+    scheduler = null;
+    gitPoller?.stop();
+    gitPoller = null;
+    tuiRef = null;
+    if (exitListener) {
+      process.off("exit", exitListener);
+      exitListener = null;
     }
-    requestRender();
+  };
+
+  // ── session_start ───────────────────────────────────────────────────────
+  pi.on("session_start", async (event, ctx) => {
+    if (ctx.mode !== "tui" || !ctx.hasUI) return;
+
+    // Reset state cleanly on session replacement / startup
+    disposed = false;
+    const settings = readSettings();
+    const uiCfg = settings.piUi ?? {};
+    celebrationThresholdMs = uiCfg.celebrationThresholdMs ?? 15_000;
+    const animate = shouldAnimate(uiCfg.animations);
+    const unit: UnitPreset = UNIT_IDS.includes(uiCfg.unit as UnitPreset)
+      ? (uiCfg.unit as UnitPreset)
+      : "nerv";
+    const layout: HudLayout = LAYOUT_IDS.includes(uiCfg.layout as HudLayout)
+      ? (uiCfg.layout as HudLayout)
+      : "full";
+
+    const cwd = ctx.cwd ?? process.cwd();
+    const appearance = ctx.ui.theme?.appearance === "light" ? "light" : "dark";
+    const isStartup = event.reason === "startup";
+
+    state = createInitialCockpitState(cwd, {
+      unit,
+      layout,
+      animationsEnabled: animate,
+      appearance,
+      welcomeVisible: isStartup,
+    });
+    state.modelName = ctx.model?.name ?? ctx.model?.id ?? "no model";
+    state.providerName = ctx.model?.provider ?? "unknown";
+    try {
+      state.thinkingLevel = pi.getThinkingLevel();
+    } catch {
+      state.thinkingLevel = "off";
+    }
+    try {
+      state.sessionName = pi.getSessionName();
+    } catch {
+      state.sessionName = undefined;
+    }
+    syncContextUsage(ctx);
+
+    const loadedBase = collectLoaded(pi);
+    welcome = {
+      version: 1,
+      tips: pickWelcomeTips(3),
+      loaded: {
+        contextFiles: [],
+        tools: loadedBase.tools,
+        commands: loadedBase.commands,
+        skills: loadedBase.skills,
+        extensions: 0,
+        templates: 0,
+      },
+      recent: [],
+      agenote: null,
+    };
+
+    scheduler?.dispose();
+    scheduler = new UiScheduler(
+      (reason) => {
+        if (disposed || !state) return;
+        if (reason === "active") {
+          state.spinnerIndex = (state.spinnerIndex + 1) & 0xffff;
+        }
+        requestRender();
+      },
+      { animate, activeIntervalMs: 125 },
+    );
+    scheduler.startIdleServices();
+
+    // Register process exit guard cleanly (and remove it in session_shutdown)
+    if (exitListener) process.off("exit", exitListener);
+    exitListener = cleanup;
+    process.on("exit", exitListener);
+
+    // Pi 1.9+ native UI hooks
+    try {
+      ctx.ui.setWorkingVisible?.(false);
+    } catch {}
+    try {
+      ctx.ui.setHiddenThinkingLabel?.("MAGI // INTERNAL DELIBERATION...");
+    } catch {}
+
+    gitPoller?.stop();
+    gitPoller = new GitStatusPoller(cwd, (git) => {
+      if (disposed || !state) return;
+      if (onGitUpdate(state, git)) {
+        requestRender();
+      }
+    });
+
+    ctx.ui.setFooter((tui, theme, footerData) => {
+      tuiRef = tui;
+      const factory = createEmptyFooter((branch) => {
+        gitPoller?.notifyBranchHint(branch);
+      });
+      return factory(tui, theme, footerData);
+    });
+
+    ctx.ui.setEditorComponent(
+      createCockpitEditorFactory(
+        () => state!,
+        () => ctx.ui.theme as unknown as { appearance?: "dark" | "light"; fg: (k: string, s: string) => string },
+        () => scheduler?.isFlashActive() ?? false,
+      ),
+    );
+
+    createMechaHudWidget(
+      ctx.ui,
+      () => state!,
+      () => scheduler?.isBlinking() ?? false,
+    );
+
+    if (isStartup) {
+      applyHeaderVisibility(ctx, true);
+    } else {
+      state.welcomeVisible = false;
+    }
+
+    updateTitle(ctx, cwd);
+
+    // Launch all non-blocking background discovery tasks
+    gitPoller.start();
+
+    void discoverContextFilesAsync(settings).then((files) => {
+      if (disposed || !welcome) return;
+      welcome.loaded.contextFiles = files;
+      welcome.version++;
+      requestRender();
+    });
+
+    void Promise.all([
+      discoverLocalExtensionsAsync(),
+      discoverLocalTemplatesAsync(),
+    ]).then(([extensions, templates]) => {
+      if (disposed || !welcome) return;
+      welcome.loaded.extensions = extensions;
+      welcome.loaded.templates = templates;
+      welcome.version++;
+      requestRender();
+    });
+
+    if (isStartup) {
+      void collectRecentSessions(cwd, 3).then((recent) => {
+        if (disposed || !welcome) return;
+        welcome.recent = recent;
+        welcome.version++;
+        requestRender();
+      });
+      void runAgenoteHealthAsync().then((agenote) => {
+        if (disposed || !welcome) return;
+        welcome.agenote = agenote;
+        welcome.version++;
+        requestRender();
+      });
+    }
   });
 
-  // ── input：listening mood + 提交闪烁接线 ───────────────────────────
+  // ── Lifecycle events ────────────────────────────────────────────────────
 
   pi.on("input", async (_event, _ctx) => {
-    cache.anim.petMood = "listening";
-    cache.anim.petMoodStartMs = Date.now();
-    // inputFlash 原死代码，现在接线：由 editor borderPainter 消费
-    // 但 input 事件是每次按键都触发，这里只用于 mood 切换。
-    // 真正的"提交闪烁"在下面 input 事件的 submit 行为……
-    // 注意：pi 的 input 事件在提交后才触发（不是每次按键），所以可安全用作提交闪烁。
-    triggerSubmitFlash(cache.anim);
+    if (disposed || !state) return;
+    onPilotInput(state);
+    scheduler?.triggerFlash(260);
     requestRender();
   });
 
-  // ── model_select：刷新 + 闪烁 ──────────────────────────────────────
+  pi.on("agent_start", async (_event, ctx) => {
+    if (disposed || !state) return;
+    scheduler?.cancelMoodRevert();
+    onAgentStart(state);
+    scheduler?.setActive(true);
+    gitPoller?.setActive(true);
 
-  pi.on("model_select", async (_event, ctx) => {
-    cache.footer.modelName = ctx.model?.name ?? ctx.model?.id ?? "no model";
-    cache.footer.providerName = ctx.model?.provider ?? "unknown";
-    if (cache.welcome) {
-      cache.welcome.modelName = cache.footer.modelName;
-      cache.welcome.providerName = ctx.model?.provider ?? "unknown";
+    if (state.welcomeVisible) {
+      applyHeaderVisibility(ctx, false);
     }
-    triggerModelFlash(cache.anim); // v2：单例化，不叠加
+    updateTitle(ctx, state.cwd);
     requestRender();
   });
 
-  pi.on("thinking_level_select", async (_event, _ctx) => {
-    try {
-      cache.footer.thinkingLevel = pi.getThinkingLevel();
-    } catch {
-      cache.footer.thinkingLevel = "off";
-    }
+  pi.on("turn_start", async (_event, _ctx) => {
+    if (disposed || !state) return;
+    onTurnStart(state);
     requestRender();
   });
 
-  // ── tool_call：context 用量刷新 + mood 回落修复 ────────────────────
+  pi.on("tool_execution_start", async (event, _ctx) => {
+    if (disposed || !state) return;
+    onToolStart(state, event.toolCallId, event.toolName);
+    requestRender();
+  });
 
-  pi.on("tool_call", async (_event, ctx) => {
-    const usage = ctx.getContextUsage?.();
-    const next = usage?.percent ?? null;
-    if (
-      next !== cache.footer.contextPercent ||
-      usage?.tokens !== cache.footer.contextTokens
-    ) {
-      cache.footer.contextPercent = next;
-      cache.footer.contextTokens = usage?.tokens ?? null;
-      cache.footer.contextWindow = usage?.contextWindow ?? 0;
+  pi.on("tool_execution_end", async (event, ctx) => {
+    if (disposed || !state) return;
+    onToolEnd(state, event.toolCallId, event.toolName, event.isError);
+    syncContextUsage(ctx);
+    gitPoller?.triggerSoon(650);
+    requestRender();
+  });
 
-      // ★ mood 回落修复：按 context 用量**完整**决策 mood，而不是只升不降
-      if (cache.anim) {
-        const pct = cache.footer.contextPercent;
-        // 仅在 agent 非主动 thinking 时才按 context 切 mood；
-        // thinking 期间不被 context 覆盖（避免抖动）
-        if (cache.workState !== "thinking") {
-          if (pct !== null && pct >= 90) {
-            cache.anim.petMood = "error";
-          } else if (pct !== null && pct >= 70) {
-            cache.anim.petMood = "worried";
-          } else if (
-            cache.anim.petMood === "worried" ||
-            cache.anim.petMood === "error"
-          ) {
-            // 从 worried/error 回落
-            cache.anim.petMood = "idle";
-          }
-          cache.anim.petMoodStartMs = Date.now();
-        }
-      }
-
-      // 90% 一次性通知防抖
-      if (
-        cache.footer.contextPercent !== null &&
-        cache.footer.contextPercent >= 90 &&
-        !cache.warnedAt90
-      ) {
-        cache.warnedAt90 = true;
-        try {
-          ctx.ui.notify?.(
-            `\u26A0 Context ${Math.round(cache.footer.contextPercent)}% full`,
-            "warning",
-          );
-        } catch {}
-      }
-      if (
-        cache.footer.contextPercent !== null &&
-        cache.footer.contextPercent < 70
-      ) {
-        cache.warnedAt90 = false;
-      }
+  pi.on("message_end", async (event, ctx) => {
+    if (disposed || !state) return;
+    const msg = event.message as {
+      role?: string;
+      usage?: { input?: number; output?: number; cost?: { total?: number } };
+    };
+    if (msg?.role === "assistant" && msg.usage) {
+      addMessageUsage(
+        state,
+        msg.usage.input ?? 0,
+        msg.usage.output ?? 0,
+        msg.usage.cost?.total ?? 0,
+      );
+      syncContextUsage(ctx);
       requestRender();
     }
   });
 
-  // ── session_shutdown：清理 ─────────────────────────────────────────
+  pi.on("ui_prompt_start", async (event, _ctx) => {
+    if (disposed || !state) return;
+    onUiPromptStart(state, event.title);
+    requestRender();
+  });
+
+  pi.on("ui_prompt_end", async (_event, _ctx) => {
+    if (disposed || !state) return;
+    onUiPromptEnd(state);
+    requestRender();
+  });
+
+  pi.on("agent_settled", async (event, ctx) => {
+    if (disposed || !state) return;
+    scheduler?.setActive(false);
+    gitPoller?.setActive(false);
+    gitPoller?.triggerSoon(250);
+    syncContextUsage(ctx);
+
+    const debrief = onAgentSettled(
+      state,
+      Boolean(event.aborted),
+      celebrationThresholdMs,
+    );
+    try {
+      ctx.ui.notify?.(debrief.notifyMessage, debrief.notifyLevel);
+    } catch {}
+
+    scheduler?.scheduleMoodRevert(debrief.revertDelayMs, () => {
+      if (!state || state.workState !== "idle") return;
+      state.mood = deriveRestingMood(state);
+      bumpState(state);
+    });
+
+    updateTitle(ctx, state.cwd);
+    requestRender();
+  });
+
+  pi.on("model_select", async (_event, ctx) => {
+    if (disposed || !state) return;
+    onModelSelect(
+      state,
+      ctx.model?.name ?? ctx.model?.id ?? "no model",
+      ctx.model?.provider ?? "unknown",
+    );
+    scheduler?.triggerModelFlash(450, () => {
+      if (!state) return;
+      state.modelFlashActive = false;
+      bumpState(state);
+    });
+    requestRender();
+  });
+
+  pi.on("thinking_level_select", async (_event, _ctx) => {
+    if (disposed || !state) return;
+    try {
+      onThinkingSelect(state, pi.getThinkingLevel());
+    } catch {
+      onThinkingSelect(state, "off");
+    }
+    requestRender();
+  });
+
+  pi.on("session_info_changed", async (event, ctx) => {
+    if (disposed || !state) return;
+    state.sessionName = event.name;
+    bumpState(state);
+    updateTitle(ctx, state.cwd);
+    requestRender();
+  });
+
+  pi.on("session_compact", async (_event, ctx) => {
+    if (disposed || !state) return;
+    syncContextUsage(ctx);
+    state.commsLine = "LCL filtered — compaction complete.";
+    bumpState(state);
+    requestRender();
+  });
+
+  pi.on("session_tree", async (_event, ctx) => {
+    if (disposed || !state) return;
+    syncContextUsage(ctx);
+    state.commsLine = "Timeline branch shifted.";
+    bumpState(state);
+    requestRender();
+  });
 
   pi.on("session_shutdown", async (_event, _ctx) => {
-    stopSpinner();
-    cache.gitPoller?.stop();
-    cache.gitPoller = null;
-    if (cache.tickHandle) {
-      cache.tickHandle.stop();
-      cache.tickHandle = null;
-    }
+    cleanup();
   });
 
-  // 进程退出前清理
-  process.on("exit", () => {
-    stopSpinner();
-    cache.gitPoller?.stop();
-    if (cache.tickHandle) cache.tickHandle.stop();
+  // ── /eva command & MAGI overlay ─────────────────────────────────────────
+
+  const evaSubcommands: readonly AutocompleteItem[] = [
+    { value: "nerv", label: "nerv", description: "Switch to NERV-HQ Command Amber" },
+    { value: "01", label: "01", description: "Switch to UNIT-01 Violet/Bio-Green" },
+    { value: "02", label: "02", description: "Switch to UNIT-02 Vermilion/Gold" },
+    { value: "00", label: "00", description: "Switch to UNIT-00 Cobalt/Ice" },
+    { value: "full", label: "full", description: "Full 4-line mecha HUD" },
+    { value: "compact", label: "compact", description: "Single-line tactical strip" },
+    { value: "minimal", label: "minimal", description: "Hide below-editor HUD" },
+    { value: "anim", label: "anim", description: "Toggle cockpit animations" },
+    { value: "header", label: "header", description: "Toggle launch briefing header" },
+    { value: "reset", label: "reset", description: "Restore default NERV / full HUD" },
+  ];
+
+  const handleEvaCommand = async (
+    args: string,
+    ctx: ExtensionCommandContext,
+  ): Promise<void> => {
+    if (ctx.mode !== "tui" || !ctx.hasUI || !state) {
+      ctx.ui.notify("/eva requires interactive TUI mode", "warning");
+      return;
+    }
+
+    const cycleLayout = (): HudLayout => {
+      const idx = LAYOUT_IDS.indexOf(state!.layout);
+      const next = LAYOUT_IDS[(idx + 1) % LAYOUT_IDS.length]!;
+      setHudLayout(state!, next);
+      requestRender();
+      return next;
+    };
+
+    const toggleAnimations = (): boolean => {
+      const next = !state!.animationsEnabled;
+      state!.animationsEnabled = next;
+      scheduler?.setAnimate(next);
+      state!.commsLine = `Cockpit animations -> ${next ? "ON" : "OFF"}.`;
+      bumpState(state!);
+      requestRender();
+      return next;
+    };
+
+    const toggleHeader = (): boolean => {
+      const next = !state!.welcomeVisible;
+      applyHeaderVisibility(ctx, next);
+      requestRender();
+      return next;
+    };
+
+    const trimmed = args.trim().toLowerCase();
+    if (!trimmed) {
+      await openMagiOverlay(ctx, () => state!, {
+        setUnit: (u) => {
+          setUnitPreset(state!, u);
+          requestRender();
+        },
+        cycleLayout,
+        toggleAnimations,
+        toggleHeader,
+      });
+      return;
+    }
+
+    const tokens = trimmed.split(/\s+/);
+    const cmd = tokens[0]!;
+    const sub = tokens[1];
+
+    if (UNIT_IDS.includes(cmd as UnitPreset)) {
+      setUnitPreset(state, cmd as UnitPreset);
+      requestRender();
+      return;
+    }
+    if (cmd === "unit" && sub && UNIT_IDS.includes(sub as UnitPreset)) {
+      setUnitPreset(state, sub as UnitPreset);
+      requestRender();
+      return;
+    }
+    if (LAYOUT_IDS.includes(cmd as HudLayout)) {
+      setHudLayout(state, cmd as HudLayout);
+      requestRender();
+      return;
+    }
+    if (cmd === "anim") {
+      if (sub === "on" || sub === "1") {
+        state.animationsEnabled = true;
+        scheduler?.setAnimate(true);
+      } else if (sub === "off" || sub === "0") {
+        state.animationsEnabled = false;
+        scheduler?.setAnimate(false);
+      } else {
+        toggleAnimations();
+        return;
+      }
+      bumpState(state);
+      requestRender();
+      return;
+    }
+    if (cmd === "header") {
+      toggleHeader();
+      return;
+    }
+    if (cmd === "reset") {
+      setUnitPreset(state, "nerv");
+      setHudLayout(state, "full");
+      const animDefault = shouldAnimate(undefined);
+      state.animationsEnabled = animDefault;
+      scheduler?.setAnimate(animDefault);
+      bumpState(state);
+      requestRender();
+      return;
+    }
+
+    ctx.ui.notify(
+      "Usage: /eva [nerv|01|02|00|full|compact|minimal|anim|header|reset]",
+      "info",
+    );
+  };
+
+  pi.registerCommand("eva", {
+    description: "Open EVA MAGI Cockpit HUD or switch unit/layout",
+    getArgumentCompletions: (prefix: string) => {
+      const p = prefix.trim().toLowerCase();
+      const matched = evaSubcommands.filter((item) => item.value.startsWith(p));
+      return matched.length > 0 ? [...matched] : null;
+    },
+    handler: handleEvaCommand,
   });
+}
+
+export default function piUiExtension(pi: ExtensionAPI): void {
+  createCockpitExtension(pi);
 }

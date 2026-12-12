@@ -96,7 +96,7 @@ export const VISOR_ENGAGING_ALT: readonly [string, string, string, string] = [
   "  /|\\/|\\  ",
   " [ o**o ] ",
   " |\\====/| ",
-  "  \\<<<<</ ".slice(0, 10),
+  "  \\<<<</  ",
 ] as const;
 
 function colorForMood(mood: VisorMood, pal: EvaPalette, berserk: boolean): string {

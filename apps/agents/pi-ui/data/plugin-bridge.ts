@@ -238,23 +238,6 @@ function pickSessionName(s: {
 
 const KB_SCRIPT = join(homedir(), ".local", "bin", "agenote_cli.py");
 
-/** Non-blocking stub kept only until legacy index.ts is replaced in Step 6. */
-export function runAgenoteHealth(): AgenoteHealth {
-  return EMPTY_AGENOTE;
-}
-
-export function discoverContextFiles(_settings: Settings): ContextFileSummary[] {
-  return [];
-}
-
-export function discoverLocalExtensions(): number {
-  return 0;
-}
-
-export function discoverLocalTemplates(): number {
-  return 0;
-}
-
 /** Async agenote health check with bounded timeout and guaranteed cleanup. */
 export async function runAgenoteHealthAsync(
   timeoutMs = 8000,

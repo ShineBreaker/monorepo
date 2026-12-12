@@ -84,24 +84,3 @@ export interface CockpitState {
 
   stats: SortieStats;
 }
-
-// Temporary v2 compatibility aliases removed in final cleanup step.
-export type PetMood =
-  | "idle"
-  | "listening"
-  | "thinking"
-  | "happy"
-  | "worried"
-  | "error";
-export type WorkState = "idle" | "thinking" | "done";
-export interface FooterState {
-  cwd: string;
-  gitBranch: string | null;
-  sessionStartMs: number;
-  modelName?: string;
-  providerName?: string;
-  thinkingLevel?: string;
-  contextPercent?: number | null;
-  contextTokens?: number | null;
-  contextWindow?: number;
-}
