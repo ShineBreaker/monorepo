@@ -3,17 +3,19 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * theme.ts — Precomputed 24-bit ANSI LUT palettes for all EVA Unit presets.
+ * theme.ts — Precomputed 24-bit ANSI LUT palettes & color ramps for all EVA Unit presets.
  *
- * All 8 combinations (4 presets × 2 appearances) are compiled once at module load.
- * Zero RGB conversion or string-building overhead occurs during render().
+ * All 8 combinations (4 presets × 2 appearances) and their multi-stop phosphor ramps
+ * are compiled once at module load. Zero RGB math occurs during render().
  */
 
-import type { ThemeAppearance, UnitPreset } from "./types.ts";
+import type { MotionMode, ThemeAppearance, UnitPreset } from "./types.ts";
 
 export const RESET = "\x1b[0m";
 export const BOLD = "\x1b[1m";
 export const DIM = "\x1b[2m";
+
+type Rgb = readonly [number, number, number];
 
 export interface EvaPalette {
   readonly preset: UnitPreset;
@@ -40,6 +42,16 @@ export interface EvaPalette {
   readonly visor: string;
   readonly sync: string;
   readonly berserk: string;
+
+  /** Precomputed living motion ramps (startup-only compilation). */
+  readonly railBreath: readonly string[];
+  readonly energyTrail: readonly string[];
+  readonly waveGradient: readonly string[];
+  readonly lclGradient: readonly string[];
+  readonly visorShell: string;
+  readonly visorGlow: readonly string[];
+  readonly hazardBright: string;
+  readonly hazardDim: string;
 }
 
 export interface UnitPresetMeta {
@@ -55,135 +67,155 @@ export const UNIT_PRESETS: readonly UnitPresetMeta[] = [
   { id: "00", tag: "UNIT-00", name: "Eva-00 Proto Type" },
 ] as const;
 
-function rgb(r: number, g: number, b: number): string {
-  return `\x1b[38;2;${r};${g};${b}m`;
+function rgb(c: Rgb): string {
+  return `\x1b[38;2;${c[0]};${c[1]};${c[2]}m`;
+}
+
+function lerpRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  const k = Math.max(0, Math.min(1, t));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
+}
+
+function buildRamp(stops: readonly Rgb[], steps: number): readonly string[] {
+  if (steps <= 1) return Object.freeze([rgb(stops[0]!)]);
+  const out: string[] = [];
+  const segs = stops.length - 1;
+  for (let i = 0; i < steps; i++) {
+    const pos = (i / (steps - 1)) * segs;
+    const idx = Math.min(segs - 1, Math.floor(pos));
+    const localT = pos - idx;
+    out.push(rgb(lerpRgb(stops[idx]!, stops[idx + 1]!, localT)));
+  }
+  return Object.freeze(out);
+}
+
+interface PresetRgbSpec {
+  readonly unitTag: string;
+  readonly unitName: string;
+  readonly accent: Rgb;
+  readonly secondary: Rgb;
+  readonly flash: Rgb;
+  readonly visorShell: Rgb;
 }
 
 function buildPalette(preset: UnitPreset, appearance: ThemeAppearance): EvaPalette {
   const isDark = appearance === "dark";
 
-  // Shared semantic status hues calibrated per terminal appearance
-  const ok = isDark ? rgb(56, 232, 126) : rgb(14, 138, 70);
-  const warn = isDark ? rgb(255, 214, 10) : rgb(180, 118, 0);
-  const danger = isDark ? rgb(255, 69, 58) : rgb(204, 34, 28);
-  const primary = isDark ? rgb(230, 237, 243) : rgb(24, 30, 41);
-  const muted = isDark ? rgb(139, 151, 168) : rgb(86, 98, 117);
-  const dim = isDark ? rgb(92, 105, 124) : rgb(134, 144, 161);
-  const frameIdle = isDark ? rgb(70, 84, 106) : rgb(156, 166, 181);
-  const frameAwaiting = isDark ? rgb(56, 189, 248) : rgb(2, 132, 199);
-  const berserk = isDark ? rgb(255, 45, 85) : rgb(196, 18, 56);
+  const okRgb: Rgb = isDark ? [56, 232, 126] : [14, 138, 70];
+  const warnRgb: Rgb = isDark ? [255, 214, 10] : [180, 118, 0];
+  const dangerRgb: Rgb = isDark ? [255, 69, 58] : [204, 34, 28];
+  const primaryRgb: Rgb = isDark ? [230, 237, 243] : [24, 30, 41];
+  const mutedRgb: Rgb = isDark ? [139, 151, 168] : [86, 98, 117];
+  const dimRgb: Rgb = isDark ? [92, 105, 124] : [134, 144, 161];
+  const frameIdleRgb: Rgb = isDark ? [70, 84, 106] : [156, 166, 181];
+  const awaitingRgb: Rgb = isDark ? [56, 189, 248] : [2, 132, 199];
+  const berserkRgb: Rgb = isDark ? [255, 45, 85] : [196, 18, 56];
 
+  let spec: PresetRgbSpec;
   switch (preset) {
-    case "01": {
-      const accent = isDark ? rgb(185, 131, 255) : rgb(124, 58, 237);
-      const secondary = isDark ? rgb(57, 255, 136) : rgb(16, 150, 72);
-      return Object.freeze({
-        preset,
-        appearance,
+    case "01":
+      spec = {
         unitTag: "UNIT-01",
         unitName: "Eva-01 Test Type",
-        primary,
-        secondary,
-        accent,
-        ok,
-        warn,
-        danger,
-        muted,
-        dim,
-        frameIdle,
-        frameActive: accent,
-        frameFlash: isDark ? rgb(232, 205, 255) : rgb(88, 28, 135),
-        frameWarn: warn,
-        frameDanger: danger,
-        frameAwaiting,
-        visor: accent,
-        sync: secondary,
-        berserk,
-      });
-    }
-    case "02": {
-      const accent = isDark ? rgb(255, 77, 58) : rgb(212, 43, 28);
-      const secondary = isDark ? rgb(255, 184, 0) : rgb(191, 120, 0);
-      return Object.freeze({
-        preset,
-        appearance,
+        accent: isDark ? [185, 131, 255] : [124, 58, 237],
+        secondary: isDark ? [57, 255, 136] : [16, 150, 72],
+        flash: isDark ? [236, 214, 255] : [88, 28, 135],
+        visorShell: isDark ? [136, 114, 178] : [98, 74, 148],
+      };
+      break;
+    case "02":
+      spec = {
         unitTag: "UNIT-02",
         unitName: "Eva-02 Production",
-        primary,
-        secondary,
-        accent,
-        ok,
-        warn,
-        danger,
-        muted,
-        dim,
-        frameIdle,
-        frameActive: accent,
-        frameFlash: isDark ? rgb(255, 210, 140) : rgb(154, 52, 18),
-        frameWarn: warn,
-        frameDanger: danger,
-        frameAwaiting,
-        visor: accent,
-        sync: secondary,
-        berserk,
-      });
-    }
-    case "00": {
-      const accent = isDark ? rgb(56, 189, 248) : rgb(2, 132, 199);
-      const secondary = isDark ? rgb(226, 232, 240) : rgb(30, 41, 59);
-      return Object.freeze({
-        preset,
-        appearance,
+        accent: isDark ? [255, 77, 58] : [212, 43, 28],
+        secondary: isDark ? [255, 184, 0] : [191, 120, 0],
+        flash: isDark ? [255, 222, 165] : [154, 52, 18],
+        visorShell: isDark ? [178, 92, 84] : [148, 56, 48],
+      };
+      break;
+    case "00":
+      spec = {
         unitTag: "UNIT-00",
         unitName: "Eva-00 Proto Type",
-        primary,
-        secondary,
-        accent,
-        ok,
-        warn,
-        danger,
-        muted,
-        dim,
-        frameIdle,
-        frameActive: accent,
-        frameFlash: isDark ? rgb(205, 244, 255) : rgb(12, 74, 110),
-        frameWarn: warn,
-        frameDanger: danger,
-        frameAwaiting,
-        visor: accent,
-        sync: accent,
-        berserk,
-      });
-    }
+        accent: isDark ? [56, 189, 248] : [2, 132, 199],
+        secondary: isDark ? [226, 232, 240] : [30, 41, 59],
+        flash: isDark ? [214, 246, 255] : [12, 74, 110],
+        visorShell: isDark ? [116, 152, 182] : [68, 102, 134],
+      };
+      break;
     case "nerv":
-    default: {
-      const accent = isDark ? rgb(255, 149, 0) : rgb(204, 102, 0);
-      const secondary = isDark ? rgb(56, 232, 126) : rgb(14, 138, 70);
-      return Object.freeze({
-        preset: "nerv",
-        appearance,
+    default:
+      spec = {
         unitTag: "NERV-HQ",
         unitName: "NERV Command Amber",
-        primary,
-        secondary,
-        accent,
-        ok,
-        warn,
-        danger,
-        muted,
-        dim,
-        frameIdle,
-        frameActive: accent,
-        frameFlash: isDark ? rgb(255, 232, 153) : rgb(161, 74, 0),
-        frameWarn: warn,
-        frameDanger: danger,
-        frameAwaiting,
-        visor: accent,
-        sync: secondary,
-        berserk,
-      });
-    }
+        accent: isDark ? [255, 149, 0] : [204, 102, 0],
+        secondary: isDark ? [56, 232, 126] : [14, 138, 70],
+        flash: isDark ? [255, 234, 165] : [161, 74, 0],
+        visorShell: isDark ? [158, 136, 110] : [124, 98, 68],
+      };
+      break;
   }
+
+  const railBreath = buildRamp(
+    [frameIdleRgb, lerpRgb(frameIdleRgb, spec.accent, 0.52)],
+    8,
+  );
+  const energyTrail = buildRamp(
+    [spec.flash, spec.accent, lerpRgb(frameIdleRgb, spec.accent, 0.35), frameIdleRgb],
+    6,
+  );
+  const waveGradient = buildRamp(
+    [spec.secondary, spec.accent, spec.secondary],
+    8,
+  );
+  const lclGradient = buildRamp(
+    [okRgb, isDark ? [132, 240, 88] : [70, 146, 40], warnRgb, dangerRgb],
+    8,
+  );
+  const visorGlow = buildRamp(
+    [lerpRgb(spec.visorShell, spec.accent, 0.45), spec.accent, spec.flash],
+    4,
+  );
+
+  return Object.freeze({
+    preset: preset === "01" || preset === "02" || preset === "00" ? preset : "nerv",
+    appearance,
+    unitTag: spec.unitTag,
+    unitName: spec.unitName,
+
+    primary: rgb(primaryRgb),
+    secondary: rgb(spec.secondary),
+    accent: rgb(spec.accent),
+    ok: rgb(okRgb),
+    warn: rgb(warnRgb),
+    danger: rgb(dangerRgb),
+    muted: rgb(mutedRgb),
+    dim: rgb(dimRgb),
+
+    frameIdle: rgb(frameIdleRgb),
+    frameActive: rgb(spec.accent),
+    frameFlash: rgb(spec.flash),
+    frameWarn: rgb(warnRgb),
+    frameDanger: rgb(dangerRgb),
+    frameAwaiting: rgb(awaitingRgb),
+
+    visor: rgb(spec.accent),
+    sync: rgb(spec.secondary),
+    berserk: rgb(berserkRgb),
+
+    railBreath,
+    energyTrail,
+    waveGradient,
+    lclGradient,
+    visorShell: rgb(spec.visorShell),
+    visorGlow,
+    hazardBright: rgb(dangerRgb),
+    hazardDim: rgb(lerpRgb(frameIdleRgb, warnRgb, 0.55)),
+  });
 }
 
 const PALETTES: Record<ThemeAppearance, Record<UnitPreset, EvaPalette>> = {
@@ -221,17 +253,22 @@ export function paintBold(ansi: string, text: string): string {
 }
 
 /**
- * Resolve whether animations should run.
- * Priority: PI_UI_ANIMATIONS env -> explicit userPref -> SSH/CI/non-TTY disable -> default true.
+ * Resolve effective motion fidelity tier.
+ * Priority: PI_UI_ANIMATIONS env -> explicit user mode/pref -> SSH/CI/non-TTY disable -> "rich".
  */
-export function shouldAnimate(userPref?: boolean): boolean {
+export function resolveMotionMode(
+  userMotion?: MotionMode,
+  legacyAnim?: boolean,
+): MotionMode {
   const override = process.env.PI_UI_ANIMATIONS?.toLowerCase();
-  if (override === "0" || override === "false") return false;
-  if (override === "1" || override === "true") return true;
+  if (override === "0" || override === "false") return "off";
+  if (override === "1" || override === "true") {
+    return userMotion === "eco" ? "eco" : "rich";
+  }
 
-  if (userPref === false) return false;
+  if (userMotion === "off" || legacyAnim === false) return "off";
 
-  if (process.env.SSH_CONNECTION || process.env.SSH_TTY) return false;
+  if (process.env.SSH_CONNECTION || process.env.SSH_TTY) return "off";
   if (
     process.env.CI ||
     process.env.GITHUB_ACTIONS ||
@@ -239,9 +276,13 @@ export function shouldAnimate(userPref?: boolean): boolean {
     process.env.CIRCLECI ||
     process.env.BUILDKITE
   ) {
-    return false;
+    return "off";
   }
-  if (!process.stdin.isTTY) return false;
+  if (!process.stdin.isTTY) return "off";
 
-  return userPref ?? true;
+  return userMotion ?? "rich";
+}
+
+export function shouldAnimate(userPref?: boolean): boolean {
+  return resolveMotionMode(undefined, userPref) !== "off";
 }

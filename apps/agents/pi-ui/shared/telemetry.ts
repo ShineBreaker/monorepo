@@ -11,6 +11,7 @@ import type {
   CockpitState,
   GitStatus,
   HudLayout,
+  MotionMode,
   ThemeAppearance,
   UnitPreset,
   VisorMood,
@@ -26,6 +27,13 @@ function clampSync(v: number): number {
 
 function bump(state: CockpitState): void {
   state.version = (state.version + 1) | 0;
+}
+
+function setComms(state: CockpitState, text: string, nowMs = Date.now()): void {
+  if (state.commsLine !== text) {
+    state.commsLine = text;
+    state.commsChangedAtMs = nowMs;
+  }
 }
 
 export function getSortieGreeting(hour: number): string {
@@ -66,9 +74,12 @@ export function isBerserkMode(state: CockpitState): boolean {
   return isMax && (state.syncRatio >= 88.0 || state.stats.streak >= 4);
 }
 
-export function formatSyncDisplay(state: CockpitState): string {
+export function formatSyncDisplay(
+  state: CockpitState,
+  value = state.syncRatio,
+): string {
   if (isBerserkMode(state)) return "400.0% BERSERK";
-  return `${state.syncRatio.toFixed(1)}%`;
+  return `${value.toFixed(1)}%`;
 }
 
 export function createInitialCockpitState(
@@ -76,6 +87,7 @@ export function createInitialCockpitState(
   options: {
     unit?: UnitPreset;
     layout?: HudLayout;
+    motionMode?: MotionMode;
     animationsEnabled?: boolean;
     appearance?: ThemeAppearance;
     welcomeVisible?: boolean;
@@ -85,6 +97,8 @@ export function createInitialCockpitState(
 ): CockpitState {
   const nowMs = options.nowMs ?? Date.now();
   const hour = options.hour ?? new Date(nowMs).getHours();
+  const motionMode: MotionMode =
+    options.motionMode ?? (options.animationsEnabled === false ? "off" : "rich");
   const commsLine =
     hour >= 0 && hour < 5
       ? "Night watch online — pace steady, pilot."
@@ -94,9 +108,17 @@ export function createInitialCockpitState(
     version: 1,
     unit: options.unit ?? "nerv",
     layout: options.layout ?? "full",
-    animationsEnabled: options.animationsEnabled ?? true,
+    motionMode,
+    animationsEnabled: motionMode !== "off",
     welcomeVisible: options.welcomeVisible ?? false,
     appearance: options.appearance ?? "dark",
+
+    animPhase: 0,
+    displayedSync: INITIAL_SYNC,
+    bootStartMs: nowMs,
+    shockwaveStartMs: 0,
+    commsChangedAtMs: nowMs,
+    toolBurstUntilMs: 0,
 
     modelName: "...",
     providerName: "...",
@@ -143,15 +165,19 @@ export function deriveRestingMood(state: CockpitState): VisorMood {
   return "standby";
 }
 
-export function onPilotInput(state: CockpitState): void {
+export function onPilotInput(state: CockpitState, nowMs = Date.now()): void {
   state.syncRatio = clampSync(state.syncRatio + 3.5);
+  if (state.motionMode === "off") {
+    state.displayedSync = state.syncRatio;
+  }
   if (state.syncRatio > state.stats.peakSync) {
     state.stats.peakSync = state.syncRatio;
   }
   if (state.workState === "idle") {
     state.mood = "locked";
   }
-  state.commsLine = "Directive locked. Neural link climbing.";
+  state.shockwaveStartMs = nowMs;
+  setComms(state, "Directive locked. Neural link climbing.", nowMs);
   bump(state);
 }
 
@@ -169,13 +195,16 @@ export function onAgentStart(state: CockpitState, nowMs = Date.now()): void {
   state.activeTools = [];
   state.spinnerIndex = 0;
   const idx = state.stats.turns % ENGAGING_LINES.length;
-  state.commsLine = ENGAGING_LINES[idx]!;
+  setComms(state, ENGAGING_LINES[idx]!, nowMs);
   bump(state);
 }
 
 export function onTurnStart(state: CockpitState): void {
   state.stats.turns += 1;
   state.syncRatio = clampSync(state.syncRatio + 1.5);
+  if (state.motionMode === "off") {
+    state.displayedSync = state.syncRatio;
+  }
   if (state.syncRatio > state.stats.peakSync) {
     state.stats.peakSync = state.syncRatio;
   }
@@ -191,15 +220,16 @@ export function onToolStart(
   if (!state.activeTools.some((t) => t.id === toolCallId)) {
     state.activeTools.push({ id: toolCallId, name: toolName, startedAt: nowMs });
   }
+  state.toolBurstUntilMs = nowMs + 500;
   const lower = toolName.toLowerCase();
   if (lower === "bash" || lower === "powershell") {
-    state.commsLine = `Weapon live: ${toolName} — monitoring recoil.`;
+    setComms(state, `Weapon live: ${toolName} — monitoring recoil.`, nowMs);
   } else if (lower === "edit" || lower === "write") {
-    state.commsLine = `Precision armor patch via ${toolName}.`;
+    setComms(state, `Precision armor patch via ${toolName}.`, nowMs);
   } else if (lower === "read" || lower === "grep" || lower === "find" || lower === "ls") {
-    state.commsLine = `MAGI recon sweep: ${toolName}.`;
+    setComms(state, `MAGI recon sweep: ${toolName}.`, nowMs);
   } else {
-    state.commsLine = `Module engaged: ${toolName}.`;
+    setComms(state, `Module engaged: ${toolName}.`, nowMs);
   }
   bump(state);
 }
@@ -209,6 +239,7 @@ export function onToolEnd(
   toolCallId: string,
   toolName: string,
   isError: boolean,
+  nowMs = Date.now(),
 ): void {
   state.activeTools = state.activeTools.filter((t) => t.id !== toolCallId);
   state.stats.toolCalls += 1;
@@ -217,7 +248,11 @@ export function onToolEnd(
     state.stats.toolErrors += 1;
     state.stats.streak = 0;
     state.syncRatio = clampSync(state.syncRatio - 8.5);
-    state.commsLine = `A.T. Field interference on ${toolName} — recalibrating.`;
+    setComms(
+      state,
+      `A.T. Field interference on ${toolName} — recalibrating.`,
+      nowMs,
+    );
     if (state.workState === "idle") {
       state.mood = "caution";
     }
@@ -229,10 +264,13 @@ export function onToolEnd(
       state.stats.peakSync = state.syncRatio;
     }
     if (state.stats.streak === 5) {
-      state.commsLine = "5x clean streak — harmonic resonance nominal.";
+      setComms(state, "5x clean streak — harmonic resonance nominal.", nowMs);
     } else if (state.stats.streak === 10) {
-      state.commsLine = "10x streak! Synchronicity approaching peak.";
+      setComms(state, "10x streak! Synchronicity approaching peak.", nowMs);
     }
+  }
+  if (state.motionMode === "off") {
+    state.displayedSync = state.syncRatio;
   }
   bump(state);
 }
@@ -242,6 +280,7 @@ export function onContextUsage(
   percent: number | null,
   tokens: number | null,
   contextWindow: number,
+  nowMs = Date.now(),
 ): { crossed90: boolean } {
   const changed =
     state.contextPercent !== percent ||
@@ -256,7 +295,11 @@ export function onContextUsage(
   if (percent !== null && percent >= 90 && !state.warnedAt90) {
     state.warnedAt90 = true;
     crossed90 = true;
-    state.commsLine = "PATTERN RED: LCL saturation >= 90%! /compact advised.";
+    setComms(
+      state,
+      "PATTERN RED: LCL saturation >= 90%! /compact advised.",
+      nowMs,
+    );
   } else if (percent !== null && percent < 70) {
     state.warnedAt90 = false;
   }
@@ -277,27 +320,36 @@ export function onContextUsage(
   return { crossed90 };
 }
 
-export function onUiPromptStart(state: CockpitState, title?: string): void {
+export function onUiPromptStart(
+  state: CockpitState,
+  title?: string,
+  nowMs = Date.now(),
+): void {
   if (state.workState !== "awaiting") {
     state.prevWorkStateBeforePrompt = state.workState;
     state.prevMoodBeforePrompt = state.mood;
   }
   state.workState = "awaiting";
   state.mood = "awaiting";
-  state.commsLine = title
-    ? `Bridge auth required: ${title}`
-    : "Bridge requests pilot authorization.";
+  setComms(
+    state,
+    title ? `Bridge auth required: ${title}` : "Bridge requests pilot authorization.",
+    nowMs,
+  );
   bump(state);
 }
 
-export function onUiPromptEnd(state: CockpitState): void {
+export function onUiPromptEnd(state: CockpitState, nowMs = Date.now()): void {
   if (state.workState !== "awaiting") return;
   state.workState = state.prevWorkStateBeforePrompt;
   state.mood = state.prevMoodBeforePrompt;
-  state.commsLine =
+  setComms(
+    state,
     state.workState === "engaging"
       ? "Authorization logged. Resuming sortie."
-      : "Authorization logged. Standing by.";
+      : "Authorization logged. Standing by.",
+    nowMs,
+  );
   bump(state);
 }
 
@@ -320,8 +372,9 @@ export function onAgentSettled(
 
   if (aborted) {
     state.syncRatio = clampSync(state.syncRatio - 6.0);
+    if (state.motionMode === "off") state.displayedSync = state.syncRatio;
     state.mood = deriveRestingMood(state) === "critical" ? "critical" : "caution";
-    state.commsLine = "Emergency plug ejection confirmed. Standing by.";
+    setComms(state, "Emergency plug ejection confirmed. Standing by.", nowMs);
     bump(state);
     return {
       notifyMessage: `! Emergency plug ejected (${dur})`,
@@ -331,13 +384,18 @@ export function onAgentSettled(
   }
 
   state.syncRatio = clampSync(state.syncRatio + 4.0);
+  if (state.motionMode === "off") state.displayedSync = state.syncRatio;
   if (state.syncRatio > state.stats.peakSync) {
     state.stats.peakSync = state.syncRatio;
   }
   state.mood = "victory";
-  state.commsLine = isBerserkMode(state)
-    ? `BERSERK LIMIT EXCEEDED (${dur}) — all targets cleared.`
-    : `Sortie complete in ${dur}. Sync ${state.syncRatio.toFixed(1)}%.`;
+  setComms(
+    state,
+    isBerserkMode(state)
+      ? `BERSERK LIMIT EXCEEDED (${dur}) — all targets cleared.`
+      : `Sortie complete in ${dur}. Sync ${state.syncRatio.toFixed(1)}%.`,
+    nowMs,
+  );
   bump(state);
 
   const notifyMessage =
@@ -348,7 +406,7 @@ export function onAgentSettled(
   return {
     notifyMessage,
     notifyLevel: "info",
-    revertDelayMs: elapsedMs >= celebrationThresholdMs ? 3500 : 2200,
+    revertDelayMs: elapsedMs >= celebrationThresholdMs ? 3500 : 2500,
   };
 }
 
@@ -356,21 +414,29 @@ export function onModelSelect(
   state: CockpitState,
   modelName: string,
   providerName: string,
+  nowMs = Date.now(),
 ): void {
   state.modelName = modelName;
   state.providerName = providerName;
   state.modelFlashActive = true;
-  state.commsLine = `Core swapped -> ${shortModel(modelName)} (${providerName}).`;
+  setComms(state, `Core swapped -> ${shortModel(modelName)} (${providerName}).`, nowMs);
   bump(state);
 }
 
-export function onThinkingSelect(state: CockpitState, level: string): void {
+export function onThinkingSelect(
+  state: CockpitState,
+  level: string,
+  nowMs = Date.now(),
+): void {
   state.thinkingLevel = level;
   const drive = getDriveLabel(level);
-  state.commsLine =
+  setComms(
+    state,
     drive === "BERSERK"
       ? "S2 Engine overdrive unlocked — Drive: BERSERK."
-      : `Drive output adjusted -> ${drive}.`;
+      : `Drive output adjusted -> ${drive}.`,
+    nowMs,
+  );
   bump(state);
 }
 
@@ -403,17 +469,40 @@ export function addMessageUsage(
   bump(state);
 }
 
-export function setUnitPreset(state: CockpitState, unit: UnitPreset): void {
+export function setUnitPreset(
+  state: CockpitState,
+  unit: UnitPreset,
+  nowMs = Date.now(),
+): void {
   if (state.unit === unit) return;
   state.unit = unit;
-  state.commsLine = `Cockpit profile switched -> ${unit.toUpperCase()}.`;
+  setComms(state, `Cockpit profile switched -> ${unit.toUpperCase()}.`, nowMs);
   bump(state);
 }
 
-export function setHudLayout(state: CockpitState, layout: HudLayout): void {
+export function setHudLayout(
+  state: CockpitState,
+  layout: HudLayout,
+  nowMs = Date.now(),
+): void {
   if (state.layout === layout) return;
   state.layout = layout;
-  state.commsLine = `HUD layout -> ${layout.toUpperCase()}.`;
+  setComms(state, `HUD layout -> ${layout.toUpperCase()}.`, nowMs);
+  bump(state);
+}
+
+export function setMotionMode(
+  state: CockpitState,
+  mode: MotionMode,
+  nowMs = Date.now(),
+): void {
+  if (state.motionMode === mode) return;
+  state.motionMode = mode;
+  state.animationsEnabled = mode !== "off";
+  if (mode === "off") {
+    state.displayedSync = state.syncRatio;
+  }
+  setComms(state, `Motion fidelity -> ${mode.toUpperCase()}.`, nowMs);
   bump(state);
 }
 

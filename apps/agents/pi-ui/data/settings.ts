@@ -9,11 +9,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { HudLayout, UnitPreset } from "../shared/types.ts";
+import type { HudLayout, MotionMode, UnitPreset } from "../shared/types.ts";
 
 export interface PiUiSettings {
   readonly unit?: UnitPreset;
   readonly layout?: HudLayout;
+  readonly motion?: MotionMode;
   readonly animations?: boolean;
   readonly celebrationThresholdMs?: number;
 }

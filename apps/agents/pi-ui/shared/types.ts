@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * types.ts — Unified domain types for the v3 EVA Tactical Cockpit.
+ * types.ts — Unified domain types for the v3.5 EVA Tactical Cockpit.
  */
 
 export type UnitPreset = "nerv" | "01" | "02" | "00";
 
 export type HudLayout = "full" | "compact" | "minimal";
+
+export type MotionMode = "rich" | "eco" | "off";
 
 export type VisorMood =
   | "standby"
@@ -53,9 +55,19 @@ export interface CockpitState {
   version: number;
   unit: UnitPreset;
   layout: HudLayout;
+  motionMode: MotionMode;
   animationsEnabled: boolean;
   welcomeVisible: boolean;
   appearance: ThemeAppearance;
+
+  /** Monotonic frame counter advanced by UiScheduler. */
+  animPhase: number;
+  /** Smoothly tweened Sync Ratio displayed in gauges. */
+  displayedSync: number;
+  bootStartMs: number;
+  shockwaveStartMs: number;
+  commsChangedAtMs: number;
+  toolBurstUntilMs: number;
 
   modelName: string;
   providerName: string;

@@ -3,17 +3,20 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * scheduler.ts — Demand-driven UiScheduler.
+ * scheduler.ts — Multi-tier UiScheduler ("rich" | "eco" | "off").
  *
- * Zero periodic intervals run while the agent is idle:
- *   - Active (`engaging`): single 125ms interval drives spinner/scanner/elapsed time.
- *   - Idle: only one-shot minute-boundary clock timer + one-shot random visor blink.
- *   - Transients: tracked single timeouts for submit flash, model flash, mood revert.
- *   - dispose(): clears every interval and timeout idempotently.
+ * - "rich": single 60ms (~16.6 FPS) loop during active/burst/tween/overlay;
+ *           single 250ms (4 FPS) ambient breath loop when idle.
+ * - "eco":  single 100ms (10 FPS) loop during active/burst;
+ *           0 periodic intervals when idle (minute clock + rare blink only).
+ * - "off":  0 animation intervals (minute clock only).
  */
+
+import type { MotionMode } from "./types.ts";
 
 export type TickReason =
   | "active"
+  | "ambient"
   | "flash"
   | "modelFlash"
   | "blink"
@@ -21,27 +24,44 @@ export type TickReason =
   | "moodRevert";
 
 export interface SchedulerOptions {
+  motionMode?: MotionMode;
   animate?: boolean;
+  /** Deprecated alias for ecoBurstMs; removed once index.ts switches to motionMode. */
   activeIntervalMs?: number;
+  richBurstMs?: number;
+  richAmbientMs?: number;
+  ecoBurstMs?: number;
   blinkIntervalMinMs?: number;
   blinkIntervalMaxMs?: number;
   blinkDurationMs?: number;
 }
 
 export class UiScheduler {
-  private animate: boolean;
-  private readonly activeIntervalMs: number;
+  private motionMode: MotionMode;
+  private readonly richBurstMs: number;
+  private readonly richAmbientMs: number;
+  private readonly ecoBurstMs: number;
   private readonly blinkMinMs: number;
   private readonly blinkMaxMs: number;
   private readonly blinkDurationMs: number;
 
   private disposed = false;
   private active = false;
+  private overlayOpen = false;
+  private bootActive = false;
+  private shockwaveActive = false;
+  private victoryBurstActive = false;
+  private tweenActive = false;
   private flashActive = false;
   private blinking = false;
 
-  private activeTimer: ReturnType<typeof setInterval> | null = null;
+  private loopTimer: ReturnType<typeof setInterval> | null = null;
+  private currentLoopMs = 0;
+
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  private bootTimer: ReturnType<typeof setTimeout> | null = null;
+  private shockwaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private victoryTimer: ReturnType<typeof setTimeout> | null = null;
   private modelFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private moodRevertTimer: ReturnType<typeof setTimeout> | null = null;
   private blinkWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -52,50 +72,65 @@ export class UiScheduler {
     private readonly onTick: (reason: TickReason) => void,
     options: SchedulerOptions = {},
   ) {
-    this.animate = options.animate ?? true;
-    this.activeIntervalMs = options.activeIntervalMs ?? 125;
+    this.motionMode =
+      options.motionMode ?? (options.animate === false ? "off" : "rich");
+    this.richBurstMs = options.richBurstMs ?? 60;
+    this.richAmbientMs = options.richAmbientMs ?? 250;
+    this.ecoBurstMs = options.ecoBurstMs ?? options.activeIntervalMs ?? 100;
     this.blinkMinMs = options.blinkIntervalMinMs ?? 6000;
     this.blinkMaxMs = options.blinkIntervalMaxMs ?? 10500;
     this.blinkDurationMs = options.blinkDurationMs ?? 180;
+  }
+
+  getMotionMode(): MotionMode {
+    return this.motionMode;
+  }
+
+  isAnimateEnabled(): boolean {
+    return this.motionMode !== "off";
   }
 
   isFlashActive(): boolean {
     return this.flashActive;
   }
 
+  isShockwaveActive(): boolean {
+    return this.shockwaveActive;
+  }
+
   isBlinking(): boolean {
     return this.blinking;
   }
 
-  isAnimateEnabled(): boolean {
-    return this.animate;
-  }
-
-  /** Start one-shot idle timers (minute clock + rare blink). Safe to call once at session_start. */
   startIdleServices(): void {
     if (this.disposed) return;
     this.scheduleNextClockTick();
-    if (this.animate && !this.active) {
-      this.scheduleNextBlink();
+    this.reconcileLoop();
+  }
+
+  setMotionMode(mode: MotionMode): void {
+    if (this.disposed || this.motionMode === mode) return;
+    this.motionMode = mode;
+    if (mode === "off") {
+      this.clearLoop();
+      this.clearBlinkTimers();
+      this.blinking = false;
+      this.flashActive = false;
+      this.shockwaveActive = false;
+      this.bootActive = false;
+      this.victoryBurstActive = false;
+      this.tweenActive = false;
+      this.clearTimeoutRef("flashTimer");
+      this.clearTimeoutRef("bootTimer");
+      this.clearTimeoutRef("shockwaveTimer");
+      this.clearTimeoutRef("victoryTimer");
+    } else {
+      this.reconcileLoop();
     }
   }
 
   setAnimate(enabled: boolean): void {
-    if (this.disposed || this.animate === enabled) return;
-    this.animate = enabled;
-    if (!enabled) {
-      this.clearActiveTimer();
-      this.clearBlinkTimers();
-      this.blinking = false;
-      this.flashActive = false;
-      this.clearTimeoutRef("flashTimer");
-    } else {
-      if (this.active) {
-        this.ensureActiveTimer();
-      } else {
-        this.scheduleNextBlink();
-      }
-    }
+    this.setMotionMode(enabled ? "rich" : "off");
   }
 
   setActive(nextActive: boolean): void {
@@ -104,19 +139,64 @@ export class UiScheduler {
     if (nextActive) {
       this.clearBlinkTimers();
       this.blinking = false;
-      if (this.animate) {
-        this.ensureActiveTimer();
-      }
-    } else {
-      this.clearActiveTimer();
-      if (this.animate) {
-        this.scheduleNextBlink();
-      }
     }
+    this.reconcileLoop();
+  }
+
+  setOverlayOpen(open: boolean): void {
+    if (this.disposed || this.overlayOpen === open) return;
+    this.overlayOpen = open;
+    this.reconcileLoop();
+  }
+
+  setTweening(tweening: boolean): void {
+    if (this.disposed || this.tweenActive === tweening) return;
+    this.tweenActive = tweening;
+    this.reconcileLoop();
+  }
+
+  triggerBoot(durationMs = 1800): void {
+    if (this.disposed || this.motionMode === "off") return;
+    this.clearTimeoutRef("bootTimer");
+    this.bootActive = true;
+    this.reconcileLoop();
+    this.bootTimer = setTimeout(() => {
+      this.bootTimer = null;
+      if (this.disposed) return;
+      this.bootActive = false;
+      this.reconcileLoop();
+    }, durationMs);
+  }
+
+  triggerShockwave(durationMs = 360): void {
+    if (this.disposed || this.motionMode === "off") return;
+    this.clearTimeoutRef("shockwaveTimer");
+    this.shockwaveActive = true;
+    this.reconcileLoop();
+    this.shockwaveTimer = setTimeout(() => {
+      this.shockwaveTimer = null;
+      if (this.disposed) return;
+      this.shockwaveActive = false;
+      this.reconcileLoop();
+      this.onTick("flash");
+    }, durationMs);
+  }
+
+  triggerVictoryBurst(durationMs = 2500): void {
+    if (this.disposed || this.motionMode === "off") return;
+    this.clearTimeoutRef("victoryTimer");
+    this.victoryBurstActive = true;
+    this.reconcileLoop();
+    this.victoryTimer = setTimeout(() => {
+      this.victoryTimer = null;
+      if (this.disposed) return;
+      this.victoryBurstActive = false;
+      this.reconcileLoop();
+    }, durationMs);
   }
 
   triggerFlash(durationMs = 260): void {
-    if (this.disposed || !this.animate) return;
+    if (this.disposed || this.motionMode === "off") return;
     this.clearTimeoutRef("flashTimer");
     this.flashActive = true;
     this.onTick("flash");
@@ -129,7 +209,7 @@ export class UiScheduler {
   }
 
   triggerModelFlash(durationMs = 450, onDone?: () => void): void {
-    if (this.disposed || !this.animate) return;
+    if (this.disposed || this.motionMode === "off") return;
     this.clearTimeoutRef("modelFlashTimer");
     this.modelFlashTimer = setTimeout(() => {
       this.modelFlashTimer = null;
@@ -154,11 +234,13 @@ export class UiScheduler {
     this.clearTimeoutRef("moodRevertTimer");
   }
 
-  /** Total live timers currently registered (used to prove zero leaks in tests). */
   getActiveTimerCount(): number {
     let count = 0;
-    if (this.activeTimer !== null) count++;
+    if (this.loopTimer !== null) count++;
     if (this.flashTimer !== null) count++;
+    if (this.bootTimer !== null) count++;
+    if (this.shockwaveTimer !== null) count++;
+    if (this.victoryTimer !== null) count++;
     if (this.modelFlashTimer !== null) count++;
     if (this.moodRevertTimer !== null) count++;
     if (this.blinkWaitTimer !== null) count++;
@@ -170,39 +252,91 @@ export class UiScheduler {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.clearActiveTimer();
+    this.clearLoop();
     this.clearBlinkTimers();
     this.clearTimeoutRef("flashTimer");
+    this.clearTimeoutRef("bootTimer");
+    this.clearTimeoutRef("shockwaveTimer");
+    this.clearTimeoutRef("victoryTimer");
     this.clearTimeoutRef("modelFlashTimer");
     this.clearTimeoutRef("moodRevertTimer");
     this.clearTimeoutRef("clockTimer");
     this.flashActive = false;
+    this.shockwaveActive = false;
+    this.bootActive = false;
+    this.victoryBurstActive = false;
+    this.tweenActive = false;
     this.blinking = false;
   }
 
-  private ensureActiveTimer(): void {
-    if (this.activeTimer || this.disposed || !this.animate) return;
-    this.activeTimer = setInterval(() => {
-      if (this.disposed) return;
-      this.onTick("active");
-    }, this.activeIntervalMs);
+  private needsBurstLoop(): boolean {
+    return (
+      this.active ||
+      this.overlayOpen ||
+      this.bootActive ||
+      this.shockwaveActive ||
+      this.victoryBurstActive ||
+      this.tweenActive
+    );
   }
 
-  private clearActiveTimer(): void {
-    if (this.activeTimer) {
-      clearInterval(this.activeTimer);
-      this.activeTimer = null;
+  private reconcileLoop(): void {
+    if (this.disposed) return;
+
+    if (this.motionMode === "off") {
+      this.clearLoop();
+      this.clearBlinkTimers();
+      return;
     }
+
+    const burst = this.needsBurstLoop();
+    let desiredMs = 0;
+    if (burst) {
+      desiredMs = this.motionMode === "rich" ? this.richBurstMs : this.ecoBurstMs;
+    } else if (this.motionMode === "rich") {
+      desiredMs = this.richAmbientMs;
+    }
+
+    if (desiredMs === 0) {
+      this.clearLoop();
+      // In eco idle mode, retain rare one-shot blink timer
+      if (!this.active && !this.blinkWaitTimer && !this.blinkOpenTimer) {
+        this.scheduleNextBlink();
+      }
+      return;
+    }
+
+    // In rich ambient mode, animPhase handles blinks without a separate timer
+    if (this.motionMode === "rich") {
+      this.clearBlinkTimers();
+    }
+
+    if (this.loopTimer && this.currentLoopMs === desiredMs) return;
+
+    this.clearLoop();
+    this.currentLoopMs = desiredMs;
+    this.loopTimer = setInterval(() => {
+      if (this.disposed) return;
+      this.onTick(this.needsBurstLoop() ? "active" : "ambient");
+    }, desiredMs);
+  }
+
+  private clearLoop(): void {
+    if (this.loopTimer) {
+      clearInterval(this.loopTimer);
+      this.loopTimer = null;
+    }
+    this.currentLoopMs = 0;
   }
 
   private scheduleNextBlink(): void {
-    if (this.disposed || !this.animate || this.active) return;
+    if (this.disposed || this.motionMode !== "eco" || this.active) return;
     this.clearBlinkTimers();
     const span = Math.max(0, this.blinkMaxMs - this.blinkMinMs);
     const delay = this.blinkMinMs + Math.floor(Math.random() * span);
     this.blinkWaitTimer = setTimeout(() => {
       this.blinkWaitTimer = null;
-      if (this.disposed || !this.animate || this.active) return;
+      if (this.disposed || this.motionMode !== "eco" || this.active) return;
       this.blinking = true;
       this.onTick("blink");
       this.blinkOpenTimer = setTimeout(() => {
@@ -238,6 +372,9 @@ export class UiScheduler {
   private clearTimeoutRef(
     key:
       | "flashTimer"
+      | "bootTimer"
+      | "shockwaveTimer"
+      | "victoryTimer"
       | "modelFlashTimer"
       | "moodRevertTimer"
       | "blinkWaitTimer"
