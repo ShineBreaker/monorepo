@@ -4,6 +4,7 @@ node_modules/
 # pi runtime artifacts
 .agents/
 sessions/
+.pi/git/
 *.db
 *.db-shm
 *.db-wal
