@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * motion.ts — Zero-allocation demoscene animation primitives for EVA HUD.
+ * motion.ts — Allocation-conscious demoscene animation primitives for EVA HUD.
  *
  * Uses precomputed 256-entry SIN_LUT and EvaPalette color ramps with ANSI
  * run-length grouping so rich 16.6 FPS effects stay well under 0.08ms/frame.

@@ -6,7 +6,7 @@
  * scheduler.ts — Multi-tier UiScheduler ("rich" | "eco" | "off").
  *
  * - "rich": single 60ms (~16.6 FPS) loop during active/burst/tween/overlay;
- *           single 250ms (4 FPS) ambient breath loop when idle.
+ *           configurable ambient breath loop when idle (default 60ms).
  * - "eco":  single 100ms (10 FPS) loop during active/burst;
  *           0 periodic intervals when idle (minute clock + rare blink only).
  * - "off":  0 animation intervals (minute clock only).
@@ -73,7 +73,7 @@ export class UiScheduler {
     this.motionMode =
       options.motionMode ?? (options.animate === false ? "off" : "rich");
     this.richBurstMs = options.richBurstMs ?? 60;
-    this.richAmbientMs = options.richAmbientMs ?? 250;
+    this.richAmbientMs = options.richAmbientMs ?? 60;
     this.ecoBurstMs = options.ecoBurstMs ?? 100;
     this.blinkMinMs = options.blinkIntervalMinMs ?? 6000;
     this.blinkMaxMs = options.blinkIntervalMaxMs ?? 10500;

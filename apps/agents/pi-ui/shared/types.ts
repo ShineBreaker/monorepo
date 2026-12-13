@@ -25,6 +25,10 @@ export type CockpitWorkState = "idle" | "engaging" | "awaiting";
 
 export type ThemeAppearance = "dark" | "light";
 
+export type CockpitLocale = "en" | "zh" | "ja";
+
+export type LanguagePreference = CockpitLocale | "auto";
+
 export interface ActiveToolInfo {
   readonly id: string;
   readonly name: string;
@@ -59,6 +63,7 @@ export interface CockpitState {
   animationsEnabled: boolean;
   welcomeVisible: boolean;
   appearance: ThemeAppearance;
+  locale: CockpitLocale;
 
   /** Monotonic frame counter advanced by UiScheduler. */
   animPhase: number;

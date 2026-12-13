@@ -9,15 +9,21 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { HudLayout, MotionMode, UnitPreset } from "../shared/types.ts";
+import type { HudLayout, LanguagePreference, MotionMode, UnitPreset } from "../shared/types.ts";
 
 export interface PiUiSettings {
   readonly unit?: UnitPreset;
   readonly layout?: HudLayout;
   readonly motion?: MotionMode;
+  readonly language?: LanguagePreference;
   readonly animations?: boolean;
   readonly celebrationThresholdMs?: number;
+  readonly ambientIntervalMs?: number;
 }
+
+const DEFAULT_AMBIENT_INTERVAL_MS = 60;
+const MIN_AMBIENT_INTERVAL_MS = 16;
+const MAX_AMBIENT_INTERVAL_MS = 1000;
 
 export interface Settings {
   readonly quietStartup?: boolean;
@@ -54,6 +60,19 @@ export function readSettings(): Settings {
   } catch {
     return {};
   }
+}
+
+export function resolveAmbientIntervalMs(settings?: PiUiSettings): number {
+  const interval = settings?.ambientIntervalMs;
+  if (
+    typeof interval !== "number" ||
+    !Number.isFinite(interval) ||
+    interval < MIN_AMBIENT_INTERVAL_MS ||
+    interval > MAX_AMBIENT_INTERVAL_MS
+  ) {
+    return DEFAULT_AMBIENT_INTERVAL_MS;
+  }
+  return Math.round(interval);
 }
 
 export function expandEnvPath(input: string): string {

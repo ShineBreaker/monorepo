@@ -104,4 +104,18 @@ describe("shared/telemetry", () => {
     expect(okDebrief.notifyMessage).toContain("Sortie complete");
     expect(s.mood).toBe("victory");
   });
+
+  test("agent error debrief avoids false victory and protects pilot tone", () => {
+    const s = createInitialCockpitState("/repo", { hour: 14 });
+    onAgentStart(s, 1000);
+    const beforeFailure = s.syncRatio;
+
+    const debrief = onAgentSettled(s, false, 15_000, 6000, true);
+
+    expect(debrief.notifyLevel).toBe("error");
+    expect(debrief.notifyMessage).toContain("Sortie fault");
+    expect(s.syncRatio).toBeLessThan(beforeFailure);
+    expect(s.mood).toBe("caution");
+    expect(s.commsLine).toContain("cockpit is safe");
+  });
 });
