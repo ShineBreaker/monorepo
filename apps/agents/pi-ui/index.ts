@@ -81,7 +81,6 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   let scheduler: UiScheduler | null = null;
   let gitPoller: GitStatusPoller | null = null;
   let tuiRef: TUI | null = null;
-  let overlayOpen = false;
   let celebrationThresholdMs = 15_000;
   let runFailed = false;
   let disposed = false;
@@ -179,7 +178,6 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       process.off("exit", exitListener);
       exitListener = null;
     }
-    overlayOpen = false;
   };
 
   // ── session_start ───────────────────────────────────────────────────────
@@ -618,7 +616,6 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       return;
     }
     try {
-      overlayOpen = true;
       scheduler?.setOverlayOpen(true);
       await openMagiOverlay(ctx, () => state!, {
         setUnit: (unit) => {
@@ -632,7 +629,6 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       });
     } finally {
       scheduler?.setOverlayOpen(false);
-      overlayOpen = false;
     }
   };
 
