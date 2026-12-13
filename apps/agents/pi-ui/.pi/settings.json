@@ -1,0 +1,12 @@
+{
+  "packages": [
+    {
+      "source": "git:github.com/ShineBreaker/pi-ui",
+      "extensions": [],
+      "skills": [],
+      "prompts": [],
+      "themes": []
+    },
+    ".."
+  ]
+}

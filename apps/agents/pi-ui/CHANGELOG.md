@@ -17,6 +17,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added complete English, Simplified Chinese, and Japanese cockpit copy with system-locale
   detection, `piUi.language`, `/eva lang`, MAGI `l` cycling, and CJK-aware width coverage.
 - Added `piUi.ambientIntervalMs` to tune rich-mode idle animation cadence (default 60ms).
+- Added a project-local `.pi/settings.json`, so running `pi` inside this repository
+  loads the extension once project trust is granted.
 
 ### Changed
 

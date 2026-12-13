@@ -16,6 +16,11 @@ pi install /path/to/pi-ui
 
 Then optionally set `"theme": "nerv-eva"` in `settings.json` to use the bundled theme.
 
+This repository also commits a project-local `.pi/settings.json`, so starting
+`pi` inside the clone loads the extension from the repository root (`".."` in
+its package list) once you grant project trust. No global install is needed for
+the local workflow; `.pi/git/` is only a local cache and stays git-ignored.
+
 ## Features
 
 - **Living Phosphor Cockpit Editor (`widgets/cockpit-editor.ts`)** — Angular `┏━┓` / `┗━┛` command frame with ambient breathing borders (`breath`), traveling phosphor comets (`energy`), 360ms ignition shockwaves on submit (`shockwave`), Pattern Red scrolling hazard chevrons (`hazard`), live unit callsign, path, git porcelain-v2 status, active weapon/tool badge, smooth-tweened Sync Ratio, and Drive (thinking level).
