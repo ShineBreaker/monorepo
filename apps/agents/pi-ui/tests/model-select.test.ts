@@ -7,11 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager, TUI_KEYBINDINGS, type Component, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import piUiExtension from "../index.ts";
-
-// Keep assertions independent of the host locale (resolveLocale reads process.env).
-process.env.LC_ALL = "en_US.UTF-8";
-process.env.LC_MESSAGES = "en_US.UTF-8";
-process.env.LANG = "en_US.UTF-8";
+import type { CockpitLocale } from "../shared/types.ts";
 
 function stripAnsi(s: string): string {
   return s.replace(/\x1b\[[0-9;]*m/g, "");
@@ -22,7 +18,7 @@ function setupHarness(initialModel: {
   name: string;
   provider: string;
   contextWindow: number;
-}) {
+}, locale: CockpitLocale = "en") {
   const handlers = new Map<string, (event: any, ctx: any) => Promise<void> | void>();
   let currentModel = { ...initialModel };
   let thinkingLevel = "max";
@@ -133,7 +129,12 @@ function setupHarness(initialModel: {
   } as unknown as ExtensionContext;
 
   return {
-    start: () => handlers.get("session_start")!({ reason: "new" }, mockCtx),
+    start: async () => {
+      await handlers.get("session_start")!({ reason: "new" }, mockCtx);
+      // Pin the cockpit locale through the public command: assertions must not
+      // depend on the host LANG or the user's settings.json.
+      await evaCommandHandler?.(`lang ${locale}`, mockCtx);
+    },
     shutdown: () => handlers.get("session_shutdown")!({ reason: "quit" }, mockCtx),
     selectModel: async (next: typeof initialModel, nextThinking?: string) => {
       const prev = currentModel;
