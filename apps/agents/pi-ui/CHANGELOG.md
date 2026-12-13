@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- MAGI can be reopened with `Alt+E` and its unit/control rows accept left-click while
+  preserving keyboard parity.
+- Focused MAGI overlays report a blocked question status to terminal supervisors.
+- Failed agent settlements now receive a distinct, reassuring cockpit debrief instead of
+  the success/victory treatment.
+- Added `docs/PI-API.md`, a public-interface and event-boundary playbook for collaborators.
+- Added complete English, Simplified Chinese, and Japanese cockpit copy with system-locale
+  detection, `piUi.language`, `/eva lang`, MAGI `l` cycling, and CJK-aware width coverage.
+- Added `piUi.ambientIntervalMs` to tune rich-mode idle animation cadence (default 60ms).
+
+### Changed
+
+- Expanded `AGENTS.md` with product, accessibility, lifecycle, performance, and collaboration
+  contracts that make the visual ambition measurable.
+- Localized the editor, telemetry, launch briefing, MAGI overlay, comms, notifications, and
+  debriefs while preserving Pi-provided model, tool, path, and authorization text.
+
 ## [0.3.0] - 2026-12-13
 
 The living cockpit release. The v2 widgets are gone; rendering is now driven by
@@ -28,8 +49,8 @@ sources, and the visual spec lives in [DESIGN.md](DESIGN.md).
   oscilloscope renderers, living rail animation, and tween stepping.
 - `shared/theme.ts` — 8 precomputed `EvaPalette` phosphor/thermal/ANSI ramps, so
   render loops never run `hslToRgb` or `Math.sin`.
-- `shared/scheduler.ts` — demand-driven timer tiers (`rich` 60ms burst / 250ms
-  ambient, `eco` 100ms active with no idle timers, `off` minute clock only).
+- `shared/scheduler.ts` — demand-driven timer tiers (`rich` 60ms burst / configurable
+  60ms-default ambient cadence, `eco` 100ms active with no idle timers, `off` minute clock only).
 - `shared/telemetry.ts` — smooth-tweened Neural Sync Ratio, `400.0% BERSERK`
   overdrive, contextual bridge comms, and sortie debrief notifications.
 - `data/git-poller.ts`, `data/plugin-bridge.ts`, `data/settings.ts` — async

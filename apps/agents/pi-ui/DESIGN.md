@@ -89,8 +89,9 @@ Launched via `/eva`:
 - Displays MAGI Triad consensus (`MELCHIOR-1`, `BALTHASAR-2`, `CASPER-3`), full sortie telemetry (turns, ops, errors, clean streak, peak sync, token/cost totals, git branch/dirty/ahead-behind, context window), and interactive hotkeys:
   - `1` `NERV-HQ` · `2` `UNIT-01` · `3` `UNIT-02` · `4` `UNIT-00`
   - `c` cycle layout (`full` → `compact` → `minimal`)
-  - `a` toggle animations
+  - `m` / `a` cycle motion fidelity
   - `h` toggle launch header
+  - `l` cycle language (`English` → `简体中文` → `日本語`)
   - `Esc` / `q` / `Enter` close
 
 ### 3.5 Hidden Thinking Label & Footer
@@ -144,7 +145,9 @@ Every animated surface draws from precomputed 256-entry sine tables (`SIN_LUT`) 
 ### 6.1 Motion Fidelity Tiers (`MotionMode`)
 - **`rich` (default on local interactive TTY)**:
   - *Active / Burst* (`engaging`, 1.8s `launchBoot`, 360ms `shockwave`, 2.5s `victory`, open `/eva` overlay, active gauge tween): **60ms (~16.6 FPS)** single interval.
-  - *Idle Ambient Breath*: **250ms (4 FPS)** single interval driving subtle phosphor breathing, slow Braille sine wave drift, gliding rail specular glint, and organic visor blinks/glances.
+  - *Idle Ambient Breath*: one interval configured by `piUi.ambientIntervalMs`, default
+    **60ms (~16.6 FPS)** and valid from **16–1000ms**. It drives subtle phosphor breathing,
+    Braille sine-wave drift, gliding rail specular glints, and organic visor blinks.
 - **`eco`**:
   - Active/Burst at **100ms (10 FPS)**; idle uses **0 periodic intervals** (minute-boundary clock + rare one-shot blink only).
 - **`off`** (`PI_UI_ANIMATIONS=0`, SSH, CI, non-TTY, or `/eva off`):
@@ -179,4 +182,173 @@ Every animated surface draws from precomputed 256-entry sine tables (`SIN_LUT`) 
 | Animated cold `MechaHud.render()` | `< 0.08 ms` | `SIN_LUT` + color-run grouping (`< 0.15%` CPU at 16.6 FPS) |
 | Active keystroke `CockpitEditor.render()` | `< 0.15 ms` | O(1) `renderLivingBorder` + `(width, railKey)` border memoization |
 | Git polling overhead | 1 async `execFile` / 4–8s | `git status --porcelain=v2 --branch` with in-flight guard & non-repo pause |
-| Color ANSI generation | `0 allocations / frame` | 8 precomputed `EvaPalette` LUTs with pre-built ramps (`4 presets × 2 appearances`) |
+| Per-frame palette work | `0 runtime ramp construction` | 8 precomputed `EvaPalette` LUTs with pre-built ramps (`4 presets × 2 appearances`) |
+
+---
+
+## 8. Emotional Direction & Pilot Care
+
+The cockpit makes effort feel witnessed without pretending to be human, making promises,
+or taking credit from the pilot. Its emotional arc follows the operation, not a random
+dialogue wheel:
+
+| Moment | Emotional aim | Visual voice | Copy contract |
+| --- | --- | --- | --- |
+| Idle | Calm readiness; give room to think | Quiet breathing rails, open visor, low-density telemetry | One short invitation at most; no nagging |
+| Directive received | Make the pilot feel heard and in control | Brief flash, outward shockwave, locked optics | Confirm receipt and partnership, never praise before work begins |
+| Active reasoning | Focus and competent companionship | Engaging scanner, harmonic wave, live weapon badge | Reassuring, specific to progress; never claim a tool has succeeded before its result |
+| Permission prompt | Make the decision explicit and safe | Cyan awaiting beacon and `AWAITING PILOT` label | State that the pilot's authorization is needed; preserve the exact prompt title when available |
+| Context caution | Reduce uncertainty without shaming | Amber LCL, readable percentage, stable rails | Explain the condition and next useful action; avoid countdown pressure |
+| Context critical | Immediate clarity without panic | Crimson `PATTERN RED`, hazard rail, explicit percentage | Surface the actionable compaction path; keep the editor usable |
+| Successful settlement | Recognize the completed work | Finite, non-blocking victory shimmer; restored idle cadence | Celebrate the result and measurable work, then return space to the pilot |
+| Abort | Affirm agency and safe return | Brief caution, then a calm recovery state | Confirm cancellation neutrally; never frame stopping as failure |
+| Agent error | Be honest, then stabilize | Amber/caution recovery, never victory | State that the run faulted, reassure that the cockpit is safe, and leave room to retry |
+| Late-night session | Gentle awareness | Same calm hierarchy; no extra animation | A subtle check-in only; never demand a break or repeat it persistently |
+
+### Copy Design Rules
+
+- Keep each comms line useful when read once and short enough to truncate cleanly in the
+  narrow HUD. The line is a status surface, not a chat transcript.
+- Tie language to a real state transition. Tool names, errors, permission titles, and context
+  levels come from Pi state; flavor never fabricates progress or capability.
+- Give pilot agency the final word. An abort is a successful exercise of control, not a
+  blemish on Sync Ratio or a reason to scold.
+- Rotate only among deterministic, bounded lines keyed to state counters. Never call random
+  generators inside render functions or on every scheduler tick.
+- Use motion as punctuation. Success and submit bursts are finite; idle ambience stays slow;
+  nothing loops at burst cadence without active work, a tween, or an open overlay.
+- Every new line/state has tests for its triggering reducer and its semantic visible label.
+
+## 9. Interaction & Host Integration
+
+### Pilot Controls
+
+| Input | Result | Parity / fallback |
+| --- | --- | --- |
+| `/eva` | Open the MAGI system diagnostic | Always available in TUI |
+| `Alt+E` | Open the same MAGI diagnostic from the editor | Registered through Pi shortcut API, subject to built-in conflict resolution |
+| `1`–`4` | Select NERV, UNIT-01, UNIT-02, UNIT-00 | Matching unit badges accept left-click |
+| `c` | Cycle full → compact → minimal | Control row accepts left-click |
+| `m` / `a` | Cycle motion fidelity | Control row accepts left-click |
+| `h` | Toggle launch briefing | Control row accepts left-click |
+| `l` | Cycle English → Simplified Chinese → Japanese | Language control accepts left-click |
+| `/eva lang en|zh|ja|auto` | Set session language; `auto` resolves system locale | Command completion offers all values |
+| `Esc` / `q` / `Enter` | Close MAGI and return focus to the editor | Same close lifecycle |
+
+The overlay is Pi's focused `ctx.ui.custom` component in overlay mode. It declares a
+question-blocked status while open so a terminal supervisor can represent the pilot's
+expected action. It closes that status through Pi's `done()` lifecycle. The extension does
+not enable global mouse tracking; it handles normalized click events only when Pi delivers
+them. Keyboard remains a complete, equivalent control path.
+
+Use only the extension's public host contract: `setHeader`, `setFooter`, `setWidget`,
+`setEditorComponent`, `custom`, `registerShortcut`, documented lifecycle events, theme
+appearance, and supported context-usage getters. Host internals are not extension APIs.
+`agent_before_settle` identifies an error outcome; `agent_settled` owns final success/abort
+debrief because Pi may retry or compact between `agent_end` and final settlement.
+
+### Feedback Integrity
+
+- `agent_settled.aborted` wins over any stale error flag. An abort never receives victory
+  treatment.
+- `agent_before_settle.outcome === "error"` yields an error debrief, warning/caution mood,
+  a recovery message, and no success burst.
+- Tool errors update operation telemetry as soon as they settle; they do not force the
+  entire sortie into failure if Pi successfully recovers and later settles normally.
+- Context-critical semantics outrank a generic caution mood. Always preserve the explicit
+  `PATTERN RED` label and percentage.
+- Close/reload/shutdown clears the overlay and every timer/subscription that owns animation
+  or external data.
+
+## 10. Responsive, Accessible Composition
+
+### Width Budget
+
+| Width | Launch briefing | Telemetry HUD | Editor / MAGI |
+| --- | --- | --- | --- |
+| `< 14` | Hidden | Hidden | Pi editor remains the primary surface |
+| `14..33` | Hidden | ASCII visor only in full mode | No horizontal rail may exceed terminal width |
+| `34..43` | Hidden | Compact telemetry + visor | Keep only high-value state labels |
+| `44..75` | Single-column briefing | Normal selected HUD layout | One-line controls can collapse; truncate labels before frame corners |
+| `76..95` | Dual-column NERV briefing | Normal selected HUD layout | Preserve a clear telemetry/editor gap |
+| `>= 96` | Briefing caps at 96 columns | Normal selected HUD layout | Additional columns remain negative space, not filler |
+
+Every line is measured with the host `visibleWidth` implementation, including wide glyphs
+and ANSI escapes. Never use JavaScript string length as a terminal-column measure except for
+fixed 1-column ASCII visor frames. Resize and theme changes invalidate every render cache.
+
+### Readability
+
+- Every semantic color is paired with a word or numeric value (`RED`, `AMBER`, `BLUE`,
+  `AWAITING PILOT`, `SYNC`, `%`). Color alone never carries a safety-critical signal.
+- Build both light and dark palettes ahead of time. Test bright backgrounds explicitly;
+  dark-terminal neon colors are not reused blindly on a light theme.
+- Keep visor borders fixed to 10 ASCII columns. Nerd Font glyphs appear only in flexible
+  labels and always have the existing ASCII fallback.
+- The `off` mode remains a complete, still-readable interface: no essential label,
+  telemetry value, or state transition depends on animation.
+- The compact and minimal modes remove optional detail in order, never the editor or Pi's
+  own prompt/authorization surface.
+
+## 11. Quality Gates & Performance Budgets
+
+These budgets are acceptance gates, not goals to trade away for extra ornament:
+
+| Measurement | Acceptance | Measurement path |
+| --- | --- | --- |
+| Warm TUI `session_start` | `< 5 ms` | `bun run bench` mock lifecycle |
+| Cached HUD/header render | `< 0.01 ms` average | `bun run bench` 5,000-iteration microbench |
+| Animated HUD cold render | `< 0.12 ms` average | `bun run bench` with changing animation phase |
+| Animated header cold render | `< 0.25 ms` average | `bun run bench` with changing animation phase |
+| Editor keystroke render | `< 0.15 ms` average | `bun run bench` changing editor text |
+| Terminal width | `visibleWidth(line) <= width` for every surface | Widget tests at narrow, breakpoint, and wide widths |
+| Cached output | Same readonly array reference until key changes | Widget cache tests |
+| Motion timers | Rich 60 ms active/burst; configurable ambient interval (default 60 ms, 16–1000 ms); eco 100 ms active and 0 periodic idle; off 0 animation timers | Scheduler tests and mode transitions |
+| External process work | Async, bounded, deduplicated, disposed | Poller/bridge tests and lifecycle review |
+| Release verification | Typecheck + full tests + benchmark all pass | `bun run typecheck && bun test && bun run bench` |
+
+If a visual upgrade exceeds a budget, first profile and reduce repeated work, color runs,
+width scans, cache misses, and invalidation churn. Preserve its visible state and semantic
+content. Do not solve a performance regression by deleting an expressive feature without
+first measuring its hot path.
+
+## 12. Collaboration & Change Checklist
+
+For any change to the product's visible contract:
+
+1. Name the pilot moment and user-visible result before editing code.
+2. Trace its source through Pi event → pure reducer → widget → cache key → scheduler.
+3. Confirm the API in the installed public declaration and add its cleanup owner.
+4. Add tests for the state transition, width, cache/immutability, and interaction if relevant.
+5. Update this design contract, `AGENTS.md` when the contributor workflow changes,
+   [README.md](README.md) for operator behavior, and [CHANGELOG.md](CHANGELOG.md) for
+   released/unreleased product changes.
+6. Run the complete typecheck, test, and benchmark gate. Use tmux or a real terminal to
+   inspect visually when geometry, density, animation, or focus behavior changes.
+7. Report observed metrics and terminal conditions, not an unverified claim of perfect
+   rendering. Keep each change focused so later agents can attribute regressions.
+
+The cockpit is at its best when it feels astonishing and effortless at the same time:
+every effect earns its frame, every label earns its column, and every successful or failed
+operation leaves the pilot clearer and more in control.
+
+## 13. Localization & Copy Contract
+
+`shared/i18n.ts` is the single catalog for cockpit-owned copy in English (`en`), Simplified
+Chinese (`zh`), and Japanese (`ja`). The locale is explicit state on `CockpitState`; do not
+read environment variables or settings in a render loop. Startup reads `piUi.language`
+(`en`, `zh`, `ja`, or `auto`), where auto follows `LC_ALL`, `LC_MESSAGES`, `LANG`, then
+`LANGUAGE`, and falls back to English for unsupported system locales. `/eva lang` applies a
+session-only change; setting the config field makes a preference persist across sessions.
+
+The same locale controls editor rails/placeholders, HUD and MAGI labels, briefing headings
+and tips, bridge comms, duration formatting, error/success debriefs, notifications, command
+help, and the collapsed-thinking label. A language change updates current copy immediately,
+preserves the selected briefing tips, and never restarts discovery, the scheduler, or the
+agent. Do not translate Pi-provided values such as model/provider/tool names, filesystem
+paths, or authorization prompt titles: translate the framing, not the pilot's task.
+
+The CJK terminal-column rule is strict: use Pi's `visibleWidth` for measurements and
+`fitExactWidth`/`truncateToWidth` for composition. JavaScript string length is not a display
+width. Every locale must pass widget width tests at narrow, breakpoint, and wide sizes; new
+catalog entries must be present in all three locales and include interpolation/meaning tests.
