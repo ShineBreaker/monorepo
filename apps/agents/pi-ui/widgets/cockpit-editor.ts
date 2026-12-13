@@ -22,8 +22,9 @@ import {
   type EditorTheme,
   type TUI,
 } from "@earendil-works/pi-tui";
-import { fmtDuration, shortPath } from "../shared/format.ts";
+import { shortPath } from "../shared/format.ts";
 import { EVA_ICONS as IC } from "../shared/icons.ts";
+import { driveText, formatDuration, t } from "../shared/i18n.ts";
 import { renderLivingBorder, type RailStyle } from "../shared/motion.ts";
 import {
   formatSyncDisplay,
@@ -152,10 +153,10 @@ export class CockpitEditor extends CustomEditor {
     let right = "";
 
     if (state.workState === "awaiting") {
-      left = ` ${overflowPrefix}${paintBold(pal.frameAwaiting, "! AWAITING PILOT")} `;
-      right = ` ${paint(pal.muted, "AUTH REQ")} `;
+      left = ` ${overflowPrefix}${paintBold(pal.frameAwaiting, t(state.locale, "editor.awaiting"))} `;
+      right = ` ${paint(pal.muted, t(state.locale, "editor.auth"))} `;
     } else if (state.workState === "engaging") {
-      const elapsed = fmtDuration(Math.max(0, nowMs - state.workStartMs));
+      const elapsed = formatDuration(Math.max(0, nowMs - state.workStartMs), state.locale);
       const scanGlyph =
         state.motionMode !== "off"
           ? ENGAGING_SCANNER[state.spinnerIndex % ENGAGING_SCANNER.length]!
@@ -166,13 +167,13 @@ export class CockpitEditor extends CustomEditor {
       const toolBadge = activeTool
         ? ` ${paint(pal.secondary, `${IC.tool} ${activeTool}${toolCount > 1 ? `(+${toolCount - 1})` : ""}`)}`
         : "";
-      left = ` ${overflowPrefix}${paintBold(pal.accent, `${scanGlyph} ENGAGING`)} ${paint(pal.muted, elapsed)}${toolBadge} `;
+      left = ` ${overflowPrefix}${paintBold(pal.accent, `${scanGlyph} ${t(state.locale, "editor.engaging")}`)} ${paint(pal.muted, elapsed)}${toolBadge} `;
       const syncText = formatSyncDisplay(state, state.displayedSync);
       const syncColor = isBerserkMode(state) ? pal.berserk : pal.sync;
-      right = ` ${paintBold(syncColor, `SYNC ${syncText}`)} `;
+      right = ` ${paintBold(syncColor, `${t(state.locale, "hud.sync")} ${syncText}`)} `;
     } else if (state.contextPercent !== null && state.contextPercent >= 90) {
-      left = ` ${overflowPrefix}${paintBold(pal.danger, "PATTERN RED")} ${paint(pal.muted, `${IC.folder} ${shortPath(state.cwd)}`)} `;
-      right = ` ${paintBold(pal.danger, `LCL ${Math.round(state.contextPercent)}%`)} ${paint(pal.dim, clockStr)} `;
+      left = ` ${overflowPrefix}${paintBold(pal.danger, t(state.locale, "editor.pattern"))} ${paint(pal.muted, `${IC.folder} ${shortPath(state.cwd)}`)} `;
+      right = ` ${paintBold(pal.danger, `${t(state.locale, "hud.lcl")} ${Math.round(state.contextPercent)}%`)} ${paint(pal.dim, clockStr)} `;
     } else {
       const tag = paintBold(pal.accent, pal.unitTag);
       const pathPart = paint(pal.primary, `${IC.folder} ${shortPath(state.cwd)}`);
@@ -233,21 +234,22 @@ export class CockpitEditor extends CustomEditor {
       return this.cachedBottomLine;
     }
 
-    const drive = getDriveLabel(state.thinkingLevel);
+    const rawDrive = getDriveLabel(state.thinkingLevel);
+    const drive = driveText(state.locale, rawDrive);
     const driveColor =
-      drive === "BERSERK"
+      rawDrive === "BERSERK"
         ? pal.berserk
-        : drive === "OVERDRIVE" || drive === "HIGH"
+        : rawDrive === "OVERDRIVE" || rawDrive === "HIGH"
           ? pal.warn
-          : drive === "OFF"
+          : rawDrive === "OFF"
             ? pal.dim
             : pal.accent;
 
     const overflowSuffix =
       hiddenLineCount > 0 ? `${paint(pal.warn, ` ↓${hiddenLineCount}`)}` : "";
 
-    const left = ` ${paint(pal.dim, "DRIVE:")} ${paintBold(driveColor, drive)}${overflowSuffix} `;
-    const right = width >= 54 ? ` ${paint(pal.dim, "/eva · Tab")} ` : "";
+    const left = ` ${paint(pal.dim, t(state.locale, "editor.drive"))} ${paintBold(driveColor, drive)}${overflowSuffix} `;
+    const right = width >= 54 ? ` ${paint(pal.dim, "/eva · Alt+E · Tab")} ` : "";
 
     // Reverse phase slightly on bottom rail so top & bottom energy comets flow asymmetrically
     const rendered = renderLivingBorder(
@@ -274,10 +276,10 @@ export class CockpitEditor extends CustomEditor {
 
     if (this.getText().length === 0 && !this.isShowingAutocomplete()) {
       const lines = base.slice();
-      const rawPh =
-        width < 70
-          ? "▸ DIRECTIVE  ( / · ! · Tab · /eva )"
-          : "▸ ENTER DIRECTIVE  ( / cmd · ! shell · Tab drive · /eva hud )";
+      const rawPh = t(
+        this.getState().locale,
+        width < 70 ? "editor.hint.short" : "editor.hint.long",
+      );
       const trimmed = truncateToWidth(rawPh, Math.max(0, width - 2), "");
       const theme = this.getTheme();
       const cursorPrefix = this.focused

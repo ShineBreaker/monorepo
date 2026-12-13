@@ -37,6 +37,7 @@ import { getPalette, paint } from "../shared/theme.ts";
 import { CockpitEditor } from "../widgets/cockpit-editor.ts";
 import {
   createLaunchHeader,
+  pickWelcomeTips,
   type LaunchWelcomeData,
 } from "../widgets/launch-header.ts";
 import { createMechaHudWidget } from "../widgets/mecha-hud.ts";
@@ -137,7 +138,7 @@ const hudColdAvg = bench("MechaHud.render(100) [animated cold]", () => {
 
 const welcome: LaunchWelcomeData = {
   version: 1,
-  tips: ["/eva opens HUD", "Tab cycles drive", "Esc aborts"],
+  tips: pickWelcomeTips(3),
   loaded: {
     contextFiles: [{ resolved: "/tmp/a.md", size: 2048, readable: true }],
     tools: 12,
@@ -146,7 +147,7 @@ const welcome: LaunchWelcomeData = {
     extensions: 4,
     templates: 3,
   },
-  recent: [{ name: "eva-cockpit-v3", age: "5m ago" }],
+  recent: [{ name: "eva-cockpit-v3", modifiedAt: Date.now() - 5 * 60_000 }],
   agenote: null,
 };
 const headerComp = createLaunchHeader(() => state, () => welcome)(mockTui, mockTheme as never);
@@ -189,6 +190,7 @@ const mockPi = {
     handlers.set(name, fn);
   },
   registerCommand() {},
+  registerShortcut() {},
   getThinkingLevel: () => "max",
   getSessionName: () => "bench",
   getAllTools: () => [],

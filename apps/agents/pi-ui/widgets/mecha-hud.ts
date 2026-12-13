@@ -13,11 +13,11 @@ import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
   fitExactWidth,
-  fmtDuration,
   fmtTokens,
   shortModel,
 } from "../shared/format.ts";
 import { EVA_ICONS as IC } from "../shared/icons.ts";
+import { driveText, formatDuration, t } from "../shared/i18n.ts";
 import {
   formatCommsReveal,
   renderBrailleWave,
@@ -239,7 +239,6 @@ function renderLclMeter(
 ): string {
   const pct = state.contextPercent ?? 0;
   const pctNum = Math.round(pct);
-  const pattern = pct >= 90 ? "RED" : pct >= 70 ? "AMBER" : "BLUE";
   const c = pct >= 90 ? pal.danger : pct >= 70 ? pal.warn : pal.ok;
   const staticMode = state.motionMode === "off";
   const cells = compact ? 6 : 8;
@@ -252,12 +251,16 @@ function renderLclMeter(
   );
 
   if (compact) {
-    return `${paint(pal.dim, "LCL")} ${barStyled} ${paint(c, `${pctNum}%`)}`;
+    return `${paint(pal.dim, t(state.locale, "hud.lcl"))} ${barStyled} ${paint(c, `${pctNum}%`)}`;
   }
 
   const winText =
     state.contextWindow > 0 ? ` / ${fmtTokens(state.contextWindow)}` : "";
-  return `${paint(pal.dim, `${IC.lcl} `)}${barStyled} ${paintBold(c, `${pctNum}%`)}${paint(pal.dim, winText)} ${paint(c, pattern)}`;
+  const patternLabel = t(
+    state.locale,
+    pct >= 90 ? "hud.pattern.red" : pct >= 70 ? "hud.pattern.amber" : "hud.pattern.blue",
+  );
+  return `${barStyled} ${paintBold(c, `${pctNum}%`)}${paint(pal.dim, winText)} ${paint(c, patternLabel)}`;
 }
 
 export function renderMechaHudLines(
@@ -273,10 +276,11 @@ export function renderMechaHudLines(
   const pal = getPalette(state.unit, state.appearance);
   const berserk = isBerserkMode(state);
   const staticMode = state.motionMode === "off";
-  const elapsed = fmtDuration(Math.max(0, nowMs - state.sessionStartMs));
+  const elapsed = formatDuration(Math.max(0, nowMs - state.sessionStartMs), state.locale);
   const syncText = formatSyncDisplay(state, state.displayedSync);
   const syncColor = berserk ? pal.berserk : pal.sync;
-  const drive = getDriveLabel(state.thinkingLevel);
+  const rawDrive = getDriveLabel(state.thinkingLevel);
+  const drive = driveText(state.locale, rawDrive);
   const waveMode = resolveWaveMode(state, nowMs);
   const magiLeds = renderMagiTriadLeds(
     state.animPhase,
@@ -300,7 +304,7 @@ export function renderMechaHudLines(
       staticMode,
     );
     const corePart = `${paint(pal.primary, model)} ${paint(pal.dim, "·")} ${paint(berserk ? pal.berserk : pal.muted, drive)}`;
-    const syncPart = `${paintBold(syncColor, `SYNC ${syncText}`)} ${wave}`;
+    const syncPart = `${paintBold(syncColor, `${t(state.locale, "hud.sync")} ${syncText}`)} ${wave}`;
     const timePart = paint(pal.dim, `${IC.clock} ${elapsed}`);
     const sep = paint(pal.dim, " │ ");
 
@@ -325,16 +329,17 @@ export function renderMechaHudLines(
     : paintBold(pal.primary, shortModel(state.modelName));
   const providerPart = paint(pal.dim, `(${state.providerName})`);
   const driveColor =
-    drive === "BERSERK"
+    rawDrive === "BERSERK"
       ? pal.berserk
-      : drive === "OVERDRIVE" || drive === "HIGH"
+      : rawDrive === "OVERDRIVE" || rawDrive === "HIGH"
         ? pal.warn
-        : drive === "OFF"
+        : rawDrive === "OFF"
           ? pal.dim
           : pal.secondary;
 
-  const line1 = `${paint(pal.dim, "CORE ")} ${modelPart} ${providerPart} ${paint(pal.dim, "·")} ${paintBold(driveColor, drive)}  ${magiLeds}`;
-  const line2 = `${paint(pal.dim, "LCL  ")} ${renderLclMeter(state, pal, false)}`;
+  const line1 = `${paint(pal.dim, `${t(state.locale, "hud.core")} `)} ${modelPart} ${providerPart} ${paint(pal.dim, "·")} ${paintBold(driveColor, drive)}  ${magiLeds}`;
+  const lclLabel = IC.lcl === "LCL" ? t(state.locale, "hud.lcl") : IC.lcl;
+  const line2 = `${paint(pal.dim, `${lclLabel}  `)} ${renderLclMeter(state, pal, false)}`;
 
   const waveCols = leftW >= 62 ? 14 : leftW >= 48 ? 8 : 0;
   const wavePart =
@@ -343,9 +348,13 @@ export function renderMechaHudLines(
       : "";
   const statsPart = paint(
     pal.dim,
-    ` · T+${elapsed} · ${state.stats.turns}T/${state.stats.toolCalls}ops`,
+    t(state.locale, "hud.stats", {
+      duration: elapsed,
+      turns: state.stats.turns,
+      ops: state.stats.toolCalls,
+    }),
   );
-  const line3 = `${paint(pal.dim, "SYNC ")} ${paintBold(syncColor, syncText)}${wavePart}${statsPart}`;
+  const line3 = `${paint(pal.dim, `${t(state.locale, "hud.sync")} `)} ${paintBold(syncColor, syncText)}${wavePart}${statsPart}`;
 
   const commsElapsed = nowMs - state.commsChangedAtMs;
   const commsText = formatCommsReveal(
@@ -354,7 +363,7 @@ export function renderMechaHudLines(
     pal,
     !staticMode,
   );
-  const line4 = `${paintBold(pal.accent, "COMMS")} ${paint(pal.dim, "▸")} ${commsText}`;
+  const line4 = `${paintBold(pal.accent, t(state.locale, "hud.comms"))} ${paint(pal.dim, "▸")} ${commsText}`;
 
   const infoLines = [line1, line2, line3, line4];
   const out: string[] = [];

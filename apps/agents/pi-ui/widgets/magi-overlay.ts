@@ -6,22 +6,24 @@
  * magi-overlay.ts — Interactive /eva MAGI diagnostic & live cockpit control overlay.
  */
 
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   decodeKittyPrintable,
   matchesKey,
   truncateToWidth,
+  visibleWidth,
   type Component,
   type KeybindingsManager,
   type TUI,
+  type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import {
   fitExactWidth,
-  fmtDuration,
   fmtTokens,
   makeSignalBar,
   shortModel,
 } from "../shared/format.ts";
+import { driveText, formatDuration, layoutText, modeText, t } from "../shared/i18n.ts";
 import {
   renderDualRowOscilloscope,
   renderLivingBorder,
@@ -42,6 +44,7 @@ import {
 } from "../shared/theme.ts";
 import type {
   CockpitState,
+  CockpitLocale,
   HudLayout,
   MotionMode,
   UnitPreset,
@@ -52,7 +55,17 @@ export interface MagiOverlayActions {
   setUnit: (unit: UnitPreset) => void;
   cycleLayout: () => HudLayout;
   cycleMotion: () => MotionMode;
+  cycleLocale: () => CockpitLocale;
   toggleHeader: () => boolean;
+}
+
+const UNIT_ROW_Y = 3;
+const CONTROL_ROW_Y = 4;
+
+function unitBadgeLabel(index: number, active: boolean): string {
+  const preset = UNIT_PRESETS[index]!;
+  const number = index + 1;
+  return active ? `[${number}:${preset.tag}]` : ` ${number}:${preset.tag} `;
 }
 
 function renderMagiNodeMeter(
@@ -80,6 +93,8 @@ export function createMagiOverlayComponent(
   let cachedWidth = -1;
   let cachedKey = "";
   let cachedLines: readonly string[] = [];
+  let unitRowStartX = 1 + visibleWidth(` ${t(getState().locale, "overlay.unit")}  `);
+  let controlTargets: { start: number; end: number; action: "layout" | "motion" | "header" | "locale" }[] = [];
 
   const invalidate = () => {
     cachedWidth = -1;
@@ -100,11 +115,31 @@ export function createMagiOverlayComponent(
     const v = paint(pal.frameActive, "┃");
     const boxW = Math.max(24, width);
     const innerW = Math.max(1, boxW - 2);
-    const elapsed = fmtDuration(Math.max(0, Date.now() - state.sessionStartMs));
+    const elapsed = formatDuration(Math.max(0, Date.now() - state.sessionStartMs), state.locale);
+
+    const statusKey =
+      state.contextPercent !== null && state.contextPercent >= 90
+        ? "overlay.status.pattern"
+        : state.workState === "awaiting"
+          ? "overlay.status.awaiting"
+          : state.mood === "caution"
+            ? "overlay.status.caution"
+            : state.workState === "engaging"
+              ? "overlay.status.active"
+              : "overlay.status.nominal";
 
     const top = renderLivingBorder(
-      ` ${paintBold(pal.accent, "MAGI SYSTEM // COCKPIT DIAGNOSTIC")} `,
-      ` ${paint(pal.ok, "ALL GREEN")} `,
+      ` ${paintBold(pal.accent, t(state.locale, "header.overlay.title"))} `,
+      ` ${paint(
+        state.contextPercent !== null && state.contextPercent >= 90
+          ? pal.danger
+          : state.workState === "awaiting"
+            ? pal.frameAwaiting
+            : state.mood === "caution"
+              ? pal.warn
+              : pal.ok,
+        t(state.locale, statusKey),
+      )} `,
       boxW,
       "┏",
       "┓",
@@ -113,8 +148,8 @@ export function createMagiOverlayComponent(
       state.animPhase,
     );
     const bottom = renderLivingBorder(
-      ` ${paint(pal.dim, "[1-4] Unit  [c] Layout  [m] Motion  [h] Header")} `,
-      ` ${paint(pal.dim, "[Esc/q] Close")} `,
+      ` ${paint(pal.dim, t(state.locale, "header.overlay.reopen"))} `,
+      ` ${paint(pal.dim, t(state.locale, "header.overlay.close"))} `,
       boxW,
       "┗",
       "┛",
@@ -123,16 +158,16 @@ export function createMagiOverlayComponent(
       state.animPhase + 7,
     );
 
-    const triad = ` ${renderMagiNodeMeter("MELCHIOR-1", 0, state.animPhase, pal, staticMode)}  ${renderMagiNodeMeter("BALTHASAR-2", 1, state.animPhase, pal, staticMode)}  ${renderMagiNodeMeter("CASPER-3", 2, state.animPhase, pal, staticMode)}`;
+    const triad = ` ${renderMagiNodeMeter(t(state.locale, "overlay.triad.melchior"), 0, state.animPhase, pal, staticMode)}  ${renderMagiNodeMeter(t(state.locale, "overlay.triad.balthasar"), 1, state.animPhase, pal, staticMode)}  ${renderMagiNodeMeter(t(state.locale, "overlay.triad.casper"), 2, state.animPhase, pal, staticMode)}`;
     const divider = paint(pal.frameIdle, `┣${"━".repeat(innerW)}┫`);
 
     const unitBadges = UNIT_PRESETS.map((p, idx) => {
-      const num = idx + 1;
       const active = p.id === state.unit;
       return active
-        ? paintBold(pal.accent, `[${num}:${p.tag}]`)
-        : paint(pal.muted, ` ${num}:${p.tag} `);
+        ? paintBold(pal.accent, unitBadgeLabel(idx, true))
+        : paint(pal.muted, unitBadgeLabel(idx, false));
     }).join(" ");
+    unitRowStartX = 1 + visibleWidth(` ${t(state.locale, "overlay.unit")}  `);
 
     const pct = state.contextPercent ?? 0;
     const lclBar = renderThermalLclBar(pct, 12, state.animPhase, pal, staticMode);
@@ -145,6 +180,39 @@ export function createMagiOverlayComponent(
           ? pal.warn
           : pal.muted;
 
+    const controlCells = [
+      {
+        action: "layout" as const,
+        label: `${t(state.locale, "overlay.layout")} [${layoutText(state.locale, state.layout)}]`,
+        color: pal.primary,
+      },
+      {
+        action: "motion" as const,
+        label: `${t(state.locale, "overlay.motion")} [${modeText(state.locale, state.motionMode)}]`,
+        color: motionColor,
+      },
+      {
+        action: "header" as const,
+        label: `${t(state.locale, "overlay.briefing")} [${t(state.locale, state.welcomeVisible ? "overlay.shown" : "overlay.hidden")}]`,
+        color: state.welcomeVisible ? pal.ok : pal.muted,
+      },
+      {
+        action: "locale" as const,
+        label: `${t(state.locale, "overlay.language")} [${t(state.locale, "lang.name")}]`,
+        color: pal.accent,
+      },
+    ];
+    let controlX = 2;
+    controlTargets = controlCells.map((control) => {
+      const start = controlX;
+      const end = start + visibleWidth(control.label);
+      controlX = end + 3;
+      return { start, end, action: control.action };
+    });
+    const controlLine = ` ${controlCells.map((control) =>
+      paint(control.color, control.label),
+    ).join("   ")}`;
+
     const visor = renderAnimatedVisor(state, false, pal);
     const waveCols = Math.max(10, Math.min(34, innerW - 26));
     const [waveTop, waveBot] = renderDualRowOscilloscope(
@@ -156,24 +224,37 @@ export function createMagiOverlayComponent(
     );
 
     const visualRows = [
-      ` ${paint(pal.dim, "SYNC WAVE  ")} ${waveTop}   ${visor[0]!}`,
-      ` ${paintBold(syncColor, formatSyncDisplay(state, state.displayedSync).padEnd(11))} ${waveBot}   ${visor[1]!}`,
-      ` ${paint(pal.dim, `PEAK ${state.stats.peakSync.toFixed(1)}% · STREAK ${state.stats.streak}`.padEnd(11 + 1 + waveCols))}   ${visor[2]!}`,
-      ` ${paint(pal.dim, `DRIVE ${getDriveLabel(state.thinkingLevel)}`.padEnd(11 + 1 + waveCols))}   ${visor[3]!}`,
+      ` ${paint(pal.dim, fitExactWidth(t(state.locale, "overlay.wave"), 11))} ${waveTop}   ${visor[0]!}`,
+      ` ${paintBold(syncColor, fitExactWidth(formatSyncDisplay(state, state.displayedSync), 11))} ${waveBot}   ${visor[1]!}`,
+      ` ${paint(pal.dim, fitExactWidth(t(state.locale, "overlay.peak", {
+        sync: state.stats.peakSync.toFixed(1),
+        streak: state.stats.streak,
+      }), 11 + 1 + waveCols))}   ${visor[2]!}`,
+      ` ${paint(pal.dim, fitExactWidth(t(state.locale, "overlay.drive", {
+        drive: driveText(state.locale, getDriveLabel(state.thinkingLevel)),
+      }), 11 + 1 + waveCols))}   ${visor[3]!}`,
     ];
 
     const body = [
       triad,
-      ` ${paint(pal.dim, "UNIT PRESET")}  ${unitBadges}`,
-      ` ${paint(pal.dim, "HUD LAYOUT ")}  ${paintBold(pal.primary, state.layout.toUpperCase())}   ${paint(pal.dim, "MOTION")} ${paintBold(motionColor, state.motionMode.toUpperCase())}   ${paint(pal.dim, "BRIEFING")} ${paint(state.welcomeVisible ? pal.ok : pal.muted, state.welcomeVisible ? "SHOWN" : "COLLAPSED")}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.unit"))}  ${unitBadges}`,
+      controlLine,
       "",
       ...visualRows,
       "",
-      ` ${paint(pal.dim, "CORE MODEL ")}  ${paintBold(pal.primary, shortModel(state.modelName))} ${paint(pal.dim, `(${state.providerName})`)}`,
-      ` ${paint(pal.dim, "LCL / CTX  ")}  ${lclBar} ${paintBold(lclColor, `${Math.round(pct)}%`)} ${paint(pal.dim, `(${fmtTokens(state.contextTokens ?? 0)} / ${fmtTokens(state.contextWindow)})`)}`,
-      ` ${paint(pal.dim, "SORTIE OPS ")}  ${paint(pal.primary, `${state.stats.turns} turns · ${state.stats.toolCalls} tools · ${state.stats.toolErrors} err`)}   ${paint(pal.dim, `T+${elapsed}`)}`,
-      ` ${paint(pal.dim, "USAGE      ")}  ${paint(pal.muted, `in ${fmtTokens(state.stats.totalInputTokens)} · out ${fmtTokens(state.stats.totalOutputTokens)} · $${state.stats.totalCost.toFixed(4)}`)}`,
-      ` ${paint(pal.dim, "COMMS LOG  ")}  ${paint(pal.muted, state.commsLine)}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.model"))}  ${paintBold(pal.primary, shortModel(state.modelName))} ${paint(pal.dim, `(${state.providerName})`)}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.context"))}  ${lclBar} ${paintBold(lclColor, `${Math.round(pct)}%`)} ${paint(pal.dim, `(${fmtTokens(state.contextTokens ?? 0)} / ${fmtTokens(state.contextWindow)})`)}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.ops"))}  ${paint(pal.primary, t(state.locale, "overlay.ops.value", {
+        turns: state.stats.turns,
+        tools: state.stats.toolCalls,
+        errors: state.stats.toolErrors,
+      }))}   ${paint(pal.dim, `T+${elapsed}`)}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.usage"))}  ${paint(pal.muted, t(state.locale, "overlay.usage.value", {
+        input: fmtTokens(state.stats.totalInputTokens),
+        output: fmtTokens(state.stats.totalOutputTokens),
+        cost: state.stats.totalCost.toFixed(4),
+      }))}`,
+      ` ${paint(pal.dim, t(state.locale, "overlay.comms"))}  ${paint(pal.muted, state.commsLine)}`,
     ];
 
     const lines = [
@@ -193,6 +274,41 @@ export function createMagiOverlayComponent(
   return {
     invalidate,
     render: renderOverlay,
+    handleMouse(event: TuiMouseEvent): { handled: true; render: true } | undefined {
+      if (event.type !== "click" || event.button !== "left") return undefined;
+
+      if (event.y === UNIT_ROW_Y) {
+        let start = unitRowStartX;
+        for (let index = 0; index < UNIT_PRESETS.length; index++) {
+          const label = unitBadgeLabel(index, UNIT_PRESETS[index]!.id === getState().unit);
+          const labelWidth = visibleWidth(label);
+          if (event.x >= start && event.x < start + labelWidth) {
+            actions.setUnit(UNIT_PRESETS[index]!.id);
+            invalidate();
+            tui.requestRender();
+            return { handled: true, render: true };
+          }
+          start += labelWidth + 1;
+        }
+        return undefined;
+      }
+
+      if (event.y === CONTROL_ROW_Y) {
+        const target = controlTargets.find(
+          (control) => event.x >= control.start && event.x < control.end,
+        );
+        if (!target) return undefined;
+        if (target.action === "layout") actions.cycleLayout();
+        else if (target.action === "motion") actions.cycleMotion();
+        else if (target.action === "header") actions.toggleHeader();
+        else actions.cycleLocale();
+        invalidate();
+        tui.requestRender();
+        return { handled: true, render: true };
+      }
+
+      return undefined;
+    },
     handleInput(data: string): void {
       if (
         keybindings.matches(data, "tui.select.cancel") ||
@@ -216,6 +332,7 @@ export function createMagiOverlayComponent(
       else if (key === "c") actions.cycleLayout();
       else if (key === "m" || key === "a") actions.cycleMotion();
       else if (key === "h") actions.toggleHeader();
+      else if (key === "l") actions.cycleLocale();
       else return;
 
       invalidate();
@@ -225,7 +342,7 @@ export function createMagiOverlayComponent(
 }
 
 export async function openMagiOverlay(
-  ctx: ExtensionCommandContext,
+  ctx: Pick<ExtensionContext, "ui">,
   getState: () => CockpitState,
   actions: MagiOverlayActions,
 ): Promise<void> {
@@ -240,10 +357,15 @@ export async function openMagiOverlay(
       ),
     {
       overlay: true,
+      blocked: {
+        kind: "question",
+        message: t(getState().locale, "overlay.blocked"),
+      },
       overlayOptions: {
         anchor: "center",
         width: "78%",
         minWidth: 44,
+        maxHeight: "90%",
       },
     },
   );

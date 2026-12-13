@@ -15,7 +15,6 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
-import { formatTimeAgo } from "../shared/format.ts";
 import { expandEnvPath, type Settings } from "./settings.ts";
 
 export interface ContextFileSummary {
@@ -35,7 +34,7 @@ export interface LoadedCounts {
 
 export interface RecentSessionInfo {
   name: string;
-  age: string | null;
+  modifiedAt: number;
 }
 
 export type MetricStatus = "ok" | "warn" | "error";
@@ -216,7 +215,7 @@ export async function collectRecentSessions(
       .slice(0, limit);
     return sorted.map((s) => ({
       name: pickSessionName(s),
-      age: formatTimeAgo(s.modified.getTime()),
+      modifiedAt: s.modified.getTime(),
     }));
   } catch {
     return [];

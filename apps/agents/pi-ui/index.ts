@@ -25,7 +25,8 @@ import {
   discoverLocalTemplatesAsync,
   runAgenoteHealthAsync,
 } from "./data/plugin-bridge.ts";
-import { readSettings } from "./data/settings.ts";
+import { readSettings, resolveAmbientIntervalMs } from "./data/settings.ts";
+import { resolveLocale, t } from "./shared/i18n.ts";
 import { stepTweens } from "./shared/motion.ts";
 import { UiScheduler } from "./shared/scheduler.ts";
 import {
@@ -46,12 +47,15 @@ import {
   onUiPromptEnd,
   onUiPromptStart,
   setHudLayout,
+  setCockpitLocale,
   setMotionMode,
   setUnitPreset,
 } from "./shared/telemetry.ts";
 import { resolveMotionMode } from "./shared/theme.ts";
 import type {
   CockpitState,
+  CockpitLocale,
+  LanguagePreference,
   HudLayout,
   MotionMode,
   UnitPreset,
@@ -69,6 +73,7 @@ import { createMechaHudWidget } from "./widgets/mecha-hud.ts";
 const UNIT_IDS: readonly UnitPreset[] = ["nerv", "01", "02", "00"];
 const LAYOUT_IDS: readonly HudLayout[] = ["full", "compact", "minimal"];
 const MOTION_IDS: readonly MotionMode[] = ["rich", "eco", "off"];
+const LOCALE_IDS: readonly CockpitLocale[] = ["en", "zh", "ja"];
 
 export function createCockpitExtension(pi: ExtensionAPI): void {
   let state: CockpitState | null = null;
@@ -76,9 +81,12 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   let scheduler: UiScheduler | null = null;
   let gitPoller: GitStatusPoller | null = null;
   let tuiRef: TUI | null = null;
+  let overlayOpen = false;
   let celebrationThresholdMs = 15_000;
+  let runFailed = false;
   let disposed = false;
   let exitListener: (() => void) | null = null;
+  let currentLocale: CockpitLocale = resolveLocale(undefined);
 
   const requestRender = (): void => {
     if (!disposed) {
@@ -123,7 +131,9 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     if (res.crossed90) {
       try {
         ctx.ui.notify(
-          `! PATTERN RED: Context ${Math.round(state.contextPercent ?? 90)}% saturated`,
+          t(state.locale, "alert.context", {
+            percent: Math.round(state.contextPercent ?? 90),
+          }),
           "warning",
         );
       } catch {}
@@ -169,6 +179,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       process.off("exit", exitListener);
       exitListener = null;
     }
+    overlayOpen = false;
   };
 
   // ── session_start ───────────────────────────────────────────────────────
@@ -178,6 +189,8 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     disposed = false;
     const settings = readSettings();
     const uiCfg = settings.piUi ?? {};
+    const ambientIntervalMs = resolveAmbientIntervalMs(uiCfg);
+    currentLocale = resolveLocale(uiCfg.language);
     celebrationThresholdMs = uiCfg.celebrationThresholdMs ?? 15_000;
     const motionMode = resolveMotionMode(uiCfg.motion, uiCfg.animations);
     const unit: UnitPreset = UNIT_IDS.includes(uiCfg.unit as UnitPreset)
@@ -196,8 +209,10 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       layout,
       motionMode,
       appearance,
+      locale: currentLocale,
       welcomeVisible: isStartup,
     });
+    runFailed = false;
     state.modelName = ctx.model?.name ?? ctx.model?.id ?? "no model";
     state.providerName = ctx.model?.provider ?? "unknown";
     try {
@@ -245,7 +260,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       {
         motionMode,
         richBurstMs: 60,
-        richAmbientMs: 250,
+        richAmbientMs: ambientIntervalMs,
         ecoBurstMs: 100,
       },
     );
@@ -262,7 +277,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       ctx.ui.setWorkingVisible?.(false);
     } catch {}
     try {
-      ctx.ui.setHiddenThinkingLabel?.("MAGI // INTERNAL DELIBERATION...");
+      ctx.ui.setHiddenThinkingLabel?.(t(currentLocale, "thinking.label"));
     } catch {}
 
     gitPoller?.stop();
@@ -355,6 +370,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
 
   pi.on("agent_start", async (_event, ctx) => {
     if (disposed || !state) return;
+    runFailed = false;
     scheduler?.cancelMoodRevert();
     onAgentStart(state);
     scheduler?.setActive(true);
@@ -387,6 +403,11 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     syncContextUsage(ctx);
     gitPoller?.triggerSoon(650);
     requestRender();
+  });
+
+  pi.on("agent_before_settle", async (event, _ctx) => {
+    if (disposed) return;
+    runFailed = event.outcome === "error";
   });
 
   pi.on("message_end", async (event, ctx) => {
@@ -427,8 +448,16 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     syncContextUsage(ctx);
 
     const aborted = Boolean(event.aborted);
-    const debrief = onAgentSettled(state, aborted, celebrationThresholdMs);
-    if (!aborted) {
+    const failed = runFailed;
+    runFailed = false;
+    const debrief = onAgentSettled(
+      state,
+      aborted,
+      celebrationThresholdMs,
+      Date.now(),
+      failed,
+    );
+    if (!aborted && !failed) {
       scheduler?.triggerVictoryBurst(2500);
     }
     syncTweenLoop();
@@ -493,7 +522,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   pi.on("session_compact", async (_event, ctx) => {
     if (disposed || !state) return;
     syncContextUsage(ctx);
-    state.commsLine = "LCL filtered — compaction complete.";
+    state.commsLine = t(state.locale, "comms.compact");
     state.commsChangedAtMs = Date.now();
     bumpState(state);
     requestRender();
@@ -502,7 +531,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
   pi.on("session_tree", async (_event, ctx) => {
     if (disposed || !state) return;
     syncContextUsage(ctx);
-    state.commsLine = "Timeline branch shifted.";
+    state.commsLine = t(state.locale, "comms.timeline");
     state.commsChangedAtMs = Date.now();
     bumpState(state);
     requestRender();
@@ -514,81 +543,130 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
 
   // ── /eva command & MAGI overlay ─────────────────────────────────────────
 
-  const evaSubcommands: readonly AutocompleteItem[] = [
-    { value: "nerv", label: "nerv", description: "Switch to NERV-HQ Command Amber" },
-    { value: "01", label: "01", description: "Switch to UNIT-01 Violet/Bio-Green" },
-    { value: "02", label: "02", description: "Switch to UNIT-02 Vermilion/Gold" },
-    { value: "00", label: "00", description: "Switch to UNIT-00 Cobalt/Ice" },
-    { value: "full", label: "full", description: "Full 4-line mecha HUD" },
-    { value: "compact", label: "compact", description: "Single-line tactical strip" },
-    { value: "minimal", label: "minimal", description: "Hide below-editor HUD" },
-    { value: "rich", label: "rich", description: "Rich living motion (16.6 FPS burst / 4 FPS idle)" },
-    { value: "eco", label: "eco", description: "Eco motion (10 FPS active / 0 idle intervals)" },
-    { value: "off", label: "off", description: "Disable animations (static gradient)" },
-    { value: "anim", label: "anim", description: "Toggle rich/off animations" },
-    { value: "header", label: "header", description: "Toggle launch briefing header" },
-    { value: "reset", label: "reset", description: "Restore default NERV / full / rich" },
+  const evaSubcommands = (locale: CockpitLocale): readonly AutocompleteItem[] => [
+    { value: "nerv", label: "nerv", description: t(locale, "command.unit") },
+    { value: "01", label: "01", description: t(locale, "command.unit") },
+    { value: "02", label: "02", description: t(locale, "command.unit") },
+    { value: "00", label: "00", description: t(locale, "command.unit") },
+    { value: "full", label: "full", description: t(locale, "command.layout") },
+    { value: "compact", label: "compact", description: t(locale, "command.layout") },
+    { value: "minimal", label: "minimal", description: t(locale, "command.layout") },
+    { value: "rich", label: "rich", description: t(locale, "command.motion") },
+    { value: "eco", label: "eco", description: t(locale, "command.motion") },
+    { value: "off", label: "off", description: t(locale, "command.motion") },
+    { value: "anim", label: "anim", description: t(locale, "command.animation") },
+    { value: "lang", label: "lang", description: t(locale, "command.language") },
+    { value: "header", label: "header", description: t(locale, "command.header") },
+    { value: "reset", label: "reset", description: t(locale, "command.reset") },
   ];
+
+  const applyMotion = (mode: MotionMode): MotionMode => {
+    if (!state) return mode;
+    setMotionMode(state, mode);
+    scheduler?.setMotionMode(mode);
+    requestRender();
+    return mode;
+  };
+
+  const applyLocale = (
+    locale: CockpitLocale,
+    ctx?: ExtensionContext,
+  ): CockpitLocale => {
+    if (!state) return locale;
+    currentLocale = locale;
+    if (state.locale === locale) return locale;
+    setCockpitLocale(state, locale);
+    try {
+      ctx?.ui.setHiddenThinkingLabel?.(t(locale, "thinking.label"));
+    } catch {}
+    requestRender();
+    return locale;
+  };
+
+  const cycleLayout = (): HudLayout => {
+    if (!state) return "full";
+    const idx = LAYOUT_IDS.indexOf(state.layout);
+    const next = LAYOUT_IDS[(idx + 1) % LAYOUT_IDS.length]!;
+    setHudLayout(state, next);
+    requestRender();
+    return next;
+  };
+
+  const cycleMotion = (): MotionMode => {
+    const current = state?.motionMode ?? "rich";
+    const idx = MOTION_IDS.indexOf(current);
+    return applyMotion(MOTION_IDS[(idx + 1) % MOTION_IDS.length]!);
+  };
+
+  const cycleLocale = (ctx?: ExtensionContext): CockpitLocale => {
+    const current = state?.locale ?? currentLocale;
+    const idx = LOCALE_IDS.indexOf(current);
+    return applyLocale(LOCALE_IDS[(idx + 1) % LOCALE_IDS.length]!, ctx);
+  };
+
+  const toggleHeader = (ctx: ExtensionContext): boolean => {
+    if (!state) return false;
+    const next = !state.welcomeVisible;
+    applyHeaderVisibility(ctx, next);
+    requestRender();
+    return next;
+  };
+
+  const openCockpitOverlay = async (ctx: ExtensionContext): Promise<void> => {
+    if (ctx.mode !== "tui" || !ctx.hasUI || !state) {
+      ctx.ui.notify(t(currentLocale, "command.mode"), "warning");
+      return;
+    }
+    try {
+      overlayOpen = true;
+      scheduler?.setOverlayOpen(true);
+      await openMagiOverlay(ctx, () => state!, {
+        setUnit: (unit) => {
+          setUnitPreset(state!, unit);
+          requestRender();
+        },
+        cycleLayout,
+        cycleMotion,
+        cycleLocale: () => cycleLocale(ctx),
+        toggleHeader: () => toggleHeader(ctx),
+      });
+    } finally {
+      scheduler?.setOverlayOpen(false);
+      overlayOpen = false;
+    }
+  };
 
   const handleEvaCommand = async (
     args: string,
     ctx: ExtensionCommandContext,
   ): Promise<void> => {
     if (ctx.mode !== "tui" || !ctx.hasUI || !state) {
-      ctx.ui.notify("/eva requires interactive TUI mode", "warning");
+      ctx.ui.notify(t(currentLocale, "command.mode"), "warning");
       return;
     }
 
-    const applyMotion = (mode: MotionMode): MotionMode => {
-      setMotionMode(state!, mode);
-      scheduler?.setMotionMode(mode);
-      requestRender();
-      return mode;
-    };
-
-    const cycleLayout = (): HudLayout => {
-      const idx = LAYOUT_IDS.indexOf(state!.layout);
-      const next = LAYOUT_IDS[(idx + 1) % LAYOUT_IDS.length]!;
-      setHudLayout(state!, next);
-      requestRender();
-      return next;
-    };
-
-    const cycleMotion = (): MotionMode => {
-      const idx = MOTION_IDS.indexOf(state!.motionMode);
-      const next = MOTION_IDS[(idx + 1) % MOTION_IDS.length]!;
-      return applyMotion(next);
-    };
-
-    const toggleHeader = (): boolean => {
-      const next = !state!.welcomeVisible;
-      applyHeaderVisibility(ctx, next);
-      requestRender();
-      return next;
-    };
-
     const trimmed = args.trim().toLowerCase();
     if (!trimmed) {
-      try {
-        scheduler?.setOverlayOpen(true);
-        await openMagiOverlay(ctx, () => state!, {
-          setUnit: (u) => {
-            setUnitPreset(state!, u);
-            requestRender();
-          },
-          cycleLayout,
-          cycleMotion,
-          toggleHeader,
-        });
-      } finally {
-        scheduler?.setOverlayOpen(false);
-      }
+      await openCockpitOverlay(ctx);
       return;
     }
 
     const tokens = trimmed.split(/\s+/);
     const cmd = tokens[0]!;
     const sub = tokens[1];
+
+    if (cmd === "lang" || cmd === "language") {
+      if (!sub) {
+        ctx.ui.notify(`${t(state.locale, "lang.options")} · ${t(state.locale, "lang.name")}`, "info");
+        return;
+      }
+      if (sub === "auto" || LOCALE_IDS.includes(sub as CockpitLocale)) {
+        applyLocale(resolveLocale(sub as LanguagePreference), ctx);
+        return;
+      }
+      ctx.ui.notify(t(state.locale, "command.usage"), "info");
+      return;
+    }
 
     if (UNIT_IDS.includes(cmd as UnitPreset)) {
       setUnitPreset(state, cmd as UnitPreset);
@@ -624,7 +702,7 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
       return;
     }
     if (cmd === "header") {
-      toggleHeader();
+      toggleHeader(ctx);
       return;
     }
     if (cmd === "reset") {
@@ -635,19 +713,42 @@ export function createCockpitExtension(pi: ExtensionAPI): void {
     }
 
     ctx.ui.notify(
-      "Usage: /eva [nerv|01|02|00|full|compact|minimal|rich|eco|off|header|reset]",
+      t(state.locale, "command.usage"),
       "info",
     );
   };
 
   pi.registerCommand("eva", {
-    description: "Open EVA MAGI Cockpit HUD or switch unit/layout/motion",
+    description: t(currentLocale, "command.description"),
     getArgumentCompletions: (prefix: string) => {
       const p = prefix.trim().toLowerCase();
-      const matched = evaSubcommands.filter((item) => item.value.startsWith(p));
+      const locale = state?.locale ?? currentLocale;
+      if (p.startsWith("lang ")) {
+        const languagePrefix = p.slice("lang ".length);
+        const choices: AutocompleteItem[] = [
+          ...LOCALE_IDS.map((id) => ({
+            value: id,
+            label: id,
+            description: t(id, "lang.name"),
+          })),
+          { value: "auto", label: "auto", description: t(locale, "lang.auto") },
+        ];
+        const matchedLanguages = choices.filter((item) =>
+          item.value.startsWith(languagePrefix),
+        );
+        return matchedLanguages.length > 0 ? matchedLanguages : null;
+      }
+      const matched = evaSubcommands(locale).filter((item) =>
+        item.value.startsWith(p),
+      );
       return matched.length > 0 ? [...matched] : null;
     },
     handler: handleEvaCommand,
+  });
+
+  pi.registerShortcut("alt+e", {
+    description: t(currentLocale, "command.shortcut"),
+    handler: openCockpitOverlay,
   });
 }
 

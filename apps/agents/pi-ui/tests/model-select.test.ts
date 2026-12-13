@@ -8,6 +8,11 @@ import type {
 import { KeybindingsManager, TUI_KEYBINDINGS, type Component, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import piUiExtension from "../index.ts";
 
+// Keep assertions independent of the host locale (resolveLocale reads process.env).
+process.env.LC_ALL = "en_US.UTF-8";
+process.env.LC_MESSAGES = "en_US.UTF-8";
+process.env.LANG = "en_US.UTF-8";
+
 function stripAnsi(s: string): string {
   return s.replace(/\x1b\[[0-9;]*m/g, "");
 }
@@ -24,6 +29,10 @@ function setupHarness(initialModel: {
   let tokensUsed: number | null = 184_000;
   let useUndefinedUsage = false;
   let renderRequests = 0;
+  let shortcutHandler: ((ctx: ExtensionContext) => Promise<void> | void) | null = null;
+  let evaCommandHandler: ((args: string, ctx: any) => Promise<void> | void) | null = null;
+  let overlayComp: Component | null = null;
+  const notifications: { message: string; level?: string }[] = [];
 
   let hudComp: Component | null = null;
   let editorComp: Component | null = null;
@@ -55,7 +64,12 @@ function setupHarness(initialModel: {
     on(name: string, fn: (e: any, ctx: any) => any) {
       handlers.set(name, fn);
     },
-    registerCommand() {},
+    registerCommand(_name: string, options: { handler: (args: string, ctx: any) => Promise<void> | void }) {
+      evaCommandHandler = options.handler;
+    },
+    registerShortcut(_key: string, options: { handler: (ctx: ExtensionContext) => Promise<void> | void }) {
+      shortcutHandler = options.handler;
+    },
     getThinkingLevel: () => thinkingLevel,
     getSessionName: () => "test",
     getAllTools: () => [],
@@ -102,7 +116,19 @@ function setupHarness(initialModel: {
       },
       setHeader() {},
       setTitle() {},
-      notify() {},
+      custom<T>(factory: (tui: TUI, theme: unknown, keybindings: unknown, done: (value: T) => void) => Component) {
+        return new Promise<T>((resolve) => {
+          overlayComp = factory(
+            mockTui,
+            mockTheme,
+            new KeybindingsManager(TUI_KEYBINDINGS),
+            resolve,
+          );
+        });
+      },
+      notify(message: string, level?: string) {
+        notifications.push({ message, level });
+      },
     },
   } as unknown as ExtensionContext;
 
@@ -135,12 +161,51 @@ function setupHarness(initialModel: {
       useUndefinedUsage = v;
     },
     getRenderRequests: () => renderRequests,
+    pressAltE: async () => shortcutHandler?.(mockCtx),
+    runEvaCommand: async (args: string) => evaCommandHandler?.(args, mockCtx),
+    getOverlay: () => overlayComp,
+    notifications,
+    settleError: async () => {
+      await handlers.get("agent_start")!({ type: "agent_start" }, mockCtx);
+      await handlers.get("agent_before_settle")!({
+        type: "agent_before_settle",
+        outcome: "error",
+      }, mockCtx);
+      await handlers.get("agent_settled")!({
+        type: "agent_settled",
+        aborted: false,
+      }, mockCtx);
+    },
     renderHud: () => hudComp!.render(100).map(stripAnsi),
     renderEditor: () => editorComp!.render(100).map(stripAnsi),
   };
 }
 
 describe("index model_select context synchronization", () => {
+  test("switches the live cockpit language with /eva lang", async () => {
+    const h = setupHarness({
+      id: "reasoning-model",
+      name: "reasoning-model",
+      provider: "magpie",
+      contextWindow: 128_000,
+    });
+
+    await h.start();
+    try {
+      await h.runEvaCommand("lang zh");
+      expect(h.renderHud().join("\n")).toContain("核心");
+      expect(h.renderEditor().join("\n")).toContain("驱动");
+
+      await h.runEvaCommand("lang ja");
+      expect(h.renderHud().join("\n")).toContain("コア");
+
+      await h.runEvaCommand("lang en");
+      expect(h.renderHud().join("\n")).toContain("CORE");
+    } finally {
+      await h.shutdown();
+    }
+  });
+
   test("updates contextWindow, contextPercent, PATTERN RED mood, and recovers on switch back", async () => {
     const h = setupHarness({
       id: "deepseek-v4.1-flash",
@@ -212,6 +277,43 @@ describe("index model_select context synchronization", () => {
 
       await h.selectThinking("high");
       expect(h.renderEditor().join("\n")).toContain("DRIVE: HIGH");
+    } finally {
+      await h.shutdown();
+    }
+  });
+
+  test("Alt+E opens MAGI through Pi's registered shortcut", async () => {
+    const h = setupHarness({
+      id: "test-model",
+      name: "test-model",
+      provider: "local",
+      contextWindow: 128_000,
+    });
+
+    await h.start();
+    const opening = h.pressAltE();
+    await Promise.resolve();
+    expect(h.getOverlay()).not.toBeNull();
+    h.getOverlay()!.handleInput?.("q");
+    await opening;
+
+    await h.shutdown();
+  });
+
+  test("failed agent settlement reports recovery instead of victory", async () => {
+    const h = setupHarness({
+      id: "test-model",
+      name: "test-model",
+      provider: "local",
+      contextWindow: 128_000,
+    });
+    await h.start();
+    try {
+      await h.settleError();
+      expect(h.notifications.at(-1)?.level).toBe("error");
+      expect(h.notifications.at(-1)?.message).toContain("Sortie fault");
+      expect(h.renderHud().join("\n")).toContain("cockpit is safe");
+      expect(h.renderHud().join("\n")).not.toContain("victory");
     } finally {
       await h.shutdown();
     }

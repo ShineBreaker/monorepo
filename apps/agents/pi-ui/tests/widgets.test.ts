@@ -5,16 +5,18 @@ import {
   visibleWidth,
   type EditorTheme,
   type TUI,
+  type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import {
   createInitialCockpitState,
   onAgentStart,
   onPilotInput,
   onToolStart,
+  setCockpitLocale,
   setMotionMode,
 } from "../shared/telemetry.ts";
 import { CockpitEditor } from "../widgets/cockpit-editor.ts";
-import { createLaunchHeader, type LaunchWelcomeData } from "../widgets/launch-header.ts";
+import { createLaunchHeader, pickWelcomeTips, type LaunchWelcomeData } from "../widgets/launch-header.ts";
 import { createMagiOverlayComponent } from "../widgets/magi-overlay.ts";
 import {
   renderMechaHudLines,
@@ -68,14 +70,17 @@ describe("widgets/eva-cockpit", () => {
     state.contextPercent = 72;
     state.contextWindow = 200_000;
 
-    for (const layout of ["full", "compact", "minimal"] as const) {
-      state.layout = layout;
-      for (const phase of [0, 7, 15, 31]) {
-        state.animPhase = phase;
-        for (const width of [10, 14, 24, 34, 48, 80, 120]) {
-          const lines = renderMechaHudLines(state, width, false, state.sessionStartMs + 5000);
-          for (const line of lines) {
-            expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    for (const locale of ["en", "zh", "ja"] as const) {
+      setCockpitLocale(state, locale);
+      for (const layout of ["full", "compact", "minimal"] as const) {
+        state.layout = layout;
+        for (const phase of [0, 7, 15, 31]) {
+          state.animPhase = phase;
+          for (const width of [10, 14, 24, 34, 48, 80, 120]) {
+            const lines = renderMechaHudLines(state, width, false, state.sessionStartMs + 5000);
+            for (const line of lines) {
+              expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+            }
           }
         }
       }
@@ -88,7 +93,7 @@ describe("widgets/eva-cockpit", () => {
     state.providerName = "magpie";
     const welcome: LaunchWelcomeData = {
       version: 1,
-      tips: ["/eva opens HUD", "Tab cycles drive", "Esc aborts"],
+      tips: pickWelcomeTips(3),
       loaded: {
         contextFiles: [{ resolved: "/tmp/a.md", size: 2048, readable: true }],
         tools: 8,
@@ -97,19 +102,22 @@ describe("widgets/eva-cockpit", () => {
         extensions: 3,
         templates: 2,
       },
-      recent: [{ name: "refactor-tui", age: "2h ago" }],
+      recent: [{ name: "refactor-tui", modifiedAt: Date.now() - 2 * 60 * 60 * 1000 }],
       agenote: null,
     };
 
     const factory = createLaunchHeader(() => state, () => welcome);
     const comp = factory(MOCK_TUI, MOCK_THEME as never);
 
-    for (const phase of [0, 9, 23]) {
-      state.animPhase = phase;
-      for (const width of [30, 44, 60, 76, 100, 140]) {
-        const lines = comp.render(width);
-        for (const line of lines) {
-          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    for (const locale of ["en", "zh", "ja"] as const) {
+      setCockpitLocale(state, locale);
+      for (const phase of [0, 9, 23]) {
+        state.animPhase = phase;
+        for (const width of [30, 44, 60, 76, 100, 140]) {
+          const lines = comp.render(width);
+          for (const line of lines) {
+            expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+          }
         }
       }
     }
@@ -141,10 +149,13 @@ describe("widgets/eva-cockpit", () => {
     ) => string[];
 
     // Idle breath + submit shockwave + active energy rail
-    for (const width of [20, 44, 70, 100]) {
-      const lines = editor.render(width);
-      for (const line of lines) {
-        expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    for (const locale of ["en", "zh", "ja"] as const) {
+      setCockpitLocale(state, locale);
+      for (const width of [20, 44, 70, 100]) {
+        const lines = editor.render(width);
+        for (const line of lines) {
+          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+        }
       }
     }
 
@@ -165,7 +176,7 @@ describe("widgets/eva-cockpit", () => {
     onAgentStart(state, Date.now());
     onToolStart(state, "t1", "bash");
     const activeLines = editor.render(80);
-    expect(activeLines[0]).toContain("ENGAGING");
+    expect(activeLines[0]).toContain("作戦実行中");
     for (const line of activeLines) {
       expect(visibleWidth(line)).toBeLessThanOrEqual(80);
     }
@@ -196,6 +207,12 @@ describe("widgets/eva-cockpit", () => {
           setMotionMode(state, "eco");
           return state.motionMode;
         },
+        cycleLocale: () => {
+          const locales = ["en", "zh", "ja"] as const;
+          const next = locales[(locales.indexOf(state.locale) + 1) % locales.length]!;
+          setCockpitLocale(state, next);
+          return state.locale;
+        },
         toggleHeader: () => {
           headerToggled++;
           state.welcomeVisible = !state.welcomeVisible;
@@ -210,6 +227,15 @@ describe("widgets/eva-cockpit", () => {
       },
     );
 
+    for (const locale of ["en", "zh", "ja"] as const) {
+      setCockpitLocale(state, locale);
+      for (const width of [44, 60, 80, 120]) {
+        for (const line of comp.render(width)) {
+          expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+        }
+      }
+    }
+    setCockpitLocale(state, "en");
     const initial = comp.render(80);
     expect(initial.length).toBeGreaterThan(10);
     for (const line of initial) {
@@ -225,7 +251,71 @@ describe("widgets/eva-cockpit", () => {
     expect(state.motionMode).toBe("eco");
     comp.handleInput?.("h");
     expect(headerToggled).toBe(1);
+    comp.handleInput?.("l");
+    expect(state.locale).toBe("zh");
     comp.handleInput?.("q");
     expect(closed).toBe(1);
+  });
+
+  test("MagiOverlay maps clicks to unit, layout, motion, and briefing controls", () => {
+    const state = createInitialCockpitState("/repo", { hour: 10 });
+    const comp = createMagiOverlayComponent(
+      () => state,
+      {
+        setUnit: (unit) => {
+          state.unit = unit;
+          state.version++;
+        },
+        cycleLayout: () => {
+          state.layout = state.layout === "full" ? "compact" : "minimal";
+          state.version++;
+          return state.layout;
+        },
+        cycleMotion: () => {
+          setMotionMode(state, state.motionMode === "rich" ? "eco" : "off");
+          return state.motionMode;
+        },
+        cycleLocale: () => {
+          const locales = ["en", "zh", "ja"] as const;
+          const next = locales[(locales.indexOf(state.locale) + 1) % locales.length]!;
+          setCockpitLocale(state, next);
+          return state.locale;
+        },
+        toggleHeader: () => {
+          state.welcomeVisible = !state.welcomeVisible;
+          state.version++;
+          return state.welcomeVisible;
+        },
+      },
+      new KeybindingsManager(TUI_KEYBINDINGS),
+      MOCK_TUI,
+      () => {},
+    );
+    const click = (x: number, y: number): TuiMouseEvent => ({
+      type: "click",
+      button: "left",
+      x,
+      y,
+      screenX: x,
+      screenY: y,
+      width: 100,
+      height: 24,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+
+    comp.render(100);
+    expect(comp.handleMouse?.(click(28, 3))?.handled).toBe(true);
+    expect(state.unit).toBe("01");
+    comp.handleMouse?.(click(10, 4));
+    expect(state.layout).toBe("compact");
+    comp.handleMouse?.(click(30, 4));
+    expect(state.motionMode).toBe("eco");
+    comp.handleMouse?.(click(50, 4));
+    expect(state.welcomeVisible).toBe(true);
+    comp.handleMouse?.(click(60, 4));
+    expect(state.locale).toBe("zh");
+    expect(comp.handleMouse?.({ ...click(10, 4), type: "wheel" })).toBeUndefined();
   });
 });

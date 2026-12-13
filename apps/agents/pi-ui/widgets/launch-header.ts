@@ -31,6 +31,7 @@ import {
   renderMagiTriadLeds,
   type RailStyle,
 } from "../shared/motion.ts";
+import { formatTimeAgo, t, type CopyKey } from "../shared/i18n.ts";
 import { getSortieGreeting } from "../shared/telemetry.ts";
 import {
   BOLD,
@@ -40,30 +41,30 @@ import {
   RESET,
   type EvaPalette,
 } from "../shared/theme.ts";
-import type { CockpitState } from "../shared/types.ts";
+import type { CockpitLocale, CockpitState } from "../shared/types.ts";
 
 export interface LaunchWelcomeData {
   version: number;
-  tips: readonly string[];
+  tips: readonly CopyKey[];
   loaded: LoadedCounts;
   recent: readonly RecentSessionInfo[];
   agenote: AgenoteHealth | null;
 }
 
-const TIPS_POOL: readonly string[] = [
-  "/eva          open MAGI HUD & unit presets",
-  "/             slash commands · ! bash shell",
-  "Tab           cycle Drive (thinking level)",
-  "@             mention workspace files",
-  "Ctrl+T        toggle collapsed thinking",
-  "Ctrl+O        expand tool output telemetry",
-  "Esc           emergency plug eject (abort)",
-  "/compact      stabilize Pattern Red context",
-  "/resume       re-enter prior sortie log",
+const TIP_KEYS: readonly CopyKey[] = [
+  "header.tip.eva",
+  "header.tip.commands",
+  "header.tip.drive",
+  "header.tip.files",
+  "header.tip.thinking",
+  "header.tip.tools",
+  "header.tip.abort",
+  "header.tip.compact",
+  "header.tip.resume",
 ];
 
-export function pickWelcomeTips(n = 3): string[] {
-  const pool = [...TIPS_POOL];
+export function pickWelcomeTips(n = 3): CopyKey[] {
+  const pool = [...TIP_KEYS];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j]!, pool[i]!];
@@ -145,7 +146,7 @@ function buildLeftColumn(
   nowMs: number,
 ): string[] {
   const staticMode = state.motionMode === "off";
-  const greeting = getSortieGreeting(new Date(nowMs).getHours());
+  const greeting = getSortieGreeting(new Date(nowMs).getHours(), state.locale);
   const markLines = renderSheenMark(state, pal, width);
   const [waveTop, waveBot] = renderDualRowOscilloscope(
     Math.min(20, Math.max(8, width - 4)),
@@ -169,8 +170,8 @@ function buildLeftColumn(
   );
   const magiStatus =
     !staticMode && bootElapsed < 700
-      ? paint(pal.accent, "MAGI:BOOT")
-      : paint(pal.ok, "MAGI:ON");
+      ? paint(pal.accent, t(state.locale, "header.magi.boot"))
+      : paint(pal.ok, t(state.locale, "header.magi.online"));
 
   return [
     centerLine(paintBold(pal.accent, `[ ${pal.unitTag} ]`), width),
@@ -187,17 +188,20 @@ function buildLeftColumn(
 }
 
 function buildRightColumn(
+  locale: CockpitLocale,
   welcome: LaunchWelcomeData,
   pal: EvaPalette,
   width: number,
+  nowMs: number,
 ): string[] {
   const rule = ` ${paint(pal.dim, "─".repeat(Math.max(0, width - 2)))}`;
   const lines: string[] = [];
 
-  const section = (label: string) => ` ${paintBold(pal.accent, `// ${label}`)}`;
+  const section = (label: CopyKey) =>
+    ` ${paintBold(pal.accent, `// ${t(locale, label)}`)}`;
 
   // SYS.MODULES
-  lines.push(section("SYS.MODULES"));
+  lines.push(section("header.modules"));
   const ctxCount = welcome.loaded.contextFiles.length;
   const ctxReadable = welcome.loaded.contextFiles.filter((f) => f.readable).length;
   const ctxBytes = welcome.loaded.contextFiles
@@ -205,26 +209,36 @@ function buildRightColumn(
     .reduce((sum, f) => sum + f.size, 0);
   const ctxStr =
     ctxCount === 0
-      ? "0 ctx"
+      ? t(locale, "header.ctx.empty")
       : ctxReadable === ctxCount
-        ? `${ctxCount} ctx (${formatBytes(ctxBytes)})`
-        : `${ctxReadable}/${ctxCount} ctx`;
+      ? t(locale, "header.ctx", { count: ctxCount, bytes: formatBytes(ctxBytes) })
+      : t(locale, "header.ctx.partial", { readable: ctxReadable, count: ctxCount });
 
   lines.push(
-    ` ${paint(pal.primary, `${IC.ctxFile} ${ctxStr}`)}${paint(pal.dim, " · ")}${paint(pal.muted, `${IC.tool} ${welcome.loaded.tools} tools`)}`,
+    ` ${paint(pal.primary, `${IC.ctxFile} ${ctxStr}`)}${paint(pal.dim, " · ")}${paint(pal.muted, `${IC.tool} ${t(locale, "header.tools", { count: welcome.loaded.tools })}`)}`,
   );
-  const modParts = [`${IC.skill} ${welcome.loaded.skills} skills`];
-  if (welcome.loaded.extensions > 0) modParts.push(`${IC.ext} ${welcome.loaded.extensions} ext`);
-  if (welcome.loaded.templates > 0) modParts.push(`${IC.template} ${welcome.loaded.templates} tpl`);
+  const modParts = [
+    `${IC.skill} ${t(locale, "header.skills", { count: welcome.loaded.skills })}`,
+  ];
+  if (welcome.loaded.extensions > 0) {
+    modParts.push(`${IC.ext} ${t(locale, "header.extensions", { count: welcome.loaded.extensions })}`);
+  }
+  if (welcome.loaded.templates > 0) {
+    modParts.push(`${IC.template} ${t(locale, "header.templates", { count: welcome.loaded.templates })}`);
+  }
   lines.push(` ${paint(pal.muted, modParts.join(" · "))}`);
   lines.push(rule);
 
   // MAGI.KB (async agenote)
   if (welcome.agenote && welcome.agenote.available) {
     const a = welcome.agenote;
-    lines.push(section("MAGI.KB"));
+    lines.push(section("header.knowledge"));
     lines.push(
-      ` ${paint(pal.muted, `${IC.agenote} ${a.cards.total} cards (done ${a.cards.done} · stable ${a.cards.stable})`)}`,
+      ` ${paint(pal.muted, `${IC.agenote} ${t(locale, "header.kb.cards", {
+        total: a.cards.total,
+        done: a.cards.done,
+        stable: a.cards.stable,
+      })}`)}`,
     );
     for (const m of a.metrics.slice(0, 3)) {
       const mColor =
@@ -240,12 +254,15 @@ function buildRightColumn(
   }
 
   // SORTIE.LOG (recent sessions)
-  lines.push(section("SORTIE.LOG"));
+  lines.push(section("header.sessions"));
   if (welcome.recent.length === 0) {
-    lines.push(` ${paint(pal.dim, "no prior sorties in sector")}`);
+    lines.push(` ${paint(pal.dim, t(locale, "header.no.sessions"))}`);
   } else {
     welcome.recent.slice(0, 3).forEach((session, idx) => {
-      const age = session.age ? paint(pal.dim, ` (${session.age})`) : "";
+      const age = paint(
+        pal.dim,
+        ` (${formatTimeAgo(session.modifiedAt, nowMs, locale)})`,
+      );
       lines.push(
         ` ${paint(pal.accent, `${idx + 1}.`)} ${paint(pal.primary, session.name)}${age}`,
       );
@@ -254,10 +271,10 @@ function buildRightColumn(
   lines.push(rule);
 
   // BRIEFING
-  lines.push(section("BRIEFING"));
+  lines.push(section("header.briefing"));
   welcome.tips.forEach((tip, i) => {
     const branch = i === welcome.tips.length - 1 ? "└─" : "├─";
-    lines.push(` ${paint(pal.dim, branch)} ${paint(pal.muted, tip)}`);
+    lines.push(` ${paint(pal.dim, branch)} ${paint(pal.muted, t(locale, tip))}`);
   });
 
   return lines;
@@ -289,8 +306,8 @@ export function renderLaunchBriefing(
     const boxW = Math.max(44, width);
     const innerW = boxW - 2;
     const top = renderLivingBorder(
-      ` ${BOLD}${pal.accent}${pal.unitTag}${RESET} ${paint(pal.muted, "// LAUNCH")} `,
-      ` ${paint(pal.ok, "MAGI:ON")} `,
+      ` ${BOLD}${pal.accent}${pal.unitTag}${RESET} ${paint(pal.muted, t(state.locale, "header.launch"))} `,
+      ` ${paint(pal.ok, t(state.locale, "header.magi.online"))} `,
       boxW,
       "┏",
       "┓",
@@ -318,8 +335,12 @@ export function renderLaunchBriefing(
     const rows = [
       ` ${paintBold(pal.accent, shortModel(state.modelName))} ${paint(pal.dim, `(${state.providerName})`)}`,
       ` ${waveRow}`,
-      ` ${paint(pal.muted, `${welcome.loaded.tools} tools · ${welcome.loaded.skills} skills · ${welcome.loaded.contextFiles.length} ctx`)}`,
-      ...welcome.tips.slice(0, 2).map((t) => ` ${paint(pal.dim, "▸")} ${paint(pal.muted, t)}`),
+      ` ${paint(pal.muted, t(state.locale, "header.compact.resources", {
+        tools: welcome.loaded.tools,
+        skills: welcome.loaded.skills,
+        ctx: welcome.loaded.contextFiles.length,
+      }))}`,
+      ...welcome.tips.slice(0, 2).map((tip) => ` ${paint(pal.dim, "▸")} ${paint(pal.muted, t(state.locale, tip))}`),
     ];
     return [
       top,
@@ -334,7 +355,7 @@ export function renderLaunchBriefing(
   const rightCol = Math.max(20, boxW - leftCol - 3);
 
   const leftLines = buildLeftColumn(state, pal, leftCol, nowMs);
-  const rightLines = buildRightColumn(welcome, pal, rightCol);
+  const rightLines = buildRightColumn(state.locale, welcome, pal, rightCol, nowMs);
 
   const top = renderLivingBorder(
     ` ${BOLD}${pal.accent}NERV${RESET} ${paint(pal.muted, "// PI-COCKPIT")} `,
@@ -347,7 +368,7 @@ export function renderLaunchBriefing(
     state.animPhase,
   );
   const bottom = renderLivingBorder(
-    ` ${paint(pal.dim, "SYNC READY")} `,
+    ` ${paint(pal.dim, t(state.locale, "header.sync.ready"))} `,
     ` ${paint(pal.dim, "/eva · /resume")} `,
     boxW,
     "┗",
