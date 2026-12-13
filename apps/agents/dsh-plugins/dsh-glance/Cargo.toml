@@ -1,0 +1,9 @@
+[package]
+name = "dsh-glance"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gtk4 = "0.10"
+gtk4-layer-shell = "0.7"
+webkit6 = "0.5"

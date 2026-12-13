@@ -1,0 +1,26 @@
+# Guix / direnv
+.direnv/
+target/
+
+# External source references and API research notes
+references/
+
+# Local configuration and credentials
+web.json
+*.local.toml
+config.toml
+
+# Local environment files
+.env
+.env.*
+!.envrc
+
+# direnv metadata
+.denv
+
+# Editor
+*~
+
+# OS
+.DS_Store
+Thumbs.db
