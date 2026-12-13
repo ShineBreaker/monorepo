@@ -1,0 +1,374 @@
+use serde::{Deserialize, Serialize};
+use std::env;
+use std::error::Error;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+const DEFAULT_CONFIG: &str = r#"[dsh]
+url = "http://127.0.0.1:3080"
+home = "~/.local/share/dsh"
+retry_max_attempts = 5
+retry_step_secs = 5
+
+[main_window]
+width = 1100
+height = 760
+opacity = 0.90
+blur = true
+blur_radius = 20
+inject_transparent_css = true
+open_on_startup = false
+idle_destroy_enabled = true
+idle_destroy_secs = 600
+
+[widget]
+enabled = true
+layer = "top" # "top" or "overlay"
+size = 52
+opacity = 0.92
+blur = true
+blur_radius = 16
+long_press_ms = 280
+pos_x = -1 # -1 aligns to the lower-right corner on first launch
+pos_y = -1
+icon_path = ""
+done_toast_secs = 6
+"#;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Config {
+    pub dsh: DshConfig,
+    pub main_window: MainWindowConfig,
+    pub widget: WidgetConfig,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DshConfig {
+    pub url: String,
+    pub home: PathBuf,
+    pub retry_max_attempts: usize,
+    pub retry_step_secs: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct MainWindowConfig {
+    pub width: i32,
+    pub height: i32,
+    pub opacity: f64,
+    pub blur: bool,
+    pub blur_radius: u32,
+    pub inject_transparent_css: bool,
+    pub open_on_startup: bool,
+    pub idle_destroy_enabled: bool,
+    pub idle_destroy_secs: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct WidgetConfig {
+    pub enabled: bool,
+    pub layer: String,
+    pub size: i32,
+    pub opacity: f64,
+    pub blur: bool,
+    pub blur_radius: u32,
+    pub long_press_ms: u64,
+    pub pos_x: i32,
+    pub pos_y: i32,
+    pub icon_path: String,
+    pub done_toast_secs: u64,
+}
+
+impl Default for DshConfig {
+    fn default() -> Self {
+        Self {
+            url: "http://127.0.0.1:3080".to_owned(),
+            home: PathBuf::from("~/.local/share/dsh"),
+            retry_max_attempts: crate::retry::MAX_RETRIES,
+            retry_step_secs: crate::retry::RETRY_STEP_SECS,
+        }
+    }
+}
+
+impl Default for MainWindowConfig {
+    fn default() -> Self {
+        Self {
+            width: 1100,
+            height: 760,
+            opacity: 0.90,
+            blur: true,
+            blur_radius: 20,
+            inject_transparent_css: true,
+            open_on_startup: false,
+            idle_destroy_enabled: true,
+            idle_destroy_secs: 600,
+        }
+    }
+}
+
+impl Default for WidgetConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            layer: "top".to_owned(),
+            size: 52,
+            opacity: 0.92,
+            blur: true,
+            blur_radius: 16,
+            long_press_ms: 280,
+            pos_x: -1,
+            pos_y: -1,
+            icon_path: String::new(),
+            done_toast_secs: 6,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ConfigError {
+    Io(io::Error),
+    Parse(toml::de::Error),
+    Serialize(toml::ser::Error),
+    InvalidDocument(&'static str),
+    UnsupportedRetrySettings { max_attempts: usize, step_secs: u64 },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "configuration I/O error: {error}"),
+            Self::Parse(error) => write!(formatter, "invalid configuration: {error}"),
+            Self::Serialize(error) => write!(formatter, "cannot serialize configuration: {error}"),
+            Self::InvalidDocument(message) => write!(formatter, "invalid configuration document: {message}"),
+            Self::UnsupportedRetrySettings { max_attempts, step_secs } => write!(
+                formatter,
+                "retry settings are fixed at {} attempts with a {} second step (got {max_attempts} and {step_secs})",
+                crate::retry::MAX_RETRIES,
+                crate::retry::RETRY_STEP_SECS
+            ),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Parse(error) => Some(error),
+            Self::Serialize(error) => Some(error),
+            Self::InvalidDocument(_) | Self::UnsupportedRetrySettings { .. } => None,
+        }
+    }
+}
+
+impl From<io::Error> for ConfigError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<toml::de::Error> for ConfigError {
+    fn from(error: toml::de::Error) -> Self {
+        Self::Parse(error)
+    }
+}
+
+impl From<toml::ser::Error> for ConfigError {
+    fn from(error: toml::ser::Error) -> Self {
+        Self::Serialize(error)
+    }
+}
+
+impl Config {
+    pub fn load() -> Result<Self, ConfigError> {
+        Self::load_from_path_with_env(config_path(), |key| env::var(key).ok())
+    }
+
+    pub fn load_from_path(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        Self::load_from_path_with_env(path, |key| env::var(key).ok())
+    }
+
+    pub fn load_from_path_with_env<F>(
+        path: impl AsRef<Path>,
+        mut env_value: F,
+    ) -> Result<Self, ConfigError>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        let path = path.as_ref();
+        let contents = match fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent)?;
+                    }
+                }
+                fs::write(path, DEFAULT_CONFIG)?;
+                DEFAULT_CONFIG.to_owned()
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        let mut config: Self = toml::from_str(&contents)?;
+        config.apply_environment(&mut env_value);
+        config.validate_retry_settings()?;
+        config.dsh.home = expand_home(config.dsh.home);
+        Ok(config)
+    }
+
+    fn apply_environment<F>(&mut self, env_value: &mut F)
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        if let Some(url) = env_value("DSH_URL") {
+            self.dsh.url = url;
+        }
+        if let Some(home) = env_value("DSH_HOME") {
+            self.dsh.home = PathBuf::from(home);
+        }
+    }
+
+    fn validate_retry_settings(&self) -> Result<(), ConfigError> {
+        if self.dsh.retry_max_attempts != crate::retry::MAX_RETRIES
+            || self.dsh.retry_step_secs != crate::retry::RETRY_STEP_SECS
+        {
+            return Err(ConfigError::UnsupportedRetrySettings {
+                max_attempts: self.dsh.retry_max_attempts,
+                step_secs: self.dsh.retry_step_secs,
+            });
+        }
+        Ok(())
+    }
+}
+
+pub fn config_path() -> PathBuf {
+    if let Some(config_home) = env::var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(config_home).join("dsh-glance/config.toml");
+    }
+
+    match env::var_os("HOME") {
+        Some(home) => PathBuf::from(home).join(".config/dsh-glance/config.toml"),
+        None => PathBuf::from(".config/dsh-glance/config.toml"),
+    }
+}
+
+pub fn save_widget_position(
+    path: impl AsRef<Path>,
+    pos_x: i32,
+    pos_y: i32,
+) -> Result<(), ConfigError> {
+    let path = path.as_ref();
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    let mut document: toml::Value = toml::from_str(&contents)?;
+    let root = document
+        .as_table_mut()
+        .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
+    let widget = root
+        .entry("widget")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+    let widget = widget
+        .as_table_mut()
+        .ok_or(ConfigError::InvalidDocument("widget must be a table"))?;
+    widget.insert("pos_x".to_owned(), toml::Value::Integer(i64::from(pos_x)));
+    widget.insert("pos_y".to_owned(), toml::Value::Integer(i64::from(pos_y)));
+
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    fs::write(path, toml::to_string_pretty(&document)?)?;
+    Ok(())
+}
+
+fn expand_home(path: PathBuf) -> PathBuf {
+    let path_string = path.to_string_lossy();
+    if path_string == "~" {
+        return env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("~"));
+    }
+    if let Some(relative) = path_string.strip_prefix("~/") {
+        return env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(relative))
+            .unwrap_or(path);
+    }
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{save_widget_position, Config};
+    use std::collections::HashMap;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_file() -> PathBuf {
+        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir()
+            .join(format!("dsh-glance-config-{}-{id}", std::process::id()))
+            .join("config.toml")
+    }
+
+    #[test]
+    fn environment_overrides_config_and_missing_file_gets_defaults() {
+        let path = temp_file();
+        let values = HashMap::from([
+            ("DSH_URL".to_owned(), "https://example.test".to_owned()),
+            ("DSH_HOME".to_owned(), "/tmp/custom-dsh".to_owned()),
+        ]);
+
+        let config = Config::load_from_path_with_env(&path, |key| values.get(key).cloned())
+            .expect("load default config with overrides");
+
+        assert_eq!(config.dsh.url, "https://example.test");
+        assert_eq!(config.dsh.home, PathBuf::from("/tmp/custom-dsh"));
+        assert!(fs::read_to_string(&path)
+            .expect("default config file exists")
+            .contains("# -1 aligns to the lower-right corner"));
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn coordinate_writeback_preserves_other_fields() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(
+            &path,
+            "[dsh]\nurl = \"http://localhost:3080\"\ncustom = \"keep me\"\n\n[widget]\nenabled = false\nsize = 64\npos_x = 10\npos_y = 20\n",
+        )
+        .expect("write fixture config");
+
+        save_widget_position(&path, 135, 246).expect("persist widget position");
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read updated config"))
+                .expect("parse updated config");
+
+        assert_eq!(document["dsh"]["custom"].as_str(), Some("keep me"));
+        assert_eq!(
+            document["dsh"]["url"].as_str(),
+            Some("http://localhost:3080")
+        );
+        assert_eq!(document["widget"]["enabled"].as_bool(), Some(false));
+        assert_eq!(document["widget"]["size"].as_integer(), Some(64));
+        assert_eq!(document["widget"]["pos_x"].as_integer(), Some(135));
+        assert_eq!(document["widget"]["pos_y"].as_integer(), Some(246));
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+}

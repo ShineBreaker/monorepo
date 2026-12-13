@@ -1,3 +1,7 @@
+pub mod config;
+pub mod registry;
+pub mod retry;
+
 use gtk4::prelude::*;
 
 fn main() {
