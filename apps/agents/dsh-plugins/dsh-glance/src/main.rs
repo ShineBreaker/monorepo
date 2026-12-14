@@ -5,7 +5,7 @@ pub mod dsh_client;
 pub mod logging;
 pub mod retry;
 
-use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, CredentialPaths, SessionEvent};
+use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent};
 use gtk4::prelude::*;
 use std::ffi::OsString;
 use std::sync::OnceLock;
@@ -140,7 +140,6 @@ fn start_bridge() -> async_channel::Receiver<BridgeEvent> {
                 .expect("the tokio runtime builds");
             runtime.block_on(dsh_client::run_bridge(
                 configured_base,
-                CredentialPaths::default(),
                 events,
                 command_receiver,
             ));

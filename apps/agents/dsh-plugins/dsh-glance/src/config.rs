@@ -137,17 +137,23 @@ impl Default for WidgetConfig {
 #[derive(Debug)]
 pub enum ConfigError {
     Io(io::Error),
+    /// 既没有可用的 `XDG_CONFIG_HOME` 也没有可用的 `HOME`，配置无处安放。
+    NoConfigDir(crate::auth::AuthError),
     Parse(toml::de::Error),
     Serialize(toml::ser::Error),
     InvalidDocument(&'static str),
     InvalidUrl(crate::auth::AuthError),
-    UnsupportedRetrySettings { max_attempts: usize, step_secs: u64 },
+    UnsupportedRetrySettings {
+        max_attempts: usize,
+        step_secs: u64,
+    },
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(formatter, "configuration I/O error: {error}"),
+            Self::NoConfigDir(error) => write!(formatter, "{error}"),
             Self::Parse(error) => write!(formatter, "invalid configuration: {error}"),
             Self::Serialize(error) => write!(formatter, "cannot serialize configuration: {error}"),
             Self::InvalidDocument(message) => write!(formatter, "invalid configuration document: {message}"),
@@ -169,6 +175,7 @@ impl Error for ConfigError {
             Self::Parse(error) => Some(error),
             Self::Serialize(error) => Some(error),
             Self::InvalidUrl(error) => Some(error),
+            Self::NoConfigDir(error) => Some(error),
             Self::InvalidDocument(_) | Self::UnsupportedRetrySettings { .. } => None,
         }
     }
@@ -194,7 +201,7 @@ impl From<toml::ser::Error> for ConfigError {
 
 impl Config {
     pub fn load() -> Result<Self, ConfigError> {
-        Self::load_from_path_with_env(config_path(), |key| env::var(key).ok())
+        Self::load_from_path_with_env(config_path()?, |key| env::var(key).ok())
     }
 
     pub fn load_from_path(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
@@ -223,12 +230,28 @@ impl Config {
             Err(error) => return Err(error.into()),
         };
 
-        let mut config: Self = toml::from_str(&contents)?;
+        // 环境变量优先于文件：先把覆盖值写回原始文档，再反序列化，
+        // 这样文件里写坏的 `url` 不会在 env 生效之前就让加载失败。
+        let mut document: toml::Value = toml::from_str(&contents)?;
+        if let Some(url) = env_value("DSH_URL") {
+            let base = crate::auth::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
+            let root = document
+                .as_table_mut()
+                .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
+            let dsh = root
+                .entry("dsh")
+                .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+            dsh.as_table_mut()
+                .ok_or(ConfigError::InvalidDocument("dsh must be a table"))?
+                .insert("url".to_owned(), toml::Value::String(base.to_string()));
+        }
+        let mut config: Self = document.try_into()?;
         config.apply_environment(&mut env_value)?;
         config.validate_retry_settings()?;
+        // 空值或相对的 HOME 展开不了 `~`，保持字面量好过悄悄变成相对于当前目录的路径。
         let home_directory = env_value("HOME")
             .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(PathBuf::from));
+            .filter(|path| path.is_absolute());
         config.dsh.home = expand_home(config.dsh.home, home_directory);
         Ok(config)
     }
@@ -262,15 +285,11 @@ impl Config {
     }
 }
 
-pub fn config_path() -> PathBuf {
-    if let Some(config_home) = env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(config_home).join("dsh-glance/config.toml");
-    }
-
-    match env::var_os("HOME") {
-        Some(home) => PathBuf::from(home).join(".config/dsh-glance/config.toml"),
-        None => PathBuf::from(".config/dsh-glance/config.toml"),
-    }
+/// 应用配置目录（与凭据文件同一个目录）下的 `config.toml`。
+pub fn config_path() -> Result<PathBuf, ConfigError> {
+    crate::auth::config_dir()
+        .map(|dir| dir.join("config.toml"))
+        .map_err(ConfigError::NoConfigDir)
 }
 
 fn expand_home(path: PathBuf, home_directory: Option<PathBuf>) -> PathBuf {
@@ -371,6 +390,21 @@ mod tests {
     }
 
     #[test]
+    fn a_literal_home_is_not_expanded_against_an_unusable_home_variable() {
+        let path = temp_file();
+        for home in [Some(String::new()), Some("relative".to_owned()), None] {
+            let config = Config::load_from_path_with_env(&path, |key| match key {
+                "HOME" => home.clone(),
+                _ => None,
+            })
+            .expect("load default config");
+            assert_eq!(config.dsh.home, PathBuf::from("~/.dsh"), "{home:?}");
+        }
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
     fn dsh_url_from_the_file_gets_a_trailing_slash() {
         let path = temp_file();
         fs::create_dir_all(path.parent().expect("temporary config parent"))
@@ -381,6 +415,39 @@ mod tests {
         let config = Config::load_from_path_with_env(&path, |_| None).expect("load config");
 
         assert_eq!(config.dsh.url.as_str(), "http://10.0.0.7:8080/ui/");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn environment_url_wins_over_an_invalid_file_url() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[dsh]\nurl = \"not a url\"\n").expect("write fixture config");
+        let values = HashMap::from([("DSH_URL".to_owned(), "http://127.0.0.1:3080".to_owned())]);
+
+        let config = Config::load_from_path_with_env(&path, |key| values.get(key).cloned())
+            .expect("the environment variable must win before the file URL is parsed");
+
+        assert_eq!(config.dsh.url.as_str(), "http://127.0.0.1:3080/");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn an_invalid_file_url_without_an_override_is_reported() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[dsh]\nurl = \"not a url\"\n").expect("write fixture config");
+
+        let result = Config::load_from_path_with_env(&path, |_| None);
+
+        assert!(
+            matches!(result, Err(super::ConfigError::Parse(_))),
+            "{result:?}"
+        );
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

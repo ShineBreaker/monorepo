@@ -1,5 +1,5 @@
 use crate::auth::{self, LaunchUrl, SessionCookie};
-use crate::retry::{retry_with_reloaded_credentials, RetryFailure};
+use crate::retry::{connect_with_retries, RetryFailure};
 use async_channel::{Receiver, Sender};
 use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
@@ -17,6 +17,9 @@ use url::Url;
 
 /// Gateway 转发 Host 事件的内部逻辑流端点。
 const EVENTS_ENDPOINT: &str = "$events";
+
+/// WebSocket 升级可能被黑洞（TCP 接受却不回 101）；有上限才不会永远停在 Connecting。
+const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 由 `$events` 流归一化出的会话状态变化，供悬浮窗与提醒条消费。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -144,12 +147,13 @@ pub struct CredentialPaths {
     pub session: PathBuf,
 }
 
-impl Default for CredentialPaths {
-    fn default() -> Self {
-        Self {
-            launch_url: auth::launch_url_path(),
-            session: auth::session_path(),
-        }
+impl CredentialPaths {
+    /// 应用配置目录下的默认位置；没有可用的配置目录时与读不出凭据同样报告。
+    fn resolve() -> Result<Self, ConnectError> {
+        Ok(Self {
+            launch_url: auth::launch_url_path()?,
+            session: auth::session_path()?,
+        })
     }
 }
 
@@ -163,29 +167,50 @@ pub struct Credentials {
     session: Option<SessionCookie>,
 }
 
+/// 缺失的凭据等于尚未登录；其余错误原样上报。
+fn present<T>(result: Result<T, auth::AuthError>) -> Result<T, ConnectError> {
+    result.map_err(|error| match error {
+        auth::AuthError::NotFound(_) => ConnectError::Unauthorized,
+        error => ConnectError::Credentials(error),
+    })
+}
+
 impl Credentials {
-    /// 重新读取磁盘上的凭据。launch URL 只用于登录与续期，缺失不算错误。
-    pub fn load(paths: CredentialPaths, configured_base: Url) -> Result<Self, ConnectError> {
-        let launch_url = match auth::load_launch_url_from_path(&paths.launch_url) {
-            Ok(launch_url) => Some(launch_url),
-            Err(auth::AuthError::NotFound(_)) => None,
-            Err(error) => return Err(error.into()),
-        };
-        let session = match auth::load_session_from_path(&paths.session) {
-            Ok(cookie) => cookie.is_valid_at(SystemTime::now()).then_some(cookie),
-            Err(auth::AuthError::NotFound(_)) => None,
-            Err(error) => return Err(error.into()),
-        };
+    /// 重新读取磁盘上的凭据。两份凭据互不拖累：launch URL 读不出来时仍可用有效的会话
+    /// 直接连，会话文件损坏时仍可用 launch URL 重新登录；两份都不可用才失败。
+    fn load(paths: &CredentialPaths, configured_base: Url) -> Result<Self, ConnectError> {
+        let launch_url = present(auth::load_launch_url_from_path(&paths.launch_url));
+        // 最近一次粘贴的启动行最能代表 DSH 当前的地址（例如端口变了），其次是配置。
         let base = match &launch_url {
-            Some(launch_url) => launch_url.base_url().clone(),
-            None => configured_base,
+            Ok(launch_url) => launch_url.base_url().clone(),
+            Err(_) => configured_base,
         };
-        Ok(Self {
-            paths,
-            base,
-            launch_url,
-            session,
-        })
+        // 给别的 host:port 签发的 cookie 不会生效，也不能发出去；有 launch URL 就重新交换。
+        let session = present(auth::load_session_from_path(&paths.session))
+            .ok()
+            .filter(|cookie| cookie.is_valid_at(SystemTime::now()) && cookie.matches_base(&base));
+        match (launch_url, session) {
+            (Ok(launch_url), session) => Ok(Self {
+                paths: paths.clone(),
+                base,
+                launch_url: Some(launch_url),
+                session,
+            }),
+            // 启动行缺失或读不出来时，有效的会话仍能直接连。
+            (Err(error), Some(session)) => {
+                if !matches!(error, ConnectError::Unauthorized) {
+                    log::warn!("ignoring the saved launch URL: {error}");
+                }
+                Ok(Self {
+                    paths: paths.clone(),
+                    base,
+                    launch_url: None,
+                    session: Some(session),
+                })
+            }
+            // 两份都不可用：报出启动行为什么读不出来；它只是缺失就是尚未登录。
+            (Err(error), None) => Err(error),
+        }
     }
 }
 
@@ -205,14 +230,17 @@ pub async fn connect(credentials: &Credentials) -> Result<DshClient, ConnectErro
         }
     }
     let cookie = session.ok_or(ConnectError::Unauthorized)?;
-    let client = DshClient {
+    let mut client = DshClient {
         http,
         base: credentials.base.clone(),
         cookie,
+        snapshot: Vec::new(),
     };
-    client
-        .rpc::<Value>("session/list", json!({ "_request": {} }))
-        .await?;
+    // 健康检查同时留下快照：`$events` 不重放 `api-session/added`，重连后只能靠它恢复运行中会话。
+    client.snapshot = client
+        .rpc::<SessionList>("session/list", json!({ "_request": {} }))
+        .await?
+        .items;
     Ok(client)
 }
 
@@ -226,21 +254,33 @@ async fn exchange(
         .send()
         .await
         .map_err(|_| ConnectError::Unreachable)?;
-    let status = response.status().as_u16();
-    let set_cookie = response
-        .headers()
-        .get(reqwest::header::SET_COOKIE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    match (status, set_cookie) {
-        (303, Some(set_cookie)) => {
-            auth::parse_session_cookie(&set_cookie, SystemTime::now()).map_err(Into::into)
-        }
-        (401, _) => Err(ConnectError::Unauthorized),
-        (status, _) => Err(ConnectError::Protocol(format!(
+    match response.status().as_u16() {
+        // 反向代理可能先加自己的 Set-Cookie；逐个尝试，直到找到为这个地址签发的那个。
+        303 => session_cookie_from_headers(response.headers(), launch_url.base_url()),
+        401 => Err(ConnectError::Unauthorized),
+        status => Err(ConnectError::Protocol(format!(
             "login exchange returned HTTP {status}"
         ))),
     }
+}
+
+fn session_cookie_from_headers(
+    headers: &reqwest::header::HeaderMap,
+    base: &Url,
+) -> Result<SessionCookie, ConnectError> {
+    let now = SystemTime::now();
+    for value in headers.get_all(reqwest::header::SET_COOKIE) {
+        let Ok(value) = value.to_str() else {
+            continue;
+        };
+        // 另一个 authority 的 cookie 即使形状正确也不能收下：它不会被当前地址接受。
+        if let Ok(cookie) = auth::parse_session_cookie(value, now) {
+            if cookie.matches_base(base) {
+                return Ok(cookie);
+            }
+        }
+    }
+    Err(auth::AuthError::InvalidCookie.into())
 }
 
 fn http_client(base: &Url) -> reqwest::Client {
@@ -259,12 +299,43 @@ fn http_client(base: &Url) -> reqwest::Client {
     builder.build().expect("the reqwest configuration is valid")
 }
 
+/// `session/list` 的单项快照：`running` 与标题足以在重连后恢复 Working。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionListItem {
+    session_id: String,
+    #[serde(default)]
+    running: bool,
+    #[serde(default)]
+    projections: Option<SessionProjections>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct SessionProjections {
+    #[serde(default)]
+    values: Option<Value>,
+}
+
+impl SessionListItem {
+    fn title(&self) -> Option<&str> {
+        self.projections.as_ref()?.values.as_ref()?["title"].as_str()
+    }
+}
+
+#[derive(Deserialize)]
+struct SessionList {
+    #[serde(default)]
+    items: Vec<SessionListItem>,
+}
+
 /// 已通过健康检查的 DSH 客户端；可克隆，所有请求共用同一份会话 cookie。
 #[derive(Clone)]
 pub struct DshClient {
     http: reqwest::Client,
     base: Url,
     cookie: SessionCookie,
+    /// 连接时 `session/list` 的快照；`$events` 不重放历史，重连后靠它补回运行中的会话。
+    snapshot: Vec<SessionListItem>,
 }
 
 impl DshClient {
@@ -349,6 +420,9 @@ impl DshClient {
     }
 
     /// 订阅 `$events`，把归一化后的事件推入 `events`；连接中断时返回错误，由调用方重连。
+    ///
+    /// WebSocket 读取独立成一个任务：标题 RPC 仍按事件顺序在这里串行执行，但读循环持续
+    /// poll socket，tungstenite 才能及时自动回 Pong（DSH 每 2 秒 Ping，连续两次缺席即断开）。
     pub async fn subscribe(&self, events: &Sender<SessionEvent>) -> Result<(), ConnectError> {
         let mut request = mux_url(&self.base)
             .as_str()
@@ -357,22 +431,7 @@ impl DshClient {
         let cookie = HeaderValue::from_str(&self.cookie.header_value())
             .expect("the session cookie is a valid header value");
         request.headers_mut().insert("Cookie", cookie);
-        let (socket, _) = tokio_tungstenite::connect_async(request)
-            .await
-            .map_err(|error| match error {
-                tokio_tungstenite::tungstenite::Error::Http(response) => {
-                    match response.status().as_u16() {
-                        401 => ConnectError::Unauthorized,
-                        403 => ConnectError::Forbidden,
-                        status => ConnectError::Protocol(format!(
-                            "event stream upgrade returned HTTP {status}"
-                        )),
-                    }
-                }
-                _ => ConnectError::Unreachable,
-            })?;
-
-        let (mut sink, mut stream) = socket.split();
+        let (mut sink, stream) = connect_mux(request, WS_CONNECT_TIMEOUT).await?.split();
         let open = json!({
             "type": "open",
             "streamId": request_id("events"),
@@ -382,34 +441,30 @@ impl DshClient {
         sink.send(Message::text(open.to_string()))
             .await
             .map_err(|_| ConnectError::Disconnected)?;
+        drop(sink);
+
+        let (frames, frame_receiver) = async_channel::unbounded();
+        let _reader = AbortOnDrop(tokio::spawn(read_event_frames(stream, frames)));
+
+        // 先用连接时的 session/list 快照恢复状态，再接续实时事件，UI 看到的顺序与之一致。
         let mut tracker = SessionTracker::default();
+        for event in tracker.seed(&self.snapshot) {
+            if events.send(event).await.is_err() {
+                return Ok(());
+            }
+        }
         loop {
-            let text = match stream.next().await {
-                Some(Ok(Message::Text(text))) => text,
-                // Ping 由 tungstenite 自动应答。
-                Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => continue,
-                Some(Ok(_)) | None | Some(Err(_)) => return Err(ConnectError::Disconnected),
-            };
-            let value = match serde_json::from_str::<MuxFrame>(&text) {
-                Ok(MuxFrame::Item { value }) => value,
-                Ok(MuxFrame::Error { error }) => {
-                    return Err(ConnectError::Rejected {
-                        code: error.code,
-                        message: error.message,
-                    })
+            match frame_receiver.recv().await {
+                Ok(Ok(frame)) => {
+                    for event in tracker.ingest(&frame) {
+                        let event = self.with_fresh_title(event).await;
+                        if events.send(event).await.is_err() {
+                            return Ok(());
+                        }
+                    }
                 }
-                Ok(MuxFrame::End) => return Err(ConnectError::Disconnected),
-                // 未知帧型留给未来的 DSH 版本，忽略即可。
-                Err(_) => continue,
-            };
-            let Ok(frame) = serde_json::from_value::<EventsFrame>(value) else {
-                continue;
-            };
-            for event in tracker.ingest(&frame) {
-                let event = self.with_fresh_title(event).await;
-                if events.send(event).await.is_err() {
-                    return Ok(());
-                }
+                Ok(Err(error)) => return Err(error),
+                Err(_) => return Err(ConnectError::Disconnected),
             }
         }
     }
@@ -444,6 +499,75 @@ impl DshClient {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         }))
+    }
+}
+
+type MuxStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// 订阅结束时一并停掉读任务，避免留下仍收心跳的 socket。
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// 只读、只解析 WebSocket 帧；这里绝不等待 HTTP RPC，Ping/Pong 因此不会被标题查询饿死。
+async fn read_event_frames(
+    mut stream: futures_util::stream::SplitStream<MuxStream>,
+    frames: Sender<Result<EventsFrame, ConnectError>>,
+) {
+    loop {
+        let parsed = match stream.next().await {
+            Some(Ok(Message::Text(text))) => match serde_json::from_str::<MuxFrame>(&text) {
+                Ok(MuxFrame::Item { value }) => {
+                    match serde_json::from_value::<EventsFrame>(value) {
+                        Ok(frame) => Ok(frame),
+                        // 未知帧型留给未来的 DSH 版本，忽略即可。
+                        Err(_) => continue,
+                    }
+                }
+                Ok(MuxFrame::Error { error }) => Err(ConnectError::Rejected {
+                    code: error.code,
+                    message: error.message,
+                }),
+                Ok(MuxFrame::End) => Err(ConnectError::Disconnected),
+                Err(_) => continue,
+            },
+            // tungstenite 自动回 Pong，但必须在读循环里持续 poll 才会发生。
+            Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => continue,
+            Some(Ok(_)) | None | Some(Err(_)) => Err(ConnectError::Disconnected),
+        };
+        let terminal = parsed.is_err();
+        if frames.send(parsed).await.is_err() || terminal {
+            return;
+        }
+    }
+}
+
+async fn connect_mux(
+    request: tokio_tungstenite::tungstenite::handshake::client::Request,
+    timeout: Duration,
+) -> Result<MuxStream, ConnectError> {
+    match tokio::time::timeout(timeout, tokio_tungstenite::connect_async(request)).await {
+        Ok(Ok((socket, _response))) => Ok(socket),
+        Ok(Err(error)) => Err(map_websocket_error(error)),
+        Err(_) => Err(ConnectError::Unreachable),
+    }
+}
+
+fn map_websocket_error(error: tokio_tungstenite::tungstenite::Error) -> ConnectError {
+    match error {
+        tokio_tungstenite::tungstenite::Error::Http(response) => match response.status().as_u16() {
+            401 => ConnectError::Unauthorized,
+            403 => ConnectError::Forbidden,
+            status => {
+                ConnectError::Protocol(format!("event stream upgrade returned HTTP {status}"))
+            }
+        },
+        _ => ConnectError::Unreachable,
     }
 }
 
@@ -572,6 +696,22 @@ struct SessionTracker {
 }
 
 impl SessionTracker {
+    /// 用 `session/list` 快照补齐状态：运行中的会话要重新报告 Working，否则重连后的
+    /// `status(false)` 会被当作无关事件，Done 永远不来。
+    fn seed(&mut self, sessions: &[SessionListItem]) -> Vec<SessionEvent> {
+        let mut events = Vec::new();
+        for session in sessions {
+            if let Some(title) = session.title() {
+                self.titles
+                    .insert(session.session_id.clone(), title.to_owned());
+            }
+            if session.running && self.working.insert(session.session_id.clone()) {
+                events.push(self.working_event(&session.session_id));
+            }
+        }
+        events
+    }
+
     fn ingest(&mut self, frame: &EventsFrame) -> Vec<SessionEvent> {
         match frame {
             EventsFrame::Ready => Vec::new(),
@@ -717,30 +857,28 @@ pub enum BridgeCommand {
 /// 重新开始。命令通道关闭（应用退出）即返回。
 pub async fn run_bridge(
     configured_base: Url,
-    paths: CredentialPaths,
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
 ) {
-    run_bridge_with_sleep(configured_base, paths, events, commands, std::thread::sleep).await
+    run_bridge_with_wait(configured_base, None, events, commands, |delay| {
+        tokio::time::sleep(delay)
+    })
+    .await
 }
 
-async fn run_bridge_with_sleep(
+/// `paths` 为 `None` 时每次重新解析应用配置目录下的默认位置。
+async fn run_bridge_with_wait<S, SleepFuture>(
     configured_base: Url,
-    paths: CredentialPaths,
+    paths: Option<&CredentialPaths>,
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
-    sleep: impl Fn(Duration) + Send + Sync + 'static,
-) {
-    let sleep = std::sync::Arc::new(sleep);
+    sleep: S,
+) where
+    S: Fn(Duration) -> SleepFuture + Send + Sync + 'static,
+    SleepFuture: std::future::Future<Output = ()> + Send + 'static,
+{
     loop {
-        let client = match connect_with_retries(
-            configured_base.clone(),
-            paths.clone(),
-            &events,
-            sleep.clone(),
-        )
-        .await
-        {
+        let client = match establish_connection(&configured_base, paths, &events, &sleep).await {
             Ok(client) => client,
             Err(error) => {
                 log::warn!("giving up on dsh web for now: {error}");
@@ -765,36 +903,76 @@ async fn run_bridge_with_sleep(
 }
 
 /// 初次立即尝试；失败后进入 5 次线性退避，每次重试前重新读取磁盘上的凭据。
-async fn connect_with_retries(
-    configured_base: Url,
-    paths: CredentialPaths,
+async fn establish_connection<S, SleepFuture>(
+    configured_base: &Url,
+    paths: Option<&CredentialPaths>,
     events: &Sender<BridgeEvent>,
-    sleep: std::sync::Arc<dyn Fn(Duration) + Send + Sync>,
-) -> Result<DshClient, ConnectError> {
+    sleep: &S,
+) -> Result<DshClient, ConnectError>
+where
+    S: Fn(Duration) -> SleepFuture + Send + Sync,
+    SleepFuture: std::future::Future<Output = ()> + Send,
+{
     let _ = events
         .send(BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 }))
         .await;
-    let events = events.clone();
-    tokio::task::spawn_blocking(move || {
-        let runtime = tokio::runtime::Handle::current();
-        let load = || Credentials::load(paths.clone(), configured_base.clone());
-        let establish = |credentials| runtime.block_on(connect(&credentials));
-        let mut attempt = 0;
-        load().and_then(establish).or_else(|first| {
-            log::info!("dsh web is not reachable yet: {first}");
-            retry_with_reloaded_credentials(load, establish, |delay| {
-                attempt += 1;
-                let _ =
-                    events.send_blocking(BridgeEvent::Status(BridgeStatus::Connecting { attempt }));
-                sleep(delay);
-            })
-            .map_err(|failure| match failure {
-                RetryFailure::CredentialLoad(error) | RetryFailure::Connection(error) => error,
-            })
-        })
-    })
+    let mut attempt = 0;
+    let wait = |delay: Duration| {
+        attempt += 1;
+        let number = attempt;
+        let events = events.clone();
+        let sleeping = sleep(delay);
+        async move {
+            let _ = events
+                .send(BridgeEvent::Status(BridgeStatus::Connecting {
+                    attempt: number,
+                }))
+                .await;
+            sleeping.await;
+        }
+    };
+    let reload = || {
+        // 配置目录不可用与读不出凭据同样进入重试，并如实报告原因。
+        match paths {
+            Some(paths) => Ok(paths.clone()),
+            None => CredentialPaths::resolve(),
+        }
+        .and_then(|paths| Credentials::load(&paths, configured_base.clone()))
+    };
+    connect_with_retries(
+        reload,
+        |credentials| async move { connect(&credentials).await },
+        wait,
+    )
     .await
-    .unwrap_or(Err(ConnectError::Unreachable))
+    .map_err(|failure| {
+        log::info!("dsh web is not reachable yet: {failure}");
+        match failure {
+            RetryFailure::CredentialLoad(error) | RetryFailure::Connection(error) => error,
+        }
+    })
+}
+
+#[cfg(all(test, unix))]
+async fn run_bridge_with_sleep(
+    configured_base: Url,
+    paths: CredentialPaths,
+    events: Sender<BridgeEvent>,
+    commands: Receiver<BridgeCommand>,
+    sleep: impl Fn(Duration) + Send + Sync + 'static,
+) {
+    let sleep = std::sync::Arc::new(sleep);
+    run_bridge_with_wait(
+        configured_base,
+        Some(&paths),
+        events,
+        commands,
+        move |delay| {
+            let sleep = sleep.clone();
+            async move { sleep(delay) }
+        },
+    )
+    .await
 }
 
 /// 失败后只有「立即重试」能重新开始，期间收到的其他命令如实回执。
@@ -888,20 +1066,33 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
     use tokio::sync::Mutex as AsyncMutex;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     use tokio_tungstenite::tungstenite::Message;
 
     /// 真实 dsh web 的最小替身：启动行登录交换、`session/*` RPC 与 `$events` 流。
     struct MockDsh {
         base: url::Url,
         state: Arc<MockState>,
-        frames: UnboundedSender<Value>,
+        frames: UnboundedSender<MockPush>,
+    }
+
+    /// mock 推向事件流的东西：业务帧，或一条模拟 DSH 的 WebSocket Ping。
+    enum MockPush {
+        Item(Value),
+        Ping,
     }
 
     struct MockState {
         launch_token: Mutex<String>,
+        /// 与真实 DSH 一样，按本实例的 host:port 给会话 cookie 命名。
+        cookie_name: String,
         valid_cookies: Mutex<HashSet<String>>,
         calls: Mutex<Vec<(String, Value)>>,
-        frames: AsyncMutex<UnboundedReceiver<Value>>,
+        frames: AsyncMutex<UnboundedReceiver<MockPush>>,
+        sessions: Mutex<Vec<Value>>,
+        projections_delay: Mutex<Duration>,
+        proxy_login_cookie: std::sync::atomic::AtomicBool,
+        pongs: AtomicUsize,
     }
 
     impl MockDsh {
@@ -932,7 +1123,33 @@ mod tests {
         }
 
         fn push(&self, value: Value) {
-            self.frames.send(value).expect("the mock stream is alive");
+            self.frames
+                .send(MockPush::Item(value))
+                .expect("the mock stream is alive");
+        }
+
+        fn ping(&self) {
+            self.frames
+                .send(MockPush::Ping)
+                .expect("the mock stream is alive");
+        }
+
+        /// `session/list` 返回的快照项。
+        fn set_sessions(&self, sessions: Vec<Value>) {
+            *self.state.sessions.lock().unwrap() = sessions;
+        }
+
+        fn set_projections_delay(&self, delay: Duration) {
+            *self.state.projections_delay.lock().unwrap() = delay;
+        }
+
+        /// 让反向代理在 DSH 的 `Set-Cookie` 之前插一个形状正确、却为别的 authority 签发的 cookie。
+        fn enable_proxy_login_cookie(&self) {
+            self.state.proxy_login_cookie.store(true, Ordering::SeqCst);
+        }
+
+        fn pongs(&self) -> usize {
+            self.state.pongs.load(Ordering::SeqCst)
         }
     }
 
@@ -942,9 +1159,14 @@ mod tests {
         let (frames, receiver) = unbounded_channel();
         let state = Arc::new(MockState {
             launch_token: Mutex::new("token-a".to_owned()),
+            cookie_name: crate::auth::session_cookie_name(&base),
             valid_cookies: Mutex::new(HashSet::new()),
             calls: Mutex::new(Vec::new()),
             frames: AsyncMutex::new(receiver),
+            sessions: Mutex::new(Vec::new()),
+            projections_delay: Mutex::new(Duration::ZERO),
+            proxy_login_cookie: std::sync::atomic::AtomicBool::new(false),
+            pongs: AtomicUsize::new(0),
         });
         tokio::spawn(serve(listener, state.clone()));
         MockDsh {
@@ -1034,7 +1256,8 @@ mod tests {
                 &cookie,
                 header("content-type"),
                 &body,
-            );
+            )
+            .await;
             if stream.write_all(response.as_bytes()).await.is_err() {
                 return;
             }
@@ -1067,15 +1290,23 @@ mod tests {
             tokio::select! {
                 frame = frames.recv() => match frame {
                     // 推入 null 表示 DSH 侧关闭了事件流。
-                    Some(Value::Null) => return,
-                    Some(value) => {
+                    Some(MockPush::Item(Value::Null)) => return,
+                    Some(MockPush::Item(value)) => {
                         if writer.send(item(value)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Some(MockPush::Ping) => {
+                        if writer.send(Message::Ping(Vec::new().into())).await.is_err() {
                             return;
                         }
                     }
                     None => return,
                 },
                 message = reader.next() => match message {
+                    Some(Ok(Message::Pong(_))) => {
+                        state.pongs.fetch_add(1, Ordering::SeqCst);
+                    }
                     Some(Ok(Message::Ping(_))) => {}
                     Some(Ok(_)) | None | Some(Err(_)) => return,
                 },
@@ -1096,7 +1327,7 @@ mod tests {
         response
     }
 
-    fn respond(
+    async fn respond(
         state: &MockState,
         method: &str,
         target: &str,
@@ -1111,19 +1342,22 @@ mod tests {
                 .find_map(|pair| pair.strip_prefix("token="));
             if method == "GET" && token == Some(state.launch_token.lock().unwrap().as_str()) {
                 let issued = format!(
-                    "dsh-auth-{}=v1.{}.sig",
-                    "A".repeat(43),
+                    "{}=v1.{}.sig",
+                    state.cookie_name,
                     state.valid_cookies.lock().unwrap().len()
                 );
                 state.valid_cookies.lock().unwrap().insert(issued.clone());
                 let set_cookie =
                     format!("{issued}; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict");
-                return http_response(
-                    303,
-                    "See Other",
-                    &[("location", "./"), ("set-cookie", &set_cookie)],
-                    "",
-                );
+                let mut headers: Vec<(&str, &str)> = vec![("location", "./")];
+                if state.proxy_login_cookie.load(Ordering::SeqCst) {
+                    headers.push((
+                        "set-cookie",
+                        "dsh-auth-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=v1.a.sig; Max-Age=60; Path=/",
+                    ));
+                }
+                headers.push(("set-cookie", &set_cookie));
+                return http_response(303, "See Other", &headers, "");
             }
             return http_response(
                 401,
@@ -1177,14 +1411,23 @@ mod tests {
             }));
         }
         match endpoint {
-            "session/list" => reply(json!({ "ok": true, "value": { "items": [] } })),
+            "session/list" => reply(json!({
+                "ok": true,
+                "value": { "items": state.sessions.lock().unwrap().clone() },
+            })),
             "session/create" => reply(
                 json!({ "ok": true, "value": { "sessionId": "session-mock", "agentPreset": "standard" } }),
             ),
-            "session/projections" => reply(json!({
-                "ok": true,
-                "value": { "kind": "sequenced", "asOfSeq": 3, "values": { "title": "最新标题" } },
-            })),
+            "session/projections" => {
+                let delay = *state.projections_delay.lock().unwrap();
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                reply(json!({
+                    "ok": true,
+                    "value": { "kind": "sequenced", "asOfSeq": 3, "values": { "title": "最新标题" } },
+                }))
+            }
             "session/prompt" => reply(json!({ "ok": true, "value": { "accepted": true } })),
             _ => http_response(404, "Not Found", &[], "not found"),
         }
@@ -1228,7 +1471,7 @@ mod tests {
         mock: &MockDsh,
         paths: CredentialPaths,
     ) -> Result<super::DshClient, ConnectError> {
-        connect(&Credentials::load(paths, mock.base.clone())?).await
+        connect(&Credentials::load(&paths, mock.base.clone())?).await
     }
 
     async fn next_event(receiver: &async_channel::Receiver<SessionEvent>) -> Option<SessionEvent> {
@@ -1414,13 +1657,147 @@ mod tests {
         let dead = url::Url::parse("http://127.0.0.1:9/").unwrap();
         let orphan = TempDir::new();
         let cookie = crate::auth::parse_session_cookie(
-            &format!("dsh-auth-{}=v1.a.sig; Max-Age=60", "A".repeat(43)),
+            &format!(
+                "{}=v1.a.sig; Max-Age=60",
+                crate::auth::session_cookie_name(&dead)
+            ),
             std::time::SystemTime::now(),
         )
         .unwrap();
         crate::auth::save_session_to_path(&orphan.paths().session, &cookie).unwrap();
-        let result = connect(&Credentials::load(orphan.paths(), dead).unwrap()).await;
+        let result = connect(&Credentials::load(&orphan.paths(), dead).unwrap()).await;
         assert!(matches!(result, Err(ConnectError::Unreachable)));
+    }
+
+    #[tokio::test]
+    async fn login_exchange_skips_cookies_minted_for_another_authority() {
+        let mock = spawn_mock().await;
+        mock.enable_proxy_login_cookie();
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+
+        connect_to(&mock, dir.paths())
+            .await
+            .expect("only the cookie minted for this host:port is accepted");
+    }
+
+    /// 会话文件损坏不该挡住重新登录：启动行仍然有效就能换到新会话。
+    #[tokio::test]
+    async fn a_corrupt_session_file_does_not_block_a_fresh_login() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let session = dir.0.join("session");
+        std::fs::write(&session, "{ not a cookie\n").unwrap();
+        std::fs::set_permissions(&session, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        connect_to(&mock, dir.paths())
+            .await
+            .expect("the launch URL replaces the corrupt session");
+        crate::auth::load_session_from_path(&session)
+            .expect("the session file now holds the freshly issued cookie");
+    }
+
+    /// 启动行文件读不出来时，已保存的会话 cookie 仍能直接连上（DSH 重启后的常态）。
+    #[tokio::test]
+    async fn an_unreadable_launch_url_does_not_block_a_saved_session() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        connect_to(&mock, dir.paths()).await.unwrap();
+        // DSH 重启后启动行已过期，而启动行文件又被改坏了。
+        mock.rotate_launch_token("token-b");
+        std::fs::write(dir.0.join("launch-url"), "not a url\n").unwrap();
+
+        connect(&Credentials::load(&dir.paths(), mock.base.clone()).unwrap())
+            .await
+            .expect("the saved session still works without the launch URL");
+    }
+
+    /// 给别的 host:port 签发的会话不会被发出去；没有启动行可换新会话时如实报告尚未登录。
+    #[tokio::test]
+    async fn a_session_minted_for_another_authority_is_never_sent() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        connect_to(&mock, dir.paths()).await.unwrap();
+        std::fs::remove_file(dir.0.join("launch-url")).unwrap();
+        let elsewhere = url::Url::parse("http://127.0.0.1:9/").unwrap();
+
+        // 配置指向另一个端口：对这个地址而言没有可用凭据，旧 cookie 不会被发出去。
+        match Credentials::load(&dir.paths(), elsewhere) {
+            Err(ConnectError::Unauthorized) => {}
+            Err(error) => panic!("unexpected failure: {error}"),
+            Ok(_) => panic!("a cookie minted for another authority must not load"),
+        }
+
+        // 指回原来的地址时，同一份会话照常可用。
+        let credentials = Credentials::load(&dir.paths(), mock.base.clone()).unwrap();
+        assert!(credentials.session.is_some());
+        connect(&credentials)
+            .await
+            .expect("the saved session still answers for its own authority");
+
+        // 启动行换成另一个地址：为旧地址签发的会话被丢弃，换成新地址签发的。
+        let moved = spawn_mock().await;
+        dir.write_launch_url(&moved, &moved.launch_token());
+        let credentials = Credentials::load(&dir.paths(), mock.base.clone()).unwrap();
+        assert_eq!(credentials.base, moved.base);
+        assert!(
+            credentials.session.is_none(),
+            "a cookie for another authority is dropped before it can be sent"
+        );
+        connect(&credentials)
+            .await
+            .expect("a fresh cookie is minted for the new address");
+        assert_eq!(
+            std::fs::read_dir(&dir.0).unwrap().count(),
+            2,
+            "launch URL and the replaced session, nothing else"
+        );
+    }
+
+    /// 两份凭据都不可用时，报出用户能处理的那一个原因。
+    #[tokio::test]
+    async fn two_unusable_credentials_report_why_the_launch_url_failed() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        // 其他用户可读的启动行不能当凭据用，此时也没有会话。
+        std::fs::set_permissions(
+            dir.0.join("launch-url"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+
+        match connect_to(&mock, dir.paths()).await {
+            Err(ConnectError::Credentials(error)) => assert!(
+                matches!(error, crate::auth::AuthError::UnsafePermissions(_)),
+                "{error}"
+            ),
+            Err(error) => panic!("unexpected failure: {error}"),
+            Ok(_) => panic!("an unsafe launch URL must not be used as a credential"),
+        }
+    }
+
+    #[tokio::test]
+    async fn mux_upgrade_gives_up_after_the_connect_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let holder = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            // 接受 TCP 但永不应答 HTTP 升级：只有客户端超时能结束等待。
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        let target = format!("ws://{address}/api/remote.mux");
+        let request = target.as_str().into_client_request().unwrap();
+
+        let started = tokio::time::Instant::now();
+        let result = super::connect_mux(request, Duration::from_millis(200)).await;
+
+        assert!(matches!(result, Err(ConnectError::Unreachable)));
+        assert!(started.elapsed() >= Duration::from_millis(150));
+        holder.abort();
     }
 
     #[tokio::test]
@@ -1509,6 +1886,94 @@ mod tests {
         let _ = task.await.unwrap();
     }
 
+    #[tokio::test]
+    async fn subscribe_seeds_running_sessions_from_the_session_list_snapshot() {
+        let mock = spawn_mock().await;
+        mock.set_sessions(vec![json!({
+            "sessionId": "session-running",
+            "running": true,
+            "projections": { "values": { "title": "重连前的会话" } },
+        })]);
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let client = connect_to(&mock, dir.paths()).await.unwrap();
+        let (sender, receiver) = async_channel::unbounded();
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe(&sender).await }
+        });
+
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Working {
+                session_id: "session-running".into(),
+                title: Some("重连前的会话".into()),
+            })
+        );
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-running", false] }));
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::Done {
+                session_id: "session-running".into(),
+                title: Some("最新标题".into()),
+            })
+        );
+
+        drop(receiver);
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-running", true] }));
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn subscribe_answers_heartbeats_while_a_title_rpc_is_in_flight() {
+        let mock = spawn_mock().await;
+        mock.set_projections_delay(Duration::from_millis(750));
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let client = connect_to(&mock, dir.paths()).await.unwrap();
+        let (sender, receiver) = async_channel::unbounded();
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe(&sender).await }
+        });
+
+        mock.push(json!({ "type": "waterfall", "event": "approval/request", "eventId": "e", "agentId": "session-mock", "request": { "toolName": "Bash" } }));
+        // 等标题 RPC 真正发出，再让服务端 Ping：读循环若被标题查询占住，Pong 就回不来。
+        let rpc_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !mock
+            .calls()
+            .iter()
+            .any(|(endpoint, _)| endpoint == "session/projections")
+        {
+            assert!(
+                tokio::time::Instant::now() < rpc_deadline,
+                "the title RPC never started"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        mock.ping();
+        let pong_deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        while mock.pongs() == 0 {
+            assert!(
+                tokio::time::Instant::now() < pong_deadline,
+                "the client must answer Ping while a title RPC is pending"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert_eq!(
+            next_event(&receiver).await,
+            Some(SessionEvent::NeedsInput {
+                session_id: "session-mock".into(),
+                title: Some("最新标题".into()),
+                summary: "Bash".into(),
+            })
+        );
+        drop(receiver);
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-mock", true] }));
+        let _ = task.await.unwrap();
+    }
+
     /// 对真实 dsh web 的往返验证：`DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含启动行的 0600 文件> cargo test real_dsh_web -- --ignored --nocapture`
     #[tokio::test]
     #[ignore]
@@ -1520,7 +1985,7 @@ mod tests {
         let dir = TempDir::new();
         std::fs::copy(&path, dir.0.join("launch-url")).unwrap();
         let mock_base = url::Url::parse("http://127.0.0.1:9/").unwrap();
-        let client = connect(&Credentials::load(dir.paths(), mock_base).unwrap())
+        let client = connect(&Credentials::load(&dir.paths(), mock_base).unwrap())
             .await
             .unwrap();
         assert!(dir.0.join("session").is_file());
@@ -1641,7 +2106,10 @@ mod tests {
         let dir = TempDir::new();
         // 只有会话 cookie：每次尝试都会真的去连一个没人监听的端口。
         let cookie = crate::auth::parse_session_cookie(
-            &format!("dsh-auth-{}=v1.a.sig; Max-Age=60", "A".repeat(43)),
+            &format!(
+                "{}=v1.a.sig; Max-Age=60",
+                crate::auth::session_cookie_name(&dead)
+            ),
             std::time::SystemTime::now(),
         )
         .unwrap();
@@ -1724,6 +2192,55 @@ mod tests {
         expect_connecting_then_connected(&receiver).await;
         mock.push(Value::Null);
         expect_connecting_then_connected(&receiver).await;
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn bridge_reconnect_reseeds_running_sessions_from_the_snapshot() {
+        let mock = spawn_mock().await;
+        mock.set_sessions(vec![json!({
+            "sessionId": "session-running",
+            "running": true,
+            "projections": { "values": { "title": "运行中的会话" } },
+        })]);
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            |_| {},
+        ));
+
+        expect_connecting_then_connected(&receiver).await;
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Session(SessionEvent::Working { session_id, title })
+                if session_id == "session-running" && title.as_deref() == Some("运行中的会话")
+        ));
+
+        // 事件流断开后重连：快照里的 running 会话必须重新报 Working，停止时才有 Done。
+        mock.push(Value::Null);
+        expect_connecting_then_connected(&receiver).await;
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Session(SessionEvent::Working { session_id, .. })
+                if session_id == "session-running"
+        ));
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-running", false] }));
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Session(SessionEvent::Done { session_id, .. })
+                if session_id == "session-running"
+        ));
+
         drop(commands);
         tokio::time::timeout(Duration::from_secs(5), bridge)
             .await

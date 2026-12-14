@@ -1,5 +1,8 @@
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -10,7 +13,7 @@ use url::Url;
 /// 登录 URL 与会话 cookie 都远小于此值，超限即视为异常文件。
 const PRIVATE_FILE_LIMIT: u64 = 8192;
 const COOKIE_PREFIX: &str = "dsh-auth-";
-/// `dsh-auth-` 之后是 authority 的 SHA-256 的无填充 base64url。
+/// `dsh-auth-` 之后是 authority 的 SHA-256 的无填充 base64url，恰好 43 个字符。
 const COOKIE_NAME_BODY_LENGTH: usize = 43;
 const STARTUP_LINE_PREFIX: &str = "dsh web:";
 
@@ -74,6 +77,12 @@ impl SessionCookie {
             .checked_add(Duration::from_secs(self.expires_at))
             .is_some_and(|expires| now < expires)
     }
+
+    /// 这个 cookie 是否为 `base` 的 authority 签发；DSH 按 `host:port` 区分会话，
+    /// 给别的地址签发的 cookie 既不会生效，也不该被发出去。
+    pub fn matches_base(&self, base: &Url) -> bool {
+        self.name == session_cookie_name(base)
+    }
 }
 
 impl fmt::Debug for SessionCookie {
@@ -90,10 +99,17 @@ impl fmt::Debug for SessionCookie {
 #[derive(Debug)]
 pub enum AuthError {
     NotFound(PathBuf),
-    Io { path: PathBuf, source: io::Error },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
     UnsafePermissions(PathBuf),
     WrongOwner(PathBuf),
     TooLarge(PathBuf),
+    /// 凭据位置上不是普通文件（目录、命名管道、设备等）。
+    NotRegularFile(PathBuf),
+    /// 既没有可用的 `XDG_CONFIG_HOME` 也没有可用的 `HOME`。
+    NoConfigDir,
     InvalidContent,
     InvalidUrl,
     InvalidSession,
@@ -131,6 +147,14 @@ impl fmt::Display for AuthError {
                 "DSH credential file is too large: {}",
                 path.display()
             ),
+            Self::NotRegularFile(path) => write!(
+                formatter,
+                "DSH credential location is not a regular file: {}",
+                path.display()
+            ),
+            Self::NoConfigDir => formatter.write_str(
+                "neither XDG_CONFIG_HOME nor HOME names an absolute directory for DSH credentials",
+            ),
             Self::InvalidContent => {
                 formatter.write_str("DSH launch URL file must contain exactly one URL")
             }
@@ -159,6 +183,8 @@ impl Error for AuthError {
             | Self::UnsafePermissions(_)
             | Self::WrongOwner(_)
             | Self::TooLarge(_)
+            | Self::NotRegularFile(_)
+            | Self::NoConfigDir
             | Self::InvalidContent
             | Self::InvalidUrl
             | Self::InvalidSession
@@ -167,16 +193,57 @@ impl Error for AuthError {
     }
 }
 
-pub fn launch_url_path() -> PathBuf {
-    config_dir().join("launch-url")
+pub fn launch_url_path() -> Result<PathBuf, AuthError> {
+    Ok(config_dir()?.join("launch-url"))
 }
 
-pub fn session_path() -> PathBuf {
-    config_dir().join("session")
+pub fn session_path() -> Result<PathBuf, AuthError> {
+    Ok(config_dir()?.join("session"))
+}
+
+/// 应用配置目录：`$XDG_CONFIG_HOME/dsh-glance`，未设置时是 `~/.config/dsh-glance`。
+/// 空值或相对路径都算没有可用的配置目录：凭据不能落在随当前目录漂移的位置。
+pub fn config_dir() -> Result<PathBuf, AuthError> {
+    config_dir_from(
+        std::env::var_os("XDG_CONFIG_HOME"),
+        std::env::var_os("HOME"),
+    )
+}
+
+fn config_dir_from(
+    config_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Result<PathBuf, AuthError> {
+    absolute_dir(config_home)
+        .or_else(|| absolute_dir(home).map(|home| home.join(".config")))
+        .ok_or(AuthError::NoConfigDir)
+        .map(|config_home| config_home.join("dsh-glance"))
+}
+
+fn absolute_dir(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
+/// DSH 给会话 cookie 取的名字：`dsh-auth-` 加 authority 的 SHA-256 无填充 base64url。
+/// authority 与 DSH 的 `requestAudience` 一致，取自请求的 `Host` 头；
+/// HTTPS 下带协议（origin），HTTP 下只有主机名加非默认端口。
+pub fn session_cookie_name(base: &Url) -> String {
+    let mut authority = String::from(base.host_str().unwrap_or_default());
+    if let Some(port) = base.port() {
+        authority.push(':');
+        authority.push_str(&port.to_string());
+    }
+    if base.scheme() == "https" {
+        authority = format!("https://{authority}");
+    }
+    format!(
+        "{COOKIE_PREFIX}{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(authority))
+    )
 }
 
 pub fn load_launch_url() -> Result<LaunchUrl, AuthError> {
-    load_launch_url_from_path(launch_url_path())
+    load_launch_url_from_path(launch_url_path()?)
 }
 
 pub fn load_launch_url_from_path(path: impl AsRef<Path>) -> Result<LaunchUrl, AuthError> {
@@ -190,7 +257,7 @@ pub fn load_launch_url_from_path(path: impl AsRef<Path>) -> Result<LaunchUrl, Au
 
 /// 校验并保存用户提供的登录 URL（可整行粘贴 `dsh web` 的启动行）。
 pub fn save_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
-    save_launch_url_to_path(launch_url_path(), value)
+    save_launch_url_to_path(launch_url_path()?, value)
 }
 
 pub fn save_launch_url_to_path(
@@ -206,7 +273,7 @@ pub fn save_launch_url_to_path(
 }
 
 pub fn load_session() -> Result<SessionCookie, AuthError> {
-    load_session_from_path(session_path())
+    load_session_from_path(session_path()?)
 }
 
 pub fn load_session_from_path(path: impl AsRef<Path>) -> Result<SessionCookie, AuthError> {
@@ -215,7 +282,7 @@ pub fn load_session_from_path(path: impl AsRef<Path>) -> Result<SessionCookie, A
 }
 
 pub fn save_session(cookie: &SessionCookie) -> Result<(), AuthError> {
-    save_session_to_path(session_path(), cookie)
+    save_session_to_path(session_path()?, cookie)
 }
 
 pub fn save_session_to_path(
@@ -249,14 +316,6 @@ pub fn parse_session_cookie(set_cookie: &str, now: SystemTime) -> Result<Session
     })
 }
 
-fn config_dir() -> PathBuf {
-    let config_home = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from(".config"));
-    config_home.join("dsh-glance")
-}
-
 /// 凭据只能来自当前用户独占的普通文件，拒绝符号链接与组/其他用户可读的权限位。
 fn read_private(path: &Path) -> Result<String, AuthError> {
     let mut options = OpenOptions::new();
@@ -264,7 +323,9 @@ fn read_private(path: &Path) -> Result<String, AuthError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        // O_NONBLOCK：只读打开命名管道会一直等到有写入方，带上它才能打开后按类型拒绝。
+        // 普通文件上这个标志没有作用，不必清除。
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     }
     let file = options.open(path).map_err(|source| {
         if source.kind() == io::ErrorKind::NotFound {
@@ -276,6 +337,9 @@ fn read_private(path: &Path) -> Result<String, AuthError> {
     let metadata = file.metadata().map_err(|source| io_error(path, source))?;
     if metadata.len() > PRIVATE_FILE_LIMIT {
         return Err(AuthError::TooLarge(path.to_owned()));
+    }
+    if !metadata.is_file() {
+        return Err(AuthError::NotRegularFile(path.to_owned()));
     }
     validate_file_metadata(path, &metadata)?;
 
@@ -289,14 +353,18 @@ fn read_private(path: &Path) -> Result<String, AuthError> {
     Ok(content)
 }
 
-/// 先写同目录的 0600 临时文件再重命名，避免中途崩溃留下半截凭据。
+/// 先写同目录的 0600 临时文件，落盘后再重命名，避免中途崩溃留下半截凭据。
 fn write_private(path: &Path, contents: &str) -> Result<(), AuthError> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|source| io_error(path, source))?;
         }
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
+    // 临时名带上进程号与纳秒时间：并发保存或此前崩溃留下的同名文件不会被覆盖，也不会被误删。
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let temporary = path.with_extension(format!("tmp-{}-{nanos}", std::process::id()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -304,23 +372,33 @@ fn write_private(path: &Path, contents: &str) -> Result<(), AuthError> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let result = write_then_rename(&options, &temporary, path, contents);
-    result.map_err(|source| {
-        let _ = fs::remove_file(&temporary);
-        io_error(path, source)
-    })
-}
-
-fn write_then_rename(
-    options: &OpenOptions,
-    temporary: &Path,
-    path: &Path,
-    contents: &str,
-) -> io::Result<()> {
-    let mut file = options.open(temporary)?;
-    file.write_all(contents.as_bytes())?;
+    // 没创建成功就不是我们的文件，不能删。
+    let mut file = options
+        .open(&temporary)
+        .map_err(|source| io_error(path, source))?;
+    // 此后临时文件归本次调用所有，任何失败都要清掉它。
+    let written = file
+        .write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temporary, path));
     drop(file);
-    fs::rename(temporary, path)
+    if let Err(source) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error(path, source));
+    }
+    // 目录项也要落盘，崩溃后重命名的结果才不会丢；做不到时凭据已可用，只是持久性没有保证。
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        if let Err(error) = fs::File::open(parent).and_then(|directory| directory.sync_all()) {
+            log::warn!(
+                "could not flush {} after saving a credential: {error}",
+                parent.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 fn io_error(path: &Path, source: io::Error) -> AuthError {
@@ -471,7 +549,7 @@ fn is_cookie_value(value: &str) -> bool {
 #[cfg(all(test, unix))]
 mod tests {
     use super::{
-        load_launch_url_from_path, load_session_from_path, parse_session_cookie,
+        config_dir_from, load_launch_url_from_path, load_session_from_path, parse_session_cookie,
         save_launch_url_to_path, save_session_to_path, session_path, AuthError, LaunchUrl,
     };
     use std::fs;
@@ -516,9 +594,147 @@ mod tests {
 
     #[test]
     fn default_paths_live_in_the_application_config_directory() {
-        let path = super::launch_url_path();
-        assert!(path.ends_with("dsh-glance/launch-url"));
-        assert!(session_path().ends_with("dsh-glance/session"));
+        let path = super::launch_url_path().expect("a configuration directory exists");
+        assert!(path.is_absolute() && path.ends_with("dsh-glance/launch-url"));
+        assert!(session_path()
+            .expect("a configuration directory exists")
+            .ends_with("dsh-glance/session"));
+    }
+
+    #[test]
+    fn the_config_directory_needs_an_absolute_base() {
+        let dsh = |base: &str| Some(PathBuf::from(base).join("dsh-glance"));
+        assert_eq!(
+            config_dir_from(Some("/xdg".into()), Some("/home".into())).ok(),
+            dsh("/xdg")
+        );
+        // 空值与相对路径按 XDG 规范视为未设置，回退到 ~/.config。
+        assert_eq!(
+            config_dir_from(Some("relative".into()), Some("/home".into())).ok(),
+            dsh("/home/.config")
+        );
+        for (config_home, home) in [
+            (Some("".into()), Some("relative".into())),
+            (None, Some("".into())),
+            (None, None),
+        ] {
+            assert!(matches!(
+                config_dir_from(config_home, home),
+                Err(AuthError::NoConfigDir)
+            ));
+        }
+    }
+
+    /// 参考值由 Python `hashlib` + `base64.urlsafe_b64encode` 独立算出。
+    #[test]
+    fn cookie_names_match_the_dsh_authority_hash() {
+        for (base, expected) in [
+            (
+                "http://127.0.0.1:3080/",
+                "dsh-auth-VPhEEcLKeqRDBoBalzN2Nm7CnfxKhLE00pKIDWxt1sw",
+            ),
+            (
+                "http://localhost:3080/",
+                "dsh-auth-3P1npbr6A0WZtg9fc6pvzzRV6z81xhUb9pbaqG9fjUc",
+            ),
+            (
+                "https://dsh.example/",
+                "dsh-auth-sQFYIdIORPACQA0-VOqtf-TfLSJbcm61I7h61N9LycY",
+            ),
+            (
+                "https://dsh.example:8443/",
+                "dsh-auth-RdbqyR3Ptu8Iuzu4U33k1sXvaM3iYaRncdyBuI-eLUg",
+            ),
+            (
+                "http://[::1]:3080/",
+                "dsh-auth-u3llDp9p7hxCIXlfSqfynIw5dXxyqT8JjHLEjp4x0DY",
+            ),
+        ] {
+            let base = url::Url::parse(base).expect("a valid base URL");
+            assert_eq!(super::session_cookie_name(&base), expected, "{base}");
+        }
+    }
+
+    /// 真实的 Set-Cookie 行（来自 DSH 的登录交换）。
+    const DSH_SET_COOKIE: &str = "dsh-auth-VPhEEcLKeqRDBoBalzN2Nm7CnfxKhLE00pKIDWxt1sw=v1.eyJhIjoxfQ.c2lnbmF0dXJl; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict";
+
+    #[test]
+    fn a_cookie_only_answers_for_the_authority_that_issued_it() {
+        let cookie =
+            parse_session_cookie(DSH_SET_COOKIE, now()).expect("parse the Set-Cookie header");
+        let base = |value: &str| url::Url::parse(value).expect("a valid base URL");
+        assert!(cookie.matches_base(&base("http://127.0.0.1:3080/")));
+        assert!(cookie.matches_base(&base("http://127.0.0.1:3080/mounted/")));
+        // 端口、主机名拼写、协议或凭据路径上的任何一个不同，都是另一套会话。
+        for other in [
+            "http://127.0.0.1:3081/",
+            "http://localhost:3080/",
+            "https://127.0.0.1:3080/",
+            "http://127.0.0.1/",
+        ] {
+            assert!(!cookie.matches_base(&base(other)), "{other}");
+        }
+    }
+
+    #[test]
+    fn named_pipes_and_directories_are_rejected_without_blocking() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary auth parent"))
+            .expect("create temporary auth directory");
+        let c_path = std::ffi::CString::new(path.as_os_str().to_string_lossy().as_bytes())
+            .expect("a valid path");
+        // SAFETY: c_path 以 NUL 结尾，且指向一个此刻还不存在的路径。
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+
+        let probe_path = path.clone();
+        let probe = std::thread::spawn(move || load_launch_url_from_path(&probe_path));
+        let outcome = probe.join().expect("reading a named pipe must not block");
+        assert!(
+            matches!(outcome, Err(AuthError::NotRegularFile(_))),
+            "{outcome:?}"
+        );
+        fs::remove_file(&path).expect("remove the named pipe");
+
+        fs::create_dir(&path).expect("create a directory at the credential location");
+        assert!(matches!(
+            load_launch_url_from_path(&path),
+            Err(AuthError::NotRegularFile(_))
+        ));
+        remove_temp(&path);
+    }
+
+    #[test]
+    fn concurrent_saves_leave_no_temporary_files_behind() {
+        let path = temp_file();
+        let cookie =
+            parse_session_cookie(DSH_SET_COOKIE, now()).expect("parse the Set-Cookie header");
+        let workers: Vec<_> = (0..16)
+            .map(|index| {
+                let path = path.clone();
+                let mut cookie = cookie.clone();
+                cookie.expires_at += index;
+                std::thread::spawn(move || save_session_to_path(&path, &cookie))
+            })
+            .collect();
+        for worker in workers {
+            worker
+                .join()
+                .expect("a saving thread")
+                .expect("save succeeds");
+        }
+        let mut entries: Vec<_> = fs::read_dir(path.parent().expect("temporary auth parent"))
+            .expect("list the credential directory")
+            .map(|entry| entry.expect("a directory entry").file_name())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, [std::ffi::OsString::from("launch-url")]);
+        assert_eq!(
+            load_session_from_path(&path)
+                .expect("reload session cookie")
+                .name,
+            cookie.name
+        );
+        remove_temp(&path);
     }
 
     #[test]

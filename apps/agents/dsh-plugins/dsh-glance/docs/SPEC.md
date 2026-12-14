@@ -99,6 +99,7 @@
    - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销时进入 `Error` 状态，提示用户重新粘贴当前启动行。
    - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
    - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
+   - **凭据边界**：会话 cookie 的名字由 DSH 按 authority 决定（HTTP 取请求的 `host:port`，HTTPS 取 origin，即 `dsh-auth-<SHA-256 的无填充 base64url>`）；加载时核对它与目标地址一致，为别的地址签发的 cookie 不外发。launch URL 与会话文件各自可用与否互不拖累：一份缺失或损坏时另一份仍可独立完成连接或重新登录，两份都不可用才报告需要重新登录。凭据文件只接受当前用户独占的普通文件（拒绝符号链接、命名管道、目录，以及其他用户可读的权限位）；写入走同目录下名字唯一的 `0600` 临时文件，落盘后再重命名。配置目录只取绝对路径的 `XDG_CONFIG_HOME` 或 `HOME`，两者都不可用时如实报错，不落到相对路径。
 2. **连接与重试策略（严格锁定）**：
    - 当首次连接失败、读取凭据文件失败、或连接中断时，进入 `Connecting / Retrying` 状态。
    - **最大重试次数**：**5 次**。

@@ -12,6 +12,8 @@ references/
 # Local configuration and credentials
 web.json
 launch-url
+session
+*.tmp-*
 *.local.toml
 config.toml
 
