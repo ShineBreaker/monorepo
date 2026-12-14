@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const DEFAULT_CONFIG: &str = r#"[dsh]
 url = "http://127.0.0.1:3080"
-home = "~/.local/share/dsh"
+home = "~/.dsh"
 retry_max_attempts = 5
 retry_step_secs = 5
 
@@ -88,7 +88,10 @@ impl Default for DshConfig {
     fn default() -> Self {
         Self {
             url: "http://127.0.0.1:3080".to_owned(),
-            home: PathBuf::from("~/.local/share/dsh"),
+            home: env::var_os("DSH_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("~/.dsh")),
             retry_max_attempts: crate::retry::MAX_RETRIES,
             retry_step_secs: crate::retry::RETRY_STEP_SECS,
         }
@@ -218,7 +221,10 @@ impl Config {
         let mut config: Self = toml::from_str(&contents)?;
         config.apply_environment(&mut env_value);
         config.validate_retry_settings()?;
-        config.dsh.home = expand_home(config.dsh.home);
+        let home_directory = env_value("HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(PathBuf::from));
+        config.dsh.home = expand_home(config.dsh.home, home_directory);
         Ok(config)
     }
 
@@ -229,7 +235,7 @@ impl Config {
         if let Some(url) = env_value("DSH_URL") {
             self.dsh.url = url;
         }
-        if let Some(home) = env_value("DSH_HOME") {
+        if let Some(home) = env_value("DSH_HOME").filter(|home| !home.trim().is_empty()) {
             self.dsh.home = PathBuf::from(home);
         }
     }
@@ -256,6 +262,19 @@ pub fn config_path() -> PathBuf {
         Some(home) => PathBuf::from(home).join(".config/dsh-glance/config.toml"),
         None => PathBuf::from(".config/dsh-glance/config.toml"),
     }
+}
+
+fn expand_home(path: PathBuf, home_directory: Option<PathBuf>) -> PathBuf {
+    let path_string = path.to_string_lossy();
+    if path_string == "~" {
+        return home_directory.unwrap_or_else(|| PathBuf::from("~"));
+    }
+    if let Some(relative) = path_string.strip_prefix("~/") {
+        return home_directory
+            .map(|home| home.join(relative))
+            .unwrap_or(path);
+    }
+    path
 }
 
 pub fn save_widget_position(
@@ -291,21 +310,6 @@ pub fn save_widget_position(
     Ok(())
 }
 
-fn expand_home(path: PathBuf) -> PathBuf {
-    let path_string = path.to_string_lossy();
-    if path_string == "~" {
-        return env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("~"));
-    }
-    if let Some(relative) = path_string.strip_prefix("~/") {
-        return env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(relative))
-            .unwrap_or(path);
-    }
-    path
-}
-
 #[cfg(test)]
 mod tests {
     use super::{save_widget_position, Config};
@@ -339,6 +343,20 @@ mod tests {
         assert!(fs::read_to_string(&path)
             .expect("default config file exists")
             .contains("# -1 aligns to the lower-right corner"));
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn dsh_home_defaults_to_user_dsh_directory() {
+        let path = temp_file();
+        let config = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some("/tmp/test-home".to_owned()),
+            _ => None,
+        })
+        .expect("load default config");
+
+        assert_eq!(config.dsh.home, PathBuf::from("/tmp/test-home/.dsh"));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

@@ -124,7 +124,7 @@ mod tests {
             || {
                 reload_count.set(reload_count.get() + 1);
                 if reload_count.get() == 1 {
-                    Err("registry temporarily unavailable")
+                    Err("launch URL temporarily unavailable")
                 } else {
                     Ok(reload_count.get())
                 }

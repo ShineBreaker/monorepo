@@ -6,7 +6,7 @@
 
 - **项目与可执行文件名称**：`dsh-glance`
 - **工作目录**：当前目录（`.`），假设执行前已 `cd` 至项目根目录。
-- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。
+- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。
 - **核心设计准则**：
   1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB。
   2. **主窗口按需加载 + 空闲销毁**：完整 DSH WebUI（含插件生态）由主窗口内的 `webkit6::WebView` 承载，绝不重绘 DSH 界面。WebView 仅在主窗口首次打开时延迟创建；主窗口关闭后**不立即销毁**，而是隐藏并启动空闲计时器（默认 **10 分钟 / 600 秒**，可通过配置开关控制），超时后彻底销毁 WebView 释放 ~423MB WebKit 进程内存。
@@ -33,11 +33,13 @@
 2. **DSH 源码参考（禁止猜接口）**：
    - 将 DSH 源码仓库 clone 至 `./references/dsh/`，并在 `.gitignore` 中严格忽略 `references/`。
    - 在编写任何 DSH HTTP/WebSocket/SSE 客户端代码之前，**必须先阅读 `./references/dsh/` 中的真实路由、鉴权、创建会话、事件推送代码**，并在 `./references/DSH_API_NOTES.md`（不进 git）中整理出真实接口契约。
+   - `./references/dsh/` 是上游主线快照，可能与本机实际安装的 DSH 版本存在差异；**接口一律以本机实际安装版本的代码与真实运行为准**，二者不一致时在 `DSH_API_NOTES.md` 中同时记录。
    - 如果环境变量 `DSH_REPO_URL` 未设置且 `./references/dsh/` 不存在，先向用户询问 DSH 仓库 URL，绝不臆造 URL 或 API 路径。
 3. **链接顺序硬约束**：当编译路径需要直接链接 `libwayland-client`（仅 GTK < 4.24 降级分支）时，`build.rs` 必须保证 `gtk4-layer-shell` 链接顺序排在 `wayland-client` **之前**（`libgtk4-layer-shell` 会 shim Wayland 入口符号，顺序错误会导致 layer-shell 静默失效）。
 4. **安全与隐私边界**：
    - 绝不修改 DSH 本体，绝不修改 niri 配置文件。
-   - 绝不把 `~/.local/share/dsh/remote-web-ui-registry/web.json` 的内容、token 或个人 `config.toml` 写入仓库或提交到 git。
+   - 绝不把 launch URL、会话 cookie 的值或个人 `config.toml` 写入仓库或提交到 git。
+   - 绝不读取 DSH 私有凭据存储（`$DSH_HOME/.credentials.yaml`）来自行签发或推断凭据；绝不抓取 `dsh web` 的 stdout、日志或 journal 来获取 token。
    - 日志中打印 URL 或凭据时，**必须对 token 打码**（例如仅保留后 4 位：`?token=***a1b2`）。
 
 ## 3. 总体架构与模块划分
@@ -59,7 +61,7 @@
 └── src/
     ├── main.rs                 # 入口、单实例 Application、CLI 参数路由
     ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
-    ├── registry.rs             # 读取 DSH web.json 凭据、token 脱敏
+    ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
     ├── dsh_client.rs           # 原生 DSH HTTP/SSE/WS 客户端（新建会话、事件监听）
     ├── blur.rs                 # 自持毛玻璃（GTK >= 4.24 CSS / < 4.24 Wayland FFI）
@@ -89,10 +91,13 @@
 
 ### 4.1 凭据读取与 5 次线性退避重试
 
-1. **凭据来源**：读取 `${DSH_HOME}/remote-web-ui-registry/web.json`（默认 `~/.local/share/dsh/remote-web-ui-registry/web.json`），解析 JSON `{"id": "...", "secret": "..."}`。
-   - 禁止抓 `dsh web` stdout、禁止要求手抄 token、禁止硬编码凭据。
+1. **凭据来源（DSH 原生浏览器登录）**：DSH 每次进程启动随机生成 launch token，只通过 `dsh web` 启动时打印的启动行（`dsh web: <URL>?token=…`）以及交给默认浏览器打开的同一 URL 发布；该 token 不落盘、没有 CLI 参数可以固定，DSH 也不提供任何把它交给本机其他进程的接口。`dsh-glance` 因此把自身视为「又一个浏览器」：
+   - **一次性引导**：用户把 `dsh web` 打印的启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`，也可由应用内的登录对话框代为校验并写入）。应用用它请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`。
+   - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销时进入 `Error` 状态，提示用户重新粘贴当前启动行。
+   - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
+   - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
 2. **连接与重试策略（严格锁定）**：
-   - 当首次连接失败、读取 `web.json` 失败、或连接中断时，进入 `Connecting / Retrying` 状态。
+   - 当首次连接失败、读取凭据文件失败、或连接中断时，进入 `Connecting / Retrying` 状态。
    - **最大重试次数**：**5 次**。
    - **退避间隔**：线性递增，第 $k$ 次重试等待 $5 \times k$ 秒（$k \in \{1, 2, 3, 4, 5\}$）：
      - 第 1 次重试：等待 **5 秒**
@@ -100,21 +105,25 @@
      - 第 3 次重试：等待 **15 秒**
      - 第 4 次重试：等待 **20 秒**
      - 第 5 次重试：等待 **25 秒**
-   - **每次重试前必须重新从磁盘读取 `web.json`**，以自动适配 `dsh web` 重启导致的 token 轮换。
-   - **报错时机**：前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因（`web.json` 缺失 / 解析失败 / `dsh web` 不可达）并提供**“立即重试”**按钮（点击后重置计数器从头开始）。
+   - **每次重试前必须重新从磁盘读取 launch URL 文件与 session 文件**：若 launch URL 中的 token 对当前 DSH 进程仍然有效，则重新完成登录交换以刷新会话 cookie（等价于浏览器重新打开启动行）；token 已轮换而会话 cookie 仍然有效时直接沿用 cookie；两者都不可用时明确报告需要重新登录，不能声称能自动取得新 token。
+   - **报错时机**：初始连接失败后的前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因（launch URL 文件缺失 / 权限或格式错误 / 会话 cookie 缺失或已失效 / `dsh web` 不可达）并提供**“立即重试”**按钮（点击后重置计数器从头开始）。
 
 ### 4.2 原生 DSH 客户端（`src/dsh_client.rs`）
 
 - 运行在独立后台 `tokio` 运行时线程，通过 `async_channel` 与 GTK4 主线程单向/双向通信，**绝不阻塞 GTK UI 线程**。
-- 鉴权方式：依据 `./references/dsh/` 实际代码实现（使用 `web.json` 中的 `secret` 完成 `GET /?token=<secret>` Cookie 交换或对应 API Header 鉴权，以 DSH 源码为准）。
+- 鉴权方式（已对照 DSH 源码并在真实 `dsh web` 上实测）：所有 HTTP RPC 与 WebSocket 请求都携带 §4.1 保存的浏览器会话 cookie（请求头 `Cookie: dsh-auth-<…>=v1.…`）。DSH 的信任栅栏只要求 `Host` 为 loopback（或绑定地址 / `--trusted-host`），不带 `Origin` 的本机请求直接放行；未认证返回 HTTP 401，信任失败返回 403。浏览器 Peer 为 owner 权限，并且可以同时建立多条流。
+- HTTP RPC：`POST <base>/api/<namespace>/<method>`，`Content-Type: application/json`，请求体 `{"type":"client-request","rpcId":"<任意字符串>","method":"<namespace>/<method>","payload":{"args":{…}}}`（`method` 必须与 URL 中的 endpoint 逐字相等，以斜杠分隔）；响应 `{"type":"server-response","rpcId":"…","result":{"ok":true,"value":…} | {"ok":false,"error":{"code","message","details"}}}`，业务错误同样以 HTTP 200 返回。
+- 事件流：WebSocket `<base>/api/remote.mux`（同样携带 cookie）。打开逻辑流时发送文本帧 `{"type":"open","streamId":"<连接内唯一>","endpoint":"$events","payload":{"args":{}}}`，随后收到 `{"type":"item","streamId","value"}`。`$events` 的 `value` 有三种：`{type:"ready",clientId,host}`（连接就绪）、`{type:"emit",event,args}`（全局通知：`api-session/added`、`api-session/removed`、`api-session/status`（`[sessionId, running]`）、`api-session/error`（`[sessionId, message]`）、`api-session/activity`）、`{type:"waterfall",event,eventId,agentId,request}`（等待在线客户端应答的交互请求：`approval/request`、`user-questions/request`）。服务端每 2 秒发送 WebSocket Ping，连续 2 次无活动即断开。
 - 必须实现的 3 项能力：
-  1. **健康检查与凭据校验**：供 `retry.rs` 判断 `dsh web` 是否就绪。
-  2. **发起新会话（Quick Prompt）**：接收用户输入文本 + 可选的本地文件路径列表。**拖入的文件直接传递本机绝对路径**（无需走 HTTP 文件上传；按 `./references/dsh/` 的会话消息格式将路径清晰附带在上下文/提示词中），提交后让 DSH 立即创建新会话并开始执行。
-  3. **会话状态订阅**：优先使用 DSH 原生 WebSocket / SSE 事件流（若 DSH 仅支持轮询则采用低频轮询作为降级），将事件归一化为以下枚举推送给 UI：
-     - `SessionEvent::Working { session_id, title }`
-     - `SessionEvent::NeedsInput { session_id, title, summary }`（提问 / 等待审批）
-     - `SessionEvent::Error { session_id, title, message }`（执行出错）
-     - `SessionEvent::Done { session_id, title }`（任务完成）
+  1. **健康检查与凭据校验**：调用 `session/list`（args `{"_request":{}}`）。HTTP 401 表示凭据失效，连接失败表示 `dsh web` 不可达，供 `retry.rs` 判断。
+  2. **发起新会话（Quick Prompt）**：接收用户输入文本 + 可选的本地文件路径列表。先 `session/create`（args `{"request":{"cwd"?}}`；未指定时 cwd 为 `dsh web` 的启动目录，拖入了文件则以第一个文件所在目录作为 `cwd`）得到 `{sessionId}`，再 `session/prompt`（args `{"request":{"requestId","sessionId","mode":"queue","content":[{"type":"text","text":"…"}]}}`）得到 `{accepted:true}`。DSH 的提示词内容只有 `text` / `image` / `file`（上传回执）三种，**没有本机路径附件**：拖入文件的绝对路径作为文本清晰附在提示词中，不上传文件。
+  3. **会话状态订阅**：消费 `$events` 流，归一化为以下枚举推送给 UI：
+     - `SessionEvent::Working { session_id, title }` ← `api-session/status` 为 `true`
+     - `SessionEvent::NeedsInput { session_id, title, summary }` ← `waterfall` 帧的 `approval/request` / `user-questions/request`（提问 / 等待审批）；`summary` 取审批的 `reason` / `toolName` 或首个问题的 `question`
+     - `SessionEvent::Error { session_id, title, message }` ← `api-session/error`（执行出错）
+     - `SessionEvent::Done { session_id, title }` ← 该会话此前处于 Working，收到 `api-session/status` 为 `false` 且其间没有 Error（任务完成）
+
+     标题通过 `session/projections`（args `{"request":{"sessionId"}}`，取 `values.title`）读取。`waterfall` 帧只用于提醒：**不得应答，也不得回 `next`**（全部客户端都回 `next` 会让 DSH 跳过这次请求），处理交由主窗口中的 WebUI。
 
 ### 4.3 自持毛玻璃（`src/blur.rs`，不依赖 niri 全局规则）
 
@@ -171,7 +180,7 @@
    - 页面层：`UserContentManager::add_style_sheet(UserStyleSheet::new("html, body { background: transparent !important; }", ...))`，由配置项 `main_window.inject_transparent_css` 控制（默认 `true`）。
    - 毛玻璃由 `src/blur.rs` 统一施加。
 3. **鉴权与会话直达**：
-   - 首次加载 URL 为 `${DSH_URL}/?token=<secret>`，让 WebKit 自动完成 `303` 重定向与签名 Cookie 写入。
+   - WebView 创建后，把 §4.1 保存的会话 cookie 注入其 cookie 管理器（`CookieManager::add_cookie`），再导航到 launch URL 文件中的基址。不依赖当前进程的 launch token，因此 DSH 重启后重新创建的 WebView 仍处于登录态。
    - 打开特定会话时，若 Cookie 已建立则直接跳转会话 URL（路由规则以 `./references/dsh/` 为准），否则先完成鉴权再跳转。
 4. **关闭隐藏与 10 分钟空闲销毁（核心轻量化机制）**：
    - 拦截主窗口 `close-request`：隐藏窗口（`set_visible(false)`）并返回 `Propagation::Stop`，不退出整个应用。
@@ -182,12 +191,14 @@
 
 ## 5. 配置文件规范
 
-配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。
+配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。
+
+登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
 
 ```toml
 [dsh]
 url = "http://127.0.0.1:3080"
-home = "~/.local/share/dsh"
+home = "~/.dsh"                 # DSH_HOME unset 时使用此默认目录
 retry_max_attempts = 5
 retry_step_secs = 5
 
@@ -261,14 +272,14 @@ done_toast_secs = 6
 - **验收**：`just probe` 输出完整版本清单；`just verify` 通过。
 - **Commit**：`chore: bootstrap Guix manifest, justfile, and Rust project skeleton`
 
-### Milestone 1：配置系统、DSH Registry 读取与 5 次线性退避状态机
-- **交付物**：`src/config.rs`、`src/registry.rs`、`src/retry.rs` 及完整单元测试。
-- **验收**：单元测试覆盖：环境变量覆盖配置、坐标回写保留其他字段、token 日志脱敏、`web.json` 缺失报错、5 次退避间隔严格等于 `[5, 10, 15, 20, 25]` 秒且每次重试回调触发重新读取凭据。`just verify` 通过。
-- **Commit**：`feat(core): add TOML config, DSH registry reader, and 5-step linear retry`
+### Milestone 1：配置系统、DSH 登录引导与会话凭据、5 次线性退避状态机
+- **交付物**：`src/config.rs`、`src/auth.rs`、`src/retry.rs` 及完整单元测试。
+- **验收**：单元测试覆盖：`DSH_HOME` 环境变量覆盖配置、未设置时 DSH Home 回退到 `~/.dsh`、坐标回写保留其他字段、launch URL/token/会话 cookie 日志脱敏、launch URL 文件缺失或权限不安全时报错、`Set-Cookie` 解析与会话文件 `0600` 读写、5 次退避间隔严格等于 `[5, 10, 15, 20, 25]` 秒且每次重试回调触发重新读取凭据。`just verify` 通过。
+- **Commit**：`feat(core): add TOML config, DSH launch URL reader, and 5-step linear retry`
 
 ### Milestone 2：原生 DSH HTTP 与事件流客户端
 - **交付物**：`src/dsh_client.rs`（严格依据 `./references/DSH_API_NOTES.md` 实现），支持健康检查、携带本地路径新建会话、监听会话 `Working / NeedsInput / Error / Done` 状态。
-- **验收**：单元测试覆盖路径上下文拼接与事件反序列化；对本机运行中的 `dsh web`（或 mock server 测试）验证鉴权与会话创建可用。`just verify` 通过。
+- **验收**：单元测试覆盖提示词拼接与事件反序列化；在隔离的真实 `dsh web` 实例（或 mock server）上验证登录交换、鉴权、事件流与会话创建可用。`just verify` 通过。
 - **Commit**：`feat(dsh-api): implement native DSH session and event stream client`
 
 ### Milestone 3：单实例 Application 与 CLI IPC 路由

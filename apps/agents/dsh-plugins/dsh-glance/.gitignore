@@ -4,9 +4,14 @@ target/
 
 # External source references and API research notes
 references/
+.agents/workfile/
+
+# Session plugin scratch directory created by the host tooling
+.video_agent/
 
 # Local configuration and credentials
 web.json
+launch-url
 *.local.toml
 config.toml
 
