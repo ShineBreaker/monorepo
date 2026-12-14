@@ -65,7 +65,9 @@
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
     ├── dsh_client.rs           # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥（立即尝试 + 5 次重试/断线重连）
     ├── logging.rs              # 极简日志：RUST_LOG 级别，落笔前给凭据打码
-    ├── blur.rs                 # 自持毛玻璃（GTK >= 4.24 CSS / < 4.24 Wayland FFI）
+    ├── blur.rs                 # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
+    ├── blur/
+    │   └── wayland.rs          # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
     ├── widget/
     │   ├── mod.rs              # 悬浮窗生命周期与状态协调
     │   ├── pill.rs             # gtk4-layer-shell 桌宠挂件、状态灯、自定义 PNG/SVG
@@ -135,12 +137,14 @@
    - **禁止**手动调用 `ext_background_effect_manager_v1::get_background_effect()`（会触发 Wayland 协议错误杀掉客户端）。
    - 直接通过 GTK4 CSS 对需要毛玻璃的窗口/浮层类施加 `backdrop-filter: blur(<radius>px);` 即可原生生效。
 2. **分支 B：GTK < 4.24（Wayland FFI 降级实现）**
-   - `build.rs` 使用 Guix 提供的 `wayland-scanner` 与 `wayland-protocols`（`staging/ext-background-effect/ext-background-effect-v1.xml`）生成 C client 绑定并编译链接。
-   - 在窗口 `realize` 后通过 `gdk_wayland_display_get_wl_display()` 与 `gdk_wayland_surface_get_wl_surface(gtk_native_get_surface(window))` 获取底层指针。
-   - **安全要求**：创建独立的 `wl_event_queue` + `wl_proxy_create_wrapper` 完成 registry 探测与 `wl_display_roundtrip_queue`，禁止在 GTK 默认事件队列上做阻塞 roundtrip。
-   - 确认 `ext_background_effect_manager_v1` 广播的 `capabilities` 包含 `Blur` 位后，调用 `get_background_effect()` → `wl_compositor.create_region()` → `set_blur_region(region)` → `wl_surface.commit()`。
-   - 监听窗口尺寸变化事件，resize 时重新生成对应大小的 `wl_region` 并更新提交。
+   - `build.rs` 使用 Guix 提供的 `wayland-scanner` 与 `wayland-protocols`（`staging/ext-background-effect/ext-background-effect-v1.xml`）生成 C client 绑定并编译链接；Rust 侧只调用一层带具体类型的 C shim，**不得手写任何协议 opcode、能力位或 listener 布局**。
+   - 在窗口 `map` 信号里（surface 已 realize、尚未随 GDK 的首次提交映射）通过 `gdk_wayland_display_get_wl_display()` 与 `gdk_wayland_surface_get_wl_surface()` 获取底层指针；`realize` 时 GDK 还不会提交 surface，此时登记无效。
+   - **安全要求**：创建独立的 `wl_event_queue` + `wl_proxy_create_wrapper` 完成 registry 探测与 `wl_display_roundtrip_queue`，禁止在 GTK 默认事件队列上做阻塞 roundtrip；listener 的 `data` 指向堆上的状态，探测结构移动后回调仍写有效内存。
+   - 确认 `ext_background_effect_manager_v1` 广播的 `capabilities` 包含 `Blur` 位后，调用 `get_background_effect()` → `wl_compositor.create_region()` → `set_blur_region(region)` → `wl_region.destroy()`，再往返一次确认合成器接受了这串请求；随后调用 `gdk_wayland_surface_force_next_commit()` 并请求重绘，由 GDK 在下一次 `wl_surface.commit()` 应用（**不得替 GDK 直接提交它的 surface**）。
+   - 协议规定 blur region 会被合成器裁剪到 surface 尺寸，因此登记一个足够大的固定区域即可覆盖后续 resize；不按每次尺寸变化重建 `wl_region`，避免不必要的 roundtrip 与 commit。
+   - 同一 surface 再次映射（hide → show）时只重发 `set_blur_region`，**绝不重复 `get_background_effect`**（协议会对同一 surface 的第二个 effect 报 `background_effect_exists` 并断开连接）；`unrealize` 时销毁 effect 与事件队列，下一次映射重新协商。
    - 若 compositor 未提供该协议或无 `Blur` 能力，记录一条 INFO 日志并优雅降级为纯半透明，不报错不崩溃。
+   - CSS 分支的模糊半径来自配置（`main_window.blur_radius` / `widget.blur_radius`），不写死。
 
 ### 4.4 原生桌宠悬浮窗（`src/widget/`）
 
@@ -261,6 +265,7 @@ done_toast_secs = 6
 | `just run *ARGS` | 运行 debug 版 `dsh-glance`（开启友好日志） |
 | `just run-release *ARGS` | 运行 release 版 `dsh-glance` |
 | `just verify` | 提交前一键门禁：`fmt-check` + `clippy` + `test` + `check` |
+| `just blur-visual` | M4 视觉验收：在真实 Wayland 合成器上用 `grim` 截图，比较毛玻璃窗格与对照窗格的高频能量（需要 `grim`） |
 | `just guix-build` | 执行 `guix build -f guix.scm` 验证完整打包 |
 | `just guix-install` | 执行 `guix package -f guix.scm` 安装到用户 profile |
 
@@ -289,8 +294,8 @@ done_toast_secs = 6
 - **Commit**：`feat(app): add single-instance GtkApplication and CLI IPC routing`
 
 ### Milestone 4：自持毛玻璃模块（GTK 4.24 CSS / Wayland FFI 自适应）
-- **交付物**：`build.rs` + `src/blur.rs`，根据 `gtk4` 版本自动走 GTK 4.24 原生 CSS `backdrop-filter` 或 `< 4.24` 的 `ext-background-effect-v1` 客户端绑定（含独立 `wl_event_queue`、resize 同步、无协议时优雅降级）。
-- **验收**：启动日志准确打印所用 blur 后端及可用状态；在关闭 niri 全局 blur 规则的情况下，测试透明窗口呈现真实毛玻璃效果。`just verify` 通过。
+- **交付物**：`build.rs` + `src/blur.rs` + `src/blur/wayland.rs`，根据 `gtk4` 版本自动走 GTK 4.24 原生 CSS `backdrop-filter` 或 `< 4.24` 的 `ext-background-effect-v1` 客户端绑定（经 `wayland-scanner` 生成的头文件与类型安全 C shim 调用；含独立 `wl_event_queue`、固定大区域、map 时登记、无协议时优雅降级）。
+- **验收**：启动日志准确打印所用 blur 后端及合成器当前是否提供 blur；`just test` 在 Wayland 环境下验证窗口映射后登记成功、hide/show 后保持、销毁后释放；测试窗口的 layer namespace 不命中任何合成器 blur 规则（等效于关闭 niri 全局 blur，且不改动 niri 配置）时，`just blur-visual` 用 `grim` 截图证明毛玻璃窗格的高频能量显著低于对照窗格。`just verify` 通过。
 - **Commit**：`feat(blur): add self-contained background blur with GTK version detection`
 
 ### Milestone 5：延迟加载 WebKit6 主窗口与 10 分钟空闲销毁

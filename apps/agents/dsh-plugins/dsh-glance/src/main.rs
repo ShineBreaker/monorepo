@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod blur;
 pub mod config;
 pub mod dsh_client;
 pub mod logging;
@@ -68,6 +69,8 @@ fn main() -> glib::ExitCode {
         // 常驻进程：即使暂时没有窗口也保持存活，直到 --quit。
         std::mem::forget(application.hold());
         log::info!("dsh-glance activated");
+        // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
+        log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let receiver = start_bridge();
         glib::MainContext::default().spawn_local(async move {
             while let Ok(event) = receiver.recv().await {

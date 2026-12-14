@@ -51,6 +51,10 @@ verify:
     just test
     just check
 
+# M4 视觉验收：在真实 Wayland 合成器上截图，比较毛玻璃窗格与对照窗格的高频能量（需要 PATH 上有 grim）。
+blur-visual:
+    {{guix}} {{cargo_cmd}} test blurred_region -- --ignored --nocapture
+
 guix-build:
     guix build -f guix.scm
 

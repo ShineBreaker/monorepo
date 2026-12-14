@@ -1,0 +1,153 @@
+//! GTK 版本自适应：GTK >= 4.24 用原生 CSS backdrop-filter；更低版本由 wayland-scanner 生成
+//! ext-background-effect-v1 的客户端绑定，交给 `src/blur.rs` 经 libwayland-client 使用。
+
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// 让 Rust 侧只调用带具体类型的入口：接口名、能力位与请求 opcode 全部取自 wayland-scanner
+/// 生成的头文件，Rust 代码里不出现任何手写的协议数字。
+const BLUR_SHIM: &str = r#"
+#include <stdint.h>
+#include <wayland-client.h>
+#include "ext-background-effect-client-protocol.h"
+
+struct wl_registry *dsh_wl_display_get_registry(struct wl_proxy *display_wrapper) {
+    return wl_display_get_registry((struct wl_display *)display_wrapper);
+}
+const char *dsh_wl_manager_interface_name(void) {
+    return ext_background_effect_manager_v1_interface.name;
+}
+struct ext_background_effect_manager_v1 *dsh_wl_registry_bind_manager(struct wl_registry *registry, uint32_t name, uint32_t advertised) {
+    const uint32_t supported = ext_background_effect_manager_v1_interface.version;
+    return wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, advertised < supported ? advertised : supported);
+}
+int dsh_wl_registry_add_listener(struct wl_registry *registry, const struct wl_registry_listener *listener, void *data) {
+    return wl_registry_add_listener(registry, listener, data);
+}
+int dsh_wl_manager_add_listener(struct ext_background_effect_manager_v1 *manager, const struct ext_background_effect_manager_v1_listener *listener, void *data) {
+    return ext_background_effect_manager_v1_add_listener(manager, listener, data);
+}
+int dsh_wl_capabilities_have_blur(uint32_t flags) {
+    return (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
+}
+void dsh_wl_manager_destroy(struct ext_background_effect_manager_v1 *manager) {
+    ext_background_effect_manager_v1_destroy(manager);
+}
+struct ext_background_effect_surface_v1 *dsh_wl_manager_get_effect(struct ext_background_effect_manager_v1 *manager, struct wl_surface *surface) {
+    return ext_background_effect_manager_v1_get_background_effect(manager, surface);
+}
+void dsh_wl_effect_destroy(struct ext_background_effect_surface_v1 *effect) {
+    ext_background_effect_surface_v1_destroy(effect);
+}
+void dsh_wl_effect_set_blur_region(struct ext_background_effect_surface_v1 *effect, struct wl_region *region) {
+    ext_background_effect_surface_v1_set_blur_region(effect, region);
+}
+struct wl_region *dsh_wl_compositor_create_region(struct wl_compositor *compositor) {
+    return wl_compositor_create_region(compositor);
+}
+void dsh_wl_region_add(struct wl_region *region, int32_t x, int32_t y, int32_t width, int32_t height) {
+    wl_region_add(region, x, y, width, height);
+}
+void dsh_wl_region_destroy(struct wl_region *region) {
+    wl_region_destroy(region);
+}
+"#;
+
+fn main() {
+    println!("cargo:rustc-check-cfg=cfg(gtk_blur_css)");
+    for variable in [
+        "PKG_CONFIG_PATH",
+        "PKG_CONFIG_LIBDIR",
+        "PKG_CONFIG_SYSROOT_DIR",
+    ] {
+        println!("cargo:rerun-if-env-changed={variable}");
+    }
+    if gtk_minor_version() >= 24 {
+        println!("cargo:rustc-cfg=gtk_blur_css");
+        return;
+    }
+    if env::var_os("CARGO_FEATURE_BLUR_FALLBACK").is_none() {
+        return;
+    }
+
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let xml = path_from_pkg_config("--variable=pkgdatadir", "wayland-protocols")
+        .join("staging/ext-background-effect/ext-background-effect-v1.xml");
+    println!("cargo:rerun-if-changed={}", xml.display());
+    let header = out.join("ext-background-effect-client-protocol.h");
+    let source = out.join("ext-background-effect-protocol.c");
+    let shim = out.join("blur-shim.c");
+    scan("client-header", &xml, &header);
+    scan("private-code", &xml, &source);
+    std::fs::write(&shim, BLUR_SHIM).expect("write the typed Wayland C shim");
+
+    let mut build = cc::Build::new();
+    build
+        .file(source)
+        .file(shim)
+        .include(out)
+        .include(path_from_pkg_config(
+            "--variable=includedir",
+            "wayland-client",
+        ));
+    build.compile("ext_background_effect");
+
+    // libgtk4-layer-shell 靠替换 libwayland-client 的入口符号工作，链接时必须排在它前面。
+    for directory in link_directories("gtk4-layer-shell-0") {
+        println!("cargo:rustc-link-search=native={directory}");
+    }
+    println!("cargo:rustc-link-lib=dylib=gtk4-layer-shell");
+    for directory in link_directories("wayland-client") {
+        println!("cargo:rustc-link-search=native={directory}");
+    }
+    println!("cargo:rustc-link-lib=dylib=wayland-client");
+}
+
+/// 已安装 GTK 的次版本号。
+fn gtk_minor_version() -> u32 {
+    let version = pkg_config("--modversion", "gtk4");
+    version
+        .trim()
+        .split('.')
+        .nth(1)
+        .and_then(|minor| minor.parse().ok())
+        .unwrap_or_else(|| panic!("gtk4 报告了无法解析的版本：{version}"))
+}
+
+/// 包在链接器搜索路径中的目录。
+fn link_directories(package: &str) -> Vec<String> {
+    pkg_config("--libs-only-L", package)
+        .split_whitespace()
+        .filter_map(|flag| flag.strip_prefix("-L").map(str::to_owned))
+        .collect()
+}
+
+/// pkg-config 返回的路径；环境偶尔给出 `//gnu/store` 这类双斜杠前缀，这里折叠掉。
+fn path_from_pkg_config(argument: &str, package: &str) -> PathBuf {
+    let raw = pkg_config(argument, package);
+    PathBuf::from(raw.trim()).components().collect()
+}
+
+fn pkg_config(argument: &str, package: &str) -> String {
+    let output = Command::new("pkg-config")
+        .args([argument, package])
+        .output()
+        .unwrap_or_else(|error| panic!("无法运行 pkg-config：{error}"));
+    assert!(
+        output.status.success(),
+        "pkg-config {argument} {package} 失败：{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    String::from_utf8(output.stdout).expect("pkg-config 输出是 UTF-8")
+}
+
+fn scan(mode: &str, xml: &Path, output: &Path) {
+    let status = Command::new("wayland-scanner")
+        .arg(mode)
+        .arg(xml)
+        .arg(output)
+        .status()
+        .unwrap_or_else(|error| panic!("无法运行 wayland-scanner：{error}"));
+    assert!(status.success(), "wayland-scanner {mode} 失败");
+}
