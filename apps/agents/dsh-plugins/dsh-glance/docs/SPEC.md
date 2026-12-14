@@ -63,7 +63,8 @@
     ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
     ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
-    ├── dsh_client.rs           # 原生 DSH HTTP/SSE/WS 客户端（新建会话、事件监听）
+    ├── dsh_client.rs           # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥（立即尝试 + 5 次重试/断线重连）
+    ├── logging.rs              # 极简日志：RUST_LOG 级别，落笔前给凭据打码
     ├── blur.rs                 # 自持毛玻璃（GTK >= 4.24 CSS / < 4.24 Wayland FFI）
     ├── widget/
     │   ├── mod.rs              # 悬浮窗生命周期与状态协调

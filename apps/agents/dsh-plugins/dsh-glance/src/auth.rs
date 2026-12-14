@@ -406,6 +406,38 @@ fn redact(secret: &str) -> String {
     format!("***{visible}")
 }
 
+/// 给准备写日志的任意文本打码：`token=<secret>` 的值，以及 `dsh-auth-<name>=<value>`
+/// 的 cookie 值。已经打过码的文本再过一遍不会变化。
+pub fn redact_text(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut rest = text;
+    loop {
+        let token = rest.find("token=").map(|at| at + "token=".len());
+        let cookie = rest
+            .find(COOKIE_PREFIX)
+            .and_then(|at| rest[at..].find('=').map(|equals| at + equals + 1));
+        let Some(start) = [token, cookie].into_iter().flatten().min() else {
+            break;
+        };
+        let secret = &rest[start..];
+        let length = secret
+            .find(|character: char| {
+                !character.is_ascii() || !(is_base64url_byte(character as u8) || character == '.')
+            })
+            .unwrap_or(secret.len());
+        output.push_str(&rest[..start]);
+        if length == 0 {
+            // 模式后面没有值（或已是打码形式），跳过模式本身继续找。
+            rest = secret;
+            continue;
+        }
+        output.push_str(&redact(&secret[..length]));
+        rest = &secret[length..];
+    }
+    output.push_str(rest);
+    output
+}
+
 fn unix_seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
@@ -656,5 +688,21 @@ mod tests {
             token: "ab".to_owned(),
         };
         assert_eq!(short.redacted_url(), "http://127.0.0.1:3080/?token=***ab");
+    }
+
+    #[test]
+    fn redact_text_masks_tokens_and_cookies_inside_log_lines() {
+        let line = "GET http://127.0.0.1:3080/?token=AbCdEfGhIjKlMnOp 失败; Cookie: dsh-auth-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=v1.eyJhIjoxfQ.c2lnbmF0dXJl; Path=/; token= 空值 token=&x=1";
+        let redacted = super::redact_text(line);
+
+        assert_eq!(
+            redacted,
+            "GET http://127.0.0.1:3080/?token=***MnOp 失败; Cookie: dsh-auth-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=***dXJl; Path=/; token= 空值 token=&x=1"
+        );
+        assert_eq!(super::redact_text(&redacted), redacted, "打码必须是幂等的");
+        assert_eq!(
+            super::redact_text("没有任何凭据的普通日志"),
+            "没有任何凭据的普通日志"
+        );
     }
 }

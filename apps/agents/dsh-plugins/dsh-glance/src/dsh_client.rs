@@ -1,5 +1,6 @@
 use crate::auth::{self, LaunchUrl, SessionCookie};
-use async_channel::Sender;
+use crate::retry::{retry_with_reloaded_credentials, RetryFailure};
+use async_channel::{Receiver, Sender};
 use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -681,11 +682,199 @@ fn value_text(value: &Value) -> Option<String> {
     }
 }
 
+/// 连接桥对外报告的状态。
+#[derive(Debug)]
+pub enum BridgeStatus {
+    /// 第 `attempt` 次重试（1..=5）前的等待中；0 表示初次尝试。
+    Connecting {
+        attempt: usize,
+    },
+    Connected,
+    Failed(ConnectError),
+}
+
+/// 连接桥推给 UI 线程的全部消息。
+#[derive(Debug)]
+pub enum BridgeEvent {
+    Status(BridgeStatus),
+    Session(SessionEvent),
+    PromptSubmitted { session_id: String },
+    PromptFailed { message: String },
+}
+
+/// UI 线程发给连接桥的命令。
+#[derive(Debug)]
+pub enum BridgeCommand {
+    QuickPrompt {
+        prompt: String,
+        paths: Vec<PathBuf>,
+    },
+    /// 5 次重试都失败后由「立即重试」触发：清零计数从头再来。
+    Retry,
+}
+
+/// 维持与 DSH 的连接：初次立即尝试，失败后按 5/10/15/20/25 秒重试 5 次；事件流断开就
+/// 重新开始。命令通道关闭（应用退出）即返回。
+pub async fn run_bridge(
+    configured_base: Url,
+    paths: CredentialPaths,
+    events: Sender<BridgeEvent>,
+    commands: Receiver<BridgeCommand>,
+) {
+    run_bridge_with_sleep(configured_base, paths, events, commands, std::thread::sleep).await
+}
+
+async fn run_bridge_with_sleep(
+    configured_base: Url,
+    paths: CredentialPaths,
+    events: Sender<BridgeEvent>,
+    commands: Receiver<BridgeCommand>,
+    sleep: impl Fn(Duration) + Send + Sync + 'static,
+) {
+    let sleep = std::sync::Arc::new(sleep);
+    loop {
+        let client = match connect_with_retries(
+            configured_base.clone(),
+            paths.clone(),
+            &events,
+            sleep.clone(),
+        )
+        .await
+        {
+            Ok(client) => client,
+            Err(error) => {
+                log::warn!("giving up on dsh web for now: {error}");
+                let _ = events
+                    .send(BridgeEvent::Status(BridgeStatus::Failed(error)))
+                    .await;
+                match wait_for_retry(&commands, &events).await {
+                    true => continue,
+                    false => return,
+                }
+            }
+        };
+        log::info!("connected to dsh web");
+        let _ = events
+            .send(BridgeEvent::Status(BridgeStatus::Connected))
+            .await;
+        if serve(&client, &events, &commands).await {
+            return;
+        }
+        log::info!("the event stream ended; reconnecting");
+    }
+}
+
+/// 初次立即尝试；失败后进入 5 次线性退避，每次重试前重新读取磁盘上的凭据。
+async fn connect_with_retries(
+    configured_base: Url,
+    paths: CredentialPaths,
+    events: &Sender<BridgeEvent>,
+    sleep: std::sync::Arc<dyn Fn(Duration) + Send + Sync>,
+) -> Result<DshClient, ConnectError> {
+    let _ = events
+        .send(BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 }))
+        .await;
+    let events = events.clone();
+    tokio::task::spawn_blocking(move || {
+        let runtime = tokio::runtime::Handle::current();
+        let load = || Credentials::load(paths.clone(), configured_base.clone());
+        let establish = |credentials| runtime.block_on(connect(&credentials));
+        let mut attempt = 0;
+        load().and_then(establish).or_else(|first| {
+            log::info!("dsh web is not reachable yet: {first}");
+            retry_with_reloaded_credentials(load, establish, |delay| {
+                attempt += 1;
+                let _ =
+                    events.send_blocking(BridgeEvent::Status(BridgeStatus::Connecting { attempt }));
+                sleep(delay);
+            })
+            .map_err(|failure| match failure {
+                RetryFailure::CredentialLoad(error) | RetryFailure::Connection(error) => error,
+            })
+        })
+    })
+    .await
+    .unwrap_or(Err(ConnectError::Unreachable))
+}
+
+/// 失败后只有「立即重试」能重新开始，期间收到的其他命令如实回执。
+/// 返回 false 表示命令通道已关闭。
+async fn wait_for_retry(commands: &Receiver<BridgeCommand>, events: &Sender<BridgeEvent>) -> bool {
+    loop {
+        match commands.recv().await {
+            Ok(BridgeCommand::Retry) => return true,
+            Ok(BridgeCommand::QuickPrompt { .. }) => {
+                let _ = events
+                    .send(BridgeEvent::PromptFailed {
+                        message: "尚未连接 dsh web".to_owned(),
+                    })
+                    .await;
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+/// 已连接时转发会话事件并执行命令。返回 true 表示命令通道已关闭，
+/// false 表示事件流断开、需要重连。
+async fn serve(
+    client: &DshClient,
+    events: &Sender<BridgeEvent>,
+    commands: &Receiver<BridgeCommand>,
+) -> bool {
+    let (session_events, session_receiver) = async_channel::unbounded();
+    let mut subscriber = tokio::spawn({
+        let client = client.clone();
+        async move { client.subscribe(&session_events).await }
+    });
+    loop {
+        tokio::select! {
+            event = session_receiver.recv() => match event {
+                Ok(event) => {
+                    log::debug!("session event: {event:?}");
+                    if events.send(BridgeEvent::Session(event)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            },
+            _ = &mut subscriber => break,
+            command = commands.recv() => match command {
+                Ok(BridgeCommand::QuickPrompt { prompt, paths }) => {
+                    match client.start_session(&prompt, &paths).await {
+                        Ok(session_id) => {
+                            log::info!("prompt submitted to session {session_id}");
+                            let _ = events
+                                .send(BridgeEvent::PromptSubmitted { session_id })
+                                .await;
+                        }
+                        Err(error) => {
+                            log::warn!("prompt rejected: {error}");
+                            let _ = events
+                                .send(BridgeEvent::PromptFailed {
+                                    message: error.to_string(),
+                                })
+                                .await;
+                        }
+                    }
+                }
+                Ok(BridgeCommand::Retry) => {}
+                Err(_) => {
+                    subscriber.abort();
+                    return true;
+                }
+            },
+        }
+    }
+    subscriber.abort();
+    false
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::{
-        compose_prompt, connect, decode_response, ConnectError, CredentialPaths, Credentials,
-        SessionEvent,
+        compose_prompt, connect, decode_response, run_bridge_with_sleep, BridgeCommand,
+        BridgeEvent, BridgeStatus, ConnectError, CredentialPaths, Credentials, SessionEvent,
     };
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{json, Value};
@@ -877,6 +1066,8 @@ mod tests {
             let mut frames = state.frames.lock().await;
             tokio::select! {
                 frame = frames.recv() => match frame {
+                    // 推入 null 表示 DSH 侧关闭了事件流。
+                    Some(Value::Null) => return,
                     Some(value) => {
                         if writer.send(item(value)).await.is_err() {
                             return;
@@ -1377,5 +1568,166 @@ mod tests {
             ),
             "the session must settle, saw {seen:?}"
         );
+    }
+
+    async fn next_bridge(receiver: &async_channel::Receiver<BridgeEvent>) -> BridgeEvent {
+        tokio::time::timeout(Duration::from_secs(5), receiver.recv())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .expect("a bridge event")
+    }
+
+    async fn expect_connecting_then_connected(receiver: &async_channel::Receiver<BridgeEvent>) {
+        assert!(matches!(
+            next_bridge(receiver).await,
+            BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 })
+        ));
+        assert!(matches!(
+            next_bridge(receiver).await,
+            BridgeEvent::Status(BridgeStatus::Connected)
+        ));
+    }
+
+    #[tokio::test]
+    async fn bridge_connects_forwards_events_and_runs_prompts() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            |_| {},
+        ));
+
+        expect_connecting_then_connected(&receiver).await;
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-mock", true] }));
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Session(SessionEvent::Working { session_id, title: None })
+                if session_id == "session-mock"
+        ));
+        commands
+            .send(BridgeCommand::QuickPrompt {
+                prompt: "看看".to_owned(),
+                paths: vec![PathBuf::from("/tmp/proj/a.txt")],
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::PromptSubmitted { session_id } if session_id == "session-mock"
+        ));
+        assert_eq!(
+            mock.call_args("session/create"),
+            json!({ "request": { "cwd": "/tmp/proj" } })
+        );
+
+        // 应用退出：关闭命令通道，连接桥随之收尾。
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn bridge_retries_five_times_with_linear_backoff_then_waits_for_a_manual_retry() {
+        let dead = url::Url::parse("http://127.0.0.1:9/").unwrap();
+        let dir = TempDir::new();
+        // 只有会话 cookie：每次尝试都会真的去连一个没人监听的端口。
+        let cookie = crate::auth::parse_session_cookie(
+            &format!("dsh-auth-{}=v1.a.sig; Max-Age=60", "A".repeat(43)),
+            std::time::SystemTime::now(),
+        )
+        .unwrap();
+        crate::auth::save_session_to_path(&dir.paths().session, &cookie).unwrap();
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let waits = Arc::new(Mutex::new(Vec::new()));
+        let recorded = waits.clone();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            dead,
+            dir.paths(),
+            events,
+            command_receiver,
+            move |delay| recorded.lock().unwrap().push(delay),
+        ));
+
+        // 初次立即尝试，随后恰好 5 次重试。
+        for attempt in 0..=5 {
+            assert!(
+                matches!(
+                    next_bridge(&receiver).await,
+                    BridgeEvent::Status(BridgeStatus::Connecting { attempt: seen }) if seen == attempt
+                ),
+                "attempt {attempt}"
+            );
+        }
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::Failed(ConnectError::Unreachable))
+        ));
+        assert_eq!(
+            *waits.lock().unwrap(),
+            [5, 10, 15, 20, 25].map(Duration::from_secs)
+        );
+
+        // 失败态：提示词被如实回执，只有「立即重试」能从头再来。
+        commands
+            .send(BridgeCommand::QuickPrompt {
+                prompt: "看看".to_owned(),
+                paths: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::PromptFailed { .. }
+        ));
+        commands.send(BridgeCommand::Retry).await.unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 })
+        ));
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(10), bridge)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            waits.lock().unwrap().len(),
+            10,
+            "手动重试会重新走满 5 次线性退避"
+        );
+    }
+
+    #[tokio::test]
+    async fn bridge_reconnects_when_the_event_stream_ends() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            |_| {},
+        ));
+
+        expect_connecting_then_connected(&receiver).await;
+        mock.push(Value::Null);
+        expect_connecting_then_connected(&receiver).await;
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

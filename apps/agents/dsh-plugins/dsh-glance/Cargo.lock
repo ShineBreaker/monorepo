@@ -207,9 +207,12 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures-util",
+ "gio",
+ "glib",
  "gtk4",
  "gtk4-layer-shell",
  "libc",
+ "log",
  "reqwest",
  "serde",
  "serde_json",
