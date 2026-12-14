@@ -115,7 +115,9 @@ impl fmt::Display for ConnectError {
             Self::Forbidden => formatter.write_str(
                 "DSH 拒绝了来自本机的请求（HTTP 403），请检查 dsh web 的 --trusted-host",
             ),
-            Self::Unreachable => formatter.write_str("无法连接 dsh web"),
+            Self::Unreachable => {
+                formatter.write_str("dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的")
+            }
             Self::Disconnected => formatter.write_str("与 dsh web 的连接已断开"),
             Self::Protocol(detail) => write!(formatter, "DSH 返回了无法识别的内容：{detail}"),
             Self::Rejected { code, message } => {
@@ -180,11 +182,7 @@ impl Credentials {
     /// 直接连，会话文件损坏时仍可用 launch URL 重新登录；两份都不可用才失败。
     fn load(paths: &CredentialPaths, configured_base: Url) -> Result<Self, ConnectError> {
         let launch_url = present(auth::load_launch_url_from_path(&paths.launch_url));
-        // 最近一次粘贴的启动行最能代表 DSH 当前的地址（例如端口变了），其次是配置。
-        let base = match &launch_url {
-            Ok(launch_url) => launch_url.base_url().clone(),
-            Err(_) => configured_base,
-        };
+        let base = auth::dsh_base(launch_url.as_ref().ok(), &configured_base);
         // 给别的 host:port 签发的 cookie 不会生效，也不能发出去；有 launch URL 就重新交换。
         let session = present(auth::load_session_from_path(&paths.session))
             .ok()
@@ -212,6 +210,14 @@ impl Credentials {
             (Err(error), None) => Err(error),
         }
     }
+}
+
+/// 读取指定位置的凭据并连接；连接桥自己走的也是这条路。
+pub async fn connect_from(
+    paths: &CredentialPaths,
+    configured_base: Url,
+) -> Result<DshClient, ConnectError> {
+    connect(&Credentials::load(paths, configured_base)?).await
 }
 
 /// 完成登录交换并用一次轻量 RPC 校验会话，成功即表示 `dsh web` 可用且凭据有效。
@@ -1036,7 +1042,8 @@ async fn serve(
                         }
                     }
                 }
-                Ok(BridgeCommand::Retry) => {}
+                // 「立即重试」在已经连上时意味着从头再来：重读凭据、重新连接，页面随之重新挂载。
+                Ok(BridgeCommand::Retry) => break,
                 Err(_) => {
                     subscriber.abort();
                     return true;
@@ -2191,6 +2198,33 @@ mod tests {
 
         expect_connecting_then_connected(&receiver).await;
         mock.push(Value::Null);
+        expect_connecting_then_connected(&receiver).await;
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    /// 页面起不来时错误页上的「立即重试」靠的是这条：连接桥已经连上也要从头再来，
+    /// 否则重读凭据、重新挂载页面都无从发生。
+    #[tokio::test]
+    async fn a_manual_retry_reconnects_even_while_connected() {
+        let mock = spawn_mock().await;
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            |_| {},
+        ));
+
+        expect_connecting_then_connected(&receiver).await;
+        commands.send(BridgeCommand::Retry).await.unwrap();
         expect_connecting_then_connected(&receiver).await;
         drop(commands);
         tokio::time::timeout(Duration::from_secs(5), bridge)

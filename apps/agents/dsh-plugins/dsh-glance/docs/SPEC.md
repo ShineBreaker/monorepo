@@ -25,7 +25,7 @@
 | Rust Layer-Shell | `gtk4-layer-shell = "0.7"` | 0.8/0.9 依赖 `gtk4 0.11`，会触发依赖冲突；必须锁 0.7 |
 | 原生 C/Wayland 依赖 | `gtk+`, `webkitgtk`, `gtk4-layer-shell` (1.3.0), `wayland`, `wayland-protocols` (1.49), `pkg-config`, `xz`, `libtiff` | 全部由 Guix 提供 |
 | 辅助开发工具 | `rust`, `rust:cargo`, `just`, `git`, `gcc-toolchain` | 全部纳入 `manifest.scm` |
-| WebKit 内存基线 | 主窗口开启时 ~423MB（主进程 ~152MB + WebProcess ~171MB + NetworkProcess ~98MB） | 引擎固有开销，不承诺更低；靠按需创建 + 空闲销毁控制日常占用 |
+| WebKit 内存基线 | 主窗口开启时 ~423MB（主进程 ~152MB + WebProcess ~171MB + NetworkProcess ~98MB） | 引擎固有开销，不承诺更低；靠按需创建 + 空闲销毁控制日常占用。M5 真机实测高于基线：WebProcess 565–579 MiB、NetworkProcess 104 MiB；空闲销毁后两者都退出 |
 
 ### 强制防踩坑规则
 
@@ -41,6 +41,11 @@
    - 绝不把 launch URL、会话 cookie 的值或个人 `config.toml` 写入仓库或提交到 git。
    - 绝不读取 DSH 私有凭据存储（`$DSH_HOME/.credentials.yaml`）来自行签发或推断凭据；绝不抓取 `dsh web` 的 stdout、日志或 journal 来获取 token。
    - 日志中打印 URL 或凭据时，**必须对 token 打码**（例如仅保留后 4 位：`?token=***a1b2`）。
+5. **全透明窗口的首帧必须有内容**（GTK 4.22 渲染模型）：窗口背景全透明时，可见页若还没有任何内容（例如刚创建、尚未渲染的 WebView），整棵渲染树为空，GTK 不提交 buffer，合成器永不映射这个窗口；而 WebKit 要等窗口可见才产出第一帧，两边互相等待。主窗口的首帧一律交给原生状态页，WebView 加载完成、状态页再画过一帧之后才成为可见页（窗口关着时合成器不发帧回调、GDK 不渲染，等重开后状态页的第一帧）。GTK 按控件缓存渲染结果（`render_node` + `draw_needed`），排查帧相关问题时先读 `.agents/skills/debug-main-window/SKILL.md`。
+6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just live` 与 `just debug` 在 Guix 环境里会被拦下，提示到普通终端执行）。
+7. **与 DSH 通信的首选方式是 DSH 插件**：凡是需要与 DSH 或它的 WebUI 交互的新功能，优先做成一个 DSH 插件、由它暴露接口，而不是依赖页面内部结构（类名、localStorage 键、全局对象）。§4.5 的会话直达是在没有插件时的过渡手段，DSH 一旦改了页面内部结构就可能失效，届时用插件替换。
+8. **GTK 自己攥着每个顶层窗口**（GTK 4.22 实测）：`GtkWindow` 一构造就被记进一张全局的顶层窗口表，GTK 因此持有它的一个引用，只有 `gtk_window_destroy()` 才丢弃（gtk-rs 的 `window.destroy()`，它顺带把窗口从 application 里移走）。只把窗口从 application 移走、再丢掉自己这一份，窗口连同里面的控件永远不释放。主窗口与悬浮窗都常驻到进程结束，不涉及；要真正销毁一个窗口（包括测试收尾）就必须调用它。
+9. **应用自己的样式表要自己绑系统偏好**（GTK 4.20 起）：每张 `GtkCssProvider` 有自己的 `prefers-color-scheme` 属性，样式表里的 `@media (prefers-color-scheme: dark)` 只认它，默认按亮色算；GTK 只把系统偏好（`gtk-interface-color-scheme`）绑到主题样式表和用户的 `gtk.css` 上。应用自己建的样式表要用 `bind_property` 绑上（主窗口的 `follow_system_color_scheme`），否则暗色系统下媒体查询也永远不成立。4.20 之前没有这个属性，媒体查询直接跟随 `gtk-application-prefer-dark-theme`，所以按属性是否存在决定绑不绑。
 
 ## 3. 总体架构与模块划分
 
@@ -58,6 +63,8 @@
 ├── assets/
 │   └── dsh-glance.desktop      # 桌面启动入口模板
 ├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
+├── .agents/skills/
+│   └── debug-main-window/      # 主窗口调试手册与 gdb 探针脚本
 └── src/
     ├── main.rs                 # 入口、单实例 Application、CLI 参数路由
     ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
@@ -65,6 +72,7 @@
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
     ├── dsh_client.rs           # 原生 DSH HTTP/RPC 与 mux 事件流客户端、四态归一化、连接桥（立即尝试 + 5 次重试/断线重连）
     ├── logging.rs              # 极简日志：RUST_LOG 级别，落笔前给凭据打码
+    ├── debug.rs                # 调试开关 DSH_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
     ├── blur.rs                 # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
     ├── blur/
     │   └── wayland.rs          # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
@@ -75,8 +83,8 @@
     │   ├── prompt_panel.rs     # 点击展开的原生输入框 + 文件拖放（路径提取）
     │   └── toast.rs            # 会话提问/出错/完成原生提醒浮条
     └── main_window/
-        ├── mod.rs              # 延迟加载 WebKit6 主窗口 + 空闲销毁计时器
-        ├── webview.rs          # 双层透明、CSS 注入、Cookie 鉴权、快捷键
+        ├── mod.rs              # 延迟加载 WebKit6 主窗口、状态页与 Web 页的切换、空闲销毁计时器
+        ├── webview.rs          # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
         └── error_page.rs       # 重试中 / 5 次失败后的友好错误页与手动重试按钮
 ```
 
@@ -88,7 +96,10 @@
   - `dsh-glance --open-main`：打开（或前置聚焦）主窗口。
   - `dsh-glance --open-session <SESSION_ID>`：打开主窗口并导航至指定会话。
   - `dsh-glance --toggle-prompt`：展开/收起悬浮窗的快捷提示词输入框（便于绑定 niri 全局快捷键）。
+  - `dsh-glance --status`：打印连接桥与主窗口此刻的状态（`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走），用来排查「窗口怎么没出来」；不含任何凭据。
+  - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
   - `dsh-glance --quit`：优雅退出常驻进程。
+- 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，`console` 把页面的 console 消息写到 stdout，`heartbeat` 在主窗口可见时每两秒报告一次状态，`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪，`eval` 放开 `--eval`。
 
 ## 4. 关键子系统详细设计
 
@@ -99,7 +110,7 @@
    - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销时进入 `Error` 状态，提示用户重新粘贴当前启动行。
    - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
    - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
-   - **凭据边界**：会话 cookie 的名字由 DSH 按 authority 决定（HTTP 取请求的 `host:port`，HTTPS 取 origin，即 `dsh-auth-<SHA-256 的无填充 base64url>`）；加载时核对它与目标地址一致，为别的地址签发的 cookie 不外发。launch URL 与会话文件各自可用与否互不拖累：一份缺失或损坏时另一份仍可独立完成连接或重新登录，两份都不可用才报告需要重新登录。凭据文件只接受当前用户独占的普通文件（拒绝符号链接、命名管道、目录，以及其他用户可读的权限位）；写入走同目录下名字唯一的 `0600` 临时文件，落盘后再重命名。配置目录只取绝对路径的 `XDG_CONFIG_HOME` 或 `HOME`，两者都不可用时如实报错，不落到相对路径。
+   - **凭据边界**：会话 cookie 的名字由 DSH 按 authority 决定（HTTP 取请求的 `host:port`，HTTPS 取 origin，即 `dsh-auth-<SHA-256 的无填充 base64url>`）；加载时核对它与目标地址一致，为别的地址签发的 cookie 不外发。launch URL 与会话文件各自可用与否互不拖累：一份缺失或损坏时另一份仍可独立完成连接或重新登录，两份都不可用才报告需要重新登录。会话文件读出来必须还是 DSH 会话 cookie 的形状（名字与值都只含 base64url 字符），否则按损坏处理。凭据文件只接受当前用户独占的普通文件（拒绝符号链接、命名管道、目录，以及其他用户可读的权限位）；写入走同目录下名字唯一的 `0600` 临时文件，落盘后再重命名。配置目录只取绝对路径的 `XDG_CONFIG_HOME` 或 `HOME`，两者都不可用时如实报错，不落到相对路径。
 2. **连接与重试策略（严格锁定）**：
    - 当首次连接失败、读取凭据文件失败、或连接中断时，进入 `Connecting / Retrying` 状态。
    - **最大重试次数**：**5 次**。
@@ -180,20 +191,37 @@
 
 ### 4.5 延迟加载 WebView 主窗口（`src/main_window/`）
 
-1. **普通窗口**：标准 XDG toplevel，不使用 layer-shell。无多余装饰（可配置是否显示极简透明头部栏或纯无边框）。
+1. **普通窗口**：标准 XDG toplevel，不使用 layer-shell。不画标题栏或头部栏：关闭靠 `Ctrl+W` 或合成器（niri 本来就没有标题栏），移动与缩放同样交给合成器。
 2. **双层透明**：
    - 窗口层：GTK CSS `window.dsh-main { background-color: transparent; }` + `WebView::set_background_color(&RGBA::new(0.0, 0.0, 0.0, 0.0))` + 可配置 opacity（默认 `0.90`）。
-   - 页面层：`UserContentManager::add_style_sheet(UserStyleSheet::new("html, body { background: transparent !important; }", ...))`，由配置项 `main_window.inject_transparent_css` 控制（默认 `true`）。
-   - 毛玻璃由 `src/blur.rs` 统一施加。
+   - 页面层：只把 `html, body` 设成透明不够——DSH WebUI 的应用框架、侧栏、会话视图各自带一层不透明底色。用户样式表（`UserContentManager::add_style_sheet`，`UserStyleLevel::User`）先让 `html, body` 透明，再把这些底色换成页面自己的主题令牌调成的半透明，由配置项 `main_window.inject_transparent_css` 控制（默认 `true`）：
+     - 亮色主题：`--dsw-alias-bg-base`（回退 `#ffffff`）与 `--dsw-specific-sidebar-fill`（回退 `#f9fafb`）各保留 86%。深色文字经不起直接压在壁纸上，底色留得很厚。
+     - 暗色主题（`body[data-ds-dark-theme]`）：同样的两个令牌各保留 50%。
+     - 侧栏滚动区的渐隐遮罩与底栏的底色一并去掉：底色半透明后它们会变成一条色带。
+     - 类名是 CSS Modules 的「哈希_原名」，只有下划线后的原名稳定，所以按后缀匹配；主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。DSH 改了类名或令牌名时，规则要么不再命中、要么回退到写死的主题色，功能不受影响。
+     - 用户样式表的 `!important` 高于页内 `<style>` 的 `!important`，调试时没法再往页面里注入样式去覆盖它，只能改代码重建。
+   - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
+   - 原生的状态卡片与顶部提示条跟着系统主题走：亮色主题下是浅卡片（白底 88%、深色文字 `#1f2329`），暗色主题下是深卡片（`#1c1c24` 底 82%、`#ececf1` 文字）。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
+   - 首帧规则（见 §2 第 5 条）：主窗口是一个两页的 `GtkStack`（原生状态页 / Web 页）。WebView 挂进窗口后可见页仍是状态页；页面发出 `load_changed(Finished)`、连接桥处于已连接、而且状态页在这之后又画过一帧，才切到 Web 页。窗口关着时没有帧：加载完成的页面等重开后，状态页画完第一帧才露面。帧只认窗口可见期间画出来的——窗口关着时帧时钟可能照样走完一轮，但 GDK 不渲染。页面成为可见页之后再画两帧才算真的露面（切过去的那一帧页面进程多半还没交出第一帧）：露面过的页面重新打开窗口时原样恢复，没露面过的先收回状态页。`load_failed` 之后 WebKit 照样会发 Finished，所以加载失败只认 `load_failed`、页面进程意外退出，以及加载完成时页面仍停在空白页（§4.5 第 6 条），不认 Finished。
 3. **鉴权与会话直达**：
-   - WebView 创建后，把 §4.1 保存的会话 cookie 注入其 cookie 管理器（`CookieManager::add_cookie`），再导航到 launch URL 文件中的基址。不依赖当前进程的 launch token，因此 DSH 重启后重新创建的 WebView 仍处于登录态。
-   - 打开特定会话时，若 Cookie 已建立则直接跳转会话 URL（路由规则以 `./references/dsh/` 为准），否则先完成鉴权再跳转。
+   - WebView 使用独占的 `WebContext`（也就是独占一个进程池）与临时的 `NetworkSession`：默认 `WebContext` 的进程池活到进程结束，网络进程不会退出；独占的池随 WebView 一起销毁，页面进程与网络进程才都会退出。WebKit 不往磁盘落任何数据。
+   - WebView 创建后，把 §4.1 保存的会话 cookie 注入其 cookie 管理器（`CookieManager::add_cookie`），再导航到启动行里的基址（`auth::dsh_base`：启动行的地址优先于配置，与连接桥是同一条规则）。不依赖当前进程的 launch token，因此 DSH 重启后重新创建的 WebView 仍处于登录态。
+   - 打开特定会话（`--open-session <SESSION_ID>`）：先记下待打开的会话，等页面加载完成后直达一次，绝不重复。DSH WebUI（0.2.2-rc.3）没有会话级 URL 路由——服务端只渲染根路径这一份 SPA，`ctx.uiWorkspace.openSession` 也没有暴露到页面上；它只在启动时读一次 `localStorage['dsh.sessions.current']`（`{ sessionId }`）。所以直达的做法是：页面加载完成后写入该键，再 `location.reload()`。这是没有 DSH 插件时的过渡手段（§2 第 7 条）；首选做法是写一个 DSH 插件，由它暴露打开会话的接口。
 4. **关闭隐藏与 10 分钟空闲销毁（核心轻量化机制）**：
    - 拦截主窗口 `close-request`：隐藏窗口（`set_visible(false)`）并返回 `Propagation::Stop`，不退出整个应用。
-   - 若配置 `main_window.idle_destroy_enabled = true`（默认开启）：启动一次性定时器 `main_window.idle_destroy_secs`（默认 `600` 秒）。
+   - 若配置 `main_window.idle_destroy_enabled = true`（默认开启）：只在窗口里确实留着 WebView 时启动一次性定时器 `main_window.idle_destroy_secs`（默认 `600` 秒）。
    - 在定时器到期前若用户重新打开主窗口：立即取消定时器，秒开恢复原画面。
-   - 若完整空闲满 10 分钟未再次打开：从窗口容器中移除并 drop `webkit6::WebView` 实例（释放 WebKitWebProcess / WebKitNetworkProcess），记录日志 `Main WebView destroyed after idle timeout`。下次打开主窗口时重新懒加载创建。
+   - 若完整空闲满 10 分钟未再次打开：先把窗口焦点从 WebView 上移开，再把它从容器中撤下并释放最后一个引用，可见页回到状态页（释放 WebKitWebProcess / WebKitNetworkProcess），记录日志 `Main WebView destroyed after idle timeout`。下次打开主窗口时重新懒加载创建。移开焦点这一步不能省：窗口用强引用记着焦点控件，焦点控件被撤下时 GTK 还要等下一帧画完才把焦点挪走，而窗口关着的时候没有下一帧。状态页上写什么仍由连接桥最近的状态决定：桥已失败时还是错误页，「立即重试」留着（桥正等着它才会从头再来）；桥在重连时重试计数也照原样留在状态页上。
 5. **内置快捷键**：`Ctrl+=` / `Ctrl+-` / `Ctrl+0` 缩放、`F5` / `Ctrl+R` 刷新、`Ctrl+W` 隐藏主窗口。
+6. **重试与错误页**：主窗口只接收连接桥的状态（`BridgeEvent::Status`），显示什么由它决定。
+   - `Connecting { attempt }`：状态页在前面时显示「正在连接 dsh web…」（attempt 为 0）或「正在连接 dsh web · 第 k/5 次重试」；页面此刻露着时只在顶部盖一条细提示，绝不换页。此间绝不显示错误：错误页刚被桥的失败顶上来、用户点了「立即重试」，状态页就得换回连接中，错误文字和按钮不能留在屏幕上。
+   - `Failed(reason)`：5 次重试都失败后才换成错误页「无法连接 dsh web」，说明原因并给出「立即重试」；此刻确实没连上，之后页面加载完也不能把这张错误页顶掉。
+   - 页面自身起不来（会话 cookie 不可用、`load_failed`、页面进程意外退出）：撤下它，换成错误页「无法打开 DSH 页面」，同样给出「立即重试」，窗口开着时键盘焦点落在按钮上。加载失败之后 WebKit 紧接着还会报「加载完成」，那一次不算数（失败先记在页面上），等着的待打开会话也不丢。浏览器封锁的端口（9、21、6000…）连 `load_failed` 都不发：导航被悄悄拦下，页面停在空白页，却照样报「加载完成」。所以加载完成时还要看页面是否仍在空白页（`WebView::uri()` 为空或是 `about:blank`），是就同样按起不来处理。新页面挂上来时状态页回到连接中，上一次的错误不留着。
+   - 等 WebKit 的操作都有 5 秒上限（往 cookie 存储写入、在页面里执行脚本）：网络进程或页面进程不回答，调用方不能连同它攥着的 WebView 一起挂住。
+   - 「立即重试」发出 `Retry` 命令，连接桥从头再来；桥此刻显示已连接时也一样，等于重连（页面起不来时桥多半还连着）。
+   - `Connected`：窗口可见且还没有 WebView 时挂载 WebView；页面还在加载时把错误页换成连接中，等它加载完自己露面；加载过的页面原样保留，还没露面的在状态页画完一帧、页面再画两帧后露面。
+   - 主窗口可能晚于连接桥的事件才创建，创建后要把最近的状态补送一次。页面加载的回调只对当时挂着的那个 WebView 生效，来自已撤下页面的过期回调一律忽略。
+7. **窗口是否被带到面前由合成器决定**：应用只调用 `window.present()`。实测 niri 不会因为 `present()` 就一定聚焦窗口（推测与用户近期是否有输入有关），窗口可能被放在工作区里当前视图之外的一列；此时合成器不发帧回调，GTK 也不出帧。这是合成器的行为，不通过 niri IPC 硬抢焦点。
 
 ## 5. 配置文件规范
 
@@ -267,6 +295,8 @@ done_toast_secs = 6
 | `just run-release *ARGS` | 运行 release 版 `dsh-glance` |
 | `just verify` | 提交前一键门禁：`fmt-check` + `clippy` + `test` + `check` |
 | `just blur-visual` | M4 视觉验收：在真实 Wayland 合成器上用 `grim` 截图，比较毛玻璃窗格与对照窗格的高频能量（需要 `grim`） |
+| `just debug *ARGS` | 以调试模式启动 release 常驻进程（`DSH_GLANCE_DEBUG`，默认 `1`；`RUST_LOG` 默认 `debug`），例如 `DSH_GLANCE_DEBUG=1,eval just debug`；在 Guix 环境（direnv / `guix shell`）里执行会被拦下，要到普通终端运行 |
+| `just live *FILTER` | 真机验收（手动）：在 `guix shell` 里编译测试，再到当前（Guix 之外的）环境串行运行名称匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web，同样只能在 Guix 环境之外执行（WebKit 的沙箱在那里起不来，见 §2 第 6 条） |
 | `just guix-build` | 执行 `guix build -f guix.scm` 验证完整打包 |
 | `just guix-install` | 执行 `guix package -f guix.scm` 安装到用户 profile |
 
@@ -300,14 +330,14 @@ done_toast_secs = 6
 - **Commit**：`feat(blur): add self-contained background blur with GTK version detection`
 
 ### Milestone 5：延迟加载 WebKit6 主窗口与 10 分钟空闲销毁
-- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现双层透明、自持 blur、凭据自动登录、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView。
+- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现主题化的双层透明、自持 blur、凭据自动登录、会话直达、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView；`src/debug.rs` 与 `--status` / `--eval` 调试手段；调试手册 `.agents/skills/debug-main-window/`；`just live` 覆盖的真机验收测试。
 - **验收**：
   1. 仅启动悬浮窗模式时不产生 `WebKitWebProcess`。
-  2. 打开主窗口后正常加载完整 DSH WebUI，背景透明 + 毛玻璃生效。
+  2. 打开主窗口后正常加载完整 DSH WebUI，背景透明 + 毛玻璃生效，亮色与暗色主题下文字都清晰（`live_light_theme` 在亮色主题下截图，截图落在 `target/live-shots/`）。
   3. 临时把 `idle_destroy_secs` 设为 `5` 测试：关窗 5 秒后 WebKit 进程消失，内存回落；再次打开主窗口能重新加载恢复。
   4. 停掉 `dsh web` 验证 5 次重试后才展示错误页，点击“立即重试”可恢复。
-  5. `just verify` 通过。
-- **Commit**：`feat(main-window): add lazy WebKit6 main window with blur and idle teardown`
+  5. `just verify` 通过；`just live` 的 `live_light_theme`、`live_main_window`、`live_page_crash`、`live_page_failure` 与 `live_retry_then_error_page` 在真实合成器上通过（各自使用隔离的配置目录，不读用户自己的凭据；每个测试结束时销毁主窗口，WebKit 的进程随之退出，不留给下一个测试；截图落在 `target/live-shots/`）。
+- **Commit**：`feat(main-window): add lazy WebKit6 main window with blur, idle teardown and debug switches`
 
 ### Milestone 6：原生桌宠悬浮窗、左键长按自由拖动与自定义图标位
 - **交付物**：`src/widget/{mod.rs,pill.rs,drag.rs}`，实现 `gtk4-layer-shell` 角落悬浮徽章、6 种状态视觉、左键长按自由拖动任意位置 + 屏幕钳制 + 自动持久化坐标、右键菜单、自定义 PNG/SVG 图标加载。

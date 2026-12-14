@@ -1,0 +1,282 @@
+//! 承载 DSH WebUI 的 WebView：透明背景、页面层透明样式、带上保存的会话 cookie、直达指定会话。
+
+use crate::auth::SessionCookie;
+use crate::config::MainWindowConfig;
+use futures_util::future::{select, Either};
+use gtk4::gdk;
+use gtk4::prelude::*;
+use std::cell::Cell;
+use std::future::Future;
+use std::pin::pin;
+use std::time::Duration;
+use url::Url;
+use webkit6::prelude::*;
+use webkit6::{
+    NetworkSession, UserContentInjectedFrames, UserContentManager, UserStyleLevel, UserStyleSheet,
+    WebContext, WebView,
+};
+
+/// 等 WebKit 回答的上限：页面进程、网络进程卡住时，不能把调用方连同它攥着的页面一起拖住。
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 给一次 WebKit 的异步操作加上 [`ANSWER_TIMEOUT`] 的上限。超时后调用方不再等，等待随
+/// future 一起取消；WebKit 那边已经发出去的操作未必停得下来。
+async fn answered<T>(
+    message: &'static str,
+    pending: impl Future<Output = T>,
+) -> Result<T, glib::Error> {
+    match select(pin!(pending), pin!(glib::timeout_future(ANSWER_TIMEOUT))).await {
+        Either::Left((value, _)) => Ok(value),
+        Either::Right(((), _)) => Err(glib::Error::new(gtk4::gio::IOErrorEnum::TimedOut, message)),
+    }
+}
+
+/// 页面层透明：让窗口层（GTK 背景与毛玻璃）透出来。DSH WebUI（0.2.2-rc.3）的文档根、
+/// 应用框架、侧栏与会话视图各自带一层不透明底色，只改 `html, body` 看不到毛玻璃。
+///
+/// 底色不是直接抹掉，而是换成页面自己的主题底色令牌调成的半透明：亮色主题下深色文字
+/// 经不起壁纸上直接阅读，底色留得很厚；暗色主题下浅色文字宽容得多，可以透出更多。
+/// 主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。
+///
+/// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
+/// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
+const TRANSPARENT_CSS: &str = r#"html, body { background-color: transparent !important; }
+
+/* 亮色 */
+div[class$="_frame"],
+div[class$="_centerCol"] :is(div[class$="_root"], div[class*="_root "]) {
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #ffffff) 86%, transparent) !important;
+}
+div[class$="_sidebarCol"],
+div[class$="_sidebarCol"] :is(div[class$="_root"], div[class*="_root "], div[class*="_quietBars"]) {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #f9fafb) 86%, transparent) !important;
+}
+
+/* 暗色 */
+body[data-ds-dark-theme] div[class$="_frame"],
+body[data-ds-dark-theme] div[class$="_centerCol"] :is(div[class$="_root"], div[class*="_root "]) {
+  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 50%, transparent) !important;
+}
+body[data-ds-dark-theme] div[class$="_sidebarCol"],
+body[data-ds-dark-theme] div[class$="_sidebarCol"] :is(div[class$="_root"], div[class*="_root "], div[class*="_quietBars"]) {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #1b1b1c) 50%, transparent) !important;
+}
+
+/* 侧栏滚动区的渐隐遮罩把列表淡入侧栏底色；底色半透明后它成了一条色带。 */
+span[class*="_scrollFade"] { background: none !important; }
+div[class$="_bottomRow"] { background-color: transparent !important; }"#;
+
+/// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
+const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
+
+/// 从页面内部读出它此刻的状态；真机验收用。返回对象，[`Shell::evaluate`] 会把它序列化成 JSON。
+#[cfg(test)]
+pub(super) const PAGE_STATE: &str = r#"({
+    href: location.href,
+    title: document.title,
+    readyState: document.readyState,
+    booting: document.querySelector('[data-dsh-boot]') !== null,
+    // DSH WebUI 的应用框架：登录失败的纯文本页、浏览器自带的错误页上都没有它。
+    frame: document.querySelector('div[class$="_frame"]') !== null,
+    // 主会话区不带 variant 属性；带 `embedded` 的是侧栏里嵌入的会话。
+    current: document.querySelector('[data-conversation-content]:not([data-conversation-variant="embedded"])')
+        ?.getAttribute('data-conversation-session') ?? null,
+    text: (document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 160),
+    keys: Object.keys(localStorage),
+})"#;
+
+/// 一个透明 WebView、它独占的进程池（`WebContext`）和它的临时网络会话。会话凭据只保存在
+/// dsh-glance 自己的 session 文件里，WebKit 不往磁盘落任何数据。
+pub struct Shell {
+    pub view: WebView,
+    _context: WebContext,
+    session: NetworkSession,
+    /// 最近一次加载失败过。失败之后 WebKit 照样会发出加载完成的信号，靠它把那次完成拦下。
+    failed: Cell<bool>,
+}
+
+impl Shell {
+    /// 创建后尚未导航：先用 [`Self::load`] 装入 cookie。
+    pub fn new(config: &MainWindowConfig) -> Self {
+        let content = UserContentManager::new();
+        if config.inject_transparent_css {
+            content.add_style_sheet(&UserStyleSheet::new(
+                TRANSPARENT_CSS,
+                UserContentInjectedFrames::AllFrames,
+                UserStyleLevel::User,
+                &[],
+                &[],
+            ));
+        }
+        // 每个窗口实例独占一个 WebContext，也就是独占一个进程池：默认 WebContext 的池活到
+        // 进程结束，网络进程会一直留着；独占的池随 Shell 一起销毁，页面进程和网络进程才都会退出。
+        let context = WebContext::new();
+        let session = NetworkSession::new_ephemeral();
+        let view = WebView::builder()
+            .web_context(&context)
+            .network_session(&session)
+            .user_content_manager(&content)
+            .build();
+        view.set_background_color(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+        view.set_hexpand(true);
+        view.set_vexpand(true);
+        if crate::debug::flags().console {
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_write_console_messages_to_stdout(true);
+            }
+        }
+        Self {
+            view,
+            _context: context,
+            session,
+            failed: Cell::new(false),
+        }
+    }
+
+    /// 最近一次加载是不是以失败告终。失败之后 WebKit 照样会发出加载完成的信号，
+    /// 主窗口靠这个把那一次「完成」拦下。
+    pub(super) fn failed(&self) -> bool {
+        self.failed.get()
+    }
+
+    pub(super) fn mark_failed(&self) {
+        self.failed.set(true);
+    }
+
+    /// 加载完成的时候页面是不是还停在空白页。WebKit 对浏览器封锁的端口（9、21、6000…）不发
+    /// load-failed：导航被悄悄拦下，页面留在 about:blank，却照样报「加载完成」。
+    pub(super) fn is_blank(&self) -> bool {
+        self.view
+            .uri()
+            .is_none_or(|uri| uri.trim().is_empty() || uri.trim() == "about:blank")
+    }
+
+    /// 装入会话 cookie 后导航到服务基址。cookie 没装上就不导航，免得第一帧是 DSH 的 401 页面。
+    pub async fn load(&self, base: &Url, cookie: &SessionCookie) -> Result<(), glib::Error> {
+        let rejected = || {
+            glib::Error::new(
+                gio::IOErrorEnum::Failed,
+                "the cookie store rejected the saved DSH session cookie",
+            )
+        };
+        let cookie = webkit6::soup::Cookie::parse(
+            &cookie.set_cookie_header(base),
+            Some(&glib::Uri::parse(base.as_str(), glib::UriFlags::NONE)?),
+        )
+        .ok_or_else(rejected)?;
+        let manager = self.session.cookie_manager().ok_or_else(rejected)?;
+        // 这一步要经网络进程：它不回答，这个页面就一直挂着，连带它攥着的 WebView。
+        answered(
+            "the cookie store did not answer in time",
+            manager.add_cookie_future(&cookie),
+        )
+        .await??;
+        self.view.load_uri(base.as_str());
+        Ok(())
+    }
+
+    /// 在页面的主世界里执行一段脚本并等它的 JSON 值，最多等 [`ANSWER_TIMEOUT`]。
+    async fn run_script(&self, script: &str) -> Result<String, glib::Error> {
+        let value = answered(
+            "the page did not answer in time",
+            self.view.evaluate_javascript_future(script, None, None),
+        )
+        .await??;
+        Ok(value
+            .to_json(0)
+            .map(|json| json.to_string())
+            .unwrap_or_else(|| "null".to_owned()))
+    }
+
+    /// 在页面的主世界里执行一段脚本，返回它的 JSON 值。等待回答期间嵌套跑主循环，
+    /// 所以只给调试与验收用，正式路径上不要在 GTK 回调里调用。
+    pub(super) fn evaluate(&self, script: &str) -> Result<String, glib::Error> {
+        glib::MainContext::default().block_on(self.run_script(script))
+    }
+
+    /// 让已加载的 DSH WebUI 打开指定会话。页面尚未加载过时失败。
+    pub async fn open_session(&self, session_id: &str) -> Result<(), glib::Error> {
+        self.run_script(&open_session_script(session_id))
+            .await
+            .map(|_| ())
+    }
+}
+
+/// DSH WebUI 没有会话 URL（服务端只渲染根路径这一份 SPA），`ctx.uiWorkspace.openSession`
+/// 也没有暴露到页面上；它只在启动时读一次 `dsh.sessions.current`。所以直达 = 写入这个键
+/// 再重新加载。只影响接下来的一次加载，之后用户切到别的会话再刷新不会被拉回来。
+pub fn open_session_script(session_id: &str) -> String {
+    // 会话 id 经 JSON 编码后才是合法的 JS 字符串字面量，夹带不进任何脚本。
+    let encoded = serde_json::to_string(session_id).expect("a str always encodes as JSON");
+    format!(
+        "localStorage.setItem({CURRENT_SESSION_KEY:?}, JSON.stringify({{ sessionId: {encoded} }})); \
+         location.reload();"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_session_script;
+
+    #[test]
+    fn the_script_writes_the_session_key_and_reloads() {
+        let script = open_session_script("session-8226b108");
+        assert_eq!(
+            script,
+            r#"localStorage.setItem("dsh.sessions.current", JSON.stringify({ sessionId: "session-8226b108" })); location.reload();"#
+        );
+    }
+
+    /// 会话 id 来自命令行，任何本机进程都能传；它在脚本里只能是一个字符串值。
+    #[test]
+    fn a_hostile_session_id_stays_a_string_literal() {
+        let hostile = r#"x" }); alert(1); localStorage.setItem("dsh.sessions.current", "{}); "//"#;
+        let script = open_session_script(hostile);
+        let literal = script
+            .strip_prefix(
+                r#"localStorage.setItem("dsh.sessions.current", JSON.stringify({ sessionId: "#,
+            )
+            .and_then(|rest| rest.strip_suffix(" })); location.reload();"))
+            .expect("the script is exactly one setItem followed by a reload");
+        // 那一段是一个 JSON 字符串字面量，而且解码回来就是原样输入：没有任何字符被当成脚本。
+        assert_eq!(literal, serde_json::to_string(hostile).unwrap());
+        assert_eq!(serde_json::from_str::<String>(literal).unwrap(), hostile);
+    }
+
+    /// 用户样式表是盖在 DSH 自己的样式之上的：每条声明都必须 `!important`，
+    /// 否则带哈希的作者类名优先级更高，页面还是不透明。
+    #[test]
+    fn the_transparent_style_sheet_outweighs_the_page_on_every_declaration() {
+        let declarations: Vec<&str> = super::TRANSPARENT_CSS
+            .split('{')
+            .skip(1)
+            .filter_map(|block| block.split('}').next())
+            .flat_map(|block| block.split(';'))
+            .map(str::trim)
+            .filter(|declaration| !declaration.is_empty())
+            .collect();
+        assert!(declarations.len() >= 6, "every rule takes part");
+        for declaration in declarations {
+            assert!(declaration.ends_with("!important"), "{declaration}");
+        }
+    }
+
+    /// 亮色主题的底色明显比暗色厚：深色文字直接压在壁纸上读不了。
+    #[test]
+    fn the_light_theme_keeps_much_more_of_its_base_color_than_the_dark_one() {
+        let sheet = super::TRANSPARENT_CSS;
+        let (light, dark) = sheet
+            .split_once("body[data-ds-dark-theme]")
+            .expect("the dark rules");
+        let opacity = |css: &str| -> u32 {
+            css.split("background-color: color-mix(in srgb, var(--dsw-alias-bg-base")
+                .nth(1)
+                .and_then(|rest| rest.split('%').next())
+                .and_then(|percent| percent.trim_end().rsplit(' ').next())
+                .and_then(|percent| percent.parse().ok())
+                .expect("the frame base color is mixed with a percentage")
+        };
+        assert!(opacity(light) >= 80, "{}", opacity(light));
+        assert!(opacity(dark) <= 60, "{}", opacity(dark));
+    }
+}

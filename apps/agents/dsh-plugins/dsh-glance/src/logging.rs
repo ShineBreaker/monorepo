@@ -1,13 +1,18 @@
 use log::{LevelFilter, Log, Metadata, Record};
 use std::io::Write;
 
-/// 初始化全局日志：`RUST_LOG` 取级别名（error/warn/info/debug/trace），默认 warn。
+/// 初始化全局日志：`RUST_LOG` 取级别名（error/warn/info/debug/trace），默认 warn；
+/// 开了调试模式的 `log` 开关（见 [`crate::debug`]）而又没写 `RUST_LOG` 时默认 debug。
 /// 只依赖 `log` 本身，输出到 stderr，并在落笔前给凭据打码。
 pub fn init() {
     let level = std::env::var_os("RUST_LOG")
         .and_then(|value| value.into_string().ok())
         .and_then(|value| parse_level(&value))
-        .unwrap_or(LevelFilter::Warn);
+        .unwrap_or(if crate::debug::flags().log {
+            LevelFilter::Debug
+        } else {
+            LevelFilter::Warn
+        });
     // 重复初始化（例如测试里多次调用）时保留第一个 logger，不算错误。
     let _ = log::set_boxed_logger(Box::new(Logger { level }));
     log::set_max_level(level);

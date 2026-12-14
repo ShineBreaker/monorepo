@@ -181,6 +181,7 @@ mod tests {
     #[cfg(all(feature = "blur-fallback", not(gtk_blur_css)))]
     mod windows {
         use super::*;
+        use crate::test_ui::spin_until;
         use gtk4::gdk::prelude::MonitorExt;
         use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
         use std::process::Command;
@@ -189,31 +190,15 @@ mod tests {
         /// 探测窗口的边长（逻辑像素）。
         const PANE: i32 = 220;
 
-        /// GTK 不是线程安全的；这几个测试都会起真实窗口，彼此串行。
-        static GTK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-        /// 没有显示服务器的环境（CI、容器）直接跳过，不算失败。
-        fn skip_without_display() -> bool {
-            if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        /// 这几个测试需要 Wayland：协议回退只在 Wayland 上存在。
+        fn skip_without_wayland() -> bool {
+            if crate::test_ui::skip_without_display()
+                || std::env::var_os("WAYLAND_DISPLAY").is_none()
+            {
                 eprintln!("skipped: no Wayland display");
                 return true;
             }
-            gtk4::init().expect("GTK initializes");
             false
-        }
-
-        /// 跑主循环直到条件成立；5 秒仍未成立视为失败。
-        fn spin_until(mut condition: impl FnMut() -> bool) {
-            let context = glib::MainContext::default();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !condition() {
-                assert!(
-                    Instant::now() < deadline,
-                    "timed out waiting for the window"
-                );
-                context.iteration(false);
-                std::thread::sleep(Duration::from_millis(2));
-            }
         }
 
         /// 把窗口放到 layer-shell 的指定层；不抢键盘，namespace 不命中任何合成器规则。
@@ -342,33 +327,35 @@ mod tests {
         /// 已映射的窗口在 map 回调返回后就完成登记；隐藏再显示、销毁后状态如实变化。
         #[test]
         fn a_mapped_window_gets_blur_and_keeps_it_across_hide_and_show() {
-            let _guard = GTK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if skip_without_display() {
-                return;
-            }
-            let (window, handle) = pane_window((24, 24), true);
-            let blur = handle.unwrap();
-            assert!(
-                !blur.is_active(),
-                "an unmapped window must not be blurred yet"
-            );
+            // 闭包在进程唯一的 GTK 线程上运行；没有 Wayland 时整个测试跳过。
+            let _ = crate::test_ui::on_gtk_thread(|| {
+                if skip_without_wayland() {
+                    return;
+                }
+                let (window, handle) = pane_window((24, 24), true);
+                let blur = handle.unwrap();
+                assert!(
+                    !blur.is_active(),
+                    "an unmapped window must not be blurred yet"
+                );
 
-            window.present();
-            spin_until(|| window.is_mapped());
-            assert!(
-                blur.is_active(),
-                "blur must be active once the window is mapped"
-            );
+                window.present();
+                spin_until(|| window.is_mapped());
+                assert!(
+                    blur.is_active(),
+                    "blur must be active once the window is mapped"
+                );
 
-            window.set_visible(false);
-            spin_until(|| !window.is_mapped());
-            window.present();
-            spin_until(|| window.is_mapped());
-            assert!(blur.is_active(), "blur must survive hide and show");
+                window.set_visible(false);
+                spin_until(|| !window.is_mapped());
+                window.present();
+                spin_until(|| window.is_mapped());
+                assert!(blur.is_active(), "blur must survive hide and show");
 
-            window.destroy();
-            spin_until(|| !window.is_realized());
-            assert!(!blur.is_active(), "blur must be released with the surface");
+                window.destroy();
+                spin_until(|| !window.is_realized());
+                assert!(!blur.is_active(), "blur must be released with the surface");
+            });
         }
 
         /// M4 视觉验收（手动）：在高频棋盘上并排放一块带模糊和一块不带模糊的半透明窗口，
@@ -382,92 +369,94 @@ mod tests {
             /// 避开模糊核在窗口边缘采样到窗外内容的条带。
             const INSET: i32 = 32;
 
-            let _guard = GTK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if skip_without_display() {
-                return;
-            }
-            let plain_origin = (ORIGIN.0 + PANE + GAP, ORIGIN.1);
-            let baseline_origin = (ORIGIN.0, ORIGIN.1 + PANE + GAP);
-            let checker = checker_window();
-            let (blurred, handle) = pane_window(ORIGIN, true);
-            let (plain, _) = pane_window(plain_origin, false);
-            for window in [&checker, &blurred, &plain] {
-                window.present();
-            }
-            let registered = handle.expect("the blurred pane is attached");
-            spin_until(|| {
-                checker.is_mapped()
-                    && blurred.is_mapped()
-                    && plain.is_mapped()
-                    && registered.is_active()
-            });
-            // 等合成器把三块 surface 都画出来。
-            let settled = Instant::now() + Duration::from_millis(600);
-            spin_until(|| Instant::now() >= settled);
+            // 闭包在进程唯一的 GTK 线程上运行；没有 Wayland 时整个测试跳过。
+            let _ = crate::test_ui::on_gtk_thread(|| {
+                if skip_without_wayland() {
+                    return;
+                }
+                let plain_origin = (ORIGIN.0 + PANE + GAP, ORIGIN.1);
+                let baseline_origin = (ORIGIN.0, ORIGIN.1 + PANE + GAP);
+                let checker = checker_window();
+                let (blurred, handle) = pane_window(ORIGIN, true);
+                let (plain, _) = pane_window(plain_origin, false);
+                for window in [&checker, &blurred, &plain] {
+                    window.present();
+                }
+                let registered = handle.expect("the blurred pane is attached");
+                spin_until(|| {
+                    checker.is_mapped()
+                        && blurred.is_mapped()
+                        && plain.is_mapped()
+                        && registered.is_active()
+                });
+                // 等合成器把三块 surface 都画出来。
+                let settled = Instant::now() + Duration::from_millis(600);
+                spin_until(|| Instant::now() >= settled);
 
-            // 合成器给的实际边长可能小于请求值，裁剪一律以 surface 为准。
-            let pane = blurred
-                .surface()
-                .expect("a mapped pane has a surface")
-                .width();
-            // 未显式指定 monitor 的 layer surface 落在主显示器上。
-            let monitor = gdk::Display::default()
-                .expect("the display is open")
-                .monitors()
-                .item(0)
-                .and_downcast::<gdk::Monitor>()
-                .expect("a monitor is attached");
-            let output = monitor
-                .connector()
-                .expect("the monitor has a connector name");
-            let logical_width = monitor.geometry().width();
-            let stem = std::env::temp_dir().join("dsh-glance-blur-visual");
-            for (format, extension) in [("ppm", "ppm"), ("png", "png")] {
-                let status = Command::new("grim")
-                    .args(["-o", output.as_str(), "-t", format])
-                    .arg(stem.with_extension(extension))
-                    .status()
-                    .expect("grim is installed; run this through `just blur-visual`");
-                assert!(status.success(), "grim {format} capture failed");
-            }
-            for window in [&checker, &blurred, &plain] {
-                window.destroy();
-            }
+                // 合成器给的实际边长可能小于请求值，裁剪一律以 surface 为准。
+                let pane = blurred
+                    .surface()
+                    .expect("a mapped pane has a surface")
+                    .width();
+                // 未显式指定 monitor 的 layer surface 落在主显示器上。
+                let monitor = gdk::Display::default()
+                    .expect("the display is open")
+                    .monitors()
+                    .item(0)
+                    .and_downcast::<gdk::Monitor>()
+                    .expect("a monitor is attached");
+                let output = monitor
+                    .connector()
+                    .expect("the monitor has a connector name");
+                let logical_width = monitor.geometry().width();
+                let stem = std::env::temp_dir().join("dsh-glance-blur-visual");
+                for (format, extension) in [("ppm", "ppm"), ("png", "png")] {
+                    let status = Command::new("grim")
+                        .args(["-o", output.as_str(), "-t", format])
+                        .arg(stem.with_extension(extension))
+                        .status()
+                        .expect("grim is installed; run this through `just blur-visual`");
+                    assert!(status.success(), "grim {format} capture failed");
+                }
+                for window in [&checker, &blurred, &plain] {
+                    window.destroy();
+                }
 
-            let capture = std::fs::read(stem.with_extension("ppm")).unwrap();
-            let image = read_ppm(&capture);
-            let scale = f64::from(image.width) / f64::from(logical_width);
-            let pixels = |logical: i32| (f64::from(logical) * scale).round() as i32;
-            let side = pixels(pane - 2 * INSET);
-            let energy = |origin: (i32, i32)| {
-                contrast_energy(
-                    &image,
-                    pixels(origin.0 + INSET),
-                    pixels(origin.1 + INSET),
-                    side,
-                    side,
-                )
-            };
-            // 棋盘自身的高频能量作基准：另两块都是透过 35% 不透明的深色窗格看到的它。
-            let baseline_energy = energy(baseline_origin);
-            let blurred_energy = energy(ORIGIN);
-            let plain_energy = energy(plain_origin);
-            eprintln!(
+                let capture = std::fs::read(stem.with_extension("ppm")).unwrap();
+                let image = read_ppm(&capture);
+                let scale = f64::from(image.width) / f64::from(logical_width);
+                let pixels = |logical: i32| (f64::from(logical) * scale).round() as i32;
+                let side = pixels(pane - 2 * INSET);
+                let energy = |origin: (i32, i32)| {
+                    contrast_energy(
+                        &image,
+                        pixels(origin.0 + INSET),
+                        pixels(origin.1 + INSET),
+                        side,
+                        side,
+                    )
+                };
+                // 棋盘自身的高频能量作基准：另两块都是透过 35% 不透明的深色窗格看到的它。
+                let baseline_energy = energy(baseline_origin);
+                let blurred_energy = energy(ORIGIN);
+                let plain_energy = energy(plain_origin);
+                eprintln!(
                 "high-frequency contrast: checkerboard {baseline_energy:.2}, plain pane {plain_energy:.2}, blurred pane {blurred_energy:.2}; captures in {}",
                 stem.display()
             );
-            assert!(
-                baseline_energy > 20.0,
-                "the checkerboard must reach the screen"
-            );
-            assert!(
-                plain_energy > baseline_energy * 0.4,
-                "the checkerboard must stay visible through the plain pane"
-            );
-            assert!(
-                blurred_energy < plain_energy * 0.25,
-                "the blurred pane must be far smoother than the plain pane"
-            );
+                assert!(
+                    baseline_energy > 20.0,
+                    "the checkerboard must reach the screen"
+                );
+                assert!(
+                    plain_energy > baseline_energy * 0.4,
+                    "the checkerboard must stay visible through the plain pane"
+                );
+                assert!(
+                    blurred_energy < plain_energy * 0.25,
+                    "the blurred pane must be far smoother than the plain pane"
+                );
+            });
         }
     }
 }

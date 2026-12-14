@@ -58,6 +58,13 @@ impl fmt::Debug for LaunchUrl {
     }
 }
 
+/// 此刻 DSH 的基址：最近一次粘贴的启动行最能代表它当前的地址（例如端口变了），
+/// 启动行读不出来时才用配置。连接桥和主窗口的页面共用这一条规则，才不会出现
+/// 桥接已经连上了新地址、页面却还在加载旧地址。
+pub fn dsh_base(launch_url: Option<&LaunchUrl>, configured: &Url) -> Url {
+    launch_url.map_or_else(|| configured.clone(), |launch| launch.base_url().clone())
+}
+
 /// DSH 登录交换签发的浏览器会话 cookie（owner Peer）。签名密钥由 DSH 持久保存，
 /// 因此 DSH 重启后它依然有效，不需要新的 launch token。
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
@@ -82,6 +89,24 @@ impl SessionCookie {
     /// 给别的地址签发的 cookie 既不会生效，也不该被发出去。
     pub fn matches_base(&self, base: &Url) -> bool {
         self.name == session_cookie_name(base)
+    }
+
+    /// 还原成 DSH 签发时的 `Set-Cookie` 头，供 WebView 的 cookie 存储按标准规则解析
+    /// （没有 Domain 属性，因此只回应这一个主机）。
+    pub fn set_cookie_header(&self, base: &Url) -> String {
+        let remaining = self
+            .expires_at
+            .saturating_sub(unix_seconds(SystemTime::now()))
+            .max(1);
+        let secure = if base.scheme() == "https" {
+            "; Secure"
+        } else {
+            ""
+        };
+        format!(
+            "{}={}; Max-Age={remaining}; Path=/; HttpOnly; SameSite=Strict{secure}",
+            self.name, self.value
+        )
     }
 }
 
@@ -278,7 +303,13 @@ pub fn load_session() -> Result<SessionCookie, AuthError> {
 
 pub fn load_session_from_path(path: impl AsRef<Path>) -> Result<SessionCookie, AuthError> {
     let content = read_private(path.as_ref())?;
-    serde_json::from_str(content.trim()).map_err(|_| AuthError::InvalidSession)
+    let cookie: SessionCookie =
+        serde_json::from_str(content.trim()).map_err(|_| AuthError::InvalidSession)?;
+    // 这个文件只该是 dsh-glance 自己写的；读出来不是 DSH 会话 cookie 的形状，就当它坏了。
+    if !is_cookie_name(&cookie.name) || !is_cookie_value(&cookie.value) {
+        return Err(AuthError::InvalidSession);
+    }
+    Ok(cookie)
 }
 
 pub fn save_session(cookie: &SessionCookie) -> Result<(), AuthError> {
@@ -677,6 +708,34 @@ mod tests {
     }
 
     #[test]
+    fn the_set_cookie_header_keeps_the_attributes_dsh_issues() {
+        let base = |value: &str| url::Url::parse(value).expect("a valid base URL");
+        // 寿命从此刻起算：断言不依赖日历，哪一天跑都成立。
+        let cookie = parse_session_cookie(DSH_SET_COOKIE, std::time::SystemTime::now())
+            .expect("parse the Set-Cookie header");
+
+        // 剩余寿命是个正数；其余属性与 DSH 签发时逐项一致。
+        let header = cookie.set_cookie_header(&base("http://127.0.0.1:3080/"));
+        let (pair, attributes) = header.split_once("; ").unwrap();
+        assert_eq!(
+            pair,
+            "dsh-auth-VPhEEcLKeqRDBoBalzN2Nm7CnfxKhLE00pKIDWxt1sw=v1.eyJhIjoxfQ.c2lnbmF0dXJl"
+        );
+        let attributes: Vec<&str> = attributes.split("; ").collect();
+        let remaining: u64 = attributes[0]
+            .strip_prefix("Max-Age=")
+            .and_then(|value| value.parse().ok())
+            .expect("Max-Age comes first");
+        // 剩余寿命就是 DSH 给的 Max-Age，前后读表最多差一秒。
+        assert!((2_592_000i64 - remaining as i64).abs() <= 1);
+        assert_eq!(&attributes[1..], ["Path=/", "HttpOnly", "SameSite=Strict"]);
+        assert!(!header.contains("Domain="), "the cookie stays host-only");
+
+        let header = cookie.set_cookie_header(&base("https://dsh.example/"));
+        assert!(header.ends_with("SameSite=Strict; Secure"));
+    }
+
+    #[test]
     fn named_pipes_and_directories_are_rejected_without_blocking() {
         let path = temp_file();
         fs::create_dir_all(path.parent().expect("temporary auth parent"))
@@ -881,11 +940,23 @@ mod tests {
     #[test]
     fn malformed_session_files_are_reported() {
         let path = temp_file();
-        write_private(&path, "{\"name\":\"dsh-auth-x\"}\n");
-        assert!(matches!(
-            load_session_from_path(&path),
-            Err(AuthError::InvalidSession)
-        ));
+        for content in [
+            "{\"name\":\"dsh-auth-x\"}\n",
+            // 字段齐全，但不是 DSH 会话 cookie 的形状：值里夹带了 cookie 的属性分隔符。
+            concat!(
+                "{\"name\":\"dsh-auth-w3iJaA6qw3qDSBs2Itl-h4S-Y-ZeYCC-N_iZO-eI_qw\",",
+                "\"value\":\"v1.a.b; Path=/\",\"expires_at\":1802592000}\n"
+            ),
+        ] {
+            write_private(&path, content);
+            assert!(
+                matches!(
+                    load_session_from_path(&path),
+                    Err(AuthError::InvalidSession)
+                ),
+                "{content}"
+            );
+        }
         remove_temp(&path);
     }
 
@@ -920,5 +991,18 @@ mod tests {
             super::redact_text("没有任何凭据的普通日志"),
             "没有任何凭据的普通日志"
         );
+    }
+
+    /// 启动行里的地址优先于配置：DSH 换了端口、用户重新粘贴启动行之后，桥接与页面都得跟着去新地址。
+    #[test]
+    fn the_launch_line_decides_where_dsh_is() {
+        let configured = url::Url::parse("http://127.0.0.1:3081").unwrap();
+        let launch =
+            super::parse_launch_url("http://127.0.0.1:3082/?token=AbCdEfGhIjKlMnOp").unwrap();
+        assert_eq!(
+            super::dsh_base(Some(&launch), &configured).as_str(),
+            "http://127.0.0.1:3082/"
+        );
+        assert_eq!(super::dsh_base(None, &configured), configured);
     }
 }
