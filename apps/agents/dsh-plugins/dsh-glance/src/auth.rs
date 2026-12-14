@@ -348,12 +348,8 @@ fn validate_file_metadata(path: &Path, metadata: &fs::Metadata) -> Result<(), Au
     Ok(())
 }
 
-fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
-    // 允许整行粘贴启动行，省去手工截取 URL。
-    let value = value
-        .strip_prefix(STARTUP_LINE_PREFIX)
-        .map(str::trim)
-        .unwrap_or(value);
+/// 校验 HTTP(S) 基址并保证以 `/` 结尾，才能可靠地拼接 `api/...` 这类相对端点。
+pub fn parse_base_url(value: &str) -> Result<Url, AuthError> {
     let mut url = Url::parse(value).map_err(|_| AuthError::InvalidUrl)?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
@@ -363,6 +359,21 @@ fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
     {
         return Err(AuthError::InvalidUrl);
     }
+    if !url.path().ends_with('/') {
+        url.path_segments_mut()
+            .map_err(|_| AuthError::InvalidUrl)?
+            .push("");
+    }
+    Ok(url)
+}
+
+fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
+    // 允许整行粘贴启动行，省去手工截取 URL。
+    let value = value
+        .strip_prefix(STARTUP_LINE_PREFIX)
+        .map(str::trim)
+        .unwrap_or(value);
+    let mut url = Url::parse(value).map_err(|_| AuthError::InvalidUrl)?;
 
     let mut token = None;
     let mut count = 0;
@@ -380,13 +391,8 @@ fn parse_launch_url(value: &str) -> Result<LaunchUrl, AuthError> {
     }
 
     url.set_query(None);
-    if !url.path().ends_with('/') {
-        url.path_segments_mut()
-            .map_err(|_| AuthError::InvalidUrl)?
-            .push("");
-    }
     Ok(LaunchUrl {
-        base_url: url,
+        base_url: parse_base_url(url.as_str())?,
         token,
     })
 }

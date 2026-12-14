@@ -5,6 +5,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use url::Url;
 
 const DEFAULT_CONFIG: &str = r#"[dsh]
 url = "http://127.0.0.1:3080"
@@ -48,7 +49,8 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct DshConfig {
-    pub url: String,
+    /// DSH Web 服务基址；加载后保证是 HTTP(S) 且以 `/` 结尾。
+    pub url: Url,
     pub home: PathBuf,
     pub retry_max_attempts: usize,
     pub retry_step_secs: u64,
@@ -87,7 +89,7 @@ pub struct WidgetConfig {
 impl Default for DshConfig {
     fn default() -> Self {
         Self {
-            url: "http://127.0.0.1:3080".to_owned(),
+            url: Url::parse("http://127.0.0.1:3080/").expect("the default DSH URL is valid"),
             home: env::var_os("DSH_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
@@ -138,6 +140,7 @@ pub enum ConfigError {
     Parse(toml::de::Error),
     Serialize(toml::ser::Error),
     InvalidDocument(&'static str),
+    InvalidUrl(crate::auth::AuthError),
     UnsupportedRetrySettings { max_attempts: usize, step_secs: u64 },
 }
 
@@ -148,6 +151,7 @@ impl fmt::Display for ConfigError {
             Self::Parse(error) => write!(formatter, "invalid configuration: {error}"),
             Self::Serialize(error) => write!(formatter, "cannot serialize configuration: {error}"),
             Self::InvalidDocument(message) => write!(formatter, "invalid configuration document: {message}"),
+            Self::InvalidUrl(error) => write!(formatter, "dsh.url is invalid: {error}"),
             Self::UnsupportedRetrySettings { max_attempts, step_secs } => write!(
                 formatter,
                 "retry settings are fixed at {} attempts with a {} second step (got {max_attempts} and {step_secs})",
@@ -164,6 +168,7 @@ impl Error for ConfigError {
             Self::Io(error) => Some(error),
             Self::Parse(error) => Some(error),
             Self::Serialize(error) => Some(error),
+            Self::InvalidUrl(error) => Some(error),
             Self::InvalidDocument(_) | Self::UnsupportedRetrySettings { .. } => None,
         }
     }
@@ -219,7 +224,7 @@ impl Config {
         };
 
         let mut config: Self = toml::from_str(&contents)?;
-        config.apply_environment(&mut env_value);
+        config.apply_environment(&mut env_value)?;
         config.validate_retry_settings()?;
         let home_directory = env_value("HOME")
             .map(PathBuf::from)
@@ -228,16 +233,20 @@ impl Config {
         Ok(config)
     }
 
-    fn apply_environment<F>(&mut self, env_value: &mut F)
+    fn apply_environment<F>(&mut self, env_value: &mut F) -> Result<(), ConfigError>
     where
         F: FnMut(&str) -> Option<String>,
     {
         if let Some(url) = env_value("DSH_URL") {
-            self.dsh.url = url;
+            self.dsh.url = crate::auth::parse_base_url(&url).map_err(ConfigError::InvalidUrl)?;
         }
         if let Some(home) = env_value("DSH_HOME").filter(|home| !home.trim().is_empty()) {
             self.dsh.home = PathBuf::from(home);
         }
+        // 文件里的值与环境变量在这里一并定型，之后各处拿到的都是可直接拼接的基址。
+        self.dsh.url =
+            crate::auth::parse_base_url(self.dsh.url.as_str()).map_err(ConfigError::InvalidUrl)?;
+        Ok(())
     }
 
     fn validate_retry_settings(&self) -> Result<(), ConfigError> {
@@ -338,7 +347,7 @@ mod tests {
         let config = Config::load_from_path_with_env(&path, |key| values.get(key).cloned())
             .expect("load default config with overrides");
 
-        assert_eq!(config.dsh.url, "https://example.test");
+        assert_eq!(config.dsh.url.as_str(), "https://example.test/");
         assert_eq!(config.dsh.home, PathBuf::from("/tmp/custom-dsh"));
         assert!(fs::read_to_string(&path)
             .expect("default config file exists")
@@ -359,6 +368,44 @@ mod tests {
         assert_eq!(config.dsh.home, PathBuf::from("/tmp/test-home/.dsh"));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
+    }
+
+    #[test]
+    fn dsh_url_from_the_file_gets_a_trailing_slash() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[dsh]\nurl = \"http://10.0.0.7:8080/ui\"\n")
+            .expect("write fixture config");
+
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("load config");
+
+        assert_eq!(config.dsh.url.as_str(), "http://10.0.0.7:8080/ui/");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn dsh_url_must_be_http_without_credentials() {
+        for url in [
+            "127.0.0.1:3080",
+            "ftp://example.test",
+            "http://user@example.test",
+        ] {
+            let path = temp_file();
+            fs::create_dir_all(path.parent().expect("temporary config parent"))
+                .expect("create temporary config directory");
+            let result = Config::load_from_path_with_env(&path, |key| match key {
+                "DSH_URL" => Some(url.to_owned()),
+                _ => None,
+            });
+            assert!(
+                matches!(result, Err(super::ConfigError::InvalidUrl(_))),
+                "{url}"
+            );
+            fs::remove_dir_all(path.parent().expect("temporary config parent"))
+                .expect("remove temporary config");
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod config;
+pub mod dsh_client;
 pub mod retry;
 
 use gtk4::prelude::*;
