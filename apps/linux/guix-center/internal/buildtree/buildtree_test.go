@@ -23,7 +23,7 @@ func outPath(name string) string { return "/gnu/store/" + hB + "-" + name }
 func drvText(outputs []string, inputs []string) string {
 	var outParts []string
 	for _, o := range outputs {
-		outParts = append(outParts, `("out",["`+o+`"],"","")`)
+		outParts = append(outParts, `("out","`+o+`","","")`)
 	}
 	var inParts []string
 	for _, in := range inputs {
@@ -42,6 +42,21 @@ func TestParseDrv(t *testing.T) {
 	}
 	if strings.Join(gotIn, ",") != "/gnu/store/x.drv,/gnu/store/y.drv" {
 		t.Fatalf("inputs = %v", gotIn)
+	}
+}
+
+func TestParseDrvRealGuixFormat(t *testing.T) {
+	text := `Derive([("out","/gnu/store/` + hB + `-foo","","")],[("/gnu/store/` + hA + `-bash.drv",["out"])],[],` +
+		`"x86_64-linux","/bin/sh",[],[])`
+	outs, ins, err := ParseDrv([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(outs) != 1 || outs[0] != "/gnu/store/"+hB+"-foo" {
+		t.Fatalf("outputs = %q", outs)
+	}
+	if len(ins) != 1 || ins[0] != "/gnu/store/"+hA+"-bash.drv" {
+		t.Fatalf("inputs = %q", ins)
 	}
 }
 

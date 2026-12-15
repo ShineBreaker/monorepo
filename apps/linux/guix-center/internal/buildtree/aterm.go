@@ -45,16 +45,21 @@ func ParseDrv(data []byte) (outputs []string, inputs []string, err error) {
 		if !ok || len(tuple) < 2 {
 			return nil, nil, fmt.Errorf("派生物的输出项形状不对")
 		}
-		paths, ok := tuple[1].([]any)
-		if !ok {
-			return nil, nil, fmt.Errorf("派生物的输出路径不是列表")
-		}
-		for _, rawPath := range paths {
-			path, ok := rawPath.(string)
-			if !ok {
-				return nil, nil, fmt.Errorf("派生物的输出路径不是字符串")
-			}
+		// Guix 的 .drv 里输出路径是字符串：("out","/gnu/store/…","","")。
+		// 早先的夹具与旧格式把路径写成单元素列表，两种都收。
+		switch path := tuple[1].(type) {
+		case string:
 			outputs = append(outputs, path)
+		case []any:
+			for _, rawPath := range path {
+				one, ok := rawPath.(string)
+				if !ok {
+					return nil, nil, fmt.Errorf("派生物的输出路径不是字符串")
+				}
+				outputs = append(outputs, one)
+			}
+		default:
+			return nil, nil, fmt.Errorf("派生物的输出路径不是字符串或列表")
 		}
 	}
 	inList, ok := fields[1].([]any)
