@@ -34,6 +34,60 @@ func TestLogSyncAppends(t *testing.T) {
 	}
 }
 
+// TestFoldLogLines 连续同模板行折叠为一行带重复计数，非连续的行各自
+// 保留；不同包模板不互相折叠。用例取自构建后处理的 find-files 输出形态。
+func TestFoldLogLines(t *testing.T) {
+	const p = "/gnu/store/8z39v829qm0xshw13w6ndpxwj808nhix-libxcb-1.17.0/lib/gdk-pixbuf-2.0/2.10.0/loaders: No such file or directory"
+	const q = "/gnu/store/5i3fsjax5si32mi99xrwq8h1ybz0zf5i-libxau-1.0.12/lib/gdk-pixbuf-2.0/2.10.0/loaders: No such file or directory"
+	const r = "/gnu/store/pkqhjgzyr2zfl62ayz4zn252kl68s9vz-libxext-1.3.6/lib/gdk-pixbuf-2.0/2.10.0/loaders: No such file or directory"
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"空行流", nil, nil},
+		{"无重复原样", []string{"one", "two"}, []string{"one", "two"}},
+		{"完全相同连续折叠", []string{"x", "x", "x"}, []string{"x ……重复 2 行"}},
+		{"同模板不同哈希连续折叠", []string{p, q, r}, []string{p + " ……重复 2 行"}},
+		{"被别的行隔开不折叠", []string{p, "building /gnu/store/aa.drv", q}, []string{p, "building /gnu/store/aa.drv", q}},
+		{"两段各自折叠", []string{p, q, "building x", p, q}, []string{p + " ……重复 1 行", "building x", p + " ……重复 1 行"}},
+		{"首行空行不被吞", []string{"", "one"}, []string{"", "one"}},
+		{"折尾不丢计数", []string{"one", p, q}, []string{"one", p + " ……重复 1 行"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := foldLogLines(tc.in)
+			if len(got) != len(tc.want) {
+				t.Fatalf("fold = %q, want %q", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("fold[%d] = %q, want %q（全: %q）", i, got[i], tc.want[i], got)
+				}
+			}
+		})
+	}
+}
+
+// TestLogSyncFoldIncremental 流式追加时折叠计数跟随原始行数更新，
+// l.len 仍按折叠前行数判定增量。
+func TestLogSyncFoldIncremental(t *testing.T) {
+	const p = "/gnu/store/8z39v829qm0xshw13w6ndpxwj808nhix-libxcb-1.17.0/lib/gdk-pixbuf-2.0/2.10.0/loaders: No such file or directory"
+	const q = "/gnu/store/5i3fsjax5si32mi99xrwq8h1ybz0zf5i-libxau-1.0.12/lib/gdk-pixbuf-2.0/2.10.0/loaders: No such file or directory"
+	v := newLogView()
+	v.syncJob(&JobLine{ID: "j1", Title: "job", Lines: []string{p}})
+	if got := v.st.Buffer.String(); got != p+"\n" {
+		t.Fatalf("首行缓冲 = %q", got)
+	}
+	v.syncJob(&JobLine{ID: "j1", Title: "job", Lines: []string{p, q}})
+	if got := v.st.Buffer.String(); got != p+" ……重复 1 行\n" {
+		t.Fatalf("追加同模板后缓冲 = %q", got)
+	}
+	if v.len != 2 {
+		t.Fatalf("lines = %d, want 2（按原始行数）", v.len)
+	}
+}
+
 // TestLogSyncResetOnTruncation 行流头部被截断（变短）时整体重建，
 // 缓冲与行流保持同一份内容，不留截断前的旧行。
 func TestLogSyncResetOnTruncation(t *testing.T) {

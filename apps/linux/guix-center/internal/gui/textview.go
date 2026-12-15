@@ -402,8 +402,77 @@ func (l *logView) scrollToEnd() {
 	l.pinned = l.st.ScrollY()
 }
 
+// foldLogLines 折叠连续的同模板重复行供展示：键是把 /gnu/store/ 后的
+// 首个路径段归一后的行文。Guix 构建后处理对 profile 里每个输入包都试找同一
+// 个加载器目录，缺目录时逐个报 find-files，一次重构可刷几百行。被其他行
+// 隔开的行各自保留。展示第一行原文并标注折叠行数；落盘日志不受影响，
+// 仍是全量输出（internal/exec 的规则）。
+func foldLogLines(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	var key string
+	started := false
+	last, dup := -1, 0
+	flush := func() {
+		if dup > 0 {
+			out[last] += " ……重复 " + itoa(dup) + " 行"
+		}
+	}
+	for _, line := range lines {
+		k := logLineKey(line)
+		if started && k == key {
+			dup++
+			continue
+		}
+		flush()
+		key = k
+		started = true
+		dup = 0
+		out = append(out, line)
+		last = len(out) - 1
+	}
+	flush()
+	return out
+}
+
+// logLineKey 是折叠用的行模板键：/gnu/store/ 后的首个路径段
+// （<32 位哈希>-<包名>-<版本>）整体归一占位，其余行文保持原样——
+// 同一条 find-files 模板对每个包只差这一段。
+func logLineKey(line string) string {
+	const prefix = "/gnu/store/"
+	var b strings.Builder
+	for {
+		i := strings.Index(line, prefix)
+		if i < 0 {
+			b.WriteString(line)
+			return b.String()
+		}
+		b.WriteString(line[:i+len(prefix)])
+		rest := line[i+len(prefix):]
+		j := 0
+		for j < len(rest) && j < 32 {
+			c := rest[j]
+			if (c < '0' || c > '9') && (c < 'a' || c > 'z') {
+				break
+			}
+			j++
+		}
+		if j == 32 && j < len(rest) && rest[j] == '-' {
+			b.WriteString("<pkg>")
+			if k := strings.IndexByte(rest[j:], '/'); k >= 0 {
+				line = rest[j+k:]
+			} else {
+				return b.String()
+			}
+		} else {
+			b.WriteString(rest)
+			return b.String()
+		}
+	}
+}
+
 // syncJob 把 job 的行序列写进缓冲。同一份内容只写一次（len 前缀判定）；
-// 换作业时清缓冲从头来。日志行只增不减，与 0.11 一致。
+// 换作业时清缓冲从头来。日志行只增不减，与 0.11 一致。展示文本经
+// foldLogLines 折叠连续重复行，l.len 仍按原始行数判定增量。
 func (l *logView) syncJob(job *JobLine) {
 	if job == nil {
 		return
@@ -418,7 +487,7 @@ func (l *logView) syncJob(job *JobLine) {
 		return
 	}
 	l.len = len(job.Lines)
-	l.st.Buffer.Set(strings.Join(job.Lines, "\n") + "\n")
+	l.st.Buffer.Set(strings.Join(foldLogLines(job.Lines), "\n") + "\n")
 	if l.atTail {
 		l.scrollToEnd()
 	}
