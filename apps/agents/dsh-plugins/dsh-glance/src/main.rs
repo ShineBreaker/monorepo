@@ -260,6 +260,21 @@ fn load_config() -> Rc<config::Config> {
 /// 配置重新加载：读不出来就保留当前设置（不能拿默认值盖掉正在用的），能读就换掉内存里的那份
 /// 并让主窗口与悬浮窗应用能热生效的字段。`dsh.*` 与只影响启动的字段不在这里重启。
 fn reload_configuration() {
+    let path = match config::config_path() {
+        Ok(path) => path,
+        Err(error) => {
+            log::error!("配置无法重新加载，保留当前设置：{error}");
+            return;
+        }
+    };
+    // 配置文件被删掉时 `Config::load` 会重新写一份默认配置；热重载不能因此把正在用的设置退回默认值。
+    if !path.is_file() {
+        log::error!(
+            "配置无法重新加载，保留当前设置：{} 不存在或不是普通文件",
+            path.display()
+        );
+        return;
+    }
     let config = match config::Config::load() {
         Ok(config) => Rc::new(config),
         Err(error) => {
@@ -275,6 +290,19 @@ fn reload_configuration() {
         widget.apply_config(&config.widget);
     }
     log::info!("configuration reloaded");
+}
+
+/// 一条文件监视事件是否碰到了 `config.toml`：直接写入时它在 `file`，移入/移出目录时也在 `file`；
+/// 同目录内的原子替换在目录监视器里是一条 RENAMED，`file` 是临时文件，`other_file` 才是 `config.toml`。
+fn touches_config(
+    watched: &std::path::Path,
+    file: Option<&std::path::Path>,
+    other_file: Option<&std::path::Path>,
+) -> bool {
+    [file, other_file]
+        .into_iter()
+        .flatten()
+        .any(|path| path == watched)
 }
 
 /// 监视配置目录：`config.toml` 变了就重载。监视目录而不是文件——设置插件用原子替换（rename），
@@ -297,8 +325,10 @@ fn watch_configuration() {
     };
     let scheduled = Rc::new(Cell::new(false));
     let watched = path.clone();
-    monitor.connect_changed(move |_, file, _, _| {
-        if file.path().as_deref() != Some(watched.as_path()) {
+    monitor.connect_changed(move |_, file, other_file, _| {
+        let file = file.path();
+        let other_file = other_file.and_then(|other| other.path());
+        if !touches_config(&watched, file.as_deref(), other_file.as_deref()) {
             return;
         }
         if scheduled.replace(true) {
@@ -628,8 +658,9 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_command_line, Command};
+    use super::{parse_command_line, touches_config, Command};
     use std::ffi::OsString;
+    use std::path::Path;
 
     fn parse(arguments: &[&str]) -> Result<Vec<Command>, String> {
         parse_command_line(arguments.iter().map(OsString::from))
@@ -666,5 +697,19 @@ mod tests {
         assert!(parse(&["--eval"]).is_err());
         assert!(parse(&["--eval", ""]).is_err());
         assert!(parse(&["extra"]).is_err());
+    }
+
+    /// 直接写入与原子替换都要触发重载：同目录 rename 在目录监视器里是 RENAMED，
+    /// `file` 是临时文件、`other_file` 才是 `config.toml`。
+    #[test]
+    fn config_events_are_matched_for_both_direct_writes_and_atomic_replacement() {
+        let watched = Path::new("/config/dsh-glance/config.toml");
+        let temporary = Path::new("/config/dsh-glance/.config.toml.123.456.tmp");
+
+        assert!(touches_config(watched, Some(watched), None));
+        assert!(touches_config(watched, Some(watched), Some(temporary)));
+        assert!(touches_config(watched, Some(temporary), Some(watched)));
+        assert!(!touches_config(watched, Some(temporary), None));
+        assert!(!touches_config(watched, None, None));
     }
 }

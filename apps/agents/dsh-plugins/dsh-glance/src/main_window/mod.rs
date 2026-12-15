@@ -207,9 +207,14 @@ impl MainWindow {
         })
     }
 
-    /// 配置热重载：把能立即生效的字段应用上（见 SPEC §4.6）。
+    /// 配置热重载：把能立即生效的字段应用上（见 SPEC §4.6）。`blur` 的开关是启动字段
+    /// （Wayland 分支的登记只在建窗时做），重装样式时沿用启动时的值，只换新的模糊半径。
     pub fn apply_config(&self, config: &MainWindowConfig) {
         self.window.set_opacity(config.opacity);
+        let mut styling = self.appearance.clone();
+        styling.blur_radius = config.blur_radius;
+        install_style(&styling);
+        self.window.queue_draw();
     }
 
     /// 关闭只是隐藏：WebView 留着，下次打开立即恢复；空闲到期再销毁。
@@ -666,12 +671,21 @@ fn style(config: &MainWindowConfig) -> String {
     )
 }
 
+thread_local! {
+    /// 主窗口样式表只向显示器挂一次；热重载时原地换掉它的内容，显示器上的注册跟着 provider 走。
+    /// GTK 对象不是 `Send`，所以放在 UI 线程的 `thread_local` 里而不是 `static`。
+    static STYLE_PROVIDER: std::cell::OnceCell<gtk4::CssProvider> =
+        const { std::cell::OnceCell::new() };
+}
+
 fn install_style(config: &MainWindowConfig) {
-    static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| {
-        let provider = gtk4::CssProvider::new();
+    STYLE_PROVIDER.with(|cell| {
+        let provider = cell.get_or_init(|| {
+            let provider = gtk4::CssProvider::new();
+            crate::style::install(&provider, "main window style");
+            provider
+        });
         provider.load_from_string(&style(config));
-        crate::style::install(&provider, "main window style");
     });
 }
 
@@ -777,6 +791,42 @@ mod tests {
         assert!((zoomed(1.0, 1.1) - 1.1).abs() < 1e-12);
         assert_eq!(zoomed(ZOOM_LIMITS.1, 1.1), ZOOM_LIMITS.1);
         assert_eq!(zoomed(ZOOM_LIMITS.0, 1.0 / 1.1), ZOOM_LIMITS.0);
+    }
+
+    /// 热重载应用 `main_window` 的立即生效字段：透明度立刻换，样式表随之重装。
+    #[test]
+    fn applying_config_updates_the_window_opacity() {
+        // 闭包在进程唯一的 GTK 线程上运行；没有显示服务器时整个测试跳过。
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) = crate::test_ui::registered_application("org.dsh.Glance.M7Test.Apply")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let main = MainWindow::new(&app, &Config::default(), || {});
+            let mut config = Config::default();
+            config.main_window.opacity = 0.25;
+            config.main_window.blur_radius = 64;
+
+            main.apply_config(&config.main_window);
+
+            assert!(
+                (main.window.opacity() - 0.25).abs() < 1.0 / 255.0,
+                "opacity hot reload lands on the window: {}",
+                main.window.opacity()
+            );
+            let css = super::STYLE_PROVIDER.with(|cell| {
+                cell.get()
+                    .expect("the stylesheet provider exists after the window is built")
+                    .to_str()
+                    .to_string()
+            });
+            assert!(
+                css.contains("dsh-main") && css.contains("dsh-status-card"),
+                "the stylesheet is reinstalled: {css}"
+            );
+            // 与其他不显示的窗口测试一样不销毁顶层窗口：还没 realize 的窗口直接 destroy 在当前 GTK 上会崩溃。
+        });
     }
 
     /// 常驻时不打开主窗口，就绝不创建 WebView：连接上了也不创建，但要把「已连接」记下来，

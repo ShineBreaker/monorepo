@@ -1,0 +1,288 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  configFromDocument,
+  defaultConfig,
+  mergeSubmittedConfig,
+  schemaEntries,
+  validateConfig,
+} from '../lib/schema.js';
+
+const EXPECTED_KEYS = [
+  'dsh.url',
+  'dsh.home',
+  'dsh.retry_max_attempts',
+  'dsh.retry_step_secs',
+  'main_window.width',
+  'main_window.height',
+  'main_window.opacity',
+  'main_window.blur',
+  'main_window.blur_radius',
+  'main_window.inject_transparent_css',
+  'main_window.open_on_startup',
+  'main_window.idle_destroy_enabled',
+  'main_window.idle_destroy_secs',
+  'widget.enabled',
+  'widget.layer',
+  'widget.size',
+  'widget.opacity',
+  'widget.long_press_ms',
+  'widget.pos_x',
+  'widget.pos_y',
+  'widget.icon_path',
+  'widget.done_toast_secs',
+];
+
+function withField(key, value) {
+  const config = defaultConfig();
+  const [section, name] = key.split('.');
+  config[section][name] = value;
+  return config;
+}
+
+function errorsFor(key, value) {
+  return validateConfig(withField(key, value));
+}
+
+test('schema 覆盖全部 22 个字段，默认值通过校验', () => {
+  const entries = schemaEntries();
+  assert.equal(entries.length, 22);
+  assert.deepEqual(
+    entries.map(entry => entry.key),
+    EXPECTED_KEYS,
+  );
+  assert.deepEqual(validateConfig(defaultConfig()), []);
+
+  const byKey = Object.fromEntries(entries.map(entry => [entry.key, entry]));
+
+  assert.equal(byKey['widget.layer'].kind, 'enum');
+  assert.deepEqual(byKey['widget.layer'].options, ['top', 'overlay']);
+
+  assert.equal(byKey['dsh.retry_max_attempts'].readOnly, true);
+  assert.equal(byKey['dsh.retry_step_secs'].readOnly, true);
+  assert.equal(byKey['dsh.retry_max_attempts'].kind, 'int');
+  assert.equal(byKey['widget.size'].readOnly, undefined);
+
+  const hotKeys = entries.filter(entry => entry.hot).map(entry => entry.key);
+  assert.deepEqual(hotKeys, [
+    'main_window.opacity',
+    'main_window.blur_radius',
+    'widget.size',
+    'widget.opacity',
+    'widget.long_press_ms',
+    'widget.pos_x',
+    'widget.pos_y',
+    'widget.icon_path',
+    'widget.done_toast_secs',
+  ]);
+
+  for (const entry of entries) {
+    assert.equal(typeof entry.label, 'string');
+    assert.ok(entry.label.length > 0);
+    assert.equal(typeof entry.hot, 'boolean');
+    assert.ok(['dsh', 'main_window', 'widget'].includes(entry.section));
+    assert.ok(['int', 'float', 'bool', 'string', 'enum'].includes(entry.kind));
+  }
+});
+
+test('数值字段的范围边界与类型校验', () => {
+  const ranges = [
+    ['main_window.width', 320, 7680, 'int'],
+    ['main_window.height', 240, 4320, 'int'],
+    ['main_window.opacity', 0, 1, 'float'],
+    ['main_window.blur_radius', 0, 128, 'int'],
+    ['main_window.idle_destroy_secs', 1, 86400, 'int'],
+    ['widget.size', 8, 256, 'int'],
+    ['widget.opacity', 0, 1, 'float'],
+    ['widget.long_press_ms', 50, 2000, 'int'],
+    ['widget.pos_x', -1, 32768, 'int'],
+    ['widget.pos_y', -1, 32768, 'int'],
+    ['widget.done_toast_secs', 0, 60, 'int'],
+  ];
+
+  for (const [key, min, max, kind] of ranges) {
+    assert.deepEqual(errorsFor(key, min), [], `${key} 最小值应通过`);
+    assert.deepEqual(errorsFor(key, max), [], `${key} 最大值应通过`);
+
+    const below = kind === 'float' ? min - 0.1 : min - 1;
+    const above = kind === 'float' ? max + 1.1 : max + 1;
+    const belowErrors = errorsFor(key, below);
+    assert.equal(belowErrors.length, 1);
+    assert.equal(belowErrors[0].field, key);
+    assert.match(belowErrors[0].message, /必须在 .* 到 .* 之间/);
+    assert.equal(errorsFor(key, above)[0].field, key);
+
+    const typeError = errorsFor(key, kind === 'float' ? '0.5' : '52');
+    assert.equal(typeError.length, 1);
+    assert.equal(typeError[0].field, key);
+    assert.equal(typeError[0].message, kind === 'float' ? '必须是数字' : '必须是整数');
+
+    if (kind === 'int') {
+      assert.deepEqual(errorsFor(key, 52.5), [
+        { field: key, message: '必须是整数' },
+      ]);
+    }
+  }
+});
+
+test('布尔、字符串、枚举与图标路径字段校验', () => {
+  for (const key of [
+    'main_window.blur',
+    'main_window.inject_transparent_css',
+    'main_window.open_on_startup',
+    'main_window.idle_destroy_enabled',
+    'widget.enabled',
+  ]) {
+    assert.deepEqual(errorsFor(key, true), []);
+    assert.deepEqual(errorsFor(key, false), []);
+    assert.deepEqual(errorsFor(key, 1), [{ field: key, message: '必须是布尔值' }]);
+    assert.deepEqual(errorsFor(key, 'true'), [{ field: key, message: '必须是布尔值' }]);
+  }
+
+  assert.deepEqual(errorsFor('widget.icon_path', ''), []);
+  assert.deepEqual(errorsFor('widget.icon_path', '~/pics/pet.png'), []);
+  assert.deepEqual(errorsFor('widget.icon_path', 5), [
+    { field: 'widget.icon_path', message: '必须是字符串' },
+  ]);
+
+  assert.deepEqual(errorsFor('widget.layer', 'top'), []);
+  assert.deepEqual(errorsFor('widget.layer', 'overlay'), []);
+  assert.deepEqual(errorsFor('widget.layer', 'bottom'), [
+    { field: 'widget.layer', message: '必须是 "top" 或 "overlay"' },
+  ]);
+  assert.deepEqual(errorsFor('widget.layer', 1), [
+    { field: 'widget.layer', message: '必须是字符串' },
+  ]);
+});
+
+test('dsh.url 与 Rust parse_base_url 同规则', () => {
+  for (const url of [
+    'http://127.0.0.1:3080',
+    'http://127.0.0.1:3080/',
+    'https://example.test/prefix',
+    'http://[::1]:3080/',
+  ]) {
+    assert.deepEqual(errorsFor('dsh.url', url), [], url);
+  }
+  for (const url of [
+    '',
+    'not a url',
+    'ftp://example.test',
+    'file:///tmp',
+    'http://user@example.test',
+    'http://user:pw@example.test',
+    'http://:pw@example.test',
+    'http://example.test/#frag',
+    'http://example.test/#',
+  ]) {
+    const errors = errorsFor('dsh.url', url);
+    assert.equal(errors.length, 1, url);
+    assert.equal(errors[0].field, 'dsh.url');
+  }
+  assert.deepEqual(errorsFor('dsh.url', 42), [
+    { field: 'dsh.url', message: '必须是字符串' },
+  ]);
+});
+
+test('dsh.home 必须是非空字符串，只读重试字段固定为 5', () => {
+  assert.deepEqual(errorsFor('dsh.home', '~/.dsh'), []);
+  assert.deepEqual(errorsFor('dsh.home', '/var/lib/dsh'), []);
+  for (const value of ['', '   ']) {
+    assert.deepEqual(errorsFor('dsh.home', value), [
+      { field: 'dsh.home', message: '不能为空' },
+    ]);
+  }
+  assert.deepEqual(errorsFor('dsh.home', 7), [
+    { field: 'dsh.home', message: '必须是字符串' },
+  ]);
+
+  for (const key of ['dsh.retry_max_attempts', 'dsh.retry_step_secs']) {
+    assert.deepEqual(errorsFor(key, 5), []);
+    assert.deepEqual(errorsFor(key, 4), [
+      { field: key, message: '固定为 5，不可修改' },
+    ]);
+    assert.deepEqual(errorsFor(key, '5'), [
+      { field: key, message: '固定为 5，不可修改' },
+    ]);
+  }
+});
+
+test('mergeSubmittedConfig 覆盖已知键、忽略未知键、补齐缺失键并校验只读字段', () => {
+  const base = defaultConfig();
+  const merged = mergeSubmittedConfig(base, {
+    widget: { size: 88, unknown: 'ignored' },
+    dsh: { unknown: 'ignored' },
+    unknown_section: { x: 1 },
+  });
+  assert.deepEqual(merged.errors, []);
+  assert.equal(merged.config.widget.size, 88);
+  assert.equal(merged.config.widget.opacity, 0.92);
+  assert.equal(merged.config.dsh.url, base.dsh.url);
+  assert.equal(merged.config.main_window.width, 1100);
+  assert.equal('unknown' in merged.config.widget, false);
+  assert.equal('unknown' in merged.config.dsh, false);
+  assert.equal('unknown_section' in merged.config, false);
+  assert.deepEqual(Object.keys(merged.config), ['dsh', 'main_window', 'widget']);
+
+  const readonlyOk = mergeSubmittedConfig(base, {
+    dsh: { retry_max_attempts: 5, retry_step_secs: 5 },
+  });
+  assert.deepEqual(readonlyOk.errors, []);
+  assert.equal(readonlyOk.config.dsh.retry_max_attempts, 5);
+
+  const readonlyChanged = mergeSubmittedConfig(base, {
+    dsh: { retry_max_attempts: 4 },
+  });
+  assert.deepEqual(readonlyChanged.errors, [
+    { field: 'dsh.retry_max_attempts', message: '固定为 5，不可修改' },
+  ]);
+
+  const stepChanged = mergeSubmittedConfig(base, { dsh: { retry_step_secs: 10 } });
+  assert.deepEqual(stepChanged.errors, [
+    { field: 'dsh.retry_step_secs', message: '固定为 5，不可修改' },
+  ]);
+
+  for (const submitted of [undefined, null, [], 'x', 5]) {
+    assert.deepEqual(mergeSubmittedConfig(base, submitted).errors, [
+      { field: '', message: 'config 必须是对象' },
+    ]);
+  }
+
+  assert.deepEqual(mergeSubmittedConfig(base, { widget: [] }).errors, [
+    { field: 'widget', message: '必须是表对象' },
+  ]);
+  assert.deepEqual(mergeSubmittedConfig(base, { widget: 'x' }).errors, [
+    { field: 'widget', message: '必须是表对象' },
+  ]);
+
+  const invalidFields = mergeSubmittedConfig(base, {
+    widget: { size: 1, opacity: 2 },
+  });
+  assert.deepEqual(invalidFields.errors, [
+    { field: 'widget.size', message: '必须在 8 到 256 之间' },
+    { field: 'widget.opacity', message: '必须在 0 到 1 之间' },
+  ]);
+});
+
+test('configFromDocument 从 TOML 文档提取已知字段并报告表结构错误', () => {
+  const extracted = configFromDocument({
+    dsh: { url: 'https://example.test', custom: 'keep in document only' },
+    unknown: 1,
+    widget: { size: 64, extra: true },
+  });
+  assert.deepEqual(extracted.errors, []);
+  assert.equal(extracted.config.dsh.url, 'https://example.test');
+  assert.equal(extracted.config.dsh.home, '~/.dsh');
+  assert.equal(extracted.config.widget.size, 64);
+  assert.equal(extracted.config.main_window.width, 1100);
+  assert.equal('custom' in extracted.config.dsh, false);
+  assert.equal('extra' in extracted.config.widget, false);
+  assert.equal('unknown' in extracted.config, false);
+
+  assert.deepEqual(configFromDocument({ dsh: 5 }).errors, [
+    { field: 'dsh', message: '必须是表对象' },
+  ]);
+  assert.deepEqual(configFromDocument(null).errors, [
+    { field: '', message: '配置文件顶层必须是表' },
+  ]);
+});

@@ -3,7 +3,7 @@ use std::env;
 use std::error::Error;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -141,6 +141,11 @@ pub enum ConfigError {
         max_attempts: usize,
         step_secs: u64,
     },
+    /// 字段取值越界或不在允许集合内（见 SPEC §4.6 第 2 条）。
+    OutOfRange {
+        field: &'static str,
+        message: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -158,6 +163,9 @@ impl fmt::Display for ConfigError {
                 crate::retry::MAX_RETRIES,
                 crate::retry::RETRY_STEP_SECS
             ),
+            Self::OutOfRange { field, message } => {
+                write!(formatter, "invalid {field}: {message}")
+            }
         }
     }
 }
@@ -170,7 +178,9 @@ impl Error for ConfigError {
             Self::Serialize(error) => Some(error),
             Self::InvalidUrl(error) => Some(error),
             Self::NoConfigDir(error) => Some(error),
-            Self::InvalidDocument(_) | Self::UnsupportedRetrySettings { .. } => None,
+            Self::InvalidDocument(_)
+            | Self::UnsupportedRetrySettings { .. }
+            | Self::OutOfRange { .. } => None,
         }
     }
 }
@@ -242,6 +252,7 @@ impl Config {
         let mut config: Self = document.try_into()?;
         config.apply_environment(&mut env_value)?;
         config.validate_retry_settings()?;
+        config.validate()?;
         // 空值或相对的 HOME 展开不了 `~`，保持字面量好过悄悄变成相对于当前目录的路径。
         let home_directory = env_value("HOME")
             .map(PathBuf::from)
@@ -283,6 +294,59 @@ impl Config {
         }
         Ok(())
     }
+
+    /// 统一校验各字段的范围与取值（SPEC §4.6 第 2 条）；越界直接报错，不 clamp。
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.dsh.home.as_os_str().is_empty() {
+            return Err(ConfigError::OutOfRange {
+                field: "dsh.home",
+                message: "must not be empty".to_owned(),
+            });
+        }
+        check_range("main_window.width", self.main_window.width, 320, 7680)?;
+        check_range("main_window.height", self.main_window.height, 240, 4320)?;
+        check_range("main_window.opacity", self.main_window.opacity, 0.0, 1.0)?;
+        check_range(
+            "main_window.blur_radius",
+            self.main_window.blur_radius,
+            0,
+            128,
+        )?;
+        check_range(
+            "main_window.idle_destroy_secs",
+            self.main_window.idle_destroy_secs,
+            1,
+            86400,
+        )?;
+        if !matches!(self.widget.layer.as_str(), "top" | "overlay") {
+            return Err(ConfigError::OutOfRange {
+                field: "widget.layer",
+                message: format!("{:?} is not \"top\" or \"overlay\"", self.widget.layer),
+            });
+        }
+        // 与悬浮徽章的最小边长（`src/widget/pill.rs` 的 `MIN_SIZE`）一致：再小描边长度会算成负数。
+        check_range("widget.size", self.widget.size, 8, 256)?;
+        check_range("widget.opacity", self.widget.opacity, 0.0, 1.0)?;
+        check_range("widget.long_press_ms", self.widget.long_press_ms, 50, 2000)?;
+        check_range("widget.done_toast_secs", self.widget.done_toast_secs, 0, 60)?;
+        check_range("widget.pos_x", self.widget.pos_x, -1, 32768)?;
+        check_range("widget.pos_y", self.widget.pos_y, -1, 32768)?;
+        Ok(())
+    }
+}
+
+/// 闭区间校验；`RangeInclusive::contains` 对 NaN 为 false，因此 NaN 与无穷也按越界拒绝。
+fn check_range<T>(field: &'static str, value: T, min: T, max: T) -> Result<(), ConfigError>
+where
+    T: Copy + PartialOrd + fmt::Display,
+{
+    if !(min..=max).contains(&value) {
+        return Err(ConfigError::OutOfRange {
+            field,
+            message: format!("{value} is outside {min}..={max}"),
+        });
+    }
+    Ok(())
 }
 
 /// 应用配置目录（与凭据文件同一个目录）下的 `config.toml`。
@@ -334,14 +398,54 @@ pub fn save_widget_position(
             fs::create_dir_all(parent)?;
         }
     }
-    fs::write(path, toml::to_string_pretty(&document)?)?;
+    let contents = toml::to_string_pretty(&document)?;
+    write_atomically(path, contents.as_bytes())
+}
+
+/// 同目录下写 0600 的唯一临时文件再 rename 覆盖：读取方（以及目录监视器）看到的永远是完整文件。
+fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path.file_name().map_or("config.toml".to_owned(), |name| {
+        name.to_string_lossy().into_owned()
+    });
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let temporary = directory.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
+
+    let options = {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options
+    };
+    let mut file = options.open(&temporary)?;
+    let written = (|| -> io::Result<()> {
+        file.write_all(contents)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temporary, path));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.into());
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{save_widget_position, Config};
+    use super::{save_widget_position, Config, ConfigError};
     use std::collections::HashMap;
+    use std::error::Error;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -353,6 +457,26 @@ mod tests {
         std::env::temp_dir()
             .join(format!("dsh-glance-config-{}-{id}", std::process::id()))
             .join("config.toml")
+    }
+
+    fn load_document(contents: &str) -> Result<Config, ConfigError> {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, contents).expect("write fixture config");
+        let result = Config::load_from_path_with_env(&path, |_| None);
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+        result
+    }
+
+    fn assert_out_of_range(contents: &str, field: &str) {
+        match load_document(contents) {
+            Err(ConfigError::OutOfRange { field: actual, .. }) => {
+                assert_eq!(actual, field, "{contents}")
+            }
+            other => panic!("expected {field} to be out of range, got {other:?}"),
+        }
     }
 
     #[test]
@@ -525,6 +649,196 @@ mod tests {
         assert_eq!(document["widget"]["size"].as_integer(), Some(64));
         assert_eq!(document["widget"]["pos_x"].as_integer(), Some(135));
         assert_eq!(document["widget"]["pos_y"].as_integer(), Some(246));
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn boundary_values_are_accepted() {
+        let lower = load_document(
+            "[main_window]\nwidth = 320\nheight = 240\nopacity = 0.0\nblur_radius = 0\n\
+             idle_destroy_secs = 1\n\n[widget]\nlayer = \"overlay\"\nsize = 8\nopacity = 0.0\n\
+             long_press_ms = 50\ndone_toast_secs = 0\npos_x = -1\npos_y = -1\n",
+        )
+        .expect("lower bounds are accepted");
+        assert_eq!(lower.main_window.width, 320);
+        assert_eq!(lower.main_window.height, 240);
+        assert_eq!(lower.main_window.opacity, 0.0);
+        assert_eq!(lower.main_window.blur_radius, 0);
+        assert_eq!(lower.main_window.idle_destroy_secs, 1);
+        assert_eq!(lower.widget.layer, "overlay");
+        assert_eq!(lower.widget.size, 8);
+        assert_eq!(lower.widget.opacity, 0.0);
+        assert_eq!(lower.widget.long_press_ms, 50);
+        assert_eq!(lower.widget.done_toast_secs, 0);
+        assert_eq!((lower.widget.pos_x, lower.widget.pos_y), (-1, -1));
+
+        let upper = load_document(
+            "[main_window]\nwidth = 7680\nheight = 4320\nopacity = 1.0\nblur_radius = 128\n\
+             idle_destroy_secs = 86400\n\n[widget]\nlayer = \"top\"\nsize = 256\nopacity = 1.0\n\
+             long_press_ms = 2000\ndone_toast_secs = 60\npos_x = 32768\npos_y = 32768\n",
+        )
+        .expect("upper bounds are accepted");
+        assert_eq!(upper.main_window.width, 7680);
+        assert_eq!(upper.main_window.height, 4320);
+        assert_eq!(upper.main_window.opacity, 1.0);
+        assert_eq!(upper.main_window.blur_radius, 128);
+        assert_eq!(upper.main_window.idle_destroy_secs, 86400);
+        assert_eq!(upper.widget.layer, "top");
+        assert_eq!(upper.widget.size, 256);
+        assert_eq!(upper.widget.opacity, 1.0);
+        assert_eq!(upper.widget.long_press_ms, 2000);
+        assert_eq!(upper.widget.done_toast_secs, 60);
+        assert_eq!((upper.widget.pos_x, upper.widget.pos_y), (32768, 32768));
+    }
+
+    #[test]
+    fn out_of_range_values_are_rejected_with_the_field_name() {
+        for (field, contents) in [
+            ("dsh.home", "[dsh]\nhome = \"\"\n"),
+            ("main_window.width", "[main_window]\nwidth = 319\n"),
+            ("main_window.width", "[main_window]\nwidth = 7681\n"),
+            ("main_window.height", "[main_window]\nheight = 239\n"),
+            ("main_window.height", "[main_window]\nheight = 4321\n"),
+            ("main_window.opacity", "[main_window]\nopacity = -0.01\n"),
+            ("main_window.opacity", "[main_window]\nopacity = 1.01\n"),
+            ("main_window.opacity", "[main_window]\nopacity = nan\n"),
+            ("main_window.opacity", "[main_window]\nopacity = inf\n"),
+            (
+                "main_window.blur_radius",
+                "[main_window]\nblur_radius = 129\n",
+            ),
+            (
+                "main_window.idle_destroy_secs",
+                "[main_window]\nidle_destroy_secs = 0\n",
+            ),
+            (
+                "main_window.idle_destroy_secs",
+                "[main_window]\nidle_destroy_secs = 86401\n",
+            ),
+            ("widget.layer", "[widget]\nlayer = \"middle\"\n"),
+            ("widget.layer", "[widget]\nlayer = \"Top\"\n"),
+            ("widget.size", "[widget]\nsize = 7\n"),
+            ("widget.size", "[widget]\nsize = 257\n"),
+            ("widget.opacity", "[widget]\nopacity = -0.01\n"),
+            ("widget.opacity", "[widget]\nopacity = 1.01\n"),
+            ("widget.opacity", "[widget]\nopacity = nan\n"),
+            ("widget.long_press_ms", "[widget]\nlong_press_ms = 49\n"),
+            ("widget.long_press_ms", "[widget]\nlong_press_ms = 2001\n"),
+            ("widget.done_toast_secs", "[widget]\ndone_toast_secs = 61\n"),
+            ("widget.pos_x", "[widget]\npos_x = -2\n"),
+            ("widget.pos_x", "[widget]\npos_x = 32769\n"),
+            ("widget.pos_y", "[widget]\npos_y = -2\n"),
+            ("widget.pos_y", "[widget]\npos_y = 32769\n"),
+        ] {
+            assert_out_of_range(contents, field);
+        }
+    }
+
+    #[test]
+    fn wrong_value_types_are_rejected_while_parsing() {
+        for contents in [
+            "[main_window]\nwidth = \"wide\"\n",
+            "[main_window]\nblur_radius = -1\n",
+            "[main_window]\nopacity = \"high\"\n",
+            "[widget]\nsize = 52.5\n",
+            "[widget]\nlayer = 1\n",
+            "[widget]\nlong_press_ms = true\n",
+        ] {
+            assert!(
+                matches!(load_document(contents), Err(ConfigError::Parse(_))),
+                "{contents}"
+            );
+        }
+    }
+
+    #[test]
+    fn out_of_range_errors_name_the_field_and_have_no_source() {
+        let error = load_document("[main_window]\nwidth = 100\n").expect_err("out of range");
+        let message = error.to_string();
+        assert!(message.contains("main_window.width"), "{message}");
+        assert!(message.contains("320..=7680"), "{message}");
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn retry_settings_stay_fixed() {
+        match load_document("[dsh]\nretry_max_attempts = 6\n") {
+            Err(ConfigError::UnsupportedRetrySettings {
+                max_attempts: 6,
+                step_secs: 5,
+            }) => {}
+            other => panic!("unexpected: {other:?}"),
+        }
+        match load_document("[dsh]\nretry_step_secs = 4\n") {
+            Err(ConfigError::UnsupportedRetrySettings {
+                max_attempts: 5,
+                step_secs: 4,
+            }) => {}
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn saving_the_position_is_atomic_and_leaves_no_temporary_file() {
+        let path = temp_file();
+        let parent = path
+            .parent()
+            .expect("temporary config parent")
+            .to_path_buf();
+        fs::create_dir_all(&parent).expect("create temporary config directory");
+        fs::write(&path, "[widget]\npos_x = 1\npos_y = 2\n").expect("write fixture config");
+
+        save_widget_position(&path, 30, 40).expect("persist widget position");
+
+        let names: Vec<String> = fs::read_dir(&parent)
+            .expect("read temporary config directory")
+            .map(|entry| {
+                entry
+                    .expect("directory entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names, vec!["config.toml".to_owned()]);
+        fs::remove_dir_all(&parent).expect("remove temporary config");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_saved_config_file_is_only_readable_by_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[widget]\npos_x = 1\n").expect("write fixture config");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
+            .expect("make the fixture readable by others");
+
+        save_widget_position(&path, 10, 20).expect("persist widget position");
+
+        let mode = fs::metadata(&path)
+            .expect("stat saved config")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn saving_to_a_missing_file_starts_from_the_defaults() {
+        let path = temp_file();
+        save_widget_position(&path, 12, 34).expect("create config on first save");
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read created config"))
+                .expect("parse created config");
+        assert_eq!(document["widget"]["size"].as_integer(), Some(52));
+        assert_eq!(document["widget"]["pos_x"].as_integer(), Some(12));
+        assert_eq!(document["widget"]["pos_y"].as_integer(), Some(34));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

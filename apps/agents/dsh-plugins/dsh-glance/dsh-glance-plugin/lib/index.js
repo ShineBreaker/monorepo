@@ -1,0 +1,126 @@
+// dsh-glance 的 DSH 插件宿主入口：在共享 /api 通道上注册配置读写路由。
+// 该路由经 Connection 的 Host/Origin 栅栏与浏览器会话 cookie 鉴权，只放行 owner peer。
+
+import {
+  loadConfigFile,
+  readConfigDocument,
+  resolveConfigPath,
+  saveConfigFile,
+} from './config-file.js';
+import {
+  configFromDocument,
+  mergeSubmittedConfig,
+  schemaEntries,
+} from './schema.js';
+
+export const name = 'dsh-glance-plugin';
+export const inject = ['connection'];
+
+const ROUTE_PATH = '/api/dsh-glance/config';
+
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      ...extraHeaders,
+    },
+  });
+}
+
+function errorBody(errors) {
+  return { ok: false, errors };
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * 构造路由处理函数。options.configPath 直接指定配置文件（测试用）；
+ * options.env 用于按与 Rust 相同的规则解析配置路径（默认 process.env）。
+ */
+export function createConfigHandler(options = {}) {
+  const env = options.env ?? process.env;
+  const explicitPath = options.configPath;
+
+  function resolveTarget() {
+    if (typeof explicitPath === 'string' && explicitPath.length > 0) {
+      return { ok: true, path: explicitPath };
+    }
+    return resolveConfigPath(env);
+  }
+
+  return async function handle(request) {
+    const method = (request.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') {
+      return jsonResponse(
+        errorBody([{ field: '', message: `不支持的方法：${method}` }]),
+        405,
+        { allow: 'GET, POST' },
+      );
+    }
+
+    const target = resolveTarget();
+    if (!target.ok) {
+      return jsonResponse(errorBody([{ field: '', message: target.message }]));
+    }
+
+    if (method === 'GET') {
+      const loaded = await loadConfigFile(target.path);
+      if (!loaded.ok) return jsonResponse(errorBody(loaded.errors));
+      return jsonResponse({
+        ok: true,
+        path: target.path,
+        config: loaded.config,
+        schema: schemaEntries(),
+      });
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse(
+        errorBody([{ field: '', message: '请求体不是合法的 JSON' }]),
+        400,
+      );
+    }
+
+    const submitted = isPlainObject(body) ? body.config : undefined;
+
+    const read = await readConfigDocument(target.path);
+    if (!read.ok) return jsonResponse(errorBody(read.errors));
+    const existing = configFromDocument(read.document);
+    if (existing.errors.length > 0) {
+      return jsonResponse(errorBody(existing.errors));
+    }
+
+    const merged = mergeSubmittedConfig(existing.config, submitted);
+    if (merged.errors.length > 0) return jsonResponse(errorBody(merged.errors));
+
+    try {
+      await saveConfigFile(target.path, read.document, merged.config);
+    } catch (error) {
+      return jsonResponse(
+        errorBody([{ field: '', message: `无法写入配置文件：${error?.message ?? String(error)}` }]),
+        500,
+      );
+    }
+
+    return jsonResponse({ ok: true, config: merged.config });
+  };
+}
+
+export function apply(ctx) {
+  ctx.effect(
+    () =>
+      ctx.connection.fetch.register({
+        path: ROUTE_PATH,
+        methods: ['GET', 'POST'],
+        requestBody: 'buffered',
+        fetch: createConfigHandler(),
+      }),
+    'dsh-glance: config route',
+  );
+}
