@@ -974,7 +974,7 @@ mod tests {
     }
 
     /// 真机验收（手动）：悬浮窗在真实合成器上常驻、不抢焦点，六种样子都对（带颜色的光环
-    /// 从截图的像素里读回来核对），位置记得住，拖动的账本真的在挪窗口，自定义图标能显示。
+    /// 从截图的像素里读回来核对），位置记得住，拖动真的在挪窗口，自定义图标能显示。
     /// 指针的拖动手势没法合成，要手动验收。
     /// `cargo test live_widget -- --ignored --nocapture`
     #[test]
@@ -1069,9 +1069,8 @@ mod tests {
             corner
         );
 
-        // ② 悬浮窗一上来就是连接中的样子，呼吸让它一帧接一帧地画，合成器每帧都回话：
-        // 拖动的账本靠这个知道上一步有没有画上去。窗口刚出现、首拍的回调还没回来时
-        // 头一秒可能没走几拍，所以多给它几次机会。
+        // ② 悬浮窗一上来就是连接中的样子，呼吸让它一帧接一帧地画，合成器每帧都回话。
+        // 窗口刚出现、首拍的回调还没回来时头一秒可能没走几拍，所以多给它几次机会。
         let mut painted = 0;
         for _ in 0..3 {
             let before = frame_counter(&widget.window);
@@ -1208,7 +1207,7 @@ mod tests {
         widget.reset_position();
         assert_eq!(saved_position(&scratch), Some(corner));
 
-        // ⑤ 拖动的账本真的在挪窗口：指针右移 10、再右移 10，松手后位置记下来。
+        // ⑤ 拖动真的在挪窗口：指针右移 10、再右移 10，松手后位置记下来。
         // 窗口得先安静下来：高亮、过渡、主题切换都会让它多画一会儿，那些帧会替拖动
         // 把移动送出去，掩盖掉「指针动了却没请求重绘」的毛病。
         wait_still(&widget.window);
@@ -1219,21 +1218,22 @@ mod tests {
         wait_until("the widget follows the pointer", || {
             widget.window.margin(Edge::Left) == corner.0 + 10
         });
-        // 指针坐标相对窗口自己：窗口已经画到 +10，指针相对它再往右 10 还是 (36, 26)。
-        // 动之前先等窗口安静下来——上一步排的帧都画完，这一次的移动全靠指针移动自己请求重绘。
+        // 抓取期间指针局部坐标以按下时的窗口位置为原点，不随窗口移动重算：
+        // 指针再右移 10，局部坐标从 36 变成 46。动之前先等窗口安静下来——
+        // 上一步排的帧都画完，这一次的移动全靠指针移动自己请求重绘。
         wait_still(&widget.window);
-        drag.pointer((36.0, 26.0));
+        drag.pointer((46.0, 26.0));
         wait_until("the widget follows the pointer again", || {
             widget.window.margin(Edge::Left) == corner.0 + 20
         });
-        // 指针停在抓取点上：相对已经画上去的窗口没有位移，窗口不能动。
+        // 指针停住后合成器可能补发相同坐标的 motion，窗口不能被推着继续走。
         wait_still(&widget.window);
-        drag.pointer((26.0, 26.0));
+        drag.pointer((46.0, 26.0));
         pump(Duration::from_millis(400));
         assert_eq!(
             widget.window.margin(Edge::Left),
             corner.0 + 20,
-            "standing still does not pull the widget back, ledger {}",
+            "standing still does not pull the widget back, drag {}",
             drag.describe()
         );
         drag.release();
