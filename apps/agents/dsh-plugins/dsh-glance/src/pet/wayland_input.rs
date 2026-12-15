@@ -91,15 +91,3 @@ pub(super) fn set_input_region_rects(
     window.queue_draw();
     true
 }
-
-/// 单矩形兼容入口：等价于只传一个矩形的 [`set_input_region_rects`]。
-#[allow(dead_code)]
-pub(super) fn set_input_region(
-    window: &gtk4::Window,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-) -> bool {
-    set_input_region_rects(window, &[(x, y, width, height)])
-}

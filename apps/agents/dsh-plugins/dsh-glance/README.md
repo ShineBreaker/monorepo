@@ -151,6 +151,8 @@ just code-test                # 运行全部测试
 just test-live                # 真机测试（在 Guix 环境外运行；需要 niri、grim、可登录的 dsh web）
 ```
 
+代码门禁除 `just code-verify` 外，还在 `Cargo.toml` 的 `[lints.clippy]` 里固化了 ohmyrust 基线：`unsafe` 必须带 `// SAFETY:`、`#[allow]` 必须写 `reason`、禁止 `dbg!`/`todo!` 与跨 `await` 持锁、函数不堆布尔参数（`clippy.toml` 允许测试代码使用 `unwrap`/`expect`/`println`）。新增 unsafe 或 FFI 时请按 `ohmyrust` 的边界审计清单核对不变量，并运行 `just code-verify` 与 `node --test dsh-glance-plugin/test`。
+
 `just test-live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just test-live live_widget`、`just app-debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好）。
 
 插件测试：`node --test dsh-glance-plugin/test`。

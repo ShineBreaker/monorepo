@@ -35,3 +35,14 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.28", features = ["connect", "rustls-tls-webpki-roots"] }
+
+# ohmyrust 工程底线：unsafe 必须带 SAFETY 说明、lint 抑制必须写理由、
+# 禁止 dbg!/todo! 与跨 await 持锁，函数不堆布尔参数。
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+todo = "warn"
+await_holding_lock = "deny"
+fn_params_excessive_bools = "deny"

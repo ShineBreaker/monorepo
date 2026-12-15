@@ -218,8 +218,8 @@ impl Probe {
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        // SAFETY: manager 由 Heard 独占；registry 代理已销毁，不会再有探测回调。
         if !self.heard.manager.is_null() {
+            // SAFETY: manager 由 Heard 独占；registry 代理已销毁，不会再有探测回调。
             unsafe { dsh_wl_manager_destroy(self.heard.manager) }
         }
     }
@@ -438,10 +438,9 @@ mod tests {
         let name = unsafe { CStr::from_ptr(dsh_wl_manager_interface_name()) };
         assert_eq!(name.to_bytes(), b"ext_background_effect_manager_v1");
         for (flags, expected) in [(0, false), (1, true), (2, false), (3, true)] {
-            assert_eq!(
-                unsafe { dsh_wl_capabilities_have_blur(flags) } != 0,
-                expected
-            );
+            // SAFETY: 只读取 flags 的位掩码，不接触指针。
+            let blur = unsafe { dsh_wl_capabilities_have_blur(flags) } != 0;
+            assert_eq!(blur, expected);
         }
     }
 }

@@ -766,7 +766,10 @@ pub(crate) mod test_ui {
         scheme: glib::Value,
     }
 
-    #[allow(deprecated)]
+    #[allow(
+        deprecated,
+        reason = "gtk4-rs 0.10 marks the GTK theme preference helpers deprecated while GTK 4.20+ still provides them"
+    )]
     impl RestoreTheme {
         pub(crate) fn light() -> Self {
             Self::switch("light", false, "Default:light")
@@ -798,7 +801,10 @@ pub(crate) mod test_ui {
         }
     }
 
-    #[allow(deprecated)]
+    #[allow(
+        deprecated,
+        reason = "RestoreTheme::drop mirrors switch() and restores the same GTK theme preference helpers"
+    )]
     impl Drop for RestoreTheme {
         fn drop(&mut self) {
             let settings = gtk4::Settings::default().expect("the display is open");

@@ -428,7 +428,10 @@ pub struct ThrowStepRegionResult {
 }
 
 /// 多屏抛掷步进：边界取自身体中心所在屏，越界侧有邻屏时放行。
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "throw_step_region mirrors the multi-output physics API with six explicit inputs"
+)]
 pub fn throw_step_region(
     s: &ThrowState,
     dt_raw: f64,
@@ -610,7 +613,10 @@ pub fn throw_frame(
 }
 
 /// 多屏空间一帧细分积分。
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "throw_frame_region mirrors throw_step_region's multi-output physics inputs"
+)]
 pub fn throw_frame_region(
     s: &ThrowState,
     dt_raw: f64,

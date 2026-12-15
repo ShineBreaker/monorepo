@@ -521,7 +521,10 @@ impl AnimationFlow {
 
     /// 说一句：抽碎碎念动画并弹气泡；睡着或 `anim == Some(false)` 只弹气泡。
     /// whisper 池缺失且需要动画时直接返回（连气泡也不弹，保持上游兼容边界）。
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "speak wires the flow ports, optional payload fields, and rng in one call"
+    )]
     pub fn speak(
         &mut self,
         text: &str,

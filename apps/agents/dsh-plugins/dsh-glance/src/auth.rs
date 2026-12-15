@@ -446,7 +446,9 @@ fn validate_file_metadata(path: &Path, metadata: &fs::Metadata) -> Result<(), Au
         if metadata.mode() & 0o077 != 0 {
             return Err(AuthError::UnsafePermissions(path.to_owned()));
         }
-        if metadata.uid() != unsafe { libc::geteuid() } {
+        // SAFETY: geteuid() takes no arguments, has no preconditions, and cannot fail.
+        let euid = unsafe { libc::geteuid() };
+        if metadata.uid() != euid {
             return Err(AuthError::WrongOwner(path.to_owned()));
         }
     }

@@ -1841,11 +1841,9 @@ mod tests {
                 .into_iter()
                 .find(|(_, comm)| comm.starts_with("WebKitWebProces"))
                 .expect("the page process");
-            assert_eq!(
-                unsafe { libc::kill(page as libc::pid_t, libc::SIGKILL) },
-                0,
-                "the page process is ours to kill"
-            );
+            // SAFETY: page 是本测试进程树里 WebKit 页面进程的 pid，SIGKILL 只发给该进程。
+            let killed = unsafe { libc::kill(page as libc::pid_t, libc::SIGKILL) };
+            assert_eq!(killed, 0, "the page process is ours to kill");
             wait_until(
                 Duration::from_secs(15),
                 "the crashed page is taken down",
