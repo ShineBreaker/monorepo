@@ -255,3 +255,6 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 - 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just live live_pet_playback`
   （不设环境变量会 skipped；活动工作区被满屏窗口占满时也 skipped）。截图在 `target/live-shots/pet-*.png`；
   断言透明（背景与 bare 逐像素相同）、角色可见、1s/2s 两帧有变化、销毁后 layer 消失、无 WebKit 进程。
+- 拖动乱飞/在两处闪烁：窗口位置（边距与窗口内偏移）只能在帧时钟 `before-paint` 里按当前 `frame_counter` 落地，`shown` 账本等该帧 `FrameTimings::is_complete`（250ms 兜底）才追上 `requested`；12ms 定时器或指针事件里现取 `frame_counter()` 拿到的是上一帧，早已 complete，`shown` 提前跳会让指针局部坐标算错。改完跑 `just live live_pet_drag_ledger`，它断言新位置画出来之前 margin 与 `shown` 都不动。
+- 右键菜单跑远：`fixed` 是带气泡页边距的大窗口，`PopoverMenu::set_pointing_to` 必须设成点击落在 `fixed` 里的局部坐标（右键 `GestureClick` 的 x,y）；`just live live_pet_menu_position` 在空工作区用前后截图差分测菜单位置，有动态内容的工作区里差分会被背景变化污染。
+- 主窗口页面字体全变等宽且偏上：WebKit WebProcess 在 bwrap 沙箱里读不到用户 `fontconfig` 的通用族别名，`sans-serif`/`serif`/`monospace` 全落到同一个等宽兜底字体。UI 进程用 Pango 解析真实族名写进 `WebSettings`；隔离 `XDG_CONFIG_HOME` 调试时记得把用户 `fontconfig/` 软链进去，否则 UI 进程同样解析不到别名。

@@ -400,6 +400,7 @@ pub struct PetInstance {
     requested_window_pos: Cell<(i32, i32)>,
     pending_frame: Cell<Option<i64>>,
     pending_at: Cell<Option<Instant>>,
+    layout_dirty: Cell<bool>,
     input_region_applied: Rc<Cell<bool>>,
     applied_region: RefCell<Vec<(i32, i32, i32, i32)>>,
     crop_mode: Rc<Cell<bool>>,
@@ -577,6 +578,7 @@ impl PetInstance {
             requested_window_pos: Cell::new(initial_window_pos),
             pending_frame: Cell::new(None),
             pending_at: Cell::new(None),
+            layout_dirty: Cell::new(false),
             input_region_applied,
             applied_region: RefCell::new(Vec::new()),
             crop_mode,
@@ -680,19 +682,17 @@ impl PetInstance {
         f(&mut port)
     }
 
-    fn record_window_position(&self, pos: (i32, i32)) {
+    /// 记录已经请求、等待某一帧画完的窗口位置。`frame` 是正在提交的这一帧的帧号；
+    /// 合成器画完那一帧，`shown` 才追上 `requested`。不能在这里现取 `frame_counter()`：
+    /// 12ms 定时器或指针事件里取到的是上一帧，它早就画完了，`shown` 会提前跳到新位置，
+    /// 而合成器还没按新位置换算指针局部坐标，拖动就会算错。
+    fn record_window_position(&self, pos: (i32, i32), frame: i64) {
         if self.requested_window_pos.get() == pos {
             return;
         }
         self.requested_window_pos.set(pos);
-        if let Some(clock) = self.window.frame_clock() {
-            self.pending_frame.set(Some(clock.frame_counter()));
-            self.pending_at.set(Some(Instant::now()));
-        } else {
-            self.shown_window_pos.set(pos);
-            self.pending_frame.set(None);
-            self.pending_at.set(None);
-        }
+        self.pending_frame.set(Some(frame));
+        self.pending_at.set(Some(Instant::now()));
     }
 
     fn refresh_shown_position(&self) {
@@ -720,7 +720,7 @@ impl PetInstance {
         (f64::from(shown.0) + local.0, f64::from(shown.1) + local.1)
     }
 
-    fn on_before_paint(&self) {
+    fn on_before_paint(&self, clock: &gtk4::gdk::FrameClock) {
         self.refresh_shown_position();
         // 只由主实例的帧时钟驱动全局物理步进，避免多窗口中一帧被推进多次。
         if let Some(world) = self.world.upgrade() {
@@ -732,6 +732,12 @@ impl PetInstance {
             if is_primary {
                 world.step_motion_now(Instant::now());
             }
+        }
+        // 窗口移动只在帧的 `before-paint` 里落地：一帧最多一次，并和这一帧一起提交，
+        // Wayland 指针事件的局部坐标才和 `shown` 账本严格对齐（否则拖动会来回反馈、乱飞）。
+        if self.layout_dirty.replace(false) {
+            let layout = self.layout.borrow().clone();
+            self.apply_layout_to_window(&layout, clock.frame_counter());
         }
     }
 
@@ -752,18 +758,17 @@ impl PetInstance {
             || self.last_transform.borrow().as_ref() != Some(&self.current_visual_key(now))
     }
 
-    fn apply_layout_to_window(&self, layout: &PetLayout) {
+    fn apply_layout_to_window(&self, layout: &PetLayout, frame: i64) {
         if self.crop_mode.get() {
             let (x, y, _, _) = geometry::hit_rect_i32(&layout.hit_rect);
             let pos = (layout.window_pos.0 + x, layout.window_pos.1 + y);
             self.window.set_margin(Edge::Left, pos.0);
             self.window.set_margin(Edge::Top, pos.1);
-            self.shown_window_pos.set(pos);
-            self.requested_window_pos.set(pos);
+            self.record_window_position(pos, frame);
         } else {
             self.window.set_margin(Edge::Left, layout.window_pos.0);
             self.window.set_margin(Edge::Top, layout.window_pos.1);
-            self.record_window_position(layout.window_pos);
+            self.record_window_position(layout.window_pos, frame);
             self.fixed
                 .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
             self.position_bubble_strip(layout);
@@ -797,8 +802,9 @@ impl PetInstance {
         if old == new_layout {
             return;
         }
-        *self.layout.borrow_mut() = new_layout.clone();
-        self.apply_layout_to_window(&new_layout);
+        *self.layout.borrow_mut() = new_layout;
+        self.layout_dirty.set(true);
+        self.window.queue_draw();
     }
 
     fn bubble_slot_input(&self) -> BubbleSlotInput {
@@ -1897,7 +1903,20 @@ impl PetInstance {
         }
     }
 
+    #[cfg(test)]
     fn popup_menu(self: &Rc<Self>) {
+        let at = {
+            let layout = self.layout.borrow();
+            let (x, y, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
+            (
+                f64::from(x) + f64::from(width) / 2.0,
+                f64::from(y) + f64::from(height) / 2.0,
+            )
+        };
+        self.popup_menu_at(at);
+    }
+
+    fn popup_menu_at(self: &Rc<Self>, at: (f64, f64)) {
         if self.motion.drag.borrow().menu_blocked(Instant::now()) {
             log::debug!(
                 "pet[{}]: right-click menu suppressed while dragging",
@@ -1928,6 +1947,10 @@ impl PetInstance {
         let popover = gtk4::PopoverMenu::from_model(Some(&menu));
         popover.set_parent(&self.fixed);
         popover.set_has_arrow(false);
+        // `fixed` 是整个带气泡边距的窗口（比角色大一圈），不指定指向点时默认按父控件
+        // 左上/边角弹，菜单会出现在离角色很远的地方；必须指到右键落在 `fixed` 里的坐标。
+        let rect = gtk4::gdk::Rectangle::new(at.0.round() as i32, at.1.round() as i32, 1, 1);
+        popover.set_pointing_to(Some(&rect));
         popover.set_position(gtk4::PositionType::Bottom);
         popover.popup();
         *self.menu_popup.borrow_mut() = Some(popover);
@@ -1944,9 +1967,9 @@ impl PetInstance {
         self.window.connect_realize(move |window| {
             if let Some(clock) = window.frame_clock() {
                 let weak = weak.clone();
-                clock.connect_before_paint(move |_clock| {
+                clock.connect_before_paint(move |clock| {
                     if let Some(instance) = weak.upgrade() {
-                        instance.on_before_paint();
+                        instance.on_before_paint(clock);
                     }
                 });
             }
@@ -1989,9 +2012,9 @@ impl PetInstance {
         right.set_button(3);
         {
             let weak = Rc::downgrade(self);
-            right.connect_released(move |_, _, _, _| {
+            right.connect_released(move |_, _, x, y| {
                 if let Some(instance) = weak.upgrade() {
-                    instance.popup_menu();
+                    instance.popup_menu_at((x, y));
                 }
             });
         }
@@ -3257,7 +3280,7 @@ mod tests {
     use crate::pet::config::{Corner, PositionSpec};
     use crate::pet::menu::{MenuLeaf, MenuNode};
     use gtk4::prelude::*;
-    use gtk4_layer_shell::Layer;
+    use gtk4_layer_shell::{Edge, Layer, LayerShell};
     use serde_json::json;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
@@ -4892,6 +4915,331 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base2);
     }
 
+    /// 真机验收（手动）：窗口位置只在 `before-paint` 里按帧落地；新位置还没画出来之前，
+    /// 合成器给的指针局部坐标仍按旧位置换算（`shown` 不能提前跳），否则拖动会坐标反馈跑飞。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_drag_ledger`
+    #[test]
+    #[ignore]
+    fn live_pet_drag_ledger() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() {
+            eprintln!("skipped: niri is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveDragLedger")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_drag_ledger_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn live_pet_drag_ledger_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        let base = empty_temp_dir("live-pet-drag-ledger");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        write_live_user_config(
+            &user_root,
+            r#"[{
+                "id": "main", "name": "默认", "size": 300, "display": "both",
+                "position": {"corner": "top-left", "marginX": 200, "marginY": 180}
+            }]"#,
+        );
+        let xdg = base.join("xdg");
+        let config_dir = xdg.join("dsh-glance");
+        std::fs::create_dir_all(&config_dir).expect("create config dir");
+        std::fs::write(
+            config_dir.join("config.toml"),
+            format!("[pet]\nenabled = true\nlayer = \"overlay\"\nassets_dir = \"{assets_dir}\"\n"),
+        )
+        .expect("write isolated config");
+        let _env_user = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        let _env_xdg = EnvGuard::set("XDG_CONFIG_HOME", &xdg);
+        let mut config = Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        let world =
+            super::PetWorld::try_start(app, &config, screen).expect("PetWorld starts for ledger");
+        wait_until("drag ledger pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        let instance = world.find("main").expect("main instance");
+        wait_until_for(
+            "initial window position is painted",
+            Duration::from_secs(3),
+            &mut || {
+                let layout = instance.layout.borrow().clone();
+                instance.window.margin(Edge::Left) == layout.window_pos.0
+                    && instance.window.margin(Edge::Top) == layout.window_pos.1
+                    && instance.shown_window_pos.get() == layout.window_pos
+            },
+        );
+        let layout0 = instance.layout.borrow().clone();
+        let old_pos = layout0.window_pos;
+        let local = (layout0.hit_rect.x + 10.0, layout0.hit_rect.y + 10.0);
+        let old_global = (
+            f64::from(old_pos.0) + local.0,
+            f64::from(old_pos.1) + local.1,
+        );
+        assert_eq!(
+            instance.pointer_global(local),
+            old_global,
+            "pointer global should start from the painted window position"
+        );
+
+        // 走位/拖拽请求把窗口挪到新位置：在下一帧画出来之前，margin 与 shown 都还是旧位置。
+        let initial = world.snapshot(Instant::now(), "main").expect("snapshot");
+        let target_body = (initial.body_box.0 + 120.0, initial.body_box.1 + 60.0);
+        instance.set_body_box(target_body.0, target_body.1);
+        let layout1 = instance.layout.borrow().clone();
+        assert_ne!(
+            layout1.window_pos, old_pos,
+            "the target body should push the window to a new position"
+        );
+        assert_eq!(
+            (
+                instance.window.margin(Edge::Left),
+                instance.window.margin(Edge::Top)
+            ),
+            old_pos,
+            "window margins must wait for the frame's before-paint"
+        );
+        assert_eq!(
+            instance.shown_window_pos.get(),
+            old_pos,
+            "shown position must not advance before that frame is painted"
+        );
+        assert_eq!(
+            instance.pointer_global(local),
+            old_global,
+            "events arriving before the frame is painted still use the old window position"
+        );
+
+        wait_until_for(
+            "new window position is painted",
+            Duration::from_secs(3),
+            &mut || {
+                instance.window.margin(Edge::Left) == layout1.window_pos.0
+                    && instance.window.margin(Edge::Top) == layout1.window_pos.1
+                    && instance.shown_window_pos.get() == layout1.window_pos
+            },
+        );
+        let new_global = (
+            f64::from(layout1.window_pos.0) + local.0,
+            f64::from(layout1.window_pos.1) + local.1,
+        );
+        assert_eq!(
+            instance.pointer_global(local),
+            new_global,
+            "once the new frame is painted, local pointer coordinates follow the new window position"
+        );
+
+        drop(instance);
+        drop(world);
+        wait_until("drag ledger pet layer disappears", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        drop(_env_user);
+        drop(_env_xdg);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 真机验收（手动）：右键菜单弹在角色点击位置附近，而不是按带气泡边距的大窗口边角弹。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu_position`
+    #[test]
+    #[ignore]
+    fn live_pet_menu_position() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() || !grim_available() {
+            eprintln!("skipped: niri or grim is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveMenuPos")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_menu_position_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn live_pet_menu_position_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        let base = empty_temp_dir("live-pet-menu-pos");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        write_live_user_config(
+            &user_root,
+            r#"[{
+                "id": "main", "name": "默认", "size": 300, "display": "both",
+                "position": {"corner": "top-right", "marginX": 24, "marginY": 100}
+            }]"#,
+        );
+        let xdg = base.join("xdg");
+        let config_dir = xdg.join("dsh-glance");
+        std::fs::create_dir_all(&config_dir).expect("create config dir");
+        std::fs::write(
+            config_dir.join("config.toml"),
+            format!("[pet]\nenabled = true\nlayer = \"overlay\"\nassets_dir = \"{assets_dir}\"\n"),
+        )
+        .expect("write isolated config");
+        let _env_user = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        let _env_xdg = EnvGuard::set("XDG_CONFIG_HOME", &xdg);
+        let mut config = Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        let world = super::PetWorld::try_start(app, &config, screen)
+            .expect("PetWorld starts for menu position");
+        wait_until("menu position pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        let instance = world.find("main").expect("main instance");
+        let layout = instance.layout.borrow().clone();
+        let body = layout.body_box;
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create screenshot directory");
+        let before = shots.join("pet-menu-pos-before.png");
+        grab((0, 0), screen, &before);
+        let (hx, hy, hw, hh) = super::geometry::hit_rect_i32(&layout.hit_rect);
+        let local = (hx as f64 + hw as f64 / 2.0, hy as f64 + hh as f64 / 2.0);
+        instance.popup_menu_at(local);
+        pump(Duration::from_millis(500));
+        let after = shots.join("pet-menu-pos-after.png");
+        grab((0, 0), screen, &after);
+        let (bp, width, height) = read_pixels(&before);
+        let (ap, width_after, height_after) = read_pixels(&after);
+        assert_eq!((width, height), (width_after, height_after));
+        let scale_x = width as f64 / f64::from(screen.0);
+        let scale_y = height as f64 / f64::from(screen.1);
+        // 排除角色包围盒（动画帧会变），剩余变化像素就是菜单弹层。
+        let bx0 = ((body.0 - 20.0) * scale_x).floor().max(0.0) as usize;
+        let by0 = ((body.1 - 20.0) * scale_y).floor().max(0.0) as usize;
+        let bx1 = (((body.0 + 300.0 + 20.0) * scale_x).ceil() as usize).min(width);
+        let by1 = (((body.1 + 300.0 * 9.0 / 16.0 + 20.0) * scale_y).ceil() as usize).min(height);
+        let mut bounds: Option<(usize, usize, usize, usize)> = None;
+        let mut changed = 0usize;
+        for y in 0..height {
+            for x in 0..width {
+                if (bx0..bx1).contains(&x) && (by0..by1).contains(&y) {
+                    continue;
+                }
+                let offset = (y * width + x) * 3;
+                let diff = (0..3).any(|c| bp[offset + c].abs_diff(ap[offset + c]) > 12);
+                if diff {
+                    changed += 1;
+                    bounds = Some(match bounds {
+                        Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+                        None => (x, y, x, y),
+                    });
+                }
+            }
+        }
+        let (x0, y0, x1, y1) = bounds.expect("opening the menu should change pixels");
+        assert!(
+            changed > 500,
+            "menu should cover a visible area, only {changed}px changed"
+        );
+        let menu = (
+            x0 as f64 / scale_x,
+            y0 as f64 / scale_y,
+            x1 as f64 / scale_x,
+            y1 as f64 / scale_y,
+        );
+        let click = (
+            f64::from(layout.window_pos.0) + local.0,
+            f64::from(layout.window_pos.1) + local.1,
+        );
+        let dx = if click.0 < menu.0 {
+            menu.0 - click.0
+        } else if click.0 > menu.2 {
+            click.0 - menu.2
+        } else {
+            0.0
+        };
+        let dy = if click.1 < menu.1 {
+            menu.1 - click.1
+        } else if click.1 > menu.3 {
+            click.1 - menu.3
+        } else {
+            0.0
+        };
+        eprintln!(
+            "menu position: click={click:?} window={:?} body={body:?} menu={menu:?} changed={changed}",
+            layout.window_pos
+        );
+        assert!(
+            dx.hypot(dy) <= 240.0,
+            "menu should open near the click, got menu={menu:?} distance={:.1}px",
+            dx.hypot(dy)
+        );
+        drop(instance);
+        drop(world);
+        wait_until("menu position pet layer disappears", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        drop(_env_user);
+        drop(_env_xdg);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// 真机验收（手动）：右键菜单构建与动作点播、睡觉/起来菜单闸门与拒绝台词、关于署名、
     /// `--toggle-prompt`/菜单/文件拖放打开快捷输入面板、pet 模式提醒条与点击直达会话。
     /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu`
@@ -5209,6 +5557,22 @@ mod tests {
 
         // 走真实右键菜单构建 + SimpleAction 激活（item-1 是「快捷输入」）。
         instance.popup_menu();
+        {
+            let layout = instance.layout.borrow().clone();
+            let (hx, hy, hw, hh) = super::geometry::hit_rect_i32(&layout.hit_rect);
+            let slot = instance.menu_popup.borrow();
+            let popover = slot.as_ref().expect("popup menu should exist");
+            let (has_point, rect) = popover.pointing_to();
+            assert!(
+                has_point,
+                "pet menu must point at the pet, not at the padded window corner"
+            );
+            assert_eq!(
+                (rect.x(), rect.y()),
+                (hx + hw / 2, hy + hh / 2),
+                "pet menu pointing rect should be the hit box center"
+            );
+        }
         instance
             .window
             .activate_action("pet-menu.item-1", None)

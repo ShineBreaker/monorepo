@@ -215,6 +215,8 @@
    - 当 `pet.enabled = true` 且找到可用 dsh-pet 素材与至少一个可用实例时，用独立 layer-shell 透明窗口替代悬浮徽章：namespace `dsh-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
    - **左键短按 = 点击回应**（播放 `clicks` 池动画并挤压；睡着时只挤压/叫醒，不播点击回应），不再展开快捷输入面板；快捷输入面板入口为右键菜单「快捷输入」与 `--toggle-prompt`，拖入文件到角色命中区同样展开并附加路径。左键拖动/抛掷走物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
    - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^dsh-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
+   - **窗口位置与指针坐标**：气泡页边距把窗口放大（左右下 `round(size*0.5)`、上边距取气泡最大高度），窗口位置与角色在窗口内的偏移只在帧时钟的 `before-paint` 里一次性落地并和该帧一起提交，每帧最多移动一次；账本记录 `shown`（合成器确认画上去的位置）与 `requested`（已请求位置），请求时记下当前帧号，等该帧 `FrameTimings::is_complete`（250ms 兜底）才把 `shown` 推到 `requested`。指针局部坐标始终按 `shown` 换算成全局坐标——不能在 12ms 定时器或指针事件里用现取的 `frame_counter()`（那是上一帧，早已画完，`shown` 会提前跳，拖动时坐标反馈导致来回闪烁/跑飞）。
+   - 右键菜单：`PopoverMenu` 的父控件是带气泡边距的大窗口 `Fixed`，必须 `set_pointing_to` 到右键落在 `Fixed` 里的局部坐标，否则会按大窗口边角而不是角色点击位置弹出。
    - `--status` 的 `pet:` 摘要输出 `package_assets`、`user_root`、实例数、层、工作状态模式，以及每个实例的 `id`、`assetRoot`、`extra`、尺寸、动画、输入区、睡觉/工作状态、气泡与窗口位置。
    - pet pack 契约与上游差异见 §7 M9「硬性约束」：非 main 条目严格使用 `pet/<前缀>-animation/` 平铺动画根且不回落主素材链；`pets` 缺失/空/全跳过时主条目回退内置默认宠物、非主 pack 条目跳过并告警（不克隆 `id="main"`）。
 
@@ -226,9 +228,10 @@
    - 页面层：只把 `html, body` 设成透明不够——DSH WebUI 的应用框架、侧栏、会话视图各自带一层不透明底色。用户样式表（`UserContentManager::add_style_sheet`，`UserStyleLevel::User`）先让 `html, body` 透明，再把这些底色换成页面自己的主题令牌调成的半透明，由配置项 `main_window.inject_transparent_css` 控制（默认 `true`）：
      - 亮色主题：`--dsw-alias-bg-base`（回退 `#ffffff`）与 `--dsw-specific-sidebar-fill`（回退 `#f9fafb`）各保留 86%。深色文字经不起直接压在壁纸上，底色留得很厚。
      - 暗色主题（`body[data-ds-dark-theme]`）：同样的两个令牌各保留 50%。
-     - 侧栏滚动区的渐隐遮罩与底栏的底色一并去掉：底色半透明后它们会变成一条色带。
+     - 只给两个外壳容器上色：应用框架 `div[class$="_frame"]:has([class$="_sidebarCol"])` 与侧栏列 `div[class$="_sidebarCol"]`。中心会话根（`div[class$="_centerCol"] div[class$="_root"]:has(> div[class$="_body"])`）、侧栏内容根（`_quietBars`）、底栏（`_bottomRow`）、输入区底部渐隐（`_composerSeat`）与侧栏滚动渐隐（`span[class*="_scrollFade"]`）各自还会再画一层底色，必须统一 `background: none !important` 抹掉；**绝不能按 `_root` 后缀贪心匹配中心/侧栏的所有后代**——欢迎标题、输入卡片、菜单等组件自己的 `_root` 会被染上底色，显出深浅不一的色块。
      - 类名是 CSS Modules 的「哈希_原名」，只有下划线后的原名稳定，所以按后缀匹配；主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。DSH 改了类名或令牌名时，规则要么不再命中、要么回退到写死的主题色，功能不受影响。
      - 用户样式表的 `!important` 高于页内 `<style>` 的 `!important`，调试时没法再往页面里注入样式去覆盖它，只能改代码重建。
+   - 字体：WebKit 的 WebProcess 运行在 bwrap 沙箱里，看不到用户 `fontconfig` 的通用族别名（`sans-serif`/`serif`/`monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。UI 进程在创建 WebView 后用 Pango 按系统 fontconfig 把这三个通用族解析成真实字体族名，再写入 `WebSettings` 的 default / sans-serif / serif / monospace 字体族，使主窗口字体与浏览器一致。隔离 `XDG_CONFIG_HOME` 调试主窗口时，要同时让该目录下能读到用户的 `fontconfig/fonts.conf`（软链即可），否则 UI 进程也解析不到别名。
    - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
    - 原生的状态卡片与顶部提示条跟着系统主题走：亮色主题下是浅卡片（白底 88%、深色文字 `#1f2329`），暗色主题下是深卡片（`#1c1c24` 底 82%、`#ececf1` 文字）。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
    - 首帧规则（见 §2 第 5 条）：主窗口是一个两页的 `GtkStack`（原生状态页 / Web 页）。WebView 挂进窗口后可见页仍是状态页；页面发出 `load_changed(Finished)`、连接桥处于已连接、而且状态页在这之后又画过一帧，才切到 Web 页。窗口关着时没有帧：加载完成的页面等重开后，状态页画完第一帧才露面。帧只认窗口可见期间画出来的——窗口关着时帧时钟可能照样走完一轮，但 GDK 不渲染。页面成为可见页之后再画两帧才算真的露面（切过去的那一帧页面进程多半还没交出第一帧）：露面过的页面重新打开窗口时原样恢复，没露面过的先收回状态页。`load_failed` 之后 WebKit 照样会发 Finished，所以加载失败只认 `load_failed`、页面进程意外退出，以及加载完成时页面仍停在空白页（§4.5 第 6 条），不认 Finished。
@@ -458,5 +461,5 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
     4. `feat(pet): add bubbles and DSH work-status animation driver` —— 气泡与六档工作状态（需在既有 mux 上增开 `session/observeEvent` 流；退路是现有四态映射）；碎碎念只做本地气泡与 `whisper` 动画，LLM 文本生成推迟。
     5. `feat(pet): add pet packs, attribution, and Guix packaging` —— pet pack、用户动画覆盖、署名、打包与 wrap 补 GStreamer 路径。
     不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、托盘、Electron/HTTP 通道。
-- **验收**（M9.1–M9.5 已实现并通过 `just verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just verify`、`node --test dsh-glance-plugin/test` 通过。
+- **验收**（M9.1–M9.5 已实现并通过 `just verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_drag_ledger` 断言窗口位置只在 `before-paint` 落地且 `shown` 账本不提前跳，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`

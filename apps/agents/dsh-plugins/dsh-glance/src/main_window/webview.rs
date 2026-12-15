@@ -4,6 +4,7 @@ use crate::auth::SessionCookie;
 use crate::config::MainWindowConfig;
 use futures_util::future::{select, Either};
 use gtk4::gdk;
+use gtk4::pango::prelude::FontExt as _;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::future::Future;
@@ -38,33 +39,39 @@ async fn answered<T>(
 /// 经不起壁纸上直接阅读，底色留得很厚；暗色主题下浅色文字宽容得多，可以透出更多。
 /// 主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。
 ///
+/// 只给两个外壳容器上色：应用框架（整个窗口的底色）和侧栏列；中心会话根、侧栏内容根、
+/// 底栏、输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起抹掉，否则半透明层叠加后
+/// 会出现深浅不一的色块。以前按 `_root` 后缀贪心匹配，把欢迎标题、输入卡片、菜单等组件
+/// 自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，不要再这样选。
 /// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
 const TRANSPARENT_CSS: &str = r#"html, body { background-color: transparent !important; }
 
 /* 亮色 */
-div[class$="_frame"],
-div[class$="_centerCol"] :is(div[class$="_root"], div[class*="_root "]) {
+div[class$="_frame"]:has([class$="_sidebarCol"]) {
   background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #ffffff) 86%, transparent) !important;
 }
-div[class$="_sidebarCol"],
-div[class$="_sidebarCol"] :is(div[class$="_root"], div[class*="_root "], div[class*="_quietBars"]) {
+div[class$="_sidebarCol"] {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #f9fafb) 86%, transparent) !important;
 }
 
 /* 暗色 */
-body[data-ds-dark-theme] div[class$="_frame"],
-body[data-ds-dark-theme] div[class$="_centerCol"] :is(div[class$="_root"], div[class*="_root "]) {
+body[data-ds-dark-theme] div[class$="_frame"]:has([class$="_sidebarCol"]) {
   background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 50%, transparent) !important;
 }
-body[data-ds-dark-theme] div[class$="_sidebarCol"],
-body[data-ds-dark-theme] div[class$="_sidebarCol"] :is(div[class$="_root"], div[class*="_root "], div[class*="_quietBars"]) {
+body[data-ds-dark-theme] div[class$="_sidebarCol"] {
   background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #1b1b1c) 50%, transparent) !important;
 }
 
-/* 侧栏滚动区的渐隐遮罩把列表淡入侧栏底色；底色半透明后它成了一条色带。 */
-span[class*="_scrollFade"] { background: none !important; }
-div[class$="_bottomRow"] { background-color: transparent !important; }"#;
+/* 去掉下面这些与外壳重复的底色层；侧栏内容根的类名以 _quietBars 结尾，不在 _root 里 */
+div[class$="_centerCol"] div[class$="_root"]:has(> div[class$="_body"]),
+div[class$="_sidebarCol"] div[class$="_root"],
+div[class$="_sidebarCol"] div[class$="_quietBars"],
+div[class$="_bottomRow"],
+div[class$="_composerSeat"] {
+  background: none !important;
+}
+span[class*="_scrollFade"] { background: none !important; }"#;
 
 /// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
 const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
@@ -84,6 +91,40 @@ pub(super) const PAGE_STATE: &str = r#"({
     text: (document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 160),
     keys: Object.keys(localStorage),
 })"#;
+
+/// WebKit 的 WebProcess 跑在 bwrap 沙箱里，看不到用户 `fontconfig` 里的通用族别名
+/// （`sans-serif` / `serif` / `monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。
+/// 先在 UI 进程里用 Pango 按系统 fontconfig 解析出真实字体族，再写进 `WebSettings`。
+fn resolve_generic_family(context: &gtk4::pango::Context, generic: &str) -> Option<String> {
+    let desc = gtk4::pango::FontDescription::from_string(&format!("{generic} 10"));
+    let font = context.load_font(&desc)?;
+    let family = font.describe().family()?.to_string();
+    if family.is_empty() || family.eq_ignore_ascii_case(generic) {
+        return None;
+    }
+    Some(family)
+}
+
+fn apply_system_fonts(view: &WebView, settings: &webkit6::Settings) {
+    let context = view.pango_context();
+    if let Some(sans) = resolve_generic_family(&context, "sans-serif") {
+        settings.set_default_font_family(&sans);
+        settings.set_sans_serif_font_family(&sans);
+    }
+    if let Some(serif) = resolve_generic_family(&context, "serif") {
+        settings.set_serif_font_family(&serif);
+    }
+    if let Some(mono) = resolve_generic_family(&context, "monospace") {
+        settings.set_monospace_font_family(&mono);
+    }
+    log::debug!(
+        "webview: system fonts default={:?} sans={:?} serif={:?} monospace={:?}",
+        settings.default_font_family().as_deref(),
+        settings.sans_serif_font_family().as_deref(),
+        settings.serif_font_family().as_deref(),
+        settings.monospace_font_family().as_deref()
+    );
+}
 
 /// 一个透明 WebView、它独占的进程池（`WebContext`）和它的临时网络会话。会话凭据只保存在
 /// dsh-glance 自己的 session 文件里，WebKit 不往磁盘落任何数据。
@@ -120,8 +161,9 @@ impl Shell {
         view.set_background_color(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
         view.set_hexpand(true);
         view.set_vexpand(true);
-        if crate::debug::flags().console {
-            if let Some(settings) = WebViewExt::settings(&view) {
+        if let Some(settings) = WebViewExt::settings(&view) {
+            apply_system_fonts(&view, &settings);
+            if crate::debug::flags().console {
                 settings.set_enable_write_console_messages_to_stdout(true);
             }
         }
@@ -278,5 +320,19 @@ mod tests {
         };
         assert!(opacity(light) >= 80, "{}", opacity(light));
         assert!(opacity(dark) <= 60, "{}", opacity(dark));
+    }
+
+    /// 只允许应用框架与侧栏列带底色；中心会话根、输入卡、标题等嵌套 `_root` 不能再被染色。
+    #[test]
+    fn only_the_window_shell_containers_get_a_tint() {
+        for block in super::TRANSPARENT_CSS.split('}') {
+            if !block.contains("color-mix(") {
+                continue;
+            }
+            let frame = block.contains(r#"div[class$="_frame"]:has([class$="_sidebarCol"])"#);
+            let sidebar = block.contains(r#"div[class$="_sidebarCol"] {"#)
+                && block.contains("--dsw-specific-sidebar-fill");
+            assert!(frame || sidebar, "unexpected tinted block: {block}");
+        }
     }
 }
