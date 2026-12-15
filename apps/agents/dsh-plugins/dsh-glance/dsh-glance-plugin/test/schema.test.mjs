@@ -160,6 +160,14 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
 
   assert.deepEqual(errorsFor('pet.assets_dir', ''), []);
   assert.deepEqual(errorsFor('pet.assets_dir', '/tmp/dsh-pet-assets'), []);
+  assert.deepEqual(errorsFor('pet.assets_dir', '~'), []);
+  assert.deepEqual(errorsFor('pet.assets_dir', '~/pets'), []);
+  assert.deepEqual(errorsFor('pet.assets_dir', 'pets/assets'), [
+    { field: 'pet.assets_dir', message: '必须是绝对路径或以 ~ 开头' },
+  ]);
+  assert.deepEqual(errorsFor('pet.assets_dir', './pets'), [
+    { field: 'pet.assets_dir', message: '必须是绝对路径或以 ~ 开头' },
+  ]);
   assert.deepEqual(errorsFor('pet.assets_dir', 5), [
     { field: 'pet.assets_dir', message: '必须是字符串' },
   ]);

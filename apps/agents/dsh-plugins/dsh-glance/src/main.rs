@@ -37,8 +37,8 @@ thread_local! {
     /// 常驻的悬浮徽章；配置关掉它或桌宠模式时一直是空的。
     static WIDGET: RefCell<Option<Rc<widget::Widget>>> = const { RefCell::new(None) };
 
-    /// 原生桌宠窗口；没有素材或没启用时是空的，由 M6 悬浮徽章顶上。
-    static PET: RefCell<Option<Rc<pet::Pet>>> = const { RefCell::new(None) };
+    /// 原生桌宠世界（多实例）；没有可用实例或没启用时是空的，由 M6 悬浮徽章顶上。
+    static PET: RefCell<Option<Rc<pet::PetWorld>>> = const { RefCell::new(None) };
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
@@ -118,7 +118,7 @@ fn main() -> glib::ExitCode {
         watch_configuration();
         // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         let screen = screen_size();
-        if let Some(pet) = pet::Pet::try_start(application, &config, screen) {
+        if let Some(pet) = pet::PetWorld::try_start(application, &config, screen) {
             log::info!("pet: native pet active: {}", pet.describe());
             PET.with(|slot| *slot.borrow_mut() = Some(pet));
         } else if config.widget.enabled {

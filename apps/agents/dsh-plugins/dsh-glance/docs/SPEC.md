@@ -262,7 +262,7 @@
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
    - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
-   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空，`~` 原样存储、加载时展开）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1）。
+   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空；非空时必须是绝对路径或以 `~` 开头，`~` 原样存储、加载时展开）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。

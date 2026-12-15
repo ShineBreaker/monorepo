@@ -6,6 +6,8 @@
 //! 3. `$DSH_HOME/profiles/desktop/node_modules/dsh-pet/assets`；
 //! 4. `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`，按目录名排序取第一个有效目录。
 
+pub use super::config::strip_jsonc;
+use super::config::PetRoots;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -107,7 +109,7 @@ fn load_assets(root: &Path) -> Result<PetAssets, String> {
 
 /// 从 `config.jsonc` 文本里取出 `animations.idle`（非空字符串数组）。
 pub fn parse_idle(contents: &str) -> Result<Vec<String>, String> {
-    let cleaned = strip_jsonc(contents);
+    let cleaned = strip_jsonc(contents).map_err(|reason| format!("invalid JSONC: {reason}"))?;
     let value: serde_json::Value =
         serde_json::from_str(&cleaned).map_err(|error| format!("invalid JSONC: {error}"))?;
     let idle = value
@@ -129,96 +131,46 @@ pub fn parse_idle(contents: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// 去掉 JSONC 的 `//` 行注释、`/* */` 块注释和尾逗号；字符串里的内容原样保留。
-pub fn strip_jsonc(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut stripped = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    let mut in_string = false;
-    let mut escaped = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if in_string {
-            stripped.push(byte);
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            index += 1;
-        } else if byte == b'"' {
-            in_string = true;
-            stripped.push(byte);
-            index += 1;
-        } else if byte == b'/' && bytes.get(index + 1) == Some(&b'/') {
-            index += 2;
-            while index < bytes.len() && bytes[index] != b'\n' {
-                index += 1;
-            }
-        } else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') {
-            index += 2;
-            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
-                index += 1;
-            }
-            index = (index + 2).min(bytes.len());
-        } else {
-            stripped.push(byte);
-            index += 1;
-        }
-    }
-    // 输入是 UTF-8，且这里只删除了完整的 ASCII 注释/逗号，去掉的字节不会劈开多字节字符。
-    let text = String::from_utf8(stripped).expect("JSONC stripping keeps valid UTF-8");
-    remove_trailing_commas(&text)
+/// 动画名必须只占一个文件名段（防路径穿越/绝对路径），不接受 `.`/`..`。
+pub fn is_safe_animation_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !Path::new(name).is_absolute()
+        && !name.chars().any(|ch| matches!(ch, '/' | '\\' | '\0'))
 }
 
-/// 删除对象/数组闭合符前的尾逗号；只处理字符串之外的位置。
-fn remove_trailing_commas(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut output = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    let mut in_string = false;
-    let mut escaped = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if in_string {
-            output.push(byte);
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            index += 1;
-            continue;
-        }
-        if byte == b'"' {
-            in_string = true;
-            output.push(byte);
-            index += 1;
-            continue;
-        }
-        if byte == b',' {
-            let mut lookahead = index + 1;
-            while lookahead < bytes.len() && bytes[lookahead].is_ascii_whitespace() {
-                lookahead += 1;
-            }
-            if matches!(bytes.get(lookahead), Some(b'}' | b']')) {
-                index += 1;
-                continue;
-            }
-        }
-        output.push(byte);
-        index += 1;
+/// 主条目动画候选路径：用户覆盖 `main-animation/webm` 优先于包内 `webm/`。
+pub fn main_animation_candidates(roots: &PetRoots, name: &str) -> Vec<PathBuf> {
+    if !is_safe_animation_name(name) {
+        return Vec::new();
     }
-    String::from_utf8(output).expect("trailing comma removal keeps valid UTF-8")
+    vec![
+        roots
+            .user_root
+            .join("main-animation")
+            .join("webm")
+            .join(format!("{name}.webm")),
+        roots.package_root.join("webm").join(format!("{name}.webm")),
+    ]
+}
+
+/// 解析某个条目的动画文件路径。
+///
+/// M9.2 只有 main 条目：用户覆盖优先 → 包内 `webm/`；非 main 条目的专属动画根（严格隔离、
+/// 不回落主链）由 M9.5 接通，这里返回 `None` 并让调用方记 warn 跳过。
+pub fn resolve_animation_path(roots: &PetRoots, asset_root: &str, name: &str) -> Option<PathBuf> {
+    if asset_root != "main" {
+        return None;
+    }
+    main_animation_candidates(roots, name)
+        .into_iter()
+        .find(|path| path.is_file())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{locate, parse_idle, strip_jsonc, PetAssets};
+    use super::{locate, parse_idle, strip_jsonc, PetAssets, PetRoots};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -269,7 +221,8 @@ mod tests {
             },
         }"#;
         let value: serde_json::Value =
-            serde_json::from_str(&strip_jsonc(source)).expect("cleaned JSONC parses");
+            serde_json::from_str(&strip_jsonc(source).expect("JSONC cleans"))
+                .expect("cleaned JSONC parses");
         assert_eq!(value["url"], "http://example.test/a//b");
         assert_eq!(value["escaped"], "quote \" /* still a string */ // also");
         assert_eq!(
@@ -374,5 +327,43 @@ mod tests {
             assets.animation_path("待机呼吸休闲"),
             PathBuf::from("/assets/webm/待机呼吸休闲.webm")
         );
+    }
+
+    #[test]
+    fn animation_path_resolution_is_safe_and_prefers_user_override() {
+        let base = temp_dir();
+        let package = base.join("package");
+        fs::create_dir_all(package.join("webm")).unwrap();
+        fs::write(package.join("webm").join("idle.webm"), b"pkg").unwrap();
+        let roots = PetRoots {
+            package_root: package.clone(),
+            user_root: base.join("user"),
+        };
+        assert_eq!(
+            super::resolve_animation_path(&roots, "main", "idle"),
+            Some(package.join("webm/idle.webm"))
+        );
+        let override_file = roots
+            .user_root
+            .join("main-animation")
+            .join("webm")
+            .join("idle.webm");
+        fs::create_dir_all(override_file.parent().unwrap()).unwrap();
+        fs::write(&override_file, b"user").unwrap();
+        assert_eq!(
+            super::resolve_animation_path(&roots, "main", "idle"),
+            Some(override_file)
+        );
+        assert_eq!(
+            super::resolve_animation_path(&roots, "main", "missing"),
+            None
+        );
+        // 非 main 条目在 M9.2 不解析
+        assert_eq!(super::resolve_animation_path(&roots, "pig", "idle"), None);
+        for bad in ["", ".", "..", "../idle", "a/b", "a\\b", "/abs", "a\0b"] {
+            assert!(!super::is_safe_animation_name(bad), "{bad:?}");
+            assert!(super::main_animation_candidates(&roots, bad).is_empty());
+        }
+        fs::remove_dir_all(&base).unwrap();
     }
 }

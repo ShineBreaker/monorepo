@@ -368,6 +368,20 @@ impl Config {
                 message: format!("{:?} is not \"overlay\" or \"top\"", self.pet.layer),
             });
         }
+        // 校验在 expand_home 之前：允许字面 `~` / `~/...` 与绝对路径，拒绝相对路径。
+        if !self.pet.assets_dir.is_empty()
+            && !self.pet.assets_dir.starts_with('/')
+            && self.pet.assets_dir != "~"
+            && !self.pet.assets_dir.starts_with("~/")
+        {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.assets_dir",
+                message: format!(
+                    "{:?} must be an absolute path or start with ~",
+                    self.pet.assets_dir
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -797,6 +811,8 @@ mod tests {
             ("widget.pos_y", "[widget]\npos_y = 32769\n"),
             ("pet.layer", "[pet]\nlayer = \"bottom\"\n"),
             ("pet.layer", "[pet]\nlayer = \"Overlay\"\n"),
+            ("pet.assets_dir", "[pet]\nassets_dir = \"relative/pets\"\n"),
+            ("pet.assets_dir", "[pet]\nassets_dir = \"pets\"\n"),
         ] {
             assert_out_of_range(contents, field);
         }
@@ -909,5 +925,20 @@ mod tests {
         assert_eq!(document["widget"]["pos_y"].as_integer(), Some(34));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
+    }
+
+    #[test]
+    fn pet_assets_dir_accepts_only_empty_absolute_or_tilde_paths() {
+        for valid in ["", "/tmp/dsh-pet-assets", "~", "~/pets"] {
+            let contents = format!("[pet]\nassets_dir = {valid:?}\n");
+            let config = load_document(&contents).expect("valid assets_dir");
+            assert_eq!(config.pet.assets_dir, valid);
+        }
+        for invalid in ["relative", "./pets", "../pets", "pets/assets", " ~/pets"] {
+            assert_out_of_range(
+                &format!("[pet]\nassets_dir = {invalid:?}\n"),
+                "pet.assets_dir",
+            );
+        }
     }
 }

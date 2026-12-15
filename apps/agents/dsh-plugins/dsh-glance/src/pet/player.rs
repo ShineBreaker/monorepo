@@ -11,7 +11,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// 素材画布宽度（dsh-pet 的 640×360）。
@@ -48,15 +48,99 @@ pub fn rgba_caps() -> gst::Caps {
         .build()
 }
 
-/// 一个正在循环播放的动画；`Drop` 时把管线置回 Null 并停掉所有流线程。
+/// 播放结束模式：循环（EOS 后 seek 回起点）或播一遍（EOS 置 ended 并保留末帧）。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EndMode {
+    Loop,
+    Once,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EosAction {
+    Seek,
+    Stop,
+}
+
+/// 播放器线程与主线程共享的控制状态（纯逻辑，可单测）。
+#[derive(Debug)]
+struct PlayerControl {
+    /// 0 = Loop，1 = Once。
+    end_mode: AtomicU8,
+    ended: AtomicBool,
+    paused: AtomicBool,
+    ready: AtomicBool,
+}
+
+impl PlayerControl {
+    fn new(mode: EndMode) -> Self {
+        Self {
+            end_mode: AtomicU8::new(Self::encode(mode)),
+            ended: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
+        }
+    }
+
+    fn encode(mode: EndMode) -> u8 {
+        match mode {
+            EndMode::Loop => 0,
+            EndMode::Once => 1,
+        }
+    }
+
+    fn end_mode(&self) -> EndMode {
+        match self.end_mode.load(Ordering::Acquire) {
+            1 => EndMode::Once,
+            _ => EndMode::Loop,
+        }
+    }
+
+    fn set_end_mode(&self, mode: EndMode) {
+        self.end_mode.store(Self::encode(mode), Ordering::Release);
+    }
+
+    /// 流线程收到 EOS 时调用：Loop 返回 Seek（异步 seek 回起点），Once 置 ended 并停止。
+    fn on_eos(&self) -> EosAction {
+        match self.end_mode() {
+            EndMode::Loop => EosAction::Seek,
+            EndMode::Once => {
+                self.ended.store(true, Ordering::Release);
+                EosAction::Stop
+            }
+        }
+    }
+
+    fn take_ended(&self) -> bool {
+        self.ended.swap(false, Ordering::AcqRel)
+    }
+
+    fn set_paused_flag(&self, paused: bool) -> bool {
+        self.paused.swap(paused, Ordering::AcqRel) != paused
+    }
+
+    fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+
+    fn mark_ready(&self) {
+        self.ready.store(true, Ordering::Release);
+    }
+
+    fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
+}
+
+/// 一个正在播放的动画；`Drop` 时把管线置回 Null 并停掉所有流线程。
 pub struct PetPlayer {
     pipeline: gst::Pipeline,
     latest: Arc<Mutex<Option<Vec<u8>>>>,
+    control: Arc<PlayerControl>,
 }
 
 impl PetPlayer {
-    /// 启动一个动画文件并循环播放；失败时返回带原因的中文错误。
-    pub fn play(path: &Path) -> Result<Self, String> {
+    /// 启动一个动画文件并按 `end_mode` 播放；失败时返回带原因的中文错误。
+    pub fn play(path: &Path, end_mode: EndMode) -> Result<Self, String> {
         gst::init().map_err(|error| format!("GStreamer 初始化失败：{error}"))?;
         let location = path
             .to_str()
@@ -130,8 +214,11 @@ impl PetPlayer {
 
         let latest = Arc::new(Mutex::new(None::<Vec<u8>>));
         let warned = Arc::new(AtomicBool::new(false));
+        let control = Arc::new(PlayerControl::new(end_mode));
         let sample_latest = Arc::clone(&latest);
         let sample_warned = Arc::clone(&warned);
+        let sample_control = Arc::clone(&control);
+        let eos_control = Arc::clone(&control);
         let weak_pipeline = pipeline.downgrade();
         appsink.set_callbacks(
             gst_app::AppSinkCallbacks::builder()
@@ -182,19 +269,22 @@ impl PetPlayer {
                         // 只保留最新一帧；主线程来不及取就覆盖旧帧，不阻塞流线程。
                         *slot = Some(bytes);
                     }
+                    sample_control.mark_ready();
                     Ok(gst::FlowSuccess::Ok)
                 })
                 .eos(move |_sink| {
-                    // 在 appsink 的流线程里直接 FLUSH seek 会和当前线程互等；交给元素的异步队列。
-                    if let Some(pipeline) = weak_pipeline.upgrade() {
-                        pipeline.call_async(|pipeline| {
-                            if let Err(error) = pipeline.seek_simple(
-                                gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
-                                gst::ClockTime::ZERO,
-                            ) {
-                                log::warn!("pet: could not loop the animation: {error}");
-                            }
-                        });
+                    if let EosAction::Seek = eos_control.on_eos() {
+                        // 在 appsink 的流线程里直接 FLUSH seek 会和当前线程互等；交给元素的异步队列。
+                        if let Some(pipeline) = weak_pipeline.upgrade() {
+                            pipeline.call_async(|pipeline| {
+                                if let Err(error) = pipeline.seek_simple(
+                                    gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT,
+                                    gst::ClockTime::ZERO,
+                                ) {
+                                    log::warn!("pet: could not loop the animation: {error}");
+                                }
+                            });
+                        }
                     }
                 })
                 .build(),
@@ -204,7 +294,62 @@ impl PetPlayer {
             .set_state(gst::State::Playing)
             .map_err(|error| format!("无法启动播放管线：{error:?}"))?;
 
-        Ok(Self { pipeline, latest })
+        Ok(Self {
+            pipeline,
+            latest,
+            control,
+        })
+    }
+
+    /// 修改结束模式（`stopLoopingFront` 用：当前循环段播完即停）。
+    pub fn set_end_mode(&self, mode: EndMode) {
+        self.control.set_end_mode(mode);
+    }
+
+    /// 消费 Once 模式的 ended 标志。
+    pub fn take_ended(&self) -> bool {
+        self.control.take_ended()
+    }
+
+    /// 冻结暂停 / 解冻恢复。
+    pub fn set_paused(&self, paused: bool) {
+        if !self.control.set_paused_flag(paused) {
+            return;
+        }
+        let state = if paused {
+            gst::State::Paused
+        } else {
+            gst::State::Playing
+        };
+        if let Err(error) = self.pipeline.set_state(state) {
+            log::warn!("pet: could not change playback state to {state:?}: {error}");
+        }
+    }
+
+    /// 当前是否暂停。
+    pub fn is_paused(&self) -> bool {
+        self.control.is_paused()
+    }
+
+    /// 首帧是否已解码出来（换源后由实例调用 `on_front_ready`）。
+    pub fn frame_ready(&self) -> bool {
+        self.control.is_ready()
+    }
+
+    /// 素材时长（秒）；拿不到时返回 `None`。
+    pub fn duration_secs(&self) -> Option<f64> {
+        self.pipeline
+            .query_duration::<gst::ClockTime>()
+            .map(|time| time.seconds_f64())
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+    }
+
+    /// 当前播放位置（秒）；拿不到时返回 `None`，由调用方墙钟兜底。
+    pub fn position_secs(&self) -> Option<f64> {
+        self.pipeline
+            .query_position::<gst::ClockTime>()
+            .map(|time| time.seconds_f64())
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
     }
 
     /// 取走主线程尚未来得及显示的最新一帧；没有新帧时返回 `None`。
@@ -213,7 +358,7 @@ impl PetPlayer {
     }
 
     /// 与 UI 定时器共享的帧槽；定时器自己取帧，不必攥住整个播放器。
-    pub(crate) fn frame_slot(&self) -> Arc<Mutex<Option<Vec<u8>>>> {
+    pub fn frame_slot(&self) -> Arc<Mutex<Option<Vec<u8>>>> {
         Arc::clone(&self.latest)
     }
 }
@@ -256,6 +401,87 @@ mod tests {
             bytes,
             vec![10, 20, 30, 0, 10, 20, 30, 0, 10, 20, 30, 0, 10, 20, 30, 8, 10, 20, 30, 255,]
         );
+    }
+
+    #[test]
+    fn player_control_handles_loop_once_ended_pause_and_ready() {
+        let control = super::PlayerControl::new(super::EndMode::Loop);
+        assert_eq!(control.end_mode(), super::EndMode::Loop);
+        assert_eq!(control.on_eos(), super::EosAction::Seek);
+        assert!(!control.take_ended());
+        control.set_end_mode(super::EndMode::Once);
+        assert_eq!(control.on_eos(), super::EosAction::Stop);
+        assert!(control.take_ended());
+        assert!(!control.take_ended());
+        control.set_end_mode(super::EndMode::Loop);
+        assert_eq!(control.on_eos(), super::EosAction::Seek);
+        assert!(!control.take_ended());
+        assert!(!control.is_paused());
+        assert!(control.set_paused_flag(true));
+        assert!(control.is_paused());
+        assert!(!control.set_paused_flag(true));
+        assert!(control.set_paused_flag(false));
+        assert!(!control.is_paused());
+        assert!(!control.is_ready());
+        control.mark_ready();
+        assert!(control.is_ready());
+    }
+
+    #[test]
+    fn public_player_methods_wire_control_and_pipeline_state() {
+        use gstreamer as gst;
+        use gstreamer::prelude::*;
+        gstreamer::init().expect("GStreamer initializes");
+        let pipeline = gst::Pipeline::new();
+        let src = gst::ElementFactory::make("fakesrc")
+            .build()
+            .expect("fakesrc exists");
+        let sink = gst::ElementFactory::make("fakesink")
+            .build()
+            .expect("fakesink exists");
+        pipeline.add_many([&src, &sink]).expect("add elements");
+        gst::Element::link_many([&src, &sink]).expect("link elements");
+        pipeline
+            .set_state(gst::State::Playing)
+            .expect("start fakesrc pipeline");
+        let player = super::PetPlayer {
+            pipeline,
+            latest: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            control: std::sync::Arc::new(super::PlayerControl::new(super::EndMode::Loop)),
+        };
+
+        // set_end_mode / take_ended 公开接线
+        assert_eq!(player.control.end_mode(), super::EndMode::Loop);
+        player.set_end_mode(super::EndMode::Once);
+        assert_eq!(player.control.on_eos(), super::EosAction::Stop);
+        assert!(player.take_ended());
+        assert!(!player.take_ended());
+        player.set_end_mode(super::EndMode::Loop);
+        assert_eq!(player.control.on_eos(), super::EosAction::Seek);
+        assert!(!player.take_ended());
+
+        // set_paused / is_paused 公开接线
+        assert!(!player.is_paused());
+        player.set_paused(true);
+        assert!(player.is_paused());
+        player.set_paused(false);
+        assert!(!player.is_paused());
+
+        // 首帧标记与帧槽公开接线
+        assert!(!player.frame_ready());
+        player.control.mark_ready();
+        assert!(player.frame_ready());
+        assert_eq!(player.latest_frame(), None);
+        let slot = player.frame_slot();
+        *slot.lock().unwrap() = Some(vec![1, 2, 3]);
+        assert_eq!(player.latest_frame(), Some(vec![1, 2, 3]));
+
+        // 不存在的文件在启动前返回错误
+        assert!(super::PetPlayer::play(
+            std::path::Path::new("/nonexistent/dsh-glance-pet.webm"),
+            super::EndMode::Once
+        )
+        .is_err());
     }
 
     #[test]

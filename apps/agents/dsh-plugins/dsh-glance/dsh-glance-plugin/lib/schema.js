@@ -115,6 +115,13 @@ function validateHome(value) {
   return null;
 }
 
+function validatePetAssetsDir(value) {
+  if (typeof value !== 'string') return '必须是字符串';
+  if (value === '') return null;
+  if (value === '~' || value.startsWith('~/') || value.startsWith('/')) return null;
+  return '必须是绝对路径或以 ~ 开头';
+}
+
 const FIELD_DEFS = [
   {
     key: 'dsh.url',
@@ -367,8 +374,8 @@ const FIELD_DEFS = [
     label: '桌宠素材目录',
     kind: 'string',
     hot: false,
-    note: '可选：包含 config.jsonc 与 webm/ 的目录，留空按 DSH profile 自动查找',
-    validate: stringValidator,
+    note: '可选：包含 config.jsonc 与 webm/ 的目录（绝对路径或 ~ 开头），留空按 DSH profile 自动查找',
+    validate: validatePetAssetsDir,
   },
   {
     key: 'pet.layer',
