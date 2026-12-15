@@ -5,6 +5,17 @@ mod pill;
 mod prompt_panel;
 mod toast;
 
+pub(crate) use prompt_panel::PromptHost;
+pub(crate) use toast::ToastHost;
+
+/// 给桌宠命中区复用文件拖放能力（与徽章/面板同一实现）。
+pub(crate) fn install_file_drop(
+    target: &impl gtk4::prelude::IsA<gtk4::Widget>,
+    on_paths: impl Fn(Vec<PathBuf>) + 'static,
+) {
+    drag::install_file_drop(target, on_paths);
+}
+
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
 use crate::main_window::BridgeSnapshot;
@@ -64,9 +75,9 @@ pub struct Widget {
     done_until: RefCell<Option<Instant>>,
     /// 长按拖动的接线状态：拖动手势要回调悬浮窗，所以得先有悬浮窗、再装它。
     drag: OnceCell<Rc<drag::State>>,
-    /// 快捷提示词面板与提醒条都按需创建。
-    prompt: RefCell<Option<Rc<prompt_panel::PromptPanel>>>,
-    toast: RefCell<Option<Rc<toast::Toast>>>,
+    /// 快捷提示词面板宿主与提醒条宿主共用实现，面板惰性创建、提醒条首次事件时惰性创建。
+    prompt: RefCell<Option<Rc<prompt_panel::PromptHost>>>,
+    toast: RefCell<Option<Rc<toast::ToastHost>>>,
 }
 
 impl Widget {
@@ -136,6 +147,21 @@ impl Widget {
             prompt: RefCell::new(None),
             toast: RefCell::new(None),
         });
+        {
+            let weak = Rc::downgrade(&widget);
+            let anchor = Rc::new(move || {
+                weak.upgrade().map_or((0, 0, 52, 52), |widget| {
+                    let (x, y) = widget.position.get();
+                    let size = widget.size();
+                    (x, y, size, size)
+                })
+            });
+            *widget.prompt.borrow_mut() = Some(prompt_panel::PromptHost::new(
+                application,
+                widget.actions.clone(),
+                anchor,
+            ));
+        }
 
         install_menu(
             &window,
@@ -191,7 +217,9 @@ impl Widget {
     pub fn on_session_event(self: &Rc<Self>, event: &SessionEvent) {
         if let SessionEvent::Removed { session_id } = event {
             self.sessions.borrow_mut().remove(session_id);
-            self.hide_toast_for(session_id);
+            if let Some(host) = self.toast.borrow().as_ref() {
+                host.dismiss(session_id);
+            }
             self.refresh();
             return;
         }
@@ -216,15 +244,8 @@ impl Widget {
             });
         }
         // 会话重新开始跑或完成了：它之前「等你回答」的粘滞提醒不再成立，先收走再按新事件弹。
-        if matches!(
-            event,
-            SessionEvent::Working { .. } | SessionEvent::Done { .. }
-        ) {
-            self.hide_toast_for(event.session_id());
-        }
-        if let Some(notice) = toast::notice(event, self.config.borrow().done_toast_secs) {
-            self.show_toast(&notice);
-        }
+        let host = self.toast_host();
+        host.on_session_event(event, self.config.borrow().done_toast_secs);
         self.refresh();
     }
 
@@ -272,89 +293,54 @@ impl Widget {
 
     /// 左键短按与 `--toggle-prompt`：展开/收起快捷提示词面板。
     pub fn toggle_prompt(&self) {
-        let panel = self.panel();
-        if panel.is_visible() {
-            panel.hide();
-        } else {
-            self.show_prompt(&panel);
+        if let Some(host) = self.prompt.borrow().as_ref() {
+            let host = Rc::clone(host);
+            host.toggle();
         }
     }
 
     /// 连接桥回执：快捷提示词已发出并建好会话。面板清空输入并收起。
     pub fn on_prompt_submitted(&self) {
-        if let Some(panel) = self.prompt.borrow().as_ref() {
-            let panel = Rc::clone(panel);
-            panel.succeeded();
+        if let Some(host) = self.prompt.borrow().as_ref() {
+            host.on_prompt_submitted();
         }
     }
 
     /// 连接桥回执：快捷提示词没发出去。保留输入并在面板上显示原因；面板收起时重新展开。
     pub fn on_prompt_failed(&self, reason: &str) {
-        let Some(panel) = self.prompt.borrow().as_ref().cloned() else {
-            return;
-        };
-        panel.failed(reason);
-        if !panel.is_visible() {
-            self.show_prompt(&panel);
+        if let Some(host) = self.prompt.borrow().as_ref() {
+            host.on_prompt_failed(reason);
         }
     }
 
     /// 拖入文件：路径进同一个标签条，面板自动展开并聚焦输入。
     fn add_prompt_paths(&self, paths: Vec<PathBuf>) {
-        let panel = self.panel();
-        panel.add_paths(paths);
-        self.show_prompt(&panel);
-    }
-
-    fn panel(&self) -> Rc<prompt_panel::PromptPanel> {
-        if let Some(panel) = self.prompt.borrow().as_ref() {
-            return Rc::clone(panel);
+        if let Some(host) = self.prompt.borrow().as_ref() {
+            let host = Rc::clone(host);
+            host.show_with_paths(paths);
         }
-        let panel = prompt_panel::PromptPanel::new(&self.application, self.actions.clone());
-        *self.prompt.borrow_mut() = Some(Rc::clone(&panel));
-        panel
     }
 
-    fn show_prompt(&self, panel: &prompt_panel::PromptPanel) {
-        let at = prompt_panel::place(
-            self.position.get(),
-            self.size(),
-            self.screen.get(),
-            prompt_panel::SIZE,
-        );
-        panel.show_at(at);
-    }
-
-    fn toast(&self) -> Rc<toast::Toast> {
-        if let Some(toast) = self.toast.borrow().as_ref() {
-            return Rc::clone(toast);
+    fn toast_host(self: &Rc<Self>) -> Rc<toast::ToastHost> {
+        if let Some(host) = self.toast.borrow().as_ref() {
+            return Rc::clone(host);
         }
-        let toast = toast::Toast::new(&self.application, self.actions.clone());
-        *self.toast.borrow_mut() = Some(Rc::clone(&toast));
-        toast
-    }
-
-    fn show_toast(&self, notice: &toast::Notice) {
-        let toast = self.toast();
-        let at = toast::place(
-            self.position.get(),
-            self.size(),
-            self.screen.get(),
-            toast::SIZE,
-        );
-        toast.show(notice, at);
+        let weak = Rc::downgrade(self);
+        let anchor = Rc::new(move || {
+            weak.upgrade().map_or((0, 0, 52, 52), |widget| {
+                let (x, y) = widget.position.get();
+                let size = widget.size();
+                (x, y, size, size)
+            })
+        });
+        let host = toast::ToastHost::new(&self.application, self.actions.clone(), anchor);
+        *self.toast.borrow_mut() = Some(Rc::clone(&host));
+        host
     }
 
     fn hide_toast(&self) {
-        if let Some(toast) = self.toast.borrow().as_ref() {
-            toast.dismiss_all();
-        }
-    }
-
-    fn hide_toast_for(&self, session_id: &str) {
-        if let Some(toast) = self.toast.borrow().as_ref() {
-            let toast = Rc::clone(toast);
-            toast.dismiss(session_id);
+        if let Some(host) = self.toast.borrow().as_ref() {
+            host.hide();
         }
     }
 
@@ -1303,8 +1289,9 @@ mod tests {
             .prompt
             .borrow()
             .as_ref()
-            .expect("the panel was created")
-            .clone();
+            .expect("the prompt host exists")
+            .panel_for_test()
+            .expect("the panel was created");
         panel.set_draft("帮我看看这个");
         panel.submit();
         assert_eq!(submitted.borrow().len(), 1, "one submission was sent");
@@ -1360,7 +1347,7 @@ mod tests {
                 .toast
                 .borrow()
                 .as_ref()
-                .and_then(|toast| toast.shown_session())
+                .and_then(|host| host.shown_session())
         };
         widget.on_session_event(&SessionEvent::NeedsInput {
             session_id: "s-toast".to_owned(),
@@ -1406,8 +1393,9 @@ mod tests {
             .toast
             .borrow()
             .as_ref()
-            .expect("the toast exists")
-            .clone();
+            .expect("the toast host exists")
+            .toast_for_test()
+            .expect("the toast exists");
         toast.close_current();
         assert_eq!(shown().as_deref(), Some("s-a"));
         toast.close_current();

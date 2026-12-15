@@ -302,6 +302,29 @@ pub fn impact_enabled(configured_enabled: bool, sleeping: bool) -> bool {
     configured_enabled && !sleeping
 }
 
+/// 运动端口使用的动画池选择（`MotionCtx` 接线与单测共用）。
+#[derive(Clone, Copy, Debug)]
+pub struct MotionPools<'a> {
+    pub drag: &'a [String],
+    pub idle: &'a [String],
+    pub click: &'a [String],
+    pub impact_enabled: bool,
+}
+
+/// 睡眠中只抑制拖拽/回待机/撞击动画，点击回应池保留给睡眠点击分支判断。
+pub fn motion_pools<'a>(
+    anims: &'a Animations,
+    configured_impact_enabled: bool,
+    sleeping: bool,
+) -> MotionPools<'a> {
+    MotionPools {
+        drag: drag_pool(anims, sleeping),
+        idle: idle_pool(anims, sleeping),
+        click: &anims.clicks,
+        impact_enabled: impact_enabled(configured_impact_enabled, sleeping),
+    }
+}
+
 /// 动画流控制器（无状态纯逻辑，所有副作用经 [`FlowPort`] 落到实例）。
 #[derive(Clone, Debug, Default)]
 pub struct AnimationFlow;
@@ -1471,6 +1494,29 @@ mod tests {
         assert!(impact_enabled(true, false));
         assert!(!impact_enabled(true, true));
         assert!(!impact_enabled(false, false));
+    }
+
+    #[test]
+    fn motion_pools_disable_drag_idle_and_impact_but_keep_clicks_while_sleeping() {
+        let anims = animations();
+        let awake = motion_pools(&anims, true, false);
+        assert_eq!(awake.drag.len(), 1);
+        assert_eq!(awake.idle.len(), 2);
+        assert_eq!(awake.click.len(), 2);
+        assert!(awake.impact_enabled);
+
+        let sleeping = motion_pools(&anims, true, true);
+        assert!(sleeping.drag.is_empty());
+        assert!(sleeping.idle.is_empty());
+        assert_eq!(
+            sleeping.click.len(),
+            2,
+            "click pool stays for sleep dispatch"
+        );
+        assert!(!sleeping.impact_enabled, "sleeping suppresses impact anim");
+
+        let configured_off = motion_pools(&anims, false, false);
+        assert!(!configured_off.impact_enabled);
     }
 
     #[test]

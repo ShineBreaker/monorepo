@@ -254,6 +254,68 @@ pub fn pick_sleep_text(pool: &[String], rng: &mut dyn FnMut() -> f64) -> Option<
     pick(pool, None, rng).map(str::to_owned)
 }
 
+/// 本地 say 台词（睡觉开始/醒来/拒绝台词一律只弹气泡、不联动动画）。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SleepSay {
+    pub text: String,
+    pub anim: bool,
+}
+
+/// 本地 `request_sleep` 的纯决策结果。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SleepStartOutcome {
+    /// 已在睡（含过渡态）：幂等，不重播也不说话。
+    AlreadySleeping,
+    /// 没有可用 sleep 套：拒绝入睡。
+    NoSleepAnimations,
+    Started {
+        names: SleepSetNames,
+        say: Option<SleepSay>,
+    },
+}
+
+/// 决定本地入睡请求是否执行、选哪套动作与开始台词（台词 anim 恒为 false）。
+pub fn plan_sleep_start(
+    animations: &Animations,
+    start_texts: &[String],
+    sleeping: bool,
+    rng: &mut dyn FnMut() -> f64,
+) -> SleepStartOutcome {
+    if sleeping {
+        return SleepStartOutcome::AlreadySleeping;
+    }
+    let Some(names) = pick_sleep_names(animations, rng) else {
+        return SleepStartOutcome::NoSleepAnimations;
+    };
+    let say = pick_sleep_text(start_texts, rng).map(|text| SleepSay { text, anim: false });
+    SleepStartOutcome::Started { names, say }
+}
+
+/// 本地 `request_wake` 的纯决策结果。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SleepWakePlan {
+    /// 仅 Loop 阶段醒起时需要先停走位（纯状态机本身保持浏览器语义）。
+    pub stop_walk: bool,
+    pub say: Option<SleepSay>,
+}
+
+/// 决定唤醒时是否停走位与醒来台词（曾处于睡眠态才说；台词 anim 恒为 false）。
+pub fn plan_sleep_wake(
+    end_texts: &[String],
+    phase: Option<SleepPhase>,
+    was_sleeping: bool,
+    rng: &mut dyn FnMut() -> f64,
+) -> SleepWakePlan {
+    SleepWakePlan {
+        stop_walk: phase == Some(SleepPhase::Loop),
+        say: if was_sleeping {
+            pick_sleep_text(end_texts, rng).map(|text| SleepSay { text, anim: false })
+        } else {
+            None
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,6 +525,113 @@ mod tests {
             ..Animations::default()
         };
         assert_eq!(pick_sleep_names(&partial, &mut zero), None);
+    }
+
+    #[test]
+    fn plan_sleep_start_covers_idempotence_refusal_and_say_anim_false() {
+        let animations = Animations {
+            sleep: Some(vec![SleepSet {
+                start: vec!["S".to_owned()],
+                loop_names: vec!["L".to_owned()],
+                end: vec!["E".to_owned()],
+            }]),
+            ..Animations::default()
+        };
+        let start_texts = vec!["好困".to_owned()];
+        let mut rng = || 0.0;
+
+        // 已睡：幂等返回，不消耗随机数、不说话。
+        let mut consumed = 0;
+        let mut counting_rng = || {
+            consumed += 1;
+            0.0
+        };
+        assert_eq!(
+            plan_sleep_start(&animations, &start_texts, true, &mut counting_rng),
+            SleepStartOutcome::AlreadySleeping
+        );
+        assert_eq!(consumed, 0);
+
+        // 无可用 sleep 套：拒绝，不消耗文本随机数。
+        let no_sleep = Animations::default();
+        assert_eq!(
+            plan_sleep_start(&no_sleep, &start_texts, false, &mut rng),
+            SleepStartOutcome::NoSleepAnimations
+        );
+        let partial = Animations {
+            sleep: Some(vec![SleepSet {
+                start: vec!["S".to_owned()],
+                loop_names: Vec::new(),
+                end: vec!["E".to_owned()],
+            }]),
+            ..Animations::default()
+        };
+        assert_eq!(
+            plan_sleep_start(&partial, &start_texts, false, &mut rng),
+            SleepStartOutcome::NoSleepAnimations
+        );
+
+        // 正常入睡：给出三段名与 say(anim=false)；空台词池静默。
+        assert_eq!(
+            plan_sleep_start(&animations, &start_texts, false, &mut rng),
+            SleepStartOutcome::Started {
+                names: names("S", "L", "E"),
+                say: Some(SleepSay {
+                    text: "好困".to_owned(),
+                    anim: false,
+                }),
+            }
+        );
+        assert_eq!(
+            plan_sleep_start(&animations, &[], false, &mut rng),
+            SleepStartOutcome::Started {
+                names: names("S", "L", "E"),
+                say: None,
+            }
+        );
+    }
+
+    #[test]
+    fn plan_sleep_wake_handles_idempotence_phase_texts_and_say_anim_false() {
+        let end_texts = vec!["醒了".to_owned()];
+        let mut rng = || 0.0;
+        // 醒着重复唤醒：幂等停顿走位，也不说醒来台词。
+        assert_eq!(
+            plan_sleep_wake(&end_texts, None, false, &mut rng),
+            SleepWakePlan {
+                stop_walk: false,
+                say: None,
+            }
+        );
+        // Start 取消入睡：不说 end 台词。
+        assert_eq!(
+            plan_sleep_wake(&end_texts, Some(SleepPhase::Start), true, &mut rng),
+            SleepWakePlan {
+                stop_walk: false,
+                say: Some(SleepSay {
+                    text: "醒了".to_owned(),
+                    anim: false
+                }),
+            }
+        );
+        // Loop 醒来：停走位 + say(anim=false)。
+        let plan = plan_sleep_wake(&end_texts, Some(SleepPhase::Loop), true, &mut rng);
+        assert!(plan.stop_walk);
+        assert_eq!(
+            plan.say,
+            Some(SleepSay {
+                text: "醒了".to_owned(),
+                anim: false
+            })
+        );
+        // End 阶段重复唤醒幂等（不重复停走位，仍给台词由调用方 say）。
+        let plan = plan_sleep_wake(&end_texts, Some(SleepPhase::End), true, &mut rng);
+        assert!(!plan.stop_walk);
+        assert!(plan.say.is_some());
+        // 空台词池：静默。
+        let plan = plan_sleep_wake(&[], Some(SleepPhase::Loop), true, &mut rng);
+        assert!(plan.stop_walk);
+        assert_eq!(plan.say, None);
     }
 
     #[test]

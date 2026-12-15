@@ -118,14 +118,17 @@ fn main() -> glib::ExitCode {
         watch_configuration();
         // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         let screen = screen_size();
-        if let Some(pet) = pet::PetWorld::try_start(application, &config, screen) {
+        let actions = shared_actions(application);
+        if let Some(pet) =
+            pet::PetWorld::try_start_with(application, &config, screen, actions.clone())
+        {
             log::info!("pet: native pet active: {}", pet.describe());
             PET.with(|slot| *slot.borrow_mut() = Some(pet));
         } else if config.widget.enabled {
             if config.pet.enabled {
                 log::info!("pet: native pet unavailable; falling back to the floating widget");
             }
-            floating_widget(application, &config.widget);
+            floating_widget(application, &config.widget, actions);
         }
         if config.main_window.open_on_startup {
             main_window(application).show();
@@ -135,6 +138,11 @@ fn main() -> glib::ExitCode {
             while let Ok(event) = receiver.recv().await {
                 log::debug!("bridge event: {event:?}");
                 log::info!("bridge: {}", summarize(&event));
+                PET.with(|slot| {
+                    if let Some(pet) = slot.borrow().as_ref() {
+                        pet.on_bridge_event(&event);
+                    }
+                });
                 match event {
                     // 只有连接桥的状态变化才驱动主窗口：会话事件不该让它把旧状态重放一遍。
                     BridgeEvent::Status(status) => {
@@ -221,8 +229,11 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
                 }
             });
             if !handled {
-                // M9.1 的桌宠模式还没有快捷提示词面板，保持无操作并留下日志。
-                log::info!("command: no floating widget in pet mode; quick prompt is unavailable");
+                PET.with(|slot| {
+                    if let Some(pet) = slot.borrow().as_ref() {
+                        pet.toggle_prompt();
+                    }
+                });
             }
         }
         Command::Status => return Some(status_report()),
@@ -322,7 +333,10 @@ fn reload_configuration() {
     if let Some(widget) = WIDGET.with(|slot| slot.borrow().clone()) {
         widget.apply_config(&config.widget);
     }
-    // pet.* 在 M9.1 都是重启生效的字段，热重载不重建桌宠窗口。
+    // pet.* 在 M9.1 都是重启生效的字段，热重载不重建桌宠窗口；只同步提醒条停留秒数。
+    if let Some(pet) = PET.with(|slot| slot.borrow().clone()) {
+        pet.set_done_toast_secs(config.widget.done_toast_secs);
+    }
     log::info!("configuration reloaded");
 }
 
@@ -411,16 +425,9 @@ fn reconnect_bridge() {
     }
 }
 
-/// 悬浮窗只有一个，应用激活时按配置创建。
-fn floating_widget(
-    application: &gtk4::Application,
-    config: &config::WidgetConfig,
-) -> Rc<widget::Widget> {
-    let existing = WIDGET.with(|slot| slot.borrow().clone());
-    if let Some(widget) = existing {
-        return widget;
-    }
-    let actions = widget::Actions {
+/// 徽章与桌宠共用的应用层动作集合。
+fn shared_actions(application: &gtk4::Application) -> widget::Actions {
+    widget::Actions {
         // 右键菜单的「打开主窗口」从这里走；左键短按归输入面板。
         open_main: Rc::new({
             let application = application.clone();
@@ -439,7 +446,19 @@ fn floating_widget(
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
         }),
-    };
+    }
+}
+
+/// 悬浮窗只有一个，应用激活时按配置创建。
+fn floating_widget(
+    application: &gtk4::Application,
+    config: &config::WidgetConfig,
+    actions: widget::Actions,
+) -> Rc<widget::Widget> {
+    let existing = WIDGET.with(|slot| slot.borrow().clone());
+    if let Some(widget) = existing {
+        return widget;
+    }
     let widget = widget::Widget::new(application, config, screen_size(), actions);
     WIDGET.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&widget)));
     widget

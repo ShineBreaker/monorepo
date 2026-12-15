@@ -216,3 +216,50 @@ test('保存时缺少某节会补上表，未知空目录不会被意外创建',
   assert.equal(parsed.widget.size, 52);
   assert.deepEqual(await readdir(join(base, 'nested')), ['config.toml']);
 });
+
+test('保存保留 [pet.positions.*] 子表、带引号的中文/点号键与其它手写表', async () => {
+  const base = await makeTempDir();
+  const path = join(base, 'config.toml');
+  await writeFile(
+    path,
+    `[dsh]
+custom = "keep"
+
+[pet]
+layer = "top"
+
+[pet.positions.main]
+x = 10
+y = 20
+
+[pet.positions."蓝毛小女仆"]
+x = -5
+y = 6
+
+[pet.positions."a.b"]
+x = 7
+y = 8
+
+[extra]
+foo = 1
+`,
+  );
+  const loaded = await loadConfigFile(path);
+  assert.equal(loaded.ok, true);
+  const updated = loaded.config;
+  updated.pet.layer = 'overlay';
+  await saveConfigFile(path, loaded.document, updated);
+
+  const text = await readFile(path, 'utf8');
+  const parsed = parseToml(text);
+  assert.equal(parsed.pet.layer, 'overlay');
+  assert.equal(parsed.pet.positions.main.x, 10);
+  assert.equal(parsed.pet.positions.main.y, 20);
+  assert.equal(parsed.pet.positions['蓝毛小女仆'].x, -5);
+  assert.equal(parsed.pet.positions['蓝毛小女仆'].y, 6);
+  assert.equal(parsed.pet.positions['a.b'].x, 7);
+  assert.equal(parsed.pet.positions['a.b'].y, 8);
+  assert.equal(parsed.dsh.custom, 'keep');
+  assert.equal(parsed.extra.foo, 1);
+  assert.deepEqual(await readdir(base), ['config.toml']);
+});

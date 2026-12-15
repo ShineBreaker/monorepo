@@ -4,6 +4,7 @@
 //! （`${user_root}/main-config.jsonc`，回落 `main-config.json`）；`read_all_config` 的
 //! `include_packs` 固定传 `false`，pet pack 扫描与专属动画根由 M9.5 接通。
 
+use super::physics::PhysicsParams;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -228,8 +229,8 @@ pub struct EntryConfig {
     pub animations: Animations,
     pub animation_weights: Weights,
     pub events_refresh_sec: BTreeMap<String, f64>,
-    /// M9.2 只保留已校验的原始对象/默认值；effective `PhysicsParams` 的缺键消费语义在 M9.3。
-    pub physics: Value,
+    /// 生效后的物理参数（缺键消费语义在 [`PhysicsParams::from_value`] 定型）。
+    pub physics: PhysicsParams,
     pub font: FontConfig,
     pub menu: Option<Vec<String>>,
     pub confine_to_screen: bool,
@@ -482,7 +483,7 @@ fn warn_messages_with_prefix(prefix: &str) -> Vec<String> {
 }
 
 /// JS `Number()` 风格的数值转换（配置里大量字段用它做「字符串数字 / 布尔」强转）。
-fn js_number(value: Option<&Value>) -> Option<f64> {
+pub(crate) fn js_number(value: Option<&Value>) -> Option<f64> {
     match value? {
         Value::Number(number) => number.as_f64().filter(|number| number.is_finite()),
         Value::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
@@ -1455,7 +1456,13 @@ fn entry_config_from_value(value: &Value) -> Result<EntryConfig, String> {
         animations,
         animation_weights: weights_from_value(map.get("animationWeights")),
         events_refresh_sec: events_refresh_from_value(map.get("eventsRefreshSec")),
-        physics: map.get("physics").cloned().unwrap_or(Value::Null),
+        physics: match map.get("physics") {
+            Some(value) => PhysicsParams::from_value(value).unwrap_or_else(|| {
+                warn_once("physics:fallback", "physics 段非法，已回退内置默认物理参数");
+                PhysicsParams::default()
+            }),
+            None => PhysicsParams::default(),
+        },
         font: font_from_value(map.get("font")).unwrap_or_default(),
         menu,
         confine_to_screen: map
@@ -2348,6 +2355,41 @@ mod tests {
     }
 
     #[test]
+    fn effective_physics_consumes_missing_optional_keys_per_consumer_semantics() {
+        let mut base = default_config();
+        base["physics"] = json!({
+            "gravity": 1400, "restitution": 0.78, "groundFriction": 2.5,
+            "ceilingBounce": true, "throwPower": 1.0, "petCollision": true
+        });
+        let entry = entry_config_from_value(&base).expect("entry with minimal physics");
+        assert!(entry.physics.drag_spring);
+        assert!(entry.physics.impact_anim_enabled);
+        assert!(entry.physics.flight_tilt);
+        assert!(entry.physics.haptic_enabled);
+        assert!(!entry.physics.tilt_gravity);
+        assert!(!entry.physics.shake_throw);
+
+        base["physics"] = json!({
+            "gravity": 1400, "restitution": 0.78, "groundFriction": 2.5,
+            "ceilingBounce": true, "throwPower": 1.0, "petCollision": true,
+            "dragSpring": false, "impactAnimEnabled": false, "flightTilt": false,
+            "hapticEnabled": false, "tiltGravity": true, "shakeThrow": true
+        });
+        let entry = entry_config_from_value(&base).expect("entry with explicit booleans");
+        assert!(!entry.physics.drag_spring);
+        assert!(!entry.physics.impact_anim_enabled);
+        assert!(!entry.physics.flight_tilt);
+        assert!(!entry.physics.haptic_enabled);
+        assert!(entry.physics.tilt_gravity);
+        assert!(entry.physics.shake_throw);
+
+        // 整段非法回退内置默认。
+        base["physics"] = json!({"gravity": -5});
+        let entry = entry_config_from_value(&base).expect("entry with invalid physics");
+        assert_eq!(entry.physics, PhysicsParams::default());
+    }
+
+    #[test]
     fn flatten_keeps_entry_order_and_flattens_the_full_entry_field_list() {
         let mut entry_a = entry_config_from_value(&default_config()).unwrap();
         entry_a.animation_weights = Weights {
@@ -2356,7 +2398,10 @@ mod tests {
             move_anim: 3.0,
         };
         entry_a.events_refresh_sec = BTreeMap::from([("whisper".to_owned(), 42.0)]);
-        entry_a.physics = json!({"gravity": 600.0});
+        entry_a.physics = PhysicsParams {
+            gravity: 600.0,
+            ..PhysicsParams::default()
+        };
         entry_a.font = FontConfig {
             family: "system".to_owned(),
             size: 30.0,
@@ -2416,7 +2461,7 @@ mod tests {
         assert_eq!(*first.entry, entry_a);
         assert_eq!(first.entry.animation_weights.idle, 11.0);
         assert_eq!(first.entry.events_refresh_sec["whisper"], 42.0);
-        assert_eq!(first.entry.physics["gravity"], 600.0);
+        assert_eq!(first.entry.physics.gravity, 600.0);
         assert_eq!(first.entry.font.family, "system");
         assert_eq!(
             first.entry.menu.as_deref(),

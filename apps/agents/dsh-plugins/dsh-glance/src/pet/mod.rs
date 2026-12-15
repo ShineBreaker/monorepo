@@ -8,6 +8,9 @@ pub mod assets;
 pub mod config;
 pub mod flow;
 pub mod geometry;
+pub mod menu;
+pub mod motion;
+pub mod physics;
 pub mod pickers;
 pub mod player;
 pub mod sleep;
@@ -20,10 +23,18 @@ use self::flow::{
     AnimationFlow, ClickDispatch, FlowPort, MoveOutcome, SquashPort, WorkStatusSnapshot,
 };
 use self::geometry::{HitRect, PetMetrics, Rect};
+use self::menu::{MenuCommand, MenuLeaf, MenuNode};
+use self::motion::{
+    resolve_collisions, CollisionArena, CollisionBody, DragController, FlightDriver, FlightStep,
+    MotionCtx, PointerButton, PositionFollow, SquashState, TiltState,
+};
+use self::physics::{ThrowState, SQ_SQUASH};
 use self::player::{EndMode, PetPlayer};
 use self::sleep::{SleepMachine, SleepPhase, SleepState};
 use self::walk::{WalkCommit, WalkCtx, WalkDriver};
 use crate::config::Config;
+use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent};
+use crate::widget::Actions;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -36,10 +47,6 @@ const NAMESPACE: &str = "dsh-glance-pet";
 
 /// 主线程取帧的轮询间隔（约 60–83Hz，足够 24fps 动画）。
 const FRAME_POLL_INTERVAL: Duration = Duration::from_millis(12);
-
-/// 点击挤压时长（ms）与默认挤压幅度（与 physics 的 SQ_DURATION_MS / SQ_SQUASH 一致）。
-const SQUASH_DURATION: Duration = Duration::from_millis(220);
-const SQUASH_FACTOR: f64 = 0.55;
 
 /// 窗口层透明；桌宠自己带 alpha 通道。
 const PET_STYLE: &str = "window.dsh-pet-window { background-color: transparent; }";
@@ -277,8 +284,34 @@ impl SquashPort for PetPort<'_> {
     }
 }
 
+/// 实例运动状态：每字段独立 `RefCell`，避免回调期间嵌套借用。
+struct MotionState {
+    drag: RefCell<DragController>,
+    flight: RefCell<FlightDriver>,
+    squash: RefCell<SquashState>,
+    tilt: RefCell<TiltState>,
+    position_follow: RefCell<PositionFollow>,
+    box_pos: Cell<(f64, f64)>,
+    velocity: Cell<(f64, f64)>,
+}
+
+impl MotionState {
+    fn new(box_pos: (f64, f64)) -> Self {
+        Self {
+            drag: RefCell::new(DragController::new()),
+            flight: RefCell::new(FlightDriver::new()),
+            squash: RefCell::new(SquashState::new()),
+            tilt: RefCell::new(TiltState::new()),
+            position_follow: RefCell::new(PositionFollow::new()),
+            box_pos: Cell::new(box_pos),
+            velocity: Cell::new((0.0, 0.0)),
+        }
+    }
+}
+
 /// 原生桌宠实例。
 pub struct PetInstance {
+    world: Weak<PetWorld>,
     config: PetInstanceConfig,
     roots: PetRoots,
     screen: (i32, i32),
@@ -291,17 +324,25 @@ pub struct PetInstance {
     sleep: RefCell<SleepMachine>,
     flow: RefCell<AnimationFlow>,
     walk: RefCell<WalkDriver>,
+    motion: MotionState,
     layout: RefCell<PetLayout>,
     player: RefCell<PlayerSlot>,
     work_status: RefCell<Option<WorkStatusSnapshot>>,
     frozen: Cell<bool>,
     pending_squash: Cell<bool>,
-    squash_started: RefCell<Option<Instant>>,
     squash_count: Cell<u64>,
-    squash_visual: Cell<bool>,
     last_whisper: RefCell<Option<String>>,
+    last_about: RefCell<Option<String>>,
+    last_transform: RefCell<Option<(Facing, f64, Option<f64>)>>,
+    menu_popup: RefCell<Option<gtk4::PopoverMenu>>,
     rng_state: Cell<u64>,
     walk_clock: Cell<Option<Instant>>,
+    /// 合成器已画上去的窗口位置（Wayland 指针坐标换算的权威基准）。
+    shown_window_pos: Cell<(i32, i32)>,
+    /// 最近请求的窗口位置。
+    requested_window_pos: Cell<(i32, i32)>,
+    pending_frame: Cell<Option<i64>>,
+    pending_at: Cell<Option<Instant>>,
     input_region_applied: Rc<Cell<bool>>,
     applied_region: Cell<Option<(i32, i32, i32, i32)>>,
     crop_mode: Rc<Cell<bool>>,
@@ -309,6 +350,7 @@ pub struct PetInstance {
 
 impl PetInstance {
     fn new(
+        world: Weak<PetWorld>,
         config: PetInstanceConfig,
         roots: PetRoots,
         screen: (i32, i32),
@@ -360,7 +402,10 @@ impl PetInstance {
         let initial_anim_name = initial_anim.clone();
         let input_region_applied = Rc::new(Cell::new(false));
         let crop_mode = Rc::new(Cell::new(false));
+        let initial_window_pos = layout.window_pos;
+        let initial_body = layout.body_box;
         Self {
+            world,
             config,
             roots,
             screen,
@@ -378,6 +423,7 @@ impl PetInstance {
             sleep: RefCell::new(SleepMachine::new()),
             flow: RefCell::new(AnimationFlow::new()),
             walk: RefCell::new(WalkDriver::new()),
+            motion: MotionState::new(initial_body),
             layout: RefCell::new(layout),
             player: RefCell::new(PlayerSlot {
                 key: Some((initial_anim, true, 0)),
@@ -387,12 +433,17 @@ impl PetInstance {
             work_status: RefCell::new(None),
             frozen: Cell::new(false),
             pending_squash: Cell::new(false),
-            squash_started: RefCell::new(None),
             squash_count: Cell::new(0),
-            squash_visual: Cell::new(false),
             last_whisper: RefCell::new(None),
+            last_about: RefCell::new(None),
+            last_transform: RefCell::new(Some((Facing::Left, 0.0, None))),
+            menu_popup: RefCell::new(None),
             rng_state: Cell::new(rng_seed),
             walk_clock: Cell::new(None),
+            shown_window_pos: Cell::new(initial_window_pos),
+            requested_window_pos: Cell::new(initial_window_pos),
+            pending_frame: Cell::new(None),
+            pending_at: Cell::new(None),
             input_region_applied,
             applied_region: Cell::new(None),
             crop_mode,
@@ -434,6 +485,8 @@ impl PetInstance {
             self.picture.set_content_fit(gtk4::ContentFit::Contain);
             self.picture.set_size_request(width, height);
             self.fixed.move_(&self.picture, 0.0, 0.0);
+            self.shown_window_pos.set((left, top));
+            self.requested_window_pos.set((left, top));
             log::warn!(
                 "pet[{}]: Wayland input region unavailable; cropping the window to the hit box {width}x{height}",
                 self.config.id
@@ -452,8 +505,9 @@ impl PetInstance {
     fn with_flow_port<T>(&self, f: impl FnOnce(&mut PetPort<'_>) -> T) -> T {
         let mut anim = self.anim.borrow_mut();
         let mut walk = self.walk.borrow_mut();
-        let body_box = self.layout.borrow().body_box;
+        let body_box = self.motion.box_pos.get();
         let work_status = self.work_status.borrow().clone();
+        let is_flying = self.motion.flight.borrow().is_flying();
         let mut port = PetPort {
             id: &self.config.id,
             entry: &self.config.entry,
@@ -466,7 +520,7 @@ impl PetInstance {
             sleep: &self.sleep,
             walk: &mut walk,
             box_pos: body_box,
-            is_flying: false,
+            is_flying,
             pending_squash: &self.pending_squash,
             rng_state: &self.rng_state,
             last_whisper: &self.last_whisper,
@@ -474,18 +528,92 @@ impl PetInstance {
         f(&mut port)
     }
 
+    fn record_window_position(&self, pos: (i32, i32)) {
+        if self.requested_window_pos.get() == pos {
+            return;
+        }
+        self.requested_window_pos.set(pos);
+        if let Some(clock) = self.window.frame_clock() {
+            self.pending_frame.set(Some(clock.frame_counter()));
+            self.pending_at.set(Some(Instant::now()));
+        } else {
+            self.shown_window_pos.set(pos);
+            self.pending_frame.set(None);
+            self.pending_at.set(None);
+        }
+    }
+
+    fn refresh_shown_position(&self) {
+        if let Some(frame) = self.pending_frame.get() {
+            let painted = self
+                .window
+                .frame_clock()
+                .and_then(|clock| clock.timings(frame))
+                .is_some_and(|timings| timings.is_complete());
+            let timed_out = self
+                .pending_at
+                .get()
+                .is_some_and(|at| at.elapsed() > Duration::from_millis(250));
+            if painted || timed_out {
+                self.shown_window_pos.set(self.requested_window_pos.get());
+                self.pending_frame.set(None);
+                self.pending_at.set(None);
+            }
+        }
+    }
+
+    fn pointer_global(&self, local: (f64, f64)) -> (f64, f64) {
+        self.refresh_shown_position();
+        let shown = self.shown_window_pos.get();
+        (f64::from(shown.0) + local.0, f64::from(shown.1) + local.1)
+    }
+
+    fn on_before_paint(&self) {
+        self.refresh_shown_position();
+        // 只由主实例的帧时钟驱动全局物理步进，避免多窗口中一帧被推进多次。
+        if let Some(world) = self.world.upgrade() {
+            let is_primary = world
+                .instances
+                .borrow()
+                .first()
+                .is_some_and(|first| std::ptr::eq(first.as_ref(), self));
+            if is_primary {
+                world.step_motion_now(Instant::now());
+            }
+        }
+    }
+
+    fn current_visual_key(&self, now: Instant) -> (Facing, f64, Option<f64>) {
+        (
+            self.anim.borrow().facing,
+            self.motion.tilt.borrow().deg(),
+            self.motion.squash.borrow().active_scale_y(now),
+        )
+    }
+
+    fn has_active_motion(&self, now: Instant) -> bool {
+        self.motion.drag.borrow().is_dragging()
+            || self.motion.flight.borrow().is_flying()
+            || self.motion.squash.borrow().is_active(now)
+            || self.motion.tilt.borrow().is_recovering()
+            || self.motion.position_follow.borrow().is_active()
+            || self.last_transform.borrow().as_ref() != Some(&self.current_visual_key(now))
+    }
+
     fn apply_layout_to_window(&self, layout: &PetLayout) {
         if self.crop_mode.get() {
             let (x, y, _, _) = geometry::hit_rect_i32(&layout.hit_rect);
-            self.window.set_margin(Edge::Left, layout.window_pos.0 + x);
-            self.window.set_margin(Edge::Top, layout.window_pos.1 + y);
+            let pos = (layout.window_pos.0 + x, layout.window_pos.1 + y);
+            self.window.set_margin(Edge::Left, pos.0);
+            self.window.set_margin(Edge::Top, pos.1);
+            self.shown_window_pos.set(pos);
+            self.requested_window_pos.set(pos);
         } else {
             self.window.set_margin(Edge::Left, layout.window_pos.0);
             self.window.set_margin(Edge::Top, layout.window_pos.1);
-            if !self.squash_visual.get() {
-                self.fixed
-                    .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
-            }
+            self.record_window_position(layout.window_pos);
+            self.fixed
+                .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
         }
         if self.input_region_applied.get() {
             let region = geometry::hit_rect_i32(&layout.hit_rect);
@@ -495,10 +623,12 @@ impl PetInstance {
                 self.applied_region.set(Some(region));
             }
         }
+        self.window.queue_draw();
     }
 
     fn set_body_box(&self, body_x: f64, body_y: f64) {
         let new_layout = layout_for(self.config.size, (body_x, body_y), self.screen);
+        self.motion.box_pos.set(new_layout.body_box);
         let old = self.layout.borrow().clone();
         if old == new_layout {
             return;
@@ -604,14 +734,6 @@ impl PetInstance {
     }
 
     fn paint_frame(&self, frame: &mut [u8]) {
-        let facing = self.anim.borrow().facing;
-        if facing == Facing::Right {
-            flip_frame_horizontal(
-                frame,
-                player::FRAME_WIDTH as usize,
-                player::FRAME_HEIGHT as usize,
-            );
-        }
         let texture = if self.crop_mode.get() {
             let cropped = crop_frame(frame);
             rgba_texture(&cropped, HIT_BOX_WIDTH, HIT_BOX_HEIGHT)
@@ -623,8 +745,10 @@ impl PetInstance {
 
     fn on_front_ready(&self, duration: Option<f64>, now: Instant) {
         if self.pending_squash.replace(false) {
-            self.start_squash(now);
+            self.start_squash(now, SQ_SQUASH);
         }
+        self.motion.tilt.borrow_mut().refresh();
+        self.apply_visual_transform(now);
         let has_pending = self.walk.borrow().has_pending();
         if !has_pending {
             return;
@@ -667,7 +791,10 @@ impl PetInstance {
             .borrow()
             .as_ref()
             .and_then(|snapshot| snapshot.state);
-        let cue = if self.frozen.get() {
+        // 上游：isDragging() || frozen 时 ended 记 ignore，但 ignore 仍进入 apply_ended_cue
+        // （先消费 sleep.consumeEnded 再提前返回）；拖拽/按压中不换源。
+        let ignored = ignore_ended_cue(self.frozen.get(), self.motion.drag.borrow().is_active());
+        let cue = if ignored {
             None
         } else {
             let mut rng = || next_random(&self.rng_state);
@@ -743,72 +870,63 @@ impl PetInstance {
         }
     }
 
-    fn start_squash(&self, now: Instant) {
-        *self.squash_started.borrow_mut() = Some(now);
+    fn start_squash(&self, now: Instant, depth: f64) {
         self.squash_count.set(self.squash_count.get() + 1);
         log::info!("pet[{}]: squash start", self.config.id);
+        let animations_enabled =
+            gtk4::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations());
+        if animations_enabled {
+            self.motion.squash.borrow_mut().start(now, depth);
+        } else {
+            self.motion.squash.borrow_mut().stop();
+        }
+        self.apply_visual_transform(now);
     }
 
-    fn apply_squash_visual(&self, scale: f64) {
-        if self.crop_mode.get() {
+    fn apply_visual_transform(&self, now: Instant) {
+        let facing = self.anim.borrow().facing;
+        let tilt_deg = self.motion.tilt.borrow().deg();
+        let scale_y = self.motion.squash.borrow().active_scale_y(now);
+        let key = (facing, tilt_deg, scale_y);
+        if *self.last_transform.borrow() == Some(key) {
             return;
         }
+        *self.last_transform.borrow_mut() = Some(key);
         let layout = self.layout.borrow().clone();
-        let width = layout.window_size.0.round().max(1.0) as i32;
-        let base_height = layout.window_size.1.round().max(1.0);
-        let height = (base_height * scale).round().max(1.0) as i32;
-        if !self.squash_visual.replace(true) {
-            self.picture.set_content_fit(gtk4::ContentFit::Fill);
-        }
-        self.picture.set_size_request(width, height);
-        self.fixed.move_(
-            &self.picture,
-            layout.body_offset.0,
-            layout.body_offset.1 + base_height - f64::from(height),
-        );
-    }
-
-    fn restore_picture_geometry(&self, layout: &PetLayout) {
-        if self.crop_mode.get() {
-            return;
-        }
-        self.picture.set_content_fit(gtk4::ContentFit::Contain);
-        self.picture.set_size_request(
-            layout.window_size.0.round() as i32,
-            layout.window_size.1.round() as i32,
-        );
-        self.fixed
-            .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
-    }
-
-    fn step_squash(&self, now: Instant) {
-        let started = *self.squash_started.borrow();
-        let mut finished = false;
-        let scale = match started {
-            Some(started) => {
-                let elapsed = now.duration_since(started).as_secs_f64();
-                let total = SQUASH_DURATION.as_secs_f64();
-                if elapsed >= total {
-                    finished = true;
-                    None
-                } else {
-                    Some(squash_scale(elapsed / total, SQUASH_FACTOR))
-                }
-            }
-            None => None,
+        let transform = if tilt_deg == 0.0 && facing == Facing::Left && scale_y.is_none() {
+            None
+        } else {
+            // 退化裁剪模式下 picture 只有命中框大小，变换中心也按裁剪后的尺寸取，
+            // 这样镜像/倾斜/挤压在 X11 或 FFI 不可用时仍生效。
+            let (half_w, half_h) = if self.crop_mode.get() {
+                let (_, _, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
+                (f64::from(width) / 2.0, f64::from(height) / 2.0)
+            } else {
+                (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0)
+            };
+            let transform = physics::pet_transform(facing, tilt_deg, scale_y);
+            let affine = physics::pet_transform_affine(&transform, half_w, half_h);
+            let matrix = gtk4::graphene::Matrix::from_2d(
+                affine[0], affine[1], affine[2], affine[3], affine[4], affine[5],
+            );
+            Some(gtk4::gsk::Transform::new().matrix(&matrix))
         };
-        if finished {
-            self.squash_started.replace(None);
-        }
-        if let Some(scale) = scale {
-            self.apply_squash_visual(scale);
-        } else if self.squash_visual.replace(false) {
-            let layout = self.layout.borrow().clone();
-            self.restore_picture_geometry(&layout);
-        }
+        self.fixed
+            .set_child_transform(&self.picture, transform.as_ref());
     }
 
-    fn tick(&self, now: Instant) {
+    fn step_visual(&self, now: Instant, dt: f64) {
+        self.motion.tilt.borrow_mut().ease(dt);
+        {
+            let mut squash = self.motion.squash.borrow_mut();
+            if squash.start.is_some() && !squash.is_active(now) {
+                squash.stop();
+            }
+        }
+        self.apply_visual_transform(now);
+    }
+
+    fn tick_frames(&self, now: Instant) {
         self.sync_player();
         let (frame, notify_ready, duration, ended) = {
             let mut slot = self.player.borrow_mut();
@@ -836,48 +954,366 @@ impl PetInstance {
             self.on_animation_ended(now);
         }
         self.step_walk(now);
-        self.step_squash(now);
+    }
+
+    fn with_motion_ctx_at<T>(&self, now: Instant, f: impl FnOnce(&mut MotionCtx<'_>) -> T) -> T {
+        let sleeping = self.sleep.borrow().sleeping();
+        let anims = &self.config.entry.animations;
+        let physics = &self.config.entry.physics;
+        let pools = flow::motion_pools(anims, physics.impact_anim_enabled, sleeping);
+        let current_anim = self.anim.borrow().current_anim.clone();
+        let facing = self.anim.borrow().facing;
+        let box_pos = self.motion.box_pos.get();
+        let metrics = self.metrics();
+        let viewport = self.viewport();
+        let mut rng = || next_random(&self.rng_state);
+        let mut grab_velocity = || {
+            let flight = self.motion.flight.borrow();
+            if flight.is_flying() {
+                Some(flight.velocity())
+            } else {
+                None
+            }
+        };
+        let mut on_wake = || {
+            self.request_wake();
+        };
+        let mut resume_work = || {
+            self.with_flow_port(|port| {
+                let mut flow = self.flow.borrow_mut();
+                let mut rng = || next_random(&self.rng_state);
+                flow.resume_work_status_anim(port, &mut rng)
+            })
+        };
+        let mut stop_flight = || {
+            self.stop_flight_at(now);
+        };
+        let mut stop_autonomy = || {
+            self.stop_autonomy();
+        };
+        let mut start_flight = |(x, y): (f64, f64), (vx, vy): (f64, f64)| {
+            self.start_flight_at(x, y, vx, vy, now);
+        };
+        let mut play_once = |name: &str| {
+            self.play_once_anim(name);
+        };
+        let mut mark_squash = || {
+            self.pending_squash.set(true);
+        };
+        let mut bump_seq = || {
+            let mut anim = self.anim.borrow_mut();
+            anim.seq = anim.seq.wrapping_add(1);
+        };
+        let mut on_place = |point: (f64, f64)| {
+            self.place_at(point);
+        };
+        let mut on_click_sound = || {
+            self.play_click_sound();
+        };
+        let mut on_set_once = |value: bool| {
+            self.anim.borrow_mut().once = value;
+        };
+        let mut on_unfreeze = || {
+            self.unfreeze_local();
+        };
+        let mut ctx = MotionCtx {
+            size: self.config.size,
+            metrics,
+            viewport,
+            box_pos,
+            facing,
+            physics,
+            drag_anims: pools.drag,
+            click_anims: pools.click,
+            impact_anims: &anims.impacts,
+            idle_anims: pools.idle,
+            impact_enabled: pools.impact_enabled,
+            sleeping,
+            frozen: self.frozen.get(),
+            current_anim: &current_anim,
+            rng: &mut rng,
+            grab_velocity: &mut grab_velocity,
+            on_wake: &mut on_wake,
+            resume_work: &mut resume_work,
+            stop_flight: &mut stop_flight,
+            stop_autonomy: &mut stop_autonomy,
+            start_flight: &mut start_flight,
+            play_once: &mut play_once,
+            mark_squash: &mut mark_squash,
+            bump_seq: &mut bump_seq,
+            on_place: &mut on_place,
+            on_click_sound: &mut on_click_sound,
+            on_set_once: &mut on_set_once,
+            on_unfreeze: &mut on_unfreeze,
+        };
+        f(&mut ctx)
+    }
+
+    fn stop_autonomy(&self) {
+        self.walk.borrow_mut().stop();
+        self.walk_clock.set(None);
+        self.motion.position_follow.borrow_mut().stop();
+    }
+
+    fn stop_flight_at(&self, now: Instant) {
+        let speed = self.motion.flight.borrow_mut().stop();
+        self.motion.velocity.set((0.0, 0.0));
+        self.motion.tilt.borrow_mut().rest_at(now);
+        if let Some(speed) = speed {
+            log::debug!(
+                "pet[{}]: flight stopped at speed {speed:.0}",
+                self.config.id
+            );
+        }
+    }
+
+    fn start_flight_at(&self, x: f64, y: f64, vx: f64, vy: f64, now: Instant) {
+        self.stop_autonomy();
+        let metrics = self.metrics();
+        let viewport = self.viewport();
+        let bounds =
+            physics::throw_bounds(viewport.0, viewport.1, self.config.size, metrics.side_allow);
+        self.set_body_box(x, y);
+        self.motion
+            .flight
+            .borrow_mut()
+            .start(x, y, vx, vy, &bounds, &self.config.entry.physics);
+        self.motion.velocity.set((vx, vy));
+        if let Some(world) = self.world.upgrade() {
+            world.last_motion.set(Some(now));
+        }
+        log::info!(
+            "pet[{}]: flight start at ({x:.1}, {y:.1}) v=({vx:.0}, {vy:.0})",
+            self.config.id
+        );
+    }
+
+    fn play_once_anim(&self, name: &str) {
+        let mut anim = self.anim.borrow_mut();
+        anim.once = true;
+        anim.current_anim = name.to_owned();
+        log::debug!("pet[{}]: play once {name:?}", self.config.id);
+    }
+
+    fn play_click_sound(&self) {
+        if self.config.entry.click_sound_enabled {
+            log::debug!(
+                "pet[{}]: click sound requested (audio deferred in M9)",
+                self.config.id
+            );
+        }
+    }
+
+    fn unfreeze_local(&self) {
+        if self.frozen.replace(false) {
+            log::info!("pet[{}]: unfrozen by pointer press", self.config.id);
+        }
+    }
+
+    fn place_at(&self, point: (f64, f64)) {
+        let clamped = geometry::clamp_reachable_box(point, self.viewport(), self.config.size, 0.0);
+        self.set_body_box(clamped.0, clamped.1);
+        let body = self.layout.borrow().body_box;
+        log::info!(
+            "pet[{}]: drag place at ({:.1}, {:.1})",
+            self.config.id,
+            body.0,
+            body.1
+        );
+        self.save_current_position();
+    }
+
+    fn save_current_position(&self) {
+        let body = self.layout.borrow().body_box;
+        let Some(world) = self.world.upgrade() else {
+            return;
+        };
+        world.save_position(&self.config.id, body.0, body.1);
+    }
+
+    fn pointer_down_at(&self, button: PointerButton, pos: (f64, f64), now: Instant) {
+        let _events = self.with_motion_ctx_at(now, |ctx| {
+            self.motion
+                .drag
+                .borrow_mut()
+                .pointer_down(button, pos, now, ctx)
+        });
+    }
+
+    fn pointer_move_at(&self, pos: (f64, f64), now: Instant) {
+        let events = self.with_motion_ctx_at(now, |ctx| {
+            self.motion.drag.borrow_mut().pointer_move(pos, now, ctx)
+        });
+        for event in events {
+            log::info!("pet[{}]: drag event {event:?}", self.config.id);
+        }
+    }
+
+    fn pointer_up_at(&self, pos: (f64, f64), now: Instant) {
+        let events = self.with_motion_ctx_at(now, |ctx| {
+            self.motion.drag.borrow_mut().pointer_up(pos, now, ctx)
+        });
+        for event in events {
+            log::info!("pet[{}]: drag event {event:?}", self.config.id);
+        }
+    }
+
+    fn perform_normal_click(&self, now: Instant) {
+        let events =
+            self.with_motion_ctx_at(now, |ctx| self.motion.drag.borrow_mut().on_click(now, ctx));
+        for event in events {
+            log::debug!("pet[{}]: click event {event:?}", self.config.id);
+        }
+    }
+
+    fn on_click_at(&self, now: Instant) {
+        {
+            let drag = self.motion.drag.borrow();
+            if drag.is_active() || drag.just_dragged(now) {
+                return;
+            }
+        }
+        let phase = self.sleep.borrow().phase();
+        match flow::click_dispatch(phase) {
+            ClickDispatch::Normal => self.perform_normal_click(now),
+            ClickDispatch::CancelSleepThenNormal => {
+                // 桌面端顺序：先同步取消本地睡眠态（不播 end、不播收尾），再普通点击。
+                self.with_flow_port(|port| {
+                    let mut flow = self.flow.borrow_mut();
+                    flow.apply_sleep(&SleepState::Awake, &self.sleep, port);
+                });
+                self.perform_normal_click(now);
+            }
+            ClickDispatch::WakeAndSquash => {
+                self.start_squash(now, SQ_SQUASH);
+                self.play_click_sound();
+                self.request_wake();
+            }
+        }
+    }
+
+    fn play_impact_at(&self, speed: f64, now: Instant) {
+        let events = self.with_motion_ctx_at(now, |ctx| {
+            self.motion.drag.borrow_mut().on_impact(speed, ctx)
+        });
+        for event in events {
+            log::info!("pet[{}]: impact event {event:?}", self.config.id);
+        }
+    }
+
+    fn step_drag_follow(&self, now: Instant, dt: f64) {
+        if !self.motion.drag.borrow().is_dragging() {
+            return;
+        }
+        let next = self.with_motion_ctx_at(now, |ctx| {
+            self.motion.drag.borrow_mut().step_follow(dt, ctx)
+        });
+        if let Some((x, y)) = next {
+            self.set_body_box(x, y);
+        }
+    }
+
+    fn integrate_flight(&self, dt: f64) -> Option<FlightStep> {
+        if !self.motion.flight.borrow().is_flying() {
+            return None;
+        }
+        let step = self.motion.flight.borrow_mut().step(dt);
+        self.motion.velocity.set(step.velocity);
+        Some(step)
+    }
+
+    fn finish_flight_step(&self, now: Instant, step: FlightStep) {
+        self.set_body_box(step.box_pos.0, step.box_pos.1);
+        self.motion.velocity.set(step.velocity);
+        let physics = self.config.entry.physics;
+        let resting = step.at_rest && !step.disturbed;
+        self.motion.tilt.borrow_mut().follow(
+            step.velocity.0,
+            step.velocity.1,
+            resting,
+            &physics,
+            now,
+        );
+        if let Some(vy) = step.landing_vy {
+            self.start_squash(now, physics::landing_squash(vy));
+        }
+        if resting {
+            self.stop_flight_at(now);
+            self.save_current_position();
+            log::info!(
+                "pet[{}]: flight settled at ({:.1}, {:.1})",
+                self.config.id,
+                step.box_pos.0,
+                step.box_pos.1
+            );
+        }
+    }
+
+    fn fly_victim(&self, velocity: (f64, f64), now: Instant) {
+        if self.motion.flight.borrow().is_flying() {
+            self.motion
+                .flight
+                .borrow_mut()
+                .set_velocity(velocity.0, velocity.1);
+            self.motion.velocity.set(velocity);
+        } else {
+            let box_pos = self.motion.box_pos.get();
+            self.start_flight_at(box_pos.0, box_pos.1, velocity.0, velocity.1, now);
+        }
+        self.play_impact_at(velocity.0.hypot(velocity.1), now);
     }
 
     fn request_sleep(&self) -> bool {
-        if self.sleep.borrow().sleeping() {
-            return true;
-        }
-        let names = {
+        let outcome = {
             let mut rng = || next_random(&self.rng_state);
-            sleep::pick_sleep_names(&self.config.entry.animations, &mut rng)
+            sleep::plan_sleep_start(
+                &self.config.entry.animations,
+                &self.config.entry.sleep_start_texts,
+                self.sleep.borrow().sleeping(),
+                &mut rng,
+            )
         };
-        let Some(names) = names else {
-            log::warn!(
-                "pet[{}]: no usable sleep animations; refusing to sleep",
-                self.config.id
-            );
-            return false;
-        };
-        let state = SleepState::Asleep(names);
-        self.with_flow_port(|port| {
-            let mut flow = self.flow.borrow_mut();
-            flow.apply_sleep(&state, &self.sleep, port);
-        });
-        let text = {
-            let mut rng = || next_random(&self.rng_state);
-            sleep::pick_sleep_text(&self.config.entry.sleep_start_texts, &mut rng)
-        };
-        if let Some(text) = text {
-            self.speak_local(&text, false);
+        match outcome {
+            sleep::SleepStartOutcome::AlreadySleeping => true,
+            sleep::SleepStartOutcome::NoSleepAnimations => {
+                log::warn!(
+                    "pet[{}]: no usable sleep animations; refusing to sleep",
+                    self.config.id
+                );
+                false
+            }
+            sleep::SleepStartOutcome::Started { names, say } => {
+                let state = SleepState::Asleep(names);
+                self.with_flow_port(|port| {
+                    let mut flow = self.flow.borrow_mut();
+                    flow.apply_sleep(&state, &self.sleep, port);
+                });
+                if let Some(say) = say {
+                    self.speak_local(&say.text, say.anim);
+                }
+                log::info!(
+                    "pet[{}]: sleep requested (anim={})",
+                    self.config.id,
+                    self.anim.borrow().current_anim
+                );
+                true
+            }
         }
-        log::info!(
-            "pet[{}]: sleep requested (anim={})",
-            self.config.id,
-            self.anim.borrow().current_anim
-        );
-        true
     }
 
     fn request_wake(&self) {
         let phase = self.sleep.borrow().phase();
         let was_sleeping = self.sleep.borrow().sleeping();
-        if phase == Some(SleepPhase::Loop) {
+        let plan = {
+            let mut rng = || next_random(&self.rng_state);
+            sleep::plan_sleep_wake(
+                &self.config.entry.sleep_end_texts,
+                phase,
+                was_sleeping,
+                &mut rng,
+            )
+        };
+        if plan.stop_walk {
             self.walk.borrow_mut().stop();
             self.walk_clock.set(None);
         }
@@ -885,14 +1321,8 @@ impl PetInstance {
             let mut flow = self.flow.borrow_mut();
             flow.apply_sleep(&SleepState::Awake, &self.sleep, port);
         });
-        if was_sleeping {
-            let text = {
-                let mut rng = || next_random(&self.rng_state);
-                sleep::pick_sleep_text(&self.config.entry.sleep_end_texts, &mut rng)
-            };
-            if let Some(text) = text {
-                self.speak_local(&text, false);
-            }
+        if let Some(say) = plan.say {
+            self.speak_local(&say.text, say.anim);
         }
         log::info!(
             "pet[{}]: wake requested (anim={})",
@@ -902,38 +1332,295 @@ impl PetInstance {
     }
 
     fn speak_local(&self, text: &str, anim: bool) {
-        self.with_flow_port(|port| {
-            let mut flow = self.flow.borrow_mut();
-            let mut rng = || next_random(&self.rng_state);
-            flow.speak(text, None, None, None, Some(anim), port, &mut rng);
-        });
+        self.speak_local_with(text, anim, None);
     }
 
-    fn perform_normal_click(&self) {
+    fn speak_local_with(&self, text: &str, anim: bool, duration_ms: Option<u64>) {
         self.with_flow_port(|port| {
             let mut flow = self.flow.borrow_mut();
             let mut rng = || next_random(&self.rng_state);
-            let _ = flow.on_click(port, &mut rng);
+            flow.speak(text, None, None, duration_ms, Some(anim), port, &mut rng);
         });
     }
 
     fn on_click(&self) {
-        let phase = self.sleep.borrow().phase();
-        match flow::click_dispatch(phase) {
-            ClickDispatch::Normal => self.perform_normal_click(),
-            ClickDispatch::CancelSleepThenNormal => {
-                // 桌面端顺序：先同步取消本地睡眠态（不播 end、不播收尾），再普通点击。
-                self.with_flow_port(|port| {
-                    let mut flow = self.flow.borrow_mut();
-                    flow.apply_sleep(&SleepState::Awake, &self.sleep, port);
-                });
-                self.perform_normal_click();
-            }
-            ClickDispatch::WakeAndSquash => {
-                self.start_squash(Instant::now());
-                self.request_wake();
+        self.on_click_at(Instant::now());
+    }
+
+    fn try_move(&self, preferred: Option<&str>) -> MoveOutcome {
+        let metrics = self.metrics();
+        let box_pos = self.motion.box_pos.get();
+        let center = (box_pos.0 + metrics.half_w, box_pos.1 + metrics.half_h);
+        let facing = self.anim.borrow().facing;
+        let is_flying = self.motion.flight.borrow().is_flying();
+        let mut played: Option<String> = None;
+        let mut committed: Option<WalkCommit> = None;
+        let outcome = {
+            let mut walk = self.walk.borrow_mut();
+            let mut ctx = WalkCtx {
+                metrics,
+                viewport: self.viewport(),
+                center,
+                facing,
+                moves: &self.config.entry.animations.moves,
+                is_flying,
+                on_play: &mut |name: &str| played = Some(name.to_owned()),
+                on_commit: &mut |commit: WalkCommit| committed = Some(commit),
+            };
+            let mut rng = || next_random(&self.rng_state);
+            walk.try_move(preferred, &mut ctx, &mut rng)
+        };
+        let _ = committed;
+        if let Some(name) = played {
+            let mut anim = self.anim.borrow_mut();
+            anim.once = true;
+            anim.current_anim = name;
+        }
+        outcome
+    }
+
+    fn say_refusal(&self) {
+        let text = {
+            let mut rng = || next_random(&self.rng_state);
+            sleep::pick_sleep_text(&self.config.entry.sleep_refuse_texts, &mut rng)
+        };
+        if let Some(text) = text {
+            self.speak_local_with(&text, false, Some(8000));
+        } else {
+            log::info!(
+                "pet[{}]: sleep refusal without any refuse text configured",
+                self.config.id
+            );
+        }
+    }
+
+    fn home_action(&self) {
+        let now = Instant::now();
+        self.motion.drag.borrow_mut().stop_follow();
+        self.stop_autonomy();
+        self.stop_flight_at(now);
+        if let Some(world) = self.world.upgrade() {
+            world.clear_position(&self.config.id);
+        }
+        let body = anchor_body(self.config.size, &self.config.position, self.screen);
+        self.set_body_box(body.0, body.1);
+        log::info!(
+            "pet[{}]: home at ({:.1}, {:.1})",
+            self.config.id,
+            body.0,
+            body.1
+        );
+    }
+
+    fn show_about(&self) {
+        log::info!("pet[{}]: about: {}", self.config.id, menu::ABOUT_TEXT);
+        *self.last_about.borrow_mut() = Some(menu::ABOUT_TEXT.to_owned());
+        let dialog = gtk4::AlertDialog::builder()
+            .message("关于 dsh-pet")
+            .detail(menu::ABOUT_TEXT)
+            .modal(true)
+            .build();
+        dialog.show(Some(&self.window));
+    }
+
+    fn menu_tree(&self) -> Vec<MenuNode> {
+        let sleeping = self.sleep.borrow().sleeping();
+        menu::build_native_menu(
+            &self.config.entry.animations,
+            sleeping,
+            self.config.entry.menu.as_deref(),
+            menu::has_usable_sleep(&self.config.entry.animations),
+        )
+    }
+
+    fn handle_menu_leaf(self: &Rc<Self>, leaf: &MenuLeaf) {
+        let sleeping = self.sleep.borrow().sleeping();
+        let locked = false;
+        if menu::sleep_blocked(leaf, sleeping, locked) {
+            log::info!(
+                "pet[{}]: menu action {:?} refused while sleeping",
+                self.config.id,
+                leaf.action
+            );
+            self.say_refusal();
+            return;
+        }
+        let facing = self.anim.borrow().facing;
+        let commands = menu::dispatch_menu_action(
+            leaf,
+            false,
+            facing,
+            &self.config.entry.animations,
+            sleeping,
+            locked,
+        );
+        self.apply_menu_commands(&commands);
+    }
+
+    fn apply_menu_commands(self: &Rc<Self>, commands: &[MenuCommand]) {
+        let now = Instant::now();
+        for command in commands {
+            match command {
+                MenuCommand::FaceLeft => {
+                    self.anim.borrow_mut().facing = Facing::Left;
+                    self.apply_visual_transform(now);
+                }
+                MenuCommand::StopMotion => self.stop_autonomy(),
+                MenuCommand::PlayOnce(name) => self.play_once_anim(name),
+                MenuCommand::TryMove(name) => {
+                    let outcome = self.try_move(Some(name));
+                    if matches!(outcome, MoveOutcome::Busy) {
+                        log::info!(
+                            "pet[{}]: menu move {:?} is busy; keeping current animation",
+                            self.config.id,
+                            name
+                        );
+                    }
+                    let extra = menu::resolve_move_outcome(&outcome, name);
+                    if !extra.is_empty() {
+                        self.apply_menu_commands(&extra);
+                    }
+                }
+                MenuCommand::Sleep => {
+                    let _ = self.request_sleep();
+                }
+                MenuCommand::Wake => self.request_wake(),
+                MenuCommand::Home => self.home_action(),
+                MenuCommand::Reload => {
+                    if let Some(world) = self.world.upgrade() {
+                        world.reload_from_disk();
+                    }
+                }
+                MenuCommand::OpenMain => {
+                    if let Some(world) = self.world.upgrade() {
+                        (world.actions.open_main)();
+                    }
+                }
+                MenuCommand::Prompt => {
+                    if let Some(world) = self.world.upgrade() {
+                        world.toggle_prompt();
+                    }
+                }
+                MenuCommand::Reconnect => {
+                    if let Some(world) = self.world.upgrade() {
+                        (world.actions.reconnect)();
+                    }
+                }
+                MenuCommand::About => self.show_about(),
+                MenuCommand::Quit => {
+                    if let Some(world) = self.world.upgrade() {
+                        world.application.quit();
+                    }
+                }
             }
         }
+    }
+
+    fn popup_menu(self: &Rc<Self>) {
+        if self.motion.drag.borrow().menu_blocked(Instant::now()) {
+            log::debug!(
+                "pet[{}]: right-click menu suppressed while dragging",
+                self.config.id
+            );
+            return;
+        }
+        let tree = self.menu_tree();
+        if tree.is_empty() {
+            return;
+        }
+        if let Some(old) = self.menu_popup.borrow_mut().take() {
+            old.popdown();
+            old.unparent();
+        }
+        let group = gio::SimpleActionGroup::new();
+        let menu = gio::Menu::new();
+        let mut counter = 0usize;
+        append_menu_nodes(
+            &menu,
+            &tree,
+            &group,
+            &mut counter,
+            self.world.clone(),
+            &self.config.id,
+        );
+        self.window.insert_action_group("pet-menu", Some(&group));
+        let popover = gtk4::PopoverMenu::from_model(Some(&menu));
+        popover.set_parent(&self.fixed);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.popup();
+        *self.menu_popup.borrow_mut() = Some(popover);
+    }
+
+    fn handle_file_drop(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        if let Some(world) = self.world.upgrade() {
+            world.show_prompt_with_paths(paths);
+        }
+    }
+
+    fn install_events(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        self.window.connect_realize(move |window| {
+            if let Some(clock) = window.frame_clock() {
+                let weak = weak.clone();
+                clock.connect_before_paint(move |_clock| {
+                    if let Some(instance) = weak.upgrade() {
+                        instance.on_before_paint();
+                    }
+                });
+            }
+        });
+        let click = gtk4::GestureClick::new();
+        click.set_button(1);
+        {
+            let weak = Rc::downgrade(self);
+            click.connect_pressed(move |_, _, x, y| {
+                if let Some(instance) = weak.upgrade() {
+                    let global = instance.pointer_global((x, y));
+                    instance.pointer_down_at(PointerButton::Left, global, Instant::now());
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(self);
+            click.connect_released(move |_, _, x, y| {
+                if let Some(instance) = weak.upgrade() {
+                    let global = instance.pointer_global((x, y));
+                    let now = Instant::now();
+                    instance.pointer_up_at(global, now);
+                    instance.on_click_at(now);
+                }
+            });
+        }
+        self.fixed.add_controller(click);
+        let motion = gtk4::EventControllerMotion::new();
+        {
+            let weak = Rc::downgrade(self);
+            motion.connect_motion(move |_, x, y| {
+                if let Some(instance) = weak.upgrade() {
+                    let global = instance.pointer_global((x, y));
+                    instance.pointer_move_at(global, Instant::now());
+                }
+            });
+        }
+        self.fixed.add_controller(motion);
+        let right = gtk4::GestureClick::new();
+        right.set_button(3);
+        {
+            let weak = Rc::downgrade(self);
+            right.connect_released(move |_, _, _, _| {
+                if let Some(instance) = weak.upgrade() {
+                    instance.popup_menu();
+                }
+            });
+        }
+        self.fixed.add_controller(right);
+        let weak = Rc::downgrade(self);
+        crate::widget::install_file_drop(&self.fixed, move |paths| {
+            if let Some(instance) = weak.upgrade() {
+                instance.handle_file_drop(paths);
+            }
+        });
     }
 
     fn describe(&self) -> String {
@@ -946,8 +1633,15 @@ impl PetInstance {
             Some(SleepPhase::Loop) => "loop",
             Some(SleepPhase::End) => "end",
         };
+        let motion = format!(
+            "body=({:.1},{:.1}) drag={} flight={}",
+            self.motion.box_pos.get().0,
+            self.motion.box_pos.get().1,
+            self.motion.drag.borrow().is_dragging(),
+            self.motion.flight.borrow().is_flying()
+        );
         format!(
-            "id={} assetRoot={} extra={} size={} anim={} once={} seq={} facing={} layer={} input={} sleep={} window={}x{}@({},{})",
+            "id={} assetRoot={} extra={} size={} anim={} once={} seq={} facing={} layer={} input={} sleep={} {motion} window={}x{}@({},{})",
             self.config.id,
             self.config.asset_root,
             self.config.extra,
@@ -976,8 +1670,51 @@ impl PetInstance {
     }
 }
 
+fn append_menu_nodes(
+    menu: &gio::Menu,
+    nodes: &[MenuNode],
+    group: &gio::SimpleActionGroup,
+    counter: &mut usize,
+    world: Weak<PetWorld>,
+    pet_id: &str,
+) {
+    for node in nodes {
+        match node {
+            MenuNode::Leaf(leaf) => {
+                let name = format!("item-{}", *counter);
+                *counter += 1;
+                let action = gio::SimpleAction::new(&name, None);
+                let weak_world = world.clone();
+                let pet_id = pet_id.to_owned();
+                let label = leaf.label.clone();
+                let action_leaf = leaf.clone();
+                action.connect_activate(move |_, _| {
+                    if let Some(world) = weak_world.upgrade() {
+                        if let Some(instance) = world.find(&pet_id) {
+                            instance.handle_menu_leaf(&action_leaf);
+                        }
+                    }
+                });
+                group.add_action(&action);
+                menu.append(Some(&label), Some(&format!("pet-menu.{name}")));
+            }
+            MenuNode::Branch {
+                label, children, ..
+            } => {
+                let submenu = gio::Menu::new();
+                append_menu_nodes(&submenu, children, group, counter, world.clone(), pet_id);
+                menu.append_submenu(Some(label), &submenu);
+            }
+        }
+    }
+}
+
 impl Drop for PetInstance {
     fn drop(&mut self) {
+        if let Some(popover) = self.menu_popup.borrow_mut().take() {
+            popover.popdown();
+            popover.unparent();
+        }
         self.picture
             .set_paintable(None::<&gtk4::gdk::MemoryTexture>);
         self.player.borrow_mut().player.take();
@@ -993,14 +1730,31 @@ struct InitialInstance {
     rng_seed: u64,
 }
 
+/// 一个没有真实宿主时的空动作集合（只用于旧单测/离线启动包装）。
+fn default_actions() -> Actions {
+    Actions {
+        open_main: Rc::new(|| {}),
+        reconnect: Rc::new(|| {}),
+        submit_prompt: Rc::new(|_, _| Ok(())),
+        open_session: Rc::new(|_| {}),
+    }
+}
+
 /// 多实例桌宠管理器。
 pub struct PetWorld {
     instances: RefCell<Vec<Rc<PetInstance>>>,
     screen: Cell<(i32, i32)>,
-    layer_name: &'static str,
-    roots: PetRoots,
+    layer_name: Cell<&'static str>,
+    roots: RefCell<PetRoots>,
     provider: gtk4::CssProvider,
     timer: RefCell<Option<glib::SourceId>>,
+    application: gtk4::Application,
+    actions: Actions,
+    config_path: RefCell<Option<PathBuf>>,
+    done_toast_secs: Cell<u64>,
+    prompt_host: RefCell<Option<Rc<crate::widget::PromptHost>>>,
+    toast_host: RefCell<Option<Rc<crate::widget::ToastHost>>>,
+    last_motion: Cell<Option<Instant>>,
 }
 
 impl PetWorld {
@@ -1009,6 +1763,16 @@ impl PetWorld {
         application: &gtk4::Application,
         config: &Config,
         screen: (i32, i32),
+    ) -> Option<Rc<Self>> {
+        Self::try_start_with(application, config, screen, default_actions())
+    }
+
+    /// 与 [`Self::try_start`] 相同，但由应用层注入共享 `Actions`（菜单/快捷输入/提醒条共用）。
+    pub fn try_start_with(
+        application: &gtk4::Application,
+        config: &Config,
+        screen: (i32, i32),
+        actions: Actions,
     ) -> Option<Rc<Self>> {
         if !config.pet.enabled {
             log::debug!("pet: disabled in configuration");
@@ -1030,16 +1794,35 @@ impl PetWorld {
                 return None;
             }
         };
-        Self::start_from_merged(application, config, screen, roots, merged)
+        Self::start_from_merged_with(application, config, screen, roots, merged, actions)
     }
 
     /// 用已读取/合并的配置启动世界（`try_start` 的生产路径；测试也用它注入混合条目验证跳过粒度）。
+    #[cfg(test)]
     fn start_from_merged(
         application: &gtk4::Application,
         config: &Config,
         screen: (i32, i32),
         roots: PetRoots,
         merged: config::MergedConfig,
+    ) -> Option<Rc<Self>> {
+        Self::start_from_merged_with(
+            application,
+            config,
+            screen,
+            roots,
+            merged,
+            default_actions(),
+        )
+    }
+
+    fn start_from_merged_with(
+        application: &gtk4::Application,
+        config: &Config,
+        screen: (i32, i32),
+        roots: PetRoots,
+        merged: config::MergedConfig,
+        actions: Actions,
     ) -> Option<Rc<Self>> {
         let flattened = config::flatten_pets(&merged);
         let layer = layer(&config.pet.layer);
@@ -1059,71 +1842,27 @@ impl PetWorld {
         provider.load_from_string(PET_STYLE);
         crate::style::install(&provider, "pet style");
 
-        let mut instances = Vec::new();
-        let base_seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |duration| duration.as_nanos() as u64);
-        for (index, spec) in specs.into_iter().enumerate() {
-            let InstanceSpec {
-                config: cfg,
-                available,
-            } = spec;
-            let initial_anim = available[0].0.clone();
-            let initial_path = available[0].1.clone();
-            let initial_player = match PetPlayer::play(&initial_path, EndMode::Once) {
-                Ok(player) => player,
-                Err(reason) => {
-                    log::info!(
-                        "pet[{}]: cannot play initial animation {}: {reason}; skipping instance",
-                        cfg.id,
-                        initial_path.display()
-                    );
-                    continue;
-                }
-            };
-            let layout = layout_for(
-                cfg.size,
-                anchor_body(cfg.size, &cfg.position, screen),
-                screen,
-            );
-            let seed = seed_for(&cfg.id, index, base_seed);
-            let initial = InitialInstance {
-                available_idles: available.into_iter().map(|(name, _)| name).collect(),
-                initial_anim,
-                initial_player,
-                layout,
-                rng_seed: seed,
-            };
-            let instance = Rc::new(PetInstance::new(
-                cfg,
-                roots.clone(),
-                screen,
-                layer,
-                layer_name,
-                initial,
-            ));
-            instance.install_input_region();
-            application.add_window(&instance.window);
-            instance.window.present();
-            log::info!("pet: {}", instance.describe());
-            instances.push(instance);
-        }
+        let world = Rc::new(Self {
+            instances: RefCell::new(Vec::new()),
+            screen: Cell::new(screen),
+            layer_name: Cell::new(layer_name),
+            roots: RefCell::new(roots.clone()),
+            provider,
+            timer: RefCell::new(None),
+            application: application.clone(),
+            actions,
+            config_path: RefCell::new(crate::config::config_path().ok()),
+            done_toast_secs: Cell::new(config.widget.done_toast_secs),
+            prompt_host: RefCell::new(None),
+            toast_host: RefCell::new(None),
+            last_motion: Cell::new(Some(Instant::now())),
+        });
+        let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
-            if let Some(display) = gtk4::gdk::Display::default() {
-                gtk4::style_context_remove_provider_for_display(&display, &provider);
-            }
             log::warn!("pet: no pet instance could start; falling back to the floating widget");
             return None;
         }
-
-        let world = Rc::new(Self {
-            instances: RefCell::new(instances),
-            screen: Cell::new(screen),
-            layer_name,
-            roots,
-            provider,
-            timer: RefCell::new(None),
-        });
+        *world.instances.borrow_mut() = instances;
         let weak: Weak<Self> = Rc::downgrade(&world);
         let timer = glib::timeout_add_local(FRAME_POLL_INTERVAL, move || match weak.upgrade() {
             Some(world) => {
@@ -1134,26 +1873,92 @@ impl PetWorld {
         });
         *world.timer.borrow_mut() = Some(timer);
         let count = world.instances.borrow().len();
-        log::info!(
-            "pet: active with {count} instance(s), layer={layer_name}, package_assets={}, user_root={}",
-            world.roots.package_root.display(),
-            world.roots.user_root.display()
-        );
+        {
+            let roots = world.roots.borrow();
+            log::info!(
+                "pet: active with {count} instance(s), layer={layer_name}, package_assets={}, user_root={}",
+                roots.package_root.display(),
+                roots.user_root.display()
+            );
+        }
         Some(world)
+    }
+
+    /// 菜单「重载配置」：重新读取 `config.toml` 并重建实例（保留主窗口与连接桥）。
+    pub(crate) fn reload_from_disk(self: &Rc<Self>) {
+        match crate::config::Config::load() {
+            Ok(config) => self.reload(&config),
+            Err(error) => log::warn!("pet: cannot reload configuration: {error}"),
+        }
+    }
+
+    /// 用给定配置重建全部桌宠实例；任一关键步骤失败保留现有实例。
+    pub fn reload(self: &Rc<Self>, config: &Config) {
+        if !config.pet.enabled {
+            log::warn!("pet: reload skipped because pet is disabled; keeping current instances");
+            return;
+        }
+        let Some(assets) = assets::locate(&config.dsh.home, &config.pet.assets_dir) else {
+            log::warn!("pet: reload cannot locate assets; keeping current instances");
+            return;
+        };
+        let user_root = config::user_root(
+            &config.dsh.home,
+            std::env::var("DSH_PET_DATA_DIR").ok().as_deref(),
+        );
+        let roots = PetRoots {
+            package_root: assets.root,
+            user_root,
+        };
+        let merged = match config::read_all_config(&roots, false) {
+            Ok(merged) => merged,
+            Err(reason) => {
+                log::warn!("pet: reload cannot read dsh-pet configuration: {reason}");
+                return;
+            }
+        };
+        let flattened = config::flatten_pets(&merged);
+        let layer = layer(&config.pet.layer);
+        let layer_name = if layer == Layer::Top {
+            "top"
+        } else {
+            "overlay"
+        };
+        let specs = resolve_instance_specs(flattened, &roots);
+        if specs.is_empty() {
+            log::warn!("pet: reload found no usable instance; keeping current instances");
+            return;
+        }
+        let screen = self.screen.get();
+        let instances = build_instances(self, specs, config, &roots, layer, layer_name, screen);
+        if instances.is_empty() {
+            log::warn!("pet: reload could not start any instance; keeping current instances");
+            return;
+        }
+        self.layer_name.set(layer_name);
+        *self.roots.borrow_mut() = roots;
+        self.done_toast_secs.set(config.widget.done_toast_secs);
+        *self.config_path.borrow_mut() = crate::config::config_path().ok();
+        let count = instances.len();
+        let old = self.instances.replace(instances);
+        drop(old);
+        self.last_motion.set(Some(Instant::now()));
+        log::info!("pet: reloaded {count} instance(s), layer={layer_name}");
     }
 
     /// `--status` 的桌宠摘要：实例列表、素材根、层、输入区与睡觉阶段。
     pub fn describe(&self) -> String {
         let instances = self.instances.borrow().clone();
         let screen = self.screen.get();
+        let roots = self.roots.borrow();
         let header = format!(
             "pet: instances={} layer={} screen={}x{} package_assets={} user_root={}",
             instances.len(),
-            self.layer_name,
+            self.layer_name.get(),
             screen.0,
             screen.1,
-            self.roots.package_root.display(),
-            self.roots.user_root.display()
+            roots.package_root.display(),
+            roots.user_root.display()
         );
         let mut lines = vec![header];
         for instance in instances {
@@ -1162,12 +1967,260 @@ impl PetWorld {
         lines.join("\n")
     }
 
-    /// 世界统一帧时钟：取帧、首帧就绪、ended、走位插值、挤压收尾。
+    /// 世界统一帧时钟：取帧、首帧就绪、ended、走位插值、拖拽/飞行/碰撞、挤压与倾斜。
     pub fn tick(self: &Rc<Self>, now: Instant) {
         let instances = self.instances.borrow().clone();
-        for instance in instances {
-            instance.tick(now);
+        for instance in &instances {
+            instance.tick_frames(now);
         }
+        self.step_motion(now, &instances);
+    }
+
+    fn step_motion_now(self: &Rc<Self>, now: Instant) {
+        let instances = self.instances.borrow().clone();
+        self.step_motion(now, &instances);
+    }
+
+    fn step_motion(&self, now: Instant, instances: &[Rc<PetInstance>]) {
+        if instances.is_empty() {
+            return;
+        }
+        // 无活动（拖拽/飞行/走位/挤压/倾斜/朝向变化）时不推进任何物理或视觉帧。
+        if !instances
+            .iter()
+            .any(|instance| instance.has_active_motion(now))
+        {
+            self.last_motion.set(None);
+            return;
+        }
+        let dt = self
+            .last_motion
+            .get()
+            .map(|last| now.saturating_duration_since(last).as_secs_f64())
+            .unwrap_or(0.0)
+            .clamp(0.0, 0.05);
+        self.last_motion.set(Some(now));
+        for instance in instances {
+            instance.step_drag_follow(now, dt);
+        }
+        let mut any_flight = false;
+        let steps: Vec<Option<FlightStep>> = instances
+            .iter()
+            .map(|instance| {
+                let step = instance.integrate_flight(dt);
+                if step.is_some() {
+                    any_flight = true;
+                }
+                step
+            })
+            .collect();
+        if any_flight {
+            for (index, step) in steps.iter().enumerate() {
+                if let Some(step) = step {
+                    if let Some(hit) = step.impact {
+                        log::debug!(
+                            "pet[{}]: edge impact {:?} at {:.0}",
+                            instances[index].config.id,
+                            hit.edge,
+                            hit.speed
+                        );
+                        instances[index].play_impact_at(hit.speed, now);
+                    }
+                }
+            }
+            let mut arena = CollisionArena::new();
+            for (index, instance) in instances.iter().enumerate() {
+                let body = if let Some(step) = &steps[index] {
+                    CollisionBody {
+                        pet_id: instance.config.id.clone(),
+                        x: step.box_pos.0,
+                        y: step.box_pos.1,
+                        vx: step.velocity.0,
+                        vy: step.velocity.1,
+                        size: instance.config.size,
+                        flying: true,
+                        collision_enabled: instance.config.entry.physics.pet_collision,
+                        disturbed: false,
+                    }
+                } else {
+                    let box_pos = instance.motion.box_pos.get();
+                    CollisionBody {
+                        pet_id: instance.config.id.clone(),
+                        x: box_pos.0,
+                        y: box_pos.1,
+                        vx: 0.0,
+                        vy: 0.0,
+                        size: instance.config.size,
+                        flying: false,
+                        collision_enabled: false,
+                        disturbed: false,
+                    }
+                };
+                arena.bodies.push(body);
+            }
+            let pet_events = resolve_collisions(&mut arena, now);
+            for (index, step) in steps.into_iter().enumerate() {
+                let Some(mut step) = step else {
+                    continue;
+                };
+                let instance = &instances[index];
+                if let Some(body) = arena.find(&instance.config.id) {
+                    if body.disturbed {
+                        step.disturbed = true;
+                        step.box_pos = (body.x, body.y);
+                        step.velocity = (body.vx, body.vy);
+                        let mut flight = instance.motion.flight.borrow_mut();
+                        if flight.is_flying() {
+                            flight.apply_state(ThrowState {
+                                x: body.x,
+                                y: body.y,
+                                vx: body.vx,
+                                vy: body.vy,
+                            });
+                        }
+                    }
+                }
+                instance.finish_flight_step(now, step);
+            }
+            for event in pet_events {
+                if let Some(instance) = instances
+                    .iter()
+                    .find(|instance| instance.config.id == event.pet_id)
+                {
+                    instance.play_impact_at(event.speed, now);
+                }
+                if let (Some(victim_id), Some(velocity)) =
+                    (event.victim.as_deref(), event.victim_velocity)
+                {
+                    if let Some(victim) = instances
+                        .iter()
+                        .find(|instance| instance.config.id == victim_id)
+                    {
+                        victim.fly_victim(velocity, now);
+                    }
+                }
+            }
+        }
+        for instance in instances {
+            instance.step_visual(now, dt);
+        }
+    }
+
+    /// 主实例的 body 包围盒 `(x, y, w, h)`：快捷输入面板与提醒条的锚点。
+    fn primary_body_rect(&self) -> (i32, i32, i32, i32) {
+        let instances = self.instances.borrow();
+        let Some(instance) = instances.first() else {
+            return (0, 0, 1, 1);
+        };
+        let layout = instance.layout.borrow();
+        (
+            layout.body_box.0.round() as i32,
+            layout.body_box.1.round() as i32,
+            layout.body_size.0.round().max(1.0) as i32,
+            layout.body_size.1.round().max(1.0) as i32,
+        )
+    }
+
+    fn save_position(&self, pet_id: &str, x: f64, y: f64) {
+        let Some(path) = self.config_path.borrow().clone() else {
+            log::warn!("pet[{pet_id}]: cannot persist position: configuration path unavailable");
+            return;
+        };
+        let px = x.round().clamp(-32768.0, 32768.0) as i32;
+        let py = y.round().clamp(-32768.0, 32768.0) as i32;
+        match crate::config::save_pet_position(&path, pet_id, px, py) {
+            Ok(()) => log::debug!("pet[{pet_id}]: position saved at ({px}, {py})"),
+            Err(error) => log::warn!("pet[{pet_id}]: position cannot be saved: {error}"),
+        }
+    }
+
+    fn clear_position(&self, pet_id: &str) {
+        let Some(path) = self.config_path.borrow().clone() else {
+            log::warn!("pet[{pet_id}]: cannot clear position: configuration path unavailable");
+            return;
+        };
+        match crate::config::clear_pet_position(&path, pet_id) {
+            Ok(()) => log::debug!("pet[{pet_id}]: position cleared"),
+            Err(error) => log::warn!("pet[{pet_id}]: position cannot be cleared: {error}"),
+        }
+    }
+
+    fn ensure_prompt_host(self: &Rc<Self>) -> Rc<crate::widget::PromptHost> {
+        if let Some(host) = self.prompt_host.borrow().as_ref() {
+            return Rc::clone(host);
+        }
+        let weak = Rc::downgrade(self);
+        let anchor = Rc::new(move || {
+            weak.upgrade()
+                .map_or((0, 0, 1, 1), |world| world.primary_body_rect())
+        });
+        let host = crate::widget::PromptHost::new(&self.application, self.actions.clone(), anchor);
+        *self.prompt_host.borrow_mut() = Some(Rc::clone(&host));
+        host
+    }
+
+    fn ensure_toast_host(self: &Rc<Self>) -> Rc<crate::widget::ToastHost> {
+        if let Some(host) = self.toast_host.borrow().as_ref() {
+            return Rc::clone(host);
+        }
+        let weak = Rc::downgrade(self);
+        let anchor = Rc::new(move || {
+            weak.upgrade()
+                .map_or((0, 0, 1, 1), |world| world.primary_body_rect())
+        });
+        let host = crate::widget::ToastHost::new(&self.application, self.actions.clone(), anchor);
+        *self.toast_host.borrow_mut() = Some(Rc::clone(&host));
+        host
+    }
+
+    /// `--toggle-prompt` 与菜单「快捷输入」：展开/收起共享 PromptPanel。
+    pub fn toggle_prompt(self: &Rc<Self>) {
+        let host = self.ensure_prompt_host();
+        host.toggle();
+    }
+
+    /// 文件拖入角色命中区（或测试探针）：打开面板并附带路径。
+    pub(crate) fn show_prompt_with_paths(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        let host = self.ensure_prompt_host();
+        host.show_with_paths(paths);
+    }
+
+    pub(crate) fn on_prompt_submitted(&self) {
+        if let Some(host) = self.prompt_host.borrow().as_ref() {
+            host.on_prompt_submitted();
+        }
+    }
+
+    pub(crate) fn on_prompt_failed(&self, reason: &str) {
+        if let Some(host) = self.prompt_host.borrow().as_ref() {
+            host.on_prompt_failed(reason);
+        }
+    }
+
+    /// 会话提醒条：pet 模式下仍需在 `NeedsInput/Error/Done` 时弹出并点击直达会话。
+    pub fn on_session_event(self: &Rc<Self>, event: &SessionEvent) {
+        let host = self.ensure_toast_host();
+        host.on_session_event(event, self.done_toast_secs.get());
+    }
+
+    /// 连接桥事件统一入口（Status/Session/Prompt*）。
+    pub fn on_bridge_event(self: &Rc<Self>, event: &BridgeEvent) {
+        match event {
+            BridgeEvent::Status(BridgeStatus::Connected) => {
+                if let Some(host) = self.toast_host.borrow().as_ref() {
+                    host.on_connected();
+                }
+            }
+            BridgeEvent::Status(_) => {}
+            BridgeEvent::Session(session) => self.on_session_event(session),
+            BridgeEvent::PromptSubmitted { .. } => self.on_prompt_submitted(),
+            BridgeEvent::PromptFailed { message } => self.on_prompt_failed(message),
+        }
+    }
+
+    /// 配置热重载时同步提醒条完成停留秒数。
+    pub fn set_done_toast_secs(&self, secs: u64) {
+        self.done_toast_secs.set(secs);
     }
 
     fn find(&self, pet_id: &str) -> Option<Rc<PetInstance>> {
@@ -1205,6 +2258,58 @@ impl PetWorld {
         true
     }
 
+    /// 内部指针事件入口（真机 live 探针与 GTK 事件共用同一路径）。
+    pub fn pointer_down_at(&self, pet_id: &str, pos: (f64, f64), now: Instant) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.pointer_down_at(PointerButton::Left, pos, now);
+        true
+    }
+
+    pub fn pointer_move_at(&self, pet_id: &str, pos: (f64, f64), now: Instant) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.pointer_move_at(pos, now);
+        true
+    }
+
+    pub fn pointer_up_at(&self, pet_id: &str, pos: (f64, f64), now: Instant) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.pointer_up_at(pos, now);
+        true
+    }
+
+    pub fn click_at(&self, pet_id: &str, now: Instant) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.on_click_at(now);
+        true
+    }
+
+    /// 内部菜单动作入口：与右键菜单的 SimpleAction 激活走同一分发路径。
+    pub fn run_menu_leaf(&self, pet_id: &str, leaf: &MenuLeaf) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.handle_menu_leaf(leaf);
+        true
+    }
+
+    /// 当前右键菜单树（测试与 `--status` 摘要用）。
+    pub fn menu_tree_for(&self, pet_id: &str) -> Option<Vec<MenuNode>> {
+        self.find(pet_id).map(|instance| instance.menu_tree())
+    }
+
+    #[cfg(test)]
+    fn prompt_host_for_test(&self) -> Option<Rc<crate::widget::PromptHost>> {
+        self.prompt_host.borrow().clone()
+    }
+
     #[cfg(test)]
     fn snapshot(&self, now: Instant, pet_id: &str) -> Option<PetSnapshot> {
         let instance = self.find(pet_id)?;
@@ -1221,12 +2326,78 @@ impl PetWorld {
     }
 }
 
+fn build_instances(
+    world: &Rc<PetWorld>,
+    specs: Vec<InstanceSpec>,
+    config: &Config,
+    roots: &PetRoots,
+    layer: Layer,
+    layer_name: &'static str,
+    screen: (i32, i32),
+) -> Vec<Rc<PetInstance>> {
+    let mut instances = Vec::new();
+    let base_seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |duration| duration.as_nanos() as u64);
+    let weak_world = Rc::downgrade(world);
+    for (index, spec) in specs.into_iter().enumerate() {
+        let InstanceSpec {
+            config: cfg,
+            available,
+        } = spec;
+        let initial_anim = available[0].0.clone();
+        let initial_path = available[0].1.clone();
+        let initial_player = match PetPlayer::play(&initial_path, EndMode::Once) {
+            Ok(player) => player,
+            Err(reason) => {
+                log::info!(
+                    "pet[{}]: cannot play initial animation {}: {reason}; skipping instance",
+                    cfg.id,
+                    initial_path.display()
+                );
+                continue;
+            }
+        };
+        let initial_body = config.pet.positions.get(&cfg.id).map_or_else(
+            || anchor_body(cfg.size, &cfg.position, screen),
+            |position| (f64::from(position.x), f64::from(position.y)),
+        );
+        let layout = layout_for(cfg.size, initial_body, screen);
+        let seed = seed_for(&cfg.id, index, base_seed);
+        let initial = InitialInstance {
+            available_idles: available.into_iter().map(|(name, _)| name).collect(),
+            initial_anim,
+            initial_player,
+            layout,
+            rng_seed: seed,
+        };
+        let instance = Rc::new(PetInstance::new(
+            weak_world.clone(),
+            cfg,
+            roots.clone(),
+            screen,
+            layer,
+            layer_name,
+            initial,
+        ));
+        instance.install_input_region();
+        instance.install_events();
+        world.application.add_window(&instance.window);
+        instance.window.present();
+        log::info!("pet: {}", instance.describe());
+        instances.push(instance);
+    }
+    instances
+}
+
 impl Drop for PetWorld {
     fn drop(&mut self) {
         if let Some(timer) = self.timer.borrow_mut().take() {
             timer.remove();
         }
         self.instances.borrow_mut().clear();
+        self.prompt_host.borrow_mut().take();
+        self.toast_host.borrow_mut().take();
         if let Some(display) = gtk4::gdk::Display::default() {
             gtk4::style_context_remove_provider_for_display(&display, &self.provider);
         }
@@ -1251,6 +2422,11 @@ struct PetSnapshot {
     body_box: (f64, f64),
     input_region_applied: bool,
     whisper: Option<String>,
+    dragging: bool,
+    flying: bool,
+    tilt_deg: f64,
+    velocity: (f64, f64),
+    last_about: Option<String>,
 }
 
 #[cfg(test)]
@@ -1258,11 +2434,11 @@ impl PetInstance {
     fn snapshot(&self, now: Instant) -> PetSnapshot {
         let anim = self.anim.borrow();
         let layout = self.layout.borrow();
-        let squash_scale = self.squash_started.borrow().and_then(|started| {
-            let elapsed = now.duration_since(started).as_secs_f64();
-            let total = SQUASH_DURATION.as_secs_f64();
-            (elapsed < total).then(|| squash_scale(elapsed / total, SQUASH_FACTOR))
-        });
+        let (squash_active, squash_scale) = {
+            let squash = self.motion.squash.borrow();
+            let scale = squash.active_scale_y(now);
+            (scale.is_some(), scale)
+        };
         PetSnapshot {
             id: self.config.id.clone(),
             asset_root: self.config.asset_root.clone(),
@@ -1271,7 +2447,7 @@ impl PetInstance {
             seq: anim.seq,
             facing: anim.facing,
             sleep_phase: self.sleep.borrow().phase(),
-            squash_active: squash_scale.is_some(),
+            squash_active,
             squash_count: self.squash_count.get(),
             squash_scale,
             window_pos: layout.window_pos,
@@ -1282,6 +2458,11 @@ impl PetInstance {
             body_box: layout.body_box,
             input_region_applied: self.input_region_applied.get(),
             whisper: self.last_whisper.borrow().clone(),
+            dragging: self.motion.drag.borrow().is_dragging(),
+            flying: self.motion.flight.borrow().is_flying(),
+            tilt_deg: self.motion.tilt.borrow().deg(),
+            velocity: self.motion.velocity.get(),
+            last_about: self.last_about.borrow().clone(),
         }
     }
 }
@@ -1352,21 +2533,6 @@ fn anchor_body(size: f64, position: &PositionSpec, screen: (i32, i32)) -> (f64, 
     )
 }
 
-/// 点击挤压曲线（u ∈ [0,1]，返回 scaleY）。
-fn squash_scale(u: f64, squash: f64) -> f64 {
-    let u = u.clamp(0.0, 1.0);
-    if u < 0.45 {
-        let p = u / 0.45;
-        1.0 - (1.0 - squash) * p * p
-    } else {
-        let p = (u - 0.45) / 0.55;
-        let c1 = 1.70158;
-        let c3 = c1 + 1.0;
-        let f = 1.0 + c3 * (p - 1.0).powi(3) + c1 * (p - 1.0).powi(2);
-        (squash + (1.0 - squash) * f.max(0.0)).min(1.12)
-    }
-}
-
 fn next_random(state: &Cell<u64>) -> f64 {
     let mut x = state.get();
     if x == 0 {
@@ -1398,20 +2564,9 @@ fn truncate_text(text: &str) -> String {
     chars.into_iter().collect()
 }
 
-/// 水平翻转 RGBA 帧（朝向 right 的镜像）。
-fn flip_frame_horizontal(frame: &mut [u8], width: usize, height: usize) {
-    let stride = width * 4;
-    if frame.len() < stride * height {
-        return;
-    }
-    for row in frame[..stride * height].chunks_exact_mut(stride) {
-        for x in 0..width / 2 {
-            let right = width - 1 - x;
-            for channel in 0..4 {
-                row.swap(x * 4 + channel, right * 4 + channel);
-            }
-        }
-    }
+/// 播完回调是否按 ignore 处理：冻结或拖拽/按压中（still enters apply_ended_cue）。
+fn ignore_ended_cue(frozen: bool, drag_active: bool) -> bool {
+    frozen || drag_active
 }
 
 /// 配置里的层名转成 layer-shell 层；非法值退回 overlay 并告警。
@@ -1471,18 +2626,29 @@ fn rgba_texture(bytes: &[u8], width: i32, height: i32) -> gtk4::gdk::MemoryTextu
 #[cfg(test)]
 mod tests {
     use super::{
-        anchor_body, crop_frame, flip_frame_horizontal, layer, layout_for, next_random,
-        scaled_hit_box, squash_scale, CANVAS_HIT_BOX, HIT_BOX_HEIGHT, HIT_BOX_WIDTH, PET_STYLE,
+        anchor_body, crop_frame, layer, layout_for, next_random, scaled_hit_box, CANVAS_HIT_BOX,
+        HIT_BOX_HEIGHT, HIT_BOX_WIDTH, PET_STYLE,
     };
+    use crate::config::Config;
+    use crate::dsh_client::SessionEvent;
     use crate::pet::config::{Corner, PositionSpec};
+    use crate::pet::menu::{MenuLeaf, MenuNode};
     use gtk4::prelude::*;
     use gtk4_layer_shell::Layer;
     use std::cell::Cell;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn hit_box_scales_to_the_462_window() {
         assert_eq!(scaled_hit_box(), (144, 36, 174, 206));
+    }
+
+    #[test]
+    fn ended_cue_is_ignored_while_frozen_or_pressing_dragging() {
+        assert!(super::ignore_ended_cue(true, false));
+        assert!(super::ignore_ended_cue(false, true));
+        assert!(super::ignore_ended_cue(true, true));
+        assert!(!super::ignore_ended_cue(false, false));
     }
 
     #[test]
@@ -1568,28 +2734,6 @@ mod tests {
         let tiny_screen = layout_for(2000.0, (0.0, 0.0), (600, 400));
         assert_eq!(tiny_screen.window_pos.0, 0);
         assert!(tiny_screen.body_box.0.is_finite());
-    }
-
-    #[test]
-    fn squash_curve_keeps_platform_and_bounds() {
-        assert_eq!(squash_scale(0.0, 0.55), 1.0);
-        assert!((squash_scale(0.45, 0.55) - 0.55).abs() < 1e-9);
-        assert!((squash_scale(1.0, 0.55) - 1.0).abs() < 1e-9);
-        assert!((squash_scale(0.45, 0.7) - 0.7).abs() < 1e-9);
-        let peak = (0..=100)
-            .map(|i| squash_scale(f64::from(i) / 100.0, 0.55))
-            .fold(0.0f64, f64::max);
-        assert!(peak > 1.0 && peak <= 1.12, "peak={peak}");
-    }
-
-    #[test]
-    fn horizontal_flip_mirrors_pixels() {
-        let mut frame = vec![0u8; 2 * 4];
-        frame[..4].copy_from_slice(&[1, 2, 3, 4]);
-        frame[4..8].copy_from_slice(&[5, 6, 7, 8]);
-        flip_frame_horizontal(&mut frame, 2, 1);
-        assert_eq!(&frame[..4], &[5, 6, 7, 8]);
-        assert_eq!(&frame[4..8], &[1, 2, 3, 4]);
     }
 
     #[test]
@@ -2342,7 +3486,9 @@ mod tests {
             &mut || {
                 world
                     .snapshot(std::time::Instant::now(), "main")
-                    .is_some_and(|snapshot| snapshot.sleep_phase.is_none())
+                    .is_some_and(|snapshot| {
+                        snapshot.sleep_phase.is_none() && snapshot.anim != "睡觉-起来"
+                    })
             },
         );
         let awake = world
@@ -2425,6 +3571,829 @@ mod tests {
         wait_until("second pet layer disappears", || {
             count_layers(super::NAMESPACE) == 0
         });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn find_menu_leaf(nodes: &[MenuNode], label: &str) -> Option<MenuLeaf> {
+        for node in nodes {
+            match node {
+                MenuNode::Leaf(leaf) => {
+                    if leaf.label == label {
+                        return Some(leaf.clone());
+                    }
+                }
+                MenuNode::Branch { children, .. } => {
+                    if let Some(found) = find_menu_leaf(children, label) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn body_center(body: (f64, f64), size: f64) -> (f64, f64) {
+        (body.0 + size / 2.0, body.1 + size * 9.0 / 32.0)
+    }
+
+    fn write_live_user_config(root: &std::path::Path, pets_json: &str) {
+        std::fs::write(
+            root.join("main-config.jsonc"),
+            format!(
+                r#"{{
+                    "pets": {pets_json}
+                }}"#
+            ),
+        )
+        .expect("write live user config");
+    }
+
+    /// 真机验收（手动）：拖拽阈值/拖拽动画/弹簧跟随、落点写回 `[pet.positions]` 并保留其它表、
+    /// 抛掷落定、弹弓与两宠互撞。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_drag`
+    #[test]
+    #[ignore]
+    fn live_pet_drag() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() || !grim_available() {
+            eprintln!("skipped: niri or grim is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveDrag")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_drag_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn live_pet_drag_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        let base = empty_temp_dir("live-pet-drag");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        write_live_user_config(
+            &user_root,
+            r#"[{
+                "id": "main", "name": "默认", "size": 300, "display": "both",
+                "position": {"corner": "top-left", "marginX": 200, "marginY": 180}
+            }]"#,
+        );
+        let xdg = base.join("xdg");
+        let config_dir = xdg.join("dsh-glance");
+        std::fs::create_dir_all(&config_dir).expect("create config dir");
+        let config_path = config_dir.join("config.toml");
+        std::fs::write(
+            &config_path,
+            format!(
+                "# 手写表\n[dsh]\ncustom = \"keep\"\n\n[pet]\nenabled = true\nlayer = \"overlay\"\nassets_dir = \"{assets_dir}\"\n\n[pet.positions.other]\nx = 1\ny = 2\n\n[extra]\nfoo = 7\n"
+            ),
+        )
+        .expect("write isolated config");
+        let _env_user = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        let _env_xdg = EnvGuard::set("XDG_CONFIG_HOME", &xdg);
+        let mut config = Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create screenshot directory");
+
+        let world = super::PetWorld::try_start(app, &config, screen)
+            .expect("PetWorld starts for drag test");
+        wait_until("drag pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        let initial = world
+            .snapshot(Instant::now(), "main")
+            .expect("main snapshot");
+        assert_eq!(initial.anim, "待机呼吸休闲");
+        assert!(!initial.flying);
+        let size = 300.0;
+        let hit_center = body_center(initial.body_box, size);
+        let before_shot = shots.join("pet-drag-before.png");
+        grab(initial.window_pos, initial.window_size, &before_shot);
+
+        // ① 位移 <5px 视为点击：点击回应、seq 递增、不进入拖拽也不飞行。
+        let t = Instant::now();
+        world.pointer_down_at("main", hit_center, t);
+        world.pointer_move_at(
+            "main",
+            (hit_center.0 + 2.0, hit_center.1 + 1.0),
+            t + Duration::from_millis(10),
+        );
+        assert!(!world.snapshot(Instant::now(), "main").unwrap().dragging);
+        world.pointer_up_at(
+            "main",
+            (hit_center.0 + 2.0, hit_center.1 + 1.0),
+            t + Duration::from_millis(20),
+        );
+        world.click_at("main", t + Duration::from_millis(30));
+        let clicked = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(
+            clicked.anim.starts_with("点击回应-"),
+            "click anim was {}",
+            clicked.anim
+        );
+        assert!(clicked.once);
+        assert_eq!(clicked.seq, initial.seq + 1);
+        assert!(!clicked.dragging && !clicked.flying);
+        pump(Duration::from_millis(300));
+        let clicked_after = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(
+            clicked_after.squash_count > initial.squash_count,
+            "click should start a squash"
+        );
+
+        // ② 位移 ≥5px 进入拖拽：拖拽动画一次、弹簧跟随、松手原地落下并写回配置。
+        let before_drag = world.snapshot(Instant::now(), "main").unwrap();
+        let t = Instant::now();
+        world.pointer_down_at("main", hit_center, t);
+        world.pointer_move_at(
+            "main",
+            (hit_center.0 + 10.0, hit_center.1),
+            t + Duration::from_millis(10),
+        );
+        let dragging = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(dragging.dragging);
+        assert_eq!(dragging.anim, "被鼠标拖拽悬空反馈");
+        pump(Duration::from_millis(220));
+        let followed = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(
+            followed.body_box.0 > before_drag.body_box.0 + 0.5,
+            "spring follow should move the pet toward the pointer: before={:?} after={:?}",
+            before_drag.body_box,
+            followed.body_box
+        );
+        pump(Duration::from_millis(320));
+        let release_pos = (hit_center.0 + 10.0, hit_center.1);
+        world.pointer_up_at("main", release_pos, Instant::now());
+        let placed = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(!placed.dragging && !placed.flying);
+        assert_ne!(placed.anim, "被鼠标拖拽悬空反馈");
+        let document: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&config_path).expect("read config"))
+                .expect("parse saved config");
+        assert_eq!(document["dsh"]["custom"].as_str(), Some("keep"));
+        assert_eq!(document["extra"]["foo"].as_integer(), Some(7));
+        assert_eq!(
+            document["pet"]["positions"]["other"]["x"].as_integer(),
+            Some(1)
+        );
+        let saved_x = document["pet"]["positions"]["main"]["x"]
+            .as_integer()
+            .expect("saved pet x") as i32;
+        let saved_y = document["pet"]["positions"]["main"]["y"]
+            .as_integer()
+            .expect("saved pet y") as i32;
+        assert!((f64::from(saved_x) - placed.body_box.0).abs() <= 1.0);
+        assert!((f64::from(saved_y) - placed.body_box.1).abs() <= 1.0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&config_path)
+                .expect("stat config")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let placed_shot = shots.join("pet-drag-placed.png");
+        grab(placed.window_pos, placed.window_size, &placed_shot);
+
+        // ②b 拖向屏幕外松手：落点按 24px 可见下限 clampReachableBox 并写回。
+        let clamp_center = body_center(placed.body_box, size);
+        let t = Instant::now();
+        world.pointer_down_at("main", clamp_center, t);
+        world.pointer_move_at("main", (-2000.0, -2000.0), t + Duration::from_millis(10));
+        pump(Duration::from_millis(240));
+        pump(Duration::from_millis(320));
+        world.pointer_up_at("main", (-2000.0, -2000.0), Instant::now());
+        let clamped_placed = world.snapshot(Instant::now(), "main").unwrap();
+        let viewport = (f64::from(screen.0), f64::from(screen.1));
+        let expected_clamp =
+            super::geometry::clamp_reachable_box((-2000.0, -2000.0), viewport, size, 0.0);
+        assert!((clamped_placed.body_box.0 - expected_clamp.0).abs() < 2.0);
+        assert!((clamped_placed.body_box.1 - expected_clamp.1).abs() < 2.0);
+        assert!(
+            clamped_placed.body_box.0 < placed.body_box.0 - 100.0,
+            "dragging off-screen should move the pet to the reachable left clamp: {:?} -> {:?}",
+            placed.body_box,
+            clamped_placed.body_box
+        );
+
+        // ②c 持久化位置在重载后恢复（reload 从 config.toml 读回 [pet.positions.main]）。
+        world.reload_from_disk();
+        wait_until("reloaded drag pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        let reloaded = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(!reloaded.flying);
+        assert!(
+            (reloaded.body_box.0 - clamped_placed.body_box.0).abs() <= 1.5
+                && (reloaded.body_box.1 - clamped_placed.body_box.1).abs() <= 1.5,
+            "reload should restore saved position: saved={:?} reloaded={:?}",
+            clamped_placed.body_box,
+            reloaded.body_box
+        );
+
+        // ③ 快速甩抛：起飞、落定后在可达范围内并再次写回配置。
+        let center = body_center(reloaded.body_box, size);
+        let t = Instant::now();
+        world.pointer_down_at("main", center, t);
+        world.pointer_move_at(
+            "main",
+            (center.0 + 100.0, center.1),
+            t + Duration::from_millis(20),
+        );
+        world.pointer_move_at(
+            "main",
+            (center.0 + 200.0, center.1),
+            t + Duration::from_millis(40),
+        );
+        world.pointer_move_at(
+            "main",
+            (center.0 + 300.0, center.1),
+            t + Duration::from_millis(60),
+        );
+        world.pointer_up_at(
+            "main",
+            (center.0 + 300.0, center.1),
+            t + Duration::from_millis(60),
+        );
+        let flying = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(flying.flying, "fast flick should start a throw");
+        assert!(
+            flying.velocity.0 > 0.0,
+            "throw should fly right: {:?}",
+            flying.velocity
+        );
+        wait_until_for(
+            "flight tilt follows velocity",
+            Duration::from_secs(2),
+            &mut || {
+                world
+                    .snapshot(Instant::now(), "main")
+                    .is_some_and(|snapshot| snapshot.tilt_deg != 0.0)
+            },
+        );
+        let flying_shot = shots.join("pet-drag-flying.png");
+        grab(flying.window_pos, flying.window_size, &flying_shot);
+        wait_until_for("thrown pet settles", Duration::from_secs(25), &mut || {
+            world
+                .snapshot(Instant::now(), "main")
+                .is_some_and(|snapshot| !snapshot.flying)
+        });
+        let landed = world.snapshot(Instant::now(), "main").unwrap();
+        let clamped = super::geometry::clamp_reachable_box(landed.body_box, viewport, size, 0.0);
+        assert!(
+            (clamped.0 - landed.body_box.0).abs() < 1.0
+                && (clamped.1 - landed.body_box.1).abs() < 1.0,
+            "landed box {:?} should within reachable clamp {:?}",
+            landed.body_box,
+            clamped
+        );
+        let document: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&config_path).expect("read config"))
+                .expect("parse saved config");
+        let sx = document["pet"]["positions"]["main"]["x"]
+            .as_integer()
+            .unwrap() as f64;
+        let sy = document["pet"]["positions"]["main"]["y"]
+            .as_integer()
+            .unwrap() as f64;
+        assert!((sx - landed.body_box.0).abs() <= 1.0);
+        assert!((sy - landed.body_box.1).abs() <= 1.0);
+
+        // ④ 弹弓：两次按下间隔 <200ms，拉向左上应向右下弹出。
+        let sling_center = body_center(landed.body_box, size);
+        let t1 = Instant::now();
+        world.pointer_down_at("main", sling_center, t1);
+        world.pointer_up_at("main", sling_center, t1 + Duration::from_millis(5));
+        let t2 = Instant::now();
+        assert!(
+            t2.saturating_duration_since(t1) < Duration::from_millis(200),
+            "second press must fall inside the slingshot window"
+        );
+        world.pointer_down_at("main", sling_center, t2);
+        let pull_pos = (sling_center.0 - 100.0, sling_center.1 - 60.0);
+        world.pointer_move_at("main", pull_pos, t2 + Duration::from_millis(10));
+        pump(Duration::from_millis(260));
+        world.pointer_up_at("main", pull_pos, Instant::now());
+        let slung = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(slung.flying, "slingshot should start a flight");
+        assert!(
+            slung.velocity.0 > 0.0 && slung.velocity.1 > 0.0,
+            "pulling upper-left should sling lower-right: {:?}",
+            slung.velocity
+        );
+        drop(world);
+        wait_until("drag pet layers disappear", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        drop(_env_user);
+        drop(_env_xdg);
+
+        // ⑤ 两宠相撞：飞行的 alpha 撞上静态 beta，beta 被赋予速度并起飞。
+        let base2 = empty_temp_dir("live-pet-collide");
+        let user_root2 = base2.join("user");
+        std::fs::create_dir_all(&user_root2).expect("create collide user root");
+        write_live_user_config(
+            &user_root2,
+            r#"[
+                {"id": "alpha", "name": "甲", "size": 240, "display": "both",
+                 "position": {"corner": "top-left", "marginX": 200, "marginY": 200}},
+                {"id": "beta", "name": "乙", "size": 240, "display": "both",
+                 "position": {"corner": "top-left", "marginX": 340, "marginY": 200}}
+            ]"#,
+        );
+        let xdg2 = base2.join("xdg");
+        std::fs::create_dir_all(&xdg2).expect("create xdg2");
+        let _env_user2 = EnvGuard::set("DSH_PET_DATA_DIR", &user_root2);
+        let _env_xdg2 = EnvGuard::set("XDG_CONFIG_HOME", &xdg2);
+        let world2 = super::PetWorld::try_start(app, &config, screen)
+            .expect("PetWorld starts for collision test");
+        wait_until("two collide pet layers map", || {
+            count_layers(super::NAMESPACE) >= 2
+        });
+        pump(Duration::from_millis(500));
+        let alpha0 = world2.snapshot(Instant::now(), "alpha").unwrap();
+        let beta0 = world2.snapshot(Instant::now(), "beta").unwrap();
+        let alpha_center = body_center(alpha0.body_box, 240.0);
+        let t = Instant::now();
+        world2.pointer_down_at("alpha", alpha_center, t);
+        world2.pointer_move_at(
+            "alpha",
+            (alpha_center.0 + 100.0, alpha_center.1),
+            t + Duration::from_millis(20),
+        );
+        world2.pointer_move_at(
+            "alpha",
+            (alpha_center.0 + 200.0, alpha_center.1),
+            t + Duration::from_millis(40),
+        );
+        world2.pointer_move_at(
+            "alpha",
+            (alpha_center.0 + 300.0, alpha_center.1),
+            t + Duration::from_millis(60),
+        );
+        world2.pointer_up_at(
+            "alpha",
+            (alpha_center.0 + 300.0, alpha_center.1),
+            t + Duration::from_millis(60),
+        );
+        wait_until_for(
+            "collision moves or lifts beta",
+            Duration::from_secs(5),
+            &mut || {
+                world2.snapshot(Instant::now(), "beta").is_some_and(|beta| {
+                    beta.flying
+                        || (beta.body_box.0 - beta0.body_box.0).abs() > 0.5
+                        || (beta.body_box.1 - beta0.body_box.1).abs() > 0.5
+                })
+            },
+        );
+        let beta_after = world2.snapshot(Instant::now(), "beta").unwrap();
+        assert!(
+            beta_after.flying
+                || beta_after.body_box.0 > beta0.body_box.0 + 0.5
+                || beta_after.body_box.1 > beta0.body_box.1 + 0.5,
+            "beta should be pushed/lifted by collision: before={:?} after={:?}",
+            beta0.body_box,
+            beta_after.body_box
+        );
+        drop(world2);
+        wait_until("collide pet layers disappear", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        drop(_env_user2);
+        drop(_env_xdg2);
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&base2);
+    }
+
+    /// 真机验收（手动）：右键菜单构建与动作点播、睡觉/起来菜单闸门与拒绝台词、关于署名、
+    /// `--toggle-prompt`/菜单/文件拖放打开快捷输入面板、pet 模式提醒条与点击直达会话。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu`
+    #[test]
+    #[ignore]
+    fn live_pet_menu_prompt_toast() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() || !grim_available() {
+            eprintln!("skipped: niri or grim is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveMenu")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_menu_prompt_toast_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn live_pet_menu_prompt_toast_body(
+        app: &gtk4::Application,
+        screen: (i32, i32),
+        assets_dir: &str,
+    ) {
+        const REFUSE_TEXTS: [&str; 3] = [
+            "我在睡觉，别烦我……",
+            "唔……让我再睡一会儿。",
+            "呼……呼……（装作没听见）",
+        ];
+        let base = empty_temp_dir("live-pet-menu");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        write_live_user_config(
+            &user_root,
+            r#"[{
+                "id": "main", "name": "默认", "size": 300, "display": "both",
+                "position": {"corner": "top-left", "marginX": 200, "marginY": 180}
+            }]"#,
+        );
+        let xdg = base.join("xdg");
+        let config_dir = xdg.join("dsh-glance");
+        std::fs::create_dir_all(&config_dir).expect("create config dir");
+        let config_path = config_dir.join("config.toml");
+        std::fs::write(&config_path, "[pet]\nenabled = true\nlayer = \"overlay\"\n")
+            .expect("write config");
+        let _env_user = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        let _env_xdg = EnvGuard::set("XDG_CONFIG_HOME", &xdg);
+        let mut config = Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        config.widget.done_toast_secs = 1;
+
+        let open_main_calls = std::rc::Rc::new(Cell::new(0u32));
+        let reconnect_calls = std::rc::Rc::new(Cell::new(0u32));
+        let submitted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let opened_sessions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let actions = crate::widget::Actions {
+            open_main: {
+                let calls = std::rc::Rc::clone(&open_main_calls);
+                std::rc::Rc::new(move || calls.set(calls.get() + 1))
+            },
+            reconnect: {
+                let calls = std::rc::Rc::clone(&reconnect_calls);
+                std::rc::Rc::new(move || calls.set(calls.get() + 1))
+            },
+            submit_prompt: {
+                let submitted = std::rc::Rc::clone(&submitted);
+                std::rc::Rc::new(move |prompt, paths| {
+                    submitted.borrow_mut().push((prompt, paths));
+                    Ok(())
+                })
+            },
+            open_session: {
+                let sessions = std::rc::Rc::clone(&opened_sessions);
+                std::rc::Rc::new(move |session_id| sessions.borrow_mut().push(session_id))
+            },
+        };
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create screenshot directory");
+
+        let world = super::PetWorld::try_start_with(app, &config, screen, actions)
+            .expect("PetWorld starts for menu test");
+        wait_until("menu pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        assert_eq!(
+            count_layers("dsh-glance-widget"),
+            0,
+            "pet mode no longer creates the floating badge"
+        );
+        let instance = world.find("main").expect("main instance");
+        // GTK 侧确认 install_file_drop 真的在命中区上挂了两个 DropTarget（FileList + uri-list）。
+        let controllers = instance.fixed.observe_controllers();
+        let drop_targets = (0..controllers.n_items())
+            .filter_map(|index| controllers.item(index))
+            .filter(|object| object.is::<gtk4::DropTarget>())
+            .count();
+        assert!(
+            drop_targets >= 2,
+            "install_file_drop should attach drop targets to the pet hit area, got {drop_targets}"
+        );
+
+        // ①b 右键菜单守卫：按压/拖拽中与松手 100ms 内不弹菜单（不注册 SimpleAction）。
+        let guard_center = body_center(
+            world.snapshot(Instant::now(), "main").unwrap().body_box,
+            300.0,
+        );
+        let guard_t = Instant::now();
+        world.pointer_down_at("main", guard_center, guard_t);
+        instance.popup_menu();
+        assert!(
+            instance
+                .window
+                .activate_action("pet-menu.item-0", None)
+                .is_err(),
+            "right-click menu must stay closed while the pointer is pressed"
+        );
+        world.pointer_up_at("main", guard_center, guard_t + Duration::from_millis(10));
+
+        // ① 菜单构建：原生子集按固定顺序出现，动作树包含待机/移动等子组。
+        let tree = world.menu_tree_for("main").expect("menu tree");
+        let labels = crate::pet::menu::top_level_labels(&tree);
+        assert_eq!(
+            labels,
+            [
+                "打开主窗口",
+                "快捷输入",
+                "立即重连",
+                "动作",
+                "睡觉",
+                "回到初始位置",
+                "重载配置",
+                "关于",
+                "退出"
+            ]
+        );
+        let turn_leaf = find_menu_leaf(&tree, "东张西望").expect("turn leaf in anim tree");
+        let seq_before = world.snapshot(Instant::now(), "main").unwrap().seq;
+        assert!(world.run_menu_leaf("main", &turn_leaf));
+        let played = world.snapshot(Instant::now(), "main").unwrap();
+        assert_eq!(played.anim, "东张西望");
+        assert!(played.once);
+        assert_eq!(played.seq, seq_before, "playOnce 不带 bumpSeq");
+        pump(Duration::from_millis(300));
+
+        // ② 关于：记录署名与许可文本。
+        let about_leaf = find_menu_leaf(&tree, "关于").expect("about leaf");
+        assert!(world.run_menu_leaf("main", &about_leaf));
+        let about = world.snapshot(Instant::now(), "main").unwrap();
+        let about_text = about.last_about.expect("about text recorded");
+        assert!(about_text.contains("https://github.com/PC2005-cloud/dsh-pet"));
+        assert!(about_text.contains("CC BY-NC-SA 4.0"));
+        assert!(about_text.contains("未随本程序分发"));
+
+        // ②b 回到初始位置：先拖动留下位置记录，再 home 清掉并回角落锚点。
+        let before_move = world.snapshot(Instant::now(), "main").unwrap();
+        let move_center = body_center(before_move.body_box, 300.0);
+        let t = Instant::now();
+        world.pointer_down_at("main", move_center, t);
+        world.pointer_move_at(
+            "main",
+            (move_center.0 + 25.0, move_center.1),
+            t + Duration::from_millis(10),
+        );
+        pump(Duration::from_millis(240));
+        pump(Duration::from_millis(320));
+        world.pointer_up_at(
+            "main",
+            (move_center.0 + 25.0, move_center.1),
+            Instant::now(),
+        );
+        let moved = world.snapshot(Instant::now(), "main").unwrap();
+        assert!(
+            moved.body_box.0 > before_move.body_box.0 + 5.0,
+            "drag should move the pet before home: {:?} -> {:?}",
+            before_move.body_box,
+            moved.body_box
+        );
+        let document: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&config_path).expect("read config"))
+                .expect("parse config");
+        assert!(document["pet"]["positions"]["main"]["x"].is_integer());
+        let home_leaf = find_menu_leaf(&tree, "回到初始位置").expect("home leaf");
+        assert!(world.run_menu_leaf("main", &home_leaf));
+        let home = world.snapshot(Instant::now(), "main").unwrap();
+        let expected_home = super::anchor_body(
+            300.0,
+            &super::PositionSpec {
+                corner: Corner::TopLeft,
+                margin_x: 200.0,
+                margin_y: 180.0,
+            },
+            screen,
+        );
+        assert!((home.body_box.0 - expected_home.0).abs() < 0.5);
+        assert!((home.body_box.1 - expected_home.1).abs() < 0.5);
+        let document: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&config_path).expect("read config"))
+                .expect("parse cleared config");
+        assert!(document["pet"].get("positions").is_none());
+        assert_eq!(document["pet"]["enabled"].as_bool(), Some(true));
+
+        // ③ 睡觉 / 起来与睡眠菜单闸门。
+        let sleep_leaf = find_menu_leaf(&tree, "睡觉").expect("sleep leaf");
+        assert!(world.run_menu_leaf("main", &sleep_leaf));
+        let sleeping = world.snapshot(Instant::now(), "main").unwrap();
+        assert_eq!(sleeping.sleep_phase, Some(super::sleep::SleepPhase::Start));
+        assert_eq!(sleeping.anim, "睡觉-开始");
+        assert!(sleeping.whisper.is_some());
+        wait_until_for(
+            "menu sleep advances to loop",
+            Duration::from_secs(20),
+            &mut || {
+                world
+                    .snapshot(Instant::now(), "main")
+                    .is_some_and(|snapshot| {
+                        snapshot.sleep_phase == Some(super::sleep::SleepPhase::Loop)
+                    })
+            },
+        );
+        let looped = world.snapshot(Instant::now(), "main").unwrap();
+        assert_eq!(looped.anim, "睡觉-循环");
+        let sleeping_tree = world.menu_tree_for("main").unwrap();
+        assert!(
+            crate::pet::menu::top_level_labels(&sleeping_tree).contains(&"起来".to_owned()),
+            "sleeping menu should show wake"
+        );
+        // 睡着时点播动画：被拒并弹拒绝台词，不改动画。
+        let refused_leaf = find_menu_leaf(&sleeping_tree, "东张西望").expect("turn leaf");
+        assert!(world.run_menu_leaf("main", &refused_leaf));
+        let refused = world.snapshot(Instant::now(), "main").unwrap();
+        assert_eq!(refused.anim, "睡觉-循环");
+        assert!(
+            refused
+                .whisper
+                .as_deref()
+                .is_some_and(|text| REFUSE_TEXTS.contains(&text)),
+            "refusal text was {:?}",
+            refused.whisper
+        );
+        let wake_leaf = find_menu_leaf(&sleeping_tree, "起来").expect("wake leaf");
+        assert!(world.run_menu_leaf("main", &wake_leaf));
+        let waking = world.snapshot(Instant::now(), "main").unwrap();
+        assert_eq!(waking.sleep_phase, Some(super::sleep::SleepPhase::End));
+        assert_eq!(waking.anim, "睡觉-起来");
+        wait_until_for(
+            "menu wake returns to random chain",
+            Duration::from_secs(20),
+            &mut || {
+                world
+                    .snapshot(Instant::now(), "main")
+                    .is_some_and(|snapshot| snapshot.sleep_phase.is_none())
+            },
+        );
+
+        // ④ 快捷输入：--toggle-prompt / 菜单入口 / 文件拖放都在 pet 模式可用。
+        let prompt_mapped = || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .any(|layer| layer["namespace"] == "dsh-glance-prompt")
+            })
+        };
+        // 走 main.rs 的 --toggle-prompt 命令分发：PET 是唯一宿主时由 PetWorld 开合面板。
+        crate::PET.with(|slot| *slot.borrow_mut() = Some(std::rc::Rc::clone(&world)));
+        crate::dispatch(app, crate::Command::TogglePrompt);
+        wait_until("pet prompt panel maps via --toggle-prompt", &prompt_mapped);
+        let prompt_layer = niri_json("layers")
+            .as_array()
+            .and_then(|layers| {
+                layers
+                    .iter()
+                    .find(|layer| layer["namespace"] == "dsh-glance-prompt")
+                    .cloned()
+            })
+            .expect("prompt layer");
+        assert_eq!(prompt_layer["keyboard_interactivity"], "OnDemand");
+        let prompt_shot = shots.join("pet-menu-prompt.png");
+        grab((0, 0), screen, &prompt_shot);
+        crate::dispatch(app, crate::Command::TogglePrompt);
+        crate::PET.with(|slot| *slot.borrow_mut() = None);
+        wait_until("pet prompt panel hides on toggle", || !prompt_mapped());
+
+        // 走真实右键菜单构建 + SimpleAction 激活（item-1 是「快捷输入」）。
+        instance.popup_menu();
+        instance
+            .window
+            .activate_action("pet-menu.item-1", None)
+            .expect("popup menu should register the prompt SimpleAction");
+        wait_until(
+            "pet prompt panel maps via popup SimpleAction",
+            &prompt_mapped,
+        );
+        if let Some(popover) = instance.menu_popup.borrow().as_ref() {
+            popover.popdown();
+        }
+        world.toggle_prompt();
+        wait_until("pet prompt panel hides again", || !prompt_mapped());
+
+        // 文件拖入：DropTarget 回调调用与 handle_file_drop 相同的入口。
+        let dropped_file = base.join("drop-me.txt");
+        std::fs::write(&dropped_file, "hello").expect("write drop file");
+        instance.handle_file_drop(vec![dropped_file.clone()]);
+        wait_until("pet prompt panel maps with dropped path", &prompt_mapped);
+        let host = world
+            .prompt_host_for_test()
+            .expect("prompt host was created");
+        assert!(
+            host.paths_for_test().contains(&dropped_file),
+            "dropped path should be attached to the prompt panel"
+        );
+        world.toggle_prompt();
+        wait_until("pet prompt panel hides after drop", || !prompt_mapped());
+
+        // ⑤ 提醒条：pet 模式仍出现，点击走 open_session，Done 按 done_toast_secs 自动隐藏。
+        let toast_mapped = || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers.iter().any(|layer| {
+                    layer["namespace"] == "dsh-glance-toast"
+                        && layer["keyboard_interactivity"] == "None"
+                })
+            })
+        };
+        world.on_session_event(&SessionEvent::NeedsInput {
+            session_id: "s-pet-toast".to_owned(),
+            title: Some("修个 bug".to_owned()),
+            summary: "用哪个方案？".to_owned(),
+        });
+        wait_until("pet toast maps", &toast_mapped);
+        let toast_shot = shots.join("pet-menu-toast.png");
+        grab((0, 0), screen, &toast_shot);
+        let toast_host = world.ensure_toast_host();
+        toast_host.activate_for_test();
+        assert_eq!(
+            opened_sessions.borrow().as_slice(),
+            ["s-pet-toast".to_owned()],
+            "toast click opens the session via shared actions"
+        );
+        world.on_session_event(&SessionEvent::Removed {
+            session_id: "s-pet-toast".to_owned(),
+        });
+        wait_until("pet toast hides when session removed", || !toast_mapped());
+
+        world.on_session_event(&SessionEvent::Done {
+            session_id: "s-pet-done".to_owned(),
+            title: Some("完成了".to_owned()),
+        });
+        wait_until("pet done toast maps", &toast_mapped);
+        wait_until_for(
+            "pet done toast fades by itself",
+            Duration::from_secs(5),
+            &mut || !toast_mapped(),
+        );
+
+        drop(instance);
+        drop(world);
+        wait_until("menu pet layer disappears", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        assert!(
+            crate::test_ui::webkit_processes().is_empty(),
+            "pet mode never starts WebKit"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

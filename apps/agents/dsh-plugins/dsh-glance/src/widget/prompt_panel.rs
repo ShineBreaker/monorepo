@@ -47,18 +47,17 @@ fn key_action(key: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> KeyAction 
     }
 }
 
-/// 相对悬浮徽章算面板左上角：优先放在徽章下方，放不下就翻到上方；
+/// 相对任意锚点矩形 `(x, y, w, h)` 算面板左上角：优先放在锚点下方，放不下就翻到上方；
 /// 水平居中并钳制在屏幕内。
-pub(super) fn place(
-    badge: (i32, i32),
-    badge_size: i32,
+pub(super) fn place_rect(
+    anchor: (i32, i32, i32, i32),
     screen: (i32, i32),
     panel: (i32, i32),
 ) -> (i32, i32) {
     let max_x = (screen.0 - panel.0).max(0);
-    let x = (badge.0 + badge_size / 2 - panel.0 / 2).clamp(0, max_x);
-    let below = badge.1 + badge_size + GAP;
-    let above = badge.1 - GAP - panel.1;
+    let x = (anchor.0 + anchor.2 / 2 - panel.0 / 2).clamp(0, max_x);
+    let below = anchor.1 + anchor.3 + GAP;
+    let above = anchor.1 - GAP - panel.1;
     let y = if below + panel.1 <= screen.1 {
         below
     } else if above >= 0 {
@@ -68,6 +67,116 @@ pub(super) fn place(
     };
     let max_y = (screen.1 - panel.1).max(0);
     (x, y.clamp(0, max_y))
+}
+
+/// 相对悬浮徽章算面板左上角（徽章是正方形锚点）。
+#[cfg(test)]
+pub(super) fn place(
+    badge: (i32, i32),
+    badge_size: i32,
+    screen: (i32, i32),
+    panel: (i32, i32),
+) -> (i32, i32) {
+    place_rect((badge.0, badge.1, badge_size, badge_size), screen, panel)
+}
+
+/// 主显示器逻辑尺寸；面板定位在无合成器额外信息时用。
+pub(super) fn display_screen_size() -> (i32, i32) {
+    gtk4::gdk::Display::default()
+        .and_then(|display| {
+            display
+                .monitors()
+                .item(0)
+                .and_downcast::<gtk4::gdk::Monitor>()
+        })
+        .map(|monitor| monitor.geometry())
+        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
+}
+
+/// 共享快捷输入面板宿主：徽章与桌宠共用同一套面板生命周期与定位逻辑。
+pub(crate) struct PromptHost {
+    application: gtk4::Application,
+    actions: Actions,
+    panel: RefCell<Option<Rc<PromptPanel>>>,
+    anchor: Rc<dyn Fn() -> (i32, i32, i32, i32)>,
+}
+
+impl PromptHost {
+    pub(crate) fn new(
+        application: &gtk4::Application,
+        actions: Actions,
+        anchor: Rc<dyn Fn() -> (i32, i32, i32, i32)>,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            application: application.clone(),
+            actions,
+            panel: RefCell::new(None),
+            anchor,
+        })
+    }
+
+    fn panel(&self) -> Rc<PromptPanel> {
+        if let Some(panel) = self.panel.borrow().as_ref() {
+            return Rc::clone(panel);
+        }
+        let panel = PromptPanel::new(&self.application, self.actions.clone());
+        *self.panel.borrow_mut() = Some(Rc::clone(&panel));
+        panel
+    }
+
+    fn show_prompt(&self, panel: &PromptPanel) {
+        let at = place_rect((self.anchor)(), display_screen_size(), SIZE);
+        panel.show_at(at);
+    }
+
+    /// 展开/收起快捷输入面板（左键短按、`--toggle-prompt` 与菜单入口共用）。
+    pub(crate) fn toggle(self: &Rc<Self>) {
+        let panel = self.panel();
+        if panel.is_visible() {
+            panel.hide();
+        } else {
+            self.show_prompt(&panel);
+        }
+    }
+
+    /// 拖入文件或从路径入口打开面板并附上文件路径。
+    pub(crate) fn show_with_paths(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        let panel = self.panel();
+        panel.add_paths(paths);
+        self.show_prompt(&panel);
+    }
+
+    /// 连接桥回执：快捷提示词已发出并建好会话。面板清空输入并收起。
+    pub(crate) fn on_prompt_submitted(&self) {
+        if let Some(panel) = self.panel.borrow().as_ref() {
+            let panel = Rc::clone(panel);
+            panel.succeeded();
+        }
+    }
+
+    /// 连接桥回执：快捷提示词没发出去。保留输入并显示原因；面板收起时重新展开。
+    pub(crate) fn on_prompt_failed(&self, reason: &str) {
+        let Some(panel) = self.panel.borrow().as_ref().cloned() else {
+            return;
+        };
+        panel.failed(reason);
+        if !panel.is_visible() {
+            self.show_prompt(&panel);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn panel_for_test(&self) -> Option<Rc<PromptPanel>> {
+        self.panel.borrow().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn paths_for_test(&self) -> Vec<PathBuf> {
+        self.panel
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |panel| panel.paths.borrow().clone())
+    }
 }
 
 /// 把新路径并进已有列表，重复的不要。

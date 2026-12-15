@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::fmt;
@@ -88,7 +89,7 @@ pub struct WidgetConfig {
     pub done_toast_secs: u64,
 }
 
-/// 原生桌宠（dsh-pet 素材）的配置；M9.1 三个字段都只在启动时生效。
+/// 原生桌宠（dsh-pet 素材）的配置；前三个字段只在启动时生效，positions 是运行时写回的位置。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PetConfig {
@@ -97,6 +98,16 @@ pub struct PetConfig {
     pub assets_dir: String,
     /// layer-shell 层：`overlay` 或 `top`。
     pub layer: String,
+    /// `[pet.positions.<id>]`：body 画布左上角相对主输出的逻辑像素。
+    pub positions: BTreeMap<String, PetPosition>,
+}
+
+/// 单个桌宠实例的持久化位置（body 画布左上角逻辑像素）。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct PetPosition {
+    pub x: i32,
+    pub y: i32,
 }
 
 impl Default for DshConfig {
@@ -135,6 +146,7 @@ impl Default for PetConfig {
             enabled: true,
             assets_dir: String::new(),
             layer: "overlay".to_owned(),
+            positions: BTreeMap::new(),
         }
     }
 }
@@ -382,6 +394,16 @@ impl Config {
                 ),
             });
         }
+        for (pet_id, position) in &self.pet.positions {
+            if !crate::pet::config::is_valid_pet_id(pet_id) {
+                return Err(ConfigError::OutOfRange {
+                    field: "pet.positions",
+                    message: format!("pet id {pet_id:?} is not a valid pet id"),
+                });
+            }
+            check_range("pet.positions", position.x, -32768, 32768)?;
+            check_range("pet.positions", position.y, -32768, 32768)?;
+        }
         Ok(())
     }
 }
@@ -420,18 +442,32 @@ fn expand_home(path: PathBuf, home_directory: Option<PathBuf>) -> PathBuf {
     path
 }
 
+fn read_or_default_document(path: &Path) -> Result<toml::Value, ConfigError> {
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(toml::from_str(&contents)?)
+}
+
+fn write_document(path: &Path, document: &toml::Value) -> Result<(), ConfigError> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let contents = toml::to_string_pretty(document)?;
+    write_atomically(path, contents.as_bytes())
+}
+
 pub fn save_widget_position(
     path: impl AsRef<Path>,
     pos_x: i32,
     pos_y: i32,
 ) -> Result<(), ConfigError> {
     let path = path.as_ref();
-    let contents = match fs::read_to_string(path) {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => DEFAULT_CONFIG.to_owned(),
-        Err(error) => return Err(error.into()),
-    };
-    let mut document: toml::Value = toml::from_str(&contents)?;
+    let mut document = read_or_default_document(path)?;
     let root = document
         .as_table_mut()
         .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
@@ -443,14 +479,87 @@ pub fn save_widget_position(
         .ok_or(ConfigError::InvalidDocument("widget must be a table"))?;
     widget.insert("pos_x".to_owned(), toml::Value::Integer(i64::from(pos_x)));
     widget.insert("pos_y".to_owned(), toml::Value::Integer(i64::from(pos_y)));
+    write_document(path, &document)
+}
 
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
+fn validate_pet_position(pet_id: &str, x: i32, y: i32) -> Result<(), ConfigError> {
+    if !crate::pet::config::is_valid_pet_id(pet_id) {
+        return Err(ConfigError::OutOfRange {
+            field: "pet.positions",
+            message: format!("pet id {pet_id:?} is not a valid pet id"),
+        });
+    }
+    check_range("pet.positions", x, -32768, 32768)?;
+    check_range("pet.positions", y, -32768, 32768)?;
+    Ok(())
+}
+
+/// 把某个桌宠的 body 位置写进 `[pet.positions.<id>]`，保留其它表/键/未知表。
+pub fn save_pet_position(
+    path: impl AsRef<Path>,
+    pet_id: &str,
+    x: i32,
+    y: i32,
+) -> Result<(), ConfigError> {
+    validate_pet_position(pet_id, x, y)?;
+    let path = path.as_ref();
+    let mut document = read_or_default_document(path)?;
+    let root = document
+        .as_table_mut()
+        .ok_or(ConfigError::InvalidDocument("top level must be a table"))?;
+    let pet = root
+        .entry("pet")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+    let pet_table = pet
+        .as_table_mut()
+        .ok_or(ConfigError::InvalidDocument("pet must be a table"))?;
+    let positions = pet_table
+        .entry("positions")
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+    let positions_table = positions
+        .as_table_mut()
+        .ok_or(ConfigError::InvalidDocument(
+            "pet.positions must be a table",
+        ))?;
+    let entry = positions_table
+        .entry(pet_id.to_owned())
+        .or_insert_with(|| toml::Value::Table(toml::map::Map::new()));
+    let entry = entry.as_table_mut().ok_or(ConfigError::InvalidDocument(
+        "pet.positions.<id> must be a table",
+    ))?;
+    entry.insert("x".to_owned(), toml::Value::Integer(i64::from(x)));
+    entry.insert("y".to_owned(), toml::Value::Integer(i64::from(y)));
+    write_document(path, &document)
+}
+
+/// 移除某个桌宠的位置表项，保留 `[pet.positions]` 下的其它项与其它表/键。
+/// 文件不存在时什么也不做。
+pub fn clear_pet_position(path: impl AsRef<Path>, pet_id: &str) -> Result<(), ConfigError> {
+    if !crate::pet::config::is_valid_pet_id(pet_id) {
+        return Err(ConfigError::OutOfRange {
+            field: "pet.positions",
+            message: format!("pet id {pet_id:?} is not a valid pet id"),
+        });
+    }
+    let path = path.as_ref();
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut document: toml::Value = toml::from_str(&contents)?;
+    let Some(root) = document.as_table_mut() else {
+        return Err(ConfigError::InvalidDocument("top level must be a table"));
+    };
+    if let Some(pet) = root.get_mut("pet").and_then(toml::Value::as_table_mut) {
+        if let Some(positions) = pet.get_mut("positions").and_then(toml::Value::as_table_mut) {
+            positions.remove(pet_id);
+            if positions.is_empty() {
+                pet.remove("positions");
+            }
         }
     }
-    let contents = toml::to_string_pretty(&document)?;
-    write_atomically(path, contents.as_bytes())
+    write_document(path, &document)
 }
 
 /// 同目录下写 0600 的唯一临时文件再 rename 覆盖：读取方（以及目录监视器）看到的永远是完整文件。
@@ -494,7 +603,7 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{save_widget_position, Config, ConfigError};
+    use super::{clear_pet_position, save_pet_position, save_widget_position, Config, ConfigError};
     use std::collections::HashMap;
     use std::error::Error;
     use std::fs;
@@ -940,5 +1049,168 @@ mod tests {
                 "pet.assets_dir",
             );
         }
+    }
+    #[test]
+    fn pet_positions_parse_and_validate_ids_and_ranges() {
+        let config = load_document("").expect("default config");
+        assert!(config.pet.positions.is_empty());
+
+        let config = load_document(
+            "[pet.positions.main]\nx = 100\ny = 200\n\n[pet.positions.\"蓝毛小女仆\"]\nx = -24\ny = 5\n",
+        )
+        .expect("valid positions");
+        assert_eq!(config.pet.positions["main"].x, 100);
+        assert_eq!(config.pet.positions["main"].y, 200);
+        assert_eq!(config.pet.positions["蓝毛小女仆"].x, -24);
+        assert_eq!(config.pet.positions["蓝毛小女仆"].y, 5);
+
+        for id in ["a/b", ".", "..", ""] {
+            let contents = format!("[pet.positions.{id:?}]\nx = 1\ny = 2\n");
+            assert_out_of_range(&contents, "pet.positions");
+        }
+        assert_out_of_range("[pet.positions.main]\nx = 32769\ny = 0\n", "pet.positions");
+        assert_out_of_range("[pet.positions.main]\nx = 0\ny = -32769\n", "pet.positions");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_pet_position_preserves_other_tables_keys_and_siblings() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_file();
+        let parent = path
+            .parent()
+            .expect("temporary config parent")
+            .to_path_buf();
+        fs::create_dir_all(&parent).expect("create temporary config directory");
+        fs::write(
+            &path,
+            "# 注释\n[dsh]\nurl = \"http://127.0.0.1:3080\"\ncustom = \"keep\"\n\n\
+             [widget]\npos_x = 5\nhandwritten = true\n\n\
+             [pet]\nlayer = \"top\"\nhandwritten = 9\n\n\
+             [pet.positions.other]\nx = 1\ny = 2\n\n\
+             [pet.positions.\"蓝毛小女仆\"]\nx = 0\ny = 0\nhair = \"blue\"\nnote = \"keep me\"\n\n\
+             [pet.positions.\"a.b\"]\nx = 3\ny = 4\n\n\
+             [extra]\nfoo = 7\n",
+        )
+        .expect("write fixture config");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
+            .expect("make readable by others");
+
+        save_pet_position(&path, "蓝毛小女仆", 321, -45).expect("save pet position");
+        let mode = fs::metadata(&path).expect("stat").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let names: Vec<String> = fs::read_dir(&parent)
+            .expect("read dir")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(names, vec!["config.toml".to_owned()]);
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read config")).expect("parse");
+        assert_eq!(document["dsh"]["custom"].as_str(), Some("keep"));
+        assert_eq!(document["widget"]["handwritten"].as_bool(), Some(true));
+        assert_eq!(document["widget"]["pos_x"].as_integer(), Some(5));
+        assert_eq!(document["pet"]["layer"].as_str(), Some("top"));
+        assert_eq!(document["pet"]["handwritten"].as_integer(), Some(9));
+        assert_eq!(document["extra"]["foo"].as_integer(), Some(7));
+        assert_eq!(
+            document["pet"]["positions"]["other"]["x"].as_integer(),
+            Some(1)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["a.b"]["y"].as_integer(),
+            Some(4)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["蓝毛小女仆"]["x"].as_integer(),
+            Some(321)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["蓝毛小女仆"]["y"].as_integer(),
+            Some(-45)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["蓝毛小女仆"]["hair"].as_str(),
+            Some("blue"),
+            "target position table's extra keys must be preserved"
+        );
+        assert_eq!(
+            document["pet"]["positions"]["蓝毛小女仆"]["note"].as_str(),
+            Some("keep me")
+        );
+        // 往返一致，带点/中文键自动加引号。
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("reload");
+        assert_eq!(config.pet.positions["蓝毛小女仆"].x, 321);
+        assert_eq!(config.pet.positions["蓝毛小女仆"].y, -45);
+
+        // clear 只删目标项，保留其余位置与其它键；清空后不残留空 positions 表。
+        clear_pet_position(&path, "蓝毛小女仆").expect("clear pet position");
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("reload after clear");
+        assert!(!config.pet.positions.contains_key("蓝毛小女仆"));
+        assert!(config.pet.positions.contains_key("other"));
+        assert!(config.pet.positions.contains_key("a.b"));
+        let text = fs::read_to_string(&path).expect("read after clear");
+        assert!(!text.contains("蓝毛小女仆"));
+        assert!(!text.contains("hair"));
+        clear_pet_position(&path, "other").expect("clear other");
+        clear_pet_position(&path, "a.b").expect("clear dotted");
+        let text = fs::read_to_string(&path).expect("read after clearing all");
+        assert!(!text.contains("positions"));
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("reload all cleared");
+        assert!(config.pet.positions.is_empty());
+        assert_eq!(config.pet.layer, "top");
+        fs::remove_dir_all(&parent).expect("remove temporary config");
+    }
+
+    #[test]
+    fn save_and_clear_pet_position_validate_ids_and_handle_missing_files() {
+        let path = temp_file();
+        let parent = path
+            .parent()
+            .expect("temporary config parent")
+            .to_path_buf();
+        // 缺失文件保存会补默认值并创建文件；clear 不创建文件。
+        clear_pet_position(&path, "main").expect("clear missing file is a no-op");
+        assert!(!path.exists());
+        save_pet_position(&path, "main", 12, 34).expect("create config on first save");
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read created config"))
+                .expect("parse created config");
+        assert_eq!(document["widget"]["size"].as_integer(), Some(52));
+        assert_eq!(
+            document["pet"]["positions"]["main"]["x"].as_integer(),
+            Some(12)
+        );
+        assert_eq!(
+            document["pet"]["positions"]["main"]["y"].as_integer(),
+            Some(34)
+        );
+
+        for invalid in ["", ".", "..", "a/b", "a\\b", "a:b", "a\nb"] {
+            match save_pet_position(&path, invalid, 1, 2) {
+                Err(ConfigError::OutOfRange { field, .. }) => assert_eq!(field, "pet.positions"),
+                other => panic!("expected invalid id {invalid:?} rejected, got {other:?}"),
+            }
+            assert!(matches!(
+                clear_pet_position(&path, invalid),
+                Err(ConfigError::OutOfRange {
+                    field: "pet.positions",
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            save_pet_position(&path, "main", 40000, 0),
+            Err(ConfigError::OutOfRange {
+                field: "pet.positions",
+                ..
+            })
+        ));
+        fs::remove_dir_all(&parent).expect("remove temporary config");
     }
 }

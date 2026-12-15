@@ -85,20 +85,141 @@ fn non_empty(text: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
-/// 提醒条紧挨徽章：优先在上方，放不下就翻到下方；水平以徽章居中并钳制在屏幕内。
+/// 提醒条紧挨任意锚点矩形 `(x, y, w, h)`：优先在上方，放不下就翻到下方；
+/// 水平以锚点居中并钳制在屏幕内。
+pub(super) fn place_rect(
+    anchor: (i32, i32, i32, i32),
+    screen: (i32, i32),
+    toast: (i32, i32),
+) -> (i32, i32) {
+    let max_x = (screen.0 - toast.0).max(0);
+    let x = (anchor.0 + anchor.2 / 2 - toast.0 / 2).clamp(0, max_x);
+    let above = anchor.1 - GAP - toast.1;
+    let below = anchor.1 + anchor.3 + GAP;
+    let y = if above >= 0 { above } else { below };
+    let max_y = (screen.1 - toast.1).max(0);
+    (x, y.clamp(0, max_y))
+}
+
+/// 提醒条紧挨徽章（正方形锚点）。
+#[cfg(test)]
 pub(super) fn place(
     badge: (i32, i32),
     badge_size: i32,
     screen: (i32, i32),
     toast: (i32, i32),
 ) -> (i32, i32) {
-    let max_x = (screen.0 - toast.0).max(0);
-    let x = (badge.0 + badge_size / 2 - toast.0 / 2).clamp(0, max_x);
-    let above = badge.1 - GAP - toast.1;
-    let below = badge.1 + badge_size + GAP;
-    let y = if above >= 0 { above } else { below };
-    let max_y = (screen.1 - toast.1).max(0);
-    (x, y.clamp(0, max_y))
+    place_rect((badge.0, badge.1, badge_size, badge_size), screen, toast)
+}
+
+/// 主显示器逻辑尺寸；提醒条定位用。
+pub(super) fn display_screen_size() -> (i32, i32) {
+    gtk4::gdk::Display::default()
+        .and_then(|display| {
+            display
+                .monitors()
+                .item(0)
+                .and_downcast::<gtk4::gdk::Monitor>()
+        })
+        .map(|monitor| monitor.geometry())
+        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
+}
+
+/// 共享会话提醒条宿主：徽章与桌宠共用单例提醒条与队列逻辑。
+pub(crate) struct ToastHost {
+    application: gtk4::Application,
+    actions: Actions,
+    anchor: Rc<dyn Fn() -> (i32, i32, i32, i32)>,
+    toast: RefCell<Option<Rc<Toast>>>,
+}
+
+impl ToastHost {
+    pub(crate) fn new(
+        application: &gtk4::Application,
+        actions: Actions,
+        anchor: Rc<dyn Fn() -> (i32, i32, i32, i32)>,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            application: application.clone(),
+            actions,
+            anchor,
+            toast: RefCell::new(None),
+        })
+    }
+
+    fn toast(&self) -> Rc<Toast> {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            return Rc::clone(toast);
+        }
+        let toast = Toast::new(&self.application, self.actions.clone());
+        *self.toast.borrow_mut() = Some(Rc::clone(&toast));
+        toast
+    }
+
+    fn show_toast(&self, notice: &Notice) {
+        let toast = self.toast();
+        let at = place_rect((self.anchor)(), display_screen_size(), SIZE);
+        toast.show(notice, at);
+    }
+
+    /// 会话事件驱动：收走同会话旧提醒并按事件弹新提醒（完成按配置自动隐藏）。
+    pub(crate) fn on_session_event(self: &Rc<Self>, event: &SessionEvent, done_toast_secs: u64) {
+        if let SessionEvent::Removed { session_id } = event {
+            self.dismiss(session_id);
+            return;
+        }
+        if matches!(
+            event,
+            SessionEvent::Working { .. } | SessionEvent::Done { .. }
+        ) {
+            self.dismiss(event.session_id());
+        }
+        if let Some(notice) = notice(event, done_toast_secs) {
+            self.show_toast(&notice);
+        }
+    }
+
+    /// 去掉某个会话的粘滞提醒；正显示着它时换成下一条或收起。
+    pub(crate) fn dismiss(&self, session_id: &str) {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            let toast = Rc::clone(toast);
+            toast.dismiss(session_id);
+        }
+    }
+
+    /// 桥重连：清空旧会话提醒。
+    pub(crate) fn on_connected(&self) {
+        self.hide();
+    }
+
+    /// 收起提醒条并清空队列。
+    pub(crate) fn hide(&self) {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            let toast = Rc::clone(toast);
+            toast.dismiss_all();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn toast_for_test(&self) -> Option<Rc<Toast>> {
+        self.toast.borrow().clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn shown_session(&self) -> Option<String> {
+        self.toast
+            .borrow()
+            .as_ref()
+            .and_then(|toast| toast.shown_session())
+    }
+
+    /// 真机测试：走与点击正文相同的 open_session 路径（记录回调参数）。
+    #[cfg(test)]
+    pub(crate) fn activate_for_test(&self) {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            toast.open_session();
+        }
+    }
 }
 
 /// 一枚提醒条窗口。悬浮窗持有强引用；窗口里的回调只拿弱引用。
