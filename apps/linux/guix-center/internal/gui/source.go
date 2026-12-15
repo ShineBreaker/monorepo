@@ -1163,7 +1163,7 @@ func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines})
+		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines, Tree: j.Tree})
 	}
 	return out
 }

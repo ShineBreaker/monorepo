@@ -49,6 +49,11 @@ type Shell struct {
 	job              *ui.Signal[*JobLine]
 	jobOpen          *ui.Signal[bool]
 	jobDismissedID   *ui.Signal[string] // 用户手动隐藏的已完成作业 ID
+	jobTab           *ui.Signal[string] // 作业面板标签：tree（构建树）或 log（日志）
+	treeRev          *ui.Signal[int]    // 构建树折叠/选中状态的版本号
+	treeOverrides    map[string]bool    // 构建树节点的显式展开/折叠覆盖
+	treeSel          string             // 构建树选中的节点
+	treeJobID        string             // 构建树快照属于哪个作业
 	logs             *logView           // 作业面板的日志视图，见 textview.go
 	config           configState
 	peek             peekState
@@ -197,6 +202,8 @@ func New(src Source) *Shell {
 		job:              ui.NewSignal[*JobLine](nil),
 		jobOpen:          ui.NewSignal(true),
 		jobDismissedID:   ui.NewSignal(""),
+		jobTab:           ui.NewSignal(""),
+		treeRev:          ui.NewSignal(0),
 		eventErr:         ui.NewSignal(""),
 		gitInitDismissed: ui.NewSignal(false),
 		gitInitOpen:      ui.NewSignal(false),
@@ -773,6 +780,13 @@ func (s *Shell) OnEvent(e app.Event) {
 	}
 	if e.Kind == app.JobLines && s.jobDismissedID.Peek() != "" {
 		s.jobDismissedID.Set("")
+	}
+	if e.Kind == app.JobTree && e.ID != "" && e.ID != s.treeJobID {
+		// 新作业的树：折叠与选中状态从零开始。
+		s.treeJobID = e.ID
+		s.treeOverrides = map[string]bool{}
+		s.treeSel = ""
+		s.jobTab.Set("tree")
 	}
 	if e.Kind == app.FilesReady && s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {
 		path := s.config.codePath

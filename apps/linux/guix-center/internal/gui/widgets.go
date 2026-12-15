@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -714,6 +715,7 @@ func (s *Shell) jobPanel() {
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				_ = s.job.Get()
+				_ = s.jobTab.Get()
 				job := s.currentJob()
 				if job == nil {
 					return
@@ -731,6 +733,19 @@ func (s *Shell) jobPanel() {
 				ui.Text(job.Title).Style(style.FontWeight(style.Bold))
 				if job.Detail != "" {
 					ui.Text(job.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				}
+				if job.Tree != nil {
+					for _, tab := range []struct{ key, label string }{{"tree", "构建树"}, {"log", "日志"}} {
+						selected := s.jobTab.Peek() == tab.key || (s.jobTab.Peek() == "" && tab.key == "tree")
+						var btn ui.Element
+						if selected {
+							btn = tonalButton(tab.label)
+						} else {
+							btn = textButton(tab.label)
+						}
+						key := tab.key
+						btn.OnClick(func() { s.jobTab.Set(key) })
+					}
 				}
 				ui.Row().Style(style.Grow(1))
 				if job.State == "running" && canCancel {
@@ -759,9 +774,28 @@ func (s *Shell) jobPanel() {
 			})
 		})
 		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
-			ui.Box().Style(style.Width(style.Fill), style.Height(220), style.NoShrink(true), style.Padding(0, pagePadding, 12, pagePadding), expandMotion()).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, pagePadding, 12, pagePadding), expandMotion(),
+				style.Dynamic(func() style.Attr {
+					_ = s.srcRev.Get()
+					_ = s.job.Get()
+					_ = s.jobTab.Get()
+					if j := s.currentJob(); j != nil && j.Tree != nil && s.jobTab.Peek() != "log" {
+						return style.Height(280)
+					}
+					return style.Height(220)
+				}),
+			).Children(func() {
 				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(wellRadius), style.Background(fillWell), style.Padding(6, 10)).Children(func() {
-					s.viewLog()
+					ui.Dynamic(func() {
+						_ = s.srcRev.Get()
+						_ = s.job.Get()
+						_ = s.jobTab.Get()
+						if j := s.currentJob(); j != nil && j.Tree != nil && s.jobTab.Peek() != "log" {
+							s.jobTreeView()
+							return
+						}
+						s.viewLog()
+					})
 				})
 			})
 		})
@@ -805,6 +839,7 @@ type JobLine struct {
 	State  string
 	Detail string
 	Lines  []string
+	Tree   *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
 }
 
 // prefRow 是偏好行的实体容器：确定高度、左右内边距与底部分隔线，
