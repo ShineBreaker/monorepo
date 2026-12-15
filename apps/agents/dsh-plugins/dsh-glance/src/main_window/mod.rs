@@ -661,41 +661,12 @@ fn style(config: &MainWindowConfig) -> String {
     )
 }
 
-/// 把系统偏好绑到自己的样式表上。GTK 4.20 起每张样式表有自己的明暗属性，媒体查询只认它；GTK 只把
-/// 系统偏好绑到主题样式表和用户的 gtk.css 上，应用自己的样式表得自己绑，否则样式表里的
-/// `prefers-color-scheme: dark` 永远不成立。更早的 GTK 没有这个属性，媒体查询直接跟随
-/// `gtk-application-prefer-dark-theme`，不用绑。返回绑上没有。
-fn follow_system_color_scheme(provider: &gtk4::CssProvider) -> bool {
-    let Some(settings) = gtk4::Settings::default() else {
-        return false;
-    };
-    if provider.find_property("prefers-color-scheme").is_none() {
-        return false;
-    }
-    settings
-        .bind_property(
-            "gtk-interface-color-scheme",
-            provider,
-            "prefers-color-scheme",
-        )
-        .flags(glib::BindingFlags::SYNC_CREATE)
-        .build();
-    true
-}
-
 fn install_style(config: &MainWindowConfig) {
     static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     ONCE.get_or_init(|| {
         let provider = gtk4::CssProvider::new();
         provider.load_from_string(&style(config));
-        gtk4::style_context_add_provider_for_display(
-            &gdk::Display::default().expect("the display is open"),
-            &provider,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-        if !follow_system_color_scheme(&provider) {
-            log::info!("main window style: the color scheme follows the theme variant");
-        }
+        crate::style::install(&provider, "main window style");
     });
 }
 
@@ -729,6 +700,7 @@ mod tests {
         ZOOM_LIMITS,
     };
     use crate::config::Config;
+    use crate::test_ui::webkit_processes;
     use gtk4::gdk;
     use gtk4::prelude::*;
     use std::rc::Rc;
@@ -1273,48 +1245,6 @@ mod tests {
         }
     }
 
-    /// 系统的明暗偏好。GTK 4.20 起的属性，gtk-rs 0.10 的 feature 没开到这里，只能按名字读写。
-    const COLOR_SCHEME: &str = "gtk-interface-color-scheme";
-
-    /// GTK 的明暗只在这一个测试里改；离开作用域时改回去。
-    struct RestoreTheme {
-        theme: Option<glib::GString>,
-        prefer_dark: bool,
-        scheme: glib::Value,
-    }
-
-    impl RestoreTheme {
-        fn light() -> Self {
-            let settings = gtk4::Settings::default().expect("the display is open");
-            settings
-                .find_property(COLOR_SCHEME)
-                .expect("this check needs GTK 4.20 or newer");
-            let scheme = settings.property_value(COLOR_SCHEME);
-            let light = glib::EnumClass::with_type(scheme.type_())
-                .and_then(|class| class.to_value_by_nick("light"))
-                .expect("the color scheme has a light value");
-            let previous = Self {
-                theme: settings.gtk_theme_name(),
-                prefer_dark: settings.is_gtk_application_prefer_dark_theme(),
-                scheme,
-            };
-            // 三处都要改：样式表的媒体查询看系统偏好，主题变体和 WebKit 的页面看另两处。
-            settings.set_property(COLOR_SCHEME, &light);
-            settings.set_gtk_application_prefer_dark_theme(false);
-            settings.set_gtk_theme_name(Some("Default:light"));
-            previous
-        }
-    }
-
-    impl Drop for RestoreTheme {
-        fn drop(&mut self) {
-            let settings = gtk4::Settings::default().expect("the display is open");
-            settings.set_gtk_theme_name(self.theme.as_deref());
-            settings.set_gtk_application_prefer_dark_theme(self.prefer_dark);
-            settings.set_property(COLOR_SCHEME, &self.scheme);
-        }
-    }
-
     fn niri_json(query: &str) -> serde_json::Value {
         let output = std::process::Command::new("niri")
             .args(["msg", "--json", query])
@@ -1441,47 +1371,6 @@ mod tests {
             &format!("the DSH WebUI finishes booting {attempt}"),
             || page_booted(main),
         );
-    }
-
-    /// `/proc/<pid>/stat` 形如 `pid (comm) state ppid …`，comm 里可能有空格和括号。
-    fn split_stat(stat: &str) -> (&str, &str) {
-        let open = stat.find('(').unwrap_or(0);
-        let close = stat.rfind(')').unwrap_or(stat.len());
-        let comm = &stat[open + 1..close];
-        let ppid = stat[close + 1..].split_whitespace().nth(1).unwrap_or("");
-        (comm, ppid)
-    }
-
-    /// 本进程的后代里由 WebKit 拉起的辅助进程。页面进程可能隔着 WebKit 沙箱（bwrap）那一层，
-    /// 所以顺着进程树找，而不是只看直接子进程。
-    fn webkit_processes() -> Vec<(u32, String)> {
-        let me = std::process::id();
-        let table: Vec<(u32, u32, String)> = std::fs::read_dir("/proc")
-            .map(|entries| {
-                entries
-                    .flat_map(|entry| entry.ok())
-                    .filter_map(|entry| {
-                        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-                        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
-                        let (comm, ppid) = split_stat(&stat);
-                        Some((pid, ppid.parse().ok()?, comm.to_owned()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut family = vec![me];
-        while let Some(found) = table
-            .iter()
-            .find(|(pid, ppid, _)| family.contains(ppid) && !family.contains(pid))
-        {
-            family.push(found.0);
-        }
-        table
-            .into_iter()
-            .filter(|(pid, _, _)| family.contains(pid))
-            .filter(|(_, _, comm)| comm.starts_with("WebKit"))
-            .map(|(pid, _, comm)| (pid, comm))
-            .collect()
     }
 
     /// 一个进程的常驻内存（MiB），匿名页与文件页分开：前者是它自己分配的，后者是映射进来的
@@ -1957,7 +1846,7 @@ mod tests {
                 webkit_processes().is_empty(),
                 "an earlier test left WebKit processes behind"
             );
-            let _theme = RestoreTheme::light();
+            let _theme = crate::test_ui::RestoreTheme::light();
 
             let app = crate::test_ui::registered_application(APP_ID).expect("a D-Bus session bus");
             let mut config = Config::default();

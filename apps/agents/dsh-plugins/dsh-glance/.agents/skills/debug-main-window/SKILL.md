@@ -1,6 +1,6 @@
 ---
 name: debug-main-window
-description: dsh-glance 主窗口、连接桥与 WebKit 的排查手册。窗口不出来、空白、不刷新、WebKit 进程不退、dsh web 连不上时用：调试开关、--status 判读、隔离实例、GTK 4.22 渲染模型、gdb 探针、合成器截图。
+description: dsh-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排查手册。窗口不出来、空白、不刷新、WebKit 进程不退、dsh web 连不上、悬浮窗看不见/拖不动/样子不对时用：调试开关、--status 判读、隔离实例、GTK 4.22 渲染模型、gdb 探针、合成器截图。
 ---
 
 # dsh-glance 主窗口调试
@@ -45,6 +45,9 @@ target/release/dsh-glance --quit
 | `bridge: Failed(..)` | 5 次重试都失败了 | 端口有没有人监听；`dsh web` 是否在运行 |
 | `idle=true` | 窗口关着，空闲计时器在走 | 到期后 `webview=false`、WebKit 进程退出才算对；进程不退见第 3 节第 6 条。桥已经失败时，页面撤下后状态页仍是错误页、「立即重试」留着，这是预期行为 |
 
+另有一行 `widget: position=(x, y) running=n sessions=m`（没建悬浮窗时是 `widget: not created`）：
+位置是窗口左上角在输出上的逻辑坐标，`running` 是正在跑的会话数（多于一个才在徽章上显示角标）。
+
 ## 2. 隔离
 
 调试要连隔离的 dsh web，不要连自己的正式实例：独立的 `XDG_CONFIG_HOME` 里放
@@ -80,7 +83,13 @@ target/release/dsh-glance --quit
    主窗口常驻，不受影响；测试或实验里销毁窗口必须调用 `destroy()`。
 8. 应用自己的样式表要自己绑系统偏好（GTK 4.20 起）：每张 `GtkCssProvider` 有自己的 `prefers-color-scheme`
    属性，媒体查询只认它，默认按亮色算；GTK 只把系统偏好绑到主题样式表和用户的 `gtk.css` 上。
-   主窗口的 `follow_system_color_scheme` 负责绑；卡片在暗色系统下变成了浅色，先查这里。
+   主窗口和悬浮窗都走 `src/style.rs` 的 `style::install`；暗色系统下卡片变成了浅色，先查这里。
+9. 帧时钟的 `update` 信号只在窗口有持续动画（帧时钟处于 updating）时才每拍发；`queue_draw()` 只请求「画」
+   这一拍，静止的窗口不开 `update`。要在「有东西要画的那一拍」做事，挂 `before-paint` 或 `paint`。
+   悬浮窗空闲时拖不动、有动画时却能拖，就是挂错了信号。
+10. 画在节点外面的东西会被窗口边界裁掉：窗口尺寸就是内容尺寸时，节点外侧的 `box-shadow` 一概看不见。
+   描边用 `border` 画在占位以内；圆形的「描边 + 向内淡染」用 `border` + `radial-gradient`
+   （inset `box-shadow` 在圆形节点上会留十字接缝）。
 
 ## 4. gdb 探针
 
@@ -118,6 +127,11 @@ niri msg action focus-window --id <id>     # id 来自 niri msg --json windows�
 - WebKit 的沙箱（bwrap）在 `guix shell` 里起不来：要真正加载页面的测试与调试实例，
   先在 `guix shell` 里编译，再在普通环境直接运行二进制。`just live` 与 `just debug` 见到
   `GUIX_ENVIRONMENT` 就直接报错退出，不会把二进制落在 Guix 环境里跑。
+  根因是 Guix 的 webkitgtk 补丁把 `GUIX_LOCPATH` 的每一项用 `--ro-bind-try` 挂进 bwrap，
+  而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 报
+  `Can't mount on symlink destination`，`xdg-dbus-proxy` 起不来。把 `GUIX_LOCPATH` 覆盖为
+  `glibc-utf8-locales` 的真实 `lib/locale` 目录即可（M8 打包在 `wrap-program` 里做）；不要设
+  `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS` 绕过。
 - gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用；测试把闭包交给
   `crate::test_ui::on_gtk_thread`，等待用 `crate::test_ui::spin_until` 或泵主循环的 `wait_until`。
 - 用户样式表（`UserStyleLevel::User`）的 `!important` 高于页内 `<style>` 的 `!important`，
@@ -130,7 +144,7 @@ niri msg action focus-window --id <id>     # id 来自 niri msg --json windows�
 DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
 ```
 
-五个测试都用隔离的配置目录（`XDG_CONFIG_HOME` 指到临时目录，启动行复制进去并在那里登录），主窗口走的都是
+五个主窗口测试都用隔离的配置目录（`XDG_CONFIG_HOME` 指到临时目录，启动行复制进去并在那里登录），主窗口走的都是
 真实的挂载路径，读不到你自己的配置目录；桥的状态只有 `live_retry_then_error_page` 走真实的桥，其余四个直接设置。
 每个测试结束时都销毁主窗口（`destroy()`，见第 3 节第 7 条），等 WebKit 的进程跟着退出才交给下一个测试。
 
@@ -143,3 +157,52 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
 - `live_retry_then_error_page`：dsh web 不在 → 5 次重试期间只显示连接中 → 错误页 → 立即重试恢复。
 
 截图落在 `target/live-shots/`（每次运行覆盖）。需要 niri、grim 与可登录的 dsh web。
+
+`live_widget` 不需要登录，逻辑上也不读 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`（只是 `just live` 与其他真机测试
+共用一个入口）。**当前活动工作区**里有窗口正好占满整个输出时（见第 8 节「帧不动」）它会打印
+`skipped: a window covers the whole output` 直接跳过——那时悬浮窗被盖在下面，屏幕上的一切都验证不了；
+别的工组区里的满屏窗口不算，跑之前切到有普通窗口的工作区就行（`niri msg action focus-workspace <id>`）。
+跑到一半才被占满时，任何断言失败都会先复查活动工作区，确实被盖住同样按跳过处理。它把悬浮窗的关键行为都
+做成了断言，而不只是截图：
+
+- 悬浮窗出现**之前**先把它要占的那块屏幕截下来，出现后比较四角的像素——窗口层必须透明；
+- 状态色从截图里读回来：沿徽章边缘取上半圈的像素求平均，按状态色两两分量的大小排序判断
+  （done 绿>蓝，working 蓝>绿，needs-input 红>绿，error 红且绿蓝相近；
+  `gdk::Texture::download` 给的是 BGRA，读取时已换回 RGB）。拍颜色断言时测试给窗口垫一块固定的深灰底
+  （`.color-probe`）并停掉呼吸动画（`.snapshot`），像素不随壁纸与动画相位漂移；
+- 暗色主题下再截两张（只切本进程的 GTK 设置，结束时改回去）；
+- 拖动前先等窗口**安静下来**（`wait_still`：半秒里一帧都不画）再动指针——主题过渡、完成高亮的动画会替拖动
+  把帧送出去，掩盖掉「指针动了却没请求重绘」的毛病。指针坐标相对窗口自己：窗口画到 +10 之后，
+  「再往右 10」还是 `(36, 26)`。
+
+改了悬浮窗的实现后，把 SPEC M6 验收里列的变异逐个做一遍（每一个都必须让测试失败）。做法：先把源文件
+备份并记下校验和，用脚本改一处（替换必须恰好命中一次，否则停下来），跑 `just live live_widget`，
+核对失败信息确实是预期的那个，再从备份恢复并核对校验和——不要靠记忆改回去。
+
+## 8. 悬浮窗
+
+```sh
+target/release/dsh-glance --status                                   # 看 widget: 那一行
+niri msg --json layers | jq '.[] | select(.namespace == "dsh-glance-widget")'
+WAYLAND_DEBUG=1 just debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|frame\|commit\)'
+```
+
+- `niri msg --json layers` 里找不到 `dsh-glance-widget`：窗口没映射。看日志里有没有 `widget: shown at …`；
+  配置里 `widget.enabled` 是不是 false。找到的话，`keyboard_interactivity` 应为 `None`、`layer` 为 `Top`
+  （niri 按协议枚举的原名报，首字母大写），否则是 layer-shell 的属性没赶在 `present()` 之前设。
+- 四角有方块，或者背后的东西透不出来：窗口层不透明。窗口节点要挂 `dsh-widget` 这个 CSS 类，样式表靠它
+  找到窗口；协议跟踪里出现 `set_opaque_region` 就说明 GTK 认为窗口不透明。
+- 徽章上看不到状态色：描边画到了窗口外面（第 3 节第 10 条），或者窗口占位不等于配置的 `widget.size`。
+- 拖不动：有动画的状态（连接中、运行中、等输入）能拖、静止的状态（空闲、完成、出错）不能，
+  是消费移动的那一步挂到了 `update` 上（第 3 节第 9 条）。
+- 拖动时抖动、回跳：指针坐标是相对窗口自己的，合成器要等下一帧才按新位置换算。账本记着
+  `shown`（合成器确认画上去的位置）、`requested`（已请求的位置）、`target`（指针想去的位置）；
+  测试里 `drag.describe()` 把它们打出来。合成器 250ms 没回话按已画处理。
+- 帧不动：悬浮窗被一个**正好占满整个输出**的窗口盖住时（niri 对这样的窗口走直接扫描出，哪怕是普通平铺
+  窗口、`is_fullscreen` 为 false），Top 层的它根本不显示，niri 只每秒给它回一次帧回调，而 GDK 在上一拍的
+  回调没回来之前不开新拍。屏幕上是全屏的 Waydroid、游戏或视频时就是这样。
+  `niri msg --json windows` 里看 `layout.window_size` 是否等于输出的逻辑尺寸（只看活动工作区里的窗口；
+  别的工组区里的满屏窗口不在屏幕上，不算）。
+  想看帧率，在动画状态下数 `frame_clock().frame_counter()` 一秒走了几拍。
+- 贴着屏幕底边时合成器发来的 `configure` 高度比请求的小（底部有 dock 等保留了独占区）：GTK 按最小尺寸
+  照常提交，niri 照常显示，不影响功能。想避开就把悬浮窗拖上去，或配置 `widget.pos_y`。

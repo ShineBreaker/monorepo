@@ -29,8 +29,6 @@ enabled = true
 layer = "top" # "top" or "overlay"
 size = 52
 opacity = 0.92
-blur = true
-blur_radius = 16
 long_press_ms = 280
 pos_x = -1 # -1 aligns to the lower-right corner on first launch
 pos_y = -1
@@ -77,8 +75,6 @@ pub struct WidgetConfig {
     pub layer: String,
     pub size: i32,
     pub opacity: f64,
-    pub blur: bool,
-    pub blur_radius: u32,
     pub long_press_ms: u64,
     pub pos_x: i32,
     pub pos_y: i32,
@@ -123,8 +119,6 @@ impl Default for WidgetConfig {
             layer: "top".to_owned(),
             size: 52,
             opacity: 0.92,
-            blur: true,
-            blur_radius: 16,
             long_press_ms: 280,
             pos_x: -1,
             pos_y: -1,
@@ -252,7 +246,13 @@ impl Config {
         let home_directory = env_value("HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute());
-        config.dsh.home = expand_home(config.dsh.home, home_directory);
+        config.dsh.home = expand_home(config.dsh.home.clone(), home_directory.clone());
+        config.widget.icon_path = expand_home(
+            PathBuf::from(config.widget.icon_path.clone()),
+            home_directory,
+        )
+        .to_string_lossy()
+        .into_owned();
         Ok(config)
     }
 
@@ -400,6 +400,31 @@ mod tests {
             .expect("load default config");
             assert_eq!(config.dsh.home, PathBuf::from("~/.dsh"), "{home:?}");
         }
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    /// 悬浮窗图标路径里的 `~` 按 HOME 展开；HOME 不可用时保持字面量。
+    #[test]
+    fn the_widget_icon_path_expands_the_home_directory() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config parent");
+        fs::write(&path, "[widget]\nicon_path = \"~/pics/pet.png\"\n").expect("write config");
+
+        let config = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some("/tmp/test-home".to_owned()),
+            _ => None,
+        })
+        .expect("load config");
+        assert_eq!(config.widget.icon_path, "/tmp/test-home/pics/pet.png");
+
+        let config = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some(String::new()),
+            _ => None,
+        })
+        .expect("load config");
+        assert_eq!(config.widget.icon_path, "~/pics/pet.png");
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

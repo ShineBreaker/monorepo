@@ -1,0 +1,1123 @@
+//! 原生桌宠悬浮窗：layer-shell 徽章，显示连接桥与会话的状态，长按可拖，右键有菜单。
+
+mod drag;
+mod pill;
+
+use crate::config::{self, WidgetConfig};
+use crate::dsh_client::SessionEvent;
+use crate::main_window::BridgeSnapshot;
+use gtk4::prelude::*;
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
+/// 悬浮窗在合成器里的名字，niri 的 layer 规则可以按它匹配。
+const NAMESPACE: &str = "dsh-glance-widget";
+
+/// 第一次启动时离屏幕右下角的距离。
+const EDGE_MARGIN: i32 = 24;
+
+/// 会话完成后翠绿高亮停留的时间。
+const DONE_HIGHLIGHT: Duration = Duration::from_secs(3);
+
+/// 右键菜单里要交给应用层去做的事：它才知道主窗口与连接桥在哪。
+#[derive(Clone)]
+pub struct Actions {
+    pub open_main: Rc<dyn Fn()>,
+    pub reconnect: Rc<dyn Fn()>,
+}
+
+/// 单个会话最近一次报告的状态。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Session {
+    Working,
+    NeedsInput,
+    Error,
+    Done,
+}
+
+/// 常驻的悬浮徽章。
+pub struct Widget {
+    window: gtk4::Window,
+    pill: pill::Pill,
+    config: WidgetConfig,
+    actions: Actions,
+    position: Cell<drag::Position>,
+    /// 显示器的逻辑尺寸；窗口还没映射时问不到自己的输出，由创建者告诉它。
+    screen: Cell<(i32, i32)>,
+    bridge: RefCell<BridgeSnapshot>,
+    sessions: RefCell<HashMap<String, Session>>,
+    /// 翠绿高亮到这个时刻为止。
+    done_until: RefCell<Option<Instant>>,
+    /// 长按拖动的接线状态：拖动手势要回调悬浮窗，所以得先有悬浮窗、再装它。
+    drag: OnceCell<Rc<drag::State>>,
+}
+
+impl Widget {
+    /// 创建并显示悬浮窗。
+    pub fn new(
+        application: &gtk4::Application,
+        config: &WidgetConfig,
+        screen: (i32, i32),
+        actions: Actions,
+    ) -> Rc<Self> {
+        let size = pill::size(config);
+        // 配置里存着上一次的位置就用它；没存过（-1）放右下角。
+        let (x, y) = (config.pos_x, config.pos_y);
+        let position = drag::clamp(
+            if x >= 0 && y >= 0 {
+                (x as f64, y as f64)
+            } else {
+                let (x, y) = default_position(screen, size);
+                (x as f64, y as f64)
+            },
+            bounds_of(screen, size),
+        );
+
+        let pill = pill::Pill::new(config);
+        let window = gtk4::Window::new();
+        window.set_title(Some("dsh-glance"));
+        window.set_default_size(size, size);
+        window.set_decorated(false);
+        window.set_resizable(false);
+        // 窗口层透明，徽章自己半透明：样式表靠这个类找到窗口。不施加毛玻璃。
+        window.add_css_class("dsh-widget");
+        // 这些都得在窗口 realize 之前定下来。
+        let shown_layer = layer(&config.layer);
+        let shown_layer_name = if shown_layer == Layer::Overlay {
+            "overlay"
+        } else {
+            "top"
+        };
+        window.init_layer_shell();
+        window.set_layer(shown_layer);
+        window.set_namespace(Some(NAMESPACE));
+        window.set_anchor(Edge::Left, true);
+        window.set_anchor(Edge::Top, true);
+        // 绝不抢键盘焦点。
+        window.set_keyboard_mode(KeyboardMode::None);
+        window.set_exclusive_zone(0);
+        window.set_margin(Edge::Left, position.0);
+        window.set_margin(Edge::Top, position.1);
+        window.set_child(Some(&pill.widget));
+
+        let widget = Rc::new(Self {
+            window: window.clone(),
+            pill,
+            config: config.clone(),
+            actions,
+            position: Cell::new(position),
+            screen: Cell::new(screen),
+            bridge: RefCell::new(BridgeSnapshot::Connecting { attempt: 0 }),
+            sessions: RefCell::new(HashMap::new()),
+            done_until: RefCell::new(None),
+            drag: OnceCell::new(),
+        });
+
+        install_menu(
+            &window,
+            &widget.pill,
+            &widget.actions,
+            Rc::downgrade(&widget),
+            application,
+        );
+        let _ = widget.drag.set(drag::install(
+            &window,
+            &widget.pill.widget,
+            config.long_press_ms,
+            Rc::new(DragHost(Rc::downgrade(&widget))),
+        ));
+
+        install_style(config);
+        // 徽章建出来是空闲的样子：桥已经在连了，先按真实状态画一次。
+        widget.refresh();
+        application.add_window(&window);
+        window.present();
+        log::info!(
+            "widget: shown at ({}, {}) on the {} layer, {}x{}",
+            position.0,
+            position.1,
+            shown_layer_name,
+            size,
+            size
+        );
+        widget
+    }
+
+    /// 连接桥的状态变了。
+    pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
+        let was_connected = matches!(&*self.bridge.borrow(), BridgeSnapshot::Connected);
+        if matches!(status, BridgeSnapshot::Connected) && !was_connected {
+            // 桥重连后会话表从头来过：快照只补运行中的会话，旧会话的状态不能留在徽章上。
+            self.sessions.borrow_mut().clear();
+        }
+        *self.bridge.borrow_mut() = status.clone();
+        self.refresh();
+    }
+
+    /// 某个会话的状态变了。
+    pub fn on_session_event(self: &Rc<Self>, event: &SessionEvent) {
+        if let SessionEvent::Removed { session_id } = event {
+            self.sessions.borrow_mut().remove(session_id);
+            self.refresh();
+            return;
+        }
+        let session = match event {
+            SessionEvent::Working { .. } => Session::Working,
+            SessionEvent::NeedsInput { .. } => Session::NeedsInput,
+            SessionEvent::Error { .. } => Session::Error,
+            SessionEvent::Done { .. } => Session::Done,
+            SessionEvent::Removed { .. } => unreachable!("handled above"),
+        };
+        self.sessions
+            .borrow_mut()
+            .insert(event.session_id().to_owned(), session);
+        if session == Session::Done {
+            // 高亮只停一会儿：到点换回那时该有的样子。计时器只拿弱引用，攥不住悬浮窗。
+            *self.done_until.borrow_mut() = Some(Instant::now() + DONE_HIGHLIGHT);
+            let weak = Rc::downgrade(self);
+            glib::timeout_add_local_once(DONE_HIGHLIGHT, move || {
+                if let Some(widget) = weak.upgrade() {
+                    widget.refresh();
+                }
+            });
+        }
+        self.refresh();
+    }
+
+    /// 回到右下角，并记住。
+    pub fn reset_position(&self) {
+        self.settle(default_position(self.screen.get(), self.size()));
+    }
+
+    pub fn describe(&self) -> String {
+        format!(
+            "widget: position=({}, {}) running={} sessions={}",
+            self.position.get().0,
+            self.position.get().1,
+            self.running(),
+            self.sessions.borrow().len()
+        )
+    }
+
+    fn size(&self) -> i32 {
+        pill::size(&self.config)
+    }
+
+    fn bounds(&self) -> (drag::Position, drag::Bounds) {
+        (
+            self.position.get(),
+            bounds_of(self.screen.get(), self.size()),
+        )
+    }
+
+    fn running(&self) -> usize {
+        self.sessions
+            .borrow()
+            .values()
+            .filter(|session| **session == Session::Working)
+            .count()
+    }
+
+    /// 把桥与会话的状态汇总成徽章此刻的样子，并记下正在跑的会话数。
+    fn refresh(&self) {
+        let done_fresh = self
+            .done_until
+            .borrow()
+            .is_some_and(|until| until > Instant::now());
+        let look = aggregate(
+            &self.bridge.borrow(),
+            self.sessions.borrow().values().copied(),
+            done_fresh,
+        );
+        self.pill.set_look(look);
+        self.pill.set_running(self.running());
+    }
+
+    /// 拖动中的一步。
+    fn place(&self, to: drag::Position) {
+        self.window.set_margin(Edge::Left, to.0);
+        self.window.set_margin(Edge::Top, to.1);
+        self.position.set(to);
+    }
+
+    /// 位置定了：记进配置文件，下次启动还在这里。
+    fn settle(&self, at: drag::Position) {
+        self.place(at);
+        match config::config_path().and_then(|path| config::save_widget_position(path, at.0, at.1))
+        {
+            Ok(()) => log::debug!("widget: position saved at ({}, {})", at.0, at.1),
+            Err(error) => log::warn!("widget position cannot be saved: {error}"),
+        }
+    }
+}
+
+impl Drop for Widget {
+    fn drop(&mut self) {
+        // GTK 的全局顶层窗口表攥着窗口，只有 destroy 才丢得掉；不显式销毁会连同控件一起泄漏。
+        self.window.destroy();
+    }
+}
+
+/// 汇总规则：连接断了或有会话出错最要紧，其次是等你回答，再是有活在跑；
+/// 没有要紧事时，刚完成的会话亮一小会儿翠绿；连接中呼吸；其余时候安静。
+fn aggregate(
+    bridge: &BridgeSnapshot,
+    sessions: impl IntoIterator<Item = Session>,
+    done_fresh: bool,
+) -> pill::Look {
+    let mut running = false;
+    let mut needs_input = false;
+    let mut error = false;
+    for session in sessions {
+        match session {
+            Session::Working => running = true,
+            Session::NeedsInput => needs_input = true,
+            Session::Error => error = true,
+            Session::Done => {}
+        }
+    }
+    if matches!(bridge, BridgeSnapshot::Failed(_)) || error {
+        pill::Look::Error
+    } else if needs_input {
+        pill::Look::NeedsInput
+    } else if running {
+        pill::Look::Working
+    } else if done_fresh {
+        pill::Look::Done
+    } else if matches!(bridge, BridgeSnapshot::Connecting { .. }) {
+        pill::Look::Connecting
+    } else {
+        pill::Look::Idle
+    }
+}
+
+/// 右下角：离右边和底边各留 [`EDGE_MARGIN`]。
+fn default_position(screen: (i32, i32), size: i32) -> drag::Position {
+    (
+        (screen.0 - size - EDGE_MARGIN).max(0),
+        (screen.1 - size - EDGE_MARGIN).max(0),
+    )
+}
+
+/// 窗口左上角可以待的范围。
+fn bounds_of(screen: (i32, i32), size: i32) -> drag::Bounds {
+    drag::Bounds {
+        min: (0, 0),
+        max: ((screen.0 - size).max(0), (screen.1 - size).max(0)),
+    }
+}
+
+fn layer(name: &str) -> Layer {
+    match name {
+        "overlay" => Layer::Overlay,
+        "top" => Layer::Top,
+        other => {
+            log::warn!("widget.layer = {other:?} is not \"top\" or \"overlay\", using \"top\"");
+            Layer::Top
+        }
+    }
+}
+
+/// 拖动手势要悬浮窗做的事。手势的回调活到窗口销毁，所以只拿弱引用，免得把悬浮窗攥住。
+struct DragHost(Weak<Widget>);
+
+impl drag::Host for DragHost {
+    fn bounds(&self) -> (drag::Position, drag::Bounds) {
+        self.0
+            .upgrade()
+            .map_or(((0, 0), bounds_of((1, 1), 1)), |widget| widget.bounds())
+    }
+
+    fn moved(&self, to: drag::Position) {
+        if let Some(widget) = self.0.upgrade() {
+            widget.place(to);
+        }
+    }
+
+    fn settled(&self, at: drag::Position) {
+        if let Some(widget) = self.0.upgrade() {
+            widget.settle(at);
+        }
+    }
+
+    fn clicked(&self) {
+        if let Some(widget) = self.0.upgrade() {
+            (widget.actions.open_main)();
+        }
+    }
+
+    fn set_dragging(&self, dragging: bool) {
+        if let Some(widget) = self.0.upgrade() {
+            widget.pill.set_dragging(dragging);
+        }
+    }
+}
+
+/// 右键菜单：打开主窗口、重置到右下角、立即重连、退出。
+fn install_menu(
+    window: &gtk4::Window,
+    pill: &pill::Pill,
+    actions: &Actions,
+    widget: Weak<Widget>,
+    application: &gtk4::Application,
+) {
+    use gtk4::gio;
+    let menu = gio::Menu::new();
+    menu.append(Some("打开主窗口"), Some("widget.open-main"));
+    menu.append(Some("重置到右下角"), Some("widget.reset"));
+    menu.append(Some("立即重连"), Some("widget.reconnect"));
+    menu.append(Some("退出"), Some("widget.quit"));
+
+    // 每个菜单项是一个动作：激活时跑一段闭包。
+    let group = gio::SimpleActionGroup::new();
+    let add = |name: &str, run: Rc<dyn Fn()>| {
+        let action = gio::SimpleAction::new(name, None);
+        action.connect_activate(move |_, _| run());
+        group.add_action(&action);
+    };
+    add("open-main", Rc::clone(&actions.open_main));
+    add(
+        "reset",
+        Rc::new({
+            let widget = widget.clone();
+            move || {
+                if let Some(widget) = widget.upgrade() {
+                    widget.reset_position();
+                }
+            }
+        }),
+    );
+    add("reconnect", Rc::clone(&actions.reconnect));
+    add(
+        "quit",
+        Rc::new({
+            let application = application.clone();
+            move || application.quit()
+        }),
+    );
+    window.insert_action_group("widget", Some(&group));
+
+    let popover = gtk4::PopoverMenu::from_model(Some(&menu));
+    popover.set_parent(&pill.widget);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    let right = gtk4::GestureClick::new();
+    right.set_button(3);
+    right.connect_released(move |_, _, _, _| popover.popup());
+    pill.widget.add_controller(right);
+}
+
+fn install_style(config: &WidgetConfig) {
+    static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    ONCE.get_or_init(|| {
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string(&pill::style(config));
+        crate::style::install(&provider, "widget style");
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        aggregate, bounds_of, default_position, layer, pill::Look, Actions, Session, Widget,
+        NAMESPACE,
+    };
+    use crate::config::WidgetConfig;
+    use crate::dsh_client::SessionEvent;
+    use crate::main_window::BridgeSnapshot;
+    use gtk4::prelude::*;
+    use gtk4_layer_shell::{Edge, Layer, LayerShell};
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    const CONNECTED: BridgeSnapshot = BridgeSnapshot::Connected;
+
+    #[test]
+    fn nothing_happening_is_idle() {
+        assert_eq!(aggregate(&CONNECTED, [], false), Look::Idle);
+    }
+
+    #[test]
+    fn the_bridge_decides_between_breathing_red_and_quiet() {
+        assert_eq!(
+            aggregate(&BridgeSnapshot::Connecting { attempt: 2 }, [], false),
+            Look::Connecting
+        );
+        assert_eq!(
+            aggregate(&BridgeSnapshot::Failed("no dsh web".to_owned()), [], false),
+            Look::Error
+        );
+    }
+
+    /// 要紧的事压过不要紧的：出错压过等你回答，等你回答压过在跑。
+    #[test]
+    fn sessions_are_ranked_by_urgency() {
+        assert_eq!(
+            aggregate(&CONNECTED, [Session::Working], false),
+            Look::Working
+        );
+        assert_eq!(
+            aggregate(&CONNECTED, [Session::Working, Session::NeedsInput], false),
+            Look::NeedsInput
+        );
+        assert_eq!(
+            aggregate(
+                &CONNECTED,
+                [Session::Working, Session::NeedsInput, Session::Error],
+                false
+            ),
+            Look::Error
+        );
+        // 桥断了比什么都红。
+        assert_eq!(
+            aggregate(
+                &BridgeSnapshot::Failed("down".to_owned()),
+                [Session::NeedsInput],
+                false
+            ),
+            Look::Error
+        );
+    }
+
+    /// 刚完成的会话亮一小会儿翠绿，但只在没有别的要紧事的时候。
+    #[test]
+    fn a_fresh_completion_glows_green_unless_something_else_matters() {
+        assert_eq!(aggregate(&CONNECTED, [Session::Done], true), Look::Done);
+        assert_eq!(
+            aggregate(&CONNECTED, [Session::Done, Session::Working], true),
+            Look::Working
+        );
+        assert_eq!(aggregate(&CONNECTED, [Session::Done], false), Look::Idle);
+    }
+
+    #[test]
+    fn the_first_launch_sits_in_the_lower_right_corner() {
+        assert_eq!(
+            default_position((1755, 1097), 52),
+            (1755 - 52 - 24, 1097 - 52 - 24)
+        );
+        // 屏幕比徽章还小也不会出负数。
+        assert_eq!(default_position((30, 30), 52), (0, 0));
+    }
+
+    #[test]
+    fn the_widget_can_reach_every_point_of_the_screen() {
+        assert_eq!(
+            bounds_of((1755, 1097), 52),
+            super::drag::Bounds {
+                min: (0, 0),
+                max: (1703, 1045)
+            }
+        );
+    }
+
+    #[test]
+    fn only_the_two_documented_layers_are_accepted() {
+        assert_eq!(layer("top"), Layer::Top);
+        assert_eq!(layer("overlay"), Layer::Overlay);
+        assert_eq!(layer("Bottom"), Layer::Top);
+    }
+
+    fn niri_json(query: &str) -> serde_json::Value {
+        let output = std::process::Command::new("niri")
+            .args(["msg", "--json", query])
+            .output()
+            .expect("this check needs niri");
+        serde_json::from_slice(&output.stdout).expect("niri answers in JSON")
+    }
+
+    /// 主显示器的逻辑尺寸。
+    fn screen() -> (i32, i32) {
+        let outputs = niri_json("outputs");
+        let (_, first) = outputs
+            .as_object()
+            .expect("outputs")
+            .into_iter()
+            .next()
+            .expect("an output");
+        let logical = &first["logical"];
+        (
+            logical["width"].as_i64().unwrap() as i32,
+            logical["height"].as_i64().unwrap() as i32,
+        )
+    }
+
+    /// 当前工作区里有没有一个窗口正好占满整个输出。niri 对这样的窗口走直接扫描出，Top 层的
+    /// 悬浮窗被盖在下面；其它工作区的窗口不在屏幕上，不算。
+    fn covered_by_full_output_window(screen: (i32, i32)) -> bool {
+        let active = niri_json("workspaces").as_array().and_then(|spaces| {
+            spaces
+                .iter()
+                .find(|space| space["is_active"].as_bool() == Some(true))
+                .and_then(|space| space["id"].as_i64())
+        });
+        let whole: Vec<serde_json::Value> = vec![screen.0.into(), screen.1.into()];
+        niri_json("windows").as_array().is_some_and(|windows| {
+            windows.iter().any(|window| {
+                window["workspace_id"].as_i64() == active
+                    && window["layout"]["window_size"].as_array() == Some(&whole)
+            })
+        })
+    }
+
+    /// 泵着主循环等到条件成立；超时就带着在等什么一起失败。
+    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+        let context = glib::MainContext::default();
+        let started = Instant::now();
+        while !done() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "timed out waiting for {what}"
+            );
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        eprintln!("ok: {what}");
+    }
+
+    fn pump(duration: Duration) {
+        let context = glib::MainContext::default();
+        let started = Instant::now();
+        while started.elapsed() < duration {
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// 样式的过渡要 400ms：等它走完再截图。
+    fn settle() {
+        pump(Duration::from_millis(900));
+    }
+
+    /// 最近几帧里有没有合成器确认画完的。
+    fn painted_recently(window: &gtk4::Window) -> bool {
+        recent_frames(window).any(|timings| timings.is_complete())
+    }
+
+    /// 帧时钟最近记下的几帧，从当前这一帧往回数。
+    fn recent_frames(
+        window: &gtk4::Window,
+    ) -> impl Iterator<Item = gtk4::gdk::FrameTimings> + use<'_> {
+        let counter = frame_counter(window);
+        (0..8).filter_map(move |back| window.frame_clock()?.timings(counter - back))
+    }
+
+    fn frame_counter(window: &gtk4::Window) -> i64 {
+        window
+            .frame_clock()
+            .map_or(0, |clock| clock.frame_counter())
+    }
+
+    /// 等窗口安静下来：半秒里一帧都不画。
+    fn wait_still(window: &gtk4::Window) {
+        for _ in 0..6 {
+            let before = frame_counter(window);
+            pump(Duration::from_millis(500));
+            if frame_counter(window) == before {
+                return;
+            }
+        }
+        panic!(
+            "the widget never stops painting, {}",
+            describe_frames(window)
+        );
+    }
+
+    /// 等不到帧的时候把帧时钟的状态打出来：是没画，还是画了合成器没回话。
+    fn describe_frames(window: &gtk4::Window) -> String {
+        let frames: Vec<String> = recent_frames(window)
+            .map(|timings| {
+                format!(
+                    "#{} complete={}",
+                    timings.frame_counter(),
+                    timings.is_complete()
+                )
+            })
+            .collect();
+        let mapped = window.surface().is_some_and(|surface| surface.is_mapped());
+        format!(
+            "mapped={mapped} frame_counter={} recent=[{}]",
+            frame_counter(window),
+            frames.join(", ")
+        )
+    }
+
+    /// 截图在悬浮窗四周多留的边。
+    const SHOT_PAD: i32 = 24;
+
+    /// 只截悬浮窗周围的一块，回报徽章边缘环带上的平均颜色（各分量 0..1）：
+    /// 状态光环画在边缘上，颜色对不对从这里读。
+    fn shot_of(window: &gtk4::Window, size: i32, path: &std::path::Path) -> Colour {
+        let at = (window.margin(Edge::Left), window.margin(Edge::Top));
+        window.queue_draw();
+        pump(Duration::from_millis(150));
+        grab(at, size, path);
+        edge_colour(path, size)
+    }
+
+    /// 截以 `at` 为窗口左上角的一块屏幕，四周多留 [`SHOT_PAD`]。
+    fn grab(at: (i32, i32), size: i32, path: &std::path::Path) {
+        let geometry = format!(
+            "{},{} {}x{}",
+            at.0 - SHOT_PAD,
+            at.1 - SHOT_PAD,
+            size + 2 * SHOT_PAD,
+            size + 2 * SHOT_PAD
+        );
+        let status = std::process::Command::new("grim")
+            .args(["-g", &geometry])
+            .arg(path)
+            .status();
+        eprintln!("screenshot: {} ({geometry})", path.display());
+        assert!(
+            status.is_ok_and(|status| status.success()),
+            "grim is unavailable"
+        );
+    }
+
+    /// 沿徽章边缘的上半圈取像素求平均：光环的描边有 2px 宽，落在离外沿 1px 的地方；
+    /// 下半圈被运行数角标盖着，不取。
+    fn edge_colour(shot: &std::path::Path, size: i32) -> Colour {
+        let (pixels, width) = read_pixels(shot);
+        let centre = width as f64 / 2.0;
+        let radius = (f64::from(size) / 2.0 - 1.0) * shot_scale(width, size);
+        let mut total = [0.0; 3];
+        const SAMPLES: i32 = 32;
+        for step in 0..SAMPLES {
+            let angle = std::f64::consts::PI * (1.0 + f64::from(step) / f64::from(SAMPLES));
+            let x = (centre + radius * angle.cos()) as usize;
+            let y = (centre + radius * angle.sin()) as usize;
+            for (channel, sum) in total.iter_mut().enumerate() {
+                *sum += f64::from(pixels[y * width * 3 + x * 3 + channel]);
+            }
+        }
+        total.map(|sum| sum / f64::from(SAMPLES) / 255.0)
+    }
+
+    /// 把截图读回内存：每行 `width * 3` 字节（红、绿、蓝）。`gdk::Texture::download` 给出的
+    /// 其实是 BGRA（见 [`screenshots_read_back_as_red_green_blue`]），这里换回 RGB。
+    fn read_pixels(shot: &std::path::Path) -> (Vec<u8>, usize) {
+        let texture = gtk4::gdk::Texture::from_filename(shot).expect("read the screenshot back");
+        let width = texture.width() as usize;
+        let mut bgra = vec![0u8; width * 4 * texture.height() as usize];
+        texture.download(&mut bgra, width * 4);
+        let pixels = bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[2], pixel[1], pixel[0]])
+            .collect();
+        (pixels, width)
+    }
+
+    /// 截图的物理像素比上逻辑像素。
+    fn shot_scale(width: usize, size: i32) -> f64 {
+        width as f64 / f64::from(size + 2 * SHOT_PAD)
+    }
+
+    /// 截图里离窗口左上角 `(x, y)` 逻辑像素处的颜色；负坐标落在窗口外面。
+    fn pixel_at(shot: &std::path::Path, size: i32, at: (i32, i32)) -> Colour {
+        let (pixels, width) = read_pixels(shot);
+        let scale = shot_scale(width, size);
+        let x = ((f64::from(at.0 + SHOT_PAD) + 0.5) * scale) as usize;
+        let y = ((f64::from(at.1 + SHOT_PAD) + 0.5) * scale) as usize;
+        let offset = y * width * 3 + x * 3;
+        std::array::from_fn(|channel| f64::from(pixels[offset + channel]) / 255.0)
+    }
+
+    /// 红、绿、蓝各占多少（0..1），下标见 [`RED`]、[`GREEN`]、[`BLUE`]。
+    type Colour = [f64; 3];
+    const RED: usize = 0;
+    const GREEN: usize = 1;
+    const BLUE: usize = 2;
+
+    /// 环带上读到的确实是这种状态色：`first` 明显高于 `second`（若有）与最后一个分量，
+    /// `second` 也明显高于最后一个；没有 `second` 时其余两个分量相近（红色就是绿蓝相等的琥珀色）。
+    /// 截图衬在固定的深灰底上、呼吸动画已停，描边是不透明的实色，差值就是状态色本身的差值。
+    fn halo_is(colour: Colour, first: usize, second: Option<usize>, state: &str) {
+        let shown = format!("{state}: the halo shows the state colour, read {colour:?}");
+        let leads = match second {
+            Some(second) => {
+                let last = 3 - first - second;
+                vec![(first, second), (first, last), (second, last)]
+            }
+            None => [(first, RED), (first, GREEN), (first, BLUE)]
+                .into_iter()
+                .filter(|(high, low)| high != low)
+                .collect(),
+        };
+        for (high, low) in leads {
+            assert!(colour[high] > colour[low] + 0.1, "{shown}");
+        }
+        if second.is_none() {
+            assert!((colour[GREEN] - colour[BLUE]).abs() < 0.1, "{shown}");
+        }
+    }
+
+    /// 配置文件里记下的悬浮窗位置。
+    fn saved_position(scratch: &std::path::Path) -> Option<(i32, i32)> {
+        let text = std::fs::read_to_string(scratch.join("dsh-glance/config.toml")).ok()?;
+        let document: toml::Value = toml::from_str(&text).ok()?;
+        let widget = document.get("widget")?;
+        Some((
+            widget.get("pos_x")?.as_integer()? as i32,
+            widget.get("pos_y")?.as_integer()? as i32,
+        ))
+    }
+
+    /// 隔离的配置目录与它替换掉的环境变量：离开作用域（包括断言失败 unwind）时还原、删掉。
+    struct LiveScratch {
+        dir: std::path::PathBuf,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl LiveScratch {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "dsh-glance-live-widget-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(dir.join("dsh-glance")).expect("create the scratch directory");
+            let previous = std::env::var_os("XDG_CONFIG_HOME");
+            std::env::set_var("XDG_CONFIG_HOME", &dir);
+            Self { dir, previous }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.dir
+        }
+    }
+
+    impl Drop for LiveScratch {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
+                None => std::env::remove_var("XDG_CONFIG_HOME"),
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// 真机验收（手动）：悬浮窗在真实合成器上常驻、不抢焦点，六种样子都对（带颜色的光环
+    /// 从截图的像素里读回来核对），位置记得住，拖动的账本真的在挪窗口，自定义图标能显示。
+    /// 指针的拖动手势没法合成，要手动验收。
+    /// `cargo test live_widget -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_widget() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let app = crate::test_ui::registered_application("org.dsh.Glance.M6Test.Live")
+                .expect("a D-Bus session bus");
+            // 有窗口占满整个输出时 niri 直接把它送上显示器，Top 层的悬浮窗被盖在下面，
+            // 帧回调也只每秒回一次：屏幕上的一切都验证不了，如实跳过。
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the widget is hidden behind it"
+                );
+                return;
+            }
+            // 跑到一半别的窗口占满输出时帧会被节流、截图也对不上：任何失败先复查一遍活动工作区，
+            // 确实被满屏窗口盖住就如实跳过，不是就原样抛出。
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_widget_body(&app, screen);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    /// `live_widget` 的正文：创建悬浮窗、跑完所有断言。单独成函数，调用方接住 panic 后还能复查环境。
+    fn live_widget_body(app: &gtk4::Application, screen: (i32, i32)) {
+        // 位置会写进配置文件：用隔离的配置目录，别碰用户自己的。
+        let _scratch = LiveScratch::new();
+        let scratch = _scratch.path().to_path_buf();
+
+        let mut config = WidgetConfig::default();
+        let actions = Actions {
+            open_main: Rc::new(|| {}),
+            reconnect: Rc::new(|| {}),
+        };
+        // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create the screenshot directory");
+        let bare = shots.join("widget-desktop-bare.png");
+        grab(default_position(screen, config.size), config.size, &bare);
+        let widget = Widget::new(app, &config, screen, actions.clone());
+
+        // ① 合成器认得它：常驻的悬浮层，键盘交互关着，谁都不抢。
+        let mut layer = None;
+        wait_until("the compositor maps the widget", || {
+            layer = niri_json("layers").as_array().and_then(|layers| {
+                layers
+                    .iter()
+                    .find(|layer| layer["namespace"] == NAMESPACE)
+                    .cloned()
+            });
+            layer.is_some()
+        });
+        let layer = layer.unwrap();
+        // niri 按协议枚举的原名报：`None`、`Top`。
+        assert_eq!(layer["keyboard_interactivity"], "None");
+        assert_eq!(layer["layer"], "Top");
+        // 窗口层透明靠样式表找到窗口；桥已经在连了，徽章一上来就是连接中的样子。
+        assert!(widget.window.has_css_class("dsh-widget"));
+        assert_eq!(widget.pill.look(), Look::Connecting);
+        assert_ne!(
+            niri_json("focused-window")["app_id"],
+            "org.dsh.Glance.M6Test.Live",
+            "the widget never takes focus"
+        );
+        // 默认在右下角。
+        let corner = default_position(screen, config.size);
+        assert_eq!(
+            (
+                widget.window.margin(Edge::Left),
+                widget.window.margin(Edge::Top)
+            ),
+            corner
+        );
+
+        // ② 悬浮窗一上来就是连接中的样子，呼吸让它一帧接一帧地画，合成器每帧都回话：
+        // 拖动的账本靠这个知道上一步有没有画上去。窗口刚出现、首拍的回调还没回来时
+        // 头一秒可能没走几拍，所以多给它几次机会。
+        let mut painted = 0;
+        for _ in 0..3 {
+            let before = frame_counter(&widget.window);
+            pump(Duration::from_secs(1));
+            painted = frame_counter(&widget.window) - before;
+            if painted >= 3 {
+                break;
+            }
+        }
+        // 别的窗口可能在后几个测试跑的两分钟里重新占满输出：那时再如实跳过，
+        // 别把一个被盖住的窗口报成动画画不动。
+        if painted < 3 && covered_by_full_output_window(screen) {
+            eprintln!("skipped: a window covers the whole output, the widget is hidden behind it");
+            return;
+        }
+        assert!(
+            painted >= 3,
+            "the breathing animation keeps painting: only {painted} frames in a second, {}",
+            describe_frames(&widget.window)
+        );
+        assert!(
+            painted_recently(&widget.window),
+            "{}",
+            describe_frames(&widget.window)
+        );
+        // 占位正好是配置的大小：位置的钳制、点击的范围都按它算，描边只能画在里面。
+        assert_eq!(
+            (widget.window.width(), widget.window.height()),
+            (config.size, config.size),
+            "the widget occupies exactly its configured size"
+        );
+
+        // ③ 截图。先在默认位置（壁纸上）留一张，跟悬浮窗出现前那张比四角：徽章是圆的，
+        // 窗口层透明，四角的像素必须一模一样。
+        let shot = |name: &str| shot_of(&widget.window, config.size, &shots.join(name));
+        let shown = shots.join("widget-desktop.png");
+        shot_of(&widget.window, config.size, &shown);
+        for (x, y) in [(4, 4), (48, 4), (4, 48), (48, 48)] {
+            let (before, after) = (
+                pixel_at(&bare, config.size, (x, y)),
+                pixel_at(&shown, config.size, (x, y)),
+            );
+            assert!(
+                (0..3).all(|channel| (before[channel] - after[channel]).abs() < 0.04),
+                "corner ({x}, {y}) stays transparent: before {before:?}, after {after:?}"
+            );
+        }
+        // 颜色断言衬在固定的深灰底上、停掉呼吸动画：像素不随壁纸背景和动画相位变。
+        widget.window.add_css_class("color-probe");
+        widget.pill.freeze();
+
+        // 七种样子，一张图只带一种修饰（角标只出现在它自己那张里）。挪到屏幕中间偏上，
+        // 截图看得清；带颜色的光环从像素里读回来核对。
+        let centred = (screen.0 / 2 - config.size / 2, screen.1 / 4);
+        let done = |id: &str| SessionEvent::Done {
+            session_id: id.to_owned(),
+            title: None,
+        };
+        let working = |id: &str| SessionEvent::Working {
+            session_id: id.to_owned(),
+            title: None,
+        };
+        widget.place(centred);
+        // 桥连上了、没有会话在跑：空闲。
+        widget.on_bridge_status(&BridgeSnapshot::Connected);
+        settle();
+        shot("widget-idle.png");
+        widget.on_bridge_status(&BridgeSnapshot::Connecting { attempt: 2 });
+        settle();
+        shot("widget-connecting.png");
+
+        // 翠绿高亮只停三秒，别的修饰都还没上场。
+        widget.on_bridge_status(&BridgeSnapshot::Connected);
+        widget.on_session_event(&done("s-done"));
+        settle();
+        halo_is(shot("widget-done.png"), GREEN, Some(BLUE), "done");
+        widget.on_session_event(&working("s-1"));
+        settle();
+        halo_is(shot("widget-working.png"), BLUE, Some(GREEN), "working");
+        for id in ["s-2", "s-3"] {
+            widget.on_session_event(&working(id));
+        }
+        settle();
+        halo_is(shot("widget-count.png"), BLUE, Some(GREEN), "count");
+        // 三个会话都停了，只剩 s-1 在等回答：角标收起。
+        for id in ["s-2", "s-3"] {
+            widget.on_session_event(&done(id));
+        }
+        widget.on_session_event(&SessionEvent::NeedsInput {
+            session_id: "s-1".to_owned(),
+            title: None,
+            summary: "用哪个方案？".to_owned(),
+        });
+        settle();
+        halo_is(
+            shot("widget-needs-input.png"),
+            RED,
+            Some(GREEN),
+            "needs-input",
+        );
+        widget.on_session_event(&SessionEvent::Error {
+            session_id: "s-2".to_owned(),
+            title: None,
+            message: "no API key".to_owned(),
+        });
+        settle();
+        halo_is(shot("widget-error.png"), RED, None, "error");
+
+        // 暗色主题：底色是深的，状态色照旧。切主题只动本进程的 GTK 设置，离开时改回去。
+        for id in ["s-1", "s-2"] {
+            widget.on_session_event(&done(id));
+        }
+        {
+            let _theme = crate::test_ui::RestoreTheme::dark();
+            // 会话都结束了，等翠绿高亮过去才是空闲的样子。
+            pump(super::DONE_HIGHLIGHT + Duration::from_millis(400));
+            settle();
+            let idle = shot("widget-dark-idle.png");
+            assert!(
+                idle[RED] < 0.35 && idle[GREEN] < 0.35 && idle[BLUE] < 0.35,
+                "the idle badge is dark in the dark theme, read {idle:?}"
+            );
+            widget.on_session_event(&done("s-done"));
+            settle();
+            halo_is(
+                shot("widget-dark-done.png"),
+                GREEN,
+                Some(BLUE),
+                "done in the dark theme",
+            );
+        }
+
+        // ④ 位置记得住：回到右下角，配置文件里跟着改。
+        widget.reset_position();
+        assert_eq!(saved_position(&scratch), Some(corner));
+
+        // ⑤ 拖动的账本真的在挪窗口：指针右移 10、再右移 10，松手后位置记下来。
+        // 窗口得先安静下来：高亮、过渡、主题切换都会让它多画一会儿，那些帧会替拖动
+        // 把移动送出去，掩盖掉「指针动了却没请求重绘」的毛病。
+        wait_still(&widget.window);
+        let drag = widget.drag.get().expect("the drag is installed");
+        drag.press((26.0, 26.0));
+        assert!(widget.pill.is_dragging());
+        drag.pointer((36.0, 26.0));
+        wait_until("the widget follows the pointer", || {
+            widget.window.margin(Edge::Left) == corner.0 + 10
+        });
+        // 指针坐标相对窗口自己：窗口已经画到 +10，指针相对它再往右 10 还是 (36, 26)。
+        // 动之前先等窗口安静下来——上一步排的帧都画完，这一次的移动全靠指针移动自己请求重绘。
+        wait_still(&widget.window);
+        drag.pointer((36.0, 26.0));
+        wait_until("the widget follows the pointer again", || {
+            widget.window.margin(Edge::Left) == corner.0 + 20
+        });
+        // 指针停在抓取点上：相对已经画上去的窗口没有位移，窗口不能动。
+        wait_still(&widget.window);
+        drag.pointer((26.0, 26.0));
+        pump(Duration::from_millis(400));
+        assert_eq!(
+            widget.window.margin(Edge::Left),
+            corner.0 + 20,
+            "standing still does not pull the widget back, ledger {}",
+            drag.describe()
+        );
+        drag.release();
+        assert!(!widget.pill.is_dragging());
+        assert_eq!(saved_position(&scratch), Some((corner.0 + 20, corner.1)));
+
+        // ⑥ 自定义图标。
+        let icon = scratch.join("pet.svg");
+        std::fs::write(
+                &icon,
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="28" fill="#f59e0b"/><circle cx="23" cy="23" r="9" fill="#ffffff"/></svg>"##,
+            )
+            .expect("write a test icon");
+        drop(widget);
+        config.icon_path = icon.to_string_lossy().into_owned();
+        let widget = Widget::new(app, &config, screen, actions);
+        assert!(widget.pill.has_custom_icon());
+        widget.place(centred);
+        settle();
+        shot_of(&widget.window, config.size, &shots.join("widget-icon.png"));
+        eprintln!("screenshots: {}", shots.display());
+
+        // 只开了悬浮窗：主窗口没被创建，一个 WebKit 进程都不该有。
+        drop(widget);
+        assert!(
+            crate::test_ui::webkit_processes().is_empty(),
+            "the widget alone never starts WebKit"
+        );
+    }
+
+    /// 读回来的通道是红、绿、蓝：`gdk::Texture::download` 的字节序靠这张三色条钉死。
+    #[test]
+    fn screenshots_read_back_as_red_green_blue() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let path =
+                std::env::temp_dir().join(format!("dsh-glance-rgb-{}.png", std::process::id()));
+            let mut strip = vec![0u8; 3 * 4 * 4];
+            for (x, channel) in [0, 1, 2].into_iter().enumerate() {
+                for y in 0..4 {
+                    let at = (y * 3 + x) * 4;
+                    strip[at + channel] = 255;
+                    strip[at + 3] = 255;
+                }
+            }
+            gtk4::gdk::MemoryTexture::new(
+                3,
+                4,
+                gtk4::gdk::MemoryFormat::R8g8b8a8,
+                &glib::Bytes::from_owned(strip),
+                3 * 4,
+            )
+            .save_to_png(&path)
+            .expect("write the strip");
+            let (pixels, width) = read_pixels(&path);
+            let _ = std::fs::remove_file(&path);
+
+            assert_eq!(width, 3);
+            for (x, channel) in [0, 1, 2].into_iter().enumerate() {
+                let mut expected = [0u8; 3];
+                expected[channel] = 255;
+                assert_eq!(&pixels[x * 3..x * 3 + 3], &expected[..], "column {x}");
+            }
+        });
+    }
+}

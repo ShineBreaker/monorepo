@@ -6,6 +6,8 @@ pub mod dsh_client;
 pub mod logging;
 pub mod main_window;
 pub mod retry;
+pub mod style;
+pub mod widget;
 
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent};
 use gtk4::prelude::*;
@@ -25,11 +27,14 @@ static BRIDGE_COMMANDS: OnceLock<async_channel::Sender<BridgeCommand>> = OnceLoc
 static RESIDENT: OnceLock<()> = OnceLock::new();
 
 thread_local! {
-    /// 激活时加载的配置；连接桥和主窗口共用同一份。
+    /// 激活时加载的配置；连接桥、主窗口和悬浮窗共用同一份。
     static CONFIG: RefCell<Option<Rc<config::Config>>> = const { RefCell::new(None) };
 
     /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
     static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
+
+    /// 常驻的悬浮徽章；配置关掉它时一直是空的。
+    static WIDGET: RefCell<Option<Rc<widget::Widget>>> = const { RefCell::new(None) };
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
@@ -103,6 +108,10 @@ fn main() -> glib::ExitCode {
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
+        // 悬浮窗先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
+        if config.widget.enabled {
+            floating_widget(application, &config.widget);
+        }
         if config.main_window.open_on_startup {
             main_window(application).show();
         }
@@ -111,17 +120,31 @@ fn main() -> glib::ExitCode {
             while let Ok(event) = receiver.recv().await {
                 log::debug!("bridge event: {event:?}");
                 log::info!("bridge: {}", summarize(&event));
-                // 只有连接桥的状态变化才驱动主窗口：会话事件不该让它把旧状态重放一遍。
-                let BridgeEvent::Status(status) = event else {
-                    continue;
-                };
-                let status = BridgeSnapshot::from(&status);
-                LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-                MAIN_WINDOW.with(|slot| {
-                    if let Some(window) = slot.borrow().as_ref() {
-                        window.on_bridge_status(&status);
+                match event {
+                    // 只有连接桥的状态变化才驱动主窗口：会话事件不该让它把旧状态重放一遍。
+                    BridgeEvent::Status(status) => {
+                        let status = BridgeSnapshot::from(&status);
+                        LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
+                        MAIN_WINDOW.with(|slot| {
+                            if let Some(window) = slot.borrow().as_ref() {
+                                window.on_bridge_status(&status);
+                            }
+                        });
+                        WIDGET.with(|slot| {
+                            if let Some(widget) = slot.borrow().as_ref() {
+                                widget.on_bridge_status(&status);
+                            }
+                        });
                     }
-                });
+                    BridgeEvent::Session(session) => {
+                        WIDGET.with(|slot| {
+                            if let Some(widget) = slot.borrow().as_ref() {
+                                widget.on_session_event(&session);
+                            }
+                        });
+                    }
+                    _ => {}
+                }
             }
         });
     });
@@ -181,8 +204,13 @@ fn status_report() -> String {
         || "main window: not created".to_owned(),
         |window| window.describe(),
     );
+    let widget = WIDGET.with(|slot| slot.borrow().clone());
+    let widget = widget.map_or_else(
+        || "widget: not created".to_owned(),
+        |widget| widget.describe(),
+    );
     format!(
-        "bridge: {}\n{window}",
+        "bridge: {}\n{window}\n{widget}",
         auth::redact_text(&format!("{bridge:?}"))
     )
 }
@@ -226,12 +254,7 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
     }
     let config =
         CONFIG.with(|slot| Rc::clone(slot.borrow().as_ref().expect("配置在激活时已经加载")));
-    let window = MainWindow::new(application, &config, || {
-        // 「立即重试」让连接桥清零重试计数，从头再来。
-        if let Some(commands) = BRIDGE_COMMANDS.get() {
-            let _ = commands.send_blocking(BridgeCommand::Retry);
-        }
-    });
+    let window = MainWindow::new(application, &config, reconnect_bridge);
     MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
     // 调试模式的 `heartbeat` 开关：主窗口开着时每两秒报一次状态。
     if debug::flags().heartbeat {
@@ -248,6 +271,48 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
         window.on_bridge_status(&status);
     }
     window
+}
+
+/// 「立即重试」：让连接桥清零重试计数，从头再来。
+fn reconnect_bridge() {
+    if let Some(commands) = BRIDGE_COMMANDS.get() {
+        let _ = commands.send_blocking(BridgeCommand::Retry);
+    }
+}
+
+/// 悬浮窗只有一个，应用激活时按配置创建。
+fn floating_widget(
+    application: &gtk4::Application,
+    config: &config::WidgetConfig,
+) -> Rc<widget::Widget> {
+    let existing = WIDGET.with(|slot| slot.borrow().clone());
+    if let Some(widget) = existing {
+        return widget;
+    }
+    let actions = widget::Actions {
+        // 左键短按和右键菜单都从这里打开主窗口。
+        open_main: Rc::new({
+            let application = application.clone();
+            move || main_window(&application).show()
+        }),
+        reconnect: Rc::new(reconnect_bridge),
+    };
+    let widget = widget::Widget::new(application, config, screen_size(), actions);
+    WIDGET.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&widget)));
+    widget
+}
+
+/// 主显示器的逻辑尺寸；悬浮窗还没映射时问不到自己的输出，默认位置和活动范围按它算。
+fn screen_size() -> (i32, i32) {
+    gtk4::gdk::Display::default()
+        .and_then(|display| {
+            display
+                .monitors()
+                .item(0)
+                .and_downcast::<gtk4::gdk::Monitor>()
+        })
+        .map(|monitor| monitor.geometry())
+        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
 }
 
 /// 在独立线程上运行连接桥，返回给 UI 线程消费的事件流。
@@ -289,6 +354,7 @@ fn summarize(event: &BridgeEvent) -> String {
                 SessionEvent::NeedsInput { .. } => "needs-input",
                 SessionEvent::Error { .. } => "error",
                 SessionEvent::Done { .. } => "done",
+                SessionEvent::Removed { .. } => "removed",
             };
             format!("session {kind} {}", event.session_id())
         }
@@ -310,6 +376,47 @@ pub(crate) mod test_ui {
     use std::time::{Duration, Instant};
 
     type Job = Box<dyn FnOnce() + Send + 'static>;
+
+    /// `/proc/<pid>/stat` 形如 `pid (comm) state ppid …`，comm 里可能有空格和括号。
+    fn split_stat(stat: &str) -> (&str, &str) {
+        let open = stat.find('(').unwrap_or(0);
+        let close = stat.rfind(')').unwrap_or(stat.len());
+        let comm = &stat[open + 1..close];
+        let ppid = stat[close + 1..].split_whitespace().nth(1).unwrap_or("");
+        (comm, ppid)
+    }
+
+    /// 本进程的后代里由 WebKit 拉起的辅助进程。页面进程可能隔着 WebKit 沙箱（bwrap）那一层，
+    /// 所以顺着进程树找，而不是只看直接子进程。
+    pub(crate) fn webkit_processes() -> Vec<(u32, String)> {
+        let me = std::process::id();
+        let table: Vec<(u32, u32, String)> = std::fs::read_dir("/proc")
+            .map(|entries| {
+                entries
+                    .flat_map(|entry| entry.ok())
+                    .filter_map(|entry| {
+                        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+                        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+                        let (comm, ppid) = split_stat(&stat);
+                        Some((pid, ppid.parse().ok()?, comm.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut family = vec![me];
+        while let Some(found) = table
+            .iter()
+            .find(|(pid, ppid, _)| family.contains(ppid) && !family.contains(pid))
+        {
+            family.push(found.0);
+        }
+        table
+            .into_iter()
+            .filter(|(pid, _, _)| family.contains(pid))
+            .filter(|(_, _, comm)| comm.starts_with("WebKit"))
+            .map(|(pid, _, comm)| (pid, comm))
+            .collect()
+    }
 
     /// 进程里唯一允许碰 GTK 的线程。
     fn gtk_thread() -> &'static Sender<Job> {
@@ -390,6 +497,56 @@ pub(crate) mod test_ui {
         let app = gtk4::Application::new(Some(id), gtk4::gio::ApplicationFlags::empty());
         app.register(gtk4::gio::Cancellable::NONE).ok()?;
         Some(app)
+    }
+
+    /// 系统的明暗偏好。GTK 4.20 起的属性，gtk-rs 0.10 的 feature 没开到这里，只能按名字读写。
+    const COLOR_SCHEME: &str = "gtk-interface-color-scheme";
+
+    /// GTK 的明暗只在真机测试里改；离开作用域时改回去。
+    pub(crate) struct RestoreTheme {
+        theme: Option<glib::GString>,
+        prefer_dark: bool,
+        scheme: glib::Value,
+    }
+
+    impl RestoreTheme {
+        pub(crate) fn light() -> Self {
+            Self::switch("light", false, "Default:light")
+        }
+
+        pub(crate) fn dark() -> Self {
+            Self::switch("dark", true, "Default:dark")
+        }
+
+        /// 三处一起切：样式表的媒体查询看系统偏好，主题变体和 WebKit 报给页面的
+        /// `prefers-color-scheme` 看另两处。
+        fn switch(scheme: &str, prefer_dark: bool, theme: &str) -> Self {
+            let settings = gtk4::Settings::default().expect("the display is open");
+            settings
+                .find_property(COLOR_SCHEME)
+                .expect("this check needs GTK 4.20 or newer");
+            let scheme = glib::EnumClass::with_type(settings.property_value(COLOR_SCHEME).type_())
+                .and_then(|class| class.to_value_by_nick(scheme))
+                .unwrap_or_else(|| panic!("the color scheme has a {scheme} value"));
+            let previous = Self {
+                theme: settings.gtk_theme_name(),
+                prefer_dark: settings.is_gtk_application_prefer_dark_theme(),
+                scheme: settings.property_value(COLOR_SCHEME),
+            };
+            settings.set_property(COLOR_SCHEME, &scheme);
+            settings.set_gtk_application_prefer_dark_theme(prefer_dark);
+            settings.set_gtk_theme_name(Some(theme));
+            previous
+        }
+    }
+
+    impl Drop for RestoreTheme {
+        fn drop(&mut self) {
+            let settings = gtk4::Settings::default().expect("the display is open");
+            settings.set_gtk_theme_name(self.theme.as_deref());
+            settings.set_gtk_application_prefer_dark_theme(self.prefer_dark);
+            settings.set_property(COLOR_SCHEME, &self.scheme);
+        }
     }
 }
 

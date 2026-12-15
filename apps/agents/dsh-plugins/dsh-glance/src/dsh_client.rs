@@ -42,6 +42,8 @@ pub enum SessionEvent {
         session_id: String,
         title: Option<String>,
     },
+    /// 会话被删除了：把它的状态从界面上收走。
+    Removed { session_id: String },
 }
 
 impl SessionEvent {
@@ -50,7 +52,8 @@ impl SessionEvent {
             Self::Working { session_id, .. }
             | Self::NeedsInput { session_id, .. }
             | Self::Error { session_id, .. }
-            | Self::Done { session_id, .. } => session_id,
+            | Self::Done { session_id, .. }
+            | Self::Removed { session_id } => session_id,
         }
     }
 
@@ -82,6 +85,7 @@ impl SessionEvent {
                 session_id,
                 title: Some(title),
             },
+            Self::Removed { session_id } => Self::Removed { session_id },
         }
     }
 }
@@ -477,7 +481,10 @@ impl DshClient {
 
     /// 标题不随事件推送，展示前再读一次最新投影。
     async fn with_fresh_title(&self, event: SessionEvent) -> SessionEvent {
-        if matches!(event, SessionEvent::Working { .. }) {
+        if matches!(
+            event,
+            SessionEvent::Working { .. } | SessionEvent::Removed { .. }
+        ) {
             return event;
         }
         let session_id = event.session_id().to_owned();
@@ -695,10 +702,12 @@ enum EventsFrame {
 }
 
 /// 把事件流折叠成四态；记录哪些会话正在运行，才能把「停止」区分为完成、出错或无关。
+/// 另记下正在等用户回答的会话：回答完后 DSH 可能只重发一次 `status(true)`，得把它报回运行中。
 #[derive(Default)]
 struct SessionTracker {
     titles: HashMap<String, String>,
     working: HashSet<String>,
+    waiting: HashSet<String>,
 }
 
 impl SessionTracker {
@@ -755,16 +764,27 @@ impl SessionTracker {
                     return Vec::new();
                 };
                 match arg(1).and_then(Value::as_bool) {
-                    Some(true) if self.working.insert(session_id.to_owned()) => {
-                        vec![self.working_event(session_id)]
+                    Some(true) => {
+                        let started = self.working.insert(session_id.to_owned());
+                        let answered = self.waiting.remove(session_id);
+                        if started || answered {
+                            vec![self.working_event(session_id)]
+                        } else {
+                            Vec::new()
+                        }
                     }
-                    Some(false) if self.working.remove(session_id) => {
-                        vec![SessionEvent::Done {
-                            session_id: session_id.to_owned(),
-                            title: self.titles.get(session_id).cloned(),
-                        }]
+                    Some(false) => {
+                        self.waiting.remove(session_id);
+                        if self.working.remove(session_id) {
+                            vec![SessionEvent::Done {
+                                session_id: session_id.to_owned(),
+                                title: self.titles.get(session_id).cloned(),
+                            }]
+                        } else {
+                            Vec::new()
+                        }
                     }
-                    _ => Vec::new(),
+                    None => Vec::new(),
                 }
             }
             "api-session/error" => {
@@ -773,6 +793,7 @@ impl SessionTracker {
                 };
                 // 出错的回合到此为止；DSH 随后补发的 status(false) 不该再被当成「完成」。
                 self.working.remove(session_id);
+                self.waiting.remove(session_id);
                 vec![SessionEvent::Error {
                     session_id: session_id.to_owned(),
                     title: self.titles.get(session_id).cloned(),
@@ -780,11 +801,15 @@ impl SessionTracker {
                 }]
             }
             "api-session/removed" => {
-                if let Some(session_id) = arg(0).and_then(Value::as_str) {
-                    self.working.remove(session_id);
-                    self.titles.remove(session_id);
-                }
-                Vec::new()
+                let Some(session_id) = arg(0).and_then(Value::as_str) else {
+                    return Vec::new();
+                };
+                self.working.remove(session_id);
+                self.waiting.remove(session_id);
+                self.titles.remove(session_id);
+                vec![SessionEvent::Removed {
+                    session_id: session_id.to_owned(),
+                }]
             }
             _ => Vec::new(),
         }
@@ -797,7 +822,12 @@ impl SessionTracker {
         }
     }
 
-    fn ingest_waterfall(&self, event: &str, agent_id: &str, request: &Value) -> Vec<SessionEvent> {
+    fn ingest_waterfall(
+        &mut self,
+        event: &str,
+        agent_id: &str,
+        request: &Value,
+    ) -> Vec<SessionEvent> {
         let summary = match event {
             "approval/request" => {
                 string_field(&request["reason"]).or_else(|| string_field(&request["toolName"]))
@@ -808,6 +838,7 @@ impl SessionTracker {
                 .and_then(|question| string_field(&question["question"])),
             _ => return Vec::new(),
         };
+        self.waiting.insert(agent_id.to_owned());
         vec![SessionEvent::NeedsInput {
             session_id: agent_id.to_owned(),
             title: self.titles.get(agent_id).cloned(),
@@ -1572,6 +1603,56 @@ mod tests {
         assert_eq!(
             tracker.ingest(&frame(json!({ "type": "waterfall", "event": "approval/request", "eventId": "e2", "agentId": session, "request": { "toolName": "Bash" } }))),
             vec![SessionEvent::NeedsInput { session_id: session.into(), title: Some("修个 bug".into()), summary: "Bash".into() }]
+        );
+    }
+
+    /// 会话等过回答、又被删掉：回答后重新开始要报回 Working，删除要通知界面把它收走。
+    #[test]
+    fn tracker_reports_a_waiting_session_running_again_and_removed_sessions() {
+        let frame = |value: Value| serde_json::from_value::<super::EventsFrame>(value).unwrap();
+        let none = Vec::<SessionEvent>::new();
+        let mut tracker = super::SessionTracker::default();
+        let session = "session-2";
+
+        assert_eq!(
+            tracker.ingest(&frame(json!({ "type": "emit", "event": "api-session/added", "args": [{ "sessionId": session, "running": true, "projections": { "values": { "title": "修个 bug" } } }] }))),
+            vec![SessionEvent::Working { session_id: session.into(), title: Some("修个 bug".into()) }]
+        );
+        assert_eq!(
+            tracker.ingest(&frame(json!({ "type": "waterfall", "event": "approval/request", "eventId": "e", "agentId": session, "request": { "toolName": "Bash" } }))),
+            vec![SessionEvent::NeedsInput { session_id: session.into(), title: Some("修个 bug".into()), summary: "Bash".into() }]
+        );
+        // 用户回答了：DSH 只重发一次 status(true)，不能因为已经在 working 里就被吞掉。
+        assert_eq!(
+            tracker.ingest(&frame(
+                json!({ "type": "emit", "event": "api-session/status", "args": [session, true] })
+            )),
+            vec![SessionEvent::Working {
+                session_id: session.into(),
+                title: Some("修个 bug".into())
+            }]
+        );
+        // 重复的 status(true) 不会再报一遍。
+        assert_eq!(
+            tracker.ingest(&frame(
+                json!({ "type": "emit", "event": "api-session/status", "args": [session, true] })
+            )),
+            none
+        );
+        // 出错之后同样是等回答状态被清掉；随后删除会话要发 Removed。
+        assert_eq!(
+            tracker.ingest(&frame(
+                json!({ "type": "emit", "event": "api-session/removed", "args": [session] })
+            )),
+            vec![SessionEvent::Removed {
+                session_id: session.into()
+            }]
+        );
+        assert_eq!(
+            tracker.ingest(&frame(
+                json!({ "type": "emit", "event": "api-session/status", "args": [session, false] })
+            )),
+            none
         );
     }
 
