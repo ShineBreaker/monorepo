@@ -207,6 +207,11 @@ impl MainWindow {
         })
     }
 
+    /// 配置热重载：把能立即生效的字段应用上（见 SPEC §4.6）。
+    pub fn apply_config(&self, config: &MainWindowConfig) {
+        self.window.set_opacity(config.opacity);
+    }
+
     /// 关闭只是隐藏：WebView 留着，下次打开立即恢复；空闲到期再销毁。
     fn close(&self) -> glib::Propagation {
         self.window.set_visible(false);

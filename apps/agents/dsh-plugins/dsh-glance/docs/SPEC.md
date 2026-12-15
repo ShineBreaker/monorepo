@@ -66,6 +66,12 @@
 ├── README.md
 ├── assets/
 │   └── dsh-glance.desktop      # 桌面启动入口模板
+├── dsh-glance-plugin/          # DSH 设置插件（纯 JS，无构建步骤，见 §4.6）
+│   ├── package.json
+│   ├── cordis.patch.yml
+│   └── lib/
+│       ├── index.js            # 宿主入口（ESM）：/api/dsh-glance/config 路由
+│       └── client.js           # 浏览器入口：settings.section 设置页
 ├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
 ├── .agents/skills/
 │   └── debug-main-window/      # 主窗口调试手册与 gdb 探针脚本
@@ -234,9 +240,37 @@
    - 主窗口可能晚于连接桥的事件才创建，创建后要把最近的状态补送一次。页面加载的回调只对当时挂着的那个 WebView 生效，来自已撤下页面的过期回调一律忽略。
 7. **窗口是否被带到面前由合成器决定**：应用只调用 `window.present()`。实测 niri 不会因为 `present()` 就一定聚焦窗口（推测与用户近期是否有输入有关），窗口可能被放在工作区里当前视图之外的一列；此时合成器不发帧回调，GTK 也不出帧。这是合成器的行为，不通过 niri IPC 硬抢焦点。
 
+### 4.6 DSH 设置插件（`dsh-glance-plugin/`，M7a）
+
+落实 §2 规则 7：需要改 `dsh-glance` 设置的图形界面做成 DSH 插件，装进 DSH 后在 WebUI 设置页出现「dsh-glance」页。插件放到仓库根目录 `dsh-glance-plugin/`，**纯 JavaScript、无构建步骤、无第三方依赖**：宿主入口 `lib/index.js` 是 ESM，浏览器入口 `lib/client.js` 是 `window.__ModuleLoader__.load` 单文件经典脚本（格式与 DSH 版本差异见 `.agents/workfile/scout/dsh-plugin-api.md`，不进仓库）。
+
+1. **通信与鉴权**：
+   - 宿主插件 `inject: ['connection']`，用 `ctx.effect(() => ctx.connection.fetch.register({ path: '/api/dsh-glance/config', methods: ['GET', 'POST'], requestBody: 'buffered', fetch }), 'dsh-glance: config route')` 注册一条精确 Fetch 路由，handler 按 `request.method` 分支。选它是因为 `connection.fetch.register` 在 DSH 0.2.2-rc.3 与 0.3.0 都经 Connection 的 Host/Origin 栅栏 + 浏览器会话 cookie 鉴权且只放行 owner peer；`ctx.webServer.register` 在本机 0.2.2 完全不鉴权（本机任何进程都能改配置），不能用。
+   - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)`，兼容反代挂在子路径下。
+   - 响应都是 JSON：`GET` → `{ ok: true, path, config, schema }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据）；`POST` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
+   - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
+2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
+   - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串）：**重启生效**。
+   - `dsh.retry_max_attempts` / `dsh.retry_step_secs`：只读，固定 5 与 5。
+   - `main_window.width`（320..=7680）、`height`（240..=4320）、`blur`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs`（1..=86400）：**重启生效**。
+   - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
+   - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
+   - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
+   - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
+3. **Rust 侧热重载**：
+   - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
+   - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）与 `Widget::apply_config(&config.widget)`。`dsh.*`、`widget.enabled/layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
+   - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance', factory })`；`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按三组（DSH 连接 / 主窗口 / 悬浮窗）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的规范化配置，校验错误逐字段显示且不写盘，加载失败显示原因。
+5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
+6. **验收**：
+   - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
+   - 设置页能读到全部字段；改 `widget.size` 保存后，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变。
+   - 插件纯逻辑（TOML 读写、校验、路径解析）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just verify` 通过。
+
 ## 5. 配置文件规范
 
-配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。
+配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
 
 登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
 
@@ -356,14 +390,15 @@ done_toast_secs = 6
 
 ### Milestone 7：DSH 设置插件、快捷输入面板、文件拖放（路径直传）与会话状态提醒
 - **交付物**：
-  1. **DSH 设置插件**：一个 DSH 插件，装进 DSH 后在 WebUI 的设置里出现「dsh-glance」页，图形化查看与修改 `config.toml` 的全部配置（DSH 连接、主窗口、悬浮窗），保存后常驻进程立即生效、不用重启。它落实 §2 规则 7「与 DSH 通信首选做插件」。插件的形态与通信方式在动手前依据 `./references/dsh/` 的真实插件机制确定，设计回填为 §4.6。
-  2. `src/widget/{prompt_panel.rs,toast.rs}`：点击展开输入框、拖入文件自动提取绝对路径并作为标签附加、回车直接新建 DSH 会话、监听 `NeedsInput / Error / Done` 弹出原生提醒条、点击提醒条在主窗口直达对应会话。
+  1. **DSH 设置插件**：`dsh-glance-plugin/`（纯 JS 无构建），装进 DSH 后在 WebUI 设置里出现「dsh-glance」页，图形化查看与修改 `config.toml` 的全部配置（DSH 连接、主窗口、悬浮窗）；契约、校验范围与热重载见 §4.6。它落实 §2 规则 7「与 DSH 通信首选做插件」。
+  2. `src/widget/{prompt_panel.rs,toast.rs}`：左键短按（及 `--toggle-prompt`）展开/收起原生输入面板（`KeyboardMode::OnDemand`，收起恢复 `None`）、拖入文件自动提取绝对路径并作为标签附加、`Enter` 提交新建 DSH 会话（走连接桥现有的 `QuickPrompt`）、`Esc` 收起；监听 `NeedsInput / Error / Done` 弹出原生提醒条（`Done` 按 `widget.done_toast_secs` 自动淡出，`NeedsInput/Error` 留到点击或关闭），点击提醒条在主窗口直达对应会话。悬浮窗位置考虑 toast 的摆放，不超出屏幕。
 - **验收**：
-  1. 在隔离的 DSH 实例里装上插件：DSH 的设置页能读到 dsh-glance 当前的配置；改一项（如悬浮窗大小、是否随启动打开主窗口）保存后，运行中的 dsh-glance 立刻按新值变化，`config.toml` 同步更新且手写的其它键原样保留；不合法的值在页面里就被拦下，不会把坏配置写进文件。
-  2. 左键短按悬浮窗弹出输入框并获得焦点，`Esc` 收起且交还焦点。
+  1. 在隔离的 DSH 实例里装上插件：设置页读到全部字段；改一项立即生效的配置（如 `widget.size`）保存后，运行中的 dsh-glance 立刻按新值变化；只影响启动的配置（如 `main_window.open_on_startup`）写进文件、下次启动生效；`config.toml` 同步更新且手写其它键保留；不合法的值在页面里就被拦下，不会把坏配置写进文件；无 cookie 或恶意 Origin 的请求被拒（401/403）。
+  2. 左键短按悬浮窗弹出输入框并获得焦点，`Esc` 收起且交还焦点；`--toggle-prompt` 也能展开/收起。
   3. 从文件管理器拖入本地文件到悬浮窗，正确显示路径标签，输入提示词提交后 DSH 成功新建会话并开始工作。
-  4. 会话触发提问/出错/完成时悬浮窗状态与提醒条准确响应，点击可直达主窗口对应会话。
-  5. `just verify` 通过。
+  4. 会话触发提问/出错/完成时悬浮窗状态与提醒条准确响应，点击可直达主窗口对应会话；`Done` 提醒按 `done_toast_secs` 自动消失。
+  5. 真机跑 `just live live_widget`：M6 的断言仍通过，并覆盖配置热应用（`apply_config` 改大小/位置）与面板显隐（`niri msg --json layers` 能看到面板 layer 出现/消失）。
+  6. `just verify` 通过。
 - **Commit**：先 `feat(settings): add DSH plugin with a graphical settings page`，再 `feat(widget): add quick-prompt panel, file drop, and session notifications`
 
 ### Milestone 8：全栈 Guix 打包、桌面入口与 README

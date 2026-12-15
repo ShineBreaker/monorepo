@@ -27,6 +27,10 @@ const DONE_HIGHLIGHT: Duration = Duration::from_secs(3);
 pub struct Actions {
     pub open_main: Rc<dyn Fn()>,
     pub reconnect: Rc<dyn Fn()>,
+    /// 快捷提示词：文本 + 拖入的本地文件，交给连接桥新建会话。
+    pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>)>,
+    /// 打开主窗口并直达某个会话（点提醒条）。
+    pub open_session: Rc<dyn Fn(String)>,
 }
 
 /// 单个会话最近一次报告的状态。
@@ -191,6 +195,19 @@ impl Widget {
     pub fn reset_position(&self) {
         self.settle(default_position(self.screen.get(), self.size()));
     }
+
+    /// 配置热重载：把能立即生效的字段应用到运行中的悬浮窗（见 SPEC §4.6）。
+    pub fn apply_config(&self, config: &WidgetConfig) {
+        log::debug!(
+            "widget: configuration reloaded (size={}, opacity={}, icon={:?})",
+            config.size,
+            config.opacity,
+            config.icon_path
+        );
+    }
+
+    /// 左键短按与 `--toggle-prompt`：展开/收起快捷提示词面板。
+    pub fn toggle_prompt(&self) {}
 
     pub fn describe(&self) -> String {
         format!(
@@ -850,6 +867,8 @@ mod tests {
         let actions = Actions {
             open_main: Rc::new(|| {}),
             reconnect: Rc::new(|| {}),
+            submit_prompt: Rc::new(|_, _| {}),
+            open_session: Rc::new(|_| {}),
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。
         let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");

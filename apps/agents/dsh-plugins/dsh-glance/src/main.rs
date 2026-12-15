@@ -12,7 +12,7 @@ pub mod widget;
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent};
 use gtk4::prelude::*;
 use main_window::{BridgeSnapshot, MainWindow};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -38,6 +38,9 @@ thread_local! {
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
+
+    /// 配置目录的监视器；要一直活着才继续收到变化通知。
+    static CONFIG_MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
 }
 
 /// 命令行指令。无参数启动只负责拉起常驻进程，不算指令。
@@ -108,6 +111,7 @@ fn main() -> glib::ExitCode {
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
+        watch_configuration();
         // 悬浮窗先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         if config.widget.enabled {
             floating_widget(application, &config.widget);
@@ -182,7 +186,14 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
     match command {
         Command::OpenMain => main_window(application).show(),
         Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
-        Command::TogglePrompt => log::info!("command: toggle the quick prompt"),
+        Command::TogglePrompt => {
+            log::info!("command: toggle the quick prompt");
+            WIDGET.with(|slot| {
+                if let Some(widget) = slot.borrow().as_ref() {
+                    widget.toggle_prompt();
+                }
+            });
+        }
         Command::Status => return Some(status_report()),
         Command::Eval(script) => return Some(evaluate_in_page(&script)),
         Command::Quit => {
@@ -246,6 +257,62 @@ fn load_config() -> Rc<config::Config> {
     config
 }
 
+/// 配置重新加载：读不出来就保留当前设置（不能拿默认值盖掉正在用的），能读就换掉内存里的那份
+/// 并让主窗口与悬浮窗应用能热生效的字段。`dsh.*` 与只影响启动的字段不在这里重启。
+fn reload_configuration() {
+    let config = match config::Config::load() {
+        Ok(config) => Rc::new(config),
+        Err(error) => {
+            log::error!("配置无法重新加载，保留当前设置：{error}");
+            return;
+        }
+    };
+    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
+        window.apply_config(&config.main_window);
+    }
+    if let Some(widget) = WIDGET.with(|slot| slot.borrow().clone()) {
+        widget.apply_config(&config.widget);
+    }
+    log::info!("configuration reloaded");
+}
+
+/// 监视配置目录：`config.toml` 变了就重载。监视目录而不是文件——设置插件用原子替换（rename），
+/// 文件监视会跟着旧 inode 走。短时间内的多次事件合并成一次重读。
+fn watch_configuration() {
+    let Ok(path) = config::config_path() else {
+        return;
+    };
+    let Some(directory) = path.parent() else {
+        return;
+    };
+    let monitor = match gio::File::for_path(directory)
+        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+    {
+        Ok(monitor) => monitor,
+        Err(error) => {
+            log::warn!("cannot watch the configuration directory: {error}");
+            return;
+        }
+    };
+    let scheduled = Rc::new(Cell::new(false));
+    let watched = path.clone();
+    monitor.connect_changed(move |_, file, _, _| {
+        if file.path().as_deref() != Some(watched.as_path()) {
+            return;
+        }
+        if scheduled.replace(true) {
+            return;
+        }
+        let scheduled = Rc::clone(&scheduled);
+        glib::timeout_add_local_once(Duration::from_millis(200), move || {
+            scheduled.set(false);
+            reload_configuration();
+        });
+    });
+    CONFIG_MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
+}
+
 /// 主窗口只有一个，第一次打开时才创建。
 fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
     let existing = MAIN_WINDOW.with(|slot| slot.borrow().clone());
@@ -290,12 +357,21 @@ fn floating_widget(
         return widget;
     }
     let actions = widget::Actions {
-        // 左键短按和右键菜单都从这里打开主窗口。
+        // 右键菜单的「打开主窗口」从这里走；左键短按归输入面板。
         open_main: Rc::new({
             let application = application.clone();
             move || main_window(&application).show()
         }),
         reconnect: Rc::new(reconnect_bridge),
+        submit_prompt: Rc::new(|prompt, paths| {
+            if let Some(commands) = BRIDGE_COMMANDS.get() {
+                let _ = commands.send_blocking(BridgeCommand::QuickPrompt { prompt, paths });
+            }
+        }),
+        open_session: Rc::new({
+            let application = application.clone();
+            move |session_id| main_window(&application).open_session(&session_id)
+        }),
     };
     let widget = widget::Widget::new(application, config, screen_size(), actions);
     WIDGET.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&widget)));
