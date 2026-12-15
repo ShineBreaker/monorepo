@@ -98,10 +98,9 @@ struct PressState {
 struct FollowState {
     active: bool,
     target: Option<(f64, f64)>,
-    velocity: (f64, f64),
 }
 
-/// 指针拖拽状态机（含弹簧跟随目标、轨迹与点击守卫）。
+/// 指针拖拽状态机（含跟随目标、轨迹与点击守卫）。
 #[derive(Clone, Debug, Default)]
 pub struct DragController {
     press: PressState,
@@ -142,11 +141,10 @@ impl DragController {
         &self.trail
     }
 
-    /// 停弹簧跟随（不改按下状态）。
+    /// 停跟随（不改按下状态）。
     pub fn stop_follow(&mut self) {
         self.follow.active = false;
         self.follow.target = None;
-        self.follow.velocity = (0.0, 0.0);
     }
 
     fn now_ms(&self, now: Instant) -> f64 {
@@ -244,32 +242,19 @@ impl DragController {
         );
         if !self.follow.active {
             self.follow.active = true;
-            self.follow.velocity = (0.0, 0.0);
         }
         self.follow.target = Some(target);
         events
     }
 
-    /// 每帧推进弹簧跟随；返回新的包围盒左上角。
-    pub fn step_follow(&mut self, dt: f64, ctx: &mut MotionCtx) -> Option<(f64, f64)> {
+    /// 每帧把包围盒刚性贴到拖拽目标：直接跟随指针，不做弹簧加速。
+    /// `dragSpring` 仍从 dsh-pet 配置解析（字段保留兼容），但不再影响拖拽手感。
+    pub fn step_follow(&mut self, _dt: f64, ctx: &mut MotionCtx) -> Option<(f64, f64)> {
         if !self.follow.active || !self.press.dragging {
             return None;
         }
-        let target = self.follow.target?;
-        let dt = dt.clamp(0.0, 1.0 / 30.0);
-        if ctx.physics.drag_spring {
-            let power = ctx.physics.throw_power;
-            self.follow.velocity.0 =
-                spring_step(self.follow.velocity.0, ctx.box_pos.0, target.0, dt, power);
-            self.follow.velocity.1 =
-                spring_step(self.follow.velocity.1, ctx.box_pos.1, target.1, dt, power);
-            Some((
-                ctx.box_pos.0 + self.follow.velocity.0 * dt,
-                ctx.box_pos.1 + self.follow.velocity.1 * dt,
-            ))
-        } else {
-            Some(target)
-        }
+        let _ = ctx.physics.drag_spring;
+        self.follow.target
     }
 
     /// 松手：未进入拖拽不做落点结算；进入过则设 100ms 点击守卫、恢复工作/待机并结算去向。
@@ -1397,19 +1382,14 @@ mod tests {
     }
 
     #[test]
-    fn drag_follow_springs_toward_target_and_rigid_mode_snaps() {
+    fn drag_follow_snaps_to_target_without_spring_lag() {
         let mut h = Harness::new();
         h.box_pos.set((0.0, 0.0));
         let t0 = Instant::now();
         h.run(Op::Down(PointerButton::Left, (100.0, 56.25)), t0);
         h.run(Op::Move((200.0, 56.25)), t0 + Duration::from_millis(10));
         h.run(Op::Follow(0.016), t0 + Duration::from_millis(26));
-        let next_box = h.box_pos.get();
-        assert!(
-            next_box.0 > 0.0 && next_box.0 < 100.0,
-            "一帧追不到目标：{next_box:?}"
-        );
-        assert!((next_box.1 - 0.0).abs() < 1e-9);
+        assert_eq!(h.box_pos.get(), (100.0, 0.0));
         // stop 后不再推进。
         h.drag.stop_follow();
         let frozen = h.box_pos.get();
@@ -1418,9 +1398,9 @@ mod tests {
             .is_empty());
         assert_eq!(h.box_pos.get(), frozen);
 
-        // dragSpring=false：一帧直接到位。
+        // 即使配置写 dragSpring=true，也直接贴住目标。
         let mut h = Harness::new();
-        h.physics.drag_spring = false;
+        h.physics.drag_spring = true;
         h.box_pos.set((0.0, 0.0));
         let t0 = Instant::now();
         h.run(Op::Down(PointerButton::Left, (100.0, 56.25)), t0);

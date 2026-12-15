@@ -121,17 +121,16 @@ fn resolve_instance_specs(
     specs
 }
 
-/// 实例窗口布局（M9.2 无气泡边距；M9.4 引入 `inset` 与 `body_offset`）。
+/// 实例窗口布局：窗口覆盖主输出整屏、固定在 (0,0)；`body_offset` 同时就是角色全局位置。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PetLayout {
     pub size: f64,
     pub body_size: (f64, f64),
     pub window_size: (f64, f64),
-    pub inset: (f64, f64),
     pub body_offset: (f64, f64),
     pub window_pos: (i32, i32),
     pub body_box: (f64, f64),
-    /// 相对窗口原点的命中区（含 `body_offset`）。
+    /// 相对窗口原点的命中区（窗口原点即屏幕原点，所以也是全局坐标）。
     pub hit_rect: HitRect,
 }
 
@@ -394,12 +393,6 @@ pub struct PetInstance {
     menu_popup: RefCell<Option<gtk4::PopoverMenu>>,
     rng_state: Cell<u64>,
     walk_clock: Cell<Option<Instant>>,
-    /// 合成器已画上去的窗口位置（Wayland 指针坐标换算的权威基准）。
-    shown_window_pos: Cell<(i32, i32)>,
-    /// 最近请求的窗口位置。
-    requested_window_pos: Cell<(i32, i32)>,
-    pending_frame: Cell<Option<i64>>,
-    pending_at: Cell<Option<Instant>>,
     layout_dirty: Cell<bool>,
     input_region_applied: Rc<Cell<bool>>,
     applied_region: RefCell<Vec<(i32, i32, i32, i32)>>,
@@ -454,7 +447,7 @@ impl PetInstance {
             layout.body_size.0.round().max(1.0) as i32,
             layout.body_size.1.round().max(1.0) as i32,
         );
-        fixed.put(&picture, layout.body_offset.0, layout.body_offset.1);
+        fixed.put(&picture, 0.0, 0.0);
 
         // 气泡与工作/说话气泡共用 whisper 变体：字号 f*0.7473、max-width min(f*10.989, size)。
         let (bubble_font_px, _) = pet_font::resolve_font_px(Some(&config.entry.font), config.size);
@@ -527,7 +520,6 @@ impl PetInstance {
         let initial_anim_name = initial_anim.clone();
         let input_region_applied = Rc::new(Cell::new(false));
         let crop_mode = Rc::new(Cell::new(false));
-        let initial_window_pos = layout.window_pos;
         let initial_body = layout.body_box;
         let instance = Self {
             world,
@@ -574,15 +566,12 @@ impl PetInstance {
             menu_popup: RefCell::new(None),
             rng_state: Cell::new(rng_seed),
             walk_clock: Cell::new(None),
-            shown_window_pos: Cell::new(initial_window_pos),
-            requested_window_pos: Cell::new(initial_window_pos),
-            pending_frame: Cell::new(None),
-            pending_at: Cell::new(None),
             layout_dirty: Cell::new(false),
             input_region_applied,
             applied_region: RefCell::new(Vec::new()),
             crop_mode,
         };
+        instance.set_picture_transform(&layout, Facing::Left, 0.0, None);
         instance.position_bubble_strip(&layout);
         instance
     }
@@ -631,14 +620,61 @@ impl PetInstance {
             self.window.set_margin(Edge::Top, top);
             self.picture.set_content_fit(gtk4::ContentFit::Contain);
             self.picture.set_size_request(width, height);
-            self.fixed.move_(&self.picture, 0.0, 0.0);
-            self.shown_window_pos.set((left, top));
-            self.requested_window_pos.set((left, top));
+            self.fixed.set_child_transform(&self.picture, None);
             log::warn!(
                 "pet[{}]: Wayland input region unavailable; cropping the window to the hit box {width}x{height} (bubbles disabled)",
                 self.config.id
             );
         }
+    }
+
+    /// 把位置偏移（body_offset）和视觉变换（镜像/倾斜/挤压）合成同一个 GtkFixed 子变换。
+    ///
+    /// GtkFixed 的子变换只有一个槽：`set_child_transform` 会覆盖 `move_` 设的位移，
+    /// 之前分开设置导致朝向变化/挤压结束时图片跳回窗口左上角，可见角色和命中区错位。
+    fn set_picture_transform(
+        &self,
+        layout: &PetLayout,
+        facing: Facing,
+        tilt_deg: f64,
+        scale_y: Option<f64>,
+    ) {
+        let affine = if tilt_deg == 0.0 && facing == Facing::Left && scale_y.is_none() {
+            [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        } else {
+            // 退化裁剪模式下 picture 只有命中框大小，变换中心也按裁剪后的尺寸取，
+            // 这样镜像/倾斜/挤压在 X11 或 FFI 不可用时仍生效。
+            let (half_w, half_h) = if self.crop_mode.get() {
+                let (_, _, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
+                (f64::from(width) / 2.0, f64::from(height) / 2.0)
+            } else {
+                (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0)
+            };
+            let transform = physics::pet_transform(facing, tilt_deg, scale_y);
+            physics::pet_transform_affine(&transform, half_w, half_h)
+        };
+        let (offset_x, offset_y) = if self.crop_mode.get() {
+            (0.0, 0.0)
+        } else {
+            layout.body_offset
+        };
+        let transform = gtk4::gsk::Transform::new().matrix_2d(
+            affine[0] as f32,
+            affine[1] as f32,
+            affine[2] as f32,
+            affine[3] as f32,
+            (affine[4] + offset_x) as f32,
+            (affine[5] + offset_y) as f32,
+        );
+        self.fixed
+            .set_child_transform(&self.picture, Some(&transform));
+    }
+
+    fn refresh_picture_transform(&self, layout: &PetLayout) {
+        let facing = self.anim.borrow().facing;
+        let tilt_deg = self.motion.tilt.borrow().deg();
+        let scale_y = self.motion.squash.borrow().active_scale_y(Instant::now());
+        self.set_picture_transform(layout, facing, tilt_deg, scale_y);
     }
 
     fn viewport(&self) -> (f64, f64) {
@@ -682,46 +718,20 @@ impl PetInstance {
         f(&mut port)
     }
 
-    /// 记录已经请求、等待某一帧画完的窗口位置。`frame` 是正在提交的这一帧的帧号；
-    /// 合成器画完那一帧，`shown` 才追上 `requested`。不能在这里现取 `frame_counter()`：
-    /// 12ms 定时器或指针事件里取到的是上一帧，它早就画完了，`shown` 会提前跳到新位置，
-    /// 而合成器还没按新位置换算指针局部坐标，拖动就会算错。
-    fn record_window_position(&self, pos: (i32, i32), frame: i64) {
-        if self.requested_window_pos.get() == pos {
-            return;
-        }
-        self.requested_window_pos.set(pos);
-        self.pending_frame.set(Some(frame));
-        self.pending_at.set(Some(Instant::now()));
-    }
-
-    fn refresh_shown_position(&self) {
-        if let Some(frame) = self.pending_frame.get() {
-            let painted = self
-                .window
-                .frame_clock()
-                .and_then(|clock| clock.timings(frame))
-                .is_some_and(|timings| timings.is_complete());
-            let timed_out = self
-                .pending_at
-                .get()
-                .is_some_and(|at| at.elapsed() > Duration::from_millis(250));
-            if painted || timed_out {
-                self.shown_window_pos.set(self.requested_window_pos.get());
-                self.pending_frame.set(None);
-                self.pending_at.set(None);
-            }
-        }
-    }
-
+    /// 全屏固定窗口的原点就是屏幕原点，局部坐标即全局坐标；仅在 Wayland 输入区不可用的
+    /// 裁剪退化模式下，窗口被裁成命中框并移到命中框位置，需要加上窗口原点。
     fn pointer_global(&self, local: (f64, f64)) -> (f64, f64) {
-        self.refresh_shown_position();
-        let shown = self.shown_window_pos.get();
-        (f64::from(shown.0) + local.0, f64::from(shown.1) + local.1)
+        if self.crop_mode.get() {
+            let layout = self.layout.borrow();
+            return (
+                f64::from(layout.hit_rect.x.round() as i32) + local.0,
+                f64::from(layout.hit_rect.y.round() as i32) + local.1,
+            );
+        }
+        local
     }
 
-    fn on_before_paint(&self, clock: &gtk4::gdk::FrameClock) {
-        self.refresh_shown_position();
+    fn on_before_paint(&self, _clock: &gtk4::gdk::FrameClock) {
         // 只由主实例的帧时钟驱动全局物理步进，避免多窗口中一帧被推进多次。
         if let Some(world) = self.world.upgrade() {
             let is_primary = world
@@ -733,11 +743,10 @@ impl PetInstance {
                 world.step_motion_now(Instant::now());
             }
         }
-        // 窗口移动只在帧的 `before-paint` 里落地：一帧最多一次，并和这一帧一起提交，
-        // Wayland 指针事件的局部坐标才和 `shown` 账本严格对齐（否则拖动会来回反馈、乱飞）。
+        // 布局（图片偏移、输入区）每帧最多落地一次。
         if self.layout_dirty.replace(false) {
             let layout = self.layout.borrow().clone();
-            self.apply_layout_to_window(&layout, clock.frame_counter());
+            self.apply_layout_to_window(&layout);
         }
     }
 
@@ -758,22 +767,20 @@ impl PetInstance {
             || self.last_transform.borrow().as_ref() != Some(&self.current_visual_key(now))
     }
 
-    fn apply_layout_to_window(&self, layout: &PetLayout, frame: i64) {
+    fn apply_layout_to_window(&self, layout: &PetLayout) {
         if self.crop_mode.get() {
-            let (x, y, _, _) = geometry::hit_rect_i32(&layout.hit_rect);
-            let pos = (layout.window_pos.0 + x, layout.window_pos.1 + y);
-            self.window.set_margin(Edge::Left, pos.0);
-            self.window.set_margin(Edge::Top, pos.1);
-            self.record_window_position(pos, frame);
+            let (x, y, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
+            self.window.set_default_size(width, height);
+            self.window.set_size_request(width, height);
+            self.window.set_margin(Edge::Left, x);
+            self.window.set_margin(Edge::Top, y);
+            self.picture.set_content_fit(gtk4::ContentFit::Contain);
+            self.picture.set_size_request(width, height);
         } else {
-            self.window.set_margin(Edge::Left, layout.window_pos.0);
-            self.window.set_margin(Edge::Top, layout.window_pos.1);
-            self.record_window_position(layout.window_pos, frame);
-            self.fixed
-                .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
             self.position_bubble_strip(layout);
             self.update_bubble_rect();
         }
+        self.refresh_picture_transform(layout);
         self.update_input_region();
         self.window.queue_draw();
     }
@@ -1266,26 +1273,7 @@ impl PetInstance {
         }
         *self.last_transform.borrow_mut() = Some(key);
         let layout = self.layout.borrow().clone();
-        let transform = if tilt_deg == 0.0 && facing == Facing::Left && scale_y.is_none() {
-            None
-        } else {
-            // 退化裁剪模式下 picture 只有命中框大小，变换中心也按裁剪后的尺寸取，
-            // 这样镜像/倾斜/挤压在 X11 或 FFI 不可用时仍生效。
-            let (half_w, half_h) = if self.crop_mode.get() {
-                let (_, _, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
-                (f64::from(width) / 2.0, f64::from(height) / 2.0)
-            } else {
-                (layout.body_size.0 / 2.0, layout.body_size.1 / 2.0)
-            };
-            let transform = physics::pet_transform(facing, tilt_deg, scale_y);
-            let affine = physics::pet_transform_affine(&transform, half_w, half_h);
-            let matrix = gtk4::graphene::Matrix::from_2d(
-                affine[0], affine[1], affine[2], affine[3], affine[4], affine[5],
-            );
-            Some(gtk4::gsk::Transform::new().matrix(&matrix))
-        };
-        self.fixed
-            .set_child_transform(&self.picture, transform.as_ref());
+        self.set_picture_transform(&layout, facing, tilt_deg, scale_y);
     }
 
     fn step_visual(&self, now: Instant, dt: f64) {
@@ -3084,25 +3072,22 @@ impl PetInstance {
     }
 }
 
-/// 配置驱动的窗口布局（M9.4：左右下边距 round(size*0.5)、上边距取气泡顶边距）。
+/// 配置驱动的布局：桌宠窗口覆盖主输出整屏并固定不动，角色位置全部通过窗口内偏移表达。
+///
+/// 这样 Wayland 指针事件的局部坐标始终等于屏幕全局坐标，不依赖窗口移动后合成器何时
+/// 重算局部坐标，拖动不会因窗口位移产生坐标反馈/偏移；代价是透明窗口占满一个输出。
 pub fn layout_for(size: f64, body: (f64, f64), screen: (i32, i32)) -> PetLayout {
     layout_for_with_font(size, body, None, screen)
 }
 
-/// 同 [`layout_for`]，但按实例 `font` 计算顶部气泡边距。
+/// 同 [`layout_for`]，但按实例 `font` 计算气泡尺寸（字体影响气泡布局，窗口始终占满主输出）。
 pub fn layout_for_with_font(
     size: f64,
     body: (f64, f64),
-    font: Option<&config::FontConfig>,
+    _font: Option<&config::FontConfig>,
     screen: (i32, i32),
 ) -> PetLayout {
     let body_h = size * 9.0 / 16.0;
-    let side = (size * 0.5).round();
-    let top_margin = side.max(pet_font::bubble_top_margin_px(font, size));
-    let window_size = (
-        (size + side * 2.0).max(1.0),
-        (body_h.round() + top_margin + side).max(1.0),
-    );
     let hit_body = geometry::scaled_hit_rect(size);
     let reach = geometry::reach_inset(&hit_body, size, body_h);
     let area = Rect {
@@ -3114,22 +3099,19 @@ pub fn layout_for_with_font(
     let fit = geometry::fit_window_in_area(geometry::FitWindowInput {
         body_x: body.0,
         body_y: body.1,
-        width: window_size.0,
-        height: window_size.1,
+        width: area.width,
+        height: area.height,
         body_width: size,
         body_height: body_h,
-        inset_x: side,
-        inset_y: top_margin,
+        inset_x: 0.0,
+        inset_y: 0.0,
         reach: Some(reach),
         area: Some(area),
         pin: None,
     });
     let fitted_body = (fit.x + fit.offset_x, fit.y + fit.offset_y);
-    let window_pos = (fit.x.round() as i32, fit.y.round() as i32);
-    let body_offset = (
-        fitted_body.0 - f64::from(window_pos.0),
-        fitted_body.1 - f64::from(window_pos.1),
-    );
+    let window_pos = (0, 0);
+    let body_offset = (fitted_body.0, fitted_body.1);
     let hit_rect = HitRect {
         x: hit_body.x + body_offset.0,
         y: hit_body.y + body_offset.1,
@@ -3139,8 +3121,7 @@ pub fn layout_for_with_font(
     PetLayout {
         size,
         body_size: (size, body_h),
-        window_size,
-        inset: (side, top_margin),
+        window_size: (area.width, area.height),
         body_offset,
         window_pos,
         body_box: fitted_body,
@@ -3277,7 +3258,7 @@ mod tests {
     use crate::config::Config;
     use crate::dsh_client::{FallbackUpdate, SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg};
     use crate::pet::bubble::LocalSay;
-    use crate::pet::config::{Corner, PositionSpec};
+    use crate::pet::config::{Corner, Facing, PositionSpec};
     use crate::pet::menu::{MenuLeaf, MenuNode};
     use gtk4::prelude::*;
     use gtk4_layer_shell::{Edge, Layer, LayerShell};
@@ -3334,7 +3315,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_uses_corner_anchor_fit_and_reach_clamping() {
+    fn layout_fills_the_output_and_clamps_body_with_reach() {
         let screen = (1755, 1097);
         let position = PositionSpec {
             corner: Corner::TopRight,
@@ -3344,15 +3325,13 @@ mod tests {
         let body = anchor_body(462.0, &position, screen);
         assert_eq!(body, (1755.0 - 462.0 - 24.0, 100.0));
         let layout = layout_for(462.0, body, screen);
-        assert_eq!(layout.inset, (231.0, 231.0));
-        assert_eq!(layout.window_size, (924.0, 722.0));
-        // 窗口右侧贴到屏幕边，本体仍停在原 body 位置：偏移吃掉被钳掉的 207px
-        assert_eq!(layout.window_pos, (831, 0));
-        assert_eq!(layout.body_offset, (438.0, 100.0));
+        assert_eq!(layout.window_size, (1755.0, 1097.0));
+        assert_eq!(layout.window_pos, (0, 0));
+        assert_eq!(layout.body_offset, body);
         assert_eq!(layout.body_box, body);
         assert_eq!(
             super::geometry::hit_rect_i32(&layout.hit_rect),
-            (582, 136, 174, 206)
+            (1413, 136, 174, 206)
         );
 
         let bottom = anchor_body(
@@ -3365,29 +3344,29 @@ mod tests {
             screen,
         );
         let layout = layout_for(220.0, bottom, screen);
-        assert_eq!(layout.inset, (110.0, 110.0));
-        assert_eq!(layout.window_size, (440.0, 344.0));
-        assert_eq!(layout.window_pos, (1315, 753));
-        assert_eq!(layout.body_offset, (170.0, 160.25));
+        assert_eq!(layout.window_size, (1755.0, 1097.0));
+        assert_eq!(layout.window_pos, (0, 0));
+        assert_eq!(layout.body_offset, bottom);
         assert_eq!(layout.body_box, bottom);
 
-        // 越界摆放：reach 允许命中区挂出屏幕，窗口被钳进工作区，偏移转负/正
+        // 越界摆放：reach 允许命中区挂出屏幕，窗口仍固定在原点，偏移即钳制后的全局位置。
         let layout = layout_for(462.0, (-100.0, 100.0), screen);
-        assert_eq!(layout.window_pos.0, 0);
+        assert_eq!(layout.window_pos, (0, 0));
         assert!(layout.body_offset.0 < 0.0);
         assert_eq!(
             layout.window_pos.0 as f64 + layout.body_offset.0,
             layout.body_box.0
         );
 
-        // 表达式覆盖负零等边界：窗口比屏幕大时贴起点，不产出 NaN
+        // 表达式覆盖负零等边界：屏幕比角色还小时仍产出有限值。
         let tiny_screen = layout_for(2000.0, (0.0, 0.0), (600, 400));
-        assert_eq!(tiny_screen.window_pos.0, 0);
+        assert_eq!(tiny_screen.window_pos, (0, 0));
+        assert_eq!(tiny_screen.window_size, (600.0, 400.0));
         assert!(tiny_screen.body_box.0.is_finite());
     }
 
     #[test]
-    fn layout_top_margin_follows_the_bubble_font() {
+    fn layout_ignores_bubble_font_and_uses_screen_rect() {
         let screen = (2000, 1500);
         let font = crate::pet::config::FontConfig {
             family: "candy".to_owned(),
@@ -3395,18 +3374,10 @@ mod tests {
             follow_pet: true,
         };
         let layout = super::layout_for_with_font(462.0, (1000.0, 800.0), Some(&font), screen);
-        let expected_top = 231.0_f64.max(super::pet_font::bubble_top_margin_px(Some(&font), 462.0));
-        assert!(expected_top > 231.0);
-        assert_eq!(layout.inset, (231.0, expected_top));
-        assert_eq!(layout.window_size, (924.0, 260.0 + expected_top + 231.0));
+        assert_eq!(layout.window_size, (2000.0, 1500.0));
+        assert_eq!(layout.window_pos, (0, 0));
         assert_eq!(layout.body_box, (1000.0, 800.0));
-        assert_eq!(
-            layout.body_offset,
-            (
-                1000.0 - f64::from(layout.window_pos.0),
-                800.0 - f64::from(layout.window_pos.1)
-            )
-        );
+        assert_eq!(layout.body_offset, (1000.0, 800.0));
     }
 
     #[test]
@@ -3567,8 +3538,11 @@ mod tests {
             "the pet never takes focus"
         );
         let snapshot = pet.snapshot(std::time::Instant::now(), "main").unwrap();
-        assert_eq!(layout.inset, (231.0, 231.0));
-        assert_eq!(layout.window_size, (924.0, 722.0));
+        assert_eq!(
+            layout.window_size,
+            (f64::from(screen.0), f64::from(screen.1))
+        );
+        assert_eq!(layout.window_pos, (0, 0));
         assert!(
             snapshot.input_region_applied,
             "the Wayland input region is limited to the hit box"
@@ -4915,12 +4889,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base2);
     }
 
-    /// 真机验收（手动）：窗口位置只在 `before-paint` 里按帧落地；新位置还没画出来之前，
-    /// 合成器给的指针局部坐标仍按旧位置换算（`shown` 不能提前跳），否则拖动会坐标反馈跑飞。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_drag_ledger`
+    /// 真机验收（手动）：桌宠窗口固定占满主输出（原点 0,0），指针局部坐标就是屏幕全局坐标；
+    /// 位置与镜像/倾斜/挤压合并进同一个 GtkFixed 子变换，朝向变化后图片仍停在 body_offset。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_pointer_coords`
     #[test]
     #[ignore]
-    fn live_pet_drag_ledger() {
+    fn live_pet_pointer_coords() {
         crate::logging::init();
         let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
             Ok(value) if !value.trim().is_empty() => value,
@@ -4935,7 +4909,7 @@ mod tests {
         }
         let _ = crate::test_ui::on_gtk_thread(move || {
             let Some(app) =
-                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveDragLedger")
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LivePointerCoords")
             else {
                 eprintln!("skipped: no D-Bus session bus");
                 return;
@@ -4948,7 +4922,7 @@ mod tests {
                 return;
             }
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                live_pet_drag_ledger_body(&app, screen, &assets_dir);
+                live_pet_pointer_coords_body(&app, screen, &assets_dir);
             }));
             if let Err(payload) = outcome {
                 if covered_by_full_output_window(screen) {
@@ -4962,8 +4936,14 @@ mod tests {
         });
     }
 
-    fn live_pet_drag_ledger_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
-        let base = empty_temp_dir("live-pet-drag-ledger");
+    fn picture_translation(instance: &super::PetInstance) -> Option<(f64, f64)> {
+        let transform = instance.fixed.child_transform(&instance.picture)?;
+        let (_, _, _, _, dx, dy) = transform.to_2d();
+        Some((f64::from(dx), f64::from(dy)))
+    }
+
+    fn live_pet_pointer_coords_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        let base = empty_temp_dir("live-pet-pointer-coords");
         let user_root = base.join("user");
         std::fs::create_dir_all(&user_root).expect("create user root");
         write_live_user_config(
@@ -4987,86 +4967,82 @@ mod tests {
         config.pet.enabled = true;
         config.pet.assets_dir = assets_dir.to_owned();
         config.pet.layer = "overlay".to_owned();
-        let world =
-            super::PetWorld::try_start(app, &config, screen).expect("PetWorld starts for ledger");
-        wait_until("drag ledger pet layer maps", || {
+        let world = super::PetWorld::try_start(app, &config, screen)
+            .expect("PetWorld starts for pointer coordinates");
+        wait_until("pointer coords pet layer maps", || {
             count_layers(super::NAMESPACE) >= 1
         });
         pump(Duration::from_millis(500));
         let instance = world.find("main").expect("main instance");
-        wait_until_for(
-            "initial window position is painted",
-            Duration::from_secs(3),
-            &mut || {
-                let layout = instance.layout.borrow().clone();
-                instance.window.margin(Edge::Left) == layout.window_pos.0
-                    && instance.window.margin(Edge::Top) == layout.window_pos.1
-                    && instance.shown_window_pos.get() == layout.window_pos
-            },
-        );
         let layout0 = instance.layout.borrow().clone();
-        let old_pos = layout0.window_pos;
-        let local = (layout0.hit_rect.x + 10.0, layout0.hit_rect.y + 10.0);
-        let old_global = (
-            f64::from(old_pos.0) + local.0,
-            f64::from(old_pos.1) + local.1,
-        );
+        assert_eq!(layout0.window_pos, (0, 0));
         assert_eq!(
-            instance.pointer_global(local),
-            old_global,
-            "pointer global should start from the painted window position"
+            layout0.window_size,
+            (f64::from(screen.0), f64::from(screen.1)),
+            "the pet window fills the primary output"
         );
-
-        // 走位/拖拽请求把窗口挪到新位置：在下一帧画出来之前，margin 与 shown 都还是旧位置。
-        let initial = world.snapshot(Instant::now(), "main").expect("snapshot");
-        let target_body = (initial.body_box.0 + 120.0, initial.body_box.1 + 60.0);
-        instance.set_body_box(target_body.0, target_body.1);
-        let layout1 = instance.layout.borrow().clone();
-        assert_ne!(
-            layout1.window_pos, old_pos,
-            "the target body should push the window to a new position"
-        );
-        assert_eq!(
-            (
-                instance.window.margin(Edge::Left),
-                instance.window.margin(Edge::Top)
-            ),
-            old_pos,
-            "window margins must wait for the frame's before-paint"
-        );
-        assert_eq!(
-            instance.shown_window_pos.get(),
-            old_pos,
-            "shown position must not advance before that frame is painted"
-        );
-        assert_eq!(
-            instance.pointer_global(local),
-            old_global,
-            "events arriving before the frame is painted still use the old window position"
-        );
-
+        assert_eq!(instance.window.margin(Edge::Left), 0);
+        assert_eq!(instance.window.margin(Edge::Top), 0);
         wait_until_for(
-            "new window position is painted",
+            "initial picture transform is painted",
+            Duration::from_secs(3),
+            &mut || picture_translation(&instance) == Some(layout0.body_offset),
+        );
+        let local = (layout0.hit_rect.x + 10.0, layout0.hit_rect.y + 10.0);
+        assert_eq!(
+            instance.pointer_global(local),
+            local,
+            "full-output window at (0,0): local pointer coordinates are screen coordinates"
+        );
+
+        // 移动角色只改窗口内图片偏移，窗口原点保持 (0,0)、指针坐标不受窗口移动影响。
+        let initial = world.snapshot(Instant::now(), "main").expect("snapshot");
+        let target = (initial.body_box.0 + 120.0, initial.body_box.1 + 60.0);
+        instance.set_body_box(target.0, target.1);
+        let layout1 = instance.layout.borrow().clone();
+        assert_eq!(layout1.window_pos, (0, 0));
+        assert_eq!(layout1.body_box, target);
+        assert_eq!(layout1.body_offset, target);
+        assert_eq!(instance.window.margin(Edge::Left), 0);
+        assert_eq!(instance.window.margin(Edge::Top), 0);
+        wait_until_for(
+            "picture transform follows body offset",
+            Duration::from_secs(3),
+            &mut || picture_translation(&instance) == Some(target),
+        );
+        wait_until_for(
+            "input region follows the hit box",
             Duration::from_secs(3),
             &mut || {
-                instance.window.margin(Edge::Left) == layout1.window_pos.0
-                    && instance.window.margin(Edge::Top) == layout1.window_pos.1
-                    && instance.shown_window_pos.get() == layout1.window_pos
+                instance
+                    .applied_region
+                    .borrow()
+                    .contains(&super::geometry::hit_rect_i32(&layout1.hit_rect))
             },
         );
-        let new_global = (
-            f64::from(layout1.window_pos.0) + local.0,
-            f64::from(layout1.window_pos.1) + local.1,
+        assert_eq!(instance.pointer_global(local), local);
+
+        // 视觉变换（镜像/倾斜/挤压）必须与位置偏移合并，不能把图片打回窗口左上角。
+        instance.anim.borrow_mut().facing = Facing::Right;
+        instance.apply_visual_transform(Instant::now());
+        let transform = instance
+            .fixed
+            .child_transform(&instance.picture)
+            .expect("visual transform is set");
+        let (xx, _, _, _, dx, dy) = transform.to_2d();
+        assert!(xx < 0.0, "facing right mirrors the picture: xx={xx}");
+        assert!(
+            (f64::from(dx) - (target.0 + layout1.body_size.0)).abs() < 1.0
+                && (f64::from(dy) - target.1).abs() < 1.0,
+            "mirror keeps the body offset: dx={dx} dy={dy} target={target:?}"
         );
-        assert_eq!(
-            instance.pointer_global(local),
-            new_global,
-            "once the new frame is painted, local pointer coordinates follow the new window position"
-        );
+        instance.anim.borrow_mut().facing = Facing::Left;
+        instance.apply_visual_transform(Instant::now());
+        assert_eq!(picture_translation(&instance), Some(target));
 
         drop(instance);
         drop(world);
-        wait_until("drag ledger pet layer disappears", || {
+        wait_until("pointer coords pet layer disappears", || {
             count_layers(super::NAMESPACE) == 0
         });
         drop(_env_user);
@@ -5074,7 +5050,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// 真机验收（手动）：右键菜单弹在角色点击位置附近，而不是按带气泡边距的大窗口边角弹。
+    /// 真机验收（手动）：右键菜单弹在角色点击位置附近，而不是按整屏窗口边角弹。
     /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu_position`
     #[test]
     #[ignore]

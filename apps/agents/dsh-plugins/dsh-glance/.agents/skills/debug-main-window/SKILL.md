@@ -241,7 +241,7 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 
 - 默认 `pet.enabled = true`：启动时先找素材（`pet.assets_dir`，否则 `$DSH_HOME/profiles/web|desktop/node_modules/dsh-pet/assets`
   与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `dsh-glance-pet`，
-  `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，462×260 底部居中），这时不创建 M6 徽章；
+  `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，透明窗口覆盖主输出整屏、原点 (0,0)），这时不创建 M6 徽章；
   找不到或解析失败记 `pet: native pet unavailable; falling back to the floating widget` 并走徽章。
   `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 三个字段都是重启生效。
 - 解码：GStreamer 管线 `filesrc ! matroskademux ! capsfilter(video/x-vp9,codec-alpha=true,alignment=super-frame) !
@@ -255,6 +255,13 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 - 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just live live_pet_playback`
   （不设环境变量会 skipped；活动工作区被满屏窗口占满时也 skipped）。截图在 `target/live-shots/pet-*.png`；
   断言透明（背景与 bare 逐像素相同）、角色可见、1s/2s 两帧有变化、销毁后 layer 消失、无 WebKit 进程。
-- 拖动乱飞/在两处闪烁：窗口位置（边距与窗口内偏移）只能在帧时钟 `before-paint` 里按当前 `frame_counter` 落地，`shown` 账本等该帧 `FrameTimings::is_complete`（250ms 兜底）才追上 `requested`；12ms 定时器或指针事件里现取 `frame_counter()` 拿到的是上一帧，早已 complete，`shown` 提前跳会让指针局部坐标算错。改完跑 `just live live_pet_drag_ledger`，它断言新位置画出来之前 margin 与 `shown` 都不动。
-- 右键菜单跑远：`fixed` 是带气泡页边距的大窗口，`PopoverMenu::set_pointing_to` 必须设成点击落在 `fixed` 里的局部坐标（右键 `GestureClick` 的 x,y）；`just live live_pet_menu_position` 在空工作区用前后截图差分测菜单位置，有动态内容的工作区里差分会被背景变化污染。
+- 拖动跑偏/闪烁、可见位置与命中区错位：桌宠窗口固定覆盖主输出整屏（原点 (0,0)、不随角色移动），
+  指针局部坐标即屏幕坐标；角色位置由窗口内 `body_offset` 表达。`GtkFixed` 的子变换只有一个槽：
+  位置偏移与镜像/倾斜/挤压必须合成同一个 2D 变换（`gsk::Transform::matrix_2d`，gtk4 需开 `v4_20`）；
+  分开用 `move_` 和 `set_child_transform` 会让朝向变化时图片跳回窗口左上角。也不要用
+  `Transform::matrix` 的 4x4 矩阵：GTK 4.22 的 Cairo 渲染器会画成纯粉色块。改完跑
+  `just live live_pet_pointer_coords`，它断言整屏窗口原点、变换随 body_offset 更新、镜像后偏移保持、
+  指针局部坐标即全局坐标。
+- 右键菜单跑远：`fixed` 是整屏 `Fixed`，`PopoverMenu::set_pointing_to` 必须设成点击落在 `fixed` 里的局部坐标（即屏幕坐标）；`just live live_pet_menu_position` 在空工作区用前后截图差分测菜单位置，有动态内容的工作区里差分会被背景变化污染。
+- 真机测试可在虚拟桌面里嵌套跑，不碰真实桌面：Xvfb → `sway`（`WLR_BACKENDS=x11`，提供 X11 窗口给 cua）→ `niri`（在 sway 里作嵌套窗口，`NIRI_SOCKET` 与 `WAYLAND_DISPLAY` 指向嵌套实例）→ 用 `GSK_RENDERER=cairo GDK_BACKEND=wayland NIRI_SOCKET=... WAYLAND_DISPLAY=... just live ...`。嵌套 niri 的默认输出是 1020×740，测试按 `niri msg outputs` 取逻辑尺寸。
 - 主窗口页面字体全变等宽且偏上：WebKit WebProcess 在 bwrap 沙箱里读不到用户 `fontconfig` 的通用族别名，`sans-serif`/`serif`/`monospace` 全落到同一个等宽兜底字体。UI 进程用 Pango 解析真实族名写进 `WebSettings`；隔离 `XDG_CONFIG_HOME` 调试时记得把用户 `fontconfig/` 软链进去，否则 UI 进程同样解析不到别名。

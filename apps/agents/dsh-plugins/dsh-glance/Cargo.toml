@@ -14,7 +14,7 @@ cc = "1"
 pkg-config = "0.3"
 
 [dependencies]
-gtk4 = { version = "0.10", features = ["v4_12"] }
+gtk4 = { version = "0.10", features = ["v4_12", "v4_20"] }
 gdk4-wayland-sys = { version = "0.10", features = ["v4_18"], optional = true }
 gio = { version = "0.21", features = ["v2_80"] }
 glib = "0.21"

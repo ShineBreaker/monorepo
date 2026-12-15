@@ -729,6 +729,7 @@ pub(crate) mod test_ui {
         scheme: glib::Value,
     }
 
+    #[allow(deprecated)]
     impl RestoreTheme {
         pub(crate) fn light() -> Self {
             Self::switch("light", false, "Default:light")
@@ -760,6 +761,7 @@ pub(crate) mod test_ui {
         }
     }
 
+    #[allow(deprecated)]
     impl Drop for RestoreTheme {
         fn drop(&mut self) {
             let settings = gtk4::Settings::default().expect("the display is open");
