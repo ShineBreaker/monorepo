@@ -68,7 +68,10 @@ func (p Parsed) Given(name string) bool {
 	if p.FlagSet[name] {
 		return true
 	}
-	_, ok := p.ValueSet[name]
+	if _, ok := p.ValueSet[name]; ok {
+		return true
+	}
+	_, ok := p.ListSet[name]
 	return ok
 }
 

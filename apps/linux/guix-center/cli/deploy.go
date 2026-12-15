@@ -28,7 +28,29 @@ func (e *env) deployPipeline(p cmdline.Parsed, steps []deploy.Step) (*app.App, e
 	if p.Given("dry-run") {
 		return a, e.printDryRun(plan, steps)
 	}
+	if p.Given("ask") {
+		if err := e.confirmPlan(plan, steps); err != nil {
+			return a, err
+		}
+	}
 	return a, e.runJob(a, a.PipelineJob(plan, steps))
+}
+
+// confirmPlan 展示将要执行的步骤并问一次 y/N；非交互终端读 /dev/tty
+// 失败即中止，绝不默认继续。否定回答返回 errDeclined（退出码 0）。
+func (e *env) confirmPlan(plan deploy.Plan, steps []deploy.Step) error {
+	if err := e.printDryRun(plan, steps); err != nil {
+		return err
+	}
+	ok, err := confirmTTY("继续执行以上步骤? [y/N] ")
+	if err != nil {
+		return fmt.Errorf("无法读取确认（非交互环境下请去掉 --ask）: %w", err)
+	}
+	if !ok {
+		fmt.Fprintln(e.out, "已取消。")
+		return errDeclined
+	}
+	return nil
 }
 
 // printDryRun 列出管线每一步的 argv：与真实运行同一来源（Plan 的
@@ -79,10 +101,32 @@ func stepTitle(s deploy.Step) string {
 	return string(s)
 }
 
+// setTreeFlag 读 --tree / --no-tree，写进 env；值非法回报用法错误。
+func (e *env) setTreeFlag(p cmdline.Parsed) error {
+	if p.Given("no-tree") {
+		e.treeMode = "never"
+		return nil
+	}
+	if !p.Given("tree") {
+		return nil
+	}
+	switch v := p.Str("tree"); v {
+	case "auto", "always", "never":
+		e.treeMode = v
+		return nil
+	default:
+		return cmdline.Usagef("--tree 只接受 auto、always、never，得到 %q", v)
+	}
+}
+
 func runRebuild(e *env, p cmdline.Parsed) error {
-	// 重建系统含 Home 内嵌的场景：System 步内部修剪世代、reconfigure
-	// 与后置动作。成功后更新 locate 数据库，与界面一致。
-	a, err := e.deployPipeline(p, []deploy.Step{deploy.Check, deploy.System})
+	if err := e.setTreeFlag(p); err != nil {
+		return err
+	}
+	// 重建系统含 Home 内嵌的场景：Build 步以非特权构建（带实时构建
+	// 树），System 步内部修剪世代、reconfigure 与后置动作。成功后
+	// 更新 locate 数据库，与界面一致。
+	a, err := e.deployPipeline(p, []deploy.Step{deploy.Check, deploy.Build, deploy.System})
 	if err != nil || p.Given("dry-run") {
 		return err
 	}
@@ -91,11 +135,17 @@ func runRebuild(e *env, p cmdline.Parsed) error {
 }
 
 func runPrebuild(e *env, p cmdline.Parsed) error {
+	if err := e.setTreeFlag(p); err != nil {
+		return err
+	}
 	_, err := e.deployPipeline(p, []deploy.Step{deploy.Check, deploy.Build})
 	return err
 }
 
 func runHome(e *env, p cmdline.Parsed) error {
+	if err := e.setTreeFlag(p); err != nil {
+		return err
+	}
 	a, err := e.openApp(p)
 	if err != nil {
 		return err
@@ -107,7 +157,13 @@ func runHome(e *env, p cmdline.Parsed) error {
 	if p.Given("dry-run") {
 		return e.printDryRun(plan, []deploy.Step{deploy.Check, deploy.Home})
 	}
-	return e.runJob(a, a.PipelineJob(plan, []deploy.Step{deploy.Check, deploy.Home}))
+	steps := []deploy.Step{deploy.Check, deploy.Home}
+	if p.Given("ask") {
+		if err := e.confirmPlan(plan, steps); err != nil {
+			return err
+		}
+	}
+	return e.runJob(a, a.PipelineJob(plan, steps))
 }
 
 func runInit(e *env, p cmdline.Parsed) error {

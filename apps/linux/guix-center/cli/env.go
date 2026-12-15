@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ var (
 	errElevation   = errors.New("提权失败")
 	errInterrupted = errors.New("被 SIGINT 打断")
 	errTerminated  = errors.New("被 SIGTERM 打断")
+	errDeclined    = errors.New("用户取消")
 )
 
 // env 是命令行一侧的运行环境：输出落点。测试用缓冲区替换。
@@ -32,23 +34,36 @@ type env struct {
 	out      io.Writer
 	errOut   io.Writer
 	pluginID string // 插件入口时经 dispatch 接力：动作命令是临时构造的
+	treeMode string // 构建树显示模式：auto（默认）、always、never
+	term     *treeTerminal
 }
 
 // openApp 打开仓库的命令行侧 App：作业输出流进终端，代理与 git
 // 环境进非特权作业，密码经终端问答。打开失败是作业级失败（1）。
 func (e *env) openApp(p cmdline.Parsed) (*app.App, error) {
 	a := app.New()
-	a.Output = e.out
+	mode := e.treeMode
+	if mode == "" {
+		mode = "auto"
+	}
+	term := newTreeTerminal(e.out, mode)
+	e.term = term
+	a.Output = term
 	a.JobEnv = jobEnv(os.Environ())
 	// 助手与 sudo 的路径覆盖是发行与测试的接缝：打包把助手放在
 	// 二进制旁边时它们为空，测试指向伪造程序。
 	a.PrivHelper = os.Getenv("GUIX_CENTER_HELPER")
 	a.PrivSudo = os.Getenv("GUIX_CENTER_SUDO")
 	a.Notify = func(ev app.Event) {
-		if ev.Kind == app.PasswordNeeded {
+		switch ev.Kind {
+		case app.PasswordNeeded:
 			// emit 从作业 goroutine 同步调用；密码问答必须异步，
 			// 否则 askPassword 等应答的正是这个 goroutine，死锁。
 			go e.answerPassword(a)
+		case app.JobTree:
+			term.OnTree(ev.ID, ev.Tree)
+		case app.JobDone:
+			term.OnDone(ev.ID)
 		}
 	}
 	if err := a.OpenHeadless(p.Str("repo")); err != nil {
@@ -126,6 +141,31 @@ func newSignals() *signals {
 		os.Exit(130)
 	}()
 	return s
+}
+
+// confirmTTY asks a yes/no question on the controlling terminal and
+// reports whether the answer is affirmative. It is a variable so tests
+// can answer without a terminal.
+var confirmTTY = func(prompt string) (bool, error) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return false, fmt.Errorf("打不开 /dev/tty: %w", err)
+	}
+	defer tty.Close()
+	fmt.Fprint(tty, prompt)
+	line, err := bufio.NewReader(tty).ReadString('\n')
+	if err != nil && line == "" {
+		return false, err
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes" || answer == "是", nil
+}
+
+// closeTree 收尾恢复终端光标；没有树终端时什么都不做。
+func (e *env) closeTree() {
+	if e.term != nil {
+		e.term.Close()
+	}
 }
 
 // seen 报告第一个到达的信号，没有则为 nil。

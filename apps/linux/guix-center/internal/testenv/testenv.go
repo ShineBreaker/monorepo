@@ -178,6 +178,13 @@ case "$1" in
       *) exit 0 ;;
     esac
     ;;
+  repl)
+    if [ -n "$GC_CHANNEL_NAME" ]; then
+      echo "$GC_CHANNEL_NAME bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    else
+      echo "guix floating"
+    fi
+    ;;
   describe)
     if [ -f "$fake/describe.out" ]; then
       cat "$fake/describe.out"

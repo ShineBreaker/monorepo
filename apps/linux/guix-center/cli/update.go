@@ -17,15 +17,14 @@ import (
 )
 
 // updateScope 是 blue update 的参数形状：guix 侧与 sub 侧各自独立，
-// -c 需搭配 --guix，-C 需搭配 -c。
+// -c 可重复（多频道并行解析），需搭配 --guix；-C 需搭配单个 -c。
 type updateScope struct {
-	guix        bool   // 更新频道侧
-	sub         bool   // 更新子模块
-	channel     string // -c 的单频道名，空即全部浮动频道
-	commit      string // -C 的显式钉，空即刷新到分支头
+	guix        bool     // 更新频道侧
+	sub         bool     // 更新子模块
+	channels    []string // -c 选中的频道，空即全部浮动频道
+	commit      string   // -C 的显式钉，空即刷新到分支头
 	givenGuix   bool
 	givenSub    bool
-	givenCh     bool
 	givenCommit bool
 }
 
@@ -33,21 +32,26 @@ func parseUpdateScope(p cmdline.Parsed) (updateScope, error) {
 	s := updateScope{
 		guix:        p.Given("guix"),
 		sub:         p.Given("sub"),
-		channel:     p.Str("channel"),
 		commit:      p.Str("commit"),
 		givenGuix:   p.Given("guix"),
 		givenSub:    p.Given("sub"),
-		givenCh:     p.Given("channel"),
 		givenCommit: p.Given("commit"),
 	}
-	if s.givenCh && !s.givenGuix {
-		return s, cmdline.Usagef("-c/--channel 需搭配 --guix（用法: guix-center update --guix -c 频道名 [-C 提交]）")
+	seen := map[string]bool{}
+	for _, name := range p.List("channel") {
+		if name == "" {
+			return s, cmdline.Usagef("-c/--channel 不能为空")
+		}
+		if !seen[name] {
+			seen[name] = true
+			s.channels = append(s.channels, name)
+		}
 	}
-	if s.givenCommit && !s.givenCh {
-		return s, cmdline.Usagef("-C/--commit 需搭配 -c/--channel")
+	if len(s.channels) > 0 && !s.givenGuix {
+		return s, cmdline.Usagef("-c/--channel 需搭配 --guix（用法: guix-center update --guix -c 频道名 [-c 频道名…] [-C 提交]）")
 	}
-	if s.givenCh && s.channel == "" {
-		return s, cmdline.Usagef("-c/--channel 不能为空")
+	if s.givenCommit && len(s.channels) != 1 {
+		return s, cmdline.Usagef("-C/--commit 需搭配单个 -c/--channel")
 	}
 	if s.givenCommit && s.commit == "" {
 		return s, cmdline.Usagef("-C/--commit 不能为空")
@@ -61,17 +65,21 @@ func parseUpdateScope(p cmdline.Parsed) (updateScope, error) {
 
 // lockCommitMessage 是频道锁提交的说明，沿用 blueprint 的三式。
 func lockCommitMessage(scope updateScope) string {
-	if scope.channel == "" {
+	if len(scope.channels) == 0 {
 		return "build(channel.lock): bump channels"
 	}
+	if len(scope.channels) > 1 {
+		return "build(channel.lock): bump " + strings.Join(scope.channels, ", ")
+	}
+	name := scope.channels[0]
 	if scope.commit == "" {
-		return "build(channel.lock): bump " + scope.channel
+		return "build(channel.lock): bump " + name
 	}
 	short := scope.commit
 	if len(short) > 8 {
 		short = short[:8]
 	}
-	return fmt.Sprintf("build(channel.lock): pin %s at %s", scope.channel, short)
+	return fmt.Sprintf("build(channel.lock): pin %s at %s", name, short)
 }
 
 func runUpdate(e *env, p cmdline.Parsed) error {
@@ -94,20 +102,51 @@ func runUpdate(e *env, p cmdline.Parsed) error {
 		return fmt.Errorf("仓库没有 channels.scm: %w", errs.ErrNotFound)
 	}
 	// -c 部分更新：合成临时频道文件，目标浮动或按 -C 钉住，其余保持
-	// channel.lock 的部署基线。
+	// channel.lock 的部署基线。选中多个频道时先并行解析各自的提交，
+	// 再把它们一起钉进临时文件，后续 time-machine 只做一次本地解析。
 	var synthesized string
-	if scope.guix && scope.channel != "" {
+	if scope.guix && len(scope.channels) > 0 {
 		pins := map[string]string{}
 		if scope.commit != "" {
-			pins[scope.channel] = scope.commit
+			pins[scope.channels[0]] = scope.commit
 		}
-		synthesized, err = a.PartialChannelsFile(ctx, []string{scope.channel}, pins)
+		if !p.Given("dry-run") && len(scope.channels) > 1 {
+			commits, err := a.ResolveChannelsParallel(ctx, scope.channels, e.out)
+			if err != nil {
+				return err
+			}
+			for name, commit := range commits {
+				pins[name] = commit
+			}
+		}
+		synthesized, err = a.PartialChannelsFile(ctx, scope.channels, pins)
 		if err != nil {
 			return err
 		}
 		if synthesized != "" {
 			defer os.Remove(synthesized)
 			channels = synthesized
+		}
+	}
+	if scope.guix && len(scope.channels) == 0 && !p.Given("dry-run") {
+		// 全量刷新：枚举 channels.scm 中的浮动频道并并行解析提交，再把
+		// 它们钉进临时文件交给一次 time-machine 刷新锁。枚举失败回退串行。
+		names, err := a.FloatingChannels(ctx, e.out)
+		if err != nil {
+			fmt.Fprintf(e.out, "! 频道枚举失败，回退串行刷新: %v\n", err)
+		} else if len(names) > 0 {
+			commits, err := a.ResolveAnyChannelsParallel(ctx, names, e.out)
+			if err != nil {
+				return err
+			}
+			synthesized, err = a.PartialChannelsFile(ctx, names, commits)
+			if err != nil {
+				return err
+			}
+			if synthesized != "" {
+				defer os.Remove(synthesized)
+				channels = synthesized
+			}
 		}
 	}
 	if p.Given("dry-run") {
@@ -180,9 +219,18 @@ func (e *env) printUpdateDryRun(a *app.App, scope updateScope, channels string, 
 		fmt.Fprintln(e.out, "  [子模块] guix-center submodules update（插件动作）")
 	}
 	if scope.guix {
+		if len(scope.channels) == 0 {
+			fmt.Fprintln(e.out, "  [并行解析] 枚举 channels.scm 的浮动频道，各频道独立 worker 预取提交并钉进临时文件")
+		} else if len(scope.channels) > 1 {
+			fmt.Fprintln(e.out, "  [并行解析] 选中频道各自独立 worker 预取提交并钉进临时文件")
+		}
 		fmt.Fprintf(e.out, "  [刷新频道锁] guix time-machine --channels=%s -- describe --format=channels\n", channels)
 		if partial {
-			fmt.Fprintln(e.out, "    （部分更新的合成文件，目标频道浮动，其余钉在当前部署提交）")
+			if len(scope.channels) > 1 {
+				fmt.Fprintln(e.out, "    （部分更新的合成文件：多频道先并行解析提交再钉住，其余钉在当前部署提交）")
+			} else {
+				fmt.Fprintln(e.out, "    （部分更新的合成文件，目标频道浮动，其余钉在当前部署提交）")
+			}
 		}
 		fmt.Fprintf(e.out, "  [提交频道锁] git commit -m %q channel.lock\n", lockCommitMessage(scope))
 		fmt.Fprintln(e.out, "  [对齐 profile] guix time-machine --channels=channel.lock -- pull --channels=channel.lock --allow-downgrades --fallback")

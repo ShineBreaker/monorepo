@@ -72,7 +72,18 @@ func TestParseUpdateScope(t *testing.T) {
 		{"channel needs guix", []string{"-c", "nonguix"}, true, nil},
 		{"commit needs channel", []string{"--guix", "-C", "abc"}, true, nil},
 		{"pin shape", []string{"--guix", "-c", "nonguix", "-C", "abc123"}, false, func(t *testing.T, s updateScope) {
-			if s.channel != "nonguix" || s.commit != "abc123" {
+			if len(s.channels) != 1 || s.channels[0] != "nonguix" || s.commit != "abc123" {
+				t.Errorf("%+v", s)
+			}
+		}},
+		{"repeated channels", []string{"--guix", "-c", "guix", "-c", "nonguix"}, false, func(t *testing.T, s updateScope) {
+			if len(s.channels) != 2 || s.channels[0] != "guix" || s.channels[1] != "nonguix" {
+				t.Errorf("%+v", s)
+			}
+		}},
+		{"commit rejects multiple channels", []string{"--guix", "-c", "guix", "-c", "nonguix", "-C", "abc"}, true, nil},
+		{"duplicate channels merge", []string{"--guix", "-c", "guix", "-c", "guix"}, false, func(t *testing.T, s updateScope) {
+			if len(s.channels) != 1 {
 				t.Errorf("%+v", s)
 			}
 		}},
@@ -114,8 +125,9 @@ func TestLockCommitMessage(t *testing.T) {
 		want  string
 	}{
 		{updateScope{}, "build(channel.lock): bump channels"},
-		{updateScope{channel: "nonguix"}, "build(channel.lock): bump nonguix"},
-		{updateScope{channel: "guix", commit: "abcdef0123456789"}, "build(channel.lock): pin guix at abcdef01"},
+		{updateScope{channels: []string{"nonguix"}}, "build(channel.lock): bump nonguix"},
+		{updateScope{channels: []string{"guix", "nonguix"}}, "build(channel.lock): bump guix, nonguix"},
+		{updateScope{channels: []string{"guix"}, commit: "abcdef0123456789"}, "build(channel.lock): pin guix at abcdef01"},
 	} {
 		if got := lockCommitMessage(tc.scope); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)

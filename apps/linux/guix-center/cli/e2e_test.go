@@ -161,6 +161,12 @@ func TestE2EUpdate(t *testing.T) {
 	if !e.Ran("pull --channels=") {
 		t.Errorf("update should end with the profile pull:\n%s", e.Log())
 	}
+	if !e.Ran("repl ") {
+		t.Errorf("full update should resolve channels via parallel worker:\n%s", e.Log())
+	}
+	if !strings.Contains(out, "并行解析 1 个频道") {
+		t.Errorf("full update should narrate parallel resolution:\n%s", out)
+	}
 	// --guix 选侧后不动子模块。
 	if strings.Contains(out, "子模块") {
 		t.Errorf("--guix must not touch submodules: %s", out)
