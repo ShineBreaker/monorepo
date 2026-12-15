@@ -93,6 +93,11 @@
     │   ├── drag.rs             # 左键长按自由拖动：坐标账本 + 屏幕边界钳制
     │   ├── prompt_panel.rs     # 点击展开的原生输入框 + 文件拖放（路径提取）
     │   └── toast.rs            # 会话提问/出错/完成原生提醒浮条
+    ├── pet/                    # M9 原生桌宠（不依赖 Electron）
+    │   ├── mod.rs              # 桌宠窗口生命周期、层/位置、输入区接线与真机测试
+    │   ├── assets.rs           # dsh-pet 素材定位、JSONC 解析、idle 动画清单
+    │   ├── player.rs           # GStreamer VP9-alpha 解码管线、alpha 修正、EOS 循环
+    │   └── wayland_input.rs    # wl_surface.set_input_region：把输入区限制到角色包围盒
     └── main_window/
         ├── mod.rs              # 延迟加载 WebKit6 主窗口、状态页与 Web 页的切换、空闲销毁计时器
         ├── webview.rs          # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
@@ -257,12 +262,13 @@
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
    - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
+   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空，`~` 原样存储、加载时展开）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
    - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）与 `Widget::apply_config(&config.widget)`。`dsh.*`、`widget.enabled/layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
-4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按三组（DSH 连接 / 主窗口 / 悬浮窗）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按四组（DSH 连接 / 主窗口 / 悬浮窗 / 桌宠）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
 5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
@@ -303,6 +309,11 @@ pos_x = -1                     # -1 表示首次启动自动对齐主屏右下�
 pos_y = -1
 icon_path = ""                 # 可选：自定义 .png / .svg 路径，留空使用默认徽章
 done_toast_secs = 6
+
+[pet]
+enabled = true                 # 找到 dsh-pet 素材时显示原生桌宠并取代徽章
+assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空按 DSH profile 查找
+layer = "overlay"              # "overlay" 或 "top"
 ```
 
 ## 6. 全栈 Guix 与 `justfile` 工程规范

@@ -34,6 +34,11 @@ pos_x = -1 # -1 aligns to the lower-right corner on first launch
 pos_y = -1
 icon_path = ""
 done_toast_secs = 6
+
+[pet]
+enabled = true
+assets_dir = "" # optional directory containing config.jsonc and webm/
+layer = "overlay" # "overlay" or "top"
 "#;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -42,6 +47,7 @@ pub struct Config {
     pub dsh: DshConfig,
     pub main_window: MainWindowConfig,
     pub widget: WidgetConfig,
+    pub pet: PetConfig,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -82,6 +88,17 @@ pub struct WidgetConfig {
     pub done_toast_secs: u64,
 }
 
+/// 原生桌宠（dsh-pet 素材）的配置；M9.1 三个字段都只在启动时生效。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct PetConfig {
+    pub enabled: bool,
+    /// 显式素材目录（含 `config.jsonc` 与 `webm/`）；留空时按 DSH profile 顺序查找。
+    pub assets_dir: String,
+    /// layer-shell 层：`overlay` 或 `top`。
+    pub layer: String,
+}
+
 impl Default for DshConfig {
     fn default() -> Self {
         Self {
@@ -108,6 +125,16 @@ impl Default for MainWindowConfig {
             open_on_startup: false,
             idle_destroy_enabled: true,
             idle_destroy_secs: 600,
+        }
+    }
+}
+
+impl Default for PetConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            assets_dir: String::new(),
+            layer: "overlay".to_owned(),
         }
     }
 }
@@ -260,10 +287,14 @@ impl Config {
         config.dsh.home = expand_home(config.dsh.home.clone(), home_directory.clone());
         config.widget.icon_path = expand_home(
             PathBuf::from(config.widget.icon_path.clone()),
-            home_directory,
+            home_directory.clone(),
         )
         .to_string_lossy()
         .into_owned();
+        config.pet.assets_dir =
+            expand_home(PathBuf::from(config.pet.assets_dir.clone()), home_directory)
+                .to_string_lossy()
+                .into_owned();
         Ok(config)
     }
 
@@ -331,6 +362,12 @@ impl Config {
         check_range("widget.done_toast_secs", self.widget.done_toast_secs, 0, 60)?;
         check_range("widget.pos_x", self.widget.pos_x, -1, 32768)?;
         check_range("widget.pos_y", self.widget.pos_y, -1, 32768)?;
+        if !matches!(self.pet.layer.as_str(), "overlay" | "top") {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.layer",
+                message: format!("{:?} is not \"overlay\" or \"top\"", self.pet.layer),
+            });
+        }
         Ok(())
     }
 }
@@ -528,6 +565,31 @@ mod tests {
             .expect("remove temporary config");
     }
 
+    /// 桌宠素材目录里的 `~` 与图标路径一样按 HOME 展开。
+    #[test]
+    fn the_pet_assets_dir_expands_the_home_directory() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config parent");
+        fs::write(&path, "[pet]\nassets_dir = \"~/pets\"\n").expect("write config");
+
+        let config = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some("/tmp/test-home".to_owned()),
+            _ => None,
+        })
+        .expect("load config");
+        assert_eq!(config.pet.assets_dir, "/tmp/test-home/pets");
+
+        let config = Config::load_from_path_with_env(&path, |key| match key {
+            "HOME" => Some(String::new()),
+            _ => None,
+        })
+        .expect("load config");
+        assert_eq!(config.pet.assets_dir, "~/pets");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
     /// 悬浮窗图标路径里的 `~` 按 HOME 展开；HOME 不可用时保持字面量。
     #[test]
     fn the_widget_icon_path_expands_the_home_directory() {
@@ -658,7 +720,7 @@ mod tests {
         let lower = load_document(
             "[main_window]\nwidth = 320\nheight = 240\nopacity = 0.0\nblur_radius = 0\n\
              idle_destroy_secs = 1\n\n[widget]\nlayer = \"overlay\"\nsize = 8\nopacity = 0.0\n\
-             long_press_ms = 50\ndone_toast_secs = 0\npos_x = -1\npos_y = -1\n",
+             long_press_ms = 50\ndone_toast_secs = 0\npos_x = -1\npos_y = -1\n\n[pet]\nlayer = \"top\"\n",
         )
         .expect("lower bounds are accepted");
         assert_eq!(lower.main_window.width, 320);
@@ -672,6 +734,9 @@ mod tests {
         assert_eq!(lower.widget.long_press_ms, 50);
         assert_eq!(lower.widget.done_toast_secs, 0);
         assert_eq!((lower.widget.pos_x, lower.widget.pos_y), (-1, -1));
+        assert!(lower.pet.enabled);
+        assert_eq!(lower.pet.assets_dir, "");
+        assert_eq!(lower.pet.layer, "top");
 
         let upper = load_document(
             "[main_window]\nwidth = 7680\nheight = 4320\nopacity = 1.0\nblur_radius = 128\n\
@@ -730,6 +795,8 @@ mod tests {
             ("widget.pos_x", "[widget]\npos_x = 32769\n"),
             ("widget.pos_y", "[widget]\npos_y = -2\n"),
             ("widget.pos_y", "[widget]\npos_y = 32769\n"),
+            ("pet.layer", "[pet]\nlayer = \"bottom\"\n"),
+            ("pet.layer", "[pet]\nlayer = \"Overlay\"\n"),
         ] {
             assert_out_of_range(contents, field);
         }
@@ -743,6 +810,7 @@ mod tests {
             "[main_window]\nopacity = \"high\"\n",
             "[widget]\nsize = 52.5\n",
             "[widget]\nlayer = 1\n",
+            "[pet]\nenabled = \"yes\"\n",
             "[widget]\nlong_press_ms = true\n",
         ] {
             assert!(

@@ -96,7 +96,7 @@ test('GET 缺失文件返回默认配置、路径与 schema，不创建目录', 
   assert.equal(body.path, join(dir, 'dsh-glance', 'config.toml'));
   assert.deepEqual(body.config, defaultConfig());
   assert.deepEqual(body.schema, schemaEntries());
-  assert.equal(body.schema.length, 22);
+  assert.equal(body.schema.length, 25);
   await assert.rejects(access(join(dir, 'dsh-glance')));
 });
 
@@ -301,9 +301,9 @@ test('不支持的方法返回 405 与 JSON 错误体', async () => {
   }
 });
 
-test('schema 与保存输出的键顺序一致（22 个字段全部来自 schema）', () => {
+test('schema 与保存输出的键顺序一致（25 个字段全部来自 schema）', () => {
   const keys = schemaEntries().map(entry => entry.key);
-  assert.equal(keys.length, 22);
+  assert.equal(keys.length, 25);
   assert.deepEqual(
     [...new Set(keys.map(key => key.split('.')[0]))],
     SECTION_ORDER,

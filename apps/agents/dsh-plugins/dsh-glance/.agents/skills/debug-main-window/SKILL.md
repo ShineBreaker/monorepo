@@ -236,3 +236,22 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 - 保存后 dsh-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
   `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 dsh-glance 一致；字段是否热生效见 SPEC §4.6 的标注
   （`widget.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。
+
+## 10. 原生桌宠（M9）
+
+- 默认 `pet.enabled = true`：启动时先找素材（`pet.assets_dir`，否则 `$DSH_HOME/profiles/web|desktop/node_modules/dsh-pet/assets`
+  与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `dsh-glance-pet`，
+  `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，462×260 底部居中），这时不创建 M6 徽章；
+  找不到或解析失败记 `pet: native pet unavailable; falling back to the floating widget` 并走徽章。
+  `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 三个字段都是重启生效。
+- 解码：GStreamer 管线 `filesrc ! matroskademux ! capsfilter(video/x-vp9,codec-alpha=true,alignment=super-frame) !
+  vp9alphadecodebin ! videoconvert ! capsfilter(RGBA) ! appsink`。缺 `vp9alphadecodebin` 是没装 `gst-plugins-bad`
+  的 `codecalpha` 插件；`just test` 在 `guix shell -m manifest.scm` 里能跑（manifest 已含 gstreamer 四件套），
+  打包后的二进制要等 M9.5 在 `guix.scm` 里加 GStreamer 输入与 `GST_PLUGIN_SYSTEM_PATH`。
+- 输入区：`build.rs` 的 C shim 始终编译并调用 `wl_surface.set_input_region`，把可点区限制到缩放后的
+  `HIT_BOX`（(144,36) 174x206），在窗口 `map` 时设置并 `gdk_wayland_surface_force_next_commit`；非 Wayland
+  或拿不到底层指针时退化为裁剪窗口并记日志。不要动 `build.rs` 里 `gtk4-layer-shell` 排在 `wayland-client`
+  之前的链接顺序。
+- 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just live live_pet_playback`
+  （不设环境变量会 skipped；活动工作区被满屏窗口占满时也 skipped）。截图在 `target/live-shots/pet-*.png`；
+  断言透明（背景与 bare 逐像素相同）、角色可见、1s/2s 两帧有变化、销毁后 layer 消失、无 WebKit 进程。

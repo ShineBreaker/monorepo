@@ -12,6 +12,7 @@
              (gnu packages base)
              (gnu packages freedesktop)
              (gnu packages gtk)
+             (gnu packages gstreamer)
              (gnu packages gnome)
              (gnu packages pkg-config)
              (gnu packages webkit))
@@ -72,7 +73,13 @@
                `("GUIX_LOCPATH" ":" = (,(string-append #$glibc-utf8-locales "/lib/locale")))
                `("GUIX_GDK_PIXBUF_MODULE_FILES" ":" prefix
                  (,(string-append #$gdk-pixbuf "/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")
-                  ,(string-append #$librsvg "/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"))))))))))
+                  ,(string-append #$librsvg "/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")))
+               ;; 桌宠的 VP9-alpha 解码：matroskademux/vp9dec/appsink/videoconvert + codecalpha。
+               `("GST_PLUGIN_SYSTEM_PATH" ":" prefix
+                 (,(string-append #$gstreamer "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-base "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-good "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-bad "/lib/gstreamer-1.0"))))))))))
  (inputs
   (append %cargo-inputs
           (list gtk
@@ -82,6 +89,10 @@
                 librsvg
                 glib-networking
                 gdk-pixbuf
+                gstreamer
+                gst-plugins-base
+                gst-plugins-good
+                gst-plugins-bad
                 bash-minimal
                 glibc-utf8-locales)))
  (native-inputs (list pkg-config wayland-protocols))

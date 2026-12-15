@@ -31,6 +31,9 @@ const EXPECTED_KEYS = [
   'widget.pos_y',
   'widget.icon_path',
   'widget.done_toast_secs',
+  'pet.enabled',
+  'pet.assets_dir',
+  'pet.layer',
 ];
 
 function withField(key, value) {
@@ -44,9 +47,9 @@ function errorsFor(key, value) {
   return validateConfig(withField(key, value));
 }
 
-test('schema 覆盖全部 22 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 25 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 22);
+  assert.equal(entries.length, 25);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -80,7 +83,7 @@ test('schema 覆盖全部 22 个字段，默认值通过校验', () => {
     assert.equal(typeof entry.label, 'string');
     assert.ok(entry.label.length > 0);
     assert.equal(typeof entry.hot, 'boolean');
-    assert.ok(['dsh', 'main_window', 'widget'].includes(entry.section));
+    assert.ok(['dsh', 'main_window', 'widget', 'pet'].includes(entry.section));
     assert.ok(['int', 'float', 'bool', 'string', 'enum'].includes(entry.kind));
   }
 });
@@ -132,6 +135,7 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
     'main_window.open_on_startup',
     'main_window.idle_destroy_enabled',
     'widget.enabled',
+    'pet.enabled',
   ]) {
     assert.deepEqual(errorsFor(key, true), []);
     assert.deepEqual(errorsFor(key, false), []);
@@ -152,6 +156,20 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
   ]);
   assert.deepEqual(errorsFor('widget.layer', 1), [
     { field: 'widget.layer', message: '必须是字符串' },
+  ]);
+
+  assert.deepEqual(errorsFor('pet.assets_dir', ''), []);
+  assert.deepEqual(errorsFor('pet.assets_dir', '/tmp/dsh-pet-assets'), []);
+  assert.deepEqual(errorsFor('pet.assets_dir', 5), [
+    { field: 'pet.assets_dir', message: '必须是字符串' },
+  ]);
+  assert.deepEqual(errorsFor('pet.layer', 'overlay'), []);
+  assert.deepEqual(errorsFor('pet.layer', 'top'), []);
+  assert.deepEqual(errorsFor('pet.layer', 'bottom'), [
+    { field: 'pet.layer', message: '必须是 "overlay" 或 "top"' },
+  ]);
+  assert.deepEqual(errorsFor('pet.layer', 1), [
+    { field: 'pet.layer', message: '必须是字符串' },
   ]);
 });
 
@@ -222,7 +240,7 @@ test('mergeSubmittedConfig 覆盖已知键、忽略未知键、补齐缺失键�
   assert.equal('unknown' in merged.config.widget, false);
   assert.equal('unknown' in merged.config.dsh, false);
   assert.equal('unknown_section' in merged.config, false);
-  assert.deepEqual(Object.keys(merged.config), ['dsh', 'main_window', 'widget']);
+  assert.deepEqual(Object.keys(merged.config), ['dsh', 'main_window', 'widget', 'pet']);
 
   const readonlyOk = mergeSubmittedConfig(base, {
     dsh: { retry_max_attempts: 5, retry_step_secs: 5 },

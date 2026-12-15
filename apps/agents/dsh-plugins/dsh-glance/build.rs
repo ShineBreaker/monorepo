@@ -1,6 +1,6 @@
 //! GTK 版本自适应：GTK >= 4.24 用原生 CSS backdrop-filter；更低版本由 wayland-scanner 生成
 //! ext-background-effect-v1 的客户端绑定，交给 `src/blur.rs` 经 libwayland-client 使用。
-
+//! 桌宠窗口的输入区裁剪（wl_surface.set_input_region）与 GTK 版本无关，始终编译对应的 C shim。
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,6 +54,21 @@ void dsh_wl_region_destroy(struct wl_region *region) {
 }
 "#;
 
+/// 桌宠窗口的输入区：只把缩放后的角色包围盒交给合成器，透明区域不吃点击。
+/// 与模糊 shim 一样经 C 侧调用 libwayland-client，Rust 侧不手写 opcode。
+const INPUT_REGION_SHIM: &str = r#"
+#include <stdint.h>
+#include <wayland-client.h>
+
+void dsh_wl_surface_set_input_region_box(struct wl_surface *surface, struct wl_compositor *compositor, int32_t x, int32_t y, int32_t width, int32_t height) {
+    struct wl_region *region = wl_compositor_create_region(compositor);
+    if (!region) return;
+    wl_region_add(region, x, y, width, height);
+    wl_surface_set_input_region(surface, region);
+    wl_region_destroy(region);
+}
+"#;
+
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(gtk_blur_css)");
     for variable in [
@@ -63,37 +78,45 @@ fn main() {
     ] {
         println!("cargo:rerun-if-env-changed={variable}");
     }
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let wayland_include = path_from_pkg_config("--variable=includedir", "wayland-client");
+
+    // 输入区 shim 始终编译：GTK >= 4.24 不编模糊方案，但桌宠窗口的输入区仍要用。
+    let input_shim = out.join("input-region-shim.c");
+    std::fs::write(&input_shim, INPUT_REGION_SHIM).expect("write the input region C shim");
+    let mut input_build = cc::Build::new();
+    input_build.file(&input_shim).include(&wayland_include);
+    input_build.compile("dsh_wayland_input_region");
+
     if gtk_minor_version() >= 24 {
         println!("cargo:rustc-cfg=gtk_blur_css");
+        emit_wayland_link_flags();
         return;
     }
-    if env::var_os("CARGO_FEATURE_BLUR_FALLBACK").is_none() {
-        return;
+    if env::var_os("CARGO_FEATURE_BLUR_FALLBACK").is_some() {
+        let xml = path_from_pkg_config("--variable=pkgdatadir", "wayland-protocols")
+            .join("staging/ext-background-effect/ext-background-effect-v1.xml");
+        println!("cargo:rerun-if-changed={}", xml.display());
+        let header = out.join("ext-background-effect-client-protocol.h");
+        let source = out.join("ext-background-effect-protocol.c");
+        let shim = out.join("blur-shim.c");
+        scan("client-header", &xml, &header);
+        scan("private-code", &xml, &source);
+        std::fs::write(&shim, BLUR_SHIM).expect("write the typed Wayland C shim");
+
+        let mut build = cc::Build::new();
+        build
+            .file(source)
+            .file(shim)
+            .include(&out)
+            .include(&wayland_include);
+        build.compile("ext_background_effect");
     }
+    emit_wayland_link_flags();
+}
 
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    let xml = path_from_pkg_config("--variable=pkgdatadir", "wayland-protocols")
-        .join("staging/ext-background-effect/ext-background-effect-v1.xml");
-    println!("cargo:rerun-if-changed={}", xml.display());
-    let header = out.join("ext-background-effect-client-protocol.h");
-    let source = out.join("ext-background-effect-protocol.c");
-    let shim = out.join("blur-shim.c");
-    scan("client-header", &xml, &header);
-    scan("private-code", &xml, &source);
-    std::fs::write(&shim, BLUR_SHIM).expect("write the typed Wayland C shim");
-
-    let mut build = cc::Build::new();
-    build
-        .file(source)
-        .file(shim)
-        .include(out)
-        .include(path_from_pkg_config(
-            "--variable=includedir",
-            "wayland-client",
-        ));
-    build.compile("ext_background_effect");
-
-    // libgtk4-layer-shell 靠替换 libwayland-client 的入口符号工作，链接时必须排在它前面。
+/// libgtk4-layer-shell 靠替换 libwayland-client 的入口符号工作，链接时必须排在它前面。
+fn emit_wayland_link_flags() {
     for directory in link_directories("gtk4-layer-shell-0") {
         println!("cargo:rustc-link-search=native={directory}");
     }

@@ -14,4 +14,8 @@
    "wayland"
    "wayland-protocols"
    "xz"
-   "libtiff"))
+   "libtiff"
+   "gstreamer"
+   "gst-plugins-base"
+   "gst-plugins-good"
+   "gst-plugins-bad"))

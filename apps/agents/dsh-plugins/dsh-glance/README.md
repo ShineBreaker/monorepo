@@ -4,6 +4,7 @@
 
 - **悬浮窗**：`gtk4-layer-shell` 透明圆形徽章，按连接桥与会话状态变色（空闲、连接中、运行中、等回答、出错、刚完成），左键短按展开快捷提示词面板，左键长按拖动，右键菜单，支持把本地文件拖进来作为路径附加，会话等回答/出错/完成时弹原生提醒条。
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
+- **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放，输入区只覆盖角色包围盒；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
 - **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
@@ -69,6 +70,7 @@ dsh-glance --quit               # 优雅退出
 | `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；重试固定 5 次、步进 5 秒（只读） |
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `enabled`、`layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 悬浮窗大小/位置/图标/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角 |
+| `[pet]` | `enabled`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠（M9.1 起）；`assets_dir` 留空时按 `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets` 查找；三个字段重启生效 |
 
 配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`；其余字段（`dsh.*`、`main_window` 其余项、`widget.enabled`、`widget.layer`）保存后需重启 dsh-glance。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
 
@@ -84,7 +86,7 @@ dsh plugin --profile <profile> add file:$(guix build -f guix.scm)/share/dsh-glan
 dsh plugin --profile <profile> add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 
-装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。它列出全部 22 个配置项并标「立即生效/重启后生效」，保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
+装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。它列出全部 25 个配置项并标「立即生效/重启后生效」，保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
 
 ## niri 快捷键示例
 

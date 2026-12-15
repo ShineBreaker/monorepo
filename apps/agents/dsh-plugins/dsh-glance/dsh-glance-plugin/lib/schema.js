@@ -1,6 +1,6 @@
 // dsh-glance 配置的字段元数据、默认值与校验规则（与 SPEC §4.6 / §5 及 src/config.rs 对齐）。
 
-export const SECTION_ORDER = ['dsh', 'main_window', 'widget'];
+export const SECTION_ORDER = ['dsh', 'main_window', 'widget', 'pet'];
 
 function deepFreeze(object) {
   for (const value of Object.values(object)) {
@@ -38,6 +38,11 @@ export const DEFAULT_CONFIG = deepFreeze({
     icon_path: '',
     done_toast_secs: 6,
   },
+  pet: {
+    enabled: true,
+    assets_dir: '',
+    layer: 'overlay',
+  },
 });
 
 export function defaultConfig() {
@@ -45,6 +50,7 @@ export function defaultConfig() {
     dsh: { ...DEFAULT_CONFIG.dsh },
     main_window: { ...DEFAULT_CONFIG.main_window },
     widget: { ...DEFAULT_CONFIG.widget },
+    pet: { ...DEFAULT_CONFIG.pet },
   };
 }
 
@@ -344,6 +350,40 @@ const FIELD_DEFS = [
     hot: true,
     validate: integerValidator(0, 60),
   },
+  {
+    key: 'pet.enabled',
+    section: 'pet',
+    name: 'enabled',
+    label: '启用原生桌宠',
+    kind: 'bool',
+    hot: false,
+    note: '找到 dsh-pet 素材时显示桌宠并替代悬浮徽章；重启后生效',
+    validate: booleanValidator,
+  },
+  {
+    key: 'pet.assets_dir',
+    section: 'pet',
+    name: 'assets_dir',
+    label: '桌宠素材目录',
+    kind: 'string',
+    hot: false,
+    note: '可选：包含 config.jsonc 与 webm/ 的目录，留空按 DSH profile 自动查找',
+    validate: stringValidator,
+  },
+  {
+    key: 'pet.layer',
+    section: 'pet',
+    name: 'layer',
+    label: '桌宠窗口层级',
+    kind: 'enum',
+    options: ['overlay', 'top'],
+    hot: false,
+    validate: value => {
+      if (typeof value !== 'string') return '必须是字符串';
+      if (!['overlay', 'top'].includes(value)) return '必须是 "overlay" 或 "top"';
+      return null;
+    },
+  },
 ];
 
 // 给浏览器设置页的字段元数据（不含校验函数）。
@@ -425,6 +465,7 @@ export function mergeSubmittedConfig(baseConfig, submitted) {
     dsh: { ...baseConfig.dsh },
     main_window: { ...baseConfig.main_window },
     widget: { ...baseConfig.widget },
+    pet: { ...baseConfig.pet },
   };
   const errors = [];
   for (const section of SECTION_ORDER) {

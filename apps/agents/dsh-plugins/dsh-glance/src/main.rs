@@ -5,6 +5,7 @@ pub mod debug;
 pub mod dsh_client;
 pub mod logging;
 pub mod main_window;
+pub mod pet;
 pub mod retry;
 pub mod style;
 pub mod widget;
@@ -33,8 +34,11 @@ thread_local! {
     /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
     static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
 
-    /// 常驻的悬浮徽章；配置关掉它时一直是空的。
+    /// 常驻的悬浮徽章；配置关掉它或桌宠模式时一直是空的。
     static WIDGET: RefCell<Option<Rc<widget::Widget>>> = const { RefCell::new(None) };
+
+    /// 原生桌宠窗口；没有素材或没启用时是空的，由 M6 悬浮徽章顶上。
+    static PET: RefCell<Option<Rc<pet::Pet>>> = const { RefCell::new(None) };
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
@@ -112,8 +116,15 @@ fn main() -> glib::ExitCode {
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
         watch_configuration();
-        // 悬浮窗先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
-        if config.widget.enabled {
+        // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
+        let screen = screen_size();
+        if let Some(pet) = pet::Pet::try_start(application, &config, screen) {
+            log::info!("pet: native pet active: {}", pet.describe());
+            PET.with(|slot| *slot.borrow_mut() = Some(pet));
+        } else if config.widget.enabled {
+            if config.pet.enabled {
+                log::info!("pet: native pet unavailable; falling back to the floating widget");
+            }
             floating_widget(application, &config.widget);
         }
         if config.main_window.open_on_startup {
@@ -202,11 +213,17 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
         Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
         Command::TogglePrompt => {
             log::info!("command: toggle the quick prompt");
+            let mut handled = false;
             WIDGET.with(|slot| {
                 if let Some(widget) = slot.borrow().as_ref() {
                     widget.toggle_prompt();
+                    handled = true;
                 }
             });
+            if !handled {
+                // M9.1 的桌宠模式还没有快捷提示词面板，保持无操作并留下日志。
+                log::info!("command: no floating widget in pet mode; quick prompt is unavailable");
+            }
         }
         Command::Status => return Some(status_report()),
         Command::Eval(script) => return Some(evaluate_in_page(&script)),
@@ -234,8 +251,10 @@ fn status_report() -> String {
         || "widget: not created".to_owned(),
         |widget| widget.describe(),
     );
+    let pet = PET.with(|slot| slot.borrow().clone());
+    let pet = pet.map_or_else(|| "pet: not created".to_owned(), |pet| pet.describe());
     format!(
-        "bridge: {}\n{window}\n{widget}",
+        "bridge: {}\n{window}\n{widget}\n{pet}",
         auth::redact_text(&format!("{bridge:?}"))
     )
 }
@@ -303,6 +322,7 @@ fn reload_configuration() {
     if let Some(widget) = WIDGET.with(|slot| slot.borrow().clone()) {
         widget.apply_config(&config.widget);
     }
+    // pet.* 在 M9.1 都是重启生效的字段，热重载不重建桌宠窗口。
     log::info!("configuration reloaded");
 }
 

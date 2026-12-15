@@ -11,6 +11,7 @@
         dsh: 'DSH 连接',
         main_window: '主窗口',
         widget: '悬浮窗',
+        pet: '桌宠',
       };
 
       const CSS_TEXT = `
