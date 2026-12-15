@@ -36,7 +36,7 @@ extern "C" {
         compositor: *mut WlCompositor,
         boxes: *const InputBox,
         count: u32,
-    );
+    ) -> i32;
 }
 
 /// 把窗口的输入区设为一组矩形 `(x, y, width, height)` 并让 GDK 在下次提交时应用。
@@ -79,12 +79,15 @@ pub(super) fn set_input_region_rects(
                 height,
             })
             .collect();
-        dsh_wl_surface_set_input_region_boxes(
+        let applied = dsh_wl_surface_set_input_region_boxes(
             wl_surface,
             compositor,
             boxes.as_ptr(),
             boxes.len() as u32,
-        );
+        ) != 0;
+        if !applied {
+            return false;
+        }
         // 输入区是双缓冲状态，需要随下一次 wl_surface.commit 应用。
         gdk_wayland_surface_force_next_commit(surface.as_ptr().cast::<GdkWaylandSurface>());
     }

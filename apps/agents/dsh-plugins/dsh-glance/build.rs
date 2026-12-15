@@ -9,6 +9,7 @@ use std::process::Command;
 /// 生成的头文件，Rust 代码里不出现任何手写的协议数字。
 const BLUR_SHIM: &str = r#"
 #include <stdint.h>
+#include <stdlib.h>
 #include <wayland-client.h>
 #include "ext-background-effect-client-protocol.h"
 
@@ -22,12 +23,68 @@ struct ext_background_effect_manager_v1 *dsh_wl_registry_bind_manager(struct wl_
     const uint32_t supported = ext_background_effect_manager_v1_interface.version;
     return wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, advertised < supported ? advertised : supported);
 }
-int dsh_wl_registry_add_listener(struct wl_registry *registry, const struct wl_registry_listener *listener, void *data) {
-    return wl_registry_add_listener(registry, listener, data);
+
+/* listener 结构体与回调布局完全由生成头文件决定，Rust 侧不手写 ABI 布局。 */
+struct dsh_wl_registry_listener {
+    struct wl_registry_listener inner;
+    void *state;
+    void (*on_global)(void *, struct wl_registry *, uint32_t, const char *, uint32_t);
+    void (*on_global_remove)(void *, struct wl_registry *, uint32_t);
+};
+static void dsh_wl_registry_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
+    struct dsh_wl_registry_listener *listener = data;
+    listener->on_global(listener->state, registry, name, interface, version);
 }
-int dsh_wl_manager_add_listener(struct ext_background_effect_manager_v1 *manager, const struct ext_background_effect_manager_v1_listener *listener, void *data) {
-    return ext_background_effect_manager_v1_add_listener(manager, listener, data);
+static void dsh_wl_registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    struct dsh_wl_registry_listener *listener = data;
+    listener->on_global_remove(listener->state, registry, name);
 }
+void *dsh_wl_registry_listen(struct wl_registry *registry, void *state,
+        void (*on_global)(void *, struct wl_registry *, uint32_t, const char *, uint32_t),
+        void (*on_global_remove)(void *, struct wl_registry *, uint32_t)) {
+    struct dsh_wl_registry_listener *listener = calloc(1, sizeof *listener);
+    if (!listener) return NULL;
+    listener->inner.global = dsh_wl_registry_global;
+    listener->inner.global_remove = dsh_wl_registry_global_remove;
+    listener->state = state;
+    listener->on_global = on_global;
+    listener->on_global_remove = on_global_remove;
+    if (wl_registry_add_listener(registry, &listener->inner, listener) < 0) {
+        free(listener);
+        return NULL;
+    }
+    return listener;
+}
+void dsh_wl_registry_listener_destroy(void *raw) {
+    free(raw);
+}
+
+struct dsh_wl_manager_listener {
+    struct ext_background_effect_manager_v1_listener inner;
+    void *state;
+    void (*on_capabilities)(void *, struct ext_background_effect_manager_v1 *, uint32_t);
+};
+static void dsh_wl_manager_capabilities(void *data, struct ext_background_effect_manager_v1 *manager, uint32_t flags) {
+    struct dsh_wl_manager_listener *listener = data;
+    listener->on_capabilities(listener->state, manager, flags);
+}
+void *dsh_wl_manager_listen(struct ext_background_effect_manager_v1 *manager, void *state,
+        void (*on_capabilities)(void *, struct ext_background_effect_manager_v1 *, uint32_t)) {
+    struct dsh_wl_manager_listener *listener = calloc(1, sizeof *listener);
+    if (!listener) return NULL;
+    listener->inner.capabilities = dsh_wl_manager_capabilities;
+    listener->state = state;
+    listener->on_capabilities = on_capabilities;
+    if (ext_background_effect_manager_v1_add_listener(manager, &listener->inner, listener) < 0) {
+        free(listener);
+        return NULL;
+    }
+    return listener;
+}
+void dsh_wl_manager_listener_destroy(void *raw) {
+    free(raw);
+}
+
 int dsh_wl_capabilities_have_blur(uint32_t flags) {
     return (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
 }
@@ -67,9 +124,9 @@ struct dsh_wl_input_box {
     int32_t height;
 };
 
-void dsh_wl_surface_set_input_region_boxes(struct wl_surface *surface, struct wl_compositor *compositor, const struct dsh_wl_input_box *boxes, uint32_t count) {
+int dsh_wl_surface_set_input_region_boxes(struct wl_surface *surface, struct wl_compositor *compositor, const struct dsh_wl_input_box *boxes, uint32_t count) {
     struct wl_region *region = wl_compositor_create_region(compositor);
-    if (!region) return;
+    if (!region) return 0;
     for (uint32_t i = 0; i < count; i++) {
         if (boxes[i].width > 0 && boxes[i].height > 0) {
             wl_region_add(region, boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
@@ -77,11 +134,7 @@ void dsh_wl_surface_set_input_region_boxes(struct wl_surface *surface, struct wl
     }
     wl_surface_set_input_region(surface, region);
     wl_region_destroy(region);
-}
-
-void dsh_wl_surface_set_input_region_box(struct wl_surface *surface, struct wl_compositor *compositor, int32_t x, int32_t y, int32_t width, int32_t height) {
-    struct dsh_wl_input_box box = { x, y, width, height };
-    dsh_wl_surface_set_input_region_boxes(surface, compositor, &box, 1);
+    return 1;
 }
 "#;
 

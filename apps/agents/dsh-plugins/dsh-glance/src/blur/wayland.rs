@@ -11,6 +11,7 @@ use gdk4_wayland_sys::{
 };
 use gtk4::gdk;
 use gtk4::glib::translate::FromGlib;
+use gtk4::glib::WeakRef;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void, CStr};
@@ -90,14 +91,18 @@ fn register(window: &gtk4::Window, surface: &gdk::Surface) -> Result<Rc<Effect>,
     // SAFETY: 只读取 GDK Wayland surface 的 GType 常量。
     let wayland_surface = unsafe { glib::Type::from_glib(gdk_wayland_surface_get_type()) };
     if !surface.type_().is_a(wayland_surface) {
+        return Err("the surface is not a Wayland surface");
+    }
+    // SAFETY: 只读取 GDK Wayland display 的 GType 常量。
+    let wayland_display = unsafe { glib::Type::from_glib(gdk_wayland_display_get_type()) };
+    let display = gtk4::prelude::WidgetExt::display(window);
+    if !display.type_().is_a(wayland_display) {
         return Err("the display is not Wayland");
     }
-    // SAFETY: 类型已确认；display 属于这个 Wayland surface，因而也是 GDK Wayland display。
-    // 与 request 一样只在 GTK 主线程上调用。
+    // SAFETY: 两个 GType 均已确认；只在 GTK 主线程调用，期间没有别的线程派发这条连接，
+    // 且调用点不在 wl_display_prepare_read 的 prepared-to-read 状态（见 Probe::open）。
     unsafe {
-        let display = gtk4::prelude::WidgetExt::display(window)
-            .as_ptr()
-            .cast::<GdkWaylandDisplay>();
+        let display = display.as_ptr().cast::<GdkWaylandDisplay>();
         let compositor = gdk_wayland_display_get_wl_compositor(display).cast::<WlCompositor>();
         let wl_surface =
             gdk_wayland_surface_get_wl_surface(surface.as_ptr().cast::<GdkWaylandSurface>())
@@ -106,7 +111,7 @@ fn register(window: &gtk4::Window, surface: &gdk::Surface) -> Result<Rc<Effect>,
             return Err("GDK exposed no Wayland compositor or surface");
         }
         let display = gdk_wayland_display(display)?;
-        Probe::open(display)?.register(display, compositor, wl_surface)
+        Probe::open(display)?.register(display, compositor, wl_surface, surface)
     }
 }
 
@@ -130,6 +135,7 @@ struct Probe {
 /// listener 回调写入的内容。
 struct Heard {
     manager: *mut WlManager,
+    manager_listener: *mut c_void,
     blur: bool,
 }
 
@@ -138,7 +144,10 @@ impl Probe {
     ///
     /// # Safety
     ///
-    /// `display` 必须是有效的 libwayland 连接，期间不得有其他线程派发它。
+    /// `display` 必须是有效的 libwayland 连接，期间不得有其他线程派发它；调用线程也不得处于
+    /// `wl_display_prepare_read` 的 prepared-to-read 状态（roundtrip 内部走 dispatch_queue，
+    /// 这种状态下会死锁）。现有调用点只在 GTK 主循环的 map/unrealize 回调或启动日志里同步调用，
+    /// GTK 4.22 的 Wayland GSource 在派发回调前会配对 read_events/cancel_read。
     unsafe fn open(display: *mut WlDisplay) -> Result<Self, &'static str> {
         let queue = wl_display_create_queue(display);
         if queue.is_null() {
@@ -148,6 +157,7 @@ impl Probe {
             // 放在堆上：listener 的 data 指向它，Probe 自身移动后回调仍写有效内存。
             heard: Box::new(Heard {
                 manager: ptr::null_mut(),
+                manager_listener: ptr::null_mut(),
                 blur: false,
             }),
             queue: Rc::new(Queue(queue)),
@@ -164,12 +174,14 @@ impl Probe {
         if registry.is_null() {
             return Err("could not request the Wayland registry");
         }
-        if dsh_wl_registry_add_listener(registry, &REGISTRY_LISTENER, data) < 0 {
+        let listener = dsh_wl_registry_listen(registry, data, on_global, on_global_remove);
+        if listener.is_null() {
             wl_proxy_destroy(registry.cast());
             return Err("could not listen to the Wayland registry");
         }
         let answered = wl_display_roundtrip_queue(display, queue) >= 0;
         wl_proxy_destroy(registry.cast());
+        dsh_wl_registry_listener_destroy(listener);
         if !answered {
             return Err("the compositor did not answer the registry probe");
         }
@@ -190,12 +202,15 @@ impl Probe {
     ///
     /// # Safety
     ///
-    /// 同 [`Self::open`]；`compositor` 与 `surface` 必须来自同一条连接。
+    /// 同 [`Self::open`]；`compositor` 与 `surface` 必须来自同一条连接，且该 `surface` 当前
+    /// 还没有 background effect（同一个 surface 重复 `get_background_effect` 会触发协议的
+    /// `background_effect_exists` 并断开连接）。
     unsafe fn register(
         self,
         display: *mut WlDisplay,
         compositor: *mut WlCompositor,
         surface: *mut WlSurface,
+        gdk_surface: &gdk::Surface,
     ) -> Result<Rc<Effect>, &'static str> {
         let effect = dsh_wl_manager_get_effect(self.heard.manager, surface);
         if effect.is_null() {
@@ -205,6 +220,7 @@ impl Probe {
             display,
             compositor,
             surface,
+            gdk_surface: gdk_surface.downgrade(),
             effect,
             queue: Rc::clone(&self.queue),
         };
@@ -218,9 +234,14 @@ impl Probe {
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        if !self.heard.manager.is_null() {
-            // SAFETY: manager 由 Heard 独占；registry 代理已销毁，不会再有探测回调。
-            unsafe { dsh_wl_manager_destroy(self.heard.manager) }
+        // SAFETY: manager 与它的 listener 由 Heard 独占；registry 代理已销毁，不会再有探测回调。
+        unsafe {
+            if !self.heard.manager.is_null() {
+                dsh_wl_manager_destroy(self.heard.manager);
+            }
+            if !self.heard.manager_listener.is_null() {
+                dsh_wl_manager_listener_destroy(self.heard.manager_listener);
+            }
         }
     }
 }
@@ -231,6 +252,7 @@ pub(super) struct Effect {
     display: *mut WlDisplay,
     compositor: *mut WlCompositor,
     surface: *mut WlSurface,
+    gdk_surface: WeakRef<gdk::Surface>,
     effect: *mut WlEffect,
     queue: Rc<Queue>,
 }
@@ -240,7 +262,8 @@ impl Effect {
     ///
     /// # Safety
     ///
-    /// 连接与 surface 必须仍然有效，期间不得有其他线程派发这条连接。
+    /// 连接、surface 与 compositor 必须仍然有效且属于同一条连接；期间不得有其他线程派发这条
+    /// 连接，调用线程也不得处于 prepared-to-read 状态（同 [`Probe::open`]）。
     pub(super) unsafe fn set_blur_region(&self) -> Result<(), &'static str> {
         let region = dsh_wl_compositor_create_region(self.compositor);
         if region.is_null() {
@@ -258,7 +281,12 @@ impl Effect {
 
     /// GDK surface 仍有效时将其下次提交标为必须执行。
     pub(super) fn force_commit(&self, surface: &gdk::Surface) {
-        // SAFETY: 只会传入 GDK Wayland surface，见 request。
+        // SAFETY: 只读取 GDK Wayland surface 的 GType 常量。
+        let wayland_surface = unsafe { glib::Type::from_glib(gdk_wayland_surface_get_type()) };
+        if !surface.type_().is_a(wayland_surface) {
+            return;
+        }
+        // SAFETY: 类型检查已确认该 GdkSurface 是 GDK Wayland surface，且由调用方保证仍有效。
         unsafe {
             gdk_wayland_surface_force_next_commit(surface.as_ptr().cast::<GdkWaylandSurface>());
         }
@@ -266,10 +294,17 @@ impl Effect {
 
     /// 这个 effect 是否登记在给定的 GDK surface 上。
     pub(super) fn matches(&self, surface: &gdk::Surface) -> bool {
+        let same_gdk_surface = self
+            .gdk_surface
+            .upgrade()
+            .is_some_and(|stored| stored.as_ptr() == surface.as_ptr());
+        if !same_gdk_surface {
+            return false;
+        }
         // SAFETY: 只读取 GDK Wayland surface 的 GType 常量。
         let wayland_surface = unsafe { glib::Type::from_glib(gdk_wayland_surface_get_type()) };
         surface.type_().is_a(wayland_surface)
-            // SAFETY: 类型已确认；这里只读取 GDK 管理的底层指针。
+            // SAFETY: 类型已确认且 GDK 对象同一；这里只读取 GDK 管理的底层指针。
             && unsafe {
                 gdk_wayland_surface_get_wl_surface(surface.as_ptr().cast::<GdkWaylandSurface>())
                     .cast::<WlSurface>()
@@ -303,11 +338,12 @@ unsafe extern "C" fn on_global(
             return;
         }
         heard.manager = dsh_wl_registry_bind_manager(registry, name, version);
-        if !heard.manager.is_null()
-            && dsh_wl_manager_add_listener(heard.manager, &MANAGER_LISTENER, data) < 0
-        {
-            dsh_wl_manager_destroy(heard.manager);
-            heard.manager = ptr::null_mut();
+        if !heard.manager.is_null() {
+            heard.manager_listener = dsh_wl_manager_listen(heard.manager, data, on_capabilities);
+            if heard.manager_listener.is_null() {
+                dsh_wl_manager_destroy(heard.manager);
+                heard.manager = ptr::null_mut();
+            }
         }
     }
 }
@@ -322,15 +358,6 @@ unsafe extern "C" fn on_capabilities(data: *mut c_void, _: *mut WlManager, flags
     }
 }
 
-static REGISTRY_LISTENER: RegistryListener = RegistryListener {
-    global: on_global,
-    global_remove: on_global_remove,
-};
-
-static MANAGER_LISTENER: ManagerListener = ManagerListener {
-    capabilities: on_capabilities,
-};
-
 #[repr(C)]
 struct WlProxy {
     _private: [u8; 0],
@@ -344,19 +371,6 @@ struct WlDisplay {
 #[repr(C)]
 struct WlEventQueue {
     _private: [u8; 0],
-}
-
-/// 与 `wayland-client-protocol.h` 里的 `struct wl_registry_listener` 布局一致。
-#[repr(C)]
-struct RegistryListener {
-    global: unsafe extern "C" fn(*mut c_void, *mut WlRegistry, u32, *const c_char, u32),
-    global_remove: unsafe extern "C" fn(*mut c_void, *mut WlRegistry, u32),
-}
-
-/// 与生成的 `struct ext_background_effect_manager_v1_listener` 布局一致。
-#[repr(C)]
-struct ManagerListener {
-    capabilities: unsafe extern "C" fn(*mut c_void, *mut WlManager, u32),
 }
 
 #[repr(C)]
@@ -405,16 +419,19 @@ extern "C" {
         name: u32,
         version: u32,
     ) -> *mut WlManager;
-    fn dsh_wl_registry_add_listener(
+    fn dsh_wl_registry_listen(
         registry: *mut WlRegistry,
-        listener: *const RegistryListener,
-        data: *mut c_void,
-    ) -> i32;
-    fn dsh_wl_manager_add_listener(
+        state: *mut c_void,
+        on_global: unsafe extern "C" fn(*mut c_void, *mut WlRegistry, u32, *const c_char, u32),
+        on_global_remove: unsafe extern "C" fn(*mut c_void, *mut WlRegistry, u32),
+    ) -> *mut c_void;
+    fn dsh_wl_registry_listener_destroy(listener: *mut c_void);
+    fn dsh_wl_manager_listen(
         manager: *mut WlManager,
-        listener: *const ManagerListener,
-        data: *mut c_void,
-    ) -> i32;
+        state: *mut c_void,
+        on_capabilities: unsafe extern "C" fn(*mut c_void, *mut WlManager, u32),
+    ) -> *mut c_void;
+    fn dsh_wl_manager_listener_destroy(listener: *mut c_void);
     fn dsh_wl_capabilities_have_blur(flags: u32) -> i32;
     fn dsh_wl_manager_destroy(manager: *mut WlManager);
     fn dsh_wl_manager_get_effect(manager: *mut WlManager, surface: *mut WlSurface)

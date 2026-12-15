@@ -105,6 +105,9 @@ impl Drop for Protocol {
 }
 
 /// 让窗口背景获得模糊。样式表负责写上 [`css`]，其余由这里完成。
+///
+/// 每个窗口只应调用一次：ext-background-effect-v1 不允许同一 surface 创建第二个
+/// background effect，重复 attach 会触发协议错误并断开整条 GDK Wayland 连接。
 pub fn attach(window: &gtk4::Window) -> Blur {
     #[cfg(gtk_blur_css)]
     {

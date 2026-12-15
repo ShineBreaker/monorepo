@@ -19,7 +19,6 @@ pub mod sleep;
 pub mod status;
 pub mod walk;
 pub mod watch;
-#[cfg(feature = "blur-fallback")]
 mod wayland_input;
 
 use self::bubble::{BubbleSlot, BubbleSlotInput, BubbleState, LocalSay};
@@ -3228,14 +3227,8 @@ pub fn scaled_hit_box() -> (i32, i32, i32, i32) {
 }
 
 /// 窗口映射后设置输入区（命中框 ∪ 可点击气泡）；Wayland FFI 不可行时退化为裁剪窗口。
-#[cfg(feature = "blur-fallback")]
 fn set_input_region_rects(window: &gtk4::Window, rects: &[(i32, i32, i32, i32)]) -> bool {
     wayland_input::set_input_region_rects(window, rects)
-}
-
-#[cfg(not(feature = "blur-fallback"))]
-fn set_input_region_rects(_window: &gtk4::Window, _rects: &[(i32, i32, i32, i32)]) -> bool {
-    false
 }
 
 /// 从完整 RGBA 帧里裁出画布命中框对应的像素块（退化裁剪模式使用）。

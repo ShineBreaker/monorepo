@@ -7,7 +7,8 @@ license = "MIT"
 [features]
 default = ["blur-fallback"]
 # GTK < 4.24 时经 Wayland FFI 自行请求背景模糊；GTK >= 4.24 用原生 CSS，可关掉此项。
-blur-fallback = ["dep:gdk4-wayland-sys"]
+# gdk4-wayland-sys 始终启用：桌宠输入区裁剪在两种 GTK 路径下都要用 Wayland FFI。
+blur-fallback = []
 
 [build-dependencies]
 cc = "1"
@@ -15,7 +16,7 @@ pkg-config = "0.3"
 
 [dependencies]
 gtk4 = { version = "0.10", features = ["v4_12", "v4_20"] }
-gdk4-wayland-sys = { version = "0.10", features = ["v4_18"], optional = true }
+gdk4-wayland-sys = { version = "0.10", features = ["v4_18"] }
 gio = { version = "0.21", features = ["v2_80"] }
 glib = "0.21"
 gtk4-layer-shell = "0.7"
