@@ -360,7 +360,7 @@ mod tests {
 
         /// M4 视觉验收（手动）：在高频棋盘上并排放一块带模糊和一块不带模糊的半透明窗口，
         /// 用 grim 截图比较两块区域的高频能量。需要 Wayland 合成器与 `grim`：
-        /// `just blur-visual`。
+        /// `just test-blur`。
         #[test]
         #[ignore]
         fn blurred_region_loses_high_frequency_energy_on_screen() {
@@ -415,7 +415,7 @@ mod tests {
                         .args(["-o", output.as_str(), "-t", format])
                         .arg(stem.with_extension(extension))
                         .status()
-                        .expect("grim is installed; run this through `just blur-visual`");
+                        .expect("grim is installed; run this through `just test-blur`");
                     assert!(status.success(), "grim {format} capture failed");
                 }
                 for window in [&checker, &blurred, &plain] {

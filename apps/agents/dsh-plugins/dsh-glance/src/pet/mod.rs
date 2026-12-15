@@ -3960,7 +3960,7 @@ mod tests {
     }
 
     /// 真机验收（手动）：pet pack 平铺动画根、跨条目素材隔离、重复 id 与缺素材跳过。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_pack`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_pack`
     #[test]
     #[ignore]
     fn live_pet_pack() {
@@ -4498,7 +4498,7 @@ mod tests {
 
     /// 真机验收（手动）：拖拽阈值/拖拽动画/弹簧跟随、落点写回 `[pet.positions]` 并保留其它表、
     /// 抛掷落定、弹弓与两宠互撞。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_drag`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_drag`
     #[test]
     #[ignore]
     fn live_pet_drag() {
@@ -4891,7 +4891,7 @@ mod tests {
 
     /// 真机验收（手动）：桌宠窗口固定占满主输出（原点 0,0），指针局部坐标就是屏幕全局坐标；
     /// 位置与镜像/倾斜/挤压合并进同一个 GtkFixed 子变换，朝向变化后图片仍停在 body_offset。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_pointer_coords`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_pointer_coords`
     #[test]
     #[ignore]
     fn live_pet_pointer_coords() {
@@ -5051,7 +5051,7 @@ mod tests {
     }
 
     /// 真机验收（手动）：右键菜单弹在角色点击位置附近，而不是按整屏窗口边角弹。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu_position`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_menu_position`
     #[test]
     #[ignore]
     fn live_pet_menu_position() {
@@ -5218,7 +5218,7 @@ mod tests {
 
     /// 真机验收（手动）：右键菜单构建与动作点播、睡觉/起来菜单闸门与拒绝台词、关于署名、
     /// `--toggle-prompt`/菜单/文件拖放打开快捷输入面板、pet 模式提醒条与点击直达会话。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_menu`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_menu`
     #[test]
     #[ignore]
     fn live_pet_menu_prompt_toast() {
@@ -5632,7 +5632,7 @@ mod tests {
 
     /// 真机验收（手动）：六档工作状态与气泡、文本/任务优先、终态收气泡、气泡点击跳会话、
     /// 睡眠忽略状态、本地 say/whisper、四态回退切换与空闲回随机链。
-    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_work_status`
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just test-live live_pet_work_status`
     #[test]
     #[ignore]
     fn live_pet_work_status() {

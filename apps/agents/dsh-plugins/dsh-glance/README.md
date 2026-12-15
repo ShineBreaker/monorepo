@@ -14,9 +14,9 @@
 需要 Guix（含 `cargo-inputs-from-lockfile` 的新版）、能跑 Wayland 合成器（开发与验证用 niri）、本机已安装的 DSH。
 
 ```sh
-just build              # 开发用：编译 release 到 target/release/dsh-glance
-just guix-build         # guix build -f guix.scm，打印 $out
-just guix-install       # guix package -f guix.scm，装进当前 profile（~/.guix-profile）
+just app-build          # 开发用：编译 release 到 target/release/dsh-glance
+just pkg-build          # guix build -f guix.scm，打印 $out
+just pkg-install        # guix package -f guix.scm，装进当前 profile（~/.guix-profile）
 ```
 
 `guix.scm` 会构建 Rust 二进制，并安装：
@@ -144,13 +144,13 @@ dsh-glance 不修改 niri 配置，也不依赖任何 niri 全局规则。
 ## 开发与验证
 
 ```sh
-direnv allow                  # 或 just shell：进入 manifest.scm 的 Guix 环境
-just verify                   # fmt-check + clippy + test + check
-just test                     # 单元测试
-just live                     # 真机测试（在 Guix 环境外运行；需要 niri、grim、可登录的 dsh web）
+direnv allow                  # 或 just env-shell：进入 manifest.scm 的 Guix 环境
+just code-verify              # 提交前检查：格式 + lint + 测试 + check
+just code-test                # 运行全部测试
+just test-live                # 真机测试（在 Guix 环境外运行；需要 niri、grim、可登录的 dsh web）
 ```
 
-`just live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just live live_widget`、`just debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好）。
+`just test-live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just test-live live_widget`、`just app-debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好）。
 
 插件测试：`node --test dsh-glance-plugin/test`。
 

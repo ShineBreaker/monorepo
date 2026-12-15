@@ -8,10 +8,10 @@ description: dsh-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排�
 ## 1. 先问常驻进程
 
 ```sh
-just build && just debug                          # DSH_GLANCE_DEBUG=1：debug 日志、页面 console、主窗口心跳
+just app-build && just app-debug                          # DSH_GLANCE_DEBUG=1：debug 日志、页面 console、主窗口心跳
 target/release/dsh-glance --open-main
 target/release/dsh-glance --status                # 随时可问，不含任何凭据
-DSH_GLANCE_DEBUG=1,eval just debug                # 重开一次后才能在已登录的页面里执行脚本
+DSH_GLANCE_DEBUG=1,eval just app-debug                # 重开一次后才能在已登录的页面里执行脚本
 target/release/dsh-glance --eval 'document.title'
 target/release/dsh-glance --quit
 ```
@@ -27,7 +27,7 @@ target/release/dsh-glance --quit
 | `gdk` | `GDK_DEBUG=events,frames`，看 GDK 的事件与帧时钟 |
 | `eval` | 放开 `--eval`：等于在本机已登录的 DSH 会话里执行任意脚本，必须点名 |
 
-同一个 application id 只能有一个实例，起调试实例之前先 `--quit`。`just debug` 与 `just live`
+同一个 application id 只能有一个实例，起调试实例之前先 `--quit`。`just app-debug` 与 `just test-live`
 要在普通终端里执行：在 Guix 环境（direnv / `guix shell`）里会被拦下（第 6 节）。
 
 `--status` 的一行：`main window: visible= page= webview= loaded= drawn= connected= frames= idle=`
@@ -125,7 +125,7 @@ niri msg action focus-window --id <id>     # id 来自 niri msg --json windows�
 ## 6. 构建与运行的坑
 
 - WebKit 的沙箱（bwrap）在 `guix shell` 里起不来：要真正加载页面的测试与调试实例，
-  先在 `guix shell` 里编译，再在普通环境直接运行二进制。`just live` 与 `just debug` 见到
+  先在 `guix shell` 里编译，再在普通环境直接运行二进制。`just test-live` 与 `just app-debug` 见到
   `GUIX_ENVIRONMENT` 就直接报错退出，不会把二进制落在 Guix 环境里跑。
   根因是 Guix 的 webkitgtk 补丁把 `GUIX_LOCPATH` 的每一项用 `--ro-bind-try` 挂进 bwrap，
   而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 报
@@ -141,7 +141,7 @@ niri msg action focus-window --id <id>     # id 来自 niri msg --json windows�
 ## 7. 真机验收
 
 ```sh
-DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
+DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test-live
 ```
 
 五个主窗口测试都用隔离的配置目录（`XDG_CONFIG_HOME` 指到临时目录，启动行复制进去并在那里登录），主窗口走的都是
@@ -158,7 +158,7 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
 
 截图落在 `target/live-shots/`（每次运行覆盖）。需要 niri、grim 与可登录的 dsh web。
 
-`live_widget` 不需要登录，逻辑上也不读 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`（只是 `just live` 与其他真机测试
+`live_widget` 不需要登录，逻辑上也不读 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`（只是 `just test-live` 与其他真机测试
 共用一个入口）。**当前活动工作区**里有窗口正好占满整个输出时（见第 8 节「帧不动」）它会打印
 `skipped: a window covers the whole output` 直接跳过——那时悬浮窗被盖在下面，屏幕上的一切都验证不了；
 别的工组区里的满屏窗口不算，跑之前切到有普通窗口的工作区就行（`niri msg action focus-workspace <id>`）。
@@ -176,7 +176,7 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
   「再往右 10」还是 `(36, 26)`。
 
 改了悬浮窗的实现后，把 SPEC M6 验收里列的变异逐个做一遍（每一个都必须让测试失败）。做法：先把源文件
-备份并记下校验和，用脚本改一处（替换必须恰好命中一次，否则停下来），跑 `just live live_widget`，
+备份并记下校验和，用脚本改一处（替换必须恰好命中一次，否则停下来），跑 `just test-live live_widget`，
 核对失败信息确实是预期的那个，再从备份恢复并核对校验和——不要靠记忆改回去。
 
 ## 8. 悬浮窗
@@ -184,7 +184,7 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just live
 ```sh
 target/release/dsh-glance --status                                   # 看 widget: 那一行
 niri msg --json layers | jq '.[] | select(.namespace == "dsh-glance-widget")'
-WAYLAND_DEBUG=1 just debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|frame\|commit\)'
+WAYLAND_DEBUG=1 just app-debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|frame\|commit\)'
 ```
 
 - `niri msg --json layers` 里找不到 `dsh-glance-widget`：窗口没映射。看日志里有没有 `widget: shown at …`；
@@ -211,7 +211,7 @@ WAYLAND_DEBUG=1 just debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|
   它们由 `Widget` 持有，`Widget` 销毁时一并 `destroy()`；`apply_config` 重装样式表后三者的样式一起刷新。
 - 热重载：运行中的进程监视配置目录（`reload_configuration` / `watch_configuration`），
   改 `config.toml`（或设置插件保存）后日志出现 `configuration reloaded`；读不出来时是
-  `配置无法重新加载，保留当前设置：…`，旧设置继续用。`just live live_widget` 的 ⑥–⑧ 段覆盖
+  `配置无法重新加载，保留当前设置：…`，旧设置继续用。`just test-live live_widget` 的 ⑥–⑧ 段覆盖
   配置热应用、面板显隐与提醒条显隐。
 
 ## 9. 设置插件（M7）
@@ -246,13 +246,13 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 三个字段都是重启生效。
 - 解码：GStreamer 管线 `filesrc ! matroskademux ! capsfilter(video/x-vp9,codec-alpha=true,alignment=super-frame) !
   vp9alphadecodebin ! videoconvert ! capsfilter(RGBA) ! appsink`。缺 `vp9alphadecodebin` 是没装 `gst-plugins-bad`
-  的 `codecalpha` 插件；`just test` 在 `guix shell -m manifest.scm` 里能跑（manifest 已含 gstreamer 四件套），
+  的 `codecalpha` 插件；`just code-test` 在 `guix shell -m manifest.scm` 里能跑（manifest 已含 gstreamer 四件套），
   打包后的二进制要等 M9.5 在 `guix.scm` 里加 GStreamer 输入与 `GST_PLUGIN_SYSTEM_PATH`。
 - 输入区：`build.rs` 的 C shim 始终编译并调用 `wl_surface.set_input_region`，把可点区限制到缩放后的
   `HIT_BOX`（(144,36) 174x206），在窗口 `map` 时设置并 `gdk_wayland_surface_force_next_commit`；非 Wayland
   或拿不到底层指针时退化为裁剪窗口并记日志。不要动 `build.rs` 里 `gtk4-layer-shell` 排在 `wayland-client`
   之前的链接顺序。
-- 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just live live_pet_playback`
+- 真机测试：`DSH_GLANCE_TEST_PET_ASSETS=<含 config.jsonc 与 webm/ 的目录> just test-live live_pet_playback`
   （不设环境变量会 skipped；活动工作区被满屏窗口占满时也 skipped）。截图在 `target/live-shots/pet-*.png`；
   断言透明（背景与 bare 逐像素相同）、角色可见、1s/2s 两帧有变化、销毁后 layer 消失、无 WebKit 进程。
 - 拖动跑偏/闪烁、可见位置与命中区错位：桌宠窗口固定覆盖主输出整屏（原点 (0,0)、不随角色移动），
@@ -260,8 +260,8 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   位置偏移与镜像/倾斜/挤压必须合成同一个 2D 变换（`gsk::Transform::matrix_2d`，gtk4 需开 `v4_20`）；
   分开用 `move_` 和 `set_child_transform` 会让朝向变化时图片跳回窗口左上角。也不要用
   `Transform::matrix` 的 4x4 矩阵：GTK 4.22 的 Cairo 渲染器会画成纯粉色块。改完跑
-  `just live live_pet_pointer_coords`，它断言整屏窗口原点、变换随 body_offset 更新、镜像后偏移保持、
+  `just test-live live_pet_pointer_coords`，它断言整屏窗口原点、变换随 body_offset 更新、镜像后偏移保持、
   指针局部坐标即全局坐标。
-- 右键菜单跑远：`fixed` 是整屏 `Fixed`，`PopoverMenu::set_pointing_to` 必须设成点击落在 `fixed` 里的局部坐标（即屏幕坐标）；`just live live_pet_menu_position` 在空工作区用前后截图差分测菜单位置，有动态内容的工作区里差分会被背景变化污染。
-- 真机测试可在虚拟桌面里嵌套跑，不碰真实桌面：Xvfb → `sway`（`WLR_BACKENDS=x11`，提供 X11 窗口给 cua）→ `niri`（在 sway 里作嵌套窗口，`NIRI_SOCKET` 与 `WAYLAND_DISPLAY` 指向嵌套实例）→ 用 `GSK_RENDERER=cairo GDK_BACKEND=wayland NIRI_SOCKET=... WAYLAND_DISPLAY=... just live ...`。嵌套 niri 的默认输出是 1020×740，测试按 `niri msg outputs` 取逻辑尺寸。
+- 右键菜单跑远：`fixed` 是整屏 `Fixed`，`PopoverMenu::set_pointing_to` 必须设成点击落在 `fixed` 里的局部坐标（即屏幕坐标）；`just test-live live_pet_menu_position` 在空工作区用前后截图差分测菜单位置，有动态内容的工作区里差分会被背景变化污染。
+- 真机测试可在虚拟桌面里嵌套跑，不碰真实桌面：Xvfb → `sway`（`WLR_BACKENDS=x11`，提供 X11 窗口给 cua）→ `niri`（在 sway 里作嵌套窗口，`NIRI_SOCKET` 与 `WAYLAND_DISPLAY` 指向嵌套实例）→ 用 `GSK_RENDERER=cairo GDK_BACKEND=wayland NIRI_SOCKET=... WAYLAND_DISPLAY=... just test-live ...`。嵌套 niri 的默认输出是 1020×740，测试按 `niri msg outputs` 取逻辑尺寸。
 - 主窗口页面字体全变等宽且偏上：WebKit WebProcess 在 bwrap 沙箱里读不到用户 `fontconfig` 的通用族别名，`sans-serif`/`serif`/`monospace` 全落到同一个等宽兜底字体。UI 进程用 Pango 解析真实族名写进 `WebSettings`；隔离 `XDG_CONFIG_HOME` 调试时记得把用户 `fontconfig/` 软链进去，否则 UI 进程同样解析不到别名。

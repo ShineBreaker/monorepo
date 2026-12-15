@@ -42,7 +42,7 @@
    - 绝不读取 DSH 私有凭据存储（`$DSH_HOME/.credentials.yaml`）来自行签发或推断凭据；绝不抓取 `dsh web` 的 stdout、日志或 journal 来获取 token。
    - 日志中打印 URL 或凭据时，**必须对 token 打码**（例如仅保留后 4 位：`?token=***a1b2`）。
 5. **全透明窗口的首帧必须有内容**（GTK 4.22 渲染模型）：窗口背景全透明时，可见页若还没有任何内容（例如刚创建、尚未渲染的 WebView），整棵渲染树为空，GTK 不提交 buffer，合成器永不映射这个窗口；而 WebKit 要等窗口可见才产出第一帧，两边互相等待。主窗口的首帧一律交给原生状态页，WebView 加载完成、状态页再画过一帧之后才成为可见页（窗口关着时合成器不发帧回调、GDK 不渲染，等重开后状态页的第一帧）。GTK 按控件缓存渲染结果（`render_node` + `draw_needed`），排查帧相关问题时先读 `.agents/skills/debug-main-window/SKILL.md`。
-6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just live` 与 `just debug` 在 Guix 环境里会被拦下，提示到普通终端执行）。根因已定位：Guix 的 `webkitgtk` 补丁把 `GUIX_LOCPATH` 里的每一项用 `--ro-bind-try` 挂进 bwrap，而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 拒绝在符号链接目标上挂载，`xdg-dbus-proxy` 起不来。打包时（§6.2）在 `wrap-program` 里把 `GUIX_LOCPATH` 覆盖为 `glibc-utf8-locales/lib/locale` 这个真实目录即可恢复沙箱，不降低系统安全策略；不要设 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`。
+6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just test-live` 与 `just app-debug` 在 Guix 环境里会被拦下，提示到普通终端执行）。根因已定位：Guix 的 `webkitgtk` 补丁把 `GUIX_LOCPATH` 里的每一项用 `--ro-bind-try` 挂进 bwrap，而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 拒绝在符号链接目标上挂载，`xdg-dbus-proxy` 起不来。打包时（§6.2）在 `wrap-program` 里把 `GUIX_LOCPATH` 覆盖为 `glibc-utf8-locales/lib/locale` 这个真实目录即可恢复沙箱，不降低系统安全策略；不要设 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`。
 7. **与 DSH 通信的首选方式是 DSH 插件**：凡是需要与 DSH 或它的 WebUI 交互的新功能，优先做成一个 DSH 插件、由它暴露接口，而不是依赖页面内部结构（类名、localStorage 键、全局对象）。§4.5 的会话直达是在没有插件时的过渡手段，DSH 一旦改了页面内部结构就可能失效，届时用插件替换。
 8. **GTK 自己攥着每个顶层窗口**（GTK 4.22 实测）：`GtkWindow` 一构造就被记进一张全局的顶层窗口表，GTK 因此持有它的一个引用，只有 `gtk_window_destroy()` 才丢弃（gtk-rs 的 `window.destroy()`，它顺带把窗口从 application 里移走）。只把窗口从 application 移走、再丢掉自己这一份，窗口连同里面的控件永远不释放。主窗口与悬浮窗都常驻到进程结束，不涉及；要真正销毁一个窗口（包括测试收尾）就必须调用它。
 9. **应用自己的样式表要自己绑系统偏好**（GTK 4.20 起）：每张 `GtkCssProvider` 有自己的 `prefers-color-scheme` 属性，样式表里的 `@media (prefers-color-scheme: dark)` 只认它，默认按亮色算；GTK 只把系统偏好（`gtk-interface-color-scheme`）绑到主题样式表和用户的 `gtk.css` 上。应用自己建的样式表要用 `bind_property` 绑上（主窗口和悬浮窗都走 `src/style.rs` 的 `style::install`），否则暗色系统下媒体查询也永远不成立。4.20 之前没有这个属性，媒体查询直接跟随 `gtk-application-prefer-dark-theme`，所以按属性是否存在决定绑不绑。
@@ -283,7 +283,7 @@
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
    - 设置页能读到全部字段；改 `widget.size` 保存后，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变。
-   - 插件纯逻辑（TOML 读写、校验、路径解析）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just verify` 通过。
+   - 插件纯逻辑（TOML 读写、校验、路径解析）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just code-verify` 通过。
 
 ## 5. 配置文件规范
 
@@ -351,68 +351,69 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
 
 ### 6.3 `justfile`（Agent 与开发者统一入口）
 
-`justfile` 需自动检测 `$GUIX_ENVIRONMENT`：若已在 Guix shell 中则直接执行命令，否则自动前缀 `guix shell -m manifest.scm --`。必须提供以下 recipe：
+`justfile` 需自动检测 `$GUIX_ENVIRONMENT`：若已在 Guix shell 中则直接执行命令，否则自动前缀 `guix shell -m manifest.scm --`。recipe 统一命名为 `<域>-<动作>`（小写 kebab-case，`just --list` 按域分组）：域为 `env`、`code`、`app`、`test`、`pkg`。必须提供以下 recipe：
 
 | Recipe | 作用 |
 | :--- | :--- |
-| `just shell` | 进入全栈 Guix 开发 shell |
-| `just probe` | 打印 `rustc`、`cargo`、`gtk4`、`webkitgtk-6.0`、`gtk4-layer-shell` 版本 |
-| `just check` | 执行 `cargo check` |
-| `just fmt` / `just fmt-check` | 代码格式化 / 格式检查 |
-| `just clippy` | `cargo clippy --all-targets -- -D warnings` |
-| `just test` | 执行全部单元测试与集成测试 |
-| `just build` | 编译 release 二进制 |
-| `just run *ARGS` | 运行 debug 版 `dsh-glance`（开启友好日志） |
-| `just run-release *ARGS` | 运行 release 版 `dsh-glance` |
-| `just verify` | 提交前一键门禁：`fmt-check` + `clippy` + `test` + `check` |
-| `just blur-visual` | M4 视觉验收：在真实 Wayland 合成器上用 `grim` 截图，比较毛玻璃窗格与对照窗格的高频能量（需要 `grim`） |
-| `just debug *ARGS` | 以调试模式启动 release 常驻进程（`DSH_GLANCE_DEBUG`，默认 `1`；`RUST_LOG` 默认 `debug`），例如 `DSH_GLANCE_DEBUG=1,eval just debug`；在 Guix 环境（direnv / `guix shell`）里执行会被拦下，要到普通终端运行 |
-| `just live *FILTER` | 真机验收（手动）：在 `guix shell` 里编译测试，再到当前（Guix 之外的）环境串行运行名称匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web，同样只能在 Guix 环境之外执行（WebKit 的沙箱在那里起不来，见 §2 第 6 条） |
-| `just guix-build` | 执行 `guix build -f guix.scm` 验证完整打包 |
-| `just guix-install` | 执行 `guix package -f guix.scm` 安装到用户 profile |
+| `just env-shell` | 进入 Guix 开发环境 |
+| `just env-probe` | 查看工具链版本 |
+| `just code-check` | 运行 `cargo check` |
+| `just code-clean` | 清理构建产物 |
+| `just code-fmt` / `just code-fmt-check` | 格式化 / 检查格式 |
+| `just code-lint` | 运行 `cargo clippy --all-targets -- -D warnings` |
+| `just code-test` | 运行全部测试 |
+| `just code-verify` | 提交前检查：格式 + lint + 测试 + check |
+| `just app-build` | 编译 release 二进制 |
+| `just app-run *ARGS` | 运行 debug 版（开启友好日志） |
+| `just app-run-release *ARGS` | 运行 release 版 |
+| `just app-debug *ARGS` | 调试模式运行 release（`DSH_GLANCE_DEBUG` 默认 `1`，`RUST_LOG` 默认 `debug`；普通终端执行） |
+| `just test-blur` | 毛玻璃视觉验收（需要 `grim`） |
+| `just test-live *FILTER` | 真机测试（编译后串行运行匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web；普通终端执行） |
+| `just pkg-build` | 构建 Guix 包 |
+| `just pkg-install` | 安装 Guix 包到当前 profile |
 
 ## 7. 分阶段实现与原子 Commit 计划
 
-**严格执行纪律**：按以下顺序逐个里程碑推进。每个里程碑完成后，**必须先跑通对应的验证命令与 `just verify`**，确认无编译警告、无测试失败后，立刻用规范的 Conventional Commit 消息执行一次 `git commit`，再进入下一里程碑。禁止把多个里程碑攒成一个大 commit。
+**严格执行纪律**：按以下顺序逐个里程碑推进。每个里程碑完成后，**必须先跑通对应的验证命令与 `just code-verify`**，确认无编译警告、无测试失败后，立刻用规范的 Conventional Commit 消息执行一次 `git commit`，再进入下一里程碑。禁止把多个里程碑攒成一个大 commit。
 
 ### Milestone 0：环境初始化、Guix 清单、justfile 与 DSH 源码勘探
 - **交付物**：初始化 git 仓库、`.gitignore`（含 `target/`、`references/`、`*.local.toml`）、`manifest.scm`、`justfile`、最小可编译 `Cargo.toml` + `src/main.rs`；clone DSH 源码至 `./references/dsh/` 并产出 `./references/DSH_API_NOTES.md`（不进 git，记录真实接口与 `gtk4` 版本探测结果）。
-- **验收**：`just probe` 输出完整版本清单；`just verify` 通过。
+- **验收**：`just env-probe` 输出完整版本清单；`just code-verify` 通过。
 - **Commit**：`chore: bootstrap Guix manifest, justfile, and Rust project skeleton`
 
 ### Milestone 1：配置系统、DSH 登录引导与会话凭据、5 次线性退避状态机
 - **交付物**：`src/config.rs`、`src/auth.rs`、`src/retry.rs` 及完整单元测试。
-- **验收**：单元测试覆盖：`DSH_HOME` 环境变量覆盖配置、未设置时 DSH Home 回退到 `~/.dsh`、坐标回写保留其他字段、launch URL/token/会话 cookie 日志脱敏、launch URL 文件缺失或权限不安全时报错、`Set-Cookie` 解析与会话文件 `0600` 读写、5 次退避间隔严格等于 `[5, 10, 15, 20, 25]` 秒且每次重试回调触发重新读取凭据。`just verify` 通过。
+- **验收**：单元测试覆盖：`DSH_HOME` 环境变量覆盖配置、未设置时 DSH Home 回退到 `~/.dsh`、坐标回写保留其他字段、launch URL/token/会话 cookie 日志脱敏、launch URL 文件缺失或权限不安全时报错、`Set-Cookie` 解析与会话文件 `0600` 读写、5 次退避间隔严格等于 `[5, 10, 15, 20, 25]` 秒且每次重试回调触发重新读取凭据。`just code-verify` 通过。
 - **Commit**：`feat(core): add TOML config, DSH launch URL reader, and 5-step linear retry`
 
 ### Milestone 2：原生 DSH HTTP 与事件流客户端
 - **交付物**：`src/dsh_client.rs`（严格依据 `./references/DSH_API_NOTES.md` 实现），支持健康检查、携带本地路径新建会话、监听会话 `Working / NeedsInput / Error / Done` 状态。
-- **验收**：单元测试覆盖提示词拼接与事件反序列化；在隔离的真实 `dsh web` 实例（或 mock server）上验证登录交换、鉴权、事件流与会话创建可用。`just verify` 通过。
+- **验收**：单元测试覆盖提示词拼接与事件反序列化；在隔离的真实 `dsh web` 实例（或 mock server）上验证登录交换、鉴权、事件流与会话创建可用。`just code-verify` 通过。
 - **Commit**：`feat(dsh-api): implement native DSH session and event stream client`
 
 ### Milestone 3：单实例 Application 与 CLI IPC 路由
 - **交付物**：`src/main.rs` 接入 `gtk4::Application` 单实例、日志初始化（含 token 脱敏检查）、`--open-main` / `--open-session` / `--toggle-prompt` / `--quit` 指令分发。
-- **验收**：重复启动 `dsh-glance` 不会产生第二个进程，CLI 子命令能被主进程准确接收并打印日志。`just verify` 通过。
+- **验收**：重复启动 `dsh-glance` 不会产生第二个进程，CLI 子命令能被主进程准确接收并打印日志。`just code-verify` 通过。
 - **Commit**：`feat(app): add single-instance GtkApplication and CLI IPC routing`
 
 ### Milestone 4：自持毛玻璃模块（GTK 4.24 CSS / Wayland FFI 自适应）
 - **交付物**：`build.rs` + `src/blur.rs` + `src/blur/wayland.rs`，根据 `gtk4` 版本自动走 GTK 4.24 原生 CSS `backdrop-filter` 或 `< 4.24` 的 `ext-background-effect-v1` 客户端绑定（经 `wayland-scanner` 生成的头文件与类型安全 C shim 调用；含独立 `wl_event_queue`、固定大区域、map 时登记、无协议时优雅降级）。
-- **验收**：启动日志准确打印所用 blur 后端及合成器当前是否提供 blur；`just test` 在 Wayland 环境下验证窗口映射后登记成功、hide/show 后保持、销毁后释放；测试窗口的 layer namespace 不命中任何合成器 blur 规则（等效于关闭 niri 全局 blur，且不改动 niri 配置）时，`just blur-visual` 用 `grim` 截图证明毛玻璃窗格的高频能量显著低于对照窗格。`just verify` 通过。
+- **验收**：启动日志准确打印所用 blur 后端及合成器当前是否提供 blur；`just code-test` 在 Wayland 环境下验证窗口映射后登记成功、hide/show 后保持、销毁后释放；测试窗口的 layer namespace 不命中任何合成器 blur 规则（等效于关闭 niri 全局 blur，且不改动 niri 配置）时，`just test-blur` 用 `grim` 截图证明毛玻璃窗格的高频能量显著低于对照窗格。`just code-verify` 通过。
 - **Commit**：`feat(blur): add self-contained background blur with GTK version detection`
 
 ### Milestone 5：延迟加载 WebKit6 主窗口与 10 分钟空闲销毁
-- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现主题化的双层透明、自持 blur、凭据自动登录、会话直达、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView；`src/debug.rs` 与 `--status` / `--eval` 调试手段；调试手册 `.agents/skills/debug-main-window/`；`just live` 覆盖的真机验收测试。
+- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现主题化的双层透明、自持 blur、凭据自动登录、会话直达、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView；`src/debug.rs` 与 `--status` / `--eval` 调试手段；调试手册 `.agents/skills/debug-main-window/`；`just test-live` 覆盖的真机验收测试。
 - **验收**：
   1. 仅启动悬浮窗模式时不产生 `WebKitWebProcess`。
   2. 打开主窗口后正常加载完整 DSH WebUI，背景透明 + 毛玻璃生效，亮色与暗色主题下文字都清晰（`live_light_theme` 在亮色主题下截图，截图落在 `target/live-shots/`）。
   3. 临时把 `idle_destroy_secs` 设为 `5` 测试：关窗 5 秒后 WebKit 进程消失，内存回落；再次打开主窗口能重新加载恢复。
   4. 停掉 `dsh web` 验证 5 次重试后才展示错误页，点击“立即重试”可恢复。
-  5. `just verify` 通过；`just live` 的 `live_light_theme`、`live_main_window`、`live_page_crash`、`live_page_failure` 与 `live_retry_then_error_page` 在真实合成器上通过（各自使用隔离的配置目录，不读用户自己的凭据；每个测试结束时销毁主窗口，WebKit 的进程随之退出，不留给下一个测试；截图落在 `target/live-shots/`）。
+  5. `just code-verify` 通过；`just test-live` 的 `live_light_theme`、`live_main_window`、`live_page_crash`、`live_page_failure` 与 `live_retry_then_error_page` 在真实合成器上通过（各自使用隔离的配置目录，不读用户自己的凭据；每个测试结束时销毁主窗口，WebKit 的进程随之退出，不留给下一个测试；截图落在 `target/live-shots/`）。
 - **Commit**：`feat(main-window): add lazy WebKit6 main window with blur, idle teardown and debug switches`
 
 ### Milestone 6：原生桌宠悬浮窗、左键长按自由拖动与自定义图标位
 - **交付物**：`src/widget/{mod.rs,pill.rs,drag.rs}` 与共用的 `src/style.rs`，实现 `gtk4-layer-shell` 角落悬浮的透明徽章、6 种状态视觉、左键长按自由拖动任意位置 + 屏幕钳制 + 自动持久化坐标、右键菜单、自定义 PNG/SVG 图标加载。
-- **验收**：悬浮窗常驻不抢焦点；左键长按在**每一种状态下**（包括没有动画的空闲、完成、出错）都能拖到屏幕任意位置，松手后位置写进配置、重启保留；配置自定义 PNG/SVG 可正常渲染；关掉主窗口后常驻内存保持在低位（无 WebKit 进程）；亮色与暗色主题下徽章的底色都对。`just live live_widget` 在真实合成器上通过（当前活动工作区里有窗口正好占满整个输出时测试会如实跳过，换到普通窗口所在的工作区再跑），并把变异验证做一遍——把描边画到窗口外、让窗口层不透明、去掉启动时的首次刷新、打乱汇总优先级、指针移动不请求重绘、把消费移动挂回 `update`，每一个都必须让测试失败。`just verify` 通过。
+- **验收**：悬浮窗常驻不抢焦点；左键长按在**每一种状态下**（包括没有动画的空闲、完成、出错）都能拖到屏幕任意位置，松手后位置写进配置、重启保留；配置自定义 PNG/SVG 可正常渲染；关掉主窗口后常驻内存保持在低位（无 WebKit 进程）；亮色与暗色主题下徽章的底色都对。`just test-live live_widget` 在真实合成器上通过（当前活动工作区里有窗口正好占满整个输出时测试会如实跳过，换到普通窗口所在的工作区再跑），并把变异验证做一遍——把描边画到窗口外、让窗口层不透明、去掉启动时的首次刷新、打乱汇总优先级、指针移动不请求重绘、把消费移动挂回 `update`，每一个都必须让测试失败。`just code-verify` 通过。
 - **Commit**：`feat(widget): add native layer-shell ambient widget with long-press drag`
 
 ### Milestone 7：DSH 设置插件、快捷输入面板、文件拖放（路径直传）与会话状态提醒
@@ -424,13 +425,13 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
   2. 左键短按悬浮窗弹出输入框并获得焦点，`Esc` 收起且交还焦点；`--toggle-prompt` 也能展开/收起。
   3. 从文件管理器拖入本地文件到悬浮窗，正确显示路径标签，输入提示词提交后 DSH 成功新建会话并开始工作。
   4. 会话触发提问/出错/完成时悬浮窗状态与提醒条准确响应，点击可直达主窗口对应会话；`Done` 提醒按 `done_toast_secs` 自动消失。
-  5. 真机跑 `just live live_widget`：M6 的断言仍通过，并覆盖配置热应用（`apply_config` 改大小/位置）与面板显隐（`niri msg --json layers` 能看到面板 layer 出现/消失）。
-  6. `just verify` 通过。
+  5. 真机跑 `just test-live live_widget`：M6 的断言仍通过，并覆盖配置热应用（`apply_config` 改大小/位置）与面板显隐（`niri msg --json layers` 能看到面板 layer 出现/消失）。
+  6. `just code-verify` 通过。
 - **Commit**：先 `feat(settings): add DSH plugin with a graphical settings page`，再 `feat(widget): add quick-prompt panel, file drop, and session notifications`
 
 ### Milestone 8：全栈 Guix 打包、桌面入口与 README
 - **交付物**：`guix.scm`（`cargo-inputs-from-lockfile` + `wrap-program`）、`assets/dsh-glance.desktop`、`README.md`（安装、Guix 构建、配置说明、niri 快捷键绑定示例）。
-- **验收**：`just verify` 通过；`just guix-build` 构建成功且生成的二进制脱离 `guix shell` 可直接运行；`git status` 干净且无任何凭据或 `references/` 文件被跟踪。
+- **验收**：`just code-verify` 通过；`just pkg-build` 构建成功且生成的二进制脱离 `guix shell` 可直接运行；`git status` 干净且无任何凭据或 `references/` 文件被跟踪。
 - **Commit**：`build(guix): add full-stack guix.scm package, desktop entry, and README`
 
 ### Milestone 9：不依赖 Electron 的原生桌宠（dsh-pet 的功能由本项目自行实现）
@@ -462,5 +463,5 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
     4. `feat(pet): add bubbles and DSH work-status animation driver` —— 气泡与六档工作状态（需在既有 mux 上增开 `session/observeEvent` 流；退路是现有四态映射）；碎碎念只做本地气泡与 `whisper` 动画，LLM 文本生成推迟。
     5. `feat(pet): add pet packs, attribution, and Guix packaging` —— pet pack、用户动画覆盖、署名、打包与 wrap 补 GStreamer 路径。
     不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、托盘、Electron/HTTP 通道。
-- **验收**（M9.1–M9.5 已实现并通过 `just verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just verify`、`node --test dsh-glance-plugin/test` 通过。
+- **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`
