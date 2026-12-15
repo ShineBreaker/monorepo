@@ -7,9 +7,9 @@
 //! 4. `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`，按目录名排序取第一个有效目录。
 
 pub use super::config::strip_jsonc;
-use super::config::PetRoots;
+use super::config::{is_valid_pet_id, PetRoots};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// 解析后的 dsh-pet 素材根目录与 idle 动画名。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -155,15 +155,65 @@ pub fn main_animation_candidates(roots: &PetRoots, name: &str) -> Vec<PathBuf> {
     ]
 }
 
-/// 解析某个条目的动画文件路径。
-///
-/// M9.2 只有 main 条目：用户覆盖优先 → 包内 `webm/`；非 main 条目的专属动画根（严格隔离、
-/// 不回落主链）由 M9.5 接通，这里返回 `None` 并让调用方记 warn 跳过。
-pub fn resolve_animation_path(roots: &PetRoots, asset_root: &str, name: &str) -> Option<PathBuf> {
-    if asset_root != "main" {
-        return None;
+/// 词法规范化路径（不访问文件系统，`..` 只消掉普通段）。
+fn lexical_clean(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(Component::ParentDir.as_os_str()),
+            },
+            other => out.push(other.as_os_str()),
+        }
     }
-    main_animation_candidates(roots, name)
+    out
+}
+
+/// 候选路径必须词法上位于 `root` 之内（含 `root` 本身）。
+fn path_within(root: &Path, candidate: &Path) -> bool {
+    let root = lexical_clean(root);
+    let candidate = lexical_clean(candidate);
+    candidate == root || candidate.starts_with(&root)
+}
+
+/// 解析某个条目的动画候选路径。
+///
+/// - main：用户覆盖 `{user_root}/main-animation/webm/{name}.webm` → 包内 `{package_root}/webm/{name}.webm`；
+/// - pet pack：只查 `{user_root}/pet/{asset_root}-animation/{name}.webm`（平铺，无子目录，
+///   严格隔离不回落主素材链）。
+pub fn animation_candidates(roots: &PetRoots, asset_root: &str, name: &str) -> Vec<PathBuf> {
+    if !is_safe_animation_name(name) {
+        return Vec::new();
+    }
+    if asset_root == "main" {
+        let user_base = roots.user_root.join("main-animation").join("webm");
+        let package_base = roots.package_root.join("webm");
+        return main_animation_candidates(roots, name)
+            .into_iter()
+            .filter(|path| path_within(&user_base, path) || path_within(&package_base, path))
+            .collect();
+    }
+    if !is_valid_pet_id(asset_root) {
+        return Vec::new();
+    }
+    let pet_root = roots.user_root.join("pet");
+    let candidate = pet_root
+        .join(format!("{asset_root}-animation"))
+        .join(format!("{name}.webm"));
+    if !path_within(&pet_root, &candidate) {
+        return Vec::new();
+    }
+    vec![candidate]
+}
+
+/// 解析某个条目的动画文件路径（取首个实际存在的文件）。
+pub fn resolve_animation_path(roots: &PetRoots, asset_root: &str, name: &str) -> Option<PathBuf> {
+    animation_candidates(roots, asset_root, name)
         .into_iter()
         .find(|path| path.is_file())
 }
@@ -358,12 +408,73 @@ mod tests {
             super::resolve_animation_path(&roots, "main", "missing"),
             None
         );
-        // 非 main 条目在 M9.2 不解析
-        assert_eq!(super::resolve_animation_path(&roots, "pig", "idle"), None);
         for bad in ["", ".", "..", "../idle", "a/b", "a\\b", "/abs", "a\0b"] {
             assert!(!super::is_safe_animation_name(bad), "{bad:?}");
             assert!(super::main_animation_candidates(&roots, bad).is_empty());
+            assert_eq!(
+                super::resolve_animation_path(&roots, "main", bad),
+                None,
+                "{bad:?}"
+            );
         }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn pack_animation_root_is_flat_isolated_and_rejects_escapes() {
+        let base = temp_dir();
+        let package = base.join("package");
+        fs::create_dir_all(package.join("webm")).unwrap();
+        fs::write(package.join("webm").join("idle.webm"), b"pkg").unwrap();
+        let user_root = base.join("user");
+        let roots = PetRoots {
+            package_root: package.clone(),
+            user_root: user_root.clone(),
+        };
+        let pig_dir = user_root.join("pet/pig-animation");
+        fs::create_dir_all(&pig_dir).unwrap();
+        fs::write(pig_dir.join("idle.webm"), b"pig").unwrap();
+        fs::create_dir_all(pig_dir.join("webm")).unwrap();
+        fs::write(pig_dir.join("webm/nested.webm"), b"nested").unwrap();
+        let cow_dir = user_root.join("pet/cow-animation");
+        fs::create_dir_all(&cow_dir).unwrap();
+        fs::write(cow_dir.join("cow-idle.webm"), b"cow").unwrap();
+
+        // 专属动画根是平铺目录：找到自己的文件，不认 webm/ 子目录。
+        assert_eq!(
+            super::resolve_animation_path(&roots, "pig", "idle"),
+            Some(pig_dir.join("idle.webm"))
+        );
+        assert_eq!(
+            super::resolve_animation_path(&roots, "cow", "cow-idle"),
+            Some(cow_dir.join("cow-idle.webm"))
+        );
+        assert_eq!(super::resolve_animation_path(&roots, "pig", "nested"), None);
+        // 跨条目与主素材严格隔离：缺失时绝不回落包内或其它 pack 的素材。
+        assert_eq!(
+            super::resolve_animation_path(&roots, "pig", "cow-idle"),
+            None
+        );
+        assert_eq!(super::resolve_animation_path(&roots, "cow", "idle"), None);
+        assert_eq!(
+            super::resolve_animation_path(&roots, "absent", "idle"),
+            None
+        );
+        // 前缀或动画名的路径逃逸被拒绝。
+        for bad_root in [
+            "", ".", "..", "../evil", "a/b", "a\\b", "a:b", "/abs", "a\0b",
+        ] {
+            assert!(super::animation_candidates(&roots, bad_root, "idle").is_empty());
+            assert_eq!(
+                super::resolve_animation_path(&roots, bad_root, "idle"),
+                None,
+                "{bad_root:?}"
+            );
+        }
+        assert_eq!(
+            super::resolve_animation_path(&roots, "pig", "../idle"),
+            None
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }

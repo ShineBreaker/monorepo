@@ -1,5 +1,5 @@
 //! 原生桌宠：layer-shell 透明窗口、多实例 `PetWorld`/`PetInstance`、配置驱动尺寸与落位、
-//! 随机动画链、点击回应与睡觉状态机（M9.2）。
+//! 随机动画链、点击回应、睡觉状态机、拖拽物理、气泡与工作状态驱动、pet pack（M9.5）。
 //!
 //! 每个实例独立持有 `PetPlayer` 与动画/睡眠/走位状态；所有窗口共享一个 12ms 主循环定时器。
 //! 没有任何可用实例时 `PetWorld::try_start` 返回 `None`，由 `main.rs` 回退到 M6 悬浮徽章。
@@ -2191,7 +2191,7 @@ impl PetWorld {
             package_root: assets.root.clone(),
             user_root,
         };
-        let merged = match config::read_all_config(&roots, false) {
+        let merged = match config::read_all_config(&roots, true) {
             Ok(merged) => merged,
             Err(reason) => {
                 log::error!("pet: cannot read dsh-pet configuration: {reason}");
@@ -2321,7 +2321,7 @@ impl PetWorld {
             package_root: assets.root,
             user_root,
         };
-        let merged = match config::read_all_config(&roots, false) {
+        let merged = match config::read_all_config(&roots, true) {
             Ok(merged) => merged,
             Err(reason) => {
                 log::warn!("pet: reload cannot read dsh-pet configuration: {reason}");
@@ -3634,7 +3634,7 @@ mod tests {
         );
     }
 
-    /// 真机验收（手动）：多实例、display 过滤、JSONC 用户覆盖、`include_packs=false`、
+    /// 真机验收（手动）：多实例、display 过滤、JSONC 用户覆盖、pet pack 缺专属动画根被跳过、
     /// 随机链推进、全部不可用回退与资源基线。
     /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets cargo test live_pet_multi -- --ignored --nocapture`
     #[test]
@@ -3761,7 +3761,7 @@ mod tests {
         assert_eq!(
             count_layers(super::NAMESPACE),
             2,
-            "only alpha/beta create windows; web-only/invalid/pack are skipped"
+            "only alpha/beta create windows; web-only/invalid/pack-without-animation-dir are skipped"
         );
         let layers = niri_json("layers");
         for layer in layers.as_array().expect("layers array") {
@@ -3881,7 +3881,7 @@ mod tests {
             user_root: user_root.clone(),
         };
         let mut mixed_merged =
-            crate::pet::config::read_all_config(&roots, false).expect("read user config for mixed");
+            crate::pet::config::read_all_config(&roots, true).expect("read user config for mixed");
         let mut ghost_entry = mixed_merged.entries[0].1.clone();
         ghost_entry.animations.idle = vec!["不存在的待机".to_owned()];
         ghost_entry.pets = vec![serde_json::json!({
@@ -3959,6 +3959,225 @@ mod tests {
         wait_until("fallback widget disappears", || {
             count_layers("dsh-glance-widget") == 0
         });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 真机验收（手动）：pet pack 平铺动画根、跨条目素材隔离、重复 id 与缺素材跳过。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_pack`
+    #[test]
+    #[ignore]
+    fn live_pet_pack() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() || !grim_available() {
+            eprintln!("skipped: niri or grim is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LivePack")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_pack_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn live_pet_pack_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        let assets_root = std::path::Path::new(assets_dir);
+        let idle_name = super::assets::parse_idle(
+            &std::fs::read_to_string(assets_root.join("config.jsonc"))
+                .expect("read test package config"),
+        )
+        .expect("parse test package idle")[0]
+            .clone();
+        let source_video = assets_root.join("webm").join(format!("{idle_name}.webm"));
+        assert!(
+            source_video.is_file(),
+            "missing test animation {}",
+            source_video.display()
+        );
+
+        let base = empty_temp_dir("live-pet-pack");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        let _env = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        std::fs::write(
+            user_root.join("main-config.jsonc"),
+            r#"{
+                "pets": [{
+                    "id": "main", "name": "主", "size": 300, "display": "desktop",
+                    "position": {"corner": "top-left", "marginX": 30, "marginY": 40}
+                }]
+            }"#,
+        )
+        .expect("write main config");
+        let pet_dir = user_root.join("pet");
+        let pack_dir = pet_dir.join("packy-animation");
+        std::fs::create_dir_all(&pack_dir).expect("create pack animation dir");
+        std::os::unix::fs::symlink(&source_video, pack_dir.join(format!("{idle_name}.webm")))
+            .expect("link pack animation");
+        std::fs::write(
+            pet_dir.join("packy-config.jsonc"),
+            r#"{
+                "pets": [
+                    {"id": "main", "name": "克隆"},
+                    {"id": "packy", "name": "包宠", "size": 240, "display": "desktop",
+                     "position": {"corner": "bottom-right", "marginX": 40, "marginY": 60}}
+                ]
+            }"#,
+        )
+        .expect("write packy config");
+        // 没有专属动画根的 pack：严格隔离，缺素材跳过且不回落主素材链。
+        std::fs::write(
+            pet_dir.join("missing-config.jsonc"),
+            r#"{"pets": [{"id": "missing", "name": "缺", "size": 220, "display": "desktop"}]}"#,
+        )
+        .expect("write missing pack config");
+        // 重复 id 的后出现 pack：整条跳过；全重复的 pack 不克隆 id="main"。
+        std::fs::write(
+            pet_dir.join("zdupe-config.jsonc"),
+            r#"{"pets": [{"id": "packy", "name": "重复"}]}"#,
+        )
+        .expect("write duplicate pack config");
+        std::fs::write(
+            pet_dir.join("zempty-config.jsonc"),
+            r#"{"pets": [{"id": "main", "name": "克隆"}]}"#,
+        )
+        .expect("write all-duplicate pack config");
+
+        let mut config = crate::config::Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        let main_position = PositionSpec {
+            corner: Corner::TopLeft,
+            margin_x: 30.0,
+            margin_y: 40.0,
+        };
+        let pack_position = PositionSpec {
+            corner: Corner::BottomRight,
+            margin_x: 40.0,
+            margin_y: 60.0,
+        };
+        let main_layout = layout_for(300.0, anchor_body(300.0, &main_position, screen), screen);
+        let pack_layout = layout_for(240.0, anchor_body(240.0, &pack_position, screen), screen);
+        let main_size = (
+            main_layout.window_size.0.round() as i32,
+            main_layout.window_size.1.round() as i32,
+        );
+        let pack_size = (
+            pack_layout.window_size.0.round() as i32,
+            pack_layout.window_size.1.round() as i32,
+        );
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create screenshot directory");
+        let bare = shots.join("pet-pack-bare.png");
+        grab(pack_layout.window_pos, pack_size, &bare);
+
+        let world = super::PetWorld::try_start(app, &config, screen)
+            .expect("pack world starts with main and packy");
+        wait_until("main and pack layers map", || {
+            count_layers(super::NAMESPACE) >= 2
+        });
+        pump(Duration::from_millis(600));
+        assert_eq!(
+            count_layers(super::NAMESPACE),
+            2,
+            "only main and packy create windows; missing/duplicate packs are skipped"
+        );
+        let snapshots = world.snapshots(Instant::now());
+        assert_eq!(snapshots.len(), 2);
+        let ids: Vec<&str> = snapshots
+            .iter()
+            .map(|snapshot| snapshot.id.as_str())
+            .collect();
+        assert_eq!(ids, ["main", "packy"]);
+        let pack = snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == "packy")
+            .unwrap();
+        assert_eq!(pack.asset_root, "packy");
+        assert!(pack.input_region_applied);
+        assert_eq!(pack.window_size, pack_size);
+        assert_eq!(pack.window_pos, pack_layout.window_pos);
+        let main_snapshot = snapshots
+            .iter()
+            .find(|snapshot| snapshot.id == "main")
+            .unwrap();
+        assert_eq!(main_snapshot.asset_root, "main");
+        assert_eq!(main_snapshot.window_size, main_size);
+        let description = world.describe();
+        for needle in [
+            "id=packy",
+            "assetRoot=packy extra=true",
+            "assetRoot=main extra=false",
+            "user_root=",
+            user_root.to_str().unwrap(),
+        ] {
+            assert!(
+                description.contains(needle),
+                "describe missing {needle:?}: {description}"
+            );
+        }
+        for unwanted in ["id=missing", "id=zdupe", "id=zempty"] {
+            assert!(
+                !description.contains(unwanted),
+                "describe leaks {unwanted}: {description}"
+            );
+        }
+
+        // 专属平铺动画根确实画出角色，窗口角落保持透明。
+        pump(Duration::from_secs(1));
+        let shot = shots.join("pet-pack.png");
+        grab(pack_layout.window_pos, pack_size, &shot);
+        let (bare_pixels, width, height) = read_pixels(&bare);
+        let (pixels, shot_width, shot_height) = read_pixels(&shot);
+        assert_eq!((shot_width, shot_height), (width, height));
+        let visible = changed_pixels(&bare_pixels, &pixels);
+        assert!(
+            visible > 150,
+            "pack character is visible: only {visible} pixels differ from the bare desktop"
+        );
+        let scale = width as f64 / f64::from(pack_size.0);
+        let x = ((2.0 * scale) as usize).min(width - 1);
+        let y = ((2.0 * scale) as usize).min(height - 1);
+        assert_eq!(
+            pixel_at(&pixels, width, x, y),
+            pixel_at(&bare_pixels, width, x, y),
+            "pack window corner stays transparent"
+        );
+
+        drop(world);
+        wait_until("pack layers disappear", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        drop(_env);
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -4,7 +4,7 @@
 
 - **悬浮窗**：`gtk4-layer-shell` 透明圆形徽章，按连接桥与会话状态变色（空闲、连接中、运行中、等回答、出错、刚完成），左键短按展开快捷提示词面板，左键长按拖动，右键菜单，支持把本地文件拖进来作为路径附加，会话等回答/出错/完成时弹原生提醒条。
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
-- **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放，输入区只覆盖角色包围盒；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
+- **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放，输入区只覆盖角色包围盒；支持多开、随机小动作、点击回应、睡觉、拖拽/抛掷物理、右键菜单、位置持久化、pet pack、气泡与 DSH 工作状态驱动；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
 - **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
@@ -70,9 +70,49 @@ dsh-glance --quit               # 优雅退出
 | `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；重试固定 5 次、步进 5 秒（只读） |
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `enabled`、`layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 悬浮窗大小/位置/图标/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角 |
-| `[pet]` | `enabled`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠（M9.1 起）；`assets_dir` 留空时按 `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets` 查找；三个字段重启生效 |
+| `[pet]` | `enabled`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`assets_dir` 留空时按 `$DSH_HOME/profiles/web → desktop → profiles/*` 查找；三个字段重启生效 |
+| `[pet.positions.<id>]` | `x`、`y` | 可选：桌宠 body 画布左上角相对主输出的逻辑像素（`-32768..=32768`）；由拖拽落定/抛掷落定与「回到初始位置」自动写回或移除，未知键保留；重启或菜单「重载配置」生效 |
 
-配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`；其余字段（`dsh.*`、`main_window` 其余项、`widget.enabled`、`widget.layer`）保存后需重启 dsh-glance。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
+配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`；其余字段（`dsh.*`、`main_window` 其余项、`widget.enabled`、`widget.layer`、`pet.*`）保存后需重启 dsh-glance（桌宠可用右键菜单「重载配置」显式重建实例）。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
+
+## 原生桌宠（M9）
+
+### 素材来源（只读、不分发）
+
+桌宠形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14，本仓库与 Guix 包**不包含也不分发任何素材**，运行时只读用户本机文件：
+
+- **已安装的 dsh-pet 素材目录**：`pet.assets_dir` 非空时只读该目录（必须是绝对路径或 `~` 开头；无效时直接失败并退回悬浮徽章，不继续自动搜索）；留空时依次查找 `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop/...` → `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`（按 profile 目录名排序取首个含有效 `config.jsonc` 与 `webm/` 的目录）。
+- **用户数据根**：优先非空环境变量 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`。主素材用户动画覆盖放在 `$DSH_HOME/dsh-pet/main-animation/webm/<动画名>.webm`，优先于素材包内的 `webm/`。
+- **pet pack**：`$DSH_HOME/dsh-pet/pet/<前缀>-config.json(c)`（仅普通文件、按文件名排序、同前缀后出现的覆盖前者、解析失败跳过并告警一次；前缀必须为合法 pet id，防路径逃逸）。每个 pack 的专属动画根是 `$DSH_HOME/dsh-pet/pet/<前缀>-animation/<动画名>.webm`（**平铺目录，无 `webm/` 子目录，缺失不回落主素材链**，避免串播成主宠物）。`pets` 中的 id 全局去重；`pets` 缺失/为空/全部被跳过时，主条目沿用上游回退内置默认宠物，非主 pack 条目整条跳过并告警（不克隆 `id="main"`）。这是与上游 dsh-pet 的明确契约差异（上游在专属目录不存在时会回落主素材链）。
+- 找不到任何可用素材（或 `pet.enabled = false`）时退回 M6 悬浮徽章，不影响其它功能。
+
+### 与已装 dsh-pet 共存
+
+原生按桌面端语义只实例化 `display ∈ {desktop, both}` 的宠物。若 dsh-pet 的 `display = "both"` 且你在 DSH 网页里打开着页面，浏览器端也会渲染同一只宠物，看起来是两只；要让原生独占，请把 dsh-pet 的条目 `display` 改为 `"desktop"`（网页不渲染，原生照常显示），并退出 DSH Desktop（Electron）端或关闭其桌宠。不要用 `web`/`none` 来“避开原生”：`web` 仍会在 DSH 网页里显示，`none` 会让原生也隐藏。
+
+### 交互与状态
+
+- **左键短按**：点击回应（播放 `clicks` 动画与挤压；睡着时只叫醒/挤压，不播点击回应）。
+- **左键拖动/抛掷**：拖拽跟手、松手按甩抛/弹弓/原地落下结算，带碰撞、挤压与位置持久化。
+- **右键菜单**：打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出。
+- **快捷输入面板入口**：pet 模式下左键短按用于点击回应，面板从右键菜单「快捷输入」或命令行 `dsh-glance --toggle-prompt` 打开；拖本地文件到角色命中区仍会打开面板并附加路径。会话提醒条在 pet 模式下继续显示。
+- **工作状态与气泡**：六档状态（思考/忙碌/出结果/等待/成功/出错）依赖 DSH 0.3.0+ 的 `session/observeEvent`；旧版 DSH 自动退回四态映射（Working/NeedsInput/Error/Done）。气泡显示工作文案或本地/服务器推送的 `say`/`whisper` 文本，点击工作气泡跳转到对应会话。
+- **层与 niri**：窗口 namespace 为 `dsh-glance-pet`，默认 `pet.layer = "overlay"`（会盖在全屏视频/游戏上），可改为 `"top"`。niri 可用按 namespace 的层规则调整，例如：
+
+```kdl
+layer-rule {
+  match namespace="^dsh-glance-pet$"
+  place-within-backdrop true
+}
+```
+
+- **资源量级**（debug 构建、GSK 走 Vulkan 软件渲染 lavapipe，测量存在波动；release 与硬件加速未复测）：
+  - 徽章回退形态常驻内存 ~20–40MB。
+  - 单只探针（appsink 播放待机循环）：RSS 105.6MB、单核 CPU 9–11.5%（纯解码约 5–6%）；暂停后 CPU 约 1%。
+  - M9.2 实测 2 只实例：RSS ~174–204MB、单核 CPU ~19–20.5%；M9.5 回归实测约 227.5MB、单核 20.9%（环境与运行波动）。
+  - 冻结/隐藏且无帧更新时按验收口径要求单核 CPU < 1%。
+- **M9 已做**：VP9-alpha 播放、配置兼容（`config.jsonc` / 用户 `main-config.jsonc` / pet pack）、多实例与 `display` 过滤、随机动画链、点击回应、睡觉、自动走位、拖拽/抛掷/弹弓/碰撞物理、右键菜单、`[pet.positions]` 持久化、气泡与六档工作状态（旧版四态回退）、本地 `say`/`whisper` 动画与气泡、pet pack 与主用户动画覆盖、署名、Guix 打包。
+- **M9 未做/推迟**：名字提示（`nameTooltipEnabled`）、点击音效（`clickSoundEnabled`）、LLM 生成碎碎念、语音 TTS/ASR、余额/天气、待办/笔记 UI、吃白饭小游戏、memes 配图 UI、托盘、Electron/HTTP 通道、多显示器与跨输出拖拽（只按主输出）；`eventsRefreshSec` 仅兼容解析，暂不触发周期任务。
 
 ## DSH 设置插件
 
@@ -122,6 +162,8 @@ just live                     # 真机测试（在 Guix 环境外运行；需要
 - 二进制名与 desktop 文件没有配套图标资源，启动器显示默认图标。
 - 环境变量 `DSH_URL`/`DSH_HOME` 的覆盖不在设置页显示，以重启后实际生效为准。
 
-## 许可证
+## 许可证与署名
 
-[MIT](LICENSE)。
+本项目代码采用 [MIT](LICENSE) 许可。
+
+原生桌宠的角色形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14：dsh-pet 代码为 MIT 许可，**素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权对待**。本仓库与 Guix 包不包含、不分发任何 dsh-pet 素材，仅在运行时只读用户本机已安装的 dsh-pet 目录或自定义素材目录；上游 README 对素材许可的表述存在张力（另有“允许开源使用”的说法），本项目按最严格口径执行，如需公开分发衍生素材请先向原作者确认。桌宠形象署名同时展示在桌宠右键菜单「关于」与 DSH 设置页的「桌宠」分组。

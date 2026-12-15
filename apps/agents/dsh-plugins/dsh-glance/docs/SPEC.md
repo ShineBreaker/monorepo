@@ -8,7 +8,7 @@
 - **工作目录**：当前目录（`.`），假设执行前已 `cd` 至项目根目录。
 - **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。
 - **核心设计准则**：
-  1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB。
+  1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB（徽章回退形态；原生桌宠循环播放动画时按 M9 验收的实测口径）。
   2. **主窗口按需加载 + 空闲销毁**：完整 DSH WebUI（含插件生态）由主窗口内的 `webkit6::WebView` 承载，绝不重绘 DSH 界面。WebView 仅在主窗口首次打开时延迟创建；主窗口关闭后**不立即销毁**，而是隐藏并启动空闲计时器（默认 **10 分钟 / 600 秒**，可通过配置开关控制），超时后彻底销毁 WebView 释放 ~423MB WebKit 进程内存。
   3. **单进程单实例**：整个 `dsh-glance` 以单实例守护进程运行，命令行再次调用仅通过 GTK4 Application IPC 路由指令到已有实例，绝不起第二套 WebKit。
   4. **全栈 Guix 管理 + `just` 封装**：开发环境、全部原生 C/Wayland 依赖、Rust 工具链、构建与最终打包均由 Guix 管理（`manifest.scm` + `guix.scm`），常用开发与校验命令统一封装在 `justfile` 中。
@@ -211,6 +211,12 @@
    - 当收到 `NeedsInput`、`Error`、`Done` 事件时，在悬浮徽章旁侧弹出紧凑的原生半透明提醒条（显示会话标题 + 简短状态，例如“等待你的回复”/“任务出错”/“已完成”）。
    - `Done` 提醒默认 6 秒自动隐藏（`done_toast_secs = 0` 时不弹）；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。多条粘滞提醒按到达顺序排队，关掉当前一条后下一条接着显示；`Done` 不会顶掉未处理的粘滞提醒。会话重新开始跑/完成或 `Removed` 时清掉它的粘滞提醒；连接桥重连清空全部。
    - 点击提醒条直接触发“打开主窗口并跳转到该会话”。
+6. **桌宠模式（M9，`src/pet/`）**：
+   - 当 `pet.enabled = true` 且找到可用 dsh-pet 素材与至少一个可用实例时，用独立 layer-shell 透明窗口替代悬浮徽章：namespace `dsh-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
+   - **左键短按 = 点击回应**（播放 `clicks` 池动画并挤压；睡着时只挤压/叫醒，不播点击回应），不再展开快捷输入面板；快捷输入面板入口为右键菜单「快捷输入」与 `--toggle-prompt`，拖入文件到角色命中区同样展开并附加路径。左键拖动/抛掷走物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
+   - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^dsh-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
+   - `--status` 的 `pet:` 摘要输出 `package_assets`、`user_root`、实例数、层、工作状态模式，以及每个实例的 `id`、`assetRoot`、`extra`、尺寸、动画、输入区、睡觉/工作状态、气泡与窗口位置。
+   - pet pack 契约与上游差异见 §7 M9「硬性约束」：非 main 条目严格使用 `pet/<前缀>-animation/` 平铺动画根且不回落主素材链；`pets` 缺失/空/全跳过时主条目回退内置默认宠物、非主 pack 条目跳过并告警（不克隆 `id="main"`）。
 
 ### 4.5 延迟加载 WebView 主窗口（`src/main_window/`）
 
@@ -262,7 +268,7 @@
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
    - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
-   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空；非空时必须是绝对路径或以 `~` 开头，`~` 原样存储、加载时展开）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`（body 左上角相对主输出的逻辑像素）由拖拽/回到初始位置写回，未知子键保留，重启生效（M9.3）。
+   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id（非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`，允许中文与中间点号），`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
@@ -313,7 +319,12 @@ done_toast_secs = 6
 [pet]
 enabled = true                 # 找到 dsh-pet 素材时显示原生桌宠并取代徽章
 assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空按 DSH profile 查找
-layer = "overlay"              # "overlay" 或 "top"
+layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
+
+# 可选：桌宠 body 画布左上角相对主输出的逻辑像素，由拖拽/抛掷落定自动写回
+# [pet.positions.main]
+# x = 100
+# y = 200
 ```
 
 ## 6. 全栈 Guix 与 `justfile` 工程规范
@@ -429,8 +440,9 @@ layer = "overlay"              # "overlay" 或 "top"
   - 许可：**代码 MIT；素材按 CC BY-NC-SA 4.0**（署名、非商业、相同方式共享），并约定二创在公开渠道要附原作者仓库地址。
 - **硬性约束**：
   - 不依赖 Electron、XWayland、WebView；不修改 DSH 本体。
-  - **素材不进本仓库、不随本项目的包分发**：运行时从用户本机读取——已安装的 dsh-pet 插件目录（`$DSH_HOME/profiles/<profile>/node_modules/dsh-pet/assets/`），或配置里指定的素材目录。找不到素材时悬浮窗保持 M6 的徽章形态，并记一条说明。
-  - 署名：README、悬浮窗右键菜单的「关于」与设置页都注明桌宠形象来自 dsh-pet（附仓库地址）及其素材许可。
+  - **素材不进本仓库、不随本项目的包分发**：运行时只读用户本机文件——自动查找已安装的 dsh-pet 插件目录（`$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop` → 其余 `profiles/*` 按名排序取首个有效），或配置里指定的素材目录 `pet.assets_dir`（绝对路径或 `~` 开头；非空但无效时直接失败并退回徽章，不继续自动搜索）。用户数据根优先非空 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`：主用户动画覆盖 `main-animation/webm/<动画名>.webm` 优先于包内 `webm/`；pet pack 配置在 `pet/<前缀>-config.json(c)`，专属动画根为平铺的 `pet/<前缀>-animation/<动画名>.webm`。找不到素材或 `pet.enabled = false` 时悬浮窗保持 M6 的徽章形态，并记一条说明。
+  - 署名：桌宠形象与动画素材来自 dsh-pet v0.4.14（附仓库 `https://github.com/PC2005-cloud/dsh-pet`）；代码 MIT，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享），素材未随本程序分发。README、桌宠右键菜单「关于」与 DSH 设置页桌宠分组底部静态说明三处展示（设置页说明不是 schema 字段，不随保存覆盖）。
+  - **pet pack 契约（与上游差异，D10）**：`$DSH_HOME/dsh-pet/pet/` 下仅扫描普通文件 `<前缀>-config.json(c)`（符号链接忽略），按文件名 UTF-16 码元序处理，同前缀后出现者覆盖前者，解析失败跳过并告警一次；前缀必须为合法 pet id（防路径逃逸）。非 main 条目严格隔离素材根：无论专属目录是否存在都只查 `pet/<前缀>-animation/` 平铺文件（无 `webm/`/`mov/` 子目录），缺失绝不回落主素材链；宠物 id 跨条目全局去重；`pets` 缺失/为空/全部被跳过时，main 条目沿用上游回退内置默认宠物，**非 main pack 条目整条跳过并告警，不克隆 `id="main"`**（不采用上游“专属目录不存在时回落主链”与“pack 全跳过时克隆 main”的行为）。
   - 解码后端已由探针确定（2026-12-15，GTK 4.22.1 + GStreamer 1.28.9；探针工程与数据在报告 `.agents/workfile/scout/m9-pet-playback.md`，不进仓库）：
     - 普通 `vp9dec` / `avdec_vp9` 会丢失 alpha（背景变不透明黑）。必须用 `gst-plugins-bad` 的 `vp9alphadecodebin`（`codecalpha` 插件），并在 `matroskademux` 之后加 caps 过滤器 `video/x-vp9,codec-alpha=true,alignment=super-frame`。
     - 管线：`filesrc ! matroskademux ! video/x-vp9,codec-alpha=true,alignment=super-frame ! vp9alphadecodebin ! videoconvert ! video/x-raw,format=RGBA ! appsink`（`sync=true, max-buffers=2, drop=true`）。解码出的 RGBA 做 `alpha < 8 → 0`（素材透明区残留 alpha=1/255，不修正时亮背景 57.6% 透明区像素暗 1 级），再经 `gdk::MemoryTexture` + `Picture` 画到 layer-shell 窗口，EOS 时 `seek_simple(FLUSH|KEY_UNIT, 0)` 循环。Rust 侧用 `gstreamer` / `gstreamer-app` / `gstreamer-video` 0.24.x（与 gtk4 0.10 匹配），程序化建管线（动画名含中文与标点，不要用 `parse_launch` 拼字符串）。
@@ -446,5 +458,5 @@ layer = "overlay"              # "overlay" 或 "top"
     4. `feat(pet): add bubbles and DSH work-status animation driver` —— 气泡与六档工作状态（需在既有 mux 上增开 `session/observeEvent` 流；退路是现有四态映射）；碎碎念只做本地气泡与 `whisper` 动画，LLM 文本生成推迟。
     5. `feat(pet): add pet packs, attribution, and Guix packaging` —— pet pack、用户动画覆盖、署名、打包与 wrap 补 GStreamer 路径。
     不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、托盘、Electron/HTTP 通道。
-- **验收**（动手时随子里程碑细化），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上；动画跟随真实的 DSH 会话状态切换；空闲时 CPU 占用可忽略；没有素材时退回徽章且不影响其它功能；`just verify` 通过。
+- **验收**（M9.1–M9.5 已实现并通过 `just verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`

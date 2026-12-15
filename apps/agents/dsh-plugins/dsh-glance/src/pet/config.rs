@@ -1,8 +1,8 @@
-//! dsh-pet 配置链：JSONC 解析、内置默认 + 用户主配置合并、校验与 `pets[]` 拍平。
+//! dsh-pet 配置链：JSONC 解析、内置默认 + 用户主配置 + pet pack 合并、校验与 `pets[]` 拍平。
 //!
-//! M9.2 只读内置默认（`package_root/config.jsonc`）与用户主配置
-//! （`${user_root}/main-config.jsonc`，回落 `main-config.json`）；`read_all_config` 的
-//! `include_packs` 固定传 `false`，pet pack 扫描与专属动画根由 M9.5 接通。
+//! `read_all_config` 在 `include_packs=true` 时扫描 `${user_root}/pet/<前缀>-config.json(c)`
+//! 并合并为独立条目（`assetRoot=前缀`、`extra=true`）；`include_packs=false` 只读内置默认与
+//! 用户主配置（`${user_root}/main-config.jsonc`，回落 `main-config.json`）。
 
 use super::physics::PhysicsParams;
 use serde::{Deserialize, Serialize};
@@ -1154,6 +1154,7 @@ fn merge_pets(
     raw: Option<&Value>,
     label: &str,
     seen_ids: &mut HashSet<String>,
+    fallback_to_base: bool,
 ) -> Vec<Value> {
     let base_pet = base_pets
         .first()
@@ -1161,18 +1162,32 @@ fn merge_pets(
         .cloned()
         .unwrap_or_default();
     let Some(items) = raw.and_then(Value::as_array) else {
+        if fallback_to_base {
+            warn_once(
+                &format!("{label}:pets"),
+                &format!("「{label}」的 pets 缺失或为空，已取默认宠物列表"),
+            );
+            return base_pets.to_vec();
+        }
         warn_once(
             &format!("{label}:pets"),
-            &format!("「{label}」的 pets 缺失或为空，已取默认宠物列表"),
+            &format!("「{label}」的 pets 缺失或为空，已跳过该文件宠物条目"),
         );
-        return base_pets.to_vec();
+        return Vec::new();
     };
     if items.is_empty() {
+        if fallback_to_base {
+            warn_once(
+                &format!("{label}:pets"),
+                &format!("「{label}」的 pets 缺失或为空，已取默认宠物列表"),
+            );
+            return base_pets.to_vec();
+        }
         warn_once(
             &format!("{label}:pets"),
-            &format!("「{label}」的 pets 缺失或为空，已取默认宠物列表"),
+            &format!("「{label}」的 pets 缺失或为空，已跳过该文件宠物条目"),
         );
-        return base_pets.to_vec();
+        return Vec::new();
     }
     let mut out = Vec::new();
     for item in items {
@@ -1181,11 +1196,17 @@ fn merge_pets(
         }
     }
     if out.is_empty() {
+        if fallback_to_base {
+            warn_once(
+                &format!("{label}:pets"),
+                &format!("「{label}」的 pets 全部被跳过（id 非法/重复/冲突），已取默认宠物列表"),
+            );
+            return base_pets.to_vec();
+        }
         warn_once(
             &format!("{label}:pets"),
-            &format!("「{label}」的 pets 全部被跳过（id 非法/重复/冲突），已取默认宠物列表"),
+            &format!("「{label}」的 pets 全部被跳过（id 非法/重复/冲突），已跳过该文件宠物条目"),
         );
-        return base_pets.to_vec();
     }
     out
 }
@@ -1217,6 +1238,19 @@ pub fn merge_entry(
     base_pets: &[Value],
     seen_ids: &mut HashSet<String>,
 ) -> Result<Value, String> {
+    merge_entry_with_fallback(base, overlay, label, base_pets, seen_ids, true)
+}
+
+/// 与 [`merge_entry`] 相同；`fallback_to_base_pets=false` 用于 pet pack 条目：
+/// `pets` 缺失/为空/全部被跳过时返回空列表并告警，由调用方跳过整个条目（不克隆 `id="main"`）。
+fn merge_entry_with_fallback(
+    base: &Value,
+    overlay: Option<&Value>,
+    label: &str,
+    base_pets: &[Value],
+    seen_ids: &mut HashSet<String>,
+    fallback_to_base_pets: bool,
+) -> Result<Value, String> {
     let Some(base_map) = base.as_object() else {
         return Err("base configuration must be an object".to_owned());
     };
@@ -1231,6 +1265,7 @@ pub fn merge_entry(
                     overlay_map.and_then(|overlay| overlay.get("pets")),
                     label,
                     seen_ids,
+                    fallback_to_base_pets,
                 )),
             );
             continue;
@@ -1511,12 +1546,8 @@ pub fn read_default_config(roots: &PetRoots) -> Result<MergedConfig, String> {
     })
 }
 
-/// 唯一读取入口：内置默认 + 用户主配置（+ M9.5 的 pet pack，M9.2 不扫描）。
+/// 唯一读取入口：内置默认 + 用户主配置（+ `include_packs` 为真时扫描并合并 pet pack）。
 pub fn read_all_config(roots: &PetRoots, include_packs: bool) -> Result<MergedConfig, String> {
-    if include_packs {
-        // M9.2 固定传 false；pet/ 扫描与 pack 合并到 M9.5 才接通。
-        log::debug!("pet: pet pack scanning is not implemented yet; only the main entry is loaded");
-    }
     let base = read_default_value(roots)?;
     let base_pets = base
         .get("pets")
@@ -1547,10 +1578,54 @@ pub fn read_all_config(roots: &PetRoots, include_packs: bool) -> Result<MergedCo
         &base_pets,
         &mut seen_ids,
     )?;
-    let entry = entry_config_from_value(&merged_main)?;
-    Ok(MergedConfig {
-        entries: vec![("main".to_owned(), entry)],
-    })
+    let main_entry = entry_config_from_value(&merged_main)?;
+    let mut entries = vec![("main".to_owned(), main_entry)];
+
+    if include_packs {
+        let pet_dir = roots.user_root.join("pet");
+        let file_pet_base = pack_base(&base, main_overlay.as_ref());
+        for file in scan_pet_files(&pet_dir) {
+            let parsed = match read_jsonc_file(&file.path) {
+                Some(value) => value,
+                None => {
+                    warn_once(
+                        &format!("file:{}", file.path.display()),
+                        &format!("文件宠物配置解析失败，已跳过：{}", file.path.display()),
+                    );
+                    continue;
+                }
+            };
+            let label = format!("{}-config.json", file.prefix);
+            let merged = merge_entry_with_fallback(
+                &file_pet_base,
+                Some(&parsed),
+                &label,
+                &base_pets,
+                &mut seen_ids,
+                false,
+            )?;
+            let has_pets = merged
+                .get("pets")
+                .and_then(Value::as_array)
+                .is_some_and(|pets| !pets.is_empty());
+            if !has_pets {
+                continue;
+            }
+            match entry_config_from_value(&merged) {
+                Ok(entry) => entries.push((file.prefix, entry)),
+                Err(reason) => {
+                    warn_once(
+                        &format!("file:{}", file.path.display()),
+                        &format!(
+                            "文件宠物配置无法生效，已跳过 {}：{reason}",
+                            file.path.display()
+                        ),
+                    );
+                }
+            }
+        }
+    }
+    Ok(MergedConfig { entries })
 }
 
 fn pet_instance_from_value(
@@ -1630,11 +1705,58 @@ pub fn flatten_pets(merged: &MergedConfig) -> Vec<PetInstanceConfig> {
     out
 }
 
-/// M9.5 才接通：扫描 `pet/` 下 `<前缀>-config.(json|jsonc)` 普通文件。
+/// 按 JS 字符串默认 `sort()` 的 UTF-16 码元顺序比较文件名。
+fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+/// 扫描 `pet/` 下 `<前缀>-config.(json|jsonc)` 普通文件（符号链接忽略）。
 ///
-/// M9.2 明确不扫描 pet pack；保留接口与文档，实际扫描由 M9.5 实现。
-pub fn scan_pet_files(_pet_dir: &Path) -> Vec<PetFileEntry> {
-    Vec::new()
+/// 按文件名 UTF-16 顺序处理；同一前缀的 `.json` 与 `.jsonc` 同时存在时后出现的覆盖前者；
+/// 目录不存在或不可读时静默返回空列表。前缀必须是合法 pet id（防路径逃逸）。
+pub fn scan_pet_files(pet_dir: &Path) -> Vec<PetFileEntry> {
+    let Ok(read_dir) = fs::read_dir(pet_dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, String, PathBuf)> = Vec::new();
+    for entry in read_dir.filter_map(Result::ok) {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let prefix = if let Some(prefix) = name.strip_suffix("-config.jsonc") {
+            prefix.to_owned()
+        } else if let Some(prefix) = name.strip_suffix("-config.json") {
+            prefix.to_owned()
+        } else {
+            continue;
+        };
+        if prefix.is_empty() {
+            continue;
+        }
+        if !is_valid_pet_id(&prefix) {
+            warn_once(
+                &format!("file:{}", entry.path().display()),
+                &format!("文件宠物配置前缀非法，已跳过：{name}"),
+            );
+            continue;
+        }
+        files.push((name, prefix, entry.path()));
+    }
+    files.sort_by(|a, b| utf16_order(&a.0, &b.0));
+
+    let mut out: Vec<PetFileEntry> = Vec::new();
+    for (_name, prefix, path) in files {
+        if let Some(existing) = out.iter_mut().find(|entry| entry.prefix == prefix) {
+            existing.path = path;
+        } else {
+            out.push(PetFileEntry { prefix, path });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2485,5 +2607,182 @@ mod tests {
         assert_eq!(second.display, Display::Desktop);
         assert_eq!(second.position.corner, Corner::BottomRight);
         assert_eq!(second.whisper_prompt.as_deref(), Some("实例人设"));
+    }
+
+    #[test]
+    fn display_filter_keeps_only_desktop_visible_entries() {
+        assert!(Display::Desktop.is_desktop_visible());
+        assert!(Display::Both.is_desktop_visible());
+        assert!(!Display::Web.is_desktop_visible());
+        assert!(!Display::None.is_desktop_visible());
+        assert!(Display::Web.is_web_visible());
+        assert!(Display::Both.is_web_visible());
+        assert!(!Display::Desktop.is_web_visible());
+        assert!(!Display::None.is_web_visible());
+        assert_eq!(Display::parse("both"), Some(Display::Both));
+        assert_eq!(Display::parse("unknown"), None);
+    }
+
+    #[test]
+    fn scan_pet_files_filters_sorts_and_overwrites_same_prefix() {
+        let base = temp_dir();
+        let pet_dir = base.join("pet");
+        fs::create_dir_all(&pet_dir).unwrap();
+        fs::write(pet_dir.join("b-config.json"), "{}").unwrap();
+        fs::write(pet_dir.join("b-config.jsonc"), "{}").unwrap();
+        fs::write(pet_dir.join("a-config.json"), "{}").unwrap();
+        fs::write(pet_dir.join("中文-config.jsonc"), "{}").unwrap();
+        fs::write(pet_dir.join("notes.txt"), "{}").unwrap();
+        fs::write(pet_dir.join("a-config.txt"), "{}").unwrap();
+        fs::create_dir_all(pet_dir.join("dir-config.json")).unwrap();
+        fs::write(pet_dir.join("..-config.json"), "{}").unwrap();
+        fs::write(pet_dir.join("bad:name-config.json"), "{}").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            pet_dir.join("a-config.json"),
+            pet_dir.join("linked-config.json"),
+        )
+        .unwrap();
+
+        let files = scan_pet_files(&pet_dir);
+        let prefixes: Vec<&str> = files.iter().map(|file| file.prefix.as_str()).collect();
+        assert_eq!(prefixes, ["a", "b", "中文"]);
+        assert_eq!(files[0].path, pet_dir.join("a-config.json"));
+        assert_eq!(
+            files[1].path,
+            pet_dir.join("b-config.jsonc"),
+            "同名前缀按文件名排序，后出现的 .jsonc 覆盖 .json"
+        );
+        assert_eq!(files[2].path, pet_dir.join("中文-config.jsonc"));
+        assert!(scan_pet_files(&base.join("missing")).is_empty());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn read_all_config_scans_packs_with_isolation_and_main_fallback_rules() {
+        let (base, roots) = roots_with_package();
+        let user = &roots.user_root;
+        fs::create_dir_all(user).unwrap();
+        fs::write(
+            user.join("main-config.jsonc"),
+            r#"{
+                "animationWeights": {"idle": 21, "turn": 1, "move": 1},
+                "pets": [
+                    {"id": "common", "name": "主", "size": 300, "display": "desktop"},
+                ],
+            }"#,
+        )
+        .unwrap();
+        let pet_dir = user.join("pet");
+        fs::create_dir_all(&pet_dir).unwrap();
+        fs::write(
+            pet_dir.join("alpha-config.jsonc"),
+            r#"{
+                // 包 A
+                "font": {"family": "system", "size": 30, "followPet": false},
+                "pets": [
+                    {"id": "common", "name": "重复"},
+                    {"id": "alpha-pet", "name": "甲宠", "size": 220, "display": "both", "position": {"corner": "bottom-left", "marginX": 1, "marginY": 2}},
+                ],
+            }"#,
+        )
+        .unwrap();
+        // 全部 id 与 main 重复：整条跳过，不克隆 id="main"
+        fs::write(
+            pet_dir.join("beta-config.json"),
+            r#"{"pets": [{"id": "common", "name": "重复"}]}"#,
+        )
+        .unwrap();
+        // pets 缺失 / 空 / 全非法：整条跳过
+        fs::write(pet_dir.join("gamma-config.json"), r#"{"menu": ["anim"]}"#).unwrap();
+        fs::write(pet_dir.join("delta-config.json"), r#"{"pets": []}"#).unwrap();
+        fs::write(
+            pet_dir.join("epsilon-config.json"),
+            r#"{"pets": [{"id": "../bad"}]}"#,
+        )
+        .unwrap();
+        fs::write(pet_dir.join("broken-config.jsonc"), "{ not jsonc").unwrap();
+        fs::write(
+            pet_dir.join("..-config.json"),
+            r#"{"pets": [{"id": "escape", "name": "逃"}]}"#,
+        )
+        .unwrap();
+
+        let only_main = read_all_config(&roots, false).unwrap();
+        assert_eq!(only_main.entries.len(), 1);
+        assert_eq!(only_main.entries[0].0, "main");
+        let only_flat = flatten_pets(&only_main);
+        assert_eq!(only_flat.len(), 1);
+        assert_eq!(only_flat[0].id, "common");
+
+        let merged = read_all_config(&roots, true).unwrap();
+        let names: Vec<&str> = merged
+            .entries
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(names, ["main", "alpha"]);
+        let alpha = &merged.entries[1].1;
+        assert_eq!(
+            alpha.animation_weights.idle, 21.0,
+            "packBase 继承用户白名单字段"
+        );
+        assert_eq!(alpha.font.family, "system");
+        assert_eq!(alpha.pets.len(), 1);
+        assert_eq!(alpha.pets[0]["id"], "alpha-pet");
+        assert_eq!(
+            alpha.animations.idle,
+            vec!["待机呼吸休闲".to_owned()],
+            "pack 不继承用户层 animations"
+        );
+        let flattened = flatten_pets(&merged);
+        assert_eq!(flattened.len(), 2);
+        assert_eq!(flattened[0].id, "common");
+        assert_eq!(flattened[0].asset_root, "main");
+        assert!(!flattened[0].extra);
+        assert_eq!(flattened[1].id, "alpha-pet");
+        assert_eq!(flattened[1].asset_root, "alpha");
+        assert!(flattened[1].extra);
+        assert_eq!(flattened[1].size, 220.0);
+        assert_eq!(flattened[1].position.corner, Corner::BottomLeft);
+
+        // 用户主配置缺失时仍回退内置 basePets；pack 继续合并。
+        fs::remove_file(user.join("main-config.jsonc")).unwrap();
+        let defaults = read_all_config(&roots, true).unwrap();
+        let default_names: Vec<&str> = defaults
+            .entries
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(default_names, ["main", "alpha"]);
+        let default_flat = flatten_pets(&defaults);
+        assert!(default_flat
+            .iter()
+            .any(|pet| pet.id == "main" && pet.asset_root == "main"));
+        assert!(default_flat
+            .iter()
+            .any(|pet| pet.id == "alpha-pet" && pet.asset_root == "alpha"));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn pack_parse_failure_is_skipped_and_warns_once() {
+        let (base, roots) = roots_with_package();
+        let pet_dir = roots.user_root.join("pet");
+        fs::create_dir_all(&pet_dir).unwrap();
+        let broken = pet_dir.join("broken-warn-config.jsonc");
+        fs::write(&broken, "{ broken").unwrap();
+        let prefix = format!("file:{}", broken.display());
+        let first = read_all_config(&roots, true).unwrap();
+        assert_eq!(first.entries.len(), 1);
+        let count = warn_messages_with_prefix(&prefix).len();
+        assert_eq!(count, 1, "parse failure warns once");
+        let _ = read_all_config(&roots, true).unwrap();
+        assert_eq!(
+            warn_messages_with_prefix(&prefix).len(),
+            count,
+            "warnOnce 去重"
+        );
+        fs::remove_dir_all(&base).unwrap();
     }
 }

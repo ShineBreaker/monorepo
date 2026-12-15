@@ -46,6 +46,9 @@
 .dsh-glance-btn.is-primary:hover:not(:disabled){filter:brightness(1.05)}
 .dsh-glance-saved{font-size:12px;line-height:18px;color:var(--dsw-alias-state-business-primary,#4176e6)}
 .dsh-glance-save-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
+.dsh-glance-attribution{margin-top:4px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,#6b7280)}
+.dsh-glance-link{color:var(--dsw-alias-state-business-primary,#4176e6);text-decoration:none}
+.dsh-glance-link:hover{text-decoration:underline}
 `;
 
       function ensureStyle() {
@@ -386,6 +389,24 @@
                   onChange: updateField,
                 });
               }),
+              group.section === 'pet'
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-attribution' },
+                    '桌宠形象与动画素材来自 dsh-pet v0.4.14（',
+                    h(
+                      'a',
+                      {
+                        className: 'dsh-glance-link',
+                        href: 'https://github.com/PC2005-cloud/dsh-pet',
+                        target: '_blank',
+                        rel: 'noopener noreferrer',
+                      },
+                      'https://github.com/PC2005-cloud/dsh-pet',
+                    ),
+                    '）：代码 MIT 许可，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权。本程序仅只读使用用户本机已安装的 dsh-pet 素材，素材未随本程序分发。',
+                  )
+                : null,
             ),
           ),
           h(
