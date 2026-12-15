@@ -242,10 +242,12 @@ impl WalkDriver {
 
     /// 首帧就绪后开跑；没有 pending 或已在跑直接返回。
     pub fn start(&mut self, duration_secs: Option<f64>, _ctx: &mut WalkCtx) {
-        if self.pending.is_none() || self.active.is_some() {
+        if self.active.is_some() {
             return;
         }
-        let pending = self.pending.take().expect("pending was checked");
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
         let duration = duration_secs
             .filter(|duration| duration.is_finite() && *duration > 0.0)
             .unwrap_or(FALLBACK_DURATION_SEC);

@@ -630,6 +630,7 @@ pub(crate) mod test_ui {
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
     use std::sync::mpsc::{channel, Sender};
     use std::sync::OnceLock;
+    #[cfg(all(feature = "blur-fallback", not(gtk_blur_css)))]
     use std::time::{Duration, Instant};
 
     type Job = Box<dyn FnOnce() + Send + 'static>;
@@ -735,6 +736,7 @@ pub(crate) mod test_ui {
     }
 
     /// 跑主循环直到条件成立；5 秒仍未成立视为失败。只能在 GTK 线程上调用。
+    #[cfg(all(feature = "blur-fallback", not(gtk_blur_css)))]
     pub(crate) fn spin_until(mut condition: impl FnMut() -> bool) {
         let context = glib::MainContext::default();
         let deadline = Instant::now() + Duration::from_secs(5);

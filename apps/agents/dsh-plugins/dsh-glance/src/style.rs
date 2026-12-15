@@ -4,8 +4,12 @@ use gtk4::prelude::*;
 
 /// 把样式表挂到默认显示器上，并让它的明暗媒体查询跟随系统偏好。
 pub fn install(provider: &gtk4::CssProvider, what: &str) {
+    let Some(display) = gtk4::gdk::Display::default() else {
+        log::warn!("{what}: no default display; stylesheet not installed");
+        return;
+    };
     gtk4::style_context_add_provider_for_display(
-        &gtk4::gdk::Display::default().expect("the display is open"),
+        &display,
         provider,
         gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );

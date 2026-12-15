@@ -580,9 +580,12 @@ impl DshClient {
         let mut request = mux_url(&self.base)
             .as_str()
             .into_client_request()
-            .expect("the mux URL is a valid request target");
-        let cookie = HeaderValue::from_str(&self.cookie.header_value())
-            .expect("the session cookie is a valid header value");
+            .map_err(|error| {
+                ConnectError::Protocol(format!("cannot build mux request target: {error}"))
+            })?;
+        let cookie = HeaderValue::from_str(&self.cookie.header_value()).map_err(|_| {
+            ConnectError::Protocol("the session cookie is not a valid header value".to_owned())
+        })?;
         request.headers_mut().insert("Cookie", cookie);
         let (sink, stream) = connect_mux(request, WS_CONNECT_TIMEOUT).await?.split();
 
