@@ -339,6 +339,61 @@ func TestSynthesizePinnedChannelsDefaultsExpansion(t *testing.T) {
 	}
 }
 
+func TestSynthesizePinnedChannelsImplicitGuixResolved(t *testing.T) {
+	// 全量更新 guix 只来自 %default-channels：解析出的提交继承默认定义并钉住。
+	src := `(cons* (channel
+         (name 'nonguix)
+         (url "https://gitlab.com/nonguix/nonguix"))
+       %default-channels)
+`
+	out, needed, err := synthesizePinnedChannels([]byte(src), testBaseline(), []string{"guix", "nonguix"}, map[string]string{
+		"guix": "ffffffffffffffffffffffffffffffffffffffff",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !needed {
+		t.Fatal("pinning the implicit guix channel should edit the file")
+	}
+	text := string(out)
+	if !strings.Contains(text, `(inherit (car %default-channels))`) {
+		t.Errorf("implicit guix should inherit default channel: %s", text)
+	}
+	if !strings.Contains(text, `(commit
+         "ffffffffffffffffffffffffffffffffffffffff")`) {
+		t.Errorf("implicit guix pin missing: %s", text)
+	}
+	if strings.Contains(text, "cccccccccccccccccccccccccccccccccccccccc") {
+		t.Errorf("selected nonguix must stay floating: %s", text)
+	}
+	if _, err := sexp.Parse(out); err != nil {
+		t.Fatalf("synthesized text does not parse: %v", err)
+	}
+
+	// 显式 guix 已声明时，default 尾巴替换成空列表，不重复定义。
+	src2 := `(cons* (channel
+         (name 'guix)
+         (url "https://git.savannah.gnu.org/git/guix.git"))
+       %default-channels)
+`
+	out2, _, err := synthesizePinnedChannels([]byte(src2), testBaseline(), []string{"guix"}, map[string]string{
+		"guix": "ffffffffffffffffffffffffffffffffffffffff",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text2 := string(out2)
+	if strings.Contains(text2, "%default-channels") {
+		t.Errorf("default reference should disappear with explicit guix: %s", text2)
+	}
+	if strings.Count(text2, `(commit "ffffffffffffffffffffffffffffffffffffffff")`) != 1 {
+		t.Errorf("explicit guix should be pinned once: %s", text2)
+	}
+	if _, err := sexp.Parse(out2); err != nil {
+		t.Fatalf("synthesized text does not parse: %v", err)
+	}
+}
+
 func TestSynthesizePinnedChannelsSkipsLocked(t *testing.T) {
 	// 已写死 commit 的声明不动；未选中浮动频道以外的编辑不必要。
 	src := `(list (channel

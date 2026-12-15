@@ -64,7 +64,43 @@ func (a *App) PullChannels(names ...string) (string, error) {
 	}
 	return a.start(title, false, func(ctx context.Context, out io.Writer) error {
 		channelsFile := repo.Abs(repo.Channels)
-		if len(selected) > 0 {
+		if len(selected) == 0 {
+			// 全量更新：先枚举 channels.scm 里的全部浮动频道，再并行解析
+			// 预取；枚举失败（不可求值的 channels 文件）回退原串行 pull。
+			names, err := a.FloatingChannels(ctx, out)
+			if err != nil {
+				fmt.Fprintf(out, "! 频道枚举失败，回退串行解析: %v\n", err)
+			} else if len(names) > 0 {
+				commits, err := a.resolveChannelsParallel(ctx, channelsFile, repo.Root, names, out)
+				if err != nil {
+					return err
+				}
+				pinned, err := synthesizePartialChannels(ctx, a, repo, names, commits)
+				if err != nil {
+					return err
+				}
+				if pinned != "" {
+					channelsFile = pinned
+					defer os.Remove(pinned)
+				}
+			}
+		} else if len(selected) > 1 {
+			// 多频道：每个频道一个 Guile worker 并行解析、认证并预取
+			// 提交，随后把它们都钉进合成的 channels 文件，让 guix pull
+			// 只做一次本地解析与一次共享的 Guix 构建。
+			commits, err := a.resolveChannelsParallel(ctx, channelsFile, repo.Root, selected, out)
+			if err != nil {
+				return err
+			}
+			pinned, err := synthesizePartialChannels(ctx, a, repo, selected, commits)
+			if err != nil {
+				return err
+			}
+			if pinned != "" {
+				channelsFile = pinned
+				defer os.Remove(pinned)
+			}
+		} else if len(selected) > 0 {
 			pinned, err := synthesizePartialChannels(ctx, a, repo, selected, nil)
 			if err != nil {
 				return err
@@ -305,6 +341,14 @@ func synthesizePinnedChannels(data []byte, baseline []channelPin, selected []str
 			inserts = append(inserts, ed)
 			texts[ed] = []byte(channelPinSnippet(pin))
 		case n.Kind == sexp.Symbol && n.Text == defaultChannelsRef:
+			if commit, pinned := pinCommits["guix"]; pinned && commit != "" {
+				// 选中的隐式 guix 已解析到提交：钉住，但保留 default 频道
+				// 自带的 URL、分支与 introduction，不重写定义。
+				ed := channelEdit{n.Start, n.End}
+				inserts = append(inserts, ed)
+				texts[ed] = []byte(defaultInheritedPinned(commit))
+				return
+			}
 			if set["guix"] {
 				return
 			}
@@ -363,6 +407,14 @@ func findBaseline(baseline []channelPin, name string) (channelPin, bool) {
 // 频道锁格式排版，生成的临时文件能直接再当锁用。
 func channelPinSnippet(pin channelPin) string {
 	return " (commit " + sexp.QuoteString(pin.Commit) + ")"
+}
+
+// defaultInheritedPinned pins the implicit %default-channels guix without
+// spelling out url/branch/introduction again: inherit from the default
+// channel record and override only the commit.
+func defaultInheritedPinned(commit string) string {
+	return "(list (channel\n        (inherit (car %default-channels))\n        (commit\n         " +
+		sexp.QuoteString(commit) + ")))"
 }
 
 func defaultPinnedList(pin channelPin) string {
