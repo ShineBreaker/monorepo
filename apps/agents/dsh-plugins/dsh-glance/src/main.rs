@@ -147,7 +147,21 @@ fn main() -> glib::ExitCode {
                             }
                         });
                     }
-                    _ => {}
+                    BridgeEvent::PromptSubmitted { session_id } => {
+                        log::info!("prompt submitted to session {session_id}");
+                        WIDGET.with(|slot| {
+                            if let Some(widget) = slot.borrow().as_ref() {
+                                widget.on_prompt_submitted();
+                            }
+                        });
+                    }
+                    BridgeEvent::PromptFailed { message } => {
+                        WIDGET.with(|slot| {
+                            if let Some(widget) = slot.borrow().as_ref() {
+                                widget.on_prompt_failed(&message);
+                            }
+                        });
+                    }
                 }
             }
         });
@@ -394,9 +408,12 @@ fn floating_widget(
         }),
         reconnect: Rc::new(reconnect_bridge),
         submit_prompt: Rc::new(|prompt, paths| {
-            if let Some(commands) = BRIDGE_COMMANDS.get() {
-                let _ = commands.send_blocking(BridgeCommand::QuickPrompt { prompt, paths });
-            }
+            let commands = BRIDGE_COMMANDS
+                .get()
+                .ok_or_else(|| "连接桥尚未启动，请稍后再试".to_owned())?;
+            commands
+                .send_blocking(BridgeCommand::QuickPrompt { prompt, paths })
+                .map_err(|_| "连接桥已关闭".to_owned())
         }),
         open_session: Rc::new({
             let application = application.clone();

@@ -2,6 +2,8 @@
 
 mod drag;
 mod pill;
+mod prompt_panel;
+mod toast;
 
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
@@ -10,6 +12,7 @@ use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,8 +30,9 @@ const DONE_HIGHLIGHT: Duration = Duration::from_secs(3);
 pub struct Actions {
     pub open_main: Rc<dyn Fn()>,
     pub reconnect: Rc<dyn Fn()>,
-    /// 快捷提示词：文本 + 拖入的本地文件，交给连接桥新建会话。
-    pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>)>,
+    /// 快捷提示词：文本 + 拖入的本地文件，交给连接桥新建会话；连命令通道都没建好时同步报错。
+    /// 真正的结果由连接桥异步回来（`Widget::on_prompt_submitted` / `on_prompt_failed`）。
+    pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(), String>>,
     /// 打开主窗口并直达某个会话（点提醒条）。
     pub open_session: Rc<dyn Fn(String)>,
 }
@@ -46,8 +50,11 @@ enum Session {
 pub struct Widget {
     window: gtk4::Window,
     pill: pill::Pill,
-    config: WidgetConfig,
+    config: RefCell<WidgetConfig>,
     actions: Actions,
+    application: gtk4::Application,
+    /// 徽章、面板与提醒条的样式都挂在这一张表上；热重载时重设它的数据。
+    provider: gtk4::CssProvider,
     position: Cell<drag::Position>,
     /// 显示器的逻辑尺寸；窗口还没映射时问不到自己的输出，由创建者告诉它。
     screen: Cell<(i32, i32)>,
@@ -57,6 +64,9 @@ pub struct Widget {
     done_until: RefCell<Option<Instant>>,
     /// 长按拖动的接线状态：拖动手势要回调悬浮窗，所以得先有悬浮窗、再装它。
     drag: OnceCell<Rc<drag::State>>,
+    /// 快捷提示词面板与提醒条都按需创建。
+    prompt: RefCell<Option<Rc<prompt_panel::PromptPanel>>>,
+    toast: RefCell<Option<Rc<toast::Toast>>>,
 }
 
 impl Widget {
@@ -81,6 +91,9 @@ impl Widget {
         );
 
         let pill = pill::Pill::new(config);
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string(&style(config));
+        crate::style::install(&provider, "widget style");
         let window = gtk4::Window::new();
         window.set_title(Some("dsh-glance"));
         window.set_default_size(size, size);
@@ -110,14 +123,18 @@ impl Widget {
         let widget = Rc::new(Self {
             window: window.clone(),
             pill,
-            config: config.clone(),
+            config: RefCell::new(config.clone()),
             actions,
+            application: application.clone(),
+            provider,
             position: Cell::new(position),
             screen: Cell::new(screen),
             bridge: RefCell::new(BridgeSnapshot::Connecting { attempt: 0 }),
             sessions: RefCell::new(HashMap::new()),
             done_until: RefCell::new(None),
             drag: OnceCell::new(),
+            prompt: RefCell::new(None),
+            toast: RefCell::new(None),
         });
 
         install_menu(
@@ -133,8 +150,15 @@ impl Widget {
             config.long_press_ms,
             Rc::new(DragHost(Rc::downgrade(&widget))),
         ));
+        {
+            let weak = Rc::downgrade(&widget);
+            drag::install_file_drop(&widget.pill.widget, move |paths| {
+                if let Some(widget) = weak.upgrade() {
+                    widget.add_prompt_paths(paths);
+                }
+            });
+        }
 
-        install_style(config);
         // 徽章建出来是空闲的样子：桥已经在连了，先按真实状态画一次。
         widget.refresh();
         application.add_window(&window);
@@ -154,8 +178,10 @@ impl Widget {
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         let was_connected = matches!(&*self.bridge.borrow(), BridgeSnapshot::Connected);
         if matches!(status, BridgeSnapshot::Connected) && !was_connected {
-            // 桥重连后会话表从头来过：快照只补运行中的会话，旧会话的状态不能留在徽章上。
+            // 桥重连后会话表从头来过：快照只补运行中的会话，旧会话的状态不能留在徽章上，
+            // 旧会话弹出来的提醒条也一并收走。
             self.sessions.borrow_mut().clear();
+            self.hide_toast();
         }
         *self.bridge.borrow_mut() = status.clone();
         self.refresh();
@@ -165,6 +191,7 @@ impl Widget {
     pub fn on_session_event(self: &Rc<Self>, event: &SessionEvent) {
         if let SessionEvent::Removed { session_id } = event {
             self.sessions.borrow_mut().remove(session_id);
+            self.hide_toast_for(session_id);
             self.refresh();
             return;
         }
@@ -188,6 +215,16 @@ impl Widget {
                 }
             });
         }
+        // 会话重新开始跑或完成了：它之前「等你回答」的粘滞提醒不再成立，先收走再按新事件弹。
+        if matches!(
+            event,
+            SessionEvent::Working { .. } | SessionEvent::Done { .. }
+        ) {
+            self.hide_toast_for(event.session_id());
+        }
+        if let Some(notice) = toast::notice(event, self.config.borrow().done_toast_secs) {
+            self.show_toast(&notice);
+        }
         self.refresh();
     }
 
@@ -197,17 +234,129 @@ impl Widget {
     }
 
     /// 配置热重载：把能立即生效的字段应用到运行中的悬浮窗（见 SPEC §4.6）。
+    /// `enabled`/`layer` 不在其中，重启才生效。
     pub fn apply_config(&self, config: &WidgetConfig) {
+        let previous = self.config.borrow().clone();
+        let size = pill::size(config);
+        self.provider.load_from_string(&style(config));
+        self.window.set_default_size(size, size);
+        if previous.icon_path != config.icon_path {
+            self.pill.set_icon(&config.icon_path);
+        }
+        if previous.long_press_ms != config.long_press_ms {
+            if let Some(drag) = self.drag.get() {
+                drag.set_long_press_ms(config.long_press_ms);
+            }
+        }
+        // 配置里存了位置就去那里，没存（-1）就留在原地；都按新尺寸重新钳制。
+        let bounds = bounds_of(self.screen.get(), size);
+        let target = if config.pos_x >= 0 && config.pos_y >= 0 {
+            (f64::from(config.pos_x), f64::from(config.pos_y))
+        } else {
+            let (x, y) = self.position.get();
+            (f64::from(x), f64::from(y))
+        };
+        let position = drag::clamp(target, bounds);
+        self.place(position);
+        *self.config.borrow_mut() = config.clone();
+        self.window.queue_draw();
         log::debug!(
-            "widget: configuration reloaded (size={}, opacity={}, icon={:?})",
+            "widget: configuration applied (size={}, opacity={}, icon={:?}, position=({}, {}))",
             config.size,
             config.opacity,
-            config.icon_path
+            config.icon_path,
+            position.0,
+            position.1
         );
     }
 
     /// 左键短按与 `--toggle-prompt`：展开/收起快捷提示词面板。
-    pub fn toggle_prompt(&self) {}
+    pub fn toggle_prompt(&self) {
+        let panel = self.panel();
+        if panel.is_visible() {
+            panel.hide();
+        } else {
+            self.show_prompt(&panel);
+        }
+    }
+
+    /// 连接桥回执：快捷提示词已发出并建好会话。面板清空输入并收起。
+    pub fn on_prompt_submitted(&self) {
+        if let Some(panel) = self.prompt.borrow().as_ref() {
+            let panel = Rc::clone(panel);
+            panel.succeeded();
+        }
+    }
+
+    /// 连接桥回执：快捷提示词没发出去。保留输入并在面板上显示原因；面板收起时重新展开。
+    pub fn on_prompt_failed(&self, reason: &str) {
+        let Some(panel) = self.prompt.borrow().as_ref().cloned() else {
+            return;
+        };
+        panel.failed(reason);
+        if !panel.is_visible() {
+            self.show_prompt(&panel);
+        }
+    }
+
+    /// 拖入文件：路径进同一个标签条，面板自动展开并聚焦输入。
+    fn add_prompt_paths(&self, paths: Vec<PathBuf>) {
+        let panel = self.panel();
+        panel.add_paths(paths);
+        self.show_prompt(&panel);
+    }
+
+    fn panel(&self) -> Rc<prompt_panel::PromptPanel> {
+        if let Some(panel) = self.prompt.borrow().as_ref() {
+            return Rc::clone(panel);
+        }
+        let panel = prompt_panel::PromptPanel::new(&self.application, self.actions.clone());
+        *self.prompt.borrow_mut() = Some(Rc::clone(&panel));
+        panel
+    }
+
+    fn show_prompt(&self, panel: &prompt_panel::PromptPanel) {
+        let at = prompt_panel::place(
+            self.position.get(),
+            self.size(),
+            self.screen.get(),
+            prompt_panel::SIZE,
+        );
+        panel.show_at(at);
+    }
+
+    fn toast(&self) -> Rc<toast::Toast> {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            return Rc::clone(toast);
+        }
+        let toast = toast::Toast::new(&self.application, self.actions.clone());
+        *self.toast.borrow_mut() = Some(Rc::clone(&toast));
+        toast
+    }
+
+    fn show_toast(&self, notice: &toast::Notice) {
+        let toast = self.toast();
+        let at = toast::place(
+            self.position.get(),
+            self.size(),
+            self.screen.get(),
+            toast::SIZE,
+        );
+        toast.show(notice, at);
+    }
+
+    fn hide_toast(&self) {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            toast.dismiss_all();
+        }
+    }
+
+    fn hide_toast_for(&self, session_id: &str) {
+        if let Some(toast) = self.toast.borrow().as_ref() {
+            let toast = Rc::clone(toast);
+            toast.dismiss(session_id);
+        }
+    }
 
     pub fn describe(&self) -> String {
         format!(
@@ -220,7 +369,7 @@ impl Widget {
     }
 
     fn size(&self) -> i32 {
-        pill::size(&self.config)
+        pill::size(&self.config.borrow())
     }
 
     fn bounds(&self) -> (drag::Position, drag::Bounds) {
@@ -273,8 +422,14 @@ impl Widget {
 
 impl Drop for Widget {
     fn drop(&mut self) {
+        // 面板与提醒条各自在 Drop 里销毁自己的顶层窗口；先放掉强引用触发它们。
+        self.prompt.borrow_mut().take();
+        self.toast.borrow_mut().take();
         // GTK 的全局顶层窗口表攥着窗口，只有 destroy 才丢得掉；不显式销毁会连同控件一起泄漏。
         self.window.destroy();
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_remove_provider_for_display(&display, &self.provider);
+        }
     }
 }
 
@@ -362,7 +517,7 @@ impl drag::Host for DragHost {
 
     fn clicked(&self) {
         if let Some(widget) = self.0.upgrade() {
-            (widget.actions.open_main)();
+            widget.toggle_prompt();
         }
     }
 
@@ -427,19 +582,20 @@ fn install_menu(
     pill.widget.add_controller(right);
 }
 
-fn install_style(config: &WidgetConfig) {
-    static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| {
-        let provider = gtk4::CssProvider::new();
-        provider.load_from_string(&pill::style(config));
-        crate::style::install(&provider, "widget style");
-    });
+/// 悬浮窗整套样式：徽章、快捷提示词面板与会话提醒条共用一张表。
+fn style(config: &WidgetConfig) -> String {
+    format!(
+        "{}\n{}\n{}",
+        pill::style(config),
+        prompt_panel::style(),
+        toast::style()
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate, bounds_of, default_position, layer, pill::Look, Actions, Session, Widget,
+        aggregate, bounds_of, default_position, layer, pill::Look, style, Actions, Session, Widget,
         NAMESPACE,
     };
     use crate::config::WidgetConfig;
@@ -536,6 +692,16 @@ mod tests {
         assert_eq!(layer("top"), Layer::Top);
         assert_eq!(layer("overlay"), Layer::Overlay);
         assert_eq!(layer("Bottom"), Layer::Top);
+    }
+
+    /// 徽章、面板与提醒条的样式装在同一张表里；热重载只需要重设这一张。
+    #[test]
+    fn the_widget_style_sheet_includes_the_badge_panel_and_toast() {
+        let sheet = style(&crate::config::WidgetConfig::default());
+        assert!(sheet.contains(".dsh-pill"), "the badge");
+        assert!(sheet.contains(".dsh-prompt-card"), "the prompt panel");
+        assert!(sheet.contains(".dsh-toast-card"), "the toast");
+        assert!(sheet.contains("prefers-color-scheme: dark"));
     }
 
     fn niri_json(query: &str) -> serde_json::Value {
@@ -864,10 +1030,17 @@ mod tests {
         let scratch = _scratch.path().to_path_buf();
 
         let mut config = WidgetConfig::default();
+        let submitted = Rc::new(std::cell::RefCell::new(Vec::new()));
         let actions = Actions {
             open_main: Rc::new(|| {}),
             reconnect: Rc::new(|| {}),
-            submit_prompt: Rc::new(|_, _| {}),
+            submit_prompt: Rc::new({
+                let submitted = Rc::clone(&submitted);
+                move |text, paths| {
+                    submitted.borrow_mut().push((text, paths));
+                    Ok(())
+                }
+            }),
             open_session: Rc::new(|_| {}),
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。
@@ -1081,7 +1254,175 @@ mod tests {
         assert!(!widget.pill.is_dragging());
         assert_eq!(saved_position(&scratch), Some((corner.0 + 20, corner.1)));
 
-        // ⑥ 自定义图标。
+        // ⑥ 配置热应用：尺寸、样式与位置立刻跟着新配置走；只改回尺寸时留在原地。
+        let mut bigger = config.clone();
+        bigger.size = 64;
+        bigger.pos_x = screen.0 / 2 - bigger.size / 2;
+        bigger.pos_y = screen.1 / 4;
+        widget.apply_config(&bigger);
+        wait_until("the widget resizes to the new size", || {
+            (widget.window.width(), widget.window.height()) == (bigger.size, bigger.size)
+        });
+        assert_eq!(
+            (
+                widget.window.margin(Edge::Left),
+                widget.window.margin(Edge::Top)
+            ),
+            (bigger.pos_x, bigger.pos_y)
+        );
+        widget.apply_config(&config);
+        wait_until("the widget returns to its configured size", || {
+            (widget.window.width(), widget.window.height()) == (config.size, config.size)
+        });
+        assert_eq!(
+            (
+                widget.window.margin(Edge::Left),
+                widget.window.margin(Edge::Top)
+            ),
+            (bigger.pos_x, bigger.pos_y),
+            "a reload without a stored position leaves the widget where it is"
+        );
+
+        // ⑦ 面板显隐：与左键短按、--toggle-prompt 走同一方法；展开时是 OnDemand 的独立 layer。
+        widget.toggle_prompt();
+        let mut prompt_layer = None;
+        wait_until("the prompt panel maps", || {
+            prompt_layer = niri_json("layers").as_array().and_then(|layers| {
+                layers
+                    .iter()
+                    .find(|layer| layer["namespace"] == "dsh-glance-prompt")
+                    .cloned()
+            });
+            prompt_layer.is_some()
+        });
+        let prompt_layer = prompt_layer.unwrap();
+        assert_eq!(prompt_layer["keyboard_interactivity"], "OnDemand");
+        assert_eq!(prompt_layer["layer"], "Top");
+        // 提交：等回执期间输入还在；失败保留输入并显示原因；成功清空并收起。
+        let panel = widget
+            .prompt
+            .borrow()
+            .as_ref()
+            .expect("the panel was created")
+            .clone();
+        panel.set_draft("帮我看看这个");
+        panel.submit();
+        assert_eq!(submitted.borrow().len(), 1, "one submission was sent");
+        assert_eq!(panel.draft(), "帮我看看这个");
+        assert_eq!(panel.status_text(), "发送中…");
+        panel.submit();
+        assert_eq!(
+            submitted.borrow().len(),
+            1,
+            "pending input is not sent twice"
+        );
+        widget.on_prompt_failed("尚未连接 dsh web");
+        assert!(panel.is_visible(), "a failed submission reopens the panel");
+        assert_eq!(panel.draft(), "帮我看看这个");
+        assert!(panel.status_text().contains("尚未连接 dsh web"));
+        widget.on_prompt_submitted();
+        assert_eq!(panel.draft(), "");
+        wait_until("the prompt panel hides", || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .all(|layer| layer["namespace"] != "dsh-glance-prompt")
+            })
+        });
+        // toggle 也能收起（左键短按与 --toggle-prompt 走同一方法）。
+        widget.toggle_prompt();
+        wait_until("the prompt panel maps again", || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .any(|layer| layer["namespace"] == "dsh-glance-prompt")
+            })
+        });
+        widget.toggle_prompt();
+        wait_until("the prompt panel hides on toggle", || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .all(|layer| layer["namespace"] != "dsh-glance-prompt")
+            })
+        });
+
+        // ⑧ 提醒条：等回答/出错是粘滞的，不被完成提醒顶掉、排队显示；完成提醒按 done_toast_secs 自动消失。
+        let toast_mapped = || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers
+                    .iter()
+                    .any(|layer| layer["namespace"] == "dsh-glance-toast")
+            })
+        };
+        let shown = || {
+            widget
+                .toast
+                .borrow()
+                .as_ref()
+                .and_then(|toast| toast.shown_session())
+        };
+        widget.on_session_event(&SessionEvent::NeedsInput {
+            session_id: "s-toast".to_owned(),
+            title: Some("修个 bug".to_owned()),
+            summary: "用哪个方案？".to_owned(),
+        });
+        wait_until("the needs-input toast maps", || {
+            niri_json("layers").as_array().is_some_and(|layers| {
+                layers.iter().any(|layer| {
+                    layer["namespace"] == "dsh-glance-toast"
+                        && layer["keyboard_interactivity"] == "None"
+                })
+            })
+        });
+        assert_eq!(shown().as_deref(), Some("s-toast"));
+        widget.on_session_event(&done("s-background"));
+        pump(Duration::from_millis(150));
+        assert_eq!(
+            shown().as_deref(),
+            Some("s-toast"),
+            "a done toast does not replace a waiting reminder"
+        );
+        widget.on_session_event(&SessionEvent::Removed {
+            session_id: "s-toast".to_owned(),
+        });
+        wait_until("the toast goes away with its session", || !toast_mapped());
+
+        // 两条粘滞提醒排队：后到的先显示，关掉一条后另一条接着显示。
+        widget.on_session_event(&SessionEvent::NeedsInput {
+            session_id: "s-a".to_owned(),
+            title: None,
+            summary: "先看这个".to_owned(),
+        });
+        widget.on_session_event(&SessionEvent::Error {
+            session_id: "s-b".to_owned(),
+            title: None,
+            message: "no API key".to_owned(),
+        });
+        wait_until("two sticky reminders queue up", || {
+            shown().as_deref() == Some("s-b")
+        });
+        let toast = widget
+            .toast
+            .borrow()
+            .as_ref()
+            .expect("the toast exists")
+            .clone();
+        toast.close_current();
+        assert_eq!(shown().as_deref(), Some("s-a"));
+        toast.close_current();
+        wait_until("the sticky reminders are dismissed", || !toast_mapped());
+
+        // 完成提醒按 done_toast_secs 自己消失。
+        let mut brief = config.clone();
+        brief.done_toast_secs = 1;
+        widget.apply_config(&brief);
+        widget.on_session_event(&done("s-short"));
+        wait_until("the done toast maps", &toast_mapped);
+        wait_until("the done toast fades by itself", || !toast_mapped());
+        widget.apply_config(&config);
+
+        // ⑨ 自定义图标。
         let icon = scratch.join("pet.svg");
         std::fs::write(
                 &icon,

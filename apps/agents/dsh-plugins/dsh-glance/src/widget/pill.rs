@@ -50,11 +50,6 @@ impl Pill {
         let body = Box::new(gtk4::Orientation::Vertical, 0);
         body.add_css_class("dsh-pill");
         body.add_css_class(Look::Idle.class());
-        // 自定义图标带了图案，底色让位给状态光环。
-        if let Some(icon) = icon(&config.icon_path) {
-            body.add_css_class("custom");
-            body.append(&icon);
-        }
 
         let counter = Label::new(None);
         counter.add_css_class("dsh-pill-count");
@@ -65,10 +60,25 @@ impl Pill {
         let widget = Overlay::new();
         widget.set_child(Some(&body));
         widget.add_overlay(&counter);
-        Self {
+        let pill = Self {
             widget,
             body,
             counter,
+        };
+        // 自定义图标带了图案，底色让位给状态光环。
+        pill.set_icon(&config.icon_path);
+        pill
+    }
+
+    /// 热重载换了自定义图标：撤掉旧图案，按新路径垫一张；状态、拖动与角标都不受影响。
+    pub fn set_icon(&self, path: &str) {
+        while let Some(child) = self.body.first_child() {
+            self.body.remove(&child);
+        }
+        self.body.remove_css_class("custom");
+        if let Some(icon) = icon(path) {
+            self.body.add_css_class("custom");
+            self.body.append(&icon);
         }
     }
 
@@ -226,6 +236,7 @@ pub(super) fn style(config: &WidgetConfig) -> String {
         @media (prefers-color-scheme: dark) {{
             .dsh-pill.dragging {{ border-color: #ffffff; }}
         }}
+        .drag-over .dsh-pill {{ border-color: #0ea5e9; }}
         @keyframes dsh-breathe {{ 50% {{ opacity: 0.5; }} }}"
     )
 }
@@ -374,6 +385,63 @@ mod tests {
         });
     }
 
+    /// 运行中换图标：旧图案撤掉、新图案垫进来，徽章的状态类还在。
+    #[test]
+    fn replacing_the_icon_swaps_the_picture_and_keeps_the_badge_state() {
+        on_gtk_thread(|| {
+            let path = temporary_path("swap");
+            let pixels = glib::Bytes::from_owned(vec![255u8; 8 * 8 * 4]);
+            let texture = gtk4::gdk::MemoryTexture::new(
+                8,
+                8,
+                gtk4::gdk::MemoryFormat::R8g8b8a8,
+                &pixels,
+                8 * 4,
+            );
+            texture.save_to_png(&path).expect("write a test image");
+            let pill = Pill::new(&WidgetConfig::default());
+            pill.set_look(Look::Error);
+
+            pill.set_icon(&path.to_string_lossy());
+            assert!(pill.body.has_css_class("custom"));
+            assert_eq!(pill.look(), Look::Error);
+            let first = pill
+                .body
+                .first_child()
+                .expect("the new image is in the badge");
+            assert!(first.has_css_class("dsh-pill-icon"));
+            assert!(first.next_sibling().is_none(), "the old image left");
+
+            pill.set_icon("");
+            assert!(!pill.body.has_css_class("custom"));
+            assert!(pill.body.first_child().is_none());
+            assert_eq!(pill.look(), Look::Error);
+            let _ = std::fs::remove_file(&path);
+        });
+    }
+
+    /// 尺寸与不透明度进了样式表：边长决定描边内的最小尺寸与淡染半径，半透明底色用配置值。
+    #[test]
+    fn the_style_sheet_follows_the_configured_size_and_opacity() {
+        let config = WidgetConfig {
+            size: 64,
+            opacity: 0.5,
+            ..WidgetConfig::default()
+        };
+        let sheet = style(&config);
+        assert!(
+            sheet.contains("min-width: 60px; min-height: 60px;"),
+            "{sheet}"
+        );
+        assert!(sheet.contains("alpha(#ffffff, 0.5)"), "{sheet}");
+        assert!(
+            sheet.contains(
+                "radial-gradient(circle, alpha(#0ea5e9, 0) 30%, alpha(#0ea5e9, 0.45) 30px)"
+            ),
+            "{sheet}"
+        );
+    }
+
     /// 样式表给五种非空闲的样子和拖动描边写了修饰类，角标与图标各有一类；空闲是基态，
     /// 不需要专门的规则。
     #[test]
@@ -395,6 +463,10 @@ mod tests {
         assert!(
             sheet.contains("prefers-color-scheme: dark"),
             "the badge follows the theme"
+        );
+        assert!(
+            sheet.contains(".drag-over .dsh-pill"),
+            "hovering a dragged file highlights the badge"
         );
     }
 

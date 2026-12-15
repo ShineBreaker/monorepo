@@ -206,3 +206,33 @@ WAYLAND_DEBUG=1 just debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|
   想看帧率，在动画状态下数 `frame_clock().frame_counter()` 一秒走了几拍。
 - 贴着屏幕底边时合成器发来的 `configure` 高度比请求的小（底部有 dock 等保留了独占区）：GTK 按最小尺寸
   照常提交，niri 照常显示，不影响功能。想避开就把悬浮窗拖上去，或配置 `widget.pos_y`。
+- 面板与提醒条是另外两个 layer：`dsh-glance-prompt`（展开时 `keyboard_interactivity` 为 `OnDemand`，
+  收起后从 `niri msg --json layers` 消失）与 `dsh-glance-toast`（`None`，优先在徽章上方 36px 处）。
+  它们由 `Widget` 持有，`Widget` 销毁时一并 `destroy()`；`apply_config` 重装样式表后三者的样式一起刷新。
+- 热重载：运行中的进程监视配置目录（`reload_configuration` / `watch_configuration`），
+  改 `config.toml`（或设置插件保存）后日志出现 `configuration reloaded`；读不出来时是
+  `配置无法重新加载，保留当前设置：…`，旧设置继续用。`just live live_widget` 的 ⑥–⑧ 段覆盖
+  配置热应用、面板显隐与提醒条显隐。
+
+## 9. 设置插件（M7）
+
+```sh
+# 隔离 profile 里安装/卸载（插件是纯 JS，无构建步骤）：
+dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin
+dsh plugin --profile <profile> remove dsh-glance-plugin
+```
+
+- 本机的 `~/.local/bin/dsh` 是 Desktop 生成的 shim，它会 `export DSH_HOME=~/.local/share/dsh`，并优先
+  `exec` PATH 上别的 `dsh`；要操作隔离 home，得直接调底层 Node 命令（`--require asar-native.cjs` 那条，
+  `DSH_HOME`、`HOME`、`XDG_CONFIG_HOME` 设好），不要用 shim。`dsh plugin ... add` 转发给 pnpm，
+  `file:` 安装是**复制**（改完插件代码要重新 add 或 `pnpm install --force`），装进 profile 后要重启
+  `dsh web` 才会进启动清单。
+- 路由鉴权：`GET http://127.0.0.1:<port>/api/dsh-glance/config` 不带 cookie → 401；带别的 `Origin` → 403；
+  带 `~/.config/dsh-glance/session` 里的 cookie → 200 JSON。它注册在 `connection.fetch.register`
+  （`/api` 精确路由），所以本机 DSH 0.2.2-rc.3 上也有鉴权（`ctx.webServer.register` 路由在那里完全不鉴权）。
+- 设置页看不到「dsh-glance」分组：先看首页 `__DSH_BOOT__.entries` 里有没有 `dsh-glance-plugin`，
+  以及客户端 `__ModuleLoader__.load({ id: ... })` 的 id 是否**等于包名**（写成 `dsh-glance` 就会静默不生效），
+  再看浏览器资源里有没有拉到 `plugins/??dsh-glance-plugin/client.js`。
+- 保存后 dsh-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
+  `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 dsh-glance 一致；字段是否热生效见 SPEC §4.6 的标注
+  （`widget.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。

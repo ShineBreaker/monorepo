@@ -3,10 +3,11 @@
 //! 合成器已经画上去的，和我们请求的。每次移动记下它所在的帧，查那一帧是否已经画完
 //! （`FrameTimings::is_complete`），就知道指针事件该按哪个位置换算。
 
-use gtk4::gdk;
+use gtk4::gio::prelude::*;
 use gtk4::prelude::*;
-use gtk4::{EventControllerMotion, GestureLongPress};
+use gtk4::{gdk, DropTarget, EventControllerMotion, GestureLongPress};
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -141,9 +142,18 @@ pub(super) struct State {
     requested_at: Cell<Option<Instant>>,
     /// 这一回左键按在哪里，相对窗口；区分「短按」和「按下后拖了一下」。
     press_origin: Cell<Option<(f64, f64)>>,
+    /// 长按手势本身。弱引用：手势的回调攥着 `State`，存强引用会成环。
+    press: glib::WeakRef<GestureLongPress>,
 }
 
 impl State {
+    /// 长按阈值改了：手势的延迟系数跟着换（见 [`delay_factor`]）。
+    pub(super) fn set_long_press_ms(&self, ms: u64) {
+        if let Some(press) = self.press.upgrade() {
+            press.set_delay_factor(delay_factor(ms));
+        }
+    }
+
     /// 不经手势，直接当作长按刚触发：按下点相对窗口。真机验收用。
     #[cfg(test)]
     pub(super) fn press(&self, at: (f64, f64)) {
@@ -188,12 +198,16 @@ pub fn install(
     long_press_ms: u64,
     host: Rc<dyn Host>,
 ) -> Rc<State> {
+    let press = GestureLongPress::new();
+    press.set_button(1);
+    press.set_delay_factor(delay_factor(long_press_ms));
     let state = Rc::new(State {
         window: window.downgrade(),
         host,
         drag: RefCell::new(Drag::default()),
         requested_at: Cell::new(None),
         press_origin: Cell::new(None),
+        press: press.downgrade(),
     });
     // 帧时钟的每一拍最多移动一次：两次移动之间合成器一定画过一帧，账本才对得上。
     // 挂在 before-paint 上：它只要有一拍就发。update 不行，它只在窗口有持续动画、帧时钟
@@ -208,10 +222,6 @@ pub fn install(
             clock.connect_before_paint(move |clock| step(&state, clock));
         }
     });
-
-    let press = GestureLongPress::new();
-    press.set_button(1);
-    press.set_delay_factor(delay_factor(long_press_ms));
     {
         let state = Rc::clone(&state);
         press.connect_begin(move |gesture, sequence| {
@@ -253,6 +263,80 @@ pub fn install(
     }
     badge.add_controller(motion);
     state
+}
+
+/// 在 `target` 上接受文件拖放：优先 `gdk::FileList`，再退回 `text/uri-list` 字符串。
+/// 拖到上面时给 `target` 挂 `drag-over` 类，松手后把本地绝对路径交给 `on_paths`。
+pub(super) fn install_file_drop(
+    target: &impl IsA<gtk4::Widget>,
+    on_paths: impl Fn(Vec<PathBuf>) + 'static,
+) {
+    let on_paths: Rc<dyn Fn(Vec<PathBuf>)> = Rc::new(on_paths);
+    add_file_drop(
+        target,
+        gdk::FileList::static_type(),
+        |value| {
+            let Ok(list) = value.get::<gdk::FileList>() else {
+                return Vec::new();
+            };
+            list.files().iter().filter_map(gio::File::path).collect()
+        },
+        Rc::clone(&on_paths),
+    );
+    add_file_drop(
+        target,
+        String::static_type(),
+        |value| {
+            let Ok(text) = value.get::<String>() else {
+                return Vec::new();
+            };
+            parse_uri_list(&text)
+        },
+        on_paths,
+    );
+}
+
+fn add_file_drop(
+    target: &impl IsA<gtk4::Widget>,
+    value_type: glib::Type,
+    extract: impl Fn(&glib::Value) -> Vec<PathBuf> + 'static,
+    on_paths: Rc<dyn Fn(Vec<PathBuf>)>,
+) {
+    let drop = DropTarget::new(value_type, gdk::DragAction::COPY);
+    drop.connect_enter(|target, _, _| {
+        if let Some(widget) = target.widget() {
+            widget.add_css_class("drag-over");
+        }
+        gdk::DragAction::COPY
+    });
+    drop.connect_leave(|target| {
+        if let Some(widget) = target.widget() {
+            widget.remove_css_class("drag-over");
+        }
+    });
+    drop.connect_drop(move |target, value, _, _| {
+        if let Some(widget) = target.widget() {
+            widget.remove_css_class("drag-over");
+        }
+        let paths = extract(value);
+        if paths.is_empty() {
+            return false;
+        }
+        on_paths(paths);
+        true
+    });
+    target.add_controller(drop);
+}
+
+/// `text/uri-list` 里的本地文件路径：每行一个 URI，`#` 开头是注释；非本地 file URI 忽略。
+pub(super) fn parse_uri_list(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| url::Url::parse(line).ok())
+        .filter(|url| url.scheme() == "file")
+        .filter_map(|url| url.to_file_path().ok())
+        .collect()
 }
 
 /// 长按手势的延迟是 GTK 的长按时间乘一个系数，系数只认 0.5 到 2 倍。
@@ -336,6 +420,8 @@ fn released(state: &State) {
 #[cfg(test)]
 mod tests {
     use super::{clamp, delay_factor, Bounds, Drag, Position};
+    use gtk4::prelude::*;
+    use std::rc::Rc;
 
     const SCREEN: Bounds = Bounds {
         min: (0, 0),
@@ -595,5 +681,50 @@ mod tests {
             assert_eq!(delay_factor(1), 0.5);
             assert_eq!(delay_factor(u64::MAX), 2.0);
         });
+    }
+
+    /// 热重载改长按时长：手势的延迟系数立刻跟着换。
+    #[test]
+    fn changing_the_long_press_time_updates_the_gesture() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            struct Idle;
+            impl super::Host for Idle {
+                fn bounds(&self) -> (Position, Bounds) {
+                    ((0, 0), SCREEN)
+                }
+                fn moved(&self, _: Position) {}
+                fn settled(&self, _: Position) {}
+                fn clicked(&self) {}
+                fn set_dragging(&self, _: bool) {}
+            }
+            let window = gtk4::Window::new();
+            let badge = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+            window.set_child(Some(&badge));
+            let state = super::install(&window, &badge, 280, Rc::new(Idle));
+            state.set_long_press_ms(1200);
+            let factor = state
+                .press
+                .upgrade()
+                .expect("the gesture lives as long as the badge")
+                .delay_factor();
+            assert!((factor - delay_factor(1200)).abs() < 1e-9, "{factor}");
+        });
+    }
+
+    #[test]
+    fn uri_lists_yield_the_local_paths_in_order() {
+        let list = "# 文件管理器注释行\n\
+                    file:///tmp/%E4%B8%AD%E6%96%87%20a.txt\n\
+                    \n\
+                    https://example.test/not-local\n\
+                    file:///tmp/plain.md\r\n";
+        assert_eq!(
+            super::parse_uri_list(list),
+            vec![
+                std::path::PathBuf::from("/tmp/中文 a.txt"),
+                std::path::PathBuf::from("/tmp/plain.md"),
+            ]
+        );
+        assert!(super::parse_uri_list("  \n# only a comment\n").is_empty());
     }
 }

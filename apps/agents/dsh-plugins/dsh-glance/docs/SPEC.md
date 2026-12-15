@@ -200,10 +200,11 @@
      - 已拖入文件的路径标签条（每个路径带 `×` 可移除）
      - 多行/单行原生提示词输入框（`Enter` 发送，`Shift+Enter` 换行，`Esc` 收起）
      - 发送按钮 + “在主窗口打开”快捷图标
-   - **拖放支持**：在悬浮徽章和展开面板上均挂载 `gtk4::DropTarget`（接受 `gdk::FileList` 及 `text/uri-list` 降级）。拖入文件悬停时高亮边框；松手后提取每个文件的本地绝对路径，添加到路径标签条并自动展开输入面板、聚焦输入框，用户补一句提示词回车即可派发新会话。
+   - **拖放支持**：在悬浮徽章和展开面板上均挂载 `gtk4::DropTarget`：`gdk::FileList` 为主，另挂一个字符串目标按行解析 `text/uri-list` 里的 `file://` URI 作降级。拖入文件悬停时高亮边框；松手后提取每个文件的本地绝对路径，添加到路径标签条并自动展开输入面板、聚焦输入框，用户补一句提示词回车即可派发新会话。
+   - **提交回执**：回车/发送只把请求交给连接桥（`BridgeCommand::QuickPrompt`），输入先留在面板里并显示「发送中…」，这期间不重复提交；收到 `PromptSubmitted` 后才清空输入并收起，收到 `PromptFailed` 时保留文字与路径、在面板上显示失败原因（面板已收起时重新展开）；命令通道尚未建好时同步报错。提交失败不会静默丢掉用户输入。
 5. **非侵入式状态提醒（Toast）**：
    - 当收到 `NeedsInput`、`Error`、`Done` 事件时，在悬浮徽章旁侧弹出紧凑的原生半透明提醒条（显示会话标题 + 简短状态，例如“等待你的回复”/“任务出错”/“已完成”）。
-   - `Done` 提醒默认 6 秒自动淡出；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。
+   - `Done` 提醒默认 6 秒自动隐藏（`done_toast_secs = 0` 时不弹）；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。多条粘滞提醒按到达顺序排队，关掉当前一条后下一条接着显示；`Done` 不会顶掉未处理的粘滞提醒。会话重新开始跑/完成或 `Removed` 时清掉它的粘滞提醒；连接桥重连清空全部。
    - 点击提醒条直接触发“打开主窗口并跳转到该会话”。
 
 ### 4.5 延迟加载 WebView 主窗口（`src/main_window/`）
@@ -250,7 +251,7 @@
    - 响应都是 JSON：`GET` → `{ ok: true, path, config, schema }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据）；`POST` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
    - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
 2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
-   - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串）：**重启生效**。
+   - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串；设置页侧拒绝纯空白）：**重启生效**。
    - `dsh.retry_max_attempts` / `dsh.retry_step_secs`：只读，固定 5 与 5。
    - `main_window.width`（320..=7680）、`height`（240..=4320）、`blur`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs`（1..=86400）：**重启生效**。
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
@@ -261,7 +262,7 @@
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
    - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）与 `Widget::apply_config(&config.widget)`。`dsh.*`、`widget.enabled/layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
-4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance', factory })`；`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按三组（DSH 连接 / 主窗口 / 悬浮窗）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的规范化配置，校验错误逐字段显示且不写盘，加载失败显示原因。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按三组（DSH 连接 / 主窗口 / 悬浮窗）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
 5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
