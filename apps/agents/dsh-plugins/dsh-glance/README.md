@@ -4,8 +4,9 @@
 
 - **悬浮窗**：`gtk4-layer-shell` 透明圆形徽章，按连接桥与会话状态变色（空闲、连接中、运行中、等回答、出错、刚完成），左键短按展开快捷提示词面板，左键长按拖动，右键菜单，支持把本地文件拖进来作为路径附加，会话等回答/出错/完成时弹原生提醒条。
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
+- **通知栏图标**：常驻后在桌面 shell 的系统托盘里显示 dsh-glance 徽章图标（StatusNotifierItem + DBusMenu，无需额外依赖）；左键打开主窗口，右键菜单提供打开主窗口、快捷输入、立即重连、退出。
 - **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放（窗口覆盖主输出整屏，输入区只覆盖角色命中框）；支持多开、随机小动作、点击回应、睡觉、拖拽/抛掷物理、右键菜单、位置持久化、pet pack、气泡与 DSH 工作状态驱动；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
-- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance。
+- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌宠、轻量模式、悬浮窗），其余细节收在「高级设置」折叠里。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
 
@@ -70,7 +71,7 @@ dsh-glance --quit               # 优雅退出
 | `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；重试固定 5 次、步进 5 秒（只读） |
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `enabled`、`layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 悬浮窗大小/位置/图标/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角 |
-| `[pet]` | `enabled`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`assets_dir` 留空时按 `$DSH_HOME/profiles/web → desktop → profiles/*` 查找；三个字段重启生效 |
+| `[pet]` | `enabled`、`selected`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`selected` 留空显示全部桌面可见桌宠，填 pet id 只显示该宠物（找不到时告警并退回全部）；`assets_dir` 留空时按 `$DSH_HOME/profiles/web → desktop → profiles/*` 查找；四个字段重启生效 |
 | `[pet.positions.<id>]` | `x`、`y` | 可选：桌宠 body 画布左上角相对主输出的逻辑像素（`-32768..=32768`）；由拖拽落定/抛掷落定与「回到初始位置」自动写回或移除，未知键保留；重启或菜单「重载配置」生效 |
 
 配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`；其余字段（`dsh.*`、`main_window` 其余项、`widget.enabled`、`widget.layer`、`pet.*`）保存后需重启 dsh-glance（桌宠可用右键菜单「重载配置」显式重建实例）。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
@@ -111,8 +112,8 @@ layer-rule {
   - 单只探针（appsink 播放待机循环）：RSS 105.6MB、单核 CPU 9–11.5%（纯解码约 5–6%）；暂停后 CPU 约 1%。
   - M9.2 实测 2 只实例：RSS ~174–204MB、单核 CPU ~19–20.5%；M9.5 回归实测约 227.5MB、单核 20.9%（环境与运行波动）。
   - 冻结/隐藏且无帧更新时按验收口径要求单核 CPU < 1%。
-- **M9 已做**：VP9-alpha 播放、配置兼容（`config.jsonc` / 用户 `main-config.jsonc` / pet pack）、多实例与 `display` 过滤、随机动画链、点击回应、睡觉、自动走位、拖拽/抛掷/弹弓/碰撞物理、右键菜单、`[pet.positions]` 持久化、气泡与六档工作状态（旧版四态回退）、本地 `say`/`whisper` 动画与气泡、pet pack 与主用户动画覆盖、署名、Guix 打包。
-- **M9 未做/推迟**：名字提示（`nameTooltipEnabled`）、点击音效（`clickSoundEnabled`）、LLM 生成碎碎念、语音 TTS/ASR、余额/天气、待办/笔记 UI、吃白饭小游戏、memes 配图 UI、托盘、Electron/HTTP 通道、多显示器与跨输出拖拽（只按主输出）；`eventsRefreshSec` 仅兼容解析，暂不触发周期任务。
+- **M9 已做**：VP9-alpha 播放、配置兼容（`config.jsonc` / 用户 `main-config.jsonc` / pet pack）、多实例与 `display` 过滤、`pet.selected` 桌宠选择、随机动画链、点击回应、睡觉、自动走位、拖拽/抛掷/弹弓/碰撞物理、右键菜单、`[pet.positions]` 持久化、气泡与六档工作状态（旧版四态回退）、本地 `say`/`whisper` 动画与气泡、pet pack 与主用户动画覆盖、署名、Guix 打包。
+- **M9 未做/推迟**：名字提示（`nameTooltipEnabled`）、点击音效（`clickSoundEnabled`）、LLM 生成碎碎念、语音 TTS/ASR、余额/天气、待办/笔记 UI、吃白饭小游戏、memes 配图 UI、Electron/HTTP 通道、多显示器与跨输出拖拽（只按主输出）；`eventsRefreshSec` 仅兼容解析，暂不触发周期任务。
 
 ## DSH 设置插件
 
@@ -126,7 +127,7 @@ dsh plugin --profile <profile> add file:$(guix build -f guix.scm)/share/dsh-glan
 dsh plugin --profile <profile> add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 
-装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。它列出全部 25 个配置项并标「立即生效/重启后生效」，保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
+装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留四组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌宠开关/桌宠选择卡片/桌宠详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）、悬浮窗开关；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置；`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
 
 ## niri 快捷键示例
 
@@ -161,6 +162,7 @@ just test-live                # 真机测试（在 Guix 环境外运行；需要
 - 快捷输入面板的键盘焦点由合成器按 `KeyboardMode::OnDemand` 分配；真机测试覆盖了面板的映射、键盘模式、提交失败保留输入等状态机，真实键盘输入（含输入法组词）需人工使用确认。
 - 二进制名与 desktop 文件没有配套图标资源，启动器显示默认图标。
 - 环境变量 `DSH_URL`/`DSH_HOME` 的覆盖不在设置页显示，以重启后实际生效为准。
+- 通知栏图标依赖会话总线上的 `org.kde.StatusNotifierWatcher`（本机 nosdshell/quickshell 提供）；如果 watcher 晚于 dsh-glance 启动或中途重启，需要重启 dsh-glance 才能重新注册图标；菜单项固定，不随连接状态变化。
 
 ## 许可证与署名
 

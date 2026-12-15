@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { schemaEntries } from '../lib/schema.js';
+
+test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+  const visibleMatch = code.match(/const VISIBLE_KEYS = \[([\s\S]*?)\];/);
+  assert.ok(visibleMatch, '应当声明主页面上的关键字段');
+  const visibleKeys = [...visibleMatch[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+  assert.deepEqual(visibleKeys, [
+    'main_window.blur',
+    'main_window.blur_radius',
+    'pet.enabled',
+    'pet.selected',
+    'main_window.idle_destroy_enabled',
+    'main_window.idle_destroy_secs',
+    'widget.enabled',
+  ]);
+
+  const blur = code.indexOf("'data-glance-section': 'blur'");
+  const pet = code.indexOf("'data-glance-section': 'pet'");
+  const light = code.indexOf("'data-glance-section': 'light'");
+  const widget = code.indexOf("'data-glance-section': 'widget'");
+  const advanced = code.indexOf("id: 'dsh-glance-advanced'");
+  assert.ok(blur > 0 && pet > blur && light > pet && widget > light, '分组顺序应为 模糊 → 桌宠 → 轻量模式 → 悬浮窗');
+  assert.ok(advanced > widget, '高级折叠应位于关键设置之后');
+
+  // 所有未放在主页面的字段都归入“高级”分组。
+  const advancedStart = code.indexOf('const ADVANCED_GROUPS');
+  const advancedEnd = code.indexOf('const SLIDER_FIELDS');
+  const advancedSource = code.slice(advancedStart, advancedEnd);
+  for (const entry of schemaEntries()) {
+    if (visibleKeys.includes(entry.key)) continue;
+    assert.ok(advancedSource.includes(`'${entry.key}'`), `${entry.key} 应出现在高级设置中`);
+  }
+
+  for (const token of [
+    '--dsw-alias-settings-card-fill',
+    '--dsw-alias-settings-card-stroke',
+    '--dsw-radius-xl',
+    '--dsw-alias-brand-primary',
+    '--dsw-alias-bg-layer-3',
+  ]) {
+    assert.ok(code.includes(token), `样式应使用 DSH token ${token}`);
+  }
+  for (const needle of [
+    "role: 'switch'",
+    "type: 'range'",
+    "'data-glance-pet-picker': ''",
+    'dsh-glance-preview',
+    'dsh-glance-flow',
+    '高级设置',
+    'data.pets',
+    "setValue('pet.selected'",
+  ]) {
+    assert.ok(code.includes(needle), `设置页缺少关键能力：${needle}`);
+  }
+});

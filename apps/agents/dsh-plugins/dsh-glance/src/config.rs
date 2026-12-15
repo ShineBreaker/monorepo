@@ -38,6 +38,7 @@ done_toast_secs = 6
 
 [pet]
 enabled = true
+selected = "" # optional pet id to show; empty shows all desktop pets
 assets_dir = "" # optional directory containing config.jsonc and webm/
 layer = "overlay" # "overlay" or "top"
 "#;
@@ -89,11 +90,13 @@ pub struct WidgetConfig {
     pub done_toast_secs: u64,
 }
 
-/// 原生桌宠（dsh-pet 素材）的配置；前三个字段只在启动时生效，positions 是运行时写回的位置。
+/// 原生桌宠（dsh-pet 素材）的配置；前四个字段只在启动时生效，positions 是运行时写回的位置。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct PetConfig {
     pub enabled: bool,
+    /// 只显示指定 id 的桌宠；留空显示所有 `display` 为 desktop/both 的已配置宠物。
+    pub selected: String,
     /// 显式素材目录（含 `config.jsonc` 与 `webm/`）；留空时按 DSH profile 顺序查找。
     pub assets_dir: String,
     /// layer-shell 层：`overlay` 或 `top`。
@@ -144,6 +147,7 @@ impl Default for PetConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            selected: String::new(),
             assets_dir: String::new(),
             layer: "overlay".to_owned(),
             positions: BTreeMap::new(),
@@ -378,6 +382,13 @@ impl Config {
             return Err(ConfigError::OutOfRange {
                 field: "pet.layer",
                 message: format!("{:?} is not \"overlay\" or \"top\"", self.pet.layer),
+            });
+        }
+        if !self.pet.selected.is_empty() && !crate::pet::config::is_valid_pet_id(&self.pet.selected)
+        {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.selected",
+                message: format!("{:?} is not a valid pet id", self.pet.selected),
             });
         }
         // 校验在 expand_home 之前：允许字面 `~` / `~/...` 与绝对路径，拒绝相对路径。
@@ -1050,6 +1061,18 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn pet_selected_accepts_empty_or_valid_pet_id() {
+        for valid in ["", "main", "蓝毛小女仆"] {
+            let contents = format!("[pet]\nselected = {valid:?}\n");
+            let config = load_document(&contents).expect("valid selected");
+            assert_eq!(config.pet.selected, valid);
+        }
+        for invalid in [".", "..", "a/b", "a\\b", "a:b"] {
+            assert_out_of_range(&format!("[pet]\nselected = {invalid:?}\n"), "pet.selected");
+        }
+    }
+
     #[test]
     fn pet_positions_parse_and_validate_ids_and_ranges() {
         let config = load_document("").expect("default config");

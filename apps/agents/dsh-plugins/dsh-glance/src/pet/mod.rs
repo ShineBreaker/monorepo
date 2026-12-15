@@ -72,6 +72,21 @@ struct InstanceSpec {
 }
 
 /// 过滤可见实例并解析各自条目下可用的 idle 动画；无可用 idle 的实例跳过并记 warn。
+/// 按 `pet.selected` 过滤实例：空字符串显示全部；找不到已选 id 时告警并退回全部。
+fn select_pets(pets: Vec<PetInstanceConfig>, selected: &str) -> Vec<PetInstanceConfig> {
+    let selected = selected.trim();
+    if selected.is_empty() {
+        return pets;
+    }
+    if pets.iter().any(|pet| pet.id == selected) {
+        log::info!("pet: showing only selected pet {selected:?}");
+        pets.into_iter().filter(|pet| pet.id == selected).collect()
+    } else {
+        log::warn!("pet: selected pet {selected:?} not found; showing all desktop pets");
+        pets
+    }
+}
+
 fn resolve_instance_specs(
     flattened: Vec<PetInstanceConfig>,
     roots: &PetRoots,
@@ -2243,7 +2258,7 @@ impl PetWorld {
             .entries
             .first()
             .is_some_and(|(_, entry)| entry.automation_silent);
-        let flattened = config::flatten_pets(&merged);
+        let flattened = select_pets(config::flatten_pets(&merged), &config.pet.selected);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
             "top"
@@ -2343,7 +2358,7 @@ impl PetWorld {
             .entries
             .first()
             .is_some_and(|(_, entry)| entry.automation_silent);
-        let flattened = config::flatten_pets(&merged);
+        let flattened = select_pets(config::flatten_pets(&merged), &config.pet.selected);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
             "top"
@@ -3435,6 +3450,19 @@ mod tests {
             ..main.clone()
         };
         assert_eq!(ghost_pet.asset_root, "main");
+
+        let mut beta = main.clone();
+        beta.id = "beta".to_owned();
+        let all = vec![main.clone(), beta.clone()];
+        assert_eq!(super::select_pets(all.clone(), "").len(), 2);
+        let selected = super::select_pets(all.clone(), "beta");
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].id, "beta");
+        assert_eq!(
+            super::select_pets(all, "missing").len(),
+            2,
+            "找不到已选 id 时退回全部桌宠"
+        );
 
         let specs = super::resolve_instance_specs(vec![main, web_pet, ghost_pet], &roots);
         assert_eq!(specs.len(), 1, "仅 ghost 缺 idle 应被跳过，main 仍保留");

@@ -13,5 +13,6 @@ test('设置页桌宠分组包含 dsh-pet 署名、仓库地址与素材许可',
   ]) {
     assert.ok(code.includes(needle), `client.js 缺少署名文案：${needle}`);
   }
-  assert.match(code, /group\.section === 'pet'/);
+  assert.match(code, /function PetAttribution/);
+  assert.match(code, /'data-glance-section': 'pet'/);
 });

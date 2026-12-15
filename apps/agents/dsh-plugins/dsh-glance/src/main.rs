@@ -8,6 +8,7 @@ pub mod main_window;
 pub mod pet;
 pub mod retry;
 pub mod style;
+pub mod tray;
 pub mod widget;
 
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
@@ -45,6 +46,9 @@ thread_local! {
 
     /// 配置目录的监视器；要一直活着才继续收到变化通知。
     static CONFIG_MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
+
+    /// 桌面通知栏里的托盘图标；有会话总线和 watcher 时才存在。
+    static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
 }
 
 /// 命令行指令。无参数启动只负责拉起常驻进程，不算指令。
@@ -130,6 +134,7 @@ fn main() -> glib::ExitCode {
             }
             floating_widget(application, &config.widget, actions);
         }
+        install_tray(application);
         if config.main_window.open_on_startup {
             main_window(application).show();
         }
@@ -236,20 +241,7 @@ fn dispatch(application: &gtk4::Application, command: Command) -> Option<String>
         Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
         Command::TogglePrompt => {
             log::info!("command: toggle the quick prompt");
-            let mut handled = false;
-            WIDGET.with(|slot| {
-                if let Some(widget) = slot.borrow().as_ref() {
-                    widget.toggle_prompt();
-                    handled = true;
-                }
-            });
-            if !handled {
-                PET.with(|slot| {
-                    if let Some(pet) = slot.borrow().as_ref() {
-                        pet.toggle_prompt();
-                    }
-                });
-            }
+            toggle_prompt();
         }
         Command::Status => return Some(status_report()),
         Command::Eval(script) => return Some(evaluate_in_page(&script)),
@@ -437,6 +429,51 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
 fn reconnect_bridge() {
     if let Some(commands) = BRIDGE_COMMANDS.get() {
         let _ = commands.send_blocking(BridgeCommand::Retry);
+    }
+}
+
+/// 展开/收起快捷输入面板：有悬浮徽章时交给它，否则交给桌宠。
+fn toggle_prompt() {
+    let mut handled = false;
+    WIDGET.with(|slot| {
+        if let Some(widget) = slot.borrow().as_ref() {
+            widget.toggle_prompt();
+            handled = true;
+        }
+    });
+    if !handled {
+        PET.with(|slot| {
+            if let Some(pet) = slot.borrow().as_ref() {
+                pet.toggle_prompt();
+            }
+        });
+    }
+}
+
+/// 在桌面通知栏里放一个托盘图标；没有会话总线或 watcher 时静默跳过。
+fn install_tray(application: &gtk4::Application) {
+    if TRAY.with(|slot| slot.borrow().is_some()) {
+        return;
+    }
+    let hooks = tray::Hooks {
+        open_main: Rc::new({
+            let application = application.clone();
+            move || main_window(&application).show()
+        }),
+        toggle_prompt: Rc::new(toggle_prompt),
+        reconnect: Rc::new(reconnect_bridge),
+        quit: Rc::new({
+            let application = application.clone();
+            move || {
+                log::info!("tray: quit");
+                let application = application.clone();
+                glib::timeout_add_local_once(Duration::from_millis(50), move || application.quit());
+            }
+        }),
+    };
+    if let Some(tray) = tray::Tray::install(hooks) {
+        log::debug!("tray: registered as {}", tray.bus_name());
+        TRAY.with(|slot| *slot.borrow_mut() = Some(tray));
     }
 }
 

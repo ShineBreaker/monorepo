@@ -7,49 +7,230 @@
       const h = React.createElement;
       const { useState, useEffect, useCallback } = React;
 
-      const SECTION_TITLES = {
-        dsh: 'DSH 连接',
-        main_window: '主窗口',
-        widget: '悬浮窗',
-        pet: '桌宠',
+      const CSS_TEXT = `
+.dsh-glance-settings{
+  --glance-accent:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,#4176e6));
+  --glance-label:var(--dsw-alias-label-primary,inherit);
+  --glance-secondary:var(--dsw-alias-label-secondary,var(--dsw-alias-label-tertiary,#6b7280));
+  --glance-tertiary:var(--dsw-alias-label-tertiary,#6b7280);
+  --glance-card-bg:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2,transparent));
+  --glance-card-stroke:var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l4,rgba(127,127,127,.28)));
+  --glance-border:var(--dsw-alias-border-l2,rgba(127,127,127,.24));
+  --glance-field-border:var(--dsw-alias-border-l4,rgba(127,127,127,.4));
+  --glance-field-bg:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-1,transparent));
+  --glance-track:var(--dsw-alias-bg-layer-4,rgba(127,127,127,.24));
+  --glance-hover:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));
+  --glance-radius-card:var(--dsw-radius-xl,20px);
+  --glance-radius-md:var(--dsw-radius-md,12px);
+  --glance-radius-sm:var(--dsw-radius-sm,8px);
+  display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;padding:8px 0 24px;
+  color:var(--glance-label);font-size:13px;line-height:20px;
+}
+.dsh-glance-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dsh-glance-heading{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dsh-glance-title{margin:0;font-size:18px;line-height:28px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-path{color:var(--glance-tertiary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.dsh-glance-loading{padding:16px 0;color:var(--glance-tertiary)}
+.dsh-glance-group{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsh-glance-group-head{display:flex;align-items:center;gap:6px;min-height:22px}
+.dsh-glance-group-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:var(--glance-secondary)}
+.dsh-glance-group-title{margin:0;font-size:13px;line-height:22px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-group-hint{margin-left:4px;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
+.dsh-glance-row{padding:14px 0}
+.dsh-glance-row + .dsh-glance-row{border-top:0.5px solid var(--glance-border)}
+.dsh-glance-row-inline{display:flex;align-items:center;gap:14px;justify-content:space-between}
+.dsh-glance-row-copy{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.dsh-glance-label-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dsh-glance-label{font-size:13px;line-height:20px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-desc{margin:0;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-tag{flex:none;padding:0 6px;border-radius:999px;font-size:11px;line-height:17px;font-weight:400;color:var(--glance-tertiary);background:var(--glance-track)}
+.dsh-glance-tag.is-hot{color:var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 12%,transparent)}
+.dsh-glance-switch{position:relative;flex:0 0 auto;box-sizing:border-box;width:36px;height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3,rgba(127,127,127,.4));cursor:pointer;transition:background .15s ease}
+.dsh-glance-switch[aria-checked="true"]{background:var(--glance-accent)}
+.dsh-glance-switch:disabled{cursor:default;opacity:.5}
+.dsh-glance-switch:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 60%,transparent);outline-offset:2px}
+.dsh-glance-switch-thumb{display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform 120ms ease}
+.dsh-glance-switch[aria-checked="false"] .dsh-glance-switch-thumb{background:var(--dsw-alias-switch-thumb,var(--glance-card-bg))}
+.dsh-glance-switch[aria-checked="true"] .dsh-glance-switch-thumb{transform:translateX(16px)}
+.dsh-glance-preview{position:relative;height:92px;margin:2px 0 4px;border:0.5px solid var(--glance-border);border-radius:var(--glance-radius-md);overflow:hidden;background:linear-gradient(130deg,#21325c 0%,#4b3b7c 54%,#1f6873 100%);isolation:isolate}
+.dsh-glance-preview-orb{position:absolute;border-radius:50%;filter:saturate(1.1)}
+.dsh-glance-preview-orb.is-a{left:16px;top:12px;width:48px;height:48px;background:#ffb454}
+.dsh-glance-preview-orb.is-b{right:22px;bottom:8px;width:64px;height:64px;background:#ff6b8b}
+.dsh-glance-preview-orb.is-c{left:42%;bottom:-14px;width:86px;height:86px;background:#5ed6ff}
+.dsh-glance-preview-stripe{position:absolute;right:0;top:0;width:44%;height:38%;background:linear-gradient(115deg,rgba(255,255,255,.85),rgba(255,255,255,0) 72%);opacity:.85}
+.dsh-glance-preview-pane{position:absolute;inset:12px 16px;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;border:1px solid rgba(255,255,255,.42);border-radius:10px;background:rgba(255,255,255,.22);color:#fff;font-size:12px;line-height:16px;box-shadow:0 4px 16px rgba(0,0,0,.16)}
+.dsh-glance-preview-pane.is-off{background:rgba(20,24,34,.72);border-color:rgba(255,255,255,.22)}
+.dsh-glance-preview-title{font-size:12px;font-weight:600;line-height:16px}
+.dsh-glance-preview-bar{height:5px;border-radius:999px;background:rgba(255,255,255,.55)}
+.dsh-glance-preview-bar.is-short{width:58%}
+.dsh-glance-preview-caption{margin:0 0 14px;font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-slider{padding-top:14px;border-top:0.5px solid var(--glance-border)}
+.dsh-glance-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.dsh-glance-value{flex:none;font-size:13px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--glance-accent)}
+.dsh-glance-range{display:block;box-sizing:border-box;width:100%;height:18px;margin:8px 0 2px;padding:0;border:0;appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer;outline:none}
+.dsh-glance-range::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:linear-gradient(to right,var(--glance-accent) 0 var(--glance-fill,0%),var(--glance-track) var(--glance-fill,0%) 100%)}
+.dsh-glance-range::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;width:16px;height:16px;margin-top:-6px;border:2px solid var(--glance-accent);border-radius:50%;corner-shape:round;background:var(--glance-card-bg);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.dsh-glance-range::-moz-range-track{height:4px;border-radius:999px;background:var(--glance-track)}
+.dsh-glance-range::-moz-range-progress{height:4px;border-radius:999px;background:var(--glance-accent)}
+.dsh-glance-range::-moz-range-thumb{box-sizing:border-box;width:16px;height:16px;border:2px solid var(--glance-accent);border-radius:50%;background:var(--glance-card-bg)}
+.dsh-glance-range:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--glance-accent) 28%,transparent)}
+.dsh-glance-range:disabled{opacity:.45;cursor:default}
+.dsh-glance-ticks{display:flex;justify-content:space-between;gap:8px;font-size:11px;line-height:16px;color:var(--glance-tertiary);font-variant-numeric:tabular-nums}
+.dsh-glance-presets{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dsh-glance-chip{box-sizing:border-box;height:24px;padding:0 9px;border:0.5px solid var(--glance-field-border);border-radius:999px;corner-shape:round;background:transparent;color:var(--glance-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-glance-chip:hover:not(:disabled){background:var(--glance-hover);color:var(--glance-label)}
+.dsh-glance-chip.is-active{border-color:var(--glance-accent);color:var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 10%,transparent)}
+.dsh-glance-chip:disabled{opacity:.45;cursor:default}
+.dsh-glance-pets{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;padding:2px 0 4px}
+.dsh-glance-pet{box-sizing:border-box;display:flex;align-items:center;gap:10px;min-width:0;padding:9px 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
+.dsh-glance-pet:hover{background:var(--glance-hover)}
+.dsh-glance-pet.is-selected{border-color:var(--glance-accent);box-shadow:inset 0 0 0 1px var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 7%,var(--glance-field-bg))}
+.dsh-glance-pet:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-pet-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:50%;corner-shape:round;background:color-mix(in srgb,var(--glance-accent) 12%,transparent);color:var(--glance-accent)}
+.dsh-glance-pet-copy{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.dsh-glance-pet-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;font-weight:500}
+.dsh-glance-pet-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-pet-check{display:inline-flex;flex:none;color:var(--glance-accent);opacity:0}
+.dsh-glance-pet.is-selected .dsh-glance-pet-check{opacity:1}
+.dsh-glance-empty{margin:2px 0 6px;padding:10px 12px;border:0.5px dashed var(--glance-border);border-radius:var(--glance-radius-md);color:var(--glance-tertiary);font-size:12px;line-height:18px}
+.dsh-glance-detail-link{display:inline-flex;align-items:center;gap:5px;margin:4px 0 2px;padding:4px 0;border:0;background:none;color:var(--glance-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-glance-detail-link:hover{text-decoration:underline}
+.dsh-glance-detail-link:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px;border-radius:4px}
+.dsh-glance-flow{padding:2px 0 6px}
+.dsh-glance-flow-steps{display:flex;align-items:center;gap:10px}
+.dsh-glance-flow-node{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:18px;color:var(--glance-secondary)}
+.dsh-glance-flow-node.is-end{color:var(--glance-label)}
+.dsh-glance-flow-rail{position:relative;flex:1;height:6px;min-width:24px;border-radius:999px;background:var(--glance-track);overflow:hidden}
+.dsh-glance-flow-rail-fill{position:absolute;inset:0;border-radius:999px;background:linear-gradient(90deg,var(--glance-accent),color-mix(in srgb,var(--glance-accent) 45%,transparent));opacity:1;transition:opacity .15s ease}
+.dsh-glance-flow.is-off .dsh-glance-flow-rail-fill{opacity:.25}
+.dsh-glance-flow-caption{margin-top:7px;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-attribution{margin-top:2px;padding:10px 0 12px;border-top:0.5px solid var(--glance-border);font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-link{color:var(--glance-accent);text-decoration:none}
+.dsh-glance-link:hover{text-decoration:underline}
+.dsh-glance-advanced{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsh-glance-advanced-toggle{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-md);background:var(--glance-card-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
+.dsh-glance-advanced-toggle:hover{background:var(--glance-hover)}
+.dsh-glance-advanced-toggle:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-advanced-chevron{display:inline-flex;flex:none;color:var(--glance-tertiary);transition:transform 120ms ease}
+.dsh-glance-advanced-toggle[aria-expanded="true"] .dsh-glance-advanced-chevron{transform:rotate(90deg)}
+.dsh-glance-advanced-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.dsh-glance-advanced-title{font-size:13px;line-height:20px;font-weight:500}
+.dsh-glance-advanced-sub{font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-advanced-count{flex:none;font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-advanced-body{display:flex;flex-direction:column;gap:18px;padding:2px 0 2px}
+.dsh-glance-adv-group{display:flex;flex-direction:column;gap:7px;min-width:0}
+.dsh-glance-adv-title{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--glance-secondary)}
+.dsh-glance-adv-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
+.dsh-glance-field{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px 0}
+.dsh-glance-field + .dsh-glance-field{border-top:0.5px solid var(--glance-border)}
+.dsh-glance-field-head{display:flex;align-items:center;gap:8px;min-width:0}
+.dsh-glance-field-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.dsh-glance-field-head-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dsh-glance-field-label{font-size:13px;line-height:20px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-key{font-size:11px;line-height:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:400;color:var(--glance-tertiary)}
+.dsh-glance-field-note{margin:0;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-input{box-sizing:border-box;width:100%;max-width:420px;height:34px;padding:0 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;outline:none}
+.dsh-glance-input.is-short{max-width:160px}
+.dsh-glance-input:focus{border-color:var(--glance-accent)}
+.dsh-glance-input:disabled{color:var(--glance-tertiary);opacity:.7;cursor:default}
+.dsh-glance-select{box-sizing:border-box;width:100%;max-width:240px;height:34px;padding:0 28px 0 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;outline:none;appearance:none;-webkit-appearance:none;cursor:pointer}
+.dsh-glance-select:focus{border-color:var(--glance-accent)}
+.dsh-glance-select:disabled{opacity:.6;cursor:default}
+.dsh-glance-field-slider{padding-top:2px}
+.dsh-glance-field-slider .dsh-glance-slider{padding-top:0;border-top:0}
+.dsh-glance-field-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dsh-glance-field-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
+.dsh-glance-note{font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-alert{display:flex;flex-direction:column;gap:4px;padding:9px 11px;border:0.5px solid transparent;border-radius:var(--glance-radius-md);font-size:12px;line-height:18px}
+.dsh-glance-alert.is-error{border-color:var(--dsw-alias-state-error-primary,#dc2626);color:var(--dsw-alias-state-error-primary,#dc2626);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 7%,transparent)}
+.dsh-glance-actions{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0 4px;background:var(--dsw-alias-bg-layer-2,var(--glance-card-bg))}
+.dsh-glance-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 14px;border:0.5px solid transparent;border-radius:var(--glance-radius-md);background:transparent;color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
+.dsh-glance-btn:hover:not(:disabled){background:var(--glance-hover)}
+.dsh-glance-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-btn:disabled{opacity:.4;cursor:default}
+.dsh-glance-btn.is-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--glance-label));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-layer-3,#fff))}
+.dsh-glance-btn.is-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--glance-label));filter:brightness(1.04)}
+.dsh-glance-btn.is-outline{border-color:var(--glance-field-border);box-shadow:inset 0 0 0 0.5px var(--glance-field-border)}
+.dsh-glance-saved{font-size:12px;line-height:18px;color:var(--dsw-alias-state-success-primary,var(--glance-accent))}
+.dsh-glance-save-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
+@media (max-width:520px){
+  .dsh-glance-row-inline{align-items:flex-start}
+  .dsh-glance-pets{grid-template-columns:minmax(0,1fr)}
+  .dsh-glance-advanced-toggle{align-items:flex-start}
+}
+`;
+
+      const VISIBLE_KEYS = [
+        'main_window.blur',
+        'main_window.blur_radius',
+        'pet.enabled',
+        'pet.selected',
+        'main_window.idle_destroy_enabled',
+        'main_window.idle_destroy_secs',
+        'widget.enabled',
+      ];
+
+      const ADVANCED_GROUPS = [
+        {
+          id: 'main_window',
+          title: '主窗口',
+          keys: [
+            'main_window.width',
+            'main_window.height',
+            'main_window.opacity',
+            'main_window.inject_transparent_css',
+            'main_window.open_on_startup',
+          ],
+        },
+        {
+          id: 'widget',
+          title: '悬浮窗',
+          keys: [
+            'widget.layer',
+            'widget.size',
+            'widget.opacity',
+            'widget.long_press_ms',
+            'widget.pos_x',
+            'widget.pos_y',
+            'widget.icon_path',
+            'widget.done_toast_secs',
+          ],
+        },
+        {
+          id: 'pet',
+          title: '桌宠',
+          keys: ['pet.assets_dir', 'pet.layer'],
+        },
+        {
+          id: 'dsh',
+          title: 'DSH 连接',
+          keys: ['dsh.url', 'dsh.home', 'dsh.retry_max_attempts', 'dsh.retry_step_secs'],
+        },
+      ];
+
+      const SLIDER_FIELDS = {
+        'main_window.opacity': { step: 0.01, format: value => `${Math.round(value * 100)}%` },
+        'widget.size': { step: 1, format: value => `${value} px` },
+        'widget.opacity': { step: 0.01, format: value => `${Math.round(value * 100)}%` },
+        'widget.long_press_ms': { step: 10, format: value => `${value} ms` },
+        'widget.done_toast_secs': { step: 1, format: value => `${value} 秒` },
       };
 
-      const CSS_TEXT = `
-.dsh-glance-settings{display:flex;flex-direction:column;gap:16px;max-width:720px;color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:20px}
-.dsh-glance-header{display:flex;flex-direction:column;gap:4px}
-.dsh-glance-title{margin:0;font-size:16px;font-weight:600;line-height:24px}
-.dsh-glance-path{color:var(--dsw-alias-label-tertiary,#6b7280);font-size:12px;line-height:18px;overflow-wrap:anywhere}
-.dsh-glance-loading{padding:12px 0;color:var(--dsw-alias-label-tertiary,#6b7280)}
-.dsh-glance-section{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));border-radius:12px;background:var(--dsw-alias-settings-card-fill,transparent)}
-.dsh-glance-section-title{margin:0;font-size:14px;font-weight:600;line-height:20px}
-.dsh-glance-field{display:flex;flex-direction:column;gap:4px;min-width:0}
-.dsh-glance-field-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
-.dsh-glance-label{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,var(--dsw-alias-label-primary,inherit));cursor:pointer}
-.dsh-glance-key{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,#6b7280);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:400}
-.dsh-glance-badge{margin-left:auto;flex:none;padding:1px 6px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));border-radius:999px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,#6b7280)}
-.dsh-glance-badge.is-hot{color:var(--dsw-alias-state-business-primary,#4176e6);border-color:var(--dsw-alias-state-business-primary,#4176e6)}
-.dsh-glance-input{box-sizing:border-box;width:100%;max-width:360px;min-height:28px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:8px;background:var(--dsw-alias-bg-layer-1,transparent);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:13px;line-height:20px;outline:none}
-.dsh-glance-input:focus{border-color:var(--dsw-alias-state-business-primary,#4176e6)}
-.dsh-glance-input:disabled{color:var(--dsw-alias-label-tertiary,#6b7280);cursor:default;opacity:.75}
-.dsh-glance-check{display:inline-flex;align-items:center;gap:6px;min-height:28px;font-size:13px;color:var(--dsw-alias-label-primary,inherit);cursor:pointer}
-.dsh-glance-check input{width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-state-business-primary,#4176e6);cursor:pointer}
-.dsh-glance-check input:disabled{cursor:default}
-.dsh-glance-note{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,#6b7280)}
-.dsh-glance-field-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
-.dsh-glance-alert{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid transparent;border-radius:8px;font-size:12px;line-height:18px}
-.dsh-glance-alert.is-error{border-color:var(--dsw-alias-state-error-primary,#dc2626);color:var(--dsw-alias-state-error-primary,#dc2626);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 8%,transparent)}
-.dsh-glance-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dsh-glance-btn{box-sizing:border-box;min-height:30px;padding:4px 14px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
-.dsh-glance-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}
-.dsh-glance-btn:disabled{opacity:.5;cursor:default}
-.dsh-glance-btn.is-primary{border-color:var(--dsw-alias-button-info-fill,#2b6fe3);background:var(--dsw-alias-button-info-fill,#2b6fe3);color:var(--dsw-alias-label-on-color,#fff)}
-.dsh-glance-btn.is-primary:hover:not(:disabled){filter:brightness(1.05)}
-.dsh-glance-saved{font-size:12px;line-height:18px;color:var(--dsw-alias-state-business-primary,#4176e6)}
-.dsh-glance-save-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
-.dsh-glance-attribution{margin-top:4px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary,#6b7280)}
-.dsh-glance-link{color:var(--dsw-alias-state-business-primary,#4176e6);text-decoration:none}
-.dsh-glance-link:hover{text-decoration:underline}
-`;
+      const BLUR_PRESETS = [
+        { label: '轻', value: 8 },
+        { label: '标准', value: 20 },
+        { label: '强', value: 48 },
+        { label: '极强', value: 96 },
+      ];
+
+      const TIME_PRESETS = [
+        { label: '1 分钟', value: 60 },
+        { label: '5 分钟', value: 300 },
+        { label: '10 分钟', value: 600 },
+        { label: '30 分钟', value: 1800 },
+        { label: '1 小时', value: 3600 },
+      ];
 
       function ensureStyle() {
         if (typeof document === 'undefined' || !document.head) return;
@@ -80,22 +261,6 @@
         return entry.key.startsWith(prefix) ? entry.key.slice(prefix.length) : entry.key;
       }
 
-      function groupSchema(entries) {
-        const groups = [];
-        const bySection = new Map();
-        for (const entry of entries) {
-          if (!entry || typeof entry.key !== 'string' || typeof entry.section !== 'string') continue;
-          let group = bySection.get(entry.section);
-          if (!group) {
-            group = { section: entry.section, entries: [] };
-            bySection.set(entry.section, group);
-            groups.push(group);
-          }
-          group.entries.push(entry);
-        }
-        return groups;
-      }
-
       function prepareConfigForSubmit(config, schema) {
         const result = {};
         for (const entry of schema) {
@@ -117,58 +282,305 @@
         return new URL('api/dsh-glance/config', document.baseURI).toString();
       }
 
-      function Field(props) {
+      function formatDuration(seconds) {
+        const total = Math.max(1, Math.min(86400, Math.round(Number(seconds) || 1)));
+        if (total < 60) return `${total} 秒`;
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const rest = total % 60;
+        const parts = [];
+        if (hours > 0) parts.push(`${hours} 小时`);
+        if (minutes > 0) parts.push(`${minutes} 分钟`);
+        if (rest > 0 && hours === 0) parts.push(`${rest} 秒`);
+        return parts.join(' ') || `${total} 秒`;
+      }
+
+      function secondsToSlider(seconds) {
+        const clamped = Math.max(1, Math.min(86400, Number(seconds) || 1));
+        return Math.round((Math.log(clamped) / Math.log(86400)) * 100);
+      }
+
+      function sliderToSeconds(value) {
+        const ratio = Math.max(0, Math.min(100, Number(value) || 0)) / 100;
+        return Math.max(1, Math.min(86400, Math.round(Math.exp(Math.log(86400) * ratio))));
+      }
+
+      function Icon(props) {
+        const name = props.name;
+        const size = props.size || 16;
+        const common = {
+          width: size,
+          height: size,
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        };
+        if (name === 'blur') {
+          return h(
+            'svg',
+            common,
+            h('path', { d: 'M8 1.8C5.5 5 3.5 7.2 3.5 9.4a4.5 4.5 0 0 0 9 0C12.5 7.2 10.5 5 8 1.8Z' }),
+            h('path', { d: 'M6.2 10.1a1.9 1.9 0 0 0 1.8 1.5' }),
+          );
+        }
+        if (name === 'pet') {
+          return h(
+            'svg',
+            common,
+            h('circle', { cx: 5.2, cy: 5.2, r: 1.3 }),
+            h('circle', { cx: 10.8, cy: 5.2, r: 1.3 }),
+            h('circle', { cx: 2.9, cy: 8.7, r: 1.1 }),
+            h('circle', { cx: 13.1, cy: 8.7, r: 1.1 }),
+            h('path', { d: 'M8 8.2c-2.2 0-3.8 1.7-3.8 3.2 0 1 .9 1.7 2.1 1.7.8 0 1.2-.3 1.7-.3s.9.3 1.7.3c1.2 0 2.1-.7 2.1-1.7 0-1.5-1.6-3.2-3.8-3.2Z' }),
+          );
+        }
+        if (name === 'light') {
+          return h(
+            'svg',
+            common,
+            h('path', { d: 'M12.8 10.2A5.5 5.5 0 0 1 5.8 3.2a5.5 5.5 0 1 0 7 7Z' }),
+            h('path', { d: 'M11.4 3.1v2.2M10.3 4.2h2.2' }),
+          );
+        }
+        if (name === 'widget') {
+          return h(
+            'svg',
+            common,
+            h('circle', { cx: 8, cy: 8, r: 5.6 }),
+            h('circle', { cx: 8, cy: 8, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+          );
+        }
+        if (name === 'check') {
+          return h('svg', { ...common, width: 14, height: 14 }, h('path', { d: 'M3.2 8.4 6.4 11.4 12.8 4.8' }));
+        }
+        if (name === 'chevron') {
+          return h('svg', { ...common, width: 14, height: 14 }, h('path', { d: 'M6 3.2 10.8 8 6 12.8' }));
+        }
+        if (name === 'sliders') {
+          return h(
+            'svg',
+            common,
+            h('path', { d: 'M2.2 4.8h6.2M11.4 4.8h2.4M2.2 11.2h2.4M7.6 11.2h6.2' }),
+            h('circle', { cx: 10, cy: 4.8, r: 1.4 }),
+            h('circle', { cx: 6, cy: 11.2, r: 1.4 }),
+          );
+        }
+        if (name === 'arrow') {
+          return h('svg', { ...common, width: 13, height: 13 }, h('path', { d: 'M3 8h9.5M9 4.5 12.5 8 9 11.5' }));
+        }
+        return null;
+      }
+
+      function StatusTag(props) {
+        const text = props.readOnly ? '只读' : props.hot ? '立即生效' : '重启生效';
+        return h(
+          'span',
+          { className: `dsh-glance-tag${props.hot && !props.readOnly ? ' is-hot' : ''}`, title: text },
+          text,
+        );
+      }
+
+      function Switch(props) {
+        return h(
+          'button',
+          {
+            type: 'button',
+            role: 'switch',
+            'aria-checked': props.checked === true,
+            'aria-label': props.label,
+            'data-glance-switch': props.name || undefined,
+            disabled: props.disabled === true,
+            className: 'dsh-glance-switch',
+            onClick: () => props.onChange(!(props.checked === true)),
+          },
+          h('span', { className: 'dsh-glance-switch-thumb' }),
+        );
+      }
+
+      function FieldErrors(props) {
+        if (!props.errors || props.errors.length === 0) return null;
+        return h(
+          'div',
+          { className: 'dsh-glance-field-error' },
+          props.errors.map((error, index) =>
+            h('div', { key: index }, error && error.message ? error.message : String(error)),
+          ),
+        );
+      }
+
+      function RangeField(props) {
+        const min = Number.isFinite(Number(props.min)) ? Number(props.min) : 0;
+        const max = Number.isFinite(Number(props.max)) ? Number(props.max) : 100;
+        const value = Number.isFinite(Number(props.value)) ? Number(props.value) : min;
+        const percent = max === min ? 0 : Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+        const labelId = `${props.id}-label`;
+        const display = typeof props.display === 'string' ? props.display : String(value);
+        return h(
+          'div',
+          { className: `dsh-glance-slider${props.embedded ? ' is-embedded' : ''}` },
+          h(
+            'div',
+            { className: 'dsh-glance-slider-head' },
+            h(
+              'div',
+              { className: 'dsh-glance-label-line' },
+              h('label', { id: labelId, className: 'dsh-glance-label', htmlFor: props.id }, props.label),
+              props.badge ? h(StatusTag, { hot: props.badge.hot, readOnly: props.badge.readOnly }) : null,
+            ),
+            h('output', { className: 'dsh-glance-value', htmlFor: props.id }, display),
+          ),
+          h('input', {
+            id: props.id,
+            className: 'dsh-glance-range',
+            type: 'range',
+            min,
+            max,
+            step: props.step === undefined ? 1 : props.step,
+            value,
+            disabled: props.disabled === true,
+            style: { '--glance-fill': `${percent}%` },
+            'aria-valuetext': props.ariaValueText || display,
+            onChange: event => props.onChange(Number(event.target.value)),
+          }),
+          props.ticks && props.ticks.length > 0
+            ? h(
+                'div',
+                { className: 'dsh-glance-ticks', 'aria-hidden': 'true' },
+                props.ticks.map((tick, index) => h('span', { key: index }, tick)),
+              )
+            : null,
+          props.presets && props.presets.length > 0
+            ? h(
+                'div',
+                { className: 'dsh-glance-presets' },
+                props.presets.map(preset =>
+                  h(
+                    'button',
+                    {
+                      key: preset.label,
+                      type: 'button',
+                      className: `dsh-glance-chip${preset.active ? ' is-active' : ''}`,
+                      disabled: props.disabled === true,
+                      onClick: preset.onClick,
+                    },
+                    preset.label,
+                  ),
+                ),
+              )
+            : null,
+          props.note ? h('div', { className: 'dsh-glance-note' }, props.note) : null,
+          h(FieldErrors, { errors: props.errors }),
+        );
+      }
+
+      function AdvancedField(props) {
         const entry = props.entry;
-        const value = props.value;
         const readOnly = entry.readOnly === true;
-        const inputId = `dsh-glance-${entry.key.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
-        const displayValue = value === undefined || value === null ? '' : String(value);
-        let control;
+        const inputId = `dsh-glance-${entry.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+        const value = props.value;
+        const commonHead = h(
+          'div',
+          { className: 'dsh-glance-field-head-top' },
+          h('label', { className: 'dsh-glance-field-label', htmlFor: inputId }, entry.label),
+          h(StatusTag, { hot: entry.hot === true, readOnly }),
+          h('code', { className: 'dsh-glance-key' }, entry.key),
+        );
 
         if (entry.kind === 'bool') {
-          control = h(
-            'label',
-            { className: 'dsh-glance-check', htmlFor: inputId },
-            h('input', {
-              id: inputId,
-              type: 'checkbox',
+          return h(
+            'div',
+            { className: 'dsh-glance-field dsh-glance-row-inline' },
+            h(
+              'div',
+              { className: 'dsh-glance-field-copy' },
+              commonHead,
+              entry.note ? h('div', { className: 'dsh-glance-field-note' }, entry.note) : null,
+              h(FieldErrors, { errors: props.errors }),
+            ),
+            h(Switch, {
               checked: value === true,
               disabled: readOnly,
-              onChange: event => props.onChange(entry, event.target.checked),
+              label: entry.label,
+              name: entry.key,
+              onChange: next => props.onChange(entry, next),
             }),
-            h('span', {}, value === true ? '已开启' : '已关闭'),
           );
-        } else if (entry.kind === 'enum') {
+        }
+
+        let control;
+        const sliderMeta = SLIDER_FIELDS[entry.key];
+        if (sliderMeta) {
+          const min = entry.min === undefined ? 0 : entry.min;
+          const max = entry.max === undefined ? 100 : entry.max;
+          const numeric = Number.isFinite(Number(value)) ? Number(value) : min;
+          const display = sliderMeta.format(numeric);
+          control = h(RangeField, {
+            id: inputId,
+            label: entry.label,
+            badge: { hot: entry.hot === true, readOnly },
+            value: numeric,
+            min,
+            max,
+            step: sliderMeta.step,
+            display,
+            disabled: readOnly,
+            note: entry.note,
+            errors: props.errors,
+            onChange: next => props.onChange(entry, next),
+          });
+          return h('div', { className: 'dsh-glance-field dsh-glance-field-slider' }, control);
+        }
+
+        if (entry.kind === 'enum') {
           const options = Array.isArray(entry.options) ? entry.options : [];
+          const optionLabel = option => {
+            if (entry.key === 'widget.layer' || entry.key === 'pet.layer') {
+              if (option === 'overlay') return '覆盖层（覆盖全屏应用）';
+              if (option === 'top') return '顶层（普通窗口之上）';
+            }
+            return option;
+          };
           control = h(
             'select',
             {
               id: inputId,
-              className: 'dsh-glance-input',
-              value: displayValue,
+              className: 'dsh-glance-select',
+              value: value === undefined || value === null ? '' : String(value),
               disabled: readOnly,
               onChange: event => props.onChange(entry, event.target.value),
             },
-            options.map(option => h('option', { key: option, value: option }, option)),
+            options.map(option => h('option', { key: option, value: option }, optionLabel(option))),
           );
         } else if (entry.kind === 'int' || entry.kind === 'float') {
+          const step = entry.kind === 'float' ? 'any' : 1;
           control = h('input', {
             id: inputId,
-            className: 'dsh-glance-input',
+            className: 'dsh-glance-input is-short',
             type: 'number',
-            value: displayValue,
+            value: value === undefined || value === null ? '' : String(value),
             min: entry.min,
             max: entry.max,
-            step: entry.kind === 'float' ? 'any' : 1,
+            step,
             disabled: readOnly,
             onChange: event => props.onChange(entry, event.target.value),
           });
         } else {
+          const placeholder =
+            entry.key === 'pet.assets_dir'
+              ? '留空自动查找 dsh-pet 素材'
+              : entry.key === 'widget.icon_path'
+                ? '留空使用默认徽章'
+                : undefined;
           control = h('input', {
             id: inputId,
             className: 'dsh-glance-input',
             type: 'text',
-            value: displayValue,
+            value: value === undefined || value === null ? '' : String(value),
+            placeholder,
             disabled: readOnly,
             onChange: event => props.onChange(entry, event.target.value),
           });
@@ -181,23 +593,33 @@
             'div',
             { className: 'dsh-glance-field-head' },
             h(
-              'label',
-              { className: 'dsh-glance-label', htmlFor: inputId },
-              entry.label,
-              ' ',
-              h('code', { className: 'dsh-glance-key' }, entry.key),
-            ),
-            h(
-              'span',
-              { className: `dsh-glance-badge${entry.hot ? ' is-hot' : ''}` },
-              entry.hot ? '立即生效' : '重启后生效',
+              'div',
+              { className: 'dsh-glance-field-copy' },
+              commonHead,
+              entry.note ? h('div', { className: 'dsh-glance-field-note' }, entry.note) : null,
             ),
           ),
           control,
-          entry.note ? h('div', { className: 'dsh-glance-note' }, entry.note) : null,
-          props.errors.map((error, index) =>
-            h('div', { key: index, className: 'dsh-glance-field-error' }, error.message),
+          h(FieldErrors, { errors: props.errors }),
+        );
+      }
+
+      function PetAttribution() {
+        return h(
+          'div',
+          { className: 'dsh-glance-attribution' },
+          '桌宠形象与动画素材来自 dsh-pet v0.4.14（',
+          h(
+            'a',
+            {
+              className: 'dsh-glance-link',
+              href: 'https://github.com/PC2005-cloud/dsh-pet',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            'https://github.com/PC2005-cloud/dsh-pet',
           ),
+          '）：代码 MIT 许可，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权。本程序仅只读使用用户本机已安装的 dsh-pet 素材，素材未随本程序分发。',
         );
       }
 
@@ -207,9 +629,11 @@
         const [config, setConfig] = useState(null);
         const [schema, setSchema] = useState([]);
         const [configPath, setConfigPath] = useState('');
+        const [pets, setPets] = useState([]);
         const [errors, setErrors] = useState([]);
         const [notice, setNotice] = useState(null);
         const [saving, setSaving] = useState(false);
+        const [advancedOpen, setAdvancedOpen] = useState(false);
 
         useEffect(() => {
           ensureStyle();
@@ -232,6 +656,7 @@
             setConfig(data.config);
             setSchema(Array.isArray(data.schema) ? data.schema : []);
             setConfigPath(typeof data.path === 'string' ? data.path : '');
+            setPets(Array.isArray(data.pets) ? data.pets : []);
             setPhase('ready');
           } catch (error) {
             setLoadError(error && error.message ? error.message : String(error));
@@ -300,10 +725,14 @@
         const header = h(
           'div',
           { className: 'dsh-glance-header' },
-          h('h2', { className: 'dsh-glance-title' }, 'dsh-glance 设置'),
-          configPath
-            ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
-            : null,
+          h(
+            'div',
+            { className: 'dsh-glance-heading' },
+            h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
+            configPath
+              ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
+              : null,
+          ),
         );
 
         if (phase === 'loading') {
@@ -331,21 +760,31 @@
               { className: 'dsh-glance-actions' },
               h(
                 'button',
-                {
-                  type: 'button',
-                  className: 'dsh-glance-btn is-primary',
-                  onClick: load,
-                },
+                { type: 'button', className: 'dsh-glance-btn is-primary', onClick: load },
                 '重试',
               ),
             ),
           );
         }
 
-        const groups = groupSchema(schema);
-        const knownKeys = new Set(schema.map(entry => entry.key));
+        const entries = Array.isArray(schema) ? schema : [];
+        const entriesByKey = new Map();
+        for (const entry of entries) {
+          if (entry && typeof entry.key === 'string') entriesByKey.set(entry.key, entry);
+        }
+        const valueOf = key => {
+          const entry = entriesByKey.get(key);
+          if (!entry || !config) return undefined;
+          const name = keyName(entry);
+          return config[entry.section] ? config[entry.section][name] : undefined;
+        };
+        const setValue = (key, value) => {
+          const entry = entriesByKey.get(key);
+          if (entry) updateField(entry, value);
+        };
         const errorsByField = new Map();
         const topErrors = [];
+        const knownKeys = new Set(entries.map(entry => entry.key));
         for (const error of errors) {
           if (!error || typeof error.message !== 'string') continue;
           if (typeof error.field === 'string' && knownKeys.has(error.field)) {
@@ -355,6 +794,107 @@
             topErrors.push(error);
           }
         }
+
+        const visibleSet = new Set(VISIBLE_KEYS);
+        const covered = new Set(VISIBLE_KEYS);
+        for (const group of ADVANCED_GROUPS) for (const key of group.keys) covered.add(key);
+        const extraEntries = entries.filter(entry => entry && !covered.has(entry.key));
+        const advancedGroups = extraEntries.length > 0
+          ? [
+              ...ADVANCED_GROUPS,
+              {
+                id: 'other',
+                title: '其他',
+                entries: extraEntries,
+              },
+            ]
+          : ADVANCED_GROUPS;
+        const advancedCount = entries.filter(entry => entry && !visibleSet.has(entry.key)).length;
+
+        const revealAdvanced = (sectionId) => {
+          setAdvancedOpen(true);
+          if (typeof window !== 'undefined' && window.setTimeout) {
+            window.setTimeout(() => {
+              const target =
+                (typeof document !== 'undefined' && document.getElementById(sectionId)) ||
+                (typeof document !== 'undefined' && document.getElementById('dsh-glance-advanced'));
+              if (target && target.scrollIntoView) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }, 30);
+          }
+        };
+
+        const blurEntry = entriesByKey.get('main_window.blur');
+        const radiusEntry = entriesByKey.get('main_window.blur_radius');
+        const blurOn = valueOf('main_window.blur') === true;
+        const blurRadius = Number.isFinite(Number(valueOf('main_window.blur_radius')))
+          ? Number(valueOf('main_window.blur_radius'))
+          : 20;
+        const previewBlur = blurOn ? Math.min(blurRadius, 48) * 0.7 : 0;
+
+        const petEnabledEntry = entriesByKey.get('pet.enabled');
+        const petSelectedEntry = entriesByKey.get('pet.selected');
+        const petEnabled = valueOf('pet.enabled') === true;
+        const selectedPet = typeof valueOf('pet.selected') === 'string' ? valueOf('pet.selected') : '';
+        const petChoices = [];
+        if (pets.length > 0) {
+          petChoices.push({
+            id: '',
+            name: '全部桌宠',
+            meta: '按 dsh-pet 配置显示',
+            all: true,
+          });
+          for (const pet of pets) {
+            if (!pet || typeof pet.id !== 'string' || pet.id === '') continue;
+            petChoices.push({
+              id: pet.id,
+              name: typeof pet.name === 'string' && pet.name.trim() ? pet.name : pet.id,
+              meta: `${pet.id} · ${pet.source && pet.source !== 'main' ? `扩展包 ${pet.source}` : '主配置'}`,
+            });
+          }
+        }
+        if (selectedPet && !petChoices.some(choice => choice.id === selectedPet)) {
+          petChoices.push({
+            id: selectedPet,
+            name: selectedPet,
+            meta: '当前配置（未发现该桌宠）',
+          });
+        }
+
+        const idleEntry = entriesByKey.get('main_window.idle_destroy_enabled');
+        const idleSecsEntry = entriesByKey.get('main_window.idle_destroy_secs');
+        const idleOn = valueOf('main_window.idle_destroy_enabled') === true;
+        const idleSecsValue = Number(valueOf('main_window.idle_destroy_secs'));
+        const idleSecs = Number.isFinite(idleSecsValue) && idleSecsValue >= 1 ? idleSecsValue : 600;
+
+        const widgetEnabledEntry = entriesByKey.get('widget.enabled');
+        const widgetEnabled = valueOf('widget.enabled') === true;
+
+        const renderSwitchRow = (opts) =>
+          h(
+            'div',
+            { className: 'dsh-glance-row dsh-glance-row-inline' },
+            h(
+              'div',
+              { className: 'dsh-glance-row-copy' },
+              h(
+                'div',
+                { className: 'dsh-glance-label-line' },
+                h('span', { className: 'dsh-glance-label' }, opts.label),
+                opts.tag !== false ? h(StatusTag, { hot: opts.hot === true, readOnly: opts.readOnly === true }) : null,
+              ),
+              opts.description ? h('div', { className: 'dsh-glance-desc' }, opts.description) : null,
+              h(FieldErrors, { errors: opts.errors || [] }),
+            ),
+            h(Switch, {
+              checked: opts.checked === true,
+              disabled: opts.disabled === true,
+              label: opts.label,
+              name: opts.name,
+              onChange: opts.onChange,
+            }),
+          );
 
         return h(
           'div',
@@ -368,47 +908,353 @@
                 topErrors.map((error, index) => h('div', { key: index }, error.message)),
               )
             : null,
-          groups.map(group =>
+
+          h(
+            'section',
+            { className: 'dsh-glance-group', 'data-glance-section': 'blur' },
             h(
-              'section',
-              { key: group.section, className: 'dsh-glance-section' },
+              'div',
+              { className: 'dsh-glance-group-head' },
+              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'blur' })),
+              h('h3', { className: 'dsh-glance-group-title' }, '背景模糊'),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-card' },
+              blurEntry
+                ? renderSwitchRow({
+                    label: '开启背景模糊',
+                    description: '主窗口背后透出桌面磨砂效果；关闭后主窗口完全实体化。',
+                    checked: blurOn,
+                    disabled: blurEntry.readOnly === true,
+                    hot: false,
+                    name: 'main_window.blur',
+                    errors: errorsByField.get('main_window.blur') || [],
+                    onChange: next => setValue('main_window.blur', next),
+                  })
+                : null,
               h(
-                'h3',
-                { className: 'dsh-glance-section-title' },
-                SECTION_TITLES[group.section] || group.section,
+                'div',
+                { className: 'dsh-glance-row' },
+                h(
+                  'div',
+                  { className: `dsh-glance-preview${blurOn ? '' : ' is-off'}` },
+                  h('span', { className: 'dsh-glance-preview-orb is-a' }),
+                  h('span', { className: 'dsh-glance-preview-orb is-b' }),
+                  h('span', { className: 'dsh-glance-preview-orb is-c' }),
+                  h('span', { className: 'dsh-glance-preview-stripe' }),
+                  h(
+                    'div',
+                    {
+                      className: `dsh-glance-preview-pane${blurOn ? '' : ' is-off'}`,
+                      style: {
+                        backdropFilter: `blur(${previewBlur}px)`,
+                        WebkitBackdropFilter: `blur(${previewBlur}px)`,
+                      },
+                    },
+                    h('span', { className: 'dsh-glance-preview-title' }, blurOn ? `磨砂预览 · ${blurRadius} px` : '背景模糊已关闭'),
+                    h('span', { className: 'dsh-glance-preview-bar' }),
+                    h('span', { className: 'dsh-glance-preview-bar is-short' }),
+                  ),
+                ),
+                h('div', { className: 'dsh-glance-preview-caption' }, '示意预览：开启后主窗口的实际模糊程度由下方滑杆控制。'),
               ),
-              group.entries.map(entry => {
-                const name = keyName(entry);
-                const value =
-                  config && config[entry.section] ? config[entry.section][name] : undefined;
-                return h(Field, {
-                  key: entry.key,
-                  entry,
-                  value,
-                  errors: errorsByField.get(entry.key) || [],
-                  onChange: updateField,
-                });
-              }),
-              group.section === 'pet'
+              radiusEntry
                 ? h(
                     'div',
-                    { className: 'dsh-glance-attribution' },
-                    '桌宠形象与动画素材来自 dsh-pet v0.4.14（',
-                    h(
-                      'a',
-                      {
-                        className: 'dsh-glance-link',
-                        href: 'https://github.com/PC2005-cloud/dsh-pet',
-                        target: '_blank',
-                        rel: 'noopener noreferrer',
-                      },
-                      'https://github.com/PC2005-cloud/dsh-pet',
-                    ),
-                    '）：代码 MIT 许可，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权。本程序仅只读使用用户本机已安装的 dsh-pet 素材，素材未随本程序分发。',
+                    { className: 'dsh-glance-row' },
+                    h(RangeField, {
+                      id: 'dsh-glance-main_window-blur_radius',
+                      label: '模糊程度',
+                      badge: { hot: radiusEntry.hot === true },
+                      value: blurRadius,
+                      min: radiusEntry.min === undefined ? 0 : radiusEntry.min,
+                      max: radiusEntry.max === undefined ? 128 : radiusEntry.max,
+                      step: 1,
+                      display: `${blurRadius} px`,
+                      ticks: ['0', '32', '64', '96', '128'],
+                      disabled: radiusEntry.readOnly === true,
+                      presets: BLUR_PRESETS.map(preset => ({
+                        label: `${preset.label} ${preset.value}px`,
+                        active: blurRadius === preset.value,
+                        onClick: () => setValue('main_window.blur_radius', preset.value),
+                      })),
+                      note: '拖动后立即生效（需主窗口处于开启背景模糊状态）。',
+                      errors: errorsByField.get('main_window.blur_radius') || [],
+                      onChange: next => setValue('main_window.blur_radius', Math.round(next)),
+                    }),
                   )
                 : null,
             ),
           ),
+
+          h(
+            'section',
+            { className: 'dsh-glance-group', 'data-glance-section': 'pet' },
+            h(
+              'div',
+              { className: 'dsh-glance-group-head' },
+              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'pet' })),
+              h('h3', { className: 'dsh-glance-group-title' }, '桌宠'),
+              h('span', { className: 'dsh-glance-group-hint' }, '来自本机 dsh-pet 素材'),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-card' },
+              petEnabledEntry
+                ? renderSwitchRow({
+                    label: '显示桌宠',
+                    description: '启用后显示原生桌宠；素材不可用或关闭时由悬浮窗接替。',
+                    checked: petEnabled,
+                    disabled: petEnabledEntry.readOnly === true,
+                    hot: false,
+                    name: 'pet.enabled',
+                    errors: errorsByField.get('pet.enabled') || [],
+                    onChange: next => setValue('pet.enabled', next),
+                  })
+                : null,
+              petSelectedEntry
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-row', 'data-glance-pet-picker': '' },
+                    h(
+                      'div',
+                      { className: 'dsh-glance-label-line', style: { marginBottom: '8px' } },
+                      h('span', { className: 'dsh-glance-label' }, '选择桌宠'),
+                      h(StatusTag, { hot: false }),
+                    ),
+                    petChoices.length > 0
+                      ? h(
+                          'div',
+                          { className: 'dsh-glance-pets', role: 'radiogroup', 'aria-label': '选择显示哪只桌宠' },
+                          petChoices.map(choice =>
+                            h(
+                              'button',
+                              {
+                                key: choice.id || 'all',
+                                type: 'button',
+                                role: 'radio',
+                                'aria-checked': selectedPet === choice.id,
+                                className: `dsh-glance-pet${selectedPet === choice.id ? ' is-selected' : ''}`,
+                                onClick: () => setValue('pet.selected', choice.id),
+                              },
+                              h(
+                                'span',
+                                { className: 'dsh-glance-pet-mark' },
+                                h(Icon, { name: choice.all ? 'widget' : 'pet', size: 15 }),
+                              ),
+                              h(
+                                'span',
+                                { className: 'dsh-glance-pet-copy' },
+                                h('span', { className: 'dsh-glance-pet-name' }, choice.name),
+                                h('span', { className: 'dsh-glance-pet-meta' }, choice.meta),
+                              ),
+                              h('span', { className: 'dsh-glance-pet-check' }, h(Icon, { name: 'check' })),
+                            ),
+                          ),
+                        )
+                      : h(
+                          'div',
+                          { className: 'dsh-glance-empty' },
+                          '暂未发现本机 dsh-pet 素材。可在下方「桌宠详细设置」里指定素材目录。',
+                        ),
+                    h(FieldErrors, { errors: errorsByField.get('pet.selected') || [] }),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-glance-detail-link',
+                        onClick: () => revealAdvanced('dsh-glance-advanced-pet'),
+                      },
+                      h(Icon, { name: 'sliders' }),
+                      '桌宠详细设置（素材目录、窗口层级）',
+                      h(Icon, { name: 'arrow' }),
+                    ),
+                  )
+                : null,
+              h(PetAttribution),
+            ),
+          ),
+
+          h(
+            'section',
+            { className: 'dsh-glance-group', 'data-glance-section': 'light' },
+            h(
+              'div',
+              { className: 'dsh-glance-group-head' },
+              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'light' })),
+              h('h3', { className: 'dsh-glance-group-title' }, '轻量模式'),
+              h('span', { className: 'dsh-glance-group-hint' }, '关闭主窗口后释放内存'),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-card' },
+              idleEntry
+                ? renderSwitchRow({
+                    label: '启用轻量模式',
+                    description: '主窗口关闭后销毁 WebView，保持最低内存占用；再次打开时重新加载页面。',
+                    checked: idleOn,
+                    disabled: idleEntry.readOnly === true,
+                    hot: false,
+                    name: 'main_window.idle_destroy_enabled',
+                    errors: errorsByField.get('main_window.idle_destroy_enabled') || [],
+                    onChange: next => setValue('main_window.idle_destroy_enabled', next),
+                  })
+                : null,
+              h(
+                'div',
+                { className: 'dsh-glance-row' },
+                h(
+                  'div',
+                  { className: `dsh-glance-flow${idleOn ? '' : ' is-off'}` },
+                  h(
+                    'div',
+                    { className: 'dsh-glance-flow-steps' },
+                    h(
+                      'span',
+                      { className: 'dsh-glance-flow-node' },
+                      h(Icon, { name: 'widget', size: 14 }),
+                      '关闭主窗口',
+                    ),
+                    h(
+                      'span',
+                      { className: 'dsh-glance-flow-rail' },
+                      h('span', { className: 'dsh-glance-flow-rail-fill' }),
+                    ),
+                    h(
+                      'span',
+                      { className: 'dsh-glance-flow-node is-end' },
+                      h(Icon, { name: 'light', size: 14 }),
+                      '释放 WebView',
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-glance-flow-caption' },
+                    idleOn
+                      ? `关闭后等待 ${formatDuration(idleSecs)}，自动释放 WebView。`
+                      : '未开启：关闭主窗口后 WebView 会继续保留在内存中。',
+                  ),
+                ),
+              ),
+              idleSecsEntry
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-row' },
+                    h(RangeField, {
+                      id: 'dsh-glance-main_window-idle_destroy_secs',
+                      label: '触发时间',
+                      badge: { hot: idleSecsEntry.hot === true },
+                      value: secondsToSlider(idleSecs),
+                      min: 0,
+                      max: 100,
+                      step: 1,
+                      display: formatDuration(idleSecs),
+                      ariaValueText: formatDuration(idleSecs),
+                      ticks: ['1 秒', '24 小时'],
+                      presets: TIME_PRESETS.map(preset => ({
+                        label: preset.label,
+                        active: idleSecs === preset.value,
+                        onClick: () => setValue('main_window.idle_destroy_secs', preset.value),
+                      })),
+                      note: '滑杆按对数刻度分布，短时间也容易微调；可设 1 秒至 24 小时。',
+                      disabled: idleSecsEntry.readOnly === true,
+                      errors: errorsByField.get('main_window.idle_destroy_secs') || [],
+                      onChange: next =>
+                        setValue('main_window.idle_destroy_secs', sliderToSeconds(next)),
+                    }),
+                  )
+                : null,
+            ),
+          ),
+
+          h(
+            'section',
+            { className: 'dsh-glance-group', 'data-glance-section': 'widget' },
+            h(
+              'div',
+              { className: 'dsh-glance-group-head' },
+              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'widget' })),
+              h('h3', { className: 'dsh-glance-group-title' }, '悬浮窗'),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-card' },
+              widgetEnabledEntry
+                ? renderSwitchRow({
+                    label: '启用悬浮窗',
+                    description: '桌宠未启用或不可用时显示悬浮徽章；长按可拖动，右键有菜单。',
+                    checked: widgetEnabled,
+                    disabled: widgetEnabledEntry.readOnly === true,
+                    hot: false,
+                    name: 'widget.enabled',
+                    errors: errorsByField.get('widget.enabled') || [],
+                    onChange: next => setValue('widget.enabled', next),
+                  })
+                : null,
+            ),
+          ),
+
+          h(
+            'div',
+            { className: 'dsh-glance-advanced', id: 'dsh-glance-advanced' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-glance-advanced-toggle',
+                'aria-expanded': advancedOpen,
+                'aria-controls': 'dsh-glance-advanced-body',
+                onClick: () => setAdvancedOpen(open => !open),
+              },
+              h('span', { className: 'dsh-glance-advanced-chevron' }, h(Icon, { name: 'chevron' })),
+              h(
+                'span',
+                { className: 'dsh-glance-advanced-copy' },
+                h('span', { className: 'dsh-glance-advanced-title' }, '高级设置'),
+                h('span', { className: 'dsh-glance-advanced-sub' }, '主窗口尺寸、徽章外观、桌宠素材与 DSH 连接'),
+              ),
+              h('span', { className: 'dsh-glance-advanced-count' }, `${advancedCount} 项`),
+            ),
+            advancedOpen
+              ? h(
+                  'div',
+                  { className: 'dsh-glance-advanced-body', id: 'dsh-glance-advanced-body' },
+                  advancedGroups.map(group => {
+                    const groupEntries = group.entries
+                      ? group.entries
+                      : group.keys
+                          .map(key => entriesByKey.get(key))
+                          .filter(entry => entry !== undefined);
+                    return h(
+                      'div',
+                      {
+                        key: group.id,
+                        className: 'dsh-glance-adv-group',
+                        id: `dsh-glance-advanced-${group.id}`,
+                      },
+                      h('h4', { className: 'dsh-glance-adv-title' }, group.title),
+                      h(
+                        'div',
+                        { className: 'dsh-glance-adv-card' },
+                        groupEntries.map(entry => {
+                          const name = keyName(entry);
+                          const value = config && config[entry.section] ? config[entry.section][name] : undefined;
+                          return h(AdvancedField, {
+                            key: entry.key,
+                            entry,
+                            value,
+                            errors: errorsByField.get(entry.key) || [],
+                            onChange: updateField,
+                          });
+                        }),
+                      ),
+                    );
+                  }),
+                )
+              : null,
+          ),
+
           h(
             'div',
             { className: 'dsh-glance-actions' },
@@ -420,13 +1266,13 @@
                 disabled: saving,
                 onClick: save,
               },
-              saving ? '保存中…' : '保存',
+              saving ? '保存中…' : '保存设置',
             ),
             h(
               'button',
               {
                 type: 'button',
-                className: 'dsh-glance-btn',
+                className: 'dsh-glance-btn is-outline',
                 disabled: saving || !config,
                 onClick: load,
               },

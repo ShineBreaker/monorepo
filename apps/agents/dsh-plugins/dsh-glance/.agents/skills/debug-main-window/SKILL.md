@@ -238,6 +238,17 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 - 保存后 dsh-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
   `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 dsh-glance 一致；字段是否热生效见 SPEC §4.6 的标注
   （`widget.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。
+- 设置页布局：主页面只保留四组（顺序：背景模糊 → 桌宠 → 轻量模式 → 悬浮窗），“高级设置”折叠装其余字段
+  （当前共 19 项）；桌宠选择来自 `GET` 响应的 `pets`，`pet.selected` 为空=全部桌面可见桌宠。样式对齐 DSH
+  自身设置页（`--dsw-alias-settings-card-fill` / `settings-card-stroke` / `--dsw-radius-xl` 等 token）。
+  改动界面后可用本地 Chromium 预览（真实 React 18 + DSH theme CSS + mock fetch）检查排序/溢出与交互，
+  不要把预览产物提交进仓库。
+- 通知栏图标（`src/tray.rs`）：`tray: icon active as org.kde.StatusNotifierItem-<pid>-1` 表示已向
+  `org.kde.StatusNotifierWatcher` 注册。调试：`gdbus call --session --dest org.kde.StatusNotifierItem-<pid>-1
+  --object-path /StatusNotifierItem --method org.freedesktop.DBus.Properties.GetAll org.kde.StatusNotifierItem`；
+  `gdbus call ... /MenuBar com.canonical.dbusmenu.GetLayout -- 0 -1 "[]"`（注意 `-1` 前加 `--`）。
+  没有 watcher 时只记 debug 日志、不报错；`IconName` 必须留空，只给 `IconPixmap`（quickshell 对非空
+  IconName 不会回退到 pixmap）。
 
 ## 10. 原生桌宠（M9）
 
@@ -245,7 +256,7 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `dsh-glance-pet`，
   `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，透明窗口覆盖主输出整屏、原点 (0,0)），这时不创建 M6 徽章；
   找不到或解析失败记 `pet: native pet unavailable; falling back to the floating widget` 并走徽章。
-  `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 三个字段都是重启生效。
+  `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 的 `enabled/selected/assets_dir/layer` 都是重启生效（桌宠右键「重载配置」会重建并应用 `selected`；找不到已选 id 时告警并退回全部桌面可见宠物）。
 - 解码：GStreamer 管线 `filesrc ! matroskademux ! capsfilter(video/x-vp9,codec-alpha=true,alignment=super-frame) !
   vp9alphadecodebin ! videoconvert ! capsfilter(RGBA) ! appsink`。缺 `vp9alphadecodebin` 是没装 `gst-plugins-bad`
   的 `codecalpha` 插件；`just code-test` 在 `guix shell -m manifest.scm` 里能跑（manifest 已含 gstreamer 四件套），

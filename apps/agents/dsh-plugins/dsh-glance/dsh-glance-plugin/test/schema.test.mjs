@@ -32,6 +32,7 @@ const EXPECTED_KEYS = [
   'widget.icon_path',
   'widget.done_toast_secs',
   'pet.enabled',
+  'pet.selected',
   'pet.assets_dir',
   'pet.layer',
 ];
@@ -47,9 +48,9 @@ function errorsFor(key, value) {
   return validateConfig(withField(key, value));
 }
 
-test('schema 覆盖全部 25 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 25);
+  assert.equal(entries.length, 26);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -158,6 +159,14 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
     { field: 'widget.layer', message: '必须是字符串' },
   ]);
 
+  assert.deepEqual(errorsFor('pet.selected', ''), []);
+  assert.deepEqual(errorsFor('pet.selected', 'main'), []);
+  assert.deepEqual(errorsFor('pet.selected', '蓝毛小女仆'), []);
+  for (const invalid of ['.', '..', 'a/b', 'a\\b', 'a:b', 'a\u0007b', 'x'.repeat(65), 5]) {
+    assert.equal(errorsFor('pet.selected', invalid).length, 1, String(invalid));
+    assert.equal(errorsFor('pet.selected', invalid)[0].field, 'pet.selected');
+  }
+  assert.match(errorsFor('pet.selected', 'a/b')[0].message, /不是合法的宠物 id/);
   assert.deepEqual(errorsFor('pet.assets_dir', ''), []);
   assert.deepEqual(errorsFor('pet.assets_dir', '/tmp/dsh-pet-assets'), []);
   assert.deepEqual(errorsFor('pet.assets_dir', '~'), []);

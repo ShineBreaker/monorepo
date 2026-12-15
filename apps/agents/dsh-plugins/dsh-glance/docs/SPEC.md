@@ -71,7 +71,8 @@
 │   ├── cordis.patch.yml
 │   └── lib/
 │       ├── index.js            # 宿主入口（ESM）：/api/dsh-glance/config 路由
-│       └── client.js           # 浏览器入口：settings.section 设置页
+│       ├── pets.js             # 只读发现本机 dsh-pet 可选的桌宠列表
+│       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
 ├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
 ├── .agents/skills/
 │   └── debug-main-window/      # 主窗口调试手册与 gdb 探针脚本
@@ -85,6 +86,7 @@
     ├── debug.rs                # 调试开关 DSH_GLANCE_DEBUG：日志级别、协议跟踪、--status / --eval 放行
     ├── style.rs                # 应用自己的样式表：装进显示器，并绑上系统的明暗偏好
     ├── blur.rs                 # 自持毛玻璃后端选择与窗口生命周期（GTK >= 4.24 CSS / < 4.24 Wayland）
+    ├── tray.rs                 # 通知栏图标：StatusNotifierItem + com.canonical.dbusmenu
     ├── blur/
     │   └── wayland.rs          # ext-background-effect-v1 客户端绑定、独立事件队列与像素能量验收
     ├── widget/
@@ -263,7 +265,7 @@
 1. **通信与鉴权**：
    - 宿主插件 `inject: ['connection']`，用 `ctx.effect(() => ctx.connection.fetch.register({ path: '/api/dsh-glance/config', methods: ['GET', 'POST'], requestBody: 'buffered', fetch }), 'dsh-glance: config route')` 注册一条精确 Fetch 路由，handler 按 `request.method` 分支。选它是因为 `connection.fetch.register` 在 DSH 0.2.2-rc.3 与 0.3.0 都经 Connection 的 Host/Origin 栅栏 + 浏览器会话 cookie 鉴权且只放行 owner peer；`ctx.webServer.register` 在本机 0.2.2 完全不鉴权（本机任何进程都能改配置），不能用。
    - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)`，兼容反代挂在子路径下。
-   - 响应都是 JSON：`GET` → `{ ok: true, path, config, schema }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据）；`POST` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
+   - 响应都是 JSON：`GET` → `{ ok: true, path, config, schema, pets }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据，`pets` 为从本机 dsh-pet 配置只读发现的桌宠列表 `[{ id, name, display, source }]`，只列桌面可见条目；素材缺失或读取失败时为空数组，不阻塞设置页）；`POST` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
    - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
 2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
    - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串；设置页侧拒绝纯空白）：**重启生效**。
@@ -272,18 +274,28 @@
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
    - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
-   - `pet.enabled`（bool）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id（非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`，允许中文与中间点号），`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
+   - `pet.enabled`（bool）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
    - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）与 `Widget::apply_config(&config.widget)`。`dsh.*`、`widget.enabled/layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
-4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，用 DSH 的 `--dsw-alias-*` 主题 token 跟随亮/暗主题，不引入外部 CSS/组件库。页面按四组（DSH 连接 / 主窗口 / 悬浮窗 / 桌宠）列出全部字段（只读字段禁用，数字/开关/文本各用合适控件），每项标「立即生效」或「重启后生效」；保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入外部 CSS/组件库。
+   - **主页面只保留关键设置，顺序固定**：① 背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位）；② 桌宠开关 + 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；下方是「桌宠详细设置」入口，点击展开并定位到高级设置里的桌宠分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）；④ 悬浮窗开关。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
+   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，悬浮窗层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长，桌宠素材目录与层级，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存按钮固定在页面底部操作栏，保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
 5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
-   - 设置页能读到全部字段；改 `widget.size` 保存后，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变。
-   - 插件纯逻辑（TOML 读写、校验、路径解析）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just code-verify` 通过。
+   - 设置页能读到全部字段并按关键设置顺序渲染；改 `widget.size` 保存后，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变；桌宠选择卡片来自 `GET` 的 `pets`，选择后提交 `pet.selected`；高级折叠默认收起并包含全部非关键字段。
+   - 插件纯逻辑（TOML 读写、校验、路径解析、dsh-pet 桌宠发现）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just code-verify` 通过。
+
+### 4.7 桌面通知栏图标（托盘，StatusNotifierItem）
+
+- niri 本身没有托盘；桌面 shell（如本机的 quickshell/nosdshell `SystemTray`）通过会话总线上的 `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已移除状态图标，`src/tray.rs` 直接用已有的 `gio` D-Bus 绑定在会话总线上注册 `org.kde.StatusNotifierItem-<pid>-1` 服务，不引入新依赖。
+- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id=Title="dsh-glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（外圈蓝色渐变 + 白环白点）、`ToolTip` 为 `("", [], "dsh-glance", "DSH 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
+- 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 dsh-glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
+- 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
+- 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 dsh-glance 启动时需重启 dsh-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
 
 ## 5. 配置文件规范
 
@@ -322,6 +334,7 @@ done_toast_secs = 6
 
 [pet]
 enabled = true                 # 找到 dsh-pet 素材时显示原生桌宠并取代徽章
+selected = ""                  # 可选：只显示指定 pet id；留空显示全部桌面可见宠物
 assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空按 DSH profile 查找
 layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
 
@@ -462,6 +475,6 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
     3. `feat(pet): add drag, throw physics, and pet interactions` —— 拖拽/抛掷/弹弓/碰撞物理、右键菜单、位置持久化。
     4. `feat(pet): add bubbles and DSH work-status animation driver` —— 气泡与六档工作状态（需在既有 mux 上增开 `session/observeEvent` 流；退路是现有四态映射）；碎碎念只做本地气泡与 `whisper` 动画，LLM 文本生成推迟。
     5. `feat(pet): add pet packs, attribution, and Guix packaging` —— pet pack、用户动画覆盖、署名、打包与 wrap 补 GStreamer 路径。
-    不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、托盘、Electron/HTTP 通道。
+    不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、Electron/HTTP 通道。
 - **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`

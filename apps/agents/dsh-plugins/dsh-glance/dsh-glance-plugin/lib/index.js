@@ -12,6 +12,7 @@ import {
   mergeSubmittedConfig,
   schemaEntries,
 } from './schema.js';
+import { discoverPets } from './pets.js';
 
 export const name = 'dsh-glance-plugin';
 export const inject = ['connection'];
@@ -69,11 +70,18 @@ export function createConfigHandler(options = {}) {
     if (method === 'GET') {
       const loaded = await loadConfigFile(target.path);
       if (!loaded.ok) return jsonResponse(errorBody(loaded.errors));
+      let pets = [];
+      try {
+        pets = await discoverPets(loaded.config, env);
+      } catch {
+        pets = [];
+      }
       return jsonResponse({
         ok: true,
         path: target.path,
         config: loaded.config,
         schema: schemaEntries(),
+        pets,
       });
     }
 
