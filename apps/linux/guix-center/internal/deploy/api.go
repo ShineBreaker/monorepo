@@ -131,6 +131,13 @@ type Runner interface {
 	RunPrivileged(ctx context.Context, title, dir string, argv []string) (Outcome, error)
 }
 
+// BuildTreeRunner is an optional Runner capability: the pipeline asks
+// it to run the Build step as a watched derivation build. Runners
+// without it get the plain command, so behaviour never regresses.
+type BuildTreeRunner interface {
+	RunBuildTree(ctx context.Context, title, dir string, argv []string) (Outcome, error)
+}
+
 // ExitError is the failure of a command that was run: Code is the exit
 // code it ended with, 130 when it was cancelled, 1 when it failed
 // without an exit code of its own (it could not start). A pipeline or

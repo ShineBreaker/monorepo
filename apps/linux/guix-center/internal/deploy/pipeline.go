@@ -116,6 +116,13 @@ func runStep(ctx context.Context, plan Plan, s Step, r Runner, check func(contex
 		if argv == nil {
 			return Outcome{}, false, nil
 		}
+		if s == Build || s == Home {
+			if tb, ok := r.(BuildTreeRunner); ok {
+				out, err = tb.RunBuildTree(ctx, stepTitle(s), plan.Dir, argv)
+				out.Step = s
+				return out, true, err
+			}
+		}
 		out, err = RunCommand(ctx, r, false, stepTitle(s), plan.Dir, argv)
 		out.Step = s
 		return out, true, err

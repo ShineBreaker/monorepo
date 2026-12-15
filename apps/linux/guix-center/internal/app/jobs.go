@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
@@ -213,7 +214,7 @@ func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 	}
 	delete(j.app.cancels, j.job.ID)
 	j.app.mu.Unlock()
-	j.app.emit(Event{Kind: JobDone, Err: err})
+	j.app.emit(Event{Kind: JobDone, Err: err, ID: j.job.ID})
 	return err
 }
 
@@ -221,6 +222,19 @@ func (a *App) start(title string, privileged bool, fn func(context.Context, io.W
 	j := a.beginJob(title, privileged)
 	go j.run(fn)
 	return j.job.ID
+}
+
+// setTree 记录一次构建树快照并通知界面；快照是不可变对象，界面可
+// 直接跨 goroutine 读取。事件带上快照与作业 ID，命令行无需再回查。
+func (j runningJob) setTree(snap *buildtree.Snapshot) {
+	if snap == nil {
+		return
+	}
+	j.app.mu.Lock()
+	j.job.Tree = snap
+	id := j.job.ID
+	j.app.mu.Unlock()
+	j.app.emit(Event{Kind: JobTree, Err: nil, ID: id, Tree: snap})
 }
 
 // trackAdapter 登记作业的特权适配器：收尾统一关会话，调用点不用记。

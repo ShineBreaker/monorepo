@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/config"
@@ -31,6 +32,8 @@ import (
 type Event struct {
 	Kind EventKind
 	Err  error
+	ID   string              // 作业事件：哪个作业
+	Tree *buildtree.Snapshot // JobTree：不可变构建树快照
 }
 
 // EventKind names what changed.
@@ -41,6 +44,7 @@ const (
 	SnapshotReady                   // live state collected
 	PendingReady                    // pending diff computed
 	JobLines                        // a job produced output
+	JobTree                         // a build job published a new tree snapshot
 	JobDone                         // a job ended
 	ExternalChange                  // a watched file changed on disk
 	Conflict                        // the working tree changed since the model was read
@@ -123,6 +127,7 @@ type Job struct {
 	Code       int      // as Result.Code gives it; 0 until the job ended well
 	LogPath    string   // the complete log of the unprivileged commands, "" when none wrote one
 	Privileged bool
+	Tree       *buildtree.Snapshot // current build tree of a watched build, nil for plain jobs
 }
 
 // Result is how a job ended when the caller waited for it (RunSync).

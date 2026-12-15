@@ -43,11 +43,12 @@ func TestCorePackageBoundaries(t *testing.T) {
 	// Domain packages can grow internally without a change here. A new
 	// production dependency between domains is an architecture decision.
 	domainImports := map[string][]string{
+		"buildtree": {},
 		"bundle":    {"atomicfile", "errs", "sexp"},
 		"catalog":   {"atomicfile", "errs"},
 		"channeldb": {"atomicfile", "errs", "sexp"},
 		"config":    {"atomicfile", "catalog", "channeldb", "errs", "guixstate", "sexp"},
-		"deploy":    {"bundle", "errs", "exec", "guixstate", "priv"},
+		"deploy":    {"buildtree", "bundle", "errs", "exec", "guixstate", "priv"},
 		"exec":      {"errs"},
 		"guixstate": {"errs", "sexp"},
 		"guixdoc":   {},

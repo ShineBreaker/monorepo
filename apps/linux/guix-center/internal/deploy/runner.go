@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -47,6 +48,11 @@ type Adapter struct {
 	// Backoff 是第 n 次重试前的等待， nil 时按指数退避。测试注入它
 	// 避免 wall-clock 等待。
 	Backoff func(attempt int) time.Duration
+
+	// Tree receives every changed build-tree snapshot of a tree-aware
+	// build. Nil discards them; callers that do not render a tree leave
+	// it unset and the build still runs through the runner.
+	Tree func(*buildtree.Snapshot)
 
 	mu      sync.Mutex
 	out     io.Writer

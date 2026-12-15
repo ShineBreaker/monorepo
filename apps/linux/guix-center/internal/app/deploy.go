@@ -51,6 +51,9 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	// 登记到作业的适配器清单：收尾统一关特权会话，root 助手不留后台。
 	if job, ok := out.(runningJob); ok {
 		job.trackAdapter(adapter)
+		// 构建树的快照写回这个作业：界面经 Jobs() 读取，命令行经
+		// JobTree 事件即时渲染。
+		adapter.Tree = job.setTree
 	}
 	return adapter
 }
