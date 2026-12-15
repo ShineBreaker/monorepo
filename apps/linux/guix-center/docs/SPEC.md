@@ -320,20 +320,27 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ## 11.6 命令行
 
-同一个 `guix-center` 二进制按第一个参数分流：不带参数打开窗口，带参数走命令行（`cli/` 包，直接调 `internal/app`，输出中文不经过 ICU 目录）。命令行是 blueprint.scm 的替代：8 条原生命令覆盖部署与维护，其余机制留在插件里，以 `guix-center <插件> <动作> [key=value…]` 统一调用。
+同一个 `guix-center` 二进制按第一个参数分流：不带参数打开窗口，带参数走命令行（`cli/` 包，直接调 `internal/app`，输出中文不经过 ICU 目录）。命令行是 blueprint.scm 的替代：11 条原生命令覆盖部署、世代浏览与维护，其余机制留在插件里，以 `guix-center <插件> <动作> [key=value…]` 统一调用。
 
 | 命令 | 语义 |
 | --- | --- |
-| `rebuild` | 检查加重建系统管线；成功后更新 locate 数据库 |
-| `prebuild` | 检查加构建，不激活 |
-| `home` | 检查加应用 Home；仓库没有独立 Home 入口时报错（内嵌场景用 rebuild） |
+| `rebuild` | 检查 → 构建（实时树）→ 重建系统；成功后更新 locate 数据库；`--tree=auto\|always\|never`、`--no-tree`、`--ask` |
+| `prebuild` | 检查加构建，不激活；同样支持 `--tree` 与 `--ask` |
+| `home` | 检查加应用 Home；仓库没有独立 Home 入口时报错（内嵌场景用 rebuild）；`--tree=auto\|always\|never`、`--no-tree`、`--ask` |
 | `init` | 安装到挂载点（默认 `/mnt`），制作作业前必须已是挂载点 |
 | `pull` | 以 channel.lock 为频道清单 `guix pull`，对齐用户 profile |
-| `update` | 子模块更新（经 submodules 插件，缺席跳过）→ 刷新频道锁 → 提交锁 → 对齐 profile；`--guix`/`-c 频道 [-C 提交]`/`--sub` 选侧，不带参数两侧全刷新 |
+| `update` | 子模块更新（经 submodules 插件，缺席跳过）→ 刷新频道锁 → 提交锁 → 对齐 profile；`--guix`/`-c 频道… [-C 提交]`/`--sub` 选侧，`-c` 可重复，不带参数两侧全刷新。多频道与全量刷新都先并行解析各浮动频道提交再合成一次锁定刷新 |
 | `gc` | 删除超出设置保留数的世代后 `guix gc` |
+| `info` | 列出当前系统/Home 世代与频道概览；`--json` 机器可读 |
+| `rollback` | `[system|home] [世代号]` 回滚到指定世代（省略号取上一代）；system 走特权助手 |
+| `diff` | `[system|home] [A [B]]` 输出两代保存配置的统一 diff（省略比较最新两代） |
 | `list` | 列出原生命令与发现的插件动作 |
 
-命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags），命令行不加覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
+**构建树**：`Build` 步骤先以同一 argv 加 `--derivation` 求值根派生，再读取未在 store 中的 `.drv` 输入闭包作为依赖树；`internal/buildtree` 用内嵌的 `guix repl` 运行器把 Guix 的构建事件（`(guix status)` 的 `build-event-output-port`：`build-started`、`build-succeeded`、`build-failed`、`download-*`、`substituter-*`、`build-log` 进度）转成 JSON 行，驱动节点状态（等待、下载、构建、完成、失败）。终端在 TTY 上实时重绘树（nh/rom 风格，非 TTY 退化为逐行日志），`--tree=always` 可强制；GUI 作业面板在构建作业上出现「构建树 | 日志」两页，树页用 `fillWell` 内陷面、主题角色状态色、`ui.List` 虚拟化行。任何前置条件缺失（旧 Guix 没有 `(guix status)`、求值失败、`.drv` 不可读、运行器启动失败）都回退原 `guix … system build` 命令，不改变部署语义与退出码。树覆盖 `Build`（`system build`）与 `Home` 步：`home reconfigure` 先转成 `home build --derivation` 走同一运行器，构建完成后仍执行原 `home reconfigure` 激活；`system reconfigure` 的激活仍走原命令。
+
+**并行频道解析**：多选频道（`update -c` 可重复，GUI 勾选多个）或不选频道的全量更新（`update --guix`、GUI「更新频道」无勾选）都走同一条路径：先用一个 worker 求值 channels 文件枚举浮动频道（`%default-channels` 的隐式 guix 也会列出，固定 commit 的频道跳过）；枚举失败（不可求值的 channels 文件）回退原串行路径。随后每个频道由一个独立的 `guix repl` worker 并行执行 `(guix channels)` 的 `latest-channel-instances`（认证、预取、写入 Guix 仓库缓存），worker 输出 `name commit`；全部成功后把选中的浮动频道钉进合成的临时 channels 文件（多选时其余频道钉在部署基线；隐式 guix 用 `(inherit (car %default-channels))` 加 commit 钉住），再执行一次 `guix pull` 或 `time-machine --channels=… -- describe`。任一频道解析失败即中止，不写锁；并行只做网络解析与预取，Guix 构建与 profile 对齐仍单次执行。
+
+命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
 
 ## 12. 架构
 

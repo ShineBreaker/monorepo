@@ -125,3 +125,11 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 blueprint.scm 的 20 条命令里只有部署与频道维护属于 Guix 原生机制，进核心为 8 条原生命令；其余 12 条（stow、ISO、structor 等）是仓库自制机制，留在插件动作里以 `guix-center <插件> <动作>` 统一调用，核心不为它们开例外。命令行不加部署参数覆盖旗标：参数的唯一来源是设置，界面与命令行改的是同一份，避免两条路径长出两套构建行为。
 
 `update` 的自动提交与自动 pull 是命令语义的一部分（blueprint 的工作流搬运），§10 为它记了唯一例外；后台与界面仍旧什么都不自动做。命令行分流必须在 mygo 初始化之前：GTK 4 是运行期 dlopen 的，无图形环境里只要不走窗口路径，`env -i` 也能跑全部命令。
+
+## A-32 构建树经 Guix 自身构建事件，不解析人类输出；只包 Build 步
+
+Nix 侧 nh 的构建树依赖 `--log-format internal-json` 事件流；Guix 没有 CLI 开关，但 `(guix status)` 的 `build-event-output-port` 已把 daemon 的 build trace 解析成结构化事件。裁决：树模式包住管线的 `system build` 与 `home reconfigure`（后者先变成 `home build --derivation` 构建，再执行原 reconfigure 激活），system 先用同一 argv 加 `--derivation` 求值根派生，Go 侧读 `.drv` 的 `outputs`/`inputDrvs` 剪出未在 store 中的闭包作计划，再以内嵌 runner 经 `guix repl` 调 `build-derivations`，把事件与 `build-status-updater` 算出的阶段/百分比转换成 JSON 行。`System` 步不改为树：`guix system reconfigure` 本来就在 Build 后再次求值且已构建，激活仍由白名单内的原命令完成；回退路径是任何前置条件缺失时直接跑原命令，树是观测层不是新部署管线。终端实时树仅在 TTY 上启用，GUI 树页复用同一不可变快照。
+
+## A-33 多频道并行只并行解析与预取，构建与 profile 对齐保持单次
+
+Guix 的 `latest-channel-instances` 串行遍历频道且分支引用每次都 fetch，重复一次 `guix pull` 才会构建；裁决不改 Guix、也不并发跑多个 `guix pull`（会争用户 profile）。多选频道时每频道一个独立 `guix repl` worker 并行调用 `(guix channels)` 的认证与 fetch，输出提交；全部成功后把这些提交连同未选中频道的部署基线一起钉进临时 channels 文件，再执行原单次 `guix pull` 或 `time-machine --channels=… -- describe`（commit 引用命中本地缓存即跳过网络）。任一频道失败中止且不落锁；`-c` 可重复，GUI 勾选多个走同一路径。全量更新（不选频道）同样先由 worker 求值 channels 文件枚举全部浮动频道（隐式 `%default-channels` 的 guix 也在内，不可求值时回退原串行路径），再并行解析并全部钉进临时文件；隐式 guix 的钉法用 `(inherit (car %default-channels))` 只覆盖 commit，保留 URL、分支与 introduction。

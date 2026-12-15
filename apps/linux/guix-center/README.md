@@ -46,7 +46,7 @@
 - **可验证部署与一键回滚**：强制依托 `channel.lock` 固定频道求值；部署前预览按语义归纳的待应用变更（增删了哪些包、服务与配置项），部署失败或升级后悔可随时对比任意两代并一键回滚。
 
 ### 命令行与图形界面同源
-- 同一个 `guix-center` 二进制不带参数打开窗口，带参数是终端工作流：`rebuild`/`prebuild`/`home`/`init`/`pull`/`update`/`gc`/`list` 八条原生命令覆盖部署与频道维护（替代 blueprint.scm），其余机制以 `guix-center <插件> <动作>` 统一调用插件动作。纯终端与 SSH 会话可用，`--dry-run` 打印将执行的完整命令行。语义与退出码见 SPEC §11.6。
+- 同一个 `guix-center` 二进制不带参数打开窗口，带参数是终端工作流：`rebuild`/`prebuild`/`home`/`init`/`pull`/`update`/`gc`/`info`/`rollback`/`diff`/`list` 原生命令覆盖部署、世代与频道维护（替代 blueprint.scm），其余机制以 `guix-center <插件> <动作>` 统一调用插件动作。TTY 上构建步骤显示实时构建树（`--tree=auto|always|never`），`rebuild`/`prebuild`/`home` 支持 `--ask` 确认；`update -c` 可重复选多个频道并行解析，不选频道的全量更新同样并行预取各浮动频道；纯终端与 SSH 会话可用，`--dry-run` 打印将执行的完整命令行。语义与退出码见 SPEC §11.6。
 
 ### 配套机械化迁移工具链 `gcmigrate`
 - 想把历史遗留或社区风格的多模块配置规整为可长期结构化维护的形态？内置 `gcmigrate` CLI 提供全形无盲区盘点（`audit`）、模块展平与 `local-file` 相对路径重算（`flatten-modules`）、引号深度感知最小导入生成（`gen-imports`）、Nonguix 变换管道展开（`expand-transforms`）、集合收敛合并（`merge-defines`）与逐字 derivation 一致性门禁（`verify`）。
