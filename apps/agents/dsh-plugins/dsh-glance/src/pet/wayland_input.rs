@@ -21,25 +21,29 @@ struct WlCompositor {
     _private: [u8; 0],
 }
 
-extern "C" {
-    fn dsh_wl_surface_set_input_region_box(
-        surface: *mut WlSurface,
-        compositor: *mut WlCompositor,
-        x: i32,
-        y: i32,
-        width: i32,
-        height: i32,
-    );
-}
-
-/// 把窗口的输入区设为 `(x, y, width, height)` 并让 GDK 在下次提交时应用。
-/// 不是 Wayland surface 或拿不到底层指针时返回 false，由调用方走裁剪退路。
-pub(super) fn set_input_region(
-    window: &gtk4::Window,
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct InputBox {
     x: i32,
     y: i32,
     width: i32,
     height: i32,
+}
+
+extern "C" {
+    fn dsh_wl_surface_set_input_region_boxes(
+        surface: *mut WlSurface,
+        compositor: *mut WlCompositor,
+        boxes: *const InputBox,
+        count: u32,
+    );
+}
+
+/// 把窗口的输入区设为一组矩形 `(x, y, width, height)` 并让 GDK 在下次提交时应用。
+/// 不是 Wayland surface 或拿不到底层指针时返回 false，由调用方走裁剪退路。
+pub(super) fn set_input_region_rects(
+    window: &gtk4::Window,
+    rects: &[(i32, i32, i32, i32)],
 ) -> bool {
     let Some(surface) = window.surface() else {
         return false;
@@ -66,10 +70,36 @@ pub(super) fn set_input_region(
         if compositor.is_null() || wl_surface.is_null() {
             return false;
         }
-        dsh_wl_surface_set_input_region_box(wl_surface, compositor, x, y, width, height);
+        let boxes: Vec<InputBox> = rects
+            .iter()
+            .map(|&(x, y, width, height)| InputBox {
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect();
+        dsh_wl_surface_set_input_region_boxes(
+            wl_surface,
+            compositor,
+            boxes.as_ptr(),
+            boxes.len() as u32,
+        );
         // 输入区是双缓冲状态，需要随下一次 wl_surface.commit 应用。
         gdk_wayland_surface_force_next_commit(surface.as_ptr().cast::<GdkWaylandSurface>());
     }
     window.queue_draw();
     true
+}
+
+/// 单矩形兼容入口：等价于只传一个矩形的 [`set_input_region_rects`]。
+#[allow(dead_code)]
+pub(super) fn set_input_region(
+    window: &gtk4::Window,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> bool {
+    set_input_region_rects(window, &[(x, y, width, height)])
 }

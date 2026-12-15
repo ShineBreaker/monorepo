@@ -13,54 +13,7 @@ use super::sleep::{SleepCmd, SleepMachine, SleepPhase, SleepState};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// 六档工作状态（索引不可在中间插档）。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorkState {
-    Thinking,
-    Working,
-    Result,
-    Waiting,
-    Success,
-    Error,
-}
-
-impl WorkState {
-    /// 档位索引：thinking=0, working=1, result=2, waiting=3, success=4, error=5。
-    pub fn index(self) -> usize {
-        match self {
-            Self::Thinking => 0,
-            Self::Working => 1,
-            Self::Result => 2,
-            Self::Waiting => 3,
-            Self::Success => 4,
-            Self::Error => 5,
-        }
-    }
-
-    /// 终态只有 success / error：终态与空闲都不续播档位动画。
-    pub fn is_terminal(self) -> bool {
-        matches!(self, Self::Success | Self::Error)
-    }
-
-    /// 解析状态字符串。
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "thinking" => Some(Self::Thinking),
-            "working" => Some(Self::Working),
-            "result" => Some(Self::Result),
-            "waiting" => Some(Self::Waiting),
-            "success" => Some(Self::Success),
-            "error" => Some(Self::Error),
-            _ => None,
-        }
-    }
-}
-
-/// 工作状态快照（M9.2 仅提供 flow 所需的 `state` 字段；M9.4 扩展为完整状态）。
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct WorkStatusSnapshot {
-    pub state: Option<WorkState>,
-}
+pub use super::status::{WorkState, WorkStatusSnapshot};
 
 /// 播完之后该做什么（6 种 cue；`ignore` 由适配层用 `None` 表示）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,6 +205,18 @@ pub trait FlowPort {
     fn hide_work(&mut self);
     fn log(&self, message: &str);
     fn report(&mut self, message: &str);
+    /// 工作状态气泡开关（`pets[].workStatusEnabled`）；关闭时整拍跳过。
+    fn work_status_enabled(&self) -> bool;
+    /// 条目级 `workStatusTexts`（外层索引 = 档位，每档多句候选）。
+    fn work_texts(&self) -> &[Vec<String>];
+    /// 更新工作气泡文本（显隐不动）。
+    fn update_work_text(&mut self, text: Option<String>);
+    /// 点亮工作气泡；终态带 10s 停留计时。
+    fn light_work(&mut self, terminal: bool);
+    /// 回空闲：收起工作气泡并清空文本。
+    fn reset_work(&mut self);
+    /// `stopLoopingFront`：把当前循环中的工作动画改成播完即停。
+    fn stop_looping_front(&mut self);
 }
 
 /// 点击挤压标记的独立端口（不进入 §3.2.2 的 [`FlowPort`] 方法清单）。
@@ -325,14 +290,102 @@ pub fn motion_pools<'a>(
     }
 }
 
-/// 动画流控制器（无状态纯逻辑，所有副作用经 [`FlowPort`] 落到实例）。
+/// 动画流控制器：随机链本身无状态，只记录工作状态消费进度（tick 与上一档位）。
 #[derive(Clone, Debug, Default)]
-pub struct AnimationFlow;
+pub struct AnimationFlow {
+    prev_work_tick: Option<u64>,
+    prev_work_state: Option<WorkState>,
+}
 
 impl AnimationFlow {
     /// 新建动画流控制器。
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// 消费工作状态快照：档位变化换动画并点亮气泡，同档更新文本，回空闲收起并
+    /// `stopLoopingFront`。`tick` 未变、冻结/睡觉、配置关闭时跳过（tick 仍记已消费）。
+    pub fn consume_work_status(
+        &mut self,
+        port: &mut dyn FlowPort,
+        snapshot: &WorkStatusSnapshot,
+        tick: u64,
+        rng: &mut dyn FnMut() -> f64,
+    ) {
+        if self.prev_work_tick == Some(tick) {
+            return;
+        }
+        self.prev_work_tick = Some(tick);
+        if port.is_frozen() || port.sleeping() {
+            return;
+        }
+        if !port.work_status_enabled() {
+            return;
+        }
+        let Some(state) = snapshot.state else {
+            let pool = port
+                .anims()
+                .events
+                .get("workStatus")
+                .cloned()
+                .unwrap_or_default();
+            if pool_includes(&pool, port.current_anim()) {
+                port.stop_looping_front();
+            }
+            port.log(&format!(
+                "workStatus {}->null 播完即停（回待机，收起气泡）",
+                self.prev_work_state
+                    .map_or("null".to_owned(), |state| state.as_str().to_owned())
+            ));
+            self.prev_work_state = None;
+            port.reset_work();
+            return;
+        };
+        let pool = port
+            .anims()
+            .events
+            .get("workStatus")
+            .cloned()
+            .unwrap_or_default();
+        if pool.is_empty() {
+            port.report("配置缺少 animations.events.workStatus，无法播放工作状态动画");
+            return;
+        }
+        let idx = state.index();
+        let Some(slot) = pool.get(idx).cloned() else {
+            port.report(&format!(
+                "work-status 档位索引越界：state={} idx={idx}",
+                state.as_str()
+            ));
+            return;
+        };
+        let current = port.current_anim().to_owned();
+        let Some(name) = pick_slot(&slot, Some(&current), rng) else {
+            port.report("work-status 档位动画池为空，无法播放工作状态动画");
+            return;
+        };
+        let state_changed = self.prev_work_state != Some(state);
+        port.log(&format!(
+            "workStatus {}->{}    {}",
+            self.prev_work_state
+                .map_or("null".to_owned(), |state| state.as_str().to_owned()),
+            state.as_str(),
+            name
+        ));
+        self.prev_work_state = Some(state);
+        port.stop_motion();
+        let text = {
+            let texts = port.work_texts();
+            super::bubble::pick_work_text(snapshot.task.as_deref(), texts, idx, rng)
+        };
+        port.update_work_text(text);
+        let terminal = state.is_terminal();
+        if state_changed {
+            port.light_work(terminal);
+        }
+        let rotating = !terminal && matches!(slot, EventSlot::Many(ref names) if names.len() > 1);
+        port.set_once(terminal || rotating);
+        port.set_anim(&name);
     }
 
     fn apply_sleep_cmd(port: &mut dyn FlowPort, command: SleepCmd) {
@@ -497,8 +550,9 @@ impl AnimationFlow {
                 name = pick_slot(&slot, Some(&current), rng);
             }
         }
+        let _ = text;
         port.log(&format!(
-            "whisper{} 「{text}」",
+            "whisper{}",
             match &name {
                 Some(name) => format!(" -> [{name}]"),
                 None => " （不联动动画）".to_owned(),
@@ -645,6 +699,12 @@ mod tests {
         facing: Facing,
         sleep: Rc<RefCell<SleepMachine>>,
         work_status: Option<WorkStatusSnapshot>,
+        work_status_enabled: bool,
+        work_texts: Vec<Vec<String>>,
+        work_text: Option<String>,
+        light_work_calls: Vec<bool>,
+        reset_work_calls: u32,
+        stop_looping_calls: u32,
         walk_outcome: MoveOutcome,
         walk_play_on_ok: bool,
         trail: Vec<String>,
@@ -666,6 +726,12 @@ mod tests {
                 facing: Facing::Left,
                 sleep: Rc::new(RefCell::new(SleepMachine::new())),
                 work_status: None,
+                work_status_enabled: true,
+                work_texts: Vec::new(),
+                work_text: None,
+                light_work_calls: Vec::new(),
+                reset_work_calls: 0,
+                stop_looping_calls: 0,
                 walk_outcome: MoveOutcome::Unreachable,
                 walk_play_on_ok: true,
                 trail: Vec::new(),
@@ -786,6 +852,28 @@ mod tests {
         }
         fn report(&mut self, message: &str) {
             self.logs.push(message.to_owned());
+        }
+        fn work_status_enabled(&self) -> bool {
+            self.work_status_enabled
+        }
+        fn work_texts(&self) -> &[Vec<String>] {
+            &self.work_texts
+        }
+        fn update_work_text(&mut self, text: Option<String>) {
+            self.work_text = text;
+            self.trail.push(format!("workText:{:?}", self.work_text));
+        }
+        fn light_work(&mut self, terminal: bool) {
+            self.light_work_calls.push(terminal);
+            self.trail.push(format!("lightWork:{terminal}"));
+        }
+        fn reset_work(&mut self) {
+            self.reset_work_calls += 1;
+            self.trail.push("resetWork".to_owned());
+        }
+        fn stop_looping_front(&mut self) {
+            self.stop_looping_calls += 1;
+            self.trail.push("stopLoopingFront".to_owned());
         }
     }
 
@@ -1172,6 +1260,7 @@ mod tests {
         let mut port = FakePort::new(animations());
         port.work_status = Some(WorkStatusSnapshot {
             state: Some(WorkState::Working),
+            ..Default::default()
         });
         port.anim = "ws-a".to_owned();
         port.trail.clear();
@@ -1201,6 +1290,7 @@ mod tests {
         let mut port = FakePort::new(animations());
         port.work_status = Some(WorkStatusSnapshot {
             state: Some(WorkState::Thinking),
+            ..Default::default()
         });
         port.anim = "ws-a".to_owned();
         port.trail.clear();
@@ -1217,6 +1307,7 @@ mod tests {
             let mut port = FakePort::new(animations());
             port.work_status = Some(WorkStatusSnapshot {
                 state: Some(WorkState::Success),
+                ..Default::default()
             });
             port.anim = "click1".to_owned();
             port.trail.clear();
@@ -1269,6 +1360,7 @@ mod tests {
         let mut port = FakePort::new(animations());
         port.work_status = Some(WorkStatusSnapshot {
             state: Some(WorkState::Thinking),
+            ..Default::default()
         });
         port.anim = "ws-a".to_owned();
         port.trail.clear();
@@ -1284,6 +1376,7 @@ mod tests {
         let mut port = FakePort::new(animations());
         port.work_status = Some(WorkStatusSnapshot {
             state: Some(WorkState::Working),
+            ..Default::default()
         });
         port.anim = "other".to_owned();
         port.trail.clear();
@@ -1301,12 +1394,14 @@ mod tests {
                 0 => {
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Thinking),
+                        ..Default::default()
                     });
                     port.frozen = true;
                 }
                 1 => {
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Thinking),
+                        ..Default::default()
                     });
                     let _ = port.sleep.borrow_mut().apply(&SleepState::Asleep(
                         crate::pet::sleep::SleepSetNames {
@@ -1320,17 +1415,20 @@ mod tests {
                 3 => {
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Error),
+                        ..Default::default()
                     })
                 }
                 4 => {
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Thinking),
+                        ..Default::default()
                     });
                     port.anims.events.remove("workStatus");
                 }
                 _ => {
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Thinking),
+                        ..Default::default()
                     });
                     port.anims.events.insert(
                         "workStatus".to_owned(),
@@ -1339,6 +1437,7 @@ mod tests {
                     // index 0 exists — use waiting index 3 out of range instead
                     port.work_status = Some(WorkStatusSnapshot {
                         state: Some(WorkState::Waiting),
+                        ..Default::default()
                     });
                 }
             }
@@ -1517,6 +1616,213 @@ mod tests {
 
         let configured_off = motion_pools(&anims, false, false);
         assert!(!configured_off.impact_enabled);
+    }
+
+    #[test]
+    fn consume_work_status_guards_tick_changes_and_null_resets() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![vec!["想".to_owned()], vec!["干".to_owned()]];
+        let snapshot = WorkStatusSnapshot {
+            state: Some(WorkState::Thinking),
+            ..Default::default()
+        };
+        port.trail.clear();
+        let mut rng = rng_values(&[0.0]);
+        flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+        assert_eq!(port.anim, "ws-a");
+        assert!(port.once, "多候选轮换 once=true");
+        assert_eq!(port.work_text.as_deref(), Some("想"));
+        assert_eq!(port.light_work_calls, vec![false]);
+        assert_eq!(port.seq, 0, "工作状态 setAnim 不 bumpSeq");
+        assert!(port.trail.contains(&"stopMotion".to_owned()));
+
+        // 同一 tick 不再处理
+        port.trail.clear();
+        port.anim = "other".to_owned();
+        flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+        assert!(port.trail.is_empty());
+
+        // 同档任务变化：更新文本但不重新点亮、不换源
+        let with_task = WorkStatusSnapshot {
+            state: Some(WorkState::Thinking),
+            task: Some("新任务".to_owned()),
+            ..Default::default()
+        };
+        port.trail.clear();
+        flow.consume_work_status(&mut port, &with_task, 2, &mut rng);
+        assert_eq!(port.work_text.as_deref(), Some("新任务"));
+        assert!(port.light_work_calls.len() == 1);
+        assert_eq!(port.anim, "ws-a");
+
+        // frozen / sleeping / disabled 都消费 tick 但不动作
+        for setup in 0..3 {
+            let mut flow = AnimationFlow::new();
+            let mut port = FakePort::new(animations());
+            match setup {
+                0 => port.frozen = true,
+                1 => {
+                    let _ = port.sleep.borrow_mut().apply(&SleepState::Asleep(
+                        crate::pet::sleep::SleepSetNames {
+                            start: "sleep-start".to_owned(),
+                            loop_anim: "sleep-loop".to_owned(),
+                            end: "sleep-end".to_owned(),
+                        },
+                    ));
+                }
+                _ => port.work_status_enabled = false,
+            }
+            port.trail.clear();
+            flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+            assert!(port.trail.is_empty(), "setup={setup}");
+            // tick 已消费，同一 tick 即使状态恢复也不再处理
+            port.frozen = false;
+            port.work_status_enabled = true;
+            flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+            assert!(port.trail.is_empty(), "tick consumed for setup={setup}");
+        }
+
+        // 回空闲：当前在 workStatus 池时 stopLoopingFront，并 resetWork；prev 状态清零
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![vec!["想".to_owned()]];
+        let mut rng = rng_values(&[0.0]);
+        flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+        port.anim = "ws-a".to_owned();
+        port.trail.clear();
+        let idle = WorkStatusSnapshot::default();
+        flow.consume_work_status(&mut port, &idle, 2, &mut rng);
+        assert_eq!(
+            port.trail,
+            vec!["stopLoopingFront".to_owned(), "resetWork".to_owned()]
+        );
+
+        // 当前不在池中时不调 stopLoopingFront，但仍 resetWork
+        let mut port = FakePort::new(animations());
+        port.anim = "idle1".to_owned();
+        let mut flow = AnimationFlow::new();
+        flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+        port.anim = "idle1".to_owned();
+        port.trail.clear();
+        flow.consume_work_status(&mut port, &idle, 2, &mut rng);
+        assert_eq!(port.trail, vec!["resetWork".to_owned()]);
+
+        // 池缺失 / 档位越界：不 panic、不改动画
+        let mut anims = animations();
+        anims.events.remove("workStatus");
+        let mut port = FakePort::new(anims);
+        let mut flow = AnimationFlow::new();
+        flow.consume_work_status(&mut port, &snapshot, 1, &mut rng);
+        assert!(port.trail.is_empty());
+        let mut anims = animations();
+        anims.events.insert(
+            "workStatus".to_owned(),
+            vec![EventSlot::One("only".to_owned())],
+        );
+        let mut port = FakePort::new(anims);
+        let waiting = WorkStatusSnapshot {
+            state: Some(WorkState::Waiting),
+            ..Default::default()
+        };
+        let mut flow = AnimationFlow::new();
+        flow.consume_work_status(&mut port, &waiting, 1, &mut rng);
+        assert!(port.trail.is_empty());
+    }
+
+    #[test]
+    fn consume_work_status_once_loop_semantics_and_state_change_lighting() {
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.work_texts = vec![
+            vec!["想".to_owned()],
+            vec!["干".to_owned()],
+            vec!["果".to_owned()],
+            vec!["等".to_owned()],
+            vec!["成".to_owned()],
+            vec!["错".to_owned()],
+        ];
+        let mut rng = rng_values(&[0.0]);
+        // thinking 多候选：once=true
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Thinking),
+                ..Default::default()
+            },
+            1,
+            &mut rng,
+        );
+        assert!(port.once);
+        assert_eq!(port.light_work_calls, vec![false]);
+        assert_eq!(port.work_text.as_deref(), Some("想"));
+        // working 单候选非终态：once=false 无限循环；状态变化点亮
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                ..Default::default()
+            },
+            2,
+            &mut rng,
+        );
+        assert!(!port.once);
+        assert_eq!(port.anim, "ws-working");
+        assert_eq!(port.light_work_calls, vec![false, false]);
+        assert_eq!(port.work_text.as_deref(), Some("干"));
+        // success 终态：once=true，任务优先于配置文案
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Success),
+                task: Some("任务完成".to_owned()),
+                ..Default::default()
+            },
+            3,
+            &mut rng,
+        );
+        assert!(port.once);
+        assert_eq!(port.anim, "ws-success");
+        assert_eq!(port.work_text.as_deref(), Some("任务完成"));
+        assert_eq!(port.light_work_calls, vec![false, false, true]);
+        // 同状态仅 task 变化：不重新点亮
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Success),
+                task: Some("新文案".to_owned()),
+                ..Default::default()
+            },
+            4,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some("新文案"));
+        assert_eq!(port.light_work_calls, vec![false, false, true]);
+        // 空 task 串按 ?? 语义保留
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Working),
+                task: Some(String::new()),
+                ..Default::default()
+            },
+            5,
+            &mut rng,
+        );
+        assert_eq!(port.work_text.as_deref(), Some(""));
+        // error 终态；未配置档位文本时回退 None
+        port.work_texts.clear();
+        flow.consume_work_status(
+            &mut port,
+            &WorkStatusSnapshot {
+                state: Some(WorkState::Error),
+                ..Default::default()
+            },
+            6,
+            &mut rng,
+        );
+        assert!(port.once);
+        assert_eq!(port.anim, "ws-error");
+        assert_eq!(port.work_text, None);
     }
 
     #[test]

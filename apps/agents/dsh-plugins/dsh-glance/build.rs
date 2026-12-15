@@ -54,18 +54,34 @@ void dsh_wl_region_destroy(struct wl_region *region) {
 }
 "#;
 
-/// 桌宠窗口的输入区：只把缩放后的角色包围盒交给合成器，透明区域不吃点击。
+/// 桌宠窗口的输入区：只把命中框与可点击气泡矩形交给合成器，透明区域不吃点击。
 /// 与模糊 shim 一样经 C 侧调用 libwayland-client，Rust 侧不手写 opcode。
 const INPUT_REGION_SHIM: &str = r#"
 #include <stdint.h>
 #include <wayland-client.h>
 
-void dsh_wl_surface_set_input_region_box(struct wl_surface *surface, struct wl_compositor *compositor, int32_t x, int32_t y, int32_t width, int32_t height) {
+struct dsh_wl_input_box {
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+};
+
+void dsh_wl_surface_set_input_region_boxes(struct wl_surface *surface, struct wl_compositor *compositor, const struct dsh_wl_input_box *boxes, uint32_t count) {
     struct wl_region *region = wl_compositor_create_region(compositor);
     if (!region) return;
-    wl_region_add(region, x, y, width, height);
+    for (uint32_t i = 0; i < count; i++) {
+        if (boxes[i].width > 0 && boxes[i].height > 0) {
+            wl_region_add(region, boxes[i].x, boxes[i].y, boxes[i].width, boxes[i].height);
+        }
+    }
     wl_surface_set_input_region(surface, region);
     wl_region_destroy(region);
+}
+
+void dsh_wl_surface_set_input_region_box(struct wl_surface *surface, struct wl_compositor *compositor, int32_t x, int32_t y, int32_t width, int32_t height) {
+    struct dsh_wl_input_box box = { x, y, width, height };
+    dsh_wl_surface_set_input_region_boxes(surface, compositor, &box, 1);
 }
 "#;
 

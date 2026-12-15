@@ -5,8 +5,10 @@
 //! 没有任何可用实例时 `PetWorld::try_start` 返回 `None`，由 `main.rs` 回退到 M6 悬浮徽章。
 
 pub mod assets;
+pub mod bubble;
 pub mod config;
 pub mod flow;
+pub mod font;
 pub mod geometry;
 pub mod menu;
 pub mod motion;
@@ -14,14 +16,16 @@ pub mod physics;
 pub mod pickers;
 pub mod player;
 pub mod sleep;
+pub mod status;
 pub mod walk;
+pub mod watch;
 #[cfg(feature = "blur-fallback")]
 mod wayland_input;
 
+use self::bubble::{BubbleSlot, BubbleSlotInput, BubbleState, LocalSay};
 use self::config::{Animations, EntryConfig, Facing, PetInstanceConfig, PetRoots, PositionSpec};
-use self::flow::{
-    AnimationFlow, ClickDispatch, FlowPort, MoveOutcome, SquashPort, WorkStatusSnapshot,
-};
+use self::flow::{AnimationFlow, ClickDispatch, FlowPort, MoveOutcome, SquashPort};
+use self::font as pet_font;
 use self::geometry::{HitRect, PetMetrics, Rect};
 use self::menu::{MenuCommand, MenuLeaf, MenuNode};
 use self::motion::{
@@ -31,19 +35,24 @@ use self::motion::{
 use self::physics::{ThrowState, SQ_SQUASH};
 use self::player::{EndMode, PetPlayer};
 use self::sleep::{SleepMachine, SleepPhase, SleepState};
+use self::status::{WorkState, WorkStatusSnapshot};
 use self::walk::{WalkCommit, WalkCtx, WalkDriver};
+use self::watch::{ActivityProbe, NoActivityProbe, WatchInput, WatchOutput, WorkStatusMachine};
 use crate::config::Config;
-use crate::dsh_client::{BridgeEvent, BridgeStatus, SessionEvent};
+use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
 use crate::widget::Actions;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// 合成器里认出桌宠窗口的名字；niri 的 layer 规则可按它匹配。
 const NAMESPACE: &str = "dsh-glance-pet";
+
+static NEXT_BUBBLE_CLASS: AtomicU64 = AtomicU64::new(0);
 
 /// 主线程取帧的轮询间隔（约 60–83Hz，足够 24fps 动画）。
 const FRAME_POLL_INTERVAL: Duration = Duration::from_millis(12);
@@ -132,6 +141,8 @@ struct AnimState {
     once: bool,
     seq: u64,
     facing: Facing,
+    /// `stopLoopingFront` 请求：当前这段播完即停（不改 once/key，避免重播）。
+    force_once: bool,
 }
 
 struct PlayerSlot {
@@ -149,7 +160,8 @@ struct PetPort<'a> {
     viewport: (f64, f64),
     fixed_enabled: bool,
     frozen: bool,
-    work_status: Option<WorkStatusSnapshot>,
+    work_status_enabled: bool,
+    work_status: WorkStatusSnapshot,
     anim: &'a mut AnimState,
     sleep: &'a RefCell<SleepMachine>,
     walk: &'a mut WalkDriver,
@@ -158,6 +170,8 @@ struct PetPort<'a> {
     pending_squash: &'a Cell<bool>,
     rng_state: &'a Cell<u64>,
     last_whisper: &'a RefCell<Option<String>>,
+    bubble: &'a RefCell<BubbleState>,
+    now: Instant,
 }
 
 impl FlowPort for PetPort<'_> {
@@ -186,7 +200,7 @@ impl FlowPort for PetPort<'_> {
     }
 
     fn work_status(&self) -> Option<&WorkStatusSnapshot> {
-        self.work_status.as_ref()
+        Some(&self.work_status)
     }
 
     fn current_anim(&self) -> &str {
@@ -203,6 +217,7 @@ impl FlowPort for PetPort<'_> {
 
     fn set_anim(&mut self, name: &str) {
         self.anim.current_anim = name.to_owned();
+        self.anim.force_once = false;
     }
 
     fn set_once(&mut self, once: bool) {
@@ -256,7 +271,17 @@ impl FlowPort for PetPort<'_> {
         duration_ms: Option<u64>,
     ) {
         *self.last_whisper.borrow_mut() = Some(text.to_owned());
-        log::info!(
+        self.bubble.borrow_mut().show_whisper(
+            &LocalSay {
+                text: text.to_owned(),
+                image: image.map(str::to_owned),
+                url: url.map(str::to_owned),
+                duration: duration_ms,
+                anim: None,
+            },
+            self.now,
+        );
+        log::debug!(
             "pet[{}]: whisper {:?} (image={:?}, url={:?}, duration={duration_ms:?})",
             self.id,
             truncate_text(text),
@@ -266,7 +291,7 @@ impl FlowPort for PetPort<'_> {
     }
 
     fn hide_work(&mut self) {
-        // M9.2 还没有工作状态气泡；M9.4 接气泡后在这里收起。
+        self.bubble.borrow_mut().hide_work();
     }
 
     fn log(&self, message: &str) {
@@ -275,6 +300,30 @@ impl FlowPort for PetPort<'_> {
 
     fn report(&mut self, message: &str) {
         log::debug!("pet[{}]: report {message}", self.id);
+    }
+
+    fn work_status_enabled(&self) -> bool {
+        self.work_status_enabled
+    }
+
+    fn work_texts(&self) -> &[Vec<String>] {
+        &self.entry.work_status_texts
+    }
+
+    fn update_work_text(&mut self, text: Option<String>) {
+        self.bubble.borrow_mut().update_work_text(text);
+    }
+
+    fn light_work(&mut self, terminal: bool) {
+        self.bubble.borrow_mut().light_work(terminal, self.now);
+    }
+
+    fn reset_work(&mut self) {
+        self.bubble.borrow_mut().reset_work();
+    }
+
+    fn stop_looping_front(&mut self) {
+        self.anim.force_once = true;
     }
 }
 
@@ -319,6 +368,10 @@ pub struct PetInstance {
     window: gtk4::Window,
     fixed: gtk4::Fixed,
     picture: gtk4::Picture,
+    bubble_strip: gtk4::Box,
+    bubble_box: gtk4::Box,
+    bubble_label: gtk4::Label,
+    bubble_provider: gtk4::CssProvider,
     available_idles: Vec<String>,
     anim: RefCell<AnimState>,
     sleep: RefCell<SleepMachine>,
@@ -327,7 +380,11 @@ pub struct PetInstance {
     motion: MotionState,
     layout: RefCell<PetLayout>,
     player: RefCell<PlayerSlot>,
-    work_status: RefCell<Option<WorkStatusSnapshot>>,
+    work_status: RefCell<WorkStatusSnapshot>,
+    bubble_state: RefCell<BubbleState>,
+    bubble_render_key: RefCell<Option<(BubbleSlot, String, bool)>>,
+    bubble_rect: Cell<Option<(i32, i32, i32, i32)>>,
+    bubble_clickable: Cell<bool>,
     frozen: Cell<bool>,
     pending_squash: Cell<bool>,
     squash_count: Cell<u64>,
@@ -344,7 +401,7 @@ pub struct PetInstance {
     pending_frame: Cell<Option<i64>>,
     pending_at: Cell<Option<Instant>>,
     input_region_applied: Rc<Cell<bool>>,
-    applied_region: Cell<Option<(i32, i32, i32, i32)>>,
+    applied_region: RefCell<Vec<(i32, i32, i32, i32)>>,
     crop_mode: Rc<Cell<bool>>,
 }
 
@@ -390,21 +447,88 @@ impl PetInstance {
         let picture = gtk4::Picture::new();
         picture.set_content_fit(gtk4::ContentFit::Contain);
         picture.set_can_shrink(true);
-        picture.set_hexpand(true);
-        picture.set_vexpand(true);
+        picture.set_hexpand(false);
+        picture.set_vexpand(false);
         picture.set_size_request(
-            layout.window_size.0.round() as i32,
-            layout.window_size.1.round() as i32,
+            layout.body_size.0.round().max(1.0) as i32,
+            layout.body_size.1.round().max(1.0) as i32,
         );
         fixed.put(&picture, layout.body_offset.0, layout.body_offset.1);
-        window.set_child(Some(&fixed));
+
+        // 气泡与工作/说话气泡共用 whisper 变体：字号 f*0.7473、max-width min(f*10.989, size)。
+        let (bubble_font_px, _) = pet_font::resolve_font_px(Some(&config.entry.font), config.size);
+        let whisper_px = (bubble_font_px * 0.7473).max(1.0);
+        let pad_x = bubble_font_px * 0.6593;
+        let pad_y = bubble_font_px * 0.4835;
+        let radius = bubble_font_px * 0.7692;
+        let min_width = bubble_font_px * 2.1978;
+        let max_width = (bubble_font_px * 10.989).min(config.size.max(1.0));
+        let max_chars = ((max_width / whisper_px).floor() as i32).max(1);
+
+        let mut font_desc = gtk4::pango::FontDescription::new();
+        font_desc.set_family(&pet_font::font_family_pango(&config.entry.font.family));
+        font_desc.set_absolute_size(whisper_px * f64::from(gtk4::pango::SCALE));
+        let attrs = gtk4::pango::AttrList::new();
+        attrs.insert(gtk4::pango::AttrFontDesc::new(&font_desc));
+
+        let bubble_label = gtk4::Label::new(None);
+        bubble_label.set_wrap(true);
+        bubble_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+        bubble_label.set_max_width_chars(max_chars);
+        bubble_label.set_attributes(Some(&attrs));
+        bubble_label.set_halign(gtk4::Align::Center);
+        bubble_label.set_can_target(false);
+
+        let bubble_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        bubble_box.add_css_class("dsh-pet-bubble");
+        bubble_box.set_halign(gtk4::Align::Center);
+        bubble_box.set_valign(gtk4::Align::End);
+        bubble_box.set_vexpand(true);
+        bubble_box.set_can_target(false);
+        bubble_box.append(&bubble_label);
+
+        let bubble_class = format!(
+            "dsh-pet-bubble-{}",
+            NEXT_BUBBLE_CLASS.fetch_add(1, Ordering::Relaxed)
+        );
+        bubble_box.add_css_class(&bubble_class);
+        let bubble_provider = gtk4::CssProvider::new();
+        bubble_provider.load_from_string(&format!(
+            ".dsh-pet-bubble.{bubble_class} {{
+                background-color: alpha(#ffffff, 0.92);
+                color: #2b2b2b;
+                border-radius: {radius:.2}px;
+                padding: {pad_y:.2}px {pad_x:.2}px;
+                min-width: {min_width:.2}px;
+                box-shadow: 0 2px 8px alpha(#000000, 0.18);
+            }}"
+        ));
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &bubble_provider,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+
+        let bubble_strip = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        bubble_strip.set_halign(gtk4::Align::Start);
+        bubble_strip.set_valign(gtk4::Align::Start);
+        bubble_strip.set_can_target(false);
+        bubble_strip.append(&bubble_box);
+        bubble_strip.set_visible(false);
+
+        let overlay = gtk4::Overlay::new();
+        overlay.set_child(Some(&fixed));
+        overlay.add_overlay(&bubble_strip);
+        window.set_child(Some(&overlay));
 
         let initial_anim_name = initial_anim.clone();
         let input_region_applied = Rc::new(Cell::new(false));
         let crop_mode = Rc::new(Cell::new(false));
         let initial_window_pos = layout.window_pos;
         let initial_body = layout.body_box;
-        Self {
+        let instance = Self {
             world,
             config,
             roots,
@@ -413,24 +537,33 @@ impl PetInstance {
             window,
             fixed,
             picture,
+            bubble_strip,
+            bubble_box,
+            bubble_label,
+            bubble_provider,
             available_idles,
             anim: RefCell::new(AnimState {
                 current_anim: initial_anim_name,
                 once: true,
                 seq: 0,
                 facing: Facing::Left,
+                force_once: false,
             }),
             sleep: RefCell::new(SleepMachine::new()),
             flow: RefCell::new(AnimationFlow::new()),
             walk: RefCell::new(WalkDriver::new()),
             motion: MotionState::new(initial_body),
-            layout: RefCell::new(layout),
+            layout: RefCell::new(layout.clone()),
             player: RefCell::new(PlayerSlot {
                 key: Some((initial_anim, true, 0)),
                 player: Some(initial_player),
                 front_ready_notified: false,
             }),
-            work_status: RefCell::new(None),
+            work_status: RefCell::new(WorkStatusSnapshot::default()),
+            bubble_state: RefCell::new(BubbleState::new()),
+            bubble_render_key: RefCell::new(None),
+            bubble_rect: Cell::new(None),
+            bubble_clickable: Cell::new(false),
             frozen: Cell::new(false),
             pending_squash: Cell::new(false),
             squash_count: Cell::new(0),
@@ -445,9 +578,11 @@ impl PetInstance {
             pending_frame: Cell::new(None),
             pending_at: Cell::new(None),
             input_region_applied,
-            applied_region: Cell::new(None),
+            applied_region: RefCell::new(Vec::new()),
             crop_mode,
-        }
+        };
+        instance.position_bubble_strip(&layout);
+        instance
     }
 
     fn install_input_region(self: &Rc<Self>) {
@@ -466,16 +601,26 @@ impl PetInstance {
 
     fn on_window_mapped(&self) {
         let layout = self.layout.borrow().clone();
-        let (x, y, width, height) = geometry::hit_rect_i32(&layout.hit_rect);
-        if set_input_region(&self.window, x, y, width, height) {
+        let rect = geometry::hit_rect_i32(&layout.hit_rect);
+        let initial = vec![rect];
+        if set_input_region_rects(&self.window, &initial) {
             self.input_region_applied.set(true);
-            self.applied_region.set(Some((x, y, width, height)));
+            *self.applied_region.borrow_mut() = initial;
             log::info!(
-                "pet[{}]: input region limited to the hit box ({x}, {y}, {width}x{height})",
-                self.config.id
+                "pet[{}]: input region limited to the hit box ({}, {}, {}x{})",
+                self.config.id,
+                rect.0,
+                rect.1,
+                rect.2,
+                rect.3
             );
         } else {
             self.crop_mode.set(true);
+            self.bubble_strip.set_visible(false);
+            self.bubble_box.set_visible(false);
+            self.bubble_rect.set(None);
+            self.bubble_clickable.set(false);
+            let (x, y, width, height) = rect;
             self.window.set_default_size(width, height);
             self.window.set_size_request(width, height);
             let left = layout.window_pos.0 + x;
@@ -488,7 +633,7 @@ impl PetInstance {
             self.shown_window_pos.set((left, top));
             self.requested_window_pos.set((left, top));
             log::warn!(
-                "pet[{}]: Wayland input region unavailable; cropping the window to the hit box {width}x{height}",
+                "pet[{}]: Wayland input region unavailable; cropping the window to the hit box {width}x{height} (bubbles disabled)",
                 self.config.id
             );
         }
@@ -503,6 +648,10 @@ impl PetInstance {
     }
 
     fn with_flow_port<T>(&self, f: impl FnOnce(&mut PetPort<'_>) -> T) -> T {
+        self.with_flow_port_at(Instant::now(), f)
+    }
+
+    fn with_flow_port_at<T>(&self, now: Instant, f: impl FnOnce(&mut PetPort<'_>) -> T) -> T {
         let mut anim = self.anim.borrow_mut();
         let mut walk = self.walk.borrow_mut();
         let body_box = self.motion.box_pos.get();
@@ -515,6 +664,7 @@ impl PetInstance {
             viewport: self.viewport(),
             fixed_enabled: self.config.fixed_enabled,
             frozen: self.frozen.get(),
+            work_status_enabled: self.config.work_status_enabled,
             work_status,
             anim: &mut anim,
             sleep: &self.sleep,
@@ -524,6 +674,8 @@ impl PetInstance {
             pending_squash: &self.pending_squash,
             rng_state: &self.rng_state,
             last_whisper: &self.last_whisper,
+            bubble: &self.bubble_state,
+            now,
         };
         f(&mut port)
     }
@@ -614,20 +766,32 @@ impl PetInstance {
             self.record_window_position(layout.window_pos);
             self.fixed
                 .move_(&self.picture, layout.body_offset.0, layout.body_offset.1);
+            self.position_bubble_strip(layout);
+            self.update_bubble_rect();
         }
-        if self.input_region_applied.get() {
-            let region = geometry::hit_rect_i32(&layout.hit_rect);
-            if self.applied_region.get() != Some(region)
-                && set_input_region(&self.window, region.0, region.1, region.2, region.3)
-            {
-                self.applied_region.set(Some(region));
-            }
-        }
+        self.update_input_region();
         self.window.queue_draw();
     }
 
+    fn position_bubble_strip(&self, layout: &PetLayout) {
+        let strip_w = layout.body_size.0.round().max(1.0) as i32;
+        let strip_bottom = (layout.body_offset.1
+            + layout.body_size.0 * pet_font::BUBBLE_OVERLAP_RATIO)
+            .round()
+            .max(1.0) as i32;
+        self.bubble_strip.set_size_request(strip_w, strip_bottom);
+        self.bubble_strip
+            .set_margin_start(layout.body_offset.0.round() as i32);
+        self.bubble_strip.set_margin_top(0);
+    }
+
     fn set_body_box(&self, body_x: f64, body_y: f64) {
-        let new_layout = layout_for(self.config.size, (body_x, body_y), self.screen);
+        let new_layout = layout_for_with_font(
+            self.config.size,
+            (body_x, body_y),
+            Some(&self.config.entry.font),
+            self.screen,
+        );
         self.motion.box_pos.set(new_layout.body_box);
         let old = self.layout.borrow().clone();
         if old == new_layout {
@@ -635,6 +799,203 @@ impl PetInstance {
         }
         *self.layout.borrow_mut() = new_layout.clone();
         self.apply_layout_to_window(&new_layout);
+    }
+
+    fn bubble_slot_input(&self) -> BubbleSlotInput {
+        BubbleSlotInput {
+            work_status_enabled: self.config.work_status_enabled,
+            ..Default::default()
+        }
+    }
+
+    fn bubble_view(&self) -> (BubbleSlot, Option<String>, bool) {
+        let input = self.bubble_slot_input();
+        let bubble = self.bubble_state.borrow();
+        let slot = bubble.decide(&input);
+        let text = match slot {
+            BubbleSlot::Work | BubbleSlot::WorkTerminal => bubble.work_text().map(str::to_owned),
+            BubbleSlot::Whisper => bubble.whisper_text().map(str::to_owned),
+            _ => None,
+        };
+        let clickable = match slot {
+            BubbleSlot::Work | BubbleSlot::WorkTerminal => {
+                let session_id = self.work_status.borrow().session_id.clone();
+                bubble.click_target(session_id.as_deref(), true).is_some()
+            }
+            BubbleSlot::Whisper => {
+                bubble.whisper_on() && bubble.whisper_text().is_some_and(|text| !text.is_empty())
+            }
+            _ => false,
+        };
+        (slot, text, clickable)
+    }
+
+    fn sync_bubble_ui(&self, _now: Instant) {
+        if self.crop_mode.get() {
+            if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
+                self.bubble_box.set_visible(false);
+                self.bubble_strip.set_visible(false);
+                self.bubble_label.set_text("");
+                *self.bubble_render_key.borrow_mut() = None;
+            }
+            self.bubble_box.set_can_target(false);
+            self.bubble_clickable.set(false);
+            self.bubble_rect.set(None);
+            self.update_input_region();
+            return;
+        }
+        let (slot, text, clickable) = self.bubble_view();
+        let displayable = !matches!(slot, BubbleSlot::None)
+            && text.as_deref().is_some_and(|text| !text.is_empty());
+        if displayable {
+            let text = text.unwrap_or_default();
+            let key = (slot, text.clone(), clickable);
+            if self.bubble_render_key.borrow().as_ref() != Some(&key) {
+                *self.bubble_render_key.borrow_mut() = Some(key);
+                self.bubble_label.set_text(&text);
+            }
+            self.bubble_box.set_can_target(clickable);
+            self.bubble_box.set_visible(true);
+            self.bubble_strip.set_visible(true);
+            self.bubble_clickable.set(clickable);
+            self.update_bubble_rect();
+        } else {
+            if self.bubble_box.is_visible() || self.bubble_strip.is_visible() {
+                self.bubble_label.set_text("");
+                self.bubble_box.set_visible(false);
+                self.bubble_strip.set_visible(false);
+            }
+            *self.bubble_render_key.borrow_mut() = None;
+            self.bubble_box.set_can_target(false);
+            self.bubble_clickable.set(false);
+            self.bubble_rect.set(None);
+        }
+        self.update_input_region();
+    }
+
+    fn update_bubble_rect(&self) {
+        if self.crop_mode.get() || !self.bubble_box.is_visible() {
+            self.bubble_rect.set(None);
+            return;
+        }
+        let layout = self.layout.borrow().clone();
+        let max_w = layout.window_size.0.round().max(1.0) as i32;
+        let max_h = layout.window_size.1.round().max(1.0) as i32;
+        let Some(rect) = self.bubble_box.compute_bounds(&self.window) else {
+            self.bubble_rect.set(None);
+            return;
+        };
+        let x0 = (rect.x().round() as i32).clamp(0, max_w);
+        let y0 = (rect.y().round() as i32).clamp(0, max_h);
+        let x1 = ((rect.x() + rect.width()).round() as i32).clamp(0, max_w);
+        let y1 = ((rect.y() + rect.height()).round() as i32).clamp(0, max_h);
+        let width = x1 - x0;
+        let height = y1 - y0;
+        if width > 0 && height > 0 {
+            self.bubble_rect.set(Some((x0, y0, width, height)));
+        } else {
+            self.bubble_rect.set(None);
+        }
+    }
+
+    fn update_input_region(&self) {
+        if self.crop_mode.get() || !self.input_region_applied.get() {
+            return;
+        }
+        let layout = self.layout.borrow().clone();
+        let mut rects = vec![geometry::hit_rect_i32(&layout.hit_rect)];
+        if self.bubble_clickable.get() {
+            if let Some(rect) = self.bubble_rect.get() {
+                if rect.2 > 0 && rect.3 > 0 {
+                    rects.push(rect);
+                }
+            }
+        }
+        if *self.applied_region.borrow() == rects {
+            return;
+        }
+        if set_input_region_rects(&self.window, &rects) {
+            *self.applied_region.borrow_mut() = rects;
+        } else {
+            log::warn!(
+                "pet[{}]: failed to update the Wayland input region",
+                self.config.id
+            );
+        }
+    }
+
+    fn tick_bubble(&self, now: Instant) {
+        let _events = self.bubble_state.borrow_mut().tick(now);
+        self.sync_bubble_ui(now);
+    }
+
+    fn consume_work_status(&self, snapshot: &WorkStatusSnapshot, tick: u64, now: Instant) {
+        *self.work_status.borrow_mut() = snapshot.clone();
+        self.with_flow_port_at(now, |port| {
+            let mut flow = self.flow.borrow_mut();
+            let mut rng = || next_random(&self.rng_state);
+            flow.consume_work_status(port, snapshot, tick, &mut rng);
+        });
+        self.sync_bubble_ui(now);
+    }
+
+    fn click_bubble_at(&self, now: Instant) -> bool {
+        let input = self.bubble_slot_input();
+        let (slot, target) = {
+            let bubble = self.bubble_state.borrow();
+            let slot = bubble.decide(&input);
+            let target = if matches!(slot, BubbleSlot::Work | BubbleSlot::WorkTerminal) {
+                let session_id = self.work_status.borrow().session_id.clone();
+                bubble.click_target(session_id.as_deref(), true)
+            } else {
+                None
+            };
+            (slot, target)
+        };
+        match slot {
+            BubbleSlot::Work | BubbleSlot::WorkTerminal => {
+                let Some(session_id) = target else {
+                    return false;
+                };
+                log::info!(
+                    "pet[{}]: work bubble click opens session {session_id}",
+                    self.config.id
+                );
+                if let Some(world) = self.world.upgrade() {
+                    (world.actions.open_session)(session_id);
+                }
+                true
+            }
+            BubbleSlot::Whisper => {
+                log::info!("pet[{}]: whisper bubble popped", self.config.id);
+                self.bubble_state.borrow_mut().clear_whisper();
+                self.sync_bubble_ui(now);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn on_bubble_click_at(&self, now: Instant) {
+        let _ = self.click_bubble_at(now);
+    }
+
+    fn say(&self, say: &LocalSay) {
+        let now = Instant::now();
+        self.with_flow_port_at(now, |port| {
+            let mut flow = self.flow.borrow_mut();
+            let mut rng = || next_random(&self.rng_state);
+            flow.speak(
+                &say.text,
+                say.image.as_deref(),
+                say.url.as_deref(),
+                say.duration,
+                say.anim,
+                port,
+                &mut rng,
+            );
+        });
+        self.sync_bubble_ui(now);
     }
 
     fn cancel_pending_walk(&self) {
@@ -656,9 +1017,14 @@ impl PetInstance {
     }
 
     fn sync_player(&self) {
-        let (desired_anim, desired_once, desired_seq) = {
+        let (desired_anim, desired_once, desired_seq, force_once) = {
             let anim = self.anim.borrow();
-            (anim.current_anim.clone(), anim.once, anim.seq)
+            (
+                anim.current_anim.clone(),
+                anim.once,
+                anim.seq,
+                anim.force_once,
+            )
         };
         let (needs_load, previous_key) = {
             let slot = self.player.borrow();
@@ -668,6 +1034,11 @@ impl PetInstance {
             )
         };
         if !needs_load {
+            if force_once {
+                if let Some(player) = self.player.borrow().player.as_ref() {
+                    player.set_end_mode(EndMode::Once);
+                }
+            }
             return;
         }
         let mut target_anim = desired_anim.clone();
@@ -705,7 +1076,7 @@ impl PetInstance {
             self.restore_previous_animation(previous_key.as_ref());
             return;
         };
-        let end_mode = if desired_once {
+        let end_mode = if desired_once || force_once {
             EndMode::Once
         } else {
             EndMode::Loop
@@ -786,11 +1157,7 @@ impl PetInstance {
     fn on_animation_ended(&self, now: Instant) {
         let _ = now;
         let current = self.anim.borrow().current_anim.clone();
-        let work_state = self
-            .work_status
-            .borrow()
-            .as_ref()
-            .and_then(|snapshot| snapshot.state);
+        let work_state = self.work_status.borrow().state;
         // 上游：isDragging() || frozen 时 ended 记 ignore，但 ignore 仍进入 apply_ended_cue
         // （先消费 sleep.consumeEnded 再提前返回）；拖拽/按压中不换源。
         let ignored = ignore_ended_cue(self.frozen.get(), self.motion.drag.borrow().is_active());
@@ -954,6 +1321,7 @@ impl PetInstance {
             self.on_animation_ended(now);
         }
         self.step_walk(now);
+        self.tick_bubble(now);
     }
 
     fn with_motion_ctx_at<T>(&self, now: Instant, f: impl FnOnce(&mut MotionCtx<'_>) -> T) -> T {
@@ -1107,6 +1475,13 @@ impl PetInstance {
     fn unfreeze_local(&self) {
         if self.frozen.replace(false) {
             log::info!("pet[{}]: unfrozen by pointer press", self.config.id);
+            let now = Instant::now();
+            self.with_flow_port_at(now, |port| {
+                let mut flow = self.flow.borrow_mut();
+                let mut rng = || next_random(&self.rng_state);
+                flow.on_resume(port, &mut rng);
+            });
+            self.sync_bubble_ui(now);
         }
     }
 
@@ -1283,14 +1658,16 @@ impl PetInstance {
                 false
             }
             sleep::SleepStartOutcome::Started { names, say } => {
+                let now = Instant::now();
                 let state = SleepState::Asleep(names);
-                self.with_flow_port(|port| {
+                self.with_flow_port_at(now, |port| {
                     let mut flow = self.flow.borrow_mut();
                     flow.apply_sleep(&state, &self.sleep, port);
                 });
                 if let Some(say) = say {
                     self.speak_local(&say.text, say.anim);
                 }
+                self.sync_bubble_ui(now);
                 log::info!(
                     "pet[{}]: sleep requested (anim={})",
                     self.config.id,
@@ -1317,13 +1694,15 @@ impl PetInstance {
             self.walk.borrow_mut().stop();
             self.walk_clock.set(None);
         }
-        self.with_flow_port(|port| {
+        let now = Instant::now();
+        self.with_flow_port_at(now, |port| {
             let mut flow = self.flow.borrow_mut();
             flow.apply_sleep(&SleepState::Awake, &self.sleep, port);
         });
         if let Some(say) = plan.say {
             self.speak_local(&say.text, say.anim);
         }
+        self.sync_bubble_ui(now);
         log::info!(
             "pet[{}]: wake requested (anim={})",
             self.config.id,
@@ -1336,11 +1715,13 @@ impl PetInstance {
     }
 
     fn speak_local_with(&self, text: &str, anim: bool, duration_ms: Option<u64>) {
-        self.with_flow_port(|port| {
+        let now = Instant::now();
+        self.with_flow_port_at(now, |port| {
             let mut flow = self.flow.borrow_mut();
             let mut rng = || next_random(&self.rng_state);
             flow.speak(text, None, None, duration_ms, Some(anim), port, &mut rng);
         });
+        self.sync_bubble_ui(now);
     }
 
     fn on_click(&self) {
@@ -1621,6 +2002,15 @@ impl PetInstance {
                 instance.handle_file_drop(paths);
             }
         });
+        let bubble_click = gtk4::GestureClick::new();
+        bubble_click.set_button(1);
+        let weak = Rc::downgrade(self);
+        bubble_click.connect_released(move |_, _, _, _| {
+            if let Some(instance) = weak.upgrade() {
+                instance.on_bubble_click_at(Instant::now());
+            }
+        });
+        self.bubble_box.add_controller(bubble_click);
     }
 
     fn describe(&self) -> String {
@@ -1640,8 +2030,10 @@ impl PetInstance {
             self.motion.drag.borrow().is_dragging(),
             self.motion.flight.borrow().is_flying()
         );
+        let (bubble_slot, _, _) = self.bubble_view();
+        let work_state = self.work_status.borrow().state;
         format!(
-            "id={} assetRoot={} extra={} size={} anim={} once={} seq={} facing={} layer={} input={} sleep={} {motion} window={}x{}@({},{})",
+            "id={} assetRoot={} extra={} size={} anim={} once={} seq={} facing={} layer={} input={} sleep={} work={} bubble={} {motion} window={}x{}@({},{})",
             self.config.id,
             self.config.asset_root,
             self.config.extra,
@@ -1654,14 +2046,20 @@ impl PetInstance {
                 Facing::Right => "right",
             },
             self.layer_name,
-            if self.input_region_applied.get() {
-                "hit-box"
-            } else if self.crop_mode.get() {
-                "cropped"
+            if !self.input_region_applied.get() {
+                if self.crop_mode.get() {
+                    "cropped"
+                } else {
+                    "pending"
+                }
+            } else if self.applied_region.borrow().len() > 1 {
+                "hit-box+bubble"
             } else {
-                "pending"
+                "hit-box"
             },
             sleep_label,
+            work_state.map_or("idle", WorkState::as_str),
+            bubble_slot_name(bubble_slot),
             layout.window_size.0.round() as i32,
             layout.window_size.1.round() as i32,
             layout.window_pos.0,
@@ -1715,6 +2113,9 @@ impl Drop for PetInstance {
             popover.popdown();
             popover.unparent();
         }
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_remove_provider_for_display(&display, &self.bubble_provider);
+        }
         self.picture
             .set_paintable(None::<&gtk4::gdk::MemoryTexture>);
         self.player.borrow_mut().player.take();
@@ -1755,6 +2156,9 @@ pub struct PetWorld {
     prompt_host: RefCell<Option<Rc<crate::widget::PromptHost>>>,
     toast_host: RefCell<Option<Rc<crate::widget::ToastHost>>>,
     last_motion: Cell<Option<Instant>>,
+    work_machine: RefCell<WorkStatusMachine>,
+    work_snapshot: RefCell<WorkStatusSnapshot>,
+    work_tick: Cell<u64>,
 }
 
 impl PetWorld {
@@ -1824,6 +2228,10 @@ impl PetWorld {
         merged: config::MergedConfig,
         actions: Actions,
     ) -> Option<Rc<Self>> {
+        let automation_silent = merged
+            .entries
+            .first()
+            .is_some_and(|(_, entry)| entry.automation_silent);
         let flattened = config::flatten_pets(&merged);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
@@ -1856,6 +2264,9 @@ impl PetWorld {
             prompt_host: RefCell::new(None),
             toast_host: RefCell::new(None),
             last_motion: Cell::new(Some(Instant::now())),
+            work_machine: RefCell::new(WorkStatusMachine::new(automation_silent)),
+            work_snapshot: RefCell::new(WorkStatusSnapshot::default()),
+            work_tick: Cell::new(0),
         });
         let instances = build_instances(&world, specs, config, &roots, layer, layer_name, screen);
         if instances.is_empty() {
@@ -1917,6 +2328,10 @@ impl PetWorld {
                 return;
             }
         };
+        let automation_silent = merged
+            .entries
+            .first()
+            .is_some_and(|(_, entry)| entry.automation_silent);
         let flattened = config::flatten_pets(&merged);
         let layer = layer(&config.pet.layer);
         let layer_name = if layer == Layer::Top {
@@ -1942,23 +2357,30 @@ impl PetWorld {
         let count = instances.len();
         let old = self.instances.replace(instances);
         drop(old);
+        *self.work_machine.borrow_mut() = WorkStatusMachine::new(automation_silent);
+        *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
+        self.work_tick.set(self.work_tick.get().wrapping_add(1));
         self.last_motion.set(Some(Instant::now()));
         log::info!("pet: reloaded {count} instance(s), layer={layer_name}");
     }
 
-    /// `--status` 的桌宠摘要：实例列表、素材根、层、输入区与睡觉阶段。
+    /// `--status` 的桌宠摘要：实例列表、素材根、层、输入区、睡觉阶段与工作状态模式。
     pub fn describe(&self) -> String {
         let instances = self.instances.borrow().clone();
         let screen = self.screen.get();
         let roots = self.roots.borrow();
+        let work_mode = self.work_machine.borrow().mode();
+        let work_state = self.work_snapshot.borrow().state;
         let header = format!(
-            "pet: instances={} layer={} screen={}x{} package_assets={} user_root={}",
+            "pet: instances={} layer={} screen={}x{} package_assets={} user_root={} work_mode={} work_state={}",
             instances.len(),
             self.layer_name.get(),
             screen.0,
             screen.1,
             roots.package_root.display(),
-            roots.user_root.display()
+            roots.user_root.display(),
+            work_mode,
+            work_state.map_or("idle", WorkState::as_str)
         );
         let mut lines = vec![header];
         for instance in instances {
@@ -1967,13 +2389,140 @@ impl PetWorld {
         lines.join("\n")
     }
 
-    /// 世界统一帧时钟：取帧、首帧就绪、ended、走位插值、拖拽/飞行/碰撞、挤压与倾斜。
+    /// 世界统一帧时钟：取帧、首帧就绪、ended、走位插值、拖拽/飞行/碰撞、挤压倾斜与气泡定时器。
     pub fn tick(self: &Rc<Self>, now: Instant) {
+        let outputs = self.work_machine.borrow_mut().poll(now, &NoActivityProbe);
+        self.handle_watch_outputs(outputs, now);
         let instances = self.instances.borrow().clone();
         for instance in &instances {
             instance.tick_frames(now);
         }
         self.step_motion(now, &instances);
+    }
+
+    /// 连接桥的工作状态协议入口（`BridgeEvent::Work` 原样转来）。
+    pub fn on_work_msg(&self, msg: &WorkStreamMsg) {
+        let now = Instant::now();
+        let outputs = match msg {
+            WorkStreamMsg::Ready { session_id } => {
+                log::debug!("pet: work observe ready for {session_id}");
+                Vec::new()
+            }
+            WorkStreamMsg::Closed { session_id, error } => {
+                log::debug!(
+                    "pet: work observe closed for {session_id}: {:?}",
+                    error
+                        .as_deref()
+                        .map(|text| crate::auth::redact_text(&truncate_text(text)))
+                );
+                self.work_machine
+                    .borrow_mut()
+                    .on_input(WatchInput::SessionClosed {
+                        session_id: session_id.clone(),
+                        now,
+                    })
+            }
+            WorkStreamMsg::Fallback { reason } => {
+                log::warn!(
+                    "pet: observe stream unavailable, switching to four-state fallback: {}",
+                    crate::auth::redact_text(&truncate_text(reason))
+                );
+                self.work_machine
+                    .borrow_mut()
+                    .on_input(WatchInput::EnterFallback)
+            }
+            WorkStreamMsg::Event(event) => {
+                log::debug!(
+                    "pet: work event session={} type={} seq={}",
+                    truncate_text(&event.session_id),
+                    truncate_text(&event.event_type),
+                    event.seq
+                );
+                let meta = event.meta.clone();
+                self.work_machine.borrow_mut().on_input(WatchInput::Work {
+                    meta,
+                    event: event.clone(),
+                    now,
+                })
+            }
+            WorkStreamMsg::FallbackUpdate { meta, update } => {
+                match update {
+                    FallbackUpdate::State {
+                        session_id,
+                        state,
+                        seq,
+                    } => log::debug!(
+                        "pet: fallback update session={} state={} seq={seq}",
+                        truncate_text(session_id),
+                        state.as_str()
+                    ),
+                    FallbackUpdate::Clear { session_id } => {
+                        log::debug!("pet: fallback clear session={}", truncate_text(session_id))
+                    }
+                }
+                self.work_machine
+                    .borrow_mut()
+                    .on_input(WatchInput::Fallback {
+                        meta: meta.clone(),
+                        update: update.clone(),
+                        now,
+                    })
+            }
+        };
+        self.handle_watch_outputs(outputs, now);
+    }
+
+    fn handle_watch_outputs(&self, outputs: Vec<WatchOutput>, now: Instant) {
+        for output in outputs {
+            match output {
+                WatchOutput::Publish(snapshot) => {
+                    *self.work_snapshot.borrow_mut() = snapshot;
+                    self.work_tick.set(self.work_tick.get().wrapping_add(1));
+                    self.dispatch_work_snapshot(now);
+                }
+                WatchOutput::RequestActivityCheck {
+                    session_id,
+                    generation,
+                } => {
+                    let running = NoActivityProbe
+                        .has_running_work(&session_id)
+                        .unwrap_or(false);
+                    let more =
+                        self.work_machine
+                            .borrow_mut()
+                            .on_input(WatchInput::ActivityChecked {
+                                session_id,
+                                generation,
+                                running,
+                                now,
+                            });
+                    self.handle_watch_outputs(more, now);
+                }
+                WatchOutput::FallbackReset => {
+                    *self.work_snapshot.borrow_mut() = WorkStatusSnapshot::default();
+                    self.work_tick.set(self.work_tick.get().wrapping_add(1));
+                    self.dispatch_work_snapshot(now);
+                }
+            }
+        }
+    }
+
+    fn dispatch_work_snapshot(&self, now: Instant) {
+        let snapshot = self.work_snapshot.borrow().clone();
+        let tick = self.work_tick.get();
+        let instances = self.instances.borrow().clone();
+        for instance in instances {
+            instance.consume_work_status(&snapshot, tick, now);
+        }
+    }
+
+    fn reset_work_for_connection(&self) {
+        let now = Instant::now();
+        let outputs = self
+            .work_machine
+            .borrow_mut()
+            .on_input(WatchInput::Disconnected);
+        self.handle_watch_outputs(outputs, now);
     }
 
     fn step_motion_now(self: &Rc<Self>, now: Instant) {
@@ -2203,19 +2752,46 @@ impl PetWorld {
         host.on_session_event(event, self.done_toast_secs.get());
     }
 
-    /// 连接桥事件统一入口（Status/Session/Prompt*）。
+    /// 连接桥事件统一入口（Status/Session/Work/Prompt*）。
     pub fn on_bridge_event(self: &Rc<Self>, event: &BridgeEvent) {
         match event {
             BridgeEvent::Status(BridgeStatus::Connected) => {
                 if let Some(host) = self.toast_host.borrow().as_ref() {
                     host.on_connected();
                 }
+                // 新连接重置工作状态与时序模式（observe 重新尝试）。
+                self.reset_work_for_connection();
+            }
+            BridgeEvent::Status(BridgeStatus::Connecting { attempt }) if *attempt > 0 => {
+                self.reset_work_for_connection();
+            }
+            BridgeEvent::Status(BridgeStatus::Failed(_)) => {
+                self.reset_work_for_connection();
             }
             BridgeEvent::Status(_) => {}
             BridgeEvent::Session(session) => self.on_session_event(session),
             BridgeEvent::PromptSubmitted { .. } => self.on_prompt_submitted(),
             BridgeEvent::PromptFailed { message } => self.on_prompt_failed(message),
+            BridgeEvent::Work(msg) => self.on_work_msg(msg),
         }
+    }
+
+    /// 本地 `say` 入口（等价宿主 `pets.<id>.say` 叶子）：说话气泡 + 可选 whisper 动画。
+    pub fn say(&self, pet_id: &str, say: &LocalSay) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            log::warn!("pet: say for unknown pet id {pet_id:?}");
+            return false;
+        };
+        instance.say(say);
+        true
+    }
+
+    /// 内部气泡点击入口（真机测试与 GTK 气泡手势共用同一路径）。
+    pub fn click_bubble_at(&self, pet_id: &str, now: Instant) -> bool {
+        let Some(instance) = self.find(pet_id) else {
+            return false;
+        };
+        instance.click_bubble_at(now)
     }
 
     /// 配置热重载时同步提醒条完成停留秒数。
@@ -2362,7 +2938,7 @@ fn build_instances(
             || anchor_body(cfg.size, &cfg.position, screen),
             |position| (f64::from(position.x), f64::from(position.y)),
         );
-        let layout = layout_for(cfg.size, initial_body, screen);
+        let layout = layout_for_with_font(cfg.size, initial_body, Some(&cfg.entry.font), screen);
         let seed = seed_for(&cfg.id, index, base_seed);
         let initial = InitialInstance {
             available_idles: available.into_iter().map(|(name, _)| name).collect(),
@@ -2427,6 +3003,14 @@ struct PetSnapshot {
     tilt_deg: f64,
     velocity: (f64, f64),
     last_about: Option<String>,
+    bubble_slot: BubbleSlot,
+    bubble_text: Option<String>,
+    bubble_visible: bool,
+    bubble_clickable: bool,
+    bubble_rect: Option<(i32, i32, i32, i32)>,
+    work_state: Option<WorkState>,
+    work_session_id: Option<String>,
+    input_region_rects: Vec<(i32, i32, i32, i32)>,
 }
 
 #[cfg(test)]
@@ -2439,6 +3023,8 @@ impl PetInstance {
             let scale = squash.active_scale_y(now);
             (scale.is_some(), scale)
         };
+        let (bubble_slot, bubble_text, bubble_clickable) = self.bubble_view();
+        let work_status = self.work_status.borrow().clone();
         PetSnapshot {
             id: self.config.id.clone(),
             asset_root: self.config.asset_root.clone(),
@@ -2463,16 +3049,39 @@ impl PetInstance {
             tilt_deg: self.motion.tilt.borrow().deg(),
             velocity: self.motion.velocity.get(),
             last_about: self.last_about.borrow().clone(),
+            bubble_slot,
+            bubble_text,
+            bubble_visible: self.bubble_box.is_visible(),
+            bubble_clickable,
+            bubble_rect: self.bubble_rect.get(),
+            work_state: work_status.state,
+            work_session_id: work_status.session_id,
+            input_region_rects: self.applied_region.borrow().clone(),
         }
     }
 }
 
-/// 配置驱动的窗口布局（M9.2：窗口 = body，无气泡边距）。
+/// 配置驱动的窗口布局（M9.4：左右下边距 round(size*0.5)、上边距取气泡顶边距）。
 pub fn layout_for(size: f64, body: (f64, f64), screen: (i32, i32)) -> PetLayout {
+    layout_for_with_font(size, body, None, screen)
+}
+
+/// 同 [`layout_for`]，但按实例 `font` 计算顶部气泡边距。
+pub fn layout_for_with_font(
+    size: f64,
+    body: (f64, f64),
+    font: Option<&config::FontConfig>,
+    screen: (i32, i32),
+) -> PetLayout {
     let body_h = size * 9.0 / 16.0;
-    let window_size = (size.round().max(1.0), body_h.round().max(1.0));
+    let side = (size * 0.5).round();
+    let top_margin = side.max(pet_font::bubble_top_margin_px(font, size));
+    let window_size = (
+        (size + side * 2.0).max(1.0),
+        (body_h.round() + top_margin + side).max(1.0),
+    );
     let hit_body = geometry::scaled_hit_rect(size);
-    let reach = geometry::reach_inset(&hit_body, size, window_size.1);
+    let reach = geometry::reach_inset(&hit_body, size, body_h);
     let area = Rect {
         x: 0.0,
         y: 0.0,
@@ -2486,8 +3095,8 @@ pub fn layout_for(size: f64, body: (f64, f64), screen: (i32, i32)) -> PetLayout 
         height: window_size.1,
         body_width: size,
         body_height: body_h,
-        inset_x: 0.0,
-        inset_y: 0.0,
+        inset_x: side,
+        inset_y: top_margin,
         reach: Some(reach),
         area: Some(area),
         pin: None,
@@ -2508,7 +3117,7 @@ pub fn layout_for(size: f64, body: (f64, f64), screen: (i32, i32)) -> PetLayout 
         size,
         body_size: (size, body_h),
         window_size,
-        inset: (0.0, 0.0),
+        inset: (side, top_margin),
         body_offset,
         window_pos,
         body_box: fitted_body,
@@ -2559,6 +3168,19 @@ fn seed_for(id: &str, index: usize, base: u64) -> u64 {
     }
 }
 
+fn bubble_slot_name(slot: BubbleSlot) -> &'static str {
+    match slot {
+        BubbleSlot::Note => "note",
+        BubbleSlot::Todo => "todo",
+        BubbleSlot::WorkTerminal => "work-terminal",
+        BubbleSlot::Whisper => "whisper",
+        BubbleSlot::Balance => "balance",
+        BubbleSlot::Env => "env",
+        BubbleSlot::Work => "work",
+        BubbleSlot::None => "none",
+    }
+}
+
 fn truncate_text(text: &str) -> String {
     let chars: Vec<char> = text.chars().take(80).collect();
     chars.into_iter().collect()
@@ -2586,14 +3208,14 @@ pub fn scaled_hit_box() -> (i32, i32, i32, i32) {
     geometry::hit_rect_i32(&geometry::scaled_hit_rect(geometry::PET_REF_WIDTH))
 }
 
-/// 窗口映射后设置输入区；Wayland FFI 不可行时退化为裁剪窗口到角色包围盒。
+/// 窗口映射后设置输入区（命中框 ∪ 可点击气泡）；Wayland FFI 不可行时退化为裁剪窗口。
 #[cfg(feature = "blur-fallback")]
-fn set_input_region(window: &gtk4::Window, x: i32, y: i32, width: i32, height: i32) -> bool {
-    wayland_input::set_input_region(window, x, y, width, height)
+fn set_input_region_rects(window: &gtk4::Window, rects: &[(i32, i32, i32, i32)]) -> bool {
+    wayland_input::set_input_region_rects(window, rects)
 }
 
 #[cfg(not(feature = "blur-fallback"))]
-fn set_input_region(_window: &gtk4::Window, _x: i32, _y: i32, _width: i32, _height: i32) -> bool {
+fn set_input_region_rects(_window: &gtk4::Window, _rects: &[(i32, i32, i32, i32)]) -> bool {
     false
 }
 
@@ -2626,15 +3248,17 @@ fn rgba_texture(bytes: &[u8], width: i32, height: i32) -> gtk4::gdk::MemoryTextu
 #[cfg(test)]
 mod tests {
     use super::{
-        anchor_body, crop_frame, layer, layout_for, next_random, scaled_hit_box, CANVAS_HIT_BOX,
-        HIT_BOX_HEIGHT, HIT_BOX_WIDTH, PET_STYLE,
+        anchor_body, crop_frame, layer, layout_for, next_random, scaled_hit_box, BubbleSlot,
+        WorkState, CANVAS_HIT_BOX, HIT_BOX_HEIGHT, HIT_BOX_WIDTH, PET_STYLE,
     };
     use crate::config::Config;
-    use crate::dsh_client::SessionEvent;
+    use crate::dsh_client::{FallbackUpdate, SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg};
+    use crate::pet::bubble::LocalSay;
     use crate::pet::config::{Corner, PositionSpec};
     use crate::pet::menu::{MenuLeaf, MenuNode};
     use gtk4::prelude::*;
     use gtk4_layer_shell::Layer;
+    use serde_json::json;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
 
@@ -2697,13 +3321,15 @@ mod tests {
         let body = anchor_body(462.0, &position, screen);
         assert_eq!(body, (1755.0 - 462.0 - 24.0, 100.0));
         let layout = layout_for(462.0, body, screen);
-        assert_eq!(layout.window_size, (462.0, 260.0));
-        assert_eq!(layout.window_pos, (1269, 100));
-        assert_eq!(layout.body_offset, (0.0, 0.0));
+        assert_eq!(layout.inset, (231.0, 231.0));
+        assert_eq!(layout.window_size, (924.0, 722.0));
+        // 窗口右侧贴到屏幕边，本体仍停在原 body 位置：偏移吃掉被钳掉的 207px
+        assert_eq!(layout.window_pos, (831, 0));
+        assert_eq!(layout.body_offset, (438.0, 100.0));
         assert_eq!(layout.body_box, body);
         assert_eq!(
             super::geometry::hit_rect_i32(&layout.hit_rect),
-            (144, 36, 174, 206)
+            (582, 136, 174, 206)
         );
 
         let bottom = anchor_body(
@@ -2716,10 +3342,11 @@ mod tests {
             screen,
         );
         let layout = layout_for(220.0, bottom, screen);
-        assert_eq!(layout.window_size, (220.0, 124.0));
-        assert_eq!(layout.window_pos, (1485, 913));
-        assert!((layout.body_offset.0).abs() < 1e-9);
-        assert!((layout.body_offset.1 - 0.25).abs() < 1e-9);
+        assert_eq!(layout.inset, (110.0, 110.0));
+        assert_eq!(layout.window_size, (440.0, 344.0));
+        assert_eq!(layout.window_pos, (1315, 753));
+        assert_eq!(layout.body_offset, (170.0, 160.25));
+        assert_eq!(layout.body_box, bottom);
 
         // 越界摆放：reach 允许命中区挂出屏幕，窗口被钳进工作区，偏移转负/正
         let layout = layout_for(462.0, (-100.0, 100.0), screen);
@@ -2734,6 +3361,29 @@ mod tests {
         let tiny_screen = layout_for(2000.0, (0.0, 0.0), (600, 400));
         assert_eq!(tiny_screen.window_pos.0, 0);
         assert!(tiny_screen.body_box.0.is_finite());
+    }
+
+    #[test]
+    fn layout_top_margin_follows_the_bubble_font() {
+        let screen = (2000, 1500);
+        let font = crate::pet::config::FontConfig {
+            family: "candy".to_owned(),
+            size: 42.0,
+            follow_pet: true,
+        };
+        let layout = super::layout_for_with_font(462.0, (1000.0, 800.0), Some(&font), screen);
+        let expected_top = 231.0_f64.max(super::pet_font::bubble_top_margin_px(Some(&font), 462.0));
+        assert!(expected_top > 231.0);
+        assert_eq!(layout.inset, (231.0, expected_top));
+        assert_eq!(layout.window_size, (924.0, 260.0 + expected_top + 231.0));
+        assert_eq!(layout.body_box, (1000.0, 800.0));
+        assert_eq!(
+            layout.body_offset,
+            (
+                1000.0 - f64::from(layout.window_pos.0),
+                800.0 - f64::from(layout.window_pos.1)
+            )
+        );
     }
 
     #[test]
@@ -2894,12 +3544,22 @@ mod tests {
             "the pet never takes focus"
         );
         let snapshot = pet.snapshot(std::time::Instant::now(), "main").unwrap();
+        assert_eq!(layout.inset, (231.0, 231.0));
+        assert_eq!(layout.window_size, (924.0, 722.0));
         assert!(
             snapshot.input_region_applied,
             "the Wayland input region is limited to the hit box"
         );
         assert_eq!(snapshot.window_pos, position);
         assert_eq!(snapshot.window_size, size);
+        assert!((snapshot.body_box.0 - layout.body_box.0).abs() < 1e-6);
+        assert!((snapshot.body_box.1 - layout.body_box.1).abs() < 1e-6);
+        assert_eq!(
+            snapshot.input_region_rects,
+            vec![super::geometry::hit_rect_i32(&layout.hit_rect)],
+            "no bubble -> input region is the hit box only"
+        );
+        assert_eq!(snapshot.bubble_slot, BubbleSlot::None);
 
         // ② 等动画跑起来，隔一秒截两张图：帧必须在变。
         pump(Duration::from_secs(1));
@@ -2915,7 +3575,7 @@ mod tests {
         assert_eq!((first_width, first_height), (width, height));
         assert_eq!((second_width, second_height), (width, height));
 
-        // 四角与边缘中点（都在角色命中框外）必须和窗口出现前逐像素一致：窗口层透明。
+        // 窗口四角、边中点与气泡预留边距区（都在角色命中框外）必须和窗口出现前逐像素一致。
         let scale = width as f64 / f64::from(size.0);
         let sample = |logical_x: f64, logical_y: f64| -> (usize, usize) {
             (
@@ -2923,15 +3583,19 @@ mod tests {
                 ((logical_y * scale) as usize).min(height - 1),
             )
         };
+        let max_x = f64::from(size.0) - 3.0;
+        let max_y = f64::from(size.1) - 3.0;
+        let mid_x = f64::from(size.0) / 2.0;
+        let mid_y = f64::from(size.1) / 2.0;
         for (logical_x, logical_y) in [
             (2.0, 2.0),
-            (459.0, 2.0),
-            (2.0, 257.0),
-            (459.0, 257.0),
-            (2.0, 130.0),
-            (459.0, 130.0),
-            (231.0, 2.0),
-            (231.0, 257.0),
+            (max_x, 2.0),
+            (2.0, max_y),
+            (max_x, max_y),
+            (2.0, mid_y),
+            (max_x, mid_y),
+            (mid_x, 2.0),
+            (mid_x, max_y),
         ] {
             let (x, y) = sample(logical_x, logical_y);
             assert_eq!(
@@ -3444,6 +4108,12 @@ mod tests {
             sleeping.whisper.is_some(),
             "sleep start text should be said"
         );
+        assert_eq!(
+            sleeping.bubble_slot,
+            super::bubble::BubbleSlot::Whisper,
+            "sleep start text populates the whisper bubble"
+        );
+        assert_eq!(sleeping.bubble_text, sleeping.whisper);
         wait_until_for(
             "sleep start advances to loop",
             Duration::from_secs(20),
@@ -3480,6 +4150,8 @@ mod tests {
             "wake text was {:?}",
             waking.whisper
         );
+        assert_eq!(waking.bubble_slot, super::bubble::BubbleSlot::Whisper);
+        assert_eq!(waking.bubble_text, waking.whisper);
         wait_until_for(
             "sleep end hands back to the random chain",
             Duration::from_secs(20),
@@ -4271,6 +4943,8 @@ mod tests {
             "refusal text was {:?}",
             refused.whisper
         );
+        assert_eq!(refused.bubble_slot, super::bubble::BubbleSlot::Whisper);
+        assert_eq!(refused.bubble_text, refused.whisper);
         let wake_leaf = find_menu_leaf(&sleeping_tree, "起来").expect("wake leaf");
         assert!(world.run_menu_leaf("main", &wake_leaf));
         let waking = world.snapshot(Instant::now(), "main").unwrap();
@@ -4388,6 +5062,508 @@ mod tests {
         drop(instance);
         drop(world);
         wait_until("menu pet layer disappears", || {
+            count_layers(super::NAMESPACE) == 0
+        });
+        assert!(
+            crate::test_ui::webkit_processes().is_empty(),
+            "pet mode never starts WebKit"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// 真机验收（手动）：六档工作状态与气泡、文本/任务优先、终态收气泡、气泡点击跳会话、
+    /// 睡眠忽略状态、本地 say/whisper、四态回退切换与空闲回随机链。
+    /// `DSH_GLANCE_TEST_PET_ASSETS=/path/to/dsh-pet/assets just live live_pet_work_status`
+    #[test]
+    #[ignore]
+    fn live_pet_work_status() {
+        crate::logging::init();
+        let assets_dir = match std::env::var("DSH_GLANCE_TEST_PET_ASSETS") {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => {
+                eprintln!("skipped: set DSH_GLANCE_TEST_PET_ASSETS");
+                return;
+            }
+        };
+        if !niri_available() || !grim_available() {
+            eprintln!("skipped: niri or grim is unavailable");
+            return;
+        }
+        let _ = crate::test_ui::on_gtk_thread(move || {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M9Test.LiveWorkStatus")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let screen = screen();
+            if covered_by_full_output_window(screen) {
+                eprintln!(
+                    "skipped: a window covers the whole output, the pet would be hidden behind it"
+                );
+                return;
+            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                live_pet_work_status_body(&app, screen, &assets_dir);
+            }));
+            if let Err(payload) = outcome {
+                if covered_by_full_output_window(screen) {
+                    eprintln!(
+                        "skipped: a window covers the whole output while the check was running"
+                    );
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        });
+    }
+
+    fn inject_work_event(
+        world: &super::PetWorld,
+        session_id: &str,
+        event_type: &str,
+        seq: u64,
+        data: serde_json::Value,
+    ) {
+        let meta = SessionMeta {
+            session_id: session_id.to_owned(),
+            origin: None,
+            delegation_depth: None,
+        };
+        world.on_work_msg(&WorkStreamMsg::Event(WorkEvent {
+            session_id: session_id.to_owned(),
+            meta,
+            event_type: event_type.to_owned(),
+            seq,
+            data,
+        }));
+    }
+
+    fn live_pet_work_status_body(app: &gtk4::Application, screen: (i32, i32), assets_dir: &str) {
+        const THINK_TEXTS: [&str; 3] = [
+            "正在认真想下一步呢",
+            "让我整理一下思路~",
+            "正在梳理接下来要做什么",
+        ];
+        const WORK_TEXTS: [&str; 3] = [
+            "正在处理任务呢",
+            "这一步正在进行中哦",
+            "正在继续干活呢，别打扰我~",
+        ];
+        const RESULT_TEXTS: [&str; 2] = ["这一步处理好啦，接着看下一步", "搞定一步，继续看看哦~"];
+        const WAIT_TEXTS: [&str; 3] = [
+            "需要你确认一下呢",
+            "这里要等你看一下哦",
+            "轮到你来决定啦，等你~",
+        ];
+        const SUCCESS_TEXTS: [&str; 2] = ["这一轮搞定啦，真棒！", "任务完成咯，可以摸鱼啦~"];
+        const ERROR_TEXTS: [&str; 3] = [
+            "这一步好像没跑通呢",
+            "刚才的操作遇到点问题哦",
+            "这里卡了一下，再等等你呢",
+        ];
+        const WHISPER_ANIMS: [&str; 3] = [
+            "碎碎念-擦桌碎碎念",
+            "碎碎念-发呆碎碎念",
+            "碎碎念-对屏碎碎念",
+        ];
+
+        let base = empty_temp_dir("live-pet-work-status");
+        let user_root = base.join("user");
+        std::fs::create_dir_all(&user_root).expect("create user root");
+        let _env_guard = EnvGuard::set("DSH_PET_DATA_DIR", &user_root);
+        let mut config = Config::default();
+        config.pet.enabled = true;
+        config.pet.assets_dir = assets_dir.to_owned();
+        config.pet.layer = "overlay".to_owned();
+        let opened_sessions = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let actions = crate::widget::Actions {
+            open_main: std::rc::Rc::new(|| {}),
+            reconnect: std::rc::Rc::new(|| {}),
+            submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
+            open_session: {
+                let opened_sessions = std::rc::Rc::clone(&opened_sessions);
+                std::rc::Rc::new(move |session_id| opened_sessions.borrow_mut().push(session_id))
+            },
+        };
+        let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/live-shots");
+        std::fs::create_dir_all(&shots).expect("create screenshot directory");
+
+        let world = super::PetWorld::try_start_with(app, &config, screen, actions)
+            .expect("PetWorld starts for work status test");
+        wait_until("work status pet layer maps", || {
+            count_layers(super::NAMESPACE) >= 1
+        });
+        pump(Duration::from_millis(500));
+        let snapshot_of = |world: &super::PetWorld| {
+            world
+                .snapshot(Instant::now(), "main")
+                .expect("main instance snapshot")
+        };
+        let initial = snapshot_of(&world);
+        assert_eq!(initial.anim, "待机呼吸休闲");
+        assert_eq!(initial.work_state, None);
+        assert_eq!(initial.bubble_slot, BubbleSlot::None);
+        let layout = super::layout_for(
+            462.0,
+            anchor_body(462.0, &PositionSpec::default(), screen),
+            screen,
+        );
+        assert!(
+            world.describe().contains("work_mode=observe"),
+            "describe should report observe mode: {}",
+            world.describe()
+        );
+
+        // ① 六档状态：turn/start + user/message -> thinking，然后 waiting -> working -> result
+        // -> success（终态需 1.5s 完成闸）。
+        inject_work_event(&world, "s1", "turn/start", 1, json!({}));
+        inject_work_event(
+            &world,
+            "s1",
+            "user/message",
+            2,
+            json!({"source": {"kind": "user"}}),
+        );
+        let thinking = snapshot_of(&world);
+        assert_eq!(thinking.work_state, Some(WorkState::Thinking));
+        assert_eq!(thinking.anim, "工作状态-思考冒泡");
+        assert!(!thinking.once, "non-terminal single candidate loops");
+        assert_eq!(thinking.bubble_slot, BubbleSlot::Work);
+        assert!(
+            thinking
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| THINK_TEXTS.contains(&text)),
+            "thinking bubble text was {:?}",
+            thinking.bubble_text
+        );
+        wait_until_for(
+            "work bubble renders and joins the input region",
+            Duration::from_secs(3),
+            &mut || {
+                let snapshot = snapshot_of(&world);
+                snapshot.bubble_visible
+                    && snapshot.bubble_rect.is_some()
+                    && snapshot.input_region_rects.len() == 2
+            },
+        );
+        let bubble_snapshot = snapshot_of(&world);
+        let bubble_rect = bubble_snapshot
+            .bubble_rect
+            .expect("work bubble has an allocated rect");
+        assert!(
+            bubble_rect.0 >= 0
+                && bubble_rect.1 >= 0
+                && bubble_rect.0 + bubble_rect.2 <= bubble_snapshot.window_size.0
+                && bubble_rect.1 + bubble_rect.3 <= bubble_snapshot.window_size.1,
+            "bubble rect {bubble_rect:?} should stay inside window {:?}",
+            bubble_snapshot.window_size
+        );
+        assert_eq!(
+            bubble_snapshot.input_region_rects[0],
+            super::geometry::hit_rect_i32(&layout.hit_rect)
+        );
+        assert_eq!(bubble_snapshot.input_region_rects[1], bubble_rect);
+        assert!(world.describe().contains("work_state=thinking"));
+
+        inject_work_event(
+            &world,
+            "s1",
+            "tool/call",
+            3,
+            json!({"name": "ask_user_question"}),
+        );
+        let waiting = snapshot_of(&world);
+        assert_eq!(waiting.work_state, Some(WorkState::Waiting));
+        assert_eq!(waiting.anim, "工作状态-原地踱步张望");
+        assert!(
+            waiting
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| WAIT_TEXTS.contains(&text)),
+            "waiting bubble text was {:?}",
+            waiting.bubble_text
+        );
+
+        inject_work_event(
+            &world,
+            "s1",
+            "tool/call",
+            4,
+            json!({"name": "pwsh", "arguments": ""}),
+        );
+        let working = snapshot_of(&world);
+        assert_eq!(working.work_state, Some(WorkState::Working));
+        assert_eq!(working.anim, "工作状态-忙碌点按");
+        assert!(
+            working
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| WORK_TEXTS.contains(&text)),
+            "working bubble text was {:?}",
+            working.bubble_text
+        );
+
+        // working -> result 有 5s 发布去抖：pump 到补写时间点后出现。
+        inject_work_event(&world, "s1", "tool/result", 5, json!({"callId": "r1"}));
+        wait_until_for(
+            "working -> result publishes after debounce",
+            Duration::from_secs(8),
+            &mut || snapshot_of(&world).work_state == Some(WorkState::Result),
+        );
+        let result = snapshot_of(&world);
+        assert_eq!(result.anim, "工作状态-清点归档");
+        assert!(
+            result
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| RESULT_TEXTS.contains(&text)),
+            "result bubble text was {:?}",
+            result.bubble_text
+        );
+
+        inject_work_event(
+            &world,
+            "s1",
+            "turn/end",
+            6,
+            json!({"reason": {"kind": "completed"}}),
+        );
+        wait_until_for(
+            "success publishes after completion settle",
+            Duration::from_secs(5),
+            &mut || snapshot_of(&world).work_state == Some(WorkState::Success),
+        );
+        let success = snapshot_of(&world);
+        assert_eq!(success.anim, "工作状态-雀跃庆祝");
+        assert!(success.once, "terminal animation plays once");
+        assert_eq!(success.bubble_slot, BubbleSlot::WorkTerminal);
+        assert_eq!(success.work_session_id.as_deref(), Some("s1"));
+        assert!(
+            success
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| SUCCESS_TEXTS.contains(&text)),
+            "success bubble text was {:?}",
+            success.bubble_text
+        );
+        assert!(success.bubble_clickable);
+        pump(Duration::from_millis(200));
+        let work_shot = shots.join("pet-work-bubble.png");
+        grab(success.window_pos, success.window_size, &work_shot);
+        assert_eq!(
+            opened_sessions.borrow().as_slice().len(),
+            0,
+            "bubble click is the only way to open the session"
+        );
+        assert!(world.click_bubble_at("main", Instant::now()));
+        assert_eq!(
+            opened_sessions.borrow().as_slice(),
+            ["s1".to_owned()],
+            "work bubble click opens the session via shared actions"
+        );
+
+        // 终态气泡自动收起（10s 定时器 / 5s 会话清理任一先到），输入区恢复仅命中框。
+        wait_until_for(
+            "terminal bubble hides by itself",
+            Duration::from_secs(12),
+            &mut || snapshot_of(&world).bubble_slot == BubbleSlot::None,
+        );
+        let hidden = snapshot_of(&world);
+        assert_eq!(hidden.input_region_rects.len(), 1);
+        assert_eq!(
+            hidden.input_region_rects[0],
+            super::geometry::hit_rect_i32(&layout.hit_rect)
+        );
+
+        // ② error 档：新会话 working -> turn/end error 立即进入终态。
+        inject_work_event(&world, "s2", "turn/start", 1, json!({}));
+        inject_work_event(
+            &world,
+            "s2",
+            "user/message",
+            2,
+            json!({"source": {"kind": "user"}}),
+        );
+        inject_work_event(
+            &world,
+            "s2",
+            "tool/call",
+            3,
+            json!({"name": "pwsh", "arguments": ""}),
+        );
+        inject_work_event(
+            &world,
+            "s2",
+            "turn/end",
+            4,
+            json!({"reason": {"kind": "error"}}),
+        );
+        let error = snapshot_of(&world);
+        assert_eq!(error.work_state, Some(WorkState::Error));
+        assert_eq!(error.anim, "工作状态-垂头叹气冒汗");
+        assert_eq!(error.bubble_slot, BubbleSlot::WorkTerminal);
+        assert!(
+            error
+                .bubble_text
+                .as_deref()
+                .is_some_and(|text| ERROR_TEXTS.contains(&text)),
+            "error bubble text was {:?}",
+            error.bubble_text
+        );
+
+        // ③ 睡觉忽略工作状态：动画保持睡姿循环，不弹工作气泡。
+        assert!(world.request_sleep("main"));
+        wait_until_for(
+            "sleep advances to loop",
+            Duration::from_secs(20),
+            &mut || snapshot_of(&world).sleep_phase == Some(super::sleep::SleepPhase::Loop),
+        );
+        let sleep_anim = snapshot_of(&world).anim;
+        assert_eq!(sleep_anim, "睡觉-循环");
+        inject_work_event(&world, "s3", "turn/start", 1, json!({}));
+        inject_work_event(
+            &world,
+            "s3",
+            "user/message",
+            2,
+            json!({"source": {"kind": "user"}}),
+        );
+        pump(Duration::from_millis(200));
+        let sleeping = snapshot_of(&world);
+        assert_eq!(sleeping.sleep_phase, Some(super::sleep::SleepPhase::Loop));
+        assert_eq!(sleeping.anim, "睡觉-循环");
+        assert!(
+            !matches!(
+                sleeping.bubble_slot,
+                BubbleSlot::Work | BubbleSlot::WorkTerminal
+            ),
+            "sleeping pet ignores work status bubbles"
+        );
+        world.request_wake("main");
+        wait_until_for(
+            "wake returns to awake state",
+            Duration::from_secs(20),
+            &mut || snapshot_of(&world).sleep_phase.is_none(),
+        );
+        pump(Duration::from_millis(200));
+
+        // ④ 本地 say：anim=false 只弹气泡，点击戳破；duration=0 只联动动画；anim=true 播 whisper。
+        let before_say = snapshot_of(&world).anim;
+        let say_plain = LocalSay {
+            text: "测试碎碎念".to_owned(),
+            image: None,
+            url: None,
+            duration: Some(10_000),
+            anim: Some(false),
+        };
+        assert!(world.say("main", &say_plain));
+        let said = snapshot_of(&world);
+        assert_eq!(said.whisper.as_deref(), Some("测试碎碎念"));
+        assert_eq!(said.bubble_slot, BubbleSlot::Whisper);
+        assert_eq!(said.bubble_text.as_deref(), Some("测试碎碎念"));
+        assert_eq!(
+            said.anim, before_say,
+            "anim=false must not switch animation"
+        );
+        assert!(said.bubble_clickable, "whisper bubble can be popped");
+        wait_until_for(
+            "whisper bubble renders",
+            Duration::from_secs(3),
+            &mut || {
+                let snapshot = snapshot_of(&world);
+                snapshot.bubble_visible && snapshot.bubble_rect.is_some()
+            },
+        );
+        assert!(world.click_bubble_at("main", Instant::now()));
+        assert_eq!(
+            snapshot_of(&world).bubble_slot,
+            BubbleSlot::None,
+            "clicking the whisper bubble pops it"
+        );
+
+        let only_anim = LocalSay {
+            text: "只播动画".to_owned(),
+            image: None,
+            url: None,
+            duration: Some(0),
+            anim: Some(true),
+        };
+        assert!(world.say("main", &only_anim));
+        let animation_only = snapshot_of(&world);
+        assert_eq!(
+            animation_only.bubble_slot,
+            BubbleSlot::None,
+            "duration=0 keeps the bubble hidden"
+        );
+        assert!(
+            WHISPER_ANIMS.contains(&animation_only.anim.as_str()),
+            "local say with anim=true plays a whisper animation: {}",
+            animation_only.anim
+        );
+
+        let say_anim = LocalSay {
+            text: "第三句".to_owned(),
+            image: None,
+            url: None,
+            duration: None,
+            anim: Some(true),
+        };
+        assert!(world.say("main", &say_anim));
+        let whisper = snapshot_of(&world);
+        assert_eq!(whisper.bubble_slot, BubbleSlot::Whisper);
+        assert_eq!(whisper.bubble_text.as_deref(), Some("第三句"));
+        assert!(WHISPER_ANIMS.contains(&whisper.anim.as_str()));
+        assert!(world.click_bubble_at("main", Instant::now()));
+        assert_eq!(snapshot_of(&world).bubble_slot, BubbleSlot::None);
+
+        // ⑤ 四态回退：FallbackUpdate 进入 fallback 模式，Clear 后空闲并停掉循环动画回随机链。
+        let meta = SessionMeta {
+            session_id: "s-fb".to_owned(),
+            origin: None,
+            delegation_depth: None,
+        };
+        world.on_work_msg(&WorkStreamMsg::FallbackUpdate {
+            meta: meta.clone(),
+            update: FallbackUpdate::State {
+                session_id: "s-fb".to_owned(),
+                state: WorkState::Working,
+                seq: 1,
+            },
+        });
+        wait_until_for(
+            "fallback working state reflects on pet",
+            Duration::from_secs(3),
+            &mut || {
+                let snapshot = snapshot_of(&world);
+                snapshot.work_state == Some(WorkState::Working)
+                    && snapshot.anim == "工作状态-忙碌点按"
+                    && snapshot.bubble_slot == BubbleSlot::Work
+            },
+        );
+        assert!(
+            world.describe().contains("work_mode=fallback"),
+            "describe should report fallback mode: {}",
+            world.describe()
+        );
+        world.on_work_msg(&WorkStreamMsg::FallbackUpdate {
+            meta,
+            update: FallbackUpdate::Clear {
+                session_id: "s-fb".to_owned(),
+            },
+        });
+        let cleared = snapshot_of(&world);
+        assert_eq!(cleared.work_state, None);
+        assert_eq!(cleared.bubble_slot, BubbleSlot::None);
+        wait_until_for(
+            "looping work animation stops and returns to random chain",
+            Duration::from_secs(25),
+            &mut || snapshot_of(&world).anim != "工作状态-忙碌点按",
+        );
+
+        drop(world);
+        wait_until("work status pet layer disappears", || {
             count_layers(super::NAMESPACE) == 0
         });
         assert!(

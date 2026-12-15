@@ -10,7 +10,7 @@ pub mod retry;
 pub mod style;
 pub mod widget;
 
-use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent};
+use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
 use gtk4::prelude::*;
 use main_window::{BridgeSnapshot, MainWindow};
 use std::cell::{Cell, RefCell};
@@ -136,13 +136,21 @@ fn main() -> glib::ExitCode {
         let receiver = start_bridge(config.dsh.url.clone());
         glib::MainContext::default().spawn_local(async move {
             while let Ok(event) = receiver.recv().await {
-                log::debug!("bridge event: {event:?}");
-                log::info!("bridge: {}", summarize(&event));
-                PET.with(|slot| {
-                    if let Some(pet) = slot.borrow().as_ref() {
-                        pet.on_bridge_event(&event);
+                if matches!(&event, BridgeEvent::Work(_)) {
+                    if let BridgeEvent::Work(message) = &event {
+                        log::debug!("bridge work message: {}", summarize_work(message));
                     }
-                });
+                } else {
+                    log::debug!("bridge event: {event:?}");
+                }
+                log::info!("bridge: {}", summarize(&event));
+                if !matches!(&event, BridgeEvent::Work(_)) {
+                    PET.with(|slot| {
+                        if let Some(pet) = slot.borrow().as_ref() {
+                            pet.on_bridge_event(&event);
+                        }
+                    });
+                }
                 match event {
                     // 只有连接桥的状态变化才驱动主窗口：会话事件不该让它把旧状态重放一遍。
                     BridgeEvent::Status(status) => {
@@ -178,6 +186,13 @@ fn main() -> glib::ExitCode {
                         WIDGET.with(|slot| {
                             if let Some(widget) = slot.borrow().as_ref() {
                                 widget.on_prompt_failed(&message);
+                            }
+                        });
+                    }
+                    BridgeEvent::Work(message) => {
+                        PET.with(|slot| {
+                            if let Some(pet) = slot.borrow().as_ref() {
+                                pet.on_work_msg(&message);
                             }
                         });
                     }
@@ -524,7 +539,50 @@ fn summarize(event: &BridgeEvent) -> String {
             format!("prompt submitted {session_id}")
         }
         BridgeEvent::PromptFailed { .. } => "prompt failed".to_owned(),
+        BridgeEvent::Work(message) => format!("work {}", summarize_work(message)),
     }
+}
+
+/// 工作状态协议消息的简短日志摘要：不含 raw data 与完整任务文本，文本截断到 80 字符。
+fn summarize_work(message: &WorkStreamMsg) -> String {
+    match message {
+        WorkStreamMsg::Ready { session_id } => format!("ready {}", truncate_text(session_id)),
+        WorkStreamMsg::Closed { session_id, error } => format!(
+            "closed {} {:?}",
+            truncate_text(session_id),
+            error
+                .as_deref()
+                .map(|text| auth::redact_text(&truncate_text(text)))
+        ),
+        WorkStreamMsg::Fallback { reason } => {
+            format!("fallback {}", auth::redact_text(&truncate_text(reason)))
+        }
+        WorkStreamMsg::Event(event) => format!(
+            "event {} {} seq={}",
+            truncate_text(&event.session_id),
+            truncate_text(&event.event_type),
+            event.seq
+        ),
+        WorkStreamMsg::FallbackUpdate { update, .. } => match update {
+            dsh_client::FallbackUpdate::State {
+                session_id,
+                state,
+                seq,
+            } => format!(
+                "fallback-update {} {} seq={seq}",
+                truncate_text(session_id),
+                state.as_str()
+            ),
+            dsh_client::FallbackUpdate::Clear { session_id } => {
+                format!("fallback-clear {}", truncate_text(session_id))
+            }
+        },
+    }
+}
+
+/// 日志用截断：只保留前 80 个 Unicode 码点。
+fn truncate_text(text: &str) -> String {
+    text.chars().take(80).collect()
 }
 
 /// 会创建控件或窗口的测试共用的支撑。gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上
