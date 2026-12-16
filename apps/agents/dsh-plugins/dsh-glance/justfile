@@ -45,6 +45,11 @@ code-fmt:
 code-fmt-check:
     {{guix}} {{cargo_cmd}} fmt --all -- --check
 
+# 检查领域模块不反向依赖 UI/WebKit/托盘
+[group('code')]
+code-arch:
+    node scripts/check-module-boundaries.mjs
+
 # 运行 clippy（警告即错误）
 [group('code')]
 code-lint:
@@ -59,6 +64,7 @@ code-test:
 [group('code')]
 code-verify:
     just code-fmt-check
+    just code-arch
     just code-lint
     just code-test
     just code-check
