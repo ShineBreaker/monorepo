@@ -64,15 +64,15 @@ func (s *Shell) inheritBadge(parentSym string) {
 			s.toastInfo("未在已加载文件中找到基类定义 "+parentSym, "")
 		}
 	}).Style(
-		style.Padding(3, 10),
+		style.Padding(padBadgeY, padBadgeX),
 		style.Radius(pillRadius),
 		style.Background(palSecondaryContainer),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Hover(style.Background(stateHover)),
 	)
 	btn.Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-			ui.Icon(iconCode()).Style(style.Width(11), style.Height(11), style.TextColor(palOnSecondaryContainer))
-			ui.Text("继承自 "+parentSym).Style(style.FontSize(11), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
+		ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+			ui.Icon(iconCode()).Style(iconSize(iconXS), style.TextColor(palOnSecondaryContainer))
+			ui.Text("继承自 "+parentSym).Style(style.FontSize(fontCaption), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
 		})
 	})
 }
@@ -87,15 +87,14 @@ func (s *Shell) embeddedHomeBadge() {
 	ui.Row().Style(
 		style.Width(style.Fill),
 		style.Align(style.Center),
-		style.Gap(8),
-		style.Padding(6, 10),
+		style.Gap(gapTight),
+		style.Padding(padRowY, padControlX),
 		style.Radius(controlRadius),
 		style.Background(fillWell),
 	).Children(func() {
 		chip("内嵌 Home", "")
 		ui.Text("通过 guix-home-service-type 嵌入系统服务，随系统重建自动生效，不单独执行 guix home reconfigure。").Style(
-			style.FontSize(12),
-			style.TextColor(palOnSurfaceVariant),
+			textStyleLabelMuted(),
 			style.Grow(1),
 			style.MinWidth(0),
 		)
@@ -118,17 +117,17 @@ func (s *Shell) hostSwitcherBar() {
 		active := adv.ActiveHost()
 		ui.Column().Style(
 			style.Width(style.Fill),
-			style.Padding(0, 12, 8, 12),
-			style.Gap(4),
+			style.Padding(space0, padInset, gapTight, padInset),
+			style.Gap(gapAtom),
 		).Children(func() {
-			ui.Text("主机配置").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
-			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(4)).Children(func() {
+			ui.Text("主机配置").Style(textStyleCaption())
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(gapAtom)).Children(func() {
 				for _, h := range hosts {
 					host := h
 					label := orDefault(host.Title, host.Name)
 					isActive := host.Name == active
 					bg := func() style.Color { return fillWell() }
-					fg := palOnSurfaceVariant
+					fg := textSecondary
 					if isActive {
 						bg = palPrimaryContainer
 						fg = palOnPrimaryContainer
@@ -143,13 +142,13 @@ func (s *Shell) hostSwitcherBar() {
 						}
 						s.toastInfo("已切换主机配置: "+label, host.Entry)
 					}).Style(
-						style.Padding(5, 12),
+						style.Padding(padBadgeY, padControlX),
 						style.Radius(pillRadius),
 						style.Background(bg),
-						style.Hover(style.Background(style.Palette.SurfaceHover)),
+						style.Hover(style.Background(stateHover)),
 					)
 					btn.Children(func() {
-						ui.Text(label).Style(style.FontSize(11), style.TextColor(fg), style.NoWrap(true))
+						ui.Text(label).Style(style.FontSize(fontCaption), style.TextColor(fg), style.NoWrap(true))
 					})
 				}
 			})
@@ -161,34 +160,34 @@ func (s *Shell) hostSwitcherBar() {
 // override only the child host record or modify the shared base record.
 func (s *Shell) inheritDecisionDialog() {
 	ui.DialogBase(s.inherit.open, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 540, style.Gap(14))
+		styleDialog(backdrop, panel, 540, style.Gap(cardPadding))
 		ui.Dynamic(func() {
 			_ = s.inherit.rev.Get()
 			f := s.inherit.field
 			newVal := s.inherit.pendingValue
-			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-				ui.Text("编辑继承字段 · "+f.Title).Style(style.FontSize(16), style.FontWeight(style.Bold))
+			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+				ui.Text("编辑继承字段 · " + f.Title).Style(textStyleDialogTitle())
 				ui.Text("该字段来自基类 "+f.InheritedFrom+"。请选择只覆写当前主机，或同步修改共享基类：").Style(
-					style.FontSize(13),
-					style.TextColor(palOnSurfaceVariant),
+					textStyleBody(),
+					style.TextColor(textSecondary),
 				)
 			})
 			ui.Row().Style(
 				style.Width(style.Fill),
 				style.Align(style.Center),
-				style.Gap(8),
-				style.Padding(10, 12),
+				style.Gap(gapTight),
+				style.Padding(padRowY, padInset),
 				style.Radius(wellRadius),
 				style.Background(fillWell),
 			).Children(func() {
-				ui.Text(orDefault(f.Value, "(空)")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
-				ui.Text("→").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
-				ui.Text(newVal).Style(style.FontSize(12), style.FontWeight(style.Bold))
+				ui.Text(orDefault(f.Value, "(空)")).Style(textStyleLabelMuted())
+				ui.Text("→").Style(textStyleLabelMuted())
+				ui.Text(newVal).Style(style.FontSize(fontLabel), style.FontWeight(style.Bold))
 			})
 			ui.Show(func() bool { return s.inherit.err.Get() != "" }, func() {
-				ui.Text(func() string { return s.inherit.err.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+				ui.Text(func() string { return s.inherit.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
 			})
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				textButton("查看基类定义").OnClick(func() {
 					parent := f.InheritedFrom
 					s.inherit.open.Set(false)

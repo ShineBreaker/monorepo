@@ -44,7 +44,7 @@ func (s *Shell) serviceConfigExtendedEditor(col Collection, it Item, cfg *Servic
 // servicePairsEditor renders alist-shaped service configs (environment-variables,
 // sysctl) with inline key/value edits plus add and per-row remove buttons.
 func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) {
-	prefGroup("", func() {
+	prefGroupNested("", func() {
 		for ei, entry := range cfg.Entries {
 			rowKey := col.ID + "#svc" + itoa(it.Index) + "#p" + itoa(entry.Index)
 			keyDraft := s.config.draftValue(rowKey+"#k", entry.Key)
@@ -53,7 +53,7 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 			pairIdx := entry.Index
 			origKey, origVal := entry.Key, entry.Value
 			prefRow(ei == len(cfg.Entries)-1, itoa(ei+1), "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					ki := valueInput(keyDraft)
 					ki.Placeholder("键名")
 					ki.Style(style.Width(190), style.NoShrink(true))
@@ -72,7 +72,7 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 						}
 					})
 					if readonly {
-						ui.Text(oneLine(origVal)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(oneLine(origVal)).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 						textButton(locales.ActionEditSnippet()).OnClick(func() {
 							s.openSvcValueSnippet(col.ID, it.Index, pairIdx, origKey, origVal)
 						})
@@ -97,7 +97,7 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 			})
 		}
 	})
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 16, 2, 16)).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(padControlY, padRowX, space0, padRowX)).Children(func() {
 		ui.Row().Style(style.Grow(1))
 		tonalButton("新增键值对").OnClick(func() {
 			if a := s.act(); a != nil {
@@ -114,16 +114,16 @@ func (s *Shell) servicePairsEditor(col Collection, it Item, cfg *ServiceConfig) 
 // add input and per-row remove buttons.
 func (s *Shell) serviceStringsEditor(col Collection, it Item, cfg *ServiceConfig) {
 	isPkgs := cfg.Kind == string(config.ServiceProfilePkgs)
-	prefGroup("", func() {
+	prefGroupNested("", func() {
 		for ei, entry := range cfg.Entries {
 			itemIdx := entry.Index
 			origVal := entry.Value
 			rowKey := col.ID + "#svc" + itoa(it.Index) + "#s" + itoa(itemIdx)
 			readonly := isPkgs || entry.Kind == "list" || entry.Kind == "quote" || entry.Kind == ""
 			prefRow(ei == len(cfg.Entries)-1, itoa(ei+1), "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					if readonly {
-						ui.Text(oneLine(origVal)).Style(style.FontSize(13), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(oneLine(origVal)).Style(textStyleBody(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 						if isPkgs {
 							chip("包扩展", "")
 						}
@@ -172,7 +172,7 @@ func (s *Shell) serviceStringsEditor(col Collection, it Item, cfg *ServiceConfig
 			s.config.serviceErr.Set("")
 			addDraft.Set("")
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(padControlY, padRowX, space0, padRowX)).Children(func() {
 			ti := valueInput(addDraft)
 			ti.Placeholder(placeholder)
 			ti.Style(style.Grow(1), style.MinWidth(0))
@@ -189,12 +189,12 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 	if ext == nil {
 		return
 	}
-	prefGroup("二进制镜像源（substitute-urls）", func() {
+	prefGroupNested("二进制镜像源（substitute-urls）", func() {
 		for i, u := range ext.SubstituteURLs {
 			idx, urlVal := i, u.Value
 			prefRow(i == len(ext.SubstituteURLs)-1, itoa(i+1), "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Text(urlVal).Style(style.FontSize(13), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Text(urlVal).Style(textStyleBody(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					if adv := s.adv(); adv != nil && ext.URLList != nil {
 						dangerTextButton(locales.ActionRemove()).OnClick(func() {
 							s.runOrReport(s.recordUndoable("移除镜像源 "+urlVal, func() error {
@@ -223,7 +223,7 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 			s.config.serviceErr.Set("")
 			addDraft.Set("")
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(padControlY, padRowX, space0, padRowX)).Children(func() {
 			ti := valueInput(addDraft)
 			ti.Placeholder("输入新的镜像源 URL（https://…）")
 			ti.Style(style.Grow(1), style.MinWidth(0))
@@ -232,10 +232,10 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 		})
 	}
 	if len(ext.AuthorizedKeys) > 0 {
-		prefGroup("授信公钥（authorized-keys）", func() {
+		prefGroupNested("授信公钥（authorized-keys）", func() {
 			for i, k := range ext.AuthorizedKeys {
 				prefRow(i == len(ext.AuthorizedKeys)-1, itoa(i+1), "", func() {
-					ui.Text(oneLine(k.Value)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					ui.Text(oneLine(k.Value)).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 				})
 			}
 		})
@@ -244,18 +244,18 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 
 // serviceShepherdTimerEditor renders (shepherd-timer …) entries cleanly.
 func (s *Shell) serviceShepherdTimerEditor(col Collection, it Item, cfg *ServiceConfig) {
-	prefGroup("Shepherd 定时任务", func() {
+	prefGroupNested("Shepherd 定时任务", func() {
 		for i, t := range cfg.Timers {
 			timer := t
 			prefRow(i == len(cfg.Timers)-1, timer.Name, timer.Doc, func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 						chip("排期", "accent")
-						ui.Text(oneLine(timer.Schedule)).Style(style.FontSize(12), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(oneLine(timer.Schedule)).Style(style.FontSize(fontLabel), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					})
-					ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 						chip("命令", "")
-						ui.Text(oneLine(timer.Command)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(oneLine(timer.Command)).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					})
 				})
 			})
@@ -265,7 +265,7 @@ func (s *Shell) serviceShepherdTimerEditor(col Collection, it Item, cfg *Service
 
 // serviceHostsEditor renders (host IP CANONICAL [ALIASES]) entries with add & remove.
 func (s *Shell) serviceHostsEditor(col Collection, it Item, cfg *ServiceConfig) {
-	prefGroup("Hosts 映射表", func() {
+	prefGroupNested("Hosts 映射表", func() {
 		for i, h := range cfg.Hosts {
 			idx, host := i, h
 			sub := ""
@@ -273,8 +273,8 @@ func (s *Shell) serviceHostsEditor(col Collection, it Item, cfg *ServiceConfig) 
 				sub = "别名: " + strings.Join(host.Aliases, ", ")
 			}
 			prefRow(i == len(cfg.Hosts)-1, host.IP, sub, func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Text(host.Canonical).Style(style.FontSize(13), style.FontWeight(style.Medium), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Text(host.Canonical).Style(textStyleBodyMedium(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					if adv := s.adv(); adv != nil {
 						dangerTextButton(locales.ActionRemove()).OnClick(func() {
 							s.runOrReport(s.recordUndoable("移除主机 "+host.Canonical, func() error {
@@ -307,7 +307,7 @@ func (s *Shell) serviceHostsEditor(col Collection, it Item, cfg *ServiceConfig) 
 			ipDraft.Set("")
 			nameDraft.Set("")
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 16, 2, 16)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(padControlY, padRowX, space0, padRowX)).Children(func() {
 			ipIn := valueInput(ipDraft)
 			ipIn.Placeholder("IP（如 127.0.0.1）")
 			ipIn.Style(style.Width(160), style.NoShrink(true))
@@ -326,17 +326,17 @@ func (s *Shell) serviceUdevRulesEditor(col Collection, it Item, cfg *ServiceConf
 	if rule == nil {
 		return
 	}
-	prefGroup("Udev 规则服务", func() {
+	prefGroupNested("Udev 规则服务", func() {
 		prefRow(false, "规则名", "", func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Text(rule.Name).Style(style.FontSize(13), style.FontWeight(style.Medium))
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+				ui.Text(rule.Name).Style(textStyleBodyMedium())
 				for _, g := range rule.Groups {
 					chip("组: "+g, "accent")
 				}
 			})
 		})
 		prefRow(true, "规则定义", "", func() {
-			ui.Text(oneLine(rule.RuleExpr)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			ui.Text(oneLine(rule.RuleExpr)).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 		})
 	})
 }
@@ -348,7 +348,7 @@ func (s *Shell) serviceSpecialFileEditor(col Collection, it Item, cfg *ServiceCo
 		return
 	}
 	pathDraft := s.config.draftValue(col.ID+"#svc"+itoa(it.Index)+"#sfpath", sf.Path)
-	prefGroup("特殊文件路径映射", func() {
+	prefGroupNested("特殊文件路径映射", func() {
 		prefRow(false, "目标路径", "按 Enter 写回路径", func() {
 			ti := valueInput(pathDraft)
 			ti.Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0))
@@ -370,7 +370,7 @@ func (s *Shell) serviceSpecialFileEditor(col Collection, it Item, cfg *ServiceCo
 			})
 		})
 		prefRow(true, "源目标", "", func() {
-			ui.Text(oneLine(sf.Target)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			ui.Text(oneLine(sf.Target)).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 		})
 	})
 }
@@ -385,14 +385,14 @@ func (s *Shell) serviceContextStrip(col Collection, it Item, isShepherd bool) {
 	}
 	assets := adv.ServiceAssets(col.ID, it.Index)
 	syms := adv.ServiceSymbols(col.ID, it.Index)
-	ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(4, 0, 0, 0)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
 		if len(assets) > 0 {
 			s.assetPillsRow(assets)
 		}
 		if len(syms) > 0 {
 			s.symbolPillsRow(syms)
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			if isShepherd {
 				provDraft := s.config.draftValue(col.ID+"#svc"+itoa(it.Index)+"#addshep", "")
 				pi := valueInput(provDraft)
@@ -466,8 +466,8 @@ func (s *Shell) sectionAssetsPanel(id string) {
 				title := pickLangMap(script.Title, script.ID)
 				sub := pickLangMap(script.Doc, script.Path)
 				prefRow(i == len(scripts)-1, title, sub, func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(script.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+						ui.Text(script.Path).Style(textStyleLabelMuted(), style.SingleLine(true))
 						switch {
 						case !script.Exists:
 							clickableChip("缺失 · 创建", "warn", func() {
@@ -495,11 +495,11 @@ func (s *Shell) sectionAssetsPanel(id string) {
 				title := pickLangMap(secret.Title, secret.ID)
 				sub := pickLangMap(secret.Doc, secret.Path)
 				prefRow(i == len(secrets)-1, title, sub, func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 						if secret.Kind != "" {
 							chip(secret.Kind, "")
 						}
-						ui.Text(secret.Path).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+						ui.Text(secret.Path).Style(textStyleLabelMuted(), style.SingleLine(true))
 						if secret.Present {
 							chip("在位", "ok")
 						} else {
