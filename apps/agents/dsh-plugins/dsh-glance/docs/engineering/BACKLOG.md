@@ -20,7 +20,7 @@
 | B07 | 部分完成 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 已在真实 niri + `dsh web` 上执行 `just test-live`：15 项通过（M5 的 5 项与 M6 的 `live_widget`），19 张截图落 `target/live-shots/`；9 项 `live_pet_*` 因本机无 `DSH_GLANCE_TEST_PET_ASSETS` 素材目录如实跳过，内存/CPU 与手工指针输入未做新测量。运行前需把注入的 `GUIX_LOCPATH` 收敛为 `~/.guix-home/profile/lib/locale`，否则 bwrap 会在符号链接挂载点失败 |
 | B08 | 已完成 | Guix 打包与脱离 shell 运行未在本轮验证 | `just pkg-build` 成功，产物路径为 `/gnu/store/85miw065d9xzxcj83gd0577hzr2w1r7r-dsh-glance-0.1.0`；在普通环境 `--status` 有输出；包内插件只含运行时文件 |
 | B09 | 已完成首轮 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | Deletion Test 后只迁移可独立封装的会话四态折叠器到 `src/session_tracker.rs`（213 行并纳入边界检查）；其余大文件主要是 GTK 胶水与已解耦观察者，不机械拆分 |
-| B10 | 已完成 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 新增 `just code-arch` 与边界检查脚本，约束 10 个领域模块不反向依赖 GTK、WebKit、主窗口、悬浮组件或托盘；已接入 `just code-verify` |
+| B10 | 已完成 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 新增 `just code-arch` 与边界检查脚本，约束 11 个领域模块（含后续加入的 `session_tracker.rs`）不反向依赖 GTK、WebKit、主窗口、悬浮组件或托盘；已接入 `just code-verify` |
 | B11 | 已完成 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 新增契约测试比对 Rust 默认配置文本与 JS schema，并覆盖 26 个字段的默认值、边界与关键字符串校验；热生效标记仍由浏览器 UI 测试覆盖 |
 | B12 | 已完成 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 逐项核对已有 17 项 auth 测试，已覆盖命名、authority 绑定、Set-Cookie、启动行、URL 拒绝、文件权限、并发写与脱敏；未增加重复测试，后续拆分时原样迁移这些测试 |
 | B13 | 已完成 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 用户决定统一为带尾斜杠形态：Rust `DEFAULT_CONFIG` 与 JS 默认值加 `/`，新增 `normalizeDshUrl` 在 `configFromDocument`/`mergeSubmittedConfig` 出口规范化，与 `parse_base_url` 运行时形态一致；契约、handler、config-file 测试固定该形态 |
@@ -32,7 +32,7 @@
 | 基线 | 从 `4105b41` 建立隔离分支，复制未提交 launch URL 同步与凭据重连改动 | `just code-verify` 通过，345 个 Rust 测试通过、17 个忽略，`node --test dsh-glance-plugin/test` 9 项通过 | 随首批一起提交 |
 | B02 | 提取配置目录文件变化监视为独立模块 | `just code-verify` 通过，迁移后两项监视测试仍在 `file_watch::tests` 下通过 | `a58ea5b` |
 | B11 | 固化 Rust 默认配置与 JS schema 的默认值/边界契约 | `node --test dsh-glance-plugin/test` 44 项通过；`just code-verify` 通过 | `03bc7c8` |
-| B10 | 增加机器可执行的领域模块边界检查 | `just code-verify` 通过，`code-arch` 报告 10 个领域模块全部符合约束 | `6863ec7` |
+| B10 | 增加机器可执行的领域模块边界检查 | `just code-verify` 通过，现 `code-arch` 报告 11 个领域模块全部符合约束（原批次 10 个，B09 后补入会话折叠器） | `6863ec7` |
 | B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | `abc9fca` |
 | B12 | 核实凭据模块契约覆盖完整 | `src/auth.rs` 已有 17 项针对性测试，`just code-verify` 全量通过；本次未增加重复测试 | `abc9fca` 之后无需代码改动，随文档批次记录 |
 | B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | `91bd2b3` |
