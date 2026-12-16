@@ -4,6 +4,7 @@ import {
   configFromDocument,
   defaultConfig,
   mergeSubmittedConfig,
+  normalizeDshUrl,
   schemaEntries,
   validateConfig,
 } from '../lib/schema.js';
@@ -219,6 +220,26 @@ test('dsh.url 与 Rust parse_base_url 同规则', () => {
   ]);
 });
 
+test('dsh.url 读出与提交时都规范化为带尾斜杠的基址', () => {
+  assert.equal(normalizeDshUrl('http://10.0.0.7:8080/ui'), 'http://10.0.0.7:8080/ui/');
+  assert.equal(normalizeDshUrl('http://127.0.0.1:3080/'), 'http://127.0.0.1:3080/');
+  assert.equal(
+    normalizeDshUrl('https://example.test/prefix?mode=1'),
+    'https://example.test/prefix/?mode=1',
+  );
+  // 解析不了或类型不对的值原样返回，交给 validateDshUrl 报错。
+  assert.equal(normalizeDshUrl('not a url'), 'not a url');
+  assert.equal(normalizeDshUrl(42), 42);
+
+  const loaded = configFromDocument({ dsh: { url: 'http://10.0.0.7:8080/ui' } });
+  assert.equal(loaded.config.dsh.url, 'http://10.0.0.7:8080/ui/');
+  const merged = mergeSubmittedConfig(defaultConfig(), {
+    dsh: { url: 'http://10.0.0.7:8080/ui' },
+  });
+  assert.deepEqual(merged.errors, []);
+  assert.equal(merged.config.dsh.url, 'http://10.0.0.7:8080/ui/');
+});
+
 test('dsh.home 必须是非空字符串，只读重试字段固定为 5', () => {
   assert.deepEqual(errorsFor('dsh.home', '~/.dsh'), []);
   assert.deepEqual(errorsFor('dsh.home', '/var/lib/dsh'), []);
@@ -306,7 +327,7 @@ test('configFromDocument 从 TOML 文档提取已知字段并报告表结构错�
     widget: { size: 64, extra: true },
   });
   assert.deepEqual(extracted.errors, []);
-  assert.equal(extracted.config.dsh.url, 'https://example.test');
+  assert.equal(extracted.config.dsh.url, 'https://example.test/');
   assert.equal(extracted.config.dsh.home, '~/.dsh');
   assert.equal(extracted.config.widget.size, 64);
   assert.equal(extracted.config.main_window.width, 1100);

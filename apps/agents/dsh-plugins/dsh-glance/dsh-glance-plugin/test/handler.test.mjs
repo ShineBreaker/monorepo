@@ -176,11 +176,13 @@ tag = "keep"
   assert.equal(body.config.widget.opacity, 0.92);
   assert.equal(body.config.main_window.width, 1100);
   assert.equal(body.config.dsh.home, '~/.dsh');
+  assert.equal(body.config.dsh.url, 'http://127.0.0.1:3080/');
 
   const text = await readFile(path, 'utf8');
   const parsed = parseToml(text);
   assert.equal(parsed.widget.size, 64);
   assert.equal(parsed.widget.tag, 'keep');
+  assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080/');
   assert.equal(parsed.dsh.handwritten, 'keep');
   assert.equal(parsed.custom.flag, true);
   assert.match(text, /\[main_window\][\s\S]*opacity = 0\.9\n/);

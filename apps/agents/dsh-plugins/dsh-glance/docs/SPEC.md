@@ -283,7 +283,7 @@
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
 4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => 'dsh-glance', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入外部 CSS/组件库。
    - **主页面只保留关键设置，顺序固定**：① 背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位）；② 桌宠开关 + 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；下方是「桌宠详细设置」入口，点击展开并定位到高级设置里的桌宠分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）；④ 悬浮窗开关。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
-   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，悬浮窗层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长，桌宠素材目录与层级，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 不做 Rust 侧的尾斜杠规范化，`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
+   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，悬浮窗层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长，桌宠素材目录与层级，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
 5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
@@ -302,11 +302,13 @@
 
 配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
 
+`dsh.url` 统一保存为带尾斜杠的基址（如 `http://127.0.0.1:3080/`）：默认配置、Rust 加载（`parse_base_url`）与设置页读出/写回三种路径都归一到这一形态，文件里手写不带斜杠的地址仍可加载。
+
 登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
 
 ```toml
 [dsh]
-url = "http://127.0.0.1:3080"
+url = "http://127.0.0.1:3080/"
 home = "~/.dsh"                 # DSH_HOME unset 时使用此默认目录
 retry_max_attempts = 5
 retry_step_secs = 5

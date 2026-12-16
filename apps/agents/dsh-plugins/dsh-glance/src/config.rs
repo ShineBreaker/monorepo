@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 const DEFAULT_CONFIG: &str = r#"[dsh]
-url = "http://127.0.0.1:3080"
+url = "http://127.0.0.1:3080/"
 home = "~/.dsh"
 retry_max_attempts = 5
 retry_step_secs = 5
@@ -663,9 +663,10 @@ mod tests {
 
         assert_eq!(config.dsh.url.as_str(), "https://example.test/");
         assert_eq!(config.dsh.home, PathBuf::from("/tmp/custom-dsh"));
-        assert!(fs::read_to_string(&path)
-            .expect("default config file exists")
-            .contains("# -1 aligns to the lower-right corner"));
+        let written = fs::read_to_string(&path).expect("default config file exists");
+        assert!(written.contains("# -1 aligns to the lower-right corner"));
+        // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。
+        assert!(written.contains("url = \"http://127.0.0.1:3080/\""));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

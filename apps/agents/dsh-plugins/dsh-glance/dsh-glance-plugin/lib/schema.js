@@ -11,7 +11,7 @@ function deepFreeze(object) {
 
 export const DEFAULT_CONFIG = deepFreeze({
   dsh: {
-    url: 'http://127.0.0.1:3080',
+    url: 'http://127.0.0.1:3080/',
     home: '~/.dsh',
     retry_max_attempts: 5,
     retry_step_secs: 5,
@@ -108,6 +108,20 @@ function validateDshUrl(value) {
   if (url.username !== '' || url.password !== '') return '不能包含用户名或密码';
   if (url.hash !== '' || trimmed.includes('#')) return '不能包含片段';
   return null;
+}
+
+// 与 Rust `parse_base_url` 同一保存形态：能解析的 URL 规范化为带尾斜杠的基址；
+// 解析不了或类型不对的值原样返回，由 validateDshUrl 报错。
+export function normalizeDshUrl(value) {
+  if (typeof value !== 'string') return value;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url.href;
 }
 
 function validateHome(value) {
@@ -481,6 +495,7 @@ export function configFromDocument(document) {
       if (hasOwn(table, field.name)) config[section][field.name] = table[field.name];
     }
   }
+  config.dsh.url = normalizeDshUrl(config.dsh.url);
   return { config, errors };
 }
 
@@ -510,5 +525,6 @@ export function mergeSubmittedConfig(baseConfig, submitted) {
     }
   }
   if (errors.length > 0) return { config: null, errors };
+  config.dsh.url = normalizeDshUrl(config.dsh.url);
   return { config, errors: validateConfig(config) };
 }

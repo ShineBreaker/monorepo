@@ -11,7 +11,7 @@
 
 | 编号 | 状态 | 发现 | 处理方向 |
 | --- | --- | --- | --- |
-| B01 | 待确认 | 主工作区有一组未提交的 launch URL 同步/凭据重连改动；隔离分支已完整带入并通过基线校验 | 由用户决定是否把基线改动回写主工作区；治理分支继续基于该基线提交 |
+| B01 | 已完成 | 主工作区有一组未提交的 launch URL 同步/凭据重连改动；隔离分支已完整带入并通过基线校验 | 用户指示回写后，逐文件比对确认主工作区改动已包含在 `a58ea5b`，以 stash 移除并 `git merge --ff-only` 快进到 `635eb47`，主工作区干净 |
 | B02 | 已完成 | `src/main.rs` 将凭据监视、配置重载、桥状态、CLI 和 GTK 应用生命周期放在一起，职责过宽 | 已提取到 `src/file_watch.rs`，保留 200ms 合并、路径匹配和失败态重连语义；`just code-verify` 通过 |
 | B03 | 待处理 | `dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `src/config.rs` 的私有文件原子写重复实现 | 保持跨语言各自实现，增加权限、临时文件清理与 rename 的契约测试；不引入构建步骤 |
 | B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
@@ -23,7 +23,7 @@
 | B10 | 已完成 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 新增 `just code-arch` 与边界检查脚本，约束 10 个领域模块不反向依赖 GTK、WebKit、主窗口、悬浮组件或托盘；已接入 `just code-verify` |
 | B11 | 已完成 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 新增契约测试比对 Rust 默认配置文本与 JS schema，并覆盖 26 个字段的默认值、边界与关键字符串校验；热生效标记仍由浏览器 UI 测试覆盖 |
 | B12 | 已完成 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 逐项核对已有 17 项 auth 测试，已覆盖命名、authority 绑定、Set-Cookie、启动行、URL 拒绝、文件权限、并发写与脱敏；未增加重复测试，后续拆分时原样迁移这些测试 |
-| B13 | 待确认 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 当前两侧运行行为都能连到同一地址；是否统一保存形态由用户决定，契约测试只固定现有默认值文本 |
+| B13 | 已完成 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 用户决定统一为带尾斜杠形态：Rust `DEFAULT_CONFIG` 与 JS 默认值加 `/`，新增 `normalizeDshUrl` 在 `configFromDocument`/`mergeSubmittedConfig` 出口规范化，与 `parse_base_url` 运行时形态一致；契约、handler、config-file 测试固定该形态 |
 
 ## 完成记录
 
@@ -31,10 +31,12 @@
 | --- | --- | --- | --- |
 | 基线 | 从 `4105b41` 建立隔离分支，复制未提交 launch URL 同步与凭据重连改动 | `just code-verify` 通过，345 个 Rust 测试通过、17 个忽略，`node --test dsh-glance-plugin/test` 9 项通过 | 随首批一起提交 |
 | B02 | 提取配置目录文件变化监视为独立模块 | `just code-verify` 通过，迁移后两项监视测试仍在 `file_watch::tests` 下通过 | `a58ea5b` |
-| B11 | 固化 Rust 默认配置与 JS schema 的默认值/边界契约 | `node --test dsh-glance-plugin/test` 44 项通过；`just code-verify` 通过 | 待提交 |
-| B10 | 增加机器可执行的领域模块边界检查 | `just code-verify` 通过，`code-arch` 报告 10 个领域模块全部符合约束 | 待提交 |
-| B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | 待提交 |
+| B11 | 固化 Rust 默认配置与 JS schema 的默认值/边界契约 | `node --test dsh-glance-plugin/test` 44 项通过；`just code-verify` 通过 | `03bc7c8` |
+| B10 | 增加机器可执行的领域模块边界检查 | `just code-verify` 通过，`code-arch` 报告 10 个领域模块全部符合约束 | `6863ec7` |
+| B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | `abc9fca` |
 | B12 | 核实凭据模块契约覆盖完整 | `src/auth.rs` 已有 17 项针对性测试，`just code-verify` 全量通过；本次未增加重复测试 | `abc9fca` 之后无需代码改动，随文档批次记录 |
-| B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | 待提交 |
+| B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | `91bd2b3` |
 | B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | `4d073da` |
-| B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口；不改变历史里程碑验收条款 | 待提交 |
+| B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口；不改变历史里程碑验收条款 | `635eb47` |
+| B01 | 主工作区回写治理分支 | 主工作区原始改动与 `a58ea5b` 逐文件一致后以 stash 移除；`git merge --ff-only refactor/glance-architecture` 快进到 `635eb47`，`git status --short` 为空 | `635eb47` |
+| B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | 待提交 |

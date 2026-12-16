@@ -137,7 +137,8 @@ handwritten = true
   const text = await readFile(path, 'utf8');
   const parsed = parseToml(text);
   assert.equal(parsed.top, 'root');
-  assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080');
+  // 读出时规范化为带尾斜杠的基址，写回后文件与 Rust 运行时形态一致。
+  assert.equal(parsed.dsh.url, 'http://127.0.0.1:3080/');
   assert.equal(parsed.dsh.custom, 'keep me');
   assert.equal(parsed.widget.handwritten, true);
   assert.equal(parsed.widget.pos_x, 5);

@@ -20,9 +20,7 @@ function rustConstant(name) {
 
 test('JS 默认配置与 Rust DEFAULT_CONFIG 逐字段一致', () => {
   const rust = rustConstant('DEFAULT_CONFIG');
-  const expected = structuredClone(DEFAULT_CONFIG);
-  // Rust 加载时会用 parse_base_url 补尾斜杠；这里比对配置文本中的字面默认值。
-  assert.deepEqual(rust, expected);
+  assert.deepEqual(rust, structuredClone(DEFAULT_CONFIG));
 });
 
 test('schema 的 26 个字段都具备默认值、合法值与越界校验', async () => {
