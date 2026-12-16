@@ -10,6 +10,7 @@ flowchart TD
     CLI --> STATUS["窗口与状态系统<br/>main_window/mod.rs"]
     CLI --> CFG["配置与热重载<br/>config.rs"]
     CLI --> WIDGET["原生悬浮组件<br/>widget/"]
+    BRIDGE --> TRACKER["会话四态折叠<br/>session_tracker.rs"]
     BRIDGE --> AUTH["凭据与 launch URL<br/>auth.rs"]
     BRIDGE --> RETRY["线性重试<br/>retry.rs"]
     STATUS --> WEBVIEW["按需加载 WebView<br/>main_window/webview.rs"]
@@ -34,7 +35,7 @@ flowchart TD
 | 配置目录与私有文件权限 | `src/auth.rs` 的 `config_dir` + `dsh-glance-plugin/lib/config-file.js` 的 `resolveConfigDirectory` | 两侧都实现 XDG/HOME 规则；插件的 launch URL 同步复用配置目录 |
 | DSH API 与事件契约 | `references/DSH_API_NOTES.md` | 忽略在 git 外，源自本机 DSH 源码快照 |
 | 登录 URL、cookie 形状与 authority | `src/auth.rs` | WebView 与原生桥都消费这里的解析结果 |
-| 连接状态与事件 | `src/dsh_client.rs` | `BridgeSnapshot`/`BridgeEvent`/`SessionEvent` 是跨模块契约 |
+| 连接状态与事件 | `src/dsh_client.rs` + `src/session_tracker.rs` | 桥负责传输与生命周期；事件折叠器独占四态规则，`BridgeSnapshot`/`BridgeEvent`/`SessionEvent` 是跨模块契约 |
 | 桌宠领域逻辑 | `src/pet/config.rs`、`flow.rs`、`physics.rs`、`status.rs` | 文件较大但职责相对集中；`pet/mod.rs` 负责窗口与生命周期 |
 | 设置页元数据 | `dsh-glance-plugin/lib/schema.js` | 浏览器渲染与字段校验共用 |
 | TOML 文档读写 | `dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版 |
@@ -45,7 +46,7 @@ flowchart TD
 - `src/main_window/mod.rs` 持有可见性、页面栈、WebView 生命周期、空闲计时器和待打开会话；关闭窗口只隐藏，空闲计时到期才释放 WebView。
 - `src/widget/mod.rs` 持有会话状态汇总、位置、拖拽与面板/提醒协调；会话被删除或桥重连时清空旧状态。
 - `src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。
-- `src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；UI 只通过通道接收事件，不直接调用网络客户端。
+- `src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；`src/session_tracker.rs` 持有标题、运行中、等待回答三组状态，把 DSH 事件折叠成 `SessionEvent`。UI 只通过通道接收事件，不直接调用网络客户端。
 
 ## 模块规模与观察
 

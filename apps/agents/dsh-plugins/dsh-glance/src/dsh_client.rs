@@ -1,6 +1,7 @@
 use crate::auth::{self, LaunchUrl, SessionCookie};
 use crate::pet::status::WorkState;
 use crate::retry::{connect_with_retries, RetryFailure};
+use crate::session_tracker::{EventsFrame, SessionTracker};
 use async_channel::{Receiver, Sender};
 use futures_util::{SinkExt, StreamExt};
 use serde::de::DeserializeOwned;
@@ -650,7 +651,16 @@ impl DshClient {
             }
         }
         // 先用连接时的 session/list 快照恢复状态，再接续实时事件，UI 看到的顺序与之一致。
-        for event in tracker.seed(&self.snapshot) {
+        let summaries: Vec<_> = self
+            .snapshot
+            .iter()
+            .map(|session| crate::session_tracker::SessionSummaryView {
+                id: &session.session_id,
+                running: session.running,
+                title: session.title(),
+            })
+            .collect();
+        for event in tracker.seed(&summaries) {
             if events.send(event).await.is_err() {
                 return Ok(());
             }
@@ -1373,181 +1383,6 @@ enum MuxFrame {
 struct FrameError {
     code: String,
     message: String,
-}
-
-/// `$events` 流上 `item.value` 的三种形状。
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
-enum EventsFrame {
-    Ready,
-    Emit {
-        event: String,
-        args: Vec<Value>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Waterfall {
-        event: String,
-        agent_id: String,
-        request: Value,
-    },
-}
-
-/// 把事件流折叠成四态；记录哪些会话正在运行，才能把「停止」区分为完成、出错或无关。
-/// 另记下正在等用户回答的会话：回答完后 DSH 可能只重发一次 `status(true)`，得把它报回运行中。
-#[derive(Default)]
-struct SessionTracker {
-    titles: HashMap<String, String>,
-    working: HashSet<String>,
-    waiting: HashSet<String>,
-}
-
-impl SessionTracker {
-    /// 用 `session/list` 快照补齐状态：运行中的会话要重新报告 Working，否则重连后的
-    /// `status(false)` 会被当作无关事件，Done 永远不来。
-    fn seed(&mut self, sessions: &[SessionListItem]) -> Vec<SessionEvent> {
-        let mut events = Vec::new();
-        for session in sessions {
-            if let Some(title) = session.title() {
-                self.titles
-                    .insert(session.session_id.clone(), title.to_owned());
-            }
-            if session.running && self.working.insert(session.session_id.clone()) {
-                events.push(self.working_event(&session.session_id));
-            }
-        }
-        events
-    }
-
-    fn ingest(&mut self, frame: &EventsFrame) -> Vec<SessionEvent> {
-        match frame {
-            EventsFrame::Ready => Vec::new(),
-            EventsFrame::Emit { event, args } => self.ingest_emit(event, args),
-            EventsFrame::Waterfall {
-                event,
-                agent_id,
-                request,
-            } => self.ingest_waterfall(event, agent_id, request),
-        }
-    }
-
-    fn ingest_emit(&mut self, event: &str, args: &[Value]) -> Vec<SessionEvent> {
-        let arg = |index: usize| args.get(index);
-        match event {
-            "api-session/added" => {
-                let Some(summary) = arg(0) else {
-                    return Vec::new();
-                };
-                let Some(session_id) = string_field(&summary["sessionId"]) else {
-                    return Vec::new();
-                };
-                if let Some(title) = string_field(&summary["projections"]["values"]["title"]) {
-                    self.titles.insert(session_id.clone(), title);
-                }
-                if summary["running"].as_bool() == Some(true)
-                    && self.working.insert(session_id.clone())
-                {
-                    return vec![self.working_event(&session_id)];
-                }
-                Vec::new()
-            }
-            "api-session/status" => {
-                let Some(session_id) = arg(0).and_then(Value::as_str) else {
-                    return Vec::new();
-                };
-                match arg(1).and_then(Value::as_bool) {
-                    Some(true) => {
-                        let started = self.working.insert(session_id.to_owned());
-                        let answered = self.waiting.remove(session_id);
-                        if started || answered {
-                            vec![self.working_event(session_id)]
-                        } else {
-                            Vec::new()
-                        }
-                    }
-                    Some(false) => {
-                        self.waiting.remove(session_id);
-                        if self.working.remove(session_id) {
-                            vec![SessionEvent::Done {
-                                session_id: session_id.to_owned(),
-                                title: self.titles.get(session_id).cloned(),
-                            }]
-                        } else {
-                            Vec::new()
-                        }
-                    }
-                    None => Vec::new(),
-                }
-            }
-            "api-session/error" => {
-                let Some(session_id) = arg(0).and_then(Value::as_str) else {
-                    return Vec::new();
-                };
-                // 出错的回合到此为止；DSH 随后补发的 status(false) 不该再被当成「完成」。
-                self.working.remove(session_id);
-                self.waiting.remove(session_id);
-                vec![SessionEvent::Error {
-                    session_id: session_id.to_owned(),
-                    title: self.titles.get(session_id).cloned(),
-                    message: arg(1).and_then(value_text).unwrap_or_default(),
-                }]
-            }
-            "api-session/removed" => {
-                let Some(session_id) = arg(0).and_then(Value::as_str) else {
-                    return Vec::new();
-                };
-                self.working.remove(session_id);
-                self.waiting.remove(session_id);
-                self.titles.remove(session_id);
-                vec![SessionEvent::Removed {
-                    session_id: session_id.to_owned(),
-                }]
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn working_event(&self, session_id: &str) -> SessionEvent {
-        SessionEvent::Working {
-            session_id: session_id.to_owned(),
-            title: self.titles.get(session_id).cloned(),
-        }
-    }
-
-    fn ingest_waterfall(
-        &mut self,
-        event: &str,
-        agent_id: &str,
-        request: &Value,
-    ) -> Vec<SessionEvent> {
-        let summary = match event {
-            "approval/request" => {
-                string_field(&request["reason"]).or_else(|| string_field(&request["toolName"]))
-            }
-            "user-questions/request" => request["questions"]
-                .as_array()
-                .and_then(|questions| questions.first())
-                .and_then(|question| string_field(&question["question"])),
-            _ => return Vec::new(),
-        };
-        self.waiting.insert(agent_id.to_owned());
-        vec![SessionEvent::NeedsInput {
-            session_id: agent_id.to_owned(),
-            title: self.titles.get(agent_id).cloned(),
-            summary: summary.unwrap_or_else(|| "等待你的确认".to_owned()),
-        }]
-    }
-}
-
-/// DSH 在不同版本里用字符串或错误链报告出错原因。
-fn value_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(items) => items
-            .iter()
-            .filter_map(value_text)
-            .reduce(|left, right| format!("{left}；{right}")),
-        _ => None,
-    }
 }
 
 /// 连接桥对外报告的状态。
@@ -2427,9 +2262,11 @@ mod tests {
 
     #[test]
     fn tracker_follows_the_real_event_sequence() {
-        let frame = |value: Value| serde_json::from_value::<super::EventsFrame>(value).unwrap();
+        let frame = |value: Value| {
+            serde_json::from_value::<crate::session_tracker::EventsFrame>(value).unwrap()
+        };
         let none = Vec::<SessionEvent>::new();
-        let mut tracker = super::SessionTracker::default();
+        let mut tracker = crate::session_tracker::SessionTracker::default();
         let session = "session-1";
 
         // 实测序列：空会话被创建 → 开始运行 → 报错 → 停止。
@@ -2502,9 +2339,11 @@ mod tests {
     /// 会话等过回答、又被删掉：回答后重新开始要报回 Working，删除要通知界面把它收走。
     #[test]
     fn tracker_reports_a_waiting_session_running_again_and_removed_sessions() {
-        let frame = |value: Value| serde_json::from_value::<super::EventsFrame>(value).unwrap();
+        let frame = |value: Value| {
+            serde_json::from_value::<crate::session_tracker::EventsFrame>(value).unwrap()
+        };
         let none = Vec::<SessionEvent>::new();
-        let mut tracker = super::SessionTracker::default();
+        let mut tracker = crate::session_tracker::SessionTracker::default();
         let session = "session-2";
 
         assert_eq!(

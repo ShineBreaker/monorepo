@@ -6,6 +6,7 @@ const DOMAIN_MODULES = [
   'src/config.rs',
   'src/retry.rs',
   'src/dsh_client.rs',
+  'src/session_tracker.rs',
   'src/pet/config.rs',
   'src/pet/flow.rs',
   'src/pet/geometry.rs',

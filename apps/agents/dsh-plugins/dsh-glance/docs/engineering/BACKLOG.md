@@ -19,7 +19,7 @@
 | B06 | 待处理 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 已完成主工作区的规格更新复制；后续新增架构约定单独记录在本目录，不擅自改写历史里程碑 |
 | B07 | 真机受限 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 在具备 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录 `dsh web` 的环境执行 `just test-live` |
 | B08 | 已完成 | Guix 打包与脱离 shell 运行未在本轮验证 | `just pkg-build` 成功，产物路径为 `/gnu/store/85miw065d9xzxcj83gd0577hzr2w1r7r-dsh-glance-0.1.0`；在普通环境 `--status` 有输出；包内插件只含运行时文件 |
-| B09 | 待处理 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | 先以测试固定领域契约，再按职责拆分；不为了行数机械拆分，避免增加浅层转发 |
+| B09 | 已完成首轮 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | Deletion Test 后只迁移可独立封装的会话四态折叠器到 `src/session_tracker.rs`（213 行并纳入边界检查）；其余大文件主要是 GTK 胶水与已解耦观察者，不机械拆分 |
 | B10 | 已完成 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 新增 `just code-arch` 与边界检查脚本，约束 10 个领域模块不反向依赖 GTK、WebKit、主窗口、悬浮组件或托盘；已接入 `just code-verify` |
 | B11 | 已完成 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 新增契约测试比对 Rust 默认配置文本与 JS schema，并覆盖 26 个字段的默认值、边界与关键字符串校验；热生效标记仍由浏览器 UI 测试覆盖 |
 | B12 | 已完成 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 逐项核对已有 17 项 auth 测试，已覆盖命名、authority 绑定、Set-Cookie、启动行、URL 拒绝、文件权限、并发写与脱敏；未增加重复测试，后续拆分时原样迁移这些测试 |
@@ -36,3 +36,4 @@
 | B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | 待提交 |
 | B12 | 核实凭据模块契约覆盖完整 | `src/auth.rs` 已有 17 项针对性测试，`just code-verify` 全量通过；本次未增加重复测试 | `abc9fca` 之后无需代码改动，随文档批次记录 |
 | B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | 待提交 |
+| B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | 待提交 |

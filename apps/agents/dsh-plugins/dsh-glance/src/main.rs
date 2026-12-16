@@ -8,6 +8,7 @@ pub mod logging;
 pub mod main_window;
 pub mod pet;
 pub mod retry;
+pub mod session_tracker;
 pub mod style;
 pub mod tray;
 pub mod widget;
