@@ -698,7 +698,7 @@ func (s *Shell) registerSelected() {
 func (s *Shell) selectionOverlay() {
 	ui.Overlay(func() {
 		ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Justify(style.Center), style.Align(style.End), style.Padding(0, 0, 20, 0), sheetMotion()).PassThrough(true).Children(func() {
-			ui.Box().Style(style.MinWidth(480), style.Padding(14, 18), style.Radius(dialogRadius), style.Background(fillCard), style.Shadow(dialogShadow())).Children(func() {
+			ui.Box().Style(style.MinWidth(480), style.Padding(14, 18), style.Radius(dialogRadius), style.Background(fillCard), style.Shadow(shadowSheet)).Children(func() {
 				// 条内文字与按钮都随选择集重算：整条进 Dynamic，选择集变了
 				// 才重建条内子树；新 define 名输入在 Show 子树里，选择集
 				// 不动时它照常保有输入焦点。

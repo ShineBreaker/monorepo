@@ -213,6 +213,7 @@ func palOnSecondary() style.Color             { return paletteOf().OnSecondary }
 func palSecondaryContainer() style.Color      { return paletteOf().SecondaryContainer }
 func palOnSecondaryContainer() style.Color    { return paletteOf().OnSecondaryContainer }
 func palTertiary() style.Color                { return paletteOf().Tertiary }
+func palOnTertiary() style.Color              { return paletteOf().OnTertiary }
 func palTertiaryContainer() style.Color       { return paletteOf().TertiaryContainer }
 func palOnTertiaryContainer() style.Color     { return paletteOf().OnTertiaryContainer }
 func palError() style.Color                   { return paletteOf().Error }
@@ -231,14 +232,15 @@ func palOutline() style.Color                 { return paletteOf().Outline }
 func palOutlineVariant() style.Color          { return paletteOf().OutlineVariant }
 func palScrim() style.Color                   { return paletteOf().Scrim }
 
-// 表面层差：MD3E 用同一色阶的明暗差划分区域，不用描边与横线。下面五个按当前
+// 表面层差：MD3E 用同一色阶的明暗差划分区域，不用描边与横线。下面六个按当前
 // 明暗极性各取对应层级，调用点不再自己挑 container 角色：
 //
-//	fillCanvas 内容画布：页面底板，与内容卡片保持层差
-//	fillRail   侧栏、状态栏、作业面板：框架面，退到画布之外
-//	fillCard   卡片、分段列表项、包瓦片、对话框：内容面，浮在画布之上
-//	fillWell   输入框、代码块、日志、行内编辑：内陷面，沉在内容面里
-//	fillTint   卡片内的概念格、目录导航、子主题列表：轻度色块，不抢正文
+//	fillRail    L-1  侧栏、状态栏、作业面板、文档抽屉外壳：框架面，退到画布之外
+//	fillCanvas  L0   内容画布：页面底板，与内容卡片保持层差
+//	fillWell    L-in 输入框、代码块、日志、行内编辑、键帽：内陷面，沉在内容面里
+//	fillCard    L+1  卡片、分段列表项、包瓦片、指标卡：内容面，浮在画布之上
+//	fillTint    L+1s 卡片内的概念格、目录导航、子主题列表、无图标底座：轻度色块，不抢正文
+//	fillOverlay L+2  下拉面板、浮动批量条、Toast、模态对话框：抬升弹层面（暗色较卡片抬升一档）
 //
 // 亮色页面画布是 SurfaceContainerLow（#F4F3FA），暗色页面画布是 Surface（#121318）。
 func fillCanvas() style.Color {
@@ -269,6 +271,15 @@ func fillWell() style.Color {
 	return palSurfaceContainerHigh()
 }
 
+// fillOverlay 是抬升弹层面：亮色保持最亮白，暗色较 fillCard（SurfaceContainer）
+// 抬升一档至 SurfaceContainerHigh，保证无遮罩或带蒙层浮层在暗色下仍有清晰面层感。
+func fillOverlay() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainerHigh()
+	}
+	return palSurfaceContainerLowest()
+}
+
 // wash 是透明底上的状态层：c 的半透明覆盖，叠在所在表面之上。
 func wash(c func() style.Color, a float32) func() style.Color {
 	return func() style.Color { return c().Alpha(a) }
@@ -282,6 +293,40 @@ func fillTint() style.Color {
 	}
 	return palSurfaceContainerLow()
 }
+
+// 文字与语义色阶 token（T1–T3 与 4 态语义色），供视图直接引用，替代零散的
+// palOnSurface* 与 style.Palette.* 混用。
+func textPrimary() style.Color   { return paletteOf().OnSurface }
+func textSecondary() style.Color { return paletteOf().OnSurfaceVariant }
+func textDisabled() style.Color  { return paletteOf().Outline }
+func textAccent() style.Color    { return paletteOf().Primary }
+func textSuccess() style.Color   { return paletteOf().Tertiary }
+func textWarn() style.Color      { return paletteOf().Secondary }
+func textDanger() style.Color    { return paletteOf().Error }
+
+// borderHairline 是 1px 细边框与防融边描边使用的主题色函数。
+func borderHairline() style.Color { return palOutlineVariant() }
+
+// dividerSubtle 是极少数工具栏竖向分隔的半透明细线。
+func dividerSubtle() style.Color { return palOutlineVariant().Alpha(0.45) }
+
+// semDetailBg 是语义变更摘要预览块的轻量叠底。
+func semDetailBg() style.Color { return palSurfaceContainerHighest().Alpha(0.4) }
+
+// 静态主题色常量：MyGo 1.0 的 style.Hover / Pressed / Focused 与 Menu.Style /
+// SetTooltipStyle 仅接受静态 style.Color（不能传入响应式 func() Color），统一
+// 经下列常量别名访问 style.Palette.*，禁止在其余 GUI 文件直接引用 style.Palette。
+var (
+	stateHover         = style.Palette.SurfaceHover
+	statePressed       = style.Palette.SurfacePressed
+	stateSelected      = style.Palette.Selection
+	stateAccentHover   = style.Palette.AccentHover
+	stateAccentPressed = style.Palette.AccentPressed
+	borderHover        = style.Palette.Border
+	borderFocus        = style.Palette.Accent
+	colorOverlayBg     = style.Palette.Surface
+	colorOverlayText   = style.Palette.Text
+)
 
 // themeFile is the on-disk schema: MD3 role names to hex strings, in a
 // light and a dark table.

@@ -17,56 +17,16 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// 布局常量：4px 基数网格，页面留白 24、区段间距 20、卡片内边距 16、卡片间距 12。
-const (
-	pagePadding      = 24
-	sectionGap       = 20
-	cardPadding      = 16
-	cardGap          = 12
-	rowGap           = 8
-	segGap           = 2   // MD3E 分段列表项之间的画布缝隙
-	segInnerRadius   = 4   // 分段列表相邻内圆角
-	controlRadius    = 8   // 行悬停、图标底座、复选框邻域
-	pressRadius      = 8   // 胶囊按钮按压时的 MD3E 形变圆角
-	wellRadius       = 12  // 代码块、日志、内嵌编辑区
-	tileRadius       = 16  // 软件包卡片网格瓦片、展开或选中独立成卡的服务分段
-	cardRadius       = 20  // 卡片、分段列表首尾外圆角、指标块
-	buttonPillRadius = 20  // 按钮与导航胶囊常态全圆端半径，确保圆角弹簧插值连续
-	dialogRadius     = 28  // 对话框与浮动批量条：MD3E 特大容器形
-	pillRadius       = 999 // 不做圆角形变的纯胶囊：输入框、选择器、状态徽标
-	sidebarWidth     = 240
-	prefLabelWidth   = 200
-)
-
-// dialogShadow 是对话框的抬升阴影：MD3E 面板不画描边，靠遮罩与阴影分出面层。
-func dialogShadow() style.BoxShadow {
-	return style.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: 0, Color: style.RGBA(0, 0, 0, 0.18)}
-}
-
-// segRadius 返回 MD3E 分段列表单项的四角圆角：首项顶圆角、末项底圆角为 cardRadius，
-// 相邻内侧为 segInnerRadius；仅有一项时四角均为 cardRadius。
-func segRadius(first, last bool) style.Attr {
-	tl, tr, br, bl := float32(segInnerRadius), float32(segInnerRadius), float32(segInnerRadius), float32(segInnerRadius)
-	if first {
-		tl, tr = cardRadius, cardRadius
-	}
-	if last {
-		br, bl = cardRadius, cardRadius
-	}
-	return style.Radius(tl, tr, br, bl)
-}
-
 // styleDialog 统一配置所有模态对话框的背景遮罩、卡片底色、阴影、圆角与弹簧动效。
 func styleDialog(backdrop, panel ui.Element, width float32, extra ...style.Attr) {
-	backdrop.Style(style.Background(palScrim))
+	backdrop.Style(style.Background(palScrim), style.ZIndex(zLayerDialog))
 	attrs := make([]style.Attr, 0, 7+len(extra))
 	attrs = append(attrs,
 		style.Width(width),
-		style.Padding(pagePadding),
+		style.Padding(padDialog),
 		style.Gap(cardGap),
 		style.Radius(dialogRadius),
-		style.Background(fillCard),
-		style.Shadow(dialogShadow()),
+		elevDialog(),
 		dialogMotion(),
 	)
 	attrs = append(attrs, extra...)
@@ -79,7 +39,7 @@ func styleDialog(backdrop, panel ui.Element, width float32, extra ...style.Attr)
 // 用法：元素是调用点创建的 TextInputBase/TextAreaBase，editFrame 接管它
 // 的填充与边框；调用点不再设背景。
 func editFrame(e ui.Element) ui.Element {
-	return e.Style(style.Padding(5, 10), style.Radius(wellRadius), style.Background(fillWell), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Focused(style.BorderColor(style.Palette.Accent)), ui.Animate(trEffect))
+	return e.Style(style.Padding(padControlY, padControlX), style.Radius(wellRadius), style.Background(fillWell), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Focused(style.BorderColor(borderFocus)), ui.Animate(trEffect))
 }
 
 // valueInput 是标准单行输入框：胶囊形、内陷填充、无描边。返回带类型的
@@ -105,20 +65,20 @@ func numberStepper(value *ui.Signal[float64], lo, hi, step float64, onChange fun
 	}
 	round := func(label string, onClick func()) {
 		btn := ui.ButtonBase().Style(
-			style.Padding(2, 8),
+			style.Padding(padControlY, gapTight),
 			style.Radius(buttonPillRadius),
-			style.Hover(style.Background(style.Palette.SurfaceHover)),
-			style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+			style.Hover(style.Background(stateHover)),
+			style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 			ui.Animate(trButton),
 		).OnClick(onClick)
 		btn.Children(func() {
-			ui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant))
+			ui.Text(label).Style(textStyleBodyMedium(), style.TextColor(textSecondary))
 		})
 	}
-	ui.Row().Style(style.Align(style.Center), style.Gap(2), style.Padding(2, 4), style.Radius(pillRadius), style.Background(fillWell)).Children(func() {
+	ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.Padding(padControlY), style.Radius(pillRadius), style.Background(fillWell)).Children(func() {
 		round("−", func() { step_(-step) })
 		ti := ui.TextInput(draft)
-		ti.Style(style.Width(48), style.MinHeight(24), style.Padding(2, 0), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.TextAlign(style.Center))
+		ti.Style(style.Width(48), style.MinHeight(24), style.Padding(space0), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.TextAlign(style.Center))
 		ti.OnSubmit(func() {
 			v, err := strconv.ParseFloat(strings.TrimSpace(draft.Peek()), 64)
 			if err != nil {
@@ -139,26 +99,26 @@ func numberStepper(value *ui.Signal[float64], lo, hi, step float64, onChange fun
 func numText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 // styleMenu 给 PopoverMenuButton 菜单加 MD3E 卡片浮层与弹出动画。
-// Menu.Style 通过 baseStyle 合入，颜色必须走 style.Palette 常量引用而非函数。
+// Menu.Style 通过 baseStyle 合入，颜色必须走 theme.go 的静态常量别名。
 func styleMenu(m *ui.Menu) {
 	m.Style(
-		style.Padding(6),
-		style.Gap(2),
-		style.Radius(tileRadius),
-		style.Background(style.Palette.Surface),
+		style.Padding(padPopover),
+		style.Gap(segGap),
+		style.Radius(popoverRadius),
+		style.Background(colorOverlayBg),
 		style.BorderWidth(1),
-		style.BorderColor(style.Palette.Border),
-		style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+		style.BorderColor(borderHover),
+		style.Shadow(shadowPopover),
 		menuMotion(),
 	)
 	m.ItemStyle(
-		style.Padding(7, 12),
+		style.Padding(padRowY, padControlX),
 		style.Radius(controlRadius),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Hover(style.Background(stateHover)),
 		style.Pressed(style.Scale(0.98)),
 		ui.Animate(trNav),
 	)
-	m.SeparatorStyle(style.Height(4), style.Background(style.Transparent))
+	m.SeparatorStyle(style.Height(space1), style.Background(style.Transparent))
 }
 
 // valueSelect 是带 MD3E 弹出动画与旋转箭头的下拉选择器。
@@ -169,16 +129,16 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),
-		style.Gap(8),
-		style.Padding(7, 12),
-		style.MinHeight(34),
+		style.Gap(gapTight),
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
 		style.MaxWidth(280),
 		style.Radius(controlRadius),
 		style.Background(fillWell),
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.Background(style.Palette.SurfaceHover), style.BorderColor(style.Palette.Border)),
-		style.Focused(style.BorderColor(style.Palette.Accent)),
+		style.Hover(style.Background(stateHover), style.BorderColor(borderHover)),
+		style.Focused(style.BorderColor(borderFocus)),
 		style.Pressed(style.Scale(0.98)),
 		ui.Animate(trButton),
 	)
@@ -187,15 +147,13 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 			style.SingleLine(true),
 			style.MaxLines(1),
 			style.Ellipsis("…"),
-			style.FontSize(13),
+			style.FontSize(fontBody),
 			style.Grow(1),
 			style.MinWidth(0),
 		)
 		ui.Icon(iconChevron).Style(
-			style.Width(14),
-			style.Height(14),
-			style.NoShrink(true),
-			style.TextColor(palOnSurfaceVariant),
+			iconSize(iconSM),
+			style.TextColor(textSecondary),
 			style.Dynamic(func() style.Attr {
 				if open.Get() {
 					return style.Rotate(180)
@@ -211,13 +169,10 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 			style.MinWidth(160),
 			style.MaxHeight(300),
 			style.Overflow(style.Scroll),
-			style.Padding(6),
-			style.Gap(2),
-			style.Radius(tileRadius),
-			style.Background(fillCard),
-			style.BorderWidth(1),
-			style.BorderColor(palOutlineVariant),
-			style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+			style.Padding(padPopover),
+			style.Gap(segGap),
+			style.Radius(popoverRadius),
+			elevPopover(),
 			menuMotion(),
 		)
 		for _, o := range options {
@@ -225,11 +180,11 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 			sel.Item(opt).Label(opt).Style(
 				style.Direction(style.Horizontal),
 				style.Align(style.Center),
-				style.Gap(8),
-				style.Padding(7, 10),
+				style.Gap(gapTight),
+				style.Padding(padRowY, padControlX),
 				style.Radius(controlRadius),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
-				style.Focused(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
+				style.Focused(style.Background(stateHover)),
 				style.Pressed(style.Scale(0.98)),
 				style.Dynamic(func() style.Attr {
 					if selected.Get() == opt {
@@ -239,12 +194,12 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 				}),
 				ui.Animate(trNav),
 			).Children(func() {
-				ui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Box().Style(iconSize(iconSM), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					ui.Show(func() bool { return selected.Get() == opt }, func() {
-						ui.Icon(iconCheck).Style(style.Width(13), style.Height(13), style.TextColor(palPrimary))
+						ui.Icon(iconCheck).Style(iconSize(iconSM), style.TextColor(textAccent))
 					})
 				})
-				ui.Text(opt).Style(style.FontSize(13), style.SingleLine(true))
+				ui.Text(opt).Style(style.FontSize(fontBody), style.SingleLine(true))
 			})
 		}
 	})
@@ -255,31 +210,31 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 // 出现 outlineVariant 细框，焦点 accent 细框。
 func inputLook() style.Attr {
 	return style.Of(
-		style.Padding(7, 14),
-		style.MinHeight(32),
+		style.Padding(padControlY, padPrimaryX),
+		style.MinHeight(minHeightControl),
 		style.Radius(pillRadius),
 		style.Background(fillWell),
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.BorderColor(style.Palette.Border)),
-		style.Focused(style.BorderColor(style.Palette.Accent)),
+		style.Hover(style.BorderColor(borderHover)),
+		style.Focused(style.BorderColor(borderFocus)),
 		ui.Animate(trEffect),
 	)
 }
 
 // filledButton 是一页唯一的主操作：primary 底、onPrimary 字，全圆端，按下形变。
-// 悬停 / 按下用主题的 AccentHover / AccentPressed（8% / 12% onPrimary 状态层）。
+// 悬停 / 按下用主题的 stateAccentHover / stateAccentPressed（8% / 12% onPrimary 状态层）。
 func filledButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
-		style.Padding(7, 18),
-		style.MinHeight(32),
+		style.Padding(padRowY, padPrimaryX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(palPrimary),
 		style.TextColor(palOnPrimary),
 		style.BorderWidth(0),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.Background(style.Palette.AccentHover)),
-		style.Pressed(style.Background(style.Palette.AccentPressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateAccentHover)),
+		style.Pressed(style.Background(stateAccentPressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	)
 }
@@ -287,15 +242,15 @@ func filledButton[V ui.StringValue](label V) ui.Element {
 // tonalButton 是行内次级操作：secondary_container 底、onSecondaryContainer 字。
 func tonalButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
-		style.Padding(6, 14),
-		style.MinHeight(32),
+		style.Padding(padControlY, padPrimaryX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(palSecondaryContainer),
 		style.TextColor(palOnSecondaryContainer),
 		style.BorderWidth(0),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	)
 }
@@ -303,15 +258,15 @@ func tonalButton[V ui.StringValue](label V) ui.Element {
 // textButton 是弱操作：无底色、primary 字。
 func textButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
-		style.Padding(6, 12),
-		style.MinHeight(32),
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(style.Transparent),
-		style.TextColor(palPrimary),
+		style.TextColor(textAccent),
 		style.BorderWidth(0),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	)
 }
@@ -319,15 +274,15 @@ func textButton[V ui.StringValue](label V) ui.Element {
 // dangerTextButton 是破坏性的弱操作：无底色、error 字。
 func dangerTextButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
-		style.Padding(6, 12),
-		style.MinHeight(32),
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(style.Transparent),
-		style.TextColor(palError),
+		style.TextColor(textDanger),
 		style.BorderWidth(0),
 		style.BorderColor(style.Transparent),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	)
 }
@@ -335,20 +290,20 @@ func dangerTextButton[V ui.StringValue](label V) ui.Element {
 // iconTextButton 是带前置图标的弱操作按钮（DESIGN.md 规定无纯图标按钮）。
 func iconTextButton(icon func() *ui.SVG, label string, onClick func()) ui.Element {
 	btn := ui.ButtonBase().Style(
-		style.Padding(6, 12),
-		style.MinHeight(32),
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(style.Transparent),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	).OnClick(onClick)
 	btn.Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 			if icon != nil {
-				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(palPrimary))
+				ui.Icon(icon).Style(iconSize(iconSM), style.TextColor(textAccent))
 			}
-			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palPrimary), style.NoWrap(true))
+			ui.Text(label).Style(textStyleLabel(), style.TextColor(textAccent), style.NoWrap(true))
 		})
 	})
 	return btn
@@ -357,20 +312,20 @@ func iconTextButton(icon func() *ui.SVG, label string, onClick func()) ui.Elemen
 // tonalIconButton 是带前置图标的次级 tonal 按钮。
 func tonalIconButton(icon func() *ui.SVG, label string, onClick func()) ui.Element {
 	btn := ui.ButtonBase().Style(
-		style.Padding(6, 14),
-		style.MinHeight(32),
+		style.Padding(padControlY, padPrimaryX),
+		style.MinHeight(minHeightControl),
 		style.Radius(buttonPillRadius),
 		style.Background(palSecondaryContainer),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
 		ui.Animate(trButton),
 	).OnClick(onClick)
 	btn.Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 			if icon != nil {
-				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(palOnSecondaryContainer))
+				ui.Icon(icon).Style(iconSize(iconSM), style.TextColor(palOnSecondaryContainer))
 			}
-			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
+			ui.Text(label).Style(textStyleLabel(), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
 		})
 	})
 	return btn
@@ -378,15 +333,15 @@ func tonalIconButton(icon func() *ui.SVG, label string, onClick func()) ui.Eleme
 
 // pageHeader 是全应用统一的页面标题栏：22px 粗体主标题、一句话说明与右侧动作区。
 func pageHeader(title, subtitle string, right func()) {
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(0, 0, 4, 0)).Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-			ui.Text(title).Style(style.FontSize(22), style.FontWeight(style.Bold))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(cardPadding), style.Padding(space0, space0, gapAtom, space0)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
+			ui.Text(title).Style(textStylePageTitle())
 			if subtitle != "" {
-				ui.Text(subtitle).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+				ui.Text(subtitle).Style(textStyleBody(), style.TextColor(textSecondary))
 			}
 		})
 		if right != nil {
-			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(right)
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight), style.NoShrink(true)).Children(right)
 		}
 	})
 }
@@ -409,15 +364,15 @@ func cardSized(title string, subtitle string, fill bool, body func()) {
 	ui.Column().Style(style.Width(style.Fill), grow, style.Background(fillCard), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(func() {
 		bodyPad := style.Padding(cardPadding)
 		if title != "" {
-			ui.Row().Style(style.Width(style.Fill), style.Padding(16, 16, 8, 16), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				ui.Column().Style(style.Gap(2)).Children(func() {
-					ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold))
+			ui.Row().Style(style.Width(style.Fill), style.Padding(cardPadding, cardPadding, gapTight, cardPadding), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Column().Style(style.Gap(gapAtom)).Children(func() {
+					ui.Text(title).Style(textStyleCardTitle())
 					if subtitle != "" {
-						ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+						ui.Text(subtitle).Style(textStyleLabelMuted())
 					}
 				})
 			})
-			bodyPad = style.Padding(4, cardPadding, cardPadding, cardPadding)
+			bodyPad = style.Padding(gapAtom, cardPadding, cardPadding, cardPadding)
 		}
 		ui.Column().Style(style.Width(style.Fill), grow, bodyPad, style.Gap(rowGap)).Children(body)
 	})
@@ -426,12 +381,12 @@ func cardSized(title string, subtitle string, fill bool, body func()) {
 // listCard 是 MD3E 分段列表区段：标题落在画布上，下方行块以 2px 画布缝隙分隔，
 // 外容器裁剪 cardRadius 圆角，彻底取消水平分隔线。
 func listCard(title, subtitle string, rows func()) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
 		if title != "" {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(2, 4, 4, 4), style.Gap(2)).Children(func() {
-				ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold))
+			ui.Column().Style(style.Width(style.Fill), style.Padding(space0, gapAtom, gapAtom, gapAtom), style.Gap(gapAtom)).Children(func() {
+				ui.Text(title).Style(textStyleCardTitle())
 				if subtitle != "" {
-					ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+					ui.Text(subtitle).Style(textStyleLabelMuted())
 				}
 			})
 		}
@@ -448,13 +403,13 @@ func listRowHover(last bool, onHover func(bool), body func()) {
 	_ = last
 	row := ui.Row().Style(
 		style.Width(style.Fill),
-		style.MinHeight(44),
-		style.Padding(10, 16),
+		style.MinHeight(minHeightRow),
+		style.Padding(padRowY, padRowX),
 		style.Align(style.Center),
-		style.Gap(12),
+		style.Gap(cardGap),
 		style.Background(fillCard),
 		style.Radius(segInnerRadius),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Hover(style.Background(stateHover)),
 		ui.Animate(trEffect),
 	)
 	if onHover != nil {
@@ -465,12 +420,12 @@ func listRowHover(last bool, onHover func(bool), body func()) {
 
 // sectionTitle is a heading inside a page.
 func sectionTitle(s string) {
-	ui.Text(s).Style(style.FontSize(18), style.FontWeight(style.Bold))
+	ui.Text(s).Style(textStyleSection())
 }
 
 // desc is a muted paragraph.
 func desc(s string) {
-	ui.Text(s).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+	ui.Text(s).Style(textStyleBody(), style.TextColor(textSecondary))
 }
 
 // statTile is a small metric: label over a big value.
@@ -481,35 +436,35 @@ func statTile(icon *ui.SVG, label, value, note string) {
 // statTileClickable 是可点击跳转的指标卡片：有 onClick 时整卡可交互并带悬停反馈与右箭头提示。
 func statTileClickable(icon *ui.SVG, label, value, note string, onClick func()) {
 	body := func() {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				if icon != nil {
-					ui.Icon(icon).Style(style.FontSize(15), style.TextColor(palOnSurfaceVariant))
+					ui.Icon(icon).Style(iconSize(iconSM), style.TextColor(textSecondary))
 				}
-				ui.Text(label).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.SingleLine(true))
+				ui.Text(label).Style(textStyleLabelMuted(), style.Grow(1), style.SingleLine(true))
 				if onClick != nil {
-					ui.Icon(iconChevronRight()).Style(style.Width(13), style.Height(13), style.TextColor(palOnSurfaceVariant))
+					ui.Icon(iconChevronRight()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 				}
 			})
-			ui.Text(value).Style(style.FontSize(20), style.FontWeight(style.Bold), style.SingleLine(true))
+			ui.Text(value).Style(textStyleMetric(), style.SingleLine(true))
 			if note != "" {
-				ui.Text(note).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+				ui.Text(note).Style(textStyleLabelMuted(), style.SingleLine(true))
 			}
 		})
 	}
 	if onClick == nil {
-		ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(16), style.Background(fillCard), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(body)
+		ui.Column().Style(style.Grow(1), style.MinWidth(180), style.Padding(cardPadding), style.Background(fillCard), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(body)
 		return
 	}
 	btn := ui.ButtonBase().Style(
 		style.Grow(1),
 		style.MinWidth(180),
-		style.Padding(16),
+		style.Padding(cardPadding),
 		style.Background(fillCard),
 		style.Radius(cardRadius),
 		style.Overflow(style.Clip),
-		style.Hover(style.Background(style.Palette.SurfaceHover), style.Translate(0, -1)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Scale(0.985)),
+		style.Hover(style.Background(stateHover), style.Shadow(shadowRaised), style.Translate(0, -1)),
+		style.Pressed(style.Background(statePressed), style.Scale(0.985)),
 		ui.Animate(trCard),
 	).OnClick(onClick)
 	btn.Children(body)
@@ -518,13 +473,12 @@ func statTileClickable(icon *ui.SVG, label, value, note string, onClick func()) 
 // kbdBadge 是键盘快捷键的小型键帽徽标，用于侧栏、弹窗与快捷键一览。
 func kbdBadge(keys string) {
 	ui.Text(keys).Style(
-		style.FontSize(11),
+		textStyleCaption(),
 		style.FontWeight(style.Medium),
 		style.NoWrap(true),
-		style.TextColor(palOnSurfaceVariant),
-		style.Padding(2, 7),
-		style.Radius(6),
-		style.Background(palSurfaceContainer),
+		style.Padding(padBadgeY, padBadgeX),
+		style.Radius(kbdRadius),
+		style.Background(fillWell),
 	)
 }
 
@@ -546,8 +500,8 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 	ui.Row().Style(
 		style.Width(style.Fill),
 		style.Align(style.Center),
-		style.Gap(12),
-		style.Padding(10, 14),
+		style.Gap(cardGap),
+		style.Padding(padRowY, padRowX),
 		style.Radius(cardRadius),
 		style.Background(func() style.Color { return chipPair(tone)().bg }),
 		fadeMotion(),
@@ -558,24 +512,24 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 		} else if tone == "accent" {
 			ic = iconZap
 		}
-		ui.Icon(ic).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+		ui.Icon(ic).Style(iconSize(iconMD), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 			if title != "" {
-				ui.Text(title).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
+				ui.Text(title).Style(style.FontSize(fontBody), style.FontWeight(style.Semibold), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
 			}
 			if body != "" {
-				ui.Text(body).Style(style.FontSize(12), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
+				ui.Text(body).Style(style.FontSize(fontLabel), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
 			}
 		})
 		if actionLabel != "" && onAction != nil {
 			ui.Button(actionLabel).Style(
-				style.Padding(6, 14),
+				style.Padding(padControlY, padPrimaryX),
 				style.Radius(buttonPillRadius),
 				style.Background(style.Transparent),
 				style.TextColor(func() style.Color { return chipPair(tone)().fg }),
 				style.BorderWidth(0),
 				style.BorderColor(style.Transparent),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 				ui.Animate(trButton),
 			).OnClick(onAction)
@@ -589,7 +543,7 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 // chip is a small status pill; tone is "accent", "warn", "danger", "ok" or "".
 // chip 的角色对按 tone 选，取色在属性求值时走 paletteOf，主题切换重算。
 func chip(text, tone string) {
-	ui.Text(text).Style(style.FontSize(12), style.FontWeight(style.Medium), style.NoWrap(true), style.Padding(3, 10, 3, 10), style.Radius(pillRadius),
+	ui.Text(text).Style(textStyleLabel(), style.NoWrap(true), style.Padding(padBadgeY, padBadgeX), style.Radius(pillRadius),
 		style.TextColor(func() style.Color { return chipPair(tone)().fg }),
 		style.Background(func() style.Color { return chipPair(tone)().bg }))
 }
@@ -602,7 +556,7 @@ func clickableChip(text, tone string, onClick func()) {
 // clickableChipTip 是带自解释 Tooltip 的可点击状态胶囊。
 func clickableChipTip(text, tone, tip string, onClick func()) {
 	btn := ui.ButtonBase().Style(
-		style.Padding(3, 10, 3, 10),
+		style.Padding(padBadgeY, padBadgeX),
 		style.Radius(buttonPillRadius),
 		style.Background(func() style.Color { return chipPair(tone)().bg }),
 		style.Hover(style.Opacity(0.88)),
@@ -614,8 +568,7 @@ func clickableChipTip(text, tone, tip string, onClick func()) {
 	}
 	btn.Children(func() {
 		ui.Text(text).Style(
-			style.FontSize(12),
-			style.FontWeight(style.Medium),
+			textStyleLabel(),
 			style.NoWrap(true),
 			style.TextColor(func() style.Color { return chipPair(tone)().fg }),
 		)

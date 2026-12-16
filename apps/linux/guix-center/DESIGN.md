@@ -31,29 +31,35 @@ Guix Center 是控制中心，不是展示品。全部视觉工作服务于一�
 
 ### 角色映射纪律
 
-界面任何一处颜色必须来自下表角色，禁止就地取色值：
+界面任何一处颜色必须来自下表角色，禁止就地取色值或直接调用 `surface_container*` 与 `style.Palette.*`：
 
-| 窗口与内容画布 | `surface` / `surface_container_low`（暗色 `surface`） | 页面底板，与内容卡片保持层差；用 `fillCanvas()` |
-| 侧栏、状态栏、作业面板 | `surface_container`（暗色 `surface_container_lowest`） | 框架面，退到内容画布之外；用 `fillRail()` |
-| 卡片、分段列表项、包瓦片、对话框 | `surface_container_lowest`（暗色 `surface_container`） | 内容面，浮在画布之上；用 `fillCard()` |
-| 输入框、代码块、日志、行内编辑 | `surface_container_high`（暗色 `surface`） | 内陷面，沉在内容面里；用 `fillWell()` |
-| 卡片内的概念格、目录导航、子主题列表 | `surface_container_low`（暗色 `surface_container_high`） | 轻度色块，不抢正文；用 `fillTint()` |
-| 悬停与按下 | `surface_container_high` / `surface_container_highest` | 交互反馈阶梯 |
-| 主行动（应用部署、确认） | `primary` 底加 `on_primary` 字 | 一页最多一个；悬停 `primary` 混 8% `on_primary` |
-| 次级行动（配置、排序、跳转） | `secondary_container` 底加 `on_secondary_container` 字 | MD3E 的 tonal button |
-| 危险与错误 | `error` / `on_error` / `error_container` | 删除、冲突、失败状态 |
-| 正向状态（已部署、已安装） | `tertiary` / `tertiary_container` | 状态徽标专用，不做按钮 |
-| 正文与次级文字 | `on_surface` / `on_surface_variant` | 两级文字，无第三级 |
-| 分隔 | `outline_variant` | 列表行间与卡片头部取消水平分隔线，改用 `fillCanvas` 层差与 `segGap`（2px）分段缝隙；`outline_variant` 仅用于输入控件悬停态细框与工具栏极少数竖向分隔 |
-| 焦点环与选中 | `primary` | 键盘导航与选择态 |
+| 层级与角色 | 表面 / 文字 Token | 明暗映射与用途 |
+|---|---|---|
+| `L-1` 框架面 | `fillRail()` | 亮 `surface_container` / 暗 `surface_container_lowest`；侧栏、状态栏、作业面板底、文档抽屉外壳 |
+| `L0` 内容画布 | `fillCanvas()` | 亮 `surface_container_low` / 暗 `surface`；页面底板、展开服务的内嵌缓冲画布 |
+| `L-in` 内陷面 | `fillWell()` | 亮 `surface_container_high` / 暗 `surface`；输入框、代码块、日志、行内编辑、步进器槽、键帽 |
+| `L+1` 内容面 | `fillCard()` | 亮 `surface_container_lowest` / 暗 `surface_container`；卡片、分段列表项、包瓦片、指标卡 |
+| `L+1s` 次级色块 | `fillTint()` | 亮 `surface_container_low` / 暗 `surface_container_high`；概念格、目录导航、子主题列表、无图标底座、行内文档微按钮 |
+| `L+2` 抬升弹层面 | `fillOverlay()` | 亮 `surface_container_lowest` / 暗 `surface_container_high`；下拉面板、浮动批量条、Toast、模态对话框（暗色较 `fillCard` 抬升一档） |
+| 静态弹层底/字 | `colorOverlayBg` / `colorOverlayText` | 仅用于 `Menu.Style` 与 `SetTooltipStyle` 等静态 `baseStyle` 上下文 |
+| 语义细节底色 | `semDetailBg()` | `surface_container_highest` 40% 透明叠底，用于差异与语义摘要预览块 |
+| `T1` 主文字 | `textPrimary()` | `on_surface`；正文、标题、主要标签 |
+| `T2` 次级文字 | `textSecondary()` | `on_surface_variant`；副标题、说明、元信息、时间戳、未选中图标 |
+| `T3` 禁用与弱分隔 | `textDisabled()` | `outline`；仅用于禁用图标与面包屑分隔符 `›`，正文保持两级 |
+| 4 态语义色 | `textAccent()` / `textSuccess()` / `textWarn()` / `textDanger()` | `primary` / `tertiary` / `secondary` / `error`；链接与文本动作、正向、告警、危险与错误 |
+| 主行动 | `palPrimary` 底加 `palOnPrimary` 字 | 一页最多一个；悬停 `stateAccentHover`，按下 `stateAccentPressed` |
+| 次级行动 | `palSecondaryContainer` 底加 `palOnSecondaryContainer` 字 | MD3E 的 tonal button 与选中芯片 |
+| 状态徽标与提示容器 | `palPrimaryContainer` / `palSecondaryContainer` / `palTertiaryContainer` / `palErrorContainer` | 配对应 `on_*_container`；状态徽标专用 |
+| 交互态与边框常量 | `stateHover` / `statePressed` / `stateSelected` / `borderHover` / `borderFocus` / `borderHairline` / `dividerSubtle()` | 控件悬停/按下/选中/焦点及无遮罩弹层 `1px` 细框 |
+| 模态蒙层 | `palScrim` | 黑色 45% 透明蒙层，不随配色方案变化 |
 
 MD3 的 container 阶梯没有跨极性的一致方向：亮色里越高越白，暗色里越高越亮。
-所以「画布 → 卡片 → 内陷」必须按极性取角色，否则暗色下会把卡片做进地里。
-`fillCanvas()` / `fillRail()` / `fillCard()` / `fillWell()` / `fillTint()` 是唯一入口，定义在
+所以「画布 → 卡片 → 弹层 → 内陷」必须按极性取角色，否则暗色下会把卡片做进地里。
+`fillRail()` / `fillCanvas()` / `fillWell()` / `fillCard()` / `fillTint()` / `fillOverlay()` 是表面色唯一入口，定义在
 `internal/gui/theme.go`；禁止调用点自己挑 container 角色，也禁止在两套极性里
 各写一份。状态类属性（`Hover` / `Pressed` / `Focused`）只接受常量主题色，
-不能用函数绑定；实心按钮的悬停与按下走 `Palette.AccentHover` / `AccentPressed`，
-其余走 `Palette.SurfaceHover` / `SurfacePressed`。
+不能用函数绑定；实心按钮的悬停与按下走 `stateAccentHover` / `stateAccentPressed`，
+其余走 `stateHover` / `statePressed` / `stateSelected`。
 
 ```yaml
 colors:
@@ -91,73 +97,129 @@ colors:
 
 系统字体（GTK 平台的 fontconfig 默认），中文落 Noto Sans CJK，西文落 Inter 或 Cantarell 一族；等宽用 JetBrains Mono 或 system mono。控制中心不指定品牌字体，它是系统组件，用系统的字。
 
-层级克制为五级，全部 sentence case：
+层级克制为九档字号阶梯加等宽代码，全部定义在 `internal/gui/tokens.go`（`textStyle*()`），禁止调用点写裸 `FontSize`；图标尺寸独立使用 `iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）与 `iconSize()`，禁止用 `style.FontSize` 给 `ui.Icon` 定尺寸：
 
 ```yaml
 typography:
-  page-title:
+  fontDisplay:
+    fontSize: 26px
+    fontWeight: Bold
+    lineHeight: 1.2
+    usage: 部署总览核心世代 Hero 标题（全应用唯一）
+  fontPageTitle:
     fontSize: 22px
-    fontWeight: 600
+    fontWeight: Semibold
     lineHeight: 1.25
-    usage: 页面标题，一页一个
-  card-title:
+    usage: 页面主标题（pageHeader，一页一个）
+  fontMetric:
+    fontSize: 20px
+    fontWeight: Bold
+    lineHeight: 1.25
+    usage: 指标瓦片核心数值（statTile）
+  fontSection:
+    fontSize: 18px
+    fontWeight: Semibold
+    lineHeight: 1.3
+    usage: 页内大区段标题（sectionTitle）
+  fontDialogTitle:
+    fontSize: 16px
+    fontWeight: Semibold
+    lineHeight: 1.3
+    usage: 模态对话框标题、空状态标题、包详情标题
+  fontCardTitle:
     fontSize: 15px
-    fontWeight: 600
+    fontWeight: Semibold
     lineHeight: 1.3
-    usage: 卡片标题与集合名
-  body:
+    usage: 卡片标题、集合名、文件差异头、设置子标题、主行动强调按钮
+  fontBody:
     fontSize: 13px
-    fontWeight: 400
+    fontWeight: Regular / Medium
     lineHeight: 1.5
-    usage: 正文、描述、行内容
-  label:
+    usage: 正文、导航项、偏好行标签、输入框、下拉选项、Toast 主文
+  fontLabel:
     fontSize: 12px
-    fontWeight: 500
-    lineHeight: 1.3
-    usage: 按钮、徽标、字段标签
-  caption:
+    fontWeight: Medium / Regular
+    lineHeight: 1.35
+    usage: 按钮文字、状态胶囊、字段副标题、元信息、行内错误、行内等宽路径
+  fontCaption:
     fontSize: 11px
-    fontWeight: 400
+    fontWeight: Regular / Semibold
     lineHeight: 1.4
-    usage: 时间戳、路径、辅助说明；禁用更小字号
+    usage: 时间戳、快捷键键帽、侧栏分组标题、微标签；禁用更小字号
+  fontCode:
+    fontSize: 15px
+    usage: 多行等宽代码编辑器与预览（textview.go）
 ```
 
-代码与路径用等宽 12px（比正文小一档，与 label 同频）。不用斜体表达语义，不用字色大小区分超过两级。
+不用斜体表达语义，同一文本块内不用字色大小区分超过两级。
 
-## 形状与空间
+## 形状、空间与弹层高度
 
-MD3E 的形状阶梯按容器尺寸与交互形变递进，禁止调用点写裸数值：
+全部间距、圆角、尺寸与弹层高度 token 定义在 `internal/gui/tokens.go`，禁止调用点写裸数字字面量（包括 `0`，统一使用 `space0` / `radiusNone`）。
+
+### 全局 4px 间距体系与格式塔原则
+
+基础标尺以 4px 为步长（`space0 = 0`, `space1 = 4`, `space2 = 8`, `space3 = 12`, `space4 = 16`, `space5 = 20`, `space6 = 24`, `space8 = 32`），仅保留 `spaceSeg = 2` 作为分段列表共同区域的唯一半格例外，以及 `gridCellBleed = -6` 抵消 MyGo `ui.GridView` 内部 6px 单元格留白以保持 `12px` 视觉瓦片间距。
+
+按格式塔知觉组织原则赋予语义间距，并严格遵守嵌套不等式（内紧外松：`2 < 4 < 8 < 12 < 16 < 20 < 24 < 32`）：
+
+| 格式塔原则 | 间距 Token | 数值 | 适用场景 |
+|---|---|---|---|
+| 共同区域（紧耦合） | `segGap` (`spaceSeg`) | `2px` | 同一分段卡片组内相邻行块、弹出菜单项间、侧栏同组导航项间 |
+| 亲密性（原子耦合） | `gapAtom` (`space1`) | `4px` | 图标与文字、标题与紧邻副标题、标签与内联「文档」入口、字段行控件与错误文案、面包屑元素间 |
+| 亲密性（组内关联） | `gapTight` / `rowGap` / `gapHeading` (`space2`) | `8px` | 同行动作按钮组、状态栏元素、卡片内行距、区段标题与其下方内容卡（`8 << 20`，明确标题归属） |
+| 共同区域（同级单元） | `cardGap` / `padInset` (`space3`) | `12px` | 同区段相邻卡片/瓦片间距、列表行主列间距、内嵌缓冲容器内边距（严格小于外层 `16px`） |
+| 容器边界与缩放步长 | `cardPadding` / `padRowX` / `padPrimaryX` / `treeIndentStep` (`space4`) | `16px` | 独立卡片内边距、分段行左右内边距、主按钮左右内边距、构建树缩进步长 |
+| 闭合与图底隔离 | `sectionGap` / `floatMargin` (`space5`) | `20px` | 跨逻辑区段间距、Toast 与浮动批量条距窗口底边距离 |
+| 页面与模态边界 | `pagePadding` / `padDialog` (`space6`) | `24px` | 页面主留白、模态对话框内边距 |
+| 空白呼吸留白 | `padEmptyY` (`space8`) | `32px` | 空状态上下留白 |
+
+控件内距与行高基线同样取 4 的倍数：`padControlY = 4`、`padControlX = 12`、`padRowY = 8`、`padPopover = 8`、`padBadgeY = 4`、`padBadgeX = 8`、`minHeightControl = 32`（同行输入、选择器、按钮等高）、`minHeightTreeRow = 32`、`minHeightRow = 44`、`sidebarWidth = 240`、`drawerWidth = 440`、`prefLabelWidth = 200`。
+
+### 圆角层次与同心嵌套
+
+MD3E 的形状阶梯按容器尺寸递进，且任何嵌套容器的内层圆角必须严格小于外层圆角（`R_inner <= max(4, R_outer - padding)`）：
 
 ```yaml
-shape:
-  segInnerRadius: 4px    # 分段列表项的相邻内圆角
-  controlRadius: 8px     # 行内小型控件、徽标与图标底座
-  pressRadius: 8px       # 胶囊按钮按压时的 MD3E 形变目标圆角
-  wellRadius: 12px       # 代码块、日志、内嵌编辑区、展开内嵌画布
-  tileRadius: 16px       # 软件包卡片网格瓦片、展开或选中独立成卡的服务分段
-  cardRadius: 20px       # 独立卡片、分段列表首尾外圆角、指标块
-  buttonPillRadius: 20px # 按钮与导航胶囊常态全圆端半径，确保圆角弹簧插值连续
-  dialogRadius: 28px     # 对话框与浮动批量条
-  pillRadius: 999px      # 不做圆角形变的纯胶囊：输入框、选择器、状态徽标
-spacing:
-  base: 4px
-  seg-gap: 2px
-  card-padding: 16px
-  card-gap: 12px
-  section-gap: 20px
-  page-padding: 24px
-  sidebar-width: 240px
+radius:
+  radiusNone: 0px        # 无圆角重置
+  radiusXS: 4px          # segInnerRadius（分段项相邻内角）、kbdRadius（快捷键键帽）
+  radiusSM: 8px          # controlRadius（小型控件、菜单项、嵌套偏好组外角、无图标底座）、pressRadius（胶囊按下形变）
+  radiusMD: 12px         # wellRadius（代码块、日志、内嵌编辑区、展开内嵌画布）
+  radiusLG: 16px         # tileRadius（包网格瓦片、展开或选中服务独立卡、Toast）、popoverRadius（下拉与弹出菜单面板）
+  radiusXL: 20px         # cardRadius（独立卡片、顶层分段列表首尾外角、横幅）、buttonPillRadius（按钮与导航胶囊常态半径）
+  radius2XL: 28px        # dialogRadius（模态对话框）、sheetRadius（浮动批量条）
+  radiusFull: 999px      # pillRadius（不做圆角形变的纯胶囊：输入框、状态徽标、步进器底栏）
 ```
+
+同心递减落点：
+- 弹出面板（`popoverRadius = 16`）配 `padPopover = 8` 与内部菜单项（`controlRadius = 8`），满足 `16 - 8 = 8`。
+- 展开服务独立卡（`tileRadius = 16`）内包 `padInset = 12` 的缓冲画布（`wellRadius = 12`），再内嵌嵌套偏好组 `prefGroupNested`（`controlRadius = 8` 外角 / `segInnerRadius = 4` 内角），杜绝内角大于外角的倒挂。
+- 软件包瓦片（`tileRadius = 16`）内的无图标底座采用 `controlRadius = 8`。
+- 模态对话框（`dialogRadius = 28`）内嵌代码井（`wellRadius = 12`）与内部控件（`8` / `999`）。
+
+### 弹层高度与 Z 轴层次（E0–E5）
+
+界面使用六个明确的高度层级，配合 Z 轴顺序、极性自适应双层阴影（Key + Ambient，暗色透明度约 2 倍于亮色）以及无遮罩浮层的 `1px borderHairline`（`outline_variant`）防同色面融边：
+
+| 高度层级 | Z-Index Token | 表面 / 描边 / 蒙层 | 对应组件与构造器 |
+|---|---|---|---|
+| `E0` Base | `zLayerBase = 0` | `fillCanvas` / `fillCard` / `fillWell`，无阴影无描边 | 窗口主画布、静态卡片、列表行 |
+| `E1` Raised / Drawer | `zLayerRaised = 10` | `fillCard` 悬停微抬（`shadowRaised`）；`fillRail` 侧滑抽屉左向阴影 `shadowDrawer()`（`elevDrawer()`） | 悬停瓦片与指标卡、右侧文档抽屉 |
+| `E2` Popover / Menu | `zLayerPopover = 100` | `fillOverlay`（静态上下文用 `colorOverlayBg`）+ `1px` 细框 + `shadowPopover` / `shadowPopoverDynamic()`（`elevPopover()`） | 右键菜单、排序菜单、`valueSelect` 下拉面板 |
+| `E3` Floating Sheet | `zLayerSheet = 200` | `fillOverlay` + `1px borderHairline` + `shadowSheet()`（`elevSheet()`） | 服务多选底部浮动批量条 |
+| `E4` Modal Dialog | `zLayerDialog = 300`（嵌套 `zLayerDialogNested = 310`） | `palScrim` 蒙层 + `fillOverlay`（无描边）+ `shadowDialog()`（`elevDialog()`） | 全部模态对话框、命令面板、确认弹窗（二级弹窗如改名确认置 `zLayerDialogNested`） |
+| `E5` Transient Feedback | `zLayerToast = 400` / `zLayerTooltip = 500` | Toast：`fillOverlay`（或 `palErrorContainer`）+ `1px` 细框 + `shadowToast()`（`elevToast()`）；Tooltip：`colorOverlayBg` + `1px borderHover` + `shadowTooltip` | 全局底部 Toast 视口、元素 Tooltip |
 
 ### 形状纪律
 
-- **按钮形变反馈**：filled、tonal、text、危险 text、带图标按钮与导航胶囊常态使用 `buttonPillRadius`（20px），按下时弹簧形变为 `pressRadius`（8px）并伴随轻度缩放（`Scale(0.96)`）；padding 7×18（filled）或 6×14（tonal）决定高度，不单独设 MinHeight。
-- **输入类控件共用一个形状**：`inputLook()` 定义胶囊、`fillWell` 填充、常态无描边、悬停 `outline_variant` 细框、焦点 `primary` 细框。单行输入与选择器必须走 `valueInput` / `valueSelect`，不直接调 `ui.TextInput` / `ui.Select`；多行编辑一律经 `textview.go` 的构造器，行内编辑器另用 `editFrame`（`wellRadius`，不是胶囊）。
-- **零水平分隔线与闭合描边预算为零**：卡片、列表卡、横幅、胶囊、按钮、对话框一律不画闭合边框，且列表行间与卡片头部不画水平分隔线。需要分隔时使用 `fillCanvas` 层差或 `segGap`（2px）分段缝隙。只有输入控件的交互态细框与开关 / 复选框例外。
+- **按钮形变反馈**：filled、tonal、text、危险 text、带图标按钮与导航胶囊常态使用 `buttonPillRadius`（20px），按下时弹簧形变为 `pressRadius`（8px）并伴随轻度缩放（`Scale(0.96)`）；`MinHeight(minHeightControl)`（32px）与 4 倍数 padding（filled `8×16`、tonal `4×16`、text `4×12`）保证全站按钮与输入控件同高。
+- **输入类控件共用一个形状**：`inputLook()` 定义胶囊、`fillWell` 填充、常态无描边、悬停 `borderHover` 细框、焦点 `borderFocus` 细框。单行输入与选择器必须走 `valueInput` / `valueSelect`，不直接调 `ui.TextInput` / `ui.Select`；多行编辑一律经 `textview.go` 的构造器，行内编辑器另用 `editFrame`（`wellRadius`，不是胶囊）。
+- **零水平分隔线与闭合描边预算为零**：卡片、列表卡、横幅、胶囊、按钮、模态对话框一律不画闭合边框，且列表行间与卡片头部不画水平分隔线。需要分隔时使用 `fillCanvas` 层差或 `segGap`（2px）分段缝隙。只有输入控件交互态细框、开关/复选框以及无遮罩浮层（`E2`/`E3`/`E5`）防融边细框例外。
 - **区段标题上提至画布层**：集合、列表组与偏好组的标题直接落在 `fillCanvas` 上，不再包裹在首行大卡片内；卡片只包裹真正独立的内容片段，避免卡中套卡。
-- **对话框靠阴影分面**：`fillCard` 底加 `dialogShadow()`，统一经 `styleDialog` 构造并挂载入场/退场弹簧过渡。
-- **状态层**：实心按钮悬停 / 按下用 `Palette.AccentHover` / `AccentPressed`（`primary` 混 8% / 12% `on_primary`）；其余控件用 `Palette.SurfaceHover` / `SurfacePressed`。状态类属性只收常量主题色，不接受函数绑定。
-- 间距一律 4 的倍数（分段缝隙 `segGap = 2px` 例外）；密度基调是桌面紧凑，行高 44px、卡片内边距 16px。
+- **对话框靠蒙层与阴影分面**：`fillOverlay` 底加 `shadowDialog()` 与 `palScrim`，统一经 `styleDialog` 构造并挂载入场/退场弹簧过渡。
+- **状态层**：实心按钮悬停 / 按下用 `stateAccentHover` / `stateAccentPressed`（`primary` 混 8% / 12% `on_primary`）；其余控件用 `stateHover` / `statePressed` / `stateSelected`。状态类属性只收常量主题色，不接受函数绑定。
+- 间距一律 4 的倍数（分段缝隙 `segGap = 2px` 与 `GridView` 抵消 `gridCellBleed = -6px` 例外）；密度基调是桌面紧凑，行高 44px、卡片内边距 16px。
 
 ## 层级与降噪
 
@@ -169,7 +231,7 @@ spacing:
 - 一行里的动作不超过三个，只有最常用的保留 tonal 底，其余是 text。
 - 状态胶囊只给需要读到的状态（待应用、未提交、提交与锁不一致、完成/失败），不做分类装饰。
 - 一屏内的胶囊总数不超过 6 个（含状态栏）。超了就把信息降为文字或删掉。
-- 同一区域的控件必须同高：胶囊输入框、选择器、胶囊按钮在同一行时视觉高度一致（输入类 34px，按钮由 padding 决定）。
+- **同一区域的控件必须同高**：胶囊输入框、选择器、胶囊按钮在同一行时统一 `minHeightControl = 32px`。
 
 ## 成分
 
@@ -183,8 +245,8 @@ spacing:
 
 ### 卡片、分段列表与软件包网格
 
-- **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 圆角内嵌区中，其内偏好组保持相同的分段反差。
-- **软件包卡片网格**：软件包集合恢复应用商店式响应式卡片网格（`ui.GridView`，单元格 `300×108`）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` 10px 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)`。
+- **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 的 `wellRadius`（12px）内嵌画布中，其内偏好组走 `prefGroupNested`（`controlRadius = 8px` 外角 / `segInnerRadius = 4px` 内角），严格保持嵌套圆角递减。
+- **软件包卡片网格**：软件包集合恢复应用商店式响应式卡片网格（`ui.GridView`，单元格 `300×108`）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
 
 ### 按钮三级
 
@@ -217,7 +279,7 @@ spacing:
 
 ### 对话框
 
-模态，宽 440 到 680px，`dialogRadius`，`fillCard` 底加 `dialogShadow()`，无描边，统一由 `styleDialog` 赋予弹簧入场与快退动效。标题加正文加按钮行右对齐。snippet 编辑器与定义预览是对话框内嵌的等宽文本区，`fillWell` 底、`wellRadius`、无描边。
+模态，宽 440 到 680px（含源码/向导宽模态最高 860px），`dialogRadius`（28px），走 `elevDialog()`（`fillOverlay` 底加 `shadowDialog()` 与 `zLayerDialog`），无描边，统一由 `styleDialog` 赋予弹簧入场与快退动效。标题加正文加按钮行右对齐。snippet 编辑器与定义预览是对话框内嵌的等宽文本区，`fillWell` 底、`wellRadius`（12px）、无描边。
 
 ## 动效
 
@@ -232,15 +294,15 @@ spacing:
   - `motionPage`：`260ms, Bounce: 0.06`，驱动路由切换的 Fade Through 淡入过渡（`ui.PageFade`）；部署页采用嵌套布局路由（`/deploy/{tab...}`），页眉与胶囊标签栏常驻不动，仅内层标签内容区过渡。
 
 浮层、提示与文件树规则：
-- 下拉菜单与 `valueSelect` 使用 `fillCard` + `1px outline_variant` + `tileRadius` 浮层面板与 `menuMotion()`，选择器箭头随展开态旋转 `180°`。
-- Toast 走 `ui.ToastViewportBase`（`fillCard` / `ErrorContainer` 底、`tileRadius`、`toastMotion()`），同标题消息按 ID 就地合并更新；即时生效的开关与下拉选项修改不再弹出「已保存设置」Toast。
+- 下拉菜单与 `valueSelect` 使用 `elevPopover()` / `popoverRadius`（16px）与 `menuMotion()`，内边距 `padPopover`（8px）配 `controlRadius`（8px）菜单项，选择器箭头随展开态旋转 `180°`。
+- Toast 走 `ui.ToastViewportBase`（`elevToast()`、`popoverRadius` 16px、`toastMotion()`、`zLayerToast` 400），同标题消息按 ID 就地合并更新；即时生效的开关与下拉选项修改不再弹出「已保存设置」Toast。
 - 文件树左栏固定 `14px` 折叠指示槽 + `15px` 类型图标列，行内全圆端胶囊悬停与 `secondary_container` 选中态；底部保留足够内边距避开外框圆角裁切。
 
 桌面克制底线与文案极简纪律：禁止骨架屏与无意义装饰性循环动画；当桌面环境开启减少动态效果（`ReduceMotion`）时，空间位移、缩放与折叠自动退化为瞬切，保留平滑的颜色与透明度过渡。标题与控件自解释，页面页眉与卡片不写复述标题的副标题或冗长操作说明书；仅在不可逆风险、特权边界或参数格式提示处保留一句短提示（通常 ≤ 18 字）。
 
 ## 图标
 
-14–17px 线性图标，stroke 2px，风格取 Lucide 与 Material Symbols outlined 的交集（线性、圆角接头）。一条铁律：图标必须有文字伴随，控制中心没有纯图标按钮；图标不单独烘焙颜色，随所在元素的文本色。
+`iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）线性图标，stroke 2px，风格取 Lucide 与 Material Symbols outlined 的交集（线性、圆角接头），尺寸统一由 `iconSize()` 设置。一条铁律：图标必须有文字伴随，控制中心没有纯图标按钮；图标不单独烘焙颜色，随所在元素的文本色。
 
 ## 主题注入管道
 
@@ -253,4 +315,4 @@ flowchart LR
     C --> D[guix-center 启动读取<br/>文件监控热更新]
 ```
 
-theme.json 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。窗口每两秒读取调色板，只在颜色改变时发布新主题。`fillCanvas` / `fillRail` / `fillCard` / `fillWell` / `fillTint` 按当前极性取角色，亮暗两套不各写一份。模板文件与 user-templates.toml 片段在 `assets/theming/`。
+`theme.json` 的 schema 是 MD3 角色名到 hex 的平坦映射（`{"primary": "#…", "on_primary": "#…", …}`），浅深两个顶层键 `light` / `dark`。guix-center 跟随系统明暗选一套；管道缺失时回退 MD3 baseline。窗口每两秒读取调色板，只在颜色改变时发布新主题。`fillCanvas` / `fillRail` / `fillCard` / `fillWell` / `fillTint` / `fillOverlay` 按当前极性取角色，亮暗两套不各写一份。模板文件与 user-templates.toml 片段在 `assets/theming/`。

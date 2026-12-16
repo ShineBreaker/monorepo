@@ -1,0 +1,373 @@
+// SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+//
+// SPDX-License-Identifier: MIT
+
+package gui
+
+import (
+	"github.com/egoist/mygo/style"
+)
+
+// =============================================================================
+// 全局 4px 间距体系与格式塔原则映射
+//
+// 严格遵守嵌套不等式（内紧外松）：
+//   spaceSeg (2) < space1 (4) < space2 (8) < space3 (12) < space4 (16) < space5 (20) < space6 (24) < space8 (32)
+// =============================================================================
+
+const (
+	space0   = 0
+	spaceSeg = 2 // 唯一半格例外：MD3E 分段列表共同区域缝隙
+	space1   = 4
+	space2   = 8
+	space3   = 12
+	space4   = 16
+	space5   = 20
+	space6   = 24
+	space8   = 32
+
+	// gridCellBleed 抵消 MyGo ui.GridView 单元格内部 6px 默认留白，使首列卡片左缘
+	// 与标题齐平，并形成 12px（space3）视觉瓦片间距。
+	gridCellBleed = -6
+)
+
+// 语义间距别名（按格式塔知觉组织原则命名）：
+const (
+	// 1. 共同区域（紧耦合）：分段行缝隙、弹出菜单项间、侧栏同组导航项间
+	segGap = spaceSeg // 2
+
+	// 2. 亲密性（原子耦合）：图标与文字、标题与紧邻副标题、内联微按钮与标签、面包屑元素
+	gapAtom = space1 // 4
+
+	// 3. 亲密性（组内关联）：同行控件、状态栏元素、卡片内行距、区段标题与下方卡片
+	gapTight   = space2 // 8
+	rowGap     = space2 // 8
+	gapHeading = space2 // 8
+
+	// 4. 共同区域（同级单元）：相邻卡片/瓦片、列表行主列间距、内嵌容器内边距
+	cardGap  = space3 // 12
+	padInset = space3 // 12
+
+	// 5. 容器边界与树缩进：卡片内边距、分段行左右内距、主按钮左右内距、构建树步长
+	cardPadding    = space4 // 16
+	padRowX        = space4 // 16
+	padPrimaryX    = space4 // 16
+	treeIndentStep = space4 // 16
+
+	// 6. 闭合与图底隔离：跨逻辑区段、悬浮层距窗口底边
+	sectionGap  = space5 // 20
+	floatMargin = space5 // 20
+
+	// 7. 页面与模态边界：页面主留白、模态对话框内边距
+	pagePadding = space6 // 24
+	padDialog   = space6 // 24
+
+	// 8. 空白呼吸留白：空状态上下内边距
+	padEmptyY = space8 // 32
+
+	// 控件内距与微尺寸（全部 4 的倍数）
+	padRowY     = space2 // 8
+	padControlY = space1 // 4
+	padControlX = space3 // 12
+	padBadgeY   = space1 // 4
+	padBadgeX   = space2 // 8
+	padPopover  = space2 // 8
+
+	// 固定结构尺寸与行高基线（全部 4 的倍数）
+	minHeightControl = 32
+	minHeightTreeRow = 32
+	minHeightRow     = 44
+	sidebarWidth     = 240
+	drawerWidth      = 440
+	prefLabelWidth   = 200
+	treeIndentBase   = space2 // 8
+)
+
+// =============================================================================
+// 字号阶梯与行高体系（9 档层级 + 等宽代码 + 4 档图标尺寸）
+// =============================================================================
+
+const (
+	fontDisplay     = 26 // 部署总览 Hero 世代标题（全应用唯一）
+	fontPageTitle   = 22 // 页面主标题（pageHeader）
+	fontMetric      = 20 // 指标瓦片核心数值（statTile）
+	fontSection     = 18 // 页内大区段标题（sectionTitle）
+	fontDialogTitle = 16 // 模态对话框标题、空状态标题、包详情标题
+	fontCardTitle   = 15 // 卡片/集合标题、文件差异头、设置子标题、主行动强调按钮
+	fontBody        = 13 // 正文、导航项、偏好行标签、输入框、下拉选项、Toast 主文
+	fontLabel       = 12 // 按钮文字、状态胶囊、字段副标题、元信息、行内错误、行内等宽路径
+	fontCaption     = 11 // 时间戳、快捷键键帽、侧栏分组标题、微标签（禁止更小）
+	fontCode        = 15 // 多行等宽代码编辑器与预览（textview.go）
+
+	lhDisplay = 1.2
+	lhHeading = 1.25
+	lhTitle   = 1.3
+	lhBody    = 1.5
+	lhLabel   = 1.35
+	lhCaption = 1.4
+
+	iconXS = 12 // 行内微小指示图标、折叠箭头
+	iconSM = 14 // 按钮前置图标、状态栏与列表行状态图标
+	iconMD = 16 // 侧栏导航图标、横幅图标
+	iconLG = 24 // 空状态图标
+)
+
+func textStyleDisplay() style.Attr {
+	return style.Of(style.FontSize(fontDisplay), style.FontWeight(style.Bold), style.LineHeight(lhDisplay))
+}
+
+func textStylePageTitle() style.Attr {
+	return style.Of(style.FontSize(fontPageTitle), style.FontWeight(style.Semibold), style.LineHeight(lhHeading))
+}
+
+func textStyleMetric() style.Attr {
+	return style.Of(style.FontSize(fontMetric), style.FontWeight(style.Bold), style.LineHeight(lhHeading))
+}
+
+func textStyleSection() style.Attr {
+	return style.Of(style.FontSize(fontSection), style.FontWeight(style.Semibold), style.LineHeight(lhTitle))
+}
+
+func textStyleDialogTitle() style.Attr {
+	return style.Of(style.FontSize(fontDialogTitle), style.FontWeight(style.Semibold), style.LineHeight(lhTitle))
+}
+
+func textStyleCardTitle() style.Attr {
+	return style.Of(style.FontSize(fontCardTitle), style.FontWeight(style.Semibold), style.LineHeight(lhTitle))
+}
+
+func textStyleBody() style.Attr {
+	return style.Of(style.FontSize(fontBody), style.FontWeight(style.Regular), style.LineHeight(lhBody))
+}
+
+func textStyleBodyMedium() style.Attr {
+	return style.Of(style.FontSize(fontBody), style.FontWeight(style.Medium), style.LineHeight(lhBody))
+}
+
+func textStyleLabel() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.FontWeight(style.Medium), style.LineHeight(lhLabel))
+}
+
+func textStyleLabelMuted() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.LineHeight(lhLabel), style.TextColor(textSecondary))
+}
+
+func textStyleCaption() style.Attr {
+	return style.Of(style.FontSize(fontCaption), style.LineHeight(lhCaption), style.TextColor(textSecondary))
+}
+
+func textStyleCaptionStrong() style.Attr {
+	return style.Of(style.FontSize(fontCaption), style.FontWeight(style.Semibold), style.LineHeight(lhCaption), style.TextColor(textSecondary))
+}
+
+func iconSize(sz float32) style.Attr {
+	return style.Of(style.Width(sz), style.Height(sz), style.NoShrink(true))
+}
+
+// =============================================================================
+// 圆角层次与同心嵌套（R_inner <= max(4, R_outer - padding)）
+// =============================================================================
+
+const (
+	radiusNone = 0
+	radiusXS   = 4
+	radiusSM   = 8
+	radiusMD   = 12
+	radiusLG   = 16
+	radiusXL   = 20
+	radius2XL  = 28
+	radiusFull = 999
+
+	segInnerRadius   = radiusXS   // 4：分段列表相邻内圆角
+	kbdRadius        = radiusXS   // 4：快捷键键帽圆角
+	controlRadius    = radiusSM   // 8：小型控件、菜单项、嵌套偏好组外角、无图标底座
+	pressRadius      = radiusSM   // 8：胶囊按钮按压形变目标圆角
+	wellRadius       = radiusMD   // 12：代码块、日志、内嵌编辑区、展开内嵌缓冲画布
+	tileRadius       = radiusLG   // 16：软件包瓦片、展开或选中独立成卡的服务分段、Toast
+	popoverRadius    = radiusLG   // 16：下拉与弹出菜单面板（内距 8 配 8px 菜单项）
+	cardRadius       = radiusXL   // 20：独立卡片、顶层分段列表首尾外角、横幅
+	buttonPillRadius = radiusXL   // 20：按钮与导航胶囊常态全圆端半径
+	dialogRadius     = radius2XL  // 28：模态对话框
+	sheetRadius      = radius2XL  // 28：浮动批量操作条
+	pillRadius       = radiusFull // 999：不做圆角形变的纯胶囊（输入框、徽标、步进器底栏）
+)
+
+// segRadius 返回 MD3E 分段列表单项的四角圆角：首项顶圆角、末项底圆角为 outer，
+// 相邻内侧为 segInnerRadius；仅有一项时四角均为 outer。
+func segRadius(first, last bool) style.Attr {
+	return segRadiusOuter(first, last, cardRadius)
+}
+
+func segRadiusOuter(first, last bool, outer float32) style.Attr {
+	tl, tr, br, bl := float32(segInnerRadius), float32(segInnerRadius), float32(segInnerRadius), float32(segInnerRadius)
+	if first {
+		tl, tr = outer, outer
+	}
+	if last {
+		br, bl = outer, outer
+	}
+	return style.Radius(tl, tr, br, bl)
+}
+
+// =============================================================================
+// 弹层高度与 Z 轴层次（E0–E5）
+// =============================================================================
+
+const (
+	zLayerBase         = 0
+	zLayerRaised       = 10
+	zLayerPopover      = 100
+	zLayerSheet        = 200
+	zLayerDialog       = 300
+	zLayerDialogNested = 310
+	zLayerToast        = 400
+	zLayerTooltip      = 500
+)
+
+// 静态单/双层阴影切片，专用于不支持函数绑定的静态样式位置（Hover、Menu.Style、SetTooltipStyle）。
+var (
+	shadowRaised = []style.BoxShadow{
+		{Y: 2, Blur: 8, Color: style.RGBA(0, 0, 0, 0.10)},
+		{Y: 1, Blur: 3, Color: style.RGBA(0, 0, 0, 0.06)},
+	}
+	shadowPopover = []style.BoxShadow{
+		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.14)},
+		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.08)},
+	}
+	shadowTooltip = []style.BoxShadow{
+		{Y: 4, Blur: 12, Color: style.RGBA(0, 0, 0, 0.14)},
+		{Y: 1, Blur: 4, Color: style.RGBA(0, 0, 0, 0.08)},
+	}
+)
+
+// 极性自适应双层阴影切片：暗色模式下提升阴影透明度（约 2×），维持表面高度对比。
+var (
+	shadowDrawerLight = []style.BoxShadow{
+		{X: -4, Y: 0, Blur: 16, Color: style.RGBA(0, 0, 0, 0.08)},
+		{X: -1, Y: 0, Blur: 4, Color: style.RGBA(0, 0, 0, 0.05)},
+	}
+	shadowDrawerDark = []style.BoxShadow{
+		{X: -4, Y: 0, Blur: 16, Color: style.RGBA(0, 0, 0, 0.28)},
+		{X: -1, Y: 0, Blur: 4, Color: style.RGBA(0, 0, 0, 0.18)},
+	}
+
+	shadowPopoverLight = []style.BoxShadow{
+		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.14)},
+		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.08)},
+	}
+	shadowPopoverDark = []style.BoxShadow{
+		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.34)},
+		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.22)},
+	}
+
+	shadowSheetLight = []style.BoxShadow{
+		{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)},
+		{Y: 2, Blur: 8, Color: style.RGBA(0, 0, 0, 0.10)},
+	}
+	shadowSheetDark = []style.BoxShadow{
+		{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.38)},
+		{Y: 2, Blur: 8, Color: style.RGBA(0, 0, 0, 0.24)},
+	}
+
+	shadowDialogLight = []style.BoxShadow{
+		{Y: 12, Blur: 32, Color: style.RGBA(0, 0, 0, 0.18)},
+		{Y: 4, Blur: 12, Color: style.RGBA(0, 0, 0, 0.10)},
+	}
+	shadowDialogDark = []style.BoxShadow{
+		{Y: 12, Blur: 32, Color: style.RGBA(0, 0, 0, 0.44)},
+		{Y: 4, Blur: 12, Color: style.RGBA(0, 0, 0, 0.28)},
+	}
+
+	shadowToastLight = []style.BoxShadow{
+		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.16)},
+		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.09)},
+	}
+	shadowToastDark = []style.BoxShadow{
+		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.38)},
+		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.24)},
+	}
+)
+
+func shadowDrawer() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowDrawerDark
+	}
+	return shadowDrawerLight
+}
+
+func shadowPopoverDynamic() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowPopoverDark
+	}
+	return shadowPopoverLight
+}
+
+func shadowSheet() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowSheetDark
+	}
+	return shadowSheetLight
+}
+
+func shadowDialog() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowDialogDark
+	}
+	return shadowDialogLight
+}
+
+func shadowToast() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowToastDark
+	}
+	return shadowToastLight
+}
+
+// elevDrawer 为 E1 右侧文档抽屉提供 Z 轴层级与左向自适应阴影。
+func elevDrawer() style.Attr {
+	return style.Of(
+		style.ZIndex(zLayerRaised),
+		style.Shadow(shadowDrawer),
+	)
+}
+
+// elevPopover 为 E2 下拉面板提供抬升表面、1px 防融边细框、双层阴影与 Z 轴层级。
+func elevPopover() style.Attr {
+	return style.Of(
+		style.ZIndex(zLayerPopover),
+		style.Background(fillOverlay),
+		style.BorderWidth(1),
+		style.BorderColor(borderHairline),
+		style.Shadow(shadowPopoverDynamic),
+	)
+}
+
+// elevSheet 为 E3 浮动批量操作条提供抬升表面、1px 防融边细框、双层阴影与 Z 轴层级。
+func elevSheet() style.Attr {
+	return style.Of(
+		style.ZIndex(zLayerSheet),
+		style.Background(fillOverlay),
+		style.BorderWidth(1),
+		style.BorderColor(borderHairline),
+		style.Shadow(shadowSheet),
+	)
+}
+
+// elevDialog 为 E4 模态对话框提供抬升表面、强双层阴影与 Z 轴层级（靠 palScrim 分面，不画描边）。
+func elevDialog() style.Attr {
+	return style.Of(
+		style.ZIndex(zLayerDialog),
+		style.Background(fillOverlay),
+		style.Shadow(shadowDialog),
+	)
+}
+
+// elevToast 为 E5 Toast 卡片提供双层阴影与 1px 防融边描边（背景色与边框色由调用点按普通/错误态传入）。
+func elevToast(bg, border func() style.Color) style.Attr {
+	return style.Of(
+		style.Background(bg),
+		style.BorderWidth(1),
+		style.BorderColor(border),
+		style.Shadow(shadowToast),
+	)
+}
