@@ -17,7 +17,7 @@
 | B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
 | B05 | 待处理 | `docs/SPEC.md` 的 M9 验收称 M9.1–M9.5 已实现并通过，但 git 历史只有一条 `feat(pet)` 提交 | 仅记录不一致，不修改里程碑历史；如用户要求拆分子提交，另立迁移任务 |
 | B06 | 已完成 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 追加 §8「当前工程基线」记录里程碑之后的能力与治理入口，保留 M0–M9 原文不动 |
-| B07 | 真机受限 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 在具备 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录 `dsh web` 的环境执行 `just test-live` |
+| B07 | 部分完成 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 已在真实 niri + `dsh web` 上执行 `just test-live`：15 项通过（M5 的 5 项与 M6 的 `live_widget`），19 张截图落 `target/live-shots/`；9 项 `live_pet_*` 因本机无 `DSH_GLANCE_TEST_PET_ASSETS` 素材目录如实跳过，内存/CPU 与手工指针输入未做新测量。运行前需把注入的 `GUIX_LOCPATH` 收敛为 `~/.guix-home/profile/lib/locale`，否则 bwrap 会在符号链接挂载点失败 |
 | B08 | 已完成 | Guix 打包与脱离 shell 运行未在本轮验证 | `just pkg-build` 成功，产物路径为 `/gnu/store/85miw065d9xzxcj83gd0577hzr2w1r7r-dsh-glance-0.1.0`；在普通环境 `--status` 有输出；包内插件只含运行时文件 |
 | B09 | 已完成首轮 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | Deletion Test 后只迁移可独立封装的会话四态折叠器到 `src/session_tracker.rs`（213 行并纳入边界检查）；其余大文件主要是 GTK 胶水与已解耦观察者，不机械拆分 |
 | B10 | 已完成 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 新增 `just code-arch` 与边界检查脚本，约束 10 个领域模块不反向依赖 GTK、WebKit、主窗口、悬浮组件或托盘；已接入 `just code-verify` |
@@ -40,3 +40,4 @@
 | B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口；不改变历史里程碑验收条款 | `635eb47` |
 | B01 | 主工作区回写治理分支 | 主工作区原始改动与 `a58ea5b` 逐文件一致后以 stash 移除；`git merge --ff-only refactor/glance-architecture` 快进到 `635eb47`，`git status --short` 为空 | `635eb47` |
 | B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | 待提交 |
+| B07 | 真实 niri + dsh web 上执行 M5/M6 真机验收 | `just test-live` 退出码 0，15 项通过、0 失败，19 张截图落 `target/live-shots/`；9 项 pet 因无素材目录打印 `skipped` | 待提交 |

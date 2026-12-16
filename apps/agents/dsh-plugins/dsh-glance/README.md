@@ -156,6 +156,8 @@ just test-live                # 真机测试（在 Guix 环境外运行；需要
 
 `just test-live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just test-live live_widget`、`just app-debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好）。
 
+如果运行环境的 `GUIX_LOCPATH` 被工具进程注入了 `…-profile/lib/locale` 符号链接，先给本次测试进程设 `GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale`，否则 bwrap 会在该挂载点失败，测试进程收到 signal 5。`live_pet_*` 还需导出 `DSH_GLANCE_TEST_PET_ASSETS` 指向带 `config.jsonc` 与 `webm/` 的素材目录；没有素材时这些测试打印 `skipped`，其余 M5/M6 真机测试照常运行。
+
 插件测试：`node --test dsh-glance-plugin/test`。
 
 ## 已知限制
