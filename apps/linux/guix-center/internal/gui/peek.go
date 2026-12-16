@@ -124,8 +124,8 @@ func (s *Shell) symbolPillsRow(syms []config.SymbolInfo) {
 	if len(syms) == 0 {
 		return
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-		ui.Text("符号定义").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(rowGap), style.Wrap(true)).Children(func() {
+		ui.Text("符号定义").Style(textStyleCaptionStrong(), style.NoWrap(true))
 		for _, sym := range syms {
 			target := sym
 			tip := symbolKindLabel(target.Kind) + " · " + target.File
@@ -137,18 +137,18 @@ func (s *Shell) symbolPillsRow(syms []config.SymbolInfo) {
 				label = "let " + label
 			}
 			btn := ui.ButtonBase().Style(
-				style.Padding(3, 8),
+				style.Padding(padBadgeY, padBadgeX),
 				style.Radius(pillRadius),
 				style.Background(fillWell),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 			).OnClick(func() {
 				s.openDefinePeek(target)
 			})
 			btn.Tooltip(tip + "（点击速览与原地编辑）")
 			btn.Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-					ui.Icon(iconCode()).Style(style.Width(12), style.Height(12), style.TextColor(palPrimary))
-					ui.Text(label).Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(palPrimary), style.NoWrap(true))
+				ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+					ui.Icon(iconCode()).Style(iconSize(iconXS), style.TextColor(textAccent))
+					ui.Text(label).Style(textStyleCaptionStrong(), style.TextColor(textAccent), style.NoWrap(true))
 				})
 			})
 		}
@@ -170,8 +170,8 @@ func (s *Shell) assetPillsRow(assets []config.AssetRef) {
 	if len(shown) == 0 {
 		return
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-		ui.Text("关联文件").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(rowGap), style.Wrap(true)).Children(func() {
+		ui.Text("关联文件").Style(textStyleCaptionStrong(), style.NoWrap(true))
 		for _, asset := range shown {
 			a := asset
 			switch a.Kind {
@@ -275,8 +275,8 @@ func (s *Shell) definePeekDialog() {
 		ui.Shortcut(ui.Ctrl, ui.KeyS, s.saveDefinePeek)
 		sym := s.peek.symbol
 		refs := s.peek.refs
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-			ui.Text(sym.Name).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
+			ui.Text(sym.Name).Style(textStyleDialogTitle())
 			chip(symbolKindLabel(sym.Kind), "accent")
 			if sym.File != "" {
 				locText := sym.File
@@ -306,12 +306,12 @@ func (s *Shell) definePeekDialog() {
 			})
 		})
 		if sym.Kind == config.SymbolLocal && sym.LocalScope != "" {
-			ui.Text("位于 "+sym.LocalScope+" 的局部绑定，保存时仅替换该绑定对字节区间。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+			ui.Text("位于 " + sym.LocalScope + " 的局部绑定，保存时仅替换该绑定对字节区间。").Style(textStyleCaption())
 		} else {
-			ui.Text("Ctrl+S 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+			ui.Text("Ctrl+S 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(textStyleCaption())
 		}
 		ui.Show(func() bool { return s.peek.err.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.err.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(func() string { return s.peek.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
@@ -324,9 +324,9 @@ func (s *Shell) definePeekDialog() {
 			editor.View(s.peekEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 		if len(refs) > 0 {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-				ui.Text("反向引用位置（点击跳转到文件页）").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant))
-				ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+				ui.Text("反向引用位置（点击跳转到文件页）").Style(textStyleCaptionStrong())
+				ui.Row().Style(style.Width(style.Fill), style.Gap(rowGap), style.Wrap(true)).Children(func() {
 					limit := min(len(refs), 12)
 					for _, ref := range refs[:limit] {
 						r := ref
@@ -410,8 +410,8 @@ func (s *Shell) plainFileDialog() {
 		styleDialog(backdrop, panel, 740, style.Height(560))
 		ui.Shortcut(ui.Ctrl, ui.KeyS, s.savePlainFile)
 		ref := s.peek.plainRef
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-			ui.Text("内嵌文件："+orText(ref.Name, "plain-file")).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
+			ui.Text("内嵌文件：" + orText(ref.Name, "plain-file")).Style(textStyleDialogTitle())
 			if ref.SourceFile != "" {
 				chip(ref.SourceFile+":"+itoa(ref.Line), "")
 			}
@@ -423,9 +423,9 @@ func (s *Shell) plainFileDialog() {
 				s.savePlainFile()
 			})
 		})
-		ui.Text("直接编辑纯文本正文，保存时自动转义为合法 Scheme 字符串并写入快照链。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+		ui.Text("直接编辑纯文本正文，保存时自动转义为合法 Scheme 字符串并写入快照链。").Style(textStyleCaption())
 		ui.Show(func() bool { return s.peek.plainErr.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),

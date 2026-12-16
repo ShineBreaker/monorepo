@@ -304,10 +304,10 @@ func (s *Shell) serviceWizardDialog() {
 	})
 	ui.DialogBase(s.wizard.open, func(backdrop, panel ui.Element) {
 		styleDialog(backdrop, panel, 860, style.Height(680))
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-				ui.Text("添加自定义 / 扩展服务向导").Style(style.FontWeight(style.Bold), style.FontSize(16))
-				ui.Text("覆盖 7 类高频 simple-service 场景，自动补齐 use-modules 与配套脚本文件。").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Gap(spaceSeg)).Children(func() {
+				ui.Text("添加自定义 / 扩展服务向导").Style(textStyleDialogTitle())
+				ui.Text("覆盖 7 类高频 simple-service 场景，自动补齐 use-modules 与配套脚本文件。").Style(textStyleLabelMuted())
 			})
 			textButton(locales.ActionCancel()).OnClick(func() {
 				s.wizard.open.Set(false)
@@ -320,7 +320,7 @@ func (s *Shell) serviceWizardDialog() {
 		// 7 scenario pills
 		ui.Dynamic(func() {
 			cur := s.wizard.kind.Get()
-			ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(rowGap), style.Wrap(true)).Children(func() {
 				for _, sc := range wizardScenarios {
 					item := sc
 					tone := ""
@@ -345,11 +345,11 @@ func (s *Shell) serviceWizardDialog() {
 		})
 
 		ui.Show(func() bool { return s.wizard.err.Get() != "" }, func() {
-			ui.Text(func() string { return s.wizard.err.Get() }).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Text(func() string { return s.wizard.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
 		})
 
 		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.Background(fillCanvas), style.Radius(wellRadius)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(12)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(padInset), style.Gap(cardGap)).Children(func() {
 				// Common target & metadata row
 				ui.Dynamic(func() {
 					_ = s.srcRev.Get()
@@ -361,7 +361,7 @@ func (s *Shell) serviceWizardDialog() {
 					}
 					prefGroup("归属与名称", func() {
 						prefRow(false, "配置层", "", func() {
-							ui.Row().Style(style.Gap(6)).Children(func() {
+							ui.Row().Style(style.Gap(rowGap)).Children(func() {
 								sysTone, homeTone := "", ""
 								if layer == "system" {
 									sysTone = "accent"
@@ -444,12 +444,12 @@ func (s *Shell) serviceWizardDialog() {
 					}
 					plan, err := adv.PlanSimpleService(s.wizard.collID.Peek(), s.currentWizardSpec())
 					if err != nil {
-						ui.Text("填写必填项后实时预览 S-exp："+err.Error()).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
+						ui.Text("填写必填项后实时预览 S-exp：" + err.Error()).Style(textStyleCaption())
 						return
 					}
-					ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
-							ui.Text("实时预览").Style(style.FontSize(12), style.FontWeight(style.Bold))
+					ui.Column().Style(style.Width(style.Fill), style.Gap(rowGap)).Children(func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(rowGap), style.Wrap(true)).Children(func() {
+							ui.Text("实时预览").Style(style.FontSize(fontLabel), style.FontWeight(style.Bold))
 							for _, mod := range plan.Modules {
 								chip("("+mod+")", "")
 							}
@@ -470,7 +470,7 @@ func (s *Shell) serviceWizardDialog() {
 							ui.Box().Style(
 								style.Width(style.Fill),
 								style.Height(h),
-								style.Padding(6),
+								style.Padding(rowGap),
 								style.Radius(wellRadius),
 								style.Background(fillWell),
 							).Children(func() {
@@ -498,7 +498,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 			prefRow(false, "内联 plain-file", "关闭则在仓库 files/rules/ 新建外部文件并用 local-file 引用", func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 					ui.Switch(w.fileInline, "内联文本")
 					ui.Switch(w.openAfter, "创建后立即打开编辑")
 				})
@@ -533,7 +533,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 	case config.SimpleShepherd:
 		prefGroup("Shepherd 守护 / 定时任务参数", func() {
 			prefRow(false, "运行模式", "", func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 					ui.Switch(w.shepherdTimer, "定时任务 (shepherd-timer)")
 					ui.Switch(w.createScript, "自动生成 files/scripts/ 可执行脚本")
 				})
