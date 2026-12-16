@@ -18,5 +18,6 @@
 | D14 | `dsh.url` 统一保存为带尾斜杠的基址，设置页读出与写回都规范化到这一形态 | 已执行 | Rust 加载时已由 `parse_base_url` 强制该形态，设置页沿用后文件、GET 响应与运行时三处一致；被否决的方案是反过来让 Rust 去掉尾斜杠，那会改变基址拼接语义。验证：契约、handler、config-file 测试固定该形态，`node --test` 45 项通过，`just code-verify` 通过 |
 | D15 | 主工作区通过 `--ff-only` 快进接收治理分支 | 已执行 | 主工作区的未提交改动先与 `a58ea5b` 逐文件比对确认等价，再以 stash 移除并快进合并到 `635eb47`；不产生合并提交，历史保持线性 |
 | D16 | 真机测试前收敛注入的 `GUIX_LOCPATH`，不改 `justfile` | 已执行 | 用户 shell 注入了含 `…-profile/lib/locale` 符号链接的 `GUIX_LOCPATH`，WebKit 的 bwrap 在该挂载点失败并让测试进程收到 signal 5；只给本次测试进程设 `GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale` 后成功，不把一次性的环境注入固化进项目脚本。验证：`just test-live` 退出码 0，15 项通过、0 失败 |
+| D17 | 私有文件写入的共同语义用契约脚本检查，不合并跨语言实现 | 已执行 | Rust 配置、Rust 凭据与 JS 配置各跑在不同运行时，强行共享原子写会引入跨进程构建或脚本依赖；把独占创建、0600、落盘后 rename、失败清理这四项语义固定为可执行约束，保留各自的局部实现。验证：`scripts/check-private-write-contract.mjs` 接入 `just code-arch`，负向样例把 0600 改成 0644 后 exit 1 |
 
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。

@@ -13,7 +13,7 @@
 | --- | --- | --- | --- |
 | B01 | 已完成 | 主工作区有一组未提交的 launch URL 同步/凭据重连改动；隔离分支已完整带入并通过基线校验 | 用户指示回写后，逐文件比对确认主工作区改动已包含在 `a58ea5b`，以 stash 移除并 `git merge --ff-only` 快进到 `635eb47`，主工作区干净 |
 | B02 | 已完成 | `src/main.rs` 将凭据监视、配置重载、桥状态、CLI 和 GTK 应用生命周期放在一起，职责过宽 | 已提取到 `src/file_watch.rs`，保留 200ms 合并、路径匹配和失败态重连语义；`just code-verify` 通过 |
-| B03 | 待处理 | `dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `src/config.rs` 的私有文件原子写重复实现 | 保持跨语言各自实现，增加权限、临时文件清理与 rename 的契约测试；不引入构建步骤 |
+| B03 | 已完成 | `dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `src/config.rs` 的私有文件原子写重复实现 | 保持跨语言各自实现；新增 `scripts/check-private-write-contract.mjs` 把 3 处写入的独占创建、0600、落盘、rename 与失败清理固定为机器约束，并接入 `just code-arch`/`code-verify`；负向样例按预期失败 |
 | B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
 | B05 | 待处理 | `docs/SPEC.md` 的 M9 验收称 M9.1–M9.5 已实现并通过，但 git 历史只有一条 `feat(pet)` 提交 | 仅记录不一致，不修改里程碑历史；如用户要求拆分子提交，另立迁移任务 |
 | B06 | 已完成 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 追加 §8「当前工程基线」记录里程碑之后的能力与治理入口，保留 M0–M9 原文不动 |
@@ -39,5 +39,6 @@
 | B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | `4d073da` |
 | B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口；不改变历史里程碑验收条款 | `635eb47` |
 | B01 | 主工作区回写治理分支 | 主工作区原始改动与 `a58ea5b` 逐文件一致后以 stash 移除；`git merge --ff-only refactor/glance-architecture` 快进到 `635eb47`，`git status --short` 为空 | `635eb47` |
-| B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | 待提交 |
-| B07 | 真实 niri + dsh web 上执行 M5/M6 真机验收 | `just test-live` 退出码 0，15 项通过、0 失败，19 张截图落 `target/live-shots/`；9 项 pet 因无素材目录打印 `skipped` | 待提交 |
+| B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | `6f8a676` |
+| B07 | 真实 niri + dsh web 上执行 M5/M6 真机验收 | `just test-live` 退出码 0，15 项通过、0 失败，19 张截图落 `target/live-shots/`；9 项 pet 因无素材目录打印 `skipped` | `a305cb4` |
+| B03 | 把私有文件写入契约转为机器检查 | `just code-arch` 通过；把 `config.rs` 的 `mode(0o600)` 改成 `0o644` 时脚本 exit 1，恢复后重新通过；`node --test dsh-glance-plugin/test` 45 项通过 | 待提交 |
