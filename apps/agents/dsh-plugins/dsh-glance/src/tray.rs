@@ -438,13 +438,7 @@ fn menu_method(
             let id = params.child_value(0).get::<i32>().unwrap_or(-1);
             let event = params.child_value(1).get::<String>().unwrap_or_default();
             if event == "clicked" {
-                match action_for(id) {
-                    Some(Action::OpenMain) => (hooks.open_main)(),
-                    Some(Action::QuickPrompt) => (hooks.toggle_prompt)(),
-                    Some(Action::Reconnect) => (hooks.reconnect)(),
-                    Some(Action::Quit) => (hooks.quit)(),
-                    None => {}
-                }
+                dispatch_action(hooks, action_for(id));
             }
             invocation.return_value(None);
         }
@@ -461,6 +455,16 @@ fn menu_method(
             "org.freedesktop.DBus.Error.UnknownMethod",
             &format!("unknown dbusmenu method {other}"),
         ),
+    }
+}
+
+fn dispatch_action(hooks: &Hooks, action: Option<Action>) {
+    match action {
+        Some(Action::OpenMain) => (hooks.open_main)(),
+        Some(Action::QuickPrompt) => (hooks.toggle_prompt)(),
+        Some(Action::Reconnect) => (hooks.reconnect)(),
+        Some(Action::Quit) => (hooks.quit)(),
+        None => {}
     }
 }
 
@@ -523,6 +527,23 @@ fn badge_argb(size: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn action_hooks() -> (Hooks, Rc<std::cell::Cell<u32>>) {
+        let hits = Rc::new(std::cell::Cell::new(0));
+        let hooks = Hooks {
+            open_main: Rc::new(|| {}),
+            toggle_prompt: Rc::new({
+                let hits = Rc::clone(&hits);
+                move || hits.set(hits.get() + 1)
+            }),
+            reconnect: Rc::new(|| {}),
+            quit: Rc::new({
+                let hits = Rc::clone(&hits);
+                move || hits.set(hits.get() + 10)
+            }),
+        };
+        (hooks, hits)
+    }
 
     fn prop_string(props: &Variant, key: &str) -> Option<String> {
         let dict = VariantDict::new(Some(props));
@@ -608,5 +629,16 @@ mod tests {
                 .and_then(|value| value.get::<bool>()),
             None
         );
+    }
+
+    /// 规格 §4.7 钉住了菜单项的 id：快捷输入是 2，退出是 5。
+    #[test]
+    fn documented_menu_ids_trigger_the_matching_actions() {
+        let (hooks, hits) = action_hooks();
+        dispatch_action(&hooks, action_for(2));
+        assert_eq!(hits.get(), 1);
+
+        dispatch_action(&hooks, action_for(5));
+        assert_eq!(hits.get(), 11);
     }
 }

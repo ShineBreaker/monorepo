@@ -14,7 +14,7 @@
 | B01 | 待确认 | 主工作区有一组未提交的 launch URL 同步/凭据重连改动；隔离分支已完整带入并通过基线校验 | 由用户决定是否把基线改动回写主工作区；治理分支继续基于该基线提交 |
 | B02 | 已完成 | `src/main.rs` 将凭据监视、配置重载、桥状态、CLI 和 GTK 应用生命周期放在一起，职责过宽 | 已提取到 `src/file_watch.rs`，保留 200ms 合并、路径匹配和失败态重连语义；`just code-verify` 通过 |
 | B03 | 待处理 | `dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `src/config.rs` 的私有文件原子写重复实现 | 保持跨语言各自实现，增加权限、临时文件清理与 rename 的契约测试；不引入构建步骤 |
-| B04 | 待处理 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 以实际 D-Bus 布局测试补齐 id 契约，若不一致在不改变用户可见顺序的前提下修正 |
+| B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
 | B05 | 待处理 | `docs/SPEC.md` 的 M9 验收称 M9.1–M9.5 已实现并通过，但 git 历史只有一条 `feat(pet)` 提交 | 仅记录不一致，不修改里程碑历史；如用户要求拆分子提交，另立迁移任务 |
 | B06 | 待处理 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 已完成主工作区的规格更新复制；后续新增架构约定单独记录在本目录，不擅自改写历史里程碑 |
 | B07 | 真机受限 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 在具备 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录 `dsh web` 的环境执行 `just test-live` |
@@ -33,3 +33,4 @@
 | B02 | 提取配置目录文件变化监视为独立模块 | `just code-verify` 通过，迁移后两项监视测试仍在 `file_watch::tests` 下通过 | `a58ea5b` |
 | B11 | 固化 Rust 默认配置与 JS schema 的默认值/边界契约 | `node --test dsh-glance-plugin/test` 44 项通过；`just code-verify` 通过 | 待提交 |
 | B10 | 增加机器可执行的领域模块边界检查 | `just code-verify` 通过，`code-arch` 报告 10 个领域模块全部符合约束 | 待提交 |
+| B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | 待提交 |
