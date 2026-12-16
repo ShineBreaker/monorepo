@@ -63,7 +63,7 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionRepo(), func() {
 				prefRow(true, locales.FieldRepoPath(), "", func() {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 						ti := valueInput(repoPath)
 						ti.Placeholder("包含 config.scm 的配置目录路径…")
 						ti.OnSubmit(func() { s.openRepo() })
@@ -89,8 +89,8 @@ func (s *Shell) pageSettings() {
 					})
 				})
 				prefRow(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-						ui.Text(func() string { return boolStatusText(noAsk.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+						ui.Text(func() string { return boolStatusText(noAsk.Get()) }).Style(textStyleLabelMuted())
 						ui.Switch(noAsk, "").OnChange(func() {
 							s.setLandingWithoutAsk(noAsk.Peek())
 						})
@@ -130,8 +130,8 @@ func (s *Shell) pageSettings() {
 					})
 				})
 				prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(textStyleLabelMuted())
 						ui.Switch(autoFmt, "").OnChange(func() {
 							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
 						})
@@ -153,15 +153,15 @@ func (s *Shell) pageSettings() {
 			prefGroup(locales.SectionAbout(), func() {
 				version := mygo.App.Version()
 				prefRow(false, locales.ColName(), "", func() {
-					ui.Text(locales.AppName()).Style(style.FontSize(13), style.FontWeight(style.Medium))
+					ui.Text(locales.AppName()).Style(textStyleBodyMedium())
 				})
 				if version != "" {
 					prefRow(false, locales.ColVersion(), "", func() {
-						ui.Text(version).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+						ui.Text(version).Style(textStyleBody(), style.TextColor(textSecondary))
 					})
 				}
 				prefRow(true, locales.ColLicense(), "", func() {
-					ui.Text("MIT").Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+					ui.Text("MIT").Style(textStyleBody(), style.TextColor(textSecondary))
 				})
 			})
 			ui.Column().Style(style.Height(pagePadding))
@@ -324,11 +324,11 @@ func (s *Shell) pageFirstRun() {
 					card(locales.FirstRunOpen(), locales.FirstRunOpenHint(), func() {
 						chip("推荐 · 已有配置", "accent")
 						desc("推荐给已有 Guix System 的用户：先复制 /etc/config.scm 到个人目录，再打开该目录进行可视化管理。")
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
 							ui.Show(func() bool { return repoPath.Get() != "" }, func() {
-								ui.Text(repoPath).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+								ui.Text(repoPath).Style(textStyleLabelMuted(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 							}, func() {
-								ui.Text("尚未选择目录").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1))
+								ui.Text("尚未选择目录").Style(textStyleLabelMuted(), style.Grow(1))
 							})
 							tonalButton(locales.ActionBrowse()).OnClick(func() {
 								s.browseDirectory(func(path string) {
@@ -346,13 +346,13 @@ func (s *Shell) pageFirstRun() {
 					card(locales.FirstRunCreate(), locales.FirstRunCreateHint(), func() {
 						chip("快速体验 · 示例模板", "")
 						desc("适合初次了解目录结构：生成示例 config.scm 与 apply.scm。示例仅作参考，请核对本机磁盘与引导后再部署。")
-						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0, 0, 0)).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
 							ui.Text(func() string {
 								if chosen := target.Get(); chosen != "" {
 									return chosen
 								}
 								return defaultNewRepoPath()
-							}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							}).Style(textStyleLabelMuted(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 							tonalButton(locales.ActionBrowse()).OnClick(func() {
 								s.browseDirectory(func(path string) {
 									s.config.newRepoPath = path
@@ -404,21 +404,21 @@ func (s *Shell) noviceConceptCard(icon func() *ui.SVG, title, summary, docNode s
 		style.Radius(cardRadius),
 		style.Background(fillCard),
 		style.Overflow(style.Clip),
-		style.Hover(style.Background(style.Palette.SurfaceHover), style.Translate(0, -1)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Scale(0.985)),
+		style.Hover(style.Background(stateHover), style.Shadow(shadowRaised), style.Translate(0, -1)),
+		style.Pressed(style.Background(statePressed), style.Scale(0.985)),
 		ui.Animate(trCard),
 	).OnClick(func() {
 		s.openDocNode(guixdoc.ManualGuix, docNode, "", false)
 	})
 	btn.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				if icon != nil {
-					ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(palPrimary))
+					ui.Icon(icon).Style(iconSize(iconMD), style.TextColor(textAccent))
 				}
-				ui.Text(title).Style(style.FontSize(14), style.FontWeight(style.Bold))
+				ui.Text(title).Style(textStyleCardTitle())
 			})
-			ui.Text(summary).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+			ui.Text(summary).Style(textStyleLabelMuted(), style.Wrap(true))
 		})
 	})
 }

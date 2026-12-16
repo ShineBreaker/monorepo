@@ -180,7 +180,7 @@ func (s *Shell) pageDeployRoute(r *ui.Route) {
 	}, func() {
 		s.pageFirstRun()
 	}, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, space0, pagePadding), style.Gap(cardGap)).Children(func() {
 			pageHeader(locales.NavDeploy(), "", func() {
 				iconTextButton(iconBook, "部署手册", func() {
 					s.openDocForCurrentRoute(true)
@@ -216,8 +216,8 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 	ui.Row().Role(ui.RoleTabList).Style(
 		style.Align(style.Center),
 		style.AlignSelf(style.Start),
-		style.Gap(4),
-		style.Padding(4),
+		style.Gap(gapAtom),
+		style.Padding(padControlY),
 		style.Radius(buttonPillRadius),
 		style.Background(fillWell),
 	).Children(func() {
@@ -235,7 +235,8 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 				return p == t.path
 			}
 			btn := ui.ButtonBase().Role(ui.RoleTab).Label(label).AccessSelected(isActive).Style(
-				style.Padding(6, 16),
+				style.Padding(padControlY, padPrimaryX),
+				style.MinHeight(minHeightControl),
 				style.Radius(buttonPillRadius),
 				style.BorderWidth(0),
 				style.BorderColor(style.Transparent),
@@ -244,12 +245,12 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 					if isActive() {
 						return style.Of(
 							style.Background(palSecondaryContainer),
-							style.Hover(style.Background(style.Palette.Selection)),
+							style.Hover(style.Background(stateSelected)),
 						)
 					}
 					return style.Of(
 						style.Background(style.Transparent),
-						style.Hover(style.Background(style.Palette.SurfaceHover)),
+						style.Hover(style.Background(stateHover)),
 					)
 				}),
 				ui.Animate(trNav),
@@ -263,13 +264,13 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 			})
 			btn.Children(func() {
 				ui.Text(label).Style(
-					style.FontSize(13),
+					style.FontSize(fontBody),
 					style.NoWrap(true),
 					style.Dynamic(func() style.Attr {
 						if isActive() {
 							return style.Of(style.FontWeight(style.Medium), style.TextColor(palOnSecondaryContainer))
 						}
-						return style.Of(style.FontWeight(style.Regular), style.TextColor(palOnSurfaceVariant))
+						return style.Of(style.FontWeight(style.Regular), style.TextColor(textSecondary))
 					}),
 				)
 			})
@@ -280,7 +281,7 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 // pageDeployTabs 是有仓库时的部署页（供非路由测试直接挂载）。
 func (s *Shell) pageDeployTabs(tab string) {
 	activeTab := ui.NewSignal(tab)
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, 0, pagePadding), style.Gap(cardGap)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(pagePadding, pagePadding, space0, pagePadding), style.Gap(cardGap)).Children(func() {
 		pageHeader(locales.NavDeploy(), "", func() {
 			iconTextButton(iconBook, "部署手册", func() {
 				s.openDocForCurrentRoute(true)
@@ -314,29 +315,29 @@ func (s *Shell) tabCurrent() {
 				s.deployIntentBanner(ov)
 				s.embeddedHomeBadge()
 				card("", "", func() {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(20)).Children(func() {
-						ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(sectionGap)).Children(func() {
+						ui.Column().Style(style.Gap(gapAtom)).Children(func() {
 							// 没读到世代时标题与时间都说清状态，不让用户看到「第 0 代」与 0001 年。
 							title := locales.SystemGeneration(ov.SystemNumber)
 							if ov.SystemNumber == 0 {
 								title = "尚未部署系统世代"
 							}
-							ui.Text(title).Style(style.FontSize(26), style.FontWeight(style.Bold))
+							ui.Text(title).Style(textStyleDisplay())
 							timeText := ov.SystemTime.Format("2006-01-02 15:04")
 							if ov.SystemTime.IsZero() {
 								timeText = "尚未检测到已部署世代时间"
 							}
-							ui.Text(timeText).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+							ui.Text(timeText).Style(textStyleBody(), style.TextColor(textSecondary))
 							if ov.SystemLabel != "" {
-								ui.Text(ov.SystemLabel).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+								ui.Text(ov.SystemLabel).Style(textStyleBody(), style.TextColor(textSecondary), style.SingleLine(true))
 							}
-							ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(style.FontSize(13))
+							ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(textStyleBody())
 						})
-						ui.Column().Style(style.Gap(8), style.Align(style.End)).Children(func() {
-							filledButton(locales.ActionApply()).Style(style.FontSize(15), style.Padding(10, 22, 10, 22)).OnClick(func() {
+						ui.Column().Style(style.Gap(gapTight), style.Align(style.End)).Children(func() {
+							filledButton(locales.ActionApply()).Style(style.FontSize(fontCardTitle), style.Padding(padInset, pagePadding)).OnClick(func() {
 								s.openApply(false)
 							})
-							ui.Text(locales.ApplyHint(ov.PendingCount)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+							ui.Text(locales.ApplyHint(ov.PendingCount)).Style(textStyleLabelMuted())
 							tonalButton(locales.ActionApplyHome()).OnClick(func() {
 								s.openApply(true)
 							})
@@ -381,13 +382,13 @@ func (s *Shell) tabCurrent() {
 								default:
 									chip(locales.JobCancelled(), "")
 								}
-								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-									ui.Text(j.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
+									ui.Text(j.Title).Style(textStyleBodyMedium(), style.SingleLine(true))
 									if j.Detail != "" {
-										ui.Text(j.Detail).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+										ui.Text(j.Detail).Style(textStyleLabelMuted(), style.SingleLine(true))
 									}
 								})
-								ui.Text(relativeTime(j.When, now)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+								ui.Text(relativeTime(j.When, now)).Style(textStyleLabelMuted(), style.NoWrap(true))
 							})
 						}
 					})
@@ -412,8 +413,8 @@ func (s *Shell) deployIntentBanner(ov Overview) {
 			s.navigateTo("/config/files")
 		}, nil)
 	case ov.PendingCount == 0 && ov.Uncommitted == 0:
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(2), style.Padding(0, 4)).Children(func() {
-			ui.Text("配置已全部应用并保存").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Padding(0, 8, 0, 4))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(segGap), style.Padding(space0, gapAtom)).Children(func() {
+			ui.Text("配置已全部应用并保存").Style(textStyleLabelMuted(), style.Padding(space0, gapTight, space0, gapAtom))
 			iconTextButton(iconBox, "添加软件", func() { s.navigateTo("/config/software") })
 			iconTextButton(iconServer, "管理服务", func() { s.navigateTo("/config/services") })
 			iconTextButton(iconRadio, "检查频道", func() { s.navigateTo("/deploy/channels") })
@@ -448,9 +449,9 @@ func (s *Shell) pendingPreview() {
 	if len(entries) == 0 {
 		return
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Padding(12, 14), style.Radius(wellRadius), style.Background(fillWell), style.Gap(6)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(padInset, cardPadding), style.Radius(wellRadius), style.Background(fillWell), style.Gap(gapTight)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			ui.Text("本次应用将更改").Style(style.FontSize(13), style.FontWeight(style.Semibold))
+			ui.Text("本次应用将更改").Style(textStyleBodyMedium(), style.FontWeight(style.Semibold))
 			textButton("查看完整差异").OnClick(func() { s.navigateTo("/config/files") })
 		})
 		s.semSummaryLines(entries, 4, nil)
@@ -480,15 +481,15 @@ func (s *Shell) issuesCard() {
 	card(locales.IssuesTitle(itoa(len(issues))), "", func() {
 		for _, iss := range issues {
 			issue := iss
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(3, 0, 3, 0)).Children(func() {
-				ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Warning))
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-					ui.Text(issue.Message).Style(style.FontSize(13))
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(padControlY, space0)).Children(func() {
+				ui.Icon(iconAlert()).Style(iconSize(iconSM), style.TextColor(textWarn))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(space0)).Children(func() {
+					ui.Text(issue.Message).Style(textStyleBody())
 					loc := issue.File
 					if issue.Line > 0 {
 						loc = locales.IssueLocation(issue.File, itoa(issue.Line))
 					}
-					ui.Text(loc).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+					ui.Text(loc).Style(textStyleCaption(), style.SingleLine(true))
 				})
 				if issue.File != "" {
 					iconTextButton(iconCode, "定位源码", func() {
@@ -562,8 +563,8 @@ func (s *Shell) tabHistory() {
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(sectionGap)).Children(func() {
 			s.editHistoryCard()
 			card("已部署世代", locales.HistoryHint(), func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 						ui.Tabs(s.deploy.historyLayer, locales.LayerName("system"), locales.LayerName("home")).OnChange(func() {
 							s.deploy.clearHistorySelection()
 						})
@@ -588,7 +589,7 @@ func (s *Shell) tabHistory() {
 					ui.Dynamic(func() {
 						_ = s.deploy.rev.Get()
 						_ = s.srcRev.Get()
-						ui.Text(generationSelectionHint(s.deploy.selected, s.src.History(s.historyLayer()))).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+						ui.Text(generationSelectionHint(s.deploy.selected, s.src.History(s.historyLayer()))).Style(textStyleLabelMuted(), style.SingleLine(true))
 					})
 				})
 				// 表格与对比区随数据源、选中项与层重建；行里的勾选框绑的是
@@ -605,7 +606,7 @@ func (s *Shell) tabHistory() {
 					ui.Table(rows, func(r HistoryRow) int { return r.Number }, cols, func(r HistoryRow, col int) {
 						switch col {
 						case 0:
-							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 								checked := slices.Contains(s.deploy.selected, r.Number)
 								ui.Checkbox(s.deploy.checkSignal(r.Number), itoa(r.Number)).
 									Disabled(!checked && len(s.deploy.selected) >= 2).
@@ -619,7 +620,7 @@ func (s *Shell) tabHistory() {
 						case 2:
 							ui.Text(r.Label).Style(style.SingleLine(true))
 						case 3:
-							ui.Text(r.Channels).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+							ui.Text(r.Channels).Style(textStyleLabelMuted(), style.SingleLine(true))
 						}
 					}).Style(style.Width(style.Fill), style.Height(float32(min(44+36*len(rows), 420))))
 					if pair := s.deploy.comparison; pair != nil {
@@ -665,13 +666,13 @@ func (s *Shell) editHistoryCard() {
 		snaps, err := s.src.Snapshots()
 		if err != nil {
 			card(locales.SectionEditHistory(), locales.EditHistoryHint(), func() {
-				ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant))
+				ui.Text(locales.EditHistoryError()+": "+err.Error()).Style(textStyleBody(), style.TextColor(textSecondary))
 			})
 			return
 		}
 		if s.deploy.restoreErr != nil {
-			ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(cardRadius), style.Background(palErrorContainer), style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Text(s.deploy.restoreErr.Error()).Style(style.FontSize(13), style.TextColor(palOnErrorContainer), style.Grow(1))
+			ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, padRowX), style.Radius(cardRadius), style.Background(palErrorContainer), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+				ui.Text(s.deploy.restoreErr.Error()).Style(textStyleBody(), style.TextColor(palOnErrorContainer), style.Grow(1))
 				textButton("×").OnClick(func() {
 					s.deploy.restoreErr = nil
 					s.deploy.touch()
@@ -694,8 +695,8 @@ func (s *Shell) editHistoryCard() {
 				sn := snaps[i]
 				// 有折叠按钮时每行都画分隔线，按钮自成一行。
 				listRow(i == count-1 && !foldable, func() {
-					ui.Text(sn.When.Format("01-02 15:04")).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Width(90), style.NoShrink(true))
-					ui.Text(sn.Subject).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					ui.Text(sn.When.Format("01-02 15:04")).Style(textStyleLabelMuted(), style.Width(90), style.NoShrink(true))
+					ui.Text(sn.Subject).Style(textStyleBody(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					tonalButton(locales.ActionRestore()).OnClick(func() {
 						s.restoreDirectOrConfirm(sn.Hash, sn.Subject)
 					})
@@ -720,7 +721,7 @@ func (s *Shell) editHistoryCard() {
 func (s *Shell) channelDirectory() {
 	state := &s.deploy.channels
 	card(locales.DiscoverChannels(), "", func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			input := valueInput(state.query)
 			input.Placeholder("输入频道名或关键词，例如 nonguix、rosenthal…")
 			input.OnSubmit(func() { s.searchChannels() })
@@ -758,7 +759,7 @@ func (s *Shell) channelDirectory() {
 				return
 			}
 			for _, hit := range state.matches {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(gapTight), style.Align(style.Center)).Children(func() {
 					ui.Column().Style(style.Grow(1)).Children(func() {
 						ui.Text(hit.Name).Style(style.FontWeight(style.Bold))
 						desc(hit.URL + "  " + hit.Branch)
@@ -815,7 +816,7 @@ func (s *Shell) tabChannels() {
 					}
 				}
 			})
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				filledButton(locales.ActionPull()).OnClick(func() {
 					s.pull()
 				})
@@ -837,7 +838,7 @@ func (s *Shell) tabChannels() {
 						return locales.BatchSelectedHint(itoa(n))
 					}
 					return locales.ChannelsHint()
-				}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+				}).Style(textStyleLabelMuted(), style.SingleLine(true))
 			})
 			s.channelDirectory()
 			// 频道表随数据源版本重建；行高按行数算，重建时就地重算。
@@ -863,20 +864,20 @@ func (s *Shell) tabChannels() {
 								cb.Tooltip(channelRowLockHint(r))
 							}
 						case 1:
-							ui.Text(r.URL).Style(style.FontSize(12), style.SingleLine(true))
+							ui.Text(r.URL).Style(style.FontSize(fontLabel), style.SingleLine(true))
 						case 2:
 							ui.Text(r.Branch)
 						case 3:
-							ui.Text(r.Commit).Style(style.FontSize(12))
+							ui.Text(r.Commit).Style(style.FontSize(fontLabel))
 						case 4:
 							// 锁定列是索引与部署对齐的版本；与已部署不一致时
 							// 标出来——搜索能看到的包以锁定为准，提示用户脱节。
 							if r.Locked == "" {
-								ui.Text("—").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+								ui.Text("—").Style(textStyleLabelMuted())
 							} else if r.Locked != r.Commit {
-								ui.Text(r.Locked).Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
+								ui.Text(r.Locked).Style(style.FontSize(fontLabel), style.TextColor(textWarn))
 							} else {
-								ui.Text(r.Locked).Style(style.FontSize(12))
+								ui.Text(r.Locked).Style(style.FontSize(fontLabel))
 							}
 						case 5:
 							btn := textButton(locales.ActionRefresh()).Disabled(!updatable).OnClick(func() {
@@ -904,8 +905,8 @@ func (s *Shell) tabMaintenance() {
 				ov := s.src.Overview()
 				card(locales.SectionStore(), "", func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						ui.Column().Style(style.Gap(2)).Children(func() {
-							ui.Text(bytesString(ov.FreeBytes)).Style(style.FontSize(22), style.FontWeight(style.Bold))
+						ui.Column().Style(style.Gap(gapAtom)).Children(func() {
+							ui.Text(bytesString(ov.FreeBytes)).Style(textStyleMetric())
 							desc(locales.StoreFree())
 						})
 						filledButton(locales.ActionGC()).OnClick(func() {
@@ -916,7 +917,7 @@ func (s *Shell) tabMaintenance() {
 				})
 			})
 			card(locales.SectionGenerations(), "", func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					tonalButton(locales.ActionPrune()).OnClick(func() {
 						s.prune()
 					})
@@ -927,7 +928,7 @@ func (s *Shell) tabMaintenance() {
 				desc("修剪需要管理员认证，删除早于 30 天的旧世代（不可回滚）。")
 			})
 			card(locales.SectionFormat(), "", func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					tonalButton(locales.ActionFormatAll()).OnClick(func() {
 						s.formatAllOpen.Set(true)
 					})
@@ -967,15 +968,15 @@ func (s *Shell) applyDialog() {
 		if d.applyHome {
 			title = locales.ActionApplyHome()
 		}
-		ui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		ui.Text(title).Style(textStyleDialogTitle())
 		desc(locales.ApplyConfirmMessage())
 		if len(d.applySem) == 0 {
-			ui.Text(locales.SemNoChanges()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+			ui.Text(locales.SemNoChanges()).Style(textStyleBody(), style.TextColor(textSecondary))
 		} else {
 			s.semSummaryLines(d.applySem, 12, nil)
 		}
 		desc(locales.PendingExplain())
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(gapTight)).Children(func() {
 			textButton(locales.ActionCancel()).OnClick(func() {
 				d.applyOpen.Set(false)
 			})

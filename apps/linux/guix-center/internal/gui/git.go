@@ -373,29 +373,29 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 		adds, dels = e.StagedAdds, e.StagedDels
 	}
 	letter := changeLetter(e, staged)
-	letterColor := style.Palette.TextMuted
+	letterColor := textSecondary
 	switch letter {
 	case "A", "?":
-		letterColor = style.Palette.Success
+		letterColor = textSuccess
 	case "D":
-		letterColor = style.Palette.Danger
+		letterColor = textDanger
 	}
 	row := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.MinHeight(30),
-		style.Padding(4, 10),
+		style.MinHeight(minHeightTreeRow),
+		style.Padding(padControlY, padControlX),
 		style.Radius(buttonPillRadius),
 		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
 		style.Dynamic(func() style.Attr {
 			if g.selectedRow(e.Path, staged) {
 				return style.Of(
 					style.Background(palSecondaryContainer),
-					style.Hover(style.Background(style.Palette.Selection)),
+					style.Hover(style.Background(stateSelected)),
 				)
 			}
 			return style.Of(
 				style.Background(style.Transparent),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 			)
 		}),
 		ui.Animate(trNav),
@@ -403,11 +403,11 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 		s.selectGitChange(root, e, staged)
 	})
 	row.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Text(letter).Style(style.Width(14), style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(letterColor))
-			ui.Text(e.Path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ui.Text(letter).Style(style.Width(14), style.FontSize(fontLabel), style.FontWeight(style.Bold), style.TextColor(letterColor))
+			ui.Text(e.Path).Style(style.FontSize(fontBody), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			if counts := changeCounts(adds, dels); counts != "" {
-				ui.Text(counts).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+				ui.Text(counts).Style(textStyleCaption(), style.NoWrap(true))
 			}
 		})
 	})
@@ -419,7 +419,7 @@ func (s *Shell) changeGroup(root, title string, side gitSide) {
 	ui.Show(func() bool { return len(s.sideEntries(side)) > 0 }, func() {
 		ui.Text(func() string {
 			return title + " " + fmtInt(len(s.sideEntries(side)))
-		}).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted), style.Padding(2, 8, 2, 8))
+		}).Style(textStyleLabelMuted(), style.FontWeight(style.Bold), style.Padding(gapAtom, gapTight))
 		ui.For(func() []deploy.GitStatusEntry {
 			return s.sideEntries(side)
 		}, func(e deploy.GitStatusEntry) string {
@@ -436,7 +436,7 @@ func (s *Shell) changeGroup(root, title string, side gitSide) {
 func (s *Shell) gitChangesList(gitRoot string) {
 	s.gitSummaryEntry()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
-		ui.Text(locales.SectionGitChanges()).Style(style.FontSize(13), style.FontWeight(style.Bold))
+		ui.Text(locales.SectionGitChanges()).Style(textStyleBodyMedium(), style.FontWeight(style.Bold))
 		ui.Row().Style(style.Grow(1))
 		ui.Show(func() bool {
 			_ = s.srcRev.Get()
@@ -445,7 +445,7 @@ func (s *Shell) gitChangesList(gitRoot string) {
 			ui.Text(func() string {
 				_ = s.srcRev.Get()
 				return locales.GitStashCount(fmtInt(s.src.GitState().StashCount))
-			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			}).Style(textStyleCaption())
 		})
 		ui.PopoverMenuButton("⋯", func(m *ui.Menu) {
 			styleMenu(m)
@@ -470,12 +470,12 @@ func (s *Shell) gitChangesList(gitRoot string) {
 				s.gitOpToast("已恢复储藏", func() error { return a.GitStashPop(gitRoot) })
 			})
 		}).Style(
-			style.Padding(4, 10),
+			style.Padding(padControlY, padControlX),
 			style.Radius(buttonPillRadius),
 			style.Background(fillWell),
 			style.BorderWidth(0),
 			style.BorderColor(style.Transparent),
-			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Hover(style.Background(stateHover)),
 			style.Pressed(style.Radius(pressRadius), style.Scale(0.95)),
 			ui.Animate(trButton),
 		)
@@ -535,7 +535,7 @@ func (s *Shell) gitOpToast(success string, op func() error) {
 // 逐文件操作。多行展示一律走 textview 的构造器。
 func (s *Shell) gitDiffPane(gitRoot string) {
 	g := &s.git
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(6)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(gapTight)).Children(func() {
 		// 头部与状态行随清单和加载进度重建；栏内没有输入控件，重建无损。
 		ui.Dynamic(func() {
 			_ = s.srcRev.Get()
@@ -605,10 +605,10 @@ func (s *Shell) gitDiffHeader(gitRoot string, entry deploy.GitStatusEntry) {
 		_ = g.rev.Get()
 		return g.busy
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-		ui.Text(entry.Path).Style(style.FontSize(14), style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+		ui.Text(entry.Path).Style(textStyleCardTitle(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		ui.Show(busy, func() {
-			ui.Text("处理中…").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text("处理中…").Style(textStyleCaption())
 		})
 		if entry.Staged && entry.Unstaged {
 			label := locales.GitIndexDiff()
@@ -655,20 +655,20 @@ func (s *Shell) gitSummaryEntry() {
 	}
 	row := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.MinHeight(32),
-		style.Padding(5, 10),
+		style.MinHeight(minHeightControl),
+		style.Padding(padControlY, padControlX),
 		style.Radius(buttonPillRadius),
 		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
 		style.Dynamic(func() style.Attr {
 			if active() {
 				return style.Of(
 					style.Background(palSecondaryContainer),
-					style.Hover(style.Background(style.Palette.Selection)),
+					style.Hover(style.Background(stateSelected)),
 				)
 			}
 			return style.Of(
 				style.Background(style.Transparent),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 			)
 		}),
 		ui.Animate(trNav),
@@ -679,22 +679,22 @@ func (s *Shell) gitSummaryEntry() {
 		s.config.touch()
 	})
 	row.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Icon(iconFiles).Style(style.Width(14), style.Height(14), style.TextColor(func() style.Color {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ui.Icon(iconFiles).Style(iconSize(iconSM), style.TextColor(func() style.Color {
 				if active() {
 					return palOnSecondaryContainer()
 				}
-				return style.Palette.TextMuted
+				return textSecondary()
 			}))
 			ui.Text("待应用配置摘要").Style(
-				style.FontSize(13),
+				style.FontSize(fontBody),
 				style.FontWeight(style.Medium),
 				style.SingleLine(true),
 				style.TextColor(func() style.Color {
 					if active() {
 						return palOnSecondaryContainer()
 					}
-					return palOnSurface()
+					return textPrimary()
 				}),
 			)
 		})
@@ -707,13 +707,13 @@ func (s *Shell) gitCleanRow() {
 	ui.Row().Style(
 		style.Width(style.Fill),
 		style.Align(style.Center),
-		style.Gap(8),
-		style.Padding(8, 12),
+		style.Gap(gapTight),
+		style.Padding(padRowY, padInset),
 		style.Radius(wellRadius),
 		style.Background(fillWell),
 	).Children(func() {
-		ui.Icon(iconCheck()).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Success))
-		ui.Text(locales.GitClean()).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+		ui.Icon(iconCheck()).Style(iconSize(iconMD), style.TextColor(textSuccess))
+		ui.Text(locales.GitClean()).Style(textStyleLabelMuted())
 	})
 }
 
@@ -804,7 +804,7 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 		return
 	}
 	expanded := s.semExpandedState(text)
-	col := ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+	col := ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
 		// 折叠态竖向逐行：每条一行紧凑文本，封顶 limit 条，余下
 		// 一条计数行。行在列里才竖排——放进 Row 会挤成一条横线
 		// 互相截断。
@@ -832,16 +832,16 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 				line += " " + inline
 			}
 			ui.Text(line).Style(
-				style.Width(style.Fill), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"),
-				style.TextColor(palOnSurfaceVariant),
+				style.Width(style.Fill), style.FontSize(fontLabel), style.SingleLine(true), style.Ellipsis("…"),
+				style.TextColor(textSecondary),
 			).Hidden(func() bool { return expanded.Get() })
 		})
 		if rest := len(entries) - limit; rest > 0 {
 			ui.Text(locales.SemMore(fmtInt(rest))).Style(
-				style.Width(style.Fill), style.FontSize(12), style.TextColor(palOnSurfaceVariant),
+				style.Width(style.Fill), textStyleLabelMuted(),
 			).Hidden(func() bool { return expanded.Get() })
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(2, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(space0)).Children(func() {
 			textButton(func() string {
 				if expanded.Get() {
 					return locales.SemCollapse()
@@ -850,7 +850,7 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 			}).OnClick(func() { expanded.Set(!expanded.Get()) })
 		})
 		ui.Show(func() bool { return expanded.Get() }, func() {
-			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(4, 0, 0, 0), expandMotion()).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(gapAtom, space0, space0, space0), expandMotion()).Children(func() {
 				editor.View(s.semDetailState(text)).Style(style.Width(style.Fill), style.Height(semDetailViewHeight(lines)))
 			})
 		})
@@ -935,9 +935,9 @@ func (s *Shell) gitCommitDialog() {
 	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
 		styleDialog(backdrop, panel, 560, style.MaxHeight(560))
 		ui.Shortcut(ui.Ctrl, ui.KeyEnter, submit)
-		ui.Text(locales.GitCommitTitle()).Style(style.FontWeight(style.Bold), style.FontSize(16))
+		ui.Text(locales.GitCommitTitle()).Style(textStyleDialogTitle())
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight)).Children(func() {
 				ui.Show(func() bool {
 					_ = g.rev.Get()
 					return g.commitLoading
@@ -956,7 +956,7 @@ func (s *Shell) gitCommitDialog() {
 					_ = g.rev.Get()
 					return len(g.commitSem) > 0
 				}, func() {
-					ui.Column().Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(controlRadius), style.Background(fillWell)).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Padding(padRowY, padInset), style.Radius(controlRadius), style.Background(fillWell)).Children(func() {
 						s.semSummaryLines(g.commitSem, 10, nil)
 					})
 				})
@@ -964,13 +964,13 @@ func (s *Shell) gitCommitDialog() {
 		})
 		valueInput(g.commitMsg).Placeholder(locales.GitCommitHint()).OnSubmit(submit).AutoFocus().Style(style.Width(style.Fill))
 		// 保存与生效的分界说在前面：提交只是版本库动作，不重建系统。
-		ui.Text("提交仅记录到 Git 版本库，不会立刻重建系统（需要生效请前往「部署」应用更改）。").Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant))
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Text("提交仅记录到 Git 版本库，不会立刻重建系统（需要生效请前往「部署」应用更改）。").Style(textStyleCaption())
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 				kbdBadge("Ctrl+Enter")
-				ui.Text("提交").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text("提交").Style(textStyleCaption())
 				kbdBadge("Esc")
-				ui.Text("取消").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.Text("取消").Style(textStyleCaption())
 			})
 			textButton(locales.ActionCancel()).OnClick(func() {
 				g.commitOpen.Set(false)
@@ -985,11 +985,11 @@ func (s *Shell) gitCommitDialog() {
 // gitCommitFileRow 是提交对话框里的一个文件行：状态字母、路径、行数
 // 统计；文本读不到时补一行错误说明。
 func gitCommitFileRow(f gitCommitFile) {
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-		ui.Text(changeLetter(f.entry, true)).Style(style.Width(14), style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(style.Palette.TextMuted))
-		ui.Text(f.entry.Path).Style(style.FontSize(13), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+		ui.Text(changeLetter(f.entry, true)).Style(style.Width(14), style.FontSize(fontLabel), style.FontWeight(style.Bold), style.TextColor(textSecondary))
+		ui.Text(f.entry.Path).Style(style.FontSize(fontBody), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		if counts := changeCounts(f.entry.StagedAdds, f.entry.StagedDels); counts != "" {
-			ui.Text(counts).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoWrap(true))
+			ui.Text(counts).Style(textStyleCaption(), style.NoWrap(true))
 		}
 	})
 	if f.err != nil {

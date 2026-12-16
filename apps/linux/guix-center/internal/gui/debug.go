@@ -74,7 +74,7 @@ func (s *Shell) pageDebug() {
 					kv("服务/软件/字符串/键值", fmt.Sprintf("%d / %d / %d / %d", services, packages, stringsCount, alist))
 					kv("条目总数", itoa(items))
 					if sh, ok := s.src.(interface{ Stats() string }); ok {
-						ui.Text(sh.Stats()).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text(sh.Stats()).Style(textStyleLabelMuted())
 					}
 				})
 			})
@@ -83,17 +83,17 @@ func (s *Shell) pageDebug() {
 					_ = s.srcRev.Get()
 					list := s.src.Issues()
 					if len(list) == 0 {
-						ui.Text("无").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+						ui.Text("无").Style(textStyleLabelMuted())
 					}
 					for _, is := range list {
-						ui.Text(is.File + ":" + itoa(is.Line) + " " + is.Message).Style(style.FontSize(12))
+						ui.Text(is.File + ":" + itoa(is.Line) + " " + is.Message).Style(style.FontSize(fontLabel))
 					}
 				})
 			})
 			card("环境", "调试开关与版本", func() {
 				kv("调试开关", os.Getenv("GUIX_CENTER_DEBUG")+os.Getenv("GUIX_CENTER_FLAGS"))
 			})
-			ui.Column().Style(style.Height(20))
+			ui.Column().Style(style.Height(sectionGap))
 		})
 	})
 }

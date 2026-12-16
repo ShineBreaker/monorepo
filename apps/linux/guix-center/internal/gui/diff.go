@@ -22,10 +22,10 @@ func (s *Shell) diffView(pair deploy.Comparison) {
 		s.diffOld, s.diffNew = oldText, newText
 	}
 
-	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Gap(6)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Gap(gapTight)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
-			ui.Text(pair.Old.Path).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-			ui.Text(pair.New.Path).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+			ui.Text(pair.Old.Path).Style(textStyleLabelMuted(), style.SingleLine(true))
+			ui.Text(pair.New.Path).Style(textStyleLabelMuted(), style.SingleLine(true))
 		})
 		editor.DiffView(s.diff).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill))
 	})
