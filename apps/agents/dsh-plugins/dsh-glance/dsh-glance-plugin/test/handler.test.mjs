@@ -55,11 +55,16 @@ test('宿主插件导出与 apply 注册的精确 Fetch 路由形状正确', () 
 
   const effects = [];
   const routes = [];
+  const listeners = [];
   const ctx = {
     effect(fn, label) {
       const disposer = fn();
       effects.push({ label, disposer });
       return disposer;
+    },
+    on(name, listener) {
+      listeners.push({ name, listener });
+      return async () => {};
     },
     connection: {
       fetch: {
@@ -73,9 +78,14 @@ test('宿主插件导出与 apply 注册的精确 Fetch 路由形状正确', () 
 
   apply(ctx);
 
-  assert.equal(effects.length, 1);
+  assert.equal(effects.length, 2);
   assert.equal(effects[0].label, 'dsh-glance: config route');
   assert.equal(typeof effects[0].disposer, 'function');
+  assert.equal(effects[1].label, 'dsh-glance: launch URL sync');
+  assert.equal(typeof effects[1].disposer, 'function');
+  assert.equal(listeners.length, 1);
+  assert.equal(listeners[0].name, 'webserver/entry-url');
+  assert.equal(typeof listeners[0].listener, 'function');
   assert.equal(routes.length, 1);
   assert.equal(routes[0].path, CONFIG_PATH);
   assert.deepEqual(routes[0].methods, ['GET', 'POST']);

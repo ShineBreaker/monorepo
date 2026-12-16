@@ -124,7 +124,7 @@
 ### 4.1 凭据读取与 5 次线性退避重试
 
 1. **凭据来源（DSH 原生浏览器登录）**：DSH 每次进程启动随机生成 launch token，只通过 `dsh web` 启动时打印的启动行（`dsh web: <URL>?token=…`）以及交给默认浏览器打开的同一 URL 发布；该 token 不落盘、没有 CLI 参数可以固定，DSH 也不提供任何把它交给本机其他进程的接口。`dsh-glance` 因此把自身视为「又一个浏览器」：
-   - **一次性引导**：用户把 `dsh web` 打印的启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`，也可由应用内的登录对话框代为校验并写入）。应用用它请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`。
+   - **一次性引导**：`dsh-glance` 把启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`）。装了本项目的 DSH 插件且 DSH 为 0.3.0+ 时，插件监听启动时的 `webserver/entry-url` 事件，把带进程 launch token 的 `dsh web` 入口自动原子写入这个 `0600` 文件，用户不需要手工复制启动行；0.2.2 没有该事件，仍按手动方式。应用读取启动行后请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`。
    - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销时进入 `Error` 状态，提示用户重新粘贴当前启动行。
    - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
    - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
@@ -139,7 +139,7 @@
      - 第 4 次重试：等待 **20 秒**
      - 第 5 次重试：等待 **25 秒**
    - **每次重试前必须重新从磁盘读取 launch URL 文件与 session 文件**：若 launch URL 中的 token 对当前 DSH 进程仍然有效，则重新完成登录交换以刷新会话 cookie（等价于浏览器重新打开启动行）；token 已轮换而会话 cookie 仍然有效时直接沿用 cookie；两者都不可用时明确报告需要重新登录，不能声称能自动取得新 token。
-   - **报错时机**：初始连接失败后的前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因（launch URL 文件缺失 / 权限或格式错误 / 会话 cookie 缺失或已失效 / `dsh web` 不可达）并提供**“立即重试”**按钮（点击后重置计数器从头开始）。
+   - **报错时机**：初始连接失败后的前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因（launch URL 文件缺失 / 权限或格式错误 / 会话 cookie 缺失或已失效 / `dsh web` 不可达）并提供**“立即重试”**按钮（点击后重置计数器从头开始）。应用同样监视配置目录里的 `launch-url` 与 `session`：当它们出现或更新（例如 DSH 插件自动同步凭据）且连接桥已停在 5 次失败后的等待状态时，自动触发一次 `Retry` 重连；正在重试期间仍按原节奏在下一次尝试重读凭据，不额外打断。
 
 ### 4.2 原生 DSH 客户端（`src/dsh_client.rs`）
 
@@ -267,6 +267,7 @@
    - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)`，兼容反代挂在子路径下。
    - 响应都是 JSON：`GET` → `{ ok: true, path, config, schema, pets }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据，`pets` 为从本机 dsh-pet 配置只读发现的桌宠列表 `[{ id, name, display, source }]`，只列桌面可见条目；素材缺失或读取失败时为空数组，不阻塞设置页）；`POST` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
    - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
+   - 宿主插件还监听 DSH 0.3.0 的 `webserver/entry-url` 事件，自动同步登录凭据：等同一轮事件的其他监听器把入口都追加完后，挑选与基址同源同路径、查询参数只有恰好一个非空 base64url `token` 的入口，按与 Rust `parse_launch_url` 相同的规则校验（无 userinfo/fragment），把 URL 原子写入 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（同目录临时文件 `0600` + rename）。挑不出合法入口或配置目录不可解析时不写盘；日志只记错误码，不记 URL 或 token。0.2.2-rc.3 没有 `webserver/entry-url` 事件，该功能静默不生效，用户仍可手工写启动行。
 2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
    - `dsh.url`（字符串，http/https、无 userinfo/fragment）、`dsh.home`（非空字符串；设置页侧拒绝纯空白）：**重启生效**。
    - `dsh.retry_max_attempts` / `dsh.retry_step_secs`：只读，固定 5 与 5。

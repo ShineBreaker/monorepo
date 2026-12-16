@@ -3,6 +3,7 @@ pub mod blur;
 pub mod config;
 pub mod debug;
 pub mod dsh_client;
+pub mod file_watch;
 pub mod logging;
 pub mod main_window;
 pub mod pet;
@@ -14,7 +15,7 @@ pub mod widget;
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
 use gtk4::prelude::*;
 use main_window::{BridgeSnapshot, MainWindow};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -43,9 +44,6 @@ thread_local! {
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
-
-    /// 配置目录的监视器；要一直活着才继续收到变化通知。
-    static CONFIG_MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
 
     /// 桌面通知栏里的托盘图标；有会话总线和 watcher 时才存在。
     static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
@@ -119,7 +117,10 @@ fn main() -> glib::ExitCode {
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
-        watch_configuration();
+        file_watch::install(
+            Rc::new(reload_configuration),
+            Rc::new(retry_bridge_after_credentials),
+        );
         // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         let screen = screen_size();
         let actions = shared_actions(application);
@@ -347,55 +348,11 @@ fn reload_configuration() {
     log::info!("configuration reloaded");
 }
 
-/// 一条文件监视事件是否碰到了 `config.toml`：直接写入时它在 `file`，移入/移出目录时也在 `file`；
-/// 同目录内的原子替换在目录监视器里是一条 RENAMED，`file` 是临时文件，`other_file` 才是 `config.toml`。
-fn touches_config(
-    watched: &std::path::Path,
-    file: Option<&std::path::Path>,
-    other_file: Option<&std::path::Path>,
-) -> bool {
-    [file, other_file]
-        .into_iter()
-        .flatten()
-        .any(|path| path == watched)
-}
-
-/// 监视配置目录：`config.toml` 变了就重载。监视目录而不是文件——设置插件用原子替换（rename），
-/// 文件监视会跟着旧 inode 走。短时间内的多次事件合并成一次重读。
-fn watch_configuration() {
-    let Ok(path) = config::config_path() else {
-        return;
-    };
-    let Some(directory) = path.parent() else {
-        return;
-    };
-    let monitor = match gio::File::for_path(directory)
-        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
-    {
-        Ok(monitor) => monitor,
-        Err(error) => {
-            log::warn!("cannot watch the configuration directory: {error}");
-            return;
-        }
-    };
-    let scheduled = Rc::new(Cell::new(false));
-    let watched = path.clone();
-    monitor.connect_changed(move |_, file, other_file, _| {
-        let file = file.path();
-        let other_file = other_file.and_then(|other| other.path());
-        if !touches_config(&watched, file.as_deref(), other_file.as_deref()) {
-            return;
-        }
-        if scheduled.replace(true) {
-            return;
-        }
-        let scheduled = Rc::clone(&scheduled);
-        glib::timeout_add_local_once(Duration::from_millis(200), move || {
-            scheduled.set(false);
-            reload_configuration();
-        });
-    });
-    CONFIG_MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
+/// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
+/// 才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
+fn retry_bridge_after_credentials() {
+    let status = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
+    file_watch::retry_bridge_after_credentials(status.as_ref(), &reconnect_bridge);
 }
 
 /// 主窗口只有一个，第一次打开时才创建。
@@ -819,9 +776,8 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_command_line, touches_config, Command};
+    use super::{parse_command_line, Command};
     use std::ffi::OsString;
-    use std::path::Path;
 
     fn parse(arguments: &[&str]) -> Result<Vec<Command>, String> {
         parse_command_line(arguments.iter().map(OsString::from))
@@ -858,19 +814,5 @@ mod tests {
         assert!(parse(&["--eval"]).is_err());
         assert!(parse(&["--eval", ""]).is_err());
         assert!(parse(&["extra"]).is_err());
-    }
-
-    /// 直接写入与原子替换都要触发重载：同目录 rename 在目录监视器里是 RENAMED，
-    /// `file` 是临时文件、`other_file` 才是 `config.toml`。
-    #[test]
-    fn config_events_are_matched_for_both_direct_writes_and_atomic_replacement() {
-        let watched = Path::new("/config/dsh-glance/config.toml");
-        let temporary = Path::new("/config/dsh-glance/.config.toml.123.456.tmp");
-
-        assert!(touches_config(watched, Some(watched), None));
-        assert!(touches_config(watched, Some(watched), Some(temporary)));
-        assert!(touches_config(watched, Some(temporary), Some(watched)));
-        assert!(!touches_config(watched, Some(temporary), None));
-        assert!(!touches_config(watched, None, None));
     }
 }

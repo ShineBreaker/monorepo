@@ -6,7 +6,7 @@
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
 - **通知栏图标**：常驻后在桌面 shell 的系统托盘里显示 dsh-glance 徽章图标（StatusNotifierItem + DBusMenu，无需额外依赖）；左键打开主窗口，右键菜单提供打开主窗口、快捷输入、立即重连、退出。
 - **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放（窗口覆盖主输出整屏，输入区只覆盖角色命中框）；支持多开、随机小动作、点击回应、睡觉、拖拽/抛掷物理、右键菜单、位置持久化、pet pack、气泡与 DSH 工作状态驱动；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
-- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌宠、轻量模式、悬浮窗），其余细节收在「高级设置」折叠里。
+- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌宠、轻量模式、悬浮窗），其余细节收在「高级设置」折叠里。在 DSH 0.3.0+ 上还会监听启动时的 `webserver/entry-url`，自动把启动行写入 dsh-glance 的 `launch-url`，免去手工复制。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
 
@@ -32,10 +32,11 @@ just pkg-install        # guix package -f guix.scm，装进当前 profile（~/.g
 
 DSH 的浏览器登录靠 `dsh web` 启动时打印的启动行；dsh-glance 把自己当成又一个浏览器：
 
-1. 启动 `dsh web`，把它的启动行（形如 `dsh web: http://127.0.0.1:3080/?token=…`）整行保存到
-   `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`，权限 `0600`。
+1. 装好 DSH 设置插件（见下文）并重启 `dsh web` 后，DSH 0.3.0+ 启动时插件会自动把带 token 的入口写入
+   `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`），不需要手工复制启动行。
+   没装插件或使用 0.2.2 时，把 `dsh web` 的启动行（形如 `dsh web: http://127.0.0.1:3080/?token=…`）整行保存到该文件即可。
 2. 启动 dsh-glance（悬浮窗常驻，或 `dsh-glance --open-main` 打开主窗口）。它用该 URL 做一次登录交换，把 DSH 签发的会话 cookie 以 `0600` 保存到同目录的 `session`。
-3. 之后 DSH 重启，cookie 依然有效；cookie 过期或被吊销时，重新粘贴当前启动行即可。
+3. 之后 DSH 重启，cookie 依然有效；cookie 过期或被吊销时，插件（或手工重新粘贴启动行）更新 `launch-url` 即可。运行中的 dsh-glance 发现凭据文件出现或更新、且连接桥已停在失败等待状态时，会自动重新连接。
 
 dsh-glance 不读取 `.credentials.yaml`，不抓 `dsh web` 的 stdout/日志，也不在日志里打印 token 原文。`DSH_URL` 环境变量覆盖配置里的 `dsh.url`；`DSH_HOME` 覆盖 `dsh.home`（未设置时回退 `~/.dsh`）。
 
@@ -127,7 +128,7 @@ dsh plugin --profile <profile> add file:$(guix build -f guix.scm)/share/dsh-glan
 dsh plugin --profile <profile> add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 
-装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留四组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌宠开关/桌宠选择卡片/桌宠详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）、悬浮窗开关；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置；`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
+装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。在 DSH 0.3.0+ 上，插件还会在启动时自动同步 `launch-url` 凭据（见「首次登录」）；设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留四组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌宠开关/桌宠选择卡片/桌宠详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）、悬浮窗开关；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置；`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
 
 ## niri 快捷键示例
 

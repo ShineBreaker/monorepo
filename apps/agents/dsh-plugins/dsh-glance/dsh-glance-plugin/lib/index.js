@@ -13,6 +13,7 @@ import {
   schemaEntries,
 } from './schema.js';
 import { discoverPets } from './pets.js';
+import { createLaunchUrlSync } from './launch-url.js';
 
 export const name = 'dsh-glance-plugin';
 export const inject = ['connection'];
@@ -130,5 +131,21 @@ export function apply(ctx) {
         fetch: createConfigHandler(),
       }),
     'dsh-glance: config route',
+  );
+  // DSH 启动时通过 webserver/entry-url 发布带进程 launch token 的入口。
+  // 插件监听这个事件并把它写进 dsh-glance 的 launch-url，用户就不用再手工复制启动行。
+  ctx.effect(
+    () =>
+      ctx.on(
+        'webserver/entry-url',
+        createLaunchUrlSync({
+          onError(error) {
+            ctx.logger?.warn?.(
+              `dsh-glance: could not sync the DSH launch URL (${error?.code ?? 'write error'})`,
+            );
+          },
+        }),
+      ),
+    'dsh-glance: launch URL sync',
   );
 }

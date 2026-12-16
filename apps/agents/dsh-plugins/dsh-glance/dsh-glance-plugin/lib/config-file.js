@@ -65,22 +65,30 @@ function cloneValue(value) {
 }
 
 /**
- * 与 Rust 的 auth::config_dir 同规则：非空绝对 XDG_CONFIG_HOME 优先，其次绝对 HOME/.config；
- * 都不存在（或不是绝对路径）就报错，绝不落到随当前目录漂移的相对路径。
+ * dsh-glance 的配置目录：与 Rust 的 auth::config_dir 同规则，非空绝对 XDG_CONFIG_HOME
+ * 优先，其次绝对 HOME/.config；都不存在（或不是绝对路径）就报错，绝不落到随当前目录
+ * 漂移的相对路径。
  */
-export function resolveConfigPath(env = process.env) {
+export function resolveConfigDirectory(env = process.env) {
   const xdg = env.XDG_CONFIG_HOME;
   if (typeof xdg === 'string' && xdg.length > 0 && isAbsolute(xdg)) {
-    return { ok: true, path: join(xdg, 'dsh-glance', 'config.toml') };
+    return { ok: true, directory: join(xdg, 'dsh-glance') };
   }
   const home = env.HOME;
   if (typeof home === 'string' && home.length > 0 && isAbsolute(home)) {
-    return { ok: true, path: join(home, '.config', 'dsh-glance', 'config.toml') };
+    return { ok: true, directory: join(home, '.config', 'dsh-glance') };
   }
   return {
     ok: false,
-    message: '未设置可用的 XDG_CONFIG_HOME 或 HOME（需要绝对路径），无法定位 dsh-glance 配置文件',
+    message: '未设置可用的 XDG_CONFIG_HOME 或 HOME（需要绝对路径），无法定位 dsh-glance 配置目录',
   };
+}
+
+/** 配置文件路径：配置目录下的 `config.toml`。 */
+export function resolveConfigPath(env = process.env) {
+  const directory = resolveConfigDirectory(env);
+  if (!directory.ok) return directory;
+  return { ok: true, path: join(directory.directory, 'config.toml') };
 }
 
 /**
@@ -119,7 +127,7 @@ export async function loadConfigFile(path) {
   return { ok: true, document: read.document, config: extracted.config };
 }
 
-async function atomicWrite(path, contents) {
+export async function atomicWrite(path, contents) {
   const directory = dirname(path);
   // 只有真正保存时才创建目录；新建目录（含中间目录）按 0700 收口。
   await mkdir(directory, { recursive: true, mode: 0o700 });
