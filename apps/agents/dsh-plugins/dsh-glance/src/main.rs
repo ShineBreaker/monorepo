@@ -103,7 +103,39 @@ where
     Ok(commands)
 }
 
+/// Guix 的 WebKit 补丁会把 `GUIX_LOCPATH` 的每一项用 `--ro-bind-try` 挂进 bwrap；
+/// `guix shell` 与 profile 的首项 `…-profile/lib/locale` 常是符号链接，bwrap 拒绝在符号链接目标上挂载，
+/// 导致 `xdg-dbus-proxy` 起不来（完成向导后第一次挂载 WebView 时进程直接退出）。
+/// 启动时把符号链接解析成真实目录，保留沙箱而不降低安全策略。
+fn sanitize_guix_locpath() {
+    let Some(value) = std::env::var_os("GUIX_LOCPATH") else {
+        return;
+    };
+    let Some(normalized) = normalize_locpath(&value) else {
+        return;
+    };
+    std::env::set_var("GUIX_LOCPATH", normalized);
+}
+
+fn normalize_locpath(value: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    let mut changed = false;
+    let entries: Vec<std::path::PathBuf> = std::env::split_paths(value)
+        .map(|entry| match std::fs::canonicalize(&entry) {
+            Ok(real) if real != entry => {
+                changed = true;
+                real
+            }
+            _ => entry,
+        })
+        .collect();
+    changed
+        .then(|| std::env::join_paths(entries).ok())
+        .flatten()
+}
+
 fn main() -> glib::ExitCode {
+    // 先于 GTK/WebKit 启动：把 GUIX_LOCPATH 里的符号链接换成真实目录，否则 bwrap 拒绝挂载。
+    sanitize_guix_locpath();
     // 必须最先调用：协议跟踪靠环境变量传给 GDK、libwayland 和 Mesa。
     debug::init_from_env();
     logging::init();
@@ -859,6 +891,39 @@ mod tests {
 
     fn parse(arguments: &[&str]) -> Result<Vec<Command>, String> {
         parse_command_line(arguments.iter().map(OsString::from))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_locale_paths_are_resolved_for_the_webkit_sandbox() {
+        use std::os::unix::fs::symlink;
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let base = std::env::temp_dir().join(format!(
+            "dsh-glance-locpath-{}-{unique}",
+            std::process::id()
+        ));
+        let real = base.join("real-locale");
+        std::fs::create_dir_all(&real).expect("create locale dir");
+        let link = base.join("profile-locale");
+        symlink(&real, &link).expect("create locale symlink");
+        let missing = base.join("missing-locale");
+        let value = std::env::join_paths([link, missing.clone()]).expect("join paths");
+
+        let normalized = super::normalize_locpath(&value).expect("symlink is resolved");
+        let entries: Vec<std::path::PathBuf> = std::env::split_paths(&normalized).collect();
+        assert_eq!(
+            entries[0],
+            std::fs::canonicalize(&real).expect("canonical real locale")
+        );
+        assert_eq!(entries[1], missing);
+        assert_eq!(
+            super::normalize_locpath(&normalized),
+            None,
+            "already-real paths stay untouched"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -75,15 +75,17 @@ code-verify:
 app-build:
     {{guix}} {{cargo_cmd}} build --release
 
-# 运行 debug 版
+# 运行 debug 版（构建用 Guix 环境，二进制在普通环境执行，WebKit 沙箱才起得来）
 [group('app')]
 app-run *ARGS:
-    RUST_LOG=info {{guix}} {{cargo_cmd}} run -- {{ARGS}}
+    {{guix}} {{cargo_cmd}} build
+    RUST_LOG=info target/debug/dsh-glance {{ARGS}}
 
-# 运行 release 版
+# 运行 release 版（同上）
 [group('app')]
 app-run-release *ARGS:
-    RUST_LOG=info {{guix}} {{cargo_cmd}} run --release -- {{ARGS}}
+    {{guix}} {{cargo_cmd}} build --release
+    RUST_LOG=info target/release/dsh-glance {{ARGS}}
 
 # 真机测试（niri + grim + 已登录 dsh web；普通终端执行）
 [group('test')]
