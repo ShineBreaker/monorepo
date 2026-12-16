@@ -479,3 +479,11 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
     不做：对话/聊天、语音 TTS/ASR、余额、天气、待办/笔记（推迟）、吃白饭小游戏、Electron/HTTP 通道。
 - **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`
+
+## 8. 当前工程基线（里程碑之后）
+
+以下能力属于 M0–M9 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
+
+- DSH 0.3.0+ 的 `webserver/entry-url` 事件由设置插件自动同步到 `0600` 的 `launch-url`；0.2.2 仍使用手工启动行。
+- 应用监视配置目录里的 `launch-url` 与 `session`：连接桥停在 5 次失败后的等待状态时，凭据出现或更新会触发一次完整重连；正在重试或已经连接时不打断现有流程。
+- 工程治理基线见 `docs/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。

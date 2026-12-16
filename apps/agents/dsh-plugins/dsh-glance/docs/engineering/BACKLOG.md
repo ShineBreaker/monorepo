@@ -16,7 +16,7 @@
 | B03 | 待处理 | `dsh-glance-plugin/lib/config-file.js` 的 `atomicWrite` 与 `src/config.rs` 的私有文件原子写重复实现 | 保持跨语言各自实现，增加权限、临时文件清理与 rename 的契约测试；不引入构建步骤 |
 | B04 | 已完成 | 规格 §4.7 定义托盘 `Event(2, clicked)` 展开快捷输入、`Event(5, clicked)` 退出；`src/tray.rs` 的菜单 id 需要核对是否一致 | 已核对 id 一致，提取动作分发纯函数并新增测试固定 id 2/5 的语义；D-Bus 方法入口仍调用同一分发函数 |
 | B05 | 待处理 | `docs/SPEC.md` 的 M9 验收称 M9.1–M9.5 已实现并通过，但 git 历史只有一条 `feat(pet)` 提交 | 仅记录不一致，不修改里程碑历史；如用户要求拆分子提交，另立迁移任务 |
-| B06 | 待处理 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 已完成主工作区的规格更新复制；后续新增架构约定单独记录在本目录，不擅自改写历史里程碑 |
+| B06 | 已完成 | `docs/SPEC.md` 的 M0–M9 交付物与仓库代码已全部实现，规格没有描述当前 launch URL 插件同步与凭据重连行为 | 追加 §8「当前工程基线」记录里程碑之后的能力与治理入口，保留 M0–M9 原文不动 |
 | B07 | 真机受限 | 规格要求的 M4–M9 真机截图、内存、CPU、WebGL/WebKit 沙箱与 niri 层行为需要真实 Wayland 与 DSH 服务 | 在具备 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录 `dsh web` 的环境执行 `just test-live` |
 | B08 | 已完成 | Guix 打包与脱离 shell 运行未在本轮验证 | `just pkg-build` 成功，产物路径为 `/gnu/store/85miw065d9xzxcj83gd0577hzr2w1r7r-dsh-glance-0.1.0`；在普通环境 `--status` 有输出；包内插件只含运行时文件 |
 | B09 | 已完成首轮 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | Deletion Test 后只迁移可独立封装的会话四态折叠器到 `src/session_tracker.rs`（213 行并纳入边界检查）；其余大文件主要是 GTK 胶水与已解耦观察者，不机械拆分 |
@@ -36,4 +36,5 @@
 | B04 | 固化托盘菜单 id 的动作契约 | `just code-verify` 通过；新增测试后 346 项 Rust 测试通过、17 项忽略 | 待提交 |
 | B12 | 核实凭据模块契约覆盖完整 | `src/auth.rs` 已有 17 项针对性测试，`just code-verify` 全量通过；本次未增加重复测试 | `abc9fca` 之后无需代码改动，随文档批次记录 |
 | B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | 待提交 |
-| B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | 待提交 |
+| B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | `4d073da` |
+| B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口；不改变历史里程碑验收条款 | 待提交 |
