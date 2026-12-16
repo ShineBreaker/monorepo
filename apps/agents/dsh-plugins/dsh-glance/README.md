@@ -28,15 +28,32 @@ just pkg-install        # guix package -f guix.scm，装进当前 profile（~/.g
 
 打包后的二进制可直接在普通环境运行（不需要 `guix shell`）；`guix shell -m manifest.scm` 只用于开发编译。若桌面条目没有图标，可自行添加 `share/icons/hicolor/...` 并在 desktop 文件里写 `Icon=`。
 
+## 首次打开引导
+
+第一次启动且还没走过向导时，dsh-glance 会自动打开主窗口显示五步欢迎向导（`main_window.open_on_startup = false` 也照常打开）：
+
+1. **欢迎**：说明 dsh-glance 是什么、接下来做什么。
+2. **安装插件**：带开关的清单，逐项说明作用并自动探测安装状态——
+   - `dsh-glance 设置插件`：DSH 设置页面板 + 启动时自动同步启动行；
+   - `dsh-pet 桌宠素材`：原生桌宠需要的形象与动画素材。
+   勾选要装的插件后点「安装所选插件」，后台执行 `dsh plugin --profile web add …`（先用 PATH 与常见目录找 `dsh`；找不到会给出提示，可以跳过）；装完提示重启 `dsh web`。
+3. **连接 DSH**：已装设置插件时提示重启 `dsh web` 后自动同步启动行，可点「重新检测」；下方「无法安装插件？试试其他方法」展开手动输入框，粘贴整行 `dsh web: http://…/?token=…` 或带 token 的 URL，校验通过后就地重连。
+4. **操作说明**：悬浮窗、托盘、主窗口和设置入口的用法。
+5. **完成**：连上就直接进入 WebUI；没连上则留在连接页，等重启 `dsh web`（插件自动同步）或手动粘贴启动行。
+
+引导完成标记与「悬浮窗操作气泡已弹过」标记保存在独立的 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/ui-state`，不污染 `config.toml`。
+
+之后如果凭据或会话不可用，主窗口会直接进入连接页（不再空等 5 次重试）；凭据文件一出现会自动重连。
+
 ## 首次登录
 
 DSH 的浏览器登录靠 `dsh web` 启动时打印的启动行；dsh-glance 把自己当成又一个浏览器：
 
-1. 装好 DSH 设置插件（见下文）并重启 `dsh web` 后，DSH 0.3.0+ 启动时插件会自动把带 token 的入口写入
+1. 优先在首次打开的向导里勾选安装 DSH 设置插件（见下文）并重启 `dsh web`；DSH 0.3.0+ 启动时插件会自动把带 token 的入口写入
    `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`），不需要手工复制启动行。
-   没装插件或使用 0.2.2 时，把 `dsh web` 的启动行（形如 `dsh web: http://127.0.0.1:3080/?token=…`）整行保存到该文件即可。
+   没装插件或使用 0.2.2 时，在向导的连接步骤展开「无法安装插件？试试其他方法」粘贴启动行，或手工把启动行（形如 `dsh web: http://127.0.0.1:3080/?token=…`）整行保存到该文件即可。
 2. 启动 dsh-glance（悬浮窗常驻，或 `dsh-glance --open-main` 打开主窗口）。它用该 URL 做一次登录交换，把 DSH 签发的会话 cookie 以 `0600` 保存到同目录的 `session`。
-3. 之后 DSH 重启，cookie 依然有效；cookie 过期或被吊销时，插件（或手工重新粘贴启动行）更新 `launch-url` 即可。运行中的 dsh-glance 发现凭据文件出现或更新、且连接桥已停在失败等待状态时，会自动重新连接。
+3. 之后 DSH 重启，cookie 依然有效；cookie 过期或被吊销时，插件（或手工重新粘贴启动行）更新 `launch-url` 即可。运行中的 dsh-glance 发现凭据文件出现或更新、且连接桥已停在失败等待状态或等待凭据状态时，会自动重新连接。
 
 dsh-glance 不读取 `.credentials.yaml`，不抓 `dsh web` 的 stdout/日志，也不在日志里打印 token 原文。`DSH_URL` 环境变量覆盖配置里的 `dsh.url`；`DSH_HOME` 覆盖 `dsh.home`（未设置时回退 `~/.dsh`）。
 
@@ -69,7 +86,7 @@ dsh-glance --quit               # 优雅退出
 
 | 分组 | 字段 | 说明 |
 | --- | --- | --- |
-| `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；重试固定 5 次、步进 5 秒（只读） |
+| `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；网络类重试固定 5 次、步进 5 秒（只读；凭据缺失/会话失效不重试，直接进连接引导） |
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `enabled`、`layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 悬浮窗大小/位置/图标/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角 |
 | `[pet]` | `enabled`、`selected`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`selected` 留空显示全部桌面可见桌宠，填 pet id 只显示该宠物（找不到时告警并退回全部）；`assets_dir` 留空时按 `$DSH_HOME/profiles/web → desktop → profiles/*` 查找；四个字段重启生效 |
@@ -87,6 +104,8 @@ dsh-glance --quit               # 优雅退出
 - **用户数据根**：优先非空环境变量 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`。主素材用户动画覆盖放在 `$DSH_HOME/dsh-pet/main-animation/webm/<动画名>.webm`，优先于素材包内的 `webm/`。
 - **pet pack**：`$DSH_HOME/dsh-pet/pet/<前缀>-config.json(c)`（仅普通文件、按文件名排序、同前缀后出现的覆盖前者、解析失败跳过并告警一次；前缀必须为合法 pet id，防路径逃逸）。每个 pack 的专属动画根是 `$DSH_HOME/dsh-pet/pet/<前缀>-animation/<动画名>.webm`（**平铺目录，无 `webm/` 子目录，缺失不回落主素材链**，避免串播成主宠物）。`pets` 中的 id 全局去重；`pets` 缺失/为空/全部被跳过时，主条目沿用上游回退内置默认宠物，非主 pack 条目整条跳过并告警（不克隆 `id="main"`）。这是与上游 dsh-pet 的明确契约差异（上游在专属目录不存在时会回落主素材链）。
 - 找不到任何可用素材（或 `pet.enabled = false`）时退回 M6 悬浮徽章，不影响其它功能。
+
+首次打开的欢迎向导提供带开关的插件清单，可以直接勾选安装 `dsh-pet` 获取素材（`dsh plugin --profile web add dsh-pet`）；装好后如果当前回退在悬浮徽章，dsh-glance 会尝试即时切换成原生桌宠（否则下次启动生效）。
 
 ### 与已装 dsh-pet 共存
 
@@ -154,9 +173,9 @@ just test-live                # 真机测试（在 Guix 环境外运行；需要
 
 代码门禁除 `just code-verify` 外，还在 `Cargo.toml` 的 `[lints.clippy]` 里固化了 ohmyrust 基线：`unsafe` 必须带 `// SAFETY:`、`#[allow]` 必须写 `reason`、禁止 `dbg!`/`todo!` 与跨 `await` 持锁、函数不堆布尔参数（`clippy.toml` 允许测试代码使用 `unwrap`/`expect`/`println`）。新增 unsafe 或 FFI 时请按 `ohmyrust` 的边界审计清单核对不变量，并运行 `just code-verify` 与 `node --test dsh-glance-plugin/test`。
 
-`just test-live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just test-live live_widget`、`just app-debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好）。
+`just test-live` 的其余要求：把可用的 DSH 启动行放在一个 0600 文件里，导出 `DSH_GLANCE_TEST_LAUNCH_URL_FILE=<该文件>`；测试使用隔离的 `XDG_CONFIG_HOME`，不读用户真实配置。`live_widget` 不需要登录；**当前活动工作区**有窗口正好占满输出时它会如实打印 `skipped`（换到有普通窗口的工作区再跑）。`just test-live live_widget`、`just app-debug` 要脱离 `guix shell`（WebKit 的 bwrap 沙箱在 Guix profile 里会因 `GUIX_LOCPATH` 符号链接起不来，打包后的二进制已由 wrapper 修好；`just app-run` / `just app-run-release` 只在 Guix 环境里构建，随后直接运行二进制；应用启动时会把 `GUIX_LOCPATH` 里的符号链接解析成真实目录，因此开发运行挂载 WebView 不会触发 bwrap 挂载失败）。
 
-如果运行环境的 `GUIX_LOCPATH` 被工具进程注入了 `…-profile/lib/locale` 符号链接，先给本次测试进程设 `GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale`，否则 bwrap 会在该挂载点失败，测试进程收到 signal 5。`live_pet_*` 还需导出 `DSH_GLANCE_TEST_PET_ASSETS` 指向带 `config.jsonc` 与 `webm/` 的素材目录；没有素材时这些测试打印 `skipped`，其余 M5/M6 真机测试照常运行。
+测试进程不经过应用的启动 normalization；如果运行环境的 `GUIX_LOCPATH` 被工具进程注入了 `…-profile/lib/locale` 符号链接，先给本次测试进程设 `GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale`，否则 bwrap 会在该挂载点失败，测试进程收到 signal 5。`live_pet_*` 还需导出 `DSH_GLANCE_TEST_PET_ASSETS` 指向带 `config.jsonc` 与 `webm/` 的素材目录；没有素材时这些测试打印 `skipped`，其余 M5/M6 真机测试照常运行。
 
 插件测试：`node --test dsh-glance-plugin/test`。
 

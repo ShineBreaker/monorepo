@@ -19,6 +19,9 @@ flowchart TD
     PET --> PLAYER["VP9 alpha 播放与素材定位<br/>pet/player.rs, pet/assets.rs"]
     PET --> WL["Wayland 输入区<br/>pet/wayland_input.rs"]
     CLI --> TRAY["系统托盘<br/>tray.rs"]
+    CLI --> ONBOARD["首次引导领域逻辑<br/>onboarding.rs"]
+    STATUS --> WIZARD["欢迎向导与连接页<br/>main_window/onboarding.rs"]
+    WIZARD --> ONBOARD
     STYLE["样式安装<br/>style.rs"] --> STATUS
     STYLE --> WIDGET
     BLUR["毛玻璃后端<br/>blur.rs, blur/wayland.rs"] --> STATUS
@@ -39,14 +42,16 @@ flowchart TD
 | 桌宠领域逻辑 | `src/pet/config.rs`、`flow.rs`、`physics.rs`、`status.rs` | 文件较大但职责相对集中；`pet/mod.rs` 负责窗口与生命周期 |
 | 设置页元数据 | `dsh-glance-plugin/lib/schema.js` | 浏览器渲染与字段校验共用 |
 | TOML 文档读写 | `dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版 |
+| 首次引导状态、插件清单与探测 | `src/onboarding.rs` | `ui-state` 文件与 DSH web profile 探测；不写 `config.toml` |
 
 ## 核心状态所有权
 
 - `src/main.rs` 持有应用级 `Rc<Config>`、主窗口、悬浮组件、托盘、状态快照和命令通道；`LAST_BRIDGE_STATUS` 是主窗口晚创建时的状态补发来源。
-- `src/main_window/mod.rs` 持有可见性、页面栈、WebView 生命周期、空闲计时器和待打开会话；关闭窗口只隐藏，空闲计时到期才释放 WebView。
+- `src/main_window/mod.rs` 持有可见性、页面栈、WebView 生命周期、空闲计时器和待打开会话；关闭窗口只隐藏，空闲计时到期才释放 WebView。`src/main_window/onboarding.rs` 持有欢迎向导与连接页的控件，状态与插件安装结果回写主窗口页面选择。
 - `src/widget/mod.rs` 持有会话状态汇总、位置、拖拽与面板/提醒协调；会话被删除或桥重连时清空旧状态。
 - `src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。
 - `src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；`src/session_tracker.rs` 持有标题、运行中、等待回答三组状态，把 DSH 事件折叠成 `SessionEvent`。UI 只通过通道接收事件，不直接调用网络客户端。
+- `src/onboarding.rs` 持有 `ui-state` 读写、插件探测与安装进程；`main.rs` 在首次启动时把主窗口置于向导页，并在首次连上后触发一次性悬浮窗提示。
 
 ## 模块规模与观察
 

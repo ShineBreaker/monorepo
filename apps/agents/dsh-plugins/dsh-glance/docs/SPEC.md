@@ -42,7 +42,7 @@
    - 绝不读取 DSH 私有凭据存储（`$DSH_HOME/.credentials.yaml`）来自行签发或推断凭据；绝不抓取 `dsh web` 的 stdout、日志或 journal 来获取 token。
    - 日志中打印 URL 或凭据时，**必须对 token 打码**（例如仅保留后 4 位：`?token=***a1b2`）。
 5. **全透明窗口的首帧必须有内容**（GTK 4.22 渲染模型）：窗口背景全透明时，可见页若还没有任何内容（例如刚创建、尚未渲染的 WebView），整棵渲染树为空，GTK 不提交 buffer，合成器永不映射这个窗口；而 WebKit 要等窗口可见才产出第一帧，两边互相等待。主窗口的首帧一律交给原生状态页，WebView 加载完成、状态页再画过一帧之后才成为可见页（窗口关着时合成器不发帧回调、GDK 不渲染，等重开后状态页的第一帧）。GTK 按控件缓存渲染结果（`render_node` + `draw_needed`），排查帧相关问题时先读 `.agents/skills/debug-main-window/SKILL.md`。
-6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just test-live` 与 `just app-debug` 在 Guix 环境里会被拦下，提示到普通终端执行）。根因已定位：Guix 的 `webkitgtk` 补丁把 `GUIX_LOCPATH` 里的每一项用 `--ro-bind-try` 挂进 bwrap，而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 拒绝在符号链接目标上挂载，`xdg-dbus-proxy` 起不来。打包时（§6.2）在 `wrap-program` 里把 `GUIX_LOCPATH` 覆盖为 `glibc-utf8-locales/lib/locale` 这个真实目录即可恢复沙箱，不降低系统安全策略；不要设 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`。
+6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just test-live` 与 `just app-debug` 在 Guix 环境里会被拦下，提示到普通终端执行；`just app-run` / `just app-run-release` 只在 `guix shell` 里构建，随后直接执行构建出的二进制）。根因已定位：Guix 的 `webkitgtk` 补丁把 `GUIX_LOCPATH` 里的每一项用 `--ro-bind-try` 挂进 bwrap，而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 拒绝在符号链接目标上挂载，`xdg-dbus-proxy` 起不来。应用启动时（`main` 最早处）会把 `GUIX_LOCPATH` 里的符号链接解析成真实目录，因此开发运行时也能保持沙箱；打包时（§6.2）再由 `wrap-program` 覆盖为 `glibc-utf8-locales/lib/locale`。不要设 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`。
 7. **与 DSH 通信的首选方式是 DSH 插件**：凡是需要与 DSH 或它的 WebUI 交互的新功能，优先做成一个 DSH 插件、由它暴露接口，而不是依赖页面内部结构（类名、localStorage 键、全局对象）。§4.5 的会话直达是在没有插件时的过渡手段，DSH 一旦改了页面内部结构就可能失效，届时用插件替换。
 8. **GTK 自己攥着每个顶层窗口**（GTK 4.22 实测）：`GtkWindow` 一构造就被记进一张全局的顶层窗口表，GTK 因此持有它的一个引用，只有 `gtk_window_destroy()` 才丢弃（gtk-rs 的 `window.destroy()`，它顺带把窗口从 application 里移走）。只把窗口从 application 移走、再丢掉自己这一份，窗口连同里面的控件永远不释放。主窗口与悬浮窗都常驻到进程结束，不涉及；要真正销毁一个窗口（包括测试收尾）就必须调用它。
 9. **应用自己的样式表要自己绑系统偏好**（GTK 4.20 起）：每张 `GtkCssProvider` 有自己的 `prefers-color-scheme` 属性，样式表里的 `@media (prefers-color-scheme: dark)` 只认它，默认按亮色算；GTK 只把系统偏好（`gtk-interface-color-scheme`）绑到主题样式表和用户的 `gtk.css` 上。应用自己建的样式表要用 `bind_property` 绑上（主窗口和悬浮窗都走 `src/style.rs` 的 `style::install`），否则暗色系统下媒体查询也永远不成立。4.20 之前没有这个属性，媒体查询直接跟随 `gtk-application-prefer-dark-theme`，所以按属性是否存在决定绑不绑。
@@ -125,12 +125,12 @@
 
 1. **凭据来源（DSH 原生浏览器登录）**：DSH 每次进程启动随机生成 launch token，只通过 `dsh web` 启动时打印的启动行（`dsh web: <URL>?token=…`）以及交给默认浏览器打开的同一 URL 发布；该 token 不落盘、没有 CLI 参数可以固定，DSH 也不提供任何把它交给本机其他进程的接口。`dsh-glance` 因此把自身视为「又一个浏览器」：
    - **一次性引导**：`dsh-glance` 把启动行保存为单行文本文件 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（可整行粘贴；文件必须属于当前用户且权限为 `0600`）。装了本项目的 DSH 插件且 DSH 为 0.3.0+ 时，插件监听启动时的 `webserver/entry-url` 事件，把带进程 launch token 的 `dsh web` 入口自动原子写入这个 `0600` 文件，用户不需要手工复制启动行；0.2.2 没有该事件，仍按手动方式。应用读取启动行后请求 `GET <启动行 URL>`（不跟随重定向），从 `303` 响应的 `Set-Cookie` 取得 DSH 签名的浏览器会话 cookie（owner 权限，默认 30 天绝对寿命，绑定 `host:port`），以 `0600` 保存到 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/session`。
-   - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销时进入 `Error` 状态，提示用户重新粘贴当前启动行。
+   - **持久会话**：cookie 的签名密钥由 DSH 持久保存，**DSH 重启后 cookie 依然有效**。此后原生客户端与主窗口 WebView 共用这一份 cookie，不需要新的 launch token。会话 cookie 过期或被 DSH 端吊销（以及凭据文件缺失、损坏、权限错误）归为需要凭据：直接进入连接引导（§4.8），不进入 5 次退避。
    - 读取 launch URL 时校验 scheme 为 `http` 或 `https`、恰含一个非空 `token` 参数、无 userinfo/fragment；保存其 origin 与部署路径，以支持反向代理挂载。
    - 不读取或推断 DSH 私有凭据存储，不抓 `dsh web` stdout/日志，不硬编码凭据，也不使用每次重连都必须用新 launch token 重新交换的 `/connect` API cookie。
    - **凭据边界**：会话 cookie 的名字由 DSH 按 authority 决定（HTTP 取请求的 `host:port`，HTTPS 取 origin，即 `dsh-auth-<SHA-256 的无填充 base64url>`）；加载时核对它与目标地址一致，为别的地址签发的 cookie 不外发。launch URL 与会话文件各自可用与否互不拖累：一份缺失或损坏时另一份仍可独立完成连接或重新登录，两份都不可用才报告需要重新登录。会话文件读出来必须还是 DSH 会话 cookie 的形状（名字与值都只含 base64url 字符），否则按损坏处理。凭据文件只接受当前用户独占的普通文件（拒绝符号链接、命名管道、目录，以及其他用户可读的权限位）；写入走同目录下名字唯一的 `0600` 临时文件，落盘后再重命名。配置目录只取绝对路径的 `XDG_CONFIG_HOME` 或 `HOME`，两者都不可用时如实报错，不落到相对路径。
 2. **连接与重试策略（严格锁定）**：
-   - 当首次连接失败、读取凭据文件失败、或连接中断时，进入 `Connecting / Retrying` 状态。
+   - 当连接失败（不可达、403、协议错误、连接中断）时，进入 `Connecting / Retrying` 状态；读取凭据失败或服务端以 401 判定会话失效时，不进入重试，立即上报 `NeedsSetup` 并进入连接引导（§4.8）。
    - **最大重试次数**：**5 次**。
    - **退避间隔**：线性递增，第 $k$ 次重试等待 $5 \times k$ 秒（$k \in \{1, 2, 3, 4, 5\}$）：
      - 第 1 次重试：等待 **5 秒**
@@ -139,7 +139,7 @@
      - 第 4 次重试：等待 **20 秒**
      - 第 5 次重试：等待 **25 秒**
    - **每次重试前必须重新从磁盘读取 launch URL 文件与 session 文件**：若 launch URL 中的 token 对当前 DSH 进程仍然有效，则重新完成登录交换以刷新会话 cookie（等价于浏览器重新打开启动行）；token 已轮换而会话 cookie 仍然有效时直接沿用 cookie；两者都不可用时明确报告需要重新登录，不能声称能自动取得新 token。
-   - **报错时机**：初始连接失败后的前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因（launch URL 文件缺失 / 权限或格式错误 / 会话 cookie 缺失或已失效 / `dsh web` 不可达）并提供**“立即重试”**按钮（点击后重置计数器从头开始）。应用同样监视配置目录里的 `launch-url` 与 `session`：当它们出现或更新（例如 DSH 插件自动同步凭据）且连接桥已停在 5 次失败后的等待状态时，自动触发一次 `Retry` 重连；正在重试期间仍按原节奏在下一次尝试重读凭据，不额外打断。
+   - **报错时机**：网络类连接失败后的前 5 次重试期间仅在悬浮窗和主窗口显示柔和的“连接中 / 第 $k$/5 次重试”状态，**绝不提前弹错误页**；只有当第 5 次重试仍然失败后，才切换到 `Error` 状态，向用户报告具体原因并提供**“立即重试”**按钮（点击后重置计数器从头开始）。凭据类失败（launch URL 文件缺失 / 权限或格式错误 / 会话 cookie 缺失或已失效）例外：不经过 5 次重试，立即进入 `NeedsSetup` 并显示连接引导。应用监视配置目录里的 `launch-url` 与 `session`：当它们出现或更新（例如 DSH 插件自动同步凭据）且连接桥已停在 5 次失败后的等待状态或 `NeedsSetup` 状态时，自动触发一次 `Retry` 重连；正在重试期间仍按原节奏在下一次尝试重读凭据，不额外打断。
 
 ### 4.2 原生 DSH 客户端（`src/dsh_client.rs`）
 
@@ -236,8 +236,8 @@
      - 用户样式表的 `!important` 高于页内 `<style>` 的 `!important`，调试时没法再往页面里注入样式去覆盖它，只能改代码重建。
    - 字体：WebKit 的 WebProcess 运行在 bwrap 沙箱里，看不到用户 `fontconfig` 的通用族别名（`sans-serif`/`serif`/`monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。UI 进程在创建 WebView 后用 Pango 按系统 fontconfig 把这三个通用族解析成真实字体族名，再写入 `WebSettings` 的 default / sans-serif / serif / monospace 字体族，使主窗口字体与浏览器一致。隔离 `XDG_CONFIG_HOME` 调试主窗口时，要同时让该目录下能读到用户的 `fontconfig/fonts.conf`（软链即可），否则 UI 进程也解析不到别名。
    - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
-   - 原生的状态卡片与顶部提示条跟着系统主题走：亮色主题下是浅卡片（白底 88%、深色文字 `#1f2329`），暗色主题下是深卡片（`#1c1c24` 底 82%、`#ececf1` 文字）。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
-   - 首帧规则（见 §2 第 5 条）：主窗口是一个两页的 `GtkStack`（原生状态页 / Web 页）。WebView 挂进窗口后可见页仍是状态页；页面发出 `load_changed(Finished)`、连接桥处于已连接、而且状态页在这之后又画过一帧，才切到 Web 页。窗口关着时没有帧：加载完成的页面等重开后，状态页画完第一帧才露面。帧只认窗口可见期间画出来的——窗口关着时帧时钟可能照样走完一轮，但 GDK 不渲染。页面成为可见页之后再画两帧才算真的露面（切过去的那一帧页面进程多半还没交出第一帧）：露面过的页面重新打开窗口时原样恢复，没露面过的先收回状态页。`load_failed` 之后 WebKit 照样会发 Finished，所以加载失败只认 `load_failed`、页面进程意外退出，以及加载完成时页面仍停在空白页（§4.5 第 6 条），不认 Finished。
+   - 原生页（状态/错误、欢迎向导、连接页）整页铺一层与 WebView 页面外壳同强度的遮罩：亮色主题 `alpha(#ffffff, 0.86)`、暗色主题 `alpha(#151517, 0.50)`；卡片叠在遮罩上（亮色白底 88%、深色文字 `#1f2329`；暗色 `#1c1c24` 底 82%、`#ececf1` 文字），顶部提示条亮色白底 92%、暗色 `#1c1c24` 86%。WebView 页不套这层遮罩——页面自己的注入 CSS 已画了 86%/50% 的外壳底色，套两份会叠成双层白底。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
+   - 首帧规则（见 §2 第 5 条）：主窗口是一个四页的 `GtkStack`（原生状态页 / Web 页 / 欢迎向导页 / 连接页；后两页见 §4.8）。WebView 挂进窗口后可见页仍是状态页；页面发出 `load_changed(Finished)`、连接桥处于已连接、而且状态页在这之后又画过一帧，才切到 Web 页。窗口关着时没有帧：加载完成的页面等重开后，状态页画完第一帧才露面。帧只认窗口可见期间画出来的——窗口关着时帧时钟可能照样走完一轮，但 GDK 不渲染。页面成为可见页之后再画两帧才算真的露面（切过去的那一帧页面进程多半还没交出第一帧）：露面过的页面重新打开窗口时原样恢复，没露面过的先收回状态页。`load_failed` 之后 WebKit 照样会发 Finished，所以加载失败只认 `load_failed`、页面进程意外退出，以及加载完成时页面仍停在空白页（§4.5 第 6 条），不认 Finished。
 3. **鉴权与会话直达**：
    - WebView 使用独占的 `WebContext`（也就是独占一个进程池）与临时的 `NetworkSession`：默认 `WebContext` 的进程池活到进程结束，网络进程不会退出；独占的池随 WebView 一起销毁，页面进程与网络进程才都会退出。WebKit 不往磁盘落任何数据。
    - WebView 创建后，把 §4.1 保存的会话 cookie 注入其 cookie 管理器（`CookieManager::add_cookie`），再导航到启动行里的基址（`auth::dsh_base`：启动行的地址优先于配置，与连接桥是同一条规则）。不依赖当前进程的 launch token，因此 DSH 重启后重新创建的 WebView 仍处于登录态。
@@ -254,7 +254,8 @@
    - 页面自身起不来（会话 cookie 不可用、`load_failed`、页面进程意外退出）：撤下它，换成错误页「无法打开 DSH 页面」，同样给出「立即重试」，窗口开着时键盘焦点落在按钮上。加载失败之后 WebKit 紧接着还会报「加载完成」，那一次不算数（失败先记在页面上），等着的待打开会话也不丢。浏览器封锁的端口（9、21、6000…）连 `load_failed` 都不发：导航被悄悄拦下，页面停在空白页，却照样报「加载完成」。所以加载完成时还要看页面是否仍在空白页（`WebView::uri()` 为空或是 `about:blank`），是就同样按起不来处理。新页面挂上来时状态页回到连接中，上一次的错误不留着。
    - 等 WebKit 的操作都有 5 秒上限（往 cookie 存储写入、在页面里执行脚本）：网络进程或页面进程不回答，调用方不能连同它攥着的 WebView 一起挂住。
    - 「立即重试」发出 `Retry` 命令，连接桥从头再来；桥此刻显示已连接时也一样，等于重连（页面起不来时桥多半还连着）。
-   - `Connected`：窗口可见且还没有 WebView 时挂载 WebView；页面还在加载时把错误页换成连接中，等它加载完自己露面；加载过的页面原样保留，还没露面的在状态页画完一帧、页面再画两帧后露面。
+   - `Connected`：窗口可见且还没有 WebView 时挂载 WebView；页面还在加载时把错误页换成连接中，等它加载完自己露面；加载过的页面原样保留，还没露面的在状态页画完一帧、页面再画两帧后露面。独立连接页上连上后走同一条露面流程；欢迎向导页不自动跳走，等用户点完成。
+   - `NeedsSetup(reason)`：未完成向导时留在向导页并更新其中的连接面板；已完成向导的用户直接进入独立连接页，不切错误页、不等待 5 次重试。
    - 主窗口可能晚于连接桥的事件才创建，创建后要把最近的状态补送一次。页面加载的回调只对当时挂着的那个 WebView 生效，来自已撤下页面的过期回调一律忽略。
 7. **窗口是否被带到面前由合成器决定**：应用只调用 `window.present()`。实测 niri 不会因为 `present()` 就一定聚焦窗口（推测与用户近期是否有输入有关），窗口可能被放在工作区里当前视图之外的一列；此时合成器不发帧回调，GTK 也不出帧。这是合成器的行为，不通过 niri IPC 硬抢焦点。
 
@@ -297,6 +298,26 @@
 - 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 dsh-glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
 - 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
 - 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 dsh-glance 启动时需重启 dsh-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
+
+### 4.8 首次打开引导与连接引导（`src/onboarding.rs`、`src/main_window/onboarding.rs`）
+
+首次启动且尚未完成引导时，主窗口即使 `main_window.open_on_startup = false` 也自动打开，`GtkStack` 进入欢迎向导页（`onboard`）；向导未走完前每次打开主窗口都先显示向导页。向导共五步（文案显示“第 N / 5 步”）：
+
+1. **欢迎**：介绍 dsh-glance 与接下来要做的三步。
+2. **安装插件**：带开关的清单，每一项写明作用与安装状态。
+   - `dsh-glance 设置插件`：在 DSH 设置页加入 dsh-glance 面板，并在 `dsh web` 启动时自动同步启动行（§4.6）。安装命令 `dsh plugin --profile web add file:<插件目录>`；插件目录先从运行中二进制的安装前缀 `../share/dsh-glance/plugin` 找，开发构建回退到仓库 `dsh-glance-plugin/`。
+   - `dsh-pet 桌宠素材`：提供原生桌宠需要的形象与动画素材（§4.4/M9）。安装命令 `dsh plugin --profile web add dsh-pet`。
+   - **探测**以 DSH web profile 为准：`$DSH_HOME/profiles/web/package.json` 的 `dsh.profile.bundles` 含包名，且 `node_modules/<包>/package.json` 存在才算已安装；dsh-pet 另报素材目录 `node_modules/dsh-pet/assets/config.jsonc` 是否就绪。已安装项锁定为已安装；未安装项默认开关打开，可自行关闭。同时检查 bundles 里 `link:`/`file:` 本地依赖的 `package.json` 是否存在：有损坏链接时隐藏「安装所选插件」并显示「清理损坏插件」按钮，后台逐个执行 `dsh plugin --profile web remove <名称>`，完成后重新探测；避免 DSH 0.3.0-rc.1 的 plugin reconcile 遇到损坏 bundle 抛异常并留下依赖已写入但未加入 bundles 的半安装状态。
+   - **安装**只处理开启且未安装的项：后台线程逐个执行安装命令（`DSH_HOME` 指向配置解析后的 `dsh.home`，300 秒超时，输出保留根因行与尾部摘要），完成后重新探测。`dsh` 可执行文件从 `PATH` 与常见用户目录（`~/.local/bin`、`~/.guix-profile/bin`、系统 profile）查找。找不到 `dsh` 或本地插件目录时给出可读提示，用户可跳过清单，下一步手动粘贴启动行。安装成功提示重启 `dsh web`；若本次装上了 dsh-pet 且桌宠已启用，尝试即时启动原生桌宠替换悬浮徽章（不成功则保持原状，下次启动生效）。
+3. **连接 DSH**：复用连接面板。检测到 dsh-glance 插件已装时说明重启 `dsh web` 后会由插件自动同步启动行，并提供「重新检测」（重新探测并触发一次连接重试）。下方「无法安装插件？试试其他方法」展开手动输入框：粘贴整行 `dsh web: …` 或带 token 的 URL，经 `auth::save_launch_url` 校验并以 `0600` 写入 `launch-url`，错误就地按中文原因显示，成功后立即重连。此时还没连上也可以继续下一步。
+4. **操作说明**：悬浮徽章/桌宠的点击与拖动、右键菜单、托盘菜单、主窗口关闭隐藏与空闲销毁、快捷键、设置入口。
+5. **完成**：按当前连接状态显示「进入 DSH」或「完成」；写 `ui-state` 的 `onboarding_completed = true`。已连接则进入 WebView 流程，否则进入独立连接页等待凭据（`dsh web` 重启后插件写入 `launch-url`，目录监视会自动发起连接）。
+
+已完成向导的用户遇到凭据缺失或会话失效（`BridgeSnapshot::NeedsSetup`）时，主窗口直接显示独立连接页（`connect`，与向导第 3 步共用同一面板），不进入 5 次退避；凭据文件出现和用户点「重新检测」都会重新连接。
+
+**一次性状态**：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/ui-state`（TOML：`onboarding_completed`、`widget_hint_shown`；文件缺失或损坏按未完成处理；不写进 `config.toml`，避免污染用户配置与设置插件 schema；同目录临时文件 + rename 保存）。
+
+**操作提示气泡**：向导完成且第一次连上 dsh web 后（`Connected` 事件，或向导完成时已经连接），如果 `widget_hint_shown` 为假，在悬浮窗旁显示一次约 10 秒的操作提示（桌宠用说话气泡，徽章用自动淡出的提醒条，不绑定会话）；只有实际展示成功才写入 `widget_hint_shown = true`，不重复打扰。
 
 ## 5. 配置文件规范
 
@@ -380,8 +401,8 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
 | `just code-test` | 运行全部测试 |
 | `just code-verify` | 提交前检查：格式 + lint + 测试 + check |
 | `just app-build` | 编译 release 二进制 |
-| `just app-run *ARGS` | 运行 debug 版（开启友好日志） |
-| `just app-run-release *ARGS` | 运行 release 版 |
+| `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行） |
+| `just app-run-release *ARGS` | 构建并运行 release 版（同上） |
 | `just app-debug *ARGS` | 调试模式运行 release（`DSH_GLANCE_DEBUG` 默认 `1`，`RUST_LOG` 默认 `debug`；普通终端执行） |
 | `just test-blur` | 毛玻璃视觉验收（需要 `grim`） |
 | `just test-live *FILTER` | 真机测试（编译后串行运行匹配 `FILTER`（默认 `live_`）的忽略测试；需要 `DSH_GLANCE_TEST_LAUNCH_URL_FILE`、niri 与可登录的 dsh web；普通终端执行） |
@@ -487,5 +508,6 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
 以下能力属于 M0–M9 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
 
 - DSH 0.3.0+ 的 `webserver/entry-url` 事件由设置插件自动同步到 `0600` 的 `launch-url`；0.2.2 仍使用手工启动行。
-- 应用监视配置目录里的 `launch-url` 与 `session`：连接桥停在 5 次失败后的等待状态时，凭据出现或更新会触发一次完整重连；正在重试或已经连接时不打断现有流程。
+- 应用监视配置目录里的 `launch-url` 与 `session`：连接桥停在 5 次失败后的等待状态或等待凭据（`NeedsSetup`）状态时，凭据出现或更新会触发一次完整重连；正在重试或已经连接时不打断现有流程。
+- 首次打开引导：首次运行自动打开主窗口显示五步欢迎向导（欢迎 → 带开关的插件清单并自动探测/安装 dsh-glance 与 dsh-pet → 连接 DSH（自动同步提示 + 手动粘贴启动行）→ 操作说明 → 完成）；引导状态与悬浮窗操作气泡标记记在独立的 `ui-state` 文件里。凭据缺失/会话失效不进入 5 次退避，直接进入 `NeedsSetup` 连接引导（§4.8）。
 - 工程治理基线见 `docs/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。
