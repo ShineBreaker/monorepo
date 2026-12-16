@@ -52,12 +52,21 @@
              (copy-file "assets/dsh-glance.desktop" desktop)
              (substitute* desktop
                (("@out@") out)))))
-       ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；整目录随包安装，README 写明安装命令。
+       ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；只安装运行时文件，测试留在仓库里。
        (add-after 'install 'install-dsh-glance-plugin
          (lambda* (#:key outputs #:allow-other-keys)
-           (let ((out (assoc-ref outputs "out")))
-             (copy-recursively "dsh-glance-plugin"
-                               (string-append out "/share/dsh-glance/plugin")))))
+           (let* ((out (assoc-ref outputs "out"))
+                  (plugin (string-append out "/share/dsh-glance/plugin")))
+             (mkdir-p (string-append plugin "/lib"))
+            (for-each (lambda (file)
+                        (copy-file (string-append "dsh-glance-plugin/" file)
+                                   (string-append plugin "/" file)))
+                      '("cordis.patch.yml" "package.json"))
+            (for-each (lambda (file)
+                        (copy-file (string-append "dsh-glance-plugin/lib/" file)
+                                   (string-append plugin "/lib/" file)))
+                      '("client.js" "config-file.js" "index.js" "launch-url.js"
+                        "pets.js" "schema.js" "toml.js")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap

@@ -11,5 +11,7 @@
 | D7 | 使用 Node 契约测试直接读取 Rust `DEFAULT_CONFIG` 文本，与 JS schema 逐字段比对 | 已执行 | 避免引入跨语言构建步骤；默认值文本按 Rust 加载前形态比较，数值边界由 schema 自身逐字段验证。验证：新增 `config-contract.test.mjs`，2 项通过 |
 | D8 | 用文本引用检查脚本执行领域模块边界，并纳入 `just code-verify` | 已执行 | 当前 Rust 项目是单 crate 二进制，先用低误报的依赖引用检查防止 UI 依赖回流；脚本随模块清单显式维护。验证：`just code-arch` 通过，向 `config.rs` 临时注入 `gtk4::` 后脚本按预期失败（exit 1），全量校验随后重新通过 |
 | D9 | 把托盘菜单动作分发提取为纯函数，用测试固定规格中的 id 2 和 5 | 已执行 | 直接在测试里构造 `DBusMethodInvocation` 会增加无价值的绑定层复杂度；纯函数由真实 D-Bus 入口和测试共用，契约不变。验证：`just code-verify` 通过，346 项 Rust 测试通过、17 项忽略 |
+| D10 | 凭据模块只补文档、不重复增加测试 | 已执行 | `src/auth.rs` 已有覆盖 cookie 名、authority、Set-Cookie、启动行、URL 校验、权限、并发写和日志脱敏的 17 项测试；再加同语义测试会增加维护面而不增加保障 |
+| D11 | Guix 插件安装按 `package.json` 白名单安装运行时文件 | 已执行 | `copy-recursively` 会把整个 `test/` 目录带进 `/share`，与已声明的 `files` 白名单冲突；改为显式复制 `cordis.patch.yml`、`package.json` 与 `lib/*.js`。验证：重建成功，产物清单无测试文件 |
 
 每批改动追加一条决策，说明所选方案、被否决方案以及验证凭据。决策一旦改变，保留原条目并补充新条目，不重写历史。
