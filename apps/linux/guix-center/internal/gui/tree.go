@@ -17,8 +17,8 @@ import (
 // 虚拟化列表。行点击选中并折叠/展开，活动路径默认展开；颜色全部来
 // 自主题角色，无边框无分隔线，与 DESIGN.md 的形状与降噪纪律一致。
 func (s *Shell) jobTreeView() {
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(4)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10), style.Padding(0, 4, 0, 4)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(gapAtom)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(space0, gapAtom)).Children(func() {
 			ui.Text(func() string {
 				_ = s.srcRev.Get()
 				_ = s.job.Get()
@@ -26,7 +26,7 @@ func (s *Shell) jobTreeView() {
 					return treeSummary(job.Tree)
 				}
 				return ""
-			}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+			}).Style(textStyleLabelMuted(), style.SingleLine(true))
 			ui.Row().Style(style.Grow(1))
 			ui.Text(func() string {
 				_ = s.srcRev.Get()
@@ -35,7 +35,7 @@ func (s *Shell) jobTreeView() {
 					return treeElapsed(job.Tree.Elapsed)
 				}
 				return ""
-			}).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+			}).Style(textStyleCaption(), style.NoWrap(true))
 		})
 		ui.Text(func() string {
 			_ = s.srcRev.Get()
@@ -52,7 +52,7 @@ func (s *Shell) jobTreeView() {
 				return "没有待构建的派生包"
 			}
 			return "正在求值派生…"
-		}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Padding(4, 8, 0, 8))
+		}).Style(textStyleLabelMuted(), style.Padding(padControlY, padBadgeX, space0, padBadgeX))
 		ui.List(func() []buildtree.Row {
 			_ = s.srcRev.Get()
 			_ = s.job.Get()
@@ -65,7 +65,7 @@ func (s *Shell) jobTreeView() {
 		}, func(r buildtree.Row) string { return r.Node.ID }, func(r buildtree.Row, _ ui.ListRow) {
 			s.treeRowContent(r)
 		}).RowLabel(func(r buildtree.Row) string { return r.Node.Name }).
-			RowHeight(30).
+			RowHeight(minHeightTreeRow).
 			Style(style.Width(style.Fill), style.Grow(1))
 	})
 }
@@ -78,11 +78,11 @@ func (s *Shell) treeRowContent(r buildtree.Row) {
 		_ = s.treeRev.Get()
 		return s.treeSel == r.Node.ID
 	}
-	indent := float32(6 + r.Depth*16)
+	indent := float32(treeIndentBase + r.Depth*treeIndentStep)
 	btn := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.MinHeight(30),
-		style.Padding(4, 8),
+		style.MinHeight(minHeightTreeRow),
+		style.Padding(padControlY, gapTight),
 		style.PaddingLeft(indent),
 		style.Radius(controlRadius),
 		style.Pressed(style.Radius(pressRadius), style.Scale(0.98)),
@@ -90,12 +90,12 @@ func (s *Shell) treeRowContent(r buildtree.Row) {
 			if selected() {
 				return style.Of(
 					style.Background(palSecondaryContainer),
-					style.Hover(style.Background(style.Palette.Selection)),
+					style.Hover(style.Background(stateSelected)),
 				)
 			}
 			return style.Of(
 				style.Background(style.Transparent),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 			)
 		}),
 		ui.Animate(trNav),
@@ -114,32 +114,28 @@ func (s *Shell) treeRowContent(r buildtree.Row) {
 		s.treeRev.Update(func(n int) int { return n + 1 })
 	})
 	btn.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			// 折叠指示槽固定宽度：没有子节点的行也留出同宽空位，状态图标严格对齐。
-			ui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).Children(func() {
+			ui.Box().Style(iconSize(iconSM)).Children(func() {
 				if r.HasChildren {
 					rotation := float32(0)
 					if r.Expanded {
 						rotation = 90
 					}
 					ui.Icon(iconChevronRight).Style(
-						style.Width(13),
-						style.Height(13),
-						style.NoShrink(true),
-						style.TextColor(palOnSurfaceVariant),
+						iconSize(iconXS),
+						style.TextColor(textSecondary),
 						style.Rotate(rotation),
 						ui.Animate(trButton),
 					)
 				}
 			})
 			ui.Icon(treeStatusIcon(r.Node.Status)).Style(
-				style.Width(14),
-				style.Height(14),
-				style.NoShrink(true),
+				iconSize(iconSM),
 				style.TextColor(treeStatusColor(r.Node.Status)),
 			)
 			ui.Text(r.Node.Name).Style(
-				style.FontSize(12),
+				style.FontSize(fontLabel),
 				style.Font("monospace"),
 				style.Grow(1),
 				style.MinWidth(0),
@@ -148,14 +144,13 @@ func (s *Shell) treeRowContent(r buildtree.Row) {
 			)
 			if r.HasChildren && !r.Expanded {
 				ui.Text(fmt.Sprintf("%d 项", r.ChildCount)).Style(
-					style.FontSize(11),
-					style.TextColor(palOnSurfaceVariant),
+					textStyleCaption(),
 					style.NoWrap(true),
 				)
 			}
 			if detail := treeRowDetail(r.Node); detail != "" {
 				ui.Text(detail).Style(
-					style.FontSize(11),
+					style.FontSize(fontCaption),
 					style.TextColor(treeStatusColor(r.Node.Status)),
 					style.NoWrap(true),
 				)

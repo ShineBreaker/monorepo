@@ -505,18 +505,18 @@ func (s *Shell) shortcutsDialog() {
 		},
 	}
 	renderGroup := func(g group) {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-			ui.Text(g.title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant))
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
+			ui.Text(g.title).Style(textStyleCaptionStrong())
 			ui.Column().Style(
 				style.Width(style.Fill),
 				style.Background(fillTint),
 				style.Radius(cardRadius),
-				style.Padding(4, 0),
+				style.Padding(padControlY, space0),
 				style.Overflow(style.Clip),
 			).Children(func() {
 				for _, b := range g.items {
-					ui.Row().Style(style.Width(style.Fill), style.Padding(7, 14), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
-						ui.Text(b.label).Style(style.FontSize(12), style.TextColor(palOnSurface), style.Grow(1), style.MinWidth(0))
+					ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, cardPadding), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(cardGap)).Children(func() {
+						ui.Text(b.label).Style(style.FontSize(fontLabel), style.TextColor(textPrimary), style.Grow(1), style.MinWidth(0))
 						kbdBadge(b.keys)
 					})
 				}
@@ -524,24 +524,24 @@ func (s *Shell) shortcutsDialog() {
 		})
 	}
 	ui.DialogBase(s.shortcutsOpen, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 680, style.Gap(16))
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-			ui.Icon(iconKeyboard()).Style(style.Width(18), style.Height(18), style.TextColor(palPrimary))
-			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-				ui.Text("键盘快捷键").Style(style.FontSize(16), style.FontWeight(style.Bold))
-				ui.Text("大多数操作都可以通过 Ctrl+K 命令面板或下列快捷键直接完成。").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant))
+		styleDialog(backdrop, panel, 680, style.Gap(cardPadding))
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ui.Icon(iconKeyboard()).Style(iconSize(iconMD), style.TextColor(textAccent))
+			ui.Column().Style(style.Grow(1), style.Gap(gapAtom)).Children(func() {
+				ui.Text("键盘快捷键").Style(textStyleDialogTitle())
+				ui.Text("大多数操作都可以通过 Ctrl+K 命令面板或下列快捷键直接完成。").Style(textStyleLabelMuted())
 			})
 			textButton("关闭").OnClick(func() {
 				s.shortcutsOpen.Set(false)
 			})
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(14)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(cardPadding), style.Align(style.Start)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(cardGap)).Children(func() {
 				for _, g := range left {
 					renderGroup(g)
 				}
 			})
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(14)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(cardGap)).Children(func() {
 				for _, g := range right {
 					renderGroup(g)
 				}

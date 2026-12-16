@@ -254,13 +254,15 @@ func (s *Shell) View() {
 	s.ctx = ui.Current()
 	s.setupToastViewport()
 	s.ctx.SetTooltipStyle(style.Of(
-		style.Padding(6, 10),
+		style.Padding(padBadgeY, padBadgeX),
 		style.Radius(controlRadius),
-		style.Background(style.Palette.Surface),
-		style.TextColor(style.Palette.Text),
+		style.Background(colorOverlayBg),
+		style.TextColor(colorOverlayText),
 		style.BorderWidth(1),
-		style.BorderColor(style.Palette.Border),
-		style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: style.RGBA(0, 0, 0, 0.14)}),
+		style.BorderColor(borderHover),
+		style.Shadow(shadowTooltip),
+		style.ZIndex(zLayerTooltip),
+		style.FontSize(fontLabel),
 		fadeMotion(),
 		style.Exit(style.Opacity(0)),
 	))
@@ -271,7 +273,7 @@ func (s *Shell) View() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(fillRail)).Children(func() {
 			s.statusBar()
 			ui.Column().Style(style.Dynamic(func() style.Attr {
-				bl := float32(0)
+				bl := float32(radiusNone)
 				if s.visibleJob() != nil {
 					bl = cardRadius
 				}
@@ -280,7 +282,7 @@ func (s *Shell) View() {
 					style.Width(style.Fill),
 					style.MinWidth(0),
 					style.Background(fillCanvas),
-					style.Radius(cardRadius, 0, 0, bl),
+					style.Radius(cardRadius, radiusNone, radiusNone, bl),
 					style.Overflow(style.Clip),
 				)
 			})).Children(func() {
@@ -382,32 +384,30 @@ func (s *Shell) sidebar() {
 		style.Background(fillRail),
 	).Children(func() {
 		// 顶部搜索入口：点击或 Ctrl+K 打开全局命令面板。
-		ui.Box().Style(style.Width(style.Fill), style.Padding(12, 12, 8, 12)).Children(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Padding(padInset, padInset, gapTight, padInset)).Children(func() {
 			btn := ui.ButtonBase().Style(
 				style.Width(style.Fill),
-				style.Padding(7, 12),
+				style.MinHeight(minHeightControl),
+				style.Padding(padControlY, padControlX),
 				style.Radius(buttonPillRadius),
 				style.Background(fillWell),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
-				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+				style.Hover(style.Background(stateHover)),
+				style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.98)),
 				ui.Animate(trButton),
 			).OnClick(func() {
 				s.palette.Open.Set(true)
 			})
 			btn.Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Icon(iconSearch()).Style(style.Width(14), style.Height(14), style.TextColor(palOnSurfaceVariant))
-					ui.Text("搜索…").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1))
-					ui.Text("Ctrl+K").Style(
-						style.FontSize(11),
-						style.TextColor(palOnSurfaceVariant),
-					)
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Icon(iconSearch()).Style(iconSize(iconSM), style.TextColor(textSecondary))
+					ui.Text("搜索…").Style(textStyleLabelMuted(), style.Grow(1))
+					ui.Text("Ctrl+K").Style(textStyleCaption())
 				})
 			})
 		})
 		s.hostSwitcherBar()
 		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 10, 8, 10), style.Gap(2)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(gapAtom, padInset, gapTight, padInset), style.Gap(segGap)).Children(func() {
 				s.navItem("/deploy", iconDeploy, locales.NavDeploy(), func() (string, string) {
 					_ = s.srcRev.Get()
 					if n := s.src.Overview().PendingCount; n > 0 {
@@ -466,25 +466,26 @@ func (s *Shell) sidebar() {
 				s.navItem("/docs", iconBook, "Guix 手册", nil)
 			})
 		})
-		ui.Column().Style(style.Width(style.Fill), style.Padding(12, 10, 12, 10), style.Gap(2)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(padInset), style.Gap(segGap)).Children(func() {
 			ui.Show(func() bool { return s.debug.Stats }, func() {
 				s.navItem("/debug", iconTerminal, "调试", nil)
 			})
 			s.navItem("/settings", iconGear, locales.NavSettings(), nil)
 			btn := ui.ButtonBase().Style(
 				style.Width(style.Fill),
-				style.Padding(6, 12),
+				style.MinHeight(minHeightControl),
+				style.Padding(padControlY, padControlX),
 				style.Radius(buttonPillRadius),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
-				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+				style.Hover(style.Background(stateHover)),
+				style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.98)),
 				ui.Animate(trButton),
 			).OnClick(func() {
 				s.shortcutsOpen.Set(true)
 			})
 			btn.Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-					ui.Icon(iconKeyboard()).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
-					ui.Text("快捷键").Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Grow(1), style.SingleLine(true))
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Icon(iconKeyboard()).Style(iconSize(iconMD), style.TextColor(textSecondary))
+					ui.Text("快捷键").Style(textStyleLabelMuted(), style.Grow(1), style.SingleLine(true))
 					kbdBadge("Ctrl+/")
 				})
 			})
@@ -494,10 +495,8 @@ func (s *Shell) sidebar() {
 
 func (s *Shell) navSectionHeader(title string) {
 	ui.Text(title).Style(
-		style.FontSize(11),
-		style.FontWeight(style.Bold),
-		style.TextColor(palOnSurfaceVariant),
-		style.Padding(12, 12, 4, 12),
+		textStyleCaptionStrong(),
+		style.Padding(padInset, padControlX, gapAtom, padControlX),
 	)
 }
 
@@ -519,7 +518,7 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 	active := func() bool { return s.navItemActive(path) }
 	btn := ui.ButtonBase().Style(
 		style.Width(style.Fill),
-		style.Padding(8, 12),
+		style.Padding(padRowY, padControlX),
 		style.Radius(buttonPillRadius),
 		style.Background(func() style.Color {
 			if active() {
@@ -527,8 +526,8 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 			}
 			return style.Transparent
 		}),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
-		style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.98)),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.98)),
 		ui.Animate(trNav),
 	).OnClick(func() {
 		target := s.sidebarTarget(path)
@@ -537,22 +536,20 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 		}
 	})
 	btn.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			if icon != nil {
 				ui.Icon(icon).Style(
-					style.Width(17),
-					style.Height(17),
-					style.NoShrink(true),
+					iconSize(iconMD),
 					style.TextColor(func() style.Color {
 						if active() {
 							return palOnPrimaryContainer()
 						}
-						return palOnSurfaceVariant()
+						return textSecondary()
 					}),
 				)
 			}
 			ui.Text(label).Style(
-				style.FontSize(13),
+				style.FontSize(fontBody),
 				style.Grow(1),
 				style.MinWidth(0),
 				style.SingleLine(true),
@@ -566,7 +563,7 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 					if active() {
 						return palOnPrimaryContainer()
 					}
-					return palOnSurface()
+					return textPrimary()
 				}),
 			)
 			if badge != nil {
@@ -576,10 +573,10 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 						return
 					}
 					ui.Text(text).Style(
-						style.FontSize(11),
+						style.FontSize(fontCaption),
 						style.FontWeight(style.Bold),
 						style.NoWrap(true),
-						style.Padding(1, 7),
+						style.Padding(space0, padBadgeX),
 						style.Radius(pillRadius),
 						style.TextColor(func() style.Color { return chipPair(tone)().fg }),
 						style.Background(func() style.Color { return chipPair(tone)().bg }),
@@ -613,56 +610,56 @@ func (s *Shell) statusBar() {
 		secName, leafName := routeBreadcrumb(path)
 		ui.Row().Style(
 			style.Width(style.Fill),
-			style.Padding(8, pagePadding, 8, pagePadding),
+			style.Padding(padRowY, pagePadding),
 			style.Align(style.Center),
-			style.Gap(8),
+			style.Gap(gapTight),
 			style.Background(fillRail),
 		).Children(func() {
 			// 1. 空间连续性：后退 / 前进与当前页面面包屑
 			backBtn := ui.ButtonBase().Style(
-				style.Padding(5, 5),
+				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
-				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.95)),
+				style.Hover(style.Background(stateHover)),
+				style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.95)),
 				ui.Animate(trButton),
 			).Disabled(!canBack).OnClick(func() {
 				s.router.Back()
 			})
 			backBtn.Tooltip("返回上一页 (Alt+←)")
 			backBtn.Children(func() {
-				ui.Icon(iconBack()).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+				ui.Icon(iconBack()).Style(iconSize(iconSM), style.TextColor(func() style.Color {
 					if !canBack {
-						return palOutline()
+						return textDisabled()
 					}
-					return palOnSurfaceVariant()
+					return textSecondary()
 				}))
 			})
 			fwdBtn := ui.ButtonBase().Style(
-				style.Padding(5, 5),
+				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
-				style.Pressed(style.Background(style.Palette.SurfacePressed), style.Radius(pressRadius), style.Scale(0.95)),
+				style.Hover(style.Background(stateHover)),
+				style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.95)),
 				ui.Animate(trButton),
 			).Disabled(!canFwd).OnClick(func() {
 				s.router.Forward()
 			})
 			fwdBtn.Tooltip("前进到下一页 (Alt+→)")
 			fwdBtn.Children(func() {
-				ui.Icon(iconForward()).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+				ui.Icon(iconForward()).Style(iconSize(iconSM), style.TextColor(func() style.Color {
 					if !canFwd {
-						return palOutline()
+						return textDisabled()
 					}
-					return palOnSurfaceVariant()
+					return textSecondary()
 				}))
 			})
-			ui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-				ui.Text(secName).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.NoShrink(true)).Children(func() {
+				ui.Text(secName).Style(textStyleLabelMuted(), style.FontWeight(style.Medium), style.NoWrap(true))
 				if leafName != "" {
-					ui.Text("›").Style(style.FontSize(12), style.TextColor(palOutline), style.NoWrap(true))
-					ui.Text(leafName).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(palOnSurface), style.NoWrap(true))
+					ui.Text("›").Style(style.FontSize(fontLabel), style.TextColor(textDisabled), style.NoWrap(true))
+					ui.Text(leafName).Style(style.FontSize(fontLabel), style.FontWeight(style.Semibold), style.TextColor(textPrimary), style.NoWrap(true))
 				}
 			})
-			ui.Box().Style(style.Width(1), style.Height(14), style.Background(wash(palOutlineVariant, 0.45)), style.NoShrink(true))
+			ui.Box().Style(style.Width(1), style.Height(14), style.Background(dividerSubtle), style.NoShrink(true))
 
 			// 2. 仓库健康度位置：长路径按 DESIGN.md 优先中间省略并保留完整路径 Tooltip
 			if ov.RepoPath == "" {
@@ -670,12 +667,12 @@ func (s *Shell) statusBar() {
 					s.navigateTo("/settings")
 				})
 			} else {
-				repoRow := ui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
-					ui.Icon(iconFiles()).Style(style.Width(14), style.Height(14), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
-					ui.Text(middleEllipsis(ov.RepoPath, 34)).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.SingleLine(true))
+				repoRow := ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.MinWidth(0)).Children(func() {
+					ui.Icon(iconFiles()).Style(iconSize(iconSM), style.TextColor(textSecondary))
+					ui.Text(middleEllipsis(ov.RepoPath, 34)).Style(textStyleLabelMuted(), style.SingleLine(true))
 					if ov.RepoBranch != "" {
-						ui.Icon(iconGit()).Style(style.Width(13), style.Height(13), style.NoShrink(true), style.TextColor(palOnSurfaceVariant))
-						ui.Text(ov.RepoBranch).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
+						ui.Icon(iconGit()).Style(iconSize(iconXS), style.TextColor(textSecondary))
+						ui.Text(ov.RepoBranch).Style(textStyleLabelMuted(), style.NoWrap(true))
 					}
 				})
 				repoRow.Tooltip(ov.RepoPath)
@@ -829,7 +826,7 @@ func (s *Shell) eventErrBanner() {
 			if msg == "" {
 				return
 			}
-			ui.Box().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 0, pagePadding)).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(gapTight, pagePadding, space0, pagePadding)).Children(func() {
 				inlineBanner("danger", "后台事件异常", msg, "刷新重试", func() {
 					s.eventErr.Set("")
 					s.refreshWithFeedback()

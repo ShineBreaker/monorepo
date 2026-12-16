@@ -614,7 +614,7 @@ func emptyState(icon *ui.SVG, title, hint string) {
 // emptyStateAction 是可行动的空状态：除图标、主标题与解释文案外，提供 1–2 个直达下一步意图的按钮，
 // 避免用户在空页面或空搜索结果前陷入死胡同。
 func emptyStateAction(icon *ui.SVG, title, hint, primaryLabel string, onPrimary func(), secondaryLabel string, onSecondary func()) {
-	ui.Column().Style(style.Width(style.Fill), style.Padding(28, 24), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(padEmptyY, pagePadding), style.Align(style.Center), style.Justify(style.Center), style.Gap(cardGap)).Children(func() {
 		if icon != nil {
 			ui.Box().Style(
 				style.Width(52),
@@ -624,15 +624,15 @@ func emptyStateAction(icon *ui.SVG, title, hint, primaryLabel string, onPrimary 
 				style.Align(style.Center),
 				style.Justify(style.Center),
 			).Children(func() {
-				ui.Icon(icon).Style(style.Width(24), style.Height(24), style.TextColor(palOnSurfaceVariant))
+				ui.Icon(icon).Style(iconSize(iconLG), style.TextColor(textSecondary))
 			})
 		}
-		ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Bold))
+		ui.Text(title).Style(textStyleDialogTitle())
 		if hint != "" {
-			ui.Text(hint).Style(style.FontSize(13), style.TextColor(palOnSurfaceVariant), style.Wrap(true))
+			ui.Text(hint).Style(textStyleBody(), style.TextColor(textSecondary), style.Wrap(true))
 		}
 		if (primaryLabel != "" && onPrimary != nil) || (secondaryLabel != "" && onSecondary != nil) {
-			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight), style.Padding(gapTight, space0, space0, space0)).Children(func() {
 				if primaryLabel != "" && onPrimary != nil {
 					tonalButton(primaryLabel).OnClick(onPrimary)
 				}
@@ -646,8 +646,8 @@ func emptyStateAction(icon *ui.SVG, title, hint, primaryLabel string, onPrimary 
 
 // kv is a two-column row: a muted key and a value.
 func kv(key, value string) {
-	ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Start)).Children(func() {
-		ui.Text(key).Style(style.Width(140), style.TextColor(style.Palette.TextMuted))
+	ui.Row().Style(style.Width(style.Fill), style.Gap(cardGap), style.Align(style.Start)).Children(func() {
+		ui.Text(key).Style(style.Width(140), style.TextColor(textSecondary))
 		ui.Text(value).Style(style.Grow(1))
 	})
 }
@@ -661,7 +661,7 @@ func kv(key, value string) {
 func (s *Shell) jobPanel() {
 	cancel, canCancel := s.src.(interface{ Cancel(id string) })
 	ui.Column().Style(style.Width(style.Fill), style.Background(fillRail)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 8, pagePadding), style.Align(style.Center), style.Gap(12)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, pagePadding), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 			// 头部整块在 Dynamic 里随 srcRev 与假作业信号重建：
 			// 状态图标、标题、详情、取消按钮都读当帧的最新作业。
 			// 重建的是文本与图标，不含任何有状态控件。
@@ -677,15 +677,15 @@ func (s *Shell) jobPanel() {
 				case "running":
 					ui.Spinner()
 				case "done":
-					ui.Icon(iconCheck()).Style(style.FontSize(14), style.TextColor(style.Palette.Success))
+					ui.Icon(iconCheck()).Style(iconSize(iconSM), style.TextColor(textSuccess))
 				case "failed":
-					ui.Icon(iconAlert()).Style(style.FontSize(14), style.TextColor(style.Palette.Danger))
+					ui.Icon(iconAlert()).Style(iconSize(iconSM), style.TextColor(textDanger))
 				default:
-					ui.Icon(iconClock()).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+					ui.Icon(iconClock()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 				}
 				ui.Text(job.Title).Style(style.FontWeight(style.Bold))
 				if job.Detail != "" {
-					ui.Text(job.Detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					ui.Text(job.Detail).Style(textStyleLabelMuted(), style.SingleLine(true))
 				}
 				if job.Tree != nil {
 					for _, tab := range []struct{ key, label string }{{"tree", "构建树"}, {"log", "日志"}} {
@@ -722,12 +722,12 @@ func (s *Shell) jobPanel() {
 					return locales.JobHide()
 				}
 				return locales.JobShow()
-			}).Style(style.Padding(6, 12), style.Radius(pillRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(palPrimary)).OnClick(func() {
+			}).Style(style.Padding(padControlY, padControlX), style.Radius(pillRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(textAccent)).OnClick(func() {
 				s.jobOpen.Set(!s.jobOpen.Peek())
 			})
 		})
 		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
-			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, pagePadding, 12, pagePadding), expandMotion(),
+			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(space0, pagePadding, padInset, pagePadding), expandMotion(),
 				style.Dynamic(func() style.Attr {
 					_ = s.srcRev.Get()
 					_ = s.job.Get()
@@ -738,7 +738,7 @@ func (s *Shell) jobPanel() {
 					return style.Height(220)
 				}),
 			).Children(func() {
-				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(wellRadius), style.Background(fillWell), style.Padding(6, 10)).Children(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(wellRadius), style.Background(fillWell), style.Padding(padRowY, padInset)).Children(func() {
 					ui.Dynamic(func() {
 						_ = s.srcRev.Get()
 						_ = s.job.Get()
@@ -808,37 +808,37 @@ func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control 
 	_ = last
 	ui.Row().Style(
 		style.Width(style.Fill),
-		style.MinHeight(44),
-		style.Padding(10, 16, 10, 16),
+		style.MinHeight(minHeightRow),
+		style.Padding(padRowY, padRowX),
 		style.Align(style.Start),
-		style.Gap(12),
+		style.Gap(cardGap),
 		style.Background(fillCard),
 		style.Radius(segInnerRadius),
-		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		style.Hover(style.Background(stateHover)),
 		ui.Animate(trEffect),
 	).Children(func() {
-		ui.Column().Style(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(2)).Children(func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				ui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Medium), style.SingleLine(true))
+		ui.Column().Style(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+				ui.Text(label).Style(textStyleBodyMedium(), style.SingleLine(true))
 				if onDoc != nil {
 					btn := ui.ButtonBase().Style(
-						style.Padding(1, 5),
+						style.Padding(space0, padBadgeX),
 						style.Radius(buttonPillRadius),
-						style.Background(palSurfaceContainerLow),
-						style.Hover(style.Background(style.Palette.Selection)),
+						style.Background(fillTint),
+						style.Hover(style.Background(stateSelected)),
 						style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 						ui.Animate(trButton),
 					).OnClick(onDoc)
 					btn.Children(func() {
-						ui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-							ui.Icon(iconHelp()).Style(style.Width(11), style.Height(11), style.TextColor(palPrimary))
-							ui.Text("文档").Style(style.FontSize(11), style.TextColor(palPrimary), style.NoWrap(true))
+						ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+							ui.Icon(iconHelp()).Style(iconSize(iconXS), style.TextColor(textAccent))
+							ui.Text("文档").Style(textStyleCaption(), style.TextColor(textAccent), style.NoWrap(true))
 						})
 					})
 				}
 			})
 			if subtitle != "" {
-				ui.Text(subtitle).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.MaxLines(4), style.Ellipsis("…"))
+				ui.Text(subtitle).Style(textStyleLabelMuted(), style.MaxLines(4), style.Ellipsis("…"))
 			}
 		})
 		// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素
@@ -850,11 +850,21 @@ func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control 
 // prefGroup 是一组偏好行的 MD3E 分段容器：标题落在画布上，行块之间用
 // 2px 画布缝隙隔开并由外层裁剪 cardRadius，彻底取消水平分隔线。
 func prefGroup(title string, rows func()) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+	prefGroupRadius(title, cardRadius, rows)
+}
+
+// prefGroupNested 是内嵌在展开卡片（如服务配置展开画布）里的偏好组，外角缩至
+// controlRadius（8px）以维持「卡片 16px > 内嵌画布 12px > 偏好组 8px > 行内角 4px」递减。
+func prefGroupNested(title string, rows func()) {
+	prefGroupRadius(title, controlRadius, rows)
+}
+
+func prefGroupRadius(title string, outerRadius float32, rows func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(gapHeading)).Children(func() {
 		if title != "" {
-			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(palOnSurfaceVariant), style.Padding(0, 0, 2, 4))
+			ui.Text(title).Style(textStyleCaptionStrong(), style.Padding(space0, space0, space0, gapAtom))
 		}
-		ui.Column().Style(style.Width(style.Fill), style.Gap(segGap), style.Radius(cardRadius), style.Overflow(style.Clip)).Children(rows)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(segGap), style.Radius(outerRadius), style.Overflow(style.Clip)).Children(rows)
 	})
 }
 
@@ -895,7 +905,7 @@ func (s *Shell) actionErrBanner() {
 			if msg == "" {
 				return
 			}
-			ui.Box().Style(style.Width(style.Fill), style.Padding(8, pagePadding, 0, pagePadding)).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Padding(gapTight, pagePadding, space0, pagePadding)).Children(func() {
 				inlineBanner("danger", "操作未能完成", msg, "", nil, func() {
 					s.config.actionErr.Set("")
 				})

@@ -154,25 +154,26 @@ func (s *Shell) setLastUndo(entry undoEntry) {
 	}
 }
 
-// setupToastViewport 接管窗口底部 Toast 浮层，使用与画布协调的 MD3E 卡片面与弹簧动效。
+// setupToastViewport 接管窗口底部 Toast 浮层，使用与画布协调的 MD3E 抬升弹层面与弹簧动效。
 func (s *Shell) setupToastViewport() {
 	ui.ToastViewportBase(func(v ui.Element) {
 		v.Style(
 			style.Position(style.Absolute),
-			style.Bottom(20),
+			style.ZIndex(zLayerToast),
+			style.Bottom(floatMargin),
 			style.Left(style.Percent(50)),
 			style.TranslatePercent(-50, 0),
 			style.Align(style.Center),
-			style.Gap(8),
+			style.Gap(gapTight),
 		)
 	}, func(t ui.ToastParts) {
 		isErr := t.Type == "error"
-		bg := fillCard
-		fg := palOnSurface
-		subFg := palOnSurfaceVariant
-		border := palOutlineVariant
+		bg := fillOverlay
+		fg := textPrimary
+		subFg := textSecondary
+		border := borderHairline
 		ic := iconCheck
-		icColor := palPrimary
+		icColor := textAccent
 		if isErr {
 			bg = palErrorContainer
 			fg = palOnErrorContainer
@@ -184,27 +185,24 @@ func (s *Shell) setupToastViewport() {
 		t.Root.Style(
 			style.Direction(style.Horizontal),
 			style.Align(style.Center),
-			style.Gap(10),
-			style.Padding(10, 14),
+			style.Gap(cardGap),
+			style.Padding(padInset, cardPadding),
 			style.MaxWidth(440),
-			style.Radius(tileRadius),
-			style.Background(bg),
+			style.Radius(popoverRadius),
+			elevToast(bg, border),
 			style.TextColor(fg),
-			style.BorderWidth(1),
-			style.BorderColor(border),
-			style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.14)}),
 			toastMotion(),
 		).Children(func() {
-			ui.Icon(ic).Style(style.Width(15), style.Height(15), style.NoShrink(true), style.TextColor(icColor))
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				ui.Text(t.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(fg))
+			ui.Icon(ic).Style(iconSize(iconMD), style.TextColor(icColor))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
+				ui.Text(t.Title).Style(textStyleBodyMedium(), style.TextColor(fg))
 				if t.Description != "" {
-					ui.Text(t.Description).Style(style.FontSize(12), style.TextColor(subFg), style.Wrap(true))
+					ui.Text(t.Description).Style(style.FontSize(fontLabel), style.TextColor(subFg), style.Wrap(true))
 				}
 			})
 			if t.Action != "" {
 				t.ActionButton().Style(
-					style.Padding(5, 12),
+					style.Padding(padControlY, padControlX),
 					style.Radius(buttonPillRadius),
 					style.Background(palPrimaryContainer),
 					style.TextColor(palOnPrimaryContainer),
@@ -212,18 +210,18 @@ func (s *Shell) setupToastViewport() {
 					style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 					ui.Animate(trButton),
 				).Children(func() {
-					ui.Text(t.Action).Style(style.FontSize(12), style.FontWeight(style.Medium), style.NoWrap(true))
+					ui.Text(t.Action).Style(textStyleLabel(), style.NoWrap(true))
 				})
 			}
 			t.CloseButton().Label("关闭").Style(
-				style.Padding(4),
+				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
 				style.Background(style.Transparent),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.92)),
 				ui.Animate(trButton),
 			).Children(func() {
-				ui.Icon(iconClose).Style(style.Width(13), style.Height(13), style.TextColor(subFg))
+				ui.Icon(iconClose).Style(iconSize(iconSM), style.TextColor(subFg))
 			})
 		})
 	})

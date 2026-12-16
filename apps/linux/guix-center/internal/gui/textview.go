@@ -20,7 +20,7 @@ import (
 
 // monoFont 为代码编辑器与查看器的统一字体：系统默认等宽放大到 15pt。
 // 零值是 13pt，按终端语义调的编辑器在桌面比例下偏小。
-var monoFont = editor.Font{Size: 15}
+var monoFont = editor.Font{Size: fontCode}
 
 // newCodeEditor 构造编辑一个 Scheme 文本的编辑器：语法高亮、绝对行号、
 // 单行显示加横向滚动（不换行）。缓冲归调用方持有（保存时读回、格式化
@@ -79,7 +79,7 @@ func newPlainPreview(text string) *editor.State {
 func newSemDetailPreview(text string) *editor.State {
 	state := newPlainPreview(text)
 	state.Buffer.SetLanguage(schemeLanguage())
-	state.Theme = &editor.Theme{Background: palSurfaceContainerHighest().Alpha(0.4)}
+	state.Theme = &editor.Theme{Background: semDetailBg()}
 	return state
 }
 
@@ -165,13 +165,13 @@ func diffStateFor(oldText, newText string) *editor.DiffState {
 // renderDiffSeparator 用 MD3E 胶囊条渲染 DiffView 折叠分隔栏，给展开/收起动作加弹簧按压与悬停反馈。
 func renderDiffSeparator(sep ui.Element, ds *editor.DiffSeparator) {
 	c := ui.Current()
-	sep.Style(style.Padding(3, 6), fadeMotion())
+	sep.Style(style.Padding(padControlY, padBadgeX), fadeMotion())
 	bar := ui.Row().Style(
 		style.Grow(1),
 		style.Height(style.Fill),
 		style.Align(style.Center),
-		style.Gap(4),
-		style.Padding(0, 10),
+		style.Gap(gapAtom),
+		style.Padding(space0, padControlX),
 		style.Radius(controlRadius),
 		style.Background(fillTint),
 	)
@@ -180,7 +180,7 @@ func renderDiffSeparator(sep ui.Element, ds *editor.DiffSeparator) {
 			ui.Text(ds.Header).Style(
 				style.Font(ds.Font().Family),
 				style.FontSize(ds.Font().Size-1),
-				style.TextColor(palOnSurfaceVariant),
+				style.TextColor(textSecondary),
 				style.SingleLine(true),
 			)
 			return
@@ -200,12 +200,12 @@ func renderDiffSeparator(sep ui.Element, ds *editor.DiffSeparator) {
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Radius(buttonPillRadius),
-				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Hover(style.Background(stateHover)),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.92)),
 				ui.Animate(trButton),
 			).OnClick(expand(fn))
 			btn.Children(func() {
-				ui.Icon(iconFn).Style(style.Width(13), style.Height(13), style.TextColor(palOnSurfaceVariant))
+				ui.Icon(iconFn).Style(iconSize(iconSM), style.TextColor(textSecondary))
 			})
 		}
 		switch {
@@ -221,14 +221,14 @@ func renderDiffSeparator(sep ui.Element, ds *editor.DiffSeparator) {
 		}
 		label := fmt.Sprintf("%d 行未修改", ds.Lines)
 		btn := ui.ButtonBase().Label(label).Style(
-			style.Padding(2, 8),
+			style.Padding(padControlY, padBadgeX),
 			style.Radius(buttonPillRadius),
-			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Hover(style.Background(stateHover)),
 			style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 			ui.Animate(trButton),
 		).OnClick(ds.ExpandAll)
 		btn.Children(func() {
-			ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(palOnSurfaceVariant))
+			ui.Text(label).Style(textStyleLabelMuted())
 		})
 	})
 }
@@ -277,11 +277,11 @@ func (s *Shell) schemeValueEditor(key, value string, editable bool, commit func(
 	st.ReadOnly = !editable
 	height := float32(min(st.Buffer.LineCount(), 12)*20 + 12)
 	col := ui.Column().Style(
-		style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Gap(2),
+		style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.Gap(segGap),
 	).Key(key)
 	col.Children(func() {
 		editor.View(st).Style(style.Width(style.Fill), style.Height(height)).Disabled(!editable)
-		ui.Text(locales.HintCtrlEnterCommit()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		ui.Text(locales.HintCtrlEnterCommit()).Style(textStyleCaption())
 	})
 	if editable {
 		// 祖先列的 OnShortcut 收不到：编辑器的键位表先把 Ctrl+Enter
@@ -527,7 +527,7 @@ const previewRowsHeight = 120
 func sourcePreviewBox(s *Shell, key string) ui.Element {
 	return ui.Box().Style(
 		style.Width(style.Fill),
-		style.Padding(8),
+		style.Padding(gapTight),
 		style.Radius(wellRadius),
 		style.Background(fillWell),
 		style.Overflow(style.Clip),
@@ -538,7 +538,7 @@ func sourcePreviewBox(s *Shell, key string) ui.Element {
 				style.Height(previewRowsHeight),
 			)
 		} else {
-			ui.Text(locales.SourceLoading()).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Text(locales.SourceLoading()).Style(style.TextColor(textSecondary))
 		}
 	})
 }
