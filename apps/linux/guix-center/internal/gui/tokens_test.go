@@ -5,6 +5,12 @@
 package gui
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -143,5 +149,111 @@ func TestElevationZOrderAndDarkShadows(t *testing.T) {
 	themePaletteSig.Set(BaselinePalette(true))
 	if got := fillOverlay(); got != BaselinePalette(true).SurfaceContainerHigh {
 		t.Errorf("dark fillOverlay = %v, want SurfaceContainerHigh", got)
+	}
+}
+
+func isRawNumericArg(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		return e.Kind == token.INT || e.Kind == token.FLOAT
+	case *ast.UnaryExpr:
+		lit, ok := e.X.(*ast.BasicLit)
+		return ok && (lit.Kind == token.INT || lit.Kind == token.FLOAT)
+	default:
+		return false
+	}
+}
+
+func TestGUITokenDiscipline(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("GUI sources: %v", err)
+	}
+	skip := map[string]bool{
+		"tokens.go": true,
+		"theme.go":  true,
+		"motion.go": true,
+	}
+	numericFuncs := map[string]bool{
+		"Gap": true, "GapX": true, "GapY": true,
+		"Padding": true, "PaddingX": true, "PaddingY": true,
+		"PaddingTop": true, "PaddingRight": true, "PaddingBottom": true,
+		"PaddingLeft": true, "PaddingStart": true, "PaddingEnd": true,
+		"Margin": true, "Radius": true, "FontSize": true, "ZIndex": true,
+	}
+	rawColorFuncs := map[string]bool{
+		"Hex": true, "RGBA": true, "RGB": true,
+	}
+	rawSurfaceIdents := map[string]bool{
+		"palSurfaceContainer":        true,
+		"palSurfaceContainerLow":     true,
+		"palSurfaceContainerLowest":  true,
+		"palSurfaceContainerHigh":    true,
+		"palSurfaceContainerHighest": true,
+	}
+
+	fs := token.NewFileSet()
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") || skip[filepath.Base(file)] {
+			continue
+		}
+		f, err := parser.ParseFile(fs, file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stylePkg := ""
+		for _, imp := range f.Imports {
+			pkg, _ := strconv.Unquote(imp.Path.Value)
+			if pkg != "github.com/egoist/mygo/style" {
+				continue
+			}
+			stylePkg = "style"
+			if imp.Name != nil {
+				stylePkg = imp.Name.Name
+			}
+		}
+
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.CallExpr:
+				sel, ok := node.Fun.(*ast.SelectorExpr)
+				if !ok || stylePkg == "" {
+					return true
+				}
+				id, ok := sel.X.(*ast.Ident)
+				if !ok || id.Name != stylePkg {
+					return true
+				}
+				if rawColorFuncs[sel.Sel.Name] {
+					t.Errorf("%s: raw color call style.%s is forbidden outside theme.go/tokens.go", fs.Position(sel.Pos()), sel.Sel.Name)
+				}
+				if numericFuncs[sel.Sel.Name] {
+					for _, arg := range node.Args {
+						if isRawNumericArg(arg) {
+							t.Errorf("%s: raw numeric literal in style.%s; use design token", fs.Position(arg.Pos()), sel.Sel.Name)
+						}
+					}
+				}
+			case *ast.CompositeLit:
+				sel, ok := node.Type.(*ast.SelectorExpr)
+				if !ok || stylePkg == "" {
+					return true
+				}
+				id, ok := sel.X.(*ast.Ident)
+				if ok && id.Name == stylePkg && sel.Sel.Name == "BoxShadow" {
+					t.Errorf("%s: raw style.BoxShadow literal is forbidden outside tokens.go", fs.Position(sel.Pos()))
+				}
+			case *ast.SelectorExpr:
+				id, ok := node.X.(*ast.Ident)
+				if ok && stylePkg != "" && id.Name == stylePkg && node.Sel.Name == "Palette" {
+					t.Errorf("%s: direct style.Palette access is forbidden outside theme.go", fs.Position(node.Pos()))
+				}
+			case *ast.Ident:
+				if rawSurfaceIdents[node.Name] {
+					t.Errorf("%s: raw surface helper %s is forbidden; use semantic fill* token", fs.Position(node.Pos()), node.Name)
+				}
+			}
+			return true
+		})
 	}
 }
