@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { parseToml } from '../lib/toml.js';
+import { DEFAULT_CONFIG, schemaEntries } from '../lib/schema.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const RUST_CONFIG = resolve(ROOT, 'src/config.rs');
+
+function rustConstant(name) {
+  const source = readFileSync(RUST_CONFIG, 'utf8');
+  const match = source.match(
+    new RegExp(`const ${name}: &str = r#"([\\s\\S]*?)"#;`),
+  );
+  assert.ok(match, `${name} missing from src/config.rs`);
+  return parseToml(match[1]);
+}
+
+test('JS 默认配置与 Rust DEFAULT_CONFIG 逐字段一致', () => {
+  const rust = rustConstant('DEFAULT_CONFIG');
+  const expected = structuredClone(DEFAULT_CONFIG);
+  // Rust 加载时会用 parse_base_url 补尾斜杠；这里比对配置文本中的字面默认值。
+  assert.deepEqual(rust, expected);
+});
+
+test('schema 的 26 个字段都具备默认值、合法值与越界校验', async () => {
+  const { defaultConfig, schemaEntries, validateConfig } = await import('../lib/schema.js');
+  const entries = schemaEntries();
+  assert.equal(entries.length, 26);
+
+  const config = defaultConfig();
+  assert.deepEqual(validateConfig(config), []);
+
+  for (const entry of entries) {
+    const name = entry.key.split('.')[1];
+    assert.ok(Object.hasOwn(config[entry.section], name), entry.key);
+    if (entry.min === undefined || entry.kind === 'string') continue;
+    const low = structuredClone(config);
+    low[entry.section][name] = entry.readOnly ? entry.min + 1 : entry.min - 1;
+    const high = structuredClone(config);
+    high[entry.section][name] = entry.max + 1;
+    assert.deepEqual(
+      validateConfig(low).map(error => error.field),
+      [entry.key],
+      `${entry.key} lower bound`,
+    );
+    assert.deepEqual(
+      validateConfig(high).map(error => error.field),
+      [entry.key],
+      `${entry.key} upper bound`,
+    );
+  }
+
+  const stringCases = [
+    ['dsh.home', ''],
+    ['pet.selected', 'bad/id'],
+    ['pet.assets_dir', 'relative/path'],
+  ];
+  for (const [key, invalid] of stringCases) {
+    const config = defaultConfig();
+    const [section, name] = key.split('.');
+    config[section][name] = invalid;
+    assert.deepEqual(validateConfig(config).map(error => error.field), [key], key);
+  }
+});

@@ -6,21 +6,21 @@
 
 ```mermaid
 flowchart TD
-    CLI[命令行与 GTK Application\nmain.rs] --> BRIDGE[DSH 连接桥\ndsh_client.rs]
-    CLI --> STATUS[窗口与状态 sustav\nmain_window/mod.rs]
-    CLI --> CFG[配置与热重载\nconfig.rs]
-    CLI --> WIDGET[原生悬浮组件\nwidget/]
-    BRIDGE --> AUTH[凭据与 launch URL\nauth.rs]
-    BRIDGE --> RETRY[线性重试\nretry.rs]
-    STATUS --> WEBVIEW[按需求载 WebView\nmain_window/webview.rs]
-    STATUS --> ERROR[状态页与错误页\nmain_window/error_page.rs]
-    WIDGET --> PET[原生桌宠子系统\npet/]
-    PET --> PLAYER[VP9 alpha 播放与素材定位\npet/player.rs, pet/assets.rs]
-    PET --> WL[Wayland 输入区\npet/wayland_input.rs]
-    CLI --> TRAY[系统托盘\ntray.rs]
-    STYLE[样式安装\nstyle.rs] --> STATUS
+    CLI["命令行与 GTK Application<br/>main.rs"] --> BRIDGE["DSH 连接桥<br/>dsh_client.rs"]
+    CLI --> STATUS["窗口与状态系统<br/>main_window/mod.rs"]
+    CLI --> CFG["配置与热重载<br/>config.rs"]
+    CLI --> WIDGET["原生悬浮组件<br/>widget/"]
+    BRIDGE --> AUTH["凭据与 launch URL<br/>auth.rs"]
+    BRIDGE --> RETRY["线性重试<br/>retry.rs"]
+    STATUS --> WEBVIEW["按需加载 WebView<br/>main_window/webview.rs"]
+    STATUS --> ERROR["状态页与错误页<br/>main_window/error_page.rs"]
+    WIDGET --> PET["原生桌宠子系统<br/>pet/"]
+    PET --> PLAYER["VP9 alpha 播放与素材定位<br/>pet/player.rs, pet/assets.rs"]
+    PET --> WL["Wayland 输入区<br/>pet/wayland_input.rs"]
+    CLI --> TRAY["系统托盘<br/>tray.rs"]
+    STYLE["样式安装<br/>style.rs"] --> STATUS
     STYLE --> WIDGET
-    BLUR[毛玻璃后端\nblur.rs, blur/wayland.rs] --> STATUS
+    BLUR["毛玻璃后端<br/>blur.rs, blur/wayland.rs"] --> STATUS
 ```
 
 所有 GTK 构件在首次初始化 GTK 的线程上使用；连接桥在独立 Tokio 线程运行。插件是独立 JavaScript 进程外的 DSH 设置扩展，通过宿主 Fetch 路由读写同一份配置文件，并通过 `webserver/entry-url` 写入 `launch-url`。

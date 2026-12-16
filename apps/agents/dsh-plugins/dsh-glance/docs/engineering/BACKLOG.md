@@ -21,12 +21,14 @@
 | B08 | 真机受限 | Guix 打包与脱离 shell 运行未在本轮验证 | 执行 `just pkg-build`，在普通环境运行打包产物，再记录结果 |
 | B09 | 待处理 | `src/pet/mod.rs`（约 6350 行）、`src/dsh_client.rs`（约 4150 行）与 `src/pet/watch.rs`（约 3300 行）超过单一模块的可读尺度 | 先以测试固定领域契约，再按职责拆分；不为了行数机械拆分，避免增加浅层转发 |
 | B10 | 待处理 | 缺少机器可执行的模块边界检查；当前只有 clippy lint 和单元测试 | 在验证稳定后添加 AST/脚本检查，约束核心模块不得反向依赖 UI 或引入环依赖 |
-| B11 | 待处理 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 建立字段元数据对照测试，覆盖所有 schema key、范围与热生效标记，防止两侧漂移 |
+| B11 | 已完成 | 配置字段校验分散在 Rust `config.rs` 与 JS `schema.js` | 新增契约测试比对 Rust 默认配置文本与 JS schema，并覆盖 26 个字段的默认值、边界与关键字符串校验；热生效标记仍由浏览器 UI 测试覆盖 |
 | B12 | 待处理 | `src/auth.rs` 的 cookie 名 authority 规则与 launch URL 校验是凭据核心，但部分私有辅助函数通过模块内测试覆盖 | 保持现有测试；后续拆分时优先提取凭据领域模块并保留全部测试 |
+| B13 | 待确认 | Rust 默认配置文本写 `dsh.url = "http://127.0.0.1:3080"`，加载后补尾斜杠；插件默认值保持不带斜杠，设置页保存不补斜杠 | 当前两侧运行行为都能连到同一地址；是否统一保存形态由用户决定，契约测试只固定现有默认值文本 |
 
 ## 完成记录
 
 | 批次 | 内容 | 验证凭据 | 提交 |
 | --- | --- | --- | --- |
 | 基线 | 从 `4105b41` 建立隔离分支，复制未提交 launch URL 同步与凭据重连改动 | `just code-verify` 通过，345 个 Rust 测试通过、17 个忽略，`node --test dsh-glance-plugin/test` 9 项通过 | 随首批一起提交 |
-| B02 | 提取配置目录文件变化监视为独立模块 | `just code-verify` 通过，迁移后两项监视测试仍在 `file_watch::tests` 下通过 | 待提交 |
+| B02 | 提取配置目录文件变化监视为独立模块 | `just code-verify` 通过，迁移后两项监视测试仍在 `file_watch::tests` 下通过 | `a58ea5b` |
+| B11 | 固化 Rust 默认配置与 JS schema 的默认值/边界契约 | `node --test dsh-glance-plugin/test` 44 项通过；`just code-verify` 通过 | 待提交 |
