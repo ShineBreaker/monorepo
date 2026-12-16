@@ -170,10 +170,13 @@ exit 0
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(snaps) < 2 {
-		t.Fatalf("snapshots = %d, want at least initial + final", len(snaps))
+	if len(snaps) < 3 {
+		t.Fatalf("snapshots = %d, want placeholder + plan + final", len(snaps))
 	}
-	first := snaps[0]
+	if placeholder := snaps[0]; placeholder.Done || placeholder.Summary.Total != 0 {
+		t.Fatalf("placeholder snapshot = done %v total %d, want an empty evaluating state", placeholder.Done, placeholder.Summary.Total)
+	}
+	first := snaps[1]
 	if first.Summary.Total != 2 || first.Summary.Pending != 2 {
 		t.Fatalf("initial snapshot = %+v", first.Summary)
 	}

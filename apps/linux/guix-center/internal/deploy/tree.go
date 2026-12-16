@@ -43,23 +43,9 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 	if !ok || a == nil || a.exec == nil {
 		return a.Run(ctx, title, dir, argv)
 	}
-	stdout, evalOut, evalErr := a.Capture(ctx, "求值派生", dir, evalArgv)
-	if evalOut.ExitCode != 0 || evalOut.Err != nil || evalErr != nil {
-		return evalOut, evalErr
-	}
-	drvs := parseDerivations(stdout)
-	if len(drvs) == 0 {
-		return a.Run(ctx, title, dir, argv)
-	}
-	plan, err := buildtree.LoadPlan(drvs)
-	if err != nil {
-		a.write(exec.Line{Stream: "out", Text: "构建树不可用，回退普通构建: " + err.Error()})
-		return a.Run(ctx, title, dir, argv)
-	}
-	tracker := buildtree.NewTracker(plan)
 	var lastEmit time.Time
 	emit := func(snap *buildtree.Snapshot, force bool) {
-		if a.Tree == nil {
+		if a.Tree == nil || snap == nil {
 			return
 		}
 		now := time.Now()
@@ -69,6 +55,34 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 		lastEmit = now
 		a.Tree(snap)
 	}
+	// 求值先于构建：先发一个空快照，界面与终端立刻切到构建树页并显示
+	// 「正在求值派生…」，不再让作业面板空着日志页等求值结束。
+	placeholder := buildtree.NewTracker(nil)
+	emit(placeholder.Snapshot(), true)
+	stdout, evalOut, evalErr := a.Capture(ctx, "求值派生", dir, evalArgv)
+	if evalOut.ExitCode != 0 || evalOut.Err != nil || evalErr != nil {
+		e := evalErr
+		if e == nil {
+			e = evalOut.Err
+		}
+		if e == nil {
+			e = fmt.Errorf("求值退出码 %d", evalOut.ExitCode)
+		}
+		emit(placeholder.Finish(e), true)
+		return evalOut, evalErr
+	}
+	drvs := parseDerivations(stdout)
+	if len(drvs) == 0 {
+		emit(placeholder.Finish(nil), true)
+		return a.Run(ctx, title, dir, argv)
+	}
+	plan, err := buildtree.LoadPlan(drvs)
+	if err != nil {
+		a.write(exec.Line{Stream: "out", Text: "构建树不可用，回退普通构建: " + err.Error()})
+		emit(placeholder.Finish(nil), true)
+		return a.Run(ctx, title, dir, argv)
+	}
+	tracker := buildtree.NewTracker(plan)
 	emit(tracker.Snapshot(), true)
 	if len(plan.Nodes) == 0 {
 		snap := tracker.Finish(nil)
@@ -79,6 +93,7 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 	scriptPath, err := writeRunnerScript()
 	if err != nil {
 		a.write(exec.Line{Stream: "out", Text: "构建树运行器不可用，回退普通构建: " + err.Error()})
+		emit(tracker.Finish(nil), true)
 		return a.Run(ctx, title, dir, argv)
 	}
 	defer os.Remove(scriptPath)
@@ -131,6 +146,7 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 	// status)、运行器脚本语法不兼容）：回退普通命令，构建照常完成。
 	if !seenBuildEvent && (outcome.ExitCode != 0 || outcome.Err != nil) && !errors.Is(outcome.Err, errs.ErrCancelled) && ctx.Err() == nil {
 		a.write(exec.Line{Stream: "out", Text: "构建树运行器没有产出事件，回退普通构建"})
+		emit(tracker.Finish(nil), true)
 		return a.Run(ctx, title, dir, argv)
 	}
 	var finishErr error

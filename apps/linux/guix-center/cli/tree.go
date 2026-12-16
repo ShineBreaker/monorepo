@@ -203,7 +203,11 @@ func renderTerminalTree(snap *buildtree.Snapshot, overrides map[string]bool, col
 
 	rows := buildtree.Rows(snap, overrides)
 	if len(rows) == 0 {
-		lines = append(lines, paint("没有待构建的派生包", ansiDim, color))
+		msg := "没有待构建的派生包"
+		if !snap.Done {
+			msg = "正在求值派生…"
+		}
+		lines = append(lines, paint(msg, ansiDim, color))
 		return fitLines(lines, width, height)
 	}
 	maxRows := height - 1

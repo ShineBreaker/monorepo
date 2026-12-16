@@ -37,6 +37,22 @@ func (s *Shell) jobTreeView() {
 				return ""
 			}).Style(style.FontSize(11), style.TextColor(palOnSurfaceVariant), style.NoWrap(true))
 		})
+		ui.Text(func() string {
+			_ = s.srcRev.Get()
+			_ = s.job.Get()
+			_ = s.treeRev.Get()
+			job := s.currentJob()
+			if job == nil || job.Tree == nil || len(job.Tree.Nodes) > 0 {
+				return ""
+			}
+			if job.Tree.Done && job.Tree.Err != "" {
+				return "构建树不可用"
+			}
+			if job.Tree.Done {
+				return "没有待构建的派生包"
+			}
+			return "正在求值派生…"
+		}).Style(style.FontSize(12), style.TextColor(palOnSurfaceVariant), style.Padding(4, 8, 0, 8))
 		ui.List(func() []buildtree.Row {
 			_ = s.srcRev.Get()
 			_ = s.job.Get()
