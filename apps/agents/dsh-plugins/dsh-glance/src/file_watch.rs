@@ -2,6 +2,7 @@
 //!
 //! `config.toml` 变化触发重载，`launch-url` / `session` 变化只让已经放弃的连接桥重连。
 //! 两种文件都由设置插件原子替换，所以监视目录而不是文件本身。
+//! 连接桥停在缺凭据的等待状态时，凭据出现也要重新发起连接。
 
 use crate::{auth, config};
 use gtk4::prelude::*;
@@ -27,9 +28,15 @@ fn touches_path(watched: &Path, file: Option<&Path>, other_file: Option<&Path>) 
 }
 
 /// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
-/// 才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
+/// 或停在缺凭据的等待状态才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
 fn should_retry_after_credentials(status: Option<&crate::main_window::BridgeSnapshot>) -> bool {
-    matches!(status, Some(crate::main_window::BridgeSnapshot::Failed(_)))
+    matches!(
+        status,
+        Some(
+            crate::main_window::BridgeSnapshot::Failed(_)
+                | crate::main_window::BridgeSnapshot::NeedsSetup(_)
+        )
+    )
 }
 
 /// 监视配置目录，按 200ms 合并事件后分流给配置重载和连接桥重连。
@@ -134,9 +141,14 @@ mod tests {
             &retry,
         );
         assert_eq!(attempted.get(), 1);
+        retry_bridge_after_credentials(
+            Some(&BridgeSnapshot::NeedsSetup("missing".to_owned())),
+            &retry,
+        );
+        assert_eq!(attempted.get(), 2);
         retry_bridge_after_credentials(None, &retry);
         retry_bridge_after_credentials(Some(&BridgeSnapshot::Connecting { attempt: 1 }), &retry);
         retry_bridge_after_credentials(Some(&BridgeSnapshot::Connected), &retry);
-        assert_eq!(attempted.get(), 1);
+        assert_eq!(attempted.get(), 2);
     }
 }

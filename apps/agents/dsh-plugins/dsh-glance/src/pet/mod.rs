@@ -2790,7 +2790,7 @@ impl PetWorld {
             BridgeEvent::Status(BridgeStatus::Connecting { attempt }) if *attempt > 0 => {
                 self.reset_work_for_connection();
             }
-            BridgeEvent::Status(BridgeStatus::Failed(_)) => {
+            BridgeEvent::Status(BridgeStatus::Failed(_) | BridgeStatus::NeedsSetup(_)) => {
                 self.reset_work_for_connection();
             }
             BridgeEvent::Status(_) => {}
@@ -2809,6 +2809,23 @@ impl PetWorld {
         };
         instance.say(say);
         true
+    }
+
+    /// 首次连上后的操作提示：对第一个实例说一句话，十秒后自己收起。
+    pub fn announce_widget_hint(&self, text: &str) -> bool {
+        let Some(instance) = self.instances.borrow().first().cloned() else {
+            return false;
+        };
+        self.say(
+            &instance.config.id,
+            &LocalSay {
+                text: text.to_owned(),
+                image: None,
+                url: None,
+                duration: Some(10_000),
+                anim: None,
+            },
+        )
     }
 
     /// 内部气泡点击入口（真机测试与 GTK 气泡手势共用同一路径）。

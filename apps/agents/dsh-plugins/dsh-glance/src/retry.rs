@@ -52,7 +52,8 @@ where
 
 /// 连接策略：立即尝试一次，失败后按 5/10/15/20/25 秒线性退避最多重试 5 次，
 /// 每次重试前重新读取凭据。`wait` 会在每次重试前被调用一次，因此也适合作为
-/// 「第 k/5 次重试」状态通知点。
+/// 「第 k/5 次重试」状态通知点。`is_terminal` 为真的失败（例如凭据缺失/失效）
+/// 不再重试，也不进入退避等待，直接返回给调用方。
 pub async fn connect_with_retries<
     Credentials,
     Output,
@@ -67,6 +68,7 @@ pub async fn connect_with_retries<
     mut reload_credentials: LoadCredentials,
     mut connect: Connect,
     mut wait: Wait,
+    is_terminal: impl Fn(&RetryFailure<CredentialError, ConnectionError>) -> bool,
 ) -> Result<Output, RetryFailure<CredentialError, ConnectionError>>
 where
     LoadCredentials: FnMut() -> Result<Credentials, CredentialError>,
@@ -82,6 +84,9 @@ where
         },
         Err(error) => RetryFailure::CredentialLoad(error),
     };
+    if is_terminal(&last_failure) {
+        return Err(last_failure);
+    }
 
     for delay in RETRY_DELAYS {
         wait(delay).await;
@@ -92,6 +97,9 @@ where
             },
             Err(error) => RetryFailure::CredentialLoad(error),
         };
+        if is_terminal(&last_failure) {
+            return Err(last_failure);
+        }
     }
 
     Err(last_failure)
@@ -136,6 +144,7 @@ mod tests {
                 waits.borrow_mut().push(delay);
                 std::future::ready(())
             },
+            |_| false,
         )
         .await;
 
@@ -159,6 +168,7 @@ mod tests {
                 waits.borrow_mut().push(delay);
                 std::future::ready(())
             },
+            |_| false,
         )
         .await;
 
@@ -185,11 +195,38 @@ mod tests {
                 waits.borrow_mut().push(delay);
                 std::future::ready(())
             },
+            |_| false,
         )
         .await;
 
         assert_eq!(result, Ok(2));
         assert_eq!(reload_count.get(), 2);
         assert_eq!(*waits.borrow(), RETRY_DELAYS[..1]);
+    }
+
+    #[tokio::test]
+    async fn terminal_failures_return_without_retrying_or_waiting() {
+        let reload_count = Cell::new(0);
+        let waits = RefCell::new(Vec::new());
+        let result = connect_with_retries(
+            || {
+                reload_count.set(reload_count.get() + 1);
+                Err::<(), _>("credentials missing")
+            },
+            |()| async { Ok::<(), &'static str>(()) },
+            |delay| {
+                waits.borrow_mut().push(delay);
+                std::future::ready(())
+            },
+            |failure| matches!(failure, RetryFailure::CredentialLoad(_)),
+        )
+        .await;
+
+        assert_eq!(
+            result,
+            Err(RetryFailure::CredentialLoad("credentials missing"))
+        );
+        assert_eq!(reload_count.get(), 1);
+        assert!(waits.borrow().is_empty());
     }
 }

@@ -6,6 +6,7 @@ pub mod dsh_client;
 pub mod file_watch;
 pub mod logging;
 pub mod main_window;
+pub mod onboarding;
 pub mod pet;
 pub mod retry;
 pub mod session_tracker;
@@ -33,6 +34,9 @@ static RESIDENT: OnceLock<()> = OnceLock::new();
 thread_local! {
     /// 激活时加载的配置；连接桥、主窗口和悬浮窗共用同一份。
     static CONFIG: RefCell<Option<Rc<config::Config>>> = const { RefCell::new(None) };
+
+    /// 当前 GTK 应用；插件安装完成后重建原生桌宠时需要它。
+    static APPLICATION: RefCell<Option<gtk4::Application>> = const { RefCell::new(None) };
 
     /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
     static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
@@ -115,6 +119,7 @@ fn main() -> glib::ExitCode {
         // 常驻进程：即使暂时没有窗口也保持存活，直到 --quit。
         std::mem::forget(application.hold());
         log::info!("dsh-glance activated");
+        APPLICATION.with(|slot| *slot.borrow_mut() = Some(application.clone()));
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
@@ -137,7 +142,8 @@ fn main() -> glib::ExitCode {
             floating_widget(application, &config.widget, actions);
         }
         install_tray(application);
-        if config.main_window.open_on_startup {
+        let onboarding_incomplete = !crate::onboarding::load_state().onboarding_completed;
+        if config.main_window.open_on_startup || onboarding_incomplete {
             main_window(application).show();
         }
         let receiver = start_bridge(config.dsh.url.clone());
@@ -173,6 +179,9 @@ fn main() -> glib::ExitCode {
                                 widget.on_bridge_status(&status);
                             }
                         });
+                        if matches!(status, BridgeSnapshot::Connected) {
+                            maybe_show_widget_hint();
+                        }
                     }
                     BridgeEvent::Session(session) => {
                         WIDGET.with(|slot| {
@@ -350,10 +359,74 @@ fn reload_configuration() {
 }
 
 /// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
-/// 才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
+/// 或停在缺凭据的等待状态时才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
 fn retry_bridge_after_credentials() {
     let status = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
     file_watch::retry_bridge_after_credentials(status.as_ref(), &reconnect_bridge);
+}
+
+const WIDGET_HINT_TITLE: &str = "悬浮窗用法";
+const WIDGET_HINT_STATUS: &str = "短按输入·长按拖动·右键菜单";
+const PET_HINT_TEXT: &str = "左键短按：快捷输入 · 长按拖动 · 右键菜单";
+
+/// 引导走完且首次连上 dsh web 后，在悬浮窗旁弹一次操作提示。
+/// 只有真的弹出来了（有桌宠或悬浮徽章）才写入一次性标记。
+pub(crate) fn maybe_show_widget_hint() {
+    let state = crate::onboarding::load_state();
+    if !state.onboarding_completed || state.widget_hint_shown {
+        return;
+    }
+    let shown = PET.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|pet| pet.announce_widget_hint(PET_HINT_TEXT))
+    }) || WIDGET.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|widget| widget.show_hint(WIDGET_HINT_TITLE, WIDGET_HINT_STATUS))
+    });
+    if !shown {
+        return;
+    }
+    let mut state = crate::onboarding::load_state();
+    state.widget_hint_shown = true;
+    if let Err(error) = crate::onboarding::save_state(&state) {
+        log::warn!("cannot save the widget hint state: {error}");
+    }
+}
+
+/// 安装 dsh-pet 成功后尝试立刻把悬浮徽章换成原生桌宠，免得用户为了素材再重启一次
+/// dsh-glance。没有新素材、未启用桌宠或已经处于桌宠模式时返回 false/保持现状。
+pub(crate) fn promote_to_native_pet_after_plugins() -> bool {
+    if PET.with(|slot| slot.borrow().is_some()) {
+        return true;
+    }
+    let config = CONFIG.with(|slot| slot.borrow().clone());
+    let Some(config) = config else {
+        return false;
+    };
+    if !config.pet.enabled {
+        return false;
+    }
+    let application = APPLICATION.with(|slot| slot.borrow().clone());
+    let Some(application) = application else {
+        return false;
+    };
+    let Some(pet) = pet::PetWorld::try_start_with(
+        &application,
+        &config,
+        screen_size(),
+        shared_actions(&application),
+    ) else {
+        return false;
+    };
+    // 先收掉徽章（Drop 会销毁它的顶层窗口），再让桌宠接管同一位置。
+    WIDGET.with(|slot| {
+        slot.borrow_mut().take();
+    });
+    log::info!("pet: native pet activated after plugin install");
+    PET.with(|slot| *slot.borrow_mut() = Some(pet));
+    true
 }
 
 /// 主窗口只有一个，第一次打开时才创建。
@@ -366,6 +439,9 @@ fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
         CONFIG.with(|slot| Rc::clone(slot.borrow().as_ref().expect("配置在激活时已经加载")));
     let window = MainWindow::new(application, &config, reconnect_bridge);
     MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
+    if !crate::onboarding::load_state().onboarding_completed {
+        window.require_onboarding();
+    }
     // 调试模式的 `heartbeat` 开关：主窗口开着时每两秒报一次状态。
     if debug::flags().heartbeat {
         let watched = Rc::downgrade(&window);
@@ -518,6 +594,7 @@ fn summarize(event: &BridgeEvent) -> String {
                 format!("connecting（第 {attempt}/5 次重试前）")
             }
             BridgeStatus::Connected => "connected".to_owned(),
+            BridgeStatus::NeedsSetup(error) => format!("needs-setup：{error}"),
             BridgeStatus::Failed(error) => format!("failed：{error}"),
         },
         BridgeEvent::Session(event) => {

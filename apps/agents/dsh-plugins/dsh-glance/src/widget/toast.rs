@@ -192,6 +192,16 @@ impl ToastHost {
         self.hide();
     }
 
+    /// 悬浮窗旁的首次操作提示：不绑定会话，十秒后自己淡出。
+    pub(crate) fn show_hint(&self, title: &str, status: &str) {
+        self.show_toast(&Notice {
+            session_id: String::new(),
+            title: title.to_owned(),
+            status: status.to_owned(),
+            auto_hide: Some(Duration::from_secs(10)),
+        });
+    }
+
     /// 收起提醒条并清空队列。
     pub(crate) fn hide(&self) {
         if let Some(toast) = self.toast.borrow().as_ref() {
@@ -416,7 +426,7 @@ impl Toast {
             .borrow()
             .as_ref()
             .map(|notice| notice.session_id.clone());
-        if let Some(session_id) = session {
+        if let Some(session_id) = session.filter(|session_id| !session_id.is_empty()) {
             (self.actions.open_session)(session_id);
         }
         self.close_current();

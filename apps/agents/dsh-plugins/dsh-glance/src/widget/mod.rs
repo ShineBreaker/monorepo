@@ -213,6 +213,13 @@ impl Widget {
         self.refresh();
     }
 
+    /// 首次连上后的操作提示：在徽章旁弹一张自动淡出的卡片。
+    pub fn show_hint(self: &Rc<Self>, title: &str, status: &str) -> bool {
+        let host = self.toast_host();
+        host.show_hint(title, status);
+        true
+    }
+
     /// 某个会话的状态变了。
     pub fn on_session_event(self: &Rc<Self>, event: &SessionEvent) {
         if let SessionEvent::Removed { session_id } = event {
@@ -437,7 +444,11 @@ fn aggregate(
             Session::Done => {}
         }
     }
-    if matches!(bridge, BridgeSnapshot::Failed(_)) || error {
+    if matches!(
+        bridge,
+        BridgeSnapshot::Failed(_) | BridgeSnapshot::NeedsSetup(_)
+    ) || error
+    {
         pill::Look::Error
     } else if needs_input {
         pill::Look::NeedsInput

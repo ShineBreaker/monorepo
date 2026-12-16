@@ -2,6 +2,7 @@
 //! 空闲超时后才销毁 WebView 释放 WebKit 进程的内存。
 
 mod error_page;
+mod onboarding;
 mod webview;
 
 use crate::blur::{self, Blur};
@@ -12,7 +13,8 @@ use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{ApplicationWindow, EventControllerKey, Overlay, PropagationPhase, Stack};
-use std::cell::RefCell;
+use onboarding::{ConnectionPage, OnboardingPage};
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 use url::Url;
@@ -20,6 +22,8 @@ use webkit6::prelude::*;
 
 const PAGE_WEB: &str = "web";
 const PAGE_STATUS: &str = "status";
+const PAGE_ONBOARD: &str = "onboard";
+const PAGE_CONNECT: &str = "connect";
 const ZOOM_STEP: f64 = 1.1;
 const ZOOM_LIMITS: (f64, f64) = (0.25, 5.0);
 
@@ -31,6 +35,8 @@ pub enum BridgeSnapshot {
         attempt: usize,
     },
     Connected,
+    /// 缺少可用的凭据或会话：需要安装插件、重启 dsh web 或手动提供启动行。
+    NeedsSetup(String),
     /// 5 次重试都失败后的原因，原样展示给用户。
     Failed(String),
 }
@@ -40,6 +46,7 @@ impl From<&BridgeStatus> for BridgeSnapshot {
         match status {
             BridgeStatus::Connecting { attempt } => Self::Connecting { attempt: *attempt },
             BridgeStatus::Connected => Self::Connected,
+            BridgeStatus::NeedsSetup(error) => Self::NeedsSetup(error.to_string()),
             BridgeStatus::Failed(error) => Self::Failed(error.to_string()),
         }
     }
@@ -97,6 +104,10 @@ pub struct MainWindow {
     overlay: Overlay,
     status: StatusPage,
     bar: StatusBar,
+    onboard: Rc<OnboardingPage>,
+    connect_page: Rc<ConnectionPage>,
+    /// 首次引导还没走完：在应用层调 `require_onboarding` 后为 true，直到点击完成。
+    onboarding_required: Cell<bool>,
     appearance: MainWindowConfig,
     base: Url,
     state: RefCell<State>,
@@ -146,11 +157,16 @@ impl MainWindow {
         let overlay = Overlay::new();
         let bar = StatusBar::new();
         overlay.add_overlay(&bar.widget);
-        let status = StatusPage::new(on_retry);
+        let on_retry: Rc<dyn Fn()> = Rc::new(on_retry);
+        let status = StatusPage::new({
+            let on_retry = Rc::clone(&on_retry);
+            move || on_retry()
+        });
         let stack = Stack::new();
         // 不用切页动画：WebView 自己绘制内容，交叉淡入会卡在半途，两页都看不清。
         stack.add_named(&overlay, Some(PAGE_WEB));
-        stack.add_named(&status.widget, Some(PAGE_STATUS));
+        let status_page = scrim_page(&status.widget);
+        stack.add_named(&status_page, Some(PAGE_STATUS));
         stack.set_visible_child_name(PAGE_STATUS);
         window.set_child(Some(&stack));
 
@@ -192,12 +208,28 @@ impl MainWindow {
                     }
                 }
             });
+            let connect_page = ConnectionPage::new(config.dsh.home.clone(), Rc::clone(&on_retry));
+            let finish: Rc<dyn Fn()> = {
+                let weak = Weak::clone(this);
+                Rc::new(move || {
+                    if let Some(main) = weak.upgrade() {
+                        main.finish_onboarding();
+                    }
+                })
+            };
+            let onboard =
+                OnboardingPage::new(config.dsh.home.clone(), Rc::clone(&on_retry), finish);
+            stack.add_named(&onboard.widget, Some(PAGE_ONBOARD));
+            stack.add_named(&connect_page.widget, Some(PAGE_CONNECT));
             Self {
                 window,
                 stack,
                 overlay,
                 status,
                 bar,
+                onboard,
+                connect_page,
+                onboarding_required: Cell::new(false),
                 appearance,
                 base: config.dsh.url.clone(),
                 state: RefCell::new(State::default()),
@@ -229,6 +261,31 @@ impl MainWindow {
         self.disarm_idle();
         self.withdraw_undrawn_page();
         self.window.present();
+        if self.onboarding_required.get() {
+            self.onboard.on_shown();
+            self.show_page(PAGE_ONBOARD);
+            log::debug!("main window: shown, {}", self.describe());
+            return;
+        }
+        if self.stack.visible_child_name().as_deref() == Some(PAGE_ONBOARD) {
+            log::debug!("main window: shown, {}", self.describe());
+            return;
+        }
+        if self.stack.visible_child_name().as_deref() == Some(PAGE_CONNECT) {
+            if matches!(self.state.borrow().bridge, BridgeSnapshot::Connected) {
+                self.enter_connected_web();
+            } else {
+                let bridge = self.state.borrow().bridge.clone();
+                self.connect_page.on_shown(&bridge);
+                log::debug!("main window: shown, {}", self.describe());
+                return;
+            }
+        }
+        if matches!(self.state.borrow().bridge, BridgeSnapshot::NeedsSetup(_)) {
+            self.show_connect_page();
+            log::debug!("main window: shown, {}", self.describe());
+            return;
+        }
         let ready = {
             let state = self.state.borrow();
             state.connected() && self.overlay.child().is_none()
@@ -239,9 +296,63 @@ impl MainWindow {
         log::debug!("main window: shown, {}", self.describe());
     }
 
+    /// 应用层在首次启动时调用：把向导定为当前页。实际显示窗口由 `show` 负责。
+    pub fn require_onboarding(&self) {
+        self.onboarding_required.set(true);
+        self.onboard.on_shown();
+        self.show_page(PAGE_ONBOARD);
+    }
+
+    fn show_connect_page(&self) {
+        let bridge = self.state.borrow().bridge.clone();
+        self.connect_page.on_shown(&bridge);
+        self.show_page(PAGE_CONNECT);
+    }
+
+    /// 向导完成或在连接页上连上了：走回 WebView 的正常露面流程。
+    fn enter_connected_web(&self) {
+        self.bar.hide();
+        let (mounted, loaded) = {
+            let state = self.state.borrow();
+            (self.overlay.child().is_some(), state.loaded)
+        };
+        if loaded {
+            if self.page_drawn() {
+                self.show_page(PAGE_WEB);
+            } else {
+                self.status.show_connecting(0);
+                self.show_page(PAGE_STATUS);
+                self.window.queue_draw();
+            }
+        } else {
+            self.status.show_connecting(0);
+            self.show_page(PAGE_STATUS);
+            if !mounted && self.window.is_visible() {
+                self.mount_webview();
+            }
+        }
+    }
+
+    fn finish_onboarding(&self) {
+        self.onboarding_required.set(false);
+        let mut state = crate::onboarding::load_state();
+        state.onboarding_completed = true;
+        if let Err(error) = crate::onboarding::save_state(&state) {
+            log::warn!("cannot save onboarding state: {error}");
+        }
+        let bridge = self.state.borrow().bridge.clone();
+        match bridge {
+            BridgeSnapshot::Connected => {
+                self.enter_connected_web();
+                crate::maybe_show_widget_hint();
+            }
+            _ => self.show_connect_page(),
+        }
+    }
+
     /// 重新呈现窗口之前：还没画出来的页面先收回状态页后面，从这一刻起重新等状态页画出一帧。
     fn withdraw_undrawn_page(&self) {
-        if !self.page_drawn() {
+        if self.showing_web() && !self.page_drawn() {
             self.show_page(PAGE_STATUS);
         }
     }
@@ -348,41 +459,69 @@ impl MainWindow {
     /// 所以调用方在创建后要把最近的状态补送一次。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         self.state.borrow_mut().bridge = status.clone();
+        self.onboard.on_bridge_status(status);
+        self.connect_page.on_bridge_status(status);
+        let current = self.stack.visible_child_name();
+        let in_setup =
+            current.as_deref() == Some(PAGE_ONBOARD) || current.as_deref() == Some(PAGE_CONNECT);
         match status {
             // 页面此刻露着，重试期间绝不换页，只在顶部提示。状态页在前面时状态页照常更新：
             // 上一次失败的错误页和「立即重试」不能在重连期间继续挂着。
             BridgeSnapshot::Connecting { attempt } => {
                 if self.showing_web() {
                     self.bar.show_connecting(*attempt);
-                } else {
+                } else if !in_setup {
                     self.status.show_connecting(*attempt);
                     self.show_page(PAGE_STATUS);
                 }
             }
             BridgeSnapshot::Connected => {
                 self.bar.hide();
-                let (mounted, loaded) = {
-                    let state = self.state.borrow();
-                    (self.overlay.child().is_some(), state.loaded)
-                };
-                if loaded {
-                    // 页面加载过：已经露面的原样保留；还没露面的让帧时钟再走一帧，
-                    // [`Self::reveal_if_due`] 会在状态页画完之后决定。
-                    self.window.queue_draw();
-                } else if mounted {
-                    // 页面还在加载：错误页换成连接中，等它加载完自己露面。
-                    self.status.show_connecting(0);
-                    self.show_page(PAGE_STATUS);
-                } else if self.window.is_visible() {
-                    // 窗口关着就不创建 WebView：常驻时保持轻量，下次打开再说。
-                    self.mount_webview();
+                if current.as_deref() == Some(PAGE_ONBOARD) {
+                    // 向导页留着，等用户看完操作说明并点完成。
+                } else if current.as_deref() == Some(PAGE_CONNECT) {
+                    if !self.onboarding_required.get() {
+                        self.enter_connected_web();
+                    }
+                } else {
+                    let (mounted, loaded) = {
+                        let state = self.state.borrow();
+                        (self.overlay.child().is_some(), state.loaded)
+                    };
+                    if loaded {
+                        // 页面加载过：已经露面的原样保留；还没露面的让帧时钟再走一帧，
+                        // [`Self::reveal_if_due`] 会在状态页画完之后决定。
+                        self.window.queue_draw();
+                    } else if mounted {
+                        // 页面还在加载：错误页换成连接中，等它加载完自己露面。
+                        self.status.show_connecting(0);
+                        self.show_page(PAGE_STATUS);
+                    } else if self.window.is_visible() {
+                        // 窗口关着就不创建 WebView：常驻时保持轻量，下次打开再说。
+                        self.mount_webview();
+                    }
                 }
             }
             BridgeSnapshot::Failed(reason) => {
                 self.bar.hide();
-                // 此刻确实没连上：之后页面加载完也不能把这张错误页顶掉。
-                self.status.show_failed(BRIDGE_FAILED, reason);
-                self.show_page(PAGE_STATUS);
+                if !in_setup {
+                    // 此刻确实没连上：之后页面加载完也不能把这张错误页顶掉。
+                    self.status.show_failed(BRIDGE_FAILED, reason);
+                    self.show_page(PAGE_STATUS);
+                }
+            }
+            BridgeSnapshot::NeedsSetup(_) => {
+                self.bar.hide();
+                if current.as_deref() == Some(PAGE_ONBOARD) {
+                    // 向导里连接页已经在显示原因。
+                } else if current.as_deref() == Some(PAGE_CONNECT) {
+                    // 独立连接页自己更新。
+                } else if self.onboarding_required.get() {
+                    self.onboard.on_shown();
+                    self.show_page(PAGE_ONBOARD);
+                } else {
+                    self.show_connect_page();
+                }
             }
         }
     }
@@ -597,6 +736,7 @@ impl MainWindow {
             BridgeSnapshot::Failed(reason) => self.status.show_failed(BRIDGE_FAILED, &reason),
             BridgeSnapshot::Connecting { attempt } => self.status.show_connecting(attempt),
             BridgeSnapshot::Connected => self.status.show_connecting(0),
+            BridgeSnapshot::NeedsSetup(_) => self.status.show_connecting(0),
         }
         log::debug!("webview: discarded");
     }
@@ -649,8 +789,9 @@ fn when_page_is_current(
     });
 }
 
-/// 窗口层透明，毛玻璃由 [`blur`] 提供；两张状态卡片自身半透明，压在模糊背景上仍可读。
-/// 卡片跟着系统主题走：亮色主题下是厚底色的浅卡片、深色文字，暗色主题下反过来。
+/// 窗口层透明，毛玻璃由 [`blur`] 提供。原生页铺一层与 DSH WebUI 页面外壳一致的整页遮罩
+/// （亮色白 86%、暗色 #151517 50%），半透明卡片叠在它上面；WebView 页不套遮罩，页面自己的
+/// 注入 CSS 已画了同样的一层，套两份会叠成双重白底。
 fn style(config: &MainWindowConfig) -> String {
     let blur = if config.blur {
         blur::css(config.blur_radius)
@@ -659,13 +800,22 @@ fn style(config: &MainWindowConfig) -> String {
     };
     format!(
         "window.dsh-main {{ background-color: transparent; {blur} }}
+        .dsh-page-scrim {{ background-color: alpha(#ffffff, 0.86); }}
         .dsh-status-card {{ background-color: alpha(#ffffff, 0.88); color: #1f2329; \
             border-radius: 18px; padding: 28px 36px; }}
         .dsh-status-card button {{ margin-top: 8px; }}
+        .dsh-onboard-card {{ padding: 26px 34px 22px 34px; }}
+        .dsh-onboard-title {{ margin-bottom: 2px; }}
+        .dsh-onboard-status {{ font-weight: 600; }}
+        .dsh-plugin-name {{ font-weight: 700; }}
+        .dsh-onboard-error {{ color: #c01c28; }}
+        .dsh-link-button {{ padding: 2px 6px; }}
         .dsh-status-bar {{ background-color: alpha(#ffffff, 0.92); color: #1f2329; \
             border-radius: 999px; padding: 4px 14px; margin-top: 10px; }}
         @media (prefers-color-scheme: dark) {{
+            .dsh-page-scrim {{ background-color: alpha(#151517, 0.50); }}
             .dsh-status-card {{ background-color: alpha(#1c1c24, 0.82); color: #ececf1; }}
+            .dsh-onboard-error {{ color: #ff7b72; }}
             .dsh-status-bar {{ background-color: alpha(#1c1c24, 0.86); color: #ececf1; }}
         }}"
     )
@@ -676,6 +826,18 @@ thread_local! {
     /// GTK 对象不是 `Send`，所以放在 UI 线程的 `thread_local` 里而不是 `static`。
     static STYLE_PROVIDER: std::cell::OnceCell<gtk4::CssProvider> =
         const { std::cell::OnceCell::new() };
+}
+
+/// 原生页（状态/错误、欢迎向导、连接页）的外层整页容器：铺满窗口并带上页面遮罩。
+fn scrim_page(child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    page.add_css_class("dsh-page-scrim");
+    page.set_halign(gtk4::Align::Fill);
+    page.set_valign(gtk4::Align::Fill);
+    page.set_hexpand(true);
+    page.set_vexpand(true);
+    page.append(child);
+    page
 }
 
 fn install_style(config: &MainWindowConfig) {
@@ -715,8 +877,8 @@ fn zoomed(current: f64, factor: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        shortcut, zoomed, BridgeSnapshot, MainWindow, PageAction, Shortcut, PAGE_STATUS, PAGE_WEB,
-        ZOOM_LIMITS,
+        shortcut, zoomed, BridgeSnapshot, MainWindow, PageAction, Shortcut, PAGE_CONNECT,
+        PAGE_ONBOARD, PAGE_STATUS, PAGE_WEB, ZOOM_LIMITS,
     };
     use crate::config::Config;
     use crate::test_ui::webkit_processes;
@@ -784,6 +946,48 @@ mod tests {
                 "dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的".to_owned()
             )
         );
+        let needs_setup = BridgeStatus::NeedsSetup(ConnectError::Unauthorized);
+        assert_eq!(
+            BridgeSnapshot::from(&needs_setup),
+            BridgeSnapshot::NeedsSetup(
+                "尚未登录或登录已失效，请重新粘贴 dsh web 的启动行".to_owned()
+            )
+        );
+    }
+
+    /// 首次引导页优先于连接桥状态；走完引导之后，缺凭据才交给独立连接页。
+    #[test]
+    fn onboarding_takes_priority_and_needs_setup_shows_the_connection_page() {
+        // 闭包在进程唯一的 GTK 线程上运行；没有显示服务器时整个测试跳过。
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) = crate::test_ui::registered_application("org.dsh.Glance.ActivationTest")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let guided = MainWindow::new(&app, &Config::default(), || {});
+            guided.require_onboarding();
+            assert!(showing(&guided, PAGE_ONBOARD));
+            guided.on_bridge_status(&BridgeSnapshot::NeedsSetup("missing".to_owned()));
+            assert!(
+                showing(&guided, PAGE_ONBOARD),
+                "缺凭据时向导不能被连接页顶掉"
+            );
+            guided.on_bridge_status(&BridgeSnapshot::Connected);
+            assert!(
+                showing(&guided, PAGE_ONBOARD),
+                "连上了也不自动跳过还没看完的向导"
+            );
+
+            let returning = MainWindow::new(&app, &Config::default(), || {});
+            returning.on_bridge_status(&BridgeSnapshot::NeedsSetup("missing".to_owned()));
+            assert!(showing(&returning, PAGE_CONNECT));
+            returning.on_bridge_status(&BridgeSnapshot::Connected);
+            assert!(
+                showing(&returning, PAGE_STATUS),
+                "独立连接页连上后回到正常的 Web 页露面流程"
+            );
+        });
     }
 
     #[test]
@@ -827,6 +1031,19 @@ mod tests {
             );
             // 与其他不显示的窗口测试一样不销毁顶层窗口：还没 realize 的窗口直接 destroy 在当前 GTK 上会崩溃。
         });
+    }
+
+    #[test]
+    fn native_pages_use_the_same_scrim_as_the_dsh_shell() {
+        let css = super::style(&Config::default().main_window);
+        assert!(
+            css.contains(".dsh-page-scrim { background-color: alpha(#ffffff, 0.86); }"),
+            "{css}"
+        );
+        assert!(
+            css.contains(".dsh-page-scrim { background-color: alpha(#151517, 0.50); }"),
+            "{css}"
+        );
     }
 
     /// 常驻时不打开主窗口，就绝不创建 WebView：连接上了也不创建，但要把「已连接」记下来，

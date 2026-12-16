@@ -265,6 +265,15 @@ impl From<auth::AuthError> for ConnectError {
     }
 }
 
+/// 凭据缺失或失效不属于网络抖动：遇到这两类错误应该直接给出设置引导，
+/// 不进入 5 次退避，也不在后台空等。
+fn needs_setup(error: &ConnectError) -> bool {
+    matches!(
+        error,
+        ConnectError::Credentials(_) | ConnectError::Unauthorized
+    )
+}
+
 /// 凭据文件位置，默认在应用配置目录下。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CredentialPaths {
@@ -1393,6 +1402,8 @@ pub enum BridgeStatus {
         attempt: usize,
     },
     Connected,
+    /// 读不到凭据或会话失效：不再重试，等用户安装插件、重启 dsh web 或手动提供启动行。
+    NeedsSetup(ConnectError),
     Failed(ConnectError),
 }
 
@@ -1446,10 +1457,14 @@ async fn run_bridge_with_wait<S, SleepFuture>(
         let client = match establish_connection(&configured_base, paths, &events, &sleep).await {
             Ok(client) => client,
             Err(error) => {
-                log::warn!("giving up on dsh web for now: {error}");
-                let _ = events
-                    .send(BridgeEvent::Status(BridgeStatus::Failed(error)))
-                    .await;
+                let status = if needs_setup(&error) {
+                    log::info!("dsh web needs credential setup: {error}");
+                    BridgeStatus::NeedsSetup(error)
+                } else {
+                    log::warn!("giving up on dsh web for now: {error}");
+                    BridgeStatus::Failed(error)
+                };
+                let _ = events.send(BridgeEvent::Status(status)).await;
                 match wait_for_retry(&commands, &events).await {
                     true => continue,
                     false => return,
@@ -1508,6 +1523,11 @@ where
         reload,
         |credentials| async move { connect(&credentials).await },
         wait,
+        |failure| match failure {
+            RetryFailure::CredentialLoad(error) | RetryFailure::Connection(error) => {
+                needs_setup(error)
+            }
+        },
     )
     .await
     .map_err(|failure| {
@@ -3886,6 +3906,51 @@ mod tests {
             10,
             "手动重试会重新走满 5 次线性退避"
         );
+    }
+
+    /// 凭据缺失不是网络抖动：初次读不出凭据就直接报 NeedsSetup，
+    /// 不进入 5 次退避等待，等用户提供凭据或文件监视触发重连。
+    #[tokio::test]
+    async fn missing_credentials_report_needs_setup_without_retrying() {
+        let dead = url::Url::parse("http://127.0.0.1:9/").unwrap();
+        let dir = TempDir::new();
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let waits = Arc::new(Mutex::new(Vec::new()));
+        let recorded = waits.clone();
+        let bridge = tokio::spawn(run_bridge_with_sleep(
+            dead,
+            dir.paths(),
+            events,
+            command_receiver,
+            move |delay| recorded.lock().unwrap().push(delay),
+        ));
+
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 })
+        ));
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::NeedsSetup(ConnectError::Unauthorized))
+        ));
+        assert!(waits.lock().unwrap().is_empty(), "凭据缺失不应进入退避等待");
+
+        // 「重新检测/立即重试」仍能从 NeedsSetup 状态重新开始。
+        commands.send(BridgeCommand::Retry).await.unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::Connecting { attempt: 0 })
+        ));
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::Status(BridgeStatus::NeedsSetup(ConnectError::Unauthorized))
+        ));
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
