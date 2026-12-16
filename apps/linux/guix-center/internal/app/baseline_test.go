@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 )
 
@@ -130,5 +132,79 @@ func TestPendingBaselineFallsBackWithoutGitHistory(t *testing.T) {
 	}
 	if strings.Contains(pending.System.Unified(1), "%packages-base") {
 		t.Fatal("fallback comparison leaked expanded module content")
+	}
+}
+
+// TestPendingBaselineScansAllHistoryCommits 钉死历史链基线解析的两处
+// 回归：git log 的 NUL 记录带换行分隔，多提交扫描不能错位；快照链
+// 命中返回的 history:hash 必须去掉前缀才交给 git archive。旧实现会
+// 跳过较早快照或让 git archive 报错，退回入口级对比，把几天前已部署
+// 的改动报成几百项假新增。
+func TestPendingBaselineScansAllHistoryCommits(t *testing.T) {
+	root := writeFixture(t)
+	initGitRepo(t, root)
+	repo, err := config.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawEntry, err := os.ReadFile(m.Repo.Abs(m.Repo.Entry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := deploy.Git{Dir: root}
+	ctx := context.Background()
+	files := []string{"config.scm", "modules/packages/base.scm", "modules/services/base.scm"}
+	// 快照 A：模块加 ripgrep，入口仍是部署时的 rawEntry 字节。
+	writeFile(t, filepath.Join(root, "modules/packages/base.scm"), `;;; 基础软件
+(define-module (packages base))
+
+(define %packages-base
+  (specifications->packages
+    (list "git"
+          "curl"
+          "ripgrep")))
+`)
+	if _, err := g.Snapshot(ctx, files, "初始基线"); err != nil {
+		t.Fatal(err)
+	}
+	// 快照 B：入口多一笔注释，与世代保存的 rawEntry 不再逐字节相同；
+	// 模块再加 fd。扫描必须跳过 B 继续找到 A。
+	writeFile(t, m.Repo.Abs(m.Repo.Entry), string(rawEntry)+"\n;; fresh comment\n")
+	writeFile(t, filepath.Join(root, "modules/packages/base.scm"), `;;; 基础软件
+(define-module (packages base))
+
+(define %packages-base
+  (specifications->packages
+    (list "git"
+          "curl"
+          "ripgrep"
+          "fd")))
+`)
+	if _, err := g.Snapshot(ctx, files, "外部改动"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	snap := &guixstate.Snapshot{SystemConfig: filepath.Join(dir, "configuration.scm")}
+	writeFile(t, snap.SystemConfig, string(rawEntry))
+	pending, err := pendingNow(m, snap, &baselineCache{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pending.System.Changed() {
+		t.Fatal("the history snapshot baseline must show the pending change")
+	}
+	if strings.Contains(pending.System.Old.Text, `"fd"`) {
+		t.Fatalf("baseline included the new edit:\n%.400s", pending.System.Old.Text)
+	}
+	if !strings.Contains(pending.System.Old.Text, `"ripgrep"`) || strings.Contains(pending.System.Old.Text, "(load ") {
+		t.Fatalf("baseline is not the expanded history snapshot:\n%.400s", pending.System.Old.Text)
+	}
+	entries := config.SemDiff(pending.System.Old.Text, pending.System.New.Text)
+	if len(entries) != 1 || entries[0].Key != "fd" || entries[0].Kind != config.SemPackage {
+		t.Fatalf("semantic diff = %+v, want only fd added", entries)
 	}
 }

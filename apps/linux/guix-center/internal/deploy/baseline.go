@@ -114,7 +114,10 @@ func ResolveBaseline(g Git, ctx context.Context, entry, layer string, generation
 	if !ok {
 		return nil, "", nil
 	}
-	files, err := treeFileSet(g, ctx, commit)
+	// scanTimeOrdered 给快照链候选加了 history: 前缀用于区分来源，git
+	// 不认识 Olivia 需要裸哈希。
+	ref := strings.TrimPrefix(commit, "history:")
+	files, err := treeFileSet(g, ctx, ref)
 	if err != nil {
 		return nil, "", err
 	}
@@ -142,9 +145,16 @@ func scanTimeOrdered(g Git, ctx context.Context, entry string, generationBytes [
 		}
 		parts := strings.Split(string(out), "\x00")
 		var found []candidate
-		for i := 0; i+2 < len(parts); i += 3 {
+		// git log --format 在每个提交的字段串后追加换行，下一提交的
+		// 哈希带着前导 \n；两字段格式每 2 个 NUL 分隔片段一提交，
+		// 结尾还留一个只含换行的残片。
+		for i := 0; i+1 < len(parts); i += 2 {
+			hash := strings.TrimSpace(parts[i])
+			if hash == "" || strings.ContainsAny(hash, " \n\t") {
+				continue
+			}
 			ctime, _ := strconv.ParseInt(strings.TrimSpace(parts[i+1]), 10, 64)
-			found = append(found, candidate{strings.TrimSpace(parts[i]), ctime, history})
+			found = append(found, candidate{hash, ctime, history})
 		}
 		return found
 	}
@@ -184,9 +194,12 @@ func scanTimeOrdered(g Git, ctx context.Context, entry string, generationBytes [
 	return "", false
 }
 
-// findDeployedMark 沿快照链从新到旧找本层第一个部署标记：字节相符
-// 取最近一个；字节都不符（回滚到了某次部署之前的世代）取第一个
-// 早于世代创建时间的标记，那次部署的树就是世代内容的唯一可信记录。
+// findDeployedMark 沿快照链找部署标记。部署标记的 commit 时间与它对应
+// 世代的创建时间只差一次激活与收尾（ splendid 的耗时；只认时间窗内且
+// 入口字节相符的标记，避免入口文件长期不变时把很久以前或很久以后的
+// 别的世代的标记当成这一代的基线（模块树可能已经不同，会显示数百条
+// 假新增/假删除）。时间窗外的字节相符标记不算命中，让时间序扫描按
+// 世代创建时间选最近的快照。
 func findDeployedMark(g Git, ctx context.Context, layer string, generationBytes []byte, entry string, deployedAt time.Time) (string, bool) {
 	tip, err := readHistoryTip(g, ctx)
 	if err != nil || tip == "" {
@@ -203,23 +216,55 @@ func findDeployedMark(g Git, ctx context.Context, layer string, generationBytes 
 	}
 	var marks []mark
 	parts := strings.Split(string(out), "\x00")
-	for i := 0; i+3 < len(parts); i += 4 {
+	for i := 0; i+2 < len(parts); i += 3 {
+		hash := strings.TrimSpace(parts[i])
+		if hash == "" || strings.ContainsAny(hash, " \n\t") {
+			continue
+		}
 		body := parts[i+2]
 		for line := range strings.Lines(body) {
 			if strings.TrimSpace(line) == want {
 				ctime, _ := strconv.ParseInt(strings.TrimSpace(parts[i+1]), 10, 64)
-				marks = append(marks, mark{strings.TrimSpace(parts[i]), ctime})
+				marks = append(marks, mark{hash, ctime})
 				break
 			}
 		}
 	}
+	// 世代的创建时间就是部署的时刻；部署标记由部署管线在激活后立即
+	// 追加，允许少量时钟偏差，之后最多一小时的收尾耗时。更远的时间
+	// 不可能是这一代的标记。
+	const before = int64(120)
+	const after = int64(3600)
+	var byteMatched, plausible []mark
+	cutoff := deployedAt.Unix()
 	for _, m := range marks {
-		if bytes.Equal(entryBytes(g, ctx, m.hash, entry), generationBytes) {
-			return m.hash, true
+		if !bytes.Equal(entryBytes(g, ctx, m.hash, entry), generationBytes) {
+			continue
+		}
+		byteMatched = append(byteMatched, m)
+		if deployedAt.IsZero() || (m.ctime >= cutoff-before && m.ctime <= cutoff+after) {
+			plausible = append(plausible, m)
 		}
 	}
+	if len(plausible) > 0 {
+		// 取时间上最早且落在窗口内的标记：它对应这次部署；同一窗口里
+		// 之后的标记可能属于随后的另一次部署。
+		best := plausible[0]
+		for _, m := range plausible[1:] {
+			if m.ctime < best.ctime {
+				best = m
+			}
+		}
+		return best.hash, true
+	}
+	// 有入口字节相符的标记但都不在时间窗内：那些是别的世代的部署标记，
+	// 不能因为入口文件没变就拿来当这一代的基线；交给时间序扫描。
+	if len(byteMatched) > 0 {
+		return "", false
+	}
+	// 字节都不符（回滚到某次部署之前的世代，或世代由别的工具部署）：
+	// 取第一个早于世代创建时间的同层标记，这是旧口径的容错兜底。
 	if !deployedAt.IsZero() {
-		cutoff := deployedAt.Unix()
 		for _, m := range marks {
 			if m.ctime <= cutoff {
 				return m.hash, true

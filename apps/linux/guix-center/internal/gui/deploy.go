@@ -427,12 +427,22 @@ func (s *Shell) deployIntentBanner(ov Overview) {
 func (s *Shell) pendingPreview() {
 	pending := s.src.Pending()
 	var entries []config.SemEntry
+	seen := map[string]bool{}
 	for _, layer := range []struct {
 		scope string
 		pair  deploy.Comparison
 	}{{"system", pending.System}, {"home", pending.Home}} {
 		if layer.pair.New.Text != "" {
-			entries = append(entries, semCacheOf(&s.semCache, layer.scope, layer.pair.Old.Text, layer.pair.New.Text)...)
+			for _, e := range semCacheOf(&s.semCache, layer.scope, layer.pair.Old.Text, layer.pair.New.Text) {
+				// 系统配置内嵌 Home 时同一项 Home 变更会同时出现在两层
+				// 的语义摘要里；预览按语义身份去重，不把一项算成两项。
+				key := string(e.Kind) + "\x00" + e.Key + "\x00" + fmtInt(int(e.Change))
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				entries = append(entries, e)
+			}
 		}
 	}
 	if len(entries) == 0 {

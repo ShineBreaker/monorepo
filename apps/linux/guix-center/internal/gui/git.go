@@ -812,9 +812,14 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 		if len(shown) > limit {
 			shown = shown[:limit]
 		}
-		ui.For(func() []config.SemEntry { return shown }, func(e config.SemEntry) string {
-			return string(e.Kind) + e.Key
-		}, func(e config.SemEntry) {
+		indices := make([]int, len(shown))
+		for i := range indices {
+			indices[i] = i
+		}
+		ui.For(func() []int { return indices }, func(i int) string {
+			return fmtInt(i)
+		}, func(i int) {
+			e := shown[i]
 			sign := '~'
 			switch e.Change {
 			case config.SemAdded:
