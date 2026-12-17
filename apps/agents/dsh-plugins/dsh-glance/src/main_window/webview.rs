@@ -73,6 +73,25 @@ div[class$="_composerSeat"] {
 }
 span[class*="_scrollFade"] { background: none !important; }"#;
 
+/// WebKitGTK 2.50.3 的 CSS anchor positioning 兼容修正：
+/// - DSH 的更多/右键菜单用 0×0 的 `position: fixed` 锚点定位；WebKitGTK 对零尺寸锚点上的
+///   `position-anchor` 菜单只参与布局与命中测试却完全不落笔（画面空白，点菜单项无从下手）。
+///   给这类锚点 1×1 像素即可恢复绘制，同时让它不截获指针。
+/// - 菜单行的标签在 `width: max-content` 的锚定面板里同时用 `overflow: hidden` 与
+///   `text-overflow: ellipsis` 时，WebKitGTK 会把标签文字整段漏画；改回可见溢出并取消省略。
+///
+/// 这两条只改 WebKit 下 DSH 菜单的绘制缺陷，不覆盖页面自身的主题样式。
+const WEBKIT_COMPAT_CSS: &str = r#"[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"] {
+  width: 1px !important;
+  height: 1px !important;
+  pointer-events: none !important;
+}
+[role="menu"] [class$="_itemLabel"],
+[role="menuitem"] [class$="_itemLabel"] {
+  overflow: visible !important;
+  text-overflow: clip !important;
+}"#;
+
 /// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
 const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
 
@@ -140,6 +159,14 @@ impl Shell {
     /// 创建后尚未导航：先用 [`Self::load`] 装入 cookie。
     pub fn new(config: &MainWindowConfig) -> Self {
         let content = UserContentManager::new();
+        // 兼容样式与透明样式分两张：菜单绘制修正不随 `inject_transparent_css` 开关。
+        content.add_style_sheet(&UserStyleSheet::new(
+            WEBKIT_COMPAT_CSS,
+            UserContentInjectedFrames::AllFrames,
+            UserStyleLevel::User,
+            &[],
+            &[],
+        ));
         if config.inject_transparent_css {
             content.add_style_sheet(&UserStyleSheet::new(
                 TRANSPARENT_CSS,
@@ -334,5 +361,19 @@ mod tests {
                 && block.contains("--dsw-specific-sidebar-fill");
             assert!(frame || sidebar, "unexpected tinted block: {block}");
         }
+    }
+
+    /// WebKit 兼容样式必须覆盖零尺寸锚点与菜单标签漏画两处；它的规则同样是用户样式，
+    /// 必须 `!important` 才压得住页面自己的模块类名。
+    #[test]
+    fn the_webkit_compat_sheet_restores_zero_size_anchored_menus() {
+        let sheet = super::WEBKIT_COMPAT_CSS;
+        assert!(
+            sheet.contains(r#"[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"]"#)
+        );
+        assert!(sheet.contains("width: 1px !important"));
+        assert!(sheet.contains("pointer-events: none !important"));
+        assert!(sheet.contains(r#"[role="menu"] [class$="_itemLabel"]"#));
+        assert!(sheet.contains("text-overflow: clip !important"));
     }
 }
