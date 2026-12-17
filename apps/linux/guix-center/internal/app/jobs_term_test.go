@@ -7,7 +7,53 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
+
+// TestJobWriteThrottlesEvents 钉住 JobLines 的频率上限：间隔内的输出块
+// 并入一次事件，到点后的下一块再发，行一行不丢。窗口只在出帧时回收
+// 页面样式，密集输出每块都发事件会把样式表填满（4M 上限后 panic）。
+func TestJobWriteThrottlesEvents(t *testing.T) {
+	a := New()
+	emitted := 0
+	a.Notify = func(e Event) {
+		if e.Kind == JobLines {
+			emitted++
+		}
+	}
+	j := a.beginJob("t", false)
+	emitted = 0 // beginJob 自己的那条不算
+	start := time.Unix(0, 0)
+	now := start
+	j.term.now = func() time.Time { return now }
+	const blocks = 300 // 作业只留最近 400 行，块数留在这以内才能逐行核对
+	for i := 0; i < blocks; i++ {
+		if _, err := j.Write([]byte("progress\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := emitted; got != 1 {
+		t.Fatalf("间隔内 %d 块输出发了 %d 条 JobLines，want 1", blocks, got)
+	}
+	now = start.Add(jobEventInterval - 1)
+	if _, err := j.Write([]byte("early\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := emitted; got != 1 {
+		t.Fatalf("间隔未到又发了事件: %d", got)
+	}
+	now = start.Add(jobEventInterval)
+	if _, err := j.Write([]byte("due\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := emitted; got != 2 {
+		t.Fatalf("到点后的输出没有发事件: %d", got)
+	}
+	lines := j.job.Lines
+	if len(lines) != blocks+2 || lines[len(lines)-1] != "due" {
+		t.Fatalf("限频不得丢行: %d 行，末行 %q", len(lines), lines[len(lines)-1])
+	}
+}
 
 // writeJob 喂字节给作业输出模型，返回作业 Lines 的副本与命令行镜像输出。
 func writeJob(t *testing.T, chunks ...string) ([]string, string) {

@@ -39,7 +39,18 @@ type jobTerm struct {
 	mu      sync.Mutex
 	cleaner exec.TermCleaner
 	pending bool // job.Lines 的最后一行是未完成行，下一次写入原位更新它
+	// lastEmit 是最近一次发 JobLines 的时刻，零值让首块输出必发；now
+	// 是限频读的时钟，测试替换。
+	lastEmit time.Time
+	now      func() time.Time
 }
+
+// jobEventInterval 是 JobLines 的最小间隔。窗口收到事件就重算跟踪数据
+// 版本的页面，而页面样式只在出帧时回收：输出密集时每块输出都发事件，
+// 事件在窗口线程里积压，一轮排空里的重算会把样式表填满（MyGo 上限
+// 4M，之后 panic）。间隔内的输出并入下一次事件，作业结束的 JobDone
+// 让面板显示最终内容。
+const jobEventInterval = 100 * time.Millisecond
 
 func (a *App) beginJob(title string, privileged bool) runningJob {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -50,7 +61,7 @@ func (a *App) beginJob(title string, privileged bool) runningJob {
 	a.cancels[id] = cancel
 	a.mu.Unlock()
 	a.emit(Event{Kind: JobLines})
-	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{}}
+	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{now: time.Now}}
 }
 
 // Write 按终端的行模型接输出：清洗器吃掉 \x1b[K 一类擦除序列与
@@ -78,6 +89,11 @@ func (j runningJob) Write(p []byte) (int, error) {
 	}
 	live := term.cleaner.Text()
 	open := len(rest) == 0 && len(p) > 0 && p[len(p)-1] != '\n'
+	now := term.now()
+	notify := now.Sub(term.lastEmit) >= jobEventInterval
+	if notify {
+		term.lastEmit = now
+	}
 	term.mu.Unlock()
 
 	j.app.mu.Lock()
@@ -111,7 +127,9 @@ func (j runningJob) Write(p []byte) (int, error) {
 			fmt.Fprintf(out, "\r\x1b[K%s", live)
 		}
 	}
-	j.app.emit(Event{Kind: JobLines})
+	if notify {
+		j.app.emit(Event{Kind: JobLines})
+	}
 	return len(p), nil
 }
 
