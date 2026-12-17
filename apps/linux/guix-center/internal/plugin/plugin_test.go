@@ -233,3 +233,69 @@ func writePlugin(t *testing.T, dir, id, scan string) {
 		t.Fatal(err)
 	}
 }
+
+// TestTailBufferBounded 证明超过上限后缓冲只保留尾部，容量不再增长。
+func TestTailBufferBounded(t *testing.T) {
+	b := &tailBuffer{limit: 1024}
+	if _, err := b.Write([]byte(strings.Repeat("a", 2048))); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(b.buf); got != 1024 {
+		t.Fatalf("len = %d, want 1024", got)
+	}
+	// 第一次跨过上限的追加以外不再扩容：容量有界且稳定。
+	if _, err := b.Write([]byte(strings.Repeat("b", 100))); err != nil {
+		t.Fatal(err)
+	}
+	capacity := cap(b.buf)
+	if capacity > 2*1024 {
+		t.Fatalf("cap = %d，超过上限的两倍", capacity)
+	}
+	for i := 0; i < 100; i++ {
+		if _, err := b.Write([]byte(strings.Repeat("b", 100))); err != nil {
+			t.Fatal(err)
+		}
+		if len(b.buf) > 1024 {
+			t.Fatalf("第 %d 次写入后 len = %d", i, len(b.buf))
+		}
+	}
+	if cap(b.buf) != capacity {
+		t.Errorf("容量从 %d 增长到 %d", capacity, cap(b.buf))
+	}
+	if got := b.String(); len(got) != 1024 || strings.Contains(got, "a") {
+		t.Errorf("尾部 = %q", got)
+	}
+}
+
+// TestRunActionBoundedTail 用一个大输出的失败插件证明：内存里只留尾
+// 部，错误带末尾行，作业日志仍是全量。
+func TestRunActionBoundedTail(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+i=0
+while [ $i -lt 4000 ]; do
+  printf 'noise-%04d-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' "$i"
+  i=$((i+1))
+done
+echo 'final-marker' >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "spam"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := Plugin{Dir: dir, Declaration: Declaration{ID: "noisy", Version: 1, Actions: []Action{{ID: "spam", Exec: "spam"}}}}
+	var out bytes.Buffer
+	code, err := Run(context.Background(), p, "spam", nil, "/repo", &out)
+	if err == nil || code != 1 {
+		t.Fatalf("Run = %d, %v, want 1 and an error", code, err)
+	}
+	if !strings.Contains(err.Error(), "final-marker") {
+		t.Errorf("错误缺少末尾行: %v", err)
+	}
+	if strings.Contains(err.Error(), "noise-0000") {
+		t.Errorf("错误带上了头部输出: %v", err)
+	}
+	if !strings.Contains(out.String(), "noise-0000") || !strings.Contains(out.String(), "final-marker") {
+		t.Errorf("作业日志应当拿到全量输出，实际 %d 字节", out.Len())
+	}
+}

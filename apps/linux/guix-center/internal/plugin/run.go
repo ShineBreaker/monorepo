@@ -88,11 +88,11 @@ func Run(ctx context.Context, p Plugin, action string, args map[string]any, repo
 	cmd.Dir = p.Dir
 	cmd.Env = append(os.Environ(), RepoEnv+"="+repoRoot)
 	cmd.Stdin = bytes.NewReader(body)
-	var buf bytes.Buffer
 	// 合并输出：作业日志拿全量，错误信息只留尾部。stdout 与 stderr
 	// 由两个 copier goroutine 同时写，必须串行化，否则缓冲区和作业日志
-	// 都会并发写。
-	merged := &lockedWriter{w: io.MultiWriter(out, &buf)}
+	// 都会并发写。尾部缓冲有上限，插件输出再大也只占这么多内存。
+	buf := &tailBuffer{limit: tailLimit}
+	merged := &lockedWriter{w: io.MultiWriter(out, buf)}
 	cmd.Stdout = merged
 	cmd.Stderr = merged
 	cmd.WaitDelay = WaitDelay
@@ -107,6 +107,31 @@ func Run(ctx context.Context, p Plugin, action string, args map[string]any, repo
 	}
 	return 0, nil
 }
+
+// tailLimit bounds the merged output Run keeps for the error message.
+// The job log still receives every byte.
+const tailLimit = 64 << 10
+
+// tailBuffer keeps the last limit bytes written, so a plugin that prints
+// a lot costs a fixed amount of memory and still explains its failure.
+type tailBuffer struct {
+	buf   []byte
+	limit int
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	if len(p) >= b.limit {
+		b.buf = append(b.buf[:0], p[len(p)-b.limit:]...)
+		return len(p), nil
+	}
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > b.limit {
+		b.buf = append(b.buf[:0], b.buf[len(b.buf)-b.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) String() string { return string(b.buf) }
 
 // lockedWriter serializes writes from the stdout and stderr copier
 // goroutines into one destination.
