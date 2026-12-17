@@ -105,7 +105,7 @@ func TestGitignoreIssueAfterReread(t *testing.T) {
 		t.Fatalf("issues = %+v", m.Issues)
 	}
 	writeTestFile(t, filepath.Join(dir, ".gitignore"), "tmp/\n")
-	if err := m.Reread(".gitignore"); err != nil {
+	if err := m.Reread(); err != nil {
 		t.Fatal(err)
 	}
 	if len(gitignoreIssues(t, m)) != 0 {

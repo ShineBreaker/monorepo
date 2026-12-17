@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	osexec "os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -105,13 +104,7 @@ func (a *App) InitGit() error {
 	if repo == nil {
 		return errs.ErrNotFound
 	}
-	cmd := osexec.Command("git", "init")
-	cmd.Dir = repo.Root
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git init: %s: %w", out, err)
-	}
-	return nil
+	return (deploy.Git{Dir: repo.Root}).Init(context.Background())
 }
 
 // CreateRepo 在新目录或空目录写入示例声明和独立部署入口，然后初始化 Git，不提交。
@@ -142,11 +135,8 @@ func (a *App) CreateRepo(path string) error {
 	if err := os.WriteFile(filepath.Join(abs, "apply.scm"), scaffoldApply, 0o755); err != nil {
 		return err
 	}
-	cmd := osexec.Command("git", "init")
-	cmd.Dir = abs
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git init: %s: %w", out, err)
+	if err := (deploy.Git{Dir: abs}).Init(context.Background()); err != nil {
+		return err
 	}
 	return a.Open(abs)
 }

@@ -42,7 +42,6 @@ func openWithHost(root, host string) (*Repo, error) {
 	}
 	repo := &Repo{Root: abs}
 	if m != nil {
-		repo.ManifestFile = manifestFile
 		repo.Hosts = publicHosts(m)
 		repo.LoadPaths = dedupePaths(m.LoadPaths)
 	}

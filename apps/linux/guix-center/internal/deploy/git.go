@@ -18,6 +18,12 @@ import (
 	"time"
 )
 
+// initRepo is Init.
+func initRepo(g Git, ctx context.Context) error {
+	_, err := g.run(ctx, nil, "init")
+	return err
+}
+
 func status(g Git, ctx context.Context) (string, []GitStatusEntry, error) {
 	out, err := g.run(ctx, nil, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all")
 	if err != nil {
@@ -495,8 +501,6 @@ func head(g Git, ctx context.Context) (string, error) {
 	}
 	return strings.TrimSpace(string(out)), nil
 }
-
-func summary(line string) string { return strings.TrimSpace(line) }
 
 // run runs one git command in Dir with LC_ALL=C and returns its stdout.
 // Stderr goes into the error of a failed command. The environment is a

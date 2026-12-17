@@ -376,8 +376,8 @@ func TestAdapterEnsureSessionIdempotent(t *testing.T) {
 		t.Errorf("助手启动 %d 次, want 1：EnsureSession 不是幂等复用", n)
 	}
 	adapter.CloseSession()
-	if adapter.SessionActive() {
-		t.Error("CloseSession 后会话还报告活着")
+	if adapter.session != nil {
+		t.Error("CloseSession 后会话还活着")
 	}
 }
 

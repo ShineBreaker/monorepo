@@ -67,7 +67,7 @@ func statusOf(t *testing.T, g Git) map[string]GitStatusEntry {
 
 func TestGitHeadWithoutCommits(t *testing.T) {
 	g, dir := testRepo(t)
-	if head := g.Head(context.Background()); head != "" {
+	if head := headHash(g, context.Background()); head != "" {
 		t.Fatalf("Head = %q, want the empty string before the first commit", head)
 	}
 	if commits, err := g.Log(context.Background(), 10); err != nil || len(commits) != 0 {
@@ -84,7 +84,7 @@ func TestGitHeadWithoutCommits(t *testing.T) {
 	if len(hash) != 40 || strings.Trim(hash, "0123456789abcdef") != "" {
 		t.Fatalf("hash = %q, want 40 hexadecimal characters", hash)
 	}
-	if head := g.Head(context.Background()); head != hash {
+	if head := headHash(g, context.Background()); head != hash {
 		t.Fatalf("Head = %q, want %q", head, hash)
 	}
 }
@@ -186,9 +186,6 @@ func TestGitCommitAndLog(t *testing.T) {
 	}
 	if len(commits) != 2 || commits[0].Subject != "fix: 第二代" || commits[1].Subject != "feat: 添加 \"引号\" $HOME `cmd`" {
 		t.Fatalf("Log(-1) = %+v, want newest first", commits)
-	}
-	if got := Summary(commits[0].Subject); got != "fix: 第二代" {
-		t.Fatalf("Summary = %q", got)
 	}
 }
 
@@ -575,5 +572,22 @@ func TestGitCommitState(t *testing.T) {
 	}
 	if err := g.CommitState(ctx); err == nil || !strings.Contains(err.Error(), "rebase") {
 		t.Fatalf("rebase in progress: %v, want a refusal naming it", err)
+	}
+}
+
+// Init 用 deploy 的 gitEnv 白名单启动 git：调用方环境里的 GIT_DIR 不会
+// 把仓库初始化到别处，目标目录得到自己的 .git。
+func TestGitInitIgnoresGITDir(t *testing.T) {
+	target := t.TempDir()
+	other := t.TempDir()
+	t.Setenv("GIT_DIR", filepath.Join(other, "elsewhere.git"))
+	if err := (Git{Dir: target}).Init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
+		t.Errorf("目标目录没有 .git: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "elsewhere.git")); !os.IsNotExist(err) {
+		t.Errorf("GIT_DIR 泄漏进 Init: %v", err)
 	}
 }

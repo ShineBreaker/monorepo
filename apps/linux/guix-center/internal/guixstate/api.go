@@ -153,33 +153,11 @@ func ChannelRevision(channels []ChannelCommit, name string) string {
 	return ""
 }
 
-// Installed lists a profile's packages from `guix package -p PROFILE -I`.
-func Installed(ctx context.Context, profile string) ([]InstalledPackage, error) {
-	return installed(ctx, profile)
-}
-
-// FreeSpace reports the free bytes of the store's file system.
-func FreeSpace() (uint64, error) { return freeSpace() }
-
-// ReadParams reads /run/current-system/parameters and the hostname.
-func ReadParams() Params { return readParams() }
-
-// UserServices lists the user's Shepherd services from `herd status`.
-func UserServices(ctx context.Context) ([]Service, error) { return userServices(ctx) }
-
 // SystemServices lists the system's Shepherd services; it needs the
 // privileged helper, so it takes a runner that executes one command.
 type Runner interface {
 	Run(ctx context.Context, argv []string) ([]byte, error)
 }
-
-// SystemServicesOf lists system services through a privileged runner.
-func SystemServicesOf(ctx context.Context, r Runner) ([]Service, error) {
-	return systemServicesOf(ctx, r)
-}
-
-// PowerProfile reads the current power profile.
-func PowerProfile(ctx context.Context) (string, error) { return powerProfile(ctx) }
 
 // GuixPath returns the absolute path of the guix that should run the
 // pipeline: the user's current profile's binary (~/.config/guix/current/bin/guix)

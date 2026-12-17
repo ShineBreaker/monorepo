@@ -35,6 +35,12 @@ const (
 // Steps is the pipeline in order.
 var Steps = []Step{Check, DryRun, Build, Home, System}
 
+// StepTitle is the Chinese name the pipeline and the command line show
+// for a step. The application's job titles keep their own wording (the
+// jobTitle function in internal/app), so the two vocabularies stay
+// distinct.
+func StepTitle(s Step) string { return stepTitle(s) }
+
 // Plan is how the pipeline runs for a repository.
 type Plan struct {
 	Guix            string   // absolute path of the guix binary
@@ -222,10 +228,6 @@ func ReadComparison(oldPath, newPath string) (Comparison, error) {
 	return Comparison{Old: old, New: next}, nil
 }
 
-// DiffFiles is Diff of two files, read as UTF-8 and compared by lines;
-// a missing file is an error.
-func DiffFiles(a, b string, n int) (string, error) { return diffFiles(a, b, n) }
-
 // Pending compares the expanded source for each layer with the configuration
 // saved by its current generation.
 type Pending struct{ System, Home Comparison }
@@ -235,20 +237,6 @@ func (c Comparison) Changed() bool { return c.Old.Text != c.New.Text }
 
 // Unified renders the comparison with n context lines.
 func (c Comparison) Unified(n int) string { return Diff([]byte(c.Old.Text), []byte(c.New.Text), n) }
-
-// PendingOf reads the deployed configuration and expanded bundle of each managed layer.
-// An empty bundle omits a layer. An empty current path means no generation yet.
-func PendingOf(bundle, current, homeBundle, homeCurrent string) (Pending, error) {
-	system, err := pendingLayer(bundle, current)
-	if err != nil {
-		return Pending{}, err
-	}
-	home, err := pendingLayer(homeBundle, homeCurrent)
-	if err != nil {
-		return Pending{}, err
-	}
-	return Pending{System: system, Home: home}, nil
-}
 
 // GitStatus is one changed path of the repository. The counts are the
 // added and deleted lines of each side's diff; -1 means the diff is
@@ -282,6 +270,11 @@ func (e GitStatusEntry) Paths(staged bool) []string {
 type Git struct {
 	Dir string
 }
+
+// Init initialises a repository in Dir. git init is idempotent, so an
+// existing repository is left alone, and no commit is made: the first
+// commit belongs to the user.
+func (g Git) Init(ctx context.Context) error { return initRepo(g, ctx) }
 
 // Status lists the changed paths.
 func (g Git) Status(ctx context.Context) ([]GitStatusEntry, error) {
@@ -387,15 +380,9 @@ func (g Git) Show(ctx context.Context, hash string) (string, error) { return sho
 // interface asks for confirmation first.
 func (g Git) Discard(ctx context.Context, paths ...string) error { return discard(g, ctx, paths...) }
 
-// Head is the current commit's hash, "" with no commits.
-func (g Git) Head(ctx context.Context) string { return headHash(g, ctx) }
-
 // Commit is one entry of the log.
 type Commit struct {
 	Hash    string
 	Subject string
 	When    time.Time
 }
-
-// Summary is the one-line subject of a git log line.
-func Summary(line string) string { return summary(line) }

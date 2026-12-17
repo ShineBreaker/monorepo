@@ -39,7 +39,6 @@ type openWant struct {
 	LoadPaths  []string
 	Channels   string
 	Lock       string
-	Manifest   bool
 	Hosts      []string
 }
 
@@ -62,9 +61,6 @@ func checkRepo(t *testing.T, repo *Repo, want openWant) {
 	}
 	if repo.Lock != want.Lock {
 		t.Errorf("Lock = %q, want %q", repo.Lock, want.Lock)
-	}
-	if (repo.ManifestFile != "") != want.Manifest {
-		t.Errorf("ManifestFile = %q, want set=%v", repo.ManifestFile, want.Manifest)
 	}
 	var names []string
 	for _, host := range repo.Hosts {
@@ -162,12 +158,8 @@ func TestOpenManifestDefaultEntry(t *testing.T) {
 		LoadPaths: []string{".", "modules"},
 		Channels:  "channels.scm",
 		Lock:      "channel.lock",
-		Manifest:  true,
 		Hosts:     []string{"thinkpad", "desktop"},
 	})
-	if repo.ManifestFile != "guix-center/repo.scm" {
-		t.Errorf("ManifestFile = %q", repo.ManifestFile)
-	}
 	if repo.Hosts[0].Title != "ThinkPad X1" || repo.Hosts[1].Title != "Desktop" {
 		t.Errorf("titles = %q, %q", repo.Hosts[0].Title, repo.Hosts[1].Title)
 	}
@@ -193,7 +185,6 @@ func TestOpenManifestHosts(t *testing.T) {
 				LoadPaths:  []string{".", "modules"},
 				Channels:   "channels.scm",
 				Lock:       "channel.lock",
-				Manifest:   true,
 				Hosts:      []string{"thinkpad", "desktop"},
 			},
 		},
@@ -208,7 +199,6 @@ func TestOpenManifestHosts(t *testing.T) {
 				LoadPaths:  []string{".", "modules"},
 				Channels:   "channels.scm",
 				Lock:       "channel.lock",
-				Manifest:   true,
 				Hosts:      []string{"thinkpad", "desktop"},
 			},
 		},
@@ -245,7 +235,6 @@ func TestOpenManifestFirstHostWithoutDefaultEntry(t *testing.T) {
 		LoadPaths:  []string{"modules"},
 		Channels:   "channels.scm",
 		Lock:       "channel.lock",
-		Manifest:   true,
 		Hosts:      []string{"thinkpad", "desktop"},
 	})
 	desktop, err := OpenWithHost(root, "desktop")
@@ -257,7 +246,6 @@ func TestOpenManifestFirstHostWithoutDefaultEntry(t *testing.T) {
 		ActiveHost: "desktop",
 		Channels:   "channels.scm",
 		Lock:       "channel.lock",
-		Manifest:   true,
 		Hosts:      []string{"thinkpad", "desktop"},
 	})
 }
@@ -280,7 +268,6 @@ func TestOpenManifestDottedLists(t *testing.T) {
 		LoadPaths:  []string{"modules"},
 		Channels:   "channels.scm",
 		Lock:       "channel.lock",
-		Manifest:   true,
 		Hosts:      []string{"thinkpad"},
 	})
 }
@@ -299,7 +286,6 @@ func TestOpenManifestDeclaredEmptyHome(t *testing.T) {
 				Entry:    "systems/thinkpad.scm",
 				Channels: "channels.scm",
 				Lock:     "channel.lock",
-				Manifest: true,
 			},
 		},
 		{
@@ -313,7 +299,6 @@ func TestOpenManifestDeclaredEmptyHome(t *testing.T) {
 				ActiveHost: "a",
 				Channels:   "channels.scm",
 				Lock:       "channel.lock",
-				Manifest:   true,
 				Hosts:      []string{"a", "b"},
 			},
 		},
@@ -330,7 +315,6 @@ func TestOpenManifestDeclaredEmptyHome(t *testing.T) {
 				ActiveHost: "b",
 				Channels:   "channels.scm",
 				Lock:       "channel.lock",
-				Manifest:   true,
 				Hosts:      []string{"a", "b"},
 			},
 		},

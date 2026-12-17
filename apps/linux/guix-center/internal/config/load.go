@@ -649,7 +649,7 @@ func (m *Model) environment(layer Layer) *environment {
 	return nil
 }
 
-func (m *Model) reread(path string) error {
+func (m *Model) reread() error {
 	if m == nil || m.Repo == nil {
 		return fmt.Errorf("模型没有仓库: %w", errs.ErrValidation)
 	}

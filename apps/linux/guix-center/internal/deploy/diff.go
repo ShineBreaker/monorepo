@@ -25,31 +25,12 @@ func diff(a, b []byte, n int) string {
 	return formatHunks(script, la, lb, n)
 }
 
-func diffFiles(a, b string, n int) (string, error) {
-	pair, err := ReadComparison(a, b)
-	if err != nil {
-		return "", err
-	}
-	return diff([]byte(pair.Old.Text), []byte(pair.New.Text), n), nil
-}
-
 func readFileText(path string) (FileText, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return FileText{}, fmt.Errorf("读取 %s: %w", path, err)
 	}
 	return FileText{Path: path, Text: string(data)}, nil
-}
-
-func pendingLayer(bundle, current string) (Comparison, error) {
-	if bundle == "" {
-		return Comparison{}, nil
-	}
-	if current != "" {
-		return ReadComparison(current, bundle)
-	}
-	next, err := readFileText(bundle)
-	return Comparison{New: next}, err
 }
 
 // splitLines keeps the newline on every line but a last one without it;

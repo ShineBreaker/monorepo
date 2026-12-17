@@ -42,7 +42,6 @@ type Repo struct {
 	LoadPaths     []string   // repo-relative -L module directories (verified inside Root)
 	Hosts         []RepoHost // selectable host entrypoints from guix-center/repo.scm
 	ActiveHost    string     // selected host name from Hosts, "" when default
-	ManifestFile  string     // "guix-center/repo.scm" when present, "" otherwise
 }
 
 // Open detects the layout of root: guix-center/repo.scm (optional), then
@@ -757,9 +756,9 @@ func Load(repo *Repo) (*Model, error) { return load(repo) }
 // is outside the repository and stays unresolved.
 func (m *Model) Resolve(file, symbol string) *sexp.Node { return m.resolve(file, symbol) }
 
-// Reread reloads the repository after path changes, rebuilding the load graph
-// and all source positions before replacing the model.
-func (m *Model) Reread(path string) error { return m.reread(path) }
+// Reread reloads the whole repository, rebuilding the load graph and all
+// source positions before replacing the model.
+func (m *Model) Reread() error { return m.reread() }
 
 // Collection returns the collection of id, or ErrNotFound.
 func (m *Model) Collection(id string) (*Collection, error) { return m.collection(id) }
@@ -1381,7 +1380,6 @@ const (
 	AssetPlainFile    AssetKind = "plain-file"
 	AssetProgramFile  AssetKind = "program-file"
 	AssetComputedFile AssetKind = "computed-file"
-	AssetFileAppend   AssetKind = "file-append"
 )
 
 // AssetRef describes a file, script or inline file expression referenced by
@@ -1602,16 +1600,6 @@ func Write(repo *Repo, changes []Change, expected map[string][32]byte) error {
 
 // LoadDescriptors reads the module.scm files of dir, in name order.
 func LoadDescriptors(dir string) ([]Module, error) { return loadDescriptorModules(dir) }
-
-// ScaffoldDescriptors generates a skeleton descriptor for every package
-// or service collection under Repo.ModulesDir that no descriptor
-// describes yet, at guix-center/modules/<channel>/<category>/module.scm
-// (one level when the collection sits directly in modules/<area>/). The
-// title is the first line of the collection's ";;;" comment; actions
-// and status stay empty. An existing module.scm is never overwritten, so
-// a second run returns no changes. The returned changes are new files;
-// Write writes them.
-func ScaffoldDescriptors(repo *Repo) ([]Change, error) { return scaffoldDescriptors(repo) }
 
 // OverrideInheritedField writes a child-local (fieldName value) entry into
 // the child (operating-system (inherit …) …) record that inherits fieldID,

@@ -11,12 +11,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -517,53 +515,6 @@ func (r *Runner) runTap(ctx context.Context, spec Job, consume func(Line)) ([]by
 		return out.Bytes(), res, j.waitErr
 	}
 	return out.Bytes(), res, nil
-}
-
-// history is History.
-func (r *Runner) history() ([]string, error) {
-	dir := r.LogDir
-	if dir == "" {
-		var err error
-		if dir, err = defaultLogDir(); err != nil {
-			return nil, err
-		}
-	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	type logFile struct {
-		path     string
-		name     string
-		modified time.Time
-	}
-	var logs []logFile
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), logSuffix) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue // removed between ReadDir and Info
-		}
-		logs = append(logs, logFile{filepath.Join(dir, e.Name()), e.Name(), info.ModTime()})
-	}
-	// 同一毫秒内跑完的几个作业 mtime 可能一样，用文件名里的时间戳打平：
-	// 名字是 <日期>-<时刻>.<毫秒>-<哈希>.log，字典序就是先后。
-	sort.Slice(logs, func(a, b int) bool {
-		if !logs[a].modified.Equal(logs[b].modified) {
-			return logs[a].modified.After(logs[b].modified)
-		}
-		return logs[a].name > logs[b].name
-	})
-	paths := make([]string, len(logs))
-	for i, l := range logs {
-		paths[i] = l.path
-	}
-	return paths, nil
 }
 
 // defaultLogDir is ~/.cache/guix-center/jobs.

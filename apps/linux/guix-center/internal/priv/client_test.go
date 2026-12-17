@@ -144,21 +144,6 @@ func (f *fake) helperArgs(t *testing.T) []string {
 
 func sleepFile(f *fake) { f.set("helper.sleep", "30") }
 
-func TestHelper(t *testing.T) {
-	got := Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if real, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = real
-	}
-	want := filepath.Join(filepath.Dir(exe), "guix-center-helper")
-	if got != want || !filepath.IsAbs(got) {
-		t.Errorf("Helper() = %q, want %q", got, want)
-	}
-}
-
 func TestWhitelistBeforeAnything(t *testing.T) {
 	f := newFake(t)
 	f.set("pkexec.mode", "ok")

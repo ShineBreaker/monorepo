@@ -73,7 +73,7 @@ func (e *env) printDryRun(plan deploy.Plan, steps []deploy.Step) error {
 			continue
 		}
 		if argv := plan.Command(step); argv != nil {
-			e.printArgv(stepTitle(step), argv, false)
+			e.printArgv(deploy.StepTitle(step), argv, false)
 		}
 	}
 	return nil
@@ -85,20 +85,6 @@ func (e *env) printArgv(title string, argv []string, privileged bool) {
 		mark = "# " // 提权运行的命令
 	}
 	fmt.Fprintf(e.out, "%s[%s] %s\n", mark, title, strings.Join(argv, " "))
-}
-
-func stepTitle(s deploy.Step) string {
-	switch s {
-	case deploy.DryRun:
-		return "预演"
-	case deploy.Build:
-		return "构建"
-	case deploy.Home:
-		return "应用 Home"
-	case deploy.System:
-		return "重建系统"
-	}
-	return string(s)
 }
 
 // setTreeFlag 读 --tree / --no-tree，写进 env；值非法回报用法错误。

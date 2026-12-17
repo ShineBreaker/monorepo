@@ -24,20 +24,20 @@ func TestIntegrationSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("channels: %v", err)
 	}
-	installed, err := Installed(ctx, defaultProfiles()[0])
+	installed, err := installed(ctx, defaultProfiles()[0])
 	if err != nil {
 		t.Fatalf("installed: %v", err)
 	}
-	free, err := FreeSpace()
+	free, err := freeSpace()
 	if err != nil {
 		t.Fatalf("free space: %v", err)
 	}
-	params := ReadParams()
-	services, err := UserServices(ctx)
+	params := readParams()
+	services, err := userServices(ctx)
 	if err != nil {
 		t.Fatalf("user services: %v", err)
 	}
-	power, err := PowerProfile(ctx)
+	power, err := powerProfile(ctx)
 	if err != nil {
 		t.Fatalf("power profile: %v", err)
 	}

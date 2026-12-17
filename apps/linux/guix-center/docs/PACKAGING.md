@@ -75,7 +75,7 @@ guix hash <zip>                                           # 填第三列 sha256
 
 wrapper 的 shebang 指向 `bash-minimal` 的 `sh`，避免把完整 `bash` 拉进闭包。助手不包 wrapper：`pkexec` 只放行策略里写的真实路径。
 
-GTK 从实际程序 `libexec/guix-center` 的 basename 取得 Wayland app id。`internal/priv.Helper()` 解析同目录的助手链接，返回策略登记的 `$out/bin/guix-center-helper`。
+GTK 从实际程序 `libexec/guix-center` 的 basename 取得 Wayland app id。`internal/priv` 解析同目录的助手链接，返回策略登记的 `$out/bin/guix-center-helper`。
 
 ## 运行期打开的库
 

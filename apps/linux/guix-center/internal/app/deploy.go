@@ -513,26 +513,6 @@ func (a *App) GitCommit(root, message string) (string, error) {
 	return id, nil
 }
 
-func (a *App) GitLog(n int) ([]deploy.Commit, error) {
-	g, err := a.git()
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	return g.Log(ctx, n)
-}
-
-func (a *App) GitShow(hash string) (string, error) {
-	g, err := a.git()
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	return g.Show(ctx, hash)
-}
-
 // GitDiscard restores one tracked worktree change from the index. Managed
 // files remain recoverable through the same history as configuration edits.
 func (a *App) GitDiscard(root string, entry deploy.GitStatusEntry, expected string) error {

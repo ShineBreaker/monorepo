@@ -50,7 +50,7 @@ func TestParseServices(t *testing.T) {
 
 func TestSystemServicesOf(t *testing.T) {
 	runner := &fakeRunner{out: readTestdata(t, "herd.txt")}
-	services, err := SystemServicesOf(context.Background(), runner)
+	services, err := systemServicesOf(context.Background(), runner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,11 +68,11 @@ func TestSystemServicesOf(t *testing.T) {
 
 func TestSystemServicesOfError(t *testing.T) {
 	want := errors.New("denied")
-	_, err := SystemServicesOf(context.Background(), &fakeRunner{err: want})
+	_, err := systemServicesOf(context.Background(), &fakeRunner{err: want})
 	if !errors.Is(err, want) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := SystemServicesOf(context.Background(), nil); err == nil {
+	if _, err := systemServicesOf(context.Background(), nil); err == nil {
 		t.Fatal("nil runner did not fail")
 	}
 }

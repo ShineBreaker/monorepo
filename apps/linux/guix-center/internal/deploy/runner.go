@@ -335,11 +335,3 @@ func (a *Adapter) CloseSession() {
 	}
 	a.sessErr = nil
 }
-
-// SessionActive 报告会话是否活着，界面据此能区分「这次提权一次
-// 覆盖整批」与「每条命令可能各问一次」。
-func (a *Adapter) SessionActive() bool {
-	a.sessMu.Lock()
-	defer a.sessMu.Unlock()
-	return a.session != nil
-}

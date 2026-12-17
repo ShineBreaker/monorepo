@@ -49,9 +49,6 @@ type Result struct {
 	Err      error
 }
 
-// Helper returns the helper path beside the running executable.
-func Helper() string { return helperPath() }
-
 // Run executes req with root privileges, streaming the command's output
 // to out. The request is validated before anything is asked for. With
 // Mode Auto a pkexec failure that means polkit is unusable (no agent,

@@ -134,7 +134,7 @@ func TestReread(t *testing.T) {
 	if err := Write(repo, changes, expectedHashes(m)); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Reread("modules/packages/guix/desktop.scm"); err != nil {
+	if err := m.Reread(); err != nil {
 		t.Fatal(err)
 	}
 	c, err := m.Collection(desktopID)

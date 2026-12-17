@@ -512,31 +512,6 @@ func TestCancelAfterEnd(t *testing.T) {
 	eventually(t, "no escalation timer left behind", func() bool { return runtime.NumGoroutine() <= before })
 }
 
-func TestHistory(t *testing.T) {
-	r := runner(t)
-	var paths []string
-	for i := 0; i < 3; i++ {
-		_, res, err := r.Run(context.Background(), sh("true"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		paths = append(paths, res.LogPath)
-	}
-	if err := os.WriteFile(filepath.Join(r.LogDir, "notes.txt"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	logs, err := r.History()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(logs, " ") != strings.Join([]string{paths[2], paths[1], paths[0]}, " ") {
-		t.Errorf("history = %v", logs)
-	}
-	if _, err := (&Runner{LogDir: filepath.Join(r.LogDir, "none")}).History(); err != nil {
-		t.Errorf("missing dir: %v", err)
-	}
-}
-
 func TestDefaultLogDir(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
