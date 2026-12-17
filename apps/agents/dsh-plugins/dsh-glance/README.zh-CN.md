@@ -86,9 +86,11 @@
 
 ## 快速上手
 
-### 1. 构建与安装（GNU Guix）
+### 1. 安装或构建
 
-前置条件：[GNU Guix](https://guix.gnu.org/)、支持 `wlr-layer-shell` 的 Wayland 合成器（已于 **niri** 实测）以及本机已安装的 `dsh web`。
+预编译发行产物（`.deb`、`.rpm`、`.AppImage`）与源码包发布在 [GitHub Releases](https://github.com/ShineBreaker/dsh-glance/releases)。安装前请先校验 `sha256sum -c SHA256SUMS`；支持的系统与产物说明见 [发布与版本规范](docs/RELEASE.md)。
+
+也可以从源码构建：使用 [GNU Guix](https://guix.gnu.org/)，或使用现代 Linux 发行版的原生工具链（见 [开发与验证](docs/DEVELOPMENT.md)）：
 
 ```sh
 just pkg-install        # 构建并安装到当前 Guix profile（~/.guix-profile）

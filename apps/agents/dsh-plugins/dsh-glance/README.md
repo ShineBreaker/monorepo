@@ -86,9 +86,11 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 ## Quick Start
 
-### 1. Build & Install (GNU Guix)
+### 1. Install or Build
 
-Make sure you have [GNU Guix](https://guix.gnu.org/), a Wayland compositor supporting `wlr-layer-shell` (tested on **niri**), and a local `dsh web` setup.
+Prebuilt release assets (`.deb`, `.rpm`, `.AppImage`) and source archives are published on [GitHub Releases](https://github.com/ShineBreaker/dsh-glance/releases). Verify `sha256sum -c SHA256SUMS` before installing; target systems and package details are in [Release & Versioning](docs/RELEASE.md).
+
+Or build from source with [GNU Guix](https://guix.gnu.org/) (or a modern Linux distribution toolchain; see [Development & Verification](docs/DEVELOPMENT.md)):
 
 ```sh
 just pkg-install        # Build & install into your active Guix profile (~/.guix-profile)

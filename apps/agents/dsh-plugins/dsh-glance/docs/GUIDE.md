@@ -2,14 +2,26 @@
 
 This guide covers installation, first-run onboarding, DSH authentication, daily desktop companion controls, CLI commands, and Wayland compositor integration.
 
-## Installation (Guix)
+## Installation
 
-Prerequisites:
-- [GNU Guix](https://guix.gnu.org/) with `cargo-inputs-from-lockfile` support
+Prerequisites for running the app:
+
 - A Wayland compositor supporting `wlr-layer-shell` (verified on **niri**)
 - A local [DeepSeek Harness](https://github.com/deepseek-ai) (`dsh web`) installation
 
-Build or install using `just` (see [Development Guide](DEVELOPMENT.md) for development builds):
+### Release packages (Linux x86_64)
+
+Download the artifacts from [GitHub Releases](https://github.com/ShineBreaker/dsh-glance/releases) and verify `sha256sum -c SHA256SUMS` first. See [Release & Versioning](RELEASE.md) for the supported systems and artifact details.
+
+```sh
+sudo apt install ./dsh-glance_<version>_amd64.deb          # Ubuntu 26.04+
+sudo dnf install ./dsh-glance-<version>-1.x86_64.rpm       # Fedora 44+
+chmod +x dsh-glance-<version>-x86_64.AppImage && ./dsh-glance-<version>-x86_64.AppImage
+```
+
+### GNU Guix
+
+Requires [GNU Guix](https://guix.gnu.org/) with `cargo-inputs-from-lockfile` support. Build or install using `just` (see [Development Guide](DEVELOPMENT.md) for development builds):
 
 ```sh
 just app-build          # Build release binary to target/release/dsh-glance
@@ -17,10 +29,11 @@ just pkg-build          # Build Guix package via guix.scm and print $out
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
-The Guix package installs:
-- `$out/bin/dsh-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths)
-- `$out/share/applications/dsh-glance.desktop` (`Exec` launches `--open-main`)
-- `$out/share/dsh-glance/plugin/` (pure-JS DSH settings plugin)
+The Guix package installs `$out/bin/dsh-glance` (wrapped with GTK, WebKit, locale, GStreamer, and gdk-pixbuf environment paths), `$out/share/applications/dsh-glance.desktop` (`Exec` launches `--open-main`), and `$out/share/dsh-glance/plugin/` (pure-JS DSH settings plugin).
+
+### Build from source
+
+On other modern Linux distributions (Ubuntu 26.04, Fedora 43/44, and similar stacks with GTK 4.20+ and GStreamer 1.26+), install the dependencies listed in [docs/RELEASE.md](RELEASE.md) and run `just app-build` (or `cargo build --release --locked`). No Guix is required. `just pkg-deb`, `just pkg-rpm`, and `just pkg-appimage` build packages from the release binary on their target systems.
 
 Packaged binaries run directly in a normal shell without `guix shell`. To give your launcher a custom icon, place an icon under `share/icons/hicolor/...` and add `Icon=` to the desktop entry.
 

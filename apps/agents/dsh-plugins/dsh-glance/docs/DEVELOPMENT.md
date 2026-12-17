@@ -1,6 +1,6 @@
 # Development & Verification
 
-`dsh-glance` uses [GNU Guix](https://guix.gnu.org/) (`manifest.scm` and `guix.scm`) for reproducible native dependencies and [`just`](https://github.com/casey/just) (`justfile`) as the unified task runner.
+`dsh-glance` builds with [GNU Guix](https://guix.gnu.org/) (`manifest.scm` and `guix.scm`) for reproducible native dependencies or with a modern distribution toolchain directly. [`just`](https://github.com/casey/just) (`justfile`) is the unified task runner and auto-detects whether Guix should wrap commands. Release and versioning rules live in [`docs/RELEASE.md`](RELEASE.md).
 
 ## Architecture Overview
 
@@ -8,10 +8,14 @@ See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state
 
 ## Environment Setup
 
+Guix developers can use direnv or `just env-shell`:
+
 ```sh
 direnv allow                  # Automatically loads manifest.scm (or run: just env-shell)
 just env-probe                # Inspect rustc, cargo, clippy, gtk4, webkitgtk-6.0, layer-shell
 ```
+
+On a non-Guix system (Ubuntu 26.04, Fedora 43/44, ...) install the native dependencies and Rust 1.96+ stable from [`docs/RELEASE.md`](RELEASE.md). With no `guix` command on `PATH`, `just` uses the system toolchain directly; set `DSH_GLANCE_NO_GUIX=1` to force this on a Guix machine.
 
 ## Common Commands
 
@@ -27,13 +31,19 @@ just app-run-release [ARGS]   # Build release in Guix and run outside guix shell
 just app-debug [ARGS...]      # Run release with DSH_GLANCE_DEBUG=1 (outside guix shell)
 just pkg-build                # Build Guix package via guix.scm
 just pkg-install              # Install into current Guix profile
+just pkg-deb                  # Build a .deb on Ubuntu 26.04
+just pkg-rpm                  # Build an .rpm on Fedora 44
+just pkg-appimage             # Build an AppImage on Ubuntu 26.04
+just release-check            # Verify version numbers across manifests
+just release-bump X.Y.Z       # Synchronize version numbers and Cargo.lock
+just test-plugin              # Plugin contract tests + i18n self-test
 ```
 
-Plugin tests:
+Plugin tests and the release metadata checker (also used by CI):
 
 ```sh
-node --test dsh-glance-plugin/test
-node scripts/check-i18n.mjs --self-test
+just test-plugin              # node --test dsh-glance-plugin/test/*.test.mjs + i18n self-test
+node scripts/release.mjs check --tag vX.Y.Z
 ```
 
 ## Code Quality Gates
@@ -57,3 +67,7 @@ When running live Wayland tests (`just test-live`), run from a **non-Guix termin
 ```sh
 just test-live
 ```
+
+## CI & Release
+
+GitHub Actions runs `just code-verify`, `just test-plugin` and the release metadata checker on every push and pull request using Ubuntu 26.04 system packages (no Guix). Pushing a `v*` tag runs the full release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/RELEASE.md`](RELEASE.md) for the complete procedure.
