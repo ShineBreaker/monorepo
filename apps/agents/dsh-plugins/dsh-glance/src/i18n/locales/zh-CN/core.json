@@ -1,0 +1,14 @@
+{
+  "core.cli.eval_denied": "拒绝：仅在 DSH_GLANCE_DEBUG 含 eval 时可用，例如 DSH_GLANCE_DEBUG=1,eval",
+  "core.cli.eval_failed": "页面没有回答：{error}",
+  "core.cli.eval_missing_script": "--eval 需要一段脚本",
+  "core.cli.invalid_utf8": "命令行参数不是合法的 UTF-8",
+  "core.cli.no_main_window": "主窗口还没有创建",
+  "core.cli.open_session_missing_id": "--open-session 需要一个会话 id",
+  "core.cli.unknown_argument": "无法识别的参数：{other}",
+  "core.hint.pet_text": "左键短按：快捷输入 · 长按拖动 · 右键菜单",
+  "core.hint.widget_status": "短按输入·长按拖动·右键菜单",
+  "core.hint.widget_title": "悬浮窗用法",
+  "core.prompt.bridge_closed": "连接桥已关闭",
+  "core.prompt.bridge_not_started": "连接桥尚未启动，请稍后再试"
+}

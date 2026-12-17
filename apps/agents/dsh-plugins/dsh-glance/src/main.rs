@@ -4,6 +4,7 @@ pub mod config;
 pub mod debug;
 pub mod dsh_client;
 pub mod file_watch;
+pub mod i18n;
 pub mod logging;
 pub mod main_window;
 pub mod onboarding;
@@ -16,6 +17,7 @@ pub mod widget;
 
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
 use gtk4::prelude::*;
+use i18n::Localizable;
 use main_window::{BridgeSnapshot, MainWindow};
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -96,7 +98,7 @@ pub enum Command {
 }
 
 /// 解析程序名之后的参数；任何无法识别的输入都整条拒绝。
-pub fn parse_command_line<I>(arguments: I) -> Result<Vec<Command>, String>
+pub fn parse_command_line<I>(arguments: I) -> Result<Vec<Command>, i18n::LocalizedMessage>
 where
     I: IntoIterator<Item = OsString>,
 {
@@ -110,7 +112,9 @@ where
                     .next()
                     .and_then(|value| value.into_string().ok())
                     .filter(|value| !value.is_empty())
-                    .ok_or("--open-session 需要一个会话 id")?;
+                    .ok_or_else(|| {
+                        i18n::LocalizedMessage::new("core.cli.open_session_missing_id")
+                    })?;
                 commands.push(Command::OpenSession(session_id));
             }
             Some("--toggle-prompt") => commands.push(Command::TogglePrompt),
@@ -120,12 +124,16 @@ where
                     .next()
                     .and_then(|value| value.into_string().ok())
                     .filter(|value| !value.is_empty())
-                    .ok_or("--eval 需要一段脚本")?;
+                    .ok_or_else(|| i18n::LocalizedMessage::new("core.cli.eval_missing_script"))?;
                 commands.push(Command::Eval(script));
             }
             Some("--quit") => commands.push(Command::Quit),
-            Some(other) => return Err(format!("无法识别的参数：{other}")),
-            None => return Err("命令行参数不是合法的 UTF-8".to_owned()),
+            Some(other) => {
+                return Err(
+                    i18n::LocalizedMessage::new("core.cli.unknown_argument").text("other", other)
+                )
+            }
+            None => return Err(i18n::LocalizedMessage::new("core.cli.invalid_utf8")),
         }
     }
     Ok(commands)
@@ -167,6 +175,10 @@ fn main() -> glib::ExitCode {
     // 必须最先调用：协议跟踪靠环境变量传给 GDK、libwayland 和 Mesa。
     debug::init_from_env();
     logging::init();
+    // 界面语言在创建应用与处理第一条命令行指令之前确定；配置目录不可用时只看环境变量与默认值。
+    let config_path = config::config_path().unwrap_or_default();
+    let env_lookup = |key: &str| std::env::var(key).ok();
+    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
     let application = gtk4::Application::builder()
         .application_id(APPLICATION_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -242,7 +254,7 @@ fn main() -> glib::ExitCode {
         let commands = match parse_command_line(arguments) {
             Ok(commands) => commands,
             Err(message) => {
-                command_line.printerr_literal(&format!("{message}\n"));
+                command_line.printerr_literal(&format!("{}\n", message.render(i18n::active())));
                 return glib::ExitCode::FAILURE;
             }
         };
@@ -304,16 +316,17 @@ fn status_report() -> String {
 /// 所以常驻进程必须在 `DSH_GLANCE_DEBUG` 里点名 `eval` 才肯执行。
 fn evaluate_in_page(script: &str) -> String {
     if !debug::flags().eval {
-        return "拒绝：仅在 DSH_GLANCE_DEBUG 含 eval 时可用，例如 DSH_GLANCE_DEBUG=1,eval"
-            .to_owned();
+        return i18n::t("core.cli.eval_denied");
     }
     let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
     let Some(window) = window else {
-        return "主窗口还没有创建".to_owned();
+        return i18n::t("core.cli.no_main_window");
     };
     match window.evaluate(script) {
         Ok(value) => value,
-        Err(error) => format!("页面没有回答：{error}"),
+        Err(error) => i18n::LocalizedMessage::new("core.cli.eval_failed")
+            .message("error", error.localize())
+            .render(i18n::active()),
     }
 }
 
@@ -356,7 +369,19 @@ fn reload_configuration() {
             return;
         }
     };
+    let previous_language = CONFIG.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|current| current.ui.language.clone())
+    });
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    if previous_language
+        .as_deref()
+        .is_some_and(|language| language != config.ui.language.as_str())
+    {
+        // 原生界面语言在启动时已确定，热重载只更新配置并提示重启。
+        log::info!("ui.language changed; restart dsh-glance to apply it");
+    }
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
         window.apply_config(&config.main_window);
     }
@@ -379,10 +404,6 @@ fn retry_bridge_after_credentials() {
     file_watch::retry_bridge_after_credentials(status.as_ref(), &reconnect_bridge);
 }
 
-const WIDGET_HINT_TITLE: &str = "悬浮窗用法";
-const WIDGET_HINT_STATUS: &str = "短按输入·长按拖动·右键菜单";
-const PET_HINT_TEXT: &str = "左键短按：快捷输入 · 长按拖动 · 右键菜单";
-
 /// 引导走完且首次连上 dsh web 后，在悬浮窗旁弹一次操作提示。
 /// 只有真的弹出来了（有桌宠或悬浮徽章）才写入一次性标记。
 pub(crate) fn maybe_show_widget_hint() {
@@ -394,8 +415,12 @@ pub(crate) fn maybe_show_widget_hint() {
         slot.borrow()
             .as_ref()
             .is_some_and(|companion| match companion {
-                Companion::Pet(pet) => pet.announce_widget_hint(PET_HINT_TEXT),
-                Companion::Badge(widget) => widget.show_hint(WIDGET_HINT_TITLE, WIDGET_HINT_STATUS),
+                Companion::Pet(pet) => pet.announce_widget_hint(&i18n::t("core.hint.pet_text")),
+                Companion::Badge(widget) => {
+                    let title = i18n::t("core.hint.widget_title");
+                    let status = i18n::t("core.hint.widget_status");
+                    widget.show_hint(&title, &status)
+                }
             })
     });
     if !shown {
@@ -524,10 +549,10 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
         submit_prompt: Rc::new(|prompt, paths| {
             let commands = BRIDGE_COMMANDS
                 .get()
-                .ok_or_else(|| "连接桥尚未启动，请稍后再试".to_owned())?;
+                .ok_or_else(|| i18n::t("core.prompt.bridge_not_started"))?;
             commands
                 .send_blocking(BridgeCommand::QuickPrompt { prompt, paths })
-                .map_err(|_| "连接桥已关闭".to_owned())
+                .map_err(|_| i18n::t("core.prompt.bridge_closed"))
         }),
         open_session: Rc::new({
             let application = application.clone();
@@ -860,10 +885,56 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_command_line, Command};
+    use super::{parse_command_line, status_report, Command, LAST_BRIDGE_STATUS};
+    use crate::dsh_client::{BridgeStatus, ConnectError};
+    use crate::i18n::{self, Locale, LocalizedMessage};
+    use crate::main_window::BridgeSnapshot;
+    use std::collections::HashMap;
     use std::ffi::OsString;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn parse(arguments: &[&str]) -> Result<Vec<Command>, String> {
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempConfig {
+        root: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempConfig {
+        fn new(contents: Option<&str>) -> Self {
+            let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir()
+                .join(format!("dsh-glance-main-i18n-{}-{id}", std::process::id()));
+            let path = root.join("config.toml");
+            if let Some(contents) = contents {
+                fs::create_dir_all(&root).expect("create temporary config directory");
+                fs::write(&path, contents).expect("write temporary config");
+            }
+            Self { root, path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempConfig {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let values: HashMap<String, String> = pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        move |key: &str| values.get(key).cloned()
+    }
+
+    fn parse(arguments: &[&str]) -> Result<Vec<Command>, LocalizedMessage> {
         parse_command_line(arguments.iter().map(OsString::from))
     }
 
@@ -931,5 +1002,100 @@ mod tests {
         assert!(parse(&["--eval"]).is_err());
         assert!(parse(&["--eval", ""]).is_err());
         assert!(parse(&["extra"]).is_err());
+    }
+
+    #[test]
+    fn command_line_errors_are_localized_in_both_languages() {
+        let unknown = parse(&["--bogus"]).expect_err("unknown argument rejected");
+        assert_eq!(unknown.render(Locale::ZhCn), "无法识别的参数：--bogus");
+        assert_eq!(unknown.render(Locale::En), "Unrecognized argument: --bogus");
+
+        let missing_session = parse(&["--open-session"]).expect_err("missing session id");
+        assert_eq!(
+            missing_session.render(Locale::ZhCn),
+            "--open-session 需要一个会话 id"
+        );
+        assert_eq!(
+            missing_session.render(Locale::En),
+            "--open-session requires a session id"
+        );
+
+        let missing_script = parse(&["--eval"]).expect_err("missing eval script");
+        assert_eq!(missing_script.render(Locale::ZhCn), "--eval 需要一段脚本");
+        assert_eq!(
+            missing_script.render(Locale::En),
+            "--eval requires a script"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = OsString::from_vec(vec![0xff, 0xfe]);
+            let error = parse_command_line([invalid]).expect_err("invalid UTF-8 rejected");
+            assert_eq!(error.render(Locale::ZhCn), "命令行参数不是合法的 UTF-8");
+            assert_eq!(
+                error.render(Locale::En),
+                "Command-line arguments are not valid UTF-8"
+            );
+        }
+    }
+
+    #[test]
+    fn startup_locale_resolves_before_command_line_errors_are_rendered() {
+        let no_config = TempConfig::new(None);
+        let no_override = lookup(&[]);
+        assert_eq!(
+            i18n::resolve_process_locale(&no_override, no_config.path()),
+            Locale::ZhCn
+        );
+        assert_eq!(
+            parse(&["--bogus"])
+                .expect_err("unknown argument rejected")
+                .render(i18n::resolve_process_locale(&no_override, no_config.path())),
+            "无法识别的参数：--bogus"
+        );
+
+        let env_english = lookup(&[("DSH_GLANCE_LANG", "en")]);
+        assert_eq!(
+            i18n::resolve_process_locale(&env_english, no_config.path()),
+            Locale::En
+        );
+        assert_eq!(
+            parse(&["--open-session"])
+                .expect_err("missing session id")
+                .render(i18n::resolve_process_locale(&env_english, no_config.path())),
+            "--open-session requires a session id"
+        );
+
+        let configured_english = TempConfig::new(Some("[ui]\nlanguage = \"en\"\n"));
+        assert_eq!(
+            i18n::resolve_process_locale(&no_override, configured_english.path()),
+            Locale::En
+        );
+        assert_eq!(
+            parse(&["--eval"]).expect_err("missing eval script").render(
+                i18n::resolve_process_locale(&no_override, configured_english.path())
+            ),
+            "--eval requires a script"
+        );
+    }
+
+    #[test]
+    fn status_report_redacts_tokens_and_keeps_the_diagnostic_shape() {
+        let status = BridgeStatus::Failed(ConnectError::Diagnostic(
+            "token=SecretTokenAbCdEfGh".to_owned(),
+        ));
+        let snapshot = BridgeSnapshot::from(&status);
+        let previous = LAST_BRIDGE_STATUS.with(|slot| slot.replace(Some(snapshot)));
+        let report = status_report();
+        LAST_BRIDGE_STATUS.with(|slot| slot.replace(previous));
+
+        assert!(report.starts_with("bridge: Some(Failed(\""), "{report}");
+        assert!(!report.contains("SecretTokenAbCdEfGh"), "{report}");
+        assert!(report.contains("token=***EfGh"), "{report}");
+        assert!(
+            report.ends_with("\nmain window: not created\ncompanion: not created"),
+            "{report}"
+        );
     }
 }

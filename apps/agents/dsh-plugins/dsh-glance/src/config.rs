@@ -8,6 +8,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use url::Url;
 
+/// 界面语言的默认值，保持现有中文行为。
+const DEFAULT_LANGUAGE: &str = "zh-CN";
+
 const DEFAULT_CONFIG: &str = r#"[dsh]
 url = "http://127.0.0.1:3080/"
 home = "~/.dsh"
@@ -40,6 +43,9 @@ enabled = true
 selected = "" # optional pet id to show; empty shows all desktop pets
 assets_dir = "" # optional directory containing config.jsonc and webm/
 layer = "overlay" # "overlay" or "top"
+
+[ui]
+language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
 "#;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -49,6 +55,8 @@ pub struct Config {
     pub main_window: MainWindowConfig,
     pub widget: WidgetConfig,
     pub pet: PetConfig,
+    #[serde(default)]
+    pub ui: UiConfig,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -109,6 +117,21 @@ pub struct PetConfig {
 pub struct PetPosition {
     pub x: i32,
     pub y: i32,
+}
+
+/// 界面语言配置：`language` 仅接受 `"zh-CN"`、`"en"` 或 `"auto"`；重启生效。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UiConfig {
+    pub language: String,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            language: DEFAULT_LANGUAGE.to_owned(),
+        }
+    }
 }
 
 impl Default for DshConfig {
@@ -412,6 +435,15 @@ impl Config {
             check_range("pet.positions", position.x, -32768, 32768)?;
             check_range("pet.positions", position.y, -32768, 32768)?;
         }
+        if !matches!(self.ui.language.as_str(), "zh-CN" | "en" | "auto") {
+            return Err(ConfigError::OutOfRange {
+                field: "ui.language",
+                message: format!(
+                    "{:?} is not \"zh-CN\", \"en\" or \"auto\"",
+                    self.ui.language
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -435,6 +467,28 @@ pub fn config_path() -> Result<PathBuf, ConfigError> {
     crate::auth::config_dir()
         .map(|dir| dir.join("config.toml"))
         .map_err(ConfigError::NoConfigDir)
+}
+
+/// 启动早期只读解析 `[ui].language`：缺文件、解析失败、缺键或非法值都按 `"zh-CN"`；
+/// 不创建默认文件，也不改写原文件。
+pub fn read_language_setting(path: impl AsRef<Path>) -> String {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return DEFAULT_LANGUAGE.to_owned();
+    };
+    let Ok(document) = toml::from_str::<toml::Value>(&contents) else {
+        return DEFAULT_LANGUAGE.to_owned();
+    };
+    let language = document
+        .get("ui")
+        .and_then(toml::Value::as_table)
+        .and_then(|ui| ui.get("language"))
+        .and_then(toml::Value::as_str);
+    match language {
+        Some("zh-CN") => "zh-CN".to_owned(),
+        Some("en") => "en".to_owned(),
+        Some("auto") => "auto".to_owned(),
+        _ => DEFAULT_LANGUAGE.to_owned(),
+    }
 }
 
 fn expand_home(path: PathBuf, home_directory: Option<PathBuf>) -> PathBuf {
@@ -611,7 +665,10 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_pet_position, save_pet_position, save_widget_position, Config, ConfigError};
+    use super::{
+        clear_pet_position, read_language_setting, save_pet_position, save_widget_position, Config,
+        ConfigError,
+    };
     use std::collections::HashMap;
     use std::error::Error;
     use std::fs;
@@ -660,8 +717,10 @@ mod tests {
 
         assert_eq!(config.dsh.url.as_str(), "https://example.test/");
         assert_eq!(config.dsh.home, PathBuf::from("/tmp/custom-dsh"));
+        assert_eq!(config.ui.language, "zh-CN");
         let written = fs::read_to_string(&path).expect("default config file exists");
         assert!(written.contains("# -1 aligns to the lower-right corner"));
+        assert!(written.contains("[ui]\nlanguage = \"zh-CN\""));
         // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。
         assert!(written.contains("url = \"http://127.0.0.1:3080/\""));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
@@ -957,6 +1016,7 @@ mod tests {
             "[widget]\nlayer = 1\n",
             "[pet]\nenabled = \"yes\"\n",
             "[widget]\nlong_press_ms = true\n",
+            "[ui]\nlanguage = 1\n",
         ] {
             assert!(
                 matches!(load_document(contents), Err(ConfigError::Parse(_))),
@@ -1244,5 +1304,84 @@ mod tests {
             })
         ));
         fs::remove_dir_all(&parent).expect("remove temporary config");
+    }
+
+    #[test]
+    fn ui_language_defaults_to_zh_cn_and_validates_allowed_values() {
+        let default = load_document("").expect("default config");
+        assert_eq!(default.ui.language, "zh-CN");
+
+        let legacy = load_document("[widget]\nsize = 64\n").expect("legacy config without [ui]");
+        assert_eq!(legacy.ui.language, "zh-CN");
+
+        for language in ["zh-CN", "en", "auto"] {
+            let config = load_document(&format!("[ui]\nlanguage = {language:?}\n"))
+                .expect("supported ui.language");
+            assert_eq!(config.ui.language, language);
+        }
+        for invalid in ["fr", "zh-cn", "EN", "", "english", "auto "] {
+            assert_out_of_range(&format!("[ui]\nlanguage = {invalid:?}\n"), "ui.language");
+        }
+    }
+
+    #[test]
+    fn ui_language_is_preserved_by_position_writebacks() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(
+            &path,
+            "[ui]\nlanguage = \"en\"\n\n[widget]\npos_x = 1\npos_y = 2\n",
+        )
+        .expect("write fixture config");
+
+        save_widget_position(&path, 30, 40).expect("persist widget position");
+        save_pet_position(&path, "main", 5, 6).expect("persist pet position");
+        let document: toml::Value =
+            toml::from_str(&fs::read_to_string(&path).expect("read updated config"))
+                .expect("parse updated config");
+        assert_eq!(document["ui"]["language"].as_str(), Some("en"));
+        let config = Config::load_from_path_with_env(&path, |_| None).expect("reload");
+        assert_eq!(config.ui.language, "en");
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn read_language_setting_is_side_effect_free_and_defaults_to_zh_cn() {
+        let missing = temp_file();
+        assert_eq!(read_language_setting(&missing), "zh-CN");
+        assert!(!missing.exists(), "reading must not create the config file");
+
+        for language in ["zh-CN", "en", "auto"] {
+            let path = temp_file();
+            fs::create_dir_all(path.parent().expect("temporary config parent"))
+                .expect("create temporary config directory");
+            let contents = format!("[ui]\nlanguage = {language:?}\n");
+            fs::write(&path, &contents).expect("write fixture config");
+            assert_eq!(read_language_setting(&path), language);
+            assert_eq!(
+                fs::read_to_string(&path).expect("read fixture config"),
+                contents,
+                "reading must not rewrite the config file"
+            );
+            fs::remove_dir_all(path.parent().expect("temporary config parent"))
+                .expect("remove temporary config");
+        }
+
+        for contents in [
+            "[widget]\nsize = 64\n",
+            "[ui]\nlanguage = \"fr\"\n",
+            "[ui]\nlanguage = 1\n",
+            "[ui\n",
+        ] {
+            let path = temp_file();
+            fs::create_dir_all(path.parent().expect("temporary config parent"))
+                .expect("create temporary config directory");
+            fs::write(&path, contents).expect("write fixture config");
+            assert_eq!(read_language_setting(&path), "zh-CN", "{contents}");
+            fs::remove_dir_all(path.parent().expect("temporary config parent"))
+                .expect("remove temporary config");
+        }
     }
 }
