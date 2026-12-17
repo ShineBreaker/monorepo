@@ -49,10 +49,10 @@ type jobTerm struct {
 	emit     func()
 }
 
-// jobEventInterval 是 JobLines 的最小间隔。窗口收到事件就重算跟踪数据
-// 版本的页面，而页面样式只在出帧时回收：输出密集时每块输出都发事件，
-// 事件在窗口线程里积压，一轮排空里的重算会把样式表填满（MyGo 上限
-// 4M，之后 panic）。间隔内的输出到点补发一条，面板最多晚一个间隔。
+// jobEventInterval 是 JobLines 的最小间隔。窗口每收到一条事件就把作业
+// 面板重算一次，而面板样式只在出帧时回收：输出密集时每块输出都发事件，
+// 事件在窗口线程里积压，积压的重算会把样式表填满（MyGo 上限 4M，之后
+// panic）。间隔内的输出到点补发一条，面板最多晚一个间隔。
 const jobEventInterval = 100 * time.Millisecond
 
 func (a *App) beginJob(title string, privileged bool) runningJob {

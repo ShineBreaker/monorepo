@@ -41,6 +41,7 @@ type Shell struct {
 	palette          *command.State     // 全局搜索与命令面板（Ctrl+K 与侧栏搜索入口共用）
 	navPath          *ui.Signal[string] // 侧栏选中项，与 router 双向同步
 	srcRev           *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
+	jobsRev          *ui.Signal[int]    // 作业输出的版本号：JobLines 只推进它，页面不跟着重算
 	undoRev          *ui.Signal[int]    // 最近可撤销记录的版本号
 	lastUndo         undoEntry
 	optimistic       optimisticState
@@ -195,6 +196,7 @@ func New(src Source) *Shell {
 		palette:          pal,
 		navPath:          ui.NewSignal(""),
 		srcRev:           ui.NewSignal(0),
+		jobsRev:          ui.NewSignal(0),
 		undoRev:          ui.NewSignal(0),
 		optimistic:       newOptimisticState(),
 		shortcutsOpen:    ui.NewSignal(false),
@@ -723,7 +725,10 @@ func (s *Shell) statusBar() {
 // currentJob is the job the strip shows: the source's newest job, else
 // the fake one a page action started.
 func (s *Shell) currentJob() *JobLine {
+	// srcRev covers a job starting, ending and publishing its tree, which
+	// arrive as other events; jobsRev its output, which does not.
 	_ = s.srcRev.Get()
+	_ = s.jobsRev.Get()
 	if jobs := s.src.Jobs(); len(jobs) > 0 {
 		j := jobs[0]
 		return &j
@@ -746,12 +751,21 @@ func (s *Shell) visibleJob() *JobLine {
 }
 
 // OnEvent is called on the main thread for every event of the app layer;
-// the pages track srcRev, so most events only bump the version. Errors
-// are kept for the status bar.
+// the pages track srcRev, so most events only bump the version. JobLines,
+// a job's output, bumps jobsRev alone: the job strip reads it, and the
+// pages, each a Dynamic subtree made anew, do not. Errors are kept for
+// the status bar.
 func (s *Shell) OnEvent(e app.Event) {
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr.Set(e.Err.Error())
+	}
+	if e.Kind == app.JobLines {
+		if s.jobDismissedID.Peek() != "" {
+			s.jobDismissedID.Set("")
+		}
+		s.jobsRev.Update(func(n int) int { return n + 1 })
+		return
 	}
 	if e.Kind == app.ModelLoaded {
 		s.optimistic.clear()
@@ -774,9 +788,6 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.gitInitDismissed.Set(false)
 		}
 		s.repoPath = root
-	}
-	if e.Kind == app.JobLines && s.jobDismissedID.Peek() != "" {
-		s.jobDismissedID.Set("")
 	}
 	if e.Kind == app.JobTree && e.ID != "" && e.ID != s.treeJobID {
 		// 新作业的树：折叠与选中状态从零开始。
