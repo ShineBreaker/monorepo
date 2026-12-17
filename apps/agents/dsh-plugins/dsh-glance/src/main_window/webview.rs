@@ -65,28 +65,30 @@ async fn answered<T>(
 /// 经不起壁纸上直接阅读，底色留得很厚；暗色主题下浅色文字宽容得多，可以透出更多。
 /// 主题靠 `<body data-ds-dark-theme>` 判断，这是 DSH 启动脚本维护的契约属性。
 ///
-/// 只给两个外壳容器上色：应用框架（整个窗口的底色）和侧栏列；中心会话根、侧栏内容根、
-/// 底栏、输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起抹掉，否则半透明层叠加后
+/// 只给应用框架上色：它直接承载侧栏列的最终底色（原先框架的 bg-base 半透明层叠上侧栏列
+/// 的 sidebar-fill 半透明层，扁平化后一次画在框架上）；侧栏列本身设为透明。中心列的 16px
+/// 左上圆角缺口露出的正是这层框架底色，与左侧侧栏同色。中心会话根、侧栏内容根、底栏、
+/// 输入区底部渐隐与滚动渐隐各自还会再画一层底色，必须一起抹掉，否则半透明层叠加后
 /// 会出现深浅不一的色块。以前按 `_root` 后缀贪心匹配，把欢迎标题、输入卡片、菜单等组件
 /// 自己的 `_root` 也染上了底色，这是那些「块」和背景颜色不一致的原因，不要再这样选。
 /// 类名是「哈希_原名」的 CSS Modules 形式，只有下划线后的原名稳定，所以按后缀匹配；
 /// DSH 改了类名或令牌名时，这些规则要么不再命中、要么回退到写死的主题色，功能不受影响。
 const TRANSPARENT_CSS: &str = r#"html, body { background-color: transparent !important; }
 
-/* 亮色 */
+/* 亮色：sidebar-fill 86% 叠在 bg-base 86% 上的最终结果 */
 div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #ffffff) 86%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #f9fafb) 86%, color-mix(in srgb, var(--dsw-alias-bg-base, #ffffff) 86%, transparent) 14%) !important;
 }
 div[class$="_sidebarCol"] {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #f9fafb) 86%, transparent) !important;
+  background-color: transparent !important;
 }
 
-/* 暗色 */
+/* 暗色：sidebar-fill 50% 叠在 bg-base 50% 上的最终结果 */
 body[data-ds-dark-theme] div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 50%, transparent) !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #1b1b1c) 50%, color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 50%, transparent) 50%) !important;
 }
 body[data-ds-dark-theme] div[class$="_sidebarCol"] {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #1b1b1c) 50%, transparent) !important;
+  background-color: transparent !important;
 }
 
 /* 去掉下面这些与外壳重复的底色层；侧栏内容根的类名以 _quietBars 结尾，不在 _root 里 */
@@ -385,26 +387,54 @@ mod tests {
         }
     }
 
-    /// 亮色主题的底色明显比暗色厚：深色文字直接压在壁纸上读不了。
+    /// 亮色主题的底色明显比暗色厚：深色文字直接压在壁纸上读不了；
+    /// 且圆角缺口处露出的框架底色必须与左侧侧栏一致（侧栏列不再叠第二层）。
     #[test]
     fn the_light_theme_keeps_much_more_of_its_base_color_than_the_dark_one() {
         let sheet = super::TRANSPARENT_CSS;
         let (light, dark) = sheet
             .split_once("body[data-ds-dark-theme]")
             .expect("the dark rules");
-        let opacity = |css: &str| -> u32 {
-            css.split("background-color: color-mix(in srgb, var(--dsw-alias-bg-base")
-                .nth(1)
-                .and_then(|rest| rest.split('%').next())
-                .and_then(|percent| percent.trim_end().rsplit(' ').next())
-                .and_then(|percent| percent.parse().ok())
-                .expect("the frame base color is mixed with a percentage")
-        };
-        assert!(opacity(light) >= 80, "{}", opacity(light));
-        assert!(opacity(dark) <= 60, "{}", opacity(dark));
+        let light = light
+            .split_once("div[class$=\"_frame\"]")
+            .expect("light frame")
+            .1
+            .split('}')
+            .next()
+            .expect("a light frame block");
+        let dark = dark
+            .split_once("div[class$=\"_frame\"]")
+            .expect("dark frame")
+            .1
+            .split('}')
+            .next()
+            .expect("a dark frame block");
+        assert!(
+            light.contains("var(--dsw-specific-sidebar-fill, #f9fafb) 86%"),
+            "{light}"
+        );
+        assert!(
+            light.contains("var(--dsw-alias-bg-base, #ffffff) 86%"),
+            "{light}"
+        );
+        assert!(
+            dark.contains("var(--dsw-specific-sidebar-fill, #1b1b1c) 50%"),
+            "{dark}"
+        );
+        assert!(
+            dark.contains("var(--dsw-alias-bg-base, #151517) 50%"),
+            "{dark}"
+        );
+        assert!(sheet.contains(
+            "div[class$=\"_sidebarCol\"] {\n  background-color: transparent !important;\n}"
+        ));
+        assert!(sheet.contains(
+            "body[data-ds-dark-theme] div[class$=\"_sidebarCol\"] {\n  background-color: transparent !important;\n}"
+        ));
     }
 
-    /// 只允许应用框架与侧栏列带底色；中心会话根、输入卡、标题等嵌套 `_root` 不能再被染色。
+    /// 只允许应用框架带底色（扁平化后的侧栏最终色）；中心会话根、输入卡、标题等嵌套 `_root`
+    /// 不能再被染色，侧栏列本身不再叠加第二层。
     #[test]
     fn only_the_window_shell_containers_get_a_tint() {
         for block in super::TRANSPARENT_CSS.split('}') {
@@ -412,9 +442,12 @@ mod tests {
                 continue;
             }
             let frame = block.contains(r#"div[class$="_frame"]:has([class$="_sidebarCol"])"#);
-            let sidebar = block.contains(r#"div[class$="_sidebarCol"] {"#)
-                && block.contains("--dsw-specific-sidebar-fill");
-            assert!(frame || sidebar, "unexpected tinted block: {block}");
+            assert!(frame, "unexpected tinted block: {block}");
+            assert!(
+                block.contains("--dsw-specific-sidebar-fill")
+                    && block.contains("--dsw-alias-bg-base"),
+                "the frame carries the flattened sidebar tint: {block}"
+            );
         }
     }
 
