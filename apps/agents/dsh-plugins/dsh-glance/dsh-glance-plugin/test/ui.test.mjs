@@ -71,3 +71,14 @@ test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token
   assert.match(messagesFor('zh-CN')['ui.pet.download_button'], /下载桌宠素材/);
   assert.match(messagesFor('en')['ui.pet.download_button'], /Download pet assets/);
 });
+
+test('高级字段统一为左文右控件，开关不再被列布局居中', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.match(code, /\.dsh-glance-field\{[^}]*flex-direction:row[^}]*justify-content:space-between/);
+  assert.match(code, /\.dsh-glance-field-control\{[^}]*justify-content:flex-end/);
+  assert.match(code, /\.dsh-glance-field-slider\{flex-direction:column[^}]*align-items:stretch/);
+  assert.ok(!code.includes("dsh-glance-field dsh-glance-row-inline"), '开关字段不叠加列布局的 row-inline 类');
+  assert.ok(code.includes("className: 'dsh-glance-field-control'"), '控件应放在右侧控制列');
+  assert.ok(code.includes('.dsh-glance-field-control .dsh-glance-input{width:240px'), '右侧输入框宽度统一');
+  assert.ok(code.includes('.dsh-glance-field-control .dsh-glance-input.is-short{width:120px'), '数字输入框宽度统一');
+});

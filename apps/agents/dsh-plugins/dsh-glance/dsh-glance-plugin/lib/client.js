@@ -126,11 +126,11 @@
 .dsh-glance-adv-group{display:flex;flex-direction:column;gap:7px;min-width:0}
 .dsh-glance-adv-title{margin:0;font-size:12px;line-height:18px;font-weight:500;color:var(--glance-secondary)}
 .dsh-glance-adv-card{min-width:0;padding:0 16px;border:0.5px solid var(--glance-card-stroke);border-radius:var(--glance-radius-card);background:var(--glance-card-bg)}
-.dsh-glance-field{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px 0}
+.dsh-glance-field{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;min-width:0;padding:12px 0}
 .dsh-glance-field + .dsh-glance-field{border-top:0.5px solid var(--glance-border)}
-.dsh-glance-field-head{display:flex;align-items:center;gap:8px;min-width:0}
 .dsh-glance-field-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .dsh-glance-field-head-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dsh-glance-field-control{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;max-width:45%;min-width:0}
 .dsh-glance-field-label{font-size:13px;line-height:20px;font-weight:500;color:var(--glance-label)}
 .dsh-glance-key{font-size:11px;line-height:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:400;color:var(--glance-secondary)}
 .dsh-glance-field-note{margin:0;font-size:12px;line-height:18px;color:var(--glance-secondary)}
@@ -141,7 +141,10 @@
 .dsh-glance-select{box-sizing:border-box;width:100%;max-width:240px;height:34px;padding:0 28px 0 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;outline:none;appearance:none;-webkit-appearance:none;cursor:pointer}
 .dsh-glance-select:focus{border-color:var(--glance-accent)}
 .dsh-glance-select:disabled{opacity:.6;cursor:default}
-.dsh-glance-field-slider{padding-top:2px}
+.dsh-glance-field-control .dsh-glance-input{width:240px;max-width:100%}
+.dsh-glance-field-control .dsh-glance-input.is-short{width:120px}
+.dsh-glance-field-control .dsh-glance-select{width:200px;max-width:100%}
+.dsh-glance-field-slider{flex-direction:column;align-items:stretch;gap:5px;padding-top:2px}
 .dsh-glance-field-slider .dsh-glance-slider{padding-top:0;border-top:0}
 .dsh-glance-field-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .dsh-glance-field-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
@@ -160,6 +163,8 @@
 .dsh-glance-save-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
 @media (max-width:520px){
   .dsh-glance-row-inline{align-items:flex-start}
+  .dsh-glance-field{flex-direction:column;align-items:stretch;gap:8px}
+  .dsh-glance-field-control{max-width:100%;justify-content:flex-start}
   .dsh-glance-pets{grid-template-columns:minmax(0,1fr)}
   .dsh-glance-advanced-toggle{align-items:flex-start}
 }
@@ -641,7 +646,7 @@
         if (entry.kind === 'bool') {
           return h(
             'div',
-            { className: 'dsh-glance-field dsh-glance-row-inline' },
+            { className: 'dsh-glance-field' },
             h(
               'div',
               { className: 'dsh-glance-field-copy' },
@@ -649,13 +654,17 @@
               note ? h('div', { className: 'dsh-glance-field-note' }, note) : null,
               h(FieldErrors, { errors: props.errors }),
             ),
-            h(Switch, {
-              checked: value === true,
-              disabled: readOnly,
-              label,
-              name: entry.key,
-              onChange: next => props.onChange(entry, next),
-            }),
+            h(
+              'div',
+              { className: 'dsh-glance-field-control' },
+              h(Switch, {
+                checked: value === true,
+                disabled: readOnly,
+                label,
+                name: entry.key,
+                onChange: next => props.onChange(entry, next),
+              }),
+            ),
           );
         }
 
@@ -732,16 +741,12 @@
           { className: 'dsh-glance-field' },
           h(
             'div',
-            { className: 'dsh-glance-field-head' },
-            h(
-              'div',
-              { className: 'dsh-glance-field-copy' },
-              commonHead,
-              note ? h('div', { className: 'dsh-glance-field-note' }, note) : null,
-            ),
+            { className: 'dsh-glance-field-copy' },
+            commonHead,
+            note ? h('div', { className: 'dsh-glance-field-note' }, note) : null,
+            h(FieldErrors, { errors: props.errors }),
           ),
-          control,
-          h(FieldErrors, { errors: props.errors }),
+          h('div', { className: 'dsh-glance-field-control' }, control),
         );
       }
 
