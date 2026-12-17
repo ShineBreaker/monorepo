@@ -70,7 +70,11 @@
 │   ├── package.json
 │   ├── cordis.patch.yml
 │   └── lib/
-│       ├── index.js            # 宿主入口（ESM）：/api/dsh-glance/config 路由
+│       ├── index.js            # 宿主入口（ESM）：/api/dsh-glance/config、pet-assets、i18n 路由
+│       ├── i18n.js             # 宿主多语言：字典读取、locale 解析、t/messagesFor、LocalizedError
+│       ├── i18n/               # 插件双语字典（单源，见 §4.9）
+│       │   ├── zh-CN.json
+│       │   └── en.json
 │       ├── pets.js             # 只读发现本机/已下载的桌宠列表与隐藏原因
 │       ├── pet-download.js     # 从 npm/jsDelivr 直接下载桌宠素材到 dsh-glance 数据目录
 │       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
@@ -79,6 +83,11 @@
 │   └── debug-main-window/      # 主窗口调试手册与 gdb 探针脚本
 └── src/
     ├── main.rs                 # 入口、单实例 Application、CLI 参数路由
+    ├── i18n/                   # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
+    │   ├── mod.rs              # 字典注册表、t/t_args/t_in/t_args_in、active/set_active
+    │   ├── locale.rs           # Locale 枚举、tag 归一化与 resolve_locale/resolve_process_locale
+    │   ├── message.rs          # LocalizedMessage、Argument、Localizable 与 {name} 插值
+    │   └── locales/            # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json
     ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
     ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
@@ -115,7 +124,7 @@
   - `dsh-glance --open-main`：打开（或前置聚焦）主窗口。
   - `dsh-glance --open-session <SESSION_ID>`：打开主窗口并导航至指定会话。
   - `dsh-glance --toggle-prompt`：展开/收起桌面伴侣（悬浮窗或桌宠）的快捷提示词输入框（便于绑定 niri 全局快捷键）。
-  - `dsh-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；不含任何凭据。
+  - `dsh-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；输出保持英文机器诊断格式，字段名、模板与 `not created` 等 token 不随界面语言本地化（仅 `NeedsSetup`/`Failed` 的失败原因按界面语言渲染并已脱敏，见 §4.9）；不含任何凭据。
   - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
   - `dsh-glance --quit`：优雅退出常驻进程。
 - 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，`console` 把页面的 console 消息写到 stdout，`heartbeat` 在主窗口可见时每两秒报告一次状态，`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪，`eval` 放开 `--eval`。
@@ -267,13 +276,14 @@
 
 ### 4.6 DSH 设置插件（`dsh-glance-plugin/`，M7a）
 
-落实 §2 规则 7：需要改 `dsh-glance` 设置的图形界面做成 DSH 插件，装进 DSH 后在 WebUI 设置页出现「桌面伴侣」页。插件放到仓库根目录 `dsh-glance-plugin/`，**纯 JavaScript、无构建步骤、无第三方依赖**：宿主入口 `lib/index.js` 是 ESM，浏览器入口 `lib/client.js` 是 `window.__ModuleLoader__.load` 单文件经典脚本（格式与 DSH 版本差异见 `.agents/workfile/scout/dsh-plugin-api.md`，不进仓库）。
+落实 §2 规则 7：需要改 `dsh-glance` 设置的图形界面做成 DSH 插件，装进 DSH 后在 WebUI 设置页出现「桌面伴侣」页。插件放到仓库根目录 `dsh-glance-plugin/`，**纯 JavaScript、无构建步骤、无第三方依赖**：宿主入口 `lib/index.js` 是 ESM，浏览器入口 `lib/client.js` 是 `window.__ModuleLoader__.load` 单文件经典脚本（格式与 DSH 版本差异见 `.agents/workfile/scout/dsh-plugin-api.md`，不进仓库）。宿主与设置页共用的多语言文案单源在 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（§4.9）；浏览器端不内嵌字典，经 `GET /api/dsh-glance/i18n` 取得当前语言的完整消息表。
 
 1. **通信与鉴权**：
-   - 宿主插件 `inject: ['connection']`，用 `ctx.effect(() => ctx.connection.fetch.register({ path: '/api/dsh-glance/config', methods: ['GET', 'POST'], requestBody: 'buffered', fetch }), 'dsh-glance: config route')` 与另一条同形状的 `/api/dsh-glance/pet-assets` 路由（`GET` 查进度/就绪，`POST` 启动后台下载，方法不匹配 405）。选它是因为 `connection.fetch.register` 在 DSH 0.2.2-rc.3 与 0.3.0 都经 Connection 的 Host/Origin 栅栏 + 浏览器会话 cookie 鉴权且只放行 owner peer；`ctx.webServer.register` 在本机 0.2.2 完全不鉴权（本机任何进程都能改配置），不能用。
-   - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)` 与 `new URL('api/dsh-glance/pet-assets', document.baseURI)`，兼容反代挂在子路径下。
-   - 响应都是 JSON：`GET /config` → `{ ok: true, path, config, schema, pets, hiddenPets, managedAssets }`（`config` 为补齐默认值后的有效配置对象，`path` 为 `config.toml` 绝对路径，`schema` 为字段元数据，`pets` 为只读发现的桌面可见桌宠列表 `[{ id, name, display, source }]`，`hiddenPets` 为被 `display=web/none` 过滤掉的同形条目，`managedAssets` 表示用的是 dsh-glance 下载管理的素材目录；素材缺失或读取失败时为空数组/`false`，不阻塞设置页）；`POST /config` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405。
-   - `GET /pet-assets` 返回 `{ ok: true, status, done, total, error, directory, ready }`；`POST /pet-assets` 启动后台下载（已在下载时返回进行中），素材源固定为 npm `dsh-pet@0.4.14` 经 jsDelivr 的文件列表与 CDN，只取 `/assets/` 目录，下载到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` 的临时目录、校验 `config.jsonc` 与待机动画后再原子 rename；失败保留旧素材并清理临时目录；路径只接受不含 `..` 的相对资产路径。
+   - 宿主插件 `inject: ['connection']`，`apply(ctx)` 共注册 4 个 effect：三条 `ctx.connection.fetch.register` 精确路由——`/api/dsh-glance/config`（`methods: ['GET', 'POST']`、`requestBody: 'buffered'`，effect label `'dsh-glance: config route'`）、同形状的 `/api/dsh-glance/pet-assets`（`GET` 查进度/就绪，`POST` 启动后台下载，方法不匹配 405）与 `/api/dsh-glance/i18n`（仅 `GET`，非 GET 405 且响应头 `allow: GET`，见下）——以及 `webserver/entry-url` 监听（见本条第 7 项）。选它是因为 `connection.fetch.register` 在 DSH 0.2.2-rc.3 与 0.3.0 都经 Connection 的 Host/Origin 栅栏 + 浏览器会话 cookie 鉴权且只放行 owner peer；`ctx.webServer.register` 在本机 0.2.2 完全不鉴权（本机任何进程都能改配置），不能用。
+   - 浏览器用同源相对地址访问：`new URL('api/dsh-glance/config', document.baseURI)`、`new URL('api/dsh-glance/pet-assets', document.baseURI)` 与 `new URL('api/dsh-glance/i18n', document.baseURI)`，兼容反代挂在子路径下；所有 fetch 带 `X-DSH-Glance-Locale` 请求头（逗号分隔语言标签，客户端由 `navigator.languages` 生成、缺失时用 `navigator.language`；无浏览器全局时不带），仅在 `ui.language = "auto"` 时用于语言探测。
+   - 响应都是 JSON：`GET /config` → `{ ok: true, path, config, schema, pets, hiddenPets, managedAssets }`（`config` 为补齐默认值后的有效配置对象，含 `config.ui = { language: "zh-CN" | "en" | "auto" }`；`path` 为 `config.toml` 绝对路径；`pets` 为只读发现的桌面可见桌宠列表 `[{ id, name, display, source }]`，`hiddenPets` 为被 `display=web/none` 过滤掉的同形条目，`managedAssets` 表示用的是 dsh-glance 下载管理的素材目录；素材缺失或读取失败时为空数组/`false`，不阻塞设置页；`schema` 为不含展示文案的字段元数据：每项含 `key`、`section`、`kind`、`labelKey` 与布尔 `hot`，按需带 `noteKey`、`placeholderKey`、`optionKeys`、`min`、`max`、`options`、`readOnly`，元数据 key 统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`，其中 `norm` 为原始值小写并把非字母数字转 `_`（如 `zh-CN` → `zh_cn`；`ui.language` 的选项 key 为 `schema.ui.language.option.zh_cn`/`.en`/`.auto`，`widget.layer`/`pet.layer` 为 `schema.widget.layer.option.top` 等））；`POST /config` 请求体 `{ config: { ...完整配置对象 } }` → 成功 `{ ok: true, config }`（返回规范化后的值，含保存后的 `ui.language`），校验失败 `{ ok: false, errors: [{ field, message }] }`（HTTP 200，业务失败在体内）；非法 JSON 400，方法不匹配 405；所有校验与 400/405/500 错误消息按请求 locale 本地化（§4.9）。
+   - 新增 `GET /api/dsh-glance/i18n`：仅 GET；200 返回 `{ ok: true, locale, messages }`（`locale` 为 `"zh-CN"` 或 `"en"`，`messages` 为该语言完整扁平字典，覆盖宿主错误、校验、`toml.*`、`schema.*`、`ui.*`、`advanced.*` 全部 key）；非 GET 返回 405 `{ ok: false, errors: [{ field: '', message }] }` 并带响应头 `allow: GET`。请求语言按 §4.9 的顺序解析（读取原始配置的 `ui.language`，缺失/解析失败/非法值按 `zh-CN`）。
+   - `GET /pet-assets` 返回 `{ ok: true, status, done, total, error, directory, ready }`，`error` 由内部结构化的 `LocalizedError` 按请求 locale 渲染（`snapshot(locale)`）；`POST /pet-assets` 启动后台下载（已在下载时返回进行中），素材源固定为 npm `dsh-pet@0.4.14` 经 jsDelivr 的文件列表与 CDN，只取 `/assets/` 目录，下载到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` 的临时目录、校验 `config.jsonc` 与待机动画后再原子 rename；失败保留旧素材并清理临时目录；路径只接受不含 `..` 的相对资产路径。
    - 配置路径规则与 §5 相同：非空绝对 `XDG_CONFIG_HOME` 或 `HOME/.config`，加 `/dsh-glance/config.toml`；文件不存在时返回默认配置，不主动创建。
    - 宿主插件还监听 DSH 0.3.0 的 `webserver/entry-url` 事件，自动同步登录凭据：等同一轮事件的其他监听器把入口都追加完后，挑选与基址同源同路径、查询参数只有恰好一个非空 base64url `token` 的入口，按与 Rust `parse_launch_url` 相同的规则校验（无 userinfo/fragment），把 URL 原子写入 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（同目录临时文件 `0600` + rename）。挑不出合法入口或配置目录不可解析时不写盘；日志只记错误码，不记 URL 或 token。0.2.2-rc.3 没有 `webserver/entry-url` 事件，该功能静默不生效，用户仍可手工写启动行。
 2. **校验（宿主与 Rust 两侧都做）**：宿主在写盘前校验整个对象，不合法不写；Rust 在 `Config::load` 与热重载时再校验一次（越界返回错误，不默默接受）。字段、范围与热生效与否：
@@ -284,19 +294,22 @@
    - `widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**；旧配置里遗留的 `widget.enabled` 键已废弃并被忽略。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
    - `pet.enabled`（bool，桌面伴侣总开关：`false` 关闭整个桌面伴侣，`true` 时有可用桌宠素材显示桌宠、否则显示默认悬浮窗）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索；留空时先查 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再回退 profile 素材；管理目录素材不叠加 dsh-pet 用户主配置）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
+   - `ui.language`（字符串，`"zh-CN"`、`"en"` 或 `"auto"`，默认 `"zh-CN"`；无配置或旧配置缺 `[ui]`/缺键时同样按 `"zh-CN"`）：**重启生效**（设置页保存后设置页自身即时刷新，§4.9）。插件侧非法值报 `validation.ui_language`（按请求 locale 逐字段显示）；Rust 侧 `Config::validate` 拒绝非法值（`OutOfRange`，`field = "ui.language"`，仅日志诊断）。
+   - 用户可见的配置校验文案唯一单源在插件 `schema.js` 的 `validation.*`（按请求 locale 本地化）；Rust `ConfigError` 只进日志、保持英文诊断（§4.9）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
    - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）、`Widget::apply_config(&config.widget)`（桌宠形态同步 `done_toast_secs` 与 `long_press_ms`）。`dsh.*`、`widget.layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
-4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => '桌面伴侣', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入外部 CSS/组件库。
+4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => (currentMessages !== null ? t('ui.nav.label') : 'dsh-glance'), inject: () => ({}) }, SettingsSection) })`（`label` thunk 在字典未到达时兜底品牌名 `'dsh-glance'`，到达后返回 `t('ui.nav.label')`；DSH 设置壳若缓存标签则在下次重渲染/导航生效）。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入外部 CSS/组件库。设置页与宿主共用一份字典：`apply` 在浏览器环境下预取 `GET /api/dsh-glance/i18n`（带 `X-DSH-Glance-Locale`），挂载时先取字典再 `load()` 拉 `/config`，字典未就绪只渲染无文字骨架与品牌名；首次 `/i18n` 失败进入 `i18n_error` 中性壳（仅品牌名 `dsh-glance`、可选 HTTP 状态码 token 与无文字 SVG 重试图标，重试成功后重新加载，绝不显示 `ui.*` 原始 key）。字段标签、说明、占位符与枚举选项由字典 key 渲染（`entry.labelKey`、`entry.noteKey`、`entry.placeholderKey`、`entry.optionKeys[option]`），客户端不硬编码展示文案。
    - **主页面只保留关键设置，顺序固定**：① 背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位）；② 桌面伴侣总开关（显示桌面伴侣）+ 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；没有可用桌宠时显示原因并通过 `/api/dsh-glance/pet-assets` 的「下载桌宠素材」按钮下载，显示 `done/total` 进度，成功后重新拉取配置与列表；下方是「桌面伴侣详细设置」入口，点击展开并定位到高级设置里合并后的桌面伴侣分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
-   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，桌面伴侣（悬浮窗与桌宠共用）层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长/素材目录，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
-5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
+   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`，按主窗口 / 桌面伴侣 / DSH 连接 / 界面四组）：主窗口尺寸/不透明度/透明页面样式/启动打开，桌面伴侣（悬浮窗与桌宠共用）层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长/素材目录，DSH 连接地址/目录与只读重试字段，界面语言 `ui.language`（枚举选项字典 key `schema.ui.language.option.zh_cn`/`en`/`auto`；主页面关键设置之外共 20 个细节字段）。每项保留「立即生效/重启后生效/只读」标签（`ui.language` 为重启后生效）、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准）；若 `data.config.ui.language` 与保存前不同，强制刷新 `/i18n` 字典并即时切换页面语言（刷新失败保留旧字典并照常显示保存提示）。校验错误逐字段显示且不写盘，加载失败显示原因。
+5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。`files` 的 `lib` 已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`，无需修改 `package.json`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，`install-dsh-glance-plugin` 阶段须复制 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或递归复制整个 `lib/`，§6.2），README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
    - 设置页能读到全部字段并按关键设置顺序渲染；改 `widget.size` 保存后，运行中的 dsh-glance 立刻改成新尺寸，`config.toml` 同步更新且手写其它键保留；改 `main_window.open_on_startup` 只写文件、下次启动生效；非法值（如 `size = 1`、`opacity = 2`）在页面里被拦下且 `config.toml` 未变；桌宠选择卡片来自 `GET` 的 `pets`，选择后提交 `pet.selected`；高级折叠默认收起并包含全部非关键字段。
-   - 插件纯逻辑（TOML 读写、校验、路径解析、dsh-pet 桌宠发现）有 Node 测试（`node --test dsh-glance-plugin/test`）；`just code-verify` 通过。
+   - 多语言：`GET /api/dsh-glance/i18n` 返回当前语言的 `{ ok, locale, messages }`；`zh-CN`/`en` 字典的宿主机错误、校验与设置页文案按请求 locale 渲染，`auto` 按请求头或宿主环境解析；保存 `ui.language` 后设置页即时刷新，Rust 原生界面下次启动生效。
+   - 插件纯逻辑（TOML 读写、校验、路径解析、dsh-pet 桌宠发现、多语言字典与 locale 矩阵）有 Node 测试（`node --test dsh-glance-plugin/test`，含 `test/i18n.test.mjs`）；`just code-verify` 通过（含 `scripts/check-i18n.mjs`，§4.9）。
 
 ### 4.7 桌面通知栏图标（托盘，StatusNotifierItem）
 
@@ -326,11 +339,58 @@
 
 **操作提示气泡**：向导完成且第一次连上 dsh web 后（`Connected` 事件，或向导完成时已经连接），如果 `widget_hint_shown` 为假，在悬浮窗旁显示一次约 10 秒的操作提示（桌宠用说话气泡，徽章用自动淡出的提醒条，不绑定会话）；只有实际展示成功才写入 `widget_hint_shown = true`，不重复打扰。
 
+### 4.9 多语言支持（i18n）
+
+界面（Rust 原生窗口、状态页/错误页、欢迎向导、桌宠、托盘/悬浮窗、CLI 交互提示与 DSH 插件/设置页）支持简体中文 `zh-CN`（默认，逐字保留既有中文文案）与英文 `en`；语言资源与注册表可按同一格式扩展。`--status` 与 `describe()` 的机器诊断不本地化（第 5 条）。
+
+1. **语言资源与机制**：
+   - **Rust**：`src/i18n/{mod.rs,locale.rs,message.rs}` 与 `src/i18n/locales/{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json`（每语言 5 个分组、共 10 个 JSON）。`mod.rs` 用 `include_str!` 编译期内嵌全部 JSON，首次解析后存于 `OnceLock`；运行期不读外部语言文件，不新增 crate。`guix.scm:28-30` 的 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))` 自动包含已跟踪的 locales JSON，无需新增安装步骤。
+   - **插件**：`dsh-glance-plugin/lib/i18n.js`（ESM，只用 Node 内置 `node:fs`）读取 `lib/i18n/{zh-CN,en}.json`，宿主错误、校验与设置页共用这份单源字典；`client.js` 保持经典脚本，不 import、不构建、不新增第三方依赖，经 `GET /api/dsh-glance/i18n` 取得当前语言的完整 `messages`。`package.json` 的 `files` 白名单含 `lib`，已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`；`guix.scm` 的 `install-dsh-glance-plugin` 阶段须复制这些文件（或递归复制整个 `lib/`，§6.2）。
+   - **字典格式**：每语言/每分组一个扁平 JSON 对象，键与值均为非空字符串；键名 `^[a-z0-9_]+(\.[a-z0-9_]+)+$`，值中的占位符统一 `{name}`（`name` 仅 `[a-z0-9_]+`）；同一 key 的双语占位符集合一致；缺参保留 `{name}` 原样；缺 key 回退顺序 `请求语言 -> zh-CN -> key 本身`。Rust 分组 key 前缀：`core.json` 仅 `core.*`/`common.*`，其余为 `mw.*`（`main_window`）、`wt.*`（`widget_tray`）、`pa.*`（`pet_a`）、`pb.*`（`pet_b`）；插件 key 前缀为 `ui.*`、`advanced.*`、`schema.*`、`validation.*`、`toml.*`、`host.*`。
+
+2. **Rust API 约定（`src/i18n/`，core 冻结）**：
+   - `Locale { ZhCn, En }`：`Locale::SUPPORTED`、`Locale::DEFAULT = Locale::ZhCn`、`id() -> &'static str`（`"zh-CN"` / `"en"`）、`parse_tag(&str) -> Option<Locale>`（去空白、截 `.`/`@` 后缀、`_` 转 `-`、小写，首段 `zh`/`en` 匹配；`C`/`POSIX`/未知返回 `None`）。
+   - `resolve_locale(configured: &str, env_lookup: &dyn Fn(&str) -> Option<String>) -> Locale`、`resolve_process_locale(env_lookup, config_path: &Path) -> Locale`（只读原始配置文件，不创建/改写文件）。
+   - `active() -> Locale`、`set_active(locale)`（仅 `main()` 在创建 `gtk4::Application` 前调用）、`t(key) -> String`、`t_args(key, args: &[(&str, &str)]) -> String`、`t_in(locale, key) -> String`、`t_args_in(locale, key, args) -> String`、`has_key(locale, key) -> bool`。
+   - `LocalizedMessage { pub key: &'static str, pub args: Vec<(&'static str, Argument)> }` 与 `Argument::{Text(String), Message(Box<LocalizedMessage>)}`；`LocalizedMessage::new(key)`、`.text(name, value)`、`.message(name, nested)`、`.render(locale) -> String`；`trait Localizable { fn localize(&self) -> LocalizedMessage }`。
+   - **key 必须是字面量**（供静态扫描提取），**禁止动态 key**（不得 `t(variable)`；`PluginId` 等改为函数内 `match` 字面量构造 `LocalizedMessage` 再由调用方渲染）。
+   - **启动顺序**：`main()` 在创建 `gtk4::Application` 前调用 `i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path))`，使 `connect_command_line` 在 `activate` 前解析参数失败时也按正确语言渲染；`parse_command_line` 返回 `Result<Vec<Command>, LocalizedMessage>`，调用方按 `i18n::active()` 渲染。
+   - **展示与迁移**：UI/CLI 展示点使用 `t`/`t_args` 或 `.localize().render(active())`，不得读取领域错误的 `Display` 或 `format!("{error}")` 展示。`AuthError`、`ConnectError`（展示变体，`ProtocolDetail` 嵌套）与 `PageError`（`src/main_window/webview.rs` 定义 `pub enum PageError { Localized(LocalizedMessage), Glib(glib::Error) }`，实现 `Localizable` 并提供 `render(locale)`）实现 `Localizable`；`BridgeSnapshot::NeedsSetup/Failed` 携带 `LocalizedMessage` 并手写 `Debug`（输出 `NeedsSetup("<rendered>")`/`Failed("<rendered>")`，保持 `--status` 原有形状），`BridgeEvent::PromptFailed { error: LocalizedMessage }`。桌宠用户可见下载/素材/JSONC 链（`strip_jsonc`、`assets::parse_idle`、`assets::load_assets`、`download_blocking`/`download_async`）返回 `LocalizedMessage`；`pet/config.rs` 的 `parse_jsonc_text` 与配置合并/读取链保持 `Result<_, String>` 日志诊断边界（`parse_jsonc_text` 内将 `strip_jsonc` 错误按当前语言渲染）。
+   - **不本地化**：`ConfigError`、`RetryFailure::Display`、`ConnectError::Diagnostic`、`blur::describe`、`pet/config.rs` 配置合并/读取日志、日志与 panic/expect 文案、`[object Object]` 兼容回退、`describe()`/`--status` 诊断模板（第 5 条）保持原有英文/技术诊断，不入字典。
+
+3. **插件 API 约定与宿主消息本地化（`lib/i18n.js`）**：
+   - 导出 `SUPPORTED_LOCALES`、`DEFAULT_LOCALE = 'zh-CN'`、`normalizeTag(tag)`、`t(locale, key, params)`、`messagesFor(locale)`、`LocalizedError`、`localizeError(locale, value)`、`requestLanguages(request)`、`resolveRequestLocale(env, request, configLanguage = DEFAULT_LOCALE)`。
+   - `t` 做 `{name}` 插值，缺 key/缺参按 `请求语言 -> zh-CN -> key 本身`/原样保留；`params` 值可为 `LocalizedError` 或 `{ key, params }`，递归渲染后再插值。`LocalizedError` 保存 `{ key, params }`，`message` 默认按 `zh-CN` 渲染（兼容直接调用者），`format(locale)` 按指定语言渲染；HTTP 边界统一用 `localizeError(locale, error)` 输出字符串。
+   - 宿主路由错误体 `{ ok: false, errors: [{ field, message }] }` 与 `/config`、`/pet-assets`、`/i18n` 的 400/405/500、校验错误、`pet-assets` 的 `error` 均按请求 locale 本地化；`schema.js` 的 `schemaEntries()` 只输出元数据 key（`labelKey`、可选 `noteKey`/`placeholderKey`/`optionKeys`），统一 `schema.<section>.<name>.label|note|placeholder|option.<norm>`（`norm` 为原始值小写、非字母数字转 `_`，如 `zh-CN` -> `zh_cn`）；`validateConfig`/`configFromDocument`/`mergeSubmittedConfig` 及 `config-file.js`、`pets.js`、`pet-download.js`、`toml.js` 的对应函数接受 `{ locale = 'zh-CN' }`，错误使用 `LocalizedError` 或 `{ key, message }`；`toml.js` 解析底层英文 detail 保持英文，外层包装按 locale 本地化，序列化/类型守卫文案改用 `toml.*` key。
+   - 请求语言解析：`DSH_GLANCE_LANG`（非空；`auto` 走探测；无法识别忽略并继续）> `configLanguage`（`"zh-CN"`/`"en"` 直接生效，`"auto"` 走探测）> `zh-CN`；探测顺序为请求头 `X-DSH-Glance-Locale`（逗号分隔语言标签，缺失/空时降级 `Accept-Language`）> 宿主进程环境（`LC_ALL`、`LC_MESSAGES`、`LANG`，三者均未设置才看 `LANGUAGE` 的 `:` 列表）> `zh-CN`。缺失、解析失败或非法的配置语言按 `zh-CN`，不得当作 `auto`。
+   - `client.js`：`apply` 在浏览器环境预取 `GET /api/dsh-glance/i18n`（带 `X-DSH-Glance-Locale`）；字典未就绪只渲染无文字骨架与品牌名；首次失败进入无文字中性壳（品牌名、可选 HTTP 状态码、无文字 SVG 重试按钮），保存后语言变化时强制刷新字典（`ensureI18n({ force: true })`）即时切换设置页；所有 fetch 带 `X-DSH-Glance-Locale`；仍只 `require('react')` 与 `inject: ['slots']`，不依赖 DSH `ctx.locale`。
+
+4. **语言选择优先级、默认与生效方式**：
+   - 优先级：
+     1. `DSH_GLANCE_LANG`（非空）：可识别 tag 直接生效；值为 `auto` 走系统探测；无法识别记一条警告并忽略，继续下一层。
+     2. `config.toml` 的 `[ui].language`：`"zh-CN"`/`"en"` 直接生效；值为 `"auto"` 走系统探测。
+     3. 系统/浏览器探测（仅当有效配置语言为 `"auto"`）：Rust 依次取首个非空 `LC_ALL`、`LC_MESSAGES`、`LANG`（该值无法识别为 `zh`/`en` 即回退 `zh-CN`），三者都未设置才读取 `LANGUAGE` 的 `:` 列表逐项匹配；插件宿主先看请求头 `X-DSH-Glance-Locale`（缺失降级 `Accept-Language`），再看宿主进程环境（同 Rust 顺序）。
+     4. 回退 `zh-CN`。
+   - 缺失/旧配置：无配置文件、旧配置缺 `[ui]` 或缺 `language` 键时，Rust `#[serde(default)]` 得到 `"zh-CN"`，插件默认配置同样为 `"zh-CN"`。解析失败或非法 `ui.language`：Rust `Config::load` 报错、`main` 回退 `Config::default()`（`zh-CN`）；插件的校验错误与 GET 错误消息均按 `zh-CN` 解析。**只有配置值精确为 `"auto"` 才探测系统/浏览器语言**，非法值不得当作 `auto`。
+   - 生效方式：Rust 原生界面的 `ui.language` 为**重启生效**；配置热重载检测到 `ui.language` 变化只记日志 `ui.language changed; restart dsh-glance to apply it`，不重建界面。插件宿主每次请求解析；设置页保存 `ui.language` 后强制刷新 `/i18n` 即时更新页面（DSH 设置壳若缓存导航标签，下次重渲染/导航生效，不承诺瞬时更新）。
+
+5. **`--status` 与 `describe()` 不本地化**：
+   - `MainWindow::describe()`、`Widget::describe()`、`PetInstance/PetWorld::describe()` 与 `main.rs::status_report()` 的英文诊断模板、字段名、顺序及 `-`/`"not created"` 等 token 保持英文、不入字典，不随界面语言变化；`BridgeSnapshot::NeedsSetup/Failed` 只把失败原因按当前语言渲染进 `Debug` 输出，`status_report()` 继续整体 `auth::redact_text` 脱敏。
+   - 交互式 CLI 文本（参数解析错误、`--eval` 拒绝/失败、快捷输入错误、悬浮窗提示）本地化；`--status` 的诊断不翻译。
+
+6. **防硬编码检查与测试入口**：
+   - 防硬编码：`scripts/check-i18n.mjs`（Node 内置，无第三方依赖，支持 `--self-test` 夹具自检）与精确项放行清单 `scripts/i18n-allowlist.json`（条目 `{ file, item | literal, rule?, reason }`；禁止整文件放行与空 reason）。检查内容：Rust 10 个与插件 2 个字典的扁平/非空/无重复 key、双语 key 集合与占位符一致、key 命名规范；`schemaEntries()` 的 `labelKey`/`noteKey`/`placeholderKey`/`optionKeys` 合规且存在于插件双语字典；Rust 与插件字面量 key 引用存在（Rust 禁止动态 key；插件动态 key 仅允许 schema 元数据引用）；Rust 生产代码与插件 `lib/**/*.js` 的硬编码中文及 UI 文案英文句形扫描（跳过注释、含 `test` 的 cfg、日志/panic/expect、CSS/URL/非文案属性与框架标识；纯符号字面量放行；`gio::Menu::append`/`Menu::append` 仅检查 label 参数，GAction id 豁免）。`just code-arch` 在 `scripts/check-module-boundaries.mjs`、`scripts/check-private-write-contract.mjs` 之后调用 `node scripts/check-i18n.mjs`，`just code-verify` 经 `just code-arch` 覆盖。
+   - 测试入口：Rust 测试（`just code-test` / `just code-verify`）覆盖 locale 解析矩阵、CLI locale 初始化与 `parse_command_line` 双语、字典对齐/API、领域错误与 `BridgeSnapshot`/`status_report`、迁移侧调用点；插件测试 `node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs` 的 locale 矩阵、`handler.test.mjs` 的 `/i18n`/405/locale 矩阵、`schema.test.mjs` 与 `config-contract.test.mjs` 的 `ui.language`/元数据、`client.test.mjs`/`ui.test.mjs`/`attribution.test.mjs` 的字典加载与双语断言）；`node scripts/check-i18n.mjs --self-test` 运行检查脚本自检夹具。
+
+7. **范围外**：不增加 `zh-CN`/`en` 以外的翻译；不翻译 DSH 上游 WebUI、dsh-pet 素材台词/`workStatusTexts`、外部命令 stdout、WebKit/reqwest/serde/TOML 解析底层错误（第 2、3 条明确不本地化的诊断除外）；不改造 Rust GTK 运行时语言热重建（原生界面重启生效）；设置页保存后的字典刷新即时生效，但不承诺 DSH 设置壳导航标签缓存期间瞬时更新；不改只读原型、不引入插件构建步骤或第三方依赖。
+
 ## 5. 配置文件规范
 
-配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
+配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件；`DSH_GLANCE_LANG` 覆盖界面语言（§4.9）。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
 
 `dsh.url` 统一保存为带尾斜杠的基址（如 `http://127.0.0.1:3080/`）：默认配置、Rust 加载（`parse_base_url`）与设置页读出/写回三种路径都归一到这一形态，文件里手写不带斜杠的地址仍可加载。
+
+`[ui].language` 是界面语言：合法值 `"zh-CN"`、`"en"` 或 `"auto"`，默认 `"zh-CN"`（无配置、旧配置缺 `[ui]` 或缺键时按 `"zh-CN"`）；非法值使 `Config::load` 报错、启动回退默认 `zh-CN`。Rust 原生界面**重启生效**（热重载仅记提示重启的日志）；插件宿主每次请求解析，设置页保存后即时刷新。语言优先级为 `DSH_GLANCE_LANG`（非空）> 配置 `ui.language` > 系统/浏览器语言（**仅配置值精确为 `"auto"` 才探测**：Rust 取首个非空 `LC_ALL`/`LC_MESSAGES`/`LANG`，均未设置才看 `LANGUAGE` 的冒号列表；插件宿主先看 `X-DSH-Glance-Locale` 请求头、缺失降级 `Accept-Language`，再看宿主环境）> `zh-CN`；`C`/`POSIX`/未知语言回退 `zh-CN`。完整机制、字典与两端 API 见 §4.9。
 
 登录引导 URL 位于 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/launch-url`（`0600`，可整行粘贴 `dsh web` 的启动行）；DSH 签发的会话 cookie 由应用保存在同目录的 `session`（`0600`）。两者都不写入 TOML，也不进 git。
 
@@ -368,6 +428,9 @@ selected = ""                  # 可选：只显示指定 pet id；留空显示�
 assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空先查 dsh-glance 下载目录，再按 DSH profile 查找
 layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
 
+[ui]
+language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览器语言）；重启生效
+
 # 可选：桌宠 body 画布左上角相对主输出的逻辑像素，由拖拽/抛掷落定自动写回
 # [pet.positions.main]
 # x = 100
@@ -391,6 +454,7 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
   1. 安装 `assets/dsh-glance.desktop` 到 `$out/share/applications/dsh-glance.desktop`。
   2. `cargo-build-system` 不会自动执行 `glib-or-gtk-wrap`：显式加入 `glib-or-gtk-compile-schemas`、`glib-or-gtk-wrap` 阶段，并追加 `wrap-program` 封装 `$out/bin/dsh-glance`。`XDG_DATA_DIRS`、`GTK_PATH`、`GIO_EXTRA_MODULES` 由 `glib-or-gtk-wrap` 收集；`wrap-program` 里把 `GUIX_LOCPATH` **覆盖**为 `glibc-utf8-locales/lib/locale`（真实目录，见 §2 规则 6），并补 `GUIX_GDK_PIXBUF_MODULE_FILES`（`gdk-pixbuf` 与 `librsvg` 的 `loaders.cache`，PNG 与 SVG 图标才读得出来）。使 `guix build -f guix.scm` 产出物可直接脱离 `guix shell` 独立运行。
   3. 打包的 `inputs` 至少有 `gtk`、`webkitgtk`、`gtk4-layer-shell`、`wayland`、`librsvg`、`glib-networking`、`gdk-pixbuf`、`bash-minimal`、`glibc-utf8-locales`；`native-inputs` 有 `pkg-config`、`wayland-protocols`；`#:tests? #f`（测试要真实显示与 dsh web）。
+- 插件目录在 `install-dsh-glance-plugin` 阶段装入 `$out/share/dsh-glance/plugin/`：除 `cordis.patch.yml`、`package.json` 与既有 `lib/*.js` 外，必须包含 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或改为 `copy-recursively` 整个 `lib/`；`package.json` 的 `files` 白名单已覆盖 `lib`，§4.9）。
 
 ### 6.3 `justfile`（Agent 与开发者统一入口）
 
@@ -403,9 +467,10 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
 | `just code-check` | 运行 `cargo check` |
 | `just code-clean` | 清理构建产物 |
 | `just code-fmt` / `just code-fmt-check` | 格式化 / 检查格式 |
+| `just code-arch` | 运行模块边界、私有写入契约与多语言防硬编码检查（`scripts/check-module-boundaries.mjs`、`scripts/check-private-write-contract.mjs`、`scripts/check-i18n.mjs`） |
 | `just code-lint` | 运行 `cargo clippy --all-targets -- -D warnings` |
 | `just code-test` | 运行全部测试 |
-| `just code-verify` | 提交前检查：格式 + lint + 测试 + check |
+| `just code-verify` | 提交前检查：格式 + 架构/多语言检查 + lint + 测试 + check（`code-fmt-check`、`code-arch`、`code-lint`、`code-test`、`code-check`） |
 | `just app-build` | 编译 release 二进制 |
 | `just app-run *ARGS` | 构建并运行 debug 版（构建在 Guix 环境里，二进制在普通环境执行） |
 | `just app-run-release *ARGS` | 构建并运行 release 版（同上） |
@@ -516,4 +581,6 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
 - DSH 0.3.0+ 的 `webserver/entry-url` 事件由设置插件自动同步到 `0600` 的 `launch-url`；0.2.2 仍使用手工启动行。
 - 应用监视配置目录里的 `launch-url` 与 `session`：连接桥停在 5 次失败后的等待状态或等待凭据（`NeedsSetup`）状态时，凭据出现或更新会触发一次完整重连；正在重试或已经连接时不打断现有流程。
 - 首次打开引导：首次运行自动打开主窗口显示五步欢迎向导（欢迎 → 带开关的清单安装 dsh-glance 设置插件并直接下载桌宠素材（不安装 dsh-pet 插件）→ 连接 DSH（自动同步提示 + 手动粘贴启动行）→ 操作说明 → 完成）；引导状态与悬浮窗操作气泡标记记在独立的 `ui-state` 文件里。管理目录 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets` 优先于旧 dsh-pet profile 素材且不叠加其用户主配置；下载完成后文件监视会即时把悬浮徽章换成原生桌宠。凭据缺失/会话失效不进入 5 次退避，直接进入 `NeedsSetup` 连接引导（§4.8）。
-- 工程治理基线见 `docs/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。
+- 多语言支持（§4.9）：Rust 原生界面与 DSH 插件/设置页支持 `zh-CN`（默认）与 `en`；`config.toml` 的 `[ui].language` 合法值 `"zh-CN"`/`"en"`/`"auto"`，`DSH_GLANCE_LANG` 优先级最高；仅配置值精确为 `"auto"` 时探测系统/浏览器语言，缺失/旧配置/非法值按 `zh-CN` 处理；Rust 原生界面重启生效（热重载只记提示重启日志），插件宿主每次请求解析、设置页保存后强制刷新 `GET /api/dsh-glance/i18n` 即时切换；插件新增该字典路由，`GET /config` 的 `config.ui.language` 与 schema 元数据统一为 `schema.<section>.<name>.label|note|placeholder|option.<norm>`。`--status` 与 `describe()` 的诊断模板、字段名保持英文不本地化（仅 `NeedsSetup`/`Failed` 失败原因按界面语言渲染并继续脱敏）。
+- 多语言检查与测试入口：`just code-arch` 在模块边界与私有写入契约检查之外调用 `scripts/check-i18n.mjs`（Node 内置、无第三方依赖，支持 `--self-test`；校验字典对齐、schema 元数据、key 引用与硬编码，精确项放行清单 `scripts/i18n-allowlist.json`，§4.9），经 `just code-verify` 覆盖；插件测试入口 `node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs`），Rust 测试随 `just code-test`。
+- 工程治理基线见 `docs/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界与多语言检查、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。

@@ -6,7 +6,7 @@
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
 - **通知栏图标**：常驻后在桌面 shell 的系统托盘里显示 dsh-glance 徽章图标（StatusNotifierItem + DBusMenu，无需额外依赖）；左键打开主窗口，右键菜单提供打开主窗口、快捷输入、立即重连、退出。
 - **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放（窗口覆盖主输出整屏，输入区只覆盖角色命中框）；是桌面伴侣的增强形态，素材缺失时自动退回默认悬浮徽章；`pet.enabled = false` 时关闭整个桌面伴侣。支持多开、随机小动作、点击回应、睡觉、拖拽/抛掷物理、右键菜单、位置持久化、pet pack、气泡与 DSH 工作状态驱动。
-- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「桌面伴侣」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌面伴侣、轻量模式），其余细节收在「高级设置」折叠里。在 DSH 0.3.0+ 上还会监听启动时的 `webserver/entry-url`，自动把启动行写入 dsh-glance 的 `launch-url`，免去手工复制。
+- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「桌面伴侣」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌面伴侣、轻量模式），其余细节收在「高级设置」折叠里。在 DSH 0.3.0+ 上还会监听启动时的 `webserver/entry-url`，自动把启动行写入 dsh-glance 的 `launch-url`，免去手工复制。设置页与插件返回的消息支持简体中文与英文（界面语言见「界面语言」）。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
 
@@ -90,9 +90,26 @@ dsh-glance --quit               # 优雅退出
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 默认形态（悬浮窗）的大小/位置/图标/长按阈值/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角；旧配置里的 `widget.enabled` 已废弃并被忽略 |
 | `[pet]` | `enabled`、`selected`、`assets_dir`、`layer`（`overlay`/`top`） | 桌面伴侣总开关与桌宠增强形态：`enabled = false` 关闭整个桌面伴侣；开启时有可用桌宠素材显示桌宠，否则显示默认悬浮窗；`selected` 留空显示全部桌面可见桌宠，填 pet id 只显示该宠物（找不到时告警并退回全部）；`assets_dir` 留空时按 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets → $DSH_HOME/profiles/web → desktop → profiles/*` 查找；四个字段重启生效 |
+| `[ui]` | `language`（`zh-CN`/`en`/`auto`） | 界面语言：默认 `zh-CN`（无配置、旧配置缺 `[ui]` 或缺 `language` 键均按中文）；`auto` 跟随系统/浏览器语言；仅影响界面文案，重启生效；插件设置页保存后即时刷新（见「界面语言」） |
 | `[pet.positions.<id>]` | `x`、`y` | 可选：桌宠 body 画布左上角相对主输出的逻辑像素（`-32768..=32768`）；由拖拽落定/抛掷落定与「回到初始位置」自动写回或移除，未知键保留；重启或菜单「重载配置」生效 |
 
-配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`（`widget.long_press_ms` 同时热更新桌宠的长按阈值）；其余字段（`dsh.*`、`main_window` 其余项、`widget.layer`、`pet.*`）保存后需重启 dsh-glance（桌宠可用右键菜单「重载配置」显式重建实例）。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
+配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`（`widget.long_press_ms` 同时热更新桌宠的长按阈值）；其余字段（`dsh.*`、`main_window` 其余项、`widget.layer`、`pet.*`、`ui.language`）保存后需重启 dsh-glance（桌宠可用右键菜单「重载配置」显式重建实例）。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
+
+## 界面语言
+
+界面支持简体中文（`zh-CN`，默认）与英文（`en`）。在 `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml` 中加入：
+
+```toml
+[ui]
+language = "zh-CN"   # "zh-CN"、"en" 或 "auto"（跟随系统/浏览器语言）
+```
+
+- **默认行为**：没有配置文件、旧配置缺少 `[ui]` 或缺少 `language` 键时都按 `zh-CN` 处理（保留原有中文界面）。合法值只有 `"zh-CN"`、`"en"` 与 `"auto"`；非法值会被 Rust 加载拒绝并回退默认 `zh-CN`，设置页校验也会报错。
+- **`auto` 跟随系统/浏览器**：Rust 原生界面依次读 `LC_ALL` → `LC_MESSAGES` → `LANG`（三者都未设置时才看 `LANGUAGE` 的冒号分隔列表）；插件宿主与设置页先读浏览器发来的 `X-DSH-Glance-Locale` 请求头（由 `navigator.languages` 生成，缺失时用 `navigator.language`，缺失或为空时降级 `Accept-Language`），再读宿主进程环境（顺序同 Rust）。只有配置值精确为 `"auto"` 才探测；`C`/`POSIX`/未知语言回退 `zh-CN`。
+- **`DSH_GLANCE_LANG` 环境变量**：优先级最高，可直接写 `zh-CN`、`en` 或 `auto`；无法识别的值会被忽略并继续下一层（Rust 记一条警告）。优先级为 `DSH_GLANCE_LANG` > `config.toml` 的 `ui.language` > 系统/浏览器语言 > `zh-CN`。
+- **生效方式**：Rust 原生界面（主窗口、状态页/错误页、欢迎向导、悬浮窗/桌宠、托盘与交互式命令行提示）**重启 dsh-glance 生效**；配置热重载发现 `ui.language` 变化时只记一条提示重启的日志。DSH 设置插件的宿主路由与设置页每次请求按当前配置解析语言；在设置页「高级设置 → 界面 → 界面语言」保存后，页面会立即重新拉取 `/api/dsh-glance/i18n` 字典并切换语言，无需重启 dsh-glance（DSH 设置壳若缓存导航标签，下次重渲染/导航生效）。
+- **插件文件与 guix 打包**：插件字典单源在 `dsh-glance-plugin/lib/i18n/zh-CN.json` 与 `en.json`，宿主读取逻辑在 `dsh-glance-plugin/lib/i18n.js`；`package.json` 的 `files` 白名单含 `lib`，已包含这些文件。从仓库目录安装（`dsh plugin … add file:<仓库>/dsh-glance-plugin`）会直接使用这些文件；Guix 包把插件装到 `$out/share/dsh-glance/plugin/`，其插件安装阶段须复制 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或递归复制整个 `lib/`）。
+- **不本地化的输出**：`dsh-glance --status` 与调试心跳里的状态描述（`describe()`）保持英文机器诊断格式，不随界面语言变化；其中的失败原因可随界面语言渲染并照常脱敏。日志与内部诊断也保持原文。
 
 ## 原生桌宠（M9）
 
@@ -147,7 +164,7 @@ dsh plugin --profile <profile> add file:$(guix build -f guix.scm)/share/dsh-glan
 dsh plugin --profile <profile> add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 
-装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「桌面伴侣」页。在 DSH 0.3.0+ 上，插件还会在启动时自动同步 `launch-url` 凭据（见「首次登录」）；设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留三组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌面伴侣开关/桌宠选择卡片与下载/详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置或已下载的素材；「下载桌宠素材」按钮经精确路由 `/api/dsh-glance/pet-assets`（GET 查询进度，POST 启动后台下载）完成下载。`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
+装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「桌面伴侣」页。在 DSH 0.3.0+ 上，插件还会在启动时自动同步 `launch-url` 凭据（见「首次登录」）；设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留三组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌面伴侣开关/桌宠选择卡片与下载/详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）；其余 20 个细节字段全部收在页面底部的「高级设置」折叠里（按主窗口、桌面伴侣、DSH 连接、界面四组），其中「界面」分组可切换界面语言（`ui.language`，简体中文 / English / 跟随系统）；每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。设置页文案、字段说明与校验消息按当前界面语言显示：字典经精确路由 `/api/dsh-glance/i18n`（仅 GET）随请求下发，所有请求带 `X-DSH-Glance-Locale` 头（仅 `auto` 时用于探测），保存后 `ui.language` 变化时页面即时刷新语言，无需重启 dsh-glance。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置或已下载的素材；「下载桌宠素材」按钮经精确路由 `/api/dsh-glance/pet-assets`（GET 查询进度，POST 启动后台下载）完成下载。`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
 
 ## niri 快捷键示例
 
@@ -166,10 +183,13 @@ dsh-glance 不修改 niri 配置，也不依赖任何 niri 全局规则。
 
 ```sh
 direnv allow                  # 或 just env-shell：进入 manifest.scm 的 Guix 环境
-just code-verify              # 提交前检查：格式 + lint + 测试 + check
+just code-verify              # 提交前检查：格式 + 架构/多语言防硬编码检查 + lint + 测试 + check
+just code-arch                # 模块边界、私有写入契约与多语言防硬编码检查（scripts/check-i18n.mjs）
 just code-test                # 运行全部测试
 just test-live                # 真机测试（在 Guix 环境外运行；需要 niri、grim、可登录的 dsh web）
 ```
+
+`just code-verify` 的第二步 `just code-arch` 除模块边界与私有写入契约检查外，还会运行 `scripts/check-i18n.mjs`：校验 Rust 与插件双语字典对齐、`schema` 元数据 key 规范与存在性、源码中的 key 引用及硬编码中文/UI 文案（精确放行项在 `scripts/i18n-allowlist.json`）。可单独运行 `node scripts/check-i18n.mjs --self-test` 执行检查脚本的自检夹具。
 
 代码门禁除 `just code-verify` 外，还在 `Cargo.toml` 的 `[lints.clippy]` 里固化了 ohmyrust 基线：`unsafe` 必须带 `// SAFETY:`、`#[allow]` 必须写 `reason`、禁止 `dbg!`/`todo!` 与跨 `await` 持锁、函数不堆布尔参数（`clippy.toml` 允许测试代码使用 `unwrap`/`expect`/`println`）。新增 unsafe 或 FFI 时请按 `ohmyrust` 的边界审计清单核对不变量，并运行 `just code-verify` 与 `node --test dsh-glance-plugin/test`。
 
@@ -177,7 +197,7 @@ just test-live                # 真机测试（在 Guix 环境外运行；需要
 
 测试进程不经过应用的启动 normalization；如果运行环境的 `GUIX_LOCPATH` 被工具进程注入了 `…-profile/lib/locale` 符号链接，先给本次测试进程设 `GUIX_LOCPATH=$HOME/.guix-home/profile/lib/locale`，否则 bwrap 会在该挂载点失败，测试进程收到 signal 5。`live_pet_*` 还需导出 `DSH_GLANCE_TEST_PET_ASSETS` 指向带 `config.jsonc` 与 `webm/` 的素材目录；没有素材时这些测试打印 `skipped`，其余 M5/M6 真机测试照常运行。
 
-插件测试：`node --test dsh-glance-plugin/test`。
+插件测试：`node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs` 的字典对齐、locale 矩阵与嵌套错误测试）。
 
 ## 已知限制
 
