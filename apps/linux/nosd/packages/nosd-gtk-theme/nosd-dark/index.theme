@@ -4,8 +4,8 @@ Name=nosd-dark
 Comment=nosDshell GTK theme (dark)
 Encoding=UTF-8
 
-[X-GNOME-nosd-dark]
-GtkTheme=nosd
+[X-GNOME-Metatheme]
+GtkTheme=nosd-dark
 MetacityTheme=nosd-dark
 IconTheme=deepin
 CursorTheme=DMZ-Black
