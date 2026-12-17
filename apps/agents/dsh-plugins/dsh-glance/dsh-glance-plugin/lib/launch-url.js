@@ -6,8 +6,8 @@ import { atomicWrite, resolveConfigDirectory } from './config-file.js';
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
 /** 凭据文件与 config.toml 同目录：`launch-url`。 */
-export function resolveLaunchUrlPath(env = process.env) {
-  const directory = resolveConfigDirectory(env);
+export function resolveLaunchUrlPath(env = process.env, options = {}) {
+  const directory = resolveConfigDirectory(env, options);
   if (!directory.ok) return directory;
   return { ok: true, path: join(directory.directory, 'launch-url') };
 }
@@ -52,7 +52,7 @@ export async function syncLaunchUrl(baseUrl, entries, options = {}) {
   const url = selectLaunchUrl(baseUrl, entries);
   if (url === undefined) return { ok: false, reason: 'no-entry' };
   const env = options.env ?? process.env;
-  const target = resolveLaunchUrlPath(env);
+  const target = resolveLaunchUrlPath(env, { locale: options.locale });
   if (!target.ok) return { ok: false, reason: 'no-config-dir', message: target.message };
   await atomicWrite(target.path, `${url}\n`);
   return { ok: true, path: target.path };

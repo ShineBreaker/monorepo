@@ -30,7 +30,9 @@
 .dsh-glance-heading{display:flex;flex-direction:column;gap:3px;min-width:0}
 .dsh-glance-title{margin:0;font-size:18px;line-height:28px;font-weight:500;color:var(--glance-label)}
 .dsh-glance-path{color:var(--glance-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
-.dsh-glance-loading{padding:16px 0;color:var(--glance-tertiary)}
+.dsh-glance-loading{display:flex;align-items:center;padding:16px 0;color:var(--glance-tertiary)}
+.dsh-glance-spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--glance-border);border-top-color:var(--glance-accent);border-radius:50%;animation:dsh-glance-spin .8s linear infinite}
+@keyframes dsh-glance-spin{to{transform:rotate(360deg)}}
 .dsh-glance-group{display:flex;flex-direction:column;gap:10px;min-width:0}
 .dsh-glance-group-head{display:flex;align-items:center;gap:6px;min-height:22px}
 .dsh-glance-group-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:var(--glance-secondary)}
@@ -163,6 +165,107 @@
 }
 `;
 
+      // 字典与加载状态：宿主经 GET /api/dsh-glance/i18n 下发当前语言的完整消息表。
+      let currentMessages = null;
+      let currentLocale = null;
+      let messagesState = 'idle';
+      let i18nInflight = null;
+      let i18nRequestSeq = 0;
+
+      function hasBrowserRuntime() {
+        return typeof fetch === 'function' && typeof document !== 'undefined';
+      }
+
+      function browserLanguageTags() {
+        if (typeof navigator === 'undefined') return [];
+        const list =
+          Array.isArray(navigator.languages)
+            ? navigator.languages.filter(tag => typeof tag === 'string' && tag.trim() !== '')
+            : [];
+        if (list.length > 0) return list.map(tag => tag.trim());
+        const single =
+          typeof navigator.language === 'string' ? navigator.language.trim() : '';
+        return single !== '' ? [single] : [];
+      }
+
+      function localeHeaders() {
+        const tags = browserLanguageTags();
+        return tags.length > 0 ? { 'X-DSH-Glance-Locale': tags.join(',') } : {};
+      }
+
+      function interpolate(template, params) {
+        if (typeof template !== 'string') return template;
+        if (params === null || typeof params !== 'object') return template;
+        return template.replace(/\{([a-z0-9_]+)\}/g, (match, name) => {
+          if (!Object.prototype.hasOwnProperty.call(params, name)) return match;
+          const value = params[name];
+          if (value === undefined) return match;
+          return String(value);
+        });
+      }
+
+      function t(key, params) {
+        const template =
+          currentMessages && Object.prototype.hasOwnProperty.call(currentMessages, key)
+            ? currentMessages[key]
+            : key;
+        return interpolate(template, params);
+      }
+
+      function ensureI18n({ force = false } = {}) {
+        if (!force && currentMessages !== null) {
+          return Promise.resolve({ ok: true, locale: currentLocale, messages: currentMessages });
+        }
+        if (!force && i18nInflight) return i18nInflight;
+        messagesState = 'loading';
+        const sequence = ++i18nRequestSeq;
+        const request = (async () => {
+          try {
+            const response = await fetch(i18nUrl(), {
+              method: 'GET',
+              headers: localeHeaders(),
+            });
+            if (!response.ok) {
+              const error = new Error(String(response.status));
+              error.status = Number.isInteger(response.status) ? response.status : null;
+              throw error;
+            }
+            const data = await readJson(response);
+            if (
+              !data ||
+              data.ok !== true ||
+              data.messages === null ||
+              typeof data.messages !== 'object' ||
+              Array.isArray(data.messages)
+            ) {
+              const error = new Error();
+              error.status = null;
+              throw error;
+            }
+            if (sequence === i18nRequestSeq) {
+              currentMessages = data.messages;
+              currentLocale = typeof data.locale === 'string' ? data.locale : null;
+              messagesState = 'ready';
+            }
+            return {
+              ok: true,
+              locale: typeof data.locale === 'string' ? data.locale : null,
+              messages: data.messages,
+            };
+          } catch (error) {
+            if (sequence === i18nRequestSeq) {
+              messagesState = currentMessages !== null ? 'ready' : 'error';
+            }
+            if (currentMessages !== null) return { ok: false, error, kept: true };
+            return { ok: false, error };
+          } finally {
+            if (i18nInflight === request) i18nInflight = null;
+          }
+        })();
+        i18nInflight = request;
+        return request;
+      }
+
       const VISIBLE_KEYS = [
         'main_window.blur',
         'main_window.blur_radius',
@@ -175,7 +278,7 @@
       const ADVANCED_GROUPS = [
         {
           id: 'main_window',
-          title: '主窗口',
+          title: () => t('advanced.group.main_window'),
           keys: [
             'main_window.width',
             'main_window.height',
@@ -186,7 +289,7 @@
         },
         {
           id: 'companion',
-          title: '桌面伴侣',
+          title: () => t('advanced.group.companion'),
           keys: [
             'widget.layer',
             'widget.size',
@@ -202,33 +305,41 @@
         },
         {
           id: 'dsh',
-          title: 'DSH 连接',
+          title: () => t('advanced.group.dsh'),
           keys: ['dsh.url', 'dsh.home', 'dsh.retry_max_attempts', 'dsh.retry_step_secs'],
+        },
+        {
+          id: 'ui',
+          title: () => t('advanced.group.ui'),
+          keys: ['ui.language'],
         },
       ];
 
       const SLIDER_FIELDS = {
-        'main_window.opacity': { step: 0.01, format: value => `${Math.round(value * 100)}%` },
-        'widget.size': { step: 1, format: value => `${value}px` },
-        'widget.opacity': { step: 0.01, format: value => `${Math.round(value * 100)}%` },
-        'widget.long_press_ms': { step: 10, format: value => `${value} ms` },
-        'widget.done_toast_secs': { step: 1, format: value => `${value} 秒` },
+        'main_window.opacity': {
+          step: 0.01,
+          format: value => t('ui.unit.percent', { value: Math.round(value * 100) }),
+        },
+        'widget.size': { step: 1, format: value => t('ui.unit.px', { value }) },
+        'widget.opacity': {
+          step: 0.01,
+          format: value => t('ui.unit.percent', { value: Math.round(value * 100) }),
+        },
+        'widget.long_press_ms': { step: 10, format: value => t('ui.unit.ms', { value }) },
+        'widget.done_toast_secs': {
+          step: 1,
+          format: value => t('ui.duration.seconds', { value }),
+        },
       };
 
       const BLUR_PRESETS = [
-        { label: '轻', value: 8 },
-        { label: '标准', value: 20 },
-        { label: '强', value: 48 },
-        { label: '极强', value: 96 },
+        { label: () => t('ui.blur.preset.light'), value: 8 },
+        { label: () => t('ui.blur.preset.standard'), value: 20 },
+        { label: () => t('ui.blur.preset.strong'), value: 48 },
+        { label: () => t('ui.blur.preset.extra_strong'), value: 96 },
       ];
 
-      const TIME_PRESETS = [
-        { label: '1 分钟', value: 60 },
-        { label: '5 分钟', value: 300 },
-        { label: '10 分钟', value: 600 },
-        { label: '30 分钟', value: 1800 },
-        { label: '1 小时', value: 3600 },
-      ];
+      const TIME_PRESETS = [60, 300, 600, 1800, 3600];
 
       function ensureStyle() {
         if (typeof document === 'undefined' || !document.head) return;
@@ -248,10 +359,12 @@
         return errors
           .map(error => {
             if (!error || typeof error.message !== 'string') return '';
-            return error.field ? `${error.field}：${error.message}` : error.message;
+            return error.field
+              ? t('ui.error.field_format', { field: error.field, message: error.message })
+              : error.message;
           })
           .filter(Boolean)
-          .join('；');
+          .join(t('ui.error.separator'));
       }
 
       function keyName(entry) {
@@ -284,17 +397,21 @@
         return new URL('api/dsh-glance/pet-assets', document.baseURI).toString();
       }
 
+      function i18nUrl() {
+        return new URL('api/dsh-glance/i18n', document.baseURI).toString();
+      }
+
       function formatDuration(seconds) {
         const total = Math.max(1, Math.min(86400, Math.round(Number(seconds) || 1)));
-        if (total < 60) return `${total} 秒`;
+        if (total < 60) return t('ui.duration.seconds', { value: total });
         const hours = Math.floor(total / 3600);
         const minutes = Math.floor((total % 3600) / 60);
         const rest = total % 60;
         const parts = [];
-        if (hours > 0) parts.push(`${hours} 小时`);
-        if (minutes > 0) parts.push(`${minutes} 分钟`);
-        if (rest > 0 && hours === 0) parts.push(`${rest} 秒`);
-        return parts.join(' ') || `${total} 秒`;
+        if (hours > 0) parts.push(t('ui.duration.hours', { value: hours }));
+        if (minutes > 0) parts.push(t('ui.duration.minutes', { value: minutes }));
+        if (rest > 0 && hours === 0) parts.push(t('ui.duration.seconds', { value: rest }));
+        return parts.join(' ') || t('ui.duration.seconds', { value: total });
       }
 
       function secondsToSlider(seconds) {
@@ -374,11 +491,23 @@
         if (name === 'arrow') {
           return h('svg', { ...common, width: 13, height: 13 }, h('path', { d: 'M3 8h9.5M9 4.5 12.5 8 9 11.5' }));
         }
+        if (name === 'retry') {
+          return h(
+            'svg',
+            { ...common, width: 14, height: 14 },
+            h('path', { d: 'M12.6 8a4.6 4.6 0 1 1-1.3-3.2' }),
+            h('path', { d: 'M11.1 2.4v2.6H8.5' }),
+          );
+        }
         return null;
       }
 
       function StatusTag(props) {
-        const text = props.readOnly ? '只读' : props.hot ? '立即生效' : '重启生效';
+        const text = props.readOnly
+          ? t('ui.tag.read_only')
+          : props.hot
+            ? t('ui.tag.hot')
+            : t('ui.tag.restart');
         return h(
           'span',
           { className: `dsh-glance-tag${props.hot && !props.readOnly ? ' is-hot' : ''}`, title: text },
@@ -498,10 +627,13 @@
         const readOnly = entry.readOnly === true;
         const inputId = `dsh-glance-${entry.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
         const value = props.value;
+        const label = t(entry.labelKey);
+        const note = entry.noteKey ? t(entry.noteKey) : null;
+        const placeholder = entry.placeholderKey ? t(entry.placeholderKey) : undefined;
         const commonHead = h(
           'div',
           { className: 'dsh-glance-field-head-top' },
-          h('label', { className: 'dsh-glance-field-label', htmlFor: inputId }, entry.label),
+          h('label', { className: 'dsh-glance-field-label', htmlFor: inputId }, label),
           h(StatusTag, { hot: entry.hot === true, readOnly }),
           h('code', { className: 'dsh-glance-key' }, entry.key),
         );
@@ -514,13 +646,13 @@
               'div',
               { className: 'dsh-glance-field-copy' },
               commonHead,
-              entry.note ? h('div', { className: 'dsh-glance-field-note' }, entry.note) : null,
+              note ? h('div', { className: 'dsh-glance-field-note' }, note) : null,
               h(FieldErrors, { errors: props.errors }),
             ),
             h(Switch, {
               checked: value === true,
               disabled: readOnly,
-              label: entry.label,
+              label,
               name: entry.key,
               onChange: next => props.onChange(entry, next),
             }),
@@ -536,7 +668,7 @@
           const display = sliderMeta.format(numeric);
           control = h(RangeField, {
             id: inputId,
-            label: entry.label,
+            label,
             badge: { hot: entry.hot === true, readOnly },
             value: numeric,
             min,
@@ -544,7 +676,7 @@
             step: sliderMeta.step,
             display,
             disabled: readOnly,
-            note: entry.note,
+            note,
             errors: props.errors,
             onChange: next => props.onChange(entry, next),
           });
@@ -554,9 +686,8 @@
         if (entry.kind === 'enum') {
           const options = Array.isArray(entry.options) ? entry.options : [];
           const optionLabel = option => {
-            if (entry.key === 'widget.layer' || entry.key === 'pet.layer') {
-              if (option === 'overlay') return '覆盖层（覆盖全屏应用）';
-              if (option === 'top') return '顶层（普通窗口之上）';
+            if (entry.optionKeys && entry.optionKeys[option]) {
+              return t(entry.optionKeys[option]);
             }
             return option;
           };
@@ -585,12 +716,6 @@
             onChange: event => props.onChange(entry, event.target.value),
           });
         } else {
-          const placeholder =
-            entry.key === 'pet.assets_dir'
-              ? '留空自动查找 dsh-pet 素材'
-              : entry.key === 'widget.icon_path'
-                ? '留空使用默认徽章'
-                : undefined;
           control = h('input', {
             id: inputId,
             className: 'dsh-glance-input',
@@ -612,7 +737,7 @@
               'div',
               { className: 'dsh-glance-field-copy' },
               commonHead,
-              entry.note ? h('div', { className: 'dsh-glance-field-note' }, entry.note) : null,
+              note ? h('div', { className: 'dsh-glance-field-note' }, note) : null,
             ),
           ),
           control,
@@ -624,7 +749,7 @@
         return h(
           'div',
           { className: 'dsh-glance-attribution' },
-          '桌宠形象与动画素材来自 dsh-pet v0.4.14（',
+          t('ui.attribution.prefix'),
           h(
             'a',
             {
@@ -635,12 +760,13 @@
             },
             'https://github.com/PC2005-cloud/dsh-pet',
           ),
-          '）：dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）。本程序仅在运行时读取用户本机已安装的 dsh-pet 素材，以及用户在本页面下载到 dsh-glance 数据目录的素材；素材未随本程序分发。',
+          t('ui.attribution.suffix'),
         );
       }
 
       function SettingsSection() {
-        const [phase, setPhase] = useState('loading');
+        const [phase, setPhase] = useState('boot');
+        const [i18nErrorStatus, setI18nErrorStatus] = useState(null);
         const [loadError, setLoadError] = useState('');
         const [config, setConfig] = useState(null);
         const [schema, setSchema] = useState([]);
@@ -664,13 +790,19 @@
           setErrors([]);
           setNotice(null);
           try {
-            const response = await fetch(configUrl(), { method: 'GET' });
+            const response = await fetch(configUrl(), {
+              method: 'GET',
+              headers: { ...localeHeaders() },
+            });
             const data = await readJson(response);
             if (!response.ok) {
-              throw new Error(formatErrors(data && data.errors) || `请求失败（HTTP ${response.status}）`);
+              throw new Error(
+                formatErrors(data && data.errors) ||
+                  t('ui.error.request_failed', { status: response.status }),
+              );
             }
             if (!data || data.ok !== true) {
-              throw new Error(formatErrors(data && data.errors) || '服务器返回了无效响应');
+              throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
             }
             setConfig(data.config);
             setSchema(Array.isArray(data.schema) ? data.schema : []);
@@ -686,27 +818,64 @@
         }, []);
 
         useEffect(() => {
-          load();
+          let cancelled = false;
+          (async () => {
+            const result = await ensureI18n();
+            if (cancelled) return;
+            if (!result.ok) {
+              const status =
+                result.error && Number.isInteger(result.error.status) ? result.error.status : null;
+              setI18nErrorStatus(status);
+              setPhase('i18n_error');
+              return;
+            }
+            await load();
+          })();
+          return () => {
+            cancelled = true;
+          };
+        }, [load]);
+
+        const retryI18n = useCallback(async () => {
+          setI18nErrorStatus(null);
+          setPhase('boot');
+          const result = await ensureI18n({ force: true });
+          if (!result.ok) {
+            const status =
+              result.error && Number.isInteger(result.error.status) ? result.error.status : null;
+            setI18nErrorStatus(status);
+            setPhase('i18n_error');
+            return;
+          }
+          await load();
         }, [load]);
 
         const downloadPets = useCallback(async () => {
           setPetDownload({ status: 'downloading', done: 0, total: 0, error: '' });
           try {
-            const startResponse = await fetch(petAssetsUrl(), { method: 'POST' });
+            const startResponse = await fetch(petAssetsUrl(), {
+              method: 'POST',
+              headers: { ...localeHeaders() },
+            });
             const startData = await readJson(startResponse);
             if (!startResponse.ok || !startData || startData.ok !== true) {
               throw new Error(
-                formatErrors(startData && startData.errors) || `启动素材下载失败（HTTP ${startResponse.status}）`,
+                formatErrors(startData && startData.errors) ||
+                  t('ui.error.download_start_failed', { status: startResponse.status }),
               );
             }
             let status = startData;
             while (status.status === 'downloading') {
               await new Promise(resolve => setTimeout(resolve, 1000));
-              const response = await fetch(petAssetsUrl(), { method: 'GET' });
+              const response = await fetch(petAssetsUrl(), {
+                method: 'GET',
+                headers: { ...localeHeaders() },
+              });
               const data = await readJson(response);
               if (!response.ok || !data || data.ok !== true) {
                 throw new Error(
-                  formatErrors(data && data.errors) || `查询素材下载状态失败（HTTP ${response.status}）`,
+                  formatErrors(data && data.errors) ||
+                    t('ui.error.download_status_failed', { status: response.status }),
                 );
               }
               status = data;
@@ -726,7 +895,7 @@
               });
               await load();
             } else if (status.status === 'error') {
-              throw new Error(status.error || '素材下载失败');
+              throw new Error(status.error || t('ui.error.download_failed'));
             }
           } catch (error) {
             setPetDownload({
@@ -753,20 +922,29 @@
 
         const save = useCallback(async () => {
           if (!config) return;
+          const previousLanguage =
+            config && config.ui && typeof config.ui.language === 'string'
+              ? config.ui.language
+              : undefined;
           setSaving(true);
           setNotice(null);
           setErrors([]);
           try {
             const response = await fetch(configUrl(), {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: {
+                'content-type': 'application/json',
+                ...localeHeaders(),
+              },
               body: JSON.stringify({ config: prepareConfigForSubmit(config, schema) }),
             });
             const data = await readJson(response);
             if (!response.ok) {
               setNotice({
                 kind: 'error',
-                text: formatErrors(data && data.errors) || `保存失败（HTTP ${response.status}）`,
+                text:
+                  formatErrors(data && data.errors) ||
+                  t('ui.error.save_http_failed', { status: response.status }),
               });
               return;
             }
@@ -774,23 +952,86 @@
               const fieldErrors =
                 data && Array.isArray(data.errors) && data.errors.length > 0
                   ? data.errors
-                  : [{ field: '', message: '保存失败' }];
+                  : [{ field: '', message: t('ui.error.save_failed') }];
               setErrors(fieldErrors);
               setNotice(null);
               return;
             }
+            const nextLanguage =
+              data.config && data.config.ui && typeof data.config.ui.language === 'string'
+                ? data.config.ui.language
+                : undefined;
+            if (nextLanguage !== undefined && nextLanguage !== previousLanguage) {
+              await ensureI18n({ force: true });
+            }
             setConfig(data.config);
             setErrors([]);
-            setNotice({ kind: 'ok', text: '已保存' });
+            setNotice({ kind: 'ok', text: t('ui.notice.saved') });
           } catch (error) {
             setNotice({
               kind: 'error',
-              text: `保存失败：${error && error.message ? error.message : String(error)}`,
+              text: t('ui.error.save_exception', {
+                error: error && error.message ? error.message : String(error),
+              }),
             });
           } finally {
             setSaving(false);
           }
         }, [config, schema]);
+
+        if (phase === 'i18n_error') {
+          return h(
+            'div',
+            { className: 'dsh-glance-settings' },
+            h(
+              'div',
+              { className: 'dsh-glance-header' },
+              h(
+                'div',
+                { className: 'dsh-glance-heading' },
+                h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-actions' },
+              i18nErrorStatus !== null
+                ? h('span', { className: 'dsh-glance-path' }, `HTTP ${i18nErrorStatus}`)
+                : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-glance-btn is-outline',
+                  'aria-label': 'dsh-glance',
+                  onClick: retryI18n,
+                },
+                h(Icon, { name: 'retry' }),
+              ),
+            ),
+          );
+        }
+
+        if (phase === 'boot' || currentMessages === null) {
+          return h(
+            'div',
+            { className: 'dsh-glance-settings' },
+            h(
+              'div',
+              { className: 'dsh-glance-header' },
+              h(
+                'div',
+                { className: 'dsh-glance-heading' },
+                h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'dsh-glance-loading', role: 'status', 'aria-busy': 'true' },
+              h('span', { className: 'dsh-glance-spinner', 'aria-hidden': 'true' }),
+            ),
+          );
+        }
 
         const header = h(
           'div',
@@ -798,9 +1039,9 @@
           h(
             'div',
             { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, '桌面伴侣'),
+            h('h2', { className: 'dsh-glance-title' }, t('ui.page.title')),
             configPath
-              ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
+              ? h('div', { className: 'dsh-glance-path' }, t('ui.page.config_path', { path: configPath }))
               : null,
           ),
         );
@@ -810,7 +1051,7 @@
             'div',
             { className: 'dsh-glance-settings' },
             header,
-            h('div', { className: 'dsh-glance-loading' }, '正在加载配置…'),
+            h('div', { className: 'dsh-glance-loading' }, t('ui.loading.config')),
           );
         }
 
@@ -822,7 +1063,7 @@
             h(
               'div',
               { className: 'dsh-glance-alert is-error' },
-              h('strong', {}, '加载配置失败'),
+              h('strong', {}, t('ui.error.load_title')),
               h('div', {}, loadError),
             ),
             h(
@@ -831,7 +1072,7 @@
               h(
                 'button',
                 { type: 'button', className: 'dsh-glance-btn is-primary', onClick: load },
-                '重试',
+                t('ui.action.retry'),
               ),
             ),
           );
@@ -874,7 +1115,7 @@
               ...ADVANCED_GROUPS,
               {
                 id: 'other',
-                title: '其他',
+                title: () => t('advanced.group.other'),
                 entries: extraEntries,
               },
             ]
@@ -911,8 +1152,8 @@
         if (pets.length > 0) {
           petChoices.push({
             id: '',
-            name: '全部桌宠',
-            meta: '按 dsh-pet 配置显示',
+            name: t('ui.pet.choice.all_name'),
+            meta: t('ui.pet.choice.all_meta'),
             all: true,
           });
           for (const pet of pets) {
@@ -920,7 +1161,13 @@
             petChoices.push({
               id: pet.id,
               name: typeof pet.name === 'string' && pet.name.trim() ? pet.name : pet.id,
-              meta: `${pet.id} · ${pet.source && pet.source !== 'main' ? `扩展包 ${pet.source}` : '主配置'}`,
+              meta: t('ui.pet.choice.meta', {
+                id: pet.id,
+                source:
+                  pet.source && pet.source !== 'main'
+                    ? t('ui.pet.choice.source_pack', { source: pet.source })
+                    : t('ui.pet.choice.source_main'),
+              }),
             });
           }
         }
@@ -928,19 +1175,26 @@
           petChoices.push({
             id: selectedPet,
             name: selectedPet,
-            meta: '当前配置（未发现该桌宠）',
+            meta: t('ui.pet.choice.missing_meta'),
           });
         }
         const petEmptyNotice =
           petChoices.length > 0
             ? ''
             : hiddenPets.length > 0
-              ? `已发现本机 dsh-pet 素材，但配置里的显示位置是 ${hiddenPets
-                  .map(pet => `${pet.name || pet.id}（display = ${pet.display}）`)
-                  .join('、')}；原生桌宠只显示 desktop / both。可以直接下载独立的桌宠素材，或在 dsh-pet 设置里改为 desktop / both。`
+              ? t('ui.pet.empty.hidden', {
+                  hidden: hiddenPets
+                    .map(pet =>
+                      t('ui.pet.empty.hidden_item', {
+                        name: pet.name || pet.id,
+                        display: pet.display,
+                      }),
+                    )
+                    .join(t('ui.pet.empty.hidden_separator')),
+                })
               : managedAssets
-                ? '已下载桌宠素材，但配置里没有可显示的桌面宠物。'
-                : '暂未发现本机桌宠素材。可以点击下方按钮直接下载（无需安装 dsh-pet 插件）。';
+                ? t('ui.pet.empty.managed')
+                : t('ui.pet.empty.none');
         const showPetDownload = !managedAssets && petChoices.length === 0;
 
         const idleEntry = entriesByKey.get('main_window.idle_destroy_enabled');
@@ -980,9 +1234,9 @@
           h(
             'div',
             { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, '桌面伴侣'),
+            h('h2', { className: 'dsh-glance-title' }, t('ui.page.title')),
             configPath
-              ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
+              ? h('div', { className: 'dsh-glance-path' }, t('ui.page.config_path', { path: configPath }))
               : null,
           ),
           h(
@@ -996,7 +1250,7 @@
                 disabled: saving,
                 onClick: save,
               },
-              saving ? '保存中…' : '保存设置',
+              saving ? t('ui.action.saving') : t('ui.action.save'),
             ),
             h(
               'button',
@@ -1006,7 +1260,7 @@
                 disabled: saving || !config,
                 onClick: load,
               },
-              '重新加载',
+              t('ui.action.reload'),
             ),
             notice && notice.kind === 'ok'
               ? h('span', { className: 'dsh-glance-saved' }, notice.text)
@@ -1025,7 +1279,7 @@
             ? h(
                 'div',
                 { className: 'dsh-glance-alert is-error' },
-                h('strong', {}, '配置未保存，请检查：'),
+                h('strong', {}, t('ui.error.validation_summary')),
                 topErrors.map((error, index) => h('div', { key: index }, error.message)),
               )
             : null,
@@ -1037,15 +1291,15 @@
               'div',
               { className: 'dsh-glance-group-head' },
               h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'blur' })),
-              h('h3', { className: 'dsh-glance-group-title' }, '背景模糊'),
+              h('h3', { className: 'dsh-glance-group-title' }, t('ui.blur.title')),
             ),
             h(
               'div',
               { className: 'dsh-glance-card' },
               blurEntry
                 ? renderSwitchRow({
-                    label: '开启背景模糊',
-                    description: '主窗口背后透出桌面磨砂效果；关闭后主窗口完全实体化。',
+                    label: t('ui.blur.enable_label'),
+                    description: t('ui.blur.enable_description'),
                     checked: blurOn,
                     disabled: blurEntry.readOnly === true,
                     hot: false,
@@ -1073,12 +1327,22 @@
                         WebkitBackdropFilter: `blur(${previewBlur}px)`,
                       },
                     },
-                    h('span', { className: 'dsh-glance-preview-title' }, blurOn ? `模糊预览 · ${blurRadius}px` : '背景模糊已关闭'),
+                    h(
+                      'span',
+                      { className: 'dsh-glance-preview-title' },
+                      blurOn
+                        ? t('ui.blur.preview_on', { radius: blurRadius })
+                        : t('ui.blur.preview_off'),
+                    ),
                     h('span', { className: 'dsh-glance-preview-bar' }),
                     h('span', { className: 'dsh-glance-preview-bar is-short' }),
                   ),
                 ),
-                h('div', { className: 'dsh-glance-preview-caption' }, '示意图：开启后主窗口的实际模糊效果由下方滑杆控制。'),
+                h(
+                  'div',
+                  { className: 'dsh-glance-preview-caption' },
+                  t('ui.blur.preview_caption'),
+                ),
               ),
               radiusEntry
                 ? h(
@@ -1086,21 +1350,24 @@
                     { className: 'dsh-glance-row' },
                     h(RangeField, {
                       id: 'dsh-glance-main_window-blur_radius',
-                      label: '模糊程度',
+                      label: t('ui.blur.radius_label'),
                       badge: { hot: radiusEntry.hot === true },
                       value: blurRadius,
                       min: radiusEntry.min === undefined ? 0 : radiusEntry.min,
                       max: radiusEntry.max === undefined ? 128 : radiusEntry.max,
                       step: 1,
-                      display: `${blurRadius}px`,
+                      display: t('ui.unit.px', { value: blurRadius }),
                       ticks: ['0', '32', '64', '96', '128'],
                       disabled: radiusEntry.readOnly === true,
                       presets: BLUR_PRESETS.map(preset => ({
-                        label: `${preset.label} ${preset.value}px`,
+                        label: t('ui.blur.preset_button', {
+                          label: preset.label(),
+                          value: preset.value,
+                        }),
                         active: blurRadius === preset.value,
                         onClick: () => setValue('main_window.blur_radius', preset.value),
                       })),
-                      note: '拖动后立即生效（需主窗口处于开启背景模糊状态）。',
+                      note: t('ui.blur.radius_note'),
                       errors: errorsByField.get('main_window.blur_radius') || [],
                       onChange: next => setValue('main_window.blur_radius', Math.round(next)),
                     }),
@@ -1116,16 +1383,16 @@
               'div',
               { className: 'dsh-glance-group-head' },
               h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'pet' })),
-              h('h3', { className: 'dsh-glance-group-title' }, '桌面伴侣'),
-              h('span', { className: 'dsh-glance-group-hint' }, '默认悬浮窗；有桌宠素材时显示桌宠'),
+              h('h3', { className: 'dsh-glance-group-title' }, t('ui.pet.group_title')),
+              h('span', { className: 'dsh-glance-group-hint' }, t('ui.pet.group_hint')),
             ),
             h(
               'div',
               { className: 'dsh-glance-card' },
               petEnabledEntry
                 ? renderSwitchRow({
-                    label: '显示桌面伴侣',
-                    description: '启用后显示桌面伴侣：有可用桌宠素材时显示桌宠，否则显示默认悬浮窗。',
+                    label: t('ui.pet.enabled_label'),
+                    description: t('ui.pet.enabled_description'),
                     checked: petEnabled,
                     disabled: petEnabledEntry.readOnly === true,
                     hot: false,
@@ -1141,13 +1408,17 @@
                     h(
                       'div',
                       { className: 'dsh-glance-label-line', style: { marginBottom: '8px' } },
-                      h('span', { className: 'dsh-glance-label' }, '选择桌宠'),
+                      h('span', { className: 'dsh-glance-label' }, t('ui.pet.picker_label')),
                       h(StatusTag, { hot: false }),
                     ),
                     petChoices.length > 0
                       ? h(
                           'div',
-                          { className: 'dsh-glance-pets', role: 'radiogroup', 'aria-label': '选择显示哪只桌宠' },
+                          {
+                            className: 'dsh-glance-pets',
+                            role: 'radiogroup',
+                            'aria-label': t('ui.pet.picker_aria'),
+                          },
                           petChoices.map(choice =>
                             h(
                               'button',
@@ -1192,15 +1463,18 @@
                               },
                               petDownload.status === 'downloading'
                                 ? petDownload.total > 0
-                                  ? `正在下载桌宠素材… ${petDownload.done}/${petDownload.total}`
-                                  : '正在下载桌宠素材…'
-                                : '下载桌宠素材（约 69 MB）',
+                                  ? t('ui.pet.downloading_progress', {
+                                      done: petDownload.done,
+                                      total: petDownload.total,
+                                    })
+                                  : t('ui.pet.downloading')
+                                : t('ui.pet.download_button'),
                             ),
                             petDownload.status === 'error' && petDownload.error
                               ? h(
                                   'span',
                                   { className: 'dsh-glance-save-error' },
-                                  `下载失败：${petDownload.error}`,
+                                  petDownload.error,
                                 )
                               : null,
                           ),
@@ -1215,7 +1489,7 @@
                         onClick: () => revealAdvanced('dsh-glance-advanced-companion'),
                       },
                       h(Icon, { name: 'sliders' }),
-                      '桌面伴侣详细设置（外观、素材与窗口层级）',
+                      t('ui.pet.details_link'),
                       h(Icon, { name: 'arrow' }),
                     ),
                   )
@@ -1231,16 +1505,16 @@
               'div',
               { className: 'dsh-glance-group-head' },
               h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'light' })),
-              h('h3', { className: 'dsh-glance-group-title' }, '轻量模式'),
-              h('span', { className: 'dsh-glance-group-hint' }, '关闭主窗口后释放内存'),
+              h('h3', { className: 'dsh-glance-group-title' }, t('ui.light.title')),
+              h('span', { className: 'dsh-glance-group-hint' }, t('ui.light.group_hint')),
             ),
             h(
               'div',
               { className: 'dsh-glance-card' },
               idleEntry
                 ? renderSwitchRow({
-                    label: '启用轻量模式',
-                    description: '主窗口关闭后销毁 WebView，保持最低内存占用；再次打开时重新加载页面。',
+                    label: t('ui.light.enabled_label'),
+                    description: t('ui.light.enabled_description'),
                     checked: idleOn,
                     disabled: idleEntry.readOnly === true,
                     hot: false,
@@ -1262,7 +1536,7 @@
                       'span',
                       { className: 'dsh-glance-flow-node' },
                       h(Icon, { name: 'widget', size: 14 }),
-                      '关闭主窗口',
+                      t('ui.light.flow_close'),
                     ),
                     h(
                       'span',
@@ -1273,15 +1547,15 @@
                       'span',
                       { className: 'dsh-glance-flow-node is-end' },
                       h(Icon, { name: 'light', size: 14 }),
-                      '释放 WebView',
+                      t('ui.light.flow_release'),
                     ),
                   ),
                   h(
                     'div',
                     { className: 'dsh-glance-flow-caption' },
                     idleOn
-                      ? `关闭后等待 ${formatDuration(idleSecs)}，自动释放 WebView。`
-                      : '未开启：关闭主窗口后 WebView 会继续保留在内存中。',
+                      ? t('ui.light.flow_wait', { duration: formatDuration(idleSecs) })
+                      : t('ui.light.flow_off'),
                   ),
                 ),
               ),
@@ -1291,7 +1565,7 @@
                     { className: 'dsh-glance-row' },
                     h(RangeField, {
                       id: 'dsh-glance-main_window-idle_destroy_secs',
-                      label: '触发时间',
+                      label: t('ui.light.trigger_label'),
                       badge: { hot: idleSecsEntry.hot === true },
                       value: secondsToSlider(idleSecs),
                       min: 0,
@@ -1299,13 +1573,16 @@
                       step: 1,
                       display: formatDuration(idleSecs),
                       ariaValueText: formatDuration(idleSecs),
-                      ticks: ['1 秒', '24 小时'],
-                      presets: TIME_PRESETS.map(preset => ({
-                        label: preset.label,
-                        active: idleSecs === preset.value,
-                        onClick: () => setValue('main_window.idle_destroy_secs', preset.value),
+                      ticks: [
+                        t('ui.duration.seconds', { value: 1 }),
+                        t('ui.duration.hours', { value: 24 }),
+                      ],
+                      presets: TIME_PRESETS.map(value => ({
+                        label: formatDuration(value),
+                        active: idleSecs === value,
+                        onClick: () => setValue('main_window.idle_destroy_secs', value),
                       })),
-                      note: '滑杆按对数刻度分布，短时间也容易微调；可设 1 秒至 24 小时。',
+                      note: t('ui.light.slider_note'),
                       disabled: idleSecsEntry.readOnly === true,
                       errors: errorsByField.get('main_window.idle_destroy_secs') || [],
                       onChange: next =>
@@ -1332,10 +1609,14 @@
               h(
                 'span',
                 { className: 'dsh-glance-advanced-copy' },
-                h('span', { className: 'dsh-glance-advanced-title' }, '高级设置'),
-                h('span', { className: 'dsh-glance-advanced-sub' }, '主窗口尺寸、桌面伴侣外观与素材、DSH 连接'),
+                h('span', { className: 'dsh-glance-advanced-title' }, t('ui.advanced.title')),
+                h('span', { className: 'dsh-glance-advanced-sub' }, t('ui.advanced.subtitle')),
               ),
-              h('span', { className: 'dsh-glance-advanced-count' }, `${advancedCount} 项`),
+              h(
+                'span',
+                { className: 'dsh-glance-advanced-count' },
+                t('ui.advanced.count', { count: advancedCount }),
+              ),
             ),
             advancedOpen
               ? h(
@@ -1354,7 +1635,7 @@
                         className: 'dsh-glance-adv-group',
                         id: `dsh-glance-advanced-${group.id}`,
                       },
-                      h('h4', { className: 'dsh-glance-adv-title' }, group.title),
+                      h('h4', { className: 'dsh-glance-adv-title' }, group.title()),
                       h(
                         'div',
                         { className: 'dsh-glance-adv-card' },
@@ -1380,13 +1661,14 @@
       }
 
       function apply(ctx) {
+        if (hasBrowserRuntime()) ensureI18n().catch(() => {});
         ctx.slots.inject('settings.section', function* () {
           yield ctx.slots.register(
             {
               name: 'settings.section',
               id: 'dsh-glance',
               order: 40,
-              label: () => '桌面伴侣',
+              label: () => (currentMessages !== null ? t('ui.nav.label') : 'dsh-glance'),
               inject: () => ({}),
             },
             SettingsSection,

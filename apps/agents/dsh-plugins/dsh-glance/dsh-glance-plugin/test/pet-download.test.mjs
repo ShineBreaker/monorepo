@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createPetAssetsHandler } from '../lib/index.js';
+import { LocalizedError } from '../lib/i18n.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -181,7 +182,7 @@ test('pet-assets 路由支持 GET 状态、POST 启动与 405 拒绝', async () 
       return { status: 'ready', done: 5, total: 5, error: '', directory: '/x', ready: true };
     },
   };
-  const handler = createPetAssetsHandler({ manager });
+  const handler = createPetAssetsHandler({ manager, env: {} });
   const url = 'http://127.0.0.1/api/dsh-glance/pet-assets';
   const get = await handler(new Request(url));
   assert.equal(get.status, 200);
@@ -225,4 +226,161 @@ test('素材下载管理器把状态从下载中推进到 ready', async () => {
   assert.equal(final.status, 'ready', final.error);
   assert.equal(final.ready, true);
   assert.equal(final.total, 2);
+});
+
+test('下载错误为 LocalizedError，默认 zh-CN 且支持英文 locale', async () => {
+  const base = await makeTempDir();
+  const env = { XDG_DATA_HOME: base };
+  const files = {
+    'config.jsonc': '{"animations":{"idle":["待机"]}}',
+    'webm/待机.webm': Buffer.from('video'),
+  };
+  {
+    const { fetchImpl } = makeFetch(files, { failOn: 'webm/待机.webm' });
+    await assert.rejects(
+      () =>
+        downloadPetAssets(env, {
+          fetchImpl,
+          indexUrl: 'https://index.test/flat',
+          cdnBase: 'https://cdn.test',
+        }),
+      error => {
+        assert.ok(error instanceof LocalizedError);
+        assert.equal(error.key, 'host.download.file_failed');
+        assert.equal(error.message, '下载 webm/待机.webm 失败（HTTP 404）');
+        assert.equal(error.format('en'), 'Failed to download webm/待机.webm (HTTP 404)');
+        return true;
+      },
+    );
+  }
+  {
+    const missingIdleFiles = {
+      'config.jsonc': '{"animations":{"idle":["不存在"]}}',
+      'webm/待机.webm': Buffer.from('video'),
+    };
+    const { fetchImpl } = makeFetch(missingIdleFiles);
+    await assert.rejects(
+      () =>
+        downloadPetAssets(env, {
+          fetchImpl,
+          indexUrl: 'https://index.test/flat',
+          cdnBase: 'https://cdn.test',
+        }),
+      error => {
+        assert.ok(error instanceof LocalizedError);
+        assert.equal(error.key, 'host.download.idle_file_missing');
+        assert.equal(error.message, '下载到的素材缺少待机动画 不存在.webm');
+        assert.equal(
+          error.format('en'),
+          'Downloaded assets are missing the idle animation 不存在.webm',
+        );
+        return true;
+      },
+    );
+  }
+  {
+    const { fetchImpl } = makeFetch(files, { indexStatus: 502 });
+    await assert.rejects(
+      () =>
+        downloadPetAssets(env, {
+          fetchImpl,
+          indexUrl: 'https://index.test/flat',
+          cdnBase: 'https://cdn.test',
+        }),
+      error => {
+        assert.equal(error.key, 'host.download.index_failed');
+        assert.equal(error.format('zh-CN'), '获取素材列表失败（HTTP 502）');
+        assert.equal(error.format('en'), 'Failed to fetch the asset list (HTTP 502)');
+        return true;
+      },
+    );
+  }
+  {
+    const noConfigList = { fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ files: [{ name: '/assets/webm/a.webm', size: 1 }] }),
+    }) };
+    await assert.rejects(
+      () =>
+        downloadPetAssets(env, {
+          fetchImpl: noConfigList.fetchImpl,
+          indexUrl: 'https://index.test/flat',
+          cdnBase: 'https://cdn.test',
+        }),
+      error => {
+        assert.equal(error.key, 'host.download.config_entry_missing');
+        assert.equal(error.format('en'), 'The asset list does not include config.jsonc');
+        return true;
+      },
+    );
+  }
+  {
+    const unreachable = {};
+    await assert.rejects(
+      () => downloadPetAssets(unreachable, { fetchImpl: async () => ({}) }),
+      error => {
+        assert.ok(error instanceof LocalizedError);
+        assert.equal(error.key, 'host.pets.no_data_dir');
+        assert.equal(error.message, '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录');
+        assert.match(error.format('en'), /^No usable absolute XDG_DATA_HOME or HOME is set/);
+        return true;
+      },
+    );
+  }
+});
+
+test('素材管理器保存结构化错误并按 snapshot(locale) 渲染', async () => {
+  const base = await makeTempDir();
+  const env = { XDG_DATA_HOME: base };
+  const files = {
+    'config.jsonc': '{"animations":{"idle":["待机"]}}',
+    'webm/待机.webm': Buffer.from('video'),
+  };
+  const { fetchImpl } = makeFetch(files, { indexStatus: 500 });
+  const manager = createPetAssetsManager(env, {
+    fetchImpl,
+    indexUrl: 'https://index.test/flat',
+    cdnBase: 'https://cdn.test',
+  });
+  assert.equal(manager.start().status, 'downloading');
+  let final = null;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const snapshot = await manager.snapshot();
+    if (snapshot.status === 'error') {
+      final = snapshot;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(final, '下载失败后应进入 error 状态');
+  assert.equal(final.error, '获取素材列表失败（HTTP 500）');
+  const english = await manager.snapshot('en');
+  assert.equal(english.status, 'error');
+  assert.equal(english.error, 'Failed to fetch the asset list (HTTP 500)');
+  assert.equal(english.directory, join(base, 'dsh-glance', 'pet-assets'));
+  assert.equal(english.ready, false);
+
+  // 非 LocalizedError 的底层异常包装为 host.download.failed，也按 locale 渲染。
+  const failingManager = createPetAssetsManager(env, {
+    fetchImpl: async () => {
+      throw new Error('boom');
+    },
+    indexUrl: 'https://index.test/flat',
+    cdnBase: 'https://cdn.test',
+  });
+  failingManager.start();
+  let wrapped = null;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const snapshot = await failingManager.snapshot('en');
+    if (snapshot.status === 'error') {
+      wrapped = snapshot;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(wrapped);
+  assert.equal(wrapped.error, 'Download failed: boom');
+  const zhWrapped = await failingManager.snapshot('zh-CN');
+  assert.equal(zhWrapped.error, '下载失败：boom');
 });

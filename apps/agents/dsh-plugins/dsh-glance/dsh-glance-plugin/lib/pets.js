@@ -3,6 +3,7 @@
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { DEFAULT_LOCALE, t } from './i18n.js';
 
 const MAX_PET_ID_LENGTH = 64;
 const DISPLAYS = new Set(['both', 'desktop', 'web', 'none']);
@@ -15,7 +16,11 @@ export function resolveManagedAssetsDirectory(env = process.env) {
   } else if (typeof env.HOME === 'string' && env.HOME.length > 0 && isAbsolute(env.HOME)) {
     base = join(env.HOME, '.local', 'share');
   } else {
-    return { ok: false, message: '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录' };
+    return {
+      ok: false,
+      key: 'host.pets.no_data_dir',
+      message: t(DEFAULT_LOCALE, 'host.pets.no_data_dir'),
+    };
   }
   return { ok: true, directory: join(base, 'dsh-glance', 'pet-assets') };
 }

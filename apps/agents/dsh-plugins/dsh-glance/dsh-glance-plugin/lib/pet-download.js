@@ -3,6 +3,7 @@
 
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DEFAULT_LOCALE, LocalizedError, localizeError } from './i18n.js';
 import { parseJsonc, resolveManagedAssetsDirectory } from './pets.js';
 
 export const DSH_PET_VERSION = '0.4.14';
@@ -49,13 +50,13 @@ export async function petAssetsReady(directory) {
 async function validateStaging(staging) {
   const contents = await readFile(join(staging, 'config.jsonc'), 'utf8');
   const config = parseJsonc(contents);
-  if (!config) throw new Error('下载到的 config.jsonc 无法解析');
+  if (!config) throw new LocalizedError('host.download.config_unparseable');
   const idle = config?.animations?.idle;
   if (!Array.isArray(idle) || idle.length === 0 || typeof idle[0] !== 'string') {
-    throw new Error('下载到的 config.jsonc 缺少 animations.idle');
+    throw new LocalizedError('host.download.idle_missing');
   }
   if (!(await isFile(join(staging, 'webm', `${idle[0]}.webm`)))) {
-    throw new Error(`下载到的素材缺少待机动画 ${idle[0]}.webm`);
+    throw new LocalizedError('host.download.idle_file_missing', { idle: idle[0] });
   }
 }
 
@@ -65,18 +66,18 @@ async function validateStaging(staging) {
  */
 export async function downloadPetAssets(env = process.env, options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  if (typeof fetchImpl !== 'function') throw new Error('当前环境没有 fetch');
+  if (typeof fetchImpl !== 'function') throw new LocalizedError('host.download.fetch_unavailable');
   const indexUrl = options.indexUrl ?? INDEX_URL;
   const cdnBase = (options.cdnBase ?? CDN_BASE).replace(/\/$/, '');
   const resolved = resolveManagedAssetsDirectory(env);
-  if (!resolved.ok) throw new Error(resolved.message);
+  if (!resolved.ok) throw new LocalizedError(resolved.key ?? 'host.pets.no_data_dir');
   const target = resolved.directory;
 
   const indexResponse = await fetchImpl(indexUrl, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!indexResponse.ok) {
-    throw new Error(`获取素材列表失败（HTTP ${indexResponse.status}）`);
+    throw new LocalizedError('host.download.index_failed', { status: indexResponse.status });
   }
   const index = await indexResponse.json();
   const byPath = new Map();
@@ -88,7 +89,7 @@ export async function downloadPetAssets(env = process.env, options = {}) {
   }
   const entries = [...byPath.values()].sort((a, b) => (a.relative < b.relative ? -1 : 1));
   if (!entries.some(entry => entry.relative === 'config.jsonc')) {
-    throw new Error('素材列表里没有 config.jsonc');
+    throw new LocalizedError('host.download.config_entry_missing');
   }
 
   await mkdir(dirname(target), { recursive: true });
@@ -114,11 +115,18 @@ export async function downloadPetAssets(env = process.env, options = {}) {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (!response.ok) {
-          throw new Error(`下载 ${entry.relative} 失败（HTTP ${response.status}）`);
+          throw new LocalizedError('host.download.file_failed', {
+            path: entry.relative,
+            status: response.status,
+          });
         }
         const bytes = Buffer.from(await response.arrayBuffer());
         if (entry.size > 0 && bytes.length !== entry.size) {
-          throw new Error(`下载 ${entry.relative} 不完整（${bytes.length}/${entry.size} 字节）`);
+          throw new LocalizedError('host.download.file_incomplete', {
+            path: entry.relative,
+            received: bytes.length,
+            expected: entry.size,
+          });
         }
         const destination = join(staging, ...entry.relative.split('/'));
         await mkdir(dirname(destination), { recursive: true });
@@ -157,14 +165,28 @@ function errorMessage(error) {
   return error && error.message ? error.message : String(error);
 }
 
+function structuredError(error) {
+  if (error instanceof LocalizedError) return error;
+  return new LocalizedError('host.download.failed', { error: errorMessage(error) });
+}
+
 /** 插件宿主侧的单一下载任务：GET 查询状态，POST 启动（已在下载时返回进行中）。 */
 export function createPetAssetsManager(env = process.env, options = {}) {
-  let state = { status: 'idle', done: 0, total: 0, error: '' };
+  let state = { status: 'idle', done: 0, total: 0, error: null };
   let running = null;
 
-  function start() {
+  function renderState(locale) {
+    return {
+      status: state.status,
+      done: state.done,
+      total: state.total,
+      error: state.error === null ? '' : localizeError(locale, state.error),
+    };
+  }
+
+  function start(locale = DEFAULT_LOCALE) {
     if (!running) {
-      state = { status: 'downloading', done: 0, total: 0, error: '' };
+      state = { status: 'downloading', done: 0, total: 0, error: null };
       running = downloadPetAssets(env, {
         ...options,
         onProgress(done, total) {
@@ -173,19 +195,24 @@ export function createPetAssetsManager(env = process.env, options = {}) {
         },
       })
         .then(result => {
-          state = { status: 'ready', done: result.files, total: result.files, error: '' };
+          state = { status: 'ready', done: result.files, total: result.files, error: null };
         })
         .catch(error => {
-          state = { status: 'error', done: state.done, total: state.total, error: errorMessage(error) };
+          state = {
+            status: 'error',
+            done: state.done,
+            total: state.total,
+            error: structuredError(error),
+          };
         })
         .finally(() => {
           running = null;
         });
     }
-    return { ...state };
+    return renderState(locale);
   }
 
-  async function snapshot() {
+  async function snapshot(locale = DEFAULT_LOCALE) {
     const resolved = resolveManagedAssetsDirectory(env);
     const directory = resolved.ok ? resolved.directory : '';
     const ready = resolved.ok && (await petAssetsReady(directory));
@@ -193,11 +220,12 @@ export function createPetAssetsManager(env = process.env, options = {}) {
     if (running) status = 'downloading';
     else if (ready) status = 'ready';
     else if (state.status === 'ready') status = 'idle';
+    const rendered = renderState(locale);
     return {
       status,
-      done: state.done,
-      total: state.total,
-      error: state.error,
+      done: rendered.done,
+      total: rendered.total,
+      error: rendered.error,
       directory,
       ready,
     };

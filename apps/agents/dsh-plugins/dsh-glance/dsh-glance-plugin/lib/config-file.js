@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { DEFAULT_LOCALE, LocalizedError, localizeError, t } from './i18n.js';
 import { FLOAT_META, parseToml, serializeToml } from './toml.js';
 import {
   SECTION_ORDER,
@@ -69,7 +70,7 @@ function cloneValue(value) {
  * 优先，其次绝对 HOME/.config；都不存在（或不是绝对路径）就报错，绝不落到随当前目录
  * 漂移的相对路径。
  */
-export function resolveConfigDirectory(env = process.env) {
+export function resolveConfigDirectory(env = process.env, { locale = DEFAULT_LOCALE } = {}) {
   const xdg = env.XDG_CONFIG_HOME;
   if (typeof xdg === 'string' && xdg.length > 0 && isAbsolute(xdg)) {
     return { ok: true, directory: join(xdg, 'dsh-glance') };
@@ -80,22 +81,42 @@ export function resolveConfigDirectory(env = process.env) {
   }
   return {
     ok: false,
-    message: '未设置可用的 XDG_CONFIG_HOME 或 HOME（需要绝对路径），无法定位 dsh-glance 配置目录',
+    key: 'host.config.no_config_dir',
+    message: localizeError(locale, new LocalizedError('host.config.no_config_dir')),
   };
 }
 
 /** 配置文件路径：配置目录下的 `config.toml`。 */
-export function resolveConfigPath(env = process.env) {
-  const directory = resolveConfigDirectory(env);
+export function resolveConfigPath(env = process.env, options = {}) {
+  const directory = resolveConfigDirectory(env, options);
   if (!directory.ok) return directory;
   return { ok: true, path: join(directory.directory, 'config.toml') };
+}
+
+/**
+ * 只读原始 TOML 的 `[ui].language`：缺文件、解析失败、缺键或非法值一律按 zh-CN；
+ * 不创建目录或文件，也不改写原文。
+ */
+export async function readConfigLanguage(path) {
+  try {
+    const contents = await readFile(path, 'utf8');
+    const document = parseToml(contents);
+    const ui = document && typeof document === 'object' ? document.ui : undefined;
+    if (ui !== null && typeof ui === 'object' && !Array.isArray(ui)) {
+      const language = ui.language;
+      if (language === 'zh-CN' || language === 'en' || language === 'auto') return language;
+    }
+  } catch {
+    // 读取或解析失败都按默认语言处理
+  }
+  return DEFAULT_LOCALE;
 }
 
 /**
  * 读取并解析 config.toml。文件不存在时返回空文档（不创建目录或文件）；
  * 读取或 TOML 解析失败返回错误，绝不返回半个文档。
  */
-export async function readConfigDocument(path) {
+export async function readConfigDocument(path, { locale = DEFAULT_LOCALE } = {}) {
   let contents;
   try {
     contents = await readFile(path, 'utf8');
@@ -103,7 +124,14 @@ export async function readConfigDocument(path) {
     if (error && error.code === 'ENOENT') return { ok: true, document: {} };
     return {
       ok: false,
-      errors: [{ field: '', message: `无法读取配置文件：${error?.message ?? String(error)}` }],
+      errors: [
+        {
+          field: '',
+          message: t(locale, 'host.config.read_failed', {
+            error: error?.message ?? String(error),
+          }),
+        },
+      ],
     };
   }
   try {
@@ -111,18 +139,25 @@ export async function readConfigDocument(path) {
   } catch (error) {
     return {
       ok: false,
-      errors: [{ field: '', message: `TOML 解析失败：${error?.message ?? String(error)}` }],
+      errors: [
+        {
+          field: '',
+          message: t(locale, 'host.config.toml_parse_failed', {
+            detail: error?.message ?? String(error),
+          }),
+        },
+      ],
     };
   }
 }
 
 /** GET 用：读取、提取有效配置并完整校验。 */
-export async function loadConfigFile(path) {
-  const read = await readConfigDocument(path);
+export async function loadConfigFile(path, { locale = DEFAULT_LOCALE } = {}) {
+  const read = await readConfigDocument(path, { locale });
   if (!read.ok) return read;
-  const extracted = configFromDocument(read.document);
+  const extracted = configFromDocument(read.document, { locale });
   if (extracted.errors.length > 0) return { ok: false, errors: extracted.errors };
-  const errors = validateConfig(extracted.config);
+  const errors = validateConfig(extracted.config, { locale });
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, document: read.document, config: extracted.config };
 }
@@ -182,7 +217,7 @@ export async function atomicWrite(path, contents) {
  * 已知字段按 schema 顺序更新；写入走同目录临时文件（wx，0600）再 rename。
  */
 export async function saveConfigFile(path, document, config) {
-  if (!isPlainObject(document)) throw new Error('配置文件文档顶层必须是表');
+  if (!isPlainObject(document)) throw new LocalizedError('host.config.document_not_table');
   const next = cloneValue(document);
   for (const section of SECTION_ORDER) {
     let table = hasOwn(next, section) ? next[section] : undefined;
@@ -194,10 +229,17 @@ export async function saveConfigFile(path, document, config) {
       defineKey(table, name, config[section][name]);
     }
   }
-  const contents = serializeToml(next, {
-    preferTables: SECTION_ORDER,
-    preferKeys: KEYS_BY_SECTION,
-    floatPaths: FLOAT_PATHS,
-  });
-  await atomicWrite(path, contents);
+  try {
+    const contents = serializeToml(next, {
+      preferTables: SECTION_ORDER,
+      preferKeys: KEYS_BY_SECTION,
+      floatPaths: FLOAT_PATHS,
+    });
+    await atomicWrite(path, contents);
+  } catch (error) {
+    if (error instanceof LocalizedError && error.key === 'host.config.write_failed') throw error;
+    throw new LocalizedError('host.config.write_failed', {
+      error: error instanceof LocalizedError ? error : (error?.message ?? String(error)),
+    });
+  }
 }

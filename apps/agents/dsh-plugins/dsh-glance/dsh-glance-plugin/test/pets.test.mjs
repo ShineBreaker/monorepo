@@ -10,6 +10,7 @@ import {
   parseJsonc,
   resolveManagedAssetsDirectory,
 } from '../lib/pets.js';
+import { messagesFor } from '../lib/i18n.js';
 
 const directories = [];
 
@@ -110,7 +111,14 @@ test('resolveManagedAssetsDirectory 遵循 XDG_DATA_HOME / HOME/.local/share 规
     ok: true,
     directory: '/home/u/.local/share/dsh-glance/pet-assets',
   });
-  assert.equal(resolveManagedAssetsDirectory({ XDG_DATA_HOME: 'relative', HOME: 'relative' }).ok, false);
+  const failed = resolveManagedAssetsDirectory({ XDG_DATA_HOME: 'relative', HOME: 'relative' });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.key, 'host.pets.no_data_dir');
+  assert.equal(failed.message, messagesFor('zh-CN')['host.pets.no_data_dir']);
+  assert.equal(
+    failed.message,
+    '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录',
+  );
 });
 
 test('discoverPetReport 优先使用 dsh-glance 下载的素材，忽略 dsh-pet 用户层的隐藏配置', async () => {

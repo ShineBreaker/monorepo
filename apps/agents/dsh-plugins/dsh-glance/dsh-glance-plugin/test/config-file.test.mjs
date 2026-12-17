@@ -15,9 +15,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   loadConfigFile,
+  readConfigDocument,
+  readConfigLanguage,
+  resolveConfigDirectory,
   resolveConfigPath,
   saveConfigFile,
 } from '../lib/config-file.js';
+import { LocalizedError, messagesFor } from '../lib/i18n.js';
 import { parseToml } from '../lib/toml.js';
 import { defaultConfig } from '../lib/schema.js';
 
@@ -62,9 +66,18 @@ test('配置路径解析：绝对 XDG_CONFIG_HOME 优先，其次绝对 HOME/.co
   ]) {
     const result = resolveConfigPath(env);
     assert.equal(result.ok, false, JSON.stringify(env));
+    assert.equal(result.key, 'host.config.no_config_dir');
     assert.equal(typeof result.message, 'string');
     assert.ok(result.message.length > 0);
+    assert.equal(result.message, messagesFor('zh-CN')['host.config.no_config_dir']);
+    const english = resolveConfigPath(env, { locale: 'en' });
+    assert.equal(english.key, 'host.config.no_config_dir');
+    assert.equal(english.message, messagesFor('en')['host.config.no_config_dir']);
   }
+  const direct = resolveConfigDirectory({}, { locale: 'en' });
+  assert.equal(direct.ok, false);
+  assert.equal(direct.key, 'host.config.no_config_dir');
+  assert.equal(typeof direct.message, 'string');
 });
 
 test('缺失配置文件返回默认配置，且不创建目录或文件', async () => {
@@ -99,6 +112,8 @@ test('保存时创建 0700 目录与 0600 文件，浮点字段写成 1.0 / 0.0'
   const loaded = await loadConfigFile(path);
   assert.equal(loaded.ok, true);
   assert.deepEqual(loaded.config, config);
+  assert.equal(loaded.config.ui.language, 'zh-CN');
+  assert.match(text, /\[ui\]\nlanguage = "zh-CN"\n/);
   assert.deepEqual(await readdir(join(base, 'xdg', 'dsh-glance')), ['config.toml']);
 });
 
@@ -263,4 +278,122 @@ foo = 1
   assert.equal(parsed.dsh.custom, 'keep');
   assert.equal(parsed.extra.foo, 1);
   assert.deepEqual(await readdir(base), ['config.toml']);
+});
+
+test('readConfigLanguage 只读解析 ui.language，缺失/损坏/非法值按 zh-CN', async () => {
+  const base = await makeTempDir();
+  const missing = join(base, 'missing.toml');
+  assert.equal(await readConfigLanguage(missing), 'zh-CN');
+  await assert.rejects(access(missing));
+
+  for (const [contents, expected] of [
+    ['[widget]\nsize = 64\n', 'zh-CN'],
+    ['[ui]\nlanguage = "zh-CN"\n', 'zh-CN'],
+    ['[ui]\nlanguage = "en"\n', 'en'],
+    ['[ui]\nlanguage = "auto"\n', 'auto'],
+    ['[ui]\nlanguage = "fr"\n', 'zh-CN'],
+    ['[ui]\nlanguage = 1\n', 'zh-CN'],
+    ['x = { a = 1 }\n', 'zh-CN'],
+  ]) {
+    const path = join(base, `case-${Math.random().toString(36).slice(2)}.toml`);
+    await writeFile(path, contents);
+    assert.equal(await readConfigLanguage(path), expected, contents);
+  }
+});
+
+test('读取与 TOML 解析失败支持英文 locale 且保留底层 detail', async () => {
+  const base = await makeTempDir();
+  const broken = join(base, 'broken.toml');
+  await writeFile(broken, 'x = { a = 1 }\n');
+  const zhParse = await readConfigDocument(broken);
+  assert.equal(zhParse.ok, false);
+  assert.match(zhParse.errors[0].message, /^TOML 解析失败：line 1, column \d+: /);
+  const enParse = await readConfigDocument(broken, { locale: 'en' });
+  assert.equal(enParse.ok, false);
+  assert.equal(enParse.errors[0].field, '');
+  assert.match(
+    enParse.errors[0].message,
+    /^Failed to parse TOML: line 1, column \d+: inline tables are not supported$/,
+  );
+
+  // 把目录当文件读会触发非 ENOENT 的读取失败，外层按 locale 包装并嵌套底层原因。
+  const asDirectory = join(base, 'directory.toml');
+  await mkdir(asDirectory);
+  const zhRead = await readConfigDocument(asDirectory);
+  assert.equal(zhRead.ok, false);
+  assert.match(zhRead.errors[0].message, /^无法读取配置文件：/);
+  const enRead = await readConfigDocument(asDirectory, { locale: 'en' });
+  assert.equal(enRead.ok, false);
+  assert.match(enRead.errors[0].message, /^Failed to read the config file: /);
+});
+
+test('loadConfigFile 的错误消息支持英文 locale', async () => {
+  const base = await makeTempDir();
+  const broken = join(base, 'broken.toml');
+  await writeFile(broken, 'x = { a = 1 }\n');
+  const parseFailed = await loadConfigFile(broken, { locale: 'en' });
+  assert.equal(parseFailed.ok, false);
+  assert.match(parseFailed.errors[0].message, /^Failed to parse TOML: line 1, column \d+:/);
+
+  const outOfRange = join(base, 'range.toml');
+  await writeFile(outOfRange, '[widget]\nsize = 1\n');
+  const rangeFailed = await loadConfigFile(outOfRange, { locale: 'en' });
+  assert.deepEqual(rangeFailed.errors, [
+    { field: 'widget.size', message: 'Must be between 8 and 256' },
+  ]);
+
+  const wrongSection = join(base, 'section.toml');
+  await writeFile(wrongSection, 'dsh = 5\n');
+  const sectionFailed = await loadConfigFile(wrongSection, { locale: 'en' });
+  assert.deepEqual(sectionFailed.errors, [
+    { field: 'dsh', message: 'Must be a table object' },
+  ]);
+});
+
+test('saveConfigFile 抛结构化 LocalizedError 且写盘失败支持双语', async () => {
+  const base = await makeTempDir();
+  const path = join(base, 'config.toml');
+  await assert.rejects(
+    () => saveConfigFile(path, null, defaultConfig()),
+    error => {
+      assert.ok(error instanceof LocalizedError);
+      assert.equal(error.key, 'host.config.document_not_table');
+      assert.equal(error.message, '配置文件文档顶层必须是表');
+      assert.equal(error.format('en'), 'Config file document root must be a table');
+      return true;
+    },
+  );
+
+  const blockingFile = join(base, 'not-a-directory');
+  await writeFile(blockingFile, 'x');
+  const badPath = join(blockingFile, 'config.toml');
+  await assert.rejects(
+    () => saveConfigFile(badPath, {}, defaultConfig()),
+    error => {
+      assert.ok(error instanceof LocalizedError);
+      assert.equal(error.key, 'host.config.write_failed');
+      assert.match(error.message, /^无法写入配置文件：/);
+      assert.match(error.format('en'), /^Failed to write the config file: /);
+      return true;
+    },
+  );
+});
+
+test('保存保留未知的 [ui] 键并写入 language 字段', async () => {
+  const base = await makeTempDir();
+  const path = join(base, 'config.toml');
+  await writeFile(
+    path,
+    `[ui]
+language = "en"
+custom_ui_key = "keep me"
+`,
+  );
+  const loaded = await loadConfigFile(path, { locale: 'en' });
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.config.ui.language, 'en');
+  await saveConfigFile(path, loaded.document, loaded.config);
+  const parsed = parseToml(await readFile(path, 'utf8'));
+  assert.equal(parsed.ui.language, 'en');
+  assert.equal(parsed.ui.custom_ui_key, 'keep me');
 });

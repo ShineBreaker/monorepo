@@ -38,7 +38,15 @@ test('launch-url 路径与配置目录同规则：绝对 XDG_CONFIG_HOME 优先�
   );
   const missing = resolveLaunchUrlPath({ XDG_CONFIG_HOME: '', HOME: 'relative' });
   assert.equal(missing.ok, false);
+  assert.equal(missing.key, 'host.config.no_config_dir');
   assert.equal(typeof missing.message, 'string');
+  const missingEn = resolveLaunchUrlPath(
+    { XDG_CONFIG_HOME: '', HOME: 'relative' },
+    { locale: 'en' },
+  );
+  assert.equal(missingEn.ok, false);
+  assert.equal(missingEn.key, 'host.config.no_config_dir');
+  assert.match(missingEn.message, /^No usable absolute XDG_CONFIG_HOME or HOME is set/);
 });
 
 test('只从与基址同源同路径、且仅携带一个合法 token 参数的入口里取 URL', () => {
@@ -115,4 +123,21 @@ test('同步监听器等事件的其他监听器追加完入口后再写盘', as
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.equal(await readFile(target, 'utf8'), `${LOGIN_URL}\n`);
+});
+
+test('同步 launch-url 的配置目录错误遵循 locale 选项（默认 zh-CN）', async () => {
+  const zh = await syncLaunchUrl(BASE, [{ label: 'dsh web', url: LOGIN_URL }], { env: {} });
+  assert.equal(zh.ok, false);
+  assert.equal(zh.reason, 'no-config-dir');
+  assert.equal(
+    zh.message,
+    '未设置可用的 XDG_CONFIG_HOME 或 HOME（需要绝对路径），无法定位 dsh-glance 配置目录',
+  );
+  const en = await syncLaunchUrl(BASE, [{ label: 'dsh web', url: LOGIN_URL }], {
+    env: {},
+    locale: 'en',
+  });
+  assert.equal(en.ok, false);
+  assert.equal(en.reason, 'no-config-dir');
+  assert.match(en.message, /^No usable absolute XDG_CONFIG_HOME or HOME is set/);
 });

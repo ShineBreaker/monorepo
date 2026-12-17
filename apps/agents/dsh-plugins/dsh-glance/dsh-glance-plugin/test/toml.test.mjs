@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LocalizedError } from '../lib/i18n.js';
 import { parseToml, serializeToml } from '../lib/toml.js';
 import {
   SECTION_ORDER,
@@ -35,6 +36,9 @@ pos_x = -1 # -1 aligns to the lower-right corner on first launch
 pos_y = -1
 icon_path = ""
 done_toast_secs = 6
+
+[ui]
+language = "zh-CN"
 `;
 
 const KEYS_BY_SECTION = Object.fromEntries(
@@ -80,6 +84,9 @@ test('默认配置文本解析后与 Rust 默认值一致，并能写回再读',
       icon_path: '',
       done_toast_secs: 6,
     },
+    ui: {
+      language: 'zh-CN',
+    },
   });
 
   const extracted = configFromDocument(parsed);
@@ -96,6 +103,7 @@ test('默认配置文本解析后与 Rust 默认值一致，并能写回再读',
   assert.match(text, /opacity = 0\.92\n/);
   assert.ok(text.indexOf('[dsh]') < text.indexOf('[main_window]'));
   assert.ok(text.indexOf('[main_window]') < text.indexOf('[widget]'));
+  assert.ok(text.indexOf('[widget]') < text.indexOf('[ui]'));
 });
 
 test('注释、字符串转义、字面量字符串与带引号的键', () => {
@@ -235,4 +243,68 @@ test('不支持的 TOML 语法安全抛错', () => {
       `应当拒绝：${JSON.stringify(source)}`,
     );
   }
+});
+
+test('TOML 解析诊断保持英文 detail 格式与行列信息，不随 locale 变化', () => {
+  for (const source of ['x = { a = 1 }', 'a = 1\na = 2', '[[products]]']) {
+    assert.throws(() => parseToml(source), error => {
+      assert.ok(!(error instanceof LocalizedError));
+      assert.match(error.message, /^line \d+, column \d+: /);
+      assert.match(error.message, /inline tables are not supported|duplicate key "a"|array of tables is not supported/);
+      return true;
+    });
+  }
+});
+
+test('TOML 序列化/类型守卫使用 LocalizedError 且支持双语', () => {
+  const cases = [
+    {
+      run: () => parseToml(42),
+      key: 'toml.content_must_be_string',
+      zh: 'TOML 内容必须是字符串',
+      en: 'TOML content must be a string',
+    },
+    {
+      run: () => serializeToml(null),
+      key: 'toml.document_root_table',
+      zh: 'TOML 文档顶层必须是表',
+      en: 'TOML document root must be a table',
+    },
+    {
+      run: () => serializeToml({ bad: Number.NaN }),
+      key: 'toml.non_finite_number',
+      zh: 'TOML 不支持 NaN 或无穷大',
+      en: 'TOML does not support NaN or infinity',
+    },
+    {
+      run: () => serializeToml({ huge: Number.MAX_SAFE_INTEGER + 1 }),
+      key: 'toml.integer_out_of_range',
+      zh: '整数超出可安全表示的范围',
+      en: 'Integer is outside the safely representable range',
+    },
+    {
+      run: () => serializeToml({ bad: () => 1 }),
+      key: 'toml.unsupported_value_type',
+      zh: '无法序列化的值类型：function',
+      en: 'Unsupported value type for serialization: function',
+    },
+  ];
+  for (const item of cases) {
+    assert.throws(item.run, error => {
+      assert.ok(error instanceof LocalizedError);
+      assert.equal(error.key, item.key);
+      assert.equal(error.message, item.zh);
+      assert.equal(error.format('en'), item.en);
+      return true;
+    });
+  }
+  assert.throws(
+    () => serializeToml({ bad: null }),
+    error => {
+      assert.equal(error.key, 'toml.unsupported_value_type');
+      assert.equal(error.message, '无法序列化的值类型：null');
+      assert.equal(error.format('en'), 'Unsupported value type for serialization: null');
+      return true;
+    },
+  );
 });

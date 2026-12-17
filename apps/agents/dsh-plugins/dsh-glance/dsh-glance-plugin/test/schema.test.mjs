@@ -8,6 +8,7 @@ import {
   schemaEntries,
   validateConfig,
 } from '../lib/schema.js';
+import { messagesFor } from '../lib/i18n.js';
 
 const EXPECTED_KEYS = [
   'dsh.url',
@@ -35,7 +36,13 @@ const EXPECTED_KEYS = [
   'pet.selected',
   'pet.assets_dir',
   'pet.layer',
+  'ui.language',
 ];
+
+const DICTIONARIES = {
+  'zh-CN': messagesFor('zh-CN'),
+  en: messagesFor('en'),
+};
 
 function withField(key, value) {
   const config = defaultConfig();
@@ -44,13 +51,13 @@ function withField(key, value) {
   return config;
 }
 
-function errorsFor(key, value) {
-  return validateConfig(withField(key, value));
+function errorsFor(key, value, options) {
+  return validateConfig(withField(key, value), options);
 }
 
-test('schema 覆盖全部 25 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 25);
+  assert.equal(entries.length, 26);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -81,12 +88,85 @@ test('schema 覆盖全部 25 个字段，默认值通过校验', () => {
   ]);
 
   for (const entry of entries) {
-    assert.equal(typeof entry.label, 'string');
-    assert.ok(entry.label.length > 0);
+    assert.equal(entry.label, undefined, `${entry.key} 不再携带展示文案`);
+    assert.equal(entry.note, undefined, `${entry.key} 不再携带展示文案`);
+    assert.equal(typeof entry.labelKey, 'string');
+    assert.ok(entry.labelKey.length > 0);
     assert.equal(typeof entry.hot, 'boolean');
-    assert.ok(['dsh', 'main_window', 'widget', 'pet'].includes(entry.section));
+    assert.ok(['dsh', 'main_window', 'widget', 'pet', 'ui'].includes(entry.section));
     assert.ok(['int', 'float', 'bool', 'string', 'enum'].includes(entry.kind));
   }
+});
+
+test('schema 元数据 key 遵循规范并存在于双语字典', () => {
+  const entries = schemaEntries();
+  const byKey = Object.fromEntries(entries.map(entry => [entry.key, entry]));
+  for (const entry of entries) {
+    assert.match(
+      entry.labelKey,
+      /^schema\.[a-z0-9_]+\.[a-z0-9_]+\.label$/,
+      `${entry.key} labelKey`,
+    );
+    for (const locale of ['zh-CN', 'en']) {
+      const dictionary = DICTIONARIES[locale];
+      assert.equal(typeof dictionary[entry.labelKey], 'string', entry.labelKey);
+      assert.ok(dictionary[entry.labelKey].length > 0, `${locale}:${entry.labelKey}`);
+    }
+    if (entry.noteKey !== undefined) {
+      assert.match(
+        entry.noteKey,
+        /^schema\.[a-z0-9_]+\.[a-z0-9_]+\.note$/,
+        `${entry.key} noteKey`,
+      );
+      for (const dictionary of Object.values(DICTIONARIES)) {
+        assert.equal(typeof dictionary[entry.noteKey], 'string', entry.noteKey);
+      }
+    }
+    if (entry.placeholderKey !== undefined) {
+      assert.match(
+        entry.placeholderKey,
+        /^schema\.[a-z0-9_]+\.[a-z0-9_]+\.placeholder$/,
+        `${entry.key} placeholderKey`,
+      );
+      for (const dictionary of Object.values(DICTIONARIES)) {
+        assert.equal(typeof dictionary[entry.placeholderKey], 'string', entry.placeholderKey);
+      }
+    }
+    if (entry.optionKeys !== undefined) {
+      assert.deepEqual(Object.keys(entry.optionKeys), entry.options);
+      for (const option of entry.options) {
+        const optionKey = entry.optionKeys[option];
+        assert.match(
+          optionKey,
+          /^schema\.[a-z0-9_]+\.[a-z0-9_]+\.option\.[a-z0-9_]+$/,
+          optionKey,
+        );
+        for (const dictionary of Object.values(DICTIONARIES)) {
+          assert.equal(typeof dictionary[optionKey], 'string', optionKey);
+        }
+      }
+    }
+  }
+
+  assert.equal(byKey['ui.language'].labelKey, 'schema.ui.language.label');
+  assert.equal(byKey['ui.language'].noteKey, 'schema.ui.language.note');
+  assert.deepEqual(byKey['ui.language'].optionKeys, {
+    'zh-CN': 'schema.ui.language.option.zh_cn',
+    en: 'schema.ui.language.option.en',
+    auto: 'schema.ui.language.option.auto',
+  });
+  assert.deepEqual(byKey['widget.layer'].optionKeys, {
+    top: 'schema.widget.layer.option.top',
+    overlay: 'schema.widget.layer.option.overlay',
+  });
+  assert.deepEqual(byKey['pet.layer'].optionKeys, {
+    overlay: 'schema.pet.layer.option.overlay',
+    top: 'schema.pet.layer.option.top',
+  });
+  assert.equal(byKey['pet.assets_dir'].placeholderKey, 'schema.pet.assets_dir.placeholder');
+  assert.equal(byKey['widget.icon_path'].placeholderKey, 'schema.widget.icon_path.placeholder');
+  assert.equal(byKey['main_window.width'].labelKey, 'schema.main_window.width.label');
+  assert.equal(byKey['widget.size'].noteKey, undefined);
 });
 
 test('数值字段的范围边界与类型校验', () => {
@@ -276,7 +356,13 @@ test('mergeSubmittedConfig 覆盖已知键、忽略未知键、补齐缺失键�
   assert.equal('unknown' in merged.config.widget, false);
   assert.equal('unknown' in merged.config.dsh, false);
   assert.equal('unknown_section' in merged.config, false);
-  assert.deepEqual(Object.keys(merged.config), ['dsh', 'main_window', 'widget', 'pet']);
+  assert.deepEqual(Object.keys(merged.config), [
+    'dsh',
+    'main_window',
+    'widget',
+    'pet',
+    'ui',
+  ]);
 
   const readonlyOk = mergeSubmittedConfig(base, {
     dsh: { retry_max_attempts: 5, retry_step_secs: 5 },
@@ -329,14 +415,85 @@ test('configFromDocument 从 TOML 文档提取已知字段并报告表结构错�
   assert.equal(extracted.config.dsh.home, '~/.dsh');
   assert.equal(extracted.config.widget.size, 64);
   assert.equal(extracted.config.main_window.width, 1100);
+  assert.equal(extracted.config.ui.language, 'zh-CN');
   assert.equal('custom' in extracted.config.dsh, false);
   assert.equal('extra' in extracted.config.widget, false);
   assert.equal('unknown' in extracted.config, false);
+
+  const withLanguage = configFromDocument({
+    ui: { language: 'en', futureKey: 'kept in document only' },
+  });
+  assert.deepEqual(withLanguage.errors, []);
+  assert.equal(withLanguage.config.ui.language, 'en');
+  assert.equal('futureKey' in withLanguage.config.ui, false);
 
   assert.deepEqual(configFromDocument({ dsh: 5 }).errors, [
     { field: 'dsh', message: '必须是表对象' },
   ]);
   assert.deepEqual(configFromDocument(null).errors, [
     { field: '', message: '配置文件顶层必须是表' },
+  ]);
+});
+
+test('ui.language 默认值、合法值与非法值校验（双语）', () => {
+  assert.equal(defaultConfig().ui.language, 'zh-CN');
+  assert.deepEqual(configFromDocument({}).config.ui, { language: 'zh-CN' });
+  assert.deepEqual(mergeSubmittedConfig(defaultConfig(), {}).config.ui, { language: 'zh-CN' });
+  assert.deepEqual(
+    mergeSubmittedConfig(
+      { ...defaultConfig(), ui: { language: 'en' } },
+      { widget: { size: 64 } },
+    ).config.ui,
+    { language: 'en' },
+  );
+  assert.deepEqual(
+    mergeSubmittedConfig(defaultConfig(), { ui: { language: 'auto' } }).config.ui,
+    { language: 'auto' },
+  );
+  assert.deepEqual(
+    mergeSubmittedConfig(defaultConfig(), { ui: { other: 'ignored' } }).config.ui,
+    { language: 'zh-CN' },
+  );
+
+  for (const language of ['zh-CN', 'en', 'auto']) {
+    assert.deepEqual(errorsFor('ui.language', language), [], language);
+  }
+  for (const invalid of ['fr', 'zh-cn', 'EN', '', 'english', 'auto ', 1]) {
+    const zhErrors = errorsFor('ui.language', invalid);
+    assert.deepEqual(zhErrors, [
+      { field: 'ui.language', message: '必须是 "zh-CN"、"en" 或 "auto"' },
+    ]);
+    const enErrors = errorsFor('ui.language', invalid, { locale: 'en' });
+    assert.deepEqual(enErrors, [
+      { field: 'ui.language', message: 'Must be "zh-CN", "en", or "auto"' },
+    ]);
+  }
+});
+
+test('校验错误与文档结构错误支持英文 locale', () => {
+  assert.deepEqual(validateConfig(withField('widget.size', 1), { locale: 'en' }), [
+    { field: 'widget.size', message: 'Must be between 8 and 256' },
+  ]);
+  assert.deepEqual(validateConfig(withField('widget.size', 52), { locale: 'en' }), []);
+  assert.deepEqual(validateConfig(withField('widget.size', '52'), { locale: 'en' }), [
+    { field: 'widget.size', message: 'Must be an integer' },
+  ]);
+  assert.deepEqual(validateConfig(null, { locale: 'en' }), [
+    { field: '', message: 'config must be an object' },
+  ]);
+  assert.deepEqual(
+    mergeSubmittedConfig(defaultConfig(), { widget: { size: 1 } }, { locale: 'en' }).errors,
+    [{ field: 'widget.size', message: 'Must be between 8 and 256' }],
+  );
+  assert.deepEqual(
+    configFromDocument(null, { locale: 'en' }).errors,
+    [{ field: '', message: 'Config file root must be a table' }],
+  );
+  assert.deepEqual(
+    configFromDocument({ dsh: 5 }, { locale: 'en' }).errors,
+    [{ field: 'dsh', message: 'Must be a table object' }],
+  );
+  assert.deepEqual(errorsFor('dsh.url', 'ftp://example.test', { locale: 'en' }), [
+    { field: 'dsh.url', message: 'Only http or https addresses are supported' },
   ]);
 });

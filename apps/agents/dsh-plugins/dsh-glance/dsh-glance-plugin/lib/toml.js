@@ -2,6 +2,8 @@
 // 不支持的语法（内联表、多行字符串、日期、数组表等）一律抛错，调用方据此安全失败，
 // 绝不把用户手写的文件写坏。
 
+import { LocalizedError } from './i18n.js';
+
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
 const NUMBER = /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
 const INTEGER = /^[+-]?\d+$/;
@@ -60,6 +62,100 @@ function isValueTerminator(character) {
   );
 }
 
+// TOML 解析底层英文诊断的唯一出处（仅作为外层本地化包装的 detail 参数）。
+function parserDiagnostic(code, params = {}) {
+  const line = params.line ?? 1;
+  const column = params.column ?? 1;
+  let detail;
+  switch (code) {
+    case 'unexpected_character':
+      detail = `unexpected character ${params.character} after value`;
+      break;
+    case 'array_of_tables':
+      detail = 'array of tables is not supported';
+      break;
+    case 'expected_table_header_close':
+      detail = 'expected "]" after table header';
+      break;
+    case 'duplicate_table':
+      detail = `duplicate table [${params.path}]`;
+      break;
+    case 'expected_key':
+      detail = 'expected a key';
+      break;
+    case 'expected_equals':
+      detail = 'expected "=" after key';
+      break;
+    case 'missing_value':
+      detail = 'missing value';
+      break;
+    case 'key_not_table':
+      detail = `key ${params.key} is not a table`;
+      break;
+    case 'duplicate_key':
+      detail = `duplicate key ${params.key}`;
+      break;
+    case 'multiline_string':
+      detail = 'multiline strings are not supported';
+      break;
+    case 'inline_table':
+      detail = 'inline tables are not supported';
+      break;
+    case 'unsupported_value_character':
+      detail = `unsupported value starting with ${params.character}`;
+      break;
+    case 'invalid_number':
+      detail = 'invalid number';
+      break;
+    case 'number_out_of_range':
+      detail = 'number is out of range';
+      break;
+    case 'integer_out_of_range':
+      detail = 'integer is out of supported range';
+      break;
+    case 'expected_basic_string':
+      detail = 'expected basic string';
+      break;
+    case 'unterminated_basic_string':
+      detail = 'unterminated basic string';
+      break;
+    case 'unterminated_escape':
+      detail = 'unterminated escape sequence';
+      break;
+    case 'unsupported_escape':
+      detail = `unsupported escape sequence \\${params.escape}`;
+      break;
+    case 'control_character':
+      detail = 'control character in string';
+      break;
+    case 'invalid_unicode_escape':
+      detail = 'invalid unicode escape';
+      break;
+    case 'invalid_unicode_codepoint':
+      detail = 'invalid unicode code point';
+      break;
+    case 'expected_literal_string':
+      detail = 'expected literal string';
+      break;
+    case 'unterminated_literal_string':
+      detail = 'unterminated literal string';
+      break;
+    case 'expected_array':
+      detail = 'expected array';
+      break;
+    case 'unterminated_array':
+      detail = 'unterminated array';
+      break;
+    case 'array_separator':
+      detail = 'expected "," or "]" in array';
+      break;
+    default:
+      detail = code;
+      break;
+  }
+  return `line ${line}, column ${column}: ${detail}`;
+}
+
 class TomlParser {
   constructor(text) {
     const withoutBom = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
@@ -75,11 +171,11 @@ class TomlParser {
     return this.text[this.pos + offset];
   }
 
-  fail(message) {
+  fail(code, params = {}) {
     const before = this.text.slice(0, this.pos);
     const line = before.split('\n').length;
     const column = this.pos - before.lastIndexOf('\n');
-    throw new Error(`line ${line}, column ${column}: ${message}`);
+    throw new Error(parserDiagnostic(code, { ...params, line, column }));
   }
 
   skipSpaces() {
@@ -111,7 +207,7 @@ class TomlParser {
     if (this.peek() === '#') this.skipComment();
     if (this.isEof()) return;
     if (this.peek() !== '\n') {
-      this.fail(`unexpected character ${JSON.stringify(this.peek())} after value`);
+      this.fail('unexpected_character', { character: JSON.stringify(this.peek()) });
     }
     this.pos += 1;
   }
@@ -125,15 +221,15 @@ class TomlParser {
       this.skipWhitespaceAndComments();
       if (this.isEof()) break;
       if (this.peek() === '[') {
-        if (this.peek(1) === '[') this.fail('array of tables is not supported');
+        if (this.peek(1) === '[') this.fail('array_of_tables');
         this.pos += 1;
         const path = this.parseKeyPath();
         this.skipSpaces();
-        if (this.peek() !== ']') this.fail('expected "]" after table header');
+        if (this.peek() !== ']') this.fail('expected_table_header_close');
         this.pos += 1;
         this.finishLine();
         const id = path.map(segment => JSON.stringify(segment)).join('.');
-        if (explicitTables.has(id)) this.fail(`duplicate table [${path.join('.')}]`);
+        if (explicitTables.has(id)) this.fail('duplicate_table', { path: path.join('.') });
         explicitTables.add(id);
         current = this.tableAt(root, path);
         continue;
@@ -162,23 +258,23 @@ class TomlParser {
 
   parseKeySegment() {
     const character = this.peek();
-    if (character === undefined || character === '\n') this.fail('expected a key');
+    if (character === undefined || character === '\n') this.fail('expected_key');
     if (character === '"') return this.parseBasicString();
     if (character === "'") return this.parseLiteralString();
     const start = this.pos;
     while (!this.isEof() && BARE_KEY.test(this.peek())) this.pos += 1;
-    if (this.pos === start) this.fail('expected a key');
+    if (this.pos === start) this.fail('expected_key');
     return this.text.slice(start, this.pos);
   }
 
   parseKeyValue(current) {
     const path = this.parseKeyPath();
     this.skipSpaces();
-    if (this.peek() !== '=') this.fail('expected "=" after key');
+    if (this.peek() !== '=') this.fail('expected_equals');
     this.pos += 1;
     this.skipSpaces();
     if (this.isEof() || this.peek() === '\n' || this.peek() === '#') {
-      this.fail('missing value');
+      this.fail('missing_value');
     }
     const value = this.parseValue();
     this.finishLine();
@@ -190,7 +286,7 @@ class TomlParser {
     for (const segment of path) {
       if (hasOwn(target, segment)) {
         target = target[segment];
-        if (!isTable(target)) this.fail(`key ${JSON.stringify(segment)} is not a table`);
+        if (!isTable(target)) this.fail('key_not_table', { key: JSON.stringify(segment) });
       } else {
         const table = {};
         defineKey(target, segment, table);
@@ -206,7 +302,7 @@ class TomlParser {
       const segment = path[index];
       if (hasOwn(target, segment)) {
         target = target[segment];
-        if (!isTable(target)) this.fail(`key ${JSON.stringify(segment)} is not a table`);
+        if (!isTable(target)) this.fail('key_not_table', { key: JSON.stringify(segment) });
       } else {
         const table = {};
         defineKey(target, segment, table);
@@ -214,7 +310,7 @@ class TomlParser {
       }
     }
     const last = path[path.length - 1];
-    if (hasOwn(target, last)) this.fail(`duplicate key ${JSON.stringify(last)}`);
+    if (hasOwn(target, last)) this.fail('duplicate_key', { key: JSON.stringify(last) });
     if (value instanceof FloatValue) {
       defineKey(target, last, value.value);
       floatMeta(target).add(last);
@@ -225,21 +321,21 @@ class TomlParser {
 
   parseValue() {
     const character = this.peek();
-    if (character === undefined || character === '\n') this.fail('missing value');
+    if (character === undefined || character === '\n') this.fail('missing_value');
     if (character === '"') {
       if (this.peek(1) === '"' && this.peek(2) === '"') {
-        this.fail('multiline strings are not supported');
+        this.fail('multiline_string');
       }
       return this.parseBasicString();
     }
     if (character === "'") {
       if (this.peek(1) === "'" && this.peek(2) === "'") {
-        this.fail('multiline strings are not supported');
+        this.fail('multiline_string');
       }
       return this.parseLiteralString();
     }
     if (character === '[') return this.parseArray();
-    if (character === '{') this.fail('inline tables are not supported');
+    if (character === '{') this.fail('inline_table');
     if (this.matchesWord('true')) {
       this.pos += 4;
       return true;
@@ -251,7 +347,7 @@ class TomlParser {
     if (character === '+' || character === '-' || (character >= '0' && character <= '9')) {
       return this.parseNumber();
     }
-    this.fail(`unsupported value starting with ${JSON.stringify(character)}`);
+    this.fail('unsupported_value_character', { character: JSON.stringify(character) });
   }
 
   matchesWord(word) {
@@ -261,27 +357,27 @@ class TomlParser {
 
   parseNumber() {
     const match = NUMBER.exec(this.text.slice(this.pos));
-    if (match === null) this.fail('invalid number');
+    if (match === null) this.fail('invalid_number');
     const token = match[0];
-    if (!isValueTerminator(this.text[this.pos + token.length])) this.fail('invalid number');
+    if (!isValueTerminator(this.text[this.pos + token.length])) this.fail('invalid_number');
     this.pos += token.length;
     const value = Number(token);
     if (token.includes('.') || token.includes('e') || token.includes('E')) {
-      if (!Number.isFinite(value)) this.fail('number is out of range');
+      if (!Number.isFinite(value)) this.fail('number_out_of_range');
       return new FloatValue(value);
     }
     if (!INTEGER.test(token) || !Number.isSafeInteger(value)) {
-      this.fail('integer is out of supported range');
+      this.fail('integer_out_of_range');
     }
     return value;
   }
 
   parseBasicString() {
-    if (this.peek() !== '"') this.fail('expected basic string');
+    if (this.peek() !== '"') this.fail('expected_basic_string');
     this.pos += 1;
     let result = '';
     for (;;) {
-      if (this.isEof() || this.peek() === '\n') this.fail('unterminated basic string');
+      if (this.isEof() || this.peek() === '\n') this.fail('unterminated_basic_string');
       const character = this.peek();
       if (character === '"') {
         this.pos += 1;
@@ -289,7 +385,7 @@ class TomlParser {
       }
       if (character === '\\') {
         this.pos += 1;
-        if (this.isEof()) this.fail('unterminated escape sequence');
+        if (this.isEof()) this.fail('unterminated_escape');
         const escape = this.peek();
         this.pos += 1;
         switch (escape) {
@@ -321,13 +417,13 @@ class TomlParser {
             result += this.readUnicodeEscape(8);
             break;
           default:
-            this.fail(`unsupported escape sequence \\${escape}`);
+            this.fail('unsupported_escape', { escape });
         }
         continue;
       }
       const code = character.codePointAt(0);
       if ((code < 0x20 && character !== '\t') || code === 0x7f) {
-        this.fail('control character in string');
+        this.fail('control_character');
       }
       result += character;
       this.pos += 1;
@@ -337,22 +433,22 @@ class TomlParser {
   readUnicodeEscape(length) {
     const hex = this.text.slice(this.pos, this.pos + length);
     if (hex.length !== length || !/^[0-9A-Fa-f]+$/.test(hex)) {
-      this.fail('invalid unicode escape');
+      this.fail('invalid_unicode_escape');
     }
     const codePoint = Number.parseInt(hex, 16);
     if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
-      this.fail('invalid unicode code point');
+      this.fail('invalid_unicode_codepoint');
     }
     this.pos += length;
     return String.fromCodePoint(codePoint);
   }
 
   parseLiteralString() {
-    if (this.peek() !== "'") this.fail('expected literal string');
+    if (this.peek() !== "'") this.fail('expected_literal_string');
     this.pos += 1;
     let result = '';
     for (;;) {
-      if (this.isEof() || this.peek() === '\n') this.fail('unterminated literal string');
+      if (this.isEof() || this.peek() === '\n') this.fail('unterminated_literal_string');
       const character = this.peek();
       if (character === "'") {
         this.pos += 1;
@@ -360,7 +456,7 @@ class TomlParser {
       }
       const code = character.charCodeAt(0);
       if ((code < 0x20 && character !== '\t') || code === 0x7f) {
-        this.fail('control character in string');
+        this.fail('control_character');
       }
       result += character;
       this.pos += 1;
@@ -368,12 +464,12 @@ class TomlParser {
   }
 
   parseArray() {
-    if (this.peek() !== '[') this.fail('expected array');
+    if (this.peek() !== '[') this.fail('expected_array');
     this.pos += 1;
     const values = [];
     for (;;) {
       this.skipWhitespaceAndComments();
-      if (this.isEof()) this.fail('unterminated array');
+      if (this.isEof()) this.fail('unterminated_array');
       if (this.peek() === ']') {
         this.pos += 1;
         return values;
@@ -395,13 +491,13 @@ class TomlParser {
         this.pos += 1;
         return values;
       }
-      this.fail('expected "," or "]" in array');
+      this.fail('array_separator');
     }
   }
 }
 
 export function parseToml(text) {
-  if (typeof text !== 'string') throw new TypeError('TOML 内容必须是字符串');
+  if (typeof text !== 'string') throw new LocalizedError('toml.content_must_be_string');
   return new TomlParser(text).parse();
 }
 
@@ -443,7 +539,7 @@ function quoteString(value) {
 }
 
 function formatKey(key) {
-  if (typeof key !== 'string') throw new Error('TOML 键必须是字符串');
+  if (typeof key !== 'string') throw new LocalizedError('toml.key_must_be_string');
   if (key.length > 0 && BARE_KEY.test(key)) return key;
   return quoteString(key);
 }
@@ -459,10 +555,10 @@ function formatValue(value, forceFloat) {
   if (typeof value === 'string') return quoteString(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error('TOML 不支持 NaN 或无穷大');
+    if (!Number.isFinite(value)) throw new LocalizedError('toml.non_finite_number');
     if (forceFloat) return formatFloat(value);
     if (Number.isInteger(value)) {
-      if (!Number.isSafeInteger(value)) throw new Error('整数超出可安全表示的范围');
+      if (!Number.isSafeInteger(value)) throw new LocalizedError('toml.integer_out_of_range');
       return String(value);
     }
     return formatFloat(value);
@@ -473,7 +569,9 @@ function formatValue(value, forceFloat) {
       .map((item, index) => formatValue(item, floats?.has(index) ?? false))
       .join(', ')}]`;
   }
-  throw new Error(`无法序列化的值类型：${value === null ? 'null' : typeof value}`);
+  throw new LocalizedError('toml.unsupported_value_type', {
+    type: value === null ? 'null' : typeof value,
+  });
 }
 
 function orderedKeys(keys, preferred) {
@@ -498,7 +596,7 @@ function orderedKeys(keys, preferred) {
  * 否则 Rust 的 f64 反序列化会把整数拒绝。
  */
 export function serializeToml(document, options = {}) {
-  if (!isTable(document)) throw new Error('TOML 文档顶层必须是表');
+  if (!isTable(document)) throw new LocalizedError('toml.document_root_table');
   const preferTables = options.preferTables ?? [];
   const preferKeys = options.preferKeys ?? {};
   const floatPaths = new Set(options.floatPaths ?? []);
