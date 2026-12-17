@@ -324,7 +324,7 @@ test('读取与 TOML 解析失败支持英文 locale 且保留底层 detail', as
   assert.match(zhRead.errors[0].message, /^无法读取配置文件：/);
   const enRead = await readConfigDocument(asDirectory, { locale: 'en' });
   assert.equal(enRead.ok, false);
-  assert.match(enRead.errors[0].message, /^Failed to read the config file: /);
+  assert.match(enRead.errors[0].message, /^Failed to read config file: /);
 });
 
 test('loadConfigFile 的错误消息支持英文 locale', async () => {
@@ -358,8 +358,8 @@ test('saveConfigFile 抛结构化 LocalizedError 且写盘失败支持双语', a
     error => {
       assert.ok(error instanceof LocalizedError);
       assert.equal(error.key, 'host.config.document_not_table');
-      assert.equal(error.message, '配置文件文档顶层必须是表');
-      assert.equal(error.format('en'), 'Config file document root must be a table');
+      assert.equal(error.message, '配置文件顶层必须是表');
+      assert.equal(error.format('en'), 'Config document root must be a table');
       return true;
     },
   );
@@ -373,7 +373,7 @@ test('saveConfigFile 抛结构化 LocalizedError 且写盘失败支持双语', a
       assert.ok(error instanceof LocalizedError);
       assert.equal(error.key, 'host.config.write_failed');
       assert.match(error.message, /^无法写入配置文件：/);
-      assert.match(error.format('en'), /^Failed to write the config file: /);
+      assert.match(error.format('en'), /^Failed to write config file: /);
       return true;
     },
   );

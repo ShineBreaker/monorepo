@@ -245,7 +245,7 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
     assert.equal(errorsFor('pet.selected', invalid).length, 1, String(invalid));
     assert.equal(errorsFor('pet.selected', invalid)[0].field, 'pet.selected');
   }
-  assert.match(errorsFor('pet.selected', 'a/b')[0].message, /不是合法的宠物 id/);
+  assert.match(errorsFor('pet.selected', 'a/b')[0].message, /不是有效的宠物 ID/);
   assert.deepEqual(errorsFor('pet.assets_dir', ''), []);
   assert.deepEqual(errorsFor('pet.assets_dir', '/tmp/dsh-pet-assets'), []);
   assert.deepEqual(errorsFor('pet.assets_dir', '~'), []);
@@ -487,13 +487,13 @@ test('校验错误与文档结构错误支持英文 locale', () => {
   );
   assert.deepEqual(
     configFromDocument(null, { locale: 'en' }).errors,
-    [{ field: '', message: 'Config file root must be a table' }],
+    [{ field: '', message: 'Config root must be a table' }],
   );
   assert.deepEqual(
     configFromDocument({ dsh: 5 }, { locale: 'en' }).errors,
     [{ field: 'dsh', message: 'Must be a table object' }],
   );
   assert.deepEqual(errorsFor('dsh.url', 'ftp://example.test', { locale: 'en' }), [
-    { field: 'dsh.url', message: 'Only http or https addresses are supported' },
+    { field: 'dsh.url', message: 'Only http and https URLs are supported' },
   ]);
 });

@@ -27,9 +27,9 @@ test('设置页桌宠分组包含 dsh-pet 署名、仓库地址与素材许可�
   const zh = messagesFor('zh-CN');
   assert.equal(zh['ui.attribution.prefix'], '桌宠形象与动画素材来自 dsh-pet v0.4.14（');
   for (const needle of [
-    '仅在运行时读取用户本机已安装的 dsh-pet 素材',
-    '本页面下载到 dsh-glance 数据目录的素材',
-    '素材未随本程序分发',
+    '不分发素材',
+    '仅在运行时读取本机已安装的 dsh-pet 素材',
+    '在本页下载到 dsh-glance 数据目录的素材',
   ]) {
     assert.ok(zh['ui.attribution.suffix'].includes(needle), `中文署名缺少：${needle}`);
   }
@@ -39,7 +39,7 @@ test('设置页桌宠分组包含 dsh-pet 署名、仓库地址与素材许可�
   for (const needle of [
     'MIT',
     'CC BY-NC-SA 4.0',
-    'installed locally at runtime',
+    'locally installed',
     'downloaded to the dsh-glance data directory',
     'not distributed with this program',
   ]) {

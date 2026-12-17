@@ -14,12 +14,12 @@
   "wt.tray.menu_open_main": "Open main window",
   "wt.tray.menu_quick_prompt": "Quick prompt",
   "wt.tray.menu_quit": "Quit dsh-glance",
-  "wt.tray.menu_reconnect": "Reconnect now",
+  "wt.tray.menu_reconnect": "Reconnect",
   "wt.tray.title": "dsh-glance",
   "wt.tray.tooltip_description": "DSH desktop companion",
   "wt.widget.menu_open_main": "Open main window",
   "wt.widget.menu_quit": "Quit",
-  "wt.widget.menu_reconnect": "Reconnect now",
-  "wt.widget.menu_reset": "Reset to bottom-right corner",
+  "wt.widget.menu_reconnect": "Reconnect",
+  "wt.widget.menu_reset": "Reset to bottom-right",
   "wt.widget.window_title": "dsh-glance"
 }

@@ -910,12 +910,10 @@ mod tests {
             .install_argument(PluginId::Glance)
             .expect_err("no local bundle is configured");
         assert_eq!(error.key, "mw.plugin.glance_dir_missing");
-        assert!(error
-            .render(Locale::ZhCn)
-            .contains("找不到 dsh-glance 的插件目录"));
+        assert!(error.render(Locale::ZhCn).contains("找不到插件目录"));
         assert!(error
             .render(Locale::En)
-            .contains("Cannot find the dsh-glance plugin directory"));
+            .contains("Cannot find the plugin directory"));
         let pet = without_bundle
             .install_argument(PluginId::Pet)
             .expect_err("pet assets are downloaded directly");
@@ -1035,10 +1033,7 @@ mod tests {
         let zh = detail.render(Locale::ZhCn);
         assert!(zh.contains("清理失败（退出码 7）：boom"), "{zh}");
         let en = detail.render(Locale::En);
-        assert!(
-            en.contains("The cleanup failed (exit code 7): boom"),
-            "{en}"
-        );
+        assert!(en.contains("cleanup failed (exit code 7): boom"), "{en}");
     }
 
     #[test]

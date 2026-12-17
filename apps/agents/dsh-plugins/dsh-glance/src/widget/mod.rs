@@ -709,7 +709,7 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.tray.menu_reconnect"),
-            "Reconnect now"
+            "Reconnect"
         );
         assert_eq!(i18n::t_in(Locale::ZhCn, "wt.tray.title"), "dsh-glance");
         assert_eq!(i18n::t_in(Locale::En, "wt.tray.title"), "dsh-glance");
@@ -737,7 +737,7 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.widget.menu_reconnect"),
-            "Reconnect now"
+            "Reconnect"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.widget.menu_reset"),
@@ -745,7 +745,7 @@ mod tests {
         );
         assert_eq!(
             i18n::t_in(Locale::En, "wt.widget.menu_reset"),
-            "Reset to bottom-right corner"
+            "Reset to bottom-right"
         );
         assert_eq!(
             i18n::t_in(Locale::ZhCn, "wt.widget.window_title"),

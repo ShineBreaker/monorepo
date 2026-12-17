@@ -286,7 +286,7 @@ test('TOML 序列化/类型守卫使用 LocalizedError 且支持双语', () => {
       run: () => serializeToml({ bad: () => 1 }),
       key: 'toml.unsupported_value_type',
       zh: '无法序列化的值类型：function',
-      en: 'Unsupported value type for serialization: function',
+      en: 'Unsupported value type: function',
     },
   ];
   for (const item of cases) {
@@ -303,7 +303,7 @@ test('TOML 序列化/类型守卫使用 LocalizedError 且支持双语', () => {
     error => {
       assert.equal(error.key, 'toml.unsupported_value_type');
       assert.equal(error.message, '无法序列化的值类型：null');
-      assert.equal(error.format('en'), 'Unsupported value type for serialization: null');
+      assert.equal(error.format('en'), 'Unsupported value type: null');
       return true;
     },
   );

@@ -1,0 +1,49 @@
+# Native Desktop Pet
+
+When `pet.enabled = true` and valid pet assets are available, `dsh-glance` automatically upgrades its floating badge into a native GTK4 + GStreamer desktop pet—no Electron, no browser overlay, and full interaction parity with the companion badge.
+
+## Asset Sources & Discovery
+
+`dsh-glance` does **not** bundle or redistribute any pet artwork. At runtime, it locates assets in the following order:
+
+1. **Explicit path (`pet.assets_dir`)**: If non-empty (must be absolute or start with `~`), reads only that directory. If invalid, falls back to the floating badge without searching further.
+2. **Managed assets (`${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`)**: Downloaded directly from npm (`dsh-pet@0.4.14` via jsDelivr) from the onboarding wizard or DSH Settings. Reads only the package's `config.jsonc` and `webm/` without applying legacy `dsh-pet` web-plugin `display` overrides.
+3. **Existing `dsh-pet` installations**: Falls back to `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets`, `desktop/...`, and sorted `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`.
+
+### User Data Root & Pet Packs
+
+- **User data root**: `DSH_PET_DATA_DIR` if set, otherwise `$DSH_HOME/dsh-pet`.
+- **Main animation overrides**: `$DSH_HOME/dsh-pet/main-animation/webm/<name>.webm` takes priority over packaged `webm/`.
+- **Pet packs**: `$DSH_HOME/dsh-pet/pet/<prefix>-config.json(c)` with flat per-pack animations under `$DSH_HOME/dsh-pet/pet/<prefix>-animation/<name>.webm` (no `webm/` subdirectory, and missing pack animations do not fall back to main pet assets).
+
+If you previously installed the `dsh-pet` web plugin, you can either keep it (only `display` values `desktop` and `both` appear on the desktop) or uninstall it and download standalone assets inside `dsh-glance` so you don't see a second pet inside the web UI.
+
+## Playback & Wayland Window Model
+
+- **Decoding**: GStreamer pipeline decoding VP9-alpha WebM videos (`vp9alphadecodebin`) into native GTK paintables.
+- **Input shaping**: A transparent `gtk4-layer-shell` window spans the primary output while `wl_surface.set_input_region` restricts pointer hits strictly to the pet's bounding box and clickable speech bubble—everything around the pet passes clicks straight through to windows underneath.
+- **Interactions**:
+  - **Short click**: Toggles the Quick Prompt panel while playing click response animations and squash/stretch feedback (or wakes a sleeping pet first).
+  - **Hold & drag**: Exceeding `widget.long_press_ms` (default 280 ms) switches into drag/throw/sling physics with screen-edge collisions and persisted coordinates under `[pet.positions.<id>]`.
+  - **Right-click menu**: Open main window, Quick prompt, Reconnect, Actions, Sleep/Wake, Reset position, Reload config, About, and Quit.
+- **Work status & speech bubbles**: Tracks DSH session activity across six states (*thinking / working / result / awaiting / success / error*) via `session/observeEvent` on DSH 0.3.0+ (falling back cleanly to four states on older DSH). Clicking a work-status bubble jumps straight to that session.
+
+## Measured Resource Footprint
+
+Measured on debug builds under software Vulkan rendering (`lavapipe`); hardware-accelerated compositors typically use less CPU:
+- **Floating badge fallback**: ~20–40 MB RSS.
+- **Single pet (playing idle loop)**: ~105.6 MB RSS, ~9–11.5% of one CPU core (~5–6% pure decoding; ~1% when paused).
+- **Two pet instances**: ~174–228 MB RSS, ~19–21% of one CPU core.
+- **Frozen / hidden**: < 1% of one CPU core when no frames are rendered.
+
+## Current Capabilities & Out-of-Scope Features
+
+**Included**: VP9-alpha playback, `config.jsonc` / user `main-config.jsonc` / pet pack support, multi-instance & `display` filtering, `pet.selected`, chained random idle/move animations, click reactions, sleep mode, autonomous walking, drag/throw/sling/collision physics, context menu, per-pet position persistence, DSH work-status bubbles, local `say`/`whisper` bubbles, attribution dialog, and Guix packaging.
+
+**Not included**: Name tooltips (`nameTooltipEnabled`), click sound effects (`clickSoundEnabled`), LLM-generated chatter, TTS/ASR, balance/weather/todo/note/meme UIs, mini-games, Electron/HTTP bridges, and multi-monitor spanning. (`eventsRefreshSec` is parsed for compatibility without scheduling periodic jobs.)
+
+## License & Attribution
+
+`dsh-glance` source code is licensed under [MIT](../LICENSE).
+
+Pet artwork and animations are sourced from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14 (code licensed under MIT; **assets treated as CC BY-NC-SA 4.0** — attribution, non-commercial, share-alike). `dsh-glance` neither bundles nor distributes any `dsh-pet` assets; they are loaded exclusively at runtime from your local installation or user-initiated downloads. Attribution is also displayed in the pet's **About** dialog and DSH Settings.

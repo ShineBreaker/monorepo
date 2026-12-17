@@ -102,11 +102,11 @@ test('t 插值、回退、缺参原样与嵌套 LocalizedError 渲染', () => {
   assert.equal(nested.message, '无法读取配置文件：下载 x.webm 失败（HTTP 404）');
   assert.equal(
     nested.format('en'),
-    'Failed to read the config file: Failed to download x.webm (HTTP 404)',
+    'Failed to read config file: Failed to download x.webm (HTTP 404)',
   );
   assert.equal(
     t('en', 'host.config.read_failed', { error: { key: 'host.download.idle_missing' } }),
-    'Failed to read the config file: Downloaded config.jsonc is missing animations.idle',
+    'Failed to read config file: Downloaded config.jsonc is missing animations.idle',
   );
 
   const error = new LocalizedError('validation.ui_language');

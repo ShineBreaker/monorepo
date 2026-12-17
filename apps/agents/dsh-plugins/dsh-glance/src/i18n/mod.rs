@@ -320,63 +320,59 @@ mod tests {
         let expected = [
             (
                 "core.cli.eval_denied",
-                "拒绝：仅在 DSH_GLANCE_DEBUG 含 eval 时可用，例如 DSH_GLANCE_DEBUG=1,eval",
-                "Refused: only available when DSH_GLANCE_DEBUG includes eval, for example DSH_GLANCE_DEBUG=1,eval",
+                "已拒绝：需设置 DSH_GLANCE_DEBUG 包含 eval（例如 DSH_GLANCE_DEBUG=1,eval）",
+                "Refused: requires DSH_GLANCE_DEBUG to include eval (e.g. DSH_GLANCE_DEBUG=1,eval)",
             ),
             (
                 "core.cli.eval_failed",
-                "页面没有回答：{error}",
-                "The page did not answer: {error}",
+                "页面未响应：{error}",
+                "Page did not respond: {error}",
             ),
             (
                 "core.cli.eval_missing_script",
-                "--eval 需要一段脚本",
+                "--eval 缺少脚本参数",
                 "--eval requires a script",
             ),
             (
                 "core.cli.invalid_utf8",
-                "命令行参数不是合法的 UTF-8",
-                "Command-line arguments are not valid UTF-8",
+                "命令行参数不是有效的 UTF-8",
+                "Arguments are not valid UTF-8",
             ),
             (
                 "core.cli.no_main_window",
-                "主窗口还没有创建",
-                "The main window has not been created yet",
+                "主窗口尚未创建",
+                "Main window is not open yet",
             ),
             (
                 "core.cli.open_session_missing_id",
-                "--open-session 需要一个会话 id",
-                "--open-session requires a session id",
+                "--open-session 缺少会话 ID",
+                "--open-session requires a session ID",
             ),
             (
                 "core.cli.unknown_argument",
                 "无法识别的参数：{other}",
-                "Unrecognized argument: {other}",
+                "Unknown argument: {other}",
             ),
             (
                 "core.hint.pet_text",
-                "左键短按：快捷输入 · 长按拖动 · 右键菜单",
-                "Left click: quick prompt · Long press: drag · Right click: menu",
+                "短按：快捷输入 · 长按：拖动 · 右键：菜单",
+                "Click: quick prompt · Hold: drag · Right-click: menu",
             ),
             (
                 "core.hint.widget_status",
-                "短按输入·长按拖动·右键菜单",
-                "Short press: type · Long press: drag · Right click: menu",
+                "短按输入 · 长按拖动 · 右键菜单",
+                "Click: quick prompt · Hold: drag · Right-click: menu",
             ),
-            (
-                "core.hint.widget_title",
-                "悬浮窗用法",
-                "Floating badge tips",
-            ),
+            ("core.hint.widget_title", "操作提示", "Quick tips"),
             (
                 "core.prompt.bridge_closed",
-                "连接桥已关闭",
-                "The connection bridge has been closed.",
+                "连接已断开",
+                "Connection closed.",
             ),
             (
                 "core.prompt.bridge_not_started",
-                "连接桥尚未启动，请稍后再试",
-                "The connection bridge has not started yet. Please try again later.",
+                "尚未连接，请稍后再试",
+                "Not connected yet. Please try again in a moment.",
             ),
         ];
         for (key, zh, en) in expected {
@@ -422,7 +418,7 @@ mod tests {
                 "core.cli.unknown_argument",
                 &[("other", "--nope")]
             ),
-            "Unrecognized argument: --nope"
+            "Unknown argument: --nope"
         );
         assert_eq!(
             t_args_in(Locale::ZhCn, "core.cli.unknown_argument", &[]),
@@ -430,7 +426,7 @@ mod tests {
         );
         assert_eq!(
             t_args_in(Locale::En, "core.cli.eval_failed", &[("error", "boom")]),
-            "The page did not answer: boom"
+            "Page did not respond: boom"
         );
         assert_eq!(t_in(Locale::En, "core.missing"), "core.missing");
         assert_eq!(
@@ -443,7 +439,7 @@ mod tests {
             Locale::ZhCn,
             "unit tests must not call set_active and leave the default untouched"
         );
-        assert_eq!(t("core.cli.no_main_window"), "主窗口还没有创建");
+        assert_eq!(t("core.cli.no_main_window"), "主窗口尚未创建");
         assert_eq!(
             t_args("core.cli.unknown_argument", &[("other", "value")]),
             "无法识别的参数：value"

@@ -1023,13 +1023,13 @@ mod tests {
         }
         assert_eq!(
             AuthError::NotFound(path).localize().render(Locale::ZhCn),
-            "找不到 DSH 凭据文件：/tmp/dsh-glance/session"
+            "找不到凭据文件：/tmp/dsh-glance/session"
         );
         assert_eq!(
             AuthError::NotFound(PathBuf::from("/tmp/dsh-glance/session"))
                 .localize()
                 .render(Locale::En),
-            "DSH credential file is missing: /tmp/dsh-glance/session"
+            "Credential file not found: /tmp/dsh-glance/session"
         );
     }
 

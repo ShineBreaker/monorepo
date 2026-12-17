@@ -2697,7 +2697,7 @@ mod tests {
         assert_eq!(http.localize().key, "mw.connect.protocol_unknown");
         assert_eq!(
             http.localize().render(Locale::ZhCn),
-            "DSH 返回了无法识别的内容：HTTP 500：boom"
+            "DSH 返回了无法识别的响应：HTTP 500：boom"
         );
         assert_eq!(
             http.localize().render(Locale::En),
@@ -2721,7 +2721,7 @@ mod tests {
         assert_eq!(credentials.localize().key, "mw.auth.invalid_url");
         assert_eq!(
             credentials.localize().render(Locale::En),
-            "DSH launch URL must be an HTTP(S) URL with one non-empty token parameter"
+            "Launch URL must be an HTTP(S) URL with a non-empty token parameter"
         );
 
         let diagnostic = ConnectError::Diagnostic("mux diagnostic".to_owned());
@@ -4134,7 +4134,7 @@ mod tests {
                 assert_eq!(error.render(crate::i18n::Locale::ZhCn), "尚未连接 dsh web");
                 assert_eq!(
                     error.render(crate::i18n::Locale::En),
-                    "Not connected to dsh web yet"
+                    "Not connected to dsh web"
                 );
             }
             other => panic!("expected a prompt failure, got {other:?}"),

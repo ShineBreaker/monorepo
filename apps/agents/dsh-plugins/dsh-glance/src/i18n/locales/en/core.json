@@ -1,14 +1,14 @@
 {
-  "core.cli.eval_denied": "Refused: only available when DSH_GLANCE_DEBUG includes eval, for example DSH_GLANCE_DEBUG=1,eval",
-  "core.cli.eval_failed": "The page did not answer: {error}",
+  "core.cli.eval_denied": "Refused: requires DSH_GLANCE_DEBUG to include eval (e.g. DSH_GLANCE_DEBUG=1,eval)",
+  "core.cli.eval_failed": "Page did not respond: {error}",
   "core.cli.eval_missing_script": "--eval requires a script",
-  "core.cli.invalid_utf8": "Command-line arguments are not valid UTF-8",
-  "core.cli.no_main_window": "The main window has not been created yet",
-  "core.cli.open_session_missing_id": "--open-session requires a session id",
-  "core.cli.unknown_argument": "Unrecognized argument: {other}",
-  "core.hint.pet_text": "Left click: quick prompt · Long press: drag · Right click: menu",
-  "core.hint.widget_status": "Short press: type · Long press: drag · Right click: menu",
-  "core.hint.widget_title": "Floating badge tips",
-  "core.prompt.bridge_closed": "The connection bridge has been closed.",
-  "core.prompt.bridge_not_started": "The connection bridge has not started yet. Please try again later."
+  "core.cli.invalid_utf8": "Arguments are not valid UTF-8",
+  "core.cli.no_main_window": "Main window is not open yet",
+  "core.cli.open_session_missing_id": "--open-session requires a session ID",
+  "core.cli.unknown_argument": "Unknown argument: {other}",
+  "core.hint.pet_text": "Click: quick prompt · Hold: drag · Right-click: menu",
+  "core.hint.widget_status": "Click: quick prompt · Hold: drag · Right-click: menu",
+  "core.hint.widget_title": "Quick tips",
+  "core.prompt.bridge_closed": "Connection closed.",
+  "core.prompt.bridge_not_started": "Not connected yet. Please try again in a moment."
 }

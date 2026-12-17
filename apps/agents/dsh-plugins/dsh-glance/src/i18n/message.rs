@@ -109,8 +109,8 @@ mod tests {
     #[test]
     fn render_localizes_text_and_nested_messages() {
         let message = LocalizedMessage::new("core.cli.eval_failed").text("error", "boom");
-        assert_eq!(message.render(Locale::ZhCn), "页面没有回答：boom");
-        assert_eq!(message.render(Locale::En), "The page did not answer: boom");
+        assert_eq!(message.render(Locale::ZhCn), "页面未响应：boom");
+        assert_eq!(message.render(Locale::En), "Page did not respond: boom");
 
         let nested = LocalizedMessage::new("core.cli.eval_failed").message(
             "error",
@@ -118,11 +118,11 @@ mod tests {
         );
         assert_eq!(
             nested.render(Locale::ZhCn),
-            "页面没有回答：无法识别的参数：--nope"
+            "页面未响应：无法识别的参数：--nope"
         );
         assert_eq!(
             nested.render(Locale::En),
-            "The page did not answer: Unrecognized argument: --nope"
+            "Page did not respond: Unknown argument: --nope"
         );
     }
 
@@ -130,10 +130,7 @@ mod tests {
     fn missing_arguments_and_keys_stay_visible() {
         let missing_arg = LocalizedMessage::new("core.cli.unknown_argument");
         assert_eq!(missing_arg.render(Locale::ZhCn), "无法识别的参数：{other}");
-        assert_eq!(
-            missing_arg.render(Locale::En),
-            "Unrecognized argument: {other}"
-        );
+        assert_eq!(missing_arg.render(Locale::En), "Unknown argument: {other}");
         let missing_key = LocalizedMessage::new("core.missing.key");
         assert_eq!(missing_key.render(Locale::En), "core.missing.key");
     }

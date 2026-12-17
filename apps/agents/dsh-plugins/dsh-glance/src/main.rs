@@ -1049,20 +1049,20 @@ mod tests {
     fn command_line_errors_are_localized_in_both_languages() {
         let unknown = parse(&["--bogus"]).expect_err("unknown argument rejected");
         assert_eq!(unknown.render(Locale::ZhCn), "无法识别的参数：--bogus");
-        assert_eq!(unknown.render(Locale::En), "Unrecognized argument: --bogus");
+        assert_eq!(unknown.render(Locale::En), "Unknown argument: --bogus");
 
         let missing_session = parse(&["--open-session"]).expect_err("missing session id");
         assert_eq!(
             missing_session.render(Locale::ZhCn),
-            "--open-session 需要一个会话 id"
+            "--open-session 缺少会话 ID"
         );
         assert_eq!(
             missing_session.render(Locale::En),
-            "--open-session requires a session id"
+            "--open-session requires a session ID"
         );
 
         let missing_script = parse(&["--eval"]).expect_err("missing eval script");
-        assert_eq!(missing_script.render(Locale::ZhCn), "--eval 需要一段脚本");
+        assert_eq!(missing_script.render(Locale::ZhCn), "--eval 缺少脚本参数");
         assert_eq!(
             missing_script.render(Locale::En),
             "--eval requires a script"
@@ -1073,11 +1073,8 @@ mod tests {
             use std::os::unix::ffi::OsStringExt;
             let invalid = OsString::from_vec(vec![0xff, 0xfe]);
             let error = parse_command_line([invalid]).expect_err("invalid UTF-8 rejected");
-            assert_eq!(error.render(Locale::ZhCn), "命令行参数不是合法的 UTF-8");
-            assert_eq!(
-                error.render(Locale::En),
-                "Command-line arguments are not valid UTF-8"
-            );
+            assert_eq!(error.render(Locale::ZhCn), "命令行参数不是有效的 UTF-8");
+            assert_eq!(error.render(Locale::En), "Arguments are not valid UTF-8");
         }
     }
 
@@ -1105,7 +1102,7 @@ mod tests {
             parse(&["--open-session"])
                 .expect_err("missing session id")
                 .render(i18n::resolve_process_locale(&env_english, no_config.path())),
-            "--open-session requires a session id"
+            "--open-session requires a session ID"
         );
 
         let configured_english = TempConfig::new(Some("[ui]\nlanguage = \"en\"\n"));

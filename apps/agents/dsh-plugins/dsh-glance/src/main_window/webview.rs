@@ -315,24 +315,18 @@ mod tests {
     fn page_errors_localize_and_render_in_both_languages() {
         let rejected = PageError::Localized(LocalizedMessage::new("mw.webview.cookie_rejected"));
         assert_eq!(rejected.localize().key, "mw.webview.cookie_rejected");
-        assert_eq!(
-            rejected.render(Locale::ZhCn),
-            "Cookie 存储拒绝了已保存的 DSH 会话 cookie"
-        );
+        assert_eq!(rejected.render(Locale::ZhCn), "无法写入已保存的会话凭据");
         assert_eq!(
             rejected.render(Locale::En),
-            "The cookie store rejected the saved DSH session cookie"
+            "The cookie store rejected the saved session cookie"
         );
 
         let timeout = PageError::Localized(LocalizedMessage::new("mw.webview.page_timeout"));
-        assert_eq!(timeout.render(Locale::ZhCn), "页面没有及时响应");
-        assert_eq!(
-            timeout.render(Locale::En),
-            "The page did not answer in time"
-        );
+        assert_eq!(timeout.render(Locale::ZhCn), "页面响应超时");
+        assert_eq!(timeout.render(Locale::En), "The page timed out");
 
         let no_webview = PageError::Localized(LocalizedMessage::new("mw.webview.no_webview"));
-        assert_eq!(no_webview.render(Locale::ZhCn), "主窗口还没有 WebView");
+        assert_eq!(no_webview.render(Locale::ZhCn), "主窗口尚未加载 WebView");
         assert_eq!(
             no_webview.render(Locale::En),
             "The main window has no WebView yet"

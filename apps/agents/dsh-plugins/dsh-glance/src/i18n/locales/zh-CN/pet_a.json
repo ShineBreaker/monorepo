@@ -1,5 +1,5 @@
 {
-  "pa.about.attribution": "桌宠形象与动画素材来自 dsh-pet v{version}（{url}）：dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）。本程序仅在运行时读取用户本机已安装的 dsh-pet 素材，以及用户通过设置页下载到 dsh-glance 数据目录的素材；素材未随本程序分发。",
+  "pa.about.attribution": "桌宠形象与动画素材来自 dsh-pet v{version}（{url}）：代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权。本程序不分发素材，仅在运行时读取本机已安装的 dsh-pet 素材或用户通过设置下载的素材。",
   "pa.about.title": "关于 dsh-pet",
   "pa.menu.about": "关于",
   "pa.menu.anim": "动作",
@@ -8,7 +8,7 @@
   "pa.menu.display.both": "两者",
   "pa.menu.display.desktop": "仅桌面",
   "pa.menu.display.hint_key": "{key} 键",
-  "pa.menu.display.none": "都不",
+  "pa.menu.display.none": "隐藏",
   "pa.menu.display.web": "仅网页",
   "pa.menu.event.balance": "余额档位",
   "pa.menu.event.whisper": "碎碎念",

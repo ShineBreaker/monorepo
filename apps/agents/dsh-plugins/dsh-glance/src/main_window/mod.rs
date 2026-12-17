@@ -1012,11 +1012,11 @@ mod tests {
         let message = LocalizedMessage::new("mw.connect.unreachable");
         assert_eq!(
             message.render(Locale::ZhCn),
-            "dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的"
+            "无法连接到 dsh web，请确认服务正在运行且地址有效"
         );
         assert_eq!(
             message.render(Locale::En),
-            "dsh web did not respond: make sure it is running and the address in the startup line is current."
+            "Cannot reach dsh web. Make sure it is running and the URL is current."
         );
         let failed = BridgeSnapshot::Failed(message);
         let debug = format!("{failed:?}");
@@ -1025,7 +1025,7 @@ mod tests {
             "the tuple variant and quotes keep the old shape: {debug}"
         );
         assert!(
-            debug.contains("dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的"),
+            debug.contains("无法连接到 dsh web，请确认服务正在运行且地址有效"),
             "{debug}"
         );
         assert!(!debug.contains("mw.connect.unreachable"), "{debug}");

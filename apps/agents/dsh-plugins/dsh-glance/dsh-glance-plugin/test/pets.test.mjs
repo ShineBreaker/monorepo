@@ -117,7 +117,7 @@ test('resolveManagedAssetsDirectory 遵循 XDG_DATA_HOME / HOME/.local/share 规
   assert.equal(failed.message, messagesFor('zh-CN')['host.pets.no_data_dir']);
   assert.equal(
     failed.message,
-    '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录',
+    '未设置有效的 XDG_DATA_HOME 或 HOME，无法定位素材目录',
   );
 });
 

@@ -269,10 +269,10 @@ test('下载错误为 LocalizedError，默认 zh-CN 且支持英文 locale', asy
       error => {
         assert.ok(error instanceof LocalizedError);
         assert.equal(error.key, 'host.download.idle_file_missing');
-        assert.equal(error.message, '下载到的素材缺少待机动画 不存在.webm');
+        assert.equal(error.message, '下载的素材缺少待机动画 不存在.webm');
         assert.equal(
           error.format('en'),
-          'Downloaded assets are missing the idle animation 不存在.webm',
+          'Downloaded assets are missing idle animation 不存在.webm',
         );
         return true;
       },
@@ -290,7 +290,7 @@ test('下载错误为 LocalizedError，默认 zh-CN 且支持英文 locale', asy
       error => {
         assert.equal(error.key, 'host.download.index_failed');
         assert.equal(error.format('zh-CN'), '获取素材列表失败（HTTP 502）');
-        assert.equal(error.format('en'), 'Failed to fetch the asset list (HTTP 502)');
+        assert.equal(error.format('en'), 'Failed to fetch asset list (HTTP 502)');
         return true;
       },
     );
@@ -310,7 +310,7 @@ test('下载错误为 LocalizedError，默认 zh-CN 且支持英文 locale', asy
         }),
       error => {
         assert.equal(error.key, 'host.download.config_entry_missing');
-        assert.equal(error.format('en'), 'The asset list does not include config.jsonc');
+        assert.equal(error.format('en'), 'Asset list is missing config.jsonc');
         return true;
       },
     );
@@ -322,8 +322,8 @@ test('下载错误为 LocalizedError，默认 zh-CN 且支持英文 locale', asy
       error => {
         assert.ok(error instanceof LocalizedError);
         assert.equal(error.key, 'host.pets.no_data_dir');
-        assert.equal(error.message, '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录');
-        assert.match(error.format('en'), /^No usable absolute XDG_DATA_HOME or HOME is set/);
+        assert.equal(error.message, '未设置有效的 XDG_DATA_HOME 或 HOME，无法定位素材目录');
+        assert.match(error.format('en'), /^No usable XDG_DATA_HOME or HOME set/);
         return true;
       },
     );
@@ -357,7 +357,7 @@ test('素材管理器保存结构化错误并按 snapshot(locale) 渲染', async
   assert.equal(final.error, '获取素材列表失败（HTTP 500）');
   const english = await manager.snapshot('en');
   assert.equal(english.status, 'error');
-  assert.equal(english.error, 'Failed to fetch the asset list (HTTP 500)');
+  assert.equal(english.error, 'Failed to fetch asset list (HTTP 500)');
   assert.equal(english.directory, join(base, 'dsh-glance', 'pet-assets'));
   assert.equal(english.ready, false);
 
