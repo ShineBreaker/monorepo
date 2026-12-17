@@ -1,7 +1,9 @@
 set shell := ["bash", "-cu"]
 
 guix_environment := env_var_or_default("GUIX_ENVIRONMENT", "")
-guix := if guix_environment == "" { "guix shell -m manifest.scm --" } else { "" }
+# 只在人机都有 Guix 时自动包一层 shell；普通发行版、CI 与容器里直接使用系统工具链。
+guix_bin := if guix_environment == "" { if env_var_or_default("DSH_GLANCE_NO_GUIX", "0") != "1" { shell("sh", "-c", "command -v guix || true") } else { "" } } else { "" }
+guix := if guix_environment == "" { if guix_bin != "" { "guix shell -m manifest.scm --" } else { "" } } else { "" }
 cargo_cmd := "sh -c 'RUSTC=\"$(command -v rustc)\" RUSTDOC=\"$(command -v rustdoc)\" cargo \"$@\"' --"
 debug_flags := env_var_or_default("DSH_GLANCE_DEBUG", "1")
 log_level := env_var_or_default("RUST_LOG", "debug")
@@ -23,7 +25,7 @@ env-probe:
     {{guix}} sh -c 'printf "clippy-driver "; command -v clippy-driver; clippy-driver -Vv'
     {{guix}} sh -c 'printf "gtk4 "; pkg-config --modversion gtk4'
     {{guix}} sh -c 'printf "webkitgtk-6.0 "; pkg-config --modversion webkitgtk-6.0'
-    {{guix}} sh -c 'printf "gtk4-layer-shell "; guix show gtk4-layer-shell | sed -n "s/^version: //p" | head -n 1'
+    {{guix}} sh -c 'printf "gtk4-layer-shell "; pkg-config --modversion gtk4-layer-shell-0'
 
 # 运行 cargo check
 [group('code')]
@@ -88,6 +90,12 @@ app-run-release *ARGS:
     {{guix}} {{cargo_cmd}} build --release
     RUST_LOG=info target/release/dsh-glance {{ARGS}}
 
+# 运行插件契约测试与 i18n 自检
+[group('test')]
+test-plugin:
+    node --test dsh-glance-plugin/test/*.test.mjs
+    node scripts/check-i18n.mjs --self-test
+
 # 真机测试（niri + grim + 已登录 dsh web；普通终端执行）
 [group('test')]
 test-live *FILTER="live_": outside-guix
@@ -113,6 +121,36 @@ pkg-build:
 [group('pkg')]
 pkg-install:
     guix package -f guix.scm
+
+# 用当前 release 二进制打 .deb（需 Ubuntu/Debian 打包工具）
+[group('pkg')]
+pkg-deb:
+    bash packaging/build-deb.sh
+
+# 用当前 release 二进制打 .rpm（需 rpm-build）
+[group('pkg')]
+pkg-rpm:
+    bash packaging/build-rpm.sh
+
+# 用当前 release 二进制打 AppImage（需 Ubuntu 26.04 运行库与 appimagetool）
+[group('pkg')]
+pkg-appimage:
+    bash packaging/build-appimage.sh
+
+# 校验版本号、tag 与 CHANGELOG 一致性（可传 --tag vX.Y.Z）
+[group('release')]
+release-check *ARGS:
+    node scripts/release.mjs check {{ARGS}}
+
+# 生成指定 tag 的 release notes
+[group('release')]
+release-notes TAG:
+    node scripts/release.mjs notes {{TAG}}
+
+# 同步将版本号更新为指定 SemVer
+[group('release')]
+release-bump VERSION:
+    node scripts/release.mjs bump {{VERSION}}
 
 # 真机与调试运行不能进 Guix 环境：WebKit 的进程沙箱在 profile 里起不来。
 [private]

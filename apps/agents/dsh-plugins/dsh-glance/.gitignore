@@ -1,6 +1,7 @@
 # Guix / direnv
 .direnv/
 target/
+dist/
 
 # External source references and API research notes
 references/

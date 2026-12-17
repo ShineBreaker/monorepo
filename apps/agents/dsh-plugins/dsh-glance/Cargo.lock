@@ -224,7 +224,6 @@ dependencies = [
  "gtk4-layer-shell",
  "libc",
  "log",
- "pkg-config",
  "reqwest",
  "semver",
  "serde",

@@ -1,0 +1,32 @@
+Name: dsh-glance
+Version: @VERSION@
+Release: 1
+Summary: Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness
+License: MIT
+URL: https://github.com/ShineBreaker/dsh-glance
+BuildArch: x86_64
+AutoReqProv: yes
+Requires: gstreamer1-plugins-base, gstreamer1-plugins-good, gstreamer1-plugins-bad-free, bubblewrap, xdg-dbus-proxy
+# 二进制已在容器里预构建，不生成 debuginfo 子包。
+%global debug_package %{nil}
+%global __strip %{nil}
+
+%description
+A lightweight native GTK4 Wayland companion (floating badge or desktop pet)
+and an on-demand WebKitGTK main window for a local DeepSeek Harness web service,
+with a built-in DSH settings plugin.
+
+%prep
+
+%build
+
+%install
+cp -a %{stagedir}/. %{buildroot}/
+
+%files
+/usr/bin/dsh-glance
+/usr/share/applications/dsh-glance.desktop
+/usr/share/icons/hicolor/scalable/apps/dsh-glance.svg
+/usr/share/icons/hicolor/512x512/apps/dsh-glance.png
+/usr/share/dsh-glance
+/usr/share/doc/dsh-glance

@@ -2,6 +2,7 @@
 name = "dsh-glance"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.96"
 license = "MIT"
 
 [features]
@@ -12,7 +13,6 @@ blur-fallback = []
 
 [build-dependencies]
 cc = "1"
-pkg-config = "0.3"
 
 [dependencies]
 gtk4 = { version = "0.10", features = ["v4_12", "v4_20"] }
@@ -20,7 +20,7 @@ gdk4-wayland-sys = { version = "0.10", features = ["v4_18"] }
 gio = { version = "0.21", features = ["v2_80"] }
 glib = "0.21"
 gtk4-layer-shell = "0.7"
-gstreamer = { version = "0.24", features = ["v1_28"] }
+gstreamer = "0.24"
 gstreamer-app = "0.24"
 webkit6 = "0.5"
 serde = { version = "1", features = ["derive"] }
