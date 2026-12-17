@@ -62,11 +62,8 @@
                         (copy-file (string-append "dsh-glance-plugin/" file)
                                    (string-append plugin "/" file)))
                       '("cordis.patch.yml" "package.json"))
-            (for-each (lambda (file)
-                        (copy-file (string-append "dsh-glance-plugin/lib/" file)
-                                   (string-append plugin "/lib/" file)))
-                      '("client.js" "config-file.js" "index.js" "launch-url.js"
-                        "pet-download.js" "pets.js" "schema.js" "toml.js")))))
+            (copy-recursively "dsh-glance-plugin/lib"
+                              (string-append plugin "/lib")))))
        (add-after 'install 'glib-or-gtk-compile-schemas
          (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
        (add-after 'install 'glib-or-gtk-wrap
