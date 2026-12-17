@@ -6,6 +6,7 @@
 use crate::auth;
 use crate::i18n::LocalizedMessage;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -425,15 +426,7 @@ fn run_plugin_command(
         .stdin(Stdio::null())
         .stdout(Stdio::from(output_file))
         .stderr(Stdio::from(stderr_file));
-    if let Some(directory) = dsh.parent() {
-        if let Some(path) = std::env::var_os("PATH") {
-            let mut paths = vec![directory.to_path_buf()];
-            paths.extend(std::env::split_paths(&path));
-            if let Ok(joined) = std::env::join_paths(paths) {
-                command.env("PATH", joined);
-            }
-        }
-    }
+    prepend_dsh_directory(&mut command, dsh);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -562,11 +555,199 @@ fn summarize_output(text: &str) -> String {
     summary
 }
 
+/// 已装 DSH 设置插件与内置副本的同步结果。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PluginRefresh {
+    /// 未安装（或用户卸掉了）：不自动安装。
+    NotInstalled,
+    /// 已安装副本与内置副本一致。
+    UpToDate,
+    /// 已用内置副本更新。
+    Updated,
+    /// 当前 DSH 版本不满足内置插件的 `engines.dsh`，保留旧副本。
+    Incompatible {
+        runtime: String,
+        requirement: String,
+    },
+    /// 缺少内置插件、dsh、版本要求，或 profile 有损坏的 bundle。
+    Unavailable,
+    /// 尝试更新但 `dsh plugin add` 失败。
+    Failed(Option<LocalizedMessage>),
+}
+
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// 启动时调用：若 DSH web profile 已装本插件且副本与内置副本不同，先校验当前 DSH 版本满足
+/// 内置插件的 `engines.dsh`，再执行 `dsh plugin add file:<内置目录>`。
+/// 未安装时不自动补装；版本不满足时保留已装的旧副本，不绕过 DSH 的兼容性门槛。
+/// 必须在后台线程调用，因为会读取 dsh --version 并等待 dsh plugin 命令结束。
+pub fn refresh_installed_glance_plugin(dsh_home: &Path) -> PluginRefresh {
+    let environment = Environment::probe(dsh_home);
+    refresh_installed_glance_plugin_with(&environment)
+}
+
+fn refresh_installed_glance_plugin_with(environment: &Environment) -> PluginRefresh {
+    if !environment.status(PluginId::Glance).installed {
+        return PluginRefresh::NotInstalled;
+    }
+    // 损坏的 bundle 会让 dsh plugin add 的 reconcile 抛异常；交给向导/手工修复。
+    if !environment.broken_bundles.is_empty() {
+        return PluginRefresh::Unavailable;
+    }
+    let (Some(bundle), Some(dsh)) = (
+        environment.glance_bundle.as_ref(),
+        environment.dsh_binary.as_ref(),
+    ) else {
+        return PluginRefresh::Unavailable;
+    };
+    let Ok(bundled_files) = plugin_package_files(bundle) else {
+        return PluginRefresh::Unavailable;
+    };
+    let installed_dir = environment
+        .profile_dir
+        .join("node_modules")
+        .join(PluginId::Glance.package());
+    let matches = plugin_package_files(&installed_dir)
+        .is_ok_and(|installed_files| installed_files == bundled_files);
+    if matches {
+        return PluginRefresh::UpToDate;
+    }
+    let Some(requirement) = bundle_engines_dsh(bundle) else {
+        return PluginRefresh::Unavailable;
+    };
+    let Some(runtime) = dsh_runtime_version(dsh, &environment.dsh_home) else {
+        return PluginRefresh::Unavailable;
+    };
+    if !engine_allows_dsh(&runtime, &requirement) {
+        return PluginRefresh::Incompatible {
+            runtime,
+            requirement,
+        };
+    }
+    let Ok(argument) = environment.install_argument(PluginId::Glance) else {
+        return PluginRefresh::Unavailable;
+    };
+    let outcome = install_plugin(dsh, &environment.dsh_home, &argument);
+    if outcome.ok {
+        PluginRefresh::Updated
+    } else {
+        PluginRefresh::Failed(outcome.detail)
+    }
+}
+
+/// 设置插件随包发布的文件（`package.json`、`cordis.patch.yml`、`lib/` 递归）；按路径与字节比较。
+fn plugin_package_files(root: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    for name in ["package.json", "cordis.patch.yml"] {
+        files.insert(PathBuf::from(name), fs::read(root.join(name))?);
+    }
+    collect_plugin_lib(root, &root.join("lib"), &mut files)?;
+    Ok(files)
+}
+
+fn collect_plugin_lib(
+    root: &Path,
+    directory: &Path,
+    files: &mut BTreeMap<PathBuf, Vec<u8>>,
+) -> std::io::Result<()> {
+    let mut entries = fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            collect_plugin_lib(root, &path, files)?;
+        } else {
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            files.insert(relative.to_path_buf(), fs::read(&path)?);
+        }
+    }
+    Ok(())
+}
+
+fn bundle_engines_dsh(bundle: &Path) -> Option<String> {
+    let text = fs::read_to_string(bundle.join("package.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let requirement = manifest.pointer("/engines/dsh")?.as_str()?.trim();
+    (!requirement.is_empty()).then(|| requirement.to_owned())
+}
+
+/// 只接受 `>=` 下限写法；未知范围无法可靠判断兼容性，宁可跳过更新也不冒险运行。
+fn engine_allows_dsh(runtime: &str, requirement: &str) -> bool {
+    let Some(minimum) = requirement.trim().strip_prefix(">=") else {
+        return false;
+    };
+    let (Ok(runtime), Ok(minimum)) = (
+        semver::Version::parse(runtime.trim()),
+        semver::Version::parse(minimum.trim()),
+    ) else {
+        return false;
+    };
+    runtime >= minimum
+}
+
+fn dsh_runtime_version(dsh: &Path, dsh_home: &Path) -> Option<String> {
+    let mut command = Command::new(dsh);
+    command
+        .arg("--version")
+        .env("DSH_HOME", dsh_home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    prepend_dsh_directory(&mut command, dsh);
+    let mut child = command.spawn().ok()?;
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() >= VERSION_TIMEOUT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let output = child.wait_with_output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            semver::Version::parse(trimmed).ok()?;
+            Some(trimmed.to_owned())
+        })
+        .next_back()
+}
+
+fn prepend_dsh_directory(command: &mut Command, dsh: &Path) {
+    if let Some(directory) = dsh.parent() {
+        if let Some(path) = std::env::var_os("PATH") {
+            let mut paths = vec![directory.to_path_buf()];
+            paths.extend(std::env::split_paths(&path));
+            if let Ok(joined) = std::env::join_paths(paths) {
+                command.env("PATH", joined);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        load_state_from, locate_glance_bundle_with, remove_plugin, save_state_to, summarize_output,
-        Environment, PluginId, PluginProbe, UiState, DETAIL_LIMIT,
+        engine_allows_dsh, load_state_from, locate_glance_bundle_with, plugin_package_files,
+        refresh_installed_glance_plugin_with, remove_plugin, save_state_to, summarize_output,
+        Environment, PluginId, PluginProbe, PluginRefresh, UiState, DETAIL_LIMIT,
     };
     use crate::i18n::Locale;
     use std::fs;
@@ -878,5 +1059,128 @@ mod tests {
         fs::write(target.join("package.json"), "{}").expect("write repaired manifest");
         let repaired = Environment::probe_with(home, None, None);
         assert!(repaired.broken_bundles.is_empty());
+    }
+
+    fn write_plugin_copy(root: &Path, index: &str) {
+        fs::create_dir_all(root.join("lib/i18n")).expect("create plugin copy");
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"dsh-glance-plugin","version":"0.1.0","engines":{"dsh":">=0.2.2-rc.3"}}"#,
+        )
+        .expect("write plugin manifest");
+        fs::write(root.join("cordis.patch.yml"), "[]").expect("write plugin patch");
+        fs::write(root.join("lib/index.js"), index).expect("write plugin entry");
+        fs::write(root.join("lib/i18n/en.json"), "{}").expect("write plugin locale");
+    }
+
+    #[test]
+    fn plugin_copy_equality_uses_manifest_patch_and_lib_contents() {
+        let scratch = Scratch::new("plugin-compare");
+        let bundled = scratch.path().join("bundled");
+        let installed = scratch.path().join("installed");
+        write_plugin_copy(&bundled, "v1");
+        write_plugin_copy(&installed, "v1");
+        assert_eq!(
+            plugin_package_files(&installed).expect("read installed"),
+            plugin_package_files(&bundled).expect("read bundled")
+        );
+
+        fs::write(installed.join("lib/index.js"), "v2").expect("change installed entry");
+        assert_ne!(
+            plugin_package_files(&installed).expect("read installed"),
+            plugin_package_files(&bundled).expect("read bundled")
+        );
+
+        write_plugin_copy(&installed, "v1");
+        fs::remove_file(installed.join("lib/i18n/en.json")).expect("remove installed locale");
+        assert_ne!(
+            plugin_package_files(&installed).expect("read installed"),
+            plugin_package_files(&bundled).expect("read bundled")
+        );
+
+        write_plugin_copy(&installed, "v1");
+        fs::write(installed.join("lib/stale.js"), "stale").expect("add stale file");
+        assert_ne!(
+            plugin_package_files(&installed).expect("read installed"),
+            plugin_package_files(&bundled).expect("read bundled")
+        );
+    }
+
+    #[test]
+    fn engine_gate_accepts_inclusive_minimum_and_rejects_other_ranges() {
+        assert!(engine_allows_dsh("0.3.0-rc.1", ">=0.2.2-rc.3"));
+        assert!(engine_allows_dsh("0.2.2", ">=0.2.2-rc.3"));
+        assert!(!engine_allows_dsh("0.2.2-rc.2", ">=0.2.2-rc.3"));
+        assert!(!engine_allows_dsh("0.1.9", ">=0.2.2-rc.3"));
+        assert!(!engine_allows_dsh("0.3.0", "^0.2.2-rc.3"));
+        assert!(!engine_allows_dsh("garbage", ">=0.2.2-rc.3"));
+    }
+
+    #[cfg(unix)]
+    fn write_fake_dsh(path: &Path, version: &str, log: &Path, exit: i32) {
+        use std::os::unix::fs::PermissionsExt;
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s\\n' '{version}'; exit 0; fi\nprintf '%s\\n' \"$*\" >> '{log}'\nexit {exit}\n",
+            log = log.display()
+        );
+        fs::write(path, script).expect("write fake dsh");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod fake dsh");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refresh_updates_only_when_installed_differs_and_runtime_satisfies_engines() {
+        let scratch = Scratch::new("plugin-refresh");
+        let home = scratch.path().join("home");
+        let profile = write_profile(&home, &["dsh-glance-plugin"], &[]);
+        let installed = profile.join("node_modules/dsh-glance-plugin");
+        let bundle = scratch.path().join("bundle");
+        write_plugin_copy(&bundle, "v2");
+        write_plugin_copy(&installed, "v2");
+        let log = scratch.path().join("dsh.log");
+        let current = scratch.path().join("dsh-current");
+        write_fake_dsh(&current, "0.3.0-rc.1", &log, 0);
+        let env = Environment::probe_with(&home, Some(current.clone()), Some(bundle.clone()));
+        assert_eq!(
+            refresh_installed_glance_plugin_with(&env),
+            PluginRefresh::UpToDate
+        );
+        assert!(!log.exists(), "matching copies stay untouched");
+
+        write_plugin_copy(&installed, "v1");
+        let old = scratch.path().join("dsh-old");
+        write_fake_dsh(&old, "0.2.2-rc.2", &log, 0);
+        let env = Environment::probe_with(&home, Some(old), Some(bundle.clone()));
+        assert_eq!(
+            refresh_installed_glance_plugin_with(&env),
+            PluginRefresh::Incompatible {
+                runtime: "0.2.2-rc.2".to_owned(),
+                requirement: ">=0.2.2-rc.3".to_owned(),
+            }
+        );
+        assert!(
+            !log.exists(),
+            "incompatible updates never reach dsh plugin add"
+        );
+
+        let env = Environment::probe_with(&home, Some(current), Some(bundle.clone()));
+        assert_eq!(
+            refresh_installed_glance_plugin_with(&env),
+            PluginRefresh::Updated
+        );
+        let logged = fs::read_to_string(&log).expect("fake dsh call was logged");
+        assert!(
+            logged.contains("plugin --profile web add file:"),
+            "{logged}"
+        );
+        assert!(logged.contains(bundle.to_str().unwrap()), "{logged}");
+
+        let empty_home = scratch.path().join("no-plugin");
+        write_profile(&empty_home, &[], &[]);
+        let env = Environment::probe_with(&empty_home, None, Some(bundle));
+        assert_eq!(
+            refresh_installed_glance_plugin_with(&env),
+            PluginRefresh::NotInstalled
+        );
     }
 }

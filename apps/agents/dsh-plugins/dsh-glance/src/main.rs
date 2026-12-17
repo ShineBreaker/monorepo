@@ -195,6 +195,7 @@ fn main() -> glib::ExitCode {
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
         log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
         let config = load_config();
+        refresh_glance_plugin_in_background(config.dsh.home.clone());
         file_watch::install(
             Rc::new(reload_configuration),
             Rc::new(retry_bridge_after_credentials),
@@ -558,6 +559,46 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
         }),
+    }
+}
+
+/// dsh-glance 启动后后台刷新已安装的 DSH 设置插件：只更新已装副本，不自动补装，也不阻塞 UI。
+fn refresh_glance_plugin_in_background(dsh_home: std::path::PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("dsh-plugin-refresh".to_owned())
+        .spawn(move || match crate::onboarding::refresh_installed_glance_plugin(&dsh_home) {
+            crate::onboarding::PluginRefresh::NotInstalled => {}
+            crate::onboarding::PluginRefresh::UpToDate => {
+                log::debug!("DSH settings plugin is up to date");
+            }
+            crate::onboarding::PluginRefresh::Updated => {
+                log::info!("DSH settings plugin updated from the bundled copy");
+            }
+            crate::onboarding::PluginRefresh::Incompatible {
+                runtime,
+                requirement,
+            } => {
+                log::info!(
+                    "DSH settings plugin update skipped: dsh {runtime} does not satisfy engines.dsh {requirement}; keeping the installed copy"
+                );
+            }
+            crate::onboarding::PluginRefresh::Unavailable => {
+                log::debug!(
+                    "DSH settings plugin update skipped: bundled plugin, dsh, or version requirement unavailable"
+                );
+            }
+            crate::onboarding::PluginRefresh::Failed(detail) => match detail {
+                Some(detail) => {
+                    log::warn!(
+                        "DSH settings plugin update failed: {}",
+                        detail.render(i18n::active())
+                    );
+                }
+                None => log::warn!("DSH settings plugin update failed"),
+            },
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start the DSH settings plugin update thread: {error}");
     }
 }
 

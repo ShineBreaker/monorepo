@@ -25,6 +25,7 @@ gstreamer-app = "0.24"
 webkit6 = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+semver = "1"
 toml = "0.8"
 url = { version = "2", features = ["serde"] }
 libc = "0.2"

@@ -226,6 +226,7 @@ dependencies = [
  "log",
  "pkg-config",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
