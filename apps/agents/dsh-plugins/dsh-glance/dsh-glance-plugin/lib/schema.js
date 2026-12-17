@@ -28,7 +28,6 @@ export const DEFAULT_CONFIG = deepFreeze({
     idle_destroy_secs: 600,
   },
   widget: {
-    enabled: true,
     layer: 'top',
     size: 52,
     opacity: 0.92,
@@ -283,15 +282,6 @@ const FIELD_DEFS = [
     validate: integerValidator(1, 86400),
   },
   {
-    key: 'widget.enabled',
-    section: 'widget',
-    name: 'enabled',
-    label: '悬浮窗',
-    kind: 'bool',
-    hot: false,
-    validate: booleanValidator,
-  },
-  {
     key: 'widget.layer',
     section: 'widget',
     name: 'layer',
@@ -387,10 +377,10 @@ const FIELD_DEFS = [
     key: 'pet.enabled',
     section: 'pet',
     name: 'enabled',
-    label: '原生桌宠',
+    label: '显示桌面伴侣',
     kind: 'bool',
     hot: false,
-    note: '找到 dsh-pet 素材时显示桌宠并替代悬浮徽章；重启后生效',
+    note: '启用后显示桌面伴侣：有可用桌宠素材时显示桌宠，否则显示默认悬浮窗；重启后生效',
     validate: booleanValidator,
   },
   {

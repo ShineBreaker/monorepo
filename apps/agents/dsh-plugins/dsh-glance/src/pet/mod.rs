@@ -1574,6 +1574,10 @@ impl PetInstance {
                 self.request_wake();
             }
         }
+        // 与悬浮窗统一的左键短按：打开（或收起）快捷输入面板。
+        if let Some(world) = self.world.upgrade() {
+            world.toggle_prompt();
+        }
     }
 
     fn play_impact_at(&self, speed: f64, now: Instant) {
@@ -2847,6 +2851,13 @@ impl PetWorld {
         self.done_toast_secs.set(secs);
     }
 
+    /// 配置热重载时同步长按拖动阈值。
+    pub fn set_long_press_ms(&self, ms: u64) {
+        for instance in self.instances.borrow().iter() {
+            instance.motion.drag.borrow_mut().set_long_press_ms(ms);
+        }
+    }
+
     fn find(&self, pet_id: &str) -> Option<Rc<PetInstance>> {
         self.instances
             .borrow()
@@ -3004,6 +3015,11 @@ fn build_instances(
             layer_name,
             initial,
         ));
+        instance
+            .motion
+            .drag
+            .borrow_mut()
+            .set_long_press_ms(config.widget.long_press_ms);
         instance.install_input_region();
         instance.install_events();
         world.application.add_window(&instance.window);
@@ -3985,7 +4001,6 @@ mod tests {
             "all instances skipped -> try_start returns None"
         );
         assert_eq!(count_layers(super::NAMESPACE), 0);
-        assert!(config.widget.enabled, "widget fallback stays enabled");
         let actions = crate::widget::Actions {
             open_main: std::rc::Rc::new(|| {}),
             reconnect: std::rc::Rc::new(|| {}),
@@ -5556,7 +5571,9 @@ mod tests {
             })
         };
         // 走 main.rs 的 --toggle-prompt 命令分发：PET 是唯一宿主时由 PetWorld 开合面板。
-        crate::PET.with(|slot| *slot.borrow_mut() = Some(std::rc::Rc::clone(&world)));
+        crate::COMPANION.with(|slot| {
+            *slot.borrow_mut() = Some(crate::Companion::Pet(std::rc::Rc::clone(&world)))
+        });
         crate::dispatch(app, crate::Command::TogglePrompt);
         wait_until("pet prompt panel maps via --toggle-prompt", &prompt_mapped);
         let prompt_layer = niri_json("layers")
@@ -5572,7 +5589,7 @@ mod tests {
         let prompt_shot = shots.join("pet-menu-prompt.png");
         grab((0, 0), screen, &prompt_shot);
         crate::dispatch(app, crate::Command::TogglePrompt);
-        crate::PET.with(|slot| *slot.borrow_mut() = None);
+        crate::COMPANION.with(|slot| *slot.borrow_mut() = None);
         wait_until("pet prompt panel hides on toggle", || !prompt_mapped());
 
         // 走真实右键菜单构建 + SimpleAction 激活（item-1 是「快捷输入」）。

@@ -216,10 +216,14 @@ pub(super) struct PromptPanel {
     pending: Cell<bool>,
     paths: RefCell<Vec<PathBuf>>,
     actions: Actions,
+    provider: gtk4::CssProvider,
 }
 
 impl PromptPanel {
     pub(super) fn new(application: &gtk4::Application, actions: Actions) -> Rc<Self> {
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string(style());
+        crate::style::install(&provider, "prompt panel style");
         let window = Window::new();
         window.set_title(Some("dsh-glance prompt"));
         window.set_default_size(SIZE.0, SIZE.1);
@@ -374,6 +378,7 @@ impl PromptPanel {
                 pending: Cell::new(false),
                 paths: RefCell::new(Vec::new()),
                 actions,
+                provider,
             }
         })
     }
@@ -526,6 +531,9 @@ impl Drop for PromptPanel {
     fn drop(&mut self) {
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_remove_provider_for_display(&display, &self.provider);
+        }
     }
 }
 

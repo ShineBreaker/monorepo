@@ -85,6 +85,7 @@ pub struct MotionCtx<'a> {
 struct PressState {
     active: bool,
     dragging: bool,
+    moved_before_long_press: bool,
     sling: bool,
     sx: f64,
     sy: f64,
@@ -109,11 +110,18 @@ pub struct DragController {
     origin: Option<Instant>,
     pub just_dragged_until: Option<Instant>,
     pub click_tracker: ClickTracker,
+    /// 按住多久之后才进入拖拽；默认 0，保留拖动状态机测试的立即拖拽语义。
+    long_press_ms: u64,
 }
 
 impl DragController {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 配置热重载或启动时设置长按阈值，与悬浮窗共用同一数值。
+    pub fn set_long_press_ms(&mut self, ms: u64) {
+        self.long_press_ms = ms;
     }
 
     /// 指针是否按着（含未越过阈值）。
@@ -191,6 +199,7 @@ impl DragController {
         self.press = PressState {
             active: true,
             dragging: false,
+            moved_before_long_press: false,
             sling,
             sx: pos.0,
             sy: pos.1,
@@ -216,7 +225,14 @@ impl DragController {
         let dx = pos.0 - self.press.sx;
         let dy = pos.1 - self.press.sy;
         if !self.press.dragging {
-            if dx.hypot(dy) < super::geometry::DRAG_THRESHOLD {
+            let distance = dx.hypot(dy);
+            if self.now_ms(now) < self.long_press_ms as f64 {
+                if distance >= super::geometry::DRAG_THRESHOLD {
+                    self.press.moved_before_long_press = true;
+                }
+                return Vec::new();
+            }
+            if distance < super::geometry::DRAG_THRESHOLD {
                 return Vec::new();
             }
             self.press.dragging = true;
@@ -264,11 +280,17 @@ impl DragController {
         now: Instant,
         ctx: &mut MotionCtx,
     ) -> Vec<DragEventOut> {
+        let held_long = self.long_press_ms > 0 && self.now_ms(now) >= self.long_press_ms as f64;
+        let moved_before = self.press.moved_before_long_press;
         let was_dragging = self.press.dragging;
         self.press.active = false;
         self.press.dragging = false;
+        self.press.moved_before_long_press = false;
         self.stop_follow();
         if !was_dragging {
+            if held_long || moved_before {
+                self.just_dragged_until = Some(now + Duration::from_millis(JUST_DRAGGED_MS));
+            }
             return Vec::new();
         }
         self.just_dragged_until = Some(now + Duration::from_millis(JUST_DRAGGED_MS));
@@ -1175,6 +1197,40 @@ mod tests {
         h.run(Op::Move((520.0, 360.0)), t0 + Duration::from_millis(30));
         assert_eq!(h.calls.borrow().plays, ["drag1"], "拖拽动画只播一次");
         assert_eq!(h.drag.trail().len(), 2);
+    }
+
+    #[test]
+    fn long_press_gates_pet_drag_and_suppresses_short_click() {
+        let mut h = Harness::new();
+        h.drag.set_long_press_ms(250);
+        let t0 = Instant::now();
+        h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+        // 长按时间未到就大幅移动：不进入拖拽，也不再算短按。
+        h.run(Op::Move((540.0, 350.0)), t0 + Duration::from_millis(100));
+        assert!(!h.drag.is_dragging());
+        h.run(Op::Up((540.0, 350.0)), t0 + Duration::from_millis(150));
+        h.run(Op::Click, t0 + Duration::from_millis(160));
+        assert_eq!(h.calls.borrow().clicks, 0);
+
+        // 按住够长之后再移动，才开始拖拽。
+        let mut h = Harness::new();
+        h.drag.set_long_press_ms(250);
+        let t0 = Instant::now();
+        h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+        h.run(Op::Move((504.0, 350.0)), t0 + Duration::from_millis(100));
+        assert!(!h.drag.is_dragging());
+        h.run(Op::Move((520.0, 350.0)), t0 + Duration::from_millis(260));
+        assert!(h.drag.is_dragging());
+        assert_eq!(h.calls.borrow().plays, ["drag1"]);
+
+        // 长按后原地松手同样不是短按点击。
+        let mut h = Harness::new();
+        h.drag.set_long_press_ms(200);
+        let t0 = Instant::now();
+        h.run(Op::Down(PointerButton::Left, (500.0, 350.0)), t0);
+        h.run(Op::Up((500.0, 350.0)), t0 + Duration::from_millis(250));
+        h.run(Op::Click, t0 + Duration::from_millis(260));
+        assert_eq!(h.calls.borrow().clicks, 0);
     }
 
     #[test]

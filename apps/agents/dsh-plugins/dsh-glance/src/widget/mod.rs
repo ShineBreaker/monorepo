@@ -200,6 +200,18 @@ impl Widget {
         widget
     }
 
+    /// 连接桥事件统一入口（Status / Session / Prompt*）；Work 事件属于桌宠动画驱动。
+    pub fn on_bridge_event(self: &Rc<Self>, event: &crate::dsh_client::BridgeEvent) {
+        use crate::dsh_client::BridgeEvent;
+        match event {
+            BridgeEvent::Status(status) => self.on_bridge_status(&BridgeSnapshot::from(status)),
+            BridgeEvent::Session(session) => self.on_session_event(session),
+            BridgeEvent::PromptSubmitted { .. } => self.on_prompt_submitted(),
+            BridgeEvent::PromptFailed { message } => self.on_prompt_failed(message),
+            BridgeEvent::Work(_) => {}
+        }
+    }
+
     /// 连接桥的状态变了。
     pub fn on_bridge_status(&self, status: &BridgeSnapshot) {
         let was_connected = matches!(&*self.bridge.borrow(), BridgeSnapshot::Connected);
@@ -579,14 +591,9 @@ fn install_menu(
     pill.widget.add_controller(right);
 }
 
-/// 悬浮窗整套样式：徽章、快捷提示词面板与会话提醒条共用一张表。
+/// 徽章自己的样式；快捷输入面板与会话提醒条各自安装样式表，桌宠形态也能用。
 fn style(config: &WidgetConfig) -> String {
-    format!(
-        "{}\n{}\n{}",
-        pill::style(config),
-        prompt_panel::style(),
-        toast::style()
-    )
+    pill::style(config)
 }
 
 #[cfg(test)]
@@ -691,13 +698,11 @@ mod tests {
         assert_eq!(layer("Bottom"), Layer::Top);
     }
 
-    /// 徽章、面板与提醒条的样式装在同一张表里；热重载只需要重设这一张。
+    /// 徽章样式只管徽章；面板与提醒条在构造时各自安装样式，桌宠和悬浮窗共用。
     #[test]
-    fn the_widget_style_sheet_includes_the_badge_panel_and_toast() {
+    fn the_widget_style_sheet_covers_the_badge() {
         let sheet = style(&crate::config::WidgetConfig::default());
         assert!(sheet.contains(".dsh-pill"), "the badge");
-        assert!(sheet.contains(".dsh-prompt-card"), "the prompt panel");
-        assert!(sheet.contains(".dsh-toast-card"), "the toast");
         assert!(sheet.contains("prefers-color-scheme: dark"));
     }
 

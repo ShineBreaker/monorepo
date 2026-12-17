@@ -26,7 +26,6 @@ idle_destroy_enabled = true
 idle_destroy_secs = 600
 
 [widget]
-enabled = true
 layer = "top" # "top" or "overlay"
 size = 52
 opacity = 0.92
@@ -79,7 +78,6 @@ pub struct MainWindowConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct WidgetConfig {
-    pub enabled: bool,
     pub layer: String,
     pub size: i32,
     pub opacity: f64,
@@ -158,7 +156,6 @@ impl Default for PetConfig {
 impl Default for WidgetConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
             layer: "top".to_owned(),
             size: 52,
             opacity: 0.92,
@@ -848,6 +845,17 @@ mod tests {
         assert_eq!(document["widget"]["pos_y"].as_integer(), Some(246));
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
+    }
+
+    #[test]
+    fn legacy_widget_enabled_key_is_ignored() {
+        let config = load_document("[widget]\nenabled = false\nsize = 64\n")
+            .expect("old config with widget.enabled still loads");
+        assert_eq!(config.widget.size, 64);
+        assert!(
+            config.pet.enabled,
+            "pet.enabled is the desktop companion master switch"
+        );
     }
 
     #[test]

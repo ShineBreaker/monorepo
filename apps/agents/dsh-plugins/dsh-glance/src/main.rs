@@ -41,17 +41,45 @@ thread_local! {
     /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
     static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
 
-    /// 常驻的悬浮徽章；配置关掉它或桌宠模式时一直是空的。
-    static WIDGET: RefCell<Option<Rc<widget::Widget>>> = const { RefCell::new(None) };
-
-    /// 原生桌宠世界（多实例）；没有可用实例或没启用时是空的，由 M6 悬浮徽章顶上。
-    static PET: RefCell<Option<Rc<pet::PetWorld>>> = const { RefCell::new(None) };
+    /// 桌面伴侣：有可用桌宠素材时是桌宠，否则是默认形态的悬浮徽章。
+    static COMPANION: RefCell<Option<Companion>> = const { RefCell::new(None) };
 
     /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
     static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
 
     /// 桌面通知栏里的托盘图标；有会话总线和 watcher 时才存在。
     static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
+}
+
+/// 桌面伴侣的两种形态：桌宠是增强形态，悬浮徽章是默认/回退形态。
+/// 对连接桥事件、快捷输入、提示条与状态报告的入口都在这里统一分发。
+#[derive(Clone)]
+enum Companion {
+    Badge(Rc<widget::Widget>),
+    Pet(Rc<pet::PetWorld>),
+}
+
+impl Companion {
+    fn on_bridge_event(&self, event: &BridgeEvent) {
+        match self {
+            Self::Badge(widget) => widget.on_bridge_event(event),
+            Self::Pet(pet) => pet.on_bridge_event(event),
+        }
+    }
+
+    fn toggle_prompt(&self) {
+        match self {
+            Self::Badge(widget) => widget.toggle_prompt(),
+            Self::Pet(pet) => pet.toggle_prompt(),
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Self::Badge(widget) => format!("companion: badge; {}", widget.describe()),
+            Self::Pet(pet) => format!("companion: pet; {}", pet.describe()),
+        }
+    }
 }
 
 /// 命令行指令。无参数启动只负责拉起常驻进程，不算指令。
@@ -162,19 +190,10 @@ fn main() -> glib::ExitCode {
         file_watch::watch_pet_assets(Rc::new(|| {
             promote_to_native_pet_if_available();
         }));
-        // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
-        let screen = screen_size();
+        // 桌面伴侣（桌宠或默认悬浮窗）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         let actions = shared_actions(application);
-        if let Some(pet) =
-            pet::PetWorld::try_start_with(application, &config, screen, actions.clone())
-        {
-            log::info!("pet: native pet active: {}", pet.describe());
-            PET.with(|slot| *slot.borrow_mut() = Some(pet));
-        } else if config.widget.enabled {
-            if config.pet.enabled {
-                log::info!("pet: native pet unavailable; falling back to the floating widget");
-            }
-            floating_widget(application, &config.widget, actions);
+        if let Some(companion) = start_companion(application, &config, actions) {
+            COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
         }
         install_tray(application);
         let onboarding_incomplete = !crate::onboarding::load_state().onboarding_completed;
@@ -184,68 +203,28 @@ fn main() -> glib::ExitCode {
         let receiver = start_bridge(config.dsh.url.clone());
         glib::MainContext::default().spawn_local(async move {
             while let Ok(event) = receiver.recv().await {
-                if matches!(&event, BridgeEvent::Work(_)) {
-                    if let BridgeEvent::Work(message) = &event {
-                        log::debug!("bridge work message: {}", summarize_work(message));
-                    }
+                if let BridgeEvent::Work(message) = &event {
+                    log::debug!("bridge work message: {}", summarize_work(message));
                 } else {
                     log::debug!("bridge event: {event:?}");
                 }
                 log::info!("bridge: {}", summarize(&event));
-                if !matches!(&event, BridgeEvent::Work(_)) {
-                    PET.with(|slot| {
-                        if let Some(pet) = slot.borrow().as_ref() {
-                            pet.on_bridge_event(&event);
+                if let BridgeEvent::PromptSubmitted { session_id } = &event {
+                    log::info!("prompt submitted to session {session_id}");
+                }
+                if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+                    companion.on_bridge_event(&event);
+                }
+                if let BridgeEvent::Status(status) = &event {
+                    let status = BridgeSnapshot::from(status);
+                    LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
+                    MAIN_WINDOW.with(|slot| {
+                        if let Some(window) = slot.borrow().as_ref() {
+                            window.on_bridge_status(&status);
                         }
                     });
-                }
-                match event {
-                    // 只有连接桥的状态变化才驱动主窗口：会话事件不该让它把旧状态重放一遍。
-                    BridgeEvent::Status(status) => {
-                        let status = BridgeSnapshot::from(&status);
-                        LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-                        MAIN_WINDOW.with(|slot| {
-                            if let Some(window) = slot.borrow().as_ref() {
-                                window.on_bridge_status(&status);
-                            }
-                        });
-                        WIDGET.with(|slot| {
-                            if let Some(widget) = slot.borrow().as_ref() {
-                                widget.on_bridge_status(&status);
-                            }
-                        });
-                        if matches!(status, BridgeSnapshot::Connected) {
-                            maybe_show_widget_hint();
-                        }
-                    }
-                    BridgeEvent::Session(session) => {
-                        WIDGET.with(|slot| {
-                            if let Some(widget) = slot.borrow().as_ref() {
-                                widget.on_session_event(&session);
-                            }
-                        });
-                    }
-                    BridgeEvent::PromptSubmitted { session_id } => {
-                        log::info!("prompt submitted to session {session_id}");
-                        WIDGET.with(|slot| {
-                            if let Some(widget) = slot.borrow().as_ref() {
-                                widget.on_prompt_submitted();
-                            }
-                        });
-                    }
-                    BridgeEvent::PromptFailed { message } => {
-                        WIDGET.with(|slot| {
-                            if let Some(widget) = slot.borrow().as_ref() {
-                                widget.on_prompt_failed(&message);
-                            }
-                        });
-                    }
-                    BridgeEvent::Work(message) => {
-                        PET.with(|slot| {
-                            if let Some(pet) = slot.borrow().as_ref() {
-                                pet.on_work_msg(&message);
-                            }
-                        });
+                    if matches!(status, BridgeSnapshot::Connected) {
+                        maybe_show_widget_hint();
                     }
                 }
             }
@@ -310,15 +289,13 @@ fn status_report() -> String {
         || "main window: not created".to_owned(),
         |window| window.describe(),
     );
-    let widget = WIDGET.with(|slot| slot.borrow().clone());
-    let widget = widget.map_or_else(
-        || "widget: not created".to_owned(),
-        |widget| widget.describe(),
+    let companion = COMPANION.with(|slot| slot.borrow().clone());
+    let companion = companion.map_or_else(
+        || "companion: not created".to_owned(),
+        |companion| companion.describe(),
     );
-    let pet = PET.with(|slot| slot.borrow().clone());
-    let pet = pet.map_or_else(|| "pet: not created".to_owned(), |pet| pet.describe());
     format!(
-        "bridge: {}\n{window}\n{widget}\n{pet}",
+        "bridge: {}\n{window}\n{companion}",
         auth::redact_text(&format!("{bridge:?}"))
     )
 }
@@ -383,12 +360,14 @@ fn reload_configuration() {
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
         window.apply_config(&config.main_window);
     }
-    if let Some(widget) = WIDGET.with(|slot| slot.borrow().clone()) {
-        widget.apply_config(&config.widget);
-    }
-    // pet.* 在 M9.1 都是重启生效的字段，热重载不重建桌宠窗口；只同步提醒条停留秒数。
-    if let Some(pet) = PET.with(|slot| slot.borrow().clone()) {
-        pet.set_done_toast_secs(config.widget.done_toast_secs);
+    if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+        match companion {
+            Companion::Badge(widget) => widget.apply_config(&config.widget),
+            Companion::Pet(pet) => {
+                pet.set_done_toast_secs(config.widget.done_toast_secs);
+                pet.set_long_press_ms(config.widget.long_press_ms);
+            }
+        }
     }
     log::info!("configuration reloaded");
 }
@@ -411,14 +390,13 @@ pub(crate) fn maybe_show_widget_hint() {
     if !state.onboarding_completed || state.widget_hint_shown {
         return;
     }
-    let shown = PET.with(|slot| {
+    let shown = COMPANION.with(|slot| {
         slot.borrow()
             .as_ref()
-            .is_some_and(|pet| pet.announce_widget_hint(PET_HINT_TEXT))
-    }) || WIDGET.with(|slot| {
-        slot.borrow()
-            .as_ref()
-            .is_some_and(|widget| widget.show_hint(WIDGET_HINT_TITLE, WIDGET_HINT_STATUS))
+            .is_some_and(|companion| match companion {
+                Companion::Pet(pet) => pet.announce_widget_hint(PET_HINT_TEXT),
+                Companion::Badge(widget) => widget.show_hint(WIDGET_HINT_TITLE, WIDGET_HINT_STATUS),
+            })
     });
     if !shown {
         return;
@@ -433,7 +411,7 @@ pub(crate) fn maybe_show_widget_hint() {
 /// 下载的素材就绪后，尝试立刻把悬浮徽章换成原生桌宠，免得用户为了素材再重启一次
 /// dsh-glance。没有可用素材、未启用桌宠或已经处于桌宠模式时返回 false/保持现状。
 pub(crate) fn promote_to_native_pet_if_available() -> bool {
-    if PET.with(|slot| slot.borrow().is_some()) {
+    if COMPANION.with(|slot| matches!(slot.borrow().as_ref(), Some(Companion::Pet(_)))) {
         return true;
     }
     let config = CONFIG.with(|slot| slot.borrow().clone());
@@ -455,12 +433,9 @@ pub(crate) fn promote_to_native_pet_if_available() -> bool {
     ) else {
         return false;
     };
-    // 先收掉徽章（Drop 会销毁它的顶层窗口），再让桌宠接管同一位置。
-    WIDGET.with(|slot| {
-        slot.borrow_mut().take();
-    });
-    log::info!("pet: native pet activated after plugin install");
-    PET.with(|slot| *slot.borrow_mut() = Some(pet));
+    // 替换掉默认悬浮窗（Drop 会销毁它的顶层窗口），让桌宠接管同一位置。
+    log::info!("companion: native pet activated after asset download");
+    COMPANION.with(|slot| *slot.borrow_mut() = Some(Companion::Pet(pet)));
     true
 }
 
@@ -501,22 +476,13 @@ fn reconnect_bridge() {
     }
 }
 
-/// 展开/收起快捷输入面板：有悬浮徽章时交给它，否则交给桌宠。
+/// 展开/收起快捷输入面板；当前形态（桌宠或默认悬浮窗）统一分发。
 fn toggle_prompt() {
-    let mut handled = false;
-    WIDGET.with(|slot| {
-        if let Some(widget) = slot.borrow().as_ref() {
-            widget.toggle_prompt();
-            handled = true;
+    COMPANION.with(|slot| {
+        if let Some(companion) = slot.borrow().as_ref() {
+            companion.toggle_prompt();
         }
     });
-    if !handled {
-        PET.with(|slot| {
-            if let Some(pet) = slot.borrow().as_ref() {
-                pet.toggle_prompt();
-            }
-        });
-    }
 }
 
 /// 在桌面通知栏里放一个托盘图标；没有会话总线或 watcher 时静默跳过。
@@ -570,19 +536,24 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
     }
 }
 
-/// 悬浮窗只有一个，应用激活时按配置创建。
-fn floating_widget(
+/// 桌面伴侣只有一个：总开关有效时优先桌宠形态，没有可用素材就退回默认悬浮徽章。
+fn start_companion(
     application: &gtk4::Application,
-    config: &config::WidgetConfig,
+    config: &config::Config,
     actions: widget::Actions,
-) -> Rc<widget::Widget> {
-    let existing = WIDGET.with(|slot| slot.borrow().clone());
-    if let Some(widget) = existing {
-        return widget;
+) -> Option<Companion> {
+    if !config.pet.enabled {
+        log::info!("companion: disabled by pet.enabled");
+        return None;
     }
-    let widget = widget::Widget::new(application, config, screen_size(), actions);
-    WIDGET.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&widget)));
-    widget
+    let screen = screen_size();
+    if let Some(pet) = pet::PetWorld::try_start_with(application, config, screen, actions.clone()) {
+        log::info!("companion: native pet active: {}", pet.describe());
+        return Some(Companion::Pet(pet));
+    }
+    log::info!("companion: no usable pet assets; showing the default floating badge");
+    let widget = widget::Widget::new(application, &config.widget, screen, actions);
+    Some(Companion::Badge(widget))
 }
 
 /// 主显示器的逻辑尺寸；悬浮窗还没映射时问不到自己的输出，默认位置和活动范围按它算。

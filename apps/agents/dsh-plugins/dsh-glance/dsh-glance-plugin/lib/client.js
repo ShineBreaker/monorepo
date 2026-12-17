@@ -170,7 +170,6 @@
         'pet.selected',
         'main_window.idle_destroy_enabled',
         'main_window.idle_destroy_secs',
-        'widget.enabled',
       ];
 
       const ADVANCED_GROUPS = [
@@ -186,8 +185,8 @@
           ],
         },
         {
-          id: 'widget',
-          title: '悬浮窗',
+          id: 'companion',
+          title: '桌面伴侣',
           keys: [
             'widget.layer',
             'widget.size',
@@ -197,12 +196,9 @@
             'widget.pos_y',
             'widget.icon_path',
             'widget.done_toast_secs',
+            'pet.assets_dir',
+            'pet.layer',
           ],
-        },
-        {
-          id: 'pet',
-          title: '桌宠',
-          keys: ['pet.assets_dir', 'pet.layer'],
         },
         {
           id: 'dsh',
@@ -953,9 +949,6 @@
         const idleSecsValue = Number(valueOf('main_window.idle_destroy_secs'));
         const idleSecs = Number.isFinite(idleSecsValue) && idleSecsValue >= 1 ? idleSecsValue : 600;
 
-        const widgetEnabledEntry = entriesByKey.get('widget.enabled');
-        const widgetEnabled = valueOf('widget.enabled') === true;
-
         const renderSwitchRow = (opts) =>
           h(
             'div',
@@ -1123,16 +1116,16 @@
               'div',
               { className: 'dsh-glance-group-head' },
               h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'pet' })),
-              h('h3', { className: 'dsh-glance-group-title' }, '桌宠'),
-              h('span', { className: 'dsh-glance-group-hint' }, '来自本机 dsh-pet 素材'),
+              h('h3', { className: 'dsh-glance-group-title' }, '桌面伴侣'),
+              h('span', { className: 'dsh-glance-group-hint' }, '默认悬浮窗；有桌宠素材时显示桌宠'),
             ),
             h(
               'div',
               { className: 'dsh-glance-card' },
               petEnabledEntry
                 ? renderSwitchRow({
-                    label: '显示桌宠',
-                    description: '启用后显示原生桌宠；素材不可用或关闭时由悬浮窗接替。',
+                    label: '显示桌面伴侣',
+                    description: '启用后显示桌面伴侣：有可用桌宠素材时显示桌宠，否则显示默认悬浮窗。',
                     checked: petEnabled,
                     disabled: petEnabledEntry.readOnly === true,
                     hot: false,
@@ -1219,10 +1212,10 @@
                       {
                         type: 'button',
                         className: 'dsh-glance-detail-link',
-                        onClick: () => revealAdvanced('dsh-glance-advanced-pet'),
+                        onClick: () => revealAdvanced('dsh-glance-advanced-companion'),
                       },
                       h(Icon, { name: 'sliders' }),
-                      '桌宠详细设置（素材目录、窗口层级）',
+                      '桌面伴侣详细设置（外观、素材与窗口层级）',
                       h(Icon, { name: 'arrow' }),
                     ),
                   )
@@ -1324,33 +1317,6 @@
           ),
 
           h(
-            'section',
-            { className: 'dsh-glance-group', 'data-glance-section': 'widget' },
-            h(
-              'div',
-              { className: 'dsh-glance-group-head' },
-              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'widget' })),
-              h('h3', { className: 'dsh-glance-group-title' }, '悬浮窗'),
-            ),
-            h(
-              'div',
-              { className: 'dsh-glance-card' },
-              widgetEnabledEntry
-                ? renderSwitchRow({
-                    label: '启用悬浮窗',
-                    description: '桌宠未启用或不可用时显示悬浮徽章；长按可拖动，右键有菜单。',
-                    checked: widgetEnabled,
-                    disabled: widgetEnabledEntry.readOnly === true,
-                    hot: false,
-                    name: 'widget.enabled',
-                    errors: errorsByField.get('widget.enabled') || [],
-                    onChange: next => setValue('widget.enabled', next),
-                  })
-                : null,
-            ),
-          ),
-
-          h(
             'div',
             { className: 'dsh-glance-advanced', id: 'dsh-glance-advanced' },
             h(
@@ -1367,7 +1333,7 @@
                 'span',
                 { className: 'dsh-glance-advanced-copy' },
                 h('span', { className: 'dsh-glance-advanced-title' }, '高级设置'),
-                h('span', { className: 'dsh-glance-advanced-sub' }, '主窗口尺寸、徽章外观、桌宠素材与 DSH 连接'),
+                h('span', { className: 'dsh-glance-advanced-sub' }, '主窗口尺寸、桌面伴侣外观与素材、DSH 连接'),
               ),
               h('span', { className: 'dsh-glance-advanced-count' }, `${advancedCount} 项`),
             ),

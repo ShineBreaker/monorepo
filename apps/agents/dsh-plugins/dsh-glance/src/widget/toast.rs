@@ -238,6 +238,7 @@ pub(super) struct Toast {
     title: Label,
     status: Label,
     actions: Actions,
+    provider: gtk4::CssProvider,
     /// 当前显示的那条提醒；`None` 表示没显示。
     current: RefCell<Option<Notice>>,
     /// 等待回答/出错这类粘滞提醒的队列，最后一条是当前显示的（若有）。
@@ -251,6 +252,9 @@ pub(super) struct Toast {
 
 impl Toast {
     pub(super) fn new(application: &gtk4::Application, actions: Actions) -> Rc<Self> {
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string(style());
+        crate::style::install(&provider, "toast style");
         let window = Window::new();
         window.set_title(Some("dsh-glance toast"));
         window.set_default_size(SIZE.0, SIZE.1);
@@ -321,6 +325,7 @@ impl Toast {
                 title,
                 status,
                 actions,
+                provider,
                 current: RefCell::new(None),
                 sticky: RefCell::new(Vec::new()),
                 last_at: Cell::new((0, 0)),
@@ -446,6 +451,9 @@ impl Drop for Toast {
     fn drop(&mut self) {
         // GTK 的顶层窗口表会攥住没销毁的窗口。
         self.window.destroy();
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_remove_provider_for_display(&display, &self.provider);
+        }
     }
 }
 

@@ -16,16 +16,17 @@ test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token
     'pet.selected',
     'main_window.idle_destroy_enabled',
     'main_window.idle_destroy_secs',
-    'widget.enabled',
   ]);
 
   const blur = code.indexOf("'data-glance-section': 'blur'");
   const pet = code.indexOf("'data-glance-section': 'pet'");
   const light = code.indexOf("'data-glance-section': 'light'");
-  const widget = code.indexOf("'data-glance-section': 'widget'");
   const advanced = code.indexOf("id: 'dsh-glance-advanced'");
-  assert.ok(blur > 0 && pet > blur && light > pet && widget > light, '分组顺序应为 模糊 → 桌宠 → 轻量模式 → 悬浮窗');
-  assert.ok(advanced > widget, '高级折叠应位于关键设置之后');
+  assert.ok(blur > 0 && pet > blur && light > pet, '分组顺序应为 模糊 → 桌面伴侣 → 轻量模式');
+  assert.ok(advanced > light, '高级折叠应位于关键设置之后');
+  assert.ok(!code.includes("'data-glance-section': 'widget'"), '悬浮窗不再单独成组');
+  assert.ok(code.includes('显示桌面伴侣'), '总开关应统一为显示桌面伴侣');
+  assert.ok(code.includes("'dsh-glance-advanced-companion'"), '详细设置应跳到合并后的桌面伴侣分组');
 
   // 所有未放在主页面的字段都归入“高级”分组。
   const advancedStart = code.indexOf('const ADVANCED_GROUPS');

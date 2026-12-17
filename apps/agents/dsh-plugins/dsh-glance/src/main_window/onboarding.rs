@@ -922,7 +922,7 @@ impl OnboardingPage {
             ));
             operations.append(&section("设置"));
             operations.append(&body(
-                "· 装好 dsh-glance 设置插件后，在 DSH 的「设置 → 桌面伴侣」里调整参数\n· 桌宠素材也在同页的「桌宠」分组里一键下载，无需安装 dsh-pet 插件\n· 也可以直接编辑 ~/.config/dsh-glance/config.toml，保存后立即生效（启动项除外）",
+                "· 装好 dsh-glance 设置插件后，在 DSH 的「设置 → 桌面伴侣」里调整参数\n· 桌宠素材也在同页一键下载，无需安装 dsh-pet 插件\n· 也可以直接编辑 ~/.config/dsh-glance/config.toml，保存后立即生效（启动项除外）",
             ));
             steps.add_named(&operations, Some(STEP_PAGE_NAMES[3]));
 

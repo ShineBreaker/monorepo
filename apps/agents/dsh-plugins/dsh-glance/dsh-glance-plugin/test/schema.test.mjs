@@ -23,7 +23,6 @@ const EXPECTED_KEYS = [
   'main_window.open_on_startup',
   'main_window.idle_destroy_enabled',
   'main_window.idle_destroy_secs',
-  'widget.enabled',
   'widget.layer',
   'widget.size',
   'widget.opacity',
@@ -49,9 +48,9 @@ function errorsFor(key, value) {
   return validateConfig(withField(key, value));
 }
 
-test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 25 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 26);
+  assert.equal(entries.length, 25);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -136,7 +135,6 @@ test('布尔、字符串、枚举与图标路径字段校验', () => {
     'main_window.inject_transparent_css',
     'main_window.open_on_startup',
     'main_window.idle_destroy_enabled',
-    'widget.enabled',
     'pet.enabled',
   ]) {
     assert.deepEqual(errorsFor(key, true), []);
