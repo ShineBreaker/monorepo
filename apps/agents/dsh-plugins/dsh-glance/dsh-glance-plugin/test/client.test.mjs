@@ -68,7 +68,7 @@ test('client.js 是单文件经典脚本，工厂导出与 settings.section 注�
   assert.equal(registration.descriptor.name, 'settings.section');
   assert.equal(registration.descriptor.id, 'dsh-glance');
   assert.equal(registration.descriptor.order, 40);
-  assert.equal(registration.descriptor.label(), 'dsh-glance');
+  assert.equal(registration.descriptor.label(), '桌面伴侣');
   assert.equal(typeof registration.descriptor.inject, 'function');
   assert.deepEqual({ ...registration.descriptor.inject() }, {});
   assert.equal(typeof registration.component, 'function');

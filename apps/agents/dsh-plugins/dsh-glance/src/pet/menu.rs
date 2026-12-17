@@ -28,7 +28,7 @@ pub const MENU_ORDER: [&str; 15] = [
 ];
 
 /// 属性署名的完整文案（关于菜单、README、设置页共用口径）。
-pub const ABOUT_TEXT: &str = "桌宠形象与动画素材来自 dsh-pet v0.4.14（https://github.com/PC2005-cloud/dsh-pet）：代码 MIT 许可，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权。本程序仅只读使用用户本机已安装的 dsh-pet 素材，素材未随本程序分发。";
+pub const ABOUT_TEXT: &str = "桌宠形象与动画素材来自 dsh-pet v0.4.14（https://github.com/PC2005-cloud/dsh-pet）：dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）。本程序仅在运行时读取用户本机已安装的 dsh-pet 素材，以及用户通过设置页下载到 dsh-glance 数据目录的素材；素材未随本程序分发。";
 
 /// 一级菜单文案。
 pub const LABEL_ANIM: &str = "动作";

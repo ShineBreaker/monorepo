@@ -639,7 +639,7 @@
             },
             'https://github.com/PC2005-cloud/dsh-pet',
           ),
-          '）：代码 MIT 许可，素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权。本程序仅只读使用用户本机已安装的 dsh-pet 素材，素材未随本程序分发。',
+          '）：dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）。本程序仅在运行时读取用户本机已安装的 dsh-pet 素材，以及用户在本页面下载到 dsh-glance 数据目录的素材；素材未随本程序分发。',
         );
       }
 
@@ -802,7 +802,7 @@
           h(
             'div',
             { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
+            h('h2', { className: 'dsh-glance-title' }, '桌面伴侣'),
             configPath
               ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
               : null,
@@ -987,7 +987,7 @@
           h(
             'div',
             { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, 'dsh-glance'),
+            h('h2', { className: 'dsh-glance-title' }, '桌面伴侣'),
             configPath
               ? h('div', { className: 'dsh-glance-path' }, `配置文件：${configPath}`)
               : null,
@@ -1420,7 +1420,7 @@
               name: 'settings.section',
               id: 'dsh-glance',
               order: 40,
-              label: () => 'dsh-glance',
+              label: () => '桌面伴侣',
               inject: () => ({}),
             },
             SettingsSection,
