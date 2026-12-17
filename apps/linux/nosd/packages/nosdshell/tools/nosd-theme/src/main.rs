@@ -33,11 +33,29 @@ struct Args {
     shell_accent_out: Option<PathBuf>,
     theme_css: Option<PathBuf>,
     accent: Option<String>,
+    accent_override: Option<String>,
+}
+
+fn parse_accent_override_hex(s: &str) -> Option<Color> {
+    let raw = s.trim();
+    let h = raw.strip_prefix('#').unwrap_or(raw);
+    if h.len() == 3 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut exp = String::with_capacity(6);
+        for ch in h.chars() {
+            exp.push(ch);
+            exp.push(ch);
+        }
+        return Color::from_hex(&exp);
+    }
+    if h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Color::from_hex(h);
+    }
+    None
 }
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("Error: {msg}");
-    eprintln!("Usage: nosd-theme IMAGE_OR_JSON [--scheme-type T] [--dark|--light|--both] [-o OUT] [-r in:out] [-c CONFIG] [--mode M] [--scheme JSON] [--default-mode M]");
+    eprintln!("Usage: nosd-theme IMAGE_OR_JSON [--scheme-type T] [--dark|--light|--both] [-o OUT] [-r in:out] [-c CONFIG] [--mode M] [--scheme JSON] [--default-mode M] [--accent-override HEX]");
     std::process::exit(2);
 }
 
@@ -54,6 +72,7 @@ fn parse_args() -> Args {
         shell_accent_out: None,
         theme_css: None,
         accent: None,
+        accent_override: None,
     };
     let mut mode_flag: Option<String> = None;
     let mut dark = false;
@@ -84,6 +103,7 @@ fn parse_args() -> Args {
             "--shell-accent-out" => a.shell_accent_out = Some(PathBuf::from(next(&mut i))),
             "--theme-css" => a.theme_css = Some(PathBuf::from(next(&mut i))),
             "--accent" => a.accent = Some(next(&mut i)),
+            "--accent-override" => a.accent_override = Some(next(&mut i)),
             "--scheme-type" => {
                 let v = next(&mut i);
                 if !VALID_SCHEME_TYPES.contains(&v.as_str()) {
@@ -336,8 +356,23 @@ fn run() -> i32 {
         }
     }
 
-    // accent 阴影族与叠加梯统一在出口派生，predefined scheme 与图片取色两条路径共用。
-    for (_, scheme) in result.iter_mut() {
+    let accent_override_color = match &args.accent_override {
+        Some(raw) => match parse_accent_override_hex(raw) {
+            Some(c) => Some(c),
+            None => {
+                eprintln!("Error: invalid --accent-override color (expected #RGB or #RRGGBB): {raw}");
+                return 2;
+            }
+        },
+        None => None,
+    };
+
+    // 若指定 --accent-override，先覆盖 primary/secondary/tertiary 等强调色角色，
+    // 再统一派生 accent 阴影族与叠加梯。
+    for (mode, scheme) in result.iter_mut() {
+        if let Some(accent) = accent_override_color {
+            scheme::apply_accent_override(scheme, accent, mode);
+        }
         scheme::inject_accent_family(scheme);
         scheme::inject_overlay_ladder(scheme);
     }

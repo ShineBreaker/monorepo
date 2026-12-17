@@ -311,6 +311,14 @@ Singleton {
     debounceTimer.restart();
   }
 
+  function accentOverrideArg() {
+    if (!Colors.accentOverridden)
+      return "";
+    const c = Colors.mPrimary;
+    const hex = "#" + Math.round(c.r * 255).toString(16).padStart(2, "0") + Math.round(c.g * 255).toString(16).padStart(2, "0") + Math.round(c.b * 255).toString(16).padStart(2, "0");
+    return ` --accent-override '${hex}'`;
+  }
+
   function executePredefinedScheme(schemeData, mode, wallpaperPath) {
     if (TemplateRegistry.themeBin === "") {
       Logger.w("TemplateProcessor", "nosd-theme unavailable; skipping predefined scheme");
@@ -349,7 +357,7 @@ Singleton {
       // Pass --default-mode so "default" in templates resolves to the current theme mode
       // Pass wallpaper as positional arg so image_path is available in templates (no extraction occurs when --scheme is used)
       const wpArg = wallpaperPath ? `'${wallpaperPath.replace(/'/g, "'\\''")}'` : "";
-      script += `${TemplateRegistry.themeProcessorCmd()} ${wpArg} --scheme '${schemeJsonPathEsc}' --config '${configPathEsc}' --default-mode ${mode}\n`;
+      script += `${TemplateRegistry.themeProcessorCmd()} ${wpArg} --scheme '${schemeJsonPathEsc}' --config '${configPathEsc}' --default-mode ${mode}${accentOverrideArg()}\n`;
     }
 
     // Add user templates if enabled
@@ -540,7 +548,7 @@ Singleton {
       // Don't pass --mode so templates get both dark and light colors (e.g., zed.json needs both)
       // Pass --default-mode so "default" in templates resolves to the current theme mode
       const schemeType = getSchemeType();
-      script += `${TemplateRegistry.themeProcessorCmd()} "$NOSD_WP_PATH" --scheme-type ${schemeType} --config '${pathEsc}' --default-mode ${mode}\n`;
+      script += `${TemplateRegistry.themeProcessorCmd()} "$NOSD_WP_PATH" --scheme-type ${schemeType} --config '${pathEsc}' --default-mode ${mode}${accentOverrideArg()}\n`;
     }
 
     script += buildUserTemplateCommand("$NOSD_WP_PATH", mode);
@@ -565,7 +573,7 @@ Singleton {
     const schemeType = getSchemeType();
     // Don't pass --mode so user templates get both dark and light colors
     // Pass --default-mode so "default" in templates resolves to the current theme mode
-    script += `  ${TemplateRegistry.themeProcessorCmd()} ${inputQuoted} --scheme-type ${schemeType} --config '${userConfigPath}' --default-mode ${mode}\n`;
+    script += `  ${TemplateRegistry.themeProcessorCmd()} ${inputQuoted} --scheme-type ${schemeType} --config '${userConfigPath}' --default-mode ${mode}${accentOverrideArg()}\n`;
     script += "fi";
 
     return script;
@@ -587,7 +595,7 @@ Singleton {
     // Don't pass --mode so user templates get both dark and light colors
     // Pass --default-mode so "default" in templates resolves to the current theme mode
     // Pass wallpaper as positional arg so image_path is available in templates
-    script += `  ${TemplateRegistry.themeProcessorCmd()} ${wpArg} --scheme '${schemeJsonPathEsc}' --config '${userConfigPath}' --default-mode ${mode}\n`;
+    script += `  ${TemplateRegistry.themeProcessorCmd()} ${wpArg} --scheme '${schemeJsonPathEsc}' --config '${userConfigPath}' --default-mode ${mode}${accentOverrideArg()}\n`;
     script += "fi";
 
     return script;

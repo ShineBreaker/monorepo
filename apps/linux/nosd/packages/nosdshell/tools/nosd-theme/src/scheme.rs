@@ -275,6 +275,71 @@ pub fn inject_overlay_ladder(scheme: &mut Scheme) {
     }
 }
 
+/// 覆盖主强调色家族（DESIGN §5 `ui.accentOverride`）。
+/// 在 `inject_accent_family` 与 `inject_overlay_ladder` 之前调用：
+/// 固定覆盖 primary/secondary/tertiary 及其容器/Fixed/on_* 角色；若 scheme
+/// 已含 surface_tint/hover/on_hover 一并对齐。
+pub fn apply_accent_override(scheme: &mut Scheme, accent: Color, mode: &str) {
+    let is_dark = mode == "dark";
+    let accent_hex = accent.to_hex();
+    let lum = 0.299 * (accent.r as f64 / 255.0)
+        + 0.587 * (accent.g as f64 / 255.0)
+        + 0.114 * (accent.b as f64 / 255.0);
+    let on_accent = if lum > 0.6 {
+        Color::new(0x30, 0x30, 0x30)
+    } else {
+        Color::new(0xff, 0xff, 0xff)
+    };
+    let on_accent_hex = on_accent.to_hex();
+
+    let (ah, as_, _) = accent.to_hsl();
+    let container = if is_dark { make_container_dark(accent) } else { make_container_light(accent) };
+    let on_l = if is_dark { 0.90 } else { 0.15 };
+    let on_container = ensure_contrast(Color::from_hsl(ah, as_, on_l), container, 4.5, None);
+    let (fixed, fixed_dim) = if is_dark { make_fixed_dark(accent) } else { make_fixed_light(accent) };
+    let (fix_l, fix_var_l) = if is_dark { (0.15, 0.20) } else { (0.90, 0.85) };
+    let on_fixed = ensure_contrast(Color::from_hsl(ah, 0.15, fix_l), fixed, 4.5, None);
+    let on_fixed_var = ensure_contrast(Color::from_hsl(ah, 0.15, fix_var_l), fixed_dim, 4.5, None);
+    let inv_primary = Color::from_hsl(ah, (as_ * 0.8).max(0.5), if is_dark { 0.40 } else { 0.70 });
+
+    let container_hex = container.to_hex();
+    let on_container_hex = on_container.to_hex();
+    let fixed_hex = fixed.to_hex();
+    let fixed_dim_hex = fixed_dim.to_hex();
+    let on_fixed_hex = on_fixed.to_hex();
+    let on_fixed_var_hex = on_fixed_var.to_hex();
+
+    let mut set_role = |key: &str, val: &str| {
+        if let Some((_, existing)) = scheme.iter_mut().find(|(k, _)| k == key) {
+            *existing = val.to_string();
+        } else {
+            scheme.push((key.to_string(), val.to_string()));
+        }
+    };
+
+    for prefix in ["primary", "secondary", "tertiary"] {
+        set_role(prefix, &accent_hex);
+        set_role(&format!("on_{prefix}"), &on_accent_hex);
+        set_role(&format!("{prefix}_container"), &container_hex);
+        set_role(&format!("on_{prefix}_container"), &on_container_hex);
+        set_role(&format!("{prefix}_fixed"), &fixed_hex);
+        set_role(&format!("{prefix}_fixed_dim"), &fixed_dim_hex);
+        set_role(&format!("on_{prefix}_fixed"), &on_fixed_hex);
+        set_role(&format!("on_{prefix}_fixed_variant"), &on_fixed_var_hex);
+    }
+    set_role("inverse_primary", &inv_primary.to_hex());
+
+    for (key, val) in [
+        ("surface_tint", accent_hex.as_str()),
+        ("hover", accent_hex.as_str()),
+        ("on_hover", on_accent_hex.as_str()),
+    ] {
+        if let Some((_, existing)) = scheme.iter_mut().find(|(k, _)| k == key) {
+            *existing = val.to_string();
+        }
+    }
+}
+
 /// 把派生出的 9 条并入 scheme；同名键已存在时不覆盖。
 pub fn inject_accent_family(scheme: &mut Scheme) {
     let Some(primary) = scheme
@@ -423,5 +488,33 @@ mod tests {
         assert!(scheme.iter().any(|(k, v)| k == "terminal_foreground" && v == "#ffffff"));
         assert!(scheme.iter().any(|(k, v)| k == "terminal_normal_black" && v == "#000000"));
         assert!(scheme.iter().any(|(k, v)| k == "terminal_bright_red" && v == "#ff0000"));
+    }
+
+    #[test]
+    fn accent_override_updates_roles_before_injection() {
+        let data = tokyo_night();
+        let dark_accent = Color::from_hex("#2ca7f8").unwrap();
+        let mut dark = expand_predefined_scheme(&data, "dark").unwrap();
+        apply_accent_override(&mut dark, dark_accent, "dark");
+        inject_accent_family(&mut dark);
+        inject_overlay_ladder(&mut dark);
+
+        let get = |s: &Scheme, k: &str| s.iter().find(|(n, _)| n == k).unwrap().1.clone();
+        assert_eq!(get(&dark, "primary"), "#2ca7f8");
+        assert_eq!(get(&dark, "secondary"), "#2ca7f8");
+        assert_eq!(get(&dark, "tertiary"), "#2ca7f8");
+        // #2ca7f8 lum = 0.299*0.173 + 0.587*0.655 + 0.114*0.973 ≈ 0.547 <= 0.6 -> #ffffff
+        assert_eq!(get(&dark, "on_primary"), "#ffffff");
+        // accent family derived from overridden primary, not scheme's original #7aa2f7
+        assert_eq!(
+            get(&dark, "accent_hover_color"),
+            derive_accent_family(dark_accent).into_iter().find(|(k, _)| k == "accent_hover_color").unwrap().1
+        );
+
+        let bright_accent = Color::from_hex("#f0f0f0").unwrap();
+        let mut light = expand_predefined_scheme(&data, "light").unwrap();
+        apply_accent_override(&mut light, bright_accent, "light");
+        assert_eq!(get(&light, "primary"), "#f0f0f0");
+        assert_eq!(get(&light, "on_primary"), "#303030");
     }
 }

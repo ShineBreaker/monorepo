@@ -51,6 +51,14 @@ Singleton {
     }
   }
 
+  Connections {
+    target: Settings.data.ui
+    function onAccentOverrideChanged() {
+      Logger.d("AppThemeService", "Accent override changed to:", Settings.data.ui.accentOverride);
+      generate();
+    }
+  }
+
   // PUBLIC FUNCTIONS
   function init() {
     Logger.i("AppThemeService", "Service started");
