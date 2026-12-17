@@ -33,7 +33,7 @@ NIconButton {
   baseSize: fashionMode ? Style.dockPluginCellSize : (efficientMode ? Style.dockPluginSize : Style.getCapsuleHeightForScreen(screenName))
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
-  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusL
+  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusWindow
   icon: isFull ? "trash-x" : "trash"
   iconSource: onShellSurface ? ThemeIcons.symbolicOnly(isFull ? "user-trash-full" : "user-trash") : ""
   recolorIcon: onShellSurface
@@ -71,10 +71,10 @@ NIconButton {
       onStreamFinished: root.isFull = this.text.trim() !== ""
     }
     onExited: (exitCode, exitStatus) => {
-                // Missing trash directory just means the trash is empty
-                if (exitCode !== 0)
-                root.isFull = false;
-              }
+      // Missing trash directory just means the trash is empty
+      if (exitCode !== 0)
+        root.isFull = false;
+    }
   }
 
   NPopupContextMenu {
@@ -94,14 +94,14 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
-                   if (action === "open") {
-                     root.openTrash();
-                   } else if (action === "empty-trash") {
-                     PanelService.showContextMenu(confirmMenu, root, screen);
-                   }
-                 }
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
+      if (action === "open") {
+        root.openTrash();
+      } else if (action === "empty-trash") {
+        PanelService.showContextMenu(confirmMenu, root, screen);
+      }
+    }
   }
 
   // Confirmation step for the destructive action
@@ -122,12 +122,12 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   confirmMenu.close();
-                   PanelService.closeContextMenu(screen);
-                   if (action === "confirm-empty") {
-                     Quickshell.execDetached(["gio", "trash", "--empty"]);
-                     root.refresh();
-                   }
-                 }
+      confirmMenu.close();
+      PanelService.closeContextMenu(screen);
+      if (action === "confirm-empty") {
+        Quickshell.execDetached(["gio", "trash", "--empty"]);
+        root.refresh();
+      }
+    }
   }
 }

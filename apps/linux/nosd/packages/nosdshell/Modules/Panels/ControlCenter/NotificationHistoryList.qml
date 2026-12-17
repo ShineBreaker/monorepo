@@ -186,12 +186,12 @@ Item {
                     bucket: g.bucket
                   });
         for (const mi of g.members)
-        rows.push({
-                    kind: "notif",
-                    modelIndex: mi,
-                    groupKey: g.key,
-                    bucket: g.bucket
-                  });
+          rows.push({
+                      kind: "notif",
+                      modelIndex: mi,
+                      groupKey: g.key,
+                      bucket: g.bucket
+                    });
       }
     };
     for (var i = 0; i < _historyRows.length; i++) {
@@ -385,38 +385,38 @@ Item {
   // actions, Enter activates, Delete removes. Tab no longer filters: the day
   // sections are rows now.
   Keys.onPressed: event => {
-                    root.keyboardFocus = true;
-                    if (Keybinds.checkKey(event, 'up', Settings)) {
-                      root.moveSelection(-1);
-                      event.accepted = true;
-                      return;
-                    }
-                    if (Keybinds.checkKey(event, 'down', Settings)) {
-                      root.moveSelection(1);
-                      event.accepted = true;
-                      return;
-                    }
-                    if (Keybinds.checkKey(event, 'left', Settings)) {
-                      root.moveAction(-1);
-                      event.accepted = true;
-                      return;
-                    }
-                    if (Keybinds.checkKey(event, 'right', Settings)) {
-                      root.moveAction(1);
-                      event.accepted = true;
-                      return;
-                    }
-                    if (Keybinds.checkKey(event, 'enter', Settings)) {
-                      root.activateSelection();
-                      event.accepted = true;
-                      return;
-                    }
-                    if (Keybinds.checkKey(event, 'remove', Settings) || event.key === Qt.Key_Delete) {
-                      root.removeSelection();
-                      event.accepted = true;
-                      return;
-                    }
-                  }
+    root.keyboardFocus = true;
+    if (Keybinds.checkKey(event, 'up', Settings)) {
+      root.moveSelection(-1);
+      event.accepted = true;
+      return;
+    }
+    if (Keybinds.checkKey(event, 'down', Settings)) {
+      root.moveSelection(1);
+      event.accepted = true;
+      return;
+    }
+    if (Keybinds.checkKey(event, 'left', Settings)) {
+      root.moveAction(-1);
+      event.accepted = true;
+      return;
+    }
+    if (Keybinds.checkKey(event, 'right', Settings)) {
+      root.moveAction(1);
+      event.accepted = true;
+      return;
+    }
+    if (Keybinds.checkKey(event, 'enter', Settings)) {
+      root.activateSelection();
+      event.accepted = true;
+      return;
+    }
+    if (Keybinds.checkKey(event, 'remove', Settings) || event.key === Qt.Key_Delete) {
+      root.removeSelection();
+      event.accepted = true;
+      return;
+    }
+  }
 
   implicitHeight: mainColumn.implicitHeight
 
@@ -572,7 +572,7 @@ Item {
               Layout.fillWidth: true
               text: I18n.tr("notifications.panel.title")
               pointSize: Style.fontSizeS
-              color: Qt.alpha(Colors.onShell, 0.6)
+              color: Colors.onShellTertiary
               font.weight: Style.fontWeightMedium
               elide: Text.ElideRight
             }
@@ -623,7 +623,7 @@ Item {
             visible: modelData.kind === "section"
             text: root.bucketTitle(modelData.bucket)
             pointSize: Style.fontSizeXS
-            color: Qt.alpha(Colors.onShell, 0.6)
+            color: Colors.onShellTertiary
             font.weight: Style.fontWeightMedium
             elide: Text.ElideRight
           }
@@ -967,71 +967,71 @@ Item {
             }
 
             onPressed: mouse => {
-                         root.keyboardFocus = false;
-                         root.focusIndex = delegateItem.rowIndex;
-                         root.actionIndex = -1;
-                         if (delegateItem.isExpanded)
-                         interactionArea.pendingLink = interactionArea.linkAtPoint(mouse.x, mouse.y);
-                         if (mouse.button !== Qt.LeftButton)
-                         return;
-                         const globalPoint = interactionArea.mapToGlobal(mouse.x, mouse.y);
-                         interactionArea.pressGlobalX = globalPoint.x;
-                         interactionArea.pressGlobalY = globalPoint.y;
-                         interactionArea.isSwiping = false;
-                       }
+              root.keyboardFocus = false;
+              root.focusIndex = delegateItem.rowIndex;
+              root.actionIndex = -1;
+              if (delegateItem.isExpanded)
+                interactionArea.pendingLink = interactionArea.linkAtPoint(mouse.x, mouse.y);
+              if (mouse.button !== Qt.LeftButton)
+                return;
+              const globalPoint = interactionArea.mapToGlobal(mouse.x, mouse.y);
+              interactionArea.pressGlobalX = globalPoint.x;
+              interactionArea.pressGlobalY = globalPoint.y;
+              interactionArea.isSwiping = false;
+            }
             onPositionChanged: mouse => {
-                                 if (!(mouse.buttons & Qt.LeftButton) || delegateItem.isRemoving)
-                                 return;
-                                 const globalPoint = interactionArea.mapToGlobal(mouse.x, mouse.y);
-                                 const deltaX = globalPoint.x - interactionArea.pressGlobalX;
-                                 const deltaY = globalPoint.y - interactionArea.pressGlobalY;
+              if (!(mouse.buttons & Qt.LeftButton) || delegateItem.isRemoving)
+                return;
+              const globalPoint = interactionArea.mapToGlobal(mouse.x, mouse.y);
+              const deltaX = globalPoint.x - interactionArea.pressGlobalX;
+              const deltaY = globalPoint.y - interactionArea.pressGlobalY;
 
-                                 if (!interactionArea.isSwiping) {
-                                   if (Math.abs(deltaX) < interactionArea.swipeStartThreshold)
-                                   return;
-                                   // Only horizontal-dominant movement starts a swipe.
-                                   if (Math.abs(deltaX) <= Math.abs(deltaY) * 1.15)
-                                   return;
-                                   interactionArea.isSwiping = true;
-                                 }
-                                 if (interactionArea.pendingLink && Math.abs(deltaX) >= interactionArea.swipeStartThreshold)
-                                 interactionArea.pendingLink = "";
-                                 interactionArea.swipeOffset = deltaX;
-                               }
+              if (!interactionArea.isSwiping) {
+                if (Math.abs(deltaX) < interactionArea.swipeStartThreshold)
+                  return;
+                // Only horizontal-dominant movement starts a swipe.
+                if (Math.abs(deltaX) <= Math.abs(deltaY) * 1.15)
+                  return;
+                interactionArea.isSwiping = true;
+              }
+              if (interactionArea.pendingLink && Math.abs(deltaX) >= interactionArea.swipeStartThreshold)
+                interactionArea.pendingLink = "";
+              interactionArea.swipeOffset = deltaX;
+            }
             onReleased: mouse => {
-                          if (mouse.button !== Qt.LeftButton)
-                          return;
+              if (mouse.button !== Qt.LeftButton)
+                return;
 
-                          if (interactionArea.isSwiping) {
-                            // Past the threshold the row flies out and goes;
-                            // short of it the spring-back Behavior applies.
-                            if (Math.abs(interactionArea.swipeOffset) >= interactionArea.swipeDismissThreshold)
-                            delegateItem.dismiss(interactionArea.swipeOffset >= 0 ? 1 : -1);
-                            else
-                            interactionArea.swipeOffset = 0;
-                            interactionArea.isSwiping = false;
-                            interactionArea.pendingLink = "";
-                            return;
-                          }
+              if (interactionArea.isSwiping) {
+                // Past the threshold the row flies out and goes;
+                // short of it the spring-back Behavior applies.
+                if (Math.abs(interactionArea.swipeOffset) >= interactionArea.swipeDismissThreshold)
+                  delegateItem.dismiss(interactionArea.swipeOffset >= 0 ? 1 : -1);
+                else
+                  interactionArea.swipeOffset = 0;
+                interactionArea.isSwiping = false;
+                interactionArea.pendingLink = "";
+                return;
+              }
 
-                          if (interactionArea.pendingLink) {
-                            Qt.openUrlExternally(interactionArea.pendingLink);
-                            interactionArea.pendingLink = "";
-                            return;
-                          }
+              if (interactionArea.pendingLink) {
+                Qt.openUrlExternally(interactionArea.pendingLink);
+                interactionArea.pendingLink = "";
+                return;
+              }
 
-                          // Collapsed group → expand; truncated text → expand
-                          // in place; otherwise the primary action.
-                          if (delegateItem.groupSize > 1 && !delegateItem.isGroupExpanded) {
-                            root.expandedGroup = delegateItem.groupKey;
-                            return;
-                          }
-                          if (delegateItem.canExpand) {
-                            root.expandedNotification = delegateItem.notificationId;
-                            return;
-                          }
-                          root.invokeDefault(delegateItem.notificationId, delegateItem.appName);
-                        }
+              // Collapsed group → expand; truncated text → expand
+              // in place; otherwise the primary action.
+              if (delegateItem.groupSize > 1 && !delegateItem.isGroupExpanded) {
+                root.expandedGroup = delegateItem.groupKey;
+                return;
+              }
+              if (delegateItem.canExpand) {
+                root.expandedNotification = delegateItem.notificationId;
+                return;
+              }
+              root.invokeDefault(delegateItem.notificationId, delegateItem.appName);
+            }
             onCanceled: {
               interactionArea.isSwiping = false;
               interactionArea.swipeOffset = 0;

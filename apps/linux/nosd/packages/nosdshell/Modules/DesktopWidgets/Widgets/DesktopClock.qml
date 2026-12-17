@@ -81,7 +81,7 @@ DraggableDesktopWidget {
     id: clockMask
     anchors.fill: parent
     color: "transparent"
-    radius: root.roundedCorners ? Math.min(Math.round(Style.radiusL * root.widgetScale), Style.radiusL, width / 2, height / 2) : 0
+    radius: root.roundedCorners ? Math.min(Math.round(Style.radiusWindow * root.widgetScale), Style.radiusWindow, width / 2, height / 2) : 0
     clip: true
     Loader {
       id: contentLoader

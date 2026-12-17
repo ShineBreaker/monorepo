@@ -82,7 +82,7 @@ Popup {
       anchors.fill: parent
       // DDialog plate (DESIGN §3.11): maskDark, not an opaque scheme surface.
       color: Colors.maskDark
-      radius: Style.radiusL
+      radius: Style.radiusWindow
       border.color: Colors.mOutline
       border.width: Style.borderM
     }
@@ -170,69 +170,69 @@ Popup {
     // Sorting. Labelled NComboBox so every popup combo shares one column
     // instead of starting wherever its label happens to end.
     NComboBox {
-        id: sortingComboBox
-        label: I18n.tr("wallpaper.panel.sorting-label")
-        Layout.fillWidth: true
-        model: [
-          {
-            "key": "date_added",
-            "name": I18n.tr("wallpaper.panel.sorting-date-added")
-          },
-          {
-            "key": "relevance",
-            "name": I18n.tr("wallpaper.panel.sorting-relevance")
-          },
-          {
-            "key": "random",
-            "name": I18n.tr("common.random")
-          },
-          {
-            "key": "views",
-            "name": I18n.tr("wallpaper.panel.sorting-views")
-          },
-          {
-            "key": "favorites",
-            "name": I18n.tr("wallpaper.panel.sorting-favorites")
-          },
-          {
-            "key": "toplist",
-            "name": I18n.tr("wallpaper.panel.sorting-toplist")
-          }
-        ]
-        currentKey: Settings.data.wallpaper.wallhavenSorting || "relevance"
-        onSelected: key => {
-                      Settings.data.wallpaper.wallhavenSorting = key;
-                      if (typeof WallhavenService !== "undefined") {
-                        WallhavenService.sorting = key;
-                        WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
-                      }
-                    }
+      id: sortingComboBox
+      label: I18n.tr("wallpaper.panel.sorting-label")
+      Layout.fillWidth: true
+      model: [
+        {
+          "key": "date_added",
+          "name": I18n.tr("wallpaper.panel.sorting-date-added")
+        },
+        {
+          "key": "relevance",
+          "name": I18n.tr("wallpaper.panel.sorting-relevance")
+        },
+        {
+          "key": "random",
+          "name": I18n.tr("common.random")
+        },
+        {
+          "key": "views",
+          "name": I18n.tr("wallpaper.panel.sorting-views")
+        },
+        {
+          "key": "favorites",
+          "name": I18n.tr("wallpaper.panel.sorting-favorites")
+        },
+        {
+          "key": "toplist",
+          "name": I18n.tr("wallpaper.panel.sorting-toplist")
+        }
+      ]
+      currentKey: Settings.data.wallpaper.wallhavenSorting || "relevance"
+      onSelected: key => {
+        Settings.data.wallpaper.wallhavenSorting = key;
+        if (typeof WallhavenService !== "undefined") {
+          WallhavenService.sorting = key;
+          WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
+        }
+      }
     }
 
     // Order
     NComboBox {
-        id: orderComboBox
-        label: I18n.tr("wallpaper.panel.order-label")
-        Layout.fillWidth: true
-        visible: sortingComboBox.currentKey !== "random"
-        model: [
-          {
-            "key": "desc",
-            "name": I18n.tr("wallpaper.panel.order-desc")
-          },
-          {
-            "key": "asc",
-            "name": I18n.tr("wallpaper.panel.order-asc")
-          }
-        ]
-        currentKey: Settings.data.wallpaper.wallhavenOrder || "desc"
-        onSelected: key => {
-                      Settings.data.wallpaper.wallhavenOrder = key;
-                      if (typeof WallhavenService !== "undefined") {
-                        WallhavenService.order = key;
-                        WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
-                      }
-                    }
+      id: orderComboBox
+      label: I18n.tr("wallpaper.panel.order-label")
+      Layout.fillWidth: true
+      visible: sortingComboBox.currentKey !== "random"
+      model: [
+        {
+          "key": "desc",
+          "name": I18n.tr("wallpaper.panel.order-desc")
+        },
+        {
+          "key": "asc",
+          "name": I18n.tr("wallpaper.panel.order-asc")
+        }
+      ]
+      currentKey: Settings.data.wallpaper.wallhavenOrder || "desc"
+      onSelected: key => {
+        Settings.data.wallpaper.wallhavenOrder = key;
+        if (typeof WallhavenService !== "undefined") {
+          WallhavenService.order = key;
+          WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
+        }
+      }
     }
 
     // Purity selector
@@ -308,7 +308,7 @@ Popup {
               id: sfwBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: sfwToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -359,7 +359,7 @@ Popup {
               id: sketchyBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: sketchyToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -411,7 +411,7 @@ Popup {
               id: nsfwBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: nsfwToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -448,8 +448,8 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       purityRow.updatePurity(checked, purityRow.getPurityValue(1), purityRow.getPurityValue(2));
-                     }
+            purityRow.updatePurity(checked, purityRow.getPurityValue(1), purityRow.getPurityValue(2));
+          }
         }
 
         QtObject {
@@ -457,8 +457,8 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       purityRow.updatePurity(purityRow.getPurityValue(0), checked, purityRow.getPurityValue(2));
-                     }
+            purityRow.updatePurity(purityRow.getPurityValue(0), checked, purityRow.getPurityValue(2));
+          }
         }
 
         QtObject {
@@ -466,87 +466,87 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       purityRow.updatePurity(purityRow.getPurityValue(0), purityRow.getPurityValue(1), checked);
-                     }
+            purityRow.updatePurity(purityRow.getPurityValue(0), purityRow.getPurityValue(1), checked);
+          }
         }
       }
     }
 
     // Aspect Ratio
     NComboBox {
-        id: ratioComboBox
-        label: I18n.tr("wallpaper.panel.ratios-label")
-        Layout.fillWidth: true
-        model: [
-          {
-            "key": "",
-            "name": I18n.tr("wallpaper.panel.ratios-any")
-          },
-          {
-            "key": "landscape",
-            "name": I18n.tr("wallpaper.panel.ratios-all-wide")
-          },
-          {
-            "key": "portrait",
-            "name": I18n.tr("wallpaper.panel.ratios-all-portrait")
-          },
-          {
-            "key": "16x9",
-            "name": "16x9"
-          },
-          {
-            "key": "16x10",
-            "name": "16x10"
-          },
-          {
-            "key": "21x9",
-            "name": "21x9"
-          },
-          {
-            "key": "32x9",
-            "name": "32x9"
-          },
-          {
-            "key": "48x9",
-            "name": "48x9"
-          },
-          {
-            "key": "9x16",
-            "name": "9x16"
-          },
-          {
-            "key": "10x16",
-            "name": "10x16"
-          },
-          {
-            "key": "9x18",
-            "name": "9x18"
-          },
-          {
-            "key": "1x1",
-            "name": "1x1"
-          },
-          {
-            "key": "3x2",
-            "name": "3x2"
-          },
-          {
-            "key": "4x3",
-            "name": "4x3"
-          },
-          {
-            "key": "5x4",
-            "name": "5x4"
-          }
-        ]
-        currentKey: Settings.data.wallpaper.wallhavenRatios || ""
-        onSelected: key => {
-                      Settings.data.wallpaper.wallhavenRatios = key;
-                      if (typeof WallhavenService !== "undefined") {
-                        WallhavenService.ratios = key;
-                        WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
-                      }
-                    }
+      id: ratioComboBox
+      label: I18n.tr("wallpaper.panel.ratios-label")
+      Layout.fillWidth: true
+      model: [
+        {
+          "key": "",
+          "name": I18n.tr("wallpaper.panel.ratios-any")
+        },
+        {
+          "key": "landscape",
+          "name": I18n.tr("wallpaper.panel.ratios-all-wide")
+        },
+        {
+          "key": "portrait",
+          "name": I18n.tr("wallpaper.panel.ratios-all-portrait")
+        },
+        {
+          "key": "16x9",
+          "name": "16x9"
+        },
+        {
+          "key": "16x10",
+          "name": "16x10"
+        },
+        {
+          "key": "21x9",
+          "name": "21x9"
+        },
+        {
+          "key": "32x9",
+          "name": "32x9"
+        },
+        {
+          "key": "48x9",
+          "name": "48x9"
+        },
+        {
+          "key": "9x16",
+          "name": "9x16"
+        },
+        {
+          "key": "10x16",
+          "name": "10x16"
+        },
+        {
+          "key": "9x18",
+          "name": "9x18"
+        },
+        {
+          "key": "1x1",
+          "name": "1x1"
+        },
+        {
+          "key": "3x2",
+          "name": "3x2"
+        },
+        {
+          "key": "4x3",
+          "name": "4x3"
+        },
+        {
+          "key": "5x4",
+          "name": "5x4"
+        }
+      ]
+      currentKey: Settings.data.wallpaper.wallhavenRatios || ""
+      onSelected: key => {
+        Settings.data.wallpaper.wallhavenRatios = key;
+        if (typeof WallhavenService !== "undefined") {
+          WallhavenService.ratios = key;
+          WallhavenService.search(Settings.data.wallpaper.wallhavenQuery || "", 1);
+        }
+      }
     }
 
     // Categories
@@ -616,7 +616,7 @@ Popup {
               id: generalBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: generalToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -667,7 +667,7 @@ Popup {
               id: animeBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: animeToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -718,7 +718,7 @@ Popup {
               id: peopleBox
               implicitWidth: Math.round(Style.baseWidgetSize * 0.7)
               implicitHeight: Math.round(Style.baseWidgetSize * 0.7)
-              radius: Style.radiusXS
+              radius: Style.radiusRow
               color: peopleToggle.checked ? Colors.mPrimary : Colors.mSurface
               border.color: Colors.mOutline
               border.width: Style.borderS
@@ -755,8 +755,8 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       categoriesRow.updateCategories(checked, categoriesRow.getCategoryValue(1), categoriesRow.getCategoryValue(2));
-                     }
+            categoriesRow.updateCategories(checked, categoriesRow.getCategoryValue(1), categoriesRow.getCategoryValue(2));
+          }
         }
 
         QtObject {
@@ -764,8 +764,8 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       categoriesRow.updateCategories(categoriesRow.getCategoryValue(0), checked, categoriesRow.getCategoryValue(2));
-                     }
+            categoriesRow.updateCategories(categoriesRow.getCategoryValue(0), checked, categoriesRow.getCategoryValue(2));
+          }
         }
 
         QtObject {
@@ -773,8 +773,8 @@ Popup {
           property bool checked: false
           signal toggled(bool checked)
           onToggled: checked => {
-                       categoriesRow.updateCategories(categoriesRow.getCategoryValue(0), categoriesRow.getCategoryValue(1), checked);
-                     }
+            categoriesRow.updateCategories(categoriesRow.getCategoryValue(0), categoriesRow.getCategoryValue(1), checked);
+          }
         }
       }
     }
@@ -785,34 +785,34 @@ Popup {
       spacing: Style.settingsGroupGap
 
       NComboBox {
-          id: resolutionModeComboBox
-          label: I18n.tr("wallpaper.panel.resolution-mode-label")
-          Layout.fillWidth: true
-          model: [
-            {
-              "key": "atleast",
-              "name": I18n.tr("wallpaper.panel.resolution-atleast")
-            },
-            {
-              "key": "exact",
-              "name": I18n.tr("wallpaper.panel.resolution-exact")
-            }
-          ]
-          currentKey: Settings.data.wallpaper.wallhavenResolutionMode || "atleast"
+        id: resolutionModeComboBox
+        label: I18n.tr("wallpaper.panel.resolution-mode-label")
+        Layout.fillWidth: true
+        model: [
+          {
+            "key": "atleast",
+            "name": I18n.tr("wallpaper.panel.resolution-atleast")
+          },
+          {
+            "key": "exact",
+            "name": I18n.tr("wallpaper.panel.resolution-exact")
+          }
+        ]
+        currentKey: Settings.data.wallpaper.wallhavenResolutionMode || "atleast"
 
-          Connections {
-            target: Settings.data.wallpaper
-            function onWallhavenResolutionModeChanged() {
-              if (resolutionModeComboBox.currentKey !== Settings.data.wallpaper.wallhavenResolutionMode) {
-                resolutionModeComboBox.currentKey = Settings.data.wallpaper.wallhavenResolutionMode || "atleast";
-              }
+        Connections {
+          target: Settings.data.wallpaper
+          function onWallhavenResolutionModeChanged() {
+            if (resolutionModeComboBox.currentKey !== Settings.data.wallpaper.wallhavenResolutionMode) {
+              resolutionModeComboBox.currentKey = Settings.data.wallpaper.wallhavenResolutionMode || "atleast";
             }
           }
+        }
 
-          onSelected: key => {
-                        Settings.data.wallpaper.wallhavenResolutionMode = key;
-                        updateResolution(false);
-                      }
+        onSelected: key => {
+          Settings.data.wallpaper.wallhavenResolutionMode = key;
+          updateResolution(false);
+        }
       }
 
       NDccRow {
@@ -939,8 +939,8 @@ Popup {
 
           // Close the popup after applying (delay to prevent click propagation)
           Qt.callLater(() => {
-                         root.hide();
-                       });
+            root.hide();
+          });
         }
       }
     }

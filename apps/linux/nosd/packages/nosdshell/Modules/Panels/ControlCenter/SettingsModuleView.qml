@@ -856,7 +856,7 @@ Item {
             visible: searchInput.text === ""
             elide: Text.ElideRight
             text: I18n.tr("settings.search-placeholder")
-            color: Qt.alpha(Colors.onShell, 0.6)
+            color: Colors.onShellTertiary
             font.pointSize: Style.fontSizeS
           }
         }

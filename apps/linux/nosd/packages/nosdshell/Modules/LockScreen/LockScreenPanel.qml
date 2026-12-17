@@ -90,15 +90,15 @@ Item {
 
     // DDE band (DESIGN §3.9, lockframe.cpp): 132 px tall, 33 px above the
     // bottom. The auth block is vertically centred in the space left above it.
-    readonly property int bandHeight: Math.round(132 * Style.uiScaleRatio)
-    readonly property int bandEdgeMargin: Math.round(33 * Style.uiScaleRatio)
+    readonly property int bandHeight: Math.round(Style.lockBandHeight * Style.uiScaleRatio)
+    readonly property int bandEdgeMargin: Math.round(Style.lockBandMargin * Style.uiScaleRatio)
 
     // Let the content size the container; a fixed height clipped/overlapped the
     // rows once the DDE centre block was added (avatar + name + field).
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.verticalCenter: parent.verticalCenter
     anchors.verticalCenterOffset: -bandHeight / 2
-    radius: Style.radiusL
+    radius: Style.radiusWindow
     color: "transparent"
 
     // Wrap the content: the power row below is driven by sessionMenu.powerOptions

@@ -91,7 +91,7 @@ DraggableDesktopWidget {
         sourceItem: Rectangle {
           width: root.showBackground ? root.width - Math.round(Style.marginXS * widgetScale) * 2 : root.width
           height: root.showBackground ? root.height - Math.round(Style.marginXS * widgetScale) : root.height
-          radius: root.roundedCorners ? Math.round(Math.max(0, (Style.radiusL - Style.marginXS) * widgetScale)) : 0
+          radius: root.roundedCorners ? Math.round(Math.max(0, (Style.radiusWindow - Style.marginXS) * widgetScale)) : 0
           color: "white" // nosd:raw-ok mask alpha source; only opacity is sampled
         }
       }
@@ -209,7 +209,7 @@ DraggableDesktopWidget {
       NImageRounded {
         visible: hasPlayer
         anchors.fill: parent
-        radius: Math.round(Style.radiusM * widgetScale)
+        radius: Math.round(Style.radiusPopup * widgetScale)
         imagePath: MediaService.trackArtUrl
         imageFillMode: Image.PreserveAspectCrop
         fallbackIcon: isPlaying ? "media-pause" : "media-play"
@@ -274,7 +274,7 @@ DraggableDesktopWidget {
         enabled: hasPlayer && MediaService.canGoPrevious
         colorBg: Colors.mSurfaceVariant
         colorFg: enabled ? Colors.mPrimary : Colors.mOnSurfaceVariant
-        customRadius: Math.round(Style.radiusS * widgetScale)
+        customRadius: Math.round(Style.radiusItem * widgetScale)
         onClicked: {
           if (enabled)
             MediaService.previous();
@@ -289,7 +289,7 @@ DraggableDesktopWidget {
         colorFg: Colors.mOnPrimary
         colorBgHover: Colors.accentHover
         colorFgHover: Colors.mOnPrimary
-        customRadius: Math.round(Style.radiusS * widgetScale)
+        customRadius: Math.round(Style.radiusItem * widgetScale)
         onClicked: {
           if (enabled) {
             MediaService.playPause();
@@ -310,7 +310,7 @@ DraggableDesktopWidget {
         enabled: hasPlayer && MediaService.canGoNext
         colorBg: Colors.mSurfaceVariant
         colorFg: enabled ? Colors.mPrimary : Colors.mOnSurfaceVariant
-        customRadius: Math.round(Style.radiusS * widgetScale)
+        customRadius: Math.round(Style.radiusItem * widgetScale)
         onClicked: {
           if (enabled)
             MediaService.next();

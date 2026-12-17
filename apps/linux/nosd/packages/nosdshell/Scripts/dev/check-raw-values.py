@@ -97,6 +97,37 @@ GEOM_PROPS = (
 GEOM = re.compile(rf"(?:^|[.\s{{(])({GEOM_PROPS}):\s*(-?\d+(?:\.\d+)?)\s*(?://.*)?$")
 
 
+LEGACY_RADIUS = re.compile(r"\bStyle\.(?:radius(?:XXXS|XXS|XS|S|M|L)|iRadius(?:XXXS|XXS|XS|S|M|L))\b")
+FOUR_PX_TOKENS = (
+    "marginXS",
+    "marginS",
+    "marginM",
+    "marginL",
+    "marginXL",
+    "marginXXL",
+    "settingsGroupSpacing",
+    "settingsRowPaddingH",
+    "settingsRowPaddingV",
+    "settingsContentInset",
+    "settingsModuleSpacing",
+    "menuItemPadding",
+)
+
+
+def check_style_grid():
+    style_text = (ROOT / "Commons/Style.qml").read_text(errors="replace")
+    errors = []
+    for name in FOUR_PX_TOKENS:
+        m = re.search(rf"property\s+int\s+{name}:\s*Math\.round\((\d+)\s*\*\s*uiScaleRatio\)", style_text)
+        if not m:
+            errors.append(f"Commons/Style.qml: cannot parse 4px token {name}")
+            continue
+        val = int(m.group(1))
+        if val % 4 != 0:
+            errors.append(f"Commons/Style.qml: {name}={val} is not a multiple of 4")
+    return errors
+
+
 def size_hit(code):
     m = GEOM.search(code)
     if not m:
@@ -108,35 +139,39 @@ def size_hit(code):
 
 
 def main():
-    hits = []
+    hits = check_style_grid()
     for path in sorted(ROOT.rglob("*.qml")):
         rel = path.relative_to(ROOT)
         if rel in EXEMPT_FILES:
             continue
         if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts):
             continue
+        first_party_ui = rel.parts[0] in {"Widgets", "Modules"}
         for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
             code = line.split("//", 1)[0].strip()
             if not code:
                 continue
             problems = [p for p in (color_hit(code), size_hit(code)) if p]
+            if first_party_ui and LEGACY_RADIUS.search(code):
+                problems.append("deprecated Style.radius*/iRadius* token (use radiusMicro/Row/Item/Popup/Window)")
             if not problems:
                 continue
             if RAW_OK.search(line):
                 continue
             hits.append(f"{rel}:{n}  {', '.join(problems)}\n    {line.strip()}")
     if hits:
-        print(f"{len(hits)} raw value(s) outside the token layer:")
+        print(f"{len(hits)} raw/deprecated value(s) outside the token layer:")
         for h in hits:
             print(f"  {h}")
         print(
             "\nFix: read Colors.*/Style.* — spacing/margins use Style.margin*, radii\n"
-            "Style.radius*, borders Style.border*, fonts Style.fontSize*, named\n"
-            "values get a semantic token first (AGENTS.md「依据」). Legitimate raw\n"
-            "values take a `// nosd:raw-ok <reason>` on the same line."
+            "use canonical Style.radius(Micro|Row|Item|Popup|Window|Pill), borders\n"
+            "Style.border*, fonts Style.fontSize*, named values get a semantic token\n"
+            "first (AGENTS.md「依据」). Legitimate raw values take a\n"
+            "`// nosd:raw-ok <reason>` on the same line."
         )
         return 1
-    print("raw values ok: colors and sizes outside the token layer are token-driven")
+    print("raw values ok: colors, sizes, 4px grid and canonical radii are token-driven")
     return 0
 
 

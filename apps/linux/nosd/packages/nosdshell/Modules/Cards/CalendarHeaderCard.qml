@@ -13,7 +13,7 @@ Rectangle {
   Layout.minimumHeight: (60 * Style.uiScaleRatio) + Style.margin2M
   Layout.preferredHeight: (60 * Style.uiScaleRatio) + Style.margin2M
   implicitHeight: (60 * Style.uiScaleRatio) + Style.margin2M
-  radius: Style.radiusL
+  radius: Style.radiusWindow
   color: Colors.mPrimary
 
   // Internal state

@@ -360,7 +360,7 @@ Item {
     height: capsuleContentHeight
     x: Style.pixelAlignCenter(parent.width, width)
     y: Style.pixelAlignCenter(parent.height, height)
-    radius: efficientMode ? Style.radiusPopup : Style.radiusM
+    radius: efficientMode ? Style.radiusPopup : Style.radiusPopup
     color: Style.capsuleColor
     border.color: Style.capsuleBorderColor
     border.width: Style.capsuleBorderWidth
@@ -375,7 +375,7 @@ Item {
   Flow {
     id: trayFlow
     visible: !root.fashionMode
-    spacing: efficientMode ? 10 : 0
+    spacing: efficientMode ? Style.marginS : 0
     flow: isVertical ? Flow.TopToBottom : Flow.LeftToRight
 
     // Position centered in capsule
@@ -397,7 +397,7 @@ Item {
       tooltipDirection: BarService.getTooltipDirection(root.screen?.name, root.section === "dock")
       baseSize: efficientMode ? 24 : capsuleHeight
       applyUiScale: false
-      customRadius: efficientMode ? Style.radiusPopup : Style.radiusL
+      customRadius: efficientMode ? Style.radiusPopup : Style.radiusWindow
       colorBg: "transparent"
       colorFg: efficientMode ? Colors.onShell : root.chevronColor
       colorBorder: "transparent"
@@ -515,7 +515,7 @@ Item {
           width: Style.toOdd(iconSize * 0.25)
           height: Style.dockIndicatorHeight
           color: trayDelegate.isHovered ? Colors.mHover : "transparent"
-          radius: Math.min(Style.radiusXXS, width / 2)
+          radius: Math.min(Style.radiusMicro, width / 2)
         }
 
         MouseArea {
@@ -537,70 +537,70 @@ Item {
             }
           }
           onClicked: mouse => {
-                       if (!entry) {
-                         return;
-                       }
+            if (!entry) {
+              return;
+            }
 
-                       if (mouse.button === Qt.LeftButton) {
-                         // Close any open menu first
-                         if (popupMenuWindow) {
-                           popupMenuWindow.close();
-                         }
+            if (mouse.button === Qt.LeftButton) {
+              // Close any open menu first
+              if (popupMenuWindow) {
+                popupMenuWindow.close();
+              }
 
-                         if (!entry.onlyMenu) {
-                           entry.activate();
-                         }
-                       } else if (mouse.button === Qt.MiddleButton) {
-                         // Close the menu if it was visible
-                         if (popupMenuWindow && popupMenuWindow.visible) {
-                           popupMenuWindow.close();
-                           return;
-                         }
-                         entry.secondaryActivate && entry.secondaryActivate();
-                       } else if (mouse.button === Qt.RightButton) {
-                         TooltipService.hideImmediately();
+              if (!entry.onlyMenu) {
+                entry.activate();
+              }
+            } else if (mouse.button === Qt.MiddleButton) {
+              // Close the menu if it was visible
+              if (popupMenuWindow && popupMenuWindow.visible) {
+                popupMenuWindow.close();
+                return;
+              }
+              entry.secondaryActivate && entry.secondaryActivate();
+            } else if (mouse.button === Qt.RightButton) {
+              TooltipService.hideImmediately();
 
-                         // Close the menu if it was visible
-                         if (popupMenuWindow && popupMenuWindow.visible) {
-                           popupMenuWindow.close();
-                           return;
-                         }
+              // Close the menu if it was visible
+              if (popupMenuWindow && popupMenuWindow.visible) {
+                popupMenuWindow.close();
+                return;
+              }
 
-                         // Close any opened panel
-                         if ((PanelService.openedPanel !== null) && !PanelService.openedPanel.isClosing) {
-                           PanelService.openedPanel.close();
-                         }
+              // Close any opened panel
+              if ((PanelService.openedPanel !== null) && !PanelService.openedPanel.isClosing) {
+                PanelService.openedPanel.close();
+              }
 
-                         if (entry.hasMenu && entry.menu && trayMenu && trayMenu.item) {
-                           // Calculate menu position after ensuring menu is loaded
-                           const calculateAndShow = () => {
-                             // Position menu based on bar position, using tooltipAnchor for proper positioning
-                             // Increased spacing for better alignment with other context menus
-                             let menuX, menuY;
-                             if (barPosition === "left") {
-                               // For left bar: position menu to the right of the visual area
-                               menuX = tooltipAnchor.width + Style.marginL;
-                               menuY = 0;
-                             } else if (barPosition === "right") {
-                               // For right bar: position menu to the left of the visual area
-                               menuX = -trayMenu.item.implicitWidth - Style.marginL;
-                               menuY = 0;
-                             } else {
-                               // For horizontal bars: center horizontally and position below visual area
-                               menuX = (tooltipAnchor.width / 2) - (trayMenu.item.implicitWidth / 2);
-                               menuY = tooltipAnchor.height + Style.marginS;
-                             }
+              if (entry.hasMenu && entry.menu && trayMenu && trayMenu.item) {
+                // Calculate menu position after ensuring menu is loaded
+                const calculateAndShow = () => {
+                  // Position menu based on bar position, using tooltipAnchor for proper positioning
+                  // Increased spacing for better alignment with other context menus
+                  let menuX, menuY;
+                  if (barPosition === "left") {
+                    // For left bar: position menu to the right of the visual area
+                    menuX = tooltipAnchor.width + Style.marginL;
+                    menuY = 0;
+                  } else if (barPosition === "right") {
+                    // For right bar: position menu to the left of the visual area
+                    menuX = -trayMenu.item.implicitWidth - Style.marginL;
+                    menuY = 0;
+                  } else {
+                    // For horizontal bars: center horizontally and position below visual area
+                    menuX = (tooltipAnchor.width / 2) - (trayMenu.item.implicitWidth / 2);
+                    menuY = tooltipAnchor.height + Style.marginS;
+                  }
 
-                             PanelService.showTrayMenu(root.screen, entry, trayMenu.item, tooltipAnchor, menuX, menuY, root.section, root.sectionWidgetIndex);
-                           };
+                  PanelService.showTrayMenu(root.screen, entry, trayMenu.item, tooltipAnchor, menuX, menuY, root.section, root.sectionWidgetIndex);
+                };
 
-                           // Use Qt.callLater to ensure menu dimensions are calculated
-                           Qt.callLater(calculateAndShow);
-                         } else {
-                           Logger.d("Tray", "No menu available for", entry.id, "or trayMenu not set");
-                         }
-                       }
-                     }
+                // Use Qt.callLater to ensure menu dimensions are calculated
+                Qt.callLater(calculateAndShow);
+              } else {
+                Logger.d("Tray", "No menu available for", entry.id, "or trayMenu not set");
+              }
+            }
+          }
         }
       }
     }
@@ -615,7 +615,7 @@ Item {
       tooltipDirection: BarService.getTooltipDirection(root.screen?.name, root.section === "dock")
       baseSize: efficientMode ? 24 : capsuleHeight
       applyUiScale: false
-      customRadius: efficientMode ? Style.radiusPopup : Style.radiusL
+      customRadius: efficientMode ? Style.radiusPopup : Style.radiusWindow
       colorBg: "transparent"
       colorFg: efficientMode ? Colors.onShell : root.chevronColor
       colorBorder: "transparent"

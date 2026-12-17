@@ -111,7 +111,7 @@ Item {
     // Fashion tile is a smaller chip centered in the item slot
     x: collapseToIcon ? Math.round((root.width - width) / 2) : 0
     // DDE plugin-item hover: rounded overlay sized to the widget's own content area
-    radius: onShellSurface ? Style.radiusPopup : Style.radiusM
+    radius: onShellSurface ? Style.radiusPopup : Style.radiusPopup
     color: root.bgColor
     anchors.verticalCenter: parent.verticalCenter
     border.color: Style.capsuleBorderColor
@@ -139,10 +139,10 @@ Item {
     color: "transparent" // Make pill background transparent to avoid double opacity
 
     // iconPosition takes precedence, fallback to oppositeDirection
-    topLeftRadius: iconPosition ? (iconPosition === "right" ? Style.radiusM : 0) : (oppositeDirection ? 0 : Style.radiusM)
-    bottomLeftRadius: iconPosition ? (iconPosition === "right" ? Style.radiusM : 0) : (oppositeDirection ? 0 : Style.radiusM)
-    topRightRadius: iconPosition ? (iconPosition === "right" ? 0 : Style.radiusM) : (oppositeDirection ? Style.radiusM : 0)
-    bottomRightRadius: iconPosition ? (iconPosition === "right" ? 0 : Style.radiusM) : (oppositeDirection ? Style.radiusM : 0)
+    topLeftRadius: iconPosition ? (iconPosition === "right" ? Style.radiusPopup : 0) : (oppositeDirection ? 0 : Style.radiusPopup)
+    bottomLeftRadius: iconPosition ? (iconPosition === "right" ? Style.radiusPopup : 0) : (oppositeDirection ? 0 : Style.radiusPopup)
+    topRightRadius: iconPosition ? (iconPosition === "right" ? 0 : Style.radiusPopup) : (oppositeDirection ? Style.radiusPopup : 0)
+    bottomRightRadius: iconPosition ? (iconPosition === "right" ? 0 : Style.radiusPopup) : (oppositeDirection ? Style.radiusPopup : 0)
     anchors.verticalCenter: parent.verticalCenter
 
     NText {
@@ -198,7 +198,7 @@ Item {
     // the chip, not the full pill slot, and center it like pillBackground.
     width: hasIcon ? (collapseToIcon ? tileSize : pillHeight) : 0
     height: collapseToIcon ? tileSize : pillHeight
-    radius: Math.min(Style.radiusL, width / 2)
+    radius: Math.min(Style.radiusWindow, width / 2)
     color: "transparent" // Make icon background transparent to avoid double opacity
     anchors.verticalCenter: parent.verticalCenter
 
@@ -338,19 +338,19 @@ Item {
       TooltipService.hide();
     }
     onClicked: mouse => {
-                 TooltipService.hide();
-                 if (mouse.button === Qt.LeftButton) {
-                   root.clicked();
-                 } else if (mouse.button === Qt.RightButton) {
-                   root.rightClicked();
-                 } else if (mouse.button === Qt.MiddleButton) {
-                   root.middleClicked();
-                 }
-               }
+      TooltipService.hide();
+      if (mouse.button === Qt.LeftButton) {
+        root.clicked();
+      } else if (mouse.button === Qt.RightButton) {
+        root.rightClicked();
+      } else if (mouse.button === Qt.MiddleButton) {
+        root.middleClicked();
+      }
+    }
     onWheel: wheel => {
-               root.wheel(wheel.angleDelta.y);
-               wheel.accepted = true;
-             }
+      root.wheel(wheel.angleDelta.y);
+      wheel.accepted = true;
+    }
   }
 
   function show() {

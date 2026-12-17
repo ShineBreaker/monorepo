@@ -35,7 +35,7 @@ NIconButton {
   baseSize: fashionMode ? Style.dockPluginCellSize : (efficientMode ? Style.dockPluginSize : Style.getCapsuleHeightForScreen(screen?.name))
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
-  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusL
+  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusWindow
   colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : (efficientMode ? "transparent" : (Settings.data.nightLight.enabled ? Colors.mPrimary : Style.capsuleColor))
   colorFg: onShellSurface ? Colors.onShell : (Settings.data.nightLight.enabled ? Colors.mOnPrimary : Colors.resolveColorKey(iconColorKey))
   border.color: Style.capsuleBorderColor

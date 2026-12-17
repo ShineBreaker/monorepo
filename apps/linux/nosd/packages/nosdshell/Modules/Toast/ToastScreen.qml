@@ -192,7 +192,7 @@ Item {
       NSurfaceRegion {
         id: toastMask
         trackedItem: toastItem.bubble
-        radius: Style.radiusL
+        radius: Style.radiusWindow
         slideX: toastItem.swipeOffset + (toastItem.useVerticalSwipe ? 0 : toastItem.edgeOffset)
         slideY: toastItem.swipeOffsetY + (toastItem.useVerticalSwipe ? toastItem.edgeOffset : 0)
         watch: toastItem.scale
@@ -205,7 +205,7 @@ Item {
       NSurfaceRegion {
         id: toastBlur
         trackedItem: toastItem.bubble
-        radius: Style.radiusL
+        radius: Style.radiusWindow
         slideX: toastItem.swipeOffset + (toastItem.useVerticalSwipe ? 0 : toastItem.edgeOffset)
         slideY: toastItem.swipeOffsetY + (toastItem.useVerticalSwipe ? toastItem.edgeOffset : 0)
         watch: toastItem.scale

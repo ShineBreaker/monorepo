@@ -29,7 +29,7 @@ PanelWindow {
   WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
   color: "transparent"
-  implicitWidth: 380 * Style.uiScaleRatio
+  implicitWidth: Style.dialogNarrowWidth
   implicitHeight: contentColumn.implicitHeight
 
   // maskShell assumes a blurred backdrop (DESIGN §1.2): publish the dialog
@@ -177,8 +177,8 @@ PanelWindow {
           spacing: Style.marginM
 
           NImageRounded {
-            Layout.preferredWidth: 48 * Style.uiScaleRatio
-            Layout.preferredHeight: 48 * Style.uiScaleRatio
+            Layout.preferredWidth: Style.dialogIconSize
+            Layout.preferredHeight: Style.dialogIconSize
             Layout.alignment: Qt.AlignTop
             imagePath: (root.flow && root.flow.iconName) ? Quickshell.iconPath(root.flow.iconName) : ""
             fallbackIcon: "lock"
@@ -244,12 +244,12 @@ PanelWindow {
             return "0";
           }
           onSelected: key => {
-                        if (root.flow && root.flow.identities) {
-                          var idx = parseInt(key);
-                          if (idx >= 0 && idx < root.flow.identities.length)
-                          root.flow.selectedIdentity = root.flow.identities[idx];
-                        }
-                      }
+            if (root.flow && root.flow.identities) {
+              var idx = parseInt(key);
+              if (idx >= 0 && idx < root.flow.identities.length)
+                root.flow.selectedIdentity = root.flow.identities[idx];
+            }
+          }
         }
 
         // Password field — AuthDialog.cpp: fixed 24 px, Password echo, alert

@@ -23,12 +23,12 @@ Item {
   // lockframe.cpp: 132 px band ending 33 px above the screen bottom.
   // timewidget.cpp: clock 48 px from the left edge. controlwidget.cpp: control
   // row 60 px trailing, 26 px between buttons.
-  readonly property int bandHeight: Math.round(132 * Style.uiScaleRatio)
-  readonly property int bandEdgeMargin: Math.round(33 * Style.uiScaleRatio)
-  readonly property int clockLeftMargin: Math.round(48 * Style.uiScaleRatio)
-  readonly property int controlTrailingMargin: Math.round(60 * Style.uiScaleRatio)
-  readonly property int controlSpacing: Math.round(26 * Style.uiScaleRatio)
-  readonly property int buttonSize: Math.round(36 * Style.uiScaleRatio)
+  readonly property int bandHeight: Math.round(Style.lockBandHeight * Style.uiScaleRatio)
+  readonly property int bandEdgeMargin: Math.round(Style.lockBandMargin * Style.uiScaleRatio)
+  readonly property int clockLeftMargin: Math.round(Style.lockClockInset * Style.uiScaleRatio)
+  readonly property int controlTrailingMargin: Math.round(Style.lockControlTrailing * Style.uiScaleRatio)
+  readonly property int controlSpacing: Math.round(Style.lockControlSpacing * Style.uiScaleRatio)
+  readonly property int buttonSize: Math.round(Style.detailRowHeight)
 
   // The power button opens the DDE shutdown row; Esc closes it again.
   property bool powerRowOpen: false

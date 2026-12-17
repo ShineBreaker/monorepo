@@ -155,7 +155,7 @@ Loader {
                   anchors.horizontalCenter: parent.horizontalCenter
                   anchors.bottom: parent.bottom
                   anchors.bottomMargin: Style.lockMessageBottomGap
-                  radius: Style.radiusL
+                  radius: Style.radiusWindow
                   color: Colors.mTertiary
                   visible: lockContext.showInfo && lockContext.infoMessage && !panelComponent.timerActive
                   opacity: visible ? 1.0 : 0.0
@@ -194,7 +194,7 @@ Loader {
                   anchors.horizontalCenter: parent.horizontalCenter
                   anchors.bottom: parent.bottom
                   anchors.bottomMargin: Style.lockMessageBottomGap
-                  radius: Style.radiusL
+                  radius: Style.radiusWindow
                   // Wallpaper surface: constant-white ladder, same family as
                   // the onWallpaper ink and the field-level password box.
                   color: Colors.overlayWallpaper("strong")

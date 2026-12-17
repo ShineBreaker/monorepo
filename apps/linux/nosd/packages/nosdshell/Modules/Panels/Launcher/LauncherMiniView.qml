@@ -450,7 +450,7 @@ Item {
         x: 0
         width: 1
         height: parent.height
-        color: Qt.alpha(Colors.onShell, 0.1)
+        color: Colors.overlay("hover")
       }
 
       // 24x24 fullscreen toggle, 5 px from the right edge and 12 px from the

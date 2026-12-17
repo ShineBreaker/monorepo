@@ -38,7 +38,7 @@ NIconButton {
   baseSize: fashionMode ? Style.dockPluginCellSize : Style.getCapsuleHeightForScreen(screen?.name)
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
-  customRadius: fashionMode ? Style.radiusPopup : Style.radiusL
+  customRadius: fashionMode ? Style.radiusPopup : Style.radiusWindow
   iconRatio: fashionMode ? 0.45 : 0.48
   visible: PowerProfileService.available
   icon: PowerProfileService.getIcon()
@@ -64,13 +64,13 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
 
-                   if (action === "widget-settings") {
-                     BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
-                   }
-                 }
+      if (action === "widget-settings") {
+        BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
+      }
+    }
   }
 
   onRightClicked: {

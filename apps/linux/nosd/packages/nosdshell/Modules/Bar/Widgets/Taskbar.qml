@@ -360,23 +360,23 @@ Item {
 
     // Extract pinned apps in their current visual order
     combinedModel.forEach(app => {
-                            if (app.appId && !seen.has(app.appId)) {
-                              const isPinned = currentPinned.some(p => normalizeAppId(p) === normalizeAppId(app.appId));
+      if (app.appId && !seen.has(app.appId)) {
+        const isPinned = currentPinned.some(p => normalizeAppId(p) === normalizeAppId(app.appId));
 
-                              if (isPinned) {
-                                newPinned.push(app.appId);
-                                seen.add(app.appId);
-                              }
-                            }
-                          });
+        if (isPinned) {
+          newPinned.push(app.appId);
+          seen.add(app.appId);
+        }
+      }
+    });
 
     // Check if any pinned apps were missed (e.g. filtered out by workspace)
     currentPinned.forEach(p => {
-                            if (!seen.has(p)) {
-                              newPinned.push(p);
-                              seen.add(p);
-                            }
-                          });
+      if (!seen.has(p)) {
+        newPinned.push(p);
+        seen.add(p);
+      }
+    });
 
     if (JSON.stringify(currentPinned) !== JSON.stringify(newPinned)) {
       Settings.data.dock.pinnedApps = newPinned;
@@ -496,18 +496,18 @@ Item {
     // Second pass: Add non-running pinned apps (only if showPinnedApps is enabled)
     if (showPinnedApps) {
       pinnedApps.forEach(pinnedAppId => {
-                           const normalizedPinnedId = normalizeAppId(pinnedAppId);
-                           if (!processedAppIds.has(normalizedPinnedId)) {
-                             const appName = getAppNameFromDesktopEntry(pinnedAppId);
-                             runningWindows.push({
-                                                   "id": pinnedAppId,
-                                                   "type": "pinned",
-                                                   "window": null,
-                                                   "appId": pinnedAppId,
-                                                   "title": appName
-                                                 });
-                           }
-                         });
+        const normalizedPinnedId = normalizeAppId(pinnedAppId);
+        if (!processedAppIds.has(normalizedPinnedId)) {
+          const appName = getAppNameFromDesktopEntry(pinnedAppId);
+          runningWindows.push({
+                                "id": pinnedAppId,
+                                "type": "pinned",
+                                "window": null,
+                                "appId": pinnedAppId,
+                                "title": appName
+                              });
+        }
+      });
     }
 
     combinedModel = sortApps(runningWindows);
@@ -700,9 +700,9 @@ Item {
     anchors.fill: parent
     acceptedButtons: Qt.RightButton
     onClicked: mouse => {
-                 TooltipService.hideImmediately();
-                 DockSettingsMenu.openAtItemPoint(screen, this, mouse.x, mouse.y);
-               }
+      TooltipService.hideImmediately();
+      DockSettingsMenu.openAtItemPoint(screen, this, mouse.x, mouse.y);
+    }
   }
 
   // Visual capsule centered in parent (efficient mode packs items from the
@@ -713,7 +713,7 @@ Item {
     height: root.contentHeight
     x: (root.efficientMode && !isVerticalBar) ? 0 : Style.pixelAlignCenter(parent.width, width)
     y: (root.efficientMode && isVerticalBar) ? 0 : Style.pixelAlignCenter(parent.height, height)
-    radius: Style.radiusM
+    radius: Style.radiusPopup
     color: Style.capsuleColor
     border.color: Style.capsuleBorderColor
     border.width: Style.capsuleBorderWidth
@@ -997,11 +997,11 @@ Item {
                 // state once drag.active is observably false.
                 if (root.dragSourceIndex === taskbarItem.modelIndex) {
                   Qt.callLater(() => {
-                                 if (!taskbarMouseArea.drag.active && root.dragSourceIndex === taskbarItem.modelIndex) {
-                                   root.dragSourceIndex = -1;
-                                   root.dragTargetIndex = -1;
-                                 }
-                               });
+                    if (!taskbarMouseArea.drag.active && root.dragSourceIndex === taskbarItem.modelIndex) {
+                      root.dragSourceIndex = -1;
+                      root.dragTargetIndex = -1;
+                    }
+                  });
                 }
               }
             }
@@ -1028,7 +1028,7 @@ Item {
               width: parent.width
               height: root.capsuleHeight
               color: titleBgColor
-              radius: Style.radiusM
+              radius: Style.radiusPopup
             }
 
             Rectangle {
@@ -1095,7 +1095,7 @@ Item {
                     width: Style.toOdd(root.itemSize * 0.25)
                     height: Style.dockIndicatorHeight
                     color: taskbarItem.isFocused ? Colors.mPrimary : (taskbarItem.isHovered ? Colors.mHover : "transparent")
-                    radius: Math.min(Style.radiusXXS, width / 2)
+                    radius: Math.min(Style.radiusMicro, width / 2)
                   }
                 }
 
@@ -1157,36 +1157,36 @@ Item {
             }
 
             onClicked: mouse => {
-                         if (!modelData)
-                         return;
-                         if (mouse.button === Qt.LeftButton) {
-                           if (isRunning && modelData.window) {
-                             // Running app - focus it
-                             try {
-                               CompositorService.focusWindow(modelData.window);
-                             } catch (error) {
-                               Logger.e("Taskbar", "Failed to activate toplevel: " + error);
-                             }
-                           } else if (isPinned) {
-                             // Pinned app not running - launch it
-                             root.launchPinnedApp(modelData.appId);
-                           }
-                         } else if (mouse.button === Qt.RightButton) {
-                           TooltipService.hideImmediately();
-                           // The icon square gets the dark app menu — running
-                           // or pinned alike (a pinned app that is not running
-                           // still offers open/unpin, DDE/Windows style).
-                           // Outside the icon square -> light settings menu.
-                           if (modelData && insideItemContent(mouse.x, mouse.y) && (modelData.appId || modelData.window)) {
-                             appMenu.show(taskbarItem, {
-                                            "appId": modelData.appId,
-                                            "toplevels": root.windowsForApp(modelData.appId)
-                                          }, root.screen);
-                             return;
-                           }
-                           DockSettingsMenu.openAtItemPoint(screen, taskbarMouseArea, mouse.x, mouse.y);
-                         }
-                       }
+              if (!modelData)
+                return;
+              if (mouse.button === Qt.LeftButton) {
+                if (isRunning && modelData.window) {
+                  // Running app - focus it
+                  try {
+                    CompositorService.focusWindow(modelData.window);
+                  } catch (error) {
+                    Logger.e("Taskbar", "Failed to activate toplevel: " + error);
+                  }
+                } else if (isPinned) {
+                  // Pinned app not running - launch it
+                  root.launchPinnedApp(modelData.appId);
+                }
+              } else if (mouse.button === Qt.RightButton) {
+                TooltipService.hideImmediately();
+                // The icon square gets the dark app menu — running
+                // or pinned alike (a pinned app that is not running
+                // still offers open/unpin, DDE/Windows style).
+                // Outside the icon square -> light settings menu.
+                if (modelData && insideItemContent(mouse.x, mouse.y) && (modelData.appId || modelData.window)) {
+                  appMenu.show(taskbarItem, {
+                                 "appId": modelData.appId,
+                                 "toplevels": root.windowsForApp(modelData.appId)
+                               }, root.screen);
+                  return;
+                }
+                DockSettingsMenu.openAtItemPoint(screen, taskbarMouseArea, mouse.x, mouse.y);
+              }
+            }
             onEntered: {
               root.hoveredWindowId = taskbarItem.rowKey;
               TooltipService.show(taskbarItem, taskbarItem.title, BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));

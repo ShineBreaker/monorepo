@@ -356,7 +356,7 @@ ColumnLayout {
           // destroyed the height binding and collapsed this card to 165x0.
           Layout.preferredHeight: 64 * Style.uiScaleRatio
           Layout.minimumHeight: 64 * Style.uiScaleRatio
-          radius: Style.radiusS
+          radius: Style.radiusItem
           color: root.getSchemeColor(schemeName, "mSurface")
           border.width: Style.borderL
           border.color: {
@@ -442,7 +442,7 @@ ColumnLayout {
             anchors.topMargin: -3 // nosd:raw-ok badge overlaps the swatch corner by design
             width: Style.settingsSchemeBadgeSize
             height: Style.settingsSchemeBadgeSize
-            radius: Math.min(Style.radiusL, width / 2)
+            radius: Math.min(Style.radiusWindow, width / 2)
             color: Colors.accent
             border.width: Style.borderS
             border.color: Colors.onPrimary

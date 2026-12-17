@@ -453,7 +453,7 @@ Variants {
       // DDE: tile bottom edge 180 px above the screen bottom (container.cpp
       // moveToCenter). `bottom_center` is the "bottom" location with that
       // offset; bare "bottom" keeps the generic margin.
-      readonly property int osdBottomOffset: Math.round(180 * Style.uiScaleRatio)
+      readonly property int osdBottomOffset: Math.round(Style.osdBottomOffset * Style.uiScaleRatio)
 
       anchors.top: isTop
       anchors.bottom: isBottom

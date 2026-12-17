@@ -67,7 +67,7 @@ ColumnLayout {
         Rectangle {
           width: Style.setupIconTileS
           height: Style.setupIconTileS
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("idle")
 
           NIcon {
@@ -122,7 +122,7 @@ ColumnLayout {
         Rectangle {
           width: Style.setupIconTileS
           height: Style.setupIconTileS
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("idle")
 
           NIcon {
@@ -156,16 +156,16 @@ ColumnLayout {
         NToggle {
           checked: Settings.data.colorSchemes.useWallpaperColors
           onToggled: checked => {
-                       if (checked) {
-                         Settings.data.colorSchemes.useWallpaperColors = true;
-                         AppThemeService.generate();
-                       } else {
-                         Settings.data.colorSchemes.useWallpaperColors = false;
-                         if (Settings.data.colorSchemes.predefinedScheme) {
-                           ColorSchemeService.applyScheme(Settings.data.colorSchemes.predefinedScheme);
-                         }
-                       }
-                     }
+            if (checked) {
+              Settings.data.colorSchemes.useWallpaperColors = true;
+              AppThemeService.generate();
+            } else {
+              Settings.data.colorSchemes.useWallpaperColors = false;
+              if (Settings.data.colorSchemes.predefinedScheme) {
+                ColorSchemeService.applyScheme(Settings.data.colorSchemes.predefinedScheme);
+              }
+            }
+          }
         }
       }
 
@@ -193,7 +193,7 @@ ColumnLayout {
           Rectangle {
             width: Style.setupIconTileS
             height: Style.setupIconTileS
-            radius: Style.radiusM
+            radius: Style.radiusPopup
             color: Colors.overlay("idle")
 
             NIcon {
@@ -243,7 +243,7 @@ ColumnLayout {
               Layout.fillWidth: true
               Layout.alignment: Qt.AlignHCenter
               height: Style.setupSchemeCardHeight
-              radius: Style.radiusS
+              radius: Style.radiusItem
               color: root.cacheVersion >= 0 ? root.getSchemeColor(schemeName, "mSurface") : root.getSchemeColor(schemeName, "mSurface")
               border.width: Style.borderL
               border.color: itemMouseArea.containsMouse ? Colors.mHover : (Settings.data.colorSchemes.predefinedScheme === schemeName ? Colors.mSecondary : Colors.mOutline)

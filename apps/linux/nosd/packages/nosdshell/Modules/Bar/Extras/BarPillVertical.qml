@@ -120,7 +120,7 @@ Item {
     width: tileSize
     height: collapseToIcon ? tileSize : root.contentHeight
     // DDE plugin-item hover: rounded overlay sized to the widget's own content area
-    radius: onShellSurface ? Style.radiusPopup : Style.radiusM
+    radius: onShellSurface ? Style.radiusPopup : Style.radiusPopup
     color: root.bgColor
     border.color: Style.capsuleBorderColor
     border.width: Style.capsuleBorderWidth
@@ -147,10 +147,10 @@ Item {
     color: "transparent" // Make pill background transparent to avoid double opacity
 
     // Radius logic for vertical expansion - rounded on the side that connects to icon
-    topLeftRadius: openUpward ? Style.radiusM : 0
-    bottomLeftRadius: openDownward ? Style.radiusM : 0
-    topRightRadius: openUpward ? Style.radiusM : 0
-    bottomRightRadius: openDownward ? Style.radiusM : 0
+    topLeftRadius: openUpward ? Style.radiusPopup : 0
+    bottomLeftRadius: openDownward ? Style.radiusPopup : 0
+    topRightRadius: openUpward ? Style.radiusPopup : 0
+    bottomRightRadius: openDownward ? Style.radiusPopup : 0
 
     anchors.horizontalCenter: parent.horizontalCenter
 
@@ -203,7 +203,7 @@ Item {
     // the chip, not the full pill slot, and center it like pillBackground.
     width: collapseToIcon ? tileSize : buttonSize
     height: collapseToIcon ? tileSize : buttonSize
-    radius: Math.min(Style.radiusL, width / 2)
+    radius: Math.min(Style.radiusWindow, width / 2)
     color: "transparent" // Make icon background transparent to avoid double opacity
 
     // Icon positioning based on direction
@@ -362,19 +362,19 @@ Item {
       TooltipService.hide();
     }
     onClicked: mouse => {
-                 TooltipService.hide();
-                 if (mouse.button === Qt.LeftButton) {
-                   root.clicked();
-                 } else if (mouse.button === Qt.RightButton) {
-                   root.rightClicked();
-                 } else if (mouse.button === Qt.MiddleButton) {
-                   root.middleClicked();
-                 }
-               }
+      TooltipService.hide();
+      if (mouse.button === Qt.LeftButton) {
+        root.clicked();
+      } else if (mouse.button === Qt.RightButton) {
+        root.rightClicked();
+      } else if (mouse.button === Qt.MiddleButton) {
+        root.middleClicked();
+      }
+    }
     onWheel: wheel => {
-               root.wheel(wheel.angleDelta.y);
-               wheel.accepted = true;
-             }
+      root.wheel(wheel.angleDelta.y);
+      wheel.accepted = true;
+    }
   }
 
   function show() {

@@ -102,7 +102,7 @@ ColumnLayout {
 
           implicitWidth: chipRow.implicitWidth + pad * 2
           implicitHeight: Math.max(chipRow.implicitHeight + pad * 2, Style.baseWidgetSize * 0.8)
-          radius: Style.radiusM
+          radius: Style.radiusPopup
         }
       }
     }

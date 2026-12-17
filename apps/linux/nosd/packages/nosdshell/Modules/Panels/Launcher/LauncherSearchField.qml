@@ -1,8 +1,8 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs.Commons
 import qs.Widgets
-import QtQuick.Layouts
 
 // Shared launcher search field (DESIGN §3.4.1 / §3.4.2): 290 px wide,
 // overlay("strong") surface, radiusItem, glyph left with 25 px left padding,
@@ -47,7 +47,7 @@ Item {
       selectionColor: Colors.accent
       selectedTextColor: root.wallpaperSurface ? Colors.onWallpaper : Colors.onShell
       font.family: Settings.data.ui.fontDefault
-      font.pointSize: 12 * Style.uiScaleRatio
+      font.pointSize: Style.fontSizeXL * Style.uiScaleRatio
       verticalAlignment: TextInput.AlignVCenter
       renderType: Text.NativeRendering
       clip: true

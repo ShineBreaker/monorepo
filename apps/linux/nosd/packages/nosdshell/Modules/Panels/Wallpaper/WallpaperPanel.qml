@@ -347,21 +347,21 @@ SmartPanel {
           });
         }
         onSelected: key => {
-                      if (skipNextSelected)
-                      return;
-                      const useWallhaven = key === "wallhaven";
-                      Settings.data.wallpaper.useWallhaven = useWallhaven;
-                      searchInput.text = useWallhaven ? (Settings.data.wallpaper.wallhavenQuery || "") : strip.filterText;
-                      if (useWallhaven && typeof WallhavenService !== "undefined") {
-                        WallhavenService.categories = Settings.data.wallpaper.wallhavenCategories;
-                        WallhavenService.purity = Settings.data.wallpaper.wallhavenPurity;
-                        WallhavenService.sorting = Settings.data.wallpaper.wallhavenSorting;
-                        WallhavenService.order = Settings.data.wallpaper.wallhavenOrder;
-                        stripView.contentX = 0;
-                        WallhavenService.search(searchInput.text, 1);
-                      }
-                      strip.refresh();
-                    }
+          if (skipNextSelected)
+            return;
+          const useWallhaven = key === "wallhaven";
+          Settings.data.wallpaper.useWallhaven = useWallhaven;
+          searchInput.text = useWallhaven ? (Settings.data.wallpaper.wallhavenQuery || "") : strip.filterText;
+          if (useWallhaven && typeof WallhavenService !== "undefined") {
+            WallhavenService.categories = Settings.data.wallpaper.wallhavenCategories;
+            WallhavenService.purity = Settings.data.wallpaper.wallhavenPurity;
+            WallhavenService.sorting = Settings.data.wallpaper.wallhavenSorting;
+            WallhavenService.order = Settings.data.wallpaper.wallhavenOrder;
+            stripView.contentX = 0;
+            WallhavenService.search(searchInput.text, 1);
+          }
+          strip.refresh();
+        }
       }
 
       NComboBox {
@@ -394,19 +394,19 @@ SmartPanel {
           return (w && h) ? w + "x" + h : "";
         }
         onSelected: key => {
-                      if (key === "") {
-                        Settings.data.wallpaper.wallhavenResolutionWidth = "";
-                        Settings.data.wallpaper.wallhavenResolutionHeight = "";
-                      } else {
-                        const parts = key.split("x");
-                        Settings.data.wallpaper.wallhavenResolutionWidth = parts[0];
-                        Settings.data.wallpaper.wallhavenResolutionHeight = parts[1];
-                      }
-                      if (typeof WallhavenService !== "undefined") {
-                        stripView.contentX = 0;
-                        WallhavenService.search(searchInput.text, 1);
-                      }
-                    }
+          if (key === "") {
+            Settings.data.wallpaper.wallhavenResolutionWidth = "";
+            Settings.data.wallpaper.wallhavenResolutionHeight = "";
+          } else {
+            const parts = key.split("x");
+            Settings.data.wallpaper.wallhavenResolutionWidth = parts[0];
+            Settings.data.wallpaper.wallhavenResolutionHeight = parts[1];
+          }
+          if (typeof WallhavenService !== "undefined") {
+            stripView.contentX = 0;
+            WallhavenService.search(searchInput.text, 1);
+          }
+        }
       }
 
       Item {
@@ -522,17 +522,17 @@ SmartPanel {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
         onWheel: wheel => {
-                   const delta = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : (wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y) / 2;
-                   if (delta === 0) {
-                     wheel.accepted = false;
-                     return;
-                   }
-                   // Same 2x wheel multiplier as the N*View widgets (their
-                   // wheelScrollMultiplier default): one mouse notch moves
-                   // about one thumbnail, touchpad pans stay 1:1-ish.
-                   stripView.scrollBy(-delta * 2.0);
-                   wheel.accepted = true;
-                 }
+          const delta = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : (wheel.angleDelta.x !== 0 ? wheel.angleDelta.x : wheel.angleDelta.y) / 2;
+          if (delta === 0) {
+            wheel.accepted = false;
+            return;
+          }
+          // Same 2x wheel multiplier as the N*View widgets (their
+          // wheelScrollMultiplier default): one mouse notch moves
+          // about one thumbnail, touchpad pans stay 1:1-ish.
+          stripView.scrollBy(-delta * 2.0);
+          wheel.accepted = true;
+        }
       }
 
       anchors.left: parent.left
@@ -599,7 +599,7 @@ SmartPanel {
           id: thumbFrame
           width: Style.wallpaperStripThumbWidth
           height: Style.wallpaperStripThumbHeight
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("field")
           border.width: thumb.isCurrent ? Style.wallpaperStripCurrentRingWidth : 0
           border.color: Colors.accent
@@ -607,7 +607,7 @@ SmartPanel {
 
           NImageRounded {
             anchors.fill: parent
-            radius: Style.radiusM
+            radius: Style.radiusPopup
             visible: !thumb.isDirectory
             imagePath: thumb.cachedPath
           }

@@ -502,29 +502,29 @@ Item {
     }
 
     onTriggered: (action, item) => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
 
-                   const selectedWindow = root.getSelectedWindow();
+      const selectedWindow = root.getSelectedWindow();
 
-                   if (action === "focus" && selectedWindow) {
-                     CompositorService.focusWindow(selectedWindow);
-                   } else if (action === "pin" && selectedAppId) {
-                     root.toggleAppPin(selectedAppId);
-                   } else if (action === "close" && selectedWindow) {
-                     CompositorService.closeWindow(selectedWindow);
-                   } else if (action === "widget-settings") {
-                     BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
-                   } else if (action.startsWith("desktop-action-") && item && item.desktopAction) {
-                     if (item.desktopAction.command && item.desktopAction.command.length > 0) {
-                       Quickshell.execDetached(item.desktopAction.command);
-                     } else if (item.desktopAction.execute) {
-                       item.desktopAction.execute();
-                     }
-                   }
-                   selectedWindowId = "";
-                   selectedAppId = "";
-                 }
+      if (action === "focus" && selectedWindow) {
+        CompositorService.focusWindow(selectedWindow);
+      } else if (action === "pin" && selectedAppId) {
+        root.toggleAppPin(selectedAppId);
+      } else if (action === "close" && selectedWindow) {
+        CompositorService.closeWindow(selectedWindow);
+      } else if (action === "widget-settings") {
+        BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
+      } else if (action.startsWith("desktop-action-") && item && item.desktopAction) {
+        if (item.desktopAction.command && item.desktopAction.command.length > 0) {
+          Quickshell.execDetached(item.desktopAction.command);
+        } else if (item.desktopAction.execute) {
+          item.desktopAction.execute();
+        }
+      }
+      selectedWindowId = "";
+      selectedAppId = "";
+    }
   }
 
   Rectangle {
@@ -532,7 +532,7 @@ Item {
     visible: !appVisible
     width: isVertical ? _capsule : parent.width
     height: isVertical ? parent.height : _capsule
-    radius: Style.radiusM
+    radius: Style.radiusPopup
     color: Style.capsuleColor
     border.color: Style.capsuleBorderColor
     border.width: Style.capsuleBorderWidth
@@ -544,10 +544,10 @@ Item {
       anchors.fill: parent
       acceptedButtons: Qt.RightButton
       onClicked: mouse => {
-                   if (mouse.button === Qt.RightButton) {
-                     PanelService.showContextMenu(contextMenu, workspaceBackground, screen);
-                   }
-                 }
+        if (mouse.button === Qt.RightButton) {
+          PanelService.showContextMenu(contextMenu, workspaceBackground, screen);
+        }
+      }
     }
   }
 
@@ -798,7 +798,7 @@ Item {
       width: Style.toOdd((hasWindows ? groupedIconsFlow.implicitWidth : root.iconSize) + (root.isVertical ? (root.baseItemSize - root.iconSize + Style.marginXS) : Style.marginXL))
       height: Style.toOdd((hasWindows ? groupedIconsFlow.implicitHeight : root.iconSize) + (root.isVertical ? Style.marginL : (root.baseItemSize - root.iconSize + Style.marginXS)))
       color: Style.capsuleColor
-      radius: Style.radiusS
+      radius: Style.radiusItem
       border.color: Settings.data.bar.showOutline ? Style.capsuleBorderColor : Qt.alpha((workspaceModel.isFocused ? Colors.mPrimary : (groupHoverHandler.hovered ? Colors.mHover : Colors.mOutline)), root.groupedBorderOpacity)
       border.width: Style.borderS
 
@@ -823,19 +823,19 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
         onPressed: mouse => {
-                     if (mouse.button === Qt.LeftButton) {
-                       CompositorService.switchToWorkspace(groupedContainer.workspaceModel);
-                     }
-                   }
+          if (mouse.button === Qt.LeftButton) {
+            CompositorService.switchToWorkspace(groupedContainer.workspaceModel);
+          }
+        }
         onReleased: mouse => {
-                      if (mouse.button === Qt.RightButton) {
-                        mouse.accepted = true;
-                        TooltipService.hide();
-                        root.selectedWindowId = "";
-                        root.selectedAppId = "";
-                        openGroupedContextMenu(groupedContainer);
-                      }
-                    }
+          if (mouse.button === Qt.RightButton) {
+            mouse.accepted = true;
+            TooltipService.hide();
+            root.selectedWindowId = "";
+            root.selectedAppId = "";
+            openGroupedContextMenu(groupedContainer);
+          }
+        }
       }
 
       Flow {
@@ -890,7 +890,7 @@ Item {
                 width: Style.toOdd(root.iconSize * 0.25)
                 height: Style.dockIndicatorHeight
                 color: groupedTaskbarItem.isFocused ? Colors.mPrimary : Colors.mHover
-                radius: Math.min(Style.radiusXXS, width / 2)
+                radius: Math.min(Style.radiusMicro, width / 2)
               }
 
               layer.effect: ShaderEffect {
@@ -908,20 +908,20 @@ Item {
               preventStealing: true
 
               onPressed: mouse => {
-                           if (mouse.button === Qt.LeftButton && modelData) {
-                             CompositorService.focusWindow(modelData);
-                           }
-                         }
+                if (mouse.button === Qt.LeftButton && modelData) {
+                  CompositorService.focusWindow(modelData);
+                }
+              }
 
               onReleased: mouse => {
-                            if (mouse.button === Qt.RightButton && modelData) {
-                              mouse.accepted = true;
-                              TooltipService.hide();
-                              root.selectedWindowId = modelData.id || modelData.address || "";
-                              root.selectedAppId = modelData.appId;
-                              openGroupedContextMenu(groupedTaskbarItem);
-                            }
-                          }
+                if (mouse.button === Qt.RightButton && modelData) {
+                  mouse.accepted = true;
+                  TooltipService.hide();
+                  root.selectedWindowId = modelData.id || modelData.address || "";
+                  root.selectedAppId = modelData.appId;
+                  openGroupedContextMenu(groupedTaskbarItem);
+                }
+              }
               onEntered: {
                 if (!modelData)
                   return;
@@ -954,7 +954,7 @@ Item {
           id: groupedWorkspaceNumberBackground
 
           anchors.fill: parent
-          radius: Math.min(Style.radiusL, width / 2)
+          radius: Math.min(Style.radiusWindow, width / 2)
 
           color: {
             if (groupedContainer.workspaceModel.isFocused)

@@ -80,7 +80,7 @@ NIconButton {
   readonly property real launcherGlyphPx: launcherIconPx > 0 ? Math.max(8, launcherIconPx) : (efficientMode ? 16 : root.buttonSize * 0.48)
   iconRatio: launcherGlyphPx / Math.max(1, root.buttonSize)
   applyUiScale: false
-  customRadius: efficientMode ? Style.radiusPopup : Style.radiusL
+  customRadius: efficientMode ? Style.radiusPopup : Style.radiusWindow
   colorBg: Style.capsuleColor
   colorFg: efficientMode ? (enableColorization ? iconColor : Colors.onShell) : iconColor
   colorBgHover: efficientMode ? Colors.overlay("hover") : Colors.mHover
@@ -115,15 +115,15 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
 
-                   if (action === "launcher-settings") {
-                     SettingsPanelService.toggle(SettingsPanel.Tab.Launcher, -1, screen);
-                   } else if (action === "widget-settings") {
-                     BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
-                   }
-                 }
+      if (action === "launcher-settings") {
+        SettingsPanelService.toggle(SettingsPanel.Tab.Launcher, -1, screen);
+      } else if (action === "widget-settings") {
+        BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
+      }
+    }
   }
 
   onClicked: PanelService.toggleLauncher(screen)

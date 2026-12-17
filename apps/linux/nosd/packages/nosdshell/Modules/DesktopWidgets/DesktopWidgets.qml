@@ -109,7 +109,7 @@ Variants {
 
         Region {
           item: editModeControlsPanel.visible ? editModeControlsPanel : null
-          radius: Style.radiusL
+          radius: Style.radiusWindow
         }
       }
 
@@ -354,7 +354,7 @@ Variants {
 
               Region {
                 item: (widgetLoader.item && widgetLoader.item.showBackground !== false) ? widgetLoader.item : null
-                radius: Style.radiusL
+                radius: Style.radiusWindow
               }
 
               Region {
@@ -478,7 +478,7 @@ Variants {
           // Same mask as the widget cards (§3.12); mSurface@0.85 is a Noctalia
           // surface colour with no place in a DDE-styled shell.
           color: Colors.maskDark
-          radius: Style.radiusL
+          radius: Style.radiusWindow
           border {
             width: Style.borderS
             color: Colors.mOutline
@@ -494,29 +494,29 @@ Variants {
             property point pressPos: Qt.point(0, 0)
 
             onPressed: mouse => {
-                         pressPos = mapToItem(widgetsContainer, mouse.x, mouse.y);
-                         panelInternal.dragOffsetX = editModeControlsPanel.x;
-                         panelInternal.dragOffsetY = editModeControlsPanel.y;
-                         panelInternal.isDragging = true;
-                       }
+              pressPos = mapToItem(widgetsContainer, mouse.x, mouse.y);
+              panelInternal.dragOffsetX = editModeControlsPanel.x;
+              panelInternal.dragOffsetY = editModeControlsPanel.y;
+              panelInternal.isDragging = true;
+            }
 
             onPositionChanged: mouse => {
-                                 if (panelInternal.isDragging && pressed) {
-                                   var currentPos = mapToItem(widgetsContainer, mouse.x, mouse.y);
-                                   var deltaX = currentPos.x - pressPos.x;
-                                   var deltaY = currentPos.y - pressPos.y;
+              if (panelInternal.isDragging && pressed) {
+                var currentPos = mapToItem(widgetsContainer, mouse.x, mouse.y);
+                var deltaX = currentPos.x - pressPos.x;
+                var deltaY = currentPos.y - pressPos.y;
 
-                                   var newX = panelInternal.baseX + deltaX;
-                                   var newY = panelInternal.baseY + deltaY;
+                var newX = panelInternal.baseX + deltaX;
+                var newY = panelInternal.baseY + deltaY;
 
-                                   // Boundary clamping
-                                   newX = Math.max(0, Math.min(newX, widgetsContainer.width - editModeControlsPanel.width));
-                                   newY = Math.max(0, Math.min(newY, widgetsContainer.height - editModeControlsPanel.height));
+                // Boundary clamping
+                newX = Math.max(0, Math.min(newX, widgetsContainer.width - editModeControlsPanel.width));
+                newY = Math.max(0, Math.min(newY, widgetsContainer.height - editModeControlsPanel.height));
 
-                                   panelInternal.dragOffsetX = newX;
-                                   panelInternal.dragOffsetY = newY;
-                                 }
-                               }
+                panelInternal.dragOffsetX = newX;
+                panelInternal.dragOffsetY = newY;
+              }
+            }
 
             onReleased: {
               if (panelInternal.isDragging) {

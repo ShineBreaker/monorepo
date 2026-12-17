@@ -78,7 +78,7 @@ ColumnLayout {
       Layout.preferredWidth: Style.fontSizeXL * 2
       Layout.preferredHeight: Style.fontSizeXL * 2
       Layout.alignment: Qt.AlignVCenter
-      radius: Math.min(Style.radiusL, Layout.preferredWidth / 2)
+      radius: Math.min(Style.radiusWindow, Layout.preferredWidth / 2)
       imagePath: valueCustomIconPath
       symbolicColor: Colors.onShell
       visible: valueCustomIconPath !== "" && !valueUseDistroLogo

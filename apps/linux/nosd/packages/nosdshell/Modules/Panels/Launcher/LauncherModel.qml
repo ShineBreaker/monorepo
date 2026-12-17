@@ -71,7 +71,7 @@ Item {
   // Density (compact/default/comfortable) scales the DDE list/grid metrics;
   // both views share these so page navigation stays aligned with the rows.
   readonly property string densityName: Settings.data.appLauncher.density || "default"
-  readonly property int listRowHeight: Math.round((densityName === "compact" ? 30 : (densityName === "comfortable" ? 44 : 36)) * Settings.data.ui.rowHeightScale)
+  readonly property int listRowHeight: densityName === "compact" ? Math.round(32 * Settings.data.ui.rowHeightScale) : (densityName === "comfortable" ? Math.round(44 * Settings.data.ui.rowHeightScale) : Style.launcherMiniRowHeight)
   readonly property int listIconSize: densityName === "compact" ? 20 : (densityName === "comfortable" ? 28 : 24)
   // Fullscreen grid cell budget scale — the icon (cell × iconRatio) follows.
   readonly property real cellScale: densityName === "compact" ? 0.85 : (densityName === "comfortable" ? 1.15 : 1.0)

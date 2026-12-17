@@ -39,7 +39,7 @@ ColumnLayout {
           Rectangle {
             width: Style.setupIconTileS
             height: Style.setupIconTileS
-            radius: Style.radiusM
+            radius: Style.radiusPopup
             color: Colors.overlay("idle")
 
             NIcon {
@@ -99,7 +99,7 @@ ColumnLayout {
             delegate: Rectangle {
               Layout.fillWidth: true
               Layout.preferredHeight: Style.setupOptionRowHeight
-              radius: Style.radiusM
+              radius: Style.radiusPopup
               border.width: Style.borderS
 
               property bool isActive: selectedBarPosition === modelData.key
@@ -149,7 +149,7 @@ ColumnLayout {
         Rectangle {
           width: Style.setupIconTileM
           height: Style.setupIconTileM
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("idle")
           NIcon {
             icon: "minimize"
@@ -203,7 +203,7 @@ ColumnLayout {
               }
             ]
             delegate: Rectangle {
-              radius: Style.radiusM
+              radius: Style.radiusPopup
               border.width: Style.borderS
               Layout.preferredHeight: Style.setupOptionChipHeight
               Layout.preferredWidth: Math.max(90, densityText.implicitWidth + Style.margin2XL)
@@ -258,7 +258,7 @@ ColumnLayout {
           Rectangle {
             width: Style.setupIconTileM
             height: Style.setupIconTileM
-            radius: Style.radiusM
+            radius: Style.radiusPopup
             color: Colors.overlay("idle")
             NIcon {
               icon: "maximize"
@@ -320,7 +320,7 @@ ColumnLayout {
           Rectangle {
             width: Style.setupIconTileS
             height: Style.setupIconTileS
-            radius: Style.radiusM
+            radius: Style.radiusPopup
             color: Colors.overlay("idle")
 
             NIcon {
@@ -368,7 +368,7 @@ ColumnLayout {
             delegate: Rectangle {
               Layout.fillWidth: true
               Layout.preferredHeight: Style.setupOptionRowHeight
-              radius: Style.radiusM
+              radius: Style.radiusPopup
               border.width: Style.borderS
 
               property bool isActive: Settings.data.bar.barType === modelData.key
@@ -426,7 +426,7 @@ ColumnLayout {
         Rectangle {
           width: Style.setupIconTileM
           height: Style.setupIconTileM
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("idle")
           NIcon {
             icon: "screen-share"
@@ -481,7 +481,7 @@ ColumnLayout {
         Rectangle {
           width: Style.setupIconTileM
           height: Style.setupIconTileM
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: Colors.overlay("idle")
           NIcon {
             icon: "shadow"

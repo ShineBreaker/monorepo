@@ -62,7 +62,7 @@ NIconButton {
   baseSize: fashionMode ? Style.dockPluginCellSize : Style.getCapsuleHeightForScreen(screen?.name)
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
-  customRadius: fashionMode ? Style.radiusPopup : Style.radiusL
+  customRadius: fashionMode ? Style.radiusPopup : Style.radiusWindow
   iconRatio: fashionMode ? 0.45 : 0.48
   colorBg: fashionMode ? (Settings.data.dock.fusedPlugins ? "transparent" : Colors.overlay("subtle")) : Style.capsuleColor
   colorFg: fashionMode ? Colors.onShell : iconColor
@@ -94,17 +94,17 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
 
-                   if (action === "open-launcher") {
-                     PanelService.toggleLauncher(screen);
-                   } else if (action === "open-settings") {
-                     SettingsPanelService.toggleHome(screen);
-                   } else if (action === "widget-settings") {
-                     BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
-                   }
-                 }
+      if (action === "open-launcher") {
+        PanelService.toggleLauncher(screen);
+      } else if (action === "open-settings") {
+        SettingsPanelService.toggleHome(screen);
+      } else if (action === "widget-settings") {
+        BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
+      }
+    }
   }
 
   onClicked: {

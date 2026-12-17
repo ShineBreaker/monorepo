@@ -80,7 +80,7 @@ Popup {
 
   background: Rectangle {
     color: Colors.maskShell
-    radius: Style.radiusL
+    radius: Style.radiusWindow
     border.color: Colors.borderShell
     border.width: Style.borderS
   }
@@ -801,7 +801,7 @@ Popup {
       Layout.preferredHeight: errorText.implicitHeight + Style.marginM
       visible: downloadError !== ""
       color: Colors.alert
-      radius: Style.radiusS
+      radius: Style.radiusItem
 
       NText {
         id: errorText
@@ -851,7 +851,7 @@ Popup {
             id: schemeItem
             Layout.fillWidth: true
             Layout.preferredHeight: 50 * Style.uiScaleRatio
-            radius: Style.radiusS
+            radius: Style.radiusItem
             property string schemeName: modelData.name
             color: root.getSchemeColor(schemeName, "mSurface")
             border.width: Style.borderL

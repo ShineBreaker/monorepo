@@ -250,11 +250,11 @@ PanelWindow {
         y: (!barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? barPlaceholder.y : 0
         width: (!barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? barPlaceholder.width : 0
         height: (!barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? barPlaceholder.height : 0
-        radius: Style.radiusL
-        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.topLeftCornerState, Style.radiusL)
-        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.topRightCornerState, Style.radiusL)
-        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.bottomLeftCornerState, Style.radiusL)
-        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.bottomRightCornerState, Style.radiusL)
+        radius: Style.radiusWindow
+        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.topLeftCornerState, Style.radiusWindow)
+        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.topRightCornerState, Style.radiusWindow)
+        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.bottomLeftCornerState, Style.radiusWindow)
+        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(barPlaceholder.bottomRightCornerState, Style.radiusWindow)
       }
 
       // ── Framed bar: frame rect minus rounded hole ──
@@ -263,7 +263,7 @@ PanelWindow {
         y: (barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? barPlaceholder.barMarginV : 0
         width: (barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? root.width - barPlaceholder.barMarginH * 2 : 0
         height: (barPlaceholder.isFramed && root.barShouldShow && !barPlaceholder.effectivelyHidden) ? root.height - barPlaceholder.barMarginV * 2 : 0
-        radius: barPlaceholder.barFloating ? Style.radiusL : 0
+        radius: barPlaceholder.barFloating ? Style.radiusWindow : 0
 
         Region {
           intersection: Intersection.Subtract
@@ -282,11 +282,11 @@ PanelWindow {
         y: backgroundBlur.panelBg ? Math.round(backgroundBlur.panelBg.y) : 0
         width: backgroundBlur.panelBg ? Math.round(backgroundBlur.panelBg.width) : 0
         height: backgroundBlur.panelBg ? Math.round(backgroundBlur.panelBg.height) : 0
-        radius: Style.radiusL
-        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.topLeftCornerState : 0, Style.radiusL)
-        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.topRightCornerState : 0, Style.radiusL)
-        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.bottomLeftCornerState : 0, Style.radiusL)
-        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.bottomRightCornerState : 0, Style.radiusL)
+        radius: Style.radiusWindow
+        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.topLeftCornerState : 0, Style.radiusWindow)
+        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.topRightCornerState : 0, Style.radiusWindow)
+        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.bottomLeftCornerState : 0, Style.radiusWindow)
+        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.panelBg ? backgroundBlur.panelBg.bottomRightCornerState : 0, Style.radiusWindow)
       }
 
       // Closing panel (coexists with opening panel during transition)
@@ -295,11 +295,11 @@ PanelWindow {
         y: backgroundBlur.closingPanelBg ? Math.round(backgroundBlur.closingPanelBg.y) : 0
         width: backgroundBlur.closingPanelBg ? Math.round(backgroundBlur.closingPanelBg.width) : 0
         height: backgroundBlur.closingPanelBg ? Math.round(backgroundBlur.closingPanelBg.height) : 0
-        radius: Style.radiusL
-        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.topLeftCornerState : 0, Style.radiusL)
-        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.topRightCornerState : 0, Style.radiusL)
-        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.bottomLeftCornerState : 0, Style.radiusL)
-        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.bottomRightCornerState : 0, Style.radiusL)
+        radius: Style.radiusWindow
+        topLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.topLeftCornerState : 0, Style.radiusWindow)
+        topRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.topRightCornerState : 0, Style.radiusWindow)
+        bottomLeftRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.bottomLeftCornerState : 0, Style.radiusWindow)
+        bottomRightRadius: Backgrounds.ShapeCornerHelper.getRegionRadius(backgroundBlur.closingPanelBg ? backgroundBlur.closingPanelBg.bottomRightCornerState : 0, Style.radiusWindow)
       }
     }
   }
@@ -329,15 +329,15 @@ PanelWindow {
       enabled: root.isAnyPanelOpen || LauncherState.anyOpen
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
       onClicked: mouse => {
-                   if (PanelService.openedPanel) {
-                     PanelService.openedPanel.close();
-                   }
-                   // The launcher windows are standalone layer surfaces, not
-                   // openedPanel — a desktop click must retract them too.
-                   if (LauncherState.anyOpen) {
-                     LauncherState.close(null);
-                   }
-                 }
+        if (PanelService.openedPanel) {
+          PanelService.openedPanel.close();
+        }
+        // The launcher windows are standalone layer surfaces, not
+        // openedPanel — a desktop click must retract them too.
+        if (LauncherState.anyOpen) {
+          LauncherState.close(null);
+        }
+      }
       z: 0 // Behind panels and bar
     }
 

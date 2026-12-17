@@ -48,7 +48,7 @@ ColumnLayout {
           Layout.preferredWidth: Style.baseWidgetSize * 0.7
           Layout.preferredHeight: Style.baseWidgetSize * 0.7
           Layout.alignment: Qt.AlignVCenter
-          radius: Style.radiusXS
+          radius: Style.radiusRow
           color: dragHandleMouseArea.containsMouse ? Colors.overlay("strong") : "transparent"
 
           ColumnLayout {
@@ -75,28 +75,28 @@ ColumnLayout {
             z: 1000
 
             onPressed: mouse => {
-                         delegateItem.dragStartIndex = delegateItem.index;
-                         delegateItem.dragTargetIndex = delegateItem.index;
-                         delegateItem.dragStartY = delegateItem.y;
-                         delegateItem.dragY = delegateItem.y;
-                         delegateItem.dragging = true;
-                         delegateItem.z = 999;
-                         preventStealing = true;
-                       }
+              delegateItem.dragStartIndex = delegateItem.index;
+              delegateItem.dragTargetIndex = delegateItem.index;
+              delegateItem.dragStartY = delegateItem.y;
+              delegateItem.dragY = delegateItem.y;
+              delegateItem.dragging = true;
+              delegateItem.z = 999;
+              preventStealing = true;
+            }
 
             onPositionChanged: mouse => {
-                                 if (delegateItem.dragging) {
-                                   var dy = mouse.y - height / 2;
-                                   var stride = delegateItem.height + Style.settingsGroupGap;
-                                   var newY = delegateItem.dragY + dy;
-                                   var limit = Math.max(0, (entryRepeater.count - 1) * stride);
-                                   newY = Math.max(0, Math.min(newY, limit));
-                                   delegateItem.dragY = newY;
-                                   var targetIndex = Math.floor((newY + delegateItem.height / 2) / stride);
-                                   targetIndex = Math.max(0, Math.min(targetIndex, entryRepeater.count - 1));
-                                   delegateItem.dragTargetIndex = targetIndex;
-                                 }
-                               }
+              if (delegateItem.dragging) {
+                var dy = mouse.y - height / 2;
+                var stride = delegateItem.height + Style.settingsGroupGap;
+                var newY = delegateItem.dragY + dy;
+                var limit = Math.max(0, (entryRepeater.count - 1) * stride);
+                newY = Math.max(0, Math.min(newY, limit));
+                delegateItem.dragY = newY;
+                var targetIndex = Math.floor((newY + delegateItem.height / 2) / stride);
+                targetIndex = Math.max(0, Math.min(targetIndex, entryRepeater.count - 1));
+                delegateItem.dragTargetIndex = targetIndex;
+              }
+            }
 
             onReleased: {
               preventStealing = false;
@@ -124,7 +124,7 @@ ColumnLayout {
           Layout.preferredWidth: Style.baseWidgetSize * 0.7
           Layout.preferredHeight: Style.baseWidgetSize * 0.7
           Layout.alignment: Qt.AlignVCenter
-          radius: Style.radiusXS
+          radius: Style.radiusRow
           color: modelData.enabled ? Colors.accent : Colors.overlay("field")
           border.color: modelData.enabled ? Colors.accent : Colors.borderShell
           border.width: Style.borderS

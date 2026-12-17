@@ -41,7 +41,7 @@ ShapePath {
   }
 
   // Corner radius (from Style); the efficient taskbar is always square
-  readonly property real radius: Settings.data.dock.mode === "efficient" ? 0 : Style.radiusL
+  readonly property real radius: Settings.data.dock.mode === "efficient" ? 0 : Style.radiusWindow
 
   // Framed bar properties
   readonly property bool isFramed: Settings.getEffectiveBarType() === "framed"

@@ -31,7 +31,7 @@ ShapePath {
 
   // Corner radius (from Style)
   // Corner radius; the panel may force square corners (edge sheets, §3.5.1)
-  readonly property real radius: (assignedPanel && assignedPanel.squareCorners) ? 0.01 : Style.radiusL
+  readonly property real radius: (assignedPanel && assignedPanel.squareCorners) ? 0.01 : Style.radiusWindow
 
   // Get panel's panelRegion (geometry placeholder)
   readonly property var panelRegion: assignedPanel?.panelRegion ?? null

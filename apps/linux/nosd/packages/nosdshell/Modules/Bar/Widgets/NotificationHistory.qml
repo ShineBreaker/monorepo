@@ -88,7 +88,7 @@ NIconButton {
   // the DDE plugin-button look (onboard tile), not a bare colored icon.
   bgSize: fashionMode ? Style.dockPluginTileSize : -1
   applyUiScale: false
-  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusL
+  customRadius: onShellSurface ? Style.radiusPopup : Style.radiusWindow
   icon: (Settings.data.notifications.doNotDisturb) ? "bell-off" : "bell"
   iconSource: onShellSurface ? ThemeIcons.symbolicOnlyAny((Settings.data.notifications.doNotDisturb) ? ["notification-disabled", "notifications-disabled"] : ["notification", "preferences-system-notifications"]) : ""
   recolorIcon: onShellSurface
@@ -130,17 +130,17 @@ NIconButton {
     ]
 
     onTriggered: action => {
-                   contextMenu.close();
-                   PanelService.closeContextMenu(screen);
+      contextMenu.close();
+      PanelService.closeContextMenu(screen);
 
-                   if (action === "toggle-dnd") {
-                     Settings.data.notifications.doNotDisturb = !(Settings.data.notifications.doNotDisturb);
-                   } else if (action === "clear-history") {
-                     NotificationService.clearHistory();
-                   } else if (action === "widget-settings") {
-                     BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
-                   }
-                 }
+      if (action === "toggle-dnd") {
+        Settings.data.notifications.doNotDisturb = !(Settings.data.notifications.doNotDisturb);
+      } else if (action === "clear-history") {
+        NotificationService.clearHistory();
+      } else if (action === "widget-settings") {
+        BarService.openWidgetSettings(screen, section, sectionWidgetIndex, widgetId, widgetSettings);
+      }
+    }
   }
 
   onClicked: {
@@ -169,7 +169,7 @@ NIconButton {
       id: badge
       height: Style.notificationBadgeSize
       width: height
-      radius: Style.radiusXS
+      radius: Style.radiusRow
       color: root.badgeColor || Colors.alert
       border.color: Colors.maskShell
       border.width: Style.borderS

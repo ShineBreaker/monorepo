@@ -163,15 +163,15 @@ Item {
     ]
 
     onExtraActionTriggered: (action, item) => {
-                              if (action === "sysmon-settings") {
-                                let monitorCmd = Settings.data.systemMonitor.externalMonitor;
-                                if (monitorCmd && monitorCmd.trim() !== "") {
-                                  openExternalMonitor();
-                                } else {
-                                  SettingsPanelService.openToTab(SettingsPanel.Tab.System, 0, screen);
-                                }
-                              }
-                            }
+      if (action === "sysmon-settings") {
+        let monitorCmd = Settings.data.systemMonitor.externalMonitor;
+        if (monitorCmd && monitorCmd.trim() !== "") {
+          openExternalMonitor();
+        } else {
+          SettingsPanelService.openToTab(SettingsPanel.Tab.System, 0, screen);
+        }
+      }
+    }
   }
 
   // Visual capsule centered in parent
@@ -181,7 +181,7 @@ Item {
     width: root.contentWidth
     height: root.contentHeight
     anchors.centerIn: parent
-    radius: Style.radiusM
+    radius: Style.radiusPopup
     color: Style.capsuleColor
     border.color: Style.capsuleBorderColor
     border.width: Style.capsuleBorderWidth
@@ -226,8 +226,8 @@ Item {
           flow: verticalDisplay ? GridLayout.TopToBottom : GridLayout.LeftToRight
           rows: verticalDisplay ? -1 : 1
           columns: verticalDisplay ? 1 : -1
-          rowSpacing: compactMode ? 3 : Style.marginXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          rowSpacing: Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -309,7 +309,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -376,7 +376,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -444,7 +444,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -512,7 +512,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -580,7 +580,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -651,7 +651,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -722,7 +722,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -788,7 +788,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -855,7 +855,7 @@ Item {
           rows: (isVertical && !compactMode) ? 2 : 1
           columns: (isVertical && !compactMode) ? 1 : 2
           rowSpacing: Style.marginXXS
-          columnSpacing: compactMode ? 3 : Style.marginXS
+          columnSpacing: Style.marginXS
 
           Item {
             Layout.preferredWidth: iconSize
@@ -921,17 +921,17 @@ Item {
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     hoverEnabled: true
     onClicked: mouse => {
-                 if (mouse.button === Qt.LeftButton) {
-                   PanelService.getPanel("systemStatsPanel", screen)?.toggle(root);
-                   TooltipService.hide();
-                 } else if (mouse.button === Qt.RightButton) {
-                   TooltipService.hide();
-                   PanelService.showContextMenu(contextMenu, root, screen);
-                 } else if (mouse.button === Qt.MiddleButton) {
-                   TooltipService.hide();
-                   openExternalMonitor();
-                 }
-               }
+      if (mouse.button === Qt.LeftButton) {
+        PanelService.getPanel("systemStatsPanel", screen)?.toggle(root);
+        TooltipService.hide();
+      } else if (mouse.button === Qt.RightButton) {
+        TooltipService.hide();
+        PanelService.showContextMenu(contextMenu, root, screen);
+      } else if (mouse.button === Qt.MiddleButton) {
+        TooltipService.hide();
+        openExternalMonitor();
+      }
+    }
     onEntered: {
       if (!PanelService.getPanel("systemStatsPanel", screen).isPanelOpen) {
         TooltipService.show(root, buildTooltipContent(), BarService.getTooltipDirection(root.screen?.name, root.section === "dock"));

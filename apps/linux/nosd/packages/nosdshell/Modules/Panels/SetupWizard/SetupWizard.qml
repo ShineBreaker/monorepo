@@ -302,7 +302,7 @@ PanelWindow {
             Layout.fillWidth: true
             Layout.preferredHeight: welcomeNoteText.implicitHeight + Style.margin2M
             color: Colors.overlay("strong")
-            radius: Style.radiusL
+            radius: Style.radiusWindow
 
             NText {
               id: welcomeNoteText

@@ -88,7 +88,7 @@ NBox {
         sourceItem: Rectangle {
           width: root.width
           height: root.height
-          radius: Style.radiusM
+          radius: Style.radiusPopup
           color: "white" // nosd:raw-ok mask alpha source; only opacity is sampled
         }
       }
@@ -125,7 +125,7 @@ NBox {
       anchors.fill: parent
       color: Colors.veilWallpaper
       opacity: 0.65
-      radius: Style.radiusM
+      radius: Style.radiusPopup
     }
 
     // Border
@@ -134,7 +134,7 @@ NBox {
       color: "transparent"
       border.color: Style.boxBorderColor
       border.width: Style.borderS
-      radius: Style.radiusM
+      radius: Style.radiusPopup
     }
 
     // Background visualizer on top of the artwork
@@ -201,7 +201,7 @@ NBox {
     anchors.rightMargin: Style.marginM
     height: Style.baseWidgetSize
     visible: MediaService.getAvailablePlayers().length > 1
-    radius: Style.radiusM
+    radius: Style.radiusPopup
     color: "transparent"
 
     property var currentPlayer: MediaService.getAvailablePlayers()[MediaService.selectedPlayerIndex]
@@ -290,7 +290,7 @@ NBox {
         anchors.horizontalCenter: parent.horizontalCenter
         text: I18n.tr("media.card-no-media")
         pointSize: Style.fontSizeS
-        color: Qt.alpha(Colors.onShell, 0.6)
+        color: Colors.onShellTertiary
       }
     }
 

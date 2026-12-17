@@ -643,7 +643,7 @@ Item {
     var panelWidth = Math.min(w, root.width - effMarginL - effMarginR);
     // For floating bars, additionally clamp to available space accounting for corner insets
     if (root.barFloating && !root.barIsVertical) {
-      var floatCornerInset = Style.radiusL * 2;
+      var floatCornerInset = Style.radiusWindow * 2;
       panelWidth = Math.min(panelWidth, root.width - 2 * (root.barMarginH + floatCornerInset));
     }
 
@@ -666,7 +666,7 @@ Item {
     var panelHeight = Math.min(h, root.height - root.edgeClearanceTop - root.edgeClearanceBottom - 2 * Style.marginL);
     // For vertical floating bars, clamp panelHeight to available space accounting for corner insets
     if (root.barFloating && root.barIsVertical) {
-      var floatCornerInset = Style.radiusL * 2;
+      var floatCornerInset = Style.radiusWindow * 2;
       panelHeight = Math.min(panelHeight, root.height - 2 * (root.barMarginV + floatCornerInset));
     }
 
@@ -838,7 +838,7 @@ Item {
         // For horizontal bars, center panel on button X position
         var panelX = root.buttonPosition.x + root.buttonWidth / 2 - panelWidth / 2;
         if (panelContent.allowAttach) {
-          var cornerInset = root.barFloating ? Style.radiusL * 2 : 0;
+          var cornerInset = root.barFloating ? Style.radiusWindow * 2 : 0;
           var barLeftEdge = (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) + root.barMarginH + cornerInset;
           var barRightEdge = root.width - (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) - root.barMarginH - cornerInset;
           panelX = Math.max(barLeftEdge, Math.min(panelX, barRightEdge - panelWidth));
@@ -873,7 +873,7 @@ Item {
           } else {
             var panelOnSameEdgeAsBar = (root.barPosition === "top" && root.effectivePanelAnchorTop) || (root.barPosition === "bottom" && root.effectivePanelAnchorBottom);
             if (!root.barIsVertical && root.barFloating && panelOnSameEdgeAsBar) {
-              var rightCornerInset = Style.radiusL * 2;
+              var rightCornerInset = Style.radiusWindow * 2;
               calculatedX = root.width - root.barMarginH - rightCornerInset - panelWidth;
             } else {
               calculatedX = root.width - panelWidth - (root.isFramed ? root.frameThickness - root.attachmentOverlap + root.barMarginH : 0);
@@ -892,7 +892,7 @@ Item {
           } else {
             var panelOnSameEdgeAsBar = (root.barPosition === "top" && root.effectivePanelAnchorTop) || (root.barPosition === "bottom" && root.effectivePanelAnchorBottom);
             if (!root.barIsVertical && root.barFloating && panelOnSameEdgeAsBar) {
-              var leftCornerInset = Style.radiusL * 2;
+              var leftCornerInset = Style.radiusWindow * 2;
               calculatedX = root.barMarginH + leftCornerInset;
             } else {
               calculatedX = (root.isFramed ? root.frameThickness - root.attachmentOverlap + root.barMarginH : 0);
@@ -925,7 +925,7 @@ Item {
           }
         } else {
           if (panelContent.allowAttach) {
-            var cornerInset = Style.radiusL + (root.barFloating ? Style.radiusL : 0);
+            var cornerInset = Style.radiusWindow + (root.barFloating ? Style.radiusWindow : 0);
             var barLeftEdge = (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) + root.barMarginH + cornerInset;
             var barRightEdge = root.width - (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) - root.barMarginH - cornerInset;
             var centeredX = (root.width - panelWidth) / 2;
@@ -970,9 +970,9 @@ Item {
         }
       } else if (root.barIsVertical) {
         var panelY = root.buttonPosition.y + root.buttonHeight / 2 - panelHeight / 2;
-        var extraPadding = (panelContent.allowAttach && root.barFloating) ? Style.radiusL : 0;
+        var extraPadding = (panelContent.allowAttach && root.barFloating) ? Style.radiusWindow : 0;
         if (panelContent.allowAttach) {
-          var cornerInset = extraPadding + (root.barFloating ? Style.radiusL : 0);
+          var cornerInset = extraPadding + (root.barFloating ? Style.radiusWindow : 0);
           var barTopEdge = (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) + root.barMarginV + cornerInset;
           var barBottomEdge = root.height - (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) - root.barMarginV - cornerInset;
           panelY = Math.max(barTopEdge, Math.min(panelY, barBottomEdge - panelHeight));
@@ -1031,7 +1031,7 @@ Item {
           // No explicit vertical anchor
           if (root.barIsVertical) {
             if (panelContent.allowAttach) {
-              var cornerInset = root.barFloating ? Style.radiusL * 2 : 0;
+              var cornerInset = root.barFloating ? Style.radiusWindow * 2 : 0;
               var barTopEdge = (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) + root.barMarginV + cornerInset;
               var barBottomEdge = root.height - (root.isFramed ? root.frameThickness - root.attachmentOverlap : 0) - root.barMarginV - cornerInset;
               var centeredY = (root.height - panelHeight) / 2;
