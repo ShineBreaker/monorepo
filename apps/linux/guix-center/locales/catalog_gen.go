@@ -1714,13 +1714,13 @@ func (msgs Messages) FieldBuildFlags() string {
 	return Catalog.Format(msgs.locale, "fieldBuildFlags", nil)
 }
 
-// FieldBuildFlagsHint says "guix system build"
+// FieldBuildFlagsHint says "guix system build；留空使用默认旗标"
 // in the language the app shows.
 func FieldBuildFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldBuildFlagsHint() })
 }
 
-// FieldBuildFlagsHint says "guix system build"
+// FieldBuildFlagsHint says "guix system build；留空使用默认旗标"
 // in the language of msgs.
 func (msgs Messages) FieldBuildFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldBuildFlagsHint", nil)
@@ -1790,13 +1790,13 @@ func (msgs Messages) FieldHomeFlags() string {
 	return Catalog.Format(msgs.locale, "fieldHomeFlags", nil)
 }
 
-// FieldHomeFlagsHint says "guix home reconfigure"
+// FieldHomeFlagsHint says "guix home reconfigure；留空使用默认旗标"
 // in the language the app shows.
 func FieldHomeFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldHomeFlagsHint() })
 }
 
-// FieldHomeFlagsHint says "guix home reconfigure"
+// FieldHomeFlagsHint says "guix home reconfigure；留空使用默认旗标"
 // in the language of msgs.
 func (msgs Messages) FieldHomeFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldHomeFlagsHint", nil)
@@ -2082,13 +2082,13 @@ func (msgs Messages) FieldSystemFlags() string {
 	return Catalog.Format(msgs.locale, "fieldSystemFlags", nil)
 }
 
-// FieldSystemFlagsHint says ""
+// FieldSystemFlagsHint says "guix system reconfigure；留空使用默认旗标"
 // in the language the app shows.
 func FieldSystemFlagsHint() string {
 	return i18n.Say(func(l string) string { return In(l).FieldSystemFlagsHint() })
 }
 
-// FieldSystemFlagsHint says ""
+// FieldSystemFlagsHint says "guix system reconfigure；留空使用默认旗标"
 // in the language of msgs.
 func (msgs Messages) FieldSystemFlagsHint() string {
 	return Catalog.Format(msgs.locale, "fieldSystemFlagsHint", nil)

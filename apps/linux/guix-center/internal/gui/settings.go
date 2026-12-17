@@ -110,21 +110,21 @@ func (s *Shell) pageSettings() {
 				})
 				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {
 					ti := valueInput(systemFlags)
-					ti.Placeholder("--allow-downgrades --fallback --no-kexec")
+					ti.Placeholder(app.DefaultSystemFlags)
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setSystemFlags(systemFlags.Peek())
 					})
 				})
 				prefRow(false, locales.FieldBuildFlags(), locales.FieldBuildFlagsHint(), func() {
 					ti := valueInput(buildFlags)
-					ti.Placeholder("--fallback")
+					ti.Placeholder(app.DefaultBuildFlags)
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setBuildFlags(buildFlags.Peek())
 					})
 				})
 				prefRow(false, locales.FieldHomeFlags(), locales.FieldHomeFlagsHint(), func() {
 					ti := valueInput(homeFlags)
-					ti.Placeholder("--allow-downgrades --fallback")
+					ti.Placeholder(app.DefaultHomeFlags)
 					ti.Style(style.Width(style.Fill)).OnChange(func() {
 						s.setHomeFlags(homeFlags.Peek())
 					})

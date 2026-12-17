@@ -177,7 +177,8 @@ func (f fakeSource) ServiceConfig(_ string, _ int) *ServiceConfig { return nil }
 func (f fakeSource) ServiceConfigSource(_ string, _ int) string { return "" }
 
 func (f fakeSource) Settings() app.Settings {
-	return app.Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20, SystemFlags: "--allow-downgrades --fallback --no-kexec", Language: "简体中文"}
+	return app.Settings{RepoPath: "~/Projects/dotfiles/guix/Guix-configs", Elevation: "auto", KeepGenerations: 20,
+		SystemFlags: app.DefaultSystemFlags, BuildFlags: app.DefaultBuildFlags, HomeFlags: app.DefaultHomeFlags, Language: "简体中文"}
 }
 
 func (f fakeSource) Pending() deploy.Pending {
