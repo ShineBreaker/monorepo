@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/dsh-glance.svg" alt="dsh-glance icon" width="128" height="128" />
+
 # dsh-glance
 
 **A featherweight native Wayland companion & on-demand frosted-glass workspace for [DeepSeek Harness](https://github.com/deepseek-ai).**

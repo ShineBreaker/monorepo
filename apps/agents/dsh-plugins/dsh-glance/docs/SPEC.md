@@ -65,7 +65,11 @@
 ├── .gitignore                  # 忽略 target/, references/, 本地配置等
 ├── README.md
 ├── assets/
-│   └── dsh-glance.desktop      # 桌面启动入口模板
+│   ├── dsh-glance.desktop      # 桌面启动入口模板
+│   ├── dsh-glance.svg          # 应用矢量图标（深海毛玻璃 DeepSeek 鲸鱼 + 状态微光点）
+│   ├── dsh-glance.png          # 512×512 PNG 应用图标（由 scripts/render-icons.mjs 生成）
+│   ├── tray-32.argb            # 32×32 SNI 托盘 ARGB32 位图（编译期内嵌）
+│   └── tray-64.argb            # 64×64 SNI 托盘 ARGB32 位图（编译期内嵌）
 ├── dsh-glance-plugin/          # DSH 设置插件（纯 JS，无构建步骤，见 §4.6）
 │   ├── package.json
 │   ├── cordis.patch.yml
@@ -315,7 +319,7 @@
 ### 4.7 桌面通知栏图标（托盘，StatusNotifierItem）
 
 - niri 本身没有托盘；桌面 shell（如本机的 quickshell/nosdshell `SystemTray`）通过会话总线上的 `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已移除状态图标，`src/tray.rs` 直接用已有的 `gio` D-Bus 绑定在会话总线上注册 `org.kde.StatusNotifierItem-<pid>-1` 服务，不引入新依赖。
-- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id=Title="dsh-glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（外圈蓝色渐变 + 白环白点）、`ToolTip` 为 `("", [], "dsh-glance", "DSH 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
+- 对象 `/StatusNotifierItem` 实现 `org.kde.StatusNotifierItem`：`Category=ApplicationStatus`、`Id=Title="dsh-glance"`、`Status=Active`、`WindowId=0`、`IconName=""`（刻意留空，避免没有主题图标时宿主不回退）、`IconPixmap` 提供 32×32 与 64×64 的网络字节序 ARGB32 徽章位图（编译期内嵌 `assets/tray-{32,64}.argb`，由 `assets/dsh-glance.svg` 经 `scripts/render-icons.mjs` 栅格化）、`ToolTip` 为 `("", [], "dsh-glance", "DSH 桌面伴侣")`、`Menu=/MenuBar`、`ItemIsMenu=false`；`Activate`/`SecondaryActivate` 打开主窗口，`ContextMenu`/`Scroll` 空实现。
 - 对象 `/MenuBar` 实现 `com.canonical.dbusmenu`：Version 3，根节点 id 0 的子项顺序为「打开主窗口」「快捷输入」「立即重连」、separator、「退出 dsh-glance」；`GetLayout`/`GetGroupProperties`/`GetProperty` 返回标准 `(ia{sv}av)` 布局与属性（`label`/`enabled`/`visible`/`type`），`Event("clicked")` 触发对应应用动作，`AboutToShow` 返回不需要更新。
 - 启动时若无会话总线或没有 `StatusNotifierWatcher`，只记 debug 日志并跳过，不影响悬浮窗/桌宠/连接桥；注册成功记 `tray: icon active as …`。用私有 D-Bus + mock watcher 验证：`RegisterStatusNotifierItem` 收到本进程服务名，SNI 属性类型正确，菜单布局可见，`Event(2, clicked)` 展开快捷输入面板，`Event(5, clicked)` 正常退出进程。
 - 已知范围：未订阅 `StatusNotifierWatcher` 的后起/重启；watcher 晚于 dsh-glance 启动时需重启 dsh-glance 才能看到图标。菜单是静态五项，不随连接状态动态变色。
@@ -452,7 +456,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - 使用 `(guix build-system cargo)` 与 Guix 新 Rust 打包模型的 `(cargo-inputs-from-lockfile "Cargo.lock")`（**严禁使用已废弃的 `#:cargo-inputs`**）。
 - 源码使用 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))`，确保 `target/` 与 `references/` 不会被卷入构建上下文。
 - 在自定义 `install-extras` / `wrap` 构建阶段中：
-  1. 安装 `assets/dsh-glance.desktop` 到 `$out/share/applications/dsh-glance.desktop`。
+  1. 安装 `assets/dsh-glance.desktop` 到 `$out/share/applications/dsh-glance.desktop`，并安装 `assets/dsh-glance.svg` 与 `assets/dsh-glance.png` 到 `$out/share/icons/hicolor/{scalable,512x512}/apps/`。
   2. `cargo-build-system` 不会自动执行 `glib-or-gtk-wrap`：显式加入 `glib-or-gtk-compile-schemas`、`glib-or-gtk-wrap` 阶段，并追加 `wrap-program` 封装 `$out/bin/dsh-glance`。`XDG_DATA_DIRS`、`GTK_PATH`、`GIO_EXTRA_MODULES` 由 `glib-or-gtk-wrap` 收集；`wrap-program` 里把 `GUIX_LOCPATH` **覆盖**为 `glibc-utf8-locales/lib/locale`（真实目录，见 §2 规则 6），并补 `GUIX_GDK_PIXBUF_MODULE_FILES`（`gdk-pixbuf` 与 `librsvg` 的 `loaders.cache`，PNG 与 SVG 图标才读得出来）。使 `guix build -f guix.scm` 产出物可直接脱离 `guix shell` 独立运行。
   3. 打包的 `inputs` 至少有 `gtk`、`webkitgtk`、`gtk4-layer-shell`、`wayland`、`librsvg`、`glib-networking`、`gdk-pixbuf`、`bash-minimal`、`glibc-utf8-locales`；`native-inputs` 有 `pkg-config`、`wayland-protocols`；`#:tests? #f`（测试要真实显示与 dsh web）。
 - 插件目录在 `install-dsh-glance-plugin` 阶段装入 `$out/share/dsh-glance/plugin/`：除 `cordis.patch.yml`、`package.json` 与既有 `lib/*.js` 外，必须包含 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`（或改为 `copy-recursively` 整个 `lib/`；`package.json` 的 `files` 白名单已覆盖 `lib`，§4.9）。

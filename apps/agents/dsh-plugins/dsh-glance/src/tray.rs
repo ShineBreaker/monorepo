@@ -469,14 +469,19 @@ fn dispatch_action(hooks: &Hooks, action: Option<Action>) {
     }
 }
 
+const TRAY_ICON_32: &[u8] = include_bytes!("../assets/tray-32.argb");
+const TRAY_ICON_64: &[u8] = include_bytes!("../assets/tray-64.argb");
+
+const _: () = assert!(TRAY_ICON_32.len() == 32 * 32 * 4);
+const _: () = assert!(TRAY_ICON_64.len() == 64 * 64 * 4);
+
 fn pixmap_array() -> Variant {
     let mut items = Vec::new();
-    for size in [32u32, 64u32] {
-        let data = badge_argb(size);
+    for (size, data) in [(32i32, TRAY_ICON_32), (64i32, TRAY_ICON_64)] {
         items.push(Variant::tuple_from_iter([
-            (size as i32).to_variant(),
-            (size as i32).to_variant(),
-            data.to_variant(),
+            size.to_variant(),
+            size.to_variant(),
+            data.to_vec().to_variant(),
         ]));
     }
     match VariantTy::new("(iiay)") {
@@ -490,39 +495,6 @@ fn empty_pixmap_array() -> Variant {
         Ok(element) => Variant::array_from_iter_with_type(element, std::iter::empty::<Variant>()),
         Err(_) => Variant::array_from_iter::<Variant>(std::iter::empty::<Variant>()),
     }
-}
-
-/// 生成托盘徽章位图：SNI 的 IconPixmap 要求每个像素按网络字节序的 ARGB32（A, R, G, B）。
-fn badge_argb(size: u32) -> Vec<u8> {
-    let scale = size as f64;
-    let center = (scale - 1.0) / 2.0;
-    let radius = (scale / 2.0 - 0.5).max(0.5);
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let dx = (f64::from(x) - center) / radius;
-            let dy = (f64::from(y) - center) / radius;
-            let distance = (dx * dx + dy * dy).sqrt();
-            let coverage = ((1.0 - distance) * radius).clamp(0.0, 1.0);
-            let mut colour = [0u8, 0u8, 0u8];
-            let alpha = if coverage > 0.0 {
-                let t = ((f64::from(x) + f64::from(y)) / (2.0 * (scale - 1.0).max(1.0)))
-                    .clamp(0.0, 1.0);
-                let mix = |start: u8, end: u8| -> u8 {
-                    (f64::from(start) + (f64::from(end) - f64::from(start)) * t).round() as u8
-                };
-                colour = [mix(0x4f, 0x2b), mix(0x8c, 0x6f), mix(0xff, 0xe3)];
-                if (0.68..0.82).contains(&distance) || distance < 0.22 {
-                    colour = [0xff, 0xff, 0xff];
-                }
-                (coverage * 255.0).round() as u8
-            } else {
-                0
-            };
-            out.extend_from_slice(&[alpha, colour[0], colour[1], colour[2]]);
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -560,18 +532,36 @@ mod tests {
         let array = pixmap_array();
         assert_eq!(array.type_().as_str(), "a(iiay)");
         assert_eq!(array.n_children(), 2);
+        let mut sizes = Vec::new();
         for index in 0..2 {
             let entry = array.child_value(index);
             let width = entry.child_value(0).get::<i32>().expect("width");
             let height = entry.child_value(1).get::<i32>().expect("height");
             let data = entry.child_value(2).get::<Vec<u8>>().expect("data");
             assert_eq!(width, height);
+            sizes.push(width);
             assert_eq!(data.len(), (width * height * 4) as usize);
-            // 左上角完全透明，圆心是不透明的白色/蓝色。
+            // 左上角完全透明，圆心是不透明的白色鲸鱼/深海蓝底。
             assert_eq!(data[0], 0);
             let center = ((height / 2 * width + width / 2) * 4) as usize;
             assert_eq!(data[center], 255);
+            let has_white_whale = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[0] > 220 && px[1] > 220 && px[2] > 220 && px[3] > 220);
+            let has_blue_bg = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|px| px[0] > 220 && px[3] > px[1] && px[3] > 150);
+            assert!(has_white_whale, "size {width} missing white whale pixels");
+            assert!(
+                has_blue_bg,
+                "size {width} missing deep blue backdrop pixels"
+            );
         }
+        assert_eq!(sizes, [32, 64]);
     }
 
     #[test]

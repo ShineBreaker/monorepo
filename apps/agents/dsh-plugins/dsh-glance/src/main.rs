@@ -190,6 +190,7 @@ fn main() -> glib::ExitCode {
         }
         // 常驻进程：即使暂时没有窗口也保持存活，直到 --quit。
         std::mem::forget(application.hold());
+        gtk4::Window::set_default_icon_name("dsh-glance");
         log::info!("dsh-glance activated");
         APPLICATION.with(|slot| *slot.borrow_mut() = Some(application.clone()));
         // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。

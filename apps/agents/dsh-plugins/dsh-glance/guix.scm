@@ -52,6 +52,15 @@
              (copy-file "assets/dsh-glance.desktop" desktop)
              (substitute* desktop
                (("@out@") out)))))
+       (add-after 'install-desktop-file 'install-icons
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (svg (string-append out "/share/icons/hicolor/scalable/apps/dsh-glance.svg"))
+                  (png (string-append out "/share/icons/hicolor/512x512/apps/dsh-glance.png")))
+             (mkdir-p (dirname svg))
+             (mkdir-p (dirname png))
+             (copy-file "assets/dsh-glance.svg" svg)
+             (copy-file "assets/dsh-glance.png" png))))
        ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；只安装运行时文件，测试留在仓库里。
        (add-after 'install 'install-dsh-glance-plugin
          (lambda* (#:key outputs #:allow-other-keys)

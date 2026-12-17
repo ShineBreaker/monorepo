@@ -2,9 +2,11 @@
 Type=Application
 Name=DSH Glance
 Comment=Native GTK4 companion for DeepSeek Harness
+Icon=dsh-glance
 Exec=@out@/bin/dsh-glance --open-main
 TryExec=@out@/bin/dsh-glance
 Terminal=false
 Categories=Utility;
 StartupNotify=false
+StartupWMClass=org.dsh.Glance
 DBusActivatable=false

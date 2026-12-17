@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/dsh-glance.svg" alt="dsh-glance icon" width="128" height="128" />
+
 # dsh-glance
 
 **专为本机 [DeepSeek Harness](https://github.com/deepseek-ai)（`dsh web`）打造的极轻量原生 Wayland 桌面伴侣与毛玻璃工作区。**
