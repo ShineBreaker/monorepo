@@ -189,7 +189,7 @@
                 (substitute* entry
                   (("^Exec=guix-center$" _)
                    (string-append "Exec=" app))))
-              ;; hicolor 主题登记的 256 与 512 两档。
+              ;; hicolor 主题登记的 256、512 与 scalable 三档。
               (for-each (lambda (size)
                           (let ((dir (string-append share
                                                     "/icons/hicolor/"
@@ -202,6 +202,11 @@
                                                       ".png")
                                        (string-append dir "/guix-center.png"))))
                         '("256" "512"))
+              (let ((scalable (string-append share
+                                             "/icons/hicolor/scalable/apps")))
+                (mkdir-p scalable)
+                (copy-file (string-append resources "/icon.svg")
+                           (string-append scalable "/guix-center.svg")))
               ;; GTK 从实际可执行文件取 app id。保留 guix-center 这个 basename。
               (mkdir-p libexec)
               (rename-file app (string-append libexec "/guix-center"))

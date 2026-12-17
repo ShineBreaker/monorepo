@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+  SPDX-FileCopyrightText: 2016 Luis Felipe López Acevedo (GNU Guix logo mark)
+  SPDX-License-Identifier: CC-BY-SA-4.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" version="1.1">
+  <title>Guix Center</title>
+  <defs>
+    <!-- Outer chassis drop shadow -->
+    <filter id="chassis-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10" result="blur"/>
+      <feOffset in="blur" dx="0" dy="8" result="offsetBlur"/>
+      <feColorMatrix in="offsetBlur" type="matrix"
+        values="0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0.45 0" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Horn emblem drop shadow -->
+    <filter id="horn-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur"/>
+      <feOffset in="blur" dx="0" dy="5" result="offsetBlur"/>
+      <feColorMatrix in="offsetBlur" type="matrix"
+        values="0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0.55 0" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Pill thumb drop shadow -->
+    <filter id="thumb-shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="blur"/>
+      <feOffset in="blur" dx="0" dy="2" result="offsetBlur"/>
+      <feColorMatrix in="offsetBlur" type="matrix"
+        values="0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0 0
+                0 0 0 0.45 0" result="shadow"/>
+      <feMerge>
+        <feMergeNode in="shadow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Layer 1: Chassis gradients -->
+    <linearGradient id="chassis-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#28314D"/>
+      <stop offset="52%" stop-color="#1B2136"/>
+      <stop offset="100%" stop-color="#121626"/>
+    </linearGradient>
+
+    <linearGradient id="chassis-rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8EA6E8" stop-opacity="0.32"/>
+      <stop offset="50%" stop-color="#8EA6E8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.30"/>
+    </linearGradient>
+
+    <radialGradient id="ambient-warm" cx="50%" cy="42.5%" r="36%">
+      <stop offset="0%" stop-color="#FFB82E" stop-opacity="0.14"/>
+      <stop offset="65%" stop-color="#FFB82E" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#FFB82E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Layer 2: Dial & Generations arc gradients -->
+    <radialGradient id="dial-well" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#1E253D"/>
+      <stop offset="100%" stop-color="#131829"/>
+    </radialGradient>
+
+    <linearGradient id="gen-arc-grad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#4E68B0"/>
+      <stop offset="55%" stop-color="#8FA8FF"/>
+      <stop offset="100%" stop-color="#C2D1FF"/>
+    </linearGradient>
+
+    <!-- Layer 3: Official GNU Guix golden ribbon gradients -->
+    <linearGradient id="linearGradient3936" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.4874381,0,0,1.4874381,-1.0443875,713.43509)" x1="142.96875" y1="63.65625" x2="176.60477" y2="70.667412">
+      <stop offset="0" stop-color="#ff0000" stop-opacity="0.58431375"/>
+      <stop offset="1" stop-color="#ffcc00" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient3932" gradientUnits="userSpaceOnUse" gradientTransform="matrix(1.4874381,0,0,1.4874381,-1.09249,-554.40241)" x1="113.5146" y1="1004.8033" x2="78.000107" y2="922.07178">
+      <stop offset="0" stop-color="#ff0000" stop-opacity="0.58431375"/>
+      <stop offset="1" stop-color="#ffcc00" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient3929" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.83291399,0,0,0.83291399,233.61042,69.859881)" x1="108.08774" y1="1025.709" x2="80.655251" y2="1043.709">
+      <stop offset="0" stop-color="#ffb638" stop-opacity="1"/>
+      <stop offset="1" stop-color="#f0ae26" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient3926" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-1.4874381,0,0,1.4874381,301.04488,713.43461)" x1="142.96875" y1="63.65625" x2="177.04297" y2="69.791016">
+      <stop offset="0" stop-color="#ff0000" stop-opacity="0.58431375"/>
+      <stop offset="1" stop-color="#ffcc00" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- Layer 4: MD3 Control Pill Switch gradients -->
+    <linearGradient id="pill-track-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#495D92"/>
+      <stop offset="100%" stop-color="#6B84CF"/>
+    </linearGradient>
+    <linearGradient id="pill-rim-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#DAE2FF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Layer 1: Desktop Squircle Chassis -->
+  <g filter="url(#chassis-shadow)">
+    <rect x="32" y="32" width="448" height="448" rx="108" fill="url(#chassis-bg)"/>
+  </g>
+  <rect x="32" y="32" width="448" height="448" rx="108" fill="url(#ambient-warm)"/>
+  <rect x="33" y="33" width="446" height="446" rx="107" fill="none" stroke="url(#chassis-rim)" stroke-width="2"/>
+
+  <!-- Layer 2: Control Center & Generations Time-Machine Dial -->
+  <circle cx="256" cy="256" r="166" fill="url(#dial-well)" stroke="#6B82C4" stroke-opacity="0.24" stroke-width="1.5"/>
+  <g>
+    <line x1="401.00" y1="256.00" x2="411.00" y2="256.00" stroke="#89A2E8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+    <line x1="398.96" y1="294.31" x2="405.72" y2="296.12" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="384.17" y1="330.00" x2="390.23" y2="333.50" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="360.65" y1="360.65" x2="365.60" y2="365.60" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="330.00" y1="384.17" x2="333.50" y2="390.23" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="294.31" y1="398.96" x2="296.12" y2="405.72" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="256.00" y1="401.00" x2="256.00" y2="411.00" stroke="#89A2E8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+    <line x1="217.69" y1="398.96" x2="215.88" y2="405.72" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="182.00" y1="384.17" x2="178.50" y2="390.23" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="151.35" y1="360.65" x2="146.40" y2="365.60" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="127.83" y1="330.00" x2="121.77" y2="333.50" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="113.04" y1="294.31" x2="106.28" y2="296.12" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="111.00" y1="256.00" x2="101.00" y2="256.00" stroke="#89A2E8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+    <line x1="113.04" y1="217.69" x2="106.28" y2="215.88" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="127.83" y1="182.00" x2="121.77" y2="178.50" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="151.35" y1="151.35" x2="146.40" y2="146.40" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="182.00" y1="127.83" x2="178.50" y2="121.77" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="217.69" y1="113.04" x2="215.88" y2="106.28" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="256.00" y1="111.00" x2="256.00" y2="101.00" stroke="#89A2E8" stroke-opacity="0.32" stroke-width="2" stroke-linecap="round"/>
+    <line x1="294.31" y1="113.04" x2="296.12" y2="106.28" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="330.00" y1="127.83" x2="333.50" y2="121.77" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="360.65" y1="151.35" x2="365.60" y2="146.40" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="384.17" y1="182.00" x2="390.23" y2="178.50" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="398.96" y1="217.69" x2="405.72" y2="215.88" stroke="#89A2E8" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Generations Orbital Cradle Arc & Checkpoint Nodes -->
+  <path d="M 95.66 213.04 A 166 166 0 1 0 416.34 213.04" fill="none" stroke="url(#gen-arc-grad)" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="95.66" cy="298.96" r="5" fill="#8FA8FF" fill-opacity="0.65"/>
+  <circle cx="149.30" cy="383.16" r="5" fill="#8FA8FF" fill-opacity="0.85"/>
+  <circle cx="416.34" cy="213.04" r="14" fill="#8FA8FF" fill-opacity="0.28"/>
+  <circle cx="416.34" cy="213.04" r="8" fill="#EEF2FF"/>
+
+  <!-- Layer 3: Hero GNU Guix Golden Folded-Ribbon Horns -->
+  <g filter="url(#horn-shadow)">
+    <g transform="translate(67, 88) scale(1.26) translate(0, -752.36218)">
+      <path id="path3143" fill="#ffcc00" d="m 272.08661,784.08819 c -2.68257,4.90263 -5.40593,8.89401 -8.18093,12.03897 -2.68252,3.05258 -5.64064,5.49427 -8.87812,7.34422 -3.14506,1.75757 -6.71345,3.02514 -10.69097,3.76506 -3.88504,0.64751 -8.34589,0.97629 -13.43343,0.9761 -3.75286,0 -7.12556,-0.1922 -10.0867,-0.55773 -0.0117,0 -0.0345,0 -0.0466,0 -0.37541,-0.0273 -1.15076,-0.15334 -1.95225,-0.27891 -0.84421,-0.13218 -1.70715,-0.25955 -3.06786,-0.5113 -24.94204,-4.61489 -33.21409,12.7003 -35.00128,17.47744 -0.27974,0.74767 -0.41833,1.20845 -0.41833,1.20845 l -30.30657,84.50509 -18.59296,31.60821 37.13946,0 c 15.25354,-33.96261 29.91831,-104.87552 45.59929,-111.13955 3.39881,0.47537 7.61176,0.69713 12.6897,0.69713 6.66007,0 12.62319,-0.79843 17.89575,-2.46349 5.27251,-1.66502 10.01506,-4.24757 14.27012,-7.76263 4.25502,-3.60748 8.10509,-8.20868 11.52764,-13.75881 3.515,-5.54998 6.84862,-12.21732 9.9937,-19.98743 l -8.45971,-3.16082 z"/>
+      <path id="path3145" fill="url(#linearGradient3936)" d="m 272.08565,784.09166 c -2.68256,4.90263 -5.40573,8.8885 -8.18074,12.03346 -2.68249,3.05259 -5.64179,5.49543 -8.87926,7.34538 -0.77887,0.43527 -1.58186,0.83524 -2.41246,1.20983 -0.008,0.003 -0.0136,0.0109 -0.0217,0.0144 -1.04548,0.73525 -2.39023,1.36643 -4.2128,1.80033 -21.02083,5.00504 -35.33881,23.73821 -36.68368,25.5504 0.60979,-0.50134 1.2236,-0.91065 1.83635,-1.22422 0.0921,-0.0488 0.18143,-0.093 0.27365,-0.13683 0.0147,-0.007 0.0285,-0.0148 0.0432,-0.0216 0.10679,-0.0498 0.21717,-0.0941 0.32406,-0.13682 3.39881,0.47537 7.61085,0.69853 12.68879,0.69853 6.66007,0 12.6228,-0.805 17.89536,-2.47007 5.27252,-1.66501 10.01082,-4.2408 14.26589,-7.75586 4.25502,-3.60747 8.10681,-8.21164 11.52937,-13.76177 3.515,-5.55 6.8504,-12.22084 9.99546,-19.99096 l -8.4616,-3.1542 z"/>
+      <path id="path3147" fill="#ffcc00" d="m 27.914068,784.08821 c 2.682566,4.90263 5.40591,8.89399 8.180911,12.03895 2.682534,3.05258 5.640652,5.49427 8.878151,7.34422 3.145023,1.75757 6.71344,3.02514 10.690951,3.76506 3.885043,0.6477 8.345884,0.97629 13.433428,0.9761 3.752874,0 7.125565,-0.1922 10.086682,-0.55773 0.0118,0 0.03453,0 0.04658,0 0.375389,-0.0269 1.150749,-0.15333 1.952259,-0.27891 0.844204,-0.13218 1.707142,-0.25955 3.067837,-0.5113 24.942056,-4.61489 33.214116,12.7003 35.001296,17.47744 0.27972,0.74767 0.41833,1.20845 0.41833,1.20845 l 30.30655,84.50509 18.59298,31.60821 -37.13946,0 c -15.25354,-33.96261 -29.9183,-104.87552 -45.599285,-111.13955 -3.39881,0.47537 -7.611781,0.69713 -12.689715,0.69713 -6.660053,0 -12.623193,-0.79843 -17.895745,-2.46349 -5.272512,-1.66502 -10.015069,-4.24757 -14.270103,-7.76263 -4.255001,-3.60748 -8.105096,-8.20867 -11.527642,-13.75881 -3.515005,-5.54993 -6.848656,-12.21728 -9.993727,-19.98743 l 8.459805,-3.1608 z"/>
+      <path id="path3149" fill="url(#linearGradient3932)" d="m 27.912561,784.08699 c 2.682566,4.90262 5.40591,8.89399 8.180911,12.03894 2.682534,3.05259 5.640652,5.49427 8.878143,7.34422 3.145031,1.75757 6.713448,3.02514 10.690959,3.76507 3.885043,0.64768 8.345883,0.97628 13.433436,0.97609 3.752866,0 7.125557,-0.19221 10.086682,-0.55772 0.01172,0 0.03453,0 0.04658,0 0.37539,-0.027 1.150749,-0.15335 1.95226,-0.27892 0.844204,-0.13218 1.707142,-0.25955 3.067837,-0.5113 24.942051,-4.61489 33.214111,12.70029 35.001291,17.47744 0.27972,0.74767 0.41833,1.20845 0.41833,1.20845 l 30.30655,84.5051 15.61811,31.60819 -34.16459,0 c -15.25353,-33.9626 -29.9183,-104.87551 -45.59928,-111.13954 -3.398811,0.47537 -7.611781,0.69713 -12.689716,0.69713 -6.660052,0 -12.623184,-0.79843 -17.895736,-2.46349 -5.27252,-1.66502 -10.01507,-4.24758 -14.270111,-7.76263 -4.255001,-3.60748 -8.105096,-8.20867 -11.527634,-13.7588 -3.515013,-5.54995 -6.848656,-12.21728 -9.993735,-19.98743 l 8.459805,-3.1608 z"/>
+      <path id="path3151" fill="url(#linearGradient3929)" d="m 149.96916,910.04236 -18.52001,31.62143 37.12091,0"/>
+      <path id="path3154" fill="url(#linearGradient3926)" d="m 27.916581,784.09166 -8.461592,3.1542 c 0.982833,2.42817 1.983524,4.75137 3.002964,6.96371 0.203893,0.44246 0.406773,0.87683 0.612118,1.31064 7.97e-4,0.002 -7.98e-4,0.006 0,0.007 0.204419,0.4318 0.413464,0.85862 0.619319,1.28184 0.06859,0.14106 0.140073,0.27758 0.208837,0.41768 0.345267,0.70349 0.687717,1.40177 1.036995,2.08119 0.0016,0.003 0.0056,0.004 0.0072,0.007 0.2082,0.40484 0.416902,0.80634 0.626521,1.20263 0.845456,1.59852 1.702476,3.12828 2.570885,4.58726 0.216845,0.36432 0.429846,0.7174 0.648119,1.073 0.0846,0.13784 0.167237,0.27395 0.252049,0.41048 0.135072,0.21746 0.274858,0.43399 0.410473,0.64812 0.21391,0.34687 0.423681,0.69034 0.640925,1.0298 0.346127,0.54084 0.704035,1.06956 1.058592,1.59149 0.08954,0.13178 0.176378,0.26551 0.266453,0.39607 0.224988,0.32622 0.448604,0.64634 0.676926,0.96499 0.454362,0.6341 0.915161,1.25393 1.382659,1.85795 0.233753,0.302 0.468719,0.59851 0.705734,0.89296 0.474046,0.58892 0.953228,1.16257 1.440274,1.72113 0.369264,0.42348 0.746711,0.83988 1.123409,1.24584 0.11901,0.12822 0.240325,0.2552 0.360068,0.38166 0.501139,0.52939 1.005452,1.04257 1.519487,1.54109 0.256396,0.24866 0.510957,0.49359 0.770542,0.73454 0.260846,0.24217 0.520894,0.47857 0.784946,0.71294 0.262768,0.23322 0.526214,0.45866 0.792148,0.68413 0.797826,0.65907 1.616085,1.28595 2.448461,1.87955 2.219678,1.58292 4.563007,2.93443 7.035721,4.05436 0.30909,0.14 0.615842,0.27768 0.928975,0.41048 0.628244,0.26652 1.263706,0.51855 1.908363,0.75614 0.321292,0.11842 0.639577,0.22723 0.964984,0.33846 0.325399,0.11123 0.657051,0.22 0.986582,0.32406 0.32953,0.10407 0.658853,0.20515 0.993783,0.30246 0.669868,0.19463 1.353717,0.37949 2.04519,0.5473 0.345729,0.0839 0.693053,0.16039 1.044189,0.23765 0.351144,0.0773 0.702056,0.15261 1.0586,0.22324 0.358824,0.0711 0.715902,0.13718 1.080206,0.20164 0.723917,0.12808 1.458027,0.24373 2.203614,0.34566 1.118385,0.15292 2.260639,0.27964 3.427842,0.37447 0.778142,0.0633 1.569381,0.1135 2.369249,0.15123 0.799868,0.0377 1.612433,0.0595 2.434058,0.072 0.410808,0.006 0.822374,0.007 1.23863,0.007 0.634744,0 1.257341,-2.1e-4 1.865152,-0.007 1.215621,-0.014 2.376363,-0.0437 3.485456,-0.0864 0.552094,-0.0213 1.094314,-0.0435 1.620305,-0.072 0.528207,-0.0287 1.046214,-0.0646 1.548286,-0.10083 1.506215,-0.10864 2.895032,-0.24661 4.169584,-0.42487 0.106887,0.0427 0.217268,0.087 0.324059,0.13682 0.01476,0.006 0.02847,0.0148 0.04323,0.0216 0.09222,0.0439 0.181498,0.088 0.273655,0.13682 0.613098,0.31376 1.226196,0.72249 1.836344,1.22423 -1.342041,-1.80851 -15.660419,-20.54497 -36.683697,-25.5504 -1.822546,-0.43396 -3.167314,-1.06505 -4.212787,-1.80034 -0.008,-0.003 -0.0138,-0.0108 -0.02161,-0.0144 -0.828724,-0.37374 -1.635219,-0.77569 -2.412461,-1.20983 -0.0016,-8e-4 -0.0056,7.9e-4 -0.0072,0 -0.200551,-0.11459 -0.399307,-0.23372 -0.597713,-0.35287 -0.0016,-8e-4 -0.0056,8e-4 -0.0072,0 -0.200161,-0.12025 -0.392529,-0.24238 -0.590512,-0.36726 -0.397593,-0.25081 -0.792204,-0.50819 -1.181016,-0.77775 -0.193628,-0.13419 -0.384657,-0.27162 -0.576108,-0.41048 -0.38559,-0.27966 -0.761035,-0.56553 -1.137812,-0.86416 -0.187113,-0.14821 -0.369568,-0.29358 -0.554511,-0.44649 -0.186307,-0.15403 -0.370389,-0.30928 -0.554503,-0.46808 -0.182773,-0.15761 -0.359486,-0.32017 -0.540098,-0.4825 -0.903047,-0.81159 -1.779432,-1.67679 -2.6285,-2.60688 -0.169806,-0.18602 -0.343631,-0.37813 -0.511292,-0.56891 -0.617038,-0.6993 -1.231492,-1.4415 -1.843546,-2.22522 -0.07617,-0.0976 -0.147147,-0.19638 -0.223241,-0.29525 -0.171864,-0.22327 -0.347013,-0.44692 -0.518501,-0.67693 -0.857419,-1.15011 -1.708131,-2.38737 -2.556466,-3.70871 -0.339332,-0.52854 -0.677436,-1.07112 -1.015389,-1.62751 -0.168976,-0.27819 -0.335456,-0.55736 -0.504098,-0.84255 -0.50432,-0.85289 -1.010883,-1.74117 -1.512284,-2.6573 z"/>
+    </g>
+  </g>
+
+  <!-- Layer 4: Integrated MD3 Expressive Control Pill Switch -->
+  <rect x="212" y="346" width="88" height="40" rx="20" fill="url(#pill-track-grad)"/>
+  <rect x="212.5" y="346.5" width="87" height="39" rx="19.5" fill="none" stroke="url(#pill-rim-grad)" stroke-width="1"/>
+  <g filter="url(#thumb-shadow)">
+    <circle cx="280" cy="366" r="14" fill="#F0F4FF"/>
+  </g>
+</svg>

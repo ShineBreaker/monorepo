@@ -16,6 +16,7 @@
 | `share/applications/guix-center.desktop` | `Categories=Settings;System;`、`StartupWMClass=guix-center`，`Exec` 在构建期改写为 wrapper 的绝对路径 |
 | `share/icons/hicolor/256x256/apps/guix-center.png` | 由 `resources/icon-256.png` 装出 |
 | `share/icons/hicolor/512x512/apps/guix-center.png` | 由 `resources/icon-512.png` 装出 |
+| `share/icons/hicolor/scalable/apps/guix-center.svg` | 由 `resources/icon.svg` 装出 |
 
 `packaging/guix-center.desktop` 与 `packaging/io.github.shinebreaker.guixcenter.privileged.policy` 是构建期模板，用 `@HELPER@` 占位助手路径。它们在 `resources/` 之外：`mygo build` 会把 `resources/` 原样复制进安装包，而这两个模板只属于 Guix 打包。
 

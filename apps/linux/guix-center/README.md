@@ -1,9 +1,13 @@
 <!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
 <!-- SPDX-License-Identifier: MIT -->
 
-# Guix Center
+<p align="center">
+  <img src="resources/icon.png" width="128" height="128" alt="Guix Center 图标">
+</p>
 
-**Guix System 的桌面控制中心：应用商店 × 系统设置 × 时光机。**
+<h1 align="center">Guix Center</h1>
+
+<p align="center"><strong>Guix System 的桌面控制中心：应用商店 × 系统设置 × 时光机。</strong></p>
 
 不用在数十个 Scheme 文件之间来回翻找，也不必为了装一个软件、配一条服务而冒着写坏配置的风险手动重排括号。Guix Center 让你的 Guix 配置拥有现代桌面控制中心的直观体验，同时**把完整的 Scheme 源码与仓库主导权百分百留在你手里**。
 
