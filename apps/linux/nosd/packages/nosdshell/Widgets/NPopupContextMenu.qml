@@ -48,11 +48,11 @@ PopupWindow {
   readonly property bool _light: variant === "light"
   readonly property color _bgColor: _light ? Colors.popupLight : Colors.popupShell
   readonly property color _borderColor: _light ? Colors.popupLightBorder : Colors.borderShell
-  readonly property real _radius: _light ? Style.radiusRow : Style.radiusPopup
+  readonly property real _radius: Style.radiusPopup
   readonly property var _shadow: _light ? Style.shadowMenuLight : Style.shadowPopup
   readonly property color _textColor: _light ? Colors.popupLightText : Colors.onShell
   readonly property color _disabledColor: _light ? Colors.popupLightDisabled : Colors.textDisabledDark
-  readonly property real _rowHeight: itemHeight > 0 ? itemHeight : rowMeasure.implicitHeight + 8
+  readonly property real _rowHeight: itemHeight > 0 ? itemHeight : Math.max(Style.menuItemHeight, rowMeasure.implicitHeight + Style.marginS)
 
   // Keyboard highlight index (-1 = none)
   property int highlightIndex: -1
@@ -88,7 +88,7 @@ PopupWindow {
 
   readonly property real bodyWidth: calculatedWidth + (arrowEdge === "left" || arrowEdge === "right" ? Style.popupArrowHeight : 0)
   implicitWidth: bodyWidth + 2 * shadowInset
-  readonly property real bodyHeight: Math.min(600, flickable.contentHeight + Style.margin2S) + (arrowEdge === "top" || arrowEdge === "bottom" ? Style.popupArrowHeight : 0)
+  readonly property real bodyHeight: Math.min(600, flickable.contentHeight + Style.margin2XS) + (arrowEdge === "top" || arrowEdge === "bottom" ? Style.popupArrowHeight : 0)
   implicitHeight: bodyHeight + 2 * shadowInset
   visible: false
   color: "transparent"
@@ -111,13 +111,13 @@ PopupWindow {
     id: rowMeasure
     visible: false
     text: "Ag"
-    pointSize: Style.fontSizeS
+    pointSize: Style.fontSizeM
   }
 
   NText {
     id: textMeasure
     visible: false
-    pointSize: Style.fontSizeS
+    pointSize: Style.fontSizeM
     wrapMode: Text.NoWrap
     elide: Text.ElideNone
     width: undefined
@@ -127,7 +127,7 @@ PopupWindow {
     id: iconMeasure
     visible: false
     icon: "bell"
-    pointSize: Style.fontSizeS
+    pointSize: Style.fontSizeM
     applyUiScale: false
   }
 
@@ -201,7 +201,7 @@ PopupWindow {
           textMeasure.text = label;
           textMeasure.forceLayout();
 
-          let itemWidth = textMeasure.contentWidth + 8;
+          let itemWidth = textMeasure.contentWidth + Style.marginS;
 
           if (item.icon !== undefined) {
             itemWidth += iconMeasure.width + Style.marginS;
@@ -211,8 +211,7 @@ PopupWindow {
             itemWidth += Style.fontSizeXL + Style.marginS;
           }
 
-          // RowLayout side padding (itemPadding, 20 each end) — the +8 and
-          // margin2M slack alone don't cover it, so short labels elided.
+          // RowLayout side padding (itemPadding, 16 each end)
           itemWidth += 2 * root.itemPadding + Style.margin2M;
 
           if (itemWidth > maxWidth) {
@@ -221,9 +220,8 @@ PopupWindow {
         }
       }
     }
-    // Width follows the longest label (DESIGN §3.3: text + 50, cap 500) —
-    // elide only past the cap, never inside a menu that has room.
-    calculatedWidth = Math.max(minWidth, Math.min(Math.round(500 * Style.uiScaleRatio), maxWidth + Style.margin2S));
+    // Width follows the longest label (DESIGN §3.3: text + padding, cap 500)
+    calculatedWidth = Math.max(minWidth, Math.min(Math.round(500 * Style.uiScaleRatio), maxWidth + Style.margin2XS));
   }
 
   anchor.item: anchorItem
@@ -472,10 +470,10 @@ PopupWindow {
 
     Flickable {
       id: flickable
-      x: menuBackground.bodyRect.x + Style.marginS
-      y: menuBackground.bodyRect.y + Style.marginS
-      width: menuBackground.bodyRect.width - Style.margin2S
-      height: menuBackground.bodyRect.height - Style.margin2S
+      x: menuBackground.bodyRect.x + Style.marginXS
+      y: menuBackground.bodyRect.y + Style.marginXS
+      width: menuBackground.bodyRect.width - Style.margin2XS
+      height: menuBackground.bodyRect.height - Style.margin2XS
       contentHeight: columnLayout.implicitHeight
       interactive: true
       clip: true
@@ -527,9 +525,9 @@ PopupWindow {
               });
               sub.visible = true;
               Qt.callLater(() => {
-                             if (menuItem.subMenu)
-                             menuItem.subMenu.anchor.updateAnchor();
-                           });
+                if (menuItem.subMenu)
+                  menuItem.subMenu.anchor.updateAnchor();
+              });
             }
 
             Timer {
@@ -576,7 +574,7 @@ PopupWindow {
                 NIcon {
                   visible: modelData.icon !== undefined
                   icon: modelData.icon || ""
-                  pointSize: Style.fontSizeS
+                  pointSize: Style.fontSizeM
                   applyUiScale: false
                   color: !menuItem.rowEnabled ? root._disabledColor : menuItem.active ? Colors.onPrimary : root._textColor
                   verticalAlignment: Text.AlignVCenter
@@ -584,7 +582,7 @@ PopupWindow {
 
                 NText {
                   text: modelData.label || modelData.text || ""
-                  pointSize: Style.fontSizeS
+                  pointSize: Style.fontSizeM
                   color: !menuItem.rowEnabled ? root._disabledColor : menuItem.active ? Colors.onPrimary : root._textColor
                   verticalAlignment: Text.AlignVCenter
                   Layout.fillWidth: true
@@ -676,8 +674,8 @@ PopupWindow {
 
     // Force anchor recalculation after showing
     Qt.callLater(() => {
-                   anchor.updateAnchor();
-                 });
+      anchor.updateAnchor();
+    });
   }
 
   // Debug root while open: context menus are anchored PopupWindows — they

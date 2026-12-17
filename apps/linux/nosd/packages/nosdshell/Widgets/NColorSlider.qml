@@ -21,7 +21,7 @@ Slider {
   // the gradient groove it rides on.
   readonly property real knobDiameter: Math.max(4, Math.round(12 * Style.uiScaleRatio / 2) * 2)
   readonly property real trackWidth: Math.round((Style.baseWidgetSize * widthRatio * 0.4 * Style.uiScaleRatio) / 2) * 2
-  readonly property real trackRadius: Math.min(Style.iRadiusL, trackWidth / 2)
+  readonly property real trackRadius: Math.min(Style.radiusPopup, trackWidth / 2)
 
   orientation: Qt.Vertical
 
@@ -164,7 +164,7 @@ Slider {
       id: knob
       implicitWidth: root.knobDiameter
       implicitHeight: root.knobDiameter
-      radius: Math.min(Style.iRadiusL, width / 2)
+      radius: Math.min(Style.radiusPopup, width / 2)
       color: {
         if (root.rainbowMode) {
           // Hue Logic: Map position (0.0 to 1.0) directly to Hue

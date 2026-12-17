@@ -24,7 +24,7 @@ ColumnLayout {
   // composite that dims the whole row can opt the children out via autoDim.
   property bool autoDim: true
 
-  spacing: Style.marginXXS
+  spacing: Style.marginXS
   visible: root.label != "" || root.description != ""
 
   // Single-line width of the label row (icon + text). Rows that reserve a
@@ -45,7 +45,7 @@ ColumnLayout {
       icon: root.icon
       pointSize: Style.fontSizeXXL
       color: root.iconColor
-      opacity: (enabled || !root.autoDim) ? 1.0 : 0.6
+      opacity: (enabled || !root.autoDim) ? 1.0 : Style.disabledOpacity
       Layout.rightMargin: Style.marginS
     }
 

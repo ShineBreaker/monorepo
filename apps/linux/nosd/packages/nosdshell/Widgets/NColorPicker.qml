@@ -44,10 +44,10 @@ Rectangle {
         }
 
         var dialog = component.createObject(root, {
-                                               "selectedColor": selectedColor,
-                                               "parent": Overlay.overlay,
-                                               "screen": root.screen
-                                             });
+                                              "selectedColor": selectedColor,
+                                              "parent": Overlay.overlay,
+                                              "screen": root.screen
+                                            });
 
         if (dialog) {
           root._activeDialog = dialog;
@@ -57,11 +57,11 @@ Rectangle {
             root.colorSelected(color);
           });
           dialog.closed.connect(() => {
-                                  if (root._activeDialog === dialog) {
-                                    root._activeDialog = null;
-                                    dialog.destroy();
-                                  }
-                                });
+            if (root._activeDialog === dialog) {
+              root._activeDialog = null;
+              dialog.destroy();
+            }
+          });
           dialog.open();
         } else {
           Logger.e("NColorPicker", "Failed to create color picker dialog instance");
@@ -95,7 +95,7 @@ Rectangle {
       Rectangle {
         Layout.preferredWidth: root.height * 0.6
         Layout.preferredHeight: root.height * 0.6
-        radius: Math.min(Style.iRadiusL, Layout.preferredWidth / 2)
+        radius: Math.min(Style.radiusWindow, Layout.preferredWidth / 2)
         color: root.selectedColor
         border.color: Colors.borderShell
         border.width: Style.borderS

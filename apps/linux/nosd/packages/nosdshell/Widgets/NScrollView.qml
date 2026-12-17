@@ -6,12 +6,12 @@ import qs.Commons
 ScrollView {
   id: root
 
-  property color handleColor: Colors.overlay("checked")
-  property color handleHoverColor: handleColor
-  property color handlePressedColor: handleColor
+  property color handleColor: Colors.overlay("indicator")
+  property color handleHoverColor: Colors.overlay("checked")
+  property color handlePressedColor: Colors.overlay("press")
   property color trackColor: "transparent"
-  property real handleWidth: Math.round(4 * Style.uiScaleRatio)
-  property real handleRadius: Style.radiusXXXS
+  property real handleWidth: Style.scrollbarHandleWidth
+  property real handleRadius: Style.radiusMicro
   property int verticalPolicy: ScrollBar.AsNeeded
   property int horizontalPolicy: ScrollBar.AsNeeded
   property bool preventHorizontalScroll: horizontalPolicy === ScrollBar.AlwaysOff
@@ -33,7 +33,7 @@ ScrollView {
 
   // Scroll speed multiplier for mouse wheel (1.0 = default, higher = faster)
   property real wheelScrollMultiplier: 2.0
-  property int smoothWheelAnimationDuration: Style.animationNormal
+  property int smoothWheelAnimationDuration: Style.motionScrollWheel
   property real _wheelTargetY: 0
 
   function clampScrollY(value) {
@@ -200,14 +200,14 @@ ScrollView {
     height: root._internalFlickable ? root._internalFlickable.height : parent.height
     acceptedButtons: Qt.NoButton
     onWheel: event => {
-               if (root.wheelScrollMultiplier === 1.0 || !root._internalFlickable) {
-                 event.accepted = false;
-                 return;
-               }
-               const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2;
-               root.applyWheelScroll(delta);
-               event.accepted = true;
-             }
+      if (root.wheelScrollMultiplier === 1.0 || !root._internalFlickable) {
+        event.accepted = false;
+        return;
+      }
+      const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2;
+      root.applyWheelScroll(delta);
+      event.accepted = true;
+    }
   }
 
   // Watch for changes in horizontalPolicy

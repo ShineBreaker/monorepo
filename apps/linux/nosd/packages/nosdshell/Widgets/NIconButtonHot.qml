@@ -51,7 +51,7 @@ Rectangle {
   implicitHeight: applyUiScale ? Math.round(baseSize * Style.uiScaleRatio) : Math.round(baseSize)
 
   // Appearance
-  opacity: enabled ? 1.0 : 0.6
+  opacity: enabled ? 1.0 : Style.disabledOpacity
   color: {
     if (root.enabled && root.hovering || pressed) {
       return colorBgHover;

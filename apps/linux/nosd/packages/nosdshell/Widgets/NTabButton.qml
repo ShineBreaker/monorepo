@@ -33,12 +33,12 @@ Rectangle {
   implicitWidth: contentLayout.implicitWidth + Style.margin2M
   implicitHeight: plain ? Style.settingsHeadHeight : Style.baseWidgetSize
 
-  topLeftRadius: plain ? 0 : (isFirst ? Style.radiusItem : Style.radiusXXXS)
-  bottomLeftRadius: plain ? 0 : (isFirst ? Style.radiusItem : Style.radiusXXXS)
-  topRightRadius: plain ? 0 : (isLast ? Style.radiusItem : Style.radiusXXXS)
-  bottomRightRadius: plain ? 0 : (isLast ? Style.radiusItem : Style.radiusXXXS)
+  topLeftRadius: plain ? 0 : (isFirst ? Style.radiusItem : Style.radiusRow)
+  bottomLeftRadius: plain ? 0 : (isFirst ? Style.radiusItem : Style.radiusRow)
+  topRightRadius: plain ? 0 : (isLast ? Style.radiusItem : Style.radiusRow)
+  bottomRightRadius: plain ? 0 : (isLast ? Style.radiusItem : Style.radiusRow)
 
-  color: plain ? "transparent" : (root.isHovered ? Colors.overlay("hover") : (root.checked ? Colors.overlay("checked") : "transparent"))
+  color: plain ? "transparent" : (root.isHovered ? Colors.overlay("hover") : (root.checked ? Colors.overlay("strong") : "transparent"))
   border.color: "transparent"
   border.width: Style.borderS
 

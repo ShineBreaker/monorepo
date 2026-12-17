@@ -109,16 +109,16 @@ NDccRow {
     Layout.minimumWidth: root.dccRow ? Style.settingsFieldWidth : 0
     Layout.preferredWidth: root.dccRow ? Style.settingsFieldWidth : 120
     Layout.maximumWidth: root.dccRow ? Style.settingsFieldWidth : Number.POSITIVE_INFINITY
-    implicitHeight: Math.max(Style.settingsFieldHeight, Math.round((root.baseSize - 4) / 2) * 2)
+    implicitHeight: Math.max(Style.settingsFieldHeight, Math.round(root.baseSize * Style.uiScaleRatio))
     radius: Style.settingsFieldRadius
-    color: Colors.overlay("field")
-    border.color: (root.hovering || decreaseArea.containsMouse || increaseArea.containsMouse) ? Colors.accent : "transparent"
+    color: root.enabled ? Colors.overlay("field") : Colors.overlay("idle")
+    border.color: (spinBoxContainer.activeFocus || valueInput.activeFocus) ? Colors.accent : "transparent"
     border.width: Style.borderS
 
     Behavior on border.color {
       enabled: !Colors.isTransitioning
       NColorAnim {
-        duration: Style.motionPointer
+        duration: Style.motionSwitch
         curve: "swift"
       }
     }
@@ -139,24 +139,24 @@ NDccRow {
         root.exited();
       }
       onWheel: wheel => {
-                 // A spin box under the pointer must not steal the page
-                 // scroll (niri delivers the wheel already accepted). Only a
-                 // focused box changes its value; everything else passes
-                 // through. Clicking a step button focuses the box.
-                 if (!spinBoxContainer.activeFocus) {
-                   wheel.accepted = false;
-                   return;
-                 }
-                 if (wheel.angleDelta.y > 0 && root.value < root.to) {
-                   root.value = Math.min(root.to, root.value + root.stepSize);
-                   wheel.accepted = true;
-                 } else if (wheel.angleDelta.y < 0 && root.value > root.from) {
-                   root.value = Math.max(root.from, root.value - root.stepSize);
-                   wheel.accepted = true;
-                 } else {
-                   wheel.accepted = false;
-                 }
-               }
+        // A spin box under the pointer must not steal the page
+        // scroll (niri delivers the wheel already accepted). Only a
+        // focused box changes its value; everything else passes
+        // through. Clicking a step button focuses the box.
+        if (!spinBoxContainer.activeFocus) {
+          wheel.accepted = false;
+          return;
+        }
+        if (wheel.angleDelta.y > 0 && root.value < root.to) {
+          root.value = Math.min(root.to, root.value + root.stepSize);
+          wheel.accepted = true;
+        } else if (wheel.angleDelta.y < 0 && root.value > root.from) {
+          root.value = Math.max(root.from, root.value - root.stepSize);
+          wheel.accepted = true;
+        } else {
+          wheel.accepted = false;
+        }
+      }
     }
 
     // Decrease button (left)
@@ -167,7 +167,7 @@ NDccRow {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.left: parent.left
-      opacity: (root.enabled && root.value > root.from) || decreaseArea.containsMouse ? 1.0 : 0.3
+      opacity: (root.enabled && root.value > root.from) || decreaseArea.containsMouse ? 1.0 : Style.disabledOpacity
 
       Rectangle {
         anchors.centerIn: parent
@@ -210,7 +210,7 @@ NDccRow {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.right: parent.right
-      opacity: (root.enabled && root.value < root.to) || increaseArea.containsMouse ? 1.0 : 0.3
+      opacity: (root.enabled && root.value < root.to) || increaseArea.containsMouse ? 1.0 : Style.disabledOpacity
 
       Rectangle {
         anchors.centerIn: parent
@@ -264,7 +264,7 @@ NDccRow {
           numeric: true
           pointSize: Style.fontSizeM
           font.weight: Style.fontWeightMedium
-          color: Qt.alpha(Colors.onShell, root.enabled ? 1.0 : 0.6)
+          color: root.enabled ? Colors.onShell : Colors.textDisabledDark
           verticalAlignment: Text.AlignVCenter
           Layout.alignment: Qt.AlignVCenter
           visible: root.prefix !== ""
@@ -279,7 +279,7 @@ NDccRow {
           }
           font.pointSize: Style.fontSizeM
           font.weight: Style.fontWeightMedium
-          color: Qt.alpha(Colors.onShell, root.enabled ? 1.0 : 0.6)
+          color: root.enabled ? Colors.onShell : Colors.textDisabledDark
           verticalAlignment: Text.AlignVCenter
           Layout.alignment: Qt.AlignVCenter
           selectByMouse: true
@@ -325,7 +325,7 @@ NDccRow {
           numeric: true
           pointSize: Style.fontSizeM
           font.weight: Style.fontWeightMedium
-          color: Qt.alpha(Colors.onShell, root.enabled ? 1.0 : 0.6)
+          color: root.enabled ? Colors.onShell : Colors.textDisabledDark
           verticalAlignment: Text.AlignVCenter
           Layout.alignment: Qt.AlignVCenter
           visible: root.suffix !== ""

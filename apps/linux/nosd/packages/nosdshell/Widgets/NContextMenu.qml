@@ -57,11 +57,11 @@ Popup {
   readonly property bool _light: variant === "light"
   readonly property color _bgColor: _light ? Colors.popupLight : Colors.popupShell
   readonly property color _borderColor: _light ? Colors.popupLightBorder : Colors.borderShell
-  readonly property real _radius: _light ? Style.radiusRow : Style.radiusPopup
+  readonly property real _radius: Style.radiusPopup
   readonly property var _shadow: _light ? Style.shadowMenuLight : Style.shadowPopup
   readonly property color _textColor: _light ? Colors.popupLightText : Colors.onShell
   readonly property color _disabledColor: _light ? Colors.popupLightDisabled : Colors.textDisabledDark
-  readonly property real _rowHeight: itemHeight > 0 ? itemHeight : rowMeasure.implicitHeight + 8
+  readonly property real _rowHeight: itemHeight > 0 ? itemHeight : Math.max(Style.menuItemHeight, rowMeasure.implicitHeight + Style.marginS)
 
   signal triggered(string action)
 
@@ -86,11 +86,11 @@ Popup {
   }
 
   width: Style.menuWidth
-  padding: Style.marginS
-  topPadding: Style.marginS + (arrowEdge === "top" ? Style.popupArrowHeight : 0)
-  bottomPadding: Style.marginS + (arrowEdge === "bottom" ? Style.popupArrowHeight : 0)
-  leftPadding: Style.marginS + (arrowEdge === "left" ? Style.popupArrowHeight : 0)
-  rightPadding: Style.marginS + (arrowEdge === "right" ? Style.popupArrowHeight : 0)
+  padding: Style.marginXS
+  topPadding: Style.marginXS + (arrowEdge === "top" ? Style.popupArrowHeight : 0)
+  bottomPadding: Style.marginXS + (arrowEdge === "bottom" ? Style.popupArrowHeight : 0)
+  leftPadding: Style.marginXS + (arrowEdge === "left" ? Style.popupArrowHeight : 0)
+  rightPadding: Style.marginXS + (arrowEdge === "right" ? Style.popupArrowHeight : 0)
 
   background: NArrowRect {
     arrowEdge: root.arrowEdge

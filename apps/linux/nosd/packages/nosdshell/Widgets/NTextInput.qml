@@ -14,12 +14,12 @@ NDccRow {
   property color labelColor: Colors.onShell
   property color descriptionColor: Colors.onShellTertiary
   property string fontFamily: Settings.data.ui.fontDefault
-  property real fontSize: Style.fontSizeS
+  property real fontSize: Style.fontSizeM
   property int fontWeight: Style.fontWeightRegular
   property var defaultValue: undefined
   property string settingsPath: ""
   property real radius: Style.settingsFieldRadius
-  property real minimumInputWidth: 80 * Style.uiScaleRatio
+  property real minimumInputWidth: Math.round(80 * Style.uiScaleRatio)
   property bool showClearButton: true
   // A labelled input is a settings row; a bare one is not.
   property bool dccRow: label !== "" || description !== ""
@@ -32,7 +32,6 @@ NDccRow {
   signal editingFinished
   signal accepted
 
-  opacity: enabled ? 1.0 : 0.3
   plain: !root.dccRow
   spacing: root.dccRow ? Style.marginM : Style.marginS
 
@@ -49,8 +48,7 @@ NDccRow {
     labelColor: root.labelColor
     descriptionColor: root.descriptionColor
     labelWeight: Style.fontWeightRegular
-    // The row's own opacity already dims the whole subtree.
-    autoDim: false
+    autoDim: true
     visible: root.label !== "" || root.description !== ""
     Layout.fillWidth: true
     // §3.5.4: wrap past the title budget; the field keeps settingsFieldWidth.
@@ -94,7 +92,7 @@ NDccRow {
       id: frame
 
       radius: root.radius
-      color: Colors.overlay("field")
+      color: root.enabled ? Colors.overlay("field") : Colors.overlay("idle")
       border.color: input.activeFocus ? Colors.accent : "transparent"
       border.width: Style.borderS
 
@@ -124,7 +122,7 @@ NDccRow {
           input.forceActiveFocus();
           var inputPos = mapToItem(inputContainer, mouse.x, mouse.y);
           if (inputPos.x >= 0 && inputPos.x <= inputContainer.width) {
-            var textPos = inputPos.x - Style.marginL;
+            var textPos = inputPos.x - Style.marginM;
             if (textPos >= 0 && textPos <= input.width) {
               input.cursorPosition = input.positionAt(textPos, input.height / 2);
             }
@@ -150,8 +148,8 @@ NDccRow {
       Item {
         id: inputContainer
         anchors.fill: parent
-        anchors.leftMargin: Style.marginL
-        anchors.rightMargin: Style.marginL
+        anchors.leftMargin: Style.marginM
+        anchors.rightMargin: Style.marginM
         // Clip only while editing. Idle clip cut the scrolled tail through
         // the middle of a glyph (the system-monitor command).
         clip: input.activeFocus
@@ -188,7 +186,7 @@ NDccRow {
               placeholderTextColor: Colors.onShellTertiary
               // While idle, the elided overlay draws the value so a long
               // path does not scroll under the clip or into the clear glyph.
-              color: input.activeFocus ? (enabled ? Colors.onShell : Qt.alpha(Colors.onShell, 0.4)) : "transparent"
+              color: input.activeFocus ? (enabled ? Colors.onShell : Colors.textDisabledDark) : "transparent"
 
               selectByMouse: true
 
@@ -256,7 +254,7 @@ NDccRow {
               text: input.text
               elide: Text.ElideLeft
               verticalAlignment: Text.AlignVCenter
-              color: enabled ? Colors.onShell : Qt.alpha(Colors.onShell, 0.4)
+              color: enabled ? Colors.onShell : Colors.textDisabledDark
               font.family: root.fontFamily
               font.pointSize: root.fontSize * Style.uiScaleRatio
               font.weight: root.fontWeight
@@ -272,7 +270,7 @@ NDccRow {
             implicitWidth: clearGlyph.implicitWidth
             implicitHeight: clearGlyph.implicitHeight
             Layout.alignment: Qt.AlignVCenter
-            Layout.leftMargin: visible ? Style.marginL : 0
+            Layout.leftMargin: visible ? Style.marginS : 0
 
             NIcon {
               id: clearGlyph

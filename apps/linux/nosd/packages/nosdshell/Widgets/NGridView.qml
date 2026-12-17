@@ -10,12 +10,12 @@ Item {
   // Signal for key press events when keyNavigationEnabled is true
   signal keyPressed(var event)
 
-  property color handleColor: Colors.overlay("checked")
-  property color handleHoverColor: handleColor
-  property color handlePressedColor: handleColor
+  property color handleColor: Colors.overlay("indicator")
+  property color handleHoverColor: Colors.overlay("checked")
+  property color handlePressedColor: Colors.overlay("press")
   property color trackColor: "transparent"
-  property real handleWidth: 4
-  property real handleRadius: Style.radiusXXXS
+  property real handleWidth: Style.scrollbarHandleWidth
+  property real handleRadius: Style.radiusMicro
   property int verticalPolicy: ScrollBar.AsNeeded
   property int horizontalPolicy: ScrollBar.AlwaysOff
   readonly property bool verticalScrollBarActive: {
@@ -346,10 +346,10 @@ Item {
 
     // Emit keyPressed signal for custom key handling
     Keys.onPressed: event => {
-                      if (keyNavigationEnabled) {
-                        root.keyPressed(event);
-                      }
-                    }
+      if (keyNavigationEnabled) {
+        root.keyPressed(event);
+      }
+    }
 
     ScrollBar.vertical: ScrollBar {
       parent: root
@@ -399,13 +399,13 @@ Item {
     anchors.fill: parent
     acceptedButtons: Qt.NoButton
     onWheel: event => {
-               if (root.wheelScrollMultiplier === 1.0) {
-                 event.accepted = false;
-                 return;
-               }
-               const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2;
-               root.applyWheelScroll(delta);
-               event.accepted = true;
-             }
+      if (root.wheelScrollMultiplier === 1.0) {
+        event.accepted = false;
+        return;
+      }
+      const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2;
+      root.applyWheelScroll(delta);
+      event.accepted = true;
+    }
   }
 }

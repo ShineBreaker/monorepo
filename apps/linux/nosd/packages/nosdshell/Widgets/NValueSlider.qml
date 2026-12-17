@@ -79,7 +79,7 @@ NDccRow {
         pointSize: root.textSize
         numeric: true
         color: Colors.onShellSecondary
-        opacity: root.enabled ? 1.0 : 0.6
+        opacity: root.enabled ? 1.0 : Style.disabledOpacity
         Layout.alignment: Qt.AlignVCenter
         horizontalAlignment: Text.AlignRight
       }
@@ -107,9 +107,9 @@ NDccRow {
         pointSize: root.textSize
         numeric: true
         color: Colors.onShellSecondary
-        opacity: root.enabled ? 1.0 : 0.6
+        opacity: root.enabled ? 1.0 : Style.disabledOpacity
         Layout.alignment: Qt.AlignVCenter
-        Layout.preferredWidth: 45 * Style.uiScaleRatio
+        Layout.preferredWidth: Math.round(Style.percentReadoutWidth * Style.uiScaleRatio)
         horizontalAlignment: Text.AlignRight
       }
     }

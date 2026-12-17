@@ -27,7 +27,7 @@ NDccRow {
   // page-surface menu.
   property bool onShellSurface: false
 
-  readonly property real preferredHeight: Math.round(30 * root.baseSize)
+  readonly property real preferredHeight: root.baseSize === 1.0 ? Style.settingsFieldHeight : Math.round(Style.settingsFieldHeight * root.baseSize)
   readonly property var comboBox: combo
 
   signal selected(string key)
@@ -160,7 +160,7 @@ NDccRow {
     Layout.minimumWidth: root.dccRow ? Style.settingsFieldWidth : Math.round(120 * Style.uiScaleRatio)
     Layout.preferredWidth: root.dccRow ? Style.settingsFieldWidth : Math.round(root.minimumWidth * Style.uiScaleRatio)
     Layout.maximumWidth: root.dccRow ? Style.settingsFieldWidth : Math.round(root.minimumWidth * Style.uiScaleRatio)
-    Layout.preferredHeight: Math.round(root.preferredHeight * Style.uiScaleRatio)
+    Layout.preferredHeight: root.baseSize === 1.0 ? Style.settingsFieldHeight : Math.round(root.preferredHeight)
     // Plain-dict mirror rows — never the live ListModel (DESIGN §1.7).
     model: root._modelRows
     textRole: "name"
@@ -173,46 +173,46 @@ NDccRow {
     }
 
     Keys.onUpPressed: event => {
-                        if (combo.popup.visible) {
-                          if (listView.currentIndex > 0) {
-                            listView.currentIndex--;
-                            listView.positionViewAtIndex(listView.currentIndex, ListView.Contain);
-                          }
-                          event.accepted = true;
-                        } else {
-                          event.accepted = false;
-                        }
-                      }
+      if (combo.popup.visible) {
+        if (listView.currentIndex > 0) {
+          listView.currentIndex--;
+          listView.positionViewAtIndex(listView.currentIndex, ListView.Contain);
+        }
+        event.accepted = true;
+      } else {
+        event.accepted = false;
+      }
+    }
 
     Keys.onDownPressed: event => {
-                          if (combo.popup.visible) {
-                            if (listView.currentIndex < root.itemCount() - 1) {
-                              listView.currentIndex++;
-                              listView.positionViewAtIndex(listView.currentIndex, ListView.Contain);
-                            }
-                            event.accepted = true;
-                          } else {
-                            event.accepted = false;
-                          }
-                        }
+      if (combo.popup.visible) {
+        if (listView.currentIndex < root.itemCount() - 1) {
+          listView.currentIndex++;
+          listView.positionViewAtIndex(listView.currentIndex, ListView.Contain);
+        }
+        event.accepted = true;
+      } else {
+        event.accepted = false;
+      }
+    }
 
     Keys.onReturnPressed: event => {
-                            if (combo.popup.visible) {
-                              var item = root.getItem(listView.currentIndex);
-                              if (item && item.key !== undefined) {
-                                root.selected(item.key);
-                                combo.currentIndex = listView.currentIndex;
-                                combo.popup.close();
-                              }
-                              event.accepted = true;
-                            } else {
-                              event.accepted = false;
-                            }
-                          }
+      if (combo.popup.visible) {
+        var item = root.getItem(listView.currentIndex);
+        if (item && item.key !== undefined) {
+          root.selected(item.key);
+          combo.currentIndex = listView.currentIndex;
+          combo.popup.close();
+        }
+        event.accepted = true;
+      } else {
+        event.accepted = false;
+      }
+    }
 
     Keys.onEnterPressed: event => {
-                           combo.Keys.returnPressed(event);
-                         }
+      combo.Keys.returnPressed(event);
+    }
 
     background: Rectangle {
       // §3.5.4: the drop-down looks like a text field — field fill, radius 5,
@@ -249,8 +249,8 @@ NDccRow {
     }
 
     contentItem: NText {
-      leftPadding: Style.marginL
-      rightPadding: combo.indicator.width + Style.marginL
+      leftPadding: Style.marginM
+      rightPadding: combo.indicator.width + Style.marginM
       pointSize: Style.fontSizeM
       verticalAlignment: Text.AlignVCenter
       elide: Text.ElideRight
@@ -275,10 +275,10 @@ NDccRow {
     }
 
     popup: Popup {
-      y: combo.height + Style.marginS
+      y: combo.height + Style.marginXS
       implicitWidth: combo.width
-      implicitHeight: Math.min(Math.round(root.popupHeight * Style.uiScaleRatio), listView.contentHeight + Style.margin2M)
-      padding: Style.marginS
+      implicitHeight: Math.min(Math.round(root.popupHeight * Style.uiScaleRatio), listView.contentHeight + Style.margin2XS)
+      padding: Style.marginXS
       enter: NPopupEnter {}
       exit: NPopupExit {}
 
@@ -306,15 +306,15 @@ NDccRow {
           property bool isHighlighted: listView.currentIndex === index
 
           width: listView.availableWidth
-          height: delegateText.implicitHeight + Style.margin2S
+          height: Math.max(Style.menuItemHeight, delegateText.implicitHeight + Style.margin2XS)
           radius: Style.radiusRow
           color: isHighlighted ? Colors.accent : "transparent"
 
           NText {
             id: delegateText
             anchors.fill: parent
-            anchors.leftMargin: 20 * Style.uiScaleRatio
-            anchors.rightMargin: 20 * Style.uiScaleRatio
+            anchors.leftMargin: Style.menuItemPadding
+            anchors.rightMargin: Style.menuItemPadding
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             pointSize: Style.fontSizeM

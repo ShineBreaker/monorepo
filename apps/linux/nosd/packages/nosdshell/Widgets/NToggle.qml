@@ -62,17 +62,18 @@ NDccRow {
     Layout.minimumWidth: root.dccRow ? Math.min(titleLabel.labelImplicitWidth, Style.settingsFieldTitleWidth) : 0
   }
 
-  // DSwitchButton: 40x22 capsule, off = white x 0.2, on = accent, white 18px knob (DESIGN §3.5.4)
-  readonly property real _switchScale: Math.round(Style.baseWidgetSize * 0.8 * Style.uiScaleRatio) > 0 ? root.baseSize / Math.round(Style.baseWidgetSize * 0.8 * Style.uiScaleRatio) : 1
+  // DSwitchButton: 40x20 capsule, off = strong(0.20), on = accent, white 16px knob (DESIGN §3.5.4)
+  readonly property real _switchBase: Math.round(Style.baseWidgetSize * 0.8 * Style.uiScaleRatio)
+  readonly property real _switchScale: _switchBase > 0 ? root.baseSize / _switchBase : 1
 
   Rectangle {
     id: switcher
 
-    opacity: enabled ? 1.0 : 0.6
+    opacity: enabled ? 1.0 : Style.disabledOpacity
     Layout.alignment: Qt.AlignVCenter
     Layout.margins: Style.borderS
-    implicitWidth: Math.round(40 * root._switchScale)
-    implicitHeight: Math.round(22 * root._switchScale)
+    implicitWidth: Math.round(Style.switchWidth * root._switchScale)
+    implicitHeight: Math.round(Style.switchHeight * root._switchScale)
     radius: height / 2
     color: root.checked ? Colors.accent : Colors.overlay("strong")
 
@@ -85,16 +86,18 @@ NDccRow {
     }
 
     Rectangle {
-      implicitWidth: Math.round(18 * root._switchScale)
-      implicitHeight: Math.round(18 * root._switchScale)
+      implicitWidth: Math.round(Style.switchKnob * root._switchScale)
+      implicitHeight: Math.round(Style.switchKnob * root._switchScale)
       radius: height / 2
       // DESIGN §3.5.4: the knob is a fixed white disc on both track states
       // (same contract as the slider's knobFill) — onPrimary is dark in
       // dark Material schemes and would turn the disc black.
       color: root.checked ? Colors.knobFill : Colors.onWallpaper
+      border.color: Colors.knobBorder
+      border.width: Style.borderS
       anchors.verticalCenter: parent.verticalCenter
       anchors.verticalCenterOffset: 0
-      x: root.checked ? switcher.width - width - 2 : 2
+      x: root.checked ? switcher.width - width - Style.switchKnobInset : Style.switchKnobInset
 
       Behavior on x {
         NAnim {

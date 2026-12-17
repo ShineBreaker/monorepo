@@ -49,15 +49,15 @@ Item {
   signal middleClicked
   signal wheel(int angleDelta)
 
-  // Calculate button size based on settings
-  readonly property real buttonSize: applyUiScale ? Style.toOdd(baseSize * Style.uiScaleRatio) : Style.toOdd(baseSize)
+  // Calculate button size based on settings (4 px even grid)
+  readonly property real buttonSize: applyUiScale ? Math.round(baseSize * Style.uiScaleRatio) : Math.round(baseSize)
 
   // Size: use implicit width/height which layout can override
   // BarWidgetLoader sets explicit width/height to extend click area
   implicitWidth: buttonSize
   implicitHeight: buttonSize
 
-  opacity: enabled ? 1.0 : 0.6
+  opacity: enabled ? 1.0 : Style.disabledOpacity
 
   // Visual button - stays at buttonSize, centered in parent (or the smaller
   // bgSize tile when set, e.g. the fashion plugin chip)
@@ -111,7 +111,7 @@ Item {
     NIcon {
       visible: root.iconSource === ""
       icon: root.icon
-      pointSize: Style.toOdd(visualButton.width * root.iconRatio)
+      pointSize: Math.max(1, Math.round(visualButton.width * root.iconRatio))
       applyUiScale: root.applyUiScale
       color: root.enabled && visualButton.pressed ? Colors.accent : (root.enabled && root.hovering ? colorFgHover : colorFg)
       // Pixel-perfect centering
@@ -158,25 +158,25 @@ Item {
         TooltipService.hide(root);
     }
     onClicked: mouse => {
-                 if (tooltipText && (!Array.isArray(tooltipText) || tooltipText.length > 0)) {
-                   TooltipService.hide(root);
-                 }
-                 if (!root.enabled && !allowClickWhenDisabled) {
-                   return;
-                 }
-                 if (mouse.button === Qt.LeftButton) {
-                   root.clicked();
-                 } else if (mouse.button === Qt.RightButton) {
-                   root.rightClicked();
-                 } else if (mouse.button === Qt.MiddleButton) {
-                   root.middleClicked();
-                 }
-               }
+      if (tooltipText && (!Array.isArray(tooltipText) || tooltipText.length > 0)) {
+        TooltipService.hide(root);
+      }
+      if (!root.enabled && !allowClickWhenDisabled) {
+        return;
+      }
+      if (mouse.button === Qt.LeftButton) {
+        root.clicked();
+      } else if (mouse.button === Qt.RightButton) {
+        root.rightClicked();
+      } else if (mouse.button === Qt.MiddleButton) {
+        root.middleClicked();
+      }
+    }
     onWheel: wheel => {
-               if (root.handleWheel) {
-                 root.wheel(wheel.angleDelta.y);
-               }
-               wheel.accepted = false;
-             }
+      if (root.handleWheel) {
+        root.wheel(wheel.angleDelta.y);
+      }
+      wheel.accepted = false;
+    }
   }
 }

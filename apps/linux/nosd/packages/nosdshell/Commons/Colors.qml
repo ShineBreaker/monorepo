@@ -447,7 +447,7 @@ Singleton {
   readonly property color _accentOverride: {
     const s = Settings.data.ui.accentOverride;
     if (typeof s !== "string" || s === "")
-    return "transparent";
+      return "transparent";
     if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) {
       if (!_accentWarned) {
         _accentWarned = true;
@@ -469,6 +469,7 @@ Singleton {
   readonly property color onPrimary: mOnPrimary
 
   readonly property color attention: "#F18A2E"
+  readonly property color warning: attention
   // Scheme error role (DESIGN §5): Deepin's mError is the same #F9704F; other
   // schemes paint errors in their own hue.
   readonly property color alert: mError
@@ -480,9 +481,9 @@ Singleton {
   // large glyph interior) reads ~1.6:1 as a light-shell text/icon tint, so
   // the light side darkens the same hue to ≈4.8:1 on #F8F8F8.
   readonly property color positive: shellIsDark ? "#9AD82D" : "#4E7A00"
-  // MD3 disabled spec: onSurface at 38% — Deepin dark lands ≈#616161, a step
-  // off the old fixed #646464.
-  readonly property color textDisabledDark: Qt.alpha(onShell, 0.38)
+  // MD3 disabled spec: onSurface at 38% (aligned across Shell / GTK / Kvantum)
+  readonly property real disabledOpacity: 0.38
+  readonly property color textDisabledDark: Qt.alpha(onShell, disabledOpacity)
   readonly property color pressDim: Qt.rgba(0, 0, 0, 0.41)
 
   // True when the compositor-side blur path is enabled (controls mask alpha).

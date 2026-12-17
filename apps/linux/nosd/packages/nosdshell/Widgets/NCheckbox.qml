@@ -43,7 +43,7 @@ NDccRow {
     icon: "check"
     color: root.activeColor
     pointSize: Style.settingsNextChevronSize
-    opacity: enabled ? 1.0 : 0.6
+    opacity: enabled ? 1.0 : Style.disabledOpacity
     Layout.alignment: Qt.AlignVCenter
   }
 

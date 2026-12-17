@@ -7,12 +7,12 @@ import qs.Commons
 Item {
   id: root
 
-  property color handleColor: Colors.overlay("checked")
-  property color handleHoverColor: handleColor
-  property color handlePressedColor: handleColor
+  property color handleColor: Colors.overlay("indicator")
+  property color handleHoverColor: Colors.overlay("checked")
+  property color handlePressedColor: Colors.overlay("press")
   property color trackColor: "transparent"
-  property real handleWidth: Math.round(4 * Style.uiScaleRatio)
-  property real handleRadius: Style.radiusXXXS
+  property real handleWidth: Style.scrollbarHandleWidth
+  property real handleRadius: Style.radiusMicro
   property int verticalPolicy: ScrollBar.AsNeeded
   property int horizontalPolicy: ScrollBar.AlwaysOff
   readonly property bool verticalScrollBarActive: {
@@ -373,15 +373,15 @@ Item {
     anchors.fill: parent
     acceptedButtons: Qt.NoButton
     onWheel: event => {
-               if (!root.wheelScrollable) {
-                 event.accepted = true;
-                 return;
-               }
-               // Primary axis first; a horizontal list also accepts a vertical
-               // wheel since that is what a plain mouse produces.
-               const delta = listView.orientation === ListView.Horizontal ? (event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y) / 2) : (event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2);
-               root.applyWheelScroll(delta);
-               event.accepted = true;
-             }
+      if (!root.wheelScrollable) {
+        event.accepted = true;
+        return;
+      }
+      // Primary axis first; a horizontal list also accepts a vertical
+      // wheel since that is what a plain mouse produces.
+      const delta = listView.orientation === ListView.Horizontal ? (event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y) / 2) : (event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y / 2);
+      root.applyWheelScroll(delta);
+      event.accepted = true;
+    }
   }
 }

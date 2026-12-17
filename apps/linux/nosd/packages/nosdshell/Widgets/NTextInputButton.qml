@@ -75,6 +75,8 @@ NDccRow {
     NIconButton {
       id: button
       baseSize: Style.baseWidgetSize
+      Layout.preferredHeight: Style.settingsFieldHeight
+      Layout.preferredWidth: Style.settingsFieldHeight
       onClicked: root.buttonClicked()
     }
   }

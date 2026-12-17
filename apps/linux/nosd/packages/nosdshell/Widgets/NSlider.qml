@@ -16,15 +16,15 @@ Slider {
 
   readonly property color effectiveFillColor: enabled ? fillColor : Colors.onShellTertiary
 
-  // DSlider (DESIGN §3.5.4): 2px groove, 12px white knob, whole control >= 22px tall
-  readonly property real knobDiameter: Math.max(4, Math.round(12 * Style.uiScaleRatio / 2) * 2)
-  readonly property real trackHeight: Math.max(2, Math.round(2 * Style.uiScaleRatio))
+  // DSlider (DESIGN §3.5.4): 2px groove, 12px white knob, whole control >= 24px tall
+  readonly property real knobDiameter: Style.sliderKnobSize
+  readonly property real trackHeight: Style.sliderGrooveHeight
   readonly property real trackRadius: trackHeight / 2
 
   padding: 0
 
   snapMode: snapAlways ? Slider.SnapAlways : Slider.SnapOnRelease
-  implicitHeight: Math.max(Math.round(22 * Style.uiScaleRatio), Math.max(trackHeight, knobDiameter))
+  implicitHeight: Math.max(Style.sliderImplicitHeight, Math.max(trackHeight, knobDiameter))
 
   background: Item {
     id: bgContainer

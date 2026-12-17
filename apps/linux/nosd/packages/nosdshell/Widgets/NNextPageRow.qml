@@ -58,7 +58,7 @@ NDccRow {
     visible: root.value !== ""
     text: root.value
     pointSize: Style.fontSizeS
-    color: Qt.alpha(Colors.onShell, 0.8)
+    color: Colors.onShellSecondary
   }
 
   NIcon {

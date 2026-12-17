@@ -9,7 +9,7 @@ Rectangle {
   required property int orientation // Qt.Vertical || Qt.Horizontal
   required property real ratio // 0..1
 
-  radius: Style.radiusXXXS
+  radius: Style.radiusMicro
   color: Colors.overlay("strong")
   property color fillColor: Colors.accent
 

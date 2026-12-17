@@ -13,7 +13,7 @@ Item {
   property var tooltipText
   property color backgroundColor: Colors.overlay("strong")
   property color textColor: Colors.onShell
-  property color hoverColor: Colors.overlay("press")
+  property color hoverColor: Colors.overlay("checked")
   property color textHoverColor: Colors.onShell
   property real fontSize: Style.fontSizeM
   property int fontWeight: Style.fontWeightMedium
@@ -45,7 +45,7 @@ Item {
   readonly property bool isPrimary: root.primary || Qt.colorEqual(root.backgroundColor, Colors.mPrimary)
   readonly property color contentColor: {
     if (!root.enabled) {
-      return Colors.onShellTertiary;
+      return Colors.textDisabledDark;
     }
     if (root.pressed) {
       return Colors.mOnPrimary;
@@ -59,11 +59,9 @@ Item {
     return root.textColor;
   }
 
-  // Dimensions - include margin so border renders cleanly at fractional scales
-  implicitWidth: bg.implicitWidth + 2 * Style.borderS
-  implicitHeight: bg.implicitHeight + 2 * Style.borderS
-
-  opacity: enabled ? 1.0 : 0.6
+  // Dimensions
+  implicitWidth: bg.implicitWidth
+  implicitHeight: bg.implicitHeight
 
   NPressScale {
     id: press
@@ -73,11 +71,10 @@ Item {
   Rectangle {
     id: bg
     anchors.fill: parent
-    anchors.margins: Style.borderS
     scale: press.value
 
-    implicitWidth: contentRow.implicitWidth + (root.fontSize * 2)
-    implicitHeight: contentRow.implicitHeight + (root.fontSize)
+    implicitWidth: contentRow.implicitWidth + Style.margin2L
+    implicitHeight: Math.max(Style.buttonHeight, contentRow.implicitHeight + Style.marginS)
 
     radius: root.buttonRadius
     color: {
@@ -170,17 +167,17 @@ Item {
         }
       }
       onPressed: mouse => {
-                   if (root.tooltipText && (!Array.isArray(root.tooltipText) || root.tooltipText.length > 0)) {
-                     TooltipService.hide();
-                   }
-                   if (mouse.button === Qt.LeftButton) {
-                     root.clicked();
-                   } else if (mouse.button == Qt.RightButton) {
-                     root.rightClicked();
-                   } else if (mouse.button == Qt.MiddleButton) {
-                     root.middleClicked();
-                   }
-                 }
+        if (root.tooltipText && (!Array.isArray(root.tooltipText) || root.tooltipText.length > 0)) {
+          TooltipService.hide();
+        }
+        if (mouse.button === Qt.LeftButton) {
+          root.clicked();
+        } else if (mouse.button == Qt.RightButton) {
+          root.rightClicked();
+        } else if (mouse.button == Qt.MiddleButton) {
+          root.middleClicked();
+        }
+      }
 
       onCanceled: {
         root.hovered = false;

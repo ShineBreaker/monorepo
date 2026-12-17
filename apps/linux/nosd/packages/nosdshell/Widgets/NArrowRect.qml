@@ -18,7 +18,7 @@ Item {
   property real arrowHeight: Style.popupArrowHeight
   property color fillColor: Colors.popupShell
   property color borderColor: Colors.borderShell
-  property real borderWidth: 1
+  property real borderWidth: Style.borderS
   // Top-edge highlight of dark popups (DESIGN §1.6); transparent in light mode
   property color highlightColor: Colors.highlightShell
   // A Style.shadow* object ({blur, x, y, color}) or null

@@ -100,7 +100,7 @@ Popup {
       delegate: Rectangle {
         width: grid.cellWidth
         height: grid.cellHeight
-        radius: Style.iRadiusS
+        radius: Style.radiusItem
 
         color: (root.selectedIcon === modelData) ? Qt.alpha(Colors.accent, 0.15) : "transparent"
         border.color: (root.selectedIcon === modelData) ? Colors.accent : "transparent"

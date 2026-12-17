@@ -29,7 +29,7 @@ NDccRow {
   // minimumWidth. For bare combos that share a fixed control column with
   // a trailing control.
   property bool flexWidth: false
-  readonly property real preferredHeight: Style.menuItemHeight
+  readonly property real preferredHeight: Style.settingsFieldHeight
 
   signal selected(string key)
 
@@ -274,7 +274,7 @@ NDccRow {
     Layout.minimumWidth: root.dccRow ? Style.settingsFieldWidth : (root.flexWidth ? 0 : Math.round(120 * Style.uiScaleRatio))
     Layout.preferredWidth: root.dccRow ? Style.settingsFieldWidth : (root.flexWidth ? -1 : Math.round(root.minimumWidth * Style.uiScaleRatio))
     Layout.maximumWidth: root.dccRow ? Style.settingsFieldWidth : (root.flexWidth ? Number.POSITIVE_INFINITY : Math.round(root.minimumWidth * Style.uiScaleRatio))
-    Layout.preferredHeight: Math.round(root.preferredHeight * Style.uiScaleRatio)
+    Layout.preferredHeight: root.preferredHeight
     // Plain-dict mirror rows — never the live ListModel (DESIGN §1.7).
     model: root._activeRows
     textRole: "name"
@@ -304,8 +304,8 @@ NDccRow {
     }
 
     contentItem: NText {
-      leftPadding: Style.marginL
-      rightPadding: combo.indicator.width + Style.marginL
+      leftPadding: Style.marginM
+      rightPadding: combo.indicator.width + Style.marginM
       pointSize: Style.fontSizeM
       verticalAlignment: Text.AlignVCenter
       elide: Text.ElideRight
@@ -329,15 +329,15 @@ NDccRow {
     }
 
     popup: Popup {
-      y: combo.height + Style.marginS
+      y: combo.height + Style.marginXS
       width: combo.width
       height: Math.round((root.popupHeight + 60) * Style.uiScaleRatio)
-      padding: Style.marginS
+      padding: Style.marginXS
       enter: NPopupEnter {}
       exit: NPopupExit {}
 
       contentItem: ColumnLayout {
-        spacing: Style.marginS
+        spacing: Style.marginXS
 
         // Search input
         NTextInput {
@@ -347,42 +347,42 @@ NDccRow {
           placeholderText: root.searchPlaceholder
           text: root.searchText
           onTextChanged: root.searchText = text
-          fontSize: Style.fontSizeS
+          fontSize: Style.fontSizeM
 
           Keys.onPressed: event => {
-                            if (Keybinds.checkKey(event, 'enter', Settings)) {
-                              selectHighlighted();
-                              combo.popup.close();
-                              event.accepted = true;
-                              return;
-                            }
+            if (Keybinds.checkKey(event, 'enter', Settings)) {
+              selectHighlighted();
+              combo.popup.close();
+              event.accepted = true;
+              return;
+            }
 
-                            if (Keybinds.checkKey(event, 'escape', Settings)) {
-                              combo.popup.close();
-                              event.accepted = true;
-                              return;
-                            }
+            if (Keybinds.checkKey(event, 'escape', Settings)) {
+              combo.popup.close();
+              event.accepted = true;
+              return;
+            }
 
-                            if (Keybinds.checkKey(event, 'up', Settings)) {
-                              if (listView.currentIndex > 0) {
-                                listView.currentIndex--;
-                                if (root.selectOnNavigation)
-                                selectHighlighted();
-                              }
-                              event.accepted = true;
-                              return;
-                            }
+            if (Keybinds.checkKey(event, 'up', Settings)) {
+              if (listView.currentIndex > 0) {
+                listView.currentIndex--;
+                if (root.selectOnNavigation)
+                  selectHighlighted();
+              }
+              event.accepted = true;
+              return;
+            }
 
-                            if (Keybinds.checkKey(event, 'down', Settings)) {
-                              if (listView.currentIndex < listView.count - 1) {
-                                listView.currentIndex++;
-                                if (root.selectOnNavigation)
-                                selectHighlighted();
-                              }
-                              event.accepted = true;
-                              return;
-                            }
-                          }
+            if (Keybinds.checkKey(event, 'down', Settings)) {
+              if (listView.currentIndex < listView.count - 1) {
+                listView.currentIndex++;
+                if (root.selectOnNavigation)
+                  selectHighlighted();
+              }
+              event.accepted = true;
+              return;
+            }
+          }
 
           function selectHighlighted() {
             var row = root._activeRows[listView.currentIndex];
@@ -418,10 +418,10 @@ NDccRow {
             ItemDelegate {
               id: delegateRoot
               width: listView.availableWidth
-              leftPadding: Style.marginM
-              rightPadding: Style.marginM
-              topPadding: Style.marginS
-              bottomPadding: Style.marginS
+              leftPadding: Style.menuItemPadding
+              rightPadding: Style.menuItemPadding
+              topPadding: Style.marginXS
+              bottomPadding: Style.marginXS
               hoverEnabled: true
               highlighted: ListView.view.currentIndex === index
 
@@ -523,10 +523,10 @@ NDccRow {
           listView.currentIndex = Math.max(0, root.findIndexInActiveModel(root.currentKey));
           // Small delay to ensure the popup is fully rendered
           Qt.callLater(() => {
-                         if (searchInput && searchInput.inputItem) {
-                           searchInput.inputItem.forceActiveFocus();
-                         }
-                       });
+            if (searchInput && searchInput.inputItem) {
+              searchInput.inputItem.forceActiveFocus();
+            }
+          });
         } else {
           root.searchText = "";
         }

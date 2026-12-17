@@ -25,37 +25,53 @@ Singleton {
   readonly property int fontWeightSemiBold: 600
   readonly property int fontWeightBold: 700
 
-  // Container Radii: major layout sections (sidebars, cards, content panels)
+  // Legacy container radii (deprecated aliases for 3rd-party plugin compat; first-party code uses radiusRow/Item/Popup/Window/Micro)
   readonly property int radiusXXXS: Math.round(2 * Settings.data.general.radiusRatio)
-  readonly property int radiusXXS: Math.round(3 * Settings.data.general.radiusRatio)
+  readonly property int radiusXXS: Math.round(2 * Settings.data.general.radiusRatio)
   readonly property int radiusXS: Math.round(4 * Settings.data.general.radiusRatio)
-  readonly property int radiusS: Math.round(5 * Settings.data.general.radiusRatio)
-  readonly property int radiusM: Math.round(6 * Settings.data.general.radiusRatio)
-  readonly property int radiusL: Math.round(8 * Settings.data.general.radiusRatio)
+  readonly property int radiusS: Math.round(6 * Settings.data.general.radiusRatio)
+  readonly property int radiusM: Math.round(8 * Settings.data.general.radiusRatio)
+  readonly property int radiusL: Math.round(12 * Settings.data.general.radiusRatio)
 
-  // Input radii: interactive elements (buttons, toggles, text fields)
+  // Legacy input radii (deprecated aliases)
   readonly property int iRadiusXXXS: Math.round(2 * Settings.data.general.iRadiusRatio)
-  readonly property int iRadiusXXS: Math.round(3 * Settings.data.general.iRadiusRatio)
+  readonly property int iRadiusXXS: Math.round(2 * Settings.data.general.iRadiusRatio)
   readonly property int iRadiusXS: Math.round(4 * Settings.data.general.iRadiusRatio)
-  readonly property int iRadiusS: Math.round(5 * Settings.data.general.iRadiusRatio)
-  readonly property int iRadiusM: Math.round(6 * Settings.data.general.iRadiusRatio)
-  readonly property int iRadiusL: Math.round(8 * Settings.data.general.iRadiusRatio)
+  readonly property int iRadiusS: Math.round(6 * Settings.data.general.iRadiusRatio)
+  readonly property int iRadiusM: Math.round(8 * Settings.data.general.iRadiusRatio)
+  readonly property int iRadiusL: Math.round(12 * Settings.data.general.iRadiusRatio)
 
   readonly property int screenRadius: Math.round(20 * Settings.data.general.screenRadiusRatio)
 
-  // Border
+  // Border & focus ring (DESIGN §1.2, §1.11)
   readonly property int borderS: Math.max(1, Math.round(1 * uiScaleRatio))
   readonly property int borderM: Math.max(1, Math.round(2 * uiScaleRatio))
   readonly property int borderL: Math.max(1, Math.round(3 * uiScaleRatio))
+  readonly property real focusRingWidth: 1.5
+  readonly property real focusRingOffset: 1
+  readonly property real focusHaloLight: 3
+  readonly property real focusHaloDark: 4
+  readonly property real focusHaloAlphaLight: 0.25
+  readonly property real focusHaloAlphaDark: 0.35
 
-  // Margins (for margins and spacing)
+  // Margins & spacing (4 px global grid + Gestalt nesting, DESIGN §1.12)
+  // marginXXXS (1 px) & marginXXS (2 px) are structural micro-steps only, never layout gaps.
   readonly property int marginXXXS: Math.round(1 * uiScaleRatio)
   readonly property int marginXXS: Math.round(2 * uiScaleRatio)
   readonly property int marginXS: Math.round(4 * uiScaleRatio)
-  readonly property int marginS: Math.round(6 * uiScaleRatio)
-  readonly property int marginM: Math.round(9 * uiScaleRatio)
-  readonly property int marginL: Math.round(13 * uiScaleRatio)
-  readonly property int marginXL: Math.round(18 * uiScaleRatio)
+  readonly property int marginS: Math.round(8 * uiScaleRatio)
+  readonly property int marginM: Math.round(12 * uiScaleRatio)
+  readonly property int marginL: Math.round(16 * uiScaleRatio)
+  readonly property int marginXL: Math.round(24 * uiScaleRatio)
+  readonly property int marginXXL: Math.round(32 * uiScaleRatio)
+
+  // Gestalt semantic aliases (L0 atomic .. L5 module)
+  readonly property int spaceAtomic: marginXS
+  readonly property int spaceControl: marginS
+  readonly property int spaceRow: marginM
+  readonly property int spaceGroup: marginL
+  readonly property int spaceSection: marginXL
+  readonly property int spaceModule: marginXXL
 
   // Double margins, for proper container sizing only (e.g. height: id.implicitHeight + Style.margin2M)
   readonly property int margin2XXXS: marginXXXS * 2
@@ -65,6 +81,10 @@ Singleton {
   readonly property int margin2M: marginM * 2
   readonly property int margin2L: marginL * 2
   readonly property int margin2XL: marginXL * 2
+  readonly property int margin2XXL: marginXXL * 2
+
+  // Disabled state opacity (MD3 38%, aligned across Shell / GTK / Kvantum)
+  readonly property real disabledOpacity: 0.38
 
   // Opacity
   readonly property real opacityNone: 0.0
@@ -103,9 +123,15 @@ Singleton {
   // How long an auto-hiding bar pill stays expanded before it folds
   readonly property int pillAutoHideDelay: 2500
 
-  // Widgets base size
-  readonly property real baseWidgetSize: 33
+  // Widgets base size (4 px grid)
+  readonly property real baseWidgetSize: 32
   readonly property real sliderWidth: 200
+  readonly property int checkBoxSize: Math.round(16 * uiScaleRatio)
+  readonly property int scrollbarHandleWidth: Math.round(4 * uiScaleRatio)
+  readonly property int buttonHeight: Math.round(32 * uiScaleRatio * Settings.data.ui.rowHeightScale)
+  readonly property int sliderGrooveHeight: Math.max(2, Math.round(2 * uiScaleRatio))
+  readonly property int sliderKnobSize: Math.max(4, Math.round(12 * uiScaleRatio / 2) * 2)
+  readonly property int sliderImplicitHeight: Math.round(24 * uiScaleRatio)
 
   readonly property real uiScaleRatio: Settings.data.general.scaleRatio
 
@@ -274,12 +300,14 @@ Singleton {
   // DDE 15 tokens (DESIGN.md §1.4–1.7, §3)
   // ----------------------------------------------------------------
 
-  // Radii — never above 10 except true circles
+  // Radii — concentric scale {0, 2, 4, 6, 8, 12} (DESIGN §1.4)
+  readonly property int radiusNone: 0
+  readonly property int radiusMicro: Math.round(2 * Settings.data.general.radiusRatio)
   readonly property int radiusRow: Math.round(4 * Settings.data.general.radiusRatio)
-  readonly property int radiusItem: Math.round(5 * Settings.data.general.radiusRatio)
-  readonly property int radiusPopup: Math.round(6 * Settings.data.general.radiusRatio)
-  readonly property int radiusWindow: Math.round(8 * Settings.data.general.radiusRatio)
-  readonly property int radiusLarge: Math.round(10 * Settings.data.general.radiusRatio)
+  readonly property int radiusItem: Math.round(6 * Settings.data.general.radiusRatio)
+  readonly property int radiusPopup: Math.round(8 * Settings.data.general.radiusRatio)
+  readonly property int radiusWindow: Math.round(12 * Settings.data.general.radiusRatio)
+  readonly property int radiusLarge: radiusWindow
 
   // Arrow popups (DockPopupWindow geometry)
   readonly property int popupArrowWidth: 18
@@ -291,15 +319,15 @@ Singleton {
   // (gxde-dock/plugins/network/item/applet/wirelesslist.cpp:39,289 MAX_HEIGHT=300).
   readonly property int popupListMaxHeight: Math.round(300 * uiScaleRatio)
 
-  // DDE menu row metrics: rows are font-height + 8, padded 20px on each side
-  readonly property int menuItemPadding: Math.round(20 * uiScaleRatio)
+  // DDE menu row metrics: 32 px rows, padded 16 px on each side (4 px grid)
+  readonly property int menuItemPadding: Math.round(16 * uiScaleRatio)
   // Context-menu surface metrics — port values (deepin-menu sizes rows from
   // the font); NContextMenu's width is the canonical menu width.
   readonly property int menuWidth: 180
-  readonly property int menuItemHeight: 30
+  readonly property int menuItemHeight: 32
 
-  // Capsule radius — only the switch and RoundedButton-style buttons may use it (DESIGN §7)
-  readonly property int radiusPill: 15
+  // Capsule radius — only the switch (height/2=10) and NButton (height/2=16) may use it (DESIGN §1.4, §7)
+  readonly property int radiusPill: 16
 
   // Shadows — feed into NDropShadow (DESIGN §1.6). Two layers per surface:
   // `contact` hugs the outline, `key` lifts it; drawn outside the silhouette
@@ -349,7 +377,7 @@ Singleton {
   // (Appearance) fits its scroll view without the dialog growing per step.
   readonly property int dialogHeight: Math.round(560 * uiScaleRatio)
   readonly property int dialogIconSize: Math.round(48 * uiScaleRatio)
-  readonly property int dialogTitleSpacing: Math.round(5 * uiScaleRatio)
+  readonly property int dialogTitleSpacing: Math.round(8 * uiScaleRatio)
   // DDialog action button height. ddialog.cpp:521 gives every button in the row
   // `setFixedHeight(DIALOG::BUTTON_HEIGHT)`; the constant itself lives in the
   // dde-dtk ddialog header, which is not cloned, so the DDE action-button height
@@ -563,12 +591,12 @@ Singleton {
   // width 220 (150 when actions exist); ActionButton 70 wide)
   // ----------------------------------------------------------------
   readonly property int bubbleBaseWidth: 300
-  readonly property int bubbleBaseHeight: 70
+  readonly property int bubbleBaseHeight: 72
   readonly property int bubbleEdgeOffset: 20
-  readonly property int bubbleStackSpacing: 10
+  readonly property int bubbleStackSpacing: 12
   readonly property int bubbleIconSize: 48
-  readonly property int bubbleIconInset: 11
-  readonly property int bubbleTextInset: 70
+  readonly property int bubbleIconInset: 12
+  readonly property int bubbleTextInset: 72
   readonly property int bubbleTextWidth: 220
   readonly property int bubbleTextWidthWithActions: 150
   readonly property int bubbleActionsWidth: 70
@@ -594,11 +622,11 @@ Singleton {
   // the bubble/OSD icon family.
   readonly property int emptyStateIconSize: 48
   readonly property int osdIconOffset: 40 // icon only
-  readonly property int osdIconOffsetWithText: 25
-  readonly property int osdIconOffsetWithProgress: 30
+  readonly property int osdIconOffsetWithText: 24
+  readonly property int osdIconOffsetWithProgress: 32
   readonly property int osdProgressWidth: 80
   readonly property int osdProgressHeight: 4
-  readonly property int osdProgressOffset: 110
+  readonly property int osdProgressOffset: 112
   readonly property int osdOverdriveMax: 150 // percent
   readonly property int osdTickWidth: 1
   readonly property int osdTickHeight: 5
@@ -609,11 +637,11 @@ Singleton {
   // ----------------------------------------------------------------
   readonly property int shutdownButtonSize: 140
   readonly property int shutdownButtonIcon: 75
-  readonly property int shutdownButtonSpacing: 10
+  readonly property int shutdownButtonSpacing: 12
   readonly property int shutdownCountdownOffset: 40
   // rounditembutton.cpp:104-111 — leading spacing before the 75x75 icon, the
   // wrapping label sits right under it
-  readonly property int shutdownButtonIconTextGap: 10
+  readonly property int shutdownButtonIconTextGap: 12
 
   // ----------------------------------------------------------------
   // §3.9 lock screen (sessionbasewindow.cpp: bottom widget 132 tall;
@@ -621,25 +649,25 @@ Singleton {
   // useravatar LARGE = 100; controlwidget spacing 26 / trailing 60)
   // ----------------------------------------------------------------
   readonly property int lockBandHeight: 132
-  readonly property int lockBandMargin: 33
+  readonly property int lockBandMargin: 32
   readonly property int lockClockInset: 48
-  readonly property int lockControlSpacing: 26
+  readonly property int lockControlSpacing: 24
   readonly property int lockControlTrailing: 60
   // Info/countdown message pill over the bottom band and its offset from the
   // screen bottom (port values — both sit above the password area).
   readonly property int lockMessageHeight: 50
   readonly property int lockMessageBottomGap: Math.round(360 * uiScaleRatio)
   readonly property int lockAvatarSize: 100
-  readonly property int lockNameGap: 25
+  readonly property int lockNameGap: 24
   readonly property int lockPasswordWidth: 280
   readonly property int lockPasswordHeight: 36
   readonly property int lockPasswordGap: 20
-  // DESIGN §3.9: the field is a 6 px rounded rectangle, not a pill
-  readonly property int lockPasswordFieldRadius: 6
+  // DESIGN §3.9: the field shares radiusItem (6 px), not a pill
+  readonly property int lockPasswordFieldRadius: radiusItem
   // Field internals — port geometry, no DDE source: the caret, password
   // dots and spinner share the field's content line height; the embedded
   // unlock button is a 28 px hit area holding the 18 px unlock_* artwork.
-  readonly property int lockPanelMargin: 14
+  readonly property int lockPanelMargin: 16
   readonly property int lockFieldContentHeight: 20
   readonly property int lockCaretWidth: 2
   readonly property int lockUnlockButtonSize: 28
@@ -650,10 +678,10 @@ Singleton {
   readonly property int controlCenterWidth: Math.round(408 * uiScaleRatio)
   readonly property int controlCenterHeaderHeight: Math.round(140 * uiScaleRatio)
   readonly property int controlCenterHeaderMarginLeft: Math.round(40 * uiScaleRatio)
-  readonly property int controlCenterHeaderMarginTop: Math.round(10 * uiScaleRatio)
+  readonly property int controlCenterHeaderMarginTop: Math.round(12 * uiScaleRatio)
   // Header column spacing + avatar (gxde-control-center mainwidget.cpp:140,
   // avatarwidget.h:34)
-  readonly property int controlCenterHeaderSpacing: Math.round(30 * uiScaleRatio)
+  readonly property int controlCenterHeaderSpacing: Math.round(32 * uiScaleRatio)
   readonly property int controlCenterAvatarSize: Math.round(60 * uiScaleRatio)
   // Trailing space after the header's right-side buttons (mainwidget.cpp:146)
   readonly property int controlCenterHeaderMarginRight: Math.round(20 * uiScaleRatio)
@@ -661,21 +689,21 @@ Singleton {
   // notifications_toggle_*.svg artwork (sourceSize = 2x for sharpness).
   readonly property int controlCenterBellIconSize: 32
   // Module grid cell inset (navdelegate.cpp:41-57) and icon 24 px
-  readonly property int moduleCellInset: Math.round(5 * uiScaleRatio)
+  readonly property int moduleCellInset: Math.round(4 * uiScaleRatio)
   readonly property int moduleCellIcon: Math.round(24 * uiScaleRatio)
   // QuickSwitchButton: 70x72, glyph 24 px bottom-aligned 32 px above the
   // bottom, one-line name 12 px above the bottom (DESIGN §3.5.2). The cell
   // grew from DDE's 70x60 icon-only box (quickswitchbutton.cpp:41-46) so the
   // name is readable without hovering; on-state block keeps radiusPopup +
-  // 5 px bottom margin.
+  // 4 px bottom margin.
   readonly property int quickSwitchWidth: Math.round(70 * uiScaleRatio)
   readonly property int quickSwitchHeight: Math.round(72 * uiScaleRatio)
   readonly property int quickSwitchIconSize: Math.round(24 * uiScaleRatio)
   readonly property int quickSwitchIconBottomMargin: Math.round(32 * uiScaleRatio)
   readonly property int quickSwitchLabelBottomMargin: Math.round(12 * uiScaleRatio)
   readonly property int quickSwitchLabelSideMargin: Math.round(4 * uiScaleRatio)
-  // Basic page slider track height (gxde-control-center basicsettingspage.cpp)
-  readonly property int sliderBasicHeight: Math.round(35 * uiScaleRatio * Settings.data.ui.rowHeightScale)
+  // Basic page slider track height (4 px grid)
+  readonly property int sliderBasicHeight: Math.round(36 * uiScaleRatio * Settings.data.ui.rowHeightScale)
   // Quick-control page slot height for the fixed-height pages (basic page:
   // two sliderBasicHeight rows + two switch rows, 5×2 = 10 cells cap; detail
   // pages scroll inside it): inner gaps (2×S spacing + 2×S row top margins +
@@ -685,7 +713,7 @@ Singleton {
   // space (〔演进〕: was a shared fixed slot sized by the tallest page).
   readonly property int controlCenterMediaCardRowHeight: Math.round(160 * uiScaleRatio)
   readonly property int quickControlPanelHeight: sliderBasicHeight * 2 + quickSwitchHeight * 2 + marginS * 5 + marginM * 2
-  readonly property int quickSwitchBlockBottomMargin: Math.round(5 * uiScaleRatio)
+  readonly property int quickSwitchBlockBottomMargin: Math.round(4 * uiScaleRatio)
   // Page indicator: height 40, dot alphas from DESIGN §3.5.2
   readonly property int pageIndicatorHeight: Math.round(40 * uiScaleRatio)
   readonly property int pageDotSize: 8
@@ -719,54 +747,49 @@ Singleton {
   // All-settings page (DESIGN §3.5.3): nav→content scroll (motionSettingsScroll,
   // swift — CDS caps long jumps at durSlow); module headers; lazy tab placeholders.
   readonly property int motionSettingsScroll: durSlow
-  readonly property int settingsModuleHeadLeft: Math.round(11 * uiScaleRatio)
+  readonly property int settingsModuleHeadLeft: Math.round(12 * uiScaleRatio)
   readonly property int settingsModuleHeadIcon: Math.round(24 * uiScaleRatio)
-  readonly property int settingsModuleHeadPadV: Math.round(5 * uiScaleRatio)
-  readonly property int settingsRailButtonMarginH: Math.round(10 * uiScaleRatio)
-  readonly property int settingsRailButtonPadV: Math.round(5 * uiScaleRatio)
+  readonly property int settingsModuleHeadPadV: Math.round(4 * uiScaleRatio)
+  readonly property int settingsRailButtonMarginH: Math.round(8 * uiScaleRatio)
+  readonly property int settingsRailButtonPadV: Math.round(4 * uiScaleRatio)
   // Unselected rail glyph alpha: nav_<module>_normal.svg ships its dim in the
   // artwork itself (group fill-opacity 0.2); the checked nav_<module>.svg is
   // full-white (navigationbar.cpp:119-120, gxde-control-center).
   readonly property real settingsRailIconDim: 0.2
   readonly property int settingsTabEstimateHeight: Math.round(480 * uiScaleRatio)
-  // Content column insets (contentwidget.cpp:77, contentsMargins(0, 8, 8, 0)):
-  // rows, separator and search field all stop 8 px short of the frame edge;
-  // the top of the title row sits 8 px below the column top. Title text is
-  // ContentTitle 14 px / weight 500 (dark.qss:92-96) = fontSizeTitle, and the
-  // separator lands 15 px under it (titleLayout spacing, contentwidget.cpp:71-74).
+  // Content column insets (DESIGN §3.5.3, 4 px grid):
+  // rows, separator and search field stop 8 px short of the frame edge;
+  // separator lands 16 px under the centered title.
   readonly property int settingsContentInset: Math.round(8 * uiScaleRatio)
-  readonly property int settingsModuleSeparatorGap: Math.round(15 * uiScaleRatio)
-  // Module stack geometry inside the settings scroll (settingswidget.cpp:82-85):
-  // 30 px between module sections, a 10 px spacer above the first (10+30=40 px
-  // of top inset) and a 20 px spacer after the last. The module head sits
-  // 10 px above its first group (modulewidget.cpp:145 centralLayout spacing).
-  readonly property int settingsModuleSpacing: Math.round(30 * uiScaleRatio)
-  readonly property int settingsModuleTopInset: Math.round(10 * uiScaleRatio)
-  readonly property int settingsModuleBottomInset: Math.round(20 * uiScaleRatio)
-  readonly property int settingsModuleHeadSpacing: Math.round(10 * uiScaleRatio)
+  readonly property int settingsModuleSeparatorGap: Math.round(16 * uiScaleRatio)
+  // Module stack geometry inside the settings scroll (Gestalt L5/L2, §1.12):
+  // 32 px between module sections, 8 px above the first, 24 px after the last;
+  // module head sits 12 px above its first group (12 < 16 binds head to its own group).
+  readonly property int settingsModuleSpacing: Math.round(32 * uiScaleRatio)
+  readonly property int settingsModuleTopInset: Math.round(8 * uiScaleRatio)
+  readonly property int settingsModuleBottomInset: Math.round(24 * uiScaleRatio)
+  readonly property int settingsModuleHeadSpacing: Math.round(12 * uiScaleRatio)
   // SettingsGroup: 1 px row gap, outer corners radiusItem; the head is a 24 px
-  // row INSIDE the block (SettingsHeaderItem/SettingsHead are SettingsItems —
-  // settingsgroup.cpp:67-72 inserts the header into the group layout).
+  // row INSIDE the block.
   readonly property int settingsGroupGap: Math.round(1 * uiScaleRatio)
   readonly property int settingsHeadHeight: Math.round(24 * uiScaleRatio)
-  // SettingsHead insets its title 20 px from the left and 10 px from the right
-  // (settingshead.cpp:78-80, contentsMargins(20, 0, 10, 0)).
-  readonly property int settingsHeadPaddingH: Math.round(20 * uiScaleRatio)
-  readonly property int settingsHeadPaddingRight: Math.round(10 * uiScaleRatio)
+  // SettingsHead insets its title 16 px from the left and 12 px from the right.
+  readonly property int settingsHeadPaddingH: Math.round(16 * uiScaleRatio)
+  readonly property int settingsHeadPaddingRight: Math.round(12 * uiScaleRatio)
   // Group-head title weight: NormalLabel at font-weight 550
   // (#SettingsHeadTitle / #SettingsHeaderItemTitle, common.qss:33-38).
   readonly property int settingsHeadTitleWeight: 550
-  // SettingsItem (DESIGN §3.5.4): row 36, padding (20, 10)
+  // SettingsItem (DESIGN §3.5.4): row 36, padding (16, 8)
   readonly property int settingsRowHeight: detailRowHeight
-  readonly property int settingsRowPaddingH: Math.round(20 * uiScaleRatio)
-  readonly property int settingsRowPaddingV: Math.round(10 * uiScaleRatio)
-  // DSwitchButton: 40x22 capsule, 18 px knob (only capsule-type control);
-  // knob motion is motionSwitch
+  readonly property int settingsRowPaddingH: Math.round(16 * uiScaleRatio)
+  readonly property int settingsRowPaddingV: Math.round(8 * uiScaleRatio)
+  // DSwitchButton: 40x20 capsule, 16 px knob, 2 px inset (fits 36 px row height)
   readonly property int switchWidth: Math.round(40 * uiScaleRatio)
-  readonly property int switchHeight: Math.round(22 * uiScaleRatio)
-  readonly property int switchKnob: Math.round(18 * uiScaleRatio)
-  // Text fields (LineEditWidget / ComboBoxWidget / spin box): 30 high, radiusItem
-  readonly property int settingsFieldHeight: Math.round(30 * uiScaleRatio * Settings.data.ui.rowHeightScale)
+  readonly property int switchHeight: Math.round(20 * uiScaleRatio)
+  readonly property int switchKnob: Math.round(16 * uiScaleRatio)
+  readonly property int switchKnobInset: Math.round(2 * uiScaleRatio)
+  // Text fields (LineEditWidget / ComboBoxWidget / spin box): 32 high, radiusItem (6)
+  readonly property int settingsFieldHeight: Math.round(32 * uiScaleRatio * Settings.data.ui.rowHeightScale)
   readonly property int settingsFieldRadius: radiusItem
   // LineEditWidget fixes its title column at 140 px (lineeditwidget.cpp:83) and
   // leaves the spacing at 0 — the visible gap comes from the column, which only
@@ -782,13 +805,10 @@ Singleton {
   // settingsFieldWidth (DESIGN §3.5.4). marginL is the wider title→control
   // gap, so a marginM row still fits.
   readonly property int settingsFieldTitleMaxWidth: Math.max(0, settingsRowContentMaxWidth - marginL - settingsFieldWidth)
-  // Control column width (DESIGN §3.5.4 控件列宽): dropdowns, searchable
-  // dropdowns, spin boxes and single-line inputs in a settings row are all
-  // this wide — min, preferred and max alike — so their left and right edges
-  // line up across rows. The four controls read this only when they are a
-  // labelled settings row; bare ones (dock popup, launcher) keep sizing to
-  // their content.
-  readonly property real settingsFieldWidth: Math.round(170 * uiScaleRatio)
+  // Control column width (DESIGN §3.5.4 控件列宽, 4 px grid): dropdowns,
+  // searchable dropdowns, spin boxes and single-line inputs in a settings row
+  // are all 168 px wide (42 * 4).
+  readonly property real settingsFieldWidth: Math.round(168 * uiScaleRatio)
   // Hand-rolled brightness row (BrightnessSubTab, no DDE counterpart): label
   // column + percent readout. Local alignment constants, kept separate from
   // the DCC LineEdit title column above; previously unscaled literals.
@@ -798,22 +818,15 @@ Singleton {
   // one-off 20 px constants, scaled like everything else.
   readonly property int settingsTimeGroupGap: Math.round(20 * uiScaleRatio)
   readonly property int settingsSchemeBadgeSize: Math.round(20 * uiScaleRatio)
-  // NextPageWidget: 5 px between value and chevron, 10 px trailing margin
-  // (nextpagewidget.cpp:50-51); the chevron is a 16 px enter_details glyph.
-  readonly property int settingsNextGap: Math.round(5 * uiScaleRatio)
+  // NextPageWidget: 4 px between value and chevron, 16 px chevron
+  readonly property int settingsNextGap: Math.round(4 * uiScaleRatio)
   readonly property int settingsNextChevronSize: Math.round(16 * uiScaleRatio)
-  // Spacing between two SettingsGroups (settingsgroup.cpp has no such token —
-  // derived from the 15 px separator under the module head in the frame).
-  readonly property int settingsGroupSpacing: Math.round(15 * uiScaleRatio)
-  // Usable width inside a settings row: the 352 px module content (§3.5.3)
-  // minus the 8 px content inset and the row's 20 px padding a side.
-  // A row is stretched by its container, so this only caps the implicit width
-  // it advertises — without the cap a long description would widen the whole
-  // scroll column and push the row's right-hand control off screen.
-  readonly property int settingsRowContentMaxWidth: Math.round(300 * uiScaleRatio)
-  // DCCSlider row: the groove sits under the title, 6 px of breathing room
-  // (dccslider.cpp:44 fixes the whole control at 35 px).
-  readonly property int settingsSliderTitleGap: Math.round(6 * uiScaleRatio)
+  // Spacing between two SettingsGroups (Gestalt L3: 16 px > 12 px moduleHeadSpacing).
+  readonly property int settingsGroupSpacing: Math.round(16 * uiScaleRatio)
+  // Usable width inside a settings row: 352 module content - 8 content inset - 2*16 row padding = 312 (4 px grid).
+  readonly property int settingsRowContentMaxWidth: Math.round(312 * uiScaleRatio)
+  // DCCSlider row: the groove sits under the title, 8 px of breathing room (4 px grid).
+  readonly property int settingsSliderTitleGap: Math.round(8 * uiScaleRatio)
 
   // Widget-settings popups (bar/CC/desktop-widget settings dialogs — port
   // UI, not dcc rows): content column width, the wider control column than
@@ -836,28 +849,28 @@ Singleton {
   // Search row: 30 px band, left/right margins 30, 30 px between the right-hand
   // buttons (searchwidget.cpp:82-102); top band 30, + dock height when the taskbar
   // sits on top (fullscreenframe.cpp:1321-1334)
-  readonly property int launcherTopBand: 30
+  readonly property int launcherTopBand: 32
   readonly property int launcherSearchWidth: 290
-  readonly property int launcherSearchHeight: 30
-  // Search field inner insets — port values matching the DDE artwork's look.
-  readonly property int launcherSearchInsetLeft: 25
-  readonly property int launcherSearchInsetRight: 20
+  readonly property int launcherSearchHeight: 32
+  // Search field inner insets — 4 px grid.
+  readonly property int launcherSearchInsetLeft: 24
+  readonly property int launcherSearchInsetRight: 16
   // Clipboard preview card to the right of the results list (port value).
   readonly property int launcherClipboardPreviewWidth: 260
   readonly property int launcherSearchButtonSize: 22 // category / unfullscreen
   readonly property int launcherSearchButtonSizeAlt: 24 // settings
-  readonly property int launcherSearchButtonGap: 30
+  readonly property int launcherSearchButtonGap: 32
   readonly property int launcherAppsAreaTopMargin: 20 // APPS_AREA_TOP_MARGIN
   // calculateBesidePadding(): 180 px, 130 px when the screen is <= 1366 wide
   readonly property int launcherSidePaddingWide: 180
   readonly property int launcherSidePaddingNarrow: 130
   readonly property int launcherSidePaddingBreakpoint: 1366
-  // calculateAppLayout(): cell budget 170/200 and spacing 10/14 at the 1440 breakpoint
+  // calculateAppLayout(): cell budget 170/200 and spacing 12/16 at the 1440 breakpoint
   readonly property int launcherCellBudgetWide: 200
   readonly property int launcherCellBudgetNarrow: 170
   readonly property int launcherCellBudgetBreakpoint: 1440
-  readonly property int launcherCellSpacingWide: 14
-  readonly property int launcherCellSpacingNarrow: 10
+  readonly property int launcherCellSpacingWide: 16
+  readonly property int launcherCellSpacingNarrow: 12
   readonly property int launcherGridBottomMargin: 60 // VIEWLIST_BOTTOM_MARGIN
   readonly property int launcherGradientBand: 60 // §1.8 fade band
 
@@ -877,22 +890,20 @@ Singleton {
   readonly property int launcherMiniDockGap: 1 // adjustPosition(): +1 px off the taskbar
   readonly property int launcherMiniRowHeight: Math.round(36 * Settings.data.ui.rowHeightScale) // app rows and the switch button
   readonly property int launcherMiniAvatarSize: 60 // avatar.cpp:42
-  readonly property int launcherMiniTopBand: 30 // right bar top spacing
+  readonly property int launcherMiniTopBand: 32 // right bar top spacing
   readonly property int launcherMiniModeToggleSize: 24 // fullscreen_normal.png
   readonly property int launcherMiniEnterIconSize: 20 // enter_details_normal.svg
   // New-app accent dot on the grid label (appitemdelegate.cpp:172).
-  readonly property int launcherNewDotSize: 10
-  readonly property int launcherMiniPaddingLeft: 18 // miniframerightbar.cpp:144
+  readonly property int launcherNewDotSize: 8
+  readonly property int launcherMiniPaddingLeft: 16
   readonly property int launcherMiniPaddingRight: 12
-  readonly property int launcherMiniPaddingBottom: 18
-  // Left pane bottom band (windowedframe.cpp:156 addSpacing(15))
-  readonly property int launcherMiniBottomGap: 15
+  readonly property int launcherMiniPaddingBottom: 16
+  // Left pane bottom band
+  readonly property int launcherMiniBottomGap: 16
   // MiniFrameButton::updateFont(): max(base px + 2, 14). 14 px at 96 dpi == 10.5 pt
   readonly property real launcherMiniButtonFontSize: 10.5
-  // Row pitch measured off the DDE 15.5 mini launcher (references/menu2.png):
-  // the six place rows sit 30 px apart (14 px label + 2/2 px padding from
-  // skin/qss/miniframe.qss `#MiniFrameButton`)
-  readonly property int launcherMiniButtonRowHeight: 30
+  // Row pitch for the six place rows
+  readonly property int launcherMiniButtonRowHeight: 32
   // DatetimeWidget: 40 px clock, then the long-format date in onShellTertiary
   readonly property real launcherMiniClockSize: 40
   readonly property int launcherMiniPlaceIconSize: 22
@@ -918,9 +929,9 @@ Singleton {
   readonly property int dockIndicatorHeight: 4
   // Fashion-mode icon flow spacing — port geometry (gxde-dock packs items at
   // setSpacing(0) and bakes air into each item instead).
-  readonly property int dockFashionSpacing: 10
+  readonly property int dockFashionSpacing: 8
   // Unread-count dot on the bar notification bell.
-  readonly property int notificationBadgeSize: 7
+  readonly property int notificationBadgeSize: 8
 
   // Fashion-mode plugin cell metrics. dock.pluginSpacing is the air on each
   // side of the tile — the cell grows from the tile instead of consuming a
@@ -947,9 +958,9 @@ Singleton {
   // come from DESIGN.md §3.10 only.
   readonly property int wallpaperStripThumbWidth: Math.round(160 * uiScaleRatio)
   readonly property int wallpaperStripThumbHeight: Math.round(wallpaperStripThumbWidth * 9 / 16)
-  readonly property int wallpaperStripSpacing: Math.round(10 * uiScaleRatio)
-  readonly property int wallpaperStripRowHeight: Math.round(30 * Settings.data.ui.rowHeightScale) // §3.5.4 field height
-  readonly property int wallpaperStripActionHeight: 26 // capsule button row under a hovered thumb
+  readonly property int wallpaperStripSpacing: Math.round(12 * uiScaleRatio)
+  readonly property int wallpaperStripRowHeight: Math.round(32 * Settings.data.ui.rowHeightScale) // §3.5.4 field height
+  readonly property int wallpaperStripActionHeight: 28 // capsule button row under a hovered thumb
   // ~160 at uiScaleRatio 1: 90 thumb + 30 source row + 26 actions + 2 x marginS
   readonly property int wallpaperStripHeight: wallpaperStripThumbHeight + wallpaperStripRowHeight + wallpaperStripActionHeight + marginS * 2
   readonly property int wallpaperStripCurrentRingWidth: 2 // §3.10 accent ring on the current wallpaper

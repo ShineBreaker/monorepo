@@ -20,9 +20,9 @@ Item {
   property real radius: 0
   property bool outside: true
 
-  readonly property real _gap: outside ? 1 : -1.5
-  readonly property real _ring: 1.5
-  readonly property real _halo: outside ? (Colors.shellIsDark ? 4 : 3) : 0
+  readonly property real _gap: outside ? Style.focusRingOffset : -Style.focusRingWidth
+  readonly property real _ring: Style.focusRingWidth
+  readonly property real _halo: outside ? (Colors.shellIsDark ? Style.focusHaloDark : Style.focusHaloLight) : 0
 
   opacity: shown ? 1 : 0
   visible: opacity > 0
@@ -43,7 +43,7 @@ Item {
     radius: root.radius + root._gap + root._ring + root._halo
     color: "transparent"
     border.width: root._halo
-    border.color: Qt.alpha(Colors.accent, Colors.shellIsDark ? 0.35 : 0.25)
+    border.color: Qt.alpha(Colors.accent, Colors.shellIsDark ? Style.focusHaloAlphaDark : Style.focusHaloAlphaLight)
   }
 
   // Ring
