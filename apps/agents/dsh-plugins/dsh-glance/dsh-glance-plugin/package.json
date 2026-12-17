@@ -1,6 +1,6 @@
 {
   "name": "dsh-glance-plugin",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "dsh-glance 的 DSH 设置插件：在 WebUI 设置页查看与修改 config.toml",
   "type": "module",
   "main": "lib/index.js",

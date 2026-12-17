@@ -24,7 +24,7 @@
 
 (package
  (name "dsh-glance")
- (version "0.1.0")
+ (version "1.0.0")
  (source (local-file %source-dir
                      #:recursive? #t
                      #:select? (git-predicate %source-dir)))
