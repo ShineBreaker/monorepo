@@ -406,3 +406,48 @@ func TestAdapterElevationCancelFailsOnce(t *testing.T) {
 		t.Errorf("缓存错误后又问了 %d 次", asked-1)
 	}
 }
+
+// 助手用 error 帧拒绝请求不是会话死亡：不再浪费一次提权退回一次性
+// 运行，错误要保留助手给的原因。
+func TestAdapterRejectedRequestKeepsSession(t *testing.T) {
+	helper, sudo, _ := sudoShim(t)
+	dir := filepath.Dir(helper)
+	script := `#!/bin/sh
+echo "$$" >> "` + dir + `/sessions"
+while IFS= read -r line; do
+  case "$line" in
+    *\"quit\":true*) exit 0;;
+    *) echo '{"error":"guix rm: 不在白名单"}';;
+  esac
+done
+exit 0
+`
+	if err := os.WriteFile(helper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	client := &priv.Client{
+		HelperPath: helper,
+		Mode:       priv.Password,
+		SudoPath:   sudo,
+		Ask: func(context.Context, priv.Prompt) (string, error) {
+			return "fake-password", nil
+		},
+	}
+	adapter := NewRunner(&exec.Runner{}, client).Output(io.Discard)
+	adapter.Backoff = func(int) time.Duration { return 0 }
+	guix := whitelistedGuix(t)
+	if guix == "" {
+		t.Skip("没有白名单认可的 guix")
+	}
+	res, err := adapter.RunPrivileged(context.Background(), "垃圾回收", "", []string{guix, "gc", "-C"})
+	if err == nil || !strings.Contains(err.Error(), "不在白名单") {
+		t.Fatalf("err = %v, want the frame's reason", err)
+	}
+	if res.ExitCode != 126 {
+		t.Errorf("exit = %d, want 126", res.ExitCode)
+	}
+	if n := sessionCount(t, dir); n != 1 {
+		t.Errorf("助手拉起 %d 次, want 1：请求被拒不应退回一次性提权", n)
+	}
+	adapter.CloseSession()
+}

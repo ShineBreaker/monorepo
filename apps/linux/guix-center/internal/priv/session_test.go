@@ -31,6 +31,8 @@ while IFS= read -r line; do
     *fail-output*)
       echo '{"err":"download failed x.deb"}'
       echo '{"exit":1}';;
+    *error-frame*)
+      echo '{"error":"guix rm: 不在白名单"}';;
     *sleep-forever*)
       echo '{"out":"started"}'
       sleep 3600 &
@@ -84,6 +86,26 @@ func TestSessionRunFailureOutput(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "download failed") {
 		t.Errorf("stderr 行没有回流: %q", out.String())
+	}
+}
+
+// 助手的 error 帧是请求被拒，不是会话死亡：错误带原因、可识别，且同一
+// 会话的下一条命令照常执行。
+func TestSessionErrorFrameKeepsSession(t *testing.T) {
+	s := directSession(t, fakeHelper(t))
+	res, err := s.run(context.Background(), Request{Argv: []string{"error-frame"}}, nil)
+	if err == nil || !RequestRejected(err) {
+		t.Fatalf("err = %v, want a rejection", err)
+	}
+	if !strings.Contains(err.Error(), "不在白名单") {
+		t.Errorf("错误丢了助手给的原因: %v", err)
+	}
+	if res.ExitCode != 126 {
+		t.Errorf("exit = %d, want 126", res.ExitCode)
+	}
+	res, err = s.run(context.Background(), Request{Argv: []string{"anything"}}, nil)
+	if err != nil || res.ExitCode != 0 {
+		t.Errorf("拒绝之后的命令: err=%v exit=%d", err, res.ExitCode)
 	}
 }
 

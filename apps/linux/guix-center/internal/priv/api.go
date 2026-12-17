@@ -11,6 +11,7 @@ package priv
 
 import (
 	"context"
+	"errors"
 	"io"
 )
 
@@ -48,6 +49,12 @@ type Result struct {
 	Via      string // "polkit" or "password"
 	Err      error
 }
+
+// RequestRejected reports whether err is the helper's refusal of the
+// request itself (a serve error frame): the session is still alive and
+// healthy, so the caller must keep it, and repeating the same request as
+// a one-shot cannot succeed.
+func RequestRejected(err error) bool { return errors.Is(err, errRequestRejected) }
 
 // Run executes req with root privileges, streaming the command's output
 // to out. The request is validated before anything is asked for. With

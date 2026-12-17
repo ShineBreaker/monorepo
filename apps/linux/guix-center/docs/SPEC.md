@@ -425,7 +425,7 @@ Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk`（GTK 4）与运�
 | `bundle` | 展开结果字节稳定；与 `guix system build --derivations` 对当前配置的哈希一致 |
 | `catalog` | 录制样本测解析、Texinfo 去标记、缓存；频道缺失判定 |
 | `channeldb` | 迷你频道测 checkout 发现与匹配、包与服务字段提取、缓存命中与换提交、搜索排序 |
-| `deploy` | 临时 git 仓库测全部 Git 操作；两代 diff 样本；管线拒绝缺锁的 plan；`Init` 忽略调用方的 `GIT_DIR` |
+| `deploy` | 临时 git 仓库测全部 Git 操作；两代 diff 样本；管线拒绝缺锁的 plan；`Init` 忽略调用方的 `GIT_DIR`；助手 error 帧不丢会话、不多提权一次 |
 | `exec` / `priv` | 假命令测流式与取消；助手白名单拒绝用例；`pkexec` 集成人工 |
 | `plugin` | 测试插件目录测发现、遮蔽、坏声明、scan 与动作协议 |
 | `cli` | `internal/testenv` 的受控假机器端到端：假 guix 按文件应答与注入失败，假 sudo/pkexec/helper 完成提权链（密码模式，不碰真机 polkit 与 sudo）；断言落在调用日志、git 提交与退出码上。假机器的导向文件全部在假 HOME 下，因为 HOME 在 exec 环境白名单里而测试专用变量被有意拒绝穿透（exec 有对应测试） |

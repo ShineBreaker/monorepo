@@ -270,11 +270,12 @@ func (a *Adapter) RunPrivileged(ctx context.Context, title, dir string, argv []s
 func (a *Adapter) runPrivilegedOnce(ctx context.Context, req priv.Request, out io.Writer) (priv.Result, error) {
 	if s, err := a.sessionOrNil(ctx); err == nil && s != nil {
 		res, err := s.Run(ctx, req, out)
-		if err == nil || errors.Is(err, errs.ErrCancelled) {
+		if err == nil || errors.Is(err, errs.ErrCancelled) || priv.RequestRejected(err) {
 			return res, err
 		}
 		// 会话死了（进程崩溃、管道断开）：放弃它，一次性提权兜住
-		// 这一趟，下一条命令重新开会话。
+		// 这一趟，下一条命令重新开会话。助手拒绝请求不算会话死亡：
+		// 会话还健康，一次性重试只会多提权一次并丢掉真正的原因。
 		a.dropSession()
 	}
 	return a.priv.Run(ctx, req, out)

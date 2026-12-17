@@ -51,6 +51,11 @@ type serveFrame struct {
 	Error string `json:"error,omitempty"`
 }
 
+// errRequestRejected marks an error frame: the helper refused the request
+// itself before running anything. The session process is healthy, so the
+// caller must not discard it and must not retry as a one-shot.
+var errRequestRejected = errors.New("特权请求被助手拒绝")
+
 // OpenSession 一次性提权拉起常驻助手。提权路径与单次 Run 相同：
 // polkit 优先，Mode Password 或没有 polkit 时走 sudo 密码框。认证失败
 // 不留任何进程。返回的会话不属于任何单条命令，调用方负责 Close。
@@ -334,7 +339,7 @@ func (s *session) run(ctx context.Context, req Request, out io.Writer) (Result, 
 				res.ExitCode = *fr.frame.Exit
 				return res, nil
 			case fr.frame.Error != "":
-				res.Err = errors.New(fr.frame.Error)
+				res.Err = fmt.Errorf("%w: %s", errRequestRejected, fr.frame.Error)
 				res.ExitCode = 126
 				return res, res.Err
 			case fr.frame.Err != "":
