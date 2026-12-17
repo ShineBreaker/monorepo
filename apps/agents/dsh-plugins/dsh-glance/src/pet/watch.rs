@@ -10,6 +10,7 @@ use super::status::{
     WorkStatusSnapshot, WorkStatusStore, GOAL_UPDATE_TOOL, TASK_TEXT_MAX,
 };
 use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
+use crate::i18n::{t, t_args};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -380,15 +381,15 @@ fn pwsh_detail(args: Option<&Map<String, Value>>) -> Option<String> {
         return None;
     }
     if token.chars().count() > TARGET_DISPLAY_MAX {
-        return Some("跑一个命令咯".to_owned());
+        return Some(t("pb.watch.pwsh_long"));
     }
-    Some(format!("跑一下 {token} 咯"))
+    Some(t_args("pb.watch.pwsh_short", &[("token", token)]))
 }
 
 fn clip_task(text: &str) -> String {
     if text.chars().count() > TASK_TEXT_MAX {
         let prefix: String = text.chars().take(TASK_TEXT_MAX).collect();
-        format!("{prefix}…")
+        t_args("pb.task.truncated", &[("prefix", prefix.as_str())])
     } else {
         text.to_owned()
     }
@@ -411,67 +412,69 @@ fn tool_detail_from_event(data: &Value) -> Option<String> {
             let target = compact_path(&target);
             if target.chars().count() > TARGET_DISPLAY_MAX {
                 return Some(match name {
-                    "read" | "read_image" => "翻翻代码看看".to_owned(),
-                    "write" => "写点东西进去".to_owned(),
-                    _ => "这里得改改".to_owned(),
+                    "read" | "read_image" => t("pb.watch.read_long"),
+                    "write" => t("pb.watch.write_long"),
+                    _ => t("pb.watch.edit_long"),
                 });
             }
             match name {
-                "read" | "read_image" => format!("看看 {target}"),
-                "write" => format!("写入 {target}"),
-                _ => format!("修改 {target}"),
+                "read" | "read_image" => {
+                    t_args("pb.watch.read_target", &[("target", target.as_str())])
+                }
+                "write" => t_args("pb.watch.write_target", &[("target", target.as_str())]),
+                _ => t_args("pb.watch.edit_target", &[("target", target.as_str())]),
             }
         }
         "glob" | "grep" => {
             let target = first_str(args.as_ref(), &["pattern", "path"])?;
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("找找东西在哪".to_owned());
+                return Some(t("pb.watch.find_long"));
             }
-            format!("查找 {target}")
+            t_args("pb.watch.find_target", &[("target", target.as_str())])
         }
         "web_fetch" => {
             let target = first_str(args.as_ref(), &["url"]).and_then(|url| url_host(&url))?;
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("去网上看看".to_owned());
+                return Some(t("pb.watch.fetch_long"));
             }
-            format!("看看 {target} 上写了啥")
+            t_args("pb.watch.fetch_target", &[("target", target.as_str())])
         }
         "web_search" => {
             let target = query_target(args.as_ref())?;
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("上网查查".to_owned());
+                return Some(t("pb.watch.search_long"));
             }
-            format!("搜索 {target}")
+            t_args("pb.watch.search_target", &[("target", target.as_str())])
         }
         "present" => {
             let target = compact_path(&files_target(args.as_ref())?);
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("拿个东西给你看".to_owned());
+                return Some(t("pb.watch.present_long"));
             }
-            format!("给你看 {target}")
+            t_args("pb.watch.present_target", &[("target", target.as_str())])
         }
         "subagent" | "subagent_fork" => {
             let target = first_str(args.as_ref(), &["description"])?;
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("叫人来搭把手".to_owned());
+                return Some(t("pb.watch.subagent_long"));
             }
-            format!("委派 {target}")
+            t_args("pb.watch.subagent_target", &[("target", target.as_str())])
         }
         "skill" => {
             let target = first_str(args.as_ref(), &["name"])?;
             if target.chars().count() > TARGET_DISPLAY_MAX {
-                return Some("学个新本事".to_owned());
+                return Some(t("pb.watch.skill_long"));
             }
-            format!("学习 {target}")
+            t_args("pb.watch.skill_target", &[("target", target.as_str())])
         }
         "workflow" => match first_str(args.as_ref(), &["name", "description"]) {
             Some(target) if target.chars().count() <= TARGET_DISPLAY_MAX => {
-                format!("安排 {target}")
+                t_args("pb.watch.workflow_target", &[("target", target.as_str())])
             }
-            Some(_) => "把活排一排".to_owned(),
-            None => "把活排个序，开工咯".to_owned(),
+            Some(_) => t("pb.watch.workflow_long"),
+            None => t("pb.watch.workflow_none"),
         },
-        _ => "这工具是干嘛的".to_owned(),
+        _ => t("pb.watch.unknown_tool"),
     };
     Some(clip_task(&detail))
 }
@@ -1139,6 +1142,7 @@ fn publish_key(snapshot: &WorkStatusSnapshot) -> String {
 mod tests {
     use super::*;
     use crate::dsh_client::{FallbackUpdate, SessionMeta, WorkEvent};
+    use crate::i18n::{t_args_in, t_in, Locale};
     use crate::pet::status::WorkState;
     use serde_json::{json, Value};
     use std::time::{Duration, Instant};
@@ -3242,7 +3246,18 @@ mod tests {
                 "name": "read",
                 "arguments": json!({ "file_path": "src/active.ts" }).to_string(),
             })),
-            Some("看看 src/active.ts".to_owned())
+            Some(t_args(
+                "pb.watch.read_target",
+                &[("target", "src/active.ts")]
+            ))
+        );
+        assert_eq!(
+            t_args_in(
+                Locale::En,
+                "pb.watch.read_target",
+                &[("target", "src/active.ts")]
+            ),
+            "Looking at src/active.ts"
         );
         assert_eq!(
             tool_detail_from_event(&json!({ "name": "read" })),
@@ -3256,14 +3271,26 @@ mod tests {
         );
         assert_eq!(
             tool_detail_from_event(&json!({ "name": "unknown_tool" })),
-            Some("这工具是干嘛的".to_owned())
+            Some(t("pb.watch.unknown_tool"))
+        );
+        assert_eq!(
+            t_in(Locale::ZhCn, "pb.watch.unknown_tool"),
+            "这工具是干嘛的"
+        );
+        assert_eq!(
+            t_in(Locale::En, "pb.watch.unknown_tool"),
+            "Wondering what this tool does"
         );
         assert_eq!(
             tool_detail_from_event(&json!({
                 "name": "pwsh",
                 "arguments": json!({ "command": "git status" }).to_string(),
             })),
-            Some("跑一下 git 咯".to_owned())
+            Some(t_args("pb.watch.pwsh_short", &[("token", "git")]))
+        );
+        assert_eq!(
+            t_args_in(Locale::En, "pb.watch.pwsh_short", &[("token", "git")]),
+            "Running git now"
         );
         assert_eq!(
             tool_detail_from_event(&json!({
@@ -3278,7 +3305,18 @@ mod tests {
                 "name": "web_fetch",
                 "arguments": json!({ "url": "https://example.com/path?q=1" }).to_string(),
             })),
-            Some("看看 example.com 上写了啥".to_owned())
+            Some(t_args(
+                "pb.watch.fetch_target",
+                &[("target", "example.com")]
+            ))
+        );
+        assert_eq!(
+            t_args_in(
+                Locale::En,
+                "pb.watch.fetch_target",
+                &[("target", "example.com")]
+            ),
+            "Seeing what's on example.com"
         );
         // 路径压缩后仍超长 → 换不带名字的兜底，不撑破气泡
         let long = "a".repeat(60);
@@ -3287,15 +3325,25 @@ mod tests {
                 "name": "read",
                 "arguments": json!({ "file_path": format!("/very/long/path/{long}.ts") }).to_string(),
             })),
-            Some("翻翻代码看看".to_owned())
+            Some(t("pb.watch.read_long"))
         );
+        assert_eq!(t_in(Locale::En, "pb.watch.read_long"), "Checking the code");
         // 文案本身超长按码点截断到 40 + 省略号
         let clipped = clip_task(&"字".repeat(TASK_TEXT_MAX + 1));
         assert_eq!(clipped.chars().count(), TASK_TEXT_MAX + 1);
+        let prefix = "字".repeat(TASK_TEXT_MAX);
+        assert_eq!(
+            clipped,
+            t_args("pb.task.truncated", &[("prefix", prefix.as_str())])
+        );
         assert!(clipped.ends_with('…'));
         assert_eq!(
             clip_task(&"字".repeat(TASK_TEXT_MAX)).chars().count(),
             TASK_TEXT_MAX
+        );
+        assert_eq!(
+            t_args_in(Locale::En, "pb.task.truncated", &[("prefix", "abc")]),
+            "abc…"
         );
     }
 

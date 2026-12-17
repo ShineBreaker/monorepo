@@ -5,7 +5,9 @@
 //! 纯函数与测试但不进入运行菜单。
 
 use super::config::{Animations, Display, EventSlot, Facing};
+use super::download::DSH_PET_VERSION;
 use super::flow::MoveOutcome;
+use crate::i18n;
 use serde_json::Value;
 
 /// 上游菜单一级顺序（稳定键）。
@@ -27,19 +29,16 @@ pub const MENU_ORDER: [&str; 15] = [
     "more",
 ];
 
-/// 属性署名的完整文案（关于菜单、README、设置页共用口径）。
-pub const ABOUT_TEXT: &str = "桌宠形象与动画素材来自 dsh-pet v0.4.14（https://github.com/PC2005-cloud/dsh-pet）：dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）。本程序仅在运行时读取用户本机已安装的 dsh-pet 素材，以及用户通过设置页下载到 dsh-glance 数据目录的素材；素材未随本程序分发。";
-
-/// 一级菜单文案。
-pub const LABEL_ANIM: &str = "动作";
-/// 「更多」分支文案。
-pub const LABEL_MORE: &str = "更多";
-/// 「配图」分支文案。
-pub const LABEL_MEME: &str = "配图";
-/// 「显示位置」分支文案。
-pub const LABEL_DISPLAY: &str = "显示位置";
-/// 「查询列表」分支文案。
-pub const LABEL_BALANCE_LIST: &str = "查询列表";
+/// 属性署名的完整文案（关于菜单、README、设置页共用口径）；版本号统一取 [`DSH_PET_VERSION`]。
+pub fn about_text() -> String {
+    i18n::t_args(
+        "pa.about.attribution",
+        &[
+            ("version", DSH_PET_VERSION),
+            ("url", "https://github.com/PC2005-cloud/dsh-pet"),
+        ],
+    )
+}
 
 /// 菜单叶子可选动作。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -227,28 +226,37 @@ pub fn apply_menu_config(tree: Vec<MenuNode>, menu: Option<&[String]>) -> Vec<Me
     out
 }
 
-fn event_label(key: &str) -> &str {
+fn event_label(key: &str) -> String {
     match key {
-        "balance" => "余额档位",
-        "whisper" => "碎碎念",
-        "workStatus" => "工作状态",
-        _ => key,
+        "balance" => i18n::t("pa.menu.event.balance"),
+        "whisper" => i18n::t("pa.menu.event.whisper"),
+        "workStatus" => i18n::t("pa.menu.event.work_status"),
+        _ => key.to_owned(),
     }
 }
 
 /// 由成品 animations 推导「动作」分支：待机/转向/拖拽/点击回应/移动、随机分类、事件档位。
 pub fn build_menu_tree(animations: &Animations) -> Vec<MenuNode> {
     let mut groups: Vec<MenuNode> = Vec::new();
-    let pools: [(&str, Vec<&str>); 5] = [
-        ("待机", animations.idle.iter().map(String::as_str).collect()),
-        ("转向", animations.turn.iter().map(String::as_str).collect()),
-        ("拖拽", animations.drag.iter().map(String::as_str).collect()),
+    let pools: [(String, Vec<&str>); 5] = [
         (
-            "点击回应",
+            i18n::t("pa.menu.pool.idle"),
+            animations.idle.iter().map(String::as_str).collect(),
+        ),
+        (
+            i18n::t("pa.menu.pool.turn"),
+            animations.turn.iter().map(String::as_str).collect(),
+        ),
+        (
+            i18n::t("pa.menu.pool.drag"),
+            animations.drag.iter().map(String::as_str).collect(),
+        ),
+        (
+            i18n::t("pa.menu.pool.clicks"),
             animations.clicks.iter().map(String::as_str).collect(),
         ),
         (
-            "移动",
+            i18n::t("pa.menu.pool.moves"),
             animations
                 .moves
                 .actions
@@ -261,7 +269,7 @@ pub fn build_menu_tree(animations: &Animations) -> Vec<MenuNode> {
         if !pool.is_empty() {
             groups.push(MenuNode::Branch {
                 id: None,
-                label: label.to_owned(),
+                label,
                 children: pool
                     .into_iter()
                     .map(|name| MenuNode::Leaf(MenuLeaf::anim(name)))
@@ -295,7 +303,7 @@ pub fn build_menu_tree(animations: &Animations) -> Vec<MenuNode> {
         if !names.is_empty() {
             groups.push(MenuNode::Branch {
                 id: None,
-                label: event_label(key).to_owned(),
+                label: event_label(key),
                 children: names
                     .into_iter()
                     .map(|name| MenuNode::Leaf(MenuLeaf::anim(name)))
@@ -308,7 +316,7 @@ pub fn build_menu_tree(animations: &Animations) -> Vec<MenuNode> {
     }
     vec![MenuNode::Branch {
         id: Some(MenuBranchId::Anim),
-        label: LABEL_ANIM.to_owned(),
+        label: i18n::t("pa.menu.anim"),
         children: groups,
     }]
 }
@@ -370,20 +378,21 @@ pub fn display_menu_branch() -> MenuNode {
         .enumerate()
         .map(|(index, display)| {
             let label = match display {
-                Display::Web => "仅网页",
-                Display::Desktop => "仅桌面",
-                Display::Both => "两者",
-                Display::None => "都不",
+                Display::Web => i18n::t("pa.menu.display.web"),
+                Display::Desktop => i18n::t("pa.menu.display.desktop"),
+                Display::Both => i18n::t("pa.menu.display.both"),
+                Display::None => i18n::t("pa.menu.display.none"),
             };
-            let mut leaf = MenuLeaf::action(label, MenuAction::SetDisplay);
+            let mut leaf = MenuLeaf::action(&label, MenuAction::SetDisplay);
             leaf.display = Some(display);
-            leaf.hint = Some(format!("{} 键", index + 1));
+            let key = (index + 1).to_string();
+            leaf.hint = Some(i18n::t_args("pa.menu.display.hint_key", &[("key", &key)]));
             MenuNode::Leaf(leaf)
         })
         .collect();
     MenuNode::Branch {
         id: Some(MenuBranchId::Display),
-        label: LABEL_DISPLAY.to_owned(),
+        label: i18n::t("pa.menu.display"),
         children: leaves,
     }
 }
@@ -496,7 +505,7 @@ pub fn build_more_branch(items: &[MenuMoreItem]) -> Option<MenuNode> {
     }
     Some(MenuNode::Branch {
         id: Some(MenuBranchId::More),
-        label: LABEL_MORE.to_owned(),
+        label: i18n::t("pa.menu.more"),
         children,
     })
 }
@@ -523,7 +532,7 @@ pub fn balance_providers_branch(providers: &[BalanceProvider]) -> Option<MenuNod
         .collect();
     Some(MenuNode::Branch {
         id: Some(MenuBranchId::BalanceList),
-        label: LABEL_BALANCE_LIST.to_owned(),
+        label: i18n::t("pa.menu.balance_list"),
         children,
     })
 }
@@ -622,14 +631,14 @@ pub fn build_meme_branch(
     if !groups.chat.is_empty() {
         children.push(MenuNode::Branch {
             id: None,
-            label: "纳入对话的配图".to_owned(),
+            label: i18n::t("pa.menu.meme.chat"),
             children: groups.chat.iter().map(|name| leaf(name)).collect(),
         });
     }
     if !groups.other.is_empty() {
         children.push(MenuNode::Branch {
             id: None,
-            label: "其他".to_owned(),
+            label: i18n::t("pa.menu.meme.other"),
             children: groups.other.iter().map(|name| leaf(name)).collect(),
         });
     }
@@ -638,7 +647,7 @@ pub fn build_meme_branch(
     }
     Some(MenuNode::Branch {
         id: Some(MenuBranchId::Meme),
-        label: LABEL_MEME.to_owned(),
+        label: i18n::t("pa.menu.meme"),
         children,
     })
 }
@@ -740,29 +749,44 @@ pub fn has_usable_sleep(animations: &Animations) -> bool {
 /// 原生菜单默认项（未套白名单）。
 fn native_menu_defaults(anims: &Animations, sleeping: bool, has_sleep: bool) -> Vec<MenuNode> {
     let mut nodes = vec![
-        MenuNode::Leaf(MenuLeaf::action("打开主窗口", MenuAction::OpenMain)),
-        MenuNode::Leaf(MenuLeaf::action("快捷输入", MenuAction::Prompt)),
-        MenuNode::Leaf(MenuLeaf::action("立即重连", MenuAction::Reconnect)),
+        MenuNode::Leaf(MenuLeaf::action(
+            &i18n::t("pa.menu.open_main"),
+            MenuAction::OpenMain,
+        )),
+        MenuNode::Leaf(MenuLeaf::action(
+            &i18n::t("pa.menu.prompt"),
+            MenuAction::Prompt,
+        )),
+        MenuNode::Leaf(MenuLeaf::action(
+            &i18n::t("pa.menu.reconnect"),
+            MenuAction::Reconnect,
+        )),
     ];
     nodes.extend(build_menu_tree(anims));
     if has_sleep {
         let (label, action) = if sleeping {
-            ("起来", MenuAction::Wake)
+            (i18n::t("pa.menu.wake"), MenuAction::Wake)
         } else {
-            ("睡觉", MenuAction::Sleep)
+            (i18n::t("pa.menu.sleep"), MenuAction::Sleep)
         };
-        nodes.push(MenuNode::Leaf(MenuLeaf::action(label, action)));
+        nodes.push(MenuNode::Leaf(MenuLeaf::action(&label, action)));
     }
     nodes.push(MenuNode::Leaf(MenuLeaf::action(
-        "回到初始位置",
+        &i18n::t("pa.menu.home"),
         MenuAction::Home,
     )));
     nodes.push(MenuNode::Leaf(MenuLeaf::action(
-        "重载配置",
+        &i18n::t("pa.menu.reload"),
         MenuAction::Reload,
     )));
-    nodes.push(MenuNode::Leaf(MenuLeaf::action("关于", MenuAction::About)));
-    nodes.push(MenuNode::Leaf(MenuLeaf::action("退出", MenuAction::Quit)));
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.about"),
+        MenuAction::About,
+    )));
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.quit"),
+        MenuAction::Quit,
+    )));
     nodes
 }
 
@@ -869,6 +893,10 @@ mod tests {
 
     fn labels(nodes: &[MenuNode]) -> Vec<&str> {
         nodes.iter().map(MenuNode::subtree_label).collect()
+    }
+
+    fn labels_owned(nodes: &[MenuNode]) -> Vec<String> {
+        labels(nodes).into_iter().map(str::to_owned).collect()
     }
 
     #[test]
@@ -997,8 +1025,16 @@ mod tests {
                 ..
             } => {
                 assert_eq!(id, Some(MenuBranchId::Display));
-                assert_eq!(label, "显示位置");
-                assert_eq!(labels(&children), ["仅网页", "仅桌面", "两者", "都不"]);
+                assert_eq!(label, crate::i18n::t("pa.menu.display"));
+                assert_eq!(
+                    labels_owned(&children),
+                    [
+                        crate::i18n::t("pa.menu.display.web"),
+                        crate::i18n::t("pa.menu.display.desktop"),
+                        crate::i18n::t("pa.menu.display.both"),
+                        crate::i18n::t("pa.menu.display.none"),
+                    ]
+                );
                 let hints: Vec<String> = children
                     .iter()
                     .map(|child| match child {
@@ -1006,7 +1042,15 @@ mod tests {
                         _ => panic!("leaf expected"),
                     })
                     .collect();
-                assert_eq!(hints, ["1 键", "2 键", "3 键", "4 键"]);
+                assert_eq!(
+                    hints,
+                    [
+                        crate::i18n::t_args("pa.menu.display.hint_key", &[("key", "1")]),
+                        crate::i18n::t_args("pa.menu.display.hint_key", &[("key", "2")]),
+                        crate::i18n::t_args("pa.menu.display.hint_key", &[("key", "3")]),
+                        crate::i18n::t_args("pa.menu.display.hint_key", &[("key", "4")]),
+                    ]
+                );
                 for child in children {
                     match child {
                         MenuNode::Leaf(leaf) => {
@@ -1042,7 +1086,7 @@ mod tests {
                 children,
             } => {
                 assert_eq!(id, Some(MenuBranchId::More));
-                assert_eq!(label, "更多");
+                assert_eq!(label, crate::i18n::t("pa.menu.more"));
                 assert_eq!(labels(&children), ["今日积分", "弹弓"]);
                 for child in children {
                     match child {
@@ -1159,10 +1203,17 @@ mod tests {
                 children,
             } => {
                 assert_eq!(*id, Some(MenuBranchId::Anim));
-                assert_eq!(label, "动作");
+                assert_eq!(label, &crate::i18n::t("pa.menu.anim"));
                 assert_eq!(
-                    labels(children),
-                    ["待机", "转向", "移动", "text", "余额档位", "碎碎念"]
+                    labels_owned(children),
+                    [
+                        crate::i18n::t("pa.menu.pool.idle"),
+                        crate::i18n::t("pa.menu.pool.turn"),
+                        crate::i18n::t("pa.menu.pool.moves"),
+                        "text".to_owned(),
+                        crate::i18n::t("pa.menu.event.balance"),
+                        crate::i18n::t("pa.menu.event.whisper"),
+                    ]
                 );
                 match &children[5] {
                     MenuNode::Branch { children, .. } => {
@@ -1175,6 +1226,23 @@ mod tests {
         }
         assert!(is_no_mirror_animation(&animations().categories, "say1"));
         assert!(!is_no_mirror_animation(&animations().categories, "idle1"));
+    }
+
+    #[test]
+    fn event_label_localizes_known_keys_and_keeps_unknown_keys() {
+        assert_eq!(
+            event_label("balance"),
+            crate::i18n::t("pa.menu.event.balance")
+        );
+        assert_eq!(
+            event_label("whisper"),
+            crate::i18n::t("pa.menu.event.whisper")
+        );
+        assert_eq!(
+            event_label("workStatus"),
+            crate::i18n::t("pa.menu.event.work_status")
+        );
+        assert_eq!(event_label("other"), "other");
     }
 
     #[test]
@@ -1243,8 +1311,14 @@ mod tests {
                 children,
             } => {
                 assert_eq!(id, Some(MenuBranchId::Meme));
-                assert_eq!(label, "配图");
-                assert_eq!(labels(&children), ["纳入对话的配图", "其他"]);
+                assert_eq!(label, crate::i18n::t("pa.menu.meme"));
+                assert_eq!(
+                    labels_owned(&children),
+                    [
+                        crate::i18n::t("pa.menu.meme.chat"),
+                        crate::i18n::t("pa.menu.meme.other"),
+                    ]
+                );
                 match &children[0] {
                     MenuNode::Branch { children, .. } => {
                         assert_eq!(labels(children), ["甲", "乙"]);
@@ -1272,7 +1346,12 @@ mod tests {
         )
         .unwrap();
         match only_other {
-            MenuNode::Branch { children, .. } => assert_eq!(labels(&children), ["其他"]),
+            MenuNode::Branch { children, .. } => {
+                assert_eq!(
+                    labels_owned(&children),
+                    [crate::i18n::t("pa.menu.meme.other")]
+                );
+            }
             _ => panic!("branch expected"),
         }
         assert_eq!(
@@ -1386,30 +1465,30 @@ mod tests {
         assert_eq!(
             top_level_labels(&tree),
             [
-                "打开主窗口",
-                "快捷输入",
-                "立即重连",
-                "动作",
-                "睡觉",
-                "回到初始位置",
-                "重载配置",
-                "关于",
-                "退出"
+                crate::i18n::t("pa.menu.open_main"),
+                crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.anim"),
+                crate::i18n::t("pa.menu.sleep"),
+                crate::i18n::t("pa.menu.home"),
+                crate::i18n::t("pa.menu.reload"),
+                crate::i18n::t("pa.menu.about"),
+                crate::i18n::t("pa.menu.quit"),
             ]
         );
         let sleeping_tree = build_native_menu(&anims, true, None, true);
         assert_eq!(
             top_level_labels(&sleeping_tree),
             [
-                "打开主窗口",
-                "快捷输入",
-                "立即重连",
-                "动作",
-                "起来",
-                "回到初始位置",
-                "重载配置",
-                "关于",
-                "退出"
+                crate::i18n::t("pa.menu.open_main"),
+                crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.anim"),
+                crate::i18n::t("pa.menu.wake"),
+                crate::i18n::t("pa.menu.home"),
+                crate::i18n::t("pa.menu.reload"),
+                crate::i18n::t("pa.menu.about"),
+                crate::i18n::t("pa.menu.quit"),
             ]
         );
         // 没有可用 sleep 套不出现睡觉项。
@@ -1421,7 +1500,7 @@ mod tests {
         }]);
         assert!(!has_usable_sleep(&no_sleep));
         let no_sleep_tree = build_native_menu(&no_sleep, false, None, false);
-        assert!(!top_level_labels(&no_sleep_tree).contains(&"睡觉".to_owned()));
+        assert!(!top_level_labels(&no_sleep_tree).contains(&crate::i18n::t("pa.menu.sleep")));
 
         // 白名单按配置顺序裁剪；sleep 键同时选睡眠/起来。
         let filtered = build_native_menu(
@@ -1430,7 +1509,14 @@ mod tests {
             Some(&["anim".to_owned(), "sleep".to_owned(), "home".to_owned()]),
             true,
         );
-        assert_eq!(labels(&filtered), ["动作", "睡觉", "回到初始位置"]);
+        assert_eq!(
+            labels_owned(&filtered),
+            [
+                crate::i18n::t("pa.menu.anim"),
+                crate::i18n::t("pa.menu.sleep"),
+                crate::i18n::t("pa.menu.home"),
+            ]
+        );
         // 全部未命中：回退完整默认菜单（保留退出入口）。
         let fallback = build_native_menu(
             &anims,
@@ -1443,17 +1529,44 @@ mod tests {
 
     #[test]
     fn about_text_carries_attribution_url_license_and_no_redistribution() {
+        let text = about_text();
         for needle in [
             "dsh-pet",
             "https://github.com/PC2005-cloud/dsh-pet",
             "MIT",
             "CC BY-NC-SA 4.0",
-            "署名",
-            "非商业",
-            "相同方式共享",
-            "未随本程序分发",
         ] {
-            assert!(ABOUT_TEXT.contains(needle), "missing {needle:?}");
+            assert!(text.contains(needle), "missing {needle:?}");
+        }
+        assert!(text.contains(DSH_PET_VERSION));
+        let expected_zh = crate::i18n::t_args_in(
+            crate::i18n::Locale::ZhCn,
+            "pa.about.attribution",
+            &[
+                ("version", DSH_PET_VERSION),
+                ("url", "https://github.com/PC2005-cloud/dsh-pet"),
+            ],
+        );
+        assert_eq!(text, expected_zh);
+        let english = crate::i18n::t_args_in(
+            crate::i18n::Locale::En,
+            "pa.about.attribution",
+            &[
+                ("version", DSH_PET_VERSION),
+                ("url", "https://github.com/PC2005-cloud/dsh-pet"),
+            ],
+        );
+        for needle in [
+            "dsh-pet",
+            "https://github.com/PC2005-cloud/dsh-pet",
+            "MIT",
+            "CC BY-NC-SA 4.0",
+            "not distributed",
+        ] {
+            assert!(
+                english.contains(needle),
+                "missing {needle:?} in {english:?}"
+            );
         }
     }
 }

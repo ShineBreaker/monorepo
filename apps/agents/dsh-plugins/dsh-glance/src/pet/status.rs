@@ -4,6 +4,7 @@
 //! 纯逻辑不读时钟：`WorkStatusStore` 的时间戳由调用方注入 `now_ms`；事件数据统一用
 //! `serde_json::Value` 宽松读取，缺失或类型不对按上游 JS 语义归一。
 
+use crate::i18n::t_args;
 use serde_json::Value;
 
 /// 任务详情文案长度上限（按 Unicode 码点计，超出截断并追加省略号）。
@@ -200,7 +201,7 @@ pub fn current_task_from_todo(data: &Value) -> Option<String> {
     let count = content.chars().count();
     if count > TASK_TEXT_MAX {
         let prefix: String = content.chars().take(TASK_TEXT_MAX).collect();
-        Some(format!("{prefix}…"))
+        Some(t_args("pb.task.truncated", &[("prefix", prefix.as_str())]))
     } else {
         Some(content.to_owned())
     }
@@ -400,6 +401,7 @@ pub fn to_work_status(raw: &Value) -> Option<WorkStatusSnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{t_args_in, Locale};
     use serde_json::json;
 
     #[test]
@@ -620,7 +622,23 @@ mod tests {
         let make = |text: &str| json!({ "todos": [{ "status": "in_progress", "content": text }] });
         let long = "甲".repeat(TASK_TEXT_MAX + 1);
         let cut = current_task_from_todo(&make(&long)).unwrap();
-        assert_eq!(cut, format!("{}…", "甲".repeat(TASK_TEXT_MAX)));
+        let prefix = "甲".repeat(TASK_TEXT_MAX);
+        assert_eq!(
+            cut,
+            t_args_in(
+                Locale::ZhCn,
+                "pb.task.truncated",
+                &[("prefix", prefix.as_str())]
+            )
+        );
+        assert_eq!(
+            t_args_in(
+                Locale::En,
+                "pb.task.truncated",
+                &[("prefix", prefix.as_str())]
+            ),
+            format!("{prefix}…")
+        );
         assert_eq!(cut.chars().count(), TASK_TEXT_MAX + 1);
         let exact = "乙".repeat(TASK_TEXT_MAX);
         assert_eq!(current_task_from_todo(&make(&exact)), Some(exact));
@@ -628,7 +646,23 @@ mod tests {
         let emoji = "🐟".repeat(TASK_TEXT_MAX + 5);
         let cut = current_task_from_todo(&make(&emoji)).unwrap();
         assert_eq!(cut.chars().count(), TASK_TEXT_MAX + 1);
-        assert_eq!(cut, format!("{}…", "🐟".repeat(TASK_TEXT_MAX)));
+        let prefix = "🐟".repeat(TASK_TEXT_MAX);
+        assert_eq!(
+            cut,
+            t_args_in(
+                Locale::ZhCn,
+                "pb.task.truncated",
+                &[("prefix", prefix.as_str())]
+            )
+        );
+        assert_eq!(
+            t_args_in(
+                Locale::En,
+                "pb.task.truncated",
+                &[("prefix", prefix.as_str())]
+            ),
+            format!("{prefix}…")
+        );
         assert!(!cut.contains('\u{FFFD}'));
     }
 

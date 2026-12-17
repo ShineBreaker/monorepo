@@ -5,6 +5,7 @@
 //! 用户主配置（`${user_root}/main-config.jsonc`，回落 `main-config.json`）。
 
 use super::physics::PhysicsParams;
+use crate::i18n::{active, LocalizedMessage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -310,7 +311,7 @@ pub fn effective_user_file(roots: &PetRoots) -> Option<PathBuf> {
 ///
 /// 上游 dsh-pet 只剥注释、不支持尾逗号；本函数保留 M9.1 已测试的「剥尾逗号」超集行为。
 /// 未闭合块注释与非法 JSON 由调用方判定为解析失败。
-pub fn strip_jsonc(input: &str) -> Result<String, String> {
+pub fn strip_jsonc(input: &str) -> Result<String, LocalizedMessage> {
     let bytes = input.as_bytes();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -352,7 +353,10 @@ pub fn strip_jsonc(input: &str) -> Result<String, String> {
                 index += 1;
             }
             if !closed {
-                return Err(format!("unterminated JSONC block comment at byte {start}"));
+                return Err(
+                    LocalizedMessage::new("pb.config.unterminated_block_comment")
+                        .text("start", start.to_string()),
+                );
             }
             // 块注释保留 \r\n，其余字符换成空格，避免相邻 token 被粘在一起。
             for &comment_byte in &bytes[start..index] {
@@ -416,7 +420,7 @@ fn remove_trailing_commas(input: &str) -> String {
 
 /// 解析 JSONC 文本为一个 JSON 值。
 fn parse_jsonc_text(contents: &str) -> Result<Value, String> {
-    let cleaned = strip_jsonc(contents)?;
+    let cleaned = strip_jsonc(contents).map_err(|reason| reason.render(active()))?;
     serde_json::from_str(&cleaned).map_err(|error| format!("invalid JSONC: {error}"))
 }
 
@@ -1934,6 +1938,30 @@ mod tests {
         assert!(parse_jsonc_text("1/*x*/2").is_err());
         // 尾逗号是本仓库保留的超集行为（上游不支持）
         assert!(parse_jsonc_text("{\"a\": [1,],}").is_ok());
+    }
+
+    #[test]
+    fn strip_jsonc_error_renders_bilingually_and_parse_jsonc_text_keeps_zh_diagnostic() {
+        use crate::i18n::Locale;
+
+        let source = "{ \"a\": 1 /* never closed";
+        let start = source.find("/*").unwrap();
+        let err = strip_jsonc(source).expect_err("unterminated block comment");
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            format!("JSONC 块注释未闭合（起始字节 {start}）")
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            format!("unterminated JSONC block comment at byte {start}")
+        );
+        assert_eq!(
+            parse_jsonc_text(source).expect_err("parse fails"),
+            format!("JSONC 块注释未闭合（起始字节 {start}）")
+        );
+        assert!(parse_jsonc_text("{ not json")
+            .expect_err("invalid JSON fails")
+            .starts_with("invalid JSONC: "));
     }
 
     #[test]

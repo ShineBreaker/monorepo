@@ -2,6 +2,7 @@
 //! `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，无需安装 dsh-pet 插件。
 
 use super::assets;
+use crate::i18n::LocalizedMessage;
 use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -46,12 +47,12 @@ fn asset_relative(name: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn asset_url(base: &Url, relative: &str) -> Result<Url, String> {
+fn asset_url(base: &Url, relative: &str) -> Result<Url, LocalizedMessage> {
     let mut url = base.clone();
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|()| "CDN 基址不是可用于拼路径的 URL".to_owned())?;
+            .map_err(|()| LocalizedMessage::new("pb.download.invalid_cdn_base"))?;
         segments.pop_if_empty();
         segments.push("assets");
         for part in relative.split('/') {
@@ -61,7 +62,7 @@ fn asset_url(base: &Url, relative: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn http_client(index_url: &str) -> Result<reqwest::Client, String> {
+fn http_client(index_url: &str) -> Result<reqwest::Client, LocalizedMessage> {
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(REQUEST_TIMEOUT)
@@ -74,9 +75,9 @@ fn http_client(index_url: &str) -> Result<reqwest::Client, String> {
     if local {
         builder = builder.no_proxy();
     }
-    builder
-        .build()
-        .map_err(|error| format!("无法初始化下载客户端：{error}"))
+    builder.build().map_err(|error| {
+        LocalizedMessage::new("pb.download.client_init").text("error", error.to_string())
+    })
 }
 
 async fn download_file(
@@ -85,38 +86,47 @@ async fn download_file(
     staging: &Path,
     relative: &str,
     expected_size: u64,
-) -> Result<(), String> {
+) -> Result<(), LocalizedMessage> {
     let url = asset_url(base, relative)?;
     let response = client
         .get(url)
         .timeout(REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|error| format!("下载 {relative} 失败：{error}"))?;
+        .map_err(|error| {
+            LocalizedMessage::new("pb.download.file_request")
+                .text("relative", relative)
+                .text("error", error.to_string())
+        })?;
     if !response.status().is_success() {
-        return Err(format!(
-            "下载 {relative} 失败（HTTP {}）",
-            response.status().as_u16()
-        ));
+        return Err(LocalizedMessage::new("pb.download.file_http")
+            .text("relative", relative)
+            .text("status", response.status().as_u16().to_string()));
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| format!("读取 {relative} 失败：{error}"))?;
+    let bytes = response.bytes().await.map_err(|error| {
+        LocalizedMessage::new("pb.download.file_read")
+            .text("relative", relative)
+            .text("error", error.to_string())
+    })?;
     if expected_size > 0 && bytes.len() as u64 != expected_size {
-        return Err(format!(
-            "下载 {relative} 不完整（{}/{} 字节）",
-            bytes.len(),
-            expected_size
-        ));
+        return Err(LocalizedMessage::new("pb.download.file_incomplete")
+            .text("relative", relative)
+            .text("actual", bytes.len().to_string())
+            .text("expected", expected_size.to_string()));
     }
     let destination = staging.join(relative);
     if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|error| {
+            LocalizedMessage::new("pb.download.create_dir")
+                .text("path", parent.display().to_string())
+                .text("error", error.to_string())
+        })?;
     }
-    fs::write(&destination, &bytes)
-        .map_err(|error| format!("无法写入 {}：{error}", destination.display()))?;
+    fs::write(&destination, &bytes).map_err(|error| {
+        LocalizedMessage::new("pb.download.write_file")
+            .text("path", destination.display().to_string())
+            .text("error", error.to_string())
+    })?;
     Ok(())
 }
 
@@ -125,21 +135,28 @@ async fn download_async(
     cdn_base: &str,
     target: &Path,
     progress: &(dyn Fn(usize, usize) + Send + Sync),
-) -> Result<usize, String> {
+) -> Result<usize, LocalizedMessage> {
     let client = http_client(index_url)?;
     let index_bytes = client
         .get(index_url)
         .timeout(REQUEST_TIMEOUT)
         .send()
         .await
-        .map_err(|error| format!("获取素材列表失败：{error}"))?
+        .map_err(|error| {
+            LocalizedMessage::new("pb.download.fetch_index").text("error", error.to_string())
+        })?
         .error_for_status()
-        .map_err(|error| format!("获取素材列表失败：{error}"))?
+        .map_err(|error| {
+            LocalizedMessage::new("pb.download.fetch_index").text("error", error.to_string())
+        })?
         .bytes()
         .await
-        .map_err(|error| format!("读取素材列表失败：{error}"))?;
-    let index: FlatIndex = serde_json::from_slice(&index_bytes)
-        .map_err(|error| format!("素材列表不是有效 JSON：{error}"))?;
+        .map_err(|error| {
+            LocalizedMessage::new("pb.download.read_index").text("error", error.to_string())
+        })?;
+    let index: FlatIndex = serde_json::from_slice(&index_bytes).map_err(|error| {
+        LocalizedMessage::new("pb.download.index_json").text("error", error.to_string())
+    })?;
 
     let mut files = BTreeMap::new();
     for file in index.files {
@@ -152,37 +169,45 @@ async fn download_async(
         files.insert(relative, file.size.unwrap_or(0));
     }
     if !files.contains_key("config.jsonc") {
-        return Err("素材列表里没有 config.jsonc".to_owned());
+        return Err(LocalizedMessage::new("pb.download.missing_config"));
     }
     let entries: Vec<(String, u64)> = files.into_iter().collect();
     let total = entries.len();
     if total == 0 {
-        return Err("素材列表为空".to_owned());
+        return Err(LocalizedMessage::new("pb.download.empty_index"));
     }
 
     let parent = target
         .parent()
-        .ok_or_else(|| "素材目录没有父目录".to_owned())?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("无法创建 {}：{error}", parent.display()))?;
+        .ok_or_else(|| LocalizedMessage::new("pb.download.no_parent"))?;
+    fs::create_dir_all(parent).map_err(|error| {
+        LocalizedMessage::new("pb.download.create_dir")
+            .text("path", parent.display().to_string())
+            .text("error", error.to_string())
+    })?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let suffix = format!("{}-{nanos}", std::process::id());
     let staging = parent.join(format!(".pet-assets.tmp-{suffix}"));
     let backup = parent.join(format!(".pet-assets.old-{suffix}"));
-    let base = Url::parse(cdn_base).map_err(|error| format!("CDN 基址无效：{error}"))?;
+    let base = Url::parse(cdn_base).map_err(|error| {
+        LocalizedMessage::new("pb.download.invalid_cdn_url").text("error", error.to_string())
+    })?;
 
     let staged = async {
-        fs::create_dir_all(&staging)
-            .map_err(|error| format!("无法创建临时目录 {}：{error}", staging.display()))?;
+        fs::create_dir_all(&staging).map_err(|error| {
+            LocalizedMessage::new("pb.download.create_staging")
+                .text("path", staging.display().to_string())
+                .text("error", error.to_string())
+        })?;
         let mut downloads = stream::iter(entries.into_iter().map(|(relative, size)| {
             let client = client.clone();
             let base = base.clone();
             let staging = staging.clone();
             async move {
                 download_file(&client, &base, &staging, &relative, size).await?;
-                Ok::<(), String>(())
+                Ok::<(), LocalizedMessage>(())
             }
         }))
         .buffer_unordered(CONCURRENCY);
@@ -192,8 +217,10 @@ async fn download_async(
             done += 1;
             progress(done, total);
         }
-        assets::load_assets(&staging).map_err(|reason| format!("下载的素材校验失败：{reason}"))?;
-        Ok::<(), String>(())
+        assets::load_assets(&staging).map_err(|reason| {
+            LocalizedMessage::new("pb.download.verify_failed").message("reason", reason)
+        })?;
+        Ok::<(), LocalizedMessage>(())
     }
     .await;
     if let Err(error) = staged {
@@ -205,7 +232,9 @@ async fn download_async(
     if had_old {
         fs::rename(target, &backup).map_err(|error| {
             let _ = fs::remove_dir_all(&staging);
-            format!("无法替换旧素材 {}：{error}", target.display())
+            LocalizedMessage::new("pb.download.replace_old")
+                .text("path", target.display().to_string())
+                .text("error", error.to_string())
         })?;
     }
     if let Err(error) = fs::rename(&staging, target) {
@@ -213,7 +242,9 @@ async fn download_async(
             let _ = fs::rename(&backup, target);
         }
         let _ = fs::remove_dir_all(&staging);
-        return Err(format!("无法启用新素材 {}：{error}", target.display()));
+        return Err(LocalizedMessage::new("pb.download.enable_new")
+            .text("path", target.display().to_string())
+            .text("error", error.to_string()));
     }
     if had_old {
         let _ = fs::remove_dir_all(&backup);
@@ -225,11 +256,13 @@ async fn download_async(
 pub fn download_blocking(
     target: &Path,
     progress: impl Fn(usize, usize) + Send + Sync,
-) -> Result<usize, String> {
+) -> Result<usize, LocalizedMessage> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("无法启动下载运行时：{error}"))?;
+        .map_err(|error| {
+            LocalizedMessage::new("pb.download.runtime_init").text("error", error.to_string())
+        })?;
     runtime.block_on(download_async(INDEX_URL, CDN_BASE, target, &progress))
 }
 
@@ -381,5 +414,97 @@ mod tests {
             .collect();
         assert_eq!(parent_names, vec!["pet-assets".to_owned()]);
         assert_eq!(requests.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn asset_url_errors_render_in_both_locales() {
+        use crate::i18n::Locale;
+
+        let base = Url::parse("mailto:dsh-glance@example.com").unwrap();
+        let err = asset_url(&base, "config.jsonc").expect_err("cannot build path on non-base URL");
+        assert_eq!(err.render(Locale::ZhCn), "CDN 基址不是可用于拼路径的 URL");
+        assert_eq!(
+            err.render(Locale::En),
+            "CDN base is not a URL that can be used to build paths"
+        );
+    }
+
+    #[test]
+    fn download_verify_failure_nests_asset_and_jsonc_errors_bilingually() {
+        use crate::i18n::Locale;
+
+        let scratch = Scratch::new();
+        let target = scratch.0.join("data/dsh-glance/pet-assets");
+        let config = r#"{"animations":{"idle":["idle1"]}} /*"#;
+        let start = config.find("/*").expect("unterminated comment marker");
+        let index = format!(
+            r#"{{"files":[{{"name":"/assets/config.jsonc","size":{}}}]}}"#,
+            config.len()
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+        let address = listener.local_addr().unwrap();
+        let server_index = Arc::new(index);
+        let server_config = Arc::new(config.to_owned());
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept request");
+                let mut buffer = [0u8; 4096];
+                let read = stream.read(&mut buffer).expect("read request");
+                let head = String::from_utf8_lossy(&buffer[..read]);
+                let target_line = head
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let body: &str = if target_line.ends_with("/flat") {
+                    server_index.as_str()
+                } else {
+                    server_config.as_str()
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).expect("write head");
+                stream.write_all(body.as_bytes()).expect("write body");
+            }
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let err = runtime
+            .block_on(download_async(
+                &format!("http://{address}/flat"),
+                &format!("http://{address}/cdn/"),
+                &target,
+                &|_, _| {},
+            ))
+            .expect_err("invalid config.jsonc fails validation");
+        server.join().expect("mock server joined");
+        let zh = err.render(Locale::ZhCn);
+        assert!(zh.starts_with("下载的素材校验失败："), "{zh}");
+        assert!(
+            zh.ends_with(&format!(
+                "config.jsonc：无效的 JSONC：JSONC 块注释未闭合（起始字节 {start}）"
+            )),
+            "{zh}"
+        );
+        let en = err.render(Locale::En);
+        assert!(
+            en.starts_with("downloaded assets failed validation: "),
+            "{en}"
+        );
+        assert!(
+            en.ends_with(&format!(
+                "config.jsonc: invalid JSONC: unterminated JSONC block comment at byte {start}"
+            )),
+            "{en}"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 }

@@ -9,6 +9,7 @@
 
 pub use super::config::strip_jsonc;
 use super::config::{is_valid_pet_id, PetRoots};
+use crate::i18n::{active, LocalizedMessage};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -60,6 +61,7 @@ pub fn locate_with_managed(
                 Some(assets)
             }
             Err(reason) => {
+                let reason = reason.render(active());
                 log::info!(
                     "pet: configured assets_dir {:?} is unusable: {reason}",
                     assets_dir
@@ -76,7 +78,7 @@ pub fn locate_with_managed(
                 log::info!("pet: downloaded assets found at {}", assets.root.display());
                 return Some(assets);
             }
-            Err(reason) => managed_reason = Some(format!("{}: {reason}", root.display())),
+            Err(reason) => managed_reason = Some((root.to_path_buf(), reason)),
         }
     }
 
@@ -109,30 +111,43 @@ pub fn locate_with_managed(
                 log::info!("pet: assets found at {}", assets.root.display());
                 return Some(assets);
             }
-            Err(reason) => reasons.push(format!("{}: {reason}", candidate.display())),
+            Err(reason) => reasons.push((candidate, reason)),
         }
     }
+    let rendered = reasons
+        .iter()
+        .map(|(root, reason)| format!("{}: {}", root.display(), reason.render(active())))
+        .collect::<Vec<_>>()
+        .join("; ");
     log::info!(
         "pet: no usable dsh-pet assets found; keeping the floating badge ({})",
-        reasons.join("; ")
+        rendered
     );
     None
 }
 
 /// 读取并校验一个素材目录：必须有合法的 `config.jsonc`（非空 idle 列表）和对应的 WebM 文件。
-pub(crate) fn load_assets(root: &Path) -> Result<PetAssets, String> {
+pub(crate) fn load_assets(root: &Path) -> Result<PetAssets, LocalizedMessage> {
     let manifest_path = root.join("config.jsonc");
-    let contents = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
-    let idle =
-        parse_idle(&contents).map_err(|reason| format!("{}: {reason}", manifest_path.display()))?;
+    let contents = fs::read_to_string(&manifest_path).map_err(|error| {
+        LocalizedMessage::new("pb.assets.read_manifest")
+            .text("path", manifest_path.display().to_string())
+            .text("error", error.to_string())
+    })?;
+    let idle = parse_idle(&contents).map_err(|reason| {
+        LocalizedMessage::new("pb.assets.manifest_invalid")
+            .text("path", manifest_path.display().to_string())
+            .message("reason", reason)
+    })?;
     let webm = root.join("webm");
     if !webm.is_dir() {
-        return Err(format!("{} is not a directory", webm.display()));
+        return Err(LocalizedMessage::new("pb.assets.webm_not_directory")
+            .text("path", webm.display().to_string()));
     }
     let first = webm.join(format!("{}.webm", idle[0]));
     if !first.is_file() {
-        return Err(format!("idle animation {} is missing", first.display()));
+        return Err(LocalizedMessage::new("pb.assets.idle_missing")
+            .text("path", first.display().to_string()));
     }
     Ok(PetAssets {
         root: root.to_path_buf(),
@@ -142,25 +157,28 @@ pub(crate) fn load_assets(root: &Path) -> Result<PetAssets, String> {
 }
 
 /// 从 `config.jsonc` 文本里取出 `animations.idle`（非空字符串数组）。
-pub fn parse_idle(contents: &str) -> Result<Vec<String>, String> {
-    let cleaned = strip_jsonc(contents).map_err(|reason| format!("invalid JSONC: {reason}"))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&cleaned).map_err(|error| format!("invalid JSONC: {error}"))?;
+pub fn parse_idle(contents: &str) -> Result<Vec<String>, LocalizedMessage> {
+    let cleaned = strip_jsonc(contents).map_err(|reason| {
+        LocalizedMessage::new("pb.assets.invalid_jsonc").message("reason", reason)
+    })?;
+    let value: serde_json::Value = serde_json::from_str(&cleaned).map_err(|error| {
+        LocalizedMessage::new("pb.assets.invalid_jsonc").text("reason", error.to_string())
+    })?;
     let idle = value
         .get("animations")
         .and_then(|animations| animations.get("idle"))
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| "missing animations.idle array".to_owned())?;
+        .ok_or_else(|| LocalizedMessage::new("pb.assets.missing_idle_array"))?;
     let mut names = Vec::with_capacity(idle.len());
     for item in idle {
         let name = item
             .as_str()
             .filter(|name| !name.is_empty())
-            .ok_or_else(|| "animations.idle must contain non-empty strings".to_owned())?;
+            .ok_or_else(|| LocalizedMessage::new("pb.assets.idle_non_empty"))?;
         names.push(name.to_owned());
     }
     if names.is_empty() {
-        return Err("animations.idle is empty".to_owned());
+        return Err(LocalizedMessage::new("pb.assets.idle_empty"));
     }
     Ok(names)
 }
@@ -326,6 +344,103 @@ mod tests {
         assert!(parse_idle(r#"{"animations":{"idle":[1]}}"#).is_err());
         assert!(parse_idle(r#"{"animations":{"idle":[""]}}"#).is_err());
         assert!(parse_idle("{ not json").is_err());
+    }
+
+    #[test]
+    fn asset_errors_render_bilingually_with_nested_jsonc_chain() {
+        use crate::i18n::Locale;
+
+        let err = parse_idle("/*").unwrap_err();
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            "无效的 JSONC：JSONC 块注释未闭合（起始字节 0）"
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            "invalid JSONC: unterminated JSONC block comment at byte 0"
+        );
+        let err = parse_idle("{}").unwrap_err();
+        assert_eq!(err.render(Locale::ZhCn), "缺少 animations.idle 数组");
+        assert_eq!(err.render(Locale::En), "missing animations.idle array");
+        let err = parse_idle(r#"{"animations":{"idle":[1]}}"#).unwrap_err();
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            "animations.idle 必须是非空字符串数组"
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            "animations.idle must contain non-empty strings"
+        );
+        let err = parse_idle(r#"{"animations":{"idle":[]}}"#).unwrap_err();
+        assert_eq!(err.render(Locale::ZhCn), "animations.idle 为空");
+        assert_eq!(err.render(Locale::En), "animations.idle is empty");
+        let err = parse_idle("{ not json").unwrap_err();
+        assert!(err.render(Locale::ZhCn).starts_with("无效的 JSONC："));
+        assert!(err.render(Locale::En).starts_with("invalid JSONC: "));
+
+        let root = temp_dir();
+        fs::write(root.join("config.jsonc"), "/*").expect("write broken config");
+        let manifest = root.join("config.jsonc");
+        let err = super::load_assets(&root).expect_err("nested jsonc failure");
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            format!(
+                "{}：无效的 JSONC：JSONC 块注释未闭合（起始字节 0）",
+                manifest.display()
+            )
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            format!(
+                "{}: invalid JSONC: unterminated JSONC block comment at byte 0",
+                manifest.display()
+            )
+        );
+
+        let missing_dir = temp_dir();
+        let manifest = missing_dir.join("config.jsonc");
+        let err = super::load_assets(&missing_dir).expect_err("missing manifest");
+        let zh = err.render(Locale::ZhCn);
+        assert!(
+            zh.starts_with(&format!("无法读取 {}：", manifest.display())),
+            "{zh}"
+        );
+        let en = err.render(Locale::En);
+        assert!(
+            en.starts_with(&format!("cannot read {}: ", manifest.display())),
+            "{en}"
+        );
+
+        let missing_file = temp_dir();
+        write_assets(&missing_file, &["idle1"], false);
+        let first = missing_file.join("webm/idle1.webm");
+        let err = super::load_assets(&missing_file).expect_err("missing webm file");
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            format!("缺少待机动画 {}", first.display())
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            format!("idle animation {} is missing", first.display())
+        );
+
+        let empty_dir = temp_dir();
+        write_assets(&empty_dir, &["idle1"], true);
+        fs::remove_dir_all(empty_dir.join("webm")).expect("remove webm dir");
+        fs::write(empty_dir.join("webm"), b"not a dir").expect("replace webm with file");
+        let err = super::load_assets(&empty_dir).expect_err("webm is not a directory");
+        assert_eq!(
+            err.render(Locale::ZhCn),
+            format!("{} 不是目录", empty_dir.join("webm").display())
+        );
+        assert_eq!(
+            err.render(Locale::En),
+            format!("{} is not a directory", empty_dir.join("webm").display())
+        );
+        fs::remove_dir_all(&root).expect("remove temporary directory");
+        fs::remove_dir_all(&missing_dir).expect("remove temporary directory");
+        fs::remove_dir_all(&missing_file).expect("remove temporary directory");
+        fs::remove_dir_all(&empty_dir).expect("remove temporary directory");
     }
 
     #[test]

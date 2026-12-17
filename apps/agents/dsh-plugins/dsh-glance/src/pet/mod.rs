@@ -40,6 +40,7 @@ use self::walk::{WalkCommit, WalkCtx, WalkDriver};
 use self::watch::{ActivityProbe, NoActivityProbe, WatchInput, WatchOutput, WorkStatusMachine};
 use crate::config::Config;
 use crate::dsh_client::{BridgeEvent, BridgeStatus, FallbackUpdate, SessionEvent, WorkStreamMsg};
+use crate::i18n;
 use crate::widget::Actions;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -432,7 +433,8 @@ impl PetInstance {
             rng_seed,
         } = initial;
         let window = gtk4::Window::new();
-        window.set_title(Some("dsh-glance pet"));
+        let window_title = i18n::t("pa.pet.window_title");
+        window.set_title(Some(&window_title));
         window.set_default_size(
             layout.window_size.0.round() as i32,
             layout.window_size.1.round() as i32,
@@ -1807,11 +1809,13 @@ impl PetInstance {
     }
 
     fn show_about(&self) {
-        log::info!("pet[{}]: about: {}", self.config.id, menu::ABOUT_TEXT);
-        *self.last_about.borrow_mut() = Some(menu::ABOUT_TEXT.to_owned());
+        let text = menu::about_text();
+        let title = i18n::t("pa.about.title");
+        log::info!("pet[{}]: about: {}", self.config.id, text);
+        *self.last_about.borrow_mut() = Some(text.clone());
         let dialog = gtk4::AlertDialog::builder()
-            .message("关于 dsh-pet")
-            .detail(menu::ABOUT_TEXT)
+            .message(title.as_str())
+            .detail(text.as_str())
             .modal(true)
             .build();
         dialog.show(Some(&self.window));
@@ -2806,7 +2810,10 @@ impl PetWorld {
             BridgeEvent::Status(_) => {}
             BridgeEvent::Session(session) => self.on_session_event(session),
             BridgeEvent::PromptSubmitted { .. } => self.on_prompt_submitted(),
-            BridgeEvent::PromptFailed { message } => self.on_prompt_failed(message),
+            BridgeEvent::PromptFailed { error } => {
+                let reason = error.render(i18n::active());
+                self.on_prompt_failed(&reason);
+            }
             BridgeEvent::Work(msg) => self.on_work_msg(msg),
         }
     }
@@ -5430,15 +5437,15 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "打开主窗口",
-                "快捷输入",
-                "立即重连",
-                "动作",
-                "睡觉",
-                "回到初始位置",
-                "重载配置",
-                "关于",
-                "退出"
+                crate::i18n::t("pa.menu.open_main"),
+                crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.anim"),
+                crate::i18n::t("pa.menu.sleep"),
+                crate::i18n::t("pa.menu.home"),
+                crate::i18n::t("pa.menu.reload"),
+                crate::i18n::t("pa.menu.about"),
+                crate::i18n::t("pa.menu.quit"),
             ]
         );
         let turn_leaf = find_menu_leaf(&tree, "东张西望").expect("turn leaf in anim tree");
@@ -5451,13 +5458,41 @@ mod tests {
         pump(Duration::from_millis(300));
 
         // ② 关于：记录署名与许可文本。
-        let about_leaf = find_menu_leaf(&tree, "关于").expect("about leaf");
+        let about_leaf =
+            find_menu_leaf(&tree, &crate::i18n::t("pa.menu.about")).expect("about leaf");
         assert!(world.run_menu_leaf("main", &about_leaf));
         let about = world.snapshot(Instant::now(), "main").unwrap();
         let about_text = about.last_about.expect("about text recorded");
-        assert!(about_text.contains("https://github.com/PC2005-cloud/dsh-pet"));
-        assert!(about_text.contains("CC BY-NC-SA 4.0"));
-        assert!(about_text.contains("未随本程序分发"));
+        let expected_args = [
+            ("version", crate::pet::download::DSH_PET_VERSION),
+            ("url", "https://github.com/PC2005-cloud/dsh-pet"),
+        ];
+        assert_eq!(about_text, crate::pet::menu::about_text());
+        assert_eq!(
+            about_text,
+            crate::i18n::t_args_in(
+                crate::i18n::Locale::ZhCn,
+                "pa.about.attribution",
+                &expected_args,
+            )
+        );
+        let english_about = crate::i18n::t_args_in(
+            crate::i18n::Locale::En,
+            "pa.about.attribution",
+            &expected_args,
+        );
+        for needle in [
+            "dsh-pet",
+            "https://github.com/PC2005-cloud/dsh-pet",
+            "MIT",
+            "CC BY-NC-SA 4.0",
+            "not distributed",
+        ] {
+            assert!(
+                english_about.contains(needle),
+                "missing {needle:?} in {english_about:?}"
+            );
+        }
 
         // ②b 回到初始位置：先拖动留下位置记录，再 home 清掉并回角落锚点。
         let before_move = world.snapshot(Instant::now(), "main").unwrap();
@@ -5487,7 +5522,7 @@ mod tests {
             toml::from_str(&std::fs::read_to_string(&config_path).expect("read config"))
                 .expect("parse config");
         assert!(document["pet"]["positions"]["main"]["x"].is_integer());
-        let home_leaf = find_menu_leaf(&tree, "回到初始位置").expect("home leaf");
+        let home_leaf = find_menu_leaf(&tree, &crate::i18n::t("pa.menu.home")).expect("home leaf");
         assert!(world.run_menu_leaf("main", &home_leaf));
         let home = world.snapshot(Instant::now(), "main").unwrap();
         let expected_home = super::anchor_body(
@@ -5508,7 +5543,8 @@ mod tests {
         assert_eq!(document["pet"]["enabled"].as_bool(), Some(true));
 
         // ③ 睡觉 / 起来与睡眠菜单闸门。
-        let sleep_leaf = find_menu_leaf(&tree, "睡觉").expect("sleep leaf");
+        let sleep_leaf =
+            find_menu_leaf(&tree, &crate::i18n::t("pa.menu.sleep")).expect("sleep leaf");
         assert!(world.run_menu_leaf("main", &sleep_leaf));
         let sleeping = world.snapshot(Instant::now(), "main").unwrap();
         assert_eq!(sleeping.sleep_phase, Some(super::sleep::SleepPhase::Start));
@@ -5529,7 +5565,8 @@ mod tests {
         assert_eq!(looped.anim, "睡觉-循环");
         let sleeping_tree = world.menu_tree_for("main").unwrap();
         assert!(
-            crate::pet::menu::top_level_labels(&sleeping_tree).contains(&"起来".to_owned()),
+            crate::pet::menu::top_level_labels(&sleeping_tree)
+                .contains(&crate::i18n::t("pa.menu.wake")),
             "sleeping menu should show wake"
         );
         // 睡着时点播动画：被拒并弹拒绝台词，不改动画。
@@ -5547,7 +5584,8 @@ mod tests {
         );
         assert_eq!(refused.bubble_slot, super::bubble::BubbleSlot::Whisper);
         assert_eq!(refused.bubble_text, refused.whisper);
-        let wake_leaf = find_menu_leaf(&sleeping_tree, "起来").expect("wake leaf");
+        let wake_leaf =
+            find_menu_leaf(&sleeping_tree, &crate::i18n::t("pa.menu.wake")).expect("wake leaf");
         assert!(world.run_menu_leaf("main", &wake_leaf));
         let waking = world.snapshot(Instant::now(), "main").unwrap();
         assert_eq!(waking.sleep_phase, Some(super::sleep::SleepPhase::End));
