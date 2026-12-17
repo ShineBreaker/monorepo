@@ -142,15 +142,24 @@ type Result struct {
 	LogPath string
 }
 
+// Default deploy flags: a flag group left empty in the settings uses
+// these, both when the settings file loads and when a deploy plan is
+// built. --no-kexec is machine specific and never a default.
+const (
+	DefaultSystemFlags = "--allow-downgrades --fallback"
+	DefaultBuildFlags  = "--fallback"
+	DefaultHomeFlags   = "--allow-downgrades --fallback"
+)
+
 // Settings are the user's preferences, kept in ~/.config/guix-center.
 type Settings struct {
 	RepoPath          string
 	Elevation         string // "auto", "polkit", "password"
 	LandingWithoutAsk bool
 	KeepGenerations   int
-	SystemFlags       string
-	BuildFlags        string // of the system build step, e.g. --fallback
-	HomeFlags         string // of the home reconfigure step, e.g. --allow-downgrades --fallback
+	SystemFlags       string // empty means DefaultSystemFlags
+	BuildFlags        string // of the system build step; empty means DefaultBuildFlags
+	HomeFlags         string // of the home reconfigure step; empty means DefaultHomeFlags
 	PostActions       [][]string
 	Language          string
 	Appearance        string // "system", "light", "dark"

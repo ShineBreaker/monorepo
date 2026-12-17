@@ -234,7 +234,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。当仓库配置通过 `guix-home-service-type` 内嵌 Home 且未声明独立 `HomeEntry` 时，模型标记 `EmbeddedHome` 为真，部署管线自动跳过独立 `Home` 步骤以免重复激活；`deploy.Plan` 同时透传清单或自动发现的仓库内 `-L` 模块根目录。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
 
-频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，构建、预演与应用均通过 `guix time-machine -C channel.lock --` 执行。后置动作使用计划给出的完整命令。额外参数（如 `--allow-downgrades --fallback --no-kexec`）、保留世代数（默认 20）、后置动作（如 `guix locate --update`）是说明书里的管线设置；没有说明书用安全默认值。
+频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，构建、预演与应用均通过 `guix time-machine -C channel.lock --` 执行。后置动作使用计划给出的完整命令。三组额外参数来自设置：重建系统与重建 Home 默认 `--allow-downgrades --fallback`，预构建默认 `--fallback`；设置里留空的组在加载与构造计划时都回落到这个值，空串因此表示默认、不能用来显式清空一组旗标，`--no-kexec` 这类本机专属旗标由用户自行追加。保留世代数（默认 20）、后置动作（如 `guix locate --update`）同样是设置项。
 
 
 联网失败自动重试：命令输出带网络故障印记（下载失败、连接重置、DNS/TLS 错误等，`guixstate.IsNetworkFailure`）的失败才消耗重试预算，编译错误这类确定性失败一次即终。次数由设置项「网络重试次数」控制（默认 5，0 不重试），部署、频道更新与在线目录共用同一条预算；在线目录另对 5xx/429 重试。退避指数增长，作业面板写明每次重试。
@@ -340,7 +340,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 **并行频道解析**：多选频道（`update -c` 可重复，GUI 勾选多个）或不选频道的全量更新（`update --guix`、GUI「更新频道」无勾选）都走同一条路径：先用一个 worker 求值 channels 文件枚举浮动频道（`%default-channels` 的隐式 guix 也会列出，固定 commit 的频道跳过）；枚举失败（不可求值的 channels 文件）回退原串行路径。随后每个频道由一个独立的 `guix repl` worker 并行执行 `(guix channels)` 的 `latest-channel-instances`（认证、预取、写入 Guix 仓库缓存），worker 输出 `name commit`；全部成功后把选中的浮动频道钉进合成的临时 channels 文件（多选时其余频道钉在部署基线；隐式 guix 用 `(inherit (car %default-channels))` 加 commit 钉住），再执行一次 `guix pull` 或 `time-machine --channels=… -- describe`。任一频道解析失败即中止，不写锁；并行只做网络解析与预取，Guix 构建与 profile 对齐仍单次执行。
 
-命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
+命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags，留空的组回落默认值），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
 
 ## 12. 架构
 

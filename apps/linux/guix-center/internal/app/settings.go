@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/shinebreaker/guix-center/internal/atomicfile"
 	"github.com/shinebreaker/guix-center/internal/priv"
@@ -24,7 +25,36 @@ func settingsPath() string {
 }
 
 func defaultSettings() Settings {
-	return Settings{Elevation: string(priv.Auto), KeepGenerations: 20, Language: "zh-CN", NetworkRetries: 5}
+	return Settings{
+		Elevation:       string(priv.Auto),
+		KeepGenerations: 20,
+		SystemFlags:     DefaultSystemFlags,
+		BuildFlags:      DefaultBuildFlags,
+		HomeFlags:       DefaultHomeFlags,
+		Language:        "zh-CN",
+		NetworkRetries:  5,
+	}
+}
+
+// withDefaults turns an empty or whitespace-only flag group into its
+// default. The settings file may carry "" or blanks for a group, and an
+// App built before any settings loaded has them all empty; callers get the
+// effective values either way, and a non-empty value stays as written
+// (leading and trailing whitespace included).
+func (s Settings) withDefaults() Settings {
+	if s.Elevation == "" {
+		s.Elevation = string(priv.Auto)
+	}
+	if strings.TrimSpace(s.SystemFlags) == "" {
+		s.SystemFlags = DefaultSystemFlags
+	}
+	if strings.TrimSpace(s.BuildFlags) == "" {
+		s.BuildFlags = DefaultBuildFlags
+	}
+	if strings.TrimSpace(s.HomeFlags) == "" {
+		s.HomeFlags = DefaultHomeFlags
+	}
+	return s
 }
 
 func (a *App) loadSettings() {
@@ -34,10 +64,7 @@ func (a *App) loadSettings() {
 	}
 	s := defaultSettings()
 	if err := json.Unmarshal(data, &s); err == nil {
-		if s.Elevation == "" {
-			s.Elevation = string(priv.Auto)
-		}
-		a.settings = s
+		a.settings = s.withDefaults()
 	}
 }
 

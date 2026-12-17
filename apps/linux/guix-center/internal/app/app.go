@@ -1042,10 +1042,12 @@ func (a *App) Pending() deploy.Pending {
 	return a.pending
 }
 
-// Plan is the pipeline plan for the repository and the settings.
+// Plan is the pipeline plan for the repository and the settings. Flag
+// groups the settings leave empty fall back to the defaults, so a
+// deploy never loses the flags its step requires.
 func (a *App) Plan() deploy.Plan {
 	a.mu.Lock()
-	repo, model, s := a.repo, a.model, a.settings.clone()
+	repo, model, s := a.repo, a.model, a.settings.clone().withDefaults()
 	a.mu.Unlock()
 	plan := deploy.Plan{
 		Guix:            guixstate.GuixPath(),
