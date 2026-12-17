@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config just \
+            libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
+            libgdk-pixbuf-2.0-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            wayland-protocols libwayland-dev libwayland-bin
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run code verification gates
+        run: just code-verify
+
+      - name: Run plugin tests and i18n self-test
+        run: just test-plugin
+
+      - name: Check version metadata consistency
+        run: node scripts/release.mjs check
