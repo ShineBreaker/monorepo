@@ -645,6 +645,11 @@ impl DshClient {
 
         if matches!(mode, WorkMode::Observe) {
             for session in &self.snapshot {
+                // 只为此刻在跑的会话开 observe 流：历史会话不会产生工作事件，
+                // 全量订阅会让 DSH 为每条会话事件遍历上千个监听器。
+                if !session.running {
+                    continue;
+                }
                 if !open_observe(
                     &session.session_id,
                     &mut routes,
@@ -708,6 +713,26 @@ impl DshClient {
                                 for event in tracker.ingest(&events_frame) {
                                     let event = self.with_fresh_title(event).await;
                                     let session_id = event.session_id().to_owned();
+                                    if matches!(mode, WorkMode::Observe)
+                                        && work.is_some()
+                                        && matches!(
+                                            &event,
+                                            SessionEvent::Working { .. }
+                                                | SessionEvent::NeedsInput { .. }
+                                                | SessionEvent::Error { .. }
+                                        )
+                                        && !open_observe(
+                                            &session_id,
+                                            &mut routes,
+                                            &mut observed,
+                                            &mut pending_ready,
+                                            &commands,
+                                            observe_ready_timeout,
+                                        )
+                                        .await
+                                    {
+                                        return Err(ConnectError::Disconnected);
+                                    }
                                     let update = if matches!(mode, WorkMode::Fallback)
                                         && work.is_some()
                                     {
@@ -3218,12 +3243,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn observe_error_switches_to_fallback_once_and_emits_fallback_updates() {
+    async fn subscribe_with_work_observes_only_running_snapshot_sessions_and_opens_on_demand() {
         let mock = spawn_mock().await;
         mock.set_sessions(vec![
-            json!({ "sessionId": "session-a", "running": false, "origin": "subagent" }),
-            json!({ "sessionId": "session-b", "running": false }),
+            json!({ "sessionId": "session-running", "running": true }),
+            json!({ "sessionId": "session-idle", "running": false }),
         ]);
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let client = connect_to(&mock, dir.paths()).await.unwrap();
+        let (events_tx, events_rx) = async_channel::unbounded();
+        let (work_tx, _work_rx) = async_channel::unbounded();
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe_with_work(&events_tx, Some(&work_tx)).await }
+        });
+
+        assert_eq!(
+            next_event(&events_rx).await,
+            Some(SessionEvent::Working {
+                session_id: "session-running".into(),
+                title: None,
+            })
+        );
+        let running_observe = mock.wait_for_observe("session-running").await;
+        assert_eq!(mock.observe_opens().len(), 1);
+        assert_eq!(
+            mock.observe_opens()[0].payload,
+            observe_open_args("session-running")
+        );
+
+        // 快照里没在跑的会话开始运行：先收到 Working 事件，再按需补开 observe 流。
+        mock.push(
+            json!({ "type": "emit", "event": "api-session/status", "args": ["session-idle", true] }),
+        );
+        assert_eq!(
+            next_event(&events_rx).await,
+            Some(SessionEvent::Working {
+                session_id: "session-idle".into(),
+                title: None,
+            })
+        );
+        let idle_observe = mock.wait_for_observe("session-idle").await;
+        assert_eq!(mock.observe_opens().len(), 2);
+        assert_eq!(
+            mock.observe_opens()[1].payload,
+            observe_open_args("session-idle")
+        );
+        assert_ne!(running_observe, idle_observe);
+
+        drop(events_rx);
+        mock.push(json!({ "type": "emit", "event": "api-session/status", "args": ["session-idle", false] }));
+        let _ = task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn observe_error_switches_to_fallback_once_and_emits_fallback_updates() {
+        let mock = spawn_mock().await;
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let client = connect_to(&mock, dir.paths()).await.unwrap();
@@ -3233,6 +3310,16 @@ mod tests {
             let client = client.clone();
             async move { client.subscribe_with_work(&events_tx, Some(&work_tx)).await }
         });
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-a", "running": false, "origin": "subagent" }]
+        }));
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-b", "running": false }]
+        }));
         let observe_a = mock.wait_for_observe("session-a").await;
         let observe_b = mock.wait_for_observe("session-b").await;
         assert_ne!(observe_a, observe_b);
@@ -3396,9 +3483,7 @@ mod tests {
     #[tokio::test]
     async fn observe_first_frame_other_than_ready_falls_back() {
         let mock = spawn_mock().await;
-        mock.set_sessions(vec![
-            json!({ "sessionId": "session-bad", "running": false }),
-        ]);
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let client = connect_to(&mock, dir.paths()).await.unwrap();
@@ -3408,6 +3493,11 @@ mod tests {
             let client = client.clone();
             async move { client.subscribe_with_work(&events_tx, Some(&work_tx)).await }
         });
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-bad", "running": false }]
+        }));
         let observe = mock.wait_for_observe("session-bad").await;
         mock.push_stream(
             &observe,
@@ -3455,9 +3545,7 @@ mod tests {
     #[tokio::test]
     async fn observe_unreadable_first_frame_falls_back() {
         let mock = spawn_mock().await;
-        mock.set_sessions(vec![
-            json!({ "sessionId": "session-bad", "running": false }),
-        ]);
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let client = connect_to(&mock, dir.paths()).await.unwrap();
@@ -3467,6 +3555,11 @@ mod tests {
             let client = client.clone();
             async move { client.subscribe_with_work(&events_tx, Some(&work_tx)).await }
         });
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-bad", "running": false }]
+        }));
         let observe = mock.wait_for_observe("session-bad").await;
         mock.push_stream(&observe, json!(["not", "a", "frame"]));
         assert!(matches!(
@@ -3485,9 +3578,7 @@ mod tests {
     #[tokio::test]
     async fn observe_ready_timeout_falls_back() {
         let mock = spawn_mock().await;
-        mock.set_sessions(vec![
-            json!({ "sessionId": "session-slow", "running": false }),
-        ]);
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let client = connect_to(&mock, dir.paths()).await.unwrap();
@@ -3505,6 +3596,11 @@ mod tests {
                     .await
             }
         });
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-slow", "running": false }]
+        }));
         let observe = mock.wait_for_observe("session-slow").await;
         assert!(matches!(
             next_work(&work_rx).await,
@@ -3521,11 +3617,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn observe_end_emits_closed_without_fallback_or_reopen() {
+    async fn observe_end_emits_closed_without_fallback_and_reopens_on_new_activity() {
         let mock = spawn_mock().await;
-        mock.set_sessions(vec![
-            json!({ "sessionId": "session-end", "running": false }),
-        ]);
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let client = connect_to(&mock, dir.paths()).await.unwrap();
@@ -3535,6 +3629,11 @@ mod tests {
             let client = client.clone();
             async move { client.subscribe_with_work(&events_tx, Some(&work_tx)).await }
         });
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-end", "running": false }]
+        }));
         let observe = mock.wait_for_observe("session-end").await;
         mock.push_stream(&observe, json!({ "type": "ready" }));
         assert_eq!(
@@ -3568,8 +3667,10 @@ mod tests {
                 .is_err(),
             "normal End must not switch to fallback"
         );
-        // 流结束后不自动重开。
-        assert_eq!(mock.observe_opens().len(), 1);
+        // 流结束后不自动重开；新的运行事件按需再开一条新流。
+        let reopened = mock.wait_for_observe("session-end").await;
+        assert_ne!(reopened, observe);
+        assert_eq!(mock.observe_opens().len(), 2);
         drop(events_rx);
         mock.push(
             json!({ "type": "emit", "event": "api-session/status", "args": ["session-end", false] }),
@@ -3615,11 +3716,7 @@ mod tests {
     #[tokio::test]
     async fn bridge_forwards_work_messages_and_fallback_updates() {
         let mock = spawn_mock().await;
-        mock.set_sessions(vec![json!({
-            "sessionId": "session-live",
-            "running": false,
-            "origin": "side",
-        })]);
+        mock.set_sessions(vec![]);
         let dir = TempDir::new();
         dir.write_launch_url(&mock, &mock.launch_token());
         let (events, receiver) = async_channel::unbounded();
@@ -3633,6 +3730,11 @@ mod tests {
         ));
 
         expect_connecting_then_connected(&receiver).await;
+        mock.push(json!({
+            "type": "emit",
+            "event": "api-session/added",
+            "args": [{ "sessionId": "session-live", "running": false, "origin": "side" }]
+        }));
         let observe = mock.wait_for_observe("session-live").await;
         mock.push_stream(&observe, json!({ "type": "ready" }));
         assert!(matches!(
