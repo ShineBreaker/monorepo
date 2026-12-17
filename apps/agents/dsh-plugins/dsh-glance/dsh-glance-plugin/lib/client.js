@@ -284,6 +284,10 @@
         return new URL('api/dsh-glance/config', document.baseURI).toString();
       }
 
+      function petAssetsUrl() {
+        return new URL('api/dsh-glance/pet-assets', document.baseURI).toString();
+      }
+
       function formatDuration(seconds) {
         const total = Math.max(1, Math.min(86400, Math.round(Number(seconds) || 1)));
         if (total < 60) return `${total} 秒`;
@@ -646,6 +650,9 @@
         const [schema, setSchema] = useState([]);
         const [configPath, setConfigPath] = useState('');
         const [pets, setPets] = useState([]);
+        const [hiddenPets, setHiddenPets] = useState([]);
+        const [managedAssets, setManagedAssets] = useState(false);
+        const [petDownload, setPetDownload] = useState({ status: 'idle', done: 0, total: 0, error: '' });
         const [errors, setErrors] = useState([]);
         const [notice, setNotice] = useState(null);
         const [saving, setSaving] = useState(false);
@@ -673,6 +680,8 @@
             setSchema(Array.isArray(data.schema) ? data.schema : []);
             setConfigPath(typeof data.path === 'string' ? data.path : '');
             setPets(Array.isArray(data.pets) ? data.pets : []);
+            setHiddenPets(Array.isArray(data.hiddenPets) ? data.hiddenPets : []);
+            setManagedAssets(data.managedAssets === true);
             setPhase('ready');
           } catch (error) {
             setLoadError(error && error.message ? error.message : String(error));
@@ -682,6 +691,55 @@
 
         useEffect(() => {
           load();
+        }, [load]);
+
+        const downloadPets = useCallback(async () => {
+          setPetDownload({ status: 'downloading', done: 0, total: 0, error: '' });
+          try {
+            const startResponse = await fetch(petAssetsUrl(), { method: 'POST' });
+            const startData = await readJson(startResponse);
+            if (!startResponse.ok || !startData || startData.ok !== true) {
+              throw new Error(
+                formatErrors(startData && startData.errors) || `启动素材下载失败（HTTP ${startResponse.status}）`,
+              );
+            }
+            let status = startData;
+            while (status.status === 'downloading') {
+              await new Promise(resolve => setTimeout(resolve, 1000));
+              const response = await fetch(petAssetsUrl(), { method: 'GET' });
+              const data = await readJson(response);
+              if (!response.ok || !data || data.ok !== true) {
+                throw new Error(
+                  formatErrors(data && data.errors) || `查询素材下载状态失败（HTTP ${response.status}）`,
+                );
+              }
+              status = data;
+              setPetDownload({
+                status: status.status,
+                done: Number(status.done) || 0,
+                total: Number(status.total) || 0,
+                error: typeof status.error === 'string' ? status.error : '',
+              });
+            }
+            if (status.status === 'ready') {
+              setPetDownload({
+                status: 'ready',
+                done: Number(status.total) || 0,
+                total: Number(status.total) || 0,
+                error: '',
+              });
+              await load();
+            } else if (status.status === 'error') {
+              throw new Error(status.error || '素材下载失败');
+            }
+          } catch (error) {
+            setPetDownload({
+              status: 'error',
+              done: 0,
+              total: 0,
+              error: error && error.message ? error.message : String(error),
+            });
+          }
         }, [load]);
 
         const updateField = useCallback((entry, value) => {
@@ -877,6 +935,17 @@
             meta: '当前配置（未发现该桌宠）',
           });
         }
+        const petEmptyNotice =
+          petChoices.length > 0
+            ? ''
+            : hiddenPets.length > 0
+              ? `已发现本机 dsh-pet 素材，但配置里的显示位置是 ${hiddenPets
+                  .map(pet => `${pet.name || pet.id}（display = ${pet.display}）`)
+                  .join('、')}；原生桌宠只显示 desktop / both。可以直接下载独立的桌宠素材，或在 dsh-pet 设置里改为 desktop / both。`
+              : managedAssets
+                ? '已下载桌宠素材，但配置里没有可显示的桌面宠物。'
+                : '暂未发现本机桌宠素材。可以点击下方按钮直接下载（无需安装 dsh-pet 插件）。';
+        const showPetDownload = !managedAssets && petChoices.length === 0;
 
         const idleEntry = entriesByKey.get('main_window.idle_destroy_enabled');
         const idleSecsEntry = entriesByKey.get('main_window.idle_destroy_secs');
@@ -1112,11 +1181,38 @@
                             ),
                           ),
                         )
-                      : h(
+                      : h('div', { className: 'dsh-glance-empty' }, petEmptyNotice),
+                    showPetDownload
+                      ? h(
                           'div',
-                          { className: 'dsh-glance-empty' },
-                          '暂未发现本机 dsh-pet 素材。可在下方「桌宠详细设置」里指定素材目录。',
-                        ),
+                          { 'data-glance-pet-download': '' },
+                          h(
+                            'div',
+                            { className: 'dsh-glance-actions' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'dsh-glance-btn is-outline',
+                                disabled: petDownload.status === 'downloading',
+                                onClick: downloadPets,
+                              },
+                              petDownload.status === 'downloading'
+                                ? petDownload.total > 0
+                                  ? `正在下载桌宠素材… ${petDownload.done}/${petDownload.total}`
+                                  : '正在下载桌宠素材…'
+                                : '下载桌宠素材（约 69 MB）',
+                            ),
+                            petDownload.status === 'error' && petDownload.error
+                              ? h(
+                                  'span',
+                                  { className: 'dsh-glance-save-error' },
+                                  `下载失败：${petDownload.error}`,
+                                )
+                              : null,
+                          ),
+                        )
+                      : null,
                     h(FieldErrors, { errors: errorsByField.get('pet.selected') || [] }),
                     h(
                       'button',

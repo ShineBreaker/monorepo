@@ -2,9 +2,10 @@
 //!
 //! 搜索顺序（`dsh_home` 已由配置展开 `~`）：
 //! 1. 显式配置的 `pet.assets_dir`（无效时直接失败，不再回退）；
-//! 2. `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets`；
-//! 3. `$DSH_HOME/profiles/desktop/node_modules/dsh-pet/assets`；
-//! 4. `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`，按目录名排序取第一个有效目录。
+//! 2. `dsh-glance` 自己下载并管理的 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`；
+//! 3. `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets`；
+//! 4. `$DSH_HOME/profiles/desktop/node_modules/dsh-pet/assets`；
+//! 5. `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`，按目录名排序取第一个有效目录。
 
 pub use super::config::strip_jsonc;
 use super::config::{is_valid_pet_id, PetRoots};
@@ -27,8 +28,30 @@ impl PetAssets {
     }
 }
 
+/// dsh-glance 自己下载管理的桌宠素材目录；规则与插件 JS 侧一致。
+pub fn managed_root() -> Option<PathBuf> {
+    fn absolute(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+        value
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    }
+    let base = absolute(std::env::var_os("XDG_DATA_HOME"))
+        .or_else(|| absolute(std::env::var_os("HOME")).map(|home| home.join(".local/share")))?;
+    Some(base.join("dsh-glance/pet-assets"))
+}
+
 /// 在候选位置里找出第一份可用的素材；失败时记一条 info 说明原因。
 pub fn locate(dsh_home: &Path, assets_dir: &str) -> Option<PetAssets> {
+    locate_with_managed(dsh_home, assets_dir, None)
+}
+
+/// 与 [`locate`] 相同，但允许显式注入 dsh-glance 管理的素材目录（调用方读环境变量，测试注入临时目录）。
+pub fn locate_with_managed(
+    dsh_home: &Path,
+    assets_dir: &str,
+    managed: Option<&Path>,
+) -> Option<PetAssets> {
     if !assets_dir.trim().is_empty() {
         let root = PathBuf::from(assets_dir);
         return match load_assets(&root) {
@@ -44,6 +67,17 @@ pub fn locate(dsh_home: &Path, assets_dir: &str) -> Option<PetAssets> {
                 None
             }
         };
+    }
+
+    let mut managed_reason = None;
+    if let Some(root) = managed.filter(|root| !root.as_os_str().is_empty()) {
+        match load_assets(root) {
+            Ok(assets) => {
+                log::info!("pet: downloaded assets found at {}", assets.root.display());
+                return Some(assets);
+            }
+            Err(reason) => managed_reason = Some(format!("{}: {reason}", root.display())),
+        }
     }
 
     let profiles = dsh_home.join("profiles");
@@ -68,7 +102,7 @@ pub fn locate(dsh_home: &Path, assets_dir: &str) -> Option<PetAssets> {
         }
     }
 
-    let mut reasons = Vec::new();
+    let mut reasons = managed_reason.into_iter().collect::<Vec<_>>();
     for candidate in candidates {
         match load_assets(&candidate) {
             Ok(assets) => {
@@ -86,7 +120,7 @@ pub fn locate(dsh_home: &Path, assets_dir: &str) -> Option<PetAssets> {
 }
 
 /// 读取并校验一个素材目录：必须有合法的 `config.jsonc`（非空 idle 列表）和对应的 WebM 文件。
-fn load_assets(root: &Path) -> Result<PetAssets, String> {
+pub(crate) fn load_assets(root: &Path) -> Result<PetAssets, String> {
     let manifest_path = root.join("config.jsonc");
     let contents = fs::read_to_string(&manifest_path)
         .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
@@ -220,7 +254,7 @@ pub fn resolve_animation_path(roots: &PetRoots, asset_root: &str, name: &str) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{locate, parse_idle, strip_jsonc, PetAssets, PetRoots};
+    use super::{locate, locate_with_managed, parse_idle, strip_jsonc, PetAssets, PetRoots};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -354,6 +388,29 @@ mod tests {
         fs::remove_file(assets("web").join("webm/web-idle.webm")).expect("break web assets");
         let found = locate(&dsh_home, "").expect("fallback to desktop");
         assert_eq!(found.root, assets("desktop"));
+
+        fs::remove_dir_all(&base).expect("remove temporary directory");
+    }
+
+    #[test]
+    fn managed_downloaded_assets_are_preferred_over_profile_install() {
+        let base = temp_dir();
+        let dsh_home = base.join("home");
+        let web = dsh_home.join("profiles/web/node_modules/dsh-pet/assets");
+        write_assets(&web, &["web-idle"], true);
+        let managed = base.join("data/dsh-glance/pet-assets");
+        write_assets(&managed, &["managed-idle"], true);
+
+        let found = locate_with_managed(&dsh_home, "", Some(&managed)).expect("managed assets");
+        assert_eq!(found.root, managed);
+        assert_eq!(found.idle, vec!["managed-idle".to_owned()]);
+
+        // 显式配置的 assets_dir 仍是最高优先级。
+        let explicit = base.join("explicit");
+        write_assets(&explicit, &["explicit-idle"], true);
+        let found = locate_with_managed(&dsh_home, explicit.to_str().unwrap(), Some(&managed))
+            .expect("explicit assets");
+        assert_eq!(found.root, explicit);
 
         fs::remove_dir_all(&base).expect("remove temporary directory");
     }

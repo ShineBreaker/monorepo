@@ -7,6 +7,19 @@ import { isAbsolute, join } from 'node:path';
 const MAX_PET_ID_LENGTH = 64;
 const DISPLAYS = new Set(['both', 'desktop', 'web', 'none']);
 
+/** 由 dsh-glance 直接下载并管理的桌面宠物素材目录（与 Rust 侧同规则）。 */
+export function resolveManagedAssetsDirectory(env = process.env) {
+  let base;
+  if (typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.length > 0 && isAbsolute(env.XDG_DATA_HOME)) {
+    base = env.XDG_DATA_HOME;
+  } else if (typeof env.HOME === 'string' && env.HOME.length > 0 && isAbsolute(env.HOME)) {
+    base = join(env.HOME, '.local', 'share');
+  } else {
+    return { ok: false, message: '未设置可用的 XDG_DATA_HOME 或 HOME，无法定位桌宠素材目录' };
+  }
+  return { ok: true, directory: join(base, 'dsh-glance', 'pet-assets') };
+}
+
 export function isValidPetId(id) {
   if (typeof id !== 'string') return false;
   if (id === '' || id === '.' || id === '..') return false;
@@ -129,14 +142,20 @@ function resolvedHome(config, env) {
   return expandHome(configured, env);
 }
 
+async function isAssetsRoot(root) {
+  return (await isFile(join(root, 'config.jsonc'))) && (await isDir(join(root, 'webm')));
+}
+
 async function locateAssets(config, env, dshHome) {
   const configured = config?.pet?.assets_dir;
   if (typeof configured === 'string' && configured.trim() !== '') {
     const root = expandHome(configured, env);
     if (!root) return null;
-    return (await isFile(join(root, 'config.jsonc'))) && (await isDir(join(root, 'webm')))
-      ? root
-      : null;
+    return (await isAssetsRoot(root)) ? { root, managed: false } : null;
+  }
+  const managed = resolveManagedAssetsDirectory(env);
+  if (managed.ok && (await isAssetsRoot(managed.directory))) {
+    return { root: managed.directory, managed: true };
   }
   const profiles = join(dshHome, 'profiles');
   const candidates = [
@@ -157,8 +176,8 @@ async function locateAssets(config, env, dshHome) {
     if (!candidates.includes(candidate)) candidates.push(candidate);
   }
   for (const candidate of candidates) {
-    if ((await isFile(join(candidate, 'config.jsonc'))) && (await isDir(join(candidate, 'webm')))) {
-      return candidate;
+    if (await isAssetsRoot(candidate)) {
+      return { root: candidate, managed: false };
     }
   }
   return null;
@@ -205,50 +224,65 @@ async function petPackFiles(userRoot) {
 }
 
 /**
- * 列出可用于原生桌宠的实例。找不到 dsh-pet、配置损坏或目录不存在时返回 []，
- * 不抛错、不创建任何文件。
+ * 列出本机 dsh-pet 配置里的宠物，并单独报告被 display 过滤掉的条目与素材来源。
+ * dsh-glance 自己下载管理的素材不读取 dsh-pet 插件的用户层配置，避免旧配置把宠物隐藏。
  */
-export async function discoverPets(config, env = process.env) {
+export async function discoverPetReport(config, env = process.env) {
   const dshHome = resolvedHome(config, env);
-  if (!dshHome) return [];
-  const assetsRoot = await locateAssets(config, env, dshHome);
-  if (!assetsRoot) return [];
+  if (!dshHome) return { pets: [], hiddenPets: [], managed: false };
+  const located = await locateAssets(config, env, dshHome);
+  if (!located) return { pets: [], hiddenPets: [], managed: false };
 
-  const packageConfig = await readJsoncFile(join(assetsRoot, 'config.jsonc'));
+  const packageConfig = await readJsoncFile(join(located.root, 'config.jsonc'));
   const packagePets = normalizePets(packageConfig?.pets, null, 'main');
   const basePet = packagePets[0] || null;
 
-  const userRoot =
-    typeof env.DSH_PET_DATA_DIR === 'string' && env.DSH_PET_DATA_DIR.trim() !== ''
+  const userRoot = located.managed
+    ? null
+    : typeof env.DSH_PET_DATA_DIR === 'string' && env.DSH_PET_DATA_DIR.trim() !== ''
       ? env.DSH_PET_DATA_DIR
       : join(dshHome, 'dsh-pet');
 
   let mainSource = packagePets;
-  for (const name of ['main-config.jsonc', 'main-config.json']) {
-    const path = join(userRoot, name);
-    if (!(await isFile(path))) continue;
-    const userConfig = await readJsoncFile(path);
-    if (Array.isArray(userConfig?.pets) && userConfig.pets.length > 0) {
-      const merged = normalizePets(userConfig.pets, basePet, 'main');
-      if (merged.length > 0) mainSource = merged;
+  if (userRoot) {
+    for (const name of ['main-config.jsonc', 'main-config.json']) {
+      const path = join(userRoot, name);
+      if (!(await isFile(path))) continue;
+      const userConfig = await readJsoncFile(path);
+      if (Array.isArray(userConfig?.pets) && userConfig.pets.length > 0) {
+        const merged = normalizePets(userConfig.pets, basePet, 'main');
+        if (merged.length > 0) mainSource = merged;
+      }
+      break;
     }
-    break;
   }
 
   const seen = new Set();
   const pets = [];
+  const hiddenPets = [];
   const push = list => {
     for (const pet of list) {
       if (seen.has(pet.id)) continue;
       seen.add(pet.id);
       if (pet.display === 'desktop' || pet.display === 'both') pets.push(pet);
+      else hiddenPets.push(pet);
     }
   };
   push(mainSource);
-  for (const [prefix, path] of await petPackFiles(userRoot)) {
-    const packConfig = await readJsoncFile(path);
-    if (!packConfig) continue;
-    push(normalizePets(packConfig.pets, basePet, prefix));
+  if (userRoot) {
+    for (const [prefix, path] of await petPackFiles(userRoot)) {
+      const packConfig = await readJsoncFile(path);
+      if (!packConfig) continue;
+      push(normalizePets(packConfig.pets, basePet, prefix));
+    }
   }
-  return pets;
+  return { pets, hiddenPets, managed: located.managed };
+}
+
+/**
+ * 列出可用于原生桌宠的实例。找不到 dsh-pet、配置损坏或目录不存在时返回 []，
+ * 不抛错、不创建任何文件。
+ */
+export async function discoverPets(config, env = process.env) {
+  return (await discoverPetReport(config, env)).pets;
 }

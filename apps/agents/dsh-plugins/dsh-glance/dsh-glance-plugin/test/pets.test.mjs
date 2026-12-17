@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { discoverPets, isValidPetId, parseJsonc } from '../lib/pets.js';
+import {
+  discoverPetReport,
+  discoverPets,
+  isValidPetId,
+  parseJsonc,
+  resolveManagedAssetsDirectory,
+} from '../lib/pets.js';
 
 const directories = [];
 
@@ -93,6 +99,53 @@ test('discoverPets 读取显式素材目录、用户主配置与 pet pack，并�
     { id: 'main', name: '改名主宠', display: 'both', source: 'main' },
     { id: 'extra', name: '额外', display: 'desktop', source: 'pack1' },
   ]);
+});
+
+test('resolveManagedAssetsDirectory 遵循 XDG_DATA_HOME / HOME/.local/share 规则', () => {
+  assert.deepEqual(resolveManagedAssetsDirectory({ XDG_DATA_HOME: '/data', HOME: '/home/u' }), {
+    ok: true,
+    directory: '/data/dsh-glance/pet-assets',
+  });
+  assert.deepEqual(resolveManagedAssetsDirectory({ HOME: '/home/u' }), {
+    ok: true,
+    directory: '/home/u/.local/share/dsh-glance/pet-assets',
+  });
+  assert.equal(resolveManagedAssetsDirectory({ XDG_DATA_HOME: 'relative', HOME: 'relative' }).ok, false);
+});
+
+test('discoverPetReport 优先使用 dsh-glance 下载的素材，忽略 dsh-pet 用户层的隐藏配置', async () => {
+  const base = await makeTempDir();
+  const profileAssets = join(base, 'profiles', 'web', 'node_modules', 'dsh-pet', 'assets');
+  await mkdir(join(profileAssets, 'webm'), { recursive: true });
+  await writeFileAt(
+    join(profileAssets, 'config.jsonc'),
+    '{"pets": [{"id": "main", "name": "旧主宠", "display": "both"}]}',
+  );
+  await writeFileAt(
+    join(base, 'dsh-pet', 'main-config.jsonc'),
+    '{"pets": [{"id": "main", "name": "旧主宠", "display": "web"}]}',
+  );
+  const legacyEnv = { HOME: base, XDG_DATA_HOME: join(base, 'empty-data') };
+  const config = { dsh: { home: base }, pet: { assets_dir: '' } };
+  assert.deepEqual(await discoverPetReport(config, legacyEnv), {
+    pets: [],
+    hiddenPets: [{ id: 'main', name: '旧主宠', display: 'web', source: 'main' }],
+    managed: false,
+  });
+
+  const dataDir = join(base, 'xdg-data');
+  const managed = join(dataDir, 'dsh-glance', 'pet-assets');
+  await mkdir(join(managed, 'webm'), { recursive: true });
+  await writeFileAt(
+    join(managed, 'config.jsonc'),
+    '{"pets": [{"id": "main", "name": "下载主宠", "display": "both"}, {"id": "webonly", "name": "网页", "display": "web"}], "animations": {"idle": ["待机"]}}',
+  );
+  const env = { HOME: base, XDG_DATA_HOME: dataDir };
+  assert.deepEqual(await discoverPetReport(config, env), {
+    pets: [{ id: 'main', name: '下载主宠', display: 'both', source: 'main' }],
+    hiddenPets: [{ id: 'webonly', name: '网页', display: 'web', source: 'main' }],
+    managed: true,
+  });
 });
 
 test('discoverPets 按 profile 自动查找素材，缺目录或无效显式路径时安全返回空', async () => {

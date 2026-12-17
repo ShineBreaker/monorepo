@@ -53,6 +53,9 @@ test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token
     'dsh-glance-flow',
     '高级设置',
     'data.pets',
+    'data.hiddenPets',
+    'data-glance-pet-download',
+    '下载桌宠素材',
     "setValue('pet.selected'",
   ]) {
     assert.ok(code.includes(needle), `设置页缺少关键能力：${needle}`);

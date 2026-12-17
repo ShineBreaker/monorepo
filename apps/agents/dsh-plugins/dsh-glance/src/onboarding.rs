@@ -80,7 +80,7 @@ pub fn save_state_to(path: &Path, state: &UiState) -> Result<(), String> {
     written
 }
 
-/// 插件清单里的两项：谁提供设置页与启动行同步，谁提供原生桌宠素材。
+/// 引导清单里的两项：设置插件（装进 DSH profile）与桌宠素材（直接下载，不安装 dsh-pet 插件）。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PluginId {
     Glance,
@@ -100,17 +100,17 @@ impl PluginId {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Glance => "dsh-glance 设置插件",
-            Self::Pet => "dsh-pet 桌宠素材",
+            Self::Pet => "桌宠素材",
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             Self::Glance => {
-                "在 DSH 设置页加入 dsh-glance 面板，并在 dsh web 启动时自动同步启动行——不用手动复制 token。"
+                "在 DSH 设置页加入「桌面伴侣」面板，并在 dsh web 启动时自动同步启动行——不用手动复制 token。"
             }
             Self::Pet => {
-                "提供原生桌宠需要的宠物形象与动画素材；不装时改用悬浮徽章，安装后需重启 dsh web。"
+                "直接下载 dsh-pet 素材（约 69 MB）供原生桌宠使用；不安装 dsh-pet 插件，避免 DSH 网页里再出现一只宠物。"
             }
         }
     }
@@ -128,11 +128,9 @@ impl PluginId {
 pub struct PluginProbe {
     /// 已列进 profile 的 bundles 且 node_modules 里确实有它。
     pub installed: bool,
-    /// 原生桌宠能直接读到的素材目录（只有 dsh-pet 有）。
-    pub assets_ready: bool,
 }
 
-/// 探测结果：插件装没装、素材在不在、以及自动安装要用的 dsh 与本地插件目录。
+/// 探测结果：插件装没装、以及自动安装要用的 dsh 与本地插件目录。
 #[derive(Clone, Debug)]
 pub struct Environment {
     pub dsh_home: PathBuf,
@@ -143,19 +141,36 @@ pub struct Environment {
     /// 已列入 bundles 但本地 `link:`/`file:` 目标已损坏的插件名。
     /// DSH 的 `dsh plugin add` 在 reconcile 时会对它们抛异常，必须先修复或移除。
     pub broken_bundles: Vec<String>,
+    /// dsh-glance 下载管理素材的目标目录。
+    pub managed_assets: Option<PathBuf>,
     statuses: [PluginProbe; 2],
 }
 
 impl Environment {
     /// 按当前进程的环境探测：`dsh.home` 由配置决定，dsh 可执行文件在 PATH 与常见目录里找。
     pub fn probe(dsh_home: &Path) -> Self {
-        Self::probe_with(dsh_home, find_dsh(), locate_glance_bundle())
+        let managed = crate::pet::assets::managed_root();
+        Self::probe_with_managed(
+            dsh_home,
+            find_dsh(),
+            locate_glance_bundle(),
+            managed.as_deref(),
+        )
     }
 
     pub fn probe_with(
         dsh_home: &Path,
         dsh_binary: Option<PathBuf>,
         glance_bundle: Option<PathBuf>,
+    ) -> Self {
+        Self::probe_with_managed(dsh_home, dsh_binary, glance_bundle, None)
+    }
+
+    pub fn probe_with_managed(
+        dsh_home: &Path,
+        dsh_binary: Option<PathBuf>,
+        glance_bundle: Option<PathBuf>,
+        managed_assets: Option<&Path>,
     ) -> Self {
         let profile_dir = dsh_home.join("profiles").join(DSH_PROFILE);
         let profile_exists = profile_dir.is_dir();
@@ -173,26 +188,22 @@ impl Environment {
                     .collect()
             })
             .unwrap_or_default();
-        let status = |id: PluginId| {
-            let package = id.package();
-            let listed = bundles.contains(&package);
-            let present = profile_dir
-                .join("node_modules")
-                .join(package)
-                .join("package.json")
-                .is_file();
-            let assets_ready = id == PluginId::Pet
-                && profile_dir
-                    .join("node_modules")
-                    .join(package)
-                    .join("assets/config.jsonc")
-                    .is_file();
+        let package = PluginId::Glance.package();
+        let listed = bundles.contains(&package);
+        let present = profile_dir
+            .join("node_modules")
+            .join(package)
+            .join("package.json")
+            .is_file();
+        let statuses = [
             PluginProbe {
                 installed: listed && present,
-                assets_ready,
-            }
-        };
-        let statuses = [status(PluginId::Glance), status(PluginId::Pet)];
+            },
+            PluginProbe {
+                installed: managed_assets
+                    .is_some_and(|root| crate::pet::assets::load_assets(root).is_ok()),
+            },
+        ];
         let mut broken_bundles: Vec<String> = manifest
             .as_ref()
             .and_then(|value| value.get("dependencies"))
@@ -226,6 +237,7 @@ impl Environment {
             dsh_binary,
             glance_bundle,
             broken_bundles,
+            managed_assets: managed_assets.map(Path::to_path_buf),
             statuses,
         }
     }
@@ -234,7 +246,7 @@ impl Environment {
         self.statuses[id.index()]
     }
 
-    /// 自动安装时 `dsh plugin add` 的最后一项：dsh-glance 用本地目录，dsh-pet 用 npm 包名。
+    /// 设置插件的 `dsh plugin add` 参数；桌宠素材改为直接下载，不走这个参数。
     pub fn install_argument(&self, id: PluginId) -> Result<String, String> {
         match id {
             PluginId::Glance => self
@@ -245,13 +257,21 @@ impl Environment {
                     "找不到 dsh-glance 的插件目录；请确认从安装好的程序运行，或改用手动粘贴启动行。"
                         .to_owned()
                 }),
-            PluginId::Pet => Ok(id.package().to_owned()),
+            PluginId::Pet => Err("桌宠素材改为直接下载".to_owned()),
         }
     }
 
-    /// 能否对至少一个给定插件发起自动安装。
+    /// 能否对该项发起安装/下载。
     pub fn can_install(&self, id: PluginId) -> bool {
-        self.dsh_binary.is_some() && self.install_argument(id).is_ok()
+        match id {
+            PluginId::Glance => self.dsh_binary.is_some() && self.install_argument(id).is_ok(),
+            PluginId::Pet => self.managed_assets.is_some() && !self.status(id).installed,
+        }
+    }
+
+    /// 桌宠素材已下载好且可播时的目标目录。
+    pub fn pet_assets_target(&self) -> Option<PathBuf> {
+        self.managed_assets.clone()
     }
 }
 
@@ -593,46 +613,67 @@ mod tests {
         assert!(environment.profile_exists);
         assert_eq!(
             environment.status(PluginId::Glance),
-            PluginProbe {
-                installed: true,
-                assets_ready: false,
-            }
+            PluginProbe { installed: true }
         );
         assert_eq!(environment.status(PluginId::Pet), PluginProbe::default());
+    }
+
+    fn write_pet_assets(root: &Path) {
+        fs::create_dir_all(root.join("webm")).expect("create webm directory");
+        fs::write(
+            root.join("config.jsonc"),
+            r#"{"animations":{"idle":["待机"]}}"#,
+        )
+        .expect("write pet config");
+        fs::write(root.join("webm/待机.webm"), b"fake").expect("write idle animation");
+    }
+
+    #[test]
+    fn pet_assets_are_ready_when_managed_directory_is_valid() {
+        let scratch = Scratch::new("pet-assets");
+        let home = scratch.path();
+        write_profile(home, &[], &[]);
+        let managed = home.join("data/dsh-glance/pet-assets");
+        let before = Environment::probe_with_managed(
+            home,
+            Some(PathBuf::from("/usr/bin/dsh")),
+            None,
+            Some(&managed),
+        );
+        assert!(!before.status(PluginId::Pet).installed);
+        assert!(before.can_install(PluginId::Pet));
+        assert_eq!(before.pet_assets_target(), Some(managed.clone()));
+
+        write_pet_assets(&managed);
+        let ready = Environment::probe_with_managed(
+            home,
+            Some(PathBuf::from("/usr/bin/dsh")),
+            None,
+            Some(&managed),
+        );
+        assert!(ready.status(PluginId::Pet).installed);
+        assert!(!ready.can_install(PluginId::Pet));
+
+        let no_target = Environment::probe_with(home, Some(PathBuf::from("/usr/bin/dsh")), None);
+        assert!(!no_target.status(PluginId::Pet).installed);
+        assert!(!no_target.can_install(PluginId::Pet));
     }
 
     #[test]
     fn listed_bundles_without_files_do_not_count_as_installed() {
         let scratch = Scratch::new("missing-module");
         let home = scratch.path();
-        write_profile(home, &["dsh-pet"], &[]);
+        write_profile(home, &["dsh-glance-plugin"], &[]);
 
         let environment = Environment::probe_with(home, None, None);
         assert!(
-            !environment.status(PluginId::Pet).installed,
+            !environment.status(PluginId::Glance).installed,
             "a bundle entry without node_modules files is not an installed plugin"
         );
     }
 
     #[test]
-    fn pet_assets_are_reported_when_the_asset_config_exists() {
-        let scratch = Scratch::new("assets");
-        let home = scratch.path();
-        let profile = write_profile(home, &["dsh-pet"], &["dsh-pet"]);
-        fs::create_dir_all(profile.join("node_modules/dsh-pet/assets")).expect("create assets");
-        fs::write(
-            profile.join("node_modules/dsh-pet/assets/config.jsonc"),
-            "{}",
-        )
-        .expect("write asset config");
-
-        let environment = Environment::probe_with(home, None, None);
-        let pet = environment.status(PluginId::Pet);
-        assert!(pet.installed && pet.assets_ready);
-    }
-
-    #[test]
-    fn install_arguments_use_the_local_bundle_and_the_npm_name() {
+    fn install_arguments_use_the_local_bundle() {
         let scratch = Scratch::new("arguments");
         let home = scratch.path();
         let environment = Environment::probe_with(
@@ -644,12 +685,8 @@ mod tests {
             environment.install_argument(PluginId::Glance).as_deref(),
             Ok("file:/tmp/bundle")
         );
-        assert_eq!(
-            environment.install_argument(PluginId::Pet).as_deref(),
-            Ok("dsh-pet")
-        );
+        assert!(environment.install_argument(PluginId::Pet).is_err());
         assert!(environment.can_install(PluginId::Glance));
-        assert!(environment.can_install(PluginId::Pet));
 
         let without_bundle = Environment::probe_with(home, None, None);
         assert!(without_bundle.install_argument(PluginId::Glance).is_err());
@@ -736,10 +773,10 @@ mod tests {
     fn broken_local_bundle_links_are_reported() {
         let scratch = Scratch::new("broken-bundle");
         let home = scratch.path();
-        let profile = write_profile(home, &["broken-plugin", "dsh-pet"], &["dsh-pet"]);
+        let profile = write_profile(home, &["broken-plugin"], &[]);
         fs::write(
             profile.join("package.json"),
-            r#"{"dependencies":{"broken-plugin":"link:../missing","dsh-pet":"0.4.14"},"dsh":{"profile":{"bundles":["broken-plugin","dsh-pet"]}}}"#,
+            r#"{"dependencies":{"broken-plugin":"link:../missing"},"dsh":{"profile":{"bundles":["broken-plugin"]}}}"#,
         )
         .expect("write broken manifest");
         let environment = Environment::probe_with(home, None, None);

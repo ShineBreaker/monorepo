@@ -316,11 +316,20 @@ impl ConnectionPage {
 
 enum InstallEvent {
     Started(PluginId),
+    Progress {
+        id: PluginId,
+        label: String,
+    },
     Finished {
         id: PluginId,
         outcome: InstallOutcome,
     },
     AllDone,
+}
+
+enum InstallJob {
+    Plugin { argument: String },
+    PetAssets,
 }
 
 enum RepairEvent {
@@ -365,9 +374,9 @@ impl PluginStep {
     fn new(dsh_home: PathBuf) -> Rc<Self> {
         Rc::new_cyclic(|weak: &Weak<Self>| {
             let widget = Box::new(Orientation::Vertical, 12);
-            widget.append(&title("安装所需插件"));
+            widget.append(&title("安装插件与素材"));
             widget.append(&muted(
-                "这些插件装进 DSH 的 web profile。推荐两项都保持开启；现在不装，之后也可以补装。",
+                "设置插件装进 DSH 的 web profile，用来在 DSH 设置页管理 dsh-glance 并自动同步启动行；桌宠素材直接从 npm 下载，不安装 dsh-pet 插件。现在不装/不下载，之后也可以补。",
             ));
 
             let mut rows = Vec::new();
@@ -404,7 +413,7 @@ impl PluginStep {
 
             let spinner = Spinner::new();
             spinner.set_visible(false);
-            let install = Button::with_label("安装所选插件");
+            let install = Button::with_label("开始安装与下载");
             install.add_css_class("suggested-action");
             install.add_css_class("pill");
             let repair = Button::with_label("清理损坏插件");
@@ -473,21 +482,31 @@ impl PluginStep {
         let environment = Environment::probe(&self.dsh_home);
         for row in &self.rows {
             let status = environment.status(row.id);
+            let installed_label = if row.id == PluginId::Pet {
+                "已下载"
+            } else {
+                "已安装"
+            };
             if status.installed {
                 row.switch.set_active(true);
                 row.switch.set_sensitive(false);
-                let label = if row.id == PluginId::Pet && !status.assets_ready {
-                    "已安装（素材目录未确认）"
-                } else {
-                    "已安装"
-                };
-                row.status.set_label(label);
-            } else if !environment.can_install(row.id) && environment.dsh_binary.is_some() {
+                row.status.set_label(installed_label);
+            } else if !environment.can_install(row.id) {
                 row.switch.set_sensitive(false);
-                row.status.set_label("找不到本地插件目录");
+                row.status.set_label(if row.id == PluginId::Pet {
+                    "无法定位素材目录"
+                } else if environment.dsh_binary.is_some() {
+                    "找不到本地插件目录"
+                } else {
+                    "未安装"
+                });
             } else {
                 row.switch.set_sensitive(true);
-                row.status.set_label("未安装");
+                row.status.set_label(if row.id == PluginId::Pet {
+                    "未下载"
+                } else {
+                    "未安装"
+                });
             }
         }
         let broken = !environment.broken_bundles.is_empty();
@@ -497,7 +516,7 @@ impl PluginStep {
                 environment.broken_bundles.join("、")
             )
         } else if environment.dsh_binary.is_none() {
-            "没有找到 dsh 命令：无法自动安装插件。可以跳到下一步手动粘贴启动行，或配好 dsh 环境后再回来点「重新检测」。".to_owned()
+            "没有找到 dsh 命令：无法自动安装设置插件；仍可下载桌宠素材，或跳到下一步手动粘贴启动行。".to_owned()
         } else if !environment.profile_exists {
             "还没找到 DSH 的 web profile；首次安装会由 dsh 自动创建。".to_owned()
         } else {
@@ -520,7 +539,7 @@ impl PluginStep {
                 && environment.can_install(row.id)
         });
         let blocked = !environment.broken_bundles.is_empty();
-        let installable = any_selected && environment.dsh_binary.is_some() && !blocked;
+        let installable = any_selected && !blocked;
         self.install.set_sensitive(!installing && installable);
         self.repair
             .set_sensitive(!installing && blocked && environment.dsh_binary.is_some());
@@ -538,12 +557,8 @@ impl PluginStep {
         let environment = Environment::probe(&self.dsh_home);
         *self.environment.borrow_mut() = environment.clone();
         *self.report.borrow_mut() = InstallReport::default();
-        let Some(dsh) = environment.dsh_binary.clone() else {
-            self.installing.set(false);
-            self.show_summary("没有找到 dsh 命令，无法自动安装。请稍后手动粘贴启动行。");
-            self.update_action_state();
-            return;
-        };
+        let dsh = environment.dsh_binary.clone();
+        let pet_target = environment.pet_assets_target();
         let mut plan = Vec::new();
         for row in &self.rows {
             if environment.status(row.id).installed
@@ -552,14 +567,17 @@ impl PluginStep {
             {
                 continue;
             }
-            match environment.install_argument(row.id) {
-                Ok(argument) => plan.push((row.id, argument)),
-                Err(message) => {
-                    self.installing.set(false);
-                    self.show_summary(&message);
-                    self.update_action_state();
-                    return;
-                }
+            match row.id {
+                PluginId::Glance => match environment.install_argument(row.id) {
+                    Ok(argument) => plan.push(InstallJob::Plugin { argument }),
+                    Err(message) => {
+                        self.installing.set(false);
+                        self.show_summary(&message);
+                        self.update_action_state();
+                        return;
+                    }
+                },
+                PluginId::Pet => plan.push(InstallJob::PetAssets),
             }
         }
         if plan.is_empty() {
@@ -569,23 +587,67 @@ impl PluginStep {
         }
         self.spinner.set_visible(true);
         self.spinner.start();
-        self.summary.set_label("正在安装选中的插件…");
+        self.summary.set_label("正在安装/下载所选内容…");
         self.summary.set_visible(true);
         self.update_action_state();
 
         let dsh_home = self.dsh_home.clone();
         let (sender, receiver) = async_channel::unbounded::<InstallEvent>();
         std::thread::Builder::new()
-            .name("dsh-glance-plugin-install".to_owned())
+            .name("dsh-glance-setup-install".to_owned())
             .spawn(move || {
-                for (id, argument) in plan {
-                    let _ = sender.send_blocking(InstallEvent::Started(id));
-                    let outcome = onboarding::install_plugin(&dsh, &dsh_home, &argument);
-                    let _ = sender.send_blocking(InstallEvent::Finished { id, outcome });
+                for job in plan {
+                    match job {
+                        InstallJob::Plugin { argument } => {
+                            let _ = sender.send_blocking(InstallEvent::Started(PluginId::Glance));
+                            let outcome = match dsh.as_ref() {
+                                Some(dsh) => onboarding::install_plugin(dsh, &dsh_home, &argument),
+                                None => InstallOutcome {
+                                    ok: false,
+                                    detail: "安装失败：没有找到 dsh 命令".to_owned(),
+                                },
+                            };
+                            let _ = sender.send_blocking(InstallEvent::Finished {
+                                id: PluginId::Glance,
+                                outcome,
+                            });
+                        }
+                        InstallJob::PetAssets => {
+                            let _ = sender.send_blocking(InstallEvent::Started(PluginId::Pet));
+                            let outcome = match pet_target.as_ref() {
+                                Some(target) => match crate::pet::download::download_blocking(
+                                    target,
+                                    |done, total| {
+                                        let _ = sender.send_blocking(InstallEvent::Progress {
+                                            id: PluginId::Pet,
+                                            label: format!("{done}/{total}"),
+                                        });
+                                    },
+                                ) {
+                                    Ok(files) => InstallOutcome {
+                                        ok: true,
+                                        detail: format!("{files} 个文件"),
+                                    },
+                                    Err(detail) => InstallOutcome {
+                                        ok: false,
+                                        detail: format!("下载失败：{detail}"),
+                                    },
+                                },
+                                None => InstallOutcome {
+                                    ok: false,
+                                    detail: "下载失败：无法定位桌宠素材目录".to_owned(),
+                                },
+                            };
+                            let _ = sender.send_blocking(InstallEvent::Finished {
+                                id: PluginId::Pet,
+                                outcome,
+                            });
+                        }
+                    }
                 }
                 let _ = sender.send_blocking(InstallEvent::AllDone);
             })
-            .expect("spawn the plugin installer thread");
+            .expect("spawn the setup installer thread");
         let weak = Weak::clone(&self.weak);
         glib::MainContext::default().spawn_local(async move {
             while let Ok(event) = receiver.recv().await {
@@ -594,6 +656,9 @@ impl PluginStep {
                 };
                 match event {
                     InstallEvent::Started(id) => step.on_install_started(id),
+                    InstallEvent::Progress { id, label } => {
+                        step.on_install_progress(id, &label);
+                    }
                     InstallEvent::Finished { id, outcome } => {
                         step.on_install_finished(id, outcome);
                     }
@@ -696,28 +761,47 @@ impl PluginStep {
     fn on_install_started(&self, id: PluginId) {
         for row in &self.rows {
             if row.id == id {
-                row.status.set_label("安装中…");
+                row.status.set_label(if id == PluginId::Pet {
+                    "下载中…"
+                } else {
+                    "安装中…"
+                });
             }
         }
+        self.summary.set_label(&if id == PluginId::Pet {
+            format!("正在下载「{}」…", id.title())
+        } else {
+            format!("正在安装「{}」…", id.title())
+        });
+    }
+
+    fn on_install_progress(&self, id: PluginId, label: &str) {
+        if id != PluginId::Pet {
+            return;
+        }
         self.summary
-            .set_label(&format!("正在安装「{}」…", id.title()));
+            .set_label(&format!("正在下载「{}」… {label}", id.title()));
     }
 
     fn on_install_finished(&self, id: PluginId, outcome: InstallOutcome) {
         for row in &self.rows {
             if row.id == id {
-                if outcome.ok {
-                    row.status.set_label("已安装");
-                } else {
-                    row.status.set_label("安装失败");
-                }
+                row.status.set_label(match (id, outcome.ok) {
+                    (PluginId::Pet, true) => "已下载",
+                    (PluginId::Pet, false) => "下载失败",
+                    (PluginId::Glance, true) => "已安装",
+                    (PluginId::Glance, false) => "安装失败",
+                });
             }
         }
         if outcome.ok {
             self.report.borrow_mut().installed.push(id);
-            log::info!("plugin installed: {}", id.package());
+            match id {
+                PluginId::Glance => log::info!("plugin installed: {}", id.package()),
+                PluginId::Pet => log::info!("pet assets downloaded"),
+            }
         } else {
-            log::warn!("plugin install failed: {}", outcome.detail);
+            log::warn!("setup item failed: {}: {}", id.package(), outcome.detail);
             self.report
                 .borrow_mut()
                 .failed
@@ -742,14 +826,15 @@ impl PluginStep {
                 failures.join("；")
             ));
         } else if !report.installed.is_empty() {
+            let mut parts = Vec::new();
             if report.installed.contains(&PluginId::Glance) {
-                self.show_summary(
-                    "插件已安装。请重启 dsh web 让它们生效——重启后 dsh-glance 插件会自动同步启动行。",
-                );
-            } else {
-                self.show_summary("插件已安装。请重启 dsh web 让它们生效。");
+                parts.push("设置插件已安装，请重启 dsh web 让它生效并自动同步启动行。");
             }
-            crate::promote_to_native_pet_after_plugins();
+            if report.installed.contains(&PluginId::Pet) {
+                parts.push("桌宠素材已下载，原生桌宠已就绪。");
+                let _ = crate::promote_to_native_pet_if_available();
+            }
+            self.show_summary(&parts.join(" "));
         } else {
             self.summary.set_visible(false);
         }
@@ -837,7 +922,7 @@ impl OnboardingPage {
             ));
             operations.append(&section("设置"));
             operations.append(&body(
-                "· 装好 dsh-glance 设置插件后，在 DSH 的「设置 → dsh-glance」里调整参数\n· 也可以直接编辑 ~/.config/dsh-glance/config.toml，保存后立即生效（启动项除外）",
+                "· 装好 dsh-glance 设置插件后，在 DSH 的「设置 → 桌面伴侣」里调整参数\n· 桌宠素材也在同页的「桌宠」分组里一键下载，无需安装 dsh-pet 插件\n· 也可以直接编辑 ~/.config/dsh-glance/config.toml，保存后立即生效（启动项除外）",
             ));
             steps.add_named(&operations, Some(STEP_PAGE_NAMES[3]));
 

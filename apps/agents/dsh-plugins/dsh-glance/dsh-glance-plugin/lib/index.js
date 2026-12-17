@@ -12,13 +12,15 @@ import {
   mergeSubmittedConfig,
   schemaEntries,
 } from './schema.js';
-import { discoverPets } from './pets.js';
+import { discoverPetReport } from './pets.js';
+import { createPetAssetsManager } from './pet-download.js';
 import { createLaunchUrlSync } from './launch-url.js';
 
 export const name = 'dsh-glance-plugin';
 export const inject = ['connection'];
 
 const ROUTE_PATH = '/api/dsh-glance/config';
+const PET_ASSETS_ROUTE = '/api/dsh-glance/pet-assets';
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -72,10 +74,17 @@ export function createConfigHandler(options = {}) {
       const loaded = await loadConfigFile(target.path);
       if (!loaded.ok) return jsonResponse(errorBody(loaded.errors));
       let pets = [];
+      let hiddenPets = [];
+      let managedAssets = false;
       try {
-        pets = await discoverPets(loaded.config, env);
+        const report = await discoverPetReport(loaded.config, env);
+        pets = report.pets;
+        hiddenPets = report.hiddenPets;
+        managedAssets = report.managed;
       } catch {
         pets = [];
+        hiddenPets = [];
+        managedAssets = false;
       }
       return jsonResponse({
         ok: true,
@@ -83,6 +92,8 @@ export function createConfigHandler(options = {}) {
         config: loaded.config,
         schema: schemaEntries(),
         pets,
+        hiddenPets,
+        managedAssets,
       });
     }
 
@@ -121,6 +132,26 @@ export function createConfigHandler(options = {}) {
   };
 }
 
+/** 桌宠素材下载路由：GET 查询进度/就绪，POST 启动后台下载。 */
+export function createPetAssetsHandler(options = {}) {
+  const env = options.env ?? process.env;
+  const manager = options.manager ?? createPetAssetsManager(env, options);
+  return async function handle(request) {
+    const method = (request.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') {
+      return jsonResponse(
+        errorBody([{ field: '', message: `不支持的方法：${method}` }]),
+        405,
+        { allow: 'GET, POST' },
+      );
+    }
+    if (method === 'POST') {
+      return jsonResponse({ ok: true, ...manager.start() });
+    }
+    return jsonResponse({ ok: true, ...(await manager.snapshot()) });
+  };
+}
+
 export function apply(ctx) {
   ctx.effect(
     () =>
@@ -131,6 +162,16 @@ export function apply(ctx) {
         fetch: createConfigHandler(),
       }),
     'dsh-glance: config route',
+  );
+  ctx.effect(
+    () =>
+      ctx.connection.fetch.register({
+        path: PET_ASSETS_ROUTE,
+        methods: ['GET', 'POST'],
+        requestBody: 'buffered',
+        fetch: createPetAssetsHandler(),
+      }),
+    'dsh-glance: pet assets route',
   );
   // DSH 启动时通过 webserver/entry-url 发布带进程 launch token 的入口。
   // 插件监听这个事件并把它写进 dsh-glance 的 launch-url，用户就不用再手工复制启动行。

@@ -7,6 +7,7 @@
 pub mod assets;
 pub mod bubble;
 pub mod config;
+pub mod download;
 pub mod flow;
 pub mod font;
 pub mod geometry;
@@ -2186,6 +2187,27 @@ pub struct PetWorld {
     work_tick: Cell<u64>,
 }
 
+/// 解析素材根与用户覆盖根：下载到 dsh-glance 管理目录的素材不叠加 dsh-pet 的用户主配置（
+/// 避免旧插件的 display=web / none 把下载来的素材隐藏）；显式指定或 profile 里的素材仍按旧规则。
+fn asset_roots(config: &Config) -> Option<PetRoots> {
+    let managed = assets::managed_root();
+    let assets =
+        assets::locate_with_managed(&config.dsh.home, &config.pet.assets_dir, managed.as_deref())?;
+    let managed_selected = managed.as_deref().is_some_and(|root| assets.root == root);
+    let user_root = if managed_selected {
+        assets.root.clone()
+    } else {
+        config::user_root(
+            &config.dsh.home,
+            std::env::var("DSH_PET_DATA_DIR").ok().as_deref(),
+        )
+    };
+    Some(PetRoots {
+        package_root: assets.root,
+        user_root,
+    })
+}
+
 impl PetWorld {
     /// 按配置尝试启动桌宠世界；只有至少创建一个实例窗口时才返回 `Some`。
     pub fn try_start(
@@ -2207,15 +2229,7 @@ impl PetWorld {
             log::debug!("pet: disabled in configuration");
             return None;
         }
-        let assets = assets::locate(&config.dsh.home, &config.pet.assets_dir)?;
-        let user_root = config::user_root(
-            &config.dsh.home,
-            std::env::var("DSH_PET_DATA_DIR").ok().as_deref(),
-        );
-        let roots = PetRoots {
-            package_root: assets.root.clone(),
-            user_root,
-        };
+        let roots = asset_roots(config)?;
         let merged = match config::read_all_config(&roots, true) {
             Ok(merged) => merged,
             Err(reason) => {
@@ -2334,17 +2348,9 @@ impl PetWorld {
             log::warn!("pet: reload skipped because pet is disabled; keeping current instances");
             return;
         }
-        let Some(assets) = assets::locate(&config.dsh.home, &config.pet.assets_dir) else {
+        let Some(roots) = asset_roots(config) else {
             log::warn!("pet: reload cannot locate assets; keeping current instances");
             return;
-        };
-        let user_root = config::user_root(
-            &config.dsh.home,
-            std::env::var("DSH_PET_DATA_DIR").ok().as_deref(),
-        );
-        let roots = PetRoots {
-            package_root: assets.root,
-            user_root,
         };
         let merged = match config::read_all_config(&roots, true) {
             Ok(merged) => merged,

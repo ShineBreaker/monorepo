@@ -159,6 +159,9 @@ fn main() -> glib::ExitCode {
             Rc::new(reload_configuration),
             Rc::new(retry_bridge_after_credentials),
         );
+        file_watch::watch_pet_assets(Rc::new(|| {
+            promote_to_native_pet_if_available();
+        }));
         // 悬浮窗（或桌宠窗口）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
         let screen = screen_size();
         let actions = shared_actions(application);
@@ -427,9 +430,9 @@ pub(crate) fn maybe_show_widget_hint() {
     }
 }
 
-/// 安装 dsh-pet 成功后尝试立刻把悬浮徽章换成原生桌宠，免得用户为了素材再重启一次
-/// dsh-glance。没有新素材、未启用桌宠或已经处于桌宠模式时返回 false/保持现状。
-pub(crate) fn promote_to_native_pet_after_plugins() -> bool {
+/// 下载的素材就绪后，尝试立刻把悬浮徽章换成原生桌宠，免得用户为了素材再重启一次
+/// dsh-glance。没有可用素材、未启用桌宠或已经处于桌宠模式时返回 false/保持现状。
+pub(crate) fn promote_to_native_pet_if_available() -> bool {
     if PET.with(|slot| slot.borrow().is_some()) {
         return true;
     }

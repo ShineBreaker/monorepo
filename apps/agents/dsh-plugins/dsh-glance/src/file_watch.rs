@@ -4,7 +4,7 @@
 //! 两种文件都由设置插件原子替换，所以监视目录而不是文件本身。
 //! 连接桥停在缺凭据的等待状态时，凭据出现也要重新发起连接。
 
-use crate::{auth, config};
+use crate::{auth, config, pet};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -16,6 +16,8 @@ const COALESCE_MS: u64 = 200;
 thread_local! {
     /// 监视器要一直活着才继续收到变化通知。
     static MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
+    /// 桌宠素材目录的监视器。
+    static PET_MONITOR: RefCell<Option<gio::FileMonitor>> = const { RefCell::new(None) };
 }
 
 /// 一条文件监视事件是否碰到了 `watched`：直接写入时它在 `file`，移入/移出目录时也在 `file`；
@@ -97,6 +99,52 @@ pub fn install(on_config_changed: Rc<dyn Fn()>, on_credentials_changed: Rc<dyn F
         });
     });
     MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
+}
+
+/// 监视 dsh-glance 管理的桌宠素材目录；插件把下载好的素材原子 rename 进来时通知应用。
+/// 目录不存在时先创建父目录（仅空目录），保证监视器能挂上。
+pub fn watch_pet_assets(on_changed: Rc<dyn Fn()>) {
+    let Some(assets_dir) = pet::assets::managed_root() else {
+        return;
+    };
+    let Some(parent) = assets_dir.parent() else {
+        return;
+    };
+    if let Err(error) = std::fs::create_dir_all(parent) {
+        log::warn!(
+            "cannot create pet asset directory {}: {error}",
+            parent.display()
+        );
+        return;
+    }
+    let monitor = match gio::File::for_path(parent)
+        .monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE)
+    {
+        Ok(monitor) => monitor,
+        Err(error) => {
+            log::warn!("cannot watch the pet asset directory: {error}");
+            return;
+        }
+    };
+    let watched = assets_dir;
+    let scheduled = Rc::new(Cell::new(false));
+    monitor.connect_changed(move |_, file, other_file, _| {
+        let file = file.path();
+        let other_file = other_file.and_then(|other| other.path());
+        if !touches_path(&watched, file.as_deref(), other_file.as_deref()) {
+            return;
+        }
+        if scheduled.replace(true) {
+            return;
+        }
+        let scheduled = Rc::clone(&scheduled);
+        let on_changed = Rc::clone(&on_changed);
+        glib::timeout_add_local_once(Duration::from_millis(COALESCE_MS), move || {
+            scheduled.set(false);
+            on_changed();
+        });
+    });
+    PET_MONITOR.with(|slot| *slot.borrow_mut() = Some(monitor));
 }
 
 /// 凭据文件变化且桥已经停在失败状态时，从头再连一次。
