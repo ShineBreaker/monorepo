@@ -23,11 +23,12 @@ import (
 // 快照链、锁定提交漂移的频道、可控的在线检索。没设的钩子沿用 fakeSource。
 type uxDeploySource struct {
 	fakeSource
-	overview  func() Overview
-	snapshots func() ([]deploy.Commit, error)
-	history   func() []HistoryRow
-	channels  func() []ChannelRow
-	find      func(string) ([]catalog.Channel, error)
+	overview      func() Overview
+	snapshots     func() ([]deploy.Commit, error)
+	history       func() []HistoryRow
+	channels      func() []ChannelRow
+	find          func(string) ([]catalog.Channel, error)
+	indexBuilding func() bool
 }
 
 func (u uxDeploySource) Overview() Overview {
@@ -63,6 +64,13 @@ func (u uxDeploySource) FindChannels(q string) ([]catalog.Channel, error) {
 		return u.find(q)
 	}
 	return u.fakeSource.FindChannels(q)
+}
+
+func (u uxDeploySource) IndexesBuilding() bool {
+	if u.indexBuilding != nil {
+		return u.indexBuilding()
+	}
+	return u.fakeSource.IndexesBuilding()
 }
 
 // renderDeploy 渲染部署页某条路径一帧。

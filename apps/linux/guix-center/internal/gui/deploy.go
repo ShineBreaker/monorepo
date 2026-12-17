@@ -827,6 +827,12 @@ func (s *Shell) tabChannels() {
 				tonalButton(locales.ActionRefreshCache()).Disabled(func() bool {
 					_ = s.srcRev.Get()
 					return s.src.IndexesBuilding()
+				}).Tooltip(func() string {
+					_ = s.srcRev.Get()
+					if s.src.IndexesBuilding() {
+						return locales.RefreshCacheBuildingHint()
+					}
+					return ""
 				}).OnClick(func() {
 					s.refreshIndexCache()
 				})

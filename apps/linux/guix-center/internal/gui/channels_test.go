@@ -181,4 +181,38 @@ func TestRefreshIndexCacheWiring(t *testing.T) {
 	}
 }
 
+// TestRefreshCacheDisabledHint 重建期间「刷新缓存」禁用，悬停提示说明
+// 正在重建；空闲时没有提示。
+func TestRefreshCacheDisabledHint(t *testing.T) {
+	building := true
+	src := uxDeploySource{indexBuilding: func() bool { return building }}
+	sh := New(src)
+	tr := renderChannelsTab(t, sh)
+	if got, ok := buttonDescription(tr, locales.ActionRefreshCache()); !ok || got != locales.RefreshCacheBuildingHint() {
+		t.Errorf("building tooltip = %q (%v), want %q", got, ok, locales.RefreshCacheBuildingHint())
+	}
+	if !buttonDisabled(tr, locales.ActionRefreshCache()) {
+		t.Error("refresh cache button should be disabled while rebuilding")
+	}
+	building = false
+	sh.OnEvent(app.Event{Kind: app.SnapshotReady})
+	tr.Frame()
+	if got, ok := buttonDescription(tr, locales.ActionRefreshCache()); !ok || got != "" {
+		t.Errorf("idle tooltip = %q (%v), want empty", got, ok)
+	}
+	if buttonDisabled(tr, locales.ActionRefreshCache()) {
+		t.Error("refresh cache button should be enabled once idle")
+	}
+}
+
+// buttonDisabled 报告名字恰为 name 的按钮当前是否禁用。
+func buttonDisabled(tr *ui.Tester, name string) bool {
+	for _, info := range tr.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == name {
+			return info.Disabled
+		}
+	}
+	return false
+}
+
 var errTest = errors.New("测试错误")

@@ -910,6 +910,18 @@ func (msgs Messages) ChannelsHint() string {
 	return Catalog.Format(msgs.locale, "channelsHint", nil)
 }
 
+// RefreshCacheBuildingHint says "频道索引正在重建，完成后可再次刷新"
+// in the language the app shows.
+func RefreshCacheBuildingHint() string {
+	return i18n.Say(func(l string) string { return In(l).RefreshCacheBuildingHint() })
+}
+
+// RefreshCacheBuildingHint says "频道索引正在重建，完成后可再次刷新"
+// in the language of msgs.
+func (msgs Messages) RefreshCacheBuildingHint() string {
+	return Catalog.Format(msgs.locale, "refreshCacheBuildingHint", nil)
+}
+
 // ActionOnlineSearch says "联网搜索"
 // in the language the app shows.
 func ActionOnlineSearch() string {

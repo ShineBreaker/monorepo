@@ -438,6 +438,7 @@
   "channelSearchEmpty": "No matching channels.",
   "channelUndeclaredHint": "not declared in channels.scm; cannot update alone",
   "channelsHint": "Locking pins every build to the same revision.",
+  "refreshCacheBuildingHint": "The channel index is rebuilding; refresh again when it finishes",
   "actionOnlineSearch": "Search online",
   "catalogOnline": "online",
   "notInConfig": "{name} is not in the configuration",
