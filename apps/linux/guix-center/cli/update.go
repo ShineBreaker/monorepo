@@ -154,7 +154,7 @@ func runUpdate(e *env, p cmdline.Parsed) error {
 	}
 	if scope.sub {
 		fmt.Fprintln(e.out, "--- 子模块更新 ---")
-		if err := e.updateSubmodules(a); err != nil {
+		if err := e.updateSubmodules(a, ctx); err != nil {
 			return err
 		}
 	}
@@ -186,8 +186,9 @@ func runUpdate(e *env, p cmdline.Parsed) error {
 }
 
 // updateSubmodules 经 submodules 插件更新子模块：子模块机制在核心之
-// 外，插件缺席时跳过并说明，不当作错误。
-func (e *env) updateSubmodules(a *app.App) error {
+// 外，插件缺席时跳过并说明，不当作错误。ctx 是 update 自己的信号上下
+// 文，插件动作与其余步骤一样可被 Ctrl-C 取消。
+func (e *env) updateSubmodules(a *app.App, ctx context.Context) error {
 	plugins := a.DeclaredPlugins()
 	for _, pl := range plugins {
 		if pl.ID != "submodules" || pl.Err != "" {
@@ -195,7 +196,6 @@ func (e *env) updateSubmodules(a *app.App) error {
 		}
 		for _, act := range pl.Actions {
 			if act.ID == "update" {
-				ctx := context.Background()
 				code, err := a.RunPlugin(ctx, "submodules", "update", nil, e.out)
 				if err != nil {
 					return err
@@ -255,8 +255,9 @@ func (e *env) printUpdateDryRun(a *app.App, scope updateScope, channels string, 
 }
 
 // runPlugin 是插件动作的统一入口：第一个位置参数是动作名，其余与
-// --arg 一起按 key=value 传给动作。
-func runPlugin(e *env, p cmdline.Parsed) error {
+// --arg 一起按 key=value 传给动作。ctx 是调用方的信号上下文，动作与
+// 其余命令一样可被 Ctrl-C 取消。
+func runPlugin(e *env, p cmdline.Parsed, ctx context.Context) error {
 	if len(p.Positional) == 0 {
 		return cmdline.Usagef("缺少动作名（用法: guix-center <插件> <动作> [key=value…]）")
 	}
@@ -273,7 +274,6 @@ func runPlugin(e *env, p cmdline.Parsed) error {
 		}
 		args[key] = value
 	}
-	ctx := context.Background()
 	code, err := a.RunPlugin(ctx, e.pluginID, action, args, e.out)
 	if err != nil {
 		return err

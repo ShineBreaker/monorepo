@@ -5,10 +5,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
 
+	"github.com/shinebreaker/guix-center/internal/cmdline"
 	"github.com/shinebreaker/guix-center/internal/testenv"
 )
 
@@ -273,6 +275,24 @@ func TestE2EPluginAction(t *testing.T) {
 	}
 	if !strings.Contains(out, "pong world") {
 		t.Errorf("plugin action output missing:\n%s", out)
+	}
+}
+
+// 插件动作入口把调用方的信号上下文传给动作：已取消的上下文让动作立刻
+// 失败，而不是被 Background 吞掉后照常跑完。
+func TestE2EPluginActionCancelledContext(t *testing.T) {
+	e := testenv.New(t)
+	writePlugin(t, e.Repo)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p, err := cmdline.ParseArgs([]cmdline.Spec{{Name: "repo", Kind: cmdline.Value, Value: "DIR"}},
+		[]string{"--repo", e.Repo, "ping"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &env{out: io.Discard, errOut: io.Discard, pluginID: "demoplug"}
+	if err := runPlugin(env, p, ctx); err == nil {
+		t.Fatal("已取消的上下文应当让插件动作失败")
 	}
 }
 

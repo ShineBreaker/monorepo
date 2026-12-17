@@ -192,6 +192,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	// 插件动作的统一入口：guix-center <插件> <动作> [参数…]。插件名
 	// 只在打开仓库后才知道，解析失败与发现失败都在 runPlugin 里报。
 	e.pluginID = args[0]
+	// 插件动作与其余命令共用信号语义：第一个信号取消动作，第二个直接退。
+	sig := newSignals()
+	defer sig.stop()
 	return dispatch(e, &command{
 		name:    args[0],
 		summary: "插件动作",
@@ -199,7 +202,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			repoFlag(),
 			{Name: "arg", Kind: cmdline.Repeat, Value: "KEY=VALUE", Help: "传给动作的参数"},
 		},
-		run: runPlugin,
+		run: func(e *env, p cmdline.Parsed) error { return runPlugin(e, p, sig.ctx) },
 	}, args[1:])
 }
 
