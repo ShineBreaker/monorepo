@@ -2,6 +2,7 @@
 
 use super::Actions;
 use crate::dsh_client::SessionEvent;
+use crate::i18n;
 use gtk4::prelude::*;
 use gtk4::{Align, Box, Button, Label, Orientation, Window};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -42,7 +43,7 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
         } => Some(Notice {
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
-            status: non_empty(summary).unwrap_or_else(|| "等待你的回复".to_owned()),
+            status: non_empty(summary).unwrap_or_else(|| i18n::t("wt.toast.status_needs_input")),
             auto_hide: None,
         }),
         SessionEvent::Error {
@@ -52,13 +53,13 @@ pub(super) fn notice(event: &SessionEvent, done_toast_secs: u64) -> Option<Notic
         } => Some(Notice {
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
-            status: non_empty(message).unwrap_or_else(|| "任务出错".to_owned()),
+            status: non_empty(message).unwrap_or_else(|| i18n::t("wt.toast.status_error")),
             auto_hide: None,
         }),
         SessionEvent::Done { session_id, title } => (done_toast_secs > 0).then(|| Notice {
             session_id: session_id.clone(),
             title: display_title(title.as_deref(), session_id),
-            status: "已完成".to_owned(),
+            status: i18n::t("wt.toast.status_done"),
             auto_hide: Some(Duration::from_secs(done_toast_secs)),
         }),
         SessionEvent::Working { .. } | SessionEvent::Removed { .. } => None,
@@ -71,7 +72,7 @@ fn display_title(title: Option<&str>, session_id: &str) -> String {
     }
     let session_id = session_id.trim();
     if session_id.is_empty() {
-        return "会话".to_owned();
+        return i18n::t("wt.toast.title_fallback");
     }
     let mut short: String = session_id.chars().take(SHORT_ID_CHARS).collect();
     if session_id.chars().count() > SHORT_ID_CHARS {
@@ -256,7 +257,7 @@ impl Toast {
         provider.load_from_string(style());
         crate::style::install(&provider, "toast style");
         let window = Window::new();
-        window.set_title(Some("dsh-glance toast"));
+        window.set_title(Some(&i18n::t("wt.toast.window_title")));
         window.set_default_size(SIZE.0, SIZE.1);
         window.set_decorated(false);
         window.set_resizable(false);
@@ -294,7 +295,7 @@ impl Toast {
         let close = Button::with_label("×");
         close.add_css_class("dsh-toast-close");
         close.set_valign(Align::Center);
-        close.set_tooltip_text(Some("关闭"));
+        close.set_tooltip_text(Some(&i18n::t("wt.toast.close_tooltip")));
         card.append(&text_box);
         card.append(&close);
         window.set_child(Some(&card));
@@ -485,6 +486,7 @@ pub(super) fn style() -> &'static str {
 mod tests {
     use super::{notice, place, style, SIZE};
     use crate::dsh_client::SessionEvent;
+    use crate::i18n;
 
     fn needs_input(title: Option<&str>, summary: &str) -> SessionEvent {
         SessionEvent::NeedsInput {
@@ -503,7 +505,7 @@ mod tests {
 
         let fallback = notice(&needs_input(None, "  "), 6).unwrap();
         assert_eq!(fallback.title, "session-…");
-        assert_eq!(fallback.status, "等待你的回复");
+        assert_eq!(fallback.status, i18n::t("wt.toast.status_needs_input"));
 
         let error = notice(
             &SessionEvent::Error {
@@ -527,7 +529,7 @@ mod tests {
             6,
         )
         .unwrap();
-        assert_eq!(blank_error.status, "任务出错");
+        assert_eq!(blank_error.status, i18n::t("wt.toast.status_error"));
 
         let done = notice(
             &SessionEvent::Done {
@@ -537,7 +539,7 @@ mod tests {
             6,
         )
         .unwrap();
-        assert_eq!(done.status, "已完成");
+        assert_eq!(done.status, i18n::t("wt.toast.status_done"));
         assert_eq!(done.auto_hide, Some(std::time::Duration::from_secs(6)));
         assert_eq!(
             notice(
@@ -596,7 +598,7 @@ mod tests {
             6,
         )
         .unwrap();
-        assert_eq!(unnamed.title, "会话");
+        assert_eq!(unnamed.title, i18n::t("wt.toast.title_fallback"));
     }
 
     /// 提醒条优先在徽章上方，放不下翻到下方；离徽章比截屏留边远，水平不越出屏幕。

@@ -18,6 +18,7 @@ pub(crate) fn install_file_drop(
 
 use crate::config::{self, WidgetConfig};
 use crate::dsh_client::SessionEvent;
+use crate::i18n;
 use crate::main_window::BridgeSnapshot;
 use gtk4::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -106,7 +107,7 @@ impl Widget {
         provider.load_from_string(&style(config));
         crate::style::install(&provider, "widget style");
         let window = gtk4::Window::new();
-        window.set_title(Some("dsh-glance"));
+        window.set_title(Some(&i18n::t("wt.widget.window_title")));
         window.set_default_size(size, size);
         window.set_decorated(false);
         window.set_resizable(false);
@@ -207,7 +208,10 @@ impl Widget {
             BridgeEvent::Status(status) => self.on_bridge_status(&BridgeSnapshot::from(status)),
             BridgeEvent::Session(session) => self.on_session_event(session),
             BridgeEvent::PromptSubmitted { .. } => self.on_prompt_submitted(),
-            BridgeEvent::PromptFailed { message } => self.on_prompt_failed(message),
+            BridgeEvent::PromptFailed { error } => {
+                let reason = error.render(i18n::active());
+                self.on_prompt_failed(&reason);
+            }
             BridgeEvent::Work(_) => {}
         }
     }
@@ -547,10 +551,16 @@ fn install_menu(
 ) {
     use gtk4::gio;
     let menu = gio::Menu::new();
-    menu.append(Some("打开主窗口"), Some("widget.open-main"));
-    menu.append(Some("重置到右下角"), Some("widget.reset"));
-    menu.append(Some("立即重连"), Some("widget.reconnect"));
-    menu.append(Some("退出"), Some("widget.quit"));
+    menu.append(
+        Some(&i18n::t("wt.widget.menu_open_main")),
+        Some("widget.open-main"),
+    );
+    menu.append(Some(&i18n::t("wt.widget.menu_reset")), Some("widget.reset"));
+    menu.append(
+        Some(&i18n::t("wt.widget.menu_reconnect")),
+        Some("widget.reconnect"),
+    );
+    menu.append(Some(&i18n::t("wt.widget.menu_quit")), Some("widget.quit"));
 
     // 每个菜单项是一个动作：激活时跑一段闭包。
     let group = gio::SimpleActionGroup::new();
@@ -604,6 +614,7 @@ mod tests {
     };
     use crate::config::WidgetConfig;
     use crate::dsh_client::SessionEvent;
+    use crate::i18n::{self, Locale, LocalizedMessage};
     use crate::main_window::BridgeSnapshot;
     use gtk4::prelude::*;
     use gtk4_layer_shell::{Edge, Layer, LayerShell};
@@ -611,6 +622,138 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const CONNECTED: BridgeSnapshot = BridgeSnapshot::Connected;
+
+    #[test]
+    fn widget_tray_copy_is_localized_in_both_languages() {
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.prompt.open_in_main"),
+            "在主窗口打开"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.prompt.open_in_main"),
+            "Open in main window"
+        );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.path_chip"), "{path} ×");
+        assert_eq!(i18n::t_in(Locale::En, "wt.prompt.path_chip"), "{path} ×");
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.send"), "发送");
+        assert_eq!(i18n::t_in(Locale::En, "wt.prompt.send"), "Send");
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.sending"), "发送中…");
+        assert_eq!(i18n::t_in(Locale::En, "wt.prompt.sending"), "Sending…");
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.prompt.window_title"),
+            "dsh-glance prompt"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.prompt.window_title"),
+            "dsh-glance prompt"
+        );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.toast.close_tooltip"), "关闭");
+        assert_eq!(i18n::t_in(Locale::En, "wt.toast.close_tooltip"), "Close");
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.toast.status_done"), "已完成");
+        assert_eq!(i18n::t_in(Locale::En, "wt.toast.status_done"), "Done");
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.toast.status_error"),
+            "任务出错"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.toast.status_error"),
+            "Task failed"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.toast.status_needs_input"),
+            "等待你的回复"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.toast.status_needs_input"),
+            "Waiting for your reply"
+        );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.toast.title_fallback"), "会话");
+        assert_eq!(i18n::t_in(Locale::En, "wt.toast.title_fallback"), "Session");
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.toast.window_title"),
+            "dsh-glance toast"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.toast.window_title"),
+            "dsh-glance toast"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.tray.menu_open_main"),
+            "打开主窗口"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.tray.menu_open_main"),
+            "Open main window"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.tray.menu_quick_prompt"),
+            "快捷输入"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.tray.menu_quick_prompt"),
+            "Quick prompt"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.tray.menu_quit"),
+            "退出 dsh-glance"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.tray.menu_quit"),
+            "Quit dsh-glance"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.tray.menu_reconnect"),
+            "立即重连"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.tray.menu_reconnect"),
+            "Reconnect now"
+        );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.tray.title"), "dsh-glance");
+        assert_eq!(i18n::t_in(Locale::En, "wt.tray.title"), "dsh-glance");
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.tray.tooltip_description"),
+            "DSH 桌面伴侣"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.tray.tooltip_description"),
+            "DSH desktop companion"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.widget.menu_open_main"),
+            "打开主窗口"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.widget.menu_open_main"),
+            "Open main window"
+        );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.widget.menu_quit"), "退出");
+        assert_eq!(i18n::t_in(Locale::En, "wt.widget.menu_quit"), "Quit");
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.widget.menu_reconnect"),
+            "立即重连"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.widget.menu_reconnect"),
+            "Reconnect now"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.widget.menu_reset"),
+            "重置到右下角"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.widget.menu_reset"),
+            "Reset to bottom-right corner"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::ZhCn, "wt.widget.window_title"),
+            "dsh-glance"
+        );
+        assert_eq!(
+            i18n::t_in(Locale::En, "wt.widget.window_title"),
+            "dsh-glance"
+        );
+    }
 
     #[test]
     fn nothing_happening_is_idle() {
@@ -624,7 +767,11 @@ mod tests {
             Look::Connecting
         );
         assert_eq!(
-            aggregate(&BridgeSnapshot::Failed("no dsh web".to_owned()), [], false),
+            aggregate(
+                &BridgeSnapshot::Failed(LocalizedMessage::new("wt.toast.status_error")),
+                [],
+                false
+            ),
             Look::Error
         );
     }
@@ -651,7 +798,7 @@ mod tests {
         // 桥断了比什么都红。
         assert_eq!(
             aggregate(
-                &BridgeSnapshot::Failed("down".to_owned()),
+                &BridgeSnapshot::Failed(LocalizedMessage::new("wt.toast.status_error")),
                 [Session::NeedsInput],
                 false
             ),
@@ -1312,7 +1459,7 @@ mod tests {
         panel.submit();
         assert_eq!(submitted.borrow().len(), 1, "one submission was sent");
         assert_eq!(panel.draft(), "帮我看看这个");
-        assert_eq!(panel.status_text(), "发送中…");
+        assert_eq!(panel.status_text(), i18n::t("wt.prompt.sending"));
         panel.submit();
         assert_eq!(
             submitted.borrow().len(),

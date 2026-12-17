@@ -2,6 +2,7 @@
 
 use super::drag;
 use super::Actions;
+use crate::i18n;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Box, Button, EventControllerKey, Label, Orientation, PolicyType, PropagationPhase,
@@ -225,7 +226,7 @@ impl PromptPanel {
         provider.load_from_string(style());
         crate::style::install(&provider, "prompt panel style");
         let window = Window::new();
-        window.set_title(Some("dsh-glance prompt"));
+        window.set_title(Some(&i18n::t("wt.prompt.window_title")));
         window.set_default_size(SIZE.0, SIZE.1);
         window.set_decorated(false);
         window.set_resizable(false);
@@ -269,11 +270,11 @@ impl PromptPanel {
         status.set_wrap(true);
         status.set_visible(false);
 
-        let open = Button::with_label("在主窗口打开");
+        let open = Button::with_label(&i18n::t("wt.prompt.open_in_main"));
         open.add_css_class("dsh-prompt-open");
         open.set_halign(Align::Start);
         open.set_hexpand(true);
-        let send = Button::with_label("发送");
+        let send = Button::with_label(&i18n::t("wt.prompt.send"));
         send.add_css_class("dsh-prompt-send");
         send.set_halign(Align::End);
         send.set_sensitive(false);
@@ -432,7 +433,9 @@ impl PromptPanel {
         }
         let paths = self.paths.borrow().clone();
         for path in &paths {
-            let label = Label::new(Some(&format!("{} ×", path.display())));
+            let display = path.display().to_string();
+            let chip_text = i18n::t_args("wt.prompt.path_chip", &[("path", display.as_str())]);
+            let label = Label::new(Some(&chip_text));
             label.set_max_width_chars(CHIP_CHARS);
             label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             let chip = Button::new();
@@ -486,7 +489,7 @@ impl PromptPanel {
         }
         self.pending.set(true);
         self.send.set_sensitive(false);
-        self.set_status("发送中…", false);
+        self.set_status(&i18n::t("wt.prompt.sending"), false);
         if let Err(reason) = (self.actions.submit_prompt)(text, paths) {
             self.failed(&reason);
         }

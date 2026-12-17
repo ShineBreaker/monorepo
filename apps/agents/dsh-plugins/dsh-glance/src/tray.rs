@@ -4,6 +4,7 @@
 //! `org.kde.StatusNotifierWatcher` 收集 SNI 图标。`gtk4` 已经移除了状态图标，
 //! 这里直接用已有的 `gio` 在会话总线上注册 SNI 与 dbusmenu 对象，不引入新依赖。
 
+use crate::i18n;
 use gio::prelude::*;
 use glib::variant::ObjectPath;
 use glib::{Variant, VariantDict, VariantTy};
@@ -252,7 +253,7 @@ fn sni_property(name: &str) -> Variant {
     match name {
         "Category" => "ApplicationStatus".to_variant(),
         "Id" => "dsh-glance".to_variant(),
-        "Title" => "dsh-glance".to_variant(),
+        "Title" => i18n::t("wt.tray.title").to_variant(),
         "Status" => "Active".to_variant(),
         "WindowId" => 0u32.to_variant(),
         "IconThemePath" => "".to_variant(),
@@ -264,8 +265,8 @@ fn sni_property(name: &str) -> Variant {
         "ToolTip" => Variant::tuple_from_iter([
             "".to_variant(),
             empty_pixmap_array(),
-            "dsh-glance".to_variant(),
-            "DSH 桌面伴侣".to_variant(),
+            i18n::t("wt.tray.title").to_variant(),
+            i18n::t("wt.tray.tooltip_description").to_variant(),
         ]),
         "Menu" => ObjectPath::try_from(MENU_PATH.to_owned())
             .map(|path| path.to_variant())
@@ -310,19 +311,19 @@ fn item_pairs(id: i32) -> Vec<(&'static str, Variant)> {
             ("visible", true.to_variant()),
             ("enabled", true.to_variant()),
         ],
-        1 => label_pairs("打开主窗口"),
-        2 => label_pairs("快捷输入"),
-        3 => label_pairs("立即重连"),
+        1 => label_pairs(&i18n::t("wt.tray.menu_open_main")),
+        2 => label_pairs(&i18n::t("wt.tray.menu_quick_prompt")),
+        3 => label_pairs(&i18n::t("wt.tray.menu_reconnect")),
         4 => vec![
             ("type", "separator".to_variant()),
             ("visible", true.to_variant()),
         ],
-        5 => label_pairs("退出 dsh-glance"),
+        5 => label_pairs(&i18n::t("wt.tray.menu_quit")),
         _ => Vec::new(),
     }
 }
 
-fn label_pairs(label: &'static str) -> Vec<(&'static str, Variant)> {
+fn label_pairs(label: &str) -> Vec<(&'static str, Variant)> {
     vec![
         ("label", label.to_variant()),
         ("enabled", true.to_variant()),
@@ -606,11 +607,11 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "打开主窗口",
-                "快捷输入",
-                "立即重连",
-                "separator",
-                "退出 dsh-glance"
+                i18n::t("wt.tray.menu_open_main"),
+                i18n::t("wt.tray.menu_quick_prompt"),
+                i18n::t("wt.tray.menu_reconnect"),
+                "separator".to_owned(),
+                i18n::t("wt.tray.menu_quit"),
             ]
         );
     }
@@ -621,7 +622,10 @@ mod tests {
         assert_eq!(shallow.child_value(2).n_children(), 0);
         let filtered = layout_variant(1, 0, &["label".to_owned()]).expect("item layout");
         let props = filtered.child_value(1);
-        assert_eq!(prop_string(&props, "label").as_deref(), Some("打开主窗口"));
+        assert_eq!(
+            prop_string(&props, "label"),
+            Some(i18n::t("wt.tray.menu_open_main"))
+        );
         let props_dict = VariantDict::new(Some(&props));
         assert_eq!(
             props_dict

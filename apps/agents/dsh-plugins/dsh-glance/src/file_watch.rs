@@ -161,6 +161,7 @@ pub fn retry_bridge_after_credentials(
 #[cfg(test)]
 mod tests {
     use super::{retry_bridge_after_credentials, touches_path};
+    use crate::i18n::LocalizedMessage;
     use crate::main_window::BridgeSnapshot;
     use std::path::Path;
 
@@ -185,12 +186,16 @@ mod tests {
         let retry = || attempted.set(attempted.get() + 1);
 
         retry_bridge_after_credentials(
-            Some(&BridgeSnapshot::Failed("unauthorized".to_owned())),
+            Some(&BridgeSnapshot::Failed(LocalizedMessage::new(
+                "wt.toast.status_error",
+            ))),
             &retry,
         );
         assert_eq!(attempted.get(), 1);
         retry_bridge_after_credentials(
-            Some(&BridgeSnapshot::NeedsSetup("missing".to_owned())),
+            Some(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
+                "wt.toast.status_needs_input",
+            ))),
             &retry,
         );
         assert_eq!(attempted.get(), 2);
