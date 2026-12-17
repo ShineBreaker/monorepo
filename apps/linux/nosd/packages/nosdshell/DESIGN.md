@@ -25,7 +25,7 @@ DDE 15 的界面安静、扁平、几何感强。表面要么是"模糊加黑色
 1. **用蒙版，不用色块。** 常驻面板的背景是背后模糊加一层半透明蒙版。蒙版颜色取自配色方案的表面角色〔演进：原为纯黑、纯白字面量〕，面板取 `mSurface`，弹出层取 `mSurfaceVariant`；蒙版的 DDE 透明度和模糊行为不变。Deepin 方案的表面值（暗 `#181818`、浅 `#F8F8F8`）就是 DDE 15 的近黑、近白观感，其他方案得到各自色调的玻璃（§5）。面板背景不用渐变，也不直接铺 Material 的不透明 tonal surface。OSD 和通知气泡这类瞬时提示例外，它们读 `maskTransient` 令牌族：经典形态是不透明浅色实底（DDE 原版），也可以切换为深色玻璃或跟随明暗模式（§1.2，`ui.transientSurface`）。
 2. **前景透明度阶梯。** 表面上的所有层级都是"该表面的前景色 × 某个透明度"。暗色面用 `onShell`，壁纸面用恒白，浅色瞬时面用深色文字色（§1.3）。
 3. **一个强调色。** `#2CA7F8` 只用在：当前活动项、菜单悬停行、按下态、进度和高亮、链接。其他地方不出现。
-4. **小圆角。** 圆角在 4–10 px 之间（§1.4）。除头像、圆点这类正圆外，不要胶囊形，不要大圆角卡片。
+4. **小圆角。** 圆角在 4–12 px 之间（§1.4），遵循同心圆角公式 $r_{\text{out}} = r_{\text{in}} + p$。除开关（`10 px`）和独立动作按钮（`16 px`）两处胶囊以及头像、圆点等正圆外，不用超大圆角卡片。
 5. **贴边并居中。** 任务栏贴住屏幕边缘并居中；控制中心贴右边、占满屏高；弹出层用带箭头的矩形指向触发它的任务栏图标，与栏保持分离，不用 Noctalia 的 attached panel 和反向圆角。
 6. **动效有感知，但不抢注意力〔CDS〕。** 每个动效都要交代一件事：东西从哪里来、往哪里去、操作是否被接收。动效只用 §1.7 的令牌，曲线只用 §1.7 的曲线表，不写 `Linear` 之外的具名缓动。指针反馈分两类：独立的按钮类控件（按钮、图标按钮、页签、快捷开关格、分段按钮）悬停时底色和文字色用 150 ms 淡变，按下时整体微缩到 0.975，松开时带一点回弹复位（§1.11）；成组排列的行类元素（菜单行、列表行、网格单元、设置行、导航按钮、任务栏项）的指针态仍然瞬变，与 DDE 的即时重绘一致，指针扫过一串行时不留拖影，也不缩放。弹出层进场时从锚点方向缩放加位移，带约 2% 的轻微回弹；出场更短、不回弹。
 7. **每个效果都要有降级方案。** 关掉模糊时，蒙版要更不透明（§1.2）。关掉动画或进入性能模式时，时长为 0，装饰性循环停止（`Style.reduceMotion`，§1.7）。
@@ -91,27 +91,31 @@ DDE 15 的界面安静、扁平、几何感强。表面要么是"模糊加黑色
 
 | 层级 | α | 典型用途 | 来源 |
 |---|---|---|---|
-| `idle` | 0.03 | 控制中心模块格子默认态、更新提示条 | `gxde-control-center/src/frame/navigation/navdelegate.cpp:41-57`（7/255） |
+| `idle` | 0.03 | 控制中心模块格子默认态、更新提示条、禁用控件底色 | `gxde-control-center/src/frame/navigation/navdelegate.cpp:41-57`（7/255） |
 | `subtle` | 0.05 | 小窗口启动器里视图的容器底色 | launcher `miniframe.qss #ViewWrapper` |
-| `hover` | 0.10 | 列表行悬停、分隔线、插件项悬停、启动器搜索结果 | `gxde-launcher/src/delegate/applistdelegate.cpp:79-90`；`gxde-dock/frame/item/pluginsitem.cpp:131-160` |
-| `field` | 0.15 | 密码框底色、控制中心分隔线 | `gxde-session-ui/session-widgets/userinputwidget.cpp:58-69` |
-| `strong` | 0.20 | 设置项底色（`rgba(238,238,238,.2)`）、搜索框底色、高效模式下运行中应用的底色 | control-center dark.qss `SettingsItem`；launcher `#SearchEdit`；`appitem.cpp:316` |
-| `checked` | 0.30 | 选中、可交互设置行的悬停 | control-center dark.qss / common.qss |
+| `hover` | 0.10 | 列表行悬停、扁平图标按钮悬停、插件项悬停、启动器搜索结果 | `gxde-launcher/src/delegate/applistdelegate.cpp:79-90`；`gxde-dock/frame/item/pluginsitem.cpp:131-160` |
+| `field` | 0.15 | 密码框底色、输入框/下拉框底色、控制中心分隔线 | `gxde-session-ui/session-widgets/userinputwidget.cpp:58-69` |
+| `strong` | 0.20 | 设置项底色（`rgba(238,238,238,.2)`）、独立按钮常态、滑槽未填充段、激活页签、搜索框底色、高效模式运行中应用 | control-center dark.qss `SettingsItem`；launcher `#SearchEdit`；`appitem.cpp:316` |
+| `indicator` | 0.25 | 时尚模式运行指示条、滚动条常驻滑块常态 | `gxde-dock indicator.png` |
+| `checked` | 0.30 | 选中、可交互设置行悬停、独立按钮悬停、滚动条悬停 | control-center dark.qss / common.qss |
+| `press` | 0.50 | 滚动条按下、浅色高亮强调按压层 | `gxde-control-center` / `Style.qml` |
 
 **黑色压暗**（用在模糊壁纸上的选中块）：`rgba(0,0,0,0.41)`（105/255），用于全屏启动器网格的悬停/选中，以及关机按钮的选中态（`gxde-launcher/src/delegate/appitemdelegate.cpp:131-140`；`gxde-session-ui/widgets/rounditembutton.cpp:175-189`）。
 
 ### 1.4 圆角
 
-| 令牌 | px | 用途 | 来源 |
+| 令牌 | px | 用途与同心嵌套关系 | 来源 |
 |---|---|---|---|
-| `radiusRow` | 4 | 列表行悬停、导航按钮、小窗口启动器的按钮、暗色菜单 | `applistdelegate.cpp:79-90`；`deepin-menu/src/dmenubase.cpp:45-62` |
-| `radiusItem` | 5 | 控制中心格子、设置组的首尾行、搜索框、时尚模式任务栏窗口、登录按钮 | `navdelegate.cpp`；common.qss；`gxde-dock/frame/window/mainwindow.cpp:842` |
-| `radiusPopup` | 6 | 带箭头弹出层、密码框、快捷开关的选中块、插件悬停 | `gxde-dock/frame/item/dockitem.cpp:68`；`quickswitchbutton.cpp:74-99` |
-| `radiusWindow` | 8 | 通知气泡、对话框（`dtk-window-radius`）、浅色菜单 | `bubble.cpp:288-296`；xsettings `dtk-window-radius=8` |
-| `radiusLarge` | 10 | OSD、关机按钮选中块、启动器网格悬停、时尚托盘胶囊、小窗口启动器贴近任务栏的那个角 | `dde-osd/container.cpp:318-321`；`rounditembutton.cpp`；`appitemdelegate.cpp:131`；`gxde-launcher/src/windowedframe.h:159` |
+| `radiusNone` | 0 | 高效任务栏、控制中心贴边、`.linked` 内侧、设置组中间行 | `frame.cpp:150` |
+| `radiusMicro` | 2 | 仅限 2 px 滑槽/进度条端帽与 4 px 滚动条细滑块 | `dde-osd` 进度条 |
+| `radiusRow` | 4 | 列表行、菜单项、树视图行、图标/工具栏/导航按钮、复选框（16×16） | `applistdelegate.cpp:79-90`；`deepin-menu/src/dmenubase.cpp:45-62` |
+| `radiusItem` | 6 | 输入/下拉/数值框、控制中心格子、设置组首尾行、页签、搜索框、时尚任务栏、密码框、行内卡片 | 〔演进：统一为 6 px，兼容 `4px` 网格并消除原 5 px 奇数值〕 |
+| `radiusPopup` | 8 | 菜单（`radiusRow 4 + pad 4 = 8` 同心）、带箭头弹出层、Popover、Tooltip、通知气泡、桌面挂件 | `bubble.cpp:288-296` |
+| `radiusWindow` | 12 | CSD 应用窗口（`radiusRow 4 + pad 8 = 12` 同心）、对话框、OSD 方块、关机按钮块、启动器网格悬停、时尚托盘胶囊（`radiusLarge` 为其语义别名） | 〔演进：与 4 px 间距同心闭合，取代原 8/10 px〕 |
+| `radiusPill` | 16 | 仅独立动作按钮（`height=32`，`r=16`）；开关按 `height/2=10` 派生（`40×20` 胶囊） | §3.5.4 / §8.3 |
 
-- 圆角令牌的基准值不超过 10 px，正圆除外。
-- `general.radiusRatio` 和 `iRadiusRatio`（取值 0–2，即 0–200%，默认 1）继续作为整体缩放系数。用户可以借它把整套圆角等比放大到超过 10 px，这是有意留给用户的调节空间。
+- 非胶囊圆角基准值不超过 12 px，且遵循同心圆角公式 $r_{\text{out}} = r_{\text{in}} + p$（菜单项 `4` + 内边距 `4` = 菜单 `8`；内容行 `4` + 窗口边距 `8` = 窗口 `12`）。
+- `general.radiusRatio` 和 `iRadiusRatio`（取值 0–2，即 0–200%，默认 1）继续作为整体缩放系数。用户可以借它把整套圆角等比放大，这是有意留给用户的调节空间。
 - 控制中心贴边部分是直角（`frame.cpp:150`）。任务栏在高效模式下是直角。
 
 ### 1.5 文字
@@ -308,6 +312,23 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 - **滚动边缘淡出。** 可滚动区域在还有内容的一侧把边缘 28 px 内的内容淡出，透明度按 7 个停靠点非线性过渡：从内向外依次在 15%、30%、45%、60%、75%、87%、100% 处为 .05、.15、.30、.50、.70、.85、1 的不透明度〔`cds-theme.css:196,820-821`；线性渐变的淡出会在中段显得发灰〕。淡出区的高度等于这一侧还能滚动的距离，最多 28 px：滚到顶时顶部淡出区为 0，刚开始滚动时淡出区随滚动距离从 0 长到 28 px，所以列表在静止的首尾不缺一块，第一下滚动也不会突然出现一段淡出。键盘选中的行（或网格单元）落在某一侧的淡出区里时，这一侧不淡出，选中项保持完整可读。淡出是对内容本身的透明度遮罩（公共件 `NScrollEdgeMask`），不是在内容上盖一条底色渐变，所以在半透明的玻璃面上也能淡到完全透明，不需要猜底色。`NScrollView`、`NListView`、`NGridView` 的 `edgeFade` 默认开启；内容不足一屏时没有淡出。全屏启动器的应用网格（§3.4.1）关闭淡出（`edgeFade: false`）：网格几乎占满整屏，遮罩要求把整块网格渲染到一张离屏纹理，会加重启动器打开动画时的绘制负担。
 - **等宽数字。** 会跳动的数值（百分比、时间、计数、温度）用 `NText` 的 `numeric: true`，即界面字体加 `tnum`（§1.5）〔`AGENTS.md` DO #2〕。
 
+### 1.12 间距与嵌套体系（4px 网格与格式塔原则）〔演进〕
+
+全系统（Shell、GTK3/4、Kvantum）共用以 **4 px** 为基数的间距体系（`spec/tokens.toml` `[spacing]`），消除旧 1/2/4/6/9/13/18 px 的非网格拼凑。所有可见布局留白必须取自下表；`1 px`（发丝描边、分隔线、`SettingsGroup` 1 px 行缝）和 `2 px`（滑槽厚度、开关内缩）属于结构微距，不作布局间距使用。
+
+按格式塔（Gestalt）的**接近性原则（Proximity）**与**共同区域原则（Common Region）**，外层容器间距必须严格大于内层元素间距，满足嵌套单调不等式：
+
+$$G_{\text{module}}(32) > G_{\text{section}}(24) > G_{\text{group}}(16) \ge P_{\text{panel}}(16) > P_{\text{control}}(12) > G_{\text{control}}(8) > G_{\text{atomic}}(4)$$
+
+| 令牌 | px | 网格 | 格式塔层级 | 语义赋值与典型落点 |
+|---|---|---|---|---|
+| `marginXS` (`spaceAtomic`) | 4 | 1u | 接近性 L0 | 单控件内紧密耦合元素：按钮图标↔文字、标题↔副标题、菜单容器内边距（配合 `radiusRow 4` 形成 `radiusPopup 8` 同心角）、紧密工具栏项间距 |
+| `marginS` (`spaceControl`) | 8 | 2u | 接近性 L1 | 同组同级控件间距、设置行上下内边距（8 px）、设置内容区右缩进（8 px）、`NValueSlider` 标题↔滑槽（8 px）、弹层/工具提示内边距、节标题↔所属组、Qt `layout_spacing` |
+| `marginM` (`spaceRow`) | 12 | 3u | 共同区域 L2 | 设置行左标题↔右控件列（12 px）、模块头↔首组间距（`12 < 16` 使标题归属于下方组而非上方模块）、输入框/下拉框水平内边距（12 px）、气泡堆叠间距、Qt `layout_margin` |
+| `marginL` (`spaceGroup`) | 16 | 4u | 共同区域 L3 | `NSettingsGroup` 组间间隔（16 px）、设置行左右内边距（16 px）、独立按钮水平内边距（16 px）、菜单项左右内边距（16 px）、卡片/面板内容外边距（16 px） |
+| `marginXL` (`spaceSection`) | 24 | 6u | 图底层级 L4 | 对话框内容区外边距（24 px）、页面大分区间隔、设置页尾部留白（24 px） |
+| `marginXXL` (`spaceModule`) | 32 | 8u | 图底层级 L5 | 所有设置页模块之间的大间隔（32 px），明确高于组间（16 px）与模块头（12 px） |
+
 ---
 
 ## 2. Noctalia 功能与 DDE 15 模块的对照
@@ -354,7 +375,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
   - 项高 = 图标尺寸 × 1.5（时尚）或 × 1.2（高效）。
   - 项宽 = 项高 × 1.1（时尚）或 × 1.4（高效）。
   - 项内图标边长 = min(w,h) × 0.8（时尚）或 × 0.7（高效）。
-- 背景：`maskDark`，再乘 `dock.backgroundOpacity`（默认 1.0，范围 0.3–1.0）〔演进〕。直接贴边，没有阴影，没有边框。时尚模式在启用合成时圆角为 5（`radiusItem`），高效模式为直角。
+- 背景：`maskDark`，再乘 `dock.backgroundOpacity`（默认 1.0，范围 0.3–1.0）〔演进〕。直接贴边，没有阴影，没有边框。时尚模式在启用合成时圆角为 6（`radiusItem`），高效模式为直角。
 - 隐藏模式（对应 DDE 的 `hide-mode`）：
   - `keep-showing`：预留屏幕空间（exclusive）。
   - `keep-hidden`：自动隐藏。
@@ -387,7 +408,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
   - 运行中：填充白 × 0.2。
   - 请求注意：填充 `attention` × 0.8。
 - 显示桌面条：宽 10 px，与前一项间隔 1 px。默认白 × 0.1，悬停白 × 0.2，按下为 `accent` 实色（`showdesktopitem.cpp:86-98`）。点击动作取决于合成器：支持时显示桌面，否则切换概览；两者都不支持时隐藏。
-- 插件项悬停：插件的 sizeHint 区域内画白 × 0.1 底色，圆角 6。
+- 插件项悬停：插件的 sizeHint 区域内画白 × 0.1 底色，圆角 8（`radiusPopup`）。
 - 被收纳的托盘图标放进一个 24×24 的箭头容器，箭头指向远离屏幕边的方向（`containeritem.cpp`）。
 
 #### 3.1.4 插件（原 Bar 挂件）
@@ -399,7 +420,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 | Launcher | 启动器图标，`dock.launcherIconSize` px（0 = 推导为 16，与其余插件 glyph 同号） | 启动器图标（0.6–0.8） |
 | Taskbar | 应用项（§3.1.3） | 应用条段——DockContent 的 taskbarComp，条目可移动/删除/配置（`onlyActiveWorkspaces` 等实例设置在齿轮里生效） |
 | Clock | 白字两行居中 `hh:mm` / `yyyy/MM/dd`；竖放时三行；宽 = 字宽 + 20 | 占满一个应用项大小的槽位，显示"时钟图标"：表盘为槽位的 0.8 倍，上面是大号数字时间。它与应用图标同级，不是小瓦片（`datetimewidget.cpp` 的 sizeHint 返回应用项槽位），不受 `dock.pluginSpacing` 影响 |
-| Tray | 16 px 图标排成一行，间距 10 | 时尚托盘：圆角 10 的胶囊，可展开、收起；分隔线 2 px，白 × 0.1（`fashiontraycontrolwidget.cpp`）。胶囊底色与其他插件瓦片一致，用 `overlay` 阶梯（`subtle`、`hover`、`checked`）〔演进：上游展开态是暗色 `#282828` × 0.5〕。图标默认彩色；挂件的"图标着色"（`colorizeIcons`）开关对任务栏内联图标、时尚胶囊和收纳弹层同键生效，开启后统一按 `onShell` 单色化 |
+| Tray | 16 px 图标排成一行，间距 10 | 时尚托盘：圆角 12（`radiusLarge`）的胶囊，可展开、收起；分隔线 2 px，白 × 0.1（`fashiontraycontrolwidget.cpp`）。胶囊底色与其他插件瓦片一致，用 `overlay` 阶梯（`subtle`、`hover`、`checked`）〔演进：上游展开态是暗色 `#282828` × 0.5〕。图标默认彩色；挂件的"图标着色"（`colorizeIcons`）开关对任务栏内联图标、时尚胶囊和收纳弹层同键生效，开启后统一按 `onShell` 单色化 |
 | Volume / Microphone / Network / Bluetooth / VPN / Brightness / Battery | 16 px symbolic 图标，sizeHint 26×26；Battery 在图标右侧加百分比文字 | 0.8 倍的图标 |
 | SessionMenu | `system-shutdown` symbolic | `system-shutdown` 彩色图标 |
 | NotificationHistory | 铃铛 symbolic（有未读时显示角标） | 铃铛图标；点击打开控制中心的通知页 |
@@ -430,7 +451,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 
 凡是从任务栏项弹出的面板，都用这个形态：
 
-- 形状：圆角矩形，`radiusPopup` = 6；箭头宽 18、高 10，指向触发项，箭头尖端距项边缘 2 px（`dockitem.cpp:64-71,441-456`）。
+- 形状：圆角矩形，`radiusPopup` = 8；箭头宽 18、高 10，指向触发项，箭头尖端距项边缘 2 px（`dockitem.cpp:64-71,441-456`）。
 - 背景 `popupDark`，描边 `borderDark`，阴影见 §1.6。
 - 与任务栏保持分离。Noctalia 的 `panelsAttachedToBar` 对这类面板不起作用。
 - 内容宽度：200–320 px（声音 200、磁盘 300）。行高 36，左右内边距 10–20。
@@ -447,17 +468,17 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 
 **暗色带箭头菜单**（DDockMenu，用于任务栏项、托盘应用、启动器项）。来源：`deepin-menu/src/ddockmenu.cpp`、`dmenucontent.cpp`。
 
-- 外框同 §3.2，箭头宽 18 × 高 10。
-- 行高 = 字高 + 8（上下内边距各 4）。左右内边距 20。宽 = 最长文字 + 50，最大 500。
-- 普通项：透明底、白字。悬停：整行填 `accent`，白字。禁用：`#646464`。
-- 悬停块带 `radiusRow`（4）圆角〔演进：`dmenucontent.cpp:181` 原版用 `fillRect` 画直角。行已经缩在 `marginS` 内边距里，加圆角后与外框圆角相配，接近新版 DDE 的观感〕。
+- 外框同 §3.2（`radiusPopup` = 8），箭头宽 18 × 高 10。
+- 行高 = 32（`menuItemHeight`，上下内边距各 4）。左右内边距 16（`menuItemPadding`）。宽 = 最长文字 + 50，最大 500。
+- 普通项：透明底、白字。悬停：整行填 `accent`，白字。禁用：前景 × 0.38（`textDisabledDark`）。
+- 悬停块带 `radiusRow`（4）圆角，菜单容器内边距 `marginXS`（4）〔演进：`dmenucontent.cpp:181` 原版用 `fillRect` 画直角。外框 8 = 内边距 4 + 行圆角 4，满足同心圆角〕。
 - 分隔行高 6 px，中间是一道"凹槽"：上一条 1 px `rgba(0,0,0,0.1)`、下一条 1 px `rgba(255,255,255,0.1)`，左右各缩进 4 px。
 - 键盘：↑ / ↓ 移动，Enter 激活，Esc 关闭。
 - 允许有勾选标记和子菜单箭头（DDE 有这些素材但没画出来）。用 12 px 的 Tabler 字形，放在右侧，颜色取所在行的文字色（普通态和悬停态都是白，禁用态为禁用色），不着 `accent`：菜单里 `accent` 只用在悬停行的底色上（§0 原则 3）。
 
 **浅色菜单**（DDesktopMenu，用于桌面右键、任务栏设置菜单）〔派生自 DTK dstyle〕。
 
-- 白 × 0.9 底，圆角 `radiusRow` = 4，阴影见 §1.6。
+- 白 × 0.9 底，圆角 `radiusPopup` = 8（与菜单项 `radiusRow` = 4 + 内边距 4 同心），阴影见 §1.6。
 - 文字 `#303030`；悬停整行 `accent` 底、白字；禁用为黑 × 0.3。
 - 有勾选和子菜单。在光标处弹出，超出屏幕时向内收。
 
@@ -470,14 +491,14 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 - 覆盖整个屏幕。背景为模糊壁纸（§1.8）。点击空白处关闭；Esc 关闭；直接打字即开始搜索。
 - 布局（`fullscreenframe.cpp`、`appsmanager.h:50-51`）：
   - 顶部留 30 px（任务栏在顶部时再加上任务栏高度），然后是搜索行。
-  - 搜索行（`searchwidget.cpp:81-103`）从左到右依次为：左边距 30、分类切换按钮（22 px）、伸缩空白、搜索框（宽 290，水平居中，底色 `strong`，圆角 5，左右内边距 25 和 20，白字）、伸缩空白、切换到小窗口按钮、间距 30、设置按钮、间距 30、电源按钮（打开 §3.8）、右边距 30。按钮图片用原版多态素材（§1.9）。
+  - 搜索行（`searchwidget.cpp:81-103`）从左到右依次为：左边距 30、分类切换按钮（22 px）、伸缩空白、搜索框（宽 290，水平居中，底色 `strong`，圆角 6 `radiusItem`，左右内边距 25 和 20，白字）、伸缩空白、切换到小窗口按钮、间距 30、设置按钮、间距 30、电源按钮（打开 §3.8）、右边距 30。按钮图片用原版多态素材（§1.9）。
   - 搜索行下方 20 px（`APPS_AREA_TOP_MARGIN`）是应用网格。网格左右各留 180 px（屏幕宽 ≤ 1366 时 130 px，`calculate_util.cpp:47-54`）；任务栏在底部时，网格底部留 60 px。
   - 启动器窗口覆盖整个屏幕（包括任务栏占用的区域），任务栏保持显示在启动器之上。
 - 网格（`calculate_util.cpp:104-145`）：
   - 单元宽度预算：屏幕宽 ≤ 1440 时 170 px，否则 200 px；间距 10 / 14。列数 = (屏幕宽 − 2×左右留白) ÷ 宽度预算；实际单元边长 = (容器宽 − 间距 × 列数 × 2) ÷ 列数。单元是正方形，行高不随容器高度拉伸。
   - 图标边长 = 单元尺寸 × `appLauncher.iconRatio`（默认 0.5，范围 0.2–0.6，Ctrl+± 调整）。
   - 标签：12 px 白字，最多两行，超出用 `…` 截断，带投影（§1.5）。
-  - 悬停或选中：黑色压暗块（`rgba(0,0,0,0.41)`），圆角 10。
+  - 悬停或选中：黑色压暗块（`rgba(0,0,0,0.41)`），圆角 12（`radiusLarge`）。
   - 新安装的应用：标签左侧显示 10 px 的 `accent` 圆点。
 - 两种显示方式（`display-mode`）：
   - `free`：所有应用平铺，纵向滚动（不分页）。
@@ -492,7 +513,7 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
 
 - 尺寸：高 502，宽为左侧窗格 320 加右栏约 160（`windowedframe.cpp:158,169`）。
 - 紧贴任务栏，间距 1 px。高效模式下贴在屏幕角落；时尚模式下与任务栏起始边对齐。
-- 背景 `maskDark`。描边 `rgba(255,255,255,0.1)`。圆角 5；高效模式下只有贴近任务栏的那个角是 10。
+- 背景 `maskDark`。描边 `rgba(255,255,255,0.1)`。圆角 `radiusItem`（6）；高效模式下只有贴近任务栏的那个角是 `radiusWindow`（12）。
 - 左侧窗格，从上到下：
   1. 10 px 间距
   2. 搜索框（宽 290）
@@ -556,18 +577,18 @@ DDE 15 的动效很少：`deepin-menu` 没有一个动画对象，dock 的弹出
      - **列表头**：列表内容的第一行，左侧"通知"（白 × 0.6、字号 S），右侧"清除历史记录"文字按钮（底色 `idle`，悬停 `hover`，内边距 4，`radiusRow`）。它属于列表内容，随内容一起顶对齐，始终紧挨第一条通知。没有通知时隐藏。
      - **日期分段**：按通知时间分成"今天""昨天""更早"三段，每段前一行分段标题（白 × 0.6、字号 XS、行高 24）。只有一段时也显示标题〔演进：取代上游的时间筛选。上游有一排可见的筛选页签；页签在 DDE 化时删掉了，Tab 键却还在切换筛选，界面上看不出当前筛的是哪一段〕。
      - **按应用分组**〔演进：DDE 15 是平铺列表；macOS、Windows 11 和 GNOME 48 都把同一应用的通知叠成一组〕：同一段里同一应用的通知归为一组。组按组内最新一条的时间排序，组内按时间倒序。只有一条的组就是一条普通通知。多条的组默认折叠，只显示最新一条，卡片下方露出两道错开的底边（每道比上一道左右各缩进 8 px、高 4 px、底色 `overlay("hover")`、`radiusItem`），卡片元信息行显示"还有 N 条"。点击底边、"还有 N 条"或用键盘 Enter 展开；展开后组顶部出现组头：应用名、"收起"文字按钮、清除本组的 × 按钮。展开和收起是数据驱动的尺寸变化，用 `motionExpand`。
-     - **每条通知**是浅色气泡的暗色版本：白字，底色 `strong`，圆角 5。元信息行是应用名和相对时间。
+     - **每条通知**是浅色气泡的暗色版本：白字，底色 `strong`，圆角 6（`radiusItem`）。元信息行是应用名和相对时间。
        - 点击正文执行通知的默认动作（`default`）；没有默认动作或执行失败时，聚焦发送方的窗口（`NotificationService.focusSenderWindow`）。两种情况都随后关闭控制中心（上游 `a08ff3619:Modules/Panels/NotificationHistory/NotificationHistoryPanel.qml:795-806`）。
        - 正文或标题被截断时，右上角显示展开按钮（`chevron-down` / `chevron-up`）；展开后显示全文，正文里的链接可点。悬停时右上角另显示删除 ×。
        - 向左或向右拖动卡片超过上游阈值后松手即删除，不到阈值回弹（上游 swipe-dismiss）。删除时沿拖动方向滑出，`motionExit`。
        - 动作按钮：`accentAlt` 文字按钮，悬停 `hover` 底，`radiusRow`。
      - **键盘**：↑ / ↓ 在列表项之间移动（折叠的组算一项），← / → 在动作之间移动，Enter 执行当前动作，没有选中动作时展开折叠组或执行默认动作，Delete 删除当前通知。当前项画 1 px `accent` 描边。
      - 列表为空时"无通知"居中显示在空余视口里。
-   - **所有设置页**：模块网格，是设置的入口页（类似 Windows 控制面板）。网格 3 列，每个格子缩进 5、圆角 5，默认 `idle`、悬停 `hover`；格子里是 24 px 图标加文字。头部齿轮、启动器里的设置入口和 `settings open/toggle` IPC 都落在这里；铃铛切换回通知页。
+   - **所有设置页**：模块网格，是设置的入口页（类似 Windows 控制面板）。网格 3 列，每个格子缩进 4、圆角 6（`radiusItem`），默认 `idle`、悬停 `hover`；格子里是 24 px 图标加文字。头部齿轮、启动器里的设置入口和 `settings open/toggle` IPC 都落在这里；铃铛切换回通知页。
 4. **快捷控制面板**（底部，`quick_control/*`），只属于通知首页，所有设置页和模块视图打开时隐藏。分页显示，用分页指示器切换（高 40；当前页的圆点为 `onShell` × 0.8，其余为 × 0.3，所以在深色外框上是白色，在浅色外框上自动变深）。分页条右下角有一枚收起 chevron（展开时 ⌄、收起时 ⌃），点击把整条收成一行指示器带高，腾出的高度全部还给通知列表；按钮锚在底边右角，收起和展开是同一个屏幕坐标〔演进：原方案是顶部居中把手，收起后按钮位置会变〕。每页按自己的内容定高，翻页时面板高度用 `motionPanel` 动画过渡，不留统一槽高带来的空白〔演进：原方案所有页共用 `quickControlPanelHeight`〕。**页面顺序由 `controlCenter.quickPageOrder` 决定**（默认 卡片 → 基础 → Wi-Fi → 蓝牙 → VPN），在设置 → 控制中心 → 页面里拖拽调整〔演进〕。分页以页 id 为准，正在看的页被重排时跟随自己的位置而不是悄悄换成同索引的另一页；某页内容被卡片开关全部关掉、或服务不可用时直接从分页条里消失（蓝牙页需 `BluetoothService.bluetoothAvailable`，VPN 页需有连接），重新出现时回到存储的位次：
-   - **卡片页**（默认第一页）：已启用的 Noctalia 卡片（天气、媒体+系统监控），每张底色 `idle`、圆角 5；页高 = 已启用卡片的实际内容高（天气卡按数据收缩、媒体/监控行 `controlCenterMediaCardRowHeight` = 160·s）+ 上下留白〔演进：首页默认控件收进分页条〕。模型在交给 Repeater 前先过滤到本页实际渲染且已启用的条目：`controlCenter.cards` 里 profile/shortcuts/audio/brightness 的条目对应的是已重新分配的功能（见下方对应表，它们的 enabled 各自门控头部之外的区域、并被 OSD 抑制逻辑读取），不属于本页，不过滤会产生占布局槽位的空 Loader；关掉的条目连 Loader 都不建。媒体+系统监控卡里的系统监控表盘显示哪些指标由 `controlCenter.sysmonMetrics` 决定（cpu/temp/mem/disk 的子集，默认前三项），在设置 → 控制中心 → 卡片的卡片开关组下方配置；该卡关闭时整组隐藏，磁盘路径下拉只在磁盘指标开启时出现〔演进〕。没有播放器时媒体卡在占位封面下方写"没有正在播放的媒体"（白 × 0.6、字号 S），不只留一张灰色唱片图（§1.10 空状态）。
+   - **卡片页**（默认第一页）：已启用的 Noctalia 卡片（天气、媒体+系统监控），每张底色 `idle`、圆角 6（`radiusItem`）；页高 = 已启用卡片的实际内容高（天气卡按数据收缩、媒体/监控行 `controlCenterMediaCardRowHeight` = 160·s）+ 上下留白〔演进：首页默认控件收进分页条〕。模型在交给 Repeater 前先过滤到本页实际渲染且已启用的条目：`controlCenter.cards` 里 profile/shortcuts/audio/brightness 的条目对应的是已重新分配的功能（见下方对应表，它们的 enabled 各自门控头部之外的区域、并被 OSD 抑制逻辑读取），不属于本页，不过滤会产生占布局槽位的空 Loader；关掉的条目连 Loader 都不建。媒体+系统监控卡里的系统监控表盘显示哪些指标由 `controlCenter.sysmonMetrics` 决定（cpu/temp/mem/disk 的子集，默认前三项），在设置 → 控制中心 → 卡片的卡片开关组下方配置；该卡关闭时整组隐藏，磁盘路径下拉只在磁盘指标开启时出现〔演进〕。没有播放器时媒体卡在占位封面下方写"没有正在播放的媒体"（白 × 0.6、字号 S），不只留一张灰色唱片图（§1.10 空状态）。
    - **基础页**：音量和亮度两条滑块（两端各有 24 px 图标），下面两排快捷开关。三段分别由 `audio-card` / `brightness-card` / `shortcuts-card` 开关门控，关掉即从页上消失（不再渲染，不留空槽）；亮度滑条还要求硬件存在。三段全关时整页从分页条消失。
-   - **快捷开关**：每个 70×72，每行 5 个共两行，一页最多显示 10 个，`controlCenter.shortcuts` 的 left++right 合并后截前 10 个，超出的不再放进溢出页〔演进：溢出页删除，要显示哪些开关、什么顺序在设置 → 控制中心里配〕。图标在上、名称在下〔演进：DDE 原版 70×60 只有图标，名称靠提示框；GNOME、macOS 和 Windows 11 的快捷设置都直接写出名称，图标含义不明的开关（性能模式、电源模式）不用悬停就能认出〕：图标 24 px，底边距格子底部 32；名称一行，字号 XS，白 × 0.8（开启时白），水平居中，左右各留 4 px，超出用 … 截断，底边距格子底部 12。名称取注册表的显示名，与设置 → 控制中心里快捷开关列表的叫法一致；提示框仍显示挂件给出的动态说明（例如当前连接的网络名）。开启时，背后画一块白 × 0.2 的底，圆角 6，下边距 5。悬停底色和开启底色的切换按按钮类处理（`motionPointer`）。
+   - **快捷开关**：每个 70×72，每行 5 个共两行，一页最多显示 10 个，`controlCenter.shortcuts` 的 left++right 合并后截前 10 个，超出的不再放进溢出页〔演进：溢出页删除，要显示哪些开关、什么顺序在设置 → 控制中心里配〕。图标在上、名称在下〔演进：DDE 原版 70×60 只有图标，名称靠提示框；GNOME、macOS 和 Windows 11 的快捷设置都直接写出名称，图标含义不明的开关（性能模式、电源模式）不用悬停就能认出〕：图标 24 px，底边距格子底部 32；名称一行，字号 XS，白 × 0.8（开启时白），水平居中，左右各留 4 px，超出用 … 截断，底边距格子底部 12。名称取注册表的显示名，与设置 → 控制中心里快捷开关列表的叫法一致；提示框仍显示挂件给出的动态说明（例如当前连接的网络名）。开启时，背后画一块白 × 0.2 的底，圆角 8（`radiusPopup`），下边距 4。悬停底色和开启底色的切换按按钮类处理（`motionPointer`）。
    - **Wi-Fi 页、蓝牙页、VPN 页**：列表行高 36，样式同 §3.5.4；页高贴内容、超出 `quickControlPanelHeight` 时滚动，空列表给一行提示〔演进：显示页删除，它的亮度滑块与基础页重复、夜间模式本就是快捷开关，同一组件不在两页出现〕。
 
 Noctalia 卡片的对应关系：
@@ -588,8 +609,8 @@ Noctalia 卡片的对应关系：
 - 导航与滚动联动：
   - 点导航按钮时，内容区平滑滚动到该模块头，用 `motionSettingsScroll`（450 ms，`swift`）〔CDS：原版 `contentwidget.cpp:51,106-112` 为 OutQuint 1400 ms，长距离定位在 CDS 里不超过 `durSlow`〕。
   - 滚动过程中导航选中项实时跟随视口中第一个顶部可见的模块（`settingswidget.cpp:342-380`；〔演进〕上游按滚动停下再更新，这里逐帧同步，选中项拖动到哪高亮到哪；当前模块在视口内仍相交时保持选中，避免来回抖动）。
-- 模块头（`modulewidget.cpp`）：左边距 11，24×24 的模块图标（与导航条同一个 `navIconUrl` 来源，§1.9），接大号标题（LargeLabel，白色），上下内边距 5（`modulewidgetheader.cpp`）。模块头与其内容之间 10 px（`modulewidget.cpp:145`）；模块堆栈 30 px 间距，首模块上方 10 px 间隔块（加间距共 40 px 顶插），末模块下方 20 px 间隔块（`settingswidget.cpp:82-84`）。
-- 内容区顶部：返回按钮是 24×24 的扁平箭头（`backbutton.cpp`：DImageButton，无底色，按下描成 `accent`），居中标题"所有设置"（14 px / 500，`dark.qss` `ContentTitle`），再下面 15 px 是一条分隔线。内容可滚动，滚动条隐藏。
+- 模块头（`modulewidget.cpp`）：左边距 12，24×24 的模块图标（与导航条同一个 `navIconUrl` 来源，§1.9），接大号标题（LargeLabel，白色），上下内边距 4。模块头与其内容之间 12 px（`marginM`）；模块堆栈 32 px 间距（`marginXXL`），首模块上方 8 px 间隔块，末模块下方 24 px 间隔块。
+- 内容区顶部：返回按钮是 24×24 的扁平箭头（`backbutton.cpp`：DImageButton，无底色，按下描成 `accent`），居中标题"所有设置"（14 px / 500，`dark.qss` `ContentTitle`），再下面 16 px（`marginL`）是一条分隔线。内容可滚动，滚动条隐藏。
 - 二级页（"下一页"行进入，`NNextPageRow` → `SettingsModuleView.pushPage`）：新页面从右侧推入，旧页面向左推出，`motionPage`（300 ms，`out`）；位移过程中按距离同步淡出。二级页的标题换成该页名称，返回按钮回到上一级。进入方式、转场和返回在所有页面统一，不允许在行内展开大段内容作为替代。
 - 性能：一次展开所有模块代价较大，允许按顺序异步加载（`Loader.asynchronous`）。先加载目标模块和它前后各一个，其余在空闲时补齐。未加载的模块用估计高度占位，加载完成后当前目标模块的头部位置保持不动。
 - 模块顺序与对应（DDE 原有顺序见 `navigationbar.cpp:39-85`）：
@@ -625,32 +646,32 @@ Noctalia 卡片的对应关系：
 
 #### 3.5.4 设置项控件（dcc::widgets）
 
-- **SettingsGroup**：一组行纵向排列，行与行之间留 1 px 缝隙（透出下面的蒙版，形成分隔效果）。整组外缘：第一行上方两角、最后一行下方两角为圆角 5。公共件 `NSettingsGroup` 是组的唯一实现；行是它的直接子项，不允许再套包装列——包装列一旦重新设定间距就会破坏 1 px 缝。
+- **SettingsGroup**：一组行纵向排列，行与行之间留 1 px 缝隙（透出下面的蒙版，形成分隔效果）。整组外缘：第一行上方两角、最后一行下方两角为圆角 `radiusItem`（6）。公共件 `NSettingsGroup` 是组的唯一实现；行是它的直接子项，不允许再套包装列——包装列一旦重新设定间距就会破坏 1 px 缝。
 - **SettingsItem**：行底色 `strong`（`rgba(238,238,238,0.2)`）。可交互的行悬停时为 `checked`（0.3）。出错时画 2 px 的 `alert` 色描边。
-- **SettingsHead**：组标题是块内第一行——一个 24 px 高的 SettingsItem，插在组布局里（`settingsgroup.cpp:67-72`），吃组底色、拿首行圆角；标题 NormalLabel 字重 550，左内边距 20、右 10（`settingshead.cpp:78-80`、`settingsheaderitem.cpp`）。右缘可放状态小字（`settingsheaderitem.cpp:52` 的右挂件）。公共件是 `NDccHead`；组的标题用 `NSettingsGroup.title`（右缘小字 `titleNote`）声明，不写 `NHeader` 子项。
-- **标准行**：高 36，左右内边距 (20, 10)。
-  - 下一页行：标题，右侧是数值（白 × 0.8），再右侧是一个 `›` 箭头。
+- **SettingsHead**：组标题是块内第一行——一个 24 px 高的 SettingsItem，插在组布局里（`settingsgroup.cpp:67-72`），吃组底色、拿首行圆角；标题 NormalLabel 字重 550，左内边距 16、右 12。右缘可放状态小字（`settingsheaderitem.cpp:52` 的右挂件）。公共件是 `NDccHead`；组的标题用 `NSettingsGroup.title`（右缘小字 `titleNote`）声明，不写 `NHeader` 子项。
+- **标准行**：高 36，左右内边距 16，上下内边距 8。
+  - 下一页行：标题，右侧是数值（`onShellSecondary`），再右侧是一个 `›` 箭头。
   - 开关行：标题，右侧是开关。
   - **行是单行**：标题 + 控件，不写 `description` 提示文字。例外只有动态数据（当前值、状态、不可用原因），如显示器型号分辨率、蓝牙可发现状态；它们仍然走 `description`，但内容是数据不是说明。一个页面如果需要说明文字才能看懂，去改布局而不是加注释。
-- **开关**（DSwitchButton）〔派生自 DTK〕：外形 40×22 的胶囊（开关是唯一允许用胶囊形的控件）。关闭时底色白 × 0.2；开启时底色 `accent`；滑块为白色圆点，直径 18。滑块位移用 `motionSwitch`（200 ms，`overshoot`，约 3% 回弹），底色用 `motionSwitch` + `swift`。
+- **开关**（DSwitchButton）〔派生自 DTK〕：外形 40×20 的胶囊（圆角 10，在 36 px 行高内恰好贴合）。关闭时底色 `strong`（0.20）；开启时底色 `accent`；滑块为白色圆点，直径 16，内缩 2 px，带 1 px `knobBorder` 描边。滑块位移用 `motionSwitch`（200 ms，`overshoot`，约 3% 回弹），底色用 `motionSwitch` + `swift`。
 - **滑块**（DSlider）：
-  - 整个控件高 35，滑槽只有 2 px，已填充部分为 `accent`，未填充部分为白 × 0.2。
+  - 整个控件高 36（裸控件 24），滑槽只有 2 px，已填充部分为 `accent`，未填充部分为 `strong`（0.20）。
   - 滑块按钮是 12 px 的白色圆点〔派生〕，带 1 px `knobBorder` 描边。所有场景（设置页、控制中心、弹出层）同一尺寸，不随滑块高度缩放。按钮背后不画挖空底盘：Noctalia 的 cutout 是一块不透明的 `mSurface` 圆，在半透明面上显成按钮外的一圈黑环，也违反本节的「表面令牌边界」。
-  - 数值读数（滑块旁或标题行的百分比）用 §1.5 的等宽数字，白 × 0.8。
-  - 下方可加刻度注释（`DCCSliderAnnotated`），文字白 × 0.6。
-- **控件列宽**〔派生〕：设置行右侧的下拉框、可搜索下拉框、数值框和单行文本输入，宽度固定为 `settingsFieldWidth`（170 × 缩放），最小、首选、最大宽度相同。同一页各行的控件左右边缘因此对齐；标题和描述在剩余宽度里换行，不去挤压控件。
-- **文本输入**：高 30〔派生〕，底色 `field`，圆角 5，白字。获得焦点时画 1 px `accent` 描边；出错时描边为 `alert`。没有内容时显示占位文字（白 × 0.6），搜索框的占位文字写明搜什么（"搜索设置"）。
-- **下拉框**：外观同文本输入，右侧有 ▾。弹出的列表用暗色菜单（§3.3），不带箭头，带 §1.6 的 `shadowPopup` 投影。设置页上的弹层底色用不透明的 `mSurfaceVariant`，因为设置页本身不透明，`popupShell` 为模糊外壳设计的半透明会让页面文字透上来。只有弹层落在半透明外壳上时（例如壁纸条的来源下拉框，`onShellSurface`），才沿用 `popupShell` 的玻璃效果。弹层列表不为滚动条预留槽位（`reserveScrollbarSpace: false`，滑块直接叠在右缘上），但内容超高时滑块常驻显示（`showScrollbarWhenScrollable`），保证隐藏的项有"还有更多"的可见提示。
+  - 数值读数（滑块旁或标题行的百分比）用 §1.5 的等宽数字，`onShellSecondary`。
+  - 下方可加刻度注释（`DCCSliderAnnotated`），文字 `onShellTertiary`。
+- **控件列宽**〔派生〕：设置行右侧的下拉框、可搜索下拉框、数值框和单行文本输入，宽度固定为 `settingsFieldWidth`（168 × 缩放，42 × 4），最小、首选、最大宽度相同。同一页各行的控件左右边缘因此对齐；标题和描述在剩余宽度（`settingsFieldTitleMaxWidth` = `312 - 16 - 168 = 128`）里换行，不去挤压控件。
+- **文本输入 / 数值框**：高 32〔演进：对齐 4 px 网格〕，底色 `field`（0.15），圆角 `radiusItem`（6），左右内边距 12，前景色 `onShell`。获得焦点时画 1 px `accent` 描边（`NSpinBox` 同样按焦点态描边，不按悬停描边）；出错时描边为 `alert`（不实填红底）；禁用态底色 `idle`（0.03）+ 前景 × 0.38。没有内容时显示占位文字（`onShellTertiary`），搜索框的占位文字写明搜什么（"搜索设置"）。
+- **下拉框**：外观同文本输入（高 32、圆角 6、水平内边距 12），右侧有 ▾。弹出的列表用暗色菜单（§3.3，圆角 `radiusPopup` = 8、内边距 `marginXS` = 4、行圆角 `radiusRow` = 4），不带箭头，带 §1.6 的 `shadowPopup` 投影。设置页上的弹层底色用不透明的 `mSurfaceVariant`，因为设置页本身不透明，`popupShell` 为模糊外壳设计的半透明会让页面文字透上来。只有弹层落在半透明外壳上时（例如壁纸条的来源下拉框，`onShellSurface`），才沿用 `popupShell` 的玻璃效果。弹层列表不为滚动条预留槽位（`reserveScrollbarSpace: false`，滑块直接叠在右缘上），但内容超高时滑块常驻显示（`showScrollbarWhenScrollable`），保证隐藏的项有"还有更多"的可见提示。
 - **按钮**（DDE 的 RoundedButton 样式）：
-  - 圆角 15 的胶囊（这是第二处允许胶囊形的地方），底色白 × 0.2。悬停白 × 0.5，按下 `accent`。
-  - 推荐操作按钮：文字为 `accent`。
-- **单选 / 复选**（OptionItem）：整行可点，选中时右侧显示 `accent` 色的 ✓。DDE 不使用圆形单选框。
+  - 高 32、圆角 16 的胶囊（这是第二处允许胶囊形的地方），常态底色 `strong`（0.20），悬停 `checked`（0.30，保证亮/暗模式均可达到 WCAG AA 对比度），按下/选中 `accent` 底 + `onPrimary` 字，禁用 `idle`（0.03）底 + 前景 × 0.38。
+  - 推荐操作按钮：文字为 `accent`（或 `.suggested-action`）。
+- **单选 / 复选**（OptionItem 与应用端盒子）：Shell 设置列表整行可点，选中时右侧显示 `accent` 色的 ✓。应用主题（GTK / Kvantum）另有 16×16 的复选框（`radiusRow` = 4）与单选框（正圆），选中填充 `accent` + `onPrimary` 标记（§8.3）。
 - **分隔线**：1 px，前景 × 0.15（`separator` 令牌）。
-- **行高系数**〔演进〕：行高类令牌（`detailRowHeight`、`settingsRowHeight`、`launcherMiniRowHeight`、`dialogButtonHeight`、`sliderBasicHeight`、`settingsFieldHeight`）整体乘以 `ui.rowHeightScale`（0.9–1.2，默认 1）。写死行高的组件不会跟着缩放，所以行高一律读令牌。
+- **行高系数**〔演进〕：行高类令牌（`detailRowHeight`、`settingsRowHeight`、`launcherMiniRowHeight`、`dialogButtonHeight`、`sliderBasicHeight`、`settingsFieldHeight`、`buttonHeight`）整体乘以 `ui.rowHeightScale`（0.9–1.2，默认 1）。写死行高的组件不会跟着缩放，所以行高一律读令牌。
 - **表面令牌边界**：设置页里的行、列表和嵌板一律用叠加阶梯（`overlay`）或蒙版（`maskShell`）。配色方案只经由令牌层影响组件。组件不直接用 `mSurface`、`mSurfaceVariant`、`mOutline` 这类 Material 颜色填充行或卡片：方案颜色是不透明的（要供 GTK 和终端模板使用），绕过令牌的透明度处理后会在玻璃面上变成实心色块。`m*` 颜色只在两处直接使用：配色方案预览这类"内容本身就是颜色"的展示，以及徽章、状态点的语义色。
 - **列表页**（Wi-Fi 网络、蓝牙设备、插件、配色模板这类可选多项的清单）：每一项是一个 SettingsItem 行。选中或已连接用右侧的 `accent` ✓ 和状态文字表示，整行底色不变。进行中的操作用行内转圈表示。行内展开区（密码、详情）用 `overlay("field")` 加 `radiusItem` 的嵌板。列表末尾接一个可点击的"添加"或"新建"行——选择器形态时（添加部件）用一个只读 combo 行，选中即添加。
 - **分区编辑器**（状态栏/任务栏左中右部件区、控制中心快捷键区、桌面挂件按显示器分区）：每个区是一个带 `title` 的 `NSettingsGroup`，区名在块内头行（容量计数、显示器分辨率这类附注在头行右缘，`titleNote`）；每个部件一行（名称 + 插件/高负载徽标 + 设置齿轮），行间 1 px 缝；区尾是"添加部件"combo 行。左拖行内排序、拖到目标组跨区移动、右键给"移至×区/移除"。GXDE 没有对应物——这是把它的列表页形状原样套到编辑器上，代替原先的卡片芯片云〔演进〕。
-- **堆叠子页**：`NTabView.stacked` 时，每个子页以一个中层节标签（`NHeader`，裸文本、无行底色——DDE 没有这一层，它是子页名的承担者）开头，下面跟一个或数个 SettingsGroup；标签离下方的组 marginS。组与组之间 15 px，间距全部放在上一组末行与下一组标签之间。
+- **堆叠子页**：`NTabView.stacked` 时，每个子页以一个中层节标签（`NHeader`，裸文本、无行底色——DDE 没有这一层，它是子页名的承担者）开头，下面跟一个或数个 SettingsGroup；标签离下方的组 `marginS`（8）。组与组之间 `marginL`（16），间距全部放在上一组末行与下一组标签之间。
 - **成块的内容不折叠进行内**：设置页不用"点行展开/收起"的形式藏内容，行内不出现控制整段内容显隐的 chevron 行。内容较多时按 §3.5.3 用"下一页"行（`NNextPageRow`）推入二级页；其余情况直接常显。例外有两处：§3.5.4 列表页的行内展开区（密码、详情），那是列表项自身的展开行为，不折叠整组内容；以及配色方案的模板页——接入上游社区目录后支持的应用过百，「未安装」的模板清单收进一个默认折叠的展开组〔演进：这不是藏配置项，而是把 100+ 项的清单按可用性分层，平铺会让清单本身不可用〕。
 - **控件必须对齐当前呈现形态**：挂件/插件的设置页只显示当前呈现形态实际消费的控件；形态下没有消费方的控件隐藏而非置灰，键值保留（切回该形态或旧配置上它仍生效）。例：`Workspace` 的分组应用视图在高效模式没有消费方，其相关控件只在高效模式下隐藏（`WorkspaceSettings.qml` 的 `groupedUnsupported` 与 `Workspace.qml` 的 `showApplications` 钳制同一公式）。
 
@@ -678,7 +699,7 @@ Noctalia 卡片的对应关系：
 
 来源：`gxde-session-ui/dde-osd/container.cpp`、`common.cpp`。
 
-- **方块**：背景 `maskTransient`（默认 auto 跟随模式，规格见 §1.2；`light` 形态下为不透明 `#F8F8F8`），圆角 10，阴影见 §1.6，描边 `borderTransient`。
+- **方块**：背景 `maskTransient`（默认 auto 跟随模式，规格见 §1.2；`light` 形态下为不透明 `#F8F8F8`），圆角 12（`radiusLarge`），阴影见 §1.6，描边 `borderTransient`。
 - 尺寸 140×140。
 - 位置：水平居中，方块底边距离屏幕底边 180 px。`osd.location` 仍然可以修改，默认值改为 `"bottom_center"`。
 - 内容：
@@ -697,7 +718,7 @@ Noctalia 卡片的对应关系：
 - 按钮横排一行，垂直居中，按钮间距 10。按钮顺序为关机、重启、待机、休眠、锁定、切换用户、注销，另加 Noctalia 独有的"重启到 UEFI"。实际显示哪些按钮、按什么顺序，由 `sessionMenu.powerOptions` 决定。
 - 每个按钮（RoundItemButton）：
   - 尺寸 140×140。图标 75×75，图标下方 10 px 是文字（白色，可换行）。
-  - 悬停或选中：黑色压暗块，圆角 10。不可用时整体透明度 0.5。
+  - 悬停或选中：黑色压暗块，圆角 12（`radiusLarge`）。不可用时整体透明度 0.5。
 - 打开时默认选中"锁定"。
 - 键盘：左右方向键移动选中，Enter 执行，Esc 取消。保留 Noctalia 的数字快捷键（1–7），数字显示在按钮文字后面，颜色白 × 0.6。
 - 点击空白处取消。
@@ -744,7 +765,7 @@ Noctalia 卡片的对应关系：
 
 ### 3.11 对话框（DDialog）
 
-- 暗色：背景 `maskDark`，圆角 8，阴影见 §1.6。
+- 暗色：背景 `maskDark`，圆角 12（`radiusWindow`），阴影见 §1.6。
 - 宽 380（polkit 对话框的最大宽度，`AuthDialog.cpp:277`），内容多时最大 640。
 - 左上 48 px 图标，标题 Medium，正文白 × 0.8。
 - 底部按钮行横跨对话框全宽，按钮之间用 1 px 白 × 0.1 的分隔线隔开；推荐操作按钮的文字为 `accent`。
@@ -754,7 +775,7 @@ Noctalia 卡片的对应关系：
 
 ### 3.12 桌面挂件
 
-- DDE 15 没有桌面挂件，这里按 DDE 的通用规则处理：卡片背景 `maskDark`，圆角 8，不加阴影。文字规格同 §1.5。
+- DDE 15 没有桌面挂件，这里按 DDE 的通用规则处理：卡片背景 `maskDark`，圆角 8（`radiusPopup`），不加阴影。文字规格同 §1.5。
 - 时钟挂件采用控制中心时钟的样式（46 px Light）。
 - 拖拽时只用白 × 0.1 的描边表示可放置区域，不加发光效果。
 
@@ -817,7 +838,7 @@ Noctalia 卡片的对应关系：
   - 浅色：强调色相同；`mSurface #F8F8F8`、`mOnSurface #303030`、`mSurfaceVariant #EBEBEB`、`mOnSurfaceVariant #6B6B6B`、`mOutline #D5D5D5`、`mShadow #000000`。
   - 方案中的颜色一律不透明，因为 GTK、终端等模板要直接使用这些颜色，尚未改造的组件也会把 `mSurfaceVariant` 当作实色来画。DDE 的半透明表面只从 §1.2 和 §1.3 的令牌获得。
 - **表面令牌读取配色方案的表面角色**〔演进：原来只看明暗模式〕：蒙版取 `mSurface`，弹出层取 `mSurfaceVariant`，描边取 `mOutline`，外壳前景和叠加阶梯取 `mOnSurface`，`alert` 取 `mError`，禁用文字按 MD3 规则取 `onSurface` × 0.38。切换方案或用壁纸取色时，表面色调、文字色相、状态层和错误色都随方案变化。Deepin 方案的这些角色特意设成 DDE 15 的值（`#181818`、`#2A2A2A`、`#3A3A3A`、`#FFFFFF`、`#F9704F`），所以默认观感不变。以下颜色固定，不随方案变化：壁纸面的恒白阶梯、强制使用相反形态时瞬时面的经典值、浅色菜单的固定浅色调色板（`popupLight*`）、分隔槽的一对刻线，以及下一条的强调色覆盖。
-- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。GTK 和终端模板直接读方案 JSON，不经过 `Colors.qml`，照常使用方案颜色。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
+- **`ui.accentOverride`**（默认空）〔演进〕：值为合法颜色时，`Color.mPrimary`、`mSecondary`、`mTertiary`、`mHover` 四个强调色角色都取这个颜色，对应的 `mOn*` 按它的亮度取白色或 `#303030`。`accent`、`accentAlt`、`accentAction`、`onPrimary` 是这些 `m*` 角色的别名，所以直接读 `mPrimary` 的组件（进度环、滑块、勾选态）也会跟着变。`mError` 和表面类令牌不受影响。`TemplateProcessor` 同时把该覆盖色通过 `--accent-override` 透传给 `nosd-theme`，使 GTK3/GTK4/Kvantum 等模板输出同步跟随。设置页"当前方案"的预览条显示生效的颜色（即覆盖色），各方案的候选色板仍显示方案自带的颜色。
 - 模板功能（GTK、终端等配色文件的生成）照常使用当前方案的完整颜色。
 
 ---
@@ -906,7 +927,7 @@ Noctalia 卡片的对应关系：
 
 以下做法与 DDE 15 冲突，评审时一律退回：
 
-- 胶囊形外观（开关和圆角按钮除外）、超过 10 px 的圆角、Material 风格的彩色表面、水波纹。
+- 胶囊形外观（开关和独立动作按钮除外）、超过 12 px 的非胶囊圆角、Material 风格的彩色表面、水波纹、非 4 px 网格的布局间距。
 - §1.7 曲线表之外的缓动：`Easing.OutCubic` 这类具名曲线、`Back`、`Elastic`、`Bounce`、`SpringAnimation`、手写的 `bezierCurve` 数组；出场用回弹曲线；行类元素、网格单元和菜单行的按压缩放（按钮类控件的按压微缩见 §1.11）。
 - 不读 `Style.reduceMotion` 的循环动画。
 - 弹出层和栏融合在一起、反向圆角、外圆角、框架式栏（framed bar）。任务栏和 DDE 表面一律不采用；栏体的 floating/framed 形态与外圆角只作为可选状态栏（§3.13）上的非默认选项保留。
@@ -920,63 +941,73 @@ Noctalia 卡片的对应关系：
 - 用 Tabler 字形或 QML 近似重画参考仓库里已有原件的 DDE 专属素材（见 §1.9）。
 - 在组件里写死颜色、尺寸或时长，绕过令牌。动画时长写成数字字面量（`check-motion.py` 检查）。
 
-## 8. 应用主题契约（GTK / Kvantum）
+## 8. 应用主题契约（GTK 3/4 / Kvantum）
 
-GTK 2/3/4 与 Qt/Kvantum 应用不是 DDE 界面，但它们呈现的控件与 §3.5.4 是同一套视觉语言。本节是 shell 令牌到应用主题两侧的映射表；机器可读声明在 `spec/tokens.toml`（`[overlay]`、`[controls]`），`tools/check-tokens.py` 检查两侧漂移。改本节数值时同步 tokens.toml 与两侧实现。
+GTK 3/4（含 libadwaita）与 Qt/Kvantum 应用不是 DDE 界面，但它们呈现的控件必须与 nosDshell（§1、§3.5.4）保持同一套视觉语言与令牌体系。机器可读唯一声明在 `spec/tokens.toml`，`tools/gen-themes.py` 从该文件单源确定性生成仓内静态主题包与 shell 动态模板，消除多处手工维护导致的漂移。
 
-形状来源是外部主题：GTK 推荐直接安装 adw-gtk3，Qt 用上游 Colloid。nosDshell 只按当前调色板向两者的模板注入颜色，不再自己维护控件形状；本节 Kvantum 部分只约束颜色映射，控件几何由上游决定。**颜色与状态层语义的对齐基准是 adw-gtk3**（线上 `gtk-theme-name`，nosd.css 只覆写调色板）：它的控件状态一律用 `alpha(currentColor, α)` 前景叠加，按钮无 accent 面。仓内 `nosd-gtk-theme` 包是另一套自有设计（checked=accent 等），与基准有意分歧，不反过来约束 Kvantum。
+**唯一视觉权威是 `nosDshell`**（不再以 `adw-gtk3` 或上游 `Colloid` 形状为豁免基准）：
+- GTK 侧使用自研的 `nosd`（浅色）/ `nosd-dark`（深色），**完整支持 GTK 3 与 GTK 4 / libadwaita**（含 `:root` CSS 变量与原生 CSD）。
+- Kvantum 侧使用自研的 `nosd`（浅色）/ `nosdDark`（深色，置于 `nosd/` 目录内，Kvantum 主题名 `nosd`），全面替代原 `KvLibadwaita` / `Colloid`。
+- 静态默认调色板与 `Deepin.json` / `Colors.qml` 严格一致；运行时由 `nosd-theme` 经 `Assets/Templates/{gtk3,gtk4}.css` 与 `Assets/Templates/kvantum-nosd{,-dark}.{svg,kvconfig}` 注入配色方案、`darkMode` 与 `ui.accentOverride`。
 
-### 8.1 表面模型的差异
+### 8.1 表面模型、圆角与间距嵌套
 
-应用窗口底面是不透明的方案表面（`mSurface`/`mSurfaceVariant`），不是 shell 的半透明蒙版。所以：
+应用窗口底面是不透明的方案表面（`mSurface` / `mSurfaceVariant`），不是 shell 的半透明蒙版。因此：
 
-- §1.3 的叠加梯在应用侧落成**表面前景色 × α** 的实绘面：GTK 用 `@define-color … alpha(<前景色>, α)`（`field_color`/`strong_color`/`checked_color`/`idle_color`），Kvantum 模板把同一批 α 烘焙成 `overlay_*` 角色（形状来自上游主题）。两侧都不允许把方案色当实色画在控件上——那等价于绕过令牌透明度；**同色实色面画在同色底上会让控件直接隐形**（`tab-toggled` 曾用 `opacity:1;fill:surface`，激活 tab 在 window/base/surface 同色的调色板里整面消失，见 8ba0403bb）。
-- 叠加梯是**相对量**，随所在表面逐级提亮：滑槽/进度条 trough 叠在设置行卡（本身 `strong`）上，须比卡面再亮一档 `strong`（即 `mix(card, on_surface, α)`），不能与卡面同用烘焙 `overlay_strong`——那会让二者同值、滑槽隐形。GTK 的 alpha 形式天然相对（模板 define 必须 alpha，不得烘焙实色，check-tokens 核）。
-- 方案色只在两处直接进入应用主题：不透明底面本身（`window`/`base`/`view` 角色），以及强调色家族（§8.2）。
-- GTK 主题内一切颜色必须走 `@define-color`，字面值只允许出现在文件头部的 defaults 块；Kvantum `kvconfig` 必须给全 `[GeneralColors]` 28 个角色（漏项回落 Qt 默认调色板，露出浅灰带），SVG 必须保持 XML 良构（Qt 严格解析，一处重复属性整图拒载回落内置主题）。
+- §1.3 的叠加梯在应用侧落成**表面前景色 × α** 的相对叠加面：
+  - GTK 侧统一声明 `@define-color <level>_color alpha(@view_fg_color, α)`（`idle=0.03`、`subtle=0.05`、`hover=0.10`、`field=0.15`、`strong=0.20`、`indicator=0.25`、`checked=0.30`、`press=0.50`），`tools/check-tokens.py` 强制禁止烘焙实色。
+  - Kvantum SVG 侧同样使用 `fill="{{colors.on_surface.default.hex}}"` 配 SVG `opacity="α"`（天然相对叠加）；`[GeneralColors]` 必须给全 28 个角色且拉平 `light`/`mid.light`/`dark`/`mid`，消除立体斜面浮雕。
+- **滑槽/进度条叠在卡面上仍相对提亮**：因 GTK 与 Kvantum 均使用相对叠加（非实色替换），`strong`（0.20）滑槽落在 `strong`（0.20）设置行卡面上会比卡面高出一档 `strong`（`mix(card, on_surface, 0.20)`），不会隐形。
+- **4 px 间距与同心圆角**：应用主题全部布局间距/内边距取 4 px 网格（`layout_spacing=8`、`layout_margin=12`、行内边距 `(8, 16)`、字段内边距 `12`、菜单容器内边距 `4`）；圆角严格落入 `{0, 2, 4, 6, 8, 12}`（+ 开关 `10`、独立动作按钮 `16` 两处胶囊），严格遵守 $r_{\text{out}} = r_{\text{in}} + p$（菜单项 `4` + 内边距 `4` = 菜单 `8`；内容项 `4` + 窗口边距 `8` = CSD 窗口 `12`）。
+- **零废弃与硬编码禁令**：GTK 主题内禁止在 `@define-color` / `:root` 头块外出现字面颜色（`#hex`、`rgba()`、命名色），禁止 `linear-gradient` / `radial-gradient` / 3D 内高光斜面 / `Bold` 字重；GTK4 样式禁止 GTK3 废弃属性（`-gtk-icon-shadow`、`-gtk-icon-source`、`shade()`、`mix()`）；Kvantum SVG 保持严格 XML 良构。
 
-### 8.2 强调色与文字角色
+### 8.2 强调色、文字与三端统一状态层
 
 | shell 令牌 | GTK 角色 | Kvantum 角色 |
 |---|---|---|
-| `accent`（mPrimary） | `accent_bg_color`、`active_color`、`selected_bg_color`、`:focus` 边框 | `highlight`、`entry/combo` 的 `-focused` 描边、`itemview-pressed`/`itemview-toggled` 选中项、`check`/`radio` 勾形面、滑槽已填充段、进度填充 |
-| `onPrimary`（mOnPrimary） | `accent_fg_color`、`selected_fg_color` | `highlight.text`、选中项/勾形上的文字、checked 开关滑块 |
-| `accent_standalone` | 推荐按钮与链接文字 | 同左（`text.focus.color` 等） |
-| 链接 | `link_color` 走 accent，不另造色 | accent |
+| `accent`（mPrimary） | `accent_color`、`accent_bg_color`、`active_color`、`selected_bg_color`、`--accent-bg-color`、`:focus` 边框 | `highlight`、`lineedit`/`combo` `-focused` 1 px 描边、`button`-`pressed`/`toggled`、`menuitem-normal`、`itemview-pressed`/`toggled`、`checkbox`/`radio` 选中面、`slider`/`progress` 填充、`focus` 框 |
+| `onPrimary`（mOnPrimary） | `accent_fg_color`、`selected_fg_color`、`--accent-fg-color` | `highlight.text`、按钮按下/选中文字、菜单项高亮文字与箭头/勾形、`itemview` 选中文字、`checkbox`/`radio` 选中标记 |
+| `alert`（mError） | `error_bg_color`、`destructive_bg_color`、`--error-bg-color` | `mdi-close-focused` |
+| 链接 | `link_color` 走 `accent` | `link.color` / `link.visited.color` = `primary` |
+| 禁用态 | `fg × 0.38` + `idle(0.03)` 底 | `disabled.text.color` = `on_surface + 61`（38%），全截面统一 |
 
-控件状态层（adw-gtk3 基准，Kvantum 元素名在括号内）：
+三端统一控件状态表（Shell = GTK3 = GTK4 = Kvantum）：
 
-| 状态 | 语义 | GTK（adw-gtk3 规则） | Kvantum |
+| 控件 | 常态 | 悬停（hover） | 按下 / 选中（pressed / checked） | 禁用（disabled） |
+|---|---|---|---|---|
+| 独立按钮（`NButton` / `button` / `QPushButton`） | `strong`（0.20）无边框 | `checked`（0.30） | `accent` + `onPrimary` | `idle`（0.03）+ `fg×0.38` |
+| 推荐 / 危险按钮 | `strong` 底 + `accent` / `alert` 字 | `checked`（0.30） | `accent` / `alert` + `onPrimary` / `onError` | 同上 |
+| 扁平 / 图标 / 工具栏按钮 | 透明 | `hover`（0.10） | `checked`（0.30） | `fg×0.38` |
+| 输入 / 下拉 / 数值框 | `field`（0.15）无边框 | `field`（0.15） | **聚焦** `1 px` `accent` 实边；错误 `1 px` `alert` 边 | `idle`（0.03）+ `fg×0.38` |
+| 开关 | `strong`（0.20）槽 + 白点 | 同左 | `accent` 槽 + 白点 | 槽/点降为禁用态 |
+| 复选 / 单选 | `field`（0.15）+ `1 px` 边框 | `checked`（0.30）+ `1 px` 边框（无彩色悬停） | `accent` 实底 + `onPrimary` 勾/点 | `fg×0.38` |
+| 菜单项 | 透明 + `onSurface` | `accent` + `onPrimary`（瞬变） | `accent` + `onPrimary` | `fg×0.38` |
+| 列表行 / 设置行 | 列表透明；设置行 `strong`（0.20） | 列表 `hover`（0.10）；设置行 `checked`（0.30）（均瞬变） | 列表选中 `accent` + `onPrimary`（聚焦/失焦同） | `fg×0.38` |
+| 页签（Tab） | 透明 + `onSurfaceTertiary` | `hover`（0.10） | 激活 `strong`（0.20）+ `onSurface`（Medium 500） | `fg×0.38` |
+| 滚动条滑块 | `indicator`（0.25） | `checked`（0.30） | `press`（0.50） | 隐藏 |
+| 键盘焦点环 | 无 | 无 | `1.5 px` `accent`（外扩 `1 px`） | 无 |
+
+白色控件点（开关滑块、滑块圆点）三端均取固定 `#FFFFFF` 面 + `rgba(0,0,0,0.10)` 发丝边，不走 `onPrimary`（Material 暗色方案下 `mOnPrimary` 为深色，不能借用）。
+
+### 8.3 控件几何契约（三端共享）
+
+| 控件 | 统一几何与形状契约 | GTK 3 / GTK 4 实现要点 | Kvantum 实现要点 |
 |---|---|---|---|
-| 按钮常态 | `on_surface` × 0.10 | `mix(currentColor,bg,0.9)` | `button-normal`/`tbutton-normal` |
-| 按钮 hover | × 0.15 | `mix(0.853)` | `button-focused`/`tbutton-focused` |
-| 按钮 pressed/checked | × 0.30 | `mix(0.7)` | `button-pressed`/`-toggled`（非 accent 面） |
-| 菜单/栏项 hover | × 0.10 | `alpha(currentColor,0.1)` | `menuitem-normal`、`menubaritem-focused`（非 accent） |
-| 选中项（聚焦/失焦同） | accent 面 + `on_primary` 字 | `view:selected` → accent（失焦不变灰） | `itemview-pressed`（聚焦选中）/`itemview-toggled`（失焦选中）——**Kvantum 命名与直觉相反** |
-| 激活 tab | `on_surface` × 0.20 浮起，非激活全透明 | — | `tab-toggled` 族 = 叠加；`tab-normal` 组 `opacity:0` |
-
-白色控件点（开关滑块、滑块圆点）不走 `onPrimary`：它们是固定的 `#FFFFFF` 面 + `knobBorder`（黑 × 0.1）发丝边（§3.5.4，Material 暗色方案的 mOnPrimary 本身是深色，不能借）。GTK 侧是 `switch_knob_color`/`slider_knob_color` + `slider_knob_border_color`；Kvantum 侧由上游主题的滑块元素决定。
-
-### 8.3 控件几何（GTK 侧）
-
-Qt/Kvantum 的形状与几何由上游 Colloid 提供，本节不再声明其数值；nosDshell 只向它的模板注入颜色。下表描述仓内 `nosd-gtk-theme` 的自有设计（含 checked=accent 等与 adw-gtk3 基准的分歧点）；线上 GTK 用 adw-gtk3 时几何与状态层均由上游决定，nosd.css 只覆写调色板变量。
-
-| 控件 | 契约 | GTK |
-|---|---|---|
-| 字段（输入/下拉/数值框） | 高 30、radiusItem 5、`field` 面、idle 无边框、focus 1px accent 边 | `entry`/`combobox button.combo`/`spinbutton`/`dropdown > button` min-height 30、border-color transparent、:focus 边 @active_color |
-| 按钮（NButton） | 高 30、radiusPill 15 胶囊、`strong` 面、无边框无发丝；hover `press`、按下/checked accent+onPrimary 文字、禁用 `idle` 面 × 0.6 | `button` min-height 30、border 1px transparent、border-radius 15、hover @press_color |
-| 下拉箭头 | 右侧 ▾ | `pan-down-symbolic` 16px |
-| 开关 | 40×22 胶囊（radius=高度一半）、knob 18、trough `strong`、checked accent+onPrimary 点 | `switch`/`switch slider` |
-| 滑块 | 滑槽 2px（`strong` 未填充 / accent 已填充）、knob 12px 白点 + 发丝边 | `scale trough`/`scale slider` margin -5 |
-| 设置行 | 高 36、左右内边距 (20,10) | —（应用侧无对应物） |
-| 复选/单选 | 盒体 14、radius 4、checked accent+白形 | `check`/`radio` |
-| 分隔线 | 1px、前景 × 0.15 | `separator` 系 |
-
-字段与按钮的「高 30」指渲染总高（含边框与上下内边距）。GTK3 的 min-height 是内容高：字段声明 28 + 2×1px 边框（上下内边距 0），按钮声明 24 + 2×2px 内边距 + 2×1px 边框；GTK4 的 min-height 含边框/内边距，直接声明 30。check-tokens 按各代盒模型语义核对总高，theme-audit 另量渲染高度兜底。
+| 字段（输入/下拉/数值框） | 高 `32`、`radiusItem 6`、左右内边距 `12` | GTK3 内容高 `30 + 2×1px 边框`；GTK4 `min-height: 32px` | `lineedit`/`combo` `frame=6`、`text.margin=2/2/6/6`，`focused` 1 px `primary` 边（禁用放大拉伸） |
+| 独立按钮（`NButton`） | 高 `32`、`radiusPill 16` 胶囊、水平内边距 `16` | GTK3 `26 + 2×2px + 2×1px`；GTK4 `min-height: 32px`；`.linked` 外角 `6` 内角 `0` | `button` `frame=16` 胶囊切片，校准 `frame.expansion` / `text.margin` 保证 `32px` 总高 |
+| 扁平 / 图标按钮 | `32×32`、`radiusRow 4` | `button.flat` / `button.image-button` `min-height/width: 32px`、`radius: 4px` | `tbutton` `frame=4`、`expansion=0` |
+| 开关 | `40×20` 胶囊（`radius=10`）、knob `16`、内缩 `2` | `switch` `40×20`、`switch slider` `16×16`、CDS 200ms `overshoot` 过渡 | Qt 原生无独立 Switch，由调色板与按钮/复选配合 |
+| 滑块 | 槽高 `2`、`radiusMicro 2`；knob `12` 白圆点 + 发丝边 | `scale trough` `2px`、`scale slider` `12×12` `margin: -5px` | `slider_width=2`、`slider_handle_*=14`（含 1 px 描边居中 12 px 白圆点，去 Material 光晕） |
+| 复选 / 单选 | `16×16`；复选 `radiusRow 4`、单选正圆 | `check`/`radio` `16×16`、`accent` 底 + `-gtk-recolor` `on_primary` symbolic | `check_size=16` 矢量图元，`4px` 方角/`8px` 正圆，实心 `primary` + `on_primary` 标记 |
+| 设置行 / 列表行 | 设置行高 `36`、内边距 `(8, 16)`、行缝 `1`；列表行 `radiusRow 4` | `list.boxed-list > row` `min-height: 36px`、`margin-bottom: 1px`、首尾 `r=6` | `itemview` `frame=4`、`text.margin=4/4/8/8` |
+| 菜单 / 弹出层 / 气泡 | `radiusPopup 8`、菜单内边距 `4`、菜单项 `radiusRow 4`（内边距 `4, 16`）、双层阴影 + 暗色顶沿 `1px` 白×0.10 高光 | `menu` / `popover` `border-radius: 8px`、CDS 双层 `box-shadow` | `menu` `frame=8`、`menu_shadow_depth=8`、`menuitem` `frame=4`、`text.margin=4/4/12/12` |
+| 窗口 / 对话框 | CSD 窗口与对话框 `radiusWindow 12` | `window.csd` / `decoration` `border-radius: 12px`、CDS `shadowDialog` | `window` 平涂 `surface` |
+| 分隔线 / 滚动条 | 分隔线 `1 px` `fg × 0.15`；滚动条轨 `8`、滑块 `4` `radiusMicro 2` | `separator` `1px alpha(@window_fg_color, 0.15)`；`scrollbar` 符合 `8px/4px` | `splitter_width=1`；`scroll_width=8`、`scrollbarslider` `frame=4` |
 
 ### 8.4 校验面
 
-- `tools/check-tokens.py`：圆角令牌集合、`[overlay]` α ↔ GTK `*_color` define、`[controls]` 几何 ↔ GTK `min-*` 与 `Style.qml`、Kvantum 模板 `[GeneralColors]` 全角色与 SVG 良构。Kvantum 控件几何由上游主题决定，不再校验。
-- `tools/theme-audit/`：按方案 × 明暗渲染三端控件探针并断言语义色与几何。GTK 探针对象 = adw-gtk3（颜色/状态层基准；nosd.css 调色板经 gtk-*.0/gtk.css 叠加），几何断言只对 `nosd*` 自有主题生效（上游几何不属本契约）；Kvantum 探针管全量（palette 角色、叠加梯档面色、accent 跟随、容器面）。`showcase` 子命令出 shell 参考列与 GTK4/GTK3/Qt 并排截图，并断言三端滑槽未填充段相对卡面亮一档 `strong`（§8.1 相对叠加），新增对齐项先进断言再进图。
-- 视觉验收以 showcase 四列对比为准，断言通过不等于观感一致。
+- `tools/gen-themes.py --check`：保证所有生成的 GTK3/GTK4 CSS、Shell GTK 模板与 Kvantum 主题/模板文件与 `spec/tokens.toml` 单源完全一致，零手工分叉。
+- `tools/check-tokens.py`：全仓静态契约检查——`[spacing]`/`[radius]`/`[border]`/`[overlay]`/`[controls]`/`[color]` ↔ `Style.qml`、`Colors.qml`、`Deepin.json`、GTK3/4 CSS、Kvantum `kvconfig`/SVG；同时强制检查 GTK 无禁区字面量、无渐变、无未定义 `@var`、GTK4 `:root` 完备且无废弃属性、Kvantum 28 色角色与几何参数齐备、SVG 严格 XML 良构。
+- `tools/theme-audit/`：按方案 × 明暗在隔离环境渲染三端（GTK4 = `nosd`/`nosd-dark`、GTK3 = `nosd`/`nosd-dark`、Qt = Kvantum `nosd`/`nosdDark`）控件探针，全量断言色值、状态层、焦点边、圆角与渲染高度；`showcase` 子命令出 `shell | gtk4 | gtk3 | qt` 四列并排截图与 3× 放大图进行目视验收。
+- GTK CSS 解析护栏：在 Xvfb 下分别用 GTK 3 与 GTK 4 `Gtk.CssProvider` 加载全部入口与叠加模板，断言 0 parse error 与 0 deprecation warning。
 
