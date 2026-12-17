@@ -1,5 +1,6 @@
 //! 主窗口的状态页：连接中与重试中的柔和提示，以及 5 次重试都失败后的错误页。
 
+use crate::i18n::{self, Locale, LocalizedMessage};
 use gtk4::prelude::*;
 use gtk4::{Align, Box, Button, Label, Orientation, Spinner};
 
@@ -23,7 +24,7 @@ impl StatusPage {
         detail.set_wrap(true);
         detail.set_max_width_chars(48);
         detail.set_justify(gtk4::Justification::Center);
-        let retry = Button::with_label("立即重试");
+        let retry = Button::with_label(&i18n::t("mw.error.retry"));
         retry.add_css_class("suggested-action");
         retry.add_css_class("pill");
         retry.connect_clicked(move |_| on_retry());
@@ -56,29 +57,33 @@ impl StatusPage {
     }
 
     /// 出错了：说明是哪一类、为什么，并给出「立即重试」。
-    pub fn show_failed(&self, heading: &str, message: &str) {
+    pub fn show_failed(&self, heading: &str, message: &LocalizedMessage) {
         self.spinner.set_visible(false);
         self.retry.set_visible(true);
         self.detail.set_visible(true);
         self.heading.set_label(heading);
-        self.detail.set_label(message);
+        self.detail.set_label(&message.render(i18n::active()));
     }
 }
 
-/// 错误页的两种标题：连不上 dsh web，或者连上了但页面起不来。
-pub(super) const BRIDGE_FAILED: &str = "无法连接 dsh web";
-pub(super) const PAGE_FAILED: &str = "无法打开 DSH 页面";
-
-/// 「连接中」文案：attempt 为 0 是初次尝试，1..=5 是第 k/5 次重试。
-pub fn connecting_text(attempt: usize) -> String {
+/// 按指定语言生成「连接中」文案：attempt 为 0 是初次尝试，1..=5 是第 k/5 次重试。
+pub fn connecting_text_in(locale: Locale, attempt: usize) -> String {
     if attempt == 0 {
-        "正在连接 dsh web…".to_owned()
+        i18n::t_in(locale, "mw.connect.connecting")
     } else {
-        format!(
-            "正在连接 dsh web · 第 {attempt}/{} 次重试",
-            crate::retry::MAX_RETRIES
+        let attempt = attempt.to_string();
+        let max = crate::retry::MAX_RETRIES.to_string();
+        i18n::t_args_in(
+            locale,
+            "mw.connect.retrying",
+            &[("attempt", attempt.as_str()), ("max", max.as_str())],
         )
     }
+}
+
+/// 「连接中」文案（当前生效语言）。
+pub fn connecting_text(attempt: usize) -> String {
+    connecting_text_in(i18n::active(), attempt)
 }
 
 /// 重试期间盖在 WebUI 顶部的细条，不遮挡内容。
@@ -108,16 +113,33 @@ impl StatusBar {
 
 #[cfg(test)]
 mod tests {
-    use super::{connecting_text, StatusBar, StatusPage};
+    use super::{connecting_text, connecting_text_in, StatusBar, StatusPage};
+    use crate::i18n::{self, Locale, LocalizedMessage};
     use gtk4::prelude::*;
     use std::cell::Cell;
     use std::rc::Rc;
 
     #[test]
     fn the_caption_counts_retries_out_of_five() {
-        assert_eq!(connecting_text(0), "正在连接 dsh web…");
-        assert_eq!(connecting_text(1), "正在连接 dsh web · 第 1/5 次重试");
-        assert_eq!(connecting_text(5), "正在连接 dsh web · 第 5/5 次重试");
+        assert_eq!(connecting_text_in(Locale::ZhCn, 0), "正在连接 dsh web…");
+        assert_eq!(connecting_text_in(Locale::En, 0), "Connecting to dsh web…");
+        assert_eq!(
+            connecting_text_in(Locale::ZhCn, 1),
+            "正在连接 dsh web · 第 1/5 次重试"
+        );
+        assert_eq!(
+            connecting_text_in(Locale::En, 1),
+            "Connecting to dsh web · retry 1/5"
+        );
+        assert_eq!(
+            connecting_text_in(Locale::ZhCn, 5),
+            "正在连接 dsh web · 第 5/5 次重试"
+        );
+        assert_eq!(
+            connecting_text_in(Locale::En, 5),
+            "Connecting to dsh web · retry 5/5"
+        );
+        assert_eq!(connecting_text(0), connecting_text_in(Locale::ZhCn, 0));
     }
 
     /// 重试期间只有转圈和计数，错误与按钮要到最后一次重试失败才出现。
@@ -142,19 +164,41 @@ mod tests {
             }
 
             page.show_failed(
-                super::BRIDGE_FAILED,
-                "DSH credential file is missing: /x/launch-url",
+                &i18n::t("mw.error.bridge_failed"),
+                &LocalizedMessage::new("mw.auth.not_found").text("path", "/x/launch-url"),
             );
             assert!(!page.spinner.get_visible());
             assert!(page.retry.get_visible());
-            assert_eq!(page.heading.label().as_str(), "无法连接 dsh web");
+            assert_eq!(
+                page.retry.label().as_deref(),
+                Some(i18n::t("mw.error.retry").as_str())
+            );
+            assert_eq!(
+                page.heading.label().as_str(),
+                i18n::t_in(Locale::ZhCn, "mw.error.bridge_failed")
+            );
+            assert_eq!(
+                i18n::t_in(Locale::En, "mw.error.bridge_failed"),
+                "Cannot connect to dsh web"
+            );
             assert!(
                 page.detail.label().contains("launch-url"),
                 "the user must see what went wrong"
             );
             // 连上了却起不来页面是另一回事，标题不能再说「无法连接」。
-            page.show_failed(super::PAGE_FAILED, "cannot resolve the host");
-            assert_eq!(page.heading.label().as_str(), "无法打开 DSH 页面");
+            page.show_failed(
+                &i18n::t("mw.error.page_failed"),
+                &LocalizedMessage::new("mw.webview.dynamic")
+                    .text("error", "cannot resolve the host"),
+            );
+            assert_eq!(
+                page.heading.label().as_str(),
+                i18n::t_in(Locale::ZhCn, "mw.error.page_failed")
+            );
+            assert_eq!(
+                i18n::t_in(Locale::En, "mw.error.page_failed"),
+                "Cannot open the DSH page"
+            );
             page.retry.emit_clicked();
             assert_eq!(clicks.get(), 1);
         });
@@ -168,7 +212,7 @@ mod tests {
             assert!(!bar.widget.get_visible());
             bar.show_connecting(3);
             assert!(bar.widget.get_visible());
-            assert!(bar.widget.label().contains("第 3/5 次重试"));
+            assert_eq!(bar.widget.label().as_str(), connecting_text(3));
             bar.hide();
             assert!(!bar.widget.get_visible());
         });

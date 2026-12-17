@@ -1,3 +1,4 @@
+use crate::i18n::{self, Localizable, LocalizedMessage};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -142,60 +143,40 @@ pub enum AuthError {
     Serialize(serde_json::Error),
 }
 
-impl fmt::Display for AuthError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Localizable for AuthError {
+    fn localize(&self) -> LocalizedMessage {
         match self {
             Self::NotFound(path) => {
-                write!(
-                    formatter,
-                    "DSH credential file is missing: {}",
-                    path.display()
-                )
+                LocalizedMessage::new("mw.auth.not_found").text("path", path.display().to_string())
             }
-            Self::Io { path, source } => write!(
-                formatter,
-                "cannot access DSH credential file {}: {source}",
-                path.display()
-            ),
-            Self::UnsafePermissions(path) => write!(
-                formatter,
-                "DSH credential file must have owner-only permissions: {}",
-                path.display()
-            ),
-            Self::WrongOwner(path) => write!(
-                formatter,
-                "DSH credential file must be owned by the current user: {}",
-                path.display()
-            ),
-            Self::TooLarge(path) => write!(
-                formatter,
-                "DSH credential file is too large: {}",
-                path.display()
-            ),
-            Self::NotRegularFile(path) => write!(
-                formatter,
-                "DSH credential location is not a regular file: {}",
-                path.display()
-            ),
-            Self::NoConfigDir => formatter.write_str(
-                "neither XDG_CONFIG_HOME nor HOME names an absolute directory for DSH credentials",
-            ),
-            Self::InvalidContent => {
-                formatter.write_str("DSH launch URL file must contain exactly one URL")
+            Self::Io { path, source } => LocalizedMessage::new("mw.auth.io")
+                .text("path", path.display().to_string())
+                .text("source", source.to_string()),
+            Self::UnsafePermissions(path) => LocalizedMessage::new("mw.auth.unsafe_permissions")
+                .text("path", path.display().to_string()),
+            Self::WrongOwner(path) => LocalizedMessage::new("mw.auth.wrong_owner")
+                .text("path", path.display().to_string()),
+            Self::TooLarge(path) => {
+                LocalizedMessage::new("mw.auth.too_large").text("path", path.display().to_string())
             }
-            Self::InvalidUrl => formatter.write_str(
-                "DSH launch URL must be an HTTP(S) URL with one non-empty token parameter",
-            ),
-            Self::InvalidSession => {
-                formatter.write_str("DSH session cookie file is missing or malformed")
-            }
-            Self::InvalidCookie => {
-                formatter.write_str("DSH login exchange did not return a valid session cookie")
-            }
+            Self::NotRegularFile(path) => LocalizedMessage::new("mw.auth.not_regular_file")
+                .text("path", path.display().to_string()),
+            Self::NoConfigDir => LocalizedMessage::new("mw.auth.no_config_dir"),
+            Self::InvalidContent => LocalizedMessage::new("mw.auth.invalid_content"),
+            Self::InvalidUrl => LocalizedMessage::new("mw.auth.invalid_url"),
+            Self::InvalidSession => LocalizedMessage::new("mw.auth.invalid_session"),
+            Self::InvalidCookie => LocalizedMessage::new("mw.auth.invalid_cookie"),
             Self::Serialize(error) => {
-                write!(formatter, "cannot encode the DSH session cookie: {error}")
+                LocalizedMessage::new("mw.auth.serialize").text("error", error.to_string())
             }
         }
+    }
+}
+
+impl fmt::Display for AuthError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // 日志兼容：Display 固定输出英文技术诊断，不随界面语言变化。
+        formatter.write_str(&self.localize().render(i18n::Locale::En))
     }
 }
 
@@ -992,6 +973,63 @@ mod tests {
         assert_eq!(
             super::redact_text("没有任何凭据的普通日志"),
             "没有任何凭据的普通日志"
+        );
+    }
+
+    #[test]
+    fn auth_errors_localize_with_paths_and_bilingual_reasons() {
+        use crate::i18n::{Locale, Localizable};
+        let path = PathBuf::from("/tmp/dsh-glance/session");
+        let cases = [
+            (AuthError::NotFound(path.clone()), "mw.auth.not_found"),
+            (
+                AuthError::Io {
+                    path: path.clone(),
+                    source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+                },
+                "mw.auth.io",
+            ),
+            (
+                AuthError::UnsafePermissions(path.clone()),
+                "mw.auth.unsafe_permissions",
+            ),
+            (AuthError::WrongOwner(path.clone()), "mw.auth.wrong_owner"),
+            (AuthError::TooLarge(path.clone()), "mw.auth.too_large"),
+            (
+                AuthError::NotRegularFile(path.clone()),
+                "mw.auth.not_regular_file",
+            ),
+            (AuthError::NoConfigDir, "mw.auth.no_config_dir"),
+            (AuthError::InvalidContent, "mw.auth.invalid_content"),
+            (AuthError::InvalidUrl, "mw.auth.invalid_url"),
+            (AuthError::InvalidSession, "mw.auth.invalid_session"),
+            (AuthError::InvalidCookie, "mw.auth.invalid_cookie"),
+            (
+                AuthError::Serialize(
+                    serde_json::from_str::<i32>("not-json").expect_err("invalid JSON"),
+                ),
+                "mw.auth.serialize",
+            ),
+        ];
+        for (error, key) in cases {
+            let message = error.localize();
+            assert_eq!(message.key, key);
+            let zh = message.render(Locale::ZhCn);
+            let en = message.render(Locale::En);
+            assert!(!zh.is_empty() && !en.is_empty(), "{key}");
+            assert!(!zh.contains(key), "{key}: {zh}");
+            assert!(!en.contains(key), "{key}: {en}");
+            assert_eq!(error.to_string(), en, "{key}");
+        }
+        assert_eq!(
+            AuthError::NotFound(path).localize().render(Locale::ZhCn),
+            "找不到 DSH 凭据文件：/tmp/dsh-glance/session"
+        );
+        assert_eq!(
+            AuthError::NotFound(PathBuf::from("/tmp/dsh-glance/session"))
+                .localize()
+                .render(Locale::En),
+            "DSH credential file is missing: /tmp/dsh-glance/session"
         );
     }
 

@@ -1,4 +1,5 @@
 use crate::auth::{self, LaunchUrl, SessionCookie};
+use crate::i18n::{self, Localizable, LocalizedMessage};
 use crate::pet::status::WorkState;
 use crate::retry::{connect_with_retries, RetryFailure};
 use crate::session_tracker::{EventsFrame, SessionTracker};
@@ -209,6 +210,42 @@ pub fn fallback_work_update(event: &SessionEvent, next_seq: &mut u64) -> Fallbac
     }
 }
 
+/// DSH 协议响应的展示细节：只有在需要向用户解释「响应为何无法识别」时才进入界面。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProtocolDetail {
+    LoginStatus { status: u16 },
+    UnexpectedValue { endpoint: String },
+    BaseUrl,
+    HttpStatus { status: u16, body: String },
+    NotEnvelope,
+    RpcIdMismatch,
+    MissingOk,
+}
+
+impl Localizable for ProtocolDetail {
+    fn localize(&self) -> LocalizedMessage {
+        match self {
+            Self::LoginStatus { status } => {
+                LocalizedMessage::new("mw.connect.protocol.login_status")
+                    .text("status", status.to_string())
+            }
+            Self::UnexpectedValue { endpoint } => {
+                LocalizedMessage::new("mw.connect.protocol.unexpected_value")
+                    .text("endpoint", endpoint.clone())
+            }
+            Self::BaseUrl => LocalizedMessage::new("mw.connect.protocol.base_url"),
+            Self::HttpStatus { status, body } => {
+                LocalizedMessage::new("mw.connect.protocol.http_status")
+                    .text("status", status.to_string())
+                    .text("body", body.clone())
+            }
+            Self::NotEnvelope => LocalizedMessage::new("mw.connect.protocol.not_envelope"),
+            Self::RpcIdMismatch => LocalizedMessage::new("mw.connect.protocol.rpc_id_mismatch"),
+            Self::MissingOk => LocalizedMessage::new("mw.connect.protocol.missing_ok"),
+        }
+    }
+}
+
 /// 与 DSH 通信失败的原因；任何变体都不携带凭据片段，可以直接展示或写日志。
 #[derive(Debug)]
 pub enum ConnectError {
@@ -223,30 +260,38 @@ pub enum ConnectError {
     /// 已建立的连接中断。
     Disconnected,
     /// DSH 的响应不是约定的信封或帧。
-    Protocol(String),
+    Protocol(ProtocolDetail),
     /// RPC 以业务错误失败。
     Rejected { code: String, message: String },
+    /// mux/observe 诊断，只进日志，不进入界面文案。
+    Diagnostic(String),
+}
+
+impl Localizable for ConnectError {
+    fn localize(&self) -> LocalizedMessage {
+        match self {
+            Self::Credentials(error) => error.localize(),
+            Self::Unauthorized => LocalizedMessage::new("mw.connect.unauthorized"),
+            Self::Forbidden => LocalizedMessage::new("mw.connect.forbidden"),
+            Self::Unreachable => LocalizedMessage::new("mw.connect.unreachable"),
+            Self::Disconnected => LocalizedMessage::new("mw.connect.disconnected"),
+            Self::Protocol(detail) => LocalizedMessage::new("mw.connect.protocol_unknown")
+                .message("detail", detail.localize()),
+            Self::Rejected { code, message } => LocalizedMessage::new("mw.connect.rejected")
+                .text("code", code.clone())
+                .text("message", message.clone()),
+            Self::Diagnostic(detail) => {
+                // Diagnostic 只进日志；借用动态原文模板直出，不新增字典项。
+                LocalizedMessage::new("mw.webview.dynamic").text("error", detail.clone())
+            }
+        }
+    }
 }
 
 impl fmt::Display for ConnectError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Credentials(error) => write!(formatter, "{error}"),
-            Self::Unauthorized => {
-                formatter.write_str("尚未登录或登录已失效，请重新粘贴 dsh web 的启动行")
-            }
-            Self::Forbidden => formatter.write_str(
-                "DSH 拒绝了来自本机的请求（HTTP 403），请检查 dsh web 的 --trusted-host",
-            ),
-            Self::Unreachable => {
-                formatter.write_str("dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的")
-            }
-            Self::Disconnected => formatter.write_str("与 dsh web 的连接已断开"),
-            Self::Protocol(detail) => write!(formatter, "DSH 返回了无法识别的内容：{detail}"),
-            Self::Rejected { code, message } => {
-                write!(formatter, "DSH 拒绝了请求（{code}）：{message}")
-            }
-        }
+        // 日志兼容：Display 固定输出英文技术诊断，不随界面语言变化。
+        formatter.write_str(&self.localize().render(i18n::Locale::En))
     }
 }
 
@@ -396,9 +441,9 @@ async fn exchange(
         // 反向代理可能先加自己的 Set-Cookie；逐个尝试，直到找到为这个地址签发的那个。
         303 => session_cookie_from_headers(response.headers(), launch_url.base_url()),
         401 => Err(ConnectError::Unauthorized),
-        status => Err(ConnectError::Protocol(format!(
-            "login exchange returned HTTP {status}"
-        ))),
+        status => Err(ConnectError::Protocol(ProtocolDetail::LoginStatus {
+            status,
+        })),
     }
 }
 
@@ -486,8 +531,11 @@ impl DshClient {
         args: Value,
     ) -> Result<Output, ConnectError> {
         let value = self.call(endpoint, args).await?;
-        serde_json::from_value(value)
-            .map_err(|_| ConnectError::Protocol(format!("{endpoint} returned an unexpected value")))
+        serde_json::from_value(value).map_err(|_| {
+            ConnectError::Protocol(ProtocolDetail::UnexpectedValue {
+                endpoint: endpoint.to_owned(),
+            })
+        })
     }
 
     async fn call(&self, endpoint: &str, args: Value) -> Result<Value, ConnectError> {
@@ -495,7 +543,7 @@ impl DshClient {
             .base
             .join("api/")
             .and_then(|api| api.join(endpoint))
-            .map_err(|_| ConnectError::Protocol("DSH base URL is not usable".to_owned()))?;
+            .map_err(|_| ConnectError::Protocol(ProtocolDetail::BaseUrl))?;
         let rpc_id = request_id("rpc");
         let body = json!({
             "type": "client-request",
@@ -591,10 +639,10 @@ impl DshClient {
             .as_str()
             .into_client_request()
             .map_err(|error| {
-                ConnectError::Protocol(format!("cannot build mux request target: {error}"))
+                ConnectError::Diagnostic(format!("cannot build mux request target: {error}"))
             })?;
         let cookie = HeaderValue::from_str(&self.cookie.header_value()).map_err(|_| {
-            ConnectError::Protocol("the session cookie is not a valid header value".to_owned())
+            ConnectError::Diagnostic("the session cookie is not a valid header value".to_owned())
         })?;
         request.headers_mut().insert("Cookie", cookie);
         let (sink, stream) = connect_mux(request, WS_CONNECT_TIMEOUT).await?.split();
@@ -1301,7 +1349,7 @@ fn map_websocket_error(error: tokio_tungstenite::tungstenite::Error) -> ConnectE
             401 => ConnectError::Unauthorized,
             403 => ConnectError::Forbidden,
             status => {
-                ConnectError::Protocol(format!("event stream upgrade returned HTTP {status}"))
+                ConnectError::Diagnostic(format!("event stream upgrade returned HTTP {status}"))
             }
         },
         _ => ConnectError::Unreachable,
@@ -1325,9 +1373,10 @@ fn mux_url(base: &Url) -> Url {
 pub fn compose_prompt(prompt: &str, paths: &[PathBuf]) -> String {
     let mut text = prompt.trim().to_owned();
     if !paths.is_empty() {
-        text.push_str("\n\n附带的本地文件（绝对路径）：\n");
+        text.push_str(&i18n::t("mw.prompt.attached_header"));
+        let prefix = i18n::t("mw.prompt.file_prefix");
         for path in paths {
-            text.push_str("- ");
+            text.push_str(&prefix);
             text.push_str(&path.display().to_string());
             text.push('\n');
         }
@@ -1342,10 +1391,10 @@ fn decode_response(status: u16, text: &str, rpc_id: &str) -> Result<Value, Conne
         403 => return Err(ConnectError::Forbidden),
         200..=299 => {}
         _ => {
-            return Err(ConnectError::Protocol(format!(
-                "HTTP {status}: {}",
-                text.chars().take(120).collect::<String>()
-            )))
+            return Err(ConnectError::Protocol(ProtocolDetail::HttpStatus {
+                status,
+                body: text.chars().take(120).collect::<String>(),
+            }))
         }
     }
     #[derive(Deserialize)]
@@ -1355,11 +1404,9 @@ fn decode_response(status: u16, text: &str, rpc_id: &str) -> Result<Value, Conne
         result: Value,
     }
     let envelope: Envelope = serde_json::from_str(text)
-        .map_err(|_| ConnectError::Protocol("response is not a JSON envelope".to_owned()))?;
+        .map_err(|_| ConnectError::Protocol(ProtocolDetail::NotEnvelope))?;
     if envelope.rpc_id != rpc_id {
-        return Err(ConnectError::Protocol(
-            "response rpcId does not match the request".to_owned(),
-        ));
+        return Err(ConnectError::Protocol(ProtocolDetail::RpcIdMismatch));
     }
     let result = envelope.result;
     match result.get("ok").and_then(Value::as_bool) {
@@ -1368,9 +1415,7 @@ fn decode_response(status: u16, text: &str, rpc_id: &str) -> Result<Value, Conne
             code: string_field(&result["error"]["code"]).unwrap_or_default(),
             message: string_field(&result["error"]["message"]).unwrap_or_default(),
         }),
-        _ => Err(ConnectError::Protocol(
-            "result is neither ok nor an error".to_owned(),
-        )),
+        _ => Err(ConnectError::Protocol(ProtocolDetail::MissingOk)),
     }
 }
 
@@ -1438,7 +1483,7 @@ pub enum BridgeEvent {
     Status(BridgeStatus),
     Session(SessionEvent),
     PromptSubmitted { session_id: String },
-    PromptFailed { message: String },
+    PromptFailed { error: LocalizedMessage },
     // 工作状态协议消息（observe / fallback 回退），由 `PetWorld` 消费。
     Work(WorkStreamMsg),
 }
@@ -1594,7 +1639,7 @@ async fn wait_for_retry(commands: &Receiver<BridgeCommand>, events: &Sender<Brid
             Ok(BridgeCommand::QuickPrompt { .. }) => {
                 let _ = events
                     .send(BridgeEvent::PromptFailed {
-                        message: "尚未连接 dsh web".to_owned(),
+                        error: LocalizedMessage::new("mw.connect.not_connected"),
                     })
                     .await;
             }
@@ -1653,7 +1698,7 @@ async fn serve(
                             log::warn!("prompt rejected: {error}");
                             let _ = events
                                 .send(BridgeEvent::PromptFailed {
-                                    message: error.to_string(),
+                                    error: error.localize(),
                                 })
                                 .await;
                         }
@@ -1677,8 +1722,8 @@ mod tests {
     use super::{
         compose_prompt, connect, decode_response, fallback_work_update, observe_open_args,
         parse_observe_frame, run_bridge_with_sleep, BridgeCommand, BridgeEvent, BridgeStatus,
-        ConnectError, CredentialPaths, Credentials, FallbackUpdate, ObserveFrame, SessionEvent,
-        SessionMeta, WorkEvent, WorkStreamMsg,
+        ConnectError, CredentialPaths, Credentials, FallbackUpdate, ObserveFrame, ProtocolDetail,
+        SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg,
     };
     use crate::pet::status::WorkState;
     use futures_util::{SinkExt, StreamExt};
@@ -2303,6 +2348,14 @@ mod tests {
             "看看这些文件\n\n附带的本地文件（绝对路径）：\n- /home/me/a b.txt\n- /tmp/笔记.md"
         );
         assert_eq!(compose_prompt("只有一句话", &[]), "只有一句话");
+        assert_eq!(
+            crate::i18n::t_in(crate::i18n::Locale::En, "mw.prompt.attached_header"),
+            "\n\nAttached local files (absolute paths):\n"
+        );
+        assert_eq!(
+            crate::i18n::t_in(crate::i18n::Locale::En, "mw.prompt.file_prefix"),
+            "- "
+        );
     }
 
     #[test]
@@ -2590,16 +2643,102 @@ mod tests {
         ));
         assert!(matches!(
             decode_response(500, "handler failure", "r1"),
-            Err(ConnectError::Protocol(_))
+            Err(ConnectError::Protocol(ProtocolDetail::HttpStatus { status: 500, body }))
+                if body == "handler failure"
         ));
         assert!(matches!(
             decode_response(200, "not json", "r1"),
-            Err(ConnectError::Protocol(_))
+            Err(ConnectError::Protocol(ProtocolDetail::NotEnvelope))
         ));
         assert!(matches!(
             decode_response(200, ok, "other"),
-            Err(ConnectError::Protocol(_))
+            Err(ConnectError::Protocol(ProtocolDetail::RpcIdMismatch))
         ));
+        let missing_ok = r#"{"type":"server-response","rpcId":"r1","result":{"value":1}}"#;
+        assert!(matches!(
+            decode_response(200, missing_ok, "r1"),
+            Err(ConnectError::Protocol(ProtocolDetail::MissingOk))
+        ));
+    }
+
+    #[test]
+    fn connect_errors_localize_protocol_details_and_nested_credentials() {
+        use crate::i18n::{Locale, Localizable};
+        for detail in [
+            ProtocolDetail::LoginStatus { status: 502 },
+            ProtocolDetail::UnexpectedValue {
+                endpoint: "session/list".to_owned(),
+            },
+            ProtocolDetail::BaseUrl,
+            ProtocolDetail::HttpStatus {
+                status: 500,
+                body: "boom".to_owned(),
+            },
+            ProtocolDetail::NotEnvelope,
+            ProtocolDetail::RpcIdMismatch,
+            ProtocolDetail::MissingOk,
+        ] {
+            let message = detail.localize();
+            for locale in Locale::SUPPORTED {
+                let rendered = message.render(locale);
+                assert!(!rendered.is_empty(), "{rendered}");
+                assert!(
+                    !rendered.contains(message.key),
+                    "{}: {rendered}",
+                    locale.id()
+                );
+            }
+        }
+
+        let http = ConnectError::Protocol(ProtocolDetail::HttpStatus {
+            status: 500,
+            body: "boom".to_owned(),
+        });
+        assert_eq!(http.localize().key, "mw.connect.protocol_unknown");
+        assert_eq!(
+            http.localize().render(Locale::ZhCn),
+            "DSH 返回了无法识别的内容：HTTP 500：boom"
+        );
+        assert_eq!(
+            http.localize().render(Locale::En),
+            "DSH returned an unrecognized response: HTTP 500: boom"
+        );
+
+        let rejected = ConnectError::Rejected {
+            code: "session/agent-busy".to_owned(),
+            message: "busy".to_owned(),
+        };
+        assert_eq!(
+            rejected.localize().render(Locale::ZhCn),
+            "DSH 拒绝了请求（session/agent-busy）：busy"
+        );
+        assert_eq!(
+            rejected.localize().render(Locale::En),
+            "DSH rejected the request (session/agent-busy): busy"
+        );
+
+        let credentials = ConnectError::Credentials(crate::auth::AuthError::InvalidUrl);
+        assert_eq!(credentials.localize().key, "mw.auth.invalid_url");
+        assert_eq!(
+            credentials.localize().render(Locale::En),
+            "DSH launch URL must be an HTTP(S) URL with one non-empty token parameter"
+        );
+
+        let diagnostic = ConnectError::Diagnostic("mux diagnostic".to_owned());
+        assert_eq!(diagnostic.localize().render(Locale::En), "mux diagnostic");
+        assert_eq!(diagnostic.localize().render(Locale::ZhCn), "mux diagnostic");
+        assert_eq!(diagnostic.to_string(), "mux diagnostic");
+
+        let unreachable = ConnectError::Unreachable;
+        assert_eq!(
+            unreachable.to_string(),
+            unreachable.localize().render(Locale::En),
+            "Display 保持英文技术诊断，不随当前界面语言变化"
+        );
+        assert_ne!(
+            unreachable.to_string(),
+            unreachable.localize().render(Locale::ZhCn)
+        );
     }
 
     #[tokio::test]
@@ -3989,10 +4128,17 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(matches!(
-            next_bridge(&receiver).await,
-            BridgeEvent::PromptFailed { .. }
-        ));
+        match next_bridge(&receiver).await {
+            BridgeEvent::PromptFailed { error } => {
+                assert_eq!(error.key, "mw.connect.not_connected");
+                assert_eq!(error.render(crate::i18n::Locale::ZhCn), "尚未连接 dsh web");
+                assert_eq!(
+                    error.render(crate::i18n::Locale::En),
+                    "Not connected to dsh web yet"
+                );
+            }
+            other => panic!("expected a prompt failure, got {other:?}"),
+        }
         commands.send(BridgeCommand::Retry).await.unwrap();
         assert!(matches!(
             next_bridge(&receiver).await,

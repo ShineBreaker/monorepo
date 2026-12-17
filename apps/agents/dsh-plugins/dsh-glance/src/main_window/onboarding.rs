@@ -4,6 +4,7 @@
 //! 都调用 [`crate::onboarding`] 里的领域逻辑；GTK 只在主线程上负责呈现与收集输入。
 
 use crate::auth::{self, AuthError};
+use crate::i18n::{self, Locale, LocalizedMessage};
 use crate::main_window::BridgeSnapshot;
 use crate::onboarding::{self, Environment, InstallOutcome, PluginId};
 use gtk4::prelude::*;
@@ -12,9 +13,19 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
-const STEPS: [&str; 5] = ["欢迎", "安装插件", "连接 DSH", "操作说明", "完成"];
 const STEP_PAGE_NAMES: [&str; 5] = ["welcome", "plugins", "connect", "operations", "done"];
-const FINAL_STEP: usize = STEPS.len() - 1;
+const STEP_COUNT: usize = STEP_PAGE_NAMES.len();
+const FINAL_STEP: usize = STEP_COUNT - 1;
+
+fn step_title_in(locale: Locale, step: usize) -> String {
+    match step.min(FINAL_STEP) {
+        0 => i18n::t_in(locale, "mw.setup.steps.welcome"),
+        1 => i18n::t_in(locale, "mw.setup.steps.plugins"),
+        2 => i18n::t_in(locale, "mw.setup.steps.connect"),
+        3 => i18n::t_in(locale, "mw.setup.steps.operations"),
+        _ => i18n::t_in(locale, "mw.setup.steps.done"),
+    }
+}
 
 fn title(text: &str) -> Label {
     let label = Label::new(Some(text));
@@ -70,19 +81,19 @@ fn page_wrapper(card: &Box) -> Box {
     wrapper
 }
 
-/// 把 `auth::AuthError` 翻成用户能照着做的中文说明；原始英文错误只写日志。
-pub(crate) fn describe_auth_error(error: &AuthError) -> &'static str {
+/// 把 `auth::AuthError` 翻成用户能照着做的说明；原始错误只写日志。
+pub(crate) fn describe_auth_error(error: &AuthError) -> LocalizedMessage {
     match error {
         AuthError::InvalidContent | AuthError::InvalidUrl => {
-            "内容不是有效的 dsh web 启动行：请粘贴以「dsh web:」开头的整行，或带 token 的网址。"
+            LocalizedMessage::new("mw.auth.setup.invalid_content")
         }
         AuthError::InvalidSession | AuthError::InvalidCookie => {
-            "登录会话无效：请重新粘贴最新的 dsh web 启动行。"
+            LocalizedMessage::new("mw.auth.setup.invalid_session")
         }
         AuthError::UnsafePermissions(_) | AuthError::WrongOwner(_) => {
-            "凭据文件的权限不安全：重新保存启动行会修正它。"
+            LocalizedMessage::new("mw.auth.setup.unsafe_permissions")
         }
-        _ => "无法保存启动行，请检查 ~/.config/dsh-glance 是否可写。",
+        _ => LocalizedMessage::new("mw.auth.setup.save_failed"),
     }
 }
 
@@ -107,7 +118,7 @@ impl ConnectionPanel {
         Rc::new_cyclic(|weak: &Weak<Self>| {
             let spinner = Spinner::new();
             spinner.set_visible(false);
-            let status = body("正在连接 dsh web…");
+            let status = body(&i18n::t("mw.connect.connecting"));
             status.add_css_class("dsh-onboard-status");
             let status_row = Box::new(Orientation::Horizontal, 8);
             status_row.append(&spinner);
@@ -115,25 +126,23 @@ impl ConnectionPanel {
 
             let plugin_hint = muted("");
             plugin_hint.set_hexpand(true);
-            let recheck = Button::with_label("重新检测");
+            let recheck = Button::with_label(&i18n::t("mw.connect.recheck"));
             let recheck_row = Box::new(Orientation::Horizontal, 8);
             recheck_row.append(&plugin_hint);
             recheck_row.append(&recheck);
 
-            let manual_toggle = Button::with_label("无法安装插件？试试其他方法");
+            let manual_toggle = Button::with_label(&i18n::t("mw.connect.manual_toggle"));
             manual_toggle.add_css_class("flat");
             manual_toggle.add_css_class("dsh-link-button");
             let revealer = Revealer::new();
             revealer.set_reveal_child(false);
             revealer.set_transition_type(gtk4::RevealerTransitionType::SlideDown);
 
-            let manual_hint = muted(
-                "粘贴 dsh web 的启动行（整行「dsh web: http://…/?token=…」或带 token 的网址）：",
-            );
+            let manual_hint = muted(&i18n::t("mw.connect.manual_hint"));
             let entry = Entry::new();
-            entry.set_placeholder_text(Some("dsh web: http://127.0.0.1:3080/?token=…"));
+            entry.set_placeholder_text(Some(&i18n::t("mw.connect.manual_placeholder")));
             entry.set_width_chars(40);
-            let save = Button::with_label("保存并连接");
+            let save = Button::with_label(&i18n::t("mw.connect.save_and_connect"));
             save.add_css_class("suggested-action");
             save.add_css_class("pill");
             let error = muted("");
@@ -203,11 +212,11 @@ impl ConnectionPanel {
     fn refresh_plugin(&self) {
         let environment = Environment::probe(&self.dsh_home);
         let text = if environment.status(PluginId::Glance).installed {
-            "已检测到 dsh-glance 设置插件。重启 dsh web 后，它会自动把最新启动行同步过来。"
+            i18n::t("mw.connect.plugin_installed_hint")
         } else {
-            "还没检测到 dsh-glance 设置插件：安装并重启 dsh web 后会自动同步启动行，也可以手动粘贴。"
+            i18n::t("mw.connect.plugin_missing_hint")
         };
-        self.plugin_hint.set_label(text);
+        self.plugin_hint.set_label(&text);
         self.plugin_hint.set_visible(true);
     }
 
@@ -217,7 +226,7 @@ impl ConnectionPanel {
     }
 
     fn set_waiting(&self) {
-        self.status.set_label("正在重新检测并尝试连接 dsh web…");
+        self.status.set_label(&i18n::t("mw.connect.rechecking"));
         self.spinner.set_visible(true);
         self.spinner.start();
     }
@@ -225,7 +234,7 @@ impl ConnectionPanel {
     fn save_manual(&self) {
         let text = self.entry.text().to_string();
         if text.trim().is_empty() {
-            self.show_error("请先粘贴 dsh web 的启动行。");
+            self.show_error(&i18n::t("mw.connect.manual_empty"));
             return;
         }
         match auth::save_launch_url(&text) {
@@ -236,7 +245,7 @@ impl ConnectionPanel {
             }
             Err(error) => {
                 log::info!("manual launch line rejected: {error}");
-                self.show_error(describe_auth_error(&error));
+                self.show_error(&describe_auth_error(&error).render(i18n::active()));
             }
         }
     }
@@ -251,31 +260,27 @@ impl ConnectionPanel {
             BridgeSnapshot::Connected => {
                 self.spinner.stop();
                 self.spinner.set_visible(false);
-                self.status.set_label("已连接 dsh web");
+                self.status.set_label(&i18n::t("mw.connect.connected"));
             }
             BridgeSnapshot::Connecting { attempt } => {
                 self.spinner.set_visible(true);
                 self.spinner.start();
-                let text = if *attempt == 0 {
-                    "正在连接 dsh web…".to_owned()
-                } else {
-                    format!(
-                        "正在连接 dsh web · 第 {attempt}/{} 次重试",
-                        crate::retry::MAX_RETRIES
-                    )
-                };
-                self.status.set_label(&text);
+                self.status
+                    .set_label(&super::error_page::connecting_text(*attempt));
             }
             BridgeSnapshot::NeedsSetup(_) => {
                 self.spinner.stop();
                 self.spinner.set_visible(false);
-                self.status
-                    .set_label("尚未连接：还没有可用的 DSH 登录凭据或会话。");
+                self.status.set_label(&i18n::t("mw.connect.needs_setup"));
             }
             BridgeSnapshot::Failed(reason) => {
                 self.spinner.stop();
                 self.spinner.set_visible(false);
-                self.status.set_label(&format!("连接失败：{reason}"));
+                let reason = reason.render(i18n::active());
+                self.status.set_label(&i18n::t_args(
+                    "mw.connect.failed_detail",
+                    &[("reason", reason.as_str())],
+                ));
             }
         }
     }
@@ -291,10 +296,8 @@ impl ConnectionPage {
     pub fn new(dsh_home: PathBuf, on_retry: Rc<dyn Fn()>) -> Rc<Self> {
         let panel = ConnectionPanel::new(dsh_home, on_retry);
         let card = card();
-        card.append(&title("连接 DSH"));
-        card.append(&muted(
-            "dsh-glance 需要从 DSH 拿到启动行或已有会话才能连接。先让插件自动同步，或者手动粘贴一次启动行。",
-        ));
+        card.append(&title(&i18n::t("mw.connect.page_title")));
+        card.append(&muted(&i18n::t("mw.connect.page_description")));
         card.append(&panel.widget);
         let widget = page_wrapper(&card);
         Rc::new(Self { widget, panel })
@@ -350,7 +353,7 @@ struct PluginRow {
 #[derive(Clone, Default)]
 struct InstallReport {
     installed: Vec<PluginId>,
-    failed: Vec<(PluginId, String)>,
+    failed: Vec<(PluginId, LocalizedMessage)>,
 }
 
 struct PluginStep {
@@ -366,7 +369,7 @@ struct PluginStep {
     environment: RefCell<Environment>,
     installing: Cell<bool>,
     report: RefCell<InstallReport>,
-    repair_failed: RefCell<Vec<(String, String)>>,
+    repair_failed: RefCell<Vec<(String, LocalizedMessage)>>,
     weak: Weak<Self>,
 }
 
@@ -374,20 +377,18 @@ impl PluginStep {
     fn new(dsh_home: PathBuf) -> Rc<Self> {
         Rc::new_cyclic(|weak: &Weak<Self>| {
             let widget = Box::new(Orientation::Vertical, 12);
-            widget.append(&title("安装插件与素材"));
-            widget.append(&muted(
-                "设置插件装进 DSH 的 web profile，用来在 DSH 设置页管理 dsh-glance 并自动同步启动行；桌宠素材直接从 npm 下载，不安装 dsh-pet 插件。现在不装/不下载，之后也可以补。",
-            ));
+            widget.append(&title(&i18n::t("mw.setup.plugin_title")));
+            widget.append(&muted(&i18n::t("mw.setup.plugin_description")));
 
             let mut rows = Vec::new();
             for id in PluginId::ALL {
                 let row = Box::new(Orientation::Vertical, 4);
                 let header = Box::new(Orientation::Horizontal, 10);
-                let name = Label::new(Some(id.title()));
+                let name = Label::new(Some(&id.title().render(i18n::active())));
                 name.add_css_class("dsh-plugin-name");
                 name.set_halign(Align::Start);
                 name.set_hexpand(true);
-                let status = Label::new(Some("检测中…"));
+                let status = Label::new(Some(&i18n::t("mw.setup.detecting")));
                 status.add_css_class("dim-label");
                 let switch = Switch::new();
                 switch.set_active(true);
@@ -401,7 +402,7 @@ impl PluginStep {
                 header.append(&name);
                 header.append(&status);
                 header.append(&switch);
-                let description = muted(id.description());
+                let description = muted(&id.description().render(i18n::active()));
                 row.append(&header);
                 row.append(&description);
                 widget.append(&row);
@@ -413,14 +414,14 @@ impl PluginStep {
 
             let spinner = Spinner::new();
             spinner.set_visible(false);
-            let install = Button::with_label("开始安装与下载");
+            let install = Button::with_label(&i18n::t("mw.setup.start_install"));
             install.add_css_class("suggested-action");
             install.add_css_class("pill");
-            let repair = Button::with_label("清理损坏插件");
+            let repair = Button::with_label(&i18n::t("mw.setup.repair_broken"));
             repair.add_css_class("suggested-action");
             repair.add_css_class("pill");
             repair.set_visible(false);
-            let recheck = Button::with_label("重新检测");
+            let recheck = Button::with_label(&i18n::t("mw.setup.recheck"));
             let buttons = Box::new(Orientation::Horizontal, 8);
             buttons.append(&install);
             buttons.append(&spinner);
@@ -482,43 +483,44 @@ impl PluginStep {
         let environment = Environment::probe(&self.dsh_home);
         for row in &self.rows {
             let status = environment.status(row.id);
-            let installed_label = if row.id == PluginId::Pet {
-                "已下载"
-            } else {
-                "已安装"
-            };
             if status.installed {
                 row.switch.set_active(true);
                 row.switch.set_sensitive(false);
-                row.status.set_label(installed_label);
+                let label = if row.id == PluginId::Pet {
+                    i18n::t("mw.setup.status_downloaded")
+                } else {
+                    i18n::t("mw.setup.status_installed")
+                };
+                row.status.set_label(&label);
             } else if !environment.can_install(row.id) {
                 row.switch.set_sensitive(false);
-                row.status.set_label(if row.id == PluginId::Pet {
-                    "无法定位素材目录"
+                let label = if row.id == PluginId::Pet {
+                    i18n::t("mw.setup.status_assets_dir_missing")
                 } else if environment.dsh_binary.is_some() {
-                    "找不到本地插件目录"
+                    i18n::t("mw.setup.status_plugin_dir_missing")
                 } else {
-                    "未安装"
-                });
+                    i18n::t("mw.setup.status_not_installed")
+                };
+                row.status.set_label(&label);
             } else {
                 row.switch.set_sensitive(true);
-                row.status.set_label(if row.id == PluginId::Pet {
-                    "未下载"
+                let label = if row.id == PluginId::Pet {
+                    i18n::t("mw.setup.status_not_downloaded")
                 } else {
-                    "未安装"
-                });
+                    i18n::t("mw.setup.status_not_installed")
+                };
+                row.status.set_label(&label);
             }
         }
         let broken = !environment.broken_bundles.is_empty();
         let note = if broken {
-            format!(
-                "检测到已有插件 {} 的安装链接已损坏，DSH 无法添加新插件。点击「清理损坏插件」移除它们后即可继续安装。",
-                environment.broken_bundles.join("、")
-            )
+            let separator = i18n::t("mw.setup.list_separator");
+            let names = environment.broken_bundles.join(&separator);
+            i18n::t_args("mw.setup.broken_bundles_note", &[("names", names.as_str())])
         } else if environment.dsh_binary.is_none() {
-            "没有找到 dsh 命令：无法自动安装设置插件；仍可下载桌宠素材，或跳到下一步手动粘贴启动行。".to_owned()
+            i18n::t("mw.setup.no_dsh_note")
         } else if !environment.profile_exists {
-            "还没找到 DSH 的 web profile；首次安装会由 dsh 自动创建。".to_owned()
+            i18n::t("mw.setup.no_profile_note")
         } else {
             String::new()
         };
@@ -572,7 +574,7 @@ impl PluginStep {
                     Ok(argument) => plan.push(InstallJob::Plugin { argument }),
                     Err(message) => {
                         self.installing.set(false);
-                        self.show_summary(&message);
+                        self.show_summary(&message.render(i18n::active()));
                         self.update_action_state();
                         return;
                     }
@@ -587,7 +589,8 @@ impl PluginStep {
         }
         self.spinner.set_visible(true);
         self.spinner.start();
-        self.summary.set_label("正在安装/下载所选内容…");
+        self.summary
+            .set_label(&i18n::t("mw.setup.installing_selected"));
         self.summary.set_visible(true);
         self.update_action_state();
 
@@ -604,7 +607,9 @@ impl PluginStep {
                                 Some(dsh) => onboarding::install_plugin(dsh, &dsh_home, &argument),
                                 None => InstallOutcome {
                                     ok: false,
-                                    detail: "安装失败：没有找到 dsh 命令".to_owned(),
+                                    detail: Some(LocalizedMessage::new(
+                                        "mw.setup.install_failed_no_dsh",
+                                    )),
                                 },
                             };
                             let _ = sender.send_blocking(InstallEvent::Finished {
@@ -618,24 +623,45 @@ impl PluginStep {
                                 Some(target) => match crate::pet::download::download_blocking(
                                     target,
                                     |done, total| {
+                                        let done = done.to_string();
+                                        let total = total.to_string();
                                         let _ = sender.send_blocking(InstallEvent::Progress {
                                             id: PluginId::Pet,
-                                            label: format!("{done}/{total}"),
+                                            label: i18n::t_args(
+                                                "mw.setup.progress_fraction",
+                                                &[
+                                                    ("done", done.as_str()),
+                                                    ("total", total.as_str()),
+                                                ],
+                                            ),
                                         });
                                     },
                                 ) {
                                     Ok(files) => InstallOutcome {
                                         ok: true,
-                                        detail: format!("{files} 个文件"),
+                                        detail: Some(
+                                            LocalizedMessage::new("mw.setup.detail.file_count")
+                                                .text("files", files.to_string()),
+                                        ),
                                     },
                                     Err(detail) => InstallOutcome {
                                         ok: false,
-                                        detail: format!("下载失败：{detail}"),
+                                        detail: Some(
+                                            LocalizedMessage::new("mw.setup.download_failed")
+                                                .message("detail", detail),
+                                        ),
                                     },
                                 },
                                 None => InstallOutcome {
                                     ok: false,
-                                    detail: "下载失败：无法定位桌宠素材目录".to_owned(),
+                                    detail: Some(
+                                        LocalizedMessage::new("mw.setup.download_failed").message(
+                                            "detail",
+                                            LocalizedMessage::new(
+                                                "mw.setup.pet_assets_dir_missing",
+                                            ),
+                                        ),
+                                    ),
                                 },
                             };
                             let _ = sender.send_blocking(InstallEvent::Finished {
@@ -680,9 +706,7 @@ impl PluginStep {
         self.repair_failed.borrow_mut().clear();
         let Some(dsh) = environment.dsh_binary.clone() else {
             self.installing.set(false);
-            self.show_summary(
-                "没有找到 dsh 命令，无法自动清理损坏插件。可以跳到下一步手动粘贴启动行。",
-            );
+            self.show_summary(&i18n::t("mw.setup.repair_no_dsh"));
             self.update_action_state();
             return;
         };
@@ -694,7 +718,7 @@ impl PluginStep {
         }
         self.spinner.set_visible(true);
         self.spinner.start();
-        self.show_summary("正在清理损坏插件…");
+        self.show_summary(&i18n::t("mw.setup.repairing"));
         self.update_action_state();
         let dsh_home = self.dsh_home.clone();
         let (sender, receiver) = async_channel::unbounded::<RepairEvent>();
@@ -717,15 +741,23 @@ impl PluginStep {
                 };
                 match event {
                     RepairEvent::Started(name) => {
-                        step.summary
-                            .set_label(&format!("正在清理损坏插件「{name}」…"));
+                        step.summary.set_label(&i18n::t_args(
+                            "mw.setup.repairing_item",
+                            &[("name", name.as_str())],
+                        ));
                     }
                     RepairEvent::Finished { name, outcome } => {
                         if outcome.ok {
                             log::info!("broken plugin removed: {name}");
                         } else {
-                            log::warn!("broken plugin removal failed: {name}: {}", outcome.detail);
-                            step.repair_failed.borrow_mut().push((name, outcome.detail));
+                            let detail = outcome.detail.unwrap_or_else(|| {
+                                LocalizedMessage::new("mw.setup.action_failed_generic")
+                            });
+                            log::warn!(
+                                "broken plugin removal failed: {name}: {}",
+                                detail.render(i18n::active())
+                            );
+                            step.repair_failed.borrow_mut().push((name, detail));
                         }
                     }
                     RepairEvent::AllDone => {
@@ -744,15 +776,23 @@ impl PluginStep {
         self.refresh();
         let failed = self.repair_failed.borrow().clone();
         if failed.is_empty() {
-            self.show_summary("已清理损坏插件。现在可以继续安装所选插件。");
+            self.show_summary(&i18n::t("mw.setup.repaired"));
         } else {
+            let separator = i18n::t("mw.setup.detail_separator");
             let details: Vec<String> = failed
                 .iter()
-                .map(|(name, detail)| format!("「{name}」{detail}"))
+                .map(|(name, detail)| {
+                    let detail = detail.render(i18n::active());
+                    i18n::t_args(
+                        "mw.setup.repair_failed_item",
+                        &[("name", name.as_str()), ("detail", detail.as_str())],
+                    )
+                })
                 .collect();
-            self.show_summary(&format!(
-                "{}。可以修复后点「重新检测」，或下一步手动粘贴启动行。",
-                details.join("；")
+            let joined = details.join(&separator);
+            self.show_summary(&i18n::t_args(
+                "mw.setup.repair_failed_summary",
+                &[("details", joined.as_str())],
             ));
         }
         self.update_action_state();
@@ -761,51 +801,62 @@ impl PluginStep {
     fn on_install_started(&self, id: PluginId) {
         for row in &self.rows {
             if row.id == id {
-                row.status.set_label(if id == PluginId::Pet {
-                    "下载中…"
+                let label = if id == PluginId::Pet {
+                    i18n::t("mw.setup.downloading_status")
                 } else {
-                    "安装中…"
-                });
+                    i18n::t("mw.setup.installing_status")
+                };
+                row.status.set_label(&label);
             }
         }
-        self.summary.set_label(&if id == PluginId::Pet {
-            format!("正在下载「{}」…", id.title())
+        let name = id.title().render(i18n::active());
+        let summary = if id == PluginId::Pet {
+            i18n::t_args("mw.setup.downloading_item", &[("name", name.as_str())])
         } else {
-            format!("正在安装「{}」…", id.title())
-        });
+            i18n::t_args("mw.setup.installing_item", &[("name", name.as_str())])
+        };
+        self.summary.set_label(&summary);
     }
 
     fn on_install_progress(&self, id: PluginId, label: &str) {
         if id != PluginId::Pet {
             return;
         }
-        self.summary
-            .set_label(&format!("正在下载「{}」… {label}", id.title()));
+        let name = id.title().render(i18n::active());
+        self.summary.set_label(&i18n::t_args(
+            "mw.setup.downloading_item_progress",
+            &[("name", name.as_str()), ("label", label)],
+        ));
     }
 
     fn on_install_finished(&self, id: PluginId, outcome: InstallOutcome) {
+        let InstallOutcome { ok, detail } = outcome;
         for row in &self.rows {
             if row.id == id {
-                row.status.set_label(match (id, outcome.ok) {
-                    (PluginId::Pet, true) => "已下载",
-                    (PluginId::Pet, false) => "下载失败",
-                    (PluginId::Glance, true) => "已安装",
-                    (PluginId::Glance, false) => "安装失败",
-                });
+                let label = match (id, ok) {
+                    (PluginId::Pet, true) => i18n::t("mw.setup.status_downloaded"),
+                    (PluginId::Pet, false) => i18n::t("mw.setup.status_download_failed"),
+                    (PluginId::Glance, true) => i18n::t("mw.setup.status_installed"),
+                    (PluginId::Glance, false) => i18n::t("mw.setup.status_install_failed"),
+                };
+                row.status.set_label(&label);
             }
         }
-        if outcome.ok {
+        if ok {
             self.report.borrow_mut().installed.push(id);
             match id {
                 PluginId::Glance => log::info!("plugin installed: {}", id.package()),
                 PluginId::Pet => log::info!("pet assets downloaded"),
             }
         } else {
-            log::warn!("setup item failed: {}: {}", id.package(), outcome.detail);
-            self.report
-                .borrow_mut()
-                .failed
-                .push((id, outcome.detail.clone()));
+            let detail =
+                detail.unwrap_or_else(|| LocalizedMessage::new("mw.setup.action_failed_generic"));
+            log::warn!(
+                "setup item failed: {}: {}",
+                id.package(),
+                detail.render(i18n::active())
+            );
+            self.report.borrow_mut().failed.push((id, detail));
         }
     }
 
@@ -816,22 +867,31 @@ impl PluginStep {
         self.refresh();
         let report = self.report.borrow().clone();
         if !report.failed.is_empty() {
+            let separator = i18n::t("mw.setup.detail_separator");
             let failures: Vec<String> = report
                 .failed
                 .iter()
-                .map(|(id, detail)| format!("「{}」{detail}", id.title()))
+                .map(|(id, detail)| {
+                    let name = id.title().render(i18n::active());
+                    let detail = detail.render(i18n::active());
+                    i18n::t_args(
+                        "mw.setup.item_failed",
+                        &[("name", name.as_str()), ("detail", detail.as_str())],
+                    )
+                })
                 .collect();
-            self.show_summary(&format!(
-                "{}。可以重新检测后重试，或下一步手动粘贴启动行。",
-                failures.join("；")
+            let joined = failures.join(&separator);
+            self.show_summary(&i18n::t_args(
+                "mw.setup.install_failed_summary",
+                &[("failures", joined.as_str())],
             ));
         } else if !report.installed.is_empty() {
             let mut parts = Vec::new();
             if report.installed.contains(&PluginId::Glance) {
-                parts.push("设置插件已安装，请重启 dsh web 让它生效并自动同步启动行。");
+                parts.push(i18n::t("mw.setup.installed_summary"));
             }
             if report.installed.contains(&PluginId::Pet) {
-                parts.push("桌宠素材已下载，原生桌宠已就绪。");
+                parts.push(i18n::t("mw.setup.downloaded_summary"));
                 let _ = crate::promote_to_native_pet_if_available();
             }
             self.show_summary(&parts.join(" "));
@@ -888,13 +948,9 @@ impl OnboardingPage {
 
             // 第 1 步：欢迎。
             let welcome = Box::new(Orientation::Vertical, 12);
-            welcome.append(&title("欢迎使用 dsh-glance"));
-            welcome.append(&body(
-                "dsh-glance 是 DeepSeek Harness（dsh web）的原生桌面伴侣：常驻的悬浮徽章或桌宠，加上一个按需打开的 WebView 主窗口。",
-            ));
-            welcome.append(&body(
-                "接下来先安装需要的 DSH 插件，再连接 dsh web，最后认识一下桌面上的操作。",
-            ));
+            welcome.append(&title(&i18n::t("mw.setup.welcome_title")));
+            welcome.append(&body(&i18n::t("mw.setup.welcome_body_1")));
+            welcome.append(&body(&i18n::t("mw.setup.welcome_body_2")));
             steps.add_named(&welcome, Some(STEP_PAGE_NAMES[0]));
 
             // 第 2 步：插件清单。
@@ -902,41 +958,33 @@ impl OnboardingPage {
 
             // 第 3 步：连接 DSH。
             let connect = Box::new(Orientation::Vertical, 12);
-            connect.append(&title("连接 DSH"));
-            connect.append(&muted(
-                "插件装好后重启 dsh web，它会自动把启动行同步过来。如果暂时不方便安装插件，也可以在这里手动粘贴启动行。",
-            ));
+            connect.append(&title(&i18n::t("mw.connect.page_title")));
+            connect.append(&muted(&i18n::t("mw.connect.step_description")));
             connect.append(&connection.widget);
             steps.add_named(&connect, Some(STEP_PAGE_NAMES[2]));
 
             // 第 4 步：操作说明。
             let operations = Box::new(Orientation::Vertical, 10);
-            operations.append(&title("桌面上的用法"));
-            operations.append(&section("悬浮徽章 / 桌宠"));
-            operations.append(&body(
-                "· 左键短按：打开快捷输入面板；长按并拖动：移动位置\n· 右键：菜单（打开主窗口、快捷输入、立即重连、退出；桌宠另有重载配置）\n· 会话等回答、出错或完成时，会在悬浮窗旁弹出提醒条",
-            ));
-            operations.append(&section("托盘与主窗口"));
-            operations.append(&body(
-                "· 托盘菜单：打开主窗口、快捷输入、立即重连、退出\n· 关闭主窗口只是隐藏，进程继续常驻；空闲后自动释放 WebView 内存\n· Ctrl+W 隐藏主窗口，F5 / Ctrl+R 重新加载，Ctrl +/-/0 缩放",
-            ));
-            operations.append(&section("设置"));
-            operations.append(&body(
-                "· 装好 dsh-glance 设置插件后，在 DSH 的「设置 → 桌面伴侣」里调整参数\n· 桌宠素材也在同页一键下载，无需安装 dsh-pet 插件\n· 也可以直接编辑 ~/.config/dsh-glance/config.toml，保存后立即生效（启动项除外）",
-            ));
+            operations.append(&title(&i18n::t("mw.setup.operations_title")));
+            operations.append(&section(&i18n::t("mw.setup.operations_companion_title")));
+            operations.append(&body(&i18n::t("mw.setup.operations_companion_body")));
+            operations.append(&section(&i18n::t("mw.setup.operations_tray_title")));
+            operations.append(&body(&i18n::t("mw.setup.operations_tray_body")));
+            operations.append(&section(&i18n::t("mw.setup.operations_settings_title")));
+            operations.append(&body(&i18n::t("mw.setup.operations_settings_body")));
             steps.add_named(&operations, Some(STEP_PAGE_NAMES[3]));
 
             // 第 5 步：完成。
             let done = Box::new(Orientation::Vertical, 12);
-            done.append(&title("准备就绪"));
+            done.append(&title(&i18n::t("mw.setup.done_title")));
             let done_detail = body("");
             done_detail.set_max_width_chars(52);
             done.append(&done_detail);
             steps.add_named(&done, Some(STEP_PAGE_NAMES[4]));
 
-            let back = Button::with_label("上一步");
+            let back = Button::with_label(&i18n::t("mw.setup.back"));
             back.add_css_class("flat");
-            let next = Button::with_label("下一步");
+            let next = Button::with_label(&i18n::t("mw.setup.next"));
             next.add_css_class("suggested-action");
             next.add_css_class("pill");
             let navigation = Box::new(Orientation::Horizontal, 8);
@@ -998,11 +1046,16 @@ impl OnboardingPage {
         self.step.set(step);
         self.steps
             .set_visible_child_name(STEP_PAGE_NAMES[step.min(FINAL_STEP)]);
-        self.step_label.set_label(&format!(
-            "第 {} / {} 步 · {}",
-            step + 1,
-            STEPS.len(),
-            STEPS[step.min(FINAL_STEP)]
+        let step_number = (step + 1).to_string();
+        let step_count = STEP_COUNT.to_string();
+        let step_name = step_title_in(i18n::active(), step);
+        self.step_label.set_label(&i18n::t_args(
+            "mw.setup.step_progress",
+            &[
+                ("step", step_number.as_str()),
+                ("total", step_count.as_str()),
+                ("name", step_name.as_str()),
+            ],
         ));
         self.back.set_visible(step > 0);
         if step == 1 {
@@ -1020,25 +1073,21 @@ impl OnboardingPage {
         let step = self.step.get();
         let label =
             if step == FINAL_STEP && matches!(&*self.bridge.borrow(), BridgeSnapshot::Connected) {
-                "进入 DSH"
+                i18n::t("mw.setup.enter_dsh")
             } else if step == FINAL_STEP {
-                "完成"
+                i18n::t("mw.setup.finish")
             } else {
-                "下一步"
+                i18n::t("mw.setup.next")
             };
-        self.next.set_label(label);
+        self.next.set_label(&label);
     }
 
     fn refresh_done(&self) {
         let text = match &*self.bridge.borrow() {
-            BridgeSnapshot::Connected => {
-                "已连接 dsh web，桌面伴侣已就绪。点击「进入 DSH」打开主窗口。"
-            }
-            _ => {
-                "向导已完成。如果还没连上 dsh web，重启 dsh web，或点击完成后在连接页手动粘贴启动行即可。"
-            }
+            BridgeSnapshot::Connected => i18n::t("mw.setup.done_connected"),
+            _ => i18n::t("mw.setup.done_not_connected"),
         };
-        self.done_detail.set_label(text);
+        self.done_detail.set_label(&text);
     }
 
     /// 重新显示向导时刷新当前步骤的动态内容（插件探测与连接状态）。
@@ -1065,8 +1114,9 @@ fn section(text: &str) -> Label {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_auth_error, OnboardingPage, FINAL_STEP, STEPS};
+    use super::{describe_auth_error, step_title_in, OnboardingPage, FINAL_STEP, STEP_COUNT};
     use crate::auth::AuthError;
+    use crate::i18n::{self, Locale};
     use gtk4::prelude::*;
     use std::cell::Cell;
     use std::rc::Rc;
@@ -1074,12 +1124,53 @@ mod tests {
     #[test]
     fn auth_errors_are_explained_in_chinese_with_an_action() {
         let invalid = describe_auth_error(&AuthError::InvalidUrl);
-        assert!(invalid.contains("启动行"), "{invalid}");
+        assert_eq!(invalid.key, "mw.auth.setup.invalid_content");
+        let invalid_zh = invalid.render(Locale::ZhCn);
+        assert!(invalid_zh.contains("启动行"), "{invalid_zh}");
+        assert!(
+            invalid.render(Locale::En).contains("startup line"),
+            "{}",
+            invalid.render(Locale::En)
+        );
         let missing = describe_auth_error(&AuthError::Io {
             path: std::path::PathBuf::from("/tmp/launch-url"),
             source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
         });
-        assert!(missing.contains("无法保存启动行"), "{missing}");
+        assert_eq!(missing.key, "mw.auth.setup.save_failed");
+        let missing_zh = missing.render(Locale::ZhCn);
+        assert!(missing_zh.contains("无法保存启动行"), "{missing_zh}");
+        assert!(
+            missing.render(Locale::En).contains("Could not save"),
+            "{}",
+            missing.render(Locale::En)
+        );
+    }
+
+    #[test]
+    fn wizard_steps_are_localized_in_both_languages() {
+        let zh = i18n::t_args_in(
+            Locale::ZhCn,
+            "mw.setup.step_progress",
+            &[
+                ("step", "1"),
+                ("total", "5"),
+                ("name", step_title_in(Locale::ZhCn, 0).as_str()),
+            ],
+        );
+        assert_eq!(zh, "第 1 / 5 步 · 欢迎");
+        let en = i18n::t_args_in(
+            Locale::En,
+            "mw.setup.step_progress",
+            &[
+                ("step", "1"),
+                ("total", "5"),
+                ("name", step_title_in(Locale::En, 0).as_str()),
+            ],
+        );
+        assert_eq!(en, "Step 1 / 5 · Welcome");
+        assert_eq!(step_title_in(Locale::En, FINAL_STEP), "Finish");
+        assert_eq!(i18n::t_in(Locale::En, "mw.setup.finish"), "Finish");
+        assert_eq!(i18n::t_in(Locale::En, "mw.setup.enter_dsh"), "Open DSH");
     }
 
     /// 五步向导按顺序前进，只有最后一步的按钮会调用完成回调。
@@ -1095,15 +1186,27 @@ mod tests {
                 Rc::new(move || finished.set(finished.get() + 1)),
             );
             assert_eq!(page.step.get(), 0);
-            assert!(page.step_label.label().starts_with("第 1 / 5 步"));
+            let progress = i18n::t_args_in(
+                Locale::ZhCn,
+                "mw.setup.step_progress",
+                &[
+                    ("step", "1"),
+                    ("total", "5"),
+                    ("name", step_title_in(Locale::ZhCn, 0).as_str()),
+                ],
+            );
+            assert_eq!(page.step_label.label().as_str(), progress);
             for expected in 1..=FINAL_STEP {
                 page.next_step();
                 assert_eq!(page.step.get(), expected);
             }
-            assert_eq!(page.next.label().as_deref(), Some("完成"));
+            assert_eq!(
+                page.next.label().as_deref(),
+                Some(i18n::t_in(Locale::ZhCn, "mw.setup.finish").as_str())
+            );
             page.next_step();
             assert_eq!(finishes.get(), 1, "the last step finishes the wizard");
-            assert_eq!(STEPS.len(), 5);
+            assert_eq!(STEP_COUNT, 5);
         });
     }
 }

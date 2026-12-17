@@ -2,6 +2,7 @@
 
 use crate::auth::SessionCookie;
 use crate::config::MainWindowConfig;
+use crate::i18n::{Locale, Localizable, LocalizedMessage};
 use futures_util::future::{select, Either};
 use gtk4::gdk;
 use gtk4::pango::prelude::FontExt as _;
@@ -17,18 +18,43 @@ use webkit6::{
     WebContext, WebView,
 };
 
+/// WebView 操作失败：可本地化的原因，或直接来自 WebKit/GLib 的错误。
+#[derive(Debug)]
+pub enum PageError {
+    Localized(LocalizedMessage),
+    Glib(glib::Error),
+}
+
+impl Localizable for PageError {
+    fn localize(&self) -> LocalizedMessage {
+        match self {
+            Self::Localized(message) => message.clone(),
+            Self::Glib(error) => {
+                LocalizedMessage::new("mw.webview.dynamic").text("error", error.to_string())
+            }
+        }
+    }
+}
+
+impl PageError {
+    /// 按 `locale` 渲染展示文本。
+    pub fn render(&self, locale: Locale) -> String {
+        self.localize().render(locale)
+    }
+}
+
 /// 等 WebKit 回答的上限：页面进程、网络进程卡住时，不能把调用方连同它攥着的页面一起拖住。
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 给一次 WebKit 的异步操作加上 [`ANSWER_TIMEOUT`] 的上限。超时后调用方不再等，等待随
 /// future 一起取消；WebKit 那边已经发出去的操作未必停得下来。
 async fn answered<T>(
-    message: &'static str,
-    pending: impl Future<Output = T>,
-) -> Result<T, glib::Error> {
+    timeout: LocalizedMessage,
+    pending: impl Future<Output = Result<T, glib::Error>>,
+) -> Result<T, PageError> {
     match select(pin!(pending), pin!(glib::timeout_future(ANSWER_TIMEOUT))).await {
-        Either::Left((value, _)) => Ok(value),
-        Either::Right(((), _)) => Err(glib::Error::new(gtk4::gio::IOErrorEnum::TimedOut, message)),
+        Either::Left((value, _)) => value.map_err(PageError::Glib),
+        Either::Right(((), _)) => Err(PageError::Localized(timeout)),
     }
 }
 
@@ -221,36 +247,31 @@ impl Shell {
     }
 
     /// 装入会话 cookie 后导航到服务基址。cookie 没装上就不导航，免得第一帧是 DSH 的 401 页面。
-    pub async fn load(&self, base: &Url, cookie: &SessionCookie) -> Result<(), glib::Error> {
-        let rejected = || {
-            glib::Error::new(
-                gio::IOErrorEnum::Failed,
-                "the cookie store rejected the saved DSH session cookie",
-            )
-        };
+    pub async fn load(&self, base: &Url, cookie: &SessionCookie) -> Result<(), PageError> {
+        let rejected = || PageError::Localized(LocalizedMessage::new("mw.webview.cookie_rejected"));
         let cookie = webkit6::soup::Cookie::parse(
             &cookie.set_cookie_header(base),
-            Some(&glib::Uri::parse(base.as_str(), glib::UriFlags::NONE)?),
+            Some(&glib::Uri::parse(base.as_str(), glib::UriFlags::NONE).map_err(PageError::Glib)?),
         )
         .ok_or_else(rejected)?;
         let manager = self.session.cookie_manager().ok_or_else(rejected)?;
         // 这一步要经网络进程：它不回答，这个页面就一直挂着，连带它攥着的 WebView。
         answered(
-            "the cookie store did not answer in time",
+            LocalizedMessage::new("mw.webview.cookie_store_timeout"),
             manager.add_cookie_future(&cookie),
         )
-        .await??;
+        .await?;
         self.view.load_uri(base.as_str());
         Ok(())
     }
 
     /// 在页面的主世界里执行一段脚本并等它的 JSON 值，最多等 [`ANSWER_TIMEOUT`]。
-    async fn run_script(&self, script: &str) -> Result<String, glib::Error> {
+    async fn run_script(&self, script: &str) -> Result<String, PageError> {
         let value = answered(
-            "the page did not answer in time",
+            LocalizedMessage::new("mw.webview.page_timeout"),
             self.view.evaluate_javascript_future(script, None, None),
         )
-        .await??;
+        .await?;
         Ok(value
             .to_json(0)
             .map(|json| json.to_string())
@@ -259,12 +280,12 @@ impl Shell {
 
     /// 在页面的主世界里执行一段脚本，返回它的 JSON 值。等待回答期间嵌套跑主循环，
     /// 所以只给调试与验收用，正式路径上不要在 GTK 回调里调用。
-    pub(super) fn evaluate(&self, script: &str) -> Result<String, glib::Error> {
+    pub(super) fn evaluate(&self, script: &str) -> Result<String, PageError> {
         glib::MainContext::default().block_on(self.run_script(script))
     }
 
     /// 让已加载的 DSH WebUI 打开指定会话。页面尚未加载过时失败。
-    pub async fn open_session(&self, session_id: &str) -> Result<(), glib::Error> {
+    pub async fn open_session(&self, session_id: &str) -> Result<(), PageError> {
         self.run_script(&open_session_script(session_id))
             .await
             .map(|_| ())
@@ -285,7 +306,41 @@ pub fn open_session_script(session_id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::open_session_script;
+    use super::{open_session_script, PageError};
+    use crate::i18n::{Locale, Localizable, LocalizedMessage};
+
+    #[test]
+    fn page_errors_localize_and_render_in_both_languages() {
+        let rejected = PageError::Localized(LocalizedMessage::new("mw.webview.cookie_rejected"));
+        assert_eq!(rejected.localize().key, "mw.webview.cookie_rejected");
+        assert_eq!(
+            rejected.render(Locale::ZhCn),
+            "Cookie 存储拒绝了已保存的 DSH 会话 cookie"
+        );
+        assert_eq!(
+            rejected.render(Locale::En),
+            "The cookie store rejected the saved DSH session cookie"
+        );
+
+        let timeout = PageError::Localized(LocalizedMessage::new("mw.webview.page_timeout"));
+        assert_eq!(timeout.render(Locale::ZhCn), "页面没有及时响应");
+        assert_eq!(
+            timeout.render(Locale::En),
+            "The page did not answer in time"
+        );
+
+        let no_webview = PageError::Localized(LocalizedMessage::new("mw.webview.no_webview"));
+        assert_eq!(no_webview.render(Locale::ZhCn), "主窗口还没有 WebView");
+        assert_eq!(
+            no_webview.render(Locale::En),
+            "The main window has no WebView yet"
+        );
+
+        let dynamic = PageError::Glib(glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "boom"));
+        assert_eq!(dynamic.localize().key, "mw.webview.dynamic");
+        assert_eq!(dynamic.render(Locale::ZhCn), "boom");
+        assert_eq!(dynamic.render(Locale::En), "boom");
+    }
 
     #[test]
     fn the_script_writes_the_session_key_and_reloads() {

@@ -5,10 +5,13 @@ mod error_page;
 mod onboarding;
 mod webview;
 
+pub use webview::PageError;
+
 use crate::blur::{self, Blur};
 use crate::config::{Config, MainWindowConfig};
 use crate::dsh_client::BridgeStatus;
-use error_page::{StatusBar, StatusPage, BRIDGE_FAILED, PAGE_FAILED};
+use crate::i18n::{self, Localizable, LocalizedMessage};
+use error_page::{StatusBar, StatusPage};
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -28,7 +31,7 @@ const ZOOM_STEP: f64 = 1.1;
 const ZOOM_LIMITS: (f64, f64) = (0.25, 5.0);
 
 /// 连接桥某一时刻的状态，可以保存下来在主窗口创建后补送。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum BridgeSnapshot {
     /// 第 `attempt` 次重试前的等待中；0 表示初次尝试。
     Connecting {
@@ -36,9 +39,30 @@ pub enum BridgeSnapshot {
     },
     Connected,
     /// 缺少可用的凭据或会话：需要安装插件、重启 dsh web 或手动提供启动行。
-    NeedsSetup(String),
+    NeedsSetup(LocalizedMessage),
     /// 5 次重试都失败后的原因，原样展示给用户。
-    Failed(String),
+    Failed(LocalizedMessage),
+}
+
+impl std::fmt::Debug for BridgeSnapshot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Connecting { attempt } => {
+                write!(formatter, "Connecting {{ attempt: {attempt} }}")
+            }
+            Self::Connected => formatter.write_str("Connected"),
+            Self::NeedsSetup(message) => {
+                write!(
+                    formatter,
+                    "NeedsSetup({:?})",
+                    message.render(i18n::active())
+                )
+            }
+            Self::Failed(message) => {
+                write!(formatter, "Failed({:?})", message.render(i18n::active()))
+            }
+        }
+    }
 }
 
 impl From<&BridgeStatus> for BridgeSnapshot {
@@ -46,8 +70,8 @@ impl From<&BridgeStatus> for BridgeSnapshot {
         match status {
             BridgeStatus::Connecting { attempt } => Self::Connecting { attempt: *attempt },
             BridgeStatus::Connected => Self::Connected,
-            BridgeStatus::NeedsSetup(error) => Self::NeedsSetup(error.to_string()),
-            BridgeStatus::Failed(error) => Self::Failed(error.to_string()),
+            BridgeStatus::NeedsSetup(error) => Self::NeedsSetup(error.localize()),
+            BridgeStatus::Failed(error) => Self::Failed(error.localize()),
         }
     }
 }
@@ -144,7 +168,7 @@ impl MainWindow {
         let appearance = config.main_window.clone();
         let window = ApplicationWindow::builder()
             .application(application)
-            .title("DSH")
+            .title(i18n::t("mw.window.title"))
             .default_width(appearance.width)
             .default_height(appearance.height)
             .build();
@@ -425,14 +449,13 @@ impl MainWindow {
     }
 
     /// 调试用：在已加载的页面里执行一段脚本，返回它的 JSON 值。
-    pub fn evaluate(&self, script: &str) -> Result<String, glib::Error> {
+    pub fn evaluate(&self, script: &str) -> Result<String, PageError> {
         let shell = self.state.borrow().shell.clone();
         match shell {
             Some(shell) => shell.evaluate(script),
-            None => Err(glib::Error::new(
-                gtk4::gio::IOErrorEnum::Failed,
-                "the main window has no WebView yet",
-            )),
+            None => Err(PageError::Localized(LocalizedMessage::new(
+                "mw.webview.no_webview",
+            ))),
         }
     }
 
@@ -506,7 +529,8 @@ impl MainWindow {
                 self.bar.hide();
                 if !in_setup {
                     // 此刻确实没连上：之后页面加载完也不能把这张错误页顶掉。
-                    self.status.show_failed(BRIDGE_FAILED, reason);
+                    self.status
+                        .show_failed(&i18n::t("mw.error.bridge_failed"), reason);
                     self.show_page(PAGE_STATUS);
                 }
             }
@@ -569,10 +593,11 @@ impl MainWindow {
             Ok(cookie) if cookie.is_valid_at(now) && cookie.matches_base(&base) => {
                 self.mount_webview_with(base, cookie);
             }
-            Ok(_) => self.page_failed(
-                "DSH 会话 cookie 已过期，或者不是给 dsh web 现在的地址签发的，请重新粘贴启动行",
+            Ok(_) => self.page_failed(LocalizedMessage::new("mw.webview.cookie_expired")),
+            Err(error) => self.page_failed(
+                LocalizedMessage::new("mw.webview.cookie_read_failed")
+                    .message("error", error.localize()),
             ),
-            Err(error) => self.page_failed(&format!("读不到 DSH 会话 cookie：{error}")),
         }
     }
 
@@ -602,9 +627,7 @@ impl MainWindow {
                     // 悄悄拦下导航（见 [`webview::Shell::is_blank`]）。换页要等信号发完再撤。
                     if shell.is_blank() {
                         when_page_is_current(&this, &current, |main| {
-                            main.page_failed(
-                                "DSH 页面没有打开：WebKit 拒绝连接这个端口，请给 dsh web 换一个端口",
-                            );
+                            main.page_failed(LocalizedMessage::new("mw.error.blank_page"));
                         });
                         return;
                     }
@@ -622,8 +645,9 @@ impl MainWindow {
                 if let Some(shell) = current.upgrade() {
                     shell.mark_failed();
                 }
-                let message = format!("DSH 页面加载失败：{}", error.message());
-                when_page_is_current(&this, &current, move |main| main.page_failed(&message));
+                let message =
+                    LocalizedMessage::new("mw.error.load_failed").text("error", error.message());
+                when_page_is_current(&this, &current, move |main| main.page_failed(message));
                 // 用自己的错误页报告，不要 WebKit 自带的那张。
                 true
             });
@@ -634,7 +658,7 @@ impl MainWindow {
             shell.view.connect_web_process_terminated(move |_, reason| {
                 log::error!("the WebKit process behind the DSH page is gone: {reason:?}");
                 when_page_is_current(&this, &current, |main| {
-                    main.page_failed("DSH 页面的进程意外退出了，点「立即重试」重新加载");
+                    main.page_failed(LocalizedMessage::new("mw.error.process_terminated"));
                 });
             });
         }
@@ -650,10 +674,14 @@ impl MainWindow {
         log::debug!("webview: mounted, loading {base}");
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.load(&base, &cookie).await {
-                log::error!("cannot load the DSH WebUI: {error}");
-                let message = format!("DSH 页面加载失败：{error}");
+                log::error!(
+                    "cannot load the DSH WebUI: {}",
+                    error.render(i18n::active())
+                );
+                let message = LocalizedMessage::new("mw.error.load_failed")
+                    .message("error", error.localize());
                 when_page_is_current(&this, &Rc::downgrade(&shell), move |main| {
-                    main.page_failed(&message)
+                    main.page_failed(message)
                 });
             }
         });
@@ -681,7 +709,10 @@ impl MainWindow {
         };
         glib::MainContext::default().spawn_local(async move {
             if let Err(error) = shell.open_session(&session_id).await {
-                log::warn!("cannot open the requested session: {error}");
+                log::warn!(
+                    "cannot open the requested session: {}",
+                    error.render(i18n::active())
+                );
             }
         });
     }
@@ -733,7 +764,9 @@ impl MainWindow {
         self.bar.hide();
         self.show_page(PAGE_STATUS);
         match self.state.borrow().bridge.clone() {
-            BridgeSnapshot::Failed(reason) => self.status.show_failed(BRIDGE_FAILED, &reason),
+            BridgeSnapshot::Failed(reason) => self
+                .status
+                .show_failed(&i18n::t("mw.error.bridge_failed"), &reason),
             BridgeSnapshot::Connecting { attempt } => self.status.show_connecting(attempt),
             BridgeSnapshot::Connected => self.status.show_connecting(0),
             BridgeSnapshot::NeedsSetup(_) => self.status.show_connecting(0),
@@ -743,9 +776,10 @@ impl MainWindow {
 
     /// 页面起不来（cookie 不可用、加载失败、进程崩溃）：撤下它，把原因交给状态页。
     /// 连接桥多半还连着，「立即重试」会让它重新连接，页面随之重新挂载。
-    fn page_failed(&self, message: &str) {
+    fn page_failed(&self, message: LocalizedMessage) {
         self.discard_webview();
-        self.status.show_failed(PAGE_FAILED, message);
+        self.status
+            .show_failed(&i18n::t("mw.error.page_failed"), &message);
         // 窗口开着的时候，键盘焦点刚随页面一起交还了：把它交给「立即重试」。
         if self.window.is_visible() {
             self.status.retry.grab_focus();
@@ -881,6 +915,7 @@ mod tests {
         PAGE_ONBOARD, PAGE_STATUS, PAGE_WEB, ZOOM_LIMITS,
     };
     use crate::config::Config;
+    use crate::i18n::{self, Locale, LocalizedMessage};
     use crate::test_ui::webkit_processes;
     use gtk4::gdk;
     use gtk4::prelude::*;
@@ -942,17 +977,50 @@ mod tests {
         let failed = BridgeStatus::Failed(ConnectError::Unreachable);
         assert_eq!(
             BridgeSnapshot::from(&failed),
-            BridgeSnapshot::Failed(
-                "dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的".to_owned()
-            )
+            BridgeSnapshot::Failed(LocalizedMessage::new("mw.connect.unreachable"))
         );
         let needs_setup = BridgeStatus::NeedsSetup(ConnectError::Unauthorized);
         assert_eq!(
             BridgeSnapshot::from(&needs_setup),
-            BridgeSnapshot::NeedsSetup(
-                "尚未登录或登录已失效，请重新粘贴 dsh web 的启动行".to_owned()
-            )
+            BridgeSnapshot::NeedsSetup(LocalizedMessage::new("mw.connect.unauthorized"))
         );
+    }
+
+    /// 快照的手写 Debug 保持旧形状，并把原因按当前语言渲染而不暴露 key/参数结构。
+    #[test]
+    fn bridge_snapshot_debug_renders_the_localized_reason() {
+        assert_eq!(
+            format!("{:?}", BridgeSnapshot::Connecting { attempt: 3 }),
+            "Connecting { attempt: 3 }"
+        );
+        assert_eq!(format!("{:?}", BridgeSnapshot::Connected), "Connected");
+
+        let message = LocalizedMessage::new("mw.connect.unreachable");
+        assert_eq!(
+            message.render(Locale::ZhCn),
+            "dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的"
+        );
+        assert_eq!(
+            message.render(Locale::En),
+            "dsh web did not respond: make sure it is running and the address in the startup line is current."
+        );
+        let failed = BridgeSnapshot::Failed(message);
+        let debug = format!("{failed:?}");
+        assert!(
+            debug.starts_with("Failed(\""),
+            "the tuple variant and quotes keep the old shape: {debug}"
+        );
+        assert!(
+            debug.contains("dsh web 没有响应：请确认它正在运行，启动行里的地址也是最新的"),
+            "{debug}"
+        );
+        assert!(!debug.contains("mw.connect.unreachable"), "{debug}");
+
+        let needs_setup =
+            BridgeSnapshot::NeedsSetup(LocalizedMessage::new("mw.connect.unauthorized"));
+        let debug = format!("{needs_setup:?}");
+        assert!(debug.starts_with("NeedsSetup(\""), "{debug}");
+        assert!(!debug.contains("args"), "{debug}");
     }
 
     /// 首次引导页优先于连接桥状态；走完引导之后，缺凭据才交给独立连接页。
@@ -968,7 +1036,9 @@ mod tests {
             let guided = MainWindow::new(&app, &Config::default(), || {});
             guided.require_onboarding();
             assert!(showing(&guided, PAGE_ONBOARD));
-            guided.on_bridge_status(&BridgeSnapshot::NeedsSetup("missing".to_owned()));
+            guided.on_bridge_status(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
+                "mw.connect.needs_setup",
+            )));
             assert!(
                 showing(&guided, PAGE_ONBOARD),
                 "缺凭据时向导不能被连接页顶掉"
@@ -980,7 +1050,9 @@ mod tests {
             );
 
             let returning = MainWindow::new(&app, &Config::default(), || {});
-            returning.on_bridge_status(&BridgeSnapshot::NeedsSetup("missing".to_owned()));
+            returning.on_bridge_status(&BridgeSnapshot::NeedsSetup(LocalizedMessage::new(
+                "mw.connect.needs_setup",
+            )));
             assert!(showing(&returning, PAGE_CONNECT));
             returning.on_bridge_status(&BridgeSnapshot::Connected);
             assert!(
@@ -1182,12 +1254,20 @@ mod tests {
                 assert!(!main.status.retry.get_visible(), "no retry button yet");
             }
 
-            main.on_bridge_status(&BridgeSnapshot::Failed("dsh web 没有响应".to_owned()));
+            main.on_bridge_status(&BridgeSnapshot::Failed(LocalizedMessage::new(
+                "mw.connect.unreachable",
+            )));
             assert!(showing(PAGE_STATUS));
             assert!(!main.status.spinner.get_visible());
             assert!(main.status.retry.get_visible());
-            assert_eq!(main.status.heading.label(), "无法连接 dsh web");
-            assert_eq!(main.status.detail.label(), "dsh web 没有响应");
+            assert_eq!(
+                main.status.heading.label(),
+                i18n::t("mw.error.bridge_failed")
+            );
+            assert_eq!(
+                main.status.detail.label(),
+                i18n::t("mw.connect.unreachable")
+            );
             assert!(!main.state.borrow().connected());
             main.status.retry.emit_clicked();
             assert_eq!(retries.get(), 1);
@@ -1222,7 +1302,9 @@ mod tests {
                 main.page_drawn(),
                 "the page is on screen and has been drawn"
             );
-            main.on_bridge_status(&BridgeSnapshot::Failed("dsh web 没有响应".to_owned()));
+            main.on_bridge_status(&BridgeSnapshot::Failed(LocalizedMessage::new(
+                "mw.connect.unreachable",
+            )));
             assert!(showing(PAGE_STATUS));
             assert!(main.status.retry.get_visible());
 
@@ -1273,11 +1355,19 @@ mod tests {
             let mount = || main.overlay.set_child(Some(&page));
 
             mount();
-            main.on_bridge_status(&BridgeSnapshot::Failed("dsh web 没有响应".to_owned()));
+            main.on_bridge_status(&BridgeSnapshot::Failed(LocalizedMessage::new(
+                "mw.connect.unreachable",
+            )));
             main.discard_webview();
             assert!(!main.has_webview());
-            assert_eq!(main.status.heading.label(), "无法连接 dsh web");
-            assert_eq!(main.status.detail.label(), "dsh web 没有响应");
+            assert_eq!(
+                main.status.heading.label(),
+                i18n::t("mw.error.bridge_failed")
+            );
+            assert_eq!(
+                main.status.detail.label(),
+                i18n::t("mw.connect.unreachable")
+            );
             assert!(main.status.retry.get_visible());
             assert!(
                 !main.state.borrow().connected(),
@@ -1357,7 +1447,9 @@ mod tests {
             let showing = |page: &str| main.stack.visible_child_name().as_deref() == Some(page);
 
             // 断线期间加载完也不能露面，否则会顶掉错误页。
-            main.on_bridge_status(&BridgeSnapshot::Failed("无法连接 dsh web".to_owned()));
+            main.on_bridge_status(&BridgeSnapshot::Failed(LocalizedMessage::new(
+                "mw.connect.unreachable",
+            )));
             main.page_loaded();
             main.count_frame();
             assert!(showing(PAGE_STATUS));
@@ -1393,8 +1485,9 @@ mod tests {
             main.on_bridge_status(&BridgeSnapshot::Connecting { attempt: 3 });
             assert!(showing(PAGE_WEB));
             assert!(main.bar.widget.get_visible());
+            let retry = super::error_page::connecting_text(3);
             assert!(
-                main.bar.widget.label().contains("第 3/5 次重试"),
+                main.bar.widget.label().contains(retry.as_str()),
                 "the retry count goes on the bar over the page"
             );
 
@@ -1939,11 +2032,11 @@ mod tests {
             // （9 是 discard 服务）：WebKit 不报失败，页面悄悄停在空白页却照样报「加载完成」。
             let refused = format!("http://127.0.0.1:{}/", unused_loopback_port());
             let failures = [
-                (refused.as_str(), "DSH 页面加载失败"),
-                ("http://127.0.0.1:9/", "DSH 页面没有打开"),
+                (refused.as_str(), "mw.error.load_failed"),
+                ("http://127.0.0.1:9/", "mw.error.blank_page"),
             ];
             let shots = shots_dir();
-            for (index, (target, expected)) in failures.iter().enumerate() {
+            for (index, (target, key)) in failures.iter().enumerate() {
                 if index == 0 {
                     main.open_session(&session_id);
                 }
@@ -1961,10 +2054,19 @@ mod tests {
                     || webkit_processes().is_empty(),
                 );
                 assert!(showing(&main, PAGE_STATUS), "{target}");
-                assert_eq!(main.status.heading.label(), super::PAGE_FAILED, "{target}");
+                assert_eq!(
+                    main.status.heading.label(),
+                    i18n::t("mw.error.page_failed"),
+                    "{target}"
+                );
                 let detail = main.status.detail.label();
+                let expected = i18n::t(key);
+                let prefix = expected
+                    .split("{error}")
+                    .next()
+                    .unwrap_or(expected.as_str());
                 assert!(
-                    detail.starts_with(expected),
+                    detail.starts_with(prefix),
                     "{target}: the user is told why, but got: {detail}"
                 );
                 assert!(
@@ -2067,10 +2169,10 @@ mod tests {
                 || !main.has_webview(),
             );
             assert!(showing(&main, PAGE_STATUS));
-            assert_eq!(main.status.heading.label(), super::PAGE_FAILED);
+            assert_eq!(main.status.heading.label(), i18n::t("mw.error.page_failed"));
             let detail = main.status.detail.label();
             assert!(
-                detail.starts_with("DSH 页面的进程意外退出了"),
+                detail.starts_with(i18n::t("mw.error.process_terminated").as_str()),
                 "the user is told why, but got: {detail}"
             );
             screenshot(&main, APP_ID, &shots_dir().join("page-crashed.png"));
@@ -2135,7 +2237,7 @@ mod tests {
                 "the blocked port becomes the error page",
                 || !main.has_webview(),
             );
-            assert_eq!(main.status.heading.label(), super::PAGE_FAILED);
+            assert_eq!(main.status.heading.label(), i18n::t("mw.error.page_failed"));
             wait_until(
                 Duration::from_secs(15),
                 "WebKit's helper processes exit after the failure",
@@ -2324,9 +2426,17 @@ mod tests {
                     "no error page before the last retry fails"
                 );
                 // 连接被立刻拒绝时，下一段等待已经开始，文案只会比刚宣布的这一次更靠后。
-                assert!(heading.starts_with("正在连接 dsh web"), "{heading}");
+                let connecting = i18n::t("mw.connect.connecting");
+                assert!(
+                    heading.starts_with(connecting.trim_end_matches('…')),
+                    "{heading}"
+                );
                 if attempt == crate::retry::MAX_RETRIES {
-                    assert!(heading.ends_with("第 5/5 次重试"), "{heading}");
+                    let last_retry = super::error_page::connecting_text(crate::retry::MAX_RETRIES);
+                    let count = last_retry
+                        .rsplit_once(" · ")
+                        .map_or(last_retry.as_str(), |(_, right)| right);
+                    assert!(heading.ends_with(count), "{heading}");
                 }
                 if attempt == 3 {
                     screenshot(&main, APP_ID, &shots.join("retrying.png"));
@@ -2355,7 +2465,10 @@ mod tests {
                 let (gave_up, _) = timeline.last().unwrap();
                 assert!(*gave_up >= crate::retry::RETRY_DELAYS.iter().sum::<Duration>());
             }
-            assert_eq!(main.status.heading.label(), "无法连接 dsh web");
+            assert_eq!(
+                main.status.heading.label(),
+                i18n::t("mw.error.bridge_failed")
+            );
             assert!(!main.status.spinner.get_visible());
             assert!(main.status.retry.get_visible());
             screenshot(&main, APP_ID, &shots.join("error-page.png"));

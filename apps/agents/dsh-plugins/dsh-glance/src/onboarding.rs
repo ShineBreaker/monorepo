@@ -4,6 +4,7 @@
 //! UI 只负责把结果画出来并在 GTK 主线程上应用。
 
 use crate::auth;
+use crate::i18n::LocalizedMessage;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -97,21 +98,17 @@ impl PluginId {
         }
     }
 
-    pub const fn title(self) -> &'static str {
+    pub fn title(self) -> LocalizedMessage {
         match self {
-            Self::Glance => "dsh-glance 设置插件",
-            Self::Pet => "桌宠素材",
+            Self::Glance => LocalizedMessage::new("mw.plugin.glance_title"),
+            Self::Pet => LocalizedMessage::new("mw.plugin.pet_title"),
         }
     }
 
-    pub const fn description(self) -> &'static str {
+    pub fn description(self) -> LocalizedMessage {
         match self {
-            Self::Glance => {
-                "在 DSH 设置页加入「桌面伴侣」面板，并在 dsh web 启动时自动同步启动行——不用手动复制 token。"
-            }
-            Self::Pet => {
-                "直接下载 dsh-pet 素材（约 69 MB）供原生桌宠使用；不安装 dsh-pet 插件，避免 DSH 网页里再出现一只宠物。"
-            }
+            Self::Glance => LocalizedMessage::new("mw.plugin.glance_description"),
+            Self::Pet => LocalizedMessage::new("mw.plugin.pet_description"),
         }
     }
 
@@ -247,17 +244,16 @@ impl Environment {
     }
 
     /// 设置插件的 `dsh plugin add` 参数；桌宠素材改为直接下载，不走这个参数。
-    pub fn install_argument(&self, id: PluginId) -> Result<String, String> {
+    pub fn install_argument(&self, id: PluginId) -> Result<String, LocalizedMessage> {
         match id {
             PluginId::Glance => self
                 .glance_bundle
                 .as_ref()
                 .map(|bundle| format!("file:{}", bundle.display()))
-                .ok_or_else(|| {
-                    "找不到 dsh-glance 的插件目录；请确认从安装好的程序运行，或改用手动粘贴启动行。"
-                        .to_owned()
-                }),
-            PluginId::Pet => Err("桌宠素材改为直接下载".to_owned()),
+                .ok_or_else(|| LocalizedMessage::new("mw.plugin.glance_dir_missing")),
+            PluginId::Pet => Err(LocalizedMessage::new(
+                "mw.plugin.pet_assets_direct_download",
+            )),
         }
     }
 
@@ -349,7 +345,7 @@ pub fn locate_glance_bundle_with(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstallOutcome {
     pub ok: bool,
-    pub detail: String,
+    pub detail: Option<LocalizedMessage>,
 }
 
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -360,18 +356,36 @@ const DETAIL_LIMIT: usize = 800;
 /// 跑一条 `dsh plugin --profile web add <argument>`，带超时和输出摘要。
 /// 必须在后台线程调用，因为它会一直等到命令结束。
 pub fn install_plugin(dsh: &Path, dsh_home: &Path, argument: &str) -> InstallOutcome {
-    match run_plugin_command(dsh, dsh_home, "add", "安装", argument) {
+    match run_plugin_command(
+        dsh,
+        dsh_home,
+        "add",
+        LocalizedMessage::new("mw.setup.action_install"),
+        argument,
+    ) {
         Ok(outcome) => outcome,
-        Err(detail) => InstallOutcome { ok: false, detail },
+        Err(detail) => InstallOutcome {
+            ok: false,
+            detail: Some(detail),
+        },
     }
 }
 
 /// 从 profile 移除一个已损坏的插件条目（`dsh plugin --profile web remove <package>`）；
 /// 同样必须在后台线程调用。
 pub fn remove_plugin(dsh: &Path, dsh_home: &Path, package: &str) -> InstallOutcome {
-    match run_plugin_command(dsh, dsh_home, "remove", "清理", package) {
+    match run_plugin_command(
+        dsh,
+        dsh_home,
+        "remove",
+        LocalizedMessage::new("mw.setup.action_remove"),
+        package,
+    ) {
         Ok(outcome) => outcome,
-        Err(detail) => InstallOutcome { ok: false, detail },
+        Err(detail) => InstallOutcome {
+            ok: false,
+            detail: Some(detail),
+        },
     }
 }
 
@@ -379,9 +393,9 @@ fn run_plugin_command(
     dsh: &Path,
     dsh_home: &Path,
     operation: &str,
-    action: &str,
+    action: LocalizedMessage,
     argument: &str,
-) -> Result<InstallOutcome, String> {
+) -> Result<InstallOutcome, LocalizedMessage> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
@@ -394,10 +408,16 @@ fn run_plugin_command(
         .write(true)
         .create_new(true)
         .open(&output_path)
-        .map_err(|error| format!("无法创建{action}日志：{error}"))?;
-    let stderr_file = output_file
-        .try_clone()
-        .map_err(|error| format!("无法复制{action}日志句柄：{error}"))?;
+        .map_err(|error| {
+            LocalizedMessage::new("mw.setup.create_log_failed")
+                .message("action", action.clone())
+                .text("error", error.to_string())
+        })?;
+    let stderr_file = output_file.try_clone().map_err(|error| {
+        LocalizedMessage::new("mw.setup.clone_log_failed")
+            .message("action", action.clone())
+            .text("error", error.to_string())
+    })?;
     let mut command = Command::new(dsh);
     command
         .args(["plugin", "--profile", DSH_PROFILE, operation, argument])
@@ -418,7 +438,9 @@ fn run_plugin_command(
         Ok(child) => child,
         Err(error) => {
             let _ = fs::remove_file(&output_path);
-            return Err(format!("无法启动 dsh：{error}"));
+            return Err(
+                LocalizedMessage::new("mw.setup.spawn_dsh_failed").text("error", error.to_string())
+            );
         }
     };
     let started = Instant::now();
@@ -437,7 +459,9 @@ fn run_plugin_command(
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = fs::remove_file(&output_path);
-                return Err(format!("等待 dsh {action}插件时出错：{error}"));
+                return Err(LocalizedMessage::new("mw.setup.wait_dsh_action_failed")
+                    .message("action", action.clone())
+                    .text("error", error.to_string()));
             }
         }
     };
@@ -446,25 +470,31 @@ fn run_plugin_command(
     match status {
         Some(status) if status.success() => Ok(InstallOutcome {
             ok: true,
-            detail: String::new(),
+            detail: None,
         }),
         Some(status) => {
-            let code = status
-                .code()
-                .map_or_else(|| "被信号终止".to_owned(), |code| format!("退出码 {code}"));
+            let code = status.code().map_or_else(
+                || LocalizedMessage::new("mw.setup.terminated_by_signal"),
+                |code| LocalizedMessage::new("mw.setup.exit_code").text("code", code.to_string()),
+            );
             let detail = summarize_output(&tail);
+            let failure = if detail.is_empty() {
+                LocalizedMessage::new("mw.setup.action_failed")
+            } else {
+                LocalizedMessage::new("mw.setup.action_failed_detail").text("detail", detail)
+            };
             Ok(InstallOutcome {
                 ok: false,
-                detail: if detail.is_empty() {
-                    format!("{action}失败（{code}）")
-                } else {
-                    format!("{action}失败（{code}）：{detail}")
-                },
+                detail: Some(failure.message("action", action).message("code", code)),
             })
         }
         None => Ok(InstallOutcome {
             ok: false,
-            detail: format!("{action}超时（{} 秒）", INSTALL_TIMEOUT.as_secs()),
+            detail: Some(
+                LocalizedMessage::new("mw.setup.action_timeout")
+                    .message("action", action)
+                    .text("seconds", INSTALL_TIMEOUT.as_secs().to_string()),
+            ),
         }),
     }
 }
@@ -538,6 +568,7 @@ mod tests {
         load_state_from, locate_glance_bundle_with, remove_plugin, save_state_to, summarize_output,
         Environment, PluginId, PluginProbe, UiState, DETAIL_LIMIT,
     };
+    use crate::i18n::Locale;
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -673,6 +704,44 @@ mod tests {
     }
 
     #[test]
+    fn plugin_copy_is_localized_in_both_languages() {
+        assert_eq!(PluginId::Glance.title().key, "mw.plugin.glance_title");
+        assert_eq!(PluginId::Pet.title().key, "mw.plugin.pet_title");
+        assert_eq!(
+            PluginId::Glance.description().key,
+            "mw.plugin.glance_description"
+        );
+        assert_eq!(PluginId::Pet.description().key, "mw.plugin.pet_description");
+        assert_eq!(
+            PluginId::Glance.title().render(Locale::ZhCn),
+            "dsh-glance 设置插件"
+        );
+        assert_eq!(
+            PluginId::Glance.title().render(Locale::En),
+            "dsh-glance settings plugin"
+        );
+        assert_eq!(PluginId::Pet.title().render(Locale::ZhCn), "桌宠素材");
+        assert_eq!(PluginId::Pet.title().render(Locale::En), "Pet assets");
+
+        let scratch = Scratch::new("localized-args");
+        let without_bundle = Environment::probe_with(scratch.path(), None, None);
+        let error = without_bundle
+            .install_argument(PluginId::Glance)
+            .expect_err("no local bundle is configured");
+        assert_eq!(error.key, "mw.plugin.glance_dir_missing");
+        assert!(error
+            .render(Locale::ZhCn)
+            .contains("找不到 dsh-glance 的插件目录"));
+        assert!(error
+            .render(Locale::En)
+            .contains("Cannot find the dsh-glance plugin directory"));
+        let pet = without_bundle
+            .install_argument(PluginId::Pet)
+            .expect_err("pet assets are downloaded directly");
+        assert_eq!(pet.key, "mw.plugin.pet_assets_direct_download");
+    }
+
+    #[test]
     fn install_arguments_use_the_local_bundle() {
         let scratch = Scratch::new("arguments");
         let home = scratch.path();
@@ -766,6 +835,28 @@ mod tests {
         assert_eq!(
             lines.next(),
             Some("plugin --profile web remove broken-plugin")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_plugin_commands_produce_structured_localized_details() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = Scratch::new("command-failure");
+        let dsh = scratch.path().join("dsh");
+        fs::write(&dsh, "#!/bin/sh\nprintf 'boom\\n' >&2\nexit 7\n").expect("write fake dsh");
+        fs::set_permissions(&dsh, fs::Permissions::from_mode(0o755)).expect("chmod fake dsh");
+        let home = scratch.path().join("home");
+        let outcome = remove_plugin(&dsh, &home, "broken-plugin");
+        assert!(!outcome.ok);
+        let detail = outcome.detail.expect("a failed outcome carries detail");
+        assert_eq!(detail.key, "mw.setup.action_failed_detail");
+        let zh = detail.render(Locale::ZhCn);
+        assert!(zh.contains("清理失败（退出码 7）：boom"), "{zh}");
+        let en = detail.render(Locale::En);
+        assert!(
+            en.contains("The cleanup failed (exit code 7): boom"),
+            "{en}"
         );
     }
 

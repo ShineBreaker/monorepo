@@ -1,6 +1,7 @@
 //! 把 DSH 事件流折叠成悬浮窗与提醒条消费的四态会话事件。
 
 use crate::dsh_client::SessionEvent;
+use crate::i18n;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -163,7 +164,7 @@ impl SessionTracker {
         vec![SessionEvent::NeedsInput {
             session_id: agent_id.to_owned(),
             title: self.titles.get(agent_id).cloned(),
-            summary: summary.unwrap_or_else(|| "等待你的确认".to_owned()),
+            summary: summary.unwrap_or_else(|| i18n::t("mw.session.needs_confirmation")),
         }]
     }
 }
@@ -200,10 +201,12 @@ impl SessionSummary for SessionSummaryView<'_> {
 fn value_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
-        Value::Array(items) => items
-            .iter()
-            .filter_map(value_text)
-            .reduce(|left, right| format!("{left}；{right}")),
+        Value::Array(items) => items.iter().filter_map(value_text).reduce(|left, right| {
+            i18n::t_args(
+                "mw.session.error_join",
+                &[("left", left.as_str()), ("right", right.as_str())],
+            )
+        }),
         _ => None,
     }
 }
