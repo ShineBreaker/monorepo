@@ -17,6 +17,7 @@ flowchart TD
     STATUS --> ERROR["状态页与错误页<br/>main_window/error_page.rs"]
     WIDGET --> PET["原生桌宠子系统<br/>pet/"]
     PET --> PLAYER["VP9 alpha 播放与素材定位<br/>pet/player.rs, pet/assets.rs"]
+    PET --> PETDL["桌宠素材直接下载<br/>pet/download.rs + pet-download.js"]
     PET --> WL["Wayland 输入区<br/>pet/wayland_input.rs"]
     CLI --> TRAY["系统托盘<br/>tray.rs"]
     CLI --> ONBOARD["首次引导领域逻辑<br/>onboarding.rs"]
@@ -27,7 +28,7 @@ flowchart TD
     BLUR["毛玻璃后端<br/>blur.rs, blur/wayland.rs"] --> STATUS
 ```
 
-所有 GTK 构件在首次初始化 GTK 的线程上使用；连接桥在独立 Tokio 线程运行。插件是独立 JavaScript 进程外的 DSH 设置扩展，通过宿主 Fetch 路由读写同一份配置文件，并通过 `webserver/entry-url` 写入 `launch-url`。
+所有 GTK 构件在首次初始化 GTK 的线程上使用；连接桥与桌宠素材下载各自在独立 Tokio 线程运行。插件是独立 JavaScript 进程外的 DSH 设置扩展，通过宿主 Fetch 路由读写同一份配置文件、启动桌宠素材下载（`/api/dsh-glance/pet-assets`），并通过 `webserver/entry-url` 写入 `launch-url`。
 
 ## 权威来源
 
@@ -43,6 +44,7 @@ flowchart TD
 | 设置页元数据 | `dsh-glance-plugin/lib/schema.js` | 浏览器渲染与字段校验共用 |
 | TOML 文档读写 | `dsh-glance-plugin/lib/toml.js` | 保留未知键，不保留注释与排版 |
 | 首次引导状态、插件清单与探测 | `src/onboarding.rs` | `ui-state` 文件与 DSH web profile 探测；不写 `config.toml` |
+| 桌宠素材来源与直接下载 | `src/pet/assets.rs`、`src/pet/download.rs`、`dsh-glance-plugin/lib/pet-download.js`、`pets.js` | 管理目录 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`；Rust 与 JS 同规则，管理素材不叠加 dsh-pet 用户主配置 |
 
 ## 核心状态所有权
 
@@ -51,7 +53,7 @@ flowchart TD
 - `src/widget/mod.rs` 持有会话状态汇总、位置、拖拽与面板/提醒协调；会话被删除或桥重连时清空旧状态。
 - `src/pet/mod.rs` 持有桌宠实例集合、窗口生命周期和动画驱动；每个实例的几何、物理与动画状态由 `pet/flow.rs` 及领域模块管理。
 - `src/dsh_client.rs` 持有连接桥、调用 ID、重连计时和 mux 流；`src/session_tracker.rs` 持有标题、运行中、等待回答三组状态，把 DSH 事件折叠成 `SessionEvent`。UI 只通过通道接收事件，不直接调用网络客户端。
-- `src/onboarding.rs` 持有 `ui-state` 读写、插件探测与安装进程；`main.rs` 在首次启动时把主窗口置于向导页，并在首次连上后触发一次性悬浮窗提示。
+- `src/onboarding.rs` 持有 `ui-state` 读写、插件探测与安装进程；`main.rs` 在首次启动时把主窗口置于向导页、监视下载好的桌宠素材并即时切换原生桌宠，并在首次连上后触发一次性悬浮窗提示。`src/pet/download.rs` 负责 Rust 侧下载与原子替换，`dsh-glance-plugin/lib/pet-download.js` 负责设置页发起的同路径下载。
 
 ## 模块规模与观察
 

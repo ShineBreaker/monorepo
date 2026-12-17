@@ -6,7 +6,7 @@
 - **主窗口**：延迟创建 `WebKitWebView` 展示完整 DSH WebUI；关闭只是隐藏，空闲 10 分钟（可配）后销毁 WebView 释放内存；自带亮/暗主题状态页与错误页；凭证来自浏览器会话 cookie。
 - **通知栏图标**：常驻后在桌面 shell 的系统托盘里显示 dsh-glance 徽章图标（StatusNotifierItem + DBusMenu，无需额外依赖）；左键打开主窗口，右键菜单提供打开主窗口、快捷输入、立即重连、退出。
 - **原生桌宠（M9 起）**：读取本机 dsh-pet 的素材（VP9-alpha WebM，通过 GStreamer `vp9alphadecodebin` 解码），用独立 layer-shell 透明窗口播放（窗口覆盖主输出整屏，输入区只覆盖角色命中框）；支持多开、随机小动作、点击回应、睡觉、拖拽/抛掷物理、右键菜单、位置持久化、pet pack、气泡与 DSH 工作状态驱动；素材缺失或 `pet.enabled = false` 时退回悬浮徽章。
-- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「dsh-glance」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌宠、轻量模式、悬浮窗），其余细节收在「高级设置」折叠里。在 DSH 0.3.0+ 上还会监听启动时的 `webserver/entry-url`，自动把启动行写入 dsh-glance 的 `launch-url`，免去手工复制。
+- **DSH 设置插件**：`dsh-glance-plugin/`，在 DSH WebUI 的设置里出现「桌面伴侣」页，读写 `config.toml`，保存后热重载运行中的 dsh-glance；主页面只放最关键的设置（模糊、桌宠、轻量模式、悬浮窗），其余细节收在「高级设置」折叠里。在 DSH 0.3.0+ 上还会监听启动时的 `webserver/entry-url`，自动把启动行写入 dsh-glance 的 `launch-url`，免去手工复制。
 
 工程规格（唯一权威）见 [`docs/SPEC.md`](docs/SPEC.md)，排查手册见 [`.agents/skills/debug-main-window/SKILL.md`](.agents/skills/debug-main-window/SKILL.md)。
 
@@ -33,10 +33,10 @@ just pkg-install        # guix package -f guix.scm，装进当前 profile（~/.g
 第一次启动且还没走过向导时，dsh-glance 会自动打开主窗口显示五步欢迎向导（`main_window.open_on_startup = false` 也照常打开）：
 
 1. **欢迎**：说明 dsh-glance 是什么、接下来做什么。
-2. **安装插件**：带开关的清单，逐项说明作用并自动探测安装状态——
-   - `dsh-glance 设置插件`：DSH 设置页面板 + 启动时自动同步启动行；
-   - `dsh-pet 桌宠素材`：原生桌宠需要的形象与动画素材。
-   勾选要装的插件后点「安装所选插件」，后台执行 `dsh plugin --profile web add …`（先用 PATH 与常见目录找 `dsh`；找不到会给出提示，可以跳过）；装完提示重启 `dsh web`。
+2. **安装插件与素材**：带开关的清单，自动探测状态——
+   - `dsh-glance 设置插件`：DSH 设置页面板 + 启动时自动同步启动行。
+   - `桌宠素材`：直接从 npm（经 jsDelivr）下载 dsh-pet v0.4.14 素材到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`；不安装 dsh-pet 插件，避免 DSH 网页里再出现一只宠物。
+   勾选后点「开始安装与下载」：插件安装后台执行 `dsh plugin --profile web add …`（先用 PATH 与常见目录找 `dsh`；找不到会给出提示，可以跳过），素材在后台下载并校验后原子替换；装完提示重启 `dsh web`，素材下载好后原生桌宠会立即启用。之后也可以在 DSH 的「设置 → 桌面伴侣 → 桌宠」分组里重新下载。
 3. **连接 DSH**：已装设置插件时提示重启 `dsh web` 后自动同步启动行，可点「重新检测」；下方「无法安装插件？试试其他方法」展开手动输入框，粘贴整行 `dsh web: http://…/?token=…` 或带 token 的 URL，校验通过后就地重连。
 4. **操作说明**：悬浮窗、托盘、主窗口和设置入口的用法。
 5. **完成**：连上就直接进入 WebUI；没连上则留在连接页，等重启 `dsh web`（插件自动同步）或手动粘贴启动行。
@@ -89,7 +89,7 @@ dsh-glance --quit               # 优雅退出
 | `[dsh]` | `url`、`home`、`retry_max_attempts`、`retry_step_secs` | DSH 基址、数据目录；网络类重试固定 5 次、步进 5 秒（只读；凭据缺失/会话失效不重试，直接进连接引导） |
 | `[main_window]` | `width`、`height`、`opacity`、`blur`、`blur_radius`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs` | 主窗口外观与空闲销毁 |
 | `[widget]` | `enabled`、`layer`（`top`/`overlay`）、`size`、`opacity`、`long_press_ms`、`pos_x`、`pos_y`、`icon_path`、`done_toast_secs` | 悬浮窗大小/位置/图标/提醒时长；`pos_x/pos_y = -1` 表示首次对齐右下角 |
-| `[pet]` | `enabled`、`selected`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`selected` 留空显示全部桌面可见桌宠，填 pet id 只显示该宠物（找不到时告警并退回全部）；`assets_dir` 留空时按 `$DSH_HOME/profiles/web → desktop → profiles/*` 查找；四个字段重启生效 |
+| `[pet]` | `enabled`、`selected`、`assets_dir`、`layer`（`overlay`/`top`） | 原生桌宠；`selected` 留空显示全部桌面可见桌宠，填 pet id 只显示该宠物（找不到时告警并退回全部）；`assets_dir` 留空时按 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets → $DSH_HOME/profiles/web → desktop → profiles/*` 查找；四个字段重启生效 |
 | `[pet.positions.<id>]` | `x`、`y` | 可选：桌宠 body 画布左上角相对主输出的逻辑像素（`-32768..=32768`）；由拖拽落定/抛掷落定与「回到初始位置」自动写回或移除，未知键保留；重启或菜单「重载配置」生效 |
 
 配置改动会被运行中的进程监视并热重载（日志 `configuration reloaded`）；读入非法值时只报错并保留当前设置。**立即生效**：`main_window.opacity`、`main_window.blur_radius`，以及 `widget.size/opacity/long_press_ms/icon_path/done_toast_secs/pos_x/pos_y`；其余字段（`dsh.*`、`main_window` 其余项、`widget.enabled`、`widget.layer`、`pet.*`）保存后需重启 dsh-glance（桌宠可用右键菜单「重载配置」显式重建实例）。`widget.icon_path` 支持 PNG/SVG 与 `~` 展开。
@@ -98,18 +98,18 @@ dsh-glance --quit               # 优雅退出
 
 ### 素材来源（只读、不分发）
 
-桌宠形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14，本仓库与 Guix 包**不包含也不分发任何素材**，运行时只读用户本机文件：
+桌宠形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14，本仓库与 Guix 包**不包含也不分发任何素材**；素材由用户在 DSH 设置页主动下载到本机，或在运行时只读用户已安装的 dsh-pet 目录：
 
-- **已安装的 dsh-pet 素材目录**：`pet.assets_dir` 非空时只读该目录（必须是绝对路径或 `~` 开头；无效时直接失败并退回悬浮徽章，不继续自动搜索）；留空时依次查找 `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop/...` → `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`（按 profile 目录名排序取首个含有效 `config.jsonc` 与 `webm/` 的目录）。
+- **素材目录搜索顺序**：`pet.assets_dir` 非空时只读该目录（必须是绝对路径或 `~` 开头；无效时直接失败并退回悬浮徽章，不继续自动搜索）；留空时先看 dsh-glance 自己下载管理的 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再依次查找 `$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop/...` → `$DSH_HOME/profiles/*/node_modules/dsh-pet/assets`（按 profile 目录名排序取首个含有效 `config.jsonc` 与 `webm/` 的目录）。下载管理的素材只读包内 `config.jsonc` 与 `webm/`，**不叠加 dsh-pet 插件的用户主配置**（旧插件里 `display=web` 等设置不会隐藏它）。
 - **用户数据根**：优先非空环境变量 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`。主素材用户动画覆盖放在 `$DSH_HOME/dsh-pet/main-animation/webm/<动画名>.webm`，优先于素材包内的 `webm/`。
 - **pet pack**：`$DSH_HOME/dsh-pet/pet/<前缀>-config.json(c)`（仅普通文件、按文件名排序、同前缀后出现的覆盖前者、解析失败跳过并告警一次；前缀必须为合法 pet id，防路径逃逸）。每个 pack 的专属动画根是 `$DSH_HOME/dsh-pet/pet/<前缀>-animation/<动画名>.webm`（**平铺目录，无 `webm/` 子目录，缺失不回落主素材链**，避免串播成主宠物）。`pets` 中的 id 全局去重；`pets` 缺失/为空/全部被跳过时，主条目沿用上游回退内置默认宠物，非主 pack 条目整条跳过并告警（不克隆 `id="main"`）。这是与上游 dsh-pet 的明确契约差异（上游在专属目录不存在时会回落主素材链）。
 - 找不到任何可用素材（或 `pet.enabled = false`）时退回 M6 悬浮徽章，不影响其它功能。
 
-首次打开的欢迎向导提供带开关的插件清单，可以直接勾选安装 `dsh-pet` 获取素材（`dsh plugin --profile web add dsh-pet`）；装好后如果当前回退在悬浮徽章，dsh-glance 会尝试即时切换成原生桌宠（否则下次启动生效）。
+不再引导安装 `dsh-pet` 插件（它会在 DSH 网页里再渲染一只宠物，导致桌面出现两只）。首次向导的「桌宠素材」项会直接由 Rust 下载器从 npm（经 jsDelivr）把 dsh-pet v0.4.14 的素材下载到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`；连接 DSH 后，DSH 的「设置 → 桌面伴侣 → 桌宠」分组里也可以再次下载（插件宿主完成）。完成后目录监视会立即从悬浮徽章切成原生桌宠，无需重启。下载得到的素材只读包内默认配置，不受旧 dsh-pet 用户配置里的 `display=web`/`none` 影响。
 
-### 与已装 dsh-pet 共存
+### 与已装 dsh-pet 插件共存
 
-原生按桌面端语义只实例化 `display ∈ {desktop, both}` 的宠物。若 dsh-pet 的 `display = "both"` 且你在 DSH 网页里打开着页面，浏览器端也会渲染同一只宠物，看起来是两只；要让原生独占，请把 dsh-pet 的条目 `display` 改为 `"desktop"`（网页不渲染，原生照常显示），并退出 DSH Desktop（Electron）端或关闭其桌宠。不要用 `web`/`none` 来“避开原生”：`web` 仍会在 DSH 网页里显示，`none` 会让原生也隐藏。
+若之前已经安装过 dsh-pet 插件，原生桌宠仍可兼容读取 profile 里的素材（按桌面端语义只实例化 `display ∈ {desktop, both}` 的宠物）；如果存在 `display = "web"` 或 `none` 覆盖导致选择器为空，下载一份 dsh-glance 管理的素材即可。因为 dsh-pet 插件会在 DSH 网页里再渲染宠物，推荐卸载该插件，只用 dsh-glance 的下载素材与原生桌宠。
 
 ### 交互与状态
 
@@ -147,7 +147,7 @@ dsh plugin --profile <profile> add file:$(guix build -f guix.scm)/share/dsh-glan
 dsh plugin --profile <profile> add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 
-装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「dsh-glance」页。在 DSH 0.3.0+ 上，插件还会在启动时自动同步 `launch-url` 凭据（见「首次登录」）；设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留四组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌宠开关/桌宠选择卡片/桌宠详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）、悬浮窗开关；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置；`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
+装完要**重启 `dsh web`**，然后 DSH WebUI 的 账号菜单 → 设置 里会多出「桌面伴侣」页。在 DSH 0.3.0+ 上，插件还会在启动时自动同步 `launch-url` 凭据（见「首次登录」）；设置页沿用 DSH 自身的卡片、圆角与明暗主题 token，主页面只保留四组关键设置（按顺序）：背景模糊开关与模糊程度滑杆（带实时磨砂预览）、桌宠开关/桌宠选择卡片/桌宠详细设置入口、轻量模式开关与触发时间滑杆（关闭主窗口后释放 WebView）、悬浮窗开关；其余 19 个细节字段全部收在页面底部的「高级设置」折叠里，每项标「立即生效/重启后生效/只读」并显示逐字段校验错误。保存经 DSH 的 `/api/dsh-glance/config`（`connection.fetch.register` 精确路由，受 Host/Origin 栅栏与会话 cookie 鉴权，只放行 owner），校验在插件侧与 Rust 侧各做一次，写盘走同目录临时文件 + rename，未知键保留（注释与排版不保留）。桌宠选择卡片来自接口只读发现的本机 dsh-pet 配置或已下载的素材；「下载桌宠素材」按钮经精确路由 `/api/dsh-glance/pet-assets`（GET 查询进度，POST 启动后台下载）完成下载。`pet.selected` 在启动 dsh-glance 时生效，桌宠右键菜单「重载配置」也会重新读取 `config.toml` 并按新选择重建实例。插件安装是 pnpm 复制；改完插件代码要重新 `add` 或 `pnpm install --force`。卸载：`dsh plugin --profile <profile> remove dsh-glance-plugin`。
 
 ## niri 快捷键示例
 
@@ -192,4 +192,4 @@ just test-live                # 真机测试（在 Guix 环境外运行；需要
 
 本项目代码采用 [MIT](LICENSE) 许可。
 
-原生桌宠的角色形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14：dsh-pet 代码为 MIT 许可，**素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权对待**。本仓库与 Guix 包不包含、不分发任何 dsh-pet 素材，仅在运行时只读用户本机已安装的 dsh-pet 目录或自定义素材目录；上游 README 对素材许可的表述存在张力（另有“允许开源使用”的说法），本项目按最严格口径执行，如需公开分发衍生素材请先向原作者确认。桌宠形象署名同时展示在桌宠右键菜单「关于」与 DSH 设置页的「桌宠」分组。
+原生桌宠的角色形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14：dsh-pet 代码为 MIT 许可，**素材按 CC BY-NC-SA 4.0（署名、非商业、相同方式共享）授权对待**。本仓库与 Guix 包不包含、不分发任何 dsh-pet 素材：仅在运行时读取用户本机已安装的 dsh-pet 目录中的素材、用户主动在设置页下载到 dsh-glance 数据目录的素材，或用户在 `pet.assets_dir` 指定的自定义素材目录中的素材；上游 README 对素材许可的表述存在张力（另有“允许开源使用”的说法），本项目按最严格口径执行，如需公开分发衍生素材请先向原作者确认。桌宠形象署名同时展示在桌宠右键菜单「关于」与 DSH 设置页的「桌宠」分组。
