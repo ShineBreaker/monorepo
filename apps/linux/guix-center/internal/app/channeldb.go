@@ -24,41 +24,45 @@ import (
 // RefreshIndexes builds the local channel indexes on a goroutine: the
 // channels of the opened repository (else the machine's) paired with
 // the checkouts under ~/.cache/guix/checkouts. The result arrives as a
-// SnapshotReady event.
+// SnapshotReady event. 重建单飞：进行中收到的新请求只推进索引版本，
+// 当前这趟结束后用最新的模型与快照补跑一趟，多个请求合并成一次。
 func (a *App) RefreshIndexes() {
 	a.mu.Lock()
 	a.indexRevision++
-	rev, model, snap := a.indexRevision, a.model, a.snapshot
+	if a.indexBuilding {
+		a.mu.Unlock()
+		return
+	}
+	a.indexBuilding = true
 	a.mu.Unlock()
-	a.wg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		var ev channeldb.KernelEvaluation
-		if model != nil && model.Repo.Lock != "" {
-			ev.Lock = model.Repo.Abs(model.Repo.Lock)
-		}
-		if err := a.refreshIndexes(ctx, rev, model, wantedChannels(model, snap), ev); err != nil {
-			a.publishRefresh(&a.indexRevision, rev, Event{Kind: SnapshotReady, Err: err}, nil)
-		}
-	})
+	a.wg.Go(a.indexBuildLoop)
 }
 
 // RefreshIndexesJob 把索引重建放进作业流：用户在界面上按下「刷新缓存」
-// 时能看到进度的载体，而不是后台静默刷新。自动刷新不经过这里。
+// 时能看到进度的载体，而不是后台静默刷新。自动刷新不经过这里；后台
+// 重建进行中时拒绝新作业（界面按钮此刻也禁用）。
 func (a *App) RefreshIndexesJob() (string, error) {
-	if a.IndexesBuilding() {
+	a.mu.Lock()
+	if a.indexBuilding {
+		a.mu.Unlock()
 		return "", fmt.Errorf("频道索引正在重建: %w", errs.ErrValidation)
 	}
+	a.indexBuilding = true
+	a.mu.Unlock()
 	return a.start("重建频道索引", false, func(ctx context.Context, _ io.Writer) error {
+		r := a.buildIndexes(ctx)
 		a.mu.Lock()
-		a.indexRevision++
-		rev, model, snap := a.indexRevision, a.model, a.snapshot
-		a.mu.Unlock()
-		var ev channeldb.KernelEvaluation
-		if model != nil && model.Repo.Lock != "" {
-			ev.Lock = model.Repo.Abs(model.Repo.Lock)
+		if a.indexRevision != r.rev {
+			// 重建期间又来了请求或模型重载：交给后台循环接着跑最新
+			// 一趟，占用保持到那趟结束。
+			a.mu.Unlock()
+			a.wg.Go(a.indexBuildLoop)
+		} else {
+			a.indexBuilding = false
+			a.mu.Unlock()
 		}
-		return a.refreshIndexes(ctx, rev, model, wantedChannels(model, snap), ev)
+		a.applyIndexes(r)
+		return r.err
 	}), nil
 }
 
@@ -66,7 +70,69 @@ func (a *App) RefreshIndexesJob() (string, error) {
 func (a *App) IndexesBuilding() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.indexBuilds > 0
+	return a.indexBuilding
+}
+
+// indexBuildLoop 在单飞占用里重建索引，直到没有更新的请求。结果落地
+// 前先释放占用再发 SnapshotReady，界面按事件重读 IndexesBuilding 时
+// 已经是可再次刷新。
+func (a *App) indexBuildLoop() {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		r := a.buildIndexes(ctx)
+		cancel()
+		a.mu.Lock()
+		if a.indexRevision != r.rev {
+			a.mu.Unlock()
+			continue
+		}
+		a.indexBuilding = false
+		a.mu.Unlock()
+		a.applyIndexes(r)
+		return
+	}
+}
+
+// indexData 是一趟索引重建的产物；failures 是非致命失败（个别频道建
+// 不出索引、锁物化失败），已建好的索引仍然发布，错误随事件上浮。
+type indexData struct {
+	indexes   []*channeldb.Index
+	kernels   []string
+	firmwares []string
+	failures  []error
+}
+
+// indexResult 绑定一趟重建的产物与它开始时对应的索引版本。
+type indexResult struct {
+	rev  uint64
+	data indexData
+	err  error
+}
+
+// buildIndexes 捕获当前模型与快照跑一趟重建，不改 App 状态，由调用方
+// 决定是否落地。
+func (a *App) buildIndexes(ctx context.Context) indexResult {
+	a.mu.Lock()
+	rev, model, snap := a.indexRevision, a.model, a.snapshot
+	a.mu.Unlock()
+	var ev channeldb.KernelEvaluation
+	if model != nil && model.Repo.Lock != "" {
+		ev.Lock = model.Repo.Abs(model.Repo.Lock)
+	}
+	data, err := a.refreshIndexes(ctx, model, wantedChannels(model, snap), ev)
+	return indexResult{rev: rev, data: data, err: err}
+}
+
+// applyIndexes 在结果仍是最新版本时落地并发布 SnapshotReady；过期结果
+// 丢弃，更新的一趟会发布。
+func (a *App) applyIndexes(r indexResult) {
+	if r.err != nil {
+		a.publishRefresh(&a.indexRevision, r.rev, Event{Kind: SnapshotReady, Err: r.err}, nil)
+		return
+	}
+	a.publishRefresh(&a.indexRevision, r.rev, Event{Kind: SnapshotReady, Err: errors.Join(r.data.failures...)}, func() {
+		a.indexes, a.kernels, a.firmwares = r.data.indexes, r.data.kernels, r.data.firmwares
+	})
 }
 
 // lockPins 读 channel.lock 的钉子：频道名到提交。没有模型或没有锁时
@@ -84,18 +150,11 @@ func lockPins(m *config.Model) map[string]string {
 	return out
 }
 
-func (a *App) refreshIndexes(ctx context.Context, rev uint64, model *config.Model, channels []channeldb.Channel, ev channeldb.KernelEvaluation) error {
-	a.mu.Lock()
-	a.indexBuilds++
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.indexBuilds--
-		a.mu.Unlock()
-	}()
+// refreshIndexes 计算一趟索引重建的结果，不改 App 状态。
+func (a *App) refreshIndexes(ctx context.Context, model *config.Model, channels []channeldb.Channel, ev channeldb.KernelEvaluation) (indexData, error) {
 	checkouts, err := channeldb.Discover()
 	if err != nil {
-		return err
+		return indexData{}, err
 	}
 	matched, unmatched, _ := channeldb.MatchCheckouts(checkouts, channels)
 	// 无配置的频道只要有 checkout 也索引：搜索应该覆盖本地已有的全部内容。
@@ -128,7 +187,7 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, model *config.Mode
 	}
 	cache, err := channeldb.DefaultCacheDir()
 	if err != nil {
-		return err
+		return indexData{}, err
 	}
 	indexes := make([]*channeldb.Index, len(jobs))
 	failures := make([]error, len(jobs))
@@ -159,11 +218,7 @@ func (a *App) refreshIndexes(ctx context.Context, rev uint64, model *config.Mode
 	} else {
 		log.Printf("guix-center: 内核枚举失败，退回静态索引: %v", err)
 	}
-	a.publishRefresh(&a.indexRevision, rev, Event{Kind: SnapshotReady, Err: errors.Join(failures...)}, func() {
-		a.indexes = indexes
-		a.kernels, a.firmwares = kernels, firmwares
-	})
-	return nil
+	return indexData{indexes: indexes, kernels: kernels, firmwares: firmwares, failures: failures}, nil
 }
 
 // wantedChannels prefers declarations from the repository over the running Guix.

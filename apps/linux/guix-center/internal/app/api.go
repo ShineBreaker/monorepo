@@ -84,7 +84,7 @@ type App struct {
 	filePaths        []string
 	repoFilePaths    []string
 	indexRevision    uint64
-	indexBuilds      int                        // 进行中的索引重建数，界面据此置灰缓存刷新按钮
+	indexBuilding    bool                       // 本地频道索引重建进行中（单飞），界面据此置灰缓存刷新按钮
 	jobAdapters      map[string][]sessionCloser // 作业的特权适配器，收尾统一关会话
 	pluginRevision   uint64
 	settings         Settings

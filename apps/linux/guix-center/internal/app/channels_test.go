@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/deploy"
@@ -671,5 +674,228 @@ func TestRefreshIndexesJobRunsAsJob(t *testing.T) {
 	}
 	if a.IndexesBuilding() {
 		t.Error("still building after the job ended")
+	}
+}
+
+// TestRefreshIndexesSingleFlight 索引重建单飞：进行中到来的请求不并发
+// 另起重建，当前这趟结束后用最新状态补跑一次（多个请求合并成一次），
+// SnapshotReady 到达时 IndexesBuilding 已经清除。
+func TestRefreshIndexesSingleFlight(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	fifo := filepath.Join(dir, "events")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fifoFile, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(fifoFile)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	count := filepath.Join(dir, "count")
+	gate := filepath.Join(dir, "gate")
+	script := shellHeader(t) + `if [ "$1" = "describe" ]; then
+  if [ "$2" = "-f" ] && [ "$3" = "json" ]; then echo '[]'; exit 0; fi
+  echo "(list (channel (name 'guix) (url \"https://example.invalid/guix.git\") (commit \"abc\")))"
+  exit 0
+fi
+if [ "$1" = "time-machine" ] || { [ "$1" = "repl" ] && [ "$2" = "-q" ]; }; then
+  n=0
+  [ -f '` + count + `' ] && n=$(cat '` + count + `')
+  n=$((n + 1))
+  echo "$n" > '` + count + `'
+  echo "start $n" > '` + fifo + `'
+  while [ "$(cat '` + gate + `' 2>/dev/null || echo 0)" -lt "$n" ]; do sleep 0.01; done
+  echo "end $n" > '` + fifo + `'
+  if [ "$n" = "1" ]; then echo "first pass fails" >&2; exit 1; fi
+  echo linux
+  exit 0
+fi
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(bin, "guix"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	a := New()
+	t.Cleanup(func() { fifoFile.Close() })
+	t.Cleanup(a.WaitIdle)
+	t.Cleanup(func() { _ = os.WriteFile(gate, []byte("9"), 0o644) })
+	type ready struct {
+		err      error
+		building bool
+	}
+	readyCh := make(chan ready, 8)
+	a.Notify = func(e Event) {
+		if e.Kind == SnapshotReady {
+			readyCh <- ready{err: e.Err, building: a.IndexesBuilding()}
+		}
+	}
+	await := func(want string) {
+		t.Helper()
+		select {
+		case got := <-lines:
+			if got != want {
+				t.Fatalf("guix repl event = %q, want %q", got, want)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatalf("timed out waiting for %q", want)
+		}
+	}
+
+	a.RefreshIndexes()
+	await("start 1")
+	if !a.IndexesBuilding() {
+		t.Fatal("IndexesBuilding = false while the first pass runs")
+	}
+	// 第一趟仍在跑：多个请求只推进索引版本，合并成结束后的补跑。
+	a.RefreshIndexes()
+	a.RefreshIndexes()
+	if err := os.WriteFile(gate, []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	await("end 1")
+	await("start 2")
+	if !a.IndexesBuilding() {
+		t.Fatal("IndexesBuilding = false between coalesced passes")
+	}
+	if err := os.WriteFile(gate, []byte("2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	await("end 2")
+	select {
+	case r := <-readyCh:
+		if r.err != nil {
+			t.Errorf("rebuild event error: %v", r.err)
+		}
+		if r.building {
+			t.Error("SnapshotReady fired while IndexesBuilding was still true")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for SnapshotReady")
+	}
+	if a.IndexesBuilding() {
+		t.Error("IndexesBuilding still true after rebuild")
+	}
+	if data, err := os.ReadFile(count); err != nil || strings.TrimSpace(string(data)) != "2" {
+		t.Errorf("rebuild passes = %q (%v), want 2", data, err)
+	}
+}
+
+// TestPullChannelsRebuildsIndexes 更新频道成功后自动重建索引缓存：
+// 不点「刷新缓存」，重建也启动并跑完。
+func TestPullChannelsRebuildsIndexes(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	lockText := filepath.Join(dir, "describe.lock")
+	if err := os.WriteFile(lockText, []byte(`(list (channel
+        (name 'guix)
+        (url "https://git.savannah.gnu.org/git/guix.git")
+        (branch "master")
+        (commit "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(dir, "events")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fifoFile, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(fifoFile)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+	}()
+	gate := filepath.Join(dir, "gate")
+	script := shellHeader(t) + `if [ "$1" = "describe" ]; then
+  if [ "$2" = "-f" ] && [ "$3" = "json" ]; then echo '[]'; exit 0; fi
+  cat '` + lockText + `'
+  exit 0
+fi
+if [ "$1" = "pull" ]; then exit 0; fi
+if [ "$1" = "time-machine" ] || { [ "$1" = "repl" ] && [ "$2" = "-q" ]; }; then
+  echo "start 1" > '` + fifo + `'
+  while [ "$(cat '` + gate + `' 2>/dev/null || echo 0)" -lt 1 ]; do sleep 0.01; done
+  echo "end 1" > '` + fifo + `'
+  echo linux
+  exit 0
+fi
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(bin, "guix"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	a := New()
+	root := writeFixture(t)
+	if err := a.OpenHeadless(root); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fifoFile.Close() })
+	t.Cleanup(a.WaitIdle)
+	t.Cleanup(func() { _ = os.WriteFile(gate, []byte("9"), 0o644) })
+	done := make(chan Event, 16)
+	all := make(chan Event, 64)
+	a.Notify = func(e Event) {
+		if e.Kind == JobDone {
+			done <- e
+		}
+		all <- e
+	}
+	await := func(want string) {
+		t.Helper()
+		select {
+		case got := <-lines:
+			if got != want {
+				t.Fatalf("guix repl event = %q, want %q", got, want)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatalf("timed out waiting for %q", want)
+		}
+	}
+
+	if _, err := a.PullChannels(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-done:
+		if e.Err != nil {
+			t.Fatalf("pull job: %v", e.Err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for the pull job")
+	}
+	await("start 1")
+	if !a.IndexesBuilding() {
+		t.Error("index rebuild did not start after the channel pull")
+	}
+	if err := os.WriteFile(gate, []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	await("end 1")
+	for a.IndexesBuilding() {
+		select {
+		case <-all:
+		case <-time.After(15 * time.Second):
+			t.Fatal("index rebuild did not finish after the channel pull")
+		}
 	}
 }
