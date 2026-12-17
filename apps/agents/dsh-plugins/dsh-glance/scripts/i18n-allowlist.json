@@ -1,0 +1,330 @@
+{
+  "entries": [
+    {
+      "file": "src/auth.rs",
+      "literal": "dsh web:",
+      "rule": "rust.english",
+      "reason": "启动行前缀协议标记，用于解析凭据文件，不是界面文案"
+    },
+    {
+      "file": "src/auth.rs",
+      "item": "SessionCookie::set_cookie_header",
+      "rule": "rust.english",
+      "reason": "HTTP Set-Cookie 协议头模板，仅交给浏览器，不是界面文案"
+    },
+    {
+      "file": "src/blur.rs",
+      "item": "describe",
+      "rule": "rust.english",
+      "reason": "启动日志描述（仅 main.rs 的 log 使用），§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "availability",
+      "rule": "rust.english",
+      "reason": "Wayland 探测原因，仅经 blur::describe 写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "gdk_wayland_display",
+      "rule": "rust.english",
+      "reason": "Wayland display 探测原因，仅写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "register",
+      "rule": "rust.english",
+      "reason": "模糊区域登记原因，仅写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "Probe::open",
+      "rule": "rust.english",
+      "reason": "模糊能力探测原因，仅写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "Probe::register",
+      "rule": "rust.english",
+      "reason": "模糊区域创建原因，仅写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/blur/wayland.rs",
+      "item": "Effect::set_blur_region",
+      "rule": "rust.english",
+      "reason": "模糊区域设置原因，仅写入启动日志，§3.2 延后本地化"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "impl Display for ConfigError",
+      "reason": "ConfigError Display 仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "DEFAULT_CONFIG",
+      "rule": "rust.english",
+      "reason": "默认 config.toml 模板：键名与注释属于配置文件，不是界面文案"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "Config::load_from_path_with_env",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "Config::validate",
+      "rule": "rust.english",
+      "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "check_range",
+      "rule": "rust.english",
+      "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "save_widget_position",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "validate_pet_position",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "save_pet_position",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/config.rs",
+      "item": "clear_pet_position",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）"
+    },
+    {
+      "file": "src/dsh_client.rs",
+      "item": "DshClient::subscribe_with_work_timeout",
+      "rule": "rust.english",
+      "reason": "mux/observe 仅有日志诊断（含 ConnectError::Diagnostic 与 fallback 原因），§3.2 放行"
+    },
+    {
+      "file": "src/dsh_client.rs",
+      "item": "map_websocket_error",
+      "rule": "rust.english",
+      "reason": "ConnectError::Diagnostic 仅日志诊断，§3.2 放行"
+    },
+    {
+      "file": "src/main_window/mod.rs",
+      "item": "impl Debug for BridgeSnapshot",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：--status 的 Debug 形状固定，不入字典"
+    },
+    {
+      "file": "src/main_window/mod.rs",
+      "item": "MainWindow::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：describe 输出保持稳定英文，不入字典"
+    },
+    {
+      "file": "src/main_window/mod.rs",
+      "literal": "main window style",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
+      "item": "TRANSPARENT_CSS",
+      "rule": "rust.han",
+      "reason": "注入 WebUI 的透明样式表含中文注释，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
+      "item": "open_session_script",
+      "rule": "rust.english",
+      "reason": "注入页面的 JS 脚本模板（localStorage/reload），不是界面文案"
+    },
+    {
+      "file": "src/main.rs",
+      "item": "Companion::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：--status 输出片段，不入字典"
+    },
+    {
+      "file": "src/main.rs",
+      "item": "summarize",
+      "reason": "bridge 事件的 info 日志摘要（仅 log），§3.2 不本地化"
+    },
+    {
+      "file": "src/main.rs",
+      "item": "summarize_work",
+      "rule": "rust.english",
+      "reason": "工作状态协议消息的日志摘要（仅 log），§3.2 不本地化"
+    },
+    {
+      "file": "src/main.rs",
+      "item": "status_report",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：--status 字段与 token 固定，不入字典"
+    },
+    {
+      "file": "src/onboarding.rs",
+      "item": "save_state_to",
+      "reason": "引导状态保存失败文案仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "item": "parse_jsonc_text",
+      "rule": "rust.english",
+      "reason": "JSONC 解析底层诊断，仅经日志消费，§3.2 不本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "item": "merge_entry_with_fallback",
+      "rule": "rust.english",
+      "reason": "dsh-pet 配置合并诊断，仅日志消费，§3.2 不本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "item": "entry_config_from_value",
+      "rule": "rust.english",
+      "reason": "dsh-pet 条目解析诊断，仅日志消费，§3.2 不本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "item": "read_default_value",
+      "rule": "rust.english",
+      "reason": "内置默认配置读取诊断，仅日志消费，§3.2 不本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "item": "warn_once",
+      "reason": "warn_once 告警参数（进程内去重日志），§3.2 不本地化"
+    },
+    {
+      "file": "src/pet/config.rs",
+      "literal": "(空)",
+      "rule": "rust.han",
+      "reason": "warn_once 日志里对空宠物 id 的占位显示，不是界面文案"
+    },
+    {
+      "file": "src/pet/flow.rs",
+      "item": "log",
+      "reason": "FlowPort 日志接口参数（port.log），仅日志，§3.2 放行"
+    },
+    {
+      "file": "src/pet/flow.rs",
+      "item": "report",
+      "reason": "FlowPort 报告接口参数（port.report），仅日志，§3.2 放行"
+    },
+    {
+      "file": "src/pet/flow.rs",
+      "literal": "移动进行中(不重播)",
+      "rule": "rust.han",
+      "reason": "pick_next 在日志里对无动画决策的 fallback 标签，不是界面文案"
+    },
+    {
+      "file": "src/pet/font.rs",
+      "item": "FONT_PRESETS",
+      "reason": "上游 dsh-pet 的 CSS 字体族栈（含中文族名），原样保留，非界面文案"
+    },
+    {
+      "file": "src/pet/mod.rs",
+      "item": "PetInstance::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：桌宠实例 describe 输出，不入字典"
+    },
+    {
+      "file": "src/pet/mod.rs",
+      "item": "PetWorld::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：桌宠世界 describe 输出，不入字典"
+    },
+    {
+      "file": "src/pet/mod.rs",
+      "literal": "pet style",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/pet/player.rs",
+      "item": "PetPlayer::play",
+      "reason": "GStreamer 播放错误仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "src/pet/player.rs",
+      "item": "element",
+      "reason": "GStreamer 元素创建错误仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "src/pet/sleep.rs",
+      "item": "SleepState::deserialize",
+      "rule": "rust.english",
+      "reason": "dsh-pet JSONC 反序列化诊断，仅日志（§3.2 配置解析诊断不本地化）"
+    },
+    {
+      "file": "src/pet/status.rs",
+      "item": "js_string",
+      "rule": "rust.english",
+      "reason": "JS String() 语义回退 \"[object Object]\"，非界面文案"
+    },
+    {
+      "file": "src/retry.rs",
+      "item": "impl Display for RetryFailure",
+      "reason": "RetryFailure Display 仅日志诊断，§3.2 明确延后本地化"
+    },
+    {
+      "file": "src/tray.rs",
+      "item": "Tray::install",
+      "rule": "rust.english",
+      "reason": "D-Bus StatusNotifierItem 协议错误，仅协议通道使用"
+    },
+    {
+      "file": "src/tray.rs",
+      "item": "menu_method",
+      "rule": "rust.english",
+      "reason": "D-Bus dbusmenu 协议错误，仅协议通道使用"
+    },
+    {
+      "file": "src/widget/mod.rs",
+      "item": "Widget::describe",
+      "rule": "rust.english",
+      "reason": "§4 机器诊断协议：widget describe 输出，不入字典"
+    },
+    {
+      "file": "src/widget/mod.rs",
+      "literal": "widget style",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/widget/prompt_panel.rs",
+      "literal": "prompt panel style",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/widget/toast.rs",
+      "literal": "toast style",
+      "rule": "rust.english",
+      "reason": "GTK CssProvider 的调试名称，不是界面文案"
+    },
+    {
+      "file": "src/widget/pill.rs",
+      "item": "style",
+      "rule": "rust.han",
+      "reason": "悬浮窗 CSS 注入样式含中文注释，非界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/toml.js",
+      "item": "parserDiagnostic",
+      "rule": "js.english",
+      "reason": "TOML 解析底层英文诊断，仅作为本地化包装 detail 参数；Han 仍拦截"
+    }
+  ]
+}

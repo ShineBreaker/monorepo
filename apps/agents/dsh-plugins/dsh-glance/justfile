@@ -50,6 +50,7 @@ code-fmt-check:
 code-arch:
     node scripts/check-module-boundaries.mjs
     node scripts/check-private-write-contract.mjs
+    node scripts/check-i18n.mjs
 
 # 运行 clippy（警告即错误）
 [group('code')]
