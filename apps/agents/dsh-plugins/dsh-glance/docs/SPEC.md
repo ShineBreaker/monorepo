@@ -114,8 +114,8 @@
   - `dsh-glance`（无参数）：启动常驻进程，显示原生悬浮挂件；若配置 `main_window.open_on_startup = true` 则同时打开主窗口（默认 `false`，保持启动极轻）。
   - `dsh-glance --open-main`：打开（或前置聚焦）主窗口。
   - `dsh-glance --open-session <SESSION_ID>`：打开主窗口并导航至指定会话。
-  - `dsh-glance --toggle-prompt`：展开/收起悬浮窗的快捷提示词输入框（便于绑定 niri 全局快捷键）。
-  - `dsh-glance --status`：打印连接桥与主窗口此刻的状态（`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走），用来排查「窗口怎么没出来」；不含任何凭据。
+  - `dsh-glance --toggle-prompt`：展开/收起桌面伴侣（悬浮窗或桌宠）的快捷提示词输入框（便于绑定 niri 全局快捷键）。
+  - `dsh-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；不含任何凭据。
   - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
   - `dsh-glance --quit`：优雅退出常驻进程。
 - 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，`console` 把页面的 console 消息写到 stdout，`heartbeat` 在主窗口可见时每两秒报告一次状态，`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪，`eval` 放开 `--eval`。
@@ -180,7 +180,7 @@
    - 若 compositor 未提供该协议或无 `Blur` 能力，记录一条 INFO 日志并优雅降级为纯半透明，不报错不崩溃。
    - CSS 分支的模糊半径来自配置（`main_window.blur_radius`），不写死。毛玻璃只用于主窗口：悬浮窗直接透明，不施加模糊（见 §4.4）。
 
-### 4.4 原生桌宠悬浮窗（`src/widget/`）
+### 4.4 桌面伴侣：默认悬浮窗（`src/widget/`）与原生桌宠（`src/pet/`）
 
 1. **Layer-Shell 初始化**：
    - 使用 `gtk4-layer-shell = "0.7"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "dsh-glance-widget"`，`exclusive_zone = 0`。
@@ -191,7 +191,7 @@
    - 悬浮窗在 Top 层：有一个窗口正好占满整个输出时（niri 对这样的窗口走直接扫描出，哪怕它是普通平铺窗口、`is_fullscreen` 为 false），悬浮窗被盖在下面不显示，niri 只每秒给它回一次帧回调，而 GDK 在上一拍的回调没回来之前不开新拍。看不见的东西不动画，这是合成器的正常节流；真机测试遇到这种桌面会如实跳过。
 2. **左键短按 vs 左键长按任意拖动（手势解耦）**：
    - `gtk4::GestureLongPress`（左键）配合 `gtk4::EventControllerMotion`：长按触发后进入拖动，指针移动事件驱动窗口跟随，松开即定；没按够时间的左键按下算短按，位移不足 6px 才算。`gtk-long-press-time` 是 GTK 自己的设置（默认 500ms），`widget.long_press_ms` 换算成它的倍率并夹在 0.5–2.0 之间（默认 280ms 即 0.56 倍）。
-     - **左键短按**：M7 起展开/收起快捷提示词输入面板；在 M7 之前是打开主窗口。
+     - **左键短按**：展开/收起快捷提示词输入面板；在 M7 之前是打开主窗口。
      - **左键长按**：进入拖动模式（描边换成醒目的实色提示“可拖动”），随鼠标移动实时更新 `set_margin(Edge::Left, x)` 与 `set_margin(Edge::Top, y)`，坐标实时钳制在输出逻辑尺寸范围内；松开左键后退出拖动模式，并**自动将新 `(x, y)` 持久化写入 `~/.config/dsh-glance/config.toml`**（只改 `widget.pos_x / pos_y` 两个键的值，其余键与值原样保留；注释、空行与排版不保留）。
    - **拖动的坐标换算**（`src/widget/drag.rs`）：Wayland 合成器在指针抓取（按住左键）期间给客户端的局部坐标始终以按下时的窗口位置为原点，窗口被移动后也不会按新位置重算（niri 与 sway 实测；niri 还会在窗口移动后重发同一坐标的 motion 事件）。因此拖动把按下时的窗口位置当作固定锚点：`target = 按下时位置 + (当前局部坐标 − 按下点)`，不追踪窗口已经画到哪里，也不使用帧计时账本——旧账本把局部坐标当成相对当前窗口，与已前移的窗口位置重复相加，连续拖动/甩圈会越拖越偏，停下时停在离指针一段距离的地方。每次指针移动只保留最新目标；帧时钟的每一拍（`before-paint`，见 §2 规则 10）最多消费一个目标：钳制到 `[0, 屏幕 − size]`，与已请求位置不同才 `set_margin`。与上一条完全相同的局部坐标（合成器窗口移动后重发的 motion）直接忽略。松手时如果最后一个目标还没等到帧消费，直接按同一规则钳制定稿并写回配置——松开手不会丢掉最后一步。
    - **右键点击**：弹出轻量原生菜单（打开主窗口、重置到右下角、立即重连、退出）。
@@ -207,6 +207,7 @@
    - 状态汇总的优先级：连接失败或有会话出错 > 等你回答 > 有活在跑 > 刚完成 > 连接中 > 空闲。会话被删除（`Removed`）时从状态表里去掉；连接桥重新进入 `Connected` 时清空旧会话表（快照只补运行中的会话），出错与等回答状态不会永久粘滞。
    - **自定义图片位**：读取配置 `widget.icon_path`（支持 `.png` / `.svg`，`~` 展开为家目录）。当路径存在且有效时，用 `gtk4::Picture` 按原始纵横比渲染自定义桌宠图标，底色减淡让位给图案，状态指示退化为外圈细描边（不淡染，免得衬得图案发灰）；读不出图片时退回默认徽章并记一条警告，功能不受影响。方便用户日后零改代码换肤。
 4. **点击输入与文件拖放（Quick Prompt）**：
+   - 快捷输入面板与会话提醒条各自安装样式表（`PromptPanel::new` / `Toast::new`），桌宠与悬浮窗共用同一外观，不依赖徽章先创建。
    - 展开的原生面板（同样窗口层透明、内容半透明、不模糊，自动根据悬浮窗在屏幕上的位置决定向上/向下、向左/向右展开，防止超出屏幕边界）包含：
      - 已拖入文件的路径标签条（每个路径带 `×` 可移除）
      - 多行/单行原生提示词输入框（`Enter` 发送，`Shift+Enter` 换行，`Esc` 收起）
@@ -218,13 +219,13 @@
    - `Done` 提醒默认 6 秒自动隐藏（`done_toast_secs = 0` 时不弹）；`NeedsInput` 与 `Error` 保持可见直到用户点击或手动关闭。多条粘滞提醒按到达顺序排队，关掉当前一条后下一条接着显示；`Done` 不会顶掉未处理的粘滞提醒。会话重新开始跑/完成或 `Removed` 时清掉它的粘滞提醒；连接桥重连清空全部。
    - 点击提醒条直接触发“打开主窗口并跳转到该会话”。
 6. **桌宠模式（M9，`src/pet/`）**：
-   - 当 `pet.enabled = true` 且找到可用 dsh-pet 素材与至少一个可用实例时，用独立 layer-shell 透明窗口替代悬浮徽章：namespace `dsh-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
-   - **左键短按 = 点击回应**（播放 `clicks` 池动画并挤压；睡着时只挤压/叫醒，不播点击回应），不再展开快捷输入面板；快捷输入面板入口为右键菜单「快捷输入」与 `--toggle-prompt`，拖入文件到角色命中区同样展开并附加路径。左键拖动/抛掷走物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
+   - `pet.enabled` 是桌面伴侣总开关：`false` 时不显示任何桌面伴侣；`true` 时若找到可用 dsh-pet 素材与至少一个可用实例，优先用独立 layer-shell 透明窗口显示桌宠，否则退回默认悬浮徽章：namespace `dsh-glance-pet`、`KeyboardMode::None`、`exclusive_zone = 0`、默认 `Layer::Overlay`（可配 `pet.layer = "top"`）、锚 `Left+Top`、输入区经 Wayland FFI 限制到角色命中框 ∪ 可点击气泡区。
+   - **左键短按**打开/收起快捷输入面板，同时保留点击回应（播放 `clicks` 池动画并挤压；睡着时先挤压/叫醒再打开面板）；拖入文件到角色命中区同样打开面板并附加路径。**左键长按**（与悬浮窗共用 `widget.long_press_ms`，默认 280ms）过了阈值再移动才进入拖拽/抛掷物理；右键菜单含打开主窗口、快捷输入、立即重连、动作、睡觉/起来、回到初始位置、重载配置、关于、退出；位置写回 `[pet.positions.<id>]`。
    - 层遮挡与 niri：默认 `Overlay` 会盖在全屏视频/游戏上，可配置 `pet.layer = "top"` 或用 niri 按 namespace `^dsh-glance-pet$` 写 `layer-rule`（例如 `place-within-backdrop true`）调整；文档示例见 README。
    - **窗口与指针坐标**：桌宠窗口是覆盖主输出整屏（逻辑尺寸即主输出）的透明 layer-shell 窗口，锚 `Left+Top`、margin 0，窗口原点恒为屏幕原点；角色位置全部由窗口内 `body_offset`（等于 body 全局左上角）表达，窗口本身不移动。Wayland 指针局部坐标因此就是屏幕全局坐标，拖动/点击不需要跨窗口位移换算——早期让窗口随角色移动的方案会被合成器/GTK 补发的旧局部坐标 motion 事件带偏（拖动目标整体偏移窗口位移、来回闪烁），已弃用。每帧 `before-paint` 最多把布局落地一次（更新图片变换与输入区）；Wayland 输入区 FFI 不可用时退化为把窗口裁成命中框并移到命中位置。
    - **图片变换**：位置偏移与视觉变换（镜像/倾斜/挤压）必须合并进同一个 `GtkFixed` 子变换（`Transform::matrix_2d`，启用 gtk4 的 `v4_20` feature；GTK 4.22 提供该 API）。`gtk_fixed_move` 与 `set_child_transform` 共用同一个槽，分开设置会在朝向变化/挤压结束时把图片打回窗口左上角（可见角色与命中区错位）。不要用 `gsk::Transform::matrix` 的 4x4 矩阵：GTK 4.22 的 Cairo 渲染器会把它画成纯粉色块。
    - 右键菜单：`PopoverMenu` 的父控件是整屏 `Fixed`，用右键落在 `Fixed` 里的局部坐标（即屏幕坐标）`set_pointing_to`，菜单弹在角色点击位置附近。
-   - `--status` 的 `pet:` 摘要输出 `package_assets`、`user_root`、实例数、层、工作状态模式，以及每个实例的 `id`、`assetRoot`、`extra`、尺寸、动画、输入区、睡觉/工作状态、气泡与窗口位置。
+   - `--status` 的 `companion: pet; pet:` 摘要输出 `package_assets`、`user_root`、实例数、层、工作状态模式，以及每个实例的 `id`、`assetRoot`、`extra`、尺寸、动画、输入区、睡觉/工作状态、气泡与窗口位置；默认悬浮窗形态输出 `companion: badge; widget: position=(x, y) running=n sessions=m`。
    - pet pack 契约与上游差异见 §7 M9「硬性约束」：非 main 条目严格使用 `pet/<前缀>-animation/` 平铺动画根且不回落主素材链；`pets` 缺失/空/全跳过时主条目回退内置默认宠物、非主 pack 条目跳过并告警（不克隆 `id="main"`）。
 
 ### 4.5 延迟加载 WebView 主窗口（`src/main_window/`）
@@ -280,17 +281,17 @@
    - `dsh.retry_max_attempts` / `dsh.retry_step_secs`：只读，固定 5 与 5。
    - `main_window.width`（320..=7680）、`height`（240..=4320）、`blur`、`inject_transparent_css`、`open_on_startup`、`idle_destroy_enabled`、`idle_destroy_secs`（1..=86400）：**重启生效**。
    - `main_window.opacity`（0.0..=1.0）、`main_window.blur_radius`（0..=128）：**立即生效**（主窗口改透明度并重装样式）。
-   - `widget.enabled`、`widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**。
+   - `widget.layer`（`"top"` 或 `"overlay"`）：**重启生效**；旧配置里遗留的 `widget.enabled` 键已废弃并被忽略。
    - `widget.size`（8..=256）、`widget.opacity`（0.0..=1.0）、`widget.long_press_ms`（50..=2000）、`widget.icon_path`（字符串，可空，`~` 原样存储、加载时展开）、`widget.done_toast_secs`（0..=60）、`widget.pos_x` / `widget.pos_y`（-1..=32768）：**立即生效**（`Widget::apply_config`：重装样式、重设窗口尺寸与位置并钳制、重建图标、更新长按延迟与 toast 时长）。
-   - `pet.enabled`（bool）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索；留空时先查 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再回退 profile 素材；管理目录素材不叠加 dsh-pet 用户主配置）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
+   - `pet.enabled`（bool，桌面伴侣总开关：`false` 关闭整个桌面伴侣，`true` 时有可用桌宠素材显示桌宠、否则显示默认悬浮窗）、`pet.selected`（字符串，可空；为空显示全部 `display ∈ {desktop, both}` 的已配置桌宠；非空时必须是合法 pet id——非空、UTF-16 长度 ≤64、不含 `/ \ :` 与 `\x00..\x1f`、不是 `.`/`..`——只显示该 id 的桌宠；找不到该 id 时记警告并退回显示全部）、`pet.assets_dir`（字符串，可空；非空时必须绝对路径 `/` 或以 `~` / `~/` 开头，禁止相对路径，否则 `OutOfRange`；`~` 原样存储、加载时展开；非空但目录无效时直接失败并退回徽章，不继续自动搜索；留空时先查 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，再回退 profile 素材；管理目录素材不叠加 dsh-pet 用户主配置）、`pet.layer`（`"overlay"` 或 `"top"`）：**重启生效**（M9.1/M9.2）。可选的 `[pet.positions.<id>] x/y`：键 `<id>` 必须是合法 pet id，`x/y` 为 body 左上角相对主输出的逻辑像素，范围 `-32768..=32768`，越界或非法 id 返回 `OutOfRange`；由拖拽落定/抛掷落定与「回到初始位置」写回或移除，保留未知子键与其它表，写盘走同目录 `0600` 临时文件 + rename；手动编辑后在下次启动或菜单「重载配置」生效（M9.3）。
    - 未知键/未知表保留（值级；注释与排版不保留，与 `save_widget_position` 同）。写入走同目录临时文件（`wx`，0600）再 rename 覆盖。
 3. **Rust 侧热重载**：
    - 启动后监视配置**目录**（`gio::FileMonitor`，200ms 内合并事件后重读；监视目录而不是文件，原子替换是 rename）：`config.toml` 变了就 `Config::load()`。读/解析/校验失败只记 `log::error!`、保留当前配置，不崩溃、不退回默认值。
-   - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）与 `Widget::apply_config(&config.widget)`。`dsh.*`、`widget.enabled/layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
+   - 成功后替换内存里的 `Rc<Config>`，调 `MainWindow::apply_config(&config.main_window)`（已创建时）、`Widget::apply_config(&config.widget)`（桌宠形态同步 `done_toast_secs` 与 `long_press_ms`）。`dsh.*`、`widget.layer`、`main_window` 其余字段不重启连接桥或窗口，文档标「重启后生效」。
    - `save_widget_position` 同样改原子写；自己写位置触发的重载值相同，是无操作。
 4. **浏览器设置页**：客户端 `window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory })`——模块 id 必须与包名一致，否则启动清单里的入口（`__DSH_BOOT__.entries` 按包名索引）永远不会应用这个模块（实测 0.2.2-rc.3）；`settings.section` 的 id 用 `'dsh-glance'`。`factory(require)` 返回 `{ name, inject: ['slots'], apply(ctx) }`，在 `apply` 里 `ctx.slots.inject('settings.section', function* () { yield ctx.slots.register({ name: 'settings.section', id: 'dsh-glance', order: 40, label: () => '桌面伴侣', inject: () => ({}) }, SettingsSection) })`。React 只从 `require('react')` 取 `createElement` 与 hooks（兼容本机 18.3.1 与上游 19），不打包 React；样式用 `<style data-plugin-css="dsh-glance">` 注入，**视觉对齐 DSH 自身设置页**：沿用 `--dsw-alias-settings-card-fill` / `--dsw-alias-settings-card-stroke` / `--dsw-radius-xl` / `--dsw-alias-brand-primary` 等主题 token、0.5px 细描边与大圆角卡片、13px 行标签与 12px 说明文字，不引入外部 CSS/组件库。
-   - **主页面只保留关键设置，顺序固定**：① 背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位）；② 桌宠开关 + 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；没有可用桌宠时显示原因并通过 `/api/dsh-glance/pet-assets` 的「下载桌宠素材」按钮下载，显示 `done/total` 进度，成功后重新拉取配置与列表；下方是「桌宠详细设置」入口，点击展开并定位到高级设置里的桌宠分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）；④ 悬浮窗开关。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
-   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，悬浮窗层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长，桌宠素材目录与层级，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
+   - **主页面只保留关键设置，顺序固定**：① 背景模糊开关 + 模糊程度滑杆（带实时磨砂预览图与快捷档位）；② 桌面伴侣总开关（显示桌面伴侣）+ 桌宠选择卡片（来自 `GET` 的 `pets` 列表，可选择“全部桌宠”或某一只；没有可用桌宠时显示原因并通过 `/api/dsh-glance/pet-assets` 的「下载桌宠素材」按钮下载，显示 `done/total` 进度，成功后重新拉取配置与列表；下方是「桌面伴侣详细设置」入口，点击展开并定位到高级设置里合并后的桌面伴侣分组）+ dsh-pet 署名；③ 轻量模式开关（主窗口关闭后销毁 WebView）+ 触发时间对数滑杆（带等待流程示意与常用分钟/小时快捷档位）。所有滑杆均有当前值读数、刻度与无障碍 `aria-label`/`aria-valuetext`。
+   - **所有细节字段收在页面底部的「高级设置」折叠面板**（默认收起，按钮带 `aria-expanded`）：主窗口尺寸/不透明度/透明页面样式/启动打开，桌面伴侣（悬浮窗与桌宠共用）层级/大小/不透明度/长按阈值/位置/自定义图标/完成提醒时长/素材目录，DSH 连接地址/目录与只读重试字段。每项保留「立即生效/重启后生效/只读」标签、原始配置键名、说明与逐字段校验错误；保存与重新加载按钮固定在页头右侧操作区（不遮挡卡片内容），保存成功后显示服务端返回的配置（补齐默认值并合并后的值；`dsh.url` 读出与保存时都规范化为带尾斜杠的基址，与 Rust 运行时一致；`DSH_URL`/`DSH_HOME` 环境变量覆盖不在页面显示，以重启后实际生效为准），校验错误逐字段显示且不写盘，加载失败显示原因。
 5. **打包与安装**：包名 `dsh-glance-plugin`；`package.json` 必须有 `dsh.bundle.patch: "./cordis.patch.yml"`、`dsh.client.platform: "web"`、`exports["./client"]`、`files` 白名单（`lib/`、`cordis.patch.yml`、`package.json`）、`engines.dsh: ">=0.2.2-rc.3"`（`^0.2.2-rc.3` 会把 0.3.0 挡在外面）、`peerDependencies` 含 `@deepseek-ai/cordis: ^4.1.0`；`cordis.patch.yml` 用 `- insert: [{ id: dsh-glance, name: dsh-glance-plugin }]`。安装：`dsh plugin --profile <profile> add file:<仓库绝对路径>/dsh-glance-plugin`，卸载 `dsh plugin --profile <profile> remove dsh-glance-plugin`。M8 的 `guix.scm` 把插件目录装进 `share/dsh-glance/plugin/`，README 写安装命令。
 6. **验收**：
    - 在隔离 DSH profile 装插件并启动 `dsh web`：带会话 cookie 的 `GET /api/dsh-glance/config` 返回 200 配置 JSON；不带 cookie 或带恶意 Origin 的请求返回 401/403（本机 0.2.2 上也必须如此）。
@@ -312,7 +313,7 @@
 1. **欢迎**：介绍 dsh-glance 与接下来要做的三步。
 2. **安装插件与素材**：带开关的清单，每一项写明作用与状态。
    - `dsh-glance 设置插件`：在 DSH 设置页加入「桌面伴侣」面板，并在 `dsh web` 启动时自动同步启动行（§4.6）。安装命令 `dsh plugin --profile web add file:<插件目录>`；插件目录先从运行中二进制的安装前缀 `../share/dsh-glance/plugin` 找，开发构建回退到仓库 `dsh-glance-plugin/`；探测以 `$DSH_HOME/profiles/web/package.json` 的 `bundles` 含包名且 `node_modules/<包>/package.json` 存在为准。
-   - `桌宠素材`：直接由 Rust 下载器从 npm（经 jsDelivr）下载 dsh-pet v0.4.14 的 `assets/` 到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，不安装 dsh-pet 插件（避免 DSH 网页里再出现一只宠物）；探测以管理目录通过素材校验（`config.jsonc` 的 idle 与对应 webm 存在）为准。下载时在后台线程拉取文件列表与资产、校验后原子替换目录，进度显示 `done/total`；成功后即时调用 `promote_to_native_pet_if_available`（目录监视另行兼容设置页发起的下载）。已安装/已下载项锁定；未安装/未下载项默认开关打开。设置页「桌宠」分组仍提供同一 `/api/dsh-glance/pet-assets` 下载入口，两处共享管理目录。
+   - `桌宠素材`：直接由 Rust 下载器从 npm（经 jsDelivr）下载 dsh-pet v0.4.14 的 `assets/` 到 `${XDG_DATA_HOME:-~/.local/share}/dsh-glance/pet-assets`，不安装 dsh-pet 插件（避免 DSH 网页里再出现一只宠物）；探测以管理目录通过素材校验（`config.jsonc` 的 idle 与对应 webm 存在）为准。下载时在后台线程拉取文件列表与资产、校验后原子替换目录，进度显示 `done/total`；成功后即时调用 `promote_to_native_pet_if_available`（目录监视另行兼容设置页发起的下载）。已安装/已下载项锁定；未安装/未下载项默认开关打开。设置页「桌面伴侣」分组仍提供同一 `/api/dsh-glance/pet-assets` 下载入口，两处共享管理目录。
    - 同时检查 bundles 里 `link:`/`file:` 本地依赖的 `package.json` 是否存在：有损坏链接时隐藏「开始安装与下载」并显示「清理损坏插件」按钮，后台逐个执行 `dsh plugin --profile web remove <名称>`，完成后重新探测；避免 DSH 0.3.0-rc.1 的 plugin reconcile 遇到损坏 bundle 抛异常并留下依赖已写入但未加入 bundles 的半安装状态。
    - **执行**只处理开启且未完成的项：设置插件在后台线程执行 `dsh plugin add`（`DSH_HOME` 指向配置解析后的 `dsh.home`，300 秒超时，输出保留根因行与尾部摘要）；`dsh` 可执行文件从 `PATH` 与常见用户目录（`~/.local/bin`、`~/.guix-profile/bin`、系统 profile）查找。找不到 `dsh` 时仍可单独下载桌宠素材，或跳过清单下一步手动粘贴启动行。设置插件安装成功提示重启 `dsh web`。
 3. **连接 DSH**：复用连接面板。检测到 dsh-glance 插件已装时说明重启 `dsh web` 后会由插件自动同步启动行，并提供「重新检测」（重新探测并触发一次连接重试）。下方「无法安装插件？试试其他方法」展开手动输入框：粘贴整行 `dsh web: …` 或带 token 的 URL，经 `auth::save_launch_url` 校验并以 `0600` 写入 `launch-url`，错误就地按中文原因显示，成功后立即重连。此时还没连上也可以继续下一步。
@@ -352,7 +353,6 @@ idle_destroy_enabled = true
 idle_destroy_secs = 600
 
 [widget]
-enabled = true
 layer = "top"                  # "top" 或 "overlay"
 size = 52
 opacity = 0.92
@@ -363,7 +363,7 @@ icon_path = ""                 # 可选：自定义 .png / .svg 路径，留空�
 done_toast_secs = 6
 
 [pet]
-enabled = true                 # 找到 dsh-pet 素材时显示原生桌宠并取代徽章
+enabled = true                 # 桌面伴侣总开关：有可用桌宠素材显示桌宠，否则显示默认悬浮窗；false 全部隐藏
 selected = ""                  # 可选：只显示指定 pet id；留空显示全部桌面可见宠物
 assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录；留空先查 dsh-glance 下载目录，再按 DSH profile 查找
 layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
@@ -488,7 +488,7 @@ layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace �
   - 许可：**代码 MIT；素材按 CC BY-NC-SA 4.0**（署名、非商业、相同方式共享），并约定二创在公开渠道要附原作者仓库地址。
 - **硬性约束**：
   - 不依赖 Electron、XWayland、WebView；不修改 DSH 本体。
-  - **素材不进本仓库、不随本项目的包分发**：运行时只读用户本机文件——自动查找已安装的 dsh-pet 插件目录（`$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop` → 其余 `profiles/*` 按名排序取首个有效），或配置里指定的素材目录 `pet.assets_dir`（绝对路径或 `~` 开头；非空但无效时直接失败并退回徽章，不继续自动搜索）。用户数据根优先非空 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`：主用户动画覆盖 `main-animation/webm/<动画名>.webm` 优先于包内 `webm/`；pet pack 配置在 `pet/<前缀>-config.json(c)`，专属动画根为平铺的 `pet/<前缀>-animation/<动画名>.webm`。找不到素材或 `pet.enabled = false` 时悬浮窗保持 M6 的徽章形态，并记一条说明。
+  - **素材不进本仓库、不随本项目的包分发**：运行时只读用户本机文件——自动查找已安装的 dsh-pet 插件目录（`$DSH_HOME/profiles/web/node_modules/dsh-pet/assets` → `desktop` → 其余 `profiles/*` 按名排序取首个有效），或配置里指定的素材目录 `pet.assets_dir`（绝对路径或 `~` 开头；非空但无效时直接失败并退回徽章，不继续自动搜索）。用户数据根优先非空 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`：主用户动画覆盖 `main-animation/webm/<动画名>.webm` 优先于包内 `webm/`；pet pack 配置在 `pet/<前缀>-config.json(c)`，专属动画根为平铺的 `pet/<前缀>-animation/<动画名>.webm`。找不到素材时桌面伴侣显示默认悬浮窗（徽章形态）；`pet.enabled = false` 时关闭整个桌面伴侣，并记一条说明。
   - 署名：桌宠形象与动画素材来自 dsh-pet v0.4.14（附仓库 `https://github.com/PC2005-cloud/dsh-pet`）；dsh-pet 的代码采用 MIT 许可，素材按 CC BY-NC-SA 4.0 授权（署名、非商业、相同方式共享）；本项目仅在运行时读取用户本机已安装的 dsh-pet 素材及用户通过设置页下载的素材，素材未随本程序分发。README、桌宠右键菜单「关于」与 DSH 设置页桌宠分组底部静态说明三处展示（设置页说明不是 schema 字段，不随保存覆盖）。
   - **pet pack 契约（与上游差异，D10）**：`$DSH_HOME/dsh-pet/pet/` 下仅扫描普通文件 `<前缀>-config.json(c)`（符号链接忽略），按文件名 UTF-16 码元序处理，同前缀后出现者覆盖前者，解析失败跳过并告警一次；前缀必须为合法 pet id（防路径逃逸）。非 main 条目严格隔离素材根：无论专属目录是否存在都只查 `pet/<前缀>-animation/` 平铺文件（无 `webm/`/`mov/` 子目录），缺失绝不回落主素材链；宠物 id 跨条目全局去重；`pets` 缺失/为空/全部被跳过时，main 条目沿用上游回退内置默认宠物，**非 main pack 条目整条跳过并告警，不克隆 `id="main"`**（不采用上游“专属目录不存在时回落主链”与“pack 全跳过时克隆 main”的行为）。
   - 解码后端已由探针确定（2026-12-15，GTK 4.22.1 + GStreamer 1.28.9；探针工程与数据在报告 `.agents/workfile/scout/m9-pet-playback.md`，不进仓库）：

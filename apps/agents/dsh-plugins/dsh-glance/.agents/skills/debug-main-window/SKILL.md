@@ -45,8 +45,8 @@ target/release/dsh-glance --quit
 | `bridge: Failed(..)` | 5 次重试都失败了 | 端口有没有人监听；`dsh web` 是否在运行 |
 | `idle=true` | 窗口关着，空闲计时器在走 | 到期后 `webview=false`、WebKit 进程退出才算对；进程不退见第 3 节第 6 条。桥已经失败时，页面撤下后状态页仍是错误页、「立即重试」留着，这是预期行为 |
 
-另有一行 `widget: position=(x, y) running=n sessions=m`（没建悬浮窗时是 `widget: not created`）：
-位置是窗口左上角在输出上的逻辑坐标，`running` 是正在跑的会话数（多于一个才在徽章上显示角标）。
+桌面伴侣统一报告为 `companion: badge; widget: position=(x, y) running=n sessions=m` 或 `companion: pet; pet: instances=...`（没创建时是 `companion: not created`）：
+徽章的位置是窗口左上角在输出上的逻辑坐标，`running` 是正在跑的会话数（多于一个才在徽章上显示角标）；桌宠摘要包含各实例的位置、动画与输入区。
 
 ## 2. 隔离
 
@@ -182,13 +182,13 @@ DSH_GLANCE_TEST_LAUNCH_URL_FILE=<含 dsh web 启动行的 0600 文件> just test
 ## 8. 悬浮窗
 
 ```sh
-target/release/dsh-glance --status                                   # 看 widget: 那一行
+target/release/dsh-glance --status                                   # 看 companion 那一行
 niri msg --json layers | jq '.[] | select(.namespace == "dsh-glance-widget")'
 WAYLAND_DEBUG=1 just app-debug 2>&1 | grep 'wl_surface#[0-9]*\.\(set_opaque_region\|frame\|commit\)'
 ```
 
 - `niri msg --json layers` 里找不到 `dsh-glance-widget`：窗口没映射。看日志里有没有 `widget: shown at …`；
-  配置里 `widget.enabled` 是不是 false。找到的话，`keyboard_interactivity` 应为 `None`、`layer` 为 `Top`
+  配置里 `pet.enabled` 是不是 false（桌面伴侣总开关）。找到的话，`keyboard_interactivity` 应为 `None`、`layer` 为 `Top`
   （niri 按协议枚举的原名报，首字母大写），否则是 layer-shell 的属性没赶在 `present()` 之前设。
 - 四角有方块，或者背后的东西透不出来：窗口层不透明。窗口节点要挂 `dsh-widget` 这个 CSS 类，样式表靠它
   找到窗口；协议跟踪里出现 `set_opaque_region` 就说明 GTK 认为窗口不透明。
@@ -237,7 +237,7 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
   再看浏览器资源里有没有拉到 `plugins/??dsh-glance-plugin/client.js`。
 - 保存后 dsh-glance 没变：看日志有没有 `configuration reloaded`；插件写的 `config.toml` 路径按
   `XDG_CONFIG_HOME`/`HOME` 解析，必须与运行中的 dsh-glance 一致；字段是否热生效见 SPEC §4.6 的标注
-  （`widget.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。
+  （`pet.enabled`、`widget.layer`、`dsh.*` 与大部分 `main_window` 字段要重启）。
 - 设置页布局：主页面只保留四组（顺序：背景模糊 → 桌宠 → 轻量模式 → 悬浮窗），“高级设置”折叠装其余字段
   （当前共 19 项）；桌宠选择来自 `GET` 响应的 `pets`，`pet.selected` 为空=全部桌面可见桌宠。样式对齐 DSH
   自身设置页（`--dsw-alias-settings-card-fill` / `settings-card-stroke` / `--dsw-radius-xl` 等 token）。
@@ -252,11 +252,11 @@ dsh plugin --profile <profile> remove dsh-glance-plugin
 
 ## 10. 原生桌宠（M9）
 
-- 默认 `pet.enabled = true`：启动时先找素材（`pet.assets_dir`，否则 `$DSH_HOME/profiles/web|desktop/node_modules/dsh-pet/assets`
+- 默认 `pet.enabled = true`（桌面伴侣总开关）：启动时先找素材（`pet.assets_dir`，否则 `$DSH_HOME/profiles/web|desktop/node_modules/dsh-pet/assets`
   与按名排序的 `profiles/*/node_modules/dsh-pet/assets`），找到就显示桌宠窗口（namespace `dsh-glance-pet`，
   `Layer::Overlay` 可配 `top`，`keyboard_interactivity` 为 `None`，透明窗口覆盖主输出整屏、原点 (0,0)），这时不创建 M6 徽章；
-  找不到或解析失败记 `pet: native pet unavailable; falling back to the floating widget` 并走徽章。
-  `--status` 有 `pet: active ...` / `pet: not created` 一行。`[pet]` 的 `enabled/selected/assets_dir/layer` 都是重启生效（桌宠右键「重载配置」会重建并应用 `selected`；找不到已选 id 时告警并退回全部桌面可见宠物）。
+  找不到或解析失败时退回默认悬浮徽章（日志 `companion: no usable pet assets; showing the default floating badge`）；`pet.enabled = false` 则关闭整个桌面伴侣。
+  `--status` 用 `companion: pet; pet: ...` / `companion: badge; widget: ...` / `companion: not created` 一行报告形态。`[pet]` 的 `enabled/selected/assets_dir/layer` 都是重启生效（桌宠右键「重载配置」会重建并应用 `selected`；找不到已选 id 时告警并退回全部桌面可见宠物）。
 - 解码：GStreamer 管线 `filesrc ! matroskademux ! capsfilter(video/x-vp9,codec-alpha=true,alignment=super-frame) !
   vp9alphadecodebin ! videoconvert ! capsfilter(RGBA) ! appsink`。缺 `vp9alphadecodebin` 是没装 `gst-plugins-bad`
   的 `codecalpha` 插件；`just code-test` 在 `guix shell -m manifest.scm` 里能跑（manifest 已含 gstreamer 四件套），
