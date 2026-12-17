@@ -39,17 +39,20 @@ type jobTerm struct {
 	mu      sync.Mutex
 	cleaner exec.TermCleaner
 	pending bool // job.Lines 的最后一行是未完成行，下一次写入原位更新它
-	// lastEmit 是最近一次发 JobLines 的时刻，零值让首块输出必发；now
-	// 是限频读的时钟，测试替换。
+	// lastEmit 是最近一次发 JobLines 的时刻，零值让首块输出必发；
+	// queued 报告压下的输出的到点补发已排定，同时至多一个。now、
+	// after 与 emit 是限频读的时钟、排定补发的入口与发事件的动作。
 	lastEmit time.Time
+	queued   bool
 	now      func() time.Time
+	after    func(d time.Duration, fn func())
+	emit     func()
 }
 
 // jobEventInterval 是 JobLines 的最小间隔。窗口收到事件就重算跟踪数据
 // 版本的页面，而页面样式只在出帧时回收：输出密集时每块输出都发事件，
 // 事件在窗口线程里积压，一轮排空里的重算会把样式表填满（MyGo 上限
-// 4M，之后 panic）。间隔内的输出并入下一次事件，作业结束的 JobDone
-// 让面板显示最终内容。
+// 4M，之后 panic）。间隔内的输出到点补发一条，面板最多晚一个间隔。
 const jobEventInterval = 100 * time.Millisecond
 
 func (a *App) beginJob(title string, privileged bool) runningJob {
@@ -61,7 +64,36 @@ func (a *App) beginJob(title string, privileged bool) runningJob {
 	a.cancels[id] = cancel
 	a.mu.Unlock()
 	a.emit(Event{Kind: JobLines})
-	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{now: time.Now}}
+	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{
+		now:   time.Now,
+		after: func(d time.Duration, fn func()) { time.AfterFunc(d, fn) },
+		emit:  func() { a.emit(Event{Kind: JobLines}) },
+	}}
+}
+
+// notify 记一块输出，报告它是否当场发 JobLines；调用方持 t.mu。间隔
+// 内的块不发，排定一个到点补发（flush），密集输出也只在每个间隔发
+// 一条。当场发的块不撤销挂起的补发：它到点多发一条事件无害。
+func (t *jobTerm) notify() bool {
+	now := t.now()
+	if wait := jobEventInterval - now.Sub(t.lastEmit); wait > 0 {
+		if !t.queued {
+			t.queued = true
+			t.after(wait, t.flush)
+		}
+		return false
+	}
+	t.lastEmit = now
+	return true
+}
+
+// flush 是压下的输出的到点补发。
+func (t *jobTerm) flush() {
+	t.mu.Lock()
+	t.queued = false
+	t.lastEmit = t.now()
+	t.mu.Unlock()
+	t.emit()
 }
 
 // Write 按终端的行模型接输出：清洗器吃掉 \x1b[K 一类擦除序列与
@@ -89,11 +121,7 @@ func (j runningJob) Write(p []byte) (int, error) {
 	}
 	live := term.cleaner.Text()
 	open := len(rest) == 0 && len(p) > 0 && p[len(p)-1] != '\n'
-	now := term.now()
-	notify := now.Sub(term.lastEmit) >= jobEventInterval
-	if notify {
-		term.lastEmit = now
-	}
+	notify := term.notify()
 	term.mu.Unlock()
 
 	j.app.mu.Lock()
@@ -128,7 +156,7 @@ func (j runningJob) Write(p []byte) (int, error) {
 		}
 	}
 	if notify {
-		j.app.emit(Event{Kind: JobLines})
+		term.emit()
 	}
 	return len(p), nil
 }
