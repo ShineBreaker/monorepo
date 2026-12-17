@@ -633,6 +633,8 @@ mod tests {
             i18n::t_in(Locale::En, "wt.prompt.open_in_main"),
             "Open in main window"
         );
+        assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.close_tooltip"), "关闭");
+        assert_eq!(i18n::t_in(Locale::En, "wt.prompt.close_tooltip"), "Close");
         assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.path_chip"), "{path} ×");
         assert_eq!(i18n::t_in(Locale::En, "wt.prompt.path_chip"), "{path} ×");
         assert_eq!(i18n::t_in(Locale::ZhCn, "wt.prompt.send"), "发送");

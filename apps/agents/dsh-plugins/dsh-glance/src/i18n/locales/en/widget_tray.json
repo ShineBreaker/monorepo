@@ -1,4 +1,5 @@
 {
+  "wt.prompt.close_tooltip": "Close",
   "wt.prompt.open_in_main": "Open in main window",
   "wt.prompt.path_chip": "{path} ×",
   "wt.prompt.send": "Send",

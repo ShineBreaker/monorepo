@@ -59,28 +59,6 @@ fn card() -> Box {
     card
 }
 
-fn page_wrapper(card: &Box) -> Box {
-    // 外层铺满整页、带与 DSH WebUI 相同的遮罩；内层只负责居中卡片。
-    let wrapper = Box::new(Orientation::Vertical, 0);
-    wrapper.add_css_class("dsh-page-scrim");
-    wrapper.set_halign(Align::Fill);
-    wrapper.set_valign(Align::Fill);
-    wrapper.set_hexpand(true);
-    wrapper.set_vexpand(true);
-    let center = Box::new(Orientation::Vertical, 0);
-    center.set_halign(Align::Center);
-    center.set_valign(Align::Center);
-    center.set_hexpand(true);
-    center.set_vexpand(true);
-    center.set_margin_top(24);
-    center.set_margin_bottom(24);
-    center.set_margin_start(24);
-    center.set_margin_end(24);
-    center.append(card);
-    wrapper.append(&center);
-    wrapper
-}
-
 /// 把 `auth::AuthError` 翻成用户能照着做的说明；原始错误只写日志。
 pub(crate) fn describe_auth_error(error: &AuthError) -> LocalizedMessage {
     match error {
@@ -299,7 +277,7 @@ impl ConnectionPage {
         card.append(&title(&i18n::t("mw.connect.page_title")));
         card.append(&muted(&i18n::t("mw.connect.page_description")));
         card.append(&panel.widget);
-        let widget = page_wrapper(&card);
+        let widget = super::scrim_page(&card);
         Rc::new(Self { widget, panel })
     }
 
@@ -915,7 +893,7 @@ impl PluginStep {
 // 欢迎向导
 // ---------------------------------------------------------------------------
 
-/// 五步欢迎向导。状态页的卡片风格沿用 `dsh-status-card`。
+/// 五步欢迎向导。卡片外观沿用 `dsh-status-card`。
 pub struct OnboardingPage {
     pub widget: Box,
     steps: Stack,
@@ -996,7 +974,7 @@ impl OnboardingPage {
             card.append(&step_label);
             card.append(&steps);
             card.append(&navigation);
-            let widget = page_wrapper(&card);
+            let widget = super::scrim_page(&card);
 
             let page = Self {
                 widget,

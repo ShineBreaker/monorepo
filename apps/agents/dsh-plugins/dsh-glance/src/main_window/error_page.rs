@@ -4,7 +4,7 @@ use crate::i18n::{self, Locale, LocalizedMessage};
 use gtk4::prelude::*;
 use gtk4::{Align, Box, Button, Label, Orientation, Spinner};
 
-/// 竖排居中的一张半透明卡片：转圈或标题、说明、必要时一个「立即重试」。
+/// 竖排居中的提示：转圈或标题、说明、必要时一个「立即重试」；直接放在整页遮罩上。
 pub struct StatusPage {
     pub widget: Box,
     pub(super) spinner: Spinner,
@@ -18,21 +18,24 @@ impl StatusPage {
     pub fn new(on_retry: impl Fn() + 'static) -> Self {
         let spinner = Spinner::new();
         spinner.set_spinning(true);
+        spinner.set_halign(Align::Center);
         let heading = Label::new(None);
         heading.add_css_class("title-2");
+        heading.set_halign(Align::Center);
         let detail = Label::new(None);
         detail.set_wrap(true);
         detail.set_max_width_chars(48);
         detail.set_justify(gtk4::Justification::Center);
+        detail.set_halign(Align::Center);
         let retry = Button::with_label(&i18n::t("mw.error.retry"));
         retry.add_css_class("suggested-action");
         retry.add_css_class("pill");
+        retry.set_halign(Align::Center);
         retry.connect_clicked(move |_| on_retry());
 
         let widget = Box::new(Orientation::Vertical, 12);
         widget.set_halign(Align::Center);
         widget.set_valign(Align::Center);
-        widget.add_css_class("dsh-status-card");
         widget.append(&spinner);
         widget.append(&heading);
         widget.append(&detail);
@@ -151,6 +154,10 @@ mod tests {
             let clicks = Rc::new(Cell::new(0));
             let clicked = Rc::clone(&clicks);
             let page = StatusPage::new(move || clicked.set(clicked.get() + 1));
+            assert!(
+                !page.widget.has_css_class("dsh-status-card"),
+                "the status prompt sits directly on the page scrim"
+            );
 
             for attempt in 0..=crate::retry::MAX_RETRIES {
                 page.show_connecting(attempt);

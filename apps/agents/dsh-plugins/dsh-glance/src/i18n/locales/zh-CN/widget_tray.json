@@ -1,4 +1,5 @@
 {
+  "wt.prompt.close_tooltip": "关闭",
   "wt.prompt.open_in_main": "在主窗口打开",
   "wt.prompt.path_chip": "{path} ×",
   "wt.prompt.send": "发送",

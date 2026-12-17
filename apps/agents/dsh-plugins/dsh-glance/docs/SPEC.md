@@ -193,7 +193,7 @@
 
 1. **Layer-Shell 初始化**：
    - 使用 `gtk4-layer-shell = "0.7"` 初始化悬浮窗，`Layer::Top`（可配置为 `Overlay`），`namespace = "dsh-glance-widget"`，`exclusive_zone = 0`。
-   - 收起态 `KeyboardMode::None`（绝不抢占用户焦点）；展开快捷输入框时切换为 `KeyboardMode::OnDemand`，收起时立刻恢复 `KeyboardMode::None`。
+   - 收起态 `KeyboardMode::None`（绝不抢占用户焦点）；展开快捷输入框时切换为 `KeyboardMode::OnDemand`，点击面板外部或切到其它窗口导致 layer 失去键盘焦点（`GtkWindow::is-active` 变回 false）时立即收起并恢复 `KeyboardMode::None`。
    - 锚点统一绑定 `Edge::Left` + `Edge::Top`，通过动态设置 `(margin_left, margin_top)` 控制屏幕任意位置。首次启动若未保存坐标，默认放置在主显示器右下角（距右边与底边各留 `24px`）。位置按输出逻辑尺寸计算——启动时取 GDK 显示器列表的第一个；多显示器与跨输出拖动尚未支持，所有坐标都按这一个输出的逻辑尺寸钳制。位置不避开其它面板、dock 保留的独占区（exclusive zone）：贴着底部独占区时 niri 会给这个 layer surface 发来比请求更小的 `configure`，GTK 按最小尺寸照常提交，niri 照常显示，不影响功能。
    - 窗口占位就是 `widget.size` × `widget.size`，不放大（见 §2 规则 11）；窗口节点挂 CSS 类 `dsh-widget`，样式表靠它把窗口层设成透明。这些都在 `present()` 之前定下来。
    - 悬浮窗建出来就按连接桥的真实状态画一次（桥此时必然在连接），不等第一个状态事件。
@@ -221,6 +221,7 @@
      - 已拖入文件的路径标签条（每个路径带 `×` 可移除）
      - 多行/单行原生提示词输入框（`Enter` 发送，`Shift+Enter` 换行，`Esc` 收起）
      - 发送按钮 + “在主窗口打开”快捷图标
+     - 右上角关闭按钮（`×`，tooltip `wt.prompt.close_tooltip`）；点击关闭与点击面板外部区域失焦都会和 `Esc` 走同一收起路径（先取消映射，再恢复 `KeyboardMode::None`）
    - **拖放支持**：在悬浮徽章和展开面板上均挂载 `gtk4::DropTarget`：`gdk::FileList` 为主，另挂一个字符串目标按行解析 `text/uri-list` 里的 `file://` URI 作降级。拖入文件悬停时高亮边框；松手后提取每个文件的本地绝对路径，添加到路径标签条并自动展开输入面板、聚焦输入框，用户补一句提示词回车即可派发新会话。
    - **提交回执**：回车/发送只把请求交给连接桥（`BridgeCommand::QuickPrompt`），输入先留在面板里并显示「发送中…」，这期间不重复提交；收到 `PromptSubmitted` 后才清空输入并收起，收到 `PromptFailed` 时保留文字与路径、在面板上显示失败原因（面板已收起时重新展开）；命令通道尚未建好时同步报错。提交失败不会静默丢掉用户输入。
 5. **非侵入式状态提醒（Toast）**：
@@ -251,7 +252,7 @@
      - 兼容修正单独一张用户样式表（始终注入，不随 `main_window.inject_transparent_css` 关闭）：WebKitGTK 2.50.3 对 DSH 菜单的两处绘制缺陷——0×0 的 `position: fixed` 锚点（`[style*="anchor-name"][style*="width: 0px"][style*="height: 0px"]`）上的 `position-anchor` 浮层只参与布局与命中却完全不绘制（“更多/右键菜单点了没反应”），扩成 1px 并 `pointer-events: none` 后恢复；`[role="menu"] [class$="_itemLabel"]` 在 `width: max-content` 锚定面板里因 `overflow: hidden` + `text-overflow: ellipsis` 整段漏画文字，改为 `overflow: visible` + `text-overflow: clip`。
    - 字体：WebKit 的 WebProcess 运行在 bwrap 沙箱里，看不到用户 `fontconfig` 的通用族别名（`sans-serif`/`serif`/`monospace` 会全部落到同一个等宽兜底字体，字形像等宽且基线偏高）。UI 进程在创建 WebView 后用 Pango 按系统 fontconfig 把这三个通用族解析成真实字体族名，再写入 `WebSettings` 的 default / sans-serif / serif / monospace 字体族，使主窗口字体与浏览器一致。隔离 `XDG_CONFIG_HOME` 调试主窗口时，要同时让该目录下能读到用户的 `fontconfig/fonts.conf`（软链即可），否则 UI 进程也解析不到别名。
    - 毛玻璃由 `src/blur.rs` 统一施加，受配置项 `main_window.blur` 控制。
-   - 原生页（状态/错误、欢迎向导、连接页）整页铺一层与 WebView 页面外壳同强度的遮罩：亮色主题 `alpha(#ffffff, 0.86)`、暗色主题 `alpha(#151517, 0.50)`；卡片叠在遮罩上（亮色白底 88%、深色文字 `#1f2329`；暗色 `#1c1c24` 底 82%、`#ececf1` 文字），顶部提示条亮色白底 92%、暗色 `#1c1c24` 86%。WebView 页不套这层遮罩——页面自己的注入 CSS 已画了 86%/50% 的外壳底色，套两份会叠成双层白底。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
+   - 原生页（状态/错误、欢迎向导、连接页）整页铺一层与 WebView 页面外壳同强度的遮罩：亮色主题 `alpha(#ffffff, 0.86)`、暗色主题 `alpha(#151517, 0.50)`；状态/错误页不套卡片，遮罩本身就是带色背景，转圈/标题/说明/重试按钮垂直水平居中直接叠在其上（文字亮色 `#1f2329`、暗色 `#ececf1`）。欢迎向导与独立连接页的半透明卡片叠在遮罩上（亮色白底 88%、深色文字 `#1f2329`；暗色 `#1c1c24` 底 82%、`#ececf1` 文字），顶部提示条亮色白底 92%、暗色 `#1c1c24` 86%。WebView 页不套这层遮罩——页面自己的注入 CSS 已画了 86%/50% 的外壳底色，套两份会叠成双层白底。样式表里的 `prefers-color-scheme` 媒体查询按 §2 第 9 条绑到系统偏好上。DSH 页面默认也跟随系统：它读取 WebKit 报给页面的 `prefers-color-scheme`。
    - 首帧规则（见 §2 第 5 条）：主窗口是一个四页的 `GtkStack`（原生状态页 / Web 页 / 欢迎向导页 / 连接页；后两页见 §4.8）。WebView 挂进窗口后可见页仍是状态页；页面发出 `load_changed(Finished)`、连接桥处于已连接、而且状态页在这之后又画过一帧，才切到 Web 页。窗口关着时没有帧：加载完成的页面等重开后，状态页画完第一帧才露面。帧只认窗口可见期间画出来的——窗口关着时帧时钟可能照样走完一轮，但 GDK 不渲染。页面成为可见页之后再画两帧才算真的露面（切过去的那一帧页面进程多半还没交出第一帧）：露面过的页面重新打开窗口时原样恢复，没露面过的先收回状态页。`load_failed` 之后 WebKit 照样会发 Finished，所以加载失败只认 `load_failed`、页面进程意外退出，以及加载完成时页面仍停在空白页（§4.5 第 6 条），不认 Finished。
 3. **鉴权与会话直达**：
    - WebView 使用独占的 `WebContext`（也就是独占一个进程池）与临时的 `NetworkSession`：默认 `WebContext` 的进程池活到进程结束，网络进程不会退出；独占的池随 WebView 一起销毁，页面进程与网络进程才都会退出。WebKit 不往磁盘落任何数据。
@@ -527,7 +528,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 ### Milestone 7：DSH 设置插件、快捷输入面板、文件拖放（路径直传）与会话状态提醒
 - **交付物**：
   1. **DSH 设置插件**：`dsh-glance-plugin/`（纯 JS 无构建），装进 DSH 后在 WebUI 设置里出现「桌面伴侣」页，图形化查看与修改 `config.toml` 的全部配置（DSH 连接、主窗口、悬浮窗）；契约、校验范围与热重载见 §4.6。它落实 §2 规则 7「与 DSH 通信首选做插件」。
-  2. `src/widget/{prompt_panel.rs,toast.rs}`：左键短按（及 `--toggle-prompt`）展开/收起原生输入面板（`KeyboardMode::OnDemand`，收起恢复 `None`）、拖入文件自动提取绝对路径并作为标签附加、`Enter` 提交新建 DSH 会话（走连接桥现有的 `QuickPrompt`）、`Esc` 收起；监听 `NeedsInput / Error / Done` 弹出原生提醒条（`Done` 按 `widget.done_toast_secs` 自动淡出，`NeedsInput/Error` 留到点击或关闭），点击提醒条在主窗口直达对应会话。悬浮窗位置考虑 toast 的摆放，不超出屏幕。
+  2. `src/widget/{prompt_panel.rs,toast.rs}`：左键短按（及 `--toggle-prompt`）展开/收起原生输入面板（`KeyboardMode::OnDemand`，收起恢复 `None`）、拖入文件自动提取绝对路径并作为标签附加、`Enter` 提交新建 DSH 会话（走连接桥现有的 `QuickPrompt`）、`Esc` 收起、右上角关闭按钮与点击面板外部失焦同样收起；监听 `NeedsInput / Error / Done` 弹出原生提醒条（`Done` 按 `widget.done_toast_secs` 自动淡出，`NeedsInput/Error` 留到点击或关闭），点击提醒条在主窗口直达对应会话。悬浮窗位置考虑 toast 的摆放，不超出屏幕。
 - **验收**：
   1. 在隔离的 DSH 实例里装上插件：设置页读到全部字段；改一项立即生效的配置（如 `widget.size`）保存后，运行中的 dsh-glance 立刻按新值变化；只影响启动的配置（如 `main_window.open_on_startup`）写进文件、下次启动生效；`config.toml` 同步更新且手写其它键保留；不合法的值在页面里就被拦下，不会把坏配置写进文件；无 cookie 或恶意 Origin 的请求被拒（401/403）。
   2. 左键短按悬浮窗弹出输入框并获得焦点，`Esc` 收起且交还焦点；`--toggle-prompt` 也能展开/收起。

@@ -824,8 +824,9 @@ fn when_page_is_current(
 }
 
 /// 窗口层透明，毛玻璃由 [`blur`] 提供。原生页铺一层与 DSH WebUI 页面外壳一致的整页遮罩
-/// （亮色白 86%、暗色 #151517 50%），半透明卡片叠在它上面；WebView 页不套遮罩，页面自己的
-/// 注入 CSS 已画了同样的一层，套两份会叠成双重白底。
+/// （亮色白 86%、暗色 #151517 50%）：状态/错误页直接把居中的提示叠在遮罩上，欢迎向导与
+/// 连接页的半透明卡片叠在它上面；WebView 页不套遮罩，页面自己的注入 CSS 已画了同样的一层，
+/// 套两份会叠成双重白底。
 fn style(config: &MainWindowConfig) -> String {
     let blur = if config.blur {
         blur::css(config.blur_radius)
@@ -835,6 +836,7 @@ fn style(config: &MainWindowConfig) -> String {
     format!(
         "window.dsh-main {{ background-color: transparent; {blur} }}
         .dsh-page-scrim {{ background-color: alpha(#ffffff, 0.86); }}
+        .dsh-page-scrim {{ color: #1f2329; }}
         .dsh-status-card {{ background-color: alpha(#ffffff, 0.88); color: #1f2329; \
             border-radius: 18px; padding: 28px 36px; }}
         .dsh-status-card button {{ margin-top: 8px; }}
@@ -848,6 +850,7 @@ fn style(config: &MainWindowConfig) -> String {
             border-radius: 999px; padding: 4px 14px; margin-top: 10px; }}
         @media (prefers-color-scheme: dark) {{
             .dsh-page-scrim {{ background-color: alpha(#151517, 0.50); }}
+            .dsh-page-scrim {{ color: #ececf1; }}
             .dsh-status-card {{ background-color: alpha(#1c1c24, 0.82); color: #ececf1; }}
             .dsh-onboard-error {{ color: #ff7b72; }}
             .dsh-status-bar {{ background-color: alpha(#1c1c24, 0.86); color: #ececf1; }}
@@ -862,7 +865,8 @@ thread_local! {
         const { std::cell::OnceCell::new() };
 }
 
-/// 原生页（状态/错误、欢迎向导、连接页）的外层整页容器：铺满窗口并带上页面遮罩。
+/// 原生页（状态/错误、欢迎向导、连接页）的外层整页容器：铺满窗口并带上页面遮罩，
+/// 内层把页面内容居中。
 fn scrim_page(child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     page.add_css_class("dsh-page-scrim");
@@ -870,7 +874,17 @@ fn scrim_page(child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     page.set_valign(gtk4::Align::Fill);
     page.set_hexpand(true);
     page.set_vexpand(true);
-    page.append(child);
+    let center = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    center.set_halign(gtk4::Align::Center);
+    center.set_valign(gtk4::Align::Center);
+    center.set_hexpand(true);
+    center.set_vexpand(true);
+    center.set_margin_top(24);
+    center.set_margin_bottom(24);
+    center.set_margin_start(24);
+    center.set_margin_end(24);
+    center.append(child);
+    page.append(&center);
     page
 }
 
@@ -1112,10 +1126,12 @@ mod tests {
             css.contains(".dsh-page-scrim { background-color: alpha(#ffffff, 0.86); }"),
             "{css}"
         );
+        assert!(css.contains(".dsh-page-scrim { color: #1f2329; }"), "{css}");
         assert!(
             css.contains(".dsh-page-scrim { background-color: alpha(#151517, 0.50); }"),
             "{css}"
         );
+        assert!(css.contains(".dsh-page-scrim { color: #ececf1; }"), "{css}");
     }
 
     /// 常驻时不打开主窗口，就绝不创建 WebView：连接上了也不创建，但要把「已连接」记下来，

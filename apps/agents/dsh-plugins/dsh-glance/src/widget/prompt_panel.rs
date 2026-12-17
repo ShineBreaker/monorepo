@@ -252,6 +252,11 @@ impl PromptPanel {
         path_strip.set_child(Some(&paths_box));
         path_strip.set_visible(false);
 
+        let close = Button::with_label("×");
+        close.add_css_class("dsh-prompt-close");
+        close.set_valign(Align::Center);
+        close.set_tooltip_text(Some(&i18n::t("wt.prompt.close_tooltip")));
+
         let text_view = TextView::new();
         text_view.add_css_class("dsh-prompt-input");
         text_view.set_wrap_mode(gtk4::WrapMode::WordChar);
@@ -282,7 +287,13 @@ impl PromptPanel {
         actions_row.append(&open);
         actions_row.append(&send);
 
-        card.append(&path_strip);
+        let header = Box::new(Orientation::Horizontal, 8);
+        let spacer = Box::new(Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        header.append(&path_strip);
+        header.append(&spacer);
+        header.append(&close);
+        card.append(&header);
         card.append(&text_scroller);
         card.append(&status);
         card.append(&actions_row);
@@ -351,6 +362,14 @@ impl PromptPanel {
             }
             {
                 let weak = weak.clone();
+                close.connect_clicked(move |_| {
+                    if let Some(panel) = weak.upgrade() {
+                        panel.hide();
+                    }
+                });
+            }
+            {
+                let weak = weak.clone();
                 drag::install_file_drop(&card, move |paths| {
                     if let Some(panel) = weak.upgrade() {
                         panel.add_paths(paths);
@@ -364,6 +383,20 @@ impl PromptPanel {
                 window.connect_map(move |_| {
                     if let Some(panel) = weak.upgrade() {
                         panel.focus_input();
+                    }
+                });
+            }
+            // 点击面板外部会夺走键盘焦点：失焦即收起（与 Esc / 关闭按钮同一出口）。
+            {
+                let weak = weak.clone();
+                window.connect_notify_local(Some("is-active"), move |window, _| {
+                    if window.is_active() {
+                        return;
+                    }
+                    if let Some(panel) = weak.upgrade() {
+                        if panel.is_visible() {
+                            panel.hide();
+                        }
                     }
                 });
             }
@@ -397,10 +430,10 @@ impl PromptPanel {
         self.focus_input();
     }
 
-    /// 收起：恢复不抢键盘的模式并取消映射。
+    /// 收起：取消映射并恢复不抢键盘的模式。
     pub(super) fn hide(&self) {
-        self.window.set_keyboard_mode(KeyboardMode::None);
         self.window.set_visible(false);
+        self.window.set_keyboard_mode(KeyboardMode::None);
     }
 
     fn focus_input(&self) {
@@ -566,6 +599,11 @@ pub(super) fn style() -> &'static str {
         background-color: transparent; border: 1px solid alpha(#000000, 0.15);
         border-radius: 8px; padding: 4px 10px; color: #1f2329; box-shadow: none;
     }
+    .dsh-prompt-close {
+        min-width: 20px; min-height: 20px; padding: 0 4px;
+        border: none; background-color: transparent; box-shadow: none;
+        color: #1f2329; font-weight: 700; font-size: 16px;
+    }
     .dsh-prompt-status { font-size: 12px; color: alpha(#1f2329, 0.72); }
     .dsh-prompt-status.dsh-prompt-error { color: #dc2626; }
     @media (prefers-color-scheme: dark) {
@@ -579,6 +617,7 @@ pub(super) fn style() -> &'static str {
             color: #ececf1;
         }
         .dsh-prompt-input { color: #ececf1; }
+        .dsh-prompt-close { color: #ececf1; }
         .dsh-prompt-open { border-color: alpha(#ffffff, 0.2); color: #ececf1; }
         .dsh-prompt-status { color: alpha(#ececf1, 0.72); }
         .dsh-prompt-status.dsh-prompt-error { color: #f87171; }
@@ -647,6 +686,7 @@ mod tests {
         assert!(sheet.contains("window.dsh-prompt-window"));
         assert!(sheet.contains(".dsh-prompt-card.drag-over"));
         assert!(sheet.contains(".dsh-prompt-send:disabled"));
+        assert!(sheet.contains(".dsh-prompt-close"));
         assert!(sheet.contains("prefers-color-scheme: dark"));
     }
 }
