@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - apps/agents/dsh-glance/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/dsh-glance-ci.yml
   pull_request:
     paths:
       - apps/agents/dsh-glance/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/dsh-glance-ci.yml
   workflow_call:
 

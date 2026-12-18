@@ -20,6 +20,10 @@ def matrix_paths() -> list[Path]:
     ]
 
 
+def matrix_values(field: str) -> list[str]:
+    return re.findall(rf'^{field} = "([^"]+)"$', MATRIX.read_text(), re.MULTILINE)
+
+
 def markdown_files() -> list[Path]:
     files = [ROOT / "AGENTS.md", ROOT / "README.md"]
     files.extend(ROOT / name / filename for name in matrix_paths() for filename in ("AGENTS.md", "README.md"))
@@ -54,6 +58,19 @@ def main() -> int:
     if not MATRIX.exists():
         errors.append("tooling/project-matrix.toml 不存在")
     else:
+        names = matrix_values("name")
+        recipes = matrix_values("ci_recipe")
+        paths = matrix_values("path")
+        if not names or len(set(names)) != len(names):
+            errors.append("项目矩阵名称缺失或重复")
+        if len(set(paths)) != len(paths):
+            errors.append("项目矩阵路径重复")
+        if len(set(recipes)) != len(recipes):
+            errors.append("项目矩阵门禁任务重复")
+        justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+        missing_recipes = [recipe for recipe in recipes if not re.search(rf"^{re.escape(recipe)}:", justfile, re.MULTILINE)]
+        if missing_recipes:
+            errors.append("项目矩阵任务未在根 justfile 定义：" + ", ".join(missing_recipes))
         errors.extend(
             f"项目路径不存在：{path.relative_to(ROOT)}"
             for path in matrix_paths()

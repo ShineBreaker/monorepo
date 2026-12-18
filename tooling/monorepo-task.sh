@@ -11,46 +11,48 @@ fi
 
 project=${1:?用法：monorepo-task.sh <项目> <任务>}
 task=${2:?用法：monorepo-task.sh <项目> <任务>}
+project_path=$(awk -F '"' -v project="$project" '
+  /^\[\[project\]\]$/ { selected = 0 }
+  /^name = / { selected = ($2 == project) }
+  selected && /^path = / { print $2; exit }
+' "$matrix")
+if [[ -z $project_path || ! -d "$root/$project_path" ]]; then
+  echo "项目未在矩阵中登记：$project" >&2
+  exit 2
+fi
+cd "$root/$project_path"
 
 case "$project:$task" in
   agenote:ci)
-    cd "$root/apps/agents/agenote/packages/agenote"
+    cd packages/agenote
     uv sync --extra test
     uv run pytest -q
     ;;
   dsh-glance:ci)
-    cd "$root/apps/agents/dsh-glance"
     just code-verify
     just test-plugin
     ;;
   pi-ui:ci)
-    cd "$root/apps/agents/pi-ui"
     bun install --frozen-lockfile
     bun run typecheck
     bun test
     ;;
   crossinbox:ci)
-    cd "$root/apps/android/crossinbox"
     ./gradlew testDebugUnitTest assembleDebug
     ;;
   dakala:ci)
-    cd "$root/apps/android/dakala"
     ./gradlew ktlintCheck test assembleDebug --no-configuration-cache
     ;;
   termux-float-modern:ci)
-    cd "$root/apps/android/termux-float-modern"
     ./gradlew test assembleDebug
     ;;
   lzsync:ci)
-    cd "$root/apps/games/LZSync"
     just gates
     ;;
   termania:ci)
-    cd "$root/apps/games/termania"
     just gate
     ;;
   guix-center:ci)
-    cd "$root/apps/linux/guix-center"
     go build ./...
     go vet ./...
     CGO_ENABLED=0 go test ./... -count=1
@@ -61,7 +63,6 @@ case "$project:$task" in
     CGO_ENABLED=1 go test -race ./... -count=1
     ;;
   nosd:ci)
-    cd "$root/apps/linux/nosd"
     python3 tools/check-tokens.py .
     cd packages/nosdshell
     just lint-all

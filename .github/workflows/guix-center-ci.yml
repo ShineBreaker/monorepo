@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - apps/linux/guix-center/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/guix-center-ci.yml
   pull_request:
     paths:
       - apps/linux/guix-center/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/guix-center-ci.yml
 
 env:
@@ -28,8 +34,7 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
-      - name: Install root task runner
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends just
+      - uses: ./.github/actions/setup-just
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/linux/guix-center/go.mod

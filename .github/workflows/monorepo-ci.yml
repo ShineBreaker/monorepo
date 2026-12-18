@@ -9,6 +9,7 @@ on:
       - docs/**
       - tooling/**
       - justfile
+      - .github/actions/setup-just/**
       - .github/workflows/monorepo-ci.yml
   pull_request:
     paths:
@@ -17,6 +18,7 @@ on:
       - docs/**
       - tooling/**
       - justfile
+      - .github/actions/setup-just/**
       - .github/workflows/monorepo-ci.yml
   workflow_call:
 
@@ -31,8 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Install root task runner
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends just
+      - uses: ./.github/actions/setup-just
       - name: Validate root contract
         run: just check
       - name: Validate project matrix
