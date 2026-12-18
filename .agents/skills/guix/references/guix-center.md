@@ -1,6 +1,6 @@
 # 在 guix-center 里工作
 
-guix-center 是 Guix System 的桌面控制中心：查看与修改配置、从在线目录添加软件包与服务、部署、对比两代、回滚。本文件记录在这个仓库和它的配置模型里工作的约定。术语见仓库根 `CONTEXT.md`，完整需求见 `docs/SPEC.md`。
+guix-center 是 Guix System 的桌面控制中心：查看与修改配置、从在线目录添加软件包与服务、部署、对比两代、回滚。本文件记录在这个仓库和它的配置模型里工作的约定。术语见项目根 `CONTEXT.md`，完整需求见 `docs/SPEC.md`；下文的相对路径都以 guix-center 项目目录（仓库根下的 `apps/linux/guix-center`）为准。
 
 ## 配置仓库的布局
 
@@ -82,7 +82,7 @@ guix-center 是 Guix System 的桌面控制中心：查看与修改配置、从�
 
 - 插件是独立可执行目录，协议是 JSON，不是 Go。声明文件 `plugin.scm`，`scan` 输出渲染成页面，动作作为作业运行。
 - 插件与 shell 脚本同级别信任，guix-center 不沙箱。
-- 编写指南在 `.agents/skills/guix-center-plugins/SKILL.md`，协议契约在 `docs/PLUGINS.md`。
+- 编写指南在仓库根的 `.agents/skills/guix-center-plugins/SKILL.md`，协议契约在 `docs/PLUGINS.md`。
 
 ## 在本仓库改代码
 

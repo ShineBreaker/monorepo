@@ -10,6 +10,8 @@ metadata:
 
 # nosDshell dev (Quickshell shell → DDE 15)
 
+命令与相对路径以 nosDshell 项目目录（仓库根下的 `apps/linux/nosd/packages/nosdshell`）为工作目录。
+
 ## When to Use
 
 Any task in the nosDshell repo (`~/Projects/Desktop/nosDshell` or a `p<N>` phase worktree): porting a module to the DDE 15 session UI, fixing QML that renders blank, black, or overlapping, syncing settings and migrations, or running the verify harness.

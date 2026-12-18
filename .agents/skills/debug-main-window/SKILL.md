@@ -5,6 +5,8 @@ description: dsh-glance 主窗口、连接桥、WebKit 与原生悬浮窗的排�
 
 # dsh-glance 主窗口调试
 
+命令与相对路径以 dsh-glance 项目目录（仓库根下的 `apps/agents/dsh-glance`）为工作目录。
+
 ## 1. 先问常驻进程
 
 ```sh
@@ -94,7 +96,7 @@ target/release/dsh-glance --quit
 ## 4. gdb 探针
 
 ```sh
-guix shell gdb -- gdb -q -batch -p "$(pidof dsh-glance)" -x .agents/skills/debug-main-window/probe.gdb
+guix shell gdb -- gdb -q -batch -p "$(pidof dsh-glance)" -x "$(git rev-parse --show-toplevel)/.agents/skills/debug-main-window/probe.gdb"
 ```
 
 脚本只依赖导出的符号：`dsh-windows` 列出窗口、帧计数与可见页，

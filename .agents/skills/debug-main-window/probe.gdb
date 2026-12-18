@@ -1,5 +1,5 @@
 # dsh-glance 主窗口探针：只依赖 GTK 与 GLib 导出的符号，不需要调试符号。
-#   guix shell gdb -- gdb -q -batch -p "$(pidof dsh-glance)" -x .agents/skills/debug-main-window/probe.gdb
+#   guix shell gdb -- gdb -q -batch -p "$(pidof dsh-glance)" -x "$(git rev-parse --show-toplevel)/.agents/skills/debug-main-window/probe.gdb"
 # 进入交互式 gdb 后也可以 source 本文件，再调用 dsh-windows、dsh-page。
 # 库函数没有类型信息，所以每次调用都要写成函数指针转换。
 

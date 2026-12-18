@@ -2,3 +2,7 @@
 *~
 # video-agent-kit 插件启动时在仓库根落下的标记
 /.video_agent/
+
+# .agents/skills/ 是各项目集中的 agent skills，随仓库跟踪；agent 的工作产物不跟踪
+.agents/*
+!.agents/skills/

@@ -18,6 +18,8 @@ metadata:
 
 # Quickshell QML Development
 
+文中 `Scripts/`、`Commons/` 等相对路径以 nosDshell 项目目录（仓库根下的 `apps/linux/nosd/packages/nosdshell`）为准。
+
 ## When to use
 
 - Implementing or fixing a launcher / panel / bar / dock / OSD / lock-screen
