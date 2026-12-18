@@ -1,15 +1,25 @@
-name: GitHub Action Build
+name: termux-float-modern Build
 
 on:
   push:
     branches:
-      - master
+      - main
+    paths:
+      - apps/android/termux-float-modern/**
+      - .github/workflows/termux-float-modern-build.yml
   pull_request:
     branches:
-      - master
+      - main
+    paths:
+      - apps/android/termux-float-modern/**
+      - .github/workflows/termux-float-modern-build.yml
   schedule:
     - cron: "15 0 1 */2 *"
   workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: apps/android/termux-float-modern
 
 jobs:
   build:
@@ -47,7 +57,8 @@ jobs:
           APK_DIR_PATH="./app/build/outputs/apk/release"
           # Gradlew wipes the variant output dir on every build, so APKs are staged
           # out of it between the two signing builds.
-          DIST_DIR_PATH="./dist"
+          # 用绝对路径：后面的 upload-artifact 步骤以仓库根为基准，不受本步骤工作目录影响
+          DIST_DIR_PATH="$GITHUB_WORKSPACE/apps/android/termux-float-modern/dist"
           APK_VERSION_TAG="$RELEASE_VERSION_NAME.github.release" # Note the ".", GITHUB_SHA will already have "+" before it
           EMACS_APK_VERSION_TAG="$RELEASE_VERSION_NAME.emacs.release"
 

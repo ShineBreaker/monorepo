@@ -1,13 +1,23 @@
-name: CI
+name: dsh-glance CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - apps/agents/dsh-plugins/dsh-glance/**
+      - .github/workflows/dsh-glance-ci.yml
   pull_request:
+    paths:
+      - apps/agents/dsh-plugins/dsh-glance/**
+      - .github/workflows/dsh-glance-ci.yml
   workflow_call:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/agents/dsh-plugins/dsh-glance
 
 jobs:
   verify:
@@ -30,6 +40,8 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/agents/dsh-plugins/dsh-glance -> target
 
       - name: Run code verification gates
         run: just code-verify

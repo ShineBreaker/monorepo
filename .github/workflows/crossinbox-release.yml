@@ -1,11 +1,15 @@
-name: Release
+name: crossinbox Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["crossinbox-v*"]
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: apps/android/crossinbox
 
 jobs:
   release:
@@ -26,11 +30,13 @@ jobs:
       # ubuntu-latest 自带 Android SDK（license 已收）；
       # 缺失的平台包由 AGP 经 sdkmanager 自动下载
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          build-root-directory: apps/android/crossinbox
 
       # 提取 docs/CHANGELOG.md 中本版本对应的段落作为 release notes
       - name: 提取 changelog 段落
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V="${GITHUB_REF_NAME#crossinbox-v}"
           awk -v v="$V" '
             $0 ~ "^## \\[" v "\\]" { flag = 1; next }
             flag && /^## \[/ { exit }
@@ -47,8 +53,8 @@ jobs:
       - name: 准备签名材料
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > dakala.keystore
-            printf 'storeFile=dakala.keystore\nkeyAlias=%s\nkeyPassword=%s\nstorePassword=%s\n' \
+            echo "$KEYSTORE_BASE64" | base64 -d > crossinbox.keystore
+            printf 'storeFile=crossinbox.keystore\nkeyAlias=%s\nkeyPassword=%s\nstorePassword=%s\n' \
               "$KEY_ALIAS" "$KEY_PASSWORD" "$STORE_PASSWORD" > keystore.properties
             echo "签名材料就绪"
           else
@@ -75,8 +81,8 @@ jobs:
             echo "找不到构建产物: $APK" >&2
             exit 1
           fi
-          cp "$APK" "dakala-${GITHUB_REF_NAME#v}.apk"
+          cp "$APK" "crossinbox-${GITHUB_REF_NAME#crossinbox-v}.apk"
           gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" \
+            --title "${GITHUB_REF_NAME#crossinbox-}" \
             --notes-file release-notes.md \
-            "dakala-${GITHUB_REF_NAME#v}.apk"
+            "crossinbox-${GITHUB_REF_NAME#crossinbox-v}.apk"

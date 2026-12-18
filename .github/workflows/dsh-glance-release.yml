@@ -1,12 +1,16 @@
-name: Release
+name: dsh-glance Release
 
 on:
   push:
     tags:
-      - 'v*'
+      - 'dsh-glance-v*'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/agents/dsh-plugins/dsh-glance
 
 jobs:
   preflight:
@@ -14,12 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 发版 tag 带项目名前缀（dsh-glance-vX.Y.Z）；脚本只认 vX.Y.Z，这里剥掉
       - name: Validate tag, version numbers and changelog
-        run: node scripts/release.mjs check --tag "${GITHUB_REF_NAME}"
+        run: node scripts/release.mjs check --tag "${GITHUB_REF_NAME#dsh-glance-}"
 
   verify:
     needs: preflight
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/dsh-glance-ci.yml
 
   package-linux:
     needs: [preflight, verify]
@@ -44,6 +49,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/agents/dsh-plugins/dsh-glance -> target
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -58,8 +65,8 @@ jobs:
         with:
           name: package-linux
           path: |
-            dist/*.deb
-            dist/*.AppImage
+            apps/agents/dsh-plugins/dsh-glance/dist/*.deb
+            apps/agents/dsh-plugins/dsh-glance/dist/*.AppImage
           if-no-files-found: error
 
   package-rpm:
@@ -89,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package-rpm
-          path: dist/*.rpm
+          path: apps/agents/dsh-plugins/dsh-glance/dist/*.rpm
           if-no-files-found: error
 
   publish:
@@ -105,28 +112,31 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # 在仓库根操作：产物与源码包都以仓库根为基准，源码包只归档本项目子树
       - name: Assemble release assets and notes
+        working-directory: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${GITHUB_REF_NAME#dsh-glance-v}"
           mkdir -p release-assets
           mv dist/* release-assets/
           git archive \
             --format=tar.gz \
             --prefix="dsh-glance-${VERSION}/" \
             -o "release-assets/dsh-glance-${VERSION}.tar.gz" \
-            HEAD
+            HEAD:apps/agents/dsh-plugins/dsh-glance
           (cd release-assets && sha256sum * > SHA256SUMS)
-          node scripts/release.mjs notes "${GITHUB_REF_NAME}" > release-notes.md
+          node apps/agents/dsh-plugins/dsh-glance/scripts/release.mjs notes "${GITHUB_REF_NAME#dsh-glance-}" > release-notes.md
           ls -lh release-assets
 
       - name: Create GitHub Release
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          args=(--title "dsh-glance ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag)
+          VERSION="${GITHUB_REF_NAME#dsh-glance-v}"
+          args=(--title "dsh-glance v${VERSION}" --notes-file release-notes.md --verify-tag)
           if [[ "$VERSION" == *-* ]]; then
             args+=(--prerelease)
           fi

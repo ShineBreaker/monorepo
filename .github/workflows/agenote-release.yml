@@ -1,4 +1,4 @@
-name: Release
+name: agenote Release
 
 # monorepo（ADR 0005）：一个仓、四条分发渠道。tag 前缀即包名，
 # 一个提交可携带多个 tag，每个 tag 只触发自己那条链路，组件版本互不牵制。
@@ -44,6 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       component: ${{ steps.sel.outputs.component }}
+    defaults:
+      run:
+        working-directory: apps/agents/agenote
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ steps.sel.outputs.component }}
-          path: dist/${{ steps.sel.outputs.component }}/
+          path: apps/agents/agenote/dist/${{ steps.sel.outputs.component }}/
           retention-days: 7
 
   # ── 2. PyPI（仅 CLI）────────────────────────────────────────
@@ -101,7 +104,7 @@ jobs:
           path: dist
 
       # 需在 PyPI 后台一次性配置 trusted publisher：
-      #   项目 pypi 下的 agenote + 仓 ShineBreaker/agenote + workflow release.yml
+      #   项目 pypi 下的 agenote + 仓 ShineBreaker/monorepo + workflow agenote-release.yml
       # 未配置时本 job 失败；此时改用 PYPI_API_TOKEN secret 亦可（见 README）。
       # 本 action 把整个目录交给 twine check / attestations.py / twine upload
       # （脚本里写的是 "${PACKAGES_DIR}"/*），目录里任何非发行包文件都会
@@ -161,7 +164,7 @@ jobs:
       # 上还没有包页，配置不了 trusted publisher（OIDC）。令牌须勾选
       # 「Bypass 2FA」，否则推送 403（Two-factor authentication … required）。
       # 首版发布后到包页 Settings → Trusted publishing 配上 GitHub Actions
-      # （Organization or user / Repository / Workflow filename = release.yml），
+      # （Organization or user / Repository / Workflow filename = agenote-release.yml），
       # 再去掉下面的 env（否则 npm 会优先用令牌、静默绕过 OIDC），最后删 secret。
       - run: cd pkg && npm publish --provenance --access public
         env:

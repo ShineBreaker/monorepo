@@ -1,12 +1,22 @@
-name: CI
+name: guix-center CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - apps/linux/guix-center/**
+      - .github/workflows/guix-center-ci.yml
   pull_request:
+    paths:
+      - apps/linux/guix-center/**
+      - .github/workflows/guix-center-ci.yml
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/linux/guix-center
 
 jobs:
   go:
@@ -17,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: apps/linux/guix-center/go.mod
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet

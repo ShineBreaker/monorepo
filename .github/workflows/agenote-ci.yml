@@ -1,15 +1,25 @@
-name: CI
+name: agenote CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - apps/agents/agenote/**
+      - .github/workflows/agenote-ci.yml
   pull_request:
+    paths:
+      - apps/agents/agenote/**
+      - .github/workflows/agenote-ci.yml
 
 # monorepo（ADR 0005）：7 个包、4 种语言。此前只有 CLI 的 pytest，
 # 其余包零 CI 覆盖——hermes 甚至连 git 边界都没有过。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/agents/agenote
 
 jobs:
   cli:
@@ -21,7 +31,7 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
     defaults:
       run:
-        working-directory: packages/agenote
+        working-directory: apps/agents/agenote/packages/agenote
     steps:
       - uses: actions/checkout@v7
 
@@ -119,11 +129,11 @@ jobs:
       # selftest 依赖 .venv 里的 agenote（context 子命令）spawn 真 CLI，
       # zcode/hermes 实装直接取本仓 packages/ 下的包。
       - name: 安装 CLI（selftest 需要 spawn 真 agenote）
-        working-directory: packages/agenote
+        working-directory: apps/agents/agenote/packages/agenote
         run: uv sync
 
       - name: bash injectors/selftest.sh
-        working-directory: packages/agenote
+        working-directory: apps/agents/agenote/packages/agenote
         run: bash injectors/selftest.sh
 
   packages:
@@ -150,5 +160,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: dist/
+          path: apps/agents/agenote/dist/
           retention-days: 3

@@ -1,18 +1,22 @@
-name: Release
+name: pi-ui Release
 
 on:
   push:
     tags:
-      - "v*"
+      - "pi-ui-v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to publish, e.g. v0.4.0"
+        description: "Existing tag to publish, e.g. pi-ui-v0.4.0"
         required: true
         type: string
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: apps/agents/pi-ui
 
 jobs:
   release:
@@ -44,14 +48,14 @@ jobs:
       - name: Check tag matches package.json
         run: |
           declared="$(node -p 'require("./package.json").version')"
-          if [ "${TAG#v}" != "$declared" ]; then
+          if [ "${TAG#pi-ui-v}" != "$declared" ]; then
             echo "Tag $TAG does not match package.json version $declared" >&2
             exit 1
           fi
 
       - name: Extract release notes
         run: |
-          version="${TAG#v}"
+          version="${TAG#pi-ui-v}"
           awk -v ver="$version" 'BEGIN { gsub(/\./, "\\.", ver) }
             $0 ~ "^## \\[" ver "\\]" { capture = 1; next }
             capture && /^## \[/ { exit }
@@ -61,7 +65,8 @@ jobs:
             echo "CHANGELOG.md has no section for $version" >&2
             exit 1
           fi
-          previous="$(git tag --sort=-v:refname | grep -A1 -x "$TAG" | tail -n1)"
+          # 只在本项目的 tag 里找上一个版本（仓库里还有其他项目的 tag）
+          previous="$(git tag --list 'pi-ui-v*' --sort=-v:refname | grep -A1 -x "$TAG" | tail -n1)"
           if [ -n "$previous" ] && [ "$previous" != "$TAG" ]; then
             {
               printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
@@ -75,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes-file notes.md --latest
+            gh release edit "$TAG" --title "${TAG#pi-ui-}" --notes-file notes.md --latest
           else
-            gh release create "$TAG" --title "$TAG" --notes-file notes.md --latest --verify-tag
+            gh release create "$TAG" --title "${TAG#pi-ui-}" --notes-file notes.md --latest --verify-tag
           fi

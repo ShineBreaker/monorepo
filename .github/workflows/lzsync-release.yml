@@ -1,4 +1,4 @@
-# release.yml — 推送 v* 标签即三平台构建并自动发布 GitHub Release。
+# lzsync-release.yml — 推送 lzsync-v* 标签即三平台构建并自动发布 GitHub Release。
 #
 # 流水线：
 #   version-check  校验标签与 mygo.json version 一致（tag 触发时）
@@ -19,15 +19,19 @@
 # 需过 SmartScreen / Gatekeeper（右键打开）。配证书后可在 mygo.json
 # 的 windows.certificate / macos.signingIdentity + notarize 接通。
 
-name: Release
+name: LZSync Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["lzsync-v*"]
   workflow_dispatch: # 手动触发只构建产物，不发 Release（release job 有 if 守卫）
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: games/osu/LZSync
 
 env:
   REALM_VERSION: "20.1.1"
@@ -39,14 +43,12 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          lfs: true
       - id: v
         run: |
           version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.ref_type }}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-            echo "::error::标签 $GITHUB_REF_NAME 与 mygo.json version=$version 不一致——发版前两处同步修改"
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${GITHUB_REF_NAME#lzsync-v}" != "$version" ]; then
+            echo "::error::标签 $GITHUB_REF_NAME 与 mygo.json version=$version 不一致——发版前两处同步修改（tag 形如 lzsync-v<version>）"
             exit 1
           fi
 
@@ -55,19 +57,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          lfs: true
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: games/osu/LZSync/go.mod
           cache: true
       - name: realm-core 编译链
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: build/native
-          key: librealm-${{ env.REALM_VERSION }}-linux-amd64-${{ hashFiles('scripts/build-librealm.sh') }}
+          path: games/osu/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-linux-amd64-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 librealm-ffi.so 并装入 resources/linux-amd64/
         run: bash scripts/build-librealm.sh linux-amd64
       - name: 门禁（vet + 全量测试；realmc 测试需要上面的 .so）
@@ -80,11 +80,11 @@ jobs:
         with:
           name: release-linux
           path: |
-            build/linux-amd64/*.deb
-            build/linux-amd64/*.rpm
-            build/linux-amd64/*.AppImage
-            build/linux-amd64/*.tar.gz
-            build/linux-amd64/install.sh
+            games/osu/LZSync/build/linux-amd64/*.deb
+            games/osu/LZSync/build/linux-amd64/*.rpm
+            games/osu/LZSync/build/linux-amd64/*.AppImage
+            games/osu/LZSync/build/linux-amd64/*.tar.gz
+            games/osu/LZSync/build/linux-amd64/install.sh
           if-no-files-found: error
 
   windows:
@@ -93,19 +93,18 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: games/osu/LZSync
     steps:
       - uses: actions/checkout@v5
-        with:
-          lfs: true
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: games/osu/LZSync/go.mod
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: build/native
-          key: librealm-${{ env.REALM_VERSION }}-windows-x64-${{ hashFiles('scripts/build-librealm.sh') }}
+          path: games/osu/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-windows-x64-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 realm-ffi.dll（MSVC）并装入 resources/windows-amd64/
         run: bash scripts/build-librealm.sh windows-x64
       - name: 随附 VC++ 运行库（realm-ffi.dll 为 /MD 动态链接）
@@ -131,8 +130,8 @@ jobs:
         with:
           name: release-windows
           path: |
-            build/windows-amd64/*.exe
-            build/windows-amd64/*.zip
+            games/osu/LZSync/build/windows-amd64/*.exe
+            games/osu/LZSync/build/windows-amd64/*.zip
           if-no-files-found: error
 
   macos:
@@ -140,17 +139,15 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          lfs: true
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version-file: games/osu/LZSync/go.mod
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: build/native
-          key: librealm-${{ env.REALM_VERSION }}-macos-universal-${{ hashFiles('scripts/build-librealm.sh') }}
+          path: games/osu/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-macos-universal-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 librealm-ffi.dylib（universal）并装入 resources/darwin/
         run: |
           command -v cmake >/dev/null || brew install cmake
@@ -162,7 +159,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: build/darwin-universal/*.dmg
+          path: games/osu/LZSync/build/darwin-universal/*.dmg
           if-no-files-found: error
 
   release:
@@ -173,15 +170,15 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v5
-        with:
-          lfs: true
       - name: 汇总产物
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
+      # 产物汇总在仓库根的 dist/，这两步都以仓库根为基准
       - name: 从 CHANGELOG.md 摘取本版本发布说明
+        working-directory: ${{ github.workspace }}
         run: |
           v="${{ needs.version-check.outputs.version }}"
           awk -v ver="$v" '
@@ -191,15 +188,16 @@ jobs:
               split(line, f, /[ \t]/); if (f[1] == ver) in_sec=1; next
             }
             in_sec { print }
-          ' CHANGELOG.md > release-notes.md
+          ' games/osu/LZSync/CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then
-            echo "::error::CHANGELOG.md 缺少 ## [$v] 或 ## $v 小节"
+            echo "::error::games/osu/LZSync/CHANGELOG.md 缺少 ## [$v] 或 ## $v 小节"
             exit 1
           fi
           cat release-notes.md
       - name: 创建 GitHub Release
+        working-directory: ${{ github.workspace }}
         run: |
           gh release create "${{ github.ref_name }}" \
-            --title "LZSync ${{ github.ref_name }}" \
+            --title "LZSync v${{ needs.version-check.outputs.version }}" \
             --notes-file release-notes.md \
             dist/*

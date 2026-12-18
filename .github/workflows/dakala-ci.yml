@@ -1,12 +1,22 @@
-name: CI
+name: dakala CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - apps/android/dakala/**
+      - .github/workflows/dakala-ci.yml
   pull_request:
+    paths:
+      - apps/android/dakala/**
+      - .github/workflows/dakala-ci.yml
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: apps/android/dakala
 
 jobs:
   build:
@@ -22,6 +32,8 @@ jobs:
       # ubuntu-latest 自带 Android SDK（license 已收）；
       # 缺失的平台包由 AGP 经 sdkmanager 自动下载
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          build-root-directory: apps/android/dakala
 
       # 门禁与 AGENTS.md 一致；仓库配置了 configuration-cache，
       # 因历史兼容问题统一关闭
@@ -32,5 +44,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: dakala-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: apps/android/dakala/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
