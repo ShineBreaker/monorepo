@@ -14,20 +14,9 @@
     .github/      CI 与发布 workflow
     modules/      开发期 Guix 包定义
 
-## 项目导航
+## 项目
 
-| 项目 | 路径 | 技术栈 | 根级门禁 |
-| --- | --- | --- | --- |
-| agenote | apps/agents/agenote | Python、Emacs Lisp、TypeScript | just agenote-ci |
-| dsh-glance | apps/agents/dsh-glance | Rust、GTK4、WebKitGTK | just dsh-glance-ci |
-| pi-ui | apps/agents/pi-ui | TypeScript、Bun | just pi-ui-ci |
-| crossinbox | apps/android/crossinbox | Kotlin、Android | just crossinbox-ci |
-| dakala | apps/android/dakala | Kotlin、Compose | just dakala-ci |
-| termux-float-modern | apps/android/termux-float-modern | Java、Android | just termux-float-modern-ci |
-| LZSync | apps/games/LZSync | Go、MyGo、Realm | just lzsync-ci |
-| termania | apps/games/termania | Rust、ratatui、cpal | just termania-ci |
-| guix-center | apps/linux/guix-center | Go、MyGo、GTK4 | just guix-center-ci |
-| nosd | apps/linux/nosd | QML、Rust、Python | just nosd-ci |
+apps/agents/、apps/android/、apps/games/ 与 apps/linux/ 分别按领域分组。使用 just projects 查看项目名与路径，tooling/project-matrix.toml 是机器可读登记表。
 
 ## 根级命令
 

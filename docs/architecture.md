@@ -29,8 +29,7 @@ apps/ 按 agents、android、games、linux 分组。应用之间默认没有运�
 | 项目路径、技术栈、根级门禁 | tooling/project-matrix.toml |
 | 根级任务契约与委派 | justfile、tooling/monorepo-task.sh |
 | 文档链接和矩阵路径校验 | tooling/check-docs.py |
-| UI 令牌 | apps/linux/nosd/spec/tokens.toml |
-| agenote 注入协议 | apps/agents/agenote/spec/ |
+| 项目内语义源 | 各项目自己的 AGENTS.md、spec/ 与 ADR |
 
 ## 命名与新增项目
 
