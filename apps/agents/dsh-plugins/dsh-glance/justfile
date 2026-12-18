@@ -2,7 +2,7 @@ set shell := ["bash", "-cu"]
 
 guix_environment := env_var_or_default("GUIX_ENVIRONMENT", "")
 # 只在人机都有 Guix 时自动包一层 shell；普通发行版、CI 与容器里直接使用系统工具链。
-guix_bin := if guix_environment == "" { if env_var_or_default("DSH_GLANCE_NO_GUIX", "0") != "1" { shell("sh", "-c", "command -v guix || true") } else { "" } } else { "" }
+guix_bin := if guix_environment == "" { if env_var_or_default("DSH_GLANCE_NO_GUIX", "0") != "1" { shell("command -v guix || true") } else { "" } } else { "" }
 guix := if guix_environment == "" { if guix_bin != "" { "guix shell -m manifest.scm --" } else { "" } } else { "" }
 cargo_cmd := "sh -c 'RUSTC=\"$(command -v rustc)\" RUSTDOC=\"$(command -v rustdoc)\" cargo \"$@\"' --"
 debug_flags := env_var_or_default("DSH_GLANCE_DEBUG", "1")
