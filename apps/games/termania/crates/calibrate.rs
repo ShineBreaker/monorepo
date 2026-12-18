@@ -169,10 +169,10 @@ pub fn run_calibrate(bpm: f64, full_redraw: bool) -> Result<()> {
                             crossterm::event::KeyCode::Char('q')
                             | crossterm::event::KeyCode::Esc => quit = true,
                             crossterm::event::KeyCode::Enter => apply = true,
-                            crossterm::event::KeyCode::Char(c) if c.is_ascii_alphanumeric() => {
-                                if !cal.done() {
-                                    cal.record(Instant::now());
-                                }
+                            crossterm::event::KeyCode::Char(c)
+                                if c.is_ascii_alphanumeric() && !cal.done() =>
+                            {
+                                cal.record(Instant::now());
                             }
                             _ => {}
                         }
