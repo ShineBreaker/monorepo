@@ -4,6 +4,17 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本管理遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.8] - 2026-12-19
+
+源码并入 `ShineBreaker/monorepo` 后的首个版本，命令行行为与 0.2.7 相同。
+
+---
+
+### Changed
+
+- **迁入 monorepo**：CLI 的源码改在 `ShineBreaker/monorepo` 的 `apps/agents/agenote/packages/agenote` 下维护，发版 tag 仍为 `agenote-v*`。GitHub Release 另附 `agenote-<版本>-src.tar.gz`（保留 monorepo 内的目录布局），供 Linux 发行版打包使用。
+- **插件市场清单提升到仓库根**：Claude Code 只认仓库根的市场清单，现为 monorepo 根的 `.claude-plugin/marketplace.json`；下载与安装指引随之改指 monorepo。
+
 ## [0.2.7] - 2026-12-03
 
 `agenote setup` 在宿主内部运行时（例如在 Cindy / omp 的子会话里）不再把插件装进一份会话结束就消失的配置，而是明确告诉你该去普通终端重跑。
