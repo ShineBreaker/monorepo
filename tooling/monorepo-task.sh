@@ -31,6 +31,7 @@ case "$project:$task" in
   dsh-glance:ci)
     just code-verify
     just test-plugin
+    node scripts/release.mjs check
     ;;
   pi-ui:ci)
     bun install --frozen-lockfile
