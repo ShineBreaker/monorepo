@@ -19,7 +19,8 @@
 # package lists ship; set it yourself to try another theme.
 
 NOSD_PKGENV_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-NOSD_NIX_FLAKE="${NOSD_NIX_FLAKE:-$(cd "$NOSD_PKGENV_REPO/../../../nosd-pkgs" && pwd)}"
+# nosd-pkgs 是独立仓库，不在本仓库内；nix 后端要用 NOSD_NIX_FLAKE 指向它的检出。
+NOSD_NIX_FLAKE="${NOSD_NIX_FLAKE:-}"
 
 nosd_pkg_backend() {
   case "${NOSD_PKG_BACKEND:-auto}" in

@@ -3,7 +3,8 @@
 nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单一 UI 契约
 （`spec/tokens.toml` + `tools/check-tokens.py`）保证各端界面一致。
 布局与独立发版决策见 [`docs/adr/0001`](docs/adr/0001-monorepo.md)；
-跨仓分发（Guix channel / Nix flake）在隔壁 `nosd-pkgs` 仓，不在本仓。
+开发期 Guix 包定义在仓库根的 `modules/monorepo/packages/`（`just build` 用它构建
+当前检出）；固定版本的 Guix 定义与 Nix flake 在独立的 `nosd-pkgs` 仓。
 
 ## 1. 组件地图
 
@@ -52,5 +53,6 @@ nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单�
    单提交多目录，但提交正文写清牵连面。
 3. Conventional Commits；GPG 签名，签名失败先说明再降级；默认只提交
    不推送、不改写历史。
-4. 分发相关改动去 `nosd-pkgs`；本仓唯一的 Guix 文件是
-   `packages/nosdshell/guix.scm`（开发回环入口，import nosd-pkgs 的包定义）。
+4. 分发相关改动去 `nosd-pkgs`；本仓的 Guix 包定义只有仓库根
+   `modules/monorepo/packages/` 下的开发期定义（`nosd.scm`、`nosd/themes.scm`、
+   `nosd/rust-crates.scm`），`just build` 走这里。

@@ -43,6 +43,11 @@ tools:
     cargo build --release --manifest-path tools/nosd-theme/Cargo.toml
     cargo build --release --manifest-path tools/nosd-blur/Cargo.toml
 
+# 开发期 Guix 包定义在仓库根的 modules/（monorepo channel）；guix 的 -L 必须是绝对路径。
+# 按模块精确引用：别的 channel 里有同名的固定版本包，只写包名会有歧义。
+modules := shell("git rev-parse --show-toplevel") + "/modules"
+pkg := "(@@ (monorepo packages nosd) nosdshell)"
+
 # ---- run ---------------------------------------------------------------------
 
 # guix-build the working tree package, print the store path.
@@ -54,9 +59,9 @@ build:
     set -euo pipefail
     channel_lock="${GUIX_CHANNEL_LOCK:-$HOME/.config/guix/trusted-channels.scm}"
     if [ -f "$channel_lock" ]; then
-      guix time-machine -C "$channel_lock" -- build -f guix.scm
+      guix time-machine -C "$channel_lock" -- build -L "{{modules}}" -e "{{pkg}}"
     else
-      guix build -f guix.scm
+      guix build -L "{{modules}}" -e "{{pkg}}"
     fi
 
 #   Stops the shepherd `nosdshell` service and any previous manual instance,
@@ -76,9 +81,9 @@ run:
     set -euo pipefail
     channel_lock="${GUIX_CHANNEL_LOCK:-$HOME/.config/guix/trusted-channels.scm}"
     if [ -f "$channel_lock" ]; then
-      store=$(guix time-machine -C "$channel_lock" -- build -f guix.scm | tail -n1)
+      store=$(guix time-machine -C "$channel_lock" -- build -L "{{modules}}" -e "{{pkg}}" | tail -n1)
     else
-      store=$(guix build -f guix.scm | tail -n1)
+      store=$(guix build -L "{{modules}}" -e "{{pkg}}" | tail -n1)
     fi
     echo "built: $store"
     herd stop nosdshell 2>/dev/null || true

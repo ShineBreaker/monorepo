@@ -105,9 +105,8 @@ Wayland 平铺与滚动合成器（Niri、Hyprland、Sway 等）轻快高效，�
 
 然后 `guix pull` 并安装：`guix install nosdshell`。
 
-开发态构建（打包当前工作区而非远端提交）：在本目录跑
-`guix build -L ../../../nosd-pkgs/guix -f guix.scm`（nosd-pkgs 已加进
-channels 时可省 `-L`）。
+开发态构建（打包当前工作区而非远端提交）：在本目录跑 `just build`；
+等价于在仓库根跑 `guix build -L "$PWD/modules" -e "(@@ (monorepo packages nosd) nosdshell)"`。
 
 #### Nix / NixOS
 
