@@ -5,7 +5,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 matrix="$root/tooling/project-matrix.toml"
 
 if [[ ${1:-} == list ]]; then
-  awk -F '"' '/^name = / { name = $2 } /^path = / { print name "\t" $2 }' "$matrix"
+  printf '项目\t路径\t技术栈\n'
+  awk -F '"' '/^name = / { name = $2 } /^path = / { path = $2 } /^kind = / { print name "\t" path "\t" $2 }' "$matrix"
   exit 0
 fi
 
