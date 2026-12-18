@@ -143,7 +143,9 @@ jobs:
           COMPONENT: ${{ needs.build.outputs.component }}
         run: .github/scripts/source-archive.sh "$TAG" "apps/linux/nosd/packages/$COMPONENT"
 
+      # artifact 与源码包都落在工作区根；不覆盖的话会沿用顶层的项目目录，找不到 dist/
       - name: 创建 / 更新 GitHub Release
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
