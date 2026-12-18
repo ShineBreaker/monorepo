@@ -25,8 +25,8 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 | 事实 | 唯一来源 |
 | --- | --- |
-| 项目名、路径、类别与根级门禁 | tooling/project-matrix.toml |
-| 根级任务契约与委派 | justfile、tooling/monorepo-task.sh |
+| 项目名、路径、类别、局部 Justfile 与根级门禁 | tooling/project-matrix.toml |
+| 根级任务契约、局部配方透传与 CI 委派 | justfile、tooling/monorepo-task.sh |
 | 文档路径、标题锚点和矩阵校验 | tooling/check-docs.py |
 | 项目内语义源 | 各项目自己的 AGENTS.md、spec/ 与 ADR |
 

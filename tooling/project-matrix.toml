@@ -9,6 +9,7 @@ ci_recipe = "agenote-ci"
 [[project]]
 name = "dsh-glance"
 path = "apps/agents/dsh-glance"
+taskfile = "apps/agents/dsh-glance/justfile"
 kind = "rust"
 ci_recipe = "dsh-glance-ci"
 
@@ -39,23 +40,27 @@ ci_recipe = "termux-float-modern-ci"
 [[project]]
 name = "lzsync"
 path = "apps/games/LZSync"
+taskfile = "apps/games/LZSync/justfile"
 kind = "go"
 ci_recipe = "lzsync-ci"
 
 [[project]]
 name = "termania"
 path = "apps/games/termania"
+taskfile = "apps/games/termania/justfile"
 kind = "rust"
 ci_recipe = "termania-ci"
 
 [[project]]
 name = "guix-center"
 path = "apps/linux/guix-center"
+taskfile = "apps/linux/guix-center/justfile"
 kind = "go"
 ci_recipe = "guix-center-ci"
 
 [[project]]
 name = "nosd"
 path = "apps/linux/nosd"
+taskfile = "apps/linux/nosd/packages/nosdshell/justfile"
 kind = "qml"
 ci_recipe = "nosd-ci"

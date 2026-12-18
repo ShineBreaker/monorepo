@@ -12,17 +12,18 @@
 - `.github/` — CI、发布 workflow 与复用 Action
 - `modules/` — 开发期 Guix 包定义
 
-使用 `just projects` 查看项目名、路径与类别；`tooling/project-matrix.toml` 是机器可读登记表。
+使用 `just projects` 查看项目路径、类别与局部 Justfile；`tooling/project-matrix.toml` 是机器可读登记表。
 
 ## 根级命令
 
     just --list       # 查看统一任务契约
     just projects     # 查看项目矩阵
+    just project-task lzsync gates # 通过根入口调用已登记的项目配方
     just check        # 文档、路径与共享元数据检查
     just <project>-ci # 运行单个项目门禁
     just all-ci       # 按序运行全项目门禁
 
-各项目的完整命令、运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
+`just project-task <项目> <配方> [参数…]` 通过矩阵登记的局部 Justfile 调用项目配方；其他项目的根级门禁统一使用 `just <项目>-ci`。运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
 
 ## 交付与发布
 

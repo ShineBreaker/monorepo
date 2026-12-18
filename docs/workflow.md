@@ -15,7 +15,7 @@
 
 ## CI 契约
 
-根 justfile 是本地统一入口，tooling/project-matrix.toml 是项目登记的 SSOT。CI 应调用根级任务或同一委派脚本，项目特有的系统依赖和发布步骤保留在对应 workflow。
+根 justfile 是本地统一入口，tooling/project-matrix.toml 是项目登记的 SSOT。登记有局部 Justfile 的项目通过 `just project-task <项目> <配方> [参数…]` 运行项目配方；全部十个项目统一提供 `just <项目>-ci` 门禁。CI 应调用根级任务或同一委派脚本，项目特有的系统依赖和发布步骤保留在对应 workflow。多 job 项目按 job 暴露根级 `*-ci` 子任务，整项 `*-ci` 任务顺序聚合这些门禁，避免本地聚合入口与 CI 覆盖不一致。
 
 所有 workflow 顶层设置 GIT_DEFAULT_HASH: sha256。路径过滤至少包含项目目录和 workflow 自身。uses 参数中的仓库路径始终使用仓库根相对路径，不能依赖 defaults.run.working-directory。
 

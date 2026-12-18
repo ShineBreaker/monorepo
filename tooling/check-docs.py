@@ -140,12 +140,15 @@ def main() -> int:
         names = matrix_values("name")
         recipes = matrix_values("ci_recipe")
         paths = matrix_values("path")
+        taskfiles = matrix_values("taskfile")
         if len(names) != 10:
             errors.append(f"项目矩阵登记数应为 10，实际为 {len(names)}")
         if not names or len(set(names)) != len(names):
             errors.append("项目矩阵名称缺失或重复")
         if len(set(paths)) != len(paths):
             errors.append("项目矩阵路径重复")
+        if len(set(taskfiles)) != len(taskfiles):
+            errors.append("项目矩阵 Justfile 路径重复")
         if len(set(recipes)) != len(recipes):
             errors.append("项目矩阵门禁任务重复")
         justfile = (ROOT / "justfile").read_text(encoding="utf-8")
@@ -156,6 +159,11 @@ def main() -> int:
             f"项目路径不存在：{path.relative_to(ROOT)}"
             for path in matrix_paths()
             if not path.is_dir()
+        )
+        errors.extend(
+            f"项目 Justfile 不存在：{path.relative_to(ROOT)}"
+            for path in (ROOT / name for name in taskfiles)
+            if not path.is_file()
         )
     errors.extend(check_links())
     if errors:

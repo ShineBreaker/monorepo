@@ -28,7 +28,8 @@
 
     just --list
     just projects
+just project-task lzsync gates  # 根级委派至项目自己的 justfile
     just check
 just all-ci  # 全项目门禁，耗时较长时按需运行
 
-重量级项目门禁使用对应的 just <project>-ci。根级任务只负责委派，项目自己的 justfile 仍是实现细节的权威入口。
+项目局部 Just 配方经 just project-task <project> <recipe> [args] 委派；完整门禁使用 just <project>-ci。项目自己的 justfile 仍是实现细节的权威入口。
