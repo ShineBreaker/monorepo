@@ -51,7 +51,7 @@ case "$project:$task" in
     just gates
     ;;
   termania:ci)
-    just gate
+    just ci
     ;;
   guix-center:ci)
     go build ./...

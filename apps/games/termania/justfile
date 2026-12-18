@@ -57,6 +57,10 @@ fmt-fix:
 gate: build clippy test
     @echo "== 质量门禁全部通过 =="
 
+# CI 使用 runner 的 Rust 工具链；本地仍通过 Guix manifest 保持环境封装。
+ci:
+    if [ "${CI:-}" = "true" ]; then cargo build && cargo clippy --all-targets -- -D warnings && cargo test; else just gate; fi
+
 # ---------- 运行 ----------
 
 # 运行程序。注意：本 just 的 splat 参数展开不保留参数边界，
