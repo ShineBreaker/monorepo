@@ -1,0 +1,757 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="450" height="1e3" version="1">
+  <defs id="defs24">
+    <linearGradient id="linearGradient4465">
+      <stop stop-opacity=".5098" offset="0" id="stop3" />
+      <stop stop-opacity="0" offset="1" id="stop5" />
+    </linearGradient>
+    <linearGradient xlink:href="#color-primary" id="linearGradient3224" x1="18" y1="215" x2="38" y2="215" gradientUnits="userSpaceOnUse" gradientTransform="translate(0,83)" />
+    <linearGradient id="color-primary">
+      <stop stop-color="{{colors.primary.default.hex}}" offset="1" id="stop22" />
+    </linearGradient>
+    <linearGradient xlink:href="#color-primary" id="linearGradient3212" x1="18" y1="241" x2="38" y2="241" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,57)" />
+    <linearGradient xlink:href="#color-primary" id="linearGradient3200" x1="46" y1="241" x2="66" y2="241" gradientUnits="userSpaceOnUse" gradientTransform="translate(-28,169)" />
+    <linearGradient xlink:href="#color-primary" id="linearGradient3228" x1="18" y1="215" x2="38" y2="215" gradientUnits="userSpaceOnUse" gradientTransform="translate(0,55)" />
+    <linearGradient xlink:href="#color-primary" id="linearGradient3216" x1="18" y1="241" x2="38" y2="241" gradientUnits="userSpaceOnUse" gradientTransform="translate(28,29)" />
+    <linearGradient xlink:href="#color-primary" id="linearGradient3204" x1="46" y1="241" x2="66" y2="241" gradientUnits="userSpaceOnUse" gradientTransform="translate(-28,141)" />
+    <linearGradient xlink:href="#linearGradient4465" id="linearGradient64530" x1="-283.004" y1="282.0719" x2="-283.004" y2="298.01929" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.99991997,0,0,1.0036359,-0.02456796,-1.0611688)" />
+    <radialGradient xlink:href="#linearGradient4465" id="radialGradient64504" cx="31" cy="480" fx="31" fy="480" r="8" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0,-2,2,0,-929,542)" />
+    <linearGradient id="linearGradient4646-3" x1="82.193504" x2="82.193504" y1="-970.92798" y2="-952.35626" gradientTransform="matrix(0.71429,0,0,0.69999,52.42,-206.08004)" gradientUnits="userSpaceOnUse" xlink:href="#linearGradient4465" />
+    <radialGradient id="radialGradient4192-5" cx="8.3340855" cy="54.288544" r="9" gradientTransform="matrix(-1.4444439,-9.0112584e-8,-3.8579298e-8,1.4444446,289.03812,497.58321)" gradientUnits="userSpaceOnUse" xlink:href="#linearGradient4465" fx="8.3340855" fy="54.288544" />
+  </defs>
+  <g id="dial-notches" transform="translate(-76.5 75.741)" fill="{{colors.on_surface.default.hex}}">
+    <rect x="202.5" y="667.5" width="45" height="45" opacity="0" id="rect26" />
+    <g fill="{{colors.on_surface_variant.default.hex}}" id="g32">
+      <path d="m214.62 670-1.75 1 2.25 3.9063 1.75-1zm20.75 0-2.25 3.9063 1.75 1 2.25-3.9063zm-32.875 19v2h4.5v-2zm40.5 0v2h4.5v-2zm-27.875 16.094-2.25 3.9062 1.75 1 2.25-3.9062zm19.75 0-1.75 1 2.25 3.9062 1.75-1z" id="path28" />
+      <path d="m222.91 667.59-0.5 0.0625 0.3125 2.9688 0.5-0.0312-0.3125-3zm4.1875 0-0.3125 3 0.5 0.0312 0.3125-2.9688-0.5-0.0625zm-8.8125 0.9375-0.4688 0.1562 0.9375 2.8438 0.4688-0.1562zm13.438 0-0.9375 2.8438 0.4688 0.1562 0.9375-2.8438zm-21.594 4.5938-0.375 0.3125 2.0312 2.25 0.3438-0.3438-2-2.2188zm29.75 0-2 2.2188 0.3438 0.3438 2.0312-2.25-0.375-0.3125zm-32.938 3.4375-0.2812 0.4062 2.4062 1.7812 0.3125-0.4062zm36.125 0-2.4375 1.7812 0.3125 0.4062 2.4062-1.7812zm-38.5 4.0625-0.2188 0.4375 2.75 1.25 0.1875-0.4688-2.7188-1.2188zm40.875 0-2.7188 1.2188 0.1875 0.4688 2.75-1.25-0.2188-0.4375zm-42.406 4.4375-0.0937 0.5 2.9375 0.625 0.0937-0.5zm43.938 0-2.9375 0.625 0.0937 0.5 2.9375-0.625zm-41.094 8.75-2.9375 0.625 0.0937 0.5 2.9375-0.625zm38.25 0-0.0937 0.5 2.9375 0.625 0.0937-0.5zm-37.031 3.875-2.75 1.25 0.2188 0.4375 2.7188-1.2188-0.1875-0.4688zm35.812 0-0.1875 0.4688 2.7188 1.2188 0.2188-0.4375-2.75-1.25zm-33.844 3.5625-2.4062 1.7812 0.2812 0.4062 2.4375-1.7812zm31.875 0-0.3125 0.4062 2.4375 1.7812 0.2812-0.4062zm-29.156 3.0625-2.0312 2.25 0.375 0.3125 2-2.2188-0.3438-0.3438zm26.438 0-0.3438 0.3438 2 2.2188 0.375-0.3125-2.0312-2.25z" id="path30" />
+    </g>
+  </g>
+  <circle id="dial-handle" cx="98" cy="783.99" r="5" style="fill:{{colors.primary.default.hex}};fill-opacity:1" />
+  <g id="splitter-grip-normal" transform="matrix(1.1429 0 0 1 -38.286 -279.01)" opacity=".001">
+    <rect x="275" y="1039" width="7" height="32" opacity="0" id="rect44" />
+    <rect x="277.63" y="1039" width="1.75" height="32" id="rect46" />
+  </g>
+  <rect id="grip-focused" x="336" y="822.26" width="10" height="10" opacity="0" />
+  <rect id="grip-pressed" x="351" y="822.26" width="10" height="10" opacity="0" />
+  <rect id="grip-normal" x="323" y="822.26" width="10" height="10" opacity="0" />
+  <rect id="expand-lineedit-normal" x="256" y="20.923" width="10" height="10" opacity=".15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <g id="splitter-grip-focused" transform="matrix(1.1429 0 0 1 -10.286 -279.01)" opacity=".001">
+    <rect x="275" y="1039" width="7" height="32" opacity="0" id="rect66" />
+    <rect x="277.63" y="1039" width="1.75" height="32" id="rect68" />
+  </g>
+  <use id="splitter-grip-pressed" transform="translate(30)" width="100%" height="100%" opacity=".001" xlink:href="#splitter-grip-focused" />
+  <g id="mdi-close-normal" transform="translate(-37 -83.03)">
+    <rect x="54" y="428.03" width="16" height="16" opacity=".001" id="rect73" />
+    <path d="m65.002 432.02a1 1 0 0 0-0.70703 0.29297l-2.293 2.293-2.2832-2.2832a1 1 0 0 0-0.01-0.01 1 1 0 0 0-0.70117-0.28906l-0.01 0.0137a1 1 0 0 0-1 1 1 1 0 0 0 0.29297 0.70703l2.293 2.293-2.293 2.293a1 1 0 0 0-0.28906 0.69922 1 1 0 0 0 1 1 1 1 0 0 0 0.70703-0.29297l2.293-2.293 2.2832 2.2832a1 1 0 0 0 0.7168 0.30274 1 1 0 0 0 1-1 1 1 0 0 0-0.29297-0.70703l-2.3008-2.2988 2.2832-2.2832a1 1 0 0 0 0.31055-0.72071 1 1 0 0 0-1-1z" id="path75" style="fill:{{colors.on_surface.default.hex}};opacity:0.75" />
+  </g>
+  <g id="mdi-minimize-normal" transform="translate(-37 -83.03)">
+    <rect x="72" y="428.03" width="16" height="16" opacity=".001" id="rect78" />
+    <rect x="76" y="435.03" width="8" height="2" rx="1" ry="1" id="rect80" style="fill:{{colors.on_surface.default.hex}};opacity:0.75" />
+  </g>
+  <g id="mdi-maximize-normal" transform="translate(-37 -83.03)">
+    <rect x="90" y="428.03" width="16" height="16" opacity=".001" id="rect83" />
+    <path d="m98 432.03c-0.554 0-1 0.446-1 1v2h-2c-0.554 0-1 0.446-1 1s0.446 1 1 1h2v2c0 0.554 0.446 1 1 1s1-0.446 1-1v-2h2c0.554 0 1-0.446 1-1s-0.446-1-1-1h-2v-2c0-0.554-0.446-1-1-1z" id="path85" style="fill:{{colors.on_surface.default.hex}};opacity:0.75" />
+  </g>
+  <g id="mdi-restore-normal" transform="translate(-37 -83.03)">
+    <rect x="108" y="428.03" width="16" height="16" opacity=".001" id="rect88" />
+    <path d="m116 432.03a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4zm0 2a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2z" id="path90" style="fill:{{colors.on_surface.default.hex}};opacity:0.75" />
+  </g>
+  <g id="mdi-close-focused" transform="translate(-37 -66.03)">
+    <rect x="54" y="428.03" width="16" height="16" opacity="1" id="rect93" fill="{{colors.error.default.hex}}" fill-opacity="1" />
+    <path d="m65.002 432.02a1 1 0 0 0-0.70703 0.29297l-2.293 2.293-2.2832-2.2832a1 1 0 0 0-0.01-0.01 1 1 0 0 0-0.70117-0.28906l-0.01 0.0137a1 1 0 0 0-1 1 1 1 0 0 0 0.29297 0.70703l2.293 2.293-2.293 2.293a1 1 0 0 0-0.28906 0.69922 1 1 0 0 0 1 1 1 1 0 0 0 0.70703-0.29297l2.293-2.293 2.2832 2.2832a1 1 0 0 0 0.7168 0.30274 1 1 0 0 0 1-1 1 1 0 0 0-0.29297-0.70703l-2.3008-2.2988 2.2832-2.2832a1 1 0 0 0 0.31055-0.72071 1 1 0 0 0-1-1z" fill="{{colors.error.default.hex}}" id="path95" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-minimize-focused" transform="translate(-37 -66.03)">
+    <rect x="72" y="428.03" width="16" height="16" opacity="1" id="rect98" fill="{{colors.on_surface.default.hex}}" fill-opacity="1" />
+    <rect x="76" y="435.03" width="8" height="2" rx="1" ry="1" fill="{{colors.on_surface.default.hex}}" id="rect100" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-maximize-focused" transform="translate(-37 -66.03)">
+    <rect x="90" y="428.03" width="16" height="16" opacity="1" id="rect103" fill="{{colors.on_surface.default.hex}}" fill-opacity="1" />
+    <path d="m98 432.03c-0.554 0-1 0.446-1 1v2h-2c-0.554 0-1 0.446-1 1s0.446 1 1 1h2v2c0 0.554 0.446 1 1 1s1-0.446 1-1v-2h2c0.554 0 1-0.446 1-1s-0.446-1-1-1h-2v-2c0-0.554-0.446-1-1-1z" fill="{{colors.on_surface.default.hex}}" id="path105" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-restore-focused" transform="translate(-37 -66.03)">
+    <rect x="108" y="428.03" width="16" height="16" opacity="1" id="rect108" fill="{{colors.on_surface.default.hex}}" fill-opacity="1" />
+    <path d="m116 432.03a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4zm0 2a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2z" fill="{{colors.on_surface.default.hex}}" id="path110" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-close-pressed" transform="translate(-37 -49.03)">
+    <rect x="54" y="428.03" width="16" height="16" opacity="1" id="rect113" fill="{{colors.error.default.hex}}" fill-opacity="1" />
+    <path d="m65.002 432.02a1 1 0 0 0-0.70703 0.29297l-2.293 2.293-2.2832-2.2832a1 1 0 0 0-0.01-0.01 1 1 0 0 0-0.70117-0.28906l-0.01 0.0137a1 1 0 0 0-1 1 1 1 0 0 0 0.29297 0.70703l2.293 2.293-2.293 2.293a1 1 0 0 0-0.28906 0.69922 1 1 0 0 0 1 1 1 1 0 0 0 0.70703-0.29297l2.293-2.293 2.2832 2.2832a1 1 0 0 0 0.7168 0.30274 1 1 0 0 0 1-1 1 1 0 0 0-0.29297-0.70703l-2.3008-2.2988 2.2832-2.2832a1 1 0 0 0 0.31055-0.72071 1 1 0 0 0-1-1z" fill="{{colors.error.default.hex}}" id="path115" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-minimize-pressed" transform="translate(-37 -49.03)">
+    <rect x="72" y="428.03" width="16" height="16" opacity="1" id="rect118" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <rect x="76" y="435.03" width="8" height="2" rx="1" ry="1" fill="{{colors.primary.default.hex}}" id="rect120" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-maximize-pressed" transform="translate(-37 -49.03)">
+    <rect x="90" y="428.03" width="16" height="16" opacity="1" id="rect123" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <path d="m98 432.03c-0.554 0-1 0.446-1 1v2h-2c-0.554 0-1 0.446-1 1s0.446 1 1 1h2v2c0 0.554 0.446 1 1 1s1-0.446 1-1v-2h2c0.554 0 1-0.446 1-1s-0.446-1-1-1h-2v-2c0-0.554-0.446-1-1-1z" fill="{{colors.primary.default.hex}}" id="path125" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-restore-pressed" transform="translate(-37 -49.03)">
+    <rect x="108" y="428.03" width="16" height="16" opacity="1" id="rect128" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <path d="m116 432.03a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4zm0 2a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2z" fill="{{colors.primary.default.hex}}" id="path130" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="mdi-close-disabled" transform="translate(-37 -32.03)">
+    <rect x="54" y="428.03" width="16" height="16" opacity=".001" id="rect133" />
+    <path d="m65.002 432.02a1 1 0 0 0-0.70703 0.29297l-2.293 2.293-2.2832-2.2832a1 1 0 0 0-0.01-0.01 1 1 0 0 0-0.70117-0.28906l-0.01 0.0137a1 1 0 0 0-1 1 1 1 0 0 0 0.29297 0.70703l2.293 2.293-2.293 2.293a1 1 0 0 0-0.28906 0.69922 1 1 0 0 0 1 1 1 1 0 0 0 0.70703-0.29297l2.293-2.293 2.2832 2.2832a1 1 0 0 0 0.7168 0.30274 1 1 0 0 0 1-1 1 1 0 0 0-0.29297-0.70703l-2.3008-2.2988 2.2832-2.2832a1 1 0 0 0 0.31055-0.72071 1 1 0 0 0-1-1z" id="path135" style="fill:{{colors.on_surface.default.hex}};opacity:0.3" />
+  </g>
+  <g id="mdi-minimize-disabled" transform="translate(-37 -32.03)">
+    <rect x="72" y="428.03" width="16" height="16" opacity=".001" id="rect138" />
+    <rect x="76" y="435.03" width="8" height="2" rx="1" ry="1" id="rect140" style="fill:{{colors.on_surface.default.hex}};opacity:0.3" />
+  </g>
+  <g id="mdi-maximize-disabled" transform="translate(-37 -32.03)">
+    <rect x="90" y="428.03" width="16" height="16" opacity=".001" id="rect143" />
+    <path d="m98 432.03c-0.554 0-1 0.446-1 1v2h-2c-0.554 0-1 0.446-1 1s0.446 1 1 1h2v2c0 0.554 0.446 1 1 1s1-0.446 1-1v-2h2c0.554 0 1-0.446 1-1s-0.446-1-1-1h-2v-2c0-0.554-0.446-1-1-1z" id="path145" style="fill:{{colors.on_surface.default.hex}};opacity:0.3" />
+  </g>
+  <g id="mdi-restore-disabled" transform="translate(-37 -32.03)">
+    <rect x="108" y="428.03" width="16" height="16" opacity=".001" id="rect148" />
+    <path d="m116 432.03a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4zm0 2a2 2 0 0 1 2 2 2 2 0 0 1-2 2 2 2 0 0 1-2-2 2 2 0 0 1 2-2z" id="path150" style="fill:{{colors.on_surface.default.hex}};opacity:0.3" />
+  </g>
+  <g id="mdi-menu-normal" transform="translate(-37 -83.03)">
+    <rect x="135" y="428.03" width="16" height="16" opacity=".001" id="rect153" />
+    <path d="m140 432.03c-0.554 0-1 0.446-1 1s0.446 1 1 1h6c0.554 0 1-0.446 1-1s-0.446-1-1-1h-6zm0 3c-0.554 0-1 0.446-1 1s0.446 1 1 1h6c0.554 0 1-0.446 1-1s-0.446-1-1-1h-6zm0 3c-0.554 0-1 0.446-1 1s0.446 1 1 1h6c0.554 0 1-0.446 1-1s-0.446-1-1-1h-6z" id="path155" style="fill:{{colors.on_surface.default.hex}};opacity:0.75" />
+  </g>
+  <path id="toolbar-handle" d="m245 107a5 5 0 0 1-10 0 5 5 0 1 1 10 0z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path d="m223.93 399.69v32h32v-32z" id="titlebar-normal" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+  <use id="titlebar-focused" transform="translate(1.4175e-6 -45)" width="100%" height="100%" xlink:href="#titlebar-normal" />
+  <path id="header-pressed" d="m146 104.88h-6v6h6z" style="opacity:0.2;fill:{{colors.on_surface.default.hex}}" />
+  <path id="header-toggled" d="m124 104.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path id="header-focused" d="m108 104.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.1" />
+  <g id="tarrow-right-normal" transform="translate(-163.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect274" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path276" style="opacity:0.75;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-right-focused" transform="translate(-153.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect279" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path281" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-right-pressed" transform="translate(-143.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect284" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path286" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-right-toggled" transform="translate(-133.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect289" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path291" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-right-disabled" transform="translate(-123.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect294" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path296" style="opacity:0.3;fill:{{colors.outline_variant.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-left-normal" transform="rotate(180,108.50309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect299" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path301" style="opacity:0.75;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-left-focused" transform="rotate(180,113.50309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect304" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path306" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-left-pressed" transform="rotate(180,118.50309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect309" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path311" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-left-toggled" transform="rotate(180,123.50309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect314" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path316" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-left-disabled" transform="rotate(180,128.50309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect319" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path321" style="opacity:0.3;fill:{{colors.outline_variant.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-up-normal" transform="rotate(-90,-4.4999874,501.49924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect324" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path326" style="opacity:0.75;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-up-focused" transform="rotate(-90,0.49999263,496.49924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect329" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path331" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-up-pressed" transform="rotate(-90,5.5000126,491.49924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect334" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path336" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-up-toggled" transform="rotate(-90,10.500413,486.49924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect339" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path341" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-up-disabled" transform="rotate(-90,15.500413,481.49924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect344" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path346" style="opacity:0.3;fill:{{colors.outline_variant.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-down-normal" transform="rotate(90,216.50076,343.49541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect349" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path351" style="opacity:0.75;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tarrow-down-focused" transform="rotate(90,221.50076,348.49541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect354" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path356" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-down-pressed" transform="rotate(90,226.50076,353.49541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect359" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path361" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-down-toggled" transform="rotate(90,231.50076,358.49541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect364" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path366" style="fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tarrow-down-disabled" transform="rotate(90,236.50076,363.49541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect369" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path371" style="opacity:0.3;fill:{{colors.outline_variant.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="arrow-right-normal" transform="translate(-108.00382,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect374" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path376" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-right-focused" transform="translate(-98.000825,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect379" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path381" style="opacity:1;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-right-pressed" transform="translate(-88.000825,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect384" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path386" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-right-toggled" transform="translate(-78.000825,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect389" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path391" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-right-disabled" transform="translate(-68.000825,-247.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect394" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path396" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-left-normal" transform="rotate(180,136.00309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect399" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path401" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-left-focused" transform="rotate(180,141.00309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect404" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path406" style="opacity:1;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-left-pressed" transform="rotate(180,146.00309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect409" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path411" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-left-toggled" transform="rotate(180,151.00309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect414" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path416" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-left-disabled" transform="rotate(180,156.00309,414.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect419" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path421" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-up-normal" transform="rotate(-90,23.000413,473.99924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect424" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path426" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-up-focused" transform="rotate(-90,28.000413,468.99924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect429" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path431" style="opacity:1;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-up-pressed" transform="rotate(-90,33.000413,463.99924)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect434" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path436" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-up-toggled" transform="rotate(-90,38.000413,458.99924)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect439" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path441" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-up-disabled" transform="rotate(-90,43.000413,453.99924)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect444" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path446" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-down-normal" transform="rotate(90,244.00076,370.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect449" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path451" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-down-focused" transform="rotate(90,249.00076,375.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect454" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path456" style="opacity:1;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-down-pressed" transform="rotate(90,254.00076,380.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect459" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path461" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-down-toggled" transform="rotate(90,259.00076,385.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="1" id="rect464" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path466" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-down-disabled" transform="rotate(90,264.00076,390.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect469" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path471" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-plus-normal" transform="translate(116.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect474" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path476" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-minus-normal" transform="translate(106.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect479" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect481" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-plus-focused" transform="translate(126.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect484" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path486" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-minus-focused" transform="translate(116.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect489" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect491" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-plus-pressed" transform="translate(136.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="1" id="rect494" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path496" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-minus-pressed" transform="translate(126.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="1" id="rect499" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect501" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-plus-toggled" transform="translate(146.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="1" id="rect504" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path506" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-minus-toggled" transform="translate(136.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="1" id="rect509" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect511" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="arrow-plus-disabled" transform="translate(156.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect514" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path516" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="arrow-minus-disabled" transform="translate(146.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect519" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect521" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-plus-normal" transform="translate(-54.000825,-225.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect524" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path526" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-plus-focused" transform="translate(-44.000825,-225.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect529" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path531" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-plus-pressed" transform="translate(-34.000825,-225.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect534" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path536" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-plus-toggled" transform="translate(-24.000825,-225.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect539" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path541" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-plus-disabled" transform="translate(-14.000825,-225.99535)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect544" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path546" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-minus-normal" transform="rotate(90,271.00076,397.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect549" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path551" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-minus-focused" transform="rotate(90,276.00076,402.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect554" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path556" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-minus-pressed" transform="rotate(90,281.00076,407.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect559" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path561" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-minus-toggled" transform="rotate(90,286.00076,412.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect564" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path566" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="tree-minus-disabled" transform="rotate(90,291.00076,417.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect569" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path571" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-down-normal" transform="rotate(90,315.00076,408.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect574" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path576" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-down-focused" transform="rotate(90,320.00076,413.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect579" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path581" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-down-disabled" transform="rotate(90,325.00076,418.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect584" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path586" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="carrow-normal" transform="rotate(90,265.00076,403.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect589" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path591" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="carrow-focused" transform="rotate(90,270.00076,408.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect594" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path596" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="carrow-pressed" transform="rotate(90,275.00076,413.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect599" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path601" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="carrow-toggled" transform="rotate(90,280.00076,418.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect604" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path606" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="carrow-disabled" transform="rotate(90,285.00076,423.99541)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect609" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path611" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-up-normal" transform="matrix(0,-1,-1,0,723.99618,485.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect614" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path616" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-up-focused" transform="matrix(0,-1,-1,0,733.99618,485.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect619" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path621" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-up-disabled" transform="matrix(0,-1,-1,0,743.99618,485.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect624" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path626" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-left-normal" transform="rotate(180,190.50309,419.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect629" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path631" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-left-focused" transform="rotate(180,195.50309,419.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect634" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path636" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-left-disabled" transform="rotate(180,200.50309,419.50232)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect639" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path641" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-right-normal" transform="matrix(1,0,0,-1,0.99937526,850.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect644" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path646" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-right-focused" transform="matrix(1,0,0,-1,10.999175,850.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect649" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path651" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="flat-arrow-right-disabled" transform="matrix(1,0,0,-1,20.999175,850.00465)">
+    <rect x="186" y="529" width="8" height="8" opacity="0.00100002" id="rect654" />
+    <path transform="matrix(0.72169,0,0,1,52.664,0.42535)" d="m 194.46,532.57 -6.9282,4 v -8 l 3.4641,2 z" id="path656" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-plus-normal" transform="translate(204.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect659" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path661" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-minus-normal" transform="translate(194.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect664" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect666" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-plus-focused" transform="translate(214.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect669" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path671" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-minus-focused" transform="translate(204.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect674" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect676" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-plus-pressed" transform="translate(224.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="1" id="rect679" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path681" fill="{{colors.primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="spin-minus-pressed" transform="translate(214.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="1" id="rect684" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect686" fill="{{colors.primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="spin-plus-disabled" transform="translate(234.99618,-35.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect689" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path691" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-minus-disabled" transform="translate(224.99618,-24.99935)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect694" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect696" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-up-normal" transform="translate(204.99618,-14.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect699" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path701" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-down-normal" transform="translate(194.99618,-3.99925)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect704" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect706" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-up-focused" transform="translate(214.99618,-14.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect709" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path711" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-down-focused" transform="translate(204.99618,-3.99925)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect714" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect716" style="opacity:0.75;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-up-pressed" transform="translate(224.99618,-14.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="1" id="rect719" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path721" fill="{{colors.primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="spin-down-pressed" transform="translate(214.99618,-3.99925)">
+    <rect x="25" y="317" width="8" height="8" opacity="1" id="rect724" fill="{{colors.primary.default.hex}}" fill-opacity="1" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect726" fill="{{colors.primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="spin-up-disabled" transform="translate(234.99618,-14.99935)">
+    <rect x="15" y="317" width="8" height="8" opacity="0.00100002" id="rect729" />
+    <path d="m 18,317 v 3 h -3 v 2 h 3 v 3 h 2 v -3 h 3 v -2 h -3 v -3 z" id="path731" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <g id="spin-down-disabled" transform="translate(224.99618,-3.99925)">
+    <rect x="25" y="317" width="8" height="8" opacity="0.00100002" id="rect734" />
+    <rect transform="rotate(90)" x="320" y="-33" width="2" height="8" id="rect736" style="opacity:0.3;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <rect id="tab-tear" x="95" y="615" width="15" height="15" style="fill:{{colors.primary.default.hex}};fill-opacity:1" />
+  <g id="menuitem-tearoff-focused" transform="translate(83.742 -272.34)">
+    <rect transform="rotate(90)" x="686.5" y="-229.5" width="7" height="9" opacity="0" id="rect812" />
+    <path d="m227.24 689h-2.2462v2h2.2462zm-4.4924 0h-2.2461v2h2.2461z" fill="{{colors.primary.default.hex}}" id="path814" style="fill:{{colors.primary.default.hex}}" />
+  </g>
+  <g id="menuitem-tearoff-normal" transform="translate(97.739 -272.34)">
+    <rect transform="rotate(90)" x="686.5" y="-229.5" width="7" height="9" opacity="0" id="rect858" />
+    <path d="m227.24 689h-2.2462v2h2.2462zm-4.4924 0h-2.2461v2h2.2461z" id="path860" style="fill:{{colors.on_surface.default.hex}};opacity:0.35" />
+  </g>
+  <rect id="dial" x="25.629" y="745.47" width="45" height="45" rx="22.5" ry="22.5" style="fill:{{colors.on_surface.default.hex}};opacity:0.08" />
+  <rect id="dock-normal" x="357.5" y="912.5" width="30" height="30" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+  <g transform="translate(2.5027073,-257.5)" id="g997">
+    <rect id="dock-focused-left" x="399.5" y="1170" width="5" height="30" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-top" transform="rotate(-90)" x="-1167.5" y="407" width="5" height="30" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-topleft" x="399.5" y="1162.5" width="5" height="5" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-topright" x="439.5" y="1162.5" width="5" height="5" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-right" x="439.5" y="1170" width="5" height="30" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-bottom" transform="rotate(-90)" x="-1207.5" y="407" width="5" height="30" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-bottomright" x="439.5" y="1202.5" width="5" height="5" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+    <rect id="dock-focused-bottomleft" x="399.5" y="1202.5" width="5" height="5" opacity="0.15" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <rect id="dock-normal-left" x="350" y="912.5" width="5" height="30" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-topleft" x="350" y="905" width="5" height="5" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-top" transform="rotate(90)" x="905" y="-387.5" width="5" height="30" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-topright" x="390" y="905" width="5" height="5" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-right" x="390" y="912.5" width="5" height="30" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-bottomright" x="390" y="945" width="5" height="5" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-bottom" transform="rotate(-90)" x="-950" y="357.5" width="5" height="30" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-normal-bottomleft" x="350" y="945" width="5" height="5" opacity="0.6" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" />
+  <rect id="dock-focused" x="409.5" y="912.5" width="30" height="30" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+  <g id="common-normal-top" transform="translate(-372,536.96735)">
+    <path d="m 610,-369.03 h 40 v 1 h -40 z" id="path1008" transform="scale(1,-1)" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <rect id="common-normal" transform="scale(1,-1)" x="238" y="-946.99738" width="40" height="40" opacity="0.00100002" />
+  <g id="common-normal-topleft" transform="translate(-372,536.96735)">
+    <path d="m 609,368.03 c -1.1017,0 -0.99736,-0.10427 -0.99736,0.99736 H 609 Z" id="path1012" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-topright" transform="translate(-372,536.96735)">
+    <path d="m 651,368.03 c 1.1016,0 0.99736,-0.10427 0.99736,0.99736 H 651 Z" id="path1015" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-left" transform="translate(-372,536.96735)">
+    <path d="m -410.03,-609 h 40 v 0.99998 h -40 z" id="path1018" transform="matrix(0,-1,-1,0,0,0)" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-right" transform="translate(-372,536.96735)">
+    <path d="m 370.03,651 h 40 v 1 h -40 z" id="path1021" transform="matrix(0,1,1,0,0,0)" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-bottom" transform="translate(-372,536.96735)">
+    <path d="m 610,411.03 h 40 v 0.99986 h -40 z" id="path1024" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-bottomleft" transform="translate(-372,536.96735)">
+    <path d="m 609,412.03 c -1.1017,0 -0.99736,0.10447 -0.99736,-0.99735 H 609 Z" id="path1027" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-normal-bottomright" transform="translate(-372,536.96735)">
+    <path d="m 651,412.03 c 1.1016,0 0.99736,0.10447 0.99736,-0.99735 H 651 Z" id="path1030" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="tabBarFrame-normal-bottom" transform="matrix(0 -1 .66667 0 -510.34 777)">
+    <path d="m174 921.5h-4l1.3e-4 -6h3.9999z" opacity="0" id="path1033" />
+    <path d="m172 921.5h-2l1e-4 -6h2z" fill="{{colors.on_surface.default.hex}}" id="path1035" style="fill:{{colors.on_surface.default.hex}};opacity:0.1" />
+  </g>
+  <use id="tabBarFrame-normal-bottomright" transform="translate(4)" width="100%" height="100%" xlink:href="#tabBarFrame-normal-bottom" />
+  <use id="tabBarFrame-normal-bottomleft" transform="translate(-4)" width="100%" height="100%" xlink:href="#tabBarFrame-normal-bottom" />
+  <g id="common-focused-top" transform="translate(-319,536.96735)">
+    <path transform="scale(1,-1)" d="m 610,-369.03 h 40 v 1 h -40 z" id="path1040" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <rect id="common-focused" transform="scale(1,-1)" x="291" y="-946.99738" width="40" height="40" opacity="0.00100002" />
+  <g id="common-focused-topleft" transform="translate(-319,536.96735)">
+    <path d="m 609,368.03 c -1.1017,0 -0.99736,-0.10427 -0.99736,0.99736 H 609 Z" id="path1044" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-topright" transform="translate(-319,536.96735)">
+    <path d="m 651,368.03 c 1.1016,0 0.99736,-0.10427 0.99736,0.99736 H 651 Z" id="path1047" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-left" transform="translate(-319,536.96735)">
+    <path transform="matrix(0,-1,-1,0,0,0)" d="m -410.03,-609 h 40 v 0.99998 h -40 z" id="path1050" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-right" transform="translate(-319,536.96735)">
+    <path transform="matrix(0,1,1,0,0,0)" d="m 370.03,651 h 40 v 1 h -40 z" id="path1053" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-bottom" transform="translate(-319,536.96735)">
+    <path d="m 610,411.03 h 40 v 0.99986 h -40 z" id="path1056" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-bottomleft" transform="translate(-319,536.96735)">
+    <path d="m 609,412.03 c -1.1017,0 -0.99736,0.10447 -0.99736,-0.99735 H 609 Z" id="path1059" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <g id="common-focused-bottomright" transform="translate(-319,536.96735)">
+    <path d="m 651,412.03 c 1.1016,0 0.99736,0.10447 0.99736,-0.99735 H 651 Z" id="path1062" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <path id="header-normal-bottom" d="m78 116.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path id="header-normal-bottomleft" d="m84 116.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path id="header-normal-bottomright" d="m90 116.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path id="header-normal-left" d="m90 110.88v-6h-6v6z" style="fill:#000000;opacity:0.01" />
+  <path id="header-normal-right" d="m84 110.88v-6h-6v6z" style="fill:#000000;opacity:0.01" />
+  <path id="header-normal-top" d="m78 110.88h-6v6h6z" style="fill:#000000;opacity:0" />
+  <path id="header-normal-topright" d="m84 110.88h-6v6h6z" style="fill:#000000;opacity:0" />
+  <path id="header-normal-topleft" d="m90 110.88h-6v6h6z" style="fill:#000000;opacity:0" />
+  <path id="header-normal" d="m78 110.88v-6h-6v6z" style="fill:#000000;opacity:0.01" />
+  <path id="header-separator" d="m72 104.88h-6v6h6z" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  <path id="window-normal" d="m380 814.26h30v30h-30z" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <path id="window-normal-inactive" d="m412 814.26h30v30h-30z" style="fill:{{colors.surface.default.hex}};opacity:1" />
+  <rect id="menubar-normal" x="307.53" y="359.27" width="20" height="20" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-left" transform="rotate(90)" x="359.27" y="-307.53" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-topleft" transform="rotate(90)" x="354.27" y="-307.53" width="5" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-top" x="307.53" y="354.27" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-right" transform="rotate(90)" x="359.27" y="-332.53" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-topright" transform="rotate(90)" x="354.27" y="-332.53" width="5" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <g id="menubar-normal-bottomleft" transform="matrix(1,0,0,0.25,2.5269,225.02)">
+    <rect x="300" y="617" width="5" height="4" id="rect1157" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <g transform="matrix(0.25,0,0,1,223.75,0)" id="g1161">
+      <path d="m 305,621 h 20 v -3 h -20 z" opacity="0" id="path1159" />
+    </g>
+  </g>
+  <g id="menubar-normal-bottomright" transform="matrix(1,0,0,0.25,2.5269,225.02)">
+    <rect x="325" y="617" width="5" height="4" id="rect1164" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <g transform="matrix(0.25,0,0,1,248.75,0)" fill="{{colors.outline_variant.default.hex}}" id="g1168">
+      <path d="m 305,621 h 20 v -3 h -20 z" opacity="0" id="path1166" />
+    </g>
+  </g>
+  <g id="menubar-normal-bottom" transform="matrix(1,0,0,0.25,2.5269,225.02)">
+    <rect x="305" y="617" width="20" height="4" id="rect1171" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <rect x="305" y="618" width="20" height="3" opacity="0" id="rect1173" />
+  </g>
+  <rect id="menubar-normal-inactive" x="342.53" y="359.27" width="20" height="20" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-inactive-left" transform="rotate(90)" x="359.27" y="-342.53" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-inactive-topleft" transform="rotate(90)" x="354.27" y="-342.53" width="5" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-inactive-top" x="342.53" y="354.27" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-inactive-right" transform="rotate(90)" x="359.27" y="-367.53" width="20" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <rect id="menubar-normal-inactive-topright" transform="rotate(90)" x="354.27" y="-367.53" width="5" height="5" style="fill:{{colors.surface.default.hex}};fill-opacity:1;opacity:1" />
+  <g id="menubar-normal-inactive-bottomleft" transform="matrix(1,0,0,0.25,37.527,225.02)">
+    <rect x="300" y="617" width="5" height="4" id="rect1182" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <g transform="matrix(0.25,0,0,1,223.75,0)" id="g1186">
+      <path d="m 305,621 h 20 v -3 h -20 z" opacity="0" id="path1184" />
+    </g>
+  </g>
+  <g id="menubar-normal-inactive-bottomright" transform="matrix(1,0,0,0.25,37.527,225.02)">
+    <rect x="325" y="617" width="5" height="4" id="rect1189" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <g transform="matrix(0.25,0,0,1,248.75,0)" fill="{{colors.outline_variant.default.hex}}" id="g1193">
+      <path d="m 305,621 h 20 v -3 h -20 z" opacity="0" id="path1191" />
+    </g>
+  </g>
+  <g id="menubar-normal-inactive-bottom" transform="matrix(1,0,0,0.25,37.527,225.02)">
+    <rect x="305" y="617" width="20" height="4" id="rect1196" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+    <rect x="305" y="618" width="20" height="3" opacity="0" id="rect1198" />
+  </g>
+  <g id="tabBarFrame-toggled-bottom" transform="matrix(0 -1 .66667 0 -491.34 777)">
+    <path d="m174 921.5h-4l1.3e-4 -6h3.9999z" opacity="0" id="path1739" />
+    <path d="m172 921.5h-2l1e-4 -6h2z" fill="{{colors.on_surface.default.hex}}" id="path1741" style="fill:{{colors.on_surface.default.hex}};opacity:0.1" />
+  </g>
+  <use id="tabBarFrame-toggled-bottomleft" transform="translate(-4)" width="100%" height="100%" xlink:href="#tabBarFrame-toggled-bottom" />
+  <use id="tabBarFrame-toggled-bottomright" transform="translate(4)" width="100%" height="100%" xlink:href="#tabBarFrame-toggled-bottom" />
+  <g id="tabframe-normal-top-leftjunct" transform="translate(-85,-270)" fill-rule="evenodd">
+    <path d="m269 865h-4v4h4z" fill-opacity="0" id="path1746" />
+    <path d="m265.5 865h-0.5v2h0.5z" fill="{{colors.on_surface.default.hex}}" id="path1748" opacity="0.15" />
+  </g>
+  <use id="tabframe-normal-top-rightjunct" transform="matrix(-1,0,0,1,368,0)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <use id="tabframe-normal-right-leftjunct" transform="matrix(-1,0,0,1,364,5)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <use id="tabframe-normal-right-rightjunct" transform="matrix(1,0,0,-1,4,1204)" width="100%" height="100%" xlink:href="#tabframe-normal-right-leftjunct" />
+  <use id="tabframe-normal-left-leftjunct" transform="matrix(1,0,0,-1,0,1204)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <use id="tabframe-normal-left-rightjunct" transform="translate(4,10)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <use id="tabframe-normal-bottom-leftjunct" transform="matrix(1,0,0,-1,0,1208)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <use id="tabframe-normal-bottom-rightjunct" transform="rotate(180,184,604)" width="100%" height="100%" xlink:href="#tabframe-normal-top-leftjunct" />
+  <path id="tabframe-normal" d="m 274.99996,479.99997 h 48.00001 v 48 h -48.00001 z" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+  <g id="tabframe-normal-topleft" transform="matrix(1.6667,0,0,1.6667,71.225402,-694.60684)">
+    <path d="m 122.26023,699.35012 c -2.99055,9e-4 -5.39781,2.40906 -5.39781,5.39988 h 5.39988 z" id="path1079-9" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+    <path id="path66441-2" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1;opacity:0.15" d="M 274.99609 470 C 269.45782 470.00167 265 474.46122 265 480 L 266 480 C 266 475.0152 270.01174 471.0015 274.99609 471 L 274.99609 470 z " transform="matrix(0.599988,0,0,0.599988,-42.734387,416.75577)" />
+  </g>
+  <g id="tabframe-normal-top" transform="matrix(0,1.6667,-1,0,1026.75,276.22998)">
+    <path d="m 116.85967,703.75 h 5.39989 v 48 h -5.39989 z" id="path1082-2" style="fill:{{colors.surface.default.hex}};fill-opacity:1" />
+    <path d="m 116.26,703.75 h 0.59999 v 48 H 116.26 Z" id="path66626-8" style="fill:{{colors.on_surface.default.hex}};opacity:0.15" />
+  </g>
+  <use x="0" y="0" xlink:href="#tabframe-normal-topleft" id="tabframe-normal-topright" transform="rotate(90,298.99995,503.99996)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#tabframe-normal-topleft" id="tabframe-normal-bottomright" transform="rotate(180,298.99992,503.99993)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#tabframe-normal-topleft" id="tabframe-normal-bottomleft" transform="rotate(-90,298.99995,503.99996)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#tabframe-normal-top" id="tabframe-normal-right" transform="rotate(90,299.00033,504.00034)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#tabframe-normal-top" id="tabframe-normal-bottom" transform="rotate(180,298.99992,504.00031)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#tabframe-normal-top" id="tabframe-normal-left" transform="rotate(-90,298.99961,504.00034)" width="100%" height="100%" />
+  <g id="arrow-menu-disabled" transform="matrix(0,0.66666667,-0.66666667,0,560.65734,414.66667)">
+    <path style="opacity:0;fill:#000000" d="m -607.493,8 h 24 v 24 h -24 z" transform="rotate(-90)" id="path7608-3" />
+    <path d="M 8,600.986 20,588 32,600.986 Z" id="path7610" style="fill:{{colors.on_surface.default.hex}};opacity:0.3" />
+  </g>
+  <g id="arrow-menu-normal" transform="matrix(0,0.66666667,-0.66666667,0,560.50234,387.66667)">
+    <rect width="24" x="-607.49298" y="8" height="24" style="opacity:0;fill:#000000" transform="rotate(-90)" id="rect7600" />
+    <path d="M 8,600.986 20,588 32,600.986 Z" id="path7602-3" style="fill:{{colors.on_surface.default.hex}};opacity:0.65" />
+  </g>
+  <g transform="matrix(0,0.66666667,-0.66666667,0,527.99532,387.66667)" id="menuitem-right-focused">
+    <rect id="rect4826" transform="rotate(-90)" style="opacity:0;fill:#000000" height="24" y="8" x="-607.49298" width="24" />
+    <path id="path4828" d="M 8,600.986 20,588 32,600.986 Z" fill="{{colors.on_primary.default.hex}}" fill-opacity="1" opacity="1" />
+  </g>
+  <g id="resize-grip-normal">
+    <rect x="460" y="0" width="24" height="24" opacity="0" id="rect52" style="stroke-width:0.96" />
+    <path d="M 484,7.9999968 468,24 h 16 z" id="path54" style="opacity:0.1;fill:{{colors.on_surface.default.hex}};stroke-width:0.914286" />
+  </g>
+  <path id="expand-progress-pattern-normal" d="m 0,170 v 10 h 10 v -10 z" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1" opacity="0.20" />
+  <path id="expand-progress-normal" d="m 0,180 v 10 h 10 v -10 z" style="opacity:0.20;fill:{{colors.on_surface.default.hex}}" />
+  <rect id="expand-combo-normal" x="10" y="20" width="10" height="10" style="opacity:0.15;fill:{{colors.on_surface.default.hex}}" />
+  <rect id="expand-tbutton-normal" x="190" y="20" width="8" height="8" style="opacity:0.10;fill:{{colors.on_surface.default.hex}}" />
+  <g id="resize-grip-focused" transform="translate(0,31)">
+    <rect x="460" y="0" width="24" height="24" opacity="0" id="rect13860" style="stroke-width:0.96" />
+    <path d="M 484,7.9999968 468,24 h 16 z" id="path13862" style="opacity:0.2;fill:{{colors.on_surface.default.hex}};stroke-width:0.914286" />
+  </g>
+  <use x="0" y="0" xlink:href="#menu-shadow-top" id="menu-shadow-left" transform="rotate(-90,55.999998,505)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#menu-shadow-top" id="menu-shadow-bottom" transform="rotate(180,56,505)" width="100%" height="100%" />
+  <g id="menu-shadow-top" transform="matrix(1,0,0,1.0033,-31.75,-408.34834)">
+    <g id="top" transform="matrix(1,0,0,0.57142,-127.25,735.45)" fill="{{colors.on_surface.default.hex}}">
+      <path d="m 190,245.02 h 50 v 17.4427 h -50 z" id="path1100" style="fill:{{colors.surface_container.default.hex}}" opacity="1" />
+    </g>
+    <g id="shadow-top" transform="matrix(0,-1,-1,0,369.75,1167.5)">
+      <rect transform="rotate(-90)" x="-307" y="292.04068" width="50" height="5.9802651" opacity="0.75" id="rect1103" style="fill:url(#linearGradient64530);fill-opacity:1;stroke-width:1.00178;opacity:0.35" />
+      <rect transform="rotate(-90)" x="-307" y="292.03738" width="50" height="1" id="rect3953" style="opacity:0.10;fill:{{colors.on_surface.default.hex}}" />
+    </g>
+  </g>
+  <rect id="menu-shadow-hint-top" x="54.004002" y="464" width="2" height="6" fill="{{colors.surface_container.default.hex}}" opacity="1" />
+  <rect id="menu-shadow-hint-bottom" x="54" y="540" width="2" height="6" fill="{{colors.surface_container.default.hex}}" opacity="1" />
+  <rect id="menu-shadow-hint-left" transform="rotate(-90)" x="-508" y="15" width="2" height="6" fill="{{colors.surface_container.default.hex}}" opacity="1" />
+  <g id="menu-shadow-topleft">
+    <path d="m 30.999,464 c -9.941,0 -16,6.0588 -16,16 h 6 a 10,10 0 0 1 10,-10 z" opacity="0.75" id="path1126" style="fill:url(#radialGradient64504);fill-opacity:1;opacity:0.35" />
+    <path d="m 20.999,480.0003 a 10,10 0 0 1 10,-10 v 10 z" id="path1128" style="fill:{{colors.surface_container.default.hex}}" opacity="1" />
+    <path id="path3894" d="M 30.998047,469 C 24.904956,469.00105 20,473.90665 20,480 h 0.998047 a 10,10 0 0 1 10,-10 z" style="opacity:0.10;fill:{{colors.on_surface.default.hex}}" />
+  </g>
+  <use x="0" y="0" xlink:href="#menu-shadow-topleft" id="menu-shadow-topright" transform="rotate(90,55.99965,505.00065)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#menu-shadow-topleft" id="menu-shadow-bottomright" transform="rotate(180,55.9995,505.00015)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#menu-shadow-topleft" id="menu-shadow-bottomleft" transform="rotate(-90,55.99935,504.99965)" width="100%" height="100%" />
+  <use x="0" y="0" xlink:href="#menu-shadow-top" id="menu-shadow-right" transform="rotate(90,56.000002,505)" width="100%" height="100%" />
+  <path id="mask" d="m -80,481 h 48 v 48 h -48 z" style="fill:#000000;fill-opacity:1" />
+  <g id="mask-topleft" transform="matrix(1.6667,0,0,1.6667,-283.77458,-693.60683)">
+    <path d="m 122.26,698.75 c -3.3229,10e-4 -5.9977,2.6768 -5.9977,6 h 6 z" id="path1962" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-top" transform="matrix(0,1.6667,-1,0,671.75,277.23)">
+    <path d="m 116.26,703.75 h 6 v 48 h -6 z" id="path1968" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-topright" transform="matrix(0,1.6667,-1.6667,0,1142.6068,277.22542)">
+    <path d="m 122.26,698.75 c -3.3229,10e-4 -5.9977,2.6768 -5.9977,6 h 6 z" id="path1998" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-bottomright" transform="matrix(-1.6667,0,0,-1.6667,171.77457,1703.6068)">
+    <path d="m 122.26,698.75 c -3.3229,10e-4 -5.9977,2.6768 -5.9977,6 h 6 z" id="path1992" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-bottomleft" transform="matrix(0,-1.6667,1.6667,0,-1254.6068,732.77458)">
+    <path d="m 122.26,698.75 c -3.3229,10e-4 -5.9977,2.6768 -5.9977,6 h 6 z" id="path1986" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-right" transform="matrix(-1.6667,0,0,-1,171.77074,1232.75)">
+    <path d="m 116.26,703.75 h 6 v 48 h -6 z" id="path2016" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-bottom" transform="matrix(0,-1.6667,1,0,-783.75,732.77074)">
+    <path d="m 116.26,703.75 h 6 v 48 h -6 z" id="path2010" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="mask-left" transform="matrix(1.6667,0,0,1,-283.77074,-222.75)">
+    <path d="m 116.26,703.75 h 6 v 48 h -6 z" id="path2004" style="fill:#000000;fill-opacity:1" />
+  </g>
+  <g id="splitter-normal">
+    <rect width="1" height="24" id="rect1942" x="309" y="818" style="opacity:0.15;fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <rect id="menu-shadow-hint-right" transform="rotate(-90)" x="-508" y="91" width="2" height="6" fill="{{colors.surface_container.default.hex}}" opacity="1" />
+  <g id="tab-close-normal">
+    <rect width="22" height="22" opacity="0.00100002" id="rect863" x="259.76001" y="686.35999" />
+    <path id="rect1993" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1" d="m 266.87134,692.97131 c -0.12781,0 -0.25558,0.0485 -0.35352,0.14649 -0.19587,0.19587 -0.19587,0.51116 0,0.70703 l 3.53516,3.53516 -3.53516,3.53515 c -0.19587,0.19587 -0.19587,0.51117 0,0.70703 0.19587,0.19587 0.51117,0.19587 0.70703,0 l 3.53516,-3.53515 3.53516,3.53515 c 0.19586,0.19587 0.51116,0.19587 0.70703,0 0.19587,-0.19586 0.19587,-0.51116 0,-0.70703 l -3.53516,-3.53515 3.53516,-3.53516 c 0.19587,-0.19587 0.19587,-0.51116 0,-0.70703 -0.19587,-0.19587 -0.51117,-0.19587 -0.70703,0 l -3.53516,3.53516 -3.53516,-3.53516 c -0.0979,-0.0979 -0.2257,-0.14649 -0.35351,-0.14649 z" />
+  </g>
+  <g id="tab-close-focused">
+    <rect x="282.76001" width="22" height="22" opacity="0.00100002" id="rect888" y="686.35999" />
+    <circle cx="293.76001" cy="697.35999" r="11" id="circle890" style="opacity:0.08;fill:{{colors.on_surface.default.hex}}" />
+    <path id="path2486" d="m 289.87134,692.97131 c -0.12781,0 -0.25558,0.0485 -0.35352,0.14649 -0.19587,0.19587 -0.19587,0.51116 0,0.70703 l 3.53516,3.53516 -3.53516,3.53515 c -0.19587,0.19587 -0.19587,0.51117 0,0.70703 0.19587,0.19587 0.51117,0.19587 0.70703,0 l 3.53516,-3.53515 3.53516,3.53515 c 0.19586,0.19587 0.51116,0.19587 0.70703,0 0.19587,-0.19586 0.19587,-0.51116 0,-0.70703 l -3.53516,-3.53515 3.53516,-3.53516 c 0.19587,-0.19587 0.19587,-0.51116 0,-0.70703 -0.19587,-0.19587 -0.51117,-0.19587 -0.70703,0 l -3.53516,3.53516 -3.53516,-3.53516 c -0.0979,-0.0979 -0.2257,-0.14649 -0.35351,-0.14649 z" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tab-close-pressed" transform="translate(25.12866)">
+    <rect x="282.76001" width="22" height="22" opacity="0.00100002" id="rect2693" y="686.35999" />
+    <circle cx="293.76001" cy="697.35999" r="11" id="circle2695" style="opacity:0.2;fill:{{colors.on_surface.default.hex}}" />
+    <path id="path2697" d="m 289.87134,692.97131 c -0.12781,0 -0.25558,0.0485 -0.35352,0.14649 -0.19587,0.19587 -0.19587,0.51116 0,0.70703 l 3.53516,3.53516 -3.53516,3.53515 c -0.19587,0.19587 -0.19587,0.51117 0,0.70703 0.19587,0.19587 0.51117,0.19587 0.70703,0 l 3.53516,-3.53515 3.53516,3.53515 c 0.19586,0.19587 0.51116,0.19587 0.70703,0 0.19587,-0.19586 0.19587,-0.51116 0,-0.70703 l -3.53516,-3.53515 3.53516,-3.53516 c 0.19587,-0.19587 0.19587,-0.51116 0,-0.70703 -0.19587,-0.19587 -0.51117,-0.19587 -0.70703,0 l -3.53516,3.53516 -3.53516,-3.53516 c -0.0979,-0.0979 -0.2257,-0.14649 -0.35351,-0.14649 z" style="fill:{{colors.on_surface.default.hex}};fill-opacity:1" />
+  </g>
+  <g id="tab-close-disabled" transform="translate(78.53296)">
+    <rect width="22" height="22" opacity="0.00100002" id="rect2799" x="259.76001" y="686.35999" />
+    <path id="path2801" style="opacity:0.35;fill:{{colors.on_surface.default.hex}};fill-opacity:1" d="m 266.87134,692.97131 c -0.12781,0 -0.25558,0.0485 -0.35352,0.14649 -0.19587,0.19587 -0.19587,0.51116 0,0.70703 l 3.53516,3.53516 -3.53516,3.53515 c -0.19587,0.19587 -0.19587,0.51117 0,0.70703 0.19587,0.19587 0.51117,0.19587 0.70703,0 l 3.53516,-3.53515 3.53516,3.53515 c 0.19586,0.19587 0.51116,0.19587 0.70703,0 0.19587,-0.19586 0.19587,-0.51116 0,-0.70703 l -3.53516,-3.53515 3.53516,-3.53516 c 0.19587,-0.19587 0.19587,-0.51116 0,-0.70703 -0.19587,-0.19587 -0.51117,-0.19587 -0.70703,0 l -3.53516,3.53516 -3.53516,-3.53516 c -0.0979,-0.0979 -0.2257,-0.14649 -0.35351,-0.14649 z" />
+  </g>
+  </svg>

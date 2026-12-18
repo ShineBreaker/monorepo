@@ -379,17 +379,20 @@ Singleton {
       ]
     },
     {
-      // 形状与控件参数来自上游 Colloid（vinceliuice/Colloid-kde），颜色由壁纸
-      // 调色板代入；主题名与 Kvantum 的 dark 变体目录契约（浅色目录里可放
-      // <名>Dark）对齐。
+      // Kvantum 主题与 nosDshell 统一令牌（spec/tokens.toml）由 tools/gen-themes.py 生成，
+      // 颜色由壁纸调色板代入；浅色目录内同时部署 nosd + nosdDark。
       "id": "kvantum",
       "name": "Kvantum",
       "category": "system",
       "systemTarget": true,
-      "input": "kvantum-colloid.svg",
+      "input": "kvantum-nosd.svg",
       "outputs": [
         {
-          "path": "~/.config/Kvantum/KvLibadwaita/KvLibadwaita.svg"
+          "path": "~/.config/Kvantum/nosd/nosd.svg"
+        },
+        {
+          "path": "~/.config/Kvantum/nosd/nosdDark.svg",
+          "input": "kvantum-nosd-dark.svg"
         }
       ]
     },
@@ -448,10 +451,14 @@ Singleton {
       "name": "Kvantum 配置",
       "category": "system",
       "systemTarget": true,
-      "input": "kvantum-colloid.kvconfig",
+      "input": "kvantum-nosd.kvconfig",
       "outputs": [
         {
-          "path": "~/.config/Kvantum/KvLibadwaita/KvLibadwaita.kvconfig"
+          "path": "~/.config/Kvantum/nosd/nosd.kvconfig"
+        },
+        {
+          "path": "~/.config/Kvantum/nosd/nosdDark.kvconfig",
+          "input": "kvantum-nosd-dark.kvconfig"
         }
       ]
     },

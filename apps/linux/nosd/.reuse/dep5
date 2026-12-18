@@ -58,9 +58,11 @@ Files: packages/nosd-gtk-theme/deepin-dark/*.png packages/nosd-gtk-theme/deepin/
 Copyright: UnionTech Software Technology Co., Ltd.
 License: GPL-3.0-or-later
 
-# Kvantum：上游 KvLibadwaita 素材与派生模板（GPL-3.0-only）
-Files: packages/nosd-kvantum-theme/KvLibadwaita/*
-	packages/nosdshell/Assets/Templates/kvantum-kvlibadwaita.svg
-	packages/nosdshell/Assets/Templates/kvantum-kvlibadwaita.kvconfig
+# Kvantum：nosd 统一 Kvantum 主题与派生模板（含上游 Colloid-kde/KvLibadwaita 结构基元，GPL-3.0-only）
+Files: packages/nosd-kvantum-theme/nosd/*
+	packages/nosdshell/Assets/Templates/kvantum-nosd.svg
+	packages/nosdshell/Assets/Templates/kvantum-nosd.kvconfig
+	packages/nosdshell/Assets/Templates/kvantum-nosd-dark.svg
+	packages/nosdshell/Assets/Templates/kvantum-nosd-dark.kvconfig
 Copyright: Gabriel Perko-Engel, Vince Liuice, Tsu Jan
 License: GPL-3.0-only
