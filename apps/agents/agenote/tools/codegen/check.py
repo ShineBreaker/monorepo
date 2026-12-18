@@ -166,19 +166,22 @@ def check_no_rogue_copies() -> None:
 
 
 def check_marketplace_version() -> None:
-    """仓库根 .claude-plugin/marketplace.json 是 claude / codex / zcode 三宿主共用的市场。
+    """monorepo 仓库根的 .claude-plugin/marketplace.json 是 claude / codex / zcode 三宿主共用的市场。
 
     条目 `version` 是宿主判断「有没有新版」的依据，必须与插件三份 manifest 一致；
     条目 `name` 必须等于 manifest `name`（claude 文档：不等则按 manifest 名装不上）。
     """
-    mkt_path = REPO_ROOT / ".claude-plugin" / "marketplace.json"
+    # 清单在 monorepo 根（本目录向上三层）；源码包里没有它，跳过
+    monorepo_root = REPO_ROOT.parents[2]
+    mkt_path = monorepo_root / ".claude-plugin" / "marketplace.json"
     pkg = REPO_ROOT / "packages" / "agenote-hooks"
     if not mkt_path.exists() or not pkg.exists():
         return
+    source = "./" + pkg.relative_to(monorepo_root).as_posix()
     mkt = json.loads(mkt_path.read_text())
-    entries = [p for p in mkt.get("plugins", []) if p.get("source") == "./packages/agenote-hooks"]
+    entries = [p for p in mkt.get("plugins", []) if p.get("source") == source]
     if len(entries) != 1:
-        fail(f"marketplace.json 应恰好有一条 source=./packages/agenote-hooks 的条目，实际 {len(entries)} 条")
+        fail(f"marketplace.json 应恰好有一条 source={source} 的条目，实际 {len(entries)} 条")
         return
     entry = entries[0]
     versions = {}

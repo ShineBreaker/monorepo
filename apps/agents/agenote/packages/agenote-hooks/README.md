@@ -1,6 +1,6 @@
 # agenote-hooks：Claude Code / Codex / ZCode 共用的 agenote 插件
 
-把 [agenote](https://github.com/ShineBreaker/agenote) 跨 agent 经验库接进三个共用同一套插件协议的宿主：**Claude Code**、**Codex**、**ZCode**。一个目录放三份 manifest，hooks 脚本本体完全共用，装一次三边都能用。
+把 [agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) 跨 agent 经验库接进三个共用同一套插件协议的宿主：**Claude Code**、**Codex**、**ZCode**。一个目录放三份 manifest，hooks 脚本本体完全共用，装一次三边都能用。
 
 ## 它做什么
 
@@ -34,19 +34,19 @@ Stop 是三个宿主里最可靠的锚点，因为**宿主自己保证了它只�
 
 ## 装三个宿主
 
-三宿主共用一个 marketplace（仓库根的 `.claude-plugin/marketplace.json`）：
+三宿主共用一个 marketplace（monorepo 仓库根的 `.claude-plugin/marketplace.json`）：
 
 ```bash
 # Claude Code
-claude plugin marketplace add ShineBreaker/agenote
+claude plugin marketplace add ShineBreaker/monorepo
 claude plugin install agenote@agenote
 
 # Codex
-codex plugin marketplace add ShineBreaker/agenote
+codex plugin marketplace add ShineBreaker/monorepo
 codex plugin add agenote@agenote
 
 # ZCode
-zcode plugins marketplace add ShineBreaker/agenote
+zcode plugins marketplace add ShineBreaker/monorepo
 zcode plugins install agenote@agenote
 ```
 

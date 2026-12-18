@@ -50,7 +50,7 @@ monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 00
 | --- | --- | --- |
 | [`packages/agenote`](packages/agenote/) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` |
 | [`packages/agenote-el`](packages/agenote-el/) | Emacs 插件，纯 CLI 适配层 | ELPA tar |
-| [`packages/agenote-hooks`](packages/agenote-hooks/) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（仓库根 `.claude-plugin/`） |
+| [`packages/agenote-hooks`](packages/agenote-hooks/) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（monorepo 仓库根 `.claude-plugin/`） |
 | [`packages/agenote-cindy`](packages/agenote-cindy/) | Cindy ghost 插件 | `.cindy` zip |
 | [`packages/agenote-pi`](packages/agenote-pi/) | Pi 扩展，标准 Pi package（随包带三个 skill） | `pi install` / Release tar.gz |
 | [`packages/agenote-hermes`](packages/agenote-hermes/) | hermes Python 插件 | Release tar.gz |
