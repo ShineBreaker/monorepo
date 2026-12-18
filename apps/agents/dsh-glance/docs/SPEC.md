@@ -41,7 +41,7 @@
    - 绝不把 launch URL、会话 cookie 的值或个人 `config.toml` 写入仓库或提交到 git。
    - 绝不读取 DSH 私有凭据存储（`$DSH_HOME/.credentials.yaml`）来自行签发或推断凭据；绝不抓取 `dsh web` 的 stdout、日志或 journal 来获取 token。
    - 日志中打印 URL 或凭据时，**必须对 token 打码**（例如仅保留后 4 位：`?token=***a1b2`）。
-5. **全透明窗口的首帧必须有内容**（GTK 4.22 渲染模型）：窗口背景全透明时，可见页若还没有任何内容（例如刚创建、尚未渲染的 WebView），整棵渲染树为空，GTK 不提交 buffer，合成器永不映射这个窗口；而 WebKit 要等窗口可见才产出第一帧，两边互相等待。主窗口的首帧一律交给原生状态页，WebView 加载完成、状态页再画过一帧之后才成为可见页（窗口关着时合成器不发帧回调、GDK 不渲染，等重开后状态页的第一帧）。GTK 按控件缓存渲染结果（`render_node` + `draw_needed`），排查帧相关问题时先读 `.agents/skills/debug-main-window/SKILL.md`。
+5. **全透明窗口的首帧必须有内容**（GTK 4.22 渲染模型）：窗口背景全透明时，可见页若还没有任何内容（例如刚创建、尚未渲染的 WebView），整棵渲染树为空，GTK 不提交 buffer，合成器永不映射这个窗口；而 WebKit 要等窗口可见才产出第一帧，两边互相等待。主窗口的首帧一律交给原生状态页，WebView 加载完成、状态页再画过一帧之后才成为可见页（窗口关着时合成器不发帧回调、GDK 不渲染，等重开后状态页的第一帧）。GTK 按控件缓存渲染结果（`render_node` + `draw_needed`），排查帧相关问题时先读 monorepo 仓库根的 `.agents/skills/debug-main-window/SKILL.md`。
 6. **GTK 只在主线程，WebKit 沙箱不进 `guix shell`**：gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上使用，测试把闭包交给 `crate::test_ui::on_gtk_thread`；用 gdb 调 GTK 时先 `thread 1`，在别的线程上调用会把事件源挂到那个线程的主循环上。WebKit 的沙箱（bwrap）在 `guix shell` 里起不来，要真正加载页面的测试与调试实例先在 `guix shell` 里编译，再在普通环境直接运行二进制（`just test-live` 与 `just app-debug` 在 Guix 环境里会被拦下，提示到普通终端执行；`just app-run` / `just app-run-release` 只在 `guix shell` 里构建，随后直接执行构建出的二进制）。根因已定位：Guix 的 `webkitgtk` 补丁把 `GUIX_LOCPATH` 里的每一项用 `--ro-bind-try` 挂进 bwrap，而 `guix shell` / profile 的首项 `…-profile/lib/locale` 是符号链接，bwrap 0.13.0 拒绝在符号链接目标上挂载，`xdg-dbus-proxy` 起不来。应用启动时（`main` 最早处）会把 `GUIX_LOCPATH` 里的符号链接解析成真实目录，因此开发运行时也能保持沙箱；打包时（§6.2）再由 `wrap-program` 覆盖为 `glibc-utf8-locales/lib/locale`。不要设 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`。
 7. **与 DSH 通信的首选方式是 DSH 插件**：凡是需要与 DSH 或它的 WebUI 交互的新功能，优先做成一个 DSH 插件、由它暴露接口，而不是依赖页面内部结构（类名、localStorage 键、全局对象）。§4.5 的会话直达是在没有插件时的过渡手段，DSH 一旦改了页面内部结构就可能失效，届时用插件替换。
 8. **GTK 自己攥着每个顶层窗口**（GTK 4.22 实测）：`GtkWindow` 一构造就被记进一张全局的顶层窗口表，GTK 因此持有它的一个引用，只有 `gtk_window_destroy()` 才丢弃（gtk-rs 的 `window.destroy()`，它顺带把窗口从 application 里移走）。只把窗口从 application 移走、再丢掉自己这一份，窗口连同里面的控件永远不释放。主窗口与悬浮窗都常驻到进程结束，不涉及；要真正销毁一个窗口（包括测试收尾）就必须调用它。
@@ -82,8 +82,6 @@
 │       ├── pet-download.js     # 从 npm/jsDelivr 直接下载桌宠素材到 dsh-glance 数据目录
 │       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
 ├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
-├── .agents/skills/
-│   └── debug-main-window/      # 主窗口调试手册与 gdb 探针脚本
 └── src/
     ├── main.rs                 # 入口、单实例 Application、CLI 参数路由
     ├── i18n/                   # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
@@ -514,7 +512,7 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - **Commit**：`feat(blur): add self-contained background blur with GTK version detection`
 
 ### Milestone 5：延迟加载 WebKit6 主窗口与 10 分钟空闲销毁
-- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现主题化的双层透明、自持 blur、凭据自动登录、会话直达、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView；`src/debug.rs` 与 `--status` / `--eval` 调试手段；调试手册 `.agents/skills/debug-main-window/`；`just test-live` 覆盖的真机验收测试。
+- **交付物**：`src/main_window/{mod.rs,webview.rs,error_page.rs}`，实现主题化的双层透明、自持 blur、凭据自动登录、会话直达、重试中/5 次失败后错误页、快捷键、关闭隐藏 + 可配置 10 分钟空闲销毁 WebView；`src/debug.rs` 与 `--status` / `--eval` 调试手段；调试手册在 monorepo 仓库根的 `.agents/skills/debug-main-window/`；`just test-live` 覆盖的真机验收测试。
 - **验收**：
   1. 仅启动悬浮窗模式时不产生 `WebKitWebProcess`。
   2. 打开主窗口后正常加载完整 DSH WebUI，背景透明 + 毛玻璃生效，亮色与暗色主题下文字都清晰（`live_light_theme` 在亮色主题下截图，截图落在 `target/live-shots/`）。

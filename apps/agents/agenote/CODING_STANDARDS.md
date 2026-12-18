@@ -70,7 +70,7 @@ python3 tools/codegen/check.py              # 校验 JSON 正则 / Markdown 散�
 
 `agenote-base` / `agenote-curator` / `agenote-review` 是**行为规范的载体**：写入流程、卡片格式、策展策略写在这里，改策略**不该发版**。
 
-- 本仓 `.agents/skills/` 是**项目级**副本（随 git 版本化，`skills-lock.json` 记录 hash），cwd 在本仓内时优先加载它；`~/.agents/skills/` 是全局副本。上游有更新时同步。
+- 仓库根 `.agents/skills/` 是**项目级**副本（随 git 版本化，根目录的 `skills-lock.json` 记录 hash；各项目的 skill 都集中在仓库根），cwd 在本仓库内时优先加载它；`~/.agents/skills/` 是全局副本。上游有更新时同步。
 - 来自 `mattpocock/skills` 的 skill **保持上游原样**。定制只写进 `packages/agenote-skills/` 或本仓文档；直接改项目级副本会在同步时被覆盖。
 - 改本文件或任何 skill 时用 **writing-for-agents** skill。
 

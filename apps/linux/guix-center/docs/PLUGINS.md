@@ -5,7 +5,7 @@
 
 guix-center 的核心只支持 Guix 原生机制：`operating-system` / `home-environment` 的字段、服务集合、包集合。用户自制机制（stow 部署、同步脚本、第三方工具包装）走插件：插件是独立可执行程序，guix-center 按 JSON 协议调用它。任何能读写 stdin/stdout 的语言都能写插件。
 
-插件来自用户自己的仓库或数据目录，与 shell 脚本同级别信任：guix-center 不沙箱、不限制它能做什么，只负责发现、调用、展示与刷新。编写指南在 `.agents/skills/guix-center-plugins/SKILL.md`，本文记协议契约与设计取舍。
+插件来自用户自己的仓库或数据目录，与 shell 脚本同级别信任：guix-center 不沙箱、不限制它能做什么，只负责发现、调用、展示与刷新。编写指南在 monorepo 仓库根的 `.agents/skills/guix-center-plugins/SKILL.md`，本文记协议契约与设计取舍。
 
 ## 发现与遮蔽
 

@@ -13,4 +13,4 @@
 ## Documentation and skills
 
 - `docs/SPEC.md` — authoritative project specification and staged acceptance criteria.
-- `.agents/skills/` — project skills and workflows.
+- Repository-root `.agents/skills/debug-main-window/` — main-window debugging handbook and gdb probe. Skills are shared and live at the repository root, never inside a project.

@@ -311,7 +311,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ## 11.5 插件
 
-核心只支持 Guix 原生机制；用户自制机制（dotfiles 的 stow 部署、同步脚本、第三方工具包装）走插件。插件是独立可执行程序，协议契约见 `docs/PLUGINS.md`，编写指南在 `.agents/skills/guix-center-plugins/SKILL.md`。
+核心只支持 Guix 原生机制；用户自制机制（dotfiles 的 stow 部署、同步脚本、第三方工具包装）走插件。插件是独立可执行程序，协议契约见 `docs/PLUGINS.md`，编写指南在 monorepo 仓库根的 `.agents/skills/guix-center-plugins/SKILL.md`。
 
 - 发现：`<仓库>/guix-center/plugins/<id>/` 与 `$XDG_DATA_HOME/guix-center/plugins/<id>/`，仓库级遮蔽用户级；缺 `plugin.scm` 的目录忽略。
 - 声明：`(guix-center-plugin (id …) (version 1) (title …) (icon …) (page (order N)) (scan (exec "…")) (actions …))`，未知版本与缺字段 fail-closed。

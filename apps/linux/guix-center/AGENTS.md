@@ -75,7 +75,7 @@ go tool mygo dev                        # 运行并热重载（原生 UI，不�
 
 ## 原生 UI 的写法
 
-视图函数只跑一次（挂载时），之后靠信号与绑定驱动；状态放 Shell 各 state 簇（`rev` 信号 + `touch()` 发布）、控件草稿用 `*ui.Signal`，编辑器/diff 状态常驻指针、改字段后 `Refresh()`。写信号只能在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里；`if/for/switch` 依赖状态必须进 `ui.Show`/`ui.For`/`ui.Dynamic`（Dynamic 重建整棵子树，别包有状态控件）。多行文本仍只经 `textview.go` 的构造器。细节与验证方法见 `.agents/skills/mygo-maintenance/SKILL.md`；MyGo 源码与文档在 `go list -m -f '{{.Dir}}' github.com/egoist/mygo`，迁移模式裁决在仓库历史里（`git log` 的迁移提交链）。
+视图函数只跑一次（挂载时），之后靠信号与绑定驱动；状态放 Shell 各 state 簇（`rev` 信号 + `touch()` 发布）、控件草稿用 `*ui.Signal`，编辑器/diff 状态常驻指针、改字段后 `Refresh()`。写信号只能在 handler、`ui.Watch` 的 apply、`win.Update`/`c.Post` 回调里；`if/for/switch` 依赖状态必须进 `ui.Show`/`ui.For`/`ui.Dynamic`（Dynamic 重建整棵子树，别包有状态控件）。多行文本仍只经 `textview.go` 的构造器。细节与验证方法见 monorepo 仓库根的 `.agents/skills/mygo-maintenance/SKILL.md`；MyGo 源码与文档在 `go list -m -f '{{.Dir}}' github.com/egoist/mygo`，迁移模式裁决在仓库历史里（`git log` 的迁移提交链）。
 
 ## 文风
 

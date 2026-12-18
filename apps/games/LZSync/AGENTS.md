@@ -75,4 +75,4 @@ just dev         # mygo dev 热重载（Go 代码 / 配置 / 资源变更即重�
 
 ## 技能索引
 
-- `.agents/skills/` — 项目技能与工作流（mygo-maintenance：改 UI/appsvc 前先读；mygo-native-modules：写原生模块时读）
+- 仓库根 `.agents/skills/` — 各项目共用的 skill 都集中在仓库根，项目内不放（mygo-maintenance：改 UI/appsvc 前先读；mygo-native-modules：写原生模块时读）
