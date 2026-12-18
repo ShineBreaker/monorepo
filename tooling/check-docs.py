@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验渐进式披露文档、项目矩阵路径与本地 Markdown 链接。"""
+"""校验渐进式披露文档、项目矩阵路径与本地文档链接。"""
 
 from __future__ import annotations
 
@@ -109,8 +109,6 @@ def check_links() -> list[str]:
             path = unquote(path).strip()
             if path.startswith("?"):
                 path = ""
-            if Path(path).suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
-                continue
             candidate = document if not path else (document.parent / path).resolve()
             try:
                 candidate.relative_to(ROOT)

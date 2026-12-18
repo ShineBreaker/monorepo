@@ -43,14 +43,17 @@ Legacy Guide
             root = Path(directory)
             source = root / "source.md"
             target = root / "target.md"
-            source.write_text("[valid](target.md#real-heading) [broken](target.md#missing)", encoding="utf-8")
+            source.write_text("[valid](target.md#real-heading) [broken](target.md#missing) ![image](missing.png)", encoding="utf-8")
             target.write_text("# Real Heading", encoding="utf-8")
             with patch.object(check_docs, "ROOT", root), patch.object(
                 check_docs, "markdown_files", return_value=[source, target]
             ):
                 self.assertEqual(
                     check_docs.check_links(),
-                    ["source.md -> target.md#missing (标题锚点不存在)"],
+                    [
+                        "source.md -> target.md#missing (标题锚点不存在)",
+                        "source.md -> missing.png",
+                    ],
                 )
 
 
