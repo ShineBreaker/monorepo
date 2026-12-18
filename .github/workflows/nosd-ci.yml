@@ -7,12 +7,14 @@ on:
       - apps/linux/nosd/**
       - justfile
       - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/nosd-ci.yml
   pull_request:
     paths:
       - apps/linux/nosd/**
       - justfile
       - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/nosd-ci.yml
 
 env:
@@ -39,7 +41,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git qt6-declarative quickshell python just
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Locate qmllint
         id: qmllint
@@ -55,7 +57,7 @@ jobs:
           QTQML: /usr/lib/qt6/qml
           QSQML: /usr/lib/qt6/qml
           NOSD_VERIFY_DIR: /tmp/nosd-verify
-        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-ci
+        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-qml-ci
 
   # Cheap sanity for the helper scripts shipped in the repo.
   scripts:
@@ -65,42 +67,21 @@ jobs:
       run:
         working-directory: apps/linux/nosd/packages/nosdshell
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
 
-      - name: bash -n all shell scripts
-        run: |
-          set -euo pipefail
-          find Scripts -name "*.sh" -print0 | xargs -0 -n1 bash -n
-          find Scripts -name "*.sh" | wc -l | xargs echo "bash -n ok:"
-
-      - name: python -m py_compile all python scripts
-        run: |
-          set -euo pipefail
-          find Scripts -name "*.py" -print0 | xargs -0 -n1 python3 -m py_compile
-          find Scripts -name "*.py" | wc -l | xargs echo "py_compile ok:"
-
-      # Repo consistency: every settings key declared in both defaults and
-      # Settings.qml with a reader; every translation key referenced by code.
-      - name: settings/translation key checks
-        run: |
-          set -euo pipefail
-          python3 Scripts/dev/check-settings-keys.py
-          python3 Scripts/dev/check-translations.py
+      - name: scripts, settings, and translation checks
+        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-scripts-ci
 
   # 仓库级工具链（release build.py 等）的语法自检。
   repo-tools:
     name: repo-tools
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - name: py_compile repo tools
-        run: |
-          set -euo pipefail
-          find apps/linux/nosd/tools -name "*.py" -print0 | xargs -0 -n1 python3 -m py_compile
-      - name: build.py --list
-        run: python3 apps/linux/nosd/tools/release/build.py --list
-      - name: release script version guard
-        run: python3 apps/linux/nosd/tools/release/test_release_script.py
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
+      - name: nosd repository tools
+        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-tools-ci
 
   # docs/legacy/ is generated — fail if it drifts from the vendored source
   # or the converter itself (catches both hand edits and stale output).
@@ -111,19 +92,8 @@ jobs:
       run:
         working-directory: apps/linux/nosd/packages/nosdshell
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Fetch vendored docs source (pinned commit)
-        run: |
-          git init --object-format=sha1 /tmp/noctalia-docs
-          git -C /tmp/noctalia-docs remote add origin https://github.com/noctalia-dev/noctalia-docs.git
-          git -C /tmp/noctalia-docs fetch --depth 1 origin ed33c13421ff6b852606d1f755c251dc390031a3
-          git -C /tmp/noctalia-docs checkout FETCH_HEAD
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
 
       - name: Regenerate docs/legacy and compare
-        run: |
-          python3 Scripts/docs/vendor-legacy-docs.py /tmp/noctalia-docs
-          git diff --exit-code -- docs/legacy || {
-            echo "::error::docs/legacy/ is out of sync with Scripts/docs/vendor-legacy-docs.py — regenerate it"
-            exit 1
-          }
+        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-docs-sync-ci
