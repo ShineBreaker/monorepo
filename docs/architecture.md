@@ -30,6 +30,8 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 | 文档链接和矩阵路径校验 | tooling/check-docs.py |
 | 项目内语义源 | 各项目自己的 AGENTS.md、spec/ 与 ADR |
 
+候选组件的审计证据、保留基准与不合并理由见 [统一决策记录](decisions/0001-monorepo-unification.md)。
+
 ## 命名与新增项目
 
 新增应用必须登记到项目矩阵，提供局部 AGENTS.md、README.md 与至少一个可重复的验证入口。共享层新增内容必须同时说明调用方、依赖方向和迁移后的旧入口。
