@@ -1,0 +1,46 @@
+name: pi-ui CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/agents/pi-ui/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/pi-ui-ci.yml
+  pull_request:
+    paths:
+      - apps/agents/pi-ui/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/pi-ui-ci.yml
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/agents/pi-ui
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Run typecheck and tests
+        run: just -f "$GITHUB_WORKSPACE/justfile" pi-ui-ci
