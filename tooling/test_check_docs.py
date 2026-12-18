@@ -43,7 +43,12 @@ Legacy Guide
             root = Path(directory)
             source = root / "source.md"
             target = root / "target.md"
-            source.write_text("[valid](target.md#real-heading) [broken](target.md#missing) ![image](missing.png)", encoding="utf-8")
+            source.write_text(
+                '[valid](target.md#real-heading) [broken](target.md#missing) '
+                '![image](missing.png) <img src="missing-html.png"> '
+                '<a href="missing-page.md">broken</a>',
+                encoding="utf-8",
+            )
             target.write_text("# Real Heading", encoding="utf-8")
             with patch.object(check_docs, "ROOT", root), patch.object(
                 check_docs, "markdown_files", return_value=[source, target]
@@ -53,6 +58,8 @@ Legacy Guide
                     [
                         "source.md -> target.md#missing (标题锚点不存在)",
                         "source.md -> missing.png",
+                        "source.md -> missing-html.png",
+                        "source.md -> missing-page.md",
                     ],
                 )
 

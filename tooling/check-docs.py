@@ -15,6 +15,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 MATRIX = ROOT / "tooling/project-matrix.toml"
 LINK_RE = re.compile(r"!?\[[^]]*\]\(([^)]+)\)")
+HTML_LINK_RE = re.compile(r"<(?:a|img)\b[^>]*?\b(?:href|src)=['\"]([^'\"]+)['\"][^>]*>", re.IGNORECASE)
 FENCED_CODE_RE = re.compile(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$")
 HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
 SETEXT_RE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
@@ -99,7 +100,7 @@ def check_links() -> list[str]:
     anchor_cache: dict[Path, set[str]] = {}
     for document in markdown_files():
         text = FENCED_CODE_RE.sub("", document.read_text(encoding="utf-8"))
-        for raw_target in LINK_RE.findall(text):
+        for raw_target in (*LINK_RE.findall(text), *HTML_LINK_RE.findall(text)):
             target = raw_target.strip()
             if target.startswith("<") and target.endswith(">"):
                 target = target[1:-1]
