@@ -26,7 +26,7 @@ cd "$root/$project_path"
 case "$project:$task" in
   agenote:ci)
     cd packages/agenote
-    uv sync --extra test
+    uv sync --locked --extra test
     uv run pytest -q
     ;;
   dsh-glance:ci)

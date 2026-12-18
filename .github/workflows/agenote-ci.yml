@@ -140,7 +140,7 @@ jobs:
       # zcode/hermes 实装直接取本仓 packages/ 下的包。
       - name: 安装 CLI（selftest 需要 spawn 真 agenote）
         working-directory: apps/agents/agenote/packages/agenote
-        run: uv sync
+        run: uv sync --locked
 
       - name: bash injectors/selftest.sh
         working-directory: apps/agents/agenote/packages/agenote
