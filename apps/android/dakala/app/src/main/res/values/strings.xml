@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">打卡啦</string>
+
+    <!-- 主界面 -->
+    <string name="settings_monitor_apps">设置监控应用</string>
+    <string name="settings_notification_time">设置通知时间</string>
+    <string name="incomplete_section">未完成</string>
+    <string name="completed_section">已完成</string>
+    <string name="no_monitored_apps">暂无监控应用，点击上方按钮添加</string>
+
+    <!-- Tab 标签 -->
+    <string name="tab_app_check">应用打卡</string>
+    <string name="tab_custom_check">自定义打卡</string>
+    <string name="tab_todo">待办</string>
+
+    <!-- 自定义打卡 -->
+    <string name="add_custom_check">添加自定义打卡</string>
+    <string name="edit_custom_check">编辑自定义打卡</string>
+    <string name="custom_check_name">名称</string>
+    <string name="custom_check_icon">图标</string>
+    <string name="delete_custom_check">删除</string>
+    <string name="confirm_delete">确认删除</string>
+    <string name="confirm_delete_message">确定要删除「%s」吗？</string>
+    <string name="no_custom_check_items">暂无自定义打卡项\n点击下方按钮添加</string>
+
+    <!-- 应用状态 -->
+    <string name="status_opened">已打开</string>
+    <string name="status_not_opened">未打开</string>
+    <string name="duration_format">%d分钟</string>
+    <string name="duration_seconds_format">%d秒</string>
+
+    <!-- 权限相关 -->
+    <string name="permission_required">需要权限</string>
+    <string name="usage_permission_message">请前往设置 > 应用 > 打卡啦 > 权限 > 最近使用的应用，开启权限后才能监控应用使用情况</string>
+    <string name="go_to_settings">前往设置</string>
+    <string name="permission_denied">权限被拒绝，无法监控应用使用情况</string>
+
+    <!-- 通知相关 -->
+    <string name="notification_title">打卡提醒</string>
+    <string name="notification_content_incomplete">以下应用今日未完成打卡目标：</string>
+    <string name="notification_content_not_opened">未打开：%s</string>
+    <string name="notification_content_insufficient" formatted="false">时长不足：%s（%d分钟）</string>
+    <string name="notification_channel_name">打卡提醒</string>
+    <string name="notification_channel_description">定时提醒您完成每日应用打卡目标</string>
+
+    <!-- Org 待办 -->
+    <string name="todo_add">添加待办</string>
+    <string name="todo_add_title">添加待办</string>
+    <string name="todo_title_label">标题</string>
+    <string name="todo_title_hint">例如：买东西</string>
+    <string name="todo_pick_file">选择 Org 文件</string>
+    <string name="todo_create_file">新建 Org 文件</string>
+    <string name="todo_no_file">尚未选择 Org 文件\n选择一个 org 文件来管理待办</string>
+    <string name="todo_empty">文件中没有待办事项</string>
+    <string name="todo_untitled">（无标题）</string>
+    <string name="todo_mark_done">标记完成</string>
+    <string name="todo_mark_undone">取消完成</string>
+
+    <!-- 小部件 -->
+    <string name="widget_title">打卡状态</string>
+    <string name="widget_no_data">暂无数据</string>
+    <string name="widget_all_completed">今日目标已全部完成！</string>
+    <string name="widget_refresh">刷新</string>
+    <string name="widget_no_org_file">未设置 Org 文件</string>
+    <string name="widget_todo_empty">没有待办事项</string>
+
+    <!-- 应用选择 -->
+    <string name="select_apps_title">选择要监控的应用</string>
+    <string name="search_hint">搜索应用</string>
+    <string name="save">保存</string>
+    <string name="cancel">取消</string>
+    <string name="delete">删除</string>
+
+    <!-- 设置 -->
+    <string name="default_notification_time">22:00</string>
+    <string name="default_duration_threshold">10分钟</string>
+    <string name="duration_threshold_label">时长阈值（分钟）</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_section_check">打卡</string>
+    <string name="settings_section_todo">待办</string>
+    <string name="settings_section_widget">小部件</string>
+    <string name="settings_section_permission">权限</string>
+    <string name="settings_monitored_apps">监控应用</string>
+    <string name="settings_monitored_apps_value">已选 %d 个应用</string>
+    <string name="settings_default_duration">默认打卡时长</string>
+    <string name="settings_org_file">Org 待办文件</string>
+    <string name="settings_org_file_none">未设置</string>
+    <string name="storage_primary">内部存储</string>
+    <string name="settings_widget_opacity">小部件透明度</string>
+    <string name="settings_widget_opacity_value">%d%%</string>
+    <string name="settings_widget_todos">小部件待办</string>
+    <string name="settings_widget_todos_all">全部任务（未完成在前）</string>
+    <string name="settings_widget_todos_incomplete">仅未完成</string>
+    <string name="todo_edit">编辑待办</string>
+    <string name="todo_state_label">状态</string>
+    <string name="todo_priority_label">优先级</string>
+    <string name="todo_priority_none">无</string>
+    <string name="todo_tags_label">标签</string>
+    <string name="todo_tags_hint">空格或逗号分隔</string>
+    <string name="todo_scheduled">计划时间</string>
+    <string name="todo_deadline">截止时间</string>
+    <string name="clear">清除</string>
+    <string name="not_set">未设置</string>
+    <string name="todo_delete">删除待办</string>
+    <string name="todo_delete_confirm">确定删除「%s」吗？该操作会直接修改 org 文件。</string>
+    <string name="settings_usage_permission">使用情况访问</string>
+    <string name="settings_permission_granted">已授权</string>
+    <string name="settings_permission_denied">未授权</string>
+    <string name="widget_opacity_dialog_title">小部件透明度</string>
+
+    <!-- 时间选择 -->
+    <string name="select_time">选择通知时间</string>
+    <string name="confirm">确认</string>
+    <string name="done">完成</string>
+
+    <!-- 时长与重置时间滚轮 -->
+    <string name="duration_wheel_total">共 %s</string>
+    <string name="settings_default_reset_time">默认重置时间</string>
+    <string name="reset_time_dialog_title">重置时间</string>
+    <string name="reset_time_description">每天在该时间点重置打卡进度</string>
+    <string name="reset_time_follow_global">跟随全局（%s）</string>
+    <string name="app_check_settings_target">目标时长</string>
+    <string name="app_check_settings_reset">重置时间</string>
+</resources>
