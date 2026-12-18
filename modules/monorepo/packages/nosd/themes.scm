@@ -10,7 +10,6 @@
   #:use-module (guix gexp)
   #:use-module ((guix licenses) #:prefix license:)
   #:use-module (guix packages)
-  #:use-module (guix git-download)
   #:use-module (guix build-system copy)
   #:use-module (guix build-system trivial)
   #:use-module (gnu packages gtk)
@@ -23,7 +22,7 @@
   "本仓库检出的 nosd 目录；各主题包只安装自己的组件子树。"
   (local-file %source-dir "nosd-checkout"
               #:recursive? #t
-              #:select? (git-predicate %source-dir)))
+              #:select? (tracked-file-predicate %source-dir)))
 
 (define (component-version component)
   (first-line (in-vicinity %source-dir

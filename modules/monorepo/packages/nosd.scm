@@ -60,7 +60,7 @@
 (define %nosdshell-source
   (local-file %source-dir "nosd-checkout"
               #:recursive? #t
-              #:select? (git-predicate %source-dir)))
+              #:select? (tracked-file-predicate %source-dir)))
 
 ;; Our quickshell fork (nosDshell/quickshell-nosd): upstream master
 ;; kept linear on top of the version 0.3.2 commit by a daily CI sync

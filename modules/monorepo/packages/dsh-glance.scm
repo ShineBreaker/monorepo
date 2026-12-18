@@ -17,7 +17,6 @@
   #:use-module (guix packages)
   #:use-module (guix gexp)
   #:use-module (monorepo utils)
-  #:use-module (guix git-download)
   #:use-module (guix modules)
   #:use-module (guix build-system cargo)
   #:use-module (guix import crate)
@@ -58,7 +57,7 @@
  (version %version)
  (source (local-file %source-dir
                      #:recursive? #t
-                     #:select? (git-predicate %source-dir)))
+                     #:select? (tracked-file-predicate %source-dir)))
  (build-system cargo-build-system)
  (arguments
   (list

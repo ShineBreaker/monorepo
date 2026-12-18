@@ -8,7 +8,7 @@
 ;;;   guix build -L modules guix-center        构建当前检出
 ;;;   guix shell -D -L modules guix-center    包的开发环境（inputs 与 native-inputs）
 ;;;
-;;; 源码取自当前 git 检出，git-predicate 只收已跟踪的文件，所以新文件先提交再构建。
+;;; 源码取自当前 git 检出，tracked-file-predicate 只收已跟踪的文件，所以新文件先提交再构建。
 ;;; 固定版本的正式包定义在 jeans channel；构建流程见 docs/PACKAGING.md。
 
 (define-module (monorepo packages guix-center)
@@ -18,7 +18,6 @@
   #:use-module (guix gexp)
   #:use-module (monorepo utils)
   #:use-module (guix download)
-  #:use-module (guix git-download)
   #:use-module (guix utils)
   #:use-module (guix build-system go)
   #:use-module ((guix licenses) #:prefix license:)
@@ -236,7 +235,7 @@
      (local-file %source-dir
                  "guix-center-checkout"
                  #:recursive? #t
-                 #:select? (git-predicate %source-dir)))
+                 #:select? (tracked-file-predicate %source-dir)))
     (build-system go-build-system)
     (arguments
      %arguments)
