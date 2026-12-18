@@ -34,6 +34,7 @@ defaults:
     working-directory: apps/linux/nosd
 
 env:
+  GIT_DEFAULT_HASH: sha256
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:

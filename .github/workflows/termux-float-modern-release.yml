@@ -12,6 +12,9 @@ on:
         description: 'Existing tag to build and attach to (e.g. termux-float-modern-v0.21.0)'
         required: true
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 defaults:
   run:
     working-directory: apps/android/termux-float-modern

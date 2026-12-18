@@ -34,6 +34,7 @@ defaults:
     working-directory: apps/games/LZSync
 
 env:
+  GIT_DEFAULT_HASH: sha256
   REALM_VERSION: "20.1.1"
 
 jobs:

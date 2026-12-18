@@ -11,6 +11,9 @@ on:
         required: true
         type: string
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 permissions:
   contents: write
 

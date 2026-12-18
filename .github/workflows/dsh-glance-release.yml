@@ -5,6 +5,9 @@ on:
     tags:
       - 'dsh-glance-v*'
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 permissions:
   contents: read
 

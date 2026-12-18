@@ -16,6 +16,9 @@ on:
 
 # monorepo（ADR 0005）：7 个包、4 种语言。此前只有 CLI 的 pytest，
 # 其余包零 CI 覆盖——hermes 甚至连 git 边界都没有过。
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

@@ -11,6 +11,9 @@ on:
       - apps/linux/nosd/**
       - .github/workflows/nosd-ci.yml
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -120,7 +123,7 @@ jobs:
 
       - name: Fetch vendored docs source (pinned commit)
         run: |
-          git init /tmp/noctalia-docs
+          git init --object-format=sha1 /tmp/noctalia-docs
           git -C /tmp/noctalia-docs remote add origin https://github.com/noctalia-dev/noctalia-docs.git
           git -C /tmp/noctalia-docs fetch --depth 1 origin ed33c13421ff6b852606d1f755c251dc390031a3
           git -C /tmp/noctalia-docs checkout FETCH_HEAD
