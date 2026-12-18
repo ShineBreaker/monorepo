@@ -9,7 +9,7 @@
 
 ### CI 产物
 
-每次 push/PR（`termux-float-modern-build.yml`）和每次发布 GitHub release
+每次 push/PR（`termux-float-modern-ci.yml`）和每次发布 GitHub release
 （`termux-float-modern-release.yml`）都会把同一个 release 版本**构建两遍**——代码相同、签名不同：
 
 | 产物 | tag 命名 | 签名 | 可装环境 |
@@ -45,7 +45,7 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
    （GitHub 对 fork 仓库默认禁用，需在 Actions 页面手动启用）。手动触发构建：
 
    ```sh
-   gh workflow run termux-float-modern-build.yml --ref main
+   gh workflow run termux-float-modern-ci.yml --ref main
    gh run watch --exit-status   # 最新的 run
    ```
 

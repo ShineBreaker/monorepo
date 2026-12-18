@@ -6,13 +6,19 @@ on:
       - main
     paths:
       - apps/android/termux-float-modern/**
-      - .github/workflows/termux-float-modern-build.yml
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/termux-float-modern-ci.yml
   pull_request:
     branches:
       - main
     paths:
       - apps/android/termux-float-modern/**
-      - .github/workflows/termux-float-modern-build.yml
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/termux-float-modern-ci.yml
   schedule:
     - cron: "15 0 1 */2 *"
   workflow_dispatch:
@@ -30,6 +36,11 @@ jobs:
     steps:
       - name: Clone repository
         uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-just
+
+      - name: Run unit tests and debug build
+        run: just -f "$GITHUB_WORKSPACE/justfile" termux-float-modern-ci
 
       - name: Build
         shell: bash {0}

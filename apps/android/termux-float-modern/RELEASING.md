@@ -9,7 +9,7 @@ This documents how this fork cuts a release so the next one only takes a few min
 
 ### What CI produces
 
-Every push/PR (`termux-float-modern-build.yml`) and every published GitHub release
+Every push/PR (`termux-float-modern-ci.yml`) and every published GitHub release
 (`termux-float-modern-release.yml`) builds the release APK **twice** — same code, two signatures:
 
 | Artifact | Tag pattern | Signed with | Installable next to |
@@ -49,7 +49,7 @@ is the distribution build for anything else.
    on the Actions page. Dispatch the build manually instead:
 
    ```sh
-   gh workflow run termux-float-modern-build.yml --ref main
+   gh workflow run termux-float-modern-ci.yml --ref main
    gh run watch --exit-status   # the newest run
    ```
 
