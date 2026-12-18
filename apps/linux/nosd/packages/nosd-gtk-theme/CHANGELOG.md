@@ -12,6 +12,12 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 全面基于 `spec/tokens.toml` 经 `tools/gen-themes.py` 重建 `nosd` 与 `nosd-dark` 静态样式表，不再手工维护旧 CSS。
+- 全面支持 GTK4 与 libadwaita（注入 `:root` `--*-color` 自定义属性、无边框 `32 px` 控件、`inset` 聚焦环、现代 `-gtk-recolor` 符号图标并清理全部 GTK3 废弃属性）。
+- 对齐 4 px 格式塔间距、`16 px` 胶囊按钮、`32 px` 输入框与下拉框、`40×20` 开关、`2 px` 滑槽/进度条、叠加面阶梯及 38% 禁用态，并修复 `nosd-dark/index.theme`、`gtkrc` 背景色及居中复选图标资产。
+
 ## [0.3.1] - 2026-11-17
 
 修复 nosd-dark 内容面漂移：列表、侧栏、编辑区收敛到 `view_bg`，与亮色主题

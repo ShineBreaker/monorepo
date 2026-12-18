@@ -6,14 +6,14 @@
     python3 showcase_app.py --toolkit qt   --out /tmp/qt.png     # offscreen
 
 窗口内容模仿 shell 控制中心设置模块（DESIGN §3.5.3/§3.5.4，zh_CN 文案）：
-内容宽 352 px、窗口边距 12、组间距 10，三组「 boxed-list / Frame /
+内容宽 352 px、窗口边距 16、组间距 16（4px 格式塔阶梯），三组「 boxed-list / Frame /
 QGroupBox 」行 + 一条散落控件带。只用标准控件、不挂任何 CSS/QSS——
 截的是主题自己的脸。
 
 三组行内容（对照 BrightnessSubTab / ColorsSubTab）：
-- A 亮度滑块 49% + 背光设备下拉「默认(intel_backlight)」（170 px）；
-- B 亮度步长 SpinBox=7（170）+ 两条 Switch 行（Qt 无开关，用 QCheckBox）；
-- C 自定义强调色 Entry（占位「例如 #2CA7F8」，170）+ 深色模式计划下拉「位置」。
+- A 亮度滑块 49% + 背光设备下拉「默认(intel_backlight)」（168 px）；
+- B 亮度步长 SpinBox=7（168）+ 两条 Switch 行（Qt 无开关，用 QCheckBox）；
+- C 自定义强调色 Entry（占位「例如 #2CA7F8」，168）+ 深色模式计划下拉「位置」。
 
 快照口径：GTK4 = WidgetPaintable→Gsk render_texture→PNG（同 gtk_probe）；
 GTK3 = 窗口 cairo draw→PNG；Qt = widget.grab()。主循环等待一律
@@ -24,13 +24,11 @@ import os
 import sys
 
 CONTENT_W = 352          # DESIGN §3.5.3：frame 模式内容列宽
-WINDOW_MARGIN = 12
-GROUP_SPACING = 10
-FIELD_W = 170            # 右侧控件列宽（shell 行内 field 宽）
-# GTK4 实测行高（showcase 几何基准）：字段行 52 / 开关行 38 / 滑块行 56，
-# 含 boxed-list 行上下 6px padding；Qt 侧逐行对齐。
-ROW_FIELD = 52
-ROW_SWITCH = 38
+WINDOW_MARGIN = 16
+GROUP_SPACING = 16
+FIELD_W = 168            # 右侧控件列宽（shell 行内 field 宽，4px 网格）
+ROW_FIELD = 44
+ROW_SWITCH = 36
 ROW_SLIDER = 56
 
 L_BRIGHTNESS = "亮度"
@@ -107,8 +105,8 @@ def run_gtk4(out):
     def hbox(margins=True):
         b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         if margins:
-            b.set_margin_start(10)
-            b.set_margin_end(10)
+            b.set_margin_start(12)
+            b.set_margin_end(12)
             b.set_margin_top(8)
             b.set_margin_bottom(8)
         return b
@@ -126,8 +124,8 @@ def run_gtk4(out):
     # ---- 组 A：亮度滑块 + 背光设备
     ga = group()
     vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    vbox.set_margin_start(10)
-    vbox.set_margin_end(10)
+    vbox.set_margin_start(12)
+    vbox.set_margin_end(12)
     vbox.set_margin_top(8)
     vbox.set_margin_bottom(8)
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
@@ -243,8 +241,8 @@ def run_gtk3(out):
     def hbox(margins=True):
         b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         if margins:
-            b.set_margin_start(10)
-            b.set_margin_end(10)
+            b.set_margin_start(12)
+            b.set_margin_end(12)
             b.set_margin_top(8)
             b.set_margin_bottom(8)
         return b
@@ -261,8 +259,8 @@ def run_gtk3(out):
 
     ga = group()
     vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    vbox.set_margin_start(10)
-    vbox.set_margin_end(10)
+    vbox.set_margin_start(12)
+    vbox.set_margin_end(12)
     vbox.set_margin_top(8)
     vbox.set_margin_bottom(8)
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
@@ -365,7 +363,7 @@ def run_qt(out):
         gb = QGroupBox()          # 无标题组框 ≈ boxed-list 分组
         lay = QVBoxLayout(gb)
         gb.ensurePolished()
-        lay.setContentsMargins(10, 0, 10, 0)
+        lay.setContentsMargins(12, 0, 12, 0)
         lay.setSpacing(0)
         outer.addWidget(gb)
         groups.append((gb, lay))

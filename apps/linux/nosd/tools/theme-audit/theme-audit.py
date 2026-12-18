@@ -42,11 +42,9 @@ SCHEMES = SHELL_PKG / "Assets" / "ColorScheme"
 TOKENS = ROOT / "spec" / "tokens.toml"
 AUDIT_DIR = Path(__file__).resolve().parent
 
-# GTK 探针对象 = adw-gtk3（线上 gtk-theme-name，nosd.css 调色板经
-# gtk-3.0/gtk.css 叠加其上），语义基准就是它：按钮常态 on_surface@0.10、
-# hover 0.15、pressed/checked 0.30，无 accent 按钮面。仓内 nosd/nosd-dark
-# 主题 checked=accent 与基准有意分歧，暂不作探针对象（symlink 保留备用）。
-THEME_FOR_MODE = {"dark": "adw-gtk3-dark", "light": "adw-gtk3"}
+# GTK 探针对象 = 仓内自研统一主题 nosd（light）与 nosd-dark（dark），
+# 与 shell / GTK4 / Kvantum 共用 spec/tokens.toml 唯一令牌来源。
+THEME_FOR_MODE = {"dark": "nosd-dark", "light": "nosd"}
 
 # --- showcase：shell 参照列的几何 -----------------------------------------
 # verify.sh 的无头 sway 输出固定 1920x1080；控制中心帧 408 px 贴右缘
@@ -149,15 +147,19 @@ def run(cmd, env=None, capture=False):
 
 
 def render(nosd_theme, scheme_json, mode, work):
-    """用 shell 同款渲染器出调色板与全部模板产物，返回 (palette, paths)。"""
+    """用 shell 同款渲染器出调色板与全部模板产物，返回 palette。"""
     pal_out = work / "palette.json"
-    kv = work / "Kvantum" / "KvLibadwaita"
+    kv = work / "Kvantum" / "nosd"
     kv.mkdir(parents=True, exist_ok=True)
     renders = [
-        (SHELL_PKG / "Assets" / "Templates" / "kvantum-colloid.svg",
-         kv / "KvLibadwaita.svg"),
-        (SHELL_PKG / "Assets" / "Templates" / "kvantum-colloid.kvconfig",
-         kv / "KvLibadwaita.kvconfig"),
+        (SHELL_PKG / "Assets" / "Templates" / "kvantum-nosd.svg",
+         kv / "nosd.svg"),
+        (SHELL_PKG / "Assets" / "Templates" / "kvantum-nosd.kvconfig",
+         kv / "nosd.kvconfig"),
+        (SHELL_PKG / "Assets" / "Templates" / "kvantum-nosd-dark.svg",
+         kv / "nosdDark.svg"),
+        (SHELL_PKG / "Assets" / "Templates" / "kvantum-nosd-dark.kvconfig",
+         kv / "nosdDark.kvconfig"),
         (SHELL_PKG / "Assets" / "Templates" / "gtk3.css",
          work / "gtk-3.0" / "nosd.css"),
         (SHELL_PKG / "Assets" / "Templates" / "gtk4.css",
@@ -176,28 +178,30 @@ def render(nosd_theme, scheme_json, mode, work):
     return palette
 
 
-def make_stage(work):
+def make_stage(work, mode="dark"):
     """装出隔离的 XDG_CONFIG_HOME 与 XDG_DATA_HOME。"""
     cfg = work / "cfg"
     data = work / "data"
     (cfg / "Kvantum").mkdir(parents=True, exist_ok=True)
     (data / "themes").mkdir(parents=True, exist_ok=True)
-    # 渲染产物搬进 cfg 布局：Kvantum 主题是 cfg/Kvantum/nosd（不是嵌套 Kvantum/）
-    kv_rendered = work / "Kvantum" / "KvLibadwaita"
+    # 渲染产物搬进 cfg 布局：Kvantum 主题是 cfg/Kvantum/nosd（含 nosd + nosdDark）
+    kv_rendered = work / "Kvantum" / "nosd"
     if kv_rendered.exists():
-        shutil.move(str(kv_rendered), str(cfg / "Kvantum" / "KvLibadwaita"))
+        shutil.move(str(kv_rendered), str(cfg / "Kvantum" / "nosd"))
         shutil.rmtree(work / "Kvantum", ignore_errors=True)
     for sub in ("gtk-3.0", "gtk-4.0", "qt6ct"):
         src = work / sub
         if src.exists():
             shutil.move(str(src), str(cfg / sub))
-    (cfg / "Kvantum" / "kvantum.kvconfig").write_text("[General]\ntheme=KvLibadwaita\n")
+    kv_theme = "nosdDark" if mode == "dark" else "nosd"
+    (cfg / "Kvantum" / "kvantum.kvconfig").write_text(f"[General]\ntheme={kv_theme}\n")
+    prefer_dark = "1" if mode == "dark" else "0"
     for gtkv in ("gtk-3.0", "gtk-4.0"):
         d = cfg / gtkv
         d.mkdir(exist_ok=True)
         (d / "gtk.css").write_text('@import url("nosd.css");\n')
         (d / "settings.ini").write_text(
-            "[Settings]\ngtk-application-prefer-dark-theme=1\n"
+            f"[Settings]\ngtk-application-prefer-dark-theme={prefer_dark}\n"
             "gtk-font-name=DejaVu Sans 9\n")
     # qt6ct：走与真机同一条链 style=Kvantum + nosdshell.conf 调色板
     qt6 = cfg / "qt6ct"
@@ -349,7 +353,7 @@ def shell_ref(scheme, mode, work, refresh=False):
                      # 不生成 foot 陪跑窗口：它们会透过半透明面板渗色
                      "NOSD_SPAWN_WINDOWS": "0",
                      # 本机需要 fork 构建的 qs（上游 0.3.2 无 Services.Keyring）
-                     "QS_PKG": os.environ.get("QS_PKG", "quickshell-nosd")},
+                     "QS_PKG": os.environ.get("QS_PKG", "quickshell-nosd-git")},
                 capture=True)
         if not shot.exists():
             tail = ((r.stderr or "") + (r.stdout or ""))[-3000:]
@@ -464,7 +468,7 @@ def do_showcase(a, mode, work, outdir):
     sp = scheme_path(a.scheme)
     theme = THEME_FOR_MODE[mode]
     palette = render(find_nosd_theme(), sp, mode, work)
-    cfg, data = make_stage(work)
+    cfg, data = make_stage(work, mode)
 
     shots = Path(outdir)
     shots.mkdir(parents=True, exist_ok=True)
@@ -566,11 +570,13 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
     # 2) Qt palette 契约（[GeneralColors] 全套角色）
     check("qt palette window == surface", close(qpal.get("window"), surf, 2),
           f"{qpal.get('window')} vs {surf}")
-    # qt Base 角色 = 视图/输入面 = surface（与 GTK view_bg_color 对齐，
-    # cf8991098 起从 overlay_field/surface_container_lowest 收敛到 surface）
     check("qt palette base == surface",
           close(qpal.get("base"), surf, 2),
           f"{qpal.get('base')} vs {surf}")
+    if ovl_strong:
+        check("qt palette button == overlay_strong",
+              close(qpal.get("button"), ovl_strong, 4),
+              f"{qpal.get('button')} vs {ovl_strong}")
     check("qt palette highlight == primary", close(qpal.get("highlight"), primary, 2),
           f"{qpal.get('highlight')} vs {primary}")
     check("qt palette text == on_surface", close(qpal.get("text"), onsurf, 2),
@@ -581,48 +587,32 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
     check("qt palette link == primary", close(qpal.get("link"), primary, 2),
           f"{qpal.get('link')} vs {primary}")
 
-    # 3a) 契约面：控件面应等于叠加梯烘焙色。adw-gtk3 语义：
-    #     按钮常态 = on_surface@0.10（hover 梯档）；checked/pressed = 0.30
-    #     （checked 梯档）；输入字段 = 0.15（field 梯档）。
-    #     dominant 是控件面主色；描边/文字是少数像素。
-    if ovl_hover:
+    # 3a) 契约面：unified nosDshell 语义（DESIGN §8.1/§8.3）：
+    #     按钮常态 = overlay_strong (0.20)；button_toggled = primary；
+    #     输入字段 (entry/combo/spin) = overlay_field (0.15)。
+    if ovl_strong:
         for src, label in ((w4, "gtk4"), (wq, "qt"), (w3, "gtk3")):
             d = src.get("button", {}).get("dominant")
             if d:
-                check(f"{label} 按钮面 ≈ overlay_hover", close(d, ovl_hover, 14),
-                      f"{d} vs {ovl_hover}")
-        # GTK3 下拉是按钮形态（切换钮+箭头），面色与按钮同档
-        d = w3.get("combo", {}).get("dominant")
-        if d:
-            check("gtk3 combo面 ≈ overlay_hover", close(d, ovl_hover, 14),
-                  f"{d} vs {ovl_hover}")
+                check(f"{label} 按钮面 ≈ overlay_strong", close(d, ovl_strong, 14),
+                      f"{d} vs {ovl_strong}")
     if ovl_field:
-        for wname in ("entry", "combo"):
-            for src, label in ((w4, "gtk4"), (wq, "qt")):
+        for wname in ("entry", "combo", "spin"):
+            for src, label in ((w4, "gtk4"), (wq, "qt"), (w3, "gtk3")):
                 d = src.get(wname, {}).get("dominant")
                 if d:
                     check(f"{label} {wname}面 ≈ overlay_field",
                           close(d, ovl_field, 14), f"{d} vs {ovl_field}")
-        for wname in ("entry", "spin"):
-            d = w3.get(wname, {}).get("dominant")
-            if d:
-                check(f"gtk3 {wname}面 ≈ overlay_field",
-                      close(d, ovl_field, 14), f"{d} vs {ovl_field}")
-    if ovl_ind:
-        # 滚动条滑块 = indicator 梯档：Qt transient 滑块 idle 整体淡出，
-        # 须取 hover 采样（focused=0.30，与 GTK slider:hover 同档，
-        # 比 indicator 高一级，容差内）。
+    if ovl_checked:
         d = wq.get("scrollbar_hover", {}).get("center")
         if d:
-            check("qt 滚动条滑块 ≈ overlay_indicator",
-                  close(d, ovl_ind, 14), f"{d} vs {ovl_ind}")
-        # adw-gtk3 的滑块是 alpha(fg,0.3) 细指示条，idle 只有 3px 且
-        # 落在控件边缘——edge 采样经常打到槽/窗口上，降 WARN 只做提示。
+            check("qt 滚动条 hover ≈ overlay_checked",
+                  close(d, ovl_checked, 14), f"{d} vs {ovl_checked}")
         for src, label in ((w4, "gtk4"), (w3, "gtk3")):
             d = src.get("scrollbar", {}).get("edge")
             if d and not close(d, ovl_ind, 20):
                 res.append(("WARN", f"{label} 滚动条滑块",
-                            f"{d}（adw-gtk3 细指示条采样不稳，未达 {ovl_ind}）"))
+                            f"{d}（细指示条采样易落槽边，未达 {ovl_ind}）"))
 
     # 3b) 跨端「同一张脸」：关键控件像素对齐。
     pairs = [
@@ -632,11 +622,8 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
          wq.get("entry", {}).get("dominant"), 14),
         ("下拉框面", w4.get("combo", {}).get("dominant"),
          wq.get("combo", {}).get("dominant"), 14),
-        # 切换钮 checked 面：adw-gtk3 = on_surface@0.30，两端同语义
         ("切换钮面", w4.get("button_toggled", {}).get("dominant"),
-         wq.get("button_toggled", {}).get("dominant"), 14),
-        # 进度条：填充色 = accent，是控件内最饱和区域（避开文字像素；
-        # GTK 槽在控件中部、Qt 在底部，位置无关采样）
+         wq.get("button_toggled", {}).get("dominant"), 20),
         ("进度填充", w4.get("progressbar", {}).get("strip"),
          wq.get("progressbar", {}).get("strip"), 24),
     ]
@@ -647,45 +634,38 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
         else:
             res.append(("WARN", f"gtk4↔qt {name}", f"缺数据 gtk={g} qt={q}"))
 
-    # GTK3↔GTK4 同脸：同语义控件跨代面色一致（combo 除外——GTK3 是按钮形态）
+    # GTK3↔GTK4 同脸：同语义控件跨代面色一致
     if w3:
-        for name in ("button", "entry", "spin"):
+        for name in ("button", "entry", "combo", "spin", "button_toggled"):
             g, q = (w3.get(name, {}).get("dominant"),
                     w4.get(name, {}).get("dominant"))
             if g and q:
                 check(f"gtk3↔gtk4 {name}面", close(g, q, 14),
                       f"gtk3 {g} vs gtk4 {q}")
 
-    # 4) accent 跟随：勾选/切换须命中 primary 家族。
-    # 勾选标记是细笔画，用 saturated（最饱和像素）抓 accent。
+    # 4) accent 跟随：勾选/切换/切换钮须命中 primary 家族。
     for src, key, label in ((w4, "switch_on", "gtk4"),
                             (w4, "check_on", "gtk4"),
                             (w4, "radio_on", "gtk4"),
+                            (w4, "button_toggled", "gtk4"),
                             (w3, "switch_on", "gtk3"),
                             (w3, "check_on", "gtk3"),
                             (w3, "radio_on", "gtk3"),
+                            (w3, "button_toggled", "gtk3"),
                             (wq, "check_on", "qt"),
-                            (wq, "radio_on", "qt")):
+                            (wq, "radio_on", "qt"),
+                            (wq, "button_toggled", "qt")):
         rec = src.get(key, {})
-        sat = rec.get("saturated") or rec.get("center")
+        sat = rec.get("dominant") if key == "button_toggled" else (rec.get("saturated") or rec.get("center"))
         if sat:
-            check(f"{label} {key} accent", close(sat, primary, 45),
+            check(f"{label} {key} accent", close(sat, primary, 35 if key == "button_toggled" else 45),
                   f"{sat} vs {primary}")
     pb3 = w3.get("progressbar", {})
     if pb3.get("dominant"):
         check("gtk3 进度填充 accent", close(pb3["dominant"], primary, 45),
               f"{pb3['dominant']} vs {primary}")
-    # adw-gtk3 的 checked 按钮是 on_surface@0.30 叠加深色面，无 accent
-    if ovl_checked:
-        for src, label in ((w4, "gtk4"), (wq, "qt"), (w3, "gtk3")):
-            d = src.get("button_toggled", {}).get("dominant")
-            if d:
-                check(f"{label} button_toggled ≈ overlay_checked",
-                      close(d, ovl_checked, 14), f"{d} vs {ovl_checked}")
 
-    # 链接：adw-gtk3 的 LinkButton 用 @accent_color（即我们的 primary），
-    # 不是仓内 nosd 主题的 accent_standalone 族。链接是稀疏文字：取「离窗口
-    # 底色最远」的字芯像素（farbg），AA 混色多，容差放宽。
+    # 链接
     for src, label in ((w4, "gtk4"), (w3, "gtk3")):
         d = src.get("link", {}).get("farbg")
         if d:
@@ -699,13 +679,7 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
             check(f"qt {wname} ≈ surface", close(d, surf, 4),
                   f"{d} vs {surf}")
 
-    # 5) 几何令牌：按钮=radiusPill 胶囊、文本字段=radiusItem（DESIGN.md / Style.qml）。
-    #    几何契约只管我们自己的实现（nosd 主题、Kvantum 为上游 Colloid 几何只注色
-    #    ——见 DESIGN §8）；adw-gtk3 是颜色/状态层基准，几何属上游设计，跳过。
-    theme = THEME_FOR_MODE[mode]
-    if not theme.startswith("nosd"):
-        res.append(("WARN", "几何契约", f"{theme} 非自有主题，圆角/高度检查跳过"))
-        return res
+    # 5) 几何令牌：GTK4、GTK3、Qt 三端统一检查
     rt = tokens["radius"]
     exp_radius = {"button": tokens["controls"]["button_radius"],
                   "entry": rt["radiusItem"],
@@ -715,33 +689,36 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
         g = rec.get("face") or rec.get("geom", {})
         return g.get("radius_est")
 
-    for src, name in ((w4, "button"), (w3, "button"),
-                      (w4, "entry"), (w3, "entry")):
-        rec = src.get(name, {})
-        est = radius_est(rec)
-        want = exp_radius[name]
-        if est is None:
-            res.append(("WARN", f"{name} 圆角", "无可测角"))
-            continue
-        check(f"{name} 圆角 ≈ {want}", abs(est - want) <= 2,
-              f"估计 {est}（实测角 {(rec.get('face') or rec.get('geom', {})).get('r_tl')},"
-              f"{(rec.get('face') or rec.get('geom', {})).get('r_tr')},"
-              f"{(rec.get('face') or rec.get('geom', {})).get('r_bl')},"
-              f"{(rec.get('face') or rec.get('geom', {})).get('r_br')}）")
+    for src, label in ((w4, "gtk4"), (w3, "gtk3"), (wq, "qt")):
+        for name in ("button", "entry"):
+            rec = src.get(name, {})
+            est = radius_est(rec)
+            want = exp_radius[name]
+            if est is None:
+                res.append(("WARN", f"{label} {name} 圆角", "无可测角"))
+                continue
+            check(f"{label} {name} 圆角 ≈ {want}", abs(est - want) <= 2,
+                  f"估计 {est}（实测角 {(rec.get('face') or rec.get('geom', {})).get('r_tl')},"
+                  f"{(rec.get('face') or rec.get('geom', {})).get('r_tr')},"
+                  f"{(rec.get('face') or rec.get('geom', {})).get('r_bl')},"
+                  f"{(rec.get('face') or rec.get('geom', {})).get('r_br')}）")
 
-    # 6) 渲染高度：字段总高 / 开关 / 进度条厚度（DESIGN §8.3）。
-    #    静态语义在 check-tokens；这里量渲染结果，防 padding/边框/SVG 元素撑高。
+    # 6) 渲染高度：字段总高 / 按钮高 / 开关 / 进度条厚度（DESIGN §8.3）。
     ct = tokens["controls"]
 
     def size_of(rec):
         return rec.get("alloc") or rec.get("size")
 
-    for src, label in ((w4, "gtk4"), (w3, "gtk3")):
+    for src, label in ((w4, "gtk4"), (w3, "gtk3"), (wq, "qt")):
         for wname in ("entry", "spin", "combo"):
             sz = size_of(src.get(wname, {}))
             if sz:
                 check(f"{label} {wname} 渲染高 == {ct['field_height']}",
                       abs(sz[1] - ct["field_height"]) <= 1, f"{sz[1]}")
+        sz = size_of(src.get("button", {}))
+        if sz:
+            check(f"{label} button 渲染高 == {ct['button_height']}",
+                  abs(sz[1] - ct["button_height"]) <= 1, f"{sz[1]}")
     sz = size_of(w4.get("dropdown", {}))
     if sz:
         check(f"gtk4 dropdown 渲染高 == {ct['field_height']}",
@@ -755,11 +732,6 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
         if sz:
             check(f"{label} 进度条厚 == {ct['slider_groove']}",
                   abs(sz[1] - ct["slider_groove"]) <= 1, f"{sz[1]}")
-    for src, label in ((w4, "gtk4"), (w3, "gtk3")):
-        sz = size_of(src.get("button", {}))
-        if sz:
-            check(f"{label} button 渲染高 == {ct['button_height']}",
-                  abs(sz[1] - ct["button_height"]) <= 1, f"{sz[1]}")
     return res
 
 
@@ -796,7 +768,7 @@ def do_one(args, mode, work):
     theme = THEME_FOR_MODE[mode]
     bin = find_nosd_theme()
     palette = render(bin, sp, mode, work)
-    cfg, data = make_stage(work)
+    cfg, data = make_stage(work, mode)
     env = os.environ.copy()
     g4 = probe_gtk(4, theme, cfg, data, work, env)
     g3 = probe_gtk(3, theme, cfg, data, work, env) if not args.skip_gtk3 else {"widgets": {}, "vars": {}}

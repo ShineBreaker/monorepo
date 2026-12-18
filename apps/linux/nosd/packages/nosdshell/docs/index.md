@@ -16,7 +16,7 @@ nosDshell brings the classic deepin 15 (DDE 15) frosted-glass interface to Wayla
 
   _Archived mirror of the upstream Noctalia v4 documentation covering installation, configuration, color templates, plugin development, and the IPC reference. nosDshell keeps the v4 backend, so configuration and IPC docs apply directly. For visual design and surface behavior, [`DESIGN.md`](https://github.com/nosDshell/nosd/blob/main/packages/nosdshell/DESIGN.md) in this repository is authoritative._
 
-- [发版流程 / Release process](RELEASE.md)：推 `v*` tag 即由 CI 自动发版；版本号位置、Tag 规范与回滚兜底。
+- [发版流程 / Release process](RELEASE.md)：推组件前缀 tag（如 `nosdshell-v*` / `nosd-gtk-theme-v*` / `nosd-kvantum-theme-v*`）即由 CI 自动发版；版本号位置、Tag 规范与回滚兜底。UI 数值单一真相源见仓根 [`spec/tokens.toml`](../../../spec/tokens.toml) 与 [`tools/gen-themes.py`](../../../tools/gen-themes.py)。
 
 ## 链接 / Links
 

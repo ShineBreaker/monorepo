@@ -164,24 +164,26 @@ nosd 仓同时管理 shell 本体与全部周边主题，用一份 UI 契约保�
 | 目录 | 组件 | 说明 | 独立发版 tag |
 |---|---|---|---|
 | [`packages/nosdshell`](packages/nosdshell/README.md) | nosdshell | Noctalia v4 分叉，DDE 15 呈现层的 Quickshell/QML shell | `nosdshell-v*` |
-| [`packages/nosd-gtk-theme`](packages/nosd-gtk-theme/README.md) | nosd GTK 主题 | deepin / deepin-dark，GTK 2/3/4 | `nosd-gtk-theme-v*` |
-| [`packages/nosd-kvantum-theme`](packages/nosd-kvantum-theme/README.md) | nosd Kvantum 主题 | Kvantum `nosd` 主题 + 模板工具 | `nosd-kvantum-theme-v*` |
-| [`packages/fcitx5-theme-nosd`](packages/fcitx5-theme-nosd/README.md) | fcitx5 主题 | deepin-light / deepin-dark 输入法皮肤 | `fcitx5-theme-nosd-v*` |
+| [`packages/nosd-gtk-theme`](packages/nosd-gtk-theme/README.md) | nosd GTK 主题 | `nosd` / `nosd-dark`，GTK 2/3/4（含 libadwaita） | `nosd-gtk-theme-v*` |
+| [`packages/nosd-kvantum-theme`](packages/nosd-kvantum-theme/README.md) | nosd Kvantum 主题 | `nosd` / `nosdDark`，与 shell 共用统一令牌生成 | `nosd-kvantum-theme-v*` |
+| [`packages/fcitx5-theme-nosd`](packages/fcitx5-theme-nosd/README.md) | fcitx5 主题 | `nosd` / `nosd-dark` 输入法皮肤 | `fcitx5-theme-nosd-v*` |
 
 不在本仓：[`quickshell-nosd`](https://github.com/nosDshell/quickshell-nosd)（quickshell fork，独立仓）、[`nosd-pkgs`](https://github.com/nosDshell/nosd-pkgs)（Guix channel + Nix flake 分发）。
 
 ### UI 一致性契约
 
-[`spec/tokens.toml`](spec/tokens.toml) 声明跨组件令牌（圆角 / 边框 /
-控件尺寸 / 阴影 / 颜色），[`tools/check-tokens.py`](tools/check-tokens.py)
-校验各端实现不漂移，在 CI 中强制执行：
+[`spec/tokens.toml`](spec/tokens.toml) 声明跨组件令牌（4 px 格式塔间距阶梯 /
+圆角 / 边框 / 控件几何 / 叠加面 / 色彩），[`tools/gen-themes.py`](tools/gen-themes.py)
+据此生成 GTK3/GTK4 与 Kvantum 全套主题及运行时模板，[`tools/check-tokens.py`](tools/check-tokens.py)
+与 `tools/theme-audit/theme-audit.py` 校验各端实现与像素表现不漂移：
 
 ```sh
+python3 tools/gen-themes.py --check
 python3 tools/check-tokens.py .
 ```
 
 改数值的流程：[`DESIGN.md`](packages/nosdshell/DESIGN.md)（可读权威）
-→ `spec/tokens.toml` → 各端实现，同提交落地。
+→ `spec/tokens.toml` → Shell 与 `python3 tools/gen-themes.py` 派生产物，同提交落地。
 
 ### 发版
 

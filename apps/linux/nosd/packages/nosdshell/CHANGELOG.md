@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 建立全量 4 px 格式塔间距阶梯与统一令牌契约（`spec/tokens.toml`、`DESIGN.md`、`Style.qml`、`Colors.qml`），清理全部旧版 `radius*` 别名与硬编码绕过，并在 `check-raw-values.py` 增设 4 px 与旧圆角静态护栏。
+- 重建 GTK3/GTK4（`gtk3.css` / `gtk4.css` 模板）与 Kvantum 模板（`kvantum-nosd.{svg,kvconfig}` / `kvantum-nosd-dark.{svg,kvconfig}`），全面替代旧 `kvantum-colloid.*`，统一由 `tools/gen-themes.py` 从 `spec/tokens.toml` 单源生成。
+- `nosd-theme` 增加 `--accent-override`、`nosd-helpers` 修复 `gtk_refresh` 深浅主题镜像切换、`qtct.conf` 对齐全 22 角色调色板与 38% 禁用态。
+
 ## [1.7.8] - 2026-12-05
 
 这一版把主题模板接进上游社区生态：支持的应用从原来的几十个扩到一百多个，模板页按「已安装 / 未安装」分区，PATH 里探测到的应用直接可点，未安装的支持项收进默认折叠的清单；nosd-theme 同时补齐上游 v5 清单格式与终端 ANSI 色合成，社区终端主题也能生成完整配色。

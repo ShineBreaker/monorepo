@@ -10,11 +10,13 @@ nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单�
 | 组件 | 是什么 | tag 前缀 | 改它时读 |
 |---|---|---|---|
 | `packages/nosdshell` | Noctalia v4 分叉（DDE 15 呈现层），Quickshell/QML | `nosdshell-v*` | [`packages/nosdshell/AGENTS.md`](packages/nosdshell/AGENTS.md) |
-| `packages/nosd-gtk-theme` | nosd / nosd-dark GTK 2/3/4 主题 | `nosd-gtk-theme-v*` | 组件内 README + `spec/tokens.toml` |
-| `packages/nosd-kvantum-theme` | nosd Kvantum 主题 + 模板工具 | `nosd-kvantum-theme-v*` | 同上 |
+| `packages/nosd-gtk-theme` | nosd / nosd-dark GTK 2/3/4（含 libadwaita）主题 | `nosd-gtk-theme-v*` | 组件内 README + `spec/tokens.toml` |
+| `packages/nosd-kvantum-theme` | nosd / nosdDark Kvantum 主题 | `nosd-kvantum-theme-v*` | 同上 |
 | `packages/fcitx5-theme-nosd` | nosd / nosd-dark fcitx5 皮肤 | `fcitx5-theme-nosd-v*` | 同上 |
-| `spec/tokens.toml` | 跨组件 UI 令牌唯一声明（radius/color/border…） | — | 改数值先改这里 |
-| `tools/check-tokens.py` | 令牌 ↔ 各端实现漂移检查 | — | `python3 tools/check-tokens.py .` |
+| `spec/tokens.toml` | 跨组件 UI 令牌唯一声明（4px 间距/圆角/控件/叠加/色彩） | — | 改数值先改这里 |
+| `tools/theme-src/` | GTK CSS 模板与 Kvantum `base.svg` 源码 | — | 改主题结构时改这里 |
+| `tools/gen-themes.py` | GTK3/GTK4 + Kvantum SVG/kvconfig 单源生成器 | — | `python3 tools/gen-themes.py [--check]` |
+| `tools/check-tokens.py` | 令牌 ↔ 各端实现全量漂移检查 | — | `python3 tools/check-tokens.py .` |
 | `tools/release/build.py` | 组件产物构建 + tag/版本校验（COMPONENTS 注册表） | — | 新增组件只改这里 |
 
 **不在本仓**：`quickshell-nosd`（独立仓，每日上游同步 CI，无 UI 面）；
@@ -24,8 +26,9 @@ nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单�
 
 - UI 数值只有一条来路：`spec/tokens.toml` 是机器可读声明，
   `packages/nosdshell/DESIGN.md` 是可读权威。改可见数值：
-  DESIGN.md → spec/tokens.toml → 各端实现（Style.qml / GTK CSS /
-  Kvantum），同提交落地，`check-tokens` 必须过。
+  DESIGN.md → spec/tokens.toml → shell（Style.qml / Colors.qml）与
+  `python3 tools/gen-themes.py` 生成的 GTK3/GTK4 及 Kvantum 产物，
+  同提交落地，`check-tokens` 与 `gen-themes --check` 必须过。
 - 组件版本各管各的：nosdshell 看 `Commons/Version.qml` 的 `baseVersion`，
   主题组件看各自 `VERSION` 文件；各组件各有 `CHANGELOG.md`。
 

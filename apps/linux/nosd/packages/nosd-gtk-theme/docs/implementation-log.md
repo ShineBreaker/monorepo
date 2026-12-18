@@ -1,6 +1,6 @@
 # 实施日志
 
-> **2026-11-16 起此路线被取代**：控件形状改用上游 KvLibadwaita，本文是历史施工记录，不再代表当前实现。现实现见 `packages/nosd-kvantum-theme/README.md` 与 `packages/nosdshell/DESIGN.md` §8。
+> **历史记录（已被统一令牌单源体系取代）**：现已通过 [`spec/tokens.toml`](../../../spec/tokens.toml) 与 [`tools/gen-themes.py`](../../../tools/gen-themes.py) 统一生成 `nosd` GTK3/GTK4 与 `nosd`/`nosdDark` Kvantum 主题，本文保留作为 2026-11 历史实施记录，现实现见 [`packages/nosd-kvantum-theme/README.md`](../../nosd-kvantum-theme/README.md) 与 [`packages/nosdshell/DESIGN.md`](../../nosdshell/DESIGN.md) §8。
 
 本文件是 `PLAN-app-theme-unification.md` 的逐步实施记录：每步做了什么、验证方式、
 遇到的岔路与遗留项。面向使用者的版本变更见 [CHANGELOG.md](../CHANGELOG.md)。

@@ -351,6 +351,7 @@ spinbutton:not(.vertical):disabled {
 }
 
 spinbutton:not(.vertical) > button {
+  -gtk-icon-style: symbolic;
   min-width: {{HEAD_HEIGHT}}px;
   min-height: {{HEAD_HEIGHT}}px;
   padding: 0;
@@ -381,6 +382,7 @@ spinbutton.vertical {
 }
 
 spinbutton.vertical > button {
+  -gtk-icon-style: symbolic;
   min-width: {{HEAD_HEIGHT}}px;
   min-height: {{HEAD_HEIGHT}}px;
   padding: 0;

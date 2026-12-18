@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 全面脱离上游 `Colloid` / `KvLibadwaita`，基于 `spec/tokens.toml` 经 `tools/gen-themes.py` 与 `tools/theme-src/kvantum/base.svg` 重建自研 `nosd` / `nosdDark`（置于 `nosd/` 目录）。
+- 控件形状与几何全面对齐 nosDshell 与 GTK3/GTK4：`32 px` 胶囊按钮（`r=16`）、`32 px` 输入框/下拉框（`r=6`，`1 px` 主色聚焦框）、`16×16` 圆角方形复选与正圆单选、`2 px` 滑轨与 `12 px` 白旋钮、`2 px` 进度条（含禁用态）、`8 px` 通道 / `4 px` 拇指滚动条、`r=8` 菜单与单边框弹出阴影。
+- `[GeneralColors]` 28 角色扁平化并对齐 `button=overlay_strong` 与 38%（`61`）禁用态，`[MenuItem]` 高亮悬停文字统一采用 `on_primary`。
+
 ## [0.4.0] - 2026-11-17
 
 控件形状换成上游 Colloid，主题名保持 `KvLibadwaita` 不变；并按 adw-gtk3 的圆角规格对齐。
