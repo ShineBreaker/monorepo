@@ -1,0 +1,144 @@
+# term-mania 开发任务包装（Guix · Linux-first）
+#
+# 前置：
+#   - 安装 just：guix install just（或 guix shell just）
+#   - 项目开发环境由 manifest.scm 声明（guix shell -m manifest.scm）
+#
+# 注意：本机 Guix System 的 /var/guix、$HOME、$CARGO_HOME(默认 ~/.local/share/cargo)
+# 均为只读挂载。guix shell 的临时 profile 无法写入默认 state 目录，cargo 也无法
+# 解压 crate 到默认 registry —— 故统一重定向：
+#   GUIX_STATE_DIRECTORY → ~/.cache/guix-state（guix 临时 profile）
+#   GUIX_DAEMON_SOCKET   → 指回真实 daemon socket（GUIX_STATE_DIRECTORY 会改掉它）
+#   CARGO_HOME           → ~/.cache/cargo（crate registry/缓存）
+#   RUSTFLAGS            → gcc-toolchain 不提供 `cc` 符号，用 gcc 作链接器
+# （详见 manifest.scm 与 REVIEW.md）
+
+set shell := ["bash", "-uc"]
+
+gx := "GUIX_STATE_DIRECTORY=$HOME/.cache/guix-state GUIX_DAEMON_SOCKET=/var/guix/daemon-socket/socket CARGO_HOME=$HOME/.cache/cargo RUSTFLAGS=-Clinker=gcc guix shell -m manifest.scm"
+
+# 进入交互式开发环境（rust/cargo/clippy/alsa/pkg-config 齐备）
+env:
+    {{gx}}
+
+# ---------- 构建 / 检查 ----------
+
+# debug 构建
+build:
+    {{gx}} -- cargo build
+
+# release 构建（lto + strip）
+release:
+    {{gx}} -- cargo build --release
+
+# 快速类型检查
+check:
+    {{gx}} -- cargo check
+
+# ---------- 质量门禁 ----------
+
+# 全部测试
+test:
+    {{gx}} -- cargo test
+
+# clippy 严格检查（里程碑验收项：-D warnings 必须干净）
+clippy:
+    {{gx}} -- cargo clippy --all-targets -- -D warnings
+
+# 格式检查
+fmt:
+    {{gx}} -- cargo fmt -- --check
+
+# 自动格式化
+fmt-fix:
+    {{gx}} -- cargo fmt
+
+# 里程碑验收组合（build + clippy + test）
+gate: build clippy test
+    @echo "== 质量门禁全部通过 =="
+
+# ---------- 运行 ----------
+
+# 运行程序。注意：本 just 的 splat 参数展开不保留参数边界，
+# 含空格/括号的路径需自带引号（外层再用双引号），如：
+#   just run -- clock-test "'target/charts/xx/yy (zz).osu'" --seconds 3
+# 常用路径参数建议用下方专用 recipe（play/autoplay/clock）。
+run *args:
+    {{gx}} -- cargo run -- {{args}}
+
+# 前台真人游玩（路径参数自动加引号）
+play chart:
+    {{gx}} -- cargo run -- play '{{chart}}'
+
+# 前台 autoplay 预览
+autoplay chart:
+    {{gx}} -- cargo run -- autoplay '{{chart}}'
+
+# 前台 clock-test（no_audio 传 --no-audio）
+clock chart seconds='10' no_audio='':
+    {{gx}} -- cargo run -- clock-test '{{chart}}' --seconds {{seconds}} {{no_audio}}
+
+# 解压 .osz 到 target/charts/<name>/（测试铺面；target/ 不入 git）
+# 注意：自定义 shell 下 just 不做 `$$` 转义；且每行独立 shell，变量需单行内完成
+unpack file:
+    mkdir -p target/charts && d="target/charts/$(basename "{{file}}" .osz)" && mkdir -p "$d" && unzip -o "{{file}}" -d "$d"
+    @echo "已解压到 target/charts/$(basename "{{file}}" .osz)/，铺面文件："
+    @ls "target/charts/$(basename "{{file}}" .osz)"/*.osu 2>/dev/null | head
+
+# ---------- tmux 终端内验收 ----------
+#
+# 用法示例：
+#   just unpack "test/173612 xi - FREEDOM DiVE.osz"
+#   just tmux-clock "target/charts/173612 xi - FREEDOM DiVE/xi - FREEDOM DiVE (razlteh) [4K Another].osu"
+#   just tmux-shot
+#   just tmux-kill
+
+# 在 tmux 会话 tm-clock 中运行 clock-test（M1 起可用）。
+# 位置参数：seconds（默认 10）、no_audio（传 --no-audio 无声卡验收：解码 + 模拟时钟）
+# 用法：just tmux-clock "<chart.osu>" 6 --no-audio
+# 注意：本环境每个 shell 调用结束会清理进程组，tmux server 无法跨调用存活，
+#       故创建→等待→抓取必须在同一 recipe 内完成（最长等待 150s）。
+#       窗口命令写入脚本文件执行，规避 tmux 命令串的引号/变量解析限制。
+tmux-clock chart seconds='10' no_audio='':
+    tmux kill-session -t tm-clock 2>/dev/null || true
+    printf '%s\n' "cd \"{{justfile_directory()}}\"" "{{gx}} -- cargo run -- clock-test \"{{chart}}\" --seconds {{seconds}} {{no_audio}} > /tmp/tm-clock.log 2>&1" "sleep 60" > /tmp/tm-clock-run.sh
+    tmux new-session -d -s tm-clock "bash /tmp/tm-clock-run.sh"
+    for i in $(seq 1 75); do sleep 2; grep -qE 'song_pos|解码成功|clock-test 完成|错误|error\[' /tmp/tm-clock.log 2>/dev/null && break; done || true
+    @echo "=== tmux 画面 ==="
+    tmux capture-pane -t tm-clock -p | grep -vE 'substitute|正在|^\.+$' | tail -20
+    @echo "=== 运行日志（/tmp/tm-clock.log）==="
+    grep -vE 'substitute|正在|^\.+$' /tmp/tm-clock.log | tail -15
+
+# 在 tmux 会话 tm-autoplay 中运行 autoplay 预览（M2 起可用）。
+# 与 tmux-clock 同方案：命令写入脚本文件执行，规避 tmux 命令串引号/变量解析限制。
+tmux-autoplay chart:
+    tmux kill-session -t tm-autoplay 2>/dev/null || true
+    printf '%s\n' "cd \"{{justfile_directory()}}\"" "{{gx}} -- cargo run -- autoplay \"{{chart}}\" > /tmp/tm-autoplay.log 2>&1; echo EXIT=\$? >> /tmp/tm-autoplay.log; sleep 60" > /tmp/tm-autoplay-run.sh
+    tmux new-session -d -s tm-autoplay "bash /tmp/tm-autoplay-run.sh"
+    sleep 3
+    tmux capture-pane -t tm-autoplay -p | tail -30
+
+# 在 tmux 会话 tm-play 中运行真人游玩（M3 起可用）
+tmux-play chart:
+    tmux kill-session -t tm-play 2>/dev/null || true
+    printf '%s\n' "cd \"{{justfile_directory()}}\"" "{{gx}} -- cargo run -- play \"{{chart}}\" > /tmp/tm-play.log 2>&1; echo EXIT=\$? >> /tmp/tm-play.log; sleep 60" > /tmp/tm-play-run.sh
+    tmux new-session -d -s tm-play "bash /tmp/tm-play-run.sh"
+    sleep 3
+    tmux capture-pane -t tm-play -p | tail -30
+
+# 截取指定 tmux 会话当前画面到 /tmp/<session>-shot.txt（验收证据）
+tmux-shot session='tm-autoplay':
+    tmux capture-pane -t {{session}} -p > /tmp/{{session}}-shot.txt
+    @echo "已保存 /tmp/{{session}}-shot.txt"
+
+# 终止 tmux 会话
+tmux-kill session:
+    tmux kill-session -t {{session}} 2>/dev/null || true
+
+# ---------- git ----------
+
+# 提交全部改动（每个里程碑必须 commit）
+commit message:
+    git add -A
+    git commit -m "{{message}}"
+    git log --oneline -3

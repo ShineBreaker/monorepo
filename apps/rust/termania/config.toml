@@ -1,0 +1,36 @@
+# term-mania 样例配置。复制为 config.toml 后按需修改。
+# 所有键均可省略（使用默认值）。
+
+[game]
+target_fps = 120            # 60 或 120
+scroll_speed = 60.0
+audio_offset_ms = -32.763472699999994
+visual_offset_ms = -50.0    # 音画同步：note 视觉与判定窗口一起偏移；按视觉打谱时与 audio 抵消，命中精度由 audio 决定
+ln_release_leniency_ms = 0.0
+volume_master = 0.8
+volume_music = 0.7
+volume_hitsound = 1.0
+fail_enabled = true
+judge_line_offset = -4     # 判定线位置偏移（行，负=上移，正=下移）
+
+[keys.4k]
+# lane 0..3
+lanes = ["d", "f", "j", "k"]
+
+[keys.7k]
+lanes = ["s", "d", "f", "space", "j", "k", "l"]
+
+[windows]
+# 省略则用 OD 公式；调试时可强行覆盖（单位 ms，半宽）
+# max = 16.5
+# n300 = 40
+# n200 = 73
+# n100 = 103
+# n50 = 127
+# miss = 164
+
+[input]
+backend = "kitty"           # auto | kitty | evdev
+
+[colors]
+lanes = ["255,80,80", "80,160,255", "255,210,80", "80,255,160", "255,130,255", "80,230,255", "255,160,80", "180,180,255", "255,255,255"]
