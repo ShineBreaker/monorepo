@@ -77,30 +77,6 @@ func (s *Shell) inheritBadge(parentSym string) {
 	})
 }
 
-// embeddedHomeBadge notes when the Home layer is embedded inside the system's
-// guix-home-service-type rather than a standalone home.scm entry.
-func (s *Shell) embeddedHomeBadge() {
-	adv := s.adv()
-	if adv == nil || !adv.EmbeddedHome() {
-		return
-	}
-	ui.Row().Style(
-		style.Width(style.Fill),
-		style.Align(style.Center),
-		style.Gap(gapTight),
-		style.Padding(padRowY, padControlX),
-		style.Radius(controlRadius),
-		style.Background(fillWell),
-	).Children(func() {
-		chip("内嵌 Home", "")
-		ui.Text("通过 guix-home-service-type 嵌入系统服务，随系统重建自动生效，不单独执行 guix home reconfigure。").Style(
-			textStyleLabelMuted(),
-			style.Grow(1),
-			style.MinWidth(0),
-		)
-	})
-}
-
 // hostSwitcherBar renders a compact multi-host selector at the top of the
 // sidebar whenever guix-center/repo.scm declares multiple selectable hosts.
 func (s *Shell) hostSwitcherBar() {

@@ -35,6 +35,7 @@ func parallelChannelsFixture(t *testing.T) (*App, string, string) {
 	script := `#!/bin/sh
 case "$1" in
   repl)
+    env > "$HOME/repl-env-${GC_CHANNEL_NAME:-all}.txt"
     if [ -z "$GC_CHANNEL_NAME" ]; then
       echo "guix floating"
       echo "nonguix floating"
@@ -48,6 +49,7 @@ case "$1" in
     esac
     ;;
   pull)
+    env > "$HOME/pull-env.txt"
     prev=""
     for a in "$@"; do
       if [ "$prev" = "-C" ]; then cp "$a" "` + capture + `"; fi
@@ -179,6 +181,50 @@ func TestPullChannelsMultipleUsesParallelCommits(t *testing.T) {
 	lock, err := os.ReadFile(filepath.Join(root, "channel.lock"))
 	if err != nil || !strings.Contains(string(lock), commitGuix) {
 		t.Fatalf("auto lock missing: %v %s", err, lock)
+	}
+}
+
+func TestPullChannelsPropagatesProxySetting(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, _, _ := parallelChannelsFixture(t)
+	if err := a.UpdateSettings(func(s Settings) Settings { s.Proxy = "127.0.0.1:7890"; return s }); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan Event, 8)
+	a.Notify = func(e Event) {
+		if e.Kind == JobDone {
+			done <- e
+		}
+	}
+	if _, err := a.PullChannels("guix", "nonguix"); err != nil {
+		t.Fatal(err)
+	}
+	if e := <-done; e.Err != nil {
+		t.Fatalf("pull job: %v", e.Err)
+	}
+	home := os.Getenv("HOME")
+	want := []string{
+		"http_proxy=http://127.0.0.1:7890",
+		"https_proxy=http://127.0.0.1:7890",
+		"all_proxy=http://127.0.0.1:7890",
+		"HTTP_PROXY=http://127.0.0.1:7890",
+		"HTTPS_PROXY=http://127.0.0.1:7890",
+		"ALL_PROXY=http://127.0.0.1:7890",
+	}
+	for _, name := range []string{"pull-env.txt", "repl-env-guix.txt"} {
+		data, err := os.ReadFile(filepath.Join(home, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		lines := map[string]bool{}
+		for _, line := range strings.Split(string(data), "\n") {
+			lines[line] = true
+		}
+		for _, kv := range want {
+			if !lines[kv] {
+				t.Errorf("%s missing %s:\n%s", name, kv, data)
+			}
+		}
 	}
 }
 

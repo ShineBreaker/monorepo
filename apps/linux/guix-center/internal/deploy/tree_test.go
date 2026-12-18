@@ -6,12 +6,15 @@ package deploy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/internal/exec"
@@ -287,5 +290,156 @@ exit 0
 		!strings.HasPrefix(lines[1], "repl ") ||
 		!strings.Contains(lines[2], "home reconfigure") {
 		t.Fatalf("call order = %v", lines)
+	}
+}
+
+// writeGzipText 写一份 gzip 压缩的构建日志，模拟 /var/log/guix/drvs 的 .gz。
+func writeGzipText(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	if _, err := gz.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// treeRetryGuix 写一个只走构建树路径的假 guix：求值打印 rootDrv，前
+// failUntil 次 repl 运行以 build-failed 退出 1，其后以 build-succeeded
+// 退出 0；失败节点的 log 指到 logPath。
+func treeRetryGuix(t *testing.T, dir, rootDrv, logPath string, failUntil int) string {
+	t.Helper()
+	runsPath := filepath.Join(dir, "runs")
+	guix := filepath.Join(dir, "guix")
+	script := `#!/bin/sh
+case "$1" in
+  system)
+    if [ "$2" = "build" ]; then
+      case " $* " in
+        *" --derivation "*) echo "` + rootDrv + `"; exit 0 ;;
+        *) echo "plain build ran"; exit 0 ;;
+      esac
+    fi
+    ;;
+  repl)
+    n=0
+    [ -f "` + runsPath + `" ] && n=$(cat "` + runsPath + `")
+    n=$((n+1))
+    echo "$n" > "` + runsPath + `"
+    if [ "$n" -le ` + strconv.Itoa(failUntil) + ` ]; then
+      echo '{"event":"build-started","drv":"'$GC_TREE_DRVS'","system":"x86_64-linux","log":"` + logPath + `","pid":7}'
+      echo '{"event":"build-failed","drv":"'$GC_TREE_DRVS'"}'
+      exit 1
+    fi
+    echo '{"event":"build-started","drv":"'$GC_TREE_DRVS'","system":"x86_64-linux","log":"` + logPath + `","pid":7}'
+    echo '{"event":"build-succeeded","drv":"'$GC_TREE_DRVS'"}'
+    exit 0 ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(guix, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return guix
+}
+
+func treeRetryRuns(t *testing.T, dir string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "runs"))
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestRunBuildTreeRetriesNetworkFailure 钉住构建树路径共享网络重试预算：
+// 构造期下载故障的原因写在失败节点的构建日志里（daemon/substitute 侧，
+// 命令输出中没有），按 guixstate 的网络印记判定，重试次数来自 Retries。
+func TestRunBuildTreeRetriesNetworkFailure(t *testing.T) {
+	const netLog = "failed to download \"/gnu/store/abc-x\" from \"https://example.com/x\"\n"
+	const buildLog = "error: unbound variable\n"
+	cases := []struct {
+		name      string
+		log       string
+		failUntil int
+		retries   int
+		wantRuns  int
+		wantOK    bool
+	}{
+		{"网络故障重试后成功", netLog, 1, 2, 2, true},
+		{"预算耗尽后停止", netLog, 9, 2, 3, false},
+		{"确定性构建失败不重试", buildLog, 9, 5, 1, false},
+		{"预算为0不重试", netLog, 9, 0, 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rootDrv := filepath.Join(dir, "root.drv")
+			drv := `Derive([("out",["/gnu/store/` + testHashA + `-root"],"","")],[],[],"x86_64-linux","/bin/sh",[],[])`
+			if err := os.WriteFile(rootDrv, []byte(drv), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			logPath := filepath.Join(dir, "root.drv.gz")
+			writeGzipText(t, logPath, tc.log)
+			guix := treeRetryGuix(t, dir, rootDrv, logPath, tc.failUntil)
+			var buf bytes.Buffer
+			var last *buildtree.Snapshot
+			var rootStates []buildtree.Status
+			adapter := NewRunner(&exec.Runner{}, nil).Output(&buf)
+			adapter.Retries = tc.retries
+			adapter.Backoff = func(int) time.Duration { return 0 }
+			adapter.Tree = func(s *buildtree.Snapshot) {
+				last = s
+				if n, ok := s.Nodes[rootDrv]; ok {
+					rootStates = append(rootStates, n.Status)
+				}
+			}
+			out, err := adapter.RunBuildTree(context.Background(), "构建", dir,
+				[]string{guix, "system", "build", filepath.Join(dir, "config.scm")})
+			if tc.wantOK {
+				if err != nil || out.ExitCode != 0 {
+					t.Fatalf("RunBuildTree = %+v, %v, want success\n%s", out, err, buf.String())
+				}
+			} else if err == nil {
+				t.Fatalf("RunBuildTree = %+v, want failure", out)
+			}
+			if got := treeRetryRuns(t, dir); got != tc.wantRuns {
+				t.Fatalf("repl runs = %d, want %d\nlog:\n%s", got, tc.wantRuns, buf.String())
+			}
+			if tc.wantRuns > 1 && !strings.Contains(buf.String(), "次重试 构建") {
+				t.Fatalf("retry notice missing\nlog:\n%s", buf.String())
+			}
+			if tc.wantRuns > 1 {
+				reset := false
+				for i := 1; i < len(rootStates); i++ {
+					if rootStates[i-1] == buildtree.Failed && rootStates[i] == buildtree.Pending {
+						reset = true
+					}
+				}
+				if !reset {
+					t.Fatalf("retry did not reset the tree state: %v", rootStates)
+				}
+			}
+			if tc.wantOK {
+				if last == nil || !last.Done || last.Summary.Failed != 0 || last.Nodes[rootDrv].Status != buildtree.Done {
+					t.Fatalf("final snapshot = %+v", last)
+				}
+			}
+			if strings.Contains(buf.String(), "plain build ran") {
+				t.Fatalf("retry fell back to plain build\nlog:\n%s", buf.String())
+			}
+		})
 	}
 }

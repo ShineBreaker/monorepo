@@ -232,12 +232,13 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ### 7.3 应用
 
-「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。当仓库配置通过 `guix-home-service-type` 内嵌 Home 且未声明独立 `HomeEntry` 时，模型标记 `EmbeddedHome` 为真，部署管线自动跳过独立 `Home` 步骤以免重复激活；`deploy.Plan` 同时透传清单或自动发现的仓库内 `-L` 模块根目录。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
+「应用更改」一次跑完：检查（读取、打包、括号平衡）→ 预演（`guix … build --dry-run`）→ 构建（`guix … build`）→ 应用 Home（`guix home reconfigure`）→ 重建系统（修剪世代 → `guix system reconfigure` → 后置动作）。当仓库配置通过 `guix-home-service-type` 内嵌 Home，且没有独立 Home 入口或该入口定义的正是系统引用的同一个 `home-environment` 时，模型标记 `EmbeddedHome` 为真：应用系统更改的整条管线自动跳过独立 `Home` 步骤以免重复激活，但 `Repo.HomeEntry` 保留，显式「仅应用 Home」仍可单独重建 Home；定义不同 Home 环境的独立入口照常走独立步骤。`deploy.Plan` 同时透传清单或自动发现的仓库内 `-L` 模块根目录。每步一行状态，输出在底部作业面板，可取消。作业面板是统一日志视图（`internal/gui/textview.go` 的 logView）：只读编辑器、软换行、跟随末尾、用户上翻后不打扰；命令输出在 exec 层先过终端行模型，`\r` 覆写与 ANSI 转义折叠成终端语义（guix 的进度更新因此是一行而不是一串 `[K` 残片），stderr 行加 `! ` 前缀。重建系统经 polkit（§9）。「高级」展开可单步运行、编辑额外参数。
 
 频道锁是硬约束：管线在 `channel.lock` 缺失或字面频道列表未固定提交时拒绝运行，构建、预演与应用均通过 `guix time-machine -C channel.lock --` 执行。后置动作使用计划给出的完整命令。三组额外参数来自设置：重建系统与重建 Home 默认 `--allow-downgrades --fallback`，预构建默认 `--fallback`；设置里留空的组在加载与构造计划时都回落到这个值，空串因此表示默认、不能用来显式清空一组旗标，`--no-kexec` 这类本机专属旗标由用户自行追加。保留世代数（默认 20）、后置动作（如 `guix locate --update`）同样是设置项。
 
+网络代理来自设置项「网络代理」：填写 URL（如 `http://127.0.0.1:7890`，只写 `host:port` 时按 `http://` 处理）后，非特权作业的 `http_proxy`/`https_proxy`/`all_proxy` 与对应大写变量统一设为该地址，在线目录请求经它发出；留空时继承启动进程的代理与 `no_proxy`/`NO_PROXY` 环境变量。频道更新与并行解析、部署、`guix repl` 运行器、插件 scan 与动作都走这套非特权环境；特权命令仍只带白名单变量，不传代理。
 
-联网失败自动重试：命令输出带网络故障印记（下载失败、连接重置、DNS/TLS 错误等，`guixstate.IsNetworkFailure`）的失败才消耗重试预算，编译错误这类确定性失败一次即终。次数由设置项「网络重试次数」控制（默认 5，0 不重试），部署、频道更新与在线目录共用同一条预算；在线目录另对 5xx/429 重试。退避指数增长，作业面板写明每次重试。
+联网失败自动重试：命令输出或失败节点的 Guix 构建日志带网络故障印记（下载失败、连接重置、DNS/TLS 错误等，`guixstate.IsNetworkFailure`）的失败才消耗重试预算，编译错误这类确定性失败一次即终。构建树的 `guix repl` 运行器与普通命令走同一重试机制；下载与替换在 daemon/substitute 里发生，失败原因只写进派生物日志（`/var/log/guix/drvs`，压缩或纯文本），判定因此同时读失败节点的日志尾部。决定重试后、退避等待前，未完成节点重置回等待并清空阶段、进度与错误，已完成节点保留，树快照显示当前这一趟的最新状态。次数由设置项「网络重试次数」控制（默认 5，0 不重试），部署、频道更新与在线目录共用同一条预算；在线目录另对 5xx/429 重试。退避指数增长，作业面板写明每次重试。
 ### 7.4 历史
 
 编辑历史卡在最上：快照链按时间倒序列出每次编辑（时间、摘要），每条有「恢复」。恢复把该快照的受管文件逐字节写回工作树，快照没有而当前有的文件删除；恢复本身也入链，因此永远可以再恢复回来，确认框把这层可逆性写进文案。链尾是「初始状态」基线，程序外的改动在写入前自动拍成「外部改动」基线。恢复是覆盖性操作：基线补不进链就整个中止，盘上不动一个字节，编辑的基线失败可以降级，恢复的不行。快照链含秘密材料，配置仓库永不推送；mirror 推送或显式推送 `refs/guix-center/*` 等于公开全部历史（决策 A-20）。
@@ -336,11 +337,11 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 | `diff` | `[system|home] [A [B]]` 输出两代保存配置的统一 diff（省略比较最新两代） |
 | `list` | 列出原生命令与发现的插件动作 |
 
-**构建树**：`Build` 步骤先以同一 argv 加 `--derivation` 求值根派生，再读取未在 store 中的 `.drv` 输入闭包作为依赖树；`internal/buildtree` 用内嵌的 `guix repl` 运行器把 Guix 的构建事件（`(guix status)` 的 `build-event-output-port`：`build-started`、`build-succeeded`、`build-failed`、`download-*`、`substituter-*`、`build-log` 进度）转成 JSON 行，驱动节点状态（等待、下载、构建、完成、失败）。终端在 TTY 上实时重绘树（nh/rom 风格，非 TTY 退化为逐行日志），`--tree=always` 可强制；GUI 作业面板在构建作业上出现「构建树 | 日志」两页，树页用 `fillWell` 内陷面、主题角色状态色、`ui.List` 虚拟化行。任何前置条件缺失（旧 Guix 没有 `(guix status)`、求值失败、`.drv` 不可读、运行器启动失败）都回退原 `guix … system build` 命令，不改变部署语义与退出码。树覆盖 `Build`（`system build`）与 `Home` 步：`home reconfigure` 先转成 `home build --derivation` 走同一运行器，构建完成后仍执行原 `home reconfigure` 激活；`system reconfigure` 的激活仍走原命令。
+**构建树**：`Build` 步骤先以同一 argv 加 `--derivation` 求值根派生，再读取未在 store 中的 `.drv` 输入闭包作为依赖树；`internal/buildtree` 用内嵌的 `guix repl` 运行器把 Guix 的构建事件（`(guix status)` 的 `build-event-output-port`：`build-started`、`build-succeeded`、`build-failed`、`download-*`、`substituter-*`、`build-log` 进度）转成 JSON 行，驱动节点状态（等待、下载、构建、完成、失败）。终端在 TTY 上实时重绘树（nh/rom 风格，非 TTY 退化为逐行日志），`--tree=always` 可强制；GUI 作业面板在构建作业上出现「构建树 | 日志」两页，树页用 `fillWell` 内陷面、主题角色状态色、`ui.List` 虚拟化行。树行的 item 只承载结构与折叠身份，节点状态、百分比与下载进度经绑定刷新，进度事件不重建行，悬停与滚动位置保持稳定；构建中状态图标旋转、下载中图标上下轻浮，作业面板头部的状态、标题、详情、页签与操作同样按绑定更新而不随事件重建。任何前置条件缺失（旧 Guix 没有 `(guix status)`、求值失败、`.drv` 不可读、运行器启动失败）都回退原 `guix … system build` 命令，不改变部署语义与退出码。树覆盖 `Build`（`system build`）与 `Home` 步：`home reconfigure` 先转成 `home build --derivation` 走同一运行器，构建完成后仍执行原 `home reconfigure` 激活；`system reconfigure` 的激活仍走原命令。
 
 **并行频道解析**：多选频道（`update -c` 可重复，GUI 勾选多个）或不选频道的全量更新（`update --guix`、GUI「更新频道」无勾选）都走同一条路径：先用一个 worker 求值 channels 文件枚举浮动频道（`%default-channels` 的隐式 guix 也会列出，固定 commit 的频道跳过）；枚举失败（不可求值的 channels 文件）回退原串行路径。随后每个频道由一个独立的 `guix repl` worker 并行执行 `(guix channels)` 的 `latest-channel-instances`（认证、预取、写入 Guix 仓库缓存），worker 输出 `name commit`；全部成功后把选中的浮动频道钉进合成的临时 channels 文件（多选时其余频道钉在部署基线；隐式 guix 用 `(inherit (car %default-channels))` 加 commit 钉住），再执行一次 `guix pull` 或 `time-machine --channels=… -- describe`。任一频道解析失败即中止，不写锁；并行只做网络解析与预取，Guix 构建与 profile 对齐仍单次执行。
 
-命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags，留空的组回落默认值），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
+命令行的纪律：部署参数只来自设置（SystemFlags/BuildFlags/HomeFlags，留空的组回落默认值），命令行不加部署参数覆盖旗标；`--dry-run` 与真实运行同一命令构造来源，只打印 argv 并做只读校验；`--ask` 在真正运行前展示将执行的步骤并在 `/dev/tty` 问 y/N，非交互终端读不到答案即中止；特权只经助手白名单，polkit 不可用时密码从 `/dev/tty` 问答（ioctl 关回显），不读 stdin；代理（设置页地址优先，留空跟随环境变量，见 §7.3）与 `GIT_CONFIG_*` 变量只进非特权作业；第一个 SIGINT/SIGTERM 取消作业（130/143），第二个直接退。退出码 0 成功、1 失败、2 用法错误、3 提权被拒。命令行分流在图形初始化之前，`env -i` 的纯终端里可用。
 
 ## 12. 架构
 

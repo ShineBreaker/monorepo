@@ -66,8 +66,7 @@ func (a *App) FloatingChannels(ctx context.Context, out io.Writer) ([]string, er
 		Title: "枚举频道",
 		Dir:   repo.Root,
 		Argv:  []string{guixstate.GuixPath(), "repl", script},
-		Env: append(append([]string(nil), a.JobEnv...),
-			"GC_CHANNELS_FILE="+repo.Abs(repo.Channels)),
+		Env:   a.unprivilegedEnv("GC_CHANNELS_FILE=" + repo.Abs(repo.Channels)),
 	}
 	stdout, result, runErr := a.runner.Run(ctx, job)
 	if runErr == nil && result.Err != nil {
@@ -158,9 +157,10 @@ func (a *App) resolveChannelsParallel(ctx context.Context, channelsFile, dir str
 				Title: "解析频道 " + name,
 				Dir:   dir,
 				Argv:  []string{guix, "repl", script},
-				Env: append(append([]string(nil), a.JobEnv...),
+				Env: a.unprivilegedEnv(
 					"GC_CHANNELS_FILE="+channelsFile,
-					"GC_CHANNEL_NAME="+name),
+					"GC_CHANNEL_NAME="+name,
+				),
 			}
 			stdout, result, err := a.runner.Run(ctx, job)
 			r := resolved{name: name, seconds: time.Since(start)}

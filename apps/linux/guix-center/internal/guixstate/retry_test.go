@@ -17,6 +17,8 @@ func TestIsNetworkFailure(t *testing.T) {
 		{"连接重置", "guix pull: error: connection reset by peer", true},
 		{"DNS 失败", "Temporary failure in name resolution", true},
 		{"TLS 中断", "The TLS connection was non-properly terminated", true},
+		{"DNS 失败消息", "host name lookup error: Name or service not known", true},
+		{"TLS 失败消息", "TLS error in procedure 'http-fetch': Error in the pull function", true},
 		{"编译错误不是网络故障", "guix system: error: antigravity: unknown package", false},
 		{"哈希不匹配不是网络故障", "sha256 hash mismatch for /gnu/store/abc: expected 1xx actual 2yy", false},
 		{"普通失败不是网络故障", "guix system: error: failed to load 'config.scm'", false},

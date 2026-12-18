@@ -105,8 +105,10 @@ type App struct {
 	// terminal; set it before the first job starts.
 	Output io.Writer
 	// JobEnv holds extra KEY=VALUE variables for the environment of
-	// unprivileged jobs, such as proxy settings a caller inherited;
-	// privileged commands keep only what the whitelist allows.
+	// unprivileged jobs. New seeds it with the inherited proxies and
+	// GIT_CONFIG_* overrides; a non-empty Settings.Proxy replaces the
+	// proxy variables per job. Privileged commands keep only what the
+	// whitelist allows.
 	JobEnv []string
 	// PrivHelper and PrivSudo override the helper path and sudo path of
 	// the privilege client. They exist for tests that run the elevation
@@ -174,6 +176,10 @@ type Settings struct {
 	// compile errors end at once. Deploys, channel pulls and the online
 	// catalog all follow this one budget.
 	NetworkRetries int
+	// Proxy is the network proxy URL applied to unprivileged jobs and the
+	// online directory, e.g. "http://127.0.0.1:7890". Empty means follow
+	// the inherited http_proxy/https_proxy/all_proxy variables.
+	Proxy string
 }
 
 // PrivMode selects how privilege is obtained.

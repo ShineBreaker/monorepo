@@ -313,7 +313,6 @@ func (s *Shell) tabCurrent() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 				s.issuesCard()
 				s.deployIntentBanner(ov)
-				s.embeddedHomeBadge()
 				card("", "", func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(sectionGap)).Children(func() {
 						ui.Column().Style(style.Gap(gapAtom)).Children(func() {

@@ -29,6 +29,7 @@ func (s *Shell) pageSettings() {
 	homeFlags := ui.NewSignal(st.HomeFlags)
 	keepGen := ui.NewSignal(float64(st.KeepGenerations))
 	netRetry := ui.NewSignal(float64(st.NetworkRetries))
+	proxy := ui.NewSignal(st.Proxy)
 	elev := ui.NewSignal(locales.ElevationName(st.Elevation))
 	lang := ui.NewSignal(languageName(st.Language))
 	mode := ui.NewSignal(appearanceName(st.Appearance))
@@ -42,6 +43,7 @@ func (s *Shell) pageSettings() {
 		homeFlags.Set(cur.HomeFlags)
 		keepGen.Set(float64(cur.KeepGenerations))
 		netRetry.Set(float64(cur.NetworkRetries))
+		proxy.Set(cur.Proxy)
 		elev.Set(locales.ElevationName(cur.Elevation))
 		lang.Set(languageName(cur.Language))
 		mode.Set(appearanceName(cur.Appearance))
@@ -106,6 +108,13 @@ func (s *Shell) pageSettings() {
 				prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
 					numberStepper(netRetry, 0, 20, 1, func(v float64) {
 						s.updateSettings(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(v); return cur })
+					})
+				})
+				prefRow(false, locales.FieldProxy(), locales.FieldProxyHint(), func() {
+					ti := valueInput(proxy)
+					ti.Placeholder("http://127.0.0.1:7890")
+					ti.Style(style.Width(style.Fill)).OnChange(func() {
+						s.updateSettings(func(cur app.Settings) app.Settings { cur.Proxy = proxy.Peek(); return cur })
 					})
 				})
 				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {

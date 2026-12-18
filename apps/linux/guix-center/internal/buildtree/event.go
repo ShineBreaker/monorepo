@@ -238,7 +238,7 @@ func (t *Tracker) Apply(ev Event) (*Snapshot, bool) {
 		if n == nil {
 			break
 		}
-		if n.Status != Done && n.Status != Failed && n.Status != Building {
+		if n.Status != Done {
 			n.Status = Downloading
 			n.Error = ""
 		}
@@ -322,6 +322,34 @@ func (t *Tracker) Apply(ev Event) (*Snapshot, bool) {
 	}
 	if !changed {
 		return nil, false
+	}
+	t.updated = t.now()
+	return t.snapshot(), true
+}
+
+// Restart 把上一趟未完成的节点重置回 Pending 并清空阶段、进度与错误，
+// 供自动重试刷新构建树；已完成的节点保留 Done，它们的输出已在 store 里。
+// 返回重置后的快照与是否有改动。
+func (t *Tracker) Restart() (*Snapshot, bool) {
+	changed := false
+	for _, n := range t.nodes {
+		if n.Status == Done {
+			continue
+		}
+		n.Status = Pending
+		n.Phase = ""
+		n.Percent = -1
+		n.Progress = 0
+		n.Size = 0
+		n.Transferred = 0
+		n.URI = ""
+		n.System = ""
+		n.Host = ""
+		n.Error = ""
+		changed = true
+	}
+	if !changed {
+		return t.Snapshot(), false
 	}
 	t.updated = t.now()
 	return t.snapshot(), true

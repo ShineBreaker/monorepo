@@ -533,6 +533,8 @@
   "fieldMachineRefUnset": "档案未设置",
   "fieldMachineRefsComposite": "引用机器键：{keys}",
   "fieldOpaque": "引用",
+  "fieldProxy": "网络代理",
+  "fieldProxyHint": "如 http://127.0.0.1:7890；留空跟随环境变量",
   "fieldRepoPath": "路径",
   "fieldStringList": "{value}",
   "fieldSystemFlags": "reconfigure 额外参数",

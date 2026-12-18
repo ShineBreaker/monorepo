@@ -470,6 +470,40 @@ func TestEmbeddedHomeKeepsStandaloneEntry(t *testing.T) {
 		t.Fatalf("HomeEntry = %q, want home.scm", m.Repo.HomeEntry)
 	}
 	if m.EmbeddedHome {
-		t.Errorf("有独立 Home 入口时 EmbeddedHome 应为 false")
+		t.Errorf("独立 Home 环境不在内嵌列表里时 EmbeddedHome 应为 false")
+	}
+}
+
+// TestEmbeddedHomeClaimsSharedStandaloneEntry 钉住共享定义的内嵌 Home：
+// home.scm 定义的 home-environment 也被系统的 guix-home-service-type 嵌入时，
+// 模型认定它是内嵌 Home 供整条应用跳过 Home 步，但保留 HomeEntry 供仅应用 Home。
+func TestEmbeddedHomeClaimsSharedStandaloneEntry(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "config.scm"), `(use-modules (gnu) (gnu services))
+(load "home.scm")
+(define %system-home-service
+  (list (service guix-home-service-type (list (list "alice" %home)))))
+(operating-system
+ (host-name "h")
+ (services (list %system-home-service)))
+`)
+	writeTestFile(t, filepath.Join(dir, "home.scm"), `(use-modules (gnu home))
+(define %home (home-environment (packages (list "hello"))))
+%home
+`)
+	m := mustLoad(t, dir)
+	if !m.EmbeddedHome {
+		t.Fatal("EmbeddedHome = false, want true for shared home environment")
+	}
+	if m.Repo.HomeEntry != "home.scm" {
+		t.Fatalf("HomeEntry = %q, want home.scm kept for Home-only apply", m.Repo.HomeEntry)
+	}
+	if got := len(collectionsOf(m, Home, Packages)); got != 1 {
+		t.Fatalf("Home 包集合 = %d, want 1", got)
+	}
+	for _, env := range m.environments() {
+		if env.layer == Home && !env.embedded {
+			t.Errorf("共享 Home 环境未标记 embedded: %+v", env)
+		}
 	}
 }

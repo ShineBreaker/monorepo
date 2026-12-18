@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/shinebreaker/guix-center/internal/bundle"
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
@@ -42,8 +43,8 @@ func (a *App) deployRunner(out io.Writer, root string) *deploy.Adapter {
 	a.mu.Lock()
 	adapter.Retries = a.settings.NetworkRetries
 	// 代理一类的变量只进非特权命令：特权请求带着白名单之外的环境
-	// 变量会被整个拒绝。
-	adapter.UnprivilegedEnv = slices.Clone(a.JobEnv)
+	// 变量会被整个拒绝。设置页的代理地址覆盖继承的代理变量。
+	adapter.UnprivilegedEnv = mergeJobEnv(a.settings.Proxy, a.JobEnv)
 	a.mu.Unlock()
 	if root != "" {
 		adapter.Env = []string{"GUIX_CONFIG_ROOT=" + root}
@@ -71,11 +72,23 @@ func checkStep(plan deploy.Plan) deploy.Outcome {
 	return deploy.Outcome{Step: deploy.Check}
 }
 
+// applySteps is the full "apply changes" pipeline. Home embedded in the
+// system config is activated by system reconfigure, so a full apply skips
+// the standalone Home step; an explicit Home-only apply still runs it.
+func applySteps(m *config.Model) []deploy.Step {
+	if m != nil && m.EmbeddedHome {
+		return slices.DeleteFunc(slices.Clone(deploy.Steps), func(s deploy.Step) bool { return s == deploy.Home })
+	}
+	return deploy.Steps
+}
+
 // Apply runs the whole pipeline as one job.
 func (a *App) Apply() (string, error) {
-	if a.Model() == nil {
+	m := a.Model()
+	if m == nil {
 		return "", errs.ErrNotFound
 	}
+	steps := applySteps(m)
 	plan := a.Plan()
 	job := a.beginJob("重建系统", true)
 	go func() {
@@ -88,7 +101,7 @@ func (a *App) Apply() (string, error) {
 				fmt.Fprintf(out, "! 提权失败: %v\n", err)
 				return err
 			}
-			_, err := deploy.Pipeline(ctx, plan, deploy.Steps, runner,
+			_, err := deploy.Pipeline(ctx, plan, steps, runner,
 				func(context.Context) deploy.Outcome { return checkStep(plan) },
 				func(o deploy.Outcome) {
 					fmt.Fprintf(out, "── %s 结束 (退出码 %d, %.0f 秒)\n", o.Step, o.ExitCode, o.Seconds.Seconds())

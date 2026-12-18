@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -77,6 +78,10 @@ type Client struct {
 	// NetworkRetries，与部署共享同一条预算。backoff 供测试注入。
 	retries func() int
 	backoff func(attempt int) time.Duration
+
+	// proxy 是网络代理读取器：每轮请求读取一次，nil 时回退
+	// http.ProxyFromEnvironment；读取错误让请求失败而不是静默直连。
+	proxy func() (*url.URL, error)
 }
 
 // Cache keeps answers for a day. The zero value is a disk cache under
@@ -114,6 +119,14 @@ func (c *Client) SearchChannels(ctx context.Context, query string, page, limit i
 // attempts, for tests; nil uses the built-in short backoff.
 func (c *Client) SetRetries(retries func() int, backoff func(attempt int) time.Duration) {
 	setRetries(c, retries, backoff)
+}
+
+// SetProxy connects the network proxy reader: proxy is read fresh on every
+// request, so a settings change applies without rebuilding the client.
+// Returning nil falls back to http.ProxyFromEnvironment; an error fails the
+// request instead of silently connecting directly.
+func (c *Client) SetProxy(proxy func() (*url.URL, error)) {
+	c.proxy = proxy
 }
 
 // StripTexinfo removes the Texinfo marks of a description: @code{…},

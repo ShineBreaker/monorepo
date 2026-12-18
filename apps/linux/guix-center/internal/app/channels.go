@@ -144,6 +144,7 @@ func (a *App) lockChannelsInline(ctx context.Context, out io.Writer, repo *confi
 		Title: "锁定频道",
 		Dir:   repo.Root,
 		Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
+		Env:   a.unprivilegedEnv(),
 	})
 	if err != nil {
 		return err
@@ -253,6 +254,7 @@ func synthesizePartialChannels(ctx context.Context, a *App, repo *config.Repo, s
 		Title: "读取当前频道提交",
 		Dir:   repo.Root,
 		Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
+		Env:   a.unprivilegedEnv(),
 	})
 	if err != nil {
 		return "", fmt.Errorf("部分更新需要当前部署的频道提交: %w", err)
@@ -464,6 +466,7 @@ func (a *App) LockChannels() error {
 			Title: "锁定频道",
 			Dir:   repo.Root,
 			Argv:  []string{guixstate.GuixPath(), "describe", "-f", "channels"},
+			Env:   a.unprivilegedEnv(),
 		})
 		if err != nil {
 			return err

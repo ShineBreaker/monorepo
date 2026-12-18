@@ -350,15 +350,23 @@ func collectHomeTargets(file string, n *sexp.Node, out *[]homeTarget) {
 
 // findEmbeddedHomeEnvironments inspects system environments for
 // (service guix-home-service-type …) entries and surfaces referenced
-// home-environment definitions as embedded Home environments. It never
-// touches Repo.HomeEntry: deployment keeps skipping the standalone
-// guix home reconfigure only because that entry stays empty.
+// home-environment definitions as embedded Home environments. When the
+// standalone Repo.HomeEntry defines the same home-environment node(s) the
+// service embeds, the model marks EmbeddedHome so a full apply skips the
+// standalone Home step; Repo.HomeEntry stays intact for an explicit
+// Home-only apply. An entry defining a different home environment stays
+// independent and keeps its own step in the full apply too.
 func findEmbeddedHomeEnvironments(m *Model, envs []*environment) []*environment {
 	if m == nil {
 		return nil
 	}
 	var out []*environment
 	found := false
+	type homeNode struct {
+		file string
+		node *sexp.Node
+	}
+	embedded := map[homeNode]bool{}
 	seenNodes := make(map[*sexp.Node]bool)
 	seenSyms := make(map[string]bool)
 	addHome := func(file, define string, node *sexp.Node) {
@@ -366,8 +374,10 @@ func findEmbeddedHomeEnvironments(m *Model, envs []*environment) []*environment 
 			return
 		}
 		found = true
+		embedded[homeNode{file: file, node: node}] = true
 		for _, env := range envs {
 			if env.layer == Home && env.file == file && env.envNode == node {
+				env.embedded = true
 				return
 			}
 		}
@@ -431,8 +441,26 @@ func findEmbeddedHomeEnvironments(m *Model, envs []*environment) []*environment 
 			scan(env.file, services, 0)
 		}
 	}
-	if found && m.Repo != nil && m.Repo.HomeEntry == "" {
-		m.EmbeddedHome = true
+	if found && m.Repo != nil {
+		claimed := m.Repo.HomeEntry == ""
+		if !claimed {
+			claimed = true
+			seenEntry := false
+			for _, env := range envs {
+				if env.layer != Home || env.file != m.Repo.HomeEntry {
+					continue
+				}
+				seenEntry = true
+				if !embedded[homeNode{file: env.file, node: env.envNode}] {
+					claimed = false
+					break
+				}
+			}
+			claimed = claimed && seenEntry
+		}
+		if claimed {
+			m.EmbeddedHome = true
+		}
 	}
 	return out
 }

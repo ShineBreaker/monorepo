@@ -154,21 +154,25 @@ func (a *Adapter) runRetrying(ctx context.Context, stdout *[]byte, title, dir st
 		}
 		return outcome, strings.Join(result.Tail, "\n"), outcome.Err
 	}
-	out, err := a.retryRun(ctx, title, run)
+	out, err := a.retryRun(ctx, title, run, nil)
 	out.Seconds = time.Since(start)
 	return out, err
 }
 
 // retryRun 执行一轮命令并按输出尾部判定网络故障重试：退避随次数指数
 // 增长，上下文取消立即终止不再重试。面板流里写明每次重试，用户看得见
-// 等待花在了哪里。run 返回本次的 Outcome、输出尾部与错误。
-func (a *Adapter) retryRun(ctx context.Context, title string, run func(context.Context) (Outcome, string, error)) (Outcome, error) {
+// 等待花在了哪里。run 返回本次的 Outcome、输出尾部与错误；onRetry 在
+// 决定重试后、退避等待前调用，构建树借它立刻把快照刷到新一轮状态。
+func (a *Adapter) retryRun(ctx context.Context, title string, run func(context.Context) (Outcome, string, error), onRetry func()) (Outcome, error) {
 	retries := a.Retries
 	if retries < 0 {
 		retries = 0
 	}
 	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
+			if onRetry != nil {
+				onRetry()
+			}
 			_, _ = fmt.Fprintf(a.stream(), "—— 网络故障，第 %d/%d 次重试 %s\n", attempt, retries, title)
 			if err := a.sleep(ctx, attempt); err != nil {
 				return Outcome{Err: err}, err
@@ -259,7 +263,7 @@ func (a *Adapter) RunPrivileged(ctx context.Context, title, dir string, argv []s
 		outcome := Outcome{ExitCode: result.ExitCode, Err: err}
 		return outcome, tail.String(), err
 	}
-	out, err := a.retryRun(ctx, title, run)
+	out, err := a.retryRun(ctx, title, run, nil)
 	out.Seconds = time.Since(start)
 	return out, err
 }

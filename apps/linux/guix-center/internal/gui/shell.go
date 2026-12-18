@@ -790,10 +790,12 @@ func (s *Shell) OnEvent(e app.Event) {
 		s.repoPath = root
 	}
 	if e.Kind == app.JobTree && e.ID != "" && e.ID != s.treeJobID {
-		// 新作业的树：折叠与选中状态从零开始。
+		// 新作业的树：折叠与选中状态从零开始。列表按树版本信号刷新选中行，
+		// 不能等下一次点击才重算高亮。
 		s.treeJobID = e.ID
 		s.treeOverrides = map[string]bool{}
 		s.treeSel = ""
+		s.treeRev.Update(func(n int) int { return n + 1 })
 		s.jobTab.Set("tree")
 	}
 	if e.Kind == app.FilesReady && s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {

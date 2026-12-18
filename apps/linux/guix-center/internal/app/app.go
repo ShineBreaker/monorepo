@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ func New() *App {
 		cancels:  map[string]func(){},
 		catalog:  catalog.New("", &catalog.Cache{}, 0),
 		settings: defaultSettings(),
+		JobEnv:   ambientJobEnv(os.Environ()),
 	}
 	a.loadSettings()
 	a.runner = &exec.Runner{}
@@ -43,6 +45,11 @@ func New() *App {
 	// 在线目录的重试预算与部署同源，读取时拿最新的设置值，
 	// 设置一改即生效，不用重建客户端。
 	a.catalog.SetRetries(func() int { return a.Settings().NetworkRetries }, nil)
+	// 在线目录与子进程共享设置页的代理地址；读取时取最新设置，留空
+	// 回退 http.ProxyFromEnvironment。
+	a.catalog.SetProxy(func() (*url.URL, error) {
+		return parseProxyURL(a.Settings().Proxy)
+	})
 	return a
 }
 

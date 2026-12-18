@@ -32,11 +32,11 @@ guix-center 的核心只支持 Guix 原生机制：`operating-system` / `home-en
 
 ## 协议
 
-`scan` 在插件目录运行，`GUI_CENTER_REPO` 是配置仓库根；stdout 是一个 JSON 对象，含 `sections`（每组 `id`、`title`、`kind`、`rows`）与 `notices`（`level`、`text`）。行有 `id`、`title`、`subtitle`、`status`、`detail`、`actions`。`status` 取 `deployed` / `partial` / `retracted` / `unknown`，映射成绿、黄、灰徽标，缺省按 unknown；`actions` 只能引用声明过的 action id，`args` 原样回传；`kind` 目前只有 `rows`；`notices` 的 `level` 取 `info` / `warn` / `error`。
+`scan` 在插件目录运行，`GUI_CENTER_REPO` 是配置仓库根，进程继承 guix-center 的环境并叠加设置页的网络代理；stdout 是一个 JSON 对象，含 `sections`（每组 `id`、`title`、`kind`、`rows`）与 `notices`（`level`、`text`）。行有 `id`、`title`、`subtitle`、`status`、`detail`、`actions`。`status` 取 `deployed` / `partial` / `retracted` / `unknown`，映射成绿、黄、灰徽标，缺省按 unknown；`actions` 只能引用声明过的 action id，`args` 原样回传；`kind` 目前只有 `rows`；`notices` 的 `level` 取 `info` / `warn` / `error`。
 
 限制：10 秒超时、1 MiB 输出。超时、超限、非零退出、坏 JSON 都是「插件 scan 失败」，页面显示原因与 stderr 尾部，主程序不受影响。
 
-动作在插件目录运行，参数经 stdin 传 JSON（`{"action": …, "args": …, "repo": …}`）。stdout 与 stderr 合并进作业日志，界面在部署作业同一个面板里流式展示；退出码 0 成功，非 0 失败并显示输出尾部。动作跑完重新 scan 刷新页面。同一插件的动作串行，不同插件并行。动作是可逆性自负的黑盒：guix-center 不理解语义，只负责调用、流式展示与状态刷新。
+动作在插件目录运行，进程环境与 scan 相同，参数经 stdin 传 JSON（`{"action": …, "args": …, "repo": …}`）。stdout 与 stderr 合并进作业日志，界面在部署作业同一个面板里流式展示；退出码 0 成功，非 0 失败并显示输出尾部。动作跑完重新 scan 刷新页面。同一插件的动作串行，不同插件并行。动作是可逆性自负的黑盒：guix-center 不理解语义，只负责调用、流式展示与状态刷新。
 
 ## 设计取舍
 

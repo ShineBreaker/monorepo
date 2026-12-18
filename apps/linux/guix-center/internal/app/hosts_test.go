@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
@@ -178,5 +179,53 @@ func TestSelectHostWithoutRepo(t *testing.T) {
 	a := New()
 	if err := a.SelectHost("thinkpad"); !errors.Is(err, errs.ErrNotFound) {
 		t.Fatalf("未打开仓库 err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestPlanSkipsSharedStandaloneHomeEntry 钉住共享 home.scm 的部署语义：
+// 应用系统更改的整条管线跳过独立 Home 步，但 HomeEntry 保留，仅应用 Home
+// 仍能拿到 guix home reconfigure 命令。
+func TestPlanSkipsSharedStandaloneHomeEntry(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "config.scm"), []byte(`(use-modules (gnu) (gnu services))
+(load "home.scm")
+(define %system-home-service
+  (list (service guix-home-service-type (list (list "alice" %home)))))
+(operating-system
+ (host-name "h")
+ (services (list %system-home-service)))
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "home.scm"), []byte(`(use-modules (gnu home))
+(define %home (home-environment (packages (list "hello"))))
+%home
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	if err := a.Open(root); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer a.WaitIdle()
+	if !a.Model().EmbeddedHome {
+		t.Fatal("EmbeddedHome = false, want true for shared home.scm")
+	}
+	plan := a.Plan()
+	wantHome := filepath.Join(root, "home.scm")
+	if plan.HomeEntry != wantHome {
+		t.Fatalf("Plan().HomeEntry = %q, want %q kept for Home-only apply", plan.HomeEntry, wantHome)
+	}
+	if plan.Command(deploy.Home) == nil {
+		t.Fatal("Home-only apply lost its home reconfigure command")
+	}
+	steps := applySteps(a.Model())
+	if slices.Contains(steps, deploy.Home) {
+		t.Fatalf("full apply steps = %v, want Home skipped for embedded Home", steps)
+	}
+	for _, want := range []deploy.Step{deploy.Check, deploy.DryRun, deploy.Build, deploy.System} {
+		if !slices.Contains(steps, want) {
+			t.Errorf("full apply steps = %v, missing %s", steps, want)
+		}
 	}
 }

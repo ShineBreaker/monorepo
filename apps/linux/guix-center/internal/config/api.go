@@ -26,7 +26,7 @@ type RepoHost struct {
 	Name      string   // host identifier (e.g., "thinkpad", "desktop")
 	Title     string   // optional human-readable display title
 	Entry     string   // repo-relative system entry .scm
-	HomeEntry string   // repo-relative home entry .scm, "" when embedded or absent
+	HomeEntry string   // repo-relative home entry .scm, "" when absent
 	LoadPaths []string // optional host-specific repo-relative -L directories
 }
 
@@ -34,7 +34,7 @@ type RepoHost struct {
 type Repo struct {
 	Root          string     // absolute
 	Entry         string     // relative path of the active system entry; the file guix evaluates
-	HomeEntry     string     // relative path of the active home entry, "" when embedded in Entry or absent
+	HomeEntry     string     // relative path of the active home entry, "" when absent; kept for Home-only apply even when embedded in Entry
 	Channels      string     // relative path of the channels file, "" when none
 	Lock          string     // relative path of the lock file, "" when none
 	ModulesDir    string     // "modules" when the directory exists, "" otherwise
@@ -725,10 +725,10 @@ type Model struct {
 	LockedChannels []guixstate.ChannelCommit // revisions read from the repository lock
 	Modules        []Module
 	Issues         []Issue
-	// EmbeddedHome reports that a Home environment was discovered inside
-	// a system's (service guix-home-service-type …) rather than a
-	// standalone home.scm entry. Deployment skips standalone guix home
-	// reconfigure when Repo.HomeEntry is empty.
+	// EmbeddedHome reports that the Home environments referenced by a system's
+	// (service guix-home-service-type …) cover the standalone home entry
+	// (or there is no standalone entry). A full apply skips the standalone
+	// Home step; an explicit Home-only apply still uses Repo.HomeEntry.
 	EmbeddedHome bool
 	// DetectedLoadPaths lists repo-relative directories that resolved
 	// local (define-module …) files during Load, merged with

@@ -106,13 +106,13 @@ App 为每次操作分配会话内唯一 ID。进程输出、管线步骤摘要�
 
 ## A-28 网络故障按输出印记重试，特权经常驻会话一次覆盖
 
-构建期下载失败与编译错误的失败模式完全不同：前者重试有意义，后者重复多少次都是同一个回答。重试判定读命令输出尾部的网络印记（`guixstate.IsNetworkFailure`），不看退出码；预算统一为设置项 NetworkRetries（默认 5，0 关闭），外部命令与在线目录共用，在线目录另按 5xx/429 判定。这来自一次真实的部署失败：GitHub 大文件并发下载偶发中断，整套派生链因此白跑。
+构建期下载失败与编译错误的失败模式完全不同：前者重试有意义，后者重复多少次都是同一个回答。重试判定读命令输出尾部的网络印记（`guixstate.IsNetworkFailure`），不看退出码；构建树运行器同样走这套重试，daemon/substitute 的下载失败原因只出现在失败节点的派生物构建日志里（gzip/bzip2/纯文本），判定一并读日志尾部。决定重试后、退避前把未完成节点重置回等待并清空进度与错误，已完成节点保留，避免把上一趟的失败与百分比显示成当前状态。预算统一为设置项 NetworkRetries（默认 5，0 关闭），外部命令与在线目录共用，在线目录另按 5xx/429 判定。这来自一次真实的部署失败：GitHub 大文件并发下载偶发中断，整套派生链因此白跑。
 
 常驻提权会话解决的是问密码的时机：`auth_admin_keep` 与 sudo 凭证都只有分钟级缓存，构建超过缓存窗口后 reconfigure 会再次询问，人不在场即超时失败。会话在作业开头一次性拉起 serve 模式的常驻助手，其后所有特权命令复用同一进程，重试多少趟、构建多长都与凭证缓存无关。帧协议（stdin 请求 / stdout 行帧）与单次 run 共用同一份白名单与命令构造。sudo 路径经 `sudo -v` 先验票再开会话：密码错误当场败露可以重问，且避免凭证恰在缓存期时密码行被 helper 误读为协议帧。会话死亡即废弃并退回一次性提权，因为半死的会话比没有会话危险；取消亦然，帧流错位后请求响应的对应关系不可恢复。
 
 ## A-29 复杂配置原生兼容边界与任意资产编辑
 
-`simple-service` 载荷、本地 `define-module`、至多 3 层 `(operating-system (inherit …))` 穿透与内嵌 `guix-home-service-type` 纳入核心模型直接支持；动态元编译器（rde、mods DSL、多机 `guix deploy` 集群、Org-babel 活体双源）继续坚持 fail-closed，不强行拍平。内嵌 `guix-home-service-type` 只补全 Home 视图，不伪造 `Repo.HomeEntry`，避免部署管线重复运行独立 `guix home reconfigure`。
+`simple-service` 载荷、本地 `define-module`、至多 3 层 `(operating-system (inherit …))` 穿透与内嵌 `guix-home-service-type` 纳入核心模型直接支持；动态元编译器（rde、mods DSL、多机 `guix deploy` 集群、Org-babel 活体双源）继续坚持 fail-closed，不强行拍平。内嵌 `guix-home-service-type` 只补全 Home 视图，不伪造 `Repo.HomeEntry`，避免应用系统更改时重复运行独立 `guix home reconfigure`；独立 `home.scm` 定义的环境与系统内嵌引用的 `home-environment` 是同一节点时，模型自动认定内嵌，应用系统更改跳过独立 Home 步骤，但保留 `Repo.HomeEntry` 让「仅应用 Home」与 CLI `home` 仍可单独执行；若定义不同环境则保留独立 Home 步骤。
 
 外部脚本、规则文件与 dotfiles 经 `App.WriteRepoFile` 原地原子写入，保持既有执行权限位（`mode & 0o111`）并随受管文件一起入 `refs/guix-center/history` 快照链，`RestoreTo` 按快照树模式同步还原执行位。模板生成的伴生脚手架文件走同一写路径，不绕过快照历史。
 

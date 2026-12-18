@@ -54,6 +54,7 @@ func (a *App) RefreshPlugins() {
 	if !current || len(found) == 0 {
 		return
 	}
+	env := a.unprivilegedEnv()
 	a.wg.Go(func() {
 		states := make(map[string]plugin.State, len(found))
 		for _, p := range found {
@@ -61,7 +62,7 @@ func (a *App) RefreshPlugins() {
 				states[p.ID] = plugin.State{Err: p.Err, At: time.Now()}
 				continue
 			}
-			rep, err := plugin.Scan(p, root)
+			rep, err := plugin.Scan(p, root, env...)
 			st := plugin.State{Report: rep, At: time.Now()}
 			if err != nil {
 				st.Err = err.Error()
@@ -108,7 +109,7 @@ func (a *App) RunPluginAction(id, action string, args map[string]any) error {
 	a.start("插件 "+p.Title.Text(p.ID)+": "+action, false, func(ctx context.Context, out io.Writer) error {
 		lock.Lock()
 		defer lock.Unlock()
-		_, err := plugin.Run(ctx, p, action, args, root, out)
+		_, err := plugin.Run(ctx, p, action, args, root, out, a.unprivilegedEnv()...)
 		a.RefreshPlugins()
 		return err
 	})
@@ -126,7 +127,7 @@ func (a *App) RunPlugin(ctx context.Context, id, action string, args map[string]
 	}
 	lock.Lock()
 	defer lock.Unlock()
-	code, err := plugin.Run(ctx, p, action, args, root, out)
+	code, err := plugin.Run(ctx, p, action, args, root, out, a.unprivilegedEnv()...)
 	if ctx.Err() != nil && err != nil {
 		return 130, err
 	}

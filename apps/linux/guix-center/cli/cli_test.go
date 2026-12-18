@@ -134,23 +134,3 @@ func TestLockCommitMessage(t *testing.T) {
 		}
 	}
 }
-
-func TestJobEnvFilter(t *testing.T) {
-	env := jobEnv([]string{
-		"https_proxy=http://127.0.0.1:7890",
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=credential.helper",
-		"PATH=/usr/bin",
-		"HOME=/home/x",
-	})
-	text := strings.Join(env, "\n")
-	if !strings.Contains(text, "https_proxy=http://127.0.0.1:7890") {
-		t.Errorf("proxy should pass: %v", env)
-	}
-	if !strings.Contains(text, "GIT_CONFIG_COUNT=1") {
-		t.Errorf("GIT_CONFIG_* should pass: %v", env)
-	}
-	if strings.Contains(text, "PATH=") || strings.Contains(text, "HOME=") {
-		t.Errorf("unrelated variables must not pass: %v", env)
-	}
-}

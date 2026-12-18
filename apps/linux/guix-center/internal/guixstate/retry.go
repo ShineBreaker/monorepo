@@ -32,6 +32,8 @@ var networkMarks = []string{
 	"software caused connection abort",
 	"TLS certificate error",
 	"X.509 certificate",
+	"host name lookup error",
+	"TLS error in procedure",
 }
 
 // IsNetworkFailure reports whether command output carries a network

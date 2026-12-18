@@ -291,3 +291,79 @@ func TestRowsExpandActiveAndOverride(t *testing.T) {
 		t.Fatalf("collapsed root = %+v", rows)
 	}
 }
+
+// TestTrackerDownloadRetryResetsFailed 钉住固定输出派生重试的事件序列：
+// build-failed 把节点置失败，下一趟 build-started / download-started 把
+// 同一节点拉回进行中，成功事件收尾为完成。
+func TestTrackerDownloadRetryResetsFailed(t *testing.T) {
+	root := drvPath("tarball")
+	files := map[string]string{root: drvText([]string{outPath("tarball")}, nil)}
+	plan, err := loadPlan([]string{root}, func(p string) ([]byte, error) { return []byte(files[p]), nil }, func(string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTracker(plan)
+	tr.Apply(Event{Event: "build-started", DRV: root, System: "x86_64-linux", Log: "/var/log/x"})
+	tr.Apply(Event{Event: "download-started", Item: outPath("tarball"), Size: 10})
+	if st := tr.Snapshot().Nodes[root].Status; st != Downloading {
+		t.Fatalf("fixed-output download status = %v, want downloading", st)
+	}
+	tr.Apply(Event{Event: "build-failed", DRV: root})
+	if st := tr.Snapshot().Nodes[root].Status; st != Failed {
+		t.Fatalf("failed status = %v, want failed", st)
+	}
+	tr.Apply(Event{Event: "build-started", DRV: root, System: "x86_64-linux", Log: "/var/log/x"})
+	tr.Apply(Event{Event: "download-started", Item: outPath("tarball"), Size: 10})
+	if st := tr.Snapshot().Nodes[root].Status; st != Downloading {
+		t.Fatalf("retry download status = %v, want downloading", st)
+	}
+	tr.Apply(Event{Event: "download-succeeded", Item: outPath("tarball")})
+	tr.Apply(Event{Event: "build-succeeded", DRV: root})
+	if st := tr.Snapshot().Nodes[root].Status; st != Done {
+		t.Fatalf("final status = %v, want done", st)
+	}
+}
+
+// TestTrackerRestartResetsUnfinishedNodes 钉住自动重试前的树刷新：未完成
+// 节点回到等待并清空上一趟的进度与错误，已完成节点保留，新事件从零开始。
+func TestTrackerRestartResetsUnfinishedNodes(t *testing.T) {
+	root := drvPath("system")
+	child := drvPath("child")
+	files := map[string]string{
+		root:  drvText([]string{outPath("system")}, []string{child}),
+		child: drvText([]string{outPath("child")}, nil),
+	}
+	plan, err := loadPlan([]string{root}, func(p string) ([]byte, error) { return []byte(files[p]), nil }, func(string) bool { return false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTracker(plan)
+	tr.Apply(Event{Event: "build-started", DRV: child})
+	tr.Apply(Event{Event: "build-succeeded", DRV: child})
+	tr.Apply(Event{Event: "build-started", DRV: root, System: "x86_64-linux", Log: "/var/log/root"})
+	tr.Apply(Event{Event: "download-started", Item: outPath("system"), URI: "https://x", Size: 100})
+	tr.Apply(Event{Event: "download-progress", Item: outPath("system"), URI: "https://x", Size: 100, Transferred: 50})
+	tr.Apply(Event{Event: "state", Builds: []StateBuild{{DRV: root, Phase: "build", Percent: 40}}})
+	tr.Apply(Event{Event: "build-failed", DRV: root})
+	snap, changed := tr.Restart()
+	if !changed {
+		t.Fatal("Restart reported no change")
+	}
+	if snap.Summary.Done != 1 || snap.Summary.Pending != 1 || snap.Summary.Failed != 0 {
+		t.Fatalf("summary after restart = %+v", snap.Summary)
+	}
+	if c := snap.Nodes[child]; c.Status != Done {
+		t.Fatalf("done child after restart = %+v", c)
+	}
+	r := snap.Nodes[root]
+	if r.Status != Pending || r.Percent != -1 || r.Progress != 0 || r.Size != 0 || r.Transferred != 0 || r.URI != "" || r.Phase != "" || r.Error != "" || r.System != "" || r.Host != "" {
+		t.Fatalf("unfinished node retained previous state: %+v", r)
+	}
+	// 新一趟的下载进度从零重新累计。
+	tr.Apply(Event{Event: "build-started", DRV: root, System: "x86_64-linux", Log: "/var/log/root"})
+	tr.Apply(Event{Event: "download-started", Item: outPath("system"), URI: "https://x", Size: 100})
+	tr.Apply(Event{Event: "download-progress", Item: outPath("system"), URI: "https://x", Size: 100, Transferred: 30})
+	if n := tr.Snapshot().Nodes[root]; n.Status != Downloading || n.Progress != 0.3 {
+		t.Fatalf("retry download state = %+v, want 30%%", n)
+	}
+}

@@ -49,7 +49,6 @@ func (e *env) openApp(p cmdline.Parsed) (*app.App, error) {
 	term := newTreeTerminal(e.out, mode)
 	e.term = term
 	a.Output = term
-	a.JobEnv = jobEnv(os.Environ())
 	// 助手与 sudo 的路径覆盖是发行与测试的接缝：打包把助手放在
 	// 二进制旁边时它们为空，测试指向伪造程序。
 	a.PrivHelper = os.Getenv("GUIX_CENTER_HELPER")
@@ -70,30 +69,6 @@ func (e *env) openApp(p cmdline.Parsed) (*app.App, error) {
 		return nil, fmt.Errorf("打开配置仓库: %w", err)
 	}
 	return a, nil
-}
-
-// jobEnv 挑出要带进非特权作业的变量：代理与 Git 的配置覆盖。特权
-// 命令的白名单不收它们，进不去。
-func jobEnv(environ []string) []string {
-	keep := []string{
-		"http_proxy", "https_proxy", "all_proxy", "no_proxy",
-		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-	}
-	var out []string
-	for _, kv := range environ {
-		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_CONFIG_") {
-			out = append(out, kv)
-			continue
-		}
-		for _, name := range keep {
-			if key == name {
-				out = append(out, kv)
-				break
-			}
-		}
-	}
-	return out
 }
 
 // answerPassword 应答最旧的密码请求：直接读 /dev/tty，不经 stdin，

@@ -27,7 +27,8 @@ var scanTimeout = ScanTimeout
 // The call is bounded by ScanTimeout and OutputLimit; a timeout, an
 // over-limit output, a non-zero exit or bad JSON comes back as an error
 // carrying the stderr tail, which the page shows instead of the rows.
-func Scan(p Plugin, repoRoot string) (Report, error) {
+// extraEnv overrides same-named variables of the inherited environment.
+func Scan(p Plugin, repoRoot string, extraEnv ...string) (Report, error) {
 	if p.Err != "" {
 		return Report{}, errors.New(p.Err)
 	}
@@ -35,7 +36,7 @@ func Scan(p Plugin, repoRoot string) (Report, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "./"+p.Scan)
 	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), RepoEnv+"="+repoRoot)
+	cmd.Env = pluginEnv(repoRoot, extraEnv)
 	cmd.WaitDelay = WaitDelay
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitedWriter{w: &stdout, limit: OutputLimit}
@@ -71,7 +72,8 @@ func Scan(p Plugin, repoRoot string) (Report, error) {
 // success, -1 when the process ended without giving one (it could not
 // start, or was killed); the output tail goes into the error so a
 // failed action explains itself.
-func Run(ctx context.Context, p Plugin, action string, args map[string]any, repoRoot string, out io.Writer) (int, error) {
+// extraEnv overrides same-named variables of the inherited environment.
+func Run(ctx context.Context, p Plugin, action string, args map[string]any, repoRoot string, out io.Writer, extraEnv ...string) (int, error) {
 	if p.Err != "" {
 		return -1, errors.New(p.Err)
 	}
@@ -86,7 +88,7 @@ func Run(ctx context.Context, p Plugin, action string, args map[string]any, repo
 	}
 	cmd := exec.CommandContext(ctx, "./"+act.Exec)
 	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), RepoEnv+"="+repoRoot)
+	cmd.Env = pluginEnv(repoRoot, extraEnv)
 	cmd.Stdin = bytes.NewReader(body)
 	// 合并输出：作业日志拿全量，错误信息只留尾部。stdout 与 stderr
 	// 由两个 copier goroutine 同时写，必须串行化，否则缓冲区和作业日志
@@ -106,6 +108,32 @@ func Run(ctx context.Context, p Plugin, action string, args map[string]any, repo
 		return code, fmt.Errorf("动作 %s 失败: %v: %s", action, err, tail(buf.String()))
 	}
 	return 0, nil
+}
+
+// pluginEnv returns the inherited environment with extraEnv overriding
+// same-named entries and GUI_CENTER_REPO always pointing at repoRoot.
+func pluginEnv(repoRoot string, extra []string) []string {
+	override := map[string]bool{RepoEnv: true}
+	for _, kv := range extra {
+		key, _, _ := strings.Cut(kv, "=")
+		override[key] = true
+	}
+	base := os.Environ()
+	env := make([]string, 0, len(base)+len(extra)+1)
+	for _, kv := range base {
+		key, _, _ := strings.Cut(kv, "=")
+		if override[key] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	for _, kv := range extra {
+		key, _, _ := strings.Cut(kv, "=")
+		if key != RepoEnv {
+			env = append(env, kv)
+		}
+	}
+	return append(env, RepoEnv+"="+repoRoot)
 }
 
 // tailLimit bounds the merged output Run keeps for the error message.

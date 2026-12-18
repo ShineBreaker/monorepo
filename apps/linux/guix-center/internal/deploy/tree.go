@@ -7,10 +7,13 @@ package deploy
 import (
 	"bufio"
 	"bytes"
+	"compress/bzip2"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -107,40 +110,66 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 		Argv:  []string{argv[0], "repl", scriptPath},
 		Env:   env,
 	}
+	// 每一趟运行器重启都是新的进程：事件计数与日志去重表一起重来。
+	// 上一趟未完成的节点在决定重试时由 onRetry 立刻重置回等待并清空进度；
+	// 已完成节点保留，树快照反映的是当前这一趟的最新状态。
 	seenBuildEvent := false
-	announced := map[string]bool{}
-	finished := map[string]bool{}
-	consume := func(line exec.Line) {
-		if line.Stream == "err" {
-			a.write(line)
-			return
-		}
-		text := strings.TrimSpace(line.Text)
-		if strings.HasPrefix(text, "{") {
-			var ev buildtree.Event
-			if err := json.Unmarshal([]byte(text), &ev); err != nil {
-				a.write(exec.Line{Stream: "out", Text: "构建树事件无法解析: " + err.Error()})
+	run := func(ctx context.Context) (Outcome, string, error) {
+		seenBuildEvent = false
+		announced := map[string]bool{}
+		finished := map[string]bool{}
+		tail := &tailBuffer{limit: 64 << 10}
+		consume := func(line exec.Line) {
+			_, _ = tail.Write([]byte(line.Text + "\n"))
+			if line.Stream == "err" {
+				a.write(line)
 				return
 			}
-			if ev.Event != "state" {
-				seenBuildEvent = true
+			text := strings.TrimSpace(line.Text)
+			if strings.HasPrefix(text, "{") {
+				var ev buildtree.Event
+				if err := json.Unmarshal([]byte(text), &ev); err != nil {
+					a.write(exec.Line{Stream: "out", Text: "构建树事件无法解析: " + err.Error()})
+					return
+				}
+				if ev.Event != "state" {
+					seenBuildEvent = true
+				}
+				a.noteTreeEvent(ev, announced, finished)
+				snap, changed := tracker.Apply(ev)
+				if changed {
+					force := ev.Event != "state" && ev.Event != "download-progress"
+					emit(snap, force)
+				}
+				return
 			}
-			a.noteTreeEvent(ev, announced, finished)
-			snap, changed := tracker.Apply(ev)
-			if changed {
-				force := ev.Event != "state" && ev.Event != "download-progress"
-				emit(snap, force)
+			if text != "" {
+				a.write(exec.Line{Stream: "out", Text: line.Text})
 			}
-			return
 		}
-		if text != "" {
-			a.write(exec.Line{Stream: "out", Text: line.Text})
+		result, streamErr := a.exec.Stream(ctx, job, consume)
+		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err, LogPath: result.LogPath}
+		if streamErr != nil && outcome.Err == nil {
+			outcome.Err = streamErr
 		}
+		if !seenBuildEvent && (outcome.ExitCode != 0 || outcome.Err != nil) {
+			// 运行器启动失败或一条构建事件都没发出（旧 Guix 没有 (guix
+			// status)、运行器脚本语法不兼容）：不消耗重试预算，外层回退普通命令。
+			return outcome, "", outcome.Err
+		}
+		evidence := tail.String()
+		if outcome.ExitCode != 0 || outcome.Err != nil {
+			evidence += failedBuildLogs(tracker.Snapshot())
+		}
+		return outcome, evidence, outcome.Err
 	}
-	result, streamErr := a.exec.Stream(ctx, job, consume)
-	outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err, LogPath: result.LogPath}
-	if streamErr != nil && outcome.Err == nil {
-		outcome.Err = streamErr
+	outcome, runErr := a.retryRun(ctx, title, run, func() {
+		if snap, changed := tracker.Restart(); changed {
+			emit(snap, true)
+		}
+	})
+	if outcome.Err == nil && runErr != nil {
+		outcome.Err = runErr
 	}
 	// 运行器启动失败或一条构建事件都没发出（旧 Guix 没有 (guix
 	// status)、运行器脚本语法不兼容）：回退普通命令，构建照常完成。
@@ -381,4 +410,50 @@ func writeRunnerScript() (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// failedBuildLogs 汇总失败节点的构建日志尾部。构造期的下载在 Guix
+// daemon / substitute 里发生，原因只写进派生物日志（build-started 给
+// 出的路径），运行器输出里看不到；重试判定必须把这里也读进来。
+// 读取失败或日志不可压缩都当作没有印记，不影响原错误。
+func failedBuildLogs(snap *buildtree.Snapshot) string {
+	if snap == nil {
+		return ""
+	}
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, n := range snap.Nodes {
+		if n.Status != buildtree.Failed || n.LogFile == "" || seen[n.LogFile] {
+			continue
+		}
+		seen[n.LogFile] = true
+		b.WriteString(buildLogTail(n.LogFile))
+	}
+	return b.String()
+}
+
+// buildLogTail 读一份 Guix 构建日志的末尾（支持 .gz、.bz2 与纯文本）。
+// 解压后的读取量有上限，避免失败后为几十 MB 的普通编译日志整份扫盘；
+// 固定输出派生的下载日志远小于这个上限。
+func buildLogTail(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var r io.Reader = f
+	switch {
+	case strings.HasSuffix(path, ".gz"):
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return ""
+		}
+		defer gz.Close()
+		r = gz
+	case strings.HasSuffix(path, ".bz2"):
+		r = bzip2.NewReader(f)
+	}
+	tail := &tailBuffer{limit: 64 << 10}
+	_, _ = io.Copy(tail, io.LimitReader(r, 16<<20))
+	return tail.String()
 }

@@ -47,12 +47,26 @@ func newClient(base string, cache *Cache, timeout time.Duration) *Client {
 	if cache != nil {
 		cacheValue = *cache
 	}
-	return &Client{
+	client := &Client{
 		base:    base,
-		http:    &http.Client{Timeout: timeout},
 		cache:   cacheValue,
 		timeout: timeout,
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = func(req *http.Request) (*url.URL, error) {
+		if client.proxy != nil {
+			u, err := client.proxy()
+			if err != nil {
+				return nil, err
+			}
+			if u != nil {
+				return u, nil
+			}
+		}
+		return http.ProxyFromEnvironment(req)
+	}
+	client.http = &http.Client{Timeout: timeout, Transport: transport}
+	return client
 }
 
 type packageJSON struct {
@@ -236,6 +250,11 @@ func (c *Client) getWithRetry(ctx context.Context, u string) ([]byte, error) {
 
 // getOnce 发一轮请求；retryable 标记这轮失败值不值得再来一次。
 func (c *Client) getOnce(ctx context.Context, u string) (body []byte, retryable bool, err error) {
+	if c.proxy != nil {
+		if _, err := c.proxy(); err != nil {
+			return nil, false, fmt.Errorf("%w: %w", ErrUpstream, err)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: %w", ErrUpstream, err)

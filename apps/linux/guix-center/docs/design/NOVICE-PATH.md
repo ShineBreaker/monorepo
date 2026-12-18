@@ -82,7 +82,7 @@
 
 **一、Home 是谁部署的？** [Home 手册][declare-home]的 `guix home import ~/src/guix-config` 从 `~/.guix-profile` 和若干受支持的 dotfile 生成近似配置。不要在现有仓库上盲目再 import。先审查原文件、相对引用、敏感内容和冲突，再在同目录使用原名，或以 `home.scm` 命名供脚本使用。首次 `guix home reconfigure` 会更改家目录，冲突旧文件可能移入 `~/<时间戳>-guix-home-legacy-configs-backup`。可先用 `guix home container` 试环境，仍须在目标会话验证。[登录 shell][shell] 需读 Home 的 `~/.profile` 或对应入口，使 `setup-environment`、`on-first-login` 运行；非 Guix 发行版还要有可用的 daemon 与用户的 `XDG_RUNTIME_DIR`。构建成功或当前终端 PATH 改了都不等于重新登录后生效。
 
-[内嵌 Home][embedded] 的配对来自 System 服务，而不是文件名。模型会向下扫描 `guix-home-service-type` 识别内嵌 `home-environment` 并在界面提示（`Model.EmbeddedHome`）同时不设置 `Repo.HomeEntry`；只要没有额外声明 `home.scm` 或在 `guix-center/repo.scm` 为主机单独配置 `home-entry`，应用整条管线就会自动跳过独立的 `guix home reconfigure` 步骤。如果仓库同时存在指向同一份 `%home` 的 `home.scm`，建议通过 `guix-center/repo.scm` 将该主机 `home-entry` 显式置空以避免重复激活。外部发行版、不同用户和无法静态判定的自定义 Scheme 不应由文件名猜模式。
+[内嵌 Home][embedded] 的配对来自 System 服务，而不是文件名。模型会向下扫描 `guix-home-service-type` 识别内嵌 `home-environment`（`Model.EmbeddedHome`）；没有独立 Home 入口，或独立入口定义的正是系统引用的同一个 `home-environment` 节点时，模型认定内嵌，应用系统更改的整条管线自动跳过独立的 `guix home reconfigure` 步骤，同时保留 `Repo.HomeEntry` 让「仅应用 Home」仍可单独重建 Home。独立入口定义不同的 Home 环境时仍作为独立部署保留。外部发行版、不同用户和无法静态判定的自定义 Scheme 不应由文件名猜模式。
 
 **二、待应用按层比较配置文本。** 界面展示当前代保存的配置与本地展开的入口，System 与 Home 各自比较。单独修改被 `load` 的文件也会进入右侧预览。部署仍在仓库原位置求值原始入口，以保留相对路径的语义。当前代若只保存了原始入口，文本差异也包含展开方式的差异。
 
@@ -107,7 +107,7 @@
 | P0 | C. 从无频道文件开始，分别提供空锁、仅 branch 的锁、已核实的锁 | 前两者拒绝，解释下一步，不启动构建或提权；最后一种预演给出实际入口与固定提交来源。无需猜本机的频道或伪造锁。 | 脚本与界面管线均已验证空锁和仅分支的字面锁会被拒绝；首份声明与信任流程待裁决。 |
 | P0 | D. System 与 Home 都有第 3 代，选择 Home 第 3 代，再选择 System 上一代 | 用替身记录到 `home switch-generation 3`、`system roll-back`，Home 不提权；差异来自所选层的文件。取消认证后作业结束。 | 选代命令、同号历史与密码请求的取消由夹具验证。 |
 | P1 | E. 在外部发行版导入 Home，只改一个用户包 | 无 `config.scm` 仍能打开；能确认导入哪些文件，看到 Home 差异、构建 Home，全程没有 System 命令。由本人在测试账户验证冲突备份和重新登录。 | 官方 CLI 与准备好的脚本可接续；GUI 打开仓库要求 System 入口。 |
-| P1 | F. 对同一用户分别准备独立 Home 和内嵌 Home | 明示哪个声明、哪个账户拥有 Home。内嵌只出现一个 System 部署，没有额外 `home reconfigure`；只改加载的模块也能看对差异。 | 已识别 `guix-home-service-type` 内嵌 Home 并通过 `EmbeddedHome` 与 `HomeEntry` 区分部署所有权；同时提供 `repo.scm` 多主机显式入口配置。 |
+| P1 | F. 对同一用户分别准备独立 Home 和内嵌 Home | 明示哪个声明、哪个账户拥有 Home。应用系统更改只出现一个 System 部署，没有额外 `home reconfigure`；只改加载的模块也能看对差异；仍需单独应用 Home 时保留入口。 | 已识别 `guix-home-service-type` 内嵌 Home 并通过 `EmbeddedHome` 与 `HomeEntry` 区分部署所有权；独立 `home.scm` 指向同一个 `home-environment` 时应用系统更改自动跳过独立步骤，仅应用 Home 保留；独立环境保留；同时提供 `repo.scm` 多主机显式入口配置。 |
 | P1 | G. 从单文件抽取一组包和服务，再改它们 | 目标文件和 define 明确；源码无重复、原顺序与本地资产仍有效；按同一锁构建前后对照。未知表达式保留原文而非隐式改写。 | 新建集合和具名服务移动部分可用；从匿名字段首次拆出、批量移包缺失。 |
 | P2 | H. 取 EFI + LUKS 及 BIOS 两份样本，只改时区 | 未支持的磁盘、引导、账户字段仍可定位且原文不变；不会把「未知」画成「没有」。虚拟机验证启动/解锁/登录留给操作者。 | 以保真显示和不误写为先；不是启动验收，不要求实现分区器。 |
 

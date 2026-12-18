@@ -2046,6 +2046,30 @@ func (msgs Messages) FieldOpaque() string {
 	return Catalog.Format(msgs.locale, "fieldOpaque", nil)
 }
 
+// FieldProxy says "网络代理"
+// in the language the app shows.
+func FieldProxy() string {
+	return i18n.Say(func(l string) string { return In(l).FieldProxy() })
+}
+
+// FieldProxy says "网络代理"
+// in the language of msgs.
+func (msgs Messages) FieldProxy() string {
+	return Catalog.Format(msgs.locale, "fieldProxy", nil)
+}
+
+// FieldProxyHint says "如 http://127.0.0.1:7890；留空跟随环境变量"
+// in the language the app shows.
+func FieldProxyHint() string {
+	return i18n.Say(func(l string) string { return In(l).FieldProxyHint() })
+}
+
+// FieldProxyHint says "如 http://127.0.0.1:7890；留空跟随环境变量"
+// in the language of msgs.
+func (msgs Messages) FieldProxyHint() string {
+	return Catalog.Format(msgs.locale, "fieldProxyHint", nil)
+}
+
 // FieldRepoPath says "路径"
 // in the language the app shows.
 func FieldRepoPath() string {

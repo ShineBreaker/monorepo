@@ -993,7 +993,7 @@ func (s *m4TestSource) SymbolReferences(name string) []config.SymbolRef {
 }
 
 // TestInheritUIDecisionDialogHostsAndEmbeddedHome 钉住 M4 的三条交互：
-// 继承徽标与三选一决策、多主机切换器与命令面板、内嵌 Home 提示条。
+// 继承徽标与三选一决策、多主机切换器与命令面板。
 func TestInheritUIDecisionDialogHostsAndEmbeddedHome(t *testing.T) {
 	core := newIsolatedApp(t)
 	field := Field{
@@ -1037,11 +1037,6 @@ func TestInheritUIDecisionDialogHostsAndEmbeddedHome(t *testing.T) {
 	sh := New(src)
 	tt := ui.NewTester(sh.View, 1280, 900)
 	tt.Frame()
-
-	// 内嵌 Home 提示条在部署页。
-	if !tt.HasText("内嵌 Home") {
-		t.Fatalf("部署页缺少内嵌 Home 提示: %v", tt.Texts())
-	}
 
 	// 多主机切换器：两个主机，点击非激活主机切换。
 	if !tt.HasText("主机配置") || !tt.HasText("thinkpad") || !tt.HasText("desktop") {
@@ -1176,15 +1171,6 @@ func TestInheritUIDecisionDialogHostsAndEmbeddedHome(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("继承自 %base-os") {
 		t.Fatalf("集合缺继承徽标: %v", tt.Texts())
-	}
-
-	// 非内嵌 Home 时提示条消失。
-	src.embedded = false
-	sh.srcRev.Update(func(n int) int { return n + 1 })
-	sh.Navigate("/deploy")
-	tt.Frame()
-	if tt.HasText("内嵌 Home") {
-		t.Fatalf("非内嵌 Home 仍显示提示条: %v", tt.Texts())
 	}
 }
 

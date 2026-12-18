@@ -523,6 +523,8 @@
   "fieldMachineRefUnset": "Not set in the profile",
   "fieldMachineRefsComposite": "Machine keys: {keys}",
   "fieldOpaque": "reference",
+  "fieldProxy": "Network proxy",
+  "fieldProxyHint": "e.g. http://127.0.0.1:7890; empty follows environment variables",
   "fieldRepoPath": "Path",
   "fieldStringList": "{value}",
   "fieldSystemFlags": "Extra reconfigure flags",

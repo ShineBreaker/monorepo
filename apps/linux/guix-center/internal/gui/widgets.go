@@ -662,18 +662,18 @@ func (s *Shell) jobPanel() {
 	cancel, canCancel := s.src.(interface{ Cancel(id string) })
 	ui.Column().Style(style.Width(style.Fill), style.Background(fillRail)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, pagePadding), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			// 头部整块在 Dynamic 里随 srcRev 与假作业信号重建：
-			// 状态图标、标题、详情、取消按钮都读当帧的最新作业。
-			// 重建的是文本与图标，不含任何有状态控件。
-			ui.Dynamic(func() {
+			// 头部各控件挂载一次：状态图标、标题、详情、页签与操作都走
+			// 绑定刷新，JobLines / 树快照事件只改内容，不重建按钮，
+			// 悬停与按压缩放动画因此不会在事件到来时重头播放。
+			ui.DynamicOn(func() string {
 				_ = s.srcRev.Get()
 				_ = s.job.Get()
-				_ = s.jobTab.Get()
-				job := s.currentJob()
-				if job == nil {
-					return
+				if j := s.currentJob(); j != nil {
+					return j.State
 				}
-				switch job.State {
+				return ""
+			}, func(state string) {
+				switch state {
 				case "running":
 					ui.Spinner()
 				case "done":
@@ -683,33 +683,95 @@ func (s *Shell) jobPanel() {
 				default:
 					ui.Icon(iconClock()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 				}
-				ui.Text(job.Title).Style(style.FontWeight(style.Bold))
-				if job.Detail != "" {
-					ui.Text(job.Detail).Style(textStyleLabelMuted(), style.SingleLine(true))
+			})
+			ui.Text(func() string {
+				_ = s.srcRev.Get()
+				_ = s.job.Get()
+				if j := s.currentJob(); j != nil {
+					return j.Title
 				}
-				if job.Tree != nil {
-					for _, tab := range []struct{ key, label string }{{"tree", "构建树"}, {"log", "日志"}} {
-						selected := s.jobTab.Peek() == tab.key || (s.jobTab.Peek() == "" && tab.key == "tree")
-						var btn ui.Element
-						if selected {
-							btn = tonalButton(tab.label)
-						} else {
-							btn = textButton(tab.label)
-						}
-						key := tab.key
-						btn.OnClick(func() { s.jobTab.Set(key) })
+				return ""
+			}).Style(style.FontWeight(style.Bold))
+			ui.Show(func() bool {
+				_ = s.srcRev.Get()
+				_ = s.job.Get()
+				j := s.currentJob()
+				return j != nil && j.Detail != ""
+			}, func() {
+				ui.Text(func() string {
+					_ = s.srcRev.Get()
+					_ = s.job.Get()
+					if j := s.currentJob(); j != nil {
+						return j.Detail
 					}
+					return ""
+				}).Style(textStyleLabelMuted(), style.SingleLine(true))
+			})
+			ui.Show(func() bool {
+				_ = s.srcRev.Get()
+				_ = s.job.Get()
+				j := s.currentJob()
+				return j != nil && j.Tree != nil
+			}, func() {
+				for _, tab := range []struct{ key, label string }{{"tree", "构建树"}, {"log", "日志"}} {
+					key, label := tab.key, tab.label
+					ui.Button(label).Style(
+						style.MinHeight(minHeightControl),
+						style.BorderWidth(0),
+						style.BorderColor(style.Transparent),
+						style.Hover(style.Background(stateHover)),
+						style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
+						style.Dynamic(func() style.Attr {
+							tab := s.jobTab.Get()
+							if tab == key || (tab == "" && key == "tree") {
+								return style.Of(
+									style.Padding(padControlY, padPrimaryX),
+									style.Radius(buttonPillRadius),
+									style.Background(palSecondaryContainer),
+									style.TextColor(palOnSecondaryContainer),
+								)
+							}
+							return style.Of(
+								style.Padding(padControlY, padControlX),
+								style.Radius(buttonPillRadius),
+								style.Background(style.Transparent),
+								style.TextColor(textAccent),
+							)
+						}),
+						ui.Animate(trButton),
+					).OnClick(func() { s.jobTab.Set(key) })
 				}
-				ui.Row().Style(style.Grow(1))
-				if job.State == "running" && canCancel {
+			})
+			ui.Row().Style(style.Grow(1))
+			ui.DynamicOn(func() string {
+				_ = s.srcRev.Get()
+				_ = s.job.Get()
+				j := s.currentJob()
+				switch {
+				case j == nil:
+					return ""
+				case j.State == "running" && canCancel:
+					return "cancel"
+				case j.State != "running":
+					return "close"
+				}
+				return ""
+			}, func(action string) {
+				switch action {
+				case "cancel":
 					textButton(locales.ActionCancel()).OnClick(func() {
-						cancel.Cancel(job.ID)
+						if j := s.currentJob(); j != nil {
+							cancel.Cancel(j.ID)
+						}
 					})
-				}
-				if job.State != "running" {
+				case "close":
 					btn := textButton("关闭").OnClick(func() {
-						if job.ID != "" {
-							s.jobDismissedID.Set(job.ID)
+						j := s.currentJob()
+						if j == nil {
+							return
+						}
+						if j.ID != "" {
+							s.jobDismissedID.Set(j.ID)
 						} else {
 							s.job.Set(nil)
 						}
@@ -739,11 +801,16 @@ func (s *Shell) jobPanel() {
 				}),
 			).Children(func() {
 				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(wellRadius), style.Background(fillWell), style.Padding(padRowY, padInset)).Children(func() {
-					ui.Dynamic(func() {
+					ui.DynamicOn(func() string {
 						_ = s.srcRev.Get()
 						_ = s.job.Get()
 						_ = s.jobTab.Get()
 						if j := s.currentJob(); j != nil && j.Tree != nil && s.jobTab.Peek() != "log" {
+							return "tree"
+						}
+						return "log"
+					}, func(key string) {
+						if key == "tree" {
 							s.jobTreeView()
 							return
 						}
