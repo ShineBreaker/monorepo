@@ -12,7 +12,7 @@
 - `.github/` — CI、发布 workflow 与复用 Action
 - `modules/` — 开发期 Guix 包定义
 
-使用 `just projects` 查看项目名、路径与技术栈；`tooling/project-matrix.toml` 是机器可读登记表。
+使用 `just projects` 查看项目名、路径与类别；`tooling/project-matrix.toml` 是机器可读登记表。
 
 ## 根级命令
 
