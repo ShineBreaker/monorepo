@@ -1,6 +1,6 @@
 # monorepo 约定
 
-> 10 个原本独立的仓库按原相对路径并入。各项目自带 `AGENTS.md`、`README.md` 与构建约定，进入项目目录后以项目自己的文件为准；本文件只写跨项目约定，保持精简。
+> 10 个原本独立的仓库并入 `apps/`。各项目自带 `AGENTS.md`、`README.md` 与构建约定，进入项目目录后以项目自己的文件为准；本文件只写跨项目约定，保持精简。
 
 ## 根目录
 
@@ -12,6 +12,8 @@
 | `.guix-channel`、`modules/monorepo/`               | 开发期 Guix 包定义；固定版本的正式定义在 jeans channel |
 | `.claude-plugin/marketplace.json`                  | agenote 插件市场清单，宿主只认仓库根这一份             |
 | `.gitattributes`                                   | 全仓库唯一的 Git LFS 规则                              |
+| `.agents/skills/`、`skills-lock.json`               | 全部项目的 agent skills；`skills-lock.json` 记录来自上游的那批 |
+| `.claude/skills/`                                  | 指向 `.agents/skills/` 的软链，Claude Code 只认这个路径   |
 
 ## 约定
 
@@ -24,4 +26,5 @@
   guix build -L "$PWD/modules" -e "(@@ (monorepo packages guix-center) guix-center)"
   ```
 - **LFS**：位图、音视频、字体、安装包与原生库走 LFS；构建输入（应用图标、`go:embed` 资源、mipmap 等）由根里的目录例外留作普通 git。子目录不要再写 `filter=lfs`，会盖掉这些例外。
+- **skill 与共享内容**：所有 agent skill 都放仓库根的 `.agents/skills/`，项目目录内不放 skill；能被多个项目共用的内容一律放仓库根，不放进单个项目。新增 skill 时同时建根 `.claude/skills/` 下的同名软链；绑定某个项目的 skill 在正文开头写明工作目录。
 - **提交**：沿用各项目自己的规范；跨项目的改动 scope 用 `repo`。

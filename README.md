@@ -1,25 +1,25 @@
 # monorepo
 
-个人项目的单仓库：10 个原本独立的 GitHub 仓库按原有相对路径并入，共享 Git LFS 规则、CI 与开发期的 Guix 包定义。各项目独立版本、独立发版，许可证也各归各（见各自目录下的 `LICENSE`）。跨项目约定见 [AGENTS.md](AGENTS.md)。
+个人项目的单仓库：10 个原本独立的 GitHub 仓库并入 `apps/`，按用途分区，共享 Git LFS 规则、CI、开发期的 Guix 包定义与 agent skills。各项目独立版本、独立发版，许可证也各归各（见各自目录下的 `LICENSE`）。跨项目约定见 [AGENTS.md](AGENTS.md)。
 
 ## 项目
 
 | 项目 | 路径 | 简介 | 技术栈 | 获取方式 |
 | --- | --- | --- | --- | --- |
 | [agenote](apps/agents/agenote/) | `apps/agents/agenote` | 跨 agent 经验平台：一个 Org 知识库供所有 agent 共享 | Python CLI；Emacs Lisp、JS/TS、Python 宿主插件 | PyPI `agenote`、npm `dsh-agenote`、GitHub Releases、Claude / Codex / ZCode 插件市场 |
-| [dsh-glance](apps/agents/dsh-plugins/dsh-glance/) | `apps/agents/dsh-plugins/dsh-glance` | DeepSeek Harness 的轻量 GTK 桌面伴侣与按需 WebKit 窗口 | Rust（GTK4、WebKitGTK 6）；JS 设置插件 | GitHub Releases（deb / rpm / AppImage）；Guix 包 |
+| [dsh-glance](apps/agents/dsh-glance/) | `apps/agents/dsh-glance` | DeepSeek Harness 的轻量 GTK 桌面伴侣与按需 WebKit 窗口 | Rust（GTK4、WebKitGTK 6）；JS 设置插件 | GitHub Releases（deb / rpm / AppImage）；Guix 包 |
 | [pi-ui](apps/agents/pi-ui/) | `apps/agents/pi-ui` | Pi 编码代理的 EVA 风格战术座舱 TUI 扩展 | TypeScript（Bun） | GitHub Release（仅发布说明）；安装见项目 README |
 | [crossinbox](apps/android/crossinbox/) | `apps/android/crossinbox` | Android 分享收件盒：经系统分享跨工作资料搬运文件 | Kotlin（Android） | GitHub Releases（APK） |
 | [dakala](apps/android/dakala/) | `apps/android/dakala` | Android 打卡提醒：监测应用使用时长并定时通知 | Kotlin（Compose、Hilt、Room） | GitHub Releases（APK） |
 | [termux-float-modern](apps/android/termux-float-modern/) | `apps/android/termux-float-modern` | Termux:Float 的 fork：MD3 界面与 tmux 会话共享 | Java（Android） | GitHub Releases（APK） |
 | [guix-center](apps/linux/guix-center/) | `apps/linux/guix-center` | Guix System 桌面控制中心：应用商店、系统设置、时光机 | Go（MyGo 原生 GTK4 UI） | Guix 包；GitHub Releases（deb / rpm / tar.gz） |
 | [nosd](apps/linux/nosd/) | `apps/linux/nosd` | nosDshell：经典 DDE 15 视觉的 Wayland 桌面外壳，连同 GTK、Kvantum、fcitx5 主题 | QML（Quickshell）；Rust 辅助工具；Python 脚本 | GitHub Releases（按组件发版）；Guix 包 |
-| [termania](apps/rust/termania/) | `apps/rust/termania` | 终端 osu!mania 铺面游玩器，支持真人游玩与 autoplay | Rust（ratatui、cpal） | 仅源码 |
-| [LZSync](games/osu/LZSync/) | `games/osu/LZSync` | 让多个 osu! 客户端共用同一套曲库与配置的同步工具 | Go（MyGo 原生 UI、realm-core） | GitHub Releases（Windows / macOS / Linux）；Guix 包 |
+| [termania](apps/games/termania/) | `apps/games/termania` | 终端 osu!mania 铺面游玩器，支持真人游玩与 autoplay | Rust（ratatui、cpal） | 仅源码 |
+| [LZSync](apps/games/LZSync/) | `apps/games/LZSync` | 让多个 osu! 客户端共用同一套曲库与配置的同步工具 | Go（MyGo 原生 UI、realm-core） | GitHub Releases（Windows / macOS / Linux）；Guix 包 |
 
 ## 开发
 
-每个项目目录是自包含的，构建、测试与环境要求以各自的 `README.md`、`AGENTS.md` 为准。各项目的验证入口：
+每个项目目录是自包含的，构建、测试与环境要求以各自的 `README.md`、`AGENTS.md` 为准；agent skill 除外，它们全部集中在仓库根的 `.agents/skills/`（能共用的内容不放进单个项目）。各项目的验证入口：
 
 | 项目 | 验证入口（在项目目录内执行） |
 | --- | --- |
