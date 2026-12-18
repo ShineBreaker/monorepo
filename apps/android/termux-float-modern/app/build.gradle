@@ -1,0 +1,125 @@
+apply plugin: 'com.android.application'
+
+// Optional plugin signing: this app declares android:sharedUserId="com.termux", so it has to be
+// signed with the same certificate as the installed Termux app. When a Termux build is re-signed
+// with the public GNU Emacs build key (java/emacs.keystore in the Emacs sources, see
+// https://github.com/ShineBreaker/emacs-mobile), point local.properties at that keystore and the
+// app is signed with it too. Without that entry the upstream debug test key is used as before.
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def emacsKeystorePath = localProperties.getProperty('emacs.keystore.path')
+def emacsKeystore = emacsKeystorePath ? file(emacsKeystorePath) : null
+def emacsKeystoreAlias = localProperties.getProperty('emacs.keystore.alias', 'emacs keystore')
+def emacsKeystorePassword = localProperties.getProperty('emacs.keystore.password', 'emacs1')
+
+android {
+    namespace "com.termux.window"
+
+    compileSdk project.properties.compileSdkVersion.toInteger()
+    def appVersionName = System.getenv("TERMUX_FLOAT_APP__BUILD__APP_VERSION_NAME") ?: ""
+    def apkVersionTag = System.getenv("TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG") ?: ""
+
+    defaultConfig {
+        applicationId "com.termux.window"
+        minSdk project.properties.minSdkVersion.toInteger()
+        targetSdk project.properties.targetSdkVersion.toInteger()
+        versionCode 1006
+        versionName "0.21.0"
+
+        if (appVersionName) versionName = appVersionName
+        validateVersionName(versionName)
+
+        manifestPlaceholders.TERMUX_PACKAGE_NAME = "com.termux"
+        manifestPlaceholders.TERMUX_APP_NAME = "Termux"
+        manifestPlaceholders.TERMUX_FLOAT_APP_NAME = "Termux:Float"
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file('testkey_untrusted.jks')
+            keyAlias 'alias'
+            storePassword 'xrj45yWGLbsO7W0v'
+            keyPassword 'xrj45yWGLbsO7W0v'
+        }
+
+        // Public GNU Emacs build key, used when local.properties points at it (see the top of this
+        // file). Same certificate as the re-signed Termux app, required for the shared UID.
+        if (emacsKeystore != null) {
+            emacs {
+                storeFile emacsKeystore
+                storePassword emacsKeystorePassword
+                keyAlias emacsKeystoreAlias
+                keyPassword emacsKeystorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false // Reproducible builds
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig emacsKeystore != null ? signingConfigs.emacs : signingConfigs.debug
+        }
+
+        debug {
+            signingConfig emacsKeystore != null ? signingConfigs.emacs : signingConfigs.debug
+            zipAlignEnabled true
+        }
+    }
+
+    compileOptions {
+        // Flag to enable support for the new language APIs
+        coreLibraryDesugaringEnabled true
+
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = new File("termux-float-app_" +
+                    (apkVersionTag ? apkVersionTag : "v" + versionName + "+" + variant.buildType.name) + ".apk")
+        }
+    }
+
+    packagingOptions {
+        // Remove terminal-shared JNI libs added via termux-shared dependency
+        exclude "lib/*/liblocal-socket.so"
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:1.1.5"
+
+    testImplementation "junit:junit:4.13.2"
+
+    implementation "androidx.annotation:annotation:1.9.1"
+
+    implementation "com.termux.termux-app:termux-shared:8aca6dbbf4"
+    implementation "com.termux.termux-app:terminal-view:8aca6dbbf4"
+
+    // Use if below libraries are published locally by termux-app with `./gradlew publishReleasePublicationToMavenLocal` and used with `mavenLocal()`.
+    // If updates are done, republish there and sync project with gradle files here
+    // https://github.com/termux/termux-app/wiki/Termux-Libraries
+    //implementation "com.termux:termux-shared:0.118.0"
+    //implementation "com.termux:terminal-view:0.118.0"
+
+    implementation "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava"
+}
+
+task versionName {
+    doLast {
+        print android.defaultConfig.versionName
+    }
+}
+
+def validateVersionName(String versionName) {
+    // https://semver.org/spec/v2.0.0.html#is-there-a-suggested-regular-expression-regex-to-check-a-semver-string
+    // ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$
+    if (!java.util.regex.Pattern.matches("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?\$", versionName))
+        throw new GradleException("The versionName '" + versionName + "' is not a valid version as per semantic version '2.0.0' spec in the format 'major.minor.patch(-prerelease)(+buildmetadata)'. https://semver.org/spec/v2.0.0.html.")
+}

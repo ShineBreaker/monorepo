@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!DOCTYPE resources [
+    <!ENTITY TERMUX_PACKAGE_NAME "com.termux">
+    <!ENTITY TERMUX_APP_NAME "Termux">
+    <!ENTITY TERMUX_FLOAT_APP_NAME "Termux:Float">
+    ]>
+
+<resources>
+    <string name="app_name">&TERMUX_FLOAT_APP_NAME;</string>
+	<string name="initial_instruction_toast">Long press on window to move or resize\n\nDouble tap and drag finger up or down to change font size</string>
+	<string name="after_long_press">Drag to position and pinch to resize</string>
+
+    <string name="window_action_minimize">Collapse to bubble</string>
+    <string name="window_action_exit">Exit window</string>
+    <string name="window_action_sessions">Sessions</string>
+
+    <string name="sessions_dialog_title">Sessions</string>
+    <string name="sessions_dialog_hint">Sessions are shared with the Termux app through tmux: attach a session here, then open the same session in Termux and both stay in sync.</string>
+    <string name="sessions_dialog_tmux_missing">tmux is not installed in Termux, so sessions cannot be shared. Run pkg install tmux and reopen this dialog.</string>
+    <string name="sessions_dialog_empty">No tmux session exists yet. Create one below.</string>
+    <string name="sessions_dialog_new_session_hint">New session name</string>
+    <string name="sessions_dialog_create">Create</string>
+    <string name="sessions_dialog_open_in_termux">Open in Termux</string>
+    <string name="sessions_dialog_open_in_termux_failed">Could not hand the session over to Termux. Set allow-external-apps=true in ~/.termux/termux.properties and try again.</string>
+    <plurals name="session_detail_windows">
+        <item quantity="one">%1$d window</item>
+        <item quantity="other">%1$d windows</item>
+    </plurals>
+    <string name="session_detail_attached">attached</string>
+
+    <string name="draw_overlay_permission_title">Overlay permission required</string>
+    <string name="draw_overlay_permission_explanation">This app requires permission to draw overlays.</string>
+    <string name="grant_permission">Grant permission</string>
+
+    <string name="notification_action_exit">Exit</string>
+    <string name="notification_message_visible">Touch to hide window.</string>
+    <string name="notification_message_hidden">Touch to show window.</string>
+</resources>

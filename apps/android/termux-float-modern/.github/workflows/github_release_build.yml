@@ -1,0 +1,130 @@
+name: GitHub Release Build
+
+on:
+  release:
+    types:
+      - published
+  # Push and release events do not start workflows on this fork's Actions, so a
+  # release published with `gh release create` would never get its APKs attached.
+  # Dispatch the build for an existing tag instead (see RELEASING.md).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and attach to (e.g. v0.21.0)'
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The repository default for GITHUB_TOKEN is read-only; uploading the release
+    # assets (and deleting them on failure) needs write access to releases and tags.
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Signing inputs for the emacs variant: either a base64 encoded keystore in
+      # the EMACS_KEYSTORE_BASE64 secret, or a download URL in the
+      # EMACS_KEYSTORE_URL repository variable. Neither is needed for the github
+      # variant, which is signed with the bundled test key.
+      EMACS_KEYSTORE_BASE64: ${{ secrets.EMACS_KEYSTORE_BASE64 }}
+      EMACS_KEYSTORE_URL: ${{ vars.EMACS_KEYSTORE_URL }}
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@v4
+        with:
+          # The tag whose release is being built: from the release event, or the
+          # tag input when the workflow is dispatched manually.
+          ref: ${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
+
+      - name: Build and upload files to release
+        shell: bash {0}
+        run: |
+          exit_on_error() {
+              echo "$1"
+              echo "Deleting '$RELEASE_VERSION_NAME' release and '$GITHUB_REF' tag"
+              gh release delete "$RELEASE_VERSION_NAME" --yes --cleanup-tag
+              exit 1
+          }
+
+          echo "Setting vars"
+          RELEASE_VERSION_NAME="${{ github.event.release.tag_name || github.event.inputs.tag || '' }}"
+          if [ -z "$RELEASE_VERSION_NAME" ]; then
+            RELEASE_VERSION_NAME="${GITHUB_REF/refs\/tags\//}"
+          fi
+          if ! printf "%s" "${RELEASE_VERSION_NAME/v/}" | grep -qP '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$'; then
+            exit_on_error "The release version '${RELEASE_VERSION_NAME/v/}' is not a valid version as per semantic version '2.0.0' spec in the format 'major.minor.patch(-prerelease)(+buildmetadata)'. https://semver.org/spec/v2.0.0.html."
+          fi
+
+          APK_DIR_PATH="./app/build/outputs/apk/release"
+          # Gradlew wipes the variant output dir on every build, so APKs are staged
+          # out of it between the two signing builds.
+          DIST_DIR_PATH="./dist"
+          mkdir -p "$DIST_DIR_PATH"
+          APK_VERSION_TAG="$RELEASE_VERSION_NAME+github.release"
+          EMACS_APK_VERSION_TAG="$RELEASE_VERSION_NAME+emacs.release"
+
+          # Variant 1: github distribution, signed with the bundled test key.
+          # Works with Termux installs that share that signature (e.g. upstream
+          # GitHub builds); installable next to any Termux only when signatures match.
+          rm -f local.properties
+          export TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG="$APK_VERSION_TAG" # Used by app/build.gradle
+          echo "Building APK file for '$RELEASE_VERSION_NAME' release with '$APK_VERSION_TAG' tag"
+          if ! ./gradlew assembleRelease; then
+            exit_on_error "Build failed for '$RELEASE_VERSION_NAME' release with '$APK_VERSION_TAG' tag."
+          fi
+          mv "$APK_DIR_PATH/termux-float-app_$APK_VERSION_TAG.apk" "$DIST_DIR_PATH/"
+
+          # Variant 2: signed with the GNU Emacs build key shared with the re-signed
+          # Termux app, which is what android:sharedUserId="com.termux" requires for
+          # session sharing on that install.
+          EMACS_KEYSTORE_FILE="$RUNNER_TEMP/emacs.keystore"
+          if [ -n "$EMACS_KEYSTORE_BASE64" ]; then
+              echo "$EMACS_KEYSTORE_BASE64" | base64 -d > "$EMACS_KEYSTORE_FILE"
+          elif [ -n "$EMACS_KEYSTORE_URL" ]; then
+              curl -fsSL --connect-timeout 15 -o "$EMACS_KEYSTORE_FILE" "$EMACS_KEYSTORE_URL"
+          fi
+
+          if [ -s "$EMACS_KEYSTORE_FILE" ]; then
+              printf 'sdk.dir=%s\nemacs.keystore.path=%s\n' "$ANDROID_HOME" "$EMACS_KEYSTORE_FILE" > local.properties
+              export TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG="$EMACS_APK_VERSION_TAG"
+              echo "Building APK file for '$RELEASE_VERSION_NAME' release with '$EMACS_APK_VERSION_TAG' tag"
+              if ! ./gradlew assembleRelease; then
+                rm -f local.properties
+                exit_on_error "Build failed for '$RELEASE_VERSION_NAME' release with '$EMACS_APK_VERSION_TAG' tag."
+              fi
+              mv "$APK_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk" "$DIST_DIR_PATH/"
+              rm -f local.properties
+          else
+              echo "::warning::No emacs keystore available (set the EMACS_KEYSTORE_BASE64 secret or EMACS_KEYSTORE_URL repository variable); skipping the emacs-signed build"
+          fi
+
+          unset TERMUX_FLOAT_APP__BUILD__APK_VERSION_TAG
+
+          echo "Validating APK files"
+          if ! test -f "$DIST_DIR_PATH/termux-float-app_$APK_VERSION_TAG.apk"; then
+            files_found="$(ls "$DIST_DIR_PATH")"
+            exit_on_error "Failed to find built APK file at '$DIST_DIR_PATH/termux-float-app_$APK_VERSION_TAG.apk'. Files found: "$'\n'"$files_found"
+          fi
+          if [ -s "$EMACS_KEYSTORE_FILE" ] && ! test -f "$DIST_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk"; then
+            files_found="$(ls "$DIST_DIR_PATH")"
+            exit_on_error "Failed to find built APK file at '$DIST_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk'. Files found: "$'\n'"$files_found"
+          fi
+
+          echo "Generating checksums-sha256.txt file"
+          APK_FILES="termux-float-app_$APK_VERSION_TAG.apk"
+          if [ -f "$DIST_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk" ]; then
+            APK_FILES="$APK_FILES termux-float-app_$EMACS_APK_VERSION_TAG.apk"
+          fi
+          if ! (cd "$DIST_DIR_PATH"; sha256sum $APK_FILES > checksums-sha256.txt); then
+            exit_on_error "Generate checksums-sha256.txt file failed for '$RELEASE_VERSION_NAME' release."
+          fi
+          echo "checksums-sha256.txt:"$'\n```\n'"$(cat "$DIST_DIR_PATH/checksums-sha256.txt")"$'\n```'
+
+          echo "Uploading files to release"
+          UPLOAD_FILES="$DIST_DIR_PATH/termux-float-app_$APK_VERSION_TAG.apk $DIST_DIR_PATH/checksums-sha256.txt"
+          if [ -f "$DIST_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk" ]; then
+            UPLOAD_FILES="$UPLOAD_FILES $DIST_DIR_PATH/termux-float-app_$EMACS_APK_VERSION_TAG.apk"
+          fi
+          if ! gh release upload "$RELEASE_VERSION_NAME" $UPLOAD_FILES; then
+            exit_on_error "Upload files to release failed for '$RELEASE_VERSION_NAME' release."
+          fi

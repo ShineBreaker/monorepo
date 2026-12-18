@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.termux.window.TermuxFloatView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/window_layout"
+    android:layout_width="fill_parent"
+    android:layout_height="fill_parent"
+    android:background="@drawable/floating_window_background"
+    android:orientation="vertical"
+    android:padding="@dimen/floating_window_border_width" >
+
+    <LinearLayout
+        android:id="@+id/window_controls"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/floating_window_controls_height"
+        android:background="@drawable/floating_window_controls_background"
+        android:gravity="center_vertical"
+        android:paddingStart="@dimen/floating_window_controls_horizontal_padding"
+        android:paddingEnd="@dimen/floating_window_controls_horizontal_padding">
+        <ImageButton
+            android:id="@+id/minimize_button"
+            style="@style/Widget.TermuxFloat.IconButton"
+            android:contentDescription="@string/window_action_minimize"
+            android:src="@drawable/ic_minimize_icon" />
+        <ImageButton
+            android:id="@+id/sessions_button"
+            style="@style/Widget.TermuxFloat.IconButton"
+            android:contentDescription="@string/window_action_sessions"
+            android:src="@drawable/ic_sessions_icon" />
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+        <ImageButton
+            android:id="@+id/exit_button"
+            style="@style/Widget.TermuxFloat.IconButton"
+            android:contentDescription="@string/window_action_exit"
+            android:src="@drawable/ic_exit_icon" />
+    </LinearLayout>
+
+    <com.termux.view.TerminalView
+        android:id="@+id/terminal_view"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:scrollbars="vertical" />
+
+</com.termux.window.TermuxFloatView>
