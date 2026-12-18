@@ -44,7 +44,7 @@ jobs:
     outputs:
       component: ${{ steps.sel.outputs.component }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0 # release notes 需要完整历史
@@ -77,7 +77,7 @@ jobs:
     if: needs.build.outputs.component == 'nosd-gtk-theme' || needs.build.outputs.component == 'fcitx5-theme-nosd'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
 

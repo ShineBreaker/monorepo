@@ -24,7 +24,7 @@ jobs:
       KEY_ALIAS: ${{ secrets.CROSSINBOX_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.CROSSINBOX_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v6
         with:

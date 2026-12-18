@@ -44,7 +44,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: v
         run: |
           version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
@@ -58,7 +58,7 @@ jobs:
     needs: version-check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         working-directory: apps/games/LZSync
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -142,7 +142,7 @@ jobs:
     needs: version-check
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -174,7 +174,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: 汇总产物
         uses: actions/download-artifact@v4
         with:

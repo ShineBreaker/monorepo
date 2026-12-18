@@ -45,7 +45,7 @@ jobs:
       EMACS_KEYSTORE_URL: ${{ vars.EMACS_KEYSTORE_URL }}
     steps:
       - name: Clone repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # The tag whose release is being built: from the release event, or the
           # tag input when the workflow is dispatched manually.

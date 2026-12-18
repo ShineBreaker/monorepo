@@ -35,7 +35,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git qt6-declarative quickshell python
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Locate qmllint
         id: qmllint
@@ -62,7 +62,7 @@ jobs:
       run:
         working-directory: apps/linux/nosd/packages/nosdshell
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: bash -n all shell scripts
         run: |
@@ -91,7 +91,7 @@ jobs:
     name: tokens
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: check tokens
         run: python3 apps/linux/nosd/tools/check-tokens.py apps/linux/nosd
 
@@ -100,7 +100,7 @@ jobs:
     name: repo-tools
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: py_compile repo tools
         run: |
           set -euo pipefail
@@ -119,7 +119,7 @@ jobs:
       run:
         working-directory: apps/linux/nosd/packages/nosdshell
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Fetch vendored docs source (pinned commit)
         run: |
