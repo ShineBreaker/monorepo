@@ -1,0 +1,12 @@
+;;; 入口
+(use-modules (gnu))
+
+(use-modules (gnu services))
+(define %b
+  "b")
+
+(define %a "a")
+
+
+;; (load "modules/never.scm")
+(define %x '("entry"))

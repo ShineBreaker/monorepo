@@ -1,0 +1,29 @@
+Generation 1975	Dec 04 2026 00:05:55	(current)
+  file name: /var/guix/profiles/per-user/brokenshine/guix-home-1975-link
+  canonical file name: /gnu/store/k3kwb69xyy4gwk99bkd02z2039k1z23d-home
+  channels:
+    guix:
+      repository URL: https://git.guix.gnu.org/guix.git
+      branch: master
+      commit: ee51a3fdc1cc768ec71172ecd488167a5f095181
+    bluebox:
+      repository URL: https://codeberg.org/lapislazuli/bluebox
+      branch: main
+      commit: db72ed92aca17d4ca7b85e6bd6ee3c210c7cb2ae
+    jeans:
+      repository URL: https://github.com/ShineBreaker/jeans.git
+      branch: main
+      commit: ec72b5c2e46168f4b98889377391c9b11aa88013
+    nonguix:
+      repository URL: https://gitlab.com/nonguix/nonguix
+      branch: master
+      commit: c34986e6b23c50844cf7153596322a1e89714640
+    nosd:
+      repository URL: https://github.com/nosDshell/nosd-pkgs
+      branch: main
+      commit: c8a56a6481f1c1d9674cb90181ed36d7fd8aeb4c
+    rosenthal:
+      repository URL: https://codeberg.org/hako/rosenthal.git
+      branch: trunk
+      commit: 2f77ce5db22111c182ea9168b97f8ea23ab526c8
+  configuration file: /gnu/store/zr07f7nbhlfha1c9zmpb8amxvrx8zbwr-configuration.scm

@@ -1,0 +1,7 @@
+# 追加到 ~/.config/nosdshell/user-templates.toml 的 [templates] 段下。
+# 前提：把 assets/theming/guix-center-template.json 复制到 input_path 指向的位置。
+# nosdshell 每次重算配色（换壁纸/换方案）会重新渲染输出文件；
+# guix-center 监控输出文件变化热更新主题。
+[templates.guix-center]
+input_path = "~/.config/nosdshell/templates/guix-center.json"
+output_path = "~/.local/state/guix-center/theme.json"

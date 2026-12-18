@@ -1,0 +1,10 @@
+(use-modules (gnu system) (gnu home) (guix scripts system) (guix ui) (ice-9 match))
+(match (cdr (command-line))
+  ((kind file)
+   (let ((obj (if (string=? kind "home")
+                  (load* file '((gnu home) (gnu home services)))
+                  (read-operating-system file))))
+     (unless ((if (string=? kind "home") home-environment? operating-system?) obj)
+       (error "入口尾表达式类型错误" file))
+     (display "入口返回正确的配置记录。
+"))))

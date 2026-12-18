@@ -1,0 +1,715 @@
+{
+  "@@locale": "en",
+  "@actionConfigure": {
+    "description": "expand button of a service entry"
+  },
+  "@actionDetails": {
+    "description": "expand button of a package entry"
+  },
+  "@actionEditSnippet": {
+    "description": "edit button for an unreadable configuration"
+  },
+  "@actionSnippetApply": {
+    "description": "apply button of the snippet dialog"
+  },
+  "@actionViewSnippet": {
+    "description": "view the collection define source"
+  },
+  "@alistValueNested": {
+    "description": "a nested list or quoted value of an alist, not edited inline"
+  },
+  "@anchorReadonly": {
+    "description": "readonly anchor label"
+  },
+  "@assemblyResidualDoc": {
+    "description": "assembly residual view explanation"
+  },
+  "@assemblyResidualTitle": {
+    "description": "services in the assembly residual view that have no collection define"
+  },
+  "@batchRegister": {
+    "description": "The batch bar button opening the manual registration dialog"
+  },
+  "@batchRegisterEmpty": {
+    "description": "Error when every selected entry belongs to a registered collection"
+  },
+  "@batchRegisterHint": {
+    "description": "The batch bar registration row's lead-in"
+  },
+  "@batchRegisterPickModule": {
+    "description": "Error when no manual is picked"
+  },
+  "@catalogInstalled": {
+    "description": "result installed locally"
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
+  },
+  "@notInConfig": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@onlineSearchError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@removeConfirmMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmMessage": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmTitle": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@domainClassified": {
+    "description": "marks an entry already shown on a domain page"
+  },
+  "@domainClassifyDesktop": {
+    "description": "multi-select action: move to the desktop domain"
+  },
+  "@domainClassifyNetwork": {
+    "description": "multi-select action: move to the network domain"
+  },
+  "@domainSelect": {
+    "description": "enter multi-select classification mode in the service overview"
+  },
+  "@domainSelectEmpty": {
+    "description": "shown when nothing is checked"
+  },
+  "@domainSelectError": {
+    "description": "prefix of a MoveServices error"
+  },
+  "@domainSelectHint": {
+    "description": "hint of multi-select classification mode"
+  },
+  "@domainSelectUnmovable": {
+    "description": "a service entry with no movable define"
+  },
+  "@dotfilesConflict": {
+    "description": "stow is blocked"
+  },
+  "@dotfilesDeploy": {
+    "description": "stow this package"
+  },
+  "@dotfilesDeployed": {
+    "description": "fully linked"
+  },
+  "@dotfilesEmpty": {
+    "description": "empty title"
+  },
+  "@dotfilesEmptyHint": {
+    "description": "empty hint"
+  },
+  "@dotfilesHint": {
+    "description": "dotfiles section hint"
+  },
+  "@dotfilesMeta": {
+    "description": "package meta"
+  },
+  "@dotfilesNotDeployed": {
+    "description": "no links"
+  },
+  "@dotfilesPartial": {
+    "description": "partially linked"
+  },
+  "@dotfilesUndeploy": {
+    "description": "unstow this package"
+  },
+  "@fieldDefault": {
+    "description": "the field shows the schema default"
+  },
+  "@fieldMachineRef": {
+    "description": "badge of a machine reference field"
+  },
+  "@fieldMachineRefDefault": {
+    "description": "hint for a missing machine key with a default"
+  },
+  "@fieldMachineRefHint": {
+    "description": "hint under a machine reference field"
+  },
+  "@fieldMachineRefList": {
+    "description": "placeholder for a list machine value"
+  },
+  "@fieldMachineRefListSource": {
+    "description": "read-only note for a list machine value"
+  },
+  "@fieldMachineRefMissing": {
+    "description": "hint for a missing required machine key"
+  },
+  "@fieldMachineRefOpen": {
+    "description": "button that jumps to the machine board"
+  },
+  "@fieldMachineRefUnset": {
+    "description": "hint for a missing machine key without a default"
+  },
+  "@fieldMachineRefsComposite": {
+    "description": "read-only annotation of machine archive keys inside a composite value"
+  },
+  "@fieldOpaque": {
+    "description": "the default is a reference or computation"
+  },
+  "@fileMapAdd": {
+    "description": "The add button at the bottom of a file map editor"
+  },
+  "@fileSystemAdd": {
+    "description": "add-record button of a file-systems collection"
+  },
+  "@fileSystemDevice": {
+    "description": "the device of a file-system record"
+  },
+  "@fileSystemMapped": {
+    "description": "a file-system record generated from a map template; its fields are read-only"
+  },
+  "@fileSystemOptions": {
+    "description": "the mount options of a file-system record"
+  },
+  "@forkexecArgAdd": {
+    "description": "add-argument input placeholder of a forkexec argv"
+  },
+  "@forkexecArgvHint": {
+    "description": "quiet hint above forkexec argument editing"
+  },
+  "@forkexecProgram": {
+    "description": "the program row of a forkexec start"
+  },
+  "@gitInitConfirm": {
+    "description": "The non-git dialog's confirm button"
+  },
+  "@gitInitLater": {
+    "description": "The non-git dialog's cancel button"
+  },
+  "@gitInitMessage": {
+    "description": "The non-git dialog's message"
+  },
+  "@gitInitTitle": {
+    "description": "The non-git dialog's title"
+  },
+  "@homeGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@hoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@issueLocation": {
+    "description": "issue location"
+  },
+  "@issuesTitle": {
+    "description": "issues card title"
+  },
+  "@landingHint": {
+    "description": "landing dialog hint"
+  },
+  "@landingTitle": {
+    "description": "landing dialog title"
+  },
+  "@listAddPlaceholder": {
+    "description": "list editor input placeholder"
+  },
+  "@listEmptyValue": {
+    "description": "empty list placeholder"
+  },
+  "@machineSliceProvided": {
+    "description": "a list slice a collection reads from the machine profile"
+  },
+  "@metaBuildSystem": {
+    "description": "package metadata"
+  },
+  "@metaDescription": {
+    "description": "package metadata"
+  },
+  "@metaHomePage": {
+    "description": "package metadata"
+  },
+  "@metaInputs": {
+    "description": "package metadata"
+  },
+  "@metaLicense": {
+    "description": "package metadata"
+  },
+  "@metaLocation": {
+    "description": "package metadata"
+  },
+  "@metaMoreInputs": {
+    "description": "expand inputs button"
+  },
+  "@metaSynopsis": {
+    "description": "package metadata"
+  },
+  "@minutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@navDotfiles": {
+    "description": "sidebar dotfiles"
+  },
+  "@packageNoInfo": {
+    "description": "no package info hint"
+  },
+  "@packageVarRef": {
+    "description": "badge of a package entry that names a variable the repository defines"
+  },
+  "@packageVarRefHint": {
+    "description": "subtitle of a package variable entry"
+  },
+  "@passwordCancel": {
+    "description": "cancel button"
+  },
+  "@passwordConfirm": {
+    "description": "confirm button"
+  },
+  "@passwordPlaceholder": {
+    "description": "password input placeholder"
+  },
+  "@passwordReason": {
+    "description": "password dialog explanation"
+  },
+  "@passwordTitle": {
+    "description": "password dialog title"
+  },
+  "@passwordWrong": {
+    "description": "wrong password hint"
+  },
+  "@pluginEmpty": {
+    "description": "empty state title of a plugin page"
+  },
+  "@pluginEmptyHint": {
+    "description": "empty state hint of a plugin page"
+  },
+  "@pluginRescan": {
+    "description": "retry button on a failed plugin page"
+  },
+  "@pluginScanFailed": {
+    "description": "title of the plugin failure card"
+  },
+  "@registerDomainNone": {
+    "description": "The no-domain option of the registration dialog"
+  },
+  "@replicaTemplate": {
+    "description": "replica template title"
+  },
+  "@replicaTitle": {
+    "description": "replica instances title"
+  },
+  "@rollbackConfirm": {
+    "description": "rollback confirm button"
+  },
+  "@rollbackMessage": {
+    "description": "rollback confirm message"
+  },
+  "@rollbackTitle": {
+    "description": "rollback confirm title"
+  },
+  "@serviceConfigUnparsed": {
+    "description": "note for an unreadable service configuration"
+  },
+  "@serviceDefaultsHint": {
+    "description": "note above a bare service entry"
+  },
+  "@serviceSchemaMissing": {
+    "description": "note for a service type without schema"
+  },
+  "@snippetFieldHint": {
+    "description": "hint of the field-level snippet dialog"
+  },
+  "@snippetHint": {
+    "description": "snippet dialog hint"
+  },
+  "@snippetInvalid": {
+    "description": "prefix of a snippet validation error"
+  },
+  "@snippetNoSource": {
+    "description": "shown when a snippet cannot be applied"
+  },
+  "@systemGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@writeNow": {
+    "description": "write button"
+  },
+  "actionAdd": "Add",
+  "actionApply": "Apply changes",
+  "actionApplyHome": "Apply Home only",
+  "actionBrowse": "Browse…",
+  "actionCancel": "Cancel",
+  "actionCommit": "Save to Git",
+  "actionCompare": "Compare",
+  "actionConfigure": "Configure",
+  "actionCreateAndOpen": "Create and open",
+  "actionDetails": "Details",
+  "actionDiscard": "Discard changes",
+  "actionEditSnippet": "Edit snippet",
+  "actionGC": "Garbage-collect store",
+  "actionLocateUpdate": "Update locate index",
+  "actionLockChannels": "Lock current channels",
+  "actionOpenFile": "View file",
+  "actionOpenRepo": "Open",
+  "actionOpenThis": "Open",
+  "actionPrune": "Delete old generations",
+  "actionPull": "Update channels",
+  "actionRefresh": "Refresh",
+  "actionRefreshCache": "Refresh cache",
+  "actionRemove": "Remove",
+  "actionRestore": "Restore",
+  "actionRollback": "Roll back to this generation",
+  "actionSearch": "Search",
+  "actionSnippetApply": "Apply",
+	"actionFormat": "Format",
+	"formatSkipped": "some files failed to parse and were skipped: {names}",
+	"sectionFormat": "Code formatting",
+	"formatHint": "Reindents managed files using Guix syntax rules; content unchanged.",
+	"actionFormatAll": "Format all files",
+	"fieldAutoFormat": "Format before applying",
+	"fieldAutoFormatHint": "Auto-format before applying snippets",
+	"formatAllTitle": "Format all files?",
+	"formatAllMessage": "Every managed configuration file will be reindented by the same rules; content is unchanged and every step is restorable from the edit history.",
+	"formatAllConfirm": "Format",
+	"renameTitle": "rename {old} to {new}?",
+	"renameMessage": "Renaming rewrites every reference to this define across the repository; mentions in comments are counted but not edited. Both steps enter the edit history.",
+	"renameConfirm": "Rename",
+  "actionViewSnippet": "Snippet",
+  "addService": "Add a service",
+  "addServiceHint": "Search local channel checkouts. Adding a service also imports its module.",
+  "alistValueNested": "nested value",
+  "anchorReadonly": "referenced part",
+  "appName": "Guix Center",
+  "appearanceName": "{id, select, system {Follow system} light {Light} dark {Dark} other {{id}}}",
+  "applyHint": "{n, plural, =0 {Config matches the current generation} one {# change will be applied} other {# changes will be applied}}",
+  "assemblyResidualDoc": "These entries have no collection define of their own; they still take effect through the environment.",
+  "assemblyResidualTitle": "Unclassified services",
+  "batchClassifyGo": "Move",
+  "batchClassifyLabel": "Classify into:",
+  "batchClassifyNew": "New domain…",
+  "batchClassifyPrompt": "%system-audio-services",
+  "batchRegister": "Register to manual",
+  "batchRegisterEmpty": "Every selected entry belongs to a registered collection.",
+  "batchRegisterHint": "Register the collections of the selection:",
+  "batchRegisterPickModule": "Pick a manual first.",
+  "batchRemove": "Remove {count}",
+  "batchSelectedHint": "{count} selected",
+  "browseRepoTitle": "Choose the config repository",
+  "catalogAdded": "in config",
+  "catalogInstalled": "Installed",
+  "channelLockedIn": "locked at {commit}",
+  "discoverChannels": "Find a channel",
+  "channelSearchEmpty": "No matching channels.",
+  "channelUndeclaredHint": "not declared in channels.scm; cannot update alone",
+  "channelsHint": "Locking pins every build to the same revision.",
+  "refreshCacheBuildingHint": "The channel index is rebuilding; refresh again when it finishes",
+  "actionOnlineSearch": "Search online",
+  "catalogOnline": "online",
+  "notInConfig": "{name} is not in the configuration",
+  "removeConfirmMessage": "{count} item(s) will be removed from the configuration: {items}",
+  "removeConfirmTitle": "Confirm removal",
+  "subscribeConfirmMessage": "The package {name} comes from the channel {channel}, which is not subscribed on this machine. Confirming writes the channel declaration first, then adds the package.",
+  "subscribeConfirmTitle": "Subscribe to channel {channel}",
+  "onlineSearchError": "Online search failed: {error}",
+  "colActions": "Actions",
+  "colBranch": "Branch",
+  "colChannels": "Channels",
+  "colLocked": "Locked",
+  "colCommit": "Commit",
+  "colFile": "File",
+  "colLabel": "Label",
+  "colLicense": "License",
+  "colName": "Name",
+  "colNumber": "Number",
+  "colTime": "Time",
+  "colUrl": "URL",
+  "colVersion": "Version",
+  "collectionEmpty": "This collection is empty.",
+  "configDiffHint": "The bundle as it would be built now against the current generation's configuration.scm.",
+  "docAddHint": "Add a description (double-click)",
+  "docBodyPlaceholder": "Body (double-click to edit)",
+  "docTitlePlaceholder": "Title (double-click to edit)",
+  "guixRevisionDiffers": "Guix revision differs from lock",
+  "itemDocTitle": "Entry notes",
+  "actionSort": "Sort",
+  "sortByNameAsc": "By name (A to Z)",
+  "sortByNameDesc": "By name (Z to A)",
+  "sortByTimeAsc": "By introduction time (oldest first)",
+  "sortByTimeDesc": "By introduction time (newest first)",
+  "hintCtrlEnterCommit": "Ctrl+Enter commits; Enter inserts a newline",
+  "domainClassified": "in {domain}",
+  "domainClassifyDesktop": "Classify into desktop",
+  "domainClassifyNetwork": "Classify into network",
+  "domainFoldOpen": "Edit in {group}",
+  "domainFoldTitle": "Entries managed in domain pages ({count})",
+  "domainSelect": "Select",
+  "domainSelectEmpty": "No services selected",
+  "domainSelectError": "Classification failed: ",
+  "domainSelectHint": "Pick services, then choose the domain to classify them into.",
+  "domainSelectUnmovable": "no define source",
+  "dotfilesConflict": "Conflicts",
+  "dotfilesDeploy": "Deploy",
+  "dotfilesDeployed": "Deployed",
+  "dotfilesEmpty": "No dotfiles repository",
+  "dotfilesEmptyHint": "The config repository has no dotfiles/mutable directory",
+  "dotfilesHint": "stow packages and their links in home",
+  "dotfilesMeta": "{links} links · {files} files · {missing} missing",
+  "dotfilesNotDeployed": "Not deployed",
+  "dotfilesPartial": "Partial",
+  "dotfilesUndeploy": "Undeploy",
+  "editHistoryError": "Failed to read edit history",
+  "editHistoryHint": "Auto-archived on each edit",
+  "elevationName": "{id, select, auto {Automatic} polkit {polkit only} password {Password dialog} other {{id}}}",
+  "fieldAppearance": "Display mode",
+  "fieldAppearanceHint": "",
+  "fieldBuildFlags": "Extra build flags",
+  "fieldBuildFlagsHint": "guix system build; empty uses the default flags",
+  "fieldCollectionRefHint": "This field references a collection; edit it in the collection’s own section.",
+  "fieldCollectionRefOpen": "Open section",
+  "fieldDefault": "default",
+  "fieldElevation": "Method",
+  "fieldHomeFlags": "Extra home reconfigure flags",
+  "fieldHomeFlagsHint": "guix home reconfigure; empty uses the default flags",
+  "fieldKeepGenerations": "Generations to keep",
+  "fieldKeepGenerationsHint": "0 keeps all",
+  "fieldNetworkRetries": "Network retries",
+  "fieldNetworkRetriesHint": "0 disables retries",
+  "fieldLandingNoAsk": "Add without asking",
+  "fieldLandingNoAskHint": "Use suggested collection directly",
+  "fieldLanguage": "Interface language",
+  "fieldMachineRef": "Machine profile",
+  "fieldMachineRefDefault": "Not set in the profile; default {default}",
+  "fieldMachineRefHint": "Edits write {file}; the reference stays and every consumer follows",
+  "fieldMachineRefList": "{n, plural, one {# item} other {# items}}",
+  "fieldMachineRefListSource": "Edit a list value in the machine profile source",
+  "fieldMachineRefMissing": "Profile lacks key {key}; add it before editing",
+  "fieldMachineRefOpen": "Open machine page",
+  "fieldMachineRefUnset": "Not set in the profile",
+  "fieldMachineRefsComposite": "Machine keys: {keys}",
+  "fieldOpaque": "reference",
+  "fieldProxy": "Network proxy",
+  "fieldProxyHint": "e.g. http://127.0.0.1:7890; empty follows environment variables",
+  "fieldRepoPath": "Path",
+  "fieldStringList": "{value}",
+  "fieldSystemFlags": "Extra reconfigure flags",
+  "fieldSystemFlagsHint": "guix system reconfigure; empty uses the default flags",
+  "fieldValue": "{value}",
+  "fileMapAdd": "Add mapping",
+  "fileSystemAdd": "Add record",
+  "fileSystemDevice": "Device",
+  "fileSystemMapped": "Expanded from map, read-only",
+  "fileSystemOptions": "Options",
+  "firstRunCreate": "Create a new repository",
+  "firstRunCreateHint": "Scaffold minimal config.scm and git init",
+  "firstRunHint": "Open an existing config repository, or create a new one.",
+  "firstRunOpen": "Open an existing repository",
+  "firstRunOpenHint": "Directory containing config.scm",
+  "firstRunTitle": "Get started",
+  "forkexecArgAdd": "Add argument…",
+  "forkexecArgvHint": "Start argument changes take effect after the next deployment.",
+  "forkexecProgram": "Program",
+  "genCurrent": "current",
+  "getApps": "Get apps",
+  "getAppsEmpty": "Type a name or a keyword, such as ripgrep, font or terminal.",
+  "getAppsHint": "Search local channel checkouts. Add writes a package to your configuration.",
+  "gitIndexDiff": "Staged diff",
+  "gitWorktreeDiff": "Working tree diff",
+  "gitStage": "Stage",
+  "gitUnstage": "Unstage",
+  "gitClose": "Close",
+  "gitDiffLoading": "Reading changes…",
+  "sourceLoading": "Reading source…",
+  "gitDiscardConfirm": "Restore from index",
+  "gitDiscardMessage": "Restore {path} from the Git index? Its unstaged changes will be discarded.",
+  "gitClean": "The working tree is clean.",
+  "gitHint": "Changes in the config repository. Committing saves a version; it does not apply anything.",
+  "gitInitConfirm": "Initialize git repository",
+  "gitInitLater": "Not now",
+  "gitInitMessage": "This config directory is not a git repository. Editing works either way, but the change history, undo and restore need git snapshots and stay unavailable without one. Initialization runs git init only and commits nothing.",
+  "gitInitTitle": "Enable change history?",
+  "gitStaged": "staged",
+  "gitUnstaged": "unstaged",
+  "gitStageAll": "Stage all",
+  "gitUnstageAll": "Unstage all",
+  "gitStashPush": "Stash",
+  "gitStashPop": "Pop stash",
+  "gitStashCount": "{n} stashed",
+  "gitNoDiff": "Both sides are identical.",
+  "gitCommitTitle": "Commit to Git",
+  "gitCommitHint": "Commit message (required)",
+  "gitUntracked": "untracked",
+  "historyHint": "Select 1 to roll back, 2 to compare",
+  "homeGeneration": "Home generation {n}",
+  "hoursAgo": "{n} h ago",
+  "issueLocation": "{file}:{line}",
+  "issuesTitle": "{count} issues found",
+  "itemDisabled": "disabled",
+  "jobCancelled": "Cancelled",
+  "jobDone": "Done",
+  "jobFailed": "Failed",
+  "jobHide": "Hide output",
+  "jobPreparing": "Preparing…",
+  "jobRunning": "Running",
+  "jobShow": "Show output",
+  "justNow": "just now",
+  "kindName": "{id, select, packages {Packages} services {Services} strings {Strings} alist {Key-value} users {Users} channels {Channels} modifyservices {service modifications} other {{id}}}",
+  "landingCreate": "Create collection · {name}",
+  "noLanding": "No collection is available for this result.",
+  "landingHint": "Which collection should {name} go into?",
+  "landingTitle": "Choose a collection",
+  "layerName": "{id, select, system {System} home {Home} other {{id}}}",
+  "listAddPlaceholder": "Add an item…",
+  "listEmptyValue": "(empty)",
+  "machineSliceProvided": "{n, plural, one {Provided by the machine profile: # item} other {Provided by the machine profile: # items}}",
+  "metaBuildSystem": "Build system",
+  "metaDescription": "Description",
+  "metaHomePage": "Home page",
+  "metaInputs": "Inputs",
+  "metaLicense": "License",
+  "metaLocation": "Location",
+  "metaMoreInputs": "{count} more…",
+  "metaSynopsis": "Synopsis",
+  "minutesAgo": "{n} min ago",
+  "modifyBase": "Base: ",
+  "modifyDeleted": "deleted",
+  "modifyImplicitEmpty": "Implicit enumeration unavailable: the repository has no channel.lock, or no matching channel checkout exists locally. The content comes from a static parse of the channel snapshot.",
+  "modifyImplicitTitle": "Channel implicit default services (read-only, from the channel snapshot), {n, plural, one {# entry} other {# entries}}",
+  "modifyReplaced": "config replaced",
+  "modifyRestore": "Restore",
+  "navConfig": "Config",
+  "navDeploy": "Deploy",
+  "navDesktop": "Desktop",
+  "navDotfiles": "Dotfiles",
+  "navFiles": "Files",
+  "navNetwork": "Network",
+  "navServices": "Services",
+  "navSettings": "Settings",
+  "navSoftware": "Software",
+  "navSystem": "System",
+  "noChannels": "No channels file.",
+  "noChannelsHint": "Put a channels.scm in the config repository, or add a channel from the online directory.",
+  "noCollections": "No package collections found. The config needs a (specifications->packages '(...)) definition, or let the tool create the base collections.",
+  "noEditHistory": "No edit history yet",
+  "noEditHistoryHint": "Your first configuration change will be recorded here",
+  "noFields": "No editable fields in this group.",
+  "noFieldsHint": "Fields come from the literals of operating-system and service configurations, or from descriptors.",
+  "noGenerations": "No generations found.",
+  "noJobs": "No job has run yet.",
+  "packageNoInfo": "The local index has nothing about this package yet.",
+  "packageVarRef": "Custom package variable",
+  "packageVarRefHint": "A package variable this repository defines; Details shows its code.",
+  "pageNotFound": "No such page.",
+  "pageNotImplemented": "This page is still being built.",
+  "passwordCancel": "Cancel",
+  "passwordConfirm": "Run",
+  "passwordPlaceholder": "Password (not shown)",
+  "passwordReason": "polkit is unavailable; falling back to a password. The command to run:",
+  "passwordTitle": "Administrator password needed",
+  "passwordWrong": "Wrong password or insufficient rights; try again",
+  "pendingCount": "{n, plural, one {# pending change} other {# pending changes}}",
+  "pendingExplain": "“Apply changes” checks the config, dry-runs, builds, then reconfigures the system; it asks for your password or fingerprint. If something goes wrong, roll back in History.",
+  "pluginEmpty": "The plugin reported nothing",
+  "pluginEmptyHint": "scan succeeded but sections is empty; check the plugin output",
+  "pluginRescan": "Scan again",
+  "pluginScanFailed": "Plugin scan failed",
+  "pruneHint": "Deletes generations older than N days and collects garbage; before a rebuild, generations beyond “keep” are pruned automatically.",
+  "registerDomainNone": "No domain",
+  "replicaTemplate": "Shared template",
+  "replicaTitle": "Instances (looped over {var})",
+  "repoState": "{n, plural, =0 {no uncommitted changes} one {# uncommitted file} other {# uncommitted files}}",
+  "restoreConfirm": "Restore",
+  "restoreMessage": "The configuration files will return to this version. The restore itself is archived too, so you can always restore back.",
+  "restoreTitle": "Restore this version",
+  "rollbackConfirm": "Roll back",
+  "rollbackMessage": "The system returns to this generation's config and package set. You can roll forward again at any time.",
+  "rollbackTitle": "Roll back to generation {number}?",
+  "sectionAbout": "About",
+  "sectionAppearance": "Appearance",
+  "sectionAppearanceHint": "Display mode and theme",
+  "sectionCollections": "Collections",
+  "sectionConfigDiff": "Config diff",
+  "sectionEditHistory": "Edit history",
+  "sectionElevation": "Elevation",
+  "sectionElevationHint": "Rebuilding the system, rolling back, deleting generations and GC need administrator rights.",
+  "sectionGenerations": "Generations and indexes",
+  "sectionGitChanges": "Changes",
+  "semCollapse": "Hide details",
+  "semExpand": "Show details",
+  "semKindService": "service",
+  "semKindPackage": "package",
+  "semKindImport": "import",
+  "semKindConfig": "config",
+  "semMore": "{n} more",
+  "semNoChanges": "No structural changes: formatting only, or identical text.",
+  "applyConfirmMessage": "The following changes will be applied to the system.",
+  "sectionGit": "Save to Git",
+  "sectionLanguage": "Language",
+  "sectionPipeline": "Deploy pipeline",
+  "sectionPipelineHint": "Extra options for rebuilding the system.",
+  "sectionRecentJobs": "Recent jobs",
+  "sectionRepo": "Config repository",
+  "sectionRepoHint": "The directory that holds config.scm.",
+  "sectionStore": "Store",
+  "computedServiceSource": "Computed service expression · {file}, line {line}",
+  "@computedServiceSource": {"placeholders":{"file":{"type":"String"},"line":{"type":"int"}}},
+  "serviceConfigUnparsed": "Unparsed configuration shape; edit snippet directly.",
+  "serviceDefaultsHint": "Running on defaults",
+  "serviceNeedsConfig": "needs configuration",
+  "serviceSchemaMissing": "Field schema unavailable in channel index",
+  "snippetFieldHint": "Single scalar form of the same type",
+  "snippetHint": "Edit the full define; keep its name",
+  "snippetInvalid": "Snippet not written",
+  "snippetNoSource": "Write channel not connected (a program defect, not your setup).",
+  "statusNoRepo": "No config repository open",
+  "statusUpToDate": "Up to date",
+  "storeFree": "free space",
+  "systemGeneration": "System generation {n}",
+  "tabChannels": "Channels",
+  "tabHistory": "History",
+  "tabMaintenance": "Maintenance",
+  "tabName": "{id, select, current {Current} history {History} channels {Channels} maintenance {Maintenance} other {{id}}}",
+  "tileChannels": "Channels",
+  "tileElevation": "Elevation",
+  "tileElevationNote": "polkit / password",
+  "tileRepo": "Config repository",
+  "tileStore": "Store",
+  "tileStoreNote": "free on /gnu/store",
+  "uncommittedCount": "{n, plural, one {# uncommitted file} other {# uncommitted files}}",
+  "writeNow": "Write"
+}

@@ -1,0 +1,725 @@
+{
+  "@@locale": "zh-CN",
+  "@actionConfigure": {
+    "description": "服务条目的展开配置按钮"
+  },
+  "@actionDetails": {
+    "description": "包条目的展开详情按钮"
+  },
+  "@actionEditSnippet": {
+    "description": "不可解析配置的片段编辑按钮"
+  },
+  "@actionSnippetApply": {
+    "description": "代码片段对话框的应用按钮"
+  },
+  "@actionViewSnippet": {
+    "description": "查看集合的 define 原文"
+  },
+  "@alistValueNested": {
+    "description": "键值表里不可行内编辑的嵌套列表或引用值"
+  },
+  "@anchorReadonly": {
+    "description": "不可编辑锚点的占位标签"
+  },
+  "@appName": {
+    "description": "窗口标题与应用名"
+  },
+  "@assemblyResidualDoc": {
+    "description": "装配残余视图说明"
+  },
+  "@assemblyResidualTitle": {
+    "description": "装配残余视图中没有自己集合 define 的服务标题"
+  },
+  "@batchRegister": {
+    "description": "批量条里打开说明书登记对话框的按钮"
+  },
+  "@batchRegisterEmpty": {
+    "description": "选中条目都属于已登记集合时的错误"
+  },
+  "@batchRegisterHint": {
+    "description": "批量条登记行的引导文案"
+  },
+  "@batchRegisterPickModule": {
+    "description": "未选说明书时的错误"
+  },
+  "@catalogInstalled": {
+    "description": "目录结果已装在本机的标记"
+  },
+  "@channelLockedIn": {
+    "placeholders": {
+      "commit": {
+        "type": "String"
+      }
+    }
+  },
+  "@notInConfig": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@onlineSearchError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@removeConfirmMessage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmMessage": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "@subscribeConfirmTitle": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "@domainClassified": {
+    "description": "已归入领域页的条目标注"
+  },
+  "@domainClassifyDesktop": {
+    "description": "多选动作：移到桌面领域"
+  },
+  "@domainClassifyNetwork": {
+    "description": "多选动作：移到网络领域"
+  },
+  "@domainSelect": {
+    "description": "服务总览进入多选分类模式"
+  },
+  "@domainSelectEmpty": {
+    "description": "未选择任何服务时的提示"
+  },
+  "@domainSelectError": {
+    "description": "移动服务的错误前缀"
+  },
+  "@domainSelectHint": {
+    "description": "多选分类模式的说明"
+  },
+  "@domainSelectUnmovable": {
+    "description": "没有可移动 define 的服务条目"
+  },
+  "@dotfilesConflict": {
+    "description": "存在阻塞 stow 的文件"
+  },
+  "@dotfilesDeploy": {
+    "description": "stow 这个包"
+  },
+  "@dotfilesDeployed": {
+    "description": "全部链接就位"
+  },
+  "@dotfilesEmpty": {
+    "description": "空状态标题"
+  },
+  "@dotfilesEmptyHint": {
+    "description": "空状态提示"
+  },
+  "@dotfilesHint": {
+    "description": "dotfiles 板块说明"
+  },
+  "@dotfilesMeta": {
+    "description": "包的元信息，links/files/missing 是数字"
+  },
+  "@dotfilesNotDeployed": {
+    "description": "没有链接"
+  },
+  "@dotfilesPartial": {
+    "description": "部分链接就位"
+  },
+  "@dotfilesUndeploy": {
+    "description": "unstow 这个包"
+  },
+  "@fieldDefault": {
+    "description": "字段值是 schema 默认值而非配置的标记"
+  },
+  "@fieldMachineRef": {
+    "description": "机器引用字段的徽标"
+  },
+  "@fieldMachineRefDefault": {
+    "description": "机器引用字段缺键但有默认值的提示"
+  },
+  "@fieldMachineRefHint": {
+    "description": "机器引用字段的编辑说明"
+  },
+  "@fieldMachineRefList": {
+    "description": "机器引用字段的列表值占位"
+  },
+  "@fieldMachineRefListSource": {
+    "description": "机器引用字段的列表值只读说明"
+  },
+  "@fieldMachineRefMissing": {
+    "description": "机器引用字段缺必填键的提示"
+  },
+  "@fieldMachineRefOpen": {
+    "description": "机器引用字段跳转机器板块的按钮"
+  },
+  "@fieldMachineRefUnset": {
+    "description": "机器引用字段缺键且无默认值的提示"
+  },
+  "@fieldMachineRefsComposite": {
+    "description": "复合值内部引用的机器档案键只读标注"
+  },
+  "@fieldOpaque": {
+    "description": "字段默认值是引用或计算的标记"
+  },
+  "@fileMapAdd": {
+    "description": "文件映射编辑器底部的添加按钮"
+  },
+  "@fileSystemAdd": {
+    "description": "file-systems 集合的添加记录按钮"
+  },
+  "@fileSystemDevice": {
+    "description": "文件系统记录的设备"
+  },
+  "@fileSystemMapped": {
+    "description": "文件系统记录由 map 模板展开，字段只读"
+  },
+  "@fileSystemOptions": {
+    "description": "文件系统记录的挂载选项"
+  },
+  "@forkexecArgAdd": {
+    "description": "forkexec argv 的添加参数输入占位"
+  },
+  "@forkexecArgvHint": {
+    "description": "启动参数编辑的克制提示"
+  },
+  "@forkexecProgram": {
+    "description": "forkexec start 的程序行"
+  },
+  "@gitInitConfirm": {
+    "description": "非 git 仓库提示框的确认按钮"
+  },
+  "@gitInitLater": {
+    "description": "非 git 仓库提示框的取消按钮"
+  },
+  "@gitInitMessage": {
+    "description": "非 git 仓库提示框的正文"
+  },
+  "@gitInitTitle": {
+    "description": "非 git 仓库提示框的标题"
+  },
+  "@homeGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@hoursAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@issueLocation": {
+    "description": "问题位置"
+  },
+  "@issuesTitle": {
+    "description": "仓库问题卡片标题"
+  },
+  "@landingHint": {
+    "description": "落点对话框说明"
+  },
+  "@landingTitle": {
+    "description": "添加软件或服务时的落点对话框标题"
+  },
+  "@listAddPlaceholder": {
+    "description": "列表编辑器的输入框占位"
+  },
+  "@listEmptyValue": {
+    "description": "空列表字段的占位显示"
+  },
+  "@machineSliceProvided": {
+    "description": "集合里由机器档案提供的列表切片"
+  },
+  "@metaBuildSystem": {
+    "description": "包元数据"
+  },
+  "@metaDescription": {
+    "description": "包元数据"
+  },
+  "@metaHomePage": {
+    "description": "包元数据"
+  },
+  "@metaInputs": {
+    "description": "包元数据"
+  },
+  "@metaLicense": {
+    "description": "包元数据"
+  },
+  "@metaLocation": {
+    "description": "包元数据"
+  },
+  "@metaMoreInputs": {
+    "description": "依赖折叠展开按钮"
+  },
+  "@metaSynopsis": {
+    "description": "包元数据"
+  },
+  "@minutesAgo": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@navDotfiles": {
+    "description": "侧栏 dotfiles 板块"
+  },
+  "@packageNoInfo": {
+    "description": "包详情无数据提示"
+  },
+  "@packageVarRef": {
+    "description": "包集合里引用仓库 define 的包变量徽标"
+  },
+  "@packageVarRefHint": {
+    "description": "包变量条目的副标题"
+  },
+  "@passwordCancel": {
+    "description": "密码框取消按钮"
+  },
+  "@passwordConfirm": {
+    "description": "密码框确认按钮"
+  },
+  "@passwordPlaceholder": {
+    "description": "密码输入占位"
+  },
+  "@passwordReason": {
+    "description": "密码框说明"
+  },
+  "@passwordTitle": {
+    "description": "密码框标题"
+  },
+  "@passwordWrong": {
+    "description": "密码错误提示"
+  },
+  "@pluginEmpty": {
+    "description": "插件页的空状态标题"
+  },
+  "@pluginEmptyHint": {
+    "description": "插件页空状态说明"
+  },
+  "@pluginRescan": {
+    "description": "插件页失败时的重试按钮"
+  },
+  "@pluginScanFailed": {
+    "description": "插件页的失败标题"
+  },
+  "@registerDomainNone": {
+    "description": "登记对话框里不设领域的选项"
+  },
+  "@replicaTemplate": {
+    "description": "副本集合模板字段标题"
+  },
+  "@replicaTitle": {
+    "description": "副本集合实例标题"
+  },
+  "@rollbackConfirm": {
+    "description": "回滚确认按钮"
+  },
+  "@rollbackMessage": {
+    "description": "回滚确认框说明"
+  },
+  "@rollbackTitle": {
+    "description": "回滚确认框标题"
+  },
+  "@serviceConfigUnparsed": {
+    "description": "服务配置无法解析时的说明"
+  },
+  "@serviceDefaultsHint": {
+    "description": "裸服务条目的说明"
+  },
+  "@serviceSchemaMissing": {
+    "description": "服务 schema 缺失时的说明"
+  },
+  "@snippetFieldHint": {
+    "description": "字段级片段对话框的说明"
+  },
+  "@snippetHint": {
+    "description": "代码片段对话框的说明"
+  },
+  "@snippetInvalid": {
+    "description": "片段校验失败的前缀"
+  },
+  "@snippetNoSource": {
+    "description": "代码片段无法应用时的提示"
+  },
+  "@systemGeneration": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "@tabName": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "@writeNow": {
+    "description": "写入按钮"
+  },
+  "actionAdd": "添加",
+  "actionApply": "应用更改",
+  "actionApplyHome": "仅应用 Home",
+  "actionBrowse": "浏览…",
+  "actionCancel": "取消",
+  "actionCommit": "保存到 Git",
+  "actionCompare": "对比",
+  "actionConfigure": "配置",
+  "actionCreateAndOpen": "创建并打开",
+  "actionDetails": "详情",
+  "actionDiscard": "丢弃更改",
+  "actionEditSnippet": "编辑片段",
+  "actionGC": "清理存储（GC）",
+  "actionLocateUpdate": "更新 locate 索引",
+  "actionLockChannels": "锁定当前频道",
+  "actionOpenFile": "查看文件",
+  "actionOpenRepo": "打开",
+  "actionOpenThis": "打开",
+  "actionPrune": "删除旧世代",
+  "actionPull": "更新频道",
+  "actionRefresh": "刷新",
+  "actionRefreshCache": "刷新缓存",
+  "actionRemove": "移除",
+  "actionRestore": "恢复",
+  "actionRollback": "回滚到此代",
+  "actionSearch": "搜索",
+  "actionSnippetApply": "应用",
+	"actionFormat": "格式化",
+	"formatSkipped": "部分文件解析失败已跳过：{names}",
+	"sectionFormat": "代码格式化",
+	"formatHint": "按 Guix 语法重排缩进，内容不变。",
+	"actionFormatAll": "格式化所有文件",
+	"fieldAutoFormat": "应用前自动格式化",
+	"fieldAutoFormatHint": "代码片段应用前自动排版",
+	"formatAllTitle": "格式化所有文件？",
+	"formatAllMessage": "将按统一规则重排所有受管配置文件的缩进与换行，内容不变，每一步都进编辑历史可恢复。",
+	"formatAllConfirm": "格式化",
+	"renameTitle": "将 {old} 改名为 {new}？",
+	"renameMessage": "改名会同步重写仓库中所有引用这个 define 的位置；注释里的旧名只计数不改动。两步都进编辑历史可恢复。",
+	"renameConfirm": "同步改名",
+  "actionViewSnippet": "代码片段",
+  "addService": "添加服务",
+  "addServiceHint": "搜索本地频道里的服务，添加时同时导入服务模块。",
+  "alistValueNested": "嵌套值",
+  "anchorReadonly": "引用部分",
+  "appName": "Guix Center",
+  "appearanceName": "{id, select, system {跟随系统} light {浅色} dark {深色} other {{id}}}",
+  "applyHint": "{n, plural, =0 {配置与当前代相同} other {# 处更改将应用到系统}}",
+  "assemblyResidualDoc": "这些条目没有自己的集合 define，仍随环境生效。",
+  "assemblyResidualTitle": "未归类的服务",
+  "batchClassifyGo": "移动",
+  "batchClassifyLabel": "聚类到：",
+  "batchClassifyNew": "新建领域…",
+  "batchClassifyPrompt": "%system-audio-services",
+  "batchRegister": "登记到说明书",
+  "batchRegisterEmpty": "选中的条目都属于已登记的集合。",
+  "batchRegisterHint": "把选中条目所在集合登记到说明书：",
+  "batchRegisterPickModule": "先选择目标说明书。",
+  "batchRemove": "移除 {count} 项",
+  "batchSelectedHint": "已选 {count} 项",
+  "browseRepoTitle": "选择配置仓库目录",
+  "catalogAdded": "已在配置中",
+  "catalogInstalled": "已安装",
+  "channelLockedIn": "锁定于 {commit}",
+  "discoverChannels": "查找频道",
+  "channelSearchEmpty": "没有匹配的频道。",
+  "channelUndeclaredHint": "未在 channels.scm 声明，不能单独更新",
+  "channelsHint": "锁定后每次构建使用同一版本。",
+  "refreshCacheBuildingHint": "频道索引正在重建，完成后可再次刷新",
+  "actionOnlineSearch": "联网搜索",
+  "catalogOnline": "在线",
+  "notInConfig": "{name} 不在配置中",
+  "removeConfirmMessage": "将从配置中删除 {count} 项：{items}",
+  "removeConfirmTitle": "确认删除",
+  "subscribeConfirmMessage": "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。",
+  "subscribeConfirmTitle": "订阅频道 {channel}",
+  "onlineSearchError": "联网搜索失败：{error}",
+  "colActions": "操作",
+  "colBranch": "分支",
+  "colChannels": "频道",
+  "colLocked": "锁定",
+  "colCommit": "提交",
+  "colFile": "文件",
+  "colLabel": "标签",
+  "colLicense": "许可",
+  "colName": "名称",
+  "colNumber": "代号",
+  "colTime": "时间",
+  "colUrl": "地址",
+  "colVersion": "版本",
+  "collectionEmpty": "这个集合是空的。",
+  "configDiffHint": "当前打包结果与系统当前代的 configuration.scm 之间的差异。",
+  "docAddHint": "添加说明（双击）",
+  "docBodyPlaceholder": "正文（双击编辑）",
+  "docTitlePlaceholder": "标题（双击编辑）",
+  "guixRevisionDiffers": "Guix 提交与频道锁不同",
+  "itemDocTitle": "条目注释",
+  "actionSort": "排序",
+  "sortByNameAsc": "按名称（A → Z）",
+  "sortByNameDesc": "按名称（Z → A）",
+  "sortByTimeAsc": "按引入时间（先旧后新）",
+  "sortByTimeDesc": "按引入时间（先新后旧）",
+  "hintCtrlEnterCommit": "Ctrl+Enter 提交，Enter 换行",
+  "domainClassified": "已在{domain}",
+  "domainClassifyDesktop": "分类到桌面",
+  "domainClassifyNetwork": "分类到网络",
+  "domainFoldOpen": "在{group}页编辑",
+  "domainFoldTitle": "已在领域页安家的条目（{count} 条）",
+  "domainSelect": "选择",
+  "domainSelectEmpty": "还没有勾选服务",
+  "domainSelectError": "分类失败：",
+  "domainSelectHint": "勾选服务后选择要分类到的领域",
+  "domainSelectUnmovable": "无 define 来源",
+  "dotfilesConflict": "有冲突",
+  "dotfilesDeploy": "部署",
+  "dotfilesDeployed": "已部署",
+  "dotfilesEmpty": "没有 dotfiles 仓库",
+  "dotfilesEmptyHint": "配置仓库里没有 dotfiles/mutable 目录",
+  "dotfilesHint": "stow 包与家目录的链接状态",
+  "dotfilesMeta": "{links} 条链接 · {files} 个文件 · {missing} 缺失",
+  "dotfilesNotDeployed": "未部署",
+  "dotfilesPartial": "部分部署",
+  "dotfilesUndeploy": "撤出",
+  "editHistoryError": "读取编辑历史失败",
+  "editHistoryHint": "每次修改自动留档",
+  "elevationName": "{id, select, auto {自动} polkit {仅 polkit} password {仅密码框} other {{id}}}",
+  "fieldAppearance": "显示模式",
+  "fieldAppearanceHint": "",
+  "fieldBuildFlags": "预构建的附加参数",
+  "fieldBuildFlagsHint": "guix system build；留空使用默认旗标",
+  "fieldCollectionRefHint": "这一字段的值引用一份集合，编辑在集合自己的板块进行。",
+  "fieldCollectionRefOpen": "打开所在板块",
+  "fieldDefault": "默认",
+  "fieldElevation": "方式",
+  "fieldHomeFlags": "重建 Home 的附加参数",
+  "fieldHomeFlagsHint": "guix home reconfigure；留空使用默认旗标",
+  "fieldKeepGenerations": "保留世代数",
+  "fieldKeepGenerationsHint": "0 为不自动清理",
+  "fieldNetworkRetries": "网络重试次数",
+  "fieldNetworkRetriesHint": "0 为不重试",
+  "fieldLandingNoAsk": "添加时不询问",
+  "fieldLandingNoAskHint": "直接使用建议集合",
+  "fieldLanguage": "界面语言",
+  "fieldMachineRef": "机器档案",
+  "fieldMachineRefDefault": "档案未设置，默认值 {default}",
+  "fieldMachineRefHint": "编辑写回 {file}，引用本身不动，所有消费点跟着档案变",
+  "fieldMachineRefList": "{n, plural, other {# 项列表}}",
+  "fieldMachineRefListSource": "列表值在机器档案源码里编辑",
+  "fieldMachineRefMissing": "档案缺少键 {key}，先补键再编辑",
+  "fieldMachineRefOpen": "打开机器板块",
+  "fieldMachineRefUnset": "档案未设置",
+  "fieldMachineRefsComposite": "引用机器键：{keys}",
+  "fieldOpaque": "引用",
+  "fieldProxy": "网络代理",
+  "fieldProxyHint": "如 http://127.0.0.1:7890；留空跟随环境变量",
+  "fieldRepoPath": "路径",
+  "fieldStringList": "{value}",
+  "fieldSystemFlags": "reconfigure 额外参数",
+  "fieldSystemFlagsHint": "guix system reconfigure；留空使用默认旗标",
+  "fieldValue": "{value}",
+  "fileMapAdd": "添加映射",
+  "fileSystemAdd": "添加记录",
+  "fileSystemDevice": "设备",
+  "fileSystemMapped": "由 map 展开，只读",
+  "fileSystemOptions": "选项",
+  "firstRunCreate": "创建新仓库",
+  "firstRunCreateHint": "生成最小 config.scm 并初始化 Git",
+  "firstRunHint": "打开已有配置仓库，或创建新仓库。",
+  "firstRunOpen": "打开已有仓库",
+  "firstRunOpenHint": "选择包含 config.scm 的目录",
+  "firstRunTitle": "开始",
+  "forkexecArgAdd": "添加参数…",
+  "forkexecArgvHint": "启动参数改动在下次部署后生效。",
+  "forkexecProgram": "启动程序",
+  "genCurrent": "当前",
+  "getApps": "获取应用",
+  "getAppsEmpty": "输入名称或关键词，比如 ripgrep、字体、终端。",
+  "getAppsHint": "搜索本地频道里的软件包，点击添加即可写入配置。",
+  "gitIndexDiff": "暂存区差异",
+  "gitWorktreeDiff": "工作树差异",
+  "gitStage": "暂存",
+  "gitUnstage": "取消暂存",
+  "gitClose": "关闭",
+  "gitDiffLoading": "正在读取改动…",
+  "sourceLoading": "正在读取原文…",
+  "gitDiscardConfirm": "从暂存区恢复",
+  "gitDiscardMessage": "从 Git 暂存区恢复 {path}？这会丢弃该文件未暂存的改动。",
+  "gitClean": "工作区是干净的。",
+  "gitHint": "配置仓库里的改动。提交只是保存版本，不会应用到系统。",
+  "gitInitConfirm": "初始化 git 仓库",
+  "gitInitLater": "暂不",
+  "gitInitMessage": "这个配置目录还不是 git 仓库。编辑可以照常用，但改动历史、撤销和恢复依赖 git 快照，不初始化就一直不可用。初始化只执行 git init，不提交任何内容。",
+  "gitInitTitle": "启用改动历史？",
+  "gitStaged": "已暂存",
+  "gitUnstaged": "未暂存",
+  "gitStageAll": "暂存全部",
+  "gitUnstageAll": "取消全部暂存",
+  "gitStashPush": "储藏",
+  "gitStashPop": "弹出储藏",
+  "gitStashCount": "储藏 {n} 条",
+  "gitNoDiff": "两侧内容一致。",
+  "gitCommitTitle": "提交到 Git",
+  "gitCommitHint": "提交信息（必填）",
+  "gitUntracked": "未跟踪",
+  "historyHint": "选 1 代回滚，选 2 代对比",
+  "homeGeneration": "Home 第 {n} 代",
+  "hoursAgo": "{n} 小时前",
+  "issueLocation": "{file}:{line}",
+  "issuesTitle": "发现 {count} 个问题",
+  "itemDisabled": "已停用",
+  "jobCancelled": "已取消",
+  "jobDone": "完成",
+  "jobFailed": "失败",
+  "jobHide": "收起输出",
+  "jobPreparing": "正在准备…",
+  "jobRunning": "运行中",
+  "jobShow": "展开输出",
+  "justNow": "刚刚",
+  "kindName": "{id, select, packages {包集合} services {服务集合} strings {字符串清单} alist {键值表} users {用户} channels {频道} modifyservices {服务修改} other {{id}}}",
+  "landingCreate": "新建集合 · {name}",
+  "noLanding": "这项结果没有可用的目标集合。",
+  "landingHint": "把 {name} 加到哪个集合？",
+  "landingTitle": "选择落点",
+  "layerName": "{id, select, system {系统} home {Home} other {{id}}}",
+  "listAddPlaceholder": "添加一项…",
+  "listEmptyValue": "（空）",
+  "machineSliceProvided": "{n, plural, other {机器档案提供 # 项}}",
+  "metaBuildSystem": "构建系统",
+  "metaDescription": "描述",
+  "metaHomePage": "主页",
+  "metaInputs": "依赖",
+  "metaLicense": "许可证",
+  "metaLocation": "位置",
+  "metaMoreInputs": "还有 {count} 个…",
+  "metaSynopsis": "简介",
+  "minutesAgo": "{n} 分钟前",
+  "modifyBase": "基准：",
+  "modifyDeleted": "已删除",
+  "modifyImplicitEmpty": "隐式枚举不可用：仓库没有 channel.lock，或本地没有匹配的频道 checkout。内容来自频道快照的静态解析。",
+  "modifyImplicitTitle": "频道隐式默认服务（只读，来自频道快照），{n, plural, other {# 项}}",
+  "modifyReplaced": "配置已替换",
+  "modifyRestore": "恢复",
+  "navConfig": "配置",
+  "navDeploy": "部署",
+  "navDesktop": "桌面",
+  "navDotfiles": "Dotfiles",
+  "navFiles": "文件",
+  "navNetwork": "网络",
+  "navServices": "服务",
+  "navSettings": "设置",
+  "navSoftware": "软件",
+  "navSystem": "系统",
+  "noChannels": "没有频道文件。",
+  "noChannelsHint": "在配置仓库里放一个 channels.scm，或从在线目录添加频道。",
+  "noCollections": "没有识别出包集合。配置里需要有 (specifications->packages '(...)) 这样的定义，或让工具创建基础集合。",
+  "noEditHistory": "还没有编辑历史",
+  "noEditHistoryHint": "第一次修改配置后，这里会留下记录",
+  "noFields": "这一组没有可编辑的字段。",
+  "noFieldsHint": "字段来自配置里 operating-system 与服务配置的字面量，或说明书的声明。",
+  "noGenerations": "没有读到世代。",
+  "noJobs": "还没有运行过作业。",
+  "packageNoInfo": "本地索引还没有这个包的信息；索引构建后显示。",
+  "packageVarRef": "定制包变量",
+  "packageVarRefHint": "仓库内定义的包变量，详情查看它的代码。",
+  "pageNotFound": "没有这一页。",
+  "pageNotImplemented": "这一页还在建设中。",
+  "passwordCancel": "取消",
+  "passwordConfirm": "执行",
+  "passwordPlaceholder": "输入密码（不会显示）",
+  "passwordReason": "polkit 不可用，改用密码。将执行的命令：",
+  "passwordTitle": "需要管理员密码",
+  "passwordWrong": "密码错误或权限不足，请重试",
+  "pendingCount": "{n, plural, other {# 处待应用}}",
+  "pendingExplain": "“应用更改”会先检查配置，再预演、构建，最后重建系统；需要管理员密码或指纹。出错时可以在“历史”里回到上一代。",
+  "pluginEmpty": "插件没有报告任何内容",
+  "pluginEmptyHint": "scan 正常但 sections 为空，检查插件输出",
+  "pluginRescan": "重新扫描",
+  "pluginScanFailed": "插件 scan 失败",
+  "pruneHint": "删除早于 N 天的世代并清理 store；重建系统前会按“保留世代数”自动修剪。",
+  "registerDomainNone": "不设领域",
+  "replicaTemplate": "共享模板",
+  "replicaTitle": "实例（按 {var} 循环生成）",
+  "repoState": "{n, plural, =0 {无未提交更改} other {# 个文件未提交}}",
+  "restoreConfirm": "恢复",
+  "restoreMessage": "配置文件将回到这一版的样子。恢复本身也会留档，随时可以再恢复回来。",
+  "restoreTitle": "恢复到此版本",
+  "rollbackConfirm": "回滚",
+  "rollbackMessage": "系统会回到这一代的配置与软件集。可以随时再回滚回来。",
+  "rollbackTitle": "回滚到第 {number} 代？",
+  "sectionAbout": "关于",
+  "sectionAppearance": "外观",
+  "sectionAppearanceHint": "显示模式与主题",
+  "sectionCollections": "集合",
+  "sectionConfigDiff": "配置差异",
+  "sectionEditHistory": "编辑历史",
+  "sectionElevation": "提权",
+  "sectionElevationHint": "重建系统、回滚、删除世代、GC 需要管理员权限。",
+  "sectionGenerations": "世代与索引",
+  "sectionGitChanges": "改动",
+  "semCollapse": "收起细节",
+  "semExpand": "展开细节",
+  "semKindService": "服务",
+  "semKindPackage": "软件包",
+  "semKindImport": "导入",
+  "semKindConfig": "配置",
+  "semMore": "还有 {n} 项",
+  "semNoChanges": "配置结构没有变化：格式微调或文本相同。",
+  "applyConfirmMessage": "将把以下变更写入系统。",
+  "sectionGit": "保存到 Git",
+  "sectionLanguage": "语言",
+  "sectionPipeline": "部署管线",
+  "sectionPipelineHint": "重建系统时的附加选项。",
+  "sectionRecentJobs": "最近作业",
+  "sectionRepo": "配置仓库",
+  "sectionRepoHint": "包含 config.scm 的目录。",
+  "sectionStore": "存储",
+  "computedServiceSource": "计算得到的服务表达式 · {file} 第 {line} 行",
+  "@computedServiceSource": {"placeholders":{"file":{"type":"String"},"line":{"type":"int"}}},
+  "serviceConfigUnparsed": "无法解析配置结构，可直接编辑片段。",
+  "serviceDefaultsHint": "使用默认值运行",
+  "serviceNeedsConfig": "需要配置",
+  "serviceSchemaMissing": "频道索引缺少该服务的字段 schema",
+  "snippetFieldHint": "仅限单个同类型标量表达式",
+  "snippetHint": "编辑完整 define，名称不可更改",
+  "snippetInvalid": "片段未写入",
+  "snippetNoSource": "写入通道未接上（程序缺陷，非环境问题）。",
+  "statusNoRepo": "尚未打开配置仓库",
+  "statusUpToDate": "已是最新",
+  "storeFree": "剩余空间",
+  "systemGeneration": "系统 第 {n} 代",
+  "tabChannels": "频道",
+  "tabHistory": "历史",
+  "tabMaintenance": "维护",
+  "tabName": "{id, select, current {当前} history {历史} channels {频道} maintenance {维护} other {{id}}}",
+  "tileChannels": "频道",
+  "tileElevation": "提权方式",
+  "tileElevationNote": "polkit / 密码",
+  "tileRepo": "配置仓库",
+  "tileStore": "存储空间",
+  "tileStoreNote": "/gnu/store 剩余",
+  "uncommittedCount": "{n, plural, other {# 个文件未提交}}",
+  "writeNow": "写入"
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+# 测试插件动作：回显 stdin 的 JSON 并成功。
+cat

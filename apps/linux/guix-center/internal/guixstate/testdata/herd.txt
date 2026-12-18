@@ -1,0 +1,36 @@
+Started:
+ + ac-cpu-dma-policy
+ + clipsync
+ + cpu-dma-latency
+ + dbus
+ + fcitx5
+ + graphical-session
+ + logind-lock-bridge
+ + mpris-proxy
+ + msime-clipboard
+ + msime-online
+ + neomacs-daemon
+ + nosdshell
+ + opentabletdriver-daemon
+ + pipewire
+ + pipewire-pulseaudio
+ + poweralertd
+ + root
+ + sunshine
+ + syncthing
+ + timer
+ + transient
+ + wayland-display
+ + winapps-watchdog
+ + wireplumber
+ + x11-display
+Running timers:
+ + flatpak-user-update
+ + kb-backup
+ + log-rotation
+Stopped:
+ - kdeconnect
+One-shot:
+ * adhoc-services
+ * flatpak-profile-install
+ * oo7-daemon
