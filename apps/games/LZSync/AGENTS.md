@@ -60,7 +60,7 @@ just dev         # mygo dev 热重载（Go 代码 / 配置 / 资源变更即重�
 ## 协作约定
 
 - 修改前先读本文件、`docs/design.md` 相关章节与 `GLOSSARY.md` 术语。
-- 保持改动最小化，沿用现有风格；完成一小部分即 commit 一次（规范见 `~/.config/git/gitmessage`）。
+- 通用工作流、提交边界与验证要求遵循仓库根 [工作流](../../../docs/workflow.md)；本项目的目录、数据安全和门禁规则仍以本文件为准。
 - 必须使用 direnv 套件来进行环境管理，若 manifest.scm 存在时则优先利用它来管理环境（改 manifest.scm 后 `direnv reload` 生效；GTK 4 运行库与工具链全部声明其中）。
 
 ## 已知坑

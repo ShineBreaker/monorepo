@@ -51,8 +51,7 @@ nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单�
    分析与 lint/verify 校验分级都在那里，本文件不重复。
 2. 一个提交只属于一个语义单元；跨组件的原子改动（如 token 变更）允许
    单提交多目录，但提交正文写清牵连面。
-3. Conventional Commits；GPG 签名，签名失败先说明再降级；默认只提交
-   不推送、不改写历史。
+3. Conventional Commits 与 GPG 签名是本项目约定；暂时无法签名时先说明原因。暂存、提交和分支边界遵循仓库根 [工作流](../../../docs/workflow.md)。
 4. 分发相关改动去 `nosd-pkgs`；本仓的 Guix 包定义只有仓库根
    `modules/monorepo/packages/` 下的开发期定义（`nosd.scm`、`nosd/themes.scm`、
    `nosd/rust-crates.scm`），`just build` 走这里。
