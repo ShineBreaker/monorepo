@@ -3,6 +3,15 @@
 本文件记录 LZSync 的全部版本变更，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.7.2] - 2026-12-18
+
+源码并入 ShineBreaker/monorepo 后的首个版本，程序行为与 1.7.1 相同。
+
+### 变更
+
+- **仓库迁移**：源码改在 monorepo 的 `apps/games/LZSync` 下维护，发版流水线随迁；Releases 页面由全部项目共用，按 `lzsync-v*` 标签前缀区分。
+- **源码包**：Release 另附 `lzsync-<版本>-src.tar.gz`，只含本项目目录、保留仓库内布局，供 Linux 发行版打包使用。
+
 ## [1.7.1] - 2026-12-18
 
 原生 UI 将颜色、字号、间距、圆角、描边与弹层高度收拢为统一设计 token，界面布局与行为不变。
