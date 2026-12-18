@@ -1,0 +1,28 @@
+# direnv
+.direnv/
+
+# Editor
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Gradle
+.gradle/
+gradle-home/
+build/
+app/build/
+local.properties
+.kotlin/
+
+# 签名材料：不入库，CI 由 secrets 写入
+*.keystore
+*.jks
+keystore.properties
+
+# APK
+*.apk
+*.ap_
+*.aab
+*.idsig
