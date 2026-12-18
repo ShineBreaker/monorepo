@@ -26,5 +26,5 @@
   guix build -L "$PWD/modules" -e "(@@ (monorepo packages guix-center) guix-center)"
   ```
 - **LFS**：位图、音视频、字体、安装包与原生库走 LFS；构建输入（应用图标、`go:embed` 资源、mipmap 等）由根里的目录例外留作普通 git。子目录不要再写 `filter=lfs`，会盖掉这些例外。
-- **skill 与共享内容**：所有 agent skill 都放仓库根的 `.agents/skills/`，项目目录内不放 skill；能被多个项目共用的内容一律放仓库根，不放进单个项目。新增 skill 时同时建根 `.claude/skills/` 下的同名软链；绑定某个项目的 skill 在正文开头写明工作目录。
+- **skill 与共享内容**：所有 agent skill 都放仓库根的 `.agents/skills/`，项目目录内不放 skill；能被多个项目共用的内容一律放仓库根，不放进单个项目。新增 skill 时同时建根 `.claude/skills/` 下的同名软链；绑定某个项目的 skill 在正文开头写明工作目录。`mygo-maintenance`、`mygo-native-modules` 取自 github.com/egoist/mygo 的 `cmd/mygo/skills/` 原版，升级 MyGo 时从新版本重新取，不本地改写。
 - **提交**：沿用各项目自己的规范；跨项目的改动 scope 用 `repo`。
