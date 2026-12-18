@@ -61,6 +61,8 @@ def main() -> int:
         names = matrix_values("name")
         recipes = matrix_values("ci_recipe")
         paths = matrix_values("path")
+        if len(names) != 10:
+            errors.append(f"项目矩阵登记数应为 10，实际为 {len(names)}")
         if not names or len(set(names)) != len(names):
             errors.append("项目矩阵名称缺失或重复")
         if len(set(paths)) != len(paths):

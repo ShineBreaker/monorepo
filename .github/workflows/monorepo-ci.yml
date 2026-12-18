@@ -36,5 +36,5 @@ jobs:
       - uses: ./.github/actions/setup-just
       - name: Validate root contract
         run: just check
-      - name: Validate project matrix
-        run: test "$(just projects | wc -l)" -eq 10
+      - name: Validate workflow YAML
+        run: ruby -e 'require "yaml"; ARGV.each { |path| YAML.parse_file(path) }' .github/workflows/*.yml .github/actions/setup-just/action.yml
