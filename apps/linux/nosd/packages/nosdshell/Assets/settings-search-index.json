@@ -1,0 +1,4475 @@
+[
+  {
+    "labelKey": "panels.about.debug-title",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 1,
+    "tabLabel": "panels.about.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.about.debug-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 1,
+    "tabLabel": "panels.about.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.about.debug-minimal-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 1,
+    "tabLabel": "panels.about.title",
+    "subTab": null,
+    "visibleWhen": [
+      "Settings.data.debug.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.about.debug-modules-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 1,
+    "tabLabel": "panels.about.title",
+    "subTab": null,
+    "visibleWhen": [
+      "Settings.data.debug.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.audio.devices-output-device-label",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 1,
+    "subTabLabel": "common.devices"
+  },
+  {
+    "labelKey": "panels.audio.devices-input-device-label",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 1,
+    "subTabLabel": "common.devices"
+  },
+  {
+    "labelKey": "panels.audio.media-primary-player-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 2,
+    "subTabLabel": "common.media"
+  },
+  {
+    "labelKey": "panels.audio.media-excluded-player-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 2,
+    "subTabLabel": "common.media"
+  },
+  {
+    "labelKey": "panels.audio.visualizer-type-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 3,
+    "subTabLabel": "common.visualizer"
+  },
+  {
+    "labelKey": "panels.audio.spectrum-mirrored-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 3,
+    "subTabLabel": "common.visualizer"
+  },
+  {
+    "labelKey": "panels.audio.media-frame-rate-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 3,
+    "subTabLabel": "common.visualizer"
+  },
+  {
+    "labelKey": "panels.osd.types-volume-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-mute-output-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-volume-feedback-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-feedback-sound-file-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes",
+    "visibleWhen": [
+      "SoundService.multimediaAvailable && Settings.data.audio.volumeFeedback"
+    ]
+  },
+  {
+    "labelKey": "panels.osd.types-input-volume-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-mute-input-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-step-size-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "panels.audio.volumes-volume-overdrive-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 2,
+    "tabLabel": "panels.audio.title",
+    "subTab": 0,
+    "subTabLabel": "common.volumes"
+  },
+  {
+    "labelKey": "tooltips.switch-to-dark-mode",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.sync-gsettings-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.accent-override-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.dark-mode-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.manual-schedule-label",
+    "descriptionKey": null,
+    "widget": "NDccHead",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "Settings.data.colorSchemes.schedulingMode === \"manual\""
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.manual-schedule-sunrise",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "Settings.data.colorSchemes.schedulingMode === \"manual\""
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.manual-schedule-sunset",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "Settings.data.colorSchemes.schedulingMode === \"manual\""
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.darkman-hooks-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.color-source-use-wallpaper-colors-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors"
+  },
+  {
+    "labelKey": "panels.color-scheme.wallpaper-monitor-source-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "Settings.data.colorSchemes.useWallpaperColors"
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.wallpaper-method-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "Settings.data.colorSchemes.useWallpaperColors"
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.predefined-title",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 0,
+    "subTabLabel": "common.colors",
+    "visibleWhen": [
+      "!Settings.data.colorSchemes.useWallpaperColors"
+    ]
+  },
+  {
+    "labelKey": "panels.color-scheme.templates-filter-label",
+    "descriptionKey": null,
+    "widget": "NTagFilter",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 1,
+    "subTabLabel": "common.templates"
+  },
+  {
+    "labelKey": "panels.color-scheme.templates-section-installed",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 1,
+    "subTabLabel": "common.templates"
+  },
+  {
+    "labelKey": "panels.color-scheme.templates-misc-user-templates-label",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 4,
+    "tabLabel": "panels.color-scheme.title",
+    "subTab": 1,
+    "subTabLabel": "common.templates"
+  },
+  {
+    "labelKey": "common.bluetooth",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth"
+  },
+  {
+    "labelKey": "bluetooth.panel.connected-devices",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "bluetooth.panel.paired-devices",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "bluetooth.panel.available-devices",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.connections.bluetooth-auto-connect-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.connections.hide-unnamed-devices-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.connections.bluetooth-rssi-polling-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.connections.bluetooth-rssi-polling-interval-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "BluetoothService.enabled",
+      "Settings.data.network.bluetoothRssiPollingEnabled"
+    ]
+  },
+  {
+    "labelKey": "common.auto-connect",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 1,
+    "subTabLabel": "common.bluetooth",
+    "visibleWhen": [
+      "Settings.data.network.bluetoothAutoConnect"
+    ]
+  },
+  {
+    "labelKey": "common.wifi",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "common.connected",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "wifi.panel.known-networks",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "wifi.panel.available-networks",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "toast.airplane-mode.title",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "BluetoothService.bluetoothAvailable"
+    ]
+  },
+  {
+    "labelKey": "common.ethernet",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "panels.connections.ethernet-details-view-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi"
+  },
+  {
+    "labelKey": "wifi.panel.network-name-ssid",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.enterprise.eap-method",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.enterprise.phase2-auth",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.enterprise.anonymous-identity",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.enterprise.ca-cert",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.enterprise.username",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "common.password",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.panel.show-password",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "wifi.panel.hidden-network",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 16,
+    "tabLabel": "panels.connections.title",
+    "subTab": 0,
+    "subTabLabel": "common.wifi",
+    "visibleWhen": [
+      "false"
+    ]
+  },
+  {
+    "labelKey": "panels.control-center.card-media-sysmon",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "system-monitor.cpu-usage",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "system-monitor.cpu-temp",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "common.memory",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "system-monitor.disk",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "panels.control-center.system-monitor-disk-path-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": 0,
+    "subTabLabel": "common.cards"
+  },
+  {
+    "labelKey": "panels.desktop-widgets.enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.overview-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null,
+    "visibleWhen": [
+      "Settings.data.desktopWidgets.enabled"
+    ]
+  },
+  {
+    "labelKey": "common.brightness",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 0,
+    "subTabLabel": "common.brightness"
+  },
+  {
+    "labelKey": "panels.display.monitors-backlight-device-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 0,
+    "subTabLabel": "common.brightness"
+  },
+  {
+    "labelKey": "panels.display.monitors-brightness-step-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 0,
+    "subTabLabel": "common.brightness"
+  },
+  {
+    "labelKey": "panels.display.monitors-enforce-minimum-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 0,
+    "subTabLabel": "common.brightness"
+  },
+  {
+    "labelKey": "panels.display.monitors-external-brightness-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 0,
+    "subTabLabel": "common.brightness"
+  },
+  {
+    "labelKey": "panels.display.night-light-enable-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light"
+  },
+  {
+    "labelKey": "panels.display.night-light-temperature-night",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-temperature-day",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-auto-schedule-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-manual-schedule-label",
+    "descriptionKey": null,
+    "widget": "NDccHead",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled",
+      "!Settings.data.nightLight.autoSchedule && !Settings.data.nightLight.forced"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-manual-schedule-sunrise",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled",
+      "!Settings.data.nightLight.autoSchedule && !Settings.data.nightLight.forced"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-manual-schedule-sunset",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled",
+      "!Settings.data.nightLight.autoSchedule && !Settings.data.nightLight.forced"
+    ]
+  },
+  {
+    "labelKey": "panels.display.night-light-force-activation-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 9,
+    "tabLabel": "panels.display.title",
+    "subTab": 1,
+    "subTabLabel": "common.night-light",
+    "visibleWhen": [
+      "Settings.data.nightLight.enabled"
+    ]
+  },
+  {
+    "labelKey": "settings.taskbar.statusbar-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "settings.taskbar.statusbar-position",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "settings.taskbar.statusbar-state",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-density-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-type-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "options.bar.type-floating",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-font-scale-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.monitor-configure-widgets",
+    "descriptionKey": null,
+    "widget": "NNextPageRow",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "settings.advanced.bar-appearance",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-use-separate-opacity-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-background-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.useSeparateOpacity"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-widget-spacing-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-content-padding-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-show-outline-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-show-capsule-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-capsule-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.showCapsule"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-capsule-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.showCapsule"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-enable-exclusion-zone-inset-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-hide-on-overview-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "CompositorService.isNiri"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-outer-corners-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.getEffectiveBarType() === \"simple\" && !Settings.isBarFloating()"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-frame-thickness",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.getEffectiveBarType() === \"framed\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-frame-radius",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.getEffectiveBarType() === \"framed\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-margins-vertical",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.isBarFloating()"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-margins-horizontal",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.isBarFloating()"
+    ]
+  },
+  {
+    "labelKey": "settings.advanced.bar-behavior",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.behavior-workspace-scroll-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.general.reverse-scrolling-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.mouseWheelAction !== \"none\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-wheel-wrap-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.mouseWheelAction === \"workspace\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-middle-click-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.behavior-middle-click-command-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.middleClickAction === \"command\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-middle-click-follow-mouse-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.middleClickAction !== \"none\" && Settings.data.bar.middleClickAction !== \"command\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-right-click-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-right-click-command-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled",
+      "Settings.data.bar.rightClickAction === \"command\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.behavior-right-click-follow-mouse-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title",
+    "visibleWhen": [
+      "Settings.data.bar.enabled",
+      "Settings.data.bar.rightClickAction !== \"none\"",
+      "Settings.data.bar.rightClickAction !== \"command\"",
+      "!(Settings.data.bar.rightClickAction === \"settings\"",
+      "Settings.data.ui.settingsPanelMode === \"window\""
+    ]
+  },
+  {
+    "labelKey": "panels.bar.appearance-show-on-workspace-switch-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "settings.advanced.bar-autohide",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-auto-hide-delay-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.bar.appearance-auto-show-delay-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 1,
+    "subTabLabel": "panels.bar.title"
+  },
+  {
+    "labelKey": "panels.dock.enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general"
+  },
+  {
+    "labelKey": "dock-menu.mode",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "dock-menu.location",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "dock-menu.size",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "dock-menu.state",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "settings.advanced.dock-appearance",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-background-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-dead-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-plugin-spacing-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-fused-plugins-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-colorize-icons-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "settings.advanced.dock-grouping",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-pinned-static-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-group-apps-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-group-click-action-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled",
+      "Settings.data.dock.groupApps"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.appearance-group-context-menu-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled",
+      "Settings.data.dock.groupApps"
+    ]
+  },
+  {
+    "labelKey": "settings.taskbar.menu-group",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.task-manager-command-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.dock.monitors-only-same-monitor-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 2,
+    "subTabLabel": "settings.taskbar.monitors",
+    "visibleWhen": [
+      "Settings.data.dock.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.bar.monitor-override-settings",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.bar.appearance-position-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "common.display-mode",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.general.profile-picture-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.fonts-default-label",
+    "descriptionKey": null,
+    "widget": "NSearchableComboBox",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.fonts-monospace-label",
+    "descriptionKey": null,
+    "widget": "NSearchableComboBox",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.fonts-default-scale-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.fonts-monospace-scale-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.smooth-scrolling-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 0,
+    "subTabLabel": "panels.general.tab-basics"
+  },
+  {
+    "labelKey": "panels.general.keybinds-up",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-down",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-left",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-right",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-enter",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-escape",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-home",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.general.keybinds-end",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 11,
+    "tabLabel": "common.general",
+    "subTab": 1,
+    "subTabLabel": "panels.general.tab-keybinds"
+  },
+  {
+    "labelKey": "panels.hooks.system-hooks-enable-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.hooks.shell-started-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.wallpaper-changed-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.color-generation-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.theme-changed-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.screen-lock-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.screen-unlock-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.performance-mode-enabled-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.performance-mode-disabled-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.hooks.session-label",
+    "descriptionKey": null,
+    "widget": "HookRow",
+    "tab": 12,
+    "tabLabel": "panels.hooks.title",
+    "subTab": 1,
+    "subTabLabel": "panels.hooks.title",
+    "visibleWhen": [
+      "Settings.data.hooks.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.idle.enable-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": 0,
+    "subTabLabel": "panels.idle.tab-behavior"
+  },
+  {
+    "labelKey": "panels.idle.status-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": 0,
+    "subTabLabel": "panels.idle.tab-behavior",
+    "visibleWhen": [
+      "Settings.data.idle.enabled && IdleService.nativeIdleMonitorAvailable"
+    ]
+  },
+  {
+    "labelKey": "panels.idle.timeouts-label",
+    "descriptionKey": null,
+    "widget": "NDccHead",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": 0,
+    "subTabLabel": "panels.idle.tab-behavior"
+  },
+  {
+    "labelKey": "panels.idle.fade-duration-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": 0,
+    "subTabLabel": "panels.idle.tab-behavior"
+  },
+  {
+    "labelKey": "panels.idle.custom-entry-name",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.idle.custom-entry-timeout",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.idle.custom-entry-command",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.idle.resume-command-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 13,
+    "tabLabel": "panels.idle.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.launcher.settings-clipboard-history-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard"
+  },
+  {
+    "labelKey": "panels.launcher.settings-clip-preview-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-clip-wrap-text-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-auto-paste-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory && ProgramCheckerService.wtypeAvailable"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-clip-smart-icons-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-clip-chips-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-clipboard-watch-text-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory",
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-clipboard-watch-image-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 1,
+    "subTabLabel": "common.clipboard",
+    "visibleWhen": [
+      "Settings.data.appLauncher.enableClipboardHistory",
+      "Settings.data.appLauncher.enableClipboardHistory"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-terminal-command-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 2,
+    "subTabLabel": "common.execute"
+  },
+  {
+    "labelKey": "panels.launcher.settings-custom-launch-prefix-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 2,
+    "subTabLabel": "common.execute"
+  },
+  {
+    "labelKey": "panels.launcher.settings-custom-launch-prefix-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 2,
+    "subTabLabel": "common.execute",
+    "visibleWhen": [
+      "Settings.data.appLauncher.customLaunchPrefixEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.launcher.settings-annotation-tool-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 2,
+    "subTabLabel": "common.execute"
+  },
+  {
+    "labelKey": "panels.launcher.settings-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-view-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-display-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-density-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-show-categories-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-icon-mode-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-show-icon-background-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-sort-by-usage-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-enable-settings-search-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-enable-windows-search-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-enable-session-search-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-clear-search-on-close-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.launcher.settings-ignore-mouse-input-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 14,
+    "tabLabel": "panels.launcher.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.lock-screen.password-chars-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.lock-screen.enable-lockscreen-media-controls-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.lock-screen.lock-screen-animations-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.lock-screen.lock-screen-blur-strength-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.lock-screen.lock-screen-tint-strength-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.lock-screen.lock-on-suspend-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 1,
+    "subTabLabel": "common.behavior"
+  },
+  {
+    "labelKey": "panels.lock-screen.auto-start-auth-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 1,
+    "subTabLabel": "common.behavior"
+  },
+  {
+    "labelKey": "panels.lock-screen.allow-password-with-fprintd-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 1,
+    "subTabLabel": "common.behavior"
+  },
+  {
+    "labelKey": "panels.session-menu.enable-countdown-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 1,
+    "subTabLabel": "common.behavior"
+  },
+  {
+    "labelKey": "panels.session-menu.countdown-duration-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 5,
+    "tabLabel": "panels.lock-screen.title",
+    "subTab": 1,
+    "subTabLabel": "common.behavior",
+    "visibleWhen": [
+      "Settings.data.general.enableLockScreenCountdown"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.duration-respect-expire-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 1,
+    "subTabLabel": "common.duration",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.duration-low-urgency-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 1,
+    "subTabLabel": "common.duration",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.duration-normal-urgency-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 1,
+    "subTabLabel": "common.duration",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.duration-critical-urgency-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 1,
+    "subTabLabel": "common.duration",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.settings-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.notifications.settings-density-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "tooltips.do-not-disturb-enabled",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "common.position",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.osd.always-on-top-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.osd.background-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.settings-max-visible-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.history-clear-dismiss-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 2,
+    "subTabLabel": "common.history",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.settings-markdown-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 2,
+    "subTabLabel": "common.history",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.history-low-urgency-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 2,
+    "subTabLabel": "common.history",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.history-normal-urgency-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 2,
+    "subTabLabel": "common.history",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.history-critical-urgency-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 2,
+    "subTabLabel": "common.history",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.rules-pattern-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.notifications.rules-action-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.notifications.sounds-unavailable-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "!SoundService.multimediaAvailable"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-volume-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-separate-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-files-unified-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled) && !(Settings.data.notifications?.sounds?.separateSounds)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-files-low-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled) && (Settings.data.notifications?.sounds?.separateSounds)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-files-normal-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled) && (Settings.data.notifications?.sounds?.separateSounds)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-files-critical-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled) && (Settings.data.notifications?.sounds?.separateSounds)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.sounds-excluded-apps-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 3,
+    "subTabLabel": "common.sound",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled",
+      "SoundService.multimediaAvailable && (Settings.data.notifications?.sounds?.enabled)"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.toast-media-label",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 4,
+    "subTabLabel": "common.toast",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.toast-keyboard-label",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 4,
+    "subTabLabel": "common.toast",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.notifications.toast-battery-label",
+    "descriptionKey": null,
+    "widget": "NCheckbox",
+    "tab": 17,
+    "tabLabel": "common.notifications",
+    "subTab": 4,
+    "subTabLabel": "common.toast",
+    "visibleWhen": [
+      "Settings.data.notifications.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.osd.enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 8,
+    "tabLabel": "panels.osd.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.osd.duration-auto-hide-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 8,
+    "tabLabel": "panels.osd.title",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.osd.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.plugins.filter-tags-label",
+    "descriptionKey": null,
+    "widget": "NTagFilter",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 1,
+    "subTabLabel": "common.available"
+  },
+  {
+    "labelKey": "panels.plugins.available-no-plugins-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 1,
+    "subTabLabel": "common.available"
+  },
+  {
+    "labelKey": "panels.plugins.auto-update",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 0,
+    "subTabLabel": "common.installed"
+  },
+  {
+    "labelKey": "panels.plugins.notify-updates",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 0,
+    "subTabLabel": "common.installed"
+  },
+  {
+    "labelKey": "panels.plugins.installed-no-plugins-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 0,
+    "subTabLabel": "common.installed"
+  },
+  {
+    "labelKey": "panels.plugins.uninstall-dialog-title",
+    "descriptionKey": "panels.plugins.uninstall-dialog-description",
+    "widget": "NHeader",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 0,
+    "subTabLabel": "common.installed"
+  },
+  {
+    "labelKey": "panels.plugins.sources-add-dialog-title",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 2,
+    "subTabLabel": "common.sources"
+  },
+  {
+    "labelKey": "panels.plugins.sources-add-dialog-name",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 2,
+    "subTabLabel": "common.sources"
+  },
+  {
+    "labelKey": "panels.plugins.sources-add-dialog-url",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 18,
+    "tabLabel": "panels.plugins.title",
+    "subTab": 2,
+    "subTabLabel": "common.sources"
+  },
+  {
+    "labelKey": "panels.location.date-time-use-analog-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 2,
+    "subTabLabel": "common.calendar-panel"
+  },
+  {
+    "labelKey": "panels.location.date-time-week-numbers-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 2,
+    "subTabLabel": "common.calendar-panel"
+  },
+  {
+    "labelKey": "panels.location.date-time-show-events-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 2,
+    "subTabLabel": "common.calendar-panel"
+  },
+  {
+    "labelKey": "panels.location.date-time-12hour-format-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 1,
+    "subTabLabel": "common.date"
+  },
+  {
+    "labelKey": "panels.location.date-time-first-day-of-week-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 1,
+    "subTabLabel": "common.date"
+  },
+  {
+    "labelKey": "panels.general.language-select-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location"
+  },
+  {
+    "labelKey": "panels.location.auto-locate-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location"
+  },
+  {
+    "labelKey": "panels.location.location-search-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location",
+    "visibleWhen": [
+      "!Settings.data.location.autoLocate"
+    ]
+  },
+  {
+    "labelKey": "panels.location.weather-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location"
+  },
+  {
+    "labelKey": "panels.location.weather-fahrenheit-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location",
+    "visibleWhen": [
+      "Settings.data.location.weatherEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.location.weather-show-effects-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location",
+    "visibleWhen": [
+      "Settings.data.location.weatherEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.location.weather-hide-city-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location",
+    "visibleWhen": [
+      "Settings.data.location.weatherEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.location.weather-hide-timezone-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 15,
+    "tabLabel": "panels.region.title",
+    "subTab": 0,
+    "subTabLabel": "common.location",
+    "visibleWhen": [
+      "Settings.data.location.weatherEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.session-menu.show-keybinds-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 19,
+    "tabLabel": "session-menu.title",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "common.command",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 19,
+    "tabLabel": "session-menu.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.session-menu.entry-settings-default-info-label",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 19,
+    "tabLabel": "session-menu.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "common.keybind",
+    "descriptionKey": null,
+    "widget": "NKeybindRecorder",
+    "tab": 19,
+    "tabLabel": "session-menu.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.dock.appearance-launcher-use-distro-logo-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general"
+  },
+  {
+    "labelKey": "panels.dock.appearance-launcher-icon-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general"
+  },
+  {
+    "labelKey": "common.select-icon-color",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general"
+  },
+  {
+    "labelKey": "panels.dock.appearance-launcher-icon-size-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 0,
+    "subTabLabel": "settings.taskbar.general"
+  },
+  {
+    "labelKey": "panels.system-monitor.enable-dgpu-monitoring-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 0,
+    "subTabLabel": "system-monitor.title"
+  },
+  {
+    "labelKey": "panels.system-monitor.use-custom-highlight-colors-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 0,
+    "subTabLabel": "system-monitor.title"
+  },
+  {
+    "labelKey": "panels.system-monitor.external-monitor-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 0,
+    "subTabLabel": "system-monitor.title"
+  },
+  {
+    "labelKey": "panels.system.performance-mode-disable-wallpaper-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 2,
+    "subTabLabel": "common.performance"
+  },
+  {
+    "labelKey": "panels.system.performance-mode-disable-desktop-widgets-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 2,
+    "subTabLabel": "common.performance"
+  },
+  {
+    "labelKey": "panels.system-monitor.threshold-warning",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "bar.system-monitor.cpu-usage-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "bar.system-monitor.cpu-temperature-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "panels.system-monitor.gpu-section-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds",
+    "visibleWhen": [
+      "SystemStatService.gpuAvailable"
+    ]
+  },
+  {
+    "labelKey": "bar.system-monitor.memory-usage-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "bar.system-monitor.swap-usage-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "panels.system-monitor.disk-section-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "panels.system-monitor.disk-available-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "panels.system-monitor.threshold-critical",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 20,
+    "tabLabel": "panels.system.title",
+    "subTab": 1,
+    "subTabLabel": "common.thresholds"
+  },
+  {
+    "labelKey": "panels.user-interface.tooltips-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.box-border-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.scrollbar-always-visible-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.shadows-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.blur-behind-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.translucent-widgets-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.scaling-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.box-border-radius-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.control-border-radius-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.row-height-scale-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.animation-disable-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance"
+  },
+  {
+    "labelKey": "panels.user-interface.animation-speed-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 0,
+    "subTabLabel": "common.appearance",
+    "visibleWhen": [
+      "!Settings.data.general.animationDisabled"
+    ]
+  },
+  {
+    "labelKey": "panels.user-interface.panels-attached-to-bar-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.allow-panels-without-bar-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels",
+    "visibleWhen": [
+      "(Quickshell.screens.length > 1)"
+    ]
+  },
+  {
+    "labelKey": "panels.user-interface.panel-background-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.dimmer-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.popup-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.transient-surface-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.transient-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.border-emphasis-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.user-interface.shadow-strength-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.general.screen-corners-show-corners-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels"
+  },
+  {
+    "labelKey": "panels.general.screen-corners-solid-black-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels",
+    "visibleWhen": [
+      "Settings.data.general.showScreenCorners"
+    ]
+  },
+  {
+    "labelKey": "panels.general.screen-corners-radius-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 21,
+    "tabLabel": "panels.user-interface.title",
+    "subTab": 1,
+    "subTabLabel": "common.panels",
+    "visibleWhen": [
+      "Settings.data.general.showScreenCorners"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.automation-scheduled-change-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 2,
+    "subTabLabel": "common.automation",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.automation-change-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 2,
+    "subTabLabel": "common.automation",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled",
+      "Settings.data.wallpaper.automationEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.automation-interval-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 2,
+    "subTabLabel": "common.automation",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled",
+      "Settings.data.wallpaper.automationEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-enable-management-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "tooltips.wallpaper-selector",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-view-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-folder-label",
+    "descriptionKey": null,
+    "widget": "NTextInputButton",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-monitor-specific-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-use-original-images-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-clear-cache-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-show-hidden-files-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-sort-order-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-set-all-monitors-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-link-light-dark-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-enable-overview-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "CompositorService.isNiri && Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-overview-blur-strength-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "Settings.data.wallpaper.overviewEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-overview-tint-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "CompositorService.isNiri && Settings.data.wallpaper.enabled",
+      "Settings.data.wallpaper.overviewEnabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.settings-blur-sigma-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 0,
+    "subTabLabel": "common.general"
+  },
+  {
+    "labelKey": "panels.wallpaper.look-feel-fill-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "bar.audio-visualizer.color-name-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.look-feel-transition-type-label",
+    "descriptionKey": null,
+    "widget": "NSettingsGroup",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.look-feel-skip-startup-transition-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.look-feel-transition-duration-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "panels.wallpaper.look-feel-edge-smoothness-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 22,
+    "tabLabel": "common.wallpaper",
+    "subTab": 1,
+    "subTabLabel": "common.look",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
+  },
+  {
+    "labelKey": "bar.taskbar.hide-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "common.select-color",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.active-window.show-app-text-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.active-window.show-app-icon-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.tray.colorize-icons-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.max-width-label",
+    "descriptionKey": null,
+    "widget": "WidgetNumberInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.use-fixed-width-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.scrolling-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "common.width",
+    "descriptionKey": null,
+    "widget": "WidgetNumberInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.audio-visualizer.hide-when-idle-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.battery.device-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.battery.hide-if-not-detected-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.battery.hide-if-idle-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.battery.show-power-profile-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.battery.show-performance-mode-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "common.select-text-color",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.brightness.apply-all-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.use-custom-font-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.custom-font-label",
+    "descriptionKey": null,
+    "widget": "NSearchableComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.clock-display-label",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.horizontal-bar-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.vertical-bar-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.tooltip-format-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.line-spacing-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.clock.preview",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.control-center.use-distro-logo-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.enable-colorization-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "common.icon",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.left-click-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.right-click-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.middle-click-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.wheel-mode-separate-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.wheel-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.wheel-up-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.wheel-down-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.show-icon-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.icon-position-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.general-tooltip-text-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.show-exec-tooltip-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.show-text-tooltip-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.ipc-identifier-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.max-text-length-horizontal-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.max-text-length-vertical-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.text-stream-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.parse-json-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.display-command-output-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.collapse-condition-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.refresh-interval-label",
+    "descriptionKey": null,
+    "widget": "WidgetNumberInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.custom-button.hide-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.lock-keys.show-caps-lock-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.lock-keys.show-num-lock-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.lock-keys.show-scroll-lock-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.lock-keys.hide-when-off-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.show-album-art-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.show-artist-first-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.show-visualizer-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.visualizer-type-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.show-progress-ring-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.media-mini.panel-section-label",
+    "descriptionKey": null,
+    "widget": "NLabel",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.notification-history.show-unread-badge-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.notification-history.unread-badge-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.notification-history.hide-widget-when-zero-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.notification-history.hide-widget-when-zero-unread-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.compact-mode-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.use-monospace-font-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.use-padding-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.cpu-cores-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.cpu-frequency-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.load-average-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.memory-percentage-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.network-traffic-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.storage-usage-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.storage-as-percentage-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.storage-available-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.system-monitor.disk-path-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.only-same-monitor-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.only-active-workspaces-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.show-pinned-apps-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.icon-scale-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.show-title-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.title-width-label",
+    "descriptionKey": null,
+    "widget": "WidgetNumberInput",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.taskbar.smart-width-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.tray.drawer-enabled-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.tray.chevron-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.tray.hide-passive-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "panels.bar.tray-blacklist-label",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.label-mode-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.character-count-label",
+    "descriptionKey": null,
+    "widget": "NSpinBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.pill-size-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.font-weight-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.hide-unoccupied-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.show-labels-only-when-occupied-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.follow-focused-screen-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.enable-scrollwheel-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.show-applications-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.show-applications-hover-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.show-badge-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.unfocused-icons-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.grouped-border-opacity-label",
+    "descriptionKey": null,
+    "widget": "NValueSlider",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.focused-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.occupied-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "bar.workspace.empty-color-label",
+    "descriptionKey": null,
+    "widget": "NColorChoice",
+    "tab": 10,
+    "tabLabel": "panels.dock.title",
+    "subTab": 3,
+    "subTabLabel": "settings.taskbar.plugins"
+  },
+  {
+    "labelKey": "common.height",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.clock-show-background-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.clock-rounded-corners-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.clock-style-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.clock-format-label",
+    "descriptionKey": null,
+    "widget": "NTextInput",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.media-player-show-album-art-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.media-player-show-buttons-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.system-stat-stat-type-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.system-stat-show-background-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.system-stat-rounded-corners-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.desktop-widgets.system-stat-layout-label",
+    "descriptionKey": null,
+    "widget": "NComboBox",
+    "tab": 7,
+    "tabLabel": "panels.desktop-widgets.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.control-center.shortcuts-custom-button-enable-on-state-logic-label",
+    "descriptionKey": null,
+    "widget": "NToggle",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": null
+  },
+  {
+    "labelKey": "panels.control-center.shortcuts-custom-button-state-checks-label",
+    "descriptionKey": null,
+    "widget": "NHeader",
+    "tab": 6,
+    "tabLabel": "panels.control-center.title",
+    "subTab": null
+  }
+]

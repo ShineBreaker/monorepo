@@ -1,0 +1,110 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Services.Media
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: 0
+  Layout.fillWidth: true
+
+  // Preferred player
+  NSettingsGroup {
+    Layout.fillWidth: true
+
+    NTextInput {
+      label: I18n.tr("panels.audio.media-primary-player-label")
+      placeholderText: I18n.tr("panels.audio.media-primary-player-placeholder")
+      text: Settings.data.audio.preferredPlayer
+      defaultValue: Settings.getDefaultValue("audio.preferredPlayer")
+      onTextChanged: {
+        Settings.data.audio.preferredPlayer = text;
+        MediaService.updateCurrentPlayer();
+      }
+    }
+  }
+
+  // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
+  NDccGap {
+    Layout.fillWidth: true
+  }
+  // Blacklist editor
+  ColumnLayout {
+    spacing: Style.marginS
+    Layout.fillWidth: true
+
+    NTextInputButton {
+      id: blacklistInput
+      label: I18n.tr("panels.audio.media-excluded-player-label")
+      placeholderText: I18n.tr("panels.audio.media-excluded-player-placeholder")
+      buttonIcon: "add"
+      Layout.fillWidth: true
+      onButtonClicked: {
+        const val = (blacklistInput.text || "").trim();
+        if (val !== "") {
+          const arr = (Settings.data.audio.mprisBlacklist || []);
+          if (!arr.find(x => String(x).toLowerCase() === val.toLowerCase())) {
+            Settings.data.audio.mprisBlacklist = [...arr, val];
+            blacklistInput.text = "";
+            MediaService.updateCurrentPlayer();
+          }
+        }
+      }
+    }
+
+    // Current blacklist entries
+    Flow {
+      Layout.fillWidth: true
+      Layout.leftMargin: Style.marginS
+      spacing: Style.marginS
+
+      Repeater {
+        model: Settings.data.audio.mprisBlacklist
+        delegate: Rectangle {
+          required property string modelData
+          property real pad: Style.marginS
+          color: Colors.overlay("field")
+          border.color: Colors.borderShell
+          border.width: Style.borderS
+
+          RowLayout {
+            id: chipRow
+            spacing: Style.marginXS
+            anchors.fill: parent
+            anchors.margins: pad
+
+            NText {
+              text: modelData
+              color: Colors.onShell
+              pointSize: Style.fontSizeS
+              Layout.alignment: Qt.AlignVCenter
+              Layout.leftMargin: Style.marginS
+            }
+
+            NIconButton {
+              icon: "close"
+              baseSize: Style.baseWidgetSize * 0.8
+              Layout.alignment: Qt.AlignVCenter
+              Layout.rightMargin: Style.marginXS
+              onClicked: {
+                const arr = (Settings.data.audio.mprisBlacklist || []);
+                const idx = arr.findIndex(x => String(x) === modelData);
+                if (idx >= 0) {
+                  arr.splice(idx, 1);
+                  Settings.data.audio.mprisBlacklist = arr;
+                  MediaService.updateCurrentPlayer();
+                }
+              }
+            }
+          }
+
+          implicitWidth: chipRow.implicitWidth + pad * 2
+          implicitHeight: Math.max(chipRow.implicitHeight + pad * 2, Style.baseWidgetSize * 0.8)
+          radius: Style.radiusPopup
+        }
+      }
+    }
+  }
+}

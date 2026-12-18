@@ -1,0 +1,65 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Services.UI
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: 0
+  Layout.fillWidth: true
+  visible: Settings.data.wallpaper.enabled
+
+  NToggle {
+    label: I18n.tr("panels.wallpaper.automation-scheduled-change-label")
+    checked: Settings.data.wallpaper.automationEnabled
+    onToggled: checked => Settings.data.wallpaper.automationEnabled = checked
+  }
+
+  // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
+  NDccGap {
+    Layout.fillWidth: true
+  }
+  NSettingsGroup {
+    visible: Settings.data.wallpaper.automationEnabled
+    Layout.fillWidth: true
+
+    NComboBox {
+
+      label: I18n.tr("panels.wallpaper.automation-change-mode-label")
+      Layout.fillWidth: true
+      model: [
+        {
+          "key": "random",
+          "name": I18n.tr("common.random")
+        },
+        {
+          "key": "alphabetical",
+          "name": I18n.tr("panels.wallpaper.automation-change-mode-alphabetical")
+        }
+      ]
+      currentKey: Settings.data.wallpaper.wallpaperChangeMode || "random"
+      onSelected: key => Settings.data.wallpaper.wallpaperChangeMode = key
+      defaultValue: Settings.getDefaultValue("wallpaper.wallpaperChangeMode")
+    }
+
+    NSpinBox {
+      label: I18n.tr("panels.wallpaper.automation-interval-label")
+      Layout.fillWidth: true
+      from: 1
+      to: 1440
+      stepSize: 1
+      suffix: "m"
+      value: Math.round(Settings.data.wallpaper.randomIntervalSec / 60)
+      defaultValue: Settings.getDefaultValue("wallpaper.randomIntervalSec") !== undefined ? Math.round(Settings.getDefaultValue("wallpaper.randomIntervalSec") / 60) : undefined
+      onValueChanged: {
+        let newSec = value * 60;
+        if (newSec !== Settings.data.wallpaper.randomIntervalSec) {
+          Settings.data.wallpaper.randomIntervalSec = newSec;
+          WallpaperService.restartRandomWallpaperTimer();
+        }
+      }
+    }
+  }
+}

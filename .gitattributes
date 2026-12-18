@@ -48,3 +48,9 @@ apps/agents/dsh-plugins/dsh-glance/assets/** -filter
 apps/android/*/app/src/** -filter
 apps/linux/guix-center/resources/** -filter
 games/osu/LZSync/resources/** -filter
+
+# nosD：主题图标、壁纸、字体、音效与文档站都是运行时资源或构建输入，整包留普通 git；
+# 只有 nosdshell 的 Assets/Screenshots 是文档截图（发版与 guix 包都会剔除它）。
+apps/linux/nosd/** -filter
+apps/linux/nosd/packages/nosdshell/Assets/Screenshots/*.png filter=lfs diff=lfs merge=lfs -text
+apps/linux/nosd/packages/nosdshell/Assets/Screenshots/*.jpg filter=lfs diff=lfs merge=lfs -text

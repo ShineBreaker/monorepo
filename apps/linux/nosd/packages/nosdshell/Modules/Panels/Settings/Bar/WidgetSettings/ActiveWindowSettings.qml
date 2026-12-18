@@ -1,0 +1,161 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: Style.marginM
+
+  // Properties to receive data from parent
+  property var screen: null
+  property var widgetData: null
+  property var widgetMetadata: null
+
+  signal settingsChanged(var settings)
+
+  WidgetSettingsHelper {
+    id: settingsHelper
+    widgetData: root.widgetData
+    widgetMetadata: root.widgetMetadata
+  }
+
+  // Local state
+  property bool valueShowIcon: settingsHelper.value("showIcon")
+  property bool valueShowText: settingsHelper.value("showText")
+  property string valueHideMode: settingsHelper.value("hideMode")
+  property string valueScrollingMode: settingsHelper.value("scrollingMode")
+  property int valueMaxWidth: settingsHelper.value("maxWidth")
+  property bool valueUseFixedWidth: settingsHelper.value("useFixedWidth")
+  property bool valueColorizeIcons: settingsHelper.value("colorizeIcons")
+  property string valueTextColor: settingsHelper.value("textColor")
+
+  function saveSettings() {
+    var settings = settingsHelper.save();
+    settings.scrollingMode = valueScrollingMode;
+    settingsChanged(settings);
+    return settings;
+  }
+
+  NComboBox {
+    Layout.fillWidth: true
+    label: I18n.tr("bar.taskbar.hide-mode-label")
+    model: [
+      {
+        "key": "visible",
+        "name": I18n.tr("hide-modes.visible")
+      },
+      {
+        "key": "hidden",
+        "name": I18n.tr("hide-modes.hidden")
+      },
+      {
+        "key": "transparent",
+        "name": I18n.tr("hide-modes.transparent")
+      }
+    ]
+    currentKey: root.valueHideMode
+    onSelected: key => {
+      settingsHelper.set("hideMode", key);
+      saveSettings();
+    }
+    defaultValue: widgetMetadata.hideMode
+  }
+
+  NColorChoice {
+    label: I18n.tr("common.select-color")
+    currentKey: valueTextColor
+    onSelected: key => {
+      settingsHelper.set("textColor", key);
+      saveSettings();
+    }
+    defaultValue: widgetMetadata.textColor
+  }
+
+  NToggle {
+    Layout.fillWidth: true
+    label: I18n.tr("bar.active-window.show-app-text-label")
+    checked: root.valueShowText
+    onToggled: checked => {
+      settingsHelper.set("showText", checked);
+      saveSettings();
+    }
+    defaultValue: widgetMetadata.showText
+  }
+
+  NToggle {
+    Layout.fillWidth: true
+    label: I18n.tr("bar.active-window.show-app-icon-label")
+    checked: root.valueShowIcon
+    onToggled: checked => {
+      settingsHelper.set("showIcon", checked);
+      saveSettings();
+    }
+    defaultValue: widgetMetadata.showIcon
+  }
+
+  NToggle {
+    Layout.fillWidth: true
+    label: I18n.tr("bar.tray.colorize-icons-label")
+    checked: root.valueColorizeIcons
+    onToggled: checked => {
+      settingsHelper.set("colorizeIcons", checked);
+      saveSettings();
+    }
+    visible: root.valueShowIcon
+    defaultValue: widgetMetadata.colorizeIcons
+  }
+
+  WidgetNumberInput {
+    id: widthInput
+    Layout.fillWidth: true
+    label: I18n.tr("bar.taskbar.max-width-label")
+    placeholderText: widgetMetadata.maxWidth
+    text: String(valueMaxWidth)
+    storedValue: valueMaxWidth
+    minimum: 1
+    maximum: 2000
+    onCommitted: value => {
+      settingsHelper.set("maxWidth", value);
+      saveSettings();
+    }
+    defaultValue: String(widgetMetadata.maxWidth)
+  }
+
+  NToggle {
+    Layout.fillWidth: true
+    label: I18n.tr("bar.media-mini.use-fixed-width-label")
+    checked: valueUseFixedWidth
+    onToggled: checked => {
+      settingsHelper.set("useFixedWidth", checked);
+      saveSettings();
+    }
+    defaultValue: widgetMetadata.useFixedWidth
+  }
+
+  NComboBox {
+    label: I18n.tr("bar.media-mini.scrolling-mode-label")
+    model: [
+      {
+        "key": "always",
+        "name": I18n.tr("options.scrolling-modes.always")
+      },
+      {
+        "key": "hover",
+        "name": I18n.tr("options.scrolling-modes.hover")
+      },
+      {
+        "key": "never",
+        "name": I18n.tr("options.scrolling-modes.never")
+      }
+    ]
+    currentKey: valueScrollingMode
+    defaultValue: widgetMetadata.scrollingMode
+    onSelected: key => {
+      valueScrollingMode = key;
+      saveSettings();
+    }
+    minimumWidth: Style.settingsPopupFieldWidth
+  }
+}

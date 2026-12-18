@@ -1,0 +1,154 @@
+{
+  "actions": {
+    "clear-history": "Tøm tidefar",
+    "connect-vpn": "Få samband med {name}",
+    "cycle-visualizer": "Skift framsyning",
+    "disable-bluetooth": "Slå av Blåtann",
+    "disable-dnd": "Slå av \"Ikkje skjepla\"",
+    "disable-wifi": "Slå av trådlaust net",
+    "disconnect-vpn": "Enda samband med {name}",
+    "dock-settings": "Festeinnstillingar",
+    "enable-bluetooth": "Slå på Blåtann",
+    "enable-dnd": "Slå på \"Ikkje skjepla\"",
+    "enable-wifi": "Slå på trådlaust net",
+    "launcher-settings": "Innstillingar for nøytendeveljar",
+    "lower-to-bottom": "Send til botnar",
+    "open-calendar": "Opna almanakka",
+    "open-display-settings": "Syn innstillingar",
+    "open-launcher": "Opna nøytendeveljar",
+    "open-settings": "Opna innstillingar",
+    "raise-to-top": "Send til toppen",
+    "random-wallpaper": "Slumpebilæte",
+    "run-custom-command": "Køyr sjølvgjort styrebod",
+    "show-active-only": "Syn berre verksam",
+    "show-all": "Syn alt",
+    "toggle-mute": "Ljodsløkkjing på/av",
+    "widget-settings": "Nøytelinnstillingar"
+  },
+  "authentication": {
+    "error": "Sanningsmistak",
+    "failed": "Sanningsmistak"
+  },
+  "bar": {
+    "active-window": {
+      "show-app-icon-label": "Syn nøytendefråmerke"
+    },
+    "audio-visualizer": {
+      "color-name-label": "Fyllelìt",
+      "hide-when-idle-label": "Løyn når ingen ting spelar av"
+    },
+    "battery": {
+      "device-default": "Fyrevald syningsambod",
+      "device-label": "Batteriambod",
+      "display-mode-graphic": "Upplysande batteriteikn",
+      "display-mode-graphic-clean": "Upplysande batteriteikn (ingen %)",
+      "display-mode-icon-always": "Fråmerke - syn % stødt",
+      "display-mode-icon-hover": "Fråmerke - syn ved sviv",
+      "display-mode-icon-only": "Einast teikn",
+      "hide-if-idle-label": "Løyn når uverksam",
+      "hide-if-not-detected-label": "Løyn når ikkje funne",
+      "show-power-profile-label": "Syn straumhåttstoli",
+      "show-performance-mode-label": "Syn brjotaren for Ytestoda frå nosDshell"
+    },
+    "brightness": {
+      "apply-all-label": "Gjev bladbrigde åt kvar skjerm"
+    },
+    "clock": {
+      "clock-display-label": "Klokkesyning",
+      "custom-font-label": "Skriftkynd",
+      "custom-font-placeholder": "Vel skriftkynd ...",
+      "custom-font-search-placeholder": "Leita i skriftkynder ...",
+      "horizontal-bar-label": "Vassbein rad",
+      "preview": "Vis fyreåt",
+      "tooltip-format-label": "Vitringssnid",
+      "use-custom-font-label": "Nytta onnor skriftkynd",
+      "vertical-bar-label": "Loddbein rad"
+    },
+    "control-center": {
+      "browse-file": "Leita etter fil",
+      "browse-library": "Leita i samning",
+      "select-custom-icon": "Kjos anna fråmerke",
+      "use-distro-logo-label": "Nytta avbrigdesfråmerke"
+    },
+    "custom-button": {
+      "collapse-condition-label": "Løyningsvilkor",
+      "default-tooltip": "Sjølvgjord knapp, stjorna i innstillingane",
+      "display-command-output-label": "Syn utskrift frå styrebod",
+      "general-tooltip-text-label": "Sjølvvald hjelpetekst",
+      "hide-mode-always-expanded": "Stødt vidka",
+      "hide-mode-expand-with-output": "Vidka ved utskrift",
+      "hide-mode-label": "Løyndarluna",
+      "hide-mode-max-transparent": "Vidka heilt men klår",
+      "ipc-identifier-label": "IPC-sermerke",
+      "left-click-label": "Vinstretrykk",
+      "left-click-update-text": "Før upp ny tekst ved vinstretrykk",
+      "max-text-length-horizontal-label": "Øvre grensa på tekstlengd (vassbein)",
+      "max-text-length-vertical-label": "Øvre grensa på tekstlengd (loddbein)",
+      "middle-click-label": "Midtrykk",
+      "middle-click-update-text": "Før upp ny tekst ved midtrykk",
+      "parse-json-label": "Tyd utfall som JSON",
+      "refresh-interval-label": "Nykveikjingsbil",
+      "right-click-label": "Høgretrykk",
+      "right-click-update-text": "Før upp ny tekst ved midtrykk",
+      "show-exec-tooltip-label": "Syn hjelpetekst med styrebod",
+      "show-icon-label": "Syn fråmerke",
+      "show-text-tooltip-label": "Syn kvikskrift hjelpeskrift",
+      "text-stream-label": "Strøym",
+      "wheel-down": "Bled nedetter",
+      "wheel-down-label": "Styrebod - nedetter",
+      "wheel-label": "Bladhjul",
+      "wheel-mode-separate-label": "Skilde hjulstyrebod",
+      "wheel-up": "Bled uppetter",
+      "wheel-up-label": "Styrebod - uppetter",
+      "wheel-update-text": "Før upp ny tekst med bledjing"
+    },
+    "lock-keys": {
+      "hide-when-off-label": "Løyn når av",
+      "show-caps-lock-label": "Storlås",
+      "show-num-lock-label": "Tallås",
+      "show-scroll-lock-label": "Bladlås"
+    },
+    "media-mini": {
+      "no-active-player": "Ingi verksame spelarar",
+      "panel-section-label": "Spelnøytelsfjøl",
+      "scrolling-mode-label": "Bladluna",
+      "show-album-art-label": "Syn platekunst",
+      "show-artist-first-label": "Syn spelmann fyrst",
+      "show-progress-ring-label": "Syn framgangsvisar",
+      "show-visualizer-label": "Syn framsyning",
+      "use-fixed-width-label": "Nytta fast breidd",
+      "visualizer-type-label": "Framsyningsslag"
+    },
+    "notification-history": {
+      "hide-widget-when-zero-label": "Løyn teikn når inkje varsel",
+      "hide-widget-when-zero-unread-label": "Løyn teikn når inkje ulesne varsel",
+      "show-unread-badge-label": "Syn \"ulesne\"-merke",
+      "unread-badge-color-label": "\"Ulesne\"-merkelit"
+    },
+    "section-editor": {
+      "placeholder": "Kjos ein nøytel å leggja til ...",
+      "search-placeholder": "Leita etter nøytel ..."
+    },
+    "system-monitor": {
+      "compact-mode-label": "Klemb nøytelen",
+      "cpu-frequency-label": "Syn midverksøkning",
+      "cpu-temperature-label": "Midverkhite",
+      "cpu-usage-label": "Midverkbruk"
+    }
+  },
+  "common": {
+    "brightness": "Ljosstyrke",
+    "select-color-description": "Lita med hamlitene for tyngd."
+  },
+  "options": {
+    "bar": {
+      "density-compact": "Klembd"
+    },
+    "launcher-density": {
+      "compact": "Klembd"
+    },
+    "notification-density": {
+      "compact": "Klembd"
+    }
+  }
+}

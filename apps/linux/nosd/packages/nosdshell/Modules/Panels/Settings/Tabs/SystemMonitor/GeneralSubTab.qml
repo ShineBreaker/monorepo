@@ -1,0 +1,107 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: 0
+  Layout.fillWidth: true
+
+  property var screen
+
+  // SettingsGroup 1: one DDE SettingsGroup -- rows stack with the
+  // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
+  NSettingsGroup {
+    Layout.fillWidth: true
+    NToggle {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.system-monitor.enable-dgpu-monitoring-label")
+      checked: Settings.data.systemMonitor.enableDgpuMonitoring
+      defaultValue: Settings.getDefaultValue("systemMonitor.enableDgpuMonitoring")
+      onToggled: checked => Settings.data.systemMonitor.enableDgpuMonitoring = checked
+    }
+
+    NToggle {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.system-monitor.use-custom-highlight-colors-label")
+      checked: Settings.data.systemMonitor.useCustomColors
+      defaultValue: Settings.getDefaultValue("systemMonitor.useCustomColors")
+      onToggled: checked => {
+        // If enabling custom colors and no custom color is saved, persist current theme colors
+        if (checked) {
+          if (!Settings.data.systemMonitor.warningColor || Settings.data.systemMonitor.warningColor === "") {
+            Settings.data.systemMonitor.warningColor = Colors.mTertiary.toString();
+          }
+          if (!Settings.data.systemMonitor.criticalColor || Settings.data.systemMonitor.criticalColor === "") {
+            Settings.data.systemMonitor.criticalColor = Colors.alert.toString();
+          }
+        }
+        Settings.data.systemMonitor.useCustomColors = checked;
+      }
+    }
+
+    // Two half-width pickers share one row card (they are the interactive part,
+    // so the row itself stays passive).
+    NDccRow {
+      Layout.fillWidth: true
+      interactive: false
+      spacing: Style.marginXL
+      visible: Settings.data.systemMonitor.useCustomColors
+
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.marginM
+
+        NText {
+          text: I18n.tr("panels.system-monitor.warning-color-label")
+          pointSize: Style.fontSizeM
+        }
+
+        NColorPicker {
+          screen: root.screen
+          Layout.fillWidth: true
+          Layout.preferredHeight: Style.baseWidgetSize
+          selectedColor: Settings.data.systemMonitor.warningColor || Colors.mTertiary
+          onColorSelected: color => Settings.data.systemMonitor.warningColor = color
+        }
+      }
+
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.marginM
+
+        NText {
+          text: I18n.tr("panels.system-monitor.critical-color-label")
+          pointSize: Style.fontSizeM
+        }
+
+        NColorPicker {
+          screen: root.screen
+          Layout.fillWidth: true
+          Layout.preferredHeight: Style.baseWidgetSize
+          selectedColor: Settings.data.systemMonitor.criticalColor || Colors.alert
+          onColorSelected: color => Settings.data.systemMonitor.criticalColor = color
+        }
+      }
+    }
+  }
+
+  // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
+  NDccGap {
+    Layout.fillWidth: true
+  }
+  // SettingsGroup 2: one DDE SettingsGroup -- rows stack with the
+  // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
+  NSettingsGroup {
+    Layout.fillWidth: true
+    NTextInput {
+      label: I18n.tr("panels.system-monitor.external-monitor-label")
+      placeholderText: I18n.tr("panels.system-monitor.external-monitor-placeholder")
+      text: Settings.data.systemMonitor.externalMonitor
+      defaultValue: Settings.getDefaultValue("systemMonitor.externalMonitor")
+      onTextChanged: Settings.data.systemMonitor.externalMonitor = text
+    }
+  }
+}

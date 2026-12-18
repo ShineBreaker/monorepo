@@ -1,0 +1,62 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: 0
+  Layout.fillWidth: true
+  visible: Settings.data.notifications.enabled
+
+  NSettingsGroup {
+    Layout.fillWidth: true
+
+    NToggle {
+      label: I18n.tr("panels.notifications.duration-respect-expire-label")
+      checked: Settings.data.notifications.respectExpireTimeout
+      onToggled: checked => Settings.data.notifications.respectExpireTimeout = checked
+      defaultValue: Settings.getDefaultValue("notifications.respectExpireTimeout")
+    }
+
+    NValueSlider {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.notifications.duration-low-urgency-label")
+      from: 1
+      to: 30
+      stepSize: 1
+      showReset: true
+      value: Settings.data.notifications.lowUrgencyDuration
+      onMoved: value => Settings.data.notifications.lowUrgencyDuration = value
+      text: Settings.data.notifications.lowUrgencyDuration + "s"
+      defaultValue: Settings.getDefaultValue("notifications.lowUrgencyDuration")
+    }
+
+    NValueSlider {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.notifications.duration-normal-urgency-label")
+      from: 1
+      to: 30
+      stepSize: 1
+      showReset: true
+      value: Settings.data.notifications.normalUrgencyDuration
+      onMoved: value => Settings.data.notifications.normalUrgencyDuration = value
+      text: Settings.data.notifications.normalUrgencyDuration + "s"
+      defaultValue: Settings.getDefaultValue("notifications.normalUrgencyDuration")
+    }
+
+    NValueSlider {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.notifications.duration-critical-urgency-label")
+      from: 1
+      to: 30
+      stepSize: 1
+      showReset: true
+      value: Settings.data.notifications.criticalUrgencyDuration
+      onMoved: value => Settings.data.notifications.criticalUrgencyDuration = value
+      text: Settings.data.notifications.criticalUrgencyDuration + "s"
+      defaultValue: Settings.getDefaultValue("notifications.criticalUrgencyDuration")
+    }
+  }
+}

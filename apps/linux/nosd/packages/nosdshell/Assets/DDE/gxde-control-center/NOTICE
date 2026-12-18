@@ -1,0 +1,24 @@
+DDE 15 素材 —— 来源：gxde-control-center
+=============================================
+
+来源仓库：https://github.com/GXDE-OS/gxde-control-center
+分支/版本：浅克隆的默认分支（GXDE-OS 对 deepin 15 的社区维护版）
+上游版权：Copyright (C) 2015 ~ 2018 Deepin Technology Co., Ltd.（src/frame/navigationbar.cpp 头部声明等）
+上游许可：GPL-3.0（见来源仓库根目录的 LICENSE）
+本仓库许可：GPL-3.0（见仓库根目录的 LICENSE）
+
+复制规则：原样复制，不修改文件名，便于溯源（DESIGN §1.9）。
+
+文件清单
+--------
+
+### `src/frame/themes/dark/icons/` —— 首页头部铃铛切换钮
+
+上游在 `src/frame/mainwidget.cpp:107-110` 用 `DImageButton` 按
+`notifications_toggle_{normal,hover,checked,checkedhover}.svg` 四态切换
+（press 态复用 checked 图），用于首页模块网格/通知页切换。
+SVG 均为 32×32（`viewBox="0 0 32 32"`），QML 侧用 `Image` 原大显示。
+
+| 仓库内路径 | 来源路径 | 用途 |
+|---|---|---|
+| `src/frame/themes/dark/icons/notifications_toggle_{normal,hover,checked,checkedhover}.svg` | 同左 | 控制中心头部铃铛切换钮 |

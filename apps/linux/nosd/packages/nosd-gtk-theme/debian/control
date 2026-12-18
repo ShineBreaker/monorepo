@@ -1,0 +1,18 @@
+Source: nosd-gtk-theme
+Section: gnome
+Priority: optional
+Maintainer: nosDshell Theme Maintainers <noreply@nosdshell.org>
+Standards-Version: 3.9.8
+Build-Depends: debhelper (>= 9),
+
+Package: nosd-gtk-theme
+Architecture: all
+Provides: nosd-app-themes
+Replaces: nosd-app-themes
+Conflicts: nosd-app-themes
+Depends: ${misc:Depends}
+Breaks: libgtk-3-0 ( <= 3.5.0 )
+Description: nosDshell GTK themes
+ nosDshell GTK+ 2/3/4 themes (nosd light and nosd-dark) for the
+ nosDshell desktop environment.  The Kvantum Qt theme is packaged
+ separately as nosd-kvantum-theme.

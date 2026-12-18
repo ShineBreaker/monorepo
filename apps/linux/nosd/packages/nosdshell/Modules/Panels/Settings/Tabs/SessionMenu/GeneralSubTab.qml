@@ -1,0 +1,45 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import qs.Commons
+import qs.Widgets
+
+ColumnLayout {
+  id: root
+  spacing: 0
+  Layout.fillWidth: true
+
+  NSettingsGroup {
+    Layout.fillWidth: true
+
+    NToggle {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.session-menu.show-keybinds-label")
+      checked: Settings.data.sessionMenu.showKeybinds
+      onToggled: checked => Settings.data.sessionMenu.showKeybinds = checked
+      defaultValue: Settings.getDefaultValue("sessionMenu.showKeybinds")
+    }
+
+    NToggle {
+      Layout.fillWidth: true
+      label: I18n.tr("panels.session-menu.enable-countdown-label")
+      checked: Settings.data.sessionMenu.enableCountdown
+      onToggled: checked => Settings.data.sessionMenu.enableCountdown = checked
+      defaultValue: Settings.getDefaultValue("sessionMenu.enableCountdown")
+    }
+
+    NValueSlider {
+      visible: Settings.data.sessionMenu.enableCountdown
+      Layout.fillWidth: true
+      label: I18n.tr("panels.session-menu.countdown-duration-label")
+      from: 1000
+      to: 30000
+      stepSize: 1000
+      showReset: true
+      value: Settings.data.sessionMenu.countdownDuration
+      onMoved: value => Settings.data.sessionMenu.countdownDuration = value
+      text: Math.round(Settings.data.sessionMenu.countdownDuration / 1000) + "s"
+      defaultValue: Settings.getDefaultValue("sessionMenu.countdownDuration")
+    }
+  }
+}

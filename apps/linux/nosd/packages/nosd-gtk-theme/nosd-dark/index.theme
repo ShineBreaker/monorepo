@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=nosd-dark
+Comment=nosDshell GTK theme (dark)
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=nosd-dark
+MetacityTheme=nosd-dark
+IconTheme=deepin
+CursorTheme=DMZ-Black
+ButtonLayout=menu:minimize,maximize,close

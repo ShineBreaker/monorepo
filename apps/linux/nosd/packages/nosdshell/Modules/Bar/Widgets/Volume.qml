@@ -1,0 +1,205 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Pipewire
+import qs.Commons
+import qs.Modules.Bar.Extras
+import qs.Modules.Panels.Settings
+import qs.Services.Media
+import qs.Services.UI
+import qs.Widgets
+
+Item {
+  id: root
+
+  property ShellScreen screen
+
+  // Widget properties passed from Bar.qml for per-instance settings
+  property string widgetId: ""
+  property string section: ""
+  property int sectionWidgetIndex: -1
+  property int sectionWidgetsCount: 0
+
+  property var widgetMetadata: BarWidgetRegistry.widgetMetadata[widgetId] ?? {}
+  // Explicit screenName property ensures reactive binding when screen changes
+  readonly property string screenName: screen ? screen.name : ""
+  property var widgetSettings: Settings.getWidgetSettings(screenName, section, sectionWidgetIndex)
+
+  readonly property string barPosition: Settings.getBarPositionForScreen(screenName)
+  readonly property bool isBarVertical: barPosition === "left" || barPosition === "right"
+  readonly property bool efficientMode: Settings.data.dock.mode === "efficient"
+  // "fashion" = DDE fashion dock presentation (square item, icon at 0.8)
+  property string dockPresentation: ""
+  readonly property bool fashionMode: dockPresentation === "fashion"
+  readonly property string displayMode: (widgetSettings.displayMode !== undefined) ? widgetSettings.displayMode : widgetMetadata.displayMode
+  readonly property string middleClickCommand: (widgetSettings.middleClickCommand !== undefined) ? widgetSettings.middleClickCommand : widgetMetadata.middleClickCommand
+  readonly property string iconColorKey: widgetSettings.iconColor !== undefined ? widgetSettings.iconColor : widgetMetadata.iconColor
+  readonly property string textColorKey: widgetSettings.textColor !== undefined ? widgetSettings.textColor : widgetMetadata.textColor
+  readonly property bool reverseScroll: Settings.data.general.reverseScroll
+
+  // Used to avoid opening the pill on Quickshell startup
+  property bool firstVolumeReceived: false
+  property int wheelAccumulator: 0
+
+  implicitWidth: pill.width
+  implicitHeight: pill.height
+
+  // Connection used to open the pill when volume changes
+  Connections {
+    target: AudioService
+    function onVolumeChanged() {
+      // Logger.i("Bar:Volume", "onVolumeChanged")
+      if (!firstVolumeReceived) {
+        // Ignore the first volume change
+        firstVolumeReceived = true;
+      } else {
+        // Hide any tooltip while the pill is visible / being updated
+        TooltipService.hide();
+        pill.show();
+        externalHideTimer.restart();
+      }
+    }
+
+    function onMutedChanged() {
+      if (!firstVolumeReceived) {
+        firstVolumeReceived = true;
+      } else {
+        TooltipService.hide();
+        pill.show();
+        externalHideTimer.restart();
+      }
+    }
+
+    function onVolumeAtMaximum() {
+      if (!firstVolumeReceived) {
+        firstVolumeReceived = true;
+      } else {
+        // Hide any tooltip while the pill is visible / being updated
+        TooltipService.hide();
+        pill.show();
+        externalHideTimer.restart();
+      }
+    }
+
+    function onVolumeAtMinimum() {
+      if (!firstVolumeReceived) {
+        firstVolumeReceived = true;
+      } else {
+        // Hide any tooltip while the pill is visible / being updated
+        TooltipService.hide();
+        pill.show();
+        externalHideTimer.restart();
+      }
+    }
+  }
+
+  Timer {
+    id: externalHideTimer
+    running: false
+    interval: 1500
+    onTriggered: {
+      pill.hide();
+    }
+  }
+
+  BarWidgetSettingsMenu {
+    id: contextMenu
+
+    widget: root
+
+    extraModel: [
+      {
+        "label": I18n.tr("actions.toggle-mute"),
+        "action": "toggle-mute",
+        "icon": AudioService.muted ? "volume-off" : "volume"
+      },
+      {
+        "label": I18n.tr("actions.run-custom-command"),
+        "action": "custom-command",
+        "icon": "adjustments"
+      }
+    ]
+
+    onExtraActionTriggered: (action, item) => {
+                              if (action === "toggle-mute") {
+                                AudioService.setOutputMuted(!AudioService.muted);
+                              } else if (action === "custom-command") {
+                                Quickshell.execDetached(["sh", "-c", middleClickCommand]);
+                              }
+                            }
+  }
+
+  BarPill {
+    id: pill
+
+    screen: root.screen
+    oppositeDirection: BarService.getPillDirection(root)
+    customIconColor: Colors.resolveColorKeyOptional(root.iconColorKey)
+    customTextColor: Colors.resolveColorKeyOptional(root.textColorKey)
+    icon: AudioService.getOutputIcon()
+    dockPresentation: root.dockPresentation
+    iconSource: {
+      var resolve = ThemeIcons.symbolicOnly;
+      if (!root.efficientMode && !root.fashionMode)
+        return "";
+      switch (AudioService.getOutputIcon()) {
+      case "volume-off":
+        return resolve("audio-volume-muted");
+      case "volume-2":
+        return resolve("audio-volume-medium");
+      default:
+        return resolve("audio-volume-high");
+      }
+    }
+    autoHide: false // Important to be false so we can hover as long as we want
+    text: {
+      const maxVolume = Settings.data.audio.volumeOverdrive ? 1.5 : 1.0;
+      const displayVolume = Math.min(maxVolume, AudioService.volume);
+      return Math.round(displayVolume * 100);
+    }
+    suffix: "%"
+    forceOpen: displayMode === "alwaysShow"
+    forceClose: displayMode === "alwaysHide"
+    tooltipText: {
+      if (PanelService.getPanel("audioPanel", screen)?.isPanelOpen) {
+        return "";
+      } else {
+        const nick = AudioService.sink?.nickname ?? "";
+        const volumeText = I18n.tr("tooltips.volume-at", {
+                                     "volume": (() => {
+                                                  const maxVolume = Settings.data.audio.volumeOverdrive ? 1.5 : 1.0;
+                                                  const displayVolume = Math.min(maxVolume, AudioService.volume);
+                                                  return Math.round(displayVolume * 100);
+                                                })()
+                                   });
+        return nick ? volumeText + "\n" + nick : volumeText;
+      }
+    }
+
+    onWheel: function (delta) {
+      // Hide tooltip as soon as the user starts scrolling to adjust volume
+      TooltipService.hide();
+
+      if (root.reverseScroll)
+        delta *= -1;
+
+      wheelAccumulator += delta;
+      if (wheelAccumulator >= 120) {
+        wheelAccumulator = 0;
+        AudioService.increaseVolume();
+      } else if (wheelAccumulator <= -120) {
+        wheelAccumulator = 0;
+        AudioService.decreaseVolume();
+      }
+    }
+    onClicked: {
+      PanelService.getPanel("audioPanel", screen)?.toggle(this);
+    }
+    onRightClicked: {
+      PanelService.showContextMenu(contextMenu, pill, screen);
+    }
+    onMiddleClicked: {
+      Quickshell.execDetached(["sh", "-c", middleClickCommand]);
+    }
+  }
+}

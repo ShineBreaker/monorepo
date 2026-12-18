@@ -1,0 +1,63 @@
+{
+  "bar": {
+    "tooltip-empty": "No USB drives",
+    "tooltip-count": "%1 drive(s) mounted"
+  },
+  "panel": {
+    "title": "USB Manager",
+    "mounted": "mounted",
+    "refresh": "Refresh",
+    "empty": "No USB drives detected",
+    "empty-hint": "Plug in a USB drive or external disk to manage it here",
+    "unmount-all": "Unmount all",
+    "eject-all": "Eject all"
+  },
+  "device": {
+    "mounted": "Mounted",
+    "loading": "Reading...",
+    "used": "{size} used",
+    "free": "{size} free",
+    "action-open": "Open",
+    "action-mount": "Mount",
+    "action-unmount": "Unmount",
+    "action-eject": "Safely eject",
+    "action-copy-path": "Copy mount path"
+  },
+  "context": {
+    "open": "Open USB Manager",
+    "refresh": "Refresh drives",
+    "unmount-all": "Unmount all",
+    "eject-all": "Safely eject all",
+    "settings": "Plugin settings"
+  },
+  "notifications": {
+    "mounted": "Mounted",
+    "unmounted": "Unmounted",
+    "ejected": "Safely ejected",
+    "mount-failed": "Mount failed",
+    "unmount-failed": "Unmount failed",
+    "eject-failed": "Eject failed",
+    "unmount-all": "Unmounted all drives",
+    "eject-all": "Safely ejected all drives",
+    "path-copied": "Mount path copied"
+  },
+  "settings": {
+    "section-bar": "Taskbar icon",
+    "hide-when-empty": "Hide when empty",
+    "hide-when-empty-desc": "Hide the taskbar icon when no USB drives are connected.",
+    "show-badge": "Mounted count badge",
+    "show-badge-desc": "Show the number of mounted drives on the taskbar icon.",
+    "icon-color": "Icon color",
+    "icon-color-desc": "Custom icon tint. Choose None for the default color.",
+    "section-behavior": "Behavior",
+    "auto-mount": "Auto-mount",
+    "auto-mount-desc": "Mount USB partitions automatically when plugged in.",
+    "notifications": "Notifications",
+    "notifications-desc": "Show a toast when drives are mounted, unmounted, or ejected.",
+    "section-browser": "File manager",
+    "file-browser": "File manager",
+    "file-browser-desc": "Command used to open mounted drives (e.g. xdg-open, dolphin, thunar, nautilus, yazi).",
+    "terminal": "Terminal emulator",
+    "terminal-desc": "Terminal used when the file manager runs in a terminal (yazi, ranger, etc.)."
+  }
+}
