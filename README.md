@@ -20,6 +20,7 @@
     just projects     # 查看项目矩阵
     just check        # 文档、路径与共享元数据检查
     just <project>-ci # 运行单个项目门禁
+    just all-ci       # 按序运行全项目门禁
 
 各项目的完整命令、运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
 
