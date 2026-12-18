@@ -39,7 +39,7 @@ Subagent processes take no part in any of this. A process carrying `PI_BLOCKED_A
 
 ## Deploy
 
-agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://github.com/ShineBreaker/agenote). The standalone repo and the Guix-configs submodule flow are gone (see docs/adr/0005 in the monorepo).
+agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote). The standalone repo and the Guix-configs submodule flow are gone (see docs/adr/0005 in the monorepo).
 
 Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See the monorepo root AGENTS.md §7 for the mechanism.
 
@@ -51,8 +51,8 @@ For development, clone the monorepo — omp loads the TypeScript source at `pack
 
 - [Usage guide](docs/usage.md): hooks and commands, injection mechanism, switches, deployment, dependencies
 - [中文 README](README.zh.md)
-- [agenote main repo](https://github.com/ShineBreaker/agenote)
-- [agenote-skills](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-skills): source of truth for the signal list and the write flow
+- [agenote main repo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
+- [agenote-skills](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-skills): source of truth for the signal list and the write flow
 
 ## License
 

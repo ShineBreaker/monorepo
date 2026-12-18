@@ -39,7 +39,7 @@ omp 里每个会话都从空白开始。agent 不知道你上周在哪个依赖�
 
 ## 部署
 
-agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/agenote) 的 `packages/agenote-pi`，独立仓与 Guix-configs submodule 流程均已废除（见 monorepo 的 docs/adr/0005）。
+agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) 的 `packages/agenote-pi`，独立仓与 Guix-configs submodule 流程均已废除（见 monorepo 的 docs/adr/0005）。
 
 日常部署由 Guix-configs dotfiles 托管：`agenote.lock` 钉住发布 tag （`agenote-pi-v<版本>`），`sync-agenote.sh` 拉取对应 GitHub Release 的 tar.gz、校验 sha256 后把扩展软链进 omp 扩展目录。机制详见 monorepo 根 AGENTS.md §7。
 
@@ -51,8 +51,8 @@ agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/agenote) �
 
 - [使用文档](docs/usage.md)：钩子与命令清单、注入机制、开关、部署、依赖
 - [English README](README.md)
-- [agenote 主仓库](https://github.com/ShineBreaker/agenote)
-- [agenote-skills](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-skills)：信号清单与写入流程的真相源
+- [agenote 主仓库](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
+- [agenote-skills](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-skills)：信号清单与写入流程的真相源
 
 ## 许可证
 

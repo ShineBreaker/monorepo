@@ -40,7 +40,7 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
    - `versionCode` —— 加一（`1005` → `1006`）。
    - 同步 `README.md` 与 `README.zh-CN.md` 里的"最新版本"行。
 2. **提交**：沿用仓库的 conventional commit 风格
-   （`feat(ui):`、`fix(lint):`、`build(signing):`……）推到 `master`。
+   （`feat(ui):`、`fix(lint):`、`build(signing):`……）推到 `main`。
 3. **构建与验证**：本 fork 上 push / release 事件不会触发 workflow
    （GitHub 对 fork 仓库默认禁用，需在 Actions 页面手动启用）。手动触发构建：
 
@@ -54,8 +54,8 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
    然后为该 tag 手动触发 release 构建：
 
    ```sh
-   gh release create v<ver> --target master --title v<ver> --notes-file -  # 说明走 stdin
-   gh workflow run termux-float-modern-release.yml --ref main -f tag=<ver>
+   gh release create termux-float-modern-v<ver> --target main --title termux-float-modern-v<ver> --notes-file -  # 说明走 stdin
+   gh workflow run termux-float-modern-release.yml --ref main -f tag=termux-float-modern-v<ver>
    ```
 
    `termux-float-modern-release.yml` 构建两个 APK 并连同 `checksums-sha256.txt`

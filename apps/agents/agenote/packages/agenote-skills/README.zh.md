@@ -31,7 +31,7 @@ agenote-skills 把这套协议从宿主配置里抽出来，放进 agenote monor
 
 - [使用文档](docs/usage.md)：skill 规范、职责对照、部署、依赖
 - [English README](README.md)
-- [agenote 主仓库](https://github.com/ShineBreaker/agenote)
+- [agenote 主仓库](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 
 ## 许可证
 

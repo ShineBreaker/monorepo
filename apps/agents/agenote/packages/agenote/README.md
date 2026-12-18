@@ -70,7 +70,7 @@ The knowledge base itself is a set of org files, and a Python CLI handles cards,
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/ShineBreaker/agenote.git
+uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 
 agenote init                    # set up the knowledge base, default ~/Documents/Org
 
@@ -87,17 +87,17 @@ The full command set, configuration, and architecture are in the [usage guide](d
 
 ## Ecosystem
 
-- [agenote-skills](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-skills): three agent skills (base, curator, review)
-- [agenote-pi](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-pi): the oh-my-pi integration extension
+- [agenote-skills](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-skills): three agent skills (base, curator, review)
+- [agenote-pi](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-pi): the oh-my-pi integration extension
 - [injectors/](injectors/README.md): memory injectors for the six hosts
-- [agenote-el](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-el): the Emacs integration package
+- [agenote-el](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-el): the Emacs integration package
 
 ## Read more
 
 - [Usage guide](docs/usage.md): installation, command reference, configuration, architecture, development
 - [中文 README](README.zh.md)
-- [Contributing](https://github.com/ShineBreaker/agenote/blob/main/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](docs/adr/)
-- [Glossary](https://github.com/ShineBreaker/agenote/blob/main/CONTEXT.md): what cards, memory entries, and reconcile actually mean
+- [Contributing](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](docs/adr/)
+- [Glossary](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTEXT.md): what cards, memory entries, and reconcile actually mean
 
 ## License
 

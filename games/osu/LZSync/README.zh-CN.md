@@ -6,9 +6,9 @@
 
 **一台设备，五个 osu! 客户端，共用同一套曲库与配置。**
 
-[![Release](https://img.shields.io/github/v/release/ShineBreaker/LZSync?label=Release&color=7C6CF0)](https://github.com/ShineBreaker/LZSync/releases)
+[![Release](https://img.shields.io/github/v/release/ShineBreaker/LZSync?label=Release&color=7C6CF0)](https://github.com/ShineBreaker/monorepo/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/ShineBreaker/monorepo/lzsync-release.yml?label=Build)](https://github.com/ShineBreaker/monorepo/actions/workflows/lzsync-release.yml)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2E3540)](https://github.com/ShineBreaker/LZSync/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2E3540)](https://github.com/ShineBreaker/monorepo/releases)
 [![Go](https://img.shields.io/github/go-mod/go-version/ShineBreaker/LZSync?color=00ADD8)](./go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3DDC97.svg)](./LICENSE)
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/lzsync)
@@ -66,7 +66,7 @@ LZSync 支持四个 osu!lazer fork——官方 **osu!lazer**、**DeltaLazer**、
 
 ## 下载安装
 
-前往 [GitHub Releases](https://github.com/ShineBreaker/LZSync/releases) 页面获取对应平台的预编译安装包：
+前往 [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases) 页面获取对应平台的预编译安装包：
 
 | 平台 | 安装包类型 | 说明 |
 |---|---|---|

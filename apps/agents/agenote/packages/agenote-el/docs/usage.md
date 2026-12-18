@@ -17,7 +17,7 @@
 
 | 依赖                                                         | 说明                                                                               |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| **[agenote](https://github.com/ShineBreaker/agenote) CLI**   | 必须先装：`uv tool install git+https://github.com/ShineBreaker/agenote.git`        |
+| **[agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) CLI**   | 必须先装：`uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote`        |
 | **Emacs 29.1 及以上**                                        | `Package-Requires: ((emacs "29.1"))`，见 `agenote.el` 文件头                       |
 
 无第三方 elisp 依赖，只用 Emacs 内置的 `cl-lib`、`json`、`org` 和 `tabulated-list`。

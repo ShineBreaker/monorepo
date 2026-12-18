@@ -54,7 +54,7 @@ skills 随 agenote monorepo 以 `agenote-skills-v<版本>` tag 发布 GitHub Rel
 
 ## 依赖
 
-**[agenote](https://github.com/ShineBreaker/agenote) CLI**。所有卡片与记忆操作都通过 PATH 中的 `agenote` 命令执行，规范本身不实现存储。使用前先装好 CLI。
+**[agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) CLI**。所有卡片与记忆操作都通过 PATH 中的 `agenote` 命令执行，规范本身不实现存储。使用前先装好 CLI。
 
 ## 改源生效路径
 

@@ -1,6 +1,6 @@
 # agenote-el: the Emacs front end for agenote
 
-agenote-el wires the knowledge base operations of the [agenote](https://github.com/ShineBreaker/agenote) CLI into Emacs, so you can capture, search, review and curate experience cards from a buffer. You and the AI read the same org files.
+agenote-el wires the knowledge base operations of the [agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) CLI into Emacs, so you can capture, search, review and curate experience cards from a buffer. You and the AI read the same org files.
 
 ## What problem it solves
 
@@ -40,7 +40,7 @@ Needs Emacs 29.1 or later, with no third-party elisp dependencies. For installat
 
 - [Usage guide](docs/usage.md)
 - [中文 README](README.zh.md)
-- [agenote main repo](https://github.com/ShineBreaker/agenote)
+- [agenote main repo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 
 ## License
 

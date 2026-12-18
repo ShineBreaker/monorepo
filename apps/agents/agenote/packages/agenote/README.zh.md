@@ -70,7 +70,7 @@ zcode、Claude Code、Codex、oh-my-pi、opencode、Hermes 各有一个插件或
 ## 快速上手
 
 ```bash
-uv tool install git+https://github.com/ShineBreaker/agenote.git
+uv tool install git+https://github.com/ShineBreaker/monorepo.git#subdirectory=apps/agents/agenote/packages/agenote
 
 agenote init                    # 初始化知识库，默认 ~/Documents/Org
 
@@ -87,17 +87,17 @@ agenote add --title "并发写入测试" --category testing --tech Python
 
 ## 生态组成
 
-- [agenote-skills](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-skills)：三个 agent skill（base、curator、review）
-- [agenote-pi](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-pi)：oh-my-pi 集成扩展
+- [agenote-skills](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-skills)：三个 agent skill（base、curator、review）
+- [agenote-pi](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-pi)：oh-my-pi 集成扩展
 - [injectors/](injectors/README.md)：六宿主记忆注入器
-- [agenote-el](https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-el)：Emacs 集成插件
+- [agenote-el](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-el)：Emacs 集成插件
 
 ## 深入阅读
 
 - [使用文档](docs/usage.md)：安装、命令参考、配置、架构、开发
 - [English README](README.md)
-- [贡献指南](https://github.com/ShineBreaker/agenote/blob/main/CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [架构决策](docs/adr/)
-- [术语表](https://github.com/ShineBreaker/agenote/blob/main/CONTEXT.md)：卡片、记忆条目、reconcile 这些词的确切含义
+- [贡献指南](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [架构决策](docs/adr/)
+- [术语表](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTEXT.md)：卡片、记忆条目、reconcile 这些词的确切含义
 
 ## 许可证
 

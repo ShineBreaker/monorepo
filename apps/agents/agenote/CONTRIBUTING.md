@@ -7,8 +7,8 @@
 ## 开发环境
 
 ```bash
-git clone https://github.com/ShineBreaker/agenote.git
-cd agenote/packages/agenote   # Python CLI 是唯一需要装依赖的包
+git clone https://github.com/ShineBreaker/monorepo.git
+cd monorepo/apps/agents/agenote/packages/agenote   # Python CLI 是唯一需要装依赖的包
 uv sync --extra test          # 安装依赖 + 测试工具
 uv run pytest -q              # 运行测试（提交前必须全绿）
 uv tool install --editable .  # 本地体验 CLI（改源即生效，在本目录执行）

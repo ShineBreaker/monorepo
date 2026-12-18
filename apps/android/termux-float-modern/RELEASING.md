@@ -43,7 +43,7 @@ is the distribution build for anything else.
    - `versionCode` — bump by one (`1005` → `1006`).
    - Update the "Latest version" line in `README.md` and `README.zh-CN.md`.
 2. **Commit** with the repo's conventional-commit style
-   (`feat(ui):`, `fix(lint):`, `build(signing):`, …) and push to `master`.
+   (`feat(ui):`, `fix(lint):`, `build(signing):`, …) and push to `main`.
 3. **Build and verify**: on this fork, push and release events do not start the
    workflows — GitHub disables them for forked repositories until they are enabled
    on the Actions page. Dispatch the build manually instead:
@@ -58,8 +58,8 @@ is the distribution build for anything else.
    then dispatch the release build for that tag:
 
    ```sh
-   gh release create v<ver> --target master --title v<ver> --notes-file -  # notes on stdin
-   gh workflow run termux-float-modern-release.yml --ref main -f tag=<ver>
+   gh release create termux-float-modern-v<ver> --target main --title termux-float-modern-v<ver> --notes-file -  # notes on stdin
+   gh workflow run termux-float-modern-release.yml --ref main -f tag=termux-float-modern-v<ver>
    ```
 
    `termux-float-modern-release.yml` builds both APKs and attaches them plus

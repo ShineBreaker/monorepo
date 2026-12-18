@@ -31,7 +31,7 @@ Full responsibility table lives in the [usage guide](docs/usage.md).
 
 - [Usage guide](docs/usage.md): skill spec, responsibility table, deployment, dependencies
 - [中文 README](README.zh.md)
-- [agenote main repo](https://github.com/ShineBreaker/agenote)
+- [agenote main repo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 
 ## License
 

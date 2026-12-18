@@ -1,6 +1,6 @@
 # agenote-el：agenote 的 Emacs 前端
 
-agenote-el 把 [agenote](https://github.com/ShineBreaker/agenote) CLI 的知识库操作接进 Emacs，让你在 buffer 里捕获、检索、审阅和整理经验卡片，人和 AI 读的是同一批 org 文件。
+agenote-el 把 [agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) CLI 的知识库操作接进 Emacs，让你在 buffer 里捕获、检索、审阅和整理经验卡片，人和 AI 读的是同一批 org 文件。
 
 ## 它解决什么问题
 
@@ -40,7 +40,7 @@ agenote-el 把终端命令变成 Emacs 交互命令。卡片就是普通的 org 
 
 - [使用文档](docs/usage.md)
 - [English README](README.md)
-- [agenote 主仓库](https://github.com/ShineBreaker/agenote)
+- [agenote 主仓库](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 
 ## 许可证
 

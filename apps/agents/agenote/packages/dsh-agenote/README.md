@@ -1,6 +1,6 @@
 # dsh-agenote
 
-DeepSeek Harness（DSH）的 [agenote](https://github.com/ShineBreaker/agenote) 集成插件。
+DeepSeek Harness（DSH）的 [agenote](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) 集成插件。
 
 把 agenote 知识库接进 DSH 会话：**记忆简报与每轮召回注入**、**system prompt 注入健康度摘要**、**任务完成时提示 agent 做经验留痕**、**宿主侧写入工具**，外加三个斜杠命令快捷入口。
 

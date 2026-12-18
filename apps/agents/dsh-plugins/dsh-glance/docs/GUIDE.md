@@ -11,7 +11,7 @@ Prerequisites for running the app:
 
 ### Release packages (Linux x86_64)
 
-Download the artifacts from [GitHub Releases](https://github.com/ShineBreaker/dsh-glance/releases) and verify `sha256sum -c SHA256SUMS` first. See [Release & Versioning](RELEASE.md) for the supported systems and artifact details.
+Download the artifacts from [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases) and verify `sha256sum -c SHA256SUMS` first. See [Release & Versioning](RELEASE.md) for the supported systems and artifact details.
 
 ```sh
 sudo apt install ./dsh-glance_<version>_amd64.deb          # Ubuntu 26.04+

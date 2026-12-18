@@ -159,7 +159,7 @@ export default function init(pi: ExtensionAPI): void {
 
 ### 从源码开发
 
-clone [agenote monorepo](https://github.com/ShineBreaker/agenote)，扩展源码在 `packages/agenote-pi/extensions/index.ts`。生效方式见文末「改源生效路径」。
+clone [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)，扩展源码在 `packages/agenote-pi/extensions/index.ts`。生效方式见文末「改源生效路径」。
 
 ## 依赖
 
