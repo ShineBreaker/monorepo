@@ -10,7 +10,8 @@
 #                  → NSIS Setup.exe（mygo 自带下载）+ 便携 zip
 #   macos          macos-latest：realm-core(universal) → 门禁（vet + 全量
 #                  测试）→ go tool mygo build darwin/universal → ad-hoc 签名 .app + .dmg
-#   release        汇总三端产物，CHANGELOG.md 摘该版本节为 notes，gh release
+#   release        汇总三端产物，CHANGELOG.md 摘该版本节为 notes，切出源码包
+#                  （固定版本的 Guix 包从它取源），gh release
 #
 # realm-core 版本钉死 20.1.1（design.md §1.1 S5a），构建产物经
 # actions/cache 跨 run 复用——仅首次/版本升档时真编译（约 15-30 min）。
@@ -180,7 +181,7 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      # 产物汇总在仓库根的 dist/，这两步都以仓库根为基准
+      # 产物汇总在仓库根的 dist/，这三步都以仓库根为基准
       - name: 从 CHANGELOG.md 摘取本版本发布说明
         working-directory: ${{ github.workspace }}
         run: |
@@ -198,6 +199,9 @@ jobs:
             exit 1
           fi
           cat release-notes.md
+      - name: 切出源码包（固定版本的 Guix 包从这里取源）
+        working-directory: ${{ github.workspace }}
+        run: .github/scripts/source-archive.sh "${{ github.ref_name }}" apps/games/LZSync
       - name: 创建 GitHub Release
         working-directory: ${{ github.workspace }}
         run: |
@@ -205,4 +209,4 @@ jobs:
             --title "LZSync v${{ needs.version-check.outputs.version }}" \
             --notes-file release-notes.md \
             --latest=false \
-            dist/*
+            dist/* dist-src/*
