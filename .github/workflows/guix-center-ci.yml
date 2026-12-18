@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/linux/guix-center/go.mod
+          # 根目录没有 go.mod，不指定的话模块缓存会被跳过
+          cache-dependency-path: apps/linux/guix-center/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet

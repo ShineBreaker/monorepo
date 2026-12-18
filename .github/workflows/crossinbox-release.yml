@@ -15,10 +15,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      # 仓库级 secret 在 monorepo 里全局唯一，名字带项目名以免与 dakala 的撞车
+      KEYSTORE_BASE64: ${{ secrets.CROSSINBOX_KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.CROSSINBOX_STORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.CROSSINBOX_KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.CROSSINBOX_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
 
@@ -83,6 +84,7 @@ jobs:
           fi
           cp "$APK" "crossinbox-${GITHUB_REF_NAME#crossinbox-v}.apk"
           gh release create "$GITHUB_REF_NAME" \
-            --title "${GITHUB_REF_NAME#crossinbox-}" \
+            --title "crossinbox ${GITHUB_REF_NAME#crossinbox-v}" \
             --notes-file release-notes.md \
+            --latest=false \
             "crossinbox-${GITHUB_REF_NAME#crossinbox-v}.apk"

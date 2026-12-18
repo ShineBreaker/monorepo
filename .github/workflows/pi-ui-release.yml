@@ -80,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "${TAG#pi-ui-}" --notes-file notes.md --latest
+            gh release edit "$TAG" --title "pi-ui ${TAG#pi-ui-}" --notes-file notes.md --latest=false
           else
-            gh release create "$TAG" --title "${TAG#pi-ui-}" --notes-file notes.md --latest --verify-tag
+            gh release create "$TAG" --title "pi-ui ${TAG#pi-ui-}" --notes-file notes.md --latest=false --verify-tag
           fi

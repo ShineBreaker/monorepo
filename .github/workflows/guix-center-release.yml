@@ -1,7 +1,7 @@
 name: guix-center Release
 
 # 推送 guix-center-v* tag 时构建 Linux 安装包并直接发布 Release。
-# Guix 包（guix.scm）仍是主分发渠道，见 docs/PACKAGING.md。
+# Guix 包（定义在仓库根 modules/monorepo/packages/guix-center.scm）仍是主分发渠道。
 on:
   push:
     tags: ["guix-center-v*"]
@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/linux/guix-center/go.mod
+          # 根目录没有 go.mod，不指定的话模块缓存会被跳过
+          cache-dependency-path: apps/linux/guix-center/go.sum
 
       - name: tag 与 mygo.json 的 version 一致
         run: |
@@ -78,9 +80,10 @@ jobs:
       - name: 创建 Release 并上传产物
         env:
           NOTES: |
-            Guix System 上的推荐安装方式是 Guix 包，见 `docs/PACKAGING.md`：
+            Guix System 上的推荐安装方式是 Guix 包，见
+            `apps/linux/guix-center/docs/PACKAGING.md`。在仓库根构建当前检出：
 
-                guix build -f guix.scm
+                guix build -L "$PWD/modules" guix-center
 
             下面的安装包供非 Guix 的 Linux 使用。运行期需要系统里有 GTK 4 与
             glib、pango、cairo、harfbuzz、gdk-pixbuf；它们不随包提供。
@@ -110,6 +113,7 @@ jobs:
             gh release create "$GITHUB_REF_NAME" \
               --title "Guix Center ${GITHUB_REF_NAME#guix-center-}" \
               --notes "$NOTES" \
+              --latest=false \
               release/*.tar.gz release/*.deb release/*.rpm \
               release/install.sh release/PKGBUILD-* release/SHA256SUMS
           fi

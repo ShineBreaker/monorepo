@@ -60,6 +60,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: games/osu/LZSync/go.mod
+          cache-dependency-path: games/osu/LZSync/go.sum
           cache: true
       - name: realm-core 编译链
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
@@ -99,6 +100,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: games/osu/LZSync/go.mod
+          cache-dependency-path: games/osu/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
@@ -142,6 +144,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: games/osu/LZSync/go.mod
+          cache-dependency-path: games/osu/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
@@ -200,4 +203,5 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             --title "LZSync v${{ needs.version-check.outputs.version }}" \
             --notes-file release-notes.md \
+            --latest=false \
             dist/*

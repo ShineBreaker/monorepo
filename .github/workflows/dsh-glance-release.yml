@@ -136,7 +136,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#dsh-glance-v}"
-          args=(--title "dsh-glance v${VERSION}" --notes-file release-notes.md --verify-tag)
+          args=(--title "dsh-glance v${VERSION}" --notes-file release-notes.md --verify-tag --latest=false)
           if [[ "$VERSION" == *-* ]]; then
             args+=(--prerelease)
           fi

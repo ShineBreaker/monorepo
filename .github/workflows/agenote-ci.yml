@@ -5,10 +5,13 @@ on:
     branches: [main]
     paths:
       - apps/agents/agenote/**
+      # 市场清单提升到了仓库根，check.py 会校验它
+      - .claude-plugin/marketplace.json
       - .github/workflows/agenote-ci.yml
   pull_request:
     paths:
       - apps/agents/agenote/**
+      - .claude-plugin/marketplace.json
       - .github/workflows/agenote-ci.yml
 
 # monorepo（ADR 0005）：7 个包、4 种语言。此前只有 CLI 的 pytest，

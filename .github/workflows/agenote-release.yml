@@ -195,6 +195,7 @@ jobs:
             gh release create "$TAG" \
               --title "$TAG" \
               --notes-file "dist/release_notes.md" \
+              --latest=false \
               dist/*
           fi
           echo "::notice::组件 $COMPONENT 发布完成：$TAG"
