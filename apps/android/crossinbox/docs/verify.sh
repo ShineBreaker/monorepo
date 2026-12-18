@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 自动化验收：APK 结构 + 目录分流单测。
-# README 第 6 节的跨 profile 真机用例需实体设备与 Island，不在本脚本范围。
+# docs/BUILD.md 的跨 profile 真机用例需实体设备与 Island，不在本脚本范围。
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -60,5 +60,5 @@ if [ "$fail" = 0 ]; then
 else
     echo "有验收项未通过。"
 fi
-echo "注意：跨 profile 双向搬运（README 第 6 节用例 1、2）仍需实体设备 + Island 真机验证。"
+echo "注意：跨 profile 图片与视频双向搬运仍需实体设备 + Island 真机验证。"
 exit "$fail"
