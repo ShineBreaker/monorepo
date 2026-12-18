@@ -1,0 +1,1140 @@
+pub mod auth;
+pub mod blur;
+pub mod config;
+pub mod debug;
+pub mod dsh_client;
+pub mod file_watch;
+pub mod i18n;
+pub mod logging;
+pub mod main_window;
+pub mod onboarding;
+pub mod pet;
+pub mod retry;
+pub mod session_tracker;
+pub mod style;
+pub mod tray;
+pub mod widget;
+
+use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
+use gtk4::prelude::*;
+use i18n::Localizable;
+use main_window::{BridgeSnapshot, MainWindow};
+use std::cell::RefCell;
+use std::ffi::OsString;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+const APPLICATION_ID: &str = "org.dsh.Glance";
+
+/// UI 线程持有的连接桥命令入口；应用激活后才存在。
+static BRIDGE_COMMANDS: OnceLock<async_channel::Sender<BridgeCommand>> = OnceLock::new();
+
+/// 常驻部分（保活与连接桥）只初始化一次；之后的激活只负责把界面带到前台。
+static RESIDENT: OnceLock<()> = OnceLock::new();
+
+thread_local! {
+    /// 激活时加载的配置；连接桥、主窗口和悬浮窗共用同一份。
+    static CONFIG: RefCell<Option<Rc<config::Config>>> = const { RefCell::new(None) };
+
+    /// 当前 GTK 应用；插件安装完成后重建原生桌宠时需要它。
+    static APPLICATION: RefCell<Option<gtk4::Application>> = const { RefCell::new(None) };
+
+    /// 主窗口连同它的 WebView 都在第一次打开时才创建；只能在 UI 线程上访问。
+    static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
+
+    /// 桌面伴侣：有可用桌宠素材时是桌宠，否则是默认形态的悬浮徽章。
+    static COMPANION: RefCell<Option<Companion>> = const { RefCell::new(None) };
+
+    /// 连接桥最近一次报告的状态；主窗口可能晚于那些事件才创建，创建后要补送一次。
+    static LAST_BRIDGE_STATUS: RefCell<Option<BridgeSnapshot>> = const { RefCell::new(None) };
+
+    /// 桌面通知栏里的托盘图标；有会话总线和 watcher 时才存在。
+    static TRAY: RefCell<Option<tray::Tray>> = const { RefCell::new(None) };
+}
+
+/// 桌面伴侣的两种形态：桌宠是增强形态，悬浮徽章是默认/回退形态。
+/// 对连接桥事件、快捷输入、提示条与状态报告的入口都在这里统一分发。
+#[derive(Clone)]
+enum Companion {
+    Badge(Rc<widget::Widget>),
+    Pet(Rc<pet::PetWorld>),
+}
+
+impl Companion {
+    fn on_bridge_event(&self, event: &BridgeEvent) {
+        match self {
+            Self::Badge(widget) => widget.on_bridge_event(event),
+            Self::Pet(pet) => pet.on_bridge_event(event),
+        }
+    }
+
+    fn toggle_prompt(&self) {
+        match self {
+            Self::Badge(widget) => widget.toggle_prompt(),
+            Self::Pet(pet) => pet.toggle_prompt(),
+        }
+    }
+
+    fn describe(&self) -> String {
+        match self {
+            Self::Badge(widget) => format!("companion: badge; {}", widget.describe()),
+            Self::Pet(pet) => format!("companion: pet; {}", pet.describe()),
+        }
+    }
+}
+
+/// 命令行指令。无参数启动只负责拉起常驻进程，不算指令。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Command {
+    OpenMain,
+    OpenSession(String),
+    TogglePrompt,
+    /// 报告主窗口与连接桥此刻的状态，用来排查「窗口怎么没出来」。
+    Status,
+    /// 在已加载的页面里执行一段脚本并回显结果；只在调试模式点名 `eval` 时可用。
+    Eval(String),
+    Quit,
+}
+
+/// 解析程序名之后的参数；任何无法识别的输入都整条拒绝。
+pub fn parse_command_line<I>(arguments: I) -> Result<Vec<Command>, i18n::LocalizedMessage>
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let mut commands = Vec::new();
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
+        match argument.to_str() {
+            Some("--open-main") => commands.push(Command::OpenMain),
+            Some("--open-session") => {
+                let session_id = arguments
+                    .next()
+                    .and_then(|value| value.into_string().ok())
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| {
+                        i18n::LocalizedMessage::new("core.cli.open_session_missing_id")
+                    })?;
+                commands.push(Command::OpenSession(session_id));
+            }
+            Some("--toggle-prompt") => commands.push(Command::TogglePrompt),
+            Some("--status") => commands.push(Command::Status),
+            Some("--eval") => {
+                let script = arguments
+                    .next()
+                    .and_then(|value| value.into_string().ok())
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| i18n::LocalizedMessage::new("core.cli.eval_missing_script"))?;
+                commands.push(Command::Eval(script));
+            }
+            Some("--quit") => commands.push(Command::Quit),
+            Some(other) => {
+                return Err(
+                    i18n::LocalizedMessage::new("core.cli.unknown_argument").text("other", other)
+                )
+            }
+            None => return Err(i18n::LocalizedMessage::new("core.cli.invalid_utf8")),
+        }
+    }
+    Ok(commands)
+}
+
+/// Guix 的 WebKit 补丁会把 `GUIX_LOCPATH` 的每一项用 `--ro-bind-try` 挂进 bwrap；
+/// `guix shell` 与 profile 的首项 `…-profile/lib/locale` 常是符号链接，bwrap 拒绝在符号链接目标上挂载，
+/// 导致 `xdg-dbus-proxy` 起不来（完成向导后第一次挂载 WebView 时进程直接退出）。
+/// 启动时把符号链接解析成真实目录，保留沙箱而不降低安全策略。
+fn sanitize_guix_locpath() {
+    let Some(value) = std::env::var_os("GUIX_LOCPATH") else {
+        return;
+    };
+    let Some(normalized) = normalize_locpath(&value) else {
+        return;
+    };
+    std::env::set_var("GUIX_LOCPATH", normalized);
+}
+
+fn normalize_locpath(value: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    let mut changed = false;
+    let entries: Vec<std::path::PathBuf> = std::env::split_paths(value)
+        .map(|entry| match std::fs::canonicalize(&entry) {
+            Ok(real) if real != entry => {
+                changed = true;
+                real
+            }
+            _ => entry,
+        })
+        .collect();
+    changed
+        .then(|| std::env::join_paths(entries).ok())
+        .flatten()
+}
+
+fn main() -> glib::ExitCode {
+    // 先于 GTK/WebKit 启动：把 GUIX_LOCPATH 里的符号链接换成真实目录，否则 bwrap 拒绝挂载。
+    sanitize_guix_locpath();
+    // 必须最先调用：协议跟踪靠环境变量传给 GDK、libwayland 和 Mesa。
+    debug::init_from_env();
+    logging::init();
+    // 界面语言在创建应用与处理第一条命令行指令之前确定；配置目录不可用时只看环境变量与默认值。
+    let config_path = config::config_path().unwrap_or_default();
+    let env_lookup = |key: &str| std::env::var(key).ok();
+    i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path));
+    let application = gtk4::Application::builder()
+        .application_id(APPLICATION_ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+    application.connect_activate(|application| {
+        if RESIDENT.set(()).is_err() {
+            log::debug!("dsh-glance re-activated");
+            return;
+        }
+        // 常驻进程：即使暂时没有窗口也保持存活，直到 --quit。
+        std::mem::forget(application.hold());
+        gtk4::Window::set_default_icon_name("dsh-glance");
+        log::info!("dsh-glance activated");
+        APPLICATION.with(|slot| *slot.borrow_mut() = Some(application.clone()));
+        // 此时 GDK 已打开默认 display，可以如实报告模糊后端在当前显示服务器上是否可用。
+        log::info!("{}", blur::describe(gtk4::gdk::Display::default().as_ref()));
+        let config = load_config();
+        refresh_glance_plugin_in_background(config.dsh.home.clone());
+        file_watch::install(
+            Rc::new(reload_configuration),
+            Rc::new(retry_bridge_after_credentials),
+        );
+        file_watch::watch_pet_assets(Rc::new(|| {
+            promote_to_native_pet_if_available();
+        }));
+        // 桌面伴侣（桌宠或默认悬浮窗）先于连接桥建起来：桥一连上就送来的会话状态，一个都不能漏。
+        let actions = shared_actions(application);
+        if let Some(companion) = start_companion(application, &config, actions) {
+            COMPANION.with(|slot| *slot.borrow_mut() = Some(companion));
+        }
+        install_tray(application);
+        let onboarding_incomplete = !crate::onboarding::load_state().onboarding_completed;
+        if config.main_window.open_on_startup || onboarding_incomplete {
+            main_window(application).show();
+        }
+        let receiver = start_bridge(config.dsh.url.clone());
+        glib::MainContext::default().spawn_local(async move {
+            while let Ok(event) = receiver.recv().await {
+                if let BridgeEvent::Work(message) = &event {
+                    log::debug!("bridge work message: {}", summarize_work(message));
+                } else {
+                    log::debug!("bridge event: {event:?}");
+                }
+                log::info!("bridge: {}", summarize(&event));
+                if let BridgeEvent::PromptSubmitted { session_id } = &event {
+                    log::info!("prompt submitted to session {session_id}");
+                }
+                if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+                    companion.on_bridge_event(&event);
+                }
+                if let BridgeEvent::Status(status) = &event {
+                    let status = BridgeSnapshot::from(status);
+                    LAST_BRIDGE_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
+                    MAIN_WINDOW.with(|slot| {
+                        if let Some(window) = slot.borrow().as_ref() {
+                            window.on_bridge_status(&status);
+                        }
+                    });
+                    if matches!(status, BridgeSnapshot::Connected) {
+                        maybe_show_widget_hint();
+                    }
+                }
+            }
+        });
+    });
+    application.connect_command_line(|application, command_line| {
+        let remote = command_line.is_remote();
+        // 首个参数是程序名。
+        let arguments = command_line
+            .arguments()
+            .into_iter()
+            .skip(1)
+            .collect::<Vec<_>>();
+        log::debug!("command line received, remote={remote}: {arguments:?}");
+        let commands = match parse_command_line(arguments) {
+            Ok(commands) => commands,
+            Err(message) => {
+                command_line.printerr_literal(&format!("{}\n", message.render(i18n::active())));
+                return glib::ExitCode::FAILURE;
+            }
+        };
+        // 接管 command-line 后 GIO 不再自动激活，每次调用都要显式激活主实例。
+        application.activate();
+        for command in commands {
+            // 指令由主实例代为执行，它的回答要送回发起命令的这一端。
+            if let Some(report) = dispatch(application, command) {
+                command_line.print_literal(&format!("{report}\n"));
+            }
+        }
+        glib::ExitCode::SUCCESS
+    });
+    application.run()
+}
+
+/// 执行一条指令；需要回显给调用方的文本作为返回值。
+fn dispatch(application: &gtk4::Application, command: Command) -> Option<String> {
+    match command {
+        Command::OpenMain => main_window(application).show(),
+        Command::OpenSession(session_id) => main_window(application).open_session(&session_id),
+        Command::TogglePrompt => {
+            log::info!("command: toggle the quick prompt");
+            toggle_prompt();
+        }
+        Command::Status => return Some(status_report()),
+        Command::Eval(script) => return Some(evaluate_in_page(&script)),
+        Command::Quit => {
+            log::info!("command: quit");
+            // 先让这次命令行调用向调用方回执，再退出主实例。
+            let application = application.clone();
+            glib::timeout_add_local_once(Duration::from_millis(100), move || application.quit());
+        }
+    }
+    None
+}
+
+/// `--status` 的回答：主窗口与连接桥此刻的状态。失败原因里带着服务端的原话，
+/// 所以照日志的规矩先打码，保证这里永远不会出现凭据。
+fn status_report() -> String {
+    let bridge = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
+    let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
+    let window = window.map_or_else(
+        || "main window: not created".to_owned(),
+        |window| window.describe(),
+    );
+    let companion = COMPANION.with(|slot| slot.borrow().clone());
+    let companion = companion.map_or_else(
+        || "companion: not created".to_owned(),
+        |companion| companion.describe(),
+    );
+    format!(
+        "bridge: {}\n{window}\n{companion}",
+        auth::redact_text(&format!("{bridge:?}"))
+    )
+}
+
+/// `--eval` 的回答。页面脚本等于在本机已登录的 DSH 会话里动手脚，
+/// 所以常驻进程必须在 `DSH_GLANCE_DEBUG` 里点名 `eval` 才肯执行。
+fn evaluate_in_page(script: &str) -> String {
+    if !debug::flags().eval {
+        return i18n::t("core.cli.eval_denied");
+    }
+    let window = MAIN_WINDOW.with(|slot| slot.borrow().clone());
+    let Some(window) = window else {
+        return i18n::t("core.cli.no_main_window");
+    };
+    match window.evaluate(script) {
+        Ok(value) => value,
+        Err(error) => i18n::LocalizedMessage::new("core.cli.eval_failed")
+            .message("error", error.localize())
+            .render(i18n::active()),
+    }
+}
+
+/// 配置只加载一次；读不出来时用默认值继续，连接比配置文件更要紧。
+fn load_config() -> Rc<config::Config> {
+    let config = match config::Config::load() {
+        Ok(config) => config,
+        Err(error) => {
+            log::error!("配置无法加载，暂用默认配置：{error}");
+            config::Config::default()
+        }
+    };
+    let config = Rc::new(config);
+    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    config
+}
+
+/// 配置重新加载：读不出来就保留当前设置（不能拿默认值盖掉正在用的），能读就换掉内存里的那份
+/// 并让主窗口与悬浮窗应用能热生效的字段。`dsh.*` 与只影响启动的字段不在这里重启。
+fn reload_configuration() {
+    let path = match config::config_path() {
+        Ok(path) => path,
+        Err(error) => {
+            log::error!("配置无法重新加载，保留当前设置：{error}");
+            return;
+        }
+    };
+    // 配置文件被删掉时 `Config::load` 会重新写一份默认配置；热重载不能因此把正在用的设置退回默认值。
+    if !path.is_file() {
+        log::error!(
+            "配置无法重新加载，保留当前设置：{} 不存在或不是普通文件",
+            path.display()
+        );
+        return;
+    }
+    let config = match config::Config::load() {
+        Ok(config) => Rc::new(config),
+        Err(error) => {
+            log::error!("配置无法重新加载，保留当前设置：{error}");
+            return;
+        }
+    };
+    let previous_language = CONFIG.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|current| current.ui.language.clone())
+    });
+    CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    if previous_language
+        .as_deref()
+        .is_some_and(|language| language != config.ui.language.as_str())
+    {
+        // 原生界面语言在启动时已确定，热重载只更新配置并提示重启。
+        log::info!("ui.language changed; restart dsh-glance to apply it");
+    }
+    if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
+        window.apply_config(&config.main_window);
+    }
+    if let Some(companion) = COMPANION.with(|slot| slot.borrow().clone()) {
+        match companion {
+            Companion::Badge(widget) => widget.apply_config(&config.widget),
+            Companion::Pet(pet) => {
+                pet.set_done_toast_secs(config.widget.done_toast_secs);
+                pet.set_long_press_ms(config.widget.long_press_ms);
+            }
+        }
+    }
+    log::info!("configuration reloaded");
+}
+
+/// 凭据文件（launch-url / session）出现或更新时，只有连接桥已经放弃（5 次重试都失败）
+/// 或停在缺凭据的等待状态时才需要立即重连；正在重试期间它会自己重新读取凭据，已连接时也不必打断。
+fn retry_bridge_after_credentials() {
+    let status = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone());
+    file_watch::retry_bridge_after_credentials(status.as_ref(), &reconnect_bridge);
+}
+
+/// 引导走完且首次连上 dsh web 后，在悬浮窗旁弹一次操作提示。
+/// 只有真的弹出来了（有桌宠或悬浮徽章）才写入一次性标记。
+pub(crate) fn maybe_show_widget_hint() {
+    let state = crate::onboarding::load_state();
+    if !state.onboarding_completed || state.widget_hint_shown {
+        return;
+    }
+    let shown = COMPANION.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|companion| match companion {
+                Companion::Pet(pet) => pet.announce_widget_hint(&i18n::t("core.hint.pet_text")),
+                Companion::Badge(widget) => {
+                    let title = i18n::t("core.hint.widget_title");
+                    let status = i18n::t("core.hint.widget_status");
+                    widget.show_hint(&title, &status)
+                }
+            })
+    });
+    if !shown {
+        return;
+    }
+    let mut state = crate::onboarding::load_state();
+    state.widget_hint_shown = true;
+    if let Err(error) = crate::onboarding::save_state(&state) {
+        log::warn!("cannot save the widget hint state: {error}");
+    }
+}
+
+/// 下载的素材就绪后，尝试立刻把悬浮徽章换成原生桌宠，免得用户为了素材再重启一次
+/// dsh-glance。没有可用素材、未启用桌宠或已经处于桌宠模式时返回 false/保持现状。
+pub(crate) fn promote_to_native_pet_if_available() -> bool {
+    if COMPANION.with(|slot| matches!(slot.borrow().as_ref(), Some(Companion::Pet(_)))) {
+        return true;
+    }
+    let config = CONFIG.with(|slot| slot.borrow().clone());
+    let Some(config) = config else {
+        return false;
+    };
+    if !config.pet.enabled {
+        return false;
+    }
+    let application = APPLICATION.with(|slot| slot.borrow().clone());
+    let Some(application) = application else {
+        return false;
+    };
+    let Some(pet) = pet::PetWorld::try_start_with(
+        &application,
+        &config,
+        screen_size(),
+        shared_actions(&application),
+    ) else {
+        return false;
+    };
+    // 替换掉默认悬浮窗（Drop 会销毁它的顶层窗口），让桌宠接管同一位置。
+    log::info!("companion: native pet activated after asset download");
+    COMPANION.with(|slot| *slot.borrow_mut() = Some(Companion::Pet(pet)));
+    true
+}
+
+/// 主窗口只有一个，第一次打开时才创建。
+fn main_window(application: &gtk4::Application) -> Rc<MainWindow> {
+    let existing = MAIN_WINDOW.with(|slot| slot.borrow().clone());
+    if let Some(window) = existing {
+        return window;
+    }
+    let config =
+        CONFIG.with(|slot| Rc::clone(slot.borrow().as_ref().expect("配置在激活时已经加载")));
+    let window = MainWindow::new(application, &config, reconnect_bridge);
+    MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&window)));
+    if !crate::onboarding::load_state().onboarding_completed {
+        window.require_onboarding();
+    }
+    // 调试模式的 `heartbeat` 开关：主窗口开着时每两秒报一次状态。
+    if debug::flags().heartbeat {
+        let watched = Rc::downgrade(&window);
+        glib::timeout_add_seconds_local(2, move || {
+            if let Some(window) = watched.upgrade().filter(|window| window.is_visible()) {
+                log::debug!("{}", window.describe());
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+    // 连接桥多半早已连上：把它最近的状态补给这个迟到的窗口。
+    if let Some(status) = LAST_BRIDGE_STATUS.with(|slot| slot.borrow().clone()) {
+        window.on_bridge_status(&status);
+    }
+    window
+}
+
+/// 「立即重试」：让连接桥清零重试计数，从头再来。
+fn reconnect_bridge() {
+    if let Some(commands) = BRIDGE_COMMANDS.get() {
+        let _ = commands.send_blocking(BridgeCommand::Retry);
+    }
+}
+
+/// 展开/收起快捷输入面板；当前形态（桌宠或默认悬浮窗）统一分发。
+fn toggle_prompt() {
+    COMPANION.with(|slot| {
+        if let Some(companion) = slot.borrow().as_ref() {
+            companion.toggle_prompt();
+        }
+    });
+}
+
+/// 在桌面通知栏里放一个托盘图标；没有会话总线或 watcher 时静默跳过。
+fn install_tray(application: &gtk4::Application) {
+    if TRAY.with(|slot| slot.borrow().is_some()) {
+        return;
+    }
+    let hooks = tray::Hooks {
+        open_main: Rc::new({
+            let application = application.clone();
+            move || main_window(&application).show()
+        }),
+        toggle_prompt: Rc::new(toggle_prompt),
+        reconnect: Rc::new(reconnect_bridge),
+        quit: Rc::new({
+            let application = application.clone();
+            move || {
+                log::info!("tray: quit");
+                let application = application.clone();
+                glib::timeout_add_local_once(Duration::from_millis(50), move || application.quit());
+            }
+        }),
+    };
+    if let Some(tray) = tray::Tray::install(hooks) {
+        log::debug!("tray: registered as {}", tray.bus_name());
+        TRAY.with(|slot| *slot.borrow_mut() = Some(tray));
+    }
+}
+
+/// 徽章与桌宠共用的应用层动作集合。
+fn shared_actions(application: &gtk4::Application) -> widget::Actions {
+    widget::Actions {
+        // 右键菜单的「打开主窗口」从这里走；左键短按归输入面板。
+        open_main: Rc::new({
+            let application = application.clone();
+            move || main_window(&application).show()
+        }),
+        reconnect: Rc::new(reconnect_bridge),
+        submit_prompt: Rc::new(|prompt, paths| {
+            let commands = BRIDGE_COMMANDS
+                .get()
+                .ok_or_else(|| i18n::t("core.prompt.bridge_not_started"))?;
+            commands
+                .send_blocking(BridgeCommand::QuickPrompt { prompt, paths })
+                .map_err(|_| i18n::t("core.prompt.bridge_closed"))
+        }),
+        open_session: Rc::new({
+            let application = application.clone();
+            move |session_id| main_window(&application).open_session(&session_id)
+        }),
+    }
+}
+
+/// dsh-glance 启动后后台刷新已安装的 DSH 设置插件：只更新已装副本，不自动补装，也不阻塞 UI。
+fn refresh_glance_plugin_in_background(dsh_home: std::path::PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("dsh-plugin-refresh".to_owned())
+        .spawn(move || match crate::onboarding::refresh_installed_glance_plugin(&dsh_home) {
+            crate::onboarding::PluginRefresh::NotInstalled => {}
+            crate::onboarding::PluginRefresh::UpToDate => {
+                log::debug!("DSH settings plugin is up to date");
+            }
+            crate::onboarding::PluginRefresh::Updated => {
+                log::info!("DSH settings plugin updated from the bundled copy");
+            }
+            crate::onboarding::PluginRefresh::Incompatible {
+                runtime,
+                requirement,
+            } => {
+                log::info!(
+                    "DSH settings plugin update skipped: dsh {runtime} does not satisfy engines.dsh {requirement}; keeping the installed copy"
+                );
+            }
+            crate::onboarding::PluginRefresh::Unavailable => {
+                log::debug!(
+                    "DSH settings plugin update skipped: bundled plugin, dsh, or version requirement unavailable"
+                );
+            }
+            crate::onboarding::PluginRefresh::Failed(detail) => match detail {
+                Some(detail) => {
+                    log::warn!(
+                        "DSH settings plugin update failed: {}",
+                        detail.render(i18n::active())
+                    );
+                }
+                None => log::warn!("DSH settings plugin update failed"),
+            },
+        });
+    if let Err(error) = spawned {
+        log::warn!("cannot start the DSH settings plugin update thread: {error}");
+    }
+}
+
+/// 桌面伴侣只有一个：总开关有效时优先桌宠形态，没有可用素材就退回默认悬浮徽章。
+fn start_companion(
+    application: &gtk4::Application,
+    config: &config::Config,
+    actions: widget::Actions,
+) -> Option<Companion> {
+    if !config.pet.enabled {
+        log::info!("companion: disabled by pet.enabled");
+        return None;
+    }
+    let screen = screen_size();
+    if let Some(pet) = pet::PetWorld::try_start_with(application, config, screen, actions.clone()) {
+        log::info!("companion: native pet active: {}", pet.describe());
+        return Some(Companion::Pet(pet));
+    }
+    log::info!("companion: no usable pet assets; showing the default floating badge");
+    let widget = widget::Widget::new(application, &config.widget, screen, actions);
+    Some(Companion::Badge(widget))
+}
+
+/// 主显示器的逻辑尺寸；悬浮窗还没映射时问不到自己的输出，默认位置和活动范围按它算。
+fn screen_size() -> (i32, i32) {
+    gtk4::gdk::Display::default()
+        .and_then(|display| {
+            display
+                .monitors()
+                .item(0)
+                .and_downcast::<gtk4::gdk::Monitor>()
+        })
+        .map(|monitor| monitor.geometry())
+        .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
+}
+
+/// 在独立线程上运行连接桥，返回给 UI 线程消费的事件流。
+fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEvent> {
+    let (events, receiver) = async_channel::unbounded();
+    let (commands, command_receiver) = async_channel::unbounded();
+    let _ = BRIDGE_COMMANDS.set(commands);
+    std::thread::Builder::new()
+        .name("dsh-bridge".to_owned())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the tokio runtime builds");
+            runtime.block_on(dsh_client::run_bridge(
+                configured_base,
+                events,
+                command_receiver,
+            ));
+        })
+        .expect("the DSH bridge thread starts");
+    receiver
+}
+
+/// info 级别的摘要只含事件类型与会话 id；标题、错误正文等留给 debug。
+fn summarize(event: &BridgeEvent) -> String {
+    match event {
+        BridgeEvent::Status(status) => match status {
+            BridgeStatus::Connecting { attempt: 0 } => "connecting（初次尝试）".to_owned(),
+            BridgeStatus::Connecting { attempt } => {
+                format!("connecting（第 {attempt}/5 次重试前）")
+            }
+            BridgeStatus::Connected => "connected".to_owned(),
+            BridgeStatus::NeedsSetup(error) => format!("needs-setup：{error}"),
+            BridgeStatus::Failed(error) => format!("failed：{error}"),
+        },
+        BridgeEvent::Session(event) => {
+            let kind = match event {
+                SessionEvent::Working { .. } => "working",
+                SessionEvent::NeedsInput { .. } => "needs-input",
+                SessionEvent::Error { .. } => "error",
+                SessionEvent::Done { .. } => "done",
+                SessionEvent::Removed { .. } => "removed",
+            };
+            format!("session {kind} {}", event.session_id())
+        }
+        BridgeEvent::PromptSubmitted { session_id } => {
+            format!("prompt submitted {session_id}")
+        }
+        BridgeEvent::PromptFailed { .. } => "prompt failed".to_owned(),
+        BridgeEvent::Work(message) => format!("work {}", summarize_work(message)),
+    }
+}
+
+/// 工作状态协议消息的简短日志摘要：不含 raw data 与完整任务文本，文本截断到 80 字符。
+fn summarize_work(message: &WorkStreamMsg) -> String {
+    match message {
+        WorkStreamMsg::Ready { session_id } => format!("ready {}", truncate_text(session_id)),
+        WorkStreamMsg::Closed { session_id, error } => format!(
+            "closed {} {:?}",
+            truncate_text(session_id),
+            error
+                .as_deref()
+                .map(|text| auth::redact_text(&truncate_text(text)))
+        ),
+        WorkStreamMsg::Fallback { reason } => {
+            format!("fallback {}", auth::redact_text(&truncate_text(reason)))
+        }
+        WorkStreamMsg::Event(event) => format!(
+            "event {} {} seq={}",
+            truncate_text(&event.session_id),
+            truncate_text(&event.event_type),
+            event.seq
+        ),
+        WorkStreamMsg::FallbackUpdate { update, .. } => match update {
+            dsh_client::FallbackUpdate::State {
+                session_id,
+                state,
+                seq,
+            } => format!(
+                "fallback-update {} {} seq={seq}",
+                truncate_text(session_id),
+                state.as_str()
+            ),
+            dsh_client::FallbackUpdate::Clear { session_id } => {
+                format!("fallback-clear {}", truncate_text(session_id))
+            }
+        },
+    }
+}
+
+/// 日志用截断：只保留前 80 个 Unicode 码点。
+fn truncate_text(text: &str) -> String {
+    text.chars().take(80).collect()
+}
+
+/// 会创建控件或窗口的测试共用的支撑。gtk-rs 要求 GTK 永远只在首次初始化它的那个线程上
+/// 使用，而 libtest 给每个测试各起一个线程；所以进程里只留一个 GTK 线程，测试把闭包交给它。
+#[cfg(test)]
+pub(crate) mod test_ui {
+    use gtk4::gio::prelude::*;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::OnceLock;
+    #[cfg(all(feature = "blur-fallback", not(gtk_blur_css)))]
+    use std::time::{Duration, Instant};
+
+    type Job = Box<dyn FnOnce() + Send + 'static>;
+
+    /// `/proc/<pid>/stat` 形如 `pid (comm) state ppid …`，comm 里可能有空格和括号。
+    fn split_stat(stat: &str) -> (&str, &str) {
+        let open = stat.find('(').unwrap_or(0);
+        let close = stat.rfind(')').unwrap_or(stat.len());
+        let comm = &stat[open + 1..close];
+        let ppid = stat[close + 1..].split_whitespace().nth(1).unwrap_or("");
+        (comm, ppid)
+    }
+
+    /// 本进程的后代里由 WebKit 拉起的辅助进程。页面进程可能隔着 WebKit 沙箱（bwrap）那一层，
+    /// 所以顺着进程树找，而不是只看直接子进程。
+    pub(crate) fn webkit_processes() -> Vec<(u32, String)> {
+        let me = std::process::id();
+        let table: Vec<(u32, u32, String)> = std::fs::read_dir("/proc")
+            .map(|entries| {
+                entries
+                    .flat_map(|entry| entry.ok())
+                    .filter_map(|entry| {
+                        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+                        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+                        let (comm, ppid) = split_stat(&stat);
+                        Some((pid, ppid.parse().ok()?, comm.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut family = vec![me];
+        while let Some(found) = table
+            .iter()
+            .find(|(pid, ppid, _)| family.contains(ppid) && !family.contains(pid))
+        {
+            family.push(found.0);
+        }
+        table
+            .into_iter()
+            .filter(|(pid, _, _)| family.contains(pid))
+            .filter(|(_, _, comm)| comm.starts_with("WebKit"))
+            .map(|(pid, _, comm)| (pid, comm))
+            .collect()
+    }
+
+    /// 进程里唯一允许碰 GTK 的线程。
+    fn gtk_thread() -> &'static Sender<Job> {
+        static SENDER: OnceLock<Sender<Job>> = OnceLock::new();
+        SENDER.get_or_init(|| {
+            let (sender, jobs) = channel::<Job>();
+            let context = glib::MainContext::default();
+            std::thread::Builder::new()
+                .name("gtk-test".to_owned())
+                .spawn(move || {
+                    gtk4::init().expect("GTK initializes");
+                    // 守卫活到线程结束：默认主上下文始终由这个线程驱动。
+                    let _owner = context
+                        .acquire()
+                        .expect("the GTK test thread owns the default main context");
+                    loop {
+                        context.iteration(true);
+                        while let Ok(job) = jobs.try_recv() {
+                            job();
+                        }
+                    }
+                })
+                .expect("the GTK test thread starts");
+            sender
+        })
+    }
+
+    /// 在 GTK 线程上运行 `body` 并返回它的值；`body` 里的断言失败会原样 panic 回调用线程。
+    /// 返回 `None` 只表示没有显示服务器，调用方据此跳过。
+    pub(crate) fn on_gtk_thread<R: Send + 'static>(
+        body: impl FnOnce() -> R + Send + 'static,
+    ) -> Option<R> {
+        if skip_without_display() {
+            return None;
+        }
+        let (done, result) = channel();
+        let delivered = gtk_thread().send(Box::new(move || {
+            let _ = done.send(catch_unwind(AssertUnwindSafe(body)));
+        }));
+        if delivered.is_err() {
+            eprintln!("skipped: the GTK test thread is gone");
+            return None;
+        }
+        glib::MainContext::default().wakeup();
+        match result.recv() {
+            Ok(Ok(value)) => Some(value),
+            Ok(Err(panic)) => resume_unwind(panic),
+            Err(_) => panic!("the GTK test thread dropped the result without reporting"),
+        }
+    }
+
+    /// 没有显示服务器的环境（CI、容器）直接跳过，不算失败。
+    pub(crate) fn skip_without_display() -> bool {
+        if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            eprintln!("skipped: no display");
+            return true;
+        }
+        false
+    }
+
+    /// 跑主循环直到条件成立；5 秒仍未成立视为失败。只能在 GTK 线程上调用。
+    #[cfg(all(feature = "blur-fallback", not(gtk_blur_css)))]
+    pub(crate) fn spin_until(mut condition: impl FnMut() -> bool) {
+        let context = glib::MainContext::default();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !condition() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the window"
+            );
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// 一个已经 startup 的应用：`ApplicationWindow` 要求这一点。
+    /// 没有 D-Bus 会话总线（部分 CI）时返回 None，调用方跳过测试。
+    pub(crate) fn registered_application(id: &str) -> Option<gtk4::Application> {
+        let app = gtk4::Application::new(Some(id), gtk4::gio::ApplicationFlags::empty());
+        app.register(gtk4::gio::Cancellable::NONE).ok()?;
+        Some(app)
+    }
+
+    /// 系统的明暗偏好。GTK 4.20 起的属性，gtk-rs 0.10 的 feature 没开到这里，只能按名字读写。
+    const COLOR_SCHEME: &str = "gtk-interface-color-scheme";
+
+    /// GTK 的明暗只在真机测试里改；离开作用域时改回去。
+    pub(crate) struct RestoreTheme {
+        theme: Option<glib::GString>,
+        prefer_dark: bool,
+        scheme: glib::Value,
+    }
+
+    #[allow(
+        deprecated,
+        reason = "gtk4-rs 0.10 marks the GTK theme preference helpers deprecated while GTK 4.20+ still provides them"
+    )]
+    impl RestoreTheme {
+        pub(crate) fn light() -> Self {
+            Self::switch("light", false, "Default:light")
+        }
+
+        pub(crate) fn dark() -> Self {
+            Self::switch("dark", true, "Default:dark")
+        }
+
+        /// 三处一起切：样式表的媒体查询看系统偏好，主题变体和 WebKit 报给页面的
+        /// `prefers-color-scheme` 看另两处。
+        fn switch(scheme: &str, prefer_dark: bool, theme: &str) -> Self {
+            let settings = gtk4::Settings::default().expect("the display is open");
+            settings
+                .find_property(COLOR_SCHEME)
+                .expect("this check needs GTK 4.20 or newer");
+            let scheme = glib::EnumClass::with_type(settings.property_value(COLOR_SCHEME).type_())
+                .and_then(|class| class.to_value_by_nick(scheme))
+                .unwrap_or_else(|| panic!("the color scheme has a {scheme} value"));
+            let previous = Self {
+                theme: settings.gtk_theme_name(),
+                prefer_dark: settings.is_gtk_application_prefer_dark_theme(),
+                scheme: settings.property_value(COLOR_SCHEME),
+            };
+            settings.set_property(COLOR_SCHEME, &scheme);
+            settings.set_gtk_application_prefer_dark_theme(prefer_dark);
+            settings.set_gtk_theme_name(Some(theme));
+            previous
+        }
+    }
+
+    #[allow(
+        deprecated,
+        reason = "RestoreTheme::drop mirrors switch() and restores the same GTK theme preference helpers"
+    )]
+    impl Drop for RestoreTheme {
+        fn drop(&mut self) {
+            let settings = gtk4::Settings::default().expect("the display is open");
+            settings.set_gtk_theme_name(self.theme.as_deref());
+            settings.set_gtk_application_prefer_dark_theme(self.prefer_dark);
+            settings.set_property(COLOR_SCHEME, &self.scheme);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_command_line, status_report, Command, LAST_BRIDGE_STATUS};
+    use crate::dsh_client::{BridgeStatus, ConnectError};
+    use crate::i18n::{self, Locale, LocalizedMessage};
+    use crate::main_window::BridgeSnapshot;
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempConfig {
+        root: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempConfig {
+        fn new(contents: Option<&str>) -> Self {
+            let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir()
+                .join(format!("dsh-glance-main-i18n-{}-{id}", std::process::id()));
+            let path = root.join("config.toml");
+            if let Some(contents) = contents {
+                fs::create_dir_all(&root).expect("create temporary config directory");
+                fs::write(&path, contents).expect("write temporary config");
+            }
+            Self { root, path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempConfig {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let values: HashMap<String, String> = pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        move |key: &str| values.get(key).cloned()
+    }
+
+    fn parse(arguments: &[&str]) -> Result<Vec<Command>, LocalizedMessage> {
+        parse_command_line(arguments.iter().map(OsString::from))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_locale_paths_are_resolved_for_the_webkit_sandbox() {
+        use std::os::unix::fs::symlink;
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        let base = std::env::temp_dir().join(format!(
+            "dsh-glance-locpath-{}-{unique}",
+            std::process::id()
+        ));
+        let real = base.join("real-locale");
+        std::fs::create_dir_all(&real).expect("create locale dir");
+        let link = base.join("profile-locale");
+        symlink(&real, &link).expect("create locale symlink");
+        let missing = base.join("missing-locale");
+        let value = std::env::join_paths([link, missing.clone()]).expect("join paths");
+
+        let normalized = super::normalize_locpath(&value).expect("symlink is resolved");
+        let entries: Vec<std::path::PathBuf> = std::env::split_paths(&normalized).collect();
+        assert_eq!(
+            entries[0],
+            std::fs::canonicalize(&real).expect("canonical real locale")
+        );
+        assert_eq!(entries[1], missing);
+        assert_eq!(
+            super::normalize_locpath(&normalized),
+            None,
+            "already-real paths stay untouched"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn no_arguments_means_starting_the_daemon_only() {
+        assert_eq!(parse(&[]), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn every_documented_command_is_recognized_in_order() {
+        assert_eq!(
+            parse(&["--toggle-prompt", "--open-session", "session-1", "--quit"]),
+            Ok(vec![
+                Command::TogglePrompt,
+                Command::OpenSession("session-1".to_owned()),
+                Command::Quit,
+            ])
+        );
+        assert_eq!(parse(&["--open-main"]), Ok(vec![Command::OpenMain]));
+        assert_eq!(parse(&["--status"]), Ok(vec![Command::Status]));
+        assert_eq!(
+            parse(&["--eval", "document.title"]),
+            Ok(vec![Command::Eval("document.title".to_owned())])
+        );
+    }
+
+    #[test]
+    fn unknown_or_incomplete_input_is_rejected_as_a_whole() {
+        assert!(parse(&["--open-main", "--nope"]).is_err());
+        assert!(parse(&["--open-session"]).is_err());
+        assert!(parse(&["--open-session", ""]).is_err());
+        assert!(parse(&["--eval"]).is_err());
+        assert!(parse(&["--eval", ""]).is_err());
+        assert!(parse(&["extra"]).is_err());
+    }
+
+    #[test]
+    fn command_line_errors_are_localized_in_both_languages() {
+        let unknown = parse(&["--bogus"]).expect_err("unknown argument rejected");
+        assert_eq!(unknown.render(Locale::ZhCn), "无法识别的参数：--bogus");
+        assert_eq!(unknown.render(Locale::En), "Unknown argument: --bogus");
+
+        let missing_session = parse(&["--open-session"]).expect_err("missing session id");
+        assert_eq!(
+            missing_session.render(Locale::ZhCn),
+            "--open-session 缺少会话 ID"
+        );
+        assert_eq!(
+            missing_session.render(Locale::En),
+            "--open-session requires a session ID"
+        );
+
+        let missing_script = parse(&["--eval"]).expect_err("missing eval script");
+        assert_eq!(missing_script.render(Locale::ZhCn), "--eval 缺少脚本参数");
+        assert_eq!(
+            missing_script.render(Locale::En),
+            "--eval requires a script"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = OsString::from_vec(vec![0xff, 0xfe]);
+            let error = parse_command_line([invalid]).expect_err("invalid UTF-8 rejected");
+            assert_eq!(error.render(Locale::ZhCn), "命令行参数不是有效的 UTF-8");
+            assert_eq!(error.render(Locale::En), "Arguments are not valid UTF-8");
+        }
+    }
+
+    #[test]
+    fn startup_locale_resolves_before_command_line_errors_are_rendered() {
+        let no_config = TempConfig::new(None);
+        let no_override = lookup(&[]);
+        assert_eq!(
+            i18n::resolve_process_locale(&no_override, no_config.path()),
+            Locale::ZhCn
+        );
+        assert_eq!(
+            parse(&["--bogus"])
+                .expect_err("unknown argument rejected")
+                .render(i18n::resolve_process_locale(&no_override, no_config.path())),
+            "无法识别的参数：--bogus"
+        );
+
+        let env_english = lookup(&[("DSH_GLANCE_LANG", "en")]);
+        assert_eq!(
+            i18n::resolve_process_locale(&env_english, no_config.path()),
+            Locale::En
+        );
+        assert_eq!(
+            parse(&["--open-session"])
+                .expect_err("missing session id")
+                .render(i18n::resolve_process_locale(&env_english, no_config.path())),
+            "--open-session requires a session ID"
+        );
+
+        let configured_english = TempConfig::new(Some("[ui]\nlanguage = \"en\"\n"));
+        assert_eq!(
+            i18n::resolve_process_locale(&no_override, configured_english.path()),
+            Locale::En
+        );
+        assert_eq!(
+            parse(&["--eval"]).expect_err("missing eval script").render(
+                i18n::resolve_process_locale(&no_override, configured_english.path())
+            ),
+            "--eval requires a script"
+        );
+    }
+
+    #[test]
+    fn status_report_redacts_tokens_and_keeps_the_diagnostic_shape() {
+        let status = BridgeStatus::Failed(ConnectError::Diagnostic(
+            "token=SecretTokenAbCdEfGh".to_owned(),
+        ));
+        let snapshot = BridgeSnapshot::from(&status);
+        let previous = LAST_BRIDGE_STATUS.with(|slot| slot.replace(Some(snapshot)));
+        let report = status_report();
+        LAST_BRIDGE_STATUS.with(|slot| slot.replace(previous));
+
+        assert!(report.starts_with("bridge: Some(Failed(\""), "{report}");
+        assert!(!report.contains("SecretTokenAbCdEfGh"), "{report}");
+        assert!(report.contains("token=***EfGh"), "{report}");
+        assert!(
+            report.ends_with("\nmain window: not created\ncompanion: not created"),
+            "{report}"
+        );
+    }
+}

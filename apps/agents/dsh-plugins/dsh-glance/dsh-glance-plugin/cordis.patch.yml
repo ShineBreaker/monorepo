@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-glance
+      name: 'dsh-glance-plugin'

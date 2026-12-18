@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate tag, version numbers and changelog
+        run: node scripts/release.mjs check --tag "${GITHUB_REF_NAME}"
+
+  verify:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+
+  package-linux:
+    needs: [preflight, verify]
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev \
+            libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
+            libgdk-pixbuf-2.0-dev libglib2.0-bin gsettings-desktop-schemas \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            wayland-protocols libwayland-dev libwayland-bin \
+            bubblewrap xdg-dbus-proxy librsvg2-common glib-networking \
+            libibus-1.0-5 libproxy1v5 libcap2 libseccomp2 \
+            file squashfs-tools curl ca-certificates
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Build Debian package
+        run: bash packaging/build-deb.sh
+
+      - name: Build AppImage
+        run: bash packaging/build-appimage.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+          if-no-files-found: error
+
+  package-rpm:
+    needs: [preflight, verify]
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build RPM inside Fedora 44
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src registry.fedoraproject.org/fedora:44 bash -c '
+            set -eux
+            dnf -y install \
+              gcc gcc-c++ pkgconf-pkg-config rpm-build curl \
+              gtk4-devel webkitgtk6.0-devel gtk4-layer-shell-devel \
+              gstreamer1-devel gstreamer1-plugins-base-devel \
+              wayland-devel wayland-protocols-devel \
+              gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+              bubblewrap xdg-dbus-proxy
+            curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="/root/.cargo/bin:$PATH"
+            cargo build --release --locked
+            bash packaging/build-rpm.sh
+          '
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-rpm
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  publish:
+    needs: [preflight, verify, package-linux, package-rpm]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Assemble release assets and notes
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p release-assets
+          mv dist/* release-assets/
+          git archive \
+            --format=tar.gz \
+            --prefix="dsh-glance-${VERSION}/" \
+            -o "release-assets/dsh-glance-${VERSION}.tar.gz" \
+            HEAD
+          (cd release-assets && sha256sum * > SHA256SUMS)
+          node scripts/release.mjs notes "${GITHUB_REF_NAME}" > release-notes.md
+          ls -lh release-assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          args=(--title "dsh-glance ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" release-assets/* "${args[@]}"

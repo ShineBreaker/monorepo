@@ -1,0 +1,117 @@
+;; dsh-glance 的全栈打包定义：Rust 二进制、桌面入口与 DSH 设置插件。
+;; 构建与安装走 justfile 的 guix-build / guix-install，或直接 guix build -f guix.scm。
+
+(use-modules (guix packages)
+             (guix gexp)
+             (guix git-download)
+             (guix modules)
+             (guix build-system cargo)
+             (guix import crate)
+             ((guix licenses) #:prefix license:)
+             (gnu packages bash)
+             (gnu packages base)
+             (gnu packages freedesktop)
+             (gnu packages gtk)
+             (gnu packages gstreamer)
+             (gnu packages gnome)
+             (gnu packages pkg-config)
+             (gnu packages webkit))
+
+(define %source-dir (dirname (current-filename)))
+
+(define %cargo-inputs
+  (cargo-inputs-from-lockfile (in-vicinity %source-dir "Cargo.lock")))
+
+(package
+ (name "dsh-glance")
+ (version "1.0.0")
+ (source (local-file %source-dir
+                     #:recursive? #t
+                     #:select? (git-predicate %source-dir)))
+ (build-system cargo-build-system)
+ (arguments
+  (list
+   #:install-source? #f
+   #:tests? #f
+   #:cargo-build-flags ''("--release")
+   ;; cargo-build-system 默认只导入自己的构建模块；自定义 #:modules 用到的
+   ;; glib-or-gtk-build-system 必须显式列进 imported-modules，否则构建器找不到它。
+   #:imported-modules (append %cargo-build-system-modules
+                              (source-module-closure
+                               '((guix build glib-or-gtk-build-system))))
+   #:modules '((guix build cargo-build-system)
+               ((guix build glib-or-gtk-build-system) #:prefix glib-or-gtk:)
+               (guix build utils))
+   #:phases
+   #~(modify-phases %standard-phases
+       (add-after 'install 'install-desktop-file
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (desktop (string-append out "/share/applications/dsh-glance.desktop")))
+             (mkdir-p (dirname desktop))
+             (copy-file "assets/dsh-glance.desktop" desktop)
+             (substitute* desktop
+               (("@out@") out)))))
+       (add-after 'install-desktop-file 'install-icons
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (svg (string-append out "/share/icons/hicolor/scalable/apps/dsh-glance.svg"))
+                  (png (string-append out "/share/icons/hicolor/512x512/apps/dsh-glance.png")))
+             (mkdir-p (dirname svg))
+             (mkdir-p (dirname png))
+             (copy-file "assets/dsh-glance.svg" svg)
+             (copy-file "assets/dsh-glance.png" png))))
+       ;; DSH 设置插件是纯 JS，不需要在构建期跑 Node；只安装运行时文件，测试留在仓库里。
+       (add-after 'install 'install-dsh-glance-plugin
+         (lambda* (#:key outputs #:allow-other-keys)
+           (let* ((out (assoc-ref outputs "out"))
+                  (plugin (string-append out "/share/dsh-glance/plugin")))
+             (mkdir-p (string-append plugin "/lib"))
+            (for-each (lambda (file)
+                        (copy-file (string-append "dsh-glance-plugin/" file)
+                                   (string-append plugin "/" file)))
+                      '("cordis.patch.yml" "package.json"))
+            (copy-recursively "dsh-glance-plugin/lib"
+                              (string-append plugin "/lib")))))
+       (add-after 'install 'glib-or-gtk-compile-schemas
+         (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-compile-schemas))
+       (add-after 'install 'glib-or-gtk-wrap
+         (assoc-ref glib-or-gtk:%standard-phases 'glib-or-gtk-wrap))
+       ;; cargo-build-system 不会自动跑 glib-or-gtk-wrap；它收集 XDG_DATA_DIRS / GTK_PATH /
+       ;; GIO_EXTRA_MODULES，但不设 locale 与 gdk-pixbuf loader 路径，这里补齐。
+       ;; GUIX_LOCPATH 必须覆盖成真实目录：guix shell/profile 的首项是符号链接，
+       ;; Guix 的 webkitgtk 补丁用 --ro-bind-try 把它挂进 bwrap 会让 WebKit 沙箱起不来。
+       (add-after 'glib-or-gtk-wrap 'wrap-dsh-glance
+         (lambda* (#:key inputs outputs #:allow-other-keys)
+           (let ((bin (string-append (assoc-ref outputs "out") "/bin/dsh-glance")))
+             (wrap-program bin
+               `("GUIX_LOCPATH" ":" = (,(string-append #$glibc-utf8-locales "/lib/locale")))
+               `("GUIX_GDK_PIXBUF_MODULE_FILES" ":" prefix
+                 (,(string-append #$gdk-pixbuf "/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")
+                  ,(string-append #$librsvg "/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")))
+               ;; 桌宠的 VP9-alpha 解码：matroskademux/vp9dec/appsink/videoconvert + codecalpha。
+               `("GST_PLUGIN_SYSTEM_PATH" ":" prefix
+                 (,(string-append #$gstreamer "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-base "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-good "/lib/gstreamer-1.0")
+                  ,(string-append #$gst-plugins-bad "/lib/gstreamer-1.0"))))))))))
+ (inputs
+  (append %cargo-inputs
+          (list gtk
+                webkitgtk
+                gtk4-layer-shell
+                wayland
+                librsvg
+                glib-networking
+                gdk-pixbuf
+                gstreamer
+                gst-plugins-base
+                gst-plugins-good
+                gst-plugins-bad
+                bash-minimal
+                glibc-utf8-locales)))
+ (native-inputs (list pkg-config wayland-protocols))
+ (synopsis "Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness")
+ (description "dsh-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
+ (home-page #f)
+ (license license:expat))
