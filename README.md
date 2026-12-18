@@ -1,22 +1,18 @@
 # monorepo
 
-10 个独立项目按领域放在 apps/，每个项目保留自己的版本、发布流程、许可证和局部开发约定。根级任务、项目矩阵与 Agent 文档提供统一导航。
+独立项目按领域放在 apps/，各自保留版本、发布流程、许可证和局部开发约定。根级任务、项目矩阵与 Agent 文档提供统一导航。
 
 ## 目录
 
-    apps/
-    ├── agents/   agenote · dsh-glance · pi-ui
-    ├── android/  crossinbox · dakala · termux-float-modern
-    ├── games/    LZSync · termania
-    └── linux/    guix-center · nosd
-    tooling/      项目矩阵、根级校验与任务委派
-    docs/         L0 之外的架构、工程准则、工作流与裁决
-    .github/      CI 与发布 workflow
-    modules/      开发期 Guix 包定义
 
-## 项目
+- `apps/agents/`、`apps/android/`、`apps/games/`、`apps/linux/` — 按领域分组的独立应用
+- `tooling/` — 项目矩阵、根级校验与任务委派
+- `docs/` — 架构、工程准则、工作流与裁决
+- `.agents/skills/` — 跨项目共享的 Agent 技能
+- `.github/` — CI、发布 workflow 与复用 Action
+- `modules/` — 开发期 Guix 包定义
 
-apps/agents/、apps/android/、apps/games/ 与 apps/linux/ 分别按领域分组。使用 just projects 查看项目名与路径，tooling/project-matrix.toml 是机器可读登记表。
+使用 `just projects` 查看项目名、路径与技术栈；`tooling/project-matrix.toml` 是机器可读登记表。
 
 ## 根级命令
 

@@ -4,19 +4,18 @@
 
 ~~~~mermaid
 flowchart TD
-  Apps[apps/ 应用层] --> Tooling[tooling/ 工程入口]
-  Apps --> Modules[modules/ 开发期 Guix 包]
-  Apps --> Docs[docs/ 共享文档索引]
-  CI[.github/workflows] --> Tooling
-  CI --> Apps
+  CI[.github/workflows] --> RootTasks[justfile 与 tooling/]
+  RootTasks --> ProjectTasks[apps/ 项目任务]
+  GuixDefs[modules/ Guix 包定义] --> AppSources[apps/ 项目源码]
+  RootDocs[AGENTS.md 与 docs/] -. 路由与说明 .-> ProjectDocs[apps/ 项目文档]
 ~~~~
 
-apps/ 按 agents、android、games、linux 分组。应用之间默认没有运行时依赖。共享脚本与项目登记放在 tooling/，共享 Guix 定义放在 modules/，跨项目文档放在根 docs/。
+apps/ 按 agents、android、games、linux 分组，应用之间默认没有运行时依赖。CI 调用根级任务，根级任务按项目矩阵委派到项目自己的 justfile 或构建命令；应用代码不依赖 tooling/。Guix 包定义从 apps/ 取源码，根级文档只路由到项目文档，不构成代码依赖。
 
 ## 依赖方向
 
-- 应用可以调用根级任务与工具。
-- 根级工具只能依赖标准系统工具和项目显式声明的运行时。
+- 根级任务与 CI 可以委派给应用内任务；应用代码不得导入根级 tooling/。
+- 根级工具只依赖标准系统工具和项目显式声明的运行时。
 - 根级文档引用应用文档，应用文档不得复制根级规范。
 - 应用内部的 internal/、src/、packages/ 等边界由各自 AGENTS.md 定义，根级重构不跨越这些边界。
 
