@@ -31,7 +31,7 @@
   #:use-module (gnu packages pkg-config)
   #:use-module (gnu packages webkit))
 
-(define %source-dir (project-directory "apps/agents/dsh-plugins/dsh-glance"))
+(define %source-dir (project-directory "apps/agents/dsh-glance"))
 
 (define %cargo-inputs
   (cargo-inputs-from-lockfile (in-vicinity %source-dir "Cargo.lock")))

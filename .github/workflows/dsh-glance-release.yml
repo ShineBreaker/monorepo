@@ -10,7 +10,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: apps/agents/dsh-plugins/dsh-glance
+    working-directory: apps/agents/dsh-glance
 
 jobs:
   preflight:
@@ -50,7 +50,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/agents/dsh-plugins/dsh-glance -> target
+          workspaces: apps/agents/dsh-glance -> target
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -65,8 +65,8 @@ jobs:
         with:
           name: package-linux
           path: |
-            apps/agents/dsh-plugins/dsh-glance/dist/*.deb
-            apps/agents/dsh-plugins/dsh-glance/dist/*.AppImage
+            apps/agents/dsh-glance/dist/*.deb
+            apps/agents/dsh-glance/dist/*.AppImage
           if-no-files-found: error
 
   package-rpm:
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package-rpm
-          path: apps/agents/dsh-plugins/dsh-glance/dist/*.rpm
+          path: apps/agents/dsh-glance/dist/*.rpm
           if-no-files-found: error
 
   publish:
@@ -124,9 +124,9 @@ jobs:
             --format=tar.gz \
             --prefix="dsh-glance-${VERSION}/" \
             -o "release-assets/dsh-glance-${VERSION}.tar.gz" \
-            HEAD:apps/agents/dsh-plugins/dsh-glance
+            HEAD:apps/agents/dsh-glance
           (cd release-assets && sha256sum * > SHA256SUMS)
-          node apps/agents/dsh-plugins/dsh-glance/scripts/release.mjs notes "${GITHUB_REF_NAME#dsh-glance-}" > release-notes.md
+          node apps/agents/dsh-glance/scripts/release.mjs notes "${GITHUB_REF_NAME#dsh-glance-}" > release-notes.md
           ls -lh release-assets
 
       - name: Create GitHub Release

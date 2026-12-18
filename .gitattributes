@@ -44,10 +44,10 @@
 
 # 构建输入留普通 git：Guix 的 git-fetch 与 CI 的 checkout 都不解析 LFS，
 # 这些文件一旦成了指针，图标与 go:embed 资源就会坏掉。
-apps/agents/dsh-plugins/dsh-glance/assets/** -filter
+apps/agents/dsh-glance/assets/** -filter
 apps/android/*/app/src/** -filter
+apps/games/LZSync/resources/** -filter
 apps/linux/guix-center/resources/** -filter
-games/osu/LZSync/resources/** -filter
 
 # nosD：主题图标、壁纸、字体、音效与文档站都是运行时资源或构建输入，整包留普通 git；
 # 只有 nosdshell 的 Assets/Screenshots 是文档截图（发版与 guix 包都会剔除它）。

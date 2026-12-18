@@ -31,7 +31,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: games/osu/LZSync
+    working-directory: apps/games/LZSync
 
 env:
   REALM_VERSION: "20.1.1"
@@ -59,16 +59,16 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version-file: games/osu/LZSync/go.mod
-          cache-dependency-path: games/osu/LZSync/go.sum
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
           cache: true
       - name: realm-core 编译链
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: games/osu/LZSync/build/native
-          key: librealm-${{ env.REALM_VERSION }}-linux-amd64-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-linux-amd64-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 librealm-ffi.so 并装入 resources/linux-amd64/
         run: bash scripts/build-librealm.sh linux-amd64
       - name: 门禁（vet + 全量测试；realmc 测试需要上面的 .so）
@@ -81,11 +81,11 @@ jobs:
         with:
           name: release-linux
           path: |
-            games/osu/LZSync/build/linux-amd64/*.deb
-            games/osu/LZSync/build/linux-amd64/*.rpm
-            games/osu/LZSync/build/linux-amd64/*.AppImage
-            games/osu/LZSync/build/linux-amd64/*.tar.gz
-            games/osu/LZSync/build/linux-amd64/install.sh
+            apps/games/LZSync/build/linux-amd64/*.deb
+            apps/games/LZSync/build/linux-amd64/*.rpm
+            apps/games/LZSync/build/linux-amd64/*.AppImage
+            apps/games/LZSync/build/linux-amd64/*.tar.gz
+            apps/games/LZSync/build/linux-amd64/install.sh
           if-no-files-found: error
 
   windows:
@@ -94,19 +94,19 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: games/osu/LZSync
+        working-directory: apps/games/LZSync
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version-file: games/osu/LZSync/go.mod
-          cache-dependency-path: games/osu/LZSync/go.sum
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: games/osu/LZSync/build/native
-          key: librealm-${{ env.REALM_VERSION }}-windows-x64-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-windows-x64-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 realm-ffi.dll（MSVC）并装入 resources/windows-amd64/
         run: bash scripts/build-librealm.sh windows-x64
       - name: 随附 VC++ 运行库（realm-ffi.dll 为 /MD 动态链接）
@@ -132,8 +132,8 @@ jobs:
         with:
           name: release-windows
           path: |
-            games/osu/LZSync/build/windows-amd64/*.exe
-            games/osu/LZSync/build/windows-amd64/*.zip
+            apps/games/LZSync/build/windows-amd64/*.exe
+            apps/games/LZSync/build/windows-amd64/*.zip
           if-no-files-found: error
 
   macos:
@@ -143,14 +143,14 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version-file: games/osu/LZSync/go.mod
-          cache-dependency-path: games/osu/LZSync/go.sum
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
         uses: actions/cache@v4
         with:
-          path: games/osu/LZSync/build/native
-          key: librealm-${{ env.REALM_VERSION }}-macos-universal-${{ hashFiles('games/osu/LZSync/scripts/build-librealm.sh') }}
+          path: apps/games/LZSync/build/native
+          key: librealm-${{ env.REALM_VERSION }}-macos-universal-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
       - name: 构建 librealm-ffi.dylib（universal）并装入 resources/darwin/
         run: |
           command -v cmake >/dev/null || brew install cmake
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: games/osu/LZSync/build/darwin-universal/*.dmg
+          path: apps/games/LZSync/build/darwin-universal/*.dmg
           if-no-files-found: error
 
   release:
@@ -191,9 +191,9 @@ jobs:
               split(line, f, /[ \t]/); if (f[1] == ver) in_sec=1; next
             }
             in_sec { print }
-          ' games/osu/LZSync/CHANGELOG.md > release-notes.md
+          ' apps/games/LZSync/CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then
-            echo "::error::games/osu/LZSync/CHANGELOG.md 缺少 ## [$v] 或 ## $v 小节"
+            echo "::error::apps/games/LZSync/CHANGELOG.md 缺少 ## [$v] 或 ## $v 小节"
             exit 1
           fi
           cat release-notes.md

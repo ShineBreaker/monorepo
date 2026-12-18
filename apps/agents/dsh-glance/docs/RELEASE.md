@@ -136,7 +136,7 @@ Notes:
 Two GitHub Actions workflows in the monorepo root implement the policy:
 
 - `.github/workflows/dsh-glance-ci.yml` runs on `main` pushes and pull
-  requests that touch `apps/agents/dsh-plugins/dsh-glance/`: installs system
+  requests that touch `apps/agents/dsh-glance/`: installs system
   dependencies directly on `ubuntu-26.04` (no Guix required),
   then runs `just code-verify`, `just test-plugin` and
   `node scripts/release.mjs check`. It is reusable via `workflow_call`.

@@ -4,11 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - apps/agents/dsh-plugins/dsh-glance/**
+      - apps/agents/dsh-glance/**
       - .github/workflows/dsh-glance-ci.yml
   pull_request:
     paths:
-      - apps/agents/dsh-plugins/dsh-glance/**
+      - apps/agents/dsh-glance/**
       - .github/workflows/dsh-glance-ci.yml
   workflow_call:
 
@@ -17,7 +17,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: apps/agents/dsh-plugins/dsh-glance
+    working-directory: apps/agents/dsh-glance
 
 jobs:
   verify:
@@ -41,7 +41,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/agents/dsh-plugins/dsh-glance -> target
+          workspaces: apps/agents/dsh-glance -> target
 
       - name: Run code verification gates
         run: just code-verify

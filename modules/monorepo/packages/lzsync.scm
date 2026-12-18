@@ -29,7 +29,7 @@
   #:use-module (gnu packages gtk)
   #:use-module (gnu packages vulkan))
 
-(define %source-dir (project-directory "games/osu/LZSync"))
+(define %source-dir (project-directory "apps/games/LZSync"))
 
 ;; 版本的事实源是 mygo.json。
 (define %version
