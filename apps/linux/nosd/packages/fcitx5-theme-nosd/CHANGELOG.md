@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-19
+
+### 变更
+
+- **打包**：`debian/changelog` 的源包名由 `fcitx5-theme-deepin` 改回 `fcitx5-theme-nosd`，与 `debian/control` 的 `Source` 一致（c15326a8）。
+- **仓库迁移**：组件随 nosd 并入 `ShineBreaker/monorepo`（`apps/linux/nosd/packages/fcitx5-theme-nosd`），发版 tag 仍为 `fcitx5-theme-nosd-v*`。
+
 ## [1.2.0] - 2026-11-16
 
 ### 变更
