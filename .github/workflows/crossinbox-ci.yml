@@ -1,0 +1,47 @@
+name: CrossInbox CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/android/crossinbox/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/crossinbox-ci.yml
+  pull_request:
+    paths:
+      - apps/android/crossinbox/**
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
+      - .github/workflows/crossinbox-ci.yml
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: apps/android/crossinbox
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          build-root-directory: apps/android/crossinbox
+
+      - name: Run unit tests and debug build
+        run: just -f "$GITHUB_WORKSPACE/justfile" crossinbox-ci
