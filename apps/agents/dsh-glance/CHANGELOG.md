@@ -8,6 +8,24 @@ Versioning and release rules are documented in [docs/RELEASE.md](docs/RELEASE.md
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-19
+
+First release from the `ShineBreaker/monorepo` repository. Application behavior
+is identical to 1.0.0.
+
+### Changed
+
+- The source moved to `apps/agents/dsh-glance` in `ShineBreaker/monorepo`;
+  releases are published from the monorepo and tagged `dsh-glance-v*`.
+- The Guix package definition moved to the monorepo root
+  (`modules/monorepo/packages/dsh-glance.scm`); it still reads the version from
+  `Cargo.toml`.
+- Release workflow: the CI check-out now initializes a SHA-256 repository.
+
+### Fixed
+
+- `justfile`: detecting Guix no longer spawns an interactive shell.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added
@@ -32,5 +50,6 @@ Versioning and release rules are documented in [docs/RELEASE.md](docs/RELEASE.md
   tag-driven GitHub Release pipeline.
 - GNU Guix package definition, desktop entry, icons and reproducible manifest.
 
-[Unreleased]: https://github.com/ShineBreaker/dsh-glance/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/ShineBreaker/dsh-glance/releases/tag/v1.0.0
+[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...HEAD
+[1.0.1]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.0...dsh-glance-v1.0.1
+[1.0.0]: https://github.com/ShineBreaker/monorepo/releases/tag/dsh-glance-v1.0.0
