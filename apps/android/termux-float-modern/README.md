@@ -11,13 +11,12 @@ A [Termux] plugin app to show the terminal in a floating terminal window.
 
 
 ### Contents
-- [Installation](#Installation)
-- [Fork Features](#Fork-Features)
-- [Terminal and App Settings](#Terminal-and-App-Settings)
-- [Debugging](#Debugging)
-- [Worthy Of Note](#Worthy-Of-Note)
-- [For Maintainers and Contributors](#For-Maintainers-and-Contributors)
-- [Forking](#Forking)
+- [Installation](#installation)
+- [Fork Features](#fork-features)
+- [Terminal and App Settings](#terminal-and-app-settings)
+- [Debugging](#debugging)
+- [For Maintainers and Contributors](#for-maintainers-and-contributors)
+- [Forking](#forking)
 ##
 
 

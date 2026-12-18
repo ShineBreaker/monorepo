@@ -3,16 +3,25 @@
 
 from __future__ import annotations
 
+import html
+import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 MATRIX = ROOT / "tooling/project-matrix.toml"
 LINK_RE = re.compile(r"!?\[[^]]*\]\(([^)]+)\)")
 FENCED_CODE_RE = re.compile(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$")
-URL_SCHEMES = ("http://", "https://", "mailto:", "#")
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$")
+SETEXT_RE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+EXPLICIT_ID_RE = re.compile(r"[ \t]+\{#([^}]+)\}[ \t]*$")
+HTML_ID_RE = re.compile(r"\bid\s*=\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+URL_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 
 def matrix_paths() -> list[Path]:
@@ -30,8 +39,10 @@ def markdown_files() -> list[Path]:
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
+        env=os.environ.copy(),
         check=True,
         capture_output=True,
+        timeout=30,
     ).stdout.decode("utf-8").split("\0")
     return sorted(
         ROOT / name
@@ -40,25 +51,84 @@ def markdown_files() -> list[Path]:
     )
 
 
+def heading_slug(heading: str) -> str:
+    heading = html.unescape(heading)
+    heading = re.sub(r"!?\[([^]]*)\]\([^)]+\)", r"\1", heading)
+    heading = re.sub(r"`+([^`]+)`+", r"\1", heading)
+    heading = HTML_TAG_RE.sub("", heading).lower()
+    heading = "".join(
+        character
+        for character in heading
+        if not unicodedata.category(character).startswith("P") or character in "_-"
+    )
+    return re.sub(r"\s+", "-", heading.strip())
+
+
+def markdown_anchors(text: str) -> set[str]:
+    anchors = {html.unescape(anchor) for anchor in HTML_ID_RE.findall(text)}
+    headings: list[str] = []
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        heading = HEADING_RE.match(line)
+        if heading:
+            headings.append(heading.group(1))
+        elif index + 1 < len(lines) and SETEXT_RE.match(lines[index + 1]):
+            headings.append(line.strip())
+
+    occurrences: dict[str, int] = {}
+    for heading in headings:
+        explicit_id = EXPLICIT_ID_RE.search(heading)
+        if explicit_id:
+            anchors.add(html.unescape(explicit_id.group(1)))
+            continue
+        slug = heading_slug(heading)
+        if not slug:
+            continue
+        occurrence = occurrences.get(slug, 0)
+        anchor = slug if occurrence == 0 else f"{slug}-{occurrence}"
+        while anchor in anchors:
+            occurrence += 1
+            anchor = f"{slug}-{occurrence}"
+        anchors.add(anchor)
+        occurrences[slug] = occurrence + 1
+    return anchors
+
+
 def check_links() -> list[str]:
     errors: list[str] = []
+    anchor_cache: dict[Path, set[str]] = {}
     for document in markdown_files():
         text = FENCED_CODE_RE.sub("", document.read_text(encoding="utf-8"))
-        for target in LINK_RE.findall(text):
-            target = target.strip().split("#", 1)[0].strip()
-            if not target or target.startswith(URL_SCHEMES):
-                continue
+        for raw_target in LINK_RE.findall(text):
+            target = raw_target.strip()
             if target.startswith("<") and target.endswith(">"):
                 target = target[1:-1]
-            if Path(target).suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
+            if URL_SCHEME_RE.match(target):
                 continue
-            candidate = (document.parent / target).resolve()
+            path, has_fragment, fragment = target.partition("#")
+            path = unquote(path).strip()
+            if path.startswith("?"):
+                path = ""
+            if Path(path).suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
+                continue
+            candidate = document if not path else (document.parent / path).resolve()
             try:
                 candidate.relative_to(ROOT)
             except ValueError:
                 continue
             if not candidate.exists():
                 errors.append(f"{document.relative_to(ROOT)} -> {target}")
+                continue
+            if not has_fragment or not fragment:
+                continue
+            anchor_document = candidate / "README.md" if candidate.is_dir() else candidate
+            if anchor_document.suffix.lower() != ".md" or not anchor_document.is_file():
+                continue
+            if anchor_document not in anchor_cache:
+                anchor_text = FENCED_CODE_RE.sub("", anchor_document.read_text(encoding="utf-8"))
+                anchor_cache[anchor_document] = markdown_anchors(anchor_text)
+            if unquote(fragment) not in anchor_cache[anchor_document]:
+                errors.append(f"{document.relative_to(ROOT)} -> {target} (标题锚点不存在)")
     return errors
 
 
