@@ -5,7 +5,7 @@ default:
     @just --list
 
 projects:
-    tooling/monorepo-task.sh list
+    @tooling/monorepo-task.sh list
 
 docs-check:
     python3 tooling/check-docs.py

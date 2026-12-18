@@ -47,10 +47,7 @@ jobs:
           workspaces: apps/agents/dsh-glance -> target
 
       - name: Run code verification gates
-        run: just code-verify
-
-      - name: Run plugin tests and i18n self-test
-        run: just test-plugin
+        run: just -f "$GITHUB_WORKSPACE/justfile" dsh-glance-ci
 
       - name: Check version metadata consistency
         run: node scripts/release.mjs check

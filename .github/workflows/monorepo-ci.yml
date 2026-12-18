@@ -1,0 +1,39 @@
+name: monorepo root CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - AGENTS.md
+      - README.md
+      - docs/**
+      - tooling/**
+      - justfile
+      - .github/workflows/monorepo-ci.yml
+  pull_request:
+    paths:
+      - AGENTS.md
+      - README.md
+      - docs/**
+      - tooling/**
+      - justfile
+      - .github/workflows/monorepo-ci.yml
+  workflow_call:
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: read
+
+jobs:
+  root:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install root task runner
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends just
+      - name: Validate root contract
+        run: just check
+      - name: Validate project matrix
+        run: test "$(just projects | wc -l)" -eq 10

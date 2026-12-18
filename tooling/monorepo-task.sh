@@ -51,7 +51,14 @@ case "$project:$task" in
     ;;
   guix-center:ci)
     cd "$root/apps/linux/guix-center"
-    just check
+    go build ./...
+    go vet ./...
+    CGO_ENABLED=0 go test ./... -count=1
+    go tool mygo vet .
+    go tool mygo generate
+    git diff --exit-code -- locales
+    test -z "$(gofmt -l .)"
+    CGO_ENABLED=1 go test -race ./... -count=1
     ;;
   nosd:ci)
     cd "$root/apps/linux/nosd"

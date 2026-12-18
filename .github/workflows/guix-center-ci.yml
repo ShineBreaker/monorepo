@@ -28,22 +28,12 @@ jobs:
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
+      - name: Install root task runner
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends just
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/linux/guix-center/go.mod
           # 根目录没有 go.mod，不指定的话模块缓存会被跳过
           cache-dependency-path: apps/linux/guix-center/go.sum
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - name: vet
-        run: go vet ./...
-      - name: build
-        run: go build ./...
-      - name: test
-        run: go test ./...
-      - name: mygo vet
-        run: go tool mygo vet .
-      - name: generated locales
-        run: go tool mygo generate && git diff --exit-code -- locales
-      - name: race
-        run: CGO_ENABLED=1 go test -race ./...
+      - name: Run unified project gate
+        run: just -f "$GITHUB_WORKSPACE/justfile" guix-center-ci
