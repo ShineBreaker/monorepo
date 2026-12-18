@@ -168,7 +168,7 @@ python3 tools/codegen/generate.py --check && python3 tools/codegen/check.py
 for f in packages/agenote-hooks/hooks/*.mjs; do node --check "$f"; done
 for f in packages/dsh-agenote/*.js; do cp "$f" "/tmp/dsh-$(basename "${f%.js}").mjs"; node --check "/tmp/dsh-$(basename "${f%.js}").mjs"; done
 # agenote-hooks（claude / codex / zcode 共用）：上游校验器 + 语法
-claude plugin validate packages/agenote-hooks --strict && claude plugin validate .
+claude plugin validate packages/agenote-hooks --strict && claude plugin validate "$(git rev-parse --show-toplevel)"
 for f in packages/agenote-hooks/hooks/*.mjs; do node --check "$f"; done
 # Cindy 插件：main.js 是沙箱脚本，worker 是 CJS；selftest 用桩替身跑分支
 node --check packages/agenote-cindy/main.js
