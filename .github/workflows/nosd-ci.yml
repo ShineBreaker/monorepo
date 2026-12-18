@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - apps/linux/nosd/**
+      - justfile
+      - tooling/**
       - .github/workflows/nosd-ci.yml
   pull_request:
     paths:
       - apps/linux/nosd/**
+      - justfile
+      - tooling/**
       - .github/workflows/nosd-ci.yml
 
 env:
@@ -33,7 +37,7 @@ jobs:
     steps:
       - name: Install tools
         run: |
-          pacman -Syu --noconfirm --needed git qt6-declarative quickshell python
+          pacman -Syu --noconfirm --needed git qt6-declarative quickshell python just
 
       - uses: actions/checkout@v6
 
@@ -45,14 +49,13 @@ jobs:
           [ -n "$bin" ] || { echo "qmllint not found after install" >&2; exit 1; }
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
 
-      - name: Lint all QML files
-        working-directory: apps/linux/nosd/packages/nosdshell
+      - name: Run root nosd gate
         env:
           QMLLINT: ${{ steps.qmllint.outputs.bin }}
           QTQML: /usr/lib/qt6/qml
           QSQML: /usr/lib/qt6/qml
           NOSD_VERIFY_DIR: /tmp/nosd-verify
-        run: ./Scripts/dev/lint.sh
+        run: just -f "$GITHUB_WORKSPACE/justfile" nosd-ci
 
   # Cheap sanity for the helper scripts shipped in the repo.
   scripts:
@@ -83,17 +86,6 @@ jobs:
           set -euo pipefail
           python3 Scripts/dev/check-settings-keys.py
           python3 Scripts/dev/check-translations.py
-
-  # 跨组件令牌一致性：spec/tokens.toml 与 GTK CSS / Kvantum / Style.qml
-  # 的漂移检查。monorepo 前这一步只能在本机跑（靠 sibling 目录约定），
-  # 现在全部消费方都在仓内，必须进 CI。
-  tokens:
-    name: tokens
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - name: check tokens
-        run: python3 apps/linux/nosd/tools/check-tokens.py apps/linux/nosd
 
   # 仓库级工具链（release build.py 等）的语法自检。
   repo-tools:
