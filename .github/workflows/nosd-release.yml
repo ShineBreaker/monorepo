@@ -120,11 +120,6 @@ jobs:
     if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      # checkout 放在下载 artifact 之前：它默认会清理工作区里未跟踪的文件
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.TAG }}
-
       - uses: actions/download-artifact@v7
         with:
           pattern: dist-${{ needs.build.outputs.component }}
@@ -135,15 +130,8 @@ jobs:
           path: dist
         continue-on-error: true
 
-      # tag 前缀即 packages/ 下的组件目录，源码包只带这一份：整个项目近 50MB，
-      # 而 shell 包与主题包的构建都只用得到各自的组件目录。
-      - name: 切出源码包（固定版本的 Guix 包从这里取源）
-        working-directory: ${{ github.workspace }}
-        env:
-          COMPONENT: ${{ needs.build.outputs.component }}
-        run: .github/scripts/source-archive.sh "$TAG" "apps/linux/nosd/packages/$COMPONENT"
-
-      # artifact 与源码包都落在工作区根；不覆盖的话会沿用顶层的项目目录，找不到 dist/
+      # artifact 落在工作区根的 dist/；不覆盖的话会沿用顶层的项目目录（本 job
+      # 不 checkout，那个目录并不存在），找不到文件
       - name: 创建 / 更新 GitHub Release
         working-directory: ${{ github.workspace }}
         env:
@@ -153,13 +141,13 @@ jobs:
           set -euo pipefail
           COMPONENT="${{ needs.build.outputs.component }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* dist-src/* --clobber
+            gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" \
               --title "$TAG" \
               --notes-file "dist/release_notes.md" \
               --latest=false \
-              dist/* dist-src/*
+              dist/*
           fi
           echo "::notice::组件 $COMPONENT 发布完成：$TAG"
 
