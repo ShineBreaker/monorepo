@@ -36,7 +36,7 @@ Noctalia supports multiple Discord client alternatives that can be themed.
   - Go to **Settings → Themes**
   - Toggle one of the two available Noctalia themes
 
-![Discord](../../../../../assets/app-theming/discord.png)
+![Discord](../../assets/app-theming/discord.png)
 
 ## Troubleshooting
 

@@ -1,4 +1,4 @@
-![tmux dark and light Material themes](screenshot.png)
+![tmux dark and light Material themes](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tmux/screenshot.png)
 
 ## Options
 

@@ -8,9 +8,9 @@ Tested with Paseo 0.18.1 and Noctalia 5.6.0 on Linux.
 
 ## Screenshots
 
-![Paseo with the Noctalia theme in dark mode](screenshot-dark.png)
+![Paseo with the Noctalia theme in dark mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/paseo/screenshot-dark.png)
 
-![Paseo with the Noctalia theme in light mode](screenshot-light.png)
+![Paseo with the Noctalia theme in light mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/paseo/screenshot-light.png)
 
 ## What it themes
 

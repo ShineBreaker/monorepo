@@ -3,9 +3,9 @@
 Keeps [HyprFM](https://github.com/soyeb-jim285/hyprfm), a Qt6/QML file manager for Wayland, in sync with the
 Noctalia palette.
 
-![HyprFM with the Noctalia theme, dark palette](screenshot-dark.png)
+![HyprFM with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/hyprfm/screenshot-dark.png)
 
-![HyprFM with the Noctalia theme, light palette](screenshot-light.png)
+![HyprFM with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/hyprfm/screenshot-light.png)
 
 ## What it themes
 

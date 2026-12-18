@@ -2,7 +2,7 @@
 
 Gives a theme to [WayVR](https://github.com/wayvr-org/wayvr) to have it in the same colors as Noctalia.
 
-![WayVR with the Noctalia theme](screenshot.png)
+![WayVR with the Noctalia theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/wayvr/screenshot.png)
 
 ## Setup
 

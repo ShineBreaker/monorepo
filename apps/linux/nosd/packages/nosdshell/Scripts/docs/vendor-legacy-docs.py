@@ -13,6 +13,7 @@ Starlight-specific constructs to plain kramdown markdown that Jekyll
   <Tabs><TabItem label="x">           -> #### x section headings
   <LinkCard title href description>   -> bullet link
   <ImageLightbox src={var} alt>       -> ![](assets/<file>) + copies asset
+  Local Markdown image links copy their source assets while preserving paths
   <IpcCommand prefix cmd>             -> inline `prefix cmd`
   <FaqItem question>...</FaqItem>     -> <details markdown="1">
   <Aside type>...</Aside>             -> blockquote callout
@@ -39,6 +40,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "docs" / "legacy"
@@ -87,6 +89,7 @@ ADMON_TITLES = {
     "important": "Important",
     "danger": "Danger",
 }
+MARKDOWN_IMAGE_RE = re.compile(r"(!\[[^]]*\]\()([^)\s]+)([^)]*\))")
 
 
 def parse_frontmatter(text):
@@ -269,6 +272,7 @@ class Converter:
         self.src_root = Path(src_root)
         self.assets = {}  # var name -> source path
         self.copied = set()
+        self.source_assets = self.src_root.parents[2] / "assets"
 
     def convert_file(self, path):
         rel = path.relative_to(self.src_root).with_suffix("").as_posix()
@@ -365,6 +369,36 @@ class Converter:
             return m.group(0)
 
         text = re.sub(r"<ImageLightbox\s+([^>]*?)/>", lightbox, text)
+
+        def local_asset(match):
+            target = match.group(2)
+            if urlsplit(target).scheme or target.startswith("//"):
+                return match.group(0)
+            path, separator, fragment = target.partition("#")
+            if path.startswith("/assets/"):
+                source = self.source_assets / unquote(path.removeprefix("/assets/"))
+            else:
+                source = (src_path.parent / unquote(path)).resolve()
+            source = source.resolve()
+            try:
+                asset_rel = source.relative_to(self.source_assets.resolve())
+            except ValueError:
+                return match.group(0)
+            if not source.is_file():
+                return match.group(0)
+            asset_key = asset_rel.as_posix()
+            destination = ASSET_OUT / asset_rel
+            if asset_key not in self.copied:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+                self.copied.add(asset_key)
+            base = out_rel.rsplit("/", 1)[0] if "/" in out_rel else ""
+            rewritten = os.path.relpath(f"assets/{asset_key}", base)
+            if separator:
+                rewritten += f"#{fragment}"
+            return f"{match.group(1)}{rewritten}{match.group(3)}"
+
+        text = MARKDOWN_IMAGE_RE.sub(local_asset, text)
 
         # 7. IpcCommand -> inline code. Attr values may contain '<'/'>'.
         def ipc(m):

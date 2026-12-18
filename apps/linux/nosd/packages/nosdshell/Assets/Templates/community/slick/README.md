@@ -1,5 +1,5 @@
 # Slick
-![](screenshot.png)
+![](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/slick/screenshot.png)
 ---
 Applies the Noctalia palette to [Slick](https://github.com/3kh0/slick). Based on Slick's own Catppuccin themes. Supports live-reload.
 

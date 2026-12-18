@@ -34,7 +34,7 @@ GTK applications include most GNOME apps and many Linux applications. Noctalia c
       - Open `nwg-look`
       - Select `adw-gtk3` from the theme list
       - Click "Apply"
-      - ![nwg-look](../../../../../assets/app-theming/nwg-look.png)
+      - ![nwg-look](../../assets/app-theming/nwg-look.png)
    
   - **Using command line:**
      ```bash

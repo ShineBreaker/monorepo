@@ -27,13 +27,13 @@ differ.
 
 ## Screenshots
 
-![OpenMeters with the Dark Noctalia theme applied](screenshot2.png)
+![OpenMeters with the Dark Noctalia theme applied](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/openmeters/screenshot2.png)
 
-![OpenMeters with the Light Noctalia theme applied](screenshot4.png)
+![OpenMeters with the Light Noctalia theme applied](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/openmeters/screenshot4.png)
 
-![OpenMeters with the Dark Everforest theme applied](screenshot1.png)
+![OpenMeters with the Dark Everforest theme applied](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/openmeters/screenshot1.png)
 
-![OpenMeters with the Light Horizon theme applied](screenshot3.png)
+![OpenMeters with the Light Horizon theme applied](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/openmeters/screenshot3.png)
 
 ## Undo
 

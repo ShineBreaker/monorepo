@@ -13,10 +13,10 @@ Generates a [Sable Client](https://git.sable.moe/SableClient/sable-next) theme w
 Below are screenshots for Dark and Light mode under a color palette with a wallpaper as source.
 
 ### Dark Mode
-![Sable Client in Dark Mode](./dark_mode.png)
+![Sable Client in Dark Mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sable/dark_mode.png)
 
 ### Light Mode
-![Sable Client in Light Mode](./light_mode.png)
+![Sable Client in Light Mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sable/light_mode.png)
 
 ## Notes
 

@@ -10,13 +10,13 @@ friends.
 
 | Dark | Light |
 | --- | --- |
-| ![cosmic-files, Noctalia dark](screenshot.png) | ![cosmic-files, Noctalia light](light-screenshot.png) |
+| ![cosmic-files, Noctalia dark](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/cosmic/screenshot.png) | ![cosmic-files, Noctalia light](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/cosmic/light-screenshot.png) |
 
 The same theme driven by two other built-in palettes:
 
 | Catppuccin | Tokyo Night |
 | --- | --- |
-| ![cosmic-files, Catppuccin](screenshot-catppuccin.png) | ![cosmic-files, Tokyo Night](screenshot-tokyo-night.png) |
+| ![cosmic-files, Catppuccin](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/cosmic/screenshot-catppuccin.png) | ![cosmic-files, Tokyo Night](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/cosmic/screenshot-tokyo-night.png) |
 
 ## What it writes
 

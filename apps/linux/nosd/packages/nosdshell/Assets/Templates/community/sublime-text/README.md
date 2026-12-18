@@ -34,16 +34,16 @@ Set `color_scheme` to the Noctalia file directly (not `"auto"`); Noctalia itself
 when your system switches between dark and light.
 
 ST4 with the Noctalia dark theme:
-![ST4 with the Noctalia dark theme](st4-noctalia-dark.png)
+![ST4 with the Noctalia dark theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st4-noctalia-dark.png)
 
 ST4 with the Noctalia light theme:
-![ST4 with the Noctalia light theme](st4-noctalia-light.png)
+![ST4 with the Noctalia light theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st4-noctalia-light.png)
 
 ST3 with the Gruvbox dark theme:
-![ST4 with the Gruvbox dark theme](st4-gruvbox-dark.png)
+![ST4 with the Gruvbox dark theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st4-gruvbox-dark.png)
 
 ST3 with the Gruvbox light theme:
-![ST4 with the Gruvbox light theme](st4-gruvbox-light.png)
+![ST4 with the Gruvbox light theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st4-gruvbox-light.png)
 
 ## Sublime Text 3
 
@@ -68,7 +68,7 @@ this template created it and it is otherwise empty) and your `theme` / `color_sc
 revert.
 
 ST3 with the Noctalia dark theme:
-![ST3 with the Noctalia dark theme](st3-noctalia-dark.png)
+![ST3 with the Noctalia dark theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st3-noctalia-dark.png)
 
 ST3 with the Noctalia light theme:
-![ST3 with the Noctalia light theme](st3-noctalia-light.png)
+![ST3 with the Noctalia light theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-text/st3-noctalia-light.png)

@@ -3,9 +3,9 @@
 Keeps [Vivaldi](https://vivaldi.com/) in sync with the Noctalia palette by
 installing a native Vivaldi user theme.
 
-![Vivaldi with the Noctalia dark palette](screenshot.png)
+![Vivaldi with the Noctalia dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/vivaldi/screenshot.png)
 
-![Vivaldi with the Noctalia light palette](light-screenshot.png)
+![Vivaldi with the Noctalia light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/vivaldi/light-screenshot.png)
 
 ## What it themes
 

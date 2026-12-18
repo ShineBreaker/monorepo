@@ -4,9 +4,9 @@ Noctalia palette for GNOME Text Editor, as two GtkSourceView 5 style schemes:
 syntax colors, selection, current line, line numbers, search match, bracket
 match and the diff/gutter groups follow the active Noctalia theme.
 
-![GNOME Text Editor with the Noctalia dark scheme](screenshots/dark.webp)
+![GNOME Text Editor with the Noctalia dark scheme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/gnome-text-editor/screenshots/dark.webp)
 
-![GNOME Text Editor with the Noctalia light scheme](screenshots/light.webp)
+![GNOME Text Editor with the Noctalia light scheme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/gnome-text-editor/screenshots/light.webp)
 
 ## Setup
 

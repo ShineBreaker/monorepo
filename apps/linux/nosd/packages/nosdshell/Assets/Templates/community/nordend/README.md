@@ -2,9 +2,9 @@
 
 Themes [Nordend](https://github.com/pankaspe/nordend-fm), a native Wayland file manager, with the Noctalia palette.
 
-![Nordend with the Noctalia theme, dark palette](screenshot-dark.png)
+![Nordend with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/nordend/screenshot-dark.png)
 
-![Nordend with the Noctalia theme, light palette](screenshot-light.png)
+![Nordend with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/nordend/screenshot-light.png)
 
 ## What is themed
 

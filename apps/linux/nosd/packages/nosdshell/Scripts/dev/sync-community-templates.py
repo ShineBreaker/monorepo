@@ -25,11 +25,13 @@
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
 
 SHELL_ROOT = Path(__file__).resolve().parent.parent.parent
 VENDOR_DIR = SHELL_ROOT / "Assets" / "Templates" / "community"
@@ -53,8 +55,8 @@ def is_screenshot(path: Path) -> bool:
     return path.suffix.lower() in SKIP_SUFFIXES or "screenshot" in path.name.lower()
 
 
-def copy_app_files(src_dir: Path, dst_dir: Path) -> list:
-    """复制一个应用目录里除 screenshot/VCS 外的全部文件，返回相对路径列表。"""
+def copy_app_files(src_dir: Path, dst_dir: Path, image_base_url: str) -> list:
+    """复制应用文件，并让 README 截图链接指向钉版本的上游图像。"""
     copied = []
     if dst_dir.exists():
         shutil.rmtree(dst_dir)
@@ -63,7 +65,27 @@ def copy_app_files(src_dir: Path, dst_dir: Path) -> list:
         if item.name in SKIP_NAMES or is_screenshot(item):
             continue
         if item.is_file():
-            shutil.copy2(item, dst_dir / item.name)
+            destination = dst_dir / item.name
+            if item.name == "README.md":
+                readme = item.read_text(encoding="utf-8")
+                image_link = re.compile(r"(!\[[^]]*\]\()([^)\s]+)([^)]*\))")
+
+                def upstream_image(match: re.Match) -> str:
+                    target = match.group(2)
+                    if urlsplit(target).scheme or target.startswith(("//", "/", "#")):
+                        return match.group(0)
+                    source = (src_dir / unquote(target.split("#", 1)[0])).resolve()
+                    try:
+                        source.relative_to(src_dir.resolve())
+                    except ValueError:
+                        return match.group(0)
+                    if not source.is_file():
+                        return match.group(0)
+                    return f"{match.group(1)}{urljoin(image_base_url, target)}{match.group(3)}"
+
+                destination.write_text(image_link.sub(upstream_image, readme), encoding="utf-8")
+            else:
+                shutil.copy2(item, destination)
             copied.append(item.name)
     return copied
 
@@ -240,7 +262,8 @@ def sync(community_src: Path, v5_src) -> int:
             continue
         if app in overlap or app in skip:
             continue  # 文件也不复制：排除理由见 _overrides.toml
-        copied = copy_app_files(app_dir, VENDOR_DIR / app)
+        image_base_url = f"https://raw.githubusercontent.com/noctalia-dev/community-templates/{commit}/{app}/"
+        copied = copy_app_files(app_dir, VENDOR_DIR / app, image_base_url)
         if not copied:
             warnings.append(f"{app}: no files copied")
             continue
@@ -272,7 +295,8 @@ def sync(community_src: Path, v5_src) -> int:
             if not src.is_dir():
                 warnings.append(f"{app}: v5 源目录不存在")
                 continue
-            copy_app_files(src, VENDOR_DIR / app)
+            image_base_url = f"https://raw.githubusercontent.com/noctalia-dev/noctalia-shell/{commit}/assets/templates/{app}/"
+            copy_app_files(src, VENDOR_DIR / app, image_base_url)
             manifest = v5_manifest(app, builtin_toml)
             entry, warns = build_catalog_entry(app, manifest, overrides, v5=True)
             warnings.extend(warns)

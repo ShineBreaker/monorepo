@@ -139,6 +139,7 @@ case "$project:$task" in
   nosd:tools-ci)
     set -euo pipefail
     find tools -name "*.py" -print0 | xargs -0 -n1 python3 -m py_compile
+    PYTHONDONTWRITEBYTECODE=1 python3 packages/nosdshell/Scripts/test/test-vendor-doc-images.py
     python3 tools/release/build.py --list
     python3 tools/release/test_release_script.py
     ;;

@@ -1,6 +1,6 @@
 # Glow
 
-![Glow using the Noctalia theme](screenshot.png)
+![Glow using the Noctalia theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/glow/screenshot.png)
 
 Tested with Glow 3.0.0.
 

@@ -2,9 +2,9 @@
 
 Keeps [Betterbird](https://www.betterbird.eu/) in sync with the Noctalia palette.
 
-![Betterbird with the Noctalia theme, dark palette](screenshot.png)
+![Betterbird with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/betterbird/screenshot.png)
 
-![Betterbird with the Noctalia theme, light palette](light-screenshot.png)
+![Betterbird with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/betterbird/light-screenshot.png)
 
 ## What it themes
 

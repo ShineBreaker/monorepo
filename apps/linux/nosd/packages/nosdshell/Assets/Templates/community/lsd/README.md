@@ -3,7 +3,7 @@
 Adds a Noctalia colour theme for [lsd](https://github.com/lsd-rs/lsd) (LSDeluxe): user, group, permissions, dates,
 sizes, inodes, links, tree edges and Git status.
 
-![lsd with its default colours (top) and the Noctalia theme (bottom), in light mode](screenshot.png)
+![lsd with its default colours (top) and the Noctalia theme (bottom), in light mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/lsd/screenshot.png)
 
 Tested with lsd 1.2.0.
 

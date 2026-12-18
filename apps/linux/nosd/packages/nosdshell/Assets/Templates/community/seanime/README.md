@@ -3,9 +3,9 @@
 Applies the active Noctalia palette to [Seanime](https://seanime.app): the flat theme variables
 and the two Tailwind colour scales its UI is built from (`--color-brand-*`, `--color-gray-*`).
 
-![Seanime home with the Noctalia theme applied](screenshot.png)
+![Seanime home with the Noctalia theme applied](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/seanime/screenshot.png)
 
-![The same screen in light mode](light-screenshot.png)
+![The same screen in light mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/seanime/light-screenshot.png)
 
 ## Prerequisites
 

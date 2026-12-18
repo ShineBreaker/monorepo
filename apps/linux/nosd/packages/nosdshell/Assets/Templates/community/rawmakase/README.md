@@ -26,8 +26,8 @@ Synthetic sample image, with the same Noctalia palette rendered in each mode.
 
 ### Dark
 
-![RAWmakase with the dark Noctalia theme](dark.png)
+![RAWmakase with the dark Noctalia theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/rawmakase/dark.png)
 
 ### Light
 
-![RAWmakase with the light Noctalia theme](light.png)
+![RAWmakase with the light Noctalia theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/rawmakase/light.png)

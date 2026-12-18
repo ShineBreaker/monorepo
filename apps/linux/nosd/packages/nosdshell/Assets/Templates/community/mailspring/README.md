@@ -8,9 +8,9 @@ Mailspring themes are **packages**: a directory under the Mailspring config dir 
 so a theme recolors the whole app just by reassigning those variables. This template renders
 both files straight into `packages/noctalia/`, for a native and a Flatpak install.
 
-![Mailspring with the Noctalia theme, dark palette](screenshot.png)
+![Mailspring with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/mailspring/screenshot.png)
 
-![Mailspring with the Noctalia theme, light palette](light-screenshot.png)
+![Mailspring with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/mailspring/light-screenshot.png)
 
 ## What it themes
 

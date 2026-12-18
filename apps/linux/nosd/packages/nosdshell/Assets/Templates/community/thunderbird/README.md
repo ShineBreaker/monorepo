@@ -2,9 +2,9 @@
 
 Keeps [Thunderbird](https://www.thunderbird.net/) in sync with the Noctalia palette.
 
-![Thunderbird with the Noctalia theme, dark palette](screenshot.png)
+![Thunderbird with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/thunderbird/screenshot.png)
 
-![Thunderbird with the Noctalia theme, light palette](light-screenshot.png)
+![Thunderbird with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/thunderbird/light-screenshot.png)
 
 ## What it themes
 

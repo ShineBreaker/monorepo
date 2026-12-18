@@ -3,9 +3,9 @@
 Themes [retch](https://github.com/l1a/retch), a fast concurrent system information fetcher written in Rust, with
 colors from the Noctalia palette.
 
-![retch with the Noctalia theme, dark palette](screenshot-dark.png)
+![retch with the Noctalia theme, dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/retch/screenshot-dark.png)
 
-![retch with the Noctalia theme, light palette](screenshot-light.png)
+![retch with the Noctalia theme, light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/retch/screenshot-light.png)
 
 ## What it themes
 

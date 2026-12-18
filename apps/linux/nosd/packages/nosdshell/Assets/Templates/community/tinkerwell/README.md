@@ -7,9 +7,9 @@ Tested with Tinkerwell 5.17.4 on Linux.
 
 ## Screenshots
 
-![Tinkerwell with the Noctalia theme in dark mode](screenshot-dark.png)
+![Tinkerwell with the Noctalia theme in dark mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tinkerwell/screenshot-dark.png)
 
-![Tinkerwell with the Noctalia theme in light mode](screenshot-light.png)
+![Tinkerwell with the Noctalia theme in light mode](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tinkerwell/screenshot-light.png)
 
 ## Setup
 

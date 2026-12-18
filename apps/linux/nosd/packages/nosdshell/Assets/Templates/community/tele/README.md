@@ -38,19 +38,19 @@ keybindings:
 The screenshots show tele 2.1.3 rendering a sample Linux chat with the generated theme. tele draws photos through the Kitty graphics protocol, so the two pictures are placed where tele reserves their cells. They are the Noctalia wallpaper from noctalia-dev/noctalia (MIT) and NASA's Apollo 8 Earthrise photo (public domain).
 
 Noctalia dark palette:
-![tele with the Noctalia dark palette](tele-noctalia-dark.png)
+![tele with the Noctalia dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-noctalia-dark.png)
 
 Noctalia light palette:
-![tele with the Noctalia light palette](tele-noctalia-light.png)
+![tele with the Noctalia light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-noctalia-light.png)
 
 Gruvbox dark palette:
-![tele with the Gruvbox dark palette](tele-gruvbox-dark.png)
+![tele with the Gruvbox dark palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-gruvbox-dark.png)
 
 Gruvbox light palette:
-![tele with the Gruvbox light palette](tele-gruvbox-light.png)
+![tele with the Gruvbox light palette](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-gruvbox-light.png)
 
 Palette generated from the Noctalia wallpaper, dark:
-![tele with a palette generated from the Noctalia wallpaper, dark](tele-wallpaper-dark.png)
+![tele with a palette generated from the Noctalia wallpaper, dark](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-wallpaper-dark.png)
 
 Palette generated from the Noctalia wallpaper, light:
-![tele with a palette generated from the Noctalia wallpaper, light](tele-wallpaper-light.png)
+![tele with a palette generated from the Noctalia wallpaper, light](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/tele/tele-wallpaper-light.png)

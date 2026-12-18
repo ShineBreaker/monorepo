@@ -28,16 +28,16 @@ make install          # 装到 $PREFIX/share/fcitx5/themes/{nosd,nosd-dark}
 ### 浅色主题
 
 单行：
-![nosd1](img/nosd.png)
+![nosd1](img/deepin-light.png)
 多行：
-![nosd2](img/nosd2.png)
+![nosd2](img/deepin-light2.png)
 
 ### 深色主题
 
 单行：
-![nosd-dark1](img/nosd-dark.png)
+![nosd-dark1](img/deepin-dark.png)
 多行：
-![nosd-dark2](img/nosd-dark2.png)
+![nosd-dark2](img/deepin-dark2.png)
 
 ## 已知问题
 

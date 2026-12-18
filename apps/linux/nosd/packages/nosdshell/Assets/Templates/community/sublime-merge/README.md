@@ -29,16 +29,16 @@ No color scheme setting is needed: while the Noctalia theme is selected, Merge r
 files below and uses the Noctalia color scheme everywhere.
 
 Sublime Merge with the Noctalia dark theme:
-![Sublime Merge with the Noctalia dark theme](smerge-noctalia-dark.png)
+![Sublime Merge with the Noctalia dark theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-merge/smerge-noctalia-dark.png)
 
 Sublime Merge with the Noctalia light theme:
-![Sublime Merge with the Noctalia light theme](smerge-noctalia-light.png)
+![Sublime Merge with the Noctalia light theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-merge/smerge-noctalia-light.png)
 
 Sublime Merge with the Gruvbox dark theme:
-![Sublime Merge with the Gruvbox dark theme](smerge-gruvbox-dark.png)
+![Sublime Merge with the Gruvbox dark theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-merge/smerge-gruvbox-dark.png)
 
 Sublime Merge with the Gruvbox light theme:
-![Sublime Merge with the Gruvbox light theme](smerge-gruvbox-light.png)
+![Sublime Merge with the Gruvbox light theme](https://raw.githubusercontent.com/noctalia-dev/community-templates/db1ae4b1fcab96dbe4d54949ea3948a365c75dd5/sublime-merge/smerge-gruvbox-light.png)
 
 ## Generated files
 
