@@ -217,7 +217,7 @@ def patch_runtime_page(text, out_rel):
     if out_rel == "getting-started/faq.md":
         replacements = [
             (
-                "For other distributions, you can install manually but will need **[noctalia-qs](https://github.com/noctalia-dev/noctalia-qs)** (our custom fork of Quickshell) from source - the upstream `quickshell` package from your distro's repositories will not work. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
+                "For other distributions, you can install manually but will need to build **[noctalia-qs](https://github.com/noctalia-dev/noctalia-qs)** (our custom fork of Quickshell) from source - the upstream `quickshell` package from your distro's repositories will not work. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
                 "For other distributions, install the **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)** from source or your distribution's nosDshell package. The shell imports the fork-only `Quickshell.Services.Keyring` module, so the upstream `quickshell` package is not a supported runtime. See the [manual installation instructions](installation.md#manual-install) for steps.\n",
             ),
             (
@@ -237,7 +237,7 @@ def patch_runtime_page(text, out_rel):
             ),
             (
                 "This will automatically pull in `noctalia-qs` (the Quickshell runtime) as a dependency. If you only want the Quickshell fork without the shell config, install `noctalia-qs` instead.\n",
-                "This archived repository will automatically pull in `noctalia-qs` (the legacy Quickshell runtime) as a dependency. For nosDshell, use the `quickshell-nosd` package from the nosd-pkgs distribution repository instead; if you only need the fork, install that package without the shell config.\n",
+                "This archived repository will automatically pull in `noctalia-qs` (the legacy Quickshell runtime) as a dependency. For nosDshell, use the `quickshell-nosd-git` package from the nosd-pkgs distribution repository instead; if you only need the fork, install that package without the shell config.\n",
             ),
             (
                 "> If you already have the `quickshell` or `quickshell-git` package installed, you must remove it first as `noctalia-qs` conflicts with it:\n",
@@ -249,11 +249,11 @@ def patch_runtime_page(text, out_rel):
             ),
             (
                 "paru -S noctalia-qs brightnessctl git imagemagick python\n",
-                "# Use the nosd-pkgs channel/flake for the runtime; the legacy `noctalia-qs`\n# package below is not a supported nosDshell runtime.\nparu -S quickshell-nosd brightnessctl git imagemagick python\n",
+                "# Install the fork from nosd-pkgs (choose Guix or Nix), then install the\n# ordinary command-line dependencies with the system package manager.\n# guix install quickshell-nosd-git\n# nix profile install github:nosDshell/nosd-pkgs#quickshell-nosd-git\nparu -S brightnessctl git imagemagick python\n",
             ),
             (
                 "- `noctalia-qs` - Core shell framework\n",
-                "- `quickshell-nosd` - Core shell framework; provides the fork-only Keyring QML module\n",
+                "- `quickshell-nosd-git` - Core shell framework; provides the fork-only Keyring QML module\n",
             ),
         ]
     else:
