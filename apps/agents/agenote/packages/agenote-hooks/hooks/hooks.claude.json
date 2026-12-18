@@ -1,0 +1,76 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs\"",
+            "timeout": 15,
+            "statusMessage": "agenote: 读取记事本状态与记忆简报…"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "搞定|完成|做完了|测试通过|可以用了|一切正常|都没问题|都正常|就这些|先这样|暂时够了|就这样|没了|ship it|looks good|[Dd]one[.!]",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-submit.mjs\"",
+            "timeout": 5,
+            "statusMessage": "agenote: 检测到完成信号…"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-inject.mjs\"",
+            "timeout": 10,
+            "statusMessage": "agenote: 记忆召回注入…"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/pre-tool-use.mjs\"",
+            "timeout": 3,
+            "statusMessage": "agenote: 检查命令规范…"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/post-tool-use.mjs\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENOTE_HOST=claude node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs\"",
+            "timeout": 5,
+            "statusMessage": "agenote: 检查本轮是否结束…"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "agenote",
+  "displayName": "agenote 经验库",
+  "version": "0.1.0",
+  "description": "把 agenote 跨 agent 经验库接进 Codex：会话开始注入使用规则与记忆简报、每轮按需召回、任务完成时提醒 agent 做经验留痕，外加 /agenote:summarize|curate|health 斜杠命令。行为规范由 agenote-skills 定义，插件只做事件触发与注入通道。",
+  "author": { "name": "BrokenShine", "url": "https://github.com/ShineBreaker" },
+  "license": "MIT",
+  "keywords": ["agenote", "knowledge-base", "memory", "hooks"],
+  "repository": "https://github.com/ShineBreaker/agenote/tree/main/packages/agenote-hooks",
+  "hooks": "./hooks/hooks.codex.json",
+  "commands": "./commands"
+}
