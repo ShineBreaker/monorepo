@@ -1,0 +1,25 @@
+# monorepo 约定
+
+> 9 个原本独立的仓库按原相对路径并入。各项目自带 `AGENTS.md`、`README.md` 与构建约定，进入项目目录后以项目自己的文件为准；本文件只写跨项目约定，保持精简。
+
+## 根目录
+
+项目导航见 [README.md](README.md)。根下只放跨项目的部分：
+
+| 路径                                               | 内容                                                   |
+| -------------------------------------------------- | ------------------------------------------------------ |
+| `.github/workflows/`                               | 全部 CI 与发版 workflow，命名 `<项目名>-ci.yml`、`<项目名>-release.yml` |
+| `.guix-channel`、`modules/monorepo/`               | 开发期 Guix 包定义；固定版本的正式定义在 jeans channel |
+| `.claude-plugin/marketplace.json`                  | agenote 插件市场清单，宿主只认仓库根这一份             |
+| `.gitattributes`                                   | 全仓库唯一的 Git LFS 规则                              |
+
+## 约定
+
+- **发版**：各项目独立版本与 CHANGELOG，发布 tag 为 `<项目名>-vX.Y.Z`，打在 `main` 的提交上。并入时迁入的历史 tag（含 agenote 早期的 13 个裸 `v*`）只作追溯：它们指向的提交里 workflow 还在子目录，推上去不会触发发版。
+- **CI**：`defaults.run.working-directory` 只作用于 `run:`；`uses:` 里的路径（`path`、`go-version-file`、`hashFiles` 等）要写带项目前缀的仓库根相对路径。tag 推送不评估 `paths`。
+- **Guix**：包定义放 `modules/monorepo/packages/<项目>.scm`，源码目录经 `(monorepo utils)` 的 `project-directory` 取；`guix` 的 `-L` 只认绝对路径：
+  ```sh
+  guix build -L "$PWD/modules" -e "(@@ (monorepo packages guix-center) guix-center)"
+  ```
+- **LFS**：位图、音视频、字体、安装包与原生库走 LFS；构建输入（应用图标、`go:embed` 资源、mipmap 等）由根里的目录例外留作普通 git。子目录不要再写 `filter=lfs`，会盖掉这些例外。
+- **提交**：沿用各项目自己的规范；跨项目的改动 scope 用 `repo`。

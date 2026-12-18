@@ -1,0 +1,4 @@
+# 各项目自带的 .gitignore 管各自目录，这里只放跨项目通用的本地文件。
+*~
+# video-agent-kit 插件启动时在仓库根落下的标记
+/.video_agent/
