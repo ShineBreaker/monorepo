@@ -67,7 +67,7 @@ jobs:
       - name: realm-core 编译链
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
       - name: 缓存 realm-core 产物
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/games/LZSync/build/native
           key: librealm-${{ env.REALM_VERSION }}-linux-amd64-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
@@ -105,7 +105,7 @@ jobs:
           cache-dependency-path: apps/games/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/games/LZSync/build/native
           key: librealm-${{ env.REALM_VERSION }}-windows-x64-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
@@ -149,7 +149,7 @@ jobs:
           cache-dependency-path: apps/games/LZSync/go.sum
           cache: true
       - name: 缓存 realm-core 产物
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/games/LZSync/build/native
           key: librealm-${{ env.REALM_VERSION }}-macos-universal-${{ hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
