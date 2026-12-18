@@ -8,11 +8,15 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+彻底脱离上游 Colloid / KvLibadwaita，基于统一令牌与 `base.svg` 单源重建自研 `nosd` / `nosdDark` 主题，控件几何、叠加梯与配色全面对齐 nosDshell 与 GTK3/GTK4。
+
 ### 变更
 
-- 全面脱离上游 `Colloid` / `KvLibadwaita`，基于 `spec/tokens.toml` 经 `tools/gen-themes.py` 与 `tools/theme-src/kvantum/base.svg` 重建自研 `nosd` / `nosdDark`（置于 `nosd/` 目录）。
-- 控件形状与几何全面对齐 nosDshell 与 GTK3/GTK4：`32 px` 胶囊按钮（`r=16`）、`32 px` 输入框/下拉框（`r=6`，`1 px` 主色聚焦框）、`16×16` 圆角方形复选与正圆单选、`2 px` 滑轨与 `12 px` 白旋钮、`2 px` 进度条（含禁用态）、`8 px` 通道 / `4 px` 拇指滚动条、`r=8` 菜单与单边框弹出阴影。
-- `[GeneralColors]` 28 角色扁平化并对齐 `button=overlay_strong` 与 38%（`61`）禁用态，`[MenuItem]` 高亮悬停文字统一采用 `on_primary`。
+- 全面脱离上游 `Colloid` / `KvLibadwaita`，基于 `spec/tokens.toml` 经 `tools/gen-themes.py` 与 `tools/theme-src/kvantum/base.svg` 重建自研 `nosd` / `nosdDark`（置于 `nosd/` 目录）（28bff6430）。
+- 控件形状与几何全面对齐 nosDshell 与 GTK3/GTK4：`32 px` 胶囊按钮（`r=16`）、`32 px` 输入框/下拉框（`r=6`，`1 px` 主色聚焦框）、`16×16` 圆角方形复选与正圆单选、`2 px` 滑轨与 `12 px` 白旋钮、`2 px` 进度条（含禁用态）、`8 px` 通道 / `4 px` 拇指滚动条、`r=8` 菜单与单边框弹出阴影（28bff6430）。
+- `[GeneralColors]` 28 角色扁平化并对齐 `button=overlay_strong` 与 38%（`61`）禁用态，`[MenuItem]` 高亮悬停文字统一采用 `on_primary`（511472843）。
 
 ## [0.4.0] - 2026-11-17
 

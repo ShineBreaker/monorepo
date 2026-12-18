@@ -10,11 +10,19 @@
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-18
+
+这一版把 nosDshell 的界面体系收敛到 4 px 格式塔间距阶梯与单一令牌源（`spec/tokens.toml`）：Shell、GTK3/GTK4 与 Kvantum 三端由生成器统一产出，并补齐 accentOverride 透传、深浅主题切换与 22 角色调色板对齐。
+
+---
+
 ### 变更
 
-- 建立全量 4 px 格式塔间距阶梯与统一令牌契约（`spec/tokens.toml`、`DESIGN.md`、`Style.qml`、`Colors.qml`），清理全部旧版 `radius*` 别名与硬编码绕过，并在 `check-raw-values.py` 增设 4 px 与旧圆角静态护栏。
-- 重建 GTK3/GTK4（`gtk3.css` / `gtk4.css` 模板）与 Kvantum 模板（`kvantum-nosd.{svg,kvconfig}` / `kvantum-nosd-dark.{svg,kvconfig}`），全面替代旧 `kvantum-colloid.*`，统一由 `tools/gen-themes.py` 从 `spec/tokens.toml` 单源生成。
-- `nosd-theme` 增加 `--accent-override`、`nosd-helpers` 修复 `gtk_refresh` 深浅主题镜像切换、`qtct.conf` 对齐全 22 角色调色板与 38% 禁用态。
+- 建立全量 4 px 格式塔间距阶梯与统一令牌契约（`spec/tokens.toml`、`DESIGN.md`、`Style.qml`、`Colors.qml`），清理全部旧版 `radius*` 别名与硬编码绕过，并在 `check-raw-values.py` 增设 4 px 与旧圆角静态护栏：[`430c18528`](https://github.com/nosDshell/nosd/commit/430c185280c7b9136ccb2cbd8b2f7687fcd3afb0)
+- 对齐 shell 的 4 px 令牌与公共控件，收敛模块里的旧圆角与绕过令牌写法：[`0dc875d1c`](https://github.com/nosDshell/nosd/commit/0dc875d1cad93766e244c9b6aa9f1156e0900256)、[`77ff0107a`](https://github.com/nosDshell/nosd/commit/77ff0107a7009547b9dc99ab9b1463364f44624b)
+- 重建 GTK3/GTK4（`gtk3.css` / `gtk4.css` 模板）与 Kvantum 模板（`kvantum-nosd.{svg,kvconfig}` / `kvantum-nosd-dark.{svg,kvconfig}`），全面替代旧 `kvantum-colloid.*`，统一由 `tools/gen-themes.py` 从 `spec/tokens.toml` 单源生成：[`83c9fe157`](https://github.com/nosDshell/nosd/commit/83c9fe15796e7a335ee0d54135dae5531433c070)、[`28bff6430`](https://github.com/nosDshell/nosd/commit/28bff6430a954c11a380ec2eed8c80b0747122f7)
+- `nosd-theme` 增加 `--accent-override`、`nosd-helpers` 修复 `gtk_refresh` 深浅主题镜像切换、`qtct.conf` 对齐全 22 角色调色板与 38% 禁用态：[`1b4fb8fda`](https://github.com/nosDshell/nosd/commit/1b4fb8fdabcb395cbc81c89b99c25cefe4fdfaaf)
+- 升级全量令牌/主题校验与四列视觉验收，并同步设计文档：[`511472843`](https://github.com/nosDshell/nosd/commit/511472843fc14807fc8ab764cc1fe46f018ae24f)
 
 ## [1.7.8] - 2026-12-05
 
@@ -984,7 +992,8 @@ nosDshell 基于 Noctalia v4（Quickshell/QML），保留其全部功能，以 D
 - Guix 打包（`nosdshell.scm`）与 Nix flake（含 home-manager / NixOS 模块）。
 - 运行在上游 Quickshell 0.3.1，另带两个 pipewire UAF 补丁（`packaging/patches/`）。
 
-[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.8...HEAD
+[Unreleased]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.8.0...HEAD
+[1.8.0]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.8...nosdshell-v1.8.0
 [1.7.8]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.5...nosdshell-v1.7.8
 [1.7.7.5]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.4...nosdshell-v1.7.7.5
 [1.7.7.4]: https://github.com/nosDshell/nosD/compare/nosdshell-v1.7.7.3...nosdshell-v1.7.7.4
