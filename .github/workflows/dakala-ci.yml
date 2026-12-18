@@ -44,7 +44,7 @@ jobs:
         run: ./gradlew ktlintCheck test assembleDebug --no-configuration-cache
 
       - name: 上传 debug APK
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: dakala-debug
           path: apps/android/dakala/app/build/outputs/apk/debug/app-debug.apk

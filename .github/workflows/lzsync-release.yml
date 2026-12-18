@@ -79,7 +79,7 @@ jobs:
         run: go tool mygo build -platform linux/amd64
       - name: 装配 AppImage
         run: bash scripts/package-appimage.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: |
@@ -130,7 +130,7 @@ jobs:
           Get-ChildItem build/windows-amd64 -File |
             Where-Object { $_.Name -notlike "*Setup*" } |
             Compress-Archive -DestinationPath "build/windows-amd64/LZSync-$v-windows-amd64.zip" -Force
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -161,7 +161,7 @@ jobs:
         run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
       - name: go tool mygo build（darwin/universal：ad-hoc 签名 .app + .dmg）
         run: go tool mygo build -platform darwin/universal
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: apps/games/LZSync/build/darwin-universal/*.dmg
