@@ -48,7 +48,7 @@ jeans channel 里有同名包时会提示含糊，guix 取的是这里的定义�
 
 ## 克隆
 
-位图、音视频、字体与安装包走 Git LFS，规则只在根 `.gitattributes`；构建输入留普通 git，所以不带 LFS 的检出也能构建。
+位图、音视频、字体与安装包走 Git LFS，规则只在根 `.gitattributes`；构建输入留普通 git，所以不带 LFS 的检出也能构建。仓库用 SHA-256 对象格式，Git 2.30 起克隆时自动匹配。
 
 ```sh
 git lfs install   # 每台机器一次
