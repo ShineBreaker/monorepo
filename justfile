@@ -10,7 +10,7 @@ projects:
 
 # 通过项目矩阵中登记的 Justfile 执行局部配方。
 project-task project recipe *ARGS:
-    @tooling/monorepo-task.sh {{project}} just {{recipe}} {{ARGS}}
+    @tooling/monorepo-task.sh {{ project }} just {{ recipe }} {{ ARGS }}
 
 # 校验文档链接、矩阵路径并运行根级测试。
 docs-check:
