@@ -4,8 +4,8 @@
 ;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;; SPDX-License-Identifier: MIT
 
-;; Version: 0.1.1
-;; Package-Version: 0.1.1
+;; Version: 0.1.2
+;; Package-Version: 0.1.2
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: tools, org, productivity
 
@@ -28,7 +28,7 @@
 ;; package-install-file 报 "Invalid version syntax"——本包此前实际
 ;; 装不上，只有 git 目录手工 load 的路子能跑。
 (define-package "agenote"
-  "0.1.1"
+  "0.1.2"
   "Emacs 前端：知识卡片浏览、搜索与健康度面板（纯 agenote CLI 适配层）"
   '((emacs "29.1"))
   :url "https://github.com/ShineBreaker/agenote"
