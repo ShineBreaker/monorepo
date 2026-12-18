@@ -176,27 +176,34 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # checkout 放在下载 artifact 之前：它默认会清理工作区里未跟踪的文件
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
       - uses: actions/download-artifact@v7
         with:
           name: dist-${{ needs.build.outputs.component }}
           path: dist
 
+      - name: 切出源码包（固定版本的 Guix 包从这里取源）
+        run: .github/scripts/source-archive.sh "$TAG" apps/agents/agenote
+
       - name: 创建 / 更新 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          # 本 job 不 checkout，gh 必须靠 GH_REPO 定位仓，否则会先跑
-          # git 探测并死于 "not a git repository"
+          # gh 直接按 GH_REPO 定位仓，不去工作区做 git 探测
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           COMPONENT="${{ needs.build.outputs.component }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" dist/* dist-src/* --clobber
           else
             gh release create "$TAG" \
               --title "$TAG" \
               --notes-file "dist/release_notes.md" \
               --latest=false \
-              dist/*
+              dist/* dist-src/*
           fi
           echo "::notice::组件 $COMPONENT 发布完成：$TAG"

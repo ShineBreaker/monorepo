@@ -65,6 +65,10 @@ jobs:
       - name: 构建 linux/amd64 与 linux/arm64
         run: go tool mygo build -platform linux/amd64,linux/arm64 -version "${GITHUB_REF_NAME#guix-center-}" -o build
 
+      - name: 切出源码包（固定版本的 Guix 包从这里取源）
+        working-directory: ${{ github.workspace }}
+        run: .github/scripts/source-archive.sh "${GITHUB_REF_NAME}" apps/linux/guix-center
+
       - name: 收拢产物与校验和
         run: |
           # 不要用仓库里的 assets/：那里是界面主题资源。
@@ -76,6 +80,7 @@ jobs:
           cp build/linux-amd64/install.sh release/install.sh
           cp build/linux-amd64/PKGBUILD release/PKGBUILD-x86_64
           cp build/linux-arm64/PKGBUILD release/PKGBUILD-aarch64
+          mv "$GITHUB_WORKSPACE"/dist-src/* release/
           cd release
           sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
           cat SHA256SUMS
@@ -97,6 +102,7 @@ jobs:
             - `*_amd64.deb`、`*-1.x86_64.rpm`、`PKGBUILD-x86_64`（`arm64` / `aarch64`
               同理）：Debian/Ubuntu、Fedora/RHEL、Arch 的系统包。
             - `install.sh`：上面那个用户级安装脚本，两个架构共用。
+            - `guix-center-*-src.tar.gz`：源码包，保留 monorepo 内的目录布局。
             - `SHA256SUMS`：`sha256sum -c SHA256SUMS` 校验。
 
             包内已带特权助手 `guix-center-helper`，但没有 polkit 策略：没把

@@ -120,14 +120,10 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#dsh-glance-v}"
           mkdir -p release-assets
           mv dist/* release-assets/
-          git archive \
-            --format=tar.gz \
-            --prefix="dsh-glance-${VERSION}/" \
-            -o "release-assets/dsh-glance-${VERSION}.tar.gz" \
-            HEAD:apps/agents/dsh-glance
+          .github/scripts/source-archive.sh "${GITHUB_REF_NAME}" apps/agents/dsh-glance
+          mv dist-src/* release-assets/
           (cd release-assets && sha256sum * > SHA256SUMS)
           node apps/agents/dsh-glance/scripts/release.mjs notes "${GITHUB_REF_NAME#dsh-glance-}" > release-notes.md
           ls -lh release-assets
