@@ -1,6 +1,6 @@
-name: Release
+name: nosd Release
 
-# monorepo 组件独立发版（docs/adr/0001）：tag 前缀即组件名，一个提交可
+# nosd 的组件独立发版（docs/adr/0001）：tag 前缀即组件名，一个提交可
 # 携带多个 tag，每个 tag 只触发自己组件的流水线。
 #
 #   nosdshell-v1.7.7         → nosdshell-<v>.tar.gz + GitHub Release
@@ -8,8 +8,8 @@ name: Release
 #   nosd-kvantum-theme-v0.1.0 → tar.gz + GitHub Release
 #   fcitx5-theme-nosd-v1.2.0 → tar.gz + deb/pkg + GitHub Release
 #
-# ⚠️ 历史 `v*` tag（v1.7.5…v1.7.6.1，旧 nosDshell 布局）仍有效可引用，
-#    但**新发版一律用 `<component>-v*`**；`v*` 不再触发本流水线。
+# ⚠️ 并入 monorepo 前的裸 `v*` tag 已改名为 `nosd-v*`（旧 nosDshell 布局，
+#    仅作追溯）；**新发版一律用 `<component>-v*`**。
 # ⚠️ 一次 push 最多 3 个 tag，超出则全部 workflow 不触发——多组件同发
 #    分批推或逐个推。
 on:
@@ -27,6 +27,11 @@ on:
 
 permissions:
   contents: write
+
+# 脚本都按自身位置推导 nosd 的根，run 步骤在项目目录内执行即可原样工作
+defaults:
+  run:
+    working-directory: apps/linux/nosd
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
@@ -62,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ steps.sel.outputs.component }}
-          path: dist/${{ steps.sel.outputs.component }}/
+          path: apps/linux/nosd/dist/${{ steps.sel.outputs.component }}/
           retention-days: 7
 
   # ── 2. 系统包（有打包物料的组件：deb / rpm / pkg.tar）────────
@@ -91,11 +96,12 @@ jobs:
           set -euo pipefail
           cd "packages/$COMPONENT"
           VER="${VERSION#"$COMPONENT"-v}"
+          PKG_DIST="$GITHUB_WORKSPACE/apps/linux/nosd/dist/$COMPONENT"
           if [ -d debian ]; then
             dch -v "${VER}-1" "CI build ${VERSION}" || true
             dpkg-buildpackage -us -uc -b
-            mkdir -p "$GITHUB_WORKSPACE/dist/$COMPONENT"
-            mv ../*.deb "$GITHUB_WORKSPACE/dist/$COMPONENT/" || true
+            mkdir -p "$PKG_DIST"
+            mv ../*.deb "$PKG_DIST/" || true
           fi
           if [ -f "rpm/$COMPONENT.spec" ]; then
             : # TODO: rpmbuild 需要源码包布局，见 build-deb；首版先只出 deb/tar
@@ -104,7 +110,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: pkg-${{ needs.build.outputs.component }}
-          path: dist/${{ needs.build.outputs.component }}/
+          path: apps/linux/nosd/dist/${{ needs.build.outputs.component }}/
           retention-days: 7
 
   # ── 3. GitHub Release（全部组件）────────────────────────────
@@ -136,6 +142,7 @@ jobs:
             gh release create "$TAG" \
               --title "$TAG" \
               --notes-file "dist/release_notes.md" \
+              --latest=false \
               dist/*
           fi
           echo "::notice::组件 $COMPONENT 发布完成：$TAG"
@@ -160,6 +167,7 @@ jobs:
         with:
           ref: main
       - name: isDevelopment 改回 true 并推送
+        # 向 monorepo 的 main 推送：GITHUB_TOKEN 需要仓库设置里的写权限
         run: |
           set -euo pipefail
           sed -i 's/isDevelopment: false/isDevelopment: true/' \

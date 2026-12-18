@@ -1,14 +1,14 @@
-name: Pages
+name: nosd Pages
 
 # nosdshell 的 docs/（Jekyll，含 vendored legacy 文档）发布到 GitHub Pages。
-# monorepo 后源目录不再是仓根 /docs，改用 Actions 部署路径。
+# 每个仓库只有一个 Pages 站点：并入 monorepo 后它由 nosd 的文档占用。
 
 on:
   push:
     branches: [main]
     paths:
-      - "packages/nosdshell/docs/**"
-      - ".github/workflows/pages.yml"
+      - "apps/linux/nosd/packages/nosdshell/docs/**"
+      - ".github/workflows/nosd-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,6 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: packages/nosdshell/docs
+          path: apps/linux/nosd/packages/nosdshell/docs
       - id: deployment
         uses: actions/deploy-pages@v4
