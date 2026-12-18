@@ -6,20 +6,26 @@ on:
     paths:
       - AGENTS.md
       - README.md
+      - apps/**/*.md
+      - .agents/**
       - docs/**
+      - modules/**
       - tooling/**
       - justfile
-      - .github/actions/setup-just/**
-      - .github/workflows/monorepo-ci.yml
+      - .github/actions/**
+      - .github/workflows/**
   pull_request:
     paths:
       - AGENTS.md
       - README.md
+      - apps/**/*.md
+      - .agents/**
       - docs/**
+      - modules/**
       - tooling/**
       - justfile
-      - .github/actions/setup-just/**
-      - .github/workflows/monorepo-ci.yml
+      - .github/actions/**
+      - .github/workflows/**
   workflow_call:
 
 env:
@@ -37,4 +43,14 @@ jobs:
       - name: Validate root contract
         run: just check
       - name: Validate workflow YAML
-        run: ruby -e 'require "yaml"; ARGV.each { |path| YAML.parse_file(path) }' .github/workflows/*.yml .github/actions/setup-just/action.yml
+        run: |
+          ruby -ryaml -e '
+            ARGV.each do |path|
+              document = YAML.safe_load_file(path, aliases: true)
+              unless document.dig("env", "GIT_DEFAULT_HASH") == "sha256"
+                abort("#{path}: top-level GIT_DEFAULT_HASH must be sha256")
+              end
+            end
+            puts "workflow YAML and SHA-256 environment checks passed"
+          ' .github/workflows/*.yml
+          ruby -e 'require "yaml"; YAML.parse_file(".github/actions/setup-just/action.yml")'
