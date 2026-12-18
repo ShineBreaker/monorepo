@@ -6,3 +6,6 @@
 # .agents/skills/ 是各项目集中的 agent skills，随仓库跟踪；agent 的工作产物不跟踪
 .agents/*
 !.agents/skills/
+
+# .github/scripts/source-archive.sh 在本地试跑时的输出
+/dist-src/
