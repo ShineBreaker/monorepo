@@ -470,7 +470,9 @@ func TestPipelineChecksLockBeforeStartingCommands(t *testing.T) {
 	}{
 		{"", false}, {"(list)", false}, {"(list", false},
 		{`(list (channel (branch "main")))`, false}, {pin + " 42", false},
+		{`(list (channel (name 'guix) (commit "` + strings.Repeat("b", 63) + `")))`, false},
 		{pin, true}, {"(compute-my-pinned-channels)", true},
+		{`(list (channel (name 'guix) (commit "` + strings.Repeat("b", 64) + `")))`, true},
 	} {
 		if err := os.WriteFile(plan.Lock, []byte(tc.lock), 0o600); err != nil {
 			t.Fatal(err)

@@ -34,7 +34,7 @@ exec guile --no-auto-compile -e main -s "$0" "$@"
   (match entry
     (('channel fields ...)
      (match (filter (match-lambda (('commit . _) #t) (_ #f)) fields)
-       (((_ (? string? rev))) (string-match "^[0-9a-fA-F]{40}$" rev))
+       (((_ (? string? rev))) (string-match "^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$" rev))
        (_ #f)))
     (_ #f)))
 

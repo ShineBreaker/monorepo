@@ -145,8 +145,9 @@ func parseChannelLock(data []byte) ([]ChannelCommit, error) {
 		if !literal {
 			return nil, errs.ErrUnsupportedShape
 		}
-		if _, err := hex.DecodeString(rev); len(rev) != 40 || err != nil {
-			return nil, fmt.Errorf("频道提交须是 40 位十六进制值: %w", errs.ErrValidation)
+		// 40 位是 SHA-1 仓库，64 位是 SHA-256 仓库。
+		if _, err := hex.DecodeString(rev); (len(rev) != 40 && len(rev) != 64) || err != nil {
+			return nil, fmt.Errorf("频道提交须是 40 或 64 位十六进制值: %w", errs.ErrValidation)
 		}
 		ch := ChannelCommit{Commit: strings.ToLower(rev)}
 		name := entry.Find("name").SingleArgument("name")

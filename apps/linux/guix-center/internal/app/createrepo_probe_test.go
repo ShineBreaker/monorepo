@@ -107,6 +107,12 @@ func testScaffoldApply(t *testing.T, dir, script string) {
 			t.Fatalf("%v: argv=%q, err=%v", tc.args, got, err)
 		}
 	}
+	// SHA-256 仓库的频道提交是 64 位，少一位仍要拒绝。
+	writeOldLock(t, dir, "(list (channel (name 'guix) (commit \""+strings.Repeat("b", 64)+"\")))\n")
+	run(0, "dry-run", "home")
+	writeOldLock(t, dir, "(list (channel (name 'guix) (commit \""+strings.Repeat("b", 63)+"\")))\n")
+	run(1, "dry-run", "home")
+	writeOldLock(t, dir, lock)
 	t.Setenv("MOCK_RC", "37")
 	run(37, "build")
 }

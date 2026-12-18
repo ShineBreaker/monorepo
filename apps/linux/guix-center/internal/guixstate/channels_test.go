@@ -66,11 +66,17 @@ func TestDescribeLockProvenance(t *testing.T) {
 	if err != nil || len(got) != 2 || ChannelRevision(got, "guix") != rev || got[1].URL != "repo" || got[1].Branch != "main" {
 		t.Fatalf("%v: %v", got, err)
 	}
+	// SHA-256 仓库的频道提交是 64 位。
+	long := strings.Repeat("0123456789abcdef", 4)
+	if got, err := ParseChannelLock([]byte(`(list (channel (name 'monorepo) (commit "` + strings.ToUpper(long) + `")))`)); err != nil || ChannelRevision(got, "monorepo") != long {
+		t.Fatalf("64 位提交: %v: %v", got, err)
+	}
 	for _, tc := range []struct {
 		lock string
 		want error
 	}{
 		{`(list (channel (commit "bad")))`, errs.ErrValidation},
+		{`(list (channel (commit "` + strings.Repeat("a", 63) + `")))`, errs.ErrValidation},
 		{`(list (channel (commit "a") (commit "b")))`, errs.ErrValidation},
 		{`(list (channel (inherit my-channel)))`, errs.ErrUnsupportedShape},
 		{`(list (channel (commit my-pinned-revision)))`, errs.ErrUnsupportedShape},

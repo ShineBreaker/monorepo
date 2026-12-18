@@ -74,7 +74,7 @@
 
 在没有脚本的老目录也不必安装 blue：从配置根用 `guix time-machine -C channel.lock -- system build config.scm`；独立 Home 则用 `guix time-machine -C channel.lock -- home build home-configuration.scm`（按实际文件名和锁路径替换）。缺锁先解决来源，不自动退回任意当前 Guix。
 
-通用脚本优先根锁，其次 `source/channel.lock`；只读形如 `guix describe -f channels` 的非空频道列表，每个频道要有一个 40 位十六进制提交，之后不得有多余表达式。它不验证仓库是否可信，也不替 Guix 证明提交可取得。界面写锁时同样要求固定提交。部署前会回读磁盘并拒绝缺锁、语法错误和未固定提交的字面频道列表；既有仓库用 Scheme 计算的频道列表仍交给 Guix 求值，界面无法从中读出锁定提交。示例上的警告也不是首次激活的强制确认。部署时还应预览管线自己的保留世代数、系统参数和后续动作；不要假定它和通用脚本有相同副作用。
+通用脚本优先根锁，其次 `source/channel.lock`；只读形如 `guix describe -f channels` 的非空频道列表，每个频道要有一个 40 或 64 位十六进制提交（分别来自 SHA-1 与 SHA-256 仓库），之后不得有多余表达式。它不验证仓库是否可信，也不替 Guix 证明提交可取得。界面写锁时同样要求固定提交。部署前会回读磁盘并拒绝缺锁、语法错误和未固定提交的字面频道列表；既有仓库用 Scheme 计算的频道列表仍交给 Guix 求值，界面无法从中读出锁定提交。示例上的警告也不是首次激活的强制确认。部署时还应预览管线自己的保留世代数、系统参数和后续动作；不要假定它和通用脚本有相同副作用。
 
 参考仓库的 blue `rebuild`、`prebuild`、`home`、`init` 委派给自己的 `apply.scm`，只取 `source/channel.lock`。System 的 `--no-kexec`、修剪旧代、成功后更新 locate 索引，以及 `init /mnt` 都是这台机器的策略，不进入新仓库脚本。`iso/` 的 desktop/minimal 声明和救援工具只属于配置仓库，镜像不捆绑操作者的私人工作树。不要把构建救援镜像当作新手接管系统的条件。
 
