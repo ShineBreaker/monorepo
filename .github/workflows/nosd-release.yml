@@ -167,22 +167,27 @@ jobs:
       && needs.build.outputs.component == 'nosdshell'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: main
-      - name: isDevelopment 改回 true 并推送
-        # 向 monorepo 的 main 推送：GITHUB_TOKEN 需要仓库设置里的写权限
+      # main 要求提交带签名：git push 的 bot 提交不会被 GitHub 签名（GH013），
+      # 所以走 Contents API 提交，由 GitHub 代签；写入需要 GITHUB_TOKEN 的写权限。
+      - name: isDevelopment 改回 true 并推送到 main
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sed -i 's/isDevelopment: false/isDevelopment: true/' \
-            packages/nosdshell/Commons/Version.qml
-          # 幂等：release commit 若已在本地做过 reopen，这里就无事可做。
-          if git diff --quiet -- packages/nosdshell/Commons/Version.qml; then
+          path="apps/linux/nosd/packages/nosdshell/Commons/Version.qml"
+          file="repos/$GITHUB_REPOSITORY/contents/$path?ref=main"
+          current=$(gh api "$file" -q .content | base64 -d)
+          # 幂等：release commit 若已把 isDevelopment 置回 true，这里就无事可做。
+          if ! printf '%s\n' "$current" | grep -q 'isDevelopment: false'; then
             echo "::notice::isDevelopment 已是 true（本地已 reopen），跳过提交"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add packages/nosdshell/Commons/Version.qml
-          git commit -m "chore(release): reopen development after $TAG"
-          git push origin main
+          updated=$(printf '%s\n' "$current" \
+            | sed 's/isDevelopment: false/isDevelopment: true/' | base64 -w0)
+          sha=$(gh api "$file" -q .sha)
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+            -f message="chore(release): reopen development after $TAG" \
+            -f branch=main \
+            -f sha="$sha" \
+            -f content="$updated"
