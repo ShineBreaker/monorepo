@@ -86,4 +86,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 验证脚本
 
 `docs/verify.sh` 覆盖能自动化的那部分验收（APK 结构检查 + 目录分流单测）。
-README 第 6 节里的跨 profile 真机用例需要实体设备与 Island，不能脚本化。
+跨 profile 真机用例需要实体设备与 Island，不能脚本化。
+
+## 真机验收
+
+此节适用于在 Android 设备上验证真实分享面板和工作资料切换。先在个人资料与 Island 工作资料中安装同一签名的 APK，然后分别完成以下用例。
+
+如果系统分享面板没有显示资料切换入口，先检查 Island 的跨资料分享设置。资料间 URI 读取授权由系统分享链路提供，CrossInbox 不实现资料间通信。
+
+| 输入 | 操作 | 预期结果 |
+|---|---|---|
+| 图片 | 在个人资料分享，选择工作资料中的 CrossInbox | 工作资料 `Pictures/CrossInbox` 出现原图名，图库可见 |
+| 视频 | 在工作资料分享，选择个人资料中的 CrossInbox | 个人资料 `Movies/CrossInbox` 出现视频 |
+| 多张图片 | 一次选择多张图片后分享 | 每张图片保存，Toast 汇总数量 |
+| ZIP 或 PDF | 分享到 CrossInbox | 文件保存到 `Download/CrossInbox` |
+| 纯文本 | 分享网址或文本 | 内容可从剪贴板粘贴，MediaStore 不增加文件 |
+| 同名文件 | 重复分享同一文件 | MediaStore 自动区分名称，已有内容不被覆盖 |
+
+双向个人 / 工作资料搬运都需验证。用 adb 直接构造 intent 不能替代应用分享面板的验收。
