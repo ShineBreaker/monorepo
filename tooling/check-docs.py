@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""校验渐进式披露文档、项目矩阵路径与本地 Markdown 链接。"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MATRIX = ROOT / "tooling/project-matrix.toml"
+LINK_RE = re.compile(r"!?\[[^]]*\]\(([^)]+)\)")
+URL_SCHEMES = ("http://", "https://", "mailto:", "#")
+
+
+def matrix_paths() -> list[Path]:
+    return [
+        ROOT / path
+        for path in re.findall(r'^path = "([^"]+)"$', MATRIX.read_text(), re.MULTILINE)
+    ]
+
+
+def markdown_files() -> list[Path]:
+    files = [ROOT / "AGENTS.md", ROOT / "README.md"]
+    files.extend(ROOT / name / filename for name in matrix_paths() for filename in ("AGENTS.md", "README.md"))
+    files.extend((ROOT / "docs").rglob("*.md") if (ROOT / "docs").exists() else [])
+    return sorted(path for path in files if path.exists())
+
+
+def check_links() -> list[str]:
+    errors: list[str] = []
+    for document in markdown_files():
+        text = document.read_text(encoding="utf-8")
+        for target in LINK_RE.findall(text):
+            target = target.strip().split("#", 1)[0].strip()
+            if not target or target.startswith(URL_SCHEMES):
+                continue
+            if target.startswith("<") and target.endswith(">"):
+                target = target[1:-1]
+            if Path(target).suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}:
+                continue
+            candidate = (document.parent / target).resolve()
+            try:
+                candidate.relative_to(ROOT)
+            except ValueError:
+                continue
+            if not candidate.exists():
+                errors.append(f"{document.relative_to(ROOT)} -> {target}")
+    return errors
+
+
+def main() -> int:
+    errors: list[str] = []
+    if not MATRIX.exists():
+        errors.append("tooling/project-matrix.toml 不存在")
+    else:
+        errors.extend(
+            f"项目路径不存在：{path.relative_to(ROOT)}"
+            for path in matrix_paths()
+            if not path.is_dir()
+        )
+    errors.extend(check_links())
+    if errors:
+        print("文档/矩阵校验失败：", file=sys.stderr)
+        print("\n".join(f"- {error}" for error in errors), file=sys.stderr)
+        return 1
+    print(f"文档链接与 {len(matrix_paths())} 个项目路径校验通过")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

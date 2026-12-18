@@ -1,0 +1,61 @@
+# Monorepo 应用登记表。路径与本地验证入口只在这里维护。
+
+[[project]]
+name = "agenote"
+path = "apps/agents/agenote"
+kind = "python"
+ci_recipe = "agenote-ci"
+
+[[project]]
+name = "dsh-glance"
+path = "apps/agents/dsh-glance"
+kind = "rust"
+ci_recipe = "dsh-glance-ci"
+
+[[project]]
+name = "pi-ui"
+path = "apps/agents/pi-ui"
+kind = "typescript"
+ci_recipe = "pi-ui-ci"
+
+[[project]]
+name = "crossinbox"
+path = "apps/android/crossinbox"
+kind = "android"
+ci_recipe = "crossinbox-ci"
+
+[[project]]
+name = "dakala"
+path = "apps/android/dakala"
+kind = "android"
+ci_recipe = "dakala-ci"
+
+[[project]]
+name = "termux-float-modern"
+path = "apps/android/termux-float-modern"
+kind = "android"
+ci_recipe = "termux-float-modern-ci"
+
+[[project]]
+name = "lzsync"
+path = "apps/games/LZSync"
+kind = "go"
+ci_recipe = "lzsync-ci"
+
+[[project]]
+name = "termania"
+path = "apps/games/termania"
+kind = "rust"
+ci_recipe = "termania-ci"
+
+[[project]]
+name = "guix-center"
+path = "apps/linux/guix-center"
+kind = "go"
+ci_recipe = "guix-center-ci"
+
+[[project]]
+name = "nosd"
+path = "apps/linux/nosd"
+kind = "qml"
+ci_recipe = "nosd-ci"
