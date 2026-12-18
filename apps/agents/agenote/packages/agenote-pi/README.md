@@ -41,7 +41,7 @@ Subagent processes take no part in any of this. A process carrying `PI_BLOCKED_A
 
 agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote). The standalone repo and the Guix-configs submodule flow are gone (see docs/adr/0005 in the monorepo).
 
-Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See the monorepo root AGENTS.md §7 for the mechanism.
+Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See [Agenote ADR 0005](../../docs/adr/0005-monorepo-unify-seven-components.md) for the mechanism.
 
 Without the dotfiles, prefer Pi's native install: download `agenote-pi-<version>-package.tar.gz` from the matching GitHub Release (its top level is the package root) and run `pi install <unpacked-dir>` — or just run `agenote setup`, which downloads, verifies, and calls it for you. The legacy `agenote-pi-<version>.tar.gz` (top level `agenote-pi/`, no `package.json`) only serves the dotfiles sync script; with it you link `extensions/index.ts` to `~/.config/omp/extensions/agenote-hooks/index.ts` by hand.
 

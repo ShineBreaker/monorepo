@@ -41,7 +41,7 @@ omp 里每个会话都从空白开始。agent 不知道你上周在哪个依赖�
 
 agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote) 的 `packages/agenote-pi`，独立仓与 Guix-configs submodule 流程均已废除（见 monorepo 的 docs/adr/0005）。
 
-日常部署由 Guix-configs dotfiles 托管：`agenote.lock` 钉住发布 tag （`agenote-pi-v<版本>`），`sync-agenote.sh` 拉取对应 GitHub Release 的 tar.gz、校验 sha256 后把扩展软链进 omp 扩展目录。机制详见 monorepo 根 AGENTS.md §7。
+日常部署由 Guix-configs dotfiles 托管：`agenote.lock` 钉住发布 tag （`agenote-pi-v<版本>`），`sync-agenote.sh` 拉取对应 GitHub Release 的 tar.gz、校验 sha256 后把扩展软链进 omp 扩展目录。机制详见 [Agenote ADR 0005](../../docs/adr/0005-monorepo-unify-seven-components.md)。
 
 没有 dotfiles 时，优先走 Pi 原生安装：从对应 GitHub Release 下载 `agenote-pi-<版本>-package.tar.gz`（解包根即 package 根），然后 `pi install <解包目录>`；或直接 `agenote setup`，它会代你完成下载、校验与调用。老形态的 `agenote-pi-<版本>.tar.gz`（顶层是 `agenote-pi/`、无 `package.json`）仅供 dotfiles 的 sync 脚本使用，需要手动把 `extensions/index.ts` 链到 `~/.config/omp/extensions/agenote-hooks/index.ts`。
 

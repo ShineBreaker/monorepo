@@ -63,7 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **`private: true` 已移除**，本包可正式发布到 npm。此前该字段使 `npm publish` 被拒，等于从未真正对外分发过；tag 触发方式见 monorepo 的 `docs/adr/0005-monorepo-unify-seven-components.md`（`dsh-agenote-v*` → npm + GitHub Release）。
+- **`private: true` 已移除**，本包可正式发布到 npm。此前该字段使 `npm publish` 被拒，等于从未真正对外分发过；tag 触发方式见 [Agenote ADR 0005](../../docs/adr/0005-monorepo-unify-seven-components.md)（`dsh-agenote-v*` → npm + GitHub Release）。
 - **迁入 monorepo**：目录 `packages/dsh-agenote/`，原独立仓保留完整历史。
 - **`hooks.js` 的 `COMPLETION_SIGNALS` / `DEBOUNCE_MS` / `IDLE_FALLBACK_MS` 改为生成块**：真相源是仓库根 `spec/injection.toml`，由 `tools/codegen/generate.py` 产出并提交进仓。迁移前信号在本插件、pi、zcode、hermes 四处逐字复制。数值未变（`5*60*1000` 统一写成 `300000`）。
 
