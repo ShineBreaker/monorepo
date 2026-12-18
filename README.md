@@ -1,6 +1,6 @@
 # monorepo
 
-个人项目的单仓库：9 个原本独立的 GitHub 仓库按原有相对路径并入，共享 Git LFS 规则、CI 与开发期的 Guix 包定义。各项目独立版本、独立发版，许可证也各归各（见各自目录下的 `LICENSE`）。跨项目约定见 [AGENTS.md](AGENTS.md)。
+个人项目的单仓库：10 个原本独立的 GitHub 仓库按原有相对路径并入，共享 Git LFS 规则、CI 与开发期的 Guix 包定义。各项目独立版本、独立发版，许可证也各归各（见各自目录下的 `LICENSE`）。跨项目约定见 [AGENTS.md](AGENTS.md)。
 
 ## 项目
 
@@ -13,6 +13,7 @@
 | [dakala](apps/android/dakala/) | `apps/android/dakala` | Android 打卡提醒：监测应用使用时长并定时通知 | Kotlin（Compose、Hilt、Room） | GitHub Releases（APK） |
 | [termux-float-modern](apps/android/termux-float-modern/) | `apps/android/termux-float-modern` | Termux:Float 的 fork：MD3 界面与 tmux 会话共享 | Java（Android） | GitHub Releases（APK） |
 | [guix-center](apps/linux/guix-center/) | `apps/linux/guix-center` | Guix System 桌面控制中心：应用商店、系统设置、时光机 | Go（MyGo 原生 GTK4 UI） | Guix 包；GitHub Releases（deb / rpm / tar.gz） |
+| [nosd](apps/linux/nosd/) | `apps/linux/nosd` | nosDshell：经典 DDE 15 视觉的 Wayland 桌面外壳，连同 GTK、Kvantum、fcitx5 主题 | QML（Quickshell）；Rust 辅助工具；Python 脚本 | GitHub Releases（按组件发版）；Guix 包 |
 | [termania](apps/rust/termania/) | `apps/rust/termania` | 终端 osu!mania 铺面游玩器，支持真人游玩与 autoplay | Rust（ratatui、cpal） | 仅源码 |
 | [LZSync](games/osu/LZSync/) | `games/osu/LZSync` | 让多个 osu! 客户端共用同一套曲库与配置的同步工具 | Go（MyGo 原生 UI、realm-core） | GitHub Releases（Windows / macOS / Linux）；Guix 包 |
 
@@ -29,12 +30,13 @@
 | dakala | `./gradlew ktlintCheck test assembleDebug --no-configuration-cache` |
 | termux-float-modern | `./gradlew test assembleDebug`（Gradle 8.9 不支持 JDK 25） |
 | guix-center | `just check` |
+| nosd | `packages/nosdshell/Scripts/dev/lint.sh`（qmllint 与一致性检查）；`python3 tools/check-tokens.py .` |
 | termania | `just gate` |
 | LZSync | `just gates`；依赖 realm-core 的测试要先准备 `librealm-ffi.so`（`scripts/fetch-librealm.sh`） |
 
 ## Guix 包定义
 
-`modules/monorepo/packages/` 是 dsh-glance、guix-center、lzsync 的开发期包定义（channel 规范，入口为根目录的 `.guix-channel`），源码取自当前检出。固定版本的正式定义在 jeans channel。
+`modules/monorepo/packages/` 是 dsh-glance、guix-center、lzsync、nosd 的开发期包定义（channel 规范，入口为根目录的 `.guix-channel`），源码取自当前检出。固定版本的正式定义在 jeans channel。
 
 `guix` 的 `-L` 只认绝对路径，在仓库根执行：
 
@@ -42,7 +44,7 @@
 guix build -L "$PWD/modules" guix-center
 ```
 
-jeans channel 里有同名包时会提示含糊，guix 取的是这里的定义。各项目的 `justfile` 已封装带绝对 `-L` 的调用（`just pkg-build`、`just package`）。
+jeans channel 里有同名包时会提示含糊，guix 取的是这里的定义。各项目的 `justfile` 已封装带绝对 `-L` 的调用（`just pkg-build`、`just package`；nosd 是 `packages/nosdshell` 下的 `just build`）。
 
 ## 克隆
 
@@ -56,3 +58,9 @@ git clone https://github.com/ShineBreaker/monorepo
 ## 发版
 
 各项目独立版本与 CHANGELOG，发布 tag 为 `<项目名>-vX.Y.Z`（如 `lzsync-v1.7.1`），打在 `main` 的提交上；workflow 在仓库根 `.github/workflows/`，命名 `<项目名>-release.yml`。并入时迁入的历史 tag 只作追溯，不会再触发发版。Releases 页面由全部项目共用，按 tag 前缀区分项目。
+
+nosd 是例外，它沿用自己的约定：按组件前缀发版（`nosdshell-v*`、`nosd-gtk-theme-v*`、`nosd-kvantum-theme-v*`、`fcitx5-theme-nosd-v*`），并入前的裸 `v*` 历史 tag 已改名为 `nosd-v*`。
+
+## 历史
+
+nosd 并入时把 2026-10-04 之前的上游历史拍扁成 3 个基线提交（树与当时的上游完全一致），只保留此后的提交；要追溯更早的 nosd 历史，去 [nosDshell/nosd](https://github.com/nosDshell/nosd)。其余 9 个项目保留完整历史。

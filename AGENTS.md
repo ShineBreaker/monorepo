@@ -1,6 +1,6 @@
 # monorepo 约定
 
-> 9 个原本独立的仓库按原相对路径并入。各项目自带 `AGENTS.md`、`README.md` 与构建约定，进入项目目录后以项目自己的文件为准；本文件只写跨项目约定，保持精简。
+> 10 个原本独立的仓库按原相对路径并入。各项目自带 `AGENTS.md`、`README.md` 与构建约定，进入项目目录后以项目自己的文件为准；本文件只写跨项目约定，保持精简。
 
 ## 根目录
 
@@ -15,7 +15,8 @@
 
 ## 约定
 
-- **发版**：各项目独立版本与 CHANGELOG，发布 tag 为 `<项目名>-vX.Y.Z`，打在 `main` 的提交上。并入时迁入的历史 tag（含 agenote 早期的 13 个裸 `v*`）只作追溯：它们指向的提交里 workflow 还在子目录，推上去不会触发发版。
+- **发版**：各项目独立版本与 CHANGELOG，发布 tag 为 `<项目名>-vX.Y.Z`，打在 `main` 的提交上。并入时迁入的历史 tag（含 agenote 早期的 13 个裸 `v*`）只作追溯：它们指向的提交里 workflow 还在子目录，推上去不会触发发版。nosd 沿用它自己的组件前缀（`nosdshell-v*` 等 4 族，见其 `AGENTS.md`），并入前的裸 `v*` 已改名为 `nosd-v*`。
+- **历史**：nosd（`apps/linux/nosd`）并入时把 2026-10-04 之前的上游历史拍扁成 3 个基线提交（作者日期沿用被替换的上游提交，早于 10-04），只保留此后的提交；更早的历史在 `nosDshell/nosd`，不要在本仓库里追溯。
 - **CI**：`defaults.run.working-directory` 只作用于 `run:`；`uses:` 里的路径（`path`、`go-version-file`、`hashFiles` 等）要写带项目前缀的仓库根相对路径。tag 推送不评估 `paths`。
 - **Guix**：包定义放 `modules/monorepo/packages/<项目>.scm`，源码目录经 `(monorepo utils)` 的 `project-directory` 取；`guix` 的 `-L` 只认绝对路径：
   ```sh
