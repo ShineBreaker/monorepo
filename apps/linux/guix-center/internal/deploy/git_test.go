@@ -81,8 +81,9 @@ func TestGitHeadWithoutCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hash) != 40 || strings.Trim(hash, "0123456789abcdef") != "" {
-		t.Fatalf("hash = %q, want 40 hexadecimal characters", hash)
+	// 夹具仓库的对象格式跟随 git init 的默认值（CI 上是 SHA-256），两种长度都合法。
+	if (len(hash) != 40 && len(hash) != 64) || strings.Trim(hash, "0123456789abcdef") != "" {
+		t.Fatalf("hash = %q, want 40 or 64 hexadecimal characters", hash)
 	}
 	if head := headHash(g, context.Background()); head != hash {
 		t.Fatalf("Head = %q, want %q", head, hash)
