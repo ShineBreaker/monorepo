@@ -40,7 +40,7 @@
 - **落盘**：`safeio.atomic_write` + `kb_lock`（POSIX fcntl.flock / Windows LockFileEx，默认 10s 超时，可在 `[safeio].lock_timeout_seconds` 覆盖）。锁文件在 `<KB>/.agenote.lock`；只读调用不创建锁文件（不存在即免锁），`ensure_dirs` 在只读文件系统上降级跳过。
 - **配置**：只改 `config.py` 的 `SCHEMA`，其他模块从 schema 读。
 - **生成块**：`COMPLETION_SIGNALS` 等 `BEGIN`/`END` 标记之间的内容由 `tools/codegen/generate.py` 从 spec 写入。改语义改 spec 再重新生成；生成物随仓提交（宿主插件独立安装，运行时没有 monorepo）。生成块可以嵌在文件中间。
-- **提交**：`type(scope): 简短描述`（动词开头、小写、无句号），整条消息不超过 100 字符，不加任何署名 trailer。细则见 [§commit](CODING_STANDARDS.md#commit)。
+- **提交的本地覆盖**：不添加署名 trailer；其他格式与正文要求遵循仓库根 [工作流](../../../docs/workflow.md)。
 
 ## 4. 静默失败
 
