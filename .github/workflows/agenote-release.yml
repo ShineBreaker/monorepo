@@ -99,7 +99,7 @@ jobs:
       # trusted publishing：无需在仓库存 API token
       id-token: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: dist-${{ needs.build.outputs.component }}
           path: dist
@@ -137,7 +137,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: dist-${{ needs.build.outputs.component }}
           path: dist
@@ -181,7 +181,7 @@ jobs:
         with:
           ref: ${{ env.TAG }}
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: dist-${{ needs.build.outputs.component }}
           path: dist
