@@ -1,6 +1,6 @@
 # agenote 使用文档
 
-本文档覆盖 agenote CLI 的安装、命令参考、配置与开发。产品定位与功能概览见 [README](README.zh.md)。
+本文档覆盖 agenote CLI 的安装、命令参考、配置与开发。产品定位与功能概览见 [README](../README.zh.md)。
 
 ## 目录
 
@@ -79,7 +79,7 @@ agenote context --mode recall --query "orgfmt 报错"        # BM25 召回
 - 召回带分数下限（`recall_min_score` 默认 8.0，按真实语料 600 样本标定）与最短 query 门槛。「继续」「ok」这类短 prompt 不触发召回。
 - 记忆条目按 `:PROJECT:` 分区隔离，linked worktree 与主仓共享项目身份；带 `:SENSITIVITY:` 的条目只留在 SSOT，不注入不投影。写入侧 secret 门禁扫描 `add` / `update` / `memory --add`，命中密钥形态即拒写，`--allow-secret` 显式豁免；`doctor kb-secrets` 做存量事后审计。
 - 开关的单一真相源在 agenote 侧：`AGENOTE_INJECTION_ENABLED=false` 一键全关，任何注入器随之静默。`[injection.hosts]` 下有 6 个 per-host 开关（zcode、claude、codex、pi、opencode、hermes）。
-- 注入器在 [injectors/](injectors/README.md)：claude 为成品脚本，codex 与 opencode 为 recipe 模板（experimental），zcode 与 hermes 的实装在各自宿主插件内，pi 的实装见 [agenote-pi](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-pi)。追加型注入器共用三件套防上下文膨胀：指纹未变不注、recall 门槛、单会话累计预算。`agenote doctor` 例行检测各宿主自带记忆开关是否已关。
+- 注入器在 [injectors/](../injectors/README.md)：claude 为成品脚本，codex 与 opencode 为 recipe 模板（experimental），zcode 与 hermes 的实装在各自宿主插件内，pi 的实装见 [agenote-pi](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote/packages/agenote-pi)。追加型注入器共用三件套防上下文膨胀：指纹未变不注、recall 门槛、单会话累计预算。`agenote doctor` 例行检测各宿主自带记忆开关是否已关。
 
 ## 配置
 
@@ -108,7 +108,7 @@ agenote config show    # 打印当前生效配置及每个键的来源（env / f
 | `[injection]` / `[injection.hosts]`                        | 注入总开关、会话与召回预算、召回分数门槛、per-host 开关                                  |
 | `[search]` / `[add]` / `[commit]` / `[viz]`                | 检索参数、新卡片默认字段、commit 精准 add 清单、可视化参数                               |
 
-完整键清单与默认值见 `agenote config init` 生成的模板注释，或 [config.py SCHEMA](src/agenote/config.py)（全部键的单一真相源）。
+完整键清单与默认值见 `agenote config init` 生成的模板注释，或 [config.py SCHEMA](../src/agenote/config.py)（全部键的单一真相源）。
 
 ## 知识库根（KB_ROOT）
 
@@ -195,7 +195,7 @@ agenote completions bash > /etc/bash_completion.d/agenote  # 或 source
 
 ## 贡献与版本历史
 
-贡献指南（含 Conventional Commits 规范）见 [CONTRIBUTING.md](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md)，版本历史见 [CHANGELOG.md](CHANGELOG.md)，架构决策见 [docs/adr/](docs/adr/)。
+贡献指南见 [CONTRIBUTING.md](../../../CONTRIBUTING.md)，版本历史见 [CHANGELOG.md](../CHANGELOG.md)，架构决策见 [ADR](adr/)。
 
 ## 致谢
 

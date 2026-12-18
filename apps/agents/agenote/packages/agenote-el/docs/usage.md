@@ -1,6 +1,6 @@
 # agenote-el 使用文档
 
-本文档覆盖 agenote-el 的安装、命令参考、browse mode 与配置。产品定位与功能概览见 [README](README.zh.md)。
+本文档覆盖 agenote-el 的安装、命令参考、browse mode 与配置。产品定位与功能概览见 [README](../README.md)。
 
 ## 目录
 

@@ -1,6 +1,6 @@
 # pi-agenote 使用文档
 
-本文档覆盖钩子与命令清单、注入机制、开关与部署。产品定位见 [README](README.zh.md)。
+本文档覆盖钩子与命令清单、注入机制、开关与部署。产品定位见 [README](../README.zh.md)。
 
 ## 目录
 
@@ -151,7 +151,7 @@ export default function init(pi: ExtensionAPI): void {
 ~/.config/omp/extensions/agenote-hooks/index.ts → 缓存中的 agenote-pi 源
 ```
 
-机制细节见 monorepo 根 AGENTS.md §7 与 docs/adr/0005。
+部署机制见 [agenote AGENTS.md](../../../AGENTS.md) 与 [ADR 0005](../../../docs/adr/0005-monorepo-unify-seven-components.md)。
 
 ### 手动安装
 

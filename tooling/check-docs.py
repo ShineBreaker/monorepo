@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MATRIX = ROOT / "tooling/project-matrix.toml"
 LINK_RE = re.compile(r"!?\[[^]]*\]\(([^)]+)\)")
+FENCED_CODE_RE = re.compile(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$")
 URL_SCHEMES = ("http://", "https://", "mailto:", "#")
 
 
@@ -25,16 +27,23 @@ def matrix_values(field: str) -> list[str]:
 
 
 def markdown_files() -> list[Path]:
-    files = [ROOT / "AGENTS.md", ROOT / "README.md"]
-    files.extend(ROOT / name / filename for name in matrix_paths() for filename in ("AGENTS.md", "README.md"))
-    files.extend((ROOT / "docs").rglob("*.md") if (ROOT / "docs").exists() else [])
-    return sorted(path for path in files if path.exists())
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout.decode("utf-8").split("\0")
+    return sorted(
+        ROOT / name
+        for name in tracked
+        if name.endswith(".md") and (ROOT / name).is_file()
+    )
 
 
 def check_links() -> list[str]:
     errors: list[str] = []
     for document in markdown_files():
-        text = document.read_text(encoding="utf-8")
+        text = FENCED_CODE_RE.sub("", document.read_text(encoding="utf-8"))
         for target in LINK_RE.findall(text):
             target = target.strip().split("#", 1)[0].strip()
             if not target or target.startswith(URL_SCHEMES):

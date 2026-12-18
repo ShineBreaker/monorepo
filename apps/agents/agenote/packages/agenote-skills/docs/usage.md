@@ -1,6 +1,6 @@
 # agenote-skills 使用文档
 
-本文档覆盖 skill 规范、职责对照、部署与依赖。产品定位与设计说明见 [README](README.zh.md)。
+本文档覆盖 skill 规范、职责对照、部署与依赖。产品定位与设计说明见 [README](../README.zh.md)。
 
 ## 目录
 
@@ -46,7 +46,7 @@ skill 之间互相引用对方名字，框架据此切换加载哪份规范。ag
 
 skills 随 agenote monorepo 以 `agenote-skills-v<版本>` tag 发布 GitHub Release tarball。`Guix-configs` dotfiles 不再使用 submodule，改为在 `agenote.lock` 里钉版本，由 `sync-agenote.sh` 拉取 Release 产物、校验 sha256、解包到内容寻址缓存后铺软链。部署后 skill 出现在 `~/.config/agents/skills/`。agent 框架从 `~/.agents/skills/` 扫描加载，该路径是指向前者的软链。
 
-机制细节见 monorepo 根 AGENTS.md §7 与 docs/adr/0005。
+部署机制见 [agenote AGENTS.md](../../../AGENTS.md) 与 [ADR 0005](../../../docs/adr/0005-monorepo-unify-seven-components.md)。
 
 ### 手动安装
 

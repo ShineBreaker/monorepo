@@ -29,7 +29,7 @@
 
 ### 4. wrap 阶段与验证（GTK/GI/Python 应用）
 
-配方见 [references/gtk-python-wrap-recipe.md](references/gtk-python-wrap-recipe.md)。规则：
+配方见 [gtk-python-wrap-recipe.md](gtk-python-wrap-recipe.md)。规则：
 
 - **glib-or-gtk-build-system 不支持 meson**（基于 gnu），且其 wrap 只设 XDG_DATA_DIRS/GTK_PATH/GIO_EXTRA_MODULES，不含 GI_TYPELIB_PATH/PYTHONPATH——meson 应用用 meson-build-system + 自写 wrap 阶段。
 - **同名输出标签冲突**：inputs 的 `(,gtk "out")`（typelib 所在）与 native-inputs 的 `(,gtk "bin")` 标签同为 `"gtk"`，合并后只剩一个，wrap 出的 GI_TYPELIB_PATH 丢 Gtk typelib——native 侧用三元素 `("gtk:bin" ,gtk "bin")`。
