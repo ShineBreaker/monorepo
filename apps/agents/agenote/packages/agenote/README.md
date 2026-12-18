@@ -1,6 +1,6 @@
 # agenote: cross-agent knowledge base
 
-[![CI](https://github.com/ShineBreaker/agenote/actions/workflows/ci.yml/badge.svg)](https://github.com/ShineBreaker/agenote/actions/workflows/ci.yml)
+[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > One memory, six agents sharing it.

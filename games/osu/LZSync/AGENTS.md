@@ -24,9 +24,9 @@ LZSync：管理同一台机器上多个 osu! 客户端（官方 lazer、DeltaLaz
 | `docs/design.md`                                  | 施工蓝图：**§0 产品行为模型（B1-B12、三方判定、一轮流程、G 差距清单）优先级最高**，其后 18 硬约束 + HB1-HB4；改同步行为/内核前必读 |
 | `docs/research/`                                  | 各端差异的唯一事实源（四个 lazer fork 与 stable 旧版端；自包含，reference/ 已删除）                                                |
 | `GLOSSARY.md` / `docs/adr/`                       | 领域术语表与架构决策记录                                                                                                           |
-| `justfile` / `manifest.scm` / `lzsync.scm`        | 开发指令封装 / guix 开发环境（direnv use guix 加载）/ guix 打包定义（`guix build -f lzsync.scm`）                                  |
+| `justfile` / `manifest.scm`                      | 开发指令封装 / guix 开发环境（direnv use guix 加载）；guix 打包定义在 monorepo 仓库根的 `modules/monorepo/packages/lzsync.scm`（`just package`）                                  |
 | `scripts/fetch-librealm.sh` / `build-librealm.sh` | native 库可复现获取（钉死 realm-core 20.1.1）/ CI 三平台构建                                                                       |
-| `.github/workflows/release.yml`                   | 推 `v*` tag 即发版：deb/rpm/AppImage/exe/dmg（CHANGELOG.md 摘 notes）                                                              |
+| 仓库根 `.github/workflows/lzsync-release.yml`     | 推 `lzsync-v*` tag 即发版：deb/rpm/AppImage/exe/dmg（CHANGELOG.md 摘 notes）                                                              |
 
 ## 常用命令（justfile，门禁）
 
@@ -34,7 +34,7 @@ LZSync：管理同一台机器上多个 osu! 客户端（官方 lazer、DeltaLaz
 just go-check    # go build ./... + go vet ./... + go tool mygo vet（主包与 internal/nativeui 的原生 UI 模型检查）
 just test        # go test ./... -count=1（含 itests 集成断言）
 just build       # go tool mygo build 完整编译打包 → build/linux-amd64/（deb / rpm / PKGBUILD / tar.gz + install.sh）
-just package     # guix 打包（先 build；lzsync.scm 装配进 store，wrap 好运行环境）
+just package     # guix 打包（先 build；仓库根 modules/ 的包定义装配进 store，wrap 好运行环境）
 just gates       # 三道门禁一次跑全
 just run         # 启动主程序（调试入口）：优先 guix 包 binary，回退直跑 build 产物
 go test -tags localdb ./internal/appsvc -run TestLocalRealmReadOnly  # 真实库只读冒烟（不进 CI，§8.2-8）

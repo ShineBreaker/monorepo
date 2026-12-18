@@ -65,7 +65,7 @@
 direnv allow               # 按 manifest.scm 提供 go、git、gtk (GTK 4)、pango、cairo、harfbuzz
 go tool mygo dev           # 启动原生桌面控制中心并开启热重载
 CGO_ENABLED=0 go test ./... # 运行全仓测试（纯 Go 无 cgo）
-guix build -f guix.scm     # 构建 Guix 软件包与 polkit 策略产物
+guix build -L "$(git rev-parse --show-toplevel)/modules" guix-center   # 构建 Guix 软件包与 polkit 策略产物
 ```
 
 ---
@@ -85,7 +85,7 @@ Guix Center 的内部设计、术语契约、安全不变量与工具链细节�
 | **写入与路径机制** | [写入模型](docs/WRITE-MODEL.md) · [运行时路径](docs/RUNTIME-PATHS.md) | 最小字节替换四原语、仓库可移动 `%repo-root` 与 derivation 一致性 |
 | **功能与扩展体系** | [系统四层模型](docs/SYSTEM-MODEL.md) · [插件协议](docs/PLUGINS.md) | 声明/脚本/材料/运行四层模型，以及 JSON 进程插件发现与执行契约 |
 | **布局范本** | [最小配置布局示例](docs/examples/minimal-repo/) | 可对照的模块化配置仓库最小骨架 |
-| **打包与部署** | [打包指南（PACKAGING）](docs/PACKAGING.md) | `guix.scm` 构建阶段、GTK 4 runtime wrapper、`polkit` 策略与入频道步骤 |
+| **打包与部署** | [打包指南（PACKAGING）](docs/PACKAGING.md) | `modules/monorepo/packages/guix-center.scm` 构建阶段、GTK 4 runtime wrapper、`polkit` 策略与入频道步骤 |
 | **架构决策与调研** | [决策记录（ADR）](docs/DECISIONS.md) · [调研事实（RESEARCH）](docs/RESEARCH.md) | A-01 至 A-29 关键架构裁决与本机环境/框架实测依据 |
 | **贡献与开发约定** | [Agent 开发约定](AGENTS.md) | 构建测试命令、核心硬约束、MyGo 原生 UI 写法与文档规范 |
 

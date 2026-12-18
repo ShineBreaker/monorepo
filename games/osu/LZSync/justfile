@@ -1,5 +1,10 @@
 # LZSync 开发常用指令（工具链与 GTK 4 运行库来自 manifest.scm，经 direnv use guix 加载）
 
+# 开发期 Guix 包定义在仓库根的 modules/（monorepo channel）；guix 的 -L 必须是绝对路径。
+# 按模块精确引用：jeans channel 里有同名的固定版本包，只写包名会有歧义。
+modules := shell("git rev-parse --show-toplevel") + "/modules"
+pkg := "(@@ (monorepo packages lzsync) lzsync)"
+
 # 列出全部配方
 default:
     @just --list
@@ -18,7 +23,7 @@ build:
 
 # guix 打包（先 build）：装配进 store 并 wrap 出独立可运行环境
 package: build
-    guix build -f lzsync.scm
+    guix build -L "{{modules}}" -e "{{pkg}}"
 
 # 三道门禁一次跑全（等价 AGENTS.md 的全量验收）
 gates: go-check test build
@@ -28,7 +33,7 @@ gates: go-check test build
 # GTK 4 运行库经 guix shell 供给——direnv 的 use guix 只导出 search-paths
 # 不设 GUIX_ENVIRONMENT，且 just 的 recipe 以 sh -eu 运行、unset 即报错。
 run: build
-    out=$(guix build -f lzsync.scm 2>/dev/null) && exec "$out/bin/lzsync" || guix shell -m manifest.scm -- sh -c 'LD_LIBRARY_PATH="$GUIX_ENVIRONMENT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./build/linux-amd64/lzsync'
+    out=$(guix build -L "{{modules}}" -e "{{pkg}}" 2>/dev/null) && exec "$out/bin/lzsync" || guix shell -m manifest.scm -- sh -c 'LD_LIBRARY_PATH="$GUIX_ENVIRONMENT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./build/linux-amd64/lzsync'
 
 # mygo dev 热重载开发模式（Go 代码 / 配置 / 资源变更即重建重启；窗口需要 GTK 4 库）
 dev:

@@ -9,8 +9,8 @@
 
 ### CI 产物
 
-每次 push/PR（`github_action_build.yml`）和每次发布 GitHub release
-（`github_release_build.yml`）都会把同一个 release 版本**构建两遍**——代码相同、签名不同：
+每次 push/PR（`termux-float-modern-build.yml`）和每次发布 GitHub release
+（`termux-float-modern-release.yml`）都会把同一个 release 版本**构建两遍**——代码相同、签名不同：
 
 | 产物 | tag 命名 | 签名 | 可装环境 |
 | --- | --- | --- | --- |
@@ -45,20 +45,20 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
    （GitHub 对 fork 仓库默认禁用，需在 Actions 页面手动启用）。手动触发构建：
 
    ```sh
-   gh workflow run github_action_build.yml --ref master
+   gh workflow run termux-float-modern-build.yml --ref main
    gh run watch --exit-status   # 最新的 run
    ```
 
    变绿说明两个签名变体在 CI 里都能构建，此时再打 tag。
-4. **打 tag 发 release**：建 `v<versionName>` tag 并发布 GitHub release，
+4. **打 tag 发 release**：建 `termux-float-modern-v<versionName>` tag 并发布 GitHub release，
    然后为该 tag 手动触发 release 构建：
 
    ```sh
    gh release create v<ver> --target master --title v<ver> --notes-file -  # 说明走 stdin
-   gh workflow run github_release_build.yml --ref master -f tag=<ver>
+   gh workflow run termux-float-modern-release.yml --ref main -f tag=<ver>
    ```
 
-   `github_release_build.yml` 构建两个 APK 并连同 `checksums-sha256.txt`
+   `termux-float-modern-release.yml` 构建两个 APK 并连同 `checksums-sha256.txt`
    上传到 release；workflow 事件启用后它也会监听 `release: published`。
    workflow 失败时会自动删掉该 release 和 tag，可以放心重试。
 5. **验收**：下载 release 里的 APK，核对 `checksums-sha256.txt`，把 emacs 签名

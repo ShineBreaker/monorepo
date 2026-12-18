@@ -7,6 +7,10 @@ guix := if guix_environment == "" { if guix_bin != "" { "guix shell -m manifest.
 cargo_cmd := "sh -c 'RUSTC=\"$(command -v rustc)\" RUSTDOC=\"$(command -v rustdoc)\" cargo \"$@\"' --"
 debug_flags := env_var_or_default("DSH_GLANCE_DEBUG", "1")
 log_level := env_var_or_default("RUST_LOG", "debug")
+# 开发期 Guix 包定义在仓库根的 modules/（monorepo channel）；guix 的 -L 必须是绝对路径
+modules := shell("git rev-parse --show-toplevel") + "/modules"
+# 按模块精确引用包定义：jeans channel 里有同名的固定版本包，只写包名会有歧义
+pkg := "(@@ (monorepo packages dsh-glance) dsh-glance)"
 
 # 列出全部指令
 default:
@@ -112,15 +116,15 @@ test-blur:
 app-debug *ARGS: outside-guix
     DSH_GLANCE_DEBUG={{debug_flags}} RUST_LOG={{log_level}} target/release/dsh-glance {{ARGS}}
 
-# 构建 Guix 包
+# 构建 Guix 包（取当前检出）
 [group('pkg')]
 pkg-build:
-    guix build -f guix.scm
+    guix build -L "{{modules}}" -e "{{pkg}}"
 
 # 安装 Guix 包到当前 profile
 [group('pkg')]
 pkg-install:
-    guix package -f guix.scm
+    guix package -L "{{modules}}" -e "{{pkg}}"
 
 # 用当前 release 二进制打 .deb（需 Ubuntu/Debian 打包工具）
 [group('pkg')]

@@ -8,7 +8,7 @@ Guix Center 是 Guix System 的桌面控制中心：用 MyGo 原生 UI（纯 Go�
 ## 开工前
 
 1. 读 `CONTEXT.md`（术语，5 分钟），再读 `docs/SPEC.md` 中你要做的任务对应的章节；`docs/RESEARCH.md` 只在需要事实时查。
-2. `direnv allow` 让环境生效：`.envrc` 的 `use guix` 按 `manifest.scm` 提供 `go`、`git`、`gtk`（GTK 4）、`pango` 等。MyGo 原生 UI 在运行期 `dlopen` GTK 4，所以要在 Guix System 的桌面会话里跑。有了 `guix.scm` 之后环境自动改为包自身的输入。
+2. `direnv allow` 让环境生效：`.envrc` 的 `use guix` 按 `manifest.scm` 提供 `go`、`git`、`gtk`（GTK 4）、`pango` 等。MyGo 原生 UI 在运行期 `dlopen` GTK 4，所以要在 Guix System 的桌面会话里跑。按包自身的输入进环境用 `guix shell -D -L <仓库根>/modules guix-center`（包定义在 monorepo 仓库根的 `modules/`）。
 3. 拿到任务卡再动手。任务卡写明范围、依赖、验收；范围外的改动先回报。
 
 ## 命令

@@ -1,0 +1,8 @@
+;; monorepo 的 Guix channel 声明：包模块在 modules/ 下，服务开发期编译
+;; （源码取当前检出）。固定版本的正式包定义在 jeans channel。
+;;
+;; 本 channel 未声明认证材料与依赖；要经 guix pull 使用时再补
+;; .guix-authorizations 与 keyring。
+(channel
+ (version 0)
+ (directory "modules"))

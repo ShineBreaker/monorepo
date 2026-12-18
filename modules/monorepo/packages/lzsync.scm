@@ -1,4 +1,9 @@
-;; LZSync guix 打包定义：`guix build -f lzsync.scm`。
+;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+;;;
+;;; SPDX-License-Identifier: MIT
+
+;; LZSync 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
+;; `guix build -L modules lzsync`（justfile 的 package 已封装）。
 ;;
 ;; 打包对象是 `just build`（go tool mygo build）的产物——编译本身仍由 Go 完成；
 ;; 本包负责把产物装入 store 并 wrap 出**独立可运行**环境：
@@ -9,29 +14,43 @@
 ;; 先跑 `just build` 再 guix build；产物源目录缺失即构建失败（fail fast）。
 ;; 说明：依赖源码的 hermetic 构建（Go 全量 vendoring）成本百 MB 级，暂不采用。
 ;;
-;; version 与 mygo.json 保持一致；升版本时两处同改。
-(use-modules (guix packages)
-             (guix gexp)
-             (guix licenses)
-             (guix build-system trivial)
-             (gnu packages bash)
-             (gnu packages gl)
-             (gnu packages glib)
-             (gnu packages gnome)
-             (gnu packages gtk)
-             (gnu packages vulkan))
+;; 固定版本的正式包定义（hermetic 源码构建）在 jeans channel。
+(define-module (monorepo packages lzsync)
+  #:use-module (json parser)
+  #:use-module (guix packages)
+  #:use-module (guix gexp)
+  #:use-module (monorepo utils)
+  #:use-module (guix licenses)
+  #:use-module (guix build-system trivial)
+  #:use-module (gnu packages bash)
+  #:use-module (gnu packages gl)
+  #:use-module (gnu packages glib)
+  #:use-module (gnu packages gnome)
+  #:use-module (gnu packages gtk)
+  #:use-module (gnu packages vulkan))
+
+(define %source-dir (project-directory "games/osu/LZSync"))
+
+;; 版本的事实源是 mygo.json。
+(define %version
+  (assoc-ref (call-with-input-file (in-vicinity %source-dir "mygo.json")
+               json->scm)
+             "version"))
 
 (define dist-dir
   ;; 整目录入 store（含 deb/rpm/tar.gz 共 ~37MB 冗余——local-file 的 #:select?
   ;; 在当前 guix 上筛出空集，行为存疑，弃用换取确定性）。
-  (local-file "build/linux-amd64" "lzsync-dist" #:recursive? #t))
+  (local-file (in-vicinity %source-dir "build/linux-amd64")
+              "lzsync-dist" #:recursive? #t))
 
 (define librealm-so
-  (local-file "build/native/linux-amd64/librealm-ffi.so" "librealm-ffi.so"))
+  (local-file (in-vicinity %source-dir "build/native/linux-amd64/librealm-ffi.so")
+              "librealm-ffi.so"))
 
+(define-public lzsync
 (package
   (name "lzsync")
-  (version "1.7.1")
+  (version %version)
   (source #f)
   (build-system trivial-build-system)
   (synopsis "管理多个 osu!lazer fork 数据目录的同步工具")
@@ -93,4 +112,4 @@ fork（官方 lazer、DeltaLazer、Ez2Lazer、g0v0）执行收集（fork→hub�
             `("XDG_DATA_DIRS" ":" prefix
               ,(search-path-as-list '("share")
                                     (list #$glib #$gtk #$gsettings-desktop-schemas #$mesa))))
-          #t)))))
+          #t))))))

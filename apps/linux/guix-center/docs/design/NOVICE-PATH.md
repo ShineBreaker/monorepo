@@ -16,7 +16,7 @@
 | 只有 Guix Home（包括其他发行版） | 已有声明就继续用它；只有默认 profile 和散落的 dotfiles，可用 `guix home import` 导入**新的私有目录**。 | Guix 输出 `home-configuration.scm` 及部分配置文件，不是整套桌面的备份。CLI 可直接用原名。界面即使看到 `home.scm`，只要没有 `config.scm` 也打不开。**不为此伪造 System**。 |
 | 已有 System 与 Home | 看 `config.scm` 的服务是否用 `guix-home-service-type` 把某个账户与 `home-environment` 配对，而不只看是否有 `home.scm`。 | 没配对的是独立 Home，用该用户部署。已配对的 Home 随 System 部署一次。单独试配内嵌 Home 的效果只持续到下次 System 激活。 |
 
-如果还没有 Guix Center，不要卡在「要先用它安装它」。在已能运行 Guix、带图形会话的机器上，可从**应用源码目录**用 `guix shell -f guix.scm -- guix-center` 临时启动；首次可能需要下载或构建。这不是把程序写入系统配置，也不会自动注册系统的 polkit 策略。[打包说明](../PACKAGING.md)解释了长期声明和策略安装。无图形会话时可直接用下面的锁定命令。
+如果还没有 Guix Center，不要卡在「要先用它安装它」。在已能运行 Guix、带图形会话的机器上，可从 **monorepo 仓库根**用 `guix shell -L modules -e "(@@ (monorepo packages guix-center) guix-center)" -- guix-center` 临时启动；首次可能需要下载或构建。这不是把程序写入系统配置，也不会自动注册系统的 polkit 策略。[打包说明](../PACKAGING.md)解释了长期声明和策略安装。无图形会话时可直接用下面的锁定命令。
 
 ## 安装器和控制中心在哪里交接
 

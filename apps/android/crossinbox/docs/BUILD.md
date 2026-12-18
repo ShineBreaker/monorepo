@@ -60,11 +60,11 @@ storePassword=<口令>
 
 ## 发版
 
-推 `v*` tag 触发 `.github/workflows/release.yml`：CI 构建 APK → 从
+推 `crossinbox-v*` tag 触发仓库根的 `.github/workflows/crossinbox-release.yml`：CI 构建 APK → 从
 `docs/CHANGELOG.md` 提取该版本段落作 release notes → 创建 GitHub Release。
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag crossinbox-v1.0.0 && git push origin crossinbox-v1.0.0
 ```
 
 仓库需配 4 个 secrets：`KEYSTORE_BASE64`（密钥库的 base64）、

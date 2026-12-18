@@ -3,7 +3,7 @@
 
 # 打包（PACKAGING）
 
-`guix.scm` 是本仓库的 Guix 包定义，源码取自当前 git 检出。本文写产物布局、构建期的每个动作、wrapper 注入的原因、polkit 策略如何生效，以及进 `jeans` 频道与系统包清单的步骤。
+Guix 包定义在 monorepo 仓库根的 `modules/monorepo/packages/guix-center.scm`（符合 channel 规范的开发期模块），源码取自当前 git 检出。本文写产物布局、构建期的每个动作、wrapper 注入的原因、polkit 策略如何生效，以及进 `jeans` 频道与系统包清单的步骤。
 
 ## 产物
 
@@ -23,19 +23,21 @@
 ## 构建
 
 ```sh
-guix build -f guix.scm            # 构建当前检出，输出 store 路径
-guix shell -D -f guix.scm         # 包的开发环境：inputs 与 native-inputs
-guix lint -f guix.scm             # 静态检查
-guix style -f guix.scm            # 代码格式（会直接改写文件）
+guix build -L modules guix-center                       # 构建当前检出，输出 store 路径
+guix shell -D -L modules guix-center                   # 包的开发环境：inputs 与 native-inputs
+guix lint -L modules guix-center                       # 静态检查
+guix style -L modules -e "(@@ (monorepo packages guix-center) guix-center)"   # 代码格式（会直接改写文件）
 ```
 
-源码是 `(local-file "." "guix-center-checkout" #:recursive? #t #:select? (git-predicate …))`：`git-predicate` 读 HEAD 的树，只收已提交的文件。新加的资源或改名的文件要 `git commit` 再构建，只 `git add` 不够；已提交但工作树里删掉的文件会自动略过。
+在 monorepo 仓库根执行。在本项目目录执行时把 `-L modules` 换成 `-L "$(git rev-parse --show-toplevel)/modules"`：guix 只认绝对路径的 `-L`。jeans channel 里有同名的固定版本包，`-L` 的定义优先；要精确指定就用上面 `guix style` 那种 `-e` 写法。
+
+源码是 `(local-file %source-dir "guix-center-checkout" #:recursive? #t #:select? (git-predicate %source-dir))`：`git-predicate` 读 HEAD 的树，只收已提交的文件。新加的资源或改名的文件要 `git commit` 再构建，只 `git add` 不够；已提交但工作树里删掉的文件会自动略过。
 
 包版本和 MyGo 链接元数据取自 `mygo.json`。
 
 ## Go 依赖
 
-`go-build-system` 以 GOPATH 模式编译（`GO111MODULE=off`），依赖解包到 `$GOPATH/src/<模块路径>`。`guix.scm` 的 `%go-modules` 只列编译闭包里的模块，比 `go.mod` 的 require 少：`go.mod` 里的 indirect 条目多数只参与模块解析，不参与编译。
+`go-build-system` 以 GOPATH 模式编译（`GO111MODULE=off`），依赖解包到 `$GOPATH/src/<模块路径>`。包定义的 `%go-modules` 只列编译闭包里的模块，比 `go.mod` 的 require 少：`go.mod` 里的 indirect 条目多数只参与模块解析，不参与编译。
 
 新增依赖时：
 
@@ -102,7 +104,7 @@ pkexec /run/current-system/profile/bin/guix-center-helper --help
 
 ## 进 jeans 频道与系统包清单
 
-1. 把 `guix.scm` 的包定义搬进 jeans 的 `modules/jeans/packages/desktop.scm`，`source` 从 `local-file` 换成 `git-fetch`（`(file-name (git-file-name name version))` 加 `sha256`，hash 用 `guix hash -rx <检出目录>`）。
+1. 把本包定义（`modules/monorepo/packages/guix-center.scm`）搬进 jeans 的 `modules/jeans/packages/desktop.scm`，`source` 从 `local-file` 换成 `git-fetch`（`(file-name (git-file-name name version))` 加 `sha256`，hash 用 `guix hash -rx <检出目录>`）。
 2. 该文件加进 `modules/jeans.scm` 的 `%public-modules`，否则 `guix package -L modules -A` 与 `blue gen-docs` 看不到。
 3. `blue gen-docs` 重生 `docs/packages.md`，与包定义同一次提交。
 4. 在配置仓库把 `guix-center` 加进 `%system` 的包集合，再 `blue rebuild`。Home 包清单不行：策略只从系统 profile 收集。
@@ -110,12 +112,12 @@ pkexec /run/current-system/profile/bin/guix-center-helper --help
 
 ## GitHub Release
 
-`.github/workflows/release.yml` 在推送 `v*` tag 时先跑与 CI 相同的检查，再构建 Linux 安装包，随创建一次上传并直接发布 Release。版本号与 tag 必须一致，工作流第一步就核对。
+`.github/workflows/guix-center-release.yml`（在 monorepo 仓库根）在推送 `guix-center-v*` tag 时先跑与 CI 相同的检查，再构建 Linux 安装包，随创建一次上传并直接发布 Release。版本号与 tag 必须一致，工作流第一步就核对。
 
 ```sh
 vim mygo.json                     # "version" 改成要发的版本
 git commit -am "chore: 升版本号到 1.1.0" && git push
-git tag v1.1.0 && git push origin v1.1.0
+git tag guix-center-v1.1.0 && git push origin guix-center-v1.1.0
 ```
 
 Tag 一经发布就不要再重建：删掉同名 tag 再推，GitHub 会把已发布的 Release 变成未关联的 draft，得再手动发布一次。要补提交就发新版本号。
@@ -140,6 +142,6 @@ Tag 一经发布就不要再重建：删掉同名 tag 再推，GitHub 会把已�
 
 ## 与 `manifest.scm` 的关系
 
-本机 Guix 的 `guix shell` 自动检测顺序是 `manifest.scm` 先于 `guix.scm`（`guix/scripts/shell.scm` 的 `find-file-in-parent-directories` 按 `'("manifest.scm" "guix.scm")` 顺序取第一个命中）。direnv 的 `use guix` 因此仍按 `manifest.scm` 给环境；要按包输入进环境就显式写 `guix shell -D -f guix.scm`。
+本机 Guix 的 `guix shell` 自动检测顺序是 `manifest.scm` 先于 `guix.scm`（`guix/scripts/shell.scm` 的 `find-file-in-parent-directories` 按 `'("manifest.scm" "guix.scm")` 顺序取第一个命中）。direnv 的 `use guix` 因此仍按 `manifest.scm` 给环境；要按包输入进环境就显式写 `guix shell -D -L <仓库根>/modules guix-center`（包定义不在本项目目录）。
 
 自动加载还要求目录列在 `~/.config/guix/shell-authorized-directories` 里，worktree 目录需要单独加一行。

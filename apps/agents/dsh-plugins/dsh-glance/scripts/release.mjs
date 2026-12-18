@@ -14,7 +14,6 @@ const SEMVER =
 
 const files = {
   cargo: join(ROOT, 'Cargo.toml'),
-  guix: join(ROOT, 'guix.scm'),
   plugin: join(ROOT, 'dsh-glance-plugin', 'package.json'),
   lock: join(ROOT, 'Cargo.lock'),
   changelog: join(ROOT, 'CHANGELOG.md'),
@@ -43,13 +42,6 @@ function readCargoVersion() {
   fail('Cargo.toml 的 [package] 缺少 version');
 }
 
-function readGuixVersion() {
-  const source = readFileSync(files.guix, 'utf8');
-  const match = /\(version\s+"([^"]+)"\)/.exec(source);
-  if (!match) fail('guix.scm 缺少 (version "...")');
-  return match[1];
-}
-
 function readPluginVersion() {
   return JSON.parse(readFileSync(files.plugin, 'utf8')).version;
 }
@@ -64,7 +56,6 @@ function readLockVersion() {
 function checkVersions() {
   const versions = {
     'Cargo.toml': readCargoVersion(),
-    'guix.scm': readGuixVersion(),
     'dsh-glance-plugin/package.json': readPluginVersion(),
     'Cargo.lock': readLockVersion(),
   };
@@ -119,11 +110,6 @@ function updateFile(path, transform) {
   writeFileSync(path, after);
 }
 
-function replaceOnce(source, pattern, replacement) {
-  if (!pattern.test(source)) return source;
-  return source.replace(pattern, replacement);
-}
-
 function bump(version) {
   assertSemver(version, '参数');
   updateFile(files.cargo, (source) =>
@@ -131,9 +117,6 @@ function bump(version) {
       /(\[package\][\s\S]*?^version\s*=\s*")[^"]+(")/m,
       `$1${version}$2`,
     ),
-  );
-  updateFile(files.guix, (source) =>
-    replaceOnce(source, /\(version\s+"[^"]+"\)/, `(version "${version}")`),
   );
   updateFile(files.plugin, (source) => {
     const json = JSON.parse(source);
@@ -146,7 +129,7 @@ function bump(version) {
       `$1${version}$2`,
     ),
   );
-  console.log(`已将 Cargo.toml、guix.scm、dsh-glance-plugin/package.json 与 Cargo.lock 更新为 ${version}`);
+  console.log(`已将 Cargo.toml、dsh-glance-plugin/package.json 与 Cargo.lock 更新为 ${version}`);
 }
 
 function parseArgs(argv) {

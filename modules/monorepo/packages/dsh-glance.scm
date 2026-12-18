@@ -1,30 +1,61 @@
-;; dsh-glance 的全栈打包定义：Rust 二进制、桌面入口与 DSH 设置插件。
-;; 构建与安装走 justfile 的 guix-build / guix-install，或直接 guix build -f guix.scm。
+;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
+;;;
+;;; SPDX-License-Identifier: MIT
 
-(use-modules (guix packages)
-             (guix gexp)
-             (guix git-download)
-             (guix modules)
-             (guix build-system cargo)
-             (guix import crate)
-             ((guix licenses) #:prefix license:)
-             (gnu packages bash)
-             (gnu packages base)
-             (gnu packages freedesktop)
-             (gnu packages gtk)
-             (gnu packages gstreamer)
-             (gnu packages gnome)
-             (gnu packages pkg-config)
-             (gnu packages webkit))
+;;; dsh-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
+;;; Rust 二进制、桌面入口与 DSH 设置插件。
+;;;
+;;; 在仓库根执行（justfile 的 pkg-build / pkg-install 已封装）：
+;;;   guix build -L modules dsh-glance         构建当前检出
+;;;   guix package -L modules -i dsh-glance    安装到当前 profile
+;;;
+;;; 固定版本的正式包定义在 jeans channel。
 
-(define %source-dir (dirname (current-filename)))
+(define-module (monorepo packages dsh-glance)
+  #:use-module (ice-9 rdelim)
+  #:use-module (ice-9 regex)
+  #:use-module (guix packages)
+  #:use-module (guix gexp)
+  #:use-module (monorepo utils)
+  #:use-module (guix git-download)
+  #:use-module (guix modules)
+  #:use-module (guix build-system cargo)
+  #:use-module (guix import crate)
+  #:use-module ((guix licenses) #:prefix license:)
+  #:use-module (gnu packages bash)
+  #:use-module (gnu packages base)
+  #:use-module (gnu packages freedesktop)
+  #:use-module (gnu packages gtk)
+  #:use-module (gnu packages gstreamer)
+  #:use-module (gnu packages gnome)
+  #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages webkit))
+
+(define %source-dir (project-directory "apps/agents/dsh-plugins/dsh-glance"))
 
 (define %cargo-inputs
   (cargo-inputs-from-lockfile (in-vicinity %source-dir "Cargo.lock")))
 
+;; 版本的事实源是 Cargo.toml 的 [package].version，scripts/release.mjs 升版本时改它。
+(define %version
+  (call-with-input-file (in-vicinity %source-dir "Cargo.toml")
+    (lambda (port)
+      (let loop ((in-package? #f))
+        (let ((line (read-line port)))
+          (cond
+           ((eof-object? line)
+            (error "Cargo.toml 的 [package] 缺少 version"))
+           ((string-match "^\\[package\\]" line) (loop #t))
+           ((string-match "^\\[" line) (loop #f))
+           (in-package?
+            (let ((m (string-match "^[ \t]*version *= *\"([^\"]+)\"" line)))
+              (if m (match:substring m 1) (loop in-package?))))
+           (else (loop in-package?))))))))
+
+(define-public dsh-glance
 (package
  (name "dsh-glance")
- (version "1.0.0")
+ (version %version)
  (source (local-file %source-dir
                      #:recursive? #t
                      #:select? (git-predicate %source-dir)))
@@ -114,4 +145,4 @@
  (synopsis "Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness")
  (description "dsh-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
  (home-page #f)
- (license license:expat))
+ (license license:expat)))

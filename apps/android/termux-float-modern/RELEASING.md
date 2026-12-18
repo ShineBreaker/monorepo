@@ -9,8 +9,8 @@ This documents how this fork cuts a release so the next one only takes a few min
 
 ### What CI produces
 
-Every push/PR (`github_action_build.yml`) and every published GitHub release
-(`github_release_build.yml`) builds the release APK **twice** — same code, two signatures:
+Every push/PR (`termux-float-modern-build.yml`) and every published GitHub release
+(`termux-float-modern-release.yml`) builds the release APK **twice** — same code, two signatures:
 
 | Artifact | Tag pattern | Signed with | Installable next to |
 | --- | --- | --- | --- |
@@ -49,20 +49,20 @@ is the distribution build for anything else.
    on the Actions page. Dispatch the build manually instead:
 
    ```sh
-   gh workflow run github_action_build.yml --ref master
+   gh workflow run termux-float-modern-build.yml --ref main
    gh run watch --exit-status   # the newest run
    ```
 
    A green run means both signing variants build in CI before a tag exists.
-4. **Tag and publish**: create the tag `v<versionName>` and the GitHub release,
+4. **Tag and publish**: create the tag `termux-float-modern-v<versionName>` and the GitHub release,
    then dispatch the release build for that tag:
 
    ```sh
    gh release create v<ver> --target master --title v<ver> --notes-file -  # notes on stdin
-   gh workflow run github_release_build.yml --ref master -f tag=<ver>
+   gh workflow run termux-float-modern-release.yml --ref main -f tag=<ver>
    ```
 
-   `github_release_build.yml` builds both APKs and attaches them plus
+   `termux-float-modern-release.yml` builds both APKs and attaches them plus
    `checksums-sha256.txt` to the release; it also runs on `release: published`
    when workflow events are enabled. If it fails it deletes the release and the
    tag again, so the tag is safe to retry.

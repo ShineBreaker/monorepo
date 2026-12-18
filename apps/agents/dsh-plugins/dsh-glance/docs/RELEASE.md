@@ -17,14 +17,19 @@ automation; `docs/SPEC.md` remains the authority for product behavior.
 
 Rules:
 
-- Git tags are `v` + the SemVer version: `v1.0.0`, `v1.1.0`, `v1.0.0-rc.1`.
-  Annotated tags (`git tag -a`) are required.
+- Git tags are `dsh-glance-v` + the SemVer version (the monorepo prefixes
+  every release tag with the project name): `dsh-glance-v1.0.0`,
+  `dsh-glance-v1.1.0`, `dsh-glance-v1.0.0-rc.1`. Annotated tags
+  (`git tag -a`) are required. Tags up to `dsh-glance-v1.0.0` were carried
+  over from the standalone repository.
 - `Cargo.toml` `[package].version` is the single source of truth. The
   following files must always carry the same version:
   - `Cargo.toml`
   - `Cargo.lock` (`dsh-glance` package entry)
-  - `guix.scm`
   - `dsh-glance-plugin/package.json`
+
+  The Guix package definition (`modules/monorepo/packages/dsh-glance.scm` in
+  the monorepo root) reads the version from `Cargo.toml`, so it carries no copy.
 - The built-in DSH plugin follows the application version; it does not have an
   independent release cadence.
 - Tags are immutable once pushed. Never delete, move or force-push a released
@@ -71,18 +76,19 @@ Rules:
 6. Tag the release commit and push the tag:
 
    ```sh
-   git tag -a vX.Y.Z -m "dsh-glance vX.Y.Z"
-   git push origin main vX.Y.Z
+   git tag -a dsh-glance-vX.Y.Z -m "dsh-glance vX.Y.Z"
+   git push origin main dsh-glance-vX.Y.Z
    ```
 
-7. The `Release` workflow (`.github/workflows/release.yml`) runs `preflight`,
-   reuses the full `CI` workflow, builds packages and publishes the GitHub
-   Release with assets and `SHA256SUMS`.
+7. The `dsh-glance Release` workflow
+   (`.github/workflows/dsh-glance-release.yml` in the monorepo root) runs
+   `preflight`, reuses the full `dsh-glance CI` workflow, builds packages and
+   publishes the GitHub Release with assets and `SHA256SUMS`.
 8. Verify the published release:
 
    ```sh
-   gh run list --workflow Release --limit 3
-   gh release view vX.Y.Z --json assets --jq '.assets[].name'
+   gh run list --workflow dsh-glance-release.yml --limit 3
+   gh release view dsh-glance-vX.Y.Z --json assets --jq '.assets[].name'
    ```
 
    Download the assets and check `sha256sum -c SHA256SUMS` before announcing
@@ -94,7 +100,7 @@ tags.
 
 ## Release artifacts
 
-Each `v*` tag release publishes:
+Each `dsh-glance-v*` tag release publishes:
 
 | Asset | Contents / target |
 | --- | --- |
@@ -127,13 +133,14 @@ Notes:
 
 ## CI and automation
 
-Two GitHub Actions workflows implement the policy:
+Two GitHub Actions workflows in the monorepo root implement the policy:
 
-- `.github/workflows/ci.yml` runs on every `main` push and pull request:
-  installs system dependencies directly on `ubuntu-26.04` (no Guix required),
+- `.github/workflows/dsh-glance-ci.yml` runs on `main` pushes and pull
+  requests that touch `apps/agents/dsh-plugins/dsh-glance/`: installs system
+  dependencies directly on `ubuntu-26.04` (no Guix required),
   then runs `just code-verify`, `just test-plugin` and
   `node scripts/release.mjs check`. It is reusable via `workflow_call`.
-- `.github/workflows/release.yml` triggers on `v*` tag pushes:
+- `.github/workflows/dsh-glance-release.yml` triggers on `dsh-glance-v*` tag pushes:
   1. `preflight`: validates the SemVer tag, manifest versions and changelog
      section.
   2. `verify`: calls the CI workflow.
@@ -229,5 +236,6 @@ just pkg-rpm            # Fedora 44:   dist/dsh-glance-<version>-1.x86_64.rpm
 just pkg-appimage       # Ubuntu 26.04: dist/dsh-glance-<version>-x86_64.AppImage
 ```
 
-`guix.scm` remains a supported reproducible build path (`just pkg-build`,
-`just pkg-install`) and is kept in version sync with the release.
+The Guix package definition (`modules/monorepo/packages/dsh-glance.scm` in
+the monorepo root) remains a supported reproducible build path (`just
+pkg-build`, `just pkg-install`); it reads the version from `Cargo.toml`.

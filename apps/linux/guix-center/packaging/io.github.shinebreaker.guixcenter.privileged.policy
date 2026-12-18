@@ -4,7 +4,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 
 <!-- 特权助手 guix-center-helper 的 pkexec 动作。exec.path 的占位符在安装时由
-     guix.scm 改写为 bin/guix-center-helper 的绝对路径；wheel 组经本机 wheel.rules
+     Guix 包定义改写为 bin/guix-center-helper 的绝对路径；wheel 组经本机 wheel.rules
      是管理员，所以 auth_admin_keep 要的是用户自己的密码或指纹，五分钟内不再重复
      询问。 -->
 <policyconfig>

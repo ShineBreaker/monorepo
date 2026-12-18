@@ -154,7 +154,7 @@ python3 tools/release/build.py --component agenote --tag agenote-v0.3.0
 
 ## 验证
 
-按改动分支跑；下面是全量（与 `.github/workflows/ci.yml` 的 5 个 job 对应）。
+按改动分支跑；下面是全量（与仓库根 `.github/workflows/agenote-ci.yml` 的 5 个 job 对应）。
 
 ```bash
 # CLI：单元测试 + 契约测试 + 注入器离线自测（实测 30 项断言）

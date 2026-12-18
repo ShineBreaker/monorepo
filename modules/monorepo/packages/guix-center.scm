@@ -2,35 +2,39 @@
 ;;;
 ;;; SPDX-License-Identifier: MIT
 
-;;; Guix Center 的包定义。
+;;; Guix Center 的开发期包定义（monorepo channel 的模块，源码取当前检出）。
 ;;;
-;;;   guix build -f guix.scm         构建当前检出
-;;;   guix shell -D -f guix.scm      包的开发环境（inputs 与 native-inputs）
+;;; 在仓库根执行：
+;;;   guix build -L modules guix-center        构建当前检出
+;;;   guix shell -D -L modules guix-center    包的开发环境（inputs 与 native-inputs）
 ;;;
 ;;; 源码取自当前 git 检出，git-predicate 只收已跟踪的文件，所以新文件先提交再构建。
-;;; 构建流程、如何进频道与系统包清单见 docs/PACKAGING.md。
+;;; 固定版本的正式包定义在 jeans channel；构建流程见 docs/PACKAGING.md。
 
-(use-modules (ice-9 match)
-             (json parser)
-             (guix packages)
-             (guix gexp)
-             (guix download)
-             (guix git-download)
-             (guix utils)
-             (guix build-system go)
-             ((guix licenses)
-              #:prefix license:)
-             (gnu packages bash)
-             (gnu packages compression)
-             (gnu packages gl)
-             (gnu packages glib)
-             (gnu packages golang)
-             (gnu packages gnome)
-             (gnu packages gtk)
-             (gnu packages version-control))
+(define-module (monorepo packages guix-center)
+  #:use-module (ice-9 match)
+  #:use-module (json parser)
+  #:use-module (guix packages)
+  #:use-module (guix gexp)
+  #:use-module (monorepo utils)
+  #:use-module (guix download)
+  #:use-module (guix git-download)
+  #:use-module (guix utils)
+  #:use-module (guix build-system go)
+  #:use-module ((guix licenses) #:prefix license:)
+  #:use-module (gnu packages bash)
+  #:use-module (gnu packages compression)
+  #:use-module (gnu packages gl)
+  #:use-module (gnu packages glib)
+  #:use-module (gnu packages golang)
+  #:use-module (gnu packages gnome)
+  #:use-module (gnu packages gtk)
+  #:use-module (gnu packages version-control))
+
+(define %source-dir (project-directory "apps/linux/guix-center"))
 
 (define %metadata
-  (call-with-input-file (string-append (current-source-directory) "/mygo.json")
+  (call-with-input-file (in-vicinity %source-dir "mygo.json")
     json->scm))
 
 (define %version (assoc-ref %metadata "version"))
@@ -229,10 +233,10 @@
     (name "guix-center")
     (version %version)
     (source
-     (local-file "."
+     (local-file %source-dir
                  "guix-center-checkout"
                  #:recursive? #t
-                 #:select? (git-predicate (current-source-directory))))
+                 #:select? (git-predicate %source-dir)))
     (build-system go-build-system)
     (arguments
      %arguments)
@@ -256,5 +260,3 @@ and the system, compares any two generations and rolls back.  Privileged
 operations run through a helper that only accepts whitelisted commands and is
 authorized by polkit, or by a password dialog when polkit is unavailable.")
     (license license:expat)))
-
-guix-center

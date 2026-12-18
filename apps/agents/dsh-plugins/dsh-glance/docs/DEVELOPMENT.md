@@ -1,6 +1,6 @@
 # Development & Verification
 
-`dsh-glance` builds with [GNU Guix](https://guix.gnu.org/) (`manifest.scm` and `guix.scm`) for reproducible native dependencies or with a modern distribution toolchain directly. [`just`](https://github.com/casey/just) (`justfile`) is the unified task runner and auto-detects whether Guix should wrap commands. Release and versioning rules live in [`docs/RELEASE.md`](RELEASE.md).
+`dsh-glance` builds with [GNU Guix](https://guix.gnu.org/) (`manifest.scm`, with the package definition in `modules/monorepo/packages/dsh-glance.scm` at the monorepo root) for reproducible native dependencies or with a modern distribution toolchain directly. [`just`](https://github.com/casey/just) (`justfile`) is the unified task runner and auto-detects whether Guix should wrap commands. Release and versioning rules live in [`docs/RELEASE.md`](RELEASE.md).
 
 ## Architecture Overview
 
@@ -29,7 +29,7 @@ just app-build                # Build release binary (target/release/dsh-glance)
 just app-run [ARGS...]        # Build debug in Guix and run outside guix shell
 just app-run-release [ARGS]   # Build release in Guix and run outside guix shell
 just app-debug [ARGS...]      # Run release with DSH_GLANCE_DEBUG=1 (outside guix shell)
-just pkg-build                # Build Guix package via guix.scm
+just pkg-build                # Build Guix package via modules/monorepo/packages/dsh-glance.scm
 just pkg-install              # Install into current Guix profile
 just pkg-deb                  # Build a .deb on Ubuntu 26.04
 just pkg-rpm                  # Build an .rpm on Fedora 44
@@ -70,4 +70,4 @@ just test-live
 
 ## CI & Release
 
-GitHub Actions runs `just code-verify`, `just test-plugin` and the release metadata checker on every push and pull request using Ubuntu 26.04 system packages (no Guix). Pushing a `v*` tag runs the full release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/RELEASE.md`](RELEASE.md) for the complete procedure.
+GitHub Actions runs `just code-verify`, `just test-plugin` and the release metadata checker on pushes and pull requests that touch this directory, using Ubuntu 26.04 system packages (no Guix). Pushing a `dsh-glance-v*` tag runs the full release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/RELEASE.md`](RELEASE.md) for the complete procedure.

@@ -100,8 +100,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 
 CI 配置在 `.github/workflows/`：
 
-- **`ci.yml`**：push 到 main 与 PR 触发，跑 `ktlintCheck test assembleDebug` 门禁并上传 debug APK artifact。
-- **`release.yml`**：推送 `v*` tag 触发，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
+- **`dakala-ci.yml`**（在 monorepo 仓库根）：改动本项目的 push 到 main 与 PR 触发，跑 `ktlintCheck test assembleDebug` 门禁并上传 debug APK artifact。
+- **`dakala-release.yml`**：推送 `dakala-v*` tag 触发，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
 
 ### 发版步骤
 
@@ -110,10 +110,10 @@ CI 配置在 `.github/workflows/`：
 3. 提交后打 **annotated tag**（`git tag -a`），然后**带 `--follow-tags` 推送**：
 
    ```bash
-   git tag -a v1.0.7 -m "Release v1.0.7" && git push --follow-tags origin main
+   git tag -a dakala-v1.0.7 -m "Release dakala-v1.0.7" && git push --follow-tags origin main
    ```
 
-   两条都不可省：`git push` 默认不携带 tag，漏推则 `release.yml` 永不触发——main 上 CI 会跑且显示成功，但 Releases 页不会出现新版本（v1.2.0 曾踩此坑）；而 `--follow-tags` 只跟随 **annotated** tag，`git tag v1.0.7` 创建的 lightweight tag 即使带 `--follow-tags` 也不会被推上去（v1.2.1 首发时实测）。
+   两条都不可省：`git push` 默认不携带 tag，漏推则 `dakala-release.yml` 永不触发——main 上 CI 会跑且显示成功，但 Releases 页不会出现新版本（v1.2.0 曾踩此坑）；而 `--follow-tags` 只跟随 **annotated** tag，`git tag dakala-v1.0.7` 创建的 lightweight tag 即使带 `--follow-tags` 也不会被推上去（v1.2.1 首发时实测）。
 
 ### 签名 secrets（发布签名 APK 必须）
 

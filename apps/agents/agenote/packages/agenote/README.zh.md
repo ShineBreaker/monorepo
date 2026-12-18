@@ -1,6 +1,6 @@
 # agenote：跨 Agent 经验库
 
-[![CI](https://github.com/ShineBreaker/agenote/actions/workflows/ci.yml/badge.svg)](https://github.com/ShineBreaker/agenote/actions/workflows/ci.yml)
+[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > 一份记忆，六个 agent 共用。

@@ -87,7 +87,7 @@ You can install it from the onboarding wizard or via `dsh plugin`:
 dsh plugin --profile web add file:/path/to/dsh-glance/dsh-glance-plugin
 
 # From a Guix package build or installed profile:
-dsh plugin --profile web add file:$(guix build -f guix.scm)/share/dsh-glance/plugin
+dsh plugin --profile web add file:$(guix build -L "$(git rev-parse --show-toplevel)/modules" -e "(@@ (monorepo packages dsh-glance) dsh-glance)")/share/dsh-glance/plugin
 dsh plugin --profile web add file:$HOME/.guix-profile/share/dsh-glance/plugin
 ```
 

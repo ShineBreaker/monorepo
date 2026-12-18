@@ -25,7 +25,7 @@ Requires [GNU Guix](https://guix.gnu.org/) with `cargo-inputs-from-lockfile` sup
 
 ```sh
 just app-build          # Build release binary to target/release/dsh-glance
-just pkg-build          # Build Guix package via guix.scm and print $out
+just pkg-build          # Build Guix package via modules/monorepo/packages/dsh-glance.scm and print $out
 just pkg-install        # Install into your active Guix profile (~/.guix-profile)
 ```
 
