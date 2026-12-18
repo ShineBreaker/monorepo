@@ -12,6 +12,14 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-19
+
+内容与 0.4.0 相同：组件随 nosd 并入 `ShineBreaker/monorepo`（`apps/linux/nosd/packages/nosd-gtk-theme`），主题文件没有任何改动。
+
+### 变更
+
+- **仓库迁移**：源码改在 `ShineBreaker/monorepo` 下维护，发版 tag 仍为 `nosd-gtk-theme-v*`。
+
 ## [0.4.0] - 2026-12-18
 
 基于统一令牌与生成器单源重建 nosd / nosd-dark 主题：全面支持 GTK4 与 libadwaita，控件几何、间距、圆角与状态梯度全部对齐 nosDshell 与 Kvantum。

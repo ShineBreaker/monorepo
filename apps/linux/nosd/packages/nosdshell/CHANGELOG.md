@@ -10,6 +10,18 @@
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-19
+
+源码并入 `ShineBreaker/monorepo` 后的首个版本，界面与行为与 1.8.0 相同。
+
+---
+
+### 变更
+
+- **仓库迁移**：nosd 的源码改在 `ShineBreaker/monorepo` 的 `apps/linux/nosd` 下维护，发版 tag 仍为 `nosdshell-v*`；各项目的 agent skill 集中到 monorepo 仓库根（2b1a15c6）。
+- **开发期 Guix 定义**搬进 monorepo 仓库根的 `modules/monorepo/packages/`，项目内的 `guix.scm` 随之删除，`justfile` 与测试夹具改指新位置（75d62c79）。
+- **遗留文档对齐**：`docs/legacy` 的抓取脚本修正 FAQ 源句匹配并恢复 `quickshell-nosd-git` 包名，重新生成后零差异（babce615）。
+
 ## [1.8.0] - 2026-12-18
 
 这一版把 nosDshell 的界面体系收敛到 4 px 格式塔间距阶梯与单一令牌源（`spec/tokens.toml`）：Shell、GTK3/GTK4 与 Kvantum 三端由生成器统一产出，并补齐 accentOverride 透传、深浅主题切换与 22 角色调色板对齐。

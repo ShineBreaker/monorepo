@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-19
+
+内容与 0.5.0 相同：组件随 nosd 并入 `ShineBreaker/monorepo`（`apps/linux/nosd/packages/nosd-kvantum-theme`），主题文件没有任何改动。
+
+### 变更
+
+- **仓库迁移**：源码改在 `ShineBreaker/monorepo` 下维护，发版 tag 仍为 `nosd-kvantum-theme-v*`。
+
 ## [0.5.0] - 2026-12-18
 
 彻底脱离上游 Colloid / KvLibadwaita，基于统一令牌与 `base.svg` 单源重建自研 `nosd` / `nosdDark` 主题，控件几何、叠加梯与配色全面对齐 nosDshell 与 GTK3/GTK4。
