@@ -7,11 +7,17 @@ on:
       - apps/agents/agenote/**
       # 市场清单提升到了仓库根，check.py 会校验它
       - .claude-plugin/marketplace.json
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/agenote-ci.yml
   pull_request:
     paths:
       - apps/agents/agenote/**
       - .claude-plugin/marketplace.json
+      - justfile
+      - tooling/**
+      - .github/actions/setup-just/**
       - .github/workflows/agenote-ci.yml
 
 # monorepo（ADR 0005）：7 个包、4 种语言。此前只有 CLI 的 pytest，
@@ -40,16 +46,14 @@ jobs:
         working-directory: apps/agents/agenote/packages/agenote
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-just
 
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: 安装依赖
-        run: uv sync --extra test
-
-      - name: 运行测试
-        run: uv run pytest -q
+      - name: 安装依赖并运行 CLI 测试
+        run: just -f "$GITHUB_WORKSPACE/justfile" agenote-ci
 
   spec:
     name: spec 单一真相源（codegen 漂移 + 契约校验）
