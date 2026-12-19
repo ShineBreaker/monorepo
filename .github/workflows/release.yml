@@ -934,7 +934,7 @@ jobs:
     if: needs.route.outputs.profile == 'termux-float-modern'
     runs-on: ubuntu-latest
     outputs:
-      cleanup: ${{ steps.build.outputs.cleanup }}
+      cleanup: ${{ steps.cleanup.outputs.cleanup }}
     defaults:
       run:
         working-directory: apps/android/termux-float-modern
@@ -959,23 +959,23 @@ jobs:
         env:
           EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
           EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
-        run: |
-          if ! bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" build; then
-            echo 'cleanup=true' >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" build
       - uses: actions/upload-artifact@v7
         with:
           name: termux-float-modern-release-assets
           path: apps/android/termux-float-modern/dist/
           if-no-files-found: error
+      - name: Mark failed build or asset upload for cleanup
+        id: cleanup
+        if: failure() && steps.build.outcome != 'skipped'
+        run: echo 'cleanup=true' >> "$GITHUB_OUTPUT"
 
   termux-float-modern-publish:
     needs: [route, termux-float-modern-build]
     if: needs.route.outputs.profile == 'termux-float-modern'
     runs-on: ubuntu-latest
     outputs:
-      cleanup: ${{ steps.publish.outputs.cleanup }}
+      cleanup: ${{ steps.cleanup.outputs.cleanup }}
     permissions:
       contents: write
     env:
@@ -987,20 +987,20 @@ jobs:
           path: .monorepo-tools
           persist-credentials: false
       - uses: actions/download-artifact@v7
+        id: download
         with:
           name: termux-float-modern-release-assets
           path: dist
       - name: Upload assets to the published Release
-        id: publish
         env:
           GH_TOKEN: ${{  github.token }}
           GH_REPO: ${{  github.repository }}
           DIST_DIR_PATH: ${{  github.workspace }}/dist
-        run: |
-          if ! bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" publish; then
-            echo 'cleanup=true' >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" publish
+      - name: Mark failed asset transfer for cleanup
+        id: cleanup
+        if: failure() && steps.download.outcome != 'skipped'
+        run: echo 'cleanup=true' >> "$GITHUB_OUTPUT"
 
   termux-float-modern-cleanup:
     needs: [route, termux-float-modern-build, termux-float-modern-publish]
