@@ -30,14 +30,14 @@
 
 仓库包含 Python、Rust、TypeScript、Kotlin/Java、Go 与 QML 项目。按语言和产品职责核对 CLI、配置、日志、UI、文件处理、任务运行器、发布脚本与 Agent 技能后，没有可安全合并的跨项目业务实现；项目内代码均留在原目录，没有丢弃旧功能或边界修复。
 
-| 重叠领域 | 唯一基准 / 共享边界 | 保留差异的理由 |
-| --- | --- | --- |
-| 项目登记与本地 / CI 入口 | `tooling/project-matrix.toml`、根 `justfile` 与 `tooling/monorepo-task.sh` | 根层统一项目门禁、局部配方透传与委派；应用内 justfile 和构建命令仍是项目命令实现。 |
-| just 安装 Action | `.github/actions/setup-just/action.yml` | Ubuntu 上统一安装任务运行器；语言版本与系统库由 `.github/workflows/monorepo-ci.yml` 的 CI profile 准备。 |
-| 项目源码归档 | `.github/scripts/source-archive.sh` 供 lzsync、guix-center、agenote 共用 | dsh-glance 与 nosd 的既有 tarball 布局不同，保留各自打包实现，避免改变消费路径。 |
-| Go 原生 UI | 外部 `github.com/egoist/mygo` 模块 | LZSync 与 Guix Center 已依赖同一上游框架；领域 UI、状态和命令契约不同，不抽取仓内公共业务包。 |
-| Android 存储与 UI | 不设统一实现 | CrossInbox 的 MediaStore 分享收件、Dakala 的使用统计与 Room、Termux Float 的既有系统集成并非同一功能。 |
-| CLI、日志与配置 | 不设跨项目基准 | 语言类型、配置格式、错误契约及用户数据语义不同，抽象会增加适配层且不能迁移为无损替换。 |
-| Agent 技能 | `.agents/skills/` 管理仓库开发技能；Agenote `packages/agenote-skills/` 管理可发布产品技能 | 消费者、发布方式和生命周期不同，合并会把内部工作流带入产品包或反向污染。 |
+| 重叠领域                 | 唯一基准 / 共享边界                                                                       | 保留差异的理由                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 项目登记与本地 / CI 入口 | `tooling/project-matrix.toml`、根 `justfile` 与 `tooling/monorepo-task.sh`                | 根层统一项目门禁、局部配方透传与委派；应用内 justfile 和构建命令仍是项目命令实现。                       |
+| just 安装 Action         | `.github/actions/setup-just/action.yml`                                                   | Ubuntu 上统一安装任务运行器；语言版本与系统库由 `.github/workflows/monorepo-ci.yml` 的 CI profile 准备。 |
+| 项目源码归档             | `.github/scripts/source-archive.sh` 供 lzsync、guix-center、agenote 共用                  | dsh-glance 与 nosd 的既有 tarball 布局不同，保留各自打包实现，避免改变消费路径。                         |
+| Go 原生 UI               | 外部 `github.com/egoist/mygo` 模块                                                        | LZSync 与 Guix Center 已依赖同一上游框架；领域 UI、状态和命令契约不同，不抽取仓内公共业务包。            |
+| Android 存储与 UI        | 不设统一实现                                                                              | CrossInbox 的 MediaStore 分享收件、Dakala 的使用统计与 Room、Termux Float 的既有系统集成并非同一功能。   |
+| CLI、日志与配置          | 不设跨项目基准                                                                            | 语言类型、配置格式、错误契约及用户数据语义不同，抽象会增加适配层且不能迁移为无损替换。                   |
+| Agent 技能               | `.agents/skills/` 管理仓库开发技能；Agenote `packages/agenote-skills/` 管理可发布产品技能 | 消费者、发布方式和生命周期不同，合并会把内部工作流带入产品包或反向污染。                                 |
 
 根层把统一 `just build/run/test/ci <项目>` 门禁、局部 Just 配方透传与 `just` 安装方式收敛为一个入口。项目 Justfile 执行完整本地门禁；中央 CI workflow 按变更路径选择项目并准备 profile 环境。系统依赖、签名、制品格式和发布渠道仍是 profile 差异；复杂项目保留多个 job，以避免共享触发入口隐藏特有门禁。

@@ -26,15 +26,15 @@
 
 发布工作流数量减少不等于抹平项目行为，以下 profile 继续保留原来的发布边界：
 
-| Profile | 保留的专属行为 | 原因 / 校验点 |
-| --- | --- | --- |
-| `agenote` | 多组件 tag 到各包产物；PyPI / npm OIDC；Release 附源包 | 发布渠道和仓库布局不同；PyPI Trusted Publisher 外部配置需改为 `release.yml`。 |
-| `android` | CrossInbox / Dakala 共用 Gradle 打包与可选签名；按项目抽取 changelog | 两个项目同平台且任务形态相同，仅密钥变量与 tag 前缀不同。 |
-| `dsh-glance` | SemVer / manifest preflight、复用 CI 门禁、Ubuntu `.deb` / AppImage 与 Fedora `.rpm`、源码包和 checksum | 多平台系统依赖与既有源码归档格式具有项目特性。 |
-| `guix-center` | MyGo 检查、双架构助手、Linux 包与 monorepo-layout 源码包 | 保持包格式、安装说明和源码消费者不变。 |
-| `lzsync` | Linux / Windows / macOS 构建、Realm 原生库、手动 branch build-only | 该项目需要多 OS runner；手动分支构建不发布，tag 才发版。 |
-| `nosd` | 组件 tag、可选系统包、幂等 Release 更新、nosdshell 成功后以 GitHub Contents API reopen | 历史组件前缀、未完成的 RPM 物料边界与签名提交要求必须保留。 |
-| `pi-ui` | Bun 校验、版本 / changelog 校验、更新 GitHub Release metadata | 保持既有只发布自动生成源码资产与 notes 的行为。 |
+| Profile               | 保留的专属行为                                                                                                                                           | 原因 / 校验点                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `agenote`             | 多组件 tag 到各包产物；PyPI / npm OIDC；Release 附源包                                                                                                   | 发布渠道和仓库布局不同；PyPI Trusted Publisher 外部配置需改为 `release.yml`。    |
+| `android`             | CrossInbox / Dakala 共用 Gradle 打包与可选签名；按项目抽取 changelog                                                                                     | 两个项目同平台且任务形态相同，仅密钥变量与 tag 前缀不同。                        |
+| `dsh-glance`          | SemVer / manifest preflight、复用 CI 门禁、Ubuntu `.deb` / AppImage 与 Fedora `.rpm`、源码包和 checksum                                                  | 多平台系统依赖与既有源码归档格式具有项目特性。                                   |
+| `guix-center`         | MyGo 检查、双架构助手、Linux 包与 monorepo-layout 源码包                                                                                                 | 保持包格式、安装说明和源码消费者不变。                                           |
+| `lzsync`              | Linux / Windows / macOS 构建、Realm 原生库、手动 branch build-only                                                                                       | 该项目需要多 OS runner；手动分支构建不发布，tag 才发版。                         |
+| `nosd`                | 组件 tag、可选系统包、幂等 Release 更新、nosdshell 成功后以 GitHub Contents API reopen                                                                   | 历史组件前缀、未完成的 RPM 物料边界与签名提交要求必须保留。                      |
+| `pi-ui`               | Bun 校验、版本 / changelog 校验、更新 GitHub Release metadata                                                                                            | 保持既有只发布自动生成源码资产与 notes 的行为。                                  |
 | `termux-float-modern` | 只在 `release.published` 自动补 APK；testkey / Emacs 双签名、checksum、构建、产物传递或上传失败时清理（环境准备失败或运行被取消时保留）；PR 仅产 testkey | Release 必须已存在；第二签名依赖外部密钥，继续保持可降级行为且不暴露给 PR 代码。 |
 
 ## 取舍理由

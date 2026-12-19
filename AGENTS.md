@@ -4,14 +4,14 @@
 
 ## L0 路由
 
-| 需要处理的内容 | 进入前必须阅读 |
-| --- | --- |
-| 分支、提交、验证、CI 任务 | [docs/workflow.md](docs/workflow.md) |
-| 架构边界、共享代码、依赖方向 | [docs/architecture.md](docs/architecture.md) |
-| 代码质量、错误处理、测试与依赖准入 | [docs/engineering-principles.md](docs/engineering-principles.md) |
-| 语言、交互、工具与禁止项 | [docs/user-preferences.md](docs/user-preferences.md) |
-| 某个应用的实现或发布 | 应用目录内的 AGENTS.md 与 README.md |
-| 主题令牌、注入协议、UI 规格等领域细节 | 对应应用的 docs/、spec/ 或根 .agents/skills/ |
+| 需要处理的内容                        | 进入前必须阅读                                                   |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| 分支、提交、验证、CI 任务             | [docs/workflow.md](docs/workflow.md)                             |
+| 架构边界、共享代码、依赖方向          | [docs/architecture.md](docs/architecture.md)                     |
+| 代码质量、错误处理、测试与依赖准入    | [docs/engineering-principles.md](docs/engineering-principles.md) |
+| 语言、交互、工具与禁止项              | [docs/user-preferences.md](docs/user-preferences.md)             |
+| 某个应用的实现或发布                  | 应用目录内的 AGENTS.md 与 README.md                              |
+| 主题令牌、注入协议、UI 规格等领域细节 | 对应应用的 docs/、spec/ 或根 .agents/skills/                     |
 
 只在触发条件满足时读取 L1/L2 文件，不把所有应用文档预加载到上下文。
 
@@ -26,16 +26,10 @@
 - 共享层只能被应用依赖，禁止反向依赖和循环依赖。跨应用事实只维护一份。
 - 修改前检查 git status --short。只提交本次任务文件，完成一块可独立验证的工作后做本地原子提交。
 - 代码与文档冲突时以代码实际行为为准，并在交付报告中列出不一致。
+- 请务必先将更改用分支合并回到main，并清理掉之后再发版
 
 ## 根级入口
 
-    just --list
-    just projects
-    just build lzsync
-    just run lzsync
-    just ci lzsync
-    just project-task lzsync gates  # 项目专有配方
-    just check       # 根级文档与矩阵门禁
-    just all-ci      # 全项目门禁，耗时较长时按需运行
+统一使用 `just` 来包装所有的开发用指令，请利用 `just --list` 来查看所有可用指令。
 
 项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。

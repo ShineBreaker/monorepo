@@ -27,7 +27,12 @@
 
 ## 发布
 
-普通项目使用 `<project>-vX.Y.Z` tag。nosd 使用组件前缀 tag。所有登记的项目 tag 与 Termux Float 的 `release.published` 事件只由 `.github/workflows/release.yml` 处理；`tooling/project-matrix.toml` 是 tag 前缀、项目名和发布 profile 的唯一登记表，workflow 内 profile job 负责项目的校验、平台构建与资产组装。公共 Release 创建/更新、资产覆盖策略集中在 `.github/scripts/publish-release.sh`。平台矩阵、签名、包格式、第三方注册表与特定项目的失败回滚语义仍保留为总 workflow 内的必要分支。Termux Float 继续在 Release published 时补传 APK；LZSync 的手动构建-only 路径不创建 Release。新增 Release 项目需要登记 release 前缀/profile 并在 `release.yml` 增加构建适配；不新建监听 tag 的 workflow。
+**请务必先将更改用分支合并回到main，并清理掉之后再发版**
+
+普通项目使用 `<project>-vX.Y.Z` tag。nosd 使用组件前缀 tag。
+
+所有登记的项目 tag 与 Termux Float 的 `release.published` 事件只由 `.github/workflows/release.yml` 处理；`tooling/project-matrix.toml` 是 tag 前缀、项目名和发布 profile 的唯一登记表，workflow 内 profile job 负责项目的校验、平台构建与资产组装。
+公共 Release 创建/更新、资产覆盖策略集中在 `.github/scripts/publish-release.sh`。平台矩阵、签名、包格式、第三方注册表与特定项目的失败回滚语义仍保留为总 workflow 内的必要分支。Termux Float 继续在 Release published 时补传 APK；LZSync 的手动构建-only 路径不创建 Release。新增 Release 项目需要登记 release 前缀/profile 并在 `release.yml` 增加构建适配；不新建监听 tag 的 workflow。
 
 ## 验证状态
 

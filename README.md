@@ -4,7 +4,6 @@
 
 ## 目录
 
-
 - `apps/agents/`、`apps/android/`、`apps/games/`、`apps/linux/` — 按领域分组的独立应用
 - `tooling/` — 项目矩阵、根级校验与任务委派
 - `docs/` — 架构、工程准则、工作流与裁决
