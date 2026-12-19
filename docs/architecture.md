@@ -36,6 +36,7 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 | 发版触发、tag 路由与项目 profile | .github/workflows/release.yml、tooling/project-matrix.toml |
 | GitHub Release 创建、更新与资产上传策略 | .github/scripts/publish-release.sh |
 | 文档路径、图片、标题锚点和矩阵校验 | tooling/check-docs.py |
+| workflow YAML、哈希格式与项目工作目录校验 | .github/scripts/check-workflows.rb |
 | 项目内语义源 | 各项目自己的 AGENTS.md、spec/ 与 ADR |
 
 候选组件的审计证据、保留基准与不合并理由见 [初始统一审计](decisions/0001-monorepo-unification.md)；CI 与 Release 的单入口裁决见 [ADR 0002](decisions/0002-unified-ci-release.md)。
@@ -44,7 +45,7 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 所有项目的 Justfile 都提供 `build`、`run`、`test`、`ci` 四个入口；根 `justfile` 将它们映射为 `just build <项目>`、`just run <项目>`、`just test <项目>`、`just ci <项目>`。`tooling/monorepo-task.sh` 只负责按矩阵定位并委派，不保存项目命令分支。`just check` 会解析每个 Justfile 并拒绝缺少必选入口的项目。
 
-共同配方名称采用相同语义：`build` 构建开发/默认产物，`run` 启动程序或项目定义的可操作入口，`test` 运行项目测试，`ci` 对应本地完整 CI 门禁，`lint` 运行静态检查，`fmt` 写入格式化结果，`fmt-check` 只读检查，`check` 运行快速静态/契约检查。工具链不支持某配方时不造空操作，具体领域任务使用项目专有名称并通过 `just project-task` 调用。
+共同配方名称采用相同语义：`build` 构建开发/默认产物，`run` 启动程序或项目定义的可操作入口，`test` 运行项目测试，`ci` 对应本地完整 CI 门禁，`lint` 运行静态检查，`fmt` 写入格式化结果（参数形式由项目定义，如 nosd 要求显式文件列表），`fmt-check` 只读检查，`check` 运行快速静态/契约检查。工具链不支持某配方时不造空操作，具体领域任务使用项目专有名称并通过 `just project-task` 调用。
 
 Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动，因为它没有 Launcher Activity。nosd 的运行入口会替换当前桌面 shell，不能当作普通无副作用命令使用。
 

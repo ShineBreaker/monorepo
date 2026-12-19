@@ -18,7 +18,7 @@
 - `tooling/project-matrix.toml` 是项目名、目录、Justfile、CI profile、Release profile、tag 前缀与特殊事件策略的唯一登记表。当前已覆盖的 CI 环境 profile 新项目只需登记并实现标准 Just 任务；新环境类型只扩展总 CI 的 profile 适配一次。
 - Release profile 的产物、权限、平台和发布渠道仍可不同，但全部在唯一总 workflow 内实现。新增发布 profile 需在矩阵登记路由，并在 `release.yml` 增加该 profile 的构建/校验适配；工作流数量不随项目数增长。
 - GitHub Release 的创建、更新、上传与覆盖策略统一使用 `.github/scripts/publish-release.sh`；可共用的 monorepo 源码归档仍用 `.github/scripts/source-archive.sh`。格式已被消费方依赖的 dsh-glance / nosd 压缩包保持其既有布局。
-- 带 `contents: write` 的发布 job 不运行 tag 内项目代码；构建与发布通过 Actions artifact 跨 job / runner 传递，publisher 只 checkout 默认分支工具。写权限 token 只注入发布步骤，checkout 禁止持久化凭据。Termux Float 的 PR CI 不注入 Emacs 签名密钥；可信 `main` CI 与已路由的 Release build 仍为双签名产物使用该密钥。
+- 带 `contents: write` 的发布 job 不运行 tag 内项目代码；构建与发布通过 Actions artifact 跨 job / runner 传递，发布脚本只取自默认分支的 `.monorepo-tools`。publisher 可以另行 checkout tag，但只用于读取 CHANGELOG 与切源码包。写权限 token 只注入发布步骤，checkout 禁止持久化凭据。Termux Float 的 PR CI 不注入 Emacs 签名密钥；可信 `main` CI 与已路由的 Release build 仍为双签名产物使用该密钥。
 - `.github/workflows/nosd-pages.yml` 是单独的 GitHub Pages 站点部署，不负责项目 CI 或软件 Release，故不并入检查/发布 workflow。
 - `termania` 目前只有本地 / CI 构建门禁，没有既有 tag、CHANGELOG 或制品发布契约；因此不凭空创造新产品 Release 格式，保留 CI-only，后续有发布需求再注册 profile。
 
@@ -35,7 +35,7 @@
 | `lzsync` | Linux / Windows / macOS 构建、Realm 原生库、手动 branch build-only | 该项目需要多 OS runner；手动分支构建不发布，tag 才发版。 |
 | `nosd` | 组件 tag、可选系统包、幂等 Release 更新、nosdshell 成功后以 GitHub Contents API reopen | 历史组件前缀、未完成的 RPM 物料边界与签名提交要求必须保留。 |
 | `pi-ui` | Bun 校验、版本 / changelog 校验、更新 GitHub Release metadata | 保持既有只发布自动生成源码资产与 notes 的行为。 |
-| `termux-float-modern` | 只在 `release.published` 自动补 APK；testkey / Emacs 双签名、checksum、失败时清理；PR 仅产 testkey | Release 必须已存在；第二签名依赖外部密钥，继续保持可降级行为且不暴露给 PR 代码。 |
+| `termux-float-modern` | 只在 `release.published` 自动补 APK；testkey / Emacs 双签名、checksum、构建、产物传递或上传失败时清理（环境准备失败或运行被取消时保留）；PR 仅产 testkey | Release 必须已存在；第二签名依赖外部密钥，继续保持可降级行为且不暴露给 PR 代码。 |
 
 ## 取舍理由
 
@@ -44,7 +44,8 @@
 ## 验证要求
 
 - `just check` 覆盖矩阵、任务契约、文档路径与共用 Release helper 策略测试；`just all-ci` 验证全项目本地门禁。
-- workflow 需通过 YAML 解析与 `actionlint` 检查；Release router 对已登记、未知、重叠前缀及特殊触发事件需有测试。
+- `just workflow-check` 解析 workflow YAML、校验顶层 `GIT_DEFAULT_HASH`，并检查 `run` 步骤裸引用的项目专有路径是否存在于步骤的工作目录；带 `apps/` 前缀的路径、以 `/` 结尾的目标、无扩展名的裸目录名、`$(...)` 子 shell 内的 `cd` 与 pwsh 步骤不在检查范围。CI 的 root job 必跑，本地需要 ruby；修改 workflow 时另在本地运行 `actionlint`。
+- Release router 对已登记、未知、重叠前缀及特殊触发事件需有测试。
 - 发版只能在受控 GitHub 事件上执行；本地重构验证不得调用真实 `gh release`、写入外部仓库或触发发布。
 
 ## 影响

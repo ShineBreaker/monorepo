@@ -59,7 +59,8 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
 
    `release.yml` 的 Termux profile 构建两个 APK 并连同 `checksums-sha256.txt`
    上传到 release；workflow 事件启用后它也会监听 `release: published`。
-   APK 构建或资产上传脚本报告失败时会删除 release 和 tag；环境准备或 artifact 传输失败则保留它们。
+   APK 构建、artifact 传输或资产上传失败时会删除 release 和 tag；环境准备失败或运行被取消时保留它们。
+   对已带有同名资产的 release 重跑时，上传会失败并触发同样的清理。
 5. **验收**：下载 release 里的 APK，核对 `checksums-sha256.txt`，把 emacs 签名
    包装到重签名 Termux 旁边，确认会话共享正常。
 ##

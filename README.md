@@ -24,6 +24,7 @@
     just ci lzsync    # 运行指定项目完整门禁
     just project-task lzsync gates # 调用项目专有配方
     just check        # 文档、路径与共享元数据检查
+    just workflow-check # workflow 结构校验，需要 ruby
     just all-ci       # 按序运行全项目门禁
 
 所有登记项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。

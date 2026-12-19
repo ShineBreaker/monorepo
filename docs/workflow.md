@@ -17,9 +17,9 @@
 
 根 `justfile` 是本地唯一任务入口，`tooling/project-matrix.toml` 是项目路径、局部 Justfile 与 CI 环境档案的 SSOT。所有项目都登记局部 Justfile，并提供 `build`、`run`、`test`、`ci` 四个标准任务；根级 `just build/run/test/ci <项目>` 只做委派。`just project-task <项目> <配方> [参数…]` 用于运行领域专有配方。新增项目由 `just check` 解析并验证标准配方。`fmt` 是写入式格式化，`fmt-check` 是只读检查；不可用的工具任务不得用空 recipe 冒充支持。
 
-常规 CI 只有 `.github/workflows/monorepo-ci.yml` 一个触发入口：路径变化解析到矩阵登记的项目，按 `ci_profile` 准备语言与系统环境，再直接调用 `just ci <项目>`。改动项目自身时只跑对应矩阵项；改动根 Justfile、`tooling/`、`.github/actions/`、`.github/scripts/` 或 workflow 时跑全部登记项目。Agenote 的 Python 3.10/3.11/3.12 兼容性矩阵作为额外专项门禁保留。
+常规 CI 只有 `.github/workflows/monorepo-ci.yml` 一个触发入口：路径变化解析到矩阵登记的项目，按 `ci_profile` 准备语言与系统环境，再直接调用 `just ci <项目>`。改动项目自身时只跑对应矩阵项；改动根 Justfile、`tooling/`、`.github/actions/`、`.github/scripts/` 或 workflow 时跑全部登记项目。每次运行先由 root job 执行 `just check` 与 `just workflow-check`；后者需要 ruby，校验 workflow YAML、`GIT_DEFAULT_HASH` 与项目工作目录。Agenote 的 Python 3.10/3.11/3.12 兼容性矩阵作为额外专项门禁保留。
 
-新增项目的 CI 接入顺序：新增局部 Justfile 并实现标准四任务；在 `tooling/project-matrix.toml` 登记 `name`、`path`、`taskfile`、`kind` 和已有的 `ci_profile`；Android 项目再登记 `ci_java`，需要特殊 runner 时登记 `ci_runner`。profile 已支持时不改 workflow；新技术栈的环境准备只在总 CI 的 profile 适配层增加一次。CI 与本地复用相同的根 Just 委派任务。
+新增项目的 CI 接入顺序：新增局部 Justfile 并实现标准四任务；在 `tooling/project-matrix.toml` 登记 `name`、`path`、`taskfile`、`kind` 和已有的 `ci_profile`；Android 项目再登记 `ci_java`，需要特殊 runner 时登记 `ci_runner`。项目之外的路径需要触发该项目门禁时登记 `watch_paths`，并把路径前缀加进总 CI 的触发过滤。profile 已支持时不改 workflow；新技术栈的环境准备只在总 CI 的 profile 适配层增加一次，并在 `tooling/check-docs.py` 的 profile 白名单登记。CI 与本地复用相同的根 Just 委派任务。
 
 项目特有系统依赖与平台构建留在共享 CI 的 profile 适配步骤，项目内完整门禁留在自己的 `ci` 配方。GUI/设备环境不由 CI 启动。
 

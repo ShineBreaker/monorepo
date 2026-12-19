@@ -63,8 +63,10 @@ is the distribution build for anything else.
 
    The `release.yml` Termux profile builds both APKs and attaches them plus
    `checksums-sha256.txt` to the release; it also runs on `release: published`
-   when workflow events are enabled. A reported APK-build or asset-upload failure
-   deletes the release and tag; setup or artifact-transfer failures leave them intact.
+   when workflow events are enabled. A failed APK build, asset transfer or asset upload
+   deletes the release and tag; setup failures and cancelled runs leave them intact.
+   Re-running on a release that already carries same-named assets fails the upload and
+   triggers the same cleanup.
 5. **Verify**: download the release APKs, check `checksums-sha256.txt`, install the
    emacs-signed APK next to the re-signed Termux and confirm session sharing works.
 ##
