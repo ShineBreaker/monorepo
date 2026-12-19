@@ -1,4 +1,4 @@
-name: monorepo root CI
+name: Monorepo CI
 
 on:
   push:
@@ -6,27 +6,54 @@ on:
     paths:
       - AGENTS.md
       - README.md
-      - apps/**/*.md
+      - apps/**
       - .agents/**
       - docs/**
       - modules/**
       - tooling/**
       - justfile
       - .github/actions/**
+      - .github/scripts/**
       - .github/workflows/**
+      - .gitattributes
+      - .gitignore
+      - .guix-channel
   pull_request:
     paths:
       - AGENTS.md
       - README.md
-      - apps/**/*.md
+      - apps/**
       - .agents/**
       - docs/**
       - modules/**
       - tooling/**
       - justfile
       - .github/actions/**
+      - .github/scripts/**
       - .github/workflows/**
+      - .gitattributes
+      - .gitignore
+      - .guix-channel
+  schedule:
+    - cron: "15 0 1 */2 *"
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Run one registered project gate; omit to run all
+        required: false
+        type: string
   workflow_call:
+    inputs:
+      project:
+        description: Run one registered project gate for a reusable caller
+        required: false
+        type: string
+        default: ""
+      ref:
+        description: Commit or tag to validate for a reusable caller
+        required: false
+        type: string
+        default: ""
 
 env:
   GIT_DEFAULT_HASH: sha256
@@ -34,15 +61,47 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{  github.workflow }}-${{  github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{  steps.matrix.outputs.matrix }}
+      names: ${{  steps.matrix.outputs.names }}
+      has_projects: ${{  steps.matrix.outputs.has_projects }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build matrix from project registry and changed paths
+        id: matrix
+        env:
+          BASE_REV: ${{  github.event.pull_request.base.sha || github.event.before }}
+          HEAD_REV: ${{  github.sha }}
+          REQUESTED_PROJECT: ${{  inputs.project }}
+          EVENT_NAME: ${{  github.event_name }}
+        run: |
+          args=(--head "$HEAD_REV" --github-output "$GITHUB_OUTPUT")
+          if [ "$EVENT_NAME" = schedule ]; then
+            args+=(--project termux-float-modern)
+          elif [ -n "$REQUESTED_PROJECT" ]; then
+            args+=(--project "$REQUESTED_PROJECT")
+          elif [ -n "$BASE_REV" ]; then
+            args+=(--base "$BASE_REV")
+          fi
+          python3 tooling/changed-projects.py "${args[@]}"
+
   root:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-just
-      - name: Validate root contract
+      - name: Validate root contracts, links and release helper behavior
         run: just check
-      - name: Validate workflow YAML
+      - name: Validate workflow YAML and repository hash format
         run: |
           ruby -ryaml -e '
             ARGV.each do |path|
@@ -54,3 +113,175 @@ jobs:
             puts "workflow YAML and SHA-256 environment checks passed"
           ' .github/workflows/*.yml
           ruby -e 'require "yaml"; YAML.parse_file(".github/actions/setup-just/action.yml")'
+
+  project-ci:
+    needs: changes
+    if: needs.changes.outputs.has_projects == 'true'
+    name: ${{  matrix.name }} CI
+    runs-on: ${{  matrix.runner }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{  fromJSON(needs.changes.outputs.matrix) }}
+    env:
+      PROJECT: ${{  matrix.name }}
+      PROJECT_PATH: ${{  matrix.path }}
+      CI_PROFILE: ${{  matrix.profile }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-just
+
+      - name: Set up Agenote Python tools
+        if: matrix.profile == 'python'
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Agenote Node.js tools
+        if: matrix.profile == 'python'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install Agenote Emacs compiler
+        if: matrix.profile == 'python'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
+
+      - name: Install dsh-glance native dependencies
+        if: matrix.profile == 'rust-desktop'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev \
+            libgtk4-layer-shell-dev libgdk-pixbuf-2.0-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            wayland-protocols libwayland-dev libwayland-bin
+
+      - name: Set up Rust toolchain
+        if: matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build dependencies
+        if: matrix.profile == 'rust-desktop' || matrix.profile == 'rust-audio'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ${{ matrix.path }}/target
+          key: cargo-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles(format('{0}/Cargo.lock', matrix.path)) }}
+          restore-keys: cargo-${{ runner.os }}-${{ matrix.name }}-
+
+      - name: Set up pi-ui Bun
+        if: matrix.profile == 'bun'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Set up Android Java
+        if: matrix.profile == 'android'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{  matrix.java }}
+
+      - name: Set up Android Gradle cache
+        if: matrix.profile == 'android'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          build-root-directory: apps/android/${{  matrix.name }}
+
+      - name: Install LZSync native build tools
+        if: matrix.profile == 'go-native'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build gcc-13 g++-13
+
+      - name: Build LZSync native Realm library
+        if: matrix.profile == 'go-native'
+        working-directory: apps/games/LZSync
+        run: bash scripts/build-librealm.sh linux-amd64
+
+      - name: Set up Go toolchain
+        if: matrix.profile == 'go' || matrix.profile == 'go-native'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{  matrix.path }}/go.mod
+          cache-dependency-path: ${{  matrix.path }}/go.sum
+
+      - name: Set up termania native audio dependencies
+        if: matrix.profile == 'rust-audio'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      - name: Run nosd CI in its Arch Linux environment
+        if: matrix.profile == 'nosd'
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace archlinux:latest bash -euc '
+            pacman -Syu --noconfirm --needed git qt6-declarative quickshell python just
+            export GITHUB_WORKSPACE=/workspace
+            export QMLLINT="$(command -v qmllint || find /usr/lib/qt6 -name qmllint -type f | head -1)"
+            export QTQML=/usr/lib/qt6/qml
+            export QSQML=/usr/lib/qt6/qml
+            export NOSD_VERIFY_DIR=/tmp/nosd-verify
+            just ci nosd
+          '
+
+      - name: Run registered project CI task
+        if: matrix.profile != 'nosd'
+        run: just ci "$PROJECT"
+
+      - name: Upload Agenote package build outputs
+        if: matrix.name == 'agenote'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: apps/agents/agenote/dist/
+          retention-days: 3
+
+      - name: Upload Dakala debug APK
+        if: matrix.name == 'dakala'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dakala-debug
+          path: apps/android/dakala/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build Termux:Float CI release variants
+        if: matrix.name == 'termux-float-modern'
+        env:
+          BUILD_SHA: ${{  github.event.pull_request.head.sha || github.sha }}
+          EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
+          EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
+        run: bash .github/scripts/termux-float-modern-ci-artifacts.sh "$BUILD_SHA"
+
+      - name: Upload Termux:Float CI release variants
+        if: matrix.name == 'termux-float-modern'
+        uses: actions/upload-artifact@v7
+        with:
+          name: termux-float-app_${{  env.TERMUX_CI_RELEASE_VERSION_NAME }}
+          path: |
+            apps/android/termux-float-modern/dist/termux-float-app_${{  env.TERMUX_CI_RELEASE_VERSION_NAME }}.github.release.apk
+            apps/android/termux-float-modern/dist/termux-float-app_${{  env.TERMUX_CI_RELEASE_VERSION_NAME }}.emacs.release.apk
+            apps/android/termux-float-modern/dist/checksums-sha256.txt
+
+  agenote-compat:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.names), 'agenote')
+    name: Agenote Python ${{  matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    defaults:
+      run:
+        working-directory: apps/agents/agenote/packages/agenote
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{  matrix.python-version }}
+      - name: Run CLI compatibility tests
+        run: uv sync --locked --extra test && uv run pytest -q

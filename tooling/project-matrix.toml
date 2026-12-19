@@ -5,67 +5,90 @@ name = "agenote"
 path = "apps/agents/agenote"
 taskfile = "apps/agents/agenote/justfile"
 kind = "python"
-ci_recipe = "agenote-ci"
+ci_profile = "python"
+release_profile = "agenote"
+release_prefixes = ["agenote-v", "agenote-el-v", "dsh-agenote-v", "agenote-pi-v", "agenote-hermes-v", "agenote-skills-v", "agenote-cindy-v", "agenote-hooks-v"]
 
 [[project]]
 name = "dsh-glance"
 path = "apps/agents/dsh-glance"
 taskfile = "apps/agents/dsh-glance/justfile"
 kind = "rust"
-ci_recipe = "dsh-glance-ci"
+ci_profile = "rust-desktop"
+ci_runner = "ubuntu-26.04"
+release_profile = "dsh-glance"
+release_prefixes = ["dsh-glance-v"]
 
 [[project]]
 name = "pi-ui"
 path = "apps/agents/pi-ui"
 taskfile = "apps/agents/pi-ui/justfile"
 kind = "typescript"
-ci_recipe = "pi-ui-ci"
+ci_profile = "bun"
+release_profile = "pi-ui"
+release_prefixes = ["pi-ui-v"]
 
 [[project]]
 name = "crossinbox"
 path = "apps/android/crossinbox"
 taskfile = "apps/android/crossinbox/justfile"
 kind = "android"
-ci_recipe = "crossinbox-ci"
+ci_profile = "android"
+ci_java = "17"
+release_profile = "android"
+release_prefixes = ["crossinbox-v"]
 
 [[project]]
 name = "dakala"
 path = "apps/android/dakala"
 taskfile = "apps/android/dakala/justfile"
 kind = "android"
-ci_recipe = "dakala-ci"
+ci_profile = "android"
+ci_java = "25"
+release_profile = "android"
+release_prefixes = ["dakala-v"]
 
 [[project]]
 name = "termux-float-modern"
 path = "apps/android/termux-float-modern"
 taskfile = "apps/android/termux-float-modern/justfile"
 kind = "android"
-ci_recipe = "termux-float-modern-ci"
+ci_profile = "android"
+ci_java = "17"
+release_profile = "termux-float-modern"
+release_prefixes = ["termux-float-modern-v"]
+release_event = "published"
 
 [[project]]
 name = "lzsync"
 path = "apps/games/LZSync"
 taskfile = "apps/games/LZSync/justfile"
 kind = "go"
-ci_recipe = "lzsync-ci"
+ci_profile = "go-native"
+release_profile = "lzsync"
+release_prefixes = ["lzsync-v"]
 
 [[project]]
 name = "termania"
 path = "apps/games/termania"
 taskfile = "apps/games/termania/justfile"
 kind = "rust"
-ci_recipe = "termania-ci"
+ci_profile = "rust-audio"
 
 [[project]]
 name = "guix-center"
 path = "apps/linux/guix-center"
 taskfile = "apps/linux/guix-center/justfile"
 kind = "go"
-ci_recipe = "guix-center-ci"
+ci_profile = "go"
+release_profile = "guix-center"
+release_prefixes = ["guix-center-v"]
 
 [[project]]
 name = "nosd"
 path = "apps/linux/nosd"
 taskfile = "apps/linux/nosd/justfile"
 kind = "qml"
-ci_recipe = "nosd-ci"
+ci_profile = "nosd"
+release_profile = "nosd"
+release_prefixes = ["nosdshell-v", "nosd-gtk-theme-v", "nosd-kvantum-theme-v", "fcitx5-theme-nosd-v"]

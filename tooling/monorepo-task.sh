@@ -10,10 +10,18 @@ if [[ ${1:-} == list ]]; then
   exit 0
 fi
 if [[ ${1:-} == all-ci ]]; then
-  while IFS= read -r recipe; do
-    [[ -n $recipe ]] || continue
-    just --justfile "$root/justfile" "$recipe"
-  done < <(awk -F '"' '/^ci_recipe = / { print $2 }' "$matrix")
+  failures=()
+  while IFS= read -r project; do
+    [[ -n $project ]] || continue
+    printf '\n==> just ci %s\n' "$project"
+    if ! just --justfile "$root/justfile" ci "$project"; then
+      failures+=("$project")
+    fi
+  done < <(awk -F '"' '/^name = / { print $2 }' "$matrix")
+  if (( ${#failures[@]} )); then
+    printf '项目门禁失败：%s\n' "${failures[*]}" >&2
+    exit 1
+  fi
   exit 0
 fi
 

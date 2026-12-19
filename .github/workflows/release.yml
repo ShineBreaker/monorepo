@@ -1,0 +1,911 @@
+name: Release
+
+on:
+  push:
+    tags: ["*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing project tag to build or publish"
+        required: false
+        type: string
+      project:
+        description: "Build-only workflow for the selected project"
+        required: false
+        type: choice
+        options: [lzsync]
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.route.outputs.tag }}
+      profile: ${{ steps.route.outputs.profile }}
+      project: ${{ steps.route.outputs.project }}
+      publish: ${{ steps.route.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Route tag to one release profile
+        id: route
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.event.release.tag_name || github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PROJECT: ${{ inputs.project }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          python3 tooling/route-release.py \
+            --event "$EVENT_NAME" --ref-type "$REF_TYPE" --ref-name "$REF_NAME" \
+            --tag "$INPUT_TAG" --project "$INPUT_PROJECT" --github-output "$GITHUB_OUTPUT"
+
+  agenote-build:
+    needs: route
+    if: needs.route.outputs.profile == 'agenote'
+    runs-on: ubuntu-latest
+    outputs:
+      component: ${{ steps.sel.outputs.component }}
+    defaults:
+      run:
+        working-directory: apps/agents/agenote
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.tag }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Resolve component and build release assets
+        id: sel
+        run: |
+          set -euo pipefail
+          for component in $(python3 tools/release/build.py --list | awk '{print $1}'); do
+            if [[ "$TAG" == "$component"-v* ]]; then
+              echo "component=$component" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::tag $TAG does not match a registered Agenote component" >&2
+          exit 1
+      - name: Build artifacts and validate release version
+        run: python3 tools/release/build.py --component "${{ steps.sel.outputs.component }}" --tag "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agenote-dist-${{ steps.sel.outputs.component }}
+          path: apps/agents/agenote/dist/${{ steps.sel.outputs.component }}/
+          retention-days: 7
+
+  agenote-pypi:
+    needs: [route, agenote-build]
+    if: needs.route.outputs.profile == 'agenote' && needs.agenote-build.outputs.component == 'agenote'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: agenote-dist-${{ needs.agenote-build.outputs.component }}
+          path: dist
+      - name: Remove non-package metadata before PyPI upload
+        run: rm -f dist/SHA256SUMS dist/release_notes.md
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+  agenote-npm:
+    needs: [route, agenote-build]
+    if: needs.route.outputs.profile == 'agenote' && needs.agenote-build.outputs.component == 'dsh-agenote'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.tag }}
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/download-artifact@v7
+        with:
+          name: agenote-dist-${{ needs.agenote-build.outputs.component }}
+          path: dist
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: Unpack npm tarball so provenance resolves package repository
+        run: mkdir -p pkg && tar xzf dist/*.tgz -C pkg --strip-components=1
+      - name: Publish npm package with provenance
+        run: cd pkg && npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  agenote-github-release:
+    needs: [route, agenote-build]
+    if: needs.route.outputs.profile == 'agenote'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .monorepo-tools
+      - uses: actions/download-artifact@v7
+        with:
+          name: agenote-dist-${{ needs.agenote-build.outputs.component }}
+          path: dist
+      - name: Cut monorepo-layout source archive
+        run: .github/scripts/source-archive.sh "$TAG" apps/agents/agenote
+      - name: Create or update GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            assets "$TAG" "$TAG" dist/release_notes.md false false dist/* dist-src/*
+
+  android-release:
+    needs: route
+    if: needs.route.outputs.profile == 'android'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PROJECT: ${{ needs.route.outputs.project }}
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .monorepo-tools
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          build-root-directory: apps/android/${{ needs.route.outputs.project }}
+      - name: Extract changelog notes
+        working-directory: apps/android/${{ needs.route.outputs.project }}
+        run: |
+          set -euo pipefail
+          version="${TAG#${PROJECT}-v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' docs/CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "Warning: docs/CHANGELOG.md has no section for $version" >&2
+            echo "See docs/CHANGELOG.md" > release-notes.md
+          fi
+      - name: Prepare project signing key when configured
+        working-directory: apps/android/${{ needs.route.outputs.project }}
+        env:
+          CROSSINBOX_KEYSTORE_BASE64: ${{ secrets.CROSSINBOX_KEYSTORE_BASE64 }}
+          CROSSINBOX_STORE_PASSWORD: ${{ secrets.CROSSINBOX_STORE_PASSWORD }}
+          CROSSINBOX_KEY_ALIAS: ${{ secrets.CROSSINBOX_KEY_ALIAS }}
+          CROSSINBOX_KEY_PASSWORD: ${{ secrets.CROSSINBOX_KEY_PASSWORD }}
+          DAKALA_KEYSTORE_BASE64: ${{ secrets.DAKALA_KEYSTORE_BASE64 }}
+          DAKALA_STORE_PASSWORD: ${{ secrets.DAKALA_STORE_PASSWORD }}
+          DAKALA_KEY_ALIAS: ${{ secrets.DAKALA_KEY_ALIAS }}
+          DAKALA_KEY_PASSWORD: ${{ secrets.DAKALA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          case "$PROJECT" in
+            crossinbox)
+              keystore_base64="$CROSSINBOX_KEYSTORE_BASE64"
+              store_password="$CROSSINBOX_STORE_PASSWORD"
+              key_alias="$CROSSINBOX_KEY_ALIAS"
+              key_password="$CROSSINBOX_KEY_PASSWORD"
+              ;;
+            dakala)
+              keystore_base64="$DAKALA_KEYSTORE_BASE64"
+              store_password="$DAKALA_STORE_PASSWORD"
+              key_alias="$DAKALA_KEY_ALIAS"
+              key_password="$DAKALA_KEY_PASSWORD"
+              ;;
+            *) echo "Unsupported Android project: $PROJECT" >&2; exit 2 ;;
+          esac
+          if [ -n "$keystore_base64" ]; then
+            printf '%s' "$keystore_base64" | base64 -d > "$PROJECT.keystore"
+            printf 'storeFile=%s.keystore\nkeyAlias=%s\nkeyPassword=%s\nstorePassword=%s\n' \
+              "$PROJECT" "$key_alias" "$key_password" "$store_password" > keystore.properties
+          else
+            echo "Signing secrets are absent; publishing a debug-signed APK" >&2
+          fi
+      - name: Build APK
+        working-directory: apps/android/${{ needs.route.outputs.project }}
+        run: |
+          if [ -f keystore.properties ]; then
+            ./gradlew assembleRelease --no-configuration-cache
+            apk=app/build/outputs/apk/release/app-release.apk
+          else
+            ./gradlew assembleDebug --no-configuration-cache
+            apk=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          test -f "$apk"
+          version="${TAG#${PROJECT}-v}"
+          release_apk="$PROJECT-$version.apk"
+          cp "$apk" "$release_apk"
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            create "$TAG" "$PROJECT $version" release-notes.md false false "$release_apk"
+
+  dsh-glance-preflight:
+    needs: route
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-26.04
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    defaults:
+      run:
+        working-directory: apps/agents/dsh-glance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - name: Validate tag, versions and changelog
+        run: node scripts/release.mjs check --tag "${TAG#dsh-glance-}"
+
+  dsh-glance-verify:
+    needs: [route, dsh-glance-preflight]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    uses: ./.github/workflows/monorepo-ci.yml
+    with:
+      project: dsh-glance
+      ref: ${{  needs.route.outputs.tag }}
+
+  dsh-glance-package-linux:
+    needs: [route, dsh-glance-preflight, dsh-glance-verify]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - name: Install Linux package dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev \
+            libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev \
+            libgdk-pixbuf-2.0-dev libglib2.0-bin gsettings-desktop-schemas \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            wayland-protocols libwayland-dev libwayland-bin \
+            bubblewrap xdg-dbus-proxy librsvg2-common glib-networking \
+            libibus-1.0-5 libproxy1v5 libcap2 libseccomp2 \
+            file squashfs-tools curl ca-certificates
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            apps/agents/dsh-glance/target
+          key: cargo-${{  runner.os }}-dsh-glance-${{  hashFiles('apps/agents/dsh-glance/Cargo.lock') }}
+          restore-keys: cargo-${{  runner.os }}-dsh-glance-
+      - name: Build release binary
+        working-directory: apps/agents/dsh-glance
+        run: cargo build --release --locked
+      - name: Build Debian package
+        working-directory: apps/agents/dsh-glance
+        run: bash packaging/build-deb.sh
+      - name: Build AppImage
+        working-directory: apps/agents/dsh-glance
+        run: bash packaging/build-appimage.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-glance-package-linux
+          path: |
+            apps/agents/dsh-glance/dist/*.deb
+            apps/agents/dsh-glance/dist/*.AppImage
+          if-no-files-found: error
+
+  dsh-glance-package-rpm:
+    needs: [route, dsh-glance-preflight, dsh-glance-verify]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - name: Build RPM inside Fedora 44
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src registry.fedoraproject.org/fedora:44 bash -c '
+            set -eux
+            dnf -y install gcc gcc-c++ pkgconf-pkg-config rpm-build curl \
+              gtk4-devel webkitgtk6.0-devel gtk4-layer-shell-devel \
+              gstreamer1-devel gstreamer1-plugins-base-devel \
+              wayland-devel wayland-protocols-devel \
+              gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+              bubblewrap xdg-dbus-proxy
+            curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="/root/.cargo/bin:$PATH"
+            cargo build --release --locked
+            bash packaging/build-rpm.sh
+          '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-glance-package-rpm
+          path: apps/agents/dsh-glance/dist/*.rpm
+          if-no-files-found: error
+
+  dsh-glance-publish:
+    needs: [route, dsh-glance-preflight, dsh-glance-verify, dsh-glance-package-linux, dsh-glance-package-rpm]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dsh-glance-package-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble packages, source and release notes
+        working-directory: ${{  github.workspace }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-glance-v}"
+          mkdir -p release-assets
+          mv dist/* release-assets/
+          git archive --format=tar.gz --prefix="dsh-glance-${VERSION}/" \
+            -o "release-assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
+          (cd release-assets && sha256sum * > SHA256SUMS)
+          node apps/agents/dsh-glance/scripts/release.mjs notes "${TAG#dsh-glance-}" > release-notes.md
+      - name: Create GitHub Release
+        working-directory: ${{  github.workspace }}
+        env:
+          GH_TOKEN: ${{  github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#dsh-glance-v}"
+          prerelease=false
+          if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            create "$TAG" "dsh-glance v${VERSION}" release-notes.md true "$prerelease" release-assets/*
+
+  guix-center-release:
+    needs: route
+    if: needs.route.outputs.profile == 'guix-center'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/linux/guix-center
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+      CGO_ENABLED: "0"
+      GH_TOKEN: ${{  github.token }}
+      GH_REPO: ${{  github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/linux/guix-center/go.mod
+          cache-dependency-path: apps/linux/guix-center/go.sum
+      - name: Validate tag and mygo version
+        run: |
+          version=$(jq -r .version mygo.json)
+          test "guix-center-v$version" = "$TAG" || {
+            echo "mygo.json version=$version does not match tag $TAG" >&2
+            exit 1
+          }
+      - name: Run project checks
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          go tool mygo vet .
+      - name: Build privileged helpers for both architectures
+        run: |
+          for arch in amd64 arm64; do
+            go build -trimpath -ldflags '-s -w' \
+              -o resources/linux-$arch/guix-center-helper ./cmd/guix-center-helper
+          done
+      - name: Build linux/amd64 and linux/arm64 packages
+        run: go tool mygo build -platform linux/amd64,linux/arm64 -version "${TAG#guix-center-}" -o build
+      - name: Create monorepo-layout source archive
+        working-directory: ${{  github.workspace }}
+        run: .github/scripts/source-archive.sh "$TAG" apps/linux/guix-center
+      - name: Assemble packages and checksums
+        run: |
+          mkdir -p release
+          cp build/linux-amd64/*.tar.gz build/linux-amd64/*.deb build/linux-amd64/*.rpm release/
+          cp build/linux-arm64/*.tar.gz build/linux-arm64/*.deb build/linux-arm64/*.rpm release/
+          cp build/linux-amd64/install.sh release/install.sh
+          cp build/linux-amd64/PKGBUILD release/PKGBUILD-x86_64
+          cp build/linux-arm64/PKGBUILD release/PKGBUILD-aarch64
+          mv "$GITHUB_WORKSPACE"/dist-src/* release/
+          cd release
+          sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
+      - name: Create or update GitHub Release
+        env:
+          NOTES: |
+            Guix System users should prefer the Guix package, see
+            `apps/linux/guix-center/docs/PACKAGING.md`. Build the current checkout at the repository root:
+
+                guix build -L "$PWD/modules" guix-center
+
+            The system packages are for non-Guix Linux. Runtime GTK 4, glib, pango,
+            cairo, harfbuzz and gdk-pixbuf dependencies are not bundled.
+
+            - `guix-center-*-linux-amd64.tar.gz` / `*-linux-arm64.tar.gz`: unpack, then run `sh install.sh <archive>` to install into `~/.local/guix-center.app`; `sh install.sh --uninstall` removes it.
+            - Debian/Ubuntu `*.deb`, Fedora/RHEL `*.rpm`, and Arch `PKGBUILD-x86_64` / `PKGBUILD-aarch64` packages.
+            - `install.sh` is shared by both architectures.
+            - `guix-center-*-src.tar.gz` preserves the repository-relative monorepo layout.
+            - `SHA256SUMS` verifies assets with `sha256sum -c SHA256SUMS`.
+
+            The package includes `guix-center-helper` but not a polkit policy.
+            Without installing the rewritten policy under `/usr/share/polkit-1/actions/`,
+            pkexec rejects it and the app falls back to sudo. The Guix package rewrites
+            the policy to the helper path at build time.
+        run: |
+          printf '%s\n' "$NOTES" > release-notes.md
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            assets "$TAG" "Guix Center ${TAG#guix-center-}" release-notes.md false false \
+            release/*.tar.gz release/*.deb release/*.rpm release/install.sh \
+            release/PKGBUILD-* release/SHA256SUMS
+
+  lzsync-version-check:
+    needs: route
+    if: needs.route.outputs.profile == 'lzsync'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{  steps.version.outputs.version }}
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+      PUBLISH: ${{  needs.route.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - id: version
+        run: |
+          version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = true ] && [[ "$TAG" == lzsync-v* ]] && [ "${TAG#lzsync-v}" != "$version" ]; then
+            echo "::error::Tag $TAG does not match mygo.json version=$version" >&2
+            exit 1
+          fi
+
+  lzsync-linux:
+    needs: [route, lzsync-version-check]
+    if: needs.route.outputs.profile == 'lzsync'
+    runs-on: ubuntu-latest
+    env:
+      REALM_VERSION: "20.1.1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
+      - name: Install Realm build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build gcc-13 g++-13
+      - uses: actions/cache@v6
+        with:
+          path: apps/games/LZSync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-linux-amd64-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+      - name: Build Realm C API
+        working-directory: apps/games/LZSync
+        run: bash scripts/build-librealm.sh linux-amd64
+      - name: Run Linux Go gates
+        working-directory: apps/games/LZSync
+        run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
+      - name: Build Linux packages
+        working-directory: apps/games/LZSync
+        run: go tool mygo build -platform linux/amd64
+      - name: Assemble AppImage
+        working-directory: apps/games/LZSync
+        run: bash scripts/package-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lzsync-release-linux
+          path: |
+            apps/games/LZSync/build/linux-amd64/*.deb
+            apps/games/LZSync/build/linux-amd64/*.rpm
+            apps/games/LZSync/build/linux-amd64/*.AppImage
+            apps/games/LZSync/build/linux-amd64/*.tar.gz
+            apps/games/LZSync/build/linux-amd64/install.sh
+          if-no-files-found: error
+
+  lzsync-windows:
+    needs: [route, lzsync-version-check]
+    if: needs.route.outputs.profile == 'lzsync'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/games/LZSync
+    env:
+      REALM_VERSION: "20.1.1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
+      - uses: actions/cache@v6
+        with:
+          path: apps/games/LZSync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-windows-x64-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+      - name: Build Realm DLL for MSVC
+        run: bash scripts/build-librealm.sh windows-x64
+      - name: Include VC++ runtime when available
+        run: |
+          redist=$(find "/c/Program Files/Microsoft Visual Studio" -type d -name "Microsoft.VC143.CRT" -path "*x64*" 2>/dev/null | head -1)
+          if [ -n "$redist" ]; then cp "$redist"/*.dll resources/windows-amd64/; else echo "::warning::VC143 CRT redist not found"; fi
+      - name: Run Windows Go gates
+        run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
+      - name: Build Windows installer
+        run: go tool mygo build -platform windows/amd64
+      - name: Assemble portable zip
+        shell: pwsh
+        run: |
+          $v = "${{  needs.lzsync-version-check.outputs.version }}"
+          Get-ChildItem build/windows-amd64 -File |
+            Where-Object { $_.Name -notlike "*Setup*" } |
+            Compress-Archive -DestinationPath "build/windows-amd64/LZSync-$v-windows-amd64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lzsync-release-windows
+          path: |
+            apps/games/LZSync/build/windows-amd64/*.exe
+            apps/games/LZSync/build/windows-amd64/*.zip
+          if-no-files-found: error
+
+  lzsync-macos:
+    needs: [route, lzsync-version-check]
+    if: needs.route.outputs.profile == 'lzsync'
+    runs-on: macos-latest
+    env:
+      REALM_VERSION: "20.1.1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/games/LZSync/go.mod
+          cache-dependency-path: apps/games/LZSync/go.sum
+      - uses: actions/cache@v6
+        with:
+          path: apps/games/LZSync/build/native
+          key: librealm-${{  env.REALM_VERSION }}-macos-universal-${{  hashFiles('apps/games/LZSync/scripts/build-librealm.sh') }}
+      - name: Build Realm universal library
+        working-directory: apps/games/LZSync
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          bash scripts/build-librealm.sh macos-universal
+      - name: Run macOS Go gates
+        working-directory: apps/games/LZSync
+        run: go vet ./... && go tool mygo vet . && go tool mygo vet ./internal/nativeui && go test ./... -count=1
+      - name: Build macOS universal app and DMG
+        working-directory: apps/games/LZSync
+        run: go tool mygo build -platform darwin/universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lzsync-release-macos
+          path: apps/games/LZSync/build/darwin-universal/*.dmg
+          if-no-files-found: error
+
+  lzsync-publish:
+    needs: [route, lzsync-version-check, lzsync-linux, lzsync-windows, lzsync-macos]
+    if: needs.route.outputs.profile == 'lzsync' && needs.route.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+      VERSION: ${{  needs.lzsync-version-check.outputs.version }}
+      GH_TOKEN: ${{  github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lzsync-release-*
+          path: dist
+          merge-multiple: true
+      - name: Extract changelog section
+        working-directory: ${{  github.workspace }}
+        run: |
+          awk -v ver="$VERSION" '
+            /^## / {
+              if (in_sec) exit
+              line=$0; sub(/^## \[?/, "", line); sub(/\].*/, "", line)
+              split(line, f, /[ \t]/); if (f[1] == ver) in_sec=1; next
+            }
+            in_sec { print }
+          ' apps/games/LZSync/CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "Missing changelog section for $VERSION" >&2; exit 1; }
+      - name: Create source archive
+        working-directory: ${{  github.workspace }}
+        run: .github/scripts/source-archive.sh "$TAG" apps/games/LZSync
+      - name: Create GitHub Release
+        working-directory: ${{  github.workspace }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            create "$TAG" "LZSync v$VERSION" release-notes.md false false dist/* dist-src/*
+
+  nosd-build:
+    needs: route
+    if: needs.route.outputs.profile == 'nosd'
+    runs-on: ubuntu-latest
+    outputs:
+      component: ${{  steps.sel.outputs.component }}
+    defaults:
+      run:
+        working-directory: apps/linux/nosd
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          fetch-depth: 0
+      - name: Resolve component from tag
+        id: sel
+        run: |
+          set -euo pipefail
+          for component in $(python3 tools/release/build.py --list | awk '{print $1}'); do
+            if [[ "$TAG" == "$component"-v* ]]; then
+              echo "component=$component" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::tag $TAG does not match a registered nosd component" >&2
+          exit 1
+      - name: Build release assets and validate version
+        run: python3 tools/release/build.py --component "${{  steps.sel.outputs.component }}" --tag "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nosd-dist-${{  steps.sel.outputs.component }}
+          path: apps/linux/nosd/dist/${{  steps.sel.outputs.component }}/
+          retention-days: 7
+
+  nosd-packaging:
+    needs: [route, nosd-build]
+    if: >-
+      needs.route.outputs.profile == 'nosd'
+      && (needs.nosd-build.outputs.component == 'nosd-gtk-theme'
+          || needs.nosd-build.outputs.component == 'fcitx5-theme-nosd')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    defaults:
+      run:
+        working-directory: apps/linux/nosd
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - name: Install Debian and RPM packaging dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential dpkg-dev devscripts debhelper fakeroot rpm
+      - name: Build deb packages
+        env:
+          COMPONENT: ${{  needs.nosd-build.outputs.component }}
+          VERSION: ${{  needs.route.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "packages/$COMPONENT"
+          version="${VERSION#"$COMPONENT"-v}"
+          package_dist="$GITHUB_WORKSPACE/apps/linux/nosd/dist/$COMPONENT"
+          if [ -d debian ]; then
+            dch -v "${version}-1" "CI build ${VERSION}" || true
+            dpkg-buildpackage -us -uc -b
+            mkdir -p "$package_dist"
+            mv ../*.deb "$package_dist/" || true
+          fi
+          if [ -f "rpm/$COMPONENT.spec" ]; then
+            : # rpmbuild needs a source archive layout; preserve the existing deb/tar boundary
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nosd-pkg-${{  needs.nosd-build.outputs.component }}
+          path: apps/linux/nosd/dist/${{  needs.nosd-build.outputs.component }}/
+          retention-days: 7
+
+  nosd-github-release:
+    needs: [route, nosd-build, nosd-packaging]
+    if: always() && needs.route.outputs.profile == 'nosd' && needs.nosd-build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: nosd-dist-${{  needs.nosd-build.outputs.component }}
+          path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: nosd-pkg-${{  needs.nosd-build.outputs.component }}
+          path: dist
+        continue-on-error: true
+      - name: Create or update component Release
+        working-directory: ${{  github.workspace }}
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            assets "$TAG" "$TAG" dist/release_notes.md false false dist/*
+
+  nosd-reopen:
+    needs: [route, nosd-build, nosd-github-release]
+    if: >-
+      always()
+      && needs.route.outputs.profile == 'nosd'
+      && needs.nosd-build.result == 'success'
+      && needs.nosd-github-release.result == 'success'
+      && needs.nosd-build.outputs.component == 'nosdshell'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - name: Set isDevelopment to true through the signed GitHub Contents API
+        working-directory: ${{  github.workspace }}
+        env:
+          GH_TOKEN: ${{  github.token }}
+        run: |
+          set -euo pipefail
+          path="apps/linux/nosd/packages/nosdshell/Commons/Version.qml"
+          file="repos/$GITHUB_REPOSITORY/contents/$path?ref=main"
+          current=$(gh api "$file" -q .content | base64 -d)
+          if ! printf '%s\n' "$current" | grep -q 'isDevelopment: false'; then
+            echo "::notice::isDevelopment is already true; skipping"
+            exit 0
+          fi
+          updated=$(printf '%s\n' "$current" | sed 's/isDevelopment: false/isDevelopment: true/' | base64 -w0)
+          sha=$(gh api "$file" -q .sha)
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+            -f message="chore(release): reopen development after $TAG" \
+            -f branch=main -f sha="$sha" -f content="$updated"
+
+  termux-float-modern-release:
+    needs: route
+    if: needs.route.outputs.profile == 'termux-float-modern'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/android/termux-float-modern
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+      GITHUB_TOKEN: ${{  secrets.GITHUB_TOKEN }}
+      EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
+      EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - name: Build APK variants and upload assets to the published Release
+        shell: bash {0}
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh"
+
+  pi-ui-release:
+    needs: route
+    if: needs.route.outputs.profile == 'pi-ui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/agents/pi-ui
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{  needs.route.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.sha }}
+          path: .monorepo-tools
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: ./.github/actions/setup-just
+      - name: Run typecheck and tests
+        run: just -f "$GITHUB_WORKSPACE/justfile" ci pi-ui
+      - name: Check tag matches package.json
+        run: |
+          declared="$(node -p 'require("./package.json").version')"
+          if [ "${TAG#pi-ui-v}" != "$declared" ]; then
+            echo "Tag $TAG does not match package.json version $declared" >&2
+            exit 1
+          fi
+      - name: Extract release notes and append project-local comparison
+        run: |
+          version="${TAG#pi-ui-v}"
+          awk -v ver="$version" 'BEGIN { gsub(/\./, "\\.", ver) }
+            $0 ~ "^## \\[" ver "\\]" { capture = 1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md has no section for $version" >&2
+            exit 1
+          fi
+          previous="$(git tag --list 'pi-ui-v*' --sort=-v:refname | grep -A1 -x "$TAG" | tail -n1)"
+          if [ -n "$previous" ] && [ "$previous" != "$TAG" ]; then
+            printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+              "$GITHUB_REPOSITORY" "$previous" "$TAG" >> notes.md
+          fi
+      - name: Create or update GitHub Release metadata
+        env:
+          GH_TOKEN: ${{  github.token }}
+        run: |
+          bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
+            metadata "$TAG" "pi-ui ${TAG#pi-ui-}" notes.md true false
