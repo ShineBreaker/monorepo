@@ -22,5 +22,6 @@ check:
     bun run typecheck
 
 ci:
+    just setup
     bun run typecheck
     bun test
