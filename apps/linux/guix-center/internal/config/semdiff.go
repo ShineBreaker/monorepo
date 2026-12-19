@@ -104,6 +104,7 @@ func SemDiff(oldText, newText string) []SemEntry {
 		kind, key := SemKind(id[:i]), id[i+1:]
 		olds := semKeyFacts(oldFacts, kind, key)
 		news := semKeyFacts(newFacts, kind, key)
+		olds, news = semCancelAlike(olds, news)
 		for k := 0; k < max(len(olds), len(news)); k++ {
 			switch {
 			case k >= len(news):
@@ -126,6 +127,33 @@ func semKeyFacts(facts []semFact, kind SemKind, key string) []semFact {
 		}
 	}
 	return out
+}
+
+// semCancelAlike takes out of both sides the instances that are alike,
+// each side keeping the order of the rest: among several instances of
+// one name, adding or removing one must not pair every later instance
+// with its neighbor and report them all as changed.
+func semCancelAlike(olds, news []semFact) (restOld, restNew []semFact) {
+	open := map[string]int{}
+	for _, f := range news {
+		open[f.norm]++
+	}
+	for _, f := range olds {
+		if open[f.norm] > 0 {
+			open[f.norm]--
+			continue
+		}
+		restOld = append(restOld, f)
+	}
+	// What is left in open is the number of unmatched new instances of
+	// each shape.
+	for _, f := range news {
+		if open[f.norm] > 0 {
+			open[f.norm]--
+			restNew = append(restNew, f)
+		}
+	}
+	return restOld, restNew
 }
 
 // semFacts extracts the facts of one text: the named things first, then
@@ -239,10 +267,20 @@ func semWalk(n *sexp.Node, carrier string) []semFact {
 		}
 		return nil
 	case "simple-service":
-		if len(forms) >= 3 && forms[2].Kind == sexp.Symbol {
-			return []semFact{{kind: SemService, key: forms[2].Text, norm: semNorm(n), carrier: carrier}}
+		if len(forms) < 3 {
+			return nil
 		}
-		return nil
+		// 一个实例的身份是它的名字，不是它挂载的服务类型：(simple-service
+		// 'a shepherd-root-service-type …) 与 (simple-service 'b …) 是两个
+		// 服务。名字取不出的实例退回用类型。
+		key := semName(forms[1])
+		if key == "" {
+			if forms[2].Kind != sexp.Symbol {
+				return nil
+			}
+			key = forms[2].Text
+		}
+		return []semFact{{kind: SemService, key: key, norm: semNorm(n), carrier: carrier}}
 	case "modify-services":
 		if len(forms) >= 2 {
 			return []semFact{{kind: SemConfig, key: "modify-services " + forms[1].Text, norm: semNorm(n)}}
@@ -291,6 +329,27 @@ func semWalkValue(n *sexp.Node, carrier string) []semFact {
 		return nil
 	}
 	return semWalk(n, carrier)
+}
+
+// semName is the name an instance is given by: the symbol a quote
+// carries, a bare symbol, or a string's value. "" when it is none of
+// these.
+func semName(n *sexp.Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case sexp.Symbol:
+		return n.Text
+	case sexp.Quote:
+		if quoted := n.Forms(); len(quoted) == 1 && quoted[0].Kind == sexp.Symbol {
+			return quoted[0].Text
+		}
+	case sexp.String:
+		name, _ := n.Value()
+		return name
+	}
+	return ""
 }
 
 // semPackageFacts flattens the argument of specifications->packages,

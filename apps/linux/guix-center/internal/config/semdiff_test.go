@@ -5,6 +5,7 @@
 package config
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -127,8 +128,47 @@ func TestSemDiffSimpleService(t *testing.T) {
 	old := `(define %home (list (simple-service 'files home-files-service-type (list))))`
 	next := `(define %home (list))`
 	entries := SemDiff(old, next)
-	if e := semFind(entries, SemService, "home-files-service-type"); e == nil || e.Change != SemRemoved {
-		t.Fatalf("simple-service = %+v, want removed", e)
+	if e := semFind(entries, SemService, "files"); e == nil || e.Change != SemRemoved {
+		t.Fatalf("simple-service = %+v, want removed under its name", e)
+	}
+	if semFind(entries, SemService, "home-files-service-type") != nil {
+		t.Fatalf("simple-service reported under the service type it extends: %v", semKeys(entries))
+	}
+}
+
+// TestSemDiffSimpleServiceNamedByItsName 钉住 simple-service 的身份是名字
+// 而不是它挂载的服务类型：几个实例挂在同一类型上，改了其中一个、删了
+// 另一个，只报这两项并各带自己的名字，其余实例不跟着错位。
+func TestSemDiffSimpleServiceNamedByItsName(t *testing.T) {
+	old := `(define %sys (list ` +
+		`(simple-service 'beesd shepherd-root-service-type (list "bees")) ` +
+		`(simple-service 'smartd shepherd-root-service-type (list "smartd")) ` +
+		`(simple-service 'mihomo-daemon shepherd-root-service-type (list "mihomo")) ` +
+		`(simple-service 'nftables-reconciler shepherd-root-service-type (list "nft"))))`
+	next := `(define %sys (list ` +
+		`(simple-service 'nftables-reconciler shepherd-root-service-type (list "nft")) ` +
+		`(simple-service 'beesd shepherd-root-service-type (list "bees" "-d")) ` +
+		`(simple-service 'smartd shepherd-root-service-type (list "smartd"))))`
+	want := []string{
+		"3|service|beesd",         // 改了
+		"2|service|mihomo-daemon", // 删了
+	}
+	if got := semKeys(SemDiff(old, next)); !slices.Equal(got, want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+}
+
+// TestSemDiffAlikeInstancesCancel 钉住同名多个实例的配对：形状相同的先
+// 互相抵消，增删一个只报那一个，后面的实例不会全部错位成修改。
+func TestSemDiffAlikeInstancesCancel(t *testing.T) {
+	old := `(define %sys (list (service foo-service-type (cfg 1)) (service foo-service-type (cfg 2)) (service foo-service-type (cfg 3))))`
+	next := `(define %sys (list (service foo-service-type (cfg 2)) (service foo-service-type (cfg 3))))`
+	if got := semKeys(SemDiff(old, next)); !slices.Equal(got, []string{"2|service|foo-service-type"}) {
+		t.Fatalf("removed first of three alike-named instances = %v, want its removal alone", got)
+	}
+	added := `(define %sys (list (service foo-service-type (cfg 1)) (service foo-service-type (cfg 2)) (service foo-service-type (cfg 3)) (service foo-service-type (cfg 9))))`
+	if got := semKeys(SemDiff(old, added)); !slices.Equal(got, []string{"1|service|foo-service-type"}) {
+		t.Fatalf("added a fourth instance = %v, want its addition alone", got)
 	}
 }
 
