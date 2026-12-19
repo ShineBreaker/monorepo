@@ -49,7 +49,22 @@
 | `selected` | string (`""`) | Restart / Reload | Optional pet ID; empty shows all desktop-visible pets. |
 | `assets_dir` | string (`""`) | Restart | Explicit directory with `config.jsonc` & `webm/` (absolute or `~`); empty auto-detects. |
 | `layer` | `"overlay"` \| `"top"` (`"overlay"`) | Restart | Wayland layer-shell layer for the pet window. |
+| `default_cwd` | string (`""`) | Restart | Default working directory for new pet sessions (absolute or `~`); empty keeps current behavior. |
+| `auto_new_session_secs` | int (`3600`, `1..=86400`) | Restart | Idle seconds before a pet session is rotated to a new one. |
+| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot when the DS-Bot plugin is installed; the plugin then owns all context. |
+| `ds_bot_id` | string (`""`) | Restart | Bot id or name to bind; empty keeps the native session flow. |
+| `ds_bot_endpoint` | string (`""`) | Restart | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json`. |
+| `ds_bot_token` | string (`""`) | Restart | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
+
+### `[theme]` — DSH Main-UI Colors
+
+| Key | Type & Default | Effective | Notes |
+| :--- | :--- | :--- | :--- |
+| `palette` | `"default"` \| `"nord"` \| `"solarized"` \| `"gruvbox"` \| `"onedark"` \| `"github"` \| `"custom"` (`"default"`) | **Instant** (DSH WebUI) | Injected as `--dsw-alias-*` / `--base00..--base0F` into `body.style`; the DSH main UI recolors on save without reload. |
+| `custom_colors` | string (`""`) | **Instant** (DSH WebUI) | JSON array of 16 CSS colors, used only when `palette = "custom"`; empty is valid. |
+
+> Theme coverage: the DSH WebUI follows the palette immediately. The native GTK companion (badge / pet / windows) keeps its system theme and does **not** follow these 16 colors yet — the three surfaces are not guaranteed to match exactly in this release.
 
 ### `[ui]` — Interface Language
 
@@ -104,7 +119,7 @@ On startup, if `dsh-glance-plugin` is already installed in your DSH `web` profil
 ### Host Endpoints
 
 All routes register through `ctx.connection.fetch.register` (enforcing DSH's Host/Origin fence and owner session cookie):
-- `GET /api/dsh-glance/config` — Returns effective config, 26-field schema metadata, discovered desktop pets, and managed-assets status.
+- `GET /api/dsh-glance/config` — Returns effective config, 30-field schema metadata, discovered desktop pets, and managed-assets status.
 - `POST /api/dsh-glance/config` — Validates and atomically writes `config.toml` (`0600`), preserving unknown keys/tables.
 - `GET / POST /api/dsh-glance/pet-assets` — Checks download progress or starts downloading `dsh-pet@0.4.14` assets.
 - `GET /api/dsh-glance/i18n` — Returns the localized message dictionary for the resolved locale.

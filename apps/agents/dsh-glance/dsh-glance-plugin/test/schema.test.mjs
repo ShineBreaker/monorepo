@@ -36,6 +36,14 @@ const EXPECTED_KEYS = [
   'pet.selected',
   'pet.assets_dir',
   'pet.layer',
+  'pet.default_cwd',
+  'pet.auto_new_session_secs',
+  'pet.ds_bot_enabled',
+  'pet.ds_bot_id',
+  'pet.ds_bot_endpoint',
+  'pet.ds_bot_token',
+  'theme.palette',
+  'theme.custom_colors',
   'ui.language',
 ];
 
@@ -55,9 +63,9 @@ function errorsFor(key, value, options) {
   return validateConfig(withField(key, value), options);
 }
 
-test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 34 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 26);
+  assert.equal(entries.length, 34);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -85,6 +93,14 @@ test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
     'widget.pos_y',
     'widget.icon_path',
     'widget.done_toast_secs',
+    'pet.default_cwd',
+    'pet.auto_new_session_secs',
+    'pet.ds_bot_enabled',
+    'pet.ds_bot_id',
+    'pet.ds_bot_endpoint',
+    'pet.ds_bot_token',
+    'theme.palette',
+    'theme.custom_colors',
   ]);
 
   for (const entry of entries) {
@@ -93,7 +109,7 @@ test('schema 覆盖全部 26 个字段，默认值通过校验', () => {
     assert.equal(typeof entry.labelKey, 'string');
     assert.ok(entry.labelKey.length > 0);
     assert.equal(typeof entry.hot, 'boolean');
-    assert.ok(['dsh', 'main_window', 'widget', 'pet', 'ui'].includes(entry.section));
+    assert.ok(['dsh', 'main_window', 'widget', 'pet', 'theme', 'ui'].includes(entry.section));
     assert.ok(['int', 'float', 'bool', 'string', 'enum'].includes(entry.kind));
   }
 });
@@ -361,6 +377,7 @@ test('mergeSubmittedConfig 覆盖已知键、忽略未知键、补齐缺失键�
     'main_window',
     'widget',
     'pet',
+    'theme',
     'ui',
   ]);
 
@@ -496,4 +513,44 @@ test('校验错误与文档结构错误支持英文 locale', () => {
   assert.deepEqual(errorsFor('dsh.url', 'ftp://example.test', { locale: 'en' }), [
     { field: 'dsh.url', message: 'Only http and https URLs are supported' },
   ]);
+});
+
+test('theme.palette 枚举、custom_colors 16 色与 pet 新字段校验', () => {
+  const palettes = ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github', 'custom'];
+  for (const palette of palettes) {
+    assert.deepEqual(errorsFor('theme.palette', palette), [], palette);
+  }
+  assert.deepEqual(errorsFor('theme.palette', 'dracula').map(error => error.field), ['theme.palette']);
+
+  const colors = JSON.stringify(Array.from({ length: 16 }, (_, index) => `#00000${index.toString(16)}`));
+  assert.deepEqual(errorsFor('theme.custom_colors', ''), []);
+  assert.deepEqual(errorsFor('theme.custom_colors', colors), []);
+  for (const invalid of [
+    'not json',
+    JSON.stringify(['#fff']),
+    JSON.stringify(Array.from({ length: 16 }, () => '')),
+    JSON.stringify(Array.from({ length: 15 }, () => '#000000')),
+  ]) {
+    assert.deepEqual(
+      errorsFor('theme.custom_colors', invalid).map(error => error.field),
+      ['theme.custom_colors'],
+      invalid,
+    );
+  }
+
+  for (const valid of ['', '~', '~/work', '/tmp/work']) {
+    assert.deepEqual(errorsFor('pet.default_cwd', valid), [], valid);
+  }
+  assert.deepEqual(
+    errorsFor('pet.default_cwd', 'relative/path').map(error => error.field),
+    ['pet.default_cwd'],
+  );
+  assert.deepEqual(errorsFor('pet.auto_new_session_secs', 3600), []);
+  for (const invalid of [0, 86401, 1.5, '3600']) {
+    assert.deepEqual(
+      errorsFor('pet.auto_new_session_secs', invalid).map(error => error.field),
+      ['pet.auto_new_session_secs'],
+      String(invalid),
+    );
+  }
 });

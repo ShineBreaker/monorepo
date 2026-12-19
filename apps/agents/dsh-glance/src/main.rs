@@ -2,6 +2,7 @@ pub mod auth;
 pub mod blur;
 pub mod config;
 pub mod debug;
+pub mod ds_bot;
 pub mod dsh_client;
 pub mod file_watch;
 pub mod i18n;
@@ -556,6 +557,12 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
                 .send_blocking(BridgeCommand::QuickPrompt { prompt, paths })
                 .map_err(|_| i18n::t("core.prompt.bridge_closed"))
         }),
+        new_chat: Rc::new(|| {
+            let Some(commands) = BRIDGE_COMMANDS.get() else {
+                return;
+            };
+            let _ = commands.send_blocking(BridgeCommand::NewChatSession);
+        }),
         open_session: Rc::new({
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
@@ -641,6 +648,27 @@ fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEven
     let (events, receiver) = async_channel::unbounded();
     let (commands, command_receiver) = async_channel::unbounded();
     let _ = BRIDGE_COMMANDS.set(commands);
+    let routing = CONFIG.with(|slot| {
+        let borrowed = slot.borrow();
+        let config = borrowed.as_ref().expect("配置在激活时已经加载");
+        // 只有启用且指定了 bot 时才解析 DS-Bot 端点；解析失败保持 None，回退到原生会话。
+        let ds_bot = if config.pet.ds_bot_enabled && !config.pet.ds_bot_id.trim().is_empty() {
+            crate::ds_bot::resolve(
+                &config.pet.ds_bot_endpoint,
+                &config.pet.ds_bot_token,
+                &config.dsh.home,
+                std::env::var(crate::ds_bot::TOKEN_ENV).ok(),
+            )
+            .map(|endpoint| (endpoint, config.pet.ds_bot_id.trim().to_owned()))
+        } else {
+            None
+        };
+        dsh_client::PromptRouting {
+            default_cwd: config.pet.default_cwd.clone(),
+            auto_new_session_secs: config.pet.auto_new_session_secs,
+            ds_bot,
+        }
+    });
     std::thread::Builder::new()
         .name("dsh-bridge".to_owned())
         .spawn(move || {
@@ -648,10 +676,11 @@ fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEven
                 .enable_all()
                 .build()
                 .expect("the tokio runtime builds");
-            runtime.block_on(dsh_client::run_bridge(
+            runtime.block_on(dsh_client::run_bridge_with_routing(
                 configured_base,
                 events,
                 command_receiver,
+                routing,
             ));
         })
         .expect("the DSH bridge thread starts");

@@ -30,5 +30,6 @@
   "pa.menu.reload": "Reload config",
   "pa.menu.sleep": "Sleep",
   "pa.menu.wake": "Wake up",
-  "pa.pet.window_title": "dsh-glance pet"
+  "pa.pet.window_title": "dsh-glance pet",
+  "pa.menu.new_chat": "New chat"
 }

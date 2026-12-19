@@ -77,7 +77,7 @@ const TRANSPARENT_CSS: &str = r#"html, body { background-color: transparent !imp
 
 /* 亮色：sidebar-fill 86% 叠在 bg-base 86% 上的最终结果 */
 div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #f9fafb) 86%, color-mix(in srgb, var(--dsw-alias-bg-base, #ffffff) 86%, transparent) 14%) !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) 86%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #ffffff)) 86%, transparent) 14%) !important;
 }
 div[class$="_sidebarCol"] {
   background-color: transparent !important;
@@ -85,7 +85,7 @@ div[class$="_sidebarCol"] {
 
 /* 暗色：sidebar-fill 50% 叠在 bg-base 50% 上的最终结果 */
 body[data-ds-dark-theme] div[class$="_frame"]:has([class$="_sidebarCol"]) {
-  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, #1b1b1c) 50%, color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 50%, transparent) 50%) !important;
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 50%, color-mix(in srgb, var(--dsw-alias-bg-base, var(--base00, #151517)) 50%, transparent) 50%) !important;
 }
 body[data-ds-dark-theme] div[class$="_sidebarCol"] {
   background-color: transparent !important;
@@ -404,19 +404,19 @@ mod tests {
             .next()
             .expect("a dark frame block");
         assert!(
-            light.contains("var(--dsw-specific-sidebar-fill, #f9fafb) 86%"),
+            light.contains("var(--dsw-specific-sidebar-fill, var(--base01, #f9fafb)) 86%"),
             "{light}"
         );
         assert!(
-            light.contains("var(--dsw-alias-bg-base, #ffffff) 86%"),
+            light.contains("var(--dsw-alias-bg-base, var(--base00, #ffffff)) 86%"),
             "{light}"
         );
         assert!(
-            dark.contains("var(--dsw-specific-sidebar-fill, #1b1b1c) 50%"),
+            dark.contains("var(--dsw-specific-sidebar-fill, var(--base01, #1b1b1c)) 50%"),
             "{dark}"
         );
         assert!(
-            dark.contains("var(--dsw-alias-bg-base, #151517) 50%"),
+            dark.contains("var(--dsw-alias-bg-base, var(--base00, #151517)) 50%"),
             "{dark}"
         );
         assert!(sheet.contains(
@@ -441,6 +441,31 @@ mod tests {
                 block.contains("--dsw-specific-sidebar-fill")
                     && block.contains("--dsw-alias-bg-base"),
                 "the frame carries the flattened sidebar tint: {block}"
+            );
+        }
+    }
+
+    /// 透明底色以 base16 变量为 fallback 末端（U1 主题注入）；选择器仍只匹配属性/后缀，
+    /// 不引入全局 `*`、不改 z-index / overflow / position，避免影响 DSH 弹层定位。
+    #[test]
+    fn the_transparent_sheet_uses_base16_fallback_without_global_overrides() {
+        let sheet = super::TRANSPARENT_CSS;
+        assert!(sheet.contains("var(--base00, #ffffff)"));
+        assert!(sheet.contains("var(--base00, #151517)"));
+        assert!(sheet.contains("var(--base01, #f9fafb)"));
+        assert!(sheet.contains("var(--base01, #1b1b1c)"));
+        // `*` 只作为 `class*=` 属性子串匹配出现，不得有独立的全局选择器规则。
+        for block in sheet.split('}') {
+            let selector = block.split('{').next().unwrap_or("");
+            assert!(
+                !selector.trim_start().starts_with('*'),
+                "透明样式不得引入全局选择器：{selector}"
+            );
+        }
+        for property in ["z-index", "overflow", "position"] {
+            assert!(
+                !sheet.contains(property),
+                "透明样式不得覆盖布局属性：{property}"
             );
         }
     }

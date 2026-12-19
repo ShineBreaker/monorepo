@@ -574,14 +574,31 @@ impl DshClient {
         prompt: &str,
         paths: &[PathBuf],
     ) -> Result<String, ConnectError> {
-        // 会话需要写权限落在拖入文件所在的目录，DSH 才能直接读取它们。
+        self.start_session_with_cwd(prompt, paths, None).await
+    }
+
+    /// 新建会话并提交第一条提示词；`default_cwd` 在未拖入文件时作为会话工作目录。
+    pub async fn start_session_with_cwd(
+        &self,
+        prompt: &str,
+        paths: &[PathBuf],
+        default_cwd: Option<&str>,
+    ) -> Result<String, ConnectError> {
+        // 会话需要写权限落在拖入文件所在的目录，DSH 才能直接读取它们；否则回落到配置的默认工作区。
         let mut request = json!({});
-        if let Some(cwd) = paths
+        let cwd = paths
             .first()
             .map(std::path::PathBuf::as_path)
             .and_then(std::path::Path::parent)
             .and_then(|directory| directory.to_str())
-        {
+            .map(str::to_owned)
+            .or_else(|| {
+                default_cwd
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+            });
+        if let Some(cwd) = cwd {
             request["cwd"] = json!(cwd);
         }
         #[derive(Deserialize)]
@@ -605,6 +622,28 @@ impl DshClient {
         )
         .await?;
         Ok(created.session_id)
+    }
+
+    /// 向已有会话追加一条提示词（插话/排队），不新建会话。
+    pub async fn send_to_session(
+        &self,
+        session_id: &str,
+        prompt: &str,
+        paths: &[PathBuf],
+    ) -> Result<(), ConnectError> {
+        self.rpc::<Value>(
+            "session/prompt",
+            json!({
+                "request": {
+                    "requestId": request_id("prompt"),
+                    "sessionId": session_id,
+                    "mode": "queue",
+                    "content": [{ "type": "text", "text": compose_prompt(prompt, paths) }],
+                }
+            }),
+        )
+        .await?;
+        Ok(())
     }
 
     /// 订阅 `$events`，把归一化后的事件推入 `events`；连接中断时返回错误，由调用方重连。
@@ -1488,6 +1527,27 @@ pub enum BridgeEvent {
     Work(WorkStreamMsg),
 }
 
+/// 快捷输入的会话绑定策略：由调用侧（UI）传入配置值，桥内不读配置文件。
+#[derive(Clone, Debug)]
+pub struct PromptRouting {
+    /// 新建会话时的默认工作目录（空串表示不指定）。
+    pub default_cwd: String,
+    /// 绑定会话在多久无活动后自动新建（秒）；0 表示始终新建。
+    pub auto_new_session_secs: u64,
+    /// 绑定的 DS-Bot 端点与 bot id；Some 时快捷输入全部交给 DS-Bot，上下文由插件管理。
+    pub ds_bot: Option<(crate::ds_bot::DsBotEndpoint, String)>,
+}
+
+impl Default for PromptRouting {
+    fn default() -> Self {
+        Self {
+            default_cwd: String::new(),
+            auto_new_session_secs: 3600,
+            ds_bot: None,
+        }
+    }
+}
+
 /// UI 线程发给连接桥的命令。
 #[derive(Debug)]
 pub enum BridgeCommand {
@@ -1495,6 +1555,8 @@ pub enum BridgeCommand {
         prompt: String,
         paths: Vec<PathBuf>,
     },
+    /// 放弃当前绑定会话，下一条快捷输入将新建会话。
+    NewChatSession,
     /// 5 次重试都失败后由「立即重试」触发：清零计数从头再来。
     Retry,
 }
@@ -1506,7 +1568,17 @@ pub async fn run_bridge(
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
 ) {
-    run_bridge_with_wait(configured_base, None, events, commands, |delay| {
+    run_bridge_with_routing(configured_base, events, commands, PromptRouting::default()).await
+}
+
+/// 同 [`run_bridge`]，但显式指定快捷输入的会话路由策略。
+pub async fn run_bridge_with_routing(
+    configured_base: Url,
+    events: Sender<BridgeEvent>,
+    commands: Receiver<BridgeCommand>,
+    routing: PromptRouting,
+) {
+    run_bridge_with_wait(configured_base, None, events, commands, routing, |delay| {
         tokio::time::sleep(delay)
     })
     .await
@@ -1518,6 +1590,7 @@ async fn run_bridge_with_wait<S, SleepFuture>(
     paths: Option<&CredentialPaths>,
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
+    routing: PromptRouting,
     sleep: S,
 ) where
     S: Fn(Duration) -> SleepFuture + Send + Sync + 'static,
@@ -1545,7 +1618,7 @@ async fn run_bridge_with_wait<S, SleepFuture>(
         let _ = events
             .send(BridgeEvent::Status(BridgeStatus::Connected))
             .await;
-        if serve(&client, &events, &commands).await {
+        if serve(&client, &events, &commands, &routing).await {
             return;
         }
         log::info!("the event stream ended; reconnecting");
@@ -1622,6 +1695,7 @@ async fn run_bridge_with_sleep(
         Some(&paths),
         events,
         commands,
+        PromptRouting::default(),
         move |delay| {
             let sleep = sleep.clone();
             async move { sleep(delay) }
@@ -1636,6 +1710,9 @@ async fn wait_for_retry(commands: &Receiver<BridgeCommand>, events: &Sender<Brid
     loop {
         match commands.recv().await {
             Ok(BridgeCommand::Retry) => return true,
+            Ok(BridgeCommand::NewChatSession) => {
+                // 未连接时无会话可清；忽略即可。
+            }
             Ok(BridgeCommand::QuickPrompt { .. }) => {
                 let _ = events
                     .send(BridgeEvent::PromptFailed {
@@ -1654,6 +1731,7 @@ async fn serve(
     client: &DshClient,
     events: &Sender<BridgeEvent>,
     commands: &Receiver<BridgeCommand>,
+    routing: &PromptRouting,
 ) -> bool {
     let (session_events, session_receiver) = async_channel::unbounded();
     let (work_messages, work_receiver) = async_channel::unbounded::<WorkStreamMsg>();
@@ -1665,11 +1743,24 @@ async fn serve(
                 .await
         }
     });
+    let mut bound_session: Option<String> = None;
+    // 绑定会话最近一次“完成/空闲”的时刻；只在会话跑完时更新，用于“完成多久后自动新会话”。
+    let mut completed_at: Option<std::time::Instant> = None;
     loop {
         tokio::select! {
             event = session_receiver.recv() => match event {
                 Ok(event) => {
                     log::debug!("session event: {event:?}");
+                    let bound = bound_session.as_deref();
+                    let finished = match &event {
+                        SessionEvent::Done { session_id, .. } | SessionEvent::Error { session_id, .. } => {
+                            bound == Some(session_id.as_str())
+                        }
+                        _ => false,
+                    };
+                    if finished {
+                        completed_at = Some(std::time::Instant::now());
+                    }
                     if events.send(BridgeEvent::Session(event)).await.is_err() {
                         break;
                     }
@@ -1686,10 +1777,65 @@ async fn serve(
             },
             _ = &mut subscriber => break,
             command = commands.recv() => match command {
+                Ok(BridgeCommand::NewChatSession) => {
+                    bound_session = None;
+                    completed_at = None;
+                    log::info!("pet chat: bound session cleared (next prompt will start a new session)");
+                }
                 Ok(BridgeCommand::QuickPrompt { prompt, paths }) => {
-                    match client.start_session(&prompt, &paths).await {
+                    // 绑定 DS-Bot 时上下文全交给插件：直接发到 bot，不维护会话/超时。
+                    if let Some((ds_endpoint, bot_id)) = routing.ds_bot.as_ref() {
+                        let http = reqwest::Client::new();
+                        let text = compose_prompt(&prompt, &paths);
+                        match crate::ds_bot::send_message(&http, ds_endpoint, bot_id, &text).await {
+                            Ok(_) => {
+                                log::info!("prompt submitted to DS-Bot {bot_id}");
+                                let _ = events
+                                    .send(BridgeEvent::PromptSubmitted {
+                                        session_id: format!("ds-bot:{bot_id}"),
+                                    })
+                                    .await;
+                            }
+                            Err(detail) => {
+                                log::warn!("DS-Bot prompt rejected: {detail}");
+                                let _ = events
+                                    .send(BridgeEvent::PromptFailed {
+                                        error: LocalizedMessage::new("mw.connect.protocol.http_status"),
+                                    })
+                                    .await;
+                            }
+                        }
+                        continue;
+                    }
+                    // 只有在「绑定会话已完成且超过 auto_new_session_secs」时才新建；
+                    // 会话还在跑（无 completed_at）时继续插话，符合同一对话内追加的语义。
+                    let timeout = routing.auto_new_session_secs;
+                    let expired = timeout > 0
+                        && completed_at.is_some_and(|at| {
+                            at.elapsed() >= std::time::Duration::from_secs(timeout)
+                        });
+                    if expired {
+                        bound_session = None;
+                        completed_at = None;
+                    }
+                    let result = if let Some(session_id) = bound_session.as_deref() {
+                        match client.send_to_session(session_id, &prompt, &paths).await {
+                            Ok(()) => Ok(session_id.to_owned()),
+                            Err(_) => {
+                                // 绑定会话失效则回退为新建一次。
+                                bound_session = None;
+                                completed_at = None;
+                                client.start_session_with_cwd(&prompt, &paths, Some(&routing.default_cwd)).await
+                            }
+                        }
+                    } else {
+                        client.start_session_with_cwd(&prompt, &paths, Some(&routing.default_cwd)).await
+                    };
+                    match result {
                         Ok(session_id) => {
                             log::info!("prompt submitted to session {session_id}");
+                            bound_session = Some(session_id.clone());
+                            completed_at = None;
                             let _ = events
                                 .send(BridgeEvent::PromptSubmitted { session_id })
                                 .await;
@@ -1722,8 +1868,8 @@ mod tests {
     use super::{
         compose_prompt, connect, decode_response, fallback_work_update, observe_open_args,
         parse_observe_frame, run_bridge_with_sleep, BridgeCommand, BridgeEvent, BridgeStatus,
-        ConnectError, CredentialPaths, Credentials, FallbackUpdate, ObserveFrame, ProtocolDetail,
-        SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg,
+        ConnectError, CredentialPaths, Credentials, FallbackUpdate, ObserveFrame, PromptRouting,
+        ProtocolDetail, SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg,
     };
     use crate::pet::status::WorkState;
     use futures_util::{SinkExt, StreamExt};
@@ -2356,6 +2502,13 @@ mod tests {
             crate::i18n::t_in(crate::i18n::Locale::En, "mw.prompt.file_prefix"),
             "- "
         );
+    }
+
+    #[test]
+    fn prompt_routing_defaults_to_hourly_rollover_and_no_cwd() {
+        let routing = PromptRouting::default();
+        assert_eq!(routing.default_cwd, "");
+        assert_eq!(routing.auto_new_session_secs, 3600);
     }
 
     #[test]

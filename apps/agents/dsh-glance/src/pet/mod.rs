@@ -1899,6 +1899,11 @@ impl PetInstance {
                         world.toggle_prompt();
                     }
                 }
+                MenuCommand::NewChat => {
+                    if let Some(world) = self.world.upgrade() {
+                        (world.actions.new_chat)();
+                    }
+                }
                 MenuCommand::Reconnect => {
                     if let Some(world) = self.world.upgrade() {
                         (world.actions.reconnect)();
@@ -2171,6 +2176,7 @@ fn default_actions() -> Actions {
         open_main: Rc::new(|| {}),
         reconnect: Rc::new(|| {}),
         submit_prompt: Rc::new(|_, _| Ok(())),
+        new_chat: Rc::new(|| {}),
         open_session: Rc::new(|_| {}),
     }
 }
@@ -4012,6 +4018,7 @@ mod tests {
             open_main: std::rc::Rc::new(|| {}),
             reconnect: std::rc::Rc::new(|| {}),
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
+            new_chat: std::rc::Rc::new(|| {}),
             open_session: std::rc::Rc::new(|_| {}),
         };
         let widget = crate::widget::Widget::new(app, &config.widget, screen, actions);
@@ -5383,6 +5390,7 @@ mod tests {
                     Ok(())
                 })
             },
+            new_chat: std::rc::Rc::new(|| {}),
             open_session: {
                 let sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| sessions.borrow_mut().push(session_id))
@@ -5839,6 +5847,7 @@ mod tests {
             open_main: std::rc::Rc::new(|| {}),
             reconnect: std::rc::Rc::new(|| {}),
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
+            new_chat: std::rc::Rc::new(|| {}),
             open_session: {
                 let opened_sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| opened_sessions.borrow_mut().push(session_id))

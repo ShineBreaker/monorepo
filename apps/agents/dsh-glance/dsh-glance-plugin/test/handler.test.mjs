@@ -134,7 +134,7 @@ test('GET 缺失文件返回默认配置、路径与 schema，不创建目录', 
   assert.deepEqual(body.config, defaultConfig());
   assert.equal(body.config.ui.language, 'zh-CN');
   assert.deepEqual(body.schema, schemaEntries());
-  assert.equal(body.schema.length, 26);
+  assert.equal(body.schema.length, 34);
   assert.deepEqual(body.pets, []);
   assert.deepEqual(body.hiddenPets, []);
   assert.equal(body.managedAssets, false);
@@ -351,9 +351,9 @@ test('不支持的方法返回 405 与 JSON 错误体', async () => {
   }
 });
 
-test('schema 与保存输出的键顺序一致（26 个字段全部来自 schema）', () => {
+test('schema 与保存输出的键顺序一致（34 个字段全部来自 schema）', () => {
   const keys = schemaEntries().map(entry => entry.key);
-  assert.equal(keys.length, 26);
+  assert.equal(keys.length, 34);
   assert.deepEqual(
     [...new Set(keys.map(key => key.split('.')[0]))],
     SECTION_ORDER,
@@ -377,7 +377,7 @@ test('/i18n 与 /config 按 locale 矩阵解析语言（缺失/旧配置/显式/
   ).json();
   assert.equal(configBody.ok, true);
   assert.equal(configBody.config.ui.language, 'zh-CN');
-  assert.equal(configBody.schema.length, 26);
+  assert.equal(configBody.schema.length, 34);
 
   // 旧配置缺 [ui]：仍按 zh-CN。
   dir = await makeTempDir();

@@ -563,3 +563,106 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
   assert.equal(statusNodes.length, 1);
   assert.equal(text.includes('ui.'), false);
 });
+
+test('reapplyThemeStyle 在 custom 空值/无效值时清理已注入的主题变量', async () => {
+  const documentStub = {
+    baseURI: 'http://example.test/',
+    head: null,
+    getElementById: () => null,
+    body: {
+      style: {
+        values: new Map(),
+        priorities: new Map(),
+        setProperty(name, value, priority = '') {
+          this.values.set(name, value);
+          this.priorities.set(name, priority);
+        },
+        getPropertyValue(name) {
+          return this.values.has(name) ? this.values.get(name) : '';
+        },
+        getPropertyPriority(name) {
+          return this.priorities.has(name) ? this.priorities.get(name) : '';
+        },
+        removeProperty(name) {
+          const value = this.getPropertyValue(name);
+          this.values.delete(name);
+          this.priorities.delete(name);
+          return value;
+        },
+      },
+      hasAttribute: name => name === 'data-ds-dark-theme',
+    },
+  };
+  const { loaded } = await loadClient({
+    document: documentStub,
+    navigator: { languages: ['en-US'] },
+  });
+  const plugin = loaded.factory(specifier => {
+    assert.equal(specifier, 'react');
+    return simpleReactStub();
+  });
+
+  plugin.reapplyThemeStyle({ palette: 'nord', custom_colors: '' });
+  const style = documentStub.body.style;
+  assert.equal(style.getPropertyValue('--base00'), '#2e3440');
+  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '#eceff4');
+  assert.equal(style.getPropertyPriority('--dsw-alias-label-primary'), 'important');
+
+  // 预设 -> custom 空值：清理旧主题变量（复核 finding 1）。
+  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: '' });
+  assert.equal(style.getPropertyValue('--base00'), '');
+  assert.equal(style.getPropertyValue('--base0F'), '');
+  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '');
+  assert.equal(style.getPropertyValue('--dsw-specific-sidebar-fill'), '');
+
+  // 无效 custom JSON 也清理，不残留。
+  plugin.reapplyThemeStyle({ palette: 'github', custom_colors: '' });
+  assert.equal(style.getPropertyValue('--base00'), '#0d1117');
+  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: '{bad json' });
+  assert.equal(style.getPropertyValue('--base00'), '');
+  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '');
+
+  // 有效 custom 仍可应用。
+  const custom = ['#111111','#222222','#333333','#444444','#555555','#666666','#777777','#888888','#999999','#aaaaaa','#bbbbbb','#cccccc','#dddddd','#eeeeee','#f0f0f0','#010101'];
+  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: JSON.stringify(custom) });
+  assert.equal(style.getPropertyValue('--base00'), '#111111');
+  assert.equal(style.getPropertyValue('--base0F'), '#010101');
+  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '#666666');
+});
+
+test('主题映射：每套预设 16 色合法，buildThemeStyleCss 输出 alias 与 base00..base0F 双套声明', async () => {
+  const { loaded } = await loadClient();
+  const plugin = loaded.factory(specifier => {
+    assert.equal(specifier, 'react');
+    return simpleReactStub();
+  });
+  assert.equal(typeof plugin.buildThemeStyleCss, 'function');
+  assert.equal(typeof plugin.reapplyThemeStyle, 'function');
+  assert.ok(plugin.BASE16_PRESETS && typeof plugin.BASE16_PRESETS === 'object');
+
+  const names = Object.keys(plugin.BASE16_PRESETS);
+  assert.deepEqual(names, ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github']);
+  for (const name of names) {
+    const preset = plugin.BASE16_PRESETS[name];
+    for (const scheme of ['dark', 'light']) {
+      const colors = preset[scheme];
+      assert.equal(colors.length, 16, `${name}.${scheme} 必须是 16 色`);
+      for (const color of colors) {
+        assert.match(color, /^#[0-9a-fA-F]{6}$/, `${name}.${scheme} 颜色值 ${color}`);
+      }
+      const css = plugin.buildThemeStyleCss(colors);
+      assert.ok(css.includes('--base00:'), `${name}.${scheme} 含 base00`);
+      assert.ok(css.includes('--base0F:'), `${name}.${scheme} 含 base0F`);
+      for (const token of [
+        '--dsw-alias-label-primary',
+        '--dsw-alias-state-business-primary',
+        '--dsw-alias-border-l4',
+        '--dsw-specific-sidebar-fill',
+      ]) {
+        assert.ok(css.includes(token), `${name}.${scheme} 含 ${token}`);
+      }
+    }
+  }
+  assert.equal(plugin.buildThemeStyleCss(['#000000']), '', '非 16 色返回空串');
+});
+

@@ -91,6 +91,7 @@ Security boundaries:
 - **Main window**: Loads WebKit6 lazily on first open. Closing (`Ctrl+W` or compositor close) hides the window; after `main_window.idle_destroy_secs` (default `600` seconds), WebKit processes are destroyed to reclaim memory.
 - **Main window shortcuts**: `Ctrl+W` hide · `F5` / `Ctrl+R` reload · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` zoom.
 - **System tray**: Exposes a `StatusNotifierItem` + `DBusMenu` icon (`dsh-glance`). Left-click opens the main window; right-click offers *Open main window*, *Quick prompt*, *Reconnect*, and *Quit dsh-glance*.
+- **Colors & theme**: In the DSH WebUI settings panel, *Desktop Companion → Advanced → Colors & theme* offers a palette (`default`, `nord`, `solarized`, `gruvbox`, `onedark`, `github`, `custom`) and a 16-color custom JSON array (used when the palette is `custom`). Saving applies the palette to the DSH main UI immediately, without reload. The native GTK surfaces (badge / pet / status pages) keep the system theme and do not follow these colors in this release, so the three surfaces are not guaranteed to match exactly. Transparent-background tinting follows the palette on the next theme change; a restart is required for the window-level transparency setup itself.
 
 ## CLI Reference
 

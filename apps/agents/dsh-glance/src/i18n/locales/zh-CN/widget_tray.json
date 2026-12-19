@@ -21,5 +21,7 @@
   "wt.widget.menu_quit": "退出",
   "wt.widget.menu_reconnect": "立即重连",
   "wt.widget.menu_reset": "重置到右下角",
-  "wt.widget.window_title": "dsh-glance"
+  "wt.widget.window_title": "dsh-glance",
+  "wt.prompt.new_chat": "新建对话",
+  "wt.prompt.new_chat_done": "下次输入将开启新会话"
 }

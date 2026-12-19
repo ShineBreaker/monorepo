@@ -21,5 +21,7 @@
   "wt.widget.menu_quit": "Quit",
   "wt.widget.menu_reconnect": "Reconnect",
   "wt.widget.menu_reset": "Reset to bottom-right",
-  "wt.widget.window_title": "dsh-glance"
+  "wt.widget.window_title": "dsh-glance",
+  "wt.prompt.new_chat": "New chat",
+  "wt.prompt.new_chat_done": "Next message will start a new session"
 }

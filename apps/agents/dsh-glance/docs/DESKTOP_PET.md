@@ -26,6 +26,7 @@ If you previously installed the `dsh-pet` web plugin, you can either keep it (on
   - **Short click**: Toggles the Quick Prompt panel while playing click response animations and squash/stretch feedback (or wakes a sleeping pet first).
   - **Hold & drag**: Exceeding `widget.long_press_ms` (default 280 ms) switches into drag/throw/sling physics with screen-edge collisions and persisted coordinates under `[pet.positions.<id>]`.
   - **Right-click menu**: Open main window, Quick prompt, Reconnect, Actions, Sleep/Wake, Reset position, Reload config, About, and Quit.
+- **Chat binding & DS-Bot**: Quick-prompt messages reuse one bound session: while it is running they are appended with `session/prompt`, and only after it has been finished for `pet.auto_new_session_secs` does the next message start a new session. `pet.default_cwd` sets the working directory of new sessions. The prompt panel and the pet menu expose a **New chat** action that clears the binding on demand. When the DS-Bot plugin is installed and `pet.ds_bot_enabled` names a bot, all messages go to that bot's `POST /v1/bots/{id}/messages` instead, and DS-Bot owns the context, compaction and session rollover.
 - **Work status & speech bubbles**: Tracks DSH session activity across six states (*thinking / working / result / awaiting / success / error*) via `session/observeEvent` on DSH 0.3.0+ (falling back cleanly to four states on older DSH). Clicking a work-status bubble jumps straight to that session.
 
 ## Measured Resource Footprint
@@ -38,7 +39,7 @@ Measured on debug builds under software Vulkan rendering (`lavapipe`); hardware-
 
 ## Current Capabilities & Out-of-Scope Features
 
-**Included**: VP9-alpha playback, `config.jsonc` / user `main-config.jsonc` / pet pack support, multi-instance & `display` filtering, `pet.selected`, chained random idle/move animations, click reactions, sleep mode, autonomous walking, drag/throw/sling/collision physics, context menu, per-pet position persistence, DSH work-status bubbles, local `say`/`whisper` bubbles, attribution dialog, and Guix packaging.
+**Included**: VP9-alpha playback, `config.jsonc` / user `main-config.jsonc` / pet pack support, multi-instance & `display` filtering, `pet.selected`, idle-steady playback with periodic interludes (default: one random action/turn/move interlude every 6 idle segments; interaction/event/work cues return to idle and reset that counter), click reactions, sleep mode, autonomous walking, drag/throw/sling/collision physics, context menu, per-pet position persistence, DSH work-status bubbles, local `say`/`whisper` bubbles, attribution dialog, and Guix packaging.
 
 **Not included**: Name tooltips (`nameTooltipEnabled`), click sound effects (`clickSoundEnabled`), LLM-generated chatter, TTS/ASR, balance/weather/todo/note/meme UIs, mini-games, Electron/HTTP bridges, and multi-monitor spanning. (`eventsRefreshSec` is parsed for compatibility without scheduling periodic jobs.)
 

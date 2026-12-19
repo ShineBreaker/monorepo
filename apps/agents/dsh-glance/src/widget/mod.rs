@@ -45,6 +45,8 @@ pub struct Actions {
     /// 快捷提示词：文本 + 拖入的本地文件，交给连接桥新建会话；连命令通道都没建好时同步报错。
     /// 真正的结果由连接桥异步回来（`Widget::on_prompt_submitted` / `on_prompt_failed`）。
     pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(), String>>,
+    /// 清除当前绑定会话，下一条快捷输入将新建会话。
+    pub new_chat: Rc<dyn Fn()>,
     /// 打开主窗口并直达某个会话（点提醒条）。
     pub open_session: Rc<dyn Fn(String)>,
 }
@@ -1192,6 +1194,7 @@ mod tests {
                     Ok(())
                 }
             }),
+            new_chat: Rc::new(|| {}),
             open_session: Rc::new(|_| {}),
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。

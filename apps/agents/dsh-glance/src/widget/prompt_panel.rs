@@ -278,13 +278,17 @@ impl PromptPanel {
         let open = Button::with_label(&i18n::t("wt.prompt.open_in_main"));
         open.add_css_class("dsh-prompt-open");
         open.set_halign(Align::Start);
-        open.set_hexpand(true);
+        let new_chat = Button::with_label(&i18n::t("wt.prompt.new_chat"));
+        new_chat.add_css_class("dsh-prompt-new-chat");
+        new_chat.set_halign(Align::Start);
+        new_chat.set_hexpand(true);
         let send = Button::with_label(&i18n::t("wt.prompt.send"));
         send.add_css_class("dsh-prompt-send");
         send.set_halign(Align::End);
         send.set_sensitive(false);
         let actions_row = Box::new(Orientation::Horizontal, 8);
         actions_row.append(&open);
+        actions_row.append(&new_chat);
         actions_row.append(&send);
 
         let header = Box::new(Orientation::Horizontal, 8);
@@ -347,6 +351,18 @@ impl PromptPanel {
                 send.connect_clicked(move |_| {
                     if let Some(panel) = weak.upgrade() {
                         panel.submit();
+                    }
+                });
+            }
+            {
+                let weak = weak.clone();
+                let new_chat_fn = Rc::clone(&actions.new_chat);
+                // 手动新建：清除当前绑定会话，下一条快捷输入走新会话。
+                new_chat.connect_clicked(move |_| {
+                    new_chat_fn();
+                    if let Some(panel) = weak.upgrade() {
+                        panel.set_status(&i18n::t("wt.prompt.new_chat_done"), false);
+                        panel.refresh_send();
                     }
                 });
             }

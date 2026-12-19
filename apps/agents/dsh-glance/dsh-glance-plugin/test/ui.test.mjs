@@ -82,3 +82,25 @@ test('高级字段统一为左文右控件，开关不再被列布局居中', as
   assert.ok(code.includes('.dsh-glance-field-control .dsh-glance-input{width:240px'), '右侧输入框宽度统一');
   assert.ok(code.includes('.dsh-glance-field-control .dsh-glance-input.is-short{width:120px'), '数字输入框宽度统一');
 });
+
+test('桌宠卡片内直接显示默认工作区与自动新会话秒数，且在详细设置入口之前', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+  const petSection = code.indexOf("'data-glance-section': 'pet'");
+  const cwd = code.indexOf("'data-glance-pet-cwd': ''");
+  const newSession = code.indexOf("'data-glance-pet-new-session': ''");
+  const detailLink = code.indexOf("revealAdvanced('dsh-glance-advanced-companion')");
+  assert.ok(petSection > 0 && cwd > petSection && newSession > cwd, '两个控件在桌宠卡片内');
+  assert.ok(detailLink > newSession, '控件位于详细设置入口之前');
+
+  const advancedStart = code.indexOf('const ADVANCED_GROUPS');
+  const advancedEnd = code.indexOf('const SLIDER_FIELDS');
+  const advancedSource = code.slice(advancedStart, advancedEnd);
+  assert.ok(advancedSource.includes("'pet.default_cwd'"), '默认工作区归入桌面伴侣高级组');
+  assert.ok(advancedSource.includes("'pet.auto_new_session_secs'"), '自动新会话秒数归入桌面伴侣高级组');
+  assert.ok(advancedSource.includes("'theme.palette'"), '配色方案归入主题高级组');
+  assert.ok(advancedSource.includes("'theme.custom_colors'"), '自定义配色归入主题高级组');
+  assert.ok(advancedSource.includes("t('advanced.group.theme')"), '主题高级组有本地化标题');
+  assert.ok(messagesFor('zh-CN')['advanced.group.theme'] && messagesFor('en')['advanced.group.theme']);
+});
+

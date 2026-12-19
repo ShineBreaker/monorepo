@@ -43,6 +43,16 @@ enabled = true
 selected = "" # optional pet id to show; empty shows all desktop pets
 assets_dir = "" # optional directory containing config.jsonc and webm/
 layer = "overlay" # "overlay" or "top"
+default_cwd = "" # optional working directory for new pet sessions (supports ~)
+auto_new_session_secs = 3600 # idle seconds before a pet session is rotated
+ds_bot_enabled = false # bind the pet to a DS-Bot bot when the plugin is installed
+ds_bot_id = "" # bot id or name to bind; empty keeps the native session flow
+ds_bot_endpoint = "" # DS-Bot API base URL; empty auto-discovers from $DSH_HOME/bot/api-endpoint.json
+ds_bot_token = "" # DS-Bot Bearer token; empty reads the DS_BOT_API_TOKEN environment variable
+
+[theme]
+palette = "default" # default, nord, solarized, gruvbox, onedark, github, custom
+custom_colors = "" # 16 CSS colors as a JSON array string; used when palette = "custom"
 
 [ui]
 language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
@@ -55,6 +65,8 @@ pub struct Config {
     pub main_window: MainWindowConfig,
     pub widget: WidgetConfig,
     pub pet: PetConfig,
+    #[serde(default)]
+    pub theme: ThemeConfig,
     #[serde(default)]
     pub ui: UiConfig,
 }
@@ -107,6 +119,18 @@ pub struct PetConfig {
     pub assets_dir: String,
     /// layer-shell 层：`overlay` 或 `top`。
     pub layer: String,
+    /// 新会话的默认工作目录；留空沿用当前行为，支持 `~` 展开。
+    pub default_cwd: String,
+    /// 空闲多少秒后自动开新会话；1..=86400。
+    pub auto_new_session_secs: u64,
+    /// 装了 DS-Bot 插件时是否让桌宠绑定到某个 bot；绑定后上下文全部交给插件管理。
+    pub ds_bot_enabled: bool,
+    /// 绑定的 bot id 或名字；留空表示不绑定、走原生会话。
+    pub ds_bot_id: String,
+    /// DS-Bot API 基址；留空时从 `$DSH_HOME/bot/api-endpoint.json` 自动发现。
+    pub ds_bot_endpoint: String,
+    /// DS-Bot API Bearer token；留空时读 `DS_BOT_API_TOKEN` 环境变量。
+    pub ds_bot_token: String,
     /// `[pet.positions.<id>]`：body 画布左上角相对主输出的逻辑像素。
     pub positions: BTreeMap<String, PetPosition>,
 }
@@ -117,6 +141,23 @@ pub struct PetConfig {
 pub struct PetPosition {
     pub x: i32,
     pub y: i32,
+}
+
+/// 由 DSH 设置插件注入主界面的配色方案；palette 为预设名，custom_colors 为 16 色 JSON 数组串。
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    pub palette: String,
+    pub custom_colors: String,
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            palette: "default".to_owned(),
+            custom_colors: String::new(),
+        }
+    }
 }
 
 /// 界面语言配置：`language` 仅接受 `"zh-CN"`、`"en"` 或 `"auto"`；重启生效。
@@ -171,6 +212,12 @@ impl Default for PetConfig {
             selected: String::new(),
             assets_dir: String::new(),
             layer: "overlay".to_owned(),
+            default_cwd: String::new(),
+            auto_new_session_secs: 3600,
+            ds_bot_enabled: false,
+            ds_bot_id: String::new(),
+            ds_bot_endpoint: String::new(),
+            ds_bot_token: String::new(),
             positions: BTreeMap::new(),
         }
     }
@@ -327,10 +374,18 @@ impl Config {
         )
         .to_string_lossy()
         .into_owned();
-        config.pet.assets_dir =
-            expand_home(PathBuf::from(config.pet.assets_dir.clone()), home_directory)
-                .to_string_lossy()
-                .into_owned();
+        config.pet.assets_dir = expand_home(
+            PathBuf::from(config.pet.assets_dir.clone()),
+            home_directory.clone(),
+        )
+        .to_string_lossy()
+        .into_owned();
+        config.pet.default_cwd = expand_home(
+            PathBuf::from(config.pet.default_cwd.clone()),
+            home_directory,
+        )
+        .to_string_lossy()
+        .into_owned();
         Ok(config)
     }
 
@@ -425,6 +480,43 @@ impl Config {
                 ),
             });
         }
+        // 与 assets_dir 同一路径规则：校验在 expand_home 之前，允许字面 `~` / `~/...` 与绝对路径，拒绝相对路径。
+        if !self.pet.default_cwd.is_empty()
+            && !self.pet.default_cwd.starts_with('/')
+            && self.pet.default_cwd != "~"
+            && !self.pet.default_cwd.starts_with("~/")
+        {
+            return Err(ConfigError::OutOfRange {
+                field: "pet.default_cwd",
+                message: format!(
+                    "{:?} must be an absolute path or start with ~",
+                    self.pet.default_cwd
+                ),
+            });
+        }
+        check_range(
+            "pet.auto_new_session_secs",
+            self.pet.auto_new_session_secs,
+            1,
+            86400,
+        )?;
+        if !self.pet.ds_bot_endpoint.is_empty() {
+            let parsed = Url::parse(&self.pet.ds_bot_endpoint);
+            let loopback = parsed.as_ref().ok().is_some_and(|url| {
+                url.host_str().is_some_and(|host| {
+                    host == "127.0.0.1" || host == "localhost" || host == "[::1]"
+                })
+            });
+            if !loopback || parsed.map(|url| url.scheme() != "http").unwrap_or(true) {
+                return Err(ConfigError::OutOfRange {
+                    field: "pet.ds_bot_endpoint",
+                    message: format!(
+                        "{:?} must be an http URL on a loopback host",
+                        self.pet.ds_bot_endpoint
+                    ),
+                });
+            }
+        }
         for (pet_id, position) in &self.pet.positions {
             if !crate::pet::config::is_valid_pet_id(pet_id) {
                 return Err(ConfigError::OutOfRange {
@@ -434,6 +526,29 @@ impl Config {
             }
             check_range("pet.positions", position.x, -32768, 32768)?;
             check_range("pet.positions", position.y, -32768, 32768)?;
+        }
+        if !matches!(
+            self.theme.palette.as_str(),
+            "default" | "nord" | "solarized" | "gruvbox" | "onedark" | "github" | "custom"
+        ) {
+            return Err(ConfigError::OutOfRange {
+                field: "theme.palette",
+                message: format!("{:?} is not a supported palette", self.theme.palette),
+            });
+        }
+        // 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束数组结构为 16 项非空字符串。
+        if !self.theme.custom_colors.is_empty() {
+            let valid = serde_json::from_str::<Vec<String>>(&self.theme.custom_colors)
+                .map(|colors| {
+                    colors.len() == 16 && colors.iter().all(|color| !color.trim().is_empty())
+                })
+                .unwrap_or(false);
+            if !valid {
+                return Err(ConfigError::OutOfRange {
+                    field: "theme.custom_colors",
+                    message: "must be empty or a JSON array of 16 CSS colors".to_owned(),
+                });
+            }
         }
         if !matches!(self.ui.language.as_str(), "zh-CN" | "en" | "auto") {
             return Err(ConfigError::OutOfRange {
@@ -1322,6 +1437,69 @@ mod tests {
         for invalid in ["fr", "zh-cn", "EN", "", "english", "auto "] {
             assert_out_of_range(&format!("[ui]\nlanguage = {invalid:?}\n"), "ui.language");
         }
+    }
+
+    #[test]
+    fn theme_defaults_and_validates_palette_and_custom_colors() {
+        let default = load_document("").expect("default config");
+        assert_eq!(default.theme.palette, "default");
+        assert_eq!(default.theme.custom_colors, "");
+
+        for palette in [
+            "default",
+            "nord",
+            "solarized",
+            "gruvbox",
+            "onedark",
+            "github",
+            "custom",
+        ] {
+            let config = load_document(&format!("[theme]\npalette = {palette:?}\n"))
+                .expect("supported palette");
+            assert_eq!(config.theme.palette, palette);
+        }
+        assert_out_of_range("[theme]\npalette = \"dracula\"\n", "theme.palette");
+
+        let colors = serde_json::to_string(&(0..16).map(|_| "#000000").collect::<Vec<_>>())
+            .expect("serialize colors");
+        let config = load_document(&format!("[theme]\ncustom_colors = {colors:?}\n"))
+            .expect("16 valid colors");
+        assert_eq!(config.theme.custom_colors, colors);
+        for invalid in ["not json", "[]", "[\"#000000\"]"] {
+            assert_out_of_range(
+                &format!("[theme]\ncustom_colors = {invalid:?}\n"),
+                "theme.custom_colors",
+            );
+        }
+    }
+
+    #[test]
+    fn pet_new_fields_validate_paths_and_idle_seconds() {
+        let default = load_document("").expect("default config");
+        assert_eq!(default.pet.default_cwd, "");
+        assert_eq!(default.pet.auto_new_session_secs, 3600);
+
+        for directory in ["/tmp/work", "~/work", "~"] {
+            let config = load_document(&format!("[pet]\ndefault_cwd = {directory:?}\n"))
+                .expect("absolute or ~ working directory");
+            assert_eq!(config.pet.default_cwd, directory);
+        }
+        assert_out_of_range(
+            "[pet]\ndefault_cwd = \"relative/path\"\n",
+            "pet.default_cwd",
+        );
+
+        let config =
+            load_document("[pet]\nauto_new_session_secs = 60\n").expect("valid idle seconds");
+        assert_eq!(config.pet.auto_new_session_secs, 60);
+        assert_out_of_range(
+            "[pet]\nauto_new_session_secs = 0\n",
+            "pet.auto_new_session_secs",
+        );
+        assert_out_of_range(
+            "[pet]\nauto_new_session_secs = 86401\n",
+            "pet.auto_new_session_secs",
+        );
     }
 
     #[test]

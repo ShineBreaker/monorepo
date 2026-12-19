@@ -7,19 +7,100 @@
       const h = React.createElement;
       const { useState, useEffect, useCallback } = React;
 
+      // base16 预设（16 色，base00..base0F）。dark/light 各一套，按 body[data-ds-dark-theme] 选。
+      // 颜色取自公开 base16 方案，作为 dsh-glance 自身配色模型，不来自 DSH 核心。
+      const BASE16_PRESETS = {
+        default: {
+          dark: ['#151517', '#1b1b1c', '#2c2c2e', '#3b3b3f', '#adb2b8', '#f9fafb', '#7aaaff', '#b58aff', '#ff8a8a', '#ffb454', '#a5d6a7', '#5ed6ff', '#2e3440', '#6b7280', '#4b3b7c', '#8bcea0'],
+          light: ['#ffffff', '#f9fafb', '#f1f3f5', '#e5e7eb', '#61666b', '#0f1115', '#4176e6', '#8b5cf6', '#dc2626', '#d97706', '#059669', '#0891b2', '#374151', '#9ca3af', '#0f766e', '#65a30d'],
+        },
+        nord: {
+          dark: ['#2e3440', '#343c4a', '#434c5e', '#4c566a', '#b8c5d6', '#eceff4', '#88c0d0', '#81a1c1', '#bf616a', '#d08770', '#a3be8c', '#8fbcbb', '#5e81ac', '#7b88a1', '#3b4252', '#616e88'],
+          light: ['#eceff4', '#e5e9f0', '#d8dee9', '#cbd5e1', '#4c566a', '#2e3440', '#375f85', '#5e81ac', '#bf616a', '#d08770', '#a3be8c', '#88c0d0', '#3b4252', '#7b88a1', '#434c5e', '#616e88'],
+        },
+        solarized: {
+          dark: ['#002b36', '#073642', '#164450', '#586e75', '#a4b4b3', '#eee8d5', '#64b5c5', '#6c71c4', '#dc322f', '#cb4b16', '#859900', '#2aa198', '#268bd2', '#93a1a1', '#b58900', '#d33682'],
+          light: ['#fdf6e3', '#eee8d5', '#e3dcc8', '#d3cbb4', '#4a5d62', '#073642', '#006c82', '#6c71c4', '#dc322f', '#cb4b16', '#859900', '#2aa198', '#268bd2', '#93a1a1', '#b58900', '#d33682'],
+        },
+        gruvbox: {
+          dark: ['#282828', '#3c3836', '#504945', '#665c54', '#bdae93', '#ebdbb2', '#fabd2f', '#fe8019', '#fb4934', '#d79921', '#b8bb26', '#8ec07c', '#83a598', '#a89984', '#928374', '#d3869b'],
+          light: ['#fbf1c7', '#ebdbb2', '#d5c4a1', '#bdae93', '#7c6f64', '#282828', '#b57614', '#af3a03', '#cc241d', '#d79921', '#98971a', '#458588', '#076678', '#665c54', '#928374', '#8f3f71'],
+        },
+        onedark: {
+          dark: ['#282c34', '#31363f', '#3f4451', '#4f5666', '#abb2bf', '#abb2bf', '#61afef', '#c678dd', '#e06c75', '#d19a66', '#98c379', '#56b6c2', '#61afef', '#5c6370', '#353b45', '#e5c07b'],
+          light: ['#fafafa', '#f0f0f0', '#e6e6e6', '#dcdcdc', '#7f848e', '#383a42', '#4078f2', '#a626a4', '#e45649', '#b75124', '#50a14f', '#0184bc', '#4078f2', '#7f848e', '#e5e5e6', '#986801'],
+        },
+        github: {
+          dark: ['#0d1117', '#010409', '#151b23', '#3d444d', '#9198a1', '#f0f6fc', '#4493f8', '#d2a8ff', '#f85149', '#d29922', '#3fb950', '#58a6ff', '#4493f8', '#9198a1', '#212830', '#bc8cff'],
+          light: ['#ffffff', '#f6f8fa', '#f6f8fa', '#d1d9e0', '#59636e', '#1f2328', '#0969da', '#8250df', '#cf222e', '#9a6700', '#1a7f37', '#0969da', '#0969da', '#59636e', '#f6f8fa', '#8250df'],
+        },
+      };
+
+      // base16(base00..base0F) → DSH 真实 alias token，蓝本为上游 appearanceTokens。
+      // 每套 optional border 取 base03，对应 border-l1..l4。
+      const THEME_ALIAS_TOKENS = [
+        ['--dsw-specific-sidebar-fill', 1],
+        ['--dsw-alias-bg-layer-1', 1],
+        ['--dsw-alias-bg-layer-2', 2],
+        ['--dsw-alias-bg-layer-3', 2],
+        ['--dsw-alias-bg-module-platform', 2],
+        ['--dsw-alias-bg-overlay', 1],
+        ['--dsw-alias-label-primary', 5],
+        ['--dsw-alias-label-secondary', 4],
+        ['--dsw-alias-label-tertiary', 4],
+        ['--dsw-alias-label-caption', 4],
+        ['--dsw-alias-state-business-primary', 6],
+        ['--dsw-alias-link', 6],
+        ['--dsw-alias-border-l1', 3],
+        ['--dsw-alias-border-l2', 3],
+        ['--dsw-alias-border-l3', 3],
+        ['--dsw-alias-border-l4', 3],
+      ];
+
+      function colorsForTheme(theme) {
+        if (!theme) return null;
+        if (theme.palette === 'custom') {
+          if (typeof theme.custom_colors !== 'string' || theme.custom_colors === '') return null;
+          try {
+            const colors = JSON.parse(theme.custom_colors);
+            return Array.isArray(colors) && colors.length === 16 ? colors : null;
+          } catch {
+            return null;
+          }
+        }
+        const preset = BASE16_PRESETS[theme.palette] || BASE16_PRESETS.default;
+        const dark = typeof document !== 'undefined' && document.body && document.body.hasAttribute('data-ds-dark-theme');
+        return preset[dark ? 'dark' : 'light'];
+      }
+
+      // 纯函数：把一组 16 色映射为 body.style 上的 --dsw-alias-* 与 --base00..--base0F 声明。
+      // 抽成可测接口挂在 plugin 返回对象上，供 client.test.mjs 直接校验颜色值与 CSS 输出。
+      function buildThemeStyleCss(colors) {
+        if (!Array.isArray(colors) || colors.length !== 16) return '';
+        const declarations = [`--base00: ${colors[0]}`];
+        for (let index = 1; index < 16; index += 1) {
+          declarations.push(`--base${index.toString(16).toUpperCase().padStart(2, '0')}: ${colors[index]}`);
+        }
+        for (const [token, slot] of THEME_ALIAS_TOKENS) {
+          declarations.push(`${token}: ${colors[slot]}`);
+        }
+        // canvas（base00）不写 --dsw-specific-canvas：透明页由原生 CSS 控制，避免盖住毛玻璃。
+        return declarations.join('; ');
+      }
+
       const CSS_TEXT = `
 .dsh-glance-settings{
-  --glance-accent:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,#4176e6));
-  --glance-label:var(--dsw-alias-label-primary,inherit);
-  --glance-secondary:var(--dsw-alias-label-secondary,var(--dsw-alias-label-tertiary,#6b7280));
-  --glance-tertiary:var(--dsw-alias-label-tertiary,#6b7280);
-  --glance-card-bg:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2,transparent));
-  --glance-card-stroke:var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l4,rgba(127,127,127,.28)));
-  --glance-border:var(--dsw-alias-border-l2,rgba(127,127,127,.24));
-  --glance-field-border:var(--dsw-alias-border-l4,rgba(127,127,127,.4));
-  --glance-field-bg:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-1,transparent));
-  --glance-track:var(--dsw-alias-bg-layer-4,rgba(127,127,127,.24));
-  --glance-hover:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));
+  --glance-accent:var(--dsw-alias-brand-primary,var(--dsw-alias-state-business-primary,var(--base0D,#4176e6)));
+  --glance-label:var(--dsw-alias-label-primary,var(--base05,inherit));
+  --glance-secondary:var(--dsw-alias-label-secondary,var(--dsw-alias-label-tertiary,var(--base04,#6b7280)));
+  --glance-tertiary:var(--dsw-alias-label-tertiary,var(--base04,#6b7280));
+  --glance-card-bg:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2,var(--base02,transparent)));
+  --glance-card-stroke:var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l4,var(--base03,rgba(127,127,127,.28))));
+  --glance-border:var(--dsw-alias-border-l2,var(--base03,rgba(127,127,127,.24)));
+  --glance-field-border:var(--dsw-alias-border-l4,var(--base03,rgba(127,127,127,.4)));
+  --glance-field-bg:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-1,var(--base01,transparent)));
+  --glance-track:var(--dsw-alias-bg-layer-4,var(--base02,rgba(127,127,127,.24)));
+  --glance-hover:var(--dsw-alias-interactive-bg-hover,var(--base02,rgba(127,127,127,.1)));
   --glance-radius-card:var(--dsw-radius-xl,20px);
   --glance-radius-md:var(--dsw-radius-md,12px);
   --glance-radius-sm:var(--dsw-radius-sm,8px);
@@ -306,12 +387,23 @@
             'widget.done_toast_secs',
             'pet.assets_dir',
             'pet.layer',
+            'pet.default_cwd',
+            'pet.auto_new_session_secs',
+            'pet.ds_bot_enabled',
+            'pet.ds_bot_id',
+            'pet.ds_bot_endpoint',
+            'pet.ds_bot_token',
           ],
         },
         {
           id: 'dsh',
           title: () => t('advanced.group.dsh'),
           keys: ['dsh.url', 'dsh.home', 'dsh.retry_max_attempts', 'dsh.retry_step_secs'],
+        },
+        {
+          id: 'theme',
+          title: () => t('advanced.group.theme'),
+          keys: ['theme.palette', 'theme.custom_colors'],
         },
         {
           id: 'ui',
@@ -353,6 +445,55 @@
         style.setAttribute('data-plugin-css', 'dsh-glance');
         style.textContent = CSS_TEXT;
         document.head.appendChild(style);
+      }
+
+      // 把配置里的主题以 important 优先级写到 body.style，压过 DSH presenter 的普通内联值。
+      // MutationObserver 负责在核心 theme/change 删掉同名变量后重注；去抖靠逐个比对目标值
+      // （含 priority），已是目标值就跳过，杜绝自己写 style 触发的观察循环。
+      let themeObserver = null;
+      let lastTheme = null;
+
+      function clearThemeStyle() {
+        if (typeof document === 'undefined' || !document.body) return;
+        // 移除本插件注入的 token（与 buildThemeStyleCss 写入集合一致），避免 custom 空值/无效值残留旧主题。
+        for (let index = 0; index < 16; index += 1) {
+          const name = index === 0 ? '--base00' : `--base${index.toString(16).toUpperCase().padStart(2, '0')}`;
+          document.body.style.removeProperty(name);
+        }
+        for (const [token] of THEME_ALIAS_TOKENS) {
+          document.body.style.removeProperty(token);
+        }
+      }
+
+      function reapplyThemeStyle(theme) {
+        if (typeof document === 'undefined' || !document.body) return;
+        lastTheme = theme || null;
+        const colors = colorsForTheme(lastTheme);
+        if (!colors) {
+          clearThemeStyle();
+          return;
+        }
+        const declarations = buildThemeStyleCss(colors)
+          .split('; ')
+          .map(pair => pair.split(': '))
+          .filter(parts => parts.length === 2);
+        for (const [name, value] of declarations) {
+          // 优先级的字符串比较：getPropertyPriority 只有 'important' 或空串。
+          if (document.body.style.getPropertyValue(name) !== value
+            || document.body.style.getPropertyPriority(name) !== 'important') {
+            document.body.style['set' + 'Property'](name, value, 'important');
+          }
+        }
+        if (!themeObserver && typeof MutationObserver !== 'undefined') {
+          themeObserver = new MutationObserver(() => {
+            if (lastTheme) reapplyThemeStyle(lastTheme);
+          });
+          // body.style 变化用于检测核心删变量后重注；data-ds-dark-theme 变化用于系统明暗切换时选对 dark/light 两套。
+          themeObserver.observe(document.body, {
+            attributes: true,
+            attributeFilter: ['style', 'data-ds-dark-theme'],
+          });
+        }
       }
 
       function readJson(response) {
@@ -810,6 +951,7 @@
               throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
             }
             setConfig(data.config);
+            reapplyThemeStyle(data.config && data.config.theme);
             setSchema(Array.isArray(data.schema) ? data.schema : []);
             setConfigPath(typeof data.path === 'string' ? data.path : '');
             setPets(Array.isArray(data.pets) ? data.pets : []);
@@ -970,6 +1112,7 @@
               await ensureI18n({ force: true });
             }
             setConfig(data.config);
+            reapplyThemeStyle(data.config && data.config.theme);
             setErrors([]);
             setNotice({ kind: 'ok', text: t('ui.notice.saved') });
           } catch (error) {
@@ -1151,6 +1294,8 @@
 
         const petEnabledEntry = entriesByKey.get('pet.enabled');
         const petSelectedEntry = entriesByKey.get('pet.selected');
+        const petCwdEntry = entriesByKey.get('pet.default_cwd');
+        const petNewSessionEntry = entriesByKey.get('pet.auto_new_session_secs');
         const petEnabled = valueOf('pet.enabled') === true;
         const selectedPet = typeof valueOf('pet.selected') === 'string' ? valueOf('pet.selected') : '';
         const petChoices = [];
@@ -1486,6 +1631,66 @@
                         )
                       : null,
                     h(FieldErrors, { errors: errorsByField.get('pet.selected') || [] }),
+                    petCwdEntry
+                      ? h(
+                          'div',
+                          { className: 'dsh-glance-row', 'data-glance-pet-cwd': '' },
+                          h(
+                            'label',
+                            { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-cwd' },
+                            h(
+                              'div',
+                              { className: 'dsh-glance-field-copy' },
+                              h('span', { className: 'dsh-glance-label' }, t('schema.pet.default_cwd.label')),
+                              h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.default_cwd.note')),
+                            ),
+                            h(
+                              'div',
+                              { className: 'dsh-glance-field-control' },
+                              h('input', {
+                                id: 'dsh-glance-pet-cwd',
+                                className: 'dsh-glance-input',
+                                type: 'text',
+                                value: valueOf('pet.default_cwd') === undefined ? '' : String(valueOf('pet.default_cwd')),
+                                placeholder: t('schema.pet.default_cwd.placeholder'),
+                                onChange: event => setValue('pet.default_cwd', event.target.value),
+                              }),
+                            ),
+                          ),
+                          h(FieldErrors, { errors: errorsByField.get('pet.default_cwd') || [] }),
+                        )
+                      : null,
+                    petNewSessionEntry
+                      ? h(
+                          'div',
+                          { className: 'dsh-glance-row', 'data-glance-pet-new-session': '' },
+                          h(
+                            'label',
+                            { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-new-session' },
+                            h(
+                              'div',
+                              { className: 'dsh-glance-field-copy' },
+                              h('span', { className: 'dsh-glance-label' }, t('schema.pet.auto_new_session_secs.label')),
+                              h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.auto_new_session_secs.note')),
+                            ),
+                            h(
+                              'div',
+                              { className: 'dsh-glance-field-control' },
+                              h('input', {
+                                id: 'dsh-glance-pet-new-session',
+                                className: 'dsh-glance-input is-short',
+                                type: 'number',
+                                min: petNewSessionEntry.min,
+                                max: petNewSessionEntry.max,
+                                step: 1,
+                                value: valueOf('pet.auto_new_session_secs') === undefined ? '' : String(valueOf('pet.auto_new_session_secs')),
+                                onChange: event => setValue('pet.auto_new_session_secs', event.target.value),
+                              }),
+                            ),
+                          ),
+                          h(FieldErrors, { errors: errorsByField.get('pet.auto_new_session_secs') || [] }),
+                        )
+                      : null,
                     h(
                       'button',
                       {
@@ -1681,7 +1886,15 @@
         });
       }
 
-      return { name: 'dsh-glance-plugin', inject: ['slots'], apply };
+      // 附加属性仅供单测直接校验主题映射；DSH 只消费 name/inject/apply，不影响契约。
+      return {
+        name: 'dsh-glance-plugin',
+        inject: ['slots'],
+        apply,
+        BASE16_PRESETS,
+        buildThemeStyleCss,
+        reapplyThemeStyle,
+      };
     };
   }
 })();

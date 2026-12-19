@@ -2,7 +2,7 @@
 
 import { DEFAULT_LOCALE, localizeError } from './i18n.js';
 
-export const SECTION_ORDER = ['dsh', 'main_window', 'widget', 'pet', 'ui'];
+export const SECTION_ORDER = ['dsh', 'main_window', 'widget', 'pet', 'theme', 'ui'];
 
 function deepFreeze(object) {
   for (const value of Object.values(object)) {
@@ -44,6 +44,16 @@ export const DEFAULT_CONFIG = deepFreeze({
     selected: '',
     assets_dir: '',
     layer: 'overlay',
+    default_cwd: '',
+    auto_new_session_secs: 3600,
+    ds_bot_enabled: false,
+    ds_bot_id: '',
+    ds_bot_endpoint: '',
+    ds_bot_token: '',
+  },
+  theme: {
+    palette: 'default',
+    custom_colors: '',
   },
   ui: {
     language: 'zh-CN',
@@ -56,6 +66,7 @@ export function defaultConfig() {
     main_window: { ...DEFAULT_CONFIG.main_window },
     widget: { ...DEFAULT_CONFIG.widget },
     pet: { ...DEFAULT_CONFIG.pet },
+    theme: { ...DEFAULT_CONFIG.theme },
     ui: { ...DEFAULT_CONFIG.ui },
   };
 }
@@ -152,9 +163,39 @@ function validatePetSelected(value) {
   return null;
 }
 
+function anyString(value) {
+  return typeof value === 'string' ? null : { key: 'validation.string' };
+}
+
 function validateUiLanguage(value) {
   if (typeof value !== 'string' || !['zh-CN', 'en', 'auto'].includes(value)) {
     return { key: 'validation.ui_language' };
+  }
+  return null;
+}
+
+const THEME_PALETTES = ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github', 'custom'];
+
+function validateThemePalette(value) {
+  if (typeof value !== 'string' || !THEME_PALETTES.includes(value)) {
+    return { key: 'validation.theme_palette' };
+  }
+  return null;
+}
+
+// 16 项 CSS 颜色数组序列化后的字符串；空串表示未启用自定义配色。
+// 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束结构。
+function validateThemeColors(value) {
+  if (typeof value !== 'string') return { key: 'validation.string' };
+  if (value === '') return null;
+  let colors;
+  try {
+    colors = JSON.parse(value);
+  } catch {
+    return { key: 'validation.theme_colors_invalid' };
+  }
+  if (!Array.isArray(colors) || colors.length !== 16 || colors.some(color => typeof color !== 'string' || color.trim() === '')) {
+    return { key: 'validation.theme_colors_invalid' };
   }
   return null;
 }
@@ -409,6 +450,83 @@ const FIELD_DEFS = [
     },
   },
   {
+    key: 'pet.default_cwd',
+    section: 'pet',
+    name: 'default_cwd',
+    kind: 'string',
+    hot: true,
+    hasNote: true,
+    hasPlaceholder: true,
+    validate: validatePetAssetsDir,
+  },
+  {
+    key: 'pet.auto_new_session_secs',
+    section: 'pet',
+    name: 'auto_new_session_secs',
+    kind: 'int',
+    min: 1,
+    max: 86400,
+    hot: true,
+    validate: integerValidator(1, 86400),
+  },
+  {
+    key: 'pet.ds_bot_enabled',
+    section: 'pet',
+    name: 'ds_bot_enabled',
+    kind: 'bool',
+    hot: true,
+    validate: booleanValidator,
+  },
+  {
+    key: 'pet.ds_bot_id',
+    section: 'pet',
+    name: 'ds_bot_id',
+    kind: 'string',
+    hot: true,
+    hasNote: true,
+    hasPlaceholder: true,
+    validate: anyString,
+  },
+  {
+    key: 'pet.ds_bot_endpoint',
+    section: 'pet',
+    name: 'ds_bot_endpoint',
+    kind: 'string',
+    hot: true,
+    hasNote: true,
+    hasPlaceholder: true,
+    validate: anyString,
+  },
+  {
+    key: 'pet.ds_bot_token',
+    section: 'pet',
+    name: 'ds_bot_token',
+    kind: 'string',
+    hot: true,
+    hasNote: true,
+    validate: anyString,
+  },
+  {
+    key: 'theme.palette',
+    section: 'theme',
+    name: 'palette',
+    kind: 'enum',
+    options: THEME_PALETTES,
+    hot: true,
+    hasNote: true,
+    validate: validateThemePalette,
+  },
+  {
+    key: 'theme.custom_colors',
+    section: 'theme',
+    name: 'custom_colors',
+    kind: 'string',
+    hot: true,
+    hasNote: true,
+    hasPlaceholder: true,
+    validate: validateThemeColors,
+  },
+  {
     key: 'ui.language',
     section: 'ui',
     name: 'language',
@@ -531,6 +649,7 @@ export function mergeSubmittedConfig(baseConfig, submitted, { locale = DEFAULT_L
     main_window: { ...baseConfig.main_window },
     widget: { ...baseConfig.widget },
     pet: { ...baseConfig.pet },
+    theme: { ...(baseConfig.theme ?? DEFAULT_CONFIG.theme) },
     ui: { ...(baseConfig.ui ?? DEFAULT_CONFIG.ui) },
   };
   const errors = [];
