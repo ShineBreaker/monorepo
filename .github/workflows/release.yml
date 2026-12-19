@@ -378,6 +378,7 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - name: Build RPM inside Fedora 44
+        working-directory: apps/agents/dsh-glance
         run: |
           docker run --rm -v "$PWD:/src" -w /src registry.fedoraproject.org/fedora:44 bash -c '
             set -eux
@@ -597,7 +598,9 @@ jobs:
           ref: ${{  needs.route.outputs.tag }}
           persist-credentials: false
       - id: version
+        working-directory: apps/games/LZSync
         run: |
+          set -euo pipefail
           version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH" = true ] && [[ "$TAG" == lzsync-v* ]] && [ "${TAG#lzsync-v}" != "$version" ]; then
