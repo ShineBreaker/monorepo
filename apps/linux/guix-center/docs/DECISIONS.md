@@ -133,3 +133,9 @@ Nix 侧 nh 的构建树依赖 `--log-format internal-json` 事件流；Guix 没�
 ## A-33 多频道并行只并行解析与预取，构建与 profile 对齐保持单次
 
 Guix 的 `latest-channel-instances` 串行遍历频道且分支引用每次都 fetch，重复一次 `guix pull` 才会构建；裁决不改 Guix、也不并发跑多个 `guix pull`（会争用户 profile）。多选频道时每频道一个独立 `guix repl` worker 并行调用 `(guix channels)` 的认证与 fetch，输出提交；全部成功后把这些提交连同未选中频道的部署基线一起钉进临时 channels 文件，再执行原单次 `guix pull` 或 `time-machine --channels=… -- describe`（commit 引用命中本地缓存即跳过网络）。任一频道失败中止且不落锁；`-c` 可重复，GUI 勾选多个走同一路径。全量更新（不选频道）同样先由 worker 求值 channels 文件枚举全部浮动频道（隐式 `%default-channels` 的 guix 也在内，不可求值时回退原串行路径），再并行解析并全部钉进临时文件；隐式 guix 的钉法用 `(inherit (car %default-channels))` 只覆盖 commit，保留 URL、分支与 introduction。
+
+## A-34 作业日志记面板所见的一切，构建失败报 Guix 构建日志的路径
+
+命令日志只覆盖经 `exec` 跑的非特权命令：`system reconfigure` 这类特权命令（含系统回滚与 herd 动作）与插件动作的输出只经过作业面板，从不落盘；`Outcome.LogPath` 把「最后一条写了日志的命令」向上传，一个多步作业因此指向与失败无关的文件；界面层从不读这个路径。裁决：日志按作业而不是按命令落盘。`app` 在作业开始时经 `exec.Runner.CreateLog` 建文件，面板的每一行与最终的错误同时写进去，`Job.LogPath` 只指向这一个文件；`Outcome.LogPath` 随之删除。日志建不出来不挡作业：回滚这类救火操作不能因为写不了日志而拒绝执行，面板留一行说明。
+
+构建树运行器接管了 Guix 的构建事件，`build-failed` 只落一行「失败」，而失败原因只写在 Guix 自己的构建日志里；guix 命令行在同一个事件上报「build of … failed」与「View build log at …」。裁决：运行器在 `build-failed` 里带上 `derivation-log-file` 算出的路径，作业日志点名失败的派生物与这份日志，并附日志末尾 30 行；失败时界面自动展开到日志页，横幅给出路径。store 协议错误只报它的 message，与 guix 命令行一致。

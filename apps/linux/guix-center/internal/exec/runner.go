@@ -76,15 +76,9 @@ func (r *Runner) start(ctx context.Context, spec Job, tap func(Line, bool)) (*Ha
 	if len(spec.Argv) == 0 || spec.Argv[0] == "" {
 		return nil, nil, errors.New("作业缺少命令")
 	}
-	dir := r.LogDir
-	if dir == "" {
-		var err error
-		if dir, err = defaultLogDir(); err != nil {
-			return nil, nil, err
-		}
-	}
-	if err := os.MkdirAll(dir, ownerOnly); err != nil {
-		return nil, nil, fmt.Errorf("日志目录 %s: %w", dir, err)
+	dir, err := r.logDir()
+	if err != nil {
+		return nil, nil, err
 	}
 	j := &job{
 		title:     spec.Title,
@@ -131,22 +125,12 @@ func (j *job) handle() *Handle {
 
 // openLog creates the job's log file and writes its header.
 func (j *job) openLog(dir string, spec Job) error {
-	var path string
-	var f *os.File
-	var err error
-	for try := 0; try < 8; try++ {
-		j.id = newID()
-		path = filepath.Join(dir, j.id+logSuffix)
-		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		break
-	}
+	f, path, err := newLog(dir)
 	if err != nil {
-		return fmt.Errorf("日志文件 %s: %w", path, err)
+		return err
 	}
 	j.logPath, j.log = path, f
+	j.id = strings.TrimSuffix(filepath.Base(path), logSuffix)
 	argv := make([]string, len(spec.Argv))
 	for i, a := range spec.Argv {
 		argv[i] = fmt.Sprintf("%q", a)
@@ -515,6 +499,50 @@ func (r *Runner) runTap(ctx context.Context, spec Job, consume func(Line)) ([]by
 		return out.Bytes(), res, j.waitErr
 	}
 	return out.Bytes(), res, nil
+}
+
+// createLog is CreateLog.
+func (r *Runner) createLog() (*os.File, string, error) {
+	dir, err := r.logDir()
+	if err != nil {
+		return nil, "", err
+	}
+	return newLog(dir)
+}
+
+// logDir is LogDir, else the default, made when missing.
+func (r *Runner) logDir() (string, error) {
+	dir := r.LogDir
+	if dir == "" {
+		var err error
+		if dir, err = defaultLogDir(); err != nil {
+			return "", err
+		}
+	}
+	if err := os.MkdirAll(dir, ownerOnly); err != nil {
+		return "", fmt.Errorf("日志目录 %s: %w", dir, err)
+	}
+	return dir, nil
+}
+
+// newLog makes a new log file under dir, named by a fresh time-ordered
+// id. The caller writes and closes it.
+func newLog(dir string) (*os.File, string, error) {
+	var path string
+	var f *os.File
+	var err error
+	for try := 0; try < 8; try++ {
+		path = filepath.Join(dir, newID()+logSuffix)
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		break
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("日志文件 %s: %w", path, err)
+	}
+	return f, path, nil
 }
 
 // defaultLogDir is ~/.cache/guix-center/jobs.

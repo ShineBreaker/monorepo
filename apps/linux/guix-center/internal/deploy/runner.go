@@ -148,7 +148,7 @@ func (a *Adapter) runRetrying(ctx context.Context, stdout *[]byte, title, dir st
 		} else {
 			result, err = a.exec.Stream(ctx, job, a.write)
 		}
-		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err, LogPath: result.LogPath}
+		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err}
 		if err != nil {
 			outcome.Err = err
 		}

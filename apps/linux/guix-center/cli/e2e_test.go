@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -109,6 +110,20 @@ func TestE2ERebuildFailure(t *testing.T) {
 	code, _, errOut := e2e(t, e, "rebuild")
 	if code != 1 {
 		t.Fatalf("exit %d, want 1: %s", code, errOut)
+	}
+	// 失败时点名作业完整日志的路径；特权命令的输出只经面板，日志里
+	// 留着它。
+	lines := strings.Split(strings.TrimSpace(errOut), "\n")
+	logPath, ok := strings.CutPrefix(lines[len(lines)-1], "完整日志: ")
+	if !ok {
+		t.Fatalf("stderr should end with the job's log path:\n%s", errOut)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("job log %s: %v", logPath, err)
+	}
+	if !strings.Contains(string(data), "injected failure") {
+		t.Errorf("job log lacks the privileged command's output:\n%s", data)
 	}
 	tip := gitLog(t, e.Repo, "refs/guix-center/history")
 	if strings.Contains(tip, "部署基线") {

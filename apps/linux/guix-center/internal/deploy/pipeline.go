@@ -175,9 +175,8 @@ func postTitle(argv []string) string {
 }
 
 // runSystem runs the system step's commands in order and stops at the
-// first failure. The outcome sums them up: the exit code, the error and
-// the log of the command that failed, or the log of the last one when
-// all ended well.
+// first failure. The outcome sums them up: the exit code and the error
+// of the command that failed.
 func runSystem(ctx context.Context, plan Plan, r Runner, d deps) (Outcome, bool, error) {
 	start := time.Now()
 	total := Outcome{Step: System}
@@ -190,11 +189,10 @@ func runSystem(ctx context.Context, plan Plan, r Runner, d deps) (Outcome, bool,
 	for _, c := range cmds {
 		out, err := RunCommand(ctx, r, c.Privileged, c.Title, plan.Dir, c.Argv)
 		if err != nil {
-			total.ExitCode, total.Err, total.LogPath = out.ExitCode, out.Err, out.LogPath
+			total.ExitCode, total.Err = out.ExitCode, out.Err
 			total.Seconds = time.Since(start)
 			return total, true, err
 		}
-		total.LogPath = out.LogPath
 	}
 	total.Seconds = time.Since(start)
 	return total, true, nil

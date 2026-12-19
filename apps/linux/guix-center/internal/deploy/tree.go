@@ -91,7 +91,7 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 		snap := tracker.Finish(nil)
 		emit(snap, true)
 		a.write(exec.Line{Stream: "out", Text: "没有需要构建的派生包。"})
-		return Outcome{LogPath: evalOut.LogPath}, nil
+		return Outcome{}, nil
 	}
 	scriptPath, err := writeRunnerScript()
 	if err != nil {
@@ -137,6 +137,11 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 				}
 				a.noteTreeEvent(ev, announced, finished)
 				snap, changed := tracker.Apply(ev)
+				if ev.Event == "build-failed" {
+					if n, ok := snap.Node(ev.DRV); ok {
+						a.noteBuildFailure(n)
+					}
+				}
 				if changed {
 					force := ev.Event != "state" && ev.Event != "download-progress"
 					emit(snap, force)
@@ -148,7 +153,7 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 			}
 		}
 		result, streamErr := a.exec.Stream(ctx, job, consume)
-		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err, LogPath: result.LogPath}
+		outcome := Outcome{ExitCode: result.ExitCode, Err: result.Err}
 		if streamErr != nil && outcome.Err == nil {
 			outcome.Err = streamErr
 		}
@@ -188,9 +193,6 @@ func (a *Adapter) runBuildTree(ctx context.Context, title, dir string, argv []st
 	// 激活。已构建的派生让这一步只做求值与激活；它的输出行打印在树上方。
 	if finishErr == nil && needsActivate && ctx.Err() == nil {
 		actOut, actErr := a.Run(ctx, title, dir, argv)
-		if actOut.LogPath != "" {
-			outcome.LogPath = actOut.LogPath
-		}
 		outcome.ExitCode = actOut.ExitCode
 		if actErr != nil {
 			outcome.Err = actErr
@@ -412,6 +414,53 @@ func writeRunnerScript() (string, error) {
 	return name, nil
 }
 
+// buildLogReportLines 是构建失败后写进作业的日志尾部行数，logLineMax
+// 是其中每行的字符上限：这是报错摘要，全文在日志文件里。
+const (
+	buildLogReportLines = 30
+	logLineMax          = 200
+)
+
+// noteBuildFailure 说 guix 在构建失败时说的后半句：构建日志在哪（前半句
+// 是 noteTreeEvent 的失败行）。随后附上日志尾部的报错，原因不必再开
+// 文件去找。
+func (a *Adapter) noteBuildFailure(n buildtree.NodeView) {
+	if n.LogFile == "" {
+		a.write(exec.Line{Stream: "out", Text: "  构建日志：未找到"})
+		return
+	}
+	a.write(exec.Line{Stream: "out", Text: "  构建日志：" + n.LogFile})
+	for _, line := range buildLogTailLines(n.LogFile) {
+		a.write(exec.Line{Stream: "out", Text: "  │ " + line})
+	}
+}
+
+// buildLogTailLines 是一份 Guix 构建日志末尾的至多 buildLogReportLines
+// 行，每行截到 logLineMax 个字符。
+func buildLogTailLines(path string) []string {
+	tail := strings.TrimRight(buildLogTail(path), "\n")
+	if tail == "" {
+		return nil
+	}
+	lines := strings.Split(tail, "\n")
+	if len(lines) > buildLogReportLines {
+		lines = lines[len(lines)-buildLogReportLines:]
+	}
+	for i, line := range lines {
+		lines[i] = clipRunes(strings.TrimRight(line, "\r"), logLineMax)
+	}
+	return lines
+}
+
+// clipRunes 把一行截到至多 max 个字符，超出时以省略号收尾。
+func clipRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
+}
+
 // failedBuildLogs 汇总失败节点的构建日志尾部。构造期的下载在 Guix
 // daemon / substitute 里发生，原因只写进派生物日志（build-started 给
 // 出的路径），运行器输出里看不到；重试判定必须把这里也读进来。
@@ -433,8 +482,8 @@ func failedBuildLogs(snap *buildtree.Snapshot) string {
 }
 
 // buildLogTail 读一份 Guix 构建日志的末尾（支持 .gz、.bz2 与纯文本）。
-// 解压后的读取量有上限，避免失败后为几十 MB 的普通编译日志整份扫盘；
-// 固定输出派生的下载日志远小于这个上限。
+// 压缩流从头解压，内存里只留末尾：大日志的末尾才是报错所在，读到
+// 一半就当尾部会报出不相关的行。
 func buildLogTail(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -454,6 +503,6 @@ func buildLogTail(path string) string {
 		r = bzip2.NewReader(f)
 	}
 	tail := &tailBuffer{limit: 64 << 10}
-	_, _ = io.Copy(tail, io.LimitReader(r, 16<<20))
+	_, _ = io.Copy(tail, r)
 	return tail.String()
 }

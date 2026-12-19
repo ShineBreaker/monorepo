@@ -12,6 +12,7 @@ package exec
 import (
 	"context"
 	"io"
+	"os"
 	"time"
 )
 
@@ -82,4 +83,12 @@ func (r *Runner) Run(ctx context.Context, job Job) ([]byte, Result, error) {
 // output. A nil consume is Run.
 func (r *Runner) RunTap(ctx context.Context, job Job, consume func(Line)) ([]byte, Result, error) {
 	return r.runTap(ctx, job, consume)
+}
+
+// CreateLog makes a new log file under LogDir and returns it open with
+// its path: a log of the caller's own, made where the jobs' logs are
+// and by the same rule. The application keeps one per job for what it
+// shows of the job. The caller writes and closes the file.
+func (r *Runner) CreateLog() (*os.File, string, error) {
+	return r.createLog()
 }

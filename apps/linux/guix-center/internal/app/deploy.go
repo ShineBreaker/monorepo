@@ -128,7 +128,8 @@ func (a *App) RunStep(step deploy.Step) (string, error) {
 // PipelineJob runs steps in order as one job. It needs privilege when
 // the steps include the system step; the password is then asked at the
 // start of the job. Every step's outcome is recorded on the job, so a
-// caller that waits for it (RunSync) gets the exit code and the log.
+// caller that waits for it (RunSync) gets the exit code and the log of
+// the job.
 func (a *App) PipelineJob(plan deploy.Plan, steps []deploy.Step) JobSpec {
 	privileged := slices.Contains(steps, deploy.System)
 	run := func(ctx context.Context, out io.Writer) error {

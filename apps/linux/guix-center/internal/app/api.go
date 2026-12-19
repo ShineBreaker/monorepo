@@ -121,13 +121,16 @@ type App struct {
 
 // Job is one running or finished command.
 type Job struct {
-	ID         string
-	StartedAt  time.Time
-	Title      string
-	Lines      []string // the last 400 lines
-	State      string   // "running", "done", "failed", "cancelled"
-	Code       int      // as Result.Code gives it; 0 until the job ended well
-	LogPath    string   // the complete log of the unprivileged commands, "" when none wrote one
+	ID        string
+	StartedAt time.Time
+	Title     string
+	Lines     []string // the last 400 lines
+	State     string   // "running", "done", "failed", "cancelled"
+	Code      int      // as Result.Code gives it; 0 until the job ended well
+	// LogPath is the job's whole log: every line the panel showed, of the
+	// privileged commands and plugin actions as of the others. "" when the
+	// log could not be made.
+	LogPath    string
 	Privileged bool
 	Tree       *buildtree.Snapshot // current build tree of a watched build, nil for plain jobs
 }
@@ -139,8 +142,7 @@ type Result struct {
 	Code int
 	// Err is nil on success.
 	Err error
-	// LogPath is the complete log of the job's unprivileged commands,
-	// "" when none wrote one (a privileged command, a plugin action).
+	// LogPath is the job's whole log, "" when it could not be made.
 	LogPath string
 }
 

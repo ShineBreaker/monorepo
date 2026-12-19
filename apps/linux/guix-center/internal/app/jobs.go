@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -22,13 +23,14 @@ import (
 
 // runningJob binds the output stream and cancellation to one command.
 // term 按值共享给全部写入方：作业的输出清洗器只有一个，谁写都接
-// 在同一个行模型上。
+// 在同一个行模型上。log 是作业的完整日志：面板留什么它留什么。
 type runningJob struct {
 	app    *App
 	job    *Job
 	ctx    context.Context
 	cancel context.CancelFunc
 	term   *jobTerm
+	log    *os.File // nil when the log could not be made
 }
 
 // jobTerm 是作业输出的终端行模型：与 exec 的流式清洗同一份
@@ -57,14 +59,25 @@ const jobEventInterval = 100 * time.Millisecond
 
 func (a *App) beginJob(title string, privileged bool) runningJob {
 	ctx, cancel := context.WithCancel(context.Background())
+	j := &Job{StartedAt: time.Now(), Title: title, State: "running", Privileged: privileged}
+	// 作业日志留下面板看到的一切：特权命令、插件动作与各步的结局行都经
+	// 作业的输出流，这里是它们唯一的汇合处。日志建不出来不挡作业（回滚
+	// 这类救火操作不能因为写不了日志而拒绝执行），面板留一行说明。
+	log, logPath, err := a.runner.CreateLog()
+	if err != nil {
+		j.appendLine("! 作业日志未落盘: " + err.Error())
+	} else {
+		j.LogPath = logPath
+		fmt.Fprintf(log, "# %s job %q\n", j.StartedAt.Format(time.RFC3339), title)
+	}
 	a.mu.Lock()
 	id := fmt.Sprintf("job-%d", len(a.jobs)+1)
-	j := &Job{ID: id, StartedAt: time.Now(), Title: title, State: "running", Privileged: privileged}
+	j.ID = id
 	a.jobs = append(a.jobs, j)
 	a.cancels[id] = cancel
 	a.mu.Unlock()
 	a.emit(Event{Kind: JobLines})
-	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, term: &jobTerm{
+	return runningJob{app: a, job: j, ctx: ctx, cancel: cancel, log: log, term: &jobTerm{
 		now:   time.Now,
 		after: func(d time.Duration, fn func()) { time.AfterFunc(d, fn) },
 		emit:  func() { a.emit(Event{Kind: JobLines}) },
@@ -137,6 +150,7 @@ func (j runningJob) Write(p []byte) (int, error) {
 	}
 	for _, line := range commits {
 		j.job.appendLine(line)
+		j.logLine(line)
 	}
 	if open {
 		j.job.appendLine(live)
@@ -161,25 +175,19 @@ func (j runningJob) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// flushTerm 收尾时提交未完成的最后一行：没有尾换行的输出不能留在
-// 「在写」状态，行内容已经在原位，只需要把账本合上。
-func (j runningJob) flushTerm() {
-	j.term.mu.Lock()
-	pending := j.term.pending
-	j.term.pending = false
-	j.term.mu.Unlock()
-	_ = pending // 行已在 Lines 末位，账本合上即可，内容不变
+// logLine 把一行写进作业日志。调用方持 app.mu，日志的行序因此与面板
+// 一致；写失败无处可报，与 exec 的命令日志同。
+func (j runningJob) logLine(line string) {
+	if j.log != nil {
+		j.log.WriteString(line + "\n")
+	}
 }
 
-// note 记录作业里一条命令的结局：退出码保留最后一条失败命令的，日志
-// 路径取最后一条写了日志的。
+// note 记录作业里一条命令的结局：退出码保留最后一条失败命令的。
 func (j runningJob) note(o deploy.Outcome) {
 	j.app.mu.Lock()
 	if o.ExitCode != 0 {
 		j.job.Code = o.ExitCode
-	}
-	if o.LogPath != "" {
-		j.job.LogPath = o.LogPath
 	}
 	j.app.mu.Unlock()
 }
@@ -244,9 +252,14 @@ func (j *Job) appendLine(line string) {
 func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 	defer j.cancel()
 	defer j.closeSessions()
-	defer j.flushTerm()
 	err := fn(j.ctx, j)
 	j.app.mu.Lock()
+	// 作业体已返回，之后再没有输出：在写的尾行到此定型，没有尾换行
+	// 的最后一行也要进日志。
+	if j.term.pending {
+		j.term.pending = false
+		j.logLine(j.job.Lines[len(j.job.Lines)-1])
+	}
 	switch {
 	case err == nil:
 		j.job.State = "done"
@@ -257,8 +270,13 @@ func (j runningJob) run(fn func(context.Context, io.Writer) error) error {
 	}
 	if err != nil {
 		j.job.appendLine("! " + err.Error())
+		j.logLine("! " + err.Error())
 	}
 	delete(j.app.cancels, j.job.ID)
+	if j.log != nil {
+		fmt.Fprintf(j.log, "# %s exit %d %s\n", j.job.State, exitCode(j.job.Code, err), time.Now().Format(time.RFC3339))
+		j.log.Close()
+	}
 	j.app.mu.Unlock()
 	j.app.emit(Event{Kind: JobDone, Err: err, ID: j.job.ID})
 	return err

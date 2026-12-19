@@ -59,6 +59,20 @@
       }
     }
   },
+  "@jobBuildLogAt": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@jobFullLogAt": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "@onlineSearchError": {
     "placeholders": {
       "error": {
@@ -590,10 +604,17 @@
   "issueLocation": "{file}:{line}",
   "issuesTitle": "发现 {count} 个问题",
   "itemDisabled": "已停用",
+  "jobBuildFailed": "构建失败",
+  "jobBuildLogAt": "构建日志：{path}",
+  "jobBuildLogMissing": "构建日志：未找到",
   "jobCancelled": "已取消",
+  "jobCopyFailed": "复制失败",
+  "jobCopyLog": "复制日志路径",
   "jobDone": "完成",
   "jobFailed": "失败",
+  "jobFullLogAt": "完整输出：{path}",
   "jobHide": "收起输出",
+  "jobLogCopied": "已复制日志路径",
   "jobPreparing": "正在准备…",
   "jobRunning": "运行中",
   "jobShow": "展开输出",

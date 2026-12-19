@@ -5,6 +5,7 @@
 package buildtree
 
 import (
+	"path/filepath"
 	"time"
 )
 
@@ -201,6 +202,15 @@ func (t *Tracker) ensureBuild(drv string) *nodeState {
 	return n
 }
 
+// cleanLog 是事件报的构建日志路径：daemon 把它拼成
+// /var/log/guix/drvs/6a//….drv.gz，重复的分隔符去掉；空串原样。
+func cleanLog(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.Clean(path)
+}
+
 // Apply folds one event into the tracker and returns a fresh snapshot
 // when anything visible changed.
 func (t *Tracker) Apply(ev Event) (*Snapshot, bool) {
@@ -211,7 +221,7 @@ func (t *Tracker) Apply(ev Event) (*Snapshot, bool) {
 		n := t.ensureBuild(ev.DRV)
 		n.Status = Building
 		n.System = ev.System
-		n.LogFile = ev.Log
+		n.LogFile = cleanLog(ev.Log)
 		n.Error = ""
 		if n.Percent < 0 {
 			n.Percent = 0
@@ -227,6 +237,11 @@ func (t *Tracker) Apply(ev Event) (*Snapshot, bool) {
 		n := t.ensureBuild(ev.DRV)
 		n.Status = Failed
 		n.Error = "构建失败"
+		// 运行器在失败时也给出日志路径（derivation-log-file）：daemon
+		// 没在 build-started 里报路径的，失败节点由此拿到它。
+		if ev.Log != "" {
+			n.LogFile = cleanLog(ev.Log)
+		}
 		mark()
 	case "build-remote":
 		n := t.ensureBuild(ev.DRV)

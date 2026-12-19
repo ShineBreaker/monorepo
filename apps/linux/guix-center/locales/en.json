@@ -56,6 +56,20 @@
       }
     }
   },
+  "@jobBuildLogAt": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "@jobFullLogAt": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "@onlineSearchError": {
     "placeholders": {
       "error": {
@@ -580,10 +594,17 @@
   "issueLocation": "{file}:{line}",
   "issuesTitle": "{count} issues found",
   "itemDisabled": "disabled",
+  "jobBuildFailed": "Build failed",
+  "jobBuildLogAt": "Build log: {path}",
+  "jobBuildLogMissing": "Build log: not found",
   "jobCancelled": "Cancelled",
+  "jobCopyFailed": "Copy failed",
+  "jobCopyLog": "Copy log path",
   "jobDone": "Done",
   "jobFailed": "Failed",
+  "jobFullLogAt": "Full output: {path}",
   "jobHide": "Hide output",
+  "jobLogCopied": "Log path copied",
   "jobPreparing": "Preparing…",
   "jobRunning": "Running",
   "jobShow": "Show output",

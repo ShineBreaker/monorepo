@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/shinebreaker/guix-center/internal/app"
+	"github.com/shinebreaker/guix-center/internal/buildtree"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -228,13 +229,35 @@ func New(src Source) *Shell {
 	}
 	// GUIX_CENTER_JOB 预置一个页面动作作业（值是标题），面板出现并展开，
 	// 行流是 guix 进度输出的典型形状（\r 覆写已由 exec 层整行），只用于
-	// 截图与测试日志面板。
+	// 截图与测试日志面板。GUIX_CENTER_JOB_LOG 让它以构建失败收场：值是
+	// 失败派生物的 Guix 构建日志，面板顶部的失败横幅点名这一者。
 	if title := os.Getenv("GUIX_CENTER_JOB"); title != "" {
-		sh.job.Set(&JobLine{Title: title, State: "running", Lines: []string{
+		job := &JobLine{Title: title, State: "running", Lines: []string{
 			"Updating channel 'guix' from Git repository at 'https://git.guix.gnu.org/guix.git'...",
 			"Updating channel 'bluebox' from Git repository at 'https://codeberg.org/lapislazuli/bluebox'...",
 			"done",
-		}})
+		}}
+		if buildLog := os.Getenv("GUIX_CENTER_JOB_LOG"); buildLog != "" {
+			const name = "example-package-1.0"
+			job.State, job.Detail = "failed", "! 构建失败: 构建退出码 1"
+			job.LogPath = "/home/user/.cache/guix-center/jobs/20261219-175017.612-5555fbfa.log"
+			job.Tree = &buildtree.Snapshot{
+				Roots: []string{"/gnu/store/" + name + ".drv"},
+				Nodes: map[string]buildtree.NodeView{
+					"/gnu/store/" + name + ".drv": {Name: name, Status: buildtree.Failed, LogFile: buildLog},
+				},
+			}
+			job.Lines = []string{
+				"构建 " + name + "…",
+				"✗ 失败 " + name,
+				"  构建日志：" + buildLog,
+				"  │ In ice-9/boot-9.scm:1685:16: In procedure raise-exception:",
+				"  │ In procedure canonicalize-path: No such file or directory",
+				"! 构建失败: 构建退出码 1",
+			}
+			sh.jobTab.Set("log")
+		}
+		sh.job.Set(job)
 		sh.jobOpen.Set(true)
 	}
 	// GUIX_CENTER_SNIPPET 预开代码片段对话框（值是集合 ID），与上面同族。
@@ -756,6 +779,15 @@ func (s *Shell) visibleJob() *JobLine {
 // pages, each a Dynamic subtree made anew, do not. Errors are kept for
 // the status bar.
 func (s *Shell) OnEvent(e app.Event) {
+	// 最新的作业失败了：面板拉回来，输出收起过也展开，页签切到日志，
+	// 报错与构建日志的路径就在那里。
+	if e.Kind == app.JobDone && e.ID != "" {
+		if jobs := s.src.Jobs(); len(jobs) > 0 && jobs[0].ID == e.ID && jobs[0].State == "failed" {
+			s.jobDismissedID.Set("")
+			s.jobOpen.Set(true)
+			s.jobTab.Set("log")
+		}
+	}
 	// JobDone 的错误已呈现在作业面板，全局横幅不再重复。
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr.Set(e.Err.Error())

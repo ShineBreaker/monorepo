@@ -165,12 +165,21 @@ func (e *env) runJob(a *app.App, spec app.JobSpec) error {
 	}
 	if res.Err != nil {
 		if errors.Is(res.Err, errs.ErrElevationDenied) {
-			return fmt.Errorf("%w: %v", errElevation, res.Err)
+			return withLog(fmt.Errorf("%w: %v", errElevation, res.Err), res.LogPath)
 		}
-		return res.Err
+		return withLog(res.Err, res.LogPath)
 	}
 	if res.Code != 0 {
-		return fmt.Errorf("命令退出码 %d", res.Code)
+		return withLog(fmt.Errorf("命令退出码 %d", res.Code), res.LogPath)
 	}
 	return nil
+}
+
+// withLog 把作业完整日志的路径接在失败后面：dispatch 在错误行之下打印
+// 它，终端的回滚缓冲留不下全部输出时，整份日志在那里。
+func withLog(err error, log string) error {
+	if log == "" {
+		return err
+	}
+	return fmt.Errorf("%w\n完整日志: %s", err, log)
 }

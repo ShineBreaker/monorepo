@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -441,5 +442,61 @@ func TestRunBuildTreeRetriesNetworkFailure(t *testing.T) {
 				t.Fatalf("retry fell back to plain build\nlog:\n%s", buf.String())
 			}
 		})
+	}
+}
+
+// TestRunBuildTreeFailureReportsBuildLog 钉住构建失败时说的两句话：构建
+// 日志的路径（原因只在那份日志里，guix 自己失败时也报它）与日志尾部
+// 的报错行；尾部只取末尾若干行，更早的行留在文件里。
+func TestRunBuildTreeFailureReportsBuildLog(t *testing.T) {
+	dir := t.TempDir()
+	rootDrv := filepath.Join(dir, "root.drv")
+	drv := `Derive([("out",["/gnu/store/` + testHashA + `-root"],"","")],[],[],"x86_64-linux","/bin/sh",[],[])`
+	if err := os.WriteFile(rootDrv, []byte(drv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var text strings.Builder
+	for i := 1; i <= buildLogReportLines; i++ {
+		fmt.Fprintf(&text, "log line %d\n", i)
+	}
+	text.WriteString("In procedure canonicalize-path: No such file or directory\n")
+	logPath := filepath.Join(dir, "root.drv.gz")
+	writeGzipText(t, logPath, text.String())
+	guix := treeRetryGuix(t, dir, rootDrv, logPath, 9)
+	var buf bytes.Buffer
+	adapter := NewRunner(&exec.Runner{}, nil).Output(&buf)
+	if _, err := adapter.RunBuildTree(context.Background(), "构建", dir,
+		[]string{guix, "system", "build", filepath.Join(dir, "config.scm")}); err == nil {
+		t.Fatalf("RunBuildTree succeeded, want the failed build\n%s", buf.String())
+	}
+	got := buf.String()
+	for _, want := range []string{
+		"✗ 失败 root\n",
+		"  构建日志：" + logPath + "\n",
+		"  │ log line 2\n",
+		"  │ In procedure canonicalize-path: No such file or directory\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("job log lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "  │ log line 1\n") {
+		t.Errorf("job log shows lines beyond the last %d:\n%s", buildLogReportLines, got)
+	}
+}
+
+// TestBuildLogTailReadsPastSixteenMegabytes 钉住大日志的尾部是真的尾部：
+// 报错在文件末尾，读到一半就停会报出不相关的行。
+func TestBuildLogTailReadsPastSixteenMegabytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "big.drv.gz")
+	var text strings.Builder
+	for len(text.String()) <= 16<<20 {
+		text.WriteString("filler line that compresses very well\n")
+	}
+	text.WriteString("error: the real failure at the end\n")
+	writeGzipText(t, path, text.String())
+	lines := buildLogTailLines(path)
+	if last := lines[len(lines)-1]; last != "error: the real failure at the end" {
+		t.Fatalf("last reported line = %q, want the failure at the end of the log", last)
 	}
 }

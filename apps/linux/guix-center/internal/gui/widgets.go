@@ -7,6 +7,7 @@ package gui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -788,6 +789,35 @@ func (s *Shell) jobPanel() {
 				s.jobOpen.Set(!s.jobOpen.Peek())
 			})
 		})
+		// 失败必须被看见，也要说清下一步看哪里：构建失败的树点名失败的派生物
+		// 与它们的 Guix 构建日志（原因在那份日志里），其余作业的错误就是最后
+		// 一行；作业自己的完整输出另给一行路径。
+		ui.DynamicOn(func() jobFailureView {
+			_ = s.srcRev.Get()
+			_ = s.job.Get()
+			j := s.currentJob()
+			if j == nil || j.State != "failed" {
+				return jobFailureView{}
+			}
+			return jobFailure(j)
+		}, func(v jobFailureView) {
+			if v.title == "" {
+				return
+			}
+			var onCopy func()
+			if v.clipboard != "" {
+				onCopy = func() {
+					if err := copyText(v.clipboard); err != nil {
+						s.toastError(locales.JobCopyFailed(), err.Error())
+						return
+					}
+					s.toastInfo(locales.JobLogCopied(), "")
+				}
+			}
+			ui.Box().Style(style.Width(style.Fill), style.Padding(space0, pagePadding, gapTight, pagePadding)).Children(func() {
+				inlineBanner("danger", v.title, v.body, locales.JobCopyLog(), onCopy, nil)
+			})
+		})
 		ui.Show(func() bool { return s.jobOpen.Get() }, func() {
 			ui.Box().Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(space0, pagePadding, padInset, pagePadding), expandMotion(),
 				style.Dynamic(func() style.Attr {
@@ -853,13 +883,72 @@ func bytesString(n uint64) string {
 // JobLine is a job as the panel shows it; it mirrors app.Job but keeps
 // the lines for display. ID identifies the line stream for the log
 // view: empty for the fake jobs page actions start, keyed by title.
+// LogPath is the job's whole log; the failed nodes of Tree each carry
+// their own Guix build log.
 type JobLine struct {
-	ID     string
-	Title  string
-	State  string
-	Detail string
-	Lines  []string
-	Tree   *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
+	ID      string
+	Title   string
+	State   string
+	Detail  string
+	Lines   []string
+	Tree    *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
+	LogPath string
+}
+
+// jobFailureView 是失败作业横幅的内容。title 为空即没有横幅：没有失败
+// 的作业。clipboard 是「复制日志路径」放进剪贴板的文本，空则不出该按钮。
+type jobFailureView struct {
+	title, body, clipboard string
+}
+
+// jobFailure 算出失败作业横幅的内容。构建失败的树点名失败的派生物与
+// 它们的 Guix 构建日志，剪贴板收的是那些路径；其余作业的错误就是最后
+// 一行，剪贴板收作业完整日志的路径。
+func jobFailure(j *JobLine) jobFailureView {
+	v := jobFailureView{title: strings.TrimPrefix(j.Detail, "! ")}
+	if v.title == "" {
+		v.title = locales.JobFailed()
+	}
+	var buildLogs []string
+	if failed := failedBuilds(j.Tree); len(failed) > 0 {
+		v.title = locales.JobBuildFailed()
+		for _, n := range failed {
+			v.body += n.Name + "\n"
+			if n.LogFile == "" {
+				v.body += locales.JobBuildLogMissing() + "\n"
+				continue
+			}
+			v.body += locales.JobBuildLogAt(n.LogFile) + "\n"
+			buildLogs = append(buildLogs, n.LogFile)
+		}
+	}
+	if j.LogPath != "" {
+		v.body += locales.JobFullLogAt(j.LogPath) + "\n"
+	}
+	switch {
+	case len(buildLogs) > 0:
+		v.clipboard = strings.Join(buildLogs, "\n")
+	case j.LogPath != "":
+		v.clipboard = j.LogPath
+	}
+	v.body = strings.TrimSuffix(v.body, "\n")
+	return v
+}
+
+// failedBuilds 是构建树里失败的派生物，按名字排序：map 的迭代顺序不稳
+// 定，横幅的内容不能随帧抖动。
+func failedBuilds(tree *buildtree.Snapshot) []buildtree.NodeView {
+	if tree == nil {
+		return nil
+	}
+	var out []buildtree.NodeView
+	for _, n := range tree.Nodes {
+		if n.Status == buildtree.Failed {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b buildtree.NodeView) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // prefRow 是偏好行的实体容器：确定高度、左右内边距与底部分隔线，

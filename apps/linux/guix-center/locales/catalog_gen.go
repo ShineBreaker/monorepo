@@ -2786,6 +2786,42 @@ func (msgs Messages) ItemDisabled() string {
 	return Catalog.Format(msgs.locale, "itemDisabled", nil)
 }
 
+// JobBuildFailed says "构建失败"
+// in the language the app shows.
+func JobBuildFailed() string {
+	return i18n.Say(func(l string) string { return In(l).JobBuildFailed() })
+}
+
+// JobBuildFailed says "构建失败"
+// in the language of msgs.
+func (msgs Messages) JobBuildFailed() string {
+	return Catalog.Format(msgs.locale, "jobBuildFailed", nil)
+}
+
+// JobBuildLogAt says "构建日志：{path}"
+// in the language the app shows.
+func JobBuildLogAt(path string) string {
+	return i18n.Say(func(l string) string { return In(l).JobBuildLogAt(path) })
+}
+
+// JobBuildLogAt says "构建日志：{path}"
+// in the language of msgs.
+func (msgs Messages) JobBuildLogAt(path string) string {
+	return Catalog.Format(msgs.locale, "jobBuildLogAt", map[string]any{"path": path})
+}
+
+// JobBuildLogMissing says "构建日志：未找到"
+// in the language the app shows.
+func JobBuildLogMissing() string {
+	return i18n.Say(func(l string) string { return In(l).JobBuildLogMissing() })
+}
+
+// JobBuildLogMissing says "构建日志：未找到"
+// in the language of msgs.
+func (msgs Messages) JobBuildLogMissing() string {
+	return Catalog.Format(msgs.locale, "jobBuildLogMissing", nil)
+}
+
 // JobCancelled says "已取消"
 // in the language the app shows.
 func JobCancelled() string {
@@ -2796,6 +2832,30 @@ func JobCancelled() string {
 // in the language of msgs.
 func (msgs Messages) JobCancelled() string {
 	return Catalog.Format(msgs.locale, "jobCancelled", nil)
+}
+
+// JobCopyFailed says "复制失败"
+// in the language the app shows.
+func JobCopyFailed() string {
+	return i18n.Say(func(l string) string { return In(l).JobCopyFailed() })
+}
+
+// JobCopyFailed says "复制失败"
+// in the language of msgs.
+func (msgs Messages) JobCopyFailed() string {
+	return Catalog.Format(msgs.locale, "jobCopyFailed", nil)
+}
+
+// JobCopyLog says "复制日志路径"
+// in the language the app shows.
+func JobCopyLog() string {
+	return i18n.Say(func(l string) string { return In(l).JobCopyLog() })
+}
+
+// JobCopyLog says "复制日志路径"
+// in the language of msgs.
+func (msgs Messages) JobCopyLog() string {
+	return Catalog.Format(msgs.locale, "jobCopyLog", nil)
 }
 
 // JobDone says "完成"
@@ -2822,6 +2882,18 @@ func (msgs Messages) JobFailed() string {
 	return Catalog.Format(msgs.locale, "jobFailed", nil)
 }
 
+// JobFullLogAt says "完整输出：{path}"
+// in the language the app shows.
+func JobFullLogAt(path string) string {
+	return i18n.Say(func(l string) string { return In(l).JobFullLogAt(path) })
+}
+
+// JobFullLogAt says "完整输出：{path}"
+// in the language of msgs.
+func (msgs Messages) JobFullLogAt(path string) string {
+	return Catalog.Format(msgs.locale, "jobFullLogAt", map[string]any{"path": path})
+}
+
 // JobHide says "收起输出"
 // in the language the app shows.
 func JobHide() string {
@@ -2832,6 +2904,18 @@ func JobHide() string {
 // in the language of msgs.
 func (msgs Messages) JobHide() string {
 	return Catalog.Format(msgs.locale, "jobHide", nil)
+}
+
+// JobLogCopied says "已复制日志路径"
+// in the language the app shows.
+func JobLogCopied() string {
+	return i18n.Say(func(l string) string { return In(l).JobLogCopied() })
+}
+
+// JobLogCopied says "已复制日志路径"
+// in the language of msgs.
+func (msgs Messages) JobLogCopied() string {
+	return Catalog.Format(msgs.locale, "jobLogCopied", nil)
 }
 
 // JobPreparing says "正在准备…"

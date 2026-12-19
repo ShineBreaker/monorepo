@@ -122,7 +122,6 @@ type Outcome struct {
 	Step     Step
 	ExitCode int
 	Err      error
-	LogPath  string
 	Seconds  time.Duration
 }
 

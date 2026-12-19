@@ -69,7 +69,11 @@
     (('build-succeeded drv . _)
      (emit (string-append "{\"event\":\"build-succeeded\",\"drv\":" (jstr drv) "}")))
     (('build-failed drv . _)
-     (emit (string-append "{\"event\":\"build-failed\",\"drv\":" (jstr drv) "}")))
+     ;; guix 自己在失败时也报这份日志的路径（derivation-log-file），
+     ;; build-started 没带来路径的 daemon 由此兜底。
+     (emit (string-append "{\"event\":\"build-failed\",\"drv\":" (jstr drv)
+                         ",\"log\":" (jstr (or (derivation-log-file drv) ""))
+                         "}")))
     (('build-remote drv host . _)
      (emit (string-append "{\"event\":\"build-remote\",\"drv\":" (jstr drv)
                           ",\"host\":" (jstr host) "}")))
@@ -199,5 +203,11 @@
 (catch #t
        (lambda () (main))
        (lambda (key . args)
-         (format (current-error-port) "构建树运行器失败: ~a ~s~%" key args)
+         ;; store 协议错误只报它的 message，与 guix 命令行一致；构建失败的
+         ;; message 是「build of `/gnu/store/….drv' failed」，其余形态照原样。
+         (match args
+           (((? store-protocol-error? e))
+            (format (current-error-port) "构建树运行器失败: ~a~%"
+                    (store-protocol-error-message e)))
+           (_ (format (current-error-port) "构建树运行器失败: ~a ~s~%" key args)))
          (exit 1)))

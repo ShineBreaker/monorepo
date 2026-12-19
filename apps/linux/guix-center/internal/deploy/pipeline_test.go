@@ -47,7 +47,7 @@ func (f *fakeRunner) record(privileged bool, ctx context.Context, title, dir str
 	if f.hook != nil {
 		return f.hook(c, ctx)
 	}
-	return Outcome{ExitCode: 0, LogPath: "log-" + title}, nil
+	return Outcome{}, nil
 }
 
 func (f *fakeRunner) Run(ctx context.Context, title, dir string, argv []string) (Outcome, error) {
@@ -77,7 +77,7 @@ func brokenGens() deps {
 	}}
 }
 
-func okCheck(context.Context) Outcome { return Outcome{ExitCode: 0, LogPath: "check"} }
+func okCheck(context.Context) Outcome { return Outcome{} }
 
 // collectDone returns a done callback and the outcomes it saw.
 func collectDone() (func(Outcome), *[]Outcome) {
@@ -150,9 +150,6 @@ func TestPipelineRunsEveryStep(t *testing.T) {
 			t.Errorf("step %s: negative duration", out.Step)
 		}
 	}
-	if last := outcomes[len(outcomes)-1]; last.LogPath != "log-后置动作 guix locate" {
-		t.Errorf("system log = %q, want the last command's log", last.LogPath)
-	}
 }
 
 func TestPipelinePrivileges(t *testing.T) {
@@ -183,9 +180,9 @@ func TestPipelineStopsAtFirstFailure(t *testing.T) {
 	plan := pipelinePlan()
 	runner := &fakeRunner{hook: func(c call, _ context.Context) (Outcome, error) {
 		if c.title == "构建" {
-			return Outcome{ExitCode: 1, LogPath: "log-build"}, nil
+			return Outcome{ExitCode: 1}, nil
 		}
-		return Outcome{LogPath: "log-" + c.title}, nil
+		return Outcome{}, nil
 	}}
 	done, seen := collectDone()
 	outcomes, err := pipeline(context.Background(), plan, Steps, runner, okCheck, done, systemGens(22))
@@ -204,8 +201,8 @@ func TestPipelineStopsAtFirstFailure(t *testing.T) {
 	if len(*seen) != 3 {
 		t.Fatalf("done called %d times, want 3", len(*seen))
 	}
-	if last := outcomes[len(outcomes)-1]; last.ExitCode != 1 || last.LogPath != "log-build" {
-		t.Fatalf("build outcome = %+v, want exit code 1 and its log", last)
+	if last := outcomes[len(outcomes)-1]; last.ExitCode != 1 {
+		t.Fatalf("build outcome = %+v, want exit code 1", last)
 	}
 }
 
@@ -286,7 +283,7 @@ func TestPipelinePostFailure(t *testing.T) {
 		if c.argv[1] == "locate" {
 			return Outcome{ExitCode: 3}, nil
 		}
-		return Outcome{LogPath: "log-" + c.title}, nil
+		return Outcome{}, nil
 	}}
 	outcomes, err := pipeline(context.Background(), plan, Steps, runner, okCheck, nil, systemGens(22))
 	if err == nil || !strings.Contains(err.Error(), "退出码 3") {
@@ -424,7 +421,7 @@ func TestPipelineRunnerErrorOnly(t *testing.T) {
 	// A runner that reports the failure only as its returned error.
 	runner := &fakeRunner{hook: func(c call, _ context.Context) (Outcome, error) {
 		if c.title == "构建" {
-			return Outcome{LogPath: "log-build"}, errors.New("找不到 guix")
+			return Outcome{}, errors.New("找不到 guix")
 		}
 		return Outcome{}, nil
 	}}

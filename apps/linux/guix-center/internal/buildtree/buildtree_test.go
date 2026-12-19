@@ -367,3 +367,31 @@ func TestTrackerRestartResetsUnfinishedNodes(t *testing.T) {
 		t.Fatalf("retry download state = %+v, want 30%%", n)
 	}
 }
+
+// TestTrackerFailedNodeKeepsBuildLog 钉住失败节点的日志路径：daemon 在
+// build-started 里报的路径去掉重复分隔符后留着，没报就是空而不是 ".";
+// 运行器在 build-failed 里又报了路径时以它为准。
+func TestTrackerFailedNodeKeepsBuildLog(t *testing.T) {
+	cases := []struct {
+		name, startLog, failLog, want string
+	}{
+		{"daemon 报的路径去掉重复分隔符", "/var/log/guix/drvs/6a//x.drv.gz", "", "/var/log/guix/drvs/6a/x.drv.gz"},
+		{"daemon 没报路径", "", "", ""},
+		{"失败事件补上路径", "", "/var/log/guix/drvs/6a/x.drv.gz", "/var/log/guix/drvs/6a/x.drv.gz"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := NewTracker(nil)
+			drv := drvPath("pkg")
+			tr.Apply(Event{Event: "build-started", DRV: drv, Log: tc.startLog})
+			snap, changed := tr.Apply(Event{Event: "build-failed", DRV: drv, Log: tc.failLog})
+			if !changed {
+				t.Fatal("build-failed should change the snapshot")
+			}
+			n, _ := snap.Node(drv)
+			if n.Status != Failed || n.LogFile != tc.want {
+				t.Fatalf("failed node = %+v, want status %s and log %q", n, Failed, tc.want)
+			}
+		})
+	}
+}

@@ -7,7 +7,9 @@ package gui
 import (
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -225,6 +227,12 @@ func (s *Shell) setupToastViewport() {
 			})
 		})
 	})
+}
+
+// copyText 把文本放进剪贴板。是变量为了让测试替换：没有 App.Run 时
+// MyGo 的剪贴板会 panic。
+var copyText = func(text string) error {
+	return mygo.Clipboard.Write(transfer.TextData(text))
 }
 
 // toastInfo 弹出轻量操作反馈提示，无窗口上下文（如纯逻辑单元测试）时静默跳过。
