@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -13,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GLOBAL_PATHS = (
     ".github/actions/",
+    ".github/scripts/",
     ".github/workflows/",
     "justfile",
     "tooling/",
@@ -23,9 +25,11 @@ def changed_paths(base: str, head: str) -> list[str]:
     result = subprocess.run(
         ["git", "diff", "--name-only", "--diff-filter=ACDMRTUXB", base, head],
         cwd=ROOT,
+        env=os.environ.copy(),
         check=True,
         capture_output=True,
         text=True,
+        timeout=30,
     )
     return [path for path in result.stdout.splitlines() if path]
 
@@ -92,6 +96,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (OSError, subprocess.CalledProcessError, KeyError) as error:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, KeyError) as error:
         print(f"changed-projects: {error}", file=sys.stderr)
         raise SystemExit(1) from error

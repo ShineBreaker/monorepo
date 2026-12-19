@@ -51,6 +51,7 @@ def check_project_taskfiles() -> list[str]:
         result = subprocess.run(
             ["just", "--justfile", str(taskfile), "--list", "--unsorted"],
             cwd=taskfile.parent,
+            env=os.environ.copy(),
             check=False,
             capture_output=True,
             text=True,

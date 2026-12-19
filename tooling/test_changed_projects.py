@@ -44,8 +44,10 @@ ci_profile = "rust-audio"
         self.assertEqual(rows[0]["profile"], "rust-audio")
 
     def test_shared_ci_configuration_runs_all_registered_projects(self) -> None:
-        rows = changed_projects.matrix_rows(["tooling/project-matrix.toml"], "")
-        self.assertEqual([row["name"] for row in rows], ["alpha", "beta"])
+        for path in ("tooling/project-matrix.toml", ".github/scripts/release.sh"):
+            with self.subTest(path=path):
+                rows = changed_projects.matrix_rows([path], "")
+                self.assertEqual([row["name"] for row in rows], ["alpha", "beta"])
 
     def test_reusable_caller_can_select_one_registered_project(self) -> None:
         rows = changed_projects.matrix_rows([], "alpha")
