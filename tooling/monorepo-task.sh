@@ -43,11 +43,7 @@ if [[ -z $project_path || ! -d "$root/$project_path" ]]; then
 fi
 if [[ -z $project_taskfile || ! -f "$root/$project_taskfile" ]]; then
   echo "项目没有登记有效的 Justfile：$project" >&2
-  exit 2
-fi
-if [[ $task != just && -z $task ]]; then
-  echo "用法：monorepo-task.sh <项目> <配方> [参数…]" >&2
-  exit 2
+    exit 2
 fi
 cd "$root/$(dirname "$project_taskfile")"
 if [[ $task == just ]]; then
