@@ -103,18 +103,8 @@ jobs:
       - uses: ./.github/actions/setup-just
       - name: Validate root contracts, links and release helper behavior
         run: just check
-      - name: Validate workflow YAML and repository hash format
-        run: |
-          ruby -ryaml -e '
-            ARGV.each do |path|
-              document = YAML.safe_load_file(path, aliases: true)
-              unless document.dig("env", "GIT_DEFAULT_HASH") == "sha256"
-                abort("#{path}: top-level GIT_DEFAULT_HASH must be sha256")
-              end
-            end
-            puts "workflow YAML and SHA-256 environment checks passed"
-          ' .github/workflows/*.yml
-          ruby -e 'require "yaml"; YAML.parse_file(".github/actions/setup-just/action.yml")'
+      - name: Validate workflow YAML, hash format and project working directories
+        run: just workflow-check
 
   project-ci:
     needs: changes

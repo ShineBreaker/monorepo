@@ -53,6 +53,11 @@ docs-check:
 release-check:
     bash .github/scripts/test-publish-release.sh
 
+# 校验 workflow YAML、哈希格式与项目工作目录；需要 PATH 上有 ruby。
+workflow-check:
+    ruby .github/scripts/check-workflows.rb
+    bash .github/scripts/test-check-workflows.sh
+
 # 运行快速根级门禁；传项目名时执行该项目的标准 check 任务。
 check project="":
     if [ -z "{{ project }}" ]; then just docs-check && just release-check; else tooling/monorepo-task.sh {{ project }} just check; fi
