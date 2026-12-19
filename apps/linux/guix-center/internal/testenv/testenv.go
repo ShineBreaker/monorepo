@@ -16,6 +16,7 @@
 package testenv
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -405,4 +406,21 @@ func writeFileEnvless(path, text string) {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		panic(err)
 	}
+}
+
+// Main runs a test package with its cache directory kept apart: job logs
+// and command logs land under XDG_CACHE_HOME, so a package whose tests
+// start jobs calls this from its TestMain, or every go test writes files
+// into the user's ~/.cache. A test may still point one cache elsewhere
+// with t.Setenv.
+func Main(m *testing.M) {
+	dir, err := os.MkdirTemp("", "guix-center-test-cache-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Setenv("XDG_CACHE_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
