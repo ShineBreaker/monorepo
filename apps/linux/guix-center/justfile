@@ -1,25 +1,60 @@
 # Guix Center 开发入口。`just` 列出全部配方。
 
+default:
+    @just --list
+
+# 根级跨项目任务契约。
+setup:
+    go mod download
+
+build:
+    go build ./...
+
+run *ARGS:
+    just dev {{ ARGS }}
+
+test:
+    CGO_ENABLED=0 go test ./... -count=1
+
+lint:
+    go vet ./... && go tool mygo vet .
+
+fmt:
+    gofmt -w .
+
+fmt-check:
+    test -z "$(gofmt -l .)"
+
+ci:
+    go build ./...
+    go vet ./...
+    CGO_ENABLED=0 go test ./... -count=1
+    go tool mygo vet .
+    go tool mygo generate
+    git diff --exit-code -- locales
+    test -z "$(gofmt -l .)"
+    CGO_ENABLED=1 go test -race ./... -count=1
+
 # 打开调试版本体：真实仓库、调试开关全开、窗口标题带 [dev]。
 # 助手必须与主程序同目录（提权链按 os.Executable 的目录解析），
 # 两个二进制一起构建，缺一不可。
-dev:
+dev *ARGS:
     go build -o /tmp/guix-center-dev . && \
     go build -o /tmp/guix-center-helper ./cmd/guix-center-helper && \
-    GUIX_CENTER_DEBUG=1 GUIX_CENTER_FAKE= /tmp/guix-center-dev
+    GUIX_CENTER_DEBUG=1 GUIX_CENTER_FAKE= /tmp/guix-center-dev {{ ARGS }}
 
 # 离屏渲染一个页面成 PNG（不碰屏幕）。例：just shot /settings dark
 shot page="/settings" theme="light" out="/tmp/gcshot.png":
     go build -o /tmp/gcshot ./cmd/gcshot && \
-    /tmp/gcshot -repo ~/Projects/dotfiles/guix/Guix-configs -page {{page}} \
-        {{ if theme == "dark" { "-dark" } else { "" } }} -out {{out}} && \
-    echo {{out}}
+    /tmp/gcshot -repo ~/Projects/dotfiles/guix/Guix-configs -page {{ page }} \
+        {{ if theme == "dark" { "-dark" } else { "" } }} -out {{ out }} && \
+    echo {{ out }}
 
 # 展开指定服务的快照。例：just shot-expand "/config/network" "lib/system/networking.scm#%system-networking-services#2"
 shot-expand page key out="/tmp/gcshot-expand.png":
     go build -o /tmp/gcshot ./cmd/gcshot && \
-    /tmp/gcshot -repo ~/Projects/dotfiles/guix/Guix-configs -page {{page}} -expand '{{key}}' -out {{out}} && \
-    echo {{out}}
+    /tmp/gcshot -repo ~/Projects/dotfiles/guix/Guix-configs -page {{ page }} -expand '{{ key }}' -out {{ out }} && \
+    echo {{ out }}
 
 # 全量验证：构建、vet、测试、格式
 check:

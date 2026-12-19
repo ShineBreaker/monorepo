@@ -1,0 +1,32 @@
+# Dakala Android 开发与验证入口。
+
+default:
+    @just --list
+
+setup:
+    ./gradlew help
+
+build:
+    ./gradlew assembleDebug --no-configuration-cache
+
+run:
+    ./gradlew installDebug --no-configuration-cache
+    adb shell monkey -p com.dakala.app 1
+
+dev:
+    just run
+
+test:
+    ./gradlew test --no-configuration-cache
+
+lint:
+    ./gradlew ktlintCheck --no-configuration-cache
+
+fmt:
+    ./gradlew ktlintFormat --no-configuration-cache
+
+check:
+    ./gradlew ktlintCheck test --no-configuration-cache
+
+ci:
+    ./gradlew ktlintCheck test assembleDebug --no-configuration-cache

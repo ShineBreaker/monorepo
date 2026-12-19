@@ -1,0 +1,25 @@
+# CrossInbox 是 Android 分享目标；run 用安全的纯文本分享 intent 打开入口。
+
+default:
+    @just --list
+
+setup:
+    ./gradlew help
+
+build:
+    ./gradlew assembleDebug
+
+run text="CrossInbox local test":
+    adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "{{ text }}" -n com.brokenshine.crossinbox/.MainActivity
+
+dev:
+    just run
+
+test:
+    ./gradlew testDebugUnitTest
+
+check:
+    ./gradlew testDebugUnitTest
+
+ci:
+    ./gradlew testDebugUnitTest assembleDebug

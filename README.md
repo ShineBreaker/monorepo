@@ -18,13 +18,18 @@
 
     just --list       # 查看统一任务契约
     just projects     # 查看项目矩阵
-    just project-task lzsync gates # 通过根入口调用已登记的项目配方
+    just build lzsync # 编译指定项目
+    just run lzsync   # 启动指定项目
+    just test lzsync  # 运行指定项目测试
+    just ci lzsync    # 运行指定项目完整门禁
+    just project-task lzsync gates # 调用项目专有配方
     just check        # 文档、路径与共享元数据检查
-    just <project>-ci # 运行单个项目门禁
     just all-ci       # 按序运行全项目门禁
 
-`just project-task <项目> <配方> [参数…]` 通过矩阵登记的局部 Justfile 调用项目配方；其他项目的根级门禁统一使用 `just <项目>-ci`。运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
+十个项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。
+
+`just project-task <项目> <配方> [参数…]` 用于访问项目专有配方。项目门禁既可用统一 `just ci <项目>`，也保留易读别名 `just <项目>-ci`。运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
 
 ## 交付与发布
 
-项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。CI workflow 位于 .github/workflows/，发布 workflow 保留项目特化的打包与凭据处理。
+项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。CI 与发版编排由根 workflow 路由；平台构建、包格式、密钥和注册表发布由项目任务/发布适配步骤保留。

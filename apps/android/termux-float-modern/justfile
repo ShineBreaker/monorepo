@@ -1,0 +1,26 @@
+# Termux:Float 的本地 Android 构建入口；启动需要已连接的 Android 设备。
+
+default:
+    @just --list
+
+setup:
+    ./gradlew help
+
+build:
+    ./gradlew assembleDebug
+
+run:
+    ./gradlew installDebug
+    adb shell monkey -p com.termux.window 1
+
+dev:
+    just run
+
+test:
+    ./gradlew test
+
+check:
+    ./gradlew test
+
+ci:
+    ./gradlew test assembleDebug

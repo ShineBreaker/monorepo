@@ -1,0 +1,51 @@
+# nosd 应用级任务入口。nosdshell 的专属命令仍由 packages/nosdshell/justfile 实现。
+
+default:
+    @just --list
+
+build:
+    cd packages/nosdshell && just build
+
+run:
+    cd packages/nosdshell && just run
+
+dev:
+    just run
+
+test:
+    just tools-ci
+
+lint:
+    just qml-ci
+
+fmt +FILES:
+    cd packages/nosdshell && just fmt {{ FILES }}
+
+check:
+    python3 tools/check-tokens.py .
+    python3 tools/gen-themes.py --check
+
+ci:
+    just qml-ci
+    just scripts-ci
+    just tools-ci
+    just docs-sync-ci
+
+qml-ci:
+    python3 tools/check-tokens.py .
+    cd packages/nosdshell && just lint-all
+
+scripts-ci:
+    cd packages/nosdshell && find Scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
+    cd packages/nosdshell && find Scripts -name '*.py' -print0 | xargs -0 -n1 python3 -m py_compile
+    cd packages/nosdshell && python3 Scripts/dev/check-settings-keys.py
+    cd packages/nosdshell && python3 Scripts/dev/check-translations.py
+
+tools-ci:
+    find tools -name '*.py' -print0 | xargs -0 -n1 python3 -m py_compile
+    PYTHONDONTWRITEBYTECODE=1 python3 packages/nosdshell/Scripts/test/test-vendor-doc-images.py
+    python3 tools/release/build.py --list
+    python3 tools/release/test_release_script.py
+
+docs-sync-ci:
+    source_repo=/tmp/noctalia-docs; source_url=https://github.com/noctalia-dev/noctalia-docs.git; source_commit=ed33c13421ff6b852606d1f755c251dc390031a3; git init --object-format=sha1 "$source_repo"; if git -C "$source_repo" remote get-url origin >/dev/null 2>&1; then git -C "$source_repo" remote set-url origin "$source_url"; else git -C "$source_repo" remote add origin "$source_url"; fi; timeout 120 git -C "$source_repo" fetch --depth 1 origin "$source_commit"; git -C "$source_repo" checkout --detach FETCH_HEAD; python3 packages/nosdshell/Scripts/docs/vendor-legacy-docs.py "$source_repo"; git -C "$(git rev-parse --show-toplevel)" diff --exit-code -- apps/linux/nosd/packages/nosdshell/docs/legacy

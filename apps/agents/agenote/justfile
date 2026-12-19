@@ -1,0 +1,57 @@
+# Agenote 本地任务入口。CLI 的实现与发布逻辑仍由 packages/agenote 和 tools/ 管理。
+set shell := ["bash", "-eu", "-c"]
+
+default:
+    @just --list
+
+setup:
+    cd packages/agenote && uv sync --locked --extra test
+
+build:
+    cd packages/agenote && uv build
+
+run *ARGS:
+    cd packages/agenote && uv run agenote {{ ARGS }}
+
+dev *ARGS:
+    just run {{ ARGS }}
+
+test:
+    just cli-ci
+
+check:
+    just spec-ci
+
+ci:
+    just cli-ci
+    just spec-ci
+    just adapters-ci
+    just elisp-ci
+    just injectors-ci
+    just packages-ci
+
+cli-ci:
+    cd packages/agenote && uv sync --locked --extra test
+    cd packages/agenote && uv run pytest -q
+
+spec-ci:
+    python3 tools/codegen/generate.py --check
+    python3 tools/codegen/check.py
+    python3 tools/codegen/generate.py
+    git -C "$(git rev-parse --show-toplevel)" diff --exit-code -- apps/agents/agenote
+
+adapters-ci:
+    for file in packages/agenote-hooks/hooks/*.mjs; do node --check "$file"; done
+    for file in packages/dsh-agenote/*.js; do temp_file="/tmp/dsh-$(basename "${file%.js}").mjs"; cp "$file" "$temp_file"; node --check "$temp_file"; done
+    python3 -m py_compile packages/agenote-hermes/__init__.py
+    for file in packages/agenote/injectors/lib.sh packages/agenote/injectors/claude/*.sh packages/agenote/injectors/codex/*.sh; do bash -n "$file"; done
+
+elisp-ci:
+    cd packages/agenote-el && emacs -Q --batch -L . -l package -f batch-byte-compile *.el
+
+injectors-ci:
+    cd packages/agenote && uv sync --locked
+    cd packages/agenote && bash injectors/selftest.sh
+
+packages-ci:
+    components=$(python3 tools/release/build.py --list | awk '{print $1}'); while IFS= read -r component; do [ -n "$component" ] || continue; python3 tools/release/build.py --component "$component"; done <<< "$components"

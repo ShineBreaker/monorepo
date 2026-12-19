@@ -42,8 +42,8 @@ just release   # release 构建（lto + strip）
 just check     # cargo check（快速类型检查）
 just test      # 全部测试
 just clippy    # clippy -D warnings（里程碑验收硬门禁）
-just fmt       # fmt --check
-just fmt-fix   # 自动格式化
+just fmt-check # fmt --check
+just fmt       # 自动格式化
 just gate      # build + clippy + test（全量质量门禁，提交前必跑）
 ```
 

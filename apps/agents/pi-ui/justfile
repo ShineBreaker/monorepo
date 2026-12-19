@@ -1,0 +1,26 @@
+# pi-ui 是由 Pi 直接加载的 TypeScript 扩展，没有独立打包产物。
+
+default:
+    @just --list
+
+setup:
+    bun install --frozen-lockfile
+
+build:
+    bun run typecheck
+
+run *ARGS:
+    pi --extension . --approve {{ ARGS }}
+
+dev *ARGS:
+    just run {{ ARGS }}
+
+test:
+    bun test
+
+check:
+    bun run typecheck
+
+ci:
+    bun run typecheck
+    bun test

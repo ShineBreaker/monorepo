@@ -3,6 +3,7 @@
 [[project]]
 name = "agenote"
 path = "apps/agents/agenote"
+taskfile = "apps/agents/agenote/justfile"
 kind = "python"
 ci_recipe = "agenote-ci"
 
@@ -16,24 +17,28 @@ ci_recipe = "dsh-glance-ci"
 [[project]]
 name = "pi-ui"
 path = "apps/agents/pi-ui"
+taskfile = "apps/agents/pi-ui/justfile"
 kind = "typescript"
 ci_recipe = "pi-ui-ci"
 
 [[project]]
 name = "crossinbox"
 path = "apps/android/crossinbox"
+taskfile = "apps/android/crossinbox/justfile"
 kind = "android"
 ci_recipe = "crossinbox-ci"
 
 [[project]]
 name = "dakala"
 path = "apps/android/dakala"
+taskfile = "apps/android/dakala/justfile"
 kind = "android"
 ci_recipe = "dakala-ci"
 
 [[project]]
 name = "termux-float-modern"
 path = "apps/android/termux-float-modern"
+taskfile = "apps/android/termux-float-modern/justfile"
 kind = "android"
 ci_recipe = "termux-float-modern-ci"
 
@@ -61,6 +66,6 @@ ci_recipe = "guix-center-ci"
 [[project]]
 name = "nosd"
 path = "apps/linux/nosd"
-taskfile = "apps/linux/nosd/packages/nosdshell/justfile"
+taskfile = "apps/linux/nosd/justfile"
 kind = "qml"
 ci_recipe = "nosd-ci"

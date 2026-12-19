@@ -18,6 +18,7 @@
 ## 全局硬约束
 
 - 分支使用各应用的独立版本与 tag 规则。禁止在本地执行 git push、发布制品或创建远端 Release。
+- 十个项目的局部 Justfile 必须实现 `build`、`run`、`test`、`ci`；新增项目由 `just check` 校验。统一入口为 `just build/run/test/ci <项目>`。
 - 仓库使用 SHA-256 Git 对象格式。脚本不得按 40 位提交哈希解析。
 - 根 .gitattributes 是唯一 LFS 规则来源。构建输入保持普通 Git 文件。
 - 共享层只能被应用依赖，禁止反向依赖和循环依赖。跨应用事实只维护一份。
@@ -28,8 +29,11 @@
 
     just --list
     just projects
-just project-task lzsync gates  # 根级委派至项目自己的 justfile
-    just check
-just all-ci  # 全项目门禁，耗时较长时按需运行
+    just build lzsync
+    just run lzsync
+    just ci lzsync
+    just project-task lzsync gates  # 项目专有配方
+    just check       # 根级文档与矩阵门禁
+    just all-ci      # 全项目门禁，耗时较长时按需运行
 
-项目局部 Just 配方经 just project-task <project> <recipe> [args] 委派；完整门禁使用 just <project>-ci。项目自己的 justfile 仍是实现细节的权威入口。
+项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。完整门禁也可用 `just <project>-ci`。项目自己的 Justfile 是实现细节的唯一权威入口。

@@ -14,6 +14,13 @@ SPEC.loader.exec_module(check_docs)
 
 
 class MarkdownAnchorTests(unittest.TestCase):
+    def test_task_list_parser_accepts_recipes_with_parameters(self) -> None:
+        output = "Available recipes:\n    build\n    run *ARGS\n    fmt-check project # check formatting\n"
+        self.assertEqual(
+            check_docs.recipe_names_from_just_list(output),
+            {"build", "run", "fmt-check"},
+        )
+
     def test_github_heading_slugs_and_duplicate_suffixes(self) -> None:
         text = """
 ## 配置项（KB_ROOT）

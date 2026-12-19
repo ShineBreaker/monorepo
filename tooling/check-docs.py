@@ -36,6 +36,35 @@ def matrix_values(field: str) -> list[str]:
     return re.findall(rf'^{field} = "([^"]+)"$', MATRIX.read_text(), re.MULTILINE)
 
 
+def recipe_names_from_just_list(output: str) -> set[str]:
+    return set(re.findall(r"^\s{4}([a-z][a-z0-9-]*)(?:\s|$)", output, re.MULTILINE))
+
+
+def check_project_taskfiles() -> list[str]:
+    errors: list[str] = []
+    taskfiles = matrix_values("taskfile")
+    required = {"build", "run", "test", "ci"}
+    for relative_path in taskfiles:
+        taskfile = ROOT / relative_path
+        if not taskfile.is_file():
+            continue
+        result = subprocess.run(
+            ["just", "--justfile", str(taskfile), "--list", "--unsorted"],
+            cwd=taskfile.parent,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode:
+            errors.append(f"Justfile 无法解析：{relative_path}: {result.stderr.strip()}")
+            continue
+        missing = required - recipe_names_from_just_list(result.stdout)
+        if missing:
+            errors.append(f"Justfile 缺少统一任务 {relative_path}: {', '.join(sorted(missing))}")
+    return errors
+
+
 def markdown_files() -> list[Path]:
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -164,12 +193,13 @@ def main() -> int:
             for path in (ROOT / name for name in taskfiles)
             if not path.is_file()
         )
+        errors.extend(check_project_taskfiles())
     errors.extend(check_links())
     if errors:
         print("文档/矩阵校验失败：", file=sys.stderr)
         print("\n".join(f"- {error}" for error in errors), file=sys.stderr)
         return 1
-    print(f"文档链接与 {len(matrix_paths())} 个项目路径校验通过")
+    print(f"文档链接、{len(matrix_paths())} 个项目路径与 Just 任务契约校验通过")
     return 0
 
 
