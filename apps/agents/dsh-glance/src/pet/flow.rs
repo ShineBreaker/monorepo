@@ -290,17 +290,53 @@ pub fn motion_pools<'a>(
     }
 }
 
-/// 动画流控制器：随机链本身无状态，只记录工作状态消费进度（tick 与上一档位）。
-#[derive(Clone, Debug, Default)]
+/// idle 稳态下每隔多少段播完插播一次随机链（默认 6，约每分钟一次）。
+pub const DEFAULT_IDLE_INTERLUDE_COOLDOWN: u32 = 6;
+
+/// 动画流控制器：随机链本身无状态，只记录工作状态消费进度（tick 与上一档位）
+/// 与 idle 稳态已连续播放的段数。
+#[derive(Clone, Debug)]
 pub struct AnimationFlow {
     prev_work_tick: Option<u64>,
     prev_work_state: Option<WorkState>,
+    idle_streak: u32,
+    cooldown: u32,
+}
+
+impl Default for AnimationFlow {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AnimationFlow {
-    /// 新建动画流控制器。
+    /// 新建动画流控制器，插播冷却取默认值。
     pub fn new() -> Self {
-        Self::default()
+        Self::new_with_cooldown(DEFAULT_IDLE_INTERLUDE_COOLDOWN)
+    }
+
+    /// 以指定插播冷却新建（`0` 等价于每段都掷随机链，供测试使用）。
+    pub fn new_with_cooldown(cooldown: u32) -> Self {
+        Self {
+            prev_work_tick: None,
+            prev_work_state: None,
+            idle_streak: 0,
+            cooldown,
+        }
+    }
+
+    /// 冷却未到：继续在 idle 池内换源（排除当前），保持 once=true + bump_seq。
+    /// idle 必须 Once：Loop 的 EOS 返回 Seek 不置 ended，会永久停在单段 idle。
+    fn resume_idle_steady(&mut self, port: &mut dyn FlowPort, rng: &mut dyn FnMut() -> f64) {
+        let Some(name) =
+            pick(&port.anims().idle, Some(port.current_anim()), rng).map(str::to_owned)
+        else {
+            // 空 idle 池无可续播目标：不 bump_seq，避免空转推进序号。
+            return;
+        };
+        port.set_anim(&name);
+        port.set_once(true);
+        port.bump_seq();
     }
 
     /// 消费工作状态快照：档位变化换动画并点亮气泡，同档更新文本，回空闲收起并
@@ -469,6 +505,8 @@ impl AnimationFlow {
                 if self.resume_work_status_anim(port, rng) {
                     return;
                 }
+                // 互动/事件结束后回到 idle 稳态：重置冷却计数，避免跨交互残留导致过早插播。
+                self.idle_streak = 0;
                 let next =
                     pick(&port.anims().idle, Some(port.current_anim()), rng).map(str::to_owned);
                 if let Some(name) = next {
@@ -482,7 +520,17 @@ impl AnimationFlow {
                 port.set_facing(next);
                 self.pick_next(port, rng);
             }
-            EndedCue::Random => self.pick_next(port, rng),
+            EndedCue::Random => {
+                // idle 播完默认续播 idle 稳态；只有冷却走满才掷随机链插播动作/转头/走位。
+                // idle 必须 Once（见 resume_idle_steady），EOS 是唯一的换源驱动。
+                if self.idle_streak >= self.cooldown {
+                    self.idle_streak = 0;
+                    self.pick_next(port, rng);
+                } else {
+                    self.idle_streak += 1;
+                    self.resume_idle_steady(port, rng);
+                }
+            }
         }
     }
 
@@ -1354,6 +1402,147 @@ mod tests {
         port.trail.clear();
         apply_ended(&flow, None, &mut port, &mut rng);
         assert!(port.trail.is_empty());
+    }
+
+    /// 连续喂 `Random` cue，返回每段的动画名并断言 `once`（固定 RNG 使结果可判定）。
+    /// 全程保留同一个 `AnimationFlow` 的可变实例，让 `idle_streak` 在段间累积。
+    fn feed_random_cues(
+        flow: &mut AnimationFlow,
+        port: &mut FakePort,
+        rolls: &[f64],
+    ) -> Vec<String> {
+        let sleep = Rc::clone(&port.sleep);
+        let mut names = Vec::new();
+        for &roll in rolls {
+            port.trail.clear();
+            let values = [roll, 0.0, 0.0];
+            let mut rng = rng_values(&values);
+            flow.apply_ended_cue(Some(EndedCue::Random), &sleep, port, &mut rng);
+            assert!(port.once, "每段 idle 续播都必须 Once");
+            names.push(port.anim.clone());
+        }
+        names
+    }
+
+    #[test]
+    fn random_cue_stays_in_idle_pool_until_cooldown_then_interludes() {
+        // cooldown=3：前 3 段只在 idle 池换源（排除当前），第 4 段才掷随机链插播。
+        let mut flow = AnimationFlow::new_with_cooldown(3);
+        let mut port = FakePort::new(animations());
+        port.anim = "idle2".to_owned(); // 当前 idle2，稳态应换到 idle1
+        port.trail.clear();
+        let names = feed_random_cues(&mut flow, &mut port, &[0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            names,
+            vec!["idle1", "idle2", "idle1", "wave1", "idle1", "idle2", "idle1"],
+            "前 3 段在 idle 池交替，第 4 段掷到动作，随后回 idle 稳态（排除当前 wave1）"
+        );
+        // 7 段里插播 1 次，其余 6 次都是 idle 稳态续播；seq 每段递增一次。
+        assert_eq!(port.seq, 7);
+    }
+
+    #[test]
+    fn new_uses_six_segment_idle_interlude_cooldown() {
+        // 默认构造（生产路径）：冷却为 6，前 6 段稳态、第 7 段才插播，绝非每段插播。
+        let mut flow = AnimationFlow::new();
+        let mut port = FakePort::new(animations());
+        port.anim = "idle2".to_owned();
+        port.trail.clear();
+        let names = feed_random_cues(&mut flow, &mut port, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            names,
+            vec!["idle1", "idle2", "idle1", "idle2", "idle1", "idle2"],
+            "默认冷却下前 6 段都留在 idle 池"
+        );
+        let names = feed_random_cues(&mut flow, &mut port, &[0.5]);
+        assert_eq!(names, vec!["wave1"], "第 7 段才掷随机链插播动作");
+    }
+
+    #[test]
+    fn zero_cooldown_keeps_legacy_every_segment_random_behavior() {
+        // 兼容：冷却为 0 时每段都走随机链（旧行为），供需要原语义的场景显式启用。
+        let mut flow = AnimationFlow::new_with_cooldown(0);
+        let mut port = FakePort::new(animations());
+        port.anim = "idle2".to_owned();
+        port.trail.clear();
+        let names = feed_random_cues(&mut flow, &mut port, &[0.5, 0.5, 0.5]);
+        assert_eq!(names, vec!["wave1", "wave1", "wave1"]);
+    }
+
+    #[test]
+    fn event_and_work_cues_do_not_advance_idle_streak() {
+        // 事件/工作/转头 cue 仍走原分支，且不推进 idle 冷却计数。
+        let mut flow = AnimationFlow::new_with_cooldown(3);
+        let mut port = FakePort::new(animations());
+        port.anim = "idle2".to_owned();
+        port.work_status = Some(WorkStatusSnapshot {
+            state: Some(WorkState::Working),
+            ..Default::default()
+        });
+        let sleep = Rc::clone(&port.sleep);
+        let first = [0.0];
+        let mut rng = rng_values(&first);
+        // 两段 idle 稳态后 streak=2
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        // 工作事件 cue：轮换到 ws-b，不影响 streak
+        port.anim = "ws-a".to_owned();
+        port.trail.clear();
+        flow.apply_ended_cue(
+            Some(EndedCue::WorkRotate("ws-b".to_owned())),
+            &sleep,
+            &mut port,
+            &mut rng,
+        );
+        assert_eq!(port.anim, "ws-b");
+        // 再一段 idle 仍是稳态（若工作 cue 误推进 streak 会在此插播）
+        port.anim = "idle1".to_owned();
+        port.trail.clear();
+        let values = [0.0, 0.0, 0.0];
+        let mut rng = rng_values(&values);
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        assert_eq!(port.anim, "idle2");
+    }
+
+    #[test]
+    fn interaction_done_resets_idle_streak_before_returning_to_idle() {
+        // 点击/拖拽等互动结束回 idle 时重置冷却，避免跨交互残留导致过早插播。
+        let mut flow = AnimationFlow::new_with_cooldown(3);
+        let mut port = FakePort::new(animations());
+        port.anim = "idle2".to_owned();
+        let sleep = Rc::clone(&port.sleep);
+        let zeros = [0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut rng = rng_values(&zeros);
+        // 两段 idle 稳态后 streak=2
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        // 互动结束：回 idle 并清零 streak（当前 click1 不在 idle 池，rng=0 选中 idle1）。
+        port.anim = "click1".to_owned();
+        flow.apply_ended_cue(Some(EndedCue::InteractionDone), &sleep, &mut port, &mut rng);
+        assert_eq!(port.anim, "idle1");
+        // 后续前 3 段仍应是稳态 idle（从 idle1 开始交替续播），而不是因残留 streak 立即插播。
+        let names = feed_random_cues(&mut flow, &mut port, &[0.0, 0.0, 0.0]);
+        assert_eq!(names, vec!["idle2", "idle1", "idle2"]);
+    }
+
+    #[test]
+    fn resume_idle_steady_skips_when_idle_pool_is_empty() {
+        // 空 idle 池时不应空转 bump_seq（复核 finding）。
+        let mut flow = AnimationFlow::new_with_cooldown(3);
+        let mut anims = animations();
+        anims.idle.clear();
+        let mut port = FakePort::new(anims);
+        port.anim = "wave1".to_owned();
+        port.trail.clear();
+        let sleep = Rc::clone(&port.sleep);
+        let mut rng = rng_values(&[0.0]);
+        flow.apply_ended_cue(Some(EndedCue::Random), &sleep, &mut port, &mut rng);
+        assert_eq!(port.anim, "wave1", "空池时不应切换到不存在的 idle");
+        assert_eq!(port.seq, 0, "空池时不应 bump_seq");
+        assert!(
+            port.trail.is_empty(),
+            "空池时不应产生副作用（含 once/bump_seq）"
+        );
     }
 
     #[test]
