@@ -7,6 +7,8 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +190,44 @@ func TestDeployPendingPreview(t *testing.T) {
 	}
 	if got := sh.router.Path(); got != "/config/files" {
 		t.Errorf("path = %q, want /config/files", got)
+	}
+}
+
+// TestApplyHomeDialogExplainsEmbeddedHome 钉住内嵌 Home 的「仅应用 Home」
+// 确认框：Home 随系统一起激活，没有单独的待应用对比，确认框说明这一点，
+// 不冒充「没有变化」。
+func TestApplyHomeDialogExplainsEmbeddedHome(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"config.scm": `(use-modules (gnu) (gnu services))
+(load "home.scm")
+(define %system-home-service
+  (list (service guix-home-service-type (list (list "alice" %home)))))
+(operating-system
+ (host-name "h")
+ (services (list %system-home-service)))
+`,
+		"home.scm": `(use-modules (gnu home))
+(define %home (home-environment (packages (list "hello"))))
+%home
+`,
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &AppSource{App: openDemoApp(t, root)}
+	if !src.EmbeddedHome() {
+		t.Fatal("EmbeddedHome = false, want true for shared home.scm")
+	}
+	sh := New(src)
+	tr := renderDeploy(t, sh, "/deploy")
+	sh.openApply(true)
+	tr.Frame()
+	wantTexts(t, tr, locales.ApplyHomeEmbedded())
+	if tr.HasText(locales.SemNoChanges()) {
+		t.Errorf("内嵌的 Home 没有单独的对比，确认框不该说没有变化; texts: %q", tr.Texts())
 	}
 }
 

@@ -48,6 +48,7 @@ type deployState struct {
 	restoreErr      error
 	applyOpen       *ui.Signal[bool]
 	applyHome       bool              // 确认后仅应用 Home
+	applyEmbedded   bool              // 仅应用 Home 而 Home 内嵌在系统配置里：没有单独的待应用摘要
 	applySem        []config.SemEntry // 打开确认框时算好的语义摘要
 	// editHistoryExpanded 控制编辑历史卡片是否展开全部快照：默认折叠只显示
 	// 最近 5 条，让下方「已部署世代」首屏可见。
@@ -957,7 +958,12 @@ func (s *Shell) openApply(home bool) {
 	if pair.New.Text != "" {
 		sems = config.SemDiff(pair.Old.Text, pair.New.Text)
 	}
-	s.deploy.applyHome, s.deploy.applySem = home, sems
+	// 内嵌的 Home 没有单独的待应用对比，确认框说明这一点而不冒充「没有变化」。
+	embedded := false
+	if adv := s.adv(); home && adv != nil {
+		embedded = adv.EmbeddedHome()
+	}
+	s.deploy.applyHome, s.deploy.applySem, s.deploy.applyEmbedded = home, sems, embedded
 	s.deploy.applyOpen.Set(true)
 }
 
@@ -975,9 +981,12 @@ func (s *Shell) applyDialog() {
 		}
 		ui.Text(title).Style(textStyleDialogTitle())
 		desc(locales.ApplyConfirmMessage())
-		if len(d.applySem) == 0 {
+		switch {
+		case d.applyEmbedded:
+			desc(locales.ApplyHomeEmbedded())
+		case len(d.applySem) == 0:
 			ui.Text(locales.SemNoChanges()).Style(textStyleBody(), style.TextColor(textSecondary))
-		} else {
+		default:
 			s.semSummaryLines(d.applySem, 12, nil)
 		}
 		desc(locales.PendingExplain())

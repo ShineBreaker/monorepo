@@ -4166,6 +4166,18 @@ func (msgs Messages) SemNoChanges() string {
 	return Catalog.Format(msgs.locale, "semNoChanges", nil)
 }
 
+// ApplyHomeEmbedded says "Home …"
+// in the language the app shows.
+func ApplyHomeEmbedded() string {
+	return i18n.Say(func(l string) string { return In(l).ApplyHomeEmbedded() })
+}
+
+// ApplyHomeEmbedded says "Home …"
+// in the language of msgs.
+func (msgs Messages) ApplyHomeEmbedded() string {
+	return Catalog.Format(msgs.locale, "applyHomeEmbedded", nil)
+}
+
 // ApplyConfirmMessage says "将把以下变更写入系统。"
 // in the language the app shows.
 func ApplyConfirmMessage() string {

@@ -915,8 +915,12 @@ func pendingNow(m *config.Model, snap *guixstate.Snapshot, cache *baselineCache)
 	if err != nil {
 		return deploy.Pending{}, err
 	}
+	// 内嵌在系统配置里的 Home 没有独立的对比：它随系统 reconfigure 一起
+	// 激活，没有自己的世代配置文件，改动已经算在系统层的展开里（与
+	// applySteps 跳过独立 Home 步是同一条规则）。拿它去比独立世代的配置，
+	// 只会得到空旧侧，把整份 Home 报成待应用。
 	home := deploy.Comparison{}
-	if m.Repo.HomeEntry != "" {
+	if m.Repo.HomeEntry != "" && !m.EmbeddedHome {
 		home, err = pendingLayerComparison(m, m.Repo.HomeEntry, "home", homeCurrent, generationTime(snap, guixstate.Home), cache)
 		if err != nil {
 			return deploy.Pending{}, err

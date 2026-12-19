@@ -708,6 +708,7 @@
   "semKindConfig": "配置",
   "semMore": "还有 {n} 项",
   "semNoChanges": "配置结构没有变化：格式微调或文本相同。",
+  "applyHomeEmbedded": "Home 内嵌在系统配置里，随「应用更改」一起激活，没有单独的待应用对比；这里只单独激活 Home 入口。",
   "applyConfirmMessage": "将把以下变更写入系统。",
   "sectionGit": "保存到 Git",
   "sectionLanguage": "语言",

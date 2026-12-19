@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/deploy"
 	"github.com/shinebreaker/guix-center/internal/errs"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
@@ -230,6 +231,33 @@ func TestPendingHomeModuleOnly(t *testing.T) {
 	}
 	if !strings.Contains(pending.Home.New.Text, "value 2") || !strings.Contains(pending.Home.Old.Text, "value 1") {
 		t.Fatalf("home inputs: %+v", pending.Home)
+	}
+}
+
+// TestPendingSkipsEmbeddedHome 钉住内嵌 Home 的待应用对比：Home 随系统
+// reconfigure 一起激活，没有自己的世代配置文件，改动已经算在系统层的
+// 展开里。拿 home.scm 去比独立世代只会得到空旧侧，把整份 Home 报成待应用。
+func TestPendingSkipsEmbeddedHome(t *testing.T) {
+	repo, err := config.Open(writeEmbeddedHomeRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := config.Load(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.EmbeddedHome {
+		t.Fatal("EmbeddedHome = false, want true for shared home.scm")
+	}
+	pending, err := pendingNow(m, &guixstate.Snapshot{}, &baselineCache{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.Home != (deploy.Comparison{}) {
+		t.Fatalf("内嵌的 Home 有独立的待应用对比: %+v", pending.Home)
+	}
+	if !pending.System.Changed() {
+		t.Fatal("系统层仍要与部署基线对比")
 	}
 }
 

@@ -182,27 +182,31 @@ func TestSelectHostWithoutRepo(t *testing.T) {
 	}
 }
 
-// TestPlanSkipsSharedStandaloneHomeEntry 钉住共享 home.scm 的部署语义：
-// 应用系统更改的整条管线跳过独立 Home 步，但 HomeEntry 保留，仅应用 Home
-// 仍能拿到 guix home reconfigure 命令。
-func TestPlanSkipsSharedStandaloneHomeEntry(t *testing.T) {
+// writeEmbeddedHomeRepo 写一个 Home 内嵌在系统配置里的仓库：config.scm
+// 加载 home.scm，把 %home 交给 guix-home-service-type。
+func writeEmbeddedHomeRepo(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "config.scm"), []byte(`(use-modules (gnu) (gnu services))
+	writeFile(t, filepath.Join(root, "config.scm"), `(use-modules (gnu) (gnu services))
 (load "home.scm")
 (define %system-home-service
   (list (service guix-home-service-type (list (list "alice" %home)))))
 (operating-system
  (host-name "h")
  (services (list %system-home-service)))
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "home.scm"), []byte(`(use-modules (gnu home))
+`)
+	writeFile(t, filepath.Join(root, "home.scm"), `(use-modules (gnu home))
 (define %home (home-environment (packages (list "hello"))))
 %home
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`)
+	return root
+}
+
+// TestPlanSkipsSharedStandaloneHomeEntry 钉住共享 home.scm 的部署语义：
+// 应用系统更改的整条管线跳过独立 Home 步，但 HomeEntry 保留，仅应用 Home
+// 仍能拿到 guix home reconfigure 命令。
+func TestPlanSkipsSharedStandaloneHomeEntry(t *testing.T) {
+	root := writeEmbeddedHomeRepo(t)
 	a := New()
 	if err := a.Open(root); err != nil {
 		t.Fatalf("Open: %v", err)

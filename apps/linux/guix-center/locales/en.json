@@ -698,6 +698,7 @@
   "semKindConfig": "config",
   "semMore": "{n} more",
   "semNoChanges": "No structural changes: formatting only, or identical text.",
+  "applyHomeEmbedded": "Home is embedded in the system configuration and is activated with Apply changes, so it has no pending comparison of its own. This activates the Home entry on its own.",
   "applyConfirmMessage": "The following changes will be applied to the system.",
   "sectionGit": "Save to Git",
   "sectionLanguage": "Language",
