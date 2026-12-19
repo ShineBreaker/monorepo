@@ -8,6 +8,7 @@ on:
       - README.md
       - apps/**
       - .agents/**
+      - .claude-plugin/**
       - docs/**
       - modules/**
       - tooling/**
@@ -24,6 +25,7 @@ on:
       - README.md
       - apps/**
       - .agents/**
+      - .claude-plugin/**
       - docs/**
       - modules/**
       - tooling/**

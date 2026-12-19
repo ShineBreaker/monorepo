@@ -6,6 +6,7 @@ path = "apps/agents/agenote"
 taskfile = "apps/agents/agenote/justfile"
 kind = "python"
 ci_profile = "python"
+watch_paths = [".claude-plugin"]
 release_profile = "agenote"
 release_prefixes = ["agenote-v", "agenote-el-v", "dsh-agenote-v", "agenote-pi-v", "agenote-hermes-v", "agenote-skills-v", "agenote-cindy-v", "agenote-hooks-v"]
 

@@ -34,6 +34,14 @@ def changed_paths(base: str, head: str) -> list[str]:
     return [path for path in result.stdout.splitlines() if path]
 
 
+def under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def project_prefixes(project: dict[str, str]) -> list[str]:
+    return [project["path"], *project.get("watch_paths", [])]
+
+
 def matrix_rows(changes: list[str] | None, requested: str) -> list[dict[str, str]]:
     with (ROOT / "tooling/project-matrix.toml").open("rb") as matrix_file:
         projects = tomllib.load(matrix_file)["project"]
@@ -48,7 +56,7 @@ def matrix_rows(changes: list[str] | None, requested: str) -> list[dict[str, str
         selected = [
             project
             for project in projects
-            if any(path == project["path"] or path.startswith(project["path"] + "/") for path in changes)
+            if any(under(path, prefix) for path in changes for prefix in project_prefixes(project))
         ]
 
     return [

@@ -24,6 +24,7 @@ name = "alpha"
 path = "apps/alpha"
 taskfile = "apps/alpha/justfile"
 ci_profile = "go"
+watch_paths = [".claude-plugin"]
 
 [[project]]
 name = "beta"
@@ -42,6 +43,10 @@ ci_profile = "rust-audio"
         rows = changed_projects.matrix_rows(["apps/beta/src/main.rs"], "")
         self.assertEqual([row["name"] for row in rows], ["beta"])
         self.assertEqual(rows[0]["profile"], "rust-audio")
+
+    def test_watched_path_outside_project_selects_only_that_project(self) -> None:
+        rows = changed_projects.matrix_rows([".claude-plugin/marketplace.json"], "")
+        self.assertEqual([row["name"] for row in rows], ["alpha"])
 
     def test_shared_ci_configuration_runs_all_registered_projects(self) -> None:
         for path in ("tooling/project-matrix.toml", ".github/scripts/release.sh"):
