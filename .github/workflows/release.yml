@@ -950,6 +950,10 @@ jobs:
           ref: ${{  github.event.repository.default_branch }}
           path: .monorepo-tools
           persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Build APK variants
         id: build
         env:
