@@ -4,8 +4,12 @@
 
 ~~~~mermaid
 flowchart TD
-  CI[.github/workflows] --> RootTasks[justfile 与 tooling/]
+  CI[monorepo-ci.yml] --> Registry[project-matrix.toml]
+  Registry --> RootTasks[justfile 与 tooling/]
   RootTasks --> ProjectTasks[apps/ 项目任务]
+  Release[release.yml] --> ReleaseProfiles[项目 profile jobs]
+  ReleaseProfiles --> PublishPolicy[publish-release.sh]
+  ReleaseProfiles --> ProjectBuilds[项目构建与平台制品]
   GuixDefs[modules/ Guix 包定义] --> AppSources[apps/ 项目源码]
   RootDocs[AGENTS.md 与 docs/] -. 路由与说明 .-> ProjectDocs[apps/ 项目文档]
 ~~~~
@@ -25,12 +29,16 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 | 事实 | 唯一来源 |
 | --- | --- |
-| 项目名、路径、类别、局部 Justfile 与根级门禁 | tooling/project-matrix.toml |
-| 根级任务契约、局部配方透传与 CI 委派 | justfile、tooling/monorepo-task.sh |
+| 项目名、路径、类别、局部 Justfile 与 CI 环境 profile | tooling/project-matrix.toml |
+| 根级任务契约与局部配方透传 | justfile、tooling/monorepo-task.sh |
+| 变更路径到项目矩阵的映射 | tooling/changed-projects.py |
+| 常规 CI 触发、环境档案和矩阵编排 | .github/workflows/monorepo-ci.yml |
+| 发版触发、tag 路由与项目 profile | .github/workflows/release.yml、tooling/project-matrix.toml |
+| GitHub Release 创建、更新与资产上传策略 | .github/scripts/publish-release.sh |
 | 文档路径、图片、标题锚点和矩阵校验 | tooling/check-docs.py |
 | 项目内语义源 | 各项目自己的 AGENTS.md、spec/ 与 ADR |
 
-候选组件的审计证据、保留基准与不合并理由见 [统一决策记录](decisions/0001-monorepo-unification.md)。
+候选组件的审计证据、保留基准与不合并理由见 [初始统一审计](decisions/0001-monorepo-unification.md)；CI 与 Release 的单入口裁决见 [ADR 0002](decisions/0002-unified-ci-release.md)。
 
 ## 项目任务契约
 
@@ -42,4 +50,4 @@ Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 int
 
 ## 命名与新增项目
 
-新增应用必须登记到项目矩阵，提供局部 AGENTS.md、README.md、Justfile 和标准 `build` / `run` / `test` / `ci` 入口。共享层新增内容必须同时说明调用方、依赖方向和迁移后的旧入口。
+常规 CI 与 Release 各只有一个触发 workflow；新增应用若使用已有 `ci_profile`，只需登记项目矩阵并提供标准 Justfile，不新增 CI workflow。Release 新项目需在矩阵登记 tag/profile 并在总 Release workflow 增加项目构建适配，不创建项目级 Release workflow。新技术栈只在各总 workflow 增加一次 profile 适配。新增共享层内容必须说明调用方、依赖方向和迁移后的旧入口。

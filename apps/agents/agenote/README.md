@@ -2,7 +2,7 @@
 
 > One memory, all agents sharing it. / 一个知识库，所有 agent 共享。
 
-[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/agenote-ci.yml)
+[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 你在 Claude Code 踩过的坑，到 Codex 还得再踩一次——每个宿主都把记忆锁进只有自己能读的私有格式：Markdown 碎片、SQLite、JSONL。换个宿主就失忆，你辛苦喂出来的经验永远带不走。

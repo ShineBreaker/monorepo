@@ -129,6 +129,7 @@ GitHub Release 的正文就是该版本 CHANGELOG 段落——`build.py` 的 `re
 
 - **tag 漏推**：`release.yml` 认 `on: push: tags`，漏推时远端无 tag 事件、workflow 根本不跑，而本地 tag / commit / CHANGELOG 一切正常。该坑已连续复发多次。
 - **一次 push 超过 3 个 tag**：GitHub 官方限制，超过时不产生任何 push 事件、workflow 全部不触发（tag 本身推成功了）。多组件发版分批推（每批 ≤3），或逐个推。已中招时 **无需动 tag**，用 workflow_dispatch 回填：`gh workflow run release.yml -f tag=<pkg>-v<ver>`。
+- **PyPI Trusted Publisher**：外部 PyPI 项目配置中的 workflow 文件名必须是 `release.yml`（仓库 `ShineBreaker/monorepo`）；将旧 `agenote-release.yml` 合并后，仓库代码不会自动迁移 PyPI 侧配置。首次部署此变更前需在 PyPI 更新该设置，否则 OIDC 发布会被拒。
 - **悬空 tag**：本地 tag 可能因 amend/rebase 残留指向悬空提交，`git branch -a --contains <tag>` 无输出即为悬空，删了重打。远端 tag 以 `git ls-remote --tags origin` 为准，不要只看本地 `git tag -l`。
 - **tag 已在远端但零 run（事件未投递）**：2026-12-03 实测。tag 推成功、`ls-remote` 查得到，但 `gh run list` 没有新 run；GitHub 的 events API 也查不到对应的 `PushEvent`。与「workflow 文件与 tag 同批推送导致首次注册丢事件」不同——这次 workflow 早已注册，**同一小时内前面几个 tag push 都正常**。判定方法：看 events API 有没有 PushEvent，没有就是 GitHub 侧没投递，**不是你的配置问题**，直接 `gh workflow run release.yml -f tag=<tag>` 回填即可。
 - **`publish-pypi` 失败但日志是空的**：`gh run view --log-failed` 可能返回零字节（日志滞后）。此时看 run 摘要里的 job 列表——若失败步是 `Run pypa/gh-action-pypi-publish`，最常见原因是**拉 `ghcr.io/pypa/gh-action-pypi-publish` 镜像时网络 EOF**，而不是 OIDC/trusted publishing 失效。判据：重跑一次通过即为瞬时网络问题。命名空间与 token 都没坏时不要去改 PyPI 侧配置。
@@ -154,7 +155,7 @@ python3 tools/release/build.py --component agenote --tag agenote-v0.3.0
 
 ## 验证
 
-按改动分支跑；下面是全量（与仓库根 `.github/workflows/agenote-ci.yml` 的 5 个 job 对应）。
+按改动分支跑；下面的命令覆盖 `monorepo-ci.yml` 中 Agenote 的项目门禁与 Python 3.10/3.11/3.12 兼容性矩阵。
 
 ```bash
 # CLI：单元测试 + 契约测试 + 注入器离线自测（实测 30 项断言）

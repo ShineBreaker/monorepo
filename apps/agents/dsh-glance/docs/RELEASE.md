@@ -80,14 +80,15 @@ Rules:
    git push origin main dsh-glance-vX.Y.Z
    ```
 
-7. The `dsh-glance Release` workflow
-   (`.github/workflows/dsh-glance-release.yml` in the monorepo root) runs
-   `preflight`, reuses the full `dsh-glance CI` workflow, builds packages and
-   publishes the GitHub Release with assets and `SHA256SUMS`.
+7. The monorepo's single `.github/workflows/release.yml` routes the
+   `dsh-glance-v*` tag to this project's release profile. It runs `preflight`,
+   calls the registered `dsh-glance` gate in `monorepo-ci.yml`, builds both
+   package formats and publishes the GitHub Release with assets and
+   `SHA256SUMS`.
 8. Verify the published release:
 
    ```sh
-   gh run list --workflow dsh-glance-release.yml --limit 3
+   gh run list --workflow release.yml --limit 3
    gh release view dsh-glance-vX.Y.Z --json assets --jq '.assets[].name'
    ```
 
@@ -133,22 +134,14 @@ Notes:
 
 ## CI and automation
 
-Two GitHub Actions workflows in the monorepo root implement the policy:
-
-- `.github/workflows/dsh-glance-ci.yml` runs on `main` pushes and pull
-  requests that touch `apps/agents/dsh-glance/`: installs system
-  dependencies directly on `ubuntu-26.04` (no Guix required),
-  then runs `just code-verify`, `just test-plugin` and
-  `node scripts/release.mjs check`. It is reusable via `workflow_call`.
-- `.github/workflows/dsh-glance-release.yml` triggers on `dsh-glance-v*` tag pushes:
-  1. `preflight`: validates the SemVer tag, manifest versions and changelog
-     section.
-  2. `verify`: calls the CI workflow.
-  3. `package-linux`: builds the Ubuntu 26.04 binary once, then `.deb` and
-     `.AppImage`.
-  4. `package-rpm`: builds the binary and `.rpm` inside a Fedora 44 container.
-  5. `publish`: downloads artifacts, creates the source archive and
-     `SHA256SUMS`, and creates the GitHub Release with `GITHUB_TOKEN`.
+The monorepo has one regular CI entry point,
+`.github/workflows/monorepo-ci.yml`. A path matrix selects this project,
+prepares its `ubuntu-26.04` native dependencies and runs `just ci dsh-glance`;
+the same workflow is reusable by the central Release entry point.
+`.github/workflows/release.yml` is the only release trigger. Its dsh-glance
+profile validates the SemVer tag, manifest versions and changelog, calls the
+project CI gate, builds the Ubuntu `.deb` / `.AppImage` and Fedora `.rpm`, then
+creates the source archive, `SHA256SUMS` and GitHub Release.
 
 The release job has `contents: write` only; all other jobs are read-only.
 `scripts/release.mjs` is the only version-sync/check implementation:

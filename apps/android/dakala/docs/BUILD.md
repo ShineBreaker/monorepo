@@ -100,8 +100,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 
 CI 配置在 `.github/workflows/`：
 
-- **`dakala-ci.yml`**（在 monorepo 仓库根）：改动本项目的 push 到 main 与 PR 触发，跑 `ktlintCheck test assembleDebug` 门禁并上传 debug APK artifact。
-- **`dakala-release.yml`**：推送 `dakala-v*` tag 触发，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
+- **`monorepo-ci.yml`**（在 monorepo 仓库根）：项目路径变化时由总矩阵选中 Dakala，运行 `just ci dakala` 并上传 `dakala-debug` APK artifact。
+- **`release.yml`**（唯一 Release 入口）：`dakala-v*` tag 被总路由识别后，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
 
 ### 发版步骤
 
@@ -113,7 +113,7 @@ CI 配置在 `.github/workflows/`：
    git tag -a dakala-v1.0.7 -m "Release dakala-v1.0.7" && git push --follow-tags origin main
    ```
 
-   两条都不可省：`git push` 默认不携带 tag，漏推则 `dakala-release.yml` 永不触发——main 上 CI 会跑且显示成功，但 Releases 页不会出现新版本（v1.2.0 曾踩此坑）；而 `--follow-tags` 只跟随 **annotated** tag，`git tag dakala-v1.0.7` 创建的 lightweight tag 即使带 `--follow-tags` 也不会被推上去（v1.2.1 首发时实测）。
+   两条都不可省：`git push` 默认不携带 tag，漏推则 `release.yml` 永不触发——main 上 CI 会跑且显示成功，但 Releases 页不会出现新版本（v1.2.0 曾踩此坑）；而 `--follow-tags` 只跟随 **annotated** tag，`git tag dakala-v1.0.7` 创建的 lightweight tag 即使带 `--follow-tags` 也不会被推上去（v1.2.1 首发时实测）。
 
 ### 签名 secrets（发布签名 APK 必须）
 
@@ -121,9 +121,9 @@ CI 配置在 `.github/workflows/`：
 
 | Secret | 内容 |
 |--------|------|
-| `KEYSTORE_BASE64` | `base64 -w0 dakala.keystore` 的输出 |
-| `STORE_PASSWORD` | keystore.properties 的 `storePassword` |
-| `KEY_ALIAS` | keystore.properties 的 `keyAlias` |
-| `KEY_PASSWORD` | keystore.properties 的 `keyPassword` |
+| `DAKALA_KEYSTORE_BASE64` | `base64 -w0 dakala.keystore` 的输出 |
+| `DAKALA_STORE_PASSWORD` | keystore.properties 的 `storePassword` |
+| `DAKALA_KEY_ALIAS` | keystore.properties 的 `keyAlias` |
+| `DAKALA_KEY_PASSWORD` | keystore.properties 的 `keyPassword` |
 
 未配置时 release workflow 降级为发布 debug 签名 APK（可安装，但不是正式发布签名）。

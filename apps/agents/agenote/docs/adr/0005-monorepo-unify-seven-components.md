@@ -45,7 +45,7 @@ ShineBreaker/agenote/            ← monorepo 根（沿用原 CLI 仓）
 ├── tools/                        codegen、契约测试、发布抽取
 ├── docs/adr/                     跨组件 ADR（本文件起）
 ├── CONTEXT.md                    领域术语
-└── .github/workflows/            多组件 CI + 4 条发布流水线
+└── .github/workflows/            Monorepo CI 总入口 + 单一 Release 总入口
 ```
 
 包目录**沿用既有名字**（不重命名）：名字已出现在 URL、插件名、import 路径与用户文档中，迁移是纯 `git mv`，零文档改写成本。ADR 0001–0004 随 CLI 移入 `packages/agenote/docs/adr/`。

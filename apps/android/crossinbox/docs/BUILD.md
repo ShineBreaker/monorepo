@@ -60,15 +60,15 @@ storePassword=<口令>
 
 ## 发版
 
-推 `crossinbox-v*` tag 触发仓库根的 `.github/workflows/crossinbox-release.yml`：CI 构建 APK → 从
+推 `crossinbox-v*` tag 后由仓库根唯一 `.github/workflows/release.yml` 路由：CI 构建 APK → 从
 `docs/CHANGELOG.md` 提取该版本段落作 release notes → 创建 GitHub Release。
 
 ```bash
 git tag crossinbox-v1.0.0 && git push origin crossinbox-v1.0.0
 ```
 
-仓库需配 4 个 secrets：`KEYSTORE_BASE64`（密钥库的 base64）、
-`KEY_ALIAS`、`KEY_PASSWORD`、`STORE_PASSWORD`。缺 `KEYSTORE_BASE64` 时
+仓库需配 4 个 secrets：`CROSSINBOX_KEYSTORE_BASE64`（密钥库的 base64）、
+`CROSSINBOX_KEY_ALIAS`、`CROSSINBOX_KEY_PASSWORD`、`CROSSINBOX_STORE_PASSWORD`。缺 `CROSSINBOX_KEYSTORE_BASE64` 时
 workflow 降级为 debug 构建。
 
 **版本号有两处要同步**：`app/build.gradle.kts` 的 `versionName`/`versionCode`，

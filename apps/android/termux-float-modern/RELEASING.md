@@ -9,8 +9,7 @@ This documents how this fork cuts a release so the next one only takes a few min
 
 ### What CI produces
 
-Every push/PR (`termux-float-modern-ci.yml`) and every published GitHub release
-(`termux-float-modern-release.yml`) builds the release APK **twice** — same code, two signatures:
+The monorepo's central CI and Release workflows build the release APK **twice** — same code, two signatures. The CI project matrix selects this app on changed paths and preserves its every-other-month scheduled build/artifact; the Release router selects it only for a published release (or an explicit manual retry):
 
 | Artifact | Tag pattern | Signed with | Installable next to |
 | --- | --- | --- | --- |
@@ -49,20 +48,20 @@ is the distribution build for anything else.
    on the Actions page. Dispatch the build manually instead:
 
    ```sh
-   gh workflow run termux-float-modern-ci.yml --ref main
+   gh workflow run monorepo-ci.yml --ref main -f project=termux-float-modern
    gh run watch --exit-status   # the newest run
    ```
 
    A green run means both signing variants build in CI before a tag exists.
 4. **Tag and publish**: create the tag `termux-float-modern-v<versionName>` and the GitHub release,
-   then dispatch the release build for that tag:
+   then let the central `release.yml` workflow build the tag (or dispatch it manually if fork events are disabled):
 
    ```sh
    gh release create termux-float-modern-v<ver> --target main --title termux-float-modern-v<ver> --notes-file -  # notes on stdin
-   gh workflow run termux-float-modern-release.yml --ref main -f tag=termux-float-modern-v<ver>
+   gh workflow run release.yml --ref main -f tag=termux-float-modern-v<ver>
    ```
 
-   `termux-float-modern-release.yml` builds both APKs and attaches them plus
+   The `release.yml` Termux profile builds both APKs and attaches them plus
    `checksums-sha256.txt` to the release; it also runs on `release: published`
    when workflow events are enabled. If it fails it deletes the release and the
    tag again, so the tag is safe to retry.

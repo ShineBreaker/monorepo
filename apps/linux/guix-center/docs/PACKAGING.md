@@ -112,7 +112,7 @@ pkexec /run/current-system/profile/bin/guix-center-helper --help
 
 ## GitHub Release
 
-`.github/workflows/guix-center-release.yml`（在 monorepo 仓库根）在推送 `guix-center-v*` tag 时先跑与 CI 相同的检查，再构建 Linux 安装包，随创建一次上传并直接发布 Release。版本号与 tag 必须一致，工作流第一步就核对。
+仓库根 `.github/workflows/release.yml` 将 `guix-center-v*` tag 路由到 Guix Center 发布任务：先运行 Go / MyGo 检查，再构建 Linux 安装包并创建 GitHub Release。版本号与 tag 必须一致，发布任务首先核对。
 
 ```sh
 vim mygo.json                     # "version" 改成要发的版本

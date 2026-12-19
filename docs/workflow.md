@@ -15,15 +15,19 @@
 
 ## CI 契约
 
-根 justfile 是本地统一入口，tooling/project-matrix.toml 是项目登记的 SSOT。所有项目都登记局部 Justfile，并提供 `build`、`run`、`test`、`ci` 四个标准任务；根级 `just build/run/test/ci <项目>` 只做委派。`just project-task <项目> <配方> [参数…]` 用于运行领域专有配方。`just <项目>-ci` 作为 CI 可读别名保留。新增或迁移的 Justfile 由 `just check` 解析并验证标准配方。`fmt` 是写入式格式化，`fmt-check` 是只读检查；不可用的工具任务不得用空 recipe 冒充支持。
+根 `justfile` 是本地唯一任务入口，`tooling/project-matrix.toml` 是项目路径、局部 Justfile 与 CI 环境档案的 SSOT。所有项目都登记局部 Justfile，并提供 `build`、`run`、`test`、`ci` 四个标准任务；根级 `just build/run/test/ci <项目>` 只做委派。`just project-task <项目> <配方> [参数…]` 用于运行领域专有配方。新增项目由 `just check` 解析并验证标准配方。`fmt` 是写入式格式化，`fmt-check` 是只读检查；不可用的工具任务不得用空 recipe 冒充支持。
 
-CI 应调用根级任务或同一委派脚本；项目特有的系统依赖、平台构建、签名和注册表发布仍由项目适配步骤定义。多 job 项目按 job 暴露根级 `*-ci` 子任务，整项 `*-ci` 任务顺序聚合这些门禁，避免本地聚合入口与 CI 覆盖不一致。
+常规 CI 只有 `.github/workflows/monorepo-ci.yml` 一个触发入口：路径变化解析到矩阵登记的项目，按 `ci_profile` 准备语言与系统环境，再直接调用 `just ci <项目>`。改动项目自身时只跑对应矩阵项；改动根 Justfile、tooling 或 workflow 时跑全部登记项目。Agenote 的 Python 3.10/3.11/3.12 兼容性矩阵作为额外专项门禁保留。
 
-所有 workflow 顶层设置 GIT_DEFAULT_HASH: sha256。路径过滤至少包含项目目录和 workflow 自身。uses 参数中的仓库路径始终使用仓库根相对路径，不能依赖 defaults.run.working-directory。
+新增项目的 CI 接入顺序：新增局部 Justfile 并实现标准四任务；在 `tooling/project-matrix.toml` 登记 `name`、`path`、`taskfile`、`kind` 和已有的 `ci_profile`；Android 项目再登记 `ci_java`，需要特殊 runner 时登记 `ci_runner`。profile 已支持时不改 workflow；新技术栈的环境准备只在总 CI 的 profile 适配层增加一次。CI 与本地复用相同的根 Just 委派任务。
+
+项目特有系统依赖与平台构建留在共享 CI 的 profile 适配步骤，项目内完整门禁留在自己的 `ci` 配方。GUI/设备环境不由 CI 启动。
+
+所有 workflow 顶层设置 GIT_DEFAULT_HASH: sha256。常规 CI 的路径过滤由总 workflow 统一管理；uses 参数中的仓库路径始终使用仓库根相对路径，不能依赖 defaults.run.working-directory。发布 profile 仅由中央 Release workflow 调用，不再独立监听 tag。
 
 ## 发布
 
-普通项目使用 <project>-vX.Y.Z tag。nosd 使用组件前缀 tag。发布前在本地完成版本、CHANGELOG、源码包和校验检查，远端 tag、Release、制品和频道 pin 由人工发布流程处理。
+普通项目使用 `<project>-vX.Y.Z` tag。nosd 使用组件前缀 tag。所有登记的项目 tag 与 Termux Float 的 `release.published` 事件只由 `.github/workflows/release.yml` 处理；`tooling/project-matrix.toml` 是 tag 前缀、项目名和发布 profile 的唯一登记表，workflow 内 profile job 负责项目的校验、平台构建与资产组装。公共 Release 创建/更新、资产覆盖策略集中在 `.github/scripts/publish-release.sh`。平台矩阵、签名、包格式、第三方注册表与特定项目的失败回滚语义仍保留为总 workflow 内的必要分支。Termux Float 继续在 Release published 时补传 APK；LZSync 的手动构建-only 路径不创建 Release。新增 Release 项目需要登记 release 前缀/profile 并在 `release.yml` 增加构建适配；不新建监听 tag 的 workflow。
 
 ## 验证状态
 

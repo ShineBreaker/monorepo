@@ -26,7 +26,7 @@ LZSync：管理同一台机器上多个 osu! 客户端（官方 lazer、DeltaLaz
 | `GLOSSARY.md` / `docs/adr/`                       | 领域术语表与架构决策记录                                                                                                           |
 | `justfile` / `manifest.scm`                      | 开发指令封装 / guix 开发环境（direnv use guix 加载）；guix 打包定义在 monorepo 仓库根的 `modules/monorepo/packages/lzsync.scm`（`just package`）                                  |
 | `scripts/fetch-librealm.sh` / `build-librealm.sh` | native 库可复现获取（钉死 realm-core 20.1.1）/ CI 三平台构建                                                                       |
-| 仓库根 `.github/workflows/lzsync-release.yml`     | 推 `lzsync-v*` tag 即发版：deb/rpm/AppImage/exe/dmg（CHANGELOG.md 摘 notes）                                                              |
+| 仓库根 `.github/workflows/release.yml`             | 推 `lzsync-v*` tag 后由总 Release workflow 发版：deb/rpm/AppImage/exe/dmg（CHANGELOG.md 摘 notes）                                     |
 
 ## 常用命令（justfile，门禁）
 

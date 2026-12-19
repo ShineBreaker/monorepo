@@ -1,6 +1,6 @@
 # Monorepo Agent 入口
 
-本仓库把 10 个独立应用放在 apps/，共享工程入口、CI 约定与 Agent 文档。进入某个应用目录后，先读该目录的 AGENTS.md，它只描述局部边界与命令。
+本仓库把独立应用放在 apps/，共享工程入口、CI 约定与 Agent 文档。进入某个应用目录后，先读该目录的 AGENTS.md，它只描述局部边界与命令。
 
 ## L0 路由
 
@@ -18,7 +18,9 @@
 ## 全局硬约束
 
 - 分支使用各应用的独立版本与 tag 规则。禁止在本地执行 git push、发布制品或创建远端 Release。
-- 十个项目的局部 Justfile 必须实现 `build`、`run`、`test`、`ci`；新增项目由 `just check` 校验。统一入口为 `just build/run/test/ci <项目>`。
+- 项目局部 Justfile 必须实现 `build`、`run`、`test`、`ci`；`tooling/project-matrix.toml` 是项目与 CI 环境的登记 SSOT，`just check` 校验契约。统一入口为 `just build/run/test/ci <项目>`。
+- 只有一个常规 CI 触发入口 `.github/workflows/monorepo-ci.yml`；项目 CI 通过矩阵与路径差异选择，新增项目无需新建 workflow。
+- 所有登记的发版 tag 只进入 `.github/workflows/release.yml`；项目 profile 在总入口内执行，不再创建项目级 Release workflow。新增发布项目在 `tooling/project-matrix.toml` 登记 tag 前缀/profile，并扩展总入口中的专属构建步骤。
 - 仓库使用 SHA-256 Git 对象格式。脚本不得按 40 位提交哈希解析。
 - 根 .gitattributes 是唯一 LFS 规则来源。构建输入保持普通 Git 文件。
 - 共享层只能被应用依赖，禁止反向依赖和循环依赖。跨应用事实只维护一份。
@@ -36,4 +38,4 @@
     just check       # 根级文档与矩阵门禁
     just all-ci      # 全项目门禁，耗时较长时按需运行
 
-项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。完整门禁也可用 `just <project>-ci`。项目自己的 Justfile 是实现细节的唯一权威入口。
+项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。

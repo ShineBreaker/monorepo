@@ -26,10 +26,10 @@
     just check        # 文档、路径与共享元数据检查
     just all-ci       # 按序运行全项目门禁
 
-十个项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。
+所有登记项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。
 
-`just project-task <项目> <配方> [参数…]` 用于访问项目专有配方。项目门禁既可用统一 `just ci <项目>`，也保留易读别名 `just <项目>-ci`。运行环境与发布说明位于项目目录内。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
+`just project-task <项目> <配方> [参数…]` 用于访问项目专有配方。`just ci <项目>` 是唯一的根级项目门禁入口。`.github/workflows/monorepo-ci.yml` 根据变更路径和项目矩阵生成并行任务；已有 CI 环境档案内的新项目只需登记矩阵与局部 Justfile，不需新增 workflow。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
 
 ## 交付与发布
 
-项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。CI 与发版编排由根 workflow 路由；平台构建、包格式、密钥和注册表发布由项目任务/发布适配步骤保留。
+项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。所有登记的项目发版只由 `.github/workflows/release.yml` 触发和编排，路由信息来自项目矩阵；平台构建、包格式、密钥与注册表差异作为总 workflow 内的项目 profile 执行，Release 元数据与资产操作共用 `.github/scripts/publish-release.sh`。新增 Release 项目登记 tag/profile，并扩展总入口中的构建适配逻辑，不创建第二个发版 workflow。

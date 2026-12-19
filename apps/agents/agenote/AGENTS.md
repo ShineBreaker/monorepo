@@ -49,7 +49,7 @@
 - **跑 CLI 带 `AGENOTE_AGENT=<宿主>`**（`AGENOTE_AGENT=zcode agenote ...`），否则卡片归因会落到默认 agent（`omp`）。该变量只打标签，不做写入隔离。
 - **注入策略只有 CLI 一份实现**：指纹缓存、recall 门槛、单会话累计预算与状态文件都在 `agenote inject`（`packages/agenote/src/agenote/inject.py`），参数真相源是 CLI SCHEMA 的 `[injection]` 节。宿主插件只传事件与预算——发现问题改 CLI，不要在某个注入器里补一份同名逻辑（ADR 0005 的复制债就是这么长出来的）。
 - **tag 漏推 = GitHub 无 Release**：`release.yml` 认 `on: push: tags`，漏推则远端无 tag 事件、workflow 根本不跑，而本地一切正常。**每次发版必做自查**：`git ls-remote --tags origin | grep <tag>` 确认远端 tag 存在。
-- **一次 push 最多 3 个 tag**：超过则 tag 推成功但**不产生任何 push 事件**，所有 workflow 不触发。分批推或逐个推。
+- **一次 push 最多 3 个 tag**：超过则 tag 推成功但**不产生任何 push 事件**，总 Release workflow 不触发。分批推或逐个推。
 
 发版流程与两个 tag 陷阱的完整处置（含 `workflow_dispatch` 回填、悬空 tag 诊断）见 [§发版](CODING_STANDARDS.md#发版)。
 
