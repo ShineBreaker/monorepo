@@ -252,8 +252,8 @@ jobs:
         if: matrix.name == 'termux-float-modern'
         env:
           BUILD_SHA: ${{  github.event.pull_request.head.sha || github.sha }}
-          EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
-          EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
+          EMACS_KEYSTORE_BASE64: ${{  github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.EMACS_KEYSTORE_BASE64 || '' }}
+          EMACS_KEYSTORE_URL: ${{  github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.EMACS_KEYSTORE_URL || '' }}
         run: bash .github/scripts/termux-float-modern-ci-artifacts.sh "$BUILD_SHA"
 
       - name: Upload Termux:Float CI release variants

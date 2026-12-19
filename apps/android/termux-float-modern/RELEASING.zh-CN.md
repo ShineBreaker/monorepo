@@ -9,7 +9,7 @@
 
 ### CI 产物
 
-Monorepo 的总 CI 与总 Release workflow 会把同一个 release 版本**构建两遍**——代码相同、签名不同。CI 路径矩阵在本项目变更时选中它，并保留每两个月一次的定时构建与 artifact；Release 路由只在发布 Release（或显式手动重试）时选中它：
+可信的 `main` 推送、定时构建与以 `main` 为 ref 的手动 CI 会把同一个 release 版本**构建两遍**——代码相同、签名不同。PR CI 不向 PR 代码暴露签名密钥，只构建 testkey 版本。CI 路径矩阵在本项目变更时选中它，并保留每两个月一次的定时构建与 artifact；Release 路由只在发布 Release（或显式手动重试）时选中它：
 
 | 产物 | tag 命名 | 签名 | 可装环境 |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ alias/密码不用配：`app/build.gradle` 已默认取公开值（`emacs keysto
 
    `release.yml` 的 Termux profile 构建两个 APK 并连同 `checksums-sha256.txt`
    上传到 release；workflow 事件启用后它也会监听 `release: published`。
-   workflow 失败时会自动删掉该 release 和 tag，可以放心重试。
+   APK 构建或资产上传脚本报告失败时会删除 release 和 tag；环境准备或 artifact 传输失败则保留它们。
 5. **验收**：下载 release 里的 APK，核对 `checksums-sha256.txt`，把 emacs 签名
    包装到重签名 Termux 旁边，确认会话共享正常。
 ##

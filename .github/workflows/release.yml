@@ -34,7 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - name: Route tag to one release profile
         id: route
         env:
@@ -65,6 +66,7 @@ jobs:
         with:
           ref: ${{ needs.route.outputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
@@ -125,6 +127,7 @@ jobs:
           ref: ${{ needs.route.outputs.tag }}
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: agenote-dist-${{ needs.agenote-build.outputs.component }}
@@ -136,7 +139,7 @@ jobs:
       - name: Unpack npm tarball so provenance resolves package repository
         run: mkdir -p pkg && tar xzf dist/*.tgz -C pkg --strip-components=1
       - name: Publish npm package with provenance
-        run: cd pkg && npm publish --provenance --access public
+        run: cd pkg && npm publish --provenance --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -152,16 +155,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: agenote-dist-${{ needs.agenote-build.outputs.component }}
           path: dist
       - name: Cut monorepo-layout source archive
-        run: .github/scripts/source-archive.sh "$TAG" apps/agents/agenote
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/agents/agenote
       - name: Create or update GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,12 +175,10 @@ jobs:
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
             assets "$TAG" "$TAG" dist/release_notes.md false false dist/* dist-src/*
 
-  android-release:
+  android-release-build:
     needs: route
     if: needs.route.outputs.profile == 'android'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       PROJECT: ${{ needs.route.outputs.project }}
       TAG: ${{ needs.route.outputs.tag }}
@@ -183,10 +186,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.route.outputs.tag }}
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -257,8 +257,43 @@ jobs:
           version="${TAG#${PROJECT}-v}"
           release_apk="$PROJECT-$version.apk"
           cp "$apk" "$release_apk"
+          mkdir -p "$GITHUB_WORKSPACE/android-release-assets"
+          cp "$release_apk" release-notes.md "$GITHUB_WORKSPACE/android-release-assets/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-release-${{ needs.route.outputs.project }}
+          path: android-release-assets/
+          if-no-files-found: error
+
+  android-release:
+    needs: [route, android-release-build]
+    if: needs.route.outputs.profile == 'android'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PROJECT: ${{ needs.route.outputs.project }}
+      TAG: ${{ needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-release-${{ needs.route.outputs.project }}
+          path: android-release-assets
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#${PROJECT}-v}"
+          test -f "android-release-assets/$PROJECT-$version.apk"
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
-            create "$TAG" "$PROJECT $version" release-notes.md false false "$release_apk"
+            create "$TAG" "$PROJECT $version" android-release-assets/release-notes.md false false \
+            android-release-assets/$PROJECT-$version.apk
 
   dsh-glance-preflight:
     needs: route
@@ -273,6 +308,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - name: Validate tag, versions and changelog
         run: node scripts/release.mjs check --tag "${TAG#dsh-glance-}"
 
@@ -292,6 +328,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - name: Install Linux package dependencies
         run: |
           sudo apt-get update
@@ -339,6 +376,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - name: Build RPM inside Fedora 44
         run: |
           docker run --rm -v "$PWD:/src" -w /src registry.fedoraproject.org/fedora:44 bash -c '
@@ -361,22 +399,17 @@ jobs:
           path: apps/agents/dsh-glance/dist/*.rpm
           if-no-files-found: error
 
-  dsh-glance-publish:
+  dsh-glance-release-build:
     needs: [route, dsh-glance-preflight, dsh-glance-verify, dsh-glance-package-linux, dsh-glance-package-rpm]
     if: needs.route.outputs.profile == 'dsh-glance'
     runs-on: ubuntu-26.04
-    permissions:
-      contents: write
     env:
       TAG: ${{  needs.route.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{  github.sha }}
-          path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: dsh-glance-package-*
@@ -393,40 +426,66 @@ jobs:
             -o "release-assets/dsh-glance-${VERSION}.tar.gz" HEAD:apps/agents/dsh-glance
           (cd release-assets && sha256sum * > SHA256SUMS)
           node apps/agents/dsh-glance/scripts/release.mjs notes "${TAG#dsh-glance-}" > release-notes.md
+          mkdir -p release-output/assets
+          mv release-assets/* release-output/assets/
+          mv release-notes.md release-output/release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-glance-release
+          path: release-output/
+          if-no-files-found: error
+
+  dsh-glance-publish:
+    needs: [route, dsh-glance-release-build]
+    if: needs.route.outputs.profile == 'dsh-glance'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: dsh-glance-release
+          path: release-output
       - name: Create GitHub Release
-        working-directory: ${{  github.workspace }}
         env:
           GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
         run: |
           set -euo pipefail
           VERSION="${TAG#dsh-glance-v}"
           prerelease=false
           if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
-            create "$TAG" "dsh-glance v${VERSION}" release-notes.md true "$prerelease" release-assets/*
+            create "$TAG" "dsh-glance v${VERSION}" release-output/release-notes.md true "$prerelease" \
+            release-output/assets/*
 
-  guix-center-release:
+  guix-center-release-build:
     needs: route
     if: needs.route.outputs.profile == 'guix-center'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: apps/linux/guix-center
     env:
       TAG: ${{  needs.route.outputs.tag }}
       CGO_ENABLED: "0"
-      GH_TOKEN: ${{  github.token }}
-      GH_REPO: ${{  github.repository }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{  github.sha }}
+          ref: ${{  github.event.repository.default_branch }}
           path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/linux/guix-center/go.mod
@@ -454,7 +513,7 @@ jobs:
         run: go tool mygo build -platform linux/amd64,linux/arm64 -version "${TAG#guix-center-}" -o build
       - name: Create monorepo-layout source archive
         working-directory: ${{  github.workspace }}
-        run: .github/scripts/source-archive.sh "$TAG" apps/linux/guix-center
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/linux/guix-center
       - name: Assemble packages and checksums
         run: |
           mkdir -p release
@@ -466,7 +525,7 @@ jobs:
           mv "$GITHUB_WORKSPACE"/dist-src/* release/
           cd release
           sha256sum $(ls *.tar.gz *.deb *.rpm install.sh PKGBUILD-*) > SHA256SUMS
-      - name: Create or update GitHub Release
+      - name: Write release notes
         env:
           NOTES: |
             Guix System users should prefer the Guix package, see
@@ -488,11 +547,40 @@ jobs:
             pkexec rejects it and the app falls back to sudo. The Guix package rewrites
             the policy to the helper path at build time.
         run: |
-          printf '%s\n' "$NOTES" > release-notes.md
+          printf '%s\n' "$NOTES" > release/release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: guix-center-release
+          path: apps/linux/guix-center/release/
+          if-no-files-found: error
+
+  guix-center-release:
+    needs: [route, guix-center-release-build]
+    if: needs.route.outputs.profile == 'guix-center'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: guix-center-release
+          path: release-assets
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+        run: |
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
-            assets "$TAG" "Guix Center ${TAG#guix-center-}" release-notes.md false false \
-            release/*.tar.gz release/*.deb release/*.rpm release/install.sh \
-            release/PKGBUILD-* release/SHA256SUMS
+            assets "$TAG" "Guix Center ${TAG#guix-center-}" release-assets/release-notes.md false false \
+            release-assets/*.tar.gz release-assets/*.deb release-assets/*.rpm release-assets/install.sh \
+            release-assets/PKGBUILD-* release-assets/SHA256SUMS
 
   lzsync-version-check:
     needs: route
@@ -507,6 +595,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - id: version
         run: |
           version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' mygo.json | head -1)
@@ -526,6 +615,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -573,6 +663,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -616,6 +707,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/games/LZSync/go.mod
@@ -650,15 +742,16 @@ jobs:
     env:
       TAG: ${{  needs.route.outputs.tag }}
       VERSION: ${{  needs.lzsync-version-check.outputs.version }}
-      GH_TOKEN: ${{  github.token }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{  github.sha }}
+          ref: ${{  github.event.repository.default_branch }}
           path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: lzsync-release-*
@@ -678,9 +771,12 @@ jobs:
           test -s release-notes.md || { echo "Missing changelog section for $VERSION" >&2; exit 1; }
       - name: Create source archive
         working-directory: ${{  github.workspace }}
-        run: .github/scripts/source-archive.sh "$TAG" apps/games/LZSync
+        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/source-archive.sh" "$TAG" apps/games/LZSync
       - name: Create GitHub Release
         working-directory: ${{  github.workspace }}
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
         run: |
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
             create "$TAG" "LZSync v$VERSION" release-notes.md false false dist/* dist-src/*
@@ -701,6 +797,7 @@ jobs:
         with:
           ref: ${{  needs.route.outputs.tag }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Resolve component from tag
         id: sel
         run: |
@@ -737,6 +834,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - name: Install Debian and RPM packaging dependencies
         run: sudo apt-get update && sudo apt-get install -y build-essential dpkg-dev devscripts debhelper fakeroot rpm
       - name: Build deb packages
@@ -774,15 +872,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{  github.sha }}
+          ref: ${{  github.event.repository.default_branch }}
           path: .monorepo-tools
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          pattern: nosd-dist-${{  needs.nosd-build.outputs.component }}
+          name: nosd-dist-${{  needs.nosd-build.outputs.component }}
           path: dist
       - uses: actions/download-artifact@v7
         with:
-          pattern: nosd-pkg-${{  needs.nosd-build.outputs.component }}
+          name: nosd-pkg-${{  needs.nosd-build.outputs.component }}
           path: dist
         continue-on-error: true
       - name: Create or update component Release
@@ -827,38 +926,98 @@ jobs:
             -f message="chore(release): reopen development after $TAG" \
             -f branch=main -f sha="$sha" -f content="$updated"
 
-  termux-float-modern-release:
+  termux-float-modern-build:
     needs: route
     if: needs.route.outputs.profile == 'termux-float-modern'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      cleanup: ${{ steps.build.outputs.cleanup }}
     defaults:
       run:
         working-directory: apps/android/termux-float-modern
     env:
       TAG: ${{  needs.route.outputs.tag }}
-      GITHUB_TOKEN: ${{  secrets.GITHUB_TOKEN }}
-      EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
-      EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{  needs.route.outputs.tag }}
+          persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{  github.sha }}
+          ref: ${{  github.event.repository.default_branch }}
           path: .monorepo-tools
-      - name: Build APK variants and upload assets to the published Release
-        shell: bash {0}
-        run: bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh"
+          persist-credentials: false
+      - name: Build APK variants
+        id: build
+        env:
+          EMACS_KEYSTORE_BASE64: ${{  secrets.EMACS_KEYSTORE_BASE64 }}
+          EMACS_KEYSTORE_URL: ${{  vars.EMACS_KEYSTORE_URL }}
+        run: |
+          if ! bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" build; then
+            echo 'cleanup=true' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: termux-float-modern-release-assets
+          path: apps/android/termux-float-modern/dist/
+          if-no-files-found: error
 
-  pi-ui-release:
-    needs: route
-    if: needs.route.outputs.profile == 'pi-ui'
+  termux-float-modern-publish:
+    needs: [route, termux-float-modern-build]
+    if: needs.route.outputs.profile == 'termux-float-modern'
+    runs-on: ubuntu-latest
+    outputs:
+      cleanup: ${{ steps.publish.outputs.cleanup }}
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: termux-float-modern-release-assets
+          path: dist
+      - name: Upload assets to the published Release
+        id: publish
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+          DIST_DIR_PATH: ${{  github.workspace }}/dist
+        run: |
+          if ! bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/termux-float-modern-release.sh" publish; then
+            echo 'cleanup=true' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+  termux-float-modern-cleanup:
+    needs: [route, termux-float-modern-build, termux-float-modern-publish]
+    if: >-
+      always()
+      && needs.route.outputs.profile == 'termux-float-modern'
+      && (needs.termux-float-modern-build.outputs.cleanup == 'true'
+          || needs.termux-float-modern-publish.outputs.cleanup == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - name: Delete failed Release and tag
+        env:
+          GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
+        run: gh release delete "$TAG" --yes --cleanup-tag
+
+  pi-ui-release-build:
+    needs: route
+    if: needs.route.outputs.profile == 'pi-ui'
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/agents/pi-ui
@@ -869,10 +1028,7 @@ jobs:
         with:
           ref: ${{  needs.route.outputs.tag }}
           fetch-depth: 0
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{  github.sha }}
-          path: .monorepo-tools
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -903,9 +1059,34 @@ jobs:
             printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
               "$GITHUB_REPOSITORY" "$previous" "$TAG" >> notes.md
           fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-ui-release-notes
+          path: apps/agents/pi-ui/notes.md
+          if-no-files-found: error
+
+  pi-ui-release:
+    needs: [route, pi-ui-release-build]
+    if: needs.route.outputs.profile == 'pi-ui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{  needs.route.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{  github.event.repository.default_branch }}
+          path: .monorepo-tools
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: pi-ui-release-notes
+          path: pi-ui-release-notes
       - name: Create or update GitHub Release metadata
         env:
           GH_TOKEN: ${{  github.token }}
+          GH_REPO: ${{  github.repository }}
         run: |
           bash "$GITHUB_WORKSPACE/.monorepo-tools/.github/scripts/publish-release.sh" \
-            metadata "$TAG" "pi-ui ${TAG#pi-ui-}" notes.md true false
+            metadata "$TAG" "pi-ui ${TAG#pi-ui-}" pi-ui-release-notes/notes.md true false

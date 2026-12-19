@@ -9,7 +9,7 @@ This documents how this fork cuts a release so the next one only takes a few min
 
 ### What CI produces
 
-The monorepo's central CI and Release workflows build the release APK **twice** — same code, two signatures. The CI project matrix selects this app on changed paths and preserves its every-other-month scheduled build/artifact; the Release router selects it only for a published release (or an explicit manual retry):
+On trusted `main` pushes, scheduled runs and manual runs on `main`, the central CI builds the release APK **twice** — same code, two signatures. Pull-request CI withholds the signing secret and builds only the test-key artifact. The CI project matrix selects this app on changed paths and preserves its every-other-month scheduled artifact; the Release router selects it only for a published release (or an explicit manual retry):
 
 | Artifact | Tag pattern | Signed with | Installable next to |
 | --- | --- | --- | --- |
@@ -63,8 +63,8 @@ is the distribution build for anything else.
 
    The `release.yml` Termux profile builds both APKs and attaches them plus
    `checksums-sha256.txt` to the release; it also runs on `release: published`
-   when workflow events are enabled. If it fails it deletes the release and the
-   tag again, so the tag is safe to retry.
+   when workflow events are enabled. A reported APK-build or asset-upload failure
+   deletes the release and tag; setup or artifact-transfer failures leave them intact.
 5. **Verify**: download the release APKs, check `checksums-sha256.txt`, install the
    emacs-signed APK next to the re-signed Termux and confirm session sharing works.
 ##
