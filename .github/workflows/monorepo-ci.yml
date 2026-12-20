@@ -190,6 +190,7 @@ jobs:
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace archlinux:latest bash -euc '
             pacman -Syu --noconfirm --needed git qt6-declarative quickshell python just
+            git config --global --add safe.directory /workspace
             export GITHUB_WORKSPACE=/workspace
             export QMLLINT="$(command -v qmllint || find /usr/lib/qt6 -name qmllint -type f | head -1)"
             export QTQML=/usr/lib/qt6/qml
