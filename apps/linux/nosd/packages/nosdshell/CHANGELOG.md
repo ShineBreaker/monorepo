@@ -10,6 +10,18 @@
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-20
+
+修复内置文档与社区模板的图片链接：生成脚本保留并改写图片引用，图片随仓库分发，不再依赖失效的外链。
+
+---
+
+### 修复
+
+- **内置文档图片链接**：`Scripts/docs/vendor-legacy-docs.py` 复制本地 Markdown 图片资源并改写相对路径，恢复 `docs/legacy` 中 discord、steam、gtk-qt 等页面的截图显示（e95764e4）。
+- **社区模板图片链接**：`Scripts/dev/sync-community-templates.py` 把模板 README 的相对图片引用改写为钉版本的上游原始地址（e95764e4）。
+- **回归测试**：新增 `Scripts/test/test-vendor-doc-images.py` 覆盖两份脚本的图片复制与改写行为（e95764e4）。
+
 ## [1.8.1] - 2026-12-19
 
 源码并入 `ShineBreaker/monorepo` 后的首个版本，界面与行为与 1.8.0 相同。
