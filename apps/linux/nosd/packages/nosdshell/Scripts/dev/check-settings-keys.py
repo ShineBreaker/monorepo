@@ -38,6 +38,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+# 仓库根：<repo>/apps/linux/nosd/packages/nosdshell/Scripts/dev/ 向上 6 层。
+WORKSPACE = ROOT.parents[4]
 DEFAULTS = ROOT / "Assets" / "settings-default.json"
 SETTINGS_QML = ROOT / "Commons" / "Settings.qml"
 
@@ -261,7 +263,8 @@ def unregistered_deletes():
       - the migration file itself cites §6.1 (dead-key sweeps exempted by
         §6.1's scope note, e.g. Migration80).
     """
-    design = (ROOT / "DESIGN.md").read_text(errors="replace")
+    # DESIGN.md 是内容文档，已迁到仓库根 docs/nosdshell/。
+    design = (WORKSPACE / "docs" / "nosdshell" / "DESIGN.md").read_text(errors="replace")
     m = re.search(r"### 6\.1.*?\n## ", design, re.S)
     section = m.group(0) if m else ""
     hits = []
@@ -405,7 +408,7 @@ def main():
         problems += 1
 
     for hit in unregistered_deletes():
-        print(f"unregistered removal: {hit} — register it in DESIGN.md §6.1, or cite §6.1 in the migration")
+        print(f"unregistered removal: {hit} — register it in docs/nosdshell/DESIGN.md §6.1, or cite §6.1 in the migration")
         problems += 1
 
     for hit in orphaned_service_writes(corpus):

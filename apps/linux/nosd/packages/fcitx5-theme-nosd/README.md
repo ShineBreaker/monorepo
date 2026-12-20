@@ -47,7 +47,7 @@ make install          # 装到 $PREFIX/share/fcitx5/themes/{nosd,nosd-dark}
 ## 发版
 
 独立组件发版：tag `fcitx5-theme-nosd-v<version>`，见仓根
-[`docs/adr/0001`](../../docs/adr/0001-monorepo.md) 与
+[`docs/adr/0001`](../../../../../docs/nosd-monorepo/adr/0001-monorepo.md) 与
 `tools/release/build.py`。
 
 ## 参考

@@ -63,16 +63,16 @@ nosDshell 是 Noctalia v4（基于 Quickshell/QML 的 Wayland shell）的分叉�
 
 按这次改动的性质读对应的文件：
 
-- 写 QML、新增或修改设置、改界面文案时，读 [`CODING_STANDARDS.md`](./CODING_STANDARDS.md)。
-- 界面行为不符合预期、需要取证或复现时，读 [`DEBUGGING.md`](./DEBUGGING.md)。
-- 新写工具或改 `tools/*/` 的依赖时，读 [`TOOLS.md`](./TOOLS.md)。
-- 发版时，读 [`docs/RELEASE.md`](./docs/RELEASE.md)。
+- 写 QML、新增或修改设置、改界面文案时，读 [`CODING_STANDARDS.md`](../../../../../docs/nosdshell/CODING_STANDARDS.md)。
+- 界面行为不符合预期、需要取证或复现时，读 [`DEBUGGING.md`](../../../../../docs/nosdshell/DEBUGGING.md)。
+- 新写工具或改 `tools/*/` 的依赖时，读 [`TOOLS.md`](../../../../../docs/nosdshell/TOOLS.md)。
+- 发版时，读 [`docs/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)。
 
 ## 维护文档
 
 - 每条规则只写在一个地方。本文件放每次任务都用得上的规则，分支文档放只在某类任务里用的规则，`DESIGN.md` 放视觉与交互规格，其他位置需要时链接过去。
 - 把一次修复的经验写进文档时，写成通用规则：在哪一类情况下怎么做，为什么。需要时附一个代码位置作为例子。事故经过写在提交正文里。
-- `docs/` 同时是 GitHub Pages 站点，配置在 `docs/_config.yml`。`docs/legacy/` 由 `Scripts/docs/vendor-legacy-docs.py` 从上游 noctalia-docs 生成，CI 会重新生成并比对；要改其中内容，就改脚本后重新生成。
+- 内容文档统一在仓库根 `docs/nosdshell/`，由仓库 `site/` 生成文档站（Pages 只发布这一个站点）。`docs/nosdshell/legacy/` 由 `Scripts/docs/vendor-legacy-docs.py` 从上游 noctalia-docs 生成，CI 会重新生成并比对；要改其中内容，就改脚本后重新生成。
 
 ## 提交
 

@@ -36,7 +36,7 @@ Simplified Chinese, and Japanese, and the repo auto-loads its own extension.
 
 The living cockpit release. The v2 widgets are gone; rendering is now driven by
 precomputed motion primitives, a multi-tier timer engine, and async data
-sources, and the visual spec lives in [DESIGN.md](DESIGN.md).
+sources, and the visual spec lives in [DESIGN.md](../../../docs/pi-ui/DESIGN.md).
 
 ### Added
 

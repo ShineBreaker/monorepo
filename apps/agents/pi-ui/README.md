@@ -96,6 +96,6 @@ bun test
 bun run bench
 ```
 
-See [DESIGN.md](DESIGN.md) for the full visual and telemetry specification, and [AGENTS.md](AGENTS.md) for contributor invariants.
+See [DESIGN.md](../../../docs/pi-ui/DESIGN.md) for the full visual and telemetry specification, and [AGENTS.md](AGENTS.md) for contributor invariants.
 Tag pushes (`pi-ui-v*`) are routed by the monorepo's [central Release workflow](../../../.github/workflows/release.yml), which reruns the project gate and publishes the matching CHANGELOG section as a GitHub Release.
-The Pi integration map for future extension work lives in [docs/PI-API.md](docs/PI-API.md).
+The Pi integration map for future extension work lives in [docs/PI-API.md](../../../docs/pi-ui/PI-API.md).

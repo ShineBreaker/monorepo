@@ -34,11 +34,11 @@ agenote-el 把终端命令变成 Emacs 交互命令。卡片就是普通的 org 
   (agenote-org-directory "~/Documents/Org"))
 ```
 
-需要 Emacs 29.1 及以上，无第三方 elisp 依赖。安装步骤、键位表、browse mode 全部按键说明和配置项见 [使用文档](docs/usage.md)。
+需要 Emacs 29.1 及以上，无第三方 elisp 依赖。安装步骤、键位表、browse mode 全部按键说明和配置项见 [使用文档](../../../../../docs/agenote/packages/agenote-el/usage.md)。
 
 ## 深入阅读
 
-- [使用文档](docs/usage.md)
+- [使用文档](../../../../../docs/agenote/packages/agenote-el/usage.md)
 - [English README](README.md)
 - [agenote 主仓库](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 

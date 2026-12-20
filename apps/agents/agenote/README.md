@@ -44,28 +44,28 @@ agenote search "关键词"       # 跨域搜索
 
 ## 组件
 
-monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 0005](docs/adr/0005-monorepo-unify-seven-components.md)）：
+monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 0005](../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)）：
 
 | 组件 | 是什么 | 发布渠道 |
 | --- | --- | --- |
-| [`packages/agenote`](packages/agenote/) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` |
-| [`packages/agenote-el`](packages/agenote-el/) | Emacs 插件，纯 CLI 适配层 | ELPA tar |
-| [`packages/agenote-hooks`](packages/agenote-hooks/) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（monorepo 仓库根 `.claude-plugin/`） |
-| [`packages/agenote-cindy`](packages/agenote-cindy/) | Cindy ghost 插件 | `.cindy` zip |
-| [`packages/agenote-pi`](packages/agenote-pi/) | Pi 扩展，标准 Pi package（随包带三个 skill） | `pi install` / Release tar.gz |
-| [`packages/agenote-hermes`](packages/agenote-hermes/) | hermes Python 插件 | Release tar.gz |
-| [`packages/dsh-agenote`](packages/dsh-agenote/) | DSH cordis bundle（npm） | npm `dsh-agenote` |
-| [`packages/agenote-skills`](packages/agenote-skills/) | 3 个 agent skill（base / curator / review），行为规范的载体 | Release tar.gz |
+| [`packages/agenote`](packages/agenote) | Python CLI，**唯一实现层**：卡片状态机、双域搜索、注入简报 | PyPI `agenote` |
+| [`packages/agenote-el`](packages/agenote-el) | Emacs 插件，纯 CLI 适配层 | ELPA tar |
+| [`packages/agenote-hooks`](packages/agenote-hooks) | **Claude Code / Codex / ZCode 共用插件**（三份 manifest + 共用 hooks；`Stop` 事件由宿主保证只在正常结束触发） | marketplace（monorepo 仓库根 `.claude-plugin/`） |
+| [`packages/agenote-cindy`](packages/agenote-cindy) | Cindy ghost 插件 | `.cindy` zip |
+| [`packages/agenote-pi`](packages/agenote-pi) | Pi 扩展，标准 Pi package（随包带三个 skill） | `pi install` / Release tar.gz |
+| [`packages/agenote-hermes`](packages/agenote-hermes) | hermes Python 插件 | Release tar.gz |
+| [`packages/dsh-agenote`](packages/dsh-agenote) | DSH cordis bundle（npm） | npm `dsh-agenote` |
+| [`packages/agenote-skills`](packages/agenote-skills) | 3 个 agent skill（base / curator / review），行为规范的载体 | Release tar.gz |
 
 ## 文档
 
-- [使用指南](packages/agenote/docs/usage.md) — 安装、命令全集、配置、架构
-- [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境与 commit 规范
+- [使用指南](../../../docs/agenote/packages/agenote/usage.md) — 安装、命令全集、配置、架构
+- [CONTRIBUTING.md](../../../docs/agenote/CONTRIBUTING.md) — 开发环境与 commit 规范
 - [AGENTS.md](AGENTS.md) — monorepo 规范本体（改代码前必读）
-- [docs/adr/](docs/adr/) — 跨组件架构决策
-- [docs/PLUGIN_CAPABILITIES.md](docs/PLUGIN_CAPABILITIES.md) — 各宿主插件功能基线与豁免记录
-- [docs/SETUP_AND_PLUGIN_CHANNELS.md](docs/SETUP_AND_PLUGIN_CHANNELS.md) — 各宿主原生安装通道调研（2026-12）
-- [CONTEXT.md](CONTEXT.md) — 领域术语：卡片、记忆条目、reconcile 是什么
+- [docs/adr/](../../../docs/agenote/adr) — 跨组件架构决策
+- [docs/PLUGIN_CAPABILITIES.md](../../../docs/agenote/PLUGIN_CAPABILITIES.md) — 各宿主插件功能基线与豁免记录
+- [docs/SETUP_AND_PLUGIN_CHANNELS.md](../../../docs/agenote/SETUP_AND_PLUGIN_CHANNELS.md) — 各宿主原生安装通道调研（2026-12）
+- [CONTEXT.md](../../../docs/agenote/CONTEXT.md) — 领域术语：卡片、记忆条目、reconcile 是什么
 
 ## License
 

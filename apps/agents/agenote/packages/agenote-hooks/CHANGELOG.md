@@ -2,7 +2,7 @@
 
 本文件记录本组件的显著变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本管理遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见 [ADR 0005](../../docs/adr/0005-monorepo-unify-seven-components.md)），由 `<component>-v<version>` 形式的 tag 触发发布。
+本组件是 [agenote](https://github.com/ShineBreaker/agenote) monorepo 的组成部分（布局与发布约定见 [ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)），由 `<component>-v<version>` 形式的 tag 触发发布。
 
 ## [0.1.0] - 2026-12-03
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# release.sh — prepare and tag a nosdshell release (automates docs/RELEASE.md).
+# release.sh — prepare and tag a nosdshell release (automates docs/nosdshell/RELEASE.md).
 #
 # Publishing is CI's job: pushing the nosdshell-v* tag runs
 # .github/workflows/release.yml（monorepo 组件路由，见仓根 workflows），
 # which validates the version spots, creates or refreshes the GitHub release.
 # This script only does the local half — changelog, version bump, lint,
 # About-page shot, release commit and the annotated tag.  Bumping the
-# nosd-pkgs pin is a separate manual step after the tag (docs/RELEASE.md):
+# nosd-pkgs pin is a separate manual step after the tag (docs/nosdshell/RELEASE.md):
 # it stays on this machine so the commit carries your own signature instead
 # of a bot's.
 #

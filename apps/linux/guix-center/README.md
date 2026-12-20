@@ -59,7 +59,7 @@
 
 ## 快速上手
 
-详细开发环境与 Guix 打包安装步骤请查阅 [打包与系统集成指南](docs/PACKAGING.md)。
+详细开发环境与 Guix 打包安装步骤请查阅 [打包与系统集成指南](../../../docs/guix-center/PACKAGING.md)。
 
 ```sh
 direnv allow               # 按 manifest.scm 提供 go、git、gtk (GTK 4)、pango、cairo、harfbuzz
@@ -76,17 +76,17 @@ Guix Center 的内部设计、术语契约、安全不变量与工具链细节�
 
 | 主题 | 文档 | 说明 |
 |---|---|---|
-| **从零接管指南** | [新手路径与当前边界](docs/design/NOVICE-PATH.md) | 从安装器单文件、纯 Guix Home 或既有系统开始接管的步骤与安全边界 |
-| **仓库结构契约** | [配置仓库结构契约（STRUCTURE）](docs/design/STRUCTURE.md) | 目录布局、`guix-center/repo.scm` 多主机清单、集合写法与注释契约 |
-| **需求与架构规格** | [需求规格（SPEC）](docs/SPEC.md) | 核心功能模型、形状推断规则、部署管线、特权助手白名单、安全不变量与包依赖图 |
-| **领域术语表** | [领域术语（CONTEXT）](CONTEXT.md) | Config / Collection / Assembly / Replica / Machine Ref / Deploy 等统一词汇 |
-| **视觉与交互规范** | [设计系统（DESIGN）](DESIGN.md) | 信息架构、MD3 Expressive 色彩角色、字体排印、桌面适配与主题注入管道 |
-| **兼容评估与边界** | [复杂配置兼容能力与边界](docs/design/COMPLEX-CONFIG-REPORT.md) | 真实复杂仓与社区 Level 1–4 仓库的实测接管能力与 fail-closed 硬边界 |
-| **写入与路径机制** | [写入模型](docs/WRITE-MODEL.md) · [运行时路径](docs/RUNTIME-PATHS.md) | 最小字节替换四原语、仓库可移动 `%repo-root` 与 derivation 一致性 |
-| **功能与扩展体系** | [系统四层模型](docs/SYSTEM-MODEL.md) · [插件协议](docs/PLUGINS.md) | 声明/脚本/材料/运行四层模型，以及 JSON 进程插件发现与执行契约 |
-| **布局范本** | [最小配置布局示例](docs/examples/minimal-repo/) | 可对照的模块化配置仓库最小骨架 |
-| **打包与部署** | [打包指南（PACKAGING）](docs/PACKAGING.md) | `modules/monorepo/packages/guix-center.scm` 构建阶段、GTK 4 runtime wrapper、`polkit` 策略与入频道步骤 |
-| **架构决策与调研** | [决策记录（ADR）](docs/DECISIONS.md) · [调研事实（RESEARCH）](docs/RESEARCH.md) | A-01 至 A-29 关键架构裁决与本机环境/框架实测依据 |
+| **从零接管指南** | [新手路径与当前边界](../../../docs/guix-center/design/NOVICE-PATH.md) | 从安装器单文件、纯 Guix Home 或既有系统开始接管的步骤与安全边界 |
+| **仓库结构契约** | [配置仓库结构契约（STRUCTURE）](../../../docs/guix-center/design/STRUCTURE.md) | 目录布局、`guix-center/repo.scm` 多主机清单、集合写法与注释契约 |
+| **需求与架构规格** | [需求规格（SPEC）](../../../docs/guix-center/SPEC.md) | 核心功能模型、形状推断规则、部署管线、特权助手白名单、安全不变量与包依赖图 |
+| **领域术语表** | [领域术语（CONTEXT）](../../../docs/guix-center/CONTEXT.md) | Config / Collection / Assembly / Replica / Machine Ref / Deploy 等统一词汇 |
+| **视觉与交互规范** | [设计系统（DESIGN）](../../../docs/guix-center/DESIGN.md) | 信息架构、MD3 Expressive 色彩角色、字体排印、桌面适配与主题注入管道 |
+| **兼容评估与边界** | [复杂配置兼容能力与边界](../../../docs/guix-center/design/COMPLEX-CONFIG-REPORT.md) | 真实复杂仓与社区 Level 1–4 仓库的实测接管能力与 fail-closed 硬边界 |
+| **写入与路径机制** | [写入模型](../../../docs/guix-center/WRITE-MODEL.md) · [运行时路径](../../../docs/guix-center/RUNTIME-PATHS.md) | 最小字节替换四原语、仓库可移动 `%repo-root` 与 derivation 一致性 |
+| **功能与扩展体系** | [系统四层模型](../../../docs/guix-center/SYSTEM-MODEL.md) · [插件协议](../../../docs/guix-center/PLUGINS.md) | 声明/脚本/材料/运行四层模型，以及 JSON 进程插件发现与执行契约 |
+| **布局范本** | [最小配置布局示例](docs/examples/minimal-repo) | 可对照的模块化配置仓库最小骨架 |
+| **打包与部署** | [打包指南（PACKAGING）](../../../docs/guix-center/PACKAGING.md) | `modules/monorepo/packages/guix-center.scm` 构建阶段、GTK 4 runtime wrapper、`polkit` 策略与入频道步骤 |
+| **架构决策与调研** | [决策记录（ADR）](../../../docs/guix-center/DECISIONS.md) · [调研事实（RESEARCH）](../../../docs/guix-center/RESEARCH.md) | A-01 至 A-29 关键架构裁决与本机环境/框架实测依据 |
 | **贡献与开发约定** | [Agent 开发约定](AGENTS.md) | 构建测试命令、核心硬约束、MyGo 原生 UI 写法与文档规范 |
 
 ---

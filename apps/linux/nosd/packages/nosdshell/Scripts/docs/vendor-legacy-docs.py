@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Vendor the archived Noctalia v4 docs into docs/legacy/ for GitHub Pages.
+"""Vendor the archived Noctalia v4 docs into docs/nosdshell/legacy/ for the docs site.
 
 Source: github.com/noctalia-dev/noctalia-docs @ ed33c13
         src/content/docs/noctalia-shell-legacy/**/*.mdx
 
 The upstream docs are Astro/Starlight MDX. This script flattens the
 Starlight-specific constructs to plain kramdown markdown that Jekyll
-(default GitHub Pages engine, just-the-docs theme) can render:
+(plain markdown, as the repo docs site expects) can render:
 
   import ...                          -> dropped (image imports tracked)
   :::tip|note|caution|info|important|danger[title]  -> blockquote callout
@@ -31,7 +31,7 @@ generated index.md (just-the-docs needs a real parent page per nav level).
 Usage:
   Scripts/docs/vendor-legacy-docs.py /path/to/noctalia-docs-clone
 
-Idempotent: docs/legacy/ is fully regenerated on every run.
+Idempotent: docs/nosdshell/legacy/ is fully regenerated on every run.
 """
 
 import json
@@ -43,7 +43,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = REPO / "docs" / "legacy"
+# 内容文档已统一到仓库根 docs/nosdshell/；脚本只写 legacy 子树。
+WORKSPACE = REPO.parents[4]
+OUT = WORKSPACE / "docs" / "nosdshell" / "legacy"
 ASSET_OUT = OUT / "assets"
 
 # Section labels -> nav titles. Directories without a source landing page get

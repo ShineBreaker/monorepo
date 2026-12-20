@@ -1,6 +1,6 @@
 # CrossInbox Agent 入口
 
-CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用者的功能概述见 [README.md](README.md)，构建环境和真机验收见 [docs/BUILD.md](docs/BUILD.md)。
+CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用者的功能概述见 [README.md](README.md)，构建环境和真机验收见 [docs/BUILD.md](../../../docs/crossinbox/BUILD.md)。
 
 ## 职责边界
 

@@ -6,9 +6,9 @@ and the machine must never steal attention through jank, layout drift, or noisy 
 
 ## First Pass
 
-1. Read [DESIGN.md](DESIGN.md) before changing layout, palette, HUD mode, visor art,
+1. Read [DESIGN.md](../../../docs/pi-ui/DESIGN.md) before changing layout, palette, HUD mode, visor art,
    emotional copy, or telemetry rules.
-2. Read [docs/PI-API.md](docs/PI-API.md) before adding an event, UI method, shortcut,
+2. Read [docs/PI-API.md](../../../docs/pi-ui/PI-API.md) before adding an event, UI method, shortcut,
    overlay, mouse handler, or lifecycle resource.
 3. Search the existing tests and the installed `node_modules/@earendil-works/` type
    declarations before assuming an API shape. Pi's internal method names are not an

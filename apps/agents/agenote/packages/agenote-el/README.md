@@ -34,11 +34,11 @@ One rule holds the implementation together: every CLI call goes through `agenote
   (agenote-org-directory "~/Documents/Org"))
 ```
 
-Needs Emacs 29.1 or later, with no third-party elisp dependencies. For installation steps, the keybinding table, the full browse mode reference and every configuration option, see the [usage guide](docs/usage.md).
+Needs Emacs 29.1 or later, with no third-party elisp dependencies. For installation steps, the keybinding table, the full browse mode reference and every configuration option, see the [usage guide](../../../../../docs/agenote/packages/agenote-el/usage.md).
 
 ## Read more
 
-- [Usage guide](docs/usage.md)
+- [Usage guide](../../../../../docs/agenote/packages/agenote-el/usage.md)
 - [中文 README](README.zh.md)
 - [agenote main repo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 

@@ -77,7 +77,7 @@ agenote init                    # 初始化知识库，默认 ~/Documents/Org
 agenote add --title "并发写入测试" --category testing --tech Python
 ```
 
-完整命令、配置项和架构说明见 [使用文档](docs/usage.md)。
+完整命令、配置项和架构说明见 [使用文档](../../../../../docs/agenote/packages/agenote/usage.md)。
 
 ## 不适合谁
 
@@ -94,9 +94,9 @@ agenote add --title "并发写入测试" --category testing --tech Python
 
 ## 深入阅读
 
-- [使用文档](docs/usage.md)：安装、命令参考、配置、架构、开发
+- [使用文档](../../../../../docs/agenote/packages/agenote/usage.md)：安装、命令参考、配置、架构、开发
 - [English README](README.md)
-- [贡献指南](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [架构决策](docs/adr/)
+- [贡献指南](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [版本历史](CHANGELOG.md) · [架构决策](../../../../../docs/agenote/packages/agenote/adr)
 - [术语表](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTEXT.md)：卡片、记忆条目、reconcile 这些词的确切含义
 
 ## 许可证

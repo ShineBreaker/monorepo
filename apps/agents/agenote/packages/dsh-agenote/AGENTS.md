@@ -34,7 +34,7 @@ DeepSeek Harness（DSH）的 agenote 集成插件：Cordis bundle，纯 ESM、�
 
 ## 发布
 
-发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；渠道是 **npm + GitHub Release**（`release.yml` 的 `publish-npm` job 跑 `npm publish dist/*.tgz`），版本声明在 `package.json`。
+发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../../../../docs/agenote/CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；渠道是 **npm + GitHub Release**（`release.yml` 的 `publish-npm` job 跑 `npm publish dist/*.tgz`），版本声明在 `package.json`。
 
 本包独有的三条约束：
 

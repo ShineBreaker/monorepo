@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/design-mockup/icon-master.svg" width="88" height="88" alt="LZSync" />
+<img src="../../../docs/lzsync/design-mockup/icon-master.svg" width="88" height="88" alt="LZSync" />
 
 # LZSync
 
@@ -13,7 +13,7 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/lzsync)
 
-[English](./README.md) | **简体中文**
+[English](README.md) | **简体中文**
 
 </div>
 
@@ -58,11 +58,11 @@ LZSync 支持四个 osu!lazer fork——官方 **osu!lazer**、**DeltaLazer**、
 
 **同步台。** 全部客户端一屏尽览：每个客户端经同一条本地中枢拉取与写入，类别开关与同步按钮各就各位。
 
-![LZSync 同步台](docs/screenshots/sync-console.png)
+![LZSync 同步台](../../../docs/lzsync/screenshots/sync-console.png)
 
 **设置。** 语言、基准端、数据目录与备份路径、引擎与链接支持状态，客户端运行期间拦住写入的进程守卫，以及高级选项与日志查看。
 
-![LZSync 设置](docs/screenshots/settings.png)
+![LZSync 设置](../../../docs/lzsync/screenshots/settings.png)
 
 ## 下载安装
 
@@ -80,13 +80,13 @@ LZSync 支持四个 osu!lazer fork——官方 **osu!lazer**、**DeltaLazer**、
 
 存储架构、三方判定细节、各端兼容规则、安全约束与源码构建流程已拆分为独立文档：
 
-- [技术与构建说明](./docs/technical.zh-CN.md)
-- [产品行为模型与同步体系设计](./docs/design.md)
-- [界面与交互设计准则](./docs/ui-spec.md)
-- [Native 动态库构建手册](./docs/dev-native.md)
-- [架构决策记录](./docs/adr/)
-- [各客户端差异调研笔记](./docs/research/)
+- [技术与构建说明](../../../docs/lzsync/technical.zh-CN.md)
+- [产品行为模型与同步体系设计](../../../docs/lzsync/design.md)
+- [界面与交互设计准则](../../../docs/lzsync/ui-spec.md)
+- [Native 动态库构建手册](../../../docs/lzsync/dev-native.md)
+- [架构决策记录](../../../docs/lzsync/adr)
+- [各客户端差异调研笔记](../../../docs/lzsync/research)
 
 ## 许可证
 
-[MITNC-1.0](./LICENSE)
+[MITNC-1.0](LICENSE)

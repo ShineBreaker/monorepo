@@ -88,9 +88,9 @@
 
 ### 1. 安装或构建
 
-预编译发行产物（`.deb`、`.rpm`、`.AppImage`）与源码包发布在 [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases)。安装前请先校验 `sha256sum -c SHA256SUMS`；支持的系统与产物说明见 [发布与版本规范](docs/RELEASE.md)。
+预编译发行产物（`.deb`、`.rpm`、`.AppImage`）与源码包发布在 [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases)。安装前请先校验 `sha256sum -c SHA256SUMS`；支持的系统与产物说明见 [发布与版本规范](../../../docs/dsh-glance/RELEASE.md)。
 
-也可以从源码构建：使用 [GNU Guix](https://guix.gnu.org/)，或使用现代 Linux 发行版的原生工具链（见 [开发与验证](docs/DEVELOPMENT.md)）：
+也可以从源码构建：使用 [GNU Guix](https://guix.gnu.org/)，或使用现代 Linux 发行版的原生工具链（见 [开发与验证](../../../docs/dsh-glance/DEVELOPMENT.md)）：
 
 ```sh
 just pkg-install        # 构建并安装到当前 Guix profile（~/.guix-profile）
@@ -141,11 +141,11 @@ dsh-glance --quit               # 优雅退出常驻进程
 
 | 文档 | 内容说明 |
 | :--- | :--- |
-| [使用指南（User Guide）](docs/GUIDE.md) | 安装打包、首次引导、凭据机制、桌面伴侣操作、CLI 与 Wayland/niri 集成、已知限制 |
-| [配置与插件参考（Configuration & Plugin）](docs/CONFIGURATION.md) | `config.toml` 全字段表、热重载规则、语言探测优先级、DSH 设置插件与路由 |
-| [原生桌宠说明（Native Desktop Pet）](docs/DESKTOP_PET.md) | 素材查找顺序、pet pack、GStreamer 解码与输入区裁剪、物理交互、资源占用 |
-| [开发与验证（Development & Verification）](docs/DEVELOPMENT.md) | Guix 开发环境、`justfile` 指令、代码门禁、i18n 检查与真机测试 |
-| [当前架构地图（Architecture Map）](docs/engineering/ARCHITECTURE.md) | 运行时模块拓扑、状态所有权与边界约定 |
+| [使用指南（User Guide）](../../../docs/dsh-glance/GUIDE.md) | 安装打包、首次引导、凭据机制、桌面伴侣操作、CLI 与 Wayland/niri 集成、已知限制 |
+| [配置与插件参考（Configuration & Plugin）](../../../docs/dsh-glance/CONFIGURATION.md) | `config.toml` 全字段表、热重载规则、语言探测优先级、DSH 设置插件与路由 |
+| [原生桌宠说明（Native Desktop Pet）](../../../docs/dsh-glance/DESKTOP_PET.md) | 素材查找顺序、pet pack、GStreamer 解码与输入区裁剪、物理交互、资源占用 |
+| [开发与验证（Development & Verification）](../../../docs/dsh-glance/DEVELOPMENT.md) | Guix 开发环境、`justfile` 指令、代码门禁、i18n 检查与真机测试 |
+| [当前架构地图（Architecture Map）](../../../docs/dsh-glance/engineering/ARCHITECTURE.md) | 运行时模块拓扑、状态所有权与边界约定 |
 
 ---
 

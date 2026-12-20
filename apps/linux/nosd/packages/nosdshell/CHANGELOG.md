@@ -1,6 +1,6 @@
 # Changelog
 
-每次发版时，本文件中对应版本的条目就是 GitHub Release 的正文（流程见 `docs/RELEASE.md`）。
+每次发版时，本文件中对应版本的条目就是 GitHub Release 的正文（流程见 `docs/nosdshell/RELEASE.md`）。
 日常开发把变化记在 `[Unreleased]` 下，发版时改成新版号并写上日期。
 
 条目结构（自 v1.1.1 起）分三部分。开头一段面向用户的简介，可以带宣传口吻，用一两句话概括本次全部改动。

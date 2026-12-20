@@ -4,7 +4,7 @@
 `packages/nosd-gtk-theme/`；历史条目继承自 nosd-app-themes 仓）。
 逐步实施过程、验证数据与当时的判断见
 
-[docs/implementation-log.md](docs/implementation-log.md)。
+[docs/implementation-log.md](../../../../../docs/nosd-gtk-theme/implementation-log.md)。
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 

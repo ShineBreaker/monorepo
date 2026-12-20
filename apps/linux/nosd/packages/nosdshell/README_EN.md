@@ -6,7 +6,7 @@
 
 ### The classic deepin 15 glass desktop for Wayland, powered by the full Noctalia v4 engine
 
-[中文](README.md) · [Wiki](https://nosdshell.github.io/nosDshell/) · [Design spec](DESIGN.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [Wiki](https://nosdshell.github.io/nosDshell/) · [Design spec](../../../../../docs/nosdshell/DESIGN.md) · [Changelog](CHANGELOG.md)
 
 [![GitHub Release](https://img.shields.io/github/v/release/nosDshell/nosd?style=for-the-badge&label=release&color=0081ff)](https://github.com/nosDshell/nosd/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](LICENSE)
@@ -30,12 +30,12 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 
 ## Why nosDshell
 
-- **Pixel-accurate DDE 15 design.** Sizes, opacities, corner radii, and animation curves come directly from the [GXDE-OS](https://github.com/GXDE-OS) source code (the community-maintained DDE 15) and are cited by file and line number in [`DESIGN.md`](DESIGN.md). Deliberate modern refinements, such as hairline borders, softer drop shadows, and theme-aware notification tiles, are marked 〔演进〕 (evolved) in the spec.
+- **Pixel-accurate DDE 15 design.** Sizes, opacities, corner radii, and animation curves come directly from the [GXDE-OS](https://github.com/GXDE-OS) source code (the community-maintained DDE 15) and are cited by file and line number in [`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md). Deliberate modern refinements, such as hairline borders, softer drop shadows, and theme-aware notification tiles, are marked 〔演进〕 (evolved) in the spec.
 - **One shell instead of a dozen daemons.** Taskbar, optional top status bar, fullscreen and mini app launchers, slide-out control center, grouped notification center, volume and brightness OSD, wallpaper manager, lock screen, fullscreen shutdown screen, and a native Polkit authentication agent all run in one process.
 - **Two taskbar modes plus an optional status bar.** Switch at any time between Fashion mode, a centered floating dock, and Efficient mode, a full-width edge bar with customizable left, center, and right widget zones. Both work on all four screen edges. In Fashion mode, you can also enable an independent macOS-style top status bar.
 - **Desktop-wide light and dark themes.** Frosted glass surfaces and `*-symbolic` monochrome icons adapt to light and dark modes, or pull a palette from your current wallpaper to theme GTK, terminals, and editors. A built-in `darkman` and `xdg-desktop-portal` daemon keeps GTK4, Qt, Electron apps, and `~/.local/share/{dark,light}-mode.d/` hook scripts in sync.
 - **Six Wayland compositors and built-in plugins.** Supports Niri, Hyprland, Sway, Scroll, Labwc, and MangoWC with multi-monitor layouts, per-display overrides, desktop widgets, and automatic settings migrations. Ships with a taskbar USB drive manager (mount, check capacity, and safely power off drives) and a Niri overview listener that opens the launcher as soon as you start typing in overview mode.
-- **No telemetry or brand clutter.** Upstream telemetry, update checks, and sponsor banners are removed, along with lock-screen, session-menu, and panel layout options that have no DDE counterpart. See [`DESIGN.md`](DESIGN.md) §6.1 for the complete removal registry.
+- **No telemetry or brand clutter.** Upstream telemetry, update checks, and sponsor banners are removed, along with lock-screen, session-menu, and panel layout options that have no DDE counterpart. See [`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §6.1 for the complete removal registry.
 
 ---
 
@@ -82,7 +82,7 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 - **Wayland compositor**: Niri, Hyprland, Sway, Scroll, Labwc, or MangoWC
 - **[quickshell-nosd fork](https://github.com/nosDshell/quickshell-nosd)**: 0.3.x; the shipped runtime must use the fork's `Quickshell.Services.Keyring` module. Upstream `quickshell` is only for an explicit compatibility check.
 - **Icon theme**: Papirus or deepin recommended
-- **Optional CLI tools** (a missing tool only disables its feature): `brightnessctl`, `ddcutil`, `wlsunset`, `wl-clipboard`, `cliphist`, `cava`, `power-profiles-daemon`, `udisksctl`. See [`CREDITS.md`](CREDITS.md) for what each tool provides.
+- **Optional CLI tools** (a missing tool only disables its feature): `brightnessctl`, `ddcutil`, `wlsunset`, `wl-clipboard`, `cliphist`, `cava`, `power-profiles-daemon`, `udisksctl`. See [`CREDITS.md`](../../../../../docs/nosdshell/CREDITS.md) for what each tool provides.
 
 ### Installation
 
@@ -99,9 +99,9 @@ Run `nosdshell --version` to print the shell and Quickshell versions. Shell comp
 ## Documentation
 
 - **[Wiki](https://nosdshell.github.io/nosDshell/)**: complete archive of the upstream Noctalia v4 documentation (installation, configuration, theming, plugin development, and IPC reference).
-- **[`DESIGN.md`](DESIGN.md)**: the DDE 15 visual and interaction specification. Every surface follows it.
-- **[`AGENTS.md`](AGENTS.md)**: architecture and maintenance rules, linking to [`CODING_STANDARDS.md`](CODING_STANDARDS.md), [`DEBUGGING.md`](DEBUGGING.md), and [`TOOLS.md`](TOOLS.md) by task type.
-- **[`CHANGELOG.md`](CHANGELOG.md)** and **[`docs/RELEASE.md`](docs/RELEASE.md)**: release notes and release workflow.
+- **[`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md)**: the DDE 15 visual and interaction specification. Every surface follows it.
+- **[`AGENTS.md`](AGENTS.md)**: architecture and maintenance rules, linking to [`CODING_STANDARDS.md`](../../../../../docs/nosdshell/CODING_STANDARDS.md), [`DEBUGGING.md`](../../../../../docs/nosdshell/DEBUGGING.md), and [`TOOLS.md`](../../../../../docs/nosdshell/TOOLS.md) by task type.
+- **[`CHANGELOG.md`](CHANGELOG.md)** and **[`docs/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)**: release notes and release workflow.
 
 ---
 
@@ -130,4 +130,4 @@ Code derived from upstream Noctalia remains under the MIT License. See [LICENSE-
 - **[GXDE-OS](https://github.com/GXDE-OS)**: the community-maintained DDE 15 and the source of our design measurements. The default wallpaper `deepin15-desktop.jpg` comes from its wallpaper repository (CC-BY-3.0 © UnionTech).
 - **deepin / DDE 15**: the original creators of this visual language.
 
-See [`CREDITS.md`](CREDITS.md) for the full list of credits and runtime dependencies.
+See [`CREDITS.md`](../../../../../docs/nosdshell/CREDITS.md) for the full list of credits and runtime dependencies.
