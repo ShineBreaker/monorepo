@@ -60,6 +60,20 @@ async function configuredLanguage(target) {
   return target.ok ? readConfigLanguage(target.path) : DEFAULT_LOCALE;
 }
 
+// DS-Bot 是否装在当前 profile：以 dsh-plugin-manager 的 profile 清单为准。该服务不在（精简 profile）、
+// 清单读不出来都按未安装处理，只是不显示绑定开关，不影响其余配置。
+async function dsBotInstalled(ctx) {
+  const manager = typeof ctx.get === 'function' ? ctx.get('pluginManager') : undefined;
+  if (!manager || typeof manager.listBundles !== 'function') return false;
+  try {
+    const [bundle] = await manager.listBundles({ names: ['ds-bot'] });
+    return Boolean(bundle && bundle.installed);
+  } catch (error) {
+    ctx.logger?.warn?.(`dsh-glance: could not tell whether ds-bot is installed (${error?.message ?? error})`);
+    return false;
+  }
+}
+
 function methodNotAllowedBody(method, locale) {
   const message = localizeError(
     locale,
@@ -79,7 +93,8 @@ function submittedLanguage(body) {
 
 /**
  * 构造路由处理函数。options.configPath 直接指定配置文件（测试用）；
- * options.env 用于按与 Rust 相同的规则解析配置路径（默认 process.env）。
+ * options.env 用于按与 Rust 相同的规则解析配置路径（默认 process.env）；
+ * options.dsBot 返回 DS-Bot 是否装在当前 profile（缺省按未安装）。
  */
 export function createConfigHandler(options = {}) {
   const env = options.env ?? process.env;
@@ -125,6 +140,7 @@ export function createConfigHandler(options = {}) {
         pets,
         hiddenPets,
         managedAssets,
+        dsBot: { installed: options.dsBot ? await options.dsBot() : false },
       });
     }
 
@@ -208,7 +224,7 @@ export function apply(ctx) {
         path: ROUTE_PATH,
         methods: ['GET', 'POST'],
         requestBody: 'buffered',
-        fetch: createConfigHandler(),
+        fetch: createConfigHandler({ dsBot: () => dsBotInstalled(ctx) }),
       }),
     'dsh-glance: config route',
   );

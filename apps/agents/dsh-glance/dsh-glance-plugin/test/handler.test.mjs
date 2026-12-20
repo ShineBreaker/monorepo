@@ -134,11 +134,62 @@ test('GET 缺失文件返回默认配置、路径与 schema，不创建目录', 
   assert.deepEqual(body.config, defaultConfig());
   assert.equal(body.config.ui.language, 'zh-CN');
   assert.deepEqual(body.schema, schemaEntries());
-  assert.equal(body.schema.length, 34);
+  assert.equal(body.schema.length, 35);
   assert.deepEqual(body.pets, []);
   assert.deepEqual(body.hiddenPets, []);
   assert.equal(body.managedAssets, false);
+  assert.deepEqual(body.dsBot, { installed: false });
   await assert.rejects(access(join(dir, 'dsh-glance')));
+});
+
+test('DS-Bot 是否已装由 pluginManager 的 profile 清单判定，读不到按未安装', async () => {
+  function wire(pluginManager) {
+    const routes = [];
+    const warnings = [];
+    apply({
+      effect(fn) {
+        return fn();
+      },
+      on() {
+        return async () => {};
+      },
+      logger: { warn(message) { warnings.push(message); } },
+      get(serviceName) {
+        return serviceName === 'pluginManager' ? pluginManager : undefined;
+      },
+      connection: {
+        fetch: {
+          register(route) {
+            routes.push(route);
+            return async () => {};
+          },
+        },
+      },
+    });
+    return { fetch: routes[0].fetch, warnings };
+  }
+  const installed = await wire({
+    async listBundles(options) {
+      assert.deepEqual(options, { names: ['ds-bot'] });
+      return [{ name: 'ds-bot', installed: true, enabled: true }];
+    },
+  }).fetch(makeRequest('GET'));
+  assert.deepEqual((await installed.json()).dsBot, { installed: true });
+
+  const notListed = await wire({ listBundles: async () => [] }).fetch(makeRequest('GET'));
+  assert.deepEqual((await notListed.json()).dsBot, { installed: false });
+
+  const noService = await wire(undefined).fetch(makeRequest('GET'));
+  assert.deepEqual((await noService.json()).dsBot, { installed: false });
+
+  const broken = wire({
+    listBundles: async () => {
+      throw new Error('profile read failed');
+    },
+  });
+  const failed = await broken.fetch(makeRequest('GET'));
+  assert.equal((await failed.json()).dsBot.installed, false);
+  assert.match(broken.warnings[0], /profile read failed/);
 });
 
 test('GET 在无配置目录、解析失败或越界时返回 HTTP 200 的 ok:false', async () => {
@@ -351,9 +402,9 @@ test('不支持的方法返回 405 与 JSON 错误体', async () => {
   }
 });
 
-test('schema 与保存输出的键顺序一致（34 个字段全部来自 schema）', () => {
+test('schema 与保存输出的键顺序一致（35 个字段全部来自 schema）', () => {
   const keys = schemaEntries().map(entry => entry.key);
-  assert.equal(keys.length, 34);
+  assert.equal(keys.length, 35);
   assert.deepEqual(
     [...new Set(keys.map(key => key.split('.')[0]))],
     SECTION_ORDER,
@@ -377,7 +428,7 @@ test('/i18n 与 /config 按 locale 矩阵解析语言（缺失/旧配置/显式/
   ).json();
   assert.equal(configBody.ok, true);
   assert.equal(configBody.config.ui.language, 'zh-CN');
-  assert.equal(configBody.schema.length, 34);
+  assert.equal(configBody.schema.length, 35);
 
   // 旧配置缺 [ui]：仍按 zh-CN。
   dir = await makeTempDir();

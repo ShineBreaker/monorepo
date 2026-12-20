@@ -25,10 +25,10 @@ test('JS 默认配置与 Rust DEFAULT_CONFIG 逐字段一致', () => {
   assert.equal(DEFAULT_CONFIG.ui.language, 'zh-CN');
 });
 
-test('schema 的 34 个字段都具备默认值、合法值与越界校验', async () => {
+test('schema 的 35 个字段都具备默认值、合法值与越界校验', async () => {
   const { defaultConfig, schemaEntries, validateConfig } = await import('../lib/schema.js');
   const entries = schemaEntries();
-  assert.equal(entries.length, 34);
+  assert.equal(entries.length, 35);
 
   const config = defaultConfig();
   assert.deepEqual(validateConfig(config), []);

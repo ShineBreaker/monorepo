@@ -51,8 +51,8 @@
 | `layer` | `"overlay"` \| `"top"` (`"overlay"`) | Restart | Wayland layer-shell layer for the pet window. |
 | `default_cwd` | string (`""`) | Restart | Default working directory for new pet sessions (absolute or `~`); empty keeps current behavior. |
 | `auto_new_session_secs` | int (`3600`, `1..=86400`) | Restart | Idle seconds before a pet session is rotated to a new one. |
-| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot when the DS-Bot plugin is installed; the plugin then owns all context. |
-| `ds_bot_id` | string (`""`) | Restart | Bot id or name to bind; empty keeps the native session flow. |
+| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. |
+| `ds_bot_id` | string (`""`) | Restart | Bot id to bind; empty keeps the native session flow. |
 | `ds_bot_endpoint` | string (`""`) | Restart | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json`. |
 | `ds_bot_token` | string (`""`) | Restart | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
@@ -61,10 +61,13 @@
 
 | Key | Type & Default | Effective | Notes |
 | :--- | :--- | :--- | :--- |
-| `palette` | `"default"` \| `"nord"` \| `"solarized"` \| `"gruvbox"` \| `"onedark"` \| `"github"` \| `"custom"` (`"default"`) | **Instant** (DSH WebUI) | Injected as `--dsw-alias-*` / `--base00..--base0F` into `body.style`; the DSH main UI recolors on save without reload. |
-| `custom_colors` | string (`""`) | **Instant** (DSH WebUI) | JSON array of 16 CSS colors, used only when `palette = "custom"`; empty is valid. |
+| `palette` | `"dsh"` \| `"onedark"` \| `"nord"` \| `"solarized-dark"` \| `"solarized-light"` \| `"gruvbox-dark"` \| `"gruvbox-light"` \| `"github"` \| `"default-dark"` \| `"default-light"` \| `"custom"` (`"dsh"`) | **Instant** (DSH WebUI) | `"dsh"` keeps DSH's own colors. Any other value remaps the scheme onto DSH's `--dsw-static-*` palette and publishes the scheme's slots as `--base00..--base17`, through DSH's official `ctx.theme.overrideTokens` layer; previewed while picking, kept once saved. |
+| `variant` | `"base24"` \| `"base16"` (`"base24"`) | **Instant** (DSH WebUI) | `base24` also uses `base10/11` (two backgrounds deeper than `base00`) and `base12..17` (bright accent variants, used in dark mode for dark schemes). `base16` uses only the classic 16 colors. |
+| `custom_colors` | string (`""`) | **Instant** (DSH WebUI) | JSON array of 16 or 24 CSS colors ordered from `base00` to `base17`, used only when `palette = "custom"`; a 16-color array is completed with the base24 fallback table; empty is valid. |
 
-> Theme coverage: the DSH WebUI follows the palette immediately. The native GTK companion (badge / pet / windows) keeps its system theme and does **not** follow these 16 colors yet — the three surfaces are not guaranteed to match exactly in this release.
+> How the remap works: every DSH gray step is matched by luminance onto the scheme's gray ramp, and each DSH accent step keeps its blend ratio against its main color while taking the scheme's accent. Both a light and a dark value are handed to DSH, which swaps them when the color scheme changes. Preset colors come from the [tinted-theming schemes](https://github.com/tinted-theming/schemes) repository.
+>
+> Theme coverage: the DSH WebUI follows the palette immediately. The native GTK companion (badge / pet / windows) keeps its system theme and does **not** follow these colors yet — the three surfaces are not guaranteed to match exactly in this release.
 
 ### `[ui]` — Interface Language
 

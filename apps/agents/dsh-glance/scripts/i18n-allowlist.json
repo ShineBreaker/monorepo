@@ -325,6 +325,24 @@
       "item": "parserDiagnostic",
       "rule": "js.english",
       "reason": "TOML 解析底层英文诊断，仅作为本地化包装 detail 参数；Han 仍拦截"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.js",
+      "item": "rampValue",
+      "rule": "js.english",
+      "reason": "生成的 CSS color-mix() 取值，只交给浏览器解析，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.js",
+      "item": "blendValue",
+      "rule": "js.english",
+      "reason": "生成的 CSS color-mix() 取值，只交给浏览器解析，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.js",
+      "item": "mapPalette",
+      "rule": "js.english",
+      "reason": "生成的 CSS color-mix() 取值，只交给浏览器解析，不是界面文案"
     }
   ]
 }

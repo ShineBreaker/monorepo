@@ -52,7 +52,8 @@ export const DEFAULT_CONFIG = deepFreeze({
     ds_bot_token: '',
   },
   theme: {
-    palette: 'default',
+    palette: 'dsh',
+    variant: 'base24',
     custom_colors: '',
   },
   ui: {
@@ -174,7 +175,23 @@ function validateUiLanguage(value) {
   return null;
 }
 
-const THEME_PALETTES = ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github', 'custom'];
+// 预设 id 与 lib/client.js 的 SCHEMES 键一致（dsh = 不换肤，沿用 DSH 原配色）。
+export const THEME_PALETTES = [
+  'dsh',
+  'onedark',
+  'nord',
+  'solarized-dark',
+  'solarized-light',
+  'gruvbox-dark',
+  'gruvbox-light',
+  'github',
+  'default-dark',
+  'default-light',
+  'custom',
+];
+
+// base24 追加 base10/11（更深的两级背景）与 base12..17（强调色的亮色变体）；base16 只用经典的 16 色。
+export const THEME_VARIANTS = ['base24', 'base16'];
 
 function validateThemePalette(value) {
   if (typeof value !== 'string' || !THEME_PALETTES.includes(value)) {
@@ -183,7 +200,14 @@ function validateThemePalette(value) {
   return null;
 }
 
-// 16 项 CSS 颜色数组序列化后的字符串；空串表示未启用自定义配色。
+function validateThemeVariant(value) {
+  if (typeof value !== 'string' || !THEME_VARIANTS.includes(value)) {
+    return { key: 'validation.theme_variant' };
+  }
+  return null;
+}
+
+// 16（base16）或 24（base24）项 CSS 颜色数组序列化后的字符串；空串表示未启用自定义配色。
 // 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束结构。
 function validateThemeColors(value) {
   if (typeof value !== 'string') return { key: 'validation.string' };
@@ -194,7 +218,11 @@ function validateThemeColors(value) {
   } catch {
     return { key: 'validation.theme_colors_invalid' };
   }
-  if (!Array.isArray(colors) || colors.length !== 16 || colors.some(color => typeof color !== 'string' || color.trim() === '')) {
+  if (
+    !Array.isArray(colors)
+    || (colors.length !== 16 && colors.length !== 24)
+    || colors.some(color => typeof color !== 'string' || color.trim() === '')
+  ) {
     return { key: 'validation.theme_colors_invalid' };
   }
   return null;
@@ -515,6 +543,16 @@ const FIELD_DEFS = [
     hot: true,
     hasNote: true,
     validate: validateThemePalette,
+  },
+  {
+    key: 'theme.variant',
+    section: 'theme',
+    name: 'variant',
+    kind: 'enum',
+    options: THEME_VARIANTS,
+    hot: true,
+    hasNote: true,
+    validate: validateThemeVariant,
   },
   {
     key: 'theme.custom_colors',

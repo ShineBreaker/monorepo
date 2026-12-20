@@ -7,86 +7,197 @@
       const h = React.createElement;
       const { useState, useEffect, useCallback } = React;
 
-      // base16 预设（16 色，base00..base0F）。dark/light 各一套，按 body[data-ds-dark-theme] 选。
-      // 颜色取自公开 base16 方案，作为 dsh-glance 自身配色模型，不来自 DSH 核心。
-      const BASE16_PRESETS = {
-        default: {
-          dark: ['#151517', '#1b1b1c', '#2c2c2e', '#3b3b3f', '#adb2b8', '#f9fafb', '#7aaaff', '#b58aff', '#ff8a8a', '#ffb454', '#a5d6a7', '#5ed6ff', '#2e3440', '#6b7280', '#4b3b7c', '#8bcea0'],
-          light: ['#ffffff', '#f9fafb', '#f1f3f5', '#e5e7eb', '#61666b', '#0f1115', '#4176e6', '#8b5cf6', '#dc2626', '#d97706', '#059669', '#0891b2', '#374151', '#9ca3af', '#0f766e', '#65a30d'],
-        },
-        nord: {
-          dark: ['#2e3440', '#343c4a', '#434c5e', '#4c566a', '#b8c5d6', '#eceff4', '#88c0d0', '#81a1c1', '#bf616a', '#d08770', '#a3be8c', '#8fbcbb', '#5e81ac', '#7b88a1', '#3b4252', '#616e88'],
-          light: ['#eceff4', '#e5e9f0', '#d8dee9', '#cbd5e1', '#4c566a', '#2e3440', '#375f85', '#5e81ac', '#bf616a', '#d08770', '#a3be8c', '#88c0d0', '#3b4252', '#7b88a1', '#434c5e', '#616e88'],
-        },
-        solarized: {
-          dark: ['#002b36', '#073642', '#164450', '#586e75', '#a4b4b3', '#eee8d5', '#64b5c5', '#6c71c4', '#dc322f', '#cb4b16', '#859900', '#2aa198', '#268bd2', '#93a1a1', '#b58900', '#d33682'],
-          light: ['#fdf6e3', '#eee8d5', '#e3dcc8', '#d3cbb4', '#4a5d62', '#073642', '#006c82', '#6c71c4', '#dc322f', '#cb4b16', '#859900', '#2aa198', '#268bd2', '#93a1a1', '#b58900', '#d33682'],
-        },
-        gruvbox: {
-          dark: ['#282828', '#3c3836', '#504945', '#665c54', '#bdae93', '#ebdbb2', '#fabd2f', '#fe8019', '#fb4934', '#d79921', '#b8bb26', '#8ec07c', '#83a598', '#a89984', '#928374', '#d3869b'],
-          light: ['#fbf1c7', '#ebdbb2', '#d5c4a1', '#bdae93', '#7c6f64', '#282828', '#b57614', '#af3a03', '#cc241d', '#d79921', '#98971a', '#458588', '#076678', '#665c54', '#928374', '#8f3f71'],
+      // 配色方案（base16 / base24，槽位语义遵循 tinted-theming 规范）：base00..07 是由背景到前景的灰阶，
+      // base08..0F 是强调色；base24 追加 base10/11（比 base00 更靠背景的两级）与 base12..17（亮色强调变体）。
+      // 色值取自 https://github.com/tinted-theming/schemes 的同名方案；dsh 由 DSH 自带调色板整理，
+      // 只用于预览和作为自定义起点——选它等于不换肤。variant 标记方案自身的明暗。
+      const SCHEMES = {
+        dsh: {
+          variant: 'dark',
+          colors: ['#151517', '#1b1b1c', '#2c2c2e', '#61666b', '#81858c', '#adb2b8', '#e1e5ee', '#f9fafb', '#ef4444', '#f59e0b', '#d79921', '#22c55e', '#60a5fa', '#4176e6', '#a78bfa', '#dc2626', '#111112', '#0c0c0d', '#f25a5a', '#fbbf24', '#4ed17e', '#93c5fd', '#7aaaff', '#c4b5fd'],
         },
         onedark: {
-          dark: ['#282c34', '#31363f', '#3f4451', '#4f5666', '#abb2bf', '#abb2bf', '#61afef', '#c678dd', '#e06c75', '#d19a66', '#98c379', '#56b6c2', '#61afef', '#5c6370', '#353b45', '#e5c07b'],
-          light: ['#fafafa', '#f0f0f0', '#e6e6e6', '#dcdcdc', '#7f848e', '#383a42', '#4078f2', '#a626a4', '#e45649', '#b75124', '#50a14f', '#0184bc', '#4078f2', '#7f848e', '#e5e5e6', '#986801'],
+          variant: 'dark',
+          colors: ['#282c34', '#3f4451', '#4f5666', '#545862', '#9196a1', '#abb2bf', '#e6e6e6', '#ffffff', '#e05561', '#d18f52', '#e6b965', '#8cc265', '#42b3c2', '#4aa5f0', '#c162de', '#bf4034', '#21252b', '#181a1f', '#ff616e', '#f0a45d', '#a5e075', '#4cd1e0', '#4dc4ff', '#de73ff'],
+        },
+        nord: {
+          variant: 'dark',
+          colors: ['#2E3440', '#3B4252', '#434C5E', '#4C566A', '#D8DEE9', '#E5E9F0', '#ECEFF4', '#8FBCBB', '#BF616A', '#D08770', '#EBCB8B', '#A3BE8C', '#88C0D0', '#81A1C1', '#B48EAD', '#5E81AC'],
+        },
+        'solarized-dark': {
+          variant: 'dark',
+          colors: ['#002b36', '#073642', '#586e75', '#657b83', '#839496', '#93a1a1', '#eee8d5', '#fdf6e3', '#dc322f', '#cb4b16', '#b58900', '#859900', '#2aa198', '#268bd2', '#6c71c4', '#d33682'],
+        },
+        'solarized-light': {
+          variant: 'light',
+          colors: ['#fdf6e3', '#eee8d5', '#93a1a1', '#839496', '#657b83', '#586e75', '#073642', '#002b36', '#dc322f', '#cb4b16', '#b58900', '#859900', '#2aa198', '#268bd2', '#6c71c4', '#d33682'],
+        },
+        'gruvbox-dark': {
+          variant: 'dark',
+          colors: ['#282828', '#3c3836', '#504945', '#665c54', '#928374', '#ebdbb2', '#fbf1c7', '#f9f5d7', '#cc241d', '#d65d0e', '#d79921', '#98971a', '#689d6a', '#458588', '#b16286', '#9d0006', '#2a2520', '#1d1d1d', '#fb4934', '#fabd2f', '#b8bb26', '#8ec07c', '#83a598', '#d3869b'],
+        },
+        'gruvbox-light': {
+          variant: 'light',
+          colors: ['#fbf1c7', '#ebdbb2', '#d5c4a1', '#bdae93', '#7c6f64', '#3c3836', '#282828', '#1d2021', '#cc241d', '#d65d0e', '#d79921', '#98971a', '#689d6a', '#458588', '#b16286', '#9d0006', '#f9f6d7', '#fbf9e4', '#9d0006', '#b57614', '#79740e', '#427b58', '#076678', '#8f3f71'],
         },
         github: {
-          dark: ['#0d1117', '#010409', '#151b23', '#3d444d', '#9198a1', '#f0f6fc', '#4493f8', '#d2a8ff', '#f85149', '#d29922', '#3fb950', '#58a6ff', '#4493f8', '#9198a1', '#212830', '#bc8cff'],
-          light: ['#ffffff', '#f6f8fa', '#f6f8fa', '#d1d9e0', '#59636e', '#1f2328', '#0969da', '#8250df', '#cf222e', '#9a6700', '#1a7f37', '#0969da', '#0969da', '#59636e', '#f6f8fa', '#8250df'],
+          variant: 'light',
+          colors: ['#ffffff', '#f6f8fa', '#d1d9e0', '#818b98', '#59636e', '#454c54', '#25292e', '#1f2328', '#cf222e', '#953800', '#9a6700', '#116329', '#1b7c83', '#0969da', '#8250df', '#a40e26', '#1f2328', '#000000', '#a40e26', '#633c01', '#1a7f37', '#3192aa', '#218bff', '#a475f9'],
+        },
+        'default-dark': {
+          variant: 'dark',
+          colors: ['#181818', '#282828', '#383838', '#585858', '#b8b8b8', '#d8d8d8', '#e8e8e8', '#f8f8f8', '#ab4642', '#dc9656', '#f7ca88', '#a1b56c', '#86c1b9', '#7cafc2', '#ba8baf', '#a16946'],
+        },
+        'default-light': {
+          variant: 'light',
+          colors: ['#f8f8f8', '#e8e8e8', '#d8d8d8', '#b8b8b8', '#585858', '#383838', '#282828', '#181818', '#ab4642', '#dc9656', '#f7ca88', '#a1b56c', '#86c1b9', '#7cafc2', '#ba8baf', '#a16946'],
         },
       };
 
-      // base16(base00..base0F) → DSH 真实 alias token，蓝本为上游 appearanceTokens。
-      // 每套 optional border 取 base03，对应 border-l1..l4。
-      const THEME_ALIAS_TOKENS = [
-        ['--dsw-specific-sidebar-fill', 1],
-        ['--dsw-alias-bg-layer-1', 1],
-        ['--dsw-alias-bg-layer-2', 2],
-        ['--dsw-alias-bg-layer-3', 2],
-        ['--dsw-alias-bg-module-platform', 2],
-        ['--dsw-alias-bg-overlay', 1],
-        ['--dsw-alias-label-primary', 5],
-        ['--dsw-alias-label-secondary', 4],
-        ['--dsw-alias-label-tertiary', 4],
-        ['--dsw-alias-label-caption', 4],
-        ['--dsw-alias-state-business-primary', 6],
-        ['--dsw-alias-link', 6],
-        ['--dsw-alias-border-l1', 3],
-        ['--dsw-alias-border-l2', 3],
-        ['--dsw-alias-border-l3', 3],
-        ['--dsw-alias-border-l4', 3],
-      ];
+      function baseName(slot) {
+        return `--base${slot.toString(16).toUpperCase().padStart(2, '0')}`;
+      }
 
-      function colorsForTheme(theme) {
-        if (!theme) return null;
-        if (theme.palette === 'custom') {
-          if (typeof theme.custom_colors !== 'string' || theme.custom_colors === '') return null;
-          try {
-            const colors = JSON.parse(theme.custom_colors);
-            return Array.isArray(colors) && colors.length === 16 ? colors : null;
-          } catch {
-            return null;
+      // 16 色输入按 base24 官方回退表补足后 8 色（base10/11 → base00，base12..17 → base08、base0A..base0E）。
+      function schemeColors(colors) {
+        if (!Array.isArray(colors) || (colors.length !== 16 && colors.length !== 24)) return null;
+        if (colors.length === 24) return colors.slice();
+        if (colors.some(color => parseColor(color) === null)) return null;
+        return colors.concat([colors[0], colors[0], colors[8], colors[10], colors[11], colors[12], colors[13], colors[14]]);
+      }
+
+      // 色卡里展示的槽位：一段灰阶加三个强调色。
+      const SWATCH_SLOTS = [0, 1, 2, 3, 4, 5, 7, 13, 8, 11];
+
+      // <input type="color"> 只接受 #rrggbb。
+      function hexColor(color) {
+        const rgb = parseColor(color);
+        return rgb === null ? '#000000' : `#${rgb.map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
+      }
+
+      function parseCustomColors(text) {
+        if (typeof text !== 'string' || text === '') return null;
+        try {
+          return schemeColors(JSON.parse(text));
+        } catch {
+          return null;
+        }
+      }
+
+      function parseColor(value) {
+        const match = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(String(value).trim());
+        if (!match) return null;
+        const hex = match[1].length <= 4 ? [...match[1]].map(char => char + char).join('') : match[1];
+        const num = Number.parseInt(hex, 16);
+        return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+      }
+
+      // WCAG 相对亮度；保留 4 位小数，避免相邻色阶的浮点噪声。
+      function luminance(rgb) {
+        const channel = value => {
+          const scaled = value / 255;
+          return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+        };
+        return Number((0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])).toFixed(4));
+      }
+
+      // 方案的灰阶坡道：由暗到亮排序的槽位。回退补足的 base10/11 与 base00 同色，去掉重复的亮度点。
+      function grayRamp(colors, useBase24) {
+        const slots = useBase24 ? [0, 1, 2, 3, 4, 5, 6, 7, 16, 17] : [0, 1, 2, 3, 4, 5, 6, 7];
+        const ramp = [];
+        for (const slot of slots) {
+          const rgb = parseColor(colors[slot]);
+          if (rgb !== null) ramp.push({ name: baseName(slot), lum: luminance(rgb) });
+        }
+        ramp.sort((first, second) => first.lum - second.lum);
+        return ramp.filter((entry, index) => index === 0 || entry.lum - ramp[index - 1].lum > 1e-4);
+      }
+
+      // 坡道上亮度 lum 对应的值：两端夹紧，中间用相邻两档 color-mix。
+      function rampValue(lum, ramp) {
+        if (lum <= ramp[0].lum) return `var(${ramp[0].name})`;
+        const top = ramp[ramp.length - 1];
+        if (lum >= top.lum) return `var(${top.name})`;
+        let index = 0;
+        while (ramp[index + 1].lum < lum) index += 1;
+        const lower = ramp[index];
+        const upper = ramp[index + 1];
+        const weight = Math.round(((lum - lower.lum) / (upper.lum - lower.lum)) * 100);
+        return `color-mix(in srgb, var(${upper.name}) ${weight}%, var(${lower.name}))`;
+      }
+
+      // DSH 彩色系列对应的 base 强调色槽位，以及每个系列里充当主色的色阶。
+      const ACCENT_SLOTS = { deepseek: 13, blue: 12, red: 8, green: 11, amber: 10, violet: 14 };
+      // base24 的亮色变体槽位（base09 没有亮变体，所以不是整段平移）。
+      const BRIGHT_SLOTS = { 8: 18, 10: 19, 11: 20, 12: 21, 13: 22, 14: 23 };
+      const ACCENT_MAIN_STEP = { deepseek: 500, blue: 500, red: 500, green: 500, amber: 500, violet: 400 };
+      const STATIC_PATTERN = /^(neutral|neutral-bluish|deepseek|blue|red|green|amber|violet)-(\d+)([a-z0-9-]*)$/;
+
+      // 原色相对主色的混合比例：比主色亮就与坡道亮端混，比主色暗就与暗端混。
+      // 比例取「主色 × 比例 + 端点 × 余量 ≈ 原色」的最小二乘解，对主色某个通道偏暗的情况更稳。
+      function blendValue(rgb, main, ramp, accent) {
+        const lighter = luminance(rgb) > luminance(main);
+        const anchor = lighter ? ramp[ramp.length - 1].name : ramp[0].name;
+        let dot = 0;
+        let length = 0;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const mainOffset = lighter ? main[channel] - 255 : main[channel];
+          dot += (lighter ? rgb[channel] - 255 : rgb[channel]) * mainOffset;
+          length += mainOffset * mainOffset;
+        }
+        const weight = length === 0 ? 100 : Math.round(Math.min(1, Math.max(0, dot / length)) * 100);
+        return weight >= 100
+          ? `var(${accent})`
+          : `color-mix(in srgb, var(${accent}) ${weight}%, var(${anchor}))`;
+      }
+
+      // 把方案映射为 DSH 调色板（--dsw-static-*）的覆盖值：灰阶按亮度对位到方案坡道，
+      // 彩色系列保持原值相对主色的淡/深程度并换成对应强调色。dsw 是 DSH 的调色板原值。
+      function mapPalette(dsw, colors, useBase24, isDark, schemeIsDark) {
+        const ramp = grayRamp(colors, useBase24);
+        const overrides = {};
+        // 方案的每个槽位都发布成 --baseNN：下面的值只引用它们，用户自己的 CSS 也能直接用。
+        for (let slot = 0; slot < colors.length; slot += 1) overrides[baseName(slot)] = colors[slot];
+        // 暗色界面用暗色方案的亮色强调变体（base12..17）；浅色方案的那几档是为浅背景调的深色，不套用。
+        const bright = isDark && useBase24 && schemeIsDark;
+        const accentName = slot => baseName(bright ? BRIGHT_SLOTS[slot] : slot);
+        const mains = {};
+        for (const [name, value] of Object.entries(dsw)) {
+          const match = STATIC_PATTERN.exec(name.slice('--dsw-static-'.length));
+          if (match === null) continue;
+          const rgb = parseColor(value);
+          if (rgb === null) continue;
+          const [, series, stepText, suffix] = match;
+          if (series === 'neutral' || series === 'neutral-bluish') {
+            overrides[name] = rampValue(luminance(rgb), ramp);
+            continue;
           }
+          const slot = ACCENT_SLOTS[series];
+          if (slot === undefined) continue;
+          if (/^-[a-z]\d+$/.test(suffix)) {
+            overrides[name] = `color-mix(in srgb, var(${accentName(slot)}) ${Number(suffix.slice(2))}%, transparent)`;
+            continue;
+          }
+          if (!(series in mains)) mains[series] = parseColor(dsw[`--dsw-static-${series}-${ACCENT_MAIN_STEP[series]}`]);
+          if (mains[series] === null) continue;
+          overrides[name] = Number(stepText) === ACCENT_MAIN_STEP[series]
+            ? `var(${accentName(slot)})`
+            : blendValue(rgb, mains[series], ramp, accentName(slot));
         }
-        const preset = BASE16_PRESETS[theme.palette] || BASE16_PRESETS.default;
-        const dark = typeof document !== 'undefined' && document.body && document.body.hasAttribute('data-ds-dark-theme');
-        return preset[dark ? 'dark' : 'light'];
+        return overrides;
       }
 
-      // 纯函数：把一组 16 色映射为 body.style 上的 --dsw-alias-* 与 --base00..--base0F 声明。
-      // 抽成可测接口挂在 plugin 返回对象上，供 client.test.mjs 直接校验颜色值与 CSS 输出。
-      function buildThemeStyleCss(colors) {
-        if (!Array.isArray(colors) || colors.length !== 16) return '';
-        const declarations = [`--base00: ${colors[0]}`];
-        for (let index = 1; index < 16; index += 1) {
-          declarations.push(`--base${index.toString(16).toUpperCase().padStart(2, '0')}: ${colors[index]}`);
-        }
-        for (const [token, slot] of THEME_ALIAS_TOKENS) {
-          declarations.push(`${token}: ${colors[slot]}`);
-        }
-        // canvas（base00）不写 --dsw-specific-canvas：透明页由原生 CSS 控制，避免盖住毛玻璃。
-        return declarations.join('; ');
+      // 供 ctx.theme.overrideTokens 使用的覆盖层：每个变量给浅色、暗色各一个值，明暗切换由 DSH presenter 负责。
+      function buildThemeOverrides(colors, useBase24, schemeIsDark, dsw) {
+        const normalized = schemeColors(colors);
+        if (normalized === null) return {};
+        const light = mapPalette(dsw, normalized, useBase24, false, schemeIsDark);
+        const dark = mapPalette(dsw, normalized, useBase24, true, schemeIsDark);
+        const tokens = {};
+        for (const name of Object.keys(light)) tokens[name] = { light: light[name], dark: dark[name] };
+        return tokens;
       }
+
 
       const CSS_TEXT = `
 .dsh-glance-settings{
@@ -179,9 +290,32 @@
 .dsh-glance-pet-check{display:inline-flex;flex:none;color:var(--glance-accent);opacity:0}
 .dsh-glance-pet.is-selected .dsh-glance-pet-check{opacity:1}
 .dsh-glance-empty{margin:2px 0 6px;padding:10px 12px;border:0.5px dashed var(--glance-border);border-radius:var(--glance-radius-md);color:var(--glance-tertiary);font-size:12px;line-height:18px}
-.dsh-glance-detail-link{display:inline-flex;align-items:center;gap:5px;margin:4px 0 2px;padding:4px 0;border:0;background:none;color:var(--glance-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-glance-detail-link{display:inline-flex;align-items:center;gap:5px;margin:4px 0 16px;padding:4px 0;border:0;background:none;color:var(--glance-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .dsh-glance-detail-link:hover{text-decoration:underline}
 .dsh-glance-detail-link:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px;border-radius:4px}
+.dsh-glance-segment{display:inline-flex;flex:none;gap:2px;padding:2px;border:0.5px solid var(--glance-field-border);border-radius:999px;corner-shape:round;background:var(--glance-field-bg)}
+.dsh-glance-segment-option{height:26px;padding:0 12px;border:0;border-radius:999px;corner-shape:round;background:transparent;color:var(--glance-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsh-glance-segment-option.is-active{background:var(--glance-track);color:var(--glance-label)}
+.dsh-glance-segment-option:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-schemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:2px 0 4px}
+.dsh-glance-scheme{box-sizing:border-box;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
+.dsh-glance-scheme:hover{background:var(--glance-hover)}
+.dsh-glance-scheme.is-selected{border-color:var(--glance-accent);box-shadow:inset 0 0 0 1px var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 7%,var(--glance-field-bg))}
+.dsh-glance-scheme:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-swatch{display:flex;height:16px;border-radius:5px;corner-shape:round;overflow:hidden;box-shadow:inset 0 0 0 0.5px var(--glance-field-border)}
+.dsh-glance-swatch span{flex:1;min-width:0}
+.dsh-glance-scheme-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.dsh-glance-scheme-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;font-weight:500}
+.dsh-glance-scheme-check{display:inline-flex;flex:none;color:var(--glance-accent);opacity:0}
+.dsh-glance-scheme.is-selected .dsh-glance-scheme-check{opacity:1}
+.dsh-glance-custom{margin-top:14px;padding-top:14px;border-top:0.5px solid var(--glance-border)}
+.dsh-glance-slot-group{margin:10px 0 0}
+.dsh-glance-slot-group-title{margin:0 0 6px;font-size:11px;line-height:16px;color:var(--glance-tertiary)}
+.dsh-glance-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.dsh-glance-slot{display:flex;flex-direction:column;gap:4px;min-width:0;cursor:pointer}
+.dsh-glance-slot input{box-sizing:border-box;width:100%;height:30px;padding:0;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-sm);background:none;cursor:pointer}
+.dsh-glance-slot input:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
+.dsh-glance-slot-name{font-size:11px;line-height:16px;color:var(--glance-secondary);font-variant-numeric:tabular-nums}
 .dsh-glance-flow{padding:2px 0 6px}
 .dsh-glance-flow-steps{display:flex;align-items:center;gap:10px}
 .dsh-glance-flow-node{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:18px;color:var(--glance-secondary)}
@@ -247,6 +381,7 @@
   .dsh-glance-field{flex-direction:column;align-items:stretch;gap:8px}
   .dsh-glance-field-control{max-width:100%;justify-content:flex-start}
   .dsh-glance-pets{grid-template-columns:minmax(0,1fr)}
+  .dsh-glance-schemes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dsh-glance-advanced-toggle{align-items:flex-start}
 }
 `;
@@ -352,6 +487,7 @@
         return request;
       }
 
+      // 主面板直接承载的字段；条件显示的也列在这里，免得落进「其他」高级组。
       const VISIBLE_KEYS = [
         'main_window.blur',
         'main_window.blur_radius',
@@ -359,6 +495,13 @@
         'pet.selected',
         'main_window.idle_destroy_enabled',
         'main_window.idle_destroy_secs',
+        'pet.default_cwd',
+        'pet.auto_new_session_secs',
+        'pet.ds_bot_enabled',
+        'pet.ds_bot_id',
+        'theme.palette',
+        'theme.variant',
+        'theme.custom_colors',
       ];
 
       const ADVANCED_GROUPS = [
@@ -387,10 +530,7 @@
             'widget.done_toast_secs',
             'pet.assets_dir',
             'pet.layer',
-            'pet.default_cwd',
-            'pet.auto_new_session_secs',
-            'pet.ds_bot_enabled',
-            'pet.ds_bot_id',
+            // 只在装了 DS-Bot 时出现，见 SettingsSection 里的 hiddenAdvancedKeys。
             'pet.ds_bot_endpoint',
             'pet.ds_bot_token',
           ],
@@ -399,11 +539,6 @@
           id: 'dsh',
           title: () => t('advanced.group.dsh'),
           keys: ['dsh.url', 'dsh.home', 'dsh.retry_max_attempts', 'dsh.retry_step_secs'],
-        },
-        {
-          id: 'theme',
-          title: () => t('advanced.group.theme'),
-          keys: ['theme.palette', 'theme.custom_colors'],
         },
         {
           id: 'ui',
@@ -447,53 +582,78 @@
         document.head.appendChild(style);
       }
 
-      // 把配置里的主题以 important 优先级写到 body.style，压过 DSH presenter 的普通内联值。
-      // MutationObserver 负责在核心 theme/change 删掉同名变量后重注；去抖靠逐个比对目标值
-      // （含 priority），已是目标值就跳过，杜绝自己写 style 触发的观察循环。
-      let themeObserver = null;
-      let lastTheme = null;
+      // 主题覆盖层走 DSH 官方的 ctx.theme.overrideTokens：presenter 负责把 token 写成内联变量，
+      // 并在明暗切换时自动换成对应的那一个值，这里不碰 DOM。
+      const THEME_SOURCE = 'dsh-glance';
+      let themeRuntime = null;
+      let themeDisposer = null;
+      let dswPalette = null;
+      // 最近一次从服务端读到或保存成功的配色；设置页卸载时把未保存的预览还原成它。
+      let savedTheme = null;
 
-      function clearThemeStyle() {
-        if (typeof document === 'undefined' || !document.body) return;
-        // 移除本插件注入的 token（与 buildThemeStyleCss 写入集合一致），避免 custom 空值/无效值残留旧主题。
-        for (let index = 0; index < 16; index += 1) {
-          const name = index === 0 ? '--base00' : `--base${index.toString(16).toUpperCase().padStart(2, '0')}`;
-          document.body.style.removeProperty(name);
+      // DSH 调色板原值（--dsw-static-*）。必须在本插件写入任何覆盖之前读，读过就复用。
+      function readDswPalette() {
+        if (dswPalette) return dswPalette;
+        const palette = {};
+        if (typeof document !== 'undefined' && document.body) {
+          const computed = getComputedStyle(document.body);
+          for (let index = 0; index < computed.length; index += 1) {
+            const name = computed.item(index);
+            if (name.startsWith('--dsw-static-')) palette[name] = computed.getPropertyValue(name).trim();
+          }
         }
-        for (const [token] of THEME_ALIAS_TOKENS) {
-          document.body.style.removeProperty(token);
+        // 一条都没读到说明主题样式表还没装上，留到下次再读。
+        dswPalette = Object.keys(palette).length === 0 ? null : palette;
+        return dswPalette || palette;
+      }
+
+      // 当前配置该用的 24 色；dsh 与无法解析的自定义配色都返回 null（即不换肤）。
+      function activeSchemeColors(theme) {
+        if (!theme) return null;
+        if (theme.palette === 'custom') return parseCustomColors(theme.custom_colors);
+        const scheme = Object.prototype.hasOwnProperty.call(SCHEMES, theme.palette) ? SCHEMES[theme.palette] : null;
+        return scheme && theme.palette !== 'dsh' ? schemeColors(scheme.colors) : null;
+      }
+
+      function applyTheme(theme) {
+        if (!themeRuntime) return;
+        const colors = activeSchemeColors(theme);
+        const dsw = colors ? readDswPalette() : null;
+        const tokens = colors && dsw
+          ? buildThemeOverrides(
+              colors,
+              theme.variant !== 'base16',
+              // 自定义配色按 base16 惯例以 base00 为最深背景，即视为暗色方案。
+              theme.palette === 'custom' || SCHEMES[theme.palette].variant === 'dark',
+              dsw,
+            )
+          : null;
+        // 同一 source 再次覆盖就是整层替换；只有退回「DSH 默认」时才撤掉这一层。
+        if (tokens) {
+          themeDisposer = themeRuntime.overrideTokens(THEME_SOURCE, tokens);
+        } else if (themeDisposer) {
+          themeDisposer();
+          themeDisposer = null;
         }
       }
 
-      function reapplyThemeStyle(theme) {
-        if (typeof document === 'undefined' || !document.body) return;
-        lastTheme = theme || null;
-        const colors = colorsForTheme(lastTheme);
-        if (!colors) {
-          clearThemeStyle();
+      // DSH 的主题样式表可能比插件晚装上：读不到调色板原值就稍后重试，免得配色要等设置页打开才生效。
+      function applyThemeWhenReady(theme, attempt = 0) {
+        if (!theme || !themeRuntime) return;
+        readDswPalette();
+        if (dswPalette !== null || attempt >= 20) {
+          applyTheme(theme);
           return;
         }
-        const declarations = buildThemeStyleCss(colors)
-          .split('; ')
-          .map(pair => pair.split(': '))
-          .filter(parts => parts.length === 2);
-        for (const [name, value] of declarations) {
-          // 优先级的字符串比较：getPropertyPriority 只有 'important' 或空串。
-          if (document.body.style.getPropertyValue(name) !== value
-            || document.body.style.getPropertyPriority(name) !== 'important') {
-            document.body.style['set' + 'Property'](name, value, 'important');
-          }
-        }
-        if (!themeObserver && typeof MutationObserver !== 'undefined') {
-          themeObserver = new MutationObserver(() => {
-            if (lastTheme) reapplyThemeStyle(lastTheme);
-          });
-          // body.style 变化用于检测核心删变量后重注；data-ds-dark-theme 变化用于系统明暗切换时选对 dark/light 两套。
-          themeObserver.observe(document.body, {
-            attributes: true,
-            attributeFilter: ['style', 'data-ds-dark-theme'],
-          });
-        }
+        setTimeout(() => applyThemeWhenReady(theme, attempt + 1), 200);
+      }
+
+      // 插件启动时读一次配置，让已保存的配色不等用户打开设置页就生效。
+      function loadThemeFromServer() {
+        if (typeof fetch !== 'function') return Promise.resolve(null);
+        return fetch(configUrl(), { method: 'GET' })
+          .then(readJson)
+          .then(data => (data && data.ok === true ? data : null));
       }
 
       function readJson(response) {
@@ -609,6 +769,18 @@
             common,
             h('path', { d: 'M12.8 10.2A5.5 5.5 0 0 1 5.8 3.2a5.5 5.5 0 1 0 7 7Z' }),
             h('path', { d: 'M11.4 3.1v2.2M10.3 4.2h2.2' }),
+          );
+        }
+        if (name === 'palette') {
+          return h(
+            'svg',
+            common,
+            h('path', {
+              d: 'M8 1.8a6.2 6.2 0 0 0 0 12.4c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.7-.4-1-.2-.2-.4-.5-.4-.9 0-.7.6-1.3 1.4-1.3h1.6a3.3 3.3 0 0 0 3.3-3.3c0-2.6-2.9-4.6-6.9-4.6Z',
+            }),
+            h('circle', { cx: 5, cy: 6.2, r: 0.9, fill: 'currentColor', stroke: 'none' }),
+            h('circle', { cx: 8, cy: 4.6, r: 0.9, fill: 'currentColor', stroke: 'none' }),
+            h('circle', { cx: 11, cy: 6.2, r: 0.9, fill: 'currentColor', stroke: 'none' }),
           );
         }
         if (name === 'widget') {
@@ -925,10 +1097,24 @@
         const [notice, setNotice] = useState(null);
         const [saving, setSaving] = useState(false);
         const [advancedOpen, setAdvancedOpen] = useState(false);
+        const [dsBotInstalled, setDsBotInstalled] = useState(false);
 
         useEffect(() => {
           ensureStyle();
         }, []);
+
+        // 配色即时预览：草稿一变就下发；离开设置页时把没保存的预览还原成已保存的配色。
+        const draftTheme = config ? config.theme : null;
+        useEffect(() => {
+          // 配置还没读到（或读失败）时不动主题，免得打开设置页的瞬间闪回 DSH 默认配色。
+          if (draftTheme) applyTheme(draftTheme);
+        }, [draftTheme]);
+        useEffect(
+          () => () => {
+            applyTheme(savedTheme);
+          },
+          [],
+        );
 
         const load = useCallback(async () => {
           setPhase('loading');
@@ -951,7 +1137,8 @@
               throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
             }
             setConfig(data.config);
-            reapplyThemeStyle(data.config && data.config.theme);
+            savedTheme = data.config.theme;
+            setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));
             setSchema(Array.isArray(data.schema) ? data.schema : []);
             setConfigPath(typeof data.path === 'string' ? data.path : '');
             setPets(Array.isArray(data.pets) ? data.pets : []);
@@ -1112,7 +1299,7 @@
               await ensureI18n({ force: true });
             }
             setConfig(data.config);
-            reapplyThemeStyle(data.config && data.config.theme);
+            savedTheme = data.config.theme;
             setErrors([]);
             setNotice({ kind: 'ok', text: t('ui.notice.saved') });
           } catch (error) {
@@ -1268,7 +1455,14 @@
               },
             ]
           : ADVANCED_GROUPS;
-        const advancedCount = entries.filter(entry => entry && !visibleSet.has(entry.key)).length;
+        // DS-Bot 的连接字段只在装了该插件时才有意义；开关与绑定项在主面板，不进高级组。
+        const dsBotKeys = ['pet.ds_bot_enabled', 'pet.ds_bot_id'];
+        const hiddenAdvancedKeys = new Set(
+          dsBotInstalled ? dsBotKeys : dsBotKeys.concat(['pet.ds_bot_endpoint', 'pet.ds_bot_token']),
+        );
+        const advancedCount = entries.filter(
+          entry => entry && !visibleSet.has(entry.key) && !hiddenAdvancedKeys.has(entry.key),
+        ).length;
 
         const revealAdvanced = (sectionId) => {
           setAdvancedOpen(true);
@@ -1292,10 +1486,38 @@
           : 20;
         const previewBlur = blurOn ? Math.min(blurRadius, 48) * 0.7 : 0;
 
+        const paletteEntry = entriesByKey.get('theme.palette');
+        const variantEntry = entriesByKey.get('theme.variant');
+        const customColorsEntry = entriesByKey.get('theme.custom_colors');
+        const paletteId = typeof valueOf('theme.palette') === 'string' ? valueOf('theme.palette') : 'dsh';
+        const useBase24 = valueOf('theme.variant') !== 'base16';
+        const customColors = parseCustomColors(valueOf('theme.custom_colors'));
+        // 色卡与编辑器用的 24 色：预设取方案本身，自定义取已填的色，没填时以 DSH 默认为起点。
+        const schemeFor = id =>
+          id === 'custom' && customColors !== null
+            ? customColors
+            : schemeColors(SCHEMES[id] ? SCHEMES[id].colors : SCHEMES.dsh.colors);
+        const choosePalette = next => {
+          // 切到自定义时带上当前配色的副本，用户只需微调。
+          if (next === 'custom' && customColors === null && customColorsEntry) {
+            updateField(customColorsEntry, JSON.stringify(schemeFor(paletteId)));
+          }
+          updateField(paletteEntry, next);
+        };
+        const updateSlot = (slot, color) => {
+          const next = schemeFor('custom').slice();
+          next[slot] = color;
+          updateField(customColorsEntry, JSON.stringify(next));
+        };
+
         const petEnabledEntry = entriesByKey.get('pet.enabled');
         const petSelectedEntry = entriesByKey.get('pet.selected');
         const petCwdEntry = entriesByKey.get('pet.default_cwd');
         const petNewSessionEntry = entriesByKey.get('pet.auto_new_session_secs');
+        // 没装 DS-Bot 就不显示开关；装了且开启后，原生会话的工作区与新会话间隔设置让位给插件。
+        const dsBotEnabledEntry = entriesByKey.get('pet.ds_bot_enabled');
+        const dsBotIdEntry = entriesByKey.get('pet.ds_bot_id');
+        const dsBotOn = dsBotInstalled && valueOf('pet.ds_bot_enabled') === true;
         const petEnabled = valueOf('pet.enabled') === true;
         const selectedPet = typeof valueOf('pet.selected') === 'string' ? valueOf('pet.selected') : '';
         const petChoices = [];
@@ -1436,12 +1658,12 @@
 
           h(
             'section',
-            { className: 'dsh-glance-group', 'data-glance-section': 'blur' },
+            { className: 'dsh-glance-group', 'data-glance-section': 'style' },
             h(
               'div',
               { className: 'dsh-glance-group-head' },
-              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'blur' })),
-              h('h3', { className: 'dsh-glance-group-title' }, t('ui.blur.title')),
+              h('span', { className: 'dsh-glance-group-icon' }, h(Icon, { name: 'palette' })),
+              h('h3', { className: 'dsh-glance-group-title' }, t('ui.style.title')),
             ),
             h(
               'div',
@@ -1524,6 +1746,123 @@
                   )
                 : null,
             ),
+            paletteEntry
+              ? h(
+                  'div',
+                  { className: 'dsh-glance-card', 'data-glance-theme': '' },
+                  h(
+                    'div',
+                    { className: 'dsh-glance-row dsh-glance-row-inline' },
+                    h(
+                      'div',
+                      { className: 'dsh-glance-row-copy' },
+                      h(
+                        'div',
+                        { className: 'dsh-glance-label-line' },
+                        h('span', { className: 'dsh-glance-label' }, t('ui.theme.palette_label')),
+                        h(StatusTag, { hot: true }),
+                      ),
+                      h('div', { className: 'dsh-glance-desc' }, t('ui.theme.palette_note')),
+                    ),
+                    variantEntry
+                      ? h(
+                          'div',
+                          {
+                            className: 'dsh-glance-segment',
+                            role: 'radiogroup',
+                            'aria-label': t('schema.theme.variant.label'),
+                          },
+                          variantEntry.options.map(option => {
+                            const { optionKeys } = variantEntry;
+                            const active = (option !== 'base16') === useBase24;
+                            return h(
+                              'button',
+                              {
+                                key: option,
+                                type: 'button',
+                                role: 'radio',
+                                'aria-checked': active,
+                                className: `dsh-glance-segment-option${active ? ' is-active' : ''}`,
+                                onClick: () => setValue('theme.variant', option),
+                              },
+                              t(optionKeys[option]),
+                            );
+                          }),
+                        )
+                      : null,
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-glance-schemes', role: 'radiogroup', 'aria-label': t('ui.theme.palette_label') },
+                    paletteEntry.options.map(option => {
+                      const { optionKeys } = paletteEntry;
+                      const colors = schemeFor(option);
+                      return h(
+                        'button',
+                        {
+                          key: option,
+                          type: 'button',
+                          role: 'radio',
+                          'aria-checked': paletteId === option,
+                          className: `dsh-glance-scheme${paletteId === option ? ' is-selected' : ''}`,
+                          'data-glance-scheme': option,
+                          onClick: () => choosePalette(option),
+                        },
+                        h(
+                          'span',
+                          { className: 'dsh-glance-swatch', 'aria-hidden': 'true' },
+                          SWATCH_SLOTS.map(slot =>
+                            h('span', { key: slot, style: { background: colors[slot] } }),
+                          ),
+                        ),
+                        h(
+                          'span',
+                          { className: 'dsh-glance-scheme-foot' },
+                          h('span', { className: 'dsh-glance-scheme-name' }, t(optionKeys[option])),
+                          h('span', { className: 'dsh-glance-scheme-check' }, h(Icon, { name: 'check' })),
+                        ),
+                      );
+                    }),
+                  ),
+                  h(FieldErrors, { errors: errorsByField.get('theme.palette') || [] }),
+                  paletteId === 'custom' && customColorsEntry
+                    ? h(
+                        'div',
+                        { className: 'dsh-glance-custom', 'data-glance-theme-custom': '' },
+                        h('div', { className: 'dsh-glance-label-line' }, h('span', { className: 'dsh-glance-label' }, t('ui.theme.custom_label'))),
+                        h('div', { className: 'dsh-glance-desc' }, t('ui.theme.custom_note')),
+                        [
+                          [t('ui.theme.slot_group.gray'), useBase24 ? [16, 17, 0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 7]],
+                          [t('ui.theme.slot_group.accent'), useBase24 ? [8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23] : [8, 9, 10, 11, 12, 13, 14, 15]],
+                        ].map(([groupTitle, slots]) =>
+                          h(
+                            'div',
+                            { key: groupTitle, className: 'dsh-glance-slot-group' },
+                            h('div', { className: 'dsh-glance-slot-group-title' }, groupTitle),
+                            h(
+                              'div',
+                              { className: 'dsh-glance-slots' },
+                              slots.map(slot =>
+                                h(
+                                  'label',
+                                  { key: slot, className: 'dsh-glance-slot' },
+                                  h('input', {
+                                    type: 'color',
+                                    value: hexColor(schemeFor('custom')[slot]),
+                                    'aria-label': baseName(slot),
+                                    onChange: event => updateSlot(slot, event.target.value),
+                                  }),
+                                  h('span', { className: 'dsh-glance-slot-name' }, baseName(slot)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        h(FieldErrors, { errors: errorsByField.get('theme.custom_colors') || [] }),
+                      )
+                    : null,
+                )
+              : null,
           ),
 
           h(
@@ -1631,79 +1970,120 @@
                         )
                       : null,
                     h(FieldErrors, { errors: errorsByField.get('pet.selected') || [] }),
-                    petCwdEntry
-                      ? h(
-                          'div',
-                          { className: 'dsh-glance-row', 'data-glance-pet-cwd': '' },
-                          h(
-                            'label',
-                            { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-cwd' },
-                            h(
-                              'div',
-                              { className: 'dsh-glance-field-copy' },
-                              h('span', { className: 'dsh-glance-label' }, t('schema.pet.default_cwd.label')),
-                              h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.default_cwd.note')),
-                            ),
-                            h(
-                              'div',
-                              { className: 'dsh-glance-field-control' },
-                              h('input', {
-                                id: 'dsh-glance-pet-cwd',
-                                className: 'dsh-glance-input',
-                                type: 'text',
-                                value: valueOf('pet.default_cwd') === undefined ? '' : String(valueOf('pet.default_cwd')),
-                                placeholder: t('schema.pet.default_cwd.placeholder'),
-                                onChange: event => setValue('pet.default_cwd', event.target.value),
-                              }),
-                            ),
-                          ),
-                          h(FieldErrors, { errors: errorsByField.get('pet.default_cwd') || [] }),
-                        )
-                      : null,
-                    petNewSessionEntry
-                      ? h(
-                          'div',
-                          { className: 'dsh-glance-row', 'data-glance-pet-new-session': '' },
-                          h(
-                            'label',
-                            { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-new-session' },
-                            h(
-                              'div',
-                              { className: 'dsh-glance-field-copy' },
-                              h('span', { className: 'dsh-glance-label' }, t('schema.pet.auto_new_session_secs.label')),
-                              h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.auto_new_session_secs.note')),
-                            ),
-                            h(
-                              'div',
-                              { className: 'dsh-glance-field-control' },
-                              h('input', {
-                                id: 'dsh-glance-pet-new-session',
-                                className: 'dsh-glance-input is-short',
-                                type: 'number',
-                                min: petNewSessionEntry.min,
-                                max: petNewSessionEntry.max,
-                                step: 1,
-                                value: valueOf('pet.auto_new_session_secs') === undefined ? '' : String(valueOf('pet.auto_new_session_secs')),
-                                onChange: event => setValue('pet.auto_new_session_secs', event.target.value),
-                              }),
-                            ),
-                          ),
-                          h(FieldErrors, { errors: errorsByField.get('pet.auto_new_session_secs') || [] }),
-                        )
-                      : null,
-                    h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'dsh-glance-detail-link',
-                        onClick: () => revealAdvanced('dsh-glance-advanced-companion'),
-                      },
-                      h(Icon, { name: 'sliders' }),
-                      t('ui.pet.details_link'),
-                      h(Icon, { name: 'arrow' }),
-                    ),
                   )
                 : null,
+              dsBotInstalled && dsBotEnabledEntry
+                ? renderSwitchRow({
+                    label: t('schema.pet.ds_bot_enabled.label'),
+                    description: t('schema.pet.ds_bot_enabled.note'),
+                    checked: dsBotOn,
+                    disabled: dsBotEnabledEntry.readOnly === true,
+                    hot: true,
+                    name: 'pet.ds_bot_enabled',
+                    errors: errorsByField.get('pet.ds_bot_enabled') || [],
+                    onChange: next => setValue('pet.ds_bot_enabled', next),
+                  })
+                : null,
+              dsBotOn && dsBotIdEntry
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-row', 'data-glance-pet-ds-bot': '' },
+                    h(
+                      'label',
+                      { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-ds-bot-id' },
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-copy' },
+                        h('span', { className: 'dsh-glance-label' }, t('schema.pet.ds_bot_id.label')),
+                        h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.ds_bot_id.note')),
+                      ),
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-control' },
+                        h('input', {
+                          id: 'dsh-glance-pet-ds-bot-id',
+                          className: 'dsh-glance-input',
+                          type: 'text',
+                          value: valueOf('pet.ds_bot_id') === undefined ? '' : String(valueOf('pet.ds_bot_id')),
+                          placeholder: t('schema.pet.ds_bot_id.placeholder'),
+                          onChange: event => setValue('pet.ds_bot_id', event.target.value),
+                        }),
+                      ),
+                    ),
+                    h(FieldErrors, { errors: errorsByField.get('pet.ds_bot_id') || [] }),
+                  )
+                : null,
+              petCwdEntry && !dsBotOn
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-row', 'data-glance-pet-cwd': '' },
+                    h(
+                      'label',
+                      { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-cwd' },
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-copy' },
+                        h('span', { className: 'dsh-glance-label' }, t('schema.pet.default_cwd.label')),
+                        h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.default_cwd.note')),
+                      ),
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-control' },
+                        h('input', {
+                          id: 'dsh-glance-pet-cwd',
+                          className: 'dsh-glance-input',
+                          type: 'text',
+                          value: valueOf('pet.default_cwd') === undefined ? '' : String(valueOf('pet.default_cwd')),
+                          placeholder: t('schema.pet.default_cwd.placeholder'),
+                          onChange: event => setValue('pet.default_cwd', event.target.value),
+                        }),
+                      ),
+                    ),
+                    h(FieldErrors, { errors: errorsByField.get('pet.default_cwd') || [] }),
+                  )
+                : null,
+              petNewSessionEntry && !dsBotOn
+                ? h(
+                    'div',
+                    { className: 'dsh-glance-row', 'data-glance-pet-new-session': '' },
+                    h(
+                      'label',
+                      { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-new-session' },
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-copy' },
+                        h('span', { className: 'dsh-glance-label' }, t('schema.pet.auto_new_session_secs.label')),
+                        h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.auto_new_session_secs.note')),
+                      ),
+                      h(
+                        'div',
+                        { className: 'dsh-glance-field-control' },
+                        h('input', {
+                          id: 'dsh-glance-pet-new-session',
+                          className: 'dsh-glance-input is-short',
+                          type: 'number',
+                          min: petNewSessionEntry.min,
+                          max: petNewSessionEntry.max,
+                          step: 1,
+                          value: valueOf('pet.auto_new_session_secs') === undefined ? '' : String(valueOf('pet.auto_new_session_secs')),
+                          onChange: event => setValue('pet.auto_new_session_secs', event.target.value),
+                        }),
+                      ),
+                    ),
+                    h(FieldErrors, { errors: errorsByField.get('pet.auto_new_session_secs') || [] }),
+                  )
+                : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-glance-detail-link',
+                  onClick: () => revealAdvanced('dsh-glance-advanced-companion'),
+                },
+                h(Icon, { name: 'sliders' }),
+                t('ui.pet.details_link'),
+                h(Icon, { name: 'arrow' }),
+              ),
               h(PetAttribution),
             ),
           ),
@@ -1849,7 +2229,9 @@
                       h(
                         'div',
                         { className: 'dsh-glance-adv-card' },
-                        groupEntries.map(entry => {
+                        groupEntries
+                          .filter(entry => entry !== undefined && !hiddenAdvancedKeys.has(entry.key))
+                          .map(entry => {
                           const name = keyName(entry);
                           const value = config && config[entry.section] ? config[entry.section][name] : undefined;
                           return h(AdvancedField, {
@@ -1871,7 +2253,24 @@
       }
 
       function apply(ctx) {
-        if (hasBrowserRuntime()) ensureI18n().catch(() => {});
+        if (hasBrowserRuntime()) {
+          ensureI18n().catch(() => {});
+          // 启动即套用已保存的配色；读不到配置时留到设置页加载再套。
+          loadThemeFromServer()
+            .then(data => applyThemeWhenReady(data && data.config && data.config.theme))
+            .catch(() => {});
+        }
+        themeRuntime = ctx.theme || null;
+        if (themeRuntime) {
+          ctx.effect(
+            () => () => {
+              if (themeDisposer) themeDisposer();
+              themeDisposer = null;
+              themeRuntime = null;
+            },
+            'dsh-glance: theme layer',
+          );
+        }
         ctx.slots.inject('settings.section', function* () {
           yield ctx.slots.register(
             {
@@ -1889,11 +2288,13 @@
       // 附加属性仅供单测直接校验主题映射；DSH 只消费 name/inject/apply，不影响契约。
       return {
         name: 'dsh-glance-plugin',
-        inject: ['slots'],
+        inject: ['slots', 'theme'],
         apply,
-        BASE16_PRESETS,
-        buildThemeStyleCss,
-        reapplyThemeStyle,
+        SCHEMES,
+        schemeColors,
+        mapPalette,
+        buildThemeOverrides,
+        applyTheme,
       };
     };
   }

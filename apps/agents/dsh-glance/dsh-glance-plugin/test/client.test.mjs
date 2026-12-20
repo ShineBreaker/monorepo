@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { defaultConfig, schemaEntries } from '../lib/schema.js';
+import { THEME_PALETTES, defaultConfig, schemaEntries } from '../lib/schema.js';
 import { messagesFor } from '../lib/i18n.js';
 
 async function loadClient(extraGlobals = {}) {
@@ -208,7 +208,7 @@ test('client.js 是单文件经典脚本，工厂导出与 settings.section 注�
   );
   assert.deepEqual(requested, ['react']);
   assert.equal(plugin.name, 'dsh-glance-plugin');
-  assert.deepEqual([...plugin.inject], ['slots']);
+  assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
 
   assert.equal(injectedKey, 'settings.section');
@@ -564,105 +564,219 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
   assert.equal(text.includes('ui.'), false);
 });
 
-test('reapplyThemeStyle 在 custom 空值/无效值时清理已注入的主题变量', async () => {
-  const documentStub = {
-    baseURI: 'http://example.test/',
-    head: null,
-    getElementById: () => null,
-    body: {
-      style: {
-        values: new Map(),
-        priorities: new Map(),
-        setProperty(name, value, priority = '') {
-          this.values.set(name, value);
-          this.priorities.set(name, priority);
-        },
-        getPropertyValue(name) {
-          return this.values.has(name) ? this.values.get(name) : '';
-        },
-        getPropertyPriority(name) {
-          return this.priorities.has(name) ? this.priorities.get(name) : '';
-        },
-        removeProperty(name) {
-          const value = this.getPropertyValue(name);
-          this.values.delete(name);
-          this.priorities.delete(name);
-          return value;
-        },
-      },
-      hasAttribute: name => name === 'data-ds-dark-theme',
-    },
+// 取自真实 DSH 调色板（body 规则里的 --dsw-static-*）的一小部分，足够覆盖灰阶、彩色与带透明度的色阶。
+const DSW_PALETTE = {
+  '--dsw-static-neutral-bluish-950': '#151517',
+  '--dsw-static-neutral-bluish-875': '#232324',
+  '--dsw-static-neutral-bluish-600': '#81858c',
+  '--dsw-static-neutral-bluish-50': '#f9fafb',
+  '--dsw-static-neutral-00': '#ffffff',
+  '--dsw-static-neutral-1000': '#000000',
+  '--dsw-static-deepseek-500': '#4176e6',
+  '--dsw-static-deepseek-100': '#e4edfd',
+  '--dsw-static-deepseek-800': '#34415b',
+  '--dsw-static-red-500': '#ef4444',
+  '--dsw-static-red-400-a12': '#f25a5a1f',
+  '--dsw-static-green-500-a08': '#22c55e14',
+};
+
+// client.js 跑在独立 vm 上下文里，返回的对象原型与本测试文件不同；比较前先转成本上下文的普通对象。
+function plain(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+async function themePlugin() {
+  const { loaded } = await loadClient();
+  const plugin = loaded.factory(() => simpleReactStub());
+  return {
+    ...plugin,
+    schemeColors: colors => plain(plugin.schemeColors(colors)),
+    buildThemeOverrides: (...args) => plain(plugin.buildThemeOverrides(...args)),
   };
-  const { loaded } = await loadClient({
-    document: documentStub,
-    navigator: { languages: ['en-US'] },
-  });
-  const plugin = loaded.factory(specifier => {
-    assert.equal(specifier, 'react');
-    return simpleReactStub();
-  });
+}
 
-  plugin.reapplyThemeStyle({ palette: 'nord', custom_colors: '' });
-  const style = documentStub.body.style;
-  assert.equal(style.getPropertyValue('--base00'), '#2e3440');
-  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '#eceff4');
-  assert.equal(style.getPropertyPriority('--dsw-alias-label-primary'), 'important');
+test('预设与 schema 的 palette 枚举一致，16 色方案按 base24 回退表补足后 8 色', async () => {
+  const plugin = await themePlugin();
+  assert.deepEqual(Object.keys(plugin.SCHEMES), THEME_PALETTES.filter(palette => palette !== 'custom'));
+  for (const [name, scheme] of Object.entries(plugin.SCHEMES)) {
+    assert.ok(scheme.variant === 'dark' || scheme.variant === 'light', `${name} 标注明暗`);
+    assert.ok(scheme.colors.length === 16 || scheme.colors.length === 24, `${name} 是 16 或 24 色`);
+    for (const color of scheme.colors) assert.match(color, /^#[0-9a-fA-F]{6}$/, `${name} 颜色值 ${color}`);
+    const background = plugin.mapPalette({}, scheme.colors, true, false, scheme.variant === 'dark');
+    const first = background['--base00'];
+    const last = background['--base07'];
+    const topIsLighter = scheme.variant === 'dark';
+    assert.equal(topIsLighter, luminanceOf(first) < luminanceOf(last), `${name} 的灰阶方向与 variant 一致`);
+  }
 
-  // 预设 -> custom 空值：清理旧主题变量（复核 finding 1）。
-  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: '' });
-  assert.equal(style.getPropertyValue('--base00'), '');
-  assert.equal(style.getPropertyValue('--base0F'), '');
-  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '');
-  assert.equal(style.getPropertyValue('--dsw-specific-sidebar-fill'), '');
-
-  // 无效 custom JSON 也清理，不残留。
-  plugin.reapplyThemeStyle({ palette: 'github', custom_colors: '' });
-  assert.equal(style.getPropertyValue('--base00'), '#0d1117');
-  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: '{bad json' });
-  assert.equal(style.getPropertyValue('--base00'), '');
-  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '');
-
-  // 有效 custom 仍可应用。
-  const custom = ['#111111','#222222','#333333','#444444','#555555','#666666','#777777','#888888','#999999','#aaaaaa','#bbbbbb','#cccccc','#dddddd','#eeeeee','#f0f0f0','#010101'];
-  plugin.reapplyThemeStyle({ palette: 'custom', custom_colors: JSON.stringify(custom) });
-  assert.equal(style.getPropertyValue('--base00'), '#111111');
-  assert.equal(style.getPropertyValue('--base0F'), '#010101');
-  assert.equal(style.getPropertyValue('--dsw-alias-label-primary'), '#666666');
+  const nord = plugin.schemeColors(plugin.SCHEMES.nord.colors);
+  assert.equal(nord.length, 24);
+  assert.deepEqual(nord.slice(16), [
+    nord[0], nord[0], nord[8], nord[10], nord[11], nord[12], nord[13], nord[14],
+  ]);
+  assert.equal(plugin.schemeColors(plugin.SCHEMES.onedark.colors).length, 24);
+  assert.equal(plugin.schemeColors(Array.from({ length: 20 }, () => '#000000')), null, '只接受 16 或 24 色');
+  assert.equal(plugin.schemeColors(Array.from({ length: 16 }, () => 'red')), null, '只接受十六进制颜色');
 });
 
-test('主题映射：每套预设 16 色合法，buildThemeStyleCss 输出 alias 与 base00..base0F 双套声明', async () => {
-  const { loaded } = await loadClient();
-  const plugin = loaded.factory(specifier => {
-    assert.equal(specifier, 'react');
-    return simpleReactStub();
-  });
-  assert.equal(typeof plugin.buildThemeStyleCss, 'function');
-  assert.equal(typeof plugin.reapplyThemeStyle, 'function');
-  assert.ok(plugin.BASE16_PRESETS && typeof plugin.BASE16_PRESETS === 'object');
+test('buildThemeOverrides：灰阶按亮度对位、彩色换成强调色，暗色界面用 base24 亮色变体', async () => {
+  const plugin = await themePlugin();
+  const tokens = plugin.buildThemeOverrides(plugin.SCHEMES.onedark.colors, true, true, DSW_PALETTE);
+  // One Dark：base11=#181a1f 最暗、base00=#282c34、base06=#e6e6e6、base07=#ffffff 最亮。
+  assert.equal(tokens['--base00'].light, '#282c34');
+  assert.equal(tokens['--base00'].dark, '#282c34');
+  assert.equal(tokens['--base17'].dark, '#de73ff');
 
-  const names = Object.keys(plugin.BASE16_PRESETS);
-  assert.deepEqual(names, ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github']);
-  for (const name of names) {
-    const preset = plugin.BASE16_PRESETS[name];
-    for (const scheme of ['dark', 'light']) {
-      const colors = preset[scheme];
-      assert.equal(colors.length, 16, `${name}.${scheme} 必须是 16 色`);
-      for (const color of colors) {
-        assert.match(color, /^#[0-9a-fA-F]{6}$/, `${name}.${scheme} 颜色值 ${color}`);
-      }
-      const css = plugin.buildThemeStyleCss(colors);
-      assert.ok(css.includes('--base00:'), `${name}.${scheme} 含 base00`);
-      assert.ok(css.includes('--base0F:'), `${name}.${scheme} 含 base0F`);
-      for (const token of [
-        '--dsw-alias-label-primary',
-        '--dsw-alias-state-business-primary',
-        '--dsw-alias-border-l4',
-        '--dsw-specific-sidebar-fill',
-      ]) {
-        assert.ok(css.includes(token), `${name}.${scheme} 含 ${token}`);
+  // 灰阶与界面明暗无关：DSH 的最深背景落到方案最暗一档，最亮前景落到最亮一档，中间落在相邻两档之间。
+  const deep = tokens['--dsw-static-neutral-bluish-950'];
+  assert.deepEqual(deep, { light: 'var(--base11)', dark: 'var(--base11)' });
+  assert.deepEqual(tokens['--dsw-static-neutral-00'], { light: 'var(--base07)', dark: 'var(--base07)' });
+  assert.deepEqual(tokens['--dsw-static-neutral-1000'], { light: 'var(--base11)', dark: 'var(--base11)' });
+  assert.deepEqual(tokens['--dsw-static-neutral-bluish-50'], {
+    light: 'color-mix(in srgb, var(--base07) 78%, var(--base06))',
+    dark: 'color-mix(in srgb, var(--base07) 78%, var(--base06))',
+  });
+  const mid = tokens['--dsw-static-neutral-bluish-875'].light;
+  assert.match(mid, /^color-mix\(in srgb, var\(--base10\) \d+%, var\(--base11\)\)$/);
+
+  // 主色直接换成强调色；淡色保持与亮端的混合比例，深色保持与暗端的混合比例。
+  assert.deepEqual(tokens['--dsw-static-deepseek-500'], { light: 'var(--base0D)', dark: 'var(--base16)' });
+  assert.match(tokens['--dsw-static-deepseek-100'].light, /^color-mix\(in srgb, var\(--base0D\) \d+%, var\(--base07\)\)$/);
+  assert.match(tokens['--dsw-static-deepseek-800'].light, /^color-mix\(in srgb, var\(--base0D\) \d+%, var\(--base11\)\)$/);
+  assert.deepEqual(tokens['--dsw-static-red-400-a12'], {
+    light: 'color-mix(in srgb, var(--base08) 12%, transparent)',
+    dark: 'color-mix(in srgb, var(--base12) 12%, transparent)',
+  });
+  assert.match(tokens['--dsw-static-green-500-a08'].light, /^color-mix\(in srgb, var\(--base0B\) 8%, transparent\)$/);
+
+  // 每个被引用的 --baseNN 都已定义，否则整条值在计算时会失效。
+  for (const [name, modes] of Object.entries(tokens)) {
+    for (const value of Object.values(modes)) {
+      for (const [, reference] of value.matchAll(/var\((--base[0-9A-F]+)\)/g)) {
+        assert.ok(tokens[reference], `${name} 引用了未定义的 ${reference}`);
       }
     }
   }
-  assert.equal(plugin.buildThemeStyleCss(['#000000']), '', '非 16 色返回空串');
+  for (const slot of [...Array(24).keys()]) {
+    assert.ok(tokens[`--base${slot.toString(16).toUpperCase().padStart(2, '0')}`], `--base${slot} 已发布`);
+  }
+
+  // base16 模式不使用亮色变体，坡道也只有 8 档。
+  const base16 = plugin.buildThemeOverrides(plugin.SCHEMES.nord.colors, false, true, DSW_PALETTE);
+  assert.deepEqual(base16['--dsw-static-deepseek-500'], { light: 'var(--base0D)', dark: 'var(--base0D)' });
+  assert.equal(base16['--dsw-static-neutral-1000'].light, 'var(--base00)');
+  assert.equal(base16['--dsw-static-neutral-00'].light, 'var(--base06)', 'Nord 最亮的是 base06，按亮度自动对位');
+
+  // 浅色方案在暗色界面下不套用亮色变体（它的 base12..17 是为浅背景调的深色）。
+  const github = plugin.buildThemeOverrides(plugin.SCHEMES.github.colors, true, false, DSW_PALETTE);
+  assert.equal(github['--dsw-static-deepseek-500'].dark, 'var(--base0D)');
+  assert.equal(github['--dsw-static-neutral-00'].light, 'var(--base00)', '浅色方案的最亮一档是 base00');
+  assert.equal(github['--dsw-static-neutral-1000'].light, 'var(--base11)');
+
+  assert.deepEqual(plugin.buildThemeOverrides(['#000000'], true, true, DSW_PALETTE), {});
 });
 
+test('applyTheme 经 ctx.theme.overrideTokens 下发；DSH 默认与无效自定义配色会撤掉覆盖层', async () => {
+  const calls = [];
+  let disposed = 0;
+  const computed = {
+    length: Object.keys(DSW_PALETTE).length,
+    item(index) {
+      return Object.keys(DSW_PALETTE)[index];
+    },
+    getPropertyValue(name) {
+      return DSW_PALETTE[name] || '';
+    },
+  };
+  const { loaded } = await loadClient({
+    document: { body: {}, baseURI: 'http://example.test/' },
+    getComputedStyle: () => computed,
+    fetch: async () => ({ ok: true, json: async () => ({ ok: true, config: defaultConfig() }) }),
+  });
+  const plugin = loaded.factory(() => simpleReactStub());
+  const ctx = {
+    theme: {
+      overrideTokens(source, tokens) {
+        calls.push({ source, tokens });
+        return () => {
+          disposed += 1;
+        };
+      },
+    },
+    effect(fn) {
+      return fn();
+    },
+    slots: {
+      inject(key, callback) {
+        return callback;
+      },
+      register() {
+        return () => {};
+      },
+    },
+  };
+  plugin.apply(ctx);
+  // 启动时按服务端配置套用一次；默认是 DSH 默认配色，所以不建覆盖层。
+  await waitFor(() => calls.length === 0 && disposed === 0, '启动套用默认配色');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(calls.length, 0, 'DSH 默认配色不建覆盖层');
+
+  plugin.applyTheme({ palette: 'onedark', variant: 'base24', custom_colors: '' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].source, 'dsh-glance');
+  assert.deepEqual(plain(calls[0].tokens['--dsw-static-neutral-bluish-950']), { light: 'var(--base11)', dark: 'var(--base11)' });
+
+  // 换配色是整层替换，不经过「撤掉再建」的空档。
+  plugin.applyTheme({ palette: 'nord', variant: 'base16', custom_colors: '' });
+  assert.equal(calls.length, 2);
+  assert.equal(disposed, 0);
+  assert.equal(calls[1].tokens['--dsw-static-neutral-bluish-950'].light, 'var(--base00)');
+
+  plugin.applyTheme({ palette: 'custom', custom_colors: '{bad json' });
+  plugin.applyTheme({ palette: 'dsh', variant: 'base24', custom_colors: '' });
+  assert.equal(calls.length, 2, '无效自定义与 DSH 默认都只是撤层');
+  assert.equal(disposed, 1);
+});
+
+test('启动时主题样式表还没装上就稍后重试，读到调色板原值后再建覆盖层', async () => {
+  let ready = false;
+  const names = Object.keys(DSW_PALETTE);
+  const computed = {
+    get length() {
+      return ready ? names.length : 0;
+    },
+    item(index) {
+      return names[index];
+    },
+    getPropertyValue(name) {
+      return ready ? DSW_PALETTE[name] : '';
+    },
+  };
+  const { loaded } = await loadClient({
+    document: { body: {}, baseURI: 'http://example.test/' },
+    getComputedStyle: () => computed,
+    setTimeout,
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({ ok: true, config: { ...defaultConfig(), theme: { palette: 'onedark', variant: 'base24', custom_colors: '' } } }),
+    }),
+  });
+  const plugin = loaded.factory(() => simpleReactStub());
+  const calls = [];
+  plugin.apply({
+    theme: { overrideTokens(source, tokens) { calls.push(tokens); return () => {}; } },
+    effect(fn) { return fn(); },
+    slots: { inject(key, callback) { return callback; }, register() { return () => {}; } },
+  });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(calls.length, 0, '读不到原值时不建只含 --baseNN 的空壳覆盖层');
+  ready = true;
+  await waitFor(() => calls.length === 1, '样式表装上后重试成功');
+  assert.ok(calls[0]['--dsw-static-neutral-bluish-950'], '覆盖层含 DSH 调色板重映射');
+});
+
+function luminanceOf(color) {
+  const channels = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+  return Number((0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]).toFixed(4));
+}

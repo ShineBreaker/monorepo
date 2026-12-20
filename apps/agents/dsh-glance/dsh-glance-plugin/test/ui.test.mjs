@@ -17,13 +17,23 @@ test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token
     'pet.selected',
     'main_window.idle_destroy_enabled',
     'main_window.idle_destroy_secs',
+    'pet.default_cwd',
+    'pet.auto_new_session_secs',
+    'pet.ds_bot_enabled',
+    'pet.ds_bot_id',
+    'theme.palette',
+    'theme.variant',
+    'theme.custom_colors',
   ]);
 
-  const blur = code.indexOf("'data-glance-section': 'blur'");
+  const style = code.indexOf("'data-glance-section': 'style'");
   const pet = code.indexOf("'data-glance-section': 'pet'");
   const light = code.indexOf("'data-glance-section': 'light'");
   const advanced = code.indexOf("id: 'dsh-glance-advanced'");
-  assert.ok(blur > 0 && pet > blur && light > pet, '分组顺序应为 模糊 → 桌面伴侣 → 轻量模式');
+  assert.ok(style > 0 && pet > style && light > pet, '分组顺序应为 界面样式 → 桌面伴侣 → 轻量模式');
+  assert.ok(code.includes("t('ui.style.title')"), '第一组标题改为界面样式');
+  assert.equal(messagesFor('zh-CN')['ui.style.title'], '界面样式');
+  assert.equal(messagesFor('en')['ui.style.title'], 'Interface style');
   assert.ok(advanced > light, '高级折叠应位于关键设置之后');
   assert.ok(!code.includes("'data-glance-section': 'widget'"), '悬浮窗不再单独成组');
   assert.ok(code.includes("t('ui.pet.enabled_label')"), '总开关应统一为显示桌面伴侣');
@@ -63,6 +73,7 @@ test('设置页按约定顺序展示最关键设置，并使用 DSH 设计 token
     'data-glance-pet-download',
     "t('ui.pet.download_button')",
     "setValue('pet.selected'",
+    'data.dsBot',
   ]) {
     assert.ok(code.includes(needle), `设置页缺少关键能力：${needle}`);
   }
@@ -83,24 +94,56 @@ test('高级字段统一为左文右控件，开关不再被列布局居中', as
   assert.ok(code.includes('.dsh-glance-field-control .dsh-glance-input.is-short{width:120px'), '数字输入框宽度统一');
 });
 
-test('桌宠卡片内直接显示默认工作区与自动新会话秒数，且在详细设置入口之前', async () => {
+test('配色方案并入界面样式分组，经 DSH 官方主题覆盖层下发，不再放进高级组', async () => {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
 
-  const petSection = code.indexOf("'data-glance-section': 'pet'");
-  const cwd = code.indexOf("'data-glance-pet-cwd': ''");
-  const newSession = code.indexOf("'data-glance-pet-new-session': ''");
-  const detailLink = code.indexOf("revealAdvanced('dsh-glance-advanced-companion')");
-  assert.ok(petSection > 0 && cwd > petSection && newSession > cwd, '两个控件在桌宠卡片内');
-  assert.ok(detailLink > newSession, '控件位于详细设置入口之前');
+  const style = code.indexOf("'data-glance-section': 'style'");
+  const themeCard = code.indexOf("'data-glance-theme': ''");
+  const pet = code.indexOf("'data-glance-section': 'pet'");
+  assert.ok(style > 0 && themeCard > style && pet > themeCard, '配色卡片位于界面样式分组内、桌宠分组之前');
+  assert.ok(code.indexOf('dsh-glance-preview-pane') < themeCard, '模糊预览仍在配色之前');
+
+  for (const needle of [
+    "inject: ['slots', 'theme']",
+    'overrideTokens(THEME_SOURCE, tokens)',
+    "'--dsw-static-'",
+    'color-mix(in srgb, var(',
+    "'data-glance-scheme': option",
+    "'data-glance-theme-custom': ''",
+    "setValue('theme.variant'",
+  ]) {
+    assert.ok(code.includes(needle), `配色实现缺少：${needle}`);
+  }
+  assert.ok(!code.includes('reapplyThemeStyle'), '不再直接写 body.style 注入主题');
+  assert.ok(!code.includes('BASE16_PRESETS'), '旧的自造 base16 预设已移除');
 
   const advancedStart = code.indexOf('const ADVANCED_GROUPS');
   const advancedEnd = code.indexOf('const SLIDER_FIELDS');
   const advancedSource = code.slice(advancedStart, advancedEnd);
-  assert.ok(advancedSource.includes("'pet.default_cwd'"), '默认工作区归入桌面伴侣高级组');
-  assert.ok(advancedSource.includes("'pet.auto_new_session_secs'"), '自动新会话秒数归入桌面伴侣高级组');
-  assert.ok(advancedSource.includes("'theme.palette'"), '配色方案归入主题高级组');
-  assert.ok(advancedSource.includes("'theme.custom_colors'"), '自定义配色归入主题高级组');
-  assert.ok(advancedSource.includes("t('advanced.group.theme')"), '主题高级组有本地化标题');
-  assert.ok(messagesFor('zh-CN')['advanced.group.theme'] && messagesFor('en')['advanced.group.theme']);
+  for (const key of ['theme.palette', 'theme.variant', 'theme.custom_colors', 'pet.default_cwd', 'pet.auto_new_session_secs']) {
+    assert.ok(!advancedSource.includes(`'${key}'`), `${key} 已在主面板，不应留在高级组`);
+  }
+  assert.ok(!('advanced.group.theme' in messagesFor('zh-CN')), '主题高级组标题已移除');
+  assert.equal(messagesFor('zh-CN')['ui.theme.palette_label'], '配色方案');
+  assert.equal(messagesFor('en')['ui.theme.palette_label'], 'Color scheme');
 });
 
+test('桌宠卡片：DS-Bot 开关在选宠之后，开启后隐藏默认工作区与自动新会话', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+  const petSection = code.indexOf("'data-glance-section': 'pet'");
+  const picker = code.indexOf("'data-glance-pet-picker': ''");
+  const dsBotSwitch = code.indexOf('dsBotInstalled && dsBotEnabledEntry');
+  const dsBotId = code.indexOf("'data-glance-pet-ds-bot': ''");
+  const cwd = code.indexOf("'data-glance-pet-cwd': ''");
+  const newSession = code.indexOf("'data-glance-pet-new-session': ''");
+  const detailLink = code.indexOf("revealAdvanced('dsh-glance-advanced-companion')");
+  assert.ok(petSection > 0 && picker > petSection && dsBotSwitch > picker, 'DS-Bot 开关紧跟选择桌宠');
+  assert.ok(dsBotId > dsBotSwitch && cwd > dsBotId && newSession > cwd, '开关 → 绑定项 → 默认工作区 → 自动新会话');
+  assert.ok(detailLink > newSession, '控件位于详细设置入口之前');
+  assert.ok(code.includes("const dsBotOn = dsBotInstalled && valueOf('pet.ds_bot_enabled') === true;"));
+  assert.ok(code.includes('petCwdEntry && !dsBotOn'), '开启 DS-Bot 后隐藏默认工作目录');
+  assert.ok(code.includes('petNewSessionEntry && !dsBotOn'), '开启 DS-Bot 后隐藏自动新会话秒数');
+  assert.ok(code.includes('setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));'), '开关是否出现取决于服务端安装检测');
+  assert.ok(code.includes("dsBotKeys.concat(['pet.ds_bot_endpoint', 'pet.ds_bot_token'])"), '未装 DS-Bot 时高级组也不显示其连接字段');
+});

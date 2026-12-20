@@ -43,6 +43,7 @@ const EXPECTED_KEYS = [
   'pet.ds_bot_endpoint',
   'pet.ds_bot_token',
   'theme.palette',
+  'theme.variant',
   'theme.custom_colors',
   'ui.language',
 ];
@@ -63,9 +64,9 @@ function errorsFor(key, value, options) {
   return validateConfig(withField(key, value), options);
 }
 
-test('schema 覆盖全部 34 个字段，默认值通过校验', () => {
+test('schema 覆盖全部 35 个字段，默认值通过校验', () => {
   const entries = schemaEntries();
-  assert.equal(entries.length, 34);
+  assert.equal(entries.length, 35);
   assert.deepEqual(
     entries.map(entry => entry.key),
     EXPECTED_KEYS,
@@ -100,6 +101,7 @@ test('schema 覆盖全部 34 个字段，默认值通过校验', () => {
     'pet.ds_bot_endpoint',
     'pet.ds_bot_token',
     'theme.palette',
+    'theme.variant',
     'theme.custom_colors',
   ]);
 
@@ -515,21 +517,48 @@ test('校验错误与文档结构错误支持英文 locale', () => {
   ]);
 });
 
-test('theme.palette 枚举、custom_colors 16 色与 pet 新字段校验', () => {
-  const palettes = ['default', 'nord', 'solarized', 'gruvbox', 'onedark', 'github', 'custom'];
+test('theme.palette / variant 枚举、custom_colors 16 或 24 色与 pet 新字段校验', () => {
+  const palettes = [
+    'dsh',
+    'onedark',
+    'nord',
+    'solarized-dark',
+    'solarized-light',
+    'gruvbox-dark',
+    'gruvbox-light',
+    'github',
+    'default-dark',
+    'default-light',
+    'custom',
+  ];
   for (const palette of palettes) {
     assert.deepEqual(errorsFor('theme.palette', palette), [], palette);
   }
-  assert.deepEqual(errorsFor('theme.palette', 'dracula').map(error => error.field), ['theme.palette']);
+  assert.deepEqual(errorsFor('theme.palette', 'default').map(error => error.field), ['theme.palette']);
+  for (const variant of ['base24', 'base16']) {
+    assert.deepEqual(errorsFor('theme.variant', variant), [], variant);
+  }
+  assert.deepEqual(errorsFor('theme.variant', 'base30').map(error => error.field), ['theme.variant']);
+  const variantEntry = schemaEntries().find(entry => entry.key === 'theme.variant');
+  assert.deepEqual(variantEntry.options, ['base24', 'base16']);
+  assert.deepEqual(Object.keys(variantEntry.optionKeys), ['base24', 'base16']);
+  const paletteEntry = schemaEntries().find(entry => entry.key === 'theme.palette');
+  assert.deepEqual(
+    paletteEntry.options.map(option => paletteEntry.optionKeys[option]),
+    palettes.map(option => `schema.theme.palette.option.${option.replaceAll('-', '_')}`),
+  );
 
-  const colors = JSON.stringify(Array.from({ length: 16 }, (_, index) => `#00000${index.toString(16)}`));
-  assert.deepEqual(errorsFor('theme.custom_colors', ''), []);
-  assert.deepEqual(errorsFor('theme.custom_colors', colors), []);
+  for (const count of [16, 24]) {
+    const colors = JSON.stringify(Array.from({ length: count }, (_, index) => `#00000${index.toString(16)}`));
+    assert.deepEqual(errorsFor('theme.custom_colors', ''), []);
+    assert.deepEqual(errorsFor('theme.custom_colors', colors), []);
+  }
   for (const invalid of [
     'not json',
     JSON.stringify(['#fff']),
     JSON.stringify(Array.from({ length: 16 }, () => '')),
     JSON.stringify(Array.from({ length: 15 }, () => '#000000')),
+    JSON.stringify(Array.from({ length: 20 }, () => '#000000')),
   ]) {
     assert.deepEqual(
       errorsFor('theme.custom_colors', invalid).map(error => error.field),

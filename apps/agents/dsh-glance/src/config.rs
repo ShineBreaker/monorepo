@@ -51,8 +51,9 @@ ds_bot_endpoint = "" # DS-Bot API base URL; empty auto-discovers from $DSH_HOME/
 ds_bot_token = "" # DS-Bot Bearer token; empty reads the DS_BOT_API_TOKEN environment variable
 
 [theme]
-palette = "default" # default, nord, solarized, gruvbox, onedark, github, custom
-custom_colors = "" # 16 CSS colors as a JSON array string; used when palette = "custom"
+palette = "dsh" # dsh, onedark, nord, solarized-dark, solarized-light, gruvbox-dark, gruvbox-light, github, default-dark, default-light, custom
+variant = "base24" # "base24" or "base16"; base24 adds two darker backgrounds and bright accent variants
+custom_colors = "" # 16 or 24 CSS colors as a JSON array string; used when palette = "custom"
 
 [ui]
 language = "zh-CN"   # "zh-CN", "en", or "auto" (follow system locale)
@@ -143,18 +144,21 @@ pub struct PetPosition {
     pub y: i32,
 }
 
-/// 由 DSH 设置插件注入主界面的配色方案；palette 为预设名，custom_colors 为 16 色 JSON 数组串。
+/// 由 DSH 设置插件注入主界面的配色方案；palette 为预设名，variant 为 base16/base24，
+/// custom_colors 为 16 或 24 色 JSON 数组串。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ThemeConfig {
     pub palette: String,
+    pub variant: String,
     pub custom_colors: String,
 }
 
 impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
-            palette: "default".to_owned(),
+            palette: "dsh".to_owned(),
+            variant: "base24".to_owned(),
             custom_colors: String::new(),
         }
     }
@@ -529,24 +533,41 @@ impl Config {
         }
         if !matches!(
             self.theme.palette.as_str(),
-            "default" | "nord" | "solarized" | "gruvbox" | "onedark" | "github" | "custom"
+            "dsh"
+                | "onedark"
+                | "nord"
+                | "solarized-dark"
+                | "solarized-light"
+                | "gruvbox-dark"
+                | "gruvbox-light"
+                | "github"
+                | "default-dark"
+                | "default-light"
+                | "custom"
         ) {
             return Err(ConfigError::OutOfRange {
                 field: "theme.palette",
                 message: format!("{:?} is not a supported palette", self.theme.palette),
             });
         }
-        // 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束数组结构为 16 项非空字符串。
+        if !matches!(self.theme.variant.as_str(), "base24" | "base16") {
+            return Err(ConfigError::OutOfRange {
+                field: "theme.variant",
+                message: format!("{:?} is not \"base24\" or \"base16\"", self.theme.variant),
+            });
+        }
+        // 颜色值交给浏览器解析（与主题注入的 CSS 消费方式一致），这里只约束数组结构为 16 或 24 项非空字符串。
         if !self.theme.custom_colors.is_empty() {
             let valid = serde_json::from_str::<Vec<String>>(&self.theme.custom_colors)
                 .map(|colors| {
-                    colors.len() == 16 && colors.iter().all(|color| !color.trim().is_empty())
+                    matches!(colors.len(), 16 | 24)
+                        && colors.iter().all(|color| !color.trim().is_empty())
                 })
                 .unwrap_or(false);
             if !valid {
                 return Err(ConfigError::OutOfRange {
                     field: "theme.custom_colors",
-                    message: "must be empty or a JSON array of 16 CSS colors".to_owned(),
+                    message: "must be empty or a JSON array of 16 or 24 CSS colors".to_owned(),
                 });
             }
         }
@@ -1440,18 +1461,23 @@ mod tests {
     }
 
     #[test]
-    fn theme_defaults_and_validates_palette_and_custom_colors() {
+    fn theme_defaults_and_validates_palette_variant_and_custom_colors() {
         let default = load_document("").expect("default config");
-        assert_eq!(default.theme.palette, "default");
+        assert_eq!(default.theme.palette, "dsh");
+        assert_eq!(default.theme.variant, "base24");
         assert_eq!(default.theme.custom_colors, "");
 
         for palette in [
-            "default",
-            "nord",
-            "solarized",
-            "gruvbox",
+            "dsh",
             "onedark",
+            "nord",
+            "solarized-dark",
+            "solarized-light",
+            "gruvbox-dark",
+            "gruvbox-light",
             "github",
+            "default-dark",
+            "default-light",
             "custom",
         ] {
             let config = load_document(&format!("[theme]\npalette = {palette:?}\n"))
@@ -1460,12 +1486,22 @@ mod tests {
         }
         assert_out_of_range("[theme]\npalette = \"dracula\"\n", "theme.palette");
 
-        let colors = serde_json::to_string(&(0..16).map(|_| "#000000").collect::<Vec<_>>())
-            .expect("serialize colors");
-        let config = load_document(&format!("[theme]\ncustom_colors = {colors:?}\n"))
-            .expect("16 valid colors");
-        assert_eq!(config.theme.custom_colors, colors);
-        for invalid in ["not json", "[]", "[\"#000000\"]"] {
+        for variant in ["base24", "base16"] {
+            let config = load_document(&format!("[theme]\nvariant = {variant:?}\n"))
+                .expect("supported variant");
+            assert_eq!(config.theme.variant, variant);
+        }
+        assert_out_of_range("[theme]\nvariant = \"base30\"\n", "theme.variant");
+
+        for count in [16, 24] {
+            let colors = serde_json::to_string(&(0..count).map(|_| "#000000").collect::<Vec<_>>())
+                .expect("serialize colors");
+            let config = load_document(&format!("[theme]\ncustom_colors = {colors:?}\n"))
+                .expect("valid color count");
+            assert_eq!(config.theme.custom_colors, colors);
+        }
+        let twenty = serde_json::to_string(&vec!["#000000"; 20]).expect("serialize colors");
+        for invalid in ["not json", "[]", "[\"#000000\"]", twenty.as_str()] {
             assert_out_of_range(
                 &format!("[theme]\ncustom_colors = {invalid:?}\n"),
                 "theme.custom_colors",
