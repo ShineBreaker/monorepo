@@ -434,6 +434,10 @@
         return tags.length > 0 ? { 'X-DSH-Glance-Locale': tags.join(',') } : {};
       }
 
+      function languageOf(value) {
+        return value && value.ui && typeof value.ui.language === 'string' ? value.ui.language : undefined;
+      }
+
       function interpolate(template, params) {
         if (typeof template !== 'string') return template;
         if (params === null || typeof params !== 'object') return template;
@@ -1249,6 +1253,7 @@
               }
               latest.current.config = data.config;
               setConfig(data.config);
+              saveCtl.current.language = languageOf(data.config);
               savedTheme = data.config.theme;
               setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));
               setSchema(Array.isArray(data.schema) ? data.schema : []);
@@ -1354,7 +1359,15 @@
 
         // 自动保存：每次改动给 edited 加一，保存成功的应答回来时把 saved 记到提交时的版本。
         const latest = useRef({ config: null, schema: [] });
-        const saveCtl = useRef({ timer: null, inflight: false, again: false, edited: 0, saved: 0 });
+        // language 是上一次服务端确认的界面语言，保存后据此判断字典要不要重取。
+        const saveCtl = useRef({
+          timer: null,
+          inflight: false,
+          again: false,
+          edited: 0,
+          saved: 0,
+          language: undefined,
+        });
         const mounted = useRef(true);
         latest.current = { config, schema };
 
@@ -1372,10 +1385,10 @@
             const announce = next => {
               if (!silent && mounted.current) setSaveState(next);
             };
-            const languageOf = value =>
-              value && value.ui && typeof value.ui.language === 'string' ? value.ui.language : undefined;
             const submitted = ctl.edited;
-            const submittedLanguage = languageOf(current.config);
+            // 基线取上一次确认的语言，不取页面上的值：页面上的值是用户刚选的新值，
+            // 服务端原样应答时两边永远相等，显式切换语言就不会刷新字典。
+            const confirmedLanguage = ctl.language;
             ctl.inflight = true;
             announce({ status: 'saving' });
             try {
@@ -1411,6 +1424,7 @@
                 return;
               }
               ctl.saved = submitted;
+              ctl.language = languageOf(data.config);
               savedTheme = data.config.theme;
               // 保存期间用户又改了别的字段：不能拿服务端结果盖掉那些改动，它们由下一轮保存带上。
               if (ctl.edited === submitted) {
@@ -1419,7 +1433,7 @@
               }
               if (!silent) setErrors([]);
               announce({ status: 'saved' });
-              if (languageOf(data.config) !== submittedLanguage) {
+              if (ctl.language !== confirmedLanguage) {
                 await ensureI18n({ force: true });
                 if (!silent && mounted.current) setI18nTick(tick => tick + 1);
               }

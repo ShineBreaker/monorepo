@@ -1048,6 +1048,84 @@ test('高级设置里的枚举字段用 DSH 自带的 Menu 下拉：胶囊按钮
   assert.equal(posts[0].config.ui.language, 'en');
 });
 
+test('显式切换界面语言后服务端原样回显：字典照样重取、页面换成新语言；语言没变的保存不重取', async () => {
+  const zh = messagesFor('zh-CN');
+  const en = messagesFor('en');
+  const i18nCalls = [];
+  const posts = [];
+  let saved = defaultConfig();
+  const fetchStub = async (url, init = {}) => {
+    if (url.endsWith('/api/dsh-glance/i18n')) {
+      i18nCalls.push(init.headers['X-DSH-Glance-Locale']);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          locale: saved.ui.language,
+          messages: saved.ui.language === 'en' ? en : zh,
+        }),
+      };
+    }
+    if (url.endsWith('/api/dsh-glance/config')) {
+      if ((init.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            config: saved,
+            schema: schemaEntries(),
+            pets: [],
+            hiddenPets: [],
+            managedAssets: false,
+          }),
+        };
+      }
+      // 真实服务端：校验后原样回显提交的 ui.language，不会替用户换成别的值。
+      saved = JSON.parse(init.body).config;
+      posts.push(saved);
+      return { ok: true, status: 200, json: async () => ({ ok: true, config: saved }) };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+  const harness = await mountZhSettingsPage(fetchStub);
+  harness.mount();
+  await waitFor(() => collectText(harness.tree()).includes('高级设置'), 'chinese settings page ready');
+  const i18nCount = () => i18nCalls.length;
+  const loaded = i18nCount();
+
+  // 与语言无关的保存：字典不动。
+  const petSwitch = findAll(
+    harness.tree(),
+    node => node.type === 'button' && node.props['data-glance-switch'] === 'pet.enabled',
+  )[0];
+  assert.ok(petSwitch);
+  petSwitch.props.onClick();
+  await waitFor(() => posts.length === 1, 'autosave of an unrelated field');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(posts[0].ui.language, 'zh-CN');
+  assert.equal(i18nCount(), loaded, '语言没变就不重取字典');
+
+  // 高级设置里的界面语言选 English：提交 en，应答也是 en。
+  const toggle = findAll(
+    harness.tree(),
+    node => node.type === 'button' && String(node.props.className).includes('dsh-glance-advanced-toggle'),
+  )[0];
+  assert.ok(toggle);
+  toggle.props.onClick();
+  const languageMenu = () => findAll(harness.tree(), node => node.type === 'dsh-menu')[2];
+  languageMenu().props.onSelect('en');
+  await waitFor(() => posts.length === 2, 'autosave of the language');
+  assert.equal(posts[1].ui.language, 'en');
+  await waitFor(
+    () => collectText(harness.tree()).includes('Advanced settings'),
+    'english settings page after an explicit switch',
+  );
+  assert.equal(i18nCount(), loaded + 1, '提交值与应答值相同也要重取字典');
+  assert.equal(collectText(harness.tree()).join('').includes('高级设置'), false);
+});
+
 function luminanceOf(color) {
   const channels = [1, 3, 5].map(offset => Number.parseInt(color.slice(offset, offset + 2), 16) / 255);
   const linear = channels.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
