@@ -117,6 +117,29 @@ test('配色方案并入界面样式分组，经 DSH 官方主题覆盖层下发
   assert.ok(!code.includes('reapplyThemeStyle'), '不再直接写 body.style 注入主题');
   assert.ok(!code.includes('BASE16_PRESETS'), '旧的自造 base16 预设已移除');
 
+  // 色彩深度不再是标题旁的分段控件，而是选中卡片上的徽标：点一下切换，图标层数跟着深度走。
+  assert.ok(!code.includes('dsh-glance-segment'), '分段控件已移除');
+  assert.match(code, /role: 'radio',\s+tabIndex: 0,\s+'aria-checked': selected,/, '配色卡片改为可容纳嵌套按钮的容器');
+  assert.ok(code.includes("event.key !== 'Enter' && event.key !== ' '"), '卡片容器保留键盘选中');
+  for (const needle of [
+    "h(DepthBadge, {",
+    "name: 'layers'",
+    "'data-glance-depth'",
+    "colorCount(valueOf('theme.custom_colors')) === 16",
+  ]) {
+    assert.ok(code.includes(needle), `色彩深度徽标缺少：${needle}`);
+  }
+  for (const [key, zh, en] of [
+    ['ui.theme.depth.base24', 'BASE24', 'BASE24'],
+    ['ui.theme.depth.base16', 'BASE16', 'BASE16'],
+    ['ui.theme.depth.fixed16', '16 色', '16 colors'],
+  ]) {
+    assert.equal(messagesFor('zh-CN')[key], zh);
+    assert.equal(messagesFor('en')[key], en);
+  }
+  assert.match(messagesFor('zh-CN')['ui.theme.depth.toggle'], /\{current\}.*\{next\}/);
+  assert.match(messagesFor('en')['ui.theme.depth.toggle'], /\{current\}.*\{next\}/);
+
   const advancedStart = code.indexOf('const ADVANCED_GROUPS');
   const advancedEnd = code.indexOf('const SLIDER_FIELDS');
   const advancedSource = code.slice(advancedStart, advancedEnd);
@@ -146,4 +169,47 @@ test('桌宠卡片：DS-Bot 开关在选宠之后，开启后隐藏默认工作�
   assert.ok(code.includes('petNewSessionEntry && !dsBotOn'), '开启 DS-Bot 后隐藏自动新会话秒数');
   assert.ok(code.includes('setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));'), '开关是否出现取决于服务端安装检测');
   assert.ok(code.includes("dsBotKeys.concat(['pet.ds_bot_endpoint', 'pet.ds_bot_token'])"), '未装 DS-Bot 时高级组也不显示其连接字段');
+});
+
+test('设置页改动即自动保存：没有保存 / 重新加载按钮与配置路径，保存串行提交', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+  for (const removed of ["t('ui.action.save')", "t('ui.action.reload')", "t('ui.page.config_path')", 'setConfigPath']) {
+    assert.equal(code.includes(removed), false, `不应再有：${removed}`);
+  }
+  for (const needle of ["t('ui.action.saving')", "t('ui.notice.saved')", 'ctl.again = true', 'ctl.edited === ctl.saved']) {
+    assert.ok(code.includes(needle), `自动保存缺少：${needle}`);
+  }
+  // 滑块与文本输入等用户停手再提交，开关与选择立刻提交。
+  assert.ok(code.includes("setValue('main_window.blur_radius', Math.round(next), 400)"));
+  assert.ok(code.includes("setValue('pet.default_cwd', event.target.value, 500)"));
+  assert.ok(code.includes("onChange: next => setValue('pet.enabled', next)"), '开关立即提交');
+  assert.ok(code.includes("updateField(customColorsEntry, JSON.stringify(next), 400)"));
+  for (const removed of ['ui.action.save', 'ui.action.reload', 'ui.page.config_path']) {
+    assert.equal(removed in messagesFor('zh-CN'), false, `${removed} 的文案应随按钮一起移除`);
+    assert.equal(removed in messagesFor('en'), false, `${removed} 的文案应随按钮一起移除`);
+  }
+});
+
+test('「立即生效」等状态标签是轻量的着色徽标，不再用滑块轨道那种深色实心底', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /\.dsh-glance-tag\.is-hot\{[^}]*--glance-track/);
+  assert.match(code, /\.dsh-glance-tag\.is-hot\{[^}]*color:var\(--glance-accent\)[^}]*background:color-mix\(in srgb,var\(--glance-accent\) 10%,transparent\)/);
+});
+
+test('枚举字段用 DSH 自带的 Menu 胶囊下拉，不再用原生 select', async () => {
+  const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.equal(code.includes("className: 'dsh-glance-select'"), false, '原生下拉已移除');
+  for (const needle of [
+    "require('@deepseek-ai/dsh-client-ui-primitives')",
+    'h(Menu, {',
+    "'aria-haspopup': 'menu'",
+    'minWidthFromAnchor: true',
+    "className: 'dsh-glance-dropdown'",
+    'h(IconChevronDownOutlineRegular,',
+  ]) {
+    assert.ok(code.includes(needle), `DSH 下拉缺少：${needle}`);
+  }
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.peerDependencies['@deepseek-ai/dsh-client-ui-primitives'], '依赖 DSH 界面组件包应声明为 peer');
 });

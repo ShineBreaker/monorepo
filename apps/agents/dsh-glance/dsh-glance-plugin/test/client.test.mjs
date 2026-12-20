@@ -34,13 +34,30 @@ function simpleReactStub() {
   };
 }
 
-function registerPlugin(loaded, react) {
+// DSH 自带菜单组件的替身：Menu 渲染成一个可识别的节点，胶囊按钮原样留在 props.anchor 里。
+function primitivesStub() {
+  return {
+    Menu: props => ({ type: 'dsh-menu', props }),
+    IconChevronDownOutlineRegular: () => ({ type: 'dsh-chevron', props: {} }),
+  };
+}
+
+// 宿主模块系统给插件工厂的 require：React 与 DSH 界面组件包各给一份。
+function hostRequire(react, primitives = primitivesStub()) {
   const requested = [];
-  const plugin = loaded.factory(specifier => {
+  const require = specifier => {
     requested.push(specifier);
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
     assert.equal(specifier, 'react');
     return react;
-  });
+  };
+  return { require, requested };
+}
+
+function registerPlugin(loaded, react) {
+  const host = hostRequire(react);
+  const plugin = loaded.factory(host.require);
+  const requested = host.requested;
   let injectedKey = null;
   let injectedCallback = null;
   let registration = null;
@@ -63,11 +80,21 @@ function registerPlugin(loaded, react) {
   return { plugin, requested, injectedKey, injectedCallback, registration, ctx };
 }
 
+// 极简的钩子运行器：每个组件实例（按它在树里的位置）有自己的一组钩子槽位，
+// setState 同步重渲染，useEffect 只执行、不执行清理函数。
 function createHookHarness(Component) {
-  const hooks = [];
-  let cursor = 0;
+  const scopes = new Map();
   let pendingEffects = [];
   let currentTree = null;
+  let active = null;
+
+  const scopeFor = path => {
+    if (!scopes.has(path)) scopes.set(path, { hooks: [], cursor: 0 });
+    return scopes.get(path);
+  };
+  const resetCursors = () => {
+    for (const scope of scopes.values()) scope.cursor = 0;
+  };
 
   function depsChanged(previous, next) {
     if (!previous || !next) return true;
@@ -85,15 +112,16 @@ function createHookHarness(Component) {
       return { type, props: { ...(props || {}), children: childList } };
     },
     useState(initial) {
-      const index = cursor;
-      cursor += 1;
-      if (!hooks[index]) {
-        hooks[index] = {
+      const owner = active;
+      const index = owner.cursor;
+      owner.cursor += 1;
+      if (!owner.hooks[index]) {
+        owner.hooks[index] = {
           kind: 'state',
           value: typeof initial === 'function' ? initial() : initial,
         };
       }
-      const slot = hooks[index];
+      const slot = owner.hooks[index];
       const setValue = next => {
         slot.value = typeof next === 'function' ? next(slot.value) : next;
         render();
@@ -101,12 +129,13 @@ function createHookHarness(Component) {
       return [slot.value, setValue];
     },
     useEffect(fn, deps) {
-      const index = cursor;
-      cursor += 1;
-      if (!hooks[index]) {
-        hooks[index] = { kind: 'effect', deps, mounted: false };
+      const owner = active;
+      const index = owner.cursor;
+      owner.cursor += 1;
+      if (!owner.hooks[index]) {
+        owner.hooks[index] = { kind: 'effect', deps, mounted: false };
       }
-      const slot = hooks[index];
+      const slot = owner.hooks[index];
       if (!slot.mounted || depsChanged(slot.deps, deps)) {
         slot.mounted = true;
         slot.deps = deps;
@@ -114,38 +143,59 @@ function createHookHarness(Component) {
       }
     },
     useCallback(fn, deps) {
-      const index = cursor;
-      cursor += 1;
-      if (!hooks[index]) {
-        hooks[index] = { kind: 'callback', fn, deps };
+      const owner = active;
+      const index = owner.cursor;
+      owner.cursor += 1;
+      if (!owner.hooks[index]) {
+        owner.hooks[index] = { kind: 'callback', fn, deps };
       }
-      const slot = hooks[index];
+      const slot = owner.hooks[index];
       if (depsChanged(slot.deps, deps)) {
         slot.fn = fn;
         slot.deps = deps;
       }
       return slot.fn;
     },
+    useRef(initial) {
+      const owner = active;
+      const index = owner.cursor;
+      owner.cursor += 1;
+      if (!owner.hooks[index]) owner.hooks[index] = { kind: 'ref', value: { current: initial } };
+      return owner.hooks[index].value;
+    },
   };
 
   function render() {
-    cursor = 0;
+    resetCursors();
     pendingEffects = [];
+    active = scopeFor('root');
     currentTree = Component({});
+    active = null;
     const effects = pendingEffects;
     pendingEffects = [];
     for (const effect of effects) effect();
   }
 
-  function expand(node) {
+  function expand(node, path = '') {
     if (node === null || node === undefined || node === false || node === true) return null;
-    if (Array.isArray(node)) return node.map(expand).filter(part => part !== null);
+    if (Array.isArray(node)) {
+      return node
+        .map((part, index) => expand(part, `${path}[${index}]`))
+        .filter(part => part !== null);
+    }
     if (typeof node === 'string' || typeof node === 'number') return String(node);
-    if (typeof node.type === 'function') return expand(node.type(node.props));
+    if (typeof node.type === 'function') {
+      const componentPath = `${path}<${node.type.name || 'component'}>`;
+      const saved = active;
+      active = scopeFor(componentPath);
+      const rendered = node.type(node.props);
+      active = saved;
+      return expand(rendered, componentPath);
+    }
     return {
       type: node.type,
       props: node.props || {},
-      children: expand((node.props || {}).children),
+      children: expand((node.props || {}).children, path),
     };
   }
 
@@ -158,6 +208,8 @@ function createHookHarness(Component) {
       render();
     },
     tree() {
+      // 每次展开都会重新执行子组件，各实例的游标要先归位。
+      resetCursors();
       return expand(currentTree);
     },
   };
@@ -206,7 +258,7 @@ test('client.js 是单文件经典脚本，工厂导出与 settings.section 注�
     loaded,
     simpleReactStub(),
   );
-  assert.deepEqual(requested, ['react']);
+  assert.deepEqual(requested, ['react', '@deepseek-ai/dsh-client-ui-primitives']);
   assert.equal(plugin.name, 'dsh-glance-plugin');
   assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
@@ -323,6 +375,8 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   const { loaded } = await loadClient({
     document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
     navigator: { languages: ['en-US'] },
+    setTimeout,
+    clearTimeout,
     fetch: fetchStub,
   });
 
@@ -332,12 +386,10 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
     useState: (...args) => activeReactImpl.useState(...args),
     useEffect: (...args) => activeReactImpl.useEffect(...args),
     useCallback: (...args) => activeReactImpl.useCallback(...args),
+    useRef: (...args) => activeReactImpl.useRef(...args),
   };
   let captured = null;
-  const plugin = loaded.factory(specifier => {
-    assert.equal(specifier, 'react');
-    return ReactProxy;
-  });
+  const plugin = loaded.factory(hostRequire(ReactProxy).require);
   plugin.apply({
     slots: {
       inject(_key, callback) {
@@ -382,7 +434,14 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   );
   const readyText = collectText(harness.tree()).join('');
   assert.ok(readyText.includes('Advanced settings'));
-  assert.ok(readyText.includes('Save settings'));
+  // 改动即自动保存：页面上不再有保存 / 重新加载按钮，也不显示配置文件路径。
+  const buttonTexts = () =>
+    findAll(harness.tree(), node => node.type === 'button').map(node =>
+      collectText(node.children).join(''),
+    );
+  assert.equal(buttonTexts().includes('Save settings'), false);
+  assert.equal(buttonTexts().includes('Reload'), false);
+  assert.equal(readyText.includes('Config: '), false);
   assert.equal(readyText.includes('桌面伴侣'), false);
   assert.ok(
     calls.some(
@@ -401,20 +460,28 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   );
   const i18nCallCount = calls.filter(call => call.url.endsWith('/api/dsh-glance/i18n')).length;
 
-  // 保存后语言从 auto -> zh-CN：再次强制刷新 /i18n 并切换界面文案。
+  // 拨一下开关就立刻提交自动保存；服务端把语言从 auto 换成 zh-CN，字典随之强制刷新。
   currentMessages = zhMessages;
-  const saveButton = findAll(harness.tree(), node => node.type === 'button').find(
-    node => typeof node.props.className === 'string' && node.props.className.includes('is-primary'),
+  const petSwitch = findAll(
+    harness.tree(),
+    node => node.type === 'button' && node.props['data-glance-switch'] === 'pet.enabled',
+  )[0];
+  assert.ok(petSwitch, '就绪页应包含显示桌面伴侣开关');
+  await petSwitch.props.onClick();
+  await waitFor(
+    () => calls.some(call => call.url.endsWith('/api/dsh-glance/config') && call.method === 'POST'),
+    'autosave POST',
   );
-  assert.ok(saveButton, '就绪页应包含保存按钮');
-  await saveButton.props.onClick();
   await waitFor(
     () => collectText(harness.tree()).join('').includes('桌面伴侣'),
     'chinese settings page after refresh',
   );
   const switchedText = collectText(harness.tree()).join('');
   assert.ok(switchedText.includes('高级设置'));
-  assert.ok(switchedText.includes('保存设置'));
+  assert.equal(buttonTexts().includes('保存设置'), false);
+  assert.equal(buttonTexts().includes('重新加载'), false);
+  assert.equal(switchedText.includes('配置文件：'), false);
+  assert.ok(switchedText.includes('已保存'), '保存成功后标题旁给出回执');
   const nextI18nCalls = calls.filter(call => call.url.endsWith('/api/dsh-glance/i18n'));
   assert.equal(nextI18nCalls.length, i18nCallCount + 1);
   const postCall = calls.find(
@@ -423,7 +490,121 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
   assert.ok(postCall);
   assert.equal(postCall.headers['content-type'], 'application/json');
   assert.equal(postCall.headers['X-DSH-Glance-Locale'], 'en-US');
-  assert.equal(JSON.parse(postCall.body).config.ui.language, 'auto');
+  const posted = JSON.parse(postCall.body).config;
+  assert.equal(posted.ui.language, 'auto');
+  assert.equal(posted.pet.enabled, !defaultConfig().pet.enabled);
+});
+
+// 挂起一个中文设置页：钩子走 createHookHarness，React 经代理转发到同一套钩子实现。
+async function mountZhSettingsPage(fetchStub) {
+  const { loaded } = await loadClient({
+    document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
+    navigator: { languages: ['zh-CN'] },
+    setTimeout,
+    clearTimeout,
+    fetch: fetchStub,
+  });
+  let captured = null;
+  const harness = createHookHarness(() => captured({}));
+  const ReactProxy = {
+    createElement: (...args) => harness.ReactImpl.createElement(...args),
+    useState: (...args) => harness.ReactImpl.useState(...args),
+    useEffect: (...args) => harness.ReactImpl.useEffect(...args),
+    useCallback: (...args) => harness.ReactImpl.useCallback(...args),
+    useRef: (...args) => harness.ReactImpl.useRef(...args),
+  };
+  const plugin = loaded.factory(hostRequire(ReactProxy).require);
+  plugin.apply({
+    slots: {
+      inject(_key, callback) {
+        callback().next();
+        return callback;
+      },
+      register(_descriptor, component) {
+        captured = component;
+        return () => {};
+      },
+    },
+  });
+  assert.ok(captured, '应当注册设置页组件');
+  return harness;
+}
+
+test('自动保存串行提交：在途期间的新改动不被服务端结果盖掉，随后补发一次', async () => {
+  const messages = messagesFor('zh-CN');
+  const config = defaultConfig();
+  const posts = [];
+  const fetchStub = async (url, init = {}) => {
+    if (url.endsWith('/api/dsh-glance/i18n')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
+    }
+    if (url.endsWith('/api/dsh-glance/config')) {
+      if ((init.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            config,
+            schema: schemaEntries(),
+            pets: [],
+            hiddenPets: [],
+            managedAssets: false,
+          }),
+        };
+      }
+      const body = JSON.parse(init.body);
+      return new Promise(resolve => posts.push({ body, resolve }));
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  const harness = await mountZhSettingsPage(fetchStub);
+  harness.mount();
+  const pageText = () => collectText(harness.tree()).join('');
+  await waitFor(() => pageText().includes('高级设置'), 'settings page ready');
+  const toggle = name => {
+    const node = findAll(
+      harness.tree(),
+      item => item.type === 'button' && item.props['data-glance-switch'] === name,
+    )[0];
+    assert.ok(node, `设置页应有开关 ${name}`);
+    node.props.onClick();
+  };
+  const switchOn = name =>
+    findAll(
+      harness.tree(),
+      item => item.type === 'button' && item.props['data-glance-switch'] === name,
+    )[0].props['aria-checked'];
+  const reply = index =>
+    posts[index].resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, config: posts[index].body.config }),
+    });
+
+  // 第一处改动立刻发出保存；请求挂着不应答，页面先显示「保存中」。
+  toggle('pet.enabled');
+  await waitFor(() => posts.length === 1, 'first save request');
+  assert.ok(pageText().includes('保存中'));
+  assert.equal(posts[0].body.config.pet.enabled, !config.pet.enabled);
+
+  // 请求在途时再拨一个开关：不能并发发第二个请求。
+  toggle('main_window.blur');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(posts.length, 1, '同一时刻只允许一个保存在途');
+  assert.equal(switchOn('main_window.blur'), !config.main_window.blur);
+
+  // 第一个应答只带第一处改动：第二处必须原样留在页面上，并触发补发。
+  reply(0);
+  await waitFor(() => posts.length === 2, 'follow-up save request');
+  assert.equal(switchOn('main_window.blur'), !config.main_window.blur, '在途期间的改动不被盖掉');
+  assert.equal(posts[1].body.config.pet.enabled, !config.pet.enabled);
+  assert.equal(posts[1].body.config.main_window.blur, !config.main_window.blur);
+  reply(1);
+  await waitFor(() => pageText().includes('已保存'), 'saved receipt');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(posts.length, 2, '没有新改动就不再提交');
 });
 
 test('设置页下载失败直接显示服务端已本地化错误，不重复叠加下载失败前缀', async () => {
@@ -479,6 +660,7 @@ test('设置页下载失败直接显示服务端已本地化错误，不重复�
     useState: (...args) => activeReactImpl.useState(...args),
     useEffect: (...args) => activeReactImpl.useEffect(...args),
     useCallback: (...args) => activeReactImpl.useCallback(...args),
+    useRef: (...args) => activeReactImpl.useRef(...args),
   };
   let captured = null;
   loaded
@@ -533,6 +715,7 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
     useState: (...args) => activeReactImpl.useState(...args),
     useEffect: (...args) => activeReactImpl.useEffect(...args),
     useCallback: (...args) => activeReactImpl.useCallback(...args),
+    useRef: (...args) => activeReactImpl.useRef(...args),
   };
   let captured = null;
   loaded
@@ -773,6 +956,96 @@ test('启动时主题样式表还没装上就稍后重试，读到调色板原�
   ready = true;
   await waitFor(() => calls.length === 1, '样式表装上后重试成功');
   assert.ok(calls[0]['--dsw-static-neutral-bluish-950'], '覆盖层含 DSH 调色板重映射');
+});
+
+test('高级设置里的枚举字段用 DSH 自带的 Menu 下拉：胶囊按钮带出浮层，选中一项即回调并自动保存', async () => {
+  const messages = messagesFor('zh-CN');
+  const config = defaultConfig();
+  config.ui.language = 'auto';
+  const posts = [];
+  const fetchStub = async (url, init = {}) => {
+    if (url.endsWith('/api/dsh-glance/i18n')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
+    }
+    if (url.endsWith('/api/dsh-glance/config')) {
+      if ((init.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            config,
+            schema: schemaEntries(),
+            pets: [],
+            hiddenPets: [],
+            managedAssets: false,
+          }),
+        };
+      }
+      posts.push(JSON.parse(init.body));
+      // 服务端保持 auto 不变：语言没换，字典不刷新，页面继续用中文。
+      return { ok: true, status: 200, json: async () => ({ ok: true, config }) };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  const harness = await mountZhSettingsPage(fetchStub);
+  harness.mount();
+  await waitFor(() => collectText(harness.tree()).includes('高级设置'), 'settings page ready');
+  // 页面上不再有原生下拉。
+  assert.equal(findAll(harness.tree(), node => node.type === 'select').length, 0);
+  assert.equal(findAll(harness.tree(), node => node.type === 'dsh-menu').length, 0);
+
+  const toggle = findAll(
+    harness.tree(),
+    node => node.type === 'button' && String(node.props.className).includes('dsh-glance-advanced-toggle'),
+  )[0];
+  assert.ok(toggle, '应有高级设置折叠按钮');
+  toggle.props.onClick();
+
+  const menus = () => findAll(harness.tree(), node => node.type === 'dsh-menu');
+  assert.deepEqual(
+    menus().map(menu => menu.props.anchor.props['data-glance-dropdown']),
+    ['widget.layer', 'pet.layer', 'ui.language'],
+    '高级组里的枚举字段都换成 DSH Menu',
+  );
+
+  const trigger = menus()[2].props.anchor;
+  // 锚点是还没展开的 vnode（文字挂在 props.children 上），不能走展开后树的 collectText；
+  // 每次重渲染后都是新的 vnode，所以每次从最新的树上取。
+  const triggerText = () => {
+    const text = node => {
+      if (node === null || node === undefined || typeof node === 'boolean') return '';
+      if (Array.isArray(node)) return node.map(text).join('');
+      if (typeof node !== 'object') return String(node);
+      if (typeof node.type === 'function') return text(node.type(node.props));
+      return text(node.props.children);
+    };
+    return text(menus()[2].props.anchor);
+  };
+  assert.equal(trigger.type, 'button', 'DSH Menu 的锚点是胶囊按钮');
+  assert.equal(trigger.props['aria-haspopup'], 'menu');
+  assert.equal(trigger.props['aria-expanded'], false);
+  assert.equal(triggerText(), '跟随系统', '按钮显示当前值的文案');
+  assert.deepEqual(
+    menus()[2].props.items.map(item => [item.id, item.label]),
+    [
+      ['zh-CN', '简体中文'],
+      ['en', 'English'],
+      ['auto', '跟随系统'],
+    ],
+  );
+  assert.equal(menus()[2].props.selectedId, 'auto');
+  assert.equal(menus()[2].props.open, false);
+
+  trigger.props.onClick();
+  assert.equal(menus()[2].props.open, true, '点按钮展开菜单');
+  menus()[2].props.onSelect('en');
+  assert.equal(menus()[2].props.open, false, '选中后收起');
+  assert.equal(triggerText(), 'English', '按钮随即显示新值');
+
+  await waitFor(() => posts.length === 1, 'autosave after picking an option');
+  assert.equal(posts[0].config.ui.language, 'en');
 });
 
 function luminanceOf(color) {

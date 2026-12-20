@@ -5,7 +5,9 @@
     return (require) => {
       const React = require('react');
       const h = React.createElement;
-      const { useState, useEffect, useCallback } = React;
+      const { useState, useEffect, useCallback, useRef } = React;
+      // DSH 自带的菜单与图标，和原生设置行用的是同一套组件。
+      const { Menu, IconChevronDownOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives');
 
       // 配色方案（base16 / base24，槽位语义遵循 tinted-theming 规范）：base00..07 是由背景到前景的灰阶，
       // base08..0F 是强调色；base24 追加 base10/11（比 base00 更靠背景的两级）与 base12..17（亮色强调变体）。
@@ -81,6 +83,19 @@
           return schemeColors(JSON.parse(text));
         } catch {
           return null;
+        }
+      }
+
+      // 自定义配色实际填了几个色（16 或 24）；parseCustomColors 会把 16 色补齐成 24 个，问它分不出来。
+      function colorCount(text) {
+        if (typeof text !== 'string' || text === '') return 0;
+        try {
+          const colors = JSON.parse(text);
+          return Array.isArray(colors) && (colors.length === 16 || colors.length === 24)
+            ? colors.length
+            : 0;
+        } catch {
+          return 0;
         }
       }
 
@@ -218,7 +233,7 @@
   display:flex;flex-direction:column;gap:20px;width:100%;min-width:0;padding:8px 0 24px;
   color:var(--glance-label);font-size:13px;line-height:20px;
 }
-.dsh-glance-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dsh-glance-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .dsh-glance-heading{display:flex;flex-direction:column;gap:3px;min-width:0}
 .dsh-glance-title{margin:0;font-size:18px;line-height:28px;font-weight:500;color:var(--glance-label)}
 .dsh-glance-path{color:var(--glance-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere}
@@ -238,8 +253,8 @@
 .dsh-glance-label-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .dsh-glance-label{font-size:13px;line-height:20px;font-weight:500;color:var(--glance-label)}
 .dsh-glance-desc{margin:0;font-size:12px;line-height:18px;color:var(--glance-secondary)}
-.dsh-glance-tag{flex:none;padding:0 6px;border:0.5px solid var(--glance-border);border-radius:999px;font-size:11px;line-height:16px;font-weight:400;color:var(--glance-secondary);background:transparent}
-.dsh-glance-tag.is-hot{border-color:var(--glance-field-border);color:var(--glance-label);background:var(--glance-track)}
+.dsh-glance-tag{flex:none;padding:1px 8px;border:0.5px solid var(--glance-field-border);border-radius:999px;corner-shape:round;font-size:11px;line-height:17px;font-weight:400;color:var(--glance-tertiary);background:transparent;white-space:nowrap}
+.dsh-glance-tag.is-hot{border-color:transparent;color:var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 10%,transparent)}
 .dsh-glance-switch{position:relative;flex:0 0 auto;box-sizing:border-box;width:36px;height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3,rgba(127,127,127,.4));cursor:pointer;transition:background .15s ease}
 .dsh-glance-switch[aria-checked="true"]{background:var(--glance-accent)}
 .dsh-glance-switch:disabled{cursor:default;opacity:.5}
@@ -293,12 +308,8 @@
 .dsh-glance-detail-link{display:inline-flex;align-items:center;gap:5px;margin:4px 0 16px;padding:4px 0;border:0;background:none;color:var(--glance-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .dsh-glance-detail-link:hover{text-decoration:underline}
 .dsh-glance-detail-link:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px;border-radius:4px}
-.dsh-glance-segment{display:inline-flex;flex:none;gap:2px;padding:2px;border:0.5px solid var(--glance-field-border);border-radius:999px;corner-shape:round;background:var(--glance-field-bg)}
-.dsh-glance-segment-option{height:26px;padding:0 12px;border:0;border-radius:999px;corner-shape:round;background:transparent;color:var(--glance-secondary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
-.dsh-glance-segment-option.is-active{background:var(--glance-track);color:var(--glance-label)}
-.dsh-glance-segment-option:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
-.dsh-glance-schemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:2px 0 4px}
-.dsh-glance-scheme{box-sizing:border-box;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer}
+.dsh-glance-schemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px;padding:2px 0 4px}
+.dsh-glance-scheme{box-sizing:border-box;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;text-align:left;cursor:pointer;-webkit-user-select:none;user-select:none}
 .dsh-glance-scheme:hover{background:var(--glance-hover)}
 .dsh-glance-scheme.is-selected{border-color:var(--glance-accent);box-shadow:inset 0 0 0 1px var(--glance-accent);background:color-mix(in srgb,var(--glance-accent) 7%,var(--glance-field-bg))}
 .dsh-glance-scheme:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
@@ -308,6 +319,12 @@
 .dsh-glance-scheme-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;font-weight:500}
 .dsh-glance-scheme-check{display:inline-flex;flex:none;color:var(--glance-accent);opacity:0}
 .dsh-glance-scheme.is-selected .dsh-glance-scheme-check{opacity:1}
+.dsh-glance-depth{display:inline-flex;align-items:center;gap:5px;flex:none;height:22px;padding:0 8px;border:0;border-radius:7px;background:color-mix(in srgb,var(--glance-accent) 14%,transparent);color:var(--glance-accent);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1;font-weight:600;letter-spacing:.06em;white-space:nowrap;cursor:pointer;transition:background 120ms ease}
+.dsh-glance-depth:hover:not(:disabled){background:color-mix(in srgb,var(--glance-accent) 21%,transparent)}
+.dsh-glance-depth.is-base16,.dsh-glance-depth:disabled{background:transparent;box-shadow:inset 0 0 0 0.5px currentColor}
+.dsh-glance-depth.is-base16:hover{background:color-mix(in srgb,var(--glance-accent) 9%,transparent)}
+.dsh-glance-depth:disabled{color:var(--glance-tertiary);font-family:inherit;font-size:11px;font-weight:400;letter-spacing:0;cursor:default}
+.dsh-glance-depth:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:1px}
 .dsh-glance-custom{margin-top:14px;padding-top:14px;border-top:0.5px solid var(--glance-border)}
 .dsh-glance-slot-group{margin:10px 0 0}
 .dsh-glance-slot-group-title{margin:0 0 6px;font-size:11px;line-height:16px;color:var(--glance-tertiary)}
@@ -353,12 +370,14 @@
 .dsh-glance-input.is-short{max-width:160px}
 .dsh-glance-input:focus{border-color:var(--glance-accent)}
 .dsh-glance-input:disabled{color:var(--glance-tertiary);opacity:.7;cursor:default}
-.dsh-glance-select{box-sizing:border-box;width:100%;max-width:240px;height:34px;padding:0 28px 0 10px;border:0.5px solid var(--glance-field-border);border-radius:var(--glance-radius-md);background:var(--glance-field-bg);color:var(--glance-label);font:inherit;font-size:13px;line-height:20px;outline:none;appearance:none;-webkit-appearance:none;cursor:pointer}
-.dsh-glance-select:focus{border-color:var(--glance-accent)}
-.dsh-glance-select:disabled{opacity:.6;cursor:default}
+.dsh-glance-dropdown{display:inline-flex;align-items:center;gap:12px;height:36px;padding:0 14px;border:0;border-radius:var(--dsw-radius-md,var(--glance-radius-md));background:var(--dsw-alias-bg-module-platform,var(--glance-field-bg));color:var(--dsw-alias-label-primary,var(--glance-label));font:inherit;font-size:14px;line-height:22px;cursor:pointer;white-space:nowrap}
+.dsh-glance-dropdown:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,var(--glance-hover))}
+.dsh-glance-dropdown:focus-visible{outline:2px solid color-mix(in srgb,var(--glance-accent) 55%,transparent);outline-offset:2px}
+.dsh-glance-dropdown:disabled{color:var(--dsw-alias-label-tertiary,var(--glance-tertiary));cursor:default}
+.dsh-glance-dropdown-value{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dsh-glance-dropdown-chevron{display:inline-flex;flex:none;color:var(--dsw-alias-label-tertiary,var(--glance-tertiary))}
 .dsh-glance-field-control .dsh-glance-input{width:240px;max-width:100%}
 .dsh-glance-field-control .dsh-glance-input.is-short{width:120px}
-.dsh-glance-field-control .dsh-glance-select{width:200px;max-width:100%}
 .dsh-glance-field-slider{flex-direction:column;align-items:stretch;gap:5px;padding-top:2px}
 .dsh-glance-field-slider .dsh-glance-slider{padding-top:0;border-top:0}
 .dsh-glance-field-slider-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
@@ -374,7 +393,8 @@
 .dsh-glance-btn.is-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,var(--glance-label));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-layer-3,#fff))}
 .dsh-glance-btn.is-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--glance-label));filter:brightness(1.04)}
 .dsh-glance-btn.is-outline{border-color:var(--glance-field-border);box-shadow:inset 0 0 0 0.5px var(--glance-field-border)}
-.dsh-glance-saved{font-size:12px;line-height:18px;font-weight:500;color:var(--glance-label)}
+.dsh-glance-save-state{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:18px;color:var(--glance-tertiary)}
+.dsh-glance-save-state.is-error{color:var(--dsw-alias-state-error-primary,#dc2626)}
 .dsh-glance-save-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary,#dc2626)}
 @media (max-width:520px){
   .dsh-glance-row-inline{align-items:flex-start}
@@ -783,6 +803,20 @@
             h('circle', { cx: 11, cy: 6.2, r: 0.9, fill: 'currentColor', stroke: 'none' }),
           );
         }
+        if (name === 'layers') {
+          // 叠放的扁菱形：base24 比 base16 多一层色，层数即色彩深度（两层时空出中间一层）。
+          const rows = props.layers === 2 ? [0, 2] : [0, 1, 2];
+          return h(
+            'svg',
+            { ...common, width: 13, height: 13, strokeWidth: 0, fill: 'currentColor' },
+            rows.map(row =>
+              h('path', {
+                key: row,
+                d: `M8 ${1.2 + row * 4.2} 14 ${3.6 + row * 4.2} 8 ${6 + row * 4.2} 2 ${3.6 + row * 4.2}Z`,
+              }),
+            ),
+          );
+        }
         if (name === 'widget') {
           return h(
             'svg',
@@ -858,6 +892,39 @@
           props.errors.map((error, index) =>
             h('div', { key: index }, error && error.message ? error.message : String(error)),
           ),
+        );
+      }
+
+      // 色彩深度徽标：挂在选中的配色卡片上，标明当前按 Base24 还是 Base16 取色，点一下切换。
+      // 方案本身只有 16 色时两种深度取色结果相同，徽标转为只读的「16 色」。
+      function DepthBadge(props) {
+        const text = props.locked
+          ? t('ui.theme.depth.fixed16')
+          : props.base24
+            ? t('ui.theme.depth.base24')
+            : t('ui.theme.depth.base16');
+        return h(
+          'button',
+          {
+            type: 'button',
+            className: `dsh-glance-depth${props.base24 ? '' : ' is-base16'}`,
+            'data-glance-depth': props.locked ? 'fixed16' : props.base24 ? 'base24' : 'base16',
+            disabled: props.locked,
+            'aria-label': props.locked
+              ? text
+              : t('ui.theme.depth.toggle', {
+                  current: text,
+                  next: props.base24 ? t('ui.theme.depth.base16') : t('ui.theme.depth.base24'),
+                }),
+            title: props.locked ? text : t('schema.theme.variant.note'),
+            onClick: event => {
+              // 卡片自己也是可点的（选中该方案）；点徽标只切换深度。
+              event.stopPropagation();
+              props.onToggle();
+            },
+          },
+          h(Icon, { name: 'layers', layers: props.locked || !props.base24 ? 2 : 3 }),
+          text,
         );
       }
 
@@ -940,6 +1007,46 @@
         );
       }
 
+      // DSH 原生设置行同款的下拉：胶囊按钮，点开是 portal 到 body 的 Menu，当前项带对勾。
+      function Dropdown(props) {
+        const [open, setOpen] = useState(false);
+        const trigger = useRef(null);
+        const valueId = `${props.id}-value`;
+        // 只读字段即便菜单开着也不能再展开。
+        const shown = open && !props.disabled;
+        return h(Menu, {
+          open: shown,
+          onClose: () => setOpen(false),
+          items: props.options.map(option => ({ id: option, label: props.optionLabel(option) })),
+          selectedId: props.value,
+          onSelect: id => {
+            if (trigger.current) trigger.current.focus({ preventScroll: true });
+            setOpen(false);
+            if (id !== props.value) props.onSelect(id);
+          },
+          portal: true,
+          autoFocus: true,
+          minWidthFromAnchor: true,
+          anchor: h(
+            'button',
+            {
+              ref: trigger,
+              id: props.id,
+              type: 'button',
+              className: 'dsh-glance-dropdown',
+              'data-glance-dropdown': props.name,
+              'aria-haspopup': 'menu',
+              'aria-expanded': shown,
+              'aria-labelledby': `${props.labelledBy} ${valueId}`,
+              disabled: props.disabled,
+              onClick: () => setOpen(value => !value),
+            },
+            h('span', { id: valueId, className: 'dsh-glance-dropdown-value' }, props.valueLabel),
+            h(IconChevronDownOutlineRegular, { className: 'dsh-glance-dropdown-chevron' }),
+          ),
+        });
+      }
+
       function AdvancedField(props) {
         const entry = props.entry;
         const readOnly = entry.readOnly === true;
@@ -951,7 +1058,11 @@
         const commonHead = h(
           'div',
           { className: 'dsh-glance-field-head-top' },
-          h('label', { className: 'dsh-glance-field-label', htmlFor: inputId }, label),
+          h(
+            'label',
+            { className: 'dsh-glance-field-label', htmlFor: inputId, id: `${inputId}-label` },
+            label,
+          ),
           h(StatusTag, { hot: entry.hot === true, readOnly }),
           h('code', { className: 'dsh-glance-key' }, entry.key),
         );
@@ -1000,30 +1111,30 @@
             disabled: readOnly,
             note,
             errors: props.errors,
-            onChange: next => props.onChange(entry, next),
+            onChange: next => props.onChange(entry, next, 400),
           });
           return h('div', { className: 'dsh-glance-field dsh-glance-field-slider' }, control);
         }
 
         if (entry.kind === 'enum') {
-          const options = Array.isArray(entry.options) ? entry.options : [];
+          const current = value === undefined || value === null ? '' : String(value);
           const optionLabel = option => {
             if (entry.optionKeys && entry.optionKeys[option]) {
               return t(entry.optionKeys[option]);
             }
             return option;
           };
-          control = h(
-            'select',
-            {
-              id: inputId,
-              className: 'dsh-glance-select',
-              value: value === undefined || value === null ? '' : String(value),
-              disabled: readOnly,
-              onChange: event => props.onChange(entry, event.target.value),
-            },
-            options.map(option => h('option', { key: option, value: option }, optionLabel(option))),
-          );
+          control = h(Dropdown, {
+            id: inputId,
+            name: entry.key,
+            labelledBy: `${inputId}-label`,
+            options: Array.isArray(entry.options) ? entry.options : [],
+            value: current,
+            valueLabel: optionLabel(current),
+            disabled: readOnly,
+            optionLabel,
+            onSelect: next => props.onChange(entry, next),
+          });
         } else if (entry.kind === 'int' || entry.kind === 'float') {
           const step = entry.kind === 'float' ? 'any' : 1;
           control = h('input', {
@@ -1035,7 +1146,7 @@
             max: entry.max,
             step,
             disabled: readOnly,
-            onChange: event => props.onChange(entry, event.target.value),
+            onChange: event => props.onChange(entry, event.target.value, 500),
           });
         } else {
           control = h('input', {
@@ -1045,7 +1156,7 @@
             value: value === undefined || value === null ? '' : String(value),
             placeholder,
             disabled: readOnly,
-            onChange: event => props.onChange(entry, event.target.value),
+            onChange: event => props.onChange(entry, event.target.value, 500),
           });
         }
 
@@ -1088,14 +1199,15 @@
         const [loadError, setLoadError] = useState('');
         const [config, setConfig] = useState(null);
         const [schema, setSchema] = useState([]);
-        const [configPath, setConfigPath] = useState('');
         const [pets, setPets] = useState([]);
         const [hiddenPets, setHiddenPets] = useState([]);
         const [managedAssets, setManagedAssets] = useState(false);
         const [petDownload, setPetDownload] = useState({ status: 'idle', done: 0, total: 0, error: '' });
         const [errors, setErrors] = useState([]);
-        const [notice, setNotice] = useState(null);
-        const [saving, setSaving] = useState(false);
+        // 自动保存对外只暴露三种状态：保存中、已保存（片刻后隐去）、保存失败。
+        const [saveState, setSaveState] = useState({ status: 'idle' });
+        // 界面语言改掉后字典在模块里换了，靠它让设置页重新取文案。
+        const [, setI18nTick] = useState(0);
         const [advancedOpen, setAdvancedOpen] = useState(false);
         const [dsBotInstalled, setDsBotInstalled] = useState(false);
 
@@ -1117,31 +1229,30 @@
         );
 
         const load = useCallback(async () => {
-          setPhase('loading');
-          setLoadError('');
-          setErrors([]);
-          setNotice(null);
-          try {
-            const response = await fetch(configUrl(), {
-              method: 'GET',
-              headers: { ...localeHeaders() },
-            });
-            const data = await readJson(response);
-            if (!response.ok) {
-              throw new Error(
-                formatErrors(data && data.errors) ||
-                  t('ui.error.request_failed', { status: response.status }),
-              );
-            }
-            if (!data || data.ok !== true) {
-              throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
-            }
-            setConfig(data.config);
-            savedTheme = data.config.theme;
-            setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));
-            setSchema(Array.isArray(data.schema) ? data.schema : []);
-            setConfigPath(typeof data.path === 'string' ? data.path : '');
-            setPets(Array.isArray(data.pets) ? data.pets : []);
+            setPhase('loading');
+            setLoadError('');
+            setErrors([]);
+            try {
+              const response = await fetch(configUrl(), {
+                method: 'GET',
+                headers: { ...localeHeaders() },
+              });
+              const data = await readJson(response);
+              if (!response.ok) {
+                throw new Error(
+                  formatErrors(data && data.errors) ||
+                    t('ui.error.request_failed', { status: response.status }),
+                );
+              }
+              if (!data || data.ok !== true) {
+                throw new Error(formatErrors(data && data.errors) || t('ui.error.invalid_response'));
+              }
+              latest.current.config = data.config;
+              setConfig(data.config);
+              savedTheme = data.config.theme;
+              setDsBotInstalled(Boolean(data.dsBot && data.dsBot.installed));
+              setSchema(Array.isArray(data.schema) ? data.schema : []);
+              setPets(Array.isArray(data.pets) ? data.pets : []);
             setHiddenPets(Array.isArray(data.hiddenPets) ? data.hiddenPets : []);
             setManagedAssets(data.managedAssets === true);
             setPhase('ready');
@@ -1241,78 +1352,138 @@
           }
         }, [load]);
 
-        const updateField = useCallback((entry, value) => {
-          const name = keyName(entry);
-          setConfig(previous => {
-            if (!previous) return previous;
-            return {
-              ...previous,
-              [entry.section]: { ...(previous[entry.section] || {}), [name]: value },
-            };
-          });
-          setErrors(previous => previous.filter(error => !error || error.field !== entry.key));
-          setNotice(null);
-        }, []);
+        // 自动保存：每次改动给 edited 加一，保存成功的应答回来时把 saved 记到提交时的版本。
+        const latest = useRef({ config: null, schema: [] });
+        const saveCtl = useRef({ timer: null, inflight: false, again: false, edited: 0, saved: 0 });
+        const mounted = useRef(true);
+        latest.current = { config, schema };
 
-        const save = useCallback(async () => {
-          if (!config) return;
-          const previousLanguage =
-            config && config.ui && typeof config.ui.language === 'string'
-              ? config.ui.language
-              : undefined;
-          setSaving(true);
-          setNotice(null);
-          setErrors([]);
-          try {
-            const response = await fetch(configUrl(), {
-              method: 'POST',
-              headers: {
-                'content-type': 'application/json',
-                ...localeHeaders(),
-              },
-              body: JSON.stringify({ config: prepareConfigForSubmit(config, schema) }),
-            });
-            const data = await readJson(response);
-            if (!response.ok) {
-              setNotice({
-                kind: 'error',
-                text:
-                  formatErrors(data && data.errors) ||
-                  t('ui.error.save_http_failed', { status: response.status }),
+        // 同一时刻只放一个保存请求在途：两个请求并发写同一个配置文件，后发的可能先落盘。
+        // silent 用于离开设置页时的收尾提交——那时已经没有人看保存状态了。
+        const persist = useCallback(
+          async silent => {
+            const ctl = saveCtl.current;
+            if (ctl.inflight) {
+              ctl.again = true;
+              return;
+            }
+            const current = latest.current;
+            if (!current.config || ctl.edited === ctl.saved) return;
+            const announce = next => {
+              if (!silent && mounted.current) setSaveState(next);
+            };
+            const languageOf = value =>
+              value && value.ui && typeof value.ui.language === 'string' ? value.ui.language : undefined;
+            const submitted = ctl.edited;
+            const submittedLanguage = languageOf(current.config);
+            ctl.inflight = true;
+            announce({ status: 'saving' });
+            try {
+              const response = await fetch(configUrl(), {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  ...localeHeaders(),
+                },
+                body: JSON.stringify({
+                  config: prepareConfigForSubmit(current.config, current.schema),
+                }),
               });
-              return;
+              const data = await readJson(response);
+              if (!response.ok) {
+                announce({
+                  status: 'error',
+                  text:
+                    formatErrors(data && data.errors) ||
+                    t('ui.error.save_http_failed', { status: response.status }),
+                });
+                return;
+              }
+              if (!data || data.ok !== true) {
+                if (!silent) {
+                  setErrors(
+                    data && Array.isArray(data.errors) && data.errors.length > 0
+                      ? data.errors
+                      : [{ field: '', message: t('ui.error.save_failed') }],
+                  );
+                }
+                announce({ status: 'error', text: t('ui.error.save_failed') });
+                return;
+              }
+              ctl.saved = submitted;
+              savedTheme = data.config.theme;
+              // 保存期间用户又改了别的字段：不能拿服务端结果盖掉那些改动，它们由下一轮保存带上。
+              if (ctl.edited === submitted) {
+                latest.current.config = data.config;
+                if (!silent) setConfig(data.config);
+              }
+              if (!silent) setErrors([]);
+              announce({ status: 'saved' });
+              if (languageOf(data.config) !== submittedLanguage) {
+                await ensureI18n({ force: true });
+                if (!silent && mounted.current) setI18nTick(tick => tick + 1);
+              }
+            } catch (error) {
+              announce({
+                status: 'error',
+                text: t('ui.error.save_exception', {
+                  error: error && error.message ? error.message : String(error),
+                }),
+              });
+            } finally {
+              ctl.inflight = false;
+              if (ctl.again) {
+                ctl.again = false;
+                persist(silent);
+              }
             }
-            if (!data || data.ok !== true) {
-              const fieldErrors =
-                data && Array.isArray(data.errors) && data.errors.length > 0
-                  ? data.errors
-                  : [{ field: '', message: t('ui.error.save_failed') }];
-              setErrors(fieldErrors);
-              setNotice(null);
-              return;
+          },
+          [],
+        );
+
+        // 「已保存」只在标题旁停一小会儿。
+        useEffect(() => {
+          if (saveState.status !== 'saved') return undefined;
+          const timer = setTimeout(() => setSaveState({ status: 'idle' }), 1600);
+          return () => clearTimeout(timer);
+        }, [saveState]);
+
+        // 离开设置页时把还挂在定时器上的改动立刻写掉。
+        useEffect(() => {
+          mounted.current = true;
+          return () => {
+            mounted.current = false;
+            const ctl = saveCtl.current;
+            if (ctl.timer) {
+              clearTimeout(ctl.timer);
+              ctl.timer = null;
+              if (!ctl.inflight) persist(true);
             }
-            const nextLanguage =
-              data.config && data.config.ui && typeof data.config.ui.language === 'string'
-                ? data.config.ui.language
-                : undefined;
-            if (nextLanguage !== undefined && nextLanguage !== previousLanguage) {
-              await ensureI18n({ force: true });
-            }
-            setConfig(data.config);
-            savedTheme = data.config.theme;
-            setErrors([]);
-            setNotice({ kind: 'ok', text: t('ui.notice.saved') });
-          } catch (error) {
-            setNotice({
-              kind: 'error',
-              text: t('ui.error.save_exception', {
-                error: error && error.message ? error.message : String(error),
-              }),
+          };
+        }, [persist]);
+
+        // delay：滑块、文本这类连续输入等用户停手再存；开关、选择立刻存。
+        const updateField = useCallback(
+          (entry, value, delay = 0) => {
+            const name = keyName(entry);
+            const ctl = saveCtl.current;
+            setConfig(previous => {
+              if (!previous) return previous;
+              return {
+                ...previous,
+                [entry.section]: { ...(previous[entry.section] || {}), [name]: value },
+              };
             });
-          } finally {
-            setSaving(false);
-          }
-        }, [config, schema]);
+            setErrors(previous => previous.filter(error => !error || error.field !== entry.key));
+            ctl.edited += 1;
+            if (ctl.timer) clearTimeout(ctl.timer);
+            ctl.timer = setTimeout(() => {
+              ctl.timer = null;
+              persist();
+            }, delay);
+          },
+          [persist],
+        );
 
         if (phase === 'i18n_error') {
           return h(
@@ -1368,6 +1539,30 @@
           );
         }
 
+        // 改动落盘的回执：保存中转圈、成功打勾并片刻后隐去、失败常驻直到下一次保存成功。
+        let saveIndicator = null;
+        if (saveState.status === 'saving') {
+          saveIndicator = h(
+            'span',
+            { className: 'dsh-glance-save-state', role: 'status' },
+            h('span', { className: 'dsh-glance-spinner', 'aria-hidden': 'true' }),
+            t('ui.action.saving'),
+          );
+        } else if (saveState.status === 'saved') {
+          saveIndicator = h(
+            'span',
+            { className: 'dsh-glance-save-state', role: 'status' },
+            h(Icon, { name: 'check' }),
+            t('ui.notice.saved'),
+          );
+        } else if (saveState.status === 'error') {
+          saveIndicator = h(
+            'span',
+            { className: 'dsh-glance-save-state is-error', role: 'alert' },
+            saveState.text,
+          );
+        }
+
         const header = h(
           'div',
           { className: 'dsh-glance-header' },
@@ -1375,10 +1570,8 @@
             'div',
             { className: 'dsh-glance-heading' },
             h('h2', { className: 'dsh-glance-title' }, t('ui.page.title')),
-            configPath
-              ? h('div', { className: 'dsh-glance-path' }, t('ui.page.config_path', { path: configPath }))
-              : null,
           ),
+          saveIndicator,
         );
 
         if (phase === 'loading') {
@@ -1424,9 +1617,9 @@
           const name = keyName(entry);
           return config[entry.section] ? config[entry.section][name] : undefined;
         };
-        const setValue = (key, value) => {
+        const setValue = (key, value, delay) => {
           const entry = entriesByKey.get(key);
-          if (entry) updateField(entry, value);
+          if (entry) updateField(entry, value, delay);
         };
         const errorsByField = new Map();
         const topErrors = [];
@@ -1492,6 +1685,11 @@
         const paletteId = typeof valueOf('theme.palette') === 'string' ? valueOf('theme.palette') : 'dsh';
         const useBase24 = valueOf('theme.variant') !== 'base16';
         const customColors = parseCustomColors(valueOf('theme.custom_colors'));
+        // 只有 16 色的方案按哪种深度取色结果都一样，深度徽标对它只读。
+        const depthLocked =
+          paletteId === 'custom'
+            ? customColors !== null && colorCount(valueOf('theme.custom_colors')) === 16
+            : Boolean(SCHEMES[paletteId]) && SCHEMES[paletteId].colors.length === 16;
         // 色卡与编辑器用的 24 色：预设取方案本身，自定义取已填的色，没填时以 DSH 默认为起点。
         const schemeFor = id =>
           id === 'custom' && customColors !== null
@@ -1507,7 +1705,7 @@
         const updateSlot = (slot, color) => {
           const next = schemeFor('custom').slice();
           next[slot] = color;
-          updateField(customColorsEntry, JSON.stringify(next));
+          updateField(customColorsEntry, JSON.stringify(next), 400);
         };
 
         const petEnabledEntry = entriesByKey.get('pet.enabled');
@@ -1600,53 +1798,10 @@
             }),
           );
 
-        const headerWithActions = h(
-          'div',
-          { className: 'dsh-glance-header' },
-          h(
-            'div',
-            { className: 'dsh-glance-heading' },
-            h('h2', { className: 'dsh-glance-title' }, t('ui.page.title')),
-            configPath
-              ? h('div', { className: 'dsh-glance-path' }, t('ui.page.config_path', { path: configPath }))
-              : null,
-          ),
-          h(
-            'div',
-            { className: 'dsh-glance-actions' },
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dsh-glance-btn is-primary',
-                disabled: saving,
-                onClick: save,
-              },
-              saving ? t('ui.action.saving') : t('ui.action.save'),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                className: 'dsh-glance-btn is-outline',
-                disabled: saving || !config,
-                onClick: load,
-              },
-              t('ui.action.reload'),
-            ),
-            notice && notice.kind === 'ok'
-              ? h('span', { className: 'dsh-glance-saved' }, notice.text)
-              : null,
-            notice && notice.kind === 'error'
-              ? h('span', { className: 'dsh-glance-save-error' }, notice.text)
-              : null,
-          ),
-        );
-
         return h(
           'div',
           { className: 'dsh-glance-settings' },
-          headerWithActions,
+          header,
           topErrors.length > 0
             ? h(
                 'div',
@@ -1741,7 +1896,7 @@
                       })),
                       note: t('ui.blur.radius_note'),
                       errors: errorsByField.get('main_window.blur_radius') || [],
-                      onChange: next => setValue('main_window.blur_radius', Math.round(next)),
+                      onChange: next => setValue('main_window.blur_radius', Math.round(next), 400),
                     }),
                   )
                 : null,
@@ -1752,7 +1907,7 @@
                   { className: 'dsh-glance-card', 'data-glance-theme': '' },
                   h(
                     'div',
-                    { className: 'dsh-glance-row dsh-glance-row-inline' },
+                    { className: 'dsh-glance-row' },
                     h(
                       'div',
                       { className: 'dsh-glance-row-copy' },
@@ -1764,32 +1919,6 @@
                       ),
                       h('div', { className: 'dsh-glance-desc' }, t('ui.theme.palette_note')),
                     ),
-                    variantEntry
-                      ? h(
-                          'div',
-                          {
-                            className: 'dsh-glance-segment',
-                            role: 'radiogroup',
-                            'aria-label': t('schema.theme.variant.label'),
-                          },
-                          variantEntry.options.map(option => {
-                            const { optionKeys } = variantEntry;
-                            const active = (option !== 'base16') === useBase24;
-                            return h(
-                              'button',
-                              {
-                                key: option,
-                                type: 'button',
-                                role: 'radio',
-                                'aria-checked': active,
-                                className: `dsh-glance-segment-option${active ? ' is-active' : ''}`,
-                                onClick: () => setValue('theme.variant', option),
-                              },
-                              t(optionKeys[option]),
-                            );
-                          }),
-                        )
-                      : null,
                   ),
                   h(
                     'div',
@@ -1797,16 +1926,25 @@
                     paletteEntry.options.map(option => {
                       const { optionKeys } = paletteEntry;
                       const colors = schemeFor(option);
+                      const selected = paletteId === option;
+                      const name = t(optionKeys[option]);
                       return h(
-                        'button',
+                        // 卡片里嵌着可点的深度徽标，容器不能是 button（button 里不能再放交互元素）。
+                        'div',
                         {
                           key: option,
-                          type: 'button',
                           role: 'radio',
-                          'aria-checked': paletteId === option,
-                          className: `dsh-glance-scheme${paletteId === option ? ' is-selected' : ''}`,
+                          tabIndex: 0,
+                          'aria-checked': selected,
+                          className: `dsh-glance-scheme${selected ? ' is-selected' : ''}`,
                           'data-glance-scheme': option,
                           onClick: () => choosePalette(option),
+                          onKeyDown: event => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            event.preventDefault();
+                            choosePalette(option);
+                          },
                         },
                         h(
                           'span',
@@ -1818,8 +1956,15 @@
                         h(
                           'span',
                           { className: 'dsh-glance-scheme-foot' },
-                          h('span', { className: 'dsh-glance-scheme-name' }, t(optionKeys[option])),
-                          h('span', { className: 'dsh-glance-scheme-check' }, h(Icon, { name: 'check' })),
+                          h('span', { className: 'dsh-glance-scheme-name', title: name }, name),
+                          selected && variantEntry
+                            ? h(DepthBadge, {
+                                base24: useBase24,
+                                locked: depthLocked,
+                                onToggle: () =>
+                                  setValue('theme.variant', useBase24 ? 'base16' : 'base24'),
+                              })
+                            : h('span', { className: 'dsh-glance-scheme-check' }, h(Icon, { name: 'check' })),
                         ),
                       );
                     }),
@@ -2006,7 +2151,7 @@
                           type: 'text',
                           value: valueOf('pet.ds_bot_id') === undefined ? '' : String(valueOf('pet.ds_bot_id')),
                           placeholder: t('schema.pet.ds_bot_id.placeholder'),
-                          onChange: event => setValue('pet.ds_bot_id', event.target.value),
+                          onChange: event => setValue('pet.ds_bot_id', event.target.value, 500),
                         }),
                       ),
                     ),
@@ -2035,7 +2180,7 @@
                           type: 'text',
                           value: valueOf('pet.default_cwd') === undefined ? '' : String(valueOf('pet.default_cwd')),
                           placeholder: t('schema.pet.default_cwd.placeholder'),
-                          onChange: event => setValue('pet.default_cwd', event.target.value),
+                          onChange: event => setValue('pet.default_cwd', event.target.value, 500),
                         }),
                       ),
                     ),
@@ -2066,7 +2211,7 @@
                           max: petNewSessionEntry.max,
                           step: 1,
                           value: valueOf('pet.auto_new_session_secs') === undefined ? '' : String(valueOf('pet.auto_new_session_secs')),
-                          onChange: event => setValue('pet.auto_new_session_secs', event.target.value),
+                          onChange: event => setValue('pet.auto_new_session_secs', event.target.value, 500),
                         }),
                       ),
                     ),
@@ -2176,7 +2321,7 @@
                       disabled: idleSecsEntry.readOnly === true,
                       errors: errorsByField.get('main_window.idle_destroy_secs') || [],
                       onChange: next =>
-                        setValue('main_window.idle_destroy_secs', sliderToSeconds(next)),
+                        setValue('main_window.idle_destroy_secs', sliderToSeconds(next), 400),
                     }),
                   )
                 : null,

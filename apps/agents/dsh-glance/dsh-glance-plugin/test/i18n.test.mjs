@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   DEFAULT_LOCALE,
   LocalizedError,
@@ -226,4 +238,100 @@ test('messagesFor 返回字典副本且隔离修改', () => {
   const copy = messagesFor('en');
   copy['ui.nav.label'] = 'mutated';
   assert.equal(messagesFor('en')['ui.nav.label'], 'Desktop Companion');
+});
+
+test('字典按 mtime 重读，重读失败沿用上一份有效字典，修复后恢复更新', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-glance-i18n-'));
+  try {
+    const copyRoot = join(directory, 'lib');
+    const copyI18n = join(copyRoot, 'i18n');
+    mkdirSync(copyI18n, { recursive: true });
+    copyFileSync(new URL('../lib/i18n.js', import.meta.url), join(copyRoot, 'i18n.js'));
+    copyFileSync(new URL('../lib/i18n/zh-CN.json', import.meta.url), join(copyI18n, 'zh-CN.json'));
+    copyFileSync(new URL('../lib/i18n/en.json', import.meta.url), join(copyI18n, 'en.json'));
+
+    const zhPath = join(copyI18n, 'zh-CN.json');
+    const enPath = join(copyI18n, 'en.json');
+    const zhBase = JSON.parse(readFileSync(zhPath, 'utf8'));
+    const enBase = JSON.parse(readFileSync(enPath, 'utf8'));
+
+    // 每次拨到递增的未来时间，避免文件系统 mtime 精度不足导致戳不变。
+    let tick = Date.now() + 60_000;
+    function bumpMtime(path) {
+      tick += 10_000;
+      const next = new Date(tick);
+      utimesSync(path, next, next);
+    }
+
+    const loaded = await import(pathToFileURL(join(copyRoot, 'i18n.js')).href + `?v=${Date.now()}`);
+    assert.equal(loaded.messagesFor('zh-CN')['ui.nav.label'], '桌面伴侣');
+
+    const zhKey = 'ui.reload.probe';
+    writeFileSync(zhPath, JSON.stringify({ ...zhBase, [zhKey]: '热更新文案' }, null, 2));
+    bumpMtime(zhPath);
+    assert.equal(loaded.messagesFor('zh-CN')[zhKey], '热更新文案');
+    assert.equal(loaded.t('zh-CN', zhKey), '热更新文案');
+    // en 字典不含新键，既有 en 文案不受 zh-CN 变动影响。
+    assert.equal(Object.hasOwn(loaded.messagesFor('en'), zhKey), false);
+    assert.equal(loaded.messagesFor('en')['ui.nav.label'], 'Desktop Companion');
+    assert.equal(loaded.t('en', 'ui.nav.label'), 'Desktop Companion');
+
+    writeFileSync(enPath, JSON.stringify({ ...enBase, [zhKey]: 'Reloaded copy' }, null, 2));
+    bumpMtime(enPath);
+    assert.equal(loaded.messagesFor('en')[zhKey], 'Reloaded copy');
+    assert.equal(loaded.t('en', zhKey), 'Reloaded copy');
+    assert.equal(loaded.t('zh-CN', zhKey), '热更新文案');
+
+    // 坏 JSON 重读失败：不抛错、沿用上一份有效字典，并输出带文件名与错误信息的告警；
+    // 缓存戳不前进，所以再次调用仍会尝试重读并告警。
+    const zhValidSnapshot = loaded.messagesFor('zh-CN');
+    writeFileSync(zhPath, '{ "ui.nav.label": ');
+    bumpMtime(zhPath);
+    const originalWarn = console.warn;
+    const warnings = [];
+    console.warn = (...args) => {
+      warnings.push(args.map(String).join(' '));
+    };
+    try {
+      const fallback = loaded.messagesFor('zh-CN');
+      assert.deepEqual(fallback, zhValidSnapshot);
+      assert.equal(fallback[zhKey], '热更新文案');
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /zh-CN\.json/);
+
+      // 每次取字典都重试，失败时各告警一次；字典内容保持上一份有效值。
+      assert.equal(loaded.t('zh-CN', 'ui.nav.label'), '桌面伴侣');
+      assert.equal(loaded.messagesFor('zh-CN')[zhKey], '热更新文案');
+      assert.equal(warnings.length, 3);
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    const fixedKey = 'ui.reload.fixed';
+    writeFileSync(
+      zhPath,
+      JSON.stringify({ ...zhBase, [zhKey]: '热更新文案', [fixedKey]: '修复后文案' }, null, 2),
+    );
+    bumpMtime(zhPath);
+    assert.equal(loaded.messagesFor('zh-CN')[fixedKey], '修复后文案');
+    assert.equal(loaded.t('zh-CN', fixedKey), '修复后文案');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('字典首次读取仍从磁盘发生，模块加载本身不固化', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-glance-i18n-lazy-'));
+  try {
+    const copyRoot = join(directory, 'lib');
+    mkdirSync(copyRoot, { recursive: true });
+    copyFileSync(new URL('../lib/i18n.js', import.meta.url), join(copyRoot, 'i18n.js'));
+
+    const loaded = await import(
+      pathToFileURL(join(copyRoot, 'i18n.js')).href + `?v=${Date.now()}`
+    );
+    assert.throws(() => loaded.messagesFor('zh-CN'), /ENOENT/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

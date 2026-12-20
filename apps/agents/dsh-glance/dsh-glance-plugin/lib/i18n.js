@@ -1,12 +1,42 @@
 // 插件宿主与浏览器设置页共用的多语言支持：字典按语言分文件单源存放，
 // 浏览器端经 GET /api/dsh-glance/i18n 取得当前语言的完整消息表。
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
-const DICTIONARIES = {
-  'zh-CN': JSON.parse(readFileSync(new URL('./i18n/zh-CN.json', import.meta.url), 'utf8')),
-  en: JSON.parse(readFileSync(new URL('./i18n/en.json', import.meta.url), 'utf8')),
+const LOCALE_FILES = {
+  'zh-CN': new URL('./i18n/zh-CN.json', import.meta.url),
+  en: new URL('./i18n/en.json', import.meta.url),
 };
+
+// dsh web 是常驻进程，插件更新字典文件后不会重启；每次取字典先比对两份文件的 mtime 戳，
+// 变化时重读，避免页面长期拿到旧字典把新文案显示成裸 key。
+// 重读失败（例如文件正被编辑、JSON 暂时不合法）沿用上一份有效字典，避免请求 500 或字典变空；
+// 失败时不前进缓存戳，下次调用仍会重试。
+let cache = null;
+
+function loadDictionaries() {
+  let file = '';
+  try {
+    const stamp = Object.entries(LOCALE_FILES)
+      .map(([locale, url]) => {
+        file = url.pathname;
+        return `${locale}:${statSync(url).mtimeMs}`;
+      })
+      .join('|');
+    if (cache && cache.stamp === stamp) return cache.dictionaries;
+    const dictionaries = {};
+    for (const [locale, url] of Object.entries(LOCALE_FILES)) {
+      file = url.pathname;
+      dictionaries[locale] = JSON.parse(readFileSync(url, 'utf8'));
+    }
+    cache = { stamp, dictionaries };
+    return dictionaries;
+  } catch (error) {
+    if (!cache) throw error;
+    console.warn(`dsh-glance: could not reload ${file}, keeping the previous dictionaries (${error.message})`);
+    return cache.dictionaries;
+  }
+}
 
 export const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'en']);
 export const DEFAULT_LOCALE = 'zh-CN';
@@ -29,9 +59,9 @@ function supportedLocale(locale) {
   return SUPPORTED_LOCALES.includes(locale) ? locale : DEFAULT_LOCALE;
 }
 
-function lookup(locale, key) {
+function lookup(dictionaries, locale, key) {
   if (typeof key !== 'string') return undefined;
-  const dictionary = DICTIONARIES[locale];
+  const dictionary = dictionaries[locale];
   if (!dictionary || !Object.prototype.hasOwnProperty.call(dictionary, key)) return undefined;
   return dictionary[key];
 }
@@ -47,7 +77,9 @@ function renderParam(locale, value) {
 /** 按 locale 取文案并做 {name} 插值；嵌套 LocalizedError/描述对象递归渲染，缺参保持原样。 */
 export function t(locale, key, params) {
   const resolved = supportedLocale(locale);
-  const template = lookup(resolved, key) ?? lookup(DEFAULT_LOCALE, key) ?? key;
+  const dictionaries = loadDictionaries();
+  const template =
+    lookup(dictionaries, resolved, key) ?? lookup(dictionaries, DEFAULT_LOCALE, key) ?? key;
   if (typeof template !== 'string') return String(key);
   if (params === null || typeof params !== 'object') return template;
   return template.replace(/\{([a-z0-9_]+)\}/g, (match, name) => {
@@ -60,7 +92,7 @@ export function t(locale, key, params) {
 
 /** 返回指定语言的完整扁平字典副本；未知 locale 回退 zh-CN。 */
 export function messagesFor(locale = DEFAULT_LOCALE) {
-  return { ...DICTIONARIES[supportedLocale(locale)] };
+  return { ...loadDictionaries()[supportedLocale(locale)] };
 }
 
 /** 结构化本地化错误：message 默认按 zh-CN 渲染以兼容直接调用者，format(locale) 按指定语言渲染。 */
