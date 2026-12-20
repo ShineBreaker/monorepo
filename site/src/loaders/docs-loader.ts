@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { unified } from 'unified';
@@ -13,6 +13,20 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeStringify from 'rehype-stringify';
 import { z } from 'astro/zod';
 import { DOC_ROOTS } from '../consts';
+
+const GITHUB_BLOB = 'https://github.com/ShineBreaker/monorepo/tree/main';
+
+/** 目录里是否有可站内路由的 Markdown（递归一层足够判断常见形态）。 */
+function hasMarkdown(dir: string): boolean {
+  if (!existsSync(dir)) return false;
+  try {
+    return readdirSync(dir, { withFileTypes: true }).some((entry) =>
+      entry.isFile() ? entry.name.endsWith('.md') : entry.isDirectory() && hasMarkdown(join(dir, entry.name)),
+    );
+  } catch {
+    return false;
+  }
+}
 
 export interface DocsLoaderOptions {
   /** 仓库根 docs/ 目录，相对项目根（site/）解析。 */
@@ -136,7 +150,7 @@ function frontmatter(text: string): { meta: Record<string, string>; rawBody: str
 }
 
 /** 文档间相对链接 → 站点路由；docs 内的图片 → 站点静态资产。 */
-function rewriteLinks(html: string, repoPath: string): string {
+function rewriteLinks(html: string, repoPath: string, root: string): string {
   const docDir = dirname(repoPath);
   const fix = (target: string): string => {
     if (/^(https?:|mailto:|data:|#|\/)/.test(target)) return target;
@@ -149,7 +163,12 @@ function rewriteLinks(html: string, repoPath: string): string {
     if (/\.(png|jpe?g|gif|svg|webp|woff2?|ico)$/i.test(abs)) {
       return `/assets/${abs.replace(/^docs\//, '')}`;
     }
-    return `${docRoute(`${abs}/index.md`)}${suffix}`;
+    // 目录链接：有 index.md 的目录落到站点页；其余（如示例配置目录）指回仓库源码。
+    const folder = join(root, abs);
+    if (existsSync(join(folder, 'index.md')) || hasMarkdown(folder)) {
+      return `${docRoute(`${abs}/index.md`)}${suffix}`;
+    }
+    return `${GITHUB_BLOB}/${abs}${suffix}`;
   };
   const attr = (name: string) =>
     new RegExp(`(<(?:a|img)\\b[^>]*?\\b${name}=")([^"]+)(")`, 'gi');
@@ -261,7 +280,7 @@ export function docsLoader(options: DocsLoaderOptions = {}): Loader {
       .process(body);
 
     // 页面自带一个 h1；正文标题整体下沉一级，避免一页两个 h1。
-    let html = rewriteLinks(shiftHeadings(String(rendered)), repoPath);
+    let html = rewriteLinks(shiftHeadings(String(rendered)), repoPath, repoRoot);
     // Mermaid 图交给浏览器渲染；这里标出语言并标记容器，避免被当作普通代码高亮。
     html = html.replace(
       /<pre><code class="([^"]*language-mermaid[^"]*)"([^>]*)>/g,
