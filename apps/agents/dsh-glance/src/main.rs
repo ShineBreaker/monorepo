@@ -563,6 +563,14 @@ fn shared_actions(application: &gtk4::Application) -> widget::Actions {
             };
             let _ = commands.send_blocking(BridgeCommand::NewChatSession);
         }),
+        // 每次现读 CONFIG：热重载后无需重建界面，绑定开关的状态立即反映到按钮与菜单上。
+        ds_bot_bound: Rc::new(|| {
+            CONFIG.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .is_some_and(|config| config.pet.ds_bot_bound())
+            })
+        }),
         open_session: Rc::new({
             let application = application.clone();
             move |session_id| main_window(&application).open_session(&session_id)
@@ -660,7 +668,7 @@ fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEven
         let borrowed = slot.borrow();
         let config = borrowed.as_ref().expect("配置在激活时已经加载");
         // 只有启用且指定了 bot 时才解析 DS-Bot 端点；解析失败保持 None，回退到原生会话。
-        let ds_bot = if config.pet.ds_bot_enabled && !config.pet.ds_bot_id.trim().is_empty() {
+        let ds_bot = if config.pet.ds_bot_bound() {
             crate::ds_bot::resolve(
                 &config.pet.ds_bot_endpoint,
                 &config.pet.ds_bot_token,

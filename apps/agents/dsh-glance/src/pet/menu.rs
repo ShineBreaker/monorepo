@@ -751,8 +751,13 @@ pub fn has_usable_sleep(animations: &Animations) -> bool {
     })
 }
 
-/// 原生菜单默认项（未套白名单）。
-fn native_menu_defaults(anims: &Animations, sleeping: bool, has_sleep: bool) -> Vec<MenuNode> {
+/// 原生菜单默认项（未套白名单）。绑定 DS-Bot 时不提供「新建对话」：会话由 DS-Bot 管理。
+fn native_menu_defaults(
+    anims: &Animations,
+    sleeping: bool,
+    has_sleep: bool,
+    ds_bot_bound: bool,
+) -> Vec<MenuNode> {
     let mut nodes = vec![
         MenuNode::Leaf(MenuLeaf::action(
             &i18n::t("pa.menu.open_main"),
@@ -762,15 +767,17 @@ fn native_menu_defaults(anims: &Animations, sleeping: bool, has_sleep: bool) -> 
             &i18n::t("pa.menu.prompt"),
             MenuAction::Prompt,
         )),
-        MenuNode::Leaf(MenuLeaf::action(
+    ];
+    if !ds_bot_bound {
+        nodes.push(MenuNode::Leaf(MenuLeaf::action(
             &i18n::t("pa.menu.new_chat"),
             MenuAction::NewChat,
-        )),
-        MenuNode::Leaf(MenuLeaf::action(
-            &i18n::t("pa.menu.reconnect"),
-            MenuAction::Reconnect,
-        )),
-    ];
+        )));
+    }
+    nodes.push(MenuNode::Leaf(MenuLeaf::action(
+        &i18n::t("pa.menu.reconnect"),
+        MenuAction::Reconnect,
+    )));
     nodes.extend(build_menu_tree(anims));
     if has_sleep {
         let (label, action) = if sleeping {
@@ -808,8 +815,9 @@ pub fn build_native_menu(
     sleeping: bool,
     menu: Option<&[String]>,
     has_sleep: bool,
+    ds_bot_bound: bool,
 ) -> Vec<MenuNode> {
-    let defaults = native_menu_defaults(anims, sleeping, has_sleep);
+    let defaults = native_menu_defaults(anims, sleeping, has_sleep, ds_bot_bound);
     if menu.is_some_and(|items| !items.is_empty()) {
         let filtered = apply_menu_config(defaults.clone(), menu);
         if filtered.is_empty() {
@@ -1470,7 +1478,7 @@ mod tests {
     fn native_menu_orders_items_and_respects_the_whitelist() {
         let anims = animations();
         assert!(has_usable_sleep(&anims));
-        let tree = build_native_menu(&anims, false, None, true);
+        let tree = build_native_menu(&anims, false, None, true, false);
         assert_eq!(
             top_level_labels(&tree),
             [
@@ -1486,7 +1494,7 @@ mod tests {
                 crate::i18n::t("pa.menu.quit"),
             ]
         );
-        let sleeping_tree = build_native_menu(&anims, true, None, true);
+        let sleeping_tree = build_native_menu(&anims, true, None, true, false);
         assert_eq!(
             top_level_labels(&sleeping_tree),
             [
@@ -1510,7 +1518,7 @@ mod tests {
             end: vec!["e".to_owned()],
         }]);
         assert!(!has_usable_sleep(&no_sleep));
-        let no_sleep_tree = build_native_menu(&no_sleep, false, None, false);
+        let no_sleep_tree = build_native_menu(&no_sleep, false, None, false, false);
         assert!(!top_level_labels(&no_sleep_tree).contains(&crate::i18n::t("pa.menu.sleep")));
 
         // 白名单按配置顺序裁剪；sleep 键同时选睡眠/起来。
@@ -1519,6 +1527,7 @@ mod tests {
             false,
             Some(&["anim".to_owned(), "sleep".to_owned(), "home".to_owned()]),
             true,
+            false,
         );
         assert_eq!(
             labels_owned(&filtered),
@@ -1534,8 +1543,28 @@ mod tests {
             false,
             Some(&["chat".to_owned(), "nope".to_owned()]),
             true,
+            false,
         );
         assert_eq!(fallback, tree);
+
+        // 绑定 DS-Bot 时会话交给它管理，菜单里不再出现「新建对话」。
+        let bound = build_native_menu(&anims, false, None, true, true);
+        let bound_labels = top_level_labels(&bound);
+        assert!(!bound_labels.contains(&crate::i18n::t("pa.menu.new_chat")));
+        assert_eq!(
+            bound_labels,
+            [
+                crate::i18n::t("pa.menu.open_main"),
+                crate::i18n::t("pa.menu.prompt"),
+                crate::i18n::t("pa.menu.reconnect"),
+                crate::i18n::t("pa.menu.anim"),
+                crate::i18n::t("pa.menu.sleep"),
+                crate::i18n::t("pa.menu.home"),
+                crate::i18n::t("pa.menu.reload"),
+                crate::i18n::t("pa.menu.about"),
+                crate::i18n::t("pa.menu.quit"),
+            ]
+        );
     }
 
     #[test]

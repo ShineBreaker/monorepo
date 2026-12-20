@@ -47,6 +47,8 @@ pub struct Actions {
     pub submit_prompt: Rc<dyn Fn(String, Vec<std::path::PathBuf>) -> Result<(), String>>,
     /// 清除当前绑定会话，下一条快捷输入将新建会话。
     pub new_chat: Rc<dyn Fn()>,
+    /// 当前是否绑定了 DS-Bot；绑定后会话由 DS-Bot 管理，界面不再提供「新建对话」。
+    pub ds_bot_bound: Rc<dyn Fn() -> bool>,
     /// 打开主窗口并直达某个会话（点提醒条）。
     pub open_session: Rc<dyn Fn(String)>,
 }
@@ -1195,6 +1197,7 @@ mod tests {
                 }
             }),
             new_chat: Rc::new(|| {}),
+            ds_bot_bound: Rc::new(|| false),
             open_session: Rc::new(|_| {}),
         };
         // 悬浮窗出现之前，先把它将要占的那块屏幕截下来。

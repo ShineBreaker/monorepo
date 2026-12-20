@@ -1823,11 +1823,16 @@ impl PetInstance {
 
     fn menu_tree(&self) -> Vec<MenuNode> {
         let sleeping = self.sleep.borrow().sleeping();
+        let ds_bot_bound = self
+            .world
+            .upgrade()
+            .is_some_and(|world| (world.actions.ds_bot_bound)());
         menu::build_native_menu(
             &self.config.entry.animations,
             sleeping,
             self.config.entry.menu.as_deref(),
             menu::has_usable_sleep(&self.config.entry.animations),
+            ds_bot_bound,
         )
     }
 
@@ -2177,6 +2182,7 @@ fn default_actions() -> Actions {
         reconnect: Rc::new(|| {}),
         submit_prompt: Rc::new(|_, _| Ok(())),
         new_chat: Rc::new(|| {}),
+        ds_bot_bound: Rc::new(|| false),
         open_session: Rc::new(|_| {}),
     }
 }
@@ -4019,6 +4025,7 @@ mod tests {
             reconnect: std::rc::Rc::new(|| {}),
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
             new_chat: std::rc::Rc::new(|| {}),
+            ds_bot_bound: std::rc::Rc::new(|| false),
             open_session: std::rc::Rc::new(|_| {}),
         };
         let widget = crate::widget::Widget::new(app, &config.widget, screen, actions);
@@ -5391,6 +5398,7 @@ mod tests {
                 })
             },
             new_chat: std::rc::Rc::new(|| {}),
+            ds_bot_bound: std::rc::Rc::new(|| false),
             open_session: {
                 let sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| sessions.borrow_mut().push(session_id))
@@ -5848,6 +5856,7 @@ mod tests {
             reconnect: std::rc::Rc::new(|| {}),
             submit_prompt: std::rc::Rc::new(|_, _| Ok(())),
             new_chat: std::rc::Rc::new(|| {}),
+            ds_bot_bound: std::rc::Rc::new(|| false),
             open_session: {
                 let opened_sessions = std::rc::Rc::clone(&opened_sessions);
                 std::rc::Rc::new(move |session_id| opened_sessions.borrow_mut().push(session_id))

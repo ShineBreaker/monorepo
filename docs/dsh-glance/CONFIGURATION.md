@@ -51,7 +51,7 @@
 | `layer` | `"overlay"` \| `"top"` (`"overlay"`) | Restart | Wayland layer-shell layer for the pet window. |
 | `default_cwd` | string (`""`) | Restart | Default working directory for new pet sessions (absolute or `~`); empty keeps current behavior. |
 | `auto_new_session_secs` | int (`3600`, `1..=86400`) | Restart | Idle seconds before a pet session is rotated to a new one. |
-| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. |
+| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. While bound, the quick-prompt panel and the pet menu also hide their **New chat** action — DS-Bot manages sessions itself. |
 | `ds_bot_id` | string (`""`) | Restart | Bot id to bind; empty keeps the native session flow. |
 | `ds_bot_endpoint` | string (`""`) | Restart | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json`. |
 | `ds_bot_token` | string (`""`) | Restart | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. |

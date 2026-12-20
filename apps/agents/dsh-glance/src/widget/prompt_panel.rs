@@ -211,6 +211,8 @@ pub(super) struct PromptPanel {
     path_strip: ScrolledWindow,
     paths_box: Box,
     send: Button,
+    /// 「新建对话」按钮；绑定 DS-Bot 时整颗隐藏。
+    new_chat: Button,
     /// 发送中/发送失败的提示；空字符串时隐藏。
     status: Label,
     /// 已经发出、还在等连接桥回答：这期间不重复提交，也不清空输入。
@@ -282,6 +284,8 @@ impl PromptPanel {
         new_chat.add_css_class("dsh-prompt-new-chat");
         new_chat.set_halign(Align::Start);
         new_chat.set_hexpand(true);
+        // 绑定 DS-Bot 时会话全由它管理，不再提供「新建对话」。
+        new_chat.set_visible(!(actions.ds_bot_bound)());
         let send = Button::with_label(&i18n::t("wt.prompt.send"));
         send.add_css_class("dsh-prompt-send");
         send.set_halign(Align::End);
@@ -424,6 +428,7 @@ impl PromptPanel {
                 path_strip,
                 paths_box,
                 send,
+                new_chat,
                 status,
                 pending: Cell::new(false),
                 paths: RefCell::new(Vec::new()),
@@ -439,6 +444,13 @@ impl PromptPanel {
 
     /// 展开到相对于悬浮徽章算好的位置，并把键盘焦点放到输入框。
     pub(super) fn show_at(&self, at: (i32, i32)) {
+        // 每次展开都按当前配置刷新：设置页热重载后无需重建面板，按钮状态立刻跟着变。
+        let bound = (self.actions.ds_bot_bound)();
+        self.new_chat.set_visible(!bound);
+        let hint = i18n::t("wt.prompt.new_chat_done");
+        if bound && self.status.label().as_str() == hint.as_str() {
+            self.set_status("", false);
+        }
         self.window.set_margin(Edge::Left, at.0);
         self.window.set_margin(Edge::Top, at.1);
         self.window.set_keyboard_mode(KeyboardMode::OnDemand);
@@ -642,8 +654,49 @@ pub(super) fn style() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_unique_paths, key_action, place, remove_one_path, style, KeyAction, SIZE};
+    use super::{
+        add_unique_paths, key_action, place, remove_one_path, style, Actions, KeyAction,
+        PromptPanel, SIZE,
+    };
+    use gtk4::prelude::*;
+    use std::cell::Cell;
     use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+
+    /// 绑定 DS-Bot 时会话由它管理：快捷面板不显示「新建对话」，解绑后回来，热切换立即生效。
+    #[test]
+    fn the_new_chat_button_hides_while_ds_bot_is_bound() {
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.PromptTest.Bound")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let bound = Rc::new(Cell::new(true));
+            let actions = Actions {
+                open_main: Rc::new(|| {}),
+                reconnect: Rc::new(|| {}),
+                submit_prompt: Rc::new(|_, _| Ok(())),
+                new_chat: Rc::new(|| {}),
+                ds_bot_bound: {
+                    let bound = Rc::clone(&bound);
+                    Rc::new(move || bound.get())
+                },
+                open_session: Rc::new(|_| {}),
+            };
+            let panel = PromptPanel::new(&app, actions);
+            assert!(!panel.new_chat.get_visible(), "bound hides new chat");
+            panel.show_at((10, 10));
+            assert!(!panel.new_chat.get_visible());
+            bound.set(false);
+            panel.show_at((10, 10));
+            assert!(panel.new_chat.get_visible(), "unbound shows new chat");
+            bound.set(true);
+            panel.show_at((10, 10));
+            assert!(!panel.new_chat.get_visible(), "re-bound hides it again");
+        });
+    }
 
     #[test]
     fn enter_submits_shift_enter_breaks_the_line_and_escape_dismisses() {

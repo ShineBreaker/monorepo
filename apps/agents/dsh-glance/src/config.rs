@@ -209,6 +209,14 @@ impl Default for MainWindowConfig {
     }
 }
 
+impl PetConfig {
+    /// 桌宠快捷输入是否交给 DS-Bot：开关打开且指定了 bot。绑定后原生会话管理（新建对话、
+    /// 默认工作目录、自动新会话）全部让位给 DS-Bot。
+    pub fn ds_bot_bound(&self) -> bool {
+        self.ds_bot_enabled && !self.ds_bot_id.trim().is_empty()
+    }
+}
+
 impl Default for PetConfig {
     fn default() -> Self {
         Self {
@@ -838,6 +846,23 @@ mod tests {
             }
             other => panic!("expected {field} to be out of range, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn ds_bot_bound_requires_the_switch_and_a_bot_id() {
+        let mut pet = super::PetConfig::default();
+        assert!(!pet.ds_bot_bound());
+        pet.ds_bot_enabled = true;
+        assert!(
+            !pet.ds_bot_bound(),
+            "an enabled switch without a bot id is not a binding"
+        );
+        pet.ds_bot_id = "  ".to_owned();
+        assert!(!pet.ds_bot_bound(), "a blank bot id is not a binding");
+        pet.ds_bot_id = " Chief ".to_owned();
+        assert!(pet.ds_bot_bound());
+        pet.ds_bot_enabled = false;
+        assert!(!pet.ds_bot_bound(), "the switch still gates the binding");
     }
 
     #[test]
