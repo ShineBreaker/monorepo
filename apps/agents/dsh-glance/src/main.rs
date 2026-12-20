@@ -581,6 +581,14 @@ fn refresh_glance_plugin_in_background(dsh_home: std::path::PathBuf) {
             }
             crate::onboarding::PluginRefresh::Updated => {
                 log::info!("DSH settings plugin updated from the bundled copy");
+                // 已打开的页面拿不到新插件：DSH 不向已加载的页面推送插件更新。回主循环重挂一次。
+                glib::MainContext::default().invoke(|| {
+                    MAIN_WINDOW.with(|slot| {
+                        if let Some(window) = slot.borrow().clone() {
+                            window.reload_after_plugin_update();
+                        }
+                    });
+                });
             }
             crate::onboarding::PluginRefresh::Incompatible {
                 runtime,

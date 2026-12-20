@@ -448,6 +448,20 @@ impl MainWindow {
         self.window.is_visible()
     }
 
+    /// 已安装的设置插件刚被换掉：DSH 客户端模块系统对已打开的页面不推送更新，页面会一直
+    /// 停在旧版插件上，新的配色映射、DS Bot 接管都不会生效。这里重挂一次 WebView，让它
+    /// 按新插件重新加载。页面没挂上时什么都不做，下次挂载自然会用新的副本。
+    pub fn reload_after_plugin_update(&self) {
+        if !self.has_webview() {
+            return;
+        }
+        log::info!("DSH settings plugin changed; reloading the page to pick it up");
+        self.discard_webview();
+        if self.window.is_visible() {
+            self.mount_webview();
+        }
+    }
+
     /// 调试用：在已加载的页面里执行一段脚本，返回它的 JSON 值。
     pub fn evaluate(&self, script: &str) -> Result<String, PageError> {
         let shell = self.state.borrow().shell.clone();
@@ -1521,6 +1535,41 @@ mod tests {
                 main.status.heading.label(),
                 super::error_page::connecting_text(3),
                 "the bridge is still retrying: the count moves from the bar to the status page"
+            );
+        });
+    }
+
+    /// 插件换版后已打开的页面必须重挂：DSH 的客户端模块系统不向已加载的页面推送新的插件
+    /// 代码，页面会一直停在旧版插件上。页面没挂上时不能白做——那种情况下次挂载本来就用新的副本。
+    #[test]
+    fn a_plugin_update_remounts_an_open_page_only() {
+        // 闭包在进程唯一的 GTK 线程上运行；没有显示服务器时整个测试跳过。
+        let _ = crate::test_ui::on_gtk_thread(|| {
+            let Some(app) =
+                crate::test_ui::registered_application("org.dsh.Glance.M5Test.PluginReload")
+            else {
+                eprintln!("skipped: no D-Bus session bus");
+                return;
+            };
+            let main = MainWindow::new(&app, &Config::default(), || {});
+
+            main.reload_after_plugin_update();
+            assert!(!main.has_webview(), "nothing to remount when no page is up");
+
+            // 用一个普通控件顶替 WebView：挂着页面的状态。
+            main.overlay
+                .set_child(Some(&gtk4::Label::new(Some("page"))));
+            main.page_loaded();
+            assert!(main.has_webview());
+            // 窗口看不见时页面撤下、等下次显示再挂：不再白挂一个没人看的页面。
+            main.reload_after_plugin_update();
+            assert!(
+                !main.has_webview(),
+                "the stale page is dropped even while hidden"
+            );
+            assert!(
+                main.stack.visible_child_name().as_deref() == Some(PAGE_STATUS),
+                "the status page takes over after the page goes away"
             );
         });
     }

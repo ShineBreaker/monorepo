@@ -730,15 +730,43 @@ fn dsh_runtime_version(dsh: &Path, dsh_home: &Path) -> Option<String> {
         .next_back()
 }
 
+/// 让 `dsh` 子进程找到它自己的目录，也找到由系统/Guix 管理的包管理器。
+///
+/// 桌面进程由会话启动，`PATH` 里没有 `~/.local/bin`；那里放的是 DSH Desktop 生成的
+/// `pnpm` 包装脚本，属应用私有，不该让系统侧安装过程依赖它。缺了系统那一份，
+/// `dsh plugin add` 会落到另一份 `pnpm`，那份认另一个 store，安装直接失败
+/// （`ERR_PNPM_UNEXPECTED_STORE`），插件也就永远更新不了。
 fn prepend_dsh_directory(command: &mut Command, dsh: &Path) {
+    let mut paths = Vec::new();
     if let Some(directory) = dsh.parent() {
-        if let Some(path) = std::env::var_os("PATH") {
-            let mut paths = vec![directory.to_path_buf()];
-            paths.extend(std::env::split_paths(&path));
-            if let Ok(joined) = std::env::join_paths(paths) {
-                command.env("PATH", joined);
+        paths.push(directory.to_path_buf());
+    }
+    // 只认系统与 Guix 层：这两处的 pnpm 与 profile 用的是同一个 store。
+    for directory in [
+        "/run/current-system/profile/bin",
+        "/run/current-system/sw/bin",
+    ] {
+        let candidate = Path::new(directory);
+        if candidate.is_dir() {
+            paths.push(candidate.to_path_buf());
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        for directory in [".guix-home/profile/bin", ".guix-profile/bin"] {
+            let candidate = home.join(directory);
+            if candidate.is_dir() {
+                paths.push(candidate);
             }
         }
+    }
+    // 继承的 PATH 里要去掉应用私有的 shim 目录：它们指的那份 pnpm 认另一个 store。
+    if let Some(path) = std::env::var_os("PATH") {
+        paths.extend(
+            std::env::split_paths(&path).filter(|directory| !directory.ends_with(".local/bin")),
+        );
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        command.env("PATH", joined);
     }
 }
 
