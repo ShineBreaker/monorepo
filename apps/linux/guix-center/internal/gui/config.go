@@ -109,6 +109,22 @@ type configState struct {
 	subscribeOpen   *ui.Signal[bool]
 	subscribeResult CatalogResult
 	subscribeBusy   *ui.Signal[bool]
+	// catalogScroll 是软件与服务页下方滚动区的滚动状态，键同 online*：
+	// 查询词变化时滚回顶部，让结果卡片进入视野。
+	catalogScroll map[string]*ui.ScrollState
+}
+
+// catalogScrollState 取或建软件与服务页的滚动状态，键是 "packages" / "services"。
+func (st *configState) catalogScrollState(kind string) *ui.ScrollState {
+	if st.catalogScroll == nil {
+		st.catalogScroll = map[string]*ui.ScrollState{}
+	}
+	if sc, ok := st.catalogScroll[kind]; ok {
+		return sc
+	}
+	sc := ui.NewScrollState()
+	st.catalogScroll[kind] = sc
+	return sc
 }
 
 func defaultConfigState() configState {
@@ -361,67 +377,124 @@ func (s *Shell) sourcePreview(key, text string) {
 	sourcePreviewBox(s, key)
 }
 
-// pageSoftware: the catalog search on top, the package collections below.
+// catalogSearchCard 渲染软件与服务页共用的搜索卡片：输入框、清空、联网搜索
+// 与加载指示。卡片固定在页面顶部，不随搜索结果与集合列表滚动。
+func (s *Shell) catalogSearchCard(kind string) {
+	query := s.config.softwareQuery
+	title := locales.GetApps()
+	placeholder := locales.GetAppsEmpty()
+	if kind == "services" {
+		query = s.config.serviceQuery
+		title = locales.AddService()
+		placeholder = "搜索服务名称或关键词，例如 openssh、cups、syncthing…"
+	}
+	card(title, "", func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ti := valueInput(query)
+			ti.Placeholder(placeholder)
+			ti.OnSubmit(func() {
+				q := strings.TrimSpace(query.Peek())
+				// 意图驱动：本地索引没有命中时，回车直接去在线目录搜。
+				if q != "" && len(s.src.Search(kind, q)) == 0 {
+					s.searchOnline(kind)
+				}
+			})
+			ti.Style(style.Grow(1))
+			ui.Show(func() bool { return query.Get() != "" }, func() {
+				textButton("清空").OnClick(func() { query.Set("") })
+			})
+			// 本地索引即输即搜；在线目录走网络，必须显式点按钮，
+			// 查询词为空或已在路上时按钮禁用。
+			btn := tonalButton(locales.ActionOnlineSearch()).Disabled(func() bool {
+				return s.onlineBusyFor(kind).Get() || strings.TrimSpace(query.Get()) == ""
+			})
+			btn.OnClick(func() { s.searchOnline(kind) })
+			ui.Show(func() bool { return s.onlineBusyFor(kind).Get() }, func() {
+				ui.Spinner()
+			})
+		})
+	})
+}
+
+// catalogResultsCard 渲染目录搜索结果卡片：查询词非空时出现在滚动内容
+// 区顶部，搜索栏本身固定在页面头部。结果随查询词、联网落地与数据源版本
+// 重算：Dynamic 里不挂输入控件，重挂载只涉及结果行与行内按钮。
+func (s *Shell) catalogResultsCard(kind string) {
+	query := s.config.softwareQuery
+	if kind == "services" {
+		query = s.config.serviceQuery
+	}
+	ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" }, func() {
+		card("", "", func() {
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				_ = s.config.rev.Get()
+				s.catalogResults(kind)
+			})
+		})
+	})
+}
+
+// catalogPage 渲染软件与服务页共用的外壳：页眉与搜索卡片固定在页面顶部
+// 常驻，目录搜索结果与集合列表在下方独立滚动区内流动。查询词变化时滚回
+// 顶部，让结果卡片落在视野里。
+func (s *Shell) catalogPage(kind string, header func(), collections func()) {
+	query := s.config.softwareQuery
+	if kind == "services" {
+		query = s.config.serviceQuery
+	}
+	scroll := s.config.catalogScrollState(kind)
+	armed := false
+	ui.WatchFunc(func() string { return strings.TrimSpace(query.Get()) }, func(now, was string) {
+		if !armed {
+			armed = true
+			return
+		}
+		if now != was {
+			scroll.ScrollTo(0, 0)
+		}
+	}, func(a, b string) bool { return a == b })
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding, pagePadding, sectionGap, pagePadding), style.Gap(sectionGap)).Children(func() {
+			header()
+			s.catalogSearchCard(kind)
+		})
+		ui.ScrollView().TrackScroll(scroll).Style(style.Width(style.Fill), style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(space0, pagePadding, pagePadding, pagePadding), style.Gap(sectionGap)).Children(func() {
+				s.catalogResultsCard(kind)
+				collections()
+			})
+		})
+	})
+}
+
+// pageSoftware: the catalog search pinned at the top, the package
+// collections in the scrolling area below.
 func (s *Shell) pageSoftware() {
-	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavSoftware(), "", func() {
-				iconTextButton(iconBook, "软件包手册", func() {
-					s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
-				})
+	s.catalogPage("packages", func() {
+		pageHeader(locales.NavSoftware(), "", func() {
+			iconTextButton(iconBook, "软件包手册", func() {
+				s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
 			})
-			card(locales.GetApps(), "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-					ti := valueInput(s.config.softwareQuery)
-					ti.Placeholder(locales.GetAppsEmpty())
-					ti.OnSubmit(func() {
-						q := strings.TrimSpace(s.config.softwareQuery.Peek())
-						// 意图驱动：本地索引没有命中时，回车直接去在线目录搜。
-						if q != "" && len(s.src.Search("packages", q)) == 0 {
-							s.searchOnline("packages")
-						}
-					})
-					ti.Style(style.Grow(1))
-					ui.Show(func() bool { return s.config.softwareQuery.Get() != "" }, func() {
-						textButton("清空").OnClick(func() { s.config.softwareQuery.Set("") })
-					})
-					// 本地索引即输即搜；在线目录走网络，必须显式点按钮，
-					// 查询词为空或已在路上时按钮禁用。
-					btn := tonalButton(locales.ActionOnlineSearch()).Disabled(func() bool {
-						return s.onlineBusyFor("packages").Get() || strings.TrimSpace(s.config.softwareQuery.Get()) == ""
-					})
-					btn.OnClick(func() { s.searchOnline("packages") })
-					ui.Show(func() bool { return s.onlineBusyFor("packages").Get() }, func() {
-						ui.Spinner()
-					})
-				})
-				// 搜索结果随查询词、联网落地与数据源版本重算：Dynamic 里不挂输入控件，
-				// 重挂载只涉及结果行与行内按钮。
-				ui.Dynamic(func() {
-					_ = s.srcRev.Get()
-					_ = s.config.rev.Get()
-					s.catalogResults("packages")
-				})
-			})
-			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
-				sectionTitle(locales.SectionCollections())
-				ui.Dynamic(func() {
-					_ = s.srcRev.Get()
-					collections := s.src.Collections()
-					if len(collections) == 0 {
-						emptyStateAction(iconSearch(), locales.NoCollections(), "可以通过上方搜索添加第一个软件包，系统会自动建立基础集合。", "软件包手册", func() {
-							s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
-						}, "", nil)
+		})
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			sectionTitle(locales.SectionCollections())
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				collections := s.src.Collections()
+				if len(collections) == 0 {
+					emptyStateAction(iconSearch(), locales.NoCollections(), "可以通过上方搜索添加第一个软件包，系统会自动建立基础集合。", "软件包手册", func() {
+						s.openDocNode(guixdoc.ManualGuix, "Package Management", "", true)
+					}, "", nil)
+				}
+				for _, col := range collections {
+					if col.Kind != "packages" {
+						continue
 					}
-					for _, col := range collections {
-						if col.Kind != "packages" {
-							continue
-						}
-						s.collectionCard(col, "packages")
-					}
-				})
+					s.collectionCard(col, "packages")
+				}
 			})
-			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 }
@@ -437,57 +510,26 @@ func (s *Shell) pageServices() {
 			}
 		}
 	}, func(a, b map[string]bool) bool { return false })
-	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
-			pageHeader(locales.NavServices(), "", func() {
-				tonalIconButton(iconCode, "添加自定义 / 扩展服务", func() {
-					s.openServiceWizard(config.SimpleFileMap, "home")
-				})
-				iconTextButton(iconBook, "服务手册", func() {
-					s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
-				})
+	s.catalogPage("services", func() {
+		pageHeader(locales.NavServices(), "", func() {
+			tonalIconButton(iconCode, "添加自定义 / 扩展服务", func() {
+				s.openServiceWizard(config.SimpleFileMap, "home")
 			})
-			card(locales.AddService(), "", func() {
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-					ti := valueInput(s.config.serviceQuery)
-					ti.Placeholder("搜索服务名称或关键词，例如 openssh、cups、syncthing…")
-					ti.OnSubmit(func() {
-						q := strings.TrimSpace(s.config.serviceQuery.Peek())
-						// 意图驱动：本地索引没有命中时，回车直接去在线目录搜。
-						if q != "" && len(s.src.Search("services", q)) == 0 {
-							s.searchOnline("services")
-						}
-					})
-					ti.Style(style.Grow(1))
-					ui.Show(func() bool { return s.config.serviceQuery.Get() != "" }, func() {
-						textButton("清空").OnClick(func() { s.config.serviceQuery.Set("") })
-					})
-					btn := tonalButton(locales.ActionOnlineSearch()).Disabled(func() bool {
-						return s.onlineBusyFor("services").Get() || strings.TrimSpace(s.config.serviceQuery.Get()) == ""
-					})
-					btn.OnClick(func() { s.searchOnline("services") })
-					ui.Show(func() bool { return s.onlineBusyFor("services").Get() }, func() {
-						ui.Spinner()
-					})
-				})
-				ui.Dynamic(func() {
-					_ = s.srcRev.Get()
-					_ = s.config.rev.Get()
-					s.catalogResults("services")
-				})
+			iconTextButton(iconBook, "服务手册", func() {
+				s.openDocNode(guixdoc.ManualGuix, "Services", "", true)
 			})
-			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
-				ui.Dynamic(func() {
-					_ = s.srcRev.Get()
-					for _, col := range s.src.Collections() {
-						if col.Kind != "services" && col.Modify == nil {
-							continue
-						}
-						s.collectionCard(col, "services")
+		})
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
+			ui.Dynamic(func() {
+				_ = s.srcRev.Get()
+				for _, col := range s.src.Collections() {
+					if col.Kind != "services" && col.Modify == nil {
+						continue
 					}
-				})
+					s.collectionCard(col, "services")
+				}
 			})
-			ui.Column().Style(style.Height(pagePadding))
 		})
 	})
 	// 选中期间悬浮批量条盖在内容上方：不在文档流里占位，滚动时始终
@@ -1381,13 +1423,9 @@ func (s *Shell) replicaEditor(col Collection) {
 }
 
 // packageGrid 把包集合渲染成应用商店式响应式卡片网格：每张无描边 fillCard
-// 瓦片含图标、包名与一句简述，右下横排「详情」「移除」。GridView 按可用宽度
-// 自动分列并虚拟化，彻底告别大卡套横线的表格感。
+// 瓦片含图标、包名与一句简述，右下横排「详情」「移除」。CSS Grid 按可用宽度
+// 自动分列，卡片随页面流式排布；网格高度由真实列数决定，不参与虚拟滚动。
 func (s *Shell) packageGrid(col Collection) {
-	type entry struct {
-		pos int
-		it  Item
-	}
 	if col.Count == 0 {
 		desc(locales.CollectionEmpty())
 		return
@@ -1395,23 +1433,27 @@ func (s *Shell) packageGrid(col Collection) {
 	// 乐观移除订阅 optimistic.rev：写盘重载未完的卡片同帧从网格消失，
 	// 写入失败回滚标记后立即恢复；空网格出现在全数移除的瞬时状态。
 	ui.Dynamic(func() {
-		var flat []entry
+		var flat []Item
 		for _, g := range col.Groups {
 			for _, it := range g.Items {
 				if s.isOptimisticallyRemoved(col.ID, it.Index) {
 					continue
 				}
-				flat = append(flat, entry{len(flat), it})
+				flat = append(flat, it)
 			}
 		}
 		if len(flat) == 0 {
 			return
 		}
-		// GridView 单元格自带 Padding(6)，外层抵消左右 6px 让首列卡片左缘与标题齐平。
-		ui.Box().Style(style.Width(style.Fill), style.Margin(space0, gridCellBleed, space0, gridCellBleed)).Children(func() {
-			ui.GridView(flat, func(e entry) int { return e.pos }, func(e entry, r ui.ListRow) {
-				s.packageCard(col, e.it)
-			}).CellSize(300, 108).Style(style.Width(style.Fill), style.Grow(1), style.Padding(space0), style.Gap(space0))
+		ui.Box().Style(
+			style.Width(style.Fill),
+			style.Columns(style.RepeatAutoFill(style.Fr(1).Min(300))),
+			style.AutoRows(style.Tracks(style.Fixed(96))),
+			style.Gap(cardGap),
+		).Children(func() {
+			for _, it := range flat {
+				s.packageCard(col, it)
+			}
 		})
 	})
 }

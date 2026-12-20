@@ -47,6 +47,21 @@ type noPackageCollsSource struct{ fakeSource }
 
 func (noPackageCollsSource) Collections() []Collection { return nil }
 
+// manyPackageCollsSource 给软件页两段长包清单：首段 40 项、尾段 1 项，
+// 用于验收网格高度按真实列数而非单列估算展开。
+type manyPackageCollsSource struct{ fakeSource }
+
+func (manyPackageCollsSource) Collections() []Collection {
+	items := make([]Item, 0, 40)
+	for i := 0; i < 40; i++ {
+		items = append(items, Item{Index: i, Text: "pkg-" + itoa(i)})
+	}
+	return []Collection{
+		{ID: "first", Title: "首个包", Kind: "packages", Layer: "home", Count: len(items), Groups: []ItemGroup{{Items: items}}},
+		{ID: "last", Title: "末尾包", Kind: "packages", Layer: "home", Count: 1, Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "tail-pkg"}}}}},
+	}
+}
+
 // TestOptimisticRemovalHidesPackageCard 钉住乐观移除：标记后同一帧内卡片从
 // 网格消失，写入失败回滚标记后立即恢复。
 func TestOptimisticRemovalHidesPackageCard(t *testing.T) {
@@ -354,5 +369,116 @@ func TestCollectionCountPill(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("4 项") {
 		t.Fatalf("collection count pill missing: %v", tt.Texts())
+	}
+}
+
+// TestPackageGridHeightFollowsRealColumns 钉住软件页网格高度按真实列数
+// 展开：视口外的后续版块紧随卡片网格尾部，不因虚拟滚动按单列估算撑出
+// 数千像素的空白。
+func TestPackageGridHeightFollowsRealColumns(t *testing.T) {
+	src := manyPackageCollsSource{}
+	sh := New(src)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(1000)).Children(func() {
+			sh.pageSoftware()
+		})
+	}, 1040, 700)
+	tt.Frame()
+	first, ok := tt.Find("首个包")
+	if !ok {
+		t.Fatalf("first collection title missing: %v", tt.Texts())
+	}
+	last, ok := tt.Find("末尾包")
+	if !ok {
+		t.Fatalf("last collection title missing: %v", tt.Texts())
+	}
+	// 40 个包在 1000 宽下分 3 列，共 14 行；网格加版块间距远小于单列
+	// 估算出的 40 行高度。
+	if gap := last.Y - first.Y; gap > 2200 {
+		t.Fatalf("collection gap = %.1f, want compact flow without single-column estimate", gap)
+	}
+}
+
+// findSearchField 返回软件或服务页搜索输入框的无障碍信息；没有时零值。
+func findSearchField(tt *ui.Tester, placeholder string) ui.AccessInfo {
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleTextField && strings.Contains(info.Placeholder, placeholder) {
+			return info
+		}
+	}
+	return ui.AccessInfo{}
+}
+
+// TestCatalogSearchPinnedWhileScrolling 钉住软件与服务页的搜索框在页面滚动
+// 时固定在顶部：输入框边界保持不动，而下方集合内容确实随滚动上移。
+func TestCatalogSearchPinnedWhileScrolling(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		route       string
+		placeholder string
+		content     string
+		height      float32
+	}{
+		{"software", "/config/software", "输入名称或关键词", "终端工具", 700},
+		{"services", "/config/services", "搜索服务名称或关键词", "桌面常驻服务", 420},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sh := New(fakeSource{})
+			sh.Navigate(tc.route)
+			tt := ui.NewTester(sh.View, 1280, tc.height)
+			tt.Frame()
+			before := findSearchField(tt, tc.placeholder)
+			if before.Bounds.W == 0 {
+				t.Fatalf("search field missing on %s", tc.route)
+			}
+			rowBefore, ok := tt.Find(tc.content)
+			if !ok {
+				t.Fatalf("collection %q missing on %s", tc.content, tc.route)
+			}
+			// 在滚动内容区内向上滚动一格多。
+			tt.Scroll(ui.Point{X: 700, Y: tc.height - 100}, 0, 250)
+			tt.Frame()
+			after := findSearchField(tt, tc.placeholder)
+			if after.Bounds != before.Bounds {
+				t.Fatalf("search field moved while scrolling: before=%+v after=%+v", before.Bounds, after.Bounds)
+			}
+			rowAfter, _ := tt.Find(tc.content)
+			if rowAfter.Y >= rowBefore.Y {
+				t.Fatalf("collection %q did not scroll: before=%+v after=%+v", tc.content, rowBefore, rowAfter)
+			}
+		})
+	}
+}
+
+// TestCatalogQueryChangeScrollsToTop 钉住搜索栏常驻后的配合行为：向下滚动
+// 查看集合后再改查询词，结果卡片位于滚动区顶部，必须滚回顶部才能看见。
+func TestCatalogQueryChangeScrollsToTop(t *testing.T) {
+	sh := New(fakeSource{})
+	sh.Navigate("/config/software")
+	tt := ui.NewTester(sh.View, 1280, 700)
+	tt.Frame()
+	// 向下滚动到集合区。
+	tt.Scroll(ui.Point{X: 700, Y: 600}, 0, 250)
+	tt.Frame()
+	before, ok := tt.Find("桌面应用")
+	if !ok || before.Y >= 300 {
+		t.Fatalf("collection did not scroll before query change: ok=%v rect=%+v", ok, before)
+	}
+	sh.config.softwareQuery.Set("ripgrep")
+	tt.Frame()
+	if !tt.HasText("ripgrep") {
+		t.Fatalf("search results missing: %v", tt.Texts())
+	}
+	// 结果卡片回到滚动区顶部（搜索卡片正下方）。
+	field := findSearchField(tt, "输入名称或关键词")
+	result, ok := tt.Find("本地索引找到 3 项")
+	if !ok {
+		t.Fatalf("result count line missing after query change: %v", tt.Texts())
+	}
+	if result.Y < field.Bounds.Y+field.Bounds.H {
+		t.Fatalf("result line overlaps pinned search card: field=%+v result=%+v", field.Bounds, result)
+	}
+	if result.Y > field.Bounds.Y+field.Bounds.H+120 {
+		t.Fatalf("result line did not scroll to top after query change: field=%+v result=%+v", field.Bounds, result)
 	}
 }

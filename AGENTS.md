@@ -34,3 +34,11 @@
 统一使用 `just` 来包装所有的开发用指令，请利用 `just --list` 来查看所有可用指令。
 
 项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。
+
+## LayerFS
+
+- 项目：`work/monorepo`（SQLite Store `work`，`linux-host`），由 `main` 的干净克隆导入。
+- 任务分支：`layerfs branch fork work/monorepo <task> main`；`main` 只经 `branch publish` 前进。流程见 [docs/workflow.md](docs/workflow.md)，细则见 [.agents/skills/develop-in-layerfs/SKILL.md](.agents/skills/develop-in-layerfs/SKILL.md)。
+- 只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root。
+- 合并规则：`/.lww` 继承 `.gitignore`，并让 `.git/index` 走新写优先。
+- Git 仓库仍是上游记录与发版来源；LayerFS 内的交付不替代 `git push`。

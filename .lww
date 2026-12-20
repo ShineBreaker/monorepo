@@ -1,0 +1,3 @@
+%include .gitignore
+# Git 索引每次 git 命令都会重写；冲突时整份保留新写的一侧。
+/.git/index
