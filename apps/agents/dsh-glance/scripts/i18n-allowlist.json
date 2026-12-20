@@ -145,6 +145,12 @@
     },
     {
       "file": "src/main_window/webview.rs",
+      "item": "WEBKIT_MENU_SCRIPT",
+      "rule": "rust.han",
+      "reason": "注入 WebUI 的菜单定位脚本含中文注释，不产生任何界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
       "item": "open_session_script",
       "rule": "rust.english",
       "reason": "注入页面的 JS 脚本模板（localStorage/reload），不是界面文案"

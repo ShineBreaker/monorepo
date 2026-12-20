@@ -14,8 +14,8 @@ use std::time::Duration;
 use url::Url;
 use webkit6::prelude::*;
 use webkit6::{
-    NetworkSession, UserContentInjectedFrames, UserContentManager, UserStyleLevel, UserStyleSheet,
-    WebContext, WebView,
+    NetworkSession, UserContentInjectedFrames, UserContentManager, UserScript,
+    UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebContext, WebView,
 };
 
 /// WebView 操作失败：可本地化的原因，或直接来自 WebKit/GLib 的错误。
@@ -120,6 +120,118 @@ const WEBKIT_COMPAT_CSS: &str = r#"[style*="anchor-name"][style*="width: 0px"][s
   text-overflow: clip !important;
 }"#;
 
+/// WebKitGTK 2.50.3 的 CSS 锚点定位缺陷修正（脚本）。DSH 的菜单浮层 portal 到 `<body>`、
+/// `position: fixed`，靠「上下 inset 同时给定 + `align-self` 自对齐」摆放，靠
+/// `position-try-fallbacks` 在下方放不下时翻到上方。这个内核里 `anchor()` 本身解得对，
+/// 但自对齐与回退链的求解会随锚点所在行的位置算错（实测偏移 477px），空间充足时也会被
+/// 误判成放不下，于是下拉浮层跑到上面几个板块去。
+///
+/// 这里只接管 portal 出来的菜单浮层：关掉回退链与纵向自对齐，按上下空间直接写 inset。
+/// inset 仍用 `anchor()` 表达，滚动时由内核跟着锚点走。横向声明保持 DSH 原样（横向上没有
+/// 算错）；就地渲染的浮层、从右侧展开的子菜单不在此列。浮层靠 DSH 的 `data-*` 属性识别，
+/// 不依赖带哈希的类名；DSH 改了这些约定时脚本静默失效，退回内核自己的定位。
+const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
+  'use strict';
+  if (typeof MutationObserver !== 'function' || typeof ResizeObserver !== 'function') return;
+
+  const MENU = '[role="menu"][data-anchor-side][data-menu-material]';
+  const GAP = 4;
+  const EDGE = 12;
+  const managed = new Set();
+  let queued = null;
+
+  const topLimit = popup => {
+    const overlay = parseFloat(getComputedStyle(popup).getPropertyValue('--dsh-frame-overlay-top'));
+    return Number.isFinite(overlay) && overlay > EDGE ? overlay : EDGE;
+  };
+
+  const anchorOf = popup => {
+    const name = getComputedStyle(popup).positionAnchor;
+    if (!name || name === 'auto') return null;
+    const elements = document.querySelectorAll('[style*="anchor-name"]');
+    for (let index = 0; index < elements.length; index += 1) {
+      if (elements[index].style.getPropertyValue('anchor-name').trim() === name) return elements[index];
+    }
+    return null;
+  };
+
+  const place = popup => {
+    if (!popup.isConnected) {
+      managed.delete(popup);
+      return;
+    }
+    // 子菜单从右侧展开，走的是另一套锚点，不在这里接管。
+    const side = popup.getAttribute('data-anchor-side');
+    if (side !== 'bottom' && side !== 'top') return;
+    const anchor = anchorOf(popup);
+    if (!anchor) return;
+    const style = popup.style;
+    const rect = anchor.getBoundingClientRect();
+    const height = popup.offsetHeight;
+    const top = topLimit(popup);
+    const fitsBelow = rect.bottom + GAP + height <= window.innerHeight - EDGE;
+    const fitsAbove = rect.top - GAP - height >= top;
+    const below = () => {
+      style.setProperty('top', `max(${top}px, calc(anchor(bottom) + ${GAP}px))`, 'important');
+      style.setProperty('bottom', 'auto', 'important');
+    };
+    const above = () => {
+      // anchor() 用在 bottom 上时量的是「到包含块底边的距离」，要离锚点多远就加多少。
+      style.setProperty('top', 'auto', 'important');
+      style.setProperty('bottom', `calc(anchor(top) + ${GAP}px)`, 'important');
+    };
+    // 横向声明（左右对齐按钮那一套）保持 DSH 原样：anchor() 在横向上没有算错。
+    style.setProperty('align-self', 'auto', 'important');
+    style.setProperty('position-try-fallbacks', 'none', 'important');
+    // 先按 DSH 声明的方向摆，放不下再翻到另一侧。
+    const candidates = side === 'top' ? [above, below] : [below, above];
+    const room = side === 'top' ? [fitsAbove, fitsBelow] : [fitsBelow, fitsAbove];
+    const choice = room.indexOf(true);
+    if (choice !== -1) {
+      candidates[choice]();
+    } else {
+      // 上下都放不下：贴着窗口顶部，余下高度交给菜单自己的滚动条。
+      style.setProperty('top', `${top}px`, 'important');
+      style.setProperty('bottom', 'auto', 'important');
+    }
+  };
+
+  const flush = () => {
+    queued = null;
+    managed.forEach(place);
+  };
+
+  const schedule = () => {
+    if (queued === null) queued = requestAnimationFrame(flush);
+  };
+
+  const adopt = popup => {
+    if (managed.has(popup) || getComputedStyle(popup).position !== 'fixed') return;
+    managed.add(popup);
+    // 打开动画期间内容高度还可能变，尺寸一变就重新摆一次。
+    new ResizeObserver(schedule).observe(popup);
+    place(popup);
+  };
+
+  const scan = node => {
+    if (!(node instanceof Element)) return;
+    if (node.matches(MENU)) adopt(node);
+    const inner = node.querySelector(MENU);
+    if (inner) adopt(inner);
+  };
+
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes) scan(node);
+    }
+  });
+  if (document.body) observer.observe(document.body, { childList: true });
+  else document.addEventListener('DOMContentLoaded', () => observer.observe(document.body, { childList: true }), { once: true });
+  window.addEventListener('scroll', schedule, { capture: true, passive: true });
+  window.addEventListener('resize', schedule);
+})();
+"##;
+
 /// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
 const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
 
@@ -187,11 +299,19 @@ impl Shell {
     /// 创建后尚未导航：先用 [`Self::load`] 装入 cookie。
     pub fn new(config: &MainWindowConfig) -> Self {
         let content = UserContentManager::new();
-        // 兼容样式与透明样式分两张：菜单绘制修正不随 `inject_transparent_css` 开关。
+        // 兼容样式、菜单定位脚本与透明样式互相独立：前两者不随 `inject_transparent_css` 开关。
         content.add_style_sheet(&UserStyleSheet::new(
             WEBKIT_COMPAT_CSS,
             UserContentInjectedFrames::AllFrames,
             UserStyleLevel::User,
+            &[],
+            &[],
+        ));
+        // 要在 DSH 挂出第一个菜单之前就位，所以从文档开始加载时注入。
+        content.add_script(&UserScript::new(
+            WEBKIT_MENU_SCRIPT,
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
             &[],
             &[],
         ));
@@ -482,5 +602,24 @@ mod tests {
         assert!(sheet.contains("pointer-events: none !important"));
         assert!(sheet.contains(r#"[role="menu"] [class$="_itemLabel"]"#));
         assert!(sheet.contains("text-overflow: clip !important"));
+    }
+
+    /// 菜单定位脚本只认 DSH 的 data-* 约定，不写死带哈希的类名；定位仍写成 anchor()，
+    /// 这样滚动时内核会继续让浮层跟着锚点，脚本不必自己追滚动。
+    #[test]
+    fn the_webkit_menu_script_repositions_portaled_menus_by_data_attributes() {
+        let script = super::WEBKIT_MENU_SCRIPT;
+        assert!(script.contains(r#"[role="menu"][data-anchor-side][data-menu-material]"#));
+        for needle in [
+            "calc(anchor(bottom) + ${GAP}px)",
+            "calc(anchor(top) + ${GAP}px)",
+            "'position-try-fallbacks', 'none', 'important'",
+            "'align-self', 'auto', 'important'",
+        ] {
+            assert!(script.contains(needle), "{needle}");
+        }
+        // CSS Modules 的类名形如「哈希_原名」，带下划线前缀的类名一段都不能出现。
+        assert!(!script.contains("_portal"), "不得依赖带哈希的类名");
+        assert!(!script.contains("_list"), "不得依赖带哈希的类名");
     }
 }
