@@ -2,7 +2,7 @@
 
 nosDshell 生态的 monorepo：shell 本体与周边主题集中管理，用单一 UI 契约
 （`spec/tokens.toml` + `tools/check-tokens.py`）保证各端界面一致。
-布局与独立发版决策见 [`docs/adr/0001`](docs/adr/0001-monorepo.md)；
+布局与独立发版决策见 [`docs/adr/0001`](../../../docs/nosd-monorepo/adr/0001-monorepo.md)；
 开发期 Guix 包定义在仓库根的 `modules/monorepo/packages/`（`just build` 用它构建
 当前检出）；固定版本的 Guix 定义与 Nix flake 在独立的 `nosd-pkgs` 仓。
 

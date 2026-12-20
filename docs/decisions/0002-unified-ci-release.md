@@ -19,7 +19,7 @@
 - Release profile 的产物、权限、平台和发布渠道仍可不同，但全部在唯一总 workflow 内实现。新增发布 profile 需在矩阵登记路由，并在 `release.yml` 增加该 profile 的构建/校验适配；工作流数量不随项目数增长。
 - GitHub Release 的创建、更新、上传与覆盖策略统一使用 `.github/scripts/publish-release.sh`；可共用的 monorepo 源码归档仍用 `.github/scripts/source-archive.sh`。格式已被消费方依赖的 dsh-glance / nosd 压缩包保持其既有布局。
 - 带 `contents: write` 的发布 job 不运行 tag 内项目代码；构建与发布通过 Actions artifact 跨 job / runner 传递，发布脚本只取自默认分支的 `.monorepo-tools`。publisher 可以另行 checkout tag，但只用于读取 CHANGELOG 与切源码包。写权限 token 只注入发布步骤，checkout 禁止持久化凭据。Termux Float 的 PR CI 不注入 Emacs 签名密钥；可信 `main` CI 与已路由的 Release build 仍为双签名产物使用该密钥。
-- `.github/workflows/nosd-pages.yml` 是单独的 GitHub Pages 站点部署，不负责项目 CI 或软件 Release，故不并入检查/发布 workflow。
+- `.github/workflows/docs-pages.yml` 是唯一的 GitHub Pages 站点部署（内容源 `docs/`、由 `site/` 构建），不负责项目 CI 或软件 Release，故不并入检查/发布 workflow。
 - `termania` 目前只有本地 / CI 构建门禁，没有既有 tag、CHANGELOG 或制品发布契约；因此不凭空创造新产品 Release 格式，保留 CI-only，后续有发布需求再注册 profile。
 
 ## 差异保留与功能迁移

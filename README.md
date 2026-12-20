@@ -5,13 +5,24 @@
 ## 目录
 
 - `apps/agents/`、`apps/android/`、`apps/games/`、`apps/linux/` — 按领域分组的独立应用
+- `docs/` — 唯一的文档目录：仓库级规范、裁决与全部项目内容文档（按项目名分目录）
+- `site/` — 文档站点，内容源就是 `docs/`
 - `tooling/` — 项目矩阵、根级校验与任务委派
-- `docs/` — 架构、工程准则、工作流与裁决
 - `.agents/skills/` — 跨项目共享的 Agent 技能
 - `.github/` — CI、发布 workflow 与复用 Action
 - `modules/` — 开发期 Guix 包定义
 
 使用 `just projects` 查看项目路径、类别与局部 Justfile；`tooling/project-matrix.toml` 是机器可读登记表。
+
+## 文档
+
+所有内容文档集中在 `docs/`，按项目归档；各项目的 `AGENTS.md` 只保留入口与指针。包元数据（`README.md`、`CHANGELOG.md`、`SECURITY.md`、`LICENSE`）留在应用目录，因为 PyPI / npm / Guix / RPM 与发版流程直接读取它们。
+
+- 仓库级：`docs/architecture.md`、`docs/workflow.md`、`docs/engineering-principles.md`、`docs/user-preferences.md`、`docs/decisions/`
+- 项目级：`docs/<项目名>/`，例如 `docs/lzsync/design.md`、`docs/nosdshell/DESIGN.md`、`docs/guix-center/SPEC.md`
+- 文档站：`just docs-dev` 本地预览，`just docs-build` 生成静态站点；`just docs-check` 校验链接与矩阵
+
+`.github/workflows/docs-pages.yml` 把 `site/` 的构建产物发布到 GitHub Pages，是本仓库唯一的 Pages 站点。
 
 ## 根级命令
 

@@ -1,0 +1,59 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+import { withBase } from '../consts';
+import { projectSummaries } from '../utils/projects';
+
+const entries = await getCollection('docs');
+const projects = await projectSummaries();
+const rootDocs = entries
+  .filter((entry) => entry.data.project === 'repo' && !entry.data.isIndex)
+  .sort((a, b) => a.data.order - b.data.order || a.data.route.localeCompare(b.data.route));
+
+const projectCards = projects.map((project) => ({
+  label: project.label,
+  title: project.title,
+  href: withBase(project.route),
+  count: project.docs.length,
+}));
+---
+
+<BaseLayout pageClass="index">
+  <section class="listing listing--home" aria-labelledby="home-title">
+    <header class="listing__header">
+      <p class="eyebrow">find ./docs -name '*.md' | wc -l</p>
+      <h1 id="home-title">DOCUMENTATION INDEX</h1>
+      <p>[ READY ] {entries.length} 份文档，按仓库级与项目分组</p>
+    </header>
+
+    <div class="doc-grid">
+      {
+        rootDocs.map((entry) => (
+          <article class="doc-card">
+            <p class="doc-card__meta">[REPO] {entry.data.repoPath}</p>
+            <h2><a href={withBase(entry.data.route)}>{entry.data.title}</a></h2>
+            <p class="doc-card__excerpt">{entry.data.description}</p>
+          </article>
+        ))
+      }
+    </div>
+
+    <header class="listing__header listing__header--section">
+      <p class="eyebrow">ls -1 ./docs</p>
+      <h2>PROJECTS</h2>
+    </header>
+    <ul class="taxonomy-grid">
+      {
+        projectCards.map((card) => (
+          <li>
+            <a href={card.href}>
+              <span>#</span>
+              {card.label}
+              <small>{card.count}</small>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</BaseLayout>

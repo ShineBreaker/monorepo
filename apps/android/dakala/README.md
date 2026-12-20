@@ -97,10 +97,10 @@ app/src/main/java/com/dakala/app/
 
 - `README.md`：项目简介、常规开发与构建说明
 
-- [BUILD.md](./docs/BUILD.md)：编译相关的教程
-- [GUIX_ANDROID_BUILD.md](./docs/GUIX_ANDROID_BUILD.md)：在 Guix 上从零准备 Android 构建环境的完整教程
+- [BUILD.md](../../../docs/dakala/BUILD.md)：编译相关的教程
+- [GUIX_ANDROID_BUILD.md](../../../docs/dakala/GUIX_ANDROID_BUILD.md)：在 Guix 上从零准备 Android 构建环境的完整教程
 
-- [CHANGELOG.md](./docs/CHANGELOG.md)：版本更新日志
+- [CHANGELOG.md](../../../docs/dakala/CHANGELOG.md)：版本更新日志
 
 ## 🚀 运行指南
 

@@ -88,9 +88,9 @@ Keeping a full browser window open all day just to check on your local `dsh web`
 
 ### 1. Install or Build
 
-Prebuilt release assets (`.deb`, `.rpm`, `.AppImage`) and source archives are published on [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases). Verify `sha256sum -c SHA256SUMS` before installing; target systems and package details are in [Release & Versioning](docs/RELEASE.md).
+Prebuilt release assets (`.deb`, `.rpm`, `.AppImage`) and source archives are published on [GitHub Releases](https://github.com/ShineBreaker/monorepo/releases). Verify `sha256sum -c SHA256SUMS` before installing; target systems and package details are in [Release & Versioning](../../../docs/dsh-glance/RELEASE.md).
 
-Or build from source with [GNU Guix](https://guix.gnu.org/) (or a modern Linux distribution toolchain; see [Development & Verification](docs/DEVELOPMENT.md)):
+Or build from source with [GNU Guix](https://guix.gnu.org/) (or a modern Linux distribution toolchain; see [Development & Verification](../../../docs/dsh-glance/DEVELOPMENT.md)):
 
 ```sh
 just pkg-install        # Build & install into your active Guix profile (~/.guix-profile)
@@ -141,11 +141,11 @@ Technical details, configuration keys, and developer workflows live in focused g
 
 | Document | What's Inside |
 | :--- | :--- |
-| [User Guide](docs/GUIDE.md) | Installation, onboarding, DSH login flow, controls, CLI flags, Wayland/niri rules, and known limitations |
-| [Configuration & Plugin](docs/CONFIGURATION.md) | Full `config.toml` reference, hot-reload vs restart rules, language resolution, and DSH plugin endpoints |
-| [Native Desktop Pet](docs/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
-| [Development & Verification](docs/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
-| [Architecture Map](docs/engineering/ARCHITECTURE.md) | Runtime topology, module boundaries, and state ownership |
+| [User Guide](../../../docs/dsh-glance/GUIDE.md) | Installation, onboarding, DSH login flow, controls, CLI flags, Wayland/niri rules, and known limitations |
+| [Configuration & Plugin](../../../docs/dsh-glance/CONFIGURATION.md) | Full `config.toml` reference, hot-reload vs restart rules, language resolution, and DSH plugin endpoints |
+| [Native Desktop Pet](../../../docs/dsh-glance/DESKTOP_PET.md) | Asset discovery, pet packs, GStreamer playback, Wayland input shaping, physics, and resource footprint |
+| [Development & Verification](../../../docs/dsh-glance/DEVELOPMENT.md) | Guix dev shell, `justfile` recipes, static gates, i18n checks, and live Wayland testing |
+| [Architecture Map](../../../docs/dsh-glance/engineering/ARCHITECTURE.md) | Runtime topology, module boundaries, and state ownership |
 
 ---
 

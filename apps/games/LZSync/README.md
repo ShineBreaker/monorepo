@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/design-mockup/icon-master.svg" width="88" height="88" alt="LZSync" />
+<img src="../../../docs/lzsync/design-mockup/icon-master.svg" width="88" height="88" alt="LZSync" />
 
 # LZSync
 
@@ -13,7 +13,7 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/lzsync)
 
-**English** | [简体中文](./README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -58,11 +58,11 @@ LZSync works with four osu!lazer forks — official **osu!lazer**, **DeltaLazer*
 
 **Sync console.** Every connected client on one screen: each client pulls from and writes to a single local hub, with per-category switches and one Sync button.
 
-![LZSync sync console](docs/screenshots/sync-console.png)
+![LZSync sync console](../../../docs/lzsync/screenshots/sync-console.png)
 
 **Settings.** Language, baseline client, data directory and backup paths, engine and link support status, the game process guard that holds writes while a client is still running, plus advanced options and the log viewer.
 
-![LZSync settings](docs/screenshots/settings.png)
+![LZSync settings](../../../docs/lzsync/screenshots/settings.png)
 
 ## Download
 
@@ -80,13 +80,13 @@ LZSync includes full English and Simplified Chinese interfaces. The interface st
 
 Architecture details, sync decision rules, database safety invariants, and source build instructions live in separate docs:
 
-- [Technical & build guide](./docs/technical.md)
-- [Product behavior model & system design](./docs/design.md)
-- [UI & interaction specification](./docs/ui-spec.md)
-- [Native `librealm-ffi` build guide](./docs/dev-native.md)
-- [Architecture Decision Records](./docs/adr/)
-- [Client fork research notes](./docs/research/)
+- [Technical & build guide](../../../docs/lzsync/technical.md)
+- [Product behavior model & system design](../../../docs/lzsync/design.md)
+- [UI & interaction specification](../../../docs/lzsync/ui-spec.md)
+- [Native `librealm-ffi` build guide](../../../docs/lzsync/dev-native.md)
+- [Architecture Decision Records](../../../docs/lzsync/adr)
+- [Client fork research notes](../../../docs/lzsync/research)
 
 ## License
 
-[MITNC-1.0](./LICENSE)
+[MITNC-1.0](LICENSE)

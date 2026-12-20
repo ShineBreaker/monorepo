@@ -112,7 +112,7 @@ Once log levels have been set, you can run the `logcat` command in `Termux` or `
 
 Check [For Maintainers and Contributors](https://github.com/termux/termux-app#For-Maintainers-and-Contributors) section of `termux/termux-app` `README` for details.
 
-Release workflow for this fork — version bump, tagging and the CI dual-signature setup (testkey `+github` and emacs-keystore `+emacs` APKs): [`RELEASING.md`](RELEASING.md) ([中文](RELEASING.zh-CN.md)).
+Release workflow for this fork — version bump, tagging and the CI dual-signature setup (testkey `+github` and emacs-keystore `+emacs` APKs): [`RELEASING.md`](../../../docs/termux-float-modern/RELEASING.md) ([中文](../../../docs/termux-float-modern/RELEASING.zh-CN.md)).
 ##
 
 

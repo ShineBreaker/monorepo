@@ -1,0 +1,31 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { withBase } from '../../consts';
+import { projectSummaries } from '../../utils/projects';
+
+const projects = await projectSummaries();
+---
+
+<BaseLayout title="Projects" pageClass="categories">
+  <section class="taxonomy-page" aria-labelledby="projects-title">
+    <header class="listing__header">
+      <p class="eyebrow">ls -1d ./docs/*/</p>
+      <h1 id="projects-title">PROJECT INDEX</h1>
+      <p>每个项目的文档入口与文档清单</p>
+    </header>
+    {
+      projects.map((project) => (
+        <section class="project-block">
+          <h2><a href={withBase(project.route)}># {project.label}</a></h2>
+          <ul class="project-doc-list">
+            {project.docs.map((doc) => (
+              <li>
+                <a href={withBase(doc.route)}>{doc.title}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </section>
+</BaseLayout>

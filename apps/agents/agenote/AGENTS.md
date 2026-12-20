@@ -1,22 +1,22 @@
 # AGENTS.md — agenote monorepo
 
-跨 Agent 经验平台。**单仓 9 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/adr/0005`](docs/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`CONTEXT.md`](CONTEXT.md)。
+跨 Agent 经验平台。**单仓 9 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/adr/0005`](../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`CONTEXT.md`](../../../docs/agenote/CONTEXT.md)。
 
-改动前先定位分支：**你在改哪一层**决定了其余全部动作。各分支的细则按分支分节写在 [`CODING_STANDARDS.md`](CODING_STANDARDS.md)——只读你那一节，不必通读。
+改动前先定位分支：**你在改哪一层**决定了其余全部动作。各分支的细则按分支分节写在 [`CODING_STANDARDS.md`](../../../docs/agenote/CODING_STANDARDS.md)——只读你那一节，不必通读。
 
 ## 1. 组件地图
 
 | 组件                                                       | 是什么                                                                         | 改它时读                                              |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `packages/agenote`                                         | Python CLI（PyPI: `agenote`），**唯一实现层**                                  | [§agenote](CODING_STANDARDS.md#agenote)               |
-| `packages/agenote-el`                                      | Emacs 插件（ELPA），纯 CLI 适配层                                              | [§agenote-el](CODING_STANDARDS.md#agenote-el)         |
-| `packages/agenote-hermes` / `agenote-pi` | 宿主注入插件：hermes Python 插件、omp 单文件 TS（zcode 已并入 `agenote-hooks`） | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
-| `packages/agenote-cindy`                                   | Cindy ghost 插件（`.cindy`）：`ghost.json` + 沙箱 `main.js` + 随包 Node worker | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
-| `packages/agenote-hooks`                                   | claude / codex / zcode 共用插件：三份 manifest + 共用 `hooks/*.mjs`；市场清单在 monorepo 仓库根 `.claude-plugin/` | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
-| `packages/dsh-agenote`                                     | DSH cordis bundle（npm），本包另有自带 `AGENTS.md`，冲突时以它为准             | [§宿主适配](CODING_STANDARDS.md#宿主适配)             |
-| `packages/agenote-skills`                                  | 3 个 agent skill（base / curator / review），**行为规范的载体**                | [§agenote-skills](CODING_STANDARDS.md#agenote-skills) |
-| `spec/injection.toml`                                      | 跨组件语义源（信号 / 预算 / 时序），被 `tools/codegen` 消费                    | [§spec](CODING_STANDARDS.md#spec)                     |
-| `tools/`                                                   | `codegen/` 生成器与契约校验器；`release/build.py` 产物构建                     | [§验证](CODING_STANDARDS.md#验证)                     |
+| `packages/agenote`                                         | Python CLI（PyPI: `agenote`），**唯一实现层**                                  | [§agenote](../../../docs/agenote/CODING_STANDARDS.md#agenote)               |
+| `packages/agenote-el`                                      | Emacs 插件（ELPA），纯 CLI 适配层                                              | [§agenote-el](../../../docs/agenote/CODING_STANDARDS.md#agenote-el)         |
+| `packages/agenote-hermes` / `agenote-pi` | 宿主注入插件：hermes Python 插件、omp 单文件 TS（zcode 已并入 `agenote-hooks`） | [§宿主适配](../../../docs/agenote/CODING_STANDARDS.md#宿主适配)             |
+| `packages/agenote-cindy`                                   | Cindy ghost 插件（`.cindy`）：`ghost.json` + 沙箱 `main.js` + 随包 Node worker | [§宿主适配](../../../docs/agenote/CODING_STANDARDS.md#宿主适配)             |
+| `packages/agenote-hooks`                                   | claude / codex / zcode 共用插件：三份 manifest + 共用 `hooks/*.mjs`；市场清单在 monorepo 仓库根 `.claude-plugin/` | [§宿主适配](../../../docs/agenote/CODING_STANDARDS.md#宿主适配)             |
+| `packages/dsh-agenote`                                     | DSH cordis bundle（npm），本包另有自带 `AGENTS.md`，冲突时以它为准             | [§宿主适配](../../../docs/agenote/CODING_STANDARDS.md#宿主适配)             |
+| `packages/agenote-skills`                                  | 3 个 agent skill（base / curator / review），**行为规范的载体**                | [§agenote-skills](../../../docs/agenote/CODING_STANDARDS.md#agenote-skills) |
+| `spec/injection.toml`                                      | 跨组件语义源（信号 / 预算 / 时序），被 `tools/codegen` 消费                    | [§spec](../../../docs/agenote/CODING_STANDARDS.md#spec)                     |
+| `tools/`                                                   | `codegen/` 生成器与契约校验器；`release/build.py` 产物构建                     | [§验证](../../../docs/agenote/CODING_STANDARDS.md#验证)                     |
 
 **包目录不重命名**——名字已出现在 URL、插件名、import 路径与用户文档中。
 
@@ -51,15 +51,15 @@
 - **tag 漏推 = GitHub 无 Release**：`release.yml` 认 `on: push: tags`，漏推则远端无 tag 事件、workflow 根本不跑，而本地一切正常。**每次发版必做自查**：`git ls-remote --tags origin | grep <tag>` 确认远端 tag 存在。
 - **一次 push 最多 3 个 tag**：超过则 tag 推成功但**不产生任何 push 事件**，总 Release workflow 不触发。分批推或逐个推。
 
-发版流程与两个 tag 陷阱的完整处置（含 `workflow_dispatch` 回填、悬空 tag 诊断）见 [§发版](CODING_STANDARDS.md#发版)。
+发版流程与两个 tag 陷阱的完整处置（含 `workflow_dispatch` 回填、悬空 tag 诊断）见 [§发版](../../../docs/agenote/CODING_STANDARDS.md#发版)。
 
 ## 5. 分支路由
 
-- **改 CLI**（子命令、配置键、卡片、检索、`extract/`）→ [§agenote](CODING_STANDARDS.md#agenote)
-- **改 Emacs 端**，或改 CLI 的自由文本 / `--json` 输出 → [§agenote-el](CODING_STANDARDS.md#agenote-el)（**脆弱耦合**，附 golden 快照重生命令）
-- **改注入器**（zcode / hermes / pi / dsh / cindy / claude / codex / opencode）→ [§宿主适配](CODING_STANDARDS.md#宿主适配)
-- **改跨组件语义**（完成信号、注入预算、时序阈值）→ [§spec](CODING_STANDARDS.md#spec)
-- **改行为规范**（写入流程 / 卡片格式 / 策展策略）→ [§agenote-skills](CODING_STANDARDS.md#agenote-skills)
-- **发版**（改版本、写 CHANGELOG、打 tag）→ [§发版](CODING_STANDARDS.md#发版)
-- **让 dotfiles 侧生效** → [§dotfiles](CODING_STANDARDS.md#dotfiles)
-- **验证**：按改动分支跑对应命令，全量命令集见 [§验证](CODING_STANDARDS.md#验证)。改适配器时**顺手跑一遍对应语言的语法检查**——codegen 过程中真实踩到过两个只有语法检查能抓的错误（Python 列表漏尾逗号、ESM 里丢 `const`）。
+- **改 CLI**（子命令、配置键、卡片、检索、`extract/`）→ [§agenote](../../../docs/agenote/CODING_STANDARDS.md#agenote)
+- **改 Emacs 端**，或改 CLI 的自由文本 / `--json` 输出 → [§agenote-el](../../../docs/agenote/CODING_STANDARDS.md#agenote-el)（**脆弱耦合**，附 golden 快照重生命令）
+- **改注入器**（zcode / hermes / pi / dsh / cindy / claude / codex / opencode）→ [§宿主适配](../../../docs/agenote/CODING_STANDARDS.md#宿主适配)
+- **改跨组件语义**（完成信号、注入预算、时序阈值）→ [§spec](../../../docs/agenote/CODING_STANDARDS.md#spec)
+- **改行为规范**（写入流程 / 卡片格式 / 策展策略）→ [§agenote-skills](../../../docs/agenote/CODING_STANDARDS.md#agenote-skills)
+- **发版**（改版本、写 CHANGELOG、打 tag）→ [§发版](../../../docs/agenote/CODING_STANDARDS.md#发版)
+- **让 dotfiles 侧生效** → [§dotfiles](../../../docs/agenote/CODING_STANDARDS.md#dotfiles)
+- **验证**：按改动分支跑对应命令，全量命令集见 [§验证](../../../docs/agenote/CODING_STANDARDS.md#验证)。改适配器时**顺手跑一遍对应语言的语法检查**——codegen 过程中真实踩到过两个只有语法检查能抓的错误（Python 列表漏尾逗号、ESM 里丢 `const`）。

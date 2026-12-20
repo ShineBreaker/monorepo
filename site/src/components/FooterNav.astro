@@ -1,0 +1,39 @@
+---
+import { getCollection } from 'astro:content';
+import { withBase } from '../consts';
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+const entries = await getCollection('docs');
+
+// 同一项目内按路由排序，取相邻两条作为上一页 / 下一页。
+const prefix = `/${current.replace(/^\//, '').split('/')[0]}/`;
+const siblings = entries
+  .filter((entry) => entry.data.route.startsWith(prefix))
+  .sort((a, b) => a.data.route.localeCompare(b.data.route));
+const index = siblings.findIndex((entry) => entry.data.route === current);
+const prev = index > 0 ? siblings[index - 1] : undefined;
+const next = index >= 0 && index < siblings.length - 1 ? siblings[index + 1] : undefined;
+---
+
+<nav class="doc-navigation" aria-label="文档导航">
+  {
+    prev && (
+      <a href={withBase(prev.data.route)}>
+        <span>← PREV</span>
+        <strong>{prev.data.title}</strong>
+      </a>
+    )
+  }
+  {
+    next && (
+      <a class="doc-navigation__next" href={withBase(next.data.route)}>
+        <span>NEXT →</span>
+        <strong>{next.data.title}</strong>
+      </a>
+    )
+  }
+</nav>

@@ -1,0 +1,56 @@
+# 文档站点任务入口。内容源是仓库根的 docs/，站点不复制文档。
+#
+# 本机有 guix 时所有命令都包在 manifest.scm 环境里（保证 Node 版本一致）；
+# 普通发行版、CI 与容器里没有 guix，直接使用系统 node / corepack。
+
+set shell := ["bash", "-eu", "-c"]
+
+# 优先 corepack（版本由 package.json 钉住）；本机 Guix 的 node 不带 corepack 时用 pnpm。
+corepack_bin := shell("command -v corepack || true")
+pnpm_bin := shell("command -v pnpm || true")
+node_cmd := if corepack_bin != "" { "corepack pnpm" } else if pnpm_bin != "" { "pnpm" } else { "npx pnpm" }
+guix_bin := shell("command -v guix || true")
+guix := if guix_bin != "" { "guix shell --manifest=manifest.scm -- " + node_cmd } else { node_cmd }
+
+default:
+    @just --list
+
+# 同步依赖（CI 用 frozen lockfile）
+setup:
+    {{guix}} install --frozen-lockfile
+
+# 本地开发服务器（:4321），直接读取 ../docs
+dev:
+    {{guix}} dev
+
+# 站点没有桌面入口：run 即启动开发服务器
+run:
+    {{guix}} dev
+
+# 构建站点与 Pagefind 搜索索引到 dist/
+build:
+    {{guix}} run build
+
+# 只构建页面（不含搜索索引）
+build-site:
+    {{guix}} run build:site
+
+# 类型与诊断检查
+check:
+    {{guix}} run check
+
+lint:
+    {{guix}} run check
+
+# 预览已构建的 dist/
+preview: build
+    {{guix}} run preview
+
+# 测试：类型检查 + 构建（站点没有独立测试框架，构建即门禁）
+test: check build
+
+# 完整门禁：依赖同步 + 类型检查 + 构建
+ci:
+    just setup
+    just check
+    just build

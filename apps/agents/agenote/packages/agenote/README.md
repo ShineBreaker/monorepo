@@ -77,7 +77,7 @@ agenote init                    # set up the knowledge base, default ~/Documents
 agenote add --title "concurrent write test" --category testing --tech Python
 ```
 
-The full command set, configuration, and architecture are in the [usage guide](docs/usage.md).
+The full command set, configuration, and architecture are in the [usage guide](../../../../../docs/agenote/packages/agenote/usage.md).
 
 ## Who shouldn't use this
 
@@ -94,9 +94,9 @@ The full command set, configuration, and architecture are in the [usage guide](d
 
 ## Read more
 
-- [Usage guide](docs/usage.md): installation, command reference, configuration, architecture, development
+- [Usage guide](../../../../../docs/agenote/packages/agenote/usage.md): installation, command reference, configuration, architecture, development
 - [中文 README](README.zh.md)
-- [Contributing](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](docs/adr/)
+- [Contributing](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](../../../../../docs/agenote/packages/agenote/adr)
 - [Glossary](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTEXT.md): what cards, memory entries, and reconcile actually mean
 
 ## License

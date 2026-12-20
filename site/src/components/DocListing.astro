@@ -1,0 +1,27 @@
+---
+import { withBase } from '../consts';
+import type { CollectionEntry } from 'astro:content';
+
+interface Props {
+  entries: CollectionEntry<'docs'>[];
+}
+
+const { entries } = Astro.props;
+const sorted = [...entries].sort((a, b) => a.data.route.localeCompare(b.data.route));
+---
+
+<Fragment>
+  <p class="eyebrow">ls -1</p>
+  <ul class="taxonomy-grid">
+    {
+      sorted.map((entry) => (
+        <li>
+          <a href={withBase(entry.data.route)}>
+            <span>#</span>
+            {entry.data.label}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</Fragment>

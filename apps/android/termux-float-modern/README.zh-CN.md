@@ -112,7 +112,7 @@ nano ~/.termux/termux.float.properties
 
 详见 `termux/termux-app` `README` 的 [For Maintainers and Contributors](https://github.com/termux/termux-app#For-Maintainers-and-Contributors) 一节。
 
-本 fork 的发版流程——版本号、打 tag、CI 双签名（testkey `+github` 与 emacs 密钥 `+emacs` 两个 APK）：[`RELEASING.zh-CN.md`](RELEASING.zh-CN.md)（[English](RELEASING.md)）。
+本 fork 的发版流程——版本号、打 tag、CI 双签名（testkey `+github` 与 emacs 密钥 `+emacs` 两个 APK）：[`RELEASING.zh-CN.md`](../../../docs/termux-float-modern/RELEASING.zh-CN.md)（[English](../../../docs/termux-float-modern/RELEASING.md)）。
 ##
 
 

@@ -1,0 +1,55 @@
+name: Docs Pages
+
+# 仓库唯一的 Pages 站点：内容源是根 docs/，由 site/ 构建后发布。
+# nosdshell 的旧 Jekyll 站点已并入这里（legacy 内容仍在 docs/nosdshell/legacy/）。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "site/**"
+      - ".github/workflows/docs-pages.yml"
+  workflow_dispatch:
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install pnpm
+        run: npm install -g pnpm@11.15.1
+      - name: Install site dependencies
+        working-directory: site
+        run: pnpm install --frozen-lockfile
+      - name: Build documentation site and search index
+        working-directory: site
+        run: pnpm run build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

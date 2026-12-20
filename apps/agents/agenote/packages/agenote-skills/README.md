@@ -14,7 +14,7 @@ agenote-skills lifts that protocol out of host config into a shared package in t
 - `agenote-curator` maintains knowledge base health: diagnosis, dedup, archive, search weight recomputation, and memory reconcile across agents.
 - `agenote-review` captures post-session experience. It spots signals worth recording, picks an ENTRY_TYPE, then decides whether to add a new card or touch an existing one.
 
-Full responsibility table lives in the [usage guide](docs/usage.md).
+Full responsibility table lives in the [usage guide](../../../../../docs/agenote/packages/agenote-skills/usage.md).
 
 ## Core design
 
@@ -29,7 +29,7 @@ Full responsibility table lives in the [usage guide](docs/usage.md).
 
 ## Read more
 
-- [Usage guide](docs/usage.md): skill spec, responsibility table, deployment, dependencies
+- [Usage guide](../../../../../docs/agenote/packages/agenote-skills/usage.md): skill spec, responsibility table, deployment, dependencies
 - [中文 README](README.zh.md)
 - [agenote main repo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote)
 
