@@ -8,6 +8,45 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
+### Added
+
+- Settings page: pick a base16/base24 color scheme (11 presets plus custom
+  colors) with live preview; it is applied to the DSH WebUI through DSH's
+  official `ctx.theme.overrideTokens` layer and adapts to light/dark mode.
+- DS Bot integration: binding the desktop companion to a DS-Bot bot sends all
+  quick prompts to the bot's `POST /v1/bots/{id}/messages` API, and the
+  settings page shows the binding switch only when `ds-bot` is installed.
+- DS Bot theme takeover (`client.dsbot.js` chunk): the chosen scheme is
+  registered over DS Bot's built-in themes through `window.dshBot`, DS Bot's
+  own theme/accent controls are hidden behind a one-line note that jumps to
+  the Desktop Companion page, and the "DSH default" scheme restores DS Bot's
+  stock DeepSeek look.
+- Settings page: automatic save — switches, choices and scheme cards save
+  immediately, sliders/text wait for the user to pause; no Save or Reload
+  buttons, and the language change refreshes the page immediately.
+
+### Changed
+
+- Settings page: enum fields use DSH's own capsule dropdown (`Menu`) instead
+  of a native `<select>`; the color depth is a clickable `BASE24`/`BASE16`
+  badge on the selected scheme card.
+- WebView: fixes the DSH dropdown popover being misplaced across sections
+  under WebKitGTK.
+- Idle animation: steady idle state and lower-frequency cooldown interludes.
+- Plugin refresh: after the bundled plugin copy replaces the installed one,
+  the already-open page is reloaded in place; the installer subprocess only
+  uses the system/Guix `pnpm`, never the app-private `.local/bin` shim.
+- Desktop companion: while bound to DS-Bot, the quick-prompt panel and the
+  pet menu hide their New chat action, because DS-Bot owns session creation.
+- License: the project moved from MIT to MITNC-1.0.
+
+### Fixed
+
+- Settings page: switching the interface language explicitly now refreshes
+  the page immediately instead of waiting for a reload.
+
 ## [1.0.1] - 2026-12-19
 
 First release from the `ShineBreaker/monorepo` repository. Application behavior
@@ -50,6 +89,7 @@ is identical to 1.0.0.
   tag-driven GitHub Release pipeline.
 - GNU Guix package definition, desktop entry, icons and reproducible manifest.
 
-[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...HEAD
+[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.1.0...HEAD
+[1.1.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...dsh-glance-v1.1.0
 [1.0.1]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.0...dsh-glance-v1.0.1
 [1.0.0]: https://github.com/ShineBreaker/monorepo/releases/tag/dsh-glance-v1.0.0
