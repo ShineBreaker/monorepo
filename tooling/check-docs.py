@@ -198,7 +198,7 @@ def main() -> int:
             errors.append("项目矩阵路径重复")
         if len(set(taskfiles)) != len(taskfiles):
             errors.append("项目矩阵 Justfile 路径重复")
-        supported_profiles = {"android", "bun", "go", "go-native", "nosd", "python", "rust-audio", "rust-desktop"}
+        supported_profiles = {"android", "bun", "go", "go-native", "nosd", "python", "rust-audio", "rust-desktop", "site"}
         invalid_profiles = sorted(set(profiles) - supported_profiles)
         if invalid_profiles:
             errors.append("项目矩阵 CI 环境类型未登记：" + ", ".join(invalid_profiles))

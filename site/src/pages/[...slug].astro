@@ -1,0 +1,105 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DocNav from '../components/DocNav.astro';
+import FooterNav from '../components/FooterNav.astro';
+import DocListing from '../components/DocListing.astro';
+
+type AnyEntry = Awaited<ReturnType<typeof getCollection<'docs'>>>[number];
+
+export async function getStaticPaths() {
+  const docs = await getCollection('docs');
+
+  // 只放文档、没有 index.md 的目录（如 adr/）补一个自动索引页，
+  // 让指向目录的链接都能落到实体页面。
+  const routes = new Set(docs.map((entry) => entry.data.route));
+  const folders = new Map<string, AnyEntry[]>();
+  for (const entry of docs) {
+    const dir = entry.data.route.replace(/\/$/, '');
+    const segments = dir.split('/').filter(Boolean).slice(0, -1);
+    if (segments.length === 0) continue;
+    const folderRoute = `/${segments.join('/')}/`;
+    if (routes.has(folderRoute)) continue;
+    if (/\.(md|png|svg)$/i.test(entry.data.route.split('/').pop() ?? '')) continue;
+    const bucket = folders.get(folderRoute) ?? [];
+    bucket.push(entry);
+    folders.set(folderRoute, bucket);
+  }
+
+  return [
+    ...docs.map((entry) => ({
+      params: { slug: entry.id },
+      props: { entry, listing: null, folderTitle: null },
+    })),
+    ...[...folders.entries()].map(([route, entries]) => ({
+      params: { slug: route.replace(/^\/|\/$/g, '') },
+      props: { entry: null, listing: entries, folderTitle: route.split('/').filter(Boolean).pop() ?? '' },
+    })),
+  ];
+}
+
+type Props = {
+  entry: AnyEntry | null;
+  listing: AnyEntry[] | null;
+  folderTitle: string | null;
+};
+
+const { entry, listing, folderTitle } = Astro.props;
+
+const title = entry ? entry.data.title : `${folderTitle} 目录`;
+const project = entry ? entry.data.project : (listing?.[0]?.data.project ?? 'repo');
+const route = entry ? entry.data.route : `/${listing?.[0]?.data.route.split('/').filter(Boolean)[0]}/${folderTitle}/`;
+
+const { Content } = entry ? await render(entry) : { Content: null as never };
+const headings = (entry?.rendered?.metadata as { headings?: Array<{ depth: number; slug: string; text: string }> } | undefined)?.headings ?? [];
+---
+
+<BaseLayout
+  title={title}
+  {...(entry?.data.description !== undefined && { description: entry.data.description })}
+  pageClass="post"
+  type="article"
+>
+  <section class="doc-stage">
+    <article class="doc-sheet" data-pagefind-body data-pagefind-meta={`project:${project}`}>
+      <header class="doc-sheet__header">
+        <p class="eyebrow">{project.toUpperCase()} // {entry?.data.repoPath ?? route}</p>
+        <div class="doc-title-row">
+          <span class="doc-title-arrow" aria-hidden="true">&lt;</span>
+          <h1 id="doc-title" itemprop="headline">{title}</h1>
+          <span class="doc-title-arrow" aria-hidden="true">&gt;</span>
+        </div>
+      </header>
+
+      <div class="doc-layout">
+        <aside class="doc-sidebar">
+          <DocNav current={route} />
+        </aside>
+
+        <div class="doc-body">
+          <Fragment>
+            {entry && headings.filter((heading) => heading.depth <= 3).length > 2 ? (
+              <nav class="doc-toc" aria-label="本页目录">
+                <p class="eyebrow">grep '^##' &lt;page&gt;</p>
+                <ul>
+                  {headings
+                    .filter((heading) => heading.depth <= 3)
+                    .map((heading) => (
+                      <li>
+                        <a href={`#${heading.slug}`}>{heading.text}</a>
+                      </li>
+                    ))}
+                </ul>
+              </nav>
+            ) : null}
+          </Fragment>
+          <div class="post-content" itemprop="articleBody">
+            {entry && Content ? <Content /> : <DocListing entries={listing ?? []} />}
+          </div>
+        </div>
+      </div>
+
+      <FooterNav current={route} />
+    </article>
+  </section>
+</BaseLayout>

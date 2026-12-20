@@ -1,0 +1,16 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { withBase } from '../consts';
+---
+
+<BaseLayout title="404" pageClass="404">
+  <section class="not-found" aria-labelledby="not-found-title">
+    <pre aria-hidden="true">no carrier
+--[ 404 ]----------------
+  \\_ signal not found</pre>
+    <p class="eyebrow">exit status 404</p>
+    <h1 id="not-found-title">PAGE NOT FOUND</h1>
+    <p>这份文档不在当前索引里，可能已经改名或迁移。</p>
+    <a class="button-link" href={withBase('/')}>[ RETURN HOME ]</a>
+  </section>
+</BaseLayout>

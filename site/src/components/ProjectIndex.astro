@@ -1,0 +1,38 @@
+---
+import { getCollection } from 'astro:content';
+import { withBase } from '../consts';
+
+interface Props {
+  project: string;
+}
+
+const { project } = Astro.props;
+const entries = await getCollection('docs');
+const docs = entries
+  .filter((entry) => entry.data.project === project && !entry.data.isIndex)
+  .sort((a, b) => a.data.route.localeCompare(b.data.route));
+---
+
+<section class="taxonomy-page" aria-labelledby="project-title">
+  <header class="listing__header">
+    <p class="eyebrow">find ./docs/{project} -type f</p>
+    <h1 id="project-title">{project.toUpperCase()} DOCS</h1>
+    <p>[ {docs.length} DOCUMENTS ] 该项目在统一文档目录中的内容</p>
+  </header>
+  {
+    docs.length > 0 ? (
+      <ul class="taxonomy-grid">
+        {docs.map((entry) => (
+          <li>
+            <a href={withBase(entry.data.route)}>
+              <span>#</span>
+              {entry.data.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="empty-state">[ NO DOCUMENTS ]</p>
+    )
+  }
+</section>

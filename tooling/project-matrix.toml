@@ -93,3 +93,11 @@ kind = "qml"
 ci_profile = "nosd"
 release_profile = "nosd"
 release_prefixes = ["nosdshell-v", "nosd-gtk-theme-v", "nosd-kvantum-theme-v", "fcitx5-theme-nosd-v"]
+
+[[project]]
+name = "site"
+path = "site"
+taskfile = "site/justfile"
+kind = "typescript"
+ci_profile = "site"
+watch_paths = ["docs"]

@@ -1,0 +1,42 @@
+---
+import { PALETTE, SITE, withBase } from '../consts';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+}
+
+const { title, description, type = 'website' } = Astro.props;
+const pageTitle = title ? `${title} | ${SITE.title}` : SITE.title;
+const paletteIds = PALETTE.schemes.map((scheme) => scheme.id);
+const canonical = new URL(Astro.url.pathname, SITE.url).href;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#1d2021" />
+<title>{pageTitle}</title>
+<meta name="description" content={description ?? SITE.description} />
+<meta name="generator" content={Astro.generator} />
+<link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+<link rel="canonical" href={canonical} />
+<meta property="og:type" content={type} />
+<meta property="og:title" content={title ?? SITE.title} />
+<meta property="og:url" content={canonical} />
+<meta property="og:site_name" content={SITE.title} />
+<meta property="og:description" content={description ?? SITE.description} />
+<meta property="og:locale" content="zh_CN" />
+<meta name="twitter:card" content="summary" />
+<script
+  is:inline
+  set:html={`(function () {
+    var key = 'monorepo-docs.palette';
+    var fallback = ${JSON.stringify(PALETTE.default)};
+    var allowed = ${JSON.stringify(paletteIds)};
+    var selected;
+    try { selected = localStorage.getItem(key); } catch (_) {}
+    if (allowed.indexOf(selected) === -1) selected = fallback;
+    document.documentElement.setAttribute('data-palette', selected);
+  }());`}
+></script>

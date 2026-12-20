@@ -1,0 +1,45 @@
+---
+import { withBase } from '../consts';
+import { docNav, type DocNode } from '../utils/nav';
+
+interface Props {
+  current: string;
+}
+
+const { current } = Astro.props;
+const groups = await docNav();
+
+const isCurrent = (node: DocNode): boolean =>
+  node.route === current || (node.children.length > 0 && node.children.some((child) => child.route === current));
+---
+
+<nav class="doc-nav" aria-label="文档目录">
+  <p class="eyebrow">tree ./docs --dirsfirst</p>
+  {
+    groups.map((group) => (
+      <section class="doc-nav__group">
+        <h2 class="doc-nav__group-title">
+          <a href={withBase(group.route)}>{group.label}</a>
+        </h2>
+        {group.children.length > 0 && (
+          <ul class="doc-nav__list">
+            {group.children.map((child) => (
+              <li class={isCurrent(child) ? 'is-current' : ''}>
+                <a href={withBase(child.route)}>{child.title}</a>
+                {child.children.length > 0 && (
+                  <ul class="doc-nav__sublist">
+                    {child.children.map((leaf) => (
+                      <li class={leaf.route === current ? 'is-current' : ''}>
+                        <a href={withBase(leaf.route)}>{leaf.title}</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    ))
+  }
+</nav>

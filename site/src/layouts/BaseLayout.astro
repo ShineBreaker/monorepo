@@ -1,0 +1,42 @@
+---
+import Head from '../components/Head.astro';
+import Toolbar from '../components/Toolbar.astro';
+import Footer from '../components/Footer.astro';
+import AsciiGlobe from '../components/AsciiGlobe.astro';
+import ContentLicense from '../components/ContentLicense.astro';
+import { GLOBE, PALETTE, withBase } from '../consts';
+
+interface Props {
+  title?: string;
+  description?: string;
+  pageClass?: string;
+  type?: 'website' | 'article';
+}
+
+const { title, description, pageClass = 'index', type = 'website' } = Astro.props;
+const showGlobe = pageClass !== 'post' && GLOBE.enabled;
+---
+
+<!doctype html>
+<html lang="zh-CN" data-site-root={withBase('/')} data-palette={PALETTE.default}>
+  <head>
+    <Head
+      {...(title !== undefined && { title })}
+      {...(description !== undefined && { description })}
+      type={type}
+    />
+  </head>
+  <body class={`site-page site-page--${pageClass}`}>
+    <a class="skip-link" href="#main-content">跳至正文</a>
+    <Toolbar />
+    <main id="main-content" class="site-main" tabindex="-1">
+      <slot />
+    </main>
+    {showGlobe && <AsciiGlobe mode="corner" />}
+    <ContentLicense />
+    <Footer />
+    <script>
+      import '../scripts/main';
+    </script>
+  </body>
+</html>

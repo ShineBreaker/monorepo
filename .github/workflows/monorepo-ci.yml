@@ -185,6 +185,14 @@ jobs:
       - name: Set up termania native audio dependencies
         if: matrix.profile == 'rust-audio'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Set up documentation site Node.js tools
+        if: matrix.profile == 'site'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install pnpm for the documentation site
+        if: matrix.profile == 'site'
+        run: npm install -g pnpm@11.15.1
       - name: Run nosd CI in its Arch Linux environment
         if: matrix.profile == 'nosd'
         run: |
