@@ -109,6 +109,6 @@ LZSYNC_MOCK=1 just dev
 - [Product behavior model and system design](design.md)
 - [UI and interaction specification](ui-spec.md)
 - [Native `librealm-ffi` build notes](dev-native.md)
-- [Architecture Decision Records(./adr)
-- [Client fork research notes(./research)
+- [Architecture Decision Records](adr/)
+- [Client fork research notes](research/)
 - [Domain glossary](GLOSSARY.md)
