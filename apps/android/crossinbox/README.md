@@ -23,3 +23,7 @@ CrossInbox 是 Android 分享目标，用来把文件从当前用户资料保存
 ## 变更记录
 
 参见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+
+## 许可证
+
+MITNC-1.0（MIT + NO CLAUDE License），见 [LICENSE](LICENSE)。
