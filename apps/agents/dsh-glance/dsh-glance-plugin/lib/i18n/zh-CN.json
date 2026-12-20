@@ -175,6 +175,8 @@
   "ui.theme.depth.base16": "BASE16",
   "ui.theme.depth.fixed16": "16 色",
   "ui.theme.depth.toggle": "色彩深度 {current}，点按切换为 {next}",
+  "ui.dsbot.managed_note": "颜色由「桌面伴侣」的配色方案统一管理",
+  "ui.dsbot.managed_go": "前往",
   "ui.theme.custom_label": "调整自定义配色",
   "ui.theme.custom_note": "点色块修改；已自动带入切换前配色的副本。",
   "ui.theme.slot_group.gray": "背景与文字",

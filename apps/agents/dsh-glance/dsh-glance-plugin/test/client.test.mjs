@@ -5,14 +5,16 @@ import vm from 'node:vm';
 import { THEME_PALETTES, defaultConfig, schemaEntries } from '../lib/schema.js';
 import { messagesFor } from '../lib/i18n.js';
 
+// 宿主先送达入口 deps 里声明的分块，再送达入口；两者都注册到 dsh-glance-plugin 名下。
 async function loadClient(extraGlobals = {}) {
   const code = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
-  let loaded = null;
+  const chunkCode = await readFile(new URL('../lib/client.dsbot.js', import.meta.url), 'utf8');
+  const registrations = [];
   const context = vm.createContext({
     window: {
       __ModuleLoader__: {
         load(info) {
-          loaded = info;
+          registrations.push(info);
         },
       },
     },
@@ -20,9 +22,12 @@ async function loadClient(extraGlobals = {}) {
     URL,
     ...extraGlobals,
   });
+  new vm.Script(chunkCode, { filename: 'lib/client.dsbot.js' }).runInContext(context);
   new vm.Script(code, { filename: 'lib/client.js' }).runInContext(context);
-  assert.ok(loaded, '应当调用 window.__ModuleLoader__.load');
-  return { loaded, context, code };
+  const chunk = registrations.find(info => info.chunk);
+  const loaded = registrations.find(info => !info.chunk);
+  assert.ok(chunk && loaded, '应当注册分块与入口');
+  return { loaded, chunk, context, code };
 }
 
 function simpleReactStub() {
@@ -34,6 +39,20 @@ function simpleReactStub() {
   };
 }
 
+// DS Bot 分块的替身：只记录主入口下发的东西，大多数用例不关心 DS Bot。
+function dsBotStub() {
+  const calls = { set: [], cleared: 0 };
+  return {
+    calls,
+    setTheme(input) {
+      calls.set.push(input);
+    },
+    clearTheme() {
+      calls.cleared += 1;
+    },
+  };
+}
+
 // DSH 自带菜单组件的替身：Menu 渲染成一个可识别的节点，胶囊按钮原样留在 props.anchor 里。
 function primitivesStub() {
   return {
@@ -42,16 +61,17 @@ function primitivesStub() {
   };
 }
 
-// 宿主模块系统给插件工厂的 require：React 与 DSH 界面组件包各给一份。
-function hostRequire(react, primitives = primitivesStub()) {
+// 宿主模块系统给插件工厂的 require：React、DSH 界面组件包、同包的 DS Bot 分块各给一份。
+function hostRequire(react, primitives = primitivesStub(), dsBot = dsBotStub()) {
   const requested = [];
   const require = specifier => {
     requested.push(specifier);
+    if (specifier === './client.dsbot.js') return dsBot;
     if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
     assert.equal(specifier, 'react');
     return react;
   };
-  return { require, requested };
+  return { require, requested, dsBot };
 }
 
 function registerPlugin(loaded, react) {
@@ -77,7 +97,7 @@ function registerPlugin(loaded, react) {
   plugin.apply(ctx);
   const iterator = injectedCallback();
   iterator.next();
-  return { plugin, requested, injectedKey, injectedCallback, registration, ctx };
+  return { plugin, requested, injectedKey, injectedCallback, registration, ctx, dsBot: host.dsBot };
 }
 
 // 极简的钩子运行器：每个组件实例（按它在树里的位置）有自己的一组钩子槽位，
@@ -249,16 +269,32 @@ async function waitFor(predicate, label = 'condition') {
   assert.fail(`等待超时：${label}`);
 }
 
-test('client.js 是单文件经典脚本，工厂导出与 settings.section 注册形状符合 DSH 契约', async () => {
-  const { loaded, code } = await loadClient();
+test('入口声明同包分块，工厂导出与 settings.section 注册形状符合 DSH 契约', async () => {
+  const { loaded, chunk, code } = await loadClient();
   assert.equal(loaded.id, 'dsh-glance-plugin');
   assert.equal(typeof loaded.factory, 'function');
+  // DS Bot 的适配是 DSH 官方的包内分块：入口声明依赖，分块注册到同一个包名下。
+  assert.deepEqual([...loaded.deps], ['./client.dsbot.js']);
+  assert.equal(chunk.id, 'dsh-glance-plugin');
+  assert.equal(chunk.chunk, 'client.dsbot.js');
+  assert.deepEqual(Object.keys(chunk.factory()).sort(), [
+    'BUILT_IN_THEME_IDS',
+    'HIDE_CSS',
+    'accentInk',
+    'clearTheme',
+    'setTheme',
+    'toDsBotTheme',
+  ]);
 
   const { plugin, requested, injectedKey, injectedCallback, registration } = registerPlugin(
     loaded,
     simpleReactStub(),
   );
-  assert.deepEqual(requested, ['react', '@deepseek-ai/dsh-client-ui-primitives']);
+  assert.deepEqual(requested, [
+    'react',
+    '@deepseek-ai/dsh-client-ui-primitives',
+    './client.dsbot.js',
+  ]);
   assert.equal(plugin.name, 'dsh-glance-plugin');
   assert.deepEqual([...plugin.inject], ['slots', 'theme']);
   assert.equal(typeof plugin.apply, 'function');
@@ -316,6 +352,64 @@ test('apply 预取 /i18n 带语言请求头，字典到达后 label thunk 返回
 
   await waitFor(() => descriptor.label() !== 'dsh-glance', 'translated label');
   assert.equal(descriptor.label(), 'Desktop Companion');
+});
+
+test('加载器给不出同包分块时降级为「DS Bot 不在场」：设置页照常注册、配色照常下发，不抛错', async () => {
+  const { loaded } = await loadClient({
+    document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
+    navigator: { languages: ['zh-CN'] },
+    setTimeout,
+    clearTimeout,
+    fetch: async () => ({ ok: false, status: 404, json: async () => null }),
+  });
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    for (const chunk of ['throws', undefined, { setTheme: true }]) {
+      const plugin = loaded.factory(specifier => {
+        if (specifier === './client.dsbot.js') {
+          if (chunk === 'throws') throw new Error('no such chunk');
+          return chunk;
+        }
+        return hostRequire(simpleReactStub()).require(specifier);
+      });
+      const overrides = [];
+      const cleanups = [];
+      let registration = null;
+      let injected = null;
+      plugin.apply({
+        theme: {
+          overrideTokens(source, tokens) {
+            overrides.push({ source, tokens });
+            return () => {};
+          },
+        },
+        effect(fn) {
+          cleanups.push(fn());
+        },
+        slots: {
+          inject(_key, callback) {
+            injected = callback;
+            return callback;
+          },
+          register(descriptor) {
+            registration = descriptor;
+            return () => {};
+          },
+        },
+      });
+      injected().next();
+      assert.equal(registration.id, 'dsh-glance', `chunk=${JSON.stringify(chunk)}：设置页照常注册`);
+      plugin.applyTheme({ palette: 'nord', variant: 'base24', custom_colors: '' }, schemaEntries());
+      assert.equal(overrides.length, 1, '配色照常下发');
+      for (const cleanup of cleanups) cleanup();
+    }
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1, '只有抛错那一种情形记一条告警');
+  assert.match(warnings[0], /DS Bot chunk unavailable \(no such chunk\)/);
 });
 
 test('设置页中性壳、重试加载与保存切换语言强制刷新字典', async () => {
@@ -496,7 +590,7 @@ test('设置页中性壳、重试加载与保存切换语言强制刷新字典',
 });
 
 // 挂起一个中文设置页：钩子走 createHookHarness，React 经代理转发到同一套钩子实现。
-async function mountZhSettingsPage(fetchStub) {
+async function mountZhSettingsPage(fetchStub, dsBot = dsBotStub()) {
   const { loaded } = await loadClient({
     document: { baseURI: 'http://example.test/', head: null, getElementById: () => null },
     navigator: { languages: ['zh-CN'] },
@@ -513,7 +607,7 @@ async function mountZhSettingsPage(fetchStub) {
     useCallback: (...args) => harness.ReactImpl.useCallback(...args),
     useRef: (...args) => harness.ReactImpl.useRef(...args),
   };
-  const plugin = loaded.factory(hostRequire(ReactProxy).require);
+  const plugin = loaded.factory(hostRequire(ReactProxy, primitivesStub(), dsBot).require);
   plugin.apply({
     slots: {
       inject(_key, callback) {
@@ -664,7 +758,7 @@ test('设置页下载失败直接显示服务端已本地化错误，不重复�
   };
   let captured = null;
   loaded
-    .factory(() => ReactProxy)
+    .factory(specifier => (specifier === './client.dsbot.js' ? dsBotStub() : ReactProxy))
     .apply({
       slots: {
         inject(_key, callback) {
@@ -719,7 +813,7 @@ test('设置页初始挂载在字典未就绪时只渲染无文字骨架与品�
   };
   let captured = null;
   loaded
-    .factory(() => ReactProxy)
+    .factory(specifier => (specifier === './client.dsbot.js' ? dsBotStub() : ReactProxy))
     .apply({
       slots: {
         inject(_key, callback) {
@@ -770,7 +864,7 @@ function plain(value) {
 
 async function themePlugin() {
   const { loaded } = await loadClient();
-  const plugin = loaded.factory(() => simpleReactStub());
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
   return {
     ...plugin,
     schemeColors: colors => plain(plugin.schemeColors(colors)),
@@ -876,7 +970,7 @@ test('applyTheme 经 ctx.theme.overrideTokens 下发；DSH 默认与无效自定
     getComputedStyle: () => computed,
     fetch: async () => ({ ok: true, json: async () => ({ ok: true, config: defaultConfig() }) }),
   });
-  const plugin = loaded.factory(() => simpleReactStub());
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
   const ctx = {
     theme: {
       overrideTokens(source, tokens) {
@@ -944,7 +1038,7 @@ test('启动时主题样式表还没装上就稍后重试，读到调色板原�
       json: async () => ({ ok: true, config: { ...defaultConfig(), theme: { palette: 'onedark', variant: 'base24', custom_colors: '' } } }),
     }),
   });
-  const plugin = loaded.factory(() => simpleReactStub());
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
   const calls = [];
   plugin.apply({
     theme: { overrideTokens(source, tokens) { calls.push(tokens); return () => {}; } },
@@ -1048,7 +1142,7 @@ test('高级设置里的枚举字段用 DSH 自带的 Menu 下拉：胶囊按钮
   assert.equal(posts[0].config.ui.language, 'en');
 });
 
-test('显式切换界面语言后服务端原样回显：字典照样重取、页面换成新语言；语言没变的保存不重取', async () => {
+test('显式切换界面语言后服务端原样回显：字典照样重取，页面与下发给 DS Bot 的文案一起换成新语言；语言没变的保存不重取', async () => {
   const zh = messagesFor('zh-CN');
   const en = messagesFor('en');
   const i18nCalls = [];
@@ -1089,7 +1183,8 @@ test('显式切换界面语言后服务端原样回显：字典照样重取、�
     }
     return { ok: false, status: 404, json: async () => null };
   };
-  const harness = await mountZhSettingsPage(fetchStub);
+  const dsBot = dsBotStub();
+  const harness = await mountZhSettingsPage(fetchStub, dsBot);
   harness.mount();
   await waitFor(() => collectText(harness.tree()).includes('高级设置'), 'chinese settings page ready');
   const i18nCount = () => i18nCalls.length;
@@ -1124,6 +1219,13 @@ test('显式切换界面语言后服务端原样回显：字典照样重取、�
   );
   assert.equal(i18nCount(), loaded + 1, '提交值与应答值相同也要重取字典');
   assert.equal(collectText(harness.tree()).join('').includes('高级设置'), false);
+
+  // DS Bot 外观页那条指引跟着新字典走。DS Bot 的导航行不会重画，可能还挂着切换前的名字，
+  // 所以交给跳转按钮的是注册名加上两种语言下显示过的名字。
+  const lastNote = JSON.parse(JSON.stringify(dsBot.calls.set.at(-1).note));
+  assert.equal(lastNote.text, en['ui.dsbot.managed_note']);
+  assert.equal(lastNote.action, en['ui.dsbot.managed_go']);
+  assert.deepEqual([...lastNote.navLabels], ['dsh-glance', zh['ui.nav.label'], en['ui.nav.label']]);
 });
 
 function luminanceOf(color) {

@@ -1,5 +1,25 @@
 ;(() => {
-  window.__ModuleLoader__.load({ id: 'dsh-glance-plugin', factory: makeFactory() });
+  // 分块拿不到时 DS Bot 保持原样：入口自己不能跟着失效，设置页与配色照常。
+  const NO_DS_BOT = {
+    setTheme() {},
+    clearTheme() {},
+  };
+  // 旧版 DSH 的加载器可能不认同包分块：抛错或给出空结果都按「DS Bot 不在场」处理。
+  function loadDsBotChunk(require) {
+    try {
+      const chunk = require('./client.dsbot.js');
+      return chunk && typeof chunk.setTheme === 'function' ? chunk : NO_DS_BOT;
+    } catch (error) {
+      console.warn(`dsh-glance: DS Bot chunk unavailable (${error && error.message ? error.message : error})`);
+      return NO_DS_BOT;
+    }
+  }
+
+  window.__ModuleLoader__.load({
+    id: 'dsh-glance-plugin',
+    deps: ['./client.dsbot.js'],
+    factory: makeFactory(),
+  });
 
   function makeFactory() {
     return (require) => {
@@ -8,6 +28,8 @@
       const { useState, useEffect, useCallback, useRef } = React;
       // DSH 自带的菜单与图标，和原生设置行用的是同一套组件。
       const { Menu, IconChevronDownOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives');
+      // DS Bot 的适配单独成一个包内分块：这里只把算好的配色交给它，不关心 DS Bot 的细节。
+      const dsBot = loadDsBotChunk(require);
 
       // 配色方案（base16 / base24，槽位语义遵循 tinted-theming 规范）：base00..07 是由背景到前景的灰阶，
       // base08..0F 是强调色；base24 追加 base10/11（比 base00 更靠背景的两级）与 base12..17（亮色强调变体）。
@@ -491,6 +513,8 @@
               currentMessages = data.messages;
               currentLocale = typeof data.locale === 'string' ? data.locale : null;
               messagesState = 'ready';
+              // 字典是异步到的，界面语言也可能中途切换：DS Bot 那边的主题名和指引文案要跟着重来一遍。
+              refreshDsBotLabels();
             }
             return {
               ok: true,
@@ -639,8 +663,46 @@
         return scheme && theme.palette !== 'dsh' ? schemeColors(scheme.colors) : null;
       }
 
-      function applyTheme(theme) {
-        if (!themeRuntime) return;
+      // 插件在设置导航里的名字；字典还没到时 DS Bot 的导航行也显示它。
+      const PLUGIN_LABEL = 'dsh-glance';
+
+      // 导航行显示过的每一个名字。DS Bot 只在它自己渲染导航时取一次名字，本插件换了界面语言
+      // 那一行也不会重画，所以跳转不能只认「现在的名字」。
+      const shownNavLabels = new Set([PLUGIN_LABEL]);
+      const navLabel = () => (currentMessages !== null ? t('ui.nav.label') : PLUGIN_LABEL);
+
+      // 最近一次套用的配色与 schema：配色还没套用过时是 undefined，null 表示配置读不到。
+      let appliedTheme;
+      let appliedSchema = null;
+
+      // 交给 DS Bot 分块的东西：主题名、由暗到亮的灰阶坡道、浅色与深色界面各一个强调色，以及指引文案。
+      // 强调色的取法与上面 DSH 调色板的映射一致：深色界面下，base24 的暗色方案改用亮色变体。
+      function dsBotInput(theme, colors) {
+        // 字典每换一次都会重新下发，这里顺手把新名字记下。
+        shownNavLabels.add(navLabel());
+        const note = {
+          // 字典没到（或加载失败）时不显示指引，免得把键名原样摆出来。
+          text: currentMessages !== null ? t('ui.dsbot.managed_note') : '',
+          action: currentMessages !== null ? t('ui.dsbot.managed_go') : '',
+          navLabels: [...shownNavLabels],
+        };
+        if (!colors) return { defaultLook: true, note };
+        const useBase24 = theme.variant !== 'base16';
+        const schemeIsDark = theme.palette === 'custom' || SCHEMES[theme.palette].variant === 'dark';
+        const paletteEntry = appliedSchema && appliedSchema.find(entry => entry.key === 'theme.palette');
+        const optionKeys = paletteEntry ? paletteEntry.optionKeys : null;
+        return {
+          name: optionKeys && currentMessages !== null ? t(optionKeys[theme.palette]) : theme.palette,
+          ramp: grayRamp(colors, useBase24).map(entry => colors[Number.parseInt(entry.name.slice(6), 16)]),
+          accentLight: colors[13],
+          accentDark: colors[useBase24 && schemeIsDark ? BRIGHT_SLOTS[13] : 13],
+          note,
+        };
+      }
+
+      function applyTheme(theme, schema) {
+        if (schema) appliedSchema = schema;
+        appliedTheme = theme;
         const colors = activeSchemeColors(theme);
         const dsw = colors ? readDswPalette() : null;
         const tokens = colors && dsw
@@ -653,23 +715,33 @@
             )
           : null;
         // 同一 source 再次覆盖就是整层替换；只有退回「DSH 默认」时才撤掉这一层。
-        if (tokens) {
-          themeDisposer = themeRuntime.overrideTokens(THEME_SOURCE, tokens);
-        } else if (themeDisposer) {
-          themeDisposer();
-          themeDisposer = null;
+        if (themeRuntime) {
+          if (tokens) {
+            themeDisposer = themeRuntime.overrideTokens(THEME_SOURCE, tokens);
+          } else if (themeDisposer) {
+            themeDisposer();
+            themeDisposer = null;
+          }
         }
+        // DS Bot 那边始终接管：拿不到有效配色（含「DSH 默认」）时让它显示自己的默认观感。
+        dsBot.setTheme(dsBotInput(theme, colors));
+      }
+
+      // 拿最近一次套用的配色重新下发一遍，DS Bot 那边就换上新字典里的主题名与指引文案。
+      function refreshDsBotLabels() {
+        if (appliedTheme === undefined) return;
+        dsBot.setTheme(dsBotInput(appliedTheme, activeSchemeColors(appliedTheme)));
       }
 
       // DSH 的主题样式表可能比插件晚装上：读不到调色板原值就稍后重试，免得配色要等设置页打开才生效。
-      function applyThemeWhenReady(theme, attempt = 0) {
+      function applyThemeWhenReady(theme, schema, attempt = 0) {
         if (!theme || !themeRuntime) return;
         readDswPalette();
         if (dswPalette !== null || attempt >= 20) {
-          applyTheme(theme);
+          applyTheme(theme, schema);
           return;
         }
-        setTimeout(() => applyThemeWhenReady(theme, attempt + 1), 200);
+        setTimeout(() => applyThemeWhenReady(theme, schema, attempt + 1), 200);
       }
 
       // 插件启动时读一次配置，让已保存的配色不等用户打开设置页就生效。
@@ -2416,7 +2488,12 @@
           ensureI18n().catch(() => {});
           // 启动即套用已保存的配色；读不到配置时留到设置页加载再套。
           loadThemeFromServer()
-            .then(data => applyThemeWhenReady(data && data.config && data.config.theme))
+            .then(data =>
+              applyThemeWhenReady(
+                data && data.config && data.config.theme,
+                data && Array.isArray(data.schema) ? data.schema : null,
+              ),
+            )
             .catch(() => {});
         }
         themeRuntime = ctx.theme || null;
@@ -2426,6 +2503,7 @@
               if (themeDisposer) themeDisposer();
               themeDisposer = null;
               themeRuntime = null;
+              dsBot.clearTheme();
             },
             'dsh-glance: theme layer',
           );
@@ -2436,7 +2514,7 @@
               name: 'settings.section',
               id: 'dsh-glance',
               order: 40,
-              label: () => (currentMessages !== null ? t('ui.nav.label') : 'dsh-glance'),
+              label: navLabel,
               inject: () => ({}),
             },
             SettingsSection,

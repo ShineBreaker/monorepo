@@ -175,6 +175,8 @@
   "ui.theme.depth.base16": "BASE16",
   "ui.theme.depth.fixed16": "16 colors",
   "ui.theme.depth.toggle": "Color depth {current}; click to switch to {next}",
+  "ui.dsbot.managed_note": "Colors follow the color scheme set under Desktop Companion",
+  "ui.dsbot.managed_go": "Open",
   "ui.theme.custom_label": "Tweak the custom colors",
   "ui.theme.custom_note": "Click a swatch to change it; it starts from a copy of the scheme you switched from.",
   "ui.theme.slot_group.gray": "Backgrounds & text",

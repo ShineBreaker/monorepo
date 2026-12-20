@@ -349,6 +349,24 @@
       "item": "mapPalette",
       "rule": "js.english",
       "reason": "生成的 CSS color-mix() 取值，只交给浏览器解析，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.dsbot.js",
+      "literal": "DeepSeek",
+      "rule": "js.ui",
+      "reason": "DS Bot 内置主题自带的主题名，选「DSH 默认」时原样回填给它，不是本插件的文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.dsbot.js",
+      "literal": "#141414",
+      "rule": "js.ui",
+      "reason": "DS Bot 内置主题的文字色取值：主题模型里 text 是色槽名，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.dsbot.js",
+      "literal": "#f2f2f2",
+      "rule": "js.ui",
+      "reason": "DS Bot 内置主题的文字色取值：主题模型里 text 是色槽名，不是界面文案"
     }
   ]
 }
