@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 /**
  * git-poller.ts — Asynchronous single-command git porcelain-v2 status poller.

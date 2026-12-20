@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """update --tech/--category/--owner 同步 fingerprint 标签行与索引的回归测试。
 
 背景：cmd_add 写卡片时会生成 :cat:type:owner:tech:entry:: 标签行，索引的 tags

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """add 写入即格式化：新卡落地即通过 lint 的 format 检查（无需事后跑 lint --fix）。"""
 
 from __future__ import annotations

@@ -29,6 +29,7 @@ install -m 0644 "$ROOT/assets/dsh-glance.png" "$DEST/usr/share/icons/hicolor/512
 
 cp -R "$ROOT/dsh-glance-plugin/lib" "$DEST/usr/share/dsh-glance/plugin/"
 install -m 0644 "$ROOT/dsh-glance-plugin/package.json" "$DEST/usr/share/dsh-glance/plugin/package.json"
+install -m 0644 "$ROOT/dsh-glance-plugin/LICENSE" "$DEST/usr/share/dsh-glance/plugin/LICENSE"
 install -m 0644 "$ROOT/dsh-glance-plugin/cordis.patch.yml" "$DEST/usr/share/dsh-glance/plugin/cordis.patch.yml"
 
 install -m 0644 "$ROOT/README.md" "$DEST/usr/share/doc/dsh-glance/README.md"

@@ -45,6 +45,6 @@ Measured on debug builds under software Vulkan rendering (`lavapipe`); hardware-
 
 ## License & Attribution
 
-`dsh-glance` source code is licensed under [MIT](../LICENSE).
+`dsh-glance` source code is licensed under [MITNC-1.0](../LICENSE).
 
 Pet artwork and animations are sourced from [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14 (code licensed under MIT; **assets treated as CC BY-NC-SA 4.0** — attribution, non-commercial, share-alike). `dsh-glance` neither bundles nor distributes any `dsh-pet` assets; they are loaded exclusively at runtime from your local installation or user-initiated downloads. Attribution is also displayed in the pet's **About** dialog and DSH Settings.

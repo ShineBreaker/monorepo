@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // agenote-hooks Stop hook — 会话安静且任务真的做完时，提醒 agent 留痕
 // （claude / codex 共用；zcode 无此事件，hooks.json 不登记）

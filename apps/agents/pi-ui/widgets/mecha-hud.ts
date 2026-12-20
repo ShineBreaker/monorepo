@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 /**
  * mecha-hud.ts — Below-editor EVA telemetry HUD + two-tone multi-frame ASCII visor.

@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;;; monorepo 各包模块共用的定位工具。
 
@@ -11,9 +11,15 @@
   #:use-module (ice-9 string-fun)
   #:use-module (ice-9 textual-ports)
   #:use-module (ice-9 vlist)
+  #:use-module (guix licenses)
   #:use-module (srfi srfi-1)
   #:export (project-directory file-string first-line first-match
-            tracked-file-predicate))
+            tracked-file-predicate mitnc-1.0))
+
+(define mitnc-1.0
+  (license "MITNC-1.0"
+           "https://github.com/the-shop/mitnc/blob/main/LICENSE"
+           "MIT + NO CLAUDE License (LicenseRef-MITNC-1.0), source-available and not OSI open source"))
 
 ;; 仓库根 = 本文件所在目录向上三层（modules/monorepo/utils.scm）。
 ;; 这里不能用 current-source-directory：经 guix 的 -L 加载模块时它展开为 #f，

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.context — `agenote context` 注入简报（C 线 C1，只读、免锁、零写盘）。
 
 设计规格：AGENOTE_INJECTION_DESIGN.md §3 C1（宿主插件/hook 实时调用本命令，

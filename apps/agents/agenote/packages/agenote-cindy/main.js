@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 /**
  * agenote 的 Cindy 适配插件（ghost 电子脑）。

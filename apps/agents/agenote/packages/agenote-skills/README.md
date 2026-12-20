@@ -35,4 +35,4 @@ Full responsibility table lives in the [usage guide](docs/usage.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MITNC-1.0, see [LICENSE](LICENSE).

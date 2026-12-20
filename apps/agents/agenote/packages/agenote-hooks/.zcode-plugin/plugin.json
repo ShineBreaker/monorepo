@@ -6,6 +6,7 @@
     "zh-CN": "agenote 的 ZCode 集成：会话启动注入记事本规则、检测任务完成信号触发经验评估，以及斜杠命令快捷入口。"
   },
   "version": "0.1.0",
+  "license": "LicenseRef-MITNC-1.0",
   "author": {
     "name": "BrokenShine",
     "url": "https://github.com/ShineBreaker"

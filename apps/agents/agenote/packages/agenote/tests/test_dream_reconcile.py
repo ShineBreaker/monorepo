@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S4 dream 持久游标 + S5 reconcile 水位/orphan 回归测试。"""
 
 from __future__ import annotations

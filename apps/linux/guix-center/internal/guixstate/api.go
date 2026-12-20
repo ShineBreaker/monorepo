@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // Package guixstate reads the machine as it is: the generations, the
 // channels, the installed packages of each profile, the Shepherd

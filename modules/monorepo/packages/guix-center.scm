@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;;; Guix Center 的开发期包定义（monorepo channel 的模块，源码取当前检出）。
 ;;;
@@ -20,7 +20,6 @@
   #:use-module (guix download)
   #:use-module (guix utils)
   #:use-module (guix build-system go)
-  #:use-module ((guix licenses) #:prefix license:)
   #:use-module (gnu packages bash)
   #:use-module (gnu packages compression)
   #:use-module (gnu packages gl)
@@ -258,4 +257,4 @@ and channels from an online catalog, applies the configuration to the Home
 and the system, compares any two generations and rolls back.  Privileged
 operations run through a helper that only accepts whitelisted commands and is
 authorized by polkit, or by a password dialog when polkit is unavailable.")
-    (license license:expat)))
+    (license mitnc-1.0)))

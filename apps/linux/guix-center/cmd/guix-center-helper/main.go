@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // guix-center-helper is the privileged helper of Guix Center. pkexec or
 // sudo runs it as root with one argument, the path of a JSON request

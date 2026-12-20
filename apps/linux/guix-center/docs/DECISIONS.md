@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: LicenseRef-MITNC-1.0 -->
 
 # 决策记录（ADR）
 
@@ -21,7 +21,7 @@
 | A-10 | 添加服务时自动在该集合所在文件头部补 `use-modules`（去重）；包不需要导入 | 模块文件头部的 `use-modules` 就是该文件的聚类声明 |
 | A-11 | 在线目录用 `toys.whereis.social`，只读，24 小时磁盘缓存 | 三类接口在线且字段齐全；Go 侧请求无 CORS 问题 |
 | A-12 | 不提供命令式 `guix install`，一切经配置再部署 | 保持一个真相 |
-| A-13 | 许可 MIT；安装方式为 Guix 包进 `jeans` 频道并加入系统包清单 | polkit 策略需要包在系统 profile 里 |
+| A-13 | 许可 MITNC-1.0；安装方式为 Guix 包进 `jeans` 频道并加入系统包清单 | polkit 策略需要包在系统 profile 里 |
 | A-14 | 语言以简体中文为主、英文为辅 | 用户裁决 |
 | A-15 | 结构化编辑 fail-closed，最小字节替换，原子写，写前 sha256 复核 | 配置文件是用户的真相，不能被工具弄坏 |
 | A-16 | 对某个现有配置仓库的拆分是独立工作流，验收为新旧布局 derivation 哈希一致 | 软件不依赖某个仓库的拆分进度 |

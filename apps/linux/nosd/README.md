@@ -222,6 +222,8 @@ shell 的常用开发命令封装在 `packages/nosdshell/justfile`：
 （[`packages/nosdshell/LICENSE`](packages/nosdshell/LICENSE)），
 继承自上游 Noctalia 的代码保留 MIT
 （[`packages/nosdshell/LICENSE-MIT`](packages/nosdshell/LICENSE-MIT)），
+`packages/nosdshell/tools/nosd-blur` 辅助工具采用 MITNC-1.0
+（[`packages/nosdshell/tools/nosd-blur/LICENSE`](packages/nosdshell/tools/nosd-blur/LICENSE)），
 fcitx5 主题为 CC BY-SA 4.0。许可证文本见
 [`LICENSES/`](LICENSES/)；文件级标注见 [`.reuse/dep5`](.reuse/dep5)。
 

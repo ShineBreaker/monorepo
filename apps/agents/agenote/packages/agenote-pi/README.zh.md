@@ -56,4 +56,4 @@ agenote-pi 位于 [agenote monorepo](https://github.com/ShineBreaker/monorepo/tr
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。
+MITNC-1.0，见 [LICENSE](LICENSE)。

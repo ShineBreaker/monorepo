@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """回归：`memory --stale` 不得把 deprecated 节里的条目报成陈旧。
 
 2026-09-14：归档 3 个休眠项目记忆后，--stale 仍把它们列出来（按 UPDATED 日期

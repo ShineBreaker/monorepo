@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """回归：`list --unused-days` 只收 status=done 的卡片。
 
 2026-09-14：96 张老卡复核后转 stable，但降级候选清单照旧把它们全列出来

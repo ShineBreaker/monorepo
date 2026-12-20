@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """memscan（跨 agent 记忆库只读扫描）测试：布局解析、§ 分隔、env 优先级、缺失容错。"""
 
 from __future__ import annotations

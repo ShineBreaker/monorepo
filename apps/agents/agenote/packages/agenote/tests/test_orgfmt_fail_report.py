@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """orgfmt 失败场景不得吞掉已完成文件的报告（P2：SystemExit 移到打印之后）。"""
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // ════════════════════════════════════════════════════════════════
 // 配色 — 主题感知的固定色板（图表底层用确定色，便于在亮/暗主题下保持语义）

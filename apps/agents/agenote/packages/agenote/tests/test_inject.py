@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """`agenote inject`：状态化注入决策（指纹缓存 / 三件套 / 会话重置）。
 
 迁移前这些断言散在 `injectors/selftest.sh` 的四个宿主 section 里，各测一遍

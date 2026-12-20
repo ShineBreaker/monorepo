@@ -17,7 +17,7 @@ Always one click away on your desktop. Zero browser bloat when idle.
 ![Wayland Layer-Shell](https://img.shields.io/badge/Wayland-Layer--Shell-blue?style=flat-square)
 ![Built with Guix](https://img.shields.io/badge/Built%20with-GNU%20Guix-yellow?style=flat-square)
 ![Bilingual UI](https://img.shields.io/badge/UI-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-teal?style=flat-square)
-![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
+![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square)
 
 </div>
 
@@ -151,5 +151,5 @@ Technical details, configuration keys, and developer workflows live in focused g
 
 ## License & Attribution
 
-- **Code**: Licensed under the [MIT License](LICENSE).
+- **Code**: Licensed under the [MITNC-1.0](LICENSE) license.
 - **Desktop Pet Artwork**: Runtime-compatible with [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14 (code licensed under MIT; assets treated as **CC BY-NC-SA 4.0** — attribution, non-commercial, share-alike). `dsh-glance` does **not** bundle or distribute any pet assets; it only reads assets already present on your machine or downloaded on demand to your local data directory.

@@ -3,7 +3,7 @@ name = "nosd-blur"
 version = "0.1.0"
 edition = "2021"
 description = "Pre-blur wallpapers for nosDshell (cover-resize + gaussian approximation)"
-license = "MIT"
+license-file = "LICENSE"
 
 [dependencies]
 image = { version = "=0.25.8", default-features = false, features = ["png", "jpeg", "webp"] }

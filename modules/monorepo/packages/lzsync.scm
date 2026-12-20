@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;; LZSync 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
 ;; `guix build -L modules lzsync`（justfile 的 package 已封装）。
@@ -20,7 +20,6 @@
   #:use-module (guix packages)
   #:use-module (guix gexp)
   #:use-module (monorepo utils)
-  #:use-module (guix licenses)
   #:use-module (guix build-system trivial)
   #:use-module (gnu packages bash)
   #:use-module (gnu packages gl)
@@ -60,7 +59,7 @@ fork（官方 lazer、DeltaLazer、Ez2Lazer、g0v0）执行收集（fork→hub�
 投放（hub→fork）双向同步：曲库、收藏夹、皮肤、成绩，实体文件入自有
 内容寻址仓、游戏侧以链接方式持有。")
   (home-page #f)
-  (license expat)
+  (license mitnc-1.0)
   (inputs (list bash-minimal
                 glib
                 gtk

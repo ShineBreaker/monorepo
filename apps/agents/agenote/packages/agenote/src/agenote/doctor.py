@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.doctor — 环境自诊断（移植 claude-obsidian 的能力检测惯例）。
 
 每个检测项三态 ok / warn / missing，缺失时列出受影响的命令与降级行为；

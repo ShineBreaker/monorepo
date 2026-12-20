@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // format.go: a comment-preserving Scheme formatter ported from Guix's
 // (guix read-print), the formatter behind 'guix style'. The method is

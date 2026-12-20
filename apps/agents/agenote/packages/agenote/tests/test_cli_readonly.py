@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """CLI 只读调用判定：共享锁与豁免骨架自愈的依据。
 
 只读命令在只读文件系统（沙箱 / 只读挂载）上必须可用：锁走运行时目录的共享

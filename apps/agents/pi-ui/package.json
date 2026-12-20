@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "description": "EVA-inspired tactical cockpit TUI extension for pi — high-speed, low-latency HUD with emotional pilot telemetry",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "keywords": [
     "pi-package"

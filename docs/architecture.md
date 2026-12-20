@@ -52,3 +52,5 @@ Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 int
 ## 命名与新增项目
 
 常规 CI 与 Release 各只有一个触发 workflow；新增应用若使用已有 `ci_profile`，只需登记项目矩阵并提供标准 Justfile，不新增 CI workflow。Release 新项目需在矩阵登记 tag/profile 并在总 Release workflow 增加项目构建适配，不创建项目级 Release workflow。新技术栈只在各总 workflow 增加一次 profile 适配。新增共享层内容必须说明调用方、依赖方向和迁移后的旧入口。
+
+新项目默认许可证为 MITNC-1.0（MIT + NO CLAUDE License，SPDX `LicenseRef-MITNC-1.0`）。项目根 `LICENSE` 从 `tooling/templates/LICENSE-MITNC-1.0` 复制并替换 `Copyright (c) 2026 <COPYRIGHT HOLDER>` 版权行；包元数据按 `package.json` 的 `SEE LICENSE IN LICENSE`、`Cargo.toml` 的 `license-file = "LICENSE"`、`pyproject.toml` 的 `license = "LicenseRef-MITNC-1.0"` 与 `license-files = ["LICENSE"]` 填写。`just check` 会拒绝项目根仍使用 MIT License 的项目；混合许可项目需在子组件目录保留自己的许可证文件并在项目文档说明。

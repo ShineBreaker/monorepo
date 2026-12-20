@@ -126,7 +126,7 @@
      "nosd-blur produces a cover-resized, blurred variant of a wallpaper at
 exact screen size, so nosDshell surfaces (lock screen, launcher, session
 menu) can skip a live blur pass and just draw the cached image.")
-    (license license:expat)))
+    (license mitnc-1.0)))
 
 (define-public nosd-helpers
   (package

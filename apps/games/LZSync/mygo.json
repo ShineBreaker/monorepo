@@ -3,6 +3,7 @@
   "identifier": "io.github.shinebreaker.lzsync",
   "version": "1.7.2",
   "copyright": "Copyright © 2026 ShineBreaker",
+  "license": "LicenseRef-MITNC-1.0",
   "icon": "resources/icon.png",
   "out": "build",
   "linux": {

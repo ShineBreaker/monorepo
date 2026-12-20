@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """completions 枚举派生测试：数据型枚举必须跟随真相源，不得手抄漂移。
 
 覆盖：extract/memscan source 注册表、seed types / owner / entry / memory

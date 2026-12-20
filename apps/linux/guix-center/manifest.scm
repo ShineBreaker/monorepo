@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;;; 开发环境：direnv 的 `use guix` 读取本文件（`guix shell manifest.scm --search-paths`）。
 ;;; MyGo 1.0 原生 UI 在运行期 dlopen GTK 4 与 pango/cairo 文本栈，gtk（GTK 4）

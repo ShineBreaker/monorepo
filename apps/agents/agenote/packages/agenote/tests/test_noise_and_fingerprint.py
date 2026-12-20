@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """回归测试：extract 噪声过滤、fingerprint 口径单一真相源、search 多关键词参数。
 
 三处都源于 2026-09-14 的 14 天跨平台回顾：

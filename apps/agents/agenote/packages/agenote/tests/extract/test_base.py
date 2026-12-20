@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """framework 核心单测：pair_turns / iter_turns_sqlite / run_sqlite_extractor。"""
 
 from __future__ import annotations

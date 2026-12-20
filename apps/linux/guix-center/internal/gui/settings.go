@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 package gui
 
@@ -170,7 +170,7 @@ func (s *Shell) pageSettings() {
 					})
 				}
 				prefRow(true, locales.ColLicense(), "", func() {
-					ui.Text("MIT").Style(textStyleBody(), style.TextColor(textSecondary))
+					ui.Text("MITNC-1.0").Style(textStyleBody(), style.TextColor(textSecondary))
 				})
 			})
 			ui.Column().Style(style.Height(pagePadding))

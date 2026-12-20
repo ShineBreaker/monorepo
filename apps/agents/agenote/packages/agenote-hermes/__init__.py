@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Hermes plugin for agenote — 知识库集成 + 记忆注入（设计 C4 W2 成品级）。
 
 本插件是 agenote 生态为 hermes 的唯一接入点，承担两块职责：

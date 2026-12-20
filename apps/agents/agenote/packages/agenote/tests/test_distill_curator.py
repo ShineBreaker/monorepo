@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S9 补测：distill 聚类判定 / dream 评分·分词·窗口 / curator 去重阈值（纯函数面）。"""
 
 from __future__ import annotations

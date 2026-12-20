@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.orgserde — Org-mode 序列化/反序列化。
 
 从 core.py 拆出（ADR-0003）：Org 属性解析（读）与 facts→Org 文档渲染（写）

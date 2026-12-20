@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S10 展示层契约守护：list --json 字段只增；默认输出无 freshness 标记."""
 
 from __future__ import annotations

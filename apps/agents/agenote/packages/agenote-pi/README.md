@@ -56,4 +56,4 @@ For development, clone the monorepo — omp loads the TypeScript source at `pack
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MITNC-1.0, see [LICENSE](LICENSE).

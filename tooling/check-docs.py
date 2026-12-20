@@ -161,6 +161,28 @@ def check_links() -> list[str]:
     return errors
 
 
+def check_project_licenses() -> list[str]:
+    """项目根许可证不得仍为 MIT；MITNC-1.0 是模板默认值。"""
+    errors: list[str] = []
+    template = ROOT / "tooling/templates/LICENSE-MITNC-1.0"
+    if not template.is_file():
+        return ["缺少默认许可证模板：tooling/templates/LICENSE-MITNC-1.0"]
+    template_text = template.read_text(encoding="utf-8")
+    for marker in ("MIT + NO CLAUDE License (MITNC-1.0)", "SPDX-License-Identifier: LicenseRef-MITNC-1.0"):
+        if marker not in template_text:
+            errors.append(f"默认许可证模板缺少标识：{marker}")
+
+    root_names = ("LICENSE", "LICENCE", "LICENSE.md", "LICENSE.txt")
+    for path in matrix_paths():
+        for license_file in (path / name for name in root_names if (path / name).is_file()):
+            content = license_file.read_text(encoding="utf-8")
+            if "MIT + NO CLAUDE License (MITNC-1.0)" in content:
+                if "SPDX-License-Identifier: LicenseRef-MITNC-1.0" not in content:
+                    errors.append(f"项目许可证缺少 SPDX 标识：{license_file.relative_to(ROOT)}")
+            elif "MIT License" in content and "Permission is hereby granted" in content:
+                errors.append(f"项目许可证仍为 MIT：{license_file.relative_to(ROOT)}")
+    return errors
+
 def main() -> int:
     errors: list[str] = []
     if not MATRIX.exists():
@@ -191,6 +213,7 @@ def main() -> int:
             if not path.is_file()
         )
         errors.extend(check_project_taskfiles())
+    errors.extend(check_project_licenses())
     errors.extend(check_links())
     if errors:
         print("文档/矩阵校验失败：", file=sys.stderr)

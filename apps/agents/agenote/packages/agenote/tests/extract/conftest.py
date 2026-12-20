@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Fixture factory — 构建符合 opencode/zcode schema 的小型 SQLite DB。
 
 Schema（与真实 ~/.local/share/opencode/opencode-stable.db 一致）：

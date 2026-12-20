@@ -83,7 +83,7 @@ cat /proc/<pid>/cmdline | tr '\0' ' '
 ```
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 pinentry-program $$bin/pinentry-qt$$
 default-cache-ttl 600

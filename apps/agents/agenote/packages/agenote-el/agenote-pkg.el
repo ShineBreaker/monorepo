@@ -2,7 +2,7 @@
 ;;; no-byte-compile: t
 
 ;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
-;; SPDX-License-Identifier: MIT
+;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;; Version: 0.1.2
 ;; Package-Version: 0.1.2

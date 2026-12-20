@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """zcode conversation extractor (SQLite, ~/.zcode/cli/db/db.sqlite).
 
 Schema (verified ~/.zcode/cli/db/db.sqlite):

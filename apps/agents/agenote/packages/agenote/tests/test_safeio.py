@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """写入安全层测试：原子写（KB containment）、KB 进程锁、add 同秒 ID 防碰撞。"""
 
 from __future__ import annotations

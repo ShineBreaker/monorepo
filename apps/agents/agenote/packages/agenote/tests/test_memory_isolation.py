@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """记忆隔离与写入侧门禁回归（对照 agent 记忆系统技术报告）：
 
 - 写入侧 secret 门禁：add / memory --add / update --append / inbox-archive

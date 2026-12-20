@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """U2：[[路径]] 链接完整性只读检查（纯函数面 + review 展示节）。"""
 
 from __future__ import annotations

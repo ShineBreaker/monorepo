@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """BM25 排序测试：中英混合分词、稀有词区分度、tf 饱和、边界行为。"""
 
 from __future__ import annotations

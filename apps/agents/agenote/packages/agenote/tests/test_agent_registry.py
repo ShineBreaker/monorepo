@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """known_agent 动态收录测试：种子集 ∪ index 出现过的 source_agent。
 
 与 type 门禁（test_type_gate）对称：新 agent 首张卡只警告，写入后

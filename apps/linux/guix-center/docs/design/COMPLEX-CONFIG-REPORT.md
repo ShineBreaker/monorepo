@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: LicenseRef-MITNC-1.0 -->
 
 # 复杂 Guix 配置兼容评估与能力边界
 

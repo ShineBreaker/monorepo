@@ -24,6 +24,7 @@
 - 仓库使用 SHA-256 Git 对象格式。脚本不得按 40 位提交哈希解析。
 - 根 .gitattributes 是唯一 LFS 规则来源。构建输入保持普通 Git 文件。
 - 共享层只能被应用依赖，禁止反向依赖和循环依赖。跨应用事实只维护一份。
+- 新项目默认许可证为 MITNC-1.0（MIT + NO CLAUDE License，SPDX `LicenseRef-MITNC-1.0`）。项目根 `LICENSE` 以 `tooling/templates/LICENSE-MITNC-1.0` 为模板创建并替换版权行；包元数据按 `package.json` 的 `SEE LICENSE IN LICENSE`、`Cargo.toml` 的 `license-file = "LICENSE"`、`pyproject.toml` 的 `license = "LicenseRef-MITNC-1.0"` 与 `license-files = ["LICENSE"]` 填写。带子组件的混合许可项目保留上游 MIT/GPL/CC 声明。禁止把新项目许可回退到 MIT。
 - 修改前检查 git status --short。只提交本次任务文件，完成一块可独立验证的工作后做本地原子提交。
 - 代码与文档冲突时以代码实际行为为准，并在交付报告中列出不一致。
 - 请务必先将更改用分支合并回到main，并清理掉之后再发版

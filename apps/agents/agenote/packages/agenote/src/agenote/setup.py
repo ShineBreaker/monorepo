@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.setup — 为本机的 agent 宿主安装 / 更新 agenote 插件与 skill。
 
 设计原则（2026-12-03 调研，见 docs/SETUP_AND_PLUGIN_CHANNELS.md）：

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """自由文本渲染契约：elisp / 插件按**原样文字**渲染，不解析。
 
 `test_el_contract.py` 守的是 JSON 形状（list --json 的字段集）。本文件守的是

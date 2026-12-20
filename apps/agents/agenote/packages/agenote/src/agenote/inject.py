@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.inject — 状态化注入决策（追加型注入器的单一实现）。
 
 背景：指纹缓存、recall 门槛、单会话累计预算与状态文件这四件事，原先在

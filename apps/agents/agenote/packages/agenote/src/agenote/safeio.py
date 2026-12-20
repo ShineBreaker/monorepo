@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.safeio — 写入安全层：原子写 + KB 进程锁。
 
 移植自 claude-obsidian 的「崩溃后可确定性恢复」哲学（裁剪版）：

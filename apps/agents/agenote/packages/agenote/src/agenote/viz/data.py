@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """kb_viz_data — 知识库可视化的 Python 端数据预处理
 
 把 index.json 转换为前端可直接消费的 dict。

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """config 层测试：三层优先级（env > file > default）、嵌套节、模板 roundtrip。"""
 
 from __future__ import annotations

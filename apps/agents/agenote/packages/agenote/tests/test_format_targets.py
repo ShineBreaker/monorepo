@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """format 目标解析：卡片 ID / 文件名片段 / KB 根相对路径都要能定位到卡片。
 
 背景：agent 按 get/touch/update 的习惯直接传卡片 ID 给 format，

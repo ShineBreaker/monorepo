@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """codex conversation extractor (JSONL, history.jsonl + sessions/YYYY/MM/).
 
 XDG path (from source/config.org:1837):

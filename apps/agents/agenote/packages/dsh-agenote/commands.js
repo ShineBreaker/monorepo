@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 //
 // dsh-agenote — commands 半边：斜杠命令快捷入口。
 //

@@ -81,4 +81,4 @@ claude plugin validate packages/agenote-hooks --strict
 
 ## 许可
 
-MIT。
+MITNC-1.0，见 [LICENSE](LICENSE)。

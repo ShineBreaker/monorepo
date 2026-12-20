@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """回归：find_gaps 纯AI类别判定须认 owner=collab（VALID_OWNERS 合法值）。
 
 2026-09：health.py 用 "collaborative" 判定，但 core.VALID_OWNERS 合法值是

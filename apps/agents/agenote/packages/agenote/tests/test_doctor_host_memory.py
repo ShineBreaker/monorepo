@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """C3 doctor 宿主自带记忆检测：六项 × 开/关/缺失/未安装 四态；只读契约。"""
 
 from __future__ import annotations

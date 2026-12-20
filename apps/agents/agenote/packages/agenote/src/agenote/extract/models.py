@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.extract.models — 抽取层共享数据模型。
 
 零依赖（仅 stdlib dataclasses），供 framework/adapter/reconcile 三方共享，

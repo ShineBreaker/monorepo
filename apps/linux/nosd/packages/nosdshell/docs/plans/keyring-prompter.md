@@ -98,7 +98,7 @@ flowchart LR
   "version": "1.0.0",
   "minNoctaliaVersion": "3.6.0",
   "author": "nosDshell",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "description": "Password dialog for the oo7 Secret Service keyring",
   "tags": ["System"],
   "entryPoints": { "main": "Main.qml", "settings": "Settings.qml" },

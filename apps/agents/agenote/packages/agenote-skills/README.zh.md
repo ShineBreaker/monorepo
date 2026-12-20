@@ -35,4 +35,4 @@ agenote-skills 把这套协议从宿主配置里抽出来，放进 agenote monor
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。
+MITNC-1.0，见 [LICENSE](LICENSE)。

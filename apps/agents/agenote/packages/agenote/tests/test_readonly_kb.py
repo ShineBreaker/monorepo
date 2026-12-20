@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """端到端：只读 KB（沙箱 / 只读挂载）上只读命令必须可用。
 
 这是本次缺陷的真实路径：CLI dispatch → 跳过 ensure_dirs（只读调用）→ 共享锁 /

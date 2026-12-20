@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.search — 全文检索（单域 + 跨域加权）。
 
 从 cards.py 拆出（ADR-0002）：检索算法（关键词解析/打分/片段/snippet）

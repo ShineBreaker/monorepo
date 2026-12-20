@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.index — JSON 卡片索引管理。
 
 从 core.py 拆出（ADR-0003）：索引读写（_load/_save）、全量重建（_rebuild）、

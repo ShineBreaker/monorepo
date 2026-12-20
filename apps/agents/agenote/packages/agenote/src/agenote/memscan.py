@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.memscan — 跨 agent 记忆库只读扫描（scan-memories 子命令）。
 
 与 extract/ 的分工：extract 读各 agent 的会话对话（reconcile/dream 管道），

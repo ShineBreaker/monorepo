@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 """kb_core — 知识库核心模块：常量、工具函数、索引管理、Org 解析、搜索辅助"""
 

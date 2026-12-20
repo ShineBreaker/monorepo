@@ -44,4 +44,4 @@ Needs Emacs 29.1 or later, with no third-party elisp dependencies. For installat
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MITNC-1.0, see [LICENSE](LICENSE).

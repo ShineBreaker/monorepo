@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #
 # agenote — 跨 Agent 经验平台 CLI（agenote 体系的主入口）
 # 人机协作经验卡片的增删查改，供人类在终端与 cron 直接调用。

@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: LicenseRef-MITNC-1.0 -->
 
 # 新手路径：从安装器的一个文件，或现有 Home，开始管理配置
 

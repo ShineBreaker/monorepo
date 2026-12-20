@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """错误边界回归：kb_lock 超时的可操作提示必须穿透 CLI 边界，其余异常维持脱敏。
 
 背景：safe_error_message 对非 PublicError 只回「操作失败（类型名）」，而 kb_lock

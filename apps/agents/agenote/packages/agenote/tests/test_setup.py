@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote setup：探测、版本解析、安装器分派的离线测试（不起网络、不起宿主）。"""
 
 from __future__ import annotations

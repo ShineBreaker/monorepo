@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """N5 事件驱动重验 + S7 --list 时效：machine 批量、手填过期、validate 刷时间、--stale 不变。"""
 
 from __future__ import annotations

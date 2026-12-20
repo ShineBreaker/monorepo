@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """U1 MEMORY 入口预算：配置键、doctor 只读检查、session 截断告警。"""
 
 from __future__ import annotations

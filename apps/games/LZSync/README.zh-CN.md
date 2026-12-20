@@ -10,7 +10,7 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/ShineBreaker/monorepo/release.yml?label=Build)](https://github.com/ShineBreaker/monorepo/actions/workflows/release.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2E3540)](https://github.com/ShineBreaker/monorepo/releases)
 [![Go](https://img.shields.io/github/go-mod/go-version/ShineBreaker/LZSync?color=00ADD8)](./go.mod)
-[![License: MIT](https://img.shields.io/badge/License-MIT-3DDC97.svg)](./LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/lzsync)
 
 [English](./README.md) | **简体中文**
@@ -89,4 +89,4 @@ LZSync 支持四个 osu!lazer fork——官方 **osu!lazer**、**DeltaLazer**、
 
 ## 许可证
 
-[MIT](./LICENSE)
+[MITNC-1.0](./LICENSE)

@@ -44,4 +44,4 @@ agenote-el 把终端命令变成 Emacs 交互命令。卡片就是普通的 org 
 
 ## 许可证
 
-MIT，见 [LICENSE](LICENSE)。
+MITNC-1.0，见 [LICENSE](LICENSE)。

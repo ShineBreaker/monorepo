@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """lint --check 退出码二值化：1=有问题 / 0=干净。
 
 旧版退「问题数」（封顶 127），127 与 shell 的 command-not-found 撞码，工具侧

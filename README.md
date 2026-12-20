@@ -1,6 +1,6 @@
 # monorepo
 
-独立项目按领域放在 apps/，各自保留版本、发布流程、许可证和局部开发约定。根级任务、项目矩阵与 Agent 文档提供统一导航。
+独立项目按领域放在 apps/，各自保留版本、发布流程、许可证和局部开发约定。根级任务、项目矩阵与 Agent 文档提供统一导航。monorepo 新项目默认采用 MITNC-1.0（MIT + NO CLAUDE License）；模板在 `tooling/templates/LICENSE-MITNC-1.0`，`just check` 会校验项目级的 MITNC-1.0 许可证。
 
 ## 目录
 

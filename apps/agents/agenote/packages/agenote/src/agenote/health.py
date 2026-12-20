@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.health — 知识库健康度分析的统一真相源。
 
 合并自原三套实现（cards.cmd_health / agenote_mcp.agenote_health / 策展脚本

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """lint --json 结构化输出测试：分类键、summary 一致性、人类可读输出不变。"""
 
 from __future__ import annotations

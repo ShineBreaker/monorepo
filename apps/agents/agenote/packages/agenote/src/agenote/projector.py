@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.projector — N3 export 投影器：SSOT→宿主聚合投影（单向派生物）。
 
 zcode/claude 聚合 Markdown + codex/pi 建议清单 + hermes 待录入清单（§切分，

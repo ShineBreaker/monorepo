@@ -130,4 +130,4 @@ dsh --profile <profile> --no-open --port 3099       # 新进程冷启动，确�
 
 ## 许可
 
-MIT。见 `LICENSE`。
+MITNC-1.0，见 [LICENSE](LICENSE)。

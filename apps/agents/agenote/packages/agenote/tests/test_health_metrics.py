@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S9 补测：health 三组指标（孤立/过时/类型偏斜）+ 去重与空白判定。"""
 
 from __future__ import annotations

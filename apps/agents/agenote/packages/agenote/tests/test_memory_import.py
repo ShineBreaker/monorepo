@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """N2 `memory import` 摄取管道测试：幂等、回声、secret、疑似重复、冲突、dry-run。"""
 
 from __future__ import annotations

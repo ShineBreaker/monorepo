@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // Package icons 按 freedesktop 图标主题规范解析应用图标：从 desktop
 // 文件找 Icon 名，再在图标主题里找最接近 48px 的 PNG 或 SVG。找不到

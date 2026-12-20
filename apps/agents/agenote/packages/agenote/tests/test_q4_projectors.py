@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """Q4 三目标投影：reasonix 直写 + pi/hermes 建议清单 + 回声排除。"""
 
 from __future__ import annotations

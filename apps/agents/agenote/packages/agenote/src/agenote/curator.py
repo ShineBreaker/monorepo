@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.curator — 知识策展原子工具（归档/恢复/去重/审查）。
 
 从 cards.py 拆出（ADR-0002）：归档状态机、标题相似度去重、单卡审查集中于此。

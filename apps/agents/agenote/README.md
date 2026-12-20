@@ -3,7 +3,7 @@
 > One memory, all agents sharing it. / 一个知识库，所有 agent 共享。
 
 [![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 你在 Claude Code 踩过的坑，到 Codex 还得再踩一次——每个宿主都把记忆锁进只有自己能读的私有格式：Markdown 碎片、SQLite、JSONL。换个宿主就失忆，你辛苦喂出来的经验永远带不走。
 
@@ -69,4 +69,4 @@ monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 00
 
 ## License
 
-[MIT](LICENSE)
+[MITNC-1.0](LICENSE)

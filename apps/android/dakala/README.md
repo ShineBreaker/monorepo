@@ -223,4 +223,4 @@ app/src/main/java/com/dakala/app/
 
 ## 📄 许可证
 
-MIT License
+MITNC-1.0（MIT + NO CLAUDE License）

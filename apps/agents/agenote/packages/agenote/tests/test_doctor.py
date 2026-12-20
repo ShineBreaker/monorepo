@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """doctor 自诊断测试：检测项结构、三态语义、verification_reason 惯例。"""
 
 from __future__ import annotations

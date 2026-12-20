@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """C7 一次性迁移（memory --migrate）：存量 ORIGIN_ID 重算为相对源根派生。"""
 
 from __future__ import annotations

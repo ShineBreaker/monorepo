@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """omp conversation extractor (JSONL event stream, parentId reconstruction).
 
 omp 是 pi-coding-agent 的下游 fork,会话存储在 $PI_CODING_AGENT_SESSION_DIR

@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 ;;; dsh-glance 的开发期包定义（monorepo channel 的模块，源码取当前检出）：
 ;;; Rust 二进制、桌面入口与 DSH 设置插件。
@@ -20,7 +20,6 @@
   #:use-module (guix modules)
   #:use-module (guix build-system cargo)
   #:use-module (guix import crate)
-  #:use-module ((guix licenses) #:prefix license:)
   #:use-module (gnu packages bash)
   #:use-module (gnu packages base)
   #:use-module (gnu packages freedesktop)
@@ -144,4 +143,4 @@
  (synopsis "Native GTK4 companion and on-demand WebKit shell for DeepSeek Harness")
  (description "dsh-glance provides a lightweight native GTK4 floating widget and an on-demand WebKitGTK main window for a local DeepSeek Harness web service.")
  (home-page #f)
- (license license:expat)))
+ (license mitnc-1.0)))

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """HTML 模板 — 从 skeleton.html 加载 + string.Template 占位替换。
 
 骨架源文件是 `skeleton.html`（与本文件同目录），包含 ${css} / ${js_core} 等

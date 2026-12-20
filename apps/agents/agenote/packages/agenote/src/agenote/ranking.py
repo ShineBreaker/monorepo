@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.ranking — BM25 检索排序（Okapi）+ 中英混合分词。
 
 移植自 claude-obsidian wiki-retrieve 的纯 stdlib BM25（裁剪版）：

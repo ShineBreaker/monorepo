@@ -1,6 +1,6 @@
 ;;; SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 ;;;
-;;; SPDX-License-Identifier: MIT
+;;; SPDX-License-Identifier: LicenseRef-MITNC-1.0
 ;;;
 ;;; Build-tree event runner for guix-center. Run inside `guix repl`:
 ;;; reads GC_TREE_DRVS / GC_TREE_* options from the environment, builds

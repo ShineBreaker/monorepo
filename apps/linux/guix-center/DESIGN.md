@@ -5,7 +5,7 @@ description: Guix System 桌面控制中心的设计系统。信息结构学 Win
 ---
 
 <!-- SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com> -->
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: LicenseRef-MITNC-1.0 -->
 
 # Guix Center 设计系统
 

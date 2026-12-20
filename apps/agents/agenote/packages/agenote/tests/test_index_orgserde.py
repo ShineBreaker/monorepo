@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """候选 3 拆分回归：core/index/orgserde 三模块落位与序列化行为。"""
 
 from __future__ import annotations

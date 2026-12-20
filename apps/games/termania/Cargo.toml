@@ -3,7 +3,7 @@ name = "term-mania"
 version = "0.1.0"
 edition = "2021"
 description = "Terminal osu!mania fixed-lane chart player (Linux-first)"
-license = "MIT"
+license-file = "LICENSE"
 
 [[bin]]
 name = "term-mania"

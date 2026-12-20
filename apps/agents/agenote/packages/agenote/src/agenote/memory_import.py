@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """agenote.memory_import — N2 `memory import` 摄取管道（聚合方向）。
 
 七步：read（复用 memscan，已走 S8 safe_read）→ gate（secret 高置信前缀

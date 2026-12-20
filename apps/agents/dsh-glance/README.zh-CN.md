@@ -17,7 +17,7 @@
 ![Wayland Layer-Shell](https://img.shields.io/badge/Wayland-Layer--Shell-blue?style=flat-square)
 ![Built with Guix](https://img.shields.io/badge/Built%20with-GNU%20Guix-yellow?style=flat-square)
 ![双语界面](https://img.shields.io/badge/%E7%95%8C%E9%9D%A2-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-teal?style=flat-square)
-![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
+![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square)
 
 </div>
 
@@ -151,5 +151,5 @@ dsh-glance --quit               # 优雅退出常驻进程
 
 ## 许可证与署名
 
-- **程序代码**：采用 [MIT](LICENSE) 许可。
+- **程序代码**：采用 [MITNC-1.0](LICENSE) 许可。
 - **桌宠素材署名**：桌宠形象与动画素材来自 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet) v0.4.14（代码采用 MIT 许可，素材按 **CC BY-NC-SA 4.0** 授权）。本仓库与安装包**不包含、不分发**任何桌宠素材，仅在运行时读取本机已安装的素材或用户在设置中主动下载到本地的数据目录。

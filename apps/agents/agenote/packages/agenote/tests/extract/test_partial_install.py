@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """部分安装机器上的 extract / reconcile 可用性回归。
 
 「源未安装 / 数据不存在」是 agenote 作为发布工具面对的正常状态：

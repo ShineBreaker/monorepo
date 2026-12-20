@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """`agenote context` 注入简报（C1）：三态×两格式、预算裁剪、marker、recall 门槛、项目三步匹配。
 
 recall_min_score 标定方法（SCHEMA 默认值 8.0 的由来，2026-09-25）：

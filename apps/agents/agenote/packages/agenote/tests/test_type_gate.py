@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """type 门禁与重分类测试：正式 type（种子 ∪ 非归档 ≥阈值）免检，其余需 --force；
 update --type 同步属性/标签/文件名/索引。"""
 

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """omp adapter（JSONL 事件流 + parentId 重建）迁移到 framework 的回归测试。"""
 
 from __future__ import annotations

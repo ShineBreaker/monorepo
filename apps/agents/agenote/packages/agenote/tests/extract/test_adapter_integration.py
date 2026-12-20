@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """薄 adapter + registry 集成测试：验证重构后 opencode/zcode 通过框架产出正确 fact。"""
 
 from __future__ import annotations

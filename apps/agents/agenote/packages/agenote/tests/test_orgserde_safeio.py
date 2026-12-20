@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S6/S7/S8/S10：orgserde 条目层 + safe_read + 时效标记 + list --json additive。"""
 
 from __future__ import annotations

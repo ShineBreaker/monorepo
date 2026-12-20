@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """S2 sweep 双键判龄 + dry-run 只读；S3 touch --session 幂等。"""
 
 from __future__ import annotations

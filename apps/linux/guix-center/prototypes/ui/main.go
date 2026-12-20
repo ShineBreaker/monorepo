@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 //
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
 // 原型 A：验证原生界面的四件事：中文输入法（fcitx5）在输入框可用、CJK 字体回退、
 // 两代 configuration.scm 的并排 diff 可读、自定义 Scheme 高亮的编辑器可用。

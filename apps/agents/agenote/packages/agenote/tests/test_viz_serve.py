@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """viz --serve：浏览器打开失败不得杀死已启动的 HTTP 服务器（P2）。
 
 无头 / SSH 环境下 xdg-open 缺失很常见；服务器必须继续运行且 URL 始终可见。

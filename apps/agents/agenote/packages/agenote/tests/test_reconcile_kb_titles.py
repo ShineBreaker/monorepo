@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """reconcile._kb_titles 的 BOM 容错与 KB 优先跳过路径。
 
 首行 UTF-8 BOM 的卡片曾让 ``^\\* DONE`` 失配（976f794 只修了 orgserde 的

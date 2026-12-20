@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 BrokenShine <xchai404@gmail.com>
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 """kb_viz — 知识库 Web 可视化生成器（CLI 入口）
 
 负责 argparse 注册、--serve 阻塞服务、xdg-open 调度。
