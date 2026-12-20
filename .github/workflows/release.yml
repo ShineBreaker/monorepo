@@ -199,14 +199,15 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#${PROJECT}-v}"
+          changelog="$GITHUB_WORKSPACE/docs/$PROJECT/CHANGELOG.md"
           awk -v v="$version" '
             $0 ~ "^## \\[" v "\\]" { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
-          ' docs/CHANGELOG.md > release-notes.md
+          ' "$changelog" > release-notes.md
           if [ ! -s release-notes.md ]; then
-            echo "Warning: docs/CHANGELOG.md has no section for $version" >&2
-            echo "See docs/CHANGELOG.md" > release-notes.md
+            echo "Warning: $changelog has no section for $version" >&2
+            echo "See docs/$PROJECT/CHANGELOG.md" > release-notes.md
           fi
       - name: Prepare project signing key when configured
         working-directory: apps/android/${{ needs.route.outputs.project }}
@@ -530,7 +531,7 @@ jobs:
         env:
           NOTES: |
             Guix System users should prefer the Guix package, see
-            `apps/linux/guix-center/docs/PACKAGING.md`. Build the current checkout at the repository root:
+            `docs/guix-center/PACKAGING.md`. Build the current checkout at the repository root:
 
                 guix build -L "$PWD/modules" guix-center
 

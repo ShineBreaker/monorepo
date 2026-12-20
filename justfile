@@ -49,6 +49,18 @@ docs-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling -p 'test_*.py'
     python3 tooling/check-docs.py
 
+# 启动文档站开发服务器（:4321），实时读取 docs/。
+docs-dev:
+    @tooling/monorepo-task.sh site just dev
+
+# 构建文档站到 site/dist（含 Pagefind 搜索索引）。
+docs-build:
+    @tooling/monorepo-task.sh site just build
+
+# 预览已构建的文档站。
+docs-preview:
+    @tooling/monorepo-task.sh site just preview
+
 # 验证共享 GitHub Release 操作策略，不调用真实 GitHub CLI。
 release-check:
     bash .github/scripts/test-publish-release.sh
