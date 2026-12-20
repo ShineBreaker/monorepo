@@ -17,7 +17,7 @@
 
 ## 全局硬约束
 
-- 分支使用各应用的独立版本与 tag 规则。禁止在本地执行 git push、发布制品或创建远端 Release。
+- 分支使用各应用的独立版本与 tag 规则。默认禁止在本地执行 git push、发布制品或创建远端 Release；用户明确授权时允许执行。
 - 项目局部 Justfile 必须实现 `build`、`run`、`test`、`ci`；`tooling/project-matrix.toml` 是项目与 CI 环境的登记 SSOT，`just check` 校验契约。统一入口为 `just build/run/test/ci <项目>`。
 - 只有一个常规 CI 触发入口 `.github/workflows/monorepo-ci.yml`；项目 CI 通过矩阵与路径差异选择，新增项目无需新建 workflow。
 - 所有登记的发版 tag 只进入 `.github/workflows/release.yml`；项目 profile 在总入口内执行，不再创建项目级 Release workflow。新增发布项目在 `tooling/project-matrix.toml` 登记 tag 前缀/profile，并扩展总入口中的专属构建步骤。
@@ -37,6 +37,7 @@
 
 ## LayerFS
 
+- 适用范围：仅在需要修改代码时使用 LayerFS 任务分支；修正文档或单纯发版直接在 Git 工作树完成，不创建 LayerFS 分支。
 - 项目：`work/monorepo`（SQLite Store `work`，`linux-host`），由 `main` 的干净克隆导入。
 - 任务分支：`layerfs branch fork work/monorepo <task> main`；`main` 只经 `branch publish` 前进。流程见 [docs/workflow.md](docs/workflow.md)，细则见 [.agents/skills/develop-in-layerfs/SKILL.md](.agents/skills/develop-in-layerfs/SKILL.md)。
 - 只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root。

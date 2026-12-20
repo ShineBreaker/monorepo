@@ -4,7 +4,7 @@
 
 ## 本地工作流（LayerFS）
 
-任务分支在 LayerFS 项目 `work/monorepo` 上创建与合并，Git 仓库是上游记录与发版来源。操作细则以项目技能 [develop-in-layerfs](../.agents/skills/develop-in-layerfs/SKILL.md) 为准；本节只写本仓库的固定取值。
+LayerFS 只用于需要修改代码的任务；修正文档或单纯发版不需要 LayerFS，直接在 Git 工作树完成。需要改代码时，任务分支在 LayerFS 项目 `work/monorepo` 上创建与合并，Git 仓库是上游记录与发版来源。操作细则以项目技能 [develop-in-layerfs](../.agents/skills/develop-in-layerfs/SKILL.md) 为准；本节只写本仓库的固定取值。
 
 1. 确认状态：`layerfs branch list work/monorepo` 与 `git status --short --branch`。Git 工作树里不属于本次任务的未提交改动保持原样，不 stash、不提交。
 2. 从 `main` 建任务分支：`layerfs branch fork work/monorepo <task> main`。分支名只允许小写字母、数字与 `.`、`_`、`-`（LayerFS 不接受 `/`），长度 1–63 且首尾为字母或数字，例如 `fix-guix-center-grid`、`feat-guix-center-sticky-search`。建分支不复制数据，通常不到一秒。
@@ -13,11 +13,11 @@
 5. 取回 main 的新提交：`branch merge work/monorepo <task> main`。`Conflict` 时先复制 main 版本再重放自己的改动，具体步骤见技能 `work.md`。
 6. 交付前运行根 `just check`、项目门禁和受影响的专项测试；失败最多修复三轮，确认是环境限制时记录并继续其他模块。
 7. 发布到 LayerFS main：`branch merge work/monorepo main <task> --into <task>-pub --expected <main 头>`，用 `commit diff` 核对只包含本次任务路径，再 `branch publish work/monorepo <task>-pub --expected <main 头>`。`<task>` 保留为记录，`<task>-pub` 是流水线分支。
-8. Git 同步仍按本仓库规则：禁止自动 push、发布制品或改写历史。需要本地 Git 提交时，在 `<task>-pub` 的 host 工作区里执行 `git add -A && git commit`，不要另起 git 分支或 `checkout` 覆盖工作树。
+8. Git 同步仍按本仓库规则：默认禁止自动 push、发布制品或改写历史，用户明确授权时允许执行。需要本地 Git 提交时，在 `<task>-pub` 的 host 工作区里执行 `git add -A && git commit`，不要另起 git 分支或 `checkout` 覆盖工作树。
 
 ## 提交规范
 
-提交头使用 <type>(<scope>): <subject>，采用祈使句、首字母小写且不以句号结尾。单文件 scope 取文件名，多文件取模块名，跨项目使用 repo。空行后的正文说明 Why，不重复摘要；BREAKING CHANGE 或 issue 引用按需写 Footer。整条消息（header 与正文）不超过 100 字符。项目局部 AGENTS.md 可增加更严格的签名或正文要求。禁止自动 push、发布或改写历史。
+提交头使用 <type>(<scope>): <subject>，采用祈使句、首字母小写且不以句号结尾。单文件 scope 取文件名，多文件取模块名，跨项目使用 repo。空行后的正文说明 Why，不重复摘要；BREAKING CHANGE 或 issue 引用按需写 Footer。整条消息（header 与正文）不超过 100 字符。项目局部 AGENTS.md 可增加更严格的签名或正文要求。默认禁止自动 push、发布或改写历史，用户明确授权时允许执行。
 
 ## CI 契约
 
