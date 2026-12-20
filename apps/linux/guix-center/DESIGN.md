@@ -247,6 +247,7 @@ radius:
 
 - **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 的 `wellRadius`（12px）内嵌画布中，其内偏好组走 `prefGroupNested`（`controlRadius = 8px` 外角 / `segInnerRadius = 4px` 内角），严格保持嵌套圆角递减。
 - **软件包卡片网格**：软件包集合采用应用商店式响应式卡片网格（CSS Grid 自动分列，轨道最小 300px、行高 96px、瓦片间距 12px）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
+- **软件与服务页的常驻搜索栏**：页眉与搜索卡片固定在页面顶部常驻，不随下方内容滚动；目录搜索结果与集合列表在下方的独立滚动区内流动，滚动条贴内容区右缘。查询词变化时滚动区回到顶部，让结果卡片进入视野。搜索卡片沿用 `获取应用` / `添加服务` 标题与单行胶囊输入框，右侧依次是清空、联网搜索与检索中指示。
 
 ### 按钮三级
 
