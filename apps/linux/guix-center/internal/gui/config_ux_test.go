@@ -47,6 +47,21 @@ type noPackageCollsSource struct{ fakeSource }
 
 func (noPackageCollsSource) Collections() []Collection { return nil }
 
+// manyPackageCollsSource 给软件页两段长包清单：首段 40 项、尾段 1 项，
+// 用于验收网格高度按真实列数而非单列估算展开。
+type manyPackageCollsSource struct{ fakeSource }
+
+func (manyPackageCollsSource) Collections() []Collection {
+	items := make([]Item, 0, 40)
+	for i := 0; i < 40; i++ {
+		items = append(items, Item{Index: i, Text: "pkg-" + itoa(i)})
+	}
+	return []Collection{
+		{ID: "first", Title: "首个包", Kind: "packages", Layer: "home", Count: len(items), Groups: []ItemGroup{{Items: items}}},
+		{ID: "last", Title: "末尾包", Kind: "packages", Layer: "home", Count: 1, Groups: []ItemGroup{{Items: []Item{{Index: 0, Text: "tail-pkg"}}}}},
+	}
+}
+
 // TestOptimisticRemovalHidesPackageCard 钉住乐观移除：标记后同一帧内卡片从
 // 网格消失，写入失败回滚标记后立即恢复。
 func TestOptimisticRemovalHidesPackageCard(t *testing.T) {
@@ -354,5 +369,32 @@ func TestCollectionCountPill(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("4 项") {
 		t.Fatalf("collection count pill missing: %v", tt.Texts())
+	}
+}
+
+// TestPackageGridHeightFollowsRealColumns 钉住软件页网格高度按真实列数
+// 展开：视口外的后续版块紧随卡片网格尾部，不因虚拟滚动按单列估算撑出
+// 数千像素的空白。
+func TestPackageGridHeightFollowsRealColumns(t *testing.T) {
+	src := manyPackageCollsSource{}
+	sh := New(src)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(1000)).Children(func() {
+			sh.pageSoftware()
+		})
+	}, 1040, 700)
+	tt.Frame()
+	first, ok := tt.Find("首个包")
+	if !ok {
+		t.Fatalf("first collection title missing: %v", tt.Texts())
+	}
+	last, ok := tt.Find("末尾包")
+	if !ok {
+		t.Fatalf("last collection title missing: %v", tt.Texts())
+	}
+	// 40 个包在 1000 宽下分 3 列，共 14 行；网格加版块间距远小于单列
+	// 估算出的 40 行高度。
+	if gap := last.Y - first.Y; gap > 2200 {
+		t.Fatalf("collection gap = %.1f, want compact flow without single-column estimate", gap)
 	}
 }

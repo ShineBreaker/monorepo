@@ -25,10 +25,6 @@ const (
 	space5   = 20
 	space6   = 24
 	space8   = 32
-
-	// gridCellBleed 抵消 MyGo ui.GridView 单元格内部 6px 默认留白，使首列卡片左缘
-	// 与标题齐平，并形成 12px（space3）视觉瓦片间距。
-	gridCellBleed = -6
 )
 
 // 语义间距别名（按格式塔知觉组织原则命名）：

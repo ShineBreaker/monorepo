@@ -1381,13 +1381,9 @@ func (s *Shell) replicaEditor(col Collection) {
 }
 
 // packageGrid 把包集合渲染成应用商店式响应式卡片网格：每张无描边 fillCard
-// 瓦片含图标、包名与一句简述，右下横排「详情」「移除」。GridView 按可用宽度
-// 自动分列并虚拟化，彻底告别大卡套横线的表格感。
+// 瓦片含图标、包名与一句简述，右下横排「详情」「移除」。CSS Grid 按可用宽度
+// 自动分列，卡片随页面流式排布；网格高度由真实列数决定，不参与虚拟滚动。
 func (s *Shell) packageGrid(col Collection) {
-	type entry struct {
-		pos int
-		it  Item
-	}
 	if col.Count == 0 {
 		desc(locales.CollectionEmpty())
 		return
@@ -1395,23 +1391,27 @@ func (s *Shell) packageGrid(col Collection) {
 	// 乐观移除订阅 optimistic.rev：写盘重载未完的卡片同帧从网格消失，
 	// 写入失败回滚标记后立即恢复；空网格出现在全数移除的瞬时状态。
 	ui.Dynamic(func() {
-		var flat []entry
+		var flat []Item
 		for _, g := range col.Groups {
 			for _, it := range g.Items {
 				if s.isOptimisticallyRemoved(col.ID, it.Index) {
 					continue
 				}
-				flat = append(flat, entry{len(flat), it})
+				flat = append(flat, it)
 			}
 		}
 		if len(flat) == 0 {
 			return
 		}
-		// GridView 单元格自带 Padding(6)，外层抵消左右 6px 让首列卡片左缘与标题齐平。
-		ui.Box().Style(style.Width(style.Fill), style.Margin(space0, gridCellBleed, space0, gridCellBleed)).Children(func() {
-			ui.GridView(flat, func(e entry) int { return e.pos }, func(e entry, r ui.ListRow) {
-				s.packageCard(col, e.it)
-			}).CellSize(300, 108).Style(style.Width(style.Fill), style.Grow(1), style.Padding(space0), style.Gap(space0))
+		ui.Box().Style(
+			style.Width(style.Fill),
+			style.Columns(style.RepeatAutoFill(style.Fr(1).Min(300))),
+			style.AutoRows(style.Tracks(style.Fixed(96))),
+			style.Gap(cardGap),
+		).Children(func() {
+			for _, it := range flat {
+				s.packageCard(col, it)
+			}
 		})
 	})
 }

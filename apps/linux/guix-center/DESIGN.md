@@ -159,7 +159,7 @@ typography:
 
 ### 全局 4px 间距体系与格式塔原则
 
-基础标尺以 4px 为步长（`space0 = 0`, `space1 = 4`, `space2 = 8`, `space3 = 12`, `space4 = 16`, `space5 = 20`, `space6 = 24`, `space8 = 32`），仅保留 `spaceSeg = 2` 作为分段列表共同区域的唯一半格例外，以及 `gridCellBleed = -6` 抵消 MyGo `ui.GridView` 内部 6px 单元格留白以保持 `12px` 视觉瓦片间距。
+基础标尺以 4px 为步长（`space0 = 0`, `space1 = 4`, `space2 = 8`, `space3 = 12`, `space4 = 16`, `space5 = 20`, `space6 = 24`, `space8 = 32`），仅保留 `spaceSeg = 2` 作为分段列表共同区域的唯一半格例外。
 
 按格式塔知觉组织原则赋予语义间距，并严格遵守嵌套不等式（内紧外松：`2 < 4 < 8 < 12 < 16 < 20 < 24 < 32`）：
 
@@ -219,7 +219,7 @@ radius:
 - **区段标题上提至画布层**：集合、列表组与偏好组的标题直接落在 `fillCanvas` 上，不再包裹在首行大卡片内；卡片只包裹真正独立的内容片段，避免卡中套卡。
 - **对话框靠蒙层与阴影分面**：`fillOverlay` 底加 `shadowDialog()` 与 `palScrim`，统一经 `styleDialog` 构造并挂载入场/退场弹簧过渡。
 - **状态层**：实心按钮悬停 / 按下用 `stateAccentHover` / `stateAccentPressed`（`primary` 混 8% / 12% `on_primary`）；其余控件用 `stateHover` / `statePressed` / `stateSelected`。状态类属性只收常量主题色，不接受函数绑定。
-- 间距一律 4 的倍数（分段缝隙 `segGap = 2px` 与 `GridView` 抵消 `gridCellBleed = -6px` 例外）；密度基调是桌面紧凑，行高 44px、卡片内边距 16px。
+- 间距一律 4 的倍数（分段缝隙 `segGap = 2px` 例外）；密度基调是桌面紧凑，行高 44px、卡片内边距 16px。
 
 ## 层级与降噪
 
@@ -246,7 +246,7 @@ radius:
 ### 卡片、分段列表与软件包网格
 
 - **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 的 `wellRadius`（12px）内嵌画布中，其内偏好组走 `prefGroupNested`（`controlRadius = 8px` 外角 / `segInnerRadius = 4px` 内角），严格保持嵌套圆角递减。
-- **软件包卡片网格**：软件包集合恢复应用商店式响应式卡片网格（`ui.GridView`，单元格 `300×108`）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
+- **软件包卡片网格**：软件包集合采用应用商店式响应式卡片网格（CSS Grid 自动分列，轨道最小 300px、行高 96px、瓦片间距 12px）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
 
 ### 按钮三级
 
