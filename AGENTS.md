@@ -24,6 +24,7 @@
 - 仓库使用 SHA-256 Git 对象格式。脚本不得按 40 位提交哈希解析。
 - 根 .gitattributes 是唯一 LFS 规则来源。构建输入保持普通 Git 文件。
 - 共享层只能被应用依赖，禁止反向依赖和循环依赖。跨应用事实只维护一份。
+- 新项目默认许可证为 MITNC-1.0（MIT + NO CLAUDE License，SPDX `LicenseRef-MITNC-1.0`）。项目根 `LICENSE` 以 `tooling/templates/LICENSE-MITNC-1.0` 为模板创建并替换版权行；包元数据按 `package.json` 的 `SEE LICENSE IN LICENSE`、`Cargo.toml` 的 `license-file = "LICENSE"`、`pyproject.toml` 的 `license = "LicenseRef-MITNC-1.0"` 与 `license-files = ["LICENSE"]` 填写。带子组件的混合许可项目保留上游 MIT/GPL/CC 声明。禁止把新项目许可回退到 MIT。
 - 修改前检查 git status --short。只提交本次任务文件，完成一块可独立验证的工作后做本地原子提交。
 - 代码与文档冲突时以代码实际行为为准，并在交付报告中列出不一致。
 - 请务必先将更改用分支合并回到main，并清理掉之后再发版
@@ -33,3 +34,11 @@
 统一使用 `just` 来包装所有的开发用指令，请利用 `just --list` 来查看所有可用指令。
 
 项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。
+
+## LayerFS
+
+- 项目：`work/monorepo`（SQLite Store `work`，`linux-host`），由 `main` 的干净克隆导入。
+- 任务分支：`layerfs branch fork work/monorepo <task> main`；`main` 只经 `branch publish` 前进。流程见 [docs/workflow.md](docs/workflow.md)，细则见 [.agents/skills/develop-in-layerfs/SKILL.md](.agents/skills/develop-in-layerfs/SKILL.md)。
+- 只使用 host 工作区（`workspace mount --host`）：本机无 Docker，Linux namespaces Sandbox 需要 root。
+- 合并规则：`/.lww` 继承 `.gitignore`，并让 `.git/index` 走新写优先。
+- Git 仓库仍是上游记录与发版来源；LayerFS 内的交付不替代 `git push`。

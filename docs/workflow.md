@@ -2,14 +2,20 @@
 
 适用场景是开始任务、创建分支、提交改动、更新 CI 或准备发布。
 
-## 本地工作流
+## 本地工作流（LayerFS）
 
-1. 在仓库根执行 git status --short --branch，确认分支和已有改动。
-2. 在主分支上创建任务分支。已有未提交改动先辨认任务边界并保持不变；来源不明、冲突或要提交其内容时，先取得授权再做保护性快照。
-3. 读取根 AGENTS.md，再按路径读取应用内的 AGENTS.md 和局部参考文档。
-4. 先写可检验的完成标准，按最小独立模块修改。每个可独立验证的模块单独提交。
-5. 运行根 just check、项目门禁和受影响的专项测试。失败最多修复三轮，确认是环境限制时记录并继续其他模块。
-6. 最后检查 git status --short、提交清单、文档链接和生成物差异。
+任务分支在 LayerFS 项目 `work/monorepo` 上创建与合并，Git 仓库是上游记录与发版来源。操作细则以项目技能 [develop-in-layerfs](../.agents/skills/develop-in-layerfs/SKILL.md) 为准；本节只写本仓库的固定取值。
+
+1. 确认状态：`layerfs branch list work/monorepo` 与 `git status --short --branch`。Git 工作树里不属于本次任务的未提交改动保持原样，不 stash、不提交。
+2. 从 `main` 建任务分支：`layerfs branch fork work/monorepo <task> main`。分支名只允许小写字母、数字与 `.`、`_`、`-`（LayerFS 不接受 `/`），长度 1–63 且首尾为字母或数字，例如 `fix-guix-center-grid`、`feat-guix-center-sticky-search`。建分支不复制数据，通常不到一秒。
+3. 读取按路径进行：`file read`、`file grep`、`file list`。修改用 `file edit`、`file write --create`、`file apply --patch -`，优先一次调用完成一组相关改动；每次写调用就是一个 Commit，提交信息沿用 `<type>(<scope>): <subject>` 规则。
+4. 构建与测试在 host 工作区执行：`workspace mount work/monorepo <task> --host --name <task>`，然后 `workspace exec host:<task> '<命令>'`，结束用 `workspace unmount host:<task> --discard`。本机没有 Docker，Linux namespaces Sandbox 需要 root，所以只用 host 工作区；它与直接在主机运行等价，隔离由任务分支与文件 Commit 保证。
+5. 取回 main 的新提交：`branch merge work/monorepo <task> main`。`Conflict` 时先复制 main 版本再重放自己的改动，具体步骤见技能 `work.md`。
+6. 交付前运行根 `just check`、项目门禁和受影响的专项测试；失败最多修复三轮，确认是环境限制时记录并继续其他模块。
+7. 发布到 LayerFS main：`branch merge work/monorepo main <task> --into <task>-pub --expected <main 头>`，用 `commit diff` 核对只包含本次任务路径，再 `branch publish work/monorepo <task>-pub --expected <main 头>`。`<task>` 保留为记录，`<task>-pub` 是流水线分支。
+8. Git 同步仍按本仓库规则：禁止自动 push、发布制品或改写历史。需要本地 Git 提交时，在 `<task>-pub` 的 host 工作区里执行 `git add -A && git commit`，不要另起 git 分支或 `checkout` 覆盖工作树。
+
+## 提交规范
 
 提交头使用 <type>(<scope>): <subject>，采用祈使句、首字母小写且不以句号结尾。单文件 scope 取文件名，多文件取模块名，跨项目使用 repo。空行后的正文说明 Why，不重复摘要；BREAKING CHANGE 或 issue 引用按需写 Footer。整条消息（header 与正文）不超过 100 字符。项目局部 AGENTS.md 可增加更严格的签名或正文要求。禁止自动 push、发布或改写历史。
 
@@ -19,7 +25,7 @@
 
 常规 CI 只有 `.github/workflows/monorepo-ci.yml` 一个触发入口：路径变化解析到矩阵登记的项目，按 `ci_profile` 准备语言与系统环境，再直接调用 `just ci <项目>`。改动项目自身时只跑对应矩阵项；改动根 Justfile、`tooling/`、`.github/actions/`、`.github/scripts/` 或 workflow 时跑全部登记项目。每次运行先由 root job 执行 `just check` 与 `just workflow-check`；后者需要 ruby，校验 workflow YAML、`GIT_DEFAULT_HASH` 与项目工作目录。Agenote 的 Python 3.10/3.11/3.12 兼容性矩阵作为额外专项门禁保留。
 
-新增项目的 CI 接入顺序：新增局部 Justfile 并实现标准四任务；在 `tooling/project-matrix.toml` 登记 `name`、`path`、`taskfile`、`kind` 和已有的 `ci_profile`；Android 项目再登记 `ci_java`，需要特殊 runner 时登记 `ci_runner`。项目之外的路径需要触发该项目门禁时登记 `watch_paths`，并把路径前缀加进总 CI 的触发过滤。profile 已支持时不改 workflow；新技术栈的环境准备只在总 CI 的 profile 适配层增加一次，并在 `tooling/check-docs.py` 的 profile 白名单登记。CI 与本地复用相同的根 Just 委派任务。
+新增项目的 CI 接入顺序：以 `tooling/templates/LICENSE-MITNC-1.0` 创建项目根 `LICENSE`（默认 MITNC-1.0 许可证，替换版权行）；新增局部 Justfile 并实现标准四任务；在 `tooling/project-matrix.toml` 登记 `name`、`path`、`taskfile`、`kind` 和已有的 `ci_profile`；Android 项目再登记 `ci_java`，需要特殊 runner 时登记 `ci_runner`。项目之外的路径需要触发该项目门禁时登记 `watch_paths`，并把路径前缀加进总 CI 的触发过滤。profile 已支持时不改 workflow；新技术栈的环境准备只在总 CI 的 profile 适配层增加一次，并在 `tooling/check-docs.py` 的 profile 白名单登记。CI 与本地复用相同的根 Just 委派任务。
 
 项目特有系统依赖与平台构建留在共享 CI 的 profile 适配步骤，项目内完整门禁留在自己的 `ci` 配方。GUI/设备环境不由 CI 启动。
 
