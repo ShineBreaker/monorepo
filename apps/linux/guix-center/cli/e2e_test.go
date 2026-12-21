@@ -78,17 +78,6 @@ func TestE2ERebuild(t *testing.T) {
 	if !strings.Contains(tip, "部署基线: system") {
 		t.Errorf("deployed baseline mark missing in history:\n%s", tip)
 	}
-	// 成功后机器状态被重扫：采集的 list-generations 出现在 reconfigure
-	// 之后。漏掉这一步，待应用对比继续用旧世代的展开配置，刚应用的
-	// 更改会原样躺在待应用清单里。
-	log := e.Log()
-	ri := strings.Index(log, "system reconfigure")
-	if ri < 0 {
-		t.Fatalf("no reconfigure in log:\n%s", log)
-	}
-	if !strings.Contains(log[ri:], "list-generations") {
-		t.Errorf("no state scan after reconfigure:\n%s", log[ri:])
-	}
 }
 
 func TestE2ERebuildDenied(t *testing.T) {
@@ -143,6 +132,11 @@ func TestE2EHome(t *testing.T) {
 	}
 	if e.Ran("sudo ") {
 		t.Errorf("home must not elevate:\n%s", e.Log())
+	}
+	// 命令行是 headless：部署后不得再启动后台机器状态采集，否则命令
+	// 返回后 guix 进程仍写 HOME，测试清理临时目录时撞上。
+	if e.Ran("list-generations") {
+		t.Errorf("headless home must not start a background state scan:\n%s", e.Log())
 	}
 }
 
