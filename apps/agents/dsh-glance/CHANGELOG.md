@@ -8,6 +8,43 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+### Added
+
+- Settings page: bind DS-Bot from a dropdown fed by DS-Bot's `GET /v1/bots`
+  (via the new `/api/dsh-glance/ds-bot/bots` host route), with a refresh
+  action, current-value fallback and inline localized API errors; choosing a
+  bot saves its id.
+- Clipboard image paste: the WebKit shell reads images from the GTK clipboard
+  when WebKitGTK omits image files from paste events and delivers a synthetic
+  paste with the PNG file to the DSH conversation.
+- Bridge: hot-reload the prompt routing when configuration changes, including
+  the DS-Bot binding, default working directory and session rollover; endpoint
+  discovery now honors `DS_BOT_API_ENDPOINT` and falls back across DSH home
+  locations (`~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot`).
+
+### Changed
+
+- Opening a session from a toast, the tray or `--open-session` now uses the DSH
+  0.3 `ctx.uiWorkspace.openSession` SPA entry (exposed by the settings plugin
+  as `window.__dshGlanceOpenSession`) instead of reloading the whole WebView;
+  older DSH versions still fall back to the localStorage + reload path.
+- Docs: point project guidance at the monorepo `docs/dsh-glance/` docs and
+  installed DSH sources, record the host `herd restart dsh-web` service rule,
+  and document the new binding and bot picker behavior.
+
+### Fixed
+
+- DS-Bot binding no longer silently falls back to a new native session when the
+  endpoint or token is missing/invalid; quick prompts now report the specific
+  localized error and configuration changes apply immediately.
+- DS-Bot settings dialog: synchronize its `settings-theme` stylesheet with the
+  active dsh-glance theme on theme switches and dialog reopen (DS-Bot 0.4.15
+  no longer leaves the settings shell on a stale theme).
+- DS-Bot binding: reject invalid local endpoints and report missing endpoints
+  or tokens with actionable guidance.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
@@ -89,7 +126,8 @@ is identical to 1.0.0.
   tag-driven GitHub Release pipeline.
 - GNU Guix package definition, desktop entry, icons and reproducible manifest.
 
-[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.1.0...HEAD
+[Unreleased]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.2.0...HEAD
+[1.2.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.1.0...dsh-glance-v1.2.0
 [1.1.0]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.1...dsh-glance-v1.1.0
 [1.0.1]: https://github.com/ShineBreaker/monorepo/compare/dsh-glance-v1.0.0...dsh-glance-v1.0.1
 [1.0.0]: https://github.com/ShineBreaker/monorepo/releases/tag/dsh-glance-v1.0.0
