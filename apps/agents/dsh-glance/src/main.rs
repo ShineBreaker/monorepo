@@ -378,6 +378,12 @@ fn reload_configuration() {
             .map(|current| current.ui.language.clone())
     });
     CONFIG.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&config)));
+    // 快捷输入路由（默认工作目录、自动新会话间隔、DS-Bot 绑定）随配置热更新；
+    // 绑定配置不可用时桥会明确报错，而不是静默回退到原生会话。
+    let routing = prompt_routing_from_config(config.as_ref(), &mut |key| std::env::var(key).ok());
+    if let Some(commands) = BRIDGE_COMMANDS.get() {
+        let _ = commands.try_send(BridgeCommand::UpdateRouting(routing));
+    }
     if previous_language
         .as_deref()
         .is_some_and(|language| language != config.ui.language.as_str())
@@ -659,6 +665,51 @@ fn screen_size() -> (i32, i32) {
         .map_or((0, 0), |geometry| (geometry.width(), geometry.height()))
 }
 
+/// 由配置与环境变量解析快捷输入路由；绑定配置有误时保留原因，由桥向用户报告。
+fn prompt_routing_from_config<F>(
+    config: &config::Config,
+    env_value: &mut F,
+) -> dsh_client::PromptRouting
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let env_home = env_value("DSH_HOME")
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    let home_directory = env_value("HOME")
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    let homes = crate::ds_bot::candidate_homes(
+        &config.dsh.home,
+        env_home.as_deref(),
+        home_directory.as_deref(),
+    );
+    let ds_bot = if config.pet.ds_bot_bound() {
+        let env_endpoint = env_value("DS_BOT_API_ENDPOINT");
+        let env_token = env_value(crate::ds_bot::TOKEN_ENV);
+        match crate::ds_bot::resolve_binding(
+            &config.pet.ds_bot_endpoint,
+            &config.pet.ds_bot_token,
+            &homes,
+            env_endpoint.as_deref(),
+            env_token.as_deref(),
+        ) {
+            Ok(endpoint) => dsh_client::DsBotRouting::Ready {
+                endpoint,
+                bot_id: config.pet.ds_bot_id.trim().to_owned(),
+            },
+            Err(error) => dsh_client::DsBotRouting::Misconfigured(error),
+        }
+    } else {
+        dsh_client::DsBotRouting::Off
+    };
+    dsh_client::PromptRouting {
+        default_cwd: config.pet.default_cwd.clone(),
+        auto_new_session_secs: config.pet.auto_new_session_secs,
+        ds_bot,
+    }
+}
+
 /// 在独立线程上运行连接桥，返回给 UI 线程消费的事件流。
 fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEvent> {
     let (events, receiver) = async_channel::unbounded();
@@ -667,23 +718,7 @@ fn start_bridge(configured_base: url::Url) -> async_channel::Receiver<BridgeEven
     let routing = CONFIG.with(|slot| {
         let borrowed = slot.borrow();
         let config = borrowed.as_ref().expect("配置在激活时已经加载");
-        // 只有启用且指定了 bot 时才解析 DS-Bot 端点；解析失败保持 None，回退到原生会话。
-        let ds_bot = if config.pet.ds_bot_bound() {
-            crate::ds_bot::resolve(
-                &config.pet.ds_bot_endpoint,
-                &config.pet.ds_bot_token,
-                &config.dsh.home,
-                std::env::var(crate::ds_bot::TOKEN_ENV).ok(),
-            )
-            .map(|endpoint| (endpoint, config.pet.ds_bot_id.trim().to_owned()))
-        } else {
-            None
-        };
-        dsh_client::PromptRouting {
-            default_cwd: config.pet.default_cwd.clone(),
-            auto_new_session_secs: config.pet.auto_new_session_secs,
-            ds_bot,
-        }
+        prompt_routing_from_config(config, &mut |key| std::env::var(key).ok())
     });
     std::thread::Builder::new()
         .name("dsh-bridge".to_owned())
@@ -1181,5 +1216,69 @@ mod tests {
             report.ends_with("\nmain window: not created\ncompanion: not created"),
             "{report}"
         );
+    }
+
+    #[test]
+    fn prompt_routing_marks_unusable_ds_bot_bindings_instead_of_falling_back() {
+        let mut config = crate::config::Config::default();
+        config.pet.ds_bot_enabled = true;
+        config.pet.ds_bot_id = "瑞树".to_owned();
+
+        // 显式端点合法但缺 token：保留原因，桥会报错而不是走原生会话。
+        config.pet.ds_bot_endpoint = "http://127.0.0.1:17830".to_owned();
+        let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
+        assert_eq!(
+            routing.ds_bot,
+            crate::dsh_client::DsBotRouting::Misconfigured(
+                crate::ds_bot::DsBotBindingError::TokenMissing
+            )
+        );
+
+        // 显式端点 + token → Ready，bot id 去首尾空白。
+        config.pet.ds_bot_token = "tok".to_owned();
+        config.pet.ds_bot_id = " 瑞树 ".to_owned();
+        let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
+        assert_eq!(
+            routing.ds_bot,
+            crate::dsh_client::DsBotRouting::Ready {
+                endpoint: crate::ds_bot::DsBotEndpoint {
+                    base_url: "http://127.0.0.1:17830".to_owned(),
+                    token: "tok".to_owned(),
+                },
+                bot_id: "瑞树".to_owned(),
+            }
+        );
+
+        // 环境变量端点与 token 也可用。
+        config.pet.ds_bot_endpoint = String::new();
+        config.pet.ds_bot_token = String::new();
+        let routing = crate::prompt_routing_from_config(&config, &mut |key| match key {
+            "DS_BOT_API_ENDPOINT" => Some("http://127.0.0.1:18000/".to_owned()),
+            "DS_BOT_API_TOKEN" => Some("envtok".to_owned()),
+            _ => None,
+        });
+        assert_eq!(
+            routing.ds_bot,
+            crate::dsh_client::DsBotRouting::Ready {
+                endpoint: crate::ds_bot::DsBotEndpoint {
+                    base_url: "http://127.0.0.1:18000".to_owned(),
+                    token: "envtok".to_owned(),
+                },
+                bot_id: "瑞树".to_owned(),
+            }
+        );
+
+        // 非法端点 → EndpointInvalid；未绑定 → Off。
+        config.pet.ds_bot_endpoint = "http://example.com".to_owned();
+        let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
+        assert_eq!(
+            routing.ds_bot,
+            crate::dsh_client::DsBotRouting::Misconfigured(
+                crate::ds_bot::DsBotBindingError::EndpointInvalid
+            )
+        );
+        config.pet.ds_bot_enabled = false;
+        let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
+        assert_eq!(routing.ds_bot, crate::dsh_client::DsBotRouting::Off);
     }
 }

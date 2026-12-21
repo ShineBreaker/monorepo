@@ -1527,6 +1527,18 @@ pub enum BridgeEvent {
     Work(WorkStreamMsg),
 }
 
+/// 快捷输入如何对接 DS-Bot：未绑定、可用，或绑定配置有误。
+/// 有误时明确报错，不静默回退到原生会话。
+#[derive(Clone, Debug, PartialEq)]
+pub enum DsBotRouting {
+    Off,
+    Ready {
+        endpoint: crate::ds_bot::DsBotEndpoint,
+        bot_id: String,
+    },
+    Misconfigured(crate::ds_bot::DsBotBindingError),
+}
+
 /// 快捷输入的会话绑定策略：由调用侧（UI）传入配置值，桥内不读配置文件。
 #[derive(Clone, Debug)]
 pub struct PromptRouting {
@@ -1534,8 +1546,8 @@ pub struct PromptRouting {
     pub default_cwd: String,
     /// 绑定会话在多久无活动后自动新建（秒）；0 表示始终新建。
     pub auto_new_session_secs: u64,
-    /// 绑定的 DS-Bot 端点与 bot id；Some 时快捷输入全部交给 DS-Bot，上下文由插件管理。
-    pub ds_bot: Option<(crate::ds_bot::DsBotEndpoint, String)>,
+    /// 绑定的 DS-Bot 端点与 bot id；Ready 时快捷输入全部交给 DS-Bot，上下文由插件管理。
+    pub ds_bot: DsBotRouting,
 }
 
 impl Default for PromptRouting {
@@ -1543,7 +1555,7 @@ impl Default for PromptRouting {
         Self {
             default_cwd: String::new(),
             auto_new_session_secs: 3600,
-            ds_bot: None,
+            ds_bot: DsBotRouting::Off,
         }
     }
 }
@@ -1557,6 +1569,8 @@ pub enum BridgeCommand {
     },
     /// 放弃当前绑定会话，下一条快捷输入将新建会话。
     NewChatSession,
+    /// 配置热重载后更新路由（默认工作目录、新会话间隔与 DS-Bot 绑定）。
+    UpdateRouting(PromptRouting),
     /// 5 次重试都失败后由「立即重试」触发：清零计数从头再来。
     Retry,
 }
@@ -1590,7 +1604,7 @@ async fn run_bridge_with_wait<S, SleepFuture>(
     paths: Option<&CredentialPaths>,
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
-    routing: PromptRouting,
+    mut routing: PromptRouting,
     sleep: S,
 ) where
     S: Fn(Duration) -> SleepFuture + Send + Sync + 'static,
@@ -1608,7 +1622,7 @@ async fn run_bridge_with_wait<S, SleepFuture>(
                     BridgeStatus::Failed(error)
                 };
                 let _ = events.send(BridgeEvent::Status(status)).await;
-                match wait_for_retry(&commands, &events).await {
+                match wait_for_retry(&commands, &events, &mut routing).await {
                     true => continue,
                     false => return,
                 }
@@ -1618,7 +1632,7 @@ async fn run_bridge_with_wait<S, SleepFuture>(
         let _ = events
             .send(BridgeEvent::Status(BridgeStatus::Connected))
             .await;
-        if serve(&client, &events, &commands, &routing).await {
+        if serve(&client, &events, &commands, &mut routing).await {
             return;
         }
         log::info!("the event stream ended; reconnecting");
@@ -1682,11 +1696,12 @@ where
 }
 
 #[cfg(all(test, unix))]
-async fn run_bridge_with_sleep(
+async fn run_bridge_with_sleep_routing(
     configured_base: Url,
     paths: CredentialPaths,
     events: Sender<BridgeEvent>,
     commands: Receiver<BridgeCommand>,
+    routing: PromptRouting,
     sleep: impl Fn(Duration) + Send + Sync + 'static,
 ) {
     let sleep = std::sync::Arc::new(sleep);
@@ -1695,7 +1710,7 @@ async fn run_bridge_with_sleep(
         Some(&paths),
         events,
         commands,
-        PromptRouting::default(),
+        routing,
         move |delay| {
             let sleep = sleep.clone();
             async move { sleep(delay) }
@@ -1704,14 +1719,40 @@ async fn run_bridge_with_sleep(
     .await
 }
 
+#[cfg(all(test, unix))]
+async fn run_bridge_with_sleep(
+    configured_base: Url,
+    paths: CredentialPaths,
+    events: Sender<BridgeEvent>,
+    commands: Receiver<BridgeCommand>,
+    sleep: impl Fn(Duration) + Send + Sync + 'static,
+) {
+    run_bridge_with_sleep_routing(
+        configured_base,
+        paths,
+        events,
+        commands,
+        PromptRouting::default(),
+        sleep,
+    )
+    .await
+}
+
 /// 失败后只有「立即重试」能重新开始，期间收到的其他命令如实回执。
 /// 返回 false 表示命令通道已关闭。
-async fn wait_for_retry(commands: &Receiver<BridgeCommand>, events: &Sender<BridgeEvent>) -> bool {
+async fn wait_for_retry(
+    commands: &Receiver<BridgeCommand>,
+    events: &Sender<BridgeEvent>,
+    routing: &mut PromptRouting,
+) -> bool {
     loop {
         match commands.recv().await {
             Ok(BridgeCommand::Retry) => return true,
             Ok(BridgeCommand::NewChatSession) => {
                 // 未连接时无会话可清；忽略即可。
+            }
+            Ok(BridgeCommand::UpdateRouting(next)) => {
+                *routing = next;
             }
             Ok(BridgeCommand::QuickPrompt { .. }) => {
                 let _ = events
@@ -1731,7 +1772,7 @@ async fn serve(
     client: &DshClient,
     events: &Sender<BridgeEvent>,
     commands: &Receiver<BridgeCommand>,
-    routing: &PromptRouting,
+    routing: &mut PromptRouting,
 ) -> bool {
     let (session_events, session_receiver) = async_channel::unbounded();
     let (work_messages, work_receiver) = async_channel::unbounded::<WorkStreamMsg>();
@@ -1782,30 +1823,61 @@ async fn serve(
                     completed_at = None;
                     log::info!("pet chat: bound session cleared (next prompt will start a new session)");
                 }
+                Ok(BridgeCommand::UpdateRouting(next)) => {
+                    let ds_bot_changed = routing.ds_bot != next.ds_bot;
+                    *routing = next;
+                    if ds_bot_changed {
+                        bound_session = None;
+                        completed_at = None;
+                    }
+                    log::info!("prompt routing updated (ds_bot_changed={ds_bot_changed})");
+                }
                 Ok(BridgeCommand::QuickPrompt { prompt, paths }) => {
                     // 绑定 DS-Bot 时上下文全交给插件：直接发到 bot，不维护会话/超时。
-                    if let Some((ds_endpoint, bot_id)) = routing.ds_bot.as_ref() {
-                        let http = reqwest::Client::new();
-                        let text = compose_prompt(&prompt, &paths);
-                        match crate::ds_bot::send_message(&http, ds_endpoint, bot_id, &text).await {
-                            Ok(_) => {
-                                log::info!("prompt submitted to DS-Bot {bot_id}");
-                                let _ = events
-                                    .send(BridgeEvent::PromptSubmitted {
-                                        session_id: format!("ds-bot:{bot_id}"),
-                                    })
-                                    .await;
+                    match routing.ds_bot.clone() {
+                        DsBotRouting::Ready { endpoint, bot_id } => {
+                            let http = reqwest::Client::new();
+                            let text = compose_prompt(&prompt, &paths);
+                            match crate::ds_bot::send_message(&http, &endpoint, &bot_id, &text).await {
+                                Ok(_) => {
+                                    log::info!("prompt submitted to DS-Bot {bot_id}");
+                                    let _ = events
+                                        .send(BridgeEvent::PromptSubmitted {
+                                            session_id: format!("ds-bot:{bot_id}"),
+                                        })
+                                        .await;
+                                }
+                                Err(detail) => {
+                                    log::warn!("DS-Bot prompt rejected: {detail}");
+                                    let _ = events
+                                        .send(BridgeEvent::PromptFailed {
+                                            error: LocalizedMessage::new("mw.dsbot.send_failed")
+                                                .text("detail", detail),
+                                        })
+                                        .await;
+                                }
                             }
-                            Err(detail) => {
-                                log::warn!("DS-Bot prompt rejected: {detail}");
-                                let _ = events
-                                    .send(BridgeEvent::PromptFailed {
-                                        error: LocalizedMessage::new("mw.connect.protocol.http_status"),
-                                    })
-                                    .await;
-                            }
+                            continue;
                         }
-                        continue;
+                        DsBotRouting::Misconfigured(error) => {
+                            log::warn!("DS-Bot binding is not usable: {error:?}");
+                            let error = match error {
+                                crate::ds_bot::DsBotBindingError::EndpointMissing => {
+                                    LocalizedMessage::new("mw.dsbot.endpoint_missing")
+                                }
+                                crate::ds_bot::DsBotBindingError::EndpointInvalid => {
+                                    LocalizedMessage::new("mw.dsbot.endpoint_invalid")
+                                }
+                                crate::ds_bot::DsBotBindingError::TokenMissing => {
+                                    LocalizedMessage::new("mw.dsbot.token_missing")
+                                }
+                            };
+                            let _ = events
+                                .send(BridgeEvent::PromptFailed { error })
+                                .await;
+                            continue;
+                        }
+                        DsBotRouting::Off => {}
                     }
                     // 只有在「绑定会话已完成且超过 auto_new_session_secs」时才新建；
                     // 会话还在跑（无 completed_at）时继续插话，符合同一对话内追加的语义。
@@ -1867,9 +1939,10 @@ async fn serve(
 mod tests {
     use super::{
         compose_prompt, connect, decode_response, fallback_work_update, observe_open_args,
-        parse_observe_frame, run_bridge_with_sleep, BridgeCommand, BridgeEvent, BridgeStatus,
-        ConnectError, CredentialPaths, Credentials, FallbackUpdate, ObserveFrame, PromptRouting,
-        ProtocolDetail, SessionEvent, SessionMeta, WorkEvent, WorkStreamMsg,
+        parse_observe_frame, run_bridge_with_sleep, run_bridge_with_sleep_routing, BridgeCommand,
+        BridgeEvent, BridgeStatus, ConnectError, CredentialPaths, Credentials, DsBotRouting,
+        FallbackUpdate, ObserveFrame, PromptRouting, ProtocolDetail, SessionEvent, SessionMeta,
+        WorkEvent, WorkStreamMsg,
     };
     use crate::pet::status::WorkState;
     use futures_util::{SinkExt, StreamExt};
@@ -4003,6 +4076,145 @@ mod tests {
             other => panic!("events stream errors must stay connection-level failures: {other:?}"),
         }
         drop(events_rx);
+    }
+
+    #[tokio::test]
+    async fn bridge_reports_unusable_ds_bot_binding_and_applies_routing_updates() {
+        let mock = spawn_mock().await;
+        mock.set_sessions(vec![]);
+        let dir = TempDir::new();
+        dir.write_launch_url(&mock, &mock.launch_token());
+        let (events, receiver) = async_channel::unbounded();
+        let (commands, command_receiver) = async_channel::unbounded();
+        let routing = PromptRouting {
+            ds_bot: DsBotRouting::Misconfigured(crate::ds_bot::DsBotBindingError::TokenMissing),
+            ..PromptRouting::default()
+        };
+        let bridge = tokio::spawn(run_bridge_with_sleep_routing(
+            mock.base.clone(),
+            dir.paths(),
+            events,
+            command_receiver,
+            routing,
+            |_| {},
+        ));
+        expect_connecting_then_connected(&receiver).await;
+
+        // 绑定配置有误：明确报错，不创建原生会话。
+        commands
+            .send(BridgeCommand::QuickPrompt {
+                prompt: "看看".to_owned(),
+                paths: Vec::new(),
+            })
+            .await
+            .unwrap();
+        match next_bridge(&receiver).await {
+            BridgeEvent::PromptFailed { error } => {
+                assert_eq!(error.key, "mw.dsbot.token_missing");
+            }
+            other => panic!("expected a DS-Bot binding failure, got {other:?}"),
+        }
+        assert_eq!(
+            mock.calls()
+                .iter()
+                .filter(|(endpoint, _)| endpoint == "session/create")
+                .count(),
+            0
+        );
+
+        // 热重载解除绑定后，下一条快捷输入走原生会话。
+        commands
+            .send(BridgeCommand::UpdateRouting(PromptRouting::default()))
+            .await
+            .unwrap();
+        commands
+            .send(BridgeCommand::QuickPrompt {
+                prompt: "原生".to_owned(),
+                paths: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::PromptSubmitted { session_id } if session_id == "session-mock"
+        ));
+        assert_eq!(
+            mock.calls()
+                .iter()
+                .filter(|(endpoint, _)| endpoint == "session/create")
+                .count(),
+            1
+        );
+
+        // 热重载绑定到 DS-Bot：消息发到本地 API，不创建原生会话。
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (request_tx, request_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let read = socket.read(&mut buf).await.unwrap();
+            let request = String::from_utf8_lossy(&buf[..read]).into_owned();
+            let body = "{}";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            let _ = request_tx.send(request);
+        });
+        commands
+            .send(BridgeCommand::UpdateRouting(PromptRouting {
+                ds_bot: DsBotRouting::Ready {
+                    endpoint: crate::ds_bot::DsBotEndpoint {
+                        base_url: format!("http://{addr}"),
+                        token: "tok".to_owned(),
+                    },
+                    bot_id: "瑞树".to_owned(),
+                },
+                ..PromptRouting::default()
+            }))
+            .await
+            .unwrap();
+        commands
+            .send(BridgeCommand::QuickPrompt {
+                prompt: "找瑞树".to_owned(),
+                paths: Vec::new(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_bridge(&receiver).await,
+            BridgeEvent::PromptSubmitted { session_id } if session_id == "ds-bot:瑞树"
+        ));
+        let request = tokio::time::timeout(Duration::from_secs(5), request_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            request.starts_with("POST /v1/bots/%E7%91%9E%E6%A0%91/messages "),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer tok"),
+            "{request}"
+        );
+        assert_eq!(
+            mock.calls()
+                .iter()
+                .filter(|(endpoint, _)| endpoint == "session/create")
+                .count(),
+            1
+        );
+
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(5), bridge)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]

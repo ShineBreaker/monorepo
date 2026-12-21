@@ -144,5 +144,9 @@
   "mw.setup.steps.plugins": "安装插件",
   "mw.setup.steps.connect": "连接 DSH",
   "mw.setup.steps.operations": "常用操作",
-  "mw.setup.steps.done": "完成"
+  "mw.setup.steps.done": "完成",
+  "mw.dsbot.endpoint_missing": "DS-Bot 本地 API 未开启或找不到端点；请在 DS Bot 设置 → 连接 → API 启用本地 API 服务",
+  "mw.dsbot.endpoint_invalid": "DS-Bot API 地址必须是本机 http 地址",
+  "mw.dsbot.token_missing": "缺少 DS-Bot API token；请在 DS Bot 设置 → 连接 → API 创建访问令牌并填入 DS-Bot API token（或设置 DS_BOT_API_TOKEN）",
+  "mw.dsbot.send_failed": "发送到 DS-Bot 失败：{detail}"
 }
