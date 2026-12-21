@@ -38,7 +38,7 @@ cd packages/agenote && AGENOTE_CONTRACT_UPDATE=1 uv run pytest tests/test_contra
 
 ## 宿主适配
 
-五个插件（zcode / hermes / pi / dsh / cindy）职责**仅限**「事件触发 + 注入通道 + 命令快捷入口」。行为规范由 `agenote-skills` 定义，知识库逻辑由 CLI 实现——两者都不在插件里重复。**每个宿主应实现哪些功能、哪些项豁免、验证入口在哪，以 [`docs/PLUGIN_CAPABILITIES.md`](PLUGIN_CAPABILITIES.md) 为准**：改插件前先对照该表，改完同步矩阵。两处需联动修改时放进同一次 monorepo 提交，这是合仓的主要收益。
+五个插件（zcode / hermes / pi / dsh / cindy）职责**仅限**「事件触发 + 注入通道 + 命令快捷入口」。行为规范由 `agenote-skills` 定义，知识库逻辑由 CLI 实现——两者都不在插件里重复。**每个宿主应实现哪些功能、哪些项豁免、验证入口在哪，以 [`docs/agenote/PLUGIN_CAPABILITIES.md`](PLUGIN_CAPABILITIES.md) 为准**：改插件前先对照该表，改完同步矩阵。两处需联动修改时放进同一次 monorepo 提交，这是合仓的主要收益。
 
 - **`agenote-pi`**：单文件 TypeScript，位于 `extensions/index.ts`，同时是标准 Pi package（`package.json` 的 `pi` 键声明 `extensions/` 与 `skills/`；skills 在发版时从 `agenote-skills` 打进 `-package.tar.gz`，源码树不复制）。omp 运行时自动扫描加载，无需构建、无需在 `config.yml` 注册；`ExtensionAPI` 是全局类型无需 import。只读 CLI 查询走 `agenote-cli` shim。触发锚点是 `agent_settled`（带 `aborted`），不是 `agent_end`。
 - **`agenote-hooks`**：claude / codex / zcode 三宿主共用，一个目录三份 manifest（`.claude-plugin` / `.codex-plugin` / `.zcode-plugin`），hooks 脚本本体共用，宿主名由各 `hooks/hooks.<host>.json` 的 `command` 里 `AGENOTE_HOST=<host>` 传入。**三份 manifest 版本与 monorepo 仓库根 `.claude-plugin/marketplace.json` 条目版本必须一致**（`tools/codegen/check.py` 守着），条目 `name` 必须等于 manifest `name`（claude 按条目名安装）。Stop 的三道门槛（本轮有工具 / 非提问收尾 / `stop_hook_active=false`）在 `stop.mjs`，快路径在 `prompt-submit.mjs`，两者共用 `turn-<host>-<sid>.json` 里的工具计数——**Stop 不清零，下一条用户消息到达时 `prompt-inject.mjs` 才清**，快路径要靠这份证据。改完跑 `claude plugin validate packages/agenote-hooks --strict` 与 `claude plugin validate .`（仓库根即市场）。
@@ -80,7 +80,7 @@ python3 tools/codegen/check.py              # 校验 JSON 正则 / Markdown 散�
 
 **整条消息不超过 100 字符**（header + body 一起算）——全局 `commit-msg` hook 会拒超长消息，所以 body 只能是一两句 Why，写不下就把信息留在 CHANGELOG / 报告里。不加 `Assisted-by` 或任何其他署名 trailer：作者信息已在 `git config user.*` 与提交对象自身的作者字段里，不需要在消息里再声明一遍。
 
-开发流程本身由另一套 skill 规定（来源 `mattpocock/skills`）：**tdd** 先行、提交前 **code-review** 自查（Standards 轴即 AGENTS.md + CHANGELOG 口径）；疑难 bug 走 **diagnosing-bugs**；架构评审走 **improve-codebase-architecture**（领域术语进 `CONTEXT.md`，决策进 `docs/adr/`）；写改任何 skill 或 AGENTS.md 用 **writing-for-agents**。
+开发流程本身由另一套 skill 规定（来源 `mattpocock/skills`）：**tdd** 先行、提交前 **code-review** 自查（Standards 轴即 AGENTS.md + CHANGELOG 口径）；疑难 bug 走 **diagnosing-bugs**；架构评审走 **improve-codebase-architecture**（领域术语进 `CONTEXT.md`，决策进 `docs/agenote/adr/`）；写改任何 skill 或 AGENTS.md 用 **writing-for-agents**。
 
 ## 发版
 

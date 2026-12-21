@@ -6,7 +6,7 @@
 
 ### GTK 2/3/4 (and libadwaita) themes in the nosDshell visual language, sharing one token source with nosDshell
 
-[简体中文](README.zh_CN.md) · [Changelog](CHANGELOG.md) · [Design spec](https://github.com/nosDshell/nosd/blob/main/packages/nosdshell/DESIGN.md)
+[简体中文](README.zh_CN.md) · [Changelog](CHANGELOG.md) · [Design spec](../../../../../docs/nosdshell/DESIGN.md)
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](LICENSE)
 [![GTK](https://img.shields.io/badge/GTK-2%20%7C%203%20%7C%204-blue?style=for-the-badge)](https://www.gtk.org)
@@ -18,7 +18,7 @@
 
 ## Overview
 
-**nosd-gtk-theme** is the appearance package for the [nosDshell](https://github.com/nosDshell/nosd) desktop. It brings the unified nosDshell (DDE 15 + 4 px Gestalt token system) visual language to GTK 2/3/4 and libadwaita apps: a pair of GTK themes (`nosd` light, `nosd-dark` dark). The Kvantum Qt theme is a sibling component, [`nosd-kvantum-theme`](../nosd-kvantum-theme).
+**nosd-gtk-theme** is the appearance package for the [nosDshell](../../README.md) desktop. It brings the unified nosDshell (DDE 15 + 4 px Gestalt token system) visual language to GTK 2/3/4 and libadwaita apps: a pair of GTK themes (`nosd` light, `nosd-dark` dark). The Kvantum Qt theme is a sibling component, [`nosd-kvantum-theme`](../nosd-kvantum-theme).
 
 The GTK 3 and GTK 4 stylesheets are generated directly from [`spec/tokens.toml`](../../spec/tokens.toml) and [`tools/theme-src/gtk/`](../../tools/theme-src/gtk) by [`tools/gen-themes.py`](../../tools/gen-themes.py): every colour routes through `@define-color` (and GTK4/libadwaita `:root` CSS custom properties), every radius, control height (`32 px` pills/fields, `40×20` switches, `2 px` grooves, `16×16` checks), overlay alpha, and spacing value shares the exact tokens as nosDshell and `nosd-kvantum-theme`.
 
@@ -62,8 +62,8 @@ All three packages provide `nosd-app-themes` under their own package names. Thei
 ### From source
 
 ```bash
-git clone https://github.com/nosDshell/nosd
-cd nosd/packages/nosd-gtk-theme
+git clone https://github.com/ShineBreaker/monorepo
+cd monorepo/apps/linux/nosd/packages/nosd-gtk-theme
 sudo make install        # installs to /usr
 ```
 
@@ -114,7 +114,7 @@ The contract the theme upholds: every colour goes through `@define-color` / `:ro
 
 ## Shape tokens and validation
 
-The authoritative source for spacing, radii, hairlines, overlays, and widget geometry is nosDshell's [`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §1 and §8. [`spec/tokens.toml`](../../spec/tokens.toml) restates those values in machine-readable form, [`tools/gen-themes.py`](../../tools/gen-themes.py) generates all GTK3, GTK4, and Kvantum outputs, and [`tools/check-tokens.py`](../../tools/check-tokens.py) checks for drift across all implementations:
+The authoritative source for spacing, radii, hairlines, overlays, and widget geometry is nosDshell's [`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §1 and §8. [`spec/tokens.toml`](../../spec/tokens.toml) restates those values in machine-readable form, [`tools/gen-themes.py`](../../tools/gen-themes.py) generates all GTK3, GTK4, and Kvantum outputs, and [`tools/check-tokens.py`](../../tools/check-tokens.py) checks for drift across all implementations:
 
 ```bash
 make check
@@ -128,7 +128,7 @@ What it verifies:
 - that Kvantum `.kvconfig` files supply all 28 `[GeneralColors]` roles and token-matched `[%General]` metrics, and SVG files parse cleanly with zero broken internal references;
 - that Cinnamon / GNOME Shell skins contain no `@` colour references (St cannot parse them), and generated files match `tools/gen-themes.py --check`.
 
-The current baseline is zero findings. When changing a token, edit `DESIGN.md` → `spec/tokens.toml` → run `python3 tools/gen-themes.py` (alongside Shell `Style.qml`/`Colors.qml`) and verify with `make check`.
+The current baseline is zero findings. When changing a token, edit `docs/nosdshell/DESIGN.md` → `spec/tokens.toml` → run `python3 tools/gen-themes.py` (alongside Shell `Style.qml`/`Colors.qml`) and verify with `make check`.
 
 ---
 
@@ -149,15 +149,15 @@ make check               # token consistency check
 ./build-deb -d           # build the deb (-c cleans up)
 ```
 
-Acceptance screenshots live in `screenshots/`; design decisions and working notes live in `docs/`:
+Acceptance screenshots live in `screenshots/`; design decisions and working notes live in `docs/nosd-gtk-theme/`:
 
 | Document | Contents |
 | --- | --- |
-| [`docs/kvantum-convergence-map.md`](../../../../../docs/nosd-gtk-theme/kvantum-convergence-map.md) | Item-by-item mapping from Kvantum to nosd GTK |
-| [`docs/shell-accent-scheme.md`](../../../../../docs/nosd-gtk-theme/shell-accent-scheme.md) | Cinnamon / GNOME Shell accent scheme and measurements |
-| [`docs/shell-accent-decision.md`](../../../../../docs/nosd-gtk-theme/shell-accent-decision.md) | Trade-offs behind that scheme |
-| [`docs/radius-notes.md`](../../../../../docs/nosd-gtk-theme/radius-notes.md) | Upstream research behind the radius tokens |
-| [`docs/packaging-release-checklist.md`](../../../../../docs/nosd-gtk-theme/packaging-release-checklist.md) | Packaging and release checklist |
+| [`docs/nosd-gtk-theme/kvantum-convergence-map.md`](../../../../../docs/nosd-gtk-theme/kvantum-convergence-map.md) | Item-by-item mapping from Kvantum to nosd GTK |
+| [`docs/nosd-gtk-theme/shell-accent-scheme.md`](../../../../../docs/nosd-gtk-theme/shell-accent-scheme.md) | Cinnamon / GNOME Shell accent scheme and measurements |
+| [`docs/nosd-gtk-theme/shell-accent-decision.md`](../../../../../docs/nosd-gtk-theme/shell-accent-decision.md) | Trade-offs behind that scheme |
+| [`docs/nosd-gtk-theme/radius-notes.md`](../../../../../docs/nosd-gtk-theme/radius-notes.md) | Upstream research behind the radius tokens |
+| [`docs/nosd-gtk-theme/packaging-release-checklist.md`](../../../../../docs/nosd-gtk-theme/packaging-release-checklist.md) | Packaging and release checklist |
 
 ---
 

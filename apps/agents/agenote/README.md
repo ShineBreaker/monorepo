@@ -62,9 +62,9 @@ monorepo，9 个组件共用一套语义真相源，各自独立发版（[ADR 00
 - [使用指南](../../../docs/agenote/packages/agenote/usage.md) — 安装、命令全集、配置、架构
 - [CONTRIBUTING.md](../../../docs/agenote/CONTRIBUTING.md) — 开发环境与 commit 规范
 - [AGENTS.md](AGENTS.md) — monorepo 规范本体（改代码前必读）
-- [docs/adr/](../../../docs/agenote/adr) — 跨组件架构决策
-- [docs/PLUGIN_CAPABILITIES.md](../../../docs/agenote/PLUGIN_CAPABILITIES.md) — 各宿主插件功能基线与豁免记录
-- [docs/SETUP_AND_PLUGIN_CHANNELS.md](../../../docs/agenote/SETUP_AND_PLUGIN_CHANNELS.md) — 各宿主原生安装通道调研（2026-12）
+- [docs/agenote/adr/](../../../docs/agenote/adr) — 跨组件架构决策
+- [docs/agenote/PLUGIN_CAPABILITIES.md](../../../docs/agenote/PLUGIN_CAPABILITIES.md) — 各宿主插件功能基线与豁免记录
+- [docs/agenote/SETUP_AND_PLUGIN_CHANNELS.md](../../../docs/agenote/SETUP_AND_PLUGIN_CHANNELS.md) — 各宿主原生安装通道调研（2026-12）
 - [CONTEXT.md](../../../docs/agenote/CONTEXT.md) — 领域术语：卡片、记忆条目、reconcile 是什么
 
 ## License

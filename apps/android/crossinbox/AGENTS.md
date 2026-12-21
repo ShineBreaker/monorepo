@@ -1,6 +1,8 @@
 # CrossInbox Agent 入口
 
-CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用者的功能概述见 [README.md](README.md)，构建环境和真机验收见 [docs/BUILD.md](../../../docs/crossinbox/BUILD.md)。
+CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用者的功能概述见 [README.md](README.md)，构建环境和真机验收见 [docs/crossinbox/BUILD.md](../../../docs/crossinbox/BUILD.md)。
+
+界面与交互设计遵循 [全局设计准则](../../../docs/DESIGN.md)；与全局准则冲突时以全局准则为准。
 
 ## 职责边界
 
@@ -11,7 +13,7 @@ CrossInbox 处理当前 Android 用户资料收到的系统分享。面向使用
 
 ## 本地门禁
 
-仓库根任务 `just crossinbox-ci` 调用单元测试和 debug APK 构建。本目录可直接运行：
+仓库根任务 `just ci crossinbox` 调用项目 `ci` 配方，执行单元测试和 debug APK 构建。本目录可直接运行：
 
     ./gradlew testDebugUnitTest assembleDebug
     ./docs/verify.sh

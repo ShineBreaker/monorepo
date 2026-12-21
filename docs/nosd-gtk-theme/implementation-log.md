@@ -104,7 +104,7 @@
 - **`.help_button` 死代码确认**：8 个文件里均为两段同特异性声明——前段 `border-radius: 100px`，后段无条件 `border-radius: 0`，后者胜出，渲染值一直是 0。删前段声明、保留同块 `padding: 3px 9px`；`tokens.toml` 的 `[radius.exempt]` 随之清空（机制保留，当前无在册条目）。
 - **linked 组 0/3 互换是上游继承的复制错误**：`deepin/gtk-3.0/gtk.css`、`deepin/gtk-4.0/gtk.css` 是「横向 3px / 纵向 0px」，其余 6 个文件正相反；`upstream-dgt` 里同样是这两文件互换。横向 `.linked` 组外角被置 0 会出现突兀直角，故 8 文件统一到 4px。**这是本轮唯一超出「就近令牌」的改动（0 → 4），理由记录于此。**
 - **对话框底角决策**：`decoration` / `background` / 动作区按钮三值原为 4 / 3 / 8，统一到 §1.4 的对话框半径 8；动作区 `first-child` 左下、`last-child` 右下、`only-child` 双下角均为 8。
-- `docs/radius-notes.md`：Researcher 的上游考据（半径历史、DTK 侧 6/8/18、长写盲区）随本轮入库。
+- `docs/nosd-gtk-theme/radius-notes.md`：Researcher 的上游考据（半径历史、DTK 侧 6/8/18、长写盲区）随本轮入库。
 - 验证：
   - `python3 scripts/check-tokens.py --stats .` → `简写 801 / 长写 304 / outline 20`，`漂移 0`，`check-tokens: 全部一致`；`make check` 同。
   - 反证（临时夹具）：长写 3px 报错、`-gtk-outline-radius` 4.5px 报错、`.help_buttonx` 与 `.help_button:hover` 均报错、登记过的 `.help_button` 100px 放行、`outline 7px` 与 `50%` 放行。
@@ -153,7 +153,7 @@
 
 ### 阶段 3 · Cinnamon / GNOME Shell 取色注入（实施完成，真机待验）
 
-决策见 `docs/shell-accent-decision.md`、依据见 `docs/shell-accent-scheme.md`。
+决策见 `docs/nosd-gtk-theme/shell-accent-decision.md`、依据见 `docs/nosd-gtk-theme/shell-accent-scheme.md`。
 
 - **注入点**：`deepin{,-dark}/{cinnamon,gnome-shell}/*.css` 四个文件末尾各加 `@import url("nosd-accent.css");` 与说明注释；同目录各放一份只含注释的占位 `nosd-accent.css`（随包分发，没有 nosDshell 时主题保持静态 accent）。
 - **安装**：`Makefile` 新增 `install-user`（`PREFIX=$(HOME)/.local`）。覆盖文件只有装在用户主题目录才写得进去；`PREFIX=/usr` 时生成器无权限，St 侧退化为静态。
@@ -183,7 +183,7 @@
 
 ### 阶段 5 · Kvantum 收敛到 deepin GTK（施工中）
 
-依据 `docs/kvantum-convergence-map.md`（`437ad42`）。目标是同一张脸，不是只对 accent。
+依据 `docs/nosd-gtk-theme/kvantum-convergence-map.md`（`437ad42`）。目标是同一张脸，不是只对 accent。
 
 - **SVG 全色板化**：`nosd.svg.tpl` 的 47 个六位硬编码 hex 全部换成 M3 占位符（13 类：`surface` / `surface_container` / `surface_container_low` / `on_surface` / `on_surface_variant` / `outline` / `outline_variant` / `primary` / `primary_container` / `error` / `shadow` / `tertiary` / `secondary`），残留 hex 归零。
 - **施工图漏了三位 hex**：tpl 里还有 57 处 `fill:#fff` 与 1 处 `fill:#666`，映射表的统计口径是 `#[0-9a-fA-F]{6}`，三位写法没进表。首次按「字形→`on_surface`」映射时按钮出现黑边（白色高光描边被染成深灰），改为**全部 → `surface`**、`#666` → `on_surface_variant` 后正常。这条已回写进本节，映射表本身未改（属 Researcher 文档，交由下一轮修订）。

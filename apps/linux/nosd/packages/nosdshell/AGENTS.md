@@ -2,11 +2,13 @@
 
 nosDshell 是 Noctalia v4（基于 Quickshell/QML 的 Wayland shell）的分叉，目标是用 DDE 15（deepin 15）的界面呈现 Noctalia 的全部功能。Noctalia 的业务内核原样继承，包括 Services、设置数据、挂件体系和插件机制。改造只发生在表现层和交互编排。
 
+界面与交互设计遵循 [全局设计准则](../../../../../docs/DESIGN.md)；与全局准则冲突时以全局准则为准。
+
 ## 工作方式
 
 这个仓库要长期维护。修一个问题，目标是让同一类问题以后不再出现。任何改动都要让代码库更收敛，即同一件事只有一种做法、一处实现。
 
-收敛沿着代码库的分层进行。业务行为留在 `Services/` 和设置管线（`Commons/Settings.qml`、迁移）里，与上游语义一致；表现层的数值和样式收进令牌（`Commons/Style.qml`、`Commons/Colors.qml`）和公共件，与 `DESIGN.md` 一致；组件只负责组合。判断一处修复该落在哪里，先判断问题属于哪一层。
+收敛沿着代码库的分层进行。业务行为留在 `Services/` 和设置管线（`Commons/Settings.qml`、迁移）里，与上游语义一致；表现层的数值和样式收进令牌（`Commons/Style.qml`、`Commons/Colors.qml`）和公共件，与 `docs/nosdshell/DESIGN.md` 一致；组件只负责组合。判断一处修复该落在哪里，先判断问题属于哪一层。
 
 动手修改之前，先查清三件事：
 
@@ -55,7 +57,7 @@ nosDshell 是 Noctalia v4（基于 Quickshell/QML 的 Wayland shell）的分叉�
 校验分级：
 
 - 每次改完都跑 `Scripts/dev/lint.sh --changed`，不能出现新的错误。
-- 界面改动还要用 `verify.sh` 截图，逐条对照 `DESIGN.md`，并确认日志里没有新增的 `TypeError`、`ReferenceError` 或 `.qml:行号` 报错。"新增"以改动前的状态为基线。拿不准时，用 `git worktree add <临时目录> <基线提交>` 取出基线，在那里先跑 `just tools` 构建 Rust 工具，再跑同一组场景对比，用完 `git worktree remove`。隔离环境缺少 NetworkManager、天气网络和完整的 BlueZ，由此产生的 WARN 在基线里同样存在，不算回归。
+- 界面改动还要用 `verify.sh` 截图，逐条对照 `docs/nosdshell/DESIGN.md`，并确认日志里没有新增的 `TypeError`、`ReferenceError` 或 `.qml:行号` 报错。"新增"以改动前的状态为基线。拿不准时，用 `git worktree add <临时目录> <基线提交>` 取出基线，在那里先跑 `just tools` 构建 Rust 工具，再跑同一组场景对比，用完 `git worktree remove`。隔离环境缺少 NetworkManager、天气网络和完整的 BlueZ，由此产生的 WARN 在基线里同样存在，不算回归。
 - 改动牵连到的每个设置维度，都要用 `--settings` 覆盖它的全部取值并分别截图。最常牵连的维度是两种任务栏模式、四个停靠方向、亮色与暗色、模糊开关。
 - 涉及启动耗时或面板开合延迟的改动，先用 `Scripts/test/bench.sh` 建基线再对比，轮次和取值方法见脚本头部。
 
@@ -66,11 +68,11 @@ nosDshell 是 Noctalia v4（基于 Quickshell/QML 的 Wayland shell）的分叉�
 - 写 QML、新增或修改设置、改界面文案时，读 [`CODING_STANDARDS.md`](../../../../../docs/nosdshell/CODING_STANDARDS.md)。
 - 界面行为不符合预期、需要取证或复现时，读 [`DEBUGGING.md`](../../../../../docs/nosdshell/DEBUGGING.md)。
 - 新写工具或改 `tools/*/` 的依赖时，读 [`TOOLS.md`](../../../../../docs/nosdshell/TOOLS.md)。
-- 发版时，读 [`docs/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)。
+- 发版时，读 [`docs/nosdshell/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)。
 
 ## 维护文档
 
-- 每条规则只写在一个地方。本文件放每次任务都用得上的规则，分支文档放只在某类任务里用的规则，`DESIGN.md` 放视觉与交互规格，其他位置需要时链接过去。
+- 每条规则只写在一个地方。本文件放每次任务都用得上的规则，分支文档放只在某类任务里用的规则，`docs/nosdshell/DESIGN.md` 放视觉与交互规格，其他位置需要时链接过去。
 - 把一次修复的经验写进文档时，写成通用规则：在哪一类情况下怎么做，为什么。需要时附一个代码位置作为例子。事故经过写在提交正文里。
 - 内容文档统一在仓库根 `docs/nosdshell/`，由仓库 `site/` 生成文档站（Pages 只发布这一个站点）。`docs/nosdshell/legacy/` 由 `Scripts/docs/vendor-legacy-docs.py` 从上游 noctalia-docs 生成，CI 会重新生成并比对；要改其中内容，就改脚本后重新生成。
 

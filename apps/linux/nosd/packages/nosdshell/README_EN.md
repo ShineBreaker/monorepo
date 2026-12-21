@@ -6,13 +6,13 @@
 
 ### The classic deepin 15 glass desktop for Wayland, powered by the full Noctalia v4 engine
 
-[中文](README.md) · [Wiki](https://nosdshell.github.io/nosDshell/) · [Design spec](../../../../../docs/nosdshell/DESIGN.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [Wiki](https://shinebreaker.github.io/nosdshell/legacy/) · [Design spec](../../../../../docs/nosdshell/DESIGN.md) · [Changelog](CHANGELOG.md)
 
-[![GitHub Release](https://img.shields.io/github/v/release/nosDshell/nosd?style=for-the-badge&label=release&color=0081ff)](https://github.com/nosDshell/nosd/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/ShineBreaker/monorepo?style=for-the-badge&label=release&color=0081ff)](https://github.com/ShineBreaker/monorepo/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](LICENSE)
 [![Wayland](https://img.shields.io/badge/wayland-native-blueviolet?style=for-the-badge)](https://wayland.freedesktop.org)
 [![Quickshell](https://img.shields.io/badge/built%20on-quickshell-green?style=for-the-badge)](https://quickshell.outfoxxed.me)
-[![Docs](https://img.shields.io/badge/wiki-noctalia%20v4%20mirror-orange?style=for-the-badge)](https://nosdshell.github.io/nosDshell/)
+[![Docs](https://img.shields.io/badge/wiki-noctalia%20v4%20mirror-orange?style=for-the-badge)](https://shinebreaker.github.io/nosdshell/legacy/)
 
 <img src="Assets/Screenshots/nosdshell-desktop-light.jpg" alt="nosDshell desktop (light theme)" />
 
@@ -30,12 +30,12 @@ Wayland compositors like Niri, Hyprland, and Sway handle windows fast, but turni
 
 ## Why nosDshell
 
-- **Pixel-accurate DDE 15 design.** Sizes, opacities, corner radii, and animation curves come directly from the [GXDE-OS](https://github.com/GXDE-OS) source code (the community-maintained DDE 15) and are cited by file and line number in [`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md). Deliberate modern refinements, such as hairline borders, softer drop shadows, and theme-aware notification tiles, are marked 〔演进〕 (evolved) in the spec.
+- **Pixel-accurate DDE 15 design.** Sizes, opacities, corner radii, and animation curves come directly from the [GXDE-OS](https://github.com/GXDE-OS) source code (the community-maintained DDE 15) and are cited by file and line number in [`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md). Deliberate modern refinements, such as hairline borders, softer drop shadows, and theme-aware notification tiles, are marked 〔演进〕 (evolved) in the spec.
 - **One shell instead of a dozen daemons.** Taskbar, optional top status bar, fullscreen and mini app launchers, slide-out control center, grouped notification center, volume and brightness OSD, wallpaper manager, lock screen, fullscreen shutdown screen, and a native Polkit authentication agent all run in one process.
 - **Two taskbar modes plus an optional status bar.** Switch at any time between Fashion mode, a centered floating dock, and Efficient mode, a full-width edge bar with customizable left, center, and right widget zones. Both work on all four screen edges. In Fashion mode, you can also enable an independent macOS-style top status bar.
 - **Desktop-wide light and dark themes.** Frosted glass surfaces and `*-symbolic` monochrome icons adapt to light and dark modes, or pull a palette from your current wallpaper to theme GTK, terminals, and editors. A built-in `darkman` and `xdg-desktop-portal` daemon keeps GTK4, Qt, Electron apps, and `~/.local/share/{dark,light}-mode.d/` hook scripts in sync.
 - **Six Wayland compositors and built-in plugins.** Supports Niri, Hyprland, Sway, Scroll, Labwc, and MangoWC with multi-monitor layouts, per-display overrides, desktop widgets, and automatic settings migrations. Ships with a taskbar USB drive manager (mount, check capacity, and safely power off drives) and a Niri overview listener that opens the launcher as soon as you start typing in overview mode.
-- **No telemetry or brand clutter.** Upstream telemetry, update checks, and sponsor banners are removed, along with lock-screen, session-menu, and panel layout options that have no DDE counterpart. See [`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §6.1 for the complete removal registry.
+- **No telemetry or brand clutter.** Upstream telemetry, update checks, and sponsor banners are removed, along with lock-screen, session-menu, and panel layout options that have no DDE counterpart. See [`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md) §6.1 for the complete removal registry.
 
 ---
 
@@ -98,10 +98,10 @@ Run `nosdshell --version` to print the shell and Quickshell versions. Shell comp
 
 ## Documentation
 
-- **[Wiki](https://nosdshell.github.io/nosDshell/)**: complete archive of the upstream Noctalia v4 documentation (installation, configuration, theming, plugin development, and IPC reference).
-- **[`DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md)**: the DDE 15 visual and interaction specification. Every surface follows it.
+- **[Wiki](https://shinebreaker.github.io/nosdshell/legacy/)**: complete archive of the upstream Noctalia v4 documentation (installation, configuration, theming, plugin development, and IPC reference).
+- **[`docs/nosdshell/DESIGN.md`](../../../../../docs/nosdshell/DESIGN.md)**: the DDE 15 visual and interaction specification. Every surface follows it.
 - **[`AGENTS.md`](AGENTS.md)**: architecture and maintenance rules, linking to [`CODING_STANDARDS.md`](../../../../../docs/nosdshell/CODING_STANDARDS.md), [`DEBUGGING.md`](../../../../../docs/nosdshell/DEBUGGING.md), and [`TOOLS.md`](../../../../../docs/nosdshell/TOOLS.md) by task type.
-- **[`CHANGELOG.md`](CHANGELOG.md)** and **[`docs/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)**: release notes and release workflow.
+- **[`CHANGELOG.md`](CHANGELOG.md)** and **[`docs/nosdshell/RELEASE.md`](../../../../../docs/nosdshell/RELEASE.md)**: release notes and release workflow.
 
 ---
 

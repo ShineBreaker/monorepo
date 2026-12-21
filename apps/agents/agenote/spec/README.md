@@ -1,6 +1,6 @@
 # spec/ — 跨组件语义的单一真相源
 
-这里放**跨宿主复制**的语义：完成信号清单、时序阈值、每宿主注入预算。决策依据见 [`docs/adr/0005`](../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)。
+这里放**跨宿主复制**的语义：完成信号清单、时序阈值、每宿主注入预算。决策依据见 [`docs/agenote/adr/0005`](../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)。
 
 ## 为什么不放所有配置
 

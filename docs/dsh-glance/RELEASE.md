@@ -2,7 +2,7 @@
 
 This document defines how `dsh-glance` is versioned, built, verified and
 released. It is the authoritative release policy for maintainers and
-automation; `docs/SPEC.md` remains the authority for product behavior.
+automation; `docs/dsh-glance/SPEC.md` remains the authority for product behavior.
 
 ## Versioning
 

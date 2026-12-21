@@ -77,6 +77,6 @@ node --check packages/agenote-cindy/node/worker.cjs
 
 ## 相关
 
-- 功能基线与豁免：`docs/PLUGIN_CAPABILITIES.md`
+- 功能基线与豁免：`docs/agenote/PLUGIN_CAPABILITIES.md`
 - 跨宿主信号 / 预算 / 时序：`spec/injection.toml`
 - 行为规范（写入流程、卡片格式、策展策略）：`packages/agenote-skills`

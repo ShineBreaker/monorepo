@@ -37,7 +37,8 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 | GitHub Release 创建、更新与资产上传策略              | .github/scripts/publish-release.sh                         |
 | 文档路径、图片、标题锚点和矩阵校验                   | tooling/check-docs.py                                      |
 | workflow YAML、哈希格式与项目工作目录校验            | .github/scripts/check-workflows.rb                         |
-| 项目内语义源                                         | 各项目自己的 AGENTS.md、spec/ 与 ADR                       |
+| 跨项目 UI/UX 设计准则                               | docs/DESIGN.md（全仓库最高设计准则；项目级设计规范只做领域落地） |
+| 项目内语义源                                         | 各项目自己的 AGENTS.md、spec/ 与 ADR（不得违背 docs/DESIGN.md） |
 
 候选组件的审计证据、保留基准与不合并理由见 [初始统一审计](decisions/0001-monorepo-unification.md)；CI 与 Release 的单入口裁决见 [ADR 0002](decisions/0002-unified-ci-release.md)。
 

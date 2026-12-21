@@ -61,7 +61,7 @@ Native UI 的组件面覆盖侧栏、路由、表格、表单、对话框、进�
 
 ### 3.2 blue 命令
 
-22 条命令，分部署、编辑、频道、子模块、维护、Stow、验证七组（分组见 `docs/SYSTEM-MODEL.md` §5）。与本应用相关的关键事实：
+22 条命令，分部署、编辑、频道、子模块、维护、Stow、验证七组（分组见 `docs/guix-center/SYSTEM-MODEL.md` §5）。与本应用相关的关键事实：
 
 - `blue` 以当前工作目录为仓库根（`%repo-root = (getcwd)`），子进程必须把 cwd 设为仓库根。
 - `blue rebuild` 内部经锁定频道调用 `sudo guix time-machine --channels=<lock> -- system reconfigure`；sudo 密码提示需要终端，世代修剪放在最前以覆盖 15 分钟 sudo 宽限期。

@@ -6,13 +6,13 @@
 
 ### 经典 deepin 15 毛玻璃美学 × Noctalia v4 全套桌面能力，开箱即用的 Wayland 桌面外壳
 
-[English](packages/nosdshell/README_EN.md) · [Wiki 文档](https://nosdshell.github.io/nosd/) · [设计规范](../../../docs/nosdshell/DESIGN.md) · [更新日志](packages/nosdshell/CHANGELOG.md)
+[English](packages/nosdshell/README_EN.md) · [Wiki 文档](https://shinebreaker.github.io/nosdshell/legacy/) · [设计规范](../../../docs/nosdshell/DESIGN.md) · [更新日志](packages/nosdshell/CHANGELOG.md)
 
-[![GitHub Release](https://img.shields.io/github/v/release/nosDshell/nosd?style=for-the-badge&label=release&color=0081ff)](https://github.com/nosDshell/nosd/releases)
+[![GitHub Release](https://img.shields.io/github/v/release/ShineBreaker/monorepo?style=for-the-badge&label=release&color=0081ff)](https://github.com/ShineBreaker/monorepo/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-red?style=for-the-badge)](packages/nosdshell/LICENSE)
 [![Wayland](https://img.shields.io/badge/wayland-native-blueviolet?style=for-the-badge)](https://wayland.freedesktop.org)
 [![Quickshell](https://img.shields.io/badge/built%20on-quickshell-green?style=for-the-badge)](https://quickshell.outfoxxed.me)
-[![Docs](https://img.shields.io/badge/wiki-noctalia%20v4%20mirror-orange?style=for-the-badge)](https://nosdshell.github.io/nosd/)
+[![Docs](https://img.shields.io/badge/wiki-noctalia%20v4%20mirror-orange?style=for-the-badge)](https://shinebreaker.github.io/nosdshell/legacy/)
 
 <img src="packages/nosdshell/Assets/Screenshots/nosdshell-desktop-light.jpg" alt="nosDshell 桌面（亮色主题）" />
 
@@ -30,12 +30,12 @@ Wayland 平铺与滚动合成器（Niri、Hyprland、Sway 等）轻快高效，�
 
 ## 为什么选择 nosDshell
 
-- **经典 DDE 15 视觉，像素级考据。** 尺寸、透明度、圆角和动效曲线均取自 [GXDE-OS](https://github.com/GXDE-OS)（DDE 15 社区维护版）源码，在 [`DESIGN.md`](../../../docs/nosdshell/DESIGN.md) 中逐项标注源文件与行号。针对现代高分屏补充的发丝描边、柔和投影和跟随主题的通知气泡，在规范中明确标为〔演进〕。
+- **经典 DDE 15 视觉，像素级考据。** 尺寸、透明度、圆角和动效曲线均取自 [GXDE-OS](https://github.com/GXDE-OS)（DDE 15 社区维护版）源码，在 [`docs/nosdshell/DESIGN.md`](../../../docs/nosdshell/DESIGN.md) 中逐项标注源文件与行号。针对现代高分屏补充的发丝描边、柔和投影和跟随主题的通知气泡，在规范中明确标为〔演进〕。
 - **一个进程配齐整套桌面。** 内置任务栏、可选顶部状态栏、全屏与迷你启动器、右侧滑出式控制中心、应用分组通知、音量与亮度 OSD、壁纸选择器、锁屏、全屏关机界面，以及原生的 Polkit 提权认证对话框，无需再拼装零散组件。
 - **双形态任务栏与可选状态栏。** 随时在居中的"时尚模式"悬浮任务栏与贴边通栏的"高效模式"之间切换，支持上、下、左、右四个停靠方向。高效模式支持左、中、右三区插件自由编排；时尚模式下还可额外开启独立的 macOS 式状态栏。
 - **全桌面统一的明暗切换与壁纸取色。** 毛玻璃表面与 `*-symbolic` 单色图标随亮色、暗色主题自动切换，也支持从当前壁纸提取调色板并生成 GTK、终端与编辑器配色。内置兼容 `darkman` 与 `xdg-desktop-portal` 的单进程守护服务，让 GTK4、Qt、Electron 应用与 `~/.local/share/{dark,light}-mode.d/` 脚本共用同一份明暗状态。
 - **跨合成器支持与内置实用插件。** 原生适配 Niri、Hyprland、Sway、Scroll、Labwc、MangoWC 六种 Wayland 合成器，支持多显示器独立配置、桌面挂件与设置自动迁移。随包内置 USB 存储管理插件（一键挂载、查看容量、安全断电弹出）与 Niri 概览直输搜索插件（在概览视图下直接打字即可唤出启动器搜索）。
-- **干净纯粹，零遥测打扰。** 移除了上游的遥测上报、内置更新提示和赞助者展示等品牌服务，以及在 DDE 布局下没有对应物的锁屏、会话菜单和面板选项（完整移除清单见 [`DESIGN.md`](../../../docs/nosdshell/DESIGN.md) §6.1）。版本更新统一交由系统包管理器。
+- **干净纯粹，零遥测打扰。** 移除了上游的遥测上报、内置更新提示和赞助者展示等品牌服务，以及在 DDE 布局下没有对应物的锁屏、会话菜单和面板选项（完整移除清单见 [`docs/nosdshell/DESIGN.md`](../../../docs/nosdshell/DESIGN.md) §6.1）。版本更新统一交由系统包管理器。
 
 ---
 
@@ -182,15 +182,15 @@ python3 tools/gen-themes.py --check
 python3 tools/check-tokens.py .
 ```
 
-改数值的流程：[`DESIGN.md`](../../../docs/nosdshell/DESIGN.md)（可读权威）
+改数值的流程：[`docs/nosdshell/DESIGN.md`](../../../docs/nosdshell/DESIGN.md)（可读权威）
 → `spec/tokens.toml` → Shell 与 `python3 tools/gen-themes.py` 派生产物，同提交落地。
 
 ### 发版
 
-各组件独立发版：tag `<component>-v<version>` 触发对应流水线
+各组件独立发版：tag `<component>-v<version>` 由总 Release workflow 按组件路由到对应构建 profile
 （`.github/workflows/release.yml` → `tools/release/build.py`）。
-流程细节见 [`docs/RELEASE.md`](../../../docs/nosdshell/RELEASE.md)
-与 [`docs/adr/0001`](../../../docs/nosd-monorepo/adr/0001-monorepo.md)。
+流程细节见 [`docs/nosdshell/RELEASE.md`](../../../docs/nosdshell/RELEASE.md)
+与 [`docs/nosd-monorepo/adr/0001`](../../../docs/nosd-monorepo/adr/0001-monorepo.md)。
 
 ### 开发与验证
 
@@ -209,10 +209,10 @@ shell 的常用开发命令封装在 `packages/nosdshell/justfile`：
 
 ## 文档导航
 
-- **[Wiki 文档站](https://nosdshell.github.io/nosd/)**：完整托管上游 Noctalia v4 文档存档（安装配置、主题模板、插件开发、IPC 接口参考）。
-- **[`DESIGN.md`](../../../docs/nosdshell/DESIGN.md)**：DDE 15 视觉与交互设计规范，所有界面表现以该规范为准。
+- **[Wiki 文档站](https://shinebreaker.github.io/nosdshell/legacy/)**：完整托管上游 Noctalia v4 文档存档（安装配置、主题模板、插件开发、IPC 接口参考）。
+- **[`docs/nosdshell/DESIGN.md`](../../../docs/nosdshell/DESIGN.md)**：DDE 15 视觉与交互设计规范，所有界面表现以该规范为准。
 - **[`AGENTS.md`](packages/nosdshell/AGENTS.md)**：shell 工程规范，按任务类型关联 [`CODING_STANDARDS.md`](../../../docs/nosdshell/CODING_STANDARDS.md)、[`DEBUGGING.md`](../../../docs/nosdshell/DEBUGGING.md) 与 [`TOOLS.md`](../../../docs/nosdshell/TOOLS.md)。
-- **[`CHANGELOG.md`](packages/nosdshell/CHANGELOG.md)** 与 **[`docs/RELEASE.md`](../../../docs/nosdshell/RELEASE.md)**：版本演进记录与发版流程。
+- **[`CHANGELOG.md`](packages/nosdshell/CHANGELOG.md)** 与 **[`docs/nosdshell/RELEASE.md`](../../../docs/nosdshell/RELEASE.md)**：版本演进记录与发版流程。
 
 ---
 

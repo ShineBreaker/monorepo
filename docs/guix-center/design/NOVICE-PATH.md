@@ -45,7 +45,7 @@
 2. **只拆一个能说清来源的集合。** 当前支持通过界面新建包或服务集合、使用 7 类 `simple-service` 场景向导，并在服务页通过多选移动具名集合的本地服务条目；如从社区模块树批量收敛为推荐结构，可使用 `gcmigrate` 工具链（`audit` / `flatten-modules` / `gen-imports` / `expand-transforms` / `merge-defines` / `verify`）按阶段验证后写入。仍不支持从匿名内联 `services` 一键抽取独立模块或批量迁移包集合；手工拆分时保留原顺序、`%base-services`/`%desktop-services`、依赖和相对 `local-file`，不要复制出第二份服务。
 3. **两边都验，而不是比目录名。** 重新打开，原处没有重复条目，目标可继续添加，注释、用户和其他域未动；在相同锁、相同机器输入下分别求值及构建。对声称「只搬位置」的改动，比有效包/服务和推导变化，说明因来源路径产生的差异。未验证的 boot 或 activation 不能由源码相似推得。
 
-参考配置把装配留在 `config.scm` / `home.scm`，各域在 `lib/system/`、`lib/home/`，重复使用的数据在 `lib/shared/`，包组在 `packages/`，机器数据与文件资产各有出处。界面已经能在这样的仓库做字段、集合、服务片段和跨文件分类。**缺的是从安装器写法到这个状态的第一两步**，不是再让新手按维护者的迁移清单建目录。可对照 [`docs/WRITE-MODEL.md`](../WRITE-MODEL.md) 与[含模块的小样本](../examples/minimal-repo)；它们不是本机安装模板。
+参考配置把装配留在 `config.scm` / `home.scm`，各域在 `lib/system/`、`lib/home/`，重复使用的数据在 `lib/shared/`，包组在 `packages/`，机器数据与文件资产各有出处。界面已经能在这样的仓库做字段、集合、服务片段和跨文件分类。**缺的是从安装器写法到这个状态的第一两步**，不是再让新手按维护者的迁移清单建目录。可对照 [`docs/guix-center/WRITE-MODEL.md`](../WRITE-MODEL.md) 与[含模块的小样本](../examples/minimal-repo)；它们不是本机安装模板。
 
 ### 不能从界面推断的机器事实
 

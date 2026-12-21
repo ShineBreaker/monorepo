@@ -101,11 +101,11 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 CI 配置在 `.github/workflows/`：
 
 - **`monorepo-ci.yml`**（在 monorepo 仓库根）：项目路径变化时由总矩阵选中 Dakala，运行 `just ci dakala` 并上传 `dakala-debug` APK artifact。
-- **`release.yml`**（唯一 Release 入口）：`dakala-v*` tag 被总路由识别后，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
+- **`release.yml`**（唯一 Release 入口）：`dakala-v*` tag 被总路由识别后，构建 APK 并创建 GitHub Release；release notes 自动取 `docs/dakala/CHANGELOG.md` 中 `## [x.y.z]` 段落的正文。
 
 ### 发版步骤
 
-1. 在 `docs/CHANGELOG.md` 顶部把 `[Unreleased]`（或新增一节）写成 `## [x.y.z] - YYYY-MM-DD`，该段落即发布文案。
+1. 在 `docs/dakala/CHANGELOG.md` 顶部把 `[Unreleased]`（或新增一节）写成 `## [x.y.z] - YYYY-MM-DD`，该段落即发布文案。
 2. `app/build.gradle.kts` 中 `versionCode` 递增、`versionName` 改为 `x.y.z`。
 3. 提交后打 **annotated tag**（`git tag -a`），然后**带 `--follow-tags` 推送**：
 

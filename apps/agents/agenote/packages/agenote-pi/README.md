@@ -39,7 +39,7 @@ Subagent processes take no part in any of this. A process carrying `PI_BLOCKED_A
 
 ## Deploy
 
-agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote). The standalone repo and the Guix-configs submodule flow are gone (see docs/adr/0005 in the monorepo).
+agenote-pi lives at `packages/agenote-pi` in the [agenote monorepo](https://github.com/ShineBreaker/monorepo/tree/main/apps/agents/agenote). The standalone repo and the Guix-configs submodule flow are gone (see `docs/agenote/adr/0005` in the monorepo).
 
 Deployment is managed by the Guix-configs dotfiles: `agenote.lock` pins a release tag (`agenote-pi-v<version>`), and `sync-agenote.sh` fetches the matching GitHub Release tarball, verifies its sha256, and symlinks the extension into the omp extension directory. See [Agenote ADR 0005](../../../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md) for the mechanism.
 

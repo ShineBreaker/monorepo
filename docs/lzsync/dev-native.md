@@ -6,7 +6,7 @@
 
 ## 1. 版本钉死策略
 
-**librealm 钉死 realm-core 20.1.x（当前 20.1.1），绝不浮动**。依据 `docs/design.md` §1.1 S5a（file format 版本防线）：
+**librealm 钉死 realm-core 20.1.x（当前 20.1.1），绝不浮动**。依据 `docs/lzsync/design.md` §1.1 S5a（file format 版本防线）：
 
 - 四端 `osu.Game/osu.Game.csproj` 的 Realm 包引用均为 20.1.0（2026-12-12 经 GitHub API 复核：官方 `c752ffb` :40、delta `b50ac1d` :42、Ez2Lazer `9190e03` :44、g0v0 `691c28e` :66），内置 core 20.1.1，file format v24；
 - realm 文件格式 v10+ 的自动升级**不可逆**（旧 SDK 无法再打开），携带高版本 core 触碰用户库等于替用户做不可逆决定；

@@ -6,17 +6,19 @@
 
 | 需要处理的内容                        | 进入前必须阅读                                                   |
 | ------------------------------------- | ---------------------------------------------------------------- |
+| 任何 UI/UX 设计、实现与评审            | [docs/DESIGN.md](docs/DESIGN.md)（全仓库最高设计准则）            |
 | 分支、提交、验证、CI 任务             | [docs/workflow.md](docs/workflow.md)                             |
 | 架构边界、共享代码、依赖方向          | [docs/architecture.md](docs/architecture.md)                     |
 | 代码质量、错误处理、测试与依赖准入    | [docs/engineering-principles.md](docs/engineering-principles.md) |
 | 语言、交互、工具与禁止项              | [docs/user-preferences.md](docs/user-preferences.md)             |
 | 某个应用的实现或发布                  | 应用目录内的 AGENTS.md 与 README.md                              |
-| 主题令牌、注入协议、UI 规格等领域细节 | 对应应用的 docs/、spec/ 或根 .agents/skills/                     |
+| 主题令牌、注入协议、UI 规格等领域细节 | 对应项目的 `docs/<项目>/`、应用内 `spec/` 或根 `.agents/skills/` |
 
 只在触发条件满足时读取 L1/L2 文件，不把所有应用文档预加载到上下文。
 
 ## 全局硬约束
 
+- [docs/DESIGN.md](docs/DESIGN.md) 是全仓库所有面向用户界面的最高设计准则；项目级设计规范、现有实现与之冲突时以它为准。
 - 分支使用各应用的独立版本与 tag 规则。默认禁止在本地执行 git push、发布制品或创建远端 Release；用户明确授权时允许执行。
 - 项目局部 Justfile 必须实现 `build`、`run`、`test`、`ci`；`tooling/project-matrix.toml` 是项目与 CI 环境的登记 SSOT，`just check` 校验契约。统一入口为 `just build/run/test/ci <项目>`。
 - 只有一个常规 CI 触发入口 `.github/workflows/monorepo-ci.yml`；项目 CI 通过矩阵与路径差异选择，新增项目无需新建 workflow。

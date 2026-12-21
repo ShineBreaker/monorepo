@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![Build status](https://github.com/termux/termux-float/workflows/Build/badge.svg)](https://github.com/termux/termux-float/actions)
+[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml)
 [![Join the chat at https://gitter.im/termux/termux](https://badges.gitter.im/termux/termux.svg)](https://gitter.im/termux/termux)
 
 A [Termux] plugin app to show the terminal in a floating terminal window.
@@ -39,13 +39,11 @@ The `F-Droid` app often may not notify you of updates and you will manually have
 
 ### Github
 
-`Termux:Float` application can be obtained on `Github` either from [`Github Releases`](https://github.com/termux/termux-float/releases) for version `>= 0.15.0` or from [`Github Actions`](https://github.com/termux/termux-float/actions/workflows/github_action_build.yml?query=branch%3Amaster+event%3Apush).
+This fork's APKs are published in the [monorepo Releases](https://github.com/ShineBreaker/monorepo/releases); release APKs are listed under the `Assets` drop-down and attached automatically when a version is released.
 
-The APKs for `Github Releases` will be listed under `Assets` drop-down of the release. These are automatically attached when a new version is released.
+CI builds for trusted `main` pushes, scheduled runs, and manual runs are uploaded as workflow artifacts by the monorepo's central [monorepo-ci workflow](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml). These builds are for trying the latest changes before a release; downloading artifacts requires a [GitHub account](https://github.com/login). Pull-request CI builds only the `+github.release` test-key variant.
 
-The APKs for `Github Actions` will be listed under `Artifacts` section of the workflow run. These are created for each commit/push done to the repository and can be used by users who don't want to wait for releases and want to try out the latest features immediately or want to test their pull requests. Note that for action workflows, you need to be [**logged into a `Github` account**](https://github.com/login) for the `Artifacts` links to be enabled/clickable. If you are using the [`Github` app](https://github.com/mobile), then make sure to open workflow link in a browser like Chrome or Firefox that has your Github account logged in since the in-app browser may not be logged in.
-
-Each release and action build ships two signing variants: `+github.release` signed with the bundled test key (compatible with upstream GitHub builds of Termux) and `+emacs.release` signed with the GNU Emacs build key (for the re-signed Termux app). Install the one matching your Termux install's signature — the variants are not interchangeable with each other or with other sources.
+Each release build ships two signing variants: `+github.release` signed with the bundled test key (compatible with upstream GitHub builds of Termux) and `+emacs.release` signed with the GNU Emacs build key (for the re-signed Termux app); trusted `main` and scheduled CI builds also produce both, while PR CI builds only `+github.release`. Install the one matching your Termux install's signature — the variants are not interchangeable with each other or with other sources.
 
 ### Google Play Store **(Deprecated)**
 

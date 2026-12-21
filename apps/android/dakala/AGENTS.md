@@ -2,6 +2,8 @@
 
 > Android 日常打卡提醒应用。监测应用使用时长，在设定时间提醒未完成打卡。
 
+界面与交互设计遵循 [全局设计准则](../../../docs/DESIGN.md)；与全局准则冲突时以全局准则为准。
+
 ## 构建命令
 
 ```bash
@@ -74,10 +76,10 @@ app/src/main/java/com/dakala/app/
 
 ## 改进流程
 
-改代码前先读 `docs/CONTRIBUTING.md`（分区审计 → 独立复核 → 最小实施 → 验收 → 门禁 → 提交）。
+改代码前先读 `docs/dakala/CONTRIBUTING.md`（分区审计 → 独立复核 → 最小实施 → 验收 → 门禁 → 提交）。
 
 - **门禁**：`./gradlew ktlintCheck test --no-configuration-cache` 必须绿才提交；交付前加跑 `./gradlew assembleDebug --no-configuration-cache`。
-- **提交**：约定式提交；类型表来源为本机 `~/.config/git/gitmessage`，格式（header/body/署名）见 `docs/CONTRIBUTING.md`。
+- **提交**：约定式提交；类型表来源为本机 `~/.config/git/gitmessage`，格式（header/body/署名）见 `docs/dakala/CONTRIBUTING.md`。
 
 ## 技术约束
 
@@ -99,8 +101,8 @@ app/src/main/java/com/dakala/app/
 
 ## 文档
 
-- `docs/BUILD.md` — 构建指南（含 Guix 环境特殊说明）
-- `docs/GUIX_ANDROID_BUILD.md` — Guix 系统上构建 Android 的详细文档
-- `docs/CHANGELOG.md` — 版本变更日志
-- `docs/CONTRIBUTING.md` — 改进循环、候选卡、门禁与提交规范
-- `docs/DESIGN.md` — 视觉与交互设计原则（配色、明暗切换、小部件、设置页）
+- `docs/dakala/BUILD.md` — 构建指南（含 Guix 环境特殊说明）
+- `docs/dakala/GUIX_ANDROID_BUILD.md` — Guix 系统上构建 Android 的详细文档
+- `docs/dakala/CHANGELOG.md` — 版本变更日志
+- `docs/dakala/CONTRIBUTING.md` — 改进循环、候选卡、门禁与提交规范
+- `docs/dakala/DESIGN.md` — 视觉与交互设计原则（服从全局设计准则；配色、明暗切换、小部件、设置页）

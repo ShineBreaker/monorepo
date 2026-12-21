@@ -1,5 +1,7 @@
 # nosDshell 设计规范：DDE 15 视觉语言
 
+> 本文件服从 [全局设计准则](../DESIGN.md)；与全局准则冲突时以全局准则为准。
+
 本文件规定 nosDshell 的视觉和交互风格，目标是让 Noctalia 的每项功能都以 deepin 15（DDE 15）的界面方式呈现。所有界面改动都要符合本规范。代码与规范冲突时改代码；确实要改规范，就单独提交，并在提交说明里写清理由。
 
 数值的来源是 `references/` 下的 GXDE-OS 仓库（DDE 15 的社区维护版，GPL-3.0，只供阅读）。出处写成 `gxde-dock/frame/item/appitem.cpp:297` 的形式，路径相对 `references/`。两种标记说明数值不是直接取自源码：

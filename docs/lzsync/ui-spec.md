@@ -1,6 +1,6 @@
 # LZSync 设计准则
 
-> UI/UX 唯一权威文档（v3，2026-12-12）。改任何前端样式、组件、文案、图标前先读这份。同步行为语义以 `docs/design.md` §0 为准，本文只定义它在界面上长什么样。`docs/design-mockup/` 是 v1 历史稿，仅 `icon-master.svg` 仍有效。
+> UI/UX 唯一权威文档（v3，2026-12-12）。改任何前端样式、组件、文案、图标前先读这份。同步行为语义以 `docs/lzsync/design.md` §0 为准，本文只定义它在界面上长什么样。`docs/lzsync/design-mockup/` 是 v1 历史稿，仅 `icon-master.svg` 仍有效。
 
 ## 0. 出发点
 

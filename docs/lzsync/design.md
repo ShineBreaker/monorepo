@@ -1,8 +1,10 @@
 # LZSync 同步与适配体系设计
 
+> 本文件服从 [全局设计准则](../DESIGN.md)；与全局准则冲突时以全局准则为准。
+
 > 定位：LZSync = 管理同一台机器上多个 osu!lazer fork（官方 lazer、DeltaLazer、Ez2Lazer、g0v0）与旧版 stable（文件系统端）数据目录的同步工具（Go 后端 + mygo 1.0 原生 UI），尽量同步所有可同步内容（曲库、收藏、皮肤、成绩、设置）。
 > **架构基线（用户拍板，PoC 通过后确立）**：hub-and-spoke——LZSync 以自有数据目录内的 **SQLite 中枢（hub）为单一真相源**存储全部相关数据，自有**内容寻址仓**存放实体文件；各 fork 的 realm 库与 files/ 降级为**投影/挂载点**（投放 = 写 realm 行 + 向游戏侧 files/ 建链接）。动机：realm 生态已停更（realm-dotnet 维护停摆，go-realm-options §1.3-5），把真相收敛在 LZSync 自有格式中，未来上游从 realm 切换走时只需重写投放器、hub 与仓不动。
-> 本文是施工蓝图：约束先于方案，每个决定标注依据。事实引用简写 `lazer-baseline` / `fork-delta` / `fork-ez2lazer` / `fork-g0v0` / `ezrealmsync-design` / `fork-comparison` / `go-realm-options`，均指 `docs/research/` 下同名调研文档（2026-10-24 完成，自包含，不依赖 `reference/` 存活）；PoC 实测结论标注「PoC 实证」。
+> 本文是施工蓝图：约束先于方案，每个决定标注依据。事实引用简写 `lazer-baseline` / `fork-delta` / `fork-ez2lazer` / `fork-g0v0` / `ezrealmsync-design` / `fork-comparison` / `go-realm-options`，均指 `docs/lzsync/research/` 下同名调研文档（2026-10-24 完成，自包含，不依赖 `reference/` 存活）；PoC 实测结论标注「PoC 实证」。
 > 四端事实速览（realm 系四端，fork-comparison §0/§1）：官方 lazer（schema 52，`client.realm`，目录 `osu`）、DeltaLazer（51，`client.realm`，`deltalazer`，Realm 与官方完全同构）、Ez2Lazer（**52012** = 52×1000+12，**`client_52012.realm`**，`osu-Ez2Lazer`，官方列全保留 + 7 规范列 + 4 张专有表 + EzRatingData embedded；ez 11 为 52011 / 10 列 / 7 表，fork-ez2lazer §2.9）、g0v0（52，`client.realm`，`g0v0`，schema 零结构改动，连独立服务器 g0v0.top）；另有第五个端 **stable**（旧版 osu!，本机经 wine 运行）：非 realm 库，数据形态是 `osu!.db` 二进制索引 + `Songs/`/`Skins/` 解包目录 + `collection.db`，走 `StorageLegacy` 分支（不参与数据根自动发现，注册时由用户指认；成绩/键位/Mod 预设没有投放载体）。
 
 ---
@@ -117,7 +119,7 @@ LZSync 本体是一座**收全的仓库**（hub），每个 fork 都是它的导
 | S3 | **不改 schema 版本、绝不迁移**：动态模式打开（不传 schema）钉死磁盘版本；磁盘版本号只读不写；要让库升版本，引导用户用对应 fork 的客户端打开一次 | 版本号是客户端迁移的输入，擅自改写会让下一个客户端按错误路径迁移或直接拒开（ezrealmsync-design §3.2；fork-comparison R4：把 Ez 号写进官方库，官方客户端立刻 SchemaMismatch） |
 | S4 | **软删优先**：删除 BeatmapSet/Score/Skin/ModPreset 一律写 `DeletePending = true`，由目标客户端下次开库时 `cleanupPendingDeletions` 兑现；唯一例外是收藏夹（无软删语义，整行 Remove，与官方一致） | 官方数据模型即软删（lazer-baseline §7.3-4；go-realm-options §1.2），物理删除绕过游戏侧清理与引用处理，风险不可控（ezrealmsync-design §5.1） |
 | S5 | **目标库被占用时拒绝写入**：写入前做进程守卫（检测各 fork 可执行进程，全平台）+ 占用探测，失败即拒绝并把「请先关闭游戏」作为一等公民提示，不做等待重试写入。占用探测的**跨平台语义**（realm-core 20.1.1 实测，`deploy/lock_unix.go` / `lock_windows.go` 头注）：Windows 试拿 realm 的命名互斥体（`InterprocessMutex` 写互斥，独占打开在该平台恒成功是假阴性）；Unix 对 `<db>.lock` 做排他 flock 非阻塞探测（`realm_open` 本身即持该锁，并发打开会阻塞，故必须在自身打开前探测）。探测成功立即释放，最终互斥仍由 realm 写会话保证；进程名扫描只负责提前给出友好提示 | Realm 跨进程共享同一库要求同架构且 core 版本兼容，写窗口 = 游戏进程关闭时（go-realm-options §1.3-7；ezrealmsync-design §5.5） |
-| S5a | **file format 版本防线**：LZSync 携带的 librealm 钉死 20.1.x，与四端精确对齐（四端 Realm NuGet 全部 20.1.0，见 `docs/research/` 摘录 → 内置 core 20.1.1 / file format v24；本仓库的钉死值在 `scripts/fetch-librealm.sh`、`scripts/build-librealm.sh`）；对打开失败的库（文件格式比自带 core 更新，未来某端升级 SDK 后的场景）一律拒绝读写并提示升级 LZSync，绝不尝试用更高版本 core 触碰用户库 | realm 文件格式 v10+ 的自动升级**不可逆**（无法被旧 SDK 打开，go-realm-options §1.3-2）——S1–S10 只防 schema 版本，此处补 file format 版本；同代对齐下无风险，防线针对未来分叉 |
+| S5a | **file format 版本防线**：LZSync 携带的 librealm 钉死 20.1.x，与四端精确对齐（四端 Realm NuGet 全部 20.1.0，见 `docs/lzsync/research/` 摘录 → 内置 core 20.1.1 / file format v24；本仓库的钉死值在 `scripts/fetch-librealm.sh`、`scripts/build-librealm.sh`）；对打开失败的库（文件格式比自带 core 更新，未来某端升级 SDK 后的场景）一律拒绝读写并提示升级 LZSync，绝不尝试用更高版本 core 触碰用户库 | realm 文件格式 v10+ 的自动升级**不可逆**（无法被旧 SDK 打开，go-realm-options §1.3-2）——S1–S10 只防 schema 版本，此处补 file format 版本；同代对齐下无风险，防线针对未来分叉 |
 | S6 | **File 表行与模型引用必须同一事务成对写入**；files/ 磁盘文件（链接或副本，§5.3）先于 Realm 行落地 | lazer 的 `Cleanup()` 会物理删除所有引用计数为零的 RealmFile 及其磁盘文件（lazer-baseline §1.4；fork-comparison R3）；先写行后落文件则产生读流失败的坏引用（fork-ez2lazer §6 外部托管行即此后果） |
 | S7 | **绝不写悬空行**：成绩在目标库找不到 `BeatmapHash` 对应难度即跳过并计数，绝不落地无谱面成绩；单独同步难度而目标缺父谱面集时报错阻止 | ScoreInfo.BeatmapInfo 官方允许为 null 但那是「谱面事后变化」的暂态；工具写入悬空行即制造坏数据（ezrealmsync-design §2.7、§2.8） |
 | S8 | **账号与成绩 id 不跨服务器对拷；谱面 id 按谱面域携带**：`Score.OnlineID/LegacyOnlineID`、`RealmUser.OnlineID` 只在两端 `ServerRealm` 相同时携带，任何端与 g0v0 之间新行置 -1、更新行不触碰。`BeatmapSet.OnlineID` / `Beatmap.OnlineID` 按 `BeatmapServerRealm`：g0v0 镜像官方谱面 id（与 Bancho 同属 `ppy`），跨端必须原样携带。来源 id ≤ 0 时不把目标已有 id 清掉；版本替换若新行没有可用谱面 id 或排行榜状态，保留目标旧行上已经能显示排行榜的值 | 成绩/用户 id 分属不同服务器（fork-g0v0 §7.5）。谱面 id 不是：g0v0-server `get_or_fetch` 调 `osu.ppy.sh/api/v2/beatmaps/lookup` 并保存返回的 id。客户端 `LeaderboardManager` 在 `OnlineID <= 0` 或 `Status <= Pending` 时直接 `BeatmapUnavailable`，`SoloPlayer` 在 `OnlineID <= 0` 时不提交 |
@@ -127,7 +129,7 @@ LZSync 本体是一座**收全的仓库**（hub），每个 fork 都是它的导
 
 ### 1.2 自包含
 
-- **C-1 代码与文档不得依赖 `reference/` 存在**：`reference/`（各 fork 与 EZRealmSync 的源码镜像）已整体删除；全部 fork 知识已摘录进 `docs/research/`（各调研文档头部声明自包含）。落法：代码内 fork 知识（列白名单、目录名、版本编码）以 `docs/research/` 摘录为准写成内部数据/fixture；运行时结构信息以「从真实库采集的结构档案」为准（见 §4.3），不从 `reference/` 读取任何东西。
+- **C-1 代码与文档不得依赖 `reference/` 存在**：`reference/`（各 fork 与 EZRealmSync 的源码镜像）已整体删除；全部 fork 知识已摘录进 `docs/lzsync/research/`（各调研文档头部声明自包含）。落法：代码内 fork 知识（列白名单、目录名、版本编码）以 `docs/lzsync/research/` 摘录为准写成内部数据/fixture；运行时结构信息以「从真实库采集的结构档案」为准（见 §4.3），不从 `reference/` 读取任何东西。
 
 ### 1.3 平台与分发
 
@@ -525,20 +527,20 @@ type ForkProfile struct {
 
 ## 6. UI 规划（mygo 页面结构）
 
-> 页面结构与视觉以 `docs/ui-spec.md` 为准（侧栏导航 = 同步 + 谱面集/收藏/皮肤/成绩 + 底部设置）；本节保留各功能的交互语义与数据面。**→ §0**：库卡主按钮 = 一轮同步（§0.4，两步确认）；数据页「同步所选」走同一流程；不再有「选目标 fork → 生成计划 → 投放」的单端手动链路作为主路径。
+> 页面结构与视觉以 `docs/lzsync/ui-spec.md` 为准（侧栏导航 = 同步 + 谱面集/收藏/皮肤/成绩 + 底部设置）；本节保留各功能的交互语义与数据面。**→ §0**：库卡主按钮 = 一轮同步（§0.4，两步确认）；数据页「同步所选」走同一流程；不再有「选目标 fork → 生成计划 → 投放」的单端手动链路作为主路径。
 
-当前信息架构（`docs/ui-spec.md` §2）：左侧栏常驻「同步」+ 四类资料库（谱面集 / 收藏 / 皮肤 / 成绩），设置固定在底部；没有「库管理」独立页，也没有顶栏——客户端的注册、识别与角色开关都在同步台的拓扑图上完成。各区块核心交互：
+当前信息架构（`docs/lzsync/ui-spec.md` §2）：左侧栏常驻「同步」+ 四类资料库（谱面集 / 收藏 / 皮肤 / 成绩），设置固定在底部；没有「库管理」独立页，也没有顶栏——客户端的注册、识别与角色开关都在同步台的拓扑图上完成。各区块核心交互：
 
 ### 6.1 客户端的注册与识别（同步台）
 
 - **自动发现**：扫描平台数据根 → 按 ForkProfile 识别端，列出候选（目录、库文件、大小）；首次打开且无任何客户端时自动扫描一次，之后经同步台「＋」节点的「扫描 / 选择文件夹…」触发，文件夹也可直接拖进窗口注册。
-- **客户端节点**（每个注册库一个，`docs/ui-spec.md` §3.3）：色点 + 端名、次行「官方版本 · files 体积」、磁盘 schema 版本（Ez 显示 `52012 = 官方 52 + Ez 12` 解码；**版本值带来源标注**——现场开库探测 / 文件名推断 / 结构档案缓存 / 「未知（运行中）」，游戏运行时开库探测会失败，降级链见 §3.2）、进程运行状态（实时）、**健康检查**（2026-12-01 落地：库文件可读性——`O_RDONLY` 打开即关，不碰 realm 会话；伴生文件状态 `.lock` / `.realm.management`；所在卷剩余空间；`files/` 是否含复制形态文件即该端投放走复制形态——异常时节点前显示一个可悬浮的告警徽标，人话原因进悬浮与次行小字）。
+- **客户端节点**（每个注册库一个，`docs/lzsync/ui-spec.md` §3.3）：色点 + 端名、次行「官方版本 · files 体积」、磁盘 schema 版本（Ez 显示 `52012 = 官方 52 + Ez 12` 解码；**版本值带来源标注**——现场开库探测 / 文件名推断 / 结构档案缓存 / 「未知（运行中）」，游戏运行时开库探测会失败，降级链见 §3.2）、进程运行状态（实时）、**健康检查**（2026-12-01 落地：库文件可读性——`O_RDONLY` 打开即关，不碰 realm 会话；伴生文件状态 `.lock` / `.realm.management`；所在卷剩余空间；`files/` 是否含复制形态文件即该端投放走复制形态——异常时节点前显示一个可悬浮的告警徽标，人话原因进悬浮与次行小字）。
 - **手动注册/移除**：自定义路径（storage.ini 场景）；移除仅解除管理，不碰磁盘（节点悬浮「⋯」→「移除」两步确认）。
 - 核心交互：**身份识别失败时**（未知 schema / 识别歧义）显示原始版本号与可选端色点，要求用户指认 fork，绝不猜。
 
 ### 6.2 资料库与待处理（Library / Inbox）
 
-当前实现没有独立的「对比预览」页：浏览 = 四类资料库页（谱面集 / 收藏 / 皮肤 / 成绩，`docs/ui-spec.md` §4），处置 = 同步台下方的待处理区（`docs/ui-spec.md` §3.5，冲突单位 + 谱面集「待确认」行）。数据面约束不变：
+当前实现没有独立的「对比预览」页：浏览 = 四类资料库页（谱面集 / 收藏 / 皮肤 / 成绩，`docs/lzsync/ui-spec.md` §4），处置 = 同步台下方的待处理区（`docs/lzsync/ui-spec.md` §3.5，冲突单位 + 谱面集「待确认」行）。数据面约束不变：
 
 - **全部查询走 hub，页面不触碰任何 fork 库**（§3.2）。资料库行 = 库内条目 ∪ 各端预演/删除组键的并集（`CompareService.Library`），配逐端覆盖态（该端已有 / 下一次同步会送达 / 冲突 / 待确认 / 已删除 / 没有且不会有）与行级最差态徽标；「几端持有此项」的数据面来自 `ForkPresence`。
 - **筛选**：页头搜索（标题/艺术家/作者/名称）+ 分段「全部 / 待处理（冲突 + 待确认）/ 已删除」——不是集合运算选择器；待处理条数同时驱动侧栏「同步」徽标。长列表由虚拟滚动承载（`ui.List`），不分页。
@@ -548,7 +550,7 @@ type ForkProfile struct {
 
 ### 6.3 收集与投放（Run）
 
-- **一轮同步（→ §0.4）**：入口只有一个——库卡主按钮的两步状态机（「同步」→ 拉取/预演完成后变「写入 N 项」→ 二次点击才执行），状态与旁边的取消按钮见 `docs/ui-spec.md` §3.4。进度按「快照（逐端）→ 判定 → 投放（逐端）→ 收尾重读」分段，逐端进度由各端连线实时呈现（上轨拉取、下轨写入，`docs/ui-spec.md` §3.2）；完成后点下轨胶囊打开该端报告。
+- **一轮同步（→ §0.4）**：入口只有一个——库卡主按钮的两步状态机（「同步」→ 拉取/预演完成后变「写入 N 项」→ 二次点击才执行），状态与旁边的取消按钮见 `docs/lzsync/ui-spec.md` §3.4。进度按「快照（逐端）→ 判定 → 投放（逐端）→ 收尾重读」分段，逐端进度由各端连线实时呈现（上轨拉取、下轨写入，`docs/lzsync/ui-spec.md` §3.2）；完成后点下轨胶囊打开该端报告。
 - **收集阶段**（多 fork 并行，入 hub 经排序闸门按端序放行——canonical 首见即定，不得随 goroutine 调度漂移，G20）：每 fork 两步进度——只读投影入 hub（对象计数）→ 收仓+回链（文件计数，含降级形态统计）；收集幂等可重跑（§3.3）；游戏运行中该 fork 直接提示并跳过。
 - **投放执行前确认**：没有独立检查页——确认动作就是库卡主按钮的第二次点击。可复核对的面 = `RunPreview`（逐目标端新增/更新/跳过条目数 + 本轮被跳过的端与原因 + 待处理/不支持计数），在待确认阶段展开于按钮上方；守卫状态、备份路径、链接能力诊断在客户端节点悬浮与设置页只读区呈现。
 - **投放进度**：连线即进度条（拉取中上轨右向填充、写入中下轨左向填充并带「+N / ✓ N / ✕」胶囊）；批级进度（总批数 / 当前批 / 批内阶段：文件就位计数 → 事务写入对象计数 → DriftGuard）经 mygo 事件实时推送（M-2）；**可取消，取消点在批间**（已提交批保留，批事务中不可打断，§3.3）。
@@ -557,7 +559,7 @@ type ForkProfile struct {
 
 ### 6.4 设置（Settings）
 
-- **同步范围（→ §0.2 B8/B9）**：数据板块开关（谱面集 / 收藏 / 皮肤 / 成绩 / 键位 / 规则集设置 / Mod 预设 / game.ini）；每端「来源」「目标」两个开关（新发现端默认皆开）。持久化于 `config.json`（§3.4）；界面上这两组开关在同步台（库卡的板块胶囊 = 板块开关，连线的上下轨 = 来源/目标），设置页只留低频项（`docs/ui-spec.md` §2/§3.2/§3.4）。
+- **同步范围（→ §0.2 B8/B9）**：数据板块开关（谱面集 / 收藏 / 皮肤 / 成绩 / 键位 / 规则集设置 / Mod 预设 / game.ini）；每端「来源」「目标」两个开关（新发现端默认皆开）。持久化于 `config.json`（§3.4）；界面上这两组开关在同步台（库卡的板块胶囊 = 板块开关，连线的上下轨 = 来源/目标），设置页只留低频项（`docs/lzsync/ui-spec.md` §2/§3.2/§3.4）。
 - **高级项**（`config.json` 的 `advanced` 节，`SettingsService.GetAdvanced/SetAdvanced`，改动即落盘并即时生效）：**备份保留份数**（`guard.Backups.Keep`，每次成功备份后按同名时间戳保留最新 N 份、其余连 `.sha256` 清理；0 = 全部保留。备份位置与「写前必有一份」不可关闭，S2 不受影响）；**链接策略偏好**（`filestore.Engine.Policy`：auto 分级 / copy 强制复制 / link 强制链接，link 在两级都不可用时报错而不降级——探测结果仍在基础信息区显示）；**每批上限**（按实体类覆盖 `deploy.Deps.BatchSizes`，缺省用 §3.3 内置值；map 就地改值对已构造的 Runner 即时生效）；**game.ini 键开关**（`inisettings.SetUserDisabled`：只能从四端共有集里减，收集面/同步面/执行期复核三处都不再出现；红灯键本就硬锁，UI 只列不可勾）；**进程守卫补充名单**（`guard.Guard.Extras`，按端并入 `ForkProfile.ProcessNames` 一起检测，用于 delta 等可执行名未登记的端——注意 g0v0 的进程名非常规：程序集名 `g0v0!` **带感叹号**，名单与自定义提示须按实际进程名匹配、不可想当然去掉 `!`）。
 - **只读信息**：备份目录与份数、hub 数据目录与 `hub.db` 路径、native 库**实际加载路径与 `realm_get_library_version`**（§6.1 的 P-2 诊断面）、内置守卫名单、链接能力探测结果。
 - **日志查看器**：`internal/logbuf` 进程内环形缓冲（2000 行）+ 每日落盘文件 `<dataDir>/logs/lzsync-YYYYMMDD.log`（按文件名保留最近 7 份，超出清理最旧），装配时把标准库 `log` 输出旁路进去（stderr 照常输出）；设置页尾部 500 行可刷新回看，并显示当日日志文件路径。

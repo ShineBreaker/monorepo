@@ -4,11 +4,13 @@
 the two equal goals: the pilot should feel accompanied by a precise, responsive machine,
 and the machine must never steal attention through jank, layout drift, or noisy motion.
 
+All UI/UX work follows the repository [global design guidelines](../../../docs/DESIGN.md); they take precedence over this project's design rules.
+
 ## First Pass
 
-1. Read [DESIGN.md](../../../docs/pi-ui/DESIGN.md) before changing layout, palette, HUD mode, visor art,
+1. Read [docs/pi-ui/DESIGN.md](../../../docs/pi-ui/DESIGN.md) before changing layout, palette, HUD mode, visor art,
    emotional copy, or telemetry rules.
-2. Read [docs/PI-API.md](../../../docs/pi-ui/PI-API.md) before adding an event, UI method, shortcut,
+2. Read [docs/pi-ui/PI-API.md](../../../docs/pi-ui/PI-API.md) before adding an event, UI method, shortcut,
    overlay, mouse handler, or lifecycle resource.
 3. Search the existing tests and the installed `node_modules/@earendil-works/` type
    declarations before assuming an API shape. Pi's internal method names are not an
@@ -140,13 +142,13 @@ an attractive frame that violates one of those is unfinished.
 - A new unit colorway belongs in `theme.ts` and palette tests, not in widget conditionals.
 - A new animation belongs in `motion.ts` and the scheduler's existing tier; do not add a
   `setInterval` in a widget.
-- A new Pi event or UI call belongs in `docs/PI-API.md` with the reason, guard, cleanup,
+- A new Pi event or UI call belongs in `docs/pi-ui/PI-API.md` with the reason, guard, cleanup,
   and test harness shape before it is wired into `index.ts`.
 - A new emotional line must be short enough for the narrow HUD, affirm pilot agency, and
   have a deterministic test at the state transition that emits it.
 - New visible copy must add matching English, Simplified Chinese, and Japanese entries,
   keep dynamic Pi values unmodified, and add an all-locale width/meaning test.
-- User-visible behavior changes update `README.md`, `DESIGN.md`, and `CHANGELOG.md` in the
+- User-visible behavior changes update `README.md`, `docs/pi-ui/DESIGN.md`, and `CHANGELOG.md` in the
   same change. Keep one authoritative definition in the document closest to the behavior;
   use links instead of copying long specifications.
 

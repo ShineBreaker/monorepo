@@ -37,7 +37,7 @@
 | B12 | 核实凭据模块契约覆盖完整 | `src/auth.rs` 已有 17 项针对性测试，`just code-verify` 全量通过；本次未增加重复测试 | `abc9fca` 之后无需代码改动，随文档批次记录 |
 | B08 | 收窄 Guix 插件安装并验证打包产物 | `just pkg-build` 两次构建，最终成功；产物清单确认插件无 `test/`；普通环境 `--status` 有输出 | `91bd2b3` |
 | B09 | 提取会话四态折叠器 | `just code-verify` 通过；迁移后 346 项 Rust 测试通过、17 项忽略，wire 格式变化由现有事件测试检出并修正 | `4d073da` |
-| B06 | 追加当前工程基线 | `docs/SPEC.md` 新增 §8，只记录新增能力与校验入口 | `635eb47` |
+| B06 | 追加当前工程基线 | `docs/dsh-glance/SPEC.md` 新增 §8，只记录新增能力与校验入口 | `635eb47` |
 | B01 | 主工作区回写治理分支 | 主工作区原始改动与 `a58ea5b` 逐文件一致后以 stash 移除；`git merge --ff-only refactor/glance-architecture` 快进到 `635eb47`，`git status --short` 为空 | `635eb47` |
 | B13 | 统一 `dsh.url` 保存形态为带尾斜杠基址 | `node --test dsh-glance-plugin/test` 45 项通过；`just code-verify` 通过（346 项 Rust 测试通过、17 项忽略） | `6f8a676` |
 | B07 | 真实 niri + dsh web 上执行主窗口与悬浮窗真机验收 | `just test-live` 退出码 0，15 项通过、0 失败，19 张截图落 `target/live-shots/`；9 项 pet 因无素材目录打印 `skipped` | `a305cb4` |

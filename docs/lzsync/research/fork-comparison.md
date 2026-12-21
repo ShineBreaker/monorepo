@@ -1,7 +1,7 @@
 # 四端数据层对比矩阵：osu!lazer × DeltaLazer × Ez2Lazer × g0v0
 
 > 用途：LZSync 多 fork 同步体系的设计基线——回答「四端哪些数据完全一致、可无损同步；哪些有差异、需要适配；哪些绝不该同步」。
-> 事实来源：本文全部事实取自 `docs/research/` 下六份调研文档（lazer-baseline / fork-delta / fork-ez2lazer / fork-g0v0 / ezrealmsync-design / go-realm-options），每项事实以「（来源文档 §章节）」标注，不依赖 `reference/` 源码目录存活。
+> 事实来源：本文全部事实取自 `docs/lzsync/research/` 下六份调研文档（lazer-baseline / fork-delta / fork-ez2lazer / fork-g0v0 / ezrealmsync-design / go-realm-options），每项事实以「（来源文档 §章节）」标注，不依赖 `reference/` 源码目录存活。
 > 写作纪律：只汇总对比六份调研的既有事实；调研中标注「未确认」的结论在本文保留同样标注，不以推测填充；调研之间记录冲突处如实并列并标「未确认」。
 > 六份调研均完成于 2026-10-24；官方 lazer 参照快照 HEAD `c752ffb`（2026-10-24，schema 52）。
 
@@ -556,9 +556,9 @@ flowchart TD
 
 | 文档 | 内容 |
 |---|---|
-| `docs/research/lazer-baseline.md` | 官方 lazer 数据层基线（目录/schema 字典/设置双轨/状态枚举/哈希语义/同步视角） |
-| `docs/research/fork-delta.md` | DeltaLazer 相对官方的差异（同构 Realm、gimmick 体系、禁登录） |
-| `docs/research/fork-ez2lazer.md` | Ez2Lazer 差异（双版本号、10+2 列、7 张表、外部托管、提交 gate） |
-| `docs/research/fork-g0v0.md` | g0v0 差异（零 schema 改动、自有服务器、RX/AP、规则集市场） |
-| `docs/research/ezrealmsync-design.md` | EZRealmSync 同步工具设计（DynamicRealm、白名单、收窄、守卫——方法论来源） |
-| `docs/research/go-realm-options.md` | Go 读写 .realm 技术路线（purego + realm-core 主推、并发与写窗口约束） |
+| `docs/lzsync/research/lazer-baseline.md` | 官方 lazer 数据层基线（目录/schema 字典/设置双轨/状态枚举/哈希语义/同步视角） |
+| `docs/lzsync/research/fork-delta.md` | DeltaLazer 相对官方的差异（同构 Realm、gimmick 体系、禁登录） |
+| `docs/lzsync/research/fork-ez2lazer.md` | Ez2Lazer 差异（双版本号、10+2 列、7 张表、外部托管、提交 gate） |
+| `docs/lzsync/research/fork-g0v0.md` | g0v0 差异（零 schema 改动、自有服务器、RX/AP、规则集市场） |
+| `docs/lzsync/research/ezrealmsync-design.md` | EZRealmSync 同步工具设计（DynamicRealm、白名单、收窄、守卫——方法论来源） |
+| `docs/lzsync/research/go-realm-options.md` | Go 读写 .realm 技术路线（purego + realm-core 主推、并发与写窗口约束） |

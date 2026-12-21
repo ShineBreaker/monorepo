@@ -26,7 +26,7 @@ agenote context --mode session|recall --query Q --budget N --host H [--format js
 
 **追加型三件套**（zcode/claude/codex/hermes 的每轮通道，防上下文累积膨胀）：①指纹+query 未变不重注（含被 `recall_min_score` 滤空的情况，记键零重跑）；②recall 门槛（prompt 有效长度 < `recall_min_query` 跳过，「继续/ok」类不注）；③单会话累计 ≤ 24000 字符触顶停 recall（SessionStart/compact 重置）。**这三项只有 `agenote inject` 一份实现**（`injectors/*` 只传事件与预算）。**重写型**（opencode / pi / dsh）：每请求幂等重写，只需指纹缓存。dsh 在同一份动态上下文快照里并置简报与召回，按「指纹 + 最近用户消息」缓存，无需累计预算。
 
-功能基线（每个宿主应实现哪些项、哪些豁免）见 [`docs/PLUGIN_CAPABILITIES.md`](../../../../../../docs/agenote/PLUGIN_CAPABILITIES.md)。
+功能基线（每个宿主应实现哪些项、哪些豁免）见 [`docs/agenote/PLUGIN_CAPABILITIES.md`](../../../../../../docs/agenote/PLUGIN_CAPABILITIES.md)。
 
 ## 目录
 

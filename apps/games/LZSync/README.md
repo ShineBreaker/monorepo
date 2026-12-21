@@ -6,10 +6,9 @@
 
 **One beatmap library across every osu! client on your machine.**
 
-[![Release](https://img.shields.io/github/v/release/ShineBreaker/LZSync?label=Release&color=7C6CF0)](https://github.com/ShineBreaker/monorepo/releases)
+[![Release](https://img.shields.io/github/v/release/ShineBreaker/monorepo?label=Release&color=7C6CF0)](https://github.com/ShineBreaker/monorepo/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/ShineBreaker/monorepo/release.yml?label=Build)](https://github.com/ShineBreaker/monorepo/actions/workflows/release.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2E3540)](https://github.com/ShineBreaker/monorepo/releases)
-[![Go](https://img.shields.io/github/go-mod/go-version/ShineBreaker/LZSync?color=00ADD8)](./go.mod)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](./LICENSE)
 [![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/lzsync)
 

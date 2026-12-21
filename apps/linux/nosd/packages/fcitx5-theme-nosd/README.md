@@ -16,8 +16,8 @@ guix install fcitx5-theme-nosd
 **手动**：
 
 ```sh
-git clone https://github.com/nosDshell/nosd
-cd nosd/packages/fcitx5-theme-nosd
+git clone https://github.com/ShineBreaker/monorepo
+cd monorepo/apps/linux/nosd/packages/fcitx5-theme-nosd
 make install          # 装到 $PREFIX/share/fcitx5/themes/{nosd,nosd-dark}
 ```
 
@@ -47,7 +47,7 @@ make install          # 装到 $PREFIX/share/fcitx5/themes/{nosd,nosd-dark}
 ## 发版
 
 独立组件发版：tag `fcitx5-theme-nosd-v<version>`，见仓根
-[`docs/adr/0001`](../../../../../docs/nosd-monorepo/adr/0001-monorepo.md) 与
+[`docs/nosd-monorepo/adr/0001`](../../../../../docs/nosd-monorepo/adr/0001-monorepo.md) 与
 `tools/release/build.py`。
 
 ## 参考

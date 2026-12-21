@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-[![构建状态](https://github.com/termux/termux-float/workflows/Build/badge.svg)](https://github.com/termux/termux-float/actions)
+[![CI](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml/badge.svg)](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml)
 [![加入 https://gitter.im/termux/termux 聊天室](https://badges.gitter.im/termux/termux.svg)](https://gitter.im/termux/termux)
 
 一个 [Termux] 插件应用，在悬浮终端窗口中显示终端。
@@ -39,13 +39,11 @@
 
 ### Github
 
-`Termux:Float` 可以在 `Github` 获取：[`Github Releases`](https://github.com/termux/termux-float/releases)（`>= 0.15.0`）或 [`Github Actions`](https://github.com/termux/termux-float/actions/workflows/github_action_build.yml?query=branch%3Amaster+event%3Apush) 构建产物。
+本 fork 的 APK 发布在 [monorepo Releases](https://github.com/ShineBreaker/monorepo/releases)，release 的 APK 在 `Assets` 折叠区中，随新版本自动上传。
 
-`Github Releases` 的 APK 在 release 的 `Assets` 折叠区中，随新版本自动上传。
+受信任 `main` 推送、定时运行与手动运行的 CI 构建由 monorepo 中央 [monorepo-ci workflow](https://github.com/ShineBreaker/monorepo/actions/workflows/monorepo-ci.yml) 上传为工作流 artifacts，适合在正式发版前体验最新改动；下载 artifacts 需要[登录 GitHub 账号](https://github.com/login)。PR CI 只构建 `+github.release` testkey 变体。
 
-`Github Actions` 的 APK 在工作流运行页面的 `Artifacts` 区，每次提交/推送都会生成，适合不想等 release、想立即体验新功能或测试 PR 的用户。注意必须[登录 `Github` 账号](https://github.com/login)才能下载 `Artifacts`；如果使用 `Github` 手机应用，请改用 Chrome、Firefox 等已登录账号的浏览器打开链接，应用内浏览器可能没有登录。
-
-每个 release 和 action 构建都提供两个签名变体：`+github.release`（仓库内置 testkey，与上游 GitHub 版 Termux 兼容）和 `+emacs.release`（GNU Emacs 构建密钥，用于重签名版 Termux）。安装与你 Termux 签名一致的那个——两个变体之间、以及与其他来源之间都不能互换。
+每个 release 构建提供两个签名变体：`+github.release`（仓库内置 testkey，与上游 GitHub 版 Termux 兼容）和 `+emacs.release`（GNU Emacs 构建密钥，用于重签名版 Termux）；受信任 `main` 与定时 CI 构建同样产出两个变体，PR CI 只产出 `+github.release`。安装与你 Termux 签名一致的那个——两个变体之间、以及与其他来源之间都不能互换。
 
 ### Google Play Store **（已弃用）**
 

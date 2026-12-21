@@ -96,8 +96,8 @@ The full command set, configuration, and architecture are in the [usage guide](.
 
 - [Usage guide](../../../../../docs/agenote/packages/agenote/usage.md): installation, command reference, configuration, architecture, development
 - [中文 README](README.zh.md)
-- [Contributing](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](../../../../../docs/agenote/packages/agenote/adr)
-- [Glossary](https://github.com/ShineBreaker/monorepo/blob/main/apps/agents/agenote/CONTEXT.md): what cards, memory entries, and reconcile actually mean
+- [Contributing](https://github.com/ShineBreaker/monorepo/blob/main/docs/agenote/CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Architecture decisions](../../../../../docs/agenote/packages/agenote/adr)
+- [Glossary](https://github.com/ShineBreaker/monorepo/blob/main/docs/agenote/CONTEXT.md): what cards, memory entries, and reconcile actually mean
 
 ## License
 

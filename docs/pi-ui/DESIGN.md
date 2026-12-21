@@ -2,6 +2,7 @@
 
 > **Identity**: NERV / MAGI Tactical Cockpit HUD for `pi` coding agent (`@earendil-works/pi-coding-agent` 1.9+).
 > **Dual Mandate**: High emotional immersion ("piloting a mecha") + uncompromising zero-lag TUI performance.
+> **Global authority**: the repository [global design guidelines](../DESIGN.md) take precedence over this file; this file only documents pi-ui's domain-specific application.
 
 ---
 

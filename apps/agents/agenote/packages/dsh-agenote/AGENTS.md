@@ -2,13 +2,15 @@
 
 DeepSeek Harness（DSH）的 agenote 集成插件：Cordis bundle，纯 ESM、无构建步骤。职责限于事件触发、命令快捷入口与宿主侧写入工具；行为规范归 `agenote-skills`，知识库操作归 `agenote` CLI，二者不在本仓库重复实现。
 
+界面与交互设计遵循 [全局设计准则](../../../../../docs/DESIGN.md)；与全局准则冲突时以全局准则为准。
+
 动事件投递或信号检测逻辑前，先读 `README.md` 的「设计要点」——每条规则的完整取舍分析都在那里。
 
 ## 改码规则
 
 - CLI 调用一律收敛在 `lib.js`：只读/毫秒级调用走 `runKb`（`spawnSync`），工具执行走 `runKbAsync`（`spawn` + Promise，不阻塞宿主事件循环）。两者同契约：数组传参（无 shell 注入面）、`AGENOTE_AGENT=dsh` 归因、统一超时与错误降级。
 - **记忆注入走 `systemPrompt.context`（重写型），不走 `agent.inject()` 或 followup**：动态上下文每次请求重新物化，简报与召回同快照、无累积风险；`agent.inject()` 是追加型通道，会留在历史里，只适合一次性通知。注入预算（`BRIEF_BUDGET` / `RECALL_BUDGET` / `CLI_TIMEOUT_MS`）是 `lib.js` 里的生成块，改 spec 后重跑 codegen。召回 query 从 durable log 取最近用户消息，缓存按「指纹 + query」；不要改成内存里的 `lastUserText`——它在完成信号触发后会被清空。
-- 功能清单与各宿主对照见 `docs/PLUGIN_CAPABILITIES.md`；新增能力先对照该表，改完同步矩阵。
+- 功能清单与各宿主对照见 `docs/agenote/PLUGIN_CAPABILITIES.md`；新增能力先对照该表，改完同步矩阵。
 - **宿主侧工具（`tools.js`）是沙箱边界的补丁，不是通用逃逸口**：DSH 文件沙箱只放行会话 cwd + `/tmp`，知识库在 `~/Documents/Org/agenote`，所以写入必须由宿主进程 spawn。可执行命令钉死在 agenote 写命令白名单上——不接受任意 `argv[0]`、不导入 shell；`viz`（会开宿主窗口）与只读命令不入表。
 - **写入引导只在插件侧做，不改 `agenote-skills`**：skill 是 pi/zcode/hermes/DSH 共用的真相源，DSH 的沙箱差异不进 skill。引导落在两处——工具描述（事前）与 `tools/post-execute` 纠偏（事后：bash 写命令 + 沙箱拒绝形态 → 注入提示指向 `agenote_write`）。纠偏只在失败时触发、不改写结果、异常回落原结果。
 - 投递二分：背景知识（健康度摘要）走 `ctx.systemPrompt.section()`——随请求进 system prompt，不产生 turn；任务提示（review/curate）走 `agent.followup()`——排独立 turn 并唤醒 driver。
@@ -34,7 +36,7 @@ DeepSeek Harness（DSH）的 agenote 集成插件：Cordis bundle，纯 ESM、�
 
 ## 发布
 
-发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../../../../docs/agenote/CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；渠道是 **npm + GitHub Release**（`release.yml` 的 `publish-npm` job 跑 `npm publish dist/*.tgz`），版本声明在 `package.json`。
+发布流程（版本号、CHANGELOG、tag、推送自查）由 monorepo 统一规定，见根 [CODING_STANDARDS.md §发版](../../../../../docs/agenote/CODING_STANDARDS.md#发版)。**tag 前缀即包名**，本包用 `dsh-agenote-vX.Y.Z`；渠道是 **npm + GitHub Release**（`.github/workflows/release.yml` 的 `publish-npm` job 跑 `npm publish dist/*.tgz`），版本声明在 `package.json`。
 
 本包独有的三条约束：
 

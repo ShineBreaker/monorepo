@@ -2,6 +2,8 @@
 
 `dsh-glance` is a lightweight native GTK companion and on-demand WebKit shell for a local DeepSeek Harness web service.
 
+UI/UX design follows the repository [global design guidelines](../../../docs/DESIGN.md); they take precedence over project-specific design rules.
+
 ## Collaboration conventions
 
 - Read this file and `docs/dsh-glance/SPEC.md` (at the monorepo root) before changing the project. The specification is the sole engineering authority; follow its milestone order, acceptance gates, architecture, and commit messages without skipping stages.

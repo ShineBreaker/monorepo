@@ -113,5 +113,5 @@ node packages/agenote-cindy/selftest.mjs
 
 - 跨宿主的信号 / 预算 / 时序：`spec/injection.toml`
 - 注入器架构与安装：`packages/agenote/injectors/README.md`
-- 组件职责边界：`docs/adr/0005-monorepo-unify-seven-components.md`
+- 组件职责边界：`docs/agenote/adr/0005-monorepo-unify-seven-components.md`
 - 编码与验证约定：`CODING_STANDARDS.md` §宿主适配、§验证

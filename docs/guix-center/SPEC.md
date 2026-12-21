@@ -6,8 +6,8 @@
 | 项 | 值 |
 | --- | --- |
 | 词汇 | `CONTEXT.md` |
-| 事实依据 | `docs/RESEARCH.md` |
-| 决策 | `docs/DECISIONS.md` |
+| 事实依据 | `docs/guix-center/RESEARCH.md` |
+| 决策 | `docs/guix-center/DECISIONS.md` |
 
 ## 0. 产品一句话
 
@@ -134,7 +134,7 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 
 ## 5. 说明书（配置作者用，可选）
 
-`guix-center/modules/<id>/module.scm` 只描述不写代码：把 §4 识别出的东西分组、起名、写帮助、指定「添加」的默认落点，并声明动作按钮、状态卡片、关联脚本（`scripts`）与密钥/密文在位探测项（`secrets`，只探测存在性，不读取密文正文，见 `docs/SYSTEM-MODEL.md`）。
+`guix-center/modules/<id>/module.scm` 只描述不写代码：把 §4 识别出的东西分组、起名、写帮助、指定「添加」的默认落点，并声明动作按钮、状态卡片、关联脚本（`scripts`）与密钥/密文在位探测项（`secrets`，只探测存在性，不读取密文正文，见 `docs/guix-center/SYSTEM-MODEL.md`）。
 
 ```scheme
 (guix-center-module
@@ -313,7 +313,7 @@ define 重命名由 `config.RenameDefine(file, old, new)` 完成：重写列 0 �
 
 ## 11.5 插件
 
-核心只支持 Guix 原生机制；用户自制机制（dotfiles 的 stow 部署、同步脚本、第三方工具包装）走插件。插件是独立可执行程序，协议契约见 `docs/PLUGINS.md`，编写指南在 monorepo 仓库根的 `.agents/skills/guix-center-plugins/SKILL.md`。
+核心只支持 Guix 原生机制；用户自制机制（dotfiles 的 stow 部署、同步脚本、第三方工具包装）走插件。插件是独立可执行程序，协议契约见 `docs/guix-center/PLUGINS.md`，编写指南在 monorepo 仓库根的 `.agents/skills/guix-center-plugins/SKILL.md`。
 
 - 发现：`<仓库>/guix-center/plugins/<id>/` 与 `$XDG_DATA_HOME/guix-center/plugins/<id>/`，仓库级遮蔽用户级；缺 `plugin.scm` 的目录忽略。
 - 声明：`(guix-center-plugin (id …) (version 1) (title …) (icon …) (page (order N)) (scan (exec "…")) (actions …))`，未知版本与缺字段 fail-closed。
@@ -417,7 +417,7 @@ flowchart LR
 
 ## 13. 打包与分发
 
-Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk`（GTK 4）与运行期 dlopen 所需库），wrapper 注入 `LD_LIBRARY_PATH`，`-ldflags -X` 注入 mygo 的包名、版本与 identifier；产物含 `bin/guix-center`、`bin/guix-center-helper`、`share/polkit-1/actions/*.policy`、desktop 文件与图标。包定义先进本仓库的开发期模块（monorepo 仓库根 `modules/monorepo/packages/guix-center.scm`）验证，再进 `jeans` 频道并加入系统包清单。细节见 `docs/PACKAGING.md`。
+Guix 包（`go-build-system`，`CGO_ENABLED=0`，输入 `gtk`（GTK 4）与运行期 dlopen 所需库），wrapper 注入 `LD_LIBRARY_PATH`，`-ldflags -X` 注入 mygo 的包名、版本与 identifier；产物含 `bin/guix-center`、`bin/guix-center-helper`、`share/polkit-1/actions/*.policy`、desktop 文件与图标。包定义先进本仓库的开发期模块（monorepo 仓库根 `modules/monorepo/packages/guix-center.scm`）验证，再进 `jeans` 频道并加入系统包清单。细节见 `docs/guix-center/PACKAGING.md`。
 
 ## 14. 测试
 

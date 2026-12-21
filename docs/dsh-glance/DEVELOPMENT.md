@@ -19,7 +19,7 @@ direnv allow                  # Automatically loads manifest.scm (or run: just e
 just env-probe                # Inspect rustc, cargo, clippy, gtk4, webkitgtk-6.0, layer-shell
 ```
 
-On a non-Guix system (Ubuntu 26.04, Fedora 43/44, ...) install the native dependencies and Rust 1.96+ stable from [`docs/RELEASE.md`](RELEASE.md). With no `guix` command on `PATH`, `just` uses the system toolchain directly; set `DSH_GLANCE_NO_GUIX=1` to force this on a Guix machine.
+On a non-Guix system (Ubuntu 26.04, Fedora 43/44, ...) install the native dependencies and Rust 1.96+ stable from [`docs/dsh-glance/RELEASE.md`](RELEASE.md). With no `guix` command on `PATH`, `just` uses the system toolchain directly; set `DSH_GLANCE_NO_GUIX=1` to force this on a Guix machine.
 
 ## Common Commands
 
@@ -74,4 +74,4 @@ just test-live
 
 ## CI & Release
 
-GitHub Actions runs `just code-verify`, `just test-plugin` and the release metadata checker on pushes and pull requests that touch this directory, using Ubuntu 26.04 system packages (no Guix). Pushing a `dsh-glance-v*` tag runs the full release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/RELEASE.md`](RELEASE.md) for the complete procedure.
+The monorepo's central CI runs `just ci dsh-glance` on pushes and pull requests that touch this directory, using Ubuntu 26.04 system packages (no Guix). Pushing a `dsh-glance-v*` tag is routed by the central Release workflow and publishes `.deb`, `.rpm`, `.AppImage`, source archive and `SHA256SUMS` assets; see [`docs/dsh-glance/RELEASE.md`](RELEASE.md) for the complete procedure.

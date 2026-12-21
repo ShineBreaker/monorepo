@@ -1,6 +1,8 @@
 # AGENTS.md — agenote monorepo
 
-跨 Agent 经验平台。**单仓 9 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/adr/0005`](../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`CONTEXT.md`](../../../docs/agenote/CONTEXT.md)。
+跨 Agent 经验平台。**单仓 9 个组件**：CLI 是唯一实现层，其余是宿主适配层与行为规范载体。布局与发布决策见 [`docs/agenote/adr/0005`](../../../docs/agenote/adr/0005-monorepo-unify-seven-components.md)，领域术语见 [`docs/agenote/CONTEXT.md`](../../../docs/agenote/CONTEXT.md)。
+
+界面与交互设计遵循 [全局设计准则](../../../docs/DESIGN.md)；与全局准则冲突时以全局准则为准。
 
 改动前先定位分支：**你在改哪一层**决定了其余全部动作。各分支的细则按分支分节写在 [`CODING_STANDARDS.md`](../../../docs/agenote/CODING_STANDARDS.md)——只读你那一节，不必通读。
 
@@ -33,7 +35,7 @@
 | CLI 的配置键与默认值                        | `packages/agenote/src/agenote/config.py` 的 `SCHEMA`             |
 | 各插件的 Config schema 默认值               | 各包导出的 `Config` 声明                                         |
 | 行为规范（写入流程 / 卡片格式 / 策展策略）  | `packages/agenote-skills/*/SKILL.md`——文档即载体，改策略不该发版 |
-| 卡片状态机 / 领域术语                       | `CONTEXT.md` + 各包 `docs/adr/`                                  |
+| 卡片状态机 / 领域术语                       | `docs/agenote/CONTEXT.md` + `docs/agenote/adr/`                   |
 
 ## 3. 全仓铁律
 

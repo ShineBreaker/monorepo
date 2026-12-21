@@ -1,6 +1,6 @@
 # 当前架构地图
 
-本文描述当前代码的实际边界，不替代 `docs/SPEC.md`。规格中的承诺若与代码不一致，以代码的实际行为为准，并记入 [规范化任务池](BACKLOG.md)。
+本文描述当前代码的实际边界，不替代 `docs/dsh-glance/SPEC.md`。规格中的承诺若与代码不一致，以代码的实际行为为准，并记入 [规范化任务池](BACKLOG.md)。
 
 ## 运行时与依赖方向
 
@@ -34,7 +34,7 @@ flowchart TD
 
 | 概念 | 当前权威实现 | 说明 |
 | --- | --- | --- |
-| 规格与里程碑 | `docs/SPEC.md` | 项目级唯一规范；实施细节以代码实际行为为准 |
+| 规格与里程碑 | `docs/dsh-glance/SPEC.md` | 项目级唯一规范；实施细节以代码实际行为为准 |
 | 配置字段、默认值、校验、位置写回 | `src/config.rs` + `dsh-glance-plugin/lib/schema.js` | Rust 与插件必须逐字段保持一致，现由双方测试各自覆盖 |
 | 配置目录与私有文件权限 | `src/auth.rs` 的 `config_dir` + `dsh-glance-plugin/lib/config-file.js` 的 `resolveConfigDirectory` | 两侧都实现 XDG/HOME 规则；插件的 launch URL 同步复用配置目录 |
 | DSH API 与事件契约 | `references/DSH_API_NOTES.md` | 忽略在 git 外，源自本机 DSH 源码快照 |

@@ -20,7 +20,7 @@
 - [x] `spec/injection.toml` `idle_ms = 270000`，注释写明 prompt cache TTL 理由
 - [x] 重新生成三处 `timing.idle` 生成块（pi / dsh / cindy）
 - [x] **文案去时长**：pi `index.ts`、dsh `hooks.js` 的「会话已空闲 5 分钟且未检测到显式完成信号——…」→ 统一为「会话已空闲一段时间且未检测到显式完成信号——可能是一段工作已结束」（cindy 已是不带时长的版本，对齐它的措辞）
-- [x] 散文同步：`agenote-review/references/triggers.md` 第 3/4 条、`agenote-pi/docs/usage.md`、`agenote-pi/README{,.zh}.md`、`docs/PLUGIN_CAPABILITIES.md` F6 判据——**全部去掉具体分钟数**，改为引用 `spec/injection.toml [timing]`
+- [x] 散文同步：`agenote-review/references/triggers.md` 第 3/4 条、`agenote-pi/docs/usage.md`、`agenote-pi/README{,.zh}.md`、`docs/agenote/PLUGIN_CAPABILITIES.md` F6 判据——**全部去掉具体分钟数**，改为引用 `spec/injection.toml [timing]`
 - [x] `triggers.md` 的两节信号清单由 `check.py` 校验，改文案不碰清单本身
 
 ## WP-1 已有宿主：触发条件统一为「本轮有工作 + 非提问收尾」
@@ -45,7 +45,7 @@
 - [x] **zcode** `prompt-submit.mjs`：无工具事件，本轮门槛做不到 → 维持显式信号，但加「提问收尾」判定（用户消息本身是疑问句时不触发）；文档记豁免
 - [x] **hermes** `__init__.py`：同 zcode
 - [x] `selftest.sh` / `selftest.mjs`：每个宿主补三条断言——零工具轮不触发、提问收尾不触发、打断轮（cindy）不触发
-- [x] `docs/PLUGIN_CAPABILITIES.md`：F5/F6 判据补「本轮有工作」与「非提问收尾」；豁免记录更新
+- [x] `docs/agenote/PLUGIN_CAPABILITIES.md`：F5/F6 判据补「本轮有工作」与「非提问收尾」；豁免记录更新
 
 ## WP-2 claude / codex：以 `Stop` 为锚的完成检测
 
@@ -123,7 +123,7 @@
 - `print_help()` 补 `setup` 段；`completions.py` 补子命令
 - `cli.py` 的 `commands` dict 登记；setup 不碰 KB → 不进 `_KB_MUTATING_COMMANDS`，免锁
 - 测试 `tests/test_setup.py`：探测（env 优先 / 默认兜底 / 二进制有目录无）、表单的逻辑分支（用注入的 keystroke 序列）、安装器分派（mock subprocess）
-- `docs/PLUGIN_CAPABILITIES.md` 加「安装通道」一列；`README.md` 安装节改「`agenote setup`」
+- `docs/agenote/PLUGIN_CAPABILITIES.md` 加「安装通道」一列；`README.md` 安装节改「`agenote setup`」
 
 ---
 
