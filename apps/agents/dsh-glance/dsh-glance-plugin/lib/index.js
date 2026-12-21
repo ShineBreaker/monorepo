@@ -23,11 +23,13 @@ import {
 import { discoverPetReport } from './pets.js';
 import { createPetAssetsManager } from './pet-download.js';
 import { createLaunchUrlSync } from './launch-url.js';
+import { dsBotErrorKey, loadDsBotBots } from './ds-bot-api.js';
 
 export const name = 'dsh-glance-plugin';
 export const inject = ['connection'];
 
 const ROUTE_PATH = '/api/dsh-glance/config';
+const DS_BOT_BOTS_ROUTE = '/api/dsh-glance/ds-bot/bots';
 const PET_ASSETS_ROUTE = '/api/dsh-glance/pet-assets';
 const I18N_ROUTE = '/api/dsh-glance/i18n';
 
@@ -217,6 +219,55 @@ export function createI18nHandler(options = {}) {
   };
 }
 
+/** DS-Bot bot 列表路由：读取配置里的端点/token 后调用本地 API，供设置页下拉选择。 */
+export function createDsBotBotsHandler(options = {}) {
+  const env = options.env ?? process.env;
+  const explicitPath = options.configPath;
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const homeDirectory = options.homeDirectory;
+  const timeoutMs = options.timeoutMs;
+  return async function handle(request) {
+    const method = (request.method ?? 'GET').toUpperCase();
+    const preliminary = resolveTarget(env, explicitPath);
+    const baseLanguage = await configuredLanguage(preliminary);
+    const locale = resolveRequestLocale(env, request, baseLanguage);
+    if (method !== 'GET') {
+      return jsonResponse(methodNotAllowedBody(method, locale), 405, { allow: 'GET' });
+    }
+    const target = preliminary.ok ? preliminary : resolveConfigPath(env, { locale });
+    if (!target.ok) {
+      return jsonResponse({ ok: false, code: 'config_unreadable', error: target.message });
+    }
+    const loaded = await loadConfigFile(target.path, { locale });
+    if (!loaded.ok) {
+      return jsonResponse({
+        ok: false,
+        code: 'config_invalid',
+        error: loaded.errors.map(error => error.message).filter(Boolean).join('; '),
+        errors: loaded.errors,
+      });
+    }
+    const result = await loadDsBotBots(loaded.config, {
+      env,
+      fetch: fetchImpl,
+      homeDirectory,
+      timeoutMs,
+    });
+    if (!result.ok) {
+      const params = result.status !== undefined ? { status: result.status } : {};
+      const error = localizeError(locale, new LocalizedError(dsBotErrorKey(result.code), params));
+      return jsonResponse({
+        ok: false,
+        code: result.code,
+        ...(result.status !== undefined ? { status: result.status } : {}),
+        error,
+      });
+    }
+    return jsonResponse({ ok: true, bots: result.bots });
+  };
+}
+
+
 export function apply(ctx) {
   ctx.effect(
     () =>
@@ -247,6 +298,16 @@ export function apply(ctx) {
         fetch: createI18nHandler(),
       }),
     'dsh-glance: i18n route',
+  );
+  ctx.effect(
+    () =>
+      ctx.connection.fetch.register({
+        path: DS_BOT_BOTS_ROUTE,
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: createDsBotBotsHandler(),
+      }),
+    'dsh-glance: ds-bot bots route',
   );
   // DSH 启动时通过 webserver/entry-url 发布带进程 launch token 的入口。
   // 插件监听这个事件并把它写进 dsh-glance 的 launch-url，用户就不用再手工复制启动行。

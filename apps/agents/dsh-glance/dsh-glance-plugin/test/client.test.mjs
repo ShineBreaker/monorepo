@@ -1277,3 +1277,111 @@ test('旧版 DSH 没有 ctx.inject/uiWorkspace 时 apply 不抛错，也不挂�
   });
   assert.equal('__dshGlanceOpenSession' in context.window, false);
 });
+
+test('设置页绑定 DS-Bot：bot 列表来自本地 API 下拉选择并保存 id，支持刷新与错误提示', async () => {
+  const messages = messagesFor('zh-CN');
+  const config = defaultConfig();
+  config.pet.ds_bot_enabled = true;
+  config.pet.ds_bot_id = '';
+  const posts = [];
+  let botsCalls = 0;
+  let botsReply = {
+    ok: true,
+    bots: [{ id: 'bot_1', name: '瑞树', role: 'main', busy: false, isMain: true }],
+  };
+  const fetchStub = async (url, init = {}) => {
+    if (url.endsWith('/api/dsh-glance/i18n')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, locale: 'zh-CN', messages }) };
+    }
+    if (url.endsWith('/api/dsh-glance/ds-bot/bots')) {
+      botsCalls += 1;
+      return { ok: true, status: 200, json: async () => botsReply };
+    }
+    if (url.endsWith('/api/dsh-glance/config')) {
+      if ((init.method ?? 'GET') === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            config,
+            schema: schemaEntries(),
+            pets: [],
+            hiddenPets: [],
+            managedAssets: false,
+            dsBot: { installed: true },
+          }),
+        };
+      }
+      const body = JSON.parse(init.body);
+      posts.push(body);
+      return { ok: true, status: 200, json: async () => ({ ok: true, config: body.config }) };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  const harness = await mountZhSettingsPage(fetchStub);
+  harness.mount();
+  const pageText = () => collectText(harness.tree()).join('');
+  const botMenu = () =>
+    findAll(
+      harness.tree(),
+      node =>
+        node.type === 'dsh-menu' &&
+        node.props.anchor &&
+        node.props.anchor.props &&
+        node.props.anchor.props['data-glance-dropdown'] === 'pet.ds_bot_id',
+    )[0];
+  const refreshButton = () =>
+    findAll(
+      harness.tree(),
+      node =>
+        node.type === 'button' &&
+        collectText(node).join('') === messages['ui.pet.ds_bot_refresh'],
+    )[0];
+
+  await waitFor(() => pageText().includes(messages['ui.pet.ds_bot_refresh']), 'bot picker ready');
+  await waitFor(() => botsCalls >= 1, 'bots fetched');
+  await waitFor(() => botMenu() !== undefined, 'bot dropdown rendered');
+
+  let menu = botMenu();
+  assert.equal(menu.props.selectedId, '__dsh_glance_unbound__');
+  assert.deepEqual(
+    plain(menu.props.items.map(item => item.id)),
+    ['__dsh_glance_unbound__', 'bot_1'],
+  );
+  assert.equal(menu.props.items[1].label, '瑞树 (bot_1)');
+  assert.equal(
+    botMenu().props.anchor.props.children[0].props.children,
+    messages['ui.pet.ds_bot_unbound'],
+  );
+
+  // 选中 bot：立即保存 id（而不是显示名）。
+  menu.props.onSelect('bot_1');
+  await waitFor(() => posts.length === 1, 'selection saved');
+  assert.equal(posts[0].config.pet.ds_bot_id, 'bot_1');
+  await waitFor(() => botMenu().props.selectedId === 'bot_1', 'selected bot shown');
+  assert.equal(botMenu().props.anchor.props.children[0].props.children, '瑞树 (bot_1)');
+
+  // 手动刷新重新拉取列表；当前值不在新列表时仍作为选项保留。
+  const beforeRefresh = botsCalls;
+  botsReply = { ok: true, bots: [{ id: 'bot_2', name: 'Other' }] };
+  refreshButton().props.onClick();
+  await waitFor(() => botsCalls > beforeRefresh, 'refresh refetched bots');
+  await waitFor(() => botMenu().props.items.some(item => item.id === 'bot_2'), 'new bot listed');
+  menu = botMenu();
+  assert.ok(menu.props.items.some(item => item.id === 'bot_1'), '当前值不在列表时保留在下拉里');
+  assert.equal(menu.props.selectedId, 'bot_1');
+
+  // API 错误显示在绑定项下方，恢复后再次刷新可恢复列表。
+  botsReply = { ok: false, error: '缺少 DS-Bot API token' };
+  refreshButton().props.onClick();
+  await waitFor(() => pageText().includes('缺少 DS-Bot API token'), 'error shown');
+  botsReply = { ok: true, bots: [{ id: 'bot_1', name: '瑞树' }] };
+  refreshButton().props.onClick();
+  await waitFor(() => !pageText().includes('缺少 DS-Bot API token'), 'error cleared');
+  await waitFor(
+    () => botMenu().props.items.some(item => item.id === 'bot_1' && item.label === '瑞树 (bot_1)'),
+    'bot list restored',
+  );
+});

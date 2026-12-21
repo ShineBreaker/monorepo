@@ -51,10 +51,10 @@
 | `layer` | `"overlay"` \| `"top"` (`"overlay"`) | Restart | Wayland layer-shell layer for the pet window. |
 | `default_cwd` | string (`""`) | Restart | Default working directory for new pet sessions (absolute or `~`); empty keeps current behavior. |
 | `auto_new_session_secs` | int (`3600`, `1..=86400`) | Restart | Idle seconds before a pet session is rotated to a new one. |
-| `ds_bot_enabled` | bool (`false`) | Restart | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. While bound, the quick-prompt panel and the pet menu also hide their **New chat** action — DS-Bot manages sessions itself. |
-| `ds_bot_id` | string (`""`) | Restart | Bot id to bind; empty keeps the native session flow. |
-| `ds_bot_endpoint` | string (`""`) | Restart | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json`. |
-| `ds_bot_token` | string (`""`) | Restart | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. |
+| `ds_bot_enabled` | bool (`false`) | **Immediate** | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. While bound, the quick-prompt panel and the pet menu also hide their **New chat** action — DS-Bot manages sessions itself. Changing the binding reloads the bridge routing live; an unusable binding reports a clear error instead of silently starting a native session. |
+| `ds_bot_id` | string (`""`) | **Immediate** | Bot id (or name) to bind; empty keeps the native session flow. The settings page presents DS Bot's bots as a dropdown (saving the bot id) with a refresh action and inline API errors; the list comes from `/api/dsh-glance/ds-bot/bots` via the DS-Bot API. |
+| `ds_bot_endpoint` | string (`""`) | **Immediate** | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json` (and `~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot`); `DS_BOT_API_ENDPOINT` is also honored. The DS-Bot API server is off by default — enable it in DS Bot Settings → Connect → API. |
+| `ds_bot_token` | string (`""`) | **Immediate** | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. Create an access token in DS Bot Settings → Connect → API; the settings page keeps endpoint/token under Advanced settings. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
 
 ### `[theme]` — DSH Main-UI Colors

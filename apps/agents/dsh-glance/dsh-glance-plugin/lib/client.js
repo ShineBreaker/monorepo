@@ -799,6 +799,13 @@
         return new URL('api/dsh-glance/pet-assets', document.baseURI).toString();
       }
 
+      // 设置页的 bot 下拉选项：哨兵值代表不绑定（保存为空串）。
+      const DS_BOT_UNBOUND_OPTION = '__dsh_glance_unbound__';
+
+      function dsBotBotsUrl() {
+        return new URL('api/dsh-glance/ds-bot/bots', document.baseURI).toString();
+      }
+
       function i18nUrl() {
         return new URL('api/dsh-glance/i18n', document.baseURI).toString();
       }
@@ -1286,6 +1293,9 @@
         const [, setI18nTick] = useState(0);
         const [advancedOpen, setAdvancedOpen] = useState(false);
         const [dsBotInstalled, setDsBotInstalled] = useState(false);
+        const [dsBotBots, setDsBotBots] = useState([]);
+        const [dsBotBotsError, setDsBotBotsError] = useState('');
+        const [dsBotBotsLoading, setDsBotBotsLoading] = useState(false);
 
         useEffect(() => {
           ensureStyle();
@@ -1571,6 +1581,50 @@
           [persist],
         );
 
+        const dsBotEndpointValue =
+          config && config.pet && typeof config.pet.ds_bot_endpoint === 'string'
+            ? config.pet.ds_bot_endpoint
+            : '';
+        const dsBotTokenValue =
+          config && config.pet && typeof config.pet.ds_bot_token === 'string'
+            ? config.pet.ds_bot_token
+            : '';
+        const loadDsBotBots = useCallback(async () => {
+          setDsBotBotsLoading(true);
+          setDsBotBotsError('');
+          try {
+            const response = await fetch(dsBotBotsUrl(), {
+              method: 'GET',
+              headers: { ...localeHeaders() },
+            });
+            const data = await readJson(response);
+            if (!response.ok || !data || data.ok !== true) {
+              throw new Error(
+                (data && (data.error || formatErrors(data.errors))) ||
+                  t('ui.error.request_failed', { status: response.status }),
+              );
+            }
+            setDsBotBots(
+              Array.isArray(data.bots)
+                ? data.bots.filter(bot => bot && typeof bot.id === 'string' && bot.id !== '')
+                : [],
+            );
+          } catch (error) {
+            setDsBotBots([]);
+            setDsBotBotsError(error && error.message ? error.message : String(error));
+          } finally {
+            setDsBotBotsLoading(false);
+          }
+        }, []);
+        useEffect(() => {
+          if (!dsBotInstalled) {
+            setDsBotBots([]);
+            setDsBotBotsError('');
+            return;
+          }
+          loadDsBotBots();
+        }, [dsBotInstalled, dsBotEndpointValue, dsBotTokenValue, loadDsBotBots]);
+
         if (phase === 'i18n_error') {
           return h(
             'div',
@@ -1802,6 +1856,26 @@
         const dsBotEnabledEntry = entriesByKey.get('pet.ds_bot_enabled');
         const dsBotIdEntry = entriesByKey.get('pet.ds_bot_id');
         const dsBotOn = dsBotInstalled && valueOf('pet.ds_bot_enabled') === true;
+        const dsBotIdValue =
+          valueOf('pet.ds_bot_id') === undefined ? '' : String(valueOf('pet.ds_bot_id'));
+        const dsBotBotOptions = [DS_BOT_UNBOUND_OPTION];
+        for (const bot of dsBotBots) {
+          if (bot && typeof bot.id === 'string' && bot.id !== '' && !dsBotBotOptions.includes(bot.id)) {
+            dsBotBotOptions.push(bot.id);
+          }
+        }
+        if (dsBotIdValue !== '' && !dsBotBotOptions.includes(dsBotIdValue)) {
+          dsBotBotOptions.push(dsBotIdValue);
+        }
+        const dsBotBotLabel = option => {
+          if (option === DS_BOT_UNBOUND_OPTION) return t('ui.pet.ds_bot_unbound');
+          const bot = dsBotBots.find(item => item && item.id === option);
+          if (bot) {
+            const name = typeof bot.name === 'string' && bot.name.trim() !== '' ? bot.name.trim() : '';
+            return name !== '' && name !== bot.id ? `${name} (${bot.id})` : bot.id;
+          }
+          return option;
+        };
         const petEnabled = valueOf('pet.enabled') === true;
         const selectedPet = typeof valueOf('pet.selected') === 'string' ? valueOf('pet.selected') : '';
         const petChoices = [];
@@ -2220,27 +2294,58 @@
                     'div',
                     { className: 'dsh-glance-row', 'data-glance-pet-ds-bot': '' },
                     h(
-                      'label',
-                      { className: 'dsh-glance-field', htmlFor: 'dsh-glance-pet-ds-bot-id' },
+                      'div',
+                      { className: 'dsh-glance-field' },
                       h(
                         'div',
                         { className: 'dsh-glance-field-copy' },
-                        h('span', { className: 'dsh-glance-label' }, t('schema.pet.ds_bot_id.label')),
+                        h(
+                          'label',
+                          {
+                            className: 'dsh-glance-label',
+                            id: 'dsh-glance-pet-ds-bot-label',
+                            htmlFor: 'dsh-glance-pet-ds-bot-id',
+                          },
+                          t('schema.pet.ds_bot_id.label'),
+                        ),
                         h('div', { className: 'dsh-glance-field-note' }, t('schema.pet.ds_bot_id.note')),
                       ),
                       h(
                         'div',
                         { className: 'dsh-glance-field-control' },
-                        h('input', {
+                        h(Dropdown, {
                           id: 'dsh-glance-pet-ds-bot-id',
-                          className: 'dsh-glance-input',
-                          type: 'text',
-                          value: valueOf('pet.ds_bot_id') === undefined ? '' : String(valueOf('pet.ds_bot_id')),
-                          placeholder: t('schema.pet.ds_bot_id.placeholder'),
-                          onChange: event => setValue('pet.ds_bot_id', event.target.value, 500),
+                          name: 'pet.ds_bot_id',
+                          labelledBy: 'dsh-glance-pet-ds-bot-label',
+                          value: dsBotIdValue === '' ? DS_BOT_UNBOUND_OPTION : dsBotIdValue,
+                          valueLabel: dsBotBotLabel(
+                            dsBotIdValue === '' ? DS_BOT_UNBOUND_OPTION : dsBotIdValue,
+                          ),
+                          options: dsBotBotOptions,
+                          optionLabel: dsBotBotLabel,
+                          disabled: dsBotIdEntry.readOnly === true,
+                          onSelect: next =>
+                            setValue('pet.ds_bot_id', next === DS_BOT_UNBOUND_OPTION ? '' : next),
                         }),
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dsh-glance-chip',
+                            disabled: dsBotBotsLoading,
+                            onClick: () => loadDsBotBots(),
+                          },
+                          t('ui.pet.ds_bot_refresh'),
+                        ),
                       ),
                     ),
+                    dsBotBotsLoading
+                      ? h('div', { className: 'dsh-glance-field-note' }, t('ui.pet.ds_bot_loading'))
+                      : dsBotBotsError
+                        ? h('div', { className: 'dsh-glance-save-error' }, dsBotBotsError)
+                        : dsBotBots.length === 0
+                          ? h('div', { className: 'dsh-glance-field-note' }, t('ui.pet.ds_bot_empty'))
+                          : null,
                     h(FieldErrors, { errors: errorsByField.get('pet.ds_bot_id') || [] }),
                   )
                 : null,

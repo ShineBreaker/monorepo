@@ -93,19 +93,21 @@ test('宿主插件导出与 apply 注册的精确 Fetch 路由形状正确', () 
 
   apply(ctx);
 
-  assert.equal(effects.length, 4);
+  assert.equal(effects.length, 5);
   assert.equal(effects[0].label, 'dsh-glance: config route');
   assert.equal(typeof effects[0].disposer, 'function');
   assert.equal(effects[1].label, 'dsh-glance: pet assets route');
   assert.equal(typeof effects[1].disposer, 'function');
   assert.equal(effects[2].label, 'dsh-glance: i18n route');
   assert.equal(typeof effects[2].disposer, 'function');
-  assert.equal(effects[3].label, 'dsh-glance: launch URL sync');
+  assert.equal(effects[3].label, 'dsh-glance: ds-bot bots route');
   assert.equal(typeof effects[3].disposer, 'function');
+  assert.equal(effects[4].label, 'dsh-glance: launch URL sync');
+  assert.equal(typeof effects[4].disposer, 'function');
   assert.equal(listeners.length, 1);
   assert.equal(listeners[0].name, 'webserver/entry-url');
   assert.equal(typeof listeners[0].listener, 'function');
-  assert.equal(routes.length, 3);
+  assert.equal(routes.length, 4);
   assert.equal(routes[0].path, CONFIG_PATH);
   assert.deepEqual(routes[0].methods, ['GET', 'POST']);
   assert.equal(routes[0].requestBody, 'buffered');
@@ -118,6 +120,10 @@ test('宿主插件导出与 apply 注册的精确 Fetch 路由形状正确', () 
   assert.deepEqual(routes[2].methods, ['GET']);
   assert.equal(routes[2].requestBody, 'buffered');
   assert.equal(typeof routes[2].fetch, 'function');
+  assert.equal(routes[3].path, '/api/dsh-glance/ds-bot/bots');
+  assert.deepEqual(routes[3].methods, ['GET']);
+  assert.equal(routes[3].requestBody, 'buffered');
+  assert.equal(typeof routes[3].fetch, 'function');
 });
 
 test('GET 缺失文件返回默认配置、路径与 schema，不创建目录', async () => {
