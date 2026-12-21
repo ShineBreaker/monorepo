@@ -35,6 +35,8 @@
   let bodyObserver = null;
   let dialogObserver = null;
   let watchedDialog = null;
+  let headObserver = null;
+  let currentTheme = null;
 
   function channels(hex) {
     if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) {
@@ -71,6 +73,49 @@
       `html body{--bt-accent:${light};--bt-accent-ink:${accentInk(light)}}`,
       `html body[data-ds-dark-theme]{--bt-accent:${dark};--bt-accent-ink:${accentInk(dark)}}`,
     ].join('');
+  }
+
+  function rgba(hex, alpha) {
+    return `rgba(${channels(hex).join(',')},${alpha})`;
+  }
+
+  // 与 DS Bot 0.4.15 的 derivePaletteTokens/themeVars 同式：设置壳的 settings-theme 样式用同一份变量表。
+  function themeVars(mode, dark) {
+    const ink = mode.text;
+    return {
+      '--bt-ink': ink,
+      '--bt-ink-2': rgba(ink, 0.6),
+      '--bt-ink-3': rgba(ink, 0.36),
+      '--bt-bubble': mode.bubble,
+      '--bt-sidebar': `var(--bt-skin-sidebar, ${mode.sidebar})`,
+      '--bt-main': `var(--bt-skin-main, ${mode.bg})`,
+      '--bt-solid-main': mode.bg,
+      '--bt-card': `var(--bt-skin-card, ${mode.card})`,
+      '--bt-line': rgba(ink, 0.08),
+      '--bt-line-2': rgba(ink, 0.15),
+      '--bt-hover': dark ? 'rgba(160,160,160,.12)' : 'rgba(119,119,119,.09)',
+      '--bt-active': dark ? 'rgba(160,160,160,.2)' : 'rgba(119,119,119,.17)',
+      '--bt-accent': mode.accent,
+      '--bt-accent-ink': accentInk(mode.accent),
+      '--bt-user': mode.user,
+      '--bt-user-ink': mode.userText,
+      '--bt-tag-bg': rgba(ink, dark ? 0.09 : 0.06),
+      '--bt-tag-ink': rgba(ink, 0.58),
+      '--bt-warn': dark ? '#f0b84a' : '#8a5a00',
+    };
+  }
+
+  function declarations(vars) {
+    return Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(';');
+  }
+
+  // DS Bot 的 themeCss(theme, accent) 等价输出：设置弹窗壳的变量覆盖。
+  function dsBotThemeCss(theme) {
+    return [
+      `html body{${declarations(themeVars(theme.light, false))}}`,
+      `html body[data-ds-dark-theme]{${declarations(themeVars(theme.dark, true))}}`,
+      theme.css ?? '',
+    ].join('\n');
   }
 
   // 坡道是方案灰阶由暗到亮的 hex 数组。深色界面把暗端铺在背景、亮端留给文字，浅色界面反过来；
@@ -120,15 +165,20 @@
     if (!hub || !pending) return;
     // 拖动色块时主入口会连续下发；相同的输入不重复注册，免得 DS Bot 反复重算整张主题样式。
     const key = JSON.stringify(pending);
-    if (key === applied) return;
+    if (key === applied) {
+      syncSettingsTheme();
+      return;
+    }
     applied = key;
     const theme = toDsBotTheme(pending);
+    currentTheme = theme;
     for (const release of releases) release();
     releases = [];
     for (const id of BUILT_IN_THEME_IDS) releases.push(hub.registerTheme(id, theme));
     if (typeof document !== 'undefined') {
       ensureStyle();
       watchSettings();
+      syncSettingsTheme();
       // 弹窗已经开着时（比如只是换了界面语言）没有 DOM 变化来触发，得自己补一次。
       if (dialogObserver) placeNote();
     }
@@ -201,18 +251,45 @@
   function watchSettings() {
     if (bodyObserver || typeof MutationObserver !== 'function') return;
     const sync = () => {
+      syncSettingsTheme();
       const dialog = document.querySelector('.bt-settings');
       if (dialog === watchedDialog) return;
       if (dialogObserver) dialogObserver.disconnect();
       watchedDialog = dialog;
       if (!dialog) return;
-      dialogObserver = new MutationObserver(placeNote);
+      dialogObserver = new MutationObserver(() => {
+        placeNote();
+        syncSettingsTheme();
+      });
       dialogObserver.observe(dialog, { childList: true, subtree: true });
       placeNote();
     };
     bodyObserver = new MutationObserver(sync);
     bodyObserver.observe(document.body, { childList: true });
+    if (document.head) {
+      headObserver = new MutationObserver(syncSettingsTheme);
+      headObserver.observe(document.head, { childList: true });
+    }
     sync();
+  }
+
+  // DS Bot 0.4.15 的 settings shell 只在设置弹窗显示时按当时主题安装一次 settings-theme 样式，
+  // 注册表变化不会重算它（主界面的 theme 样式则订阅了注册表）。这里把已存在的 settings-theme
+  // 同步为当前主题，主题切换或弹窗早于主题注册打开时设置界面都能即时刷新。
+  function settingsThemeSheets() {
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return [];
+    return [...document.querySelectorAll('style[data-dsh-bot="settings-theme"]')];
+  }
+
+  function writeSettingsTheme(css) {
+    for (const sheet of settingsThemeSheets()) {
+      if (sheet.textContent !== css) sheet.textContent = css;
+    }
+  }
+
+  function syncSettingsTheme() {
+    if (!currentTheme) return;
+    writeSettingsTheme(dsBotThemeCss(currentTheme));
   }
 
   function ensureStyle() {
@@ -225,17 +302,21 @@
 
   // 停用本插件时调用：主题注销后 DS Bot 的内置主题原样回来，隐藏与指引一并撤掉。可重复调用。
   function clearTheme() {
-    pending = null;
-    applied = '';
-    for (const release of releases) release();
-    releases = [];
-    if (style) style.remove();
-    style = null;
+    if (headObserver) headObserver.disconnect();
+    headObserver = null;
     if (bodyObserver) bodyObserver.disconnect();
     bodyObserver = null;
     if (dialogObserver) dialogObserver.disconnect();
     dialogObserver = null;
     watchedDialog = null;
+    writeSettingsTheme(dsBotThemeCss(toDsBotTheme({ defaultLook: true })));
+    pending = null;
+    currentTheme = null;
+    applied = '';
+    for (const release of releases) release();
+    releases = [];
+    if (style) style.remove();
+    style = null;
     if (typeof document !== 'undefined') {
       for (const node of document.querySelectorAll(`[${NOTE_ATTR}]`)) node.remove();
     }
@@ -245,6 +326,6 @@
     id: 'dsh-glance-plugin',
     chunk: 'client.dsbot.js',
     // 附加属性仅供单测直接校验映射与选择器；主入口只消费 setTheme 与 clearTheme。
-    factory: () => ({ setTheme, clearTheme, toDsBotTheme, accentInk, BUILT_IN_THEME_IDS, HIDE_CSS }),
+    factory: () => ({ setTheme, clearTheme, toDsBotTheme, dsBotThemeCss, accentInk, BUILT_IN_THEME_IDS, HIDE_CSS }),
   });
 })();

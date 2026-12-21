@@ -284,8 +284,8 @@ test('setTheme：DS Bot 已在场时立即把同一个主题注册到 5 个内�
   assert.equal(browser.document.head.children[0].textContent, dsBot.HIDE_CSS);
   assert.deepEqual(
     browser.observers.map(observer => observer.target),
-    [browser.document.body],
-    '先只看 body 的增删',
+    [browser.document.body, browser.document.head],
+    '先看 body 的增删并盯着 head 里的 settings-theme 样式',
   );
   assert.equal(window.dshBotQueue, undefined, 'hub 已在时不去动注册队列');
 });
@@ -308,7 +308,7 @@ test('setTheme：DS Bot 比本插件晚加载时先挂进它的注册队列，�
   assert.equal(hub.registrations.length, 5);
   assert.deepEqual(new Set(themesOf(hub).map(theme => theme.label)), new Set(['Nord']));
   assert.equal(browser.document.head.children.length, 1);
-  assert.equal(browser.observers.length, 1);
+  assert.equal(browser.observers.length, 2);
 });
 
 test('setTheme：DS Bot 不在场时永远是空操作，不留任何样式和观察器', async () => {
@@ -334,7 +334,7 @@ test('setTheme：相同的输入不重复注册，输入变了才整批换成新
   assert.ok(hub.registrations.slice(0, 5).every(record => record.released), '旧主题先注销');
   assert.deepEqual(new Set(themesOf(hub).slice(5).map(theme => theme.label)), new Set(['One Dark']));
   assert.equal(browser.document.head.children.length, 1, '样式不重复');
-  assert.equal(browser.observers.length, 1);
+  assert.equal(browser.observers.length, 2);
 });
 
 // 搭出设置弹窗里的外观页：主题区块（里面是主题网格）后面紧跟「颜色」区块。
@@ -385,7 +385,7 @@ test('指引：设置弹窗出现后插在「主题」区块后面，带文案�
   assert.equal(note.children[1].textContent, NOTE.action);
   assert.deepEqual(
     browser.observers.map(observer => observer.target),
-    [browser.document.body, page.dialog],
+    [browser.document.body, browser.document.head, page.dialog],
     '弹窗出现后再观察它的内部',
   );
 
@@ -661,5 +661,78 @@ test('字典到达后主入口重新下发：主题名换成方案名，指引�
   for (const cleanup of cleanups) cleanup();
   assert.ok(hub.registrations.every(record => record.released));
   assert.equal(browser.document.head.children.length, 0);
+  assert.ok(browser.observers.every(observer => observer.disconnected));
+});
+
+test('DS Bot 设置壳的 settings-theme 样式：主题切换、弹窗重开都同步成当前主题，停用时恢复默认主题', async () => {
+  const hub = fakeHub();
+  const browser = fakeBrowser();
+  const { dsBot } = await loadChunk(browser.globals, { dshBot: hub });
+
+  // 与 DS Bot 0.4.15 的 themeVars 同式的变量表：浅/深两段、强调色与派生色都齐全。
+  const theme = plain(dsBot.toDsBotTheme(schemeInput()));
+  const css = dsBot.dsBotThemeCss(theme);
+  assert.ok(css.includes('html body{'));
+  assert.ok(css.includes('html body[data-ds-dark-theme]{'));
+  for (const [needle, why] of [
+    ['--bt-ink:#000000', '浅色用暗端作墨色'],
+    ['--bt-ink:#ffffff', '深色用亮端作墨色'],
+    ['--bt-ink-2:rgba(0,0,0,0.6)', '次级文字按墨色透明度派生'],
+    ['--bt-line-2:rgba(0,0,0,0.15)', '描边按墨色透明度派生'],
+    ['--bt-hover:rgba(119,119,119,.09)', '浅色悬停色与 DS Bot 一致'],
+    ['--bt-hover:rgba(160,160,160,.12)', '深色悬停色与 DS Bot 一致'],
+    ['--bt-tag-bg:rgba(0,0,0,0.06)', '浅色标签底色与 DS Bot 一致'],
+    ['--bt-tag-bg:rgba(255,255,255,0.09)', '深色标签底色与 DS Bot 一致'],
+    ['--bt-warn:#8a5a00', '浅色警告色与 DS Bot 一致'],
+    ['--bt-warn:#f0b84a', '深色警告色与 DS Bot 一致'],
+    ['--bt-sidebar:var(--bt-skin-sidebar, #e6e6e6)', '侧栏保留皮肤变量回退'],
+    ['--bt-main:var(--bt-skin-main, #f2f2f2)', '主背景保留皮肤变量回退'],
+    ['--bt-accent:#4176e6', '浅色强调色'],
+    ['--bt-accent:#7aaaff', '深色强调色'],
+  ]) {
+    assert.ok(css.includes(needle), `${why}：${needle}`);
+  }
+  for (const key of [
+    '--bt-ink', '--bt-ink-2', '--bt-ink-3', '--bt-bubble', '--bt-sidebar', '--bt-main',
+    '--bt-solid-main', '--bt-card', '--bt-line', '--bt-line-2', '--bt-hover', '--bt-active',
+    '--bt-accent', '--bt-accent-ink', '--bt-user', '--bt-user-ink', '--bt-tag-bg', '--bt-tag-ink', '--bt-warn',
+  ]) {
+    assert.ok(css.includes(`${key}:`), `缺少变量 ${key}`);
+  }
+
+  // 弹窗先于主题注册打开：DS Bot 已安装旧主题的 settings-theme 样式，setTheme 立即把它同步成当前主题。
+  const sheet = browser.document.createElement('style');
+  sheet.setAttribute('data-dsh-bot', 'settings-theme');
+  sheet.textContent = 'html body{--bt-main:#faf6ee}';
+  browser.document.head.appendChild(sheet);
+  dsBot.setTheme(schemeInput());
+  assert.equal(sheet.textContent, dsBot.dsBotThemeCss(plain(dsBot.toDsBotTheme(schemeInput()))));
+  assert.equal(browser.document.querySelectorAll('style[data-dsh-bot="settings-theme"]').length, 1);
+
+  // 弹窗关闭再打开：DS Bot 重新插一份按旧主题生成的 settings-theme，head 观察器立即同步。
+  sheet.remove();
+  const reopened = browser.document.createElement('style');
+  reopened.setAttribute('data-dsh-bot', 'settings-theme');
+  reopened.textContent = 'html body{--bt-main:#faf6ee}';
+  browser.document.head.appendChild(reopened);
+  browser.fire(browser.document.head);
+  assert.equal(reopened.textContent, css);
+
+  // 在设置弹窗里切换主题：settings-theme 随注册表即时更新。
+  dsBot.setTheme(schemeInput({ name: 'One Dark', accentLight: '#ff0000', accentDark: '#00ff00' }));
+  assert.ok(reopened.textContent.includes('--bt-accent:#ff0000'));
+  assert.ok(reopened.textContent.includes('--bt-accent:#00ff00'));
+  assert.equal(browser.document.querySelectorAll('style[data-dsh-bot="settings-theme"]').length, 1);
+
+  // 没有 settings-theme 时不凭空创建它（主 shell 的主题由 DS Bot 的 theme 样式负责）。
+  const fresh = fakeBrowser();
+  const loaded = await loadChunk(fresh.globals, { dshBot: fakeHub() });
+  loaded.dsBot.setTheme(schemeInput());
+  assert.equal(fresh.document.querySelectorAll('style[data-dsh-bot="settings-theme"]').length, 0);
+
+  // 停用插件：已安装的 settings-theme 回到 DS Bot 默认主题，观察器全部断开。
+  dsBot.clearTheme();
+  assert.ok(reopened.textContent.includes('--bt-main:var(--bt-skin-main, #fcfcfc)'));
+  assert.ok(reopened.textContent.includes('--bt-main:var(--bt-skin-main, #141414)'));
   assert.ok(browser.observers.every(observer => observer.disconnected));
 });

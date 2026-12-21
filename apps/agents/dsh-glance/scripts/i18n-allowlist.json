@@ -379,6 +379,12 @@
       "literal": "#f2f2f2",
       "rule": "js.ui",
       "reason": "DS Bot 内置主题的文字色取值：主题模型里 text 是色槽名，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.dsbot.js",
+      "item": "themeVars",
+      "rule": "js.english",
+      "reason": "生成的 CSS 变量表（含 var(--bt-skin-*, fallback)），只交给浏览器解析，不是界面文案"
     }
   ]
 }
