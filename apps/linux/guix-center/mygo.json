@@ -2,7 +2,7 @@
   "name": "Guix Center",
   "slug": "guix-center",
   "identifier": "io.github.shinebreaker.guixcenter",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "copyright": "© 2026 BrokenShine",
   "license": "LicenseRef-MITNC-1.0",
   "icon": "resources/icon.png",
