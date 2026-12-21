@@ -3,6 +3,7 @@
 use crate::auth::SessionCookie;
 use crate::config::MainWindowConfig;
 use crate::i18n::{Locale, Localizable, LocalizedMessage};
+use base64::Engine as _;
 use futures_util::future::{select, Either};
 use gtk4::gdk;
 use gtk4::pango::prelude::FontExt as _;
@@ -232,6 +233,68 @@ const WEBKIT_MENU_SCRIPT: &str = r##";(() => {
 })();
 "##;
 
+/// WebKitGTK 2.50.3 的 `paste` 事件对图片剪贴板不暴露任何类型或文件（`types` 为空），
+/// 页面拿不到图片；这里在捕获阶段接管这类粘贴，经 script message 请原生侧读取
+/// GTK 剪贴板里的图片，再以带 `DataTransfer` 的合成 `paste` 事件交给页面原有处理。
+/// 合成事件带标记，避免再次进入本脚本；文本、文件剪贴板仍由页面自己处理。
+const PASTE_BRIDGE_SCRIPT: &str = r##";(() => {
+  'use strict';
+  const pasteHandler = () => window.webkit?.messageHandlers?.dshGlancePaste;
+  if (!pasteHandler() || typeof DataTransfer !== 'function' || typeof ClipboardEvent !== 'function') return;
+
+  let nextRequest = 1;
+
+  const hasFileItem = data => {
+    if (!data) return false;
+    for (const item of data.items || []) {
+      if (item.kind === 'file') return true;
+    }
+    return false;
+  };
+
+  const needsClipboardImage = data => {
+    if (!data || hasFileItem(data)) return false;
+    const types = [...data.types];
+    if (types.length === 0) return true;
+    if (data.getData('text/plain') !== '') return false;
+    return /<img\b/i.test(data.getData('text/html'));
+  };
+
+  window.addEventListener('paste', event => {
+    if (event.__dshGlanceSynthetic || !event.isTrusted) return;
+    const data = event.clipboardData;
+    if (!needsClipboardImage(data)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pasteHandler().postMessage(nextRequest++);
+  }, true);
+
+  const extension = mime => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[mime] ?? 'png');
+
+  window.__dshGlancePasteDeliver = (request, mime, base64) => {
+    if (typeof base64 !== 'string' || base64 === '') return;
+    let bytes;
+    try {
+      const binary = atob(base64);
+      bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    } catch {
+      return;
+    }
+    const type = typeof mime === 'string' && mime !== '' ? mime : 'image/png';
+    const file = new File([bytes], `pasted-image.${extension(type)}`, { type });
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    const event = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true });
+    event.__dshGlanceSynthetic = true;
+    document.dispatchEvent(event);
+  };
+})();
+"##;
+
+/// 页面脚本向原生侧请求读取剪贴板图片的 script message 名称。
+const PASTE_HANDLER: &str = "dshGlancePaste";
+
 /// DSH WebUI 记录「当前会话」的 localStorage 键；它自己的端到端测试也靠预置这个键打开会话。
 const CURRENT_SESSION_KEY: &str = "dsh.sessions.current";
 
@@ -285,6 +348,25 @@ fn apply_system_fonts(view: &WebView, settings: &webkit6::Settings) {
     );
 }
 
+/// 读取系统剪贴板里的图片并以 PNG 交回页面。WebKitGTK 的 `paste` 事件不把图片剪贴板
+/// 交给页面，页面脚本只能请这里代读；读不到图片就什么也不做。
+fn deliver_clipboard_image(view: &WebView, request: i32) {
+    let Some(display) = gdk::Display::default() else {
+        return;
+    };
+    let clipboard = display.clipboard();
+    let view = view.clone();
+    clipboard.read_texture_async(None::<&gio::Cancellable>, move |result| {
+        let Ok(Some(texture)) = result else {
+            return;
+        };
+        let bytes = texture.save_to_png_bytes();
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes.as_ref());
+        let script = paste_delivery_script(request, "image/png", &encoded);
+        view.evaluate_javascript(&script, None, None, None::<&gio::Cancellable>, |_| {});
+    });
+}
+
 /// 一个透明 WebView、它独占的进程池（`WebContext`）和它的临时网络会话。会话凭据只保存在
 /// dsh-glance 自己的 session 文件里，WebKit 不往磁盘落任何数据。
 pub struct Shell {
@@ -310,6 +392,15 @@ impl Shell {
         // 要在 DSH 挂出第一个菜单之前就位，所以从文档开始加载时注入。
         content.add_script(&UserScript::new(
             WEBKIT_MENU_SCRIPT,
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+        // WebKitGTK 的 paste 事件不把图片剪贴板交给页面，由脚本问原生侧要图片再合成 paste。
+        content.register_script_message_handler(PASTE_HANDLER, None);
+        content.add_script(&UserScript::new(
+            PASTE_BRIDGE_SCRIPT,
             UserContentInjectedFrames::TopFrame,
             UserScriptInjectionTime::Start,
             &[],
@@ -342,6 +433,15 @@ impl Shell {
                 settings.set_enable_write_console_messages_to_stdout(true);
             }
         }
+        content.connect_script_message_received(Some(PASTE_HANDLER), {
+            let view = view.clone();
+            move |_, value| {
+                if !value.is_number() {
+                    return;
+                }
+                deliver_clipboard_image(&view, value.to_int32());
+            }
+        });
         Self {
             view,
             _context: context,
@@ -424,6 +524,13 @@ pub fn open_session_script(session_id: &str) -> String {
         "localStorage.setItem({CURRENT_SESSION_KEY:?}, JSON.stringify({{ sessionId: {encoded} }})); \
          location.reload();"
     )
+}
+
+/// 把剪贴板图片交给页面脚本：mime 与 base64 都经 JSON 编码，不会拼进可执行片段。
+fn paste_delivery_script(request: i32, mime: &str, encoded: &str) -> String {
+    let mime = serde_json::to_string(mime).expect("a str always encodes as JSON");
+    let encoded = serde_json::to_string(encoded).expect("a str always encodes as JSON");
+    format!("window.__dshGlancePasteDeliver?.({request}, {mime}, {encoded});")
 }
 
 #[cfg(test)]
@@ -621,5 +728,34 @@ mod tests {
         // CSS Modules 的类名形如「哈希_原名」，带下划线前缀的类名一段都不能出现。
         assert!(!script.contains("_portal"), "不得依赖带哈希的类名");
         assert!(!script.contains("_list"), "不得依赖带哈希的类名");
+    }
+
+    /// 粘贴桥脚本只在页面自己拿不到图片文件时接管，合成 paste 必须带 DataTransfer
+    /// 里的图片文件，并标记事件避免再次触发原生读取。
+    #[test]
+    fn the_paste_bridge_script_hands_webkit_image_pastes_to_the_page() {
+        let script = super::PASTE_BRIDGE_SCRIPT;
+        for needle in [
+            "dshGlancePaste",
+            "window.addEventListener('paste'",
+            "event.__dshGlanceSynthetic",
+            "new DataTransfer()",
+            "new ClipboardEvent('paste'",
+            "document.dispatchEvent(event)",
+        ] {
+            assert!(script.contains(needle), "{needle}");
+        }
+        assert!(!script.contains("_portal"), "不得依赖带哈希的类名");
+        assert!(!script.contains("_list"), "不得依赖带哈希的类名");
+    }
+
+    /// 交付脚本只传数据；mime 与 base64 经 JSON 编码，不能破坏函数调用。
+    #[test]
+    fn the_paste_delivery_script_quotes_its_payload() {
+        let script = super::paste_delivery_script(7, "image/png", "A\"B");
+        assert_eq!(
+            script,
+            r#"window.__dshGlancePasteDeliver?.(7, "image/png", "A\"B");"#
+        );
     }
 }

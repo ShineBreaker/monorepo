@@ -151,6 +151,18 @@
     },
     {
       "file": "src/main_window/webview.rs",
+      "item": "PASTE_BRIDGE_SCRIPT",
+      "rule": "rust.english",
+      "reason": "注入 WebUI 的粘贴桥接脚本，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
+      "item": "paste_delivery_script",
+      "rule": "rust.english",
+      "reason": "注入页面的剪贴板图片交付脚本模板，不是界面文案"
+    },
+    {
+      "file": "src/main_window/webview.rs",
       "item": "open_session_script",
       "rule": "rust.english",
       "reason": "注入页面的 JS 脚本模板（localStorage/reload），不是界面文案"
