@@ -91,6 +91,47 @@ func TestUndoFirstRemoveAndRestore(t *testing.T) {
 	}
 }
 
+func TestRecordUndoableTargetsPreEditState(t *testing.T) {
+	old := deploy.Commit{Hash: "bcf24969", Subject: "添加软件包 gdb"}
+	baseline := deploy.Commit{Hash: "49dd6f2e", Subject: "外部改动"}
+	write1 := deploy.Commit{Hash: "c8ae3a65", Subject: "移除频道 jeans"}
+	write2 := deploy.Commit{Hash: "d9bf4b76", Subject: "移除频道 bluebox"}
+	initial := deploy.Commit{Hash: "e852a0af", Subject: "初始状态"}
+	cases := []struct {
+		name   string
+		before []deploy.Commit
+		after  []deploy.Commit
+		want   string
+	}{
+		{"首次编辑取初始基线", nil, []deploy.Commit{write1, initial}, initial.Hash},
+		{"外部改动后取外部改动基线", []deploy.Commit{old}, []deploy.Commit{write1, baseline, old}, baseline.Hash},
+		{"无外部改动取编辑前顶端", []deploy.Commit{old}, []deploy.Commit{write1, old}, old.Hash},
+		{"无新增快照取编辑前顶端", []deploy.Commit{old}, []deploy.Commit{old}, old.Hash},
+		{"批量编辑取编辑前顶端", []deploy.Commit{old}, []deploy.Commit{write2, write1, old}, old.Hash},
+		{"批量编辑前有外部改动取基线", []deploy.Commit{old}, []deploy.Commit{write2, write1, baseline, old}, baseline.Hash},
+		{"写入快照缺失只剩基线", []deploy.Commit{old}, []deploy.Commit{baseline, old}, baseline.Hash},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &undoTestSource{
+				AppSource: AppSource{App: app.New()},
+				gitBacked: true,
+				snaps:     tc.before,
+			}
+			sh := New(src)
+			if err := sh.recordUndoable("测试", func() error {
+				src.snaps = tc.after
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if sh.lastUndo.PrevHash != tc.want {
+				t.Fatalf("撤销点 = %q, want %q", sh.lastUndo.PrevHash, tc.want)
+			}
+		})
+	}
+}
+
 func TestOptimisticRemoveRollbackOnError(t *testing.T) {
 	src := &undoTestSource{
 		AppSource: AppSource{App: app.New()},

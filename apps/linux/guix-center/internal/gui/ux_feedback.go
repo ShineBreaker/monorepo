@@ -124,13 +124,17 @@ func (s *Shell) canSnapshotUndo() bool {
 	return ok && gb.RepoIsGit()
 }
 
-// currentSnapshotTip 读取当前编辑快照链的顶端提交哈希；无快照或读取失败返回空串。
-func (s *Shell) currentSnapshotTip() string {
+// currentSnapshotTip 读取当前编辑快照链的顶端提交哈希；ok 报告读取是否成功，
+// 空链成功时返回空串。
+func (s *Shell) currentSnapshotTip() (tip string, ok bool) {
 	snaps, err := s.src.Snapshots()
-	if err != nil || len(snaps) == 0 {
-		return ""
+	if err != nil {
+		return "", false
 	}
-	return snaps[0].Hash
+	if len(snaps) == 0 {
+		return "", true
+	}
+	return snaps[0].Hash, true
 }
 
 // canUndo 报告是否存在可一键撤销的最近一次配置编辑（带信号依赖，供顶栏与命令面板跟踪）。
@@ -287,31 +291,63 @@ func (s *Shell) toastUndo(summary, prevHash string) {
 	})
 }
 
-// recordUndoable 在执行可逆配置编辑前捕获当前快照顶端，编辑成功后
-// 自动挂载撤销入口与 Toast 反馈；如果该仓库尚无首条快照，编辑后补读次新快照
-// （基线快照）作为撤销点，确保第一次编辑同样可一键撤销。
+// recordUndoable 在执行可逆配置编辑前记下当前快照链顶端，编辑成功后
+// 自动挂载撤销入口与 Toast 反馈。编辑过程可能先补拍「外部改动」基线
+// 再拍写入快照，因此撤销点从编辑后的链上回推，而不是沿用编辑前的顶端。
 func (s *Shell) recordUndoable(summary string, fn func() error) error {
-	var prevHash string
+	var before string
+	beforeKnown := false
 	undoCapable := s.canSnapshotUndo()
 	if undoCapable {
-		prevHash = s.currentSnapshotTip()
+		before, beforeKnown = s.currentSnapshotTip()
 	}
 	if err := fn(); err != nil {
 		return err
 	}
-	if undoCapable && prevHash == "" {
-		// 仓库首次编辑时会先拍基线快照再拍本次编辑快照，
-		// 因而编辑后的 snaps[1] 正是编辑前的完整工作树状态。
-		if snaps, err := s.src.Snapshots(); err == nil && len(snaps) >= 2 {
-			prevHash = snaps[1].Hash
+	if undoCapable && beforeKnown {
+		if prev := s.undoPointBefore(before); prev != "" {
+			s.toastUndo(summary, prev)
+			return nil
 		}
 	}
-	if undoCapable && prevHash != "" {
-		s.toastUndo(summary, prevHash)
-	} else {
-		s.toastInfo(summary, "")
-	}
+	s.toastInfo(summary, "")
 	return nil
+}
+
+// undoPointBefore 从编辑后的快照链回推本次编辑开始前的工作树状态。
+// 编辑过程新增的最早快照是补拍的基线（外部改动或初始状态）时，撤销点
+// 就是这条基线；否则撤销点是编辑前的链顶。批量编辑会产生多条写入快照，
+// 不能把其中的中间快照当作撤销点。
+func (s *Shell) undoPointBefore(before string) string {
+	snaps, err := s.src.Snapshots()
+	if err != nil || len(snaps) == 0 {
+		return ""
+	}
+	if before == "" {
+		oldest := snaps[len(snaps)-1]
+		if oldest.Subject == "初始状态" {
+			return oldest.Hash
+		}
+		return ""
+	}
+	idx := -1
+	for i, sn := range snaps {
+		if sn.Hash == before {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return ""
+	}
+	if idx == 0 {
+		return before
+	}
+	oldestNew := snaps[idx-1]
+	if oldestNew.Subject == "外部改动" {
+		return oldestNew.Hash
+	}
+	return before
 }
 
 // restoreSnapshotUndo 执行回退到指定历史快照，并给出反馈 Toast。

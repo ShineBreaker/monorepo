@@ -32,9 +32,9 @@ func (a *App) Snapshots() ([]deploy.Commit, error) {
 // RestoreTo returns the repository's managed files to the state one
 // snapshot carries. The restore itself is written and snapshotted like
 // every edit, so nothing is ever lost: restoring back and forth walks
-// the chain. Files the snapshot does not carry are deleted (they were
-// created after that point); the deletion is recoverable through the
-// snapshot the restore itself leaves behind.
+// the chain. Files the chain tip carries and the target does not are
+// deleted (they were created after that point); managed external files
+// that never entered the chain are kept and enter the restore snapshot.
 func (a *App) RestoreTo(hash string) error {
 	a.repoMu.Lock()
 	defer a.repoMu.Unlock()
@@ -70,6 +70,10 @@ func (a *App) RestoreTo(hash string) error {
 	if err != nil {
 		return err
 	}
+	trackedAtTip := make(map[string]bool, len(tipFiles))
+	for _, path := range tipFiles {
+		trackedAtTip[path] = true
+	}
 	managed := append(snapshotFilesOf(m, nil), tipFiles...)
 	managed = append(managed, files...)
 	slices.Sort(managed)
@@ -96,8 +100,12 @@ func (a *App) RestoreTo(hash string) error {
 	for _, path := range managed {
 		data, keep := target[path]
 		if !keep {
-			if err := root.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			// 只删除链顶快照追踪过而目标快照没有的文件；只在当前模型受管、
+			// 从未入链的外部新文件保留在盘上，并随恢复快照入链。
+			if trackedAtTip[path] {
+				if err := root.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
 			}
 			continue
 		}

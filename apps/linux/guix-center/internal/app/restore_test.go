@@ -324,3 +324,62 @@ func TestRestoreToKeepsExecutable(t *testing.T) {
 	}
 	checkDisk(v1, 0o755)
 }
+
+// TestRestoreKeepsUntrackedExternalFile：只被当前模型加载、从未进入任何
+// 快照的外部新文件，在恢复到旧快照时保留；链顶追踪过的文件仍按恢复语义删除。
+func TestRestoreKeepsUntrackedExternalFile(t *testing.T) {
+	root := writeFixture(t)
+	a := New()
+	a.settings.RepoPath = root
+	if err := a.Open(root); err != nil {
+		t.Fatal(err)
+	}
+	defer a.WaitIdle()
+	m := a.Model()
+	var collID string
+	for _, c := range m.Collections {
+		if c.Kind == "packages" && c.Inline {
+			collID = c.ID
+		}
+	}
+	if collID == "" {
+		t.Fatal("no collection")
+	}
+	if err := a.AddPackage(collID, "ripgrep"); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := a.Snapshots()
+	if err != nil || len(snaps) != 2 {
+		t.Fatalf("快照链 = %+v, %v", snaps, err)
+	}
+	target := snaps[1].Hash // 初始状态：早于外部新文件
+
+	// 外部编辑：入口加载一个新文件，新文件从未进入快照链。
+	extra := "modules/packages/extra.scm"
+	extraPath := filepath.Join(root, extra)
+	if err := os.WriteFile(extraPath, []byte(`(define-module (packages extra))
+(define %extra '())
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(root, "config.scm")
+	data, err := os.ReadFile(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(data), `(load "modules/packages/base.scm")`, `(load "modules/packages/base.scm")`+"\n"+`(load "modules/packages/extra.scm")`, 1)
+	if err := os.WriteFile(entry, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.rereadAll()
+	if _, ok := a.Model().Files[extra]; !ok {
+		t.Fatal("外部新文件未被模型加载，无法验证保留语义")
+	}
+
+	if err := a.RestoreTo(target); err != nil {
+		t.Fatalf("RestoreTo: %v", err)
+	}
+	if _, err := os.Stat(extraPath); err != nil {
+		t.Fatalf("恢复旧快照不应删除从未入链的外部新文件: %v", err)
+	}
+}
