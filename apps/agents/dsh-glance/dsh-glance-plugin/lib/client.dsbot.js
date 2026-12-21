@@ -1,6 +1,7 @@
 ;(function () {
   // dsh-glance-plugin 的包内分块：把 dsh-glance 的配色方案注册成 DS Bot 的主题，并隐藏 DS Bot 自带的主题设置。
-  // 只认 window.dshBot 这个公开注册口（ds-bot 0.4.13），不碰它的内部实现；DS Bot 不在场时什么都不做。
+  // 主题经 window.dshBot 公开注册口（ds-bot 0.4.13+）；设置壳的 settings-theme 样式表在 0.4.15 不随注册表
+  // 更新，这里按同一份变量表同步它。DS Bot 不在场时什么都不做。
   // 文案一律由主入口传进来：i18n 静态检查只把 client.js 当客户端形式。
 
   // DS Bot 的 5 个内置主题 id。接管 = 把同一个主题注册到这些 id 上：无论它的偏好指向哪个内置主题，
