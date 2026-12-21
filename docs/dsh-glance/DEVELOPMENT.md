@@ -1,10 +1,10 @@
 # Development & Verification
 
-`dsh-glance` builds with [GNU Guix](https://guix.gnu.org/) (`manifest.scm`, with the package definition in `modules/monorepo/packages/dsh-glance.scm` at the monorepo root) for reproducible native dependencies or with a modern distribution toolchain directly. [`just`](https://github.com/casey/just) (`justfile`) is the unified task runner and auto-detects whether Guix should wrap commands. Release and versioning rules live in [`docs/RELEASE.md`](RELEASE.md).
+`dsh-glance` builds with [GNU Guix](https://guix.gnu.org/) (`manifest.scm`, with the package definition in `modules/monorepo/packages/dsh-glance.scm` at the monorepo root) for reproducible native dependencies or with a modern distribution toolchain directly. [`just`](https://github.com/casey/just) (`justfile`) is the unified task runner and auto-detects whether Guix should wrap commands. Release and versioning rules live in [`RELEASE.md`](RELEASE.md).
 
 ## Architecture Overview
 
-See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state ownership, and data flow, and [`docs/SPEC.md`](SPEC.md) for detailed protocol contracts.
+See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state ownership, and data flow, and [`SPEC.md`](SPEC.md) for detailed protocol contracts.
 
 ## Environment Setup
 
