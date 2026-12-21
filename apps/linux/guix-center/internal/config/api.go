@@ -1532,6 +1532,10 @@ func FileAppendParts(n *sexp.Node) (base string, subs []string, ok bool) {
 // channels file's list, before its closing parenthesis.
 func (m *Model) AddChannel(snippet string) ([]Change, error) { return m.addChannel(snippet) }
 
+// RemoveChannel deletes the (channel …) declaration of name from the
+// channels file: a minimal byte removal, not a re-serialization.
+func (m *Model) RemoveChannel(name string) ([]Change, error) { return m.removeChannel(name) }
+
 // HasChannel reports whether the channels file declares name.
 func (m *Model) HasChannel(name string) bool { return m.hasChannel(name) }
 

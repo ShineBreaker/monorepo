@@ -46,10 +46,14 @@ type deployState struct {
 	restoreOpen     *ui.Signal[bool]
 	restoreHash     string
 	restoreErr      error
-	applyOpen       *ui.Signal[bool]
-	applyHome       bool              // 确认后仅应用 Home
-	applyEmbedded   bool              // 仅应用 Home 而 Home 内嵌在系统配置里：没有单独的待应用摘要
-	applySem        []config.SemEntry // 打开确认框时算好的语义摘要
+	// chanRemoveOpen/chanRemoveName 是频道移除确认框：无快照链可撤销时
+	// 先确认再从 channels.scm 删除声明。
+	chanRemoveOpen *ui.Signal[bool]
+	chanRemoveName string
+	applyOpen      *ui.Signal[bool]
+	applyHome      bool              // 确认后仅应用 Home
+	applyEmbedded  bool              // 仅应用 Home 而 Home 内嵌在系统配置里：没有单独的待应用摘要
+	applySem       []config.SemEntry // 打开确认框时算好的语义摘要
 	// editHistoryExpanded 控制编辑历史卡片是否展开全部快照：默认折叠只显示
 	// 最近 5 条，让下方「已部署世代」首屏可见。
 	editHistoryExpanded *ui.Signal[bool]
@@ -57,13 +61,14 @@ type deployState struct {
 
 func newDeployState() deployState {
 	return deployState{
-		tab:          "current",
-		channels:     channelSearch{query: ui.NewSignal(""), busy: ui.NewSignal(false)},
-		rev:          ui.NewSignal(0),
-		historyLayer: ui.NewSignal(0),
-		splitPct:     ui.NewSignal(0.5),
-		restoreOpen:  ui.NewSignal(false),
-		applyOpen:    ui.NewSignal(false),
+		tab:            "current",
+		channels:       channelSearch{query: ui.NewSignal(""), busy: ui.NewSignal(false)},
+		rev:            ui.NewSignal(0),
+		historyLayer:   ui.NewSignal(0),
+		splitPct:       ui.NewSignal(0.5),
+		restoreOpen:    ui.NewSignal(false),
+		chanRemoveOpen: ui.NewSignal(false),
+		applyOpen:      ui.NewSignal(false),
 
 		editHistoryExpanded: ui.NewSignal(false),
 	}
@@ -810,7 +815,7 @@ func (s *Shell) tabChannels() {
 			ui.Dynamic(func() {
 				_ = s.srcRev.Get()
 				for _, r := range s.src.Channels() {
-					if r.Locked != "" && r.Locked != r.Commit {
+					if r.Commit != "" && r.Locked != "" && r.Locked != r.Commit {
 						inlineBanner("warn", "频道锁与当前部署不一致", "部分频道锁定提交与当前部署不一致，目录搜索以锁定版本为准。", "锁定当前频道", func() { s.lockChannels() }, nil)
 						return
 					}
@@ -855,7 +860,7 @@ func (s *Shell) tabChannels() {
 					emptyState(iconRadio(), locales.NoChannels(), locales.NoChannelsHint())
 					return
 				}
-				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 150}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 90}, {Title: locales.ColCommit(), Width: 90}, {Title: locales.ColLocked(), Width: 90}, {Title: locales.ColActions(), Width: 80}}
+				cols := []ui.TableColumn{{Title: locales.ColName(), Width: 150}, {Title: locales.ColUrl()}, {Title: locales.ColBranch(), Width: 90}, {Title: locales.ColCommit(), Width: 90}, {Title: locales.ColLocked(), Width: 90}, {Title: locales.ColActions(), Width: 140}}
 				card("已配置的频道", "", func() {
 					ui.Table(rows, func(r ChannelRow) string { return r.Name }, cols, func(r ChannelRow, col int) {
 						// 行首多选框与行内更新决定批量或单个更新的范围；已用 commit
@@ -874,24 +879,36 @@ func (s *Shell) tabChannels() {
 						case 2:
 							ui.Text(r.Branch)
 						case 3:
-							ui.Text(r.Commit).Style(style.FontSize(fontLabel))
+							if r.Commit == "" {
+								ui.Text("—").Style(textStyleLabelMuted())
+							} else {
+								ui.Text(r.Commit).Style(style.FontSize(fontLabel))
+							}
 						case 4:
 							// 锁定列是索引与部署对齐的版本；与已部署不一致时
 							// 标出来——搜索能看到的包以锁定为准，提示用户脱节。
 							if r.Locked == "" {
 								ui.Text("—").Style(textStyleLabelMuted())
-							} else if r.Locked != r.Commit {
+							} else if r.Commit != "" && r.Locked != r.Commit {
 								ui.Text(r.Locked).Style(style.FontSize(fontLabel), style.TextColor(textWarn))
 							} else {
 								ui.Text(r.Locked).Style(style.FontSize(fontLabel))
 							}
 						case 5:
-							btn := textButton(locales.ActionRefresh()).Disabled(!updatable).OnClick(func() {
-								s.refreshChannel(r.Name)
+							ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
+								btn := textButton(locales.ActionRefresh()).Disabled(!updatable).OnClick(func() {
+									s.refreshChannel(r.Name)
+								})
+								if !updatable {
+									btn.Tooltip(channelRowLockHint(r))
+								}
+								remove := dangerTextButton(locales.ActionRemove()).Disabled(!r.Declared).OnClick(func() {
+									s.removeChannel(r.Name)
+								})
+								if !r.Declared {
+									remove.Tooltip(locales.ChannelUndeclaredRemoveHint())
+								}
 							})
-							if !updatable {
-								btn.Tooltip(channelRowLockHint(r))
-							}
 						}
 					}).Style(style.Width(style.Fill), style.Height(float32(min(40+34*len(rows), 420))))
 				})

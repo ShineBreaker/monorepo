@@ -865,6 +865,44 @@ func (m *Model) hasChannel(name string) bool {
 	return m.channelIndex(name) >= 0
 }
 
+// removeChannel deletes the (channel …) declaration of name from the
+// channels file: a minimal byte removal, not a re-serialization.
+func (m *Model) removeChannel(name string) ([]Change, error) {
+	if m.Repo.Channels == "" {
+		return nil, fmt.Errorf("没有频道文件: %w", errs.ErrNotFound)
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("频道名为空: %w", errs.ErrValidation)
+	}
+	f := m.Files[m.Repo.Channels]
+	if f == nil || f.Src == nil {
+		return nil, fmt.Errorf("%s: %w", m.Repo.Channels, errs.ErrNotFound)
+	}
+	list := findChannelList(f.Src.Root)
+	if list == nil {
+		return nil, fmt.Errorf("%s 里没有频道列表: %w", m.Repo.Channels, errs.ErrUnsupportedShape)
+	}
+	var target *sexp.Node
+	for _, item := range dataNodes(list) {
+		if isChannelForm(item) && channelName(item) == name {
+			target = item
+			break
+		}
+	}
+	if target == nil {
+		return nil, fmt.Errorf("频道 %s 不在 %s: %w", name, m.Repo.Channels, errs.ErrNotFound)
+	}
+	updated, err := removeCollectionItem(f.Data, list, target)
+	if err != nil {
+		return nil, err
+	}
+	change, err := m.change(m.Repo.Channels, updated, "移除频道 "+name, m.Repo.Channels+"#channels")
+	if err != nil {
+		return nil, err
+	}
+	return []Change{change}, nil
+}
+
 // appendElement adds item before the list's closing parenthesis. It
 // treats the first symbol as a constructor head (list, append, cons*),
 // unlike sexp.AppendItem which only knows list.

@@ -101,7 +101,7 @@ Guix Center 是 Guix System 的「应用商店 + 系统设置 + 时光机」：�
 | 系统字段里 `(list a b …)` / `'(a b …)` 且元素全是符号，如 `(firmware (list linux-firmware))` | **符号清单** | 字段名 | 按行编辑每个符号，渲染回 `(list a b …)` |
 | 字段值是 `(append …)`、`(cons …)` 或 `(cons* …)` | **复合值** | 字段名 | 拒绝整体替换（`ErrUnsupportedShape`）；每个 `(list …)` 参数是一个锚定列表，可插入、删除条目；`%default-x` 这类引用只读 |
 | `(users (cons* (user-account …) …))` | **用户账户** | 用户名 | 补充组多选、shell |
-| `(channel (name …) (url …) …)` 列表（频道文件；`(cons* (channel …) … %default-channels)` 这类 `%` 符号尾巴的形状同样认） | **频道** | 频道名 | 增（用目录给的片段）删 |
+| `(channel (name …) (url …) …)` 列表（频道文件；`(cons* (channel …) … %default-channels)` 这类 `%` 符号尾巴的形状同样认） | **频道** | 频道名 | 增（用目录给的片段）删（按频道名删除声明） |
 | `(use-modules …)` | **导入** | 无 | 添加服务时自动补齐、去重 |
 | `(service <type>-service-type (<type>-configuration (field …) …))` | **服务的字段** | 字段名 | 替换已有值；缺失字段插入记录；记录缺失时创建 |
 | 服务条目的配置值是引号 alist `'(("K" . "V") …)`，或 `(append '(alist1) '(alist2) …)` | **服务配置键值对** | 服务条目 | 逐对编辑、行内增删，值按原类型写回；跨所有分片查重复键；计算值只读 |
@@ -250,6 +250,8 @@ modify-services 集合：define 值是 `(modify-services BASE CLAUSE…)` 时 `C
 `guix describe` 的频道与提交；「更新频道」（`guix pull -C channels.scm`）；「锁定当前频道」（`guix describe -f channels` 写入 `channel.lock`）；频道文件编辑。
 
 已配置的频道每行有勾选框与独立的「刷新」按钮：行内刷新只更新这一个频道。勾选若干频道后「更新频道」只更新勾选的，未勾选任何频道时更新全部；工具栏在勾选存在时提示「已选 N 项」。声明里已写死 `(commit …)` 的频道不随 `guix pull` 前进，行内刷新与勾选对它禁用并注明原因；没有在 `channels.scm` 声明的已部署频道同样不能单独更新。
+
+频道表也列出仅在 `channels.scm` 声明、尚未部署进当前 profile 的频道（提交列显示破折号）。已声明频道的行内「移除」按钮从 `channels.scm` 删除该 `(channel …)` 声明（最小字节删除，删除写入进编辑历史快照链）：仓库有 Git 快照链时直接执行并给出可撤销 Toast，没有快照链时先弹确认框。删除后重建本地频道索引，已失效的频道勾选自动修剪。未声明的已部署频道没有可删除的声明，移除按钮禁用并注明原因。
 
 部分更新通过合成临时频道文件实现：未选中的频道钉在 `guix describe -f channels` 给出的当前部署提交上，选中的保持浮动，`guix pull -C` 读这份临时文件而不是仓库的 `channels.scm`（决策 A-26）。`%default-channels` 引用展开为钉住的字面频道，文件里已有显式 `guix` 声明时展开为空列表避免重复定义。某个未选中频道没有部署基线可钉时整个更新拒绝执行，不静默前进它。
 

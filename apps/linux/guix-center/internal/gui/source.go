@@ -113,11 +113,10 @@ func (s AppSource) History(layer guixstate.Layer) []HistoryRow {
 
 func (s AppSource) Channels() []ChannelRow {
 	snap := s.App.Snapshot()
-	if snap == nil {
-		return nil
-	}
 	declared := map[string]bool{}
 	pinned := map[string]bool{}
+	locked := map[string]string{}
+	var decls []config.Channel
 	if m := s.App.Model(); m != nil {
 		for _, ch := range m.Channels {
 			if ch.Name == "" {
@@ -127,17 +126,27 @@ func (s AppSource) Channels() []ChannelRow {
 			if ch.Node != nil && ch.Node.Find("commit") != nil {
 				pinned[ch.Name] = true
 			}
+			decls = append(decls, ch)
 		}
-	}
-	locked := map[string]string{}
-	if m := s.App.Model(); m != nil {
 		for _, ch := range m.LockedChannels {
 			locked[ch.Name] = short(ch.Commit)
 		}
 	}
-	rows := make([]ChannelRow, 0, len(snap.Channels))
-	for _, ch := range snap.Channels {
-		rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Commit: short(ch.Commit), Locked: locked[ch.Name], Behind: -1, Pinned: pinned[ch.Name], Declared: declared[ch.Name]})
+	seen := map[string]bool{}
+	var rows []ChannelRow
+	if snap != nil {
+		for _, ch := range snap.Channels {
+			seen[ch.Name] = true
+			rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Commit: short(ch.Commit), Locked: locked[ch.Name], Behind: -1, Pinned: pinned[ch.Name], Declared: declared[ch.Name]})
+		}
+	}
+	// 已声明但尚未部署进当前 profile 的频道同样列出：否则新加的频道在
+	// 部署前既看得到添加入口却无处可删。
+	for _, ch := range decls {
+		if seen[ch.Name] {
+			continue
+		}
+		rows = append(rows, ChannelRow{Name: ch.Name, URL: ch.URL, Branch: ch.Branch, Locked: locked[ch.Name], Behind: -1, Pinned: pinned[ch.Name], Declared: true})
 	}
 	return rows
 }
@@ -1305,6 +1314,7 @@ func (s AppSource) AddCatalogItem(kind config.Kind, to config.LandingOption, r C
 	return s.App.AddCatalogItem(kind, to, r.Module, r.Name, r.NeedsConfig)
 }
 func (s AppSource) AddChannel(snippet string) error     { return s.App.AddChannel(snippet) }
+func (s AppSource) RemoveChannel(name string) error     { return s.App.RemoveChannel(name) }
 func (s AppSource) RemoveItem(coll string, i int) error { return s.App.RemoveItem(coll, i) }
 func (s AppSource) RemoveModifyDelete(collID string, clause int) error {
 	return s.App.RemoveModifyDelete(collID, clause)

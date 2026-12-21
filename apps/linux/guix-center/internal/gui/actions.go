@@ -149,6 +149,39 @@ func (s *Shell) lockChannels() {
 	}
 	s.startJob(locales.ActionLockChannels())
 }
+
+// removeChannel 移除 channels.scm 中的一个频道声明：仓库有快照链保护时
+// 直接执行并给撤销 Toast，否则先弹确认框再删。
+func (s *Shell) removeChannel(name string) {
+	if !s.canSnapshotUndo() {
+		s.deploy.chanRemoveName = name
+		s.deploy.chanRemoveOpen.Set(true)
+		return
+	}
+	s.executeChannelRemoval(name)
+}
+
+// confirmRemoveChannel 执行确认过的频道移除。
+func (s *Shell) confirmRemoveChannel() {
+	s.deploy.chanRemoveOpen.Set(false)
+	name := s.deploy.chanRemoveName
+	s.deploy.chanRemoveName = ""
+	if name == "" {
+		return
+	}
+	s.executeChannelRemoval(name)
+}
+
+// executeChannelRemoval 从 channels.scm 删除声明并挂可撤销记录。
+func (s *Shell) executeChannelRemoval(name string) {
+	a := s.act()
+	if a == nil {
+		return
+	}
+	s.runOrReport(s.recordUndoable("已移除频道 "+name, func() error {
+		return a.RemoveChannel(name)
+	}))
+}
 func (s *Shell) gc() {
 	if a := s.act(); a != nil {
 		if _, err := a.GC(); err != nil {

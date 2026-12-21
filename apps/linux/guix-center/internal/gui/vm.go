@@ -547,6 +547,7 @@ type Actions interface {
 	// AddString appends one item to a strings or replica instance list.
 	AddString(coll, item string) error
 	AddChannel(snippet string) error
+	RemoveChannel(name string) error
 	RemoveItem(coll string, i int) error
 	// RemoveModifyDelete removes one delete clause of a modify-services
 	// define: the type returns to the implicit base list.

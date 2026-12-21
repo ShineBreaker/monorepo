@@ -80,6 +80,13 @@
       }
     }
   },
+  "@channelRemoveConfirmMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "@removeConfirmMessage": {
     "placeholders": {
       "count": {
@@ -461,12 +468,14 @@
   "discoverChannels": "查找频道",
   "channelSearchEmpty": "没有匹配的频道。",
   "channelUndeclaredHint": "未在 channels.scm 声明，不能单独更新",
+  "channelUndeclaredRemoveHint": "未在 channels.scm 声明，没有可删除的频道条目",
   "channelsHint": "锁定后每次构建使用同一版本。",
   "refreshCacheBuildingHint": "频道索引正在重建，完成后可再次刷新",
   "actionOnlineSearch": "联网搜索",
   "catalogOnline": "在线",
   "notInConfig": "{name} 不在配置中",
   "removeConfirmMessage": "将从配置中删除 {count} 项：{items}",
+  "channelRemoveConfirmMessage": "将从频道文件移除频道声明：{name}",
   "removeConfirmTitle": "确认删除",
   "subscribeConfirmMessage": "包 {name} 来自频道 {channel}，本机还没有订阅这个频道。同意将先写入频道声明再添加包。",
   "subscribeConfirmTitle": "订阅频道 {channel}",
