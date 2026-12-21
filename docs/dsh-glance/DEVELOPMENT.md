@@ -6,6 +6,10 @@
 
 See [Architecture Map](engineering/ARCHITECTURE.md) for module boundaries, state ownership, and data flow, and [`SPEC.md`](SPEC.md) for detailed protocol contracts.
 
+## Local `dsh web` service
+
+On this host the `dsh web` server (port 3080) is a Guix Shepherd user service named `dsh-web`. Restart it with `herd restart dsh-web` (not `kill`/`pkill`), inspect it with `herd status dsh-web`, and read its log at `~/.local/state/dsh/web.log`. Restart it after updating the installed `dsh-glance-plugin` so the host plugin routes (`/api/dsh-glance/*`) reload.
+
 ## Environment Setup
 
 Guix developers can use direnv or `just env-shell`:
