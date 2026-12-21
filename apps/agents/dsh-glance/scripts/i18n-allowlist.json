@@ -385,6 +385,12 @@
       "item": "themeVars",
       "rule": "js.english",
       "reason": "生成的 CSS 变量表（含 var(--bt-skin-*, fallback)），只交给浏览器解析，不是界面文案"
+    },
+    {
+      "file": "dsh-glance-plugin/lib/client.js",
+      "item": "installSessionOpener",
+      "rule": "js.english",
+      "reason": "cordis effect 名称，仅用于调试/生命周期标识，不是界面文案"
     }
   ]
 }

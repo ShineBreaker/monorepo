@@ -514,15 +514,18 @@ impl Shell {
     }
 }
 
-/// DSH WebUI 没有会话 URL（服务端只渲染根路径这一份 SPA），`ctx.uiWorkspace.openSession`
-/// 也没有暴露到页面上；它只在启动时读一次 `dsh.sessions.current`。所以直达 = 写入这个键
-/// 再重新加载。只影响接下来的一次加载，之后用户切到别的会话再刷新不会被拉回来。
+/// DSH WebUI 没有会话 URL（服务端只渲染根路径这一份 SPA）。DSH 0.3 起插件通过
+/// `ctx.uiWorkspace.openSession` 做 SPA 会话切换，dsh-glance 插件把它挂成
+/// `window.__dshGlanceOpenSession`；优先调用它，避免整页刷新。旧版 DSH 或插件尚未就绪时
+/// 退回旧路径：写入 `dsh.sessions.current` 再重新加载（只影响接下来的一次加载）。
 pub fn open_session_script(session_id: &str) -> String {
     // 会话 id 经 JSON 编码后才是合法的 JS 字符串字面量，夹带不进任何脚本。
     let encoded = serde_json::to_string(session_id).expect("a str always encodes as JSON");
     format!(
-        "localStorage.setItem({CURRENT_SESSION_KEY:?}, JSON.stringify({{ sessionId: {encoded} }})); \
-         location.reload();"
+        "(() => {{ const id = {encoded}; const open = window.__dshGlanceOpenSession; \
+         if (typeof open === 'function') {{ try {{ open(id); return; }} catch {{}} }} \
+         localStorage.setItem({CURRENT_SESSION_KEY:?}, JSON.stringify({{ sessionId: id }})); \
+         location.reload(); }})();"
     )
 }
 
@@ -566,11 +569,11 @@ mod tests {
     }
 
     #[test]
-    fn the_script_writes_the_session_key_and_reloads() {
+    fn the_script_prefers_the_page_session_opener_and_falls_back_to_reload() {
         let script = open_session_script("session-8226b108");
         assert_eq!(
             script,
-            r#"localStorage.setItem("dsh.sessions.current", JSON.stringify({ sessionId: "session-8226b108" })); location.reload();"#
+            r#"(() => { const id = "session-8226b108"; const open = window.__dshGlanceOpenSession; if (typeof open === 'function') { try { open(id); return; } catch {} } localStorage.setItem("dsh.sessions.current", JSON.stringify({ sessionId: id })); location.reload(); })();"#
         );
     }
 
@@ -579,15 +582,19 @@ mod tests {
     fn a_hostile_session_id_stays_a_string_literal() {
         let hostile = r#"x" }); alert(1); localStorage.setItem("dsh.sessions.current", "{}); "//"#;
         let script = open_session_script(hostile);
-        let literal = script
-            .strip_prefix(
-                r#"localStorage.setItem("dsh.sessions.current", JSON.stringify({ sessionId: "#,
-            )
-            .and_then(|rest| rest.strip_suffix(" })); location.reload();"))
-            .expect("the script is exactly one setItem followed by a reload");
+        let rest = script
+            .strip_prefix("(() => { const id = ")
+            .expect("the script starts with the id binding");
+        let (literal, tail) = rest
+            .split_once("; const open = window.__dshGlanceOpenSession; ")
+            .expect("the id binding is followed by the opener lookup");
         // 那一段是一个 JSON 字符串字面量，而且解码回来就是原样输入：没有任何字符被当成脚本。
         assert_eq!(literal, serde_json::to_string(hostile).unwrap());
         assert_eq!(serde_json::from_str::<String>(literal).unwrap(), hostile);
+        assert!(tail.contains("open(id)"));
+        assert!(tail.contains(
+            "localStorage.setItem(\"dsh.sessions.current\", JSON.stringify({ sessionId: id }));"
+        ));
     }
 
     /// 用户样式表是盖在 DSH 自己的样式之上的：每条声明都必须 `!important`，

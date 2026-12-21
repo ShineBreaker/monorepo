@@ -2483,7 +2483,26 @@
         );
       }
 
+      // DSH 0.3 的会话切换走插件服务 ctx.uiWorkspace.openSession，页面启动也不再读取
+      // localStorage 的 dsh.sessions.current。把入口挂到 window 上，主窗口点击提醒条时直接
+      // SPA 切换，不整页刷新；旧版 DSH 没有 uiWorkspace 服务，注入不会触发，仍走旧路径。
+      function installSessionOpener(ctx) {
+        if (typeof ctx.inject !== 'function') return;
+        ctx.inject(['uiWorkspace'], scope => {
+          scope.effect(() => {
+            const openSession = sessionId => {
+              scope.uiWorkspace.openSession(sessionId);
+            };
+            window.__dshGlanceOpenSession = openSession;
+            return () => {
+              if (window.__dshGlanceOpenSession === openSession) delete window.__dshGlanceOpenSession;
+            };
+          }, 'dsh-glance: session opener');
+        });
+      }
+
       function apply(ctx) {
+        if (typeof window !== 'undefined') installSessionOpener(ctx);
         if (hasBrowserRuntime()) {
           ensureI18n().catch(() => {});
           // 启动即套用已保存的配色；读不到配置时留到设置页加载再套。

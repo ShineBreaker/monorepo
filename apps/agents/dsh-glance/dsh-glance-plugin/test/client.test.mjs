@@ -282,6 +282,7 @@ test('入口声明同包分块，工厂导出与 settings.section 注册形状�
     'HIDE_CSS',
     'accentInk',
     'clearTheme',
+    'dsBotThemeCss',
     'setTheme',
     'toDsBotTheme',
   ]);
@@ -1233,3 +1234,46 @@ function luminanceOf(color) {
   const linear = channels.map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
   return Number((0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]).toFixed(4));
 }
+
+test('apply 注入 uiWorkspace 后把页面会话切换入口挂到 window 上，卸载时撤掉', async () => {
+  const { loaded, context } = await loadClient();
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
+  const opened = [];
+  let cleanup = null;
+  let requested = null;
+  const scope = {
+    uiWorkspace: { openSession(id) { opened.push(id); } },
+    effect(fn) {
+      cleanup = fn();
+      return () => {};
+    },
+  };
+  plugin.apply({
+    inject(services, callback) {
+      requested = [...services];
+      callback(scope);
+    },
+    slots: {
+      inject(_key, callback) { return callback; },
+      register() { return () => {}; },
+    },
+  });
+  assert.deepEqual(requested, ['uiWorkspace']);
+  assert.equal(typeof context.window.__dshGlanceOpenSession, 'function');
+  context.window.__dshGlanceOpenSession('session-abc');
+  assert.deepEqual(opened, ['session-abc']);
+  cleanup();
+  assert.equal('__dshGlanceOpenSession' in context.window, false);
+});
+
+test('旧版 DSH 没有 ctx.inject/uiWorkspace 时 apply 不抛错，也不挂会话切换入口', async () => {
+  const { loaded, context } = await loadClient();
+  const plugin = loaded.factory(hostRequire(simpleReactStub()).require);
+  plugin.apply({
+    slots: {
+      inject(_key, callback) { return callback; },
+      register() { return () => {}; },
+    },
+  });
+  assert.equal('__dshGlanceOpenSession' in context.window, false);
+});
