@@ -898,6 +898,18 @@ func (msgs Messages) ChannelUndeclaredHint() string {
 	return Catalog.Format(msgs.locale, "channelUndeclaredHint", nil)
 }
 
+// ChannelUndeclaredRemoveHint says "未在 channels.scm 声明，没有可删除的频道条目"
+// in the language the app shows.
+func ChannelUndeclaredRemoveHint() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelUndeclaredRemoveHint() })
+}
+
+// ChannelUndeclaredRemoveHint says "未在 channels.scm 声明，没有可删除的频道条目"
+// in the language of msgs.
+func (msgs Messages) ChannelUndeclaredRemoveHint() string {
+	return Catalog.Format(msgs.locale, "channelUndeclaredRemoveHint", nil)
+}
+
 // ChannelsHint says "锁定后每次构建使用同一版本。"
 // in the language the app shows.
 func ChannelsHint() string {
@@ -968,6 +980,18 @@ func RemoveConfirmMessage(count string, items string) string {
 // in the language of msgs.
 func (msgs Messages) RemoveConfirmMessage(count string, items string) string {
 	return Catalog.Format(msgs.locale, "removeConfirmMessage", map[string]any{"count": count, "items": items})
+}
+
+// ChannelRemoveConfirmMessage says "将从频道文件移除频道声明：{name}"
+// in the language the app shows.
+func ChannelRemoveConfirmMessage(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ChannelRemoveConfirmMessage(name) })
+}
+
+// ChannelRemoveConfirmMessage says "将从频道文件移除频道声明：{name}"
+// in the language of msgs.
+func (msgs Messages) ChannelRemoveConfirmMessage(name string) string {
+	return Catalog.Format(msgs.locale, "channelRemoveConfirmMessage", map[string]any{"name": name})
 }
 
 // RemoveConfirmTitle says "确认删除"

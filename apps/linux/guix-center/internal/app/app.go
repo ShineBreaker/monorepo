@@ -365,6 +365,19 @@ func (a *App) AddChannel(snippet string) error {
 	})
 }
 
+// RemoveChannel deletes a (channel …) declaration from the channels file
+// and rebuilds the local channel indexes so searches stop offering its
+// packages.
+func (a *App) RemoveChannel(name string) error {
+	if err := a.edit(func(m *config.Model) ([]config.Change, error) {
+		return m.RemoveChannel(name)
+	}); err != nil {
+		return err
+	}
+	a.RefreshIndexes()
+	return nil
+}
+
 func (a *App) RemoveItem(collID string, i int) error {
 	return a.edit(func(m *config.Model) ([]config.Change, error) {
 		return m.RemoveItem(collID, i)

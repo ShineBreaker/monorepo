@@ -304,6 +304,19 @@ func (s *Shell) removeItemDialog() {
 		ui.AlertButton{Label: locales.ActionRemove(), OnClick: func() { s.confirmRemove() }})
 }
 
+// removeChannelDialog 确认移除频道声明：没有快照链可撤销时弹出，
+// 确认后从 channels.scm 删除该 (channel …) 声明。
+func (s *Shell) removeChannelDialog() {
+	ui.AlertDialog(s.deploy.chanRemoveOpen,
+		locales.RemoveConfirmTitle(),
+		func() string {
+			_ = s.deploy.chanRemoveOpen.Get()
+			return locales.ChannelRemoveConfirmMessage(s.deploy.chanRemoveName)
+		},
+		ui.AlertButton{Label: locales.PasswordCancel()},
+		ui.AlertButton{Label: locales.ActionRemove(), OnClick: func() { s.confirmRemoveChannel() }})
+}
+
 // subscribeDialog 询问要不要为在线命中的包订阅它所属的频道：同意后
 // 先写频道声明再走正常的落点流程。
 func (s *Shell) subscribeDialog() {

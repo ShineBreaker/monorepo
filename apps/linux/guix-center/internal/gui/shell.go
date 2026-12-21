@@ -376,6 +376,7 @@ func (s *Shell) View() {
 			s.rollbackDialog()
 			s.formatAllDialog()
 			s.removeItemDialog()
+			s.removeChannelDialog()
 			s.subscribeDialog()
 			s.restoreDialog()
 			s.applyDialog()
@@ -844,13 +845,14 @@ func (s *Shell) OnEvent(e app.Event) {
 	if e.Kind == app.ModelLoaded && len(s.config.selected.Peek()) > 0 {
 		s.config.selected.Set(map[string]bool{})
 	}
-	// 频道勾选以名字为键，只修剪不存在的：模型或快照变化后消失的
-	// 频道不再更新得动，还留在勾选里会悄悄改变批量更新的语义。
+	// 频道勾选以名字为键，只保留仍可更新的：模型或快照变化后消失、
+	// 删掉声明或写死提交的频道不再更新得动，还留在勾选里会悄悄改变
+	// 批量更新的语义。
 	if (e.Kind == app.ModelLoaded || e.Kind == app.SnapshotReady) && len(s.deploy.chanSel) > 0 {
 		rows := s.src.Channels()
 		alive := make(map[string]bool, len(rows))
 		for _, r := range rows {
-			alive[r.Name] = true
+			alive[r.Name] = r.Declared && !r.Pinned
 		}
 		if pruned := slices.DeleteFunc(slices.Clone(s.deploy.chanSel), func(name string) bool { return !alive[name] }); len(pruned) != len(s.deploy.chanSel) {
 			s.deploy.chanSel = pruned
