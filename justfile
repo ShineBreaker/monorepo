@@ -47,12 +47,12 @@ ci project *ARGS:
 # 发布指定软件/嵌套包：版本支持 x.x.x 或 +x.x.x（在当前版本上累加），默认提交、打 tag 并推送。
 # 先准备好 CHANGELOG（[Unreleased] 或目标版本段落）；--no-push 只做本地发布。
 release software version *ARGS:
-    @python3 tooling/release.py "{{ software }}" "{{ version }}" {{ ARGS }}
+    @PYTHONDONTWRITEBYTECODE=1 python3 tooling/release.py "{{ software }}" "{{ version }}" {{ ARGS }}
 
 # 校验文档链接、矩阵路径与全项目 Just 任务契约。
 docs-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling -p 'test_*.py'
-    python3 tooling/check-docs.py
+    PYTHONDONTWRITEBYTECODE=1 python3 tooling/check-docs.py
 
 # 启动文档站开发服务器（:4321），实时读取 docs/。
 docs-dev:
