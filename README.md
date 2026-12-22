@@ -12,7 +12,7 @@
 - `.github/` — CI、发布 workflow 与复用 Action
 - `modules/` — 开发期 Guix 包定义
 
-使用 `just projects` 查看项目路径、类别与局部 Justfile；`tooling/project-matrix.toml` 是机器可读登记表。
+使用 `just projects` 查看项目、嵌套包路径、类别与局部 Justfile；`tooling/project-matrix.toml` 是机器可读登记表。
 
 ## 文档
 
@@ -31,17 +31,20 @@
     just projects     # 查看项目矩阵
     just build lzsync # 编译指定项目
     just run lzsync   # 启动指定项目
+    just run nosdshell # 运行嵌套 monorepo 包（使用其局部 Justfile）
     just test lzsync  # 运行指定项目测试
     just ci lzsync    # 运行指定项目完整门禁
     just project-task lzsync gates # 调用项目专有配方
+    just release lzsync +0.0.1 # 发版：当前版本按段累加；不写加号则设为该版本
+    just release lzsync 1.8.0  # 发版：直接设为 1.8.0
     just check        # 文档、路径与共享元数据检查
     just workflow-check # workflow 结构校验，需要 ruby
     just all-ci       # 按序运行全项目门禁
 
-所有登记项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。
+所有登记项目均实现 `build`、`run`、`test`、`ci` 四个必选配方；`lint`、`fmt`、`fmt-check`、`check` 等按项目工具链提供。嵌套 monorepo（`agenote`、`nosd`）的包登记在各自项目的 `packages` 列表中；带独立 Justfile 的嵌套包（当前为 `nosdshell`）可直接使用根任务，例如 `just run nosdshell`。`fmt` 执行写入式格式化，`fmt-check` 只检查。项目 Justfile 承载真实工具命令，根入口只按矩阵路由，不复制实现。Android 运行入口要求连接设备或模拟器；CrossInbox 通过分享 intent 启动；nosd 的运行配方会替换当前桌面 shell。
 
 `just project-task <项目> <配方> [参数…]` 用于访问项目专有配方。`just ci <项目>` 是唯一的根级项目门禁入口。`.github/workflows/monorepo-ci.yml` 根据变更路径和项目矩阵生成并行任务；已有 CI 环境档案内的新项目只需登记矩阵与局部 Justfile，不需新增 workflow。跨项目规则从 [AGENTS.md](AGENTS.md) 开始，按触发条件进入 docs/ 的深层文档。
 
 ## 交付与发布
 
-项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。所有登记的项目发版只由 `.github/workflows/release.yml` 触发和编排，路由信息来自项目矩阵；平台构建、包格式、密钥与注册表差异作为总 workflow 内的项目 profile 执行，Release 元数据与资产操作共用 `.github/scripts/publish-release.sh`。新增 Release 项目登记 tag/profile，并扩展总入口中的构建适配逻辑，不创建第二个发版 workflow。
+项目 tag、源码包、Guix 取源和 nosd 组件前缀等规则集中记录在 [docs/workflow.md](docs/workflow.md)。所有登记软件（含 `agenote`、`nosd` 嵌套 monorepo 的包）统一通过根命令 `just release <软件> <版本|+版本增量>` 发布：它会同步版本声明、落 CHANGELOG 版本段落、提交 `chore(release):`、打附注 tag 并推送 `main` 与 tag；`--no-push` 只做本地提交和 tag。发版前必须在 CHANGELOG 中准备好 `[Unreleased]` 或目标版本段落，否则命令直接报错。所有登记的项目发版只由 `.github/workflows/release.yml` 触发和编排，路由信息来自项目矩阵；平台构建、包格式、密钥与注册表差异作为总 workflow 内的项目 profile 执行，Release 元数据与资产操作共用 `.github/scripts/publish-release.sh`。新增 Release 项目登记 tag/profile，并扩展总入口中的构建适配逻辑，不创建第二个发版 workflow。

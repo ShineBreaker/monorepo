@@ -12,6 +12,9 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from monorepo_registry import validate_matrix  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 MATRIX = ROOT / "tooling/project-matrix.toml"
 LINK_RE = re.compile(r"!?\[[^]]*\]\(([^)]+)\)")
@@ -213,6 +216,7 @@ def main() -> int:
             if not path.is_file()
         )
         errors.extend(check_project_taskfiles())
+        errors.extend(validate_matrix(ROOT))
     errors.extend(check_project_licenses())
     errors.extend(check_links())
     if errors:

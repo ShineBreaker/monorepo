@@ -9,6 +9,16 @@ ci_profile = "python"
 watch_paths = [".claude-plugin"]
 release_profile = "agenote"
 release_prefixes = ["agenote-v", "agenote-el-v", "dsh-agenote-v", "agenote-pi-v", "agenote-hermes-v", "agenote-skills-v", "agenote-cindy-v", "agenote-hooks-v"]
+packages = [
+  { name = "agenote", path = "apps/agents/agenote/packages/agenote" },
+  { name = "agenote-el", path = "apps/agents/agenote/packages/agenote-el" },
+  { name = "dsh-agenote", path = "apps/agents/agenote/packages/dsh-agenote" },
+  { name = "agenote-pi", path = "apps/agents/agenote/packages/agenote-pi" },
+  { name = "agenote-hermes", path = "apps/agents/agenote/packages/agenote-hermes" },
+  { name = "agenote-skills", path = "apps/agents/agenote/packages/agenote-skills" },
+  { name = "agenote-cindy", path = "apps/agents/agenote/packages/agenote-cindy" },
+  { name = "agenote-hooks", path = "apps/agents/agenote/packages/agenote-hooks" },
+]
 
 [[project]]
 name = "dsh-glance"
@@ -93,6 +103,12 @@ kind = "qml"
 ci_profile = "nosd"
 release_profile = "nosd"
 release_prefixes = ["nosdshell-v", "nosd-gtk-theme-v", "nosd-kvantum-theme-v", "fcitx5-theme-nosd-v"]
+packages = [
+  { name = "nosdshell", path = "apps/linux/nosd/packages/nosdshell", taskfile = "apps/linux/nosd/packages/nosdshell/justfile" },
+  { name = "nosd-gtk-theme", path = "apps/linux/nosd/packages/nosd-gtk-theme" },
+  { name = "nosd-kvantum-theme", path = "apps/linux/nosd/packages/nosd-kvantum-theme" },
+  { name = "fcitx5-theme-nosd", path = "apps/linux/nosd/packages/fcitx5-theme-nosd" },
+]
 
 [[project]]
 name = "site"

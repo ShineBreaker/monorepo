@@ -29,8 +29,10 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 | 事实                                                 | 唯一来源                                                   |
 | ---------------------------------------------------- | ---------------------------------------------------------- |
-| 项目名、路径、类别、局部 Justfile 与 CI 环境 profile | tooling/project-matrix.toml                                |
+| 项目/嵌套包名、路径、类别、局部 Justfile、发布前缀与 CI 环境 profile | tooling/project-matrix.toml                                |
 | 根级任务契约与局部配方透传                           | justfile、tooling/monorepo-task.sh                         |
+| 矩阵解析、嵌套包路由与发布目标解析                   | tooling/monorepo_registry.py                               |
+| 统一发版流程（版本累加、版本声明同步、CHANGELOG、tag/push） | tooling/release.py                                          |
 | 变更路径到项目矩阵的映射                             | tooling/changed-projects.py                                |
 | 常规 CI 触发、环境档案和矩阵编排                     | .github/workflows/monorepo-ci.yml                          |
 | 发版触发、tag 路由与项目 profile                     | .github/workflows/release.yml、tooling/project-matrix.toml |
@@ -44,7 +46,9 @@ apps/ 按 agents、android、games、linux 分组，应用之间默认没有运�
 
 ## 项目任务契约
 
-所有项目的 Justfile 都提供 `build`、`run`、`test`、`ci` 四个入口；根 `justfile` 将它们映射为 `just build <项目>`、`just run <项目>`、`just test <项目>`、`just ci <项目>`。`tooling/monorepo-task.sh` 只负责按矩阵定位并委派，不保存项目命令分支。`just check` 会解析每个 Justfile 并拒绝缺少必选入口的项目。
+所有项目的 Justfile 都提供 `build`、`run`、`test`、`ci` 四个入口；根 `justfile` 将它们映射为 `just build <项目>`、`just run <项目>`、`just test <项目>`、`just ci <项目>`。`tooling/monorepo-task.sh` 只负责按矩阵定位并委派，不保存项目命令分支。`just check` 会解析每个 Justfile 并拒绝缺少必选入口的项目。嵌套 monorepo 的包登记在项目条目的 `packages` 列表里：带独立 Justfile 的包（当前 `nosdshell`）能用根任务按包名调用；没有独立 Justfile 的包明确报错并指回父项目任务。
+
+所有带 `release_prefixes` 的软件（顶层项目与嵌套包）都可以用根 `just release <软件> <版本|+版本增量>` 发版。`tooling/release.py` 以矩阵中的发布前缀和包路径为注册表，统一同步版本声明、落 CHANGELOG、校验项目发布脚本、提交并打 tag，默认推送 `main` 与 tag。
 
 共同配方名称采用相同语义：`build` 构建开发/默认产物，`run` 启动程序或项目定义的可操作入口，`test` 运行项目测试，`ci` 对应本地完整 CI 门禁，`lint` 运行静态检查，`fmt` 写入格式化结果（参数形式由项目定义，如 nosd 要求显式文件列表），`fmt-check` 只读检查，`check` 运行快速静态/契约检查。工具链不支持某配方时不造空操作，具体领域任务使用项目专有名称并通过 `just project-task` 调用。
 

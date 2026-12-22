@@ -44,6 +44,11 @@ fmt-check project *ARGS:
 ci project *ARGS:
     @tooling/monorepo-task.sh {{ project }} just ci {{ ARGS }}
 
+# 发布指定软件/嵌套包：版本支持 x.x.x 或 +x.x.x（在当前版本上累加），默认提交、打 tag 并推送。
+# 先准备好 CHANGELOG（[Unreleased] 或目标版本段落）；--no-push 只做本地发布。
+release software version *ARGS:
+    @python3 tooling/release.py "{{ software }}" "{{ version }}" {{ ARGS }}
+
 # 校验文档链接、矩阵路径与全项目 Just 任务契约。
 docs-check:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling -p 'test_*.py'

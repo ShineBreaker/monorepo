@@ -33,7 +33,7 @@
 
 ## 根级入口
 
-统一使用 `just` 来包装所有的开发用指令，请利用 `just --list` 来查看所有可用指令。
+统一使用 `just` 来包装所有的开发用指令，请利用 `just --list` 来查看所有可用指令。所有软件（含嵌套 monorepo 包）的发版统一走 `just release <软件> <版本|+版本增量>`，使用前先准备好 CHANGELOG 的 `[Unreleased]` 或目标版本段落。
 
 项目局部 Just 配方经 `just project-task <project> <recipe> [args]` 委派；格式化 `fmt` 会写文件，`fmt-check` 只检查。图形界面、设备和桌面 shell 的 `run` 配方不代表可在无用户确认时启动。项目自己的 Justfile 是实现细节的唯一权威入口。
 

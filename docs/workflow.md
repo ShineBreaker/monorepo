@@ -21,7 +21,7 @@ LayerFS 只用于需要修改代码的任务；修正文档或单纯发版不需
 
 ## CI 契约
 
-根 `justfile` 是本地唯一任务入口，`tooling/project-matrix.toml` 是项目路径、局部 Justfile 与 CI 环境档案的 SSOT。所有项目都登记局部 Justfile，并提供 `build`、`run`、`test`、`ci` 四个标准任务；根级 `just build/run/test/ci <项目>` 只做委派。`just project-task <项目> <配方> [参数…]` 用于运行领域专有配方。新增项目由 `just check` 解析并验证标准配方。`fmt` 是写入式格式化，`fmt-check` 是只读检查；不可用的工具任务不得用空 recipe 冒充支持。
+根 `justfile` 是本地唯一任务入口，`tooling/project-matrix.toml` 是项目路径、局部 Justfile、嵌套 monorepo 包与 CI 环境档案的 SSOT。所有项目都登记局部 Justfile，并提供 `build`、`run`、`test`、`ci` 四个标准任务；根级 `just build/run/test/ci <项目>` 只做委派。嵌套 monorepo（`agenote`、`nosd`）的包登记在项目的 `packages` 列表中；带独立 Justfile 的嵌套包可直接用根任务，例如 `just run nosdshell`。`just project-task <项目> <配方> [参数…]` 用于运行领域专有配方。新增项目由 `just check` 解析并验证标准配方。`fmt` 是写入式格式化，`fmt-check` 是只读检查；不可用的工具任务不得用空 recipe 冒充支持。
 
 常规 CI 只有 `.github/workflows/monorepo-ci.yml` 一个触发入口：路径变化解析到矩阵登记的项目，按 `ci_profile` 准备语言与系统环境，再直接调用 `just ci <项目>`。改动项目自身时只跑对应矩阵项；改动根 Justfile、`tooling/`、`.github/actions/`、`.github/scripts/` 或 workflow 时跑全部登记项目。每次运行先由 root job 执行 `just check` 与 `just workflow-check`；后者需要 ruby，校验 workflow YAML、`GIT_DEFAULT_HASH` 与项目工作目录。Agenote 的 Python 3.10/3.11/3.12 兼容性矩阵作为额外专项门禁保留。
 
@@ -36,6 +36,17 @@ LayerFS 只用于需要修改代码的任务；修正文档或单纯发版不需
 **请务必先将更改用分支合并回到main，并清理掉之后再发版**
 
 普通项目使用 `<project>-vX.Y.Z` tag。nosd 使用组件前缀 tag。
+
+统一发版入口是根目录的 `just release`：
+
+```sh
+just release <软件> +x.x.x   # 在当前版本号上按段累加，如 1.8.2 + 0.0.1 = 1.8.3
+just release <软件> x.x.x    # 直接把新版本号设为 x.x.x
+just release <软件> +x.x.x --no-push  # 只做本地版本更新、CHANGELOG、commit 与 tag
+just release <软件> +x.x.x --dry-run  # 只检查并列出计划，不修改文件
+```
+
+`<软件>` 是 `just projects` 列出的顶层项目或嵌套包名（如 `lzsync`、`nosdshell`、`agenote-hooks`）。发版必须在 `main` 分支上执行，工作树只能包含本次发版涉及的 CHANGELOG 与版本声明改动；命令会同步该软件的所有版本声明，把 CHANGELOG 中已有的目标版本段落或 `[Unreleased]` 落成版本段落，然后提交 `chore(release): <软件> v<版本>`、打附注 tag，并默认推送 `main` 与 tag 触发 CI。CHANGELOG 缺少目标版本段落且没有 `[Unreleased]`，或段落为空时直接报错，不自动编造发布文案。`--no-push` 不检查也不推送远端；Termux Float 的 `release.published` 路径在推送 tag 后还会用 `gh` 创建 GitHub Release。
 
 所有登记的项目 tag 与 Termux Float 的 `release.published` 事件只由 `.github/workflows/release.yml` 处理；`tooling/project-matrix.toml` 是 tag 前缀、项目名和发布 profile 的唯一登记表，workflow 内 profile job 负责项目的校验、平台构建与资产组装。
 公共 Release 创建/更新、资产覆盖策略集中在 `.github/scripts/publish-release.sh`。平台矩阵、签名、包格式、第三方注册表与特定项目的失败回滚语义仍保留为总 workflow 内的必要分支。Termux Float 继续在 Release published 时补传 APK；LZSync 的手动构建-only 路径不创建 Release。新增 Release 项目需要登记 release 前缀/profile 并在 `release.yml` 增加构建适配；不新建监听 tag 的 workflow。
