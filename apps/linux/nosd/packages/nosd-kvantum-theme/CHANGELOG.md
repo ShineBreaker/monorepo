@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
+内容与 0.5.1 相同：随 nosDshell 1.8.3 与 nosd-gtk-theme 0.4.2 统一发版，Kvantum 主题文件没有改动。
+
+### 变更
+
+- **版本对齐**：与 nosDshell 1.8.3、nosd-gtk-theme 0.4.2 同步发布。
+
 ## [0.5.1] - 2026-12-19
 
 内容与 0.5.0 相同：组件随 nosd 并入 `ShineBreaker/monorepo`（`apps/linux/nosd/packages/nosd-kvantum-theme`），主题文件没有任何改动。
