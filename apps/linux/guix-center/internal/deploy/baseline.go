@@ -5,12 +5,10 @@
 package deploy
 
 import (
-	"archive/tar"
 	"bytes"
 	"cmp"
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path"
@@ -39,28 +37,13 @@ func MarkDeployed(layer string) string { return deployedMark + layer }
 // 目录项与符号链接跳过；快照链的树只含普通文件，用户提交的树里
 // 可能有链接，它们不参与 load 展开。
 func treeFileSet(g Git, ctx context.Context, commit string) (map[string][]byte, error) {
-	out, err := g.run(ctx, nil, "archive", "--format=tar", commit)
+	treeFiles, err := historyTreeFiles(g, ctx, commit)
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{}
-	tr := tar.NewReader(bytes.NewReader(out))
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("读取 %s 的树: %w", commit, err)
-		}
-		if hdr.Typeflag != tar.TypeReg {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, 16<<20))
-		if err != nil {
-			return nil, err
-		}
-		files[path.Clean(hdr.Name)] = data
+	files := make(map[string][]byte, len(treeFiles))
+	for name, tf := range treeFiles {
+		files[name] = tf.Data
 	}
 	return files, nil
 }

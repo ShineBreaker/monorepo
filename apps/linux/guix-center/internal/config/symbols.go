@@ -35,22 +35,21 @@ const symbolDepthLimit = 8
 // mutates after construction, so entering a lambda or let body and
 // coming back out costs nothing and keeps the outer chain intact.
 type symScope struct {
-	names map[string]int
+	parent *symScope
+	name   string
 }
 
 func scopeBind(sc *symScope, name string) *symScope {
-	next := &symScope{names: make(map[string]int, 1)}
-	if sc != nil {
-		for key, count := range sc.names {
-			next.names[key] = count
-		}
-	}
-	next.names[name]++
-	return next
+	return &symScope{parent: sc, name: name}
 }
 
 func scopeBound(sc *symScope, name string) bool {
-	return sc != nil && sc.names[name] > 0
+	for cur := sc; cur != nil; cur = cur.parent {
+		if cur.name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // symVisit is the one callback of the unified walker: every host-code

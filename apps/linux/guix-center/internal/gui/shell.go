@@ -34,15 +34,26 @@ import (
 // 处理器与 win.Update 里，绝不写在视图体或 binding 里。
 type Shell struct {
 	ctx              *ui.Context // 窗口挂载时捕获，用于 Toast 与无阻塞反馈
+	win              *mygo.Window
+	post             func(func())
+	edits            *editDispatcher
 	router           *ui.Router
 	src              Source
 	themes           *ThemeManager
 	debug            Debug
 	search           *ui.Signal[string]
-	palette          *command.State     // 全局搜索与命令面板（Ctrl+K 与侧栏搜索入口共用）
+	palette          *command.State     // 全局搜索与命令面板（Cmd/Ctrl+K 与侧栏搜索入口共用）
 	navPath          *ui.Signal[string] // 侧栏选中项，与 router 双向同步
-	srcRev           *ui.Signal[int]    // 数据源内容的版本号：事件与异步落地时递增
-	jobsRev          *ui.Signal[int]    // 作业输出的版本号：JobLines 只推进它，页面不跟着重算
+	srcRev           *ui.Signal[int]    // 概览/通用数据版本号
+	modelRev         *ui.Signal[int]    // 配置模型版本号
+	pendingRev       *ui.Signal[int]    // 待应用差异版本号
+	gitRev           *ui.Signal[int]    // Git 状态版本号
+	filesRev         *ui.Signal[int]    // 文件列表版本号
+	snapshotRev      *ui.Signal[int]    // 实时世代快照版本号
+	pluginsRev       *ui.Signal[int]    // 插件版本号
+	settingsRev      *ui.Signal[int]    // 设置版本号
+	historyRev       *ui.Signal[int]    // 编辑历史快照版本号
+	jobsRev          *ui.Signal[int]    // 作业输出与构建树版本号：不触发业务页面重建
 	undoRev          *ui.Signal[int]    // 最近可撤销记录的版本号
 	lastUndo         undoEntry
 	optimistic       optimisticState
@@ -156,6 +167,15 @@ func (s *Shell) OpenRegisterDialog() {
 	s.openRegisterDialog()
 }
 
+// SetCatalogQuery is the gcshot hook pre-filling the floating search capsule.
+func (s *Shell) SetCatalogQuery(kind, q string) {
+	if kind == "services" {
+		s.config.serviceQuery.Set(q)
+	} else {
+		s.config.softwareQuery.Set(q)
+	}
+}
+
 // PickClassifyNewDomain is the gcshot hook pre-selecting the new-domain
 // classification target so the define-name input shows in the bar.
 func (s *Shell) PickClassifyNewDomain() {
@@ -197,6 +217,14 @@ func New(src Source) *Shell {
 		palette:          pal,
 		navPath:          ui.NewSignal(""),
 		srcRev:           ui.NewSignal(0),
+		modelRev:         ui.NewSignal(0),
+		pendingRev:       ui.NewSignal(0),
+		gitRev:           ui.NewSignal(0),
+		filesRev:         ui.NewSignal(0),
+		snapshotRev:      ui.NewSignal(0),
+		pluginsRev:       ui.NewSignal(0),
+		settingsRev:      ui.NewSignal(0),
+		historyRev:       ui.NewSignal(0),
 		jobsRev:          ui.NewSignal(0),
 		undoRev:          ui.NewSignal(0),
 		optimistic:       newOptimisticState(),
@@ -272,7 +300,33 @@ func New(src Source) *Shell {
 }
 
 // SetSource swaps the data source (the app adapter once it is ready).
-func (s *Shell) SetSource(src Source) { s.src = src }
+func (s *Shell) SetSource(src Source) {
+	s.src = src
+	if as, ok := src.(*AppSource); ok && as != nil && s.post != nil {
+		as.setPost(s.post)
+	}
+}
+
+// SetWindow attaches the host window so dialogs and async callbacks never rely
+// on mygo.FocusedWindow() (which is nil while unfocused).
+func (s *Shell) SetWindow(win *mygo.Window) { s.win = win }
+
+// SetPost installs the UI-thread dispatcher and enables the serialized
+// off-thread edit queue for responsive, non-blocking mutations.
+func (s *Shell) SetPost(fn func(func())) {
+	s.post = fn
+	if as, ok := s.src.(*AppSource); ok && as != nil {
+		as.setPost(fn)
+	} else if as, ok := s.src.(AppSource); ok {
+		as.setPost(fn)
+	}
+}
+
+func bumpSig(sig *ui.Signal[int]) {
+	if sig != nil {
+		sig.Update(func(n int) int { return n + 1 })
+	}
+}
 
 // View builds the window for a frame.
 func (s *Shell) View() {
@@ -283,11 +337,11 @@ func (s *Shell) View() {
 		style.Radius(controlRadius),
 		style.Background(colorOverlayBg),
 		style.TextColor(colorOverlayText),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(borderHover),
 		style.Shadow(shadowTooltip),
 		style.ZIndex(zLayerTooltip),
-		style.FontSize(fontLabel),
+		textStyleLabel(),
 		fadeMotion(),
 		style.Exit(style.Opacity(0)),
 	))
@@ -311,8 +365,7 @@ func (s *Shell) View() {
 					style.Overflow(style.Clip),
 				)
 			})).Children(func() {
-				s.eventErrBanner()
-				s.actionErrBanner()
+				s.topErrBanner()
 				ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 						s.router.View(func(r *ui.Route) {
@@ -387,7 +440,7 @@ func (s *Shell) View() {
 			// 跟在它后面，否则确认按钮被片段面板挡住。
 			s.renameDialog()
 			s.registerDialog()
-			s.gitInitDialog()
+			s.pruneDialog()
 			s.itemDocDialog()
 			s.definePeekDialog()
 			s.plainFileDialog()
@@ -409,9 +462,29 @@ func (s *Shell) sidebar() {
 		style.Height(style.Fill),
 		style.Background(fillRail),
 	).Children(func() {
-		// 顶部搜索入口：点击或 Ctrl+K 打开全局命令面板。
-		ui.Box().Style(style.Width(style.Fill), style.Padding(padInset, padInset, gapTight, padInset)).Children(func() {
-			btn := ui.ButtonBase().Style(
+		// 品牌标识（点击回到部署总览）
+		ui.Box().Style(style.Width(style.Fill), style.Padding(padInset, padInset, gapAtom, padInset)).Children(func() {
+			brand := ui.ButtonBase().Label("Guix Center").Style(
+				style.Width(style.Fill),
+				style.MinHeight(minHeightControl),
+				style.Padding(gapAtom, padControlX),
+				style.Radius(buttonPillRadius),
+				style.Background(style.Transparent),
+				style.Hover(style.Background(stateHover)),
+				ui.Animate(trButton),
+			).OnClick(func() {
+				s.navigateTo("/deploy")
+			})
+			brand.Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+					ui.Icon(iconDeploy()).Style(iconSize(iconMD), style.TextColor(textAccent))
+					ui.Text("Guix Center").Style(textStyleCardTitleText())
+				})
+			})
+		})
+		// 顶部搜索入口：点击或 Cmd/Ctrl+K 打开全局命令面板。
+		ui.Box().Style(style.Width(style.Fill), style.Padding(gapAtom, padInset, gapTight, padInset)).Children(func() {
+			btn := ui.ButtonBase().Label("搜索命令与页面").Style(
 				style.Width(style.Fill),
 				style.MinHeight(minHeightControl),
 				style.Padding(padControlY, padControlX),
@@ -427,7 +500,7 @@ func (s *Shell) sidebar() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					ui.Icon(iconSearch()).Style(iconSize(iconSM), style.TextColor(textSecondary))
 					ui.Text("搜索…").Style(textStyleLabelMuted(), style.Grow(1))
-					ui.Text("Ctrl+K").Style(textStyleCaption())
+					kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyK))
 				})
 			})
 		})
@@ -450,6 +523,7 @@ func (s *Shell) sidebar() {
 				// 板块与插件清单来自数据源：版本信号变了重新枚举，
 				// 静态条目在 Dynamic 外不动。
 				ui.Dynamic(func() {
+					_ = s.pluginsRev.Get()
 					_ = s.srcRev.Get()
 					if sec, ok := s.src.(Sectioned); ok {
 						sections := sec.Sections()
@@ -512,7 +586,7 @@ func (s *Shell) sidebar() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					ui.Icon(iconKeyboard()).Style(iconSize(iconMD), style.TextColor(textSecondary))
 					ui.Text("快捷键").Style(textStyleLabelMuted(), style.Grow(1), style.SingleLine(true))
-					kbdBadge("Ctrl+/")
+					kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeySlash))
 				})
 			})
 		})
@@ -575,7 +649,7 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 				)
 			}
 			ui.Text(label).Style(
-				style.FontSize(fontBody),
+				textStyleBody(),
 				style.Grow(1),
 				style.MinWidth(0),
 				style.SingleLine(true),
@@ -599,8 +673,8 @@ func (s *Shell) navItem(path string, icon func() *ui.SVG, label string, badge fu
 						return
 					}
 					ui.Text(text).Style(
-						style.FontSize(fontCaption),
-						style.FontWeight(style.Bold),
+						textStyleCaptionStrong(),
+						tabularNums(),
 						style.NoWrap(true),
 						style.Padding(space0, padBadgeX),
 						style.Radius(pillRadius),
@@ -642,7 +716,11 @@ func (s *Shell) statusBar() {
 			style.Background(fillRail),
 		).Children(func() {
 			// 1. 空间连续性：后退 / 前进与当前页面面包屑
-			backBtn := ui.ButtonBase().Style(
+			backBtn := ui.ButtonBase().Label("返回上一页").Style(
+				style.MinWidth(minHeightControl),
+				style.MinHeight(minHeightControl),
+				style.Align(style.Center),
+				style.Justify(style.Center),
 				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
 				style.Hover(style.Background(stateHover)),
@@ -660,7 +738,11 @@ func (s *Shell) statusBar() {
 					return textSecondary()
 				}))
 			})
-			fwdBtn := ui.ButtonBase().Style(
+			fwdBtn := ui.ButtonBase().Label("前进到下一页").Style(
+				style.MinWidth(minHeightControl),
+				style.MinHeight(minHeightControl),
+				style.Align(style.Center),
+				style.Justify(style.Center),
 				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
 				style.Hover(style.Background(stateHover)),
@@ -681,11 +763,10 @@ func (s *Shell) statusBar() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.NoShrink(true)).Children(func() {
 				ui.Text(secName).Style(textStyleLabelMuted(), style.FontWeight(style.Medium), style.NoWrap(true))
 				if leafName != "" {
-					ui.Text("›").Style(style.FontSize(fontLabel), style.TextColor(textDisabled), style.NoWrap(true))
-					ui.Text(leafName).Style(style.FontSize(fontLabel), style.FontWeight(style.Semibold), style.TextColor(textPrimary), style.NoWrap(true))
+					ui.Text("›").Style(textStyleLabel(), style.TextColor(textDisabled), style.NoWrap(true))
+					ui.Text(leafName).Style(textStyleLabelStrong(), style.NoWrap(true))
 				}
 			})
-			ui.Box().Style(style.Width(1), style.Height(14), style.Background(dividerSubtle), style.NoShrink(true))
 
 			// 2. 仓库健康度位置：长路径按 DESIGN.md 优先中间省略并保留完整路径 Tooltip
 			if ov.RepoPath == "" {
@@ -732,7 +813,7 @@ func (s *Shell) statusBar() {
 				uBtn := iconTextButton(iconUndo, "撤销", func() {
 					s.undoLast()
 				})
-				uBtn.Tooltip("撤销上次更改：" + s.undoSummary() + " (Ctrl+Z)")
+				uBtn.Tooltip("撤销上次更改：" + s.undoSummary() + " (" + ui.ShortcutText(ui.Cmd, ui.KeyZ) + ")")
 			}
 			docBtn := iconTextButton(iconBook, "手册", func() {
 				s.toggleDocDrawer()
@@ -741,7 +822,7 @@ func (s *Shell) statusBar() {
 			refBtn := textButton(locales.ActionRefresh()).OnClick(func() {
 				s.refreshWithFeedback()
 			})
-			refBtn.Tooltip("重新扫描仓库与系统世代状态 (Ctrl+R)")
+			refBtn.Tooltip("重新扫描仓库与系统世代状态 (" + ui.ShortcutText(ui.Cmd, ui.KeyR) + ")")
 		})
 	})
 }
@@ -793,19 +874,48 @@ func (s *Shell) OnEvent(e app.Event) {
 	if e.Err != nil && e.Kind != app.JobDone {
 		s.eventErr.Set(e.Err.Error())
 	}
-	if e.Kind == app.JobLines {
+	switch e.Kind {
+	case app.JobLines:
 		if s.jobDismissedID.Peek() != "" {
 			s.jobDismissedID.Set("")
 		}
-		s.jobsRev.Update(func(n int) int { return n + 1 })
+		bumpSig(s.jobsRev)
+		return
+	case app.JobTree:
+		if e.ID != "" && e.ID != s.treeJobID {
+			s.treeJobID = e.ID
+			s.treeOverrides = map[string]bool{}
+			s.treeSel = ""
+			s.jobTab.Set("tree")
+		}
+		bumpSig(s.treeRev)
+		bumpSig(s.jobsRev)
+		return
+	case app.SettingsUpdated:
+		bumpSig(s.settingsRev)
+		return
+	case app.FilesReady:
+		if s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {
+			p := s.config.codePath
+			if !slices.Contains(s.src.Files(), p) {
+				p = ""
+			}
+			s.selectSourceFile(p)
+		}
+		bumpSig(s.filesRev)
+		return
+	case app.PluginsReady:
+		bumpSig(s.pluginsRev)
 		return
 	}
 	if e.Kind == app.ModelLoaded {
-		s.optimistic.clear()
+		if s.edits != nil && s.edits.hasInFlight() {
+			s.optimistic.clearSettled(s.edits.settledID())
+		} else {
+			s.optimistic.clear()
+		}
 		root := s.src.Overview().RepoPath
 		if s.repoPath != "" && s.repoPath != root {
-			// 原地重置：页面控件与对话框在挂载时捕获信号实例，整批替换
-			// 会让它们永久失去绑定（点了没反应）。
 			s.config.reset()
 			s.peek.reset()
 			s.wizard.reset()
@@ -821,33 +931,13 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.gitInitDismissed.Set(false)
 		}
 		s.repoPath = root
-	}
-	if e.Kind == app.JobTree && e.ID != "" && e.ID != s.treeJobID {
-		// 新作业的树：折叠与选中状态从零开始。列表按树版本信号刷新选中行，
-		// 不能等下一次点击才重算高亮。
-		s.treeJobID = e.ID
-		s.treeOverrides = map[string]bool{}
-		s.treeSel = ""
-		s.treeRev.Update(func(n int) int { return n + 1 })
-		s.jobTab.Set("tree")
-	}
-	if e.Kind == app.FilesReady && s.config.codePath != "" && s.config.fileRepo == s.src.Overview().RepoPath {
-		path := s.config.codePath
-		if !slices.Contains(s.src.Files(), path) {
-			path = ""
+		if len(s.config.selected.Peek()) > 0 {
+			s.config.selected.Set(map[string]bool{})
 		}
-		s.selectSourceFile(path)
+		s.config.dropSyncedDrafts()
+		bumpSig(s.modelRev)
+		bumpSig(s.historyRev)
 	}
-	// F2 裁决：任何写入后的重载都清空多选。多选键是位置索引，
-	// 增删会让它漂移到别的条目，批量移除因此可能删错；匿名服务条目
-	// 没有稳定身份可重映射，清空是唯一诚实的语义。批量移除与批量
-	// 分类在动手前已收齐引用，循环内的清空不影响它们自身。
-	if e.Kind == app.ModelLoaded && len(s.config.selected.Peek()) > 0 {
-		s.config.selected.Set(map[string]bool{})
-	}
-	// 频道勾选以名字为键，只保留仍可更新的：模型或快照变化后消失、
-	// 删掉声明或写死提交的频道不再更新得动，还留在勾选里会悄悄改变
-	// 批量更新的语义。
 	if (e.Kind == app.ModelLoaded || e.Kind == app.SnapshotReady) && len(s.deploy.chanSel) > 0 {
 		rows := s.src.Channels()
 		alive := make(map[string]bool, len(rows))
@@ -860,32 +950,94 @@ func (s *Shell) OnEvent(e app.Event) {
 			s.deploy.touch()
 		}
 	}
-	s.srcRev.Update(func(n int) int { return n + 1 })
+	switch e.Kind {
+	case app.SnapshotReady:
+		bumpSig(s.snapshotRev)
+	case app.PendingReady:
+		bumpSig(s.pendingRev)
+	case app.GitStatusEvent:
+		bumpSig(s.gitRev)
+	case app.JobDone:
+		bumpSig(s.jobsRev)
+	}
+	bumpSig(s.srcRev)
 }
 
-// eventErrBanner 是 app 事件错误的全局呈现：快照失败、外部修改冲突
-// 这类后台错误不属于任何页面，挂在这里比塞进某个页面诚实。
-// 新错误替换旧错误；× 关闭，关闭后无新错误不再出现。
-func (s *Shell) eventErrBanner() {
-	ui.Show(func() bool { return s.eventErr.Get() != "" }, func() {
+// topErrBanner enforces docs/DESIGN.md §2: at most one global banner at the top
+// of the workspace, prioritizing config action errors or background event errors
+// with structured What + Why + Next Step guidance.
+func (s *Shell) topErrBanner() {
+	needGitInit := func() bool {
+		if s.gitInitDismissed.Get() {
+			return false
+		}
+		_ = s.srcRev.Get()
+		_ = s.modelRev.Get()
+		if s.src.Overview().RepoPath == "" {
+			return false
+		}
+		gb, ok := s.src.(GitBacked)
+		return ok && !gb.RepoIsGit()
+	}
+	ui.Show(func() bool {
+		return s.eventErr.Get() != "" || s.config.actionErr.Get() != "" || needGitInit()
+	}, func() {
 		ui.Dynamic(func() {
-			msg := s.eventErr.Get()
-			if msg == "" {
+			evMsg := s.eventErr.Get()
+			actMsg := s.config.actionErr.Get()
+			var raw, fallbackTitle string
+			var dismiss func()
+			if actMsg != "" {
+				raw, fallbackTitle = actMsg, "操作未能完成"
+				dismiss = func() { s.config.actionErr.Set("") }
+			} else if evMsg != "" {
+				raw, fallbackTitle = evMsg, "后台事件异常"
+				dismiss = func() { s.eventErr.Set("") }
+			} else if needGitInit() {
+				ui.Box().Style(style.Width(style.Fill), style.Padding(gapTight, pagePadding, space0, pagePadding)).Children(func() {
+					inlineBanner("info", "当前目录尚未启用 Git", "启用 Git 后可自动保留编辑快照、查看差异并支持一键撤销。", "初始化 Git 仓库", func() {
+						a := s.act()
+						if a == nil {
+							return
+						}
+						s.runAsync(func() error {
+							return a.InitGit()
+						}, func(err error) {
+							if err != nil {
+								s.eventErr.Set("初始化 Git 失败：" + err.Error())
+								return
+							}
+							s.gitInitDismissed.Set(true)
+							s.toastInfo("已初始化 Git 仓库", "")
+						})
+					}, func() {
+						s.gitInitDismissed.Set(true)
+					})
+				})
+				return
+			} else {
 				return
 			}
+			title, body, actionLabel, onAction := s.formatErrBanner(fallbackTitle, raw, dismiss)
 			ui.Box().Style(style.Width(style.Fill), style.Padding(gapTight, pagePadding, space0, pagePadding)).Children(func() {
-				inlineBanner("danger", "后台事件异常", msg, "刷新重试", func() {
-					s.eventErr.Set("")
-					s.refreshWithFeedback()
-				}, func() {
-					s.eventErr.Set("")
-				})
+				inlineBanner("danger", title, body, actionLabel, onAction, dismiss)
 			})
 		})
 	})
 }
 
+func (s *Shell) eventErrBanner() { s.topErrBanner() }
+
 // updateAfter performs I/O outside the native frame and publishes on the window thread.
+func (s *Shell) updateAfter(load func() func()) {
+	if s.post != nil {
+		post := s.post
+		go func() { post(load()) }()
+		return
+	}
+	updateAfter(load)
+}
+
 func updateAfter(load func() func()) {
 	if win := mygo.FocusedWindow(); win != nil {
 		go func() { win.Update(load()) }()

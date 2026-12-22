@@ -420,7 +420,7 @@ func TestCatalogSearchPinnedWhileScrolling(t *testing.T) {
 		height      float32
 	}{
 		{"software", "/config/software", "输入名称或关键词", "终端工具", 700},
-		{"services", "/config/services", "搜索服务名称或关键词", "桌面常驻服务", 420},
+		{"services", "/config/services", "搜索服务名称或关键词", "桌面常驻服务", 360},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sh := New(fakeSource{})
@@ -435,16 +435,24 @@ func TestCatalogSearchPinnedWhileScrolling(t *testing.T) {
 			if !ok {
 				t.Fatalf("collection %q missing on %s", tc.content, tc.route)
 			}
-			// 在滚动内容区内向上滚动一格多。
-			tt.Scroll(ui.Point{X: 700, Y: tc.height - 100}, 0, 250)
+			// 首次滚动使 Sticky 悬浮胶囊贴顶（Y 从页眉下方移至顶部）。
+			tt.Scroll(ui.Point{X: 700, Y: tc.height - 100}, 0, 100)
 			tt.Frame()
-			after := findSearchField(tt, tc.placeholder)
-			if after.Bounds != before.Bounds {
-				t.Fatalf("search field moved while scrolling: before=%+v after=%+v", before.Bounds, after.Bounds)
+			stuck1 := findSearchField(tt, tc.placeholder)
+			if stuck1.Bounds.Y >= before.Bounds.Y {
+				t.Fatalf("sticky search did not rise to top: before=%+v stuck1=%+v", before.Bounds, stuck1.Bounds)
+			}
+			rowMid, _ := tt.Find(tc.content)
+			// 继续向下滚动：胶囊必须严格钉住不动，而集合内容继续上移。
+			tt.Scroll(ui.Point{X: 700, Y: tc.height - 100}, 0, 80)
+			tt.Frame()
+			stuck2 := findSearchField(tt, tc.placeholder)
+			if stuck2.Bounds != stuck1.Bounds {
+				t.Fatalf("sticky search field moved after sticking: stuck1=%+v stuck2=%+v", stuck1.Bounds, stuck2.Bounds)
 			}
 			rowAfter, _ := tt.Find(tc.content)
-			if rowAfter.Y >= rowBefore.Y {
-				t.Fatalf("collection %q did not scroll: before=%+v after=%+v", tc.content, rowBefore, rowAfter)
+			if rowAfter.Y >= rowMid.Y || rowAfter.Y >= rowBefore.Y {
+				t.Fatalf("collection %q did not scroll under sticky capsule: before=%+v mid=%+v after=%+v", tc.content, rowBefore, rowMid, rowAfter)
 			}
 		})
 	}
@@ -469,14 +477,26 @@ func TestCatalogQueryChangeScrollsToTop(t *testing.T) {
 	if !tt.HasText("ripgrep") {
 		t.Fatalf("search results missing: %v", tt.Texts())
 	}
-	// 结果卡片回到滚动区顶部（搜索卡片正下方）。
 	field := findSearchField(tt, "输入名称或关键词")
 	result, ok := tt.Find("本地索引找到 3 项")
 	if !ok {
 		t.Fatalf("result count line missing after query change: %v", tt.Texts())
 	}
 	if result.Y < field.Bounds.Y+field.Bounds.H {
-		t.Fatalf("result line overlaps pinned search card: field=%+v result=%+v", field.Bounds, result)
+		t.Fatalf("result line overlaps floating search capsule: field=%+v result=%+v", field.Bounds, result)
+	}
+	// 背景集合不应被重置回顶部。
+	after, ok := tt.Find("桌面应用")
+	if ok && after.Y > before.Y+4 {
+		t.Fatalf("background collection jumped back to top: before=%+v after=%+v", before, after)
+	}
+	// 聚焦搜索框后按 Esc 清空查询。
+	tt.ClickAt(field.Bounds.Center())
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if got := sh.config.softwareQuery.Peek(); got != "" {
+		t.Fatalf("Esc did not clear softwareQuery: got %q", got)
 	}
 	if result.Y > field.Bounds.Y+field.Bounds.H+120 {
 		t.Fatalf("result line did not scroll to top after query change: field=%+v result=%+v", field.Bounds, result)

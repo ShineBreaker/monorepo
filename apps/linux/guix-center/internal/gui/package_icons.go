@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -29,16 +30,18 @@ type packageIcon struct {
 // 缓存代跟着频道索引的身份走：索引一换代递增，旧代结果作废；在途的
 // 加载落地时发现换代就丢弃，不再触发重绘。
 type packageIcons struct {
-	mu       sync.Mutex
-	local    *icons.Lookup
-	slots    chan struct{}
-	gen      int
-	indexes  []*channeldb.Index
-	dir      string
-	entries  map[iconKey]*packageIcon
-	inflight map[iconKey]bool
-	rev      *ui.Signal[int]
-	wg       sync.WaitGroup // 测试的落地等待点：不进生产路径
+	mu            sync.Mutex
+	local         *icons.Lookup
+	slots         chan struct{}
+	gen           int
+	indexes       []*channeldb.Index
+	dir           string
+	entries       map[iconKey]*packageIcon
+	inflight      map[iconKey]bool
+	rev           *ui.Signal[int]
+	post          func(func())
+	repaintQueued bool
+	wg            sync.WaitGroup // 测试的落地等待点：不进生产路径
 }
 
 type iconKey struct {
@@ -118,13 +121,38 @@ func (c *packageIcons) load(key iconKey, name string, indexes []*channeldb.Index
 	if !current || c.rev == nil {
 		return
 	}
-	// 发布走窗口主线程：信号写只发生在 Update 回调里。离屏与测试没有
-	// 窗口时跳过，下一帧的绑定照常读到缓存。
-	if win := mygo.FocusedWindow(); win != nil {
-		win.Update(func() {
-			c.rev.Update(func(n int) int { return n + 1 })
-		})
+	c.scheduleRepaint()
+}
+
+func (c *packageIcons) setPost(fn func(func())) {
+	c.mu.Lock()
+	c.post = fn
+	c.mu.Unlock()
+}
+
+// scheduleRepaint batches bursts of finished icon loads into one UI-thread
+// revision bump every 50ms, eliminating per-icon repaint storms.
+func (c *packageIcons) scheduleRepaint() {
+	c.mu.Lock()
+	if c.repaintQueued {
+		c.mu.Unlock()
+		return
 	}
+	c.repaintQueued = true
+	post := c.post
+	c.mu.Unlock()
+	time.AfterFunc(50*time.Millisecond, func() {
+		c.mu.Lock()
+		c.repaintQueued = false
+		c.mu.Unlock()
+		if post != nil {
+			post(func() { c.rev.Update(func(n int) int { return n + 1 }) })
+			return
+		}
+		if win := mygo.FocusedWindow(); win != nil {
+			win.Update(func() { c.rev.Update(func(n int) int { return n + 1 }) })
+		}
+	})
 }
 
 // iconImage 是卡片的图标绑定：按 iconRev 跟踪，取到了返回解码图，没取到

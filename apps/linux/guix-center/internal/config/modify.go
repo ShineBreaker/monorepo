@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/shinebreaker/guix-center/internal/channeldb"
 	"github.com/shinebreaker/guix-center/internal/errs"
@@ -153,6 +155,8 @@ func (m *Model) removeModifyDelete(collID string, clauseIndex int) ([]Change, er
 // types the base list statically spells out. Every step is best-effort:
 // the enumeration is a read-only annotation, so a miss leaves it empty
 // rather than failing the load.
+var implicitServicesCache sync.Map // key: checkout + "\x00" + base -> []ImplicitService
+
 func (m *Model) implicitServicesOf(base string) []ImplicitService {
 	if base != "%desktop-services" && base != "%base-services" {
 		return nil
@@ -161,6 +165,28 @@ func (m *Model) implicitServicesOf(base string) []ImplicitService {
 	if checkout == "" {
 		return nil
 	}
+	dir := filepath.Join(checkout, "gnu", "services")
+	var stamp strings.Builder
+	stamp.WriteString(checkout)
+	stamp.WriteByte(0)
+	stamp.WriteString(base)
+	for _, name := range []string{"desktop.scm", "base.scm"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			fmt.Fprintf(&stamp, "\x00%s:%d:%d", name, info.Size(), info.ModTime().UnixNano())
+		} else {
+			fmt.Fprintf(&stamp, "\x00%s:-", name)
+		}
+	}
+	cacheKey := stamp.String()
+	if cached, ok := implicitServicesCache.Load(cacheKey); ok {
+		return slices.Clone(cached.([]ImplicitService))
+	}
+	entries := parseImplicitServices(checkout, base)
+	implicitServicesCache.Store(cacheKey, slices.Clone(entries))
+	return entries
+}
+
+func parseImplicitServices(checkout, base string) []ImplicitService {
 	dir := filepath.Join(checkout, "gnu", "services")
 	var entries []ImplicitService
 	if base == "%desktop-services" {

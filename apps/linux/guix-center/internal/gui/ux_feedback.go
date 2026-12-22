@@ -5,12 +5,15 @@
 package gui
 
 import (
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/errs"
 )
 
 // undoEntry 记录最近一次可通过快照链撤销的配置编辑。
@@ -22,20 +25,123 @@ type undoEntry struct {
 	At       time.Time
 }
 
+// editDispatcher runs slow repository writes sequentially on a single worker
+// goroutine while the UI stays completely responsive. When Shell.post is nil
+// (offscreen shots and ui.NewTester unit tests), calls run synchronously.
+type editDispatcher struct {
+	mu       sync.Mutex
+	nextID   uint64
+	settled  uint64
+	inFlight int
+	queue    []func()
+	running  bool
+}
+
+func (d *editDispatcher) allocID() uint64 {
+	d.mu.Lock()
+	d.nextID++
+	id := d.nextID
+	d.inFlight++
+	d.mu.Unlock()
+	return id
+}
+
+func (d *editDispatcher) markSettled(id uint64) {
+	d.mu.Lock()
+	if id > d.settled {
+		d.settled = id
+	}
+	if d.inFlight > 0 {
+		d.inFlight--
+	}
+	d.mu.Unlock()
+}
+
+func (d *editDispatcher) hasInFlight() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.inFlight > 0
+}
+
+func (d *editDispatcher) settledID() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.settled
+}
+
+func (d *editDispatcher) enqueue(fn func()) {
+	d.mu.Lock()
+	d.queue = append(d.queue, fn)
+	if !d.running {
+		d.running = true
+		go d.loop()
+	}
+	d.mu.Unlock()
+}
+
+func (d *editDispatcher) loop() {
+	for {
+		d.mu.Lock()
+		if len(d.queue) == 0 {
+			d.running = false
+			d.mu.Unlock()
+			return
+		}
+		fn := d.queue[0]
+		d.queue[0] = nil
+		d.queue = d.queue[1:]
+		d.mu.Unlock()
+		fn()
+	}
+}
+
+func (s *Shell) ensureEdits() *editDispatcher {
+	if s.edits == nil {
+		s.edits = &editDispatcher{}
+	}
+	return s.edits
+}
+
+// runAsync runs a repository/settings mutation off the UI thread when Shell.post
+// is wired, and synchronously in headless unit tests.
+func (s *Shell) runAsync(work func() error, onDone func(error)) {
+	if s.post == nil {
+		err := work()
+		if onDone != nil {
+			onDone(err)
+		}
+		return
+	}
+	d := s.ensureEdits()
+	opID := d.allocID()
+	post := s.post
+	d.enqueue(func() {
+		err := work()
+		d.markSettled(opID)
+		if onDone != nil {
+			post(func() { onDone(err) })
+		}
+	})
+}
+
 // optimisticState 保存写入落盘并重新解析前的短暂乐观叠加状态：
-// 点击移除或添加后当帧立即反映在界面上，ModelLoaded 重载完成即清空，
-// 若写入失败则立刻回滚，消除「点了没反应」的滞涩感。
+// 点击移除或添加后当帧立即反映在界面上，ModelLoaded 重载完成仅清除已结算
+// 的 opID（防止快速连点时第 1 次完成误清第 2 次在途操作），若失败则立即回滚。
 type optimisticState struct {
 	rev         *ui.Signal[int]
-	removedKeys map[string]bool // key: collID + "#" + itoa(index)
-	addedKeys   map[string]bool // key: kind + ":" + name
+	removedKeys map[string]bool   // key: collID + "#" + itoa(index)
+	removedOps  map[string]uint64 // key -> opID
+	addedKeys   map[string]bool   // key: kind + ":" + name
+	addedOps    map[string]uint64 // key -> opID
 }
 
 func newOptimisticState() optimisticState {
 	return optimisticState{
 		rev:         ui.NewSignal(0),
 		removedKeys: map[string]bool{},
+		removedOps:  map[string]uint64{},
 		addedKeys:   map[string]bool{},
+		addedOps:    map[string]uint64{},
 	}
 }
 
@@ -46,14 +152,22 @@ func (o *optimisticState) touch() {
 }
 
 func (o *optimisticState) markRemoved(keys ...string) {
+	o.markRemovedOp(0, keys...)
+}
+
+func (o *optimisticState) markRemovedOp(opID uint64, keys ...string) {
 	if len(keys) == 0 {
 		return
 	}
 	if o.removedKeys == nil {
 		o.removedKeys = map[string]bool{}
 	}
+	if o.removedOps == nil {
+		o.removedOps = map[string]uint64{}
+	}
 	for _, k := range keys {
 		o.removedKeys[k] = true
+		o.removedOps[k] = opID
 	}
 	o.touch()
 }
@@ -64,18 +178,28 @@ func (o *optimisticState) unmarkRemoved(keys ...string) {
 	}
 	for _, k := range keys {
 		delete(o.removedKeys, k)
+		delete(o.removedOps, k)
 	}
 	o.touch()
 }
 
 func (o *optimisticState) markAdded(kind, name string) {
+	o.markAddedOp(0, kind, name)
+}
+
+func (o *optimisticState) markAddedOp(opID uint64, kind, name string) {
 	if name == "" {
 		return
 	}
 	if o.addedKeys == nil {
 		o.addedKeys = map[string]bool{}
 	}
-	o.addedKeys[kind+":"+name] = true
+	if o.addedOps == nil {
+		o.addedOps = map[string]uint64{}
+	}
+	k := kind + ":" + name
+	o.addedKeys[k] = true
+	o.addedOps[k] = opID
 	o.touch()
 }
 
@@ -83,8 +207,31 @@ func (o *optimisticState) unmarkAdded(kind, name string) {
 	if name == "" || len(o.addedKeys) == 0 {
 		return
 	}
-	delete(o.addedKeys, kind+":"+name)
+	k := kind + ":" + name
+	delete(o.addedKeys, k)
+	delete(o.addedOps, k)
 	o.touch()
+}
+
+func (o *optimisticState) clearSettled(settledID uint64) {
+	changed := false
+	for k, id := range o.removedOps {
+		if id <= settledID {
+			delete(o.removedKeys, k)
+			delete(o.removedOps, k)
+			changed = true
+		}
+	}
+	for k, id := range o.addedOps {
+		if id <= settledID {
+			delete(o.addedKeys, k)
+			delete(o.addedOps, k)
+			changed = true
+		}
+	}
+	if changed {
+		o.touch()
+	}
 }
 
 func (o *optimisticState) clear() {
@@ -92,12 +239,12 @@ func (o *optimisticState) clear() {
 		return
 	}
 	o.removedKeys = map[string]bool{}
+	o.removedOps = map[string]uint64{}
 	o.addedKeys = map[string]bool{}
+	o.addedOps = map[string]uint64{}
 	o.touch()
 }
 
-// isOptimisticallyRemoved 报告某个集合条目是否已在当前帧被乐观标记为移除。
-// 视图调用它会订阅 optimistic.rev，点击移除后无需等待后台重载即可隐藏该条目。
 func (s *Shell) isOptimisticallyRemoved(collID string, index int) bool {
 	if s.optimistic.rev != nil {
 		_ = s.optimistic.rev.Get()
@@ -105,7 +252,6 @@ func (s *Shell) isOptimisticallyRemoved(collID string, index int) bool {
 	return s.optimistic.removedKeys[collID+"#"+itoa(index)]
 }
 
-// isOptimisticallyAdded 报告目录搜索中的某项是否已在当前帧被乐观标记为已添加。
 func (s *Shell) isOptimisticallyAdded(kind, name string) bool {
 	if s.optimistic.rev != nil {
 		_ = s.optimistic.rev.Get()
@@ -113,9 +259,6 @@ func (s *Shell) isOptimisticallyAdded(kind, name string) bool {
 	return s.optimistic.addedKeys[kind+":"+name]
 }
 
-// canSnapshotUndo 报告当前数据源是否支持基于 Git 快照链的即时撤销。
-// 仅在存在可执行 Actions 且仓库已启用 Git 快照链时返回 true；
-// 非 Git 仓库或离线假数据源返回 false，删除等动作自动回退到确认对话框，保证安全。
 func (s *Shell) canSnapshotUndo() bool {
 	if s.act() == nil {
 		return false
@@ -124,8 +267,6 @@ func (s *Shell) canSnapshotUndo() bool {
 	return ok && gb.RepoIsGit()
 }
 
-// currentSnapshotTip 读取当前编辑快照链的顶端提交哈希；ok 报告读取是否成功，
-// 空链成功时返回空串。
 func (s *Shell) currentSnapshotTip() (tip string, ok bool) {
 	snaps, err := s.src.Snapshots()
 	if err != nil {
@@ -137,7 +278,6 @@ func (s *Shell) currentSnapshotTip() (tip string, ok bool) {
 	return snaps[0].Hash, true
 }
 
-// canUndo 报告是否存在可一键撤销的最近一次配置编辑（带信号依赖，供顶栏与命令面板跟踪）。
 func (s *Shell) canUndo() bool {
 	if s.undoRev != nil {
 		_ = s.undoRev.Get()
@@ -145,7 +285,6 @@ func (s *Shell) canUndo() bool {
 	return s.lastUndo.PrevHash != ""
 }
 
-// undoSummary 返回最近一次可撤销编辑的人话摘要。
 func (s *Shell) undoSummary() string {
 	if s.undoRev != nil {
 		_ = s.undoRev.Get()
@@ -157,6 +296,45 @@ func (s *Shell) setLastUndo(entry undoEntry) {
 	s.lastUndo = entry
 	if s.undoRev != nil {
 		s.undoRev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+// formatErrBanner converts raw error strings into structured What + Why + Next
+// Step copy per docs/DESIGN.md §10.
+func (s *Shell) formatErrBanner(fallbackTitle, raw string, dismiss func()) (title, body, actionLabel string, onAction func()) {
+	low := strings.ToLower(raw)
+	switch {
+	case strings.Contains(raw, errs.ErrChangedExternally.Error()) || strings.Contains(raw, "sha256") || strings.Contains(raw, "外部"):
+		return "文件已在外部被修改", "为避免覆盖外部改动，本次写入已安全中止（" + raw + "）。重新加载后可继续操作。", "重新加载", func() {
+			dismiss()
+			s.refreshWithFeedback()
+		}
+	case strings.Contains(raw, errs.ErrUnsupportedShape.Error()):
+		return "当前结构暂不支持可视化编辑", "该表达式包含动态或复杂 Scheme 语法，请直接编辑源码以避免破坏结构。", "前往文件页", func() {
+			dismiss()
+			s.navigateTo("/config/files")
+		}
+	case strings.Contains(raw, errs.ErrNoGit.Error()):
+		return "当前目录尚未启用 Git", "启用 Git 后可自动保留编辑快照、查看差异并支持一键撤销。", "前往设置", func() {
+			dismiss()
+			s.navigateTo("/settings")
+		}
+	case strings.Contains(low, "timeout") || strings.Contains(low, "connection refused") || strings.Contains(low, "no such host") || strings.Contains(low, "dial tcp"):
+		return "网络请求失败", raw + " 请检查网络连接或设置页中的代理配置后重试。", "重试", func() {
+			dismiss()
+			s.refreshWithFeedback()
+		}
+	default:
+		if fallbackTitle == "后台事件异常" {
+			return fallbackTitle, raw, "刷新重试", func() {
+				dismiss()
+				s.refreshWithFeedback()
+			}
+		}
+		return fallbackTitle, raw, "刷新状态", func() {
+			dismiss()
+			s.refreshWithFeedback()
+		}
 	}
 }
 
@@ -179,7 +357,7 @@ func (s *Shell) setupToastViewport() {
 		subFg := textSecondary
 		border := borderHairline
 		ic := iconCheck
-		icColor := textAccent
+		icColor := textSuccess
 		if isErr {
 			bg = palErrorContainer
 			fg = palOnErrorContainer
@@ -203,11 +381,12 @@ func (s *Shell) setupToastViewport() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 				ui.Text(t.Title).Style(textStyleBodyMedium(), style.TextColor(fg))
 				if t.Description != "" {
-					ui.Text(t.Description).Style(style.FontSize(fontLabel), style.TextColor(subFg), style.Wrap(true))
+					ui.Text(t.Description).Style(textStyleLabel(), style.TextColor(subFg), style.Wrap(true))
 				}
 			})
 			if t.Action != "" {
 				t.ActionButton().Style(
+					style.MinHeight(minHeightControl),
 					style.Padding(padControlY, padControlX),
 					style.Radius(buttonPillRadius),
 					style.Background(palPrimaryContainer),
@@ -219,7 +398,11 @@ func (s *Shell) setupToastViewport() {
 					ui.Text(t.Action).Style(textStyleLabel(), style.NoWrap(true))
 				})
 			}
-			t.CloseButton().Label("关闭").Style(
+			t.CloseButton().Label("关闭").Tooltip("关闭").Style(
+				style.MinWidth(minHeightControl),
+				style.MinHeight(minHeightControl),
+				style.Align(style.Center),
+				style.Justify(style.Center),
 				style.Padding(padControlY),
 				style.Radius(buttonPillRadius),
 				style.Background(style.Transparent),
@@ -233,13 +416,10 @@ func (s *Shell) setupToastViewport() {
 	})
 }
 
-// copyText 把文本放进剪贴板。是变量为了让测试替换：没有 App.Run 时
-// MyGo 的剪贴板会 panic。
 var copyText = func(text string) error {
 	return mygo.Clipboard.Write(transfer.TextData(text))
 }
 
-// toastInfo 弹出轻量操作反馈提示，无窗口上下文（如纯逻辑单元测试）时静默跳过。
 func (s *Shell) toastInfo(title, description string) {
 	if s.ctx == nil || title == "" {
 		return
@@ -252,7 +432,6 @@ func (s *Shell) toastInfo(title, description string) {
 	})
 }
 
-// toastError 弹出错误提示；重要操作失败仍应配合横幅展示完整原因。
 func (s *Shell) toastError(title, description string) {
 	if s.ctx == nil || title == "" {
 		return
@@ -266,7 +445,6 @@ func (s *Shell) toastError(title, description string) {
 	})
 }
 
-// toastUndo 记录可撤销快照并弹出带「撤销」动作的 8 秒 Toast（悬停自动暂停倒计时）。
 func (s *Shell) toastUndo(summary, prevHash string) {
 	if prevHash == "" {
 		s.toastInfo(summary, "")
@@ -291,33 +469,126 @@ func (s *Shell) toastUndo(summary, prevHash string) {
 	})
 }
 
-// recordUndoable 在执行可逆配置编辑前记下当前快照链顶端，编辑成功后
-// 自动挂载撤销入口与 Toast 反馈。编辑过程可能先补拍「外部改动」基线
-// 再拍写入快照，因此撤销点从编辑后的链上回推，而不是沿用编辑前的顶端。
+type lastUndoProvider interface {
+	LastWriteUndoHash() string
+}
+
+// recordUndoable runs a reversible configuration mutation and attaches an 8s
+// Undo Toast pointing at the exact pre-edit snapshot. When the source provides
+// LastWriteUndoHash (AppSource), zero git log calls occur; mocks fall back to
+// Snapshots().
+func (s *Shell) atomicUndoProvider() (lastUndoProvider, bool) {
+	switch v := s.src.(type) {
+	case AppSource:
+		if v.App != nil {
+			return v, true
+		}
+	case *AppSource:
+		if v != nil && v.App != nil {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
 func (s *Shell) recordUndoable(summary string, fn func() error) error {
+	undoCapable := s.canSnapshotUndo()
+	lp, hasAtomicUndo := s.atomicUndoProvider()
 	var before string
 	beforeKnown := false
-	undoCapable := s.canSnapshotUndo()
-	if undoCapable {
+	if undoCapable && !hasAtomicUndo {
 		before, beforeKnown = s.currentSnapshotTip()
 	}
 	if err := fn(); err != nil {
 		return err
 	}
-	if undoCapable && beforeKnown {
-		if prev := s.undoPointBefore(before); prev != "" {
-			s.toastUndo(summary, prev)
-			return nil
+	if undoCapable {
+		if hasAtomicUndo {
+			if prev := lp.LastWriteUndoHash(); prev != "" {
+				s.toastUndo(summary, prev)
+				return nil
+			}
+		} else if beforeKnown {
+			if prev := s.undoPointBefore(before); prev != "" {
+				s.toastUndo(summary, prev)
+				return nil
+			}
 		}
 	}
 	s.toastInfo(summary, "")
 	return nil
 }
 
-// undoPointBefore 从编辑后的快照链回推本次编辑开始前的工作树状态。
-// 编辑过程新增的最早快照是补拍的基线（外部改动或初始状态）时，撤销点
-// 就是这条基线；否则撤销点是编辑前的链顶。批量编辑会产生多条写入快照，
-// 不能把其中的中间快照当作撤销点。
+// recordUndoableAsync runs a reversible config edit off the UI thread when
+// Shell.post is wired, keeping optimistic feedback instant and reporting errors
+// via rollback + top banner. In headless unit tests it executes synchronously.
+func (s *Shell) recordUndoableAsync(summary string, rollback func(), fn func() error) {
+	s.recordUndoableOptimistic(summary, nil, rollback, fn)
+}
+
+// recordUndoableOptimistic assigns a monotonic opID before calling mark on the
+// UI thread, runs fn on the serialized background edit worker, and guarantees
+// settled optimistic overlays are cleared even when ModelLoaded arrives before
+// markSettled runs.
+func (s *Shell) recordUndoableOptimistic(summary string, mark func(opID uint64), rollback func(), fn func() error) {
+	if s.post == nil {
+		if mark != nil {
+			mark(0)
+		}
+		err := s.recordUndoable(summary, fn)
+		if err != nil {
+			if rollback != nil {
+				rollback()
+			}
+			s.runOrReport(err)
+		} else {
+			s.runOrReport(nil)
+		}
+		return
+	}
+	undoCapable := s.canSnapshotUndo()
+	lp, hasAtomicUndo := s.atomicUndoProvider()
+	d := s.ensureEdits()
+	opID := d.allocID()
+	if mark != nil {
+		mark(opID)
+	}
+	post := s.post
+	d.enqueue(func() {
+		var before string
+		beforeKnown := false
+		if undoCapable && !hasAtomicUndo {
+			before, beforeKnown = s.currentSnapshotTip()
+		}
+		err := fn()
+		var prev string
+		if err == nil && undoCapable {
+			if hasAtomicUndo {
+				prev = lp.LastWriteUndoHash()
+			} else if beforeKnown {
+				prev = s.undoPointBefore(before)
+			}
+		}
+		d.markSettled(opID)
+		post(func() {
+			if err != nil {
+				if rollback != nil {
+					rollback()
+				}
+				s.runOrReport(err)
+				return
+			}
+			s.optimistic.clearSettled(opID)
+			s.runOrReport(nil)
+			if prev != "" {
+				s.toastUndo(summary, prev)
+			} else {
+				s.toastInfo(summary, "")
+			}
+		})
+	})
+}
+
 func (s *Shell) undoPointBefore(before string) string {
 	snaps, err := s.src.Snapshots()
 	if err != nil || len(snaps) == 0 {
@@ -350,29 +621,45 @@ func (s *Shell) undoPointBefore(before string) string {
 	return before
 }
 
-// restoreSnapshotUndo 执行回退到指定历史快照，并给出反馈 Toast。
 func (s *Shell) restoreSnapshotUndo(hash, summary string) bool {
 	a := s.act()
 	if a == nil || hash == "" {
 		return false
 	}
-	if err := a.RestoreTo(hash); err != nil {
-		s.eventErr.Set("撤销失败：" + err.Error())
-		s.toastError("撤销失败", err.Error())
-		return false
+	if s.post == nil {
+		if err := a.RestoreTo(hash); err != nil {
+			s.eventErr.Set("撤销失败：" + err.Error())
+			s.toastError("撤销失败", err.Error())
+			return false
+		}
+		if s.lastUndo.PrevHash == hash {
+			s.setLastUndo(undoEntry{})
+		}
+		if summary != "" {
+			s.toastInfo("已撤销："+summary, "")
+		} else {
+			s.toastInfo("已撤销上次更改", "")
+		}
+		return true
 	}
-	if s.lastUndo.PrevHash == hash {
-		s.setLastUndo(undoEntry{})
-	}
-	if summary != "" {
-		s.toastInfo("已撤销："+summary, "")
-	} else {
-		s.toastInfo("已撤销上次更改", "")
-	}
+	s.runAsync(func() error { return a.RestoreTo(hash) }, func(err error) {
+		if err != nil {
+			s.eventErr.Set("撤销失败：" + err.Error())
+			s.toastError("撤销失败", err.Error())
+			return
+		}
+		if s.lastUndo.PrevHash == hash {
+			s.setLastUndo(undoEntry{})
+		}
+		if summary != "" {
+			s.toastInfo("已撤销："+summary, "")
+		} else {
+			s.toastInfo("已撤销上次更改", "")
+		}
+	})
 	return true
 }
 
-// undoLast 撤销最近一次通过 GUI 触发的配置编辑（绑定 Ctrl+Z 与顶栏/命令面板撤销入口）。
 func (s *Shell) undoLast() bool {
 	if s.lastUndo.PrevHash == "" {
 		return false
@@ -380,9 +667,6 @@ func (s *Shell) undoLast() bool {
 	return s.restoreSnapshotUndo(s.lastUndo.PrevHash, s.lastUndo.Summary)
 }
 
-// restoreDirectOrConfirm 恢复到编辑历史中的某个快照：
-// 当仓库具备快照链时，恢复动作自身也会入链（完全可逆），直接执行并弹出「撤销」Toast，
-// 遵循「撤销优于确认」；无快照链保护时回退到确认对话框。
 func (s *Shell) restoreDirectOrConfirm(hash, subject string) {
 	if hash == "" {
 		return
@@ -401,11 +685,8 @@ func (s *Shell) restoreDirectOrConfirm(hash, subject string) {
 		label = "已恢复：" + subject
 	}
 	s.deploy.restoreErr = nil
-	if err := s.recordUndoable(label, func() error {
+	s.recordUndoableAsync(label, nil, func() error {
 		return a.RestoreTo(hash)
-	}); err != nil {
-		s.deploy.restoreErr = err
-		s.toastError("恢复快照失败", err.Error())
-	}
+	})
 	s.deploy.touch()
 }

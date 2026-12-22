@@ -970,13 +970,13 @@ func (msgs Messages) NotInConfig(name string) string {
 	return Catalog.Format(msgs.locale, "notInConfig", map[string]any{"name": name})
 }
 
-// RemoveConfirmMessage says "将从配置中删除 {count} 项：{items}"
+// RemoveConfirmMessage says "将从配置中移除 {count} 项：{items}"
 // in the language the app shows.
 func RemoveConfirmMessage(count string, items string) string {
 	return i18n.Say(func(l string) string { return In(l).RemoveConfirmMessage(count, items) })
 }
 
-// RemoveConfirmMessage says "将从配置中删除 {count} 项：{items}"
+// RemoveConfirmMessage says "将从配置中移除 {count} 项：{items}"
 // in the language of msgs.
 func (msgs Messages) RemoveConfirmMessage(count string, items string) string {
 	return Catalog.Format(msgs.locale, "removeConfirmMessage", map[string]any{"count": count, "items": items})
@@ -994,13 +994,13 @@ func (msgs Messages) ChannelRemoveConfirmMessage(name string) string {
 	return Catalog.Format(msgs.locale, "channelRemoveConfirmMessage", map[string]any{"name": name})
 }
 
-// RemoveConfirmTitle says "确认删除"
+// RemoveConfirmTitle says "确认移除"
 // in the language the app shows.
 func RemoveConfirmTitle() string {
 	return i18n.Say(func(l string) string { return In(l).RemoveConfirmTitle() })
 }
 
-// RemoveConfirmTitle says "确认删除"
+// RemoveConfirmTitle says "确认移除"
 // in the language of msgs.
 func (msgs Messages) RemoveConfirmTitle() string {
 	return Catalog.Format(msgs.locale, "removeConfirmTitle", nil)
@@ -4398,7 +4398,7 @@ func (msgs Messages) SnippetFieldHint() string {
 	return Catalog.Format(msgs.locale, "snippetFieldHint", nil)
 }
 
-// SnippetHint says "编辑完整 define，名称不可更改"
+// SnippetHint says "编辑完整 define；修改名称将弹出引用同步确认"
 // in the language the app shows.
 //
 // 代码片段对话框的说明
@@ -4406,7 +4406,7 @@ func SnippetHint() string {
 	return i18n.Say(func(l string) string { return In(l).SnippetHint() })
 }
 
-// SnippetHint says "编辑完整 define，名称不可更改"
+// SnippetHint says "编辑完整 define；修改名称将弹出引用同步确认"
 // in the language of msgs.
 //
 // 代码片段对话框的说明

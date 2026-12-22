@@ -6,11 +6,14 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -25,6 +28,7 @@ import (
 	"github.com/shinebreaker/guix-center/internal/exec"
 	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/priv"
+	"github.com/shinebreaker/guix-center/internal/sexp"
 )
 
 // New makes an App with its settings loaded and its runners made.
@@ -95,9 +99,8 @@ const scaffoldConfig = `;; Guix Center 创建的示例配置。
 // is dead, so the interface offers InitGit once per session.
 func (a *App) RepoIsGit() bool {
 	a.mu.Lock()
-	repo := a.repo
-	a.mu.Unlock()
-	return repo != nil && isGitRepo(repo.Root)
+	defer a.mu.Unlock()
+	return a.repo != nil && a.isGit
 }
 
 // InitGit runs git init in the opened repository, the user-consented
@@ -111,7 +114,16 @@ func (a *App) InitGit() error {
 	if repo == nil {
 		return errs.ErrNotFound
 	}
-	return (deploy.Git{Dir: repo.Root}).Init(context.Background())
+	if err := (deploy.Git{Dir: repo.Root}).Init(context.Background()); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.repo != nil && a.repo.Root == repo.Root {
+		a.isGit = true
+	}
+	a.mu.Unlock()
+	a.emit(Event{Kind: ModelLoaded})
+	return nil
 }
 
 // CreateRepo 在新目录或空目录写入示例声明和独立部署入口，然后初始化 Git，不提交。
@@ -179,20 +191,47 @@ func (a *App) Open(path string) error {
 // 启动的后台刷新拿到旧版本号，结果不再发布。
 func (a *App) publish(model *config.Model) {
 	repo := model.Repo
+	gitOK := isGitRepo(repo.Root)
+	a.snapshotCacheMu.Lock()
+	a.snapshotCache.Reset()
+	a.snapshotCacheMu.Unlock()
 	a.mu.Lock()
+	a.cancelRefreshesLocked()
 	a.repo, a.model = repo, model
+	a.isGit = gitOK
+	a.lastUndoHash = ""
 	a.gitRevision++
 	a.filesRevision++
+	a.pendingRevision++
+	a.deployMarkEpoch++
 	a.filePaths = nil
+	a.repoFilePaths = nil
 	a.indexRevision++
 	a.pluginRevision++
 	a.gitStatus, a.branch = nil, ""
 	a.indexes, a.kernels, a.firmwares = nil, nil, nil
 	a.plugins, a.pluginStates = nil, nil
 	a.pending = deploy.Pending{}
+	a.pendingSem = PendingSem{}
+	a.baselineCaches = nil
 	a.settings.RepoPath = repo.Root
 	a.mu.Unlock()
 	a.emit(Event{Kind: ModelLoaded})
+}
+
+func (a *App) cancelRefreshesLocked() {
+	if a.pendingCancel != nil {
+		a.pendingCancel()
+		a.pendingCancel = nil
+	}
+	if a.gitCancel != nil {
+		a.gitCancel()
+		a.gitCancel = nil
+	}
+	if a.filesCancel != nil {
+		a.filesCancel()
+		a.filesCancel = nil
+	}
 }
 
 // withoutWindow 报告仓库是否以没有窗口的方式打开：写入之后的后台
@@ -211,25 +250,53 @@ func loadRepository(path string) (*config.Model, error) {
 	return config.Load(repo)
 }
 
-// rereadAll 全量重建模型并原子替换：发布后不再被修改的模型才能被
-// pendingNow 等 goroutine 无锁地并发读取。
+func loadRepositoryWithHost(root, host string, prev, preloaded map[string]*config.File) (*config.Model, error) {
+	repo, err := config.OpenWithHost(root, host)
+	if err != nil {
+		return nil, err
+	}
+	return config.LoadWithCache(repo, prev, preloaded)
+}
+
+// rereadAll reloads the model incrementally (preserving ActiveHost) and
+// atomically replaces a.model so concurrent readers see an immutable snapshot.
 func (a *App) rereadAll() {
+	a.rereadAllCached(nil, true)
+}
+
+func (a *App) rereadAllCached(preloaded map[string]*config.File, refreshFiles bool) {
 	a.mu.Lock()
 	repo := a.repo
+	prevModel := a.model
 	a.mu.Unlock()
 	if repo == nil {
 		return
 	}
-	model, err := loadRepository(repo.Root)
+	var prevFiles map[string]*config.File
+	if prevModel != nil {
+		prevFiles = prevModel.Files
+	}
+	model, err := loadRepositoryWithHost(repo.Root, repo.ActiveHost, prevFiles, preloaded)
 	if err != nil {
 		a.emit(Event{Kind: ModelLoaded, Err: err})
 		return
 	}
 	a.mu.Lock()
 	a.repo, a.model = model.Repo, model
+	undoHash := a.lastUndoHash
 	a.mu.Unlock()
-	a.RefreshFiles()
-	a.emit(Event{Kind: ModelLoaded})
+	if refreshFiles {
+		a.RefreshFiles()
+	}
+	a.emit(Event{Kind: ModelLoaded, UndoHash: undoHash})
+}
+
+// LastWriteUndoHash returns the pre-edit snapshot hash recorded atomically by
+// the most recent writeChanges call.
+func (a *App) LastWriteUndoHash() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastUndoHash
 }
 
 // edit keeps planning, writing, snapshotting and reloading in one transaction.
@@ -248,31 +315,76 @@ func (a *App) edit(plan func(*config.Model) ([]config.Change, error)) error {
 }
 
 // writeChanges writes the changes to the disk at once, snapshots the repository's
-// managed files onto the history chain, and rereads the model. Editing is
-// writing: there is no staging, the history chain is the undo journal.
-// The caller holds repoMu. config.Write validates the batch before replacing individual files.
+// managed files onto the history chain, and rereads the model incrementally.
+// The caller holds repoMu.
 func (a *App) writeChanges(m *config.Model, changes []config.Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
 	expected := map[string][32]byte{}
-	for path, f := range m.Files {
-		expected[path] = f.SHA256
+	for p, f := range m.Files {
+		expected[p] = f.SHA256
 	}
 	files := snapshotFilesOf(m, changes)
-	a.ensureBaseline(m, files)
-	if err := config.Write(m.Repo, changes, expected); err != nil {
+	known := knownFilesOf(m, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	g := deploy.Git{Dir: m.Repo.Root}
+	beforeTip := g.HistoryTipFast(ctx)
+	baselineHash := a.ensureBaselineCached(m, files, known)
+	preloaded, err := config.WriteFiles(m.Repo, changes, expected)
+	if err != nil {
 		if errors.Is(err, errs.ErrChangedExternally) {
-			a.rereadAll()
+			a.rereadAllCached(nil, false)
 			a.emit(Event{Kind: Conflict, Err: err})
 		}
 		return err
 	}
-	a.snapshotAfterWrite(m, files, changeSummary(changes))
-	a.rereadAll()
+	postKnown := knownFilesOf(m, preloaded)
+	a.snapshotAfterWriteCached(m, files, postKnown, changeSummary(changes))
+	undoHash := beforeTip
+	if baselineHash != "" {
+		undoHash = baselineHash
+	}
+	a.mu.Lock()
+	a.lastUndoHash = undoHash
+	a.mu.Unlock()
+	refreshFiles := false
+	for _, ch := range changes {
+		if ch.Old == nil || ch.New == nil || m.Files[ch.File] == nil {
+			refreshFiles = true
+			break
+		}
+	}
+	a.rereadAllCached(preloaded, refreshFiles)
 	a.RefreshPending()
 	a.GitStatus()
 	return nil
+}
+
+func knownFilesOf(m *config.Model, updates map[string]*config.File) map[string]deploy.KnownFile {
+	size := 0
+	if m != nil {
+		size += len(m.Files)
+	}
+	size += len(updates)
+	if size == 0 {
+		return nil
+	}
+	known := make(map[string]deploy.KnownFile, size)
+	if m != nil {
+		for p, f := range m.Files {
+			if f != nil {
+				known[p] = deploy.KnownFile{Data: f.Data, SHA256: f.SHA256, ModTime: f.ModTime}
+			}
+		}
+	}
+	for p, f := range updates {
+		if f != nil {
+			known[p] = deploy.KnownFile{Data: f.Data, SHA256: f.SHA256, ModTime: f.ModTime}
+		}
+	}
+	return known
 }
 
 // snapshotFilesOf 是一次写入后要快照的文件集合：模型管理的全部文件
@@ -284,10 +396,10 @@ func snapshotFilesOf(m *config.Model, changes []config.Change) []string {
 		files = append(files, lock)
 		seen[lock] = true
 	}
-	for path := range m.Files {
-		if !seen[path] {
-			seen[path] = true
-			files = append(files, path)
+	for p := range m.Files {
+		if !seen[p] {
+			seen[p] = true
+			files = append(files, p)
 		}
 	}
 	for _, ch := range changes {
@@ -300,30 +412,40 @@ func snapshotFilesOf(m *config.Model, changes []config.Change) []string {
 	return files
 }
 
-// ensureBaseline 在写入前把不在链上的工作区状态补进快照链：首个编辑
-// 留住仓库的最初状态，外部改动留住它自己，undo 由此能走回任意一个点。
-// 失败降级为 issue，不挡写入——写入本身的原子性不依赖快照。
 func (a *App) ensureBaseline(m *config.Model, files []string) {
+	a.ensureBaselineCached(m, files, knownFilesOf(m, nil))
+}
+
+func (a *App) ensureBaselineCached(m *config.Model, files []string, known map[string]deploy.KnownFile) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	g := deploy.Git{Dir: m.Repo.Root}
 	summary := "外部改动"
-	if g.HistoryTip(ctx) == "" {
+	if g.HistoryTipFast(ctx) == "" {
 		summary = "初始状态"
 	}
-	if _, err := g.EnsureBaseline(ctx, files, summary); err != nil {
+	a.snapshotCacheMu.Lock()
+	hash, err := g.EnsureBaselineCached(ctx, &a.snapshotCache, files, known, summary)
+	a.snapshotCacheMu.Unlock()
+	if err != nil {
 		a.emit(Event{Kind: ModelLoaded, Err: fmt.Errorf("基线快照失败（编辑继续）: %w", err)})
+		return ""
 	}
+	return hash
 }
 
-// snapshotAfterWrite appends the post-write state to the history chain.
-// Snapshot failures degrade to an issue event, never block the write that
-// already happened.
 func (a *App) snapshotAfterWrite(m *config.Model, files []string, summary string) {
+	a.snapshotAfterWriteCached(m, files, knownFilesOf(m, nil), summary)
+}
+
+func (a *App) snapshotAfterWriteCached(m *config.Model, files []string, known map[string]deploy.KnownFile, summary string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	g := deploy.Git{Dir: m.Repo.Root}
-	if _, err := g.Snapshot(ctx, files, summary); err != nil {
+	a.snapshotCacheMu.Lock()
+	_, err := g.SnapshotCached(ctx, &a.snapshotCache, files, known, summary)
+	a.snapshotCacheMu.Unlock()
+	if err != nil {
 		a.emit(Event{Kind: ModelLoaded, Err: fmt.Errorf("历史快照失败（编辑已写入）: %w", err)})
 	}
 }
@@ -382,6 +504,77 @@ func (a *App) RemoveItem(collID string, i int) error {
 	return a.edit(func(m *config.Model) ([]config.Change, error) {
 		return m.RemoveItem(collID, i)
 	})
+}
+
+// RemoveItems removes multiple collection items in a single atomic transaction
+// and a single history snapshot.
+func (a *App) RemoveItems(targets []ItemTarget) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
+	m := a.Model()
+	if m == nil {
+		return errs.ErrNotFound
+	}
+	byColl := map[string][]int{}
+	for _, t := range targets {
+		byColl[t.CollectionID] = append(byColl[t.CollectionID], t.Index)
+	}
+	// Preserve pre-batch model state and compose edits in memory before writing.
+	work := *m
+	workFiles := make(map[string]*config.File, len(m.Files))
+	for k, v := range m.Files {
+		workFiles[k] = v
+	}
+	work.Files = workFiles
+	merged := map[string]config.Change{}
+	var order []string
+	var err error
+	cur := &work
+	for collID, indexes := range byColl {
+		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
+		for _, idx := range indexes {
+			var changes []config.Change
+			changes, err = cur.RemoveItem(collID, idx)
+			if err != nil {
+				return err
+			}
+			preloaded := map[string]*config.File{}
+			for _, ch := range changes {
+				if prevCh, exists := merged[ch.File]; exists {
+					prevCh.New = ch.New
+					prevCh.Summary = ch.Summary
+					merged[ch.File] = prevCh
+				} else {
+					merged[ch.File] = ch
+					order = append(order, ch.File)
+				}
+				if src, parseErr := sexp.Parse(ch.New); parseErr == nil {
+					preloaded[ch.File] = &config.File{
+						Path:   ch.File,
+						Data:   ch.New,
+						SHA256: sha256.Sum256(ch.New),
+						Size:   int64(len(ch.New)),
+						Src:    src,
+					}
+				}
+			}
+			cur, err = config.LoadWithCache(m.Repo, cur.Files, preloaded)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	out := make([]config.Change, 0, len(order))
+	for _, file := range order {
+		out = append(out, merged[file])
+	}
+	if len(out) > 1 {
+		out[0].Summary = fmt.Sprintf("批量移除 %d 项", len(targets))
+	}
+	return a.writeChanges(m, out)
 }
 
 // RemoveModifyDelete 移除 modify-services 的一条删除子句：类型回到隐式基准。
@@ -608,6 +801,8 @@ func (a *App) PlanSimpleService(collID string, spec config.SimpleServiceSpec) (c
 // snapshotting) and applies the generated Scheme changes, returning the first
 // created scaffold file path (empty when none was created).
 func (a *App) ApplySimpleService(collID string, spec config.SimpleServiceSpec) (string, error) {
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	m := a.Model()
 	if m == nil {
 		return "", errs.ErrNotFound
@@ -618,7 +813,7 @@ func (a *App) ApplySimpleService(collID string, spec config.SimpleServiceSpec) (
 	}
 	created := ""
 	for _, f := range plan.Files {
-		if err := a.WriteRepoFile(f.Path, f.Data, [32]byte{}, WriteFileOptions{
+		if err := a.writeRepoFileLocked(f.Path, f.Data, [32]byte{}, WriteFileOptions{
 			Create:     true,
 			Executable: f.Executable,
 			Summary:    "新建配套文件 " + f.Path,
@@ -629,13 +824,15 @@ func (a *App) ApplySimpleService(collID string, spec config.SimpleServiceSpec) (
 			created = f.Path
 		}
 	}
-	if err := a.edit(func(cur *config.Model) ([]config.Change, error) {
-		fresh, err := cur.PlanSimpleService(collID, spec)
-		if err != nil {
-			return nil, err
-		}
-		return fresh.Changes, nil
-	}); err != nil {
+	cur := a.Model()
+	if cur == nil {
+		return created, errs.ErrNotFound
+	}
+	fresh, err := cur.PlanSimpleService(collID, spec)
+	if err != nil {
+		return created, err
+	}
+	if err := a.writeChanges(cur, fresh.Changes); err != nil {
 		return created, err
 	}
 	return created, nil
@@ -848,23 +1045,31 @@ func (a *App) ChannelSnippet(ctx context.Context, name string) (string, error) {
 
 // RefreshSnapshot collects the live state on a goroutine.
 func (a *App) RefreshSnapshot() {
-	if a.withoutWindow() {
-		return
-	}
 	a.mu.Lock()
+	if a.snapshotCancel != nil {
+		a.snapshotCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	a.snapshotCancel = cancel
 	a.snapshotRevision++
 	rev := a.snapshotRevision
 	a.mu.Unlock()
 	a.wg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		snap := guixstate.Collect(ctx, guixstate.Options{})
+		if ctx.Err() != nil {
+			return
+		}
 		a.mu.Lock()
 		if rev != a.snapshotRevision {
 			a.mu.Unlock()
 			return
 		}
+		prev := a.snapshot
 		a.snapshot = snap
+		if prev == nil || prev.SystemConfig != snap.SystemConfig || prev.HomeConfig != snap.HomeConfig {
+			a.deployMarkEpoch++
+		}
 		hasRepo := a.repo != nil
 		a.mu.Unlock()
 		a.emit(Event{Kind: SnapshotReady})
@@ -881,36 +1086,51 @@ func (a *App) Snapshot() *guixstate.Snapshot {
 	return a.snapshot
 }
 
-// RefreshPending bundles the entry and diffs it against the current
-// generation on a goroutine.
+// RefreshPending bundles the entry, diffs it against the current generation,
+// and precomputes the semantic diff off the UI thread.
 func (a *App) RefreshPending() {
 	if a.withoutWindow() {
 		return
 	}
 	a.mu.Lock()
+	if a.pendingCancel != nil {
+		a.pendingCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	a.pendingCancel = cancel
 	a.pendingRevision++
-	rev, model, snap := a.pendingRevision, a.model, a.snapshot
+	rev, model, snap, epoch := a.pendingRevision, a.model, a.snapshot, a.deployMarkEpoch
 	a.mu.Unlock()
 	if model == nil {
+		cancel()
 		return
 	}
 	a.wg.Go(func() {
+		defer cancel()
 		a.pendingMu.Lock()
 		a.mu.Lock()
 		obsolete := rev != a.pendingRevision
+		if a.baselineCaches == nil {
+			a.baselineCaches = map[string]baselineCache{}
+		}
+		caches := a.baselineCaches
 		a.mu.Unlock()
-		if obsolete {
+		if obsolete || ctx.Err() != nil {
 			a.pendingMu.Unlock()
 			return
 		}
-		pending, err := pendingNow(model, snap, &a.baselineCache)
+		pending, sem, err := pendingNowCached(ctx, model, snap, caches, epoch)
 		a.pendingMu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
 		a.mu.Lock()
 		if rev != a.pendingRevision || model != a.model || snap != a.snapshot {
 			a.mu.Unlock()
 			return
 		}
 		a.pending = pending
+		a.pendingSem = sem
 		a.mu.Unlock()
 		a.emit(Event{Kind: PendingReady, Err: err})
 	})
@@ -923,26 +1143,48 @@ func (a *App) WaitIdle() {
 }
 
 func pendingNow(m *config.Model, snap *guixstate.Snapshot, cache *baselineCache) (deploy.Pending, error) {
+	caches := map[string]baselineCache{}
+	if cache != nil && cache.valid {
+		caches["system"] = *cache
+		caches["home"] = *cache
+	}
+	p, _, err := pendingNowCached(context.Background(), m, snap, caches, 0)
+	if cache != nil {
+		if c, ok := caches["system"]; ok {
+			*cache = c
+		}
+	}
+	return p, err
+}
+
+func pendingNowCached(ctx context.Context, m *config.Model, snap *guixstate.Snapshot, caches map[string]baselineCache, epoch uint64) (deploy.Pending, PendingSem, error) {
 	var sysCurrent, homeCurrent string
 	if snap != nil {
 		sysCurrent, homeCurrent = snap.SystemConfig, snap.HomeConfig
 	}
-	system, err := pendingLayerComparison(m, m.Repo.Entry, "system", sysCurrent, generationTime(snap, guixstate.System), cache)
+	sysCache := caches["system"]
+	system, err := pendingLayerComparison(ctx, m, m.Repo.Entry, "system", sysCurrent, generationTime(snap, guixstate.System), &sysCache, epoch)
+	caches["system"] = sysCache
 	if err != nil {
-		return deploy.Pending{}, err
+		return deploy.Pending{}, PendingSem{}, err
 	}
-	// 内嵌在系统配置里的 Home 没有独立的对比：它随系统 reconfigure 一起
-	// 激活，没有自己的世代配置文件，改动已经算在系统层的展开里（与
-	// applySteps 跳过独立 Home 步是同一条规则）。拿它去比独立世代的配置，
-	// 只会得到空旧侧，把整份 Home 报成待应用。
+	var sem PendingSem
+	if system.Changed() {
+		sem.System = config.SemDiff(system.Old.Text, system.New.Text)
+	}
 	home := deploy.Comparison{}
 	if m.Repo.HomeEntry != "" && !m.EmbeddedHome {
-		home, err = pendingLayerComparison(m, m.Repo.HomeEntry, "home", homeCurrent, generationTime(snap, guixstate.Home), cache)
+		homeCache := caches["home"]
+		home, err = pendingLayerComparison(ctx, m, m.Repo.HomeEntry, "home", homeCurrent, generationTime(snap, guixstate.Home), &homeCache, epoch)
+		caches["home"] = homeCache
 		if err != nil {
-			return deploy.Pending{}, err
+			return deploy.Pending{}, PendingSem{}, err
+		}
+		if home.Changed() {
+			sem.Home = config.SemDiff(home.Old.Text, home.New.Text)
 		}
 	}
-	return deploy.Pending{System: system, Home: home}, nil
+	return deploy.Pending{System: system, Home: home}, sem, nil
 }
 
 // generationTime 取当前世代的创建时间：基线扫描的时间上限。取不到
@@ -957,31 +1199,25 @@ func generationTime(snap *guixstate.Snapshot, layer guixstate.Layer) time.Time {
 	return time.Time{}
 }
 
-// baselineCache 缓存基线解析与展开：key 是世代字节加历史链尖端，任一
-// 变化都可能换基线。解析失败的负结果同样缓存，重算不反复跑 git。
+// baselineCache caches baseline resolution and expansion per layer. The key
+// tracks generation bytes, deploy timestamp and deployMarkEpoch (never
+// HistoryTip), so routine config edits keep a 100% cache hit rate.
 type baselineCache struct {
 	key      string
-	expanded []byte // 基线树的展开产物；nil 表示没有可用基线
+	expanded []byte
 	valid    bool
 }
 
-// pendingLayerComparison 装配一层的两侧文本。能展开时比展开产物：
-// 新侧是工作树入口的内存展开，旧侧按世代形态三选一——世代本身是
-// 单文件（早期扁平部署）它就是旧侧；世代是模块化入口时从 git 对象
-// 库解析部署基线树并展开；基线不可解析退回入口级对比，保住导入等
-// 入口事实但不假装看得到模块改动。两侧必须同一形态，混比会产生
-// 数百条假新增，正是本函数要消除的统计错误。
-func pendingLayerComparison(m *config.Model, entry, layer, current string, deployedAt time.Time, cache *baselineCache) (deploy.Comparison, error) {
+func pendingLayerComparison(ctx context.Context, m *config.Model, entry, layer, current string, deployedAt time.Time, cache *baselineCache, epoch uint64) (deploy.Comparison, error) {
 	if entry == "" {
 		return deploy.Comparison{}, nil
 	}
 	abs := m.Repo.Abs(entry)
-	newText, err := expandText(abs)
+	newText, err := expandTextModel(m, entry, abs)
 	if err != nil {
 		return deploy.Comparison{}, err
 	}
 	if current == "" {
-		// 尚无世代：对空的新系统，一切都是新增。
 		return deploy.Comparison{New: deploy.FileText{Path: abs, Text: newText}}, nil
 	}
 	genBytes, err := os.ReadFile(current)
@@ -989,16 +1225,13 @@ func pendingLayerComparison(m *config.Model, entry, layer, current string, deplo
 		return deploy.Comparison{}, err
 	}
 	if !bundle.HasLoads(genBytes) {
-		// 世代保存的已是展开产物（扁平部署）：两侧天然同形态。
 		return deploy.Comparison{
 			Old: deploy.FileText{Path: current, Text: string(genBytes)},
 			New: deploy.FileText{Path: abs, Text: newText},
 		}, nil
 	}
-	expanded := cache.baselineText(m, entry, layer, genBytes, deployedAt)
+	expanded := cache.baselineText(ctx, m, entry, layer, genBytes, deployedAt, epoch)
 	if expanded == nil {
-		// 基线不可解析的模块化世代：只能入口级对比。两侧的原始
-		// 入口字节通常逐字节相同，Changed 为假，界面配说明文字。
 		entryBytes, err := os.ReadFile(abs)
 		if err != nil {
 			return deploy.Comparison{}, err
@@ -1014,22 +1247,18 @@ func pendingLayerComparison(m *config.Model, entry, layer, current string, deplo
 	}, nil
 }
 
-// baselineText 解析并展开部署基线，按世代字节与历史链尖端缓存。
-// 解析不到或展开失败都返回 nil，调用方退回入口级对比。
-func (c *baselineCache) baselineText(m *config.Model, entry, layer string, genBytes []byte, deployedAt time.Time) []byte {
+func (c *baselineCache) baselineText(ctx context.Context, m *config.Model, entry, layer string, genBytes []byte, deployedAt time.Time, epoch uint64) []byte {
 	if c == nil {
 		return nil
 	}
-	g := deploy.Git{Dir: m.Repo.Root}
-	tip := g.HistoryTip(context.Background())
-	key := layer + "\x00" + string(genBytes) + "\x00" + tip
+	genSum := sha256.Sum256(genBytes)
+	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%d", layer, entry, hex.EncodeToString(genSum[:]), deployedAt.Unix(), epoch)
 	if c.valid && c.key == key {
 		return c.expanded
 	}
 	c.key, c.valid = key, true
 	c.expanded = nil
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	g := deploy.Git{Dir: m.Repo.Root}
 	tree, _, err := deploy.ResolveBaseline(g, ctx, entry, layer, genBytes, deployedAt)
 	if err != nil || tree == nil {
 		return nil
@@ -1042,8 +1271,27 @@ func (c *baselineCache) baselineText(m *config.Model, entry, layer string, genBy
 	return expanded
 }
 
-// expandText 在内存里展开入口，不写 tmp/。展开失败（load 缺失、
-// 循环）时错误上浮，比静默退回入口级诚实。
+// expandTextModel expands the working-tree entry in memory using m.Files when
+// size and mtime still match disk, falling back to reading the updated file.
+func expandTextModel(m *config.Model, entryRel, entryAbs string) (string, error) {
+	if m != nil && len(m.Files) > 0 {
+		reader := func(name string) ([]byte, error) {
+			clean := path.Clean(strings.TrimPrefix(name, "./"))
+			disk := filepath.Join(m.Repo.Root, filepath.FromSlash(clean))
+			if f := m.Files[clean]; f != nil && f.Data != nil && !f.ModTime.IsZero() {
+				if info, err := os.Lstat(disk); err == nil && info.Mode().IsRegular() && info.Size() == f.Size && info.ModTime().Equal(f.ModTime) {
+					return f.Data, nil
+				}
+			}
+			return os.ReadFile(disk)
+		}
+		if res, err := bundle.ExpandTree(entryRel, reader); err == nil {
+			return string(res.Bytes), nil
+		}
+	}
+	return expandText(entryAbs)
+}
+
 func expandText(entryAbs string) (string, error) {
 	res, err := bundle.Expand(bundle.Options{Entry: entryAbs})
 	if err != nil {
@@ -1057,6 +1305,16 @@ func (a *App) Pending() deploy.Pending {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.pending
+}
+
+// PendingSem returns the precomputed semantic diff entries for Pending.
+func (a *App) PendingSem() PendingSem {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return PendingSem{
+		System: slices.Clone(a.pendingSem.System),
+		Home:   slices.Clone(a.pendingSem.Home),
+	}
 }
 
 // Plan is the pipeline plan for the repository and the settings. Flag

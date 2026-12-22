@@ -16,9 +16,9 @@ import (
 var (
 	motionFastEffects    = ui.Animation{Spring: ui.SpringOptions{Duration: 150 * time.Millisecond}, Oklab: true}
 	motionDefaultEffects = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond}, Oklab: true}
-	motionFastSpatial    = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.12}, Oklab: true}
-	motionDefaultSpatial = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}, Oklab: true}
-	motionPage           = ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.06}, Oklab: true}
+	motionFastSpatial    = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.10}, Oklab: true}
+	motionDefaultSpatial = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.10}, Oklab: true}
+	motionPage           = ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.06}, Oklab: true}
 
 	// trEffect 用于行悬停、输入框焦点与纯色/边框色切换（无过冲）。
 	trEffect = &ui.Transition{Animation: motionFastEffects, Colors: true}
@@ -57,9 +57,9 @@ var (
 
 	// trExpand 用于服务配置区、作业日志、折叠区与横幅的展开/收起。
 	trExpand = &ui.Transition{
-		Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.06}},
+		Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.06}},
 		Opacity:      true,
-		ExitDuration: 180 * time.Millisecond,
+		ExitDuration: 160 * time.Millisecond,
 		ExitEase:     ui.EaseIn,
 	}
 

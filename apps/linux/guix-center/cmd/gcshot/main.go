@@ -35,6 +35,8 @@ func main() {
 	doc := flag.String("doc", "", "open the contextual doc drawer on this symbol or topic")
 	change := flag.String("change", "", "pre-select the git change of this path")
 	expandSem := flag.Bool("expand-sem", false, "pre-expand semantic diff summaries")
+	query := flag.String("query", "", "pre-fill catalog search query")
+	scrollY := flag.Float64("scroll", 0, "scroll Y offset before capture")
 	out := flag.String("out", "/tmp/gcshot.png", "PNG output path")
 	w := flag.Int("width", 1280, "window width in DIPs")
 	h := flag.Int("height", 860, "window height in DIPs")
@@ -80,11 +82,23 @@ func main() {
 	if *change != "" {
 		shell.SelectGitChange(*change)
 	}
+	if *query != "" {
+		if strings.Contains(*page, "services") {
+			shell.SetCatalogQuery("services", *query)
+		} else {
+			shell.SetCatalogQuery("packages", *query)
+		}
+	}
 	tt := ui.NewTester(func() {
 		ui.Themed(gui.ThemeSignal()).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			shell.View()
 		})
 	}, float32(*w), float32(*h))
+	tt.Frame()
+	if *scrollY > 0 {
+		tt.Scroll(ui.Point{X: float32(*w) * 0.6, Y: float32(*h) * 0.7}, 0, float32(*scrollY))
+		tt.Frame()
+	}
 	img := tt.Image()
 	f, err := os.Create(*out)
 	if err != nil {

@@ -27,21 +27,26 @@ type docTarget struct {
 // docsState 维护离线 Guix 文档中心（/docs）与右侧上下文文档抽屉共享的状态。
 // 引擎（guixdoc.Library）惰性加载，启动零 I/O。
 type docsState struct {
-	lib         *guixdoc.Library
-	rev         *ui.Signal[int]
-	drawerOpen  *ui.Signal[bool]
-	tocWidth    *ui.Signal[float32]
-	manual      *ui.Signal[string]
-	lang        *ui.Signal[string]
-	query       *ui.Signal[string]
-	current     docTarget
-	node        *guixdoc.Node
-	history     []docTarget
-	histIdx     int
-	tocExpanded map[string]bool
-	symbolCache map[string]string
-	mdOptsFull  *markdown.Options
-	mdOptsSide  *markdown.Options
+	lib           *guixdoc.Library
+	rev           *ui.Signal[int]
+	drawerOpen    *ui.Signal[bool]
+	tocWidth      *ui.Signal[float32]
+	manual        *ui.Signal[string]
+	lang          *ui.Signal[string]
+	query         *ui.Signal[string]
+	current       docTarget
+	node          *guixdoc.Node
+	history       []docTarget
+	histIdx       int
+	tocExpanded   map[string]bool
+	symbolCache   map[string]string
+	mdOptsFull    *markdown.Options
+	mdOptsSide    *markdown.Options
+	paletteKey    string
+	paletteReqKey string
+	paletteSeq    uint64
+	paletteGuides []guixdoc.QuickGuide
+	paletteHits   []guixdoc.SearchHit
 }
 
 func newDocsState() docsState {
@@ -449,7 +454,13 @@ func (s *Shell) docDrawer() {
 		style.Background(fillRail),
 		elevDrawer(),
 		drawerMotion(),
-	).Children(func() {
+	).OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Key != ui.KeyEscape {
+			return false
+		}
+		s.docs.drawerOpen.Set(false)
+		return true
+	}).Children(func() {
 		// 顶部控制栏
 		ui.Dynamic(func() {
 			_ = s.docs.rev.Get()
@@ -615,7 +626,7 @@ func (s *Shell) docManualPill(id, label string, active bool) {
 	})
 	btn.Children(func() {
 		ui.Text(label).Style(
-			style.FontSize(fontLabel),
+			textStyleLabel(),
 			style.NoWrap(true),
 			style.FontWeight(func() style.Weight {
 				if active {
@@ -778,7 +789,7 @@ func (s *Shell) docTOCNode(manual, lang string, item *guixdoc.TOCItem, depth int
 			ui.Row().Style(style.Width(style.Fill)).Children(func() {
 				label := orDefault(item.Title, item.NodeName)
 				ui.Text(label).Style(
-					style.FontSize(fontLabel),
+					textStyleLabel(),
 					style.Grow(1),
 					style.MinWidth(0),
 					style.SingleLine(true),
@@ -828,7 +839,7 @@ func (s *Shell) docReaderPane() {
 				backBtn.Disabled(!s.docCanBack())
 				fwdBtn := iconTextButton(iconForward, "前进", func() { s.docForward() })
 				fwdBtn.Disabled(!s.docCanForward())
-				ui.Box().Style(style.Width(1), style.Height(16), style.Background(dividerSubtle))
+
 				if node != nil {
 					s.docBreadcrumbInline(node, false)
 				}
@@ -935,7 +946,7 @@ func (s *Shell) docBreadcrumbInline(node *guixdoc.Node, inDrawer bool) {
 					s.openDocNode(node.Manual, c, "", inDrawer)
 				})
 				btn.Children(func() {
-					ui.Text(c).Style(style.FontSize(fontLabel), style.TextColor(textAccent), style.SingleLine(true))
+					ui.Text(c).Style(textStyleLabelAccent(), style.SingleLine(true))
 				})
 			}
 		}
@@ -957,7 +968,7 @@ func (s *Shell) docSubMenuCards(node *guixdoc.Node, inDrawer bool) {
 		ui.Column().Style(
 			style.Width(style.Fill),
 			style.Gap(segGap),
-			style.Radius(cardRadius),
+			style.Radius(controlRadius),
 			style.Overflow(style.Clip),
 		).Children(func() {
 			for _, m := range items {

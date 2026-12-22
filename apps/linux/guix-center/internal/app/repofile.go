@@ -69,6 +69,10 @@ func (a *App) ReadRepoFile(relPath string) (RepoFileContent, error) {
 func (a *App) WriteRepoFile(relPath string, data []byte, expectedSHA [32]byte, opts WriteFileOptions) error {
 	a.repoMu.Lock()
 	defer a.repoMu.Unlock()
+	return a.writeRepoFileLocked(relPath, data, expectedSHA, opts)
+}
+
+func (a *App) writeRepoFileLocked(relPath string, data []byte, expectedSHA [32]byte, opts WriteFileOptions) error {
 	m := a.Model()
 	if m == nil {
 		return errs.ErrNotFound

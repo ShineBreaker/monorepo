@@ -84,11 +84,60 @@ func (a *App) Settings() Settings {
 }
 
 // UpdateSettings persists the edited preferences and publishes them together.
-// The edit runs under the App lock and only operates on its settings argument.
+// Disk I/O runs outside App.mu under settingsWriteMu so UI reads and background
+// refreshes are never blocked by fsync.
 func (a *App) UpdateSettings(edit func(Settings) Settings) error {
+	s, seq, err := a.applySettingsMemory(edit)
+	if err != nil {
+		return err
+	}
+	return a.persistSettings(s, seq)
+}
+
+// UpdateSettingsAsync updates in-memory settings and emits SettingsUpdated
+// immediately, persisting settings.json off-thread while coalescing superseded
+// writes. WaitIdle waits for persistence to finish.
+func (a *App) UpdateSettingsAsync(edit func(Settings) Settings, onErr func(error)) {
+	s, seq, err := a.applySettingsMemory(edit)
+	if err != nil {
+		if onErr != nil {
+			onErr(err)
+		}
+		return
+	}
+	a.wg.Go(func() {
+		if err := a.persistSettings(s, seq); err != nil && onErr != nil {
+			onErr(err)
+		}
+	})
+}
+
+func (a *App) applySettingsMemory(edit func(Settings) Settings) (Settings, uint64, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	s := edit(a.settings.clone())
+	a.settingsSeq++
+	seq := a.settingsSeq
+	a.settings = s.clone()
+	if a.priv != nil {
+		a.priv.Mode = priv.Mode(s.Elevation)
+		if a.priv.Mode == "" {
+			a.priv.Mode = priv.Auto
+		}
+	}
+	a.mu.Unlock()
+	a.emit(Event{Kind: SettingsUpdated})
+	return s, seq, nil
+}
+
+func (a *App) persistSettings(s Settings, seq uint64) error {
+	a.settingsWriteMu.Lock()
+	defer a.settingsWriteMu.Unlock()
+	a.mu.Lock()
+	stale := seq < a.settingsSeq
+	a.mu.Unlock()
+	if stale {
+		return nil
+	}
 	path := settingsPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -97,15 +146,5 @@ func (a *App) UpdateSettings(edit func(Settings) Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteFile(path, data, 0o600); err != nil {
-		return err
-	}
-	a.settings = s.clone()
-	if a.priv != nil {
-		a.priv.Mode = priv.Mode(s.Elevation)
-		if a.priv.Mode == "" {
-			a.priv.Mode = priv.Auto
-		}
-	}
-	return nil
+	return atomicfile.WriteFile(path, data, 0o600)
 }

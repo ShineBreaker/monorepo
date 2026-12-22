@@ -7,6 +7,7 @@ package gui
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
+	"github.com/shinebreaker/guix-center/internal/guixstate"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
 )
@@ -70,7 +72,7 @@ func (s *Shell) passwordDialog() {
 				ui.Text(locales.PasswordReason()).Style(textStyleLabelMuted())
 			}
 			if len(req.Argv) > 0 {
-				ui.Text(strings.Join(req.Argv, " ")).Style(style.FontSize(fontLabel), style.TextColor(textWarn))
+				ui.Text(strings.Join(req.Argv, " ")).Style(textStyleLabel(), style.TextColor(textWarn))
 			}
 		})
 		// 提交闭包同时挂在输入框的 Enter 与确认按钮上：输完密码不必抬手
@@ -152,10 +154,12 @@ func (s *Shell) landingDialog() {
 				for i, opt := range s.landing.options {
 					i, opt := i, opt
 					selected := func() bool { return pick.Get() == i }
-					ui.Row().Style(
+					title := opt.Title
+					if opt.CollectionID == "" {
+						title = locales.LandingCreate(opt.Title)
+					}
+					rowBtn := ui.ButtonBase().Label(title).Style(
 						style.Width(style.Fill),
-						style.Align(style.Center),
-						style.Gap(rowGap),
 						style.Padding(padRowY, padInset),
 						style.Radius(controlRadius),
 						style.Background(func() style.Color {
@@ -165,49 +169,48 @@ func (s *Shell) landingDialog() {
 							return style.Transparent
 						}),
 						style.Hover(style.Background(stateHover)),
-					).Children(func() {
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(spaceSeg)).Children(func() {
-							title := opt.Title
-							if opt.CollectionID == "" {
-								title = locales.LandingCreate(opt.Title)
-							}
-							ui.Text(title).Style(
-								style.FontSize(fontBody),
-								style.FontWeight(func() style.Weight {
-									if selected() {
-										return style.Semibold
+					).OnClick(func() {
+						pick.Set(i)
+					})
+					rowBtn.Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(rowGap)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(spaceSeg)).Children(func() {
+								ui.Text(title).Style(
+									textStyleBody(),
+									style.FontWeight(func() style.Weight {
+										if selected() {
+											return style.Semibold
+										}
+										return style.Regular
+									}),
+									style.TextColor(func() style.Color {
+										if selected() {
+											return palOnPrimaryContainer()
+										}
+										return textPrimary()
+									}),
+								)
+								detail := locales.LayerName(string(opt.Layer))
+								if opt.Channel != "" {
+									detail += " · " + opt.Channel
+									if opt.Category != "" {
+										detail += "/" + opt.Category
 									}
-									return style.Regular
-								}),
-								style.TextColor(func() style.Color {
+								}
+								ui.Text(detail).Style(textStyleLabel(), style.TextColor(func() style.Color {
 									if selected() {
 										return palOnPrimaryContainer()
 									}
-									return textPrimary()
-								}),
-							)
-							detail := locales.LayerName(string(opt.Layer))
-							if opt.Channel != "" {
-								detail += " · " + opt.Channel
-								if opt.Category != "" {
-									detail += "/" + opt.Category
-								}
-							}
-							ui.Text(detail).Style(style.FontSize(fontLabel), style.TextColor(func() style.Color {
-								if selected() {
-									return palOnPrimaryContainer()
-								}
-								return textSecondary()
-							}))
+									return textSecondary()
+								}))
+							})
+							ui.Show(selected, func() {
+								ui.Icon(iconCheck()).Style(iconSize(iconSM), style.TextColor(palOnPrimaryContainer))
+							})
+							ui.Show(func() bool { return i == defaultPick }, func() {
+								chip("推荐", "ok")
+							})
 						})
-						ui.Show(selected, func() {
-							ui.Icon(iconCheck()).Style(iconSize(iconSM), style.TextColor(palOnPrimaryContainer))
-						})
-						ui.Show(func() bool { return i == defaultPick }, func() {
-							chip("推荐", "ok")
-						})
-					}).OnClick(func() {
-						pick.Set(i)
 					})
 				}
 			})
@@ -254,7 +257,7 @@ func (s *Shell) confirmLanding() {
 // 标题与正文用读 open 的闭包：rollbackTo 与 rollbackJob 是普通字段，
 // 在 open 置真前写好，闭包靠 open 的信号变化重取，不会冻在挂载一刻。
 func (s *Shell) rollbackDialog() {
-	ui.AlertDialog(s.rollbackOpen,
+	confirmDialog(s.rollbackOpen,
 		func() string {
 			_ = s.rollbackOpen.Get()
 			return locales.RollbackTitle(fmtInt(s.rollbackTo))
@@ -263,35 +266,70 @@ func (s *Shell) rollbackDialog() {
 			_ = s.rollbackOpen.Get()
 			return locales.RollbackMessage() + "\n" + strings.Join(s.rollbackJob.Argv, " ")
 		},
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.RollbackConfirm(), OnClick: func() { s.confirmRollback() }})
+		locales.PasswordCancel(),
+		locales.RollbackConfirm(),
+		true,
+		func() { s.confirmRollback() })
+}
+
+// pruneDialog confirms irreversible deletion of generations older than 30 days.
+func (s *Shell) pruneDialog() {
+	confirmDialog(s.deploy.pruneOpen,
+		func() string { return locales.ActionPrune() },
+		func() string {
+			_ = s.deploy.pruneOpen.Get()
+			cutoff := time.Now().Add(-30 * 24 * time.Hour)
+			oldCount := 0
+			for _, g := range s.src.History(guixstate.System) {
+				if !g.Current && !g.Time.IsZero() && g.Time.Before(cutoff) {
+					oldCount++
+				}
+			}
+			for _, g := range s.src.History(guixstate.Home) {
+				if !g.Current && !g.Time.IsZero() && g.Time.Before(cutoff) {
+					oldCount++
+				}
+			}
+			if oldCount > 0 {
+				return "将永久删除约 " + itoa(oldCount) + " 个早于 30 天的旧世代（不可回滚），并需要管理员认证。"
+			}
+			return "将永久删除所有早于 30 天的旧世代（不可回滚），并需要管理员认证。"
+		},
+		locales.ActionCancel(),
+		"清理旧世代",
+		true,
+		func() { s.prune() })
 }
 
 // restoreDialog 确认恢复到编辑历史的一个点。恢复本身入链，
 // 确认框的文案就把这层可逆性说死。
 func (s *Shell) restoreDialog() {
-	ui.AlertDialog(s.deploy.restoreOpen,
-		locales.RestoreTitle(),
-		locales.RestoreMessage(),
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.RestoreConfirm(), OnClick: func() { s.confirmRestore() }})
+	confirmDialog(s.deploy.restoreOpen,
+		func() string { return locales.RestoreTitle() },
+		func() string { return locales.RestoreMessage() },
+		locales.PasswordCancel(),
+		locales.RestoreConfirm(),
+		false,
+		func() { s.confirmRestore() })
 }
 
 // formatAllDialog 确认整文件格式化：这是唯一的文件级格式化入口，
 // 确认框说明重写范围与可恢复性。
 func (s *Shell) formatAllDialog() {
-	ui.AlertDialog(s.formatAllOpen,
-		locales.FormatAllTitle(),
-		locales.FormatAllMessage(),
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.FormatAllConfirm(), OnClick: func() { s.formatAll() }})
+	confirmDialog(s.formatAllOpen,
+		func() string { return locales.FormatAllTitle() },
+		func() string { return locales.FormatAllMessage() },
+		locales.PasswordCancel(),
+		locales.FormatAllConfirm(),
+		false,
+		func() { s.formatAll() })
 }
 
-// removeItemDialog 确认删除配置条目：集合行的删除、目录结果行的删除
-// 与批量删除共用这一个框，文案列出人话条目名，确认后逆序执行。
+// removeItemDialog 确认移除配置条目：集合行的移除、目录结果行的移除
+// 与批量移除共用这一个框，文案列出人话条目名，确认后逆序执行。
 func (s *Shell) removeItemDialog() {
-	ui.AlertDialog(s.config.removeOpen,
-		locales.RemoveConfirmTitle(),
+	confirmDialog(s.config.removeOpen,
+		func() string { return locales.RemoveConfirmTitle() },
 		func() string {
 			_ = s.config.removeOpen.Get()
 			var labels []string
@@ -300,27 +338,31 @@ func (s *Shell) removeItemDialog() {
 			}
 			return locales.RemoveConfirmMessage(fmtInt(len(labels)), strings.Join(labels, "、"))
 		},
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.ActionRemove(), OnClick: func() { s.confirmRemove() }})
+		locales.PasswordCancel(),
+		locales.ActionRemove(),
+		true,
+		func() { s.confirmRemove() })
 }
 
 // removeChannelDialog 确认移除频道声明：没有快照链可撤销时弹出，
 // 确认后从 channels.scm 删除该 (channel …) 声明。
 func (s *Shell) removeChannelDialog() {
-	ui.AlertDialog(s.deploy.chanRemoveOpen,
-		locales.RemoveConfirmTitle(),
+	confirmDialog(s.deploy.chanRemoveOpen,
+		func() string { return locales.RemoveConfirmTitle() },
 		func() string {
 			_ = s.deploy.chanRemoveOpen.Get()
 			return locales.ChannelRemoveConfirmMessage(s.deploy.chanRemoveName)
 		},
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.ActionRemove(), OnClick: func() { s.confirmRemoveChannel() }})
+		locales.PasswordCancel(),
+		locales.ActionRemove(),
+		true,
+		func() { s.confirmRemoveChannel() })
 }
 
 // subscribeDialog 询问要不要为在线命中的包订阅它所属的频道：同意后
 // 先写频道声明再走正常的落点流程。
 func (s *Shell) subscribeDialog() {
-	ui.AlertDialog(s.config.subscribeOpen,
+	confirmDialog(s.config.subscribeOpen,
 		func() string {
 			_ = s.config.subscribeOpen.Get()
 			return locales.SubscribeConfirmTitle(s.config.subscribeResult.Channel)
@@ -330,8 +372,10 @@ func (s *Shell) subscribeDialog() {
 			r := s.config.subscribeResult
 			return locales.SubscribeConfirmMessage(r.Channel, r.Name)
 		},
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.ActionAdd(), OnClick: func() { s.confirmSubscribe() }})
+		locales.PasswordCancel(),
+		locales.ActionAdd(),
+		false,
+		func() { s.confirmSubscribe() })
 }
 
 // packageDialog 是包「详细」的对话框：频道索引里的元数据全文、按需展开的
@@ -340,7 +384,17 @@ func (s *Shell) subscribeDialog() {
 func (s *Shell) packageDialog() {
 	open := s.config.detailOpen
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 560)
+		backdrop.Style(style.Background(palScrim), style.ZIndex(zLayerDialog), style.Justify(style.End), style.Align(style.Stretch), style.Padding(space0))
+		panel.Style(
+			style.Width(480),
+			style.Height(style.Fill),
+			style.Padding(padDialog),
+			style.Gap(cardGap),
+			style.Background(fillOverlay),
+			elevDrawer(),
+			style.ZIndex(zLayerDialog),
+			style.Overflow(style.Clip),
+		)
 		ui.Dynamic(func() {
 			_ = open.Get()
 			name := s.config.detailPackage
@@ -383,7 +437,7 @@ func (s *Shell) packageDialog() {
 					row(locales.MetaHomePage(), info.HomePage)
 					row(locales.MetaLocation(), info.Location)
 					if info.Description != "" {
-						ui.Text(info.Description).Style(style.FontSize(fontLabel), style.LineHeight(lhBody), style.Padding(rowGap, space0, space0, space0))
+						ui.Text(info.Description).Style(textStyleLabel(), style.LineHeight(lhBody), style.Padding(rowGap, space0, space0, space0))
 					}
 					if len(info.Inputs) > 0 {
 						packageInputsDisclosure(info.Inputs, inputsOpen)
@@ -397,9 +451,12 @@ func (s *Shell) packageDialog() {
 					open.Set(false)
 					s.openDocSymbol(name, true)
 				})
-				ui.Row().Style(style.Grow(1))
 				if s.src.InConfig("packages")[name] {
 					chip("已在配置中", "ok")
+				}
+				ui.Row().Style(style.Grow(1))
+				textButton("关闭").OnClick(func() { open.Set(false) })
+				if s.src.InConfig("packages")[name] {
 					dangerTextButton(locales.ActionRemove()).OnClick(func() {
 						open.Set(false)
 						s.removeConfigured("packages", CatalogResult{Name: name})
@@ -416,7 +473,6 @@ func (s *Shell) packageDialog() {
 						})
 					})
 				}
-				textButton("关闭").OnClick(func() { open.Set(false) })
 			})
 		})
 	})
@@ -453,22 +509,13 @@ func packageInputsDisclosure(inputs []string, open *ui.Signal[bool]) {
 func (s *Shell) registerDialog() {
 	ui.DialogBase(s.config.registerOpen, func(backdrop, panel ui.Element) {
 		styleDialog(backdrop, panel, 680)
-		ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			ui.Text(locales.BatchRegister()).Style(textStyleDialogTitle())
-			ui.Row().Style(style.Grow(1))
-			textButton(locales.ActionCancel()).OnClick(func() {
-				s.config.registerOpen.Set(false)
-			})
-			filledButton(locales.ActionSnippetApply()).OnClick(func() {
-				s.registerSelected()
-			})
-		})
+		ui.Text(locales.BatchRegister()).Style(textStyleDialogTitle())
 		ui.Row().Style(style.Align(style.Center), style.Gap(rowGap)).Children(func() {
 			ui.Text(locales.BatchRegisterHint()).Style(textStyleLabelMuted())
 			valueSelect(s.config.registerModule, s.registerTargets())
 		})
 		ui.Show(func() bool { return s.config.registerErr.Get() != "" }, func() {
-			ui.Text(func() string { return s.config.registerErr.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+			ui.Text(func() string { return s.config.registerErr.Get() }).Style(textStyleLabelDanger())
 		})
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.Column().Style(style.Gap(rowGap)).Children(func() {
@@ -494,6 +541,14 @@ func (s *Shell) registerDialog() {
 				}
 			})
 		})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(gapTight)).Children(func() {
+			textButton(locales.ActionCancel()).OnClick(func() {
+				s.config.registerOpen.Set(false)
+			})
+			filledButton(locales.ActionSnippetApply()).OnClick(func() {
+				s.registerSelected()
+			})
+		})
 	})
 }
 
@@ -510,8 +565,8 @@ func (s *Shell) registerDomainSelect(rowID string) {
 		seed = d
 	}
 	pick := s.config.draftValue("regdom#"+rowID, seed)
-	valueSelect(pick, labels).OnChange(func() {
-		if v := pick.Peek(); v == labels[0] {
+	segmentedSelect(pick, labels, func(v string) {
+		if v == labels[0] {
 			domain.Set("")
 		} else {
 			domain.Set(v)
@@ -569,8 +624,8 @@ func (s *Shell) snippetDialog() {
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
 		styleDialog(backdrop, panel, 760, style.Height(620))
 		// 焦点在编辑器里时由 OnInput 先吃键，在标题或按钮上时落到这两条。
-		ui.Shortcut(ui.Ctrl, ui.KeyS, s.applySnippet)
-		ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyF, s.formatSnippetDraft)
+		ui.Shortcut(ui.Cmd, ui.KeyS, s.applySnippet)
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, s.formatSnippetDraft)
 		ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 			ui.Text(s.config.snippetTitle).Style(textStyleDialogTitle())
 			ui.Row().Style(style.Grow(1))
@@ -583,12 +638,6 @@ func (s *Shell) snippetDialog() {
 			textButton(locales.ActionFormat()).OnClick(func() {
 				s.formatSnippetDraft()
 			})
-			textButton(locales.ActionCancel()).OnClick(func() {
-				s.config.snippetOpen.Set(false)
-			})
-			filledButton(locales.ActionSnippetApply()).OnClick(func() {
-				s.applySnippet()
-			})
 		})
 		hint := locales.SnippetHint()
 		if s.config.snippetField != "" {
@@ -598,10 +647,10 @@ func (s *Shell) snippetDialog() {
 		}
 		ui.Text(hint).Style(textStyleCaption())
 		ui.Row().Style(style.Align(style.Center), style.Gap(rowGap)).Children(func() {
-			kbdBadge("Ctrl+S")
+			kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyS))
 			ui.Text("应用").Style(textStyleCaption())
 			ui.Text("·").Style(textStyleCaption())
-			kbdBadge("Ctrl+Shift+F")
+			kbdBadge(ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF))
 			ui.Text("格式化").Style(textStyleCaption())
 			ui.Text("·").Style(textStyleCaption())
 			kbdBadge("Esc")
@@ -635,7 +684,7 @@ func (s *Shell) snippetDialog() {
 			}, nil)
 		})
 		ui.Show(func() bool { return s.config.snippetErr.Get() != "" }, func() {
-			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(textStyleLabelDanger())
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
@@ -645,6 +694,14 @@ func (s *Shell) snippetDialog() {
 			style.Overflow(style.Clip),
 		).Children(func() {
 			editor.View(s.snippetEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(gapTight)).Children(func() {
+			textButton(locales.ActionCancel()).OnClick(func() {
+				s.config.snippetOpen.Set(false)
+			})
+			filledButton(locales.ActionSnippetApply()).OnClick(func() {
+				s.applySnippet()
+			})
 		})
 	})
 }
@@ -717,40 +774,40 @@ func (s *Shell) applySnippet() {
 		s.formatSnippetDraft()
 	}
 	text := s.snippetDraft()
-	var err error
-	switch {
-	case s.config.snippetEntryColl != "":
-		adv := s.adv()
-		if adv == nil {
-			err = errors.New(locales.SnippetNoSource())
-		} else {
-			err = s.recordUndoable("编辑服务条目 "+s.config.snippetTitle, func() error {
-				return adv.ReplaceServiceEntrySnippet(s.config.snippetEntryColl, s.config.snippetEntryIndex, text)
-			})
-		}
-	case s.config.snippetField != "":
-		err = a.ReplaceFieldSnippet(s.config.snippetField, text)
-	case s.config.snippetSvcColl != "":
-		err = a.ReplaceServiceConfigPairValue(s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair, text)
-	default:
-		// define 名变了不是错误，是改名意图：先弹确认窗说明
-		// 会同步重写所有引用，确认后再写入。
+	entryColl, entryIdx := s.config.snippetEntryColl, s.config.snippetEntryIndex
+	field, svcColl, svcIdx, svcPair := s.config.snippetField, s.config.snippetSvcColl, s.config.snippetSvcIndex, s.config.snippetSvcPair
+	coll, title := s.config.snippetColl, s.config.snippetTitle
+	if entryColl == "" && field == "" && svcColl == "" {
 		if name, nerr := config.SnippetDefineName(text); nerr == nil {
-			if cur, err := config.SnippetDefineName(s.config.snippetText); err == nil && name != cur {
+			if cur, cerr := config.SnippetDefineName(s.config.snippetText); cerr == nil && name != cur {
 				s.config.renameOld = cur
 				s.config.renameNew.Set(name)
 				s.config.renameOpen.Set(true)
 				return
 			}
 		}
-		err = a.ReplaceSnippetRenaming(s.config.snippetColl, text)
 	}
-	if err != nil {
-		s.config.snippetErr.Set(err.Error())
+	adv := s.adv()
+	if entryColl != "" && adv == nil {
+		s.config.snippetErr.Set(errors.New(locales.SnippetNoSource()).Error())
 		return
 	}
 	s.config.snippetErr.Set("")
 	s.config.snippetOpen.Set(false)
+	s.recordUndoableAsync("已应用片段 "+title, func() {
+		s.config.snippetOpen.Set(true)
+	}, func() error {
+		switch {
+		case entryColl != "":
+			return adv.ReplaceServiceEntrySnippet(entryColl, entryIdx, text)
+		case field != "":
+			return a.ReplaceFieldSnippet(field, text)
+		case svcColl != "":
+			return a.ReplaceServiceConfigPairValue(svcColl, svcIdx, svcPair, text)
+		default:
+			return a.ReplaceSnippetRenaming(coll, text)
+		}
+	})
 	s.toastInfo("已保存代码片段修改", s.config.snippetTitle)
 }
 
@@ -759,53 +816,42 @@ func (s *Shell) applySnippet() {
 // renameDialog 确认 define 改名：片段里的名字与原名不同时弹出，
 // 说明所有引用会被同步重写。
 func (s *Shell) renameDialog() {
-	ui.AlertDialog(s.config.renameOpen,
+	confirmDialog(s.config.renameOpen,
 		func() string {
 			_ = s.config.renameOpen.Get()
 			return locales.RenameTitle(s.config.renameOld, s.config.renameNew.Peek())
 		},
-		locales.RenameMessage(),
-		ui.AlertButton{Label: locales.PasswordCancel()},
-		ui.AlertButton{Label: locales.RenameConfirm(), OnClick: func() {
+		func() string {
+			_ = s.config.renameOpen.Get()
+			oldName := s.config.renameOld
+			refs := 0
+			for _, c := range s.src.Collections() {
+				if c.Define == oldName {
+					refs++
+				}
+			}
+			if refs > 0 {
+				return locales.RenameMessage() + "（当前检测到约 " + itoa(refs) + " 处相关集合引用）"
+			}
+			return locales.RenameMessage()
+		},
+		locales.PasswordCancel(),
+		locales.RenameConfirm(),
+		false,
+		func() {
 			a := s.act()
 			if a == nil {
 				return
 			}
-			if err := a.ReplaceSnippetRenaming(s.config.snippetColl, s.snippetDraft()); err != nil {
-				s.config.snippetErr.Set(err.Error())
-				return
-			}
+			draft := s.snippetDraft()
+			coll := s.config.snippetColl
 			s.config.snippetErr.Set("")
 			s.config.snippetOpen.Set(false)
-		}},
+			s.recordUndoableAsync("已重命名 "+s.config.renameOld, func() {
+				s.config.snippetOpen.Set(true)
+			}, func() error {
+				return a.ReplaceSnippetRenaming(coll, draft)
+			})
+		},
 	)
-}
-
-// gitInitDialog 在非 git 仓库打开后提示一次：编辑历史依赖 git 快照链，
-// 初始化是用户点头的动作，程序不擅自执行。「暂不」本会话内不再问。
-// 出现条件由 Effect 驱动：数据源版本变化时重判，用户答过（无论哪种）
-// 或仓库已是 git 就不再开。
-func (s *Shell) gitInitDialog() {
-	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
-		// Watch 的 apply 不在跟踪域，写信号合法。
-		gb, ok := s.src.(GitBacked)
-		want := ok && !gb.RepoIsGit() && !s.gitInitDismissed.Peek()
-		if s.gitInitOpen.Peek() != want {
-			s.gitInitOpen.Set(want)
-		}
-	})
-	ui.AlertDialog(s.gitInitOpen,
-		locales.GitInitTitle(),
-		locales.GitInitMessage(),
-		ui.AlertButton{Label: locales.GitInitLater(), OnClick: func() {
-			s.gitInitDismissed.Set(true)
-		}},
-		ui.AlertButton{Label: locales.GitInitConfirm(), OnClick: func() {
-			if a := s.act(); a != nil {
-				if err := a.InitGit(); err != nil {
-					s.eventErr.Set(err.Error())
-				}
-			}
-			s.gitInitDismissed.Set(true)
-		}})
 }

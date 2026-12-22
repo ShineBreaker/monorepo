@@ -159,6 +159,46 @@ func searchServices(idx []*Index, query string, limit int) []Service {
 	return out
 }
 
+func (index *Index) ensureLookup() *indexLookup {
+	lk := index.lookup
+	if lk == nil {
+		return nil
+	}
+	lk.once.Do(func() {
+		lk.pkgCount = len(index.Packages)
+		lk.pkgByName = make(map[string]int, len(index.Packages))
+		for i := range index.Packages {
+			name := index.Packages[i].Name
+			if _, exists := lk.pkgByName[name]; !exists {
+				lk.pkgByName[name] = i
+			}
+		}
+		lk.svcCount = len(index.Services)
+		lk.svcSchema = make(map[string]int, len(index.Services)*2)
+		lk.svcExt = make(map[string]int, len(index.Services)*2)
+		add := func(m map[string]int, key string, i int) {
+			if key == "" {
+				return
+			}
+			k := strings.ToLower(key)
+			if _, exists := m[k]; !exists {
+				m[k] = i
+			}
+		}
+		for i := range index.Services {
+			svc := &index.Services[i]
+			target := lk.svcExt
+			if svc.ConfigType != "" {
+				target = lk.svcSchema
+				add(target, svc.ConfigType, i)
+			}
+			add(target, svc.Name, i)
+			add(target, svc.Name+"-service-type", i)
+		}
+	})
+	return lk
+}
+
 func lookupService(idx []*Index, name string) (*Service, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -166,9 +206,35 @@ func lookupService(idx []*Index, name string) (*Service, bool) {
 	}
 	base := strings.TrimSuffix(name, "-service-type")
 	base = strings.TrimSuffix(base, "-configuration")
+	nameL := strings.ToLower(name)
+	baseL := strings.ToLower(base)
+	baseCfgL := baseL + "-configuration"
 	var extension *Service
 	for _, index := range idx {
 		if index == nil {
+			continue
+		}
+		if lk := index.ensureLookup(); lk != nil && lk.svcCount == len(index.Services) && lk.svcSchema != nil {
+			best := -1
+			for _, k := range []string{nameL, baseCfgL, baseL} {
+				if pos, ok := lk.svcSchema[k]; ok && (best < 0 || pos < best) {
+					best = pos
+				}
+			}
+			if best >= 0 {
+				return &index.Services[best], true
+			}
+			if extension == nil {
+				bestExt := -1
+				for _, k := range []string{nameL, baseL} {
+					if pos, ok := lk.svcExt[k]; ok && (bestExt < 0 || pos < bestExt) {
+						bestExt = pos
+					}
+				}
+				if bestExt >= 0 {
+					extension = &index.Services[bestExt]
+				}
+			}
 			continue
 		}
 		for i := range index.Services {

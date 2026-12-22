@@ -88,11 +88,14 @@ func (s *Shell) rollback(layer guixstate.Layer, to int) {
 // 出错上横幅。
 func (s *Shell) confirmRestore() {
 	if a := s.act(); a != nil {
+		hash := s.deploy.restoreHash
 		s.deploy.restoreErr = nil
-		if err := a.RestoreTo(s.deploy.restoreHash); err != nil {
-			s.deploy.restoreErr = err
-		}
-		s.deploy.touch()
+		s.runAsync(func() error { return a.RestoreTo(hash) }, func(err error) {
+			if err != nil {
+				s.deploy.restoreErr = err
+			}
+			s.deploy.touch()
+		})
 	}
 }
 
@@ -140,11 +143,10 @@ func (s *Shell) refreshIndexCache() {
 
 func (s *Shell) lockChannels() {
 	if a := s.act(); a != nil {
-		if err := s.recordUndoable("已锁定当前频道版本（channel.lock）", func() error {
+		s.toastInfo("正在锁定当前频道版本…", "")
+		s.recordUndoableAsync("已锁定当前频道版本（channel.lock）", nil, func() error {
 			return a.LockChannels()
-		}); err != nil {
-			s.eventErr.Set(err.Error())
-		}
+		})
 		return
 	}
 	s.startJob(locales.ActionLockChannels())
@@ -178,9 +180,9 @@ func (s *Shell) executeChannelRemoval(name string) {
 	if a == nil {
 		return
 	}
-	s.runOrReport(s.recordUndoable("已移除频道 "+name, func() error {
+	s.recordUndoableAsync("已移除频道 "+name, nil, func() error {
 		return a.RemoveChannel(name)
-	}))
+	})
 }
 func (s *Shell) gc() {
 	if a := s.act(); a != nil {
@@ -214,14 +216,15 @@ func (s *Shell) formatAll() {
 	if !ok {
 		return
 	}
-	skipped, err := fa.FormatFiles()
-	if err != nil {
-		s.eventErr.Set(err.Error())
-		return
-	}
-	if len(skipped) > 0 {
-		s.eventErr.Set(locales.FormatSkipped(strings.Join(skipped, ", ")))
-	}
+	var skipped []string
+	s.recordUndoableAsync("已格式化全部受管文件", nil, func() error {
+		var err error
+		skipped, err = fa.FormatFiles()
+		if err == nil && len(skipped) > 0 {
+			s.eventErr.Set(locales.FormatSkipped(strings.Join(skipped, ", ")))
+		}
+		return err
+	})
 }
 
 func (s *Shell) locateUpdate() {

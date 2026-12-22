@@ -29,6 +29,7 @@ func parseSource(src []byte) (*Source, error) {
 		return nil, err
 	}
 	root.Children = children
+	root.forms = filterForms(children)
 	return &Source{Data: src, Root: root, lines: lineOffsets(src)}, nil
 }
 
@@ -137,6 +138,7 @@ func (p *parser) parseList(prefix string, start, open int, close byte) (*Node, e
 				Open:     open,
 				Close:    closePos,
 				Prefix:   prefix,
+				forms:    filterForms(children),
 			}, nil
 		}
 		n, err := p.parseNode()
@@ -591,8 +593,15 @@ func formsOf(n *Node) []*Node {
 	if n == nil {
 		return nil
 	}
-	forms := make([]*Node, 0, len(n.Children))
-	for _, c := range n.Children {
+	if n.forms != nil {
+		return n.forms
+	}
+	return filterForms(n.Children)
+}
+
+func filterForms(children []*Node) []*Node {
+	forms := make([]*Node, 0, len(children))
+	for _, c := range children {
 		if c.Kind == Whitespace || c.Kind == Comment {
 			continue
 		}

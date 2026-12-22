@@ -308,10 +308,10 @@ func (s *Shell) definePeekDialog() {
 		if sym.Kind == config.SymbolLocal && sym.LocalScope != "" {
 			ui.Text("位于 " + sym.LocalScope + " 的局部绑定，保存时仅替换该绑定对字节区间。").Style(textStyleCaption())
 		} else {
-			ui.Text("Ctrl+S 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(textStyleCaption())
+			ui.Text(ui.ShortcutText(ui.Cmd, ui.KeyS) + " 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(textStyleCaption())
 		}
 		ui.Show(func() bool { return s.peek.err.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+			ui.Text(func() string { return s.peek.err.Get() }).Style(textStyleLabelDanger())
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
@@ -419,13 +419,13 @@ func (s *Shell) plainFileDialog() {
 			textButton(locales.ActionCancel()).OnClick(func() {
 				s.peek.plainOpen.Set(false)
 			})
-			filledButton("保存正文 (Ctrl+S)").OnClick(func() {
+			filledButton("保存正文 (" + ui.ShortcutText(ui.Cmd, ui.KeyS) + ")").OnClick(func() {
 				s.savePlainFile()
 			})
 		})
 		ui.Text("直接编辑纯文本正文，保存时自动转义为合法 Scheme 字符串并写入快照链。").Style(textStyleCaption())
 		ui.Show(func() bool { return s.peek.plainErr.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(textStyleLabelDanger())
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),

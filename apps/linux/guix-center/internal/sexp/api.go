@@ -41,6 +41,7 @@ type Node struct {
 	Open     int     // List: offset of the "("; Quote: offset of the prefix
 	Close    int     // List: offset of the ")"; Quote: same as Open
 	Prefix   string  // List: "", "#", "#vu8"; Quote: "'", "`", ",", ",@", "#~", "#$", "#$@", "$#"
+	forms    []*Node // non-trivia children populated at parse time (immutable)
 }
 
 // Source is a parsed file.

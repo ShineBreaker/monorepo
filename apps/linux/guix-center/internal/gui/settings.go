@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -18,10 +21,80 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
+// settingsDebouncer coalesces rapid text edits into a single disk write while
+// keeping headless unit tests (s.post == nil) strictly synchronous.
+type settingsDebouncer struct {
+	mu      sync.Mutex
+	timers  map[string]*time.Timer
+	pending map[string]func()
+	post    func(func())
+}
+
+func newSettingsDebouncer(post func(func())) *settingsDebouncer {
+	return &settingsDebouncer{
+		timers:  map[string]*time.Timer{},
+		pending: map[string]func(){},
+		post:    post,
+	}
+}
+
+func (d *settingsDebouncer) schedule(key string, fn func()) {
+	if d.post == nil {
+		fn()
+		return
+	}
+	d.mu.Lock()
+	if t, ok := d.timers[key]; ok {
+		t.Stop()
+	}
+	d.pending[key] = fn
+	post := d.post
+	d.timers[key] = time.AfterFunc(250*time.Millisecond, func() {
+		d.mu.Lock()
+		work := d.pending[key]
+		delete(d.pending, key)
+		delete(d.timers, key)
+		d.mu.Unlock()
+		if work != nil {
+			post(work)
+		}
+	})
+	d.mu.Unlock()
+}
+
+func (d *settingsDebouncer) flush(key string) {
+	d.mu.Lock()
+	if t, ok := d.timers[key]; ok {
+		t.Stop()
+		delete(d.timers, key)
+	}
+	work := d.pending[key]
+	delete(d.pending, key)
+	d.mu.Unlock()
+	if work != nil {
+		work()
+	}
+}
+
+func (d *settingsDebouncer) flushAll() {
+	d.mu.Lock()
+	works := make([]func(), 0, len(d.pending))
+	for k, t := range d.timers {
+		t.Stop()
+		delete(d.timers, k)
+	}
+	for k, fn := range d.pending {
+		works = append(works, fn)
+		delete(d.pending, k)
+	}
+	d.mu.Unlock()
+	for _, fn := range works {
+		fn()
+	}
+}
+
 // pageSettings: the repository path, elevation, landing, generations.
 func (s *Shell) pageSettings() {
-	// 控件值走信号：挂载时取数据源的当前设置，用户编辑经 OnChange 写回，
-	// 数据源于别处被改写时经 srcRev 版本信号同步回来。
 	st := s.src.Settings()
 	repoPath := ui.NewSignal(st.RepoPath)
 	systemFlags := ui.NewSignal(st.SystemFlags)
@@ -35,21 +108,37 @@ func (s *Shell) pageSettings() {
 	mode := ui.NewSignal(appearanceName(st.Appearance))
 	noAsk := ui.NewSignal(st.LandingWithoutAsk)
 	autoFmt := ui.NewSignal(st.AutoFormat)
-	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+	advOpen := ui.NewSignal(false)
+
+	deb := newSettingsDebouncer(s.post)
+	var repoEl, proxyEl, sysEl, buildEl, homeEl ui.Element
+
+	ui.Watch(func() int { return s.settingsRev.Get() }, func(_, _ int) {
 		cur := s.src.Settings()
-		repoPath.Set(cur.RepoPath)
-		systemFlags.Set(cur.SystemFlags)
-		buildFlags.Set(cur.BuildFlags)
-		homeFlags.Set(cur.HomeFlags)
+		if !repoEl.Focused() {
+			repoPath.Set(cur.RepoPath)
+		}
+		if !sysEl.Focused() {
+			systemFlags.Set(cur.SystemFlags)
+		}
+		if !buildEl.Focused() {
+			buildFlags.Set(cur.BuildFlags)
+		}
+		if !homeEl.Focused() {
+			homeFlags.Set(cur.HomeFlags)
+		}
+		if !proxyEl.Focused() {
+			proxy.Set(cur.Proxy)
+		}
 		keepGen.Set(float64(cur.KeepGenerations))
 		netRetry.Set(float64(cur.NetworkRetries))
-		proxy.Set(cur.Proxy)
 		elev.Set(locales.ElevationName(cur.Elevation))
 		lang.Set(languageName(cur.Language))
 		mode.Set(appearanceName(cur.Appearance))
 		noAsk.Set(cur.LandingWithoutAsk)
 		autoFmt.Set(cur.AutoFormat)
 	})
+
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding), style.Gap(sectionGap)).Children(func() {
 			pageHeader(locales.NavSettings(), "", func() {
@@ -68,26 +157,39 @@ func (s *Shell) pageSettings() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 						ti := valueInput(repoPath)
 						ti.Placeholder("包含 config.scm 的配置目录路径…")
-						ti.OnSubmit(func() { s.openRepo() })
+						repoEl = ti.Element
+						persistRepo := func() {
+							p := repoPath.Peek()
+							s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.RepoPath = p; return cur })
+						}
+						onSubmitSafe(ti, func() {
+							deb.flushAll()
+							persistRepo()
+							s.openRepo()
+						})
+						ti.OnFocusLeave(func() { deb.flush("repo") })
 						ti.Style(style.Grow(1), style.MinWidth(0)).OnChange(func() {
-							s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = repoPath.Peek(); return cur })
+							deb.schedule("repo", persistRepo)
 						})
 						tonalButton(locales.ActionBrowse()).OnClick(func() {
 							s.browseDirectory(func(path string) {
 								repoPath.Set(path)
-								s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
+								s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
 							})
 						})
 						filledButton(locales.ActionOpenRepo()).OnClick(func() {
+							deb.flushAll()
+							persistRepo()
 							s.openRepo()
 						})
 					})
 				})
 			})
 			prefGroup(locales.SectionElevation(), func() {
+				elevOpts := []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}
 				prefRow(false, locales.FieldElevation(), "", func() {
-					valueSelect(elev, []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}).OnChange(func() {
-						s.setElevation(elev.Peek())
+					segmentedSelect(elev, elevOpts, func(v string) {
+						s.setElevation(v)
 					})
 				})
 				prefRow(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
@@ -99,63 +201,111 @@ func (s *Shell) pageSettings() {
 					})
 				})
 			})
-			prefGroup(locales.SectionPipeline(), func() {
-				prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
-					numberStepper(keepGen, 0, 50, 1, func(v float64) {
-						s.setKeepGenerations(int(v))
+			// 高级部署选项默认折叠，避免设置页被长参数表单淹没。
+			ui.Column().Style(style.Width(style.Fill), style.Gap(gapTight)).Children(func() {
+				toggle := ui.ButtonBase().Label("高级部署选项").Style(
+					style.Width(style.Fill),
+					style.Padding(padRowY, cardPadding),
+					style.Radius(cardRadius),
+					style.Background(fillCard),
+					style.Hover(style.Background(stateHover)),
+					style.Pressed(style.Background(statePressed), style.Scale(0.99)),
+					ui.Animate(trButton),
+				).OnClick(func() {
+					advOpen.Set(!advOpen.Peek())
+				})
+				toggle.Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+						ui.Text("高级部署选项").Style(textStyleCardTitleText(), style.Grow(1))
+						ui.Icon(func() *ui.SVG {
+							if advOpen.Get() {
+								return iconChevron()
+							}
+							return iconChevronRight()
+						}).Style(iconSize(iconSM), style.TextColor(textSecondary))
 					})
 				})
-				prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
-					numberStepper(netRetry, 0, 20, 1, func(v float64) {
-						s.updateSettings(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(v); return cur })
-					})
-				})
-				prefRow(false, locales.FieldProxy(), locales.FieldProxyHint(), func() {
-					ti := valueInput(proxy)
-					ti.Placeholder("http://127.0.0.1:7890")
-					ti.Style(style.Width(style.Fill)).OnChange(func() {
-						s.updateSettings(func(cur app.Settings) app.Settings { cur.Proxy = proxy.Peek(); return cur })
-					})
-				})
-				prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {
-					ti := valueInput(systemFlags)
-					ti.Placeholder(app.DefaultSystemFlags)
-					ti.Style(style.Width(style.Fill)).OnChange(func() {
-						s.setSystemFlags(systemFlags.Peek())
-					})
-				})
-				prefRow(false, locales.FieldBuildFlags(), locales.FieldBuildFlagsHint(), func() {
-					ti := valueInput(buildFlags)
-					ti.Placeholder(app.DefaultBuildFlags)
-					ti.Style(style.Width(style.Fill)).OnChange(func() {
-						s.setBuildFlags(buildFlags.Peek())
-					})
-				})
-				prefRow(false, locales.FieldHomeFlags(), locales.FieldHomeFlagsHint(), func() {
-					ti := valueInput(homeFlags)
-					ti.Placeholder(app.DefaultHomeFlags)
-					ti.Style(style.Width(style.Fill)).OnChange(func() {
-						s.setHomeFlags(homeFlags.Peek())
-					})
-				})
-				prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-						ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(textStyleLabelMuted())
-						ui.Switch(autoFmt, "").OnChange(func() {
-							s.updateSettings(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
+				ui.Show(advOpen.Get, func() {
+					prefGroup(locales.SectionPipeline(), func() {
+						prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
+							numberStepper(keepGen, 0, 50, 1, func(v float64) {
+								s.setKeepGenerations(int(v))
+							})
+						})
+						prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
+							numberStepper(netRetry, 0, 20, 1, func(v float64) {
+								s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(v); return cur })
+							})
+						})
+						prefRow(false, locales.FieldProxy(), locales.FieldProxyHint(), func() {
+							ti := valueInput(proxy)
+							ti.Placeholder("http://127.0.0.1:7890")
+							proxyEl = ti.Element
+							persist := func() {
+								v := proxy.Peek()
+								s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.Proxy = v; return cur })
+							}
+							onSubmitSafe(ti, func() { deb.flush("proxy"); persist() })
+							ti.OnFocusLeave(func() { deb.flush("proxy") })
+							ti.Style(style.Width(style.Fill)).OnChange(func() {
+								deb.schedule("proxy", persist)
+							})
+						})
+						prefRow(false, locales.FieldSystemFlags(), locales.FieldSystemFlagsHint(), func() {
+							ti := valueInput(systemFlags)
+							ti.Placeholder(app.DefaultSystemFlags)
+							sysEl = ti.Element
+							persist := func() { s.setSystemFlags(systemFlags.Peek()) }
+							onSubmitSafe(ti, func() { deb.flush("sys"); persist() })
+							ti.OnFocusLeave(func() { deb.flush("sys") })
+							ti.Style(style.Width(style.Fill)).OnChange(func() {
+								deb.schedule("sys", persist)
+							})
+						})
+						prefRow(false, locales.FieldBuildFlags(), locales.FieldBuildFlagsHint(), func() {
+							ti := valueInput(buildFlags)
+							ti.Placeholder(app.DefaultBuildFlags)
+							buildEl = ti.Element
+							persist := func() { s.setBuildFlags(buildFlags.Peek()) }
+							onSubmitSafe(ti, func() { deb.flush("build"); persist() })
+							ti.OnFocusLeave(func() { deb.flush("build") })
+							ti.Style(style.Width(style.Fill)).OnChange(func() {
+								deb.schedule("build", persist)
+							})
+						})
+						prefRow(false, locales.FieldHomeFlags(), locales.FieldHomeFlagsHint(), func() {
+							ti := valueInput(homeFlags)
+							ti.Placeholder(app.DefaultHomeFlags)
+							homeEl = ti.Element
+							persist := func() { s.setHomeFlags(homeFlags.Peek()) }
+							onSubmitSafe(ti, func() { deb.flush("home"); persist() })
+							ti.OnFocusLeave(func() { deb.flush("home") })
+							ti.Style(style.Width(style.Fill)).OnChange(func() {
+								deb.schedule("home", persist)
+							})
+						})
+						prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+								ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(textStyleLabelMuted())
+								ui.Switch(autoFmt, "").OnChange(func() {
+									s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.AutoFormat = autoFmt.Peek(); return cur })
+								})
+							})
 						})
 					})
 				})
 			})
 			prefGroup(locales.SectionAppearance(), func() {
+				modeOpts := []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}
 				prefRow(false, locales.FieldAppearance(), "", func() {
-					valueSelect(mode, []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}).OnChange(func() {
-						s.setAppearance(mode.Peek())
+					segmentedSelect(mode, modeOpts, func(v string) {
+						s.setAppearance(v)
 					})
 				})
+				langOpts := []string{"跟随系统", "简体中文", "English"}
 				prefRow(true, locales.FieldLanguage(), "", func() {
-					valueSelect(lang, []string{"简体中文", "English"}).OnChange(func() {
-						s.setLanguage(lang.Peek())
+					segmentedSelect(lang, langOpts, func(v string) {
+						s.setLanguage(v)
 					})
 				})
 			})
@@ -166,7 +316,7 @@ func (s *Shell) pageSettings() {
 				})
 				if version != "" {
 					prefRow(false, locales.ColVersion(), "", func() {
-						ui.Text(version).Style(textStyleBody(), style.TextColor(textSecondary))
+						ui.Text(version).Style(textStyleBody(), style.TextColor(textSecondary), tabularNums())
 					})
 				}
 				prefRow(true, locales.ColLicense(), "", func() {
@@ -178,9 +328,27 @@ func (s *Shell) pageSettings() {
 	})
 }
 
+func inferSystemLanguage() string {
+	for _, env := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		v := strings.ToLower(os.Getenv(env))
+		if v == "" {
+			continue
+		}
+		if strings.HasPrefix(v, "zh") {
+			return "zh-CN"
+		}
+		if strings.HasPrefix(v, "en") {
+			return "en"
+		}
+	}
+	return "zh-CN"
+}
+
 // languageName is the display name of a stored language code.
 func languageName(code string) string {
 	switch code {
+	case "", "system":
+		return "跟随系统"
 	case "zh-CN":
 		return "简体中文"
 	case "en":
@@ -199,8 +367,7 @@ func appearanceName(key string) string {
 }
 
 // setPageErr records a page-level error and bumps the source revision, so
-// the pages showing s.lastErr rebuild: lastErr 是普通字段，版本信号是它
-// 唯一的通知通道。
+// the pages showing s.lastErr rebuild.
 func (s *Shell) setPageErr(err error) {
 	s.lastErr = err
 	s.srcRev.Update(func(n int) int { return n + 1 })
@@ -209,6 +376,11 @@ func (s *Shell) setPageErr(err error) {
 // SettingsWriter 是数据源可选的接口：把设置写回应用。
 type SettingsWriter interface {
 	UpdateSettings(mutate func(st app.Settings) app.Settings) error
+}
+
+// SettingsAsyncWriter is implemented by AppSource for non-blocking persistence.
+type SettingsAsyncWriter interface {
+	UpdateSettingsAsync(mutate func(st app.Settings) app.Settings, onErr func(error))
 }
 
 func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) bool {
@@ -222,9 +394,39 @@ func (s *Shell) updateSettings(mutate func(st app.Settings) app.Settings) bool {
 	return false
 }
 
+func (s *Shell) updateSettingsAsync(mutate func(st app.Settings) app.Settings) {
+	// Keep headless tests and test doubles overriding UpdateSettings synchronous.
+	if s.post == nil {
+		s.updateSettings(mutate)
+		return
+	}
+	if aw, ok := s.src.(SettingsAsyncWriter); ok {
+		post := s.post
+		aw.UpdateSettingsAsync(mutate, func(err error) {
+			if err != nil {
+				post(func() { s.setPageErr(err) })
+			}
+		})
+		return
+	}
+	s.runAsync(func() error {
+		if w, ok := s.src.(SettingsWriter); ok {
+			return w.UpdateSettings(mutate)
+		}
+		return nil
+	}, func(err error) {
+		if err != nil {
+			s.setPageErr(err)
+		}
+	})
+}
+
 // browseDirectory publishes the dialog result on its originating window.
 func (s *Shell) browseDirectory(selected func(string)) {
-	win := mygo.FocusedWindow()
+	win := s.win
+	if win == nil {
+		win = mygo.FocusedWindow()
+	}
 	if win == nil {
 		return
 	}
@@ -243,21 +445,30 @@ func (s *Shell) browseDirectory(selected func(string)) {
 	}()
 }
 
-// openRepo 把设置页的路径写回设置并重新打开仓库；界面状态经
-// 数据源的事件流刷新。
+// openRepo opens the configured repository off the UI thread when post is wired
+// and resets configState in place (preserving mounted dialog signal instances).
 func (s *Shell) openRepo() {
 	path := s.src.Settings().RepoPath
 	if path == "" {
 		return
 	}
-	if a := s.act(); a != nil {
-		old := s.src.Overview().RepoPath
-		if err := a.OpenRepo(path); err != nil {
-			s.setPageErr(err)
-		} else if old != s.src.Overview().RepoPath {
-			s.config = defaultConfigState()
-		}
+	a := s.act()
+	if a == nil {
+		return
 	}
+	old := s.src.Overview().RepoPath
+	s.runAsync(func() error {
+		return a.OpenRepo(path)
+	}, func(err error) {
+		if err != nil {
+			s.setPageErr(err)
+			return
+		}
+		s.setPageErr(nil)
+		if old != s.src.Overview().RepoPath {
+			s.config.reset()
+		}
+	})
 }
 
 func (s *Shell) setElevation(name string) {
@@ -267,27 +478,27 @@ func (s *Shell) setElevation(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Elevation = key; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.Elevation = key; return st })
 }
 
 func (s *Shell) setLandingWithoutAsk(b bool) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.LandingWithoutAsk = b; return st })
 }
 
 func (s *Shell) setKeepGenerations(n int) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.KeepGenerations = n; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.KeepGenerations = n; return st })
 }
 
 func (s *Shell) setSystemFlags(flags string) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.SystemFlags = flags; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.SystemFlags = flags; return st })
 }
 
 func (s *Shell) setBuildFlags(flags string) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.BuildFlags = flags; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.BuildFlags = flags; return st })
 }
 
 func (s *Shell) setHomeFlags(flags string) {
-	s.updateSettings(func(st app.Settings) app.Settings { st.HomeFlags = flags; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.HomeFlags = flags; return st })
 }
 
 func (s *Shell) setAppearance(name string) {
@@ -297,28 +508,36 @@ func (s *Shell) setAppearance(name string) {
 			key = k
 		}
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Appearance = key; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.Appearance = key; return st })
 	if s.themes != nil {
 		s.themes.SetMode(key)
 	}
 }
 
 func (s *Shell) setLanguage(name string) {
-	lang := "zh-CN"
-	if name == "English" {
+	lang := ""
+	switch name {
+	case "简体中文":
+		lang = "zh-CN"
+	case "English":
 		lang = "en"
+	default:
+		lang = ""
+		_ = inferSystemLanguage()
 	}
-	s.updateSettings(func(st app.Settings) app.Settings { st.Language = lang; return st })
+	s.updateSettingsAsync(func(st app.Settings) app.Settings { st.Language = lang; return st })
+	if s.post != nil {
+		mygo.App.SetLocale(lang)
+	}
+	bumpSig(s.srcRev)
 }
 
 // pageFirstRun is the onboarding page shown while no repository is open:
 // create one at the default or a chosen path, or open an existing one.
 func (s *Shell) pageFirstRun() {
-	// 已有仓库的路径来自设置；数据源写入后经 srcRev 同步显示。
 	repoPath := ui.NewSignal(s.src.Settings().RepoPath)
-	// 新仓库目录是页面草稿：选目录后立刻显示，createRepo 仍从 config 读。
 	target := ui.NewSignal(s.config.newRepoPath)
-	ui.Watch(func() int { return s.srcRev.Get() }, func(_, _ int) {
+	ui.Watch(func() int { return s.settingsRev.Get() }, func(_, _ int) {
 		repoPath.Set(s.src.Settings().RepoPath)
 	})
 	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
@@ -342,7 +561,7 @@ func (s *Shell) pageFirstRun() {
 							tonalButton(locales.ActionBrowse()).OnClick(func() {
 								s.browseDirectory(func(path string) {
 									repoPath.Set(path)
-									s.updateSettings(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
+									s.updateSettingsAsync(func(st app.Settings) app.Settings { st.RepoPath = path; return st })
 								})
 							})
 							filledButton(locales.ActionOpenThis()).Disabled(func() bool { return repoPath.Get() == "" }).OnClick(func() {
@@ -368,7 +587,7 @@ func (s *Shell) pageFirstRun() {
 									target.Set(path)
 								})
 							})
-							filledButton(locales.ActionCreateAndOpen()).OnClick(func() {
+							tonalButton(locales.ActionCreateAndOpen()).OnClick(func() {
 								s.createRepo()
 							})
 						})
@@ -438,16 +657,24 @@ func (s *Shell) createRepo() {
 	if path == "" {
 		path = defaultNewRepoPath()
 	}
-	if a := s.act(); a != nil {
-		if cr, ok := a.(interface{ CreateRepo(string) error }); ok {
-			if err := cr.CreateRepo(path); err != nil {
-				s.setPageErr(err)
-				return
-			}
-			s.updateSettings(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
-			s.setPageErr(nil)
+	a := s.act()
+	if a == nil {
+		s.setPageErr(fmt.Errorf("数据源不支持创建仓库"))
+		return
+	}
+	cr, ok := a.(interface{ CreateRepo(string) error })
+	if !ok {
+		s.setPageErr(fmt.Errorf("数据源不支持创建仓库"))
+		return
+	}
+	s.runAsync(func() error {
+		return cr.CreateRepo(path)
+	}, func(err error) {
+		if err != nil {
+			s.setPageErr(err)
 			return
 		}
-	}
-	s.setPageErr(fmt.Errorf("数据源不支持创建仓库"))
+		s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.RepoPath = path; return cur })
+		s.setPageErr(nil)
+	})
 }

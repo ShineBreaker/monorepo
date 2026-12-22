@@ -176,7 +176,7 @@ func (s *Shell) treeRowContent(r treeListRow) {
 			})
 			s.treeRowStatusIcon(r.ID)
 			ui.Text(r.Name).Style(
-				style.FontSize(fontLabel),
+				textStyleLabel(),
 				style.Font("monospace"),
 				style.Grow(1),
 				style.MinWidth(0),
@@ -200,7 +200,8 @@ func (s *Shell) treeRowContent(r treeListRow) {
 					}
 					return treeRowDetail(n)
 				}).Style(
-					style.FontSize(fontCaption),
+					textStyleCaption(),
+					tabularNums(),
 					style.TextColor(func() style.Color {
 						n, ok := s.treeNode(r.ID)
 						if !ok {

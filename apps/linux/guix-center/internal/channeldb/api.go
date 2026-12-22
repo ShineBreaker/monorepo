@@ -13,6 +13,7 @@ package channeldb
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -158,6 +159,17 @@ type Index struct {
 	Services []Service   `json:"services"`
 	Skipped  int         `json:"skipped"` // damaged files, shape-mismatched records and packages with fields that could not be read as literals
 	Files    []FileStamp `json:"files,omitempty"`
+
+	lookup *indexLookup
+}
+
+type indexLookup struct {
+	once      sync.Once
+	pkgByName map[string]int
+	svcSchema map[string]int // lowercased key -> index of first Service with ConfigType != ""
+	svcExt    map[string]int // lowercased key -> index of first extension Service
+	pkgCount  int
+	svcCount  int
 }
 
 // Build indexes checkout, reading the cache file of its commit directly
@@ -219,6 +231,12 @@ func SearchServices(idx []*Index, query string, limit int) []Service {
 func LookupPackage(idx []*Index, name string) (*Package, bool) {
 	for _, index := range idx {
 		if index == nil {
+			continue
+		}
+		if lk := index.ensureLookup(); lk != nil && lk.pkgCount == len(index.Packages) && lk.pkgByName != nil {
+			if pos, ok := lk.pkgByName[name]; ok {
+				return &index.Packages[pos], true
+			}
 			continue
 		}
 		for i := range index.Packages {

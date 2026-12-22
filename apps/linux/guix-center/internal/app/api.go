@@ -13,6 +13,7 @@
 package app
 
 import (
+	"context"
 	"io"
 	"sync"
 	"time"
@@ -30,28 +31,30 @@ import (
 
 // Event tells the interface that something changed.
 type Event struct {
-	Kind EventKind
-	Err  error
-	ID   string              // 作业事件：哪个作业
-	Tree *buildtree.Snapshot // JobTree：不可变构建树快照
+	Kind     EventKind
+	Err      error
+	ID       string              // 作业事件：哪个作业
+	Tree     *buildtree.Snapshot // JobTree：不可变构建树快照
+	UndoHash string              // ModelLoaded：本次写入前的快照哈希
 }
 
 // EventKind names what changed.
 type EventKind uint8
 
 const (
-	ModelLoaded    EventKind = iota // repository loaded or reread
-	SnapshotReady                   // live state collected
-	PendingReady                    // pending diff computed
-	JobLines                        // a job produced output
-	JobTree                         // a build job published a new tree snapshot
-	JobDone                         // a job ended
-	ExternalChange                  // a watched file changed on disk
-	Conflict                        // the working tree changed since the model was read
-	GitStatusEvent                  // the repository's git status refreshed
-	PasswordNeeded                  // the privilege fallback wants a password
-	PluginsReady                    // plugin discovery or a plugin scan finished
-	FilesReady                      // file browser listing refreshed
+	ModelLoaded     EventKind = iota // repository loaded or reread
+	SnapshotReady                    // live state collected
+	PendingReady                     // pending diff computed
+	JobLines                         // a job produced output
+	JobTree                          // a build job published a new tree snapshot
+	JobDone                          // a job ended
+	ExternalChange                   // a watched file changed on disk
+	Conflict                         // the working tree changed since the model was read
+	GitStatusEvent                   // the repository's git status refreshed
+	PasswordNeeded                   // the privilege fallback wants a password
+	PluginsReady                     // plugin discovery or a plugin scan finished
+	FilesReady                       // file browser listing refreshed
+	SettingsUpdated                  // application settings updated
 )
 
 // GitState is the displayed Git status and the repository that owns its paths.
@@ -64,15 +67,37 @@ type GitState struct {
 // App is the application state. Its methods that only read state are
 // safe to call from the view; the others start goroutines and report
 // through Notify, which the window turns into Window.Update.
+type ItemTarget struct {
+	CollectionID string
+	Index        int
+}
+
+type PendingSem struct {
+	System []config.SemEntry
+	Home   []config.SemEntry
+}
+
 type App struct {
 	repoMu           sync.Mutex // serializes repository selection, editing and snapshot history
+	snapshotCacheMu  sync.Mutex // guards snapshotCache across reads and writes
+	snapshotCache    deploy.SnapshotCache
+	settingsWriteMu  sync.Mutex // serializes settings.json writes outside mu
+	settingsSeq      uint64
 	mu               sync.Mutex
 	repo             *config.Repo
 	model            *config.Model
+	isGit            bool
+	lastUndoHash     string
 	snapshot         *guixstate.Snapshot
 	pending          deploy.Pending
+	pendingSem       PendingSem
 	pendingRevision  uint64
 	snapshotRevision uint64
+	deployMarkEpoch  uint64
+	pendingCancel    context.CancelFunc
+	snapshotCancel   context.CancelFunc
+	gitCancel        context.CancelFunc
+	filesCancel      context.CancelFunc
 	pendingMu        sync.Mutex
 	jobs             []*Job
 	cancels          map[string]func()
@@ -88,7 +113,7 @@ type App struct {
 	jobAdapters      map[string][]sessionCloser // 作业的特权适配器，收尾统一关会话
 	pluginRevision   uint64
 	settings         Settings
-	baselineCache    baselineCache
+	baselineCaches   map[string]baselineCache
 	priv             *priv.Client
 	runner           *exec.Runner
 	catalog          *catalog.Client
@@ -125,6 +150,7 @@ type Job struct {
 	StartedAt time.Time
 	Title     string
 	Lines     []string // the last 400 lines
+	LinesSeq  uint64   // monotonic counter bumped on every append or in-place overwrite
 	State     string   // "running", "done", "failed", "cancelled"
 	Code      int      // as Result.Code gives it; 0 until the job ended well
 	// LogPath is the job's whole log: every line the panel showed, of the

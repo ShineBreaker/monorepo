@@ -37,7 +37,9 @@ func main() {
 		if gui.DebugActive() {
 			title = "Guix Center [dev]"
 		}
-		mode := core.Settings().Appearance
+		st := core.Settings()
+		mygo.App.SetLocale(st.Language)
+		mode := st.Appearance
 		if mode == "" {
 			mode = "system"
 		}
@@ -58,6 +60,8 @@ func main() {
 				})
 			}),
 		})
+		shell.SetWindow(win)
+		shell.SetPost(func(fn func()) { win.Update(fn) })
 		// 主题的初始发布与后续变化都在窗口线程推进信号；reload 本身可能
 		// 在 Watch 的 goroutine 里跑，不能在那里写信号。
 		themes.SyncSignals()

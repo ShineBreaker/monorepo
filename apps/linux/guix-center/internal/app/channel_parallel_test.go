@@ -156,11 +156,13 @@ func TestResolveChannelsParallelRejectsUndeclared(t *testing.T) {
 func TestPullChannelsMultipleUsesParallelCommits(t *testing.T) {
 	a, root, capture := parallelChannelsFixture(t)
 	done := make(chan Event, 8)
+	a.mu.Lock()
 	a.Notify = func(e Event) {
 		if e.Kind == JobDone {
 			done <- e
 		}
 	}
+	a.mu.Unlock()
 	if _, err := a.PullChannels("guix", "nonguix"); err != nil {
 		t.Fatal(err)
 	}
@@ -191,11 +193,13 @@ func TestPullChannelsPropagatesProxySetting(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan Event, 8)
+	a.mu.Lock()
 	a.Notify = func(e Event) {
 		if e.Kind == JobDone {
 			done <- e
 		}
 	}
+	a.mu.Unlock()
 	if _, err := a.PullChannels("guix", "nonguix"); err != nil {
 		t.Fatal(err)
 	}
@@ -231,11 +235,13 @@ func TestPullChannelsPropagatesProxySetting(t *testing.T) {
 func TestPullChannelsFullResolvesInParallel(t *testing.T) {
 	a, _, capture := parallelChannelsFixture(t)
 	done := make(chan Event, 8)
+	a.mu.Lock()
 	a.Notify = func(e Event) {
 		if e.Kind == JobDone {
 			done <- e
 		}
 	}
+	a.mu.Unlock()
 	if _, err := a.PullChannels(); err != nil {
 		t.Fatal(err)
 	}

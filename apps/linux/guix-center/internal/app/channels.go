@@ -152,6 +152,8 @@ func (a *App) lockChannelsInline(ctx context.Context, out io.Writer, repo *confi
 	if _, err := guixstate.ParseChannelLock(describeOut); err != nil {
 		return fmt.Errorf("guix describe 的频道锁无效: %w", err)
 	}
+	a.repoMu.Lock()
+	defer a.repoMu.Unlock()
 	m := a.Model()
 	if m == nil {
 		return errs.ErrNotFound

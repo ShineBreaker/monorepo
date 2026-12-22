@@ -90,10 +90,13 @@ const (
 	fontSection     = 18 // 页内大区段标题（sectionTitle）
 	fontDialogTitle = 16 // 模态对话框标题、空状态标题、包详情标题
 	fontCardTitle   = 15 // 卡片/集合标题、文件差异头、设置子标题、主行动强调按钮
-	fontBody        = 13 // 正文、导航项、偏好行标签、输入框、下拉选项、Toast 主文
-	fontLabel       = 12 // 按钮文字、状态胶囊、字段副标题、元信息、行内错误、行内等宽路径
-	fontCaption     = 11 // 时间戳、快捷键键帽、侧栏分组标题、微标签（禁止更小）
+	fontBody        = 14 // 正文、导航项、偏好行标签、输入框、下拉选项、Toast 主文
+	fontLabel       = 13 // 按钮文字、状态胶囊、字段副标题、元信息、行内错误、行内等宽路径
+	fontCaption     = 12 // 时间戳、快捷键键帽、侧栏分组标题、微标签（全局准则下限 12px）
 	fontCode        = 15 // 多行等宽代码编辑器与预览（textview.go）
+
+	borderNone = 0
+	borderThin = 1
 
 	lhDisplay = 1.2
 	lhHeading = 1.25
@@ -116,8 +119,16 @@ func textStylePageTitle() style.Attr {
 	return style.Of(style.FontSize(fontPageTitle), style.FontWeight(style.Semibold), style.LineHeight(lhHeading))
 }
 
+func tabularNums() style.Attr {
+	return style.FontFeatures("tnum")
+}
+
 func textStyleMetric() style.Attr {
-	return style.Of(style.FontSize(fontMetric), style.FontWeight(style.Bold), style.LineHeight(lhHeading))
+	return style.Of(style.FontSize(fontMetric), style.FontWeight(style.Bold), style.LineHeight(lhHeading), tabularNums())
+}
+
+func textStyleNumeric() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.LineHeight(lhLabel), style.TextColor(textSecondary), tabularNums())
 }
 
 func textStyleSection() style.Attr {
@@ -140,12 +151,28 @@ func textStyleBodyMedium() style.Attr {
 	return style.Of(style.FontSize(fontBody), style.FontWeight(style.Medium), style.LineHeight(lhBody))
 }
 
+func textStyleBodySemibold() style.Attr {
+	return style.Of(style.FontSize(fontBody), style.FontWeight(style.Semibold), style.LineHeight(lhBody))
+}
+
 func textStyleLabel() style.Attr {
 	return style.Of(style.FontSize(fontLabel), style.FontWeight(style.Medium), style.LineHeight(lhLabel))
 }
 
+func textStyleLabelStrong() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.FontWeight(style.Semibold), style.LineHeight(lhLabel))
+}
+
 func textStyleLabelMuted() style.Attr {
 	return style.Of(style.FontSize(fontLabel), style.LineHeight(lhLabel), style.TextColor(textSecondary))
+}
+
+func textStyleLabelAccent() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.FontWeight(style.Medium), style.LineHeight(lhLabel), style.TextColor(textAccent))
+}
+
+func textStyleLabelDanger() style.Attr {
+	return style.Of(style.FontSize(fontLabel), style.LineHeight(lhLabel), style.TextColor(textDanger))
 }
 
 func textStyleCaption() style.Attr {
@@ -154,6 +181,14 @@ func textStyleCaption() style.Attr {
 
 func textStyleCaptionStrong() style.Attr {
 	return style.Of(style.FontSize(fontCaption), style.FontWeight(style.Semibold), style.LineHeight(lhCaption), style.TextColor(textSecondary))
+}
+
+func textStyleCardTitleText() style.Attr {
+	return style.Of(style.FontSize(fontCardTitle), style.FontWeight(style.Semibold), style.LineHeight(lhTitle))
+}
+
+func textStyleCode() style.Attr {
+	return style.Of(style.FontSize(fontCode), style.LineHeight(lhBody))
 }
 
 func iconSize(sz float32) style.Attr {
@@ -332,7 +367,7 @@ func elevPopover() style.Attr {
 	return style.Of(
 		style.ZIndex(zLayerPopover),
 		style.Background(fillOverlay),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(borderHairline),
 		style.Shadow(shadowPopoverDynamic),
 	)
@@ -343,7 +378,7 @@ func elevSheet() style.Attr {
 	return style.Of(
 		style.ZIndex(zLayerSheet),
 		style.Background(fillOverlay),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(borderHairline),
 		style.Shadow(shadowSheet),
 	)
@@ -362,7 +397,7 @@ func elevDialog() style.Attr {
 func elevToast(bg, border func() style.Color) style.Attr {
 	return style.Of(
 		style.Background(bg),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(border),
 		style.Shadow(shadowToast),
 	)

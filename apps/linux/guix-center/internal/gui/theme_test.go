@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestBaselinePaletteAndMapping(t *testing.T) {
 	if th.Background != light.Surface || th.Surface != light.SurfaceContainer {
 		t.Errorf("ui theme surface mapping = %+v", th)
 	}
-	if th.Border != light.OutlineVariant || th.Text != light.OnSurface || th.TextMuted != light.OnSurfaceVariant {
+	if th.Border != light.Outline || th.Text != light.OnSurface || th.TextMuted != light.OnSurfaceVariant {
 		t.Errorf("ui theme text/border mapping = %+v", th)
 	}
 	if th.Accent != light.Primary || th.AccentText != light.OnPrimary {
@@ -151,5 +152,79 @@ func TestLoadThemeReadableContainerPairs(t *testing.T) {
 		if got := contrastRatio(pair[0], pair[1]); got < 4.5 {
 			t.Errorf("%s contrast = %.2f, want >= 4.5", name, got)
 		}
+	}
+}
+
+func TestPaletteWCAGContrast(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		p := BaselinePalette(dark)
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		textPairs := map[string][2]s.Color{
+			"primary":            {p.Primary, p.OnPrimary},
+			"primaryContainer":   {p.PrimaryContainer, p.OnPrimaryContainer},
+			"secondary":          {p.Secondary, p.OnSecondary},
+			"secondaryContainer": {p.SecondaryContainer, p.OnSecondaryContainer},
+			"success":            {p.Success, p.OnSuccess},
+			"successContainer":   {p.SuccessContainer, p.OnSuccessContainer},
+			"warning":            {p.Warning, p.OnWarning},
+			"warningContainer":   {p.WarningContainer, p.OnWarningContainer},
+			"error":              {p.Error, p.OnError},
+			"errorContainer":     {p.ErrorContainer, p.OnErrorContainer},
+			"surface":            {p.Surface, p.OnSurface},
+			"surfaceVariant":     {p.Surface, p.OnSurfaceVariant},
+		}
+		for name, pair := range textPairs {
+			if got := contrastRatio(pair[0], pair[1]); got < 4.5 {
+				t.Errorf("%s %s contrast = %.2f, want >= 4.5", mode, name, got)
+			}
+		}
+		if got := contrastRatio(p.Surface, p.Outline); got < 3.0 {
+			t.Errorf("%s outline contrast = %.2f, want >= 3.0", mode, got)
+		}
+	}
+}
+
+func TestThemeManagerConcurrentNoDeadlock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "theme.json")
+	if err := os.WriteFile(path, []byte(`{"light":{"primary":"#335588"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := NewThemeManager(path, func() bool { return false }, "system")
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		m.Watch(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 100; i++ {
+			m.SetDark(i%2 == 0)
+			_ = m.Current()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			m.SetMode("light")
+			m.SetMode("dark")
+			m.SetMode("system")
+		}
+	}()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ThemeManager deadlocked under concurrent Watch/SetDark/SetMode")
 	}
 }

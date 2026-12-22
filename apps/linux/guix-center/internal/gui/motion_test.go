@@ -453,3 +453,23 @@ func TestDiffSeparatorRenderAndExpand(t *testing.T) {
 		}
 	}
 }
+
+func TestMotionWithin250msCeiling(t *testing.T) {
+	const ceiling = 250 * time.Millisecond
+	checks := map[string]time.Duration{
+		"motionFastEffects":    motionFastEffects.Spring.Duration,
+		"motionDefaultEffects": motionDefaultEffects.Spring.Duration,
+		"motionFastSpatial":    motionFastSpatial.Spring.Duration,
+		"motionDefaultSpatial": motionDefaultSpatial.Spring.Duration,
+		"motionPage":           motionPage.Spring.Duration,
+		"trButton":             trButton.Animation.Spring.Duration,
+		"trExpand":             trExpand.Animation.Spring.Duration,
+		"trExpand.Exit":        trExpand.ExitDuration,
+		"trDialog.Exit":        trDialog.ExitDuration,
+	}
+	for name, d := range checks {
+		if d > ceiling {
+			t.Errorf("%s duration = %v, exceeds ceiling %v", name, d, ceiling)
+		}
+	}
+}

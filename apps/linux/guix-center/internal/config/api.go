@@ -658,6 +658,7 @@ type File struct {
 	Path    string
 	Data    []byte
 	SHA256  [32]byte
+	Size    int64
 	ModTime time.Time
 	Src     *sexp.Source
 }
@@ -746,7 +747,13 @@ type Model struct {
 // Load reads the entry, the files it loads, the channels file and the
 // descriptors, then infers collections, fields and toggles. Files it
 // cannot parse are reported in Issues and left out.
-func Load(repo *Repo) (*Model, error) { return load(repo) }
+func Load(repo *Repo) (*Model, error) { return loadWithCache(repo, nil, nil) }
+
+// LoadWithCache reloads repo while reusing unchanged parsed files from prev
+// (matching size and mtime) and adopting pre-parsed files from preloaded.
+func LoadWithCache(repo *Repo, prev, preloaded map[string]*File) (*Model, error) {
+	return loadWithCache(repo, prev, preloaded)
+}
 
 // Resolve looks up a symbol's defining value node across the repository.
 // 返回 nil 表示本仓库内无定义（外部符号或未定义）。
@@ -1599,7 +1606,14 @@ type Change struct {
 // writes, writes a temporary file in the same directory and renames it
 // over the target. On ErrChangedExternally nothing has been written.
 func Write(repo *Repo, changes []Change, expected map[string][32]byte) error {
-	return writeChanges(repo, changes, expected)
+	_, err := writeChangesFiles(repo, changes, expected)
+	return err
+}
+
+// WriteFiles behaves like Write and returns the parsed File objects for the
+// written .scm files so callers can feed them straight into LoadWithCache.
+func WriteFiles(repo *Repo, changes []Change, expected map[string][32]byte) (map[string]*File, error) {
+	return writeChangesFiles(repo, changes, expected)
 }
 
 // LoadDescriptors reads the module.scm files of dir, in name order.

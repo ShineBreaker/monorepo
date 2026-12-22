@@ -74,8 +74,8 @@ func TestTypographyScaleStrictOrder(t *testing.T) {
 			t.Errorf("typography scale not strictly decreasing at %d: %d <= %d", i, scale[i-1], scale[i])
 		}
 	}
-	if fontCaption < 11 {
-		t.Errorf("fontCaption = %d, minimum allowed is 11", fontCaption)
+	if fontCaption < 12 {
+		t.Errorf("fontCaption = %d, minimum allowed is 12", fontCaption)
 	}
 	if !(iconXS < iconSM && iconSM < iconMD && iconMD < iconLG) {
 		t.Errorf("icon scale order violated: %d, %d, %d, %d", iconXS, iconSM, iconMD, iconLG)
@@ -221,7 +221,13 @@ func TestGUITokenDiscipline(t *testing.T) {
 					return true
 				}
 				id, ok := sel.X.(*ast.Ident)
-				if !ok || id.Name != stylePkg {
+				if !ok {
+					return true
+				}
+				if sel.Sel.Name == "AlertDialog" && id.Name == "ui" {
+					t.Errorf("%s: raw ui.AlertDialog is forbidden; use confirmDialog", fs.Position(sel.Pos()))
+				}
+				if id.Name != stylePkg {
 					return true
 				}
 				if rawColorFuncs[sel.Sel.Name] {
@@ -231,6 +237,16 @@ func TestGUITokenDiscipline(t *testing.T) {
 					for _, arg := range node.Args {
 						if isRawNumericArg(arg) {
 							t.Errorf("%s: raw numeric literal in style.%s; use design token", fs.Position(arg.Pos()), sel.Sel.Name)
+						}
+					}
+				}
+				if sel.Sel.Name == "FontSize" && filepath.Base(file) != "textview.go" {
+					t.Errorf("%s: raw style.FontSize is forbidden outside tokens.go/textview.go; use textStyle*()", fs.Position(sel.Pos()))
+				}
+				if sel.Sel.Name == "BorderWidth" {
+					for _, arg := range node.Args {
+						if isRawNumericArg(arg) {
+							t.Errorf("%s: raw numeric literal in style.BorderWidth; use borderNone/borderThin", fs.Position(arg.Pos()))
 						}
 					}
 				}

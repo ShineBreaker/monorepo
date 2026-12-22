@@ -350,6 +350,7 @@ type logView struct {
 	pinned float64 // 上一次跟随钉到的滚动值，用来分辨用户的滚动
 	jobID  string
 	len    int
+	seq    uint64
 }
 
 func newLogView() *logView {
@@ -480,10 +481,16 @@ func (l *logView) syncJob(job *JobLine) {
 	if job.ID != l.jobID {
 		l.jobID = job.ID
 		l.len = 0
+		l.seq = 0
 		l.atTail = true
 		l.st.Buffer.Set("")
 	}
-	if len(job.Lines) == l.len {
+	if job.LinesSeq != 0 {
+		if job.LinesSeq == l.seq {
+			return
+		}
+		l.seq = job.LinesSeq
+	} else if len(job.Lines) == l.len {
 		return
 	}
 	l.len = len(job.Lines)
@@ -494,10 +501,8 @@ func (l *logView) syncJob(job *JobLine) {
 	l.st.Refresh()
 }
 
-// viewLog 挂载日志编辑器，并用 Effect 把当前作业行的增长同步进缓冲。
-// Effect 跟踪 srcRev：事件循环 OnEvent 在窗口线程 bump 它，行追加、状态翻转
-// 都经这条链进编辑器，渲染体不做任何每帧工作。作业身份在每次同步时重取，
-// 面板整棵不随作业重建，编辑器状态与滚动位置常驻。
+// viewLog 挂载日志编辑器，同时跟踪 jobsRev 与 srcRev，保证 400 行上限与
+// \r 原位覆写下日志实时刷新。
 func (s *Shell) viewLog() ui.Element {
 	if s.logs == nil {
 		s.logs = newLogView()
@@ -505,6 +510,7 @@ func (s *Shell) viewLog() ui.Element {
 	lv := s.logs
 	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Effect(func() {
+			_ = s.jobsRev.Get()
 			_ = s.srcRev.Get()
 			_ = s.job.Get()
 			ui.Untrack(func() struct{} {

@@ -86,7 +86,7 @@ func (s *Shell) pageDebug() {
 						ui.Text("无").Style(textStyleLabelMuted())
 					}
 					for _, is := range list {
-						ui.Text(is.File + ":" + itoa(is.Line) + " " + is.Message).Style(style.FontSize(fontLabel))
+						ui.Text(is.File + ":" + itoa(is.Line) + " " + is.Message).Style(textStyleLabel())
 					}
 				})
 			})

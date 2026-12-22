@@ -48,7 +48,7 @@ Guix Center 是控制中心，不是展示品。全部视觉工作服务于一�
 | `T1` 主文字 | `textPrimary()` | `on_surface`；正文、标题、主要标签 |
 | `T2` 次级文字 | `textSecondary()` | `on_surface_variant`；副标题、说明、元信息、时间戳、未选中图标 |
 | `T3` 禁用与弱分隔 | `textDisabled()` | `outline`；仅用于禁用图标与面包屑分隔符 `›`，正文保持两级 |
-| 4 态语义色 | `textAccent()` / `textSuccess()` / `textWarn()` / `textDanger()` | `primary` / `tertiary` / `secondary` / `error`；链接与文本动作、正向、告警、危险与错误 |
+| 4 态语义色 | `textAccent()` / `textSuccess()` / `textWarn()` / `textDanger()` | `primary` / 专用绿 `success` / 专用琥珀 `warning` / `error`；链接与文本动作、正向、告警、危险与错误（与全局 [DESIGN.md](../DESIGN.md) 语义色职责对齐） |
 | 主行动 | `palPrimary` 底加 `palOnPrimary` 字 | 一页最多一个；悬停 `stateAccentHover`，按下 `stateAccentPressed` |
 | 次级行动 | `palSecondaryContainer` 底加 `palOnSecondaryContainer` 字 | MD3E 的 tonal button 与选中芯片 |
 | 状态徽标与提示容器 | `palPrimaryContainer` / `palSecondaryContainer` / `palTertiaryContainer` / `palErrorContainer` | 配对应 `on_*_container`；状态徽标专用 |
@@ -144,7 +144,7 @@ typography:
     lineHeight: 1.35
     usage: 按钮文字、状态胶囊、字段副标题、元信息、行内错误、行内等宽路径
   fontCaption:
-    fontSize: 11px
+    fontSize: 12px
     fontWeight: Regular / Semibold
     lineHeight: 1.4
     usage: 时间戳、快捷键键帽、侧栏分组标题、微标签；禁用更小字号
@@ -202,7 +202,7 @@ radius:
 
 ### 弹层高度与 Z 轴层次（E0–E5）
 
-界面使用六个明确的高度层级，配合 Z 轴顺序、极性自适应双层阴影（Key + Ambient，暗色透明度约 2 倍于亮色）以及无遮罩浮层的 `1px borderHairline`（`outline_variant`）防同色面融边：
+界面使用六个明确的高度层级，配合 Z 轴顺序、极性自适应双层阴影（Key + Ambient，暗色透明度约 2 倍于亮色）以及无遮罩浮层的 `1px borderHairline`（`outline`，非文字对比度 `>= 3.0:1`）防同色面融边：
 
 | 高度层级 | Z-Index Token | 表面 / 描边 / 蒙层 | 对应组件与构造器 |
 |---|---|---|---|
@@ -257,7 +257,7 @@ radius:
 2. **tonal**：`secondary_container` 底、胶囊形，行内次级动作（配置、排序、打开板块）。
 3. **text**：无底、字色 `primary`，跳转、查看、取消等弱动作。
 
-危险动作用 text 按钮加 `error` 字色，不做红填充按钮（红色填充是移动端的拇指保险，桌面不需要）。按钮族全部由 `filledButton` / `tonalButton` / `textButton` / `dangerTextButton` / `iconTextButton` / `tonalIconButton` 构造，不直接调 `ui.Button`。
+行内危险动作用 text 按钮加 `error` 字色；不可逆破坏性确认弹窗的主确认按钮允许使用红填充 `destructiveFilledButton`（默认焦点落在取消按钮）。按钮族全部由 `filledButton` / `tonalButton` / `textButton` / `dangerTextButton` / `destructiveFilledButton` / `iconTextButton` / `tonalIconButton` 构造，不直接调 `ui.Button`。
 
 ## 两条交互裁决
 
@@ -267,7 +267,7 @@ radius:
 
 ## 偏好行（字段编辑的解剖学）
 
-服务展开区与字段页的每一行是独立 `fillCard` 分段行块：
+服务展开区与字段页的每一行是独立 `fillCard` 分段行块；模态浮层与悬浮搜索胶囊统一使用 `fillOverlay` 底面：
 
 - 行最小高 44px，左右内边距 16px；行间由 `prefGroup` 的 `segGap = 2px` 缝隙隔开，不画水平分隔线；首尾外圆角 20px，相邻内圆角 4px。
 - 行内三段：标签列固定 200px（左），副标题在标签正下方（12px `on_surface_variant`，最多两行），控件右对齐且与标签同一行垂直居中。标签超出省略，永不裁字。
@@ -278,7 +278,15 @@ radius:
 
 ### 开关与选择
 
-开关用 MD3 形：track `surface_container_highest`，开时 track `primary`、thumb `on_primary`。数字字段用胶囊底栏内的「− 值 ＋」三段步进器（`numberStepper`），不使用 mygo 自带的方框 NumberInput。多选态（服务分类）行首出现 checkbox，进入选择态时底部浮出动作条（`fillCard` 底 + 抬升阴影 + 弹簧入场）。
+开关用 MD3 形：track `surface_container_highest`，开时 track `primary`、thumb `on_primary`。数字字段用胶囊底栏内的「− 值 ＋」三段步进器（`numberStepper`），不使用 mygo 自带的方框 NumberInput。多选态（服务分类）行首出现 checkbox，进入选择态时底部浮出动作条（`fillOverlay` 底 + `elevSheet()` 抬升阴影 + 弹簧入场）。
+
+### 软件与服务页悬浮搜索胶囊
+
+软件页与服务页采用单一滚动容器与 `Sticky` 悬浮搜索胶囊（无外层卡片底板与冗余标题）：
+
+- `ui.ScrollView` 配 `.ScrollbarInsets(style.Pad(68, 0, 0))`，根 `ui.Column` 严格保持 3 个直接子元素（页眉、Sticky 悬浮搜索包装器、集合列表容器），以保留列表 O(log N) 裁剪性能。
+- 居中胶囊（`MaxWidth(680)`、`MinHeight(44)`、`pillRadius`、`fillOverlay`），外围透明区设置 `.PassThrough(true)` 不拦截滚轮与点击；`scroll.Y()` 仅绑定纯绘制属性（阴影与边框），禁止绑定布局属性。
+- 输入非空时，紧贴胶囊下方展开独立限高滚动（`MaxHeight(460)`、`MaxWidth(720)`）的悬浮结果面板，不重置背景集合列表滚动位置；支持 `/` 聚焦、`Esc` 清空（IME 组合态安全）、定宽 `loadingButton` 联网搜索。
 
 ### 对话框
 
@@ -293,19 +301,19 @@ radius:
   - `motionDefaultEffects`：`220ms`，用于导航选态切换（`trNav`）与遮罩淡入淡出。
 - **Spatial 弹簧**（适度弹性与速度连续，用于位置、尺寸、缩放与圆角形变）：
   - `motionFastSpatial`：`220ms, Bounce: 0.12`，用于卡片瓦片悬停微抬 `Y(-1)` 与按压 `Scale(0.985)`（`trCard`），以及下拉菜单与右键弹出层（`trMenu`，启用 `Flip: true` 按朝向自动翻转位移）；按钮按压圆角形变（`20px → 8px`）与 `Scale(0.96)` 使用 180ms 临界阻尼弹簧兼顾色彩不过冲（`trButton`）。
-  - `motionDefaultSpatial`：`320ms, Bounce: 0.12`，用于服务分段圆角形变（`trSegment`）、对话框缩放上浮（`trDialog`）、文档抽屉右滑（`trDrawer`）、底部浮动条上浮（`trSheet`）与 Toast 浮层入场（`trToast`）；展开/折叠容器（`trExpand`）采用 `300ms, Bounce: 0.06` 的 `Collapse` 弹簧与 `180ms` 快退。
-  - `motionPage`：`260ms, Bounce: 0.06`，驱动路由切换的 Fade Through 淡入过渡（`ui.PageFade`）；部署页采用嵌套布局路由（`/deploy/{tab...}`），页眉与胶囊标签栏常驻不动，仅内层标签内容区过渡。
+  - `motionDefaultSpatial`：`240ms, Bounce: 0.12`，用于服务分段圆角形变（`trSegment`）、对话框缩放上浮（`trDialog`）、文档抽屉右滑（`trDrawer`）、底部浮动条上浮（`trSheet`）与 Toast 浮层入场（`trToast`）；展开/折叠容器（`trExpand`）采用 `220ms, Bounce: 0.06` 的 `Collapse` 弹簧与 `160ms` 快退。
+  - `motionPage`：`200ms, Bounce: 0.06`，驱动路由切换的 Fade Through 淡入过渡（`ui.PageFade`）；所有过渡时长严格 `<= 250ms`（对齐全局 [DESIGN.md](../DESIGN.md) §9）。部署页采用嵌套布局路由（`/deploy/{tab...}`），页眉与胶囊标签栏常驻不动，仅内层标签内容区过渡。
 
 浮层、提示与文件树规则：
 - 下拉菜单与 `valueSelect` 使用 `elevPopover()` / `popoverRadius`（16px）与 `menuMotion()`，内边距 `padPopover`（8px）配 `controlRadius`（8px）菜单项，选择器箭头随展开态旋转 `180°`。
 - Toast 走 `ui.ToastViewportBase`（`elevToast()`、`popoverRadius` 16px、`toastMotion()`、`zLayerToast` 400），同标题消息按 ID 就地合并更新；即时生效的开关与下拉选项修改不再弹出「已保存设置」Toast。
-- 文件树左栏固定 `14px` 折叠指示槽 + `15px` 类型图标列，行内全圆端胶囊悬停与 `secondary_container` 选中态；底部保留足够内边距避开外框圆角裁切。
+- 文件树左栏固定 `16px` 折叠指示槽 + `16px` 类型图标列，行内全圆端胶囊悬停与 `secondary_container` 选中态；底部保留足够内边距避开外框圆角裁切。
 
-桌面克制底线与文案极简纪律：禁止骨架屏与无意义装饰性循环动画；当桌面环境开启减少动态效果（`ReduceMotion`）时，空间位移、缩放与折叠自动退化为瞬切，保留平滑的颜色与透明度过渡。标题与控件自解释，页面页眉与卡片不写复述标题的副标题或冗长操作说明书；仅在不可逆风险、特权边界或参数格式提示处保留一句短提示（通常 ≤ 18 字）。
+桌面克制底线与文案极简纪律：对于 `>1s` 的异步操作必须提供行内加载指示与进度/取消反馈；当桌面环境开启减少动态效果（`ReduceMotion`）时，空间位移、缩放与折叠自动退化为瞬切，保留平滑的颜色与透明度过渡。标题与控件自解释，页面页眉与卡片不写复述标题的副标题或冗长操作说明书；仅在不可逆风险、特权边界或参数格式提示处保留一句短提示（通常 ≤ 18 字）。
 
 ## 图标
 
-`iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）线性图标，stroke 2px，风格取 Lucide 与 Material Symbols outlined 的交集（线性、圆角接头），尺寸统一由 `iconSize()` 设置。一条铁律：图标必须有文字伴随，控制中心没有纯图标按钮；图标不单独烘焙颜色，随所在元素的文本色。
+`iconXS`（12px）、`iconSM`（14px）、`iconMD`（16px）、`iconLG`（24px）线性图标，stroke 2px，风格取 Lucide 与 Material Symbols outlined 的交集（线性、圆角接头），尺寸统一由 `iconSize()` 设置。一般业务按钮带文字伴随；通用无歧义图标按钮（如 `←` / `→` / `×` / `⋯`）允许纯图标，但必须同时提供 `.Label()`、`.Tooltip()` 与充足点击热区（内联至少 `32px`）。图标不单独烘焙颜色，随所在元素的文本色。
 
 ## 主题注入管道
 

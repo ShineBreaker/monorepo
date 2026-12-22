@@ -18,28 +18,43 @@ import (
 // bindGlobalShortcuts 在窗口根作用域注册全应用快捷键（用 ui.Shortcut 而非
 // root.OnShortcut，因为后者会覆写同一元素的单个 OnKey 处理器，且不响应无焦点状态）。
 func (s *Shell) bindGlobalShortcuts() {
-	ui.Shortcut(ui.Ctrl, ui.KeyK, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		s.palette.Open.Set(!s.palette.Open.Peek())
+	})
+	ui.Shortcut(0, ui.KeySlash, func() {
+		if s.ctx != nil && s.ctx.FocusTakesText() {
+			return
+		}
+		switch s.router.Path() {
+		case "/config/software":
+			if el, ok := s.config.searchInputs["packages"]; ok {
+				el.Focus()
+			}
+		case "/config/services":
+			if el, ok := s.config.searchInputs["services"]; ok {
+				el.Focus()
+			}
+		}
 	})
 	ui.Shortcut(0, ui.KeyF1, func() {
 		s.toggleDocDrawer()
 	})
-	ui.Shortcut(ui.Ctrl, ui.KeyZ, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
 		s.undoLast()
 	})
-	ui.Shortcut(ui.Ctrl, ui.KeyR, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
 		s.refreshWithFeedback()
 	})
 	ui.Shortcut(0, ui.KeyF5, func() {
 		s.refreshWithFeedback()
 	})
-	ui.Shortcut(ui.Ctrl, ui.KeyJ, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyJ, func() {
 		s.toggleJobPanel()
 	})
-	ui.Shortcut(ui.Ctrl, ui.KeyComma, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		s.navigateTo("/settings")
 	})
-	ui.Shortcut(ui.Ctrl, ui.KeySlash, func() {
+	ui.Shortcut(ui.Cmd, ui.KeySlash, func() {
 		s.shortcutsOpen.Set(!s.shortcutsOpen.Peek())
 	})
 	ui.Shortcut(ui.Alt, ui.KeyLeft, func() {
@@ -66,7 +81,7 @@ func (s *Shell) bindGlobalShortcuts() {
 	}
 	for _, nk := range navKeys {
 		target := nk.path
-		ui.Shortcut(ui.Ctrl, nk.key, func() {
+		ui.Shortcut(ui.Cmd, nk.key, func() {
 			s.navigateTo(s.sidebarTarget(target))
 		})
 	}
@@ -339,7 +354,8 @@ func (s *Shell) commandPalette() {
 		}
 		if s.docs.lib != nil && s.docs.lib.Available() {
 			lang := s.preferredDocLang()
-			for _, g := range s.docs.lib.QuickGuides(lang) {
+			guides, hits := s.paletteDocResults(lang, q)
+			for _, g := range guides {
 				add(command.Item{
 					ID:       "doc:" + g.Manual + "|" + g.NodeName + "|",
 					Title:    "手册 · " + g.Title,
@@ -347,15 +363,13 @@ func (s *Shell) commandPalette() {
 					Keywords: "guix docs guide 手册 新手 " + g.NodeName + " " + g.FallbackEn,
 				})
 			}
-			if len([]rune(q)) >= 2 {
-				for _, hit := range s.docs.lib.Search(lang, q, 8) {
-					add(command.Item{
-						ID:       "doc:" + hit.Manual + "|" + hit.NodeName + "|" + hit.Anchor,
-						Title:    orDefault(hit.Title, hit.NodeName),
-						Detail:   manualDisplayName(hit.Manual) + " · " + matchKindLabel(hit.MatchKind) + " · " + hit.Snippet,
-						Keywords: q + " " + hit.NodeName + " " + hit.Title,
-					})
-				}
+			for _, hit := range hits {
+				add(command.Item{
+					ID:       "doc:" + hit.Manual + "|" + hit.NodeName + "|" + hit.Anchor,
+					Title:    orDefault(hit.Title, hit.NodeName),
+					Detail:   manualDisplayName(hit.Manual) + " · " + matchKindLabel(hit.MatchKind) + " · " + hit.Snippet,
+					Keywords: q + " " + hit.NodeName + " " + hit.Title,
+				})
 			}
 		}
 		return out
@@ -469,21 +483,22 @@ func (s *Shell) shortcutsDialog() {
 		{
 			title: "全局与指令",
 			items: []binding{
-				{"Ctrl+K", "打开全局命令与搜索面板"},
-				{"Ctrl+Z", "撤销上次配置编辑"},
-				{"Ctrl+R / F5", "刷新仓库与系统状态"},
-				{"Ctrl+J", "展开 / 折叠作业日志面板"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyK), "打开全局命令与搜索面板"},
+				{"/", "聚焦当前页悬浮搜索栏"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyZ), "撤销上次配置编辑"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyR) + " / F5", "刷新仓库与系统状态"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyJ), "展开 / 折叠作业日志面板"},
 				{"F1", "打开当前页上下文手册抽屉"},
-				{"Ctrl+/", "显示 / 隐藏本快捷键一览"},
+				{ui.ShortcutText(ui.Cmd, ui.KeySlash), "显示 / 隐藏本快捷键一览"},
 			},
 		},
 		{
 			title: "对话框与编辑",
 			items: []binding{
 				{"Enter", "提交单行输入 / 确认密码与落点"},
-				{"Ctrl+Enter", "提交多行代码 / 提交 Git 说明"},
-				{"Ctrl+S", "应用代码片段修改"},
-				{"Ctrl+Shift+F", "格式化当前代码片段"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyEnter), "提交多行代码 / 提交 Git 说明"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyS), "应用代码片段修改"},
+				{ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF), "格式化当前代码片段"},
 				{"Esc", "放弃编辑 / 关闭弹窗与面板"},
 			},
 		},
@@ -493,14 +508,14 @@ func (s *Shell) shortcutsDialog() {
 			title: "快速导航",
 			items: []binding{
 				{"Alt+← / Alt+→", "在访问历史中后退 / 前进"},
-				{"Ctrl+1", "部署总览"},
-				{"Ctrl+2", "软件包管理"},
-				{"Ctrl+3", "服务管理"},
-				{"Ctrl+4", "系统设置"},
-				{"Ctrl+5", "网络配置"},
-				{"Ctrl+6", "桌面配置"},
-				{"Ctrl+7", "文件与差异"},
-				{"Ctrl+,", "应用设置"},
+				{ui.ShortcutText(ui.Cmd, ui.Key1), "部署总览"},
+				{ui.ShortcutText(ui.Cmd, ui.Key2), "软件包管理"},
+				{ui.ShortcutText(ui.Cmd, ui.Key3), "服务管理"},
+				{ui.ShortcutText(ui.Cmd, ui.Key4), "系统设置"},
+				{ui.ShortcutText(ui.Cmd, ui.Key5), "网络配置"},
+				{ui.ShortcutText(ui.Cmd, ui.Key6), "桌面配置"},
+				{ui.ShortcutText(ui.Cmd, ui.Key7), "文件与差异"},
+				{ui.ShortcutText(ui.Cmd, ui.KeyComma), "应用设置"},
 			},
 		},
 	}
@@ -510,13 +525,13 @@ func (s *Shell) shortcutsDialog() {
 			ui.Column().Style(
 				style.Width(style.Fill),
 				style.Background(fillTint),
-				style.Radius(cardRadius),
+				style.Radius(wellRadius),
 				style.Padding(padControlY, space0),
 				style.Overflow(style.Clip),
 			).Children(func() {
 				for _, b := range g.items {
 					ui.Row().Style(style.Width(style.Fill), style.Padding(padRowY, cardPadding), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(cardGap)).Children(func() {
-						ui.Text(b.label).Style(style.FontSize(fontLabel), style.TextColor(textPrimary), style.Grow(1), style.MinWidth(0))
+						ui.Text(b.label).Style(textStyleLabel(), style.TextColor(textPrimary), style.Grow(1), style.MinWidth(0))
 						kbdBadge(b.keys)
 					})
 				}
@@ -527,13 +542,7 @@ func (s *Shell) shortcutsDialog() {
 		styleDialog(backdrop, panel, 680, style.Gap(cardPadding))
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			ui.Icon(iconKeyboard()).Style(iconSize(iconMD), style.TextColor(textAccent))
-			ui.Column().Style(style.Grow(1), style.Gap(gapAtom)).Children(func() {
-				ui.Text("键盘快捷键").Style(textStyleDialogTitle())
-				ui.Text("大多数操作都可以通过 Ctrl+K 命令面板或下列快捷键直接完成。").Style(textStyleLabelMuted())
-			})
-			textButton("关闭").OnClick(func() {
-				s.shortcutsOpen.Set(false)
-			})
+			ui.Text("键盘快捷键").Style(textStyleDialogTitle())
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(cardPadding), style.Align(style.Start)).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(cardGap)).Children(func() {
@@ -547,7 +556,58 @@ func (s *Shell) shortcutsDialog() {
 				}
 			})
 		})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+			textButton("关闭").OnClick(func() {
+				s.shortcutsOpen.Set(false)
+			})
+		})
 	})
+}
+
+// paletteDocResults returns cached guide and doc search hits off the UI thread
+// when Shell.post is wired, keeping headless tests synchronous.
+func (s *Shell) paletteDocResults(lang, q string) ([]guixdoc.QuickGuide, []guixdoc.SearchHit) {
+	lib := s.docs.lib
+	if lib == nil || !lib.Available() {
+		return nil, nil
+	}
+	if s.post == nil {
+		guides := lib.QuickGuides(lang)
+		var hits []guixdoc.SearchHit
+		if len([]rune(q)) >= 2 {
+			hits = lib.Search(lang, q, 8)
+		}
+		return guides, hits
+	}
+	key := lang + "\x00" + q
+	if s.docs.paletteKey == key {
+		return s.docs.paletteGuides, s.docs.paletteHits
+	}
+	if s.docs.paletteReqKey != key {
+		s.docs.paletteSeq++
+		seq := s.docs.paletteSeq
+		s.docs.paletteReqKey = key
+		post := s.post
+		go func() {
+			guides := lib.QuickGuides(lang)
+			var hits []guixdoc.SearchHit
+			if len([]rune(q)) >= 2 {
+				hits = lib.Search(lang, q, 8)
+			}
+			post(func() {
+				if s.docs.paletteSeq != seq {
+					return
+				}
+				s.docs.paletteKey = key
+				s.docs.paletteGuides = guides
+				s.docs.paletteHits = hits
+				if s.docs.rev != nil {
+					s.docs.rev.Update(func(n int) int { return n + 1 })
+				}
+			})
+		}()
+	}
+	return s.docs.paletteGuides, s.docs.paletteHits
 }
 
 // routeBreadcrumb 返回当前路由的两段空间面包屑，用于在状态横条标明「我在哪」。

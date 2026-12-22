@@ -17,6 +17,10 @@ func TestSettingsProxyInputWritesBack(t *testing.T) {
 	sh.Navigate("/settings")
 	tt := ui.NewTester(sh.View, 1280, 860)
 	tt.Frame()
+	if err := tt.Click("高级部署选项"); err != nil {
+		t.Fatalf("expand advanced deploy options: %v", err)
+	}
+	tt.Frame()
 
 	var field ui.AccessInfo
 	for _, info := range tt.AccessAll() {

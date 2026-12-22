@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strconv"
 	"time"
@@ -384,4 +385,71 @@ type Commit struct {
 	Hash    string
 	Subject string
 	When    time.Time
+}
+
+// KnownFile supplies an already-loaded file digest to avoid rereading disk
+// while checking whether the snapshot chain tip already matches the worktree.
+type KnownFile struct {
+	Data    []byte
+	SHA256  [32]byte
+	ModTime time.Time
+}
+
+// TreeFile is one regular file read out of a snapshot tree along with its mode.
+type TreeFile struct {
+	Data []byte
+	Mode fs.FileMode
+}
+
+// SnapshotCache keeps the snapshot chain tip, per-file digests and commit list
+// in memory so unchanged baselines take zero git subprocesses and snapshots run
+// a single git fast-import streaming only modified paths.
+type SnapshotCache struct {
+	dir           string
+	tip           string
+	entries       map[string]cachedEntry
+	history       []Commit
+	historyLoaded bool
+}
+
+// Reset clears all cached snapshot metadata.
+func (c *SnapshotCache) Reset() {
+	if c == nil {
+		return
+	}
+	c.dir = ""
+	c.tip = ""
+	c.entries = nil
+	c.history = nil
+	c.historyLoaded = false
+}
+
+// SnapshotCached writes a snapshot using a single git fast-import call,
+// streaming only changed or added files relative to cache.
+func (g Git) SnapshotCached(ctx context.Context, cache *SnapshotCache, files []string, known map[string]KnownFile, summary string) (string, error) {
+	return recordSnapshotCached(g, ctx, cache, files, known, summary, false)
+}
+
+// EnsureBaselineCached snapshots files only when their worktree bytes or modes
+// differ from the chain tip. When cache matches the tip, no git process runs.
+func (g Git) EnsureBaselineCached(ctx context.Context, cache *SnapshotCache, files []string, known map[string]KnownFile, summary string) (string, error) {
+	return recordSnapshotCached(g, ctx, cache, files, known, summary, true)
+}
+
+// HistoryCached returns the snapshot chain newest first, reusing cache when
+// refs/guix-center/history has not moved.
+func (g Git) HistoryCached(ctx context.Context, cache *SnapshotCache) ([]Commit, error) {
+	return historyListCached(g, ctx, cache)
+}
+
+// HistoryTreeFiles reads all regular files and modes of a snapshot in one git archive call.
+func (g Git) HistoryTreeFiles(ctx context.Context, hash string) (map[string]TreeFile, error) {
+	return historyTreeFiles(g, ctx, hash)
+}
+
+// HistoryTipFast reads the loose snapshot ref directly when present, falling
+// back to git rev-parse otherwise.
+func (g Git) HistoryTipFast(ctx context.Context) string {
+	tip, _ := readHistoryTipFast(g, ctx)
+	return tip
 }

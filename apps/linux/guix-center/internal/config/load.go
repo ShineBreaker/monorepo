@@ -26,7 +26,7 @@ type environment struct {
 	parentSym  string
 }
 
-func load(repo *Repo) (*Model, error) {
+func loadWithCache(repo *Repo, prev, preloaded map[string]*File) (*Model, error) {
 	if repo == nil {
 		return nil, fmt.Errorf("仓库为空: %w", errs.ErrValidation)
 	}
@@ -46,7 +46,7 @@ func load(repo *Repo) (*Model, error) {
 	// reaches: they keep the shared legacy environment, while files the
 	// module system alone reaches answer to their export clauses.
 	loadLinked := make(map[string]bool)
-	if err := m.loadTree(root, repo.Entry, loadLinked); err != nil {
+	if err := m.loadTreeCached(root, repo.Entry, loadLinked, prev, preloaded); err != nil {
 		var syntax *sexp.ParseError
 		if !errors.As(err, &syntax) {
 			return nil, err
@@ -54,12 +54,12 @@ func load(repo *Repo) (*Model, error) {
 		m.Issues = append(m.Issues, issueOf(repo.Entry, err))
 	}
 	if repo.HomeEntry != "" {
-		if err := m.loadTree(root, repo.HomeEntry, loadLinked); err != nil {
+		if err := m.loadTreeCached(root, repo.HomeEntry, loadLinked, prev, preloaded); err != nil {
 			m.Issues = append(m.Issues, issueOf(repo.HomeEntry, err))
 		}
 	}
 	if repo.Channels != "" && m.Files[repo.Channels] == nil {
-		f, err := readFile(root, repo.Channels)
+		f, err := readFileCached(root, repo.Channels, prev, preloaded)
 		if err != nil {
 			m.Issues = append(m.Issues, issueOf(repo.Channels, err))
 		} else {
@@ -89,7 +89,7 @@ func load(repo *Repo) (*Model, error) {
 			}
 		}
 	}
-	loadDescriptorReferencedFiles(m, root, descriptors, loadLinked)
+	loadDescriptorReferencedFilesCached(m, root, descriptors, loadLinked, prev, preloaded)
 	infer(m, descriptors, loadLinked)
 	resolveMachineRefs(m)
 	m.Issues = append(m.Issues, m.assetIssues()...)
@@ -104,7 +104,7 @@ func load(repo *Repo) (*Model, error) {
 // fallback for a descriptor that names a file no (load …) form reaches.
 // A file that cannot be read stays out; applying the descriptor then reports
 // the missing collection or field as an issue.
-func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descriptor, loadLinked map[string]bool) {
+func loadDescriptorReferencedFilesCached(m *Model, root *os.Root, descriptors []*descriptor, loadLinked map[string]bool, prev, preloaded map[string]*File) {
 	load := func(file string) {
 		if file != "" {
 			rel := filepath.Clean(file)
@@ -113,7 +113,7 @@ func loadDescriptorReferencedFiles(m *Model, root *os.Root, descriptors []*descr
 			// like any (load …) edge target.
 			loadLinked[rel] = true
 			if m.Files[rel] == nil {
-				_ = m.loadTree(root, rel, loadLinked)
+				_ = m.loadTreeCached(root, rel, loadLinked, prev, preloaded)
 			}
 		}
 	}
@@ -137,9 +137,11 @@ type loadWalk struct {
 	revision   int
 	stableAt   map[string]int
 	loadLinked map[string]bool
+	prev       map[string]*File
+	preloaded  map[string]*File
 }
 
-func (m *Model) loadTree(root *os.Root, rel string, loadLinked map[string]bool) error {
+func (m *Model) loadTreeCached(root *os.Root, rel string, loadLinked map[string]bool, prev, preloaded map[string]*File) error {
 	w := loadWalk{
 		root:       root,
 		model:      m,
@@ -148,6 +150,8 @@ func (m *Model) loadTree(root *os.Root, rel string, loadLinked map[string]bool) 
 		stableAt:   make(map[string]int),
 		loadLinked: loadLinked,
 		revision:   1,
+		prev:       prev,
+		preloaded:  preloaded,
 	}
 	return w.visit(rel)
 }
@@ -160,7 +164,7 @@ func (w *loadWalk) visit(rel string) error {
 	f := m.Files[rel]
 	if f == nil {
 		var err error
-		f, err = readFile(w.root, rel)
+		f, err = readFileCached(w.root, rel, w.prev, w.preloaded)
 		if err != nil {
 			return err
 		}
@@ -653,7 +657,7 @@ func (m *Model) reread() error {
 	if m == nil || m.Repo == nil {
 		return fmt.Errorf("模型没有仓库: %w", errs.ErrValidation)
 	}
-	loaded, err := load(m.Repo)
+	loaded, err := loadWithCache(m.Repo, m.Files, nil)
 	if err != nil {
 		return err
 	}

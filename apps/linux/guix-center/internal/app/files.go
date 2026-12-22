@@ -6,6 +6,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -26,19 +27,29 @@ func (a *App) RefreshFiles() {
 		return
 	}
 	a.mu.Lock()
+	if a.filesCancel != nil {
+		a.filesCancel()
+	}
 	repo := a.repo
 	a.filesRevision++
 	revision := a.filesRevision
-	a.mu.Unlock()
 	if repo == nil {
+		a.mu.Unlock()
 		return
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.filesCancel = cancel
+	a.mu.Unlock()
 	a.wg.Go(func() {
+		defer cancel()
 		var paths, repoPaths []string
 		root, err := os.OpenRoot(repo.Root)
 		if err == nil {
 			defer root.Close()
 			err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
+				if ctx.Err() != nil {
+					return fs.SkipAll
+				}
 				if err != nil {
 					if path == "." {
 						return err
@@ -72,6 +83,9 @@ func (a *App) RefreshFiles() {
 				repoPaths = append(repoPaths, path)
 				return nil
 			})
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		slices.Sort(paths)
 		slices.Sort(repoPaths)

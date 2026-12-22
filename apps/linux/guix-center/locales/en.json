@@ -724,7 +724,7 @@
   "serviceNeedsConfig": "needs configuration",
   "serviceSchemaMissing": "Field schema unavailable in channel index",
   "snippetFieldHint": "Single scalar form of the same type",
-  "snippetHint": "Edit the full define; keep its name",
+  "snippetHint": "Edit the full define; renaming updates references after confirmation",
   "snippetInvalid": "Snippet not written",
   "snippetNoSource": "Write channel not connected (a program defect, not your setup).",
   "statusNoRepo": "No config repository open",

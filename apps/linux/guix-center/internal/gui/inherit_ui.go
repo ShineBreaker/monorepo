@@ -72,7 +72,7 @@ func (s *Shell) inheritBadge(parentSym string) {
 	btn.Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 			ui.Icon(iconCode()).Style(iconSize(iconXS), style.TextColor(palOnSecondaryContainer))
-			ui.Text("继承自 "+parentSym).Style(style.FontSize(fontCaption), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
+			ui.Text("继承自 "+parentSym).Style(textStyleCaption(), style.TextColor(palOnSecondaryContainer), style.NoWrap(true))
 		})
 	})
 }
@@ -124,7 +124,7 @@ func (s *Shell) hostSwitcherBar() {
 						style.Hover(style.Background(stateHover)),
 					)
 					btn.Children(func() {
-						ui.Text(label).Style(style.FontSize(fontCaption), style.TextColor(fg), style.NoWrap(true))
+						ui.Text(label).Style(textStyleCaption(), style.TextColor(fg), style.NoWrap(true))
 					})
 				}
 			})
@@ -158,10 +158,10 @@ func (s *Shell) inheritDecisionDialog() {
 			).Children(func() {
 				ui.Text(orDefault(f.Value, "(空)")).Style(textStyleLabelMuted())
 				ui.Text("→").Style(textStyleLabelMuted())
-				ui.Text(newVal).Style(style.FontSize(fontLabel), style.FontWeight(style.Bold))
+				ui.Text(newVal).Style(textStyleLabelStrong())
 			})
 			ui.Show(func() bool { return s.inherit.err.Get() != "" }, func() {
-				ui.Text(func() string { return s.inherit.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+				ui.Text(func() string { return s.inherit.err.Get() }).Style(textStyleLabelDanger())
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				textButton("查看基类定义").OnClick(func() {

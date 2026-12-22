@@ -345,7 +345,7 @@ func (s *Shell) serviceWizardDialog() {
 		})
 
 		ui.Show(func() bool { return s.wizard.err.Get() != "" }, func() {
-			ui.Text(func() string { return s.wizard.err.Get() }).Style(style.FontSize(fontLabel), style.TextColor(textDanger))
+			ui.Text(func() string { return s.wizard.err.Get() }).Style(textStyleLabelDanger())
 		})
 
 		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.Background(fillCanvas), style.Radius(wellRadius)).Children(func() {
@@ -359,7 +359,7 @@ func (s *Shell) serviceWizardDialog() {
 					for i, c := range cols {
 						ids[i] = c.ID
 					}
-					prefGroup("归属与名称", func() {
+					prefGroupNested("归属与名称", func() {
 						prefRow(false, "配置层", "", func() {
 							ui.Row().Style(style.Gap(rowGap)).Children(func() {
 								sysTone, homeTone := "", ""
@@ -449,7 +449,7 @@ func (s *Shell) serviceWizardDialog() {
 					}
 					ui.Column().Style(style.Width(style.Fill), style.Gap(rowGap)).Children(func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(rowGap), style.Wrap(true)).Children(func() {
-							ui.Text("实时预览").Style(style.FontSize(fontLabel), style.FontWeight(style.Bold))
+							ui.Text("实时预览").Style(textStyleLabelStrong())
 							for _, mod := range plan.Modules {
 								chip("("+mod+")", "")
 							}
@@ -488,9 +488,9 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 	w := &s.wizard
 	switch kind {
 	case config.SimpleFileMap:
-		prefGroup("映射配置文件参数", func() {
+		prefGroupNested("映射配置文件参数", func() {
 			prefRow(false, "作用域", "", func() {
-				valueSelect(w.fileScope, []string{"home-xdg", "home-files", "etc"})
+				segmentedSelect(w.fileScope, []string{"home-xdg", "home-files", "etc"}, nil)
 			})
 			prefRow(false, "目标路径", "相对 /etc、~/.config 或 ~ 的路径（如 foo/config.toml）", func() {
 				ti := valueInput(w.fileTarget)
@@ -518,7 +518,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 		})
 	case config.SimpleEnvVars:
-		prefGroup("环境变量参数", func() {
+		prefGroupNested("环境变量参数", func() {
 			prefRow(false, "变量名", "若仓库已有环境变量服务则自动追加，否则新建 simple-service", func() {
 				ti := valueInput(w.envKey)
 				ti.Placeholder("例如 EDITOR")
@@ -531,7 +531,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 		})
 	case config.SimpleShepherd:
-		prefGroup("Shepherd 守护 / 定时任务参数", func() {
+		prefGroupNested("Shepherd 守护 / 定时任务参数", func() {
 			prefRow(false, "运行模式", "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 					ui.Switch(w.shepherdTimer, "定时任务 (shepherd-timer)")
@@ -569,7 +569,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 		})
 	case config.SimpleUdev:
-		prefGroup("硬件 Udev 规则参数", func() {
+		prefGroupNested("硬件 Udev 规则参数", func() {
 			prefRow(false, "引用已有规则包", "开启则生成 udev-service-type 包列表，否则生成 udev-rules-service", func() {
 				ui.Switch(w.udevUsePkg, "使用规则包符号")
 			})
@@ -592,14 +592,14 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 		})
 	case config.SimpleActivation:
-		prefGroup("激活钩子参数", func() {
+		prefGroupNested("激活钩子参数", func() {
 			prefRow(true, "Guile 激活体", "写入 (with-imported-modules '((guix build utils)) #~(begin …))", func() {
 				ti := valueInput(w.actBody)
 				ti.Style(style.Width(style.Fill), style.Grow(1))
 			})
 		})
 	case config.SimpleGuixMirror:
-		prefGroup("Substitute 镜像源参数", func() {
+		prefGroupNested("Substitute 镜像源参数", func() {
 			prefRow(false, "镜像源 URL", "每行一个地址", func() {
 				ti := valueInput(w.mirrorURLs)
 				ti.Placeholder("https://mirror.sjtu.edu.cn/guix")
@@ -612,7 +612,7 @@ func (s *Shell) wizardScenarioFields(kind config.SimpleServiceKind) {
 			})
 		})
 	case config.SimpleHostsSpecial:
-		prefGroup("Hosts / 特殊软链参数", func() {
+		prefGroupNested("Hosts / 特殊软链参数", func() {
 			prefRow(false, "类型切换", "", func() {
 				ui.Switch(w.specialMode, "创建 extra-special-file 特殊软链（关闭则为 hosts-service-type）")
 			})

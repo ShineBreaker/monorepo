@@ -557,91 +557,9 @@ func gitEnv() []string {
 // git status 与推送都看不见它；仓库里只有 git fsck 把它当可达对象。
 const historyRef = "refs/guix-center/history"
 
-// Isolate the temporary Git index and commit identity from the user.
+// Isolate the snapshot commit identity and bypass user hooks and attributes.
 func recordSnapshot(g Git, ctx context.Context, files []string, summary string, onlyChanges bool) (string, error) {
-	dir, err := os.MkdirTemp("", "guix-center-index-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(dir)
-	env := []string{
-		"GIT_INDEX_FILE=" + filepath.Join(dir, "index"),
-		"GIT_AUTHOR_NAME=Guix Center", "GIT_AUTHOR_EMAIL=guix-center@localhost",
-		"GIT_COMMITTER_NAME=Guix Center", "GIT_COMMITTER_EMAIL=guix-center@localhost",
-		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=" + os.DevNull,
-	}
-	tip, err := readHistoryTip(g, ctx)
-	if err != nil {
-		return "", err
-	}
-	tree, err := snapshotTree(g, ctx, env, files)
-	if err != nil {
-		return "", err
-	}
-	if onlyChanges && tip != "" {
-		old, err := historyTree(g, ctx, tip)
-		if err != nil {
-			return "", err
-		}
-		if old == tree {
-			return "", nil
-		}
-	}
-	args := []string{"commit-tree", tree}
-	if tip != "" {
-		args = append(args, "-p", tip)
-	}
-	out, err := g.runEnv(ctx, strings.NewReader(summary), env, args...)
-	if err != nil {
-		return "", err
-	}
-	hash := strings.TrimSpace(string(out))
-	if _, err := g.runEnv(ctx, nil, env, "update-ref", historyRef, hash, tip); err != nil {
-		return "", err
-	}
-	return hash, nil
-}
-
-// Feed file contents directly to Git. Working-tree attributes and clean
-// filters are for user commits, while a snapshot must preserve the bytes.
-func snapshotTree(g Git, ctx context.Context, env, files []string) (string, error) {
-	root, err := os.OpenRoot(g.Dir)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	var entries bytes.Buffer
-	for _, path := range files {
-		info, err := root.Lstat(path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("%s 不是普通文件", path)
-		}
-		f, err := root.Open(path)
-		if err != nil {
-			return "", err
-		}
-		blob, err := g.run(ctx, f, "hash-object", "-w", "--stdin")
-		f.Close()
-		if err != nil {
-			return "", err
-		}
-		mode := "100644"
-		if info.Mode()&0o100 != 0 {
-			mode = "100755"
-		}
-		fmt.Fprintf(&entries, "%s %s\t%s\x00", mode, bytes.TrimSpace(blob), path)
-	}
-	if _, err := g.runEnv(ctx, &entries, env, "update-index", "-z", "--index-info"); err != nil {
-		return "", err
-	}
-	out, err := g.runEnv(ctx, nil, env, "write-tree")
-	return strings.TrimSpace(string(out)), err
+	return recordSnapshotCached(g, ctx, nil, files, nil, summary, onlyChanges)
 }
 
 func readHistoryTip(g Git, ctx context.Context) (string, error) {
@@ -651,15 +569,6 @@ func readHistoryTip(g Git, ctx context.Context) (string, error) {
 		return "", nil
 	}
 	return strings.TrimSpace(string(out)), err
-}
-
-// historyTree 读一个 commit 的树 hash。
-func historyTree(g Git, ctx context.Context, hash string) (string, error) {
-	out, err := g.run(ctx, nil, "show", "-s", "--format=%T", hash)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 // historyList 是 History 的实现：沿快照链从新到旧列出 commit。

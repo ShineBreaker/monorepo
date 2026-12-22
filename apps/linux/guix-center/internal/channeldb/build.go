@@ -81,6 +81,7 @@ func build(ctx context.Context, checkout Checkout, channel, cacheDir string) (*I
 		URL:     checkout.URL,
 		Commit:  checkout.Commit,
 		BuiltAt: time.Now().UTC(),
+		lookup:  &indexLookup{},
 	}
 
 	for _, file := range files {
@@ -345,6 +346,7 @@ func readIndex(path string) (*Index, bool) {
 	if err := json.Unmarshal(data, &idx); err != nil {
 		return nil, false
 	}
+	idx.lookup = &indexLookup{}
 	return &idx, true
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/sexp"
 	"github.com/shinebreaker/guix-center/locales"
@@ -40,14 +41,13 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 	}
 	k := config.Kind(kind)
 	if focus != "" {
-		s.optimistic.markAdded(kind, r.Name)
-		err := s.recordUndoable("已添加 "+r.Name, func() error {
+		s.recordUndoableOptimistic("已添加 "+r.Name, func(opID uint64) {
+			s.optimistic.markAddedOp(opID, kind, r.Name)
+		}, func() {
+			s.optimistic.unmarkAdded(kind, r.Name)
+		}, func() error {
 			return a.AddCatalogItem(k, config.LandingOption{CollectionID: focus}, r)
 		})
-		if err != nil {
-			s.optimistic.unmarkAdded(kind, r.Name)
-		}
-		s.runOrReport(err)
 		return
 	}
 	landing, err := a.Landing(k, r.Module)
@@ -70,14 +70,14 @@ func (s *Shell) addFromCatalog(kind string, r CatalogResult) {
 		pick = 0
 	}
 	if s.src.Settings().LandingWithoutAsk && pick >= 0 {
-		s.optimistic.markAdded(kind, r.Name)
-		err := s.recordUndoable("已添加 "+r.Name, func() error {
-			return a.AddCatalogItem(k, options[pick], r)
-		})
-		if err != nil {
+		chosen := options[pick]
+		s.recordUndoableOptimistic("已添加 "+r.Name, func(opID uint64) {
+			s.optimistic.markAddedOp(opID, kind, r.Name)
+		}, func() {
 			s.optimistic.unmarkAdded(kind, r.Name)
-		}
-		s.runOrReport(err)
+		}, func() error {
+			return a.AddCatalogItem(k, chosen, r)
+		})
 		return
 	}
 	open, pickSig := s.landingSignals()
@@ -161,8 +161,21 @@ func (s *Shell) executeRemovals(items []pendingRemoval) {
 	if len(labels) > 2 {
 		summary = "已移除 " + labels[0] + " 等 " + itoa(len(labels)) + " 项"
 	}
-	s.optimistic.markRemoved(keys...)
-	err := s.recordUndoable(summary, func() error {
+	type batchRemover interface {
+		RemoveItems([]app.ItemTarget) error
+	}
+	s.recordUndoableOptimistic(summary, func(opID uint64) {
+		s.optimistic.markRemovedOp(opID, keys...)
+	}, func() {
+		s.optimistic.unmarkRemoved(keys...)
+	}, func() error {
+		if br, ok := s.src.(batchRemover); ok && len(items) > 1 {
+			targets := make([]app.ItemTarget, len(items))
+			for i, it := range items {
+				targets[i] = app.ItemTarget{CollectionID: it.coll, Index: it.index}
+			}
+			return br.RemoveItems(targets)
+		}
 		for coll, indexes := range byColl {
 			sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
 			for _, i := range indexes {
@@ -173,12 +186,6 @@ func (s *Shell) executeRemovals(items []pendingRemoval) {
 		}
 		return nil
 	})
-	if err != nil {
-		s.optimistic.unmarkRemoved(keys...)
-		s.runOrReport(err)
-		return
-	}
-	s.runOrReport(nil)
 }
 
 // removeConfigured 删除目录搜索结果里已在配置中的条目：按名找第一个
@@ -229,15 +236,23 @@ func (s *Shell) searchOnline(kind string) {
 		return
 	}
 	s.config.onlineMaps()
+	if s.config.onlineSeq == nil {
+		s.config.onlineSeq = map[string]uint64{}
+	}
+	s.config.onlineSeq[kind]++
+	seq := s.config.onlineSeq[kind]
 	s.config.onlineSubmitted[kind] = query
 	s.config.onlineResults[kind] = nil
 	s.config.onlineErr[kind] = nil
 	s.onlineBusyFor(kind).Set(true)
 	s.config.touch()
 	src := s.src
-	updateAfter(func() func() {
+	s.updateAfter(func() func() {
 		results, err := src.SearchOnline(kind, query)
 		return func() {
+			if s.config.onlineSeq[kind] != seq {
+				return
+			}
 			s.config.onlineResults[kind] = results
 			s.config.onlineErr[kind] = err
 			s.onlineBusyFor(kind).Set(false)
@@ -262,6 +277,11 @@ func (s *Shell) onlineBusyFor(kind string) *ui.Signal[bool] {
 // catalogMerged 合并本地索引与联网命中：本地在前，同名的联网命中
 // 去掉，不重复的标 Online 排后。查询词与提交的对不上时联网命中不并入。
 func (s *Shell) catalogMerged(kind string) []CatalogResult {
+	all, _ := s.catalogMergedWithCount(kind)
+	return all
+}
+
+func (s *Shell) catalogMergedWithCount(kind string) ([]CatalogResult, int) {
 	var query string
 	if kind == "services" {
 		query = strings.TrimSpace(s.config.serviceQuery.Get())
@@ -270,12 +290,13 @@ func (s *Shell) catalogMerged(kind string) []CatalogResult {
 	}
 	s.config.onlineMaps()
 	local := s.src.Search(kind, query)
+	localCount := len(local)
 	if s.config.onlineSubmitted[kind] != query || s.onlineBusyFor(kind).Peek() {
-		return local
+		return local, localCount
 	}
 	online := s.config.onlineResults[kind]
 	if len(online) == 0 {
-		return local
+		return local, localCount
 	}
 	seen := map[string]bool{}
 	for _, r := range local {
@@ -290,7 +311,7 @@ func (s *Shell) catalogMerged(kind string) []CatalogResult {
 		r.Added = inConfig[r.Name]
 		local = append(local, r)
 	}
-	return local
+	return local, localCount
 }
 
 // addCatalogEntry 是目录「添加」按钮的入口：在线命中且频道未订阅时
@@ -308,50 +329,58 @@ func (s *Shell) addCatalogEntry(kind string, r CatalogResult) {
 // 成功再把包按正常流程加进配置。网络操作异步，查不到片段就报在配置页。
 func (s *Shell) confirmSubscribe() {
 	r := s.config.subscribeResult
+	repoRoot := s.src.Overview().RepoPath
 	s.config.subscribeOpen.Set(false)
 	s.config.subscribeBusy.Set(true)
+	s.toastInfo("正在获取频道订阅信息…", r.Channel)
 	src := s.src
-	updateAfter(func() func() {
+	s.updateAfter(func() func() {
 		snippet, err := src.ChannelSnippet(r.Channel)
 		return func() {
 			s.config.subscribeBusy.Set(false)
+			if s.src.Overview().RepoPath != repoRoot {
+				return
+			}
 			if err != nil {
 				s.runOrReport(err)
 				return
 			}
-			if a := s.act(); a != nil {
-				if err := a.AddChannel(snippet); err != nil {
-					s.runOrReport(err)
+			s.runAsync(func() error {
+				if a := s.act(); a != nil {
+					return a.AddChannel(snippet)
+				}
+				return nil
+			}, func(addErr error) {
+				if addErr != nil {
+					s.runOrReport(addErr)
 					return
 				}
-			}
-			kind := "packages"
-			if strings.HasSuffix(r.Name, "-service-type") {
-				kind = "services"
-			}
-			s.addFromCatalog(kind, r)
+				kind := "packages"
+				if strings.HasSuffix(r.Name, "-service-type") {
+					kind = "services"
+				}
+				s.addFromCatalog(kind, r)
+			})
 		}
 	})
 }
 
 func (s *Shell) setField(id string, on bool) {
 	if a := s.act(); a != nil {
-		s.runOrReport(s.recordUndoable("已更新开关设置", func() error {
+		s.recordUndoableAsync("已更新开关设置", nil, func() error {
 			return a.SetField(id, ofBool(on))
-		}))
+		})
 	}
 }
 
 func (s *Shell) setFieldText(id, value string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(s.recordUndoable("已更新配置字段", func() error {
+		s.recordUndoableAsync("已更新配置字段", nil, func() error {
 			return a.SetField(id, value)
-		}))
+		})
 	}
 }
 
-// editServiceField 编辑服务展开区的字段：按字段归属走 SetServiceField，
-// 值换回 Scheme 原文。
 func (s *Shell) editServiceField(f Field, value string) {
 	a := s.act()
 	if a == nil {
@@ -361,75 +390,83 @@ func (s *Shell) editServiceField(f Field, value string) {
 	if f.FieldName != "" {
 		label = "已更新 " + f.FieldName
 	}
-	s.runOrReport(s.recordUndoable(label, func() error {
+	s.recordUndoableAsync(label, nil, func() error {
 		return a.SetServiceField(f.ServiceColl, f.ServiceIndex, f.ConfigType, f.FieldName, writeValueOf(value, f.Kind))
-	}))
+	})
 }
 
-// setForkexecArg 修改 forkexec start 的一个字符串参数。
 func (s *Shell) setForkexecArg(fieldID string, index int, value string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.SetForkexecArg(fieldID, index, value))
+		s.recordUndoableAsync("已更新启动参数", nil, func() error {
+			return a.SetForkexecArg(fieldID, index, value)
+		})
 	}
 }
 
-// addForkexecArg 在 forkexec argv 末尾添加一个字符串参数。
 func (s *Shell) addForkexecArg(fieldID, value string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.AddForkexecArg(fieldID, value))
+		s.recordUndoableAsync("已添加启动参数", nil, func() error {
+			return a.AddForkexecArg(fieldID, value)
+		})
 	}
 }
 
-// removeForkexecArg 移除 forkexec argv 的一个参数；引用参数也能移除
-// （字节区间删除，与可编辑性无关）。
 func (s *Shell) removeForkexecArg(fieldID string, index int) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.RemoveForkexecArg(fieldID, index))
+		s.recordUndoableAsync("已移除启动参数", nil, func() error {
+			return a.RemoveForkexecArg(fieldID, index)
+		})
 	}
 }
 
-// addFileSystem 向 file-systems 集合插入骨架记录。
 func (s *Shell) addFileSystem(collID string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.AddFileSystem(collID))
+		s.recordUndoableAsync("已添加文件系统记录", nil, func() error {
+			return a.AddFileSystem(collID)
+		})
 	}
 }
 
-// setAlistValue 修改键值表一对的值（键不动）。
 func (s *Shell) setAlistValue(collID string, i int, value string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.SetPair(collID, i, "", value))
+		s.recordUndoableAsync("已更新键值项", nil, func() error {
+			return a.SetPair(collID, i, "", value)
+		})
 	}
 }
 
-// listInsert/listRemove 编辑 append 字段的锚定列表；item 加引号成字符串。
 func (s *Shell) listInsert(fieldID string, anchor int, item string) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.ListInsert(fieldID, anchor, "\""+item+"\""))
+		s.recordUndoableAsync("已添加列表项", nil, func() error {
+			return a.ListInsert(fieldID, anchor, "\""+item+"\"")
+		})
 	}
 }
 
 func (s *Shell) listRemove(fieldID string, anchor, item int) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.ListRemove(fieldID, anchor, item))
+		s.recordUndoableAsync("已移除列表项", nil, func() error {
+			return a.ListRemove(fieldID, anchor, item)
+		})
 	}
 }
 
-// listSet 改写锚定列表的一项。字符串条目（quoted）加引号并转义写回；
-// 符号与计算形式按输入原文写回，由模型校验是恰好一个平衡形式。
 func (s *Shell) listSet(fieldID string, anchor, item int, text string, quoted bool) {
 	if a := s.act(); a != nil {
 		if quoted {
 			text = sexp.QuoteString(text)
 		}
-		s.runOrReport(a.ListSet(fieldID, anchor, item, text))
+		s.recordUndoableAsync("已更新列表项", nil, func() error {
+			return a.ListSet(fieldID, anchor, item, text)
+		})
 	}
 }
 
-// listMove 把锚定列表的一项上移或下移一位。
 func (s *Shell) listMove(fieldID string, anchor, item, to int) {
 	if a := s.act(); a != nil {
-		s.runOrReport(a.ListMove(fieldID, anchor, item, to))
+		s.recordUndoableAsync("已调整列表顺序", nil, func() error {
+			return a.ListMove(fieldID, anchor, item, to)
+		})
 	}
 }
 

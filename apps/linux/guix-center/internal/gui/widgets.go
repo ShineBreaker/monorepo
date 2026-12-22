@@ -36,11 +36,30 @@ func styleDialog(backdrop, panel ui.Element, width float32, extra ...style.Attr)
 
 // editFrame 给行内编辑的输入控件画出形状：内陷填充、无描边，焦点时才出现
 // accent 边框。平时靠填充与正文区分，不靠线；边框宽度恒为 1px，聚焦不跳动。
-//
-// 用法：元素是调用点创建的 TextInputBase/TextAreaBase，editFrame 接管它
-// 的填充与边框；调用点不再设背景。
 func editFrame(e ui.Element) ui.Element {
-	return e.Style(style.Padding(padControlY, padControlX), style.Radius(wellRadius), style.Background(fillWell), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Focused(style.BorderColor(borderFocus)), ui.Animate(trEffect))
+	return e.Style(style.Padding(padControlY, padControlX), style.Radius(wellRadius), style.Background(fillWell), style.BorderWidth(borderThin), style.BorderColor(style.Transparent), style.Focused(style.BorderColor(borderFocus)), ui.Animate(trEffect))
+}
+
+// inlineEditInput 是行内编辑单行输入框：直接使用 editFrame 圆角，避免
+// valueInput 胶囊与 editFrame 圆角的双重样式覆盖。
+func inlineEditInput(v *ui.Signal[string]) *ui.TextInputElement {
+	ti := ui.TextInput(v)
+	ti.Element = editFrame(ti.Element).Style(style.MinHeight(minHeightControl))
+	return ti
+}
+
+// onSubmitSafe guards Enter submission against active CJK/IME preedit
+// composition (MyGo editKey invokes submit without checking ed.composing).
+func onSubmitSafe(ti *ui.TextInputElement, fn func()) *ui.TextInputElement {
+	if ti == nil || fn == nil {
+		return ti
+	}
+	return ti.OnSubmit(func() {
+		if ti.Composing() {
+			return
+		}
+		fn()
+	})
 }
 
 // valueInput 是标准单行输入框：胶囊形、内陷填充、无描边。返回带类型的
@@ -64,8 +83,12 @@ func numberStepper(value *ui.Signal[float64], lo, hi, step float64, onChange fun
 			onChange(v)
 		}
 	}
-	round := func(label string, onClick func()) {
-		btn := ui.ButtonBase().Style(
+	round := func(glyph, tip string, onClick func()) {
+		btn := ui.ButtonBase().Label(tip).Tooltip(tip).Style(
+			style.MinWidth(minHeightControl),
+			style.MinHeight(minHeightControl),
+			style.Align(style.Center),
+			style.Justify(style.Center),
 			style.Padding(padControlY, gapTight),
 			style.Radius(buttonPillRadius),
 			style.Hover(style.Background(stateHover)),
@@ -73,14 +96,14 @@ func numberStepper(value *ui.Signal[float64], lo, hi, step float64, onChange fun
 			ui.Animate(trButton),
 		).OnClick(onClick)
 		btn.Children(func() {
-			ui.Text(label).Style(textStyleBodyMedium(), style.TextColor(textSecondary))
+			ui.Text(glyph).Style(textStyleBodyMedium(), style.TextColor(textSecondary))
 		})
 	}
-	ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.Padding(padControlY), style.Radius(pillRadius), style.Background(fillWell)).Children(func() {
-		round("−", func() { step_(-step) })
+	ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), style.Padding(space0, padControlY), style.Radius(pillRadius), style.Background(fillWell)).Children(func() {
+		round("−", "减少", func() { step_(-step) })
 		ti := ui.TextInput(draft)
-		ti.Style(style.Width(48), style.MinHeight(24), style.Padding(space0), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(0), style.TextAlign(style.Center))
-		ti.OnSubmit(func() {
+		ti.Style(style.Width(48), style.MinHeight(minHeightControl), style.Padding(space0), style.Radius(controlRadius), style.Background(style.Transparent), style.BorderWidth(borderNone), style.TextAlign(style.Center), tabularNums())
+		onSubmitSafe(ti, func() {
 			v, err := strconv.ParseFloat(strings.TrimSpace(draft.Peek()), 64)
 			if err != nil {
 				draft.Set(numText(value.Peek()))
@@ -93,11 +116,190 @@ func numberStepper(value *ui.Signal[float64], lo, hi, step float64, onChange fun
 				onChange(v)
 			}
 		})
-		round("+", func() { step_(step) })
+		round("+", "增加", func() { step_(step) })
 	})
 }
 
 func numText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// segmentedSelect renders 2..5 mutually exclusive options inline as an MD3E
+// segmented control (docs/DESIGN.md §7).
+func segmentedSelect(selected *ui.Signal[string], options []string, onChange func(string)) ui.Element {
+	row := ui.Row().Role(ui.RoleTabList).Style(
+		style.Align(style.Center),
+		style.Gap(segGap),
+		style.Padding(padControlY),
+		style.Radius(pillRadius),
+		style.Background(fillWell),
+		style.NoShrink(true),
+	)
+	row.Children(func() {
+		for _, opt := range options {
+			o := opt
+			active := func() bool { return selected.Get() == o }
+			btn := ui.ButtonBase().Role(ui.RoleTab).Style(
+				style.MinHeight(minHeightControl),
+				style.Padding(padControlY, padControlX),
+				style.Radius(pillRadius),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Background(func() style.Color {
+					if active() {
+						return palSecondaryContainer()
+					}
+					return style.Transparent
+				}),
+				style.Hover(style.Background(stateHover)),
+				style.Pressed(style.Radius(pressRadius), style.Scale(0.97)),
+				ui.Animate(trButton),
+			).OnClick(func() {
+				if selected.Peek() == o {
+					return
+				}
+				selected.Set(o)
+				if onChange != nil {
+					onChange(o)
+				}
+			})
+			btn.Children(func() {
+				ui.Text(o).Style(
+					textStyleLabel(),
+					style.NoWrap(true),
+					style.FontWeight(func() style.Weight {
+						if active() {
+							return style.Semibold
+						}
+						return style.Medium
+					}),
+					style.TextColor(func() style.Color {
+						if active() {
+							return palOnSecondaryContainer()
+						}
+						return textPrimary()
+					}),
+				)
+			})
+		}
+	})
+	return row
+}
+
+// loadingButton renders a tonal or filled button with locked width during
+// loading: the label stays in layout transparently while a spinner overlays the
+// center, preventing adjacent buttons from shifting (docs/DESIGN.md §9).
+func loadingButton(label string, filled bool, busy func() bool, disabled func() bool, onClick func()) ui.Element {
+	bg := palSecondaryContainer
+	fg := palOnSecondaryContainer
+	hov := stateHover
+	prs := statePressed
+	if filled {
+		bg = palPrimary
+		fg = palOnPrimary
+		hov = stateAccentHover
+		prs = stateAccentPressed
+	}
+	isBusy := func() bool { return busy != nil && busy() }
+	isDisabled := func() bool {
+		if isBusy() {
+			return true
+		}
+		return disabled != nil && disabled()
+	}
+	btn := ui.ButtonBase().Disabled(isDisabled).Style(
+		style.Position(style.Relative),
+		style.MinHeight(minHeightControl),
+		style.Padding(padControlY, padPrimaryX),
+		style.Radius(buttonPillRadius),
+		style.Background(bg),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Hover(style.Background(hov)),
+		style.Pressed(style.Background(prs), style.Radius(pressRadius), style.Scale(0.96)),
+		ui.Animate(trButton),
+	).OnClick(func() {
+		if !isBusy() && onClick != nil {
+			onClick()
+		}
+	})
+	btn.Children(func() {
+		ui.Text(label).Style(
+			textStyleLabel(),
+			style.NoWrap(true),
+			style.TextColor(fg),
+			style.Opacity(func() float32 {
+				if isBusy() {
+					return 0
+				}
+				return 1
+			}),
+		)
+		ui.Show(isBusy, func() {
+			ui.Row().Style(
+				style.Position(style.Absolute),
+				style.Left(space0),
+				style.Top(space0),
+				style.Right(space0),
+				style.Bottom(space0),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+			).Children(func() {
+				ui.Spinner()
+			})
+		})
+	})
+	return btn
+}
+
+// destructiveFilledButton is reserved exclusively for irreversible confirmation
+// modals (docs/DESIGN.md §10), never for inline row actions.
+func destructiveFilledButton[V ui.StringValue](label V) ui.Element {
+	return ui.Button(label).Style(
+		style.Padding(padRowY, padPrimaryX),
+		style.MinHeight(minHeightControl),
+		style.Radius(buttonPillRadius),
+		style.Background(palError),
+		style.TextColor(palOnError),
+		style.BorderWidth(borderNone),
+		style.BorderColor(style.Transparent),
+		style.Hover(style.Opacity(0.92)),
+		style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
+		ui.Animate(trButton),
+	)
+}
+
+// confirmDialog renders a unified MD3E modal confirmation dialog with
+// bottom-right [Cancel left] [Confirm right]. For destructive operations the
+// confirm button uses destructiveFilledButton and Cancel receives default focus
+// so pressing Enter cannot accidentally destroy data (docs/DESIGN.md §10).
+func confirmDialog(open *ui.Signal[bool], title, message func() string, cancelLabel, confirmLabel string, destructive bool, onConfirm func()) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		styleDialog(backdrop, panel, 460)
+		ui.Text(title).Style(textStyleDialogTitle())
+		ui.Text(message).Style(textStyleBody(), style.TextColor(textSecondary), style.Wrap(true))
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapTight, space0, space0, space0)).Children(func() {
+			cancelBtn := textButton(cancelLabel).OnClick(func() {
+				open.Set(false)
+			})
+			if destructive {
+				cancelBtn.AutoFocus()
+				destructiveFilledButton(confirmLabel).OnClick(func() {
+					open.Set(false)
+					if onConfirm != nil {
+						onConfirm()
+					}
+				})
+			} else {
+				confirmBtn := filledButton(confirmLabel).OnClick(func() {
+					open.Set(false)
+					if onConfirm != nil {
+						onConfirm()
+					}
+				})
+				confirmBtn.AutoFocus()
+			}
+		})
+	})
+}
 
 // styleMenu 给 PopoverMenuButton 菜单加 MD3E 卡片浮层与弹出动画。
 // Menu.Style 通过 baseStyle 合入，颜色必须走 theme.go 的静态常量别名。
@@ -107,7 +309,7 @@ func styleMenu(m *ui.Menu) {
 		style.Gap(segGap),
 		style.Radius(popoverRadius),
 		style.Background(colorOverlayBg),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(borderHover),
 		style.Shadow(shadowPopover),
 		menuMotion(),
@@ -136,7 +338,7 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 		style.MaxWidth(280),
 		style.Radius(controlRadius),
 		style.Background(fillWell),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateHover), style.BorderColor(borderHover)),
 		style.Focused(style.BorderColor(borderFocus)),
@@ -148,7 +350,7 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 			style.SingleLine(true),
 			style.MaxLines(1),
 			style.Ellipsis("…"),
-			style.FontSize(fontBody),
+			textStyleBody(),
 			style.Grow(1),
 			style.MinWidth(0),
 		)
@@ -200,7 +402,7 @@ func valueSelect(selected *ui.Signal[string], options []string) ui.Element {
 						ui.Icon(iconCheck).Style(iconSize(iconSM), style.TextColor(textAccent))
 					})
 				})
-				ui.Text(opt).Style(style.FontSize(fontBody), style.SingleLine(true))
+				ui.Text(opt).Style(textStyleBody(), style.SingleLine(true))
 			})
 		}
 	})
@@ -215,7 +417,7 @@ func inputLook() style.Attr {
 		style.MinHeight(minHeightControl),
 		style.Radius(pillRadius),
 		style.Background(fillWell),
-		style.BorderWidth(1),
+		style.BorderWidth(borderThin),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.BorderColor(borderHover)),
 		style.Focused(style.BorderColor(borderFocus)),
@@ -232,7 +434,7 @@ func filledButton[V ui.StringValue](label V) ui.Element {
 		style.Radius(buttonPillRadius),
 		style.Background(palPrimary),
 		style.TextColor(palOnPrimary),
-		style.BorderWidth(0),
+		style.BorderWidth(borderNone),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateAccentHover)),
 		style.Pressed(style.Background(stateAccentPressed), style.Radius(pressRadius), style.Scale(0.96)),
@@ -248,7 +450,7 @@ func tonalButton[V ui.StringValue](label V) ui.Element {
 		style.Radius(buttonPillRadius),
 		style.Background(palSecondaryContainer),
 		style.TextColor(palOnSecondaryContainer),
-		style.BorderWidth(0),
+		style.BorderWidth(borderNone),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateHover)),
 		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
@@ -264,7 +466,7 @@ func textButton[V ui.StringValue](label V) ui.Element {
 		style.Radius(buttonPillRadius),
 		style.Background(style.Transparent),
 		style.TextColor(textAccent),
-		style.BorderWidth(0),
+		style.BorderWidth(borderNone),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateHover)),
 		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
@@ -280,7 +482,7 @@ func dangerTextButton[V ui.StringValue](label V) ui.Element {
 		style.Radius(buttonPillRadius),
 		style.Background(style.Transparent),
 		style.TextColor(textDanger),
-		style.BorderWidth(0),
+		style.BorderWidth(borderNone),
 		style.BorderColor(style.Transparent),
 		style.Hover(style.Background(stateHover)),
 		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
@@ -477,7 +679,7 @@ func kbdBadge(keys string) {
 		textStyleCaption(),
 		style.FontWeight(style.Medium),
 		style.NoWrap(true),
-		style.Padding(padBadgeY, padBadgeX),
+		style.Padding(space0, padBadgeX),
 		style.Radius(kbdRadius),
 		style.Background(fillWell),
 	)
@@ -516,10 +718,10 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 		ui.Icon(ic).Style(iconSize(iconMD), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 			if title != "" {
-				ui.Text(title).Style(style.FontSize(fontBody), style.FontWeight(style.Semibold), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
+				ui.Text(title).Style(textStyleBodySemibold(), style.TextColor(func() style.Color { return chipPair(tone)().fg }))
 			}
 			if body != "" {
-				ui.Text(body).Style(style.FontSize(fontLabel), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
+				ui.Text(body).Style(textStyleLabel(), style.TextColor(func() style.Color { return chipPair(tone)().fg }), style.Wrap(true))
 			}
 		})
 		if actionLabel != "" && onAction != nil {
@@ -528,7 +730,7 @@ func inlineBanner(tone, title, body, actionLabel string, onAction func(), onDism
 				style.Radius(buttonPillRadius),
 				style.Background(style.Transparent),
 				style.TextColor(func() style.Color { return chipPair(tone)().fg }),
-				style.BorderWidth(0),
+				style.BorderWidth(borderNone),
 				style.BorderColor(style.Transparent),
 				style.Hover(style.Background(stateHover)),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
@@ -596,11 +798,11 @@ func chipPair(tone string) func() chipColors {
 		case "accent":
 			return chipColors{p.OnPrimaryContainer, p.PrimaryContainer}
 		case "warn":
-			return chipColors{p.OnSecondaryContainer, p.SecondaryContainer}
+			return chipColors{p.OnWarningContainer, p.WarningContainer}
 		case "danger":
 			return chipColors{p.OnErrorContainer, p.ErrorContainer}
 		case "ok":
-			return chipColors{p.OnTertiaryContainer, p.TertiaryContainer}
+			return chipColors{p.OnSuccessContainer, p.SuccessContainer}
 		default:
 			return chipColors{p.OnSurfaceVariant, p.SurfaceContainer}
 		}
@@ -718,7 +920,7 @@ func (s *Shell) jobPanel() {
 					key, label := tab.key, tab.label
 					ui.Button(label).Style(
 						style.MinHeight(minHeightControl),
-						style.BorderWidth(0),
+						style.BorderWidth(borderNone),
 						style.BorderColor(style.Transparent),
 						style.Hover(style.Background(stateHover)),
 						style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
@@ -733,7 +935,7 @@ func (s *Shell) jobPanel() {
 								)
 							}
 							return style.Of(
-								style.Padding(padControlY, padControlX),
+								style.Padding(padControlY, padPrimaryX),
 								style.Radius(buttonPillRadius),
 								style.Background(style.Transparent),
 								style.TextColor(textAccent),
@@ -780,12 +982,12 @@ func (s *Shell) jobPanel() {
 					btn.Tooltip("隐藏已结束的作业面板（Ctrl+J 可重新打开）")
 				}
 			})
-			ui.Button(func() string {
+			textButton(func() string {
 				if s.jobOpen.Get() {
 					return locales.JobHide()
 				}
 				return locales.JobShow()
-			}).Style(style.Padding(padControlY, padControlX), style.Radius(pillRadius), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent), style.TextColor(textAccent)).OnClick(func() {
+			}).OnClick(func() {
 				s.jobOpen.Set(!s.jobOpen.Peek())
 			})
 		})
@@ -886,13 +1088,14 @@ func bytesString(n uint64) string {
 // LogPath is the job's whole log; the failed nodes of Tree each carry
 // their own Guix build log.
 type JobLine struct {
-	ID      string
-	Title   string
-	State   string
-	Detail  string
-	Lines   []string
-	Tree    *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
-	LogPath string
+	ID       string
+	Title    string
+	State    string
+	Detail   string
+	Lines    []string
+	LinesSeq uint64
+	Tree     *buildtree.Snapshot // 构建作业的树快照，nil 为普通作业
+	LogPath  string
 }
 
 // jobFailureView 是失败作业横幅的内容。title 为空即没有横幅：没有失败

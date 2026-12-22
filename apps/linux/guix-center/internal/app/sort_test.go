@@ -39,7 +39,7 @@ func TestSortCollectionByTime(t *testing.T) {
 		t.Setenv("GIT_AUTHOR_DATE", date)
 		t.Setenv("GIT_COMMITTER_DATE", date)
 		gitRun(t, root, "add", "--", "config.scm", "svc.scm")
-		gitRun(t, root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "--no-verify", "-m", message)
+		gitRun(t, root, "-c", "commit.gpgsign=false", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "--no-verify", "-m", message)
 	}
 	commit("2020-01-01T00:00:00Z", "test: init")
 	writeTestFile(t, root, "svc.scm", `(define-module (svc))

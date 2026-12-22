@@ -146,6 +146,7 @@ func (j runningJob) Write(p []byte) (int, error) {
 	if term.pending && len(j.job.Lines) > 0 {
 		pos = len(j.job.Lines) - 1
 		j.job.Lines = j.job.Lines[:pos]
+		j.job.LinesSeq++
 		term.pending = false
 	}
 	for _, line := range commits {
@@ -247,6 +248,7 @@ func (j *Job) appendLine(line string) {
 	if len(j.Lines) > 400 {
 		j.Lines = j.Lines[len(j.Lines)-400:]
 	}
+	j.LinesSeq++
 }
 
 func (j runningJob) run(fn func(context.Context, io.Writer) error) error {

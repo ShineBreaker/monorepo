@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/shinebreaker/guix-center/internal/app"
 	"github.com/shinebreaker/guix-center/internal/catalog"
 	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/internal/deploy"
@@ -24,6 +25,7 @@ type channelSearch struct {
 	query     *ui.Signal[string]
 	submitted string
 	busy      *ui.Signal[bool]
+	seq       uint64
 	matches   []catalog.Channel
 	err       error
 }
@@ -50,6 +52,7 @@ type deployState struct {
 	// 先确认再从 channels.scm 删除声明。
 	chanRemoveOpen *ui.Signal[bool]
 	chanRemoveName string
+	pruneOpen      *ui.Signal[bool]
 	applyOpen      *ui.Signal[bool]
 	applyHome      bool              // 确认后仅应用 Home
 	applyEmbedded  bool              // 仅应用 Home 而 Home 内嵌在系统配置里：没有单独的待应用摘要
@@ -68,6 +71,7 @@ func newDeployState() deployState {
 		splitPct:       ui.NewSignal(0.5),
 		restoreOpen:    ui.NewSignal(false),
 		chanRemoveOpen: ui.NewSignal(false),
+		pruneOpen:      ui.NewSignal(false),
 		applyOpen:      ui.NewSignal(false),
 
 		editHistoryExpanded: ui.NewSignal(false),
@@ -244,7 +248,7 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 				style.Padding(padControlY, padPrimaryX),
 				style.MinHeight(minHeightControl),
 				style.Radius(buttonPillRadius),
-				style.BorderWidth(0),
+				style.BorderWidth(borderNone),
 				style.BorderColor(style.Transparent),
 				style.Pressed(style.Radius(pressRadius), style.Scale(0.96)),
 				style.Dynamic(func() style.Attr {
@@ -270,7 +274,7 @@ func (s *Shell) deployTabBar(activeTab *ui.Signal[string]) {
 			})
 			btn.Children(func() {
 				ui.Text(label).Style(
-					style.FontSize(fontBody),
+					textStyleBody(),
 					style.NoWrap(true),
 					style.Dynamic(func() style.Attr {
 						if isActive() {
@@ -309,13 +313,11 @@ func (s *Shell) pageDeployTabs(tab string) {
 
 // tabCurrent: the hero card, four stat tiles, recent jobs.
 func (s *Shell) tabCurrent() {
-	// 概览、作业与环境设置都来自数据源：整页随 srcRev 重建。页内只有
-	// 按钮与文字，重建无损，因此正文里的普通 if/for 是重建语义。
-	ui.Dynamic(func() {
-		_ = s.srcRev.Get()
-		ov := s.src.Overview()
-		now := time.Now()
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Dynamic(func() {
+			_ = s.srcRev.Get()
+			ov := s.src.Overview()
+			now := time.Now()
 			ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
 				s.issuesCard()
 				s.deployIntentBanner(ov)
@@ -339,7 +341,7 @@ func (s *Shell) tabCurrent() {
 							ui.Text(locales.HomeGeneration(ov.HomeNumber)).Style(textStyleBody())
 						})
 						ui.Column().Style(style.Gap(gapTight), style.Align(style.End)).Children(func() {
-							filledButton(locales.ActionApply()).Style(style.FontSize(fontCardTitle), style.Padding(padInset, pagePadding)).OnClick(func() {
+							filledButton(locales.ActionApply()).Style(style.Padding(padInset, pagePadding)).OnClick(func() {
 								s.openApply(false)
 							})
 							ui.Text(locales.ApplyHint(ov.PendingCount)).Style(textStyleLabelMuted())
@@ -621,7 +623,7 @@ func (s *Shell) tabHistory() {
 								}
 							})
 						case 1:
-							ui.Text(r.Time.Format("2006-01-02 15:04:05"))
+							ui.Text(r.Time.Format("2006-01-02 15:04")).Tooltip(r.Time.Format("2006-01-02 15:04:05")).Style(tabularNums())
 						case 2:
 							ui.Text(r.Label).Style(style.SingleLine(true))
 						case 3:
@@ -665,7 +667,7 @@ const editHistoryCollapsed = 5
 // 恢复并给撤销 Toast（恢复自身入链，误恢复可再恢复），否则确认框。
 func (s *Shell) editHistoryCard() {
 	ui.Dynamic(func() {
-		_ = s.srcRev.Get()
+		_ = s.historyRev.Get()
 		_ = s.deploy.rev.Get()
 		expanded := s.deploy.editHistoryExpanded.Get()
 		snaps, err := s.src.Snapshots()
@@ -700,7 +702,7 @@ func (s *Shell) editHistoryCard() {
 				sn := snaps[i]
 				// 有折叠按钮时每行都画分隔线，按钮自成一行。
 				listRow(i == count-1 && !foldable, func() {
-					ui.Text(sn.When.Format("01-02 15:04")).Style(textStyleLabelMuted(), style.Width(90), style.NoShrink(true))
+					ui.Text(sn.When.Format("01-02 15:04")).Tooltip(sn.When.Format("2006-01-02 15:04:05")).Style(textStyleLabelMuted(), style.Width(92), style.NoShrink(true), tabularNums())
 					ui.Text(sn.Subject).Style(textStyleBody(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					tonalButton(locales.ActionRestore()).OnClick(func() {
 						s.restoreDirectOrConfirm(sn.Hash, sn.Subject)
@@ -729,7 +731,7 @@ func (s *Shell) channelDirectory() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			input := valueInput(state.query)
 			input.Placeholder("输入频道名或关键词，例如 nonguix、rosenthal…")
-			input.OnSubmit(func() { s.searchChannels() })
+			onSubmitSafe(input, func() { s.searchChannels() })
 			input.Style(style.Grow(1))
 			search := tonalButton(locales.ActionSearch()).Disabled(func() bool {
 				return state.busy.Get() || strings.TrimSpace(state.query.Get()) == ""
@@ -773,9 +775,15 @@ func (s *Shell) channelDirectory() {
 					if s.src.HasChannel(hit.Name) {
 						chip(locales.CatalogAdded(), "ok")
 					} else {
-						filledButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").OnClick(func() {
+						tonalButton(locales.ActionAdd()).Disabled(hit.SubscriptionSnippet == "").OnClick(func() {
 							if a := s.act(); a != nil {
-								s.runOrReport(a.AddChannel(hit.SubscriptionSnippet))
+								s.runAsync(func() error { return a.AddChannel(hit.SubscriptionSnippet) }, func(err error) {
+									if err != nil {
+										s.runOrReport(err)
+										return
+									}
+									s.toastInfo("已添加频道 "+hit.Name, "")
+								})
 							}
 						})
 					}
@@ -790,9 +798,11 @@ func (s *Shell) channelDirectory() {
 func (s *Shell) searchChannels() {
 	state := &s.deploy.channels
 	query := strings.TrimSpace(state.query.Peek())
-	if query == "" || state.busy.Peek() {
+	if query == "" {
 		return
 	}
+	state.seq++
+	seq := state.seq
 	state.submitted, state.matches, state.err = query, nil, nil
 	state.busy.Set(true)
 	s.deploy.touch()
@@ -800,6 +810,9 @@ func (s *Shell) searchChannels() {
 	updateAfter(func() func() {
 		hits, err := src.FindChannels(query)
 		return func() {
+			if state.seq != seq {
+				return
+			}
 			state.matches, state.err = hits, err
 			state.busy.Set(false)
 			s.deploy.touch()
@@ -875,14 +888,14 @@ func (s *Shell) tabChannels() {
 								cb.Tooltip(channelRowLockHint(r))
 							}
 						case 1:
-							ui.Text(r.URL).Style(style.FontSize(fontLabel), style.SingleLine(true))
+							ui.Text(r.URL).Style(textStyleLabel(), style.SingleLine(true))
 						case 2:
 							ui.Text(r.Branch)
 						case 3:
 							if r.Commit == "" {
 								ui.Text("—").Style(textStyleLabelMuted())
 							} else {
-								ui.Text(r.Commit).Style(style.FontSize(fontLabel))
+								ui.Text(r.Commit).Style(textStyleLabel())
 							}
 						case 4:
 							// 锁定列是索引与部署对齐的版本；与已部署不一致时
@@ -890,9 +903,9 @@ func (s *Shell) tabChannels() {
 							if r.Locked == "" {
 								ui.Text("—").Style(textStyleLabelMuted())
 							} else if r.Commit != "" && r.Locked != r.Commit {
-								ui.Text(r.Locked).Style(style.FontSize(fontLabel), style.TextColor(textWarn))
+								ui.Text(r.Locked).Style(textStyleLabel(), style.TextColor(textWarn))
 							} else {
-								ui.Text(r.Locked).Style(style.FontSize(fontLabel))
+								ui.Text(r.Locked).Style(textStyleLabel())
 							}
 						case 5:
 							ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
@@ -910,7 +923,7 @@ func (s *Shell) tabChannels() {
 								}
 							})
 						}
-					}).Style(style.Width(style.Fill), style.Height(float32(min(40+34*len(rows), 420))))
+					}).Style(style.Width(style.Fill), style.Height(float32(min(40+36*len(rows), 420))))
 				})
 			})
 			ui.Column().Style(style.Height(pagePadding))
@@ -942,7 +955,7 @@ func (s *Shell) tabMaintenance() {
 			card(locales.SectionGenerations(), "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					tonalButton(locales.ActionPrune()).OnClick(func() {
-						s.prune()
+						s.deploy.pruneOpen.Set(true)
 					})
 					textButton(locales.ActionLocateUpdate()).OnClick(func() {
 						s.locateUpdate()
@@ -953,6 +966,10 @@ func (s *Shell) tabMaintenance() {
 			card(locales.SectionFormat(), "", func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					tonalButton(locales.ActionFormatAll()).OnClick(func() {
+						if s.canSnapshotUndo() {
+							s.formatAll()
+							return
+						}
 						s.formatAllOpen.Set(true)
 					})
 				})
@@ -966,14 +983,27 @@ func (s *Shell) tabMaintenance() {
 // openApply 打开应用确认框。语义摘要在打开时从 Pending 的双层文本算出：
 // 结构化对比按名字匹配服务、软件包与配置字段，重排与格式化不算变化。
 func (s *Shell) openApply(home bool) {
-	pending := s.src.Pending()
-	pair := pending.System
-	if home {
-		pair = pending.Home
+	type pendingSemProvider interface {
+		PendingSem() app.PendingSem
 	}
 	var sems []config.SemEntry
-	if pair.New.Text != "" {
-		sems = config.SemDiff(pair.Old.Text, pair.New.Text)
+	if sp, ok := s.src.(pendingSemProvider); ok {
+		ps := sp.PendingSem()
+		if home {
+			sems = ps.Home
+		} else {
+			sems = ps.System
+		}
+	}
+	if len(sems) == 0 {
+		pending := s.src.Pending()
+		pair := pending.System
+		if home {
+			pair = pending.Home
+		}
+		if pair.New.Text != "" {
+			sems = config.SemDiff(pair.Old.Text, pair.New.Text)
+		}
 	}
 	// 内嵌的 Home 没有单独的待应用对比，确认框说明这一点而不冒充「没有变化」。
 	embedded := false

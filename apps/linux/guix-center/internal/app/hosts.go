@@ -54,6 +54,9 @@ func (a *App) SelectHost(name string) error {
 	}
 	a.mu.Lock()
 	a.repo, a.model = next, model
+	a.deployMarkEpoch++
+	a.baselineCaches = nil
+	a.pendingSem = PendingSem{}
 	a.filesRevision++
 	a.filePaths = nil
 	a.pending = deploy.Pending{}

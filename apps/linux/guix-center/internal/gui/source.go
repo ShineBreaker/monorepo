@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -32,12 +33,59 @@ type AppSource struct {
 	App *app.App
 
 	iconCache *packageIcons
+	cache     *appSourceCache
+}
+
+type appSourceCache struct {
+	mu          sync.Mutex
+	model       *config.Model
+	snap        *guixstate.Snapshot
+	idxCount    int
+	firstIdx    *channeldb.Index
+	installed   map[string]string
+	collections []Collection
+	collValid   bool
+	fields      map[string][]Field
+}
+
+func (s AppSource) cacheKey() (m *config.Model, snap *guixstate.Snapshot, idxCount int, firstIdx *channeldb.Index) {
+	m = s.App.Model()
+	snap = s.App.Snapshot()
+	idxs := s.App.Indexes()
+	idxCount = len(idxs)
+	if idxCount > 0 {
+		firstIdx = idxs[0]
+	}
+	return m, snap, idxCount, firstIdx
+}
+
+func (c *appSourceCache) ensureLocked(m *config.Model, snap *guixstate.Snapshot, idxCount int, firstIdx *channeldb.Index) {
+	if c.model != m || c.snap != snap || c.idxCount != idxCount || c.firstIdx != firstIdx {
+		c.model = m
+		c.snap = snap
+		c.idxCount = idxCount
+		c.firstIdx = firstIdx
+		c.installed = nil
+		c.collections = nil
+		c.collValid = false
+		c.fields = nil
+	}
+}
+
+func (s AppSource) setPost(fn func(func())) {
+	if s.iconCache != nil {
+		s.iconCache.setPost(fn)
+	}
 }
 
 // NewAppSource adapts the app state. Icon loads publish through the cache's
 // own generation signal, repainting only the icon elements.
 func NewAppSource(a *app.App) *AppSource {
-	return &AppSource{App: a, iconCache: newPackageIcons(ui.NewSignal(0))}
+	return &AppSource{
+		App:       a,
+		iconCache: newPackageIcons(ui.NewSignal(0)),
+		cache:     &appSourceCache{},
+	}
 }
 
 func (s AppSource) Overview() Overview {
@@ -162,11 +210,21 @@ func (s AppSource) GitState() app.GitState {
 }
 
 func (s AppSource) Collections() []Collection {
-	m := s.App.Model()
+	m, snap, idxCount, firstIdx := s.cacheKey()
 	if m == nil {
 		return nil
 	}
-	installed := installedNames(s.App.Snapshot())
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		s.cache.ensureLocked(m, snap, idxCount, firstIdx)
+		if s.cache.collValid {
+			out := slices.Clone(s.cache.collections)
+			s.cache.mu.Unlock()
+			return out
+		}
+		s.cache.mu.Unlock()
+	}
+	installed := s.installedMap(snap)
 	out := make([]Collection, 0, len(m.Collections))
 	for _, col := range m.Collections {
 		if col.Kind != config.Packages && col.Kind != config.Services && col.Kind != config.FileSystems && col.Kind != config.ModifyServices {
@@ -176,6 +234,34 @@ func (s AppSource) Collections() []Collection {
 			continue // 纯装配层只是布线；被装配层包含的条目改由自身集合展示
 		}
 		out = append(out, s.collectionVM(col, installed))
+	}
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		s.cache.ensureLocked(m, snap, idxCount, firstIdx)
+		s.cache.collections = slices.Clone(out)
+		s.cache.collValid = true
+		s.cache.mu.Unlock()
+	}
+	return out
+}
+
+func (s AppSource) installedMap(snap *guixstate.Snapshot) map[string]string {
+	if s.cache != nil && snap != nil {
+		s.cache.mu.Lock()
+		if s.cache.snap == snap && s.cache.installed != nil {
+			out := s.cache.installed
+			s.cache.mu.Unlock()
+			return out
+		}
+		s.cache.mu.Unlock()
+	}
+	out := installedNames(snap)
+	if s.cache != nil && snap != nil {
+		s.cache.mu.Lock()
+		if s.cache.snap == snap {
+			s.cache.installed = out
+		}
+		s.cache.mu.Unlock()
 	}
 	return out
 }
@@ -642,9 +728,21 @@ func moduleAttach(m *config.Model, id string) string {
 }
 
 func (s AppSource) Fields(group string) []Field {
-	m := s.App.Model()
+	m, snap, idxCount, firstIdx := s.cacheKey()
 	if m == nil {
 		return nil
+	}
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		s.cache.ensureLocked(m, snap, idxCount, firstIdx)
+		if s.cache.fields != nil {
+			if cached, ok := s.cache.fields[group]; ok {
+				out := slices.Clone(cached)
+				s.cache.mu.Unlock()
+				return out
+			}
+		}
+		s.cache.mu.Unlock()
 	}
 	out := make([]Field, 0)
 	for _, f := range m.Fields {
@@ -679,6 +777,15 @@ func (s AppSource) Fields(group string) []Field {
 			vm.Options = s.firmwareOptions()
 		}
 		out = append(out, vm)
+	}
+	if s.cache != nil {
+		s.cache.mu.Lock()
+		s.cache.ensureLocked(m, snap, idxCount, firstIdx)
+		if s.cache.fields == nil {
+			s.cache.fields = map[string][]Field{}
+		}
+		s.cache.fields[group] = slices.Clone(out)
+		s.cache.mu.Unlock()
 	}
 	return out
 }
@@ -1172,7 +1279,7 @@ func (s AppSource) Jobs() []JobLine {
 	jobs := s.App.Jobs()
 	out := make([]JobLine, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines, Tree: j.Tree, LogPath: j.LogPath})
+		out = append(out, JobLine{ID: j.ID, Title: j.Title, State: j.State, Detail: lastLine(j.Lines), Lines: j.Lines, LinesSeq: j.LinesSeq, Tree: j.Tree, LogPath: j.LogPath})
 	}
 	return out
 }
@@ -1182,6 +1289,16 @@ func (s AppSource) Cancel(id string) { s.App.Cancel(id) }
 func (s AppSource) UpdateSettings(edit func(app.Settings) app.Settings) error {
 	return s.App.UpdateSettings(edit)
 }
+
+func (s AppSource) UpdateSettingsAsync(edit func(app.Settings) app.Settings, onErr func(error)) {
+	s.App.UpdateSettingsAsync(edit, onErr)
+}
+
+func (s AppSource) PendingSem() app.PendingSem { return s.App.PendingSem() }
+
+func (s AppSource) RemoveItems(targets []app.ItemTarget) error { return s.App.RemoveItems(targets) }
+
+func (s AppSource) LastWriteUndoHash() string { return s.App.LastWriteUndoHash() }
 
 func (s AppSource) Settings() app.Settings { return s.App.Settings() }
 

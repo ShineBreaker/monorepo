@@ -5,6 +5,7 @@
 package gui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
@@ -43,6 +45,14 @@ type Palette struct {
 	OnError              style.Color
 	ErrorContainer       style.Color
 	OnErrorContainer     style.Color
+	Success              style.Color
+	OnSuccess            style.Color
+	SuccessContainer     style.Color
+	OnSuccessContainer   style.Color
+	Warning              style.Color
+	OnWarning            style.Color
+	WarningContainer     style.Color
+	OnWarningContainer   style.Color
 
 	Surface                 style.Color
 	OnSurface               style.Color
@@ -77,7 +87,7 @@ func (p Palette) UITheme() *ui.Theme {
 		Surface:         p.SurfaceContainer,
 		SurfaceHover:    p.SurfaceContainerHigh,
 		SurfacePressed:  p.SurfaceContainerHighest,
-		Border:          p.OutlineVariant,
+		Border:          p.Outline,
 		Text:            p.OnSurface,
 		TextMuted:       p.OnSurfaceVariant,
 		Accent:          p.Primary,
@@ -86,8 +96,8 @@ func (p Palette) UITheme() *ui.Theme {
 		AccentText:      p.OnPrimary,
 		InactiveAccent:  p.Primary,
 		Danger:          p.Error,
-		Warning:         p.Secondary,
-		Success:         p.Tertiary,
+		Warning:         p.Warning,
+		Success:         p.Success,
 		Selection:       p.PrimaryContainer,
 		Focus:           p.Primary,
 		FocusRingWidth:  2,
@@ -97,7 +107,7 @@ func (p Palette) UITheme() *ui.Theme {
 		Scrollbar:       p.Outline,
 		Radius:          8,
 		Spacing:         4,
-		FontSize:        13,
+		FontSize:        fontBody,
 	}
 	return t
 }
@@ -120,6 +130,14 @@ var baselineLight = Palette{
 	OnError:                 style.Hex("#FFFFFF"),
 	ErrorContainer:          style.Hex("#FFDAD6"),
 	OnErrorContainer:        style.Hex("#410002"),
+	Success:                 style.Hex("#1B6B3A"),
+	OnSuccess:               style.Hex("#FFFFFF"),
+	SuccessContainer:        style.Hex("#D6F5E0"),
+	OnSuccessContainer:      style.Hex("#0B3D1F"),
+	Warning:                 style.Hex("#8A4F00"),
+	OnWarning:               style.Hex("#FFFFFF"),
+	WarningContainer:        style.Hex("#FDECC8"),
+	OnWarningContainer:      style.Hex("#4A2800"),
 	Surface:                 style.Hex("#FAF8FF"),
 	OnSurface:               style.Hex("#1A1B21"),
 	OnSurfaceVariant:        style.Hex("#45464F"),
@@ -152,6 +170,14 @@ var baselineDark = Palette{
 	OnError:                 style.Hex("#690005"),
 	ErrorContainer:          style.Hex("#93000A"),
 	OnErrorContainer:        style.Hex("#FFDAD6"),
+	Success:                 style.Hex("#8AD9A4"),
+	OnSuccess:               style.Hex("#0B3D1F"),
+	SuccessContainer:        style.Hex("#1B4A2C"),
+	OnSuccessContainer:      style.Hex("#D6F5E0"),
+	Warning:                 style.Hex("#F5C16C"),
+	OnWarning:               style.Hex("#4A2800"),
+	WarningContainer:        style.Hex("#5C3B00"),
+	OnWarningContainer:      style.Hex("#FDECC8"),
 	Surface:                 style.Hex("#121318"),
 	OnSurface:               style.Hex("#E3E1E9"),
 	OnSurfaceVariant:        style.Hex("#C5C6D0"),
@@ -296,19 +322,28 @@ func fillTint() style.Color {
 
 // 文字与语义色阶 token（T1–T3 与 4 态语义色），供视图直接引用，替代零散的
 // palOnSurface* 与 style.Palette.* 混用。
+func palSuccess() style.Color            { return paletteOf().Success }
+func palOnSuccess() style.Color          { return paletteOf().OnSuccess }
+func palSuccessContainer() style.Color   { return paletteOf().SuccessContainer }
+func palOnSuccessContainer() style.Color { return paletteOf().OnSuccessContainer }
+func palWarning() style.Color            { return paletteOf().Warning }
+func palOnWarning() style.Color          { return paletteOf().OnWarning }
+func palWarningContainer() style.Color   { return paletteOf().WarningContainer }
+func palOnWarningContainer() style.Color { return paletteOf().OnWarningContainer }
+
 func textPrimary() style.Color   { return paletteOf().OnSurface }
 func textSecondary() style.Color { return paletteOf().OnSurfaceVariant }
 func textDisabled() style.Color  { return paletteOf().Outline }
 func textAccent() style.Color    { return paletteOf().Primary }
-func textSuccess() style.Color   { return paletteOf().Tertiary }
-func textWarn() style.Color      { return paletteOf().Secondary }
+func textSuccess() style.Color   { return paletteOf().Success }
+func textWarn() style.Color      { return paletteOf().Warning }
 func textDanger() style.Color    { return paletteOf().Error }
 
-// borderHairline 是 1px 细边框与防融边描边使用的主题色函数。
-func borderHairline() style.Color { return palOutlineVariant() }
+// borderHairline 是 1px 细边框与防融边描边使用的主题色函数（对比度 >= 3:1）。
+func borderHairline() style.Color { return palOutline() }
 
-// dividerSubtle 是极少数工具栏竖向分隔的半透明细线。
-func dividerSubtle() style.Color { return palOutlineVariant().Alpha(0.45) }
+// dividerSubtle 是极少数工具栏分隔色（实色低干扰角色，避免透明褪色）。
+func dividerSubtle() style.Color { return palOutlineVariant() }
 
 // semDetailBg 是语义变更摘要预览块的轻量叠底。
 func semDetailBg() style.Color { return palSurfaceContainerHighest().Alpha(0.4) }
@@ -393,6 +428,10 @@ func ensureReadablePairs(p *Palette) {
 	p.OnTertiaryContainer = readableOn(p.TertiaryContainer, p.OnTertiaryContainer)
 	p.OnError = readableOn(p.Error, p.OnError)
 	p.OnErrorContainer = readableOn(p.ErrorContainer, p.OnErrorContainer)
+	p.OnSuccess = readableOn(p.Success, p.OnSuccess)
+	p.OnSuccessContainer = readableOn(p.SuccessContainer, p.OnSuccessContainer)
+	p.OnWarning = readableOn(p.Warning, p.OnWarning)
+	p.OnWarningContainer = readableOn(p.WarningContainer, p.OnWarningContainer)
 	p.OnSurface = readableOn(p.Surface, p.OnSurface)
 	p.OnSurfaceVariant = readableOn(p.Surface, p.OnSurfaceVariant)
 }
@@ -467,6 +506,22 @@ func applyRole(p *Palette, name, value string) error {
 		p.ErrorContainer = color
 	case "on_error_container":
 		p.OnErrorContainer = color
+	case "success":
+		p.Success = color
+	case "on_success":
+		p.OnSuccess = color
+	case "success_container":
+		p.SuccessContainer = color
+	case "on_success_container":
+		p.OnSuccessContainer = color
+	case "warning":
+		p.Warning = color
+	case "on_warning":
+		p.OnWarning = color
+	case "warning_container":
+		p.WarningContainer = color
+	case "on_warning_container":
+		p.OnWarningContainer = color
 	case "surface":
 		p.Surface = color
 	case "on_surface":
@@ -497,11 +552,14 @@ func applyRole(p *Palette, name, value string) error {
 // ThemeManager owns the active palette, loads it at startup and reloads it
 // when the file changes. A bad reload keeps the previous good palette.
 type ThemeManager struct {
-	path string
-	dark func() bool
-	mode string // "system", "light", "dark"
+	path       string
+	dark       func() bool
+	systemDark atomic.Bool
+	mode       string // "system", "light", "dark"
 
 	reloadMu     sync.Mutex
+	lastBytes    []byte
+	lastDark     bool
 	mu           sync.RWMutex
 	current      ThemeState
 	onChange     func()
@@ -509,9 +567,13 @@ type ThemeManager struct {
 }
 
 // NewThemeManager loads the theme at path; a broken file falls back to the
-// baseline so the window always opens.
+// baseline so the window always opens. dark is read once here (never under
+// reloadMu from Watch) to prevent AB-BA deadlocks with the UI thread.
 func NewThemeManager(path string, dark func() bool, mode string) *ThemeManager {
 	m := &ThemeManager{path: path, dark: dark, mode: mode, pollInterval: themePollInterval}
+	if dark != nil {
+		m.systemDark.Store(dark())
+	}
 	m.reload(true)
 	return m
 }
@@ -555,6 +617,7 @@ func ThemeSignal() *ui.Signal[*ui.Theme] { return themeObjSig }
 
 // SetDark follows the system appearance; it reloads the matching table.
 func (m *ThemeManager) SetDark(dark bool) {
+	m.systemDark.Store(dark)
 	m.mu.RLock()
 	same := m.current.Palette.Dark == dark
 	m.mu.RUnlock()
@@ -574,10 +637,7 @@ func (m *ThemeManager) darkNow() bool {
 	case "dark":
 		return true
 	}
-	if m.dark == nil {
-		return false
-	}
-	return m.dark()
+	return m.systemDark.Load()
 }
 
 // SetMode switches among following the system, forcing light and forcing
@@ -616,6 +676,11 @@ func (m *ThemeManager) Reload() bool {
 func (m *ThemeManager) reload(initial bool) bool {
 	m.reloadMu.Lock()
 	dark := m.darkNow()
+	raw, readErr := os.ReadFile(m.path)
+	if !initial && dark == m.lastDark && readErr == nil && bytes.Equal(raw, m.lastBytes) {
+		m.reloadMu.Unlock()
+		return false
+	}
 	p, err := LoadTheme(m.path, dark)
 	if err != nil && !initial {
 		m.reloadMu.Unlock()
@@ -623,6 +688,12 @@ func (m *ThemeManager) reload(initial bool) bool {
 	}
 	if err != nil {
 		p = BaselinePalette(dark)
+	}
+	m.lastDark = dark
+	if readErr == nil {
+		m.lastBytes = raw
+	} else {
+		m.lastBytes = nil
 	}
 	m.mu.Lock()
 	changed := initial || m.current.Palette != p

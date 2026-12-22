@@ -56,6 +56,7 @@ func readFile(root *os.Root, rel string) (*File, error) {
 		Path:    rel,
 		Data:    data,
 		SHA256:  sha256.Sum256(data),
+		Size:    info.Size(),
 		ModTime: info.ModTime(),
 		Src:     src,
 	}, nil
@@ -71,6 +72,22 @@ func relativePath(root, path string) (string, error) {
 		return "", fmt.Errorf("%s 在仓库之外: %w", path, errs.ErrValidation)
 	}
 	return rel, nil
+}
+
+func readFileCached(root *os.Root, rel string, prev, preloaded map[string]*File) (*File, error) {
+	if preloaded != nil {
+		if f := preloaded[rel]; f != nil {
+			return f, nil
+		}
+	}
+	if prev != nil {
+		if pf := prev[rel]; pf != nil && pf.Src != nil && pf.Size >= 0 && !pf.ModTime.IsZero() {
+			if info, err := root.Lstat(rel); err == nil && info.Mode().IsRegular() && info.Size() == pf.Size && info.ModTime().Equal(pf.ModTime) {
+				return pf, nil
+			}
+		}
+	}
+	return readFile(root, rel)
 }
 
 func fileBase(rel string) string {

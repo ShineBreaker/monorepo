@@ -51,6 +51,7 @@ func homeRel(rel string) string {
 type Lookup struct {
 	mu       sync.Mutex
 	desktops map[string]string // 包名（小写）→ Icon 值
+	themes   map[string]string // 图标名（小写）→ 最优路径（单次扫描，避免未命中时数百次 stat）
 	scanned  bool
 	cache    map[string]Hit // 小写包名到本地图标及来源，空值记录未命中
 }
@@ -79,6 +80,7 @@ func (l *Lookup) Lookup(pkg string) Hit {
 	defer l.mu.Unlock()
 	if !l.scanned {
 		l.scanDesktops()
+		l.scanThemes()
 		l.scanned = true
 	}
 	key := strings.ToLower(pkg)
@@ -237,6 +239,58 @@ func firstWord(exec string) string {
 
 // findIcon 按 freedesktop 规范在 hicolor 主题里找最接近 48px 的图标。
 // Icon 值可能是绝对路径，也可能是不带扩展的主题名。
+func (l *Lookup) scanThemes() {
+	l.themes = map[string]string{}
+	sizes := []string{"48x48", "64x64", "128x128", "scalable", "256x256", "32x32", "96x96", "512x512", "22x22", "24x24", "16x16"}
+	extRank := func(ext string) int {
+		switch ext {
+		case ".png":
+			return 0
+		case ".svg":
+			return 1
+		case ".xpm":
+			return 2
+		default:
+			return -1
+		}
+	}
+	scanDir := func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		bestExt := map[string]int{}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			rank := extRank(ext)
+			if rank < 0 {
+				continue
+			}
+			key := strings.ToLower(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
+			if prev, exists := bestExt[key]; !exists || rank < prev {
+				bestExt[key] = rank
+				if _, already := l.themes[key]; !already || rank < prev {
+					// Preserve higher-priority dir/size hits already recorded in l.themes
+					if !exists && already {
+						continue
+					}
+					l.themes[key] = filepath.Join(dir, e.Name())
+				}
+			}
+		}
+	}
+	for _, root := range iconRoots {
+		for _, size := range sizes {
+			scanDir(filepath.Join(root, "hicolor", size, "apps"))
+			scanDir(filepath.Join(root, "hicolor", size))
+		}
+		scanDir(root)
+	}
+}
+
 func (l *Lookup) findIcon(name string) string {
 	if strings.HasPrefix(name, "/") {
 		if _, err := os.Stat(name); err == nil {
@@ -244,25 +298,11 @@ func (l *Lookup) findIcon(name string) string {
 		}
 		return ""
 	}
-	sizes := []string{"48x48", "64x64", "128x128", "scalable", "256x256", "32x32", "96x96", "512x512", "22x22", "24x24", "16x16"}
-	for _, root := range iconRoots {
-		for _, size := range sizes {
-			for _, ext := range []string{".png", ".svg", ".xpm"} {
-				for _, sub := range []string{"apps", ""} {
-					path := filepath.Join(root, "hicolor", size, sub, name+ext)
-					if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
-						return path
-					}
-				}
-			}
+	if l.themes != nil {
+		if path, ok := l.themes[strings.ToLower(name)]; ok {
+			return path
 		}
-		// pixmaps 风格的平铺目录
-		for _, ext := range []string{".png", ".svg", ".xpm"} {
-			path := filepath.Join(root, name+ext)
-			if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
-				return path
-			}
-		}
+		return ""
 	}
 	return ""
 }

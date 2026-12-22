@@ -183,7 +183,7 @@ func commitDemoRepo(t *testing.T, root string) {
 	}
 	gitInitDemo(t, root)
 	run("add", "-A")
-	run("-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "test(gui): fixture")
+	run("-c", "user.name=demo", "-c", "user.email=demo@example.com", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-qm", "test(gui): fixture")
 }
 
 // gitInitDemo 初始化仓库：快照链依赖 git 对象库，不需要首个提交。
@@ -492,6 +492,10 @@ func TestRepoFileBrowseHiddenAndEdit(t *testing.T) {
 	if tt.HasText(".hidden") {
 		t.Fatalf("隐藏目录默认不该列出: %v", tt.Texts())
 	}
+	if err := tt.Click("文件树选项"); err != nil {
+		t.Fatalf("打开文件树选项菜单: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("显示隐藏目录"); err != nil {
 		t.Fatalf("切换隐藏目录开关: %v", err)
 	}

@@ -176,7 +176,7 @@ func (s *Shell) serviceStringsEditor(col Collection, it Item, cfg *ServiceConfig
 			ti := valueInput(addDraft)
 			ti.Placeholder(placeholder)
 			ti.Style(style.Grow(1), style.MinWidth(0))
-			ti.OnSubmit(submit)
+			onSubmitSafe(ti, submit)
 			tonalButton(btnLabel).OnClick(submit)
 		})
 	}
@@ -227,7 +227,7 @@ func (s *Shell) serviceGuixExtEditor(col Collection, it Item, cfg *ServiceConfig
 			ti := valueInput(addDraft)
 			ti.Placeholder("输入新的镜像源 URL（https://…）")
 			ti.Style(style.Grow(1), style.MinWidth(0))
-			ti.OnSubmit(submit)
+			onSubmitSafe(ti, submit)
 			tonalButton("添加镜像源").OnClick(submit)
 		})
 	}
@@ -251,7 +251,7 @@ func (s *Shell) serviceShepherdTimerEditor(col Collection, it Item, cfg *Service
 				ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 						chip("排期", "accent")
-						ui.Text(oneLine(timer.Schedule)).Style(style.FontSize(fontLabel), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						ui.Text(oneLine(timer.Schedule)).Style(textStyleLabel(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					})
 					ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
 						chip("命令", "")

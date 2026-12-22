@@ -50,6 +50,7 @@ type gitState struct {
 	commitTexts   []gitCommitFile // 提交对话框里的已暂存文件文本
 	commitSem     []config.SemEntry
 	commitLoading bool
+	commitDiffSeq uint64
 }
 
 func newGitState() gitState {
@@ -404,10 +405,10 @@ func (s *Shell) changeRow(root string, e deploy.GitStatusEntry, staged bool) {
 	})
 	row.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-			ui.Text(letter).Style(style.Width(14), style.FontSize(fontLabel), style.FontWeight(style.Bold), style.TextColor(letterColor))
-			ui.Text(e.Path).Style(style.FontSize(fontBody), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Text(letter).Style(style.Width(16), textStyleLabelStrong(), style.TextColor(letterColor))
+			ui.Text(e.Path).Style(textStyleBody(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			if counts := changeCounts(adds, dels); counts != "" {
-				ui.Text(counts).Style(textStyleCaption(), style.NoWrap(true))
+				ui.Text(counts).Style(textStyleCaption(), tabularNums(), style.NoWrap(true))
 			}
 		})
 	})
@@ -473,7 +474,7 @@ func (s *Shell) gitChangesList(gitRoot string) {
 			style.Padding(padControlY, padControlX),
 			style.Radius(buttonPillRadius),
 			style.Background(fillWell),
-			style.BorderWidth(0),
+			style.BorderWidth(borderNone),
 			style.BorderColor(style.Transparent),
 			style.Hover(style.Background(stateHover)),
 			style.Pressed(style.Radius(pressRadius), style.Scale(0.95)),
@@ -584,15 +585,11 @@ func (s *Shell) gitDiffPane(gitRoot string) {
 				return !g.diffShown()
 			})
 		})
-		ui.AlertDialog(g.discardOpen, locales.ActionDiscard(), func() string {
+		confirmDialog(g.discardOpen, func() string { return locales.ActionDiscard() }, func() string {
 			_ = g.rev.Get()
 			return locales.GitDiscardMessage(g.discardEntry.Path)
-		}, ui.AlertButton{Label: locales.ActionCancel()}, ui.AlertButton{
-			Label:       locales.GitDiscardConfirm(),
-			Destructive: true,
-			OnClick: func() {
-				s.discardGitChange(gitRoot, g.discardEntry)
-			},
+		}, locales.ActionCancel(), locales.GitDiscardConfirm(), true, func() {
+			s.discardGitChange(gitRoot, g.discardEntry)
 		})
 	})
 }
@@ -687,8 +684,7 @@ func (s *Shell) gitSummaryEntry() {
 				return textSecondary()
 			}))
 			ui.Text("待应用配置摘要").Style(
-				style.FontSize(fontBody),
-				style.FontWeight(style.Medium),
+				textStyleBodyMedium(),
 				style.SingleLine(true),
 				style.TextColor(func() style.Color {
 					if active() {
@@ -832,7 +828,7 @@ func (s *Shell) semSummaryLines(entries []config.SemEntry, limit int, hidden fun
 				line += " " + inline
 			}
 			ui.Text(line).Style(
-				style.Width(style.Fill), style.FontSize(fontLabel), style.SingleLine(true), style.Ellipsis("…"),
+				style.Width(style.Fill), textStyleLabel(), style.SingleLine(true), style.Ellipsis("…"),
 				style.TextColor(textSecondary),
 			).Hidden(func() bool { return expanded.Get() })
 		})
@@ -895,6 +891,8 @@ func semKindLabel(kind config.SemKind) string {
 // 完成填入。文本加载慢于用户敲下提交信息也不阻塞——摘要只是参考。
 func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 	g := &s.git
+	g.commitDiffSeq++
+	seq := g.commitDiffSeq
 	g.commitOpen.Set(true)
 	g.commitLoading = true
 	g.commitTexts = nil
@@ -912,6 +910,9 @@ func (s *Shell) openGitCommit(gitRoot string, staged []deploy.GitStatusEntry) {
 			}
 		}
 		return func() {
+			if g.commitDiffSeq != seq {
+				return
+			}
 			g.commitLoading = false
 			g.commitTexts, g.commitSem = files, sems
 			g.touch()
@@ -967,7 +968,7 @@ func (s *Shell) gitCommitDialog() {
 		ui.Text("提交仅记录到 Git 版本库，不会立刻重建系统（需要生效请前往「部署」应用更改）。").Style(textStyleCaption())
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-				kbdBadge("Ctrl+Enter")
+				kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyEnter))
 				ui.Text("提交").Style(textStyleCaption())
 				kbdBadge("Esc")
 				ui.Text("取消").Style(textStyleCaption())
@@ -986,10 +987,10 @@ func (s *Shell) gitCommitDialog() {
 // 统计；文本读不到时补一行错误说明。
 func gitCommitFileRow(f gitCommitFile) {
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-		ui.Text(changeLetter(f.entry, true)).Style(style.Width(14), style.FontSize(fontLabel), style.FontWeight(style.Bold), style.TextColor(textSecondary))
-		ui.Text(f.entry.Path).Style(style.FontSize(fontBody), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		ui.Text(changeLetter(f.entry, true)).Style(style.Width(16), textStyleLabelStrong(), style.TextColor(textSecondary))
+		ui.Text(f.entry.Path).Style(textStyleBody(), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		if counts := changeCounts(f.entry.StagedAdds, f.entry.StagedDels); counts != "" {
-			ui.Text(counts).Style(textStyleCaption(), style.NoWrap(true))
+			ui.Text(counts).Style(textStyleCaption(), tabularNums(), style.NoWrap(true))
 		}
 	})
 	if f.err != nil {

@@ -177,9 +177,15 @@ func (a *App) recordDeployBaseline(layers ...string) {
 	for _, layer := range layers {
 		lines = append(lines, deploy.MarkDeployed(layer))
 	}
-	if _, err := g.Snapshot(ctx, files, strings.Join(lines, "\n")); err != nil {
+	a.snapshotCacheMu.Lock()
+	_, err := g.SnapshotCached(ctx, &a.snapshotCache, files, knownFilesOf(m, nil), strings.Join(lines, "\n"))
+	a.snapshotCacheMu.Unlock()
+	if err != nil {
 		a.emit(Event{Kind: JobDone, Err: fmt.Errorf("部署基线快照失败（部署已完成）: %w", err)})
 	}
+	a.mu.Lock()
+	a.deployMarkEpoch++
+	a.mu.Unlock()
 	a.RefreshPending()
 }
 
@@ -365,17 +371,22 @@ func (a *App) GitStatus() error {
 		return nil
 	}
 	a.mu.Lock()
-	a.gitRevision++
-	rev, repo := a.gitRevision, a.repo
-	a.mu.Unlock()
-	if repo == nil {
-		return errs.ErrNotFound
+	if a.gitCancel != nil {
+		a.gitCancel()
 	}
-	if !isGitRepo(repo.Root) {
+	a.gitRevision++
+	rev, repo, gitOK := a.gitRevision, a.repo, a.isGit
+	if repo == nil || !gitOK {
+		a.mu.Unlock()
+		if repo == nil {
+			return errs.ErrNotFound
+		}
 		return errs.ErrNoGit
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	a.gitCancel = cancel
+	a.mu.Unlock()
 	a.wg.Go(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		g := deploy.Git{Dir: repo.Root}
 		branch, entries, err := g.BranchStatus(ctx)
