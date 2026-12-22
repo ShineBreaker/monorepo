@@ -178,14 +178,30 @@ def emit():
 
 
 def runtime_check(style):
-    """Animate every curve token once in a bare `qml` process (offscreen).
-    A spline QEasingCurve cannot handle crashes it (see MAX_SEGMENTS), which
-    the static checks above can only approximate. Skipped when no `qml`
-    binary is on PATH (lint.sh runs inside the test environment, which has
-    one)."""
+    """Animate every curve token once in a bare qml process (offscreen).
+    A spline QEasingCurve can corrupt memory (see MAX_SEGMENTS), which the
+    static checks above can only approximate. Skipped when no qml binary is
+    on PATH (lint.sh runs inside the test environment, which has one)."""
     qml = shutil.which("qml")
     if not qml:
         return []
+
+    import_paths = []
+    for variable in ("NOSD_QTQML", "QTQML", "QML_IMPORT_PATH", "QML2_IMPORT_PATH"):
+        import_paths.extend(filter(None, os.environ.get(variable, "").split(os.pathsep)))
+    qml_root = os.path.dirname(os.path.dirname(os.path.realpath(qml)))
+    import_paths.extend((
+        os.path.join(qml_root, "lib", "qt6", "qml"),
+        os.path.join(qml_root, "lib", "qt-6", "qml"),
+        "/usr/lib/qt6/qml",
+        "/usr/lib/x86_64-linux-gnu/qt6/qml",
+    ))
+    import_root = next((
+        path for path in dict.fromkeys(import_paths)
+        if os.path.isfile(os.path.join(path, "QtQuick", "qmldir"))
+    ), None)
+    if not import_root:
+        return ["runtime: could not locate a QtQuick QML import directory"]
     curves = re.findall(r"readonly property var curve(\w+):\s*(\[[^\]]*\])", style, re.S)
     body = ["import QtQuick", "Item {", "  id: it", "  property real v: 0"]
     for i, (_, c) in enumerate(curves):
@@ -199,11 +215,17 @@ def runtime_check(style):
         path = fh.name
     try:
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-        rc = subprocess.run([qml, path], env=env, capture_output=True, timeout=60).returncode
+        result = subprocess.run([qml, "-I", import_root, path], env=env,
+                                capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return ["runtime: the QML curve probe timed out after 60 seconds"]
     finally:
         os.unlink(path)
-    return [] if rc == 0 else ["runtime: animating the curve tokens in a bare qml process exited %d "
-                               "(QEasingCurve crash; see MAX_SEGMENTS)" % rc]
+    if result.returncode == 0:
+        return []
+    diagnostic = (result.stderr or result.stdout).strip().splitlines()
+    detail = ": " + diagnostic[-1] if diagnostic else ""
+    return ["runtime: the QML curve probe exited %d%s" % (result.returncode, detail)]
 
 
 def check():

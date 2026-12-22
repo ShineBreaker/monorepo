@@ -1881,7 +1881,6 @@
     "subTab": 1,
     "subTabLabel": "common.clipboard",
     "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory",
       "Settings.data.appLauncher.enableClipboardHistory"
     ]
   },
@@ -1894,7 +1893,6 @@
     "subTab": 1,
     "subTabLabel": "common.clipboard",
     "visibleWhen": [
-      "Settings.data.appLauncher.enableClipboardHistory",
       "Settings.data.appLauncher.enableClipboardHistory"
     ]
   },
@@ -3376,7 +3374,10 @@
     "tab": 22,
     "tabLabel": "common.wallpaper",
     "subTab": 0,
-    "subTabLabel": "common.general"
+    "subTabLabel": "common.general",
+    "visibleWhen": [
+      "Settings.data.wallpaper.enabled"
+    ]
   },
   {
     "labelKey": "panels.wallpaper.look-feel-fill-mode-label",

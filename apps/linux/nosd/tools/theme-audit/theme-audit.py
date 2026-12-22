@@ -610,9 +610,11 @@ def evaluate(mode, palette, tokens, g4, g3, qt):
                   close(d, ovl_checked, 14), f"{d} vs {ovl_checked}")
         for src, label in ((w4, "gtk4"), (w3, "gtk3")):
             d = src.get("scrollbar", {}).get("edge")
-            if d and not close(d, ovl_ind, 20):
-                res.append(("WARN", f"{label} 滚动条滑块",
-                            f"{d}（细指示条采样易落槽边，未达 {ovl_ind}）"))
+            if d:
+                check(f"{label} 滚动条滑块 ≈ overlay_indicator",
+                      close(d, ovl_ind, 20), f"{d} vs {ovl_ind}")
+            else:
+                res.append(("WARN", f"{label} 滚动条滑块", "右上缘没有可采样的滑块像素"))
 
     # 3b) 跨端「同一张脸」：关键控件像素对齐。
     pairs = [

@@ -312,7 +312,9 @@ def extract_entries(
             cond = own.group(1).strip()
             if cond != "true" and cond not in conditions:
                 conditions.append(cond)
-        conditions = [c for cond in conditions for c in resolvable_conditions(cond)]
+        conditions = list(dict.fromkeys(
+            c for cond in conditions for c in resolvable_conditions(cond)
+        ))
         entry = {
             "labelKey": label_key,
             "descriptionKey": desc_key,

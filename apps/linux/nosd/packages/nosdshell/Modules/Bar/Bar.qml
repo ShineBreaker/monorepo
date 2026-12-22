@@ -626,7 +626,7 @@ Item {
 
       // Top section (left widgets)
       ColumnLayout {
-        id: leftSection
+        id: verticalStartSection
         objectName: "leftSection"
         x: Style.pixelAlignCenter(parent.width, width)
         anchors.top: parent.top
@@ -636,7 +636,7 @@ Item {
         // (bottom) section so the Taskbar widget can occupy the remainder.
         // Without a filling delegate the stretch must stay off (see
         // widgetFillsZone).
-        height: (root.efficientMode && root.zoneHasFill(root.leftWidgetsModel)) ? Math.max(0, parent.height - rightSection.height - (verticalBarMargin + Settings.data.bar.contentPadding) * 2) : implicitHeight
+        height: (root.efficientMode && root.zoneHasFill(root.leftWidgetsModel)) ? Math.max(0, parent.height - verticalEndSection.height - (verticalBarMargin + Settings.data.bar.contentPadding) * 2) : implicitHeight
 
         Repeater {
           model: root.leftWidgetsModel
@@ -688,8 +688,8 @@ Item {
                             // long axis: symmetric clearance around the bar
                             // midpoint (see Taskbar.zoneAvailable).
                             "zoneAvailable": Qt.binding(function () {
-                              var mid = leftSection.parent.height / 2;
-                              return Math.max(0, 2 * Math.min(mid - (leftSection.y + leftSection.height), rightSection.y - mid) - 2 * Settings.data.bar.widgetSpacing);
+                              var mid = verticalStartSection.parent.height / 2;
+                              return Math.max(0, 2 * Math.min(mid - (verticalStartSection.y + verticalStartSection.height), verticalEndSection.y - mid) - 2 * Settings.data.bar.widgetSpacing);
                             })
                           })
             Layout.alignment: Qt.AlignHCenter
@@ -699,7 +699,7 @@ Item {
 
       // Bottom section (right widgets)
       ColumnLayout {
-        id: rightSection
+        id: verticalEndSection
         objectName: "rightSection"
         x: Style.pixelAlignCenter(parent.width, width)
         anchors.bottom: parent.bottom
@@ -725,7 +725,7 @@ Item {
                             // Filling delegates here grow upwards from the
                             // bottom edge until the packed top cluster.
                             "zoneAvailable": Qt.binding(function () {
-                              return Math.max(0, leftSection.parent.height - (verticalBarMargin + Settings.data.bar.contentPadding) - (leftSection.y + leftSection.height) - Settings.data.bar.widgetSpacing);
+                              return Math.max(0, verticalStartSection.parent.height - (verticalBarMargin + Settings.data.bar.contentPadding) - (verticalStartSection.y + verticalStartSection.height) - Settings.data.bar.widgetSpacing);
                             })
                           })
             Layout.alignment: Qt.AlignHCenter

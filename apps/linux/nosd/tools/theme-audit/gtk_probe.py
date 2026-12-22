@@ -209,13 +209,14 @@ def strip_hex(img, min_alpha=200, rows=4):
 
 
 def edge_hex(img, bg_hex=None, cols=12, rows=40):
-    """右上缘主色：滚动条滑块贴控件右缘顶端（value=0 时 thumb 在顶部）。
-    半透明滑块先按窗口底色合成再取主色。"""
+    """采样右上缘滚动条滑块，排除窗口底色后取滑块主色。"""
     from collections import Counter
     from PIL import Image
     img = img.convert("RGBA")
+    bg = None
     if bg_hex:
         r, g, b = int(bg_hex[1:3], 16), int(bg_hex[3:5], 16), int(bg_hex[5:7], 16)
+        bg = (r, g, b)
         img = Image.alpha_composite(
             Image.new("RGBA", img.size, (r, g, b, 255)), img)
     w, h = img.size
@@ -223,7 +224,8 @@ def edge_hex(img, bg_hex=None, cols=12, rows=40):
     for y in range(min(rows, h)):
         for x in range(max(0, w - cols), w):
             p = img.getpixel((x, y))
-            if p[3] > 120:
+            if (p[3] > 120 and
+                    (bg is None or max(abs(p[i] - bg[i]) for i in range(3)) > 2)):
                 cnt[p[:3]] += 1
     return rgba_hex(*cnt.most_common(1)[0][0]) if cnt else None
 
@@ -525,7 +527,7 @@ def probe_gtk3(theme, outdir):
             "saturated": saturated_hex(comp, bg=brgb),
             "farbg": far_bg_hex(comp, brgb),
             "strip": strip_hex(comp),
-            "edge": edge_hex(img, out["vars"].get("theme_bg_color")),
+            "edge": edge_hex(comp, bg_hex),
             "alloc": [alloc.width, alloc.height],
             "geom": measure_alpha(img),
             "face": measure_face(comp, bg=brgb),
