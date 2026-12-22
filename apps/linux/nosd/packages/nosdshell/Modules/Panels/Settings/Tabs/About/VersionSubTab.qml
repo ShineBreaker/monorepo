@@ -271,7 +271,9 @@ ColumnLayout {
       stderr: StdioCollector {}
     }
 
-    RowLayout {
+    NDccRow {
+      plain: true
+      interactive: false
       Layout.alignment: Qt.AlignHCenter
       spacing: Style.marginXL
 
@@ -452,296 +454,302 @@ ColumnLayout {
     }
 
     // System info grid
-    GridLayout {
-      id: sysInfo
-      readonly property real textSize: Style.fontSizeS
-
-      visible: root.systemInfoAvailable && root.systemInfo
+    NDccRow {
+      plain: true
+      interactive: false
       Layout.fillWidth: true
-      columns: 2
-      rowSpacing: Style.marginXS
-      columnSpacing: Style.marginM
 
-      // OS
-      NText {
-        text: I18n.tr("panels.about.system-os")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const os = root.getModule("OS");
-          return os?.result?.prettyName || "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
+      GridLayout {
+        id: sysInfo
+        readonly property real textSize: Style.fontSizeS
+
+        visible: root.systemInfoAvailable && root.systemInfo
         Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
+        columns: 2
+        rowSpacing: Style.marginXS
+        columnSpacing: Style.marginM
 
-      // Kernel
-      NText {
-        text: I18n.tr("panels.about.system-kernel")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const kernel = root.getModule("Kernel");
-          return kernel?.result?.release || "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Host
-      NText {
-        text: I18n.tr("panels.about.system-host")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const title = root.getModule("Title");
-          return title?.result?.hostName || "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Product name
-      NText {
-        text: I18n.tr("panels.about.system-product")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const title = root.getModule("Host");
-          return title?.result?.name || "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Board name
-      NText {
-        text: I18n.tr("panels.about.system-board")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const title = root.getModule("Board");
-          return title?.result?.name || "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Uptime
-      NText {
-        text: I18n.tr("panels.about.system-uptime")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const value = root.getModule("Uptime")?.result?.uptime;
-          return value ? Time.formatVagueHumanReadableDuration(value / 1000) : "-";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // CPU
-      NText {
-        text: I18n.tr("panels.about.system-cpu")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const cpu = root.getModule("CPU");
-          if (!cpu?.result)
-            return "N/A";
-          let cpuText = cpu.result.cpu || "N/A";
-          const cores = cpu.result.cores;
-          if (cores?.logical) {
-            cpuText += " (" + cores.logical + " threads)";
-          }
-          return cpuText;
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // GPU
-      NText {
-        text: I18n.tr("panels.about.system-gpu")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const gpu = root.getModule("GPU");
-          if (!gpu?.result || !Array.isArray(gpu.result) || gpu.result.length === 0)
-            return "N/A";
-          return gpu.result.map(g => g.name || "Unknown").join(", ");
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Memory
-      NText {
-        text: I18n.tr("panels.about.system-memory")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const mem = root.getModule("Memory");
-          if (!mem?.result)
-            return "N/A";
-          const used = (mem.result.used / root.gigaB).toFixed(1);
-          const total = (mem.result.total / root.gigaB).toFixed(1);
-          return used + " GiB / " + total + " GiB";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Disk
-      NText {
-        text: I18n.tr("panels.about.system-disk")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const disk = root.getModule("Disk");
-          if (!disk?.result || !Array.isArray(disk.result) || disk.result.length === 0)
-            return "N/A";
-          const rootDisk = disk.result.find(d => d.mountpoint === "/");
-          if (!rootDisk?.bytes)
-            return "N/A";
-          const used = (rootDisk.bytes.used / root.gigaD).toFixed(1);
-          const total = (rootDisk.bytes.total / root.gigaD).toFixed(1);
-          return used + " GB / " + total + " GB" + " (" + rootDisk.filesystem + ")";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // WM
-      NText {
-        text: I18n.tr("panels.about.system-wm")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const wm = root.getModule("WM");
-          if (!wm?.result)
-            return "N/A";
-          let wmText = wm.result.prettyName || wm.result.processName || "N/A";
-          if (wm.result.protocolName) {
-            wmText += " (" + wm.result.protocolName + ")";
-          }
-          return wmText;
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Packages
-      NText {
-        text: I18n.tr("panels.about.system-packages")
-        color: Colors.onShellTertiary
-        pointSize: sysInfo.textSize
-      }
-      NText {
-        text: {
-          const pkg = root.getModule("Packages");
-          if (!pkg?.result)
-            return "N/A";
-          const result = pkg.result;
-          if (result.all) {
-            const managers = [];
-            if (result.rpm > 0)
-              managers.push("rpm: " + result.rpm);
-            if (result.pacman > 0)
-              managers.push("pacman: " + result.pacman);
-            if (result.dpkg > 0)
-              managers.push("dpkg: " + result.dpkg);
-            if (result.flatpakSystem > 0 || result.flatpakUser > 0) {
-              const flatpak = (result.flatpakSystem || 0) + (result.flatpakUser || 0);
-              managers.push("flatpak: " + flatpak);
-            }
-            if (result.snap > 0)
-              managers.push("snap: " + result.snap);
-            if (result.nixSystem > 0 || result.nixUser > 0 || result.nixDefault > 0) {
-              const nix = (result.nixSystem || 0) + (result.nixUser || 0) + (result.nixDefault || 0);
-              managers.push("nix: " + nix);
-            }
-            if (result.brew > 0)
-              managers.push("brew: " + result.brew);
-            if (managers.length > 0) {
-              return result.all + " (" + managers.join(", ") + ")";
-            }
-            return result.all.toString();
-          }
-          return "N/A";
-        }
-        color: Colors.onShell
-        pointSize: sysInfo.textSize
-        Layout.fillWidth: true
-        wrapMode: Text.Wrap
-      }
-
-      // Monitors (2 items per screen: label + value)
-      Repeater {
-        model: Quickshell.screens.length * 2
-
+        // OS
         NText {
-          readonly property int screenIndex: Math.floor(index / 2)
-          readonly property bool isLabel: index % 2 === 0
-          readonly property var screen: Quickshell.screens[screenIndex]
-
-          text: {
-            if (isLabel)
-              return I18n.tr("panels.about.system-monitor");
-            const name = screen?.name || "Unknown";
-            const scales = CompositorService.displayScales || {};
-            const scaleData = scales[name];
-            const scaleValue = (typeof scaleData === "object" && scaleData !== null) ? (scaleData.scale || 1.0) : (scaleData || 1.0);
-            return name + ": " + (screen?.width || 0) + "x" + (screen?.height || 0) + " @ " + scaleValue + "x";
-          }
-          color: isLabel ? Colors.onShellTertiary : Colors.onShell
+          text: I18n.tr("panels.about.system-os")
+          color: Colors.onShellTertiary
           pointSize: sysInfo.textSize
-          Layout.fillWidth: !isLabel
+        }
+        NText {
+          text: {
+            const os = root.getModule("OS");
+            return os?.result?.prettyName || "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
           wrapMode: Text.Wrap
+        }
+
+        // Kernel
+        NText {
+          text: I18n.tr("panels.about.system-kernel")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const kernel = root.getModule("Kernel");
+            return kernel?.result?.release || "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Host
+        NText {
+          text: I18n.tr("panels.about.system-host")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const title = root.getModule("Title");
+            return title?.result?.hostName || "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Product name
+        NText {
+          text: I18n.tr("panels.about.system-product")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const title = root.getModule("Host");
+            return title?.result?.name || "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Board name
+        NText {
+          text: I18n.tr("panels.about.system-board")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const title = root.getModule("Board");
+            return title?.result?.name || "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Uptime
+        NText {
+          text: I18n.tr("panels.about.system-uptime")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const value = root.getModule("Uptime")?.result?.uptime;
+            return value ? Time.formatVagueHumanReadableDuration(value / 1000) : "-";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // CPU
+        NText {
+          text: I18n.tr("panels.about.system-cpu")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const cpu = root.getModule("CPU");
+            if (!cpu?.result)
+              return "N/A";
+            let cpuText = cpu.result.cpu || "N/A";
+            const cores = cpu.result.cores;
+            if (cores?.logical) {
+              cpuText += " (" + cores.logical + " threads)";
+            }
+            return cpuText;
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // GPU
+        NText {
+          text: I18n.tr("panels.about.system-gpu")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const gpu = root.getModule("GPU");
+            if (!gpu?.result || !Array.isArray(gpu.result) || gpu.result.length === 0)
+              return "N/A";
+            return gpu.result.map(g => g.name || "Unknown").join(", ");
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Memory
+        NText {
+          text: I18n.tr("panels.about.system-memory")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const mem = root.getModule("Memory");
+            if (!mem?.result)
+              return "N/A";
+            const used = (mem.result.used / root.gigaB).toFixed(1);
+            const total = (mem.result.total / root.gigaB).toFixed(1);
+            return used + " GiB / " + total + " GiB";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Disk
+        NText {
+          text: I18n.tr("panels.about.system-disk")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const disk = root.getModule("Disk");
+            if (!disk?.result || !Array.isArray(disk.result) || disk.result.length === 0)
+              return "N/A";
+            const rootDisk = disk.result.find(d => d.mountpoint === "/");
+            if (!rootDisk?.bytes)
+              return "N/A";
+            const used = (rootDisk.bytes.used / root.gigaD).toFixed(1);
+            const total = (rootDisk.bytes.total / root.gigaD).toFixed(1);
+            return used + " GB / " + total + " GB" + " (" + rootDisk.filesystem + ")";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // WM
+        NText {
+          text: I18n.tr("panels.about.system-wm")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const wm = root.getModule("WM");
+            if (!wm?.result)
+              return "N/A";
+            let wmText = wm.result.prettyName || wm.result.processName || "N/A";
+            if (wm.result.protocolName) {
+              wmText += " (" + wm.result.protocolName + ")";
+            }
+            return wmText;
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Packages
+        NText {
+          text: I18n.tr("panels.about.system-packages")
+          color: Colors.onShellTertiary
+          pointSize: sysInfo.textSize
+        }
+        NText {
+          text: {
+            const pkg = root.getModule("Packages");
+            if (!pkg?.result)
+              return "N/A";
+            const result = pkg.result;
+            if (result.all) {
+              const managers = [];
+              if (result.rpm > 0)
+                managers.push("rpm: " + result.rpm);
+              if (result.pacman > 0)
+                managers.push("pacman: " + result.pacman);
+              if (result.dpkg > 0)
+                managers.push("dpkg: " + result.dpkg);
+              if (result.flatpakSystem > 0 || result.flatpakUser > 0) {
+                const flatpak = (result.flatpakSystem || 0) + (result.flatpakUser || 0);
+                managers.push("flatpak: " + flatpak);
+              }
+              if (result.snap > 0)
+                managers.push("snap: " + result.snap);
+              if (result.nixSystem > 0 || result.nixUser > 0 || result.nixDefault > 0) {
+                const nix = (result.nixSystem || 0) + (result.nixUser || 0) + (result.nixDefault || 0);
+                managers.push("nix: " + nix);
+              }
+              if (result.brew > 0)
+                managers.push("brew: " + result.brew);
+              if (managers.length > 0) {
+                return result.all + " (" + managers.join(", ") + ")";
+              }
+              return result.all.toString();
+            }
+            return "N/A";
+          }
+          color: Colors.onShell
+          pointSize: sysInfo.textSize
+          Layout.fillWidth: true
+          wrapMode: Text.Wrap
+        }
+
+        // Monitors (2 items per screen: label + value)
+        Repeater {
+          model: Quickshell.screens.length * 2
+
+          NText {
+            readonly property int screenIndex: Math.floor(index / 2)
+            readonly property bool isLabel: index % 2 === 0
+            readonly property var screen: Quickshell.screens[screenIndex]
+
+            text: {
+              if (isLabel)
+                return I18n.tr("panels.about.system-monitor");
+              const name = screen?.name || "Unknown";
+              const scales = CompositorService.displayScales || {};
+              const scaleData = scales[name];
+              const scaleValue = (typeof scaleData === "object" && scaleData !== null) ? (scaleData.scale || 1.0) : (scaleData || 1.0);
+              return name + ": " + (screen?.width || 0) + "x" + (screen?.height || 0) + " @ " + scaleValue + "x";
+            }
+            color: isLabel ? Colors.onShellTertiary : Colors.onShell
+            pointSize: sysInfo.textSize
+            Layout.fillWidth: !isLabel
+            wrapMode: Text.Wrap
+          }
         }
       }
     }

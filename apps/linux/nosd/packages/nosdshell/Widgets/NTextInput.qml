@@ -10,6 +10,7 @@ NDccRow {
   property string label: ""
   property string description: ""
   property string inputIconName: ""
+  property color inputIconColor: Colors.onShellSecondary
   property bool readOnly: false
   property color labelColor: Colors.onShell
   property color descriptionColor: Colors.onShellTertiary
@@ -162,6 +163,7 @@ NDccRow {
           NIcon {
             id: inputIcon
             icon: root.inputIconName
+            color: root.inputIconColor
 
             visible: root.inputIconName !== ""
             enabled: false

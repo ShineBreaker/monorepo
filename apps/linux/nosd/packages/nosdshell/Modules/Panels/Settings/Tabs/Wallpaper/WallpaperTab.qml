@@ -36,9 +36,11 @@ ColumnLayout {
       }
       NSubTabsPane.Title {
         text: I18n.tr("common.look")
+        shown: Settings.data.wallpaper.enabled
       }
       NSubTabsPane.Title {
         text: I18n.tr("common.automation")
+        shown: Settings.data.wallpaper.enabled
       }
     }
   }

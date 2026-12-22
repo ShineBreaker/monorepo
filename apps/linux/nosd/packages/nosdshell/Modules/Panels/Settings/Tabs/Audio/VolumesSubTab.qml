@@ -44,48 +44,35 @@ ColumnLayout {
     }
 
     // Output Volume
-    ColumnLayout {
-      spacing: Style.marginXXS
+    NValueSlider {
       Layout.fillWidth: true
+      label: I18n.tr("panels.osd.types-volume-label")
+      from: 0
+      to: Settings.data.audio.volumeOverdrive ? 1.5 : 1.0
+      value: localVolume
+      stepSize: 0.01
+      text: Math.round(AudioService.volume * 100) + "%"
+      onMoved: value => localVolume = value
+    }
 
-      NValueSlider {
-        Layout.fillWidth: true
-        label: I18n.tr("panels.osd.types-volume-label")
-        from: 0
-        to: Settings.data.audio.volumeOverdrive ? 1.5 : 1.0
-        value: localVolume
-        stepSize: 0.01
-        text: Math.round(AudioService.volume * 100) + "%"
-        onMoved: value => localVolume = value
-      }
-
-      // Debounced write-back of the slider drag: only ticks while the page is
-      // actually on screen (dragging implies visible), so a hidden keep-alive
-      // instance stops waking the event loop 10x/s. Service-driven volume
-      // changes re-sync localVolume through the Connections above, so nothing
-      // is lost while the timer is parked.
-      Timer {
-        interval: 100
-        running: root.effectivelyVisible
-        repeat: true
-        onTriggered: {
-          if (!AudioService.isSwitchingSink && Math.abs(localVolume - AudioService.volume) >= 0.01) {
-            AudioService.setVolume(localVolume);
-          }
+    // Debounced write-back stays a non-visual sibling of the row. It does not
+    // introduce a layout wrapper that would break the one-pixel row seam.
+    Timer {
+      interval: 100
+      running: root.effectivelyVisible
+      repeat: true
+      onTriggered: {
+        if (!AudioService.isSwitchingSink && Math.abs(localVolume - AudioService.volume) >= 0.01) {
+          AudioService.setVolume(localVolume);
         }
       }
     }
 
     // Mute Toggle
-    ColumnLayout {
-      spacing: Style.marginS
-      Layout.fillWidth: true
-
-      NToggle {
-        label: I18n.tr("panels.audio.volumes-mute-output-label")
-        checked: AudioService.muted
-        onToggled: checked => AudioService.setOutputMuted(checked)
-      }
+    NToggle {
+      label: I18n.tr("panels.audio.volumes-mute-output-label")
+      checked: AudioService.muted
+      onToggled: checked => AudioService.setOutputMuted(checked)
     }
 
     // Volume Feedback sound Toggle. The file row is a standard control-column
@@ -124,50 +111,35 @@ ColumnLayout {
   // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
   NSettingsGroup {
     Layout.fillWidth: true
-    ColumnLayout {
-      spacing: Style.marginXS
+    NValueSlider {
       Layout.fillWidth: true
-
-      NValueSlider {
-        Layout.fillWidth: true
-        label: I18n.tr("panels.osd.types-input-volume-label")
-        from: 0
-        to: Settings.data.audio.volumeOverdrive ? 1.5 : 1.0
-        value: AudioService.inputVolume
-        stepSize: 0.01
-        text: Math.round(AudioService.inputVolume * 100) + "%"
-        onMoved: value => AudioService.setInputVolume(value)
-      }
+      label: I18n.tr("panels.osd.types-input-volume-label")
+      from: 0
+      to: Settings.data.audio.volumeOverdrive ? 1.5 : 1.0
+      value: AudioService.inputVolume
+      stepSize: 0.01
+      text: Math.round(AudioService.inputVolume * 100) + "%"
+      onMoved: value => AudioService.setInputVolume(value)
     }
 
     // Input Mute Toggle
-    ColumnLayout {
-      spacing: Style.marginS
-      Layout.fillWidth: true
-
-      NToggle {
-        label: I18n.tr("panels.audio.volumes-mute-input-label")
-        checked: AudioService.inputMuted
-        onToggled: checked => AudioService.setInputMuted(checked)
-      }
+    NToggle {
+      label: I18n.tr("panels.audio.volumes-mute-input-label")
+      checked: AudioService.inputMuted
+      onToggled: checked => AudioService.setInputMuted(checked)
     }
 
     // Volume Step Size
-    ColumnLayout {
-      spacing: Style.marginS
+    NSpinBox {
       Layout.fillWidth: true
-
-      NSpinBox {
-        Layout.fillWidth: true
-        label: I18n.tr("panels.audio.volumes-step-size-label")
-        minimum: 1
-        maximum: 25
-        value: Settings.data.audio.volumeStep
-        stepSize: 1
-        suffix: "%"
-        defaultValue: Settings.getDefaultValue("audio.volumeStep")
-        onValueChanged: Settings.data.audio.volumeStep = value
-      }
+      label: I18n.tr("panels.audio.volumes-step-size-label")
+      minimum: 1
+      maximum: 25
+      value: Settings.data.audio.volumeStep
+      stepSize: 1
+      suffix: "%"
+      defaultValue: Settings.getDefaultValue("audio.volumeStep")
+      onValueChanged: Settings.data.audio.volumeStep = value
     }
   }
 
@@ -181,16 +153,11 @@ ColumnLayout {
   // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
   NSettingsGroup {
     Layout.fillWidth: true
-    ColumnLayout {
-      spacing: Style.marginS
-      Layout.fillWidth: true
-
-      NToggle {
-        label: I18n.tr("panels.audio.volumes-volume-overdrive-label")
-        checked: Settings.data.audio.volumeOverdrive
-        defaultValue: Settings.getDefaultValue("audio.volumeOverdrive")
-        onToggled: checked => Settings.data.audio.volumeOverdrive = checked
-      }
+    NToggle {
+      label: I18n.tr("panels.audio.volumes-volume-overdrive-label")
+      checked: Settings.data.audio.volumeOverdrive
+      defaultValue: Settings.getDefaultValue("audio.volumeOverdrive")
+      onToggled: checked => Settings.data.audio.volumeOverdrive = checked
     }
 
     NFilePicker {

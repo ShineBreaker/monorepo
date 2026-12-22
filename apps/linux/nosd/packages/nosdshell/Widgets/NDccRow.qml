@@ -92,6 +92,8 @@ Rectangle {
   readonly property color rowColor: {
     if (root.plain)
       return "transparent";
+    if (!root.enabled)
+      return Colors.overlay("idle");
     if ((root.hovered || root.active) && root.interactive && !root.error)
       return Colors.overlay("checked");
     return Colors.overlay("strong");

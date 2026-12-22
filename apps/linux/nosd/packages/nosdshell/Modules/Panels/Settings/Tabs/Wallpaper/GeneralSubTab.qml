@@ -29,147 +29,146 @@ ColumnLayout {
       defaultValue: Settings.getDefaultValue("wallpaper.enabled")
     }
 
-    ColumnLayout {
-      spacing: Style.settingsGroupGap
+    NDccRow {
       visible: Settings.data.wallpaper.enabled
       Layout.fillWidth: true
 
-      NDccRow {
+      NLabel {
+        label: I18n.tr("tooltips.wallpaper-selector")
+        labelWeight: Style.fontWeightRegular
         Layout.fillWidth: true
+      }
 
-        NLabel {
-          label: I18n.tr("tooltips.wallpaper-selector")
-          labelWeight: Style.fontWeightRegular
-          Layout.fillWidth: true
+      NIconButton {
+        icon: "wallpaper-selector"
+        tooltipText: I18n.tr("tooltips.wallpaper-selector")
+        onClicked: PanelService.getPanel("wallpaperPanel", root.screen)?.toggle()
+        Layout.alignment: Qt.AlignVCenter
+      }
+    }
+
+    NComboBox {
+      visible: Settings.data.wallpaper.enabled
+      label: I18n.tr("common.position")
+      Layout.fillWidth: true
+      model: [
+        {
+          "key": "follow_bar",
+          "name": I18n.tr("positions.follow-bar")
+        },
+        {
+          "key": "center",
+          "name": I18n.tr("positions.center")
+        },
+        {
+          "key": "top_center",
+          "name": I18n.tr("positions.top-center")
+        },
+        {
+          "key": "top_left",
+          "name": I18n.tr("positions.top-left")
+        },
+        {
+          "key": "top_right",
+          "name": I18n.tr("positions.top-right")
+        },
+        {
+          "key": "bottom_left",
+          "name": I18n.tr("positions.bottom-left")
+        },
+        {
+          "key": "bottom_right",
+          "name": I18n.tr("positions.bottom-right")
+        },
+        {
+          "key": "bottom_center",
+          "name": I18n.tr("positions.bottom-center")
         }
+      ]
+      currentKey: Settings.data.wallpaper.panelPosition
+      onSelected: key => Settings.data.wallpaper.panelPosition = key
+      defaultValue: Settings.getDefaultValue("wallpaper.panelPosition")
+    }
 
-        NIconButton {
-          icon: "wallpaper-selector"
-          tooltipText: I18n.tr("tooltips.wallpaper-selector")
-          onClicked: PanelService.getPanel("wallpaperPanel", root.screen)?.toggle()
-          Layout.alignment: Qt.AlignVCenter
+    NComboBox {
+      visible: Settings.data.wallpaper.enabled
+      label: I18n.tr("panels.wallpaper.settings-view-mode-label")
+      Layout.fillWidth: true
+      model: [
+        {
+          "key": "single",
+          "name": I18n.tr("panels.wallpaper.view-mode-single")
+        },
+        {
+          "key": "recursive",
+          "name": I18n.tr("panels.wallpaper.view-mode-recursive")
+        },
+        {
+          "key": "browse",
+          "name": I18n.tr("panels.wallpaper.view-mode-browse")
         }
-      }
+      ]
+      currentKey: Settings.data.wallpaper.viewMode
+      onSelected: key => Settings.data.wallpaper.viewMode = key
+      defaultValue: Settings.getDefaultValue("wallpaper.viewMode")
+    }
 
-      NComboBox {
-        label: I18n.tr("common.position")
-        Layout.fillWidth: true
-        model: [
-          {
-            "key": "follow_bar",
-            "name": I18n.tr("positions.follow-bar")
-          },
-          {
-            "key": "center",
-            "name": I18n.tr("positions.center")
-          },
-          {
-            "key": "top_center",
-            "name": I18n.tr("positions.top-center")
-          },
-          {
-            "key": "top_left",
-            "name": I18n.tr("positions.top-left")
-          },
-          {
-            "key": "top_right",
-            "name": I18n.tr("positions.top-right")
-          },
-          {
-            "key": "bottom_left",
-            "name": I18n.tr("positions.bottom-left")
-          },
-          {
-            "key": "bottom_right",
-            "name": I18n.tr("positions.bottom-right")
-          },
-          {
-            "key": "bottom_center",
-            "name": I18n.tr("positions.bottom-center")
-          }
-        ]
-        currentKey: Settings.data.wallpaper.panelPosition
-        onSelected: key => Settings.data.wallpaper.panelPosition = key
-        defaultValue: Settings.getDefaultValue("wallpaper.panelPosition")
-      }
+    NTextInputButton {
+      id: wallpaperPathInput
+      visible: Settings.data.wallpaper.enabled
+      label: I18n.tr("panels.wallpaper.settings-folder-label")
+      text: Settings.data.wallpaper.directory
+      buttonIcon: "folder-open"
+      buttonTooltip: I18n.tr("panels.wallpaper.settings-folder-label")
+      Layout.fillWidth: true
+      onInputTextChanged: text => Settings.data.wallpaper.directory = text
+      onButtonClicked: root.openMainFolderPicker()
+    }
 
-      NComboBox {
-        label: I18n.tr("panels.wallpaper.settings-view-mode-label")
-        Layout.fillWidth: true
-        model: [
-          {
-            "key": "single",
-            "name": I18n.tr("panels.wallpaper.view-mode-single")
-          },
-          {
-            "key": "recursive",
-            "name": I18n.tr("panels.wallpaper.view-mode-recursive")
-          },
-          {
-            "key": "browse",
-            "name": I18n.tr("panels.wallpaper.view-mode-browse")
-          }
-        ]
-        currentKey: Settings.data.wallpaper.viewMode
-        onSelected: key => Settings.data.wallpaper.viewMode = key
-        defaultValue: Settings.getDefaultValue("wallpaper.viewMode")
-      }
+    NToggle {
+      visible: Settings.data.wallpaper.enabled
+      label: I18n.tr("panels.wallpaper.settings-monitor-specific-label")
+      checked: Settings.data.wallpaper.enableMultiMonitorDirectories
+      onToggled: checked => Settings.data.wallpaper.enableMultiMonitorDirectories = checked
+      defaultValue: Settings.getDefaultValue("wallpaper.enableMultiMonitorDirectories")
+    }
 
-      NTextInputButton {
-        id: wallpaperPathInput
-        label: I18n.tr("panels.wallpaper.settings-folder-label")
-        text: Settings.data.wallpaper.directory
-        buttonIcon: "folder-open"
-        buttonTooltip: I18n.tr("panels.wallpaper.settings-folder-label")
-        Layout.fillWidth: true
-        onInputTextChanged: text => Settings.data.wallpaper.directory = text
-        onButtonClicked: root.openMainFolderPicker()
-      }
+    NBox {
+      visible: Settings.data.wallpaper.enabled && Settings.data.wallpaper.enableMultiMonitorDirectories
+      Layout.fillWidth: true
+      radius: Style.radiusItem
+      color: Colors.overlay("field")
+      border.color: Colors.borderShell
+      border.width: Style.borderS
+      implicitHeight: contentCol.implicitHeight + Style.margin2L
+      clip: true
 
-      NToggle {
-        label: I18n.tr("panels.wallpaper.settings-monitor-specific-label")
-        checked: Settings.data.wallpaper.enableMultiMonitorDirectories
-        onToggled: checked => Settings.data.wallpaper.enableMultiMonitorDirectories = checked
-        defaultValue: Settings.getDefaultValue("wallpaper.enableMultiMonitorDirectories")
-      }
+      ColumnLayout {
+        id: contentCol
+        anchors.fill: parent
+        anchors.margins: Style.marginL
+        spacing: Style.marginM
+        Repeater {
+          model: Quickshell.screens || []
+          delegate: ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Style.marginS
 
-      NBox {
-        visible: Settings.data.wallpaper.enableMultiMonitorDirectories
-        Layout.fillWidth: true
-        radius: Style.radiusItem
-        color: Colors.overlay("field")
-        border.color: Colors.borderShell
-        border.width: Style.borderS
-        implicitHeight: contentCol.implicitHeight + Style.margin2L
-        clip: true
+            NText {
+              text: (modelData.name || "Unknown")
+              color: Colors.onShell
+              font.weight: Style.fontWeightSemiBold
+              pointSize: Style.fontSizeM
+            }
 
-        ColumnLayout {
-          id: contentCol
-          anchors.fill: parent
-          anchors.margins: Style.marginL
-          spacing: Style.marginM
-          Repeater {
-            model: Quickshell.screens || []
-            delegate: ColumnLayout {
+            NTextInputButton {
+              id: monitorDirInput
+              text: WallpaperService.getMonitorDirectory(modelData.name)
+              buttonIcon: "folder-open"
+              buttonTooltip: I18n.tr("panels.wallpaper.settings-monitor-specific-tooltip")
               Layout.fillWidth: true
-              spacing: Style.marginS
-
-              NText {
-                text: (modelData.name || "Unknown")
-                color: Colors.onShell
-                font.weight: Style.fontWeightSemiBold
-                pointSize: Style.fontSizeM
-              }
-
-              NTextInputButton {
-                id: monitorDirInput
-                text: WallpaperService.getMonitorDirectory(modelData.name)
-                buttonIcon: "folder-open"
-                buttonTooltip: I18n.tr("panels.wallpaper.settings-monitor-specific-tooltip")
-                Layout.fillWidth: true
-                onInputEditingFinished: WallpaperService.setMonitorDirectory(modelData.name, monitorDirInput.text)
-                onButtonClicked: root.openMonitorFolderPicker(modelData.name)
-              }
+              onInputEditingFinished: WallpaperService.setMonitorDirectory(modelData.name, monitorDirInput.text)
+              onButtonClicked: root.openMonitorFolderPicker(modelData.name)
             }
           }
         }
@@ -186,6 +185,7 @@ ColumnLayout {
   // 1 px seam of settingsgroup.cpp:46 (DESIGN §3.5.4)
   NSettingsGroup {
     Layout.fillWidth: true
+    visible: Settings.data.wallpaper.enabled
     NToggle {
       label: I18n.tr("panels.wallpaper.settings-use-original-images-label")
       checked: Settings.data.wallpaper.useOriginalImages
@@ -323,11 +323,13 @@ ColumnLayout {
   // SettingsGroup gap: 15 px between two groups (DESIGN §3.5.4)
   NDccGap {
     Layout.fillWidth: true
+    visible: Settings.data.wallpaper.enabled
   }
 
   // Pre-blurred wallpaper for launcher / lock screen / shutdown (DESIGN §4)
   NSettingsGroup {
     Layout.fillWidth: true
+    visible: Settings.data.wallpaper.enabled
 
     NValueSlider {
       Layout.fillWidth: true

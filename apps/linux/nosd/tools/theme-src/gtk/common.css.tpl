@@ -278,7 +278,7 @@ entry {
 }
 
 entry:hover {
-  background-color: @strong_color;
+  background-color: @field_color;
 }
 
 entry:focus,
@@ -336,7 +336,7 @@ spinbutton:not(.vertical) {
 }
 
 spinbutton:not(.vertical):hover {
-  background-color: @strong_color;
+  background-color: @field_color;
 }
 
 spinbutton:not(.vertical):focus-within {
@@ -414,7 +414,7 @@ combobox button.combo {
 }
 
 combobox button.combo:hover {
-  background-color: @strong_color;
+  background-color: @field_color;
 }
 
 combobox button.combo:active,
@@ -444,7 +444,7 @@ switch {
 }
 
 switch:hover {
-  background-color: @checked_color;
+  background-color: @strong_color;
 }
 
 switch:checked {
@@ -452,7 +452,7 @@ switch:checked {
 }
 
 switch:checked:hover {
-  background-color: alpha(@accent_bg_color, 0.90);
+  background-color: @accent_bg_color;
 }
 
 switch:disabled {

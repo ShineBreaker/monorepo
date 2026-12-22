@@ -93,8 +93,7 @@ Item {
         clickable: true
         interactive: !delegateItem.required && !delegateItem.isDisabled
         spacing: Style.marginS
-        // Per-item disabled stays 0.5; a disabled ancestor dims the row.
-        opacity: isDisabled ? 0.5 : (enabled ? 1.0 : 0.6)
+        enabled: !delegateItem.isDisabled
         onClicked: root.toggleItem(delegateItem.index)
 
         // Drag handle
@@ -116,7 +115,7 @@ Item {
                 Layout.preferredWidth: root.baseSize * 0.4
                 Layout.preferredHeight: Style.borderM
                 radius: 1
-                color: root.dragHandleColor
+                color: delegateItem.isDisabled ? Colors.textDisabledDark : root.dragHandleColor
               }
             }
           }
@@ -132,36 +131,36 @@ Item {
             z: 1000
 
             onPressed: mouse => {
-                         if (!delegateItem.canDrag) {
-                           return;
-                         }
-                         delegateItem.dragStartIndex = delegateItem.index;
-                         delegateItem.dragTargetIndex = delegateItem.index;
-                         delegateItem.dragStartY = delegateItem.y;
-                         delegateItem.dragging = true;
-                         delegateItem.z = 999;
+              if (!delegateItem.canDrag) {
+                return;
+              }
+              delegateItem.dragStartIndex = delegateItem.index;
+              delegateItem.dragTargetIndex = delegateItem.index;
+              delegateItem.dragStartY = delegateItem.y;
+              delegateItem.dragging = true;
+              delegateItem.z = 999;
 
-                         // Signal that interaction started (prevents panel close)
-                         preventStealing = true;
-                         root.dragPotentialStarted();
-                       }
+              // Signal that interaction started (prevents panel close)
+              preventStealing = true;
+              root.dragPotentialStarted();
+            }
 
             onPositionChanged: mouse => {
-                                 if (delegateItem.dragging) {
-                                   var dy = mouse.y - dragHandle.height / 2;
-                                   var newY = delegateItem.y + dy;
+              if (delegateItem.dragging) {
+                var dy = mouse.y - dragHandle.height / 2;
+                var newY = delegateItem.y + dy;
 
-                                   // Constrain within bounds
-                                   newY = Math.max(0, Math.min(newY, root.contentHeight - delegateItem.height));
-                                   delegateItem.y = newY;
+                // Constrain within bounds
+                newY = Math.max(0, Math.min(newY, root.contentHeight - delegateItem.height));
+                delegateItem.y = newY;
 
-                                   // Calculate target index (but don't apply yet)
-                                   var targetIndex = Math.floor((newY + delegateItem.height / 2) / (delegateItem.height + delegateItem.itemSpacing));
-                                   targetIndex = Math.max(0, Math.min(targetIndex, repeater.count - 1));
+                // Calculate target index (but don't apply yet)
+                var targetIndex = Math.floor((newY + delegateItem.height / 2) / (delegateItem.height + delegateItem.itemSpacing));
+                targetIndex = Math.max(0, Math.min(targetIndex, repeater.count - 1));
 
-                                   delegateItem.dragTargetIndex = targetIndex;
-                                 }
-                               }
+                delegateItem.dragTargetIndex = targetIndex;
+              }
+            }
 
             onReleased: {
               // Always signal end of interaction
@@ -196,7 +195,8 @@ Item {
         NText {
           Layout.fillWidth: true
           text: delegateItem.text
-          color: Colors.onShell
+          color: delegateItem.isDisabled ? Colors.textDisabledDark : Colors.onShell
+          autoDim: false
           verticalAlignment: Text.AlignVCenter
           elide: Text.ElideRight
         }
@@ -205,7 +205,8 @@ Item {
         NText {
           visible: delegateItem.required
           text: I18n.tr("common.required")
-          color: Colors.onShellTertiary
+          color: delegateItem.isDisabled ? Colors.textDisabledDark : Colors.onShellTertiary
+          autoDim: false
           verticalAlignment: Text.AlignVCenter
         }
 
@@ -213,7 +214,7 @@ Item {
         NIcon {
           visible: delegateItem.itemEnabled
           icon: "check"
-          color: root.activeColor
+          color: delegateItem.isDisabled ? Colors.textDisabledDark : root.activeColor
           pointSize: Style.settingsNextChevronSize
           Layout.alignment: Qt.AlignVCenter
         }

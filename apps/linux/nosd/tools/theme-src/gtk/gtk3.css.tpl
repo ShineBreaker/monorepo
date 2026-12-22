@@ -29,8 +29,8 @@ treeview.radio {
 
 check:hover,
 radio:hover {
-  border-color: @accent_bg_color;
-  background-color: @idle_color;
+  border-color: @borders;
+  background-color: @checked_color;
 }
 
 check:checked,

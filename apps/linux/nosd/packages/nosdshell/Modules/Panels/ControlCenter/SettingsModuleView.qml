@@ -767,7 +767,7 @@ Item {
             icon: "chevron-left"
             // Flat 24×24 arrow — BackButton is a DImageButton with no tile
             // (backbutton.cpp); a press tints the glyph accent.
-            baseSize: 24
+            baseSize: Style.settingsModuleHeadIcon
             colorBg: "transparent"
             colorBgHover: "transparent"
             colorFg: Colors.onShellSecondary
@@ -802,8 +802,14 @@ Item {
         // Search (DESIGN §3.5.4 input: height 30, bg field, radiusItem, focus
         // 1 px accent). Noctalia's search index has no DDE counterpart; the
         // field lives in the module view so every mode keeps working.
-        Rectangle {
-          id: searchField
+        NTextInput {
+          id: searchInput
+          objectName: "settingsSearchField"
+          inputItem.objectName: "settingsSearchInput"
+          inputIconName: "search"
+          inputIconColor: Colors.onShellSecondary
+          placeholderText: I18n.tr("settings.search-placeholder")
+          showClearButton: true
           Layout.fillWidth: true
           Layout.rightMargin: Style.settingsContentInset
           Layout.topMargin: Style.marginS
@@ -811,56 +817,11 @@ Item {
           Layout.preferredHeight: Style.settingsFieldHeight
           // The search index only covers the base page — hide it on 二级页.
           visible: !root.subPageOpen
-          radius: Style.radiusItem
-          color: Colors.overlay("field")
-          border.width: searchInput.activeFocus ? Style.borderS : 0
-          border.color: Colors.accent
-
-          NIcon {
-            anchors.left: parent.left
-            anchors.leftMargin: Style.marginS
-            anchors.verticalCenter: parent.verticalCenter
-            icon: "search"
-            pointSize: Style.fontSizeTitle
-            color: Colors.onShellSecondary
-          }
-
-          TextInput {
-            id: searchInput
-            objectName: "settingsSearchInput"
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: Style.margin2S
-            anchors.rightMargin: Style.marginS
-            verticalAlignment: Text.AlignVCenter
-            leftPadding: Style.margin2S
-            color: Colors.onShell
-            font.pointSize: Style.fontSizeBody
-            selectByMouse: true
-            onAccepted: {
-              if (searchResults.count > 0)
-                searchResults.selectFirst();
-            }
-          }
-
-          // §3.5.4: the placeholder says what is searchable, in white x 0.6.
-          // Hidden as soon as there is text so it never sits behind the query.
-          Text {
-            anchors.left: searchInput.left
-            anchors.leftMargin: searchInput.leftPadding
-            anchors.right: parent.right
-            anchors.rightMargin: Style.marginS
-            anchors.verticalCenter: parent.verticalCenter
-            visible: searchInput.text === ""
-            elide: Text.ElideRight
-            text: I18n.tr("settings.search-placeholder")
-            color: Colors.onShellTertiary
-            font.pointSize: Style.fontSizeS
+          onAccepted: {
+            if (searchResults.count > 0)
+              searchResults.selectFirst();
           }
         }
-
         // All visible modules stacked in one scroll area (DESIGN §3.5.3): every
         // module opens with its header, then its tabs as groups. The scroll
         // shares its cell with pageLayer so a pushed 二级页 slides in over the
@@ -1155,13 +1116,13 @@ Item {
       Rectangle {
         id: searchPopup
         objectName: "settingsSearchPopup"
-        x: searchField.x
-        y: searchField.y + searchField.height + Style.marginXS
-        width: searchField.width
+        x: searchInput.x
+        y: searchInput.y + searchInput.height + Style.marginXS
+        width: searchInput.width
         height: Math.min(searchResults.contentHeight, Style.controlCenterWidth)
         visible: searchResults.count > 0 && searchInput.text.trim() !== "" && !root.subPageOpen
         radius: Style.radiusPopup
-        color: Colors.popupShell
+        color: Colors.popupPage
         border.color: Colors.borderShell
         border.width: Style.borderS
         clip: true

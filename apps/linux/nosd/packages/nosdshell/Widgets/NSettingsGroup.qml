@@ -21,6 +21,10 @@ import qs.Commons
 ColumnLayout {
   id: root
 
+  // Rows stay direct children so the 1 px seam is owned by one layout.
+  // The explicit default property documents the only supported construction.
+  default property alias content: root.data
+
   property string title: ""
   property string titleNote: ""
 
