@@ -12,6 +12,16 @@
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-22
+
+对齐设置页控件与 GTK 控件状态：修正 entry、spinbutton、combobox、switch 与 check/radio 的悬停、选中配色，使明暗主题与 nosDshell 设置界面一致。
+
+---
+
+### 修复
+
+- **控件状态配色**：`entry` / `spinbutton` / `combobox` 悬停恢复为字段底色，`switch` 悬停与选中态改用正确令牌，`check` / `radio` 悬停边框与选中底色对齐（05faa7b5）。
+
 ## [0.4.1] - 2026-12-19
 
 内容与 0.4.0 相同：组件随 nosd 并入 `ShineBreaker/monorepo`（`apps/linux/nosd/packages/nosd-gtk-theme`），主题文件没有任何改动。
