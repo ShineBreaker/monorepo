@@ -1665,8 +1665,8 @@ func (s *Shell) packageGrid(col Collection) {
 		ui.Box().Style(
 			style.Width(style.Fill),
 			style.Columns(style.RepeatAutoFill(style.Fr(1).Min(300))),
-			style.AutoRows(style.Tracks(style.Fixed(96))),
-			style.Gap(cardGap),
+			style.AutoRows(style.Tracks(style.Fixed(packageCardHeight))),
+			style.Gap(cardPadding),
 		).Children(func() {
 			for _, it := range flat {
 				s.packageCard(col, it)
@@ -1689,11 +1689,11 @@ func (s *Shell) packageCard(col Collection, it Item) {
 	)
 	cardBox.OnHover(func(in bool) { hov.Set(in) })
 	cardBox.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(padInset, padInset, padRowY, padInset), style.Justify(style.SpaceBetween), style.Gap(gapAtom)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(cardPadding, cardPadding, padInset, cardPadding), style.Justify(style.SpaceBetween), style.Gap(gapAtom)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
 				ui.Dynamic(func() {
 					if src := s.src.PackageIcon(it.Text); src != nil {
-						img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(32), style.Height(32), style.NoShrink(true))
+						img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(packageIconSize), style.Height(packageIconSize), style.NoShrink(true))
 						if s.debug.On {
 							if origin := s.src.PackageIconOrigin(it.Text); origin != "" {
 								img.Tooltip(origin)
@@ -1701,7 +1701,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 						}
 						return
 					}
-					box := ui.Box().Style(style.Width(32), style.Height(32), style.NoShrink(true), style.Radius(controlRadius), style.Background(fillTint), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					box := ui.Box().Style(style.Width(packageIconSize), style.Height(packageIconSize), style.NoShrink(true), style.Radius(controlRadius), style.Background(fillTint), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Icon(iconBox()).Style(iconSize(iconMD), style.TextColor(textSecondary))
 					})
 					if s.debug.On {
@@ -1710,16 +1710,13 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				})
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-						ui.Text(it.Text).Style(textStyleBodySemibold(), style.SingleLine(true))
+						ui.Text(it.Text).Style(textStyleCardTitle(), style.SingleLine(true))
 						s.itemDocIndicator(col, it, hov)
 						if it.VarRef {
 							chip(locales.PackageVarRef(), "")
 						}
 					})
 					note := s.src.PackageSynopsis(it.Text)
-					if note == "" {
-						note = it.Note
-					}
 					if it.VarRef {
 						note = locales.PackageVarRefHint()
 					}
@@ -1729,11 +1726,11 @@ func (s *Shell) packageCard(col Collection, it Item) {
 				})
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-				if it.Note != "" && s.src.PackageSynopsis(it.Text) != "" {
-					ui.Text(it.Note).Style(textStyleCaption(), style.SingleLine(true))
+				if it.Note != "" && !it.VarRef {
+					ui.Text(it.Note).Style(textStyleCaption(), tabularNums(), style.SingleLine(true))
 				}
 				ui.Row().Style(style.Grow(1))
-				textButton(locales.ActionDetails()).OnClick(func() {
+				cardMutedButton(locales.ActionDetails(), hov, textAccent).OnClick(func() {
 					if it.VarRef {
 						if loc, ok := s.locateDefine(it.Text); ok {
 							s.openFileAtLine(loc.File, loc.Line)
@@ -1745,7 +1742,7 @@ func (s *Shell) packageCard(col Collection, it Item) {
 						s.config.detailOpen.Set(true)
 					}
 				})
-				dangerTextButton(locales.ActionRemove()).OnClick(func() {
+				cardMutedButton(locales.ActionRemove(), hov, textDanger).OnClick(func() {
 					s.removeItem(col.ID, it.Index)
 				})
 			})
@@ -1909,11 +1906,11 @@ func (s *Shell) itemList(col Collection, kind string) {
 								} else {
 									ui.Column().Style(style.Grow(1), style.Gap(space0)).Children(func() {
 										ui.Row().Style(style.MinHeight(24), style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-											ui.Text(it.Text)
+											ui.Text(it.Text).Style(textStyleCardTitle(), style.SingleLine(true))
 											s.itemDocIndicator(col, it, hov)
 										})
 										if it.Note != "" {
-											ui.Text(it.Note).Style(textStyleLabelMuted(), style.SingleLine(true))
+											ui.Text(it.Note).Style(textStyleCaption(), style.SingleLine(true))
 										}
 									})
 								}
@@ -1974,7 +1971,7 @@ func (s *Shell) itemList(col Collection, kind string) {
 									})
 								}
 								if col.Kind != "alist" {
-									dangerTextButton(locales.ActionRemove()).OnClick(func() {
+									cardMutedButton(locales.ActionRemove(), hov, textDanger).OnClick(func() {
 										s.removeItem(col.ID, it.Index)
 									})
 								}
@@ -2103,7 +2100,7 @@ func (s *Shell) serviceExpansion(col Collection, it Item) {
 				s.serviceContextStrip(col, it, false)
 			case serviceExpansionFields:
 				if it.Bare {
-					ui.Text(locales.ServiceDefaultsHint()).Style(textStyleLabelMuted())
+					ui.Text(locales.ServiceDefaultsHint()).Style(textStyleCaption(), style.Padding(space0, space0, gapAtom, gapAtom))
 				}
 				// 渐进式披露：非裸条目且已自定义与默认值并存、总数超过 6 个时，
 				// 默认只列已自定义的参数，一条紧凑切换条随时放出全部默认项；
@@ -2367,9 +2364,15 @@ func (s *Shell) pageFields(group string) {
 						if sym := fieldDocSymbol(field); sym != "" {
 							onDoc = func() { s.openDocSymbol(sym, true) }
 						}
-						prefRowDoc(i == len(fields)-1, field.Title, field.Doc, onDoc, func() {
-							s.fieldEditor(field)
-						})
+						if fieldUsesCompactControl(field) {
+							prefRowDocCompact(i == len(fields)-1, field.Title, field.Doc, onDoc, func() {
+								s.fieldEditor(field)
+							})
+						} else {
+							prefRowDoc(i == len(fields)-1, field.Title, field.Doc, onDoc, func() {
+								s.fieldEditor(field)
+							})
+						}
 					}
 				})
 			})
@@ -2482,6 +2485,15 @@ func (s *Shell) fieldControl(f Field) {
 		return
 	}
 	if f.Opaque {
+		if len(f.Symbols) == 0 && len(f.Assets) == 0 {
+			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+				ui.Text(f.Value).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(prefValuePillMaxWidth), style.Padding(padBadgeY, padBadgeX), style.Radius(controlRadius), style.Background(fillWell))
+				textButton(locales.ActionViewSnippet()).OnClick(func() {
+					s.openFieldSnippet(f)
+				})
+			})
+			return
+		}
 		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 				ui.Text(f.Value).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
@@ -2576,9 +2588,9 @@ func (s *Shell) fieldControl(f Field) {
 		}
 		switch kind {
 		case "symbol", "gexp":
-			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+			if len(f.Symbols) == 0 && len(f.Assets) == 0 {
 				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
-					ui.Text(f.Value).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					ui.Text(f.Value).Style(textStyleCaption(), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(prefValuePillMaxWidth), style.Padding(padBadgeY, padBadgeX), style.Radius(controlRadius), style.Background(fillWell))
 					textButton(locales.ActionViewSnippet()).OnClick(func() {
 						if f.ID != "" {
 							s.openFieldSnippet(f)
@@ -2587,18 +2599,64 @@ func (s *Shell) fieldControl(f Field) {
 						}
 					})
 				})
-				if len(f.Symbols) > 0 {
-					s.symbolPillsRow(f.Symbols)
-				}
-				if len(f.Assets) > 0 {
-					s.assetPillsRow(f.Assets)
-				}
-			})
+			} else {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+						ui.Text(f.Value).Style(textStyleLabelMuted(), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+						textButton(locales.ActionViewSnippet()).OnClick(func() {
+							if f.ID != "" {
+								s.openFieldSnippet(f)
+							} else if f.ServiceColl != "" {
+								s.openSnippet(f.ServiceColl, f.Title)
+							}
+						})
+					})
+					if len(f.Symbols) > 0 {
+						s.symbolPillsRow(f.Symbols)
+					}
+					if len(f.Assets) > 0 {
+						s.assetPillsRow(f.Assets)
+					}
+				})
+			}
 		default:
 			s.schemeValueEditor("pf#"+f.ID, f.Value, editable, func(v string) {
 				commit(v)
 			})
 		}
+	}
+}
+
+// fieldUsesCompactControl reports whether a field editor occupies only a
+// narrow trailing control so prefRow can give the description column full width.
+func fieldUsesCompactControl(f Field) bool {
+	if f.Machine != nil || f.Argv != nil || f.Append {
+		return false
+	}
+	if f.CollectionRef != "" {
+		return true
+	}
+	if f.Opaque {
+		return len(f.Symbols) == 0 && len(f.Assets) == 0
+	}
+	switch f.Kind {
+	case "bool":
+		return true
+	case "enum":
+		return len(f.Options) > 0 && len(f.Options) <= 20
+	case "string-list", "symbol-list":
+		return false
+	default:
+		kind := fieldValueKind(f.Value)
+		if f.Ref {
+			kind = "symbol"
+		} else if kind == "symbol" {
+			kind = "string"
+		}
+		if kind == "symbol" || kind == "gexp" {
+			return len(f.Symbols) == 0 && len(f.Assets) == 0
+		}
+		return false
 	}
 }
 
@@ -2687,9 +2745,15 @@ func (s *Shell) prefFieldGroupsMode(fields []Field, nested bool, render func(f F
 							}
 						}
 						row := func() {
-							prefRow(ri == len(g)-1, f.Title, subtitle, func() {
-								render(f)
-							})
+							if fieldUsesCompactControl(f) {
+								prefRowCompact(ri == len(g)-1, f.Title, subtitle, func() {
+									render(f)
+								})
+							} else {
+								prefRow(ri == len(g)-1, f.Title, subtitle, func() {
+									render(f)
+								})
+							}
 						}
 						// 跨页跳转的字段行用主题色块叠底，给视线一个明确落点。
 						if s.isHighlighted("field:" + f.ID) {

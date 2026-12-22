@@ -81,6 +81,11 @@ const (
 	searchMaxWidth         = 680
 	searchResultsMaxHeight = 420
 	searchIconBoxSize      = 32
+	packageCardHeight      = 108
+	packageIconSize        = 36
+	prefControlMinWidth    = 240
+	prefControlMaxWidth    = 440
+	prefValuePillMaxWidth  = 260
 )
 
 // =============================================================================

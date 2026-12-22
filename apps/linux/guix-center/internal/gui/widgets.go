@@ -474,6 +474,30 @@ func textButton[V ui.StringValue](label V) ui.Element {
 	)
 }
 
+// cardMutedButton renders an always-clickable quiet action inside a card or
+// list row: secondary text at rest to eliminate visual noise, smoothly
+// lighting up to activeColor when its host card/row or itself is hovered.
+func cardMutedButton(label string, cardHovered *ui.Signal[bool], activeColor func() style.Color) ui.Element {
+	btnHovered := ui.NewSignal(false)
+	return ui.Button(label).Style(
+		style.Padding(padControlY, padControlX),
+		style.MinHeight(minHeightControl),
+		style.Radius(buttonPillRadius),
+		style.Background(style.Transparent),
+		style.TextColor(func() style.Color {
+			if (cardHovered != nil && cardHovered.Get()) || btnHovered.Get() {
+				return activeColor()
+			}
+			return textSecondary()
+		}),
+		style.BorderWidth(borderNone),
+		style.BorderColor(style.Transparent),
+		style.Hover(style.Background(stateHover)),
+		style.Pressed(style.Background(statePressed), style.Radius(pressRadius), style.Scale(0.96)),
+		ui.Animate(trButton),
+	).OnHover(func(in bool) { btnHovered.Set(in) })
+}
+
 // dangerTextButton 是破坏性的弱操作：无底色、error 字。
 func dangerTextButton[V ui.StringValue](label V) ui.Element {
 	return ui.Button(label).Style(
@@ -1158,27 +1182,53 @@ func failedBuilds(tree *buildtree.Snapshot) []buildtree.NodeView {
 // 标签列固定宽，控件区在行内垂直居中。设计依据 DESIGN.md「偏好行」一节：
 // 标签与控件的对应关系由同一个行容器保证，不再依赖视觉漂移。
 func prefRow(last bool, label string, subtitle string, control func()) {
-	prefRowDoc(last, label, subtitle, nil, control)
+	prefRowLayout(last, label, subtitle, false, nil, control)
+}
+
+// prefRowCompact renders a preference row whose control is narrow (switch,
+// stepper, segmented select, compact value pill + action) so the label and
+// description column can expand cleanly without cramping.
+func prefRowCompact(last bool, label string, subtitle string, control func()) {
+	prefRowLayout(last, label, subtitle, true, nil, control)
 }
 
 // prefRowDoc 是带可选文档入口的偏好行：当 onDoc 非空时在标签旁显示轻量
 // 「说明」入口，点击即可在右侧文档抽屉打开对应章节。
 func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control func()) {
+	prefRowLayout(last, label, subtitle, false, onDoc, control)
+}
+
+// prefRowDocCompact combines prefRowCompact with an inline documentation trigger.
+func prefRowDocCompact(last bool, label string, subtitle string, onDoc func(), control func()) {
+	prefRowLayout(last, label, subtitle, true, onDoc, control)
+}
+
+func prefRowLayout(last bool, label, subtitle string, compactControl bool, onDoc func(), control func()) {
 	_ = last
+	labelColStyle := style.Of(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
+	controlColStyle := style.Of(style.Grow(1), style.MinWidth(0), style.Align(style.End), style.AlignSelf(style.Center))
+	switch {
+	case compactControl:
+		labelColStyle = style.Of(style.Grow(1), style.MinWidth(prefLabelWidth), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
+		controlColStyle = style.Of(style.NoShrink(true), style.Align(style.End), style.AlignSelf(style.Center))
+	case subtitle != "":
+		labelColStyle = style.Of(style.Grow(1), style.MinWidth(prefLabelWidth), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom))
+		controlColStyle = style.Of(style.Grow(1), style.MinWidth(prefControlMinWidth), style.MaxWidth(prefControlMaxWidth), style.Align(style.End), style.AlignSelf(style.Center))
+	}
 	ui.Row().Style(
 		style.Width(style.Fill),
 		style.MinHeight(minHeightRow),
-		style.Padding(padRowY, padRowX),
-		style.Align(style.Start),
+		style.Padding(padInset, padRowX),
+		style.Align(style.Center),
 		style.Gap(cardGap),
 		style.Background(fillCard),
 		style.Radius(segInnerRadius),
 		style.Hover(style.Background(stateHover)),
 		ui.Animate(trEffect),
 	).Children(func() {
-		ui.Column().Style(style.Width(prefLabelWidth), style.NoShrink(true), style.MinHeight(24), style.AlignSelf(style.Center), style.Gap(gapAtom)).Children(func() {
+		ui.Column().Style(labelColStyle).Children(func() {
 			ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom)).Children(func() {
-				ui.Text(label).Style(textStyleBodyMedium(), style.SingleLine(true))
+				ui.Text(label).Style(textStyleBodySemibold(), style.SingleLine(true))
 				if onDoc != nil {
 					btn := ui.ButtonBase().Style(
 						style.Padding(space0, padBadgeX),
@@ -1197,12 +1247,12 @@ func prefRowDoc(last bool, label string, subtitle string, onDoc func(), control 
 				}
 			})
 			if subtitle != "" {
-				ui.Text(subtitle).Style(textStyleLabelMuted(), style.MaxLines(4), style.Ellipsis("…"))
+				ui.Text(subtitle).Style(textStyleCaption(), style.MaxLines(3), style.Ellipsis("…"))
 			}
 		})
 		// 控件区是列不是行：列宽被父行约束，内部的 FillWidth 子元素
 		// 自然封顶；AlignItems(End) 让天然窄的控件（开关、按钮）右对齐。
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.End), style.AlignSelf(style.Center)).Children(control)
+		ui.Column().Style(controlColStyle).Children(control)
 	})
 }
 

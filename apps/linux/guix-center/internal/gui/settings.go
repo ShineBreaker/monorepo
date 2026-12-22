@@ -187,12 +187,12 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionElevation(), func() {
 				elevOpts := []string{locales.ElevationName("auto"), locales.ElevationName("polkit"), locales.ElevationName("password")}
-				prefRow(false, locales.FieldElevation(), "", func() {
+				prefRowCompact(false, locales.FieldElevation(), "", func() {
 					segmentedSelect(elev, elevOpts, func(v string) {
 						s.setElevation(v)
 					})
 				})
-				prefRow(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
+				prefRowCompact(true, locales.FieldLandingNoAsk(), locales.FieldLandingNoAskHint(), func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 						ui.Text(func() string { return boolStatusText(noAsk.Get()) }).Style(textStyleLabelMuted())
 						ui.Switch(noAsk, "").OnChange(func() {
@@ -227,12 +227,12 @@ func (s *Shell) pageSettings() {
 				})
 				ui.Show(advOpen.Get, func() {
 					prefGroup(locales.SectionPipeline(), func() {
-						prefRow(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
+						prefRowCompact(false, locales.FieldKeepGenerations(), locales.FieldKeepGenerationsHint(), func() {
 							numberStepper(keepGen, 0, 50, 1, func(v float64) {
 								s.setKeepGenerations(int(v))
 							})
 						})
-						prefRow(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
+						prefRowCompact(false, locales.FieldNetworkRetries(), locales.FieldNetworkRetriesHint(), func() {
 							numberStepper(netRetry, 0, 20, 1, func(v float64) {
 								s.updateSettingsAsync(func(cur app.Settings) app.Settings { cur.NetworkRetries = int(v); return cur })
 							})
@@ -284,7 +284,7 @@ func (s *Shell) pageSettings() {
 								deb.schedule("home", persist)
 							})
 						})
-						prefRow(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
+						prefRowCompact(true, locales.FieldAutoFormat(), locales.FieldAutoFormatHint(), func() {
 							ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 								ui.Text(func() string { return boolStatusText(autoFmt.Get()) }).Style(textStyleLabelMuted())
 								ui.Switch(autoFmt, "").OnChange(func() {
@@ -297,13 +297,13 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionAppearance(), func() {
 				modeOpts := []string{locales.AppearanceName("system"), locales.AppearanceName("light"), locales.AppearanceName("dark")}
-				prefRow(false, locales.FieldAppearance(), "", func() {
+				prefRowCompact(false, locales.FieldAppearance(), "", func() {
 					segmentedSelect(mode, modeOpts, func(v string) {
 						s.setAppearance(v)
 					})
 				})
 				langOpts := []string{"跟随系统", "简体中文", "English"}
-				prefRow(true, locales.FieldLanguage(), "", func() {
+				prefRowCompact(true, locales.FieldLanguage(), "", func() {
 					segmentedSelect(lang, langOpts, func(v string) {
 						s.setLanguage(v)
 					})
@@ -311,15 +311,15 @@ func (s *Shell) pageSettings() {
 			})
 			prefGroup(locales.SectionAbout(), func() {
 				version := mygo.App.Version()
-				prefRow(false, locales.ColName(), "", func() {
+				prefRowCompact(false, locales.ColName(), "", func() {
 					ui.Text(locales.AppName()).Style(textStyleBodyMedium())
 				})
 				if version != "" {
-					prefRow(false, locales.ColVersion(), "", func() {
+					prefRowCompact(false, locales.ColVersion(), "", func() {
 						ui.Text(version).Style(textStyleBody(), style.TextColor(textSecondary), tabularNums())
 					})
 				}
-				prefRow(true, locales.ColLicense(), "", func() {
+				prefRowCompact(true, locales.ColLicense(), "", func() {
 					ui.Text("MITNC-1.0").Style(textStyleBody(), style.TextColor(textSecondary))
 				})
 			})

@@ -81,3 +81,56 @@ func TestMultilineValueFillsControlColumn(t *testing.T) {
 		t.Errorf("multiline box %.1f wide, the single-line value %.1f, the column 456", area.Bounds.W, input.Bounds.W)
 	}
 }
+
+func TestPrefRowCompactGivesSubtitleWideRoom(t *testing.T) {
+	sub := "默认 · Whether to start the shell when the graphical session target is up."
+	on := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(860)).Children(func() {
+			prefRowCompact(true, "auto-start?", sub, func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(gapTight)).Children(func() {
+					ui.Text("已开启").Style(textStyleLabelMuted())
+					ui.Switch(on, "")
+				})
+			})
+		})
+	}, 900, 200)
+	tt.Frame()
+	r, ok := tt.Find(sub)
+	if !ok {
+		t.Fatalf("subtitle missing: %v", tt.Texts())
+	}
+	if r.W <= 450 || r.H >= 30 {
+		t.Fatalf("compact prefRow subtitle cramped: rect=%+v (want W>450, H<30)", r)
+	}
+}
+
+func TestPrefRowSubtitleWithWideInputBalancesWidth(t *testing.T) {
+	sub := "默认 · Additional flags passed verbatim to guix system reconfigure when deploying."
+	draft := ui.NewSignal("--fallback")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(860)).Children(func() {
+			prefRow(true, "system-flags", sub, func() {
+				valueInput(draft).Style(s.Width(s.Fill))
+			})
+		})
+	}, 900, 200)
+	tt.Frame()
+	r, ok := tt.Find(sub)
+	if !ok {
+		t.Fatalf("subtitle missing: %v", tt.Texts())
+	}
+	if r.W <= 300 {
+		t.Fatalf("subtitled prefRow label column too narrow: rect=%+v (want W>300)", r)
+	}
+	var inp ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleTextField {
+			inp = info
+			break
+		}
+	}
+	if inp.Bounds.W < 240 || inp.Bounds.W > 444 {
+		t.Fatalf("input width %.1f out of balanced range [240, 444]", inp.Bounds.W)
+	}
+}

@@ -84,7 +84,7 @@ colors:
   on_error_container: "#410002"
   surface: "#FAF8FF"
   on_surface: "#1A1B21"
-  on_surface_variant: "#45464F"
+  on_surface_variant: "#626472"
   surface_container_lowest: "#FFFFFF"
   surface_container_low: "#F4F3FA"
   surface_container: "#EEEDF4"
@@ -249,7 +249,7 @@ radius:
 ### 卡片、分段列表与软件包网格
 
 - **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 的 `wellRadius`（12px）内嵌画布中，其内偏好组走 `prefGroupNested`（`controlRadius = 8px` 外角 / `segInnerRadius = 4px` 内角），严格保持嵌套圆角递减。
-- **软件包卡片网格**：软件包集合采用应用商店式响应式卡片网格（CSS Grid 自动分列，轨道最小 300px、行高 96px、瓦片间距 12px）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
+- **软件包卡片网格**：软件包集合采用应用商店式响应式卡片网格（CSS Grid 自动分列，轨道最小 300px、行高 `packageCardHeight = 108px`、瓦片间距 `cardPadding = 16px`）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），内边距 `16/16/12/16`，含 `packageIconSize = 36px` 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、`15px Semibold` 包名、`12px` 柔和简述（不以版本号顶替简述位）、底行左侧等宽版本号注记以及右下「详情」「移除」动作（`cardMutedButton`，常态次级灰降噪、悬停卡片或按钮时点亮语义色），悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
 
 ### 按钮三级
 
@@ -269,8 +269,8 @@ radius:
 
 服务展开区与字段页的每一行是独立 `fillCard` 分段行块；模态浮层与悬浮搜索胶囊统一使用 `fillOverlay` 底面：
 
-- 行最小高 44px，左右内边距 16px；行间由 `prefGroup` 的 `segGap = 2px` 缝隙隔开，不画水平分隔线；首尾外圆角 20px，相邻内圆角 4px。
-- 行内三段：标签列固定 200px（左），副标题在标签正下方（12px `on_surface_variant`，最多两行），控件右对齐且与标签同一行垂直居中。标签超出省略，永不裁字。
+- 行最小高 44px，上下内边距 `padInset = 12px`、左右 `padRowX = 16px`，列间距 `cardGap = 12px`；行间由 `prefGroup` 的 `segGap = 2px` 缝隙隔开，不画水平分隔线；首尾外圆角 20px，相邻内圆角 4px。
+- **自适应左列与紧凑右对齐**：标题用 `14px Semibold`（`textStyleBodySemibold`），副标题用 `12px` 柔和次级灰（`textStyleCaption`，最多 3 行）。无副标题的宽控件行保持左列固定 `prefLabelWidth = 200px` 以维持输入左缘对齐；紧凑控件行（`prefRowCompact`：开关、步进器、分段选择、短枚举、无符号胶囊值+代码片段）让左列 `Grow(1)` 舒展吃满剩余宽度，控件紧贴右侧；带副标题的宽控件行采用均衡弹性分宽（右列 `240–440px`），避免说明被挤成窄列；单独的符号/gexp/opaque 值收进 `fillWell` `controlRadius` 短胶囊（最大 `prefValuePillMaxWidth = 260px`），紧邻右侧「代码片段」按钮。
 - 值的形态决定控件：字面量（字符串、数字、枚举、布尔）行内直接编辑；符号引用显示符号名加「代码片段」按钮，编辑在符号的定义处进行；gexp 与不透明值单行省略加「代码片段」按钮，编辑走字段级片段替换。每个值都必须有编辑路径，不存在只能看的值。
 - 列表值（字符串或符号列表）用 chip 流：已有项是 `fillWell` 胶囊、横向排列可逐个删除，末尾一个添加输入框；禁止「值一列、输入框另一行」的纵向漂移。
 - 字段按名称族分组（身份、生命周期、进程、其他），组间 12px 小标题落在画布层上，不长串平铺。
