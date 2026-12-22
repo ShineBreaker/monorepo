@@ -42,6 +42,7 @@ Guix Center 是控制中心，不是展示品。全部视觉工作服务于一�
 | `L-in` 内陷面 | `fillWell()` | 亮 `surface_container_high` / 暗 `surface`；输入框、代码块、日志、行内编辑、步进器槽、键帽 |
 | `L+1` 内容面 | `fillCard()` | 亮 `surface_container_lowest` / 暗 `surface_container`；卡片、分段列表项、包瓦片、指标卡 |
 | `L+1s` 次级色块 | `fillTint()` | 亮 `surface_container_low` / 暗 `surface_container_high`；概念格、目录导航、子主题列表、无图标底座、行内文档微按钮 |
+| `L+1f` 搜索静息面 | `fillSearchRest()` / `fillSearchHover()` | 亮 `surface_container_high` / `surface_container_highest`，暗 `surface_container` / `surface_container_high`；悬浮搜索壳静息底与悬停态（对齐侧栏搜索胶囊与输入控件，并在展开/滚动时平滑抬升至 `fillOverlay()`） |
 | `L+2` 抬升弹层面 | `fillOverlay()` | 亮 `surface_container_lowest` / 暗 `surface_container_high`；下拉面板、浮动批量条、Toast、模态对话框（暗色较 `fillCard` 抬升一档） |
 | 静态弹层底/字 | `colorOverlayBg` / `colorOverlayText` | 仅用于 `Menu.Style` 与 `SetTooltipStyle` 等静态 `baseStyle` 上下文 |
 | 语义细节底色 | `semDetailBg()` | `surface_container_highest` 40% 透明叠底，用于差异与语义摘要预览块 |
@@ -52,12 +53,12 @@ Guix Center 是控制中心，不是展示品。全部视觉工作服务于一�
 | 主行动 | `palPrimary` 底加 `palOnPrimary` 字 | 一页最多一个；悬停 `stateAccentHover`，按下 `stateAccentPressed` |
 | 次级行动 | `palSecondaryContainer` 底加 `palOnSecondaryContainer` 字 | MD3E 的 tonal button 与选中芯片 |
 | 状态徽标与提示容器 | `palPrimaryContainer` / `palSecondaryContainer` / `palTertiaryContainer` / `palErrorContainer` | 配对应 `on_*_container`；状态徽标专用 |
-| 交互态与边框常量 | `stateHover` / `statePressed` / `stateSelected` / `borderHover` / `borderFocus` / `borderHairline` / `dividerSubtle()` | 控件悬停/按下/选中/焦点及无遮罩弹层 `1px` 细框 |
+| 交互态与边框常量 | `stateHover` / `statePressed` / `stateSelected` / `borderHover` / `borderFocus` / `borderHairline` / `dividerSubtle()` | 控件悬停/按下/选中/焦点及无遮罩弹层 `1px` 柔和防融边细框（`outline_variant`，仅配合阴影防同色融边） |
 | 模态蒙层 | `palScrim` | 黑色 45% 透明蒙层，不随配色方案变化 |
 
 MD3 的 container 阶梯没有跨极性的一致方向：亮色里越高越白，暗色里越高越亮。
 所以「画布 → 卡片 → 弹层 → 内陷」必须按极性取角色，否则暗色下会把卡片做进地里。
-`fillRail()` / `fillCanvas()` / `fillWell()` / `fillCard()` / `fillTint()` / `fillOverlay()` 是表面色唯一入口，定义在
+`fillRail()` / `fillCanvas()` / `fillWell()` / `fillCard()` / `fillTint()` / `fillSearchRest()` / `fillSearchHover()` / `fillOverlay()` 是表面色唯一入口，定义在
 `internal/gui/theme.go`；禁止调用点自己挑 container 角色，也禁止在两套极性里
 各写一份。状态类属性（`Hover` / `Pressed` / `Focused`）只接受常量主题色，
 不能用函数绑定；实心按钮的悬停与按下走 `stateAccentHover` / `stateAccentPressed`，
@@ -202,7 +203,7 @@ radius:
 
 ### 弹层高度与 Z 轴层次（E0–E5）
 
-界面使用六个明确的高度层级，配合 Z 轴顺序、极性自适应双层阴影（Key + Ambient，暗色透明度约 2 倍于亮色）以及无遮罩浮层的 `1px borderHairline`（`outline`，非文字对比度 `>= 3.0:1`）防同色面融边：
+界面使用六个明确的高度层级，配合 Z 轴顺序、极性自适应双层阴影（Key + Ambient，暗色透明度约 2 倍于亮色）以及无遮罩浮层的 `1px borderHairline`（`outline_variant`）柔和防同色面融边（内建勾选框等需满足 WCAG ≥ 3.0:1 的控件边界仍走 `UITheme().Border = Outline`）：
 
 | 高度层级 | Z-Index Token | 表面 / 描边 / 蒙层 | 对应组件与构造器 |
 |---|---|---|---|
@@ -249,7 +250,6 @@ radius:
 
 - **分段列表（Segmented List）**：`listCard`、`prefGroup` 与服务/配置条目列表采用 MD3E 分段形态。区段标题与元信息直接落在 `fillCanvas` 上；列表项是独立的 `fillCard` 行块，项间留 `segGap = 2px` 画布缝隙，首项顶角与末项底角为 `cardRadius`（20px），相邻内角为 `segInnerRadius`（4px），单项四角均为 20px。服务行展开或被勾选时，圆角弹簧形变为 `tileRadius`（16px）独立成卡；展开内容嵌入 `fillCanvas` 的 `wellRadius`（12px）内嵌画布中，其内偏好组走 `prefGroupNested`（`controlRadius = 8px` 外角 / `segInnerRadius = 4px` 内角），严格保持嵌套圆角递减。
 - **软件包卡片网格**：软件包集合采用应用商店式响应式卡片网格（CSS Grid 自动分列，轨道最小 300px、行高 96px、瓦片间距 12px）。集合标题、正文说明与元信息直接落在 `fillCanvas` 上，头部右侧保留排序与代码片段入口；下方每包是一张无描边的 `fillCard` 瓦片卡片（`tileRadius = 16px`），含 32px 图标（无图标时为 `fillTint` `controlRadius = 8px` 圆角底座）、包名、单行简述、版本注记以及右下「详情」「移除」动作，悬停微抬 `Y(-1)` 并激活 `shadowRaised`。
-- **软件与服务页的常驻搜索栏**：页眉与搜索卡片固定在页面顶部常驻，不随下方内容滚动；目录搜索结果与集合列表在下方的独立滚动区内流动，滚动条贴内容区右缘。查询词变化时滚动区回到顶部，让结果卡片进入视野。搜索卡片沿用 `获取应用` / `添加服务` 标题与单行胶囊输入框，右侧依次是清空、联网搜索与检索中指示。
 
 ### 按钮三级
 
@@ -280,13 +280,16 @@ radius:
 
 开关用 MD3 形：track `surface_container_highest`，开时 track `primary`、thumb `on_primary`。数字字段用胶囊底栏内的「− 值 ＋」三段步进器（`numberStepper`），不使用 mygo 自带的方框 NumberInput。多选态（服务分类）行首出现 checkbox，进入选择态时底部浮出动作条（`fillOverlay` 底 + `elevSheet()` 抬升阴影 + 弹簧入场）。
 
-### 软件与服务页悬浮搜索胶囊
+### 软件与服务页一体化悬浮搜索壳
 
-软件页与服务页采用单一滚动容器与 `Sticky` 悬浮搜索胶囊（无外层卡片底板与冗余标题）：
+软件页与服务页采用单一滚动容器与一体化可变形 `Sticky` 悬浮搜索壳（无外层卡片底板与冗余「集合」标题）：
 
-- `ui.ScrollView` 配 `.ScrollbarInsets(style.Pad(68, 0, 0))`，根 `ui.Column` 严格保持 3 个直接子元素（页眉、Sticky 悬浮搜索包装器、集合列表容器），以保留列表 O(log N) 裁剪性能。
-- 居中胶囊（`MaxWidth(680)`、`MinHeight(44)`、`pillRadius`、`fillOverlay`），外围透明区设置 `.PassThrough(true)` 不拦截滚轮与点击；`scroll.Y()` 仅绑定纯绘制属性（阴影与边框），禁止绑定布局属性。
-- 输入非空时，紧贴胶囊下方展开独立限高滚动（`MaxHeight(460)`、`MaxWidth(720)`）的悬浮结果面板，不重置背景集合列表滚动位置；支持 `/` 聚焦、`Esc` 清空（IME 组合态安全）、定宽 `loadingButton` 联网搜索。
+- `ui.ScrollView` 配 `.ScrollbarInsets(style.Pad(68, 0, 0))`，根 `ui.Column` 严格保持 3 个直接子元素（页眉、固定 `searchBarHeight = 44px` 的 Sticky 锚点、集合列表容器），以保留列表 O(log N) 裁剪性能且不挤压下方集合卡片。
+- **三态表面与形变动效（`trSearchShell` 240ms 弹簧 + Oklab 混色）**：
+  - 静息态：`fillSearchRest()` 柔和底色、透明无描边、无阴影（`shadowNone`）、完整胶囊圆角 `sheetRadius`（28px），右侧仅显示 `/` 键帽（不塞置灰「联网搜索」死按钮）。
+  - 悬停/聚焦/滚动态：底色平滑抬升至 `fillSearchHover()` / `fillOverlay()`，滚动浮起激活 `shadowSearchFloat()` 与柔和 `borderHairline()`（`outline_variant`）；聚焦时描边与放大镜图标切换至 `palPrimary()`。
+  - 展开查询态：外框圆角由 `sheetRadius`（28px）弹簧形变为 `cardRadius`（20px），保持统一 `searchMaxWidth`（680px），右侧经 `trSearchControl` 按需滑入 `×` 清空与定宽 `loadingButton` 联网搜索；壳内经 `trSearchResults`（220ms 展开 / 150ms 快退）无缝展开限高滚动（`searchResultsMaxHeight = 420px`）的结果区，顶部以 `1px` 内缩 `dividerSubtle` 分隔，结果行采用透明底 `wellRadius` 悬停高亮、左侧 `32×32` `fillSearchRest()` 图标底座与 `·` 拼接元信息，彻底消除暗色融底与卡中套卡。
+- 外围透明区设置 `.PassThrough(true)` 不拦截滚轮与点击；支持 `/` 聚焦、`Esc` 清空（IME 组合态安全）。
 
 ### 对话框
 

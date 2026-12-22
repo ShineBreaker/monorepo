@@ -407,9 +407,10 @@ func (s *Shell) sourcePreview(key, text string) {
 	sourcePreviewBox(s, key)
 }
 
-// catalogSearchCard 渲染软件与服务页共用的居中悬浮搜索胶囊（无外层卡片
-// 底板与标题）：静息态贴合画布，滚动后仅以绘制层阴影与边框浮于内容之上；
-// 查询词非空时紧贴下方展开独立可滚的悬浮结果面板，不重置背景页滚动位置。
+// catalogSearchCard 渲染软件与服务页共用的一体化可变形悬浮搜索壳：
+// 静息态无描边无阴影融入 MD3E 柔和表面层级；滚动、聚焦或输入时经弹簧动画
+// 平滑抬升并由完整胶囊（28px）形变为展开卡片（20px），结果区在壳内无缝展开
+// 且不重置或挤压背景集合列表。
 func (s *Shell) catalogSearchCard(kind string, scroll *ui.ScrollState) {
 	query := s.config.softwareQuery
 	placeholder := locales.GetAppsEmpty()
@@ -417,71 +418,72 @@ func (s *Shell) catalogSearchCard(kind string, scroll *ui.ScrollState) {
 		query = s.config.serviceQuery
 		placeholder = "搜索服务名称或关键词，例如 openssh、cups、syncthing…"
 	}
-	ui.Column().Style(
+	ui.Box().Style(
 		style.Position(style.Sticky),
 		style.Top(padInset),
 		style.ZIndex(zLayerSheet),
 		style.Width(style.Fill),
+		style.Height(searchBarHeight),
 		style.Background(style.Transparent),
-		style.Padding(space0, pagePadding),
-		style.Align(style.Center),
-		style.Gap(gapTight),
 	).PassThrough(true).Children(func() {
-		capsuleFocused := ui.NewSignal(false)
-		capsule := ui.Row().Style(
-			style.Width(style.Fill),
-			style.MaxWidth(680),
-			style.MinHeight(44),
-			style.Padding(space0, gapTight, space0, padInset),
-			style.Radius(pillRadius),
-			style.Background(fillOverlay),
-			style.BorderWidth(borderThin),
-			style.BorderColor(func() style.Color {
-				if capsuleFocused.Get() {
-					return palPrimary()
-				}
-				if scroll != nil && scroll.Y() > 8 {
-					return palOutline()
-				}
-				return borderHairline()
-			}),
-			style.Shadow(func() []style.BoxShadow {
-				if scroll != nil && scroll.Y() > 8 {
-					return shadowSheet()
-				}
-				return shadowRaised
-			}),
+		ui.Column().Style(
+			style.Position(style.Absolute),
+			style.Top(space0),
+			style.Left(space0),
+			style.Right(space0),
+			style.Padding(space0, pagePadding),
 			style.Align(style.Center),
-			style.Gap(gapTight),
-		)
-		capsule.Children(func() {
-			ui.Icon(iconSearch()).Style(iconSize(iconMD), style.TextColor(textSecondary), style.NoShrink(true))
-			ti := ui.TextInput(query)
-			ti.OnFocus(func(f bool) { capsuleFocused.Set(f) })
-			ti.Placeholder(placeholder)
-			ti.Style(
-				style.Grow(1),
-				style.MinWidth(0),
-				style.MinHeight(40),
-				style.Background(style.Transparent),
-				style.BorderWidth(borderNone),
-				style.Padding(padControlY, space0),
-				style.TextAlign(style.Start),
-				textStyleBody(),
-			)
-			if s.config.searchInputs == nil {
-				s.config.searchInputs = map[string]ui.Element{}
-			}
-			s.config.searchInputs[kind] = ti.Element
-			onSubmitSafe(ti, func() {
-				q := strings.TrimSpace(query.Peek())
-				// 意图驱动：本地索引没有命中时，回车直接去在线目录搜。
-				if q != "" && len(s.src.Search(kind, q)) == 0 {
-					s.searchOnline(kind)
-				}
-			})
-			ti.OnKey(func(ev ui.KeyEvent) bool {
-				if ev.Key != ui.KeyEscape || ti.Composing() {
+		).PassThrough(true).Children(func() {
+			capsuleFocused := ui.NewSignal(false)
+			capsuleHovered := ui.NewSignal(false)
+			hasQuery := func() bool { return strings.TrimSpace(query.Get()) != "" }
+			isFloating := func() bool { return scroll != nil && scroll.Y() > 8 }
+			isElevated := func() bool { return isFloating() || capsuleFocused.Get() || hasQuery() }
+
+			var ti *ui.TextInputElement
+			shell := ui.Column().Style(
+				style.Width(style.Fill),
+				style.MaxWidth(searchMaxWidth),
+				style.Overflow(style.Clip),
+				style.BorderWidth(borderThin),
+				style.Radius(func() float32 {
+					if hasQuery() {
+						return cardRadius
+					}
+					return sheetRadius
+				}),
+				style.Background(func() style.Color {
+					if isElevated() {
+						return fillOverlay()
+					}
+					if capsuleHovered.Get() {
+						return fillSearchHover()
+					}
+					return fillSearchRest()
+				}),
+				style.BorderColor(func() style.Color {
+					if capsuleFocused.Get() {
+						return palPrimary()
+					}
+					if isFloating() || hasQuery() {
+						return borderHairline()
+					}
+					return style.Transparent
+				}),
+				style.Shadow(func() []style.BoxShadow {
+					if hasQuery() {
+						return shadowSheet()
+					}
+					if isFloating() || capsuleFocused.Get() {
+						return shadowSearchFloat()
+					}
+					return shadowNone
+				}),
+				ui.Animate(trSearchShell),
+			).OnHover(func(h bool) {
+				capsuleHovered.Set(h)
+			}).OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Key != ui.KeyEscape || (ti != nil && ti.Composing()) {
 					return false
 				}
 				if query.Peek() == "" {
@@ -490,72 +492,105 @@ func (s *Shell) catalogSearchCard(kind string, scroll *ui.ScrollState) {
 				query.Set("")
 				return true
 			})
-			ui.Show(func() bool { return query.Get() == "" }, func() {
-				kbdBadge("/")
-			})
-			ui.Show(func() bool { return query.Get() != "" }, func() {
-				clearBtn := ui.ButtonBase().Label("清空搜索").Tooltip("清空搜索 (Esc)").Style(
-					style.MinWidth(minHeightControl),
-					style.MinHeight(minHeightControl),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Radius(buttonPillRadius),
-					style.Background(style.Transparent),
-					style.Hover(style.Background(stateHover)),
-					style.Pressed(style.Background(statePressed), style.Scale(0.92)),
-					ui.Animate(trButton),
-				).OnClick(func() { query.Set("") })
-				clearBtn.Children(func() {
-					ui.Icon(iconClose).Style(iconSize(iconSM), style.TextColor(textSecondary))
-				})
-			})
-			loadingButton(locales.ActionOnlineSearch(), false, func() bool {
-				return s.onlineBusyFor(kind).Get()
-			}, func() bool {
-				return strings.TrimSpace(query.Get()) == ""
-			}, func() {
-				s.searchOnline(kind)
-			})
-		})
-		s.catalogResultsCard(kind)
-	})
-}
 
-// catalogResultsCard 渲染紧贴悬浮搜索胶囊下方的就地结果面板：独立限高滚动，
-// 避免打断背景集合列表的阅读位置。
-func (s *Shell) catalogResultsCard(kind string) {
-	query := s.config.softwareQuery
-	if kind == "services" {
-		query = s.config.serviceQuery
-	}
-	ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" }, func() {
-		ui.Column().Style(
-			style.Position(style.Absolute),
-			style.Top(52),
-			style.Left(space0),
-			style.Right(space0),
-			style.Padding(space0, pagePadding),
-			style.Align(style.Center),
-			style.ZIndex(zLayerPopover),
-		).PassThrough(true).Children(func() {
-			ui.Box().Style(
-				style.Width(style.Fill),
-				style.MaxWidth(720),
-				style.MaxHeight(460),
-				style.Radius(cardRadius),
-				style.Background(fillOverlay),
-				elevPopover(),
-				style.BorderWidth(borderThin),
-				style.BorderColor(borderHairline),
-				style.Overflow(style.Clip),
-			).Children(func() {
-				ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(460)).Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.Padding(padInset), style.Gap(gapTight)).Children(func() {
-						ui.Dynamic(func() {
-							_ = s.modelRev.Get()
-							_ = s.srcRev.Get()
-							_ = s.config.rev.Get()
-							s.catalogResults(kind)
+			shell.Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill),
+					style.MinHeight(searchBarHeight),
+					style.Padding(space0, gapTight, space0, cardPadding),
+					style.Align(style.Center),
+					style.Gap(gapTight),
+				).Children(func() {
+					ui.Icon(iconSearch()).Style(
+						iconSize(iconMD),
+						style.NoShrink(true),
+						style.TextColor(func() style.Color {
+							if capsuleFocused.Get() || hasQuery() {
+								return palPrimary()
+							}
+							return textSecondary()
+						}),
+						ui.Animate(trEffect),
+					)
+					ti = ui.TextInput(query)
+					ti.OnFocus(func(f bool) { capsuleFocused.Set(f) })
+					ti.Placeholder(placeholder)
+					ti.Style(
+						style.Grow(1),
+						style.MinWidth(0),
+						style.MinHeight(40),
+						style.Background(style.Transparent),
+						style.BorderWidth(borderNone),
+						style.Padding(padControlY, space0),
+						style.TextAlign(style.Start),
+						textStyleBody(),
+					)
+					if s.config.searchInputs == nil {
+						s.config.searchInputs = map[string]ui.Element{}
+					}
+					s.config.searchInputs[kind] = ti.Element
+					onSubmitSafe(ti, func() {
+						q := strings.TrimSpace(query.Peek())
+						// 意图驱动：本地索引没有命中时，回车直接去在线目录搜。
+						if q != "" && len(s.src.Search(kind, q)) == 0 {
+							s.searchOnline(kind)
+						}
+					})
+					ti.OnKey(func(ev ui.KeyEvent) bool {
+						if ev.Key != ui.KeyEscape || ti.Composing() {
+							return false
+						}
+						if query.Peek() == "" {
+							return false
+						}
+						query.Set("")
+						return true
+					})
+					ui.Show(func() bool { return !hasQuery() }, func() {
+						ui.Row().Style(style.Padding(space0, gapAtom, space0, space0), searchControlMotion()).Children(func() {
+							kbdBadge("/")
+						})
+					})
+					ui.Show(hasQuery, func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(gapAtom), searchControlMotion()).Children(func() {
+							clearBtn := ui.ButtonBase().Label("清空搜索").Tooltip("清空搜索 (Esc)").Style(
+								style.MinWidth(minHeightControl),
+								style.MinHeight(minHeightControl),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(buttonPillRadius),
+								style.Background(style.Transparent),
+								style.Hover(style.Background(stateHover)),
+								style.Pressed(style.Background(statePressed), style.Scale(0.92)),
+								ui.Animate(trButton),
+							).OnClick(func() { query.Set("") })
+							clearBtn.Children(func() {
+								ui.Icon(iconClose).Style(iconSize(iconSM), style.TextColor(textSecondary))
+							})
+							loadingButton(locales.ActionOnlineSearch(), false, func() bool {
+								return s.onlineBusyFor(kind).Get()
+							}, func() bool {
+								return strings.TrimSpace(query.Get()) == ""
+							}, func() {
+								s.searchOnline(kind)
+							})
+						})
+					})
+				})
+				ui.Show(hasQuery, func() {
+					ui.Column().Style(style.Width(style.Fill), searchResultsMotion()).Children(func() {
+						ui.Box().Style(style.Width(style.Fill), style.Padding(space0, cardPadding)).Children(func() {
+							ui.Box().Style(style.Width(style.Fill), style.Height(borderThin), style.Background(dividerSubtle))
+						})
+						ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(searchResultsMaxHeight)).Children(func() {
+							ui.Column().Style(style.Width(style.Fill), style.Padding(gapTight, gapTight, padInset, gapTight), style.Gap(segGap)).Children(func() {
+								ui.Dynamic(func() {
+									_ = s.modelRev.Get()
+									_ = s.srcRev.Get()
+									_ = s.config.rev.Get()
+									s.catalogResults(kind)
+								})
+							})
 						})
 					})
 				})
@@ -565,17 +600,17 @@ func (s *Shell) catalogResultsCard(kind string) {
 }
 
 // catalogPage 渲染软件与服务页共用的单滚动区外壳：根 Column 严格保持
-// 3 个直接子元素（页眉、Sticky 悬浮搜索胶囊、集合列表容器），确保
+// 3 个直接子元素（页眉、Sticky 悬浮搜索壳、集合列表容器），确保
 // MyGo zmode 仅影响顶层，保留集合列表 O(log N) flowIndex 裁剪性能。
 func (s *Shell) catalogPage(kind string, header func(), collections func()) {
 	scroll := s.config.catalogScrollState(kind)
 	ui.ScrollView().TrackScroll(scroll).ScrollbarInsets(style.Pad(68, 0, 0)).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding, pagePadding, sectionGap, pagePadding)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(pagePadding, pagePadding, cardGap, pagePadding)).Children(func() {
 				header()
 			})
 			s.catalogSearchCard(kind, scroll)
-			ui.Column().Style(style.Width(style.Fill), style.Padding(sectionGap, pagePadding, pagePadding, pagePadding), style.Gap(cardGap)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(cardPadding, pagePadding, pagePadding, pagePadding), style.Gap(cardGap)).Children(func() {
 				collections()
 			})
 		})
@@ -593,7 +628,6 @@ func (s *Shell) pageSoftware() {
 		})
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(cardGap)).Children(func() {
-			sectionTitle(locales.SectionCollections())
 			ui.Dynamic(func() {
 				_ = s.modelRev.Get()
 				_ = s.srcRev.Get()
@@ -692,7 +726,7 @@ func (s *Shell) catalogResults(kind string) {
 	if onlineCount > 0 {
 		countLine += "，其中在线目录 " + itoa(onlineCount) + " 项"
 	}
-	ui.Text(countLine).Style(textStyleLabelMuted(), style.Padding(gapAtom, space0, space0, space0))
+	ui.Text(countLine).Style(textStyleCaption(), style.Padding(gapAtom, padInset, gapTight, padInset))
 	clearQuery := func() { querySig.Set("") }
 	if len(results) == 0 && !busy {
 		title := "未找到匹配的软件包"
@@ -711,38 +745,59 @@ func (s *Shell) catalogResults(kind string) {
 		// 乐观添加的读取必须直接在 Dynamic 体内：嵌进 Children 闭包
 		// 等于在只跑一次的视图体里读信号，mygo vet 会报，运行期也不跟踪。
 		optimisticAdded := s.isOptimisticallyAdded(kind, r.Name)
+		var meta []string
+		if kind == "packages" && r.Version != "" {
+			meta = append(meta, r.Version)
+		}
+		if r.Channel != "" {
+			meta = append(meta, r.Channel)
+		}
+		if kind == "packages" && r.Category != "" {
+			meta = append(meta, r.Category)
+		}
+		if r.Online {
+			meta = append(meta, locales.CatalogOnline())
+		}
+		if kind == "services" && !r.Extension && r.NeedsConfig {
+			meta = append(meta, locales.ServiceNeedsConfig())
+		}
+		metaText := strings.Join(meta, " · ")
+		rowIcon := iconBox()
+		if kind == "services" {
+			rowIcon = iconServer()
+		}
 		ui.Row().Style(
 			style.Width(style.Fill),
 			style.Align(style.Center),
 			style.Gap(cardGap),
-			style.Padding(padRowY, padRowX),
-			style.Radius(tileRadius),
-			style.Background(fillTint),
+			style.Padding(padRowY, padInset),
+			style.Radius(wellRadius),
+			style.Background(style.Transparent),
 			style.Hover(style.Background(stateHover)),
-			ui.Animate(trEffect),
+			ui.Animate(trNav),
 		).Children(func() {
+			ui.Box().Style(
+				style.Width(searchIconBoxSize),
+				style.Height(searchIconBoxSize),
+				style.NoShrink(true),
+				style.Radius(controlRadius),
+				style.Background(fillSearchRest),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+			).Children(func() {
+				ui.Icon(rowIcon).Style(iconSize(iconMD), style.TextColor(textSecondary))
+			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(gapAtom)).Children(func() {
 				ui.Row().Style(style.Align(style.Center), style.Gap(gapTight)).Children(func() {
 					ui.Text(r.Name).Style(textStyleBodySemibold())
-					if kind == "packages" && r.Version != "" {
-						ui.Text(r.Version).Style(textStyleLabelMuted())
-					}
-					if r.Channel != "" {
-						ui.Text(r.Channel).Style(textStyleCaption())
-					}
-					if r.Online {
-						ui.Text(locales.CatalogOnline()).Style(textStyleCaption())
-					}
-					if kind == "packages" && r.Category != "" {
-						ui.Text(r.Category).Style(textStyleCaption())
+					if metaText != "" {
+						ui.Text(metaText).Style(textStyleCaption())
 					}
 					if kind == "services" && r.Extension {
 						chip("扩展服务", "accent")
-					} else if kind == "services" && r.NeedsConfig {
-						ui.Text(locales.ServiceNeedsConfig()).Style(textStyleCaption())
 					}
 				})
-				ui.Text(r.Synopsis).Style(textStyleLabelMuted())
+				ui.Text(r.Synopsis).Style(textStyleLabelMuted(), style.SingleLine(true), style.Ellipsis("…"))
 			})
 			// 右侧状态区独立成列，避免与相邻行挤压重叠。乐观添加的
 			// 条目在写入落地前以「已添加」胶囊占位，不重复接受点击。

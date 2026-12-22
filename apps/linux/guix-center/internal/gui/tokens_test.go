@@ -129,6 +129,7 @@ func TestElevationZOrderAndDarkShadows(t *testing.T) {
 		{"sheet", shadowSheetLight, shadowSheetDark},
 		{"dialog", shadowDialogLight, shadowDialogDark},
 		{"toast", shadowToastLight, shadowToastDark},
+		{"searchFloat", shadowSearchFloatLight, shadowSearchFloatDark},
 	}
 	for _, p := range pairs {
 		if len(p.light) < 2 || len(p.dark) < 2 {

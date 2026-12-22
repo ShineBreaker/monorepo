@@ -7,9 +7,11 @@ package gui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/shinebreaker/guix-center/internal/config"
 	"github.com/shinebreaker/guix-center/locales"
 )
 
@@ -500,5 +502,57 @@ func TestCatalogQueryChangeScrollsToTop(t *testing.T) {
 	}
 	if result.Y > field.Bounds.Y+field.Bounds.H+120 {
 		t.Fatalf("result line did not scroll to top after query change: field=%+v result=%+v", field.Bounds, result)
+	}
+}
+
+type catalogAddActions struct{ Actions }
+
+type catalogAddSource struct {
+	fakeSource
+	catalogAddActions
+	added []string
+}
+
+var _ Actions = (*catalogAddSource)(nil)
+
+func (c *catalogAddSource) AddCatalogItem(kind config.Kind, target config.LandingOption, r CatalogResult) error {
+	c.added = append(c.added, r.Name)
+	return nil
+}
+
+// TestCatalogFloatingResultClickWorks 验证 Sticky + Absolute + PassThrough
+// 一体化搜索壳展开后，结果行内的动作按钮在静息与滚动态均能准确命中并触发乐观添加。
+func TestCatalogFloatingResultClickWorks(t *testing.T) {
+	for _, scrollY := range []float32{0, 140} {
+		t.Run("scroll_"+itoa(int(scrollY)), func(t *testing.T) {
+			src := &catalogAddSource{}
+			sh := New(src)
+			sh.config.softwareFocus = "terminal"
+			sh.Navigate("/config/software")
+			tt := ui.NewTester(sh.View, 1280, 700)
+			tt.Frame()
+			if scrollY > 0 {
+				tt.Scroll(ui.Point{X: 700, Y: 550}, 0, scrollY)
+				tt.Frame()
+				for i := 0; i < 80 && tt.Animating(); i++ {
+					tt.Advance(16 * time.Millisecond)
+				}
+			}
+			sh.config.softwareQuery.Set("bat")
+			tt.Frame()
+			for i := 0; i < 80 && tt.Animating(); i++ {
+				tt.Advance(16 * time.Millisecond)
+			}
+			if err := tt.Click(locales.ActionAdd()); err != nil {
+				t.Fatalf("click add inside floating search shell: %v", err)
+			}
+			tt.Frame()
+			if len(src.added) != 1 || src.added[0] != "bat" {
+				t.Fatalf("AddCatalogItem calls = %v, want [bat]", src.added)
+			}
+			if !tt.HasText("已添加") {
+				t.Fatalf("clicking add inside floating search shell did not mark optimistic added: %v", tt.Texts())
+			}
+		})
 	}
 }

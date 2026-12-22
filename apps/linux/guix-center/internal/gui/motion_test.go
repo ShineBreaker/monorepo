@@ -466,10 +466,71 @@ func TestMotionWithin250msCeiling(t *testing.T) {
 		"trExpand":             trExpand.Animation.Spring.Duration,
 		"trExpand.Exit":        trExpand.ExitDuration,
 		"trDialog.Exit":        trDialog.ExitDuration,
+		"trSearchShell":        trSearchShell.Animation.Spring.Duration,
+		"trSearchControl":      trSearchControl.Animation.Spring.Duration,
+		"trSearchControl.Exit": trSearchControl.ExitDuration,
+		"trSearchResults":      trSearchResults.Animation.Spring.Duration,
+		"trSearchResults.Exit": trSearchResults.ExitDuration,
 	}
 	for name, d := range checks {
 		if d > ceiling {
 			t.Errorf("%s duration = %v, exceeds ceiling %v", name, d, ceiling)
 		}
 	}
+}
+
+func TestCatalogSearchAnimatesElevationAndResults(t *testing.T) {
+	sh := New(fakeSource{})
+	sh.Navigate("/config/software")
+	tt := ui.NewTester(sh.View, 1280, 700)
+	tt.Frame()
+
+	settle := func(label string) {
+		t.Helper()
+		for i := 0; i < 80 && tt.Animating(); i++ {
+			tt.Advance(16 * time.Millisecond)
+		}
+		if tt.Animating() {
+			t.Fatalf("%s animation did not settle", label)
+		}
+	}
+
+	// 1. 滚动抬升触发阴影/底色/描边过渡。
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 120)
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("scrolling past threshold should animate floating search shell")
+	}
+	settle("scroll elevation")
+
+	// 2. 聚焦触发主色描边与图标变色动画。
+	field := findSearchField(tt, "输入名称或关键词")
+	if field.Bounds.W == 0 {
+		t.Fatal("search field missing")
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("focusing search field should animate shell and icon")
+	}
+	settle("focus")
+
+	// 3. 输入查询触发一体化形变（28->20）与结果折叠展开动画。
+	sh.config.softwareQuery.Set("ripgrep")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("entering query should animate morphing search shell and results")
+	}
+	settle("expand results")
+
+	// 4. Esc 清空触发结果收起与胶囊复原动画。
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if got := sh.config.softwareQuery.Peek(); got != "" {
+		t.Fatalf("Esc did not clear query: %q", got)
+	}
+	if !tt.Animating() {
+		t.Fatal("clearing query via Esc should animate collapse and shell reset")
+	}
+	settle("collapse results")
 }

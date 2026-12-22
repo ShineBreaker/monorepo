@@ -114,6 +114,33 @@ var (
 		ExitDuration: 160 * time.Millisecond,
 		ExitEase:     ui.EaseIn,
 	}
+
+	// trSearchShell 驱动一体化悬浮搜索壳的底色抬升、圆角形变与阴影展开。
+	trSearchShell = &ui.Transition{
+		Animation: motionDefaultSpatial,
+		Colors:    true,
+		Radius:    true,
+		Shadow:    true,
+		Pose:      true,
+	}
+
+	// trSearchControl 驱动右侧键帽与清空/联网搜索按钮的按需进退场。
+	trSearchControl = &ui.Transition{
+		Animation:    motionFastSpatial,
+		Opacity:      true,
+		Pose:         true,
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+	}
+
+	// trSearchResults 驱动一体化结果区平滑折叠展开与收起。
+	trSearchResults = &ui.Transition{
+		Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.06}, Oklab: true},
+		Opacity:      true,
+		Pose:         true,
+		ExitDuration: 150 * time.Millisecond,
+		ExitEase:     ui.EaseIn,
+	}
 )
 
 func menuMotion() style.Attr {
@@ -168,5 +195,21 @@ func expandMotion() style.Attr {
 		ui.Animate(trExpand),
 		style.Enter(style.Collapse(true), style.Opacity(0)),
 		style.Exit(style.Collapse(true), style.Opacity(0)),
+	)
+}
+
+func searchControlMotion() style.Attr {
+	return style.Of(
+		ui.Animate(trSearchControl),
+		style.Enter(style.Opacity(0), style.Scale(0.92), style.Translate(6, 0)),
+		style.Exit(style.Opacity(0), style.Scale(0.92), style.Translate(4, 0)),
+	)
+}
+
+func searchResultsMotion() style.Attr {
+	return style.Of(
+		ui.Animate(trSearchResults),
+		style.Enter(style.Collapse(true), style.Opacity(0), style.Translate(0, -4)),
+		style.Exit(style.Collapse(true), style.Opacity(0), style.Translate(0, -4)),
 	)
 }

@@ -70,13 +70,17 @@ const (
 	padPopover  = space2 // 8
 
 	// 固定结构尺寸与行高基线（全部 4 的倍数）
-	minHeightControl = 32
-	minHeightTreeRow = 32
-	minHeightRow     = 44
-	sidebarWidth     = 240
-	drawerWidth      = 440
-	prefLabelWidth   = 200
-	treeIndentBase   = space2 // 8
+	minHeightControl       = 32
+	minHeightTreeRow       = 32
+	minHeightRow           = 44
+	sidebarWidth           = 240
+	drawerWidth            = 440
+	prefLabelWidth         = 200
+	treeIndentBase         = space2 // 8
+	searchBarHeight        = 44
+	searchMaxWidth         = 680
+	searchResultsMaxHeight = 420
+	searchIconBoxSize      = 32
 )
 
 // =============================================================================
@@ -317,6 +321,18 @@ var (
 		{Y: 6, Blur: 20, Color: style.RGBA(0, 0, 0, 0.38)},
 		{Y: 2, Blur: 6, Color: style.RGBA(0, 0, 0, 0.24)},
 	}
+
+	// shadowNone 供搜索壳静息态使用，mixShadows 会自动平滑插值透明零偏移阴影。
+	shadowNone []style.BoxShadow
+
+	shadowSearchFloatLight = []style.BoxShadow{
+		{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.09)},
+		{Y: 1, Blur: 4, Color: style.RGBA(0, 0, 0, 0.05)},
+	}
+	shadowSearchFloatDark = []style.BoxShadow{
+		{Y: 4, Blur: 18, Color: style.RGBA(0, 0, 0, 0.34)},
+		{Y: 1, Blur: 5, Color: style.RGBA(0, 0, 0, 0.20)},
+	}
 )
 
 func shadowDrawer() []style.BoxShadow {
@@ -352,6 +368,13 @@ func shadowToast() []style.BoxShadow {
 		return shadowToastDark
 	}
 	return shadowToastLight
+}
+
+func shadowSearchFloat() []style.BoxShadow {
+	if paletteOf().Dark {
+		return shadowSearchFloatDark
+	}
+	return shadowSearchFloatLight
 }
 
 // elevDrawer 为 E1 右侧文档抽屉提供 Z 轴层级与左向自适应阴影。

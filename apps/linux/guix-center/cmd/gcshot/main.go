@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -98,6 +99,9 @@ func main() {
 	if *scrollY > 0 {
 		tt.Scroll(ui.Point{X: float32(*w) * 0.6, Y: float32(*h) * 0.7}, 0, float32(*scrollY))
 		tt.Frame()
+		for i := 0; i < 60 && tt.Animating(); i++ {
+			tt.Advance(16 * time.Millisecond)
+		}
 	}
 	img := tt.Image()
 	f, err := os.Create(*out)

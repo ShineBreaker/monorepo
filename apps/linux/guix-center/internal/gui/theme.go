@@ -320,6 +320,23 @@ func fillTint() style.Color {
 	return palSurfaceContainerLow()
 }
 
+// fillSearchRest 是悬浮搜索壳静息态的柔和底色：亮色对齐侧栏与输入控件，
+// 暗色较画布微抬一档，为聚焦/滚动态跃迁至 fillOverlay 留出层次。
+func fillSearchRest() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainer()
+	}
+	return palSurfaceContainerHigh()
+}
+
+// fillSearchHover 是悬浮搜索壳静息态悬停的柔和提亮底色。
+func fillSearchHover() style.Color {
+	if paletteOf().Dark {
+		return palSurfaceContainerHigh()
+	}
+	return palSurfaceContainerHighest()
+}
+
 // 文字与语义色阶 token（T1–T3 与 4 态语义色），供视图直接引用，替代零散的
 // palOnSurface* 与 style.Palette.* 混用。
 func palSuccess() style.Color            { return paletteOf().Success }
@@ -339,8 +356,9 @@ func textSuccess() style.Color   { return paletteOf().Success }
 func textWarn() style.Color      { return paletteOf().Warning }
 func textDanger() style.Color    { return paletteOf().Error }
 
-// borderHairline 是 1px 细边框与防融边描边使用的主题色函数（对比度 >= 3:1）。
-func borderHairline() style.Color { return palOutline() }
+// borderHairline 是浮层与阴影配合的 1px 柔和防融边描边（OutlineVariant），
+// 避免在无描边 MD3E 表面层级里画出刺眼深灰线框。
+func borderHairline() style.Color { return palOutlineVariant() }
 
 // dividerSubtle 是极少数工具栏分隔色（实色低干扰角色，避免透明褪色）。
 func dividerSubtle() style.Color { return palOutlineVariant() }
