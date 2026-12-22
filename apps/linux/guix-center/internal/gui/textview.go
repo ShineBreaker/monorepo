@@ -126,6 +126,20 @@ func newPlainTextEditor(text string) *editor.State {
 	}
 }
 
+// mountDialogEditor mounts an editor.View inside a DialogBase and moves focus
+// off the editor before MyGo's editor detach cleanup runs on dialog close.
+// Workaround for mygo v1.0.0-beta.11 where popLayer disposes l.owner (setting
+// ed.c = nil) before setFocus fires ed.onFocus(false) -> ed.c.Post(...).
+func mountDialogEditor(panel ui.Element, st *editor.State) ui.Element {
+	el := editor.View(st).Style(style.Width(style.Fill), style.Height(style.Fill))
+	ui.OnCleanup(func() {
+		if st != nil && st.Focused() {
+			panel.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	})
+	return el
+}
+
 // scrollEditorToLine 把编辑器光标与视口滚动定位到 1-based 目标行，并选中
 // 该行首以便在只读查看器里清晰标出落点。
 func scrollEditorToLine(st *editor.State, line int) {

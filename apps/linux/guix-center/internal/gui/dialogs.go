@@ -386,7 +386,8 @@ func (s *Shell) packageDialog() {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(palScrim), style.ZIndex(zLayerDialog), style.Justify(style.End), style.Align(style.Stretch), style.Padding(space0))
 		panel.Style(
-			style.Width(480),
+			style.Width(style.Fill),
+			style.MaxWidth(480),
 			style.Height(style.Fill),
 			style.Padding(padDialog),
 			style.Gap(cardGap),
@@ -517,7 +518,7 @@ func (s *Shell) registerDialog() {
 		ui.Show(func() bool { return s.config.registerErr.Get() != "" }, func() {
 			ui.Text(func() string { return s.config.registerErr.Get() }).Style(textStyleLabelDanger())
 		})
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MaxHeight(460)).Children(func() {
 			ui.Column().Style(style.Gap(rowGap)).Children(func() {
 				for _, id := range s.config.registerColls {
 					rowID := id
@@ -622,45 +623,35 @@ func (s *Shell) snippetDialog() {
 		}
 	})
 	ui.DialogBase(s.config.snippetOpen, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 760, style.Height(620))
+		maxW, maxH := codeDialogPreferredSize(s.config.snippetText, 248)
+		styleFluidDialog(backdrop, panel, maxW, maxH)
 		// 焦点在编辑器里时由 OnInput 先吃键，在标题或按钮上时落到这两条。
 		ui.Shortcut(ui.Cmd, ui.KeyS, s.applySnippet)
 		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, s.formatSnippetDraft)
-		ui.Row().Style(style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			ui.Text(s.config.snippetTitle).Style(textStyleDialogTitle())
-			ui.Row().Style(style.Grow(1))
-			if loc, ok := s.currentSnippetLocation(); ok {
-				iconTextButton(iconFiles, "定位文件", func() {
-					s.config.snippetOpen.Set(false)
-					s.openFileAtLine(loc.File, loc.Line)
-				})
-			}
-			textButton(locales.ActionFormat()).OnClick(func() {
-				s.formatSnippetDraft()
-			})
-		})
 		hint := locales.SnippetHint()
 		if s.config.snippetField != "" {
 			hint = locales.SnippetFieldHint()
 		} else if s.config.snippetEntryColl != "" {
 			hint = "仅替换当前服务条目自身字节区间，不触碰集合内其余条目。"
 		}
-		ui.Text(hint).Style(textStyleCaption())
-		ui.Row().Style(style.Align(style.Center), style.Gap(rowGap)).Children(func() {
-			kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyS))
-			ui.Text("应用").Style(textStyleCaption())
-			ui.Text("·").Style(textStyleCaption())
-			kbdBadge(ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF))
-			ui.Text("格式化").Style(textStyleCaption())
-			ui.Text("·").Style(textStyleCaption())
-			kbdBadge("Esc")
-			ui.Text("取消").Style(textStyleCaption())
-			ui.Row().Style(style.Grow(1))
-			if s.adv() != nil && s.currentSnippetFile() != "" {
-				textButton("检查缺失导入").OnClick(func() {
-					s.checkSnippetMissingImports()
-				})
-			}
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+			ui.Text(s.config.snippetTitle).Tooltip(s.config.snippetTitle).Style(
+				textStyleDialogTitle(),
+				style.SingleLine(true),
+				style.Ellipsis("…"),
+			)
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Wrap(true)).Children(func() {
+				ui.Text(hint).Style(textStyleCaption())
+				ui.Text("·").Style(textStyleCaption())
+				kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyS))
+				ui.Text("应用").Style(textStyleCaption())
+				ui.Text("·").Style(textStyleCaption())
+				kbdBadge(ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyF))
+				ui.Text("格式化").Style(textStyleCaption())
+				ui.Text("·").Style(textStyleCaption())
+				kbdBadge("Esc")
+				ui.Text("取消").Style(textStyleCaption())
+			})
 		})
 		ui.Dynamic(func() {
 			_ = s.config.rev.Get()
@@ -684,18 +675,34 @@ func (s *Shell) snippetDialog() {
 			}, nil)
 		})
 		ui.Show(func() bool { return s.config.snippetErr.Get() != "" }, func() {
-			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(textStyleLabelDanger())
+			ui.Text(func() string { return locales.SnippetInvalid() + "：" + s.config.snippetErr.Get() }).Style(textStyleLabelDanger(), style.Wrap(true))
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
-			style.Height(style.Fill),
+			style.Grow(1),
+			style.MinHeight(200),
 			style.Radius(wellRadius),
 			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
-			editor.View(s.snippetEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
+			mountDialogEditor(panel, s.snippetEditor())
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(gapTight)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
+			if loc, ok := s.currentSnippetLocation(); ok {
+				iconTextButton(iconFiles, "定位文件", func() {
+					s.config.snippetOpen.Set(false)
+					s.openFileAtLine(loc.File, loc.Line)
+				})
+			}
+			textButton(locales.ActionFormat()).OnClick(func() {
+				s.formatSnippetDraft()
+			})
+			if s.adv() != nil && s.currentSnippetFile() != "" {
+				textButton("检查缺失导入").OnClick(func() {
+					s.checkSnippetMissingImports()
+				})
+			}
+			ui.Row().Style(style.Grow(1))
 			textButton(locales.ActionCancel()).OnClick(func() {
 				s.config.snippetOpen.Set(false)
 			})

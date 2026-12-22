@@ -303,18 +303,14 @@ func (s *Shell) serviceWizardDialog() {
 		}
 	})
 	ui.DialogBase(s.wizard.open, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 860, style.Height(680))
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Gap(spaceSeg)).Children(func() {
-				ui.Text("添加自定义 / 扩展服务向导").Style(textStyleDialogTitle())
-				ui.Text("覆盖 7 类高频 simple-service 场景，自动补齐 use-modules 与配套脚本文件。").Style(textStyleLabelMuted())
-			})
-			textButton(locales.ActionCancel()).OnClick(func() {
-				s.wizard.open.Set(false)
-			})
-			filledButton("创建并写入").OnClick(func() {
-				s.applyServiceWizard()
-			})
+		styleFluidDialog(backdrop, panel, dialogWizardMaxW, dialogWizardMaxH)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+			ui.Text("添加自定义 / 扩展服务向导").Style(
+				textStyleDialogTitle(),
+				style.SingleLine(true),
+				style.Ellipsis("…"),
+			)
+			ui.Text("覆盖 7 类高频 simple-service 场景，自动补齐 use-modules 与配套脚本文件。").Style(textStyleLabelMuted())
 		})
 
 		// 7 scenario pills
@@ -474,11 +470,19 @@ func (s *Shell) serviceWizardDialog() {
 								style.Radius(wellRadius),
 								style.Background(fillWell),
 							).Children(func() {
-								editor.View(s.wizard.previewEd).Style(style.Width(style.Fill), style.Height(style.Fill))
+								mountDialogEditor(panel, s.wizard.previewEd)
 							})
 						}
 					})
 				})
+			})
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
+			textButton(locales.ActionCancel()).OnClick(func() {
+				s.wizard.open.Set(false)
+			})
+			filledButton("创建并写入").OnClick(func() {
+				s.applyServiceWizard()
 			})
 		})
 	})

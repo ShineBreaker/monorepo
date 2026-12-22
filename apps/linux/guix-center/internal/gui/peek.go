@@ -271,47 +271,60 @@ func (s *Shell) definePeekDialog() {
 		}
 	})
 	ui.DialogBase(s.peek.open, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 800, style.Height(640))
-		ui.Shortcut(ui.Ctrl, ui.KeyS, s.saveDefinePeek)
 		sym := s.peek.symbol
 		refs := s.peek.refs
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			ui.Text(sym.Name).Style(textStyleDialogTitle())
-			chip(symbolKindLabel(sym.Kind), "accent")
-			if sym.File != "" {
-				locText := sym.File
-				if sym.Line > 0 {
-					locText += ":" + itoa(sym.Line)
-					if sym.EndLine > sym.Line {
-						locText += "–" + itoa(sym.EndLine)
-					}
-				}
-				chip(locText, "")
-			}
-			if sym.Kind != config.SymbolLocal {
-				chip("被 "+itoa(len(refs))+" 处引用", "")
-			}
-			ui.Row().Style(style.Grow(1))
-			if sym.File != "" {
-				iconTextButton(iconFiles, "在文件页定位", func() {
-					s.peek.open.Set(false)
-					s.openFileAtLine(sym.File, sym.Line)
+		extraH := float32(216)
+		if len(refs) > 0 {
+			extraH = 304
+		}
+		maxW, maxH := codeDialogPreferredSize(sym.Snippet, extraH)
+		styleFluidDialog(backdrop, panel, maxW, maxH)
+		ui.Shortcut(ui.Ctrl, ui.KeyS, s.saveDefinePeek)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(rowGap)).Children(func() {
+				ui.Text(sym.Name).Tooltip(sym.Name).Style(
+					textStyleDialogTitle(),
+					style.Grow(1),
+					style.MinWidth(0),
+					style.SingleLine(true),
+					style.Ellipsis("…"),
+				)
+				ui.Row().Style(style.NoShrink(true)).Children(func() {
+					chip(symbolKindLabel(sym.Kind), "accent")
 				})
-			}
-			textButton(locales.ActionCancel()).OnClick(func() {
-				s.peek.open.Set(false)
 			})
-			filledButton("就地保存").OnClick(func() {
-				s.saveDefinePeek()
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Wrap(true)).Children(func() {
+				hasMeta := false
+				if sym.File != "" {
+					locText := sym.File
+					if sym.Line > 0 {
+						locText += ":" + itoa(sym.Line)
+						if sym.EndLine > sym.Line {
+							locText += "–" + itoa(sym.EndLine)
+						}
+					}
+					ui.Text(locText).Style(textStyleCaption(), style.Font("monospace"))
+					hasMeta = true
+				}
+				if sym.Kind != config.SymbolLocal {
+					if hasMeta {
+						ui.Text("·").Style(textStyleCaption())
+					}
+					ui.Text("被 " + itoa(len(refs)) + " 处引用").Style(textStyleCaption())
+					hasMeta = true
+				}
+				if hasMeta {
+					ui.Text("·").Style(textStyleCaption())
+				}
+				if sym.Kind == config.SymbolLocal && sym.LocalScope != "" {
+					ui.Text("位于 " + sym.LocalScope + " 的局部绑定，保存时仅替换该绑定对字节区间。").Style(textStyleCaption())
+				} else {
+					ui.Text(ui.ShortcutText(ui.Cmd, ui.KeyS) + " 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(textStyleCaption())
+				}
 			})
 		})
-		if sym.Kind == config.SymbolLocal && sym.LocalScope != "" {
-			ui.Text("位于 " + sym.LocalScope + " 的局部绑定，保存时仅替换该绑定对字节区间。").Style(textStyleCaption())
-		} else {
-			ui.Text(ui.ShortcutText(ui.Cmd, ui.KeyS) + " 就地保存并写入快照撤销链（支持变量与过程 define）。").Style(textStyleCaption())
-		}
 		ui.Show(func() bool { return s.peek.err.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.err.Get() }).Style(textStyleLabelDanger())
+			ui.Text(func() string { return s.peek.err.Get() }).Style(textStyleLabelDanger(), style.Wrap(true))
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
@@ -321,11 +334,10 @@ func (s *Shell) definePeekDialog() {
 			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
-			editor.View(s.peekEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
+			mountDialogEditor(panel, s.peekEditor())
 		})
 		if len(refs) > 0 {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
-				ui.Text("反向引用位置（点击跳转到文件页）").Style(textStyleCaptionStrong())
+			renderRefs := func() {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(rowGap), style.Wrap(true)).Children(func() {
 					limit := min(len(refs), 12)
 					for _, ref := range refs[:limit] {
@@ -343,8 +355,31 @@ func (s *Shell) definePeekDialog() {
 						chip("+"+itoa(len(refs)-limit)+" 处", "")
 					}
 				})
+			}
+			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+				ui.Text("反向引用位置（点击跳转到文件页）").Style(textStyleCaptionStrong())
+				if len(refs) > 4 {
+					ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(dialogRefsMaxHeight)).Children(renderRefs)
+				} else {
+					renderRefs()
+				}
 			})
 		}
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
+			if sym.File != "" {
+				iconTextButton(iconFiles, "在文件页定位", func() {
+					s.peek.open.Set(false)
+					s.openFileAtLine(sym.File, sym.Line)
+				})
+			}
+			ui.Row().Style(style.Grow(1))
+			textButton(locales.ActionCancel()).OnClick(func() {
+				s.peek.open.Set(false)
+			})
+			filledButton("就地保存").OnClick(func() {
+				s.saveDefinePeek()
+			})
+		})
 	})
 }
 
@@ -407,34 +442,56 @@ func (s *Shell) plainFileDialog() {
 		}
 	})
 	ui.DialogBase(s.peek.plainOpen, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 740, style.Height(560))
-		ui.Shortcut(ui.Ctrl, ui.KeyS, s.savePlainFile)
 		ref := s.peek.plainRef
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(cardGap)).Children(func() {
-			ui.Text("内嵌文件：" + orText(ref.Name, "plain-file")).Style(textStyleDialogTitle())
-			if ref.SourceFile != "" {
-				chip(ref.SourceFile+":"+itoa(ref.Line), "")
-			}
-			ui.Row().Style(style.Grow(1))
-			textButton(locales.ActionCancel()).OnClick(func() {
-				s.peek.plainOpen.Set(false)
-			})
-			filledButton("保存正文 (" + ui.ShortcutText(ui.Cmd, ui.KeyS) + ")").OnClick(func() {
-				s.savePlainFile()
+		maxW, maxH := codeDialogPreferredSize(ref.InlineText, 216)
+		styleFluidDialog(backdrop, panel, maxW, maxH)
+		ui.Shortcut(ui.Ctrl, ui.KeyS, s.savePlainFile)
+		title := "内嵌文件：" + orText(ref.Name, "plain-file")
+		ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
+			ui.Text(title).Tooltip(title).Style(
+				textStyleDialogTitle(),
+				style.SingleLine(true),
+				style.Ellipsis("…"),
+			)
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Wrap(true)).Children(func() {
+				if ref.SourceFile != "" {
+					ui.Text(ref.SourceFile+":"+itoa(ref.Line)).Style(textStyleCaption(), style.Font("monospace"))
+					ui.Text("·").Style(textStyleCaption())
+				}
+				ui.Text("直接编辑纯文本正文，保存时自动转义为合法 Scheme 字符串并写入快照链。").Style(textStyleCaption())
 			})
 		})
-		ui.Text("直接编辑纯文本正文，保存时自动转义为合法 Scheme 字符串并写入快照链。").Style(textStyleCaption())
 		ui.Show(func() bool { return s.peek.plainErr.Get() != "" }, func() {
-			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(textStyleLabelDanger())
+			ui.Text(func() string { return s.peek.plainErr.Get() }).Style(textStyleLabelDanger(), style.Wrap(true))
 		})
 		ui.Box().Style(
 			style.Width(style.Fill),
 			style.Grow(1),
+			style.MinHeight(240),
 			style.Radius(wellRadius),
 			style.Background(fillWell),
 			style.Overflow(style.Clip),
 		).Children(func() {
-			editor.View(s.plainTextEditor()).Style(style.Width(style.Fill), style.Height(style.Fill))
+			mountDialogEditor(panel, s.plainTextEditor())
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Padding(gapAtom, space0, space0, space0)).Children(func() {
+			if ref.SourceFile != "" {
+				iconTextButton(iconFiles, "在文件页定位", func() {
+					s.peek.plainOpen.Set(false)
+					s.openFileAtLine(ref.SourceFile, ref.Line)
+				})
+			}
+			kbdBadge(ui.ShortcutText(ui.Cmd, ui.KeyS))
+			ui.Text("保存").Style(textStyleCaption())
+			kbdBadge("Esc")
+			ui.Text("取消").Style(textStyleCaption())
+			ui.Row().Style(style.Grow(1))
+			textButton(locales.ActionCancel()).OnClick(func() {
+				s.peek.plainOpen.Set(false)
+			})
+			filledButton("保存正文").OnClick(func() {
+				s.savePlainFile()
+			})
 		})
 	})
 }

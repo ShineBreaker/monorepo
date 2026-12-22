@@ -18,12 +18,15 @@ import (
 	"github.com/shinebreaker/guix-center/locales"
 )
 
-// styleDialog 统一配置所有模态对话框的背景遮罩、卡片底色、阴影、圆角与弹簧动效。
-func styleDialog(backdrop, panel ui.Element, width float32, extra ...style.Attr) {
-	backdrop.Style(style.Background(palScrim), style.ZIndex(zLayerDialog))
-	attrs := make([]style.Attr, 0, 7+len(extra))
+// styleDialog 统一配置所有模态对话框的背景遮罩、视口边距、卡片底色、阴影、圆角与弹簧动效。
+// 面板宽度采用 Fill + MaxWidth，高度封顶于视口内：常规窗口保持上限宽，窄窗口自动收缩不溢出。
+func styleDialog(backdrop, panel ui.Element, maxWidth float32, extra ...style.Attr) {
+	backdrop.Style(style.Padding(pagePadding), style.Background(palScrim), style.ZIndex(zLayerDialog))
+	attrs := make([]style.Attr, 0, 9+len(extra))
 	attrs = append(attrs,
-		style.Width(width),
+		style.Width(style.Fill),
+		style.MaxWidth(maxWidth),
+		style.MaxHeight(style.Fill),
 		style.Padding(padDialog),
 		style.Gap(cardGap),
 		style.Radius(dialogRadius),
@@ -32,6 +35,68 @@ func styleDialog(backdrop, panel ui.Element, width float32, extra ...style.Attr)
 	)
 	attrs = append(attrs, extra...)
 	panel.Style(attrs...)
+}
+
+// styleFluidDialog 配置可随窗口与内容自适应伸展的宽模态（代码预览、片段编辑、向导等）：
+// 在不超过 (maxW, maxH) 的前提下尽量铺开视口剩余空间，小窗口时随 backdrop 边距平滑收缩。
+func styleFluidDialog(backdrop, panel ui.Element, maxW, maxH float32, extra ...style.Attr) {
+	attrs := make([]style.Attr, 0, 2+len(extra))
+	attrs = append(attrs, style.Height(style.Fill), style.MaxHeight(maxH))
+	attrs = append(attrs, extra...)
+	styleDialog(backdrop, panel, maxW, attrs...)
+}
+
+// codeDialogPreferredSize 根据代码或纯文本的行宽（含 CJK 双列宽与制表符）与行数估算最舒适的弹窗上限尺寸。
+func codeDialogPreferredSize(text string, extraChromeHeight float32) (maxW, maxH float32) {
+	lines := strings.Split(text, "\n")
+	maxCols := 0
+	for _, line := range lines {
+		if cols := displayColumns(line); cols > maxCols {
+			maxCols = cols
+		}
+	}
+	wantW := float32(maxCols+8)*9.6 + 184
+	wantH := float32(len(lines)+4)*22 + extraChromeHeight
+	return clampFloat32(wantW, dialogCodeMinWidth, dialogCodeMaxWidth),
+		clampFloat32(wantH, dialogCodeMinHeight, dialogCodeMaxHeight)
+}
+
+func displayColumns(line string) int {
+	col := 0
+	for _, r := range line {
+		switch {
+		case r == '\t':
+			col += 4 - col%4
+		case r == '\r':
+			continue
+		case isWideRune(r):
+			col += 2
+		default:
+			col++
+		}
+	}
+	return col
+}
+
+func isWideRune(r rune) bool {
+	return (r >= 0x1100 && r <= 0x115F) ||
+		(r >= 0x2E80 && r <= 0xA4CF) ||
+		(r >= 0xAC00 && r <= 0xD7A3) ||
+		(r >= 0xF900 && r <= 0xFAFF) ||
+		(r >= 0xFE10 && r <= 0xFE6F) ||
+		(r >= 0xFF00 && r <= 0xFF60) ||
+		(r >= 0xFFE0 && r <= 0xFFE6) ||
+		r >= 0x20000
+}
+
+func clampFloat32(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // editFrame 给行内编辑的输入控件画出形状：内陷填充、无描边，焦点时才出现

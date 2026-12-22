@@ -136,13 +136,14 @@ func (s *Shell) hostSwitcherBar() {
 // override only the child host record or modify the shared base record.
 func (s *Shell) inheritDecisionDialog() {
 	ui.DialogBase(s.inherit.open, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 540, style.Gap(cardPadding))
+		styleDialog(backdrop, panel, 640, style.Gap(cardPadding))
 		ui.Dynamic(func() {
 			_ = s.inherit.rev.Get()
 			f := s.inherit.field
 			newVal := s.inherit.pendingValue
 			ui.Column().Style(style.Width(style.Fill), style.Gap(gapAtom)).Children(func() {
-				ui.Text("编辑继承字段 · " + f.Title).Style(textStyleDialogTitle())
+				title := "编辑继承字段 · " + f.Title
+				ui.Text(title).Tooltip(title).Style(textStyleDialogTitle(), style.SingleLine(true), style.Ellipsis("…"))
 				ui.Text("该字段来自基类 "+f.InheritedFrom+"。请选择只覆写当前主机，或同步修改共享基类：").Style(
 					textStyleBody(),
 					style.TextColor(textSecondary),
@@ -163,7 +164,7 @@ func (s *Shell) inheritDecisionDialog() {
 			ui.Show(func() bool { return s.inherit.err.Get() != "" }, func() {
 				ui.Text(func() string { return s.inherit.err.Get() }).Style(textStyleLabelDanger())
 			})
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapTight), style.Wrap(true)).Children(func() {
 				textButton("查看基类定义").OnClick(func() {
 					parent := f.InheritedFrom
 					s.inherit.open.Set(false)

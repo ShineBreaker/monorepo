@@ -934,7 +934,7 @@ func (s *Shell) gitCommitDialog() {
 		s.commit(s.git.root)
 	}
 	ui.DialogBase(g.commitOpen, func(backdrop, panel ui.Element) {
-		styleDialog(backdrop, panel, 560, style.MaxHeight(560))
+		styleDialog(backdrop, panel, 620)
 		ui.Shortcut(ui.Ctrl, ui.KeyEnter, submit)
 		ui.Text(locales.GitCommitTitle()).Style(textStyleDialogTitle())
 		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(360)).Children(func() {

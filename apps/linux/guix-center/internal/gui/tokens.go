@@ -86,6 +86,15 @@ const (
 	prefControlMinWidth    = 240
 	prefControlMaxWidth    = 440
 	prefValuePillMaxWidth  = 260
+
+	// 对话框自适应尺寸边界（全部 4 的倍数）
+	dialogCodeMinWidth  = 720  // 代码/文本编辑弹窗最小舒适宽
+	dialogCodeMaxWidth  = 1400 // 代码/文本编辑弹窗大屏上限宽
+	dialogCodeMinHeight = 480  // 代码/文本编辑弹窗最小舒适高
+	dialogCodeMaxHeight = 920  // 代码/文本编辑弹窗大屏上限高
+	dialogWizardMaxW    = 1040 // 服务向导弹窗上限宽
+	dialogWizardMaxH    = 840  // 服务向导弹窗上限高
+	dialogRefsMaxHeight = 104  // 反向引用区封顶高，避免挤压代码区
 )
 
 // =============================================================================

@@ -293,7 +293,14 @@ radius:
 
 ### 对话框
 
-模态，宽 440 到 680px（含源码/向导宽模态最高 860px），`dialogRadius`（28px），走 `elevDialog()`（`fillOverlay` 底加 `shadowDialog()` 与 `zLayerDialog`），无描边，统一由 `styleDialog` 赋予弹簧入场与快退动效。标题加正文加按钮行右对齐。snippet 编辑器与定义预览是对话框内嵌的等宽文本区，`fillWell` 底、`wellRadius`（12px）、无描边。
+所有模态由 `styleDialog` 统一配置 `backdrop` 视口呼吸边距（`pagePadding = 24px`），面板采用 `Width(Fill) + MaxWidth + MaxHeight(Fill)`，窄窗口自动收缩、绝不触边溢出。表面统一走 `elevDialog()`（`fillOverlay` 底加 `shadowDialog()` 与 `zLayerDialog`）、`dialogRadius`（28px）、无描边，并赋予弹簧入场与快退动效。
+
+- **自适应宽模态（`styleFluidDialog`）**：代码/纯文本弹窗（`definePeekDialog`、`plainFileDialog`、`snippetDialog`）经 `codeDialogPreferredSize` 按内容视觉列宽（含 CJK 双列宽与制表符）与行数计算最舒适上限，在 `720–1400 × 480–920` 区间内随窗口尺寸动态伸展与收缩；服务向导（`serviceWizardDialog`）上限 `1040 × 840`。
+- **统一解剖学（标题与底栏分离）**：
+  - 顶栏第 1 行为单行省略标题（`SingleLine + Ellipsis`，完整文本放 Tooltip）及至多 1 个类型徽标；
+  - 顶栏第 2 行为柔和行内元信息（`file:line · 引用数 · 快捷键/说明`），不堆砌胶囊徽标；
+  - 中部为弹性内容/等宽编辑器区（`fillWell` 底、`wellRadius = 12px`、无描边）；
+  - 底栏为统一动作行：左侧放辅助动作（如「在文件页定位」「格式化」「检查缺失导入」），右侧固定 `[取消]` `[主操作]`；禁止把保存/取消按钮塞入顶栏与长标题争抢宽度。
 
 ## 动效
 
