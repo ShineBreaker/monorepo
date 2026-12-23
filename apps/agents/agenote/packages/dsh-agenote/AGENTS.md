@@ -28,7 +28,7 @@ DeepSeek Harness（DSH）的 agenote 集成插件：Cordis bundle，纯 ESM、�
 1. 语法：`node --check index.js hooks.js commands.js tools.js lib.js`——五个文件全部无输出退出。
 2. 配置 schema：`node --input-type=module -e "import('./index.js').then(m=>{const v=m.Config['~standard'].validate;console.log(JSON.stringify(v(undefined)));console.log(JSON.stringify(v({hooks:{debounceMs:-1}}).issues??null))})"`——第一行是全默认值配置；第二行打出 issues 数组（path 指向 `hooks.debounceMs`），把 `-1` 换成合法值则第二行为 `null`。
 3. 逻辑（需 `agenote` 在 PATH）：`node --input-type=module -e "import('./lib.js').then(m=>console.log(m.healthSummary(m.runKb)))"`——打印出健康度摘要而非异常。
-4. 工具：`node --input-type=module -e "import('./tools.js').then(m=>{const d=[];m.apply({tools:{register:x=>d.push(x)}},{enabled:true});console.log(d[0].name, typeof d[0].output.render)})"`——打印 `agenote_write function`；端到端写入再用 `d[0].execute({command:'add',args:['--title',…,'--stdin'],stdin:'…'},{})` 打一张真实卡片。
+4. 工具：`node --input-type=module -e "import('./tools.js').then(m=>{const d=[];m.apply({tools:{register:x=>d.push(x)},on:()=>{}},{enabled:true});console.log(d[0].name, typeof d[0].output.render)})"`——打印 `agenote_write function`；端到端写入再用 `d[0].execute({command:'add',args:['--title',…,'--stdin'],stdin:'…'},{})` 打一张真实卡片。
 5. 注入：`bash packages/agenote/injectors/selftest.sh` 的 dsh section 覆盖简报/召回/缓存/短 prompt/subagent/完成信号/语义开关七项；改了注入逻辑必须跑。
 6. 激活：`dsh --profile <profile> --no-open --port 3099` 冷启动——日志无 `failed to import`。
 
