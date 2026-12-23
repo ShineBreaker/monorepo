@@ -2,11 +2,12 @@
 
 use super::app::{
     sanitize_display_text, sanitize_single_line, App, BotRowStatus, ChatEntry, ChatRole,
-    ConnectionState, ModalState, Notice, UnavailableReason,
+    ConnectionState, EntryId, ModalState, Notice, UnavailableReason,
 };
 use super::error::UiError;
 use super::input::{display_width, visible_input};
-use super::theme::{self, Palette};
+use super::markdown;
+use super::theme::{self, Palette, ThemeMode};
 use crate::i18n;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -15,12 +16,14 @@ use ratatui::widgets::{
     Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
 };
 use ratatui::Frame;
+use std::collections::HashMap;
 use std::convert::TryFrom;
 
 /// 一次绘制内的色板视图：`no_color` 时所有前景/背景统一退回终端默认色。
 #[derive(Clone, Copy, Debug)]
 struct Look {
     palette: Palette,
+    no_color: bool,
 }
 
 impl Look {
@@ -31,7 +34,10 @@ impl Look {
         } else {
             palette
         };
-        Self { palette }
+        Self {
+            palette,
+            no_color: app.no_color,
+        }
     }
 
     fn status_color(&self, status: BotRowStatus) -> Color {
@@ -70,6 +76,80 @@ impl Look {
             ChatRole::System => self.palette.text_muted,
             ChatRole::Error => self.palette.error,
         }
+    }
+}
+
+/// 会话条目的 Markdown/Mermaid 渲染缓存。
+///
+/// 非流式条目只渲染一次；流式条目文本变化时只重渲染它自己。宽度、明暗模式或
+/// `NO_COLOR` 变化时整表失效（这些都会改变最终行内容）。
+#[derive(Default)]
+pub struct EntryRenderCache {
+    key: Option<CacheKey>,
+    entries: HashMap<EntryId, CachedEntry>,
+    hits: usize,
+    misses: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CacheKey {
+    width: u16,
+    mode: ThemeMode,
+    no_color: bool,
+}
+
+struct CachedEntry {
+    text: String,
+    streaming: bool,
+    lines: Vec<Line<'static>>,
+}
+
+impl EntryRenderCache {
+    /// 上一帧命中的条目数（测试与诊断用）。
+    pub fn hits(&self) -> usize {
+        self.hits
+    }
+
+    /// 上一帧重新渲染的条目数（测试与诊断用）。
+    pub fn misses(&self) -> usize {
+        self.misses
+    }
+
+    fn prepare(&mut self, key: CacheKey) {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.entries.clear();
+        }
+        self.hits = 0;
+        self.misses = 0;
+    }
+
+    fn get(&mut self, entry: &ChatEntry, text: &str) -> Option<Vec<Line<'static>>> {
+        let cached = self
+            .entries
+            .get(&entry.id)
+            .filter(|cached| cached.text == text && cached.streaming == entry.streaming)?;
+        self.hits += 1;
+        Some(cached.lines.clone())
+    }
+
+    fn insert(&mut self, entry: &ChatEntry, text: &str, lines: Vec<Line<'static>>) {
+        self.misses += 1;
+        self.entries.insert(
+            entry.id,
+            CachedEntry {
+                text: text.to_owned(),
+                streaming: entry.streaming,
+                lines,
+            },
+        );
+    }
+
+    /// 丢弃已不在时间线里的条目，避免历史重载后无限增长。
+    fn retain_timeline(&mut self, timeline: &[ChatEntry]) {
+        let live: std::collections::HashSet<EntryId> =
+            timeline.iter().map(|entry| entry.id).collect();
+        self.entries.retain(|id, _| live.contains(id));
     }
 }
 
@@ -459,7 +539,7 @@ fn error_lines(app: &App, look: &Look, error: &UiError, color: Color) -> Vec<Lin
     lines
 }
 
-fn conversation_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
+fn conversation_lines(app: &mut App, look: &Look, width: u16) -> Vec<Line<'static>> {
     let palette = &look.palette;
     let mut lines = Vec::new();
     if app.conversation.history_initial_loading {
@@ -500,14 +580,18 @@ fn conversation_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
             )));
         }
     }
-    for (index, entry) in app.conversation.timeline.iter().enumerate() {
-        if !entry_lines(entry, look, &mut lines) {
+    let timeline_len = app.conversation.timeline.len();
+    for index in 0..timeline_len {
+        let cache = &mut app.render_cache;
+        let entry = &app.conversation.timeline[index];
+        if !entry_lines(entry, look, width, cache, &mut lines) {
             continue;
         }
-        if index + 1 < app.conversation.timeline.len() {
+        if index + 1 < timeline_len {
             lines.push(Line::default());
         }
     }
+    app.render_cache.retain_timeline(&app.conversation.timeline);
     if app.conversation.history_loaded
         && app.conversation.timeline.is_empty()
         && !app.conversation.history_initial_loading
@@ -541,38 +625,75 @@ fn conversation_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
     lines
 }
 
-fn entry_lines(entry: &ChatEntry, look: &Look, lines: &mut Vec<Line<'static>>) -> bool {
+fn entry_lines(
+    entry: &ChatEntry,
+    look: &Look,
+    width: u16,
+    cache: &mut EntryRenderCache,
+    lines: &mut Vec<Line<'static>>,
+) -> bool {
     let palette = &look.palette;
     let safe = sanitize_display_text(&entry.text);
     if safe.trim().is_empty() && !entry.streaming {
         return false;
     }
     let has_body = !safe.is_empty();
-    let text = if !has_body && entry.streaming {
-        i18n::t("tui.chat.generating")
-    } else {
-        safe
-    };
-    if text.is_empty() {
-        return false;
-    }
     let label = role_label(entry.role);
     let prefix = i18n::t_args("tui.chat.role_prefix", &[("role", label.as_str())]);
     let role_color = look.role_color(entry.role);
-    let text_style = Style::default().fg(look.role_text_color(entry.role));
-    let label_style = Style::default().fg(role_color).add_modifier(Modifier::BOLD);
+    let text_color = look.role_text_color(entry.role);
     let user = entry.role == ChatRole::User;
     // 用户消息：raised 表面 + 左侧 heavy 边框（与 opencode user.rs 一致）；其余消息仅角色着色。
     let user_background = user.then_some(palette.surface);
+    let generating = i18n::t("tui.chat.generating");
+
+    let source = if has_body { safe } else { generating.clone() };
+    if let Some(rendered) = cache.get(entry, &source) {
+        lines.extend(rendered);
+        return true;
+    }
+    let mut rendered: Vec<Line<'static>> = Vec::new();
+    let suffix = (entry.streaming && has_body).then_some(generating.as_str());
+    let prefix_width = u16::try_from(display_width(&prefix)).unwrap_or(u16::MAX);
+    let content_width = width.saturating_sub(2).saturating_sub(prefix_width).max(1);
+    let content = markdown::render_lines(
+        &source,
+        content_width,
+        palette,
+        Style::default()
+            .fg(text_color)
+            .bg(user_background.unwrap_or(palette.background)),
+        look.no_color,
+    );
+
+    let label_style = Style::default().fg(role_color).add_modifier(Modifier::BOLD);
     let border_style = Style::default()
         .fg(palette.accent)
         .add_modifier(Modifier::BOLD);
     let indent_style = Style::default().fg(palette.text_faint);
-    let generating = i18n::t("tui.chat.generating");
-    let parts: Vec<&str> = text.split('\n').collect();
-    let last_index = parts.len().saturating_sub(1);
-    for (index, part) in parts.iter().enumerate() {
+    let generating_style = Style::default().fg(palette.warning);
+    if content.is_empty() {
+        // 纯空白 Markdown 不产生任何行：保留标签行（含流式提示），与原纯文本行为一致。
         let mut spans = Vec::new();
+        if user {
+            spans.push(Span::styled("┃ ", border_style));
+        } else {
+            spans.push(Span::styled("  ", indent_style));
+        }
+        spans.push(Span::styled(prefix, label_style));
+        if let Some(suffix) = suffix {
+            spans.push(Span::styled(format!(" {suffix}"), generating_style));
+        }
+        rendered.push(Line::from(spans));
+        cache.insert(entry, &source, rendered.clone());
+        lines.extend(rendered);
+        return true;
+    }
+    let last_index = content.len().saturating_sub(1);
+    // 续行按角色标签宽度悬挂缩进，使多行代码块、表格与 Mermaid 图表各行左对齐。
+    let hanging = " ".repeat(usize::from(prefix_width));
+    for (index, mut line) in content.into_iter().enumerate() {
+        let mut spans = Vec::with_capacity(line.spans.len() + 3);
         if user {
             spans.push(Span::styled("┃ ", border_style));
         } else {
@@ -580,22 +701,23 @@ fn entry_lines(entry: &ChatEntry, look: &Look, lines: &mut Vec<Line<'static>>) -
         }
         if index == 0 {
             spans.push(Span::styled(prefix.clone(), label_style));
+        } else {
+            spans.push(Span::styled(hanging.clone(), indent_style));
         }
-        if !part.is_empty() {
-            spans.push(Span::styled((*part).to_owned(), text_style));
+        spans.append(&mut line.spans);
+        if index == last_index {
+            if let Some(suffix) = suffix {
+                spans.push(Span::styled(format!(" {suffix}"), generating_style));
+            }
         }
-        if index == last_index && entry.streaming && has_body {
-            spans.push(Span::styled(
-                format!(" {generating}"),
-                Style::default().fg(palette.warning),
-            ));
-        }
-        let mut line = Line::from(spans);
-        if let Some(background) = user_background {
-            line = line.style(Style::default().bg(background));
-        }
-        lines.push(line);
+        rendered.push(Line {
+            style: line.style,
+            alignment: line.alignment,
+            spans,
+        });
     }
+    cache.insert(entry, &source, rendered.clone());
+    lines.extend(rendered);
     true
 }
 
@@ -606,7 +728,12 @@ fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) 
     let palette = &look.palette;
     let width = area.width;
     let view_height = area.height as usize;
-    let lines = conversation_lines(app, look);
+    app.render_cache.prepare(CacheKey {
+        width,
+        mode: palette.mode,
+        no_color: look.no_color,
+    });
+    let lines = conversation_lines(app, look, width);
     let paragraph = Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: false })
         .style(Style::default().fg(palette.text).bg(palette.background));
@@ -1634,6 +1761,17 @@ mod tests {
         buffer.cell((x, y)).expect("cell in bounds").clone()
     }
 
+    /// 直接生成会话区行（含缓存失效逻辑），用于断言内容与宽度。
+    fn conversation_lines_at(app: &mut App, width: u16) -> Vec<ratatui::text::Line<'static>> {
+        let look = super::Look::new(app);
+        app.render_cache.prepare(super::CacheKey {
+            width,
+            mode: look.palette.mode,
+            no_color: look.no_color,
+        });
+        super::conversation_lines(app, &look, width)
+    }
+
     /// 按可见单元格遍历矩形：跳过宽字符右侧被 ratatui 重置的隐藏格。
     fn visible_cells(
         buffer: &ratatui::buffer::Buffer,
@@ -1785,6 +1923,370 @@ mod tests {
         assert_eq!(assistant_text.symbol(), "好");
         assert_eq!(assistant_text.fg, palette.text);
         assert_eq!(assistant_text.bg, palette.background);
+    }
+
+    fn entry(id: u64, role: ChatRole, text: &str, streaming: bool) -> ChatEntry {
+        ChatEntry {
+            id,
+            role,
+            text: text.to_owned(),
+            source: EntrySource::History,
+            streaming,
+            time: None,
+            seq: Some(id),
+            history_key: None,
+        }
+    }
+
+    fn cell_for_symbol(
+        buffer: &ratatui::buffer::Buffer,
+        symbol: &str,
+    ) -> Vec<ratatui::buffer::Cell> {
+        buffer
+            .content()
+            .iter()
+            .filter(|cell| cell.symbol() == symbol)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn render_cache_invalidates_on_theme_mode_change() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(1, ChatRole::Assistant, "**粗体**", false)];
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.misses(), 1);
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.hits(), 1);
+        // 直接切换缓存键中的明暗模式（等价于 DSH_GLANCE_THEME 改变），必须整体失效。
+        let look = super::Look::new(&app);
+        let next_mode = match look.palette.mode {
+            super::ThemeMode::Dark => super::ThemeMode::Light,
+            super::ThemeMode::Light => super::ThemeMode::Dark,
+        };
+        app.render_cache.prepare(super::CacheKey {
+            width: 80,
+            mode: next_mode,
+            no_color: look.no_color,
+        });
+        let lines = super::conversation_lines(&mut app, &look, 80);
+        assert!(!lines.is_empty());
+        assert_eq!(app.render_cache.misses(), 1);
+        assert_eq!(app.render_cache.hits(), 0);
+    }
+
+    #[test]
+    fn markdown_renders_user_assistant_system_and_error_entries() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![
+            entry(1, ChatRole::User, "**加粗** 与 `x = 1`", false),
+            entry(
+                2,
+                ChatRole::Assistant,
+                "# 标题\n\n- 列表项\n- [链接](https://example.com)",
+                false,
+            ),
+            entry(3, ChatRole::System, "**系统** 提示", false),
+            entry(4, ChatRole::Error, "**错误** 详情", false),
+        ];
+        let palette = super::Look::new(&app).palette;
+        let buffer = render_buffer(&mut app, 80, 24);
+        let screen = render_to_string(&mut app, 80, 24);
+        // 所有角色都经过 Markdown 渲染：标记符号不再原样显示。
+        assert!(!screen.contains("**"), "markdown markers leaked:\n{screen}");
+        assert!(
+            !screen.contains("`x = 1`"),
+            "inline code markers leaked:\n{screen}"
+        );
+        assert!(screen.contains("加粗"), "{screen}");
+        assert!(screen.contains("x = 1"), "{screen}");
+        assert!(screen.contains("标题"), "{screen}");
+        assert!(screen.contains("• 列表项"), "{screen}");
+        assert!(screen.contains("https://example.com"), "{screen}");
+        assert!(screen.contains("系统"), "{screen}");
+        assert!(screen.contains("错误"), "{screen}");
+        // 错误条目正文保留错误语义色。
+        let error_cells: Vec<_> = cell_for_symbol(&buffer, "详");
+        assert_eq!(error_cells.len(), 1);
+        assert_eq!(error_cells[0].fg, palette.error);
+        // 用户消息正文保持 raised 表面与非 Reset 文本色。
+        let user_cells: Vec<_> = cell_for_symbol(&buffer, "加");
+        assert!(!user_cells.is_empty());
+        assert_eq!(user_cells[0].fg, palette.text);
+        assert_eq!(user_cells[0].bg, palette.surface);
+        // 助手列表行中的行内代码使用代码样式（surface_high 背景）。
+        let code_cells: Vec<_> = cell_for_symbol(&buffer, "x");
+        assert!(!code_cells.is_empty());
+        assert_eq!(code_cells[0].fg, palette.text);
+        assert_eq!(code_cells[0].bg, palette.surface_high);
+    }
+
+    #[test]
+    fn render_cache_reuses_entries_and_invalidates_on_text_width_and_palette() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = (0..500)
+            .map(|index| {
+                entry(
+                    10_000 + index,
+                    ChatRole::Assistant,
+                    &format!("第 {index} 行 **加粗** 与 `code`"),
+                    false,
+                )
+            })
+            .collect();
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.misses(), 500);
+        assert_eq!(app.render_cache.hits(), 0);
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.hits(), 500);
+        assert_eq!(app.render_cache.misses(), 0);
+
+        // 流式条目文本变化时只重渲染它自己。
+        app.conversation
+            .timeline
+            .push(entry(20_000, ChatRole::Assistant, "第一段", true));
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.misses(), 1);
+        assert_eq!(app.render_cache.hits(), 500);
+        app.conversation
+            .timeline
+            .last_mut()
+            .unwrap()
+            .text
+            .push_str("续写");
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.misses(), 1);
+        assert_eq!(app.render_cache.hits(), 500);
+
+        // 流式结束（streaming 标志变化）失效一次，之后命中。
+        app.conversation.timeline.last_mut().unwrap().streaming = false;
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.misses(), 1);
+        let _ = render_to_string(&mut app, 80, 24);
+        assert_eq!(app.render_cache.hits(), 501);
+
+        // 宽度变化使全部条目失效。
+        let _ = render_to_string(&mut app, 100, 24);
+        assert_eq!(app.render_cache.misses(), 501);
+        assert_eq!(app.render_cache.hits(), 0);
+
+        // NO_COLOR 变化使全部条目失效。
+        app.no_color = true;
+        let _ = render_to_string(&mut app, 100, 24);
+        assert_eq!(app.render_cache.misses(), 501);
+    }
+
+    #[test]
+    fn single_newlines_in_entries_keep_their_own_lines() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::System,
+            "第一行系统提示\n第二行系统提示",
+            false,
+        )];
+        let lines = conversation_lines_at(&mut app, 80);
+        let first_row = lines
+            .iter()
+            .position(|line| line.to_string().contains("第一行系统提示"));
+        let second_row = lines
+            .iter()
+            .position(|line| line.to_string().contains("第二行系统提示"));
+        let (Some(first_row), Some(second_row)) = (first_row, second_row) else {
+            panic!("both lines must render: {lines:?}");
+        };
+        assert_ne!(first_row, second_row, "soft break must start a new line");
+    }
+
+    #[test]
+    fn markdown_table_uses_conversation_width_and_draws_box() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::Assistant,
+            "| 名称 | 值 |\n| --- | --- |\n| alpha | beta |",
+            false,
+        )];
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("┌"), "{screen}");
+        assert!(screen.contains("┬"), "{screen}");
+        assert!(screen.contains("│"), "{screen}");
+        assert!(screen.contains("└"), "{screen}");
+        assert!(screen.contains("alpha"), "{screen}");
+        assert!(screen.contains("beta"), "{screen}");
+        assert!(!screen.contains("| --- |"), "{screen}");
+
+        // 长单元格：表格跟随会话区宽度换行，行宽不超过面板宽度。
+        app.conversation.timeline = vec![entry(
+            2,
+            ChatRole::Assistant,
+            "| 名称 | 描述 |\n| --- | --- |\n| alpha | 一段很长很长的描述文字 beta gamma delta epsilon zeta eta theta |",
+            false,
+        )];
+        let wide = conversation_lines_at(&mut app, 100);
+        let narrow = conversation_lines_at(&mut app, 48);
+        for (width, lines) in [(100u16, &wide), (48, &narrow)] {
+            for line in lines.iter() {
+                assert!(
+                    line.width() <= usize::from(width),
+                    "table line wider than {width}: {:?}",
+                    line.to_string()
+                );
+            }
+        }
+        assert!(
+            narrow.len() > wide.len(),
+            "narrow table must wrap into more rows: wide={} narrow={}",
+            wide.len(),
+            narrow.len()
+        );
+        let narrow_text = narrow
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(narrow_text.contains("alpha"), "{narrow_text}");
+        assert!(narrow_text.contains("theta"), "{narrow_text}");
+    }
+
+    #[test]
+    fn markdown_code_block_has_highlight_colors_within_conversation_area() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::Assistant,
+            "```rust\nfn main() {\n    let value = 1;\n}\n```",
+            false,
+        )];
+        let palette = super::Look::new(&app).palette;
+        let buffer = render_buffer(&mut app, 80, 24);
+        let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24));
+        let colors: Vec<Color> = visible_cells(&buffer, layout.conversation)
+            .into_iter()
+            .filter(|(_, _, cell)| cell.symbol() == "f" || cell.symbol() == "n")
+            .map(|(_, _, cell)| cell.fg)
+            .collect();
+        assert!(!colors.is_empty());
+        assert!(
+            colors
+                .iter()
+                .any(|color| *color != palette.text && *color != Color::Reset),
+            "expected syntect highlight color, got {colors:?}"
+        );
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("fn main()"), "{screen}");
+        assert!(screen.contains("let value = 1;"), "{screen}");
+    }
+
+    #[test]
+    fn mermaid_fence_renders_diagram_or_falls_back_to_code_in_conversation() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::Assistant,
+            "```mermaid\nflowchart LR\n  Start --> Done\n```",
+            false,
+        )];
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("Start"), "{screen}");
+        assert!(screen.contains("Done"), "{screen}");
+        assert!(!screen.contains("flowchart LR"), "{screen}");
+        assert!(!screen.contains("```"), "{screen}");
+
+        app.conversation.timeline = vec![entry(
+            2,
+            ChatRole::Assistant,
+            "```mermaid\nflowchart LR\n  bogus statement\n  A --> B\n```",
+            false,
+        )];
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("```mermaid"), "{screen}");
+        assert!(screen.contains("bogus statement"), "{screen}");
+    }
+
+    #[test]
+    fn streaming_incomplete_markdown_and_mermaid_do_not_panic() {
+        let mut app = app_with_bots("Bot A");
+        for text in [
+            "**未闭合粗体",
+            "```rust\nfn main() {",
+            "```mermaid\nflowchart LR\n  A --> B",
+            "```mermaid\nflowchart LR\n  A -->",
+            "```mermaid\nflowchart LR\n  A --> B\n  C((cir",
+            "| a | b |\n| --- | --- |\n| 1 |",
+            "",
+        ] {
+            app.conversation.timeline = vec![entry(1, ChatRole::Assistant, text, true)];
+            for (width, height) in [(80u16, 24u16), (40, 12), (20, 5), (1, 1)] {
+                let _ = render_to_string(&mut app, width, height);
+            }
+            app.conversation.timeline[0].streaming = false;
+            let _ = render_to_string(&mut app, 80, 24);
+        }
+
+        let joined = |app: &mut App, text: &str| {
+            app.conversation.timeline = vec![entry(1, ChatRole::Assistant, text, true)];
+            conversation_lines_at(app, 80)
+                .iter()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        // 出错语句之后无内容：绘制出错前的前缀图表，而不是回退代码。
+        let prefix = joined(&mut app, "```mermaid\nflowchart LR\n  A --> B\n  C((cir");
+        assert!(prefix.contains('A') && prefix.contains('B'), "{prefix}");
+        assert!(!prefix.contains("((cir"), "{prefix}");
+        // 最后一行本身不完整且没有可绘制前缀：回退为代码块。
+        let fallback = joined(&mut app, "```mermaid\nflowchart LR\n  A -->");
+        assert!(fallback.contains("```mermaid"), "{fallback}");
+        assert!(fallback.contains("A -->"), "{fallback}");
+    }
+
+    #[test]
+    fn markdown_still_strips_control_escapes_from_entries() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::Assistant,
+            "**ok**\u{1b}[31mRED\u{1b}\u{7} `code`",
+            false,
+        )];
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains("ok"), "{screen}");
+        assert!(!screen.contains('\u{1b}'));
+        assert!(!screen.contains('\u{7}'));
+    }
+
+    #[test]
+    fn markdown_and_mermaid_render_without_panic_at_small_sizes() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![
+            entry(
+                1,
+                ChatRole::User,
+                "# 标题\n\n**粗体** 与 `code`\n\n- 列表",
+                false,
+            ),
+            entry(
+                2,
+                ChatRole::Assistant,
+                "| a | b |\n| --- | --- |\n| 1 | 2 |",
+                false,
+            ),
+            entry(
+                3,
+                ChatRole::Assistant,
+                "```mermaid\nflowchart LR\n  A --> B\n```",
+                false,
+            ),
+        ];
+        for (width, height) in [(80u16, 24u16), (40, 12), (20, 5), (1, 1)] {
+            let _ = render_to_string(&mut app, width, height);
+        }
+        app.no_color = true;
+        for (width, height) in [(80u16, 24u16), (40, 12), (20, 5), (1, 1)] {
+            let _ = render_to_string(&mut app, width, height);
+        }
     }
 
     #[test]

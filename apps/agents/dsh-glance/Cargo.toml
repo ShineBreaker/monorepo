@@ -40,6 +40,10 @@ tokio-tungstenite = { version = "0.28", features = ["connect", "rustls-tls-webpk
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 crossterm = "0.29"
 tui-input = "0.15.6"
+tui-markdown = "0.3.15"
+indexmap = "2"
+regex = "1"
+unicode-segmentation = "1"
 
 # ohmyrust 工程底线：unsafe 必须带 SAFETY 说明、lint 抑制必须写理由、
 # 禁止 dbg!/todo! 与跨 await 持锁，函数不堆布尔参数。

@@ -5,6 +5,8 @@ pub mod bridge;
 pub mod config;
 pub mod error;
 pub mod input;
+pub mod markdown;
+pub mod mermaid;
 pub mod osc7501;
 pub mod render;
 pub mod status;
@@ -101,16 +103,29 @@ pub fn run(
     exit_code
 }
 
+/// 空闲时最长等待（毫秒）：流式 run 期间缩短，让增量尽快上屏。
+fn poll_timeout(has_active_run: bool) -> Duration {
+    if has_active_run {
+        Duration::from_millis(16)
+    } else {
+        Duration::from_millis(100)
+    }
+}
+
 fn event_loop(
     session: &mut terminal::TerminalSession<terminal::RealTerminalBackend>,
     app: &mut App,
     emitter: &mut StatusEmitter,
     bridge: Option<&bridge::BridgeHandle>,
 ) -> u8 {
+    // 脏标记：只有状态真的变化（bridge 事件、按键、粘贴、缩放）才重绘，
+    // poll 超时空闲时不再以 10Hz 全量重画。
+    let mut redraw = true;
     loop {
         if let Some(bridge) = bridge {
             while let Some(event) = bridge.try_recv_event() {
                 app.on_bridge_event(event);
+                redraw = true;
             }
         }
         for command in app.drain_commands() {
@@ -118,13 +133,14 @@ fn event_loop(
                 let _ = bridge.commands().try_send(command);
             }
         }
-        {
+        if redraw {
             let Some(terminal) = session.terminal_mut() else {
                 return 1;
             };
             if terminal.draw(|frame| render::draw(frame, app)).is_err() {
                 return 1;
             }
+            redraw = false;
         }
         for sequence in app.drain_osc() {
             let _ = emitter.write_sequence(&sequence);
@@ -135,11 +151,20 @@ fn event_loop(
         if let Some(code) = terminal::take_signal_exit() {
             return code;
         }
-        match crossterm::event::poll(Duration::from_millis(100)) {
+        match crossterm::event::poll(poll_timeout(app.active_run.is_some())) {
             Ok(true) => match crossterm::event::read() {
-                Ok(crossterm::event::Event::Key(key)) => app.on_key(key),
-                Ok(crossterm::event::Event::Resize(_, _)) => app.on_resize(),
-                Ok(crossterm::event::Event::Paste(text)) => app.on_paste(text),
+                Ok(crossterm::event::Event::Key(key)) => {
+                    app.on_key(key);
+                    redraw = true;
+                }
+                Ok(crossterm::event::Event::Resize(_, _)) => {
+                    app.on_resize();
+                    redraw = true;
+                }
+                Ok(crossterm::event::Event::Paste(text)) => {
+                    app.on_paste(text);
+                    redraw = true;
+                }
                 Ok(_) => {}
                 Err(_) => return 1,
             },
@@ -151,10 +176,11 @@ fn event_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_runtime, valid_arguments};
+    use super::{poll_timeout, resolve_runtime, valid_arguments};
     use crate::tui::error::UiError;
     use std::ffi::OsString;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     fn args(items: &[&str]) -> Vec<OsString> {
         items.iter().map(OsString::from).collect()
@@ -182,6 +208,12 @@ mod tests {
         assert!(runtime.config_missing);
         assert_eq!(runtime.endpoint.base_url, "http://127.0.0.1:17830");
         assert_eq!(runtime.endpoint.token, "injected-token");
+    }
+
+    #[test]
+    fn poll_timeout_shortens_while_a_run_is_active() {
+        assert_eq!(poll_timeout(true), Duration::from_millis(16));
+        assert_eq!(poll_timeout(false), Duration::from_millis(100));
     }
 
     #[test]

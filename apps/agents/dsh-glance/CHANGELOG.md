@@ -29,18 +29,36 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   `list_bots`/`send_message` behavior is preserved.
 - i18n `tui` group (zh-CN/en) and `src/tui/**` dependency-boundary checks
   (no GTK/WebKit/UI-layer imports).
+- TUI Markdown rendering for every message (user/assistant/system/error,
+  history and streaming) via `tui-markdown 0.3.15` with syntect code
+  highlighting, palette-driven styles, and conversation-width tables.
+- TUI Mermaid diagrams in `mermaid` fenced code blocks (`flowchart`,
+  `sequence`, `state`, `timeline`, `gitGraph`, `gantt`): a standalone
+  `src/tui/mermaid/` module ported from anomalyco/opencode's
+  `packages/cli-rs/crates/mermaid` (MIT, license kept in that directory),
+  with local `Rgba` instead of the opencode plugin ABI. Invalid syntax falls
+  back to the code block and incomplete streaming input never panics.
+- TUI rendering cache and redraw throttling: per-entry rendered lines keyed
+  by text, streaming flag, width, theme mode and `NO_COLOR`, so only the
+  streaming entry re-renders while it changes; the event loop redraws only
+  after bridge events, keys, paste or resize and uses a 16 ms poll during an
+  active run (100 ms idle) instead of redrawing at 10 Hz.
 
 ### Changed
 
 - Dependencies: add `ratatui 0.30.2` (with `unstable-rendered-line-info`),
-  `crossterm 0.29`, `tui-input 0.15.6` and the `reqwest` `stream` feature; no
-  new C system libraries or Node runtime.
+  `crossterm 0.29`, `tui-input 0.15.6`, `tui-markdown 0.3.15` (default
+  `highlight-code`/syntect), `indexmap 2`, `regex 1`, `unicode-segmentation 1`
+  and the `reqwest` `stream` feature; no new C system libraries (syntect's onig
+  engine compiles from bundled C sources without system libraries) or Node
+  runtime.
 - Single-instance routing applies to the desktop daemon and existing CLI
   flags; `--tui` must be the sole first argument and runs as a separate
   foreground terminal mode.
-- Docs: document the terminal UI contract, DS-Bot API mapping, OSC 7501,
-  configuration/environment behavior and limitations in SPEC, CONFIGURATION,
-  GUIDE, ARCHITECTURE and both READMEs.
+- Docs: document the terminal UI contract, Markdown/Mermaid rendering (with
+  its MIT provenance), DS-Bot API mapping, OSC 7501, configuration/environment
+  behavior and limitations in SPEC, CONFIGURATION, GUIDE, ARCHITECTURE and both
+  READMEs.
 
 ### Fixed
 
@@ -55,6 +73,9 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
   streams, clear stuck respond submit locks when pending changes, preserve a
   resumable interrupted phase on late respond results, and defer bot switching
   when a catalog refresh drops the selected bot during an active run.
+- TUI Markdown: hide heading `#` markers, draw unordered list bullets as `•`,
+  and keep single newlines as separate lines instead of folding them into
+  spaces.
 - TUI rendering/input/terminal: avoid panics in small Help/modal layouts, use
   ratatui word-wrapped line counts for scroll/modal sizing, keep the selected
   bot status visible on narrow layouts, sanitize/redact server/config fields

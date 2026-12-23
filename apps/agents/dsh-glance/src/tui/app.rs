@@ -4,6 +4,7 @@ use super::bridge::{BridgeCommand, BridgeEvent, ConnectionPhase, HISTORY_PAGE_LI
 use super::error::{SecretRedactor, UiError};
 use super::input::{key_to_input_request, InputState};
 use super::osc7501::{BlockedInfo, BlockedKind, LiveRound, OscTracker, StatusSignals};
+use super::render::EntryRenderCache;
 use crate::ds_bot::{
     ApprovalChoice, BotSummary, DsBotApiError, DsBotHealth, HistoryCursor, HistoryItem,
     HistoryResponse, PendingAction, PendingKind, PendingOption, RespondAnswer, RunError, RunEvent,
@@ -256,6 +257,8 @@ pub struct App {
     pub catalog_loaded: bool,
     pub health: Option<DsBotHealth>,
     pub no_color: bool,
+    /// 会话条目的 Markdown 渲染缓存（见 `render::EntryRenderCache`），只影响绘制、不参与状态机语义。
+    pub render_cache: EntryRenderCache,
     deferred_selection: Option<DeferredSelection>,
 }
 
@@ -307,6 +310,7 @@ impl App {
             catalog_loaded: false,
             health: None,
             no_color: false,
+            render_cache: EntryRenderCache::default(),
             deferred_selection: None,
         };
         if config_error.is_some() {

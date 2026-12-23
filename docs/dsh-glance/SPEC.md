@@ -26,7 +26,7 @@
 | 原生 C/Wayland 依赖 | `gtk+`, `webkitgtk`, `gtk4-layer-shell` (1.3.0), `wayland`, `wayland-protocols` (1.49), `pkg-config`, `xz`, `libtiff` | 全部由 Guix 提供 |
 | 辅助开发工具 | `rust`, `rust:cargo`, `just`, `git`, `gcc-toolchain` | 全部纳入 `manifest.scm` |
 | WebKit 内存基线 | 主窗口开启时 ~423MB（主进程 ~152MB + WebProcess ~171MB + NetworkProcess ~98MB） | 引擎固有开销，不承诺更低；靠按需创建 + 空闲销毁控制日常占用。M5 真机实测高于基线：WebProcess 565–579 MiB、NetworkProcess 104 MiB；空闲销毁后两者都退出 |
-| 终端形态（TUI） | `ratatui = "0.30.2"`（启用 `unstable-rendered-line-info` 以使用 `Paragraph::line_count`）、`crossterm = "0.29"`、`tui-input = "0.15.6"`；`reqwest` 增加 `stream` feature | 纯 Rust 终端绘制与单行输入，不新增 C 系统库、不引入 Node/JavaScript 依赖；`Cargo.lock` 由 Cargo 更新供 Guix `cargo-inputs-from-lockfile` 解析（§4.10） |
+| 终端形态（TUI） | `ratatui = "0.30.2"`（启用 `unstable-rendered-line-info` 以使用 `Paragraph::line_count`）、`crossterm = "0.29"`、`tui-input = "0.15.6"`、`tui-markdown = "0.3.15"`（默认 `highlight-code` = syntect + ansi-to-tui）、`indexmap = "2"`、`regex = "1"`、`unicode-segmentation = "1"`；`reqwest` 增加 `stream` feature | 纯 Rust 终端绘制、单行输入与 Markdown/Mermaid 渲染，不新增 C 系统库、不引入 Node/JavaScript 依赖；syntect 的 onig 正则引擎以 C 源随 crate 编译（不依赖系统库）；`Cargo.lock` 由 Cargo 更新供 Guix `cargo-inputs-from-lockfile` 解析（§4.10） |
 
 ### 强制防踩坑规则
 
@@ -124,6 +124,18 @@
         ├── config.rs           # 只读配置解析、端点/token 发现、config_missing 回退
         ├── error.rs            # UiError 分类、本地化渲染与 SecretRedactor
         ├── input.rs            # 单行输入编辑与 CJK 宽度（tui-input）
+        ├── markdown.rs         # 消息 Markdown 渲染（tui-markdown + 自定义 StyleSheet，拦截 mermaid fence）
+        ├── mermaid/            # 独立 Mermaid 图表渲染模块（移植自 anomalyco/opencode，MIT，见 mermaid/LICENSE）
+        │   ├── mod.rs          # Kind/detect/SyntaxError 与移植入口
+        │   ├── render.rs       # render/draws -> Rendered::{Diagram, Code, Syntax{prefix}}
+        │   ├── palette.rs      # 从主题 Palette 构造图表调色板
+        │   ├── core/           # 画布、几何、文本宽度、颜色混合等基础层
+        │   ├── flowchart/      # flowchart 解析/布局/路由/绘制
+        │   ├── sequence/       # sequenceDiagram 解析/摆放/绘制
+        │   ├── state/          # stateDiagram 解析/布局/路由/绘制
+        │   ├── timeline.rs     # timeline 解析/绘制
+        │   ├── gitgraph.rs     # gitGraph 解析/绘制
+        │   └── gantt.rs        # gantt 解析/绘制
         ├── render.rs           # ratatui 绘制：状态栏/bot 列表/会话/输入/弹层/帮助
         ├── osc7501.rs          # Ghostty OSC 7501 纯编码、状态推导、latch/去重、门控
         ├── status.rs           # OSC 7501 门控与 stdout 写入（帧后 flush）
@@ -458,7 +470,8 @@
 
 **界面、键位与文本安全**
 
-- 终端布局：1 行状态栏 + 主体（宽度 ≥72 时左侧 24 列 bot 列表；60–71 为 20 列；48–59 为 16 列；<48 隐藏侧栏并把选中 bot 放在状态栏）+ 1 行输入区 + 底部 1 行上下文按键提示；高度不足时依次压缩/隐藏 footer 与输入区，核心会话保留至少 1 行；所有尺寸基于 `Frame::area()` 计算，`Resize` 仅重算布局并夹紧滚动，不丢失状态、不 panic（包括打开帮助/modal 时的宽 4..19 或高 4..7 等极小尺寸）。`NO_COLOR` 非空禁用颜色；正文默认色跟随终端，语义色仅用终端调色板并配文字状态、不依赖颜色单独表达。状态栏右侧/紧凑行与收窄后的侧栏第二行优先保留选中 bot 的本地状态（名称/id/role 次要，按显示列宽截断）；会话区每条以本地化角色标签开头，支持自动换行/CJK 宽度、滚动与跟随时底部提示（离开底部后显示“有新内容”提示，`Ctrl+End` 回到跟随）；滚动范围/帮助滚动范围/弹层高度使用 ratatui `Paragraph::line_count` 与真实 `WordWrapper` 换行一致，避免底部/模态末尾不可达；modal/帮助用 `Clear` 覆盖层，宽度/高度夹在可视区域内；80×24、窄终端与小高度不 panic。连接失败/历史错误块放在会话时间线末尾，默认跟随底部时即可看到脱敏细节与指引。启动配置错误为全屏错误页。
+- 终端布局：1 行状态栏 + 主体（宽度 ≥72 时左侧 24 列 bot 列表；60–71 为 20 列；48–59 为 16 列；<48 隐藏侧栏并把选中 bot 放在状态栏）+ 1 行输入区 + 底部 1 行上下文按键提示；高度不足时依次压缩/隐藏 footer 与输入区，核心会话保留至少 1 行；所有尺寸基于 `Frame::area()` 计算，`Resize` 仅重算布局并夹紧滚动，不丢失状态、不 panic（包括打开帮助/modal 时的宽 4..19 或高 4..7 等极小尺寸）。`NO_COLOR` 非空禁用颜色；正文默认色跟随终端，语义色仅用终端调色板并配文字状态、不依赖颜色单独表达。状态栏右侧/紧凑行与收窄后的侧栏第二行优先保留选中 bot 的本地状态（名称/id/role 次要，按显示列宽截断）；会话区每条以本地化角色标签开头，正文经 Markdown 渲染（`tui-markdown 0.3.15` + syntect 语法高亮，覆盖用户/助手/系统/错误全部消息，含历史与流式条目；`mermaid` fenced code block 由独立子模块 `src/tui/mermaid/`（移植自 anomalyco/opencode `packages/cli-rs/crates/mermaid`，MIT）绘制为 flowchart/sequence/state/timeline/gitGraph/gantt 图表，宽度不超过会话区，非法语法回退代码块，流式不完整输入不 panic；表格使用会话区宽度；样式取自 `src/tui/theme.rs` 语义色板，代码主题随明暗模式选 `Base16OceanDark`/`Base16OceanLight`），支持自动换行/CJK 宽度、滚动与跟随时底部提示（离开底部后显示“有新内容”提示，`Ctrl+End` 回到跟随）；滚动范围/帮助滚动范围/弹层高度使用 ratatui `Paragraph::line_count` 与真实 `WordWrapper` 换行一致，避免底部/模态末尾不可达；modal/帮助用 `Clear` 覆盖层，宽度/高度夹在可视区域内；80×24、窄终端与小高度不 panic。连接失败/历史错误块放在会话时间线末尾，默认跟随底部时即可看到脱敏细节与指引。启动配置错误为全屏错误页。
+- 渲染缓存与重绘节流：会话条目按 `EntryId` 缓存已渲染的 `Line`，缓存键含条目文本、`streaming` 标志、会话区宽度、明暗模式与 `NO_COLOR`；宽度/主题/`NO_COLOR` 变化整体失效，流式条目文本或 streaming 标志变化时只重渲染该条目，非流式条目直接命中。事件循环用脏标记只在 bridge 事件、按键、粘贴或缩放之后重绘，`poll` 超时空闲时不重画；流式 run 期间 `poll` 间隔 16ms，空闲 100ms。
 - 键位：全局任意状态（含 modal/help/配置错误）`Ctrl+C` 立即退出 130，不取消服务端 run；普通且无活跃 run 时 `Ctrl+Q` 退出 0，有活跃 run/帮助/弹层时显示提示不退出（启动配置错误态 `Ctrl+Q` 退出 1）；`Ctrl+X` 在普通状态与任意 modal（含提交中）取消当前 run；`Esc` 只关闭弹层/帮助或从自定义输入返回，绝不退出程序、不取消流；输入框中的 `q` 与可打印字符/CJK 是普通输入，不触发退出；`Enter` 发送输入或确认弹层选项；普通模式下：`Tab`/`Shift+Tab` 仅无活跃 run 时循环切换 bot（活跃时提示先取消），`Ctrl+R`/`F5` 刷新列表并在可续流中断时续流，`Ctrl+L` 重载历史首屏（仅无活跃 run），`Ctrl+A` 在 pending 存在且 modal 已关闭时重开对应 modal；`↑`/`↓` 按行滚动，`PageUp`/`PageDown` 翻页（`PageUp` 在顶部且有更早游标时加载更早历史），`Ctrl+End` 回到底部并恢复跟随；`F1` 开关帮助，帮助中 `Esc`/`F1` 关闭、`↑`/`↓`/`j`/`k`/`PageUp`/`PageDown` 滚动；`Esc` 在普通状态无操作。弹层打开时 `Ctrl+Q` 提示先关闭/取消；modal 内 `↑`/`↓`/`j`/`k` 等按上文，帮助/弹层打开时输入区显示禁用提示。
 - 输入区使用 `tui-input 0.15.6` 做单行编辑，支持可打印字符（含中文/CJK 与 `q`）、`Backspace`/`Delete`/`←`/`→`/`Home`/`End`；`Tab`/`Enter`/`↑`/`↓`/`PageUp`/`PageDown`/`F1`/`Esc` 等不插入输入；用 ratatui 文本宽度 API 计算 CJK 宽字符与水平滚动，保证光标处字符可见、不切宽字符；不支持多行编辑。启用 bracketed paste 并处理 `Event::Paste`：粘贴内容把换行/控制符折叠为空格后作为单行文本插入普通输入框或自定义回答输入（提交中/其他 modal/帮助忽略），绝不把粘贴换行当 `Enter` 触发发送或提交。全部 UI 字符串走 `tui` 分组 i18n，支持 zh-CN/en；帮助层显示端点 `base_url`、OSC 开关状态与已知限制。弹层显示时（含帮助打开期间收到 `human.required`）键盘分发优先于帮助层，`Esc` 先关弹层。
 - 展示安全：`sanitize_display_text` 统一 `\r\n`/`\r` 为 `\n`、保留换行、Tab 转 4 空格、移除 C0 控制字符（含 ESC）、DEL、C1 控制字符与 bidi 控制符（U+061C、U+200E/U+200F、U+202A..U+202E、U+2066..U+2069），限制 2000 行/200,000 字节，超出追加本地化截断提示；保留普通 Unicode（中文等）交给 ratatui 换行。服务端来源文本（错误细节、pending summary、modal 选项文本等）先经 `SecretRedactor::redact` 脱敏，再经 `sanitize_display_text` 清理后显示；bot 列表/状态栏/侧栏/notice/帮助层的服务端或配置字段（display_name/id/role/preferred bot wanted/endpoint）同样经过单行清理与脱敏，端点展示前去掉 URL userinfo；标题与指引为固定本地化文案；token 永不进入 UI、OSC 或日志。
@@ -482,6 +495,8 @@
   - `src/tui/app.rs`：连接/重试/失败映射；bot 首选 id/name/缺失回退/空列表/选中状态来源（未选中不伪造等待/错误）；切 bot 重置与 OSC idle+title；首屏历史完成前禁止发送、历史首屏替换/更早页前置/`Ctrl+L` 去掉已入历史的本地条目/活跃期间 `PageUp` 与 `Ctrl+L` 限制；ActiveRun 各阶段与 `StreamOpened`/`run.started`/`delta`/`human.required`/`run.resumed`/终态/`SendFailed`/`StreamInterrupted`/`StreamFinished`/`CancelFinished`/`RespondFinished` 转移（含请求/epoch 匹配、迟到事件忽略、重复 seq 忽略、无 live working 不报 done/error、`Modal` 各 kind/自定义/不可用/409 清理/403 不伪装成功、`Ctrl+X` 在 modal 中取消、无 runId 本地中止、输入框 `q` 不退出、`Ctrl+Q`/`Ctrl+C` 退出码、`Esc` 语义、OSC 顺序与脱敏）。
   - `src/tui/config.rs` / `error.rs`：配置路径规则、文件缺失回退且不写盘/不创建目录、候选 home 与 token 必需、`pet.ds_bot_enabled=false` 不阻断、端点优先级、非法端点映射且不泄漏原值、坏 TOML 映射 `Config(Invalid)` 且结果/渲染不含 token 源行；`UiError` 各状态/code 到本地化 key 与指引的矩阵、`Config` 无 detail、`SecretRedactor` 已知 token / `dsb_live_` 形状 / `ds_bot_token` 赋值 / 控制与 bidi 清理 / 截断 / 幂等。
   - `src/tui/bridge.rs`：事件 id 解析 `<runId>:<seq>`/`:final` 与重放 seq 去重；catalog 重试分类（仅 Network/429/5xx）；续流错误停止分类（401/403/404）；终态 `RunView` 到合成事件的映射。
+  - `src/tui/render.rs` 渲染缓存：500 条历史第二帧全部命中；流式条目文本变化或流式结束只重渲染该条；宽度、`NO_COLOR` 变化整体失效；表格行宽随会话区宽度变化并换行；单换行保留为独立行。
+  - `src/tui/markdown.rs` / `mermaid/**`：标题/粗体/列表/链接/表格/行内代码/高亮代码块与四类角色的 Markdown 渲染；flowchart/sequence/state/timeline/gitGraph/gantt 至少各一例绘制为多行带色文本；非法语法回退代码块、不完整输入不 panic；移植自 opencode 的核心单测（敌意图表在时限内结束、状态折叠失败保留水平绘制、流式前缀/回退）随 `cargo test` 运行。
   - `src/tui/terminal.rs` / `input.rs` / `render.rs` / `mod.rs` / `src/main.rs`：恢复命令顺序含 `disable_raw_mode`/`LeaveAlternateScreen`/`Show`/flush；`RestoreOnce` 幂等；进入失败仍恢复一次；Drop/unwind/panic hook 恢复顺序；信号退出码映射；`tui-input` 键映射（含中文、`q`、非编辑键/Release 忽略）、CJK 宽度滚动与 UTF-8 安全光标；`ratatui::backend::TestBackend` 下 80×24 与窄/大尺寸绘制不 panic、各 i18n 文案/模态/帮助/配置错误/滚动渲染；`--tui` 仅首个参数且唯一参数校验、注入 env 运行配置解析；`is_tui_invocation` 仅首参数识别 `--tui`。
 - 验收命令（仓库根或经 `just project-task dsh-glance`）：`just project-task dsh-glance code-fmt`、`code-verify`、`ci`（含 `cargo test --all-targets`、`clippy --all-targets -D warnings`、模块边界与 i18n 检查、插件测试与 release 检查）以及根 `just check` 必须通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages dsh-glance) dsh-glance)'` 可解析（新 crate 已进入 `Cargo.lock`；新增文件需在 Git 索引中才会被 `tracked-file-predicate` 收录）。隔离环境的 PTY 冒烟验证 `env -u DISPLAY -u WAYLAND_DISPLAY target/debug/dsh-glance --tui`：进入/离开 alternate screen（`ESC[?1049h`/`l`）、恢复含 Show 光标（`ESC[?25h`）、出现 `ESC]7501;` 且带 `app=dsh-glance` 且无 `state=clear`、无 token/`Bearer`/`Authorization` 输出；Ctrl-C 退出 130、Ctrl+Q 退出 0、SIGTERM 退出 143、非 TTY 退出 1 且无 ESC、参数错误退出 2；配置缺失但环境变量齐全时带 fallback 提示运行且不创建 `config.toml`。安全测试不向真实 bot 发送消息或应答 pendingAction。
 
@@ -489,7 +504,7 @@
 
 - 不实现 DSH 原生会话创建/恢复/映射；TUI 仅对接 DS-Bot 本地 API，不伪造原生会话、不在 API 不可用时静默回退原生 DSH 会话；不做 `GET /v1/bots/{id}` 轮询（其他 bot 只有活动/空闲状态）。
 - 不新增配置字段、不自动创建/改写 `config.toml`；不做配置/`ui.language` 热重载；不新增 C 系统库或 Node/JavaScript 运行时依赖；不改 GUI、插件与 web 插件行为；不修改 `references/` 或用户凭据。
-- 不支持附件/图片上传（历史中的附件只显示计数提示）、多行编辑、历史搜索/编辑/删除、鼠标交互、富文本/Markdown 渲染（纯文本安全显示）、历史中本地条目与历史条目在服务端文本格式不一致时的强制去重（仅在角色+清理后文本精确匹配时合并）。
+- 不支持附件/图片上传（历史中的附件只显示计数提示；Markdown 图片语法也只显示文本回退）、多行编辑、历史搜索/编辑/删除、鼠标交互、上述六类之外的 Mermaid 图、历史中本地条目与历史条目在服务端文本格式不一致时的强制去重（仅在角色+清理后文本精确匹配时合并）。
 - 不支持 `secret`、`browser_hold`、`view`、隐私/本机审批或 `canRespondViaApi == false` 的 API 应答；不绕过 DS-Bot 403 限制、不把拒绝/失败伪装为成功；`question` 的多选（`multiSelect` 不在 `pendingAction` 载荷中）v1 只发送单选项，自定义答案是否被接受由服务端校验（400 `api/invalid` 如实显示）；`view` 只提示到 DS Bot 界面处理。
 - 同一 TUI 同时只允许一个活跃 run；活跃期间禁止再次发送与 `Tab`/`Shift+Tab` 切换 bot；取消 run 需要 `message` scope；429 只提示稍后重试（`DsBotApiError` 不携带 `Retry-After`）；可续流中断由 `Ctrl+R` 手动续流，不可续流中断清理活跃 run；取消时若尚未收到 `runId` 只本地中止流，服务端 run 可能仍在运行（UI 系统条目说明）。
 - OSC 7501 不做 capability 探测、不发送 `clear`、不发送 `progress`（tracker 恒 None）、不使用 `id` 分记录、不做 tmux/screen DCS 包装；仅 stdout 为 TTY 且门控开启时写出；`DSH_GLANCE_PROGRAM_STATUS` 不做 trim；不支持通过配置键控制 OSC；正常退出不 clear；无能力终端忽略未知 OSC。

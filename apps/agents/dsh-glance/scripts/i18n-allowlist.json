@@ -397,6 +397,286 @@
       "item": "installSessionOpener",
       "rule": "js.english",
       "reason": "cordis effect 名称，仅用于调试/生命周期标识，不是界面文案"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/layout.rs",
+      "literal": "Subgraph {} has no collision-free responsive position",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/parser.rs",
+      "literal": "Flowchart statement is too long",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/parser.rs",
+      "literal": "A subgraph cannot be nested in itself",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/parser.rs",
+      "literal": "Unexpected \"end\" without an open subgraph",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/parser.rs",
+      "literal": "A \"direction\" statement requires an open subgraph",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/flowchart/parser.rs",
+      "literal": "Unclosed subgraph; expected \"end\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Gantt header can only appear once",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Gantt header is required",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Gantt section cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "{} is not supported",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Gantt tasks require a start and end or duration",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Duplicate task id \"{id}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Gantt task cannot end before it starts",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Unknown Gantt task id \"{id}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "YYYY-MM-DD HH:mm",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "YYYY-MM-DD HH:mm:ss",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gantt.rs",
+      "literal": "Unsupported date \"{value}\" for dateFormat {format}",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph header is required",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph header can only appear once",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph attribute \"{key}\" cannot repeat",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph commit id cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Duplicate commit id \"{id}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph branch name cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Duplicate branch \"{name}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph branch order must be a non-negative integer",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph {operation} requires one branch",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Unknown branch \"{name}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph merge requires a branch",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Unknown branch \"{branch}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph cannot merge a branch into itself",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Branch \"{current}\" has no commits",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Branch \"{branch}\" has no commits",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Branches already share head \"{merged_head}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Cherry-pick is not supported",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Unsupported GitGraph attribute \"{key}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "GitGraph attribute \"{key}\" requires a value",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/gitgraph.rs",
+      "literal": "Unknown GitGraph commit type \"{value}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/mod.rs",
+      "literal": "Unsupported syntax",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/mod.rs",
+      "literal": "{} in {} diagram at line {}: \"{}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/sequence/parser.rs",
+      "literal": "Unexpected \"else\" without an open \"alt\" block",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/sequence/parser.rs",
+      "literal": "Unexpected \"end\" without an open block",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/sequence/parser.rs",
+      "literal": "Unclosed {name} block; expected \"end\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/drawing.rs",
+      "literal": "State composite separation did not converge",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/layout.rs",
+      "literal": "State {} has no exterior note corridor",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/parser.rs",
+      "literal": "Unexpected \"}\" without an open composite state",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/parser.rs",
+      "literal": "Composite-local direction is not supported",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/parser.rs",
+      "literal": "A composite state cannot be nested in itself",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/parser.rs",
+      "literal": "Unclosed note; expected \"end note\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/parser.rs",
+      "literal": "Unclosed composite state; expected \"}\"",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/routing.rs",
+      "literal": "State transition labels need too many checks",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/state/routing.rs",
+      "literal": "Transition {} has no clear label position",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/timeline.rs",
+      "literal": "Timeline title cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/timeline.rs",
+      "literal": "Timeline section cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/timeline.rs",
+      "literal": "Timeline continuation requires a preceding period",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/timeline.rs",
+      "literal": "Timeline period cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
+    },
+    {
+      "file": "src/tui/mermaid/timeline.rs",
+      "literal": "Timeline event cannot be empty",
+      "reason": "移植自 anomalyco/opencode 的 Mermaid 解析器内部诊断文本（仅用于判定渲染失败，不直接展示给用户）"
     }
   ]
 }
