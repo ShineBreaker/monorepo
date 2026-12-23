@@ -1,8 +1,8 @@
 //! TUI 语义色板：暗/亮两套表面层级与语义色，支持 `DSH_GLANCE_THEME` 与 `COLORFGBG` 检测。
 //!
-//! 表面层级参考 opencode Rust TUI 的 `opencode` 主题（`background.base` / `raised.base` /
-//! `raised.high` / `raised.max`），色相保持 dsh-glance 的青色系；遵循 docs/DESIGN.md 的
-//! 90/9/1 色彩原则：大面积中性表面，少量语义色只用于传达状态。
+//! 表面层级与语义色逐项对齐 opencode Rust TUI 的 `opencode` 主题
+//! （`background.base` / `raised.base` / `raised.high` / `raised.max` 与默认强调色），
+//! 遵循 docs/DESIGN.md 的 90/9/1 色彩原则：大面积中性表面，少量语义色只用于传达状态。
 
 use ratatui::style::Color;
 
@@ -22,11 +22,14 @@ pub struct Palette {
     pub surface: Color,
     /// 侧栏选中项、弹层选中项背景（`raised.high`）。
     pub surface_high: Color,
-    /// 状态栏背景（`raised.max`）。
+    /// 抬升最强的表面（`raised.max`，浮层/选中）。
     pub surface_max: Color,
     /// 覆盖层遮罩（帮助层等全屏压暗背景，比页面底色更深）。
     pub scrim: Color,
+    /// 助手 Markdown 正文（opencode `markdown.text`）。
     pub text: Color,
+    /// 用户消息/输入文本的亮色主文本（opencode `text.base`）。
+    pub text_bright: Color,
     pub text_muted: Color,
     pub text_faint: Color,
     pub border: Color,
@@ -51,6 +54,7 @@ impl Palette {
             surface_max: Color::Reset,
             scrim: Color::Reset,
             text: Color::Reset,
+            text_bright: Color::Reset,
             text_muted: Color::Reset,
             text_faint: Color::Reset,
             border: Color::Reset,
@@ -62,40 +66,42 @@ impl Palette {
     }
 }
 
-/// 暗色板（默认）：深色页面 + 微抬的侧栏/输入表面。
+/// 暗色板（默认）：opencode 主题 dark 表面与语义色。
 pub const DARK: Palette = Palette {
     mode: ThemeMode::Dark,
-    background: Color::Rgb(0x10, 0x10, 0x14),
-    surface: Color::Rgb(0x18, 0x19, 0x1f),
-    surface_high: Color::Rgb(0x25, 0x27, 0x30),
-    surface_max: Color::Rgb(0x2e, 0x30, 0x3a),
-    scrim: Color::Rgb(0x08, 0x08, 0x0a),
-    text: Color::Rgb(0xe8, 0xea, 0xed),
-    text_muted: Color::Rgb(0xa8, 0xae, 0xb8),
-    text_faint: Color::Rgb(0x78, 0x7e, 0x8a),
-    border: Color::Rgb(0x44, 0x48, 0x52),
-    accent: Color::Rgb(0x5c, 0xc8, 0xe6),
-    warning: Color::Rgb(0xf0, 0xb4, 0x5c),
-    success: Color::Rgb(0x7a, 0xd6, 0x9a),
-    error: Color::Rgb(0xf2, 0x6d, 0x6d),
+    background: Color::Rgb(0x08, 0x08, 0x08),
+    surface: Color::Rgb(0x14, 0x14, 0x14),
+    surface_high: Color::Rgb(0x20, 0x20, 0x20),
+    surface_max: Color::Rgb(0x30, 0x30, 0x30),
+    scrim: Color::Rgb(0x00, 0x00, 0x00),
+    text: Color::Rgb(0xee, 0xee, 0xee),
+    text_bright: Color::Rgb(0xff, 0xff, 0xff),
+    text_muted: Color::Rgb(0x80, 0x80, 0x80),
+    text_faint: Color::Rgb(0x60, 0x60, 0x60),
+    border: Color::Rgb(0x44, 0x44, 0x44),
+    accent: Color::Rgb(0x76, 0x99, 0xfe),
+    warning: Color::Rgb(0xf5, 0xa7, 0x42),
+    success: Color::Rgb(0x9e, 0xe7, 0x7a),
+    error: Color::Rgb(0xef, 0x6c, 0x6c),
 };
 
-/// 亮色板：浅色页面 + 略深的侧栏/输入表面。
+/// 亮色板：opencode 主题 light 表面与语义色。
 pub const LIGHT: Palette = Palette {
     mode: ThemeMode::Light,
-    background: Color::Rgb(0xfc, 0xfc, 0xfd),
-    surface: Color::Rgb(0xf1, 0xf3, 0xf6),
-    surface_high: Color::Rgb(0xe4, 0xe8, 0xee),
-    surface_max: Color::Rgb(0xd8, 0xdd, 0xe5),
-    scrim: Color::Rgb(0xe8, 0xea, 0xed),
-    text: Color::Rgb(0x18, 0x1c, 0x22),
-    text_muted: Color::Rgb(0x4f, 0x57, 0x62),
-    text_faint: Color::Rgb(0x76, 0x7e, 0x8a),
-    border: Color::Rgb(0xb5, 0xb9, 0xc0),
-    accent: Color::Rgb(0x0e, 0x7c, 0x96),
-    warning: Color::Rgb(0xb8, 0x6a, 0x12),
-    success: Color::Rgb(0x2f, 0x8a, 0x4f),
-    error: Color::Rgb(0xc9, 0x3c, 0x3c),
+    background: Color::Rgb(0xfa, 0xfa, 0xfa),
+    surface: Color::Rgb(0xf2, 0xf2, 0xf2),
+    surface_high: Color::Rgb(0xee, 0xee, 0xee),
+    surface_max: Color::Rgb(0xe6, 0xe6, 0xe6),
+    scrim: Color::Rgb(0xe0, 0xe0, 0xe0),
+    text: Color::Rgb(0x1a, 0x1a, 0x1a),
+    text_bright: Color::Rgb(0x10, 0x10, 0x10),
+    text_muted: Color::Rgb(0x80, 0x80, 0x80),
+    text_faint: Color::Rgb(0xa0, 0xa0, 0xa0),
+    border: Color::Rgb(0xb8, 0xb8, 0xb8),
+    accent: Color::Rgb(0x6c, 0x8f, 0xfe),
+    warning: Color::Rgb(0xd6, 0x8c, 0x27),
+    success: Color::Rgb(0x62, 0xec, 0x62),
+    error: Color::Rgb(0xec, 0x62, 0x62),
 };
 
 pub fn palette(mode: ThemeMode) -> Palette {
@@ -186,6 +192,7 @@ mod tests {
             assert_eq!(mono.surface_max, Color::Reset);
             assert_eq!(mono.scrim, Color::Reset);
             assert_eq!(mono.text, Color::Reset);
+            assert_eq!(mono.text_bright, Color::Reset);
             assert_eq!(mono.text_muted, Color::Reset);
             assert_eq!(mono.text_faint, Color::Reset);
             assert_eq!(mono.border, Color::Reset);

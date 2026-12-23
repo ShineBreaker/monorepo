@@ -32,7 +32,7 @@ flowchart TD
     TUI --> TUIRENDER["ratatui 绘制<br/>tui/render.rs"]
     TUIRENDER --> TUIMD["消息 Markdown 渲染<br/>tui/markdown.rs"]
     TUIMD --> TUIMERMAID["Mermaid 图表<br/>tui/mermaid/（源自 anomalyco/opencode，MIT）"]
-    TUI --> TUIINPUT["单行输入与 CJK 宽度<br/>tui/input.rs"]
+    TUI --> TUIINPUT["多行输入与 CJK 宽度<br/>tui/input.rs"]
     TUI --> TUIBRIDGE["TUI 后台 Tokio 桥<br/>tui/bridge.rs"]
     TUI --> TUIOSC["OSC 7501 编码/推导/门控<br/>tui/osc7501.rs + tui/status.rs"]
     TUI --> TUICFG["只读配置与错误脱敏<br/>tui/config.rs + tui/error.rs"]
@@ -81,10 +81,10 @@ flowchart TD
 - `src/main.rs` 在读取原始参数后仅对首个 `--tui` 提前分流：设置语言后调用 `tui::run`，不初始化 `gtk4::Application`、日志或 GTK/WebKit；其余路径保持既有守护进程单实例与 CLI IPC。`src/ds_bot.rs` 继续是 DS-Bot 本地 API 的权威实现（端点发现、token 解析、错误类型、SSE 解码、run/respond/cancel），供现有快捷输入桥与 `tui/bridge.rs` 共用；`src/config.rs` 在 TUI 中只用于只读加载已有文件（`Config::load_existing_from_path_with_env` 单次读取，不在 TUI 中创建或写回）。
 - `src/tui/mod.rs` 持有前台事件循环、终端会话 `TerminalSession`、`StatusEmitter`、`BridgeHandle` 与退出清理顺序（先恢复终端，再发送 bridge `Shutdown`）；每轮排空 bridge 事件、发送 `pending_commands`、只调用一次 `terminal.draw`、在帧后写出 `pending_osc` 并处理退出/信号/输入。
 - `src/tui/app.rs` 独占纯 UI 状态：连接阶段、bot 列表与选中项、带稳定 `EntryId` 的会话时间线（历史合并/分页/本地流式条目）、`ActiveRun` 阶段与 pending、`ModalState`、输入/滚动/帮助/notice、`OscTracker` 与待发送命令/OSC 序列；不持有终端、网络、线程或 stdout，因此状态机可纯单测。
-- `src/tui/bridge.rs` 持有后台 Tokio 运行时与 reqwest 客户端、catalog/流任务及 respond/cancel 后台任务；`src/tui/config.rs` 持有只读 `TuiRuntimeConfig` 解析（缺失回退 env/候选 home、不写盘）；`src/tui/error.rs` 独占 `UiError`/`ConfigProblem`/`SecretRedactor` 的本地化与脱敏；`src/tui/osc7501.rs` 持有纯 OSC 编码/校验/`OscTracker`/门控，`src/tui/status.rs` 只在主线程帧后锁 stdout 写出，`src/tui/terminal.rs` 持有统一恢复原语/`RestoreOnce`/panic hook/信号标志，`src/tui/render.rs` 与 `src/tui/input.rs` 分别负责 ratatui 绘制与单行/CJK 输入布局；消息正文由 `src/tui/markdown.rs`（`tui-markdown` + 自定义 `StyleSheet`）渲染，`mermaid` 代码块交给独立子模块 `src/tui/mermaid/`（移植自 anomalyco/opencode `packages/cli-rs/crates/mermaid`，MIT，许可证见该目录 `LICENSE`）。
+- `src/tui/bridge.rs` 持有后台 Tokio 运行时与 reqwest 客户端、catalog/流任务及 respond/cancel 后台任务；`src/tui/config.rs` 持有只读 `TuiRuntimeConfig` 解析（缺失回退 env/候选 home、不写盘）；`src/tui/error.rs` 独占 `UiError`/`ConfigProblem`/`SecretRedactor` 的本地化与脱敏；`src/tui/osc7501.rs` 持有纯 OSC 编码/校验/`OscTracker`/门控，`src/tui/status.rs` 只在主线程帧后锁 stdout 写出，`src/tui/terminal.rs` 持有统一恢复原语/`RestoreOnce`/panic hook/信号标志，`src/tui/render.rs`、`src/tui/theme.rs` 与 `src/tui/input.rs` 分别负责 opencode 风格会话布局/绘制（无顶栏、右侧栏、提示框、页脚与弹层）、opencode 暗/亮语义色板与输入布局（聊天多行编辑器 + 弹层单行 `tui-input` + CJK 宽度换行）；消息正文由 `src/tui/markdown.rs`（`tui-markdown` + 自定义 `StyleSheet`）渲染，`mermaid` 代码块交给独立子模块 `src/tui/mermaid/`（移植自 anomalyco/opencode `packages/cli-rs/crates/mermaid`，MIT，许可证见该目录 `LICENSE`）。
 
 ## 模块规模与观察
 
-当前 Rust 源码约 84,100 行，其中 `src/tui/` 约 31,100 行（含移植的 Mermaid 模块约 18,200 行），`src/pet/` 与 `src/dsh_client.rs` 仍占主要体量。测试已覆盖纯逻辑与 GTK 可运行路径，真机验收以 `#[ignore]` 测试保留；TUI 另含 `tui-input`/`ratatui TestBackend`/mock HTTP、Markdown/Mermaid 渲染与 OSC 7501 单测，不依赖真实 DS-Bot。
+当前 Rust 源码约 84,100 行，其中 `src/tui/` 约 31,100 行（含移植的 Mermaid 模块约 18,200 行），`src/pet/` 与 `src/dsh_client.rs` 仍占主要体量。测试已覆盖纯逻辑与 GTK 可运行路径，真机验收以 `#[ignore]` 测试保留；TUI 另含 `tui-input`/`MultilineInput`/`ratatui TestBackend`/mock HTTP、Markdown/Mermaid 渲染、opencode 风格布局与 OSC 7501 单测，不依赖真实 DS-Bot。
 
 已确认的重复实现与偏离统一记在 [规范化任务池](BACKLOG.md)。本轮未进行目录搬迁或大规模拆分，原因是当前提交已经通过完整校验，先以小批、可回滚的改动收敛行为与规范，再考虑结构性拆分。

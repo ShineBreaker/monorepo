@@ -2,7 +2,7 @@
 
 use super::bridge::{BridgeCommand, BridgeEvent, ConnectionPhase, HISTORY_PAGE_LIMIT};
 use super::error::{SecretRedactor, UiError};
-use super::input::{key_to_input_request, InputState};
+use super::input::{key_to_input_request, InputState, MultilineInput};
 use super::osc7501::{BlockedInfo, BlockedKind, LiveRound, OscTracker, StatusSignals};
 use super::render::EntryRenderCache;
 use crate::ds_bot::{
@@ -234,7 +234,7 @@ pub struct App {
     pub active_run: Option<ActiveRun>,
     pub round_outcome: Option<RoundOutcome>,
     pub modal: Option<ModalState>,
-    pub input: InputState,
+    pub input: MultilineInput,
     pub notice: Option<Notice>,
     pub help_open: bool,
     pub help_scroll: usize,
@@ -259,6 +259,9 @@ pub struct App {
     pub no_color: bool,
     /// 会话条目的 Markdown 渲染缓存（见 `render::EntryRenderCache`），只影响绘制、不参与状态机语义。
     pub render_cache: EntryRenderCache,
+    pub viewport: (u16, u16),
+    pub sidebar_hidden: bool,
+    pub sidebar_overlay: bool,
     deferred_selection: Option<DeferredSelection>,
 }
 
@@ -287,7 +290,7 @@ impl App {
             active_run: None,
             round_outcome: None,
             modal: None,
-            input: InputState::new(),
+            input: MultilineInput::new(),
             notice: None,
             help_open: false,
             help_scroll: 0,
@@ -311,6 +314,9 @@ impl App {
             health: None,
             no_color: false,
             render_cache: EntryRenderCache::default(),
+            viewport: (80, 24),
+            sidebar_hidden: false,
+            sidebar_overlay: false,
             deferred_selection: None,
         };
         if config_error.is_some() {
@@ -1370,8 +1376,56 @@ impl App {
         }
     }
 
+    /// 提示框文本区可用宽度：与 render 的边距/边框/内边距保持同一口径。
+    fn prompt_input_width(&self) -> usize {
+        let sidebar = if self.sidebar_docked() { 42 } else { 0 };
+        let pane = usize::from(self.viewport.0.saturating_sub(sidebar));
+        let margin = if pane < 20 {
+            0
+        } else if pane < 44 {
+            1
+        } else {
+            2
+        };
+        let padding = if pane < 44 { 1 } else { 2 };
+        pane.saturating_sub(margin * 2)
+            .saturating_sub(1 + padding * 2)
+            .max(1)
+    }
+
+    /// 与 opencode 会话视图同一阈值：大于 120 列才停靠右侧栏。
+    pub fn is_wide_terminal(&self) -> bool {
+        self.viewport.0 > 120
+    }
+
+    pub fn sidebar_docked(&self) -> bool {
+        self.is_wide_terminal() && !self.sidebar_hidden
+    }
+
+    pub fn sidebar_overlay_open(&self) -> bool {
+        !self.is_wide_terminal() && self.sidebar_overlay
+    }
+
+    pub fn set_viewport(&mut self, width: u16, height: u16) {
+        self.viewport = (width, height);
+        if self.is_wide_terminal() {
+            self.sidebar_overlay = false;
+        }
+    }
+
+    fn toggle_sidebar(&mut self) {
+        if self.is_wide_terminal() {
+            self.sidebar_hidden = !self.sidebar_hidden;
+        } else {
+            self.sidebar_overlay = !self.sidebar_overlay;
+        }
+    }
+
     fn handle_normal_key(&mut self, key: KeyEvent) {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let input_width = self.prompt_input_width();
         if control && key.code == KeyCode::Char('q') {
             if self.active_run.is_none() {
                 self.quit = Some(QuitReason::Normal);
@@ -1402,6 +1456,23 @@ impl App {
             self.reload_history();
             return;
         }
+        if control && key.code == KeyCode::Char('b') {
+            self.toggle_sidebar();
+            return;
+        }
+        if self.sidebar_overlay_open() {
+            match key.code {
+                KeyCode::Esc => self.sidebar_overlay = false,
+                KeyCode::Tab => self.switch_bot_relative(true),
+                KeyCode::BackTab => self.switch_bot_relative(false),
+                _ => {}
+            }
+            return;
+        }
+        if control && key.code == KeyCode::Char('j') {
+            self.input.handle_key(&key, input_width);
+            return;
+        }
         if control && key.code == KeyCode::End {
             self.scroll_to_bottom();
             return;
@@ -1414,16 +1485,32 @@ impl App {
             }
             KeyCode::Tab => self.switch_bot_relative(true),
             KeyCode::BackTab => self.switch_bot_relative(false),
-            KeyCode::Up => self.scroll_up(1),
-            KeyCode::Down => self.scroll_down(1),
+            KeyCode::Up => {
+                if !self.input.handle_key(&key, input_width) {
+                    self.scroll_up(1);
+                }
+            }
+            KeyCode::Down => {
+                if !self.input.handle_key(&key, input_width) {
+                    self.scroll_down(1);
+                }
+            }
             KeyCode::PageUp => self.page_up(),
             KeyCode::PageDown => self.page_down(),
-            KeyCode::Esc => {}
-            KeyCode::Enter => self.send_input(),
-            _ => {
-                if key_to_input_request(&key).is_some() {
-                    self.input.handle_key(&key);
+            KeyCode::Esc => {
+                if self.sidebar_overlay_open() {
+                    self.sidebar_overlay = false;
                 }
+            }
+            KeyCode::Enter => {
+                if shift || control || alt {
+                    self.input.handle_key(&key, input_width);
+                } else {
+                    self.send_input();
+                }
+            }
+            _ => {
+                self.input.handle_key(&key, input_width);
             }
         }
     }
@@ -1480,16 +1567,16 @@ impl App {
         self.handle_normal_key(key);
     }
 
-    /// bracketed paste 文本按单行输入插入：换行/控制符折成空格，绝不作为 Enter 触发发送或提交。
+    /// bracketed paste：聊天输入保留换行（绝不把换行当作 Enter 提交），弹层自定义输入折成单行。
     pub fn on_paste(&mut self, text: String) {
         if matches!(self.connection, ConnectionState::ConfigError(_)) {
             return;
         }
-        let cleaned = sanitize_single_line(&text);
-        if cleaned.is_empty() {
-            return;
-        }
         if let Some(modal) = self.modal.as_mut() {
+            let cleaned = sanitize_single_line(&text);
+            if cleaned.is_empty() {
+                return;
+            }
             if let ModalState::QuestionCustom {
                 input, submitting, ..
             } = modal
@@ -1501,6 +1588,10 @@ impl App {
             return;
         }
         if self.help_open {
+            return;
+        }
+        let cleaned = sanitize_display_text(&text);
+        if cleaned.is_empty() {
             return;
         }
         self.input.insert_text(&cleaned);
@@ -2251,7 +2342,7 @@ fn display_title_for_row(row: &BotRow, redactor: &SecretRedactor) -> String {
     }
 }
 
-/// 端点在 UI/帮助层展示前去掉 userinfo 并脱敏，防止把 URL 中的凭据原样写进状态栏。
+/// 端点在 UI/帮助层展示前去掉 userinfo 并脱敏，防止把 URL 中的凭据原样写进页脚/侧栏。
 fn sanitize_endpoint_display(redactor: &SecretRedactor, endpoint: &str) -> String {
     let stripped = match url::Url::parse(endpoint) {
         Ok(mut parsed) => {
@@ -5090,7 +5181,7 @@ mod tests {
 
         let mut paste_app = ready_app();
         paste_app.on_paste("第一行\n第二行".to_owned());
-        assert_eq!(paste_app.input.value(), "第一行 第二行");
+        assert_eq!(paste_app.input.value(), "第一行\n第二行");
         assert!(paste_app.active_run.is_none());
         assert!(paste_app.drain_commands().is_empty());
         paste_app.input.clear();
@@ -5179,5 +5270,67 @@ mod tests {
             Some("http://127.0.0.1:17830")
         );
         let _ = with_endpoint.drain_osc();
+    }
+
+    #[test]
+    fn modified_enter_controls_insert_multiline_text_before_plain_enter_sends() {
+        let mut app = ready_app();
+        app.input.set_value("第一行");
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        assert_eq!(app.input.value(), "第一行\n");
+        assert!(app.active_run.is_none());
+        app.input.set_value("第一行");
+        app.on_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL));
+        assert_eq!(app.input.value(), "第一行\n");
+        assert!(app.active_run.is_none());
+        app.input.set_value("第一行");
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
+        assert_eq!(app.input.value(), "第一行\n");
+
+        let _ = send_text(&mut app, "第一行\n第二行");
+        assert_eq!(app.input.value(), "");
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Starting)
+        );
+        let user = app
+            .conversation
+            .timeline
+            .iter()
+            .find(|entry| entry.role == ChatRole::User && entry.source == EntrySource::LiveUser)
+            .expect("user entry");
+        assert_eq!(user.text, "第一行\n第二行");
+    }
+
+    #[test]
+    fn ctrl_b_toggles_docked_sidebar_on_wide_and_overlay_on_narrow() {
+        let mut app = ready_app();
+        app.set_viewport(170, 45);
+        assert!(app.sidebar_docked());
+        app.on_key(ctrl('b'));
+        assert!(app.sidebar_hidden);
+        assert!(!app.sidebar_docked());
+        app.on_key(ctrl('b'));
+        assert!(!app.sidebar_hidden);
+        assert!(app.sidebar_docked());
+        app.set_viewport(80, 24);
+        assert!(!app.sidebar_docked());
+        app.on_key(ctrl('b'));
+        assert!(app.sidebar_overlay);
+        assert!(app.sidebar_overlay_open());
+        app.on_key(plain(KeyCode::Esc));
+        assert!(!app.sidebar_overlay);
+        assert!(!app.sidebar_overlay_open());
+    }
+
+    #[test]
+    fn up_and_down_move_multiline_cursor_before_scrolling() {
+        let mut app = ready_app();
+        app.set_viewport(80, 24);
+        app.input.set_value("aa\nbb");
+        app.on_key(plain(KeyCode::Up));
+        assert_eq!(app.input.cursor(), 2);
+        app.on_key(plain(KeyCode::Down));
+        assert_eq!(app.input.cursor(), 5);
     }
 }

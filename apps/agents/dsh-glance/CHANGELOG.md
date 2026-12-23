@@ -10,6 +10,27 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Added
 
+- TUI: opencode-aligned main chat interface in the existing lightweight
+  ratatui renderer — no top status bar; 2-column chat margins; a 42-column
+  right sidebar docked above 120 columns (raised surface, selected bot
+  name/status, `Bots` section, two-line bot rows, connection/endpoint footer)
+  with `Ctrl+B` dock hide/show and a narrow-terminal right overlay over a
+  scrim; a `┃`/`╹▀` bordered prompt box on `raised.high` with top padding,
+  growing multiline textarea (`max(H/3, 6)` rows), meta row
+  (`bot · status  DS-Bot`) and a muted placeholder; a one-line footer with
+  connection info left and opencode-style key hints (bright keys, muted
+  actions) right; full-width raised user message blocks with a heavy accent
+  left border and one blank row above/below; 3-column-indented assistant
+  Markdown with a `bot · DS-Bot` / `bot · Generating…` meta line; muted
+  system and error rows.
+- TUI multiline input: `Shift+Enter`/`Ctrl+Enter`/`Alt+Enter`/`Ctrl+J`
+  insert a newline while plain `Enter` still sends; a custom
+  `MultilineInput` handles UTF-8-safe cursor movement across wrapped visual
+  lines (`↑`/`↓`, `Home`/`End`), backspace across newlines, and bracketed
+  paste preserving newlines (never triggering send); the prompt height grows
+  with wrapped rows and keeps the cursor row visible. Modal custom answers
+  keep their single-line `tui-input` editor.
+
 - Terminal UI (`dsh-glance --tui`): a Rust (`ratatui`/`crossterm`/`tui-input`)
   foreground chat over the DS-Bot local API with bot selection and local
   status, SSE streaming replies, paged bot history, approval/question modals,
@@ -46,6 +67,16 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Changed
 
+- TUI palette and rendering: the semantic dark/light palettes now mirror
+  opencode's `opencode` theme tokens (page `#080808` / `raised.base` /
+  `raised.high` / `raised.max`, border, accent and semantic colors, plus a
+  bright primary text token); all TUI surfaces, modals, Help, footer hints
+  and config-error pages use it, with `NO_COLOR` resetting every foreground
+  and background. Conversation rows are pre-wrapped span-by-span
+  (`wrap_line_spans`/`wrapped_lines`) so wrapped user blocks keep their
+  border and full-width raised background and wrapped assistant lines keep
+  their 3-column indent; the per-entry render cache also keys on the bot
+  meta label.
 - Dependencies: add `ratatui 0.30.2` (with `unstable-rendered-line-info`),
   `crossterm 0.29`, `tui-input 0.15.6`, `tui-markdown 0.3.15` (default
   `highlight-code`/syntect), `indexmap 2`, `regex 1`, `unicode-segmentation 1`
@@ -62,6 +93,11 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ### Fixed
 
+- TUI layout/docs: Help text and both READMEs/SPEC/GUIDE/CONFIGURATION/
+  ARCHITECTURE now describe the opencode-aligned chat layout, multiline
+  input and `Ctrl+B` sidebar behavior; sidebar headers truncate long status
+  text instead of overflowing, and `Ctrl+B`/`Esc` overlay handling keeps
+  typed input from leaking behind the narrow-terminal sidebar.
 - TUI history: keep multi-block replies and cross-part messages that share an
   event `seq`, render text-less structured `answer`/`event`/`post` rows and
   attachment-only rows, request `limit=200`, increment the epoch on `Ctrl+L`

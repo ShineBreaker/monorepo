@@ -157,7 +157,8 @@ fn event_loop(
                     app.on_key(key);
                     redraw = true;
                 }
-                Ok(crossterm::event::Event::Resize(_, _)) => {
+                Ok(crossterm::event::Event::Resize(width, height)) => {
+                    app.set_viewport(width, height);
                     app.on_resize();
                     redraw = true;
                 }
