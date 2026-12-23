@@ -53,9 +53,13 @@ node scripts/release.mjs check --tag vX.Y.Z
 ## Code Quality Gates
 
 - **Clippy lints (`Cargo.toml`)**: Denies `undocumented_unsafe_blocks`, `missing_safety_doc`, `allow_attributes_without_reason`, `dbg_macro`, `await_holding_lock`, and `fn_params_excessive_bools` (`clippy.toml` allows `unwrap`/`expect`/`println` in tests).
-- **Module boundaries (`scripts/check-module-boundaries.mjs`)**: Ensures 11 domain modules (`auth`, `config`, `debug`, `dsh_client`, `file_watch`, `i18n`, `logging`, `onboarding`, `retry`, `session_tracker`, `style`) never depend back on GTK/WebKit/widget/pet/tray UI layers.
+- **Module boundaries (`scripts/check-module-boundaries.mjs`)**: Ensures 15 domain modules/files (`auth`, `config`, `retry`, `dsh_client`, `session_tracker`, `ds_bot`, `i18n/{mod,locale,message}`, `pet/{config,flow,geometry,physics,status,watch}`) never depend back on GTK/WebKit/GLib/GIO/`gtk4_layer_shell`/widget/pet/tray UI layers; it also recursively scans `src/tui/**/*.rs`, forbids those UI layers there, and restricts `crate::` imports to `ds_bot`/`config`/`i18n`/`auth`/`tui`.
 - **Private file writes (`scripts/check-private-write-contract.mjs`)**: Enforces exclusive `0600` temp-file creation, sync, atomic rename, and failure cleanup across Rust and JS config/credential writers.
-- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`267` keys) and the plugin (`177` keys), validates `schema.js` metadata keys, and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`).
+- **i18n guard (`scripts/check-i18n.mjs`)**: Verifies bilingual dictionary key/placeholder parity across Rust (`430` keys, 6 groups × 2 locales) and the plugin (`235` keys), validates `schema.js` metadata keys, checks `src/tui/**` ownership of the `tui.` prefix group, and blocks hardcoded user-facing strings (with exact allowlist entries in `scripts/i18n-allowlist.json`).
+
+### TUI offline tests
+
+The `--tui` terminal mode is covered by offline unit/integration tests that do not touch a real DS-Bot: `ds_bot.rs` mock `TcpListener` HTTP tests for health/bots/history/stream subscribe/respond/cancel and SSE decoding (including chunked UTF-8, comments, invalid UTF-8 replacement, explicit event ids, and error-body timeouts), `tui/bridge.rs` mock HTTP tests for stream parse-failure cursors, per-retry run lookup, `needs_verification` terminal mapping, and Respond/Cancel command dispatch, `tui/app.rs` state-machine tests (history keys/structured entries, reload epoch races, pending/respond transitions, deferred bot selection, OSC), `tui/osc7501.rs`/`status.rs` protocol tests, `tui/terminal.rs` restore/panic-hook tests, `tui/input.rs` CJK editing, and `tui/render.rs` `ratatui::backend::TestBackend` tests (80×24, tiny sizes with modal/Help open, word-wrapped line counts, status truncation, sanitization). PTY smoke and real-environment checks remain separate (`SPEC.md` §4.10).
 
 ## Live Desktop Testing
 

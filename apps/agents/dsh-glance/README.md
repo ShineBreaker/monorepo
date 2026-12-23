@@ -80,6 +80,20 @@ Keeping a full browser window open all day just to check on your local `dsh web`
       </p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>⌨️ Terminal UI (<code>--tui</code>)</h3>
+      <p>
+        A Rust <strong>ratatui</strong> terminal chat backed by the DS-Bot local API: browse bots, stream replies over SSE, page through bot history, answer approvals/questions, and cancel or resume runs — without opening the WebUI or initializing GTK/WebKit. Runs alongside the desktop daemon via <code>dsh-glance --tui</code>.
+      </p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>📟 Ghostty OSC 7501 Status</h3>
+      <p>
+        Reports terminal program status (<code>idle</code> / <code>working</code> / <code>blocked</code> / <code>done</code> / <code>error</code>) as <code>app=dsh-glance</code> over OSC 7501 when stdout is a TTY. Disable with <code>DSH_GLANCE_PROGRAM_STATUS=0</code>; no capability probe and no <code>state=clear</code> on exit.
+      </p>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -131,7 +145,42 @@ dsh-glance --open-session <ID>  # Open main window directly to a session
 dsh-glance --toggle-prompt      # Toggle the Quick Prompt panel
 dsh-glance --status             # Print connection, window, and companion status
 dsh-glance --quit               # Quit gracefully
+dsh-glance --tui                # Open the terminal UI (DS-Bot local API; interactive TTY required)
 ```
+
+---
+
+## Terminal UI (`--tui`)
+
+`dsh-glance --tui` starts the same binary as a foreground terminal UI. It runs before GTK/WebKit initialization, needs no `DISPLAY`/`WAYLAND_DISPLAY`, does not use the daemon's single-instance IPC, and can run alongside the desktop daemon and other TUI sessions. It talks to the **DS-Bot local API**, so you do not need to open the WebUI.
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui
+```
+
+Prerequisites and setup:
+
+- Enable the DS-Bot local API (off by default) in DS Bot **Settings → Connection → API** and create an access token. Scopes: `read` for the bot list, history, run lookup, and stream resume; `message` for sending, cancelling, and question answers; `approval` (high-risk) additionally for answering tool approvals.
+- Endpoint and token use the existing fields `pet.ds_bot_endpoint` / `pet.ds_bot_token`, `DS_BOT_API_ENDPOINT` / the token environment variable, or `bot/api-endpoint.json` under a candidate DSH home (`dsh.home`, `DSH_HOME`, `~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot`). Endpoints must be loopback `http://` (`127.0.0.1`, `localhost`, `[::1]`). `pet.ds_bot_enabled` is **not** required for the TUI (it only binds the desktop pet's quick prompts); `pet.ds_bot_id` is the preferred bot.
+- TUI configuration is **read-only**: a missing `config.toml` is not created or written; the TUI falls back to environment variables and candidate DSH homes with a non-blocking notice. Invalid config, missing/invalid endpoint, or missing token shows a localized full-screen error with guidance and never falls back to a native DSH session. Token values are never displayed in the UI, logs, or OSC output.
+- stdin and stdout must be an interactive TTY; `--tui` must be the first and only argument (extra arguments exit `2`; non-TTY exits `1`; normal exit `0`, startup/terminal error `1`, Ctrl-C/SIGINT `130`, SIGTERM `143`; terminal restore includes the cursor **Show** sequence, and panic restore is best-effort).
+
+What it supports:
+
+- Connection status + bot list (preferred bot selected by id/name, otherwise the first with a notice), with local status on the selected bot and active/idle on other bots.
+- Streaming replies via SSE (`delta`, `human.required`, `run.resumed`, terminal events), cancellation with `Ctrl+X`, and resume with `Ctrl+R` (including `Last-Event-ID` automatic retries).
+- Bot history paging (`PageUp` at the top loads older messages), merged with the live conversation using stable entry IDs. History is the long-lived DS-Bot bot conversation history, **not** a DSH native session.
+- Approval and question modals (`Enter` to submit, `Esc` to close, `Ctrl+A` to reopen); `secret`, `browser_hold`, `view`, privacy/local approvals, and `canRespondViaApi: false` must be handled in the desktop, mobile, or web interface and are never answered or faked through the API.
+- Interactive controls: `Enter` send, `Tab`/`Shift+Tab` switch bot (no active run), `F1` help, `Ctrl+Q` normal exit, `Ctrl+C` quit immediately; `q` is an ordinary input character; `Esc` never quits or cancels the stream. All UI strings are localized (zh-CN/en); `NO_COLOR` disables colors.
+
+Dependencies: Rust `ratatui 0.30.2`, `crossterm 0.29`, `tui-input 0.15.6`, and `reqwest` with the `stream` feature — no new C system libraries, no Node/JavaScript runtime, and no new configuration keys.
+
+Ghostty OSC 7501 program status:
+
+- Reports `idle` / `working` / `blocked` / `done` / `error` with `app=dsh-glance` (blocked kinds `permission` / `question` / `auth`; no `progress` field) only when stdout is an interactive TTY. No capability probe is sent and `state=clear` is never sent on exit, leaving `done`/`error` for the user; a bot switch emits a fresh `idle` with the new title.
+- Enabled by default; `DSH_GLANCE_PROGRAM_STATUS` is matched case-insensitively without trimming: unset or an exact empty value means enabled; exact `1`/`true`/`yes`/`on` means enabled; any other value (including `0`/`false`/`no`/`off` and values with stray spaces) disables it. Example: `DSH_GLANCE_PROGRAM_STATUS=0 dsh-glance --tui`.
+
+Limitations: one active run at a time (sending and bot switching are blocked while active; cancel first); no attachments/image upload, multiline input, history search/edit/delete, mouse, or rich text/Markdown; question answers are single-select and custom answers follow server validation; other bots show only active/idle from `GET /v1/bots`; no configuration hot reload (`ui.language` takes effect when reopening); 429 responses show guidance without `Retry-After`; cancelling before a `runId` is received aborts only the local stream. See the [User Guide](../../../docs/dsh-glance/GUIDE.md), [Configuration](../../../docs/dsh-glance/CONFIGURATION.md), and [SPEC](../../../docs/dsh-glance/SPEC.md) for details.
 
 ---
 

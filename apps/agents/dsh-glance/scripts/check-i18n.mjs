@@ -12,13 +12,14 @@ function relPath(absolutePath) {
 }
 
 const RUST_LOCALES = ['zh-CN', 'en'];
-const RUST_GROUPS = ['core', 'main_window', 'widget_tray', 'pet_a', 'pet_b'];
+const RUST_GROUPS = ['core', 'main_window', 'widget_tray', 'pet_a', 'pet_b', 'tui'];
 const RUST_GROUP_PREFIX = {
   core: null,
   main_window: 'mw.',
   widget_tray: 'wt.',
   pet_a: 'pa.',
   pet_b: 'pb.',
+  tui: 'tui.',
 };
 const PLUGIN_LOCALES = ['zh-CN', 'en'];
 const PLUGIN_DIR = 'dsh-glance-plugin/lib';
@@ -1746,6 +1747,7 @@ function rustOwnership(file) {
   ]);
   const wtFiles = new Set(['src/tray.rs', 'src/file_watch.rs']);
   const paFiles = new Set(['src/pet/mod.rs', 'src/pet/menu.rs', 'src/pet/bubble.rs']);
+  if (file.startsWith('src/tui/')) return { group: 'tui', prefix: 'tui.' };
   if (coreFiles.has(file)) return { group: 'core', prefix: 'core.' };
   if (file.startsWith('src/main_window/') || mwFiles.has(file)) return { group: 'mw', prefix: 'mw.' };
   if (file.startsWith('src/widget/') || wtFiles.has(file)) return { group: 'wt', prefix: 'wt.' };

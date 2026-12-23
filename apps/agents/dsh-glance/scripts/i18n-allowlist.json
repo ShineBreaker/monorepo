@@ -73,6 +73,12 @@
     },
     {
       "file": "src/config.rs",
+      "item": "Config::load_from_path_with_env_impl",
+      "rule": "rust.english",
+      "reason": "ConfigError 诊断构造，仅日志（§3.2 延后本地化）；只读与写入加载共用实现"
+    },
+    {
+      "file": "src/config.rs",
       "item": "Config::validate",
       "rule": "rust.english",
       "reason": "ConfigError::OutOfRange 诊断构造，仅日志（§3.2 延后本地化）"

@@ -1,6 +1,6 @@
 # Configuration & Plugin Reference
 
-`dsh-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml` (auto-created with defaults on first launch). You can edit it directly or use the **Desktop Companion** panel inside DSH Settings.
+`dsh-glance` stores its configuration in `${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml` (the desktop GUI auto-creates it with defaults on first launch; `dsh-glance --tui` only reads an existing file and never creates or writes one — see *Terminal UI* below). You can edit it directly or use the **Desktop Companion** panel inside DSH Settings.
 
 ## `config.toml` Reference
 
@@ -51,10 +51,10 @@
 | `layer` | `"overlay"` \| `"top"` (`"overlay"`) | Restart | Wayland layer-shell layer for the pet window. |
 | `default_cwd` | string (`""`) | Restart | Default working directory for new pet sessions (absolute or `~`); empty keeps current behavior. |
 | `auto_new_session_secs` | int (`3600`, `1..=86400`) | Restart | Idle seconds before a pet session is rotated to a new one. |
-| `ds_bot_enabled` | bool (`false`) | **Immediate** | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. While bound, the quick-prompt panel and the pet menu also hide their **New chat** action — DS-Bot manages sessions itself. Changing the binding reloads the bridge routing live; an unusable binding reports a clear error instead of silently starting a native session. |
-| `ds_bot_id` | string (`""`) | **Immediate** | Bot id (or name) to bind; empty keeps the native session flow. The settings page presents DS Bot's bots as a dropdown (saving the bot id) with a refresh action and inline API errors; the list comes from `/api/dsh-glance/ds-bot/bots` via the DS-Bot API. |
-| `ds_bot_endpoint` | string (`""`) | **Immediate** | DS-Bot API base URL (loopback http only); empty auto-discovers from `$DSH_HOME/bot/api-endpoint.json` (and `~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot`); `DS_BOT_API_ENDPOINT` is also honored. The DS-Bot API server is off by default — enable it in DS Bot Settings → Connect → API. |
-| `ds_bot_token` | string (`""`) | **Immediate** | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. Create an access token in DS Bot Settings → Connect → API; the settings page keeps endpoint/token under Advanced settings. |
+| `ds_bot_enabled` | bool (`false`) | **Immediate** | Bind the pet to a DS-Bot bot; the plugin then owns all context. The settings page shows this switch only when the current DSH profile has the `ds-bot` bundle installed, and hides `default_cwd` / `auto_new_session_secs` while it is on. While bound, the quick-prompt panel and the pet menu also hide their **New chat** action — DS-Bot manages sessions itself. Changing the binding reloads the bridge routing live; an unusable binding reports a clear error instead of silently starting a native session. **Not a gate for `dsh-glance --tui`**: the terminal UI only needs a resolvable endpoint and token (see *Terminal UI*). |
+| `ds_bot_id` | string (`""`) | **Immediate** | Bot id (or name) to bind; empty keeps the native session flow. The settings page presents DS Bot's bots as a dropdown (saving the bot id) with a refresh action and inline API errors; the list comes from `/api/dsh-glance/ds-bot/bots` via the DS-Bot API. For `--tui`, this is the *preferred* bot: matched by exact `id`, then trimmed `name`; if absent the first bot is selected with a notice, and an empty value selects the first bot without a notice. |
+| `ds_bot_endpoint` | string (`""`) | **Immediate** | DS-Bot API base URL (loopback `http://127.0.0.1`, `localhost`, or `[::1]` only, compared without a trailing `/`); empty auto-discovers from configured `dsh.home`, `$DSH_HOME`, then `~/.local/share/dsh`, `~/.dsh`, `~/.ds-bot` (`bot/api-endpoint.json`); `DS_BOT_API_ENDPOINT` is also honored (config value first, then env, then candidate homes). The DS-Bot API server is off by default — enable it in DS Bot Settings → Connect → API. |
+| `ds_bot_token` | string (`""`) | **Immediate** | DS-Bot Bearer token; empty reads the `DS_BOT_API_TOKEN` environment variable. Create an access token in DS Bot Settings → Connect → API (required scopes: `read`, `message`; tool approvals also need the high-risk `approval` scope); the settings page keeps endpoint/token under Advanced settings. Never shown in logs, UI, or OSC output. |
 | `[pet.positions.<id>]` | `x`, `y` (`-32768..=32768`) | Restart / Reload | Persisted logical coordinates per pet instance. |
 
 ### `[theme]` — DSH Main-UI Colors
@@ -75,11 +75,11 @@
 
 | Key | Type & Default | Effective | Notes |
 | :--- | :--- | :--- | :--- |
-| `language` | `"zh-CN"` \| `"en"` \| `"auto"` (`"zh-CN"`) | Restart (native UI) / **Instant** (settings page) | Display language across native UI, CLI prompts, and the DSH settings plugin. |
+| `language` | `"zh-CN"` \| `"en"` \| `"auto"` (`"zh-CN"`) | Restart (native UI and `--tui`) / **Instant** (settings page) | Display language across native UI, CLI prompts, TUI, and the DSH settings plugin. |
 
 ### Hot Reload Behavior
 
-`dsh-glance` watches `${XDG_CONFIG_HOME:-~/.config}/dsh-glance` for atomic config replacements (`configuration reloaded`). Invalid edits log an error and keep the active configuration intact. Values marked **Immediate** above apply live; pet selection/position edits can also be reloaded via the pet's right-click **Reload config** menu item.
+`dsh-glance` watches `${XDG_CONFIG_HOME:-~/.config}/dsh-glance` for atomic config replacements (`configuration reloaded`). Invalid edits log an error and keep the active configuration intact. Values marked **Immediate** above apply live; pet selection/position edits can also be reloaded via the pet's right-click **Reload config** menu item. `dsh-glance --tui` reads `config.toml` once at startup and does **not** hot-reload configuration or `ui.language`; changes apply when the TUI is reopened.
 
 The DSH settings page saves every change on its own — there is no save button. Switches, choices and scheme cards are written at once; sliders, color swatches and text inputs are written once you stop (400–500 ms). A save still in flight is never overlapped by a second one, and the title shows only *Saving…* / *Saved* / the failure reason.
 
@@ -95,6 +95,70 @@ Resolution precedence (highest to lowest):
 4. Fallback: `"zh-CN"`.
 
 Machine-readable diagnostic output (`dsh-glance --status` and debug heartbeats) stays in English regardless of `ui.language` (embedded failure reasons follow the active locale and remain token-redacted).
+
+## Terminal UI (`--tui`) & DS-Bot Local API
+
+`dsh-glance --tui` is the foreground terminal form of the same binary. It talks to the DS-Bot local API only, runs before GTK/WebKit initialization (so it needs no `DISPLAY`/`WAYLAND_DISPLAY` and can coexist with the desktop daemon), and adds **no new configuration keys**. It reuses the existing fields below:
+
+| Field / source | TUI behavior |
+| :--- | :--- |
+| `pet.ds_bot_endpoint` | Explicit endpoint (loopback `http://` only; `127.0.0.1`, `localhost`, `[::1]`). If empty, `DS_BOT_API_ENDPOINT` is used; if that is empty, candidate DSH homes are searched in order: `dsh.home`, non-empty `DSH_HOME`, `$HOME/.local/share/dsh`, `$HOME/.dsh`, `$HOME/.ds-bot` for `bot/api-endpoint.json`. A trailing `/` is normalized away. |
+| `pet.ds_bot_token` | Explicit Bearer token. If empty, the token environment variable (`src/ds_bot.rs::TOKEN_ENV`) is used. Missing or invalid endpoints/tokens show a localized full-screen error with guidance; there is no silent fallback to a native DSH session. |
+| `pet.ds_bot_enabled` | **Not a gate for TUI.** This switch only binds the desktop pet's quick prompts to DS-Bot; `--tui` works whenever an endpoint and token resolve (including environment-variable-only configuration). |
+| `pet.ds_bot_id` | Preferred bot: matched by exact `id`, then trimmed `name`; if not found, the first bot is selected with a notice. Empty selects the first bot without a notice. |
+| `dsh.home` | First candidate DSH home for `bot/api-endpoint.json` discovery; `DSH_HOME` and `HOME` overrides apply when present. |
+| `ui.language` | Applies to TUI (restart / reopen; TUI does not hot-reload configuration). `DSH_GLANCE_LANG` keeps the same highest precedence as for the GUI. |
+
+### Enabling the DS-Bot Local API and token scopes
+
+The DS-Bot API server is **off by default**. In DS Bot open **Settings → Connection → API**, enable the local API, and create an access token. The TUI sends `Authorization: Bearer <token>` on every `/v1/*` call (the token never goes in a URL, log, UI, or OSC output). Required scopes:
+
+| Scope | Used for |
+| :--- | :--- |
+| `read` | Bot list (`GET /v1/bots`), bot history (`GET /v1/bots/{id}/messages`), run lookup (`GET /v1/runs/{id}`), and event-stream resume (`GET /v1/runs/{id}/events`). `GET /v1/health` only needs a valid Bearer token. |
+| `message` | Sending streamed messages (`POST /v1/bots/{id}/messages`), cancelling a run (`POST /v1/runs/{id}/cancel`), and answering questions (`POST /v1/runs/{id}/respond`); it also satisfies DS-Bot's `card:respond` check. |
+| `approval` | Additional **high-risk** scope required by the server for answering approval actions through `respond`. |
+
+A missing scope returns 403 `api/scope-required`; the TUI shows a localized title and guidance pointing to DS Bot Settings → Connection → API. Other API errors are mapped without pretending success: 401 (invalid/expired/revoked token), 403 `api/token-paused` / `api/target-forbidden` / `api/action-not-permitted` / generic forbidden, 404 (bot/run missing), 409 stale action (`run/stale-action`, `run/not-waiting`), 400 `api/invalid`, 429 rate limited (guidance only — `DsBotApiError` does not carry `Retry-After` or a retry delay), 503 `bot/read-only`, other 5xx, network, protocol, and configuration/binding errors. Server error text is token-redacted before display.
+
+### Read-only configuration and missing-file fallback
+
+The TUI resolves configuration once at startup and is **read-only**:
+
+- Configuration path unavailable (`None`, empty, or relative) → localized `Config(NoDir)` error.
+- `config.toml` unreadable → `Config(Unreadable)`; malformed TOML, invalid URL/range, or other parse/validation errors → `Config(Invalid)` with **no** raw TOML source line, field value, or token shown; `pet.ds_bot_endpoint` out-of-range maps to the endpoint-invalid binding error without echoing the value.
+- `config.toml` does not exist → the file and its directory are **not created or written**. The TUI derives a fallback `dsh.home` (`DSH_HOME` if non-empty, else `$HOME/.dsh` when `HOME` is absolute, else `~/.dsh`) and still resolves endpoint/token from `DS_BOT_API_ENDPOINT`, the token environment variable, and candidate DSH homes. On success it runs with a non-blocking localized `config.toml not found` notice in the conversation overlay and Help; on failure it shows the localized binding error and guidance. Neither the GUI's auto-created default file nor any other write is performed by `--tui`.
+- Configuration and `ui.language` changes require reopening the TUI; there is no hot reload.
+
+### Environment variables related to `--tui`
+
+These are environment variables, not `config.toml` keys:
+
+| Variable | Behavior |
+| :--- | :--- |
+| `DSH_GLANCE_PROGRAM_STATUS` | Controls Ghostty OSC 7501 program-status output. It is emitted only when stdout is an interactive TTY. Unset or an exact empty string `""` → **enabled** (default on). Other values are compared case-insensitively **without trimming**: exact `1`, `true`, `yes`, or `on` → enabled; anything else — including `0`, `false`, `no`, `off`, and values with leading/trailing whitespace such as `" yes "` — → **disabled**. No capability detection is performed; every report carries `app=dsh-glance`; states are `idle`/`working`/`blocked`/`done`/`error` (blocked kinds `permission`/`question`/`auth`); TUI never sends `progress`; a normal/error/signal exit never sends `state=clear`, leaving `done`/`error` for the terminal/user. Sequences are written on the main event-loop thread after the ratatui frame is flushed; disabled or non-TTY runs write nothing. |
+| `NO_COLOR` | When non-empty, disables terminal colors (semantic colors fall back to the default color, bold/reverse are kept). |
+| `DSH_GLANCE_LANG` | Highest-precedence language override (`zh-CN`, `en`, `auto`), same as the GUI; `ui.language` takes effect on TUI reopen. |
+| `DS_BOT_API_ENDPOINT` / token env (`TOKEN_ENV`) | Endpoint/token discovery sources as described above; a non-loopback endpoint or missing token is rejected with a localized error. |
+| `DSH_HOME` / `HOME` | Candidate DSH homes for `bot/api-endpoint.json`; also used to derive the fallback home when `config.toml` is missing. |
+
+### Invocation and exit codes
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui
+```
+
+- `--tui` must be the **first** argument and the only argument; extra arguments (including `--tui --open-main` or repeated `--tui`) print a localized usage error and exit `2` before entering raw mode. Calls whose first argument is not `--tui` keep the existing CLI behavior (`--open-session --tui` still treats `--tui` as a session id).
+- stdin and stdout must both be TTYs; otherwise a localized error is printed and the process exits `1` without entering raw mode or emitting OSC sequences.
+- Exit codes: `0` normal exit (`Ctrl+Q` in normal mode with no modal/Help/active run); `1` startup configuration/binding error (`Ctrl+Q` from the full-screen error state), non-TTY, or terminal init/render failure; `2` argument usage error; `130` `Ctrl+C`/SIGINT; `143` SIGTERM; panic uses Rust's default panic code with best-effort terminal restore (main-thread panic hook restores; background bridge panics are turned into events without disturbing the screen). All exit paths restore raw mode, leave the alternate screen, disable bracketed paste, and send the cursor **Show** sequence; terminal restore runs before the bridge is shut down. No `state=clear` is sent.
+- `--tui` never initializes the global logger and never creates or modifies `config.toml`. It runs alongside the single-instance desktop daemon and is not itself single-instance.
+
+### API behavior and limitations
+
+- HTTP client behavior: JSON calls use a 15-second timeout; SSE calls have no total timeout, but reading a non-2xx error body is bounded by the same timeout. The TUI client disables redirects, uses a 5-second connect timeout, ignores proxy environment variables, and sends a `dsh-glance/<version>` user agent. Catalog (`GET /v1/health` + `GET /v1/bots`) retries only network errors, 429, and 5xx up to 3 times at 1/2/4 seconds; 401/403/400/404/409 and protocol errors fail immediately. Broken streams query `GET /v1/runs/{id}` before every retry (including `needs_verification`, treated as a terminal failure with the server error shown) and resume up to 3 times at 300/800/1500 ms with `Last-Event-ID`, skipping replayed sequence numbers (`<runId>:<seq>`; `:final` is not sequence-skipped); a frame that fails to parse does not advance the cursor so it remains replayable.
+- History requests use `limit=200` (client-side clamp `1..=200`; the server defaults to 60, clamps as well, and slices expanded items to the requested cap, so the max cap avoids dropping multi-block items) with the opaque cursor JSON `{part, beforeSeq?}` sent as the `cursor` query value. Older pages load via `PageUp` at the top; `Ctrl+L` reloads the first page only when no run is active and starts a fresh history epoch so older in-flight responses are dropped. Historical entries and the current live stream are merged using stable entry IDs, history keys that include the part scope/seq/role/sanitized text/time/within-page ordinal (same `seq` blocks and cross-part `seq` reuse are preserved), and role+text matching for the first page.
+- DS-Bot's "session" is the long-lived conversation history owned by a bot. The TUI shows that history and does not create, restore, or emulate a DSH native session.
+- Limits: one active run at a time; sending, history reload (`Ctrl+L`), and `Tab`/`Shift+Tab` bot switching are restricted while a run is active (`Ctrl+X` cancels). No attachments/image upload (history attachment counts are shown only), no multiline input, no history search/edit/delete, no mouse, no rich text/Markdown rendering. `secret`, `browser_hold`, `view`, privacy/local approvals, and any `canRespondViaApi == false` action must be handled in the desktop, mobile, or web interface and are never answered or faked through the API; question answers are single-select and custom answers are subject to server validation (400 `api/invalid` is shown). Other bots only show active/idle derived from `GET /v1/bots` (`busy` / `activeTaskCount`); the TUI does not poll `GET /v1/bots/{id}`. See [SPEC §4.10](SPEC.md) for the complete contract and [GUIDE](GUIDE.md#terminal-ui---tui) for controls.
 
 ## DSH Settings Plugin (`dsh-glance-plugin/`)
 

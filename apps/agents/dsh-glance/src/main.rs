@@ -14,6 +14,7 @@ pub mod retry;
 pub mod session_tracker;
 pub mod style;
 pub mod tray;
+pub mod tui;
 pub mod widget;
 
 use dsh_client::{BridgeCommand, BridgeEvent, BridgeStatus, SessionEvent, WorkStreamMsg};
@@ -170,7 +171,22 @@ fn normalize_locpath(value: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
         .flatten()
 }
 
+/// `--tui` 只认程序名之后的首个参数；其它位置出现 `--tui` 保持既有 CLI 语义。
+fn is_tui_invocation(arguments: &[OsString]) -> bool {
+    arguments.first().and_then(|argument| argument.to_str()) == Some("--tui")
+}
+
 fn main() -> glib::ExitCode {
+    let raw_arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if is_tui_invocation(&raw_arguments) {
+        let config_path = config::config_path().ok();
+        let env_lookup = |key: &str| std::env::var(key).ok();
+        let locale_path = config_path
+            .as_deref()
+            .unwrap_or_else(|| std::path::Path::new(""));
+        i18n::set_active(i18n::resolve_process_locale(&env_lookup, locale_path));
+        return glib::ExitCode::from(tui::run(raw_arguments, config_path, &env_lookup));
+    }
     // 先于 GTK/WebKit 启动：把 GUIX_LOCPATH 里的符号链接换成真实目录，否则 bwrap 拒绝挂载。
     sanitize_guix_locpath();
     // 必须最先调用：协议跟踪靠环境变量传给 GDK、libwayland 和 Mesa。
@@ -1007,7 +1023,9 @@ pub(crate) mod test_ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_command_line, status_report, Command, LAST_BRIDGE_STATUS};
+    use super::{
+        is_tui_invocation, parse_command_line, status_report, Command, LAST_BRIDGE_STATUS,
+    };
     use crate::dsh_client::{BridgeStatus, ConnectError};
     use crate::i18n::{self, Locale, LocalizedMessage};
     use crate::main_window::BridgeSnapshot;
@@ -1280,5 +1298,14 @@ mod tests {
         config.pet.ds_bot_enabled = false;
         let routing = crate::prompt_routing_from_config(&config, &mut |_| None);
         assert_eq!(routing.ds_bot, crate::dsh_client::DsBotRouting::Off);
+    }
+    #[test]
+    fn tui_invocation_only_recognizes_the_first_argument() {
+        let args = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(is_tui_invocation(&args(&["--tui"])));
+        assert!(is_tui_invocation(&args(&["--tui", "--open-main"])));
+        assert!(!is_tui_invocation(&args(&[])));
+        assert!(!is_tui_invocation(&args(&["--open-main", "--tui"])));
+        assert!(!is_tui_invocation(&args(&["--open-session", "--tui"])));
     }
 }

@@ -336,15 +336,39 @@ impl Config {
 
     pub fn load_from_path_with_env<F>(
         path: impl AsRef<Path>,
-        mut env_value: F,
+        env_value: F,
     ) -> Result<Self, ConfigError>
     where
         F: FnMut(&str) -> Option<String>,
     {
-        let path = path.as_ref();
+        Self::load_from_path_with_env_impl(path.as_ref(), env_value, true)
+    }
+
+    /// 只读加载：文件缺失时返回 `ConfigError::Io(NotFound)`，绝不创建目录或写入默认配置。
+    pub fn load_existing_from_path_with_env<F>(
+        path: impl AsRef<Path>,
+        env_value: F,
+    ) -> Result<Self, ConfigError>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
+        Self::load_from_path_with_env_impl(path.as_ref(), env_value, false)
+    }
+
+    fn load_from_path_with_env_impl<F>(
+        path: &Path,
+        mut env_value: F,
+        create_missing: bool,
+    ) -> Result<Self, ConfigError>
+    where
+        F: FnMut(&str) -> Option<String>,
+    {
         let contents = match fs::read_to_string(path) {
             Ok(contents) => contents,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !create_missing {
+                    return Err(error.into());
+                }
                 if let Some(parent) = path.parent() {
                     if !parent.as_os_str().is_empty() {
                         fs::create_dir_all(parent)?;
@@ -884,6 +908,46 @@ mod tests {
         assert!(written.contains("[ui]\nlanguage = \"zh-CN\""));
         // 文件里的 URL 与运行时形态一致，设置页原样读出再写回也不会产生第二种保存形态。
         assert!(written.contains("url = \"http://127.0.0.1:3080/\""));
+        fs::remove_dir_all(path.parent().expect("temporary config parent"))
+            .expect("remove temporary config");
+    }
+
+    #[test]
+    fn read_only_load_returns_not_found_without_creating_directory_or_file() {
+        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "dsh-glance-config-readonly-{}-{id}",
+            std::process::id()
+        ));
+        let path = root.join("nested").join("config.toml");
+        let error = Config::load_existing_from_path_with_env(&path, |_| None)
+            .expect_err("missing file must not fall back to defaults");
+        assert!(matches!(
+            error,
+            ConfigError::Io(ref error) if error.kind() == std::io::ErrorKind::NotFound
+        ));
+        assert!(
+            !root.exists(),
+            "read-only load must not create directories or files"
+        );
+    }
+
+    #[test]
+    fn read_only_load_applies_env_and_validation_to_existing_file() {
+        let path = temp_file();
+        fs::create_dir_all(path.parent().expect("temporary config parent"))
+            .expect("create temporary config directory");
+        fs::write(&path, "[pet]\nds_bot_enabled = false\n").expect("write fixture config");
+        let config = Config::load_existing_from_path_with_env(&path, |key| match key {
+            "DSH_HOME" => Some("/tmp/readonly-dsh".to_owned()),
+            _ => None,
+        })
+        .expect("load existing config");
+        assert_eq!(config.dsh.home, PathBuf::from("/tmp/readonly-dsh"));
+        assert_eq!(
+            fs::read_to_string(&path).expect("read config"),
+            "[pet]\nds_bot_enabled = false\n"
+        );
         fs::remove_dir_all(path.parent().expect("temporary config parent"))
             .expect("remove temporary config");
     }

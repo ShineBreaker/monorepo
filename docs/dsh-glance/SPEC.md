@@ -6,11 +6,11 @@
 
 - **项目与可执行文件名称**：`dsh-glance`
 - **工作目录**：当前目录（`.`），假设执行前已 `cd` 至项目根目录。
-- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。
+- **核心定位**：连接本机已安装并运行的 DeepSeek Harness（DSH）`dsh web` 服务的**极轻量原生桌面伴侣与 WebView 壳**。DSH Desktop 的 Host 只接受其壳进程经父子 IPC 下发的私有凭据，第三方进程没有原生接入方式，不在支持范围内。同一二进制另提供显式前台终端形态 `dsh-glance --tui`（§4.10），通过 DS-Bot 本地 API 对话，不初始化 GTK/WebKit。
 - **核心设计准则**：
   1. **原生悬浮窗零 WebView（极致轻量）**：常驻桌面的悬浮挂件（桌宠形态）完全用原生 GTK4 + `gtk4-layer-shell` 实现，**绝不加载 WebKit**。仅运行悬浮窗时目标常驻内存 ~20–40MB（徽章回退形态；原生桌宠循环播放动画时按 M9 验收的实测口径）。
   2. **主窗口按需加载 + 空闲销毁**：完整 DSH WebUI（含插件生态）由主窗口内的 `webkit6::WebView` 承载，绝不重绘 DSH 界面。WebView 仅在主窗口首次打开时延迟创建；主窗口关闭后**不立即销毁**，而是隐藏并启动空闲计时器（默认 **10 分钟 / 600 秒**，可通过配置开关控制），超时后彻底销毁 WebView 释放 ~423MB WebKit 进程内存。
-  3. **单进程单实例**：整个 `dsh-glance` 以单实例守护进程运行，命令行再次调用仅通过 GTK4 Application IPC 路由指令到已有实例，绝不起第二套 WebKit。
+  3. **单进程单实例（桌面守护进程）**：常驻桌面守护进程与既有 CLI 指令（无参数、`--open-main`、`--open-session`、`--toggle-prompt`、`--status`、`--eval`、`--quit`）仍以单实例运行，命令行再次调用仅通过 GTK4 Application IPC 路由指令到已有实例，绝不起第二套 WebKit。`dsh-glance --tui` 是同一二进制的显式前台终端形态，在创建 `gtk4::Application` 之前分流，不注册 GApplication、不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不经过 IPC，因此可与常驻 GUI 实例并存（§3.2、§4.10）。
   4. **全栈 Guix 管理 + `just` 封装**：开发环境、全部原生 C/Wayland 依赖、Rust 工具链、构建与最终打包均由 Guix 管理（`manifest.scm` + 仓库根 `modules/monorepo/packages/dsh-glance.scm`），常用开发与校验命令统一封装在 `justfile` 中。
   5. **原子化提交**：每完成一个功能里程碑并通过校验，立即执行一次规范的 `git commit`。
 
@@ -26,6 +26,7 @@
 | 原生 C/Wayland 依赖 | `gtk+`, `webkitgtk`, `gtk4-layer-shell` (1.3.0), `wayland`, `wayland-protocols` (1.49), `pkg-config`, `xz`, `libtiff` | 全部由 Guix 提供 |
 | 辅助开发工具 | `rust`, `rust:cargo`, `just`, `git`, `gcc-toolchain` | 全部纳入 `manifest.scm` |
 | WebKit 内存基线 | 主窗口开启时 ~423MB（主进程 ~152MB + WebProcess ~171MB + NetworkProcess ~98MB） | 引擎固有开销，不承诺更低；靠按需创建 + 空闲销毁控制日常占用。M5 真机实测高于基线：WebProcess 565–579 MiB、NetworkProcess 104 MiB；空闲销毁后两者都退出 |
+| 终端形态（TUI） | `ratatui = "0.30.2"`（启用 `unstable-rendered-line-info` 以使用 `Paragraph::line_count`）、`crossterm = "0.29"`、`tui-input = "0.15.6"`；`reqwest` 增加 `stream` feature | 纯 Rust 终端绘制与单行输入，不新增 C 系统库、不引入 Node/JavaScript 依赖；`Cargo.lock` 由 Cargo 更新供 Guix `cargo-inputs-from-lockfile` 解析（§4.10） |
 
 ### 强制防踩坑规则
 
@@ -83,12 +84,12 @@
 │       └── client.js           # 浏览器入口：settings.section 设置页（DSH 风格 + 高级折叠）
 ├── build.rs                    # 条件探测 GTK4 版本；< 4.24 时调用 wayland-scanner
 └── src/
-    ├── main.rs                 # 入口、单实例 Application、CLI 参数路由
+    ├── main.rs                 # 入口、单实例 Application、CLI 参数路由、`--tui` 提前分流
     ├── i18n/                   # 多语言核心：编译期内嵌字典与本地化消息（见 §4.9）
     │   ├── mod.rs              # 字典注册表、t/t_args/t_in/t_args_in、active/set_active
     │   ├── locale.rs           # Locale 枚举、tag 归一化与 resolve_locale/resolve_process_locale
     │   ├── message.rs          # LocalizedMessage、Argument、Localizable 与 {name} 插值
-    │   └── locales/            # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json
+    │   └── locales/            # 双语分组字典：{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b,tui}.json
     ├── config.rs               # TOML 配置读写、默认值、环境变量覆盖、坐标回写
     ├── auth.rs                 # 登录引导 URL 与浏览器会话 cookie 的读写、凭据脱敏
     ├── retry.rs                # 5 次线性退避重连状态机（5s/10s/15s/20s/25s）
@@ -111,15 +112,27 @@
     │   ├── assets.rs           # dsh-pet 素材定位、JSONC 解析、idle 动画清单
     │   ├── player.rs           # GStreamer VP9-alpha 解码管线、alpha 修正、EOS 循环
     │   └── wayland_input.rs    # wl_surface.set_input_region：把输入区限制到角色包围盒
-    └── main_window/
-        ├── mod.rs              # 延迟加载 WebKit6 主窗口、状态页与 Web 页的切换、空闲销毁计时器
-        ├── webview.rs          # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
-        └── error_page.rs       # 重试中 / 5 次失败后的友好错误页与手动重试按钮
+    ├── main_window/
+    │   ├── mod.rs              # 延迟加载 WebKit6 主窗口、状态页与 Web 页的切换、空闲销毁计时器
+    │   ├── webview.rs          # 主题化的双层透明、CSS 注入、Cookie 鉴权、会话直达
+    │   └── error_page.rs       # 重试中 / 5 次失败后的友好错误页与手动重试按钮
+    ├── ds_bot.rs               # DS-Bot 本地 API 客户端：端点/token 发现、bot/历史/SSE run/respond/cancel（§4.10）
+    └── tui/                    # 终端形态 `--tui`（§4.10，不依赖 GTK/WebKit）
+        ├── mod.rs              # 入口校验、事件循环、桥/终端/OSC 装配与退出清理
+        ├── app.rs              # 纯状态机：连接/bot/会话时间线/run/modal/按键/OSC 信号
+        ├── bridge.rs           # 后台 Tokio 线程：DS-Bot HTTP/SSE/续流/cancel/respond
+        ├── config.rs           # 只读配置解析、端点/token 发现、config_missing 回退
+        ├── error.rs            # UiError 分类、本地化渲染与 SecretRedactor
+        ├── input.rs            # 单行输入编辑与 CJK 宽度（tui-input）
+        ├── render.rs           # ratatui 绘制：状态栏/bot 列表/会话/输入/弹层/帮助
+        ├── osc7501.rs          # Ghostty OSC 7501 纯编码、状态推导、latch/去重、门控
+        ├── status.rs           # OSC 7501 门控与 stdout 写入（帧后 flush）
+        └── terminal.rs         # 终端进入/统一恢复（含 Show 光标）/panic hook/信号
 ```
 
 ### 3.2 单实例与 CLI 路由
 
-- 使用 `gtk4::Application`（`application_id = "org.dsh.Glance"`，`ApplicationFlags::HANDLES_COMMAND_LINE`）。
+- 使用 `gtk4::Application`（`application_id = "org.dsh.Glance"`，`ApplicationFlags::HANDLES_COMMAND_LINE`）。上述单实例与 Application IPC 仅适用于常驻桌面守护进程与既有 CLI 指令；`dsh-glance --tui` 走独立的前台终端分支，详见 §4.10。
 - 支持的命令行参数：
   - `dsh-glance`（无参数）：启动常驻进程，显示原生悬浮挂件；若配置 `main_window.open_on_startup = true` 则同时打开主窗口（默认 `false`，保持启动极轻）。
   - `dsh-glance --open-main`：打开（或前置聚焦）主窗口。
@@ -128,6 +141,7 @@
   - `dsh-glance --status`：打印连接桥、主窗口与桌面伴侣此刻的状态（主窗口：`visible / page / webview / loaded / drawn / connected / frames / idle`；`drawn` 表示页面露面后确实又画过两帧，`frames` 是帧时钟自己的计数，窗口关着也可能走；桌面伴侣：`companion: pet; pet: ...`、`companion: badge; widget: ...` 或 `companion: not created`），用来排查「窗口怎么没出来」；输出保持英文机器诊断格式，字段名、模板与 `not created` 等 token 不随界面语言本地化（仅 `NeedsSetup`/`Failed` 的失败原因按界面语言渲染并已脱敏，见 §4.9）；不含任何凭据。
   - `dsh-glance --eval <SCRIPT>`：在已加载的页面里执行一段脚本并回显 JSON 结果。它等于在本机已登录的 DSH 会话里执行任意脚本，只在调试模式点名 `eval` 时可用（见下）。
   - `dsh-glance --quit`：优雅退出常驻进程。
+  - `dsh-glance --tui`：启动前台终端形态（§4.10）。仅当程序名后的首个原始参数为 `--tui` 时，在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与创建 `gtk4::Application` 之前进入 `tui::run`；不初始化 GTK/WebKit、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`、不注册 GApplication、不走 IPC，可与常驻 GUI 实例并存。`--tui` 只接受恰好一个参数（不能带额外参数，包括 `--tui --open-main` 或重复 `--tui`），否则在进入 raw mode 前输出本地化用法错误并以退出码 `2` 结束；首个参数不是 `--tui` 的调用完全走既有路径（包括 `--open-session --tui`，其中 `--tui` 仍按既有语义作为 session id）。需要 stdin 与 stdout 均为交互 TTY（否则输出本地化错误并以退出码 `1` 结束）。退出码：`0` 正常退出（普通状态且无弹层/帮助/活跃 run 时 `Ctrl+Q`）、`1` 启动配置/端点/token 错误（全屏错误态下 `Ctrl+Q`）或非 TTY/终端初始化/渲染致命错误、`2` 参数用法错误、`130` Ctrl-C/SIGINT、`143` SIGTERM；panic 由 Rust 默认退出码退出并尽力恢复终端。正常退出、错误、Ctrl-C/SIGINT、SIGTERM、panic 都恢复 raw mode/alternate screen 并发送 Show 光标；退出不发送 OSC `state=clear`。详见 §4.10。
 - 调试开关 `DSH_GLANCE_DEBUG`（逗号分隔的开关名，只放开日志与观测手段，不改变程序行为）：`1`/`true` 等于 `log,console,heartbeat`；`log` 让 `RUST_LOG` 未设时的日志级别为 debug，`console` 把页面的 console 消息写到 stdout，`heartbeat` 在主窗口可见时每两秒报告一次状态，`wayland` 与 `gdk` 分别打开 `WAYLAND_DEBUG=client` 与 `GDK_DEBUG=events,frames` 跟踪，`eval` 放开 `--eval`。
 
 ## 4. 关键子系统详细设计
@@ -351,12 +365,12 @@
 
 ### 4.9 多语言支持（i18n）
 
-界面（Rust 原生窗口、状态页/错误页、欢迎向导、桌宠、托盘/悬浮窗、CLI 交互提示与 DSH 插件/设置页）支持简体中文 `zh-CN`（默认，逐字保留既有中文文案）与英文 `en`；语言资源与注册表可按同一格式扩展。`--status` 与 `describe()` 的机器诊断不本地化（第 5 条）。
+界面（Rust 原生窗口、状态页/错误页、欢迎向导、桌宠、托盘/悬浮窗、CLI 交互提示、终端形态 `--tui` 与 DSH 插件/设置页）支持简体中文 `zh-CN`（默认，逐字保留既有中文文案）与英文 `en`；语言资源与注册表可按同一格式扩展。`--status` 与 `describe()` 的机器诊断不本地化（第 5 条）。
 
 1. **语言资源与机制**：
-   - **Rust**：`src/i18n/{mod.rs,locale.rs,message.rs}` 与 `src/i18n/locales/{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b}.json`（每语言 5 个分组、共 10 个 JSON）。`mod.rs` 用 `include_str!` 编译期内嵌全部 JSON，首次解析后存于 `OnceLock`；运行期不读外部语言文件，不新增 crate。打包定义的 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))` 自动包含已跟踪的 locales JSON，无需新增安装步骤。
+   - **Rust**：`src/i18n/{mod.rs,locale.rs,message.rs}` 与 `src/i18n/locales/{zh-CN,en}/{core,main_window,widget_tray,pet_a,pet_b,tui}.json`（每语言 6 个分组、共 12 个 JSON）。`mod.rs` 用 `include_str!` 编译期内嵌全部 JSON，首次解析后存于 `OnceLock`；运行期不读外部语言文件，不新增 crate（仅指 i18n 机制本身；TUI 终端绘制/输入 crate 见 §2、§4.10）。打包定义的 `(local-file %source-dir #:recursive? #t #:select? (git-predicate %source-dir))` 自动包含已跟踪的 locales JSON，无需新增安装步骤。
    - **插件**：`dsh-glance-plugin/lib/i18n.js`（ESM，只用 Node 内置 `node:fs`）读取 `lib/i18n/{zh-CN,en}.json`，宿主错误、校验与设置页共用这份单源字典；`client.js` 保持经典脚本，不 import、不构建、不新增第三方依赖，经 `GET /api/dsh-glance/i18n` 取得当前语言的完整 `messages`。`package.json` 的 `files` 白名单含 `lib`，已递归覆盖 `lib/i18n.js` 与 `lib/i18n/{zh-CN,en}.json`；打包定义的 `install-dsh-glance-plugin` 阶段须复制这些文件（或递归复制整个 `lib/`，§6.2）。
-   - **字典格式**：每语言/每分组一个扁平 JSON 对象，键与值均为非空字符串；键名 `^[a-z0-9_]+(\.[a-z0-9_]+)+$`，值中的占位符统一 `{name}`（`name` 仅 `[a-z0-9_]+`）；同一 key 的双语占位符集合一致；缺参保留 `{name}` 原样；缺 key 回退顺序 `请求语言 -> zh-CN -> key 本身`。Rust 分组 key 前缀：`core.json` 仅 `core.*`/`common.*`，其余为 `mw.*`（`main_window`）、`wt.*`（`widget_tray`）、`pa.*`（`pet_a`）、`pb.*`（`pet_b`）；插件 key 前缀为 `ui.*`、`advanced.*`、`schema.*`、`validation.*`、`toml.*`、`host.*`。
+   - **字典格式**：每语言/每分组一个扁平 JSON 对象，键与值均为非空字符串；键名 `^[a-z0-9_]+(\.[a-z0-9_]+)+$`，值中的占位符统一 `{name}`（`name` 仅 `[a-z0-9_]+`）；同一 key 的双语占位符集合一致；缺参保留 `{name}` 原样；缺 key 回退顺序 `请求语言 -> zh-CN -> key 本身`。Rust 分组 key 前缀：`core.json` 仅 `core.*`/`common.*`，其余为 `mw.*`（`main_window`）、`wt.*`（`widget_tray`）、`pa.*`（`pet_a`）、`pb.*`（`pet_b`）、`tui.*`（`tui`，仅 `src/tui/**` 使用）；插件 key 前缀为 `ui.*`、`advanced.*`、`schema.*`、`validation.*`、`toml.*`、`host.*`。
 
 2. **Rust API 约定（`src/i18n/`，core 冻结）**：
    - `Locale { ZhCn, En }`：`Locale::SUPPORTED`、`Locale::DEFAULT = Locale::ZhCn`、`id() -> &'static str`（`"zh-CN"` / `"en"`）、`parse_tag(&str) -> Option<Locale>`（去空白、截 `.`/`@` 后缀、`_` 转 `-`、小写，首段 `zh`/`en` 匹配；`C`/`POSIX`/未知返回 `None`）。
@@ -364,7 +378,7 @@
    - `active() -> Locale`、`set_active(locale)`（仅 `main()` 在创建 `gtk4::Application` 前调用）、`t(key) -> String`、`t_args(key, args: &[(&str, &str)]) -> String`、`t_in(locale, key) -> String`、`t_args_in(locale, key, args) -> String`、`has_key(locale, key) -> bool`。
    - `LocalizedMessage { pub key: &'static str, pub args: Vec<(&'static str, Argument)> }` 与 `Argument::{Text(String), Message(Box<LocalizedMessage>)}`；`LocalizedMessage::new(key)`、`.text(name, value)`、`.message(name, nested)`、`.render(locale) -> String`；`trait Localizable { fn localize(&self) -> LocalizedMessage }`。
    - **key 必须是字面量**（供静态扫描提取），**禁止动态 key**（不得 `t(variable)`；`PluginId` 等改为函数内 `match` 字面量构造 `LocalizedMessage` 再由调用方渲染）。
-   - **启动顺序**：`main()` 在创建 `gtk4::Application` 前调用 `i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path))`，使 `connect_command_line` 在 `activate` 前解析参数失败时也按正确语言渲染；`parse_command_line` 返回 `Result<Vec<Command>, LocalizedMessage>`，调用方按 `i18n::active()` 渲染。
+   - **启动顺序**：`main()` 在创建 `gtk4::Application` 前调用 `i18n::set_active(i18n::resolve_process_locale(&env_lookup, &config_path))`，使 `connect_command_line` 在 `activate` 前解析参数失败时也按正确语言渲染；`--tui` 分支同样在进入 `tui::run` 前以 `config_path` 解析并设置当前语言（`src/main.rs`），其 `src/tui/**` 用户可见字符串全部使用 `tui.` 分组的字面量 key；`parse_command_line` 返回 `Result<Vec<Command>, LocalizedMessage>`，调用方按 `i18n::active()` 渲染。
    - **展示与迁移**：UI/CLI 展示点使用 `t`/`t_args` 或 `.localize().render(active())`，不得读取领域错误的 `Display` 或 `format!("{error}")` 展示。`AuthError`、`ConnectError`（展示变体，`ProtocolDetail` 嵌套）与 `PageError`（`src/main_window/webview.rs` 定义 `pub enum PageError { Localized(LocalizedMessage), Glib(glib::Error) }`，实现 `Localizable` 并提供 `render(locale)`）实现 `Localizable`；`BridgeSnapshot::NeedsSetup/Failed` 携带 `LocalizedMessage` 并手写 `Debug`（输出 `NeedsSetup("<rendered>")`/`Failed("<rendered>")`，保持 `--status` 原有形状），`BridgeEvent::PromptFailed { error: LocalizedMessage }`。桌宠用户可见下载/素材/JSONC 链（`strip_jsonc`、`assets::parse_idle`、`assets::load_assets`、`download_blocking`/`download_async`）返回 `LocalizedMessage`；`pet/config.rs` 的 `parse_jsonc_text` 与配置合并/读取链保持 `Result<_, String>` 日志诊断边界（`parse_jsonc_text` 内将 `strip_jsonc` 错误按当前语言渲染）。
    - **不本地化**：`ConfigError`、`RetryFailure::Display`、`ConnectError::Diagnostic`、`blur::describe`、`pet/config.rs` 配置合并/读取日志、日志与 panic/expect 文案、`[object Object]` 兼容回退、`describe()`/`--status` 诊断模板（第 5 条）保持原有英文/技术诊断，不入字典。
 
@@ -389,14 +403,102 @@
    - 交互式 CLI 文本（参数解析错误、`--eval` 拒绝/失败、快捷输入错误、悬浮窗提示）本地化；`--status` 的诊断不翻译。
 
 6. **防硬编码检查与测试入口**：
-   - 防硬编码：`scripts/check-i18n.mjs`（Node 内置，无第三方依赖，支持 `--self-test` 夹具自检）与精确项放行清单 `scripts/i18n-allowlist.json`（条目 `{ file, item | literal, rule?, reason }`；禁止整文件放行与空 reason）。检查内容：Rust 10 个与插件 2 个字典的扁平/非空/无重复 key、双语 key 集合与占位符一致、key 命名规范；`schemaEntries()` 的 `labelKey`/`noteKey`/`placeholderKey`/`optionKeys` 合规且存在于插件双语字典；Rust 与插件字面量 key 引用存在（Rust 禁止动态 key；插件动态 key 仅允许 schema 元数据引用）；Rust 生产代码与插件 `lib/**/*.js` 的硬编码中文及 UI 文案英文句形扫描（跳过注释、含 `test` 的 cfg、日志/panic/expect、CSS/URL/非文案属性与框架标识；纯符号字面量放行；`gio::Menu::append`/`Menu::append` 仅检查 label 参数，GAction id 豁免）。`just code-arch` 在 `scripts/check-module-boundaries.mjs`、`scripts/check-private-write-contract.mjs` 之后调用 `node scripts/check-i18n.mjs`，`just code-verify` 经 `just code-arch` 覆盖。
+   - 防硬编码：`scripts/check-i18n.mjs`（Node 内置，无第三方依赖，支持 `--self-test` 夹具自检）与精确项放行清单 `scripts/i18n-allowlist.json`（条目 `{ file, item | literal, rule?, reason }`；禁止整文件放行与空 reason）。检查内容：Rust 12 个与插件 2 个字典的扁平/非空/无重复 key、双语 key 集合与占位符一致、key 命名规范；`RUST_GROUPS`/`RUST_GROUP_PREFIX` 登记 `tui` 分组（`tui.` 前缀），`rustOwnership` 将 `src/tui/**` 归属 `tui.`；`schemaEntries()` 的 `labelKey`/`noteKey`/`placeholderKey`/`optionKeys` 合规且存在于插件双语字典；Rust 与插件字面量 key 引用存在（Rust 禁止动态 key；插件动态 key 仅允许 schema 元数据引用）；Rust 生产代码与插件 `lib/**/*.js` 的硬编码中文及 UI 文案英文句形扫描（跳过注释、含 `test` 的 cfg、日志/panic/expect、CSS/URL/非文案属性与框架标识；纯符号字面量放行；`gio::Menu::append`/`Menu::append` 仅检查 label 参数，GAction id 豁免）。`just code-arch` 在 `scripts/check-module-boundaries.mjs`、`scripts/check-private-write-contract.mjs` 之后调用 `node scripts/check-i18n.mjs`，`just code-verify` 经 `just code-arch` 覆盖。
    - 测试入口：Rust 测试（`just code-test` / `just code-verify`）覆盖 locale 解析矩阵、CLI locale 初始化与 `parse_command_line` 双语、字典对齐/API、领域错误与 `BridgeSnapshot`/`status_report`、迁移侧调用点；插件测试 `node --test dsh-glance-plugin/test`（含 `test/i18n.test.mjs` 的 locale 矩阵、`handler.test.mjs` 的 `/i18n`/405/locale 矩阵、`schema.test.mjs` 与 `config-contract.test.mjs` 的 `ui.language`/元数据、`client.test.mjs`/`ui.test.mjs`/`attribution.test.mjs` 的字典加载与双语断言、`dsbot.test.mjs` 的 DS Bot 主题接管）；`node scripts/check-i18n.mjs --self-test` 运行检查脚本自检夹具。
 
-7. **范围外**：不增加 `zh-CN`/`en` 以外的翻译；不翻译 DSH 上游 WebUI、dsh-pet 素材台词/`workStatusTexts`、外部命令 stdout、WebKit/reqwest/serde/TOML 解析底层错误（第 2、3 条明确不本地化的诊断除外）；不改造 Rust GTK 运行时语言热重建（原生界面重启生效）；设置页保存后的字典刷新即时生效，但不承诺 DSH 设置壳导航标签缓存期间瞬时更新；不改只读原型、不引入插件构建步骤或第三方依赖。
+7. **范围外**：不增加 `zh-CN`/`en` 以外的翻译（含 TUI）；不翻译 DSH 上游 WebUI、dsh-pet 素材台词/`workStatusTexts`、外部命令 stdout、WebKit/reqwest/serde/TOML 解析底层错误（第 2、3 条明确不本地化的诊断除外）；不改造 Rust GTK 运行时语言热重建（原生界面与 `--tui` 重启生效）；设置页保存后的字典刷新即时生效，但不承诺 DSH 设置壳导航标签缓存期间瞬时更新；不改只读原型、不引入插件构建步骤或第三方依赖。
+
+### 4.10 终端形态（TUI，`dsh-glance --tui`）
+
+**定位与入口**
+
+- 终端形态是同一 `dsh-glance` 二进制的显式前台交互模式，使用 Rust + `ratatui 0.30.2` + `crossterm 0.29` + `tui-input 0.15.6` 绘制，不引入 Node 运行时或依赖，不新增 C 系统库。它与常驻桌面守护进程互不替代：不初始化 GTK/WebKit、不创建 `gtk4::Application`、不注册 `org.dsh.Glance`、不经过 GApplication IPC、不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，可与常驻 GUI 实例并存；也不初始化全局 logger（避免后台日志写入 stderr 污染 alternate screen）。
+- `main()` 在读取原始参数后，仅当首个参数为 `--tui` 时在 `sanitize_guix_locpath`、`debug::init_from_env`、`logging::init` 与 `gtk4::Application::builder()` 之前设置当前语言并调用 `tui::run` 返回退出码；非 `--tui` 开头的调用完全保持既有 GUI/CLI 路径（`parse_command_line` 不变，`--tui` 不在其枚举中；`--open-session --tui` 仍把 `--tui` 当作 session id）。
+- `tui::run` 只接受恰好一个 `--tui` 参数：带任何额外参数（`--tui --open-main`、重复 `--tui` 等）输出本地化用法错误到 stderr 并返回 `2`，不进入 raw mode。随后要求 stdin 与 stdout 均为交互 TTY；否则输出本地化错误并返回 `1`，不进入 raw mode、不写 OSC。
+- 退出码：`0` 正常退出（`Ctrl+Q` 在普通状态且无弹层/帮助/活跃 run 时）；`1` 启动配置/端点/token 解析失败（全屏错误态下 `Ctrl+Q`）、非 TTY、终端初始化失败、渲染/终端 I/O 致命错误；`2` 参数用法错误；`130` `Ctrl+C` 或 SIGINT；`143` SIGTERM；panic 由 Rust 默认退出码退出（尽量恢复终端）。退出不发送 OSC `state=clear`，不写配置文件。
+- 终端生命周期（`tui/terminal.rs`）：进入前安装 SIGINT/SIGTERM 原子标志处理（SIGINT→130、SIGTERM→143）；进入时调用 `ratatui::try_init()`、开启 bracketed paste 并包装其内置 panic hook。统一恢复原语依次尝试 `disable_raw_mode`、`DisableBracketedPaste`、`LeaveAlternateScreen`、`Show` 光标与 flush（单项失败不跳过后续步骤），由 `RestoreOnce` 保证只执行一次；初始化失败路径同样先调用一次恢复再返回错误；Drop、显式退出、`catch_unwind` unwind、主线程 panic hook 都经由同一恢复原语。panic hook 仅在主线程 panic 时先执行包含 Show 的幂等恢复，再调用被包装的原 hook；后台 `tui-bridge` 线程/Tokio task panic 由 `catch_unwind` 转成桥事件，不触发恢复、不消耗 `RestoreOnce`、不向 stderr 输出，避免破坏仍在运行的主线程画面与 raw 状态。raw mode 下的 `Ctrl+C` 是按键事件，由事件循环按 `130` 退出（不取消服务端 run）。退出清理先恢复终端，再发送 bridge `Shutdown`（不阻塞等待网络任务）。
+- 配置/端点/token 解析失败（`UiError::Config` 或 `UiError::Binding`）进入全屏错误态：左对齐（宽度足够时留左右边距）显示本地化标题、原因与解决指引，底部提示 `Ctrl+Q` 退出（1）/`Ctrl+C` 强制退出（130），不创建 bridge、不发送 OSC 序列；修复配置后重新打开 TUI。全屏错误态只响应 `Ctrl+C`（130）与 `Ctrl+Q`（1）。
+
+**复用与配置（只读）**
+
+- 复用 `src/ds_bot.rs`：端点发现顺序为显式 `pet.ds_bot_endpoint` → `DS_BOT_API_ENDPOINT` → 候选 DSH home 的 `bot/api-endpoint.json`（候选顺序 `dsh.home`、非空 `DSH_HOME`、`$HOME/.local/share/dsh`、`$HOME/.dsh`、`$HOME/.ds-bot`，去重）；token 取显式 `pet.ds_bot_token` → 对应 token 环境变量（`src/ds_bot.rs::TOKEN_ENV`）。端点必须是本机 http（`127.0.0.1`、`localhost`、`[::1]`），规范化去掉首尾空白与尾部 `/`。复用 `resolve_binding` / `candidate_homes` / `DsBotBindingError` 并映射为 `EndpointMissing` / `EndpointInvalid` / `TokenMissing`。
+- 复用 `src/config.rs` 的 `Config::load_existing_from_path_with_env`（单次只读读取，不创建目录/不写默认配置；文件缺失返回 `ConfigError::Io(NotFound)` 后进入 fallback）与注入的 env 闭包，不读进程环境做配置解析；`pet.ds_bot_enabled` **不是** TUI 的硬门控（仅桌宠 GUI 绑定开关），只要端点与 token 最终可解析即可运行；`pet.ds_bot_id`（去空白）仅作首选 bot；不新增任何配置字段，不修改既有 GUI 行为（既有写入式加载行为保持不变）。
+- 配置只读与缺失回退：配置路径为 `None`、空路径或非绝对路径 → `Config(NoDir)`；配置文件不存在 → 不创建目录/不写默认配置，按注入 env 推导 `dsh.home`（非空 `DSH_HOME` → `HOME` 为绝对路径时 `$HOME/.dsh` → 字面 `~/.dsh`）并继续用 `DS_BOT_API_ENDPOINT`/token 环境变量与候选 home 解析端点/token；成功时带 `config_missing=true` 运行，在会话区 overlay 与帮助层显示非阻塞本地化提示，`preferred_bot_id` 为空；解析失败仍按 `Binding` 报错。文件不可读（非 NotFound）→ `Config(Unreadable)`；无配置目录 → `Config(NoDir)`；语法/字段/URL/范围等非法 → `Config(Invalid)`，丢弃原始 `ConfigError` 文本与 TOML 源行；`ConfigError::OutOfRange { field: "pet.ds_bot_endpoint" }` 静态映射为 `Binding(EndpointInvalid)`，不展示原值或 message。任何情况下都绝不输出 token 原文或原始配置源行，也绝不静默回退到原生 DSH 会话。
+- 复用 `src/i18n`：语言优先级仍为 `DSH_GLANCE_LANG` > `ui.language` > 系统探测 > `zh-CN`；`ui.language` 与整份配置在启动时读取，TUI 不做配置热重载（`ui.language` 重启生效）。`src/tui/**` 用户可见文案全部来自 `tui.json` 的 `tui.` 分组（zh-CN/en），无硬编码用户可见字符串；`tui` 分组与 `src/tui/**` 归属由 `scripts/check-i18n.mjs` 校验。
+- `NO_COLOR` 非空时禁用彩色（所有语义色退化为默认色，保留加粗/反显）；`DSH_GLANCE_PROGRAM_STATUS` 控制 OSC 7501 门控（见下）。
+
+**DS-Bot 本地 API 映射与错误处理**
+
+| 能力 | DS-Bot 本地 API 请求 | scope | TUI 用法 |
+| :--- | :--- | :--- | :--- |
+| 健康检查 | `GET /v1/health` | 有效 Bearer token | 验证 API 可达与 token 有效；解析 `ok/apiVersion/pluginVersion/holdsLock/uptimeSec`，`tokenId` 等字段忽略不展示（当前 UI 仅用健康检查判断连接/鉴权可达） |
+| bot 列表 | `GET /v1/bots` | `read` | 解析 `{ bots: [{ id, name, role, isMain, private, engine, model, activeTaskCount, sessionId }] }`；显示名取去空白 `name`，空则 `id` |
+| 历史消息 | `GET /v1/bots/{id}/messages?limit=&cursor=` | `read` | 请求 `limit=200`（客户端夹在 `1..=200`；服务端每页先取最多 60 个 event 再按 `limit` 对展开后的 items 做 `slice(-cap)`，取最大 cap 避免多 text block 等展开条目被裁掉），`cursor` 是 `{part, beforeSeq?}` 的 JSON 字符串；返回 `{botId, items, cursor}` |
+| 发送与流式回复 | `POST /v1/bots/{id}/messages`，body `{"text": "...", "stream": true}`，`Accept: text/event-stream` | `message` | 成功响应必须 `content-type: text/event-stream`，否则 `Protocol`；逐 chunk 喂 `SseDecoder` |
+| 续流/订阅 run | `GET /v1/runs/{runId}/events`，可选 `Last-Event-ID` 头，`Accept: text/event-stream` | `read` | 断流后自动重试与手动 `Ctrl+R` 续流；content-type 同样校验 |
+| 查询 run | `GET /v1/runs/{runId}` | `read` | 断流后查询终态/等待人工状态并合成对应事件 |
+| 取消 run | `POST /v1/runs/{runId}/cancel` | `message` | `Ctrl+X` 取消；返回 `RunView`，流上通常随后收到 `run.stopped` |
+| 应答待处理项 | `POST /v1/runs/{runId}/respond` | `message`（`card:respond`）；审批动作另需 high-risk `approval` | 审批 body `{actionId, choice: "allow" \| "reject"}`；提问 body `{actionId, answer: {"selected":["..."]}}` 或 `{actionId, answer: {"custom": "..."}}`；非 2xx 保留 400/403/409 的 code/message 供 UI 展示 |
+
+- `src/ds_bot.rs` 的 `RespondAnswer` 同时定义 `Text(String)`（body `{"actionId": ..., "answer": "<文本>"}`）、`Selected(Vec<String>)`（`{"selected":[...]}`）、`Custom(String)`（`{"custom":"..."}`）与 `Approval(Allow|Reject)`；TUI v1 的提问选项提交用 `Selected`（单选标签数组）、自定义输入用 `Custom`、审批用 `Approval`。
+- 鉴权与安全：所有 `/v1/*` 请求带 `Authorization: Bearer <token>`，token 不进 URL/query、不进日志、不进 OSC、不进 UI 文案；路径 id/runId 做百分号编码；`DsBotEndpoint`、`TuiRuntimeConfig`、`SecretRedactor` 的 Debug 输出对 token 打码；正常 JSON 请求在 `src/ds_bot.rs` 统一设置 15 秒超时，SSE 请求不设总超时（避免截断事件流），但非 2xx 响应的错误体读取有界超时（响应头后挂起的错误体不会永久占住流任务）。TUI 后台 `reqwest::Client` 配置 `redirect(Policy::none())`、`connect_timeout(5s)`、`no_proxy()`、`user_agent`，不设全局总超时。非 2xx 响应尝试解析 `{error:{code?, message?}}` 为 `DsBotApiError::Http { status, code, message }`，忽略 `details`，不携带 `Retry-After`。
+- 连接与重试：`RefreshCatalog`（启动时自动一次，`Ctrl+R`/`F5` 可再次触发，最新请求中止旧任务）先 `fetch_health` 再 `fetch_bots`；发出 `Connecting { attempt: 0 }`，成功后 `Connected` + `CatalogLoaded`。网络错误、429 或 5xx 最多重试 3 次，间隔 1000、2000、4000 ms，每次发出 `Retrying { attempt, max: 3, delay_ms }` 并在重试前发 `Connecting { attempt }`；401/403/400/404/409、协议错误与配置错误不重试。彻底失败发 `Connection(Failed)` 与带空列表/错误的 `CatalogLoaded`。连接失败时状态栏显示简短失败标题，会话区显示本地化标题、脱敏细节与指引，输入禁用；`Ctrl+R` 重置重试。`GET /v1/bots/{id}` 不在 v1 轮询，因此其他 bot 只有 `busy/activeTaskCount` 推导的活动/空闲状态。
+- 后台桥（`tui/bridge.rs`）：独立线程 `tui-bridge` 运行 current-thread Tokio runtime 与 reqwest 客户端，以无界 `async_channel` 与主线程双向传递 `BridgeCommand`/`BridgeEvent`；主线程每轮用 `try_recv` 排空事件并 `try_send` 命令。catalog 任务、单一活跃流任务、respond/cancel 独立后台任务；新的 `SendMessage`/`ResumeRun` 先 abort 旧流任务；`AbortStream` abort 流任务；`CancelRun` 在取消结果为终态/404 时 abort 流任务；`Shutdown` abort 全部任务并结束线程。`Connection` 事件携带 catalog `request_id`（启动/线程级致命错误为 `None`），`CatalogLoaded` 同；陈旧的 catalog 阶段/结果事件不会覆盖新请求状态。bridge 线程用 `catch_unwind` 包裹，panic 转换为 `Connection(Failed(Protocol("bridge-panicked")))`，不向主线程传播 panic。App 维护 `request_id` 与 `epoch`（切换 bot 或重载历史递增），只接受匹配当前请求与 epoch 的事件，陈旧/迟到事件忽略。
+- SSE 解码（`src/ds_bot.rs::SseDecoder`）：按字节增量喂入；以 `:` 开头的注释行按字节忽略（不要求 UTF-8，坏字节 keepalive 不会报错）；其余完整行才做 UTF-8 解码，非法序列按 WHATWG SSE 规则替换为 U+FFFD（不因坏字节丢弃同批已解出的帧）；支持 LF/CRLF/CR、解析 `event`/`data`/`id`（未知字段忽略；`id` 仅作用于显式携带它的本帧，不跨帧继承，避免无 id 的 shutdown/控制/未知帧被按 seq 去重误丢）；多行 `data:` 以 `\n` 连接，缺省 event 为 `message`，只有至少一行 `data` 且遇到空行才提交一帧；`finish()` 在 EOF/错误时丢弃未提交的半帧与残留字节，不产生帧、不报错。
+- Run 事件模型（`parse_run_event`）：已知事件 data 必须是 JSON 对象且含非空字符串 `runId`，否则 `Protocol`：`run.started { runId, sessionId?, partId?, taskId?, turn? }`、`delta { runId, sessionId?, text }`、`human.required { runId, pendingAction }`、`run.resumed { runId, status? }`、终态 `run.completed` / `run.failed` / `run.stopped`（`output { text, truncated, fullFileRef, messages, deliverables }` 与可选 `error { code?, message? }`）；服务端在会话/重启恢复时发送的 `run.needs_verification`（`toPublicView` 快照，带 `error.code = api/needs-verification`）解析为 `RunFailed` 终态（保留服务端 `output`/`error`）；未知事件尽量解析 data 为 JSON（失败存字符串）归 `Unknown`，不影响流；TUI 对 `Unknown` 静默忽略。
+- 断流续流：流在终态前 EOF/读错误/解码/解析错误时先 `finish()` 丢弃半帧；解析失败不推进 `last_seq`/`Last-Event-ID`（仍指向上一成功帧，重放不会跳过该帧）。尚未取得 `runId` → `SendFailed`。已取得 `runId` → 每次自动重试/手动续流在订阅前都先 `GET /v1/runs/{runId}`：终态或 `needs_verification`（视为失败终态并保留服务端错误）则向 App 合成对应终态帧并发 `StreamFinished`（不进入悬挂的 SSE）；`waiting_human` 且带 `pending_action` 则合成 `human.required` 帧再继续尝试续流；401/403/404 → `StreamInterrupted { can_resume: false, .. }` 不重试；查询网络失败等继续尝试订阅。自动续流最多 3 次 `GET /v1/runs/{runId}/events`，间隔 300、800、1500 ms，带最近 `Last-Event-ID`；按帧 id 的 `seq`（`<runId>:<seq>`，`:final` 不参与 seq 去重）跳过 `seq <= last_seq` 的重放旧帧；收到终态 → `StreamFinished`；再次断流更新游标重试；401/403/404 直接停止；耗尽后发 `StreamInterrupted { can_resume: true, run_id, last_event_id, error }` 由 App 保留可续流状态。手动续流（`ResumeRun`）复用同一查询+续流逻辑。SSE 帧 id 同时用于 App 侧按 `request_id` 内的 `seq` 去重。
+- 错误映射（`tui/error.rs`）：`UiError::from_api` 在构造时用 `SecretRedactor` 脱敏服务端 message/网络/协议错误；渲染按状态与 code 映射本地化标题与指引：401 → token 无效/过期/吊销；403 `api/token-paused` / `api/scope-required` / `api/target-forbidden` / `api/action-not-permitted` / 其他 403 → 对应指引；404 → 目标不存在；409（`run/stale-action`、`run/not-waiting` 等）→ 待处理项失效；400 `api/invalid` → 请求参数不被接受；429 → 稍后重试（不承诺秒数）；503 `bot/read-only` → 宿主只读；其他 5xx → 服务端错误；`Network`/`Protocol`/`Config(NoDir|Unreadable|Invalid)`/`Binding(EndpointMissing|EndpointInvalid|TokenMissing)` 同样有本地化标题与指引。`Config` 错误的 `render_detail` 恒为 `None`。`SecretRedactor` 组合 `auth::redact_text`、精确擦除已知 token、擦除 `dsb_live_`/`dsb_` token 形状与 `ds_bot_token` 赋值形状，再清理控制字符/bidi 控制符并截断至 500 字符/2048 字节（UTF-8 安全）；幂等且 Debug 不暴露内部 token。正常聊天文本只做展示清理，不做 token 正则替换。
+
+**四项能力与交互**
+
+1. **连接状态与 bot 列表**：状态栏显示连接状态（连接中/重试中/已连接/失败）、端点 `base_url`（不含 token）与选中 bot 名称/本地状态；连接失败时会话区展示脱敏错误与指引。Bot 列表每项两行：显示名 + `isMain` 的本地化 `[主]` 标记，第二行 `id · role · 状态`；空列表显示加载中/空态与检查 DS-Bot 插件及 `read` scope 的提示。启动后按 `pet.ds_bot_id` 优先匹配：先按 `id` 精确匹配，再按 `name`（去空白）精确匹配；未找到且列表非空选择第一个并显示「首选 bot 未找到」notice；`pet.ds_bot_id` 为空直接选第一个不提示；列表为空不选中、输入不可发送。`Ctrl+R` 刷新若原选中 bot 仍存在则保留（不重置对话/OSC），消失时在无活跃 run 的情况下重新按首选规则选择并重置；若存在活跃 run 则期间保留旧 bot 行、选中项、对话与流（不切换选中 bot、不发历史请求），待该 run 终态/取消清理后再移除旧行、按首选规则切换并重置/加载新 bot 历史。切换选中 bot 时递增 epoch、清空对话/modal/round_outcome/滚动、按新 bot 的 OSC `switch_bot` 强制报告带新标题的 `idle`，随后发送首屏历史请求（`history_initial_loading`）；catalog 刷新后即使新旧 bot 落在同一列表下标，只要 bot id 变化也必须执行该重置。选中 bot 状态来源：存在 `active_run` 且有 pending 时按 `kind` 显示等待审批/等待回答/等待外部处理，无 pending 且（phase 非 Interrupted 或正在提交应答/请求取消）显示工作中，否则已中断；无活跃 run 时 `round_outcome` 或连接失败或历史错误显示错误，Completed 显示已完成，Interrupted 显示已中断，Stopped 显示空闲，未载入列表前连接中/重试中显示未知，其余空闲。未选中 bot 仅按 `BotSummary.busy || activeTaskCount > 0` 显示工作中，否则空闲，不伪造等待/错误。
+2. **发送与流式回复、取消与续流**：发送条件为已选中 bot、连接已连接、首屏历史请求已结束（成功或失败均可）、无活跃 run、无弹层、输入去空白非空；否则 `Enter` 不发送并显示对应本地化提示（输入区也显示禁用原因）。发送时清空输入，追加带稳定 `EntryId` 的本地用户条目和助手流式占位条目，进入单活跃 run（`Starting`），自动滚动跟随，`begin_round()` 重置 OSC 轮次并发送 `SendMessage`。同一 TUI 同时只允许一个活跃 run；活跃期间禁止再次发送与 `Tab` 切换 bot（提示先 `Ctrl+X` 取消）。流事件：`StreamOpened`/`run.started` → 流式阶段并记录 `sessionId`；`delta` → 追加到当前助手条目（展示清理后）；`human.required` → 记录 pending 并打开对应 modal，保持流打开；`run.resumed` → 清除 pending/modal 与提交标志，回到流式；`run.completed` → 助手最终文本采用 `output.text`（当流式累积为空或为 `output.text` 前缀）否则保留流式累积，清活跃 run/modal，`round_outcome=Completed`；`run.failed` → 保留流式累积，追加本地化错误条目（服务端 `error.message` 经脱敏，空则用本地化 fallback），`round_outcome=Failed{msg}`；`run.stopped` → 追加系统条目（已取消/已停止本地化文案），`round_outcome=Stopped`；终态后清 pending/modal 并恢复输入。`SendFailed` 清理活跃 run/modal、追加错误条目、`round_outcome=Failed`，不保留半成品成功态。重复 `seq` 帧与陈旧 request/epoch 事件忽略；未知事件忽略。取消：`Ctrl+X` 在普通状态与任意 modal 打开（含提交中）均可用；存在活跃 run 且已知 `runId` 时发一次 `CancelRun` 并标记 `cancel_requested`，保持流与 pending 直到 `run.stopped`/终态响应；`CancelFinished` 终态按终态处理，非终态继续等流；404 清理活跃 run/modal 并按停止处理；其他错误显示错误并清除 `cancel_requested` 允许重试；`runId` 未知时发 `AbortStream` 本地中止、清活跃 run/modal、追加「尚未取得 runId」系统条目、`round_outcome=Stopped`、OSC 回到 idle。取消不重置输入草稿，不把失败当成功。续流：`StreamInterrupted` 在 `can_resume && run_id` 时保留活跃 run（phase `Interrupted`，保留 pending/部分文本），追加错误条目，`round_outcome=Interrupted`（OSC 在有 pending 时保持 blocked，否则报 idle）；否则清理活跃 run/modal，追加错误条目，`round_outcome=Interrupted`；`StreamFinished` 在未收到终态时按 `tui.error.stream_ended` 走同一中断处理（终态已处理后到达的 `StreamFinished` 被忽略）。普通模式下 `Ctrl+R`/`F5` 总是刷新 catalog，并在当前处于可续流中断态时发 `ResumeRun`（phase `Resuming`，保留 runId/pending/部分文本，`StreamOpened{resumed:true}` 后继续流）。
+3. **历史会话**：选中 bot 时加载首屏 `GET /v1/bots/{id}/messages?limit=200`；`PageUp` 在会话顶部且存在 `cursor` 时加载更早一页（活跃流期间也允许，响应按稳定 `EntryId` 前置、保留既有条目与流式目标，滚动锚点按实际换行行数推进 `scroll_back`（非跟随时新内容到达也保持视口锚点不漂移），不破坏 `assistant_entry_id`）；加载中显示本地化加载提示，空历史显示空态，失败显示错误与 `Ctrl+L` 重试提示；首屏失败也将 `history_initial_done=true` 允许发送并保留错误。`Ctrl+L` 仅在无活跃 run 时重载首屏（递增 epoch，使在途的旧首屏/更早页响应全部失效），有活跃 run 时显示提示不请求。历史 `kind` 映射：`user`→用户；`bot`/`answer`→助手；`post`/`view`/`closed`→系统；其他未知 kind 有文本时→系统；`divider` 跳过；无文本且无附件的未知条目跳过；文本优先取非空 `item.text`，否则取顶层 `title`，`closed` 仍无文本时读取顶层 `extra["question"]` 对象里的 `question` 与 `detail`（换行拼接）；无文本的 `answer` 从 `extra.questions`/`extra.answers` 生成问题/回答（含 `selected` 与 `custom`），`post` 从 `extra.texts` 换行拼接，`event` 用本地化模板展示 `role`/`name`（缺失时仍保留可读占位）；带 `images`/`imageRefs`/`fileRefs` 时追加本地化附件计数提示（不下载），仅附件无文本条目仍显示该提示；所有展示文本经过 `sanitize_display_text`。历史身份键由 `{part 作用域, seq?, 角色, 清理后文本, time 字符串?, 页内同键序号}` 组成：同一 `seq` 的多 text block、不同 part/session 中重号 `seq` 不会被误去重，页内同键重复仍按页内序号去重；首屏/`Ctrl+L` 替换旧 `History` 条目、按 key 去重，并将已有 `LiveUser`/`LiveStream` 条目按角色+文本一对一匹配移除（未匹配的本地条目保留，`System` 条目按原顺序保留在末尾）；更早页只对 `History` 条目按 key 去重后前置，保留所有既有 `EntryId`。旧 epoch 或非当前 bot 的历史响应忽略。**语义边界**：DS-Bot 的“会话”是长生命周期 bot 对话历史，TUI 历史来自该 bot 的历史接口并与当前流式消息合并显示；TUI 不创建/恢复/映射 DSH 原生 session，也不伪造原生会话历史，更不会在 DS-Bot API 不可用时回退原生 DSH 会话。
+4. **审批与提问交互**：`human.required` 的 `pendingAction` 解析 `kind`（`approval`/`question`/`view`/`secret`/`browser_hold`/未知）、`actionId`、`summary`、可选 `options`（字符串或 `{label, description}`）与 `canRespondViaApi`（缺失按 `false`，安全默认）；`is_api_answerable()` 仅对 `approval`/`question` 且 `canRespondViaApi == true` 为真。同一 `actionId` 重复到达时只原地更新 modal 的 action/options/可用性，不重置选择、不重开已用 `Esc` 关闭的弹层（`Ctrl+A` 才重开）；新的 `actionId` 替换 pending 时立即清除在途应答的 `respond_submitting`/`respond_request_id` 并打开新 modal（迟到的旧应答结果因请求不匹配被忽略）。审批 modal 显示脱敏 summary、本地化允许/拒绝选项（初始选中拒绝；`↑`/`←`/`k` 选允许，`↓`/`→`/`j` 选拒绝），`Enter` 发送 `{actionId, choice: "allow" | "reject"}`，提交中显示提交状态并忽略重复 `Enter`，不在服务端确认前关闭或假装成功；提问 modal 列出选项与「自定义回答…」行（`↑`/`↓`/`j`/`k` 移动），`Enter` 选选项发送 `{actionId, answer:{"selected":[label]}}`（v1 单选），选自定义行进入行内编辑，非空 `Enter` 发送 `{actionId, answer:{"custom": text}}`，空值本地提示不提交，`Esc` 从自定义输入返回选项列表；缺少 `runId` 时提示暂不能提交。`!canRespondViaApi`、`secret`、`browser_hold`、`view` 进入“需外部处理” modal：不显示提交能力、不发送 respond 请求、`Enter` 只提示到桌面/手机/网页（`view` 提示在 DS Bot 界面）处理，`Esc` 关闭后 pending 保留且可用 `Ctrl+A` 重开，OSC 保持 blocked；这些项服务端禁止 API 应答（如 403 `api/action-not-permitted`），TUI 绝不绕过或伪装成功。应答结果：`RespondFinished Ok(view)` 更新 `runId`，若为终态（含 `needs_verification` 按失败处理）按终态处理；若当前 phase 为可续流 `Interrupted`，仅更新 pending/modal/提交标志，不覆盖 `Interrupted`（`Ctrl+R` 仍可续流）；有新 `pendingAction` 则更新 pending/modal，无 pending 则清除 pending/modal 回到流式；`RespondFinished Err` 在 401/403/400/429/网络错误时保留 pending/modal 并显示本地化错误（`submitting=false`），409 或 `run/stale-action`/`run/not-waiting` 清除 pending/modal、回到流式并追加错误条目；`run.resumed` 先到同样清除 pending/modal，迟到结果因无匹配 pending 被忽略（但仍先清理匹配请求的提交标志）。Token scope：`read` 覆盖 bot 列表、历史、run 查询与续流；`message` 覆盖发送、取消与提问应答（并满足 `card:respond`）；审批动作还需 high-risk `approval` scope（服务端 403 `api/scope-required` 由 UI 指引到 DS Bot 设置 → 连接 → API）。
+
+**界面、键位与文本安全**
+
+- 终端布局：1 行状态栏 + 主体（宽度 ≥72 时左侧 24 列 bot 列表；60–71 为 20 列；48–59 为 16 列；<48 隐藏侧栏并把选中 bot 放在状态栏）+ 1 行输入区 + 底部 1 行上下文按键提示；高度不足时依次压缩/隐藏 footer 与输入区，核心会话保留至少 1 行；所有尺寸基于 `Frame::area()` 计算，`Resize` 仅重算布局并夹紧滚动，不丢失状态、不 panic（包括打开帮助/modal 时的宽 4..19 或高 4..7 等极小尺寸）。`NO_COLOR` 非空禁用颜色；正文默认色跟随终端，语义色仅用终端调色板并配文字状态、不依赖颜色单独表达。状态栏右侧/紧凑行与收窄后的侧栏第二行优先保留选中 bot 的本地状态（名称/id/role 次要，按显示列宽截断）；会话区每条以本地化角色标签开头，支持自动换行/CJK 宽度、滚动与跟随时底部提示（离开底部后显示“有新内容”提示，`Ctrl+End` 回到跟随）；滚动范围/帮助滚动范围/弹层高度使用 ratatui `Paragraph::line_count` 与真实 `WordWrapper` 换行一致，避免底部/模态末尾不可达；modal/帮助用 `Clear` 覆盖层，宽度/高度夹在可视区域内；80×24、窄终端与小高度不 panic。连接失败/历史错误块放在会话时间线末尾，默认跟随底部时即可看到脱敏细节与指引。启动配置错误为全屏错误页。
+- 键位：全局任意状态（含 modal/help/配置错误）`Ctrl+C` 立即退出 130，不取消服务端 run；普通且无活跃 run 时 `Ctrl+Q` 退出 0，有活跃 run/帮助/弹层时显示提示不退出（启动配置错误态 `Ctrl+Q` 退出 1）；`Ctrl+X` 在普通状态与任意 modal（含提交中）取消当前 run；`Esc` 只关闭弹层/帮助或从自定义输入返回，绝不退出程序、不取消流；输入框中的 `q` 与可打印字符/CJK 是普通输入，不触发退出；`Enter` 发送输入或确认弹层选项；普通模式下：`Tab`/`Shift+Tab` 仅无活跃 run 时循环切换 bot（活跃时提示先取消），`Ctrl+R`/`F5` 刷新列表并在可续流中断时续流，`Ctrl+L` 重载历史首屏（仅无活跃 run），`Ctrl+A` 在 pending 存在且 modal 已关闭时重开对应 modal；`↑`/`↓` 按行滚动，`PageUp`/`PageDown` 翻页（`PageUp` 在顶部且有更早游标时加载更早历史），`Ctrl+End` 回到底部并恢复跟随；`F1` 开关帮助，帮助中 `Esc`/`F1` 关闭、`↑`/`↓`/`j`/`k`/`PageUp`/`PageDown` 滚动；`Esc` 在普通状态无操作。弹层打开时 `Ctrl+Q` 提示先关闭/取消；modal 内 `↑`/`↓`/`j`/`k` 等按上文，帮助/弹层打开时输入区显示禁用提示。
+- 输入区使用 `tui-input 0.15.6` 做单行编辑，支持可打印字符（含中文/CJK 与 `q`）、`Backspace`/`Delete`/`←`/`→`/`Home`/`End`；`Tab`/`Enter`/`↑`/`↓`/`PageUp`/`PageDown`/`F1`/`Esc` 等不插入输入；用 ratatui 文本宽度 API 计算 CJK 宽字符与水平滚动，保证光标处字符可见、不切宽字符；不支持多行编辑。启用 bracketed paste 并处理 `Event::Paste`：粘贴内容把换行/控制符折叠为空格后作为单行文本插入普通输入框或自定义回答输入（提交中/其他 modal/帮助忽略），绝不把粘贴换行当 `Enter` 触发发送或提交。全部 UI 字符串走 `tui` 分组 i18n，支持 zh-CN/en；帮助层显示端点 `base_url`、OSC 开关状态与已知限制。弹层显示时（含帮助打开期间收到 `human.required`）键盘分发优先于帮助层，`Esc` 先关弹层。
+- 展示安全：`sanitize_display_text` 统一 `\r\n`/`\r` 为 `\n`、保留换行、Tab 转 4 空格、移除 C0 控制字符（含 ESC）、DEL、C1 控制字符与 bidi 控制符（U+061C、U+200E/U+200F、U+202A..U+202E、U+2066..U+2069），限制 2000 行/200,000 字节，超出追加本地化截断提示；保留普通 Unicode（中文等）交给 ratatui 换行。服务端来源文本（错误细节、pending summary、modal 选项文本等）先经 `SecretRedactor::redact` 脱敏，再经 `sanitize_display_text` 清理后显示；bot 列表/状态栏/侧栏/notice/帮助层的服务端或配置字段（display_name/id/role/preferred bot wanted/endpoint）同样经过单行清理与脱敏，端点展示前去掉 URL userinfo；标题与指引为固定本地化文案；token 永不进入 UI、OSC 或日志。
+
+**Ghostty OSC 7501 Program Status 契约**
+
+- 线格式（实现于 `tui/osc7501.rs`）：`ESC ] 7501 ; body ESC \`（ST 为 `ESC \`，不用 BEL），`body` 为 `:` 分隔的 `key=value`；每条报告整体替换记录，因此每条都必须带 `app=dsh-glance`；规范字段顺序为 `state=<idle|working|blocked|done|error>:app=<app>[:kind=<permission|question|auth>][:progress=<0..100>][:title=<b64>][:msg=<b64>]`（满足 `state=...:app=dsh-glance[:kind=...][:title=...][:msg=...]`；TUI 的 tracker 恒不发送 `progress`）。不做 capability 探测（不发 `state=?`），不实现也不发送 `state=clear`；正常退出、错误、信号退出都不发 clear，done/error 留给用户。
+- 校验与上限：`app` 必须非空、≤32 字节且逐字节匹配 `[A-Za-z0-9_.+-]`；`kind` 仅 `blocked` 允许且仅 `permission`/`question`/`auth`（非 blocked 携带 kind 或非法 kind 值整条拒绝；blocked 可不带 kind 并省略字段）；`progress`（u8）仅 `working`/`blocked` 允许且 `0..=100`（`idle`/`done`/`error` 携带、或 >100 均整条拒绝）；`title` 文本经 sanitize 后按 UTF-8 字符边界截断到解码 192 字节、标准 base64 带 padding，编码后长度 >256 则整条拒绝；`msg` 解码上限 2048 字节、编码上限 2732 字节；空/全空白字段省略；整条序列 UTF-8 字节数 >4096 则整条拒绝；任何非法组合整条返回 `None`，调用方跳过整条写入，绝不截断或输出半条记录。
+- `sanitize_program_text`：把这些字符替换为空格：`U+0000..=U+001F`、`U+007F..=U+009F`、bidi 控制符 `U+202A..=U+202E` 与 `U+2066..=U+2069`；随后把空白连续段折叠为一个 ASCII 空格并去除首尾空白（`split_whitespace().join(" ")`）。`truncate_utf8` 按字符边界累加 UTF-8 长度，不超过预算、不切多字节字符。
+- 状态推导与 kind 映射（`OscTracker`）：`BlockedInfo.kind` 映射 `approval`→`permission`、`question`→`question`、`view`→`question`、`secret`/`browser_hold`→`auth`、未知 kind 按 `can_respond_via_api` 映射 `question`/`auth`；`BlockedInfo.summary` 与 `Failed.msg` 先经 `SecretRedactor` 脱敏后传入，空则省略 msg。优先级：有 `pending` → `blocked`（清旧终态，`msg=summary`）；否则 `busy` 或 live `Working` → `working`；否则按本轮 live 状态：`Completed`/`Failed` 在已观察到本轮 live `Working` 时分别给出 `done`/`error`（`done` 不带 msg，`error` 带脱敏消息），未观察到 live `Working` 的投影/历史状态给出 `idle`；`Stopped`/`Interrupted` 清 latch 与终态并给出 `idle`；无 live 轮次时保持已记录的终态（`done`/`error`）或 `idle`。latch 只在 live 轮次处于 `Working` 时置位（连接、catalog、历史加载等 `busy` 只给出 `working`，不置位）；`begin_round()` 在新发送时清 latch/终态/去重标记并递增轮次 epoch。
+- 终态持久与去重：同一 epoch 内终态一旦写入即保持，重复的 `Completed`/`Failed` 或后续无 `live_round` 的 `sync_osc`（如 `StreamFinished`、其他 UI 变化）不会把 `done`/`error` 改回 `idle`；仅 `begin_round()`、`switch_bot()`、`blocked` 或 `Stopped`/`Interrupted` 清除终态。去重键为 `(round_epoch, 完整序列)`：同一 epoch 相同序列只写一次；编码失败不写入也不改变去重记录；`begin_round()`/`switch_bot()` 递增 epoch 并清去重记录，因此新一轮得到相同 done/error/idle 序列不会被吞掉。切换 bot 时 `switch_bot(bot_key, title)` 重置 latch/终态/去重并固定产出一条带新 `title` 的 `idle`（无选中 bot 时省略 title）。
+- 标题与消息内容：`title` 取当前选中 bot 的显示名（去空白 `name`，空时用 `id`；无选中 bot 省略），`blocked` 的 `msg` 取脱敏后的 `pendingAction.summary`（空省略），`error` 的 `msg` 取脱敏后的失败消息/本地化 fallback，`working`/`idle`/`done` 不带 msg；TUI 不发送 `progress`。配置错误全屏态不产生任何 OSC 序列。
+- 门控与写出：`supports_program_status(stdout_is_tty, env_lookup)` 仅在 stdout 是交互 TTY 且环境变量 `DSH_GLANCE_PROGRAM_STATUS` 未关闭时为真。环境变量语义对齐参考实现 `isEnvTruthy`（**不做 trim**）：未设置或精确空字符串 `""` → 开启；其他非空值转小写后**精确等于** `1`/`true`/`yes`/`on` → 开启；其余（含 `0`/`false`/`no`/`off` 及其大小写、带首尾空白的 `" yes "`、纯空白、未知拼写）→ 关闭。`StatusEmitter` 只在 stdout 为 TTY 且门控开启时写出：`write_sequence` 锁 stdout 执行 `write_all` 与 flush，写入失败忽略不 panic；只能在主事件循环线程、`terminal.draw(...)` 完成之后写出（`ratatui` 的 `draw` 已 flush backend，不得在之后再次调用 `Terminal::flush()`，否则空缓冲会擦屏）；多条序列按产生顺序写出。首次正常启动在进入事件循环首帧后先写出初始 `idle` 与随 catalog 请求的 `working`。OSC 序列写入不受 `NO_COLOR` 影响，不受失焦/重绘影响，退出不额外清理。
+
+**模块边界与测试验证**
+
+- `scripts/check-module-boundaries.mjs` 对 15 个领域模块文件（含 `src/ds_bot.rs` 与 `src/i18n/{mod,locale,message}.rs`）检查禁止依赖 GTK/WebKit/GLib/GIO/`gtk4_layer_shell`/widget/main_window/tray；同时递归扫描 `src/tui/**/*.rs`：禁止 `gtk4::`、`webkit6::`、`gtk4_layer_shell`、`gio::`、`glib::` 与 `crate::{main_window,tray,widget,pet,blur,style,onboarding,dsh_client,session_tracker,retry,file_watch,main}`，`crate::` 引用只允许 `crate::{ds_bot,config,i18n,auth,tui}`。`scripts/check-i18n.mjs` 增加 `tui` 字典组与 `src/tui/**` 归属校验。
+- 单元测试（离线、不依赖真实 DS-Bot）：
+  - `src/ds_bot.rs`：既有 `list_bots`/`send_message`/`resolve_binding` 测试保留；mock `TcpListener` HTTP 测试覆盖 `health`/`bots`、历史游标编码与 `limit` 夹取、错误体 `{error:{code,message}}` 与 401/403/429/500、SSE 增量解码（单字节/中文多字节跨 chunk、CRLF、注释、多行 data、缺省 event、id 持久、半帧 EOF 丢弃、非法 UTF-8）、run 事件解析（含各 `pendingAction`/`options`/缺失 `canRespondViaApi`/未知事件）、`send_message_stream` 的请求头/body/非 SSE content-type、`subscribe_run_events` 的 `Last-Event-ID`、`fetch_run`/`cancel_run`、`respond_run` 四种载荷形状与 403/409 错误保留 code、token 不进入 Debug/错误文本。
+  - `src/tui/osc7501.rs` 与 `status.rs`：精确 OSC 字节序列、标准 base64、空字段省略、app/kind/progress 校验与整条拒绝、title/msg 解码/编码上限与 UTF-8 字符边界截断、sanitize（控制/bidi/空白折叠）、状态优先级、latch（未观察 live working 不报 done/error）、终态持久（重复 observe 不回到 idle）、`begin_round` 新轮次同结果不被去重吞掉、`switch_bot` 强制 idle 新 title、blocked→resumed→working 与去重、TTY 与 `DSH_GLANCE_PROGRAM_STATUS` 精确真值/不 trim 语义、`StatusEmitter` 禁用不写、启用写完整序列并 flush、写失败不 panic。
+  - `src/tui/app.rs`：连接/重试/失败映射；bot 首选 id/name/缺失回退/空列表/选中状态来源（未选中不伪造等待/错误）；切 bot 重置与 OSC idle+title；首屏历史完成前禁止发送、历史首屏替换/更早页前置/`Ctrl+L` 去掉已入历史的本地条目/活跃期间 `PageUp` 与 `Ctrl+L` 限制；ActiveRun 各阶段与 `StreamOpened`/`run.started`/`delta`/`human.required`/`run.resumed`/终态/`SendFailed`/`StreamInterrupted`/`StreamFinished`/`CancelFinished`/`RespondFinished` 转移（含请求/epoch 匹配、迟到事件忽略、重复 seq 忽略、无 live working 不报 done/error、`Modal` 各 kind/自定义/不可用/409 清理/403 不伪装成功、`Ctrl+X` 在 modal 中取消、无 runId 本地中止、输入框 `q` 不退出、`Ctrl+Q`/`Ctrl+C` 退出码、`Esc` 语义、OSC 顺序与脱敏）。
+  - `src/tui/config.rs` / `error.rs`：配置路径规则、文件缺失回退且不写盘/不创建目录、候选 home 与 token 必需、`pet.ds_bot_enabled=false` 不阻断、端点优先级、非法端点映射且不泄漏原值、坏 TOML 映射 `Config(Invalid)` 且结果/渲染不含 token 源行；`UiError` 各状态/code 到本地化 key 与指引的矩阵、`Config` 无 detail、`SecretRedactor` 已知 token / `dsb_live_` 形状 / `ds_bot_token` 赋值 / 控制与 bidi 清理 / 截断 / 幂等。
+  - `src/tui/bridge.rs`：事件 id 解析 `<runId>:<seq>`/`:final` 与重放 seq 去重；catalog 重试分类（仅 Network/429/5xx）；续流错误停止分类（401/403/404）；终态 `RunView` 到合成事件的映射。
+  - `src/tui/terminal.rs` / `input.rs` / `render.rs` / `mod.rs` / `src/main.rs`：恢复命令顺序含 `disable_raw_mode`/`LeaveAlternateScreen`/`Show`/flush；`RestoreOnce` 幂等；进入失败仍恢复一次；Drop/unwind/panic hook 恢复顺序；信号退出码映射；`tui-input` 键映射（含中文、`q`、非编辑键/Release 忽略）、CJK 宽度滚动与 UTF-8 安全光标；`ratatui::backend::TestBackend` 下 80×24 与窄/大尺寸绘制不 panic、各 i18n 文案/模态/帮助/配置错误/滚动渲染；`--tui` 仅首个参数且唯一参数校验、注入 env 运行配置解析；`is_tui_invocation` 仅首参数识别 `--tui`。
+- 验收命令（仓库根或经 `just project-task dsh-glance`）：`just project-task dsh-glance code-fmt`、`code-verify`、`ci`（含 `cargo test --all-targets`、`clippy --all-targets -D warnings`、模块边界与 i18n 检查、插件测试与 release 检查）以及根 `just check` 必须通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages dsh-glance) dsh-glance)'` 可解析（新 crate 已进入 `Cargo.lock`；新增文件需在 Git 索引中才会被 `tracked-file-predicate` 收录）。隔离环境的 PTY 冒烟验证 `env -u DISPLAY -u WAYLAND_DISPLAY target/debug/dsh-glance --tui`：进入/离开 alternate screen（`ESC[?1049h`/`l`）、恢复含 Show 光标（`ESC[?25h`）、出现 `ESC]7501;` 且带 `app=dsh-glance` 且无 `state=clear`、无 token/`Bearer`/`Authorization` 输出；Ctrl-C 退出 130、Ctrl+Q 退出 0、SIGTERM 退出 143、非 TTY 退出 1 且无 ESC、参数错误退出 2；配置缺失但环境变量齐全时带 fallback 提示运行且不创建 `config.toml`。安全测试不向真实 bot 发送消息或应答 pendingAction。
+
+**非目标与已知限制**
+
+- 不实现 DSH 原生会话创建/恢复/映射；TUI 仅对接 DS-Bot 本地 API，不伪造原生会话、不在 API 不可用时静默回退原生 DSH 会话；不做 `GET /v1/bots/{id}` 轮询（其他 bot 只有活动/空闲状态）。
+- 不新增配置字段、不自动创建/改写 `config.toml`；不做配置/`ui.language` 热重载；不新增 C 系统库或 Node/JavaScript 运行时依赖；不改 GUI、插件与 web 插件行为；不修改 `references/` 或用户凭据。
+- 不支持附件/图片上传（历史中的附件只显示计数提示）、多行编辑、历史搜索/编辑/删除、鼠标交互、富文本/Markdown 渲染（纯文本安全显示）、历史中本地条目与历史条目在服务端文本格式不一致时的强制去重（仅在角色+清理后文本精确匹配时合并）。
+- 不支持 `secret`、`browser_hold`、`view`、隐私/本机审批或 `canRespondViaApi == false` 的 API 应答；不绕过 DS-Bot 403 限制、不把拒绝/失败伪装为成功；`question` 的多选（`multiSelect` 不在 `pendingAction` 载荷中）v1 只发送单选项，自定义答案是否被接受由服务端校验（400 `api/invalid` 如实显示）；`view` 只提示到 DS Bot 界面处理。
+- 同一 TUI 同时只允许一个活跃 run；活跃期间禁止再次发送与 `Tab`/`Shift+Tab` 切换 bot；取消 run 需要 `message` scope；429 只提示稍后重试（`DsBotApiError` 不携带 `Retry-After`）；可续流中断由 `Ctrl+R` 手动续流，不可续流中断清理活跃 run；取消时若尚未收到 `runId` 只本地中止流，服务端 run 可能仍在运行（UI 系统条目说明）。
+- OSC 7501 不做 capability 探测、不发送 `clear`、不发送 `progress`（tracker 恒 None）、不使用 `id` 分记录、不做 tmux/screen DCS 包装；仅 stdout 为 TTY 且门控开启时写出；`DSH_GLANCE_PROGRAM_STATUS` 不做 trim；不支持通过配置键控制 OSC；正常退出不 clear；无能力终端忽略未知 OSC。
+- 不新增版本号或发布流程改动；`CHANGELOG.md` 仅记录 `[Unreleased]`。终端 panic 恢复为尽力而为（依赖 panic hook 与 Drop 的幂等恢复）；SIGKILL 无法恢复终端；不引入隐藏 panic 行为开关。
+
 
 ## 5. 配置文件规范
 
-配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；首次启动若不存在则自动写入带注释的默认配置）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件；`DSH_GLANCE_LANG` 覆盖界面语言（§4.9）。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
+配置文件路径：`${XDG_CONFIG_HOME:-~/.config}/dsh-glance/config.toml`（不进 git；常驻 GUI 首次启动若不存在则自动写入带注释的默认配置；`dsh-glance --tui` 只读已有文件，缺失时不创建、不写盘，回退环境变量与候选 DSH home，见 §4.10）。环境变量 `DSH_URL` 与 `DSH_HOME` 优先级高于配置文件；`DSH_GLANCE_LANG` 覆盖界面语言（§4.9）；`DS_BOT_API_ENDPOINT`、DS-Bot token 环境变量、`DSH_GLANCE_PROGRAM_STATUS` 与 `NO_COLOR` 见 §4.10 及 `docs/dsh-glance/CONFIGURATION.md`。DSH 数据根目录优先使用非空 `$DSH_HOME`，未设置时回退到 `~/.dsh`；该路径解析遵循 DSH 源码 `resolveDshHome()` 的规则。此目录不作为 launch token 的来源，也不得把 `.credentials.yaml` 当成 Web 鉴权凭据。各字段的合法范围与热生效规则见 §4.6；`Config::load` 对越界值返回错误（不默默接受）。
 
 `dsh.url` 统一保存为带尾斜杠的基址（如 `http://127.0.0.1:3080/`）：默认配置、Rust 加载（`parse_base_url`）与设置页读出/写回三种路径都归一到这一形态，文件里手写不带斜杠的地址仍可加载。
 
@@ -439,7 +541,7 @@ assets_dir = ""                # 可选：含 config.jsonc 与 webm/ 的目录�
 layer = "overlay"              # "overlay" 或 "top"；桌宠窗口 namespace 为 dsh-glance-pet
 default_cwd = ""               # 可选：桌宠新会话默认工作目录（支持 ~）
 auto_new_session_secs = 3600   # 桌宠绑定会话完成多久后再输入就开新会话（1..=86400）
-ds_bot_enabled = false         # 装了 DS-Bot 插件时让桌宠绑定到某个 bot
+ds_bot_enabled = false         # 装了 DS-Bot 插件时让桌宠绑定到某个 bot（不是 TUI 的开关，见 §4.10）
 ds_bot_id = ""                # 绑定的 bot id 或名字；留空走原生会话
 ds_bot_endpoint = ""          # DS-Bot API 地址；留空自动发现
 ds_bot_token = ""             # DS-Bot token；留空读环境变量
@@ -595,9 +697,25 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
 - **验收**（M9.1–M9.5 已实现并通过 `just code-verify`），至少包括：真机截图证明桌宠带透明通道正确显示在 Wayland 桌面上（`live_pet_*` 截图落 `target/live-shots/`；`live_pet_pointer_coords` 断言整屏窗口原点 (0,0)、指针局部坐标即全局坐标、位置与镜像合并到同一个子变换，`live_pet_menu_position` 在空工作区断言菜单弹在点击附近）；动画跟随 DSH 会话状态切换（六档需 DSH 0.3.0+ 的 `session/observeEvent`，旧版自动回退四态映射并记录）；**资源口径**：徽章回退形态 20–40MB；桌宠待机记录实测——单只探针（debug、lavapipe 软件渲染）RSS 105.6MB、单核 CPU 9–11.5%，M9.2 实测 2 只 RSS ~174–204MB、单核 CPU ~19–20.5%（M9.5 回归实测约 227.5MB / 20.9%，测量存在波动，release 与硬件加速未复测）；改为覆盖主输出整屏的透明窗口后，在嵌套 niri + GSK Cairo 软件渲染下 `live_pet_multi` 基线为 2 只 RSS 234.4MB / 单核 CPU 38.5%（硬件加速未复测）；冻结/隐藏或无帧更新时单核 CPU <1%；没有素材时退回徽章且不影响其它功能；README、桌宠右键「关于」与设置页三处署名齐全；pet pack 按 D10 契约严格隔离；`just code-verify`、`node --test dsh-glance-plugin/test` 通过。
 - **Commit**：`feat(pet): add native desktop pet compatible with dsh-pet assets, no Electron`
 
+### Milestone 10：终端形态（TUI，`dsh-glance --tui`）与 Ghostty OSC 7501
+
+- **目标**：在现有 `dsh-glance` 中增加 Rust 编写的终端形态，与常驻桌面守护进程共用同一二进制，通过 DS-Bot 本地 API 完成对话、历史、审批/提问与取消/续流，并向支持 Ghostty OSC 7501 的终端上报程序状态；不改动既有 GUI、插件与 web 插件行为。完整契约见 §4.10。
+- **交付物**：
+  1. `src/tui/{mod.rs,app.rs,bridge.rs,config.rs,error.rs,input.rs,osc7501.rs,render.rs,status.rs,terminal.rs}`：入口校验/事件循环/后台桥、纯状态机与 ratatui 绘制、单行输入、只读配置与错误脱敏、Ghostty OSC 7501 编码/状态推导/门控及终端统一恢复。
+  2. `src/main.rs` 的 `--tui` 提前分流（仅首个参数、在 GTK/WebKit 与日志初始化之前进入 `tui::run`，非 TUI 路径不变；`is_tui_invocation` 单测）；`src/ds_bot.rs` 追加 `DsBotApiError`、健康/bot/历史分页、`SseDecoder` 与 `RunEvent` 模型、`send_message_stream`/`subscribe_run_events`/`fetch_run`/`cancel_run`/`respond_run` 及测试（既有 `list_bots`/`send_message` 等语义保持不变，`BotSummary` 仅追加兼容字段，`DsBotEndpoint` 的 Debug 脱敏）。
+  3. `src/i18n/locales/{zh-CN,en}/tui.json` 与 `src/i18n/mod.rs` 的 `tui` 分组注册；`scripts/check-i18n.mjs` 的 `tui` 分组/`src/tui/**` 归属；`scripts/check-module-boundaries.mjs` 的 `src/tui/**` 依赖约束（禁止 GTK/WebKit/UI 层，`crate::` 仅允许纯领域模块）。
+  4. 依赖：`Cargo.toml`/`Cargo.lock` 增加 `ratatui = "0.30.2"`、`crossterm = "0.29"`、`tui-input = "0.15.6"`，`reqwest` 增加 `stream` feature（不引入 Node 依赖或 C 系统库）。
+  5. 文档同步：SPEC/CONFIGURATION/GUIDE/ARCHITECTURE/README×2/CHANGELOG。
+- **硬性契约**：`--tui` 单实例例外与退出码（0/1/2/130/143）；配置只读且缺失回退 env/候选 DSH home、不创建/写盘、`pet.ds_bot_enabled` 非门控；DS-Bot 本地 API 映射与事件/续流/历史合并语义（历史来自 bot 对话历史，不恢复/伪造 DSH 原生 session）；四项能力（连接与 bot 列表及状态来源、发送/流式/取消/续流、历史分页与合并、审批/提问与 `canRespondViaApi=false`/`secret`/`browser_hold`/`view` 边界）；token scope `read`/`message`/`approval` 与 401/403/409/400/429 错误映射；OSC 7501 线格式/limits/sanitize/状态推导/latch/去重/TTY 与 `DSH_GLANCE_PROGRAM_STATUS` 门控（不 trim、无 clear、无 capability 探测）；所有退出路径恢复 raw mode/alternate screen 与 Show 光标。
+- **验收**：
+  - 单元测试覆盖 `ds_bot.rs` 新增 API/SSE/事件/错误/请求形状、`tui/config.rs` 只读回退与不写盘、`tui/error.rs` 矩阵与脱敏、`tui/osc7501.rs`/`tui/status.rs` 精确序列/上限/状态推导/latch/去重/门控、`tui/bridge.rs` 重放去重与重试分类、`tui/app.rs` 全部状态转换与按键/OSC、`tui/terminal.rs` 恢复顺序与幂等/panic/信号、`tui/input.rs` CJK 宽度、`tui/render.rs` `TestBackend` 下 80×24 等尺寸、`main.rs`/`tui/mod.rs` 入口参数与注入 env；不依赖真实 DS-Bot。
+  - `just project-task dsh-glance code-fmt`、`just project-task dsh-glance code-verify`、`just project-task dsh-glance ci` 与仓库根 `just check` 通过；`guix build --dry-run -L modules -e '(@@ (monorepo packages dsh-glance) dsh-glance)'` 可解析（新文件在 Git 索引中以便 `tracked-file-predicate` 收录）。
+  - 隔离环境 PTY 冒烟（`env -u DISPLAY -u WAYLAND_DISPLAY target/debug/dsh-glance --tui`）：alt screen 进出、恢复含 Show 光标、OSC 带 `app=dsh-glance` 且无 `state=clear`、无 token/鉴权头输出；Ctrl-C 130、Ctrl+Q 0、SIGTERM 143、非 TTY 1、用法错误 2；缺失 `config.toml` 时 env 回退并显示提示且不创建文件；不向真实 bot 发送消息或应答。
+- **说明**：本里程碑仅记录契约与验收，不包含提交动作；实现过程不得执行 `git commit`/`git push`/`git switch`/`git reset`/`git clean` 或删除用户文件（按本轮任务约束）。
+
 ## 8. 当前工程基线（里程碑之后）
 
-以下能力属于 M0–M9 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
+以下能力属于 M0–M10 全部落地之后新增并已实现的行为，不改写上面的历史里程碑与验收条款：
 
 - DSH 0.3.0+ 的 `webserver/entry-url` 事件由设置插件自动同步到 `0600` 的 `launch-url`；0.2.2 仍使用手工启动行。
 - DSH 设置插件自动更新：dsh-glance 启动时后台比对已装插件副本与内置插件的 `package.json`、`cordis.patch.yml` 与 `lib/` 文件树；仅当已安装且当前 `dsh --version` 满足内置插件 `engines.dsh` 的 `>=下限` 时执行 `dsh plugin --profile web add file:<内置目录>`，不满足、范围非 `>=下限` 或存在损坏 bundle 时跳过并保留旧副本；未安装不自动补装。单测覆盖内容比较、预发布 semver 门槛与 fake dsh 调用参数。更新成功后若主窗口已挂着页面，在 GTK 主循环里重挂一次 WebView（`MainWindow::reload_after_plugin_update`）——DSH 客户端模块系统只按页面加载时的清单取插件，不向已加载页面推送新代码；插件安装子进程的 `PATH` 由 `prepend_dsh_directory` 组织：`dsh` 自己的目录、系统与 Guix 层（`/run/current-system/profile/bin`、`/run/current-system/sw/bin`、`~/.guix-home/profile/bin`、`~/.guix-profile/bin`），继承的 `PATH` 剔除 `.local/bin`（那里是 DSH Desktop 生成的私有 `pnpm` 包装脚本，其 store 与 profile 不一致，会以 `ERR_PNPM_UNEXPECTED_STORE` 失败）。
@@ -616,4 +734,5 @@ language = "zh-CN"             # "zh-CN"、"en" 或 "auto"（跟随系统/浏览
    - **清理**：停用本插件时 `clearTheme()` 注销全部主题、撤掉样式与指引、断开观察器；DS Bot 的内置主题原样回来。
    - **已知限制**：DS Bot 里自建并选中的 `my-*` 主题绕过接管；隐藏依赖 DS Bot 的 `data-setting`/`data-tour` 钩子，DS Bot 大改版后可能要调整；分块地址带的是只随入口 `client.js` 变化的版本号，只改分块不动入口时普通浏览器可能沿用缓存的旧分块（dsh-glance 自己的窗口每次用临时网络会话，不受影响）。这套机制在 DSH 0.3.0-rc.4 与 ds-bot 0.4.13/0.4.15 上验证过；设置壳样式同步依赖 0.4.15 的 `themeVars` 变量表，升级 DS Bot 后需对照其 `themeCss` 变量表复核。
 - DS-Bot 绑定接管会话管理（`pet.ds_bot_enabled` 打开且 `pet.ds_bot_id` 非空，`PetConfig::ds_bot_bound()`）：绑定后快捷输入全部发往 DS-Bot，原生会话的「新建对话」入口随之隐藏——快捷输入面板的 `wt.prompt.new_chat` 按钮（`PromptPanel::show_at` 每次展开按当前配置刷新可见性，热重载即生效）与桌宠右键菜单的 `new-chat` 项（`build_native_menu` 的 `ds_bot_bound` 参数）都不再出现；解绑后恢复。`Actions` 增加 `ds_bot_bound: Rc<dyn Fn() -> bool>` 由应用层现读 `CONFIG`，设置页热重载无需重建界面。绑定配置（开关、bot id、端点、token）**立即生效**：`reload_configuration` 解析出新的 `PromptRouting` 并发送 `BridgeCommand::UpdateRouting`，连接桥收到后更新路由（DS-Bot 路由变化时清空旧的绑定会话）；绑定配置不可用时桥返回明确的本地化错误（`mw.dsbot.endpoint_missing` / `endpoint_invalid` / `token_missing`），不静默回退到原生会话。设置页的 bot 选择是下拉框（来自 `GET /api/dsh-glance/ds-bot/bots`，保存 bot id，带刷新与错误提示）；DS-Bot API 服务默认关闭，需要先在 DS Bot 设置 → 连接 → API 启用并创建访问令牌。
+- 终端形态 `--tui`（§4.10）：`dsh-glance --tui` 在前台终端中通过 DS-Bot 本地 API 提供 bot 列表与连接状态、流式对话、bot 历史分页、审批/提问交互、取消与续流；`main.rs` 在创建 GTK Application 之前按首个参数分流，不初始化 GTK/WebKit、不依赖图形会话、不经 IPC，可与常驻 GUI 并存，退出码 0/1/2/130/143，所有退出路径恢复 raw mode/alternate screen 并发送 Show 光标。配置只读（缺失时回退 env/候选 DSH home 并提示，不创建/改写 `config.toml`），`pet.ds_bot_enabled` 不是 TUI 门控，复用 `pet.ds_bot_id`/`pet.ds_bot_endpoint`/`pet.ds_bot_token`/`dsh.home` 与 `src/ds_bot.rs` 发现顺序。`src/ds_bot.rs` 追加 DS-Bot 本地 API 客户端（health/bots/history/SSE 增量解码与 run 事件/流式发送/续流/查询/respond/cancel），既有 `list_bots`/`send_message` 语义保留；`src/tui/` 以纯状态机 + 后台 Tokio bridge + ratatui 绘制实现，并发送 Ghostty OSC 7501 程序状态（仅 stdout TTY 且 `DSH_GLANCE_PROGRAM_STATUS` 未关闭；不做 capability 探测、退出不 `clear`；§4.10 有完整契约）。i18n 新增 `tui` 双语分组（每语言 6 组、共 12 个 JSON），`check-module-boundaries.mjs` 与 `check-i18n.mjs` 覆盖 `src/tui/**`。
 - 工程治理基线见 `docs/dsh-glance/engineering/`：架构地图、决策记录与任务池持续记录模块边界、重复实现和真机受限项。当前强制校验入口为 `just code-verify`（格式、模块边界与多语言检查、Clippy、测试、check）与 `node --test dsh-glance-plugin/test`。

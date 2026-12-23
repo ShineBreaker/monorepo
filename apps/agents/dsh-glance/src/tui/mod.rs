@@ -1,0 +1,194 @@
+//! `dsh-glance --tui` 终端形态入口：参数校验、终端装配与主事件循环。
+
+pub mod app;
+pub mod bridge;
+pub mod config;
+pub mod error;
+pub mod input;
+pub mod osc7501;
+pub mod render;
+pub mod status;
+pub mod terminal;
+
+use app::{App, AppInit};
+use config::TuiRuntimeConfig;
+use error::SecretRedactor;
+use status::StatusEmitter;
+use std::ffi::OsString;
+use std::io::IsTerminal;
+use std::path::PathBuf;
+use std::time::Duration;
+
+fn valid_arguments(arguments: &[OsString]) -> bool {
+    arguments.len() == 1 && arguments[0].to_str() == Some("--tui")
+}
+
+fn resolve_runtime(
+    config_path: Option<PathBuf>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<TuiRuntimeConfig, error::UiError> {
+    config::resolve(config_path.as_deref(), env)
+}
+
+pub fn run(
+    arguments: Vec<OsString>,
+    config_path: Option<PathBuf>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> u8 {
+    if !valid_arguments(&arguments) {
+        eprintln!("{}", crate::i18n::t("tui.cli.tui_only"));
+        return 2;
+    }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        eprintln!("{}", crate::i18n::t("tui.error.not_a_tty"));
+        return 1;
+    }
+    let resolved = resolve_runtime(config_path, env);
+    let emitter = StatusEmitter::new(std::io::stdout().is_terminal(), env);
+    let mut app = match &resolved {
+        Ok(runtime) => {
+            let redactor = SecretRedactor::new(Some(runtime.endpoint.token.clone()));
+            let mut app = App::new(AppInit {
+                preferred_bot_id: runtime.preferred_bot_id.clone(),
+                config_missing: runtime.config_missing,
+                redactor,
+                osc_enabled: emitter.is_enabled(),
+                endpoint_display: Some(runtime.endpoint.base_url.clone()),
+                config_error: None,
+            });
+            app.no_color = env("NO_COLOR").is_some_and(|value| !value.is_empty());
+            app
+        }
+        Err(error) => {
+            let mut app = App::new(AppInit {
+                preferred_bot_id: String::new(),
+                config_missing: false,
+                redactor: SecretRedactor::none(),
+                osc_enabled: false,
+                endpoint_display: None,
+                config_error: Some(error.clone()),
+            });
+            app.no_color = env("NO_COLOR").is_some_and(|value| !value.is_empty());
+            app
+        }
+    };
+    let mut emitter = emitter;
+    let runtime_endpoint = resolved
+        .as_ref()
+        .ok()
+        .map(|runtime| runtime.endpoint.clone());
+    terminal::install_signal_handlers();
+    let mut session = match terminal::TerminalSession::<terminal::RealTerminalBackend>::enter(
+        terminal::RealTerminalBackend,
+    ) {
+        Ok(session) => session,
+        Err(error) => {
+            let text = error.to_string();
+            eprintln!(
+                "{}",
+                crate::i18n::t_args("tui.error.terminal_init", &[("error", text.as_str())])
+            );
+            return 1;
+        }
+    };
+    let bridge = runtime_endpoint.map(bridge::spawn);
+    let exit_code = event_loop(&mut session, &mut app, &mut emitter, bridge.as_ref());
+    session.leave();
+    if let Some(bridge) = &bridge {
+        bridge.shutdown();
+    }
+    exit_code
+}
+
+fn event_loop(
+    session: &mut terminal::TerminalSession<terminal::RealTerminalBackend>,
+    app: &mut App,
+    emitter: &mut StatusEmitter,
+    bridge: Option<&bridge::BridgeHandle>,
+) -> u8 {
+    loop {
+        if let Some(bridge) = bridge {
+            while let Some(event) = bridge.try_recv_event() {
+                app.on_bridge_event(event);
+            }
+        }
+        for command in app.drain_commands() {
+            if let Some(bridge) = bridge {
+                let _ = bridge.commands().try_send(command);
+            }
+        }
+        {
+            let Some(terminal) = session.terminal_mut() else {
+                return 1;
+            };
+            if terminal.draw(|frame| render::draw(frame, app)).is_err() {
+                return 1;
+            }
+        }
+        for sequence in app.drain_osc() {
+            let _ = emitter.write_sequence(&sequence);
+        }
+        if let Some(reason) = app.take_quit() {
+            return reason.exit_code();
+        }
+        if let Some(code) = terminal::take_signal_exit() {
+            return code;
+        }
+        match crossterm::event::poll(Duration::from_millis(100)) {
+            Ok(true) => match crossterm::event::read() {
+                Ok(crossterm::event::Event::Key(key)) => app.on_key(key),
+                Ok(crossterm::event::Event::Resize(_, _)) => app.on_resize(),
+                Ok(crossterm::event::Event::Paste(text)) => app.on_paste(text),
+                Ok(_) => {}
+                Err(_) => return 1,
+            },
+            Ok(false) => {}
+            Err(_) => return 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_runtime, valid_arguments};
+    use crate::tui::error::UiError;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    fn args(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn only_exact_single_tui_argument_is_accepted() {
+        assert!(valid_arguments(&args(&["--tui"])));
+        assert!(!valid_arguments(&args(&[])));
+        assert!(!valid_arguments(&args(&["--tui", "--open-main"])));
+        assert!(!valid_arguments(&args(&["--tui", "--tui"])));
+        assert!(!valid_arguments(&args(&["--open-main"])));
+        assert!(!valid_arguments(&args(&["--open-session", "--tui"])));
+    }
+
+    #[test]
+    fn runtime_resolution_uses_injected_env_without_touching_process_env() {
+        let lookup = |key: &str| match key {
+            "DS_BOT_API_ENDPOINT" => Some("http://127.0.0.1:17830".to_owned()),
+            _ if key == crate::ds_bot::TOKEN_ENV => Some("injected-token".to_owned()),
+            _ => None,
+        };
+        let missing = PathBuf::from("/nonexistent-dsh-glance-tui-test/config.toml");
+        let runtime = resolve_runtime(Some(missing), &lookup).expect("fallback config");
+        assert!(runtime.config_missing);
+        assert_eq!(runtime.endpoint.base_url, "http://127.0.0.1:17830");
+        assert_eq!(runtime.endpoint.token, "injected-token");
+    }
+
+    #[test]
+    fn runtime_resolution_maps_missing_config_dir() {
+        let error = resolve_runtime(None, &|_| None).expect_err("no dir");
+        assert!(matches!(
+            error,
+            UiError::Config(crate::tui::error::ConfigProblem::NoDir)
+        ));
+    }
+}

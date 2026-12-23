@@ -1,0 +1,5179 @@
+//! TUI 纯状态机：连接、bot 选择、会话时间线、run 生命周期、审批/提问 modal 与 OSC 信号。
+
+use super::bridge::{BridgeCommand, BridgeEvent, ConnectionPhase, HISTORY_PAGE_LIMIT};
+use super::error::{SecretRedactor, UiError};
+use super::input::{key_to_input_request, InputState};
+use super::osc7501::{BlockedInfo, BlockedKind, LiveRound, OscTracker, StatusSignals};
+use crate::ds_bot::{
+    ApprovalChoice, BotSummary, DsBotApiError, DsBotHealth, HistoryCursor, HistoryItem,
+    HistoryResponse, PendingAction, PendingKind, PendingOption, RespondAnswer, RunError, RunEvent,
+    RunOutput, RunStatus, RunView,
+};
+use crate::i18n::{self, LocalizedMessage};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::collections::{HashMap, HashSet};
+
+pub type EntryId = u64;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConnectionState {
+    Connecting {
+        attempt: u32,
+    },
+    Retrying {
+        attempt: u32,
+        max: u32,
+        delay_ms: u64,
+    },
+    Connected,
+    Failed(UiError),
+    ConfigError(UiError),
+}
+
+impl ConnectionState {
+    pub fn is_connected(&self) -> bool {
+        matches!(self, Self::Connected)
+    }
+
+    pub fn is_failed(&self) -> bool {
+        matches!(self, Self::Failed(_))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BotRowStatus {
+    Unknown,
+    Idle,
+    Working,
+    WaitingApproval,
+    WaitingQuestion,
+    WaitingExternal,
+    Done,
+    Error,
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BotRow {
+    pub summary: BotSummary,
+    pub display_name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChatRole {
+    User,
+    Assistant,
+    System,
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntrySource {
+    History,
+    LiveUser,
+    LiveStream,
+    System,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatEntry {
+    pub id: EntryId,
+    pub role: ChatRole,
+    pub text: String,
+    pub source: EntrySource,
+    pub streaming: bool,
+    pub time: Option<serde_json::Value>,
+    pub seq: Option<u64>,
+    /// 历史页生成时定型的去重键（含 part 作用域、seq、角色、清理后文本、time 与页内序号）；非历史条目为 None。
+    pub(crate) history_key: Option<HistoryKey>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConversationState {
+    pub timeline: Vec<ChatEntry>,
+    pub history_cursor: Option<HistoryCursor>,
+    pub history_initial_loading: bool,
+    pub history_initial_done: bool,
+    pub history_earlier_loading: bool,
+    pub history_error: Option<UiError>,
+    pub history_loaded: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunPhase {
+    Starting,
+    Streaming,
+    WaitingHuman,
+    Resuming,
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActiveRun {
+    pub request_id: u64,
+    pub epoch: u64,
+    pub bot_id: String,
+    pub run_id: Option<String>,
+    pub phase: RunPhase,
+    pub pending: Option<PendingAction>,
+    pub last_event_id: Option<String>,
+    pub last_seq: Option<u64>,
+    pub user_entry_id: EntryId,
+    pub assistant_entry_id: EntryId,
+    pub cancel_requested: bool,
+    pub cancel_request_id: Option<u64>,
+    pub respond_request_id: Option<u64>,
+    pub respond_submitting: bool,
+    pub interrupt: Option<UiError>,
+    pub session_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RoundOutcome {
+    Completed,
+    Failed { msg: Option<String> },
+    Stopped,
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnavailableReason {
+    NotApiAnswerable,
+    Secret,
+    BrowserHold,
+    View,
+}
+
+#[derive(Clone, Debug)]
+pub enum ModalState {
+    Approval {
+        action: PendingAction,
+        selected: ApprovalChoice,
+        submitting: bool,
+        error: Option<UiError>,
+    },
+    Question {
+        action: PendingAction,
+        selected: usize,
+        options: Vec<PendingOption>,
+        submitting: bool,
+        error: Option<UiError>,
+    },
+    QuestionCustom {
+        action: PendingAction,
+        input: InputState,
+        submitting: bool,
+        error: Option<UiError>,
+    },
+    Unavailable {
+        action: PendingAction,
+        reason: UnavailableReason,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    BotNotFound { wanted: String },
+    ConfigMissingFallback,
+    Message(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ScrollState {
+    pub follow: bool,
+    pub scroll_back: usize,
+    pub max_scroll: usize,
+    pub viewport_lines: usize,
+    pub new_content: bool,
+}
+
+impl ScrollState {
+    fn new() -> Self {
+        Self {
+            follow: true,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitReason {
+    Normal,
+    StartupError,
+    Interrupted,
+    Terminated,
+}
+
+impl QuitReason {
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Self::Normal => 0,
+            Self::StartupError => 1,
+            Self::Interrupted => 130,
+            Self::Terminated => 143,
+        }
+    }
+}
+
+pub struct AppInit {
+    pub preferred_bot_id: String,
+    pub config_missing: bool,
+    pub redactor: SecretRedactor,
+    pub osc_enabled: bool,
+    pub endpoint_display: Option<String>,
+    pub config_error: Option<UiError>,
+}
+
+pub struct App {
+    pub connection: ConnectionState,
+    pub endpoint_display: Option<String>,
+    pub bots: Vec<BotRow>,
+    pub selected_bot: Option<usize>,
+    pub conversation: ConversationState,
+    pub active_run: Option<ActiveRun>,
+    pub round_outcome: Option<RoundOutcome>,
+    pub modal: Option<ModalState>,
+    pub input: InputState,
+    pub notice: Option<Notice>,
+    pub help_open: bool,
+    pub help_scroll: usize,
+    pub help_max_scroll: usize,
+    pub help_viewport: usize,
+    pub scroll: ScrollState,
+    pub osc: OscTracker,
+    pub pending_commands: Vec<BridgeCommand>,
+    pub pending_osc: Vec<String>,
+    pub next_entry_id: u64,
+    pub next_request_id: u64,
+    pub epoch: u64,
+    pub quit: Option<QuitReason>,
+    pub redactor: SecretRedactor,
+    pub osc_enabled: bool,
+    pub config_missing: bool,
+    pub preferred_bot_id: String,
+    pub catalog_request_id: Option<u64>,
+    pub catalog_loading: bool,
+    pub catalog_loaded: bool,
+    pub health: Option<DsBotHealth>,
+    pub no_color: bool,
+    deferred_selection: Option<DeferredSelection>,
+}
+
+#[derive(Clone, Debug)]
+struct DeferredSelection {
+    target_bot_id: Option<String>,
+    stale_bot_id: Option<String>,
+}
+
+impl App {
+    pub fn new(init: AppInit) -> Self {
+        let config_error = init.config_error;
+        let redactor = init.redactor;
+        let endpoint_display = init
+            .endpoint_display
+            .map(|endpoint| sanitize_endpoint_display(&redactor, &endpoint));
+        let mut app = Self {
+            connection: match &config_error {
+                Some(error) => ConnectionState::ConfigError(error.clone()),
+                None => ConnectionState::Connecting { attempt: 0 },
+            },
+            endpoint_display,
+            bots: Vec::new(),
+            selected_bot: None,
+            conversation: ConversationState::default(),
+            active_run: None,
+            round_outcome: None,
+            modal: None,
+            input: InputState::new(),
+            notice: None,
+            help_open: false,
+            help_scroll: 0,
+            help_max_scroll: 0,
+            help_viewport: 0,
+            scroll: ScrollState::new(),
+            osc: OscTracker::new(),
+            pending_commands: Vec::new(),
+            pending_osc: Vec::new(),
+            next_entry_id: 0,
+            next_request_id: 0,
+            epoch: 0,
+            quit: None,
+            redactor,
+            osc_enabled: init.osc_enabled,
+            config_missing: init.config_missing,
+            preferred_bot_id: init.preferred_bot_id,
+            catalog_request_id: None,
+            catalog_loading: false,
+            catalog_loaded: false,
+            health: None,
+            no_color: false,
+            deferred_selection: None,
+        };
+        if config_error.is_some() {
+            return app;
+        }
+        if let Some(sequence) = app.osc.switch_bot(None, None) {
+            app.pending_osc.push(sequence);
+        }
+        if app.config_missing {
+            app.notice = Some(Notice::ConfigMissingFallback);
+        }
+        app.request_catalog_refresh();
+        app
+    }
+
+    pub fn drain_commands(&mut self) -> Vec<BridgeCommand> {
+        std::mem::take(&mut self.pending_commands)
+    }
+
+    pub fn drain_osc(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_osc)
+    }
+
+    pub fn take_quit(&mut self) -> Option<QuitReason> {
+        self.quit.take()
+    }
+
+    pub fn selected_bot(&self) -> Option<&BotRow> {
+        self.selected_bot.and_then(|index| self.bots.get(index))
+    }
+
+    pub fn selected_bot_id(&self) -> Option<&str> {
+        self.selected_bot().map(|row| row.summary.id.as_str())
+    }
+
+    fn alloc_entry_id(&mut self) -> EntryId {
+        self.next_entry_id = self.next_entry_id.wrapping_add(1);
+        self.next_entry_id
+    }
+
+    fn alloc_request_id(&mut self) -> u64 {
+        self.next_request_id = self.next_request_id.wrapping_add(1);
+        self.next_request_id
+    }
+
+    pub fn bot_status(&self, index: usize) -> BotRowStatus {
+        let Some(row) = self.bots.get(index) else {
+            return BotRowStatus::Unknown;
+        };
+        if self.selected_bot == Some(index) {
+            self.selected_status()
+        } else if row.summary.busy || row.summary.active_task_count > 0 {
+            BotRowStatus::Working
+        } else {
+            BotRowStatus::Idle
+        }
+    }
+
+    pub fn selected_status(&self) -> BotRowStatus {
+        if let Some(run) = &self.active_run {
+            if let Some(pending) = &run.pending {
+                return match pending.kind {
+                    PendingKind::Approval => BotRowStatus::WaitingApproval,
+                    PendingKind::Question => BotRowStatus::WaitingQuestion,
+                    _ => BotRowStatus::WaitingExternal,
+                };
+            }
+            if run.phase != RunPhase::Interrupted || run.respond_submitting || run.cancel_requested
+            {
+                return BotRowStatus::Working;
+            }
+            return BotRowStatus::Interrupted;
+        }
+        if matches!(self.round_outcome, Some(RoundOutcome::Failed { .. }))
+            || matches!(self.connection, ConnectionState::Failed(_))
+            || self.conversation.history_error.is_some()
+        {
+            return BotRowStatus::Error;
+        }
+        if matches!(self.round_outcome, Some(RoundOutcome::Completed)) {
+            return BotRowStatus::Done;
+        }
+        if matches!(self.round_outcome, Some(RoundOutcome::Interrupted)) {
+            return BotRowStatus::Interrupted;
+        }
+        if matches!(self.round_outcome, Some(RoundOutcome::Stopped)) {
+            return BotRowStatus::Idle;
+        }
+        if !self.catalog_loaded
+            && matches!(
+                self.connection,
+                ConnectionState::Connecting { .. } | ConnectionState::Retrying { .. }
+            )
+        {
+            return BotRowStatus::Unknown;
+        }
+        BotRowStatus::Idle
+    }
+
+    pub fn blocked_kind_for(action: &PendingAction) -> BlockedKind {
+        match action.kind {
+            PendingKind::Approval => BlockedKind::Permission,
+            PendingKind::Question => BlockedKind::Question,
+            PendingKind::View => BlockedKind::Question,
+            PendingKind::Secret | PendingKind::BrowserHold => BlockedKind::Auth,
+            PendingKind::Unknown(_) => {
+                if action.can_respond_via_api {
+                    BlockedKind::Question
+                } else {
+                    BlockedKind::Auth
+                }
+            }
+        }
+    }
+
+    fn compute_busy(&self) -> bool {
+        if matches!(
+            self.connection,
+            ConnectionState::Connecting { .. } | ConnectionState::Retrying { .. }
+        ) || self.catalog_loading
+            || self.conversation.history_initial_loading
+            || self.conversation.history_earlier_loading
+        {
+            return true;
+        }
+        self.active_run.as_ref().is_some_and(|run| {
+            matches!(
+                run.phase,
+                RunPhase::Starting
+                    | RunPhase::Streaming
+                    | RunPhase::WaitingHuman
+                    | RunPhase::Resuming
+            ) || run.respond_submitting
+                || (run.cancel_requested && run.phase != RunPhase::Interrupted)
+        })
+    }
+
+    fn compute_live_round(&self) -> Option<LiveRound> {
+        if let Some(run) = &self.active_run {
+            return Some(if run.phase == RunPhase::Interrupted {
+                LiveRound::Interrupted
+            } else {
+                LiveRound::Working
+            });
+        }
+        match &self.round_outcome {
+            Some(RoundOutcome::Completed) => Some(LiveRound::Completed { msg: None }),
+            Some(RoundOutcome::Failed { msg }) => Some(LiveRound::Failed { msg: msg.clone() }),
+            Some(RoundOutcome::Stopped) => Some(LiveRound::Stopped),
+            Some(RoundOutcome::Interrupted) => Some(LiveRound::Interrupted),
+            None => None,
+        }
+    }
+
+    /// 每次状态变化后调用；内部 tracker 去重，重复调用幂等。
+    pub fn sync_osc(&mut self) {
+        if matches!(self.connection, ConnectionState::ConfigError(_)) {
+            return;
+        }
+        let (bot_key, bot_title) = match self.selected_bot() {
+            Some(row) => (
+                Some(sanitize_single_line(&row.summary.id)),
+                Some(display_title_for_row(row, &self.redactor)),
+            ),
+            None => (None, None),
+        };
+        let pending = self.active_run.as_ref().and_then(|run| {
+            run.pending.as_ref().map(|action| {
+                let summary = self.redactor.redact(&action.summary);
+                BlockedInfo {
+                    kind: Self::blocked_kind_for(action),
+                    summary: (!summary.is_empty()).then_some(summary),
+                }
+            })
+        });
+        let signals = StatusSignals {
+            bot_key,
+            bot_title,
+            pending,
+            busy: self.compute_busy(),
+            live_round: self.compute_live_round(),
+        };
+        if let Some(sequence) = self.osc.observe(&signals) {
+            self.pending_osc.push(sequence);
+        }
+    }
+
+    fn request_catalog_refresh(&mut self) {
+        let request_id = self.alloc_request_id();
+        self.catalog_request_id = Some(request_id);
+        self.catalog_loading = true;
+        self.connection = ConnectionState::Connecting { attempt: 0 };
+        self.pending_commands
+            .push(BridgeCommand::RefreshCatalog { request_id });
+        self.sync_osc();
+    }
+
+    pub fn refresh_catalog(&mut self) {
+        self.request_catalog_refresh();
+    }
+
+    fn selected_display_pair(&self) -> Option<(String, String)> {
+        self.selected_bot().map(|row| {
+            (
+                sanitize_single_line(&row.summary.id),
+                display_title_for_row(row, &self.redactor),
+            )
+        })
+    }
+
+    fn change_selected_bot(&mut self, selected: Option<usize>) {
+        let current_id = self.selected_bot().map(|row| row.summary.id.clone());
+        let target_id = selected
+            .and_then(|index| self.bots.get(index))
+            .map(|row| row.summary.id.clone());
+        if self.selected_bot == selected && current_id == target_id {
+            return;
+        }
+        self.reset_selected_bot(selected);
+    }
+
+    /// 切换到给定 bot 并重置会话/epoch/OSC 状态、发送首屏历史请求。
+    /// 由 catalog 刷新选择变化、Tab 切换与延迟选择调用；调用方负责确认确实发生切换。
+    fn reset_selected_bot(&mut self, selected: Option<usize>) {
+        self.selected_bot = selected;
+        self.epoch = self.epoch.wrapping_add(1);
+        self.deferred_selection = None;
+        self.conversation = ConversationState::default();
+        self.modal = None;
+        self.round_outcome = None;
+        self.scroll = ScrollState::new();
+        self.notice = if self.config_missing {
+            Some(Notice::ConfigMissingFallback)
+        } else {
+            None
+        };
+        let pair = self.selected_display_pair();
+        let (key, title) = match pair {
+            Some((id, name)) => (Some(id), Some(name)),
+            None => (None, None),
+        };
+        if let Some(sequence) = self.osc.switch_bot(key, title) {
+            self.pending_osc.push(sequence);
+        }
+        if let Some(bot_id) = self.selected_bot().map(|row| row.summary.id.clone()) {
+            self.conversation.history_initial_loading = true;
+            self.conversation.history_initial_done = false;
+            let epoch = self.epoch;
+            self.pending_commands.push(BridgeCommand::LoadHistory {
+                epoch,
+                bot_id,
+                cursor: None,
+                limit: HISTORY_PAGE_LIMIT,
+            });
+        }
+        self.sync_osc();
+    }
+
+    /// 活跃 run 期间 catalog 把原选中 bot 移除了：当时保留旧 bot 的流与对话，
+    /// run 结束后再按最新 catalog/首选规则切换并加载历史。
+    fn maybe_apply_deferred_selection(&mut self) {
+        if self.active_run.is_some() {
+            return;
+        }
+        let Some(deferred) = self.deferred_selection.take() else {
+            return;
+        };
+        if let Some(stale_id) = deferred.stale_bot_id.as_deref() {
+            if let Some(position) = self.bots.iter().position(|row| row.summary.id == stale_id) {
+                self.bots.remove(position);
+            }
+        }
+        let preferred = self.preferred_bot_id.trim().to_owned();
+        let target_index = deferred
+            .target_bot_id
+            .as_deref()
+            .and_then(|id| self.bots.iter().position(|row| row.summary.id == id));
+        let (chosen_index, preferred_matched) = match target_index {
+            Some(index) => (Some(index), true),
+            None => choose_preferred_index(&self.bots, &preferred),
+        };
+        self.reset_selected_bot(chosen_index);
+        if !preferred.is_empty() && !preferred_matched && !self.bots.is_empty() {
+            self.notice = Some(Notice::BotNotFound { wanted: preferred });
+            self.sync_osc();
+        }
+    }
+
+    fn set_notice_message(&mut self, message: String) {
+        self.notice = Some(Notice::Message(message));
+    }
+
+    fn append_entry(
+        &mut self,
+        role: ChatRole,
+        text: String,
+        source: EntrySource,
+        time: Option<serde_json::Value>,
+        seq: Option<u64>,
+    ) -> EntryId {
+        let id = self.alloc_entry_id();
+        self.conversation.timeline.push(ChatEntry {
+            id,
+            role,
+            text,
+            source,
+            streaming: false,
+            time,
+            seq,
+            history_key: None,
+        });
+        self.note_content_activity();
+        id
+    }
+
+    fn note_content_activity(&mut self) {
+        if !self.scroll.follow {
+            self.scroll.new_content = true;
+        }
+    }
+
+    fn find_entry_mut(&mut self, id: EntryId) -> Option<&mut ChatEntry> {
+        self.conversation
+            .timeline
+            .iter_mut()
+            .find(|entry| entry.id == id)
+    }
+
+    fn mark_assistant_streaming(&mut self, streaming: bool) {
+        if let Some(id) = self.active_run.as_ref().map(|run| run.assistant_entry_id) {
+            if let Some(entry) = self.find_entry_mut(id) {
+                entry.streaming = streaming;
+            }
+        }
+    }
+
+    fn format_error_text(&self, error: &UiError) -> String {
+        let locale = i18n::active();
+        let mut parts = vec![error.render_title(locale)];
+        if let Some(detail) = error.render_detail(locale, &self.redactor) {
+            parts.push(detail);
+        }
+        parts.extend(error.render_guidance(locale));
+        sanitize_display_text(&parts.join("\n"))
+    }
+
+    fn append_error_entry(&mut self, error: &UiError) {
+        let text = self.format_error_text(error);
+        self.append_entry(ChatRole::Error, text, EntrySource::System, None, None);
+    }
+
+    fn apply_completed(&mut self, output: &RunOutput) {
+        if let Some(id) = self.active_run.as_ref().map(|run| run.assistant_entry_id) {
+            if let Some(entry) = self.find_entry_mut(id) {
+                let output_text = sanitize_display_text(&output.text);
+                let current = entry.text.clone();
+                let final_text = if current.is_empty() || output_text.starts_with(&current) {
+                    output_text
+                } else {
+                    current
+                };
+                if !final_text.is_empty() {
+                    entry.text = final_text;
+                }
+                entry.streaming = false;
+            }
+        }
+        self.active_run = None;
+        self.modal = None;
+        self.round_outcome = Some(RoundOutcome::Completed);
+        self.note_content_activity();
+        self.sync_osc();
+        self.maybe_apply_deferred_selection();
+    }
+
+    fn apply_failed(&mut self, error: Option<&RunError>) {
+        self.mark_assistant_streaming(false);
+        let redacted_message = error
+            .and_then(|error| error.message.as_deref())
+            .map(|message| self.redactor.redact(message))
+            .filter(|message| !message.is_empty());
+        let fallback = self.redactor.redact(&i18n::t("tui.error.run_failed"));
+        let message_for_osc = redacted_message
+            .clone()
+            .filter(|message| !message.is_empty())
+            .unwrap_or_else(|| fallback.clone());
+        let chat_text = sanitize_display_text(&message_for_osc);
+        self.active_run = None;
+        self.modal = None;
+        self.append_entry(ChatRole::Error, chat_text, EntrySource::System, None, None);
+        self.round_outcome = Some(RoundOutcome::Failed {
+            msg: Some(message_for_osc),
+        });
+        self.sync_osc();
+        self.maybe_apply_deferred_selection();
+    }
+
+    fn apply_stopped(&mut self, cancelled: bool) {
+        self.mark_assistant_streaming(false);
+        self.active_run = None;
+        self.modal = None;
+        let text = if cancelled {
+            i18n::t("tui.chat.run_cancelled")
+        } else {
+            i18n::t("tui.chat.run_stopped")
+        };
+        self.append_entry(ChatRole::System, text, EntrySource::System, None, None);
+        self.round_outcome = Some(RoundOutcome::Stopped);
+        self.sync_osc();
+        self.maybe_apply_deferred_selection();
+    }
+
+    fn finish_view_terminal(&mut self, view: &RunView, cancelled: bool) -> bool {
+        match view.run_status() {
+            RunStatus::Completed => {
+                self.apply_completed(&view.output);
+                true
+            }
+            RunStatus::Failed => {
+                self.apply_failed(view.error.as_ref());
+                true
+            }
+            RunStatus::Stopped => {
+                self.apply_stopped(cancelled);
+                true
+            }
+            RunStatus::NeedsVerification => {
+                self.apply_failed(view.error.as_ref());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn apply_stream_interrupted(
+        &mut self,
+        error: UiError,
+        run_id: Option<String>,
+        last_event_id: Option<String>,
+        can_resume: bool,
+    ) {
+        if let Some(active) = self.active_run.as_mut() {
+            if let Some(run_id) = run_id {
+                if !run_id.is_empty() {
+                    active.run_id = Some(run_id);
+                }
+            }
+            active.last_event_id = last_event_id;
+        }
+        let resumable = can_resume
+            && self
+                .active_run
+                .as_ref()
+                .is_some_and(|active| active.run_id.is_some());
+        self.mark_assistant_streaming(false);
+        if resumable {
+            if let Some(active) = self.active_run.as_mut() {
+                active.phase = RunPhase::Interrupted;
+                active.interrupt = Some(error.clone());
+            }
+            self.append_error_entry(&error);
+            self.round_outcome = Some(RoundOutcome::Interrupted);
+            self.sync_osc();
+        } else {
+            self.active_run = None;
+            self.modal = None;
+            self.append_error_entry(&error);
+            self.round_outcome = Some(RoundOutcome::Interrupted);
+            self.sync_osc();
+            self.maybe_apply_deferred_selection();
+        }
+    }
+
+    fn modal_submitting(&self) -> bool {
+        match &self.modal {
+            Some(ModalState::Approval { submitting, .. })
+            | Some(ModalState::Question { submitting, .. })
+            | Some(ModalState::QuestionCustom { submitting, .. }) => *submitting,
+            Some(ModalState::Unavailable { .. }) | None => false,
+        }
+    }
+
+    fn set_modal_submitting(&mut self, submitting: bool) {
+        match &mut self.modal {
+            Some(ModalState::Approval {
+                submitting: flag, ..
+            })
+            | Some(ModalState::Question {
+                submitting: flag, ..
+            })
+            | Some(ModalState::QuestionCustom {
+                submitting: flag, ..
+            }) => *flag = submitting,
+            Some(ModalState::Unavailable { .. }) | None => {}
+        }
+    }
+
+    fn set_modal_error(&mut self, error: Option<UiError>) {
+        match &mut self.modal {
+            Some(ModalState::Approval { error: slot, .. })
+            | Some(ModalState::Question { error: slot, .. })
+            | Some(ModalState::QuestionCustom { error: slot, .. }) => {
+                *slot = error;
+            }
+            Some(ModalState::Unavailable { .. }) | None => {}
+        }
+    }
+
+    fn modal_action_id(&self) -> Option<&str> {
+        match &self.modal {
+            Some(ModalState::Approval { action, .. })
+            | Some(ModalState::Question { action, .. })
+            | Some(ModalState::QuestionCustom { action, .. })
+            | Some(ModalState::Unavailable { action, .. }) => Some(action.action_id.as_str()),
+            None => None,
+        }
+    }
+
+    fn unavailable_reason_for(action: &PendingAction) -> UnavailableReason {
+        match action.kind {
+            PendingKind::Secret => UnavailableReason::Secret,
+            PendingKind::BrowserHold => UnavailableReason::BrowserHold,
+            PendingKind::View => UnavailableReason::View,
+            _ => UnavailableReason::NotApiAnswerable,
+        }
+    }
+
+    fn modal_for_pending(action: PendingAction) -> ModalState {
+        if action.is_api_answerable() {
+            match action.kind {
+                PendingKind::Approval => ModalState::Approval {
+                    action,
+                    selected: ApprovalChoice::Reject,
+                    submitting: false,
+                    error: None,
+                },
+                PendingKind::Question => {
+                    let options = action.options.clone();
+                    ModalState::Question {
+                        action,
+                        selected: 0,
+                        options,
+                        submitting: false,
+                        error: None,
+                    }
+                }
+                _ => ModalState::Unavailable {
+                    reason: Self::unavailable_reason_for(&action),
+                    action,
+                },
+            }
+        } else {
+            ModalState::Unavailable {
+                reason: Self::unavailable_reason_for(&action),
+                action,
+            }
+        }
+    }
+
+    /// 同一 actionId 重复到达时原地更新 modal 内保存的 action/options/可用性，不重开、不丢提交/错误状态。
+    fn update_modal_action(&mut self, pending: PendingAction) {
+        let answerable = pending.is_api_answerable();
+        match self.modal.as_mut() {
+            Some(ModalState::Approval { action, .. })
+                if answerable && matches!(pending.kind, PendingKind::Approval) =>
+            {
+                *action = pending;
+            }
+            Some(ModalState::Question {
+                action,
+                selected,
+                options,
+                ..
+            }) if answerable && matches!(pending.kind, PendingKind::Question) => {
+                let new_options = pending.options.clone();
+                *action = pending;
+                *options = new_options;
+                if *selected > options.len() {
+                    *selected = options.len();
+                }
+            }
+            Some(ModalState::QuestionCustom { action, .. })
+                if answerable && matches!(pending.kind, PendingKind::Question) =>
+            {
+                *action = pending;
+            }
+            Some(ModalState::Unavailable { action, reason }) if !answerable => {
+                let new_reason = Self::unavailable_reason_for(&pending);
+                *action = pending;
+                *reason = new_reason;
+            }
+            Some(_) => {
+                self.modal = Some(Self::modal_for_pending(pending));
+            }
+            None => {}
+        }
+    }
+
+    fn submit_respond(&mut self, action_id: String, answer: RespondAnswer) -> bool {
+        let Some(active) = self.active_run.as_ref() else {
+            return false;
+        };
+        if active.respond_submitting || active.cancel_requested {
+            return false;
+        }
+        let matches_pending = active
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.action_id == action_id && pending.is_api_answerable());
+        if !matches_pending {
+            return false;
+        }
+        let Some(run_id) = active.run_id.clone() else {
+            self.set_notice_message(i18n::t("tui.notice.respond_waiting_run_id"));
+            return false;
+        };
+        let epoch = active.epoch;
+        let bot_id = active.bot_id.clone();
+        let request_id = self.alloc_request_id();
+        if let Some(active) = self.active_run.as_mut() {
+            active.respond_submitting = true;
+            active.respond_request_id = Some(request_id);
+        }
+        self.set_modal_submitting(true);
+        self.set_modal_error(None);
+        self.pending_commands.push(BridgeCommand::Respond {
+            request_id,
+            epoch,
+            bot_id,
+            run_id,
+            action_id,
+            answer,
+        });
+        self.sync_osc();
+        true
+    }
+
+    fn cancel_run(&mut self) {
+        if self.active_run.is_none() {
+            return;
+        }
+        let Some(active_snapshot) = self.active_run.as_ref().map(|active| {
+            (
+                active.request_id,
+                active.epoch,
+                active.bot_id.clone(),
+                active.run_id.clone(),
+                active.cancel_requested,
+            )
+        }) else {
+            return;
+        };
+        let (stream_request_id, epoch, bot_id, run_id, cancel_requested) = active_snapshot;
+        if let Some(run_id) = run_id {
+            if cancel_requested {
+                return;
+            }
+            let request_id = self.alloc_request_id();
+            if let Some(active) = self.active_run.as_mut() {
+                active.cancel_requested = true;
+                active.cancel_request_id = Some(request_id);
+            }
+            self.pending_commands.push(BridgeCommand::CancelRun {
+                request_id,
+                epoch,
+                bot_id,
+                run_id,
+            });
+            self.sync_osc();
+        } else {
+            self.pending_commands.push(BridgeCommand::AbortStream {
+                request_id: stream_request_id,
+            });
+            self.mark_assistant_streaming(false);
+            self.active_run = None;
+            self.modal = None;
+            let text = i18n::t("tui.chat.aborted_before_run_id");
+            self.append_entry(ChatRole::System, text, EntrySource::System, None, None);
+            self.round_outcome = Some(RoundOutcome::Stopped);
+            self.sync_osc();
+            self.maybe_apply_deferred_selection();
+        }
+    }
+
+    fn resume_run_if_interrupted(&mut self) -> bool {
+        let Some(active) = self.active_run.as_ref() else {
+            return false;
+        };
+        if active.phase != RunPhase::Interrupted {
+            return false;
+        }
+        let Some(run_id) = active.run_id.clone() else {
+            return false;
+        };
+        let epoch = active.epoch;
+        let bot_id = active.bot_id.clone();
+        let last_event_id = active.last_event_id.clone();
+        let request_id = self.alloc_request_id();
+        if let Some(active) = self.active_run.as_mut() {
+            active.request_id = request_id;
+            active.phase = RunPhase::Resuming;
+            active.interrupt = None;
+        }
+        self.mark_assistant_streaming(true);
+        self.pending_commands.push(BridgeCommand::ResumeRun {
+            request_id,
+            epoch,
+            bot_id,
+            run_id,
+            last_event_id,
+        });
+        self.sync_osc();
+        true
+    }
+
+    fn send_input(&mut self) {
+        if self.input.is_blank() {
+            return;
+        }
+        if self.selected_bot().is_none() {
+            self.set_notice_message(i18n::t("tui.notice.no_bot_selected"));
+            return;
+        }
+        if self.active_run.is_some() {
+            self.set_notice_message(i18n::t("tui.notice.run_active"));
+            return;
+        }
+        if !matches!(self.connection, ConnectionState::Connected) {
+            self.set_notice_message(i18n::t("tui.notice.not_connected"));
+            return;
+        }
+        if !self.conversation.history_initial_done {
+            self.set_notice_message(i18n::t("tui.input.disabled_history_loading"));
+            return;
+        }
+        if self.modal.is_some() {
+            return;
+        }
+        let text = self.input.value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let Some(bot_id) = self.selected_bot().map(|row| row.summary.id.clone()) else {
+            return;
+        };
+        self.input.clear();
+        let epoch = self.epoch;
+        let request_id = self.alloc_request_id();
+        let user_entry_id = self.alloc_entry_id();
+        let assistant_entry_id = self.alloc_entry_id();
+        let display_text = sanitize_display_text(&text);
+        self.conversation.timeline.push(ChatEntry {
+            id: user_entry_id,
+            role: ChatRole::User,
+            text: display_text,
+            source: EntrySource::LiveUser,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        self.conversation.timeline.push(ChatEntry {
+            id: assistant_entry_id,
+            role: ChatRole::Assistant,
+            text: String::new(),
+            source: EntrySource::LiveStream,
+            streaming: true,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        self.active_run = Some(ActiveRun {
+            request_id,
+            epoch,
+            bot_id: bot_id.clone(),
+            run_id: None,
+            phase: RunPhase::Starting,
+            pending: None,
+            last_event_id: None,
+            last_seq: None,
+            user_entry_id,
+            assistant_entry_id,
+            cancel_requested: false,
+            cancel_request_id: None,
+            respond_request_id: None,
+            respond_submitting: false,
+            interrupt: None,
+            session_id: None,
+        });
+        self.round_outcome = None;
+        self.modal = None;
+        self.notice = None;
+        self.scroll.follow = true;
+        self.scroll.scroll_back = 0;
+        self.scroll.new_content = false;
+        self.osc.begin_round();
+        self.pending_commands.push(BridgeCommand::SendMessage {
+            request_id,
+            epoch,
+            bot_id,
+            text,
+        });
+        self.sync_osc();
+    }
+
+    fn request_earlier_history(&mut self) {
+        if !self.conversation.history_initial_done
+            || self.conversation.history_initial_loading
+            || self.conversation.history_earlier_loading
+        {
+            return;
+        }
+        let Some(bot_id) = self.selected_bot().map(|row| row.summary.id.clone()) else {
+            return;
+        };
+        let Some(cursor) = self.conversation.history_cursor.clone() else {
+            return;
+        };
+        let epoch = self.epoch;
+        self.conversation.history_earlier_loading = true;
+        self.conversation.history_error = None;
+        self.pending_commands.push(BridgeCommand::LoadHistory {
+            epoch,
+            bot_id,
+            cursor: Some(cursor),
+            limit: HISTORY_PAGE_LIMIT,
+        });
+        self.sync_osc();
+    }
+
+    fn reload_history(&mut self) {
+        if self.active_run.is_some() {
+            self.set_notice_message(i18n::t("tui.notice.reload_during_run"));
+            return;
+        }
+        let Some(bot_id) = self.selected_bot().map(|row| row.summary.id.clone()) else {
+            self.set_notice_message(i18n::t("tui.notice.no_bot_selected"));
+            return;
+        };
+        self.conversation.history_initial_loading = true;
+        self.conversation.history_initial_done = false;
+        self.conversation.history_earlier_loading = false;
+        self.conversation.history_error = None;
+        // 重载属于新的历史会话代次：旧首屏或更早页响应即使仍在途，也会因 epoch 不匹配被丢弃。
+        self.epoch = self.epoch.wrapping_add(1);
+        let epoch = self.epoch;
+        self.pending_commands.push(BridgeCommand::LoadHistory {
+            epoch,
+            bot_id,
+            cursor: None,
+            limit: HISTORY_PAGE_LIMIT,
+        });
+        self.sync_osc();
+    }
+
+    fn scroll_up(&mut self, lines: usize) {
+        self.scroll.follow = false;
+        self.scroll.scroll_back = self
+            .scroll
+            .scroll_back
+            .saturating_add(lines)
+            .min(self.scroll.max_scroll);
+    }
+
+    fn scroll_down(&mut self, lines: usize) {
+        if self.scroll.follow {
+            return;
+        }
+        self.scroll.scroll_back = self.scroll.scroll_back.saturating_sub(lines);
+        if self.scroll.scroll_back == 0 {
+            self.scroll.new_content = false;
+        }
+    }
+
+    fn page_up(&mut self) {
+        let was_at_top = self.scroll.scroll_back >= self.scroll.max_scroll;
+        let page = self.scroll.viewport_lines.max(1);
+        if self.scroll.max_scroll > 0 {
+            self.scroll.follow = false;
+            self.scroll.scroll_back = self
+                .scroll
+                .scroll_back
+                .saturating_add(page)
+                .min(self.scroll.max_scroll);
+        }
+        if was_at_top {
+            self.request_earlier_history();
+        }
+    }
+
+    fn page_down(&mut self) {
+        if self.scroll.follow {
+            return;
+        }
+        let page = self.scroll.viewport_lines.max(1);
+        self.scroll_down(page);
+    }
+
+    fn scroll_to_bottom(&mut self) {
+        self.scroll.follow = true;
+        self.scroll.scroll_back = 0;
+        self.scroll.new_content = false;
+    }
+
+    fn switch_bot_relative(&mut self, forward: bool) {
+        if self.active_run.is_some() {
+            self.set_notice_message(i18n::t("tui.notice.run_active"));
+            return;
+        }
+        if self.bots.is_empty() {
+            return;
+        }
+        let current = self.selected_bot.unwrap_or(0);
+        let next = if forward {
+            (current + 1) % self.bots.len()
+        } else {
+            (current + self.bots.len() - 1) % self.bots.len()
+        };
+        if self.bots.len() > 1 {
+            self.change_selected_bot(Some(next));
+        }
+    }
+
+    fn close_or_back_modal(&mut self) {
+        if self.modal_submitting() {
+            return;
+        }
+        let modal = self.modal.take();
+        if let Some(ModalState::QuestionCustom { action, error, .. }) = modal {
+            let options = action.options.clone();
+            let selected = options.len();
+            self.modal = Some(ModalState::Question {
+                action,
+                selected,
+                options,
+                submitting: false,
+                error,
+            });
+        }
+    }
+
+    fn handle_modal_key(&mut self, key: KeyEvent) {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+            self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('x') {
+            self.cancel_run();
+            return;
+        }
+        if key.code == KeyCode::Esc {
+            self.close_or_back_modal();
+            self.sync_osc();
+            return;
+        }
+        if self.modal_submitting() {
+            return;
+        }
+        match self.modal.clone() {
+            Some(ModalState::Approval {
+                action,
+                selected,
+                submitting: _,
+                error: _,
+            }) => match key.code {
+                KeyCode::Up | KeyCode::Left | KeyCode::Char('k') => {
+                    if let Some(ModalState::Approval { selected: slot, .. }) = self.modal.as_mut() {
+                        *slot = ApprovalChoice::Allow;
+                    }
+                }
+                KeyCode::Down | KeyCode::Right | KeyCode::Char('j') => {
+                    if let Some(ModalState::Approval { selected: slot, .. }) = self.modal.as_mut() {
+                        *slot = ApprovalChoice::Reject;
+                    }
+                }
+                KeyCode::Enter => {
+                    let _ = self.submit_respond(
+                        action.action_id.clone(),
+                        RespondAnswer::Approval(selected.clone()),
+                    );
+                }
+                _ => {}
+            },
+            Some(ModalState::Question {
+                action,
+                selected,
+                options,
+                submitting: _,
+                error: _,
+            }) => match key.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if let Some(ModalState::Question { selected: slot, .. }) = self.modal.as_mut() {
+                        *slot = slot.saturating_sub(1);
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    let max_index = options.len();
+                    if let Some(ModalState::Question { selected: slot, .. }) = self.modal.as_mut() {
+                        *slot = (*slot + 1).min(max_index);
+                    }
+                }
+                KeyCode::Enter => {
+                    if selected < options.len() {
+                        let label = options[selected].label.clone();
+                        let _ = self.submit_respond(
+                            action.action_id.clone(),
+                            RespondAnswer::Selected(vec![label]),
+                        );
+                    } else {
+                        self.modal = Some(ModalState::QuestionCustom {
+                            action,
+                            input: InputState::new(),
+                            submitting: false,
+                            error: None,
+                        });
+                    }
+                }
+                _ => {}
+            },
+            Some(ModalState::QuestionCustom {
+                action,
+                mut input,
+                submitting: _,
+                error,
+            }) => match key.code {
+                KeyCode::Enter => {
+                    let text = input.value().trim().to_owned();
+                    if text.is_empty() {
+                        self.modal = Some(ModalState::QuestionCustom {
+                            action,
+                            input,
+                            submitting: false,
+                            error,
+                        });
+                        self.set_notice_message(i18n::t("tui.input.empty_custom"));
+                        return;
+                    }
+                    let _ =
+                        self.submit_respond(action.action_id.clone(), RespondAnswer::Custom(text));
+                }
+                _ => {
+                    if key_to_input_request(&key).is_some() {
+                        let _ = input.handle_key(&key);
+                    }
+                    self.modal = Some(ModalState::QuestionCustom {
+                        action,
+                        input,
+                        submitting: false,
+                        error,
+                    });
+                }
+            },
+            Some(ModalState::Unavailable { .. }) if key.code == KeyCode::Enter => {
+                self.set_notice_message(i18n::t("tui.notice.external_action_required"));
+            }
+            Some(ModalState::Unavailable { .. }) | None => {}
+        }
+    }
+
+    fn handle_normal_key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        if control && key.code == KeyCode::Char('q') {
+            if self.active_run.is_none() {
+                self.quit = Some(QuitReason::Normal);
+            } else {
+                self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
+            }
+            return;
+        }
+        if control && key.code == KeyCode::Char('x') {
+            self.cancel_run();
+            return;
+        }
+        if control && key.code == KeyCode::Char('a') {
+            if self.modal.is_none() {
+                if let Some(pending) = self.active_run.as_ref().and_then(|run| run.pending.clone())
+                {
+                    self.modal = Some(Self::modal_for_pending(pending));
+                }
+            }
+            return;
+        }
+        if (control && key.code == KeyCode::Char('r')) || key.code == KeyCode::F(5) {
+            self.resume_run_if_interrupted();
+            self.request_catalog_refresh();
+            return;
+        }
+        if control && key.code == KeyCode::Char('l') {
+            self.reload_history();
+            return;
+        }
+        if control && key.code == KeyCode::End {
+            self.scroll_to_bottom();
+            return;
+        }
+        match key.code {
+            KeyCode::F(1) => {
+                self.help_open = true;
+                self.help_scroll = 0;
+                self.help_max_scroll = 0;
+            }
+            KeyCode::Tab => self.switch_bot_relative(true),
+            KeyCode::BackTab => self.switch_bot_relative(false),
+            KeyCode::Up => self.scroll_up(1),
+            KeyCode::Down => self.scroll_down(1),
+            KeyCode::PageUp => self.page_up(),
+            KeyCode::PageDown => self.page_down(),
+            KeyCode::Esc => {}
+            KeyCode::Enter => self.send_input(),
+            _ => {
+                if key_to_input_request(&key).is_some() {
+                    self.input.handle_key(&key);
+                }
+            }
+        }
+    }
+
+    pub fn on_key(&mut self, key: KeyEvent) {
+        if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+            return;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.quit = Some(QuitReason::Interrupted);
+            return;
+        }
+        if matches!(self.connection, ConnectionState::ConfigError(_)) {
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+                self.quit = Some(QuitReason::StartupError);
+            }
+            return;
+        }
+        if self.modal.is_some() {
+            self.handle_modal_key(key);
+            return;
+        }
+        if self.help_open {
+            if key.code == KeyCode::Esc || key.code == KeyCode::F(1) {
+                self.help_open = false;
+                self.help_scroll = 0;
+                return;
+            }
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+                self.set_notice_message(i18n::t("tui.notice.quit_blocked"));
+                return;
+            }
+            let page = self.help_viewport.max(1);
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.help_scroll = self.help_scroll.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.help_scroll = self.help_scroll.saturating_add(1).min(self.help_max_scroll);
+                }
+                KeyCode::PageUp => {
+                    self.help_scroll = self.help_scroll.saturating_sub(page);
+                }
+                KeyCode::PageDown => {
+                    self.help_scroll = self
+                        .help_scroll
+                        .saturating_add(page)
+                        .min(self.help_max_scroll);
+                }
+                _ => {}
+            }
+            return;
+        }
+        self.handle_normal_key(key);
+    }
+
+    /// bracketed paste 文本按单行输入插入：换行/控制符折成空格，绝不作为 Enter 触发发送或提交。
+    pub fn on_paste(&mut self, text: String) {
+        if matches!(self.connection, ConnectionState::ConfigError(_)) {
+            return;
+        }
+        let cleaned = sanitize_single_line(&text);
+        if cleaned.is_empty() {
+            return;
+        }
+        if let Some(modal) = self.modal.as_mut() {
+            if let ModalState::QuestionCustom {
+                input, submitting, ..
+            } = modal
+            {
+                if !*submitting {
+                    input.insert_text(&cleaned);
+                }
+            }
+            return;
+        }
+        if self.help_open {
+            return;
+        }
+        self.input.insert_text(&cleaned);
+    }
+
+    pub fn on_resize(&mut self) {
+        self.scroll.scroll_back = self.scroll.scroll_back.min(self.scroll.max_scroll);
+        self.help_scroll = self.help_scroll.min(self.help_max_scroll);
+    }
+
+    fn apply_catalog_loaded(
+        &mut self,
+        request_id: u64,
+        bots: Vec<BotSummary>,
+        health: Option<DsBotHealth>,
+        error: Option<DsBotApiError>,
+    ) {
+        if self.catalog_request_id != Some(request_id) {
+            return;
+        }
+        self.catalog_loading = false;
+        if let Some(error) = error {
+            self.connection = ConnectionState::Failed(UiError::from_api(error, &self.redactor));
+            self.sync_osc();
+            return;
+        }
+        if let Some(health) = health {
+            self.health = Some(health);
+        }
+        self.catalog_loaded = true;
+        if !matches!(self.connection, ConnectionState::Connected) {
+            self.connection = ConnectionState::Connected;
+        }
+        let old_row = self.selected_bot().cloned();
+        let old_index = self.selected_bot;
+        let old_selected_id = old_row.as_ref().map(|row| row.summary.id.clone());
+        let rows: Vec<BotRow> = bots
+            .into_iter()
+            .map(|summary| {
+                let display_name = display_name_for(&summary);
+                BotRow {
+                    summary,
+                    display_name,
+                }
+            })
+            .collect();
+        let preferred = self.preferred_bot_id.trim().to_owned();
+        let kept_index = old_selected_id
+            .as_deref()
+            .and_then(|id| rows.iter().position(|row| row.summary.id == id));
+        let (chosen_index, preferred_matched) = match kept_index {
+            Some(index) => (Some(index), true),
+            None => choose_preferred_index(&rows, &preferred),
+        };
+        let new_selected_id = chosen_index
+            .and_then(|index| rows.get(index))
+            .map(|row| row.summary.id.clone());
+        let selection_changed = new_selected_id != old_selected_id;
+        if selection_changed && self.active_run.is_some() {
+            // 活跃 run 仍属于旧 bot；此时不切换选中 bot/对话/OSC。
+            // 保留旧 bot 行继续显示并等待 run 结束后再切换、重置与加载新 bot 历史。
+            let stale_id = old_selected_id.clone();
+            let mut rows = rows;
+            let keep_index = if let (Some(stale_id), Some(stale_row)) = (stale_id.clone(), old_row)
+            {
+                match rows.iter().position(|row| row.summary.id == stale_id) {
+                    Some(position) => Some(position),
+                    None => {
+                        let position = old_index.unwrap_or(0).min(rows.len());
+                        rows.insert(position, stale_row);
+                        Some(position)
+                    }
+                }
+            } else {
+                None
+            };
+            self.bots = rows;
+            self.selected_bot = keep_index;
+            self.deferred_selection = Some(DeferredSelection {
+                target_bot_id: new_selected_id,
+                stale_bot_id: stale_id,
+            });
+            if !preferred.is_empty() && !preferred_matched && !self.bots.is_empty() {
+                self.notice = Some(Notice::BotNotFound { wanted: preferred });
+            }
+        } else if selection_changed {
+            self.bots = rows;
+            self.reset_selected_bot(chosen_index);
+            if !preferred.is_empty() && !preferred_matched && !self.bots.is_empty() {
+                self.notice = Some(Notice::BotNotFound { wanted: preferred });
+            }
+        } else {
+            self.bots = rows;
+            self.deferred_selection = None;
+            self.selected_bot = chosen_index;
+            if !preferred.is_empty()
+                && !preferred_matched
+                && old_selected_id.is_none()
+                && !self.bots.is_empty()
+            {
+                self.notice = Some(Notice::BotNotFound { wanted: preferred });
+            }
+        }
+        self.sync_osc();
+    }
+
+    fn apply_history_loaded(
+        &mut self,
+        epoch: u64,
+        bot_id: String,
+        requested_cursor: Option<HistoryCursor>,
+        result: Result<HistoryResponse, DsBotApiError>,
+    ) {
+        if epoch != self.epoch {
+            return;
+        }
+        if self.selected_bot_id() != Some(bot_id.as_str()) {
+            return;
+        }
+        let initial = requested_cursor.is_none();
+        match result {
+            Err(error) => {
+                let ui = UiError::from_api(error, &self.redactor);
+                if initial {
+                    self.conversation.history_initial_loading = false;
+                    self.conversation.history_initial_done = true;
+                } else {
+                    self.conversation.history_earlier_loading = false;
+                }
+                self.conversation.history_error = Some(ui);
+                self.sync_osc();
+            }
+            Ok(response) => {
+                let part_scope = if let Some(cursor) = &requested_cursor {
+                    format!("part:{}", cursor.part)
+                } else if let Some(cursor) = &response.cursor {
+                    match cursor.before_seq {
+                        Some(_) => format!("part:{}", cursor.part),
+                        None => format!("part:{}", cursor.part.saturating_add(1)),
+                    }
+                } else {
+                    self.selected_bot()
+                        .and_then(|row| row.summary.session_id.as_deref())
+                        .filter(|session_id| !session_id.is_empty())
+                        .map(|session_id| format!("session:{session_id}"))
+                        .unwrap_or_else(|| "part:current".to_owned())
+                };
+                let drafts = history_drafts(&response.items, &part_scope);
+                if initial {
+                    self.replace_history_first_page(drafts);
+                    self.conversation.history_initial_loading = false;
+                    self.conversation.history_initial_done = true;
+                    self.conversation.history_loaded = true;
+                    self.conversation.history_earlier_loading = false;
+                } else {
+                    self.prepend_history_page(drafts);
+                    self.conversation.history_earlier_loading = false;
+                }
+                self.conversation.history_cursor = response.cursor;
+                self.conversation.history_error = None;
+                self.sync_osc();
+            }
+        }
+    }
+
+    fn replace_history_first_page(&mut self, drafts: Vec<DraftEntry>) {
+        let mut seen = HashSet::new();
+        let mut new_history = Vec::new();
+        for draft in drafts {
+            if seen.insert(draft.key.clone()) {
+                new_history.push(self.instantiate_draft(draft, EntrySource::History));
+            }
+        }
+        let old_timeline = std::mem::take(&mut self.conversation.timeline);
+        let mut used = vec![false; new_history.len()];
+        let mut remaining_live = Vec::new();
+        let mut trailing = Vec::new();
+        for entry in old_timeline {
+            match entry.source {
+                EntrySource::History => {}
+                EntrySource::LiveUser | EntrySource::LiveStream => {
+                    let matched = new_history.iter().enumerate().find_map(|(index, history)| {
+                        (!used[index] && history.role == entry.role && history.text == entry.text)
+                            .then_some(index)
+                    });
+                    if let Some(index) = matched {
+                        used[index] = true;
+                    } else {
+                        remaining_live.push(entry);
+                    }
+                }
+                EntrySource::System => trailing.push(entry),
+            }
+        }
+        let mut timeline =
+            Vec::with_capacity(new_history.len() + remaining_live.len() + trailing.len());
+        timeline.extend(new_history);
+        timeline.extend(remaining_live);
+        timeline.extend(trailing);
+        self.conversation.timeline = timeline;
+    }
+
+    fn prepend_history_page(&mut self, drafts: Vec<DraftEntry>) {
+        let mut seen: HashSet<HistoryKey> = self
+            .conversation
+            .timeline
+            .iter()
+            .filter(|entry| entry.source == EntrySource::History)
+            .map(history_key_for_entry)
+            .collect();
+        let mut prefix = Vec::new();
+        for draft in drafts {
+            if seen.insert(draft.key.clone()) {
+                prefix.push(self.instantiate_draft(draft, EntrySource::History));
+            }
+        }
+        if !prefix.is_empty() {
+            // 滚动锚点由 render 按 max_scroll 的真实换行增量推进（含条目换行/角色前缀/宽字符），
+            // 这里不按条目数猜行数。
+            self.conversation.timeline.splice(0..0, prefix);
+        }
+    }
+
+    fn instantiate_draft(&mut self, draft: DraftEntry, source: EntrySource) -> ChatEntry {
+        let id = self.alloc_entry_id();
+        ChatEntry {
+            id,
+            role: draft.role,
+            text: draft.text,
+            source,
+            streaming: false,
+            time: draft.time,
+            seq: draft.seq,
+            history_key: Some(draft.key),
+        }
+    }
+
+    fn apply_respond_finished(
+        &mut self,
+        request_id: u64,
+        epoch: u64,
+        bot_id: String,
+        run_id: String,
+        action_id: String,
+        result: Result<RunView, DsBotApiError>,
+    ) {
+        let matches_request = self.active_run.as_ref().is_some_and(|active| {
+            active.respond_request_id == Some(request_id)
+                && active.epoch == epoch
+                && active.epoch == self.epoch
+                && active.bot_id == bot_id
+                && active.run_id.as_deref() == Some(run_id.as_str())
+        });
+        if !matches_request {
+            return;
+        }
+        let pending_matches = self.active_run.as_ref().is_some_and(|active| {
+            active
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.action_id == action_id)
+        });
+        if let Some(active) = self.active_run.as_mut() {
+            active.respond_submitting = false;
+            active.respond_request_id = None;
+        }
+        if !pending_matches {
+            // 应答在途时 pending 已被新的 human.required 替换或已清除：迟到结果幂等忽略，
+            // 但提交标志必须已清理，否则新弹层会永久无法提交。
+            return;
+        }
+        match result {
+            Ok(view) => {
+                if !view.run_id.is_empty() {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.run_id = Some(view.run_id.clone());
+                    }
+                }
+                if self.finish_view_terminal(&view, false) {
+                    return;
+                }
+                let preserve_interrupted = self
+                    .active_run
+                    .as_ref()
+                    .is_some_and(|active| active.phase == RunPhase::Interrupted);
+                if let Some(pending) = view.pending_action.clone() {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.pending = Some(pending.clone());
+                        if !preserve_interrupted {
+                            active.phase = RunPhase::WaitingHuman;
+                        }
+                    }
+                    let same_modal = self.modal_action_id() == Some(pending.action_id.as_str());
+                    if same_modal {
+                        self.update_modal_action(pending);
+                        self.set_modal_submitting(false);
+                        self.set_modal_error(None);
+                    } else {
+                        self.modal = Some(Self::modal_for_pending(pending));
+                    }
+                } else {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.pending = None;
+                        if !preserve_interrupted {
+                            active.phase = RunPhase::Streaming;
+                        }
+                    }
+                    self.modal = None;
+                }
+                self.sync_osc();
+            }
+            Err(error) => {
+                let conflict = error.is_conflict();
+                let stale_code = matches!(
+                    error.code(),
+                    Some("run/stale-action") | Some("run/not-waiting")
+                );
+                let ui = UiError::from_api(error, &self.redactor);
+                if conflict || stale_code {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.pending = None;
+                        if active.phase == RunPhase::WaitingHuman {
+                            active.phase = RunPhase::Streaming;
+                        }
+                    }
+                    self.modal = None;
+                    self.append_error_entry(&ui);
+                    self.sync_osc();
+                } else {
+                    let pending = self
+                        .active_run
+                        .as_ref()
+                        .and_then(|active| active.pending.clone());
+                    if self.modal.is_none() {
+                        if let Some(pending) = pending {
+                            let mut modal = Self::modal_for_pending(pending);
+                            modal_set_error_slot(&mut modal, ui.clone());
+                            self.modal = Some(modal);
+                        }
+                    } else {
+                        self.set_modal_submitting(false);
+                        self.set_modal_error(Some(ui));
+                    }
+                    self.sync_osc();
+                }
+            }
+        }
+    }
+
+    fn apply_cancel_finished(
+        &mut self,
+        request_id: u64,
+        epoch: u64,
+        bot_id: String,
+        run_id: String,
+        result: Result<RunView, DsBotApiError>,
+    ) {
+        let matches = self.active_run.as_ref().is_some_and(|active| {
+            active.cancel_request_id == Some(request_id)
+                && active.epoch == epoch
+                && active.epoch == self.epoch
+                && active.bot_id == bot_id
+                && active.run_id.as_deref() == Some(run_id.as_str())
+        });
+        if !matches {
+            return;
+        }
+        let cancelled = self
+            .active_run
+            .as_ref()
+            .is_some_and(|active| active.cancel_requested);
+        match result {
+            Ok(view) => {
+                if !view.run_id.is_empty() {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.run_id = Some(view.run_id.clone());
+                    }
+                }
+                if self.finish_view_terminal(&view, cancelled) {
+                    return;
+                }
+                if let Some(active) = self.active_run.as_mut() {
+                    active.cancel_request_id = None;
+                }
+                self.sync_osc();
+            }
+            Err(error) => {
+                let not_found = error.is_not_found() || error.code() == Some("run/not-found");
+                let ui = UiError::from_api(error, &self.redactor);
+                if not_found {
+                    self.mark_assistant_streaming(false);
+                    self.active_run = None;
+                    self.modal = None;
+                    self.append_error_entry(&ui);
+                    self.round_outcome = Some(RoundOutcome::Stopped);
+                    self.sync_osc();
+                    self.maybe_apply_deferred_selection();
+                } else {
+                    if let Some(active) = self.active_run.as_mut() {
+                        active.cancel_requested = false;
+                        active.cancel_request_id = None;
+                    }
+                    self.append_error_entry(&ui);
+                    self.sync_osc();
+                }
+            }
+        }
+    }
+
+    fn apply_human_required(&mut self, pending_action: PendingAction) {
+        let previous_pending_id = self.active_run.as_ref().and_then(|active| {
+            active
+                .pending
+                .as_ref()
+                .map(|pending| pending.action_id.clone())
+        });
+        let same_pending =
+            previous_pending_id.as_deref() == Some(pending_action.action_id.as_str());
+        if let Some(active) = self.active_run.as_mut() {
+            if !same_pending {
+                // 新 pending 替换旧 pending 时，旧应答结果已无意义，立即释放提交锁以便新弹层可提交。
+                active.respond_submitting = false;
+                active.respond_request_id = None;
+            }
+            active.pending = Some(pending_action.clone());
+            if active.phase != RunPhase::Interrupted {
+                active.phase = RunPhase::WaitingHuman;
+            }
+        }
+        if same_pending {
+            // 同一 actionId 重复只更新，不重开；用户按 Esc 关闭后也必须保持关闭，等待 Ctrl+A。
+            if self.modal.is_some() {
+                if self.modal_action_id() == Some(pending_action.action_id.as_str()) {
+                    self.update_modal_action(pending_action);
+                } else {
+                    self.modal = Some(Self::modal_for_pending(pending_action));
+                }
+            }
+        } else {
+            self.modal = Some(Self::modal_for_pending(pending_action));
+        }
+        self.sync_osc();
+    }
+
+    fn apply_stream_frame(
+        &mut self,
+        request_id: u64,
+        epoch: u64,
+        bot_id: String,
+        frame_id: Option<String>,
+        event: RunEvent,
+    ) {
+        let matches = self.active_run.as_ref().is_some_and(|active| {
+            active.request_id == request_id
+                && active.epoch == epoch
+                && active.epoch == self.epoch
+                && active.bot_id == bot_id
+        });
+        if !matches {
+            return;
+        }
+        if let Some(active) = self.active_run.as_mut() {
+            if let Some(id) = &frame_id {
+                if let Some(seq) = frame_seq(id) {
+                    if active.last_seq.is_some_and(|last| seq <= last) {
+                        return;
+                    }
+                    active.last_seq = Some(active.last_seq.map_or(seq, |last| last.max(seq)));
+                }
+                active.last_event_id = Some(id.clone());
+            }
+            if let Some(run_id) = event.run_id() {
+                if !run_id.is_empty() {
+                    active.run_id = Some(run_id.to_owned());
+                }
+            }
+        }
+        match event {
+            RunEvent::RunStarted { session_id, .. } => {
+                if let Some(active) = self.active_run.as_mut() {
+                    active.session_id = session_id;
+                    if active.phase != RunPhase::WaitingHuman {
+                        active.phase = RunPhase::Streaming;
+                    }
+                }
+                self.sync_osc();
+            }
+            RunEvent::Delta { text, .. } => {
+                if let Some(id) = self
+                    .active_run
+                    .as_ref()
+                    .map(|active| active.assistant_entry_id)
+                {
+                    let cleaned = sanitize_display_text(&text);
+                    if !cleaned.is_empty() {
+                        if let Some(entry) = self.find_entry_mut(id) {
+                            entry.text.push_str(&cleaned);
+                            entry.streaming = true;
+                        }
+                        self.note_content_activity();
+                    }
+                }
+                self.sync_osc();
+            }
+            RunEvent::HumanRequired { pending_action, .. } => {
+                self.apply_human_required(pending_action);
+            }
+            RunEvent::RunResumed { .. } => {
+                if let Some(active) = self.active_run.as_mut() {
+                    active.pending = None;
+                    active.phase = RunPhase::Streaming;
+                    active.respond_submitting = false;
+                    active.respond_request_id = None;
+                }
+                self.modal = None;
+                self.sync_osc();
+            }
+            RunEvent::RunCompleted { output, .. } => {
+                self.apply_completed(&output);
+            }
+            RunEvent::RunFailed { error, .. } => {
+                self.apply_failed(error.as_ref());
+            }
+            RunEvent::RunStopped { .. } => {
+                let cancelled = self
+                    .active_run
+                    .as_ref()
+                    .is_some_and(|active| active.cancel_requested);
+                self.apply_stopped(cancelled);
+            }
+            RunEvent::Unknown { .. } => {}
+        }
+    }
+
+    pub fn on_bridge_event(&mut self, event: BridgeEvent) {
+        match event {
+            BridgeEvent::Connection { request_id, phase } => {
+                if let Some(request_id) = request_id {
+                    if self.catalog_request_id != Some(request_id) {
+                        return;
+                    }
+                }
+                match phase {
+                    ConnectionPhase::Connecting { attempt } => {
+                        self.connection = ConnectionState::Connecting { attempt };
+                        self.sync_osc();
+                    }
+                    ConnectionPhase::Connected => {
+                        self.connection = ConnectionState::Connected;
+                        self.sync_osc();
+                    }
+                    ConnectionPhase::Retrying {
+                        attempt,
+                        max,
+                        delay_ms,
+                    } => {
+                        self.connection = ConnectionState::Retrying {
+                            attempt,
+                            max,
+                            delay_ms,
+                        };
+                        self.sync_osc();
+                    }
+                    ConnectionPhase::Failed { error } => {
+                        self.connection =
+                            ConnectionState::Failed(UiError::from_api(error, &self.redactor));
+                        self.catalog_loading = false;
+                        self.sync_osc();
+                    }
+                }
+            }
+            BridgeEvent::CatalogLoaded {
+                request_id,
+                bots,
+                health,
+                error,
+            } => {
+                self.apply_catalog_loaded(request_id, bots, health, error);
+            }
+            BridgeEvent::HistoryLoaded {
+                epoch,
+                bot_id,
+                requested_cursor,
+                result,
+            } => {
+                self.apply_history_loaded(epoch, bot_id, requested_cursor, result);
+            }
+            BridgeEvent::StreamOpened {
+                request_id,
+                epoch,
+                bot_id,
+                resumed,
+            } => {
+                let matches = self.active_run.as_ref().is_some_and(|active| {
+                    active.request_id == request_id
+                        && active.epoch == epoch
+                        && active.epoch == self.epoch
+                        && active.bot_id == bot_id
+                });
+                if !matches {
+                    return;
+                }
+                let has_pending = self
+                    .active_run
+                    .as_ref()
+                    .is_some_and(|active| active.pending.is_some());
+                if let Some(active) = self.active_run.as_mut() {
+                    active.phase = if has_pending {
+                        RunPhase::WaitingHuman
+                    } else {
+                        RunPhase::Streaming
+                    };
+                    if resumed {
+                        active.interrupt = None;
+                    }
+                }
+                if resumed {
+                    self.mark_assistant_streaming(!has_pending);
+                }
+                self.sync_osc();
+            }
+            BridgeEvent::RunFrame {
+                request_id,
+                epoch,
+                bot_id,
+                frame_id,
+                event,
+            } => {
+                self.apply_stream_frame(request_id, epoch, bot_id, frame_id, event);
+            }
+            BridgeEvent::SendFailed {
+                request_id,
+                epoch,
+                bot_id,
+                error,
+            } => {
+                let matches = self.active_run.as_ref().is_some_and(|active| {
+                    active.request_id == request_id
+                        && active.epoch == epoch
+                        && active.epoch == self.epoch
+                        && active.bot_id == bot_id
+                });
+                if !matches {
+                    return;
+                }
+                let ui = UiError::from_api(error, &self.redactor);
+                self.mark_assistant_streaming(false);
+                self.active_run = None;
+                self.modal = None;
+                self.append_error_entry(&ui);
+                let msg = self.redactor.redact(&ui.render_title(i18n::active()));
+                self.round_outcome = Some(RoundOutcome::Failed {
+                    msg: (!msg.is_empty()).then_some(msg),
+                });
+                self.sync_osc();
+                self.maybe_apply_deferred_selection();
+            }
+            BridgeEvent::StreamInterrupted {
+                request_id,
+                epoch,
+                bot_id,
+                run_id,
+                last_event_id,
+                error,
+                can_resume,
+            } => {
+                let matches = self.active_run.as_ref().is_some_and(|active| {
+                    active.request_id == request_id
+                        && active.epoch == epoch
+                        && active.epoch == self.epoch
+                        && active.bot_id == bot_id
+                });
+                if !matches {
+                    return;
+                }
+                let ui = UiError::from_api(error, &self.redactor);
+                self.apply_stream_interrupted(ui, run_id, last_event_id, can_resume);
+            }
+            BridgeEvent::StreamFinished {
+                request_id,
+                epoch,
+                bot_id,
+            } => {
+                let matches = self.active_run.as_ref().is_some_and(|active| {
+                    active.request_id == request_id
+                        && active.epoch == epoch
+                        && active.epoch == self.epoch
+                        && active.bot_id == bot_id
+                });
+                if !matches {
+                    return;
+                }
+                let run_id = self
+                    .active_run
+                    .as_ref()
+                    .and_then(|active| active.run_id.clone());
+                let last_event_id = self
+                    .active_run
+                    .as_ref()
+                    .and_then(|active| active.last_event_id.clone());
+                let can_resume = run_id.is_some();
+                let error = UiError::Localized(LocalizedMessage::new("tui.error.stream_ended"));
+                self.apply_stream_interrupted(error, run_id, last_event_id, can_resume);
+            }
+            BridgeEvent::RespondFinished {
+                request_id,
+                epoch,
+                bot_id,
+                run_id,
+                action_id,
+                result,
+            } => {
+                self.apply_respond_finished(request_id, epoch, bot_id, run_id, action_id, result);
+            }
+            BridgeEvent::CancelFinished {
+                request_id,
+                epoch,
+                bot_id,
+                run_id,
+                result,
+            } => {
+                self.apply_cancel_finished(request_id, epoch, bot_id, run_id, result);
+            }
+        }
+    }
+}
+
+fn display_name_for(summary: &BotSummary) -> String {
+    let name = summary.name.trim();
+    if name.is_empty() {
+        summary.id.clone()
+    } else {
+        name.to_owned()
+    }
+}
+
+fn display_title_for_row(row: &BotRow, redactor: &SecretRedactor) -> String {
+    let raw = if row.display_name.trim().is_empty() {
+        row.summary.id.as_str()
+    } else {
+        row.display_name.as_str()
+    };
+    let cleaned = sanitize_single_line(&redactor.redact(raw));
+    if cleaned.is_empty() {
+        sanitize_single_line(&redactor.redact(&row.summary.id))
+    } else {
+        cleaned
+    }
+}
+
+/// 端点在 UI/帮助层展示前去掉 userinfo 并脱敏，防止把 URL 中的凭据原样写进状态栏。
+fn sanitize_endpoint_display(redactor: &SecretRedactor, endpoint: &str) -> String {
+    let stripped = match url::Url::parse(endpoint) {
+        Ok(mut parsed) => {
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            parsed.as_str().trim_end_matches('/').to_owned()
+        }
+        Err(_) => endpoint.to_owned(),
+    };
+    sanitize_single_line(&redactor.redact(&stripped))
+}
+
+fn choose_preferred_index(rows: &[BotRow], preferred: &str) -> (Option<usize>, bool) {
+    if rows.is_empty() {
+        return (None, preferred.is_empty());
+    }
+    if preferred.is_empty() {
+        return (Some(0), true);
+    }
+    if let Some(index) = rows.iter().position(|row| row.summary.id == preferred) {
+        return (Some(index), true);
+    }
+    if let Some(index) = rows
+        .iter()
+        .position(|row| row.summary.name.trim() == preferred)
+    {
+        return (Some(index), true);
+    }
+    (Some(0), false)
+}
+
+fn modal_set_error_slot(modal: &mut ModalState, error: UiError) {
+    match modal {
+        ModalState::Approval {
+            submitting,
+            error: slot,
+            ..
+        }
+        | ModalState::Question {
+            submitting,
+            error: slot,
+            ..
+        }
+        | ModalState::QuestionCustom {
+            submitting,
+            error: slot,
+            ..
+        } => {
+            *submitting = false;
+            *slot = Some(error);
+        }
+        ModalState::Unavailable { .. } => {}
+    }
+}
+
+fn frame_seq(frame_id: &str) -> Option<u64> {
+    match frame_id.rsplit_once(':') {
+        Some((_, suffix)) if suffix != "final" => suffix.parse::<u64>().ok(),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct HistoryKey {
+    part: String,
+    seq: Option<u64>,
+    role: ChatRole,
+    text: String,
+    time: Option<String>,
+    ordinal: u32,
+}
+
+fn history_key_for_entry(entry: &ChatEntry) -> HistoryKey {
+    entry.history_key.clone().unwrap_or_else(|| HistoryKey {
+        part: String::new(),
+        seq: entry.seq,
+        role: entry.role,
+        text: entry.text.clone(),
+        time: entry.time.as_ref().map(|value| value.to_string()),
+        ordinal: 0,
+    })
+}
+
+struct DraftEntry {
+    role: ChatRole,
+    text: String,
+    time: Option<serde_json::Value>,
+    seq: Option<u64>,
+    key: HistoryKey,
+}
+
+fn history_drafts(items: &[HistoryItem], part_scope: &str) -> Vec<DraftEntry> {
+    let mut counts: HashMap<HistoryKey, u32> = HashMap::new();
+    let mut drafts = Vec::new();
+    for item in items {
+        let Some(mut draft) = history_item_to_draft(item) else {
+            continue;
+        };
+        let base = HistoryKey {
+            part: part_scope.to_owned(),
+            seq: draft.seq,
+            role: draft.role,
+            text: draft.text.clone(),
+            time: draft.time.as_ref().map(|value| value.to_string()),
+            ordinal: 0,
+        };
+        let ordinal = counts.get(&base).copied().unwrap_or(0);
+        draft.key = HistoryKey {
+            ordinal,
+            ..base.clone()
+        };
+        counts.insert(base, ordinal.saturating_add(1));
+        drafts.push(draft);
+    }
+    drafts
+}
+
+fn history_item_to_draft(item: &HistoryItem) -> Option<DraftEntry> {
+    if item.kind == "divider" {
+        return None;
+    }
+    let role = match item.kind.as_str() {
+        "user" => ChatRole::User,
+        "bot" | "answer" => ChatRole::Assistant,
+        "post" | "view" | "closed" => ChatRole::System,
+        _ => ChatRole::System,
+    };
+    let raw = if !item.text.trim().is_empty() {
+        item.text.clone()
+    } else if let Some(title) = item
+        .title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+    {
+        title.to_owned()
+    } else if item.kind == "closed" {
+        closed_question_text(item.extra.get("question"))
+    } else {
+        match item.kind.as_str() {
+            "answer" => structured_answer_text(item),
+            "post" => structured_post_text(item),
+            "event" => structured_event_text(item),
+            _ => String::new(),
+        }
+    };
+    let images = item
+        .images
+        .unwrap_or(0)
+        .max(u32::try_from(item.image_refs.len()).unwrap_or(u32::MAX));
+    let files = u32::try_from(item.file_refs.len()).unwrap_or(u32::MAX);
+    let mut text = if raw.trim().is_empty() {
+        String::new()
+    } else {
+        sanitize_display_text(&raw)
+    };
+    if images > 0 || files > 0 {
+        let images = images.to_string();
+        let files = files.to_string();
+        let hint = sanitize_display_text(&i18n::t_args(
+            "tui.attachments.hint",
+            &[("images", images.as_str()), ("files", files.as_str())],
+        ));
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&hint);
+    }
+    if text.trim().is_empty() {
+        return None;
+    }
+    let time_key = item.time.as_ref().map(|value| value.to_string());
+    Some(DraftEntry {
+        role,
+        text: text.clone(),
+        time: item.time.clone(),
+        seq: item.seq,
+        key: HistoryKey {
+            part: String::new(),
+            seq: item.seq,
+            role,
+            text,
+            time: time_key,
+            ordinal: 0,
+        },
+    })
+}
+
+/// `answer` 条目的结构化回复（ask_user 的问题与回答，无顶层 text）。
+fn structured_answer_text(item: &HistoryItem) -> String {
+    let Some(questions) = item
+        .extra
+        .get("questions")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return String::new();
+    };
+    let empty = Vec::new();
+    let answers = item
+        .extra
+        .get("answers")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or(&empty);
+    let mut lines = Vec::new();
+    for (index, question) in questions.iter().enumerate() {
+        let question_id = question.get("id").and_then(serde_json::Value::as_str);
+        let question_text = question
+            .get("question")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let answer = question_id
+            .and_then(|id| {
+                answers
+                    .iter()
+                    .find(|entry| entry.get("id").and_then(serde_json::Value::as_str) == Some(id))
+            })
+            .or_else(|| answers.get(index));
+        let mut values = Vec::new();
+        if let Some(selected) = answer
+            .and_then(|entry| entry.get("selected"))
+            .and_then(serde_json::Value::as_array)
+        {
+            for label in selected {
+                if let Some(label) = label
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|label| !label.is_empty())
+                {
+                    values.push(label.to_owned());
+                }
+            }
+        }
+        if let Some(custom) = answer
+            .and_then(|entry| entry.get("custom"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|custom| !custom.is_empty())
+        {
+            values.push(custom.to_owned());
+        }
+        if question_text.is_empty() && values.is_empty() {
+            continue;
+        }
+        let answer_text = if values.is_empty() {
+            i18n::t("tui.history.answer_skipped")
+        } else {
+            values.join(", ")
+        };
+        lines.push(i18n::t_args(
+            "tui.history.answer_qa",
+            &[
+                ("question", question_text),
+                ("answer", answer_text.as_str()),
+            ],
+        ));
+    }
+    lines.join("\n")
+}
+
+/// `post` 条目在部分分支用 `texts` 数组而非顶层 `text`。
+fn structured_post_text(item: &HistoryItem) -> String {
+    item.extra
+        .get("texts")
+        .and_then(serde_json::Value::as_array)
+        .map(|texts| {
+            texts
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+/// `event` 条目可能没有文本，仅有 role/name/botId/roomId；构造本地化占位说明，避免整条丢失。
+fn structured_event_text(item: &HistoryItem) -> String {
+    let role = item
+        .extra
+        .get("role")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let name = item
+        .extra
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            item.extra
+                .get("botId")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        })
+        .unwrap_or_default();
+    match (role.is_empty(), name.is_empty()) {
+        (false, false) => i18n::t_args(
+            "tui.history.event_with_name",
+            &[("role", role), ("name", name)],
+        ),
+        (false, true) => i18n::t_args("tui.history.event", &[("role", role)]),
+        (true, false) => i18n::t_args("tui.history.event_name", &[("name", name)]),
+        (true, true) => i18n::t("tui.history.event_plain"),
+    }
+}
+
+fn closed_question_text(value: Option<&serde_json::Value>) -> String {
+    let Some(question) = value.and_then(serde_json::Value::as_object) else {
+        return String::new();
+    };
+    let question_text = question
+        .get("question")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let detail_text = question
+        .get("detail")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    match (question_text.is_empty(), detail_text.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => question_text.to_owned(),
+        (true, false) => detail_text.to_owned(),
+        (false, false) => {
+            let mut combined = question_text.to_owned();
+            combined.push('\n');
+            combined.push_str(detail_text);
+            combined
+        }
+    }
+}
+
+/// 展示文本安全清理：统一换行、去掉 C0/DEL/C1/ESC、Tab 变 4 空格，并限制行数/字节数。
+pub fn sanitize_display_text(input: &str) -> String {
+    const MAX_DISPLAY_LINES: usize = 2000;
+    const MAX_DISPLAY_BYTES: usize = 200_000;
+    let normalized = input.replace("\r\n", "\n").replace('\r', "\n");
+    let mut output = String::with_capacity(normalized.len().min(MAX_DISPLAY_BYTES));
+    let mut line_count = 1usize;
+    let mut truncated = false;
+    for character in normalized.chars() {
+        if character == '\n' {
+            if line_count >= MAX_DISPLAY_LINES || output.len() + 1 > MAX_DISPLAY_BYTES {
+                truncated = true;
+                break;
+            }
+            output.push('\n');
+            line_count += 1;
+            continue;
+        }
+        if character == '\t' {
+            for _ in 0..4 {
+                if output.len() + 1 > MAX_DISPLAY_BYTES {
+                    truncated = true;
+                    break;
+                }
+                output.push(' ');
+            }
+            if truncated {
+                break;
+            }
+            continue;
+        }
+        let code = character as u32;
+        let bidi_control = matches!(code, 0x061C | 0x200E | 0x200F)
+            || (0x202A..=0x202E).contains(&code)
+            || (0x2066..=0x2069).contains(&code);
+        if code < 0x20 || (0x7F..=0x9F).contains(&code) || bidi_control {
+            continue;
+        }
+        if output.len() + character.len_utf8() > MAX_DISPLAY_BYTES {
+            truncated = true;
+            break;
+        }
+        output.push(character);
+    }
+    if truncated {
+        output.push('\n');
+        output.push_str(&i18n::t("tui.chat.truncated"));
+    }
+    output
+}
+
+/// 单行展示字段清理：复用 `sanitize_display_text` 并把换行折叠为空格。
+pub(crate) fn sanitize_single_line(input: &str) -> String {
+    sanitize_display_text(input)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::error::ConfigProblem;
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+    use serde_json::json;
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    fn ctrl(character: char) -> KeyEvent {
+        key(KeyCode::Char(character), KeyModifiers::CONTROL)
+    }
+
+    fn plain(code: KeyCode) -> KeyEvent {
+        key(code, KeyModifiers::NONE)
+    }
+
+    fn summary(id: &str, name: &str, busy: bool) -> BotSummary {
+        BotSummary {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            role: "main".to_owned(),
+            busy,
+            is_main: id == "bot-a",
+            private: false,
+            engine: "ds".to_owned(),
+            model: None,
+            active_task_count: if busy { 1 } else { 0 },
+            session_id: None,
+        }
+    }
+
+    fn init_app(preferred: &str) -> App {
+        App::new(AppInit {
+            preferred_bot_id: preferred.to_owned(),
+            config_missing: false,
+            redactor: SecretRedactor::new(Some("unit-secret".to_owned())),
+            osc_enabled: true,
+            endpoint_display: Some("http://127.0.0.1:17830".to_owned()),
+            config_error: None,
+        })
+    }
+
+    fn load_catalog(app: &mut App, bots: Vec<BotSummary>) {
+        let request_id = app.catalog_request_id.expect("catalog request id");
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(request_id),
+            phase: ConnectionPhase::Connected,
+        });
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id,
+            bots,
+            health: None,
+            error: None,
+        });
+    }
+
+    fn deliver_history(
+        app: &mut App,
+        requested_cursor: Option<HistoryCursor>,
+        result: Result<HistoryResponse, DsBotApiError>,
+    ) {
+        let epoch = app.epoch;
+        let bot_id = app.selected_bot_id().unwrap_or_default().to_owned();
+        app.on_bridge_event(BridgeEvent::HistoryLoaded {
+            epoch,
+            bot_id,
+            requested_cursor,
+            result,
+        });
+    }
+
+    fn finish_history(app: &mut App, items: Vec<HistoryItem>, cursor: Option<HistoryCursor>) {
+        let bot_id = app.selected_bot_id().unwrap_or_default().to_owned();
+        deliver_history(
+            app,
+            None,
+            Ok(HistoryResponse {
+                bot_id,
+                items,
+                cursor,
+            }),
+        );
+    }
+
+    fn ready_app() -> App {
+        let mut app = init_app("bot-a");
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        load_catalog(
+            &mut app,
+            vec![
+                summary("bot-a", "Bot A", false),
+                summary("bot-b", "Bot B", true),
+            ],
+        );
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        finish_history(&mut app, vec![], None);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        app
+    }
+
+    fn item(kind: &str, text: &str, seq: Option<u64>) -> HistoryItem {
+        HistoryItem {
+            kind: kind.to_owned(),
+            text: text.to_owned(),
+            time: None,
+            images: None,
+            image_refs: Vec::new(),
+            file_refs: Vec::new(),
+            view: None,
+            title: None,
+            seq,
+            turn: None,
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    fn send_text(app: &mut App, text: &str) -> (u64, u64) {
+        app.input.set_value(text);
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let mut found = None;
+        for command in commands {
+            match command {
+                BridgeCommand::SendMessage {
+                    request_id, epoch, ..
+                } => found = Some((request_id, epoch)),
+                other => panic!("unexpected command {other:?}"),
+            }
+        }
+        found.expect("SendMessage command")
+    }
+
+    fn stream_opened(app: &mut App, request_id: u64, epoch: u64, resumed: bool) {
+        app.on_bridge_event(BridgeEvent::StreamOpened {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            resumed,
+        });
+    }
+
+    fn frame(app: &mut App, request_id: u64, epoch: u64, frame_id: Option<&str>, event: RunEvent) {
+        app.on_bridge_event(BridgeEvent::RunFrame {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            frame_id: frame_id.map(str::to_owned),
+            event,
+        });
+    }
+
+    fn pending_json(
+        kind: &str,
+        action_id: &str,
+        summary_text: &str,
+        can_api: bool,
+    ) -> PendingAction {
+        PendingAction::from_value(&json!({
+            "kind": kind,
+            "actionId": action_id,
+            "summary": summary_text,
+            "canRespondViaApi": can_api,
+        }))
+    }
+
+    fn running_view(pending: Option<PendingAction>) -> RunView {
+        RunView {
+            run_id: "run-1".to_owned(),
+            status: "running".to_owned(),
+            target: None,
+            mode: None,
+            session_id: None,
+            part_id: None,
+            task_id: None,
+            output: RunOutput::default(),
+            pending_action: pending,
+            error: None,
+            created_at: None,
+            finished_at: None,
+        }
+    }
+
+    fn terminal_view(status: &str) -> RunView {
+        RunView {
+            run_id: "run-1".to_owned(),
+            status: status.to_owned(),
+            target: None,
+            mode: None,
+            session_id: None,
+            part_id: None,
+            task_id: None,
+            output: RunOutput::default(),
+            pending_action: None,
+            error: Some(RunError {
+                code: None,
+                message: Some("failed".to_owned()),
+            }),
+            created_at: None,
+            finished_at: None,
+        }
+    }
+
+    fn osc_value<'a>(sequence: &'a str, key: &str) -> Option<&'a str> {
+        let body = sequence
+            .strip_prefix("\x1b]7501;")?
+            .strip_suffix("\x1b\\")?;
+        body.split(':').find_map(|pair| {
+            pair.strip_prefix(key)
+                .and_then(|rest| rest.strip_prefix('='))
+        })
+    }
+
+    fn osc_decoded(sequence: &str, key: &str) -> String {
+        let raw = osc_value(sequence, key).expect("field present");
+        let bytes = STANDARD.decode(raw.as_bytes()).expect("valid base64");
+        String::from_utf8(bytes).expect("valid utf8")
+    }
+
+    #[test]
+    fn initial_app_queues_idle_working_catalog_and_config_error_quits() {
+        let mut app = init_app("");
+        let sequences = app.drain_osc();
+        assert_eq!(sequences[0], "\x1b]7501;state=idle:app=dsh-glance\x1b\\");
+        assert!(sequences[1].contains("state=working:app=dsh-glance"));
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::RefreshCatalog { request_id: 1 }]
+        ));
+        app.sync_osc();
+        assert!(app.drain_osc().is_empty());
+
+        let mut config_error_app = App::new(AppInit {
+            preferred_bot_id: String::new(),
+            config_missing: false,
+            redactor: SecretRedactor::none(),
+            osc_enabled: false,
+            endpoint_display: None,
+            config_error: Some(UiError::Config(ConfigProblem::Invalid)),
+        });
+        assert!(matches!(
+            config_error_app.connection,
+            ConnectionState::ConfigError(_)
+        ));
+        assert!(config_error_app.drain_commands().is_empty());
+        assert!(config_error_app.drain_osc().is_empty());
+        config_error_app.on_key(plain(KeyCode::Char('q')));
+        assert!(config_error_app.take_quit().is_none());
+        config_error_app.on_key(ctrl('q'));
+        assert_eq!(config_error_app.take_quit(), Some(QuitReason::StartupError));
+        assert_eq!(QuitReason::StartupError.exit_code(), 1);
+        config_error_app.on_key(ctrl('c'));
+        assert_eq!(config_error_app.take_quit(), Some(QuitReason::Interrupted));
+        assert_eq!(QuitReason::Interrupted.exit_code(), 130);
+
+        let mut app = ready_app();
+        app.on_key(ctrl('c'));
+        assert_eq!(app.take_quit(), Some(QuitReason::Interrupted));
+    }
+
+    #[test]
+    fn connection_retry_failure_auth_mapping_and_refresh_retry() {
+        let mut app = init_app("");
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        let request_id = app.catalog_request_id.expect("catalog id");
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(request_id),
+            phase: ConnectionPhase::Retrying {
+                attempt: 2,
+                max: 3,
+                delay_ms: 2000,
+            },
+        });
+        assert!(matches!(
+            app.connection,
+            ConnectionState::Retrying {
+                attempt: 2,
+                max: 3,
+                delay_ms: 2000
+            }
+        ));
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(request_id),
+            phase: ConnectionPhase::Failed {
+                error: DsBotApiError::Http {
+                    status: 401,
+                    code: Some("api/unauthorized".to_owned()),
+                    message: Some("token=unit-secret".to_owned()),
+                },
+            },
+        });
+        assert!(app.connection.is_failed());
+        assert_eq!(app.selected_status(), BotRowStatus::Error);
+        let debug = format!("{:?}", app.connection);
+        assert!(!debug.contains("unit-secret"), "{debug}");
+        assert!(app.drain_commands().is_empty());
+
+        let stale_request = app.catalog_request_id.expect("catalog id");
+        app.on_key(ctrl('r'));
+        let commands = app.drain_commands();
+        let new_request = match commands.as_slice() {
+            [BridgeCommand::RefreshCatalog { request_id }] => *request_id,
+            other => panic!("unexpected commands {other:?}"),
+        };
+        assert!(new_request > stale_request);
+        assert!(matches!(app.connection, ConnectionState::Connecting { .. }));
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id: stale_request,
+            bots: vec![summary("bot-a", "Bot A", false)],
+            health: None,
+            error: None,
+        });
+        assert!(app.bots.is_empty(), "stale catalog ignored");
+
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id: new_request,
+            bots: Vec::new(),
+            health: None,
+            error: Some(DsBotApiError::Http {
+                status: 403,
+                code: Some("api/scope-required".to_owned()),
+                message: Some("missing read scope".to_owned()),
+            }),
+        });
+        match &app.connection {
+            ConnectionState::Failed(UiError::Api { status, code, .. }) => {
+                assert_eq!(*status, Some(403));
+                assert_eq!(code.as_deref(), Some("api/scope-required"));
+            }
+            other => panic!("unexpected connection state {other:?}"),
+        }
+    }
+
+    #[test]
+    fn catalog_prefers_id_then_name_then_first_with_notice_and_empty_state() {
+        for (preferred, expected_index) in [
+            ("bot-b", 1usize),
+            ("Bot B", 1usize),
+            ("  Bot A  ", 0usize),
+            ("", 0usize),
+        ] {
+            let mut app = init_app(preferred);
+            let _ = app.drain_commands();
+            let _ = app.drain_osc();
+            load_catalog(
+                &mut app,
+                vec![
+                    summary("bot-a", "Bot A", false),
+                    summary("bot-b", "Bot B", false),
+                ],
+            );
+            assert_eq!(
+                app.selected_bot_id(),
+                Some(if expected_index == 0 {
+                    "bot-a"
+                } else {
+                    "bot-b"
+                }),
+                "preferred {preferred:?}"
+            );
+            let commands = app.drain_commands();
+            assert!(matches!(
+                commands.as_slice(),
+                [BridgeCommand::LoadHistory {
+                    cursor: None,
+                    limit: 200,
+                    ..
+                }]
+            ));
+            if preferred.is_empty() {
+                assert_ne!(app.notice, Some(Notice::ConfigMissingFallback));
+            }
+        }
+
+        let mut missing = init_app("missing-bot");
+        let _ = missing.drain_commands();
+        let _ = missing.drain_osc();
+        load_catalog(
+            &mut missing,
+            vec![
+                summary("bot-a", "Bot A", false),
+                summary("bot-b", "Bot B", false),
+            ],
+        );
+        assert_eq!(missing.selected_bot_id(), Some("bot-a"));
+        assert_eq!(
+            missing.notice,
+            Some(Notice::BotNotFound {
+                wanted: "missing-bot".to_owned()
+            })
+        );
+
+        let mut empty = init_app("missing-bot");
+        let _ = empty.drain_commands();
+        let _ = empty.drain_osc();
+        load_catalog(&mut empty, Vec::new());
+        assert!(empty.bots.is_empty());
+        assert_eq!(empty.selected_bot, None);
+        assert!(empty.drain_commands().is_empty());
+        assert_eq!(empty.selected_status(), BotRowStatus::Idle);
+    }
+
+    #[test]
+    fn bot_status_sources_only_selected_bot_reflects_local_waiting_and_errors() {
+        let mut app = ready_app();
+        assert_eq!(app.bot_status(0), BotRowStatus::Idle);
+        assert_eq!(app.bot_status(1), BotRowStatus::Working);
+        let (request_id, epoch) = send_text(&mut app, "run please");
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("approval", "a1", "allow?", true),
+            },
+        );
+        assert_eq!(app.bot_status(0), BotRowStatus::WaitingApproval);
+        assert_eq!(app.bot_status(1), BotRowStatus::Working);
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("question", "q1", "which?", true),
+            },
+        );
+        assert_eq!(app.bot_status(0), BotRowStatus::WaitingQuestion);
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:3"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("secret", "s1", "secret?", false),
+            },
+        );
+        assert_eq!(app.bot_status(0), BotRowStatus::WaitingExternal);
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:4"),
+            RunEvent::RunResumed {
+                run_id: "run-1".to_owned(),
+                status: Some("running".to_owned()),
+            },
+        );
+        assert_eq!(app.bot_status(0), BotRowStatus::Working);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:5"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "ok".to_owned(),
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:6"),
+            RunEvent::RunCompleted {
+                run_id: "run-1".to_owned(),
+                output: RunOutput::default(),
+                error: None,
+            },
+        );
+        assert_eq!(app.bot_status(0), BotRowStatus::Done);
+        assert_eq!(app.bot_status(1), BotRowStatus::Working);
+        app.round_outcome = Some(RoundOutcome::Failed { msg: None });
+        assert_eq!(app.bot_status(0), BotRowStatus::Error);
+        assert_eq!(app.bot_status(1), BotRowStatus::Working);
+        app.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
+        assert_eq!(app.bot_status(0), BotRowStatus::Error);
+        assert_eq!(app.bot_status(1), BotRowStatus::Working);
+    }
+
+    #[test]
+    fn switching_bot_resets_conversation_epoch_and_emits_idle_with_title() {
+        let mut app = ready_app();
+        assert_eq!(app.selected_bot_id(), Some("bot-a"));
+        let old_epoch = app.epoch;
+        app.conversation.timeline.push(ChatEntry {
+            id: 900,
+            role: ChatRole::User,
+            text: "old".to_owned(),
+            source: EntrySource::LiveUser,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        app.on_key(plain(KeyCode::Tab));
+        assert_eq!(app.selected_bot_id(), Some("bot-b"));
+        assert_eq!(app.epoch, old_epoch + 1);
+        assert!(app.conversation.timeline.is_empty());
+        assert!(app.conversation.history_initial_loading);
+        assert!(!app.conversation.history_initial_done);
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::LoadHistory {
+                epoch,
+                bot_id,
+                cursor: None,
+                limit: 200,
+            }] if *epoch == app.epoch && bot_id == "bot-b"
+        ));
+        let sequences = app.drain_osc();
+        assert!(sequences[0].contains("state=idle"));
+        assert_eq!(osc_decoded(&sequences[0], "title"), "Bot B");
+        assert!(sequences
+            .last()
+            .is_some_and(|seq| seq.contains("state=working")));
+
+        app.on_key(plain(KeyCode::BackTab));
+        assert_eq!(app.selected_bot_id(), Some("bot-a"));
+        assert_eq!(app.epoch, old_epoch + 2);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+
+        finish_history(&mut app, vec![], None);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        let (_req, _epoch) = send_text(&mut app, "busy");
+        let _ = app.drain_osc();
+        app.on_key(plain(KeyCode::Tab));
+        assert_eq!(app.selected_bot_id(), Some("bot-a"));
+        assert!(matches!(app.notice, Some(Notice::Message(_))));
+        assert!(app.drain_commands().is_empty());
+    }
+
+    #[test]
+    fn send_requires_finished_history_and_tracks_active_run() {
+        let mut app = init_app("bot-a");
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        load_catalog(&mut app, vec![summary("bot-a", "Bot A", false)]);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        assert!(app.conversation.history_initial_loading);
+        assert!(!app.conversation.history_initial_done);
+
+        app.input.set_value("hello");
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.active_run.is_none());
+        assert!(app.drain_commands().is_empty());
+        assert_eq!(app.input.value(), "hello");
+        assert!(matches!(app.notice, Some(Notice::Message(_))));
+
+        finish_history(&mut app, vec![], None);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        let (request_id, epoch) = send_text(&mut app, "hello");
+        assert_eq!(app.input.value(), "");
+        assert_eq!(app.conversation.timeline.len(), 2);
+        assert_eq!(app.conversation.timeline[0].role, ChatRole::User);
+        assert_eq!(app.conversation.timeline[0].text, "hello");
+        assert_eq!(app.conversation.timeline[0].source, EntrySource::LiveUser);
+        assert_eq!(app.conversation.timeline[1].role, ChatRole::Assistant);
+        assert!(app.conversation.timeline[1].streaming);
+        let active = app.active_run.as_ref().expect("active run");
+        assert_eq!(active.request_id, request_id);
+        assert_eq!(active.epoch, epoch);
+        assert_eq!(active.phase, RunPhase::Starting);
+        assert_eq!(active.bot_id, "bot-a");
+        let sequences = app.drain_osc();
+        assert!(sequences
+            .last()
+            .is_some_and(|seq| seq.contains("state=working")));
+
+        app.input.set_value("second");
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.drain_commands().is_empty());
+        assert_eq!(app.input.value(), "second");
+        assert!(matches!(app.notice, Some(Notice::Message(_))));
+
+        app.input.set_value("   ");
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.drain_commands().is_empty());
+    }
+
+    #[test]
+    fn stream_delta_human_required_respond_and_terminal_lifecycle() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "hello");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Streaming)
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: Some("sess-1".to_owned()),
+                part_id: None,
+                task_id: None,
+                turn: Some(1),
+            },
+        );
+        assert_eq!(
+            app.active_run
+                .as_ref()
+                .and_then(|run| run.run_id.as_deref()),
+            Some("run-1")
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "你".to_owned(),
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:3"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "好".to_owned(),
+            },
+        );
+        assert_eq!(app.conversation.timeline[1].text, "你好");
+        // 重复 seq 与陈旧 request_id 均被忽略。
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "!".to_owned(),
+            },
+        );
+        assert_eq!(app.conversation.timeline[1].text, "你好");
+        frame(
+            &mut app,
+            request_id + 100,
+            epoch,
+            Some("run-1:4"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "x".to_owned(),
+            },
+        );
+        assert_eq!(app.conversation.timeline[1].text, "你好");
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:4"),
+            RunEvent::Unknown {
+                event: "ignored.event".to_owned(),
+                run_id: Some("run-1".to_owned()),
+                data: json!({}),
+            },
+        );
+
+        let approval = pending_json("approval", "act-1", "允许执行工具？", true);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:5"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: approval.clone(),
+            },
+        );
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::WaitingHuman)
+        );
+        assert!(matches!(app.modal, Some(ModalState::Approval { .. })));
+        let blocked = app.drain_osc();
+        assert!(blocked
+            .iter()
+            .any(|seq| seq.contains("state=blocked") && seq.contains("kind=permission")));
+
+        // 默认拒绝；Up 选中允许后 Enter 提交。
+        app.on_key(plain(KeyCode::Up));
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let respond_request = match commands.as_slice() {
+            [BridgeCommand::Respond {
+                request_id,
+                epoch: command_epoch,
+                bot_id,
+                run_id,
+                action_id,
+                answer: RespondAnswer::Approval(ApprovalChoice::Allow),
+            }] => {
+                assert_eq!(*command_epoch, epoch);
+                assert_eq!(bot_id, "bot-a");
+                assert_eq!(run_id, "run-1");
+                assert_eq!(action_id, "act-1");
+                *request_id
+            }
+            other => panic!("unexpected respond command {other:?}"),
+        };
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.drain_commands().is_empty(), "duplicate submit ignored");
+
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: respond_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "act-1".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 403,
+                code: Some("api/scope-required".to_owned()),
+                message: Some("missing approval scope".to_owned()),
+            }),
+        });
+        assert!(app.active_run.is_some());
+        assert!(app.modal.is_some(), "403 must not pretend success");
+        let debug = format!("{:?}", app.modal);
+        assert!(
+            debug.contains("scope_required") || debug.contains("Scope") || debug.contains("scope")
+        );
+        assert!(!app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let second_respond = match commands.as_slice() {
+            [BridgeCommand::Respond { request_id, .. }] => *request_id,
+            other => panic!("unexpected retry command {other:?}"),
+        };
+        assert_ne!(second_respond, respond_request);
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:6"),
+            RunEvent::RunResumed {
+                run_id: "run-1".to_owned(),
+                status: Some("running".to_owned()),
+            },
+        );
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.is_none()));
+        assert!(app.modal.is_none());
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: second_respond,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "act-1".to_owned(),
+            result: Ok(running_view(None)),
+        });
+        assert!(app.active_run.is_some(), "late respond result ignored");
+
+        let mut question_action = pending_json("question", "q-1", "选哪个？", true);
+        question_action.options = vec![
+            PendingOption {
+                label: "A".to_owned(),
+                description: None,
+            },
+            PendingOption {
+                label: "B".to_owned(),
+                description: None,
+            },
+        ];
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:7"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: question_action,
+            },
+        );
+        assert!(matches!(app.modal, Some(ModalState::Question { .. })));
+        app.on_key(plain(KeyCode::Down));
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let question_request = match commands.as_slice() {
+            [BridgeCommand::Respond {
+                request_id,
+                answer: RespondAnswer::Selected(labels),
+                ..
+            }] => {
+                assert_eq!(labels, &vec!["B".to_owned()]);
+                *request_id
+            }
+            other => panic!("unexpected question command {other:?}"),
+        };
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: question_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "q-1".to_owned(),
+            result: Ok(running_view(None)),
+        });
+        assert!(app.modal.is_none());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.is_none()));
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Streaming)
+        );
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:8"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "最终".to_owned(),
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:9"),
+            RunEvent::RunCompleted {
+                run_id: "run-1".to_owned(),
+                output: RunOutput {
+                    text: "你好最终完成".to_owned(),
+                    ..RunOutput::default()
+                },
+                error: None,
+            },
+        );
+        assert!(app.active_run.is_none());
+        assert!(app.modal.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Completed));
+        assert_eq!(app.conversation.timeline[1].text, "你好最终完成");
+        assert!(!app.conversation.timeline[1].streaming);
+        let done = app.drain_osc();
+        assert!(done.iter().any(|seq| seq.contains("state=done")));
+        app.sync_osc();
+        assert!(app.drain_osc().is_empty(), "done stays terminal");
+        app.on_bridge_event(BridgeEvent::StreamFinished {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+        });
+        app.sync_osc();
+        assert!(app.drain_osc().is_empty());
+        assert!(app
+            .drain_osc()
+            .iter()
+            .all(|seq| !seq.contains("state=idle")));
+    }
+
+    #[test]
+    fn run_failed_stopped_and_no_latch_projection_osc_behavior() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "fail please");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "partial".to_owned(),
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::RunFailed {
+                run_id: "run-1".to_owned(),
+                output: RunOutput::default(),
+                error: Some(RunError {
+                    code: Some("x".to_owned()),
+                    message: Some("boom unit-secret dsb_live_abc".to_owned()),
+                }),
+            },
+        );
+        assert!(app.active_run.is_none());
+        assert_eq!(
+            app.round_outcome,
+            Some(RoundOutcome::Failed {
+                msg: Some("boom *** ***".to_owned())
+            })
+        );
+        let error_entry = app.conversation.timeline.last().expect("error entry");
+        assert_eq!(error_entry.role, ChatRole::Error);
+        assert!(!error_entry.text.contains("unit-secret"));
+        assert!(!error_entry.text.contains("dsb_live_"));
+        let sequences = app.drain_osc();
+        let error_seq = sequences
+            .iter()
+            .find(|seq| seq.contains("state=error"))
+            .expect("error osc");
+        let msg = osc_decoded(error_seq, "msg");
+        assert!(!msg.contains("unit-secret"));
+        assert!(!msg.contains("dsb_live_"));
+        app.sync_osc();
+        assert!(app.drain_osc().is_empty());
+
+        let (request_id, epoch) = send_text(&mut app, "stop please");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-2:1"),
+            RunEvent::Delta {
+                run_id: "run-2".to_owned(),
+                session_id: None,
+                text: "partial".to_owned(),
+            },
+        );
+        app.on_key(ctrl('x'));
+        let _ = app.drain_commands();
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-2:2"),
+            RunEvent::RunStopped {
+                run_id: "run-2".to_owned(),
+                output: RunOutput::default(),
+                error: None,
+            },
+        );
+        assert!(app.active_run.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Stopped));
+        let sequences = app.drain_osc();
+        assert!(sequences.iter().any(|seq| seq.contains("state=idle")));
+        assert!(!sequences.iter().any(|seq| seq.contains("state=done")));
+
+        // 没有观察到 live working 时，Completed 只是历史/投影，不报 done。
+        let mut projection = ready_app();
+        projection.round_outcome = Some(RoundOutcome::Completed);
+        projection.sync_osc();
+        let sequences = projection.drain_osc();
+        assert!(sequences.iter().all(|seq| !seq.contains("state=done")));
+    }
+
+    #[test]
+    fn cancel_paths_with_and_without_run_id_and_modal_cancel() {
+        let mut app = ready_app();
+        let (request_id, _epoch) = send_text(&mut app, "no run id yet");
+        let _ = app.drain_osc();
+        app.on_key(ctrl('x'));
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::AbortStream { request_id: stream_id }] if *stream_id == request_id
+        ));
+        assert!(app.active_run.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Stopped));
+        assert!(app
+            .conversation
+            .timeline
+            .iter()
+            .any(|entry| entry.text == i18n::t("tui.chat.aborted_before_run_id")));
+        assert!(app.drain_osc().iter().any(|seq| seq.contains("state=idle")));
+
+        let (request_id, epoch) = send_text(&mut app, "cancel with id");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-3:1"),
+            RunEvent::RunStarted {
+                run_id: "run-3".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        let approval = pending_json("approval", "act-3", "cancel while modal?", true);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-3:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-3".to_owned(),
+                pending_action: approval,
+            },
+        );
+        app.on_key(ctrl('x'));
+        let commands = app.drain_commands();
+        let cancel_request = match commands.as_slice() {
+            [BridgeCommand::CancelRun {
+                request_id,
+                epoch: command_epoch,
+                bot_id,
+                run_id,
+            }] => {
+                assert_eq!(*command_epoch, epoch);
+                assert_eq!(bot_id, "bot-a");
+                assert_eq!(run_id, "run-3");
+                *request_id
+            }
+            other => panic!("unexpected cancel command {other:?}"),
+        };
+        assert!(app.modal.is_some());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.cancel_requested));
+
+        app.on_bridge_event(BridgeEvent::CancelFinished {
+            request_id: cancel_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-3".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 500,
+                code: None,
+                message: Some("cancel failed".to_owned()),
+            }),
+        });
+        assert!(app.active_run.is_some());
+        assert!(app.modal.is_some());
+        assert!(!app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.cancel_requested));
+        assert!(app
+            .conversation
+            .timeline
+            .iter()
+            .any(|entry| entry.role == ChatRole::Error));
+
+        app.on_key(ctrl('x'));
+        let commands = app.drain_commands();
+        let cancel_request = match commands.as_slice() {
+            [BridgeCommand::CancelRun { request_id, .. }] => *request_id,
+            other => panic!("unexpected retry cancel {other:?}"),
+        };
+        app.on_bridge_event(BridgeEvent::CancelFinished {
+            request_id: cancel_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-3".to_owned(),
+            result: Ok(terminal_view("stopped")),
+        });
+        assert!(app.active_run.is_none());
+        assert!(app.modal.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Stopped));
+        let sequences = app.drain_osc();
+        assert!(sequences.iter().any(|seq| seq.contains("state=idle")));
+
+        // 404 取消视为已结束并清理 active。
+        let (request_id, epoch) = send_text(&mut app, "cancel 404");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-4:1"),
+            RunEvent::RunStarted {
+                run_id: "run-4".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        app.on_key(ctrl('x'));
+        let commands = app.drain_commands();
+        let cancel_request = match commands.as_slice() {
+            [BridgeCommand::CancelRun { request_id, .. }] => *request_id,
+            other => panic!("unexpected cancel {other:?}"),
+        };
+        app.on_bridge_event(BridgeEvent::CancelFinished {
+            request_id: cancel_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-4".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 404,
+                code: Some("run/not-found".to_owned()),
+                message: None,
+            }),
+        });
+        assert!(app.active_run.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Stopped));
+    }
+
+    #[test]
+    fn stream_interruption_resume_and_stream_finished_fallback() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "resume me");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "partial".to_owned(),
+            },
+        );
+        app.on_bridge_event(BridgeEvent::StreamInterrupted {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: Some("run-1".to_owned()),
+            last_event_id: Some("run-1:2".to_owned()),
+            error: DsBotApiError::Network("connection reset".to_owned()),
+            can_resume: true,
+        });
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Interrupted)
+        );
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Interrupted));
+        assert_eq!(app.conversation.timeline[1].text, "partial");
+        assert!(app.drain_osc().iter().any(|seq| seq.contains("state=idle")));
+        assert_eq!(app.selected_status(), BotRowStatus::Interrupted);
+
+        app.on_key(ctrl('r'));
+        let commands = app.drain_commands();
+        let (resume_request, resume_last_id) = commands
+            .iter()
+            .find_map(|command| match command {
+                BridgeCommand::ResumeRun {
+                    request_id,
+                    run_id,
+                    last_event_id,
+                    ..
+                } => {
+                    assert_eq!(run_id, "run-1");
+                    Some((*request_id, last_event_id.clone()))
+                }
+                _ => None,
+            })
+            .expect("ResumeRun command");
+        assert_eq!(resume_last_id.as_deref(), Some("run-1:2"));
+        assert!(commands
+            .iter()
+            .any(|command| matches!(command, BridgeCommand::RefreshCatalog { .. })));
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Resuming)
+        );
+        let catalog_id = app.catalog_request_id.expect("refresh request id");
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(catalog_id),
+            phase: ConnectionPhase::Connected,
+        });
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id: catalog_id,
+            bots: vec![
+                summary("bot-a", "Bot A", false),
+                summary("bot-b", "Bot B", true),
+            ],
+            health: None,
+            error: None,
+        });
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        stream_opened(&mut app, resume_request, epoch, true);
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Streaming)
+        );
+        frame(
+            &mut app,
+            resume_request,
+            epoch,
+            Some("run-1:3"),
+            RunEvent::RunCompleted {
+                run_id: "run-1".to_owned(),
+                output: RunOutput::default(),
+                error: None,
+            },
+        );
+        assert!(app.active_run.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Completed));
+        let sequences = app.drain_osc();
+        assert!(sequences.iter().any(|seq| seq.contains("state=done")));
+
+        // 非可续流中断清理 active；无终态的 StreamFinished 转为可续流中断。
+        let (request_id, epoch) = send_text(&mut app, "non resumable");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-2:1"),
+            RunEvent::RunStarted {
+                run_id: "run-2".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        app.on_bridge_event(BridgeEvent::StreamInterrupted {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: Some("run-2".to_owned()),
+            last_event_id: None,
+            error: DsBotApiError::Http {
+                status: 403,
+                code: Some("api/scope-required".to_owned()),
+                message: None,
+            },
+            can_resume: false,
+        });
+        assert!(app.active_run.is_none());
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Interrupted));
+        assert!(app.drain_osc().iter().any(|seq| seq.contains("state=idle")));
+
+        let (request_id, epoch) = send_text(&mut app, "stream finished");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-3:1"),
+            RunEvent::RunStarted {
+                run_id: "run-3".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        app.on_bridge_event(BridgeEvent::StreamFinished {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+        });
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Interrupted)
+        );
+        assert_eq!(app.round_outcome, Some(RoundOutcome::Interrupted));
+    }
+
+    #[test]
+    fn history_mapping_first_page_duplicate_seq_and_earlier_prepend_during_stream() {
+        let mut app = ready_app();
+        let mut items = vec![
+            item("user", "你好", Some(1)),
+            item("bot", "回复", Some(2)),
+            item("answer", "答案", Some(3)),
+            item("post", "帖子", Some(4)),
+        ];
+        items[0].time = Some(json!({"ts": 1}));
+        let mut view_item = item("view", "", Some(5));
+        view_item.title = Some("视图标题".to_owned());
+        view_item.view = Some(json!({"kind": "view"}));
+        items.push(view_item);
+        let mut closed = item("closed", "", Some(6));
+        closed.extra.insert(
+            "question".to_owned(),
+            json!({"question": "问题？", "detail": "详情"}),
+        );
+        items.push(closed);
+        items.push(item("divider", "", Some(7)));
+        items.push(item("mystery", "未知文本", Some(8)));
+        let mut titled_closed = item("closed", "", Some(9));
+        titled_closed.title = Some("已关闭".to_owned());
+        items.push(titled_closed);
+        let mut attachment = item("bot", "带附件", Some(10));
+        attachment.images = Some(2);
+        attachment.image_refs = vec![json!({})];
+        attachment.file_refs = vec![json!({}), json!({})];
+        items.push(attachment);
+        let mut attachment_only = item("bot", "", Some(11));
+        attachment_only.images = Some(1);
+        items.push(attachment_only);
+        let cursor = HistoryCursor {
+            part: 1,
+            before_seq: Some(0),
+        };
+        finish_history(&mut app, items, Some(cursor.clone()));
+        assert!(app.conversation.history_initial_done);
+        assert!(!app.conversation.history_initial_loading);
+        assert!(app.conversation.history_loaded);
+        assert_eq!(app.conversation.history_cursor, Some(cursor.clone()));
+        let timeline = &app.conversation.timeline;
+        assert_eq!(timeline.len(), 10);
+        assert_eq!(timeline[0].role, ChatRole::User);
+        assert_eq!(timeline[0].text, "你好");
+        assert_eq!(timeline[0].seq, Some(1));
+        assert_eq!(timeline[1].role, ChatRole::Assistant);
+        assert_eq!(timeline[1].seq, Some(2));
+        assert_eq!(timeline[2].role, ChatRole::Assistant);
+        assert_eq!(timeline[3].role, ChatRole::System);
+        assert_eq!(timeline[4].text, "视图标题");
+        assert!(timeline[5].text.contains("问题？"));
+        assert!(timeline[5].text.contains("详情"));
+        assert_eq!(timeline[6].text, "未知文本");
+        assert_eq!(timeline[6].role, ChatRole::System);
+        assert_eq!(timeline[7].text, "已关闭");
+        assert_eq!(timeline[7].role, ChatRole::System);
+        assert_eq!(timeline[8].role, ChatRole::Assistant);
+        assert!(timeline[8].text.contains("2"));
+        assert_eq!(timeline[9].role, ChatRole::Assistant);
+        assert!(timeline[9].text.contains(&i18n::t_args(
+            "tui.attachments.hint",
+            &[("images", "1"), ("files", "0")]
+        )));
+        let attachment_entry = timeline
+            .iter()
+            .find(|entry| entry.text.starts_with("带附件"))
+            .expect("attachment entry");
+        assert!(attachment_entry.text.contains("2"));
+        assert!(attachment_entry.text.contains(
+            &i18n::t("tui.attachments.hint")
+                .chars()
+                .take(3)
+                .collect::<String>()
+        ));
+        assert!(!timeline.iter().any(|entry| entry.text.is_empty()));
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+
+        // 活跃 run 期间 PageUp 加载更早页：前置不破坏 assistant_entry_id。
+        let (request_id, epoch) = send_text(&mut app, "live");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        let assistant_id = app.active_run.as_ref().expect("active").assistant_entry_id;
+        app.scroll.max_scroll = 12;
+        app.scroll.viewport_lines = 5;
+        app.scroll.scroll_back = 12;
+        app.on_key(plain(KeyCode::PageUp));
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::LoadHistory { epoch: command_epoch, cursor: Some(requested), limit: 200, .. }]
+                if *command_epoch == epoch && *requested == cursor
+        ));
+        assert!(app.conversation.history_earlier_loading);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "delta".to_owned(),
+            },
+        );
+        assert_eq!(
+            app.conversation
+                .timeline
+                .iter()
+                .find(|entry| entry.id == assistant_id)
+                .expect("assistant entry")
+                .text,
+            "delta"
+        );
+        let next_cursor = HistoryCursor {
+            part: 1,
+            before_seq: None,
+        };
+        let mut repeated = item("user", "你好", Some(1));
+        repeated.time = Some(json!({"ts": 1}));
+        deliver_history(
+            &mut app,
+            Some(cursor.clone()),
+            Ok(HistoryResponse {
+                bot_id: "bot-a".to_owned(),
+                items: vec![
+                    item("user", "更早", Some(0)),
+                    repeated,
+                    item("user", "更早", Some(0)),
+                ],
+                cursor: Some(next_cursor.clone()),
+            }),
+        );
+        assert!(!app.conversation.history_earlier_loading);
+        assert_eq!(app.conversation.history_cursor, Some(next_cursor));
+        assert_eq!(app.conversation.timeline[0].text, "更早");
+        assert_eq!(app.conversation.timeline[0].source, EntrySource::History);
+        assert_eq!(
+            app.conversation
+                .timeline
+                .iter()
+                .filter(|entry| entry.text == "你好")
+                .count(),
+            1,
+            "duplicate seq deduped against existing history"
+        );
+        assert_eq!(
+            app.conversation
+                .timeline
+                .iter()
+                .find(|entry| entry.id == assistant_id)
+                .expect("assistant entry preserved")
+                .text,
+            "delta"
+        );
+    }
+
+    #[test]
+    fn history_first_page_fingerprint_dedup_and_reload_removes_matching_live_entries() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "你好");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::Delta {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                text: "回复".to_owned(),
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::RunCompleted {
+                run_id: "run-1".to_owned(),
+                output: RunOutput {
+                    text: "回复".to_owned(),
+                    ..RunOutput::default()
+                },
+                error: None,
+            },
+        );
+        let _ = app.drain_osc();
+        app.append_entry(
+            ChatRole::User,
+            "未入历史".to_owned(),
+            EntrySource::LiveUser,
+            None,
+            None,
+        );
+        app.append_entry(
+            ChatRole::System,
+            "系统条目".to_owned(),
+            EntrySource::System,
+            None,
+            None,
+        );
+        app.on_key(ctrl('l'));
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::LoadHistory { cursor: None, .. }]
+        ));
+        assert!(app.conversation.history_initial_loading);
+        assert!(!app.conversation.history_initial_done);
+        let mut user_item = item("user", "你好", Some(10));
+        user_item.time = Some(json!({"ts": 10}));
+        let bot_item = item("bot", "回复", Some(11));
+        finish_history(&mut app, vec![user_item, bot_item], None);
+        let timeline = &app.conversation.timeline;
+        assert_eq!(timeline.len(), 4);
+        assert_eq!(timeline[0].role, ChatRole::User);
+        assert_eq!(timeline[0].text, "你好");
+        assert_eq!(timeline[0].source, EntrySource::History);
+        assert_eq!(timeline[0].seq, Some(10));
+        assert_eq!(timeline[0].time, Some(json!({"ts": 10})));
+        assert_eq!(timeline[1].role, ChatRole::Assistant);
+        assert_eq!(timeline[1].text, "回复");
+        assert_eq!(timeline[1].source, EntrySource::History);
+        assert_eq!(timeline[2].text, "未入历史");
+        assert_eq!(timeline[2].source, EntrySource::LiveUser);
+        assert_eq!(timeline[3].text, "系统条目");
+        assert_eq!(timeline[3].source, EntrySource::System);
+        assert_eq!(
+            timeline
+                .iter()
+                .filter(|entry| entry.role == ChatRole::User && entry.text == "你好")
+                .count(),
+            1
+        );
+        assert_eq!(
+            timeline
+                .iter()
+                .filter(|entry| entry.role == ChatRole::Assistant && entry.text == "回复")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn history_errors_allow_send_and_reload_during_run_is_blocked() {
+        let mut app = init_app("bot-a");
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        load_catalog(&mut app, vec![summary("bot-a", "Bot A", false)]);
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        deliver_history(
+            &mut app,
+            None,
+            Err(DsBotApiError::Http {
+                status: 500,
+                code: None,
+                message: Some("history failed".to_owned()),
+            }),
+        );
+        assert!(app.conversation.history_initial_done);
+        assert!(app.conversation.history_error.is_some());
+        assert_eq!(app.selected_status(), BotRowStatus::Error);
+        send_text(&mut app, "still allowed");
+        app.on_key(ctrl('l'));
+        assert!(app.drain_commands().is_empty());
+        assert!(matches!(app.notice, Some(Notice::Message(_))));
+    }
+
+    #[test]
+    fn modal_unavailable_question_custom_and_keyboard_semantics() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "questions");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        let unavailable = pending_json("secret", "sec-1", "输入秘密", false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: unavailable,
+            },
+        );
+        assert!(matches!(
+            app.modal,
+            Some(ModalState::Unavailable {
+                reason: UnavailableReason::Secret,
+                ..
+            })
+        ));
+        app.on_key(plain(KeyCode::Enter));
+        assert!(
+            app.drain_commands().is_empty(),
+            "unavailable must not submit"
+        );
+        assert!(matches!(app.notice, Some(Notice::Message(_))));
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.modal.is_none());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.is_some()));
+        app.on_key(ctrl('a'));
+        assert!(app.modal.is_some());
+        app.on_key(ctrl('q'));
+        assert!(app.take_quit().is_none());
+        assert!(app.modal.is_some());
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.modal.is_none());
+
+        let mut question = pending_json("question", "q-2", "自定义？", true);
+        question.options = vec![PendingOption {
+            label: "选项一".to_owned(),
+            description: Some("说明".to_owned()),
+        }];
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:3"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: question,
+            },
+        );
+        app.on_key(plain(KeyCode::Down));
+        app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(app.modal, Some(ModalState::QuestionCustom { .. })));
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.drain_commands().is_empty());
+        assert!(app.modal.is_some());
+        app.on_key(plain(KeyCode::Char('自')));
+        app.on_key(plain(KeyCode::Char('定')));
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let respond_request = match commands.as_slice() {
+            [BridgeCommand::Respond {
+                request_id,
+                answer: RespondAnswer::Custom(text),
+                ..
+            }] => {
+                assert_eq!(text, "自定");
+                *request_id
+            }
+            other => panic!("unexpected custom answer {other:?}"),
+        };
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        app.on_key(ctrl('c'));
+        assert_eq!(app.take_quit(), Some(QuitReason::Interrupted));
+
+        // 409 stale action 清理 pending/modal 并恢复流。
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "stale");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-2:1"),
+            RunEvent::RunStarted {
+                run_id: "run-2".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-2:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-2".to_owned(),
+                pending_action: pending_json("approval", "act-x", "allow?", true),
+            },
+        );
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let _respond_request = match commands.as_slice() {
+            [BridgeCommand::Respond { request_id, .. }] => *request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: respond_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-2".to_owned(),
+            action_id: "act-x".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 409,
+                code: Some("run/stale-action".to_owned()),
+                message: None,
+            }),
+        });
+        assert!(app.modal.is_none());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.is_none()));
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Streaming)
+        );
+
+        // Esc 在提交中忽略；追问自定义 Esc 返回选项列表；Ctrl+Q 普通状态退出。
+        let mut app = ready_app();
+        assert_eq!(app.selected_bot_id(), Some("bot-a"));
+        app.on_key(plain(KeyCode::Char('q')));
+        assert_eq!(app.input.value(), "q");
+        assert!(app.take_quit().is_none());
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.take_quit().is_none());
+        app.input.clear();
+        app.on_key(plain(KeyCode::Enter));
+        assert!(app.drain_commands().is_empty());
+        app.on_key(ctrl('q'));
+        assert_eq!(app.take_quit(), Some(QuitReason::Normal));
+        assert_eq!(QuitReason::Normal.exit_code(), 0);
+
+        let mut help_app = ready_app();
+        help_app.on_key(plain(KeyCode::F(1)));
+        assert!(help_app.help_open);
+        help_app.on_key(plain(KeyCode::Down));
+        assert_eq!(help_app.help_scroll, 0);
+        help_app.help_max_scroll = 10;
+        help_app.on_key(plain(KeyCode::Down));
+        assert_eq!(help_app.help_scroll, 1);
+        help_app.on_key(plain(KeyCode::PageDown));
+        help_app.on_key(plain(KeyCode::Esc));
+        assert!(!help_app.help_open);
+        help_app.on_key(plain(KeyCode::F(1)));
+        help_app.on_key(plain(KeyCode::F(1)));
+        assert!(!help_app.help_open);
+
+        let mut scroll_app = ready_app();
+        scroll_app.scroll.max_scroll = 5;
+        scroll_app.scroll.viewport_lines = 2;
+        scroll_app.on_key(plain(KeyCode::Up));
+        assert_eq!(scroll_app.scroll.scroll_back, 1);
+        assert!(!scroll_app.scroll.follow);
+        scroll_app.on_key(plain(KeyCode::PageDown));
+        assert_eq!(scroll_app.scroll.scroll_back, 0);
+        scroll_app.on_key(plain(KeyCode::PageUp));
+        assert_eq!(scroll_app.scroll.scroll_back, 2);
+        scroll_app.on_key(key(KeyCode::End, KeyModifiers::CONTROL));
+        assert!(scroll_app.scroll.follow);
+        assert_eq!(scroll_app.scroll.scroll_back, 0);
+    }
+
+    #[test]
+    fn blocked_kind_mapping_and_sanitize_display_text() {
+        for (kind, can_api, expected) in [
+            ("approval", true, BlockedKind::Permission),
+            ("question", true, BlockedKind::Question),
+            ("view", true, BlockedKind::Question),
+            ("secret", false, BlockedKind::Auth),
+            ("browser_hold", false, BlockedKind::Auth),
+            ("unknown", false, BlockedKind::Auth),
+            ("unknown", true, BlockedKind::Question),
+        ] {
+            let action = pending_json(kind, "a", "s", can_api);
+            assert_eq!(
+                App::blocked_kind_for(&action),
+                expected,
+                "kind={kind} can_api={can_api}"
+            );
+        }
+        let raw = "\u{1b}[31m红\r\n\t蓝\u{7f}\u{1}";
+        let sanitized = sanitize_display_text(raw);
+        assert!(!sanitized.contains('\u{1b}'));
+        assert!(!sanitized.contains('\u{7}'));
+        assert!(sanitized.contains("红\n"));
+        assert!(sanitized.contains("    蓝"));
+        let long = "a".repeat(200_100);
+        let truncated = sanitize_display_text(&long);
+        assert!(truncated.ends_with(&i18n::t("tui.chat.truncated")));
+    }
+
+    #[test]
+    fn osc_pending_summary_redacts_secret_and_controls() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "secret run");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json(
+                    "approval",
+                    "act-s",
+                    "use unit-secret and dsb_live_abc\u{1b}\nds_bot_token = \"hidden\"",
+                    true,
+                ),
+            },
+        );
+        let sequences = app.drain_osc();
+        let blocked = sequences
+            .iter()
+            .find(|seq| seq.contains("state=blocked"))
+            .expect("blocked sequence");
+        assert!(blocked.contains("app=dsh-glance"));
+        assert!(blocked.contains("kind=permission"));
+        let msg = osc_decoded(blocked, "msg");
+        assert!(!msg.contains("unit-secret"));
+        assert!(!msg.contains("dsb_live_"));
+        assert!(!msg.contains("hidden"));
+        assert!(!msg.contains('\u{1b}'));
+        assert!(!msg.contains('\n'));
+    }
+
+    #[test]
+    fn history_same_seq_blocks_cross_part_structured_entries_and_attachment_only() {
+        let mut app = ready_app();
+        let mut first_block = item("bot", "第一段", Some(1));
+        first_block.time = Some(json!({"ts": 1}));
+        let mut second_block = item("bot", "第二段", Some(1));
+        second_block.time = Some(json!({"ts": 1}));
+        let cursor = HistoryCursor {
+            part: 1,
+            before_seq: Some(1),
+        };
+        finish_history(&mut app, vec![first_block, second_block], Some(cursor));
+        assert_eq!(
+            app.conversation
+                .timeline
+                .iter()
+                .filter(|entry| entry.seq == Some(1))
+                .map(|entry| entry.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["第一段", "第二段"],
+            "multi-block assistant message with the same event seq must keep every block"
+        );
+
+        // 不同 part（part 0）里同样 seq=1 的消息必须保留，不能与当前 part 冲突被丢弃。
+        let mut earlier = item("user", "其他 part", Some(1));
+        earlier.time = Some(json!({"ts": 1}));
+        deliver_history(
+            &mut app,
+            Some(HistoryCursor {
+                part: 0,
+                before_seq: None,
+            }),
+            Ok(HistoryResponse {
+                bot_id: "bot-a".to_owned(),
+                items: vec![earlier],
+                cursor: None,
+            }),
+        );
+        assert!(app
+            .conversation
+            .timeline
+            .iter()
+            .any(|entry| entry.text == "其他 part"));
+        assert_eq!(
+            app.conversation
+                .timeline
+                .iter()
+                .filter(|entry| entry.seq == Some(1))
+                .count(),
+            3
+        );
+
+        let mut structured = ready_app();
+        let mut answer = item("answer", "", Some(2));
+        answer.extra.insert(
+            "questions".to_owned(),
+            json!([{"id": "q1", "question": "选哪个？", "options": ["A", "B"]}]),
+        );
+        answer.extra.insert(
+            "answers".to_owned(),
+            json!([{"id": "q1", "selected": ["A"]}]),
+        );
+        let mut post = item("post", "", Some(3));
+        post.extra
+            .insert("texts".to_owned(), json!(["帖子一", "帖子二"]));
+        let mut event = item("event", "", Some(4));
+        event.extra.insert("role".to_owned(), json!("request"));
+        event.extra.insert("name".to_owned(), json!("瑞树"));
+        let mut event_generic = item("event", "", Some(5));
+        event_generic
+            .extra
+            .insert("role".to_owned(), json!("reply"));
+        let mut attachment_only = item("user", "", Some(6));
+        attachment_only.images = Some(1);
+        finish_history(
+            &mut structured,
+            vec![answer, post, event, event_generic, attachment_only],
+            None,
+        );
+        let timeline = &structured.conversation.timeline;
+        assert_eq!(timeline.len(), 5);
+        assert_eq!(
+            timeline[0].text,
+            i18n::t_args(
+                "tui.history.answer_qa",
+                &[("question", "选哪个？"), ("answer", "A")]
+            )
+        );
+        assert_eq!(timeline[0].role, ChatRole::Assistant);
+        assert_eq!(timeline[1].text, "帖子一\n帖子二");
+        assert_eq!(timeline[1].role, ChatRole::System);
+        assert_eq!(
+            timeline[2].text,
+            i18n::t_args(
+                "tui.history.event_with_name",
+                &[("role", "request"), ("name", "瑞树")]
+            )
+        );
+        assert_eq!(
+            timeline[3].text,
+            i18n::t_args("tui.history.event", &[("role", "reply")])
+        );
+        assert_eq!(
+            timeline[4].text,
+            i18n::t_args("tui.attachments.hint", &[("images", "1"), ("files", "0")])
+        );
+        assert_eq!(timeline[4].role, ChatRole::User);
+    }
+
+    #[test]
+    fn reload_history_increments_epoch_and_drops_inflight_earlier_page() {
+        let mut app = ready_app();
+        let cursor = HistoryCursor {
+            part: 1,
+            before_seq: Some(0),
+        };
+        finish_history(
+            &mut app,
+            vec![item("user", "首页", Some(2))],
+            Some(cursor.clone()),
+        );
+        let old_epoch = app.epoch;
+        app.scroll.max_scroll = 10;
+        app.scroll.viewport_lines = 2;
+        app.scroll.scroll_back = 10;
+        app.on_key(plain(KeyCode::PageUp));
+        let commands = app.drain_commands();
+        assert!(matches!(
+            commands.as_slice(),
+            [BridgeCommand::LoadHistory { epoch, cursor: Some(_), .. }] if *epoch == old_epoch
+        ));
+        assert!(app.conversation.history_earlier_loading);
+
+        app.on_key(ctrl('l'));
+        let commands = app.drain_commands();
+        let new_epoch = match commands.as_slice() {
+            [BridgeCommand::LoadHistory {
+                epoch,
+                bot_id,
+                cursor: None,
+                limit: 200,
+            }] => {
+                assert_eq!(bot_id, "bot-a");
+                *epoch
+            }
+            other => panic!("unexpected commands {other:?}"),
+        };
+        assert_eq!(new_epoch, old_epoch + 1);
+        assert!(app.conversation.history_initial_loading);
+        assert!(!app.conversation.history_earlier_loading);
+
+        // 旧 epoch 的在途更早页响应（即使先到或后到）必须被丢弃。
+        let stale_cursor = cursor.clone();
+        app.on_bridge_event(BridgeEvent::HistoryLoaded {
+            epoch: old_epoch,
+            bot_id: "bot-a".to_owned(),
+            requested_cursor: Some(stale_cursor),
+            result: Ok(HistoryResponse {
+                bot_id: "bot-a".to_owned(),
+                items: vec![item("user", "迟到旧页", Some(1))],
+                cursor: Some(HistoryCursor {
+                    part: 0,
+                    before_seq: None,
+                }),
+            }),
+        });
+        assert_eq!(
+            app.conversation.timeline.len(),
+            1,
+            "stale earlier page must not prepend into the new timeline"
+        );
+        assert_eq!(app.conversation.timeline[0].text, "首页");
+        assert!(app.conversation.history_initial_loading);
+
+        deliver_history(
+            &mut app,
+            None,
+            Ok(HistoryResponse {
+                bot_id: "bot-a".to_owned(),
+                items: vec![item("user", "新首页", Some(3))],
+                cursor: None,
+            }),
+        );
+        assert_eq!(app.conversation.timeline.len(), 1);
+        assert_eq!(app.conversation.timeline[0].text, "新首页");
+    }
+
+    #[test]
+    fn replacing_pending_releases_respond_submit_lock_and_same_action_modal_stays_closed() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "pending switch");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("approval", "a1", "first?", true),
+            },
+        );
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let old_request = match commands.as_slice() {
+            [BridgeCommand::Respond {
+                request_id,
+                action_id,
+                ..
+            }] => {
+                assert_eq!(action_id, "a1");
+                *request_id
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+
+        // 旧应答仍在途时新 pending 替换：立即释放提交锁，新弹层可提交。
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:3"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("approval", "a2", "second?", true),
+            },
+        );
+        assert!(!app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_request_id.is_none()));
+        assert!(matches!(app.modal, Some(ModalState::Approval { .. })));
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let new_request = match commands.as_slice() {
+            [BridgeCommand::Respond {
+                request_id,
+                action_id,
+                ..
+            }] => {
+                assert_eq!(action_id, "a2");
+                *request_id
+            }
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_ne!(old_request, new_request);
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+
+        // 旧应答迟到结果不匹配新请求，被忽略且不影响新请求的提交态。
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: old_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "a1".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 403,
+                code: Some("api/scope-required".to_owned()),
+                message: None,
+            }),
+        });
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: new_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "a2".to_owned(),
+            result: Err(DsBotApiError::Http {
+                status: 403,
+                code: Some("api/scope-required".to_owned()),
+                message: None,
+            }),
+        });
+        assert!(!app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.respond_submitting));
+        assert!(app.modal.is_some());
+
+        let mut question = pending_json("question", "q1", "选哪个？", true);
+        question.options = vec![
+            PendingOption {
+                label: "A".to_owned(),
+                description: None,
+            },
+            PendingOption {
+                label: "B".to_owned(),
+                description: None,
+            },
+        ];
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:4"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: question.clone(),
+            },
+        );
+        app.on_key(plain(KeyCode::Down));
+        let selected_before = match app.modal {
+            Some(ModalState::Question { selected, .. }) => selected,
+            _ => panic!("expected question modal"),
+        };
+        assert_eq!(selected_before, 1);
+        let mut updated = question.clone();
+        updated.summary = "更新后的问题".to_owned();
+        updated.options.push(PendingOption {
+            label: "C".to_owned(),
+            description: None,
+        });
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:5"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: updated.clone(),
+            },
+        );
+        match &app.modal {
+            Some(ModalState::Question {
+                action,
+                selected,
+                options,
+                ..
+            }) => {
+                assert_eq!(action.summary, "更新后的问题");
+                assert_eq!(options.len(), 3);
+                assert_eq!(*selected, 1);
+            }
+            other => panic!("unexpected modal {other:?}"),
+        }
+
+        // Esc 关闭后同 actionId 的合成/重复 human.required 不得强行重开 modal；Ctrl+A 才可重开。
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.modal.is_none());
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.as_ref().is_some_and(|p| p.action_id == "q1")));
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:6"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: updated,
+            },
+        );
+        assert!(app.modal.is_none());
+        app.on_key(ctrl('a'));
+        assert!(app.modal.is_some());
+    }
+
+    #[test]
+    fn respond_ok_while_interrupted_keeps_phase_resumable() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "respond interrupted");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("approval", "a1", "allow?", true),
+            },
+        );
+        app.on_key(plain(KeyCode::Enter));
+        let commands = app.drain_commands();
+        let respond_request = match commands.as_slice() {
+            [BridgeCommand::Respond { request_id, .. }] => *request_id,
+            other => panic!("unexpected {other:?}"),
+        };
+        app.on_bridge_event(BridgeEvent::StreamInterrupted {
+            request_id,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: Some("run-1".to_owned()),
+            last_event_id: Some("run-1:2".to_owned()),
+            error: DsBotApiError::Network("reset".to_owned()),
+            can_resume: true,
+        });
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Interrupted)
+        );
+        app.on_bridge_event(BridgeEvent::RespondFinished {
+            request_id: respond_request,
+            epoch,
+            bot_id: "bot-a".to_owned(),
+            run_id: "run-1".to_owned(),
+            action_id: "a1".to_owned(),
+            result: Ok(running_view(None)),
+        });
+        assert!(app.active_run.is_some());
+        assert_eq!(
+            app.active_run.as_ref().map(|run| run.phase),
+            Some(RunPhase::Interrupted),
+            "late respond result must not erase the resumable interrupted phase"
+        );
+        assert!(app
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.pending.is_none()));
+        assert!(app.modal.is_none());
+        app.on_key(ctrl('r'));
+        let commands = app.drain_commands();
+        assert!(commands
+            .iter()
+            .any(|command| matches!(command, BridgeCommand::ResumeRun { .. })));
+    }
+
+    #[test]
+    fn active_run_catalog_disappearance_defers_switch_until_run_ends() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "still running");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        let old_epoch = app.epoch;
+        app.refresh_catalog();
+        let catalog_request = app.catalog_request_id.expect("catalog request");
+        let _ = app.drain_commands();
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id: catalog_request,
+            bots: vec![summary("bot-b", "Bot B", false)],
+            health: None,
+            error: None,
+        });
+        assert_eq!(app.selected_bot_id(), Some("bot-a"));
+        assert_eq!(app.epoch, old_epoch);
+        assert_eq!(app.conversation.timeline.len(), 2);
+        assert!(
+            app.drain_commands().is_empty(),
+            "no history reload while run active"
+        );
+        let retained_index = app
+            .selected_bot
+            .expect("old bot remains selected while run active");
+        assert_eq!(app.bots[retained_index].summary.id, "bot-a");
+
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunCompleted {
+                run_id: "run-1".to_owned(),
+                output: RunOutput::default(),
+                error: None,
+            },
+        );
+        assert!(app.active_run.is_none());
+        assert_eq!(app.selected_bot_id(), Some("bot-b"));
+        assert_eq!(app.epoch, old_epoch + 1);
+        assert!(app.conversation.timeline.is_empty());
+        let commands = app.drain_commands();
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            BridgeCommand::LoadHistory { bot_id, epoch, cursor: None, .. }
+                if bot_id == "bot-b" && *epoch == app.epoch
+        )));
+        let sequences = app.drain_osc();
+        assert!(sequences.iter().any(|sequence| {
+            osc_value(sequence, "title")
+                .and_then(|value| STANDARD.decode(value).ok())
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .as_deref()
+                == Some("Bot B")
+        }));
+    }
+
+    #[test]
+    fn catalog_replacement_at_same_index_still_resets_and_loads_new_history() {
+        let mut app = ready_app();
+        let old_epoch = app.epoch;
+        app.refresh_catalog();
+        let request_id = app.catalog_request_id.expect("catalog id");
+        let _ = app.drain_commands();
+        app.on_bridge_event(BridgeEvent::CatalogLoaded {
+            request_id,
+            bots: vec![summary("bot-b", "Bot B", false)],
+            health: None,
+            error: None,
+        });
+        assert_eq!(app.selected_bot_id(), Some("bot-b"));
+        assert_eq!(app.epoch, old_epoch + 1);
+        assert!(app.conversation.timeline.is_empty());
+        let commands = app.drain_commands();
+        assert!(commands.iter().any(|command| matches!(
+            command,
+            BridgeCommand::LoadHistory { bot_id, cursor: None, .. } if bot_id == "bot-b"
+        )));
+    }
+
+    #[test]
+    fn modal_takes_keyboard_priority_over_help_and_paste_never_submits() {
+        let mut app = ready_app();
+        let (request_id, epoch) = send_text(&mut app, "open help then modal");
+        let _ = app.drain_osc();
+        stream_opened(&mut app, request_id, epoch, false);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        app.on_key(plain(KeyCode::F(1)));
+        assert!(app.help_open);
+        frame(
+            &mut app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: pending_json("secret", "s1", "输入秘密", false),
+            },
+        );
+        assert!(app.modal.is_some());
+        app.on_key(plain(KeyCode::Enter));
+        assert!(
+            matches!(app.notice, Some(Notice::Message(_))),
+            "Enter must reach the visible modal instead of hidden help"
+        );
+        app.on_key(plain(KeyCode::Esc));
+        assert!(app.modal.is_none(), "Esc closes the modal first");
+        assert!(
+            app.help_open,
+            "help remains underneath until its own Esc/F1"
+        );
+        app.on_key(plain(KeyCode::Esc));
+        assert!(!app.help_open);
+
+        let mut paste_app = ready_app();
+        paste_app.on_paste("第一行\n第二行".to_owned());
+        assert_eq!(paste_app.input.value(), "第一行 第二行");
+        assert!(paste_app.active_run.is_none());
+        assert!(paste_app.drain_commands().is_empty());
+        paste_app.input.clear();
+        let (request_id, epoch) = send_text(&mut paste_app, "question");
+        let _ = paste_app.drain_osc();
+        stream_opened(&mut paste_app, request_id, epoch, false);
+        frame(
+            &mut paste_app,
+            request_id,
+            epoch,
+            Some("run-1:1"),
+            RunEvent::RunStarted {
+                run_id: "run-1".to_owned(),
+                session_id: None,
+                part_id: None,
+                task_id: None,
+                turn: None,
+            },
+        );
+        let mut question = pending_json("question", "q1", "回答？", true);
+        question.options = vec![PendingOption {
+            label: "A".to_owned(),
+            description: None,
+        }];
+        frame(
+            &mut paste_app,
+            request_id,
+            epoch,
+            Some("run-1:2"),
+            RunEvent::HumanRequired {
+                run_id: "run-1".to_owned(),
+                pending_action: question,
+            },
+        );
+        paste_app.on_key(plain(KeyCode::Down));
+        paste_app.on_key(plain(KeyCode::Enter));
+        assert!(matches!(
+            paste_app.modal,
+            Some(ModalState::QuestionCustom { .. })
+        ));
+        paste_app.on_paste("答案\n第二行".to_owned());
+        match &paste_app.modal {
+            Some(ModalState::QuestionCustom { input, .. }) => {
+                assert_eq!(input.value(), "答案 第二行");
+            }
+            other => panic!("unexpected modal {other:?}"),
+        }
+        assert!(paste_app.drain_commands().is_empty());
+    }
+
+    #[test]
+    fn connection_events_from_stale_catalog_request_are_ignored_and_endpoint_hides_userinfo() {
+        let mut app = init_app("");
+        let _ = app.drain_commands();
+        let _ = app.drain_osc();
+        let stale_request = app.catalog_request_id.expect("catalog id");
+        app.on_key(ctrl('r'));
+        let fresh_request = app.catalog_request_id.expect("new catalog id");
+        assert_ne!(stale_request, fresh_request);
+        let _ = app.drain_commands();
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(stale_request),
+            phase: ConnectionPhase::Failed {
+                error: DsBotApiError::Network("stale".to_owned()),
+            },
+        });
+        assert!(matches!(app.connection, ConnectionState::Connecting { .. }));
+        assert!(app.catalog_loading);
+        app.on_bridge_event(BridgeEvent::Connection {
+            request_id: Some(fresh_request),
+            phase: ConnectionPhase::Connected,
+        });
+        assert!(matches!(app.connection, ConnectionState::Connected));
+        let _ = app.drain_osc();
+
+        let mut with_endpoint = App::new(AppInit {
+            preferred_bot_id: String::new(),
+            config_missing: false,
+            redactor: SecretRedactor::new(Some("unit-secret".to_owned())),
+            osc_enabled: true,
+            endpoint_display: Some("http://user:pass@127.0.0.1:17830".to_owned()),
+            config_error: None,
+        });
+        assert_eq!(
+            with_endpoint.endpoint_display.as_deref(),
+            Some("http://127.0.0.1:17830")
+        );
+        let _ = with_endpoint.drain_osc();
+    }
+}

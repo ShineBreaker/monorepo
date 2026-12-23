@@ -8,6 +8,63 @@ Versioning and release rules are documented in [docs/RELEASE.md](../../../docs/d
 
 ## [Unreleased]
 
+### Added
+
+- Terminal UI (`dsh-glance --tui`): a Rust (`ratatui`/`crossterm`/`tui-input`)
+  foreground chat over the DS-Bot local API with bot selection and local
+  status, SSE streaming replies, paged bot history, approval/question modals,
+  run cancel and `Last-Event-ID` resume, zh-CN/en i18n, and terminal restore
+  with cursor Show, signal handling and best-effort panic recovery. `--tui`
+  runs before GTK/WebKit initialization, needs no display server, coexists
+  with the desktop daemon, and reads configuration read-only with
+  env/candidate-DSH-home fallback when `config.toml` is missing.
+- Ghostty OSC 7501 program status (`app=dsh-glance`): `idle`/`working`/
+  `blocked`/`done`/`error` with blocked kinds, latch/terminal persistence and
+  dedupe, UTF-8 sanitization and size limits, TTY + `DSH_GLANCE_PROGRAM_STATUS`
+  gating (default on; exact truthy values without trimming), no capability
+  probe and no `state=clear` on exit.
+- DS-Bot local API client extension (`src/ds_bot.rs`): health/bots, history
+  paging, incremental SSE decoder and run-event model, streaming send,
+  `GET /v1/runs/{id}/events` resume, run lookup, cancel and respond; existing
+  `list_bots`/`send_message` behavior is preserved.
+- i18n `tui` group (zh-CN/en) and `src/tui/**` dependency-boundary checks
+  (no GTK/WebKit/UI-layer imports).
+
+### Changed
+
+- Dependencies: add `ratatui 0.30.2` (with `unstable-rendered-line-info`),
+  `crossterm 0.29`, `tui-input 0.15.6` and the `reqwest` `stream` feature; no
+  new C system libraries or Node runtime.
+- Single-instance routing applies to the desktop daemon and existing CLI
+  flags; `--tui` must be the sole first argument and runs as a separate
+  foreground terminal mode.
+- Docs: document the terminal UI contract, DS-Bot API mapping, OSC 7501,
+  configuration/environment behavior and limitations in SPEC, CONFIGURATION,
+  GUIDE, ARCHITECTURE and both READMEs.
+
+### Fixed
+
+- TUI history: keep multi-block replies and cross-part messages that share an
+  event `seq`, render text-less structured `answer`/`event`/`post` rows and
+  attachment-only rows, request `limit=200`, increment the epoch on `Ctrl+L`
+  reloads to drop in-flight history responses, and anchor conversation
+  scrolling by real wrapped line counts.
+- TUI runs: handle `needs_verification` as a terminal failure with its server
+  error, keep `Last-Event-ID` at the last parsed frame, query run state before
+  every resume retry, bound non-2xx error-body reads, abort finished cancel
+  streams, clear stuck respond submit locks when pending changes, preserve a
+  resumable interrupted phase on late respond results, and defer bot switching
+  when a catalog refresh drops the selected bot during an active run.
+- TUI rendering/input/terminal: avoid panics in small Help/modal layouts, use
+  ratatui word-wrapped line counts for scroll/modal sizing, keep the selected
+  bot status visible on narrow layouts, sanitize/redact server/config fields
+  and strip endpoint userinfo, show connection/history errors at the visible
+  bottom, give modals keyboard priority over Help, enable bracketed paste as
+  single-line insertion, and limit terminal panic-hook restore to the main
+  thread.
+- Read-only TUI config now uses a single read path without TOCTOU creation;
+  module boundaries also guard `ds_bot` and `i18n` domain modules.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

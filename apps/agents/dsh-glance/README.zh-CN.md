@@ -80,6 +80,20 @@
       </p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>⌨️ 终端界面（<code>--tui</code>）</h3>
+      <p>
+        基于 Rust <strong>ratatui</strong> 的终端对话界面，通过 DS-Bot 本地 API 浏览 bot、以 SSE 流式回复、翻阅 bot 历史、应答审批/提问，并取消或续流 run——无需打开 WebUI，也不初始化 GTK/WebKit。通过 <code>dsh-glance --tui</code> 与桌面守护进程并存运行。
+      </p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>📟 Ghostty OSC 7501 状态</h3>
+      <p>
+        stdout 为 TTY 时以 <code>app=dsh-glance</code> 上报终端程序状态（<code>idle</code> / <code>working</code> / <code>blocked</code> / <code>done</code> / <code>error</code>）；可用 <code>DSH_GLANCE_PROGRAM_STATUS=0</code> 关闭，不做能力探测，退出不发送 <code>state=clear</code>。
+      </p>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -131,7 +145,42 @@ dsh-glance --open-session <ID>  # 打开主窗口并直达指定会话
 dsh-glance --toggle-prompt      # 展开或收起快捷输入面板
 dsh-glance --status             # 查看连接、主窗口与伴侣状态
 dsh-glance --quit               # 优雅退出常驻进程
+dsh-glance --tui                # 打开终端界面（DS-Bot 本地 API，需要交互式 TTY）
 ```
+
+---
+
+## 终端界面（`--tui`）
+
+`dsh-glance --tui` 以同一二进制启动前台终端界面：在 GTK/WebKit 初始化之前进入，不依赖 `DISPLAY`/`WAYLAND_DISPLAY`，不使用守护进程的单实例 IPC，可与桌面守护进程及其他终端界面会话并存。它直接对接 **DS-Bot 本地 API**，无需打开 DSH WebUI。
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY dsh-glance --tui
+```
+
+前置条件与启动：
+
+- DS-Bot 本地 API 默认关闭：在 DS Bot **设置 → 连接 → API** 中启用并创建访问令牌。scope：`read`（bot 列表、历史、run 查询与续流）、`message`（发送、取消与提问应答），审批动作另需 high-risk `approval`。
+- 端点与 token 复用现有配置/环境变量：`pet.ds_bot_endpoint` / `pet.ds_bot_token`、`DS_BOT_API_ENDPOINT` / token 环境变量，或候选 DSH home（`dsh.home`、`DSH_HOME`、`~/.local/share/dsh`、`~/.dsh`、`~/.ds-bot`）下的 `bot/api-endpoint.json`。端点仅允许本机 `http://`（`127.0.0.1`、`localhost`、`[::1]`）。`pet.ds_bot_enabled` **不是**终端界面的前置开关（它只绑定桌宠快捷输入）；`pet.ds_bot_id` 作为首选 bot。
+- 终端界面对配置**只读**：`config.toml` 缺失时不创建、不写盘，回退到环境变量与候选 DSH home 并显示非阻塞提示；配置非法、端点缺失/无效或 token 缺失时显示本地化全屏错误与解决指引，绝不回退到原生 DSH 会话。token 不显示在 UI、日志或 OSC 中。
+- stdin 与 stdout 必须都是交互式 TTY；`--tui` 必须是首个且唯一参数（带额外参数退出 `2`，非 TTY 退出 `1`；正常退出 `0`，启动/终端错误 `1`，Ctrl-C/SIGINT `130`，SIGTERM `143`；所有退出路径恢复终端并发送显示光标的 `Show` 序列，panic 恢复为尽力而为）。
+
+支持的能力：
+
+- 连接状态与 bot 列表（首选 bot 按 id/name 匹配，找不到则选第一个并提示）；选中 bot 显示本地状态，其他 bot 显示活动/空闲。
+- SSE 流式回复（`delta`、`human.required`、`run.resumed` 与终态事件）；`Ctrl+X` 取消当前 run，`Ctrl+R` 续流（含自动 `Last-Event-ID` 重试）。
+- bot 历史分页（在顶部按 `PageUp` 加载更早消息），通过稳定条目 ID 与当前流式消息合并。历史是 DS-Bot 的长生命周期 bot 对话历史，**不是** DSH 原生会话。
+- 审批与提问弹层（`Enter` 提交、`Esc` 关闭、`Ctrl+A` 重开）；`secret`、`browser_hold`、`view`、隐私/本机审批及 `canRespondViaApi: false` 必须在桌面、手机或网页界面处理，终端界面不会通过 API 应答或伪装成功。
+- 按键：`Enter` 发送、`Tab`/`Shift+Tab` 切换 bot（无活跃 run 时）、`F1` 帮助、`Ctrl+Q` 正常退出、`Ctrl+C` 立即退出；`q` 是普通输入字符，`Esc` 不会退出或取消流；全部界面文案支持 zh-CN/en，`NO_COLOR` 可禁用彩色。
+
+依赖：Rust `ratatui 0.30.2`、`crossterm 0.29`、`tui-input 0.15.6` 与启用 `stream` feature 的 `reqwest`——不新增 C 系统库、不引入 Node/JavaScript 运行时、不新增配置键。
+
+Ghostty OSC 7501 程序状态：
+
+- 仅在 stdout 为交互式 TTY 时上报 `idle` / `working` / `blocked` / `done` / `error`，带 `app=dsh-glance`（blocked 的 kind 为 `permission` / `question` / `auth`；不发送 `progress`）。不做 capability 探测，退出不发送 `state=clear`，将 `done`/`error` 留给用户；切换 bot 会发出带新标题的新 `idle`。
+- 默认开启；`DSH_GLANCE_PROGRAM_STATUS` 大小写不敏感且**不去首尾空白**：未设置或精确空串为开启，精确等于 `1`/`true`/`yes`/`on` 为开启，其他值（含 `0`/`false`/`no`/`off` 及带空格的值）为关闭。例如：`DSH_GLANCE_PROGRAM_STATUS=0 dsh-glance --tui`。
+
+限制：同一时刻仅一个活跃 run（进行中不能发送或切换 bot，先 `Ctrl+X` 取消）；不支持附件/图片上传、多行编辑、历史搜索/编辑/删除、鼠标或富文本/Markdown；提问为单选，自定义答案以服务端校验为准；其他 bot 只根据 `GET /v1/bots` 显示活动/空闲；不做配置热重载（`ui.language` 在重新打开时生效）；429 只提示稍后重试且不显示 `Retry-After`；在收到 `runId` 前取消只会本机中止流。详见[使用指南](../../../docs/dsh-glance/GUIDE.md)、[配置参考](../../../docs/dsh-glance/CONFIGURATION.md)与 [SPEC](../../../docs/dsh-glance/SPEC.md)。
 
 ---
 

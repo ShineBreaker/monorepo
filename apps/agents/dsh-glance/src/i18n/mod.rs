@@ -11,7 +11,7 @@ pub use locale::{resolve_locale, resolve_process_locale, Locale};
 pub use message::{Argument, Localizable, LocalizedMessage};
 
 /// 各语言的分组文件：迁移组只编辑自己组的两个 JSON。新增分组或语言时同步登记。
-const ZH_CN_GROUPS: [(&str, &str); 5] = [
+const ZH_CN_GROUPS: [(&str, &str); 6] = [
     ("core", include_str!("locales/zh-CN/core.json")),
     (
         "main_window",
@@ -23,13 +23,15 @@ const ZH_CN_GROUPS: [(&str, &str); 5] = [
     ),
     ("pet_a", include_str!("locales/zh-CN/pet_a.json")),
     ("pet_b", include_str!("locales/zh-CN/pet_b.json")),
+    ("tui", include_str!("locales/zh-CN/tui.json")),
 ];
-const EN_GROUPS: [(&str, &str); 5] = [
+const EN_GROUPS: [(&str, &str); 6] = [
     ("core", include_str!("locales/en/core.json")),
     ("main_window", include_str!("locales/en/main_window.json")),
     ("widget_tray", include_str!("locales/en/widget_tray.json")),
     ("pet_a", include_str!("locales/en/pet_a.json")),
     ("pet_b", include_str!("locales/en/pet_b.json")),
+    ("tui", include_str!("locales/en/tui.json")),
 ];
 
 /// 进程当前生效的语言；仅在 `main()` 启动最早阶段由 [`set_active`] 写入一次。
@@ -230,6 +232,7 @@ mod tests {
             "widget_tray" => Some("wt."),
             "pet_a" => Some("pa."),
             "pet_b" => Some("pb."),
+            "tui" => Some("tui."),
             other => panic!("unexpected locale group {other}"),
         }
     }
