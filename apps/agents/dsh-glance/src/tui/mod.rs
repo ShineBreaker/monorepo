@@ -9,6 +9,7 @@ pub mod osc7501;
 pub mod render;
 pub mod status;
 pub mod terminal;
+pub mod theme;
 
 use app::{App, AppInit};
 use config::TuiRuntimeConfig;

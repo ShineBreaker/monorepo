@@ -6,23 +6,84 @@ use super::app::{
 };
 use super::error::UiError;
 use super::input::{display_width, visible_input};
+use super::theme::{self, Palette};
 use crate::i18n;
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{
+    Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
+};
 use ratatui::Frame;
 use std::convert::TryFrom;
 
-pub fn draw(frame: &mut Frame, app: &mut App) {
-    let area = frame.area();
-    if area.width == 0 || area.height == 0 {
-        return;
+/// 一次绘制内的色板视图：`no_color` 时所有前景/背景统一退回终端默认色。
+#[derive(Clone, Copy, Debug)]
+struct Look {
+    palette: Palette,
+}
+
+impl Look {
+    fn new(app: &App) -> Self {
+        let palette = theme::palette(theme::current_mode());
+        let palette = if app.no_color {
+            palette.without_color()
+        } else {
+            palette
+        };
+        Self { palette }
     }
-    if let ConnectionState::ConfigError(error) = &app.connection {
-        draw_config_error(frame, area, app, error);
-        return;
+
+    fn status_color(&self, status: BotRowStatus) -> Color {
+        match status {
+            BotRowStatus::Unknown | BotRowStatus::Idle => self.palette.text_muted,
+            BotRowStatus::Working => self.palette.accent,
+            BotRowStatus::WaitingApproval
+            | BotRowStatus::WaitingQuestion
+            | BotRowStatus::WaitingExternal => self.palette.warning,
+            BotRowStatus::Done => self.palette.success,
+            BotRowStatus::Error => self.palette.error,
+            BotRowStatus::Interrupted => self.palette.warning,
+        }
     }
+
+    fn connection_color(&self, app: &App) -> Color {
+        match &app.connection {
+            ConnectionState::Connecting { .. }
+            | ConnectionState::Retrying { .. }
+            | ConnectionState::Connected => self.palette.accent,
+            ConnectionState::Failed(_) | ConnectionState::ConfigError(_) => self.palette.error,
+        }
+    }
+
+    fn role_color(&self, role: ChatRole) -> Color {
+        match role {
+            ChatRole::User | ChatRole::Assistant => self.palette.accent,
+            ChatRole::System => self.palette.warning,
+            ChatRole::Error => self.palette.error,
+        }
+    }
+
+    fn role_text_color(&self, role: ChatRole) -> Color {
+        match role {
+            ChatRole::User | ChatRole::Assistant => self.palette.text,
+            ChatRole::System => self.palette.text_muted,
+            ChatRole::Error => self.palette.error,
+        }
+    }
+}
+
+/// 侧栏与主对话区的布局矩形；小尺寸下侧栏可能为 0 宽。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Layout {
+    status: Rect,
+    sidebar: Rect,
+    conversation: Rect,
+    input: Rect,
+    footer: Rect,
+}
+
+fn compute_layout(area: Rect) -> Layout {
     let height = area.height;
     let status_height = 1;
     let mut footer_height = u16::from(height >= 5);
@@ -47,8 +108,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         area.width,
         footer_height,
     );
-
-    draw_status_bar(frame, status_rect, app);
     let sidebar_width = match area.width {
         0..=47 => 0,
         48..=59 => 16,
@@ -56,29 +115,64 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         _ => 24,
     }
     .min(main_rect.width.saturating_sub(1));
-    if sidebar_width > 0 && main_rect.height > 0 {
-        let sidebar_rect = Rect::new(main_rect.x, main_rect.y, sidebar_width, main_rect.height);
-        let conversation_rect = Rect::new(
-            main_rect.x + sidebar_width,
-            main_rect.y,
-            main_rect.width.saturating_sub(sidebar_width),
-            main_rect.height,
-        );
-        draw_sidebar(frame, sidebar_rect, app);
-        draw_conversation(frame, conversation_rect, app);
-    } else if main_rect.height > 0 {
-        draw_conversation(frame, main_rect, app);
+    let (sidebar_rect, conversation_rect) = if sidebar_width > 0 && main_rect.height > 0 {
+        (
+            Rect::new(main_rect.x, main_rect.y, sidebar_width, main_rect.height),
+            Rect::new(
+                main_rect.x + sidebar_width,
+                main_rect.y,
+                main_rect.width.saturating_sub(sidebar_width),
+                main_rect.height,
+            ),
+        )
+    } else {
+        (
+            Rect::new(main_rect.x, main_rect.y, 0, main_rect.height),
+            main_rect,
+        )
+    };
+    Layout {
+        status: status_rect,
+        sidebar: sidebar_rect,
+        conversation: conversation_rect,
+        input: input_rect,
+        footer: footer_rect,
     }
-    if input_height > 0 {
-        draw_input(frame, input_rect, app);
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    let area = frame.area();
+    if area.width == 0 || area.height == 0 {
+        return;
     }
-    if footer_height > 0 {
-        draw_footer(frame, footer_rect, app);
+    let look = Look::new(app);
+    if let ConnectionState::ConfigError(error) = &app.connection {
+        draw_config_error(frame, area, app, &look, error);
+        return;
+    }
+    // 整屏先铺页面底色，再逐区分层覆盖表面。
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(look.palette.background));
+    let layout = compute_layout(area);
+
+    draw_status_bar(frame, layout.status, app, &look);
+    if !layout.sidebar.is_empty() {
+        draw_sidebar(frame, layout.sidebar, app, &look);
+    }
+    if !layout.conversation.is_empty() {
+        draw_conversation(frame, layout.conversation, app, &look);
+    }
+    if !layout.input.is_empty() {
+        draw_input(frame, layout.input, app, &look);
+    }
+    if !layout.footer.is_empty() {
+        draw_footer(frame, layout.footer, app, &look);
     }
     if let Some(modal) = app.modal.clone() {
-        draw_modal(frame, area, app, &modal);
+        draw_modal(frame, area, app, &look, &modal);
     } else if app.help_open {
-        draw_help(frame, area, app);
+        draw_help(frame, area, app, &look);
     }
 }
 
@@ -105,28 +199,6 @@ fn truncate_to_width(text: &str, width: usize) -> String {
         output.push(character);
     }
     output
-}
-
-fn color_for(app: &App, color: Color) -> Color {
-    if app.no_color {
-        Color::Reset
-    } else {
-        color
-    }
-}
-
-fn style_for_status(app: &App, status: BotRowStatus) -> Style {
-    let color = match status {
-        BotRowStatus::Unknown | BotRowStatus::Idle => Color::Reset,
-        BotRowStatus::Working => Color::Cyan,
-        BotRowStatus::WaitingApproval
-        | BotRowStatus::WaitingQuestion
-        | BotRowStatus::WaitingExternal => Color::Yellow,
-        BotRowStatus::Done => Color::Green,
-        BotRowStatus::Error => Color::Red,
-        BotRowStatus::Interrupted => Color::Yellow,
-    };
-    Style::default().fg(color_for(app, color))
 }
 
 fn status_text(_app: &App, status: BotRowStatus) -> String {
@@ -186,18 +258,6 @@ fn connection_text(app: &App) -> String {
     }
 }
 
-fn connection_color(app: &App) -> Color {
-    color_for(
-        app,
-        match &app.connection {
-            ConnectionState::Connecting { .. }
-            | ConnectionState::Retrying { .. }
-            | ConnectionState::Connected => Color::Cyan,
-            ConnectionState::Failed(_) | ConnectionState::ConfigError(_) => Color::Red,
-        },
-    )
-}
-
 fn selected_bot_summary(app: &App) -> String {
     match app.selected_bot() {
         Some(row) => {
@@ -212,10 +272,12 @@ fn selected_bot_summary(app: &App) -> String {
     }
 }
 
-fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
+    let bar_style = Style::default().bg(palette.surface_max);
     let connection = connection_text(app);
     let left = match app.endpoint_display.as_deref() {
         Some(endpoint) => {
@@ -232,7 +294,7 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     };
     let bot = selected_bot_summary(app);
     let left_style = Style::default()
-        .fg(connection_color(app))
+        .fg(look.connection_color(app))
         .add_modifier(Modifier::BOLD);
     if area.width >= 60 {
         let left_width = (area.width as u32 * 60 / 100) as u16;
@@ -247,14 +309,18 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App) {
             Paragraph::new(Line::from(Span::styled(
                 truncate_to_width(&left, left_rect.width as usize),
                 left_style,
-            ))),
+            )))
+            .style(bar_style),
             left_rect,
         );
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_to_width(&bot, right_rect.width as usize),
-                Style::default().add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(palette.text)
+                    .add_modifier(Modifier::BOLD),
             )))
+            .style(bar_style)
             .alignment(Alignment::Right),
             right_rect,
         );
@@ -265,17 +331,24 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &App) {
         );
         let line = truncate_to_width(&line, area.width as usize);
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(line, left_style))),
+            Paragraph::new(Line::from(Span::styled(line, left_style))).style(bar_style),
             area,
         );
     }
 }
 
-fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
-    if area.height == 0 {
+fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
+    if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
+    // 侧栏独立表面：整块铺 raised 背景（含内边距），与主对话区背景形成明确区分。
+    let block = Block::default()
+        .style(Style::default().bg(palette.surface))
+        .padding(Padding::new(1, 1, 1, 0));
+    let inner = block.inner(area);
     if app.bots.is_empty() {
+        frame.render_widget(block, area);
         let mut lines = Vec::new();
         if matches!(
             app.connection,
@@ -283,13 +356,19 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
         ) {
             lines.push(Line::from(Span::styled(
                 i18n::t("tui.bots.loading"),
-                Style::default().fg(color_for(app, Color::Yellow)),
+                Style::default().fg(palette.warning),
             )));
         }
-        lines.push(Line::from(i18n::t("tui.bots.empty")));
-        lines.push(Line::from(i18n::t("tui.bots.empty_hint")));
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.bots.empty"),
+            Style::default().fg(palette.text_muted),
+        )));
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.bots.empty_hint"),
+            Style::default().fg(palette.text_faint),
+        )));
         let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
-        frame.render_widget(paragraph, area);
+        frame.render_widget(paragraph, inner);
         return;
     }
     let items: Vec<ListItem> = app
@@ -298,38 +377,55 @@ fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
         .enumerate()
         .map(|(index, row)| {
             let status = app.bot_status(index);
+            // 第一行：粗体名称 + [主] 标签。
             let mut first = vec![Span::styled(
                 display_field(app, &row.display_name),
-                Style::default().add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(palette.text)
+                    .add_modifier(Modifier::BOLD),
             )];
             if row.summary.is_main {
                 first.push(Span::styled(
                     i18n::t("tui.bots.main_tag"),
-                    Style::default().fg(color_for(app, Color::Cyan)),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
                 ));
             }
-            // 窄侧栏下优先保留状态，再展示 id/role；超宽时从右侧裁掉次要信息。
+            // 第二行：状态优先（语义色），再展示 id/role（次要信息用 muted/faint）。
             let mut second = vec![Span::styled(
                 status_text(app, status),
-                style_for_status(app, status),
+                Style::default().fg(look.status_color(status)),
             )];
             let id = display_field(app, &row.summary.id);
-            second.push(Span::raw(" · "));
-            second.push(Span::raw(id));
+            second.push(Span::styled(
+                format!(" · {id}"),
+                Style::default().fg(palette.text_muted),
+            ));
             let role = display_field(app, &row.summary.role);
             if !role.is_empty() {
-                second.push(Span::raw(" · "));
-                second.push(Span::raw(role));
+                second.push(Span::styled(
+                    format!(" · {role}"),
+                    Style::default().fg(palette.text_faint),
+                ));
             }
             ListItem::new(vec![Line::from(first), Line::from(second)])
         })
         .collect();
     let mut state = ListState::default().with_selected(app.selected_bot);
+    // 选中项整行使用 raised.high 背景 + 加粗，保留状态本身的语义前景色。
     let selected_style = Style::default()
-        .fg(color_for(app, Color::Cyan))
-        .add_modifier(Modifier::REVERSED | Modifier::BOLD);
+        .bg(palette.surface_high)
+        .add_modifier(Modifier::BOLD);
     let list = List::new(items)
-        .highlight_symbol("> ")
+        .block(block)
+        .style(Style::default().bg(palette.surface).fg(palette.text))
+        .highlight_symbol(Line::from(Span::styled(
+            "> ",
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD),
+        )))
         .highlight_style(selected_style);
     frame.render_stateful_widget(list, area, &mut state);
 }
@@ -343,49 +439,39 @@ fn role_label(role: ChatRole) -> String {
     }
 }
 
-fn role_color(role: ChatRole) -> Color {
-    match role {
-        ChatRole::User => Color::Cyan,
-        ChatRole::Assistant => Color::Reset,
-        ChatRole::System => Color::Yellow,
-        ChatRole::Error => Color::Red,
-    }
-}
-
-fn error_lines(app: &App, error: &UiError, color: Color) -> Vec<Line<'static>> {
+fn error_lines(app: &App, look: &Look, error: &UiError, color: Color) -> Vec<Line<'static>> {
     let locale = i18n::active();
-    let style_color = color_for(app, color);
+    let palette = &look.palette;
     let mut lines = Vec::new();
     lines.push(Line::from(Span::styled(
         error.render_title(locale),
-        Style::default()
-            .fg(style_color)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
     )));
     if let Some(detail) = error.render_detail(locale, &app.redactor) {
-        lines.push(Line::from(Span::styled(
-            detail,
-            Style::default().fg(style_color),
-        )));
+        lines.push(Line::from(Span::styled(detail, Style::default().fg(color))));
     }
     for guidance in error.render_guidance(locale) {
-        lines.push(Line::from(Span::raw(format!("• {guidance}"))));
+        lines.push(Line::from(Span::styled(
+            format!("• {guidance}"),
+            Style::default().fg(palette.text_muted),
+        )));
     }
     lines
 }
 
-fn conversation_lines(app: &App) -> Vec<Line<'static>> {
+fn conversation_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
+    let palette = &look.palette;
     let mut lines = Vec::new();
     if app.conversation.history_initial_loading {
         lines.push(Line::from(Span::styled(
             i18n::t("tui.hist.loading"),
-            Style::default().fg(color_for(app, Color::Yellow)),
+            Style::default().fg(palette.warning),
         )));
     }
     if app.conversation.history_earlier_loading {
         lines.push(Line::from(Span::styled(
             i18n::t("tui.hist.loading_earlier"),
-            Style::default().fg(color_for(app, Color::Yellow)),
+            Style::default().fg(palette.warning),
         )));
     }
     if app.selected_bot().is_none() {
@@ -394,16 +480,28 @@ fn conversation_lines(app: &App) -> Vec<Line<'static>> {
                 app.connection,
                 ConnectionState::Connecting { .. } | ConnectionState::Retrying { .. }
             ) {
-                lines.push(Line::from(i18n::t("tui.bots.loading")));
+                lines.push(Line::from(Span::styled(
+                    i18n::t("tui.bots.loading"),
+                    Style::default().fg(palette.warning),
+                )));
             }
-            lines.push(Line::from(i18n::t("tui.bots.empty")));
-            lines.push(Line::from(i18n::t("tui.bots.empty_hint")));
+            lines.push(Line::from(Span::styled(
+                i18n::t("tui.bots.empty"),
+                Style::default().fg(palette.text_muted),
+            )));
+            lines.push(Line::from(Span::styled(
+                i18n::t("tui.bots.empty_hint"),
+                Style::default().fg(palette.text_faint),
+            )));
         } else {
-            lines.push(Line::from(i18n::t("tui.status.no_bot")));
+            lines.push(Line::from(Span::styled(
+                i18n::t("tui.status.no_bot"),
+                Style::default().fg(palette.text_muted),
+            )));
         }
     }
     for (index, entry) in app.conversation.timeline.iter().enumerate() {
-        if !entry_lines(entry, app, &mut lines) {
+        if !entry_lines(entry, look, &mut lines) {
             continue;
         }
         if index + 1 < app.conversation.timeline.len() {
@@ -417,7 +515,7 @@ fn conversation_lines(app: &App) -> Vec<Line<'static>> {
     {
         lines.push(Line::from(Span::styled(
             i18n::t("tui.hist.empty"),
-            Style::default().fg(color_for(app, Color::Gray)),
+            Style::default().fg(palette.text_faint),
         )));
     }
     // 错误块放在时间线末尾：默认跟随底部时也能看到脱敏细节与指引，而不是被滚出可视区。
@@ -425,14 +523,17 @@ fn conversation_lines(app: &App) -> Vec<Line<'static>> {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
-        lines.extend(error_lines(app, error, Color::Red));
-        lines.push(Line::from(i18n::t("tui.hist.retry_hint")));
+        lines.extend(error_lines(app, look, error, palette.error));
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.hist.retry_hint"),
+            Style::default().fg(palette.text_muted),
+        )));
     }
     if let ConnectionState::Failed(error) = &app.connection {
         if !lines.is_empty() {
             lines.push(Line::default());
         }
-        lines.extend(error_lines(app, error, Color::Red));
+        lines.extend(error_lines(app, look, error, palette.error));
     }
     if lines.is_empty() {
         lines.push(Line::default());
@@ -440,15 +541,15 @@ fn conversation_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
-fn entry_lines(entry: &ChatEntry, app: &App, lines: &mut Vec<Line<'static>>) -> bool {
+fn entry_lines(entry: &ChatEntry, look: &Look, lines: &mut Vec<Line<'static>>) -> bool {
+    let palette = &look.palette;
     let safe = sanitize_display_text(&entry.text);
     if safe.trim().is_empty() && !entry.streaming {
         return false;
     }
-    let mut text = if safe.is_empty() && entry.streaming {
+    let has_body = !safe.is_empty();
+    let text = if !has_body && entry.streaming {
         i18n::t("tui.chat.generating")
-    } else if entry.streaming {
-        format!("{safe} {}", i18n::t("tui.chat.generating"))
     } else {
         safe
     };
@@ -457,33 +558,58 @@ fn entry_lines(entry: &ChatEntry, app: &App, lines: &mut Vec<Line<'static>>) -> 
     }
     let label = role_label(entry.role);
     let prefix = i18n::t_args("tui.chat.role_prefix", &[("role", label.as_str())]);
-    let label_style = Style::default()
-        .fg(color_for(app, role_color(entry.role)))
+    let role_color = look.role_color(entry.role);
+    let text_style = Style::default().fg(look.role_text_color(entry.role));
+    let label_style = Style::default().fg(role_color).add_modifier(Modifier::BOLD);
+    let user = entry.role == ChatRole::User;
+    // 用户消息：raised 表面 + 左侧 heavy 边框（与 opencode user.rs 一致）；其余消息仅角色着色。
+    let user_background = user.then_some(palette.surface);
+    let border_style = Style::default()
+        .fg(palette.accent)
         .add_modifier(Modifier::BOLD);
-    let text_style = Style::default().fg(color_for(app, role_color(entry.role)));
-    let mut parts = text.split('\n');
-    let first = parts.next().unwrap_or_default();
-    lines.push(Line::from(vec![
-        Span::styled(prefix, label_style),
-        Span::styled(first.to_owned(), text_style),
-    ]));
-    for part in parts {
-        lines.push(Line::from(Span::styled(part.to_owned(), text_style)));
+    let indent_style = Style::default().fg(palette.text_faint);
+    let generating = i18n::t("tui.chat.generating");
+    let parts: Vec<&str> = text.split('\n').collect();
+    let last_index = parts.len().saturating_sub(1);
+    for (index, part) in parts.iter().enumerate() {
+        let mut spans = Vec::new();
+        if user {
+            spans.push(Span::styled("┃ ", border_style));
+        } else {
+            spans.push(Span::styled("  ", indent_style));
+        }
+        if index == 0 {
+            spans.push(Span::styled(prefix.clone(), label_style));
+        }
+        if !part.is_empty() {
+            spans.push(Span::styled((*part).to_owned(), text_style));
+        }
+        if index == last_index && entry.streaming && has_body {
+            spans.push(Span::styled(
+                format!(" {generating}"),
+                Style::default().fg(palette.warning),
+            ));
+        }
+        let mut line = Line::from(spans);
+        if let Some(background) = user_background {
+            line = line.style(Style::default().bg(background));
+        }
+        lines.push(line);
     }
-    text.clear();
     true
 }
 
-fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App) {
+fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
     let width = area.width;
     let view_height = area.height as usize;
-    let lines = conversation_lines(app);
+    let lines = conversation_lines(app, look);
     let paragraph = Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: false })
-        .style(Style::default());
+        .style(Style::default().fg(palette.text).bg(palette.background));
     let total_lines = paragraph.line_count(width);
     let old_max_scroll = app.scroll.max_scroll;
     let max_scroll = total_lines.saturating_sub(view_height);
@@ -524,8 +650,11 @@ fn draw_conversation(frame: &mut Frame, area: Rect, app: &mut App) {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 text,
-                Style::default().fg(color_for(app, Color::Yellow)),
-            ))),
+                Style::default()
+                    .fg(palette.warning)
+                    .add_modifier(Modifier::BOLD),
+            )))
+            .style(Style::default().bg(palette.surface_high)),
             row,
         );
     }
@@ -567,28 +696,27 @@ fn disabled_input_hint(app: &App) -> Option<String> {
     None
 }
 
-fn draw_input(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_input(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
     let prompt = i18n::t("tui.input.prompt");
     let prompt_width = display_width(&prompt);
     let focused = app.modal.is_none() && !app.help_open;
+    let base_style = Style::default().fg(palette.text).bg(palette.surface);
     let mut spans: Vec<Span> = vec![Span::styled(
         prompt,
         Style::default()
-            .fg(color_for(app, Color::Cyan))
+            .fg(palette.accent)
             .add_modifier(Modifier::BOLD),
     )];
     if let Some(hint) = disabled_input_hint(app) {
-        spans.push(Span::styled(
-            hint,
-            Style::default().fg(color_for(app, Color::Gray)),
-        ));
+        spans.push(Span::styled(hint, Style::default().fg(palette.warning)));
     } else if app.input.is_blank() && focused {
         spans.push(Span::styled(
             i18n::t("tui.input.placeholder"),
-            Style::default().fg(color_for(app, Color::Gray)),
+            Style::default().fg(palette.text_faint),
         ));
     } else {
         let remaining = area
@@ -596,21 +724,24 @@ fn draw_input(frame: &mut Frame, area: Rect, app: &App) {
             .saturating_sub(u16::try_from(prompt_width).unwrap_or(u16::MAX))
             as usize;
         let visible = visible_input(app.input.input(), remaining);
-        spans.push(Span::raw(visible.before));
+        let text_style = Style::default().fg(palette.text);
+        spans.push(Span::styled(visible.before, text_style));
         if focused {
             spans.push(Span::styled(
                 visible.cursor,
-                Style::default().add_modifier(Modifier::REVERSED),
+                Style::default()
+                    .fg(palette.text)
+                    .add_modifier(Modifier::REVERSED),
             ));
         } else {
-            spans.push(Span::raw(visible.cursor));
+            spans.push(Span::styled(visible.cursor, text_style));
         }
-        spans.push(Span::raw(visible.after));
+        spans.push(Span::styled(visible.after, text_style));
         if visible.pad > 0 {
-            spans.push(Span::raw(" ".repeat(visible.pad)));
+            spans.push(Span::styled(" ".repeat(visible.pad), text_style));
         }
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(base_style), area);
 }
 
 fn footer_hint(app: &App) -> String {
@@ -639,29 +770,36 @@ fn footer_hint(app: &App) -> String {
     i18n::t("tui.hint.normal")
 }
 
-fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_footer(frame: &mut Frame, area: Rect, app: &App, look: &Look) {
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let palette = &look.palette;
     let line = Line::from(Span::styled(
         footer_hint(app),
-        Style::default().fg(color_for(app, Color::Gray)),
+        Style::default().fg(palette.text_faint),
     ));
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(
+        Paragraph::new(line).style(Style::default().bg(palette.background)),
+        area,
+    );
 }
 
-fn draw_modal(frame: &mut Frame, area: Rect, app: &App, modal: &ModalState) {
+fn draw_modal(frame: &mut Frame, area: Rect, app: &App, look: &Look, modal: &ModalState) {
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let (title, lines) = modal_content(app, modal, area.width);
+    let palette = &look.palette;
+    let (title, lines) = modal_content(app, look, modal, area.width);
     let width = if area.width >= 40 {
         ((area.width as u32 * 7 / 10) as u16).clamp(40, area.width)
     } else {
         area.width
     };
     let inner_width = width.saturating_sub(2).max(1);
-    let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(palette.text));
     let total_lines = paragraph.line_count(inner_width);
     let desired_height = u16::try_from(total_lines)
         .unwrap_or(u16::MAX)
@@ -673,11 +811,12 @@ fn draw_modal(frame: &mut Frame, area: Rect, app: &App, modal: &ModalState) {
     frame.render_widget(Clear, modal_rect);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(color_for(app, Color::Cyan)))
+        .style(Style::default().bg(palette.surface))
+        .border_style(Style::default().fg(palette.accent))
         .title(Line::from(Span::styled(
             title,
             Style::default()
-                .fg(color_for(app, Color::Cyan))
+                .fg(palette.accent)
                 .add_modifier(Modifier::BOLD),
         )));
     let inner = block.inner(modal_rect);
@@ -685,12 +824,24 @@ fn draw_modal(frame: &mut Frame, area: Rect, app: &App, modal: &ModalState) {
     frame.render_widget(paragraph, inner);
 }
 
-fn modal_content(app: &App, modal: &ModalState, area_width: u16) -> (String, Vec<Line<'static>>) {
+fn modal_content(
+    app: &App,
+    look: &Look,
+    modal: &ModalState,
+    area_width: u16,
+) -> (String, Vec<Line<'static>>) {
+    let palette = &look.palette;
     let mut lines = Vec::new();
     let cancel_line = Line::from(Span::styled(
         i18n::t("tui.hint.modal_cancel"),
-        Style::default().fg(color_for(app, Color::Gray)),
+        Style::default().fg(palette.text_faint),
     ));
+    let submitting_line = || {
+        Line::from(Span::styled(
+            i18n::t("tui.modal.submitting"),
+            Style::default().fg(palette.warning),
+        ))
+    };
     match modal {
         ModalState::Approval {
             action,
@@ -700,23 +851,20 @@ fn modal_content(app: &App, modal: &ModalState, area_width: u16) -> (String, Vec
         } => {
             push_summary(app, action.summary.as_str(), &mut lines);
             lines.push(option_line(
-                app,
+                look,
                 i18n::t("tui.modal.option_allow"),
                 *selected == crate::ds_bot::ApprovalChoice::Allow,
             ));
             lines.push(option_line(
-                app,
+                look,
                 i18n::t("tui.modal.option_reject"),
                 *selected == crate::ds_bot::ApprovalChoice::Reject,
             ));
             if *submitting {
-                lines.push(Line::from(Span::styled(
-                    i18n::t("tui.modal.submitting"),
-                    Style::default().fg(color_for(app, Color::Yellow)),
-                )));
+                lines.push(submitting_line());
             }
             if let Some(error) = error {
-                lines.extend(error_lines(app, error, Color::Red));
+                lines.extend(error_lines(app, look, error, palette.error));
             }
             lines.push(cancel_line);
             (i18n::t("tui.modal.approval_title"), lines)
@@ -731,30 +879,27 @@ fn modal_content(app: &App, modal: &ModalState, area_width: u16) -> (String, Vec
             push_summary(app, action.summary.as_str(), &mut lines);
             for (index, option) in options.iter().enumerate() {
                 let label = sanitize_display_text(&app.redactor.redact(&option.label));
-                lines.push(option_line(app, label, *selected == index));
+                lines.push(option_line(look, label, *selected == index));
                 if let Some(description) = &option.description {
                     let description = sanitize_display_text(&app.redactor.redact(description));
                     if !description.is_empty() {
                         lines.push(Line::from(Span::styled(
                             format!("  {description}"),
-                            Style::default().fg(color_for(app, Color::Gray)),
+                            Style::default().fg(palette.text_muted),
                         )));
                     }
                 }
             }
             lines.push(option_line(
-                app,
+                look,
                 i18n::t("tui.modal.option_custom"),
                 *selected >= options.len(),
             ));
             if *submitting {
-                lines.push(Line::from(Span::styled(
-                    i18n::t("tui.modal.submitting"),
-                    Style::default().fg(color_for(app, Color::Yellow)),
-                )));
+                lines.push(submitting_line());
             }
             if let Some(error) = error {
-                lines.extend(error_lines(app, error, Color::Red));
+                lines.extend(error_lines(app, look, error, palette.error));
             }
             lines.push(cancel_line);
             (i18n::t("tui.modal.question_title"), lines)
@@ -773,31 +918,31 @@ fn modal_content(app: &App, modal: &ModalState, area_width: u16) -> (String, Vec
                 .saturating_sub(u16::try_from(prompt_width).unwrap_or(u16::MAX))
                 as usize;
             let visible = visible_input(input.input(), width.max(1));
+            let text_style = Style::default().fg(palette.text);
             let mut spans = vec![Span::styled(
                 prompt,
                 Style::default()
-                    .fg(color_for(app, Color::Cyan))
+                    .fg(palette.accent)
                     .add_modifier(Modifier::BOLD),
             )];
-            spans.push(Span::raw(visible.before));
+            spans.push(Span::styled(visible.before, text_style));
             if *submitting {
-                spans.push(Span::raw(visible.cursor));
+                spans.push(Span::styled(visible.cursor, text_style));
             } else {
                 spans.push(Span::styled(
                     visible.cursor,
-                    Style::default().add_modifier(Modifier::REVERSED),
+                    Style::default()
+                        .fg(palette.text)
+                        .add_modifier(Modifier::REVERSED),
                 ));
             }
-            spans.push(Span::raw(visible.after));
+            spans.push(Span::styled(visible.after, text_style));
             lines.push(Line::from(spans));
             if *submitting {
-                lines.push(Line::from(Span::styled(
-                    i18n::t("tui.modal.submitting"),
-                    Style::default().fg(color_for(app, Color::Yellow)),
-                )));
+                lines.push(submitting_line());
             }
             if let Some(error) = error {
-                lines.extend(error_lines(app, error, Color::Red));
+                lines.extend(error_lines(app, look, error, palette.error));
             }
             lines.push(cancel_line);
             (i18n::t("tui.modal.question_custom_title"), lines)
@@ -813,10 +958,13 @@ fn modal_content(app: &App, modal: &ModalState, area_width: u16) -> (String, Vec
             lines.push(Line::from(Span::styled(
                 reason_text,
                 Style::default()
-                    .fg(color_for(app, Color::Yellow))
+                    .fg(palette.warning)
                     .add_modifier(Modifier::BOLD),
             )));
-            lines.push(Line::from(i18n::t("tui.modal.external_hint")));
+            lines.push(Line::from(Span::styled(
+                i18n::t("tui.modal.external_hint"),
+                Style::default().fg(palette.text_muted),
+            )));
             lines.push(cancel_line);
             (i18n::t("tui.modal.unavailable_title"), lines)
         }
@@ -833,14 +981,16 @@ fn push_summary(app: &App, summary: &str, lines: &mut Vec<Line<'static>>) {
     }
 }
 
-fn option_line(app: &App, label: String, selected: bool) -> Line<'static> {
+fn option_line(look: &Look, label: String, selected: bool) -> Line<'static> {
+    let palette = &look.palette;
     let marker = if selected { ">" } else { " " };
     let style = if selected {
         Style::default()
-            .fg(color_for(app, Color::Cyan))
-            .add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            .fg(palette.accent)
+            .bg(palette.surface_high)
+            .add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
+        Style::default().fg(palette.text)
     };
     let mut text = String::new();
     text.push_str(marker);
@@ -849,76 +999,110 @@ fn option_line(app: &App, label: String, selected: bool) -> Line<'static> {
     Line::from(Span::styled(text, style))
 }
 
-fn help_lines(app: &App) -> Vec<Line<'static>> {
+fn help_lines(app: &App, look: &Look) -> Vec<Line<'static>> {
+    let palette = &look.palette;
+    let section_style = Style::default()
+        .fg(palette.accent)
+        .add_modifier(Modifier::BOLD);
     let mut lines = vec![
         Line::from(Span::styled(
             i18n::t("tui.help.intro"),
-            Style::default().add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(palette.text)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::default(),
         Line::from(Span::styled(
             i18n::t("tui.help.section_keys"),
-            Style::default()
-                .fg(color_for(app, Color::Cyan))
-                .add_modifier(Modifier::BOLD),
+            section_style,
         )),
     ];
-    lines.push(Line::from(i18n::t("tui.help.key_enter")));
-    lines.push(Line::from(i18n::t("tui.help.key_tab")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_x")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_r")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_l")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_a")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_q")));
-    lines.push(Line::from(i18n::t("tui.help.key_ctrl_c")));
-    lines.push(Line::from(i18n::t("tui.help.key_scroll")));
-    lines.push(Line::from(i18n::t("tui.help.key_esc")));
-    lines.push(Line::from(i18n::t("tui.help.key_modal")));
-    lines.push(Line::from(i18n::t("tui.help.key_f1")));
+    for text in [
+        i18n::t("tui.help.key_enter"),
+        i18n::t("tui.help.key_tab"),
+        i18n::t("tui.help.key_ctrl_x"),
+        i18n::t("tui.help.key_ctrl_r"),
+        i18n::t("tui.help.key_ctrl_l"),
+        i18n::t("tui.help.key_ctrl_a"),
+        i18n::t("tui.help.key_ctrl_q"),
+        i18n::t("tui.help.key_ctrl_c"),
+        i18n::t("tui.help.key_scroll"),
+        i18n::t("tui.help.key_esc"),
+        i18n::t("tui.help.key_modal"),
+        i18n::t("tui.help.key_f1"),
+    ] {
+        lines.push(key_hint_line(text, look));
+    }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.help.section_connection"),
-        Style::default()
-            .fg(color_for(app, Color::Cyan))
-            .add_modifier(Modifier::BOLD),
+        section_style,
     )));
     let endpoint = app
         .endpoint_display
         .as_deref()
         .map(|endpoint| display_field(app, endpoint))
         .unwrap_or_else(|| i18n::t("tui.help.endpoint_unknown"));
-    lines.push(Line::from(i18n::t_args(
-        "tui.help.endpoint",
-        &[("endpoint", endpoint.as_str())],
+    lines.push(Line::from(Span::styled(
+        i18n::t_args("tui.help.endpoint", &[("endpoint", endpoint.as_str())]),
+        Style::default().fg(palette.text_muted),
     )));
-    lines.push(Line::from(if app.osc_enabled {
-        i18n::t("tui.help.osc_enabled")
-    } else {
-        i18n::t("tui.help.osc_disabled")
-    }));
+    lines.push(Line::from(Span::styled(
+        if app.osc_enabled {
+            i18n::t("tui.help.osc_enabled")
+        } else {
+            i18n::t("tui.help.osc_disabled")
+        },
+        Style::default().fg(palette.text_muted),
+    )));
     if app.config_missing {
-        lines.push(Line::from(i18n::t("tui.notice.config_missing_fallback")));
+        lines.push(Line::from(Span::styled(
+            i18n::t("tui.notice.config_missing_fallback"),
+            Style::default().fg(palette.warning),
+        )));
     }
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.help.section_limits"),
-        Style::default()
-            .fg(color_for(app, Color::Cyan))
-            .add_modifier(Modifier::BOLD),
+        section_style,
     )));
-    lines.push(Line::from(i18n::t("tui.help.limits")));
+    lines.push(Line::from(Span::styled(
+        i18n::t("tui.help.limits"),
+        Style::default().fg(palette.text_muted),
+    )));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.help.footer"),
-        Style::default().fg(color_for(app, Color::Gray)),
+        Style::default().fg(palette.text_faint),
     )));
     lines
 }
 
-fn draw_help(frame: &mut Frame, area: Rect, app: &mut App) {
+/// 帮助里的按键提示：冒号前的键名用强调色加粗，其余用 muted。
+fn key_hint_line(text: String, look: &Look) -> Line<'static> {
+    let palette = &look.palette;
+    if let Some(index) = text.find(['：', ':']) {
+        let (key, rest) = text.split_at(index);
+        if !key.is_empty() {
+            return Line::from(vec![
+                Span::styled(
+                    key.to_owned(),
+                    Style::default()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(rest.to_owned(), Style::default().fg(palette.text_muted)),
+            ]);
+        }
+    }
+    Line::from(Span::styled(text, Style::default().fg(palette.text_muted)))
+}
+
+fn draw_help(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     if area.width < 4 || area.height < 4 {
         return;
     }
+    let palette = &look.palette;
     let width = if area.width >= 20 {
         ((area.width as u32 * 8 / 10) as u16).clamp(20, area.width)
     } else {
@@ -935,19 +1119,22 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &mut App) {
     frame.render_widget(Clear, rect);
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(color_for(app, Color::Cyan)))
+        .style(Style::default().bg(palette.surface))
+        .border_style(Style::default().fg(palette.accent))
         .title(Line::from(Span::styled(
             i18n::t("tui.help.title"),
             Style::default()
-                .fg(color_for(app, Color::Cyan))
+                .fg(palette.accent)
                 .add_modifier(Modifier::BOLD),
         )));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let inner_width = inner.width.max(1);
     let inner_height = inner.height as usize;
-    let lines = help_lines(app);
-    let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
+    let lines = help_lines(app, look);
+    let paragraph = Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(palette.text));
     let total_lines = paragraph.line_count(inner_width);
     let max_scroll = total_lines.saturating_sub(inner_height);
     app.help_max_scroll = max_scroll;
@@ -957,12 +1144,13 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &mut App) {
     frame.render_widget(paragraph.scroll((offset, 0)), inner);
 }
 
-fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, error: &UiError) {
-    let mut lines = error_lines(app, error, Color::Red);
+fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, look: &Look, error: &UiError) {
+    let palette = &look.palette;
+    let mut lines = error_lines(app, look, error, palette.error);
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
         i18n::t("tui.error.startup_footer"),
-        Style::default().fg(color_for(app, Color::Gray)),
+        Style::default().fg(palette.text_faint),
     )));
     let margin_x = u16::from(area.width >= 12) * 2;
     let inner = Rect::new(
@@ -971,8 +1159,13 @@ fn draw_config_error(frame: &mut Frame, area: Rect, app: &App, error: &UiError) 
         area.width.saturating_sub(margin_x.saturating_mul(2)),
         area.height,
     );
-    let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(Text::from(lines))
+        .wrap(Wrap { trim: false })
+        .style(Style::default().fg(palette.text).bg(palette.background));
     frame.render_widget(Clear, area);
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(palette.background));
     frame.render_widget(paragraph, inner);
 }
 
@@ -1369,14 +1562,281 @@ mod tests {
         let mut app = app_with_bots("Bot A");
         app.no_color = true;
         app.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
-        let backend = TestBackend::new(80, 24);
-        let mut terminal = Terminal::new(backend).expect("terminal");
-        terminal.draw(|frame| draw(frame, &mut app)).expect("draw");
-        for cell in terminal.backend().buffer().content() {
+        let buffer = render_buffer(&mut app, 80, 24);
+        for cell in buffer.content() {
             assert_ne!(cell.fg, Color::Red);
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
         }
         let screen = render_to_string(&mut app, 80, 24);
         assert!(screen.contains(&i18n::t("tui.hint.connection_failed")));
+    }
+
+    #[test]
+    fn no_color_resets_all_colors_across_surfaces() {
+        let base_app = |no_color: bool| {
+            let mut app = app_with_bots("Bot A");
+            app.no_color = no_color;
+            app
+        };
+        let assert_all_reset = |app: &mut App, label: &str| {
+            let buffer = render_buffer(app, 80, 24);
+            for cell in buffer.content() {
+                assert_eq!(cell.fg, Color::Reset, "{label}: fg {}", cell.symbol());
+                assert_eq!(cell.bg, Color::Reset, "{label}: bg {}", cell.symbol());
+            }
+        };
+        // 普通主界面
+        assert_all_reset(&mut base_app(true), "main");
+        // 连接失败 + notice
+        let mut failed = base_app(true);
+        failed.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
+        failed.notice = Some(Notice::ConfigMissingFallback);
+        assert_all_reset(&mut failed, "failed");
+        // 模态弹层
+        let mut modal = base_app(true);
+        let action = PendingAction::from_value(&serde_json::json!({
+            "kind": "secret",
+            "actionId": "s-mono",
+            "summary": "secret summary",
+            "canRespondViaApi": false
+        }));
+        modal.modal = Some(ModalState::Unavailable {
+            action,
+            reason: UnavailableReason::Secret,
+        });
+        assert_all_reset(&mut modal, "modal");
+        // 帮助层
+        let mut help = base_app(true);
+        help.help_open = true;
+        assert_all_reset(&mut help, "help");
+        // 启动配置错误页
+        let mut config_error = App::new(AppInit {
+            preferred_bot_id: String::new(),
+            config_missing: false,
+            redactor: SecretRedactor::none(),
+            osc_enabled: false,
+            endpoint_display: None,
+            config_error: Some(UiError::Config(ConfigProblem::Invalid)),
+        });
+        config_error.no_color = true;
+        assert_all_reset(&mut config_error, "config error");
+    }
+
+    fn render_buffer(app: &mut App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        terminal.draw(|frame| draw(frame, app)).expect("draw");
+        terminal.backend().buffer().clone()
+    }
+
+    fn cell(buffer: &ratatui::buffer::Buffer, x: u16, y: u16) -> ratatui::buffer::Cell {
+        buffer.cell((x, y)).expect("cell in bounds").clone()
+    }
+
+    /// 按可见单元格遍历矩形：跳过宽字符右侧被 ratatui 重置的隐藏格。
+    fn visible_cells(
+        buffer: &ratatui::buffer::Buffer,
+        rect: ratatui::layout::Rect,
+    ) -> Vec<(u16, u16, ratatui::buffer::Cell)> {
+        let mut cells = Vec::new();
+        for y in rect.top()..rect.bottom() {
+            let mut x = rect.left();
+            while x < rect.right() {
+                let current = cell(buffer, x, y);
+                let width = super::display_width(current.symbol()).max(1) as u16;
+                cells.push((x, y, current));
+                x = x.saturating_add(width);
+            }
+        }
+        cells
+    }
+
+    #[test]
+    fn sidebar_and_conversation_have_distinct_non_reset_surfaces() {
+        let mut app = app_with_bots("Bot A");
+        let buffer = render_buffer(&mut app, 80, 24);
+        let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24));
+        assert_eq!(layout.sidebar, ratatui::layout::Rect::new(0, 1, 24, 21));
+        assert_eq!(
+            layout.conversation,
+            ratatui::layout::Rect::new(24, 1, 56, 21)
+        );
+        let palette = super::Look::new(&app).palette;
+        let sidebar_bg = cell(&buffer, 0, 1).bg;
+        let conversation_bg = cell(&buffer, 79, 21).bg;
+        assert_eq!(sidebar_bg, palette.surface);
+        assert_eq!(conversation_bg, palette.background);
+        assert_ne!(sidebar_bg, conversation_bg);
+        assert_ne!(sidebar_bg, Color::Reset);
+        assert_ne!(conversation_bg, Color::Reset);
+        // 状态栏与输入区也使用各自的表面层。
+        assert_eq!(cell(&buffer, 79, 0).bg, palette.surface_max);
+        assert_eq!(cell(&buffer, 79, 22).bg, palette.surface);
+        assert_eq!(cell(&buffer, 79, 23).bg, palette.background);
+        // 侧栏整块只有 raised 与 raised.high 两种背景，绝无 Reset。
+        for (x, y, current) in visible_cells(&buffer, layout.sidebar) {
+            let bg = current.bg;
+            assert!(
+                bg == palette.surface || bg == palette.surface_high,
+                "sidebar cell ({x},{y}) {:?} bg {bg:?}",
+                current.symbol()
+            );
+        }
+        // 对话区只有页面底色与用户消息的 raised 表面。
+        for (x, y, current) in visible_cells(&buffer, layout.conversation) {
+            let bg = current.bg;
+            assert!(
+                bg == palette.background || bg == palette.surface,
+                "conversation cell ({x},{y}) {:?} bg {bg:?}",
+                current.symbol()
+            );
+        }
+    }
+
+    #[test]
+    fn selected_sidebar_entry_uses_highlight_background() {
+        let mut app = app_with_bots("Bot A");
+        let palette = super::Look::new(&app).palette;
+        let layout = super::compute_layout(ratatui::layout::Rect::new(0, 0, 80, 24));
+        // 顶部 padding 1 行后是选中项（两行），下一项紧随其后（两行）。
+        let selected_y = layout.sidebar.top() + 1;
+        // 侧栏左右各有 1 列内边距，高亮覆盖内边距之间的整行。
+        let selected_band = ratatui::layout::Rect::new(
+            layout.sidebar.left() + 1,
+            selected_y,
+            layout.sidebar.width.saturating_sub(2),
+            2,
+        );
+        let next_band = ratatui::layout::Rect::new(
+            layout.sidebar.left() + 1,
+            selected_y + 2,
+            layout.sidebar.width.saturating_sub(2),
+            2,
+        );
+        let buffer = render_buffer(&mut app, 80, 24);
+        for (x, y, current) in visible_cells(&buffer, selected_band) {
+            assert_eq!(
+                current.bg,
+                palette.surface_high,
+                "selected cell ({x},{y}) {:?}",
+                current.symbol()
+            );
+        }
+        for (x, y, current) in visible_cells(&buffer, next_band) {
+            assert_eq!(
+                current.bg,
+                palette.surface,
+                "unselected cell ({x},{y}) {:?}",
+                current.symbol()
+            );
+        }
+        // 切换选中项后高亮跟随到第二项。
+        app.selected_bot = Some(1);
+        let buffer = render_buffer(&mut app, 80, 24);
+        for (x, y, current) in visible_cells(&buffer, selected_band) {
+            assert_eq!(
+                current.bg,
+                palette.surface,
+                "old selected cell ({x},{y}) {:?}",
+                current.symbol()
+            );
+        }
+        for (x, y, current) in visible_cells(&buffer, next_band) {
+            assert_eq!(
+                current.bg,
+                palette.surface_high,
+                "new selected cell ({x},{y}) {:?}",
+                current.symbol()
+            );
+        }
+    }
+
+    #[test]
+    fn user_and_assistant_messages_are_visually_distinct() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline.push(ChatEntry {
+            id: 42,
+            role: ChatRole::Assistant,
+            text: "好的".to_owned(),
+            source: EntrySource::LiveStream,
+            streaming: false,
+            time: None,
+            seq: None,
+            history_key: None,
+        });
+        let buffer = render_buffer(&mut app, 80, 24);
+        let palette = super::Look::new(&app).palette;
+        // 对话区从 (24, 1) 开始：第 1 行是用户消息（左侧 heavy 边框 + raised 表面）。
+        let border = cell(&buffer, 24, 1);
+        assert_eq!(border.symbol(), "┃");
+        assert_eq!(border.fg, palette.accent);
+        assert_eq!(border.bg, palette.surface);
+        let user_text = cell(&buffer, 32, 1);
+        assert_eq!(user_text.symbol(), "你");
+        assert_eq!(user_text.fg, palette.text);
+        assert_eq!(user_text.bg, palette.surface);
+        // 空行之后是助手消息：页面底色、强调色角色标签、正文用基础文本色。
+        let assistant_label = cell(&buffer, 26, 3);
+        assert_eq!(assistant_label.symbol(), "助");
+        assert_eq!(assistant_label.fg, palette.accent);
+        assert_eq!(assistant_label.bg, palette.background);
+        let assistant_text = cell(&buffer, 32, 3);
+        assert_eq!(assistant_text.symbol(), "好");
+        assert_eq!(assistant_text.fg, palette.text);
+        assert_eq!(assistant_text.bg, palette.background);
+    }
+
+    #[test]
+    fn input_placeholder_and_disabled_hint_use_palette() {
+        let mut app = app_with_bots("Bot A");
+        let palette = super::Look::new(&app).palette;
+        let buffer = render_buffer(&mut app, 80, 24);
+        let prompt = cell(&buffer, 0, 22);
+        assert_eq!(prompt.fg, palette.accent);
+        assert_eq!(prompt.bg, palette.surface);
+        let placeholder = cell(&buffer, 2, 22);
+        assert_eq!(placeholder.fg, palette.text_faint);
+        assert_eq!(placeholder.bg, palette.surface);
+
+        app.connection = ConnectionState::Failed(UiError::Config(ConfigProblem::Invalid));
+        let buffer = render_buffer(&mut app, 80, 24);
+        let hint = cell(&buffer, 2, 22);
+        assert_eq!(hint.fg, palette.warning);
+        assert_eq!(hint.bg, palette.surface);
+    }
+
+    #[test]
+    fn renders_required_small_sizes_without_panic_in_all_surfaces() {
+        let sizes = [(80u16, 24u16), (40, 12), (20, 5), (1, 1)];
+        let mut app = app_with_bots("Bot A");
+        for (width, height) in sizes {
+            let _ = render_to_string(&mut app, width, height);
+        }
+        app.help_open = true;
+        for (width, height) in sizes {
+            let _ = render_to_string(&mut app, width, height);
+        }
+        app.help_open = false;
+        app.no_color = true;
+        for (width, height) in sizes {
+            let _ = render_to_string(&mut app, width, height);
+        }
+        let action = PendingAction::from_value(&serde_json::json!({
+            "kind": "approval",
+            "actionId": "act-small",
+            "summary": "允许?",
+            "canRespondViaApi": true
+        }));
+        app.modal = Some(ModalState::Approval {
+            action,
+            selected: ApprovalChoice::Allow,
+            submitting: false,
+            error: None,
+        });
+        for (width, height) in sizes {
+            let _ = render_to_string(&mut app, width, height);
+        }
     }
 
     #[test]
