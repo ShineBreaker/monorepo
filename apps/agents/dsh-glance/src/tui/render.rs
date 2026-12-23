@@ -252,8 +252,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     if let Some(modal) = app.modal.clone() {
         draw_modal(frame, area, app, &look, &modal);
     } else if app.help_open {
+        // 帮助层是最顶层覆盖层：先整屏压暗（清掉底层残字），再在居中矩形绘制帮助框。
+        draw_scrim(frame, area, &look);
         draw_help(frame, area, app, &look);
     }
+}
+
+/// 覆盖层下方的整屏暗化遮罩：清空已有字符并铺上比页面更深的表面。
+/// `NO_COLOR` 时退回终端默认背景（不引入颜色）。
+fn draw_scrim(frame: &mut Frame, area: Rect, look: &Look) {
+    let background = if look.no_color {
+        Color::Reset
+    } else {
+        look.palette.scrim
+    };
+    frame.render_widget(Clear, area);
+    frame
+        .buffer_mut()
+        .set_style(area, Style::default().bg(background));
 }
 
 fn display_field(app: &App, text: &str) -> String {
@@ -1261,7 +1277,7 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &mut App, look: &Look) {
     let lines = help_lines(app, look);
     let paragraph = Paragraph::new(Text::from(lines))
         .wrap(Wrap { trim: false })
-        .style(Style::default().fg(palette.text));
+        .style(Style::default().fg(palette.text).bg(palette.surface));
     let total_lines = paragraph.line_count(inner_width);
     let max_scroll = total_lines.saturating_sub(inner_height);
     app.help_max_scroll = max_scroll;
@@ -1682,6 +1698,35 @@ mod tests {
         assert!(screen.contains("http://127.0.0.1:17830"));
         assert!(screen.contains(&i18n::t("tui.help.osc_enabled")));
         assert!(!screen.contains("unit-test-secret"));
+    }
+
+    #[test]
+    fn help_overlay_dims_the_whole_screen_with_scrim() {
+        let mut app = app_with_bots("Bot A");
+        app.conversation.timeline = vec![entry(
+            1,
+            ChatRole::Assistant,
+            &"底层会话内容 ".repeat(30),
+            false,
+        )];
+        let palette = super::Look::new(&app).palette;
+        app.help_open = true;
+        let buffer = render_buffer(&mut app, 80, 24);
+        // 帮助框外（左上角/右下角）均为遮罩色，底层会话文本不可见。
+        assert_eq!(cell(&buffer, 0, 0).bg, palette.scrim);
+        assert_eq!(cell(&buffer, 79, 23).bg, palette.scrim);
+        // 帮助框内部为 raised 表面（帮助内容行本身是透明背景，取框内上边框区域验证）。
+        assert_eq!(cell(&buffer, 40, 2).bg, palette.surface);
+        let screen = render_to_string(&mut app, 80, 24);
+        assert!(screen.contains(&i18n::t("tui.help.title")));
+        // 底层会话内容不得在帮助框外残留。
+        assert!(!screen.contains("底层会话内容"));
+
+        // NO_COLOR：遮罩退回 Reset，不引入颜色。
+        app.no_color = true;
+        let buffer = render_buffer(&mut app, 80, 24);
+        assert_eq!(cell(&buffer, 0, 0).bg, Color::Reset);
+        assert_eq!(cell(&buffer, 40, 2).bg, Color::Reset);
     }
 
     #[test]
@@ -2416,8 +2461,13 @@ mod tests {
             error: None,
         });
         let _ = secret_endpoint.drain_osc();
-        secret_endpoint.help_open = true;
+        // 主界面与帮助层：不泄露 userinfo/密码，端点可读。
         let screen = render_to_string(&mut secret_endpoint, 80, 24);
+        assert!(!screen.contains("pass"));
+        assert!(!screen.contains("user@"));
+        assert!(screen.contains("http://127.0.0.1:17830"));
+        secret_endpoint.help_open = true;
+        let screen = render_to_string(&mut secret_endpoint, 100, 30);
         assert!(!screen.contains("pass"));
         assert!(!screen.contains("user@"));
         assert!(screen.contains("http://127.0.0.1:17830"));

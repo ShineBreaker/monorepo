@@ -24,6 +24,8 @@ pub struct Palette {
     pub surface_high: Color,
     /// 状态栏背景（`raised.max`）。
     pub surface_max: Color,
+    /// 覆盖层遮罩（帮助层等全屏压暗背景，比页面底色更深）。
+    pub scrim: Color,
     pub text: Color,
     pub text_muted: Color,
     pub text_faint: Color,
@@ -47,6 +49,7 @@ impl Palette {
             surface: Color::Reset,
             surface_high: Color::Reset,
             surface_max: Color::Reset,
+            scrim: Color::Reset,
             text: Color::Reset,
             text_muted: Color::Reset,
             text_faint: Color::Reset,
@@ -66,6 +69,7 @@ pub const DARK: Palette = Palette {
     surface: Color::Rgb(0x18, 0x19, 0x1f),
     surface_high: Color::Rgb(0x25, 0x27, 0x30),
     surface_max: Color::Rgb(0x2e, 0x30, 0x3a),
+    scrim: Color::Rgb(0x08, 0x08, 0x0a),
     text: Color::Rgb(0xe8, 0xea, 0xed),
     text_muted: Color::Rgb(0xa8, 0xae, 0xb8),
     text_faint: Color::Rgb(0x78, 0x7e, 0x8a),
@@ -83,6 +87,7 @@ pub const LIGHT: Palette = Palette {
     surface: Color::Rgb(0xf1, 0xf3, 0xf6),
     surface_high: Color::Rgb(0xe4, 0xe8, 0xee),
     surface_max: Color::Rgb(0xd8, 0xdd, 0xe5),
+    scrim: Color::Rgb(0xe8, 0xea, 0xed),
     text: Color::Rgb(0x18, 0x1c, 0x22),
     text_muted: Color::Rgb(0x4f, 0x57, 0x62),
     text_faint: Color::Rgb(0x76, 0x7e, 0x8a),
@@ -179,6 +184,7 @@ mod tests {
             assert_eq!(mono.surface, Color::Reset);
             assert_eq!(mono.surface_high, Color::Reset);
             assert_eq!(mono.surface_max, Color::Reset);
+            assert_eq!(mono.scrim, Color::Reset);
             assert_eq!(mono.text, Color::Reset);
             assert_eq!(mono.text_muted, Color::Reset);
             assert_eq!(mono.text_faint, Color::Reset);

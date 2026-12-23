@@ -27,6 +27,7 @@
   #:use-module (gnu packages gstreamer)
   #:use-module (gnu packages gnome)
   #:use-module (gnu packages pkg-config)
+  #:use-module (gnu packages regex)
   #:use-module (gnu packages webkit))
 
 (define %source-dir (project-directory "apps/agents/dsh-glance"))
@@ -73,6 +74,16 @@
                (guix build utils))
    #:phases
    #~(modify-phases %standard-phases
+       ;; guix 的 cargo-build-system 总是设置 RUSTONIG_SYSTEM_LIBONIG=1，onig_sys 会经
+       ;; pkg-config 查找系统 oniguruma；必须让 oniguruma.pc 出现在 PKG_CONFIG_PATH 中，
+       ;; 否则构建在 build.rs 阶段失败。
+       (add-before 'configure 'set-oniguruma-pkg-config-path
+         (lambda* (#:key inputs #:allow-other-keys)
+           (let ((pkgconfig (string-append (assoc-ref inputs "oniguruma")
+                                            "/lib/pkgconfig")))
+             (setenv "PKG_CONFIG_PATH"
+                     (string-append pkgconfig ":"
+                                     (or (getenv "PKG_CONFIG_PATH") ""))))))
        (add-after 'install 'install-desktop-file
          (lambda* (#:key outputs #:allow-other-keys)
            (let* ((out (assoc-ref outputs "out"))
@@ -126,7 +137,8 @@
                   ,(string-append #$gst-plugins-bad "/lib/gstreamer-1.0"))))))))))
  (inputs
   (append %cargo-inputs
-          (list gtk
+          (list oniguruma
+                gtk
                 webkitgtk
                 gtk4-layer-shell
                 wayland
