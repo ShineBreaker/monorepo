@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-23
+
+适配 dsh 0.3.0 cohort：插件不再因兼容区间不匹配被整行跳过，健康度摘要、记忆注入与完成信号恢复生效。
+
+---
+
+### Changed
+
+- 兼容 cohort 抬到 dsh 0.3.0-rc.4，`peerDependencies` 与 `dsh.engines.dsh` 同步抬升；此前兼容区间停在 `^0.2.1-rc.2`，运行时 0.3.x 下整行 bundle 被跳过，健康度摘要、记忆注入与 review 提示全部静默失效。
+
 ## [0.2.0] - 2026-12-03
 
 完成信号的触发收紧为「任务真的做完」：本轮要真的跑过工具、agent 不是在等你拍板，才提醒留痕。
